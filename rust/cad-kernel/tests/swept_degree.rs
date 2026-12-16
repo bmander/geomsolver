@@ -534,3 +534,38 @@ fn a_closed_contact_keeps_just_one_winding() {
     assert_eq!(net.wires.len(), 2);
     assert!(net.wires.iter().all(|w| w.closed));
 }
+
+#[test]
+fn tumble_preserves_fixed_axis_composition() {
+    use cad_kernel::trajectory::Motion;
+    let pivot = [3.5, -1.25, 7.];
+    let controls = [[0., 1., 2.], [3., -4., 5.], [6., 7., 1.], [9., -2., -1.]];
+    for rates in [[0.; 3], [TAU, PI, FRAC_PI_2], [-4., 0.75, 1.2]] {
+        let path = Trajectory::bezier_tumble(pivot, controls, rates).unwrap();
+        for k in -10..111 {
+            let t = k as f64 / 100.;
+            let s = 1. - t;
+            let combine =
+                |a: [f64; 4]| std::array::from_fn(|j| (0..4).map(|i| a[i] * controls[i][j]).sum());
+            let c = combine([s * s * s, 3. * s * s * t, 3. * s * t * t, t * t * t]);
+            let dc = combine([
+                -3. * s * s,
+                3. * s * (s - 2. * t),
+                3. * t * (2. * s - t),
+                3. * t * t,
+            ]);
+            let mut old = Motion::translation(scale(pivot, -1.), [0.; 3]).unwrap();
+            for (i, r) in rates.into_iter().enumerate() {
+                let mut axis = [0.; 3];
+                axis[i] = 1.;
+                old = old.then(Motion::rotation(axis, r * t, r).unwrap());
+            }
+            old = old.then(Motion::translation(c, dc).unwrap());
+            let m = path.at(t).unwrap();
+            for p in [[0.; 3], [1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] {
+                assert_eq!(old.point(p), m.point(p));
+                assert_eq!(old.velocity(p), m.velocity(p));
+            }
+        }
+    }
+}

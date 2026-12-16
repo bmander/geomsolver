@@ -63,21 +63,80 @@ impl Tumble {
     }
 }
 
-impl Path for Tumble {
-    fn at(&self,t: f64) -> Result<Motion,KernelError> {
-        let s = 1.-t;
-        let combine = |w: [f64;4]| -> V3 {
-            std::array::from_fn(|k| (0..4).map(|i| w[i]*self.controls[i][k]).sum())
-        };
-        let c = combine([s*s*s,3.*s*s*t,3.*s*t*t,t*t*t]);
-        let dc = combine([-3.*s*s,3.*s*(s-2.*t),3.*t*(2.*s-t),3.*t*t]);
-        let mut m = Motion::translation(self.pivot.map(|x| -x),[0.;3]).map_err(|e| super::read(e,t))?;
-        for (i,rate) in self.rates.into_iter().enumerate() {
-            let mut axis = [0.;3];
-            axis[i] = 1.;
-            m = m.then(Motion::rotation(axis,rate*t,rate).map_err(|e| super::read(e,t))?);
+// Coordinate rotations have just two nonzero entries in each
+// moving row. Apply the same two products as Motion::then, including
+// the diagonal entry of the fixed axis and the product rule.
+#[derive(Clone, Copy)]
+struct Turn {
+    s: f64,
+    c: f64,
+    axis: f64,
+}
+impl Turn {
+    #[inline]
+    fn new(angle: f64) -> Self {
+        let (s, c) = crate::util::fmath::sin_cos(angle);
+        Self {
+            s,
+            c,
+            axis: c + (1. - c),
         }
-        Ok(m.then(Motion::translation(c,dc).map_err(|e| super::read(e,t))?))
+    }
+    #[inline]
+    fn apply(self, i: usize, v: V3) -> V3 {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        let mut result = v;
+        result[i] = self.axis * v[i];
+        result[j] = self.c * v[j] - self.s * v[k];
+        result[k] = self.s * v[j] + self.c * v[k];
+        result
+    }
+    #[inline]
+    fn advance(self, i: usize, rate: f64, v: V3, d: V3) -> (V3, V3) {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        let (s, c) = (rate * self.s, rate * self.c);
+        let mut dd = self.apply(i, d);
+        dd[j] += -s * v[j] - c * v[k];
+        dd[k] += c * v[j] - s * v[k];
+        (self.apply(i, v), dd)
+    }
+}
+
+impl Path for Tumble {
+    fn at(&self, t: f64) -> Result<Motion, KernelError> {
+        let s = 1. - t;
+        let combine = |w: [f64; 4]| -> V3 {
+            std::array::from_fn(|k| (0..4).map(|i| w[i] * self.controls[i][k]).sum())
+        };
+        let c = combine([s * s * s, 3. * s * s * t, 3. * s * t * t, t * t * t]);
+        let dc = combine([
+            -3. * s * s,
+            3. * s * (s - 2. * t),
+            3. * t * (2. * s - t),
+            3. * t * t,
+        ]);
+        let mut cols = [
+            [1., 0., 0.],
+            [0., 1., 0.],
+            [0., 0., 1.],
+            self.pivot.map(|x| -x),
+        ];
+        let mut rates = [[0.; 3]; 4];
+        for (i, rate) in self.rates.into_iter().enumerate() {
+            let angle = rate * t;
+            if !angle.is_finite() {
+                return Err(super::read(super::Error::NonFinite, t));
+            }
+            let turn = Turn::new(angle);
+            for j in 0..4 {
+                (cols[j], rates[j]) = turn.advance(i, rate, cols[j], rates[j]);
+            }
+        }
+        let matrix = |a: [V3; 4]| std::array::from_fn(|i| [a[0][i], a[1][i], a[2][i]]);
+        Ok(
+            Motion::of_parts(matrix(cols), matrix(rates), cols[3], rates[3])
+                .then(Motion::translation(c, dc).map_err(|e| super::read(e, t))?),
+        )
     }
 
     fn body_velocity_rate(&self, t: f64, p: V3) -> Option<V3> {
@@ -91,28 +150,44 @@ impl Path for Tumble {
         for (i, rate) in self.rates.into_iter().enumerate() {
             let mut axis = [0.; 3];
             axis[i] = 1.;
-            let r = Motion::rotation(axis, rate*t, rate).ok()?;
+            if !(rate * t).is_finite() {
+                return None;
+            }
+            let r = Turn::new(rate * t);
             turns[i] = Some(r);
             let w = scale(axis, rate);
-            x = r.vector(x);
-            v = r.vector(v);
+            x = r.apply(i, x);
+            v = r.apply(i, v);
             let spin = cross(w, x);
-            a = add(r.vector(a), cross(w, add(scale(v, 2.), spin)));
+            a = add(r.apply(i, a), cross(w, add(scale(v, 2.), spin)));
             v = add(v, spin);
         }
         let [l, m, r, h] = self.controls;
         let d = sub(m, l);
         let e = sub(r, m);
         let f = sub(h, r);
-        v = add(v, scale(add(add(scale(d, (1.-t)*(1.-t)), scale(e, 2.*t*(1.-t))), scale(f, t*t)), 3.));
-        a = add(a, scale(add(scale(sub(e, d), 1.-t), scale(sub(f, e), t)), 6.));
+        v = add(
+            v,
+            scale(
+                add(
+                    add(scale(d, (1. - t) * (1. - t)), scale(e, 2. * t * (1. - t))),
+                    scale(f, t * t),
+                ),
+                3.,
+            ),
+        );
+        a = add(
+            a,
+            scale(add(scale(sub(e, d), 1. - t), scale(sub(f, e), t)), 6.),
+        );
         // Differentiate the inverse rotations in reverse order.
         for (i, turn) in turns.into_iter().enumerate().rev() {
             let mut w = [0.; 3];
             w[i] = self.rates[i];
-            let r = turn?.inverse();
-            a = r.vector(sub(a, cross(w, v)));
-            v = r.vector(v);
+            let f = turn?;
+            let r = Turn { s: -f.s, ..f };
+            a = r.apply(i, sub(a, cross(w, v)));
+            v = r.apply(i, v);
         }
         Some(a)
     }
