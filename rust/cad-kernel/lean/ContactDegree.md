@@ -100,3 +100,20 @@ search has finite depth and a finite search budget. An open chain
 remains open when no verified continuation has been found. Even a
 network with all its wires closed would still need loop nesting,
 material orientation, support surfaces and geometric validation.
+
+For a crossing of an edge and its incident contact sheet, a limiting
+equal-time visit can be singular. At the same spatial point the inverse
+trajectory has a double root of the face equation at the contact time
+and another root at the edge time. Under smooth coalescence the second
+derivative vanishes. This motivates setting the derivative of normal
+speed in the material null direction to zero. The Lean identity
+`returnPivot` verifies the resulting algebra assuming that derivative
+vanishes. It does not prove the limiting argument. The Rust corrector
+imposes this scalar together with source incidence and contact. It
+uses differences of the analytical scalar for the Newton row.
+
+`momentPairing` separates the source point and normal from the time
+dependent twist. For exchange of a regular contact branch the same
+formula with the differentiated twist gives the Newton derivative
+at fixed source coordinates. A single time chart can fail when that
+derivative vanishes or several visits compete.

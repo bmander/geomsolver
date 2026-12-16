@@ -163,6 +163,34 @@ fn original_vertex_and_cap_trim() {
         .unwrap()
         .unwrap();
     assert!(norm(sub(cap.point, [7., 0.9, 1.])) < 1e-10);
+
+    // Lift back onto the exact chart after a simultaneous corner
+    // correction. Even roundoff in a singleton coordinate is outside
+    // the chart used to seed continuation.
+    let corner = env
+        .boundary([side, top(3.1)], [6.99, 1., 1.])
+        .unwrap()
+        .unwrap();
+    let other = env.boundary([end, side], [7., 1., 0.97]).unwrap().unwrap();
+    let mut fan = [corner, cap, other];
+    for s in &mut fan {
+        for h in &mut s.sides {
+            match h.generator {
+                Generator::Edge(_) => h.args[1] = 1e-18,
+                Generator::End(_) => h.args[2] = 1. - 1e-15,
+                _ => unreachable!(),
+            }
+        }
+    }
+    let joint = env.junction(&fan, 0.15).unwrap();
+    assert!(norm(sub(joint.point, [7., 1., 1.])) < 1e-10);
+    for h in joint.sectors {
+        match h.generator {
+            Generator::Edge(_) => assert_eq!(h.args[1], 0.),
+            Generator::End(_) => assert_eq!(h.args[2], 1.),
+            _ => unreachable!(),
+        }
+    }
 }
 
 #[test]
@@ -353,4 +381,105 @@ fn self_intersection_of_a_rotating_edge_ends_at_a_pinch() {
             0.1
         )
         .is_none());
+}
+
+#[test]
+fn edge_return_at_a_fold() {
+    use cad_kernel::swept::degree;
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    // About Y, translated by (0,t,A(t)), A=-(t-1/2)^2/(2 cos(1/2)).
+    // On z=1, g=cos(t) A'(t)-x. At t=1/2, x=0, the null
+    // direction (-1,-1,1) also annihilates dg.
+    let c = 0.5_f64.cos();
+    let controls = [0.25, -1. / 12., -1. / 12., 0.25];
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        std::array::from_fn(|i| [0., i as f64 / 3., -controls[i] / (2. * c)]),
+        [0., 1., 0.],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 8).unwrap();
+    let (i, e) = tool
+        .edges()
+        .iter()
+        .enumerate()
+        .find(|(_, e)| {
+            e.v.iter().all(|&v| {
+                let [_, y, z] = tool.vertex(v).point();
+                y == 1. && z == 1.
+            })
+        })
+        .unwrap();
+    let (j, f) = tool
+        .faces()
+        .iter()
+        .enumerate()
+        .find(|(_, f)| f.surface.frame().z[2].abs() == 1. && f.surface.frame().o[2] == 1.)
+        .unwrap();
+    let pair = |s: f64, t: f64| {
+        let p = [-s.cos() * (s - 0.5) / c, 1. + t - s, 1.];
+        let m = path.at(s).unwrap();
+        let point = m.point(p);
+        let normal = m.vector([0., 0., 1.]);
+        let [u, v] = f.surface.inverse(p);
+        let face = degree::Hit {
+            generator: Generator::Face(j),
+            point,
+            normal,
+            args: [u, v, s],
+            distance: 0.,
+        };
+        let x = path.at(t).unwrap().inverse().point(point)[0];
+        let [l, r] = e.t.map(|u| e.point(u, tool.vertices())[0]);
+        let param = e.t[0] + (x - l) * (e.t[1] - e.t[0]) / (r - l);
+        let edge = degree::Hit {
+            generator: Generator::Edge(i),
+            args: [param, 0., t],
+            ..face
+        };
+        degree::Seam {
+            kind: if s == t {
+                degree::SeamKind::Tangent
+            } else {
+                degree::SeamKind::Crossing
+            },
+            sides: if s == t { [edge, face] } else { [face, edge] },
+            point,
+            tangent: [0., 1., 0.],
+        }
+    };
+    // Invert the later face contact to the edge at t=s+d.
+    let returning = |d: f64| {
+        let residual = |s: f64| {
+            let m = path.at(s + d).unwrap().inverse();
+            m.point(pair(s, s + d).point)[2] - 1.
+        };
+        let (mut l, mut r) = (0.48, 0.52);
+        assert!(residual(l) * residual(r) < 0.);
+        for _ in 0..40 {
+            let s = (l + r) * 0.5;
+            if residual(s) * residual(l) > 0. {
+                l = s
+            } else {
+                r = s
+            }
+        }
+        pair(r, r + d)
+    };
+    let crossing = returning(-0.006);
+    let tangent = pair(0.501, 0.501);
+    let joint = env.junction(&[crossing, tangent], 0.01).unwrap();
+    assert!(norm(sub(joint.point, pair(0.5, 0.5).point)) < 1e-9);
+    assert!(env.junction(&[crossing, tangent], 1e-6).is_none());
+    assert!(env.junction(&[tangent, tangent], 0.01).is_none());
+
+    let paths = vec![
+        vec![returning(-0.03), crossing],
+        vec![tangent, pair(0.52, 0.52)],
+    ];
+    let net = env.sew_with_returns(&paths, 1e-4, 0.01).unwrap();
+    assert_eq!(net.vertices.len(), 1);
+    let clipped = net.clipped(&paths).unwrap();
+    assert_eq!(clipped[0][1].point, clipped[1][0].point);
+    assert!(norm(sub(clipped[0][1].point, pair(0.5, 0.5).point)) < 1e-9);
 }

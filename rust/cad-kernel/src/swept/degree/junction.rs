@@ -144,13 +144,65 @@ impl Envelope<'_> {
         }
     }
 
+    // A second visit of a contact sheet can converge to the time
+    // of the incident edge. For a regular swept edge the two distinct
+    // inverse images then coalesce along (-alpha, -beta, 1).
+    // Differentiating contact in this null direction gives -K.
+    // K itself is analytical. Only its Newton row uses differences.
+    fn fold_row(&self, j: usize, x: V, k: usize, sys: &mut System) -> Option<()> {
+        let eval = |q: V| {
+            let (_, a, b, w, d) = self.contact(j, q, self.path.at(q[2]).ok()?)?;
+            let n = cross(a, b);
+            let da = dot(cross(w, b), n);
+            let db = dot(cross(a, w), n);
+            Some((
+                (da * d[0] + db * d[1]) / dot(n, n) - d[2],
+                [norm(a), norm(b), self.size / (self.span[1] - self.span[0])],
+            ))
+        };
+        let (value, lengths) = eval(x)?;
+        let mut grad = [0.; 3];
+        for r in 0..3 {
+            let h = 1e-6 * self.size / lengths[r];
+            let mut lo = x;
+            let mut hi = x;
+            lo[r] -= h;
+            hi[r] += h;
+            if r == 2 {
+                lo[r] = lo[r].max(self.span[0]);
+                hi[r] = hi[r].min(self.span[1]);
+            }
+            grad[r] = (eval(hi)?.0 - eval(lo)?.0) / (hi[r] - lo[r]);
+        }
+        let scale = 1. / norm(std::array::from_fn(|r| grad[r] / lengths[r]));
+        sys.row(
+            value * scale,
+            &[
+                (k, grad[0] * scale),
+                (k + 1, grad[1] * scale),
+                (k + 2, grad[2] * scale),
+            ],
+        );
+        Some(())
+    }
+
     /// Refine a candidate junction inside a ball of radius `reach`.
     /// The input is a cyclic fan of incident seams. Side 1 of each
     /// seam must match side 0 of the next, including the closing pair.
     /// Reject rank loss, incompatible source incidence or large gaps.
     pub fn junction(&self, fan: &[Seam], reach: f64) -> Option<Junction> {
         let count = fan.len();
-        if !(3..=32).contains(&count) || !(reach > 0. && reach.is_finite()) {
+        if !(2..=32).contains(&count) || !(reach > 0. && reach.is_finite()) {
+            return None;
+        }
+        if count == 2
+            && !(fan.iter().any(|s| s.kind == SeamKind::Crossing)
+                && fan.iter().any(|s| s.kind == SeamKind::Tangent)
+                && matches!(
+                    fan[0].sides.map(|h| h.generator),
+                    [Edge(_), Face(_)] | [Face(_), Edge(_)]
+                ))
+        {
             return None;
         }
         let center = scale(
@@ -217,6 +269,16 @@ impl Envelope<'_> {
             let mut smooth_agrees = true;
             for (i, s) in sectors.iter_mut().enumerate() {
                 let k = offset(i);
+                // Fixed chart coordinates have a singleton domain.
+                // Even a tiny QR residual here would make the witness
+                // unusable for subsequent continuation. Evaluate all
+                // equations and the final gap on the exact chart.
+                match s.generator {
+                    Start(_) => x[k + 2] = self.span[0],
+                    End(_) => x[k + 2] = self.span[1],
+                    Edge(_) => x[k + 1] = 0.,
+                    _ => {}
+                }
                 let (u, v, t) = (x[k], x[k + 1], x[k + 2]);
                 let m = self.path.at(t).ok()?;
                 s.args = [u, v, t];
@@ -251,6 +313,9 @@ impl Envelope<'_> {
                             return None;
                         }
                         let (p, a, b, w, d) = self.contact(j, s.args, m)?;
+                        if count == 2 && matches!(s.generator, Face(_)) {
+                            self.fold_row(j, s.args, k, &mut sys)?;
+                        }
                         let n = cross(a, b);
                         // Scale a speed residual by its derivative in model
                         // units. A full time interval would overweight

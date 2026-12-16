@@ -126,3 +126,36 @@ theorem planeContact (a b c s : R) :
     a*u + b*v + c*d = 0 ∧ -b*u + a*v = s*d := by
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- At fixed source coordinates both the normal speed and its time
+-- derivative separate into a source normal and moment contracted
+-- with a time-dependent twist (respectively its derivative).
+theorem momentPairing (p n v omega : P R) :
+    dot n (vel v (cross omega p) 1 1) =
+    dot n v + dot (cross p n) omega := by
+  unfold dot vel cross
+  grind
+end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- At a coalescing edge return, the inverse trajectory in the
+-- incident face has velocity (-a,-b,1). Its contact derivative
+-- vanishes at a limiting double root. Clear the denominator |n|²
+-- when recovering a and b from the surface partials.
+theorem returnPivot (u v : P R) (a b gu gv gt : R)
+    (h : gu * (-a) + gv * (-b) + gt = 0) :
+    let w := vel u v a b
+    let n := cross u v
+    dot (cross w v) n * gu + dot (cross u w) n * gv = dot n n * gt := by
+  have e : gt = a * gu + b * gv := by grind
+  rw [e]
+  simp only [dot, vel, cross]
+  grind
+end ContactDegree

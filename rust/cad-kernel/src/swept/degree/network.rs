@@ -153,7 +153,19 @@ impl Envelope<'_> {
     /// Assemble analytic trim paths. Incomplete walks stay open and
     /// are never closed by a straight segment or a coordinate weld.
     pub fn sew(&self, paths: &[Vec<Seam>], reach: f64) -> Result<Network, KernelError> {
-        if !(reach > 0. && reach.is_finite())
+        self.sew_with_returns(paths, reach, reach)
+    }
+
+    /// Permit a separate search radius for the limiting event of a
+    /// crossing and an incident tangent arc. The residual tolerance
+    /// is independent of both search radii.
+    pub fn sew_with_returns(
+        &self,
+        paths: &[Vec<Seam>],
+        reach: f64,
+        return_reach: f64,
+    ) -> Result<Network, KernelError> {
+        if !(reach > 0. && reach.is_finite() && return_reach > 0. && return_reach.is_finite())
             || paths.iter().any(|p| {
                 p.len() < 2
                     || p.iter()
@@ -203,6 +215,67 @@ impl Envelope<'_> {
                 ends[a.arc][a.last as usize] = Some(vertices.len());
             }
             vertices.push((junction, fan));
+        }
+        // Near a fold the visibility test can stop well past the
+        // singularity on one trace and just short on the other. Search
+        // for a two-sector return only after regular corners. Require
+        // opposite directions and the same two inverse visits.
+        for (i, candidates) in neighbours(paths, return_reach).iter().enumerate() {
+            if ends[i / 2][i % 2].is_some() {
+                continue;
+            }
+            let a = EndUse::at(i, 0);
+            let s = end_seam(paths, a);
+            if s.kind != SeamKind::Crossing {
+                continue;
+            }
+            for &j in candidates {
+                if j / 2 == i / 2 || ends[j / 2][j % 2].is_some() {
+                    continue;
+                }
+                let mut b = EndUse::at(j, 0);
+                let mut q = end_seam(paths, b);
+                if q.kind != SeamKind::Tangent {
+                    continue;
+                }
+                if q.sides[0].generator == s.sides[0].generator {
+                    b = b.other();
+                    q = end_seam(paths, b);
+                }
+                let dir = if a.last == b.last { 1. } else { -1. };
+                if dir * dot(s.tangent, q.tangent) > -0.98
+                    || (0..2).any(|k| {
+                        s.sides[k].generator != q.sides[1 - k].generator
+                            || (s.sides[k].args[2] - q.sides[1 - k].args[2]).abs()
+                                > (self.span[1] - self.span[0]) * 0.01
+                    })
+                {
+                    continue;
+                }
+                let Some(joint) = self.junction(&[s, q], return_reach) else {
+                    continue;
+                };
+                let continues = |u: EndUse, tip: Seam| {
+                    let sign = if u.last { 1. } else { -1. };
+                    let delta = sub(joint.point, tip.point);
+                    let far = end_seam(paths, u.opposite());
+                    let projection = sign * dot(delta, tip.tangent);
+                    projection.abs() >= 0.98 * norm(delta)
+                        && (projection >= 0.
+                            || sign * dot(sub(joint.point, far.point), tip.tangent) > 0.)
+                };
+                if !continues(a, s) || !continues(b, q) {
+                    continue;
+                }
+                next[i][1] = Some(b);
+                next[j][b.side] = Some(a.other());
+                next[i][0] = Some(b.other());
+                next[j][1 - b.side] = Some(a);
+                ends[i / 2][i % 2] = Some(vertices.len());
+                ends[j / 2][j % 2] = Some(vertices.len());
+                vertices.push((joint, vec![a, b]));
+                break;
+            }
         }
         let mut wires = Vec::new();
         let mut visited = vec![[false; 2]; paths.len()];
