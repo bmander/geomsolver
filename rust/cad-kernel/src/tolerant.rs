@@ -109,13 +109,15 @@ impl Tol {
     /// **The result checked** (`CHECKED`): the gap a Boolean's result is held to, every edge's
     /// curve against its faces and vertices.
     pub fn checked(self) -> f64 { CHECKED*self.0 }
-    /// **What two faces' boxes share, read for one surface** (half `ON_CURVE`): two faces within
+    /// **What two faces' boxes share, read for one surface** (`HALF` of `ON_CURVE`): two faces within
     /// `ON_CURVE` tolerances of each other have boxes no farther apart than that, so each box is
-    /// widened by half of it before what they share is read. Widened by the tolerance alone, two
+    /// widened by half of it before what they share is read — wherever one surface is read over
+    /// what two faces' boxes share (`one_surface`, `Surfaces::one`, `Shared::index_over`,
+    /// `Shared::one`), at the reach `ssi::same_over` is then given. Widened by the tolerance alone, two
     /// parallel planes a few tolerances apart — flat boxes with no thickness across them — shared
     /// nothing and were read as two surfaces, though an edge of either lies within the reach of the
     /// other and was laid as one edge with it (brep-bench's `tangent/boxes-a-hair-apart-united`).
-    pub(crate) fn sharing(self) -> f64 { 0.5*ON_CURVE*self.0 }
+    pub(crate) fn sharing(self) -> f64 { HALF*ON_CURVE*self.0 }
     /// **A curve fitted** (`FIT`): a curve fitted through points of a meeting stands within this
     /// of them, so a point of it stands within the tolerance of both surfaces.
     pub fn fit(self) -> f64 { FIT*self.0 }

@@ -230,7 +230,7 @@ laid.
 
 **Two faces' boxes are read as sharing space where they come within `ON_CURVE` tolerances of each
 other** (`Tol::sharing`, half the reach a box: `tolerant::one_surface`, `Surfaces::one`,
-`Shared::index_over`): two faces within the reach of one surface have boxes no farther apart than
+`Shared::index_over`, `Shared::one`): two faces within the reach of one surface have boxes no farther apart than
 it, and an edge of either lies within the reach of the other, where it is laid as one edge with
 the other's. Read with each box widened by the tolerance alone, two parallel planes a few
 tolerances apart — flat boxes with no thickness across them — shared nothing and were two

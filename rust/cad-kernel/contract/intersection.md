@@ -706,10 +706,11 @@ in seven steps, passed its start before a close was looked for, and was laid twi
 twice from each face's area; a step shortened for its turn whose shorter steps do not land (the
 tangent swinging beside a touch) is taken as it was, so the bound leaves no march worse off.
 
-**The cubic through a branch so marched is refined while each round at least halves its worst
-stray from the meeting**, a polyline taken only where it stops converging (about a pinch, where
-the meeting turns within a few points): a cubic that follows the meeting strays as the cube of its
-spacing, and three rounds left the one loop of two rods of one radius whose axes pass `2e-4` apart,
+**The cubic through a branch so marched is refined while each round brings its worst stray from
+the meeting to a quarter or less, within `MARCHED_MOST` points**, a polyline (held to as many)
+taken only where it stops converging (about a pinch, where the meeting turns within a few points):
+a cubic that follows the meeting strays as the cube of its spacing, an eighth a round, and three
+rounds left the one loop of two rods of one radius whose axes pass `2e-4` apart,
 54 long and met at 0.64° beside its necks, `1.2e-8` off where its fit asks a quarter of the
 tolerance; its polyline asked more points than it may have, and the meeting was refused ("a
 cylinder and a cylinder meet at 0.64° … nearly touching"; brep-bench's

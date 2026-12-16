@@ -408,7 +408,7 @@ impl BSpline {
             let (pa,pz) = (self.point(a),self.point(z));
             if distance(pa,pz) <= 1e-12*(1.+norm(pa)) {
                 let other = self.refined(p,if t == a { z } else { a });
-                if distance(self.point(other),p) < distance(self.point(t),p) { return other }
+                if distance(self.point(other),p) < distance(if t == a { pa } else { pz },p) { return other }
             }
         }
         t

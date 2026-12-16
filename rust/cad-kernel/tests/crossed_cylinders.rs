@@ -40,16 +40,22 @@ fn pair(dr: f64,theta: f64,e: f64) -> (Brep,Brep,f64) {
 /// Every Boolean of the rods either way round: closed, and their volumes the closed form's.
 fn held(dr: f64,deg: f64,e: f64) {
     let (a,b,common) = pair(dr,deg.to_radians(),e);
-    let (va,vb) = (volume(&a),volume(&b));
     let what = format!("radii 6 and 6{dr:+e} at {deg}°, {e:e} apart");
     // the rods' own volumes and the closed form's measured alike, to the bar of the traced loops
-    let bar = 1e-7*common;
-    for (x,y,vx,vy) in [(&a,&b,va,vb),(&b,&a,vb,va)] {
+    every_boolean(&a,&b,common,1e-7,&what,|x,y,op| boolean(x,y,op,TOL));
+}
+
+/// Every Boolean of `a` and `b` either way round, made by `combine`: closed, and their volumes those
+/// of the rods' own and `common` between them, to `bar` of `common`.
+fn every_boolean(a: &Brep,b: &Brep,common: f64,bar: f64,what: &str,
+    combine: impl Fn(&Brep,&Brep,Op) -> Result<Brep,cad_kernel::KernelError>) {
+    let (va,vb) = (volume(a),volume(b));
+    for (x,y,vx,vy) in [(a,b,va,vb),(b,a,vb,va)] {
         for (op,want) in [(Op::Union,vx+vy-common),(Op::Cut,vx-common),(Op::Common,common)] {
-            let out = boolean(x,y,op,TOL).unwrap_or_else(|m| panic!("{what}, {op:?}: {m}"));
+            let out = combine(x,y,op).unwrap_or_else(|m| panic!("{what}, {op:?}: {m}"));
             out.check(1e-8).unwrap_or_else(|m| panic!("{what}, {op:?}: {m}"));
             let v = volume(&out);
-            assert!((v-want).abs() <= bar,"{what}, {op:?}: {v} against {want} ({:.1e})",(v-want)/common);
+            assert!((v-want).abs() <= bar*common,"{what}, {op:?}: {v} against {want} ({:.1e})",(v-want)/common);
         }
     }
 }
@@ -96,16 +102,8 @@ fn rods_of_one_radius_passing_a_hair_apart() {
     for e in [2e-4,1e-3] {
         let a = rod([0.;3],[1.,0.,0.],r,half);
         let b = rod([0.,0.,e],[0.,1.,0.],r,half);
-        let (va,common) = (PI*r*r*2.*half,rods_shared(r,r,PI/2.,e));
         let what = format!("rods of radius {r}, {e:e} apart");
-        for (x,y) in [(&a,&b),(&b,&a)] {
-            for (op,want) in [(Op::Union,2.*va-common),(Op::Cut,va-common),(Op::Common,common)] {
-                let out = combined(x,y,op,0.).unwrap_or_else(|m| panic!("{what}, {op:?}: {m}"));
-                out.check(1e-8).unwrap_or_else(|m| panic!("{what}, {op:?}: {m}"));
-                let v = volume(&out);
-                assert!((v-want).abs() <= 1e-9*common,"{what}, {op:?}: {v} against {want} ({:.1e})",(v-want)/common);
-            }
-        }
+        every_boolean(&a,&b,rods_shared(r,r,PI/2.,e),1e-9,&what,|x,y,op| combined(x,y,op,0.));
     }
 }
 

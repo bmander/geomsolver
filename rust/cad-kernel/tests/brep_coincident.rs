@@ -32,8 +32,12 @@ fn moved_by(a: &Brep,b: &Brep,area: f64) -> f64 { cad_kernel::tolerant::ON_CURVE
 /// became is written on the solid's surface (the lower operand's), and the other's edges and
 /// corners laid on it stood no farther off it than the two surfaces stood apart there.
 fn built(a: &Brep,b: &Brep,op: Op,what: &str) -> Brep {
+    sound(combined_written(a,None,b,op,0.).unwrap_or_else(|e| panic!("{what}: {e}")).0,a,b,what)
+}
+
+/// `out`, the Boolean of `a` and `b`, checked as `built` checks it.
+fn sound(out: Brep,a: &Brep,b: &Brep,what: &str) -> Brep {
     let tol = tolerance(a.size().max(b.size()));
-    let out = combined_written(a,None,b,op,0.).unwrap_or_else(|e| panic!("{what}: {e}")).0;
     out.check(10.*tol).unwrap_or_else(|e| panic!("{what}: {e}"));
     let reach = cad_kernel::tolerant::ON_CURVE*tol;
     for (fi,f) in out.faces().iter().enumerate() {
@@ -129,25 +133,26 @@ fn flush_blocks_overlapping_in_part_are_united() {
 #[test]
 fn blocks_whose_faces_stand_a_hair_apart_are_combined() {
     let (lo,hi) = ([0.,0.,0.],[10.,6.,4.]);
-    let a = crate::brep::block(lo,hi);
+    let a = block(lo,hi);
     // the bench's moves: its low corner's, then its high corner's
     let moves: [f64;6] = [-1e-7,2e-7,-1e-5,1e-6,-1e-8,5e-8];
     let size = |l: V,h: V| (h[0]-l[0])*(h[1]-l[1])*(h[2]-l[2]);
     for turn in 0..6 { for sign in [1.,-1.] {
         let m: [f64;6] = std::array::from_fn(|k| sign*moves[(k+turn)%6]);
         let (bl,bh): (V,V) = (std::array::from_fn(|k| lo[k]+m[k]),std::array::from_fn(|k| hi[k]+m[3+k]));
-        let b = crate::brep::block(bl,bh);
+        let b = block(bl,bh);
         let shared = size(std::array::from_fn(|k| lo[k].max(bl[k])),std::array::from_fn(|k| hi[k].min(bh[k])));
         let (va,vb) = (size(lo,hi),size(bl,bh));
         let what = format!("moved by {m:?}");
-        let tol = tolerance(a.size().max(b.size()));
         // (each face read on the other's surface moves the volume by its area times their distance)
         let bar = moved_by(&a,&b,2.*(10.*6.+10.*4.+6.*4.));
         for (x,y,vx) in [(&a,&b,va),(&b,&a,vb)] {
             for (op,want) in [(Op::Union,va+vb-shared),(Op::Cut,vx-shared),(Op::Common,shared)] {
-                let out = combined(x,y,op,0.).unwrap_or_else(|e| panic!("{what}, {op:?}: {e}"));
-                out.check(10.*tol).unwrap_or_else(|e| panic!("{what}, {op:?}: {e}"));
-                close(volume(&out),want,bar,&format!("{what}, {op:?}"));
+                // (`combined`, not a body's `combined_written`, which would move every face within
+                // its flush reach onto the other's — the 1e-5 moves too — and build other boxes)
+                let what = format!("{what}, {op:?}");
+                let out = sound(combined(x,y,op,0.).unwrap_or_else(|e| panic!("{what}: {e}")),x,y,&what);
+                close(volume(&out),want,bar,&what);
             }
         }
     } }

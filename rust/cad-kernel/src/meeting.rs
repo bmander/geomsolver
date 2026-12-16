@@ -763,6 +763,10 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
     Ok((t,branches.into_branches()))
 }
 
+/// **The most points a branch marched in both surfaces' parameters is fitted through**, its cubic's
+/// refined or its polyline's.
+const MARCHED_MOST: usize = 200_000;
+
 /// **Where two surfaces meet, marched in both their parameters at once** (#942 F1, `marched`'s
 /// fallback; first the general road's, `swept::general::beside_rails`): from `seed` (on
 /// both), the solutions `x = (u_a, v_a, u_b, v_b)` of `A(u_a, v_a) = B(u_b, v_b)` followed both ways
@@ -928,9 +932,10 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     chain.extend(halves[0].iter().skip(if halves.len() > 1 { 1 } else { 0 }).cloned());
     if chain.len() < 2 { return None }
     // the cubic, refined where it strays from the meeting halfway between two of its points, for as
-    // long as each round brings its worst stray down by at least half (a cubic that follows the
-    // meeting converges as the cube of its spacing: one round past a pinch's turn, three times as
-    // many points round a long loop met at under a degree)
+    // long as each round brings its worst stray down to a quarter or less, within the points a
+    // branch may have (a cubic that follows the meeting strays as the cube of its spacing, an
+    // eighth a round: one round past a pinch's turn, three times as many points round a long loop
+    // met at under a degree)
     let mut before = f64::INFINITY;
     for _ in 0..8 {
         let xs: Vec<V> = chain.iter().map(|c| c.1).collect();
@@ -960,7 +965,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
         }
         if more.is_empty() { return Some(Curve::BSpline(std::sync::Arc::new(curve))) }
         if crate::debug() { eprintln!("brep: marched {} points, {} more, the worst {worst:e} off",chain.len(),more.len()) }
-        if !(worst <= 0.5*before) { break }
+        if !(worst <= 0.25*before) || chain.len()+more.len() > MARCHED_MOST { break }
         before = worst;
         for (i,m) in more.into_iter().rev() { chain.insert(i,m) }
     }
@@ -974,7 +979,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             // Every outstanding interval must emit at least its
             // right endpoint. Splitting one adds another mandatory
             // endpoint. Check the point budget before a Newton solve.
-            if fine.len()+todo.len()+1 > 200_000 { return None }
+            if fine.len()+todo.len()+1 > MARCHED_MOST { return None }
             // At the depth limit the original chord is kept either
             // way. Its midpoint can cost 60 Newton steps at a pinch.
             if depth < 24 {
@@ -1282,7 +1287,7 @@ impl Shared {
         if i == j { return true }
         let classed = self.classed.contains(&i) && self.classed.contains(&j);
         if classed && self.surfaces[i].kind() == self.surfaces[j].kind() { return false }
-        let shared = common(self.regions[i],self.regions[j],tol.length());
+        let shared = common(self.regions[i],self.regions[j],tol.sharing());
         (0..3).all(|k| shared.0[k] <= shared.1[k])
             && super::ssi::same_over(&self.surfaces[i],&self.surfaces[j],tol.on_curve(),shared)
     }
