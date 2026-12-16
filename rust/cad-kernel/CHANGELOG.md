@@ -16,7 +16,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A round that ends at a shallow crease (a wall going on out of its
   line by a few degrees) is carried on past the vertex as far as its
   section takes to clear the wall, up to 128 radii; a run that cannot
-  clear it within its spine is refused, never searched for ever.
+  clear it within its spine is refused, never searched for ever. Where
+  the crease turns less than five degrees, `roll` rounds the edge on
+  past it too, as one run mitred at the crease.
 
 - A spline swept along a line runs on past its curve's ends along its
   tangents: its point, its parameters and its offset sheet there, as

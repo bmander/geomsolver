@@ -1,9 +1,10 @@
 //! **A run ending at a shallow crease, and a spline swept along a line run on past its ends** (#1154
 //! item 3): a slab's front wall is a spline swept along `z`, and past its end a plane wall goes on
 //! out of its line by a few degrees; the top rims of both are rounded, each cut off where the other
-//! wall meets it. Written with a straight spline, each round takes off what the same slab with a
-//! plane front takes; the swept spline runs on past its curve's ends along its tangents, as its
-//! signed distance always read it; and one run on so is the surface it was.
+//! wall meets it, or, under five degrees, both by one call turning at the crease. Written with a
+//! straight spline, each round takes off what the same slab with a plane front takes; the swept
+//! spline runs on past its curve's ends along its tangents, as its signed distance always read it;
+//! and one run on so is the surface it was.
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{prism,Profile,ProfileEdge};
 use cad_kernel::geom::{tolerance,BSpline,Curve,Frame,Surface,V};
@@ -117,4 +118,62 @@ fn a_spline_run_on_is_the_same_surface() {
     let mut bent = spline.clone();
     bent.poles[2][1] += 0.01;
     assert!(!cad_kernel::ssi::same(&swept(bent.run_on(4.)),&swept(spline),1e-9));
+}
+
+/// **A rim turning at a crease of a few degrees is one run** (#1154 item 3): a box whose front is
+/// broken 3° along a vertical line, its top rim rounded by one call. Both edges are rolled, and the
+/// round is the two cylinders mitred at the plane bisecting the crease: the corner's section
+/// `S = (1 − π/4) r²` along each wall's length `L`, less what the mitre takes from the fibres
+/// standing in from the wall, `2 tan(θ/2) S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the section's
+/// middle's depth.
+#[test]
+fn a_rim_turning_at_a_shallow_crease_is_one_run() {
+    let (l,w,h,r) = (30.,10.,5.,1.);
+    for bend in [3.,4.5] {
+        let th = f64::to_radians(bend);
+        let (c,s) = (th.cos(),th.sin());
+        let corners: [V;5] = [[-l,0.,0.],[0.,0.,0.],[l*c,l*s,0.],[l*c-w*s,l*s+w*c,0.],[-l,w,0.]];
+        let edges = (0..5).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%5]}).collect();
+        let mut b = prism(&Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![edges],names:vec![]},0.,h).unwrap();
+        b.rename_faces(|i,n| *n = format!("face {i}").into());
+        let round = cad_kernel::fillet::roll(&b,[-l/2.,0.,h],r,tolerance(b.size())).unwrap();
+        assert_eq!(round.chain.len(),2,"bent {bend}°: {:?}",round.chain);
+        // the spine, joined where the ball touches both walls: everywhere `r` under the top and
+        // from the nearer wall, across the crease too
+        let [t0,t1] = round.spine.domain();
+        for k in 0..=200 {
+            let p = round.spine.point(t0+(t1-t0)*k as f64/200.);
+            let walls = [p[1],-p[0]*s+p[1]*c];
+            assert!((p[2]-(h-r)).abs() <= 1e-9 && (walls[0].min(walls[1])-r).abs() <= 1e-9,"bent {bend}°: the spine at {p:?}");
+        }
+        let rounded = combined(&b,&round.piece,Op::Cut,0.).unwrap();
+        rounded.check(1e-7).unwrap();
+        let pi = std::f64::consts::PI;
+        let area = (1.-pi/4.)*r*r;
+        let depth = r*(10.-3.*pi)/(3.*(4.-pi));
+        let exact = 2.*l*area-2.*(th/2.).tan()*area*depth;
+        let taken = volume(&b)-volume(&rounded);
+        assert!((taken-exact).abs() <= 1e-9*volume(&b),"bent {bend}°: {taken} taken off, the closed form {exact}");
+    }
+}
+
+/// **The run that never returned** (#1154 item 3): a slab 20 long whose front is a spline bowing
+/// out and curling back in at its end, where a plane wall goes on out of its line by 10°. The ball
+/// was rolled on past the end along the spline's spine, which held its point at the end of its
+/// domain, and never cleared the wall: the search ran past ten minutes. The spine now runs on along
+/// the wall's tangent, the run clears the wall within the spine it has, and the round is built.
+#[test]
+fn a_run_past_a_wall_curling_in_returns() {
+    let s = BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![[0.,0.,0.],[20./3.,-1.,0.],[40./3.,0.,0.],[20.,0.,0.]]).unwrap();
+    let a = f64::to_radians(10.);
+    let e = [20.+10.*a.cos(),10.*a.sin(),0.];
+    let edges = vec![ProfileEdge::Spline(Arc::new(s)),ProfileEdge::Line {a:[20.,0.,0.],b:e},
+        ProfileEdge::Line {a:e,b:[e[0],8.,0.]},ProfileEdge::Line {a:[e[0],8.,0.],b:[0.,8.,0.]},
+        ProfileEdge::Line {a:[0.,8.,0.],b:[0.,0.,0.]}];
+    let mut b = prism(&Profile {origin:[0.,0.,0.],normal:[0.,0.,1.],loops:vec![edges],names:vec![]},0.,5.).unwrap();
+    b.rename_faces(|i,n| *n = format!("face {i}").into());
+    let removed = taken(&b,[10.,-0.75,5.]);
+    // (the corner's section along the 20 of front, and a little of the wedge past its end)
+    let corner = 1.-std::f64::consts::PI/4.;
+    assert!(removed > corner*19. && removed < corner*22.,"{removed}");
 }

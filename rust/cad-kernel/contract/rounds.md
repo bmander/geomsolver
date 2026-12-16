@@ -303,7 +303,8 @@ nothing off yet"), as an L's inside edge ending on the same wall is.
 ## A run ending at a shallow crease is carried on until its section clears the face, and never further than its spine
 
 **Gate:** `shallow_ends::a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does`,
-`shallow_ends::a_curved_rim_ending_at_a_shallow_crease_is_rounded`.
+`shallow_ends::a_curved_rim_ending_at_a_shallow_crease_is_rounded`,
+`shallow_ends::a_run_past_a_wall_curling_in_returns`.
 
 **A run that ends where the face cutting it off goes on nearly in the run's line** (#1154 item 3):
 a wall going on out of a rim's wall by a few degrees. The ball rolls on past the vertex until its
@@ -320,7 +321,29 @@ The gates round a slab's top rims where its front wall, a spline swept along `z`
 wall goes on out of its line by 90, 10 and 3 degrees. Each rim is cut off where the other wall meets
 it. With the spline straight, each round takes off what the same slab with a plane front takes, to
 1e-7. With the spline bowed, the round takes off the straight wall's and the corner's section
-`(1 − π/4) r²` along the length the bow adds, to 1e-5.
+`(1 − π/4) r²` along the length the bow adds, to 1e-5. The run that never returned — a front
+curling back in at its end, a wall going on 10° out of its line, rolled on past the end along a
+spine held at its domain's end for more than ten minutes — is built.
+
+## A run turning at a crease of under five degrees goes on as one, mitred where it turns
+
+**Gate:** `shallow_ends::a_rim_turning_at_a_shallow_crease_is_one_run`.
+
+**Where a run ends at a vertex where one of its faces is broken by a crease turning less than
+`TURNED` (5°), and the edge between the other face and the face beyond the crease goes on from
+there, `roll` rolls that edge too** (#1154 item 3, `turning`), and so on along every such crease.
+A face going on tangent (a seam, cut off in the ball's section there) is no crease. Each run is cut
+off where the next face meets it, so the pieces overlap past the crease, and their union is the
+round turning there. Its canal is mitred: each stretch is its own ball's, continuous across the
+crease, and the two meet where the ball touches all three faces, which for planes lies in the plane
+bisecting the crease. The spine and the contacts are the runs' own, cut where the ball touches the
+next run's face and joined there. The edges are both runs', and the trims are the outer ends'.
+
+The gate rounds a box whose front is broken 3° (and 4.5°) along a vertical line, its top rim rolled
+by one call at one edge. Both edges are in the run. The spine is everywhere `r` under the top and
+`r` from the nearer wall. The volume taken off is the closed form of two prisms of the corner's
+section `S = (1 − π/4) r²` mitred: `2 L S − 2 tan(θ/2) S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the
+section's middle's depth from the wall, to 1e-9 of the box.
 
 ## A radius whose rate jumps breaks the canal at each crease
 
