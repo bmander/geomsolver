@@ -798,8 +798,8 @@ mod rounded_boxes {
     #[test]
     fn full_edge_blend_uses_the_graph_and_obeys_precision_and_budget() {
         use cad_kernel::{Unbuilt,swept::closed::closed_within,util::meter::{Budget,Stage}};
-        // An unresolved incidence still exercises the checked fit.
-        let cube = tool([0.6;3],0.16);
+        // At radius 0.1 the inset has unit side and the motion still needs the checked fit.
+        let cube = tool([0.6;3],0.1);
         let path = tumble(0.25,0.);
         let a = 75_f64.to_radians();
         let b = sweeps::sweep(&cube,&path,[a,-a],0.006).unwrap().built().unwrap();
@@ -811,7 +811,7 @@ mod rounded_boxes {
             let (i,f) = match face.surface {
                 Surface::Plane(f) => (0,f),
                 Surface::Cylinder(f,r) | Surface::Sphere(f,r) => {
-                    assert!((r-0.16).abs()<1e-12);
+                    assert!((r-0.1).abs()<1e-12);
                     (if matches!(face.surface,Surface::Sphere(..)) {2} else {1},f)
                 }
                 Surface::BSpline(..) => { counts[3]+=1; continue }
@@ -833,8 +833,8 @@ mod rounded_boxes {
                 let back = path.at(t).unwrap().inverse();
                 let mut q = sub(back.point(f.o),CENTER).map(f64::abs);
                 q.sort_by(f64::total_cmp);
-                let h = if i==0 {0.6} else {0.44};
-                norm(sub(q,[0.44,0.44,h]))<1e-10
+                let h = if i==0 {0.6} else {0.5};
+                norm(sub(q,[0.5,0.5,h]))<1e-10
             }));
         }
         assert_eq!(counts,[6,10,8,10]);
@@ -844,13 +844,13 @@ mod rounded_boxes {
         // a quarter turn gives r * (d_max*pi/2 - (d_max-d_min)).
         flats.sort_by(f64::total_cmp);
         joins.sort_by(f64::total_cmp);
-        let short = flats[0]/0.88;
-        assert!(short>0. && short<0.88);
-        assert!(flats[1..].iter().all(|a|(a-0.88*0.88).abs()<1e-12));
+        let short = flats[0];
+        assert!(short>0. && short<1.0);
+        assert!(flats[1..].iter().all(|a|(a-1.0).abs()<1e-12));
         assert_eq!(joins.len(),2);
-        let full = 0.16*0.88*PI/2.;
+        let full = 0.1*PI/2.;
         assert!((joins[1]-full).abs()<1e-10);
-        assert!((joins[0]-full+0.16*(0.88-short)).abs()<1e-10);
+        assert!((joins[0]-full+0.1*(1.0-short)).abs()<1e-10);
         b.check(geom::tolerance(b.size())).unwrap();
         let step = step::write(&b,"rounded box",geom::tolerance(b.size()),step::Fit::Exact).unwrap();
         for (entity,n) in [("PLANE(",6),("CYLINDRICAL_SURFACE(",10),("SPHERICAL_SURFACE(",8)] {
@@ -876,7 +876,7 @@ mod rounded_boxes {
                 }
                 let min = poses.iter().map(|m| {
                     let q = sub(m.point(p),CENTER);
-                    norm(q.map(|x| (x.abs()-0.44).max(0.)))-0.16
+                    norm(q.map(|x| (x.abs()-0.5).max(0.)))-0.1
                 }).fold(f64::INFINITY,f64::min);
                 let r = norm(sub(p,[0.,0.5,0.5]));
                 let speed = r+0.25*(r+4.5_f64.sqrt());
@@ -884,7 +884,7 @@ mod rounded_boxes {
             }
         }
         assert!(interior>0);
-        // There is no exact B-rep route for this motion. Do not quietly
+        // The native solver declines this motion. Do not quietly
         // replace a working-precision request with this fit.
         assert!(sweeps::sweep(&cube,&path,[-a,a],geom::tolerance(cube.size())).unwrap().built().is_err());
         let budget = Budget::UNLIMITED.with(Stage::Membership,0);
@@ -894,10 +894,10 @@ mod rounded_boxes {
 
     #[test]
     fn visible_flanks_follow_the_motion_and_round_radius() {
-        // Both rolls resolve the rim births analytically. The long
+        // These rolls resolve the rim births analytically. The long
         // roll needs a bounded chart on the trimmed angular interval.
         let path = tumble(0.25,0.);
-        for (degrees,r,planes,cylinders,moving) in [(1_f64,0.15,8,20,15),(75.,0.096,7,19,24)] {
+        for (degrees,r,planes,cylinders,moving) in [(1_f64,0.15,8,20,15),(75.,0.096,7,19,24),(75.,0.16,7,19,24)] {
             let a = degrees.to_radians();
             let cube = tool([0.6;3],r);
             let b = sweeps::sweep(&cube,&path,[-a,a],0.006).unwrap().built().unwrap();

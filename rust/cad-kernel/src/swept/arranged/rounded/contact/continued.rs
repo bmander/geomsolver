@@ -342,13 +342,20 @@ impl<C: Geometry> Graph<'_, C> {
         let folded = |p: State, f| law.rows::<4>(p.x, p.t[0], 3, f).1[1][3] < 0.;
         // Near a fold a competing minimum on the rim or the adjacent
         // seam can be only cubically deep in the time separation. Use
-        // the same accuracy on both sides. Keep the sewing tolerance.
-        let tol = if local_feature.is_some() { error * 1e-3 } else { error };
+        // rim accuracy for the adjoining probe interval on each seam.
+        // Elsewhere keep the working tolerance so rounding noise at
+        // a stationary pose cannot create a spurious visibility cut.
+        const STEPS: usize = 80;
+        let span = STEPS as f64 + 0.4;
+        let pitch = (h - l) / span;
         let hidden = |u| {
             let state = b.at(&law, u)?;
             if local_feature.is_some_and(|f| folded(state, f)) {
                 return Some((true, None));
             }
+            let near_rim = matches!(b, Boundary::Seam(..))
+                && (u - law.roll[0]).min(law.roll[1] - u) < pitch;
+            let tol = if matches!(b, Boundary::Rim(..)) || near_rim { error * 1e-3 } else { error };
             let (d, _, t) = field.witness_at(state.x, law.r, tol)?;
             Some((d < -tol, Some(t)))
         };
@@ -358,7 +365,7 @@ impl<C: Geometry> Graph<'_, C> {
         // can be higher-order contacts and are checked after sewing.
         let mut visible = false;
         let mut first = 0;
-        let mut probes = (0..=80).map(|k| l + (h - l) * ((k as f64 + 0.2) / 80.4)).collect::<Vec<_>>();
+        let mut probes = (0..=STEPS).map(|k| l + (h - l) * ((k as f64 + 0.2) / span)).collect::<Vec<_>>();
         // Do not lose a crossing just inside a seam end. A missing
         // short segment can mimic a three-face event at the vertex.
         probes.insert(0, l + (h - l) * 1e-8);
