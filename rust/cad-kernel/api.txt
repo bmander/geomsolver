@@ -64,6 +64,9 @@ field cad_kernel::Coedge.edge: EdgeId
 field cad_kernel::Coedge.pcurve: Pcurve
 field cad_kernel::Coedge.reversed: bool
 field cad_kernel::Context.. (private fields)
+field cad_kernel::Corner.centre: V
+field cad_kernel::Corner.piece: Brep
+field cad_kernel::Corner.sections: Vec<(usize, V, V)>
 field cad_kernel::Counts.. (private fields)
 field cad_kernel::Edge.. (private fields)
 field cad_kernel::Edge.curve: EdgeCurve
@@ -307,6 +310,7 @@ fn cad_kernel::Context::run<R>(&self, f: impl FnOnce() -> R) -> R
 fn cad_kernel::Context::saying(self, s: Say) -> Context
 fn cad_kernel::Context::says(&self, s: Say) -> bool
 fn cad_kernel::Context::set_default(self) -> Result<(), Context>
+fn cad_kernel::Corner::trimmed(&self, run: &Rolled) -> Result<Brep, KernelError>
 fn cad_kernel::Counts::combined(&self) -> u64
 fn cad_kernel::Counts::continuation(&self) -> [u64; 3]
 fn cad_kernel::Counts::continuation_work(&self) -> [u64; 3]
@@ -686,6 +690,7 @@ fn cad_kernel::compile_sections(source: &impl RadialSolid, stations: &[f64], end
 fn cad_kernel::cone(o: V, axis: V, r0: f64, r1: f64, h: f64) -> Result<Brep, KernelError>
 fn cad_kernel::coons(edges: [&BSpline; 4]) -> Result<Net, KernelError>
 fn cad_kernel::corner(vertex: V, centre: V, r: f64, toward: [V; 3], tol: f64) -> Result<Brep, KernelError>
+fn cad_kernel::corner_at(b: &Brep, at: V, r: f64, tol: f64) -> Result<Corner, KernelError>
 fn cad_kernel::cut_before(piece: &Brep, o: V, keep: V, reach: f64, floor: f64) -> Result<Brep, KernelError>
 fn cad_kernel::deleted(solid: &Brep, faces: &[usize], tol: f64) -> Result<Brep, KernelError>
 fn cad_kernel::disc(o: V, n: V, r: f64) -> Profile
@@ -817,6 +822,7 @@ impl Clone for cad_kernel::Brep
 impl Clone for cad_kernel::Carry
 impl Clone for cad_kernel::Coedge
 impl Clone for cad_kernel::Context
+impl Clone for cad_kernel::Corner
 impl Clone for cad_kernel::Curve
 impl Clone for cad_kernel::Defined
 impl Clone for cad_kernel::DefinedSurface
@@ -947,6 +953,7 @@ impl Debug for cad_kernel::Brep
 impl Debug for cad_kernel::Carry
 impl Debug for cad_kernel::Coedge
 impl Debug for cad_kernel::Context
+impl Debug for cad_kernel::Corner
 impl Debug for cad_kernel::Counts
 impl Debug for cad_kernel::Curve
 impl Debug for cad_kernel::Defined
@@ -1273,6 +1280,7 @@ struct cad_kernel::BSpline
 struct cad_kernel::Brep
 struct cad_kernel::Coedge
 struct cad_kernel::Context
+struct cad_kernel::Corner
 struct cad_kernel::Counts
 struct cad_kernel::Defined
 struct cad_kernel::DefinedSurface

@@ -62,6 +62,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   one canal, cut off past the face as `roll` cuts a run off, or closed
   on itself (by `roll`; the lowering's runs not yet).
 
+- `corner_at` closes a corner where three rolled runs meet, between
+  faces of any surfaces: the ball touching all three faces, its piece
+  the corner's cell less the ball, tangent to each run's canal; each
+  run is cut off at the corner's section by `Corner::trimmed`.
+
 ## [0.39.1] - 2026-12-15
 
 - Sweep dispatch can now admit a polyhedral tool under a general

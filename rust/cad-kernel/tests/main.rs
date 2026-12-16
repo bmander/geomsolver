@@ -29,6 +29,7 @@ mod chained_curves;
 mod coil_through_rod;
 mod complex;
 mod contact_trace;
+mod corner_patches;
 mod context;
 mod contract;
 mod coons;

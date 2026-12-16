@@ -3665,6 +3665,121 @@ pub fn corner(vertex: V,centre: V,r: f64,toward: [V;3],tol: f64) -> Result<Brep,
     corner_among(vertex,centre,r,[&planes[0],&planes[1],&planes[2]],tol)
 }
 
+/// **The ball's patch where three rolled runs meet** (#1154 item 4): at the vertex of `b` nearest
+/// `at`, where three faces meet along three edges each rounded by a ball of radius `r` (`roll`), the
+/// ball touching all three faces — its centre where their offsets by `r` meet, found by Newton's
+/// method from the corner's tangent planes — and the corner's piece, the cell its three sections
+/// cut from the corner less that ball (`corner_among`). Each run's canal passes through the ball's
+/// centre and its section there is the ball's great arc between two of the touches, so the ball's
+/// triangle meets each canal tangent along that arc; the runs, cut off at the vertex by the third
+/// face (`end_at`), and the piece taken away together (added, at a concave corner) are the corner
+/// rounded, each run cut off at the corner's section it ends in (`Corner::trimmed`) so the four
+/// meet in the sections alone. Refused where the vertex has other than three edges or faces, where
+/// its edges turn both ways, and where no ball touches the three.
+pub fn corner_at(b: &Brep,at: V,r: f64,tol: f64) -> Result<Corner,KernelError> {
+    let v = (0..b.vertices().len()).min_by(|&i,&j| distance(b.vertices()[i].p,at).total_cmp(&distance(b.vertices()[j].p,at)))
+        .ok_or_else(|| KernelError::failed("a corner of a body with no vertex"))?;
+    let vertex = b.vertices()[v].p;
+    let edges: Vec<usize> = (0..b.edges().len()).filter(|&e| b.edges()[e].v.iter().any(|w| w.index() == v)).collect();
+    if edges.len() != 3 { return Err(KernelError::failed(format!("a corner at {vertex:?} of {} edges, not three",edges.len()))) }
+    // each face there, its surface and the side of it the ball stands on, read off each edge's
+    // meeting; the edges turning one way
+    let mut faces: Vec<(usize,Surface,f64)> = Vec::new();
+    let mut concave: Option<bool> = None;
+    for &e in &edges {
+        let ed = &b.edges()[e];
+        let m = meeting(b,ed.point(0.5*(ed.t[0]+ed.t[1]),b.vertices()),tol)?;
+        if concave.is_some_and(|c| c != m.concave) {
+            return Err(KernelError::failed(format!("a corner at {vertex:?} whose edges turn both ways")))
+        }
+        concave = Some(m.concave);
+        for k in 0..2 {
+            let fi = b.faces().iter().position(|f| std::ptr::eq(f,m.faces[k])).ok_or_else(|| KernelError::failed("a meeting's face is no face"))?;
+            if !faces.iter().any(|x| x.0 == fi) { faces.push((fi,m.surfaces[k].clone(),m.sides[k])); }
+        }
+    }
+    if faces.len() != 3 { return Err(KernelError::failed(format!("a corner at {vertex:?} of {} faces, not three",faces.len()))) }
+    // each face's foot of `c`, and the way from it toward the ball
+    let foot = |i: usize,c: V| -> (V,V) {
+        let s = &faces[i].1;
+        let q = s.point(foot_settled(s,c));
+        (q,scale(unit(s.gradient(q)),faces[i].2))
+    };
+    // the point a distance `d[i]` along each `n[i]` from `q[i]`: three planes met
+    let met = |n: [V;3],q: [V;3],d: [f64;3]| -> Option<V> {
+        let det = dot(n[0],cross(n[1],n[2]));
+        if !(det.abs() > 1e-12) { return None }
+        let b: [f64;3] = std::array::from_fn(|i| dot(n[i],q[i])+d[i]);
+        Some(scale(add(add(scale(cross(n[1],n[2]),b[0]),scale(cross(n[2],n[0]),b[1])),scale(cross(n[0],n[1]),b[2])),1./det))
+    };
+    let stuck = || KernelError::failed(format!("no ball of radius {r} touches the three faces at the corner {vertex:?}"));
+    let mut c = met(std::array::from_fn(|i| foot(i,vertex).1),[vertex;3],[r;3]).ok_or_else(stuck)?;
+    let mut settled = false;
+    for _ in 0..64 {
+        let feet: [(V,V);3] = std::array::from_fn(|i| foot(i,c));
+        let next = met(feet.map(|f| f.1),feet.map(|f| f.0),[r;3]).ok_or_else(stuck)?;
+        let step = distance(next,c);
+        c = next;
+        if step <= 1e-15*(1.+norm(c)+r) { settled = true; break }
+    }
+    if !settled { return Err(stuck()) }
+    let piece = corner_among(vertex,c,r,[&faces[0].1,&faces[1].1,&faces[2].1],tol)?;
+    // each section (`corner_among`'s, between faces `(0, 1)`, `(1, 2)`, `(2, 0)`): the plane of the
+    // ball's arc between the two touches, its normal away from the vertex, and the edge it crosses
+    let touches: [V;3] = std::array::from_fn(|i| foot(i,c).0);
+    let mut sections = Vec::new();
+    for (i,j) in [(0,1),(1,2),(2,0)] {
+        let n = unit(cross(sub(touches[i],c),sub(touches[j],c)));
+        let n = if dot(n,sub(c,vertex)) < 0. { scale(n,-1.) } else { n };
+        let pair = [faces[i].0,faces[j].0];
+        let edge = edges.iter().copied().find(|&e| {
+            let fs: Vec<usize> = b.faces().iter().enumerate().filter(|(_,f)| f.loops.iter().flatten().any(|co| co.edge.index() == e))
+                .map(|(fi,_)| fi).collect();
+            pair.iter().all(|f| fs.contains(f))
+        }).ok_or_else(|| KernelError::failed(format!("a corner at {vertex:?} whose faces meet along no edge")))?;
+        sections.push((edge,c,n));
+    }
+    Ok(Corner {piece,centre:c,sections})
+}
+
+/// **The foot of `c` on `s` settled**: `inverse`'s, then Gauss–Newton's steps on its two
+/// conditions, `(c − S) · S_u = (c − S) · S_v = 0`, to rounding — a searched surface's inverse
+/// stops within its tolerance along the surface, and a corner's ball touching a sheet 6e-8 along it
+/// from its foot set its arcs' ends there, the ball's triangle 6e-9 of its area off.
+fn foot_settled(s: &Surface,c: V) -> Uv {
+    let mut uv = s.inverse(c);
+    if matches!(s,Surface::Plane(_)) { return uv }
+    for _ in 0..16 {
+        let (p,su,sv) = s.d1(uv);
+        let w = sub(c,p);
+        let (a,b,d) = (dot(su,su),dot(su,sv),dot(sv,sv));
+        let det = a*d-b*b;
+        if !(det.abs() > 0.) { break }
+        let (gu,gv) = (dot(su,w),dot(sv,w));
+        let step = [(d*gu-b*gv)/det,(a*gv-b*gu)/det];
+        uv = [uv[0]+step[0],uv[1]+step[1]];
+        if norm(add(scale(su,step[0]),scale(sv,step[1]))) <= 1e-15*(1.+norm(c)) { break }
+    }
+    uv
+}
+
+/// A corner of three rolled runs (`corner_at`): its piece, the ball's centre, and each section —
+/// the edge of the body it crosses, a point of it (the centre) and its normal away from the vertex.
+#[derive(Clone,Debug)]
+pub struct Corner { pub piece: Brep,pub centre: V,pub sections: Vec<(usize,V,V)> }
+
+impl Corner {
+    /// `run`'s piece kept past the corner's section its edge crosses, away from the corner: the
+    /// stretch of it the corner's piece does not hold. A run of no edge of the corner's, whole.
+    pub fn trimmed(&self,run: &Rolled) -> Result<Brep,KernelError> {
+        let mut piece = run.piece.clone();
+        for &(e,o,n) in &self.sections {
+            if run.chain.contains(&e) { piece = super::build::kept(&piece,o,n,0.)? }
+        }
+        Ok(piece)
+    }
+}
+
 /// **A ball's patch where three faces meet** (#218's 4): the corner's cell — the trihedron at
 /// `vertex` cut by the three sections through the ball's centre square to its edges — less the
 /// ball, over faces lying on `faces`: planes, or surfaces a plane through the centre square to an
@@ -3682,7 +3797,7 @@ pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f
     use super::ssi::{intersect,Ssi};
     let pairs = [(0,1),(1,2),(2,0)];
     // where the ball touches each face, and the way from it to the ball
-    let touches: [V;3] = faces.map(|s| s.point(s.inverse(centre)));
+    let touches: [V;3] = faces.map(|s| s.point(foot_settled(s,centre)));
     if touches.iter().any(|&t| (distance(t,centre)-r).abs() > 1e-6*(1.+r)) {
         return Err(KernelError::failed("a corner's ball touches its faces nowhere"))
     }

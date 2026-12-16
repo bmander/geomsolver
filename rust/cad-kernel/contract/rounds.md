@@ -372,6 +372,28 @@ by one call at one edge. Both edges are in the run. The spine is everywhere `r` 
 section `S = (1 − π/4) r²` mitred: `2 L S − 2 tan(θ/2) S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the
 section's middle's depth from the wall, to 1e-9 of the box.
 
+## A corner where three rolled runs meet is the ball touching all three, its runs cut off at its sections
+
+**Gate:** `corner_patches::a_corner_of_three_rolled_runs_under_a_sheet_is_the_balls_triangle`,
+`corner_patches::a_concave_corner_of_three_rolled_runs_over_a_sheet_is_the_balls_triangle`.
+
+**A corner where three rolled runs meet, between faces of any surfaces, is closed by the ball
+touching all three** (#1154 item 4, `fillet::corner_at`): its centre where the three faces' offsets
+by the radius meet, by Newton's method from the corner's tangent planes, each step the three
+tangent planes at the centre's feet moved by the radius and met; the corner's piece the cell the
+three sections through the centre cut from the corner, less the ball (`corner_among`). Each section
+is the plane of the ball's arc between two touches, which is the canal's section of the run along
+that edge where its centre passes the corner's, so the ball's triangle meets each canal tangent
+along a great arc; each run, cut off at the vertex by the third face as `roll` cuts it, is kept past
+its section (`Corner::trimmed`), and the four meet in the sections alone. A touch on a searched
+surface is the foot settled by Gauss–Newton's steps past `inverse`'s tolerance (`foot_settled`: a
+sheet's touch 6e-8 along it set the triangle's area 6e-9 off). Refused where the vertex has other
+than three edges or faces, where its edges turn both ways, or where no ball touches the three. The
+gate is a box whose top is a shallow bicubic sheet: its triangle's area `r² E` (its spherical excess,
+from a centre and touches found apart from the kernel), its piece the cell less the cone `r³ E / 3`,
+the four pieces' union their sum, each to 1e-9, the canals through the arcs with the ball's normals;
+and the cavity it leaves in a block, its corner the same piece.
+
 ## A radius whose rate jumps breaks the canal at each crease
 
 **Gate:** `varying_rounds::a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms`,
