@@ -1,0 +1,132 @@
+//! Classify parameters against the face's own trim curves, including
+//! holes. Bracket each ordinate crossing on one monotone piece, then
+//! refine on the original pcurve when its abscissa is in doubt.
+use super::*;
+use crate::topo::Coedge;
+
+struct Piece<'a> {
+    side: &'a Coedge,
+    span: [f64; 2],
+    ends: [Uv; 2],
+}
+
+pub(super) struct Domain<'a> {
+    pub lo: Uv,
+    pub hi: Uv,
+    arcs: Vec<Piece<'a>>,
+}
+
+fn at(b: &Brep, i: usize, c: &Coedge, t: f64) -> Uv {
+    c.pcurve
+        .at(t, b.edge(c.edge), &b.faces()[i].surface, b.vertices())
+}
+
+impl<'a> Domain<'a> {
+    pub fn new(b: &'a Brep, i: usize) -> Self {
+        let mut d = Self {
+            lo: [f64::INFINITY; 2],
+            hi: [f64::NEG_INFINITY; 2],
+            arcs: Vec::new(),
+        };
+        for c in b.faces()[i].loops.iter().flatten() {
+            let e = b.edge(c.edge);
+            let mut breaks = vec![e.t[0]];
+            if let EdgeCurve::Curve(curve) = &e.curve {
+                breaks.extend(curve.breaks(e.t));
+            }
+            breaks.push(e.t[1]);
+            let mut t = e.t[0];
+            let mut p = at(b, i, c, t);
+            for w in breaks.windows(2) {
+                let n = if matches!(c.pcurve, crate::topo::Pcurve::Line { .. }) {
+                    1
+                } else {
+                    16
+                };
+                for k in 1..=n {
+                    let v = w[0] + (w[1] - w[0]) * k as f64 / n as f64;
+                    let q = at(b, i, c, v);
+                    d.split(
+                        b,
+                        i,
+                        Piece {
+                            side: c,
+                            span: [t, v],
+                            ends: [p, q],
+                        },
+                        0,
+                    );
+                    t = v;
+                    p = q;
+                }
+            }
+        }
+        d
+    }
+    fn split(&mut self, b: &Brep, i: usize, p: Piece<'a>, depth: usize) {
+        let [l, r] = p.span;
+        let [a, z] = p.ends;
+        let t = (l + r) * 0.5;
+        let m = at(b, i, p.side, t);
+        if depth < 18
+            && (0..2).any(|k| {
+                (m[k] - a[k].max(z[k])).max(a[k].min(z[k]) - m[k]) > 1e-11 * (1. + m[k].abs())
+            })
+        {
+            self.split(
+                b,
+                i,
+                Piece {
+                    side: p.side,
+                    span: [l, t],
+                    ends: [a, m],
+                },
+                depth + 1,
+            );
+            self.split(
+                b,
+                i,
+                Piece {
+                    side: p.side,
+                    span: [t, r],
+                    ends: [m, z],
+                },
+                depth + 1,
+            );
+            return;
+        }
+        for k in 0..2 {
+            self.lo[k] = self.lo[k].min(a[k]).min(z[k]).min(m[k]);
+            self.hi[k] = self.hi[k].max(a[k]).max(z[k]).max(m[k]);
+        }
+        self.arcs.push(p)
+    }
+    pub fn contains(&self, b: &Brep, i: usize, [x, y]: Uv) -> bool {
+        let mut inside = false;
+        for p in &self.arcs {
+            let [a, z] = p.ends;
+            if (a[1] > y) == (z[1] > y) || a[0].max(z[0]) < x {
+                continue;
+            }
+            if a[0].min(z[0]) > x {
+                inside = !inside;
+                continue;
+            }
+            let [mut l, mut r] = p.span;
+            let mut q = a;
+            for _ in 0..42 {
+                let m = 0.5 * (l + r);
+                q = at(b, i, p.side, m);
+                if (q[1] > y) == (a[1] > y) {
+                    l = m
+                } else {
+                    r = m
+                }
+            }
+            if q[0] > x {
+                inside = !inside
+            }
+        }
+        inside
+    }
+}

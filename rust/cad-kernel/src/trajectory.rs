@@ -356,6 +356,9 @@ pub trait Pace: Send + Sync + std::fmt::Debug {
 /// A rigid motion read only by evaluating it: its pose and its rate at each time (K2).
 pub trait Path: Send + Sync + std::fmt::Debug {
     fn at(&self, t: f64) -> Result<Motion, KernelError>;
+    /// Time derivative of the material velocity expressed in body
+    /// coordinates at a fixed source point, if available.
+    fn body_velocity_rate(&self, _t: f64, _point: V3) -> Option<V3> { None }
     /// The pose at `t` alone: `at`'s, unless the path reads it more cheaply.
     fn pose(&self, t: f64) -> Result<Pose, KernelError> { let m = self.at(t)?; Ok(Pose { r: m.r, p: m.p }) }
     /// What the motion does over `[a, b]` of the parameter, enclosed (`Stretch`), or `None` where it
@@ -562,6 +565,15 @@ fn read(e: Error, t: f64) -> KernelError {
 }
 
 impl Trajectory {
+    /// Derivative of R(t)ᵀ (R'(t) p + c'(t)) at fixed p.
+    pub fn body_velocity_rate(&self, t: f64, p: V3) -> Option<V3> {
+        match self {
+            Self::Twist(_) | Self::Placed { .. } => Some([0.; 3]),
+            Self::General(path) => path.body_velocity_rate(t, p),
+            _ => None,
+        }
+    }
+
     /// The pose at `t` and its rate by `t`.
     pub fn at(&self, t: f64) -> Result<Motion, KernelError> {
         if !t.is_finite() { return Err(read(Error::NonFinite, t)) }

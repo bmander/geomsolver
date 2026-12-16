@@ -80,6 +80,43 @@ impl Path for Tumble {
         Ok(m.then(Motion::translation(c,dc).map_err(|e| super::read(e,t))?))
     }
 
+    fn body_velocity_rate(&self, t: f64, p: V3) -> Option<V3> {
+        use crate::util::space::{add, cross, scale, sub};
+        let mut x = sub(p, self.pivot);
+        let mut v = [0.; 3];
+        let mut a = [0.; 3];
+        // Carry position, velocity and acceleration through each
+        // fixed-axis turn. The two mixed terms are equal.
+        let mut turns = [None; 3];
+        for (i, rate) in self.rates.into_iter().enumerate() {
+            let mut axis = [0.; 3];
+            axis[i] = 1.;
+            let r = Motion::rotation(axis, rate*t, rate).ok()?;
+            turns[i] = Some(r);
+            let w = scale(axis, rate);
+            x = r.vector(x);
+            v = r.vector(v);
+            let spin = cross(w, x);
+            a = add(r.vector(a), cross(w, add(scale(v, 2.), spin)));
+            v = add(v, spin);
+        }
+        let [l, m, r, h] = self.controls;
+        let d = sub(m, l);
+        let e = sub(r, m);
+        let f = sub(h, r);
+        v = add(v, scale(add(add(scale(d, (1.-t)*(1.-t)), scale(e, 2.*t*(1.-t))), scale(f, t*t)), 3.));
+        a = add(a, scale(add(scale(sub(e, d), 1.-t), scale(sub(f, e), t)), 6.));
+        // Differentiate the inverse rotations in reverse order.
+        for (i, turn) in turns.into_iter().enumerate().rev() {
+            let mut w = [0.; 3];
+            w[i] = self.rates[i];
+            let r = turn?.inverse();
+            a = r.vector(sub(a, cross(w, v)));
+            v = r.vector(v);
+        }
+        Some(a)
+    }
+
     fn stretch(&self,a: f64,b: f64) -> Option<Stretch> {
         let domain = I::new(a,b).ok()?;
         let [point,v,..] = self.hulls([a,b]).ok()?;

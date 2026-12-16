@@ -1,0 +1,72 @@
+# Analytic charts of a swept solid
+
+The implementation lives in `src/swept/degree.rs`. The input is a closed oriented
+source B-rep, a trajectory with a body velocity derivative, and a forward time
+interval. The primary result is a procedural solid. It supports line sections,
+membership away from the boundary, point and tangent evaluation on regular
+patches, and local continuation of several kinds of seams.
+
+## Local geometry
+
+Write the carried point as X = R(t) S(u,v) + c(t), with body velocity
+w = Rᵀ Xₜ. For a fixed, regular point in space, count the initial inside
+indicator and every later entrance of that point into the tool. This count
+is positive precisely on the sweep. A material boundary contributes an
+entrance where its outward normal has positive dot product with w.
+The boundary of this positive-flow parameter domain yields the following
+terms in the signed count.
+
+* At the two ends use posed faces clipped by the velocity sign. The
+  advancing part at the start cancels the corresponding initial term.
+* In a face interior solve g = (Sᵤ × Sᵥ) · w = 0. When w = a Sᵤ + b Sᵥ,
+  the fold coefficient is a gᵤ + b gᵥ − gₜ. Its sign matters even when
+  the fold is buried.
+* At a sharp edge, the two oriented boundary terms cancel unless the
+  adjoining face velocities have different signs. Repeated knots can
+  carry the same kind of crease within one spline face.
+
+For a line, project X onto the two axes perpendicular to its direction.
+The two projection equations and g determine the three source parameters.
+An edge or an endpoint needs only the two projection equations. Solutions
+are clipped against the source loops and sorted on the line. A change
+between zero and positive degree gives an exposed point. A count of two
+or more is inside. In particular, a parity test would be incorrect here.
+
+A chart uses the tangent plane at a known solution as its parameter plane.
+For each coordinate, lift along its fixed normal d back onto the original
+generator and verify the resulting branch against the global section. At
+the new point, for either coordinate axis e and local normal n, the
+derivative is e − d (n · e)/(n · d).
+
+For a transverse seam correct both incident surface equations in the
+plane perpendicular to the predictor. At a tangent join use the shared
+source edge and g restricted to its pcurve. For a smooth cap join fix
+time and solve g = 0 in the face. For an inherited source edge or moving
+vertex, both parameter witnesses come from one curve. The two witnesses
+remain available for checking positional disagreement.
+
+## Scope of the checks
+
+`ContactDegree.lean` checks the sign, elimination, projection and
+intersection identities over a commutative ring. They assume regular
+inputs. They do not certify floating point root isolation or completeness
+of the trim graph.
+
+The bounding hierarchy uses sampled ranges and padding for discovery.
+Time intervals, face subdivisions and Newton restarts can affect which
+roots are found. Neither the surfaces nor the trajectory are interpolated
+between those samples. Balanced sections can still omit a pair of roots.
+A failed section is an error. In particular, the diagnostic that checks
+unbalanced counts by transverse sections is a consistency check only.
+
+The continuation API returns regular local arcs. Enumerating all branches
+at singular events, completing loops, and validating a sewn shell remain
+separate work. A collection of sampled seam traces must not be passed
+off as a STEP solid.
+
+Run the checks from `rust/cad-kernel`.
+
+```
+lean -DwarningAsError=true lean/ContactDegree.lean
+cargo test --test kernel -- swept_degree::
+```

@@ -1,0 +1,256 @@
+//! One-dimensional source boundaries. Retain both parameter witnesses
+//! from the same material vertex or coedge.
+use super::*;
+use Generator::*;
+
+impl Envelope<'_> {
+    /// Project a nearby point to a shared vertex trajectory or to a
+    /// shared edge at the beginning or end of the motion.
+    pub fn boundary(&self, mut sides: [Hit; 2], p: V) -> Result<Option<Seam>, KernelError> {
+        let [a, b] = sides.map(|s| s.generator);
+        if a == b {
+            return Ok(None);
+        }
+        let mut axis = None;
+        let (point, tangent) = match (a, b) {
+            (Edge(i), Edge(j)) => {
+                let Some(&l) = self.edges.get(i) else {
+                    return Ok(None);
+                };
+                let Some(&r) = self.edges.get(j) else {
+                    return Ok(None);
+                };
+                let l = self.tool.edge(l);
+                let r = self.tool.edge(r);
+                let mut t = 0.5 * (sides[0].args[2] + sides[1].args[2]);
+                let Some(&v) = l.v.iter().filter(|v| r.v.contains(v)).min_by(|&&u, &&v| {
+                    let m = self.path.at(t).ok();
+                    let distance = |v| {
+                        m.map_or(f64::INFINITY, |m| {
+                            norm(sub(m.point(self.tool.vertex(v).p), p))
+                        })
+                    };
+                    distance(u).total_cmp(&distance(v))
+                }) else {
+                    return Ok(None);
+                };
+                let q = self.tool.vertex(v).p;
+                let mut solution = None;
+                for _ in 0..12 {
+                    if !(self.span[0]..=self.span[1]).contains(&t) {
+                        return Ok(None);
+                    }
+                    let m = self.path.at(t)?;
+                    let x = m.point(q);
+                    let dx = m.vector(Twist::body(m).velocity(q));
+                    let Some(tangent) = normalised(dx) else {
+                        return Ok(None);
+                    };
+                    let d = *axis.get_or_insert(tangent);
+                    let h = dot(d, sub(x, p));
+                    if h.abs() < self.tol {
+                        for (s, e) in sides.iter_mut().zip([l, r]) {
+                            let EdgeCurve::Curve(c) = &e.curve else {
+                                return Ok(None);
+                            };
+                            let u = e.t[usize::from(e.v[0] != v)];
+                            let (point, du) = c.d1(u);
+                            let Some(n) = normalised(cross(m.vector(du), dx)) else {
+                                return Ok(None);
+                            };
+                            s.normal = if dot(n, s.normal) > 0. {
+                                n
+                            } else {
+                                scale(n, -1.)
+                            };
+                            s.point = m.point(point);
+                            s.distance = 0.;
+                            s.args = [u, 0., t];
+                        }
+                        solution = Some((x, tangent));
+                        break;
+                    }
+                    t -= h / dot(dx, d);
+                }
+                let Some(sol) = solution else { return Ok(None) };
+                sol
+            }
+            _ => {
+                let cap = |g| match g {
+                    Start(_) => Some(self.span[0]),
+                    End(_) => Some(self.span[1]),
+                    _ => None,
+                };
+                let Some(t) = cap(a).or_else(|| cap(b)) else {
+                    return Ok(None);
+                };
+                let m = self.path.at(t)?;
+                let edge = match (a, b) {
+                    (Edge(i), _) | (_, Edge(i)) => self.edges.get(i).copied(),
+                    (Start(i), Start(j)) | (End(i), End(j)) => {
+                        let Some(f) = self.tool.faces().get(i) else {
+                            return Ok(None);
+                        };
+                        f.loops
+                            .iter()
+                            .flatten()
+                            .map(|c| c.edge)
+                            .filter(|&e| self.tool.edge_uses(e).iter().any(|s| s.face.index() == j))
+                            .min_by(|&a, &b| {
+                                let dist = |e| {
+                                    let edge = self.tool.edge(e);
+                                    let u = 0.5 * (edge.t[0] + edge.t[1]);
+                                    norm(sub(m.point(edge.point(u, self.tool.vertices())), p))
+                                };
+                                dist(a).total_cmp(&dist(b))
+                            })
+                    }
+                    _ => None,
+                };
+                let Some(id) = edge else { return Ok(None) };
+                let e = self.tool.edge(id);
+                let EdgeCurve::Curve(c) = &e.curve else {
+                    return Ok(None);
+                };
+                let mut u = sides
+                    .iter()
+                    .find(|s| matches!(s.generator, Edge(_)))
+                    .map_or_else(
+                        || {
+                            (0..=12)
+                                .map(|k| e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 12.)
+                                .min_by(|&a, &b| {
+                                    let score = |u| norm(sub(m.point(c.point(u)), p));
+                                    score(a).total_cmp(&score(b))
+                                })
+                                .unwrap()
+                        },
+                        |s| s.args[0],
+                    );
+                let mut solution = None;
+                for _ in 0..12 {
+                    if !(e.t[0]..=e.t[1]).contains(&u) {
+                        return Ok(None);
+                    }
+                    let (q, du) = c.d1(u);
+                    let x = m.point(q);
+                    let dx = m.vector(du);
+                    let Some(tangent) = normalised(dx) else {
+                        return Ok(None);
+                    };
+                    let d = *axis.get_or_insert(tangent);
+                    let h = dot(d, sub(x, p));
+                    if h.abs() < self.tol {
+                        for s in &mut sides {
+                            s.distance = 0.;
+                            match s.generator {
+                                Start(i) | End(i) => {
+                                    let Some(side) = self
+                                        .tool
+                                        .edge_uses(id)
+                                        .iter()
+                                        .find(|s| s.face.index() == i)
+                                    else {
+                                        return Ok(None);
+                                    };
+                                    let f = self.tool.face(side.face);
+                                    let uv = f.loops[side.lp][side.at].pcurve.at(
+                                        u,
+                                        e,
+                                        &f.surface,
+                                        self.tool.vertices(),
+                                    );
+                                    let Some(n) = f.surface.normal(uv) else {
+                                        return Ok(None);
+                                    };
+                                    s.point = m.point(f.surface.point(uv));
+                                    s.args = [uv[0], uv[1], t];
+                                    s.normal =
+                                        scale(m.vector(n), if f.reversed { -1. } else { 1. });
+                                }
+                                Edge(_) => {
+                                    let Some(n) =
+                                        normalised(cross(dx, m.vector(Twist::body(m).velocity(q))))
+                                    else {
+                                        return Ok(None);
+                                    };
+                                    s.normal = if dot(n, s.normal) > 0. {
+                                        n
+                                    } else {
+                                        scale(n, -1.)
+                                    };
+                                    s.point = x;
+                                    s.args = [u, 0., t];
+                                }
+                                _ => return Ok(None),
+                            }
+                        }
+                        solution = Some((x, tangent));
+                        break;
+                    }
+                    u -= h / dot(d, dx);
+                }
+                let Some(sol) = solution else { return Ok(None) };
+                sol
+            }
+        };
+        let gap = norm(sub(sides[0].point, sides[1].point));
+        if gap > crate::geom::tolerance(self.size) {
+            return Ok(None);
+        }
+        self.visible_join(Seam {
+            kind: SeamKind::Boundary,
+            sides,
+            point,
+            tangent,
+        })
+    }
+
+    // The common trim can be excluded from both open charts. Check
+    // the two branch identities on opposite sides of the trim.
+    pub(super) fn visible_join(&self, seam: Seam) -> Result<Option<Seam>, KernelError> {
+        let Seam {
+            sides,
+            point,
+            tangent,
+            ..
+        } = seam;
+        let gap = norm(sub(sides[0].point, sides[1].point));
+        let Some(d) = normalised(add(sides[0].normal, sides[1].normal)) else {
+            return Ok(None);
+        };
+        let eps = (self.tol * 2e6).max(gap * 16.);
+        let across = scale(cross(d, tangent), eps);
+        let mut masks = [0u8; 2];
+        for (k, x) in [sub(point, across), add(point, across)]
+            .into_iter()
+            .enumerate()
+        {
+            for hit in self.probe(x, d, tangent)? {
+                for (i, side) in sides.iter().enumerate() {
+                    if hit.generator == side.generator
+                        && dot(hit.normal, side.normal) > 0.999
+                        && hit.distance.abs() < 10. * eps
+                        && (hit.args[2] - side.args[2]).abs() < (self.span[1] - self.span[0]) * 1e-3
+                    {
+                        masks[k] |= 1 << i;
+                    }
+                }
+            }
+        }
+        Ok(matches!(masks, [1, 2] | [2, 1]).then_some(seam))
+    }
+
+    // A remote degeneracy can invalidate a section. Tilting it along
+    // the seam preserves the projected side and both normal signs.
+    pub(super) fn probe(&self, p: V, d: V, tangent: V) -> Result<Vec<Hit>, KernelError> {
+        for k in [0., 0.27, -0.49] {
+            let dir = add(d, scale(tangent, k));
+            let hits = self.search(p, dir, 1)?;
+            if let Some(cut) = self.trim(&hits, dir) {
+                return Ok(cut);
+            }
+        }
+        self.section(p, d)
+    }
+}

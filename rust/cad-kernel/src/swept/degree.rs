@@ -1,0 +1,293 @@
+//! Analytical charts and line sections of a moving solid.
+//!
+//! A point is covered if it was inside at the start or has entered
+//! the moving body at least once. Push the positively moving portion
+//! of the source boundary through time. Its boundary carries the
+//! signed changes in this integer count, including inward folds.
+//! See `lean/ContactDegree.lean` for the local sign identities.
+//!
+//! The hierarchy only supplies Newton starts. Geometry and normals
+//! are evaluated on the original tool and trajectory. Search is
+//! numerical, without a completeness guarantee for small branches,
+//! tangencies or singularities. This is a procedural solid query,
+//! not a shell with all its trimming loops enumerated.
+use crate::{
+    geom::Surface,
+    topo::{Brep, EdgeCurve},
+    trajectory::{Motion, Trajectory, Twist},
+    KernelError, V,
+};
+type Uv = [f64; 2];
+use crate::util::space::{across, add, cross, dot, norm, normalised, scale, sub, unit};
+#[path = "degree/boundary.rs"]
+mod boundary;
+#[path = "degree/chart.rs"]
+mod chart;
+#[path = "degree/index.rs"]
+mod index;
+#[path = "degree/join.rs"]
+mod join;
+#[path = "degree/solve.rs"]
+mod solve;
+#[path = "degree/trim.rs"]
+mod trim;
+pub use chart::{Patch, Sample, Seam, SeamKind};
+
+/// Source table index for a boundary branch. Knot carries the face,
+/// the fixed axis, and the bits of the corresponding knot value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Generator {
+    Start(usize),
+    End(usize),
+    Edge(usize),
+    Face(usize),
+    Knot(usize, usize, u64),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Hit {
+    pub generator: Generator,
+    /// (u,v,time) on a face or (curve parameter,0,time) on an edge.
+    pub args: V,
+    pub normal: V,
+    pub point: V,
+    /// Signed distance along the normalized section line.
+    pub distance: f64,
+}
+
+/// A reusable sweep of an oriented, closed source solid.
+pub struct Envelope<'a> {
+    tool: &'a Brep,
+    path: &'a Trajectory,
+    span: [f64; 2],
+    domains: Vec<trim::Domain<'a>>,
+    edges: Vec<crate::topo::EdgeId>,
+    index: index::Index,
+    tol: f64,
+    size: f64,
+}
+
+#[derive(Clone, Copy)]
+struct Line {
+    origin: V,
+    dir: V,
+    x: V,
+    y: V,
+}
+impl Line {
+    fn new(origin: V, dir: V) -> Option<Self> {
+        if !origin.into_iter().chain(dir).all(f64::is_finite) {
+            return None;
+        }
+        let dir = normalised(dir)?;
+        let (x, y) = across(dir);
+        Some(Self { origin, dir, x, y })
+    }
+}
+
+impl<'a> Envelope<'a> {
+    /// Build the search index. Time intervals control root discovery,
+    /// with no interpolation of the motion between the search stations.
+    pub fn new(
+        tool: &'a Brep,
+        path: &'a Trajectory,
+        [a, b]: [f64; 2],
+        intervals: usize,
+    ) -> Result<Self, KernelError> {
+        if !(a < b && (b - a).is_finite() && intervals > 0 && intervals <= 16384) {
+            return Err(KernelError::failed("invalid contact search domain"));
+        }
+        let size = tool.size();
+        if tool.faces().is_empty()
+            || !(size > 0. && size.is_finite())
+            || path.body_velocity_rate(a, [0.; 3]).is_none()
+        {
+            return Err(KernelError::failed(
+                "need a solid and an analytic body velocity derivative",
+            ));
+        }
+        for face in tool.faces() {
+            if !matches!(
+                face.surface,
+                Surface::Plane(_)
+                    | Surface::Cylinder(..)
+                    | Surface::Cone(..)
+                    | Surface::Sphere(..)
+                    | Surface::Torus(..)
+                    | Surface::Extrusion(..)
+                    | Surface::BSpline(..)
+            ) {
+                return Err(KernelError::failed("unsupported contact differential"));
+            }
+        }
+        for id in tool.edge_ids() {
+            if matches!(tool.edge(id).curve, EdgeCurve::Curve(_)) {
+                let sides = tool.edge_uses(id);
+                let reversed = |i: usize| {
+                    let s = &sides[i];
+                    tool.face(s.face).loops[s.lp][s.at].reversed
+                };
+                if sides.len() != 2 || reversed(0) == reversed(1) {
+                    return Err(KernelError::failed(
+                        "need two opposite uses per regular source edge",
+                    ));
+                }
+            }
+        }
+        let domains = (0..tool.faces().len())
+            .map(|i| trim::Domain::new(tool, i))
+            .collect();
+        let mut env = Self {
+            tool,
+            path,
+            span: [a, b],
+            domains,
+            edges: tool.edge_ids().collect(),
+            index: index::Index::default(),
+            tol: size * 2e-13,
+            size,
+        };
+        env.index = index::Index::build(&env, intervals)?;
+        Ok(env)
+    }
+    /// Candidate signed crossings, including buried sheets. The normal
+    /// points towards decreasing degree. Use section for solid queries.
+    pub fn events(&self, origin: V, dir: V) -> Result<Vec<Hit>, KernelError> {
+        self.search(origin, dir, 3)
+    }
+    fn search(&self, origin: V, dir: V, passes: usize) -> Result<Vec<Hit>, KernelError> {
+        let line =
+            Line::new(origin, dir).ok_or_else(|| KernelError::failed("zero line direction"))?;
+        let mut hits = Vec::new();
+        for pass in 0..passes {
+            self.index.visit(line, |s| {
+                let mut push = |x| {
+                    if let Some(h) = self.solve(s, line, x) {
+                        if !hits.iter().any(|q: &Hit| {
+                            q.generator == h.generator
+                                && (q.distance - h.distance).abs() < self.tol * 10000.
+                                && dot(q.normal, h.normal) > 0.
+                                && (q.args[2] - h.args[2]).abs() < 1e-7
+                        }) {
+                            hits.push(h)
+                        }
+                    }
+                };
+                if pass == 2 {
+                    let n = 4;
+                    for i in 0..n * n * n {
+                        if (0..3).any(|k| s.hi[k] == s.lo[k] && (i / [1, n, n * n][k]) % n != 0) {
+                            continue;
+                        }
+                        push([0, 1, 2].map(|k| {
+                            s.lo[k]
+                                + (s.hi[k] - s.lo[k]) * (((i / [1, n, n * n][k]) % n) as f64 + 0.5)
+                                    / n as f64
+                        }));
+                    }
+                } else if pass == 0 {
+                    push(scale(add(s.lo, s.hi), 0.5))
+                } else {
+                    for i in 0..8 {
+                        if (0..3).any(|k| s.lo[k] == s.hi[k] && i & (1 << k) != 0) {
+                            continue;
+                        }
+                        push([0, 1, 2].map(|k| {
+                            s.lo[k]
+                                + (s.hi[k] - s.lo[k]) * if i & (1 << k) == 0 { 0.08 } else { 0.92 }
+                        }));
+                    }
+                }
+            });
+            hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+            let mut degree = 0;
+            if hits.iter().all(|h| {
+                degree += if dot(h.normal, dir) < 0. { 1 } else { -1 };
+                degree >= 0
+            }) && degree == 0
+            {
+                break;
+            }
+        }
+        Ok(hits)
+    }
+    fn trim(&self, hits: &[Hit], dir: V) -> Option<Vec<Hit>> {
+        let mut depth = 0i32;
+        let mut out = Vec::new();
+        for &h in hits {
+            let before = depth;
+            depth += if dot(dir, h.normal) < 0. { 1 } else { -1 };
+            if depth < 0 {
+                return None;
+            }
+            if before == 0 || depth == 0 {
+                out.push(h)
+            }
+        }
+        (depth == 0).then_some(out)
+    }
+
+    // The degree counts entries in time, so it is independent of
+    // which line was used to measure it at a regular point. In
+    // particular, a whole group of hidden folds can be skipped if
+    // every open interval between their events is still covered.
+    /// Membership away from the boundary by agreement of transverse cuts.
+    pub fn contains(&self, p: V) -> Result<bool, KernelError> {
+        let mut vote = 0i32;
+        for d in [
+            [0.71, 0.31, 0.83],
+            [-0.23, 0.957, 0.13],
+            [0.1, -0.72, 0.93],
+            [0.833, 0.22, -0.56],
+            [-0.77, 0.93, 0.68],
+        ] {
+            let hits = self.events(p, d)?;
+            if let Some(cuts) = self.trim(&hits, d) {
+                if cuts.iter().any(|h| h.distance.abs() < self.tol * 10.) {
+                    continue;
+                }
+                let n = cuts.partition_point(|h| h.distance < 0.);
+                vote += if n % 2 != 0 { 1 } else { -1 };
+                if vote.abs() >= 2 {
+                    return Ok(vote > 0);
+                }
+            }
+        }
+        Err(KernelError::failed("unresolved transverse sweep section"))
+    }
+    /// Ordered enter / leave pairs on a transverse infinite line.
+    /// Repeated coverage stays inside. Unbalanced events require
+    /// independent verification or return an error.
+    pub fn section(&self, origin: V, dir: V) -> Result<Vec<Hit>, KernelError> {
+        let hits = self.events(origin, dir)?;
+        if let Some(out) = self.trim(&hits, dir) {
+            return Ok(out);
+        }
+        let mut inside = false;
+        let mut out = Vec::new();
+        for (i, &h) in hits.iter().enumerate() {
+            let next = if i + 1 == hits.len() {
+                false
+            } else {
+                self.contains(scale(add(h.point, hits[i + 1].point), 0.5))?
+            };
+            if next != inside {
+                if next != (dot(dir, h.normal) < 0.) {
+                    return Err(KernelError::failed("inconsistent sweep event"));
+                }
+                // Confirm that this event itself is on a visible sheet.
+                let d = add(h.normal, scale(unit(dir), 0.1));
+                let cross = self.events(h.point, d)?;
+                if self
+                    .trim(&cross, d)
+                    .is_none_or(|v| !v.iter().any(|x| x.distance.abs() < self.tol * 1000.))
+                {
+                    return Err(KernelError::failed("unverified sweep boundary"));
+                }
+                out.push(h);
+            }
+            inside = next;
+        }
+        Ok(out)
+    }
+}
