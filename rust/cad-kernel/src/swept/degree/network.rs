@@ -1178,5 +1178,7 @@ fn between(
     (out.len() >= 3).then_some(out)
 }
 
+#[path = "circle.rs"]
+mod circle;
 #[path = "resolve.rs"]
 mod resolve;

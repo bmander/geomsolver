@@ -298,7 +298,7 @@ impl Envelope<'_> {
         None
     }
 
-    /// Resolve crossings of two tangent traces on a single edge panel.
+    /// Resolve crossings of two tangent traces on a common edge chart.
     /// Split the edge wire into lobes, preserving traversal of both
     /// incident face wires and every previously sewn endpoint.
     pub fn split_contacts(
@@ -308,35 +308,71 @@ impl Envelope<'_> {
     ) -> Result<Network, KernelError> {
         let mut clipped = net.clipped(paths)?;
         net = Network::assemble(&clipped, net.vertices)?;
-        // Once a wire has been exhausted, only a split of another
-        // wire on that same generator could affect its candidates.
+        // Independent circuits on the same sheet can both wind around
+        // the source edge. At the first crossing they become one walk.
+        // A second crossing then separates the two exposed lobes.
         let mut exhausted = std::collections::BTreeSet::new();
         loop {
             let mut split = None;
-            'search: for w in &net.wires {
-                if !w.closed || !matches!(w.generator, Generator::Edge(_)) {
+            let mut contacts = std::collections::BTreeMap::<usize, Vec<(usize, EndUse)>>::new();
+            'search: for (wire, w) in net.wires.iter().enumerate() {
+                let Generator::Edge(i) = w.generator else {
                     continue;
-                }
-                let key = w.uses.iter().map(|u| (u.arc, u.side)).min().unwrap();
-                if exhausted.contains(&key) {
-                    continue;
-                }
-                let tangents = w
+                };
+                let other = contacts.entry(i).or_default();
+                for mut a in w
                     .uses
                     .iter()
                     .copied()
                     .filter(|u| u.side == 0 && clipped[u.arc][0].kind == SeamKind::Tangent)
-                    .collect::<Vec<_>>();
-                for (k, &a) in tangents.iter().enumerate() {
-                    for &b in &tangents[k + 1..] {
-                        if let Some(cuts) = self.contact_crossing(&clipped[a.arc], &clipped[b.arc])
-                        {
-                            split = Some(([a, b], cuts));
-                            break 'search;
+                {
+                    for &(j, b) in other.iter() {
+                        let key = (a.arc.min(b.arc), a.arc.max(b.arc));
+                        if exhausted.contains(&key) {
+                            continue;
                         }
+                        let Some(cuts) = self.contact_crossing(&clipped[a.arc], &clipped[b.arc])
+                        else {
+                            exhausted.insert(key);
+                            continue;
+                        };
+                        if wire != j {
+                            let e = self.tool.edge(self.edges[i]);
+                            let EdgeCurve::Curve(c) = &e.curve else {
+                                continue;
+                            };
+                            // For separate walks the relative direction
+                            // is unknown. Adjacent half-arcs in an exposed
+                            // sector have the same signed speed order.
+                            let order = |h: Hit| {
+                                let [u, _, t] = h.args;
+                                let m = self.path.at(t).ok()?;
+                                let [l, r] = self.edge_flow(i, u, Twist::body(m), c.d1(u).0)?;
+                                Some(l - r)
+                            };
+                            let half = |u: EndUse, k: usize| {
+                                order(clipped[u.arc][k + u.last as usize].sides[0])
+                            };
+                            let (Some(x), Some(y), Some(v), Some(z)) = (
+                                half(a, cuts[0].0),
+                                half(a.opposite(), cuts[0].0),
+                                half(b, cuts[1].0),
+                                half(b.opposite(), cuts[1].0),
+                            ) else {
+                                continue;
+                            };
+                            if !(x * y < 0. && v * z < 0.) {
+                                continue;
+                            }
+                            if x * z < 0. {
+                                a = a.opposite()
+                            }
+                        }
+                        split = Some(([a, b], cuts));
+                        break 'search;
                     }
+                    other.push((wire, a));
                 }
-                exhausted.insert(key);
             }
             let Some((uses, cuts)) = split else { break };
             let mut sectors = Vec::new();

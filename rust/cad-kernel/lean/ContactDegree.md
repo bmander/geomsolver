@@ -207,3 +207,16 @@ signs. By `crease`, their order determines the orientation. The Rust
 solver matches these signs at the approaching stations and checks
 the orientation of the resulting wires. The actual source parameters
 can turn back, so their order alone cannot identify a sector.
+
+### A returning circular rim
+
+For a circular rim in translation, take the radial direction along the
+in-plane velocity. `diameterVisit` gives the leading and trailing visits
+at offsets of one radius divided by the speed. A common normal displacement
+even about the central time cancels as well. For a general rigid motion
+this supplies only a prediction. The solver fixes the leading angle and
+corrects the trailing angle and both visit times with the actual motion.
+It checks the exposed crossing and continues to two rank losses. A full
+circuit is cut only if the contact parameters at both ends agree and the
+two inverse visits partition its winding. A solid cylinder can bury this
+return while an otherwise identical bore exposes it.

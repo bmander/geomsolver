@@ -259,3 +259,20 @@ theorem contactKnot (u v : P R) (gl gr gv : R) :
   simp only [vel,Prod.mk.injEq]
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- Diameter predictor for a translating circle. For u = v/speed
+-- and speed * dt = radius, the leading and trailing points have
+-- the same image at times t - dt and t + dt. The normal offset
+-- may be any function even about t.
+theorem diameterVisit (p u : P R) (speed dt radius : R)
+    (flight : speed*dt = radius) :
+    vel (vel p u 1 radius) (vel u u speed 0) 1 (-dt) =
+    vel (vel p u 1 (-radius)) (vel u u speed 0) 1 dt := by
+  rw [← flight]
+  simp only [vel,Prod.mk.injEq]
+  grind
+end ContactDegree

@@ -499,8 +499,24 @@ fn edge_return_at_a_fold() {
 
 #[test]
 fn a_closed_contact_keeps_just_one_winding() {
+    check_contact_circuit(false);
+}
+
+#[test]
+fn a_bore_exposes_the_double_visit_hidden_in_a_solid_cylinder() {
+    check_contact_circuit(true);
+}
+
+fn check_contact_circuit(bore: bool) {
     use cad_kernel::swept::degree;
-    let tool = build::prism(&build::disc([0.; 3], [0., 0., 1.], 1.), -1., 1.).unwrap();
+    let disc = |r| build::disc([0.; 3], [0., 0., 1.], r);
+    let mut profile = disc(1.);
+    if bore {
+        let mut annulus = disc(5.);
+        annulus.loops.extend(profile.loops);
+        profile = annulus;
+    }
+    let tool = build::prism(&profile, -1., 1.).unwrap();
     // The upper cap reaches its maximum height at t=1/2.
     let z = [-0.25, 1. / 12., 1. / 12., -0.25];
     let path = Trajectory::bezier_tumble(
@@ -514,7 +530,11 @@ fn a_closed_contact_keeps_just_one_winding() {
         .edges()
         .iter()
         .enumerate()
-        .find(|(_, e)| e.closed() && e.point(e.t[0], tool.vertices())[2] > 0.)
+        .find(|(_, e)| {
+            e.closed()
+                && e.point(e.t[0], tool.vertices())[2] > 0.
+                && norm(e.point(e.t[0], tool.vertices())) < 2.
+        })
         .unwrap();
     let j = tool
         .faces()
@@ -549,6 +569,23 @@ fn a_closed_contact_keeps_just_one_winding() {
     assert_eq!(net.vertices.len(), 1);
     assert_eq!(net.wires.len(), 2);
     assert!(net.wires.iter().all(|w| w.closed));
+    let mut automatic = vec![trace.clone()];
+    let recovered = env.complete_circles(&mut automatic, net).unwrap();
+    if bore {
+        assert_eq!(automatic.len(), 3);
+        assert_eq!(recovered.vertices.len(), 2);
+        assert!(recovered
+            .wires
+            .iter()
+            .all(|w| w.closed && w.uses.len() == 2));
+        for s in &recovered.clipped(&automatic).unwrap()[1] {
+            let [x, y, z] = s.point;
+            assert!(x.abs() < 1e-9 && (z - 1. + (1. - y * y) / 16.).abs() < 1e-9);
+        }
+        return;
+    }
+    // The solid cylinder covers the return at the middle pose.
+    assert_eq!(automatic.len(), 1);
     // x=4(t-1/2), z=-(t-1/2)^2. The two rim visits with source
     // x=±sqrt(1-y²) meet at world x=0, z=1-(1-y²)/16.
     let point = |u| e.point(u, tool.vertices());
