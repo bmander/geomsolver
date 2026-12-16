@@ -257,7 +257,7 @@ impl Envelope<'_> {
         // near a rank loss. Reduce the transverse offset if the right
         // generator is present but the witness has rotated too far.
         // A large offset on a thin sheet can also miss it altogether.
-        let floor = (self.tol * 5000.).max(gap * 6.);
+        let floor = (self.tol * 5000.).min(width * 0.3).max(gap * 6.);
         let initial = (self.tol * 2e6).max(gap * 16.).min(width.max(floor));
         // For a narrow wedge the bisector ray is almost tangent
         // to both sides. Measure the offset in a tangent plane.

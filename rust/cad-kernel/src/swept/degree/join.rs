@@ -7,17 +7,31 @@ impl Envelope<'_> {
     /// The visible tangent join of an edge sheet and an incident smooth
     /// contact sheet. The first witness is always the edge's.
     pub fn join(&self, edge: Hit, face: Hit, through: V) -> Result<Option<Seam>, KernelError> {
+        self.join_in(edge, face, through, f64::INFINITY)
+    }
+
+    pub(super) fn join_in(
+        &self,
+        edge: Hit,
+        face: Hit,
+        through: V,
+        width: f64,
+    ) -> Result<Option<Seam>, KernelError> {
         let (Generator::Edge(i), Generator::Face(j)) = (edge.generator, face.generator) else {
             return Ok(None);
         };
-        self.restrict_contact(
+        let Some(s) = self.restrict_contact(
             i,
             edge.args[0],
             0.5 * (edge.args[2] + face.args[2]),
             j,
             None,
             through,
-        )
+        )?
+        else {
+            return Ok(None);
+        };
+        self.visible_join_in(s, width)
     }
 
     /// Continue smooth contact across the coedge of two adjacent faces.
@@ -52,6 +66,9 @@ impl Envelope<'_> {
                 continue;
             };
             if let Some(s) = self.restrict_contact(c.edge.index(), u, t, j, Some(k), through)? {
+                let Some(s) = self.visible_join(s)? else {
+                    continue;
+                };
                 let d = norm(sub(s.point, through));
                 if d < distance {
                     best = Some(s);
@@ -179,12 +196,12 @@ impl Envelope<'_> {
                 } else {
                     SeamKind::Tangent
                 };
-                return self.visible_join(Seam {
+                return Ok(Some(Seam {
                     kind,
                     sides,
                     point: x,
                     tangent,
-                });
+                }));
             }
             u = solve::unwrap_edge(e, u - du);
             t -= dt;

@@ -281,71 +281,95 @@ impl Envelope<'_> {
         // singularity on one trace and just short on the other. Search
         // for a two-sector return only after regular corners. Require
         // opposite directions and the same two inverse visits.
-        for (i, candidates) in neighbours(paths, return_reach).iter().enumerate() {
-            if ends[i / 2][i % 2].is_some() {
-                continue;
-            }
-            let a = EndUse::at(i, 0);
-            let s = end_seam(paths, a);
-            if s.kind != SeamKind::Crossing {
-                continue;
-            }
-            for &j in candidates {
-                if j / 2 == i / 2 || ends[j / 2][j % 2].is_some() {
+        // Give local matches priority. A tangent can overshoot by
+        // an extra step. In that case only cut back an existing arc,
+        // never extend the crossing by more than the local radius.
+        for cut_back in [false, true] {
+            let radius = if cut_back {
+                2. * return_reach
+            } else {
+                return_reach
+            };
+            for (i, candidates) in neighbours(paths, radius).iter().enumerate() {
+                if ends[i / 2][i % 2].is_some() {
                     continue;
                 }
-                let mut b = EndUse::at(j, 0);
-                let mut q = end_seam(paths, b);
-                if q.kind != SeamKind::Tangent
-                    && !(q.kind == SeamKind::Boundary
-                        && matches!(s.sides.map(|h|h.generator),[Generator::Edge(i),Generator::Edge(j)] if i!=j))
-                    && !(matches!(q.kind, SeamKind::Crossing | SeamKind::Smooth)
-                        && matches!(s.sides.map(|h|h.generator),[Generator::Face(i),Generator::Face(j)] if i!=j))
-                {
+                let a = EndUse::at(i, 0);
+                let s = end_seam(paths, a);
+                if s.kind != SeamKind::Crossing {
                     continue;
                 }
-                if q.sides[0].generator == s.sides[0].generator {
-                    b = b.other();
-                    q = end_seam(paths, b);
-                }
-                let dir = if a.last == b.last { 1. } else { -1. };
-                if dir * dot(s.tangent, q.tangent) > -0.98
-                    || (0..2).any(|k| {
-                        s.sides[k].generator != q.sides[1 - k].generator
-                            || (s.sides[k].args[2] - q.sides[1 - k].args[2]).abs()
-                                > (self.span[1] - self.span[0]) * 0.01
-                    })
-                {
-                    continue;
-                }
-                let Some(joint) = self.junction(&[s, q], return_reach) else {
-                    continue;
-                };
-                let continues = |u: EndUse, tip: Seam| {
-                    let sign = if u.last { 1. } else { -1. };
-                    let delta = sub(joint.point, tip.point);
-                    let projection = sign * dot(delta, tip.tangent);
-                    if projection.abs() < 0.98 * norm(delta) {
-                        return false;
+                for &j in candidates {
+                    if j / 2 == i / 2 || ends[j / 2][j % 2].is_some() {
+                        continue;
                     }
-                    // For an overshoot the corrected point must lie
-                    // ahead of a retained station. A curved trace can
-                    // turn back on itself, so the far end projected on
-                    // the terminal tangent need not be behind the cut.
-                    projection >= 0.
-                        || paths[u.arc].iter().any(|q| {
-                            dot(q.tangent, tip.tangent) > 0.98
-                                && sign * dot(sub(joint.point, q.point), q.tangent) > 0.
-                                && sign * dot(sub(joint.point, q.point), tip.tangent) > 0.
+                    let mut b = EndUse::at(j, 0);
+                    let mut q = end_seam(paths, b);
+                    if q.kind != SeamKind::Tangent
+                        && !(q.kind == SeamKind::Boundary
+                            && matches!(s.sides.map(|h|h.generator),[Generator::Edge(i),Generator::Edge(j)] if i!=j))
+                        && !(matches!(q.kind, SeamKind::Crossing | SeamKind::Smooth)
+                            && matches!(s.sides.map(|h|h.generator),[Generator::Face(i),Generator::Face(j)] if i!=j))
+                    {
+                        continue;
+                    }
+                    if q.sides[0].generator == s.sides[0].generator {
+                        b = b.other();
+                        q = end_seam(paths, b);
+                    }
+                    let dir = if a.last == b.last { 1. } else { -1. };
+                    if dir * dot(s.tangent, q.tangent) > -0.98
+                        || (0..2).any(|k| {
+                            s.sides[k].generator != q.sides[1 - k].generator
+                                || (s.sides[k].args[2] - q.sides[1 - k].args[2]).abs()
+                                    > (self.span[1] - self.span[0]) * 0.01
                         })
-                };
-                if !continues(a, s) || !continues(b, q) {
-                    continue;
+                    {
+                        continue;
+                    }
+                    if cut_back
+                        && (q.kind != SeamKind::Tangent
+                            || norm(sub(s.point, q.point)) <= return_reach)
+                    {
+                        continue;
+                    }
+                    let Some(joint) = self.junction(&[s, q], radius) else {
+                        continue;
+                    };
+                    if cut_back {
+                        let sign = if b.last { 1. } else { -1. };
+                        if norm(sub(joint.point, s.point)) > reach.min(return_reach)
+                            || sign * dot(sub(joint.point, q.point), q.tangent) >= 0.
+                        {
+                            continue;
+                        }
+                    }
+                    let continues = |u: EndUse, tip: Seam| {
+                        let sign = if u.last { 1. } else { -1. };
+                        let delta = sub(joint.point, tip.point);
+                        let projection = sign * dot(delta, tip.tangent);
+                        if projection.abs() < 0.98 * norm(delta) {
+                            return false;
+                        }
+                        // For an overshoot the corrected point must lie
+                        // ahead of a retained station. A curved trace can
+                        // turn back on itself, so the far end projected on
+                        // the terminal tangent need not be behind the cut.
+                        projection >= 0.
+                            || paths[u.arc].iter().any(|q| {
+                                dot(q.tangent, tip.tangent) > 0.98
+                                    && sign * dot(sub(joint.point, q.point), q.tangent) > 0.
+                                    && sign * dot(sub(joint.point, q.point), tip.tangent) > 0.
+                            })
+                    };
+                    if !continues(a, s) || !continues(b, q) {
+                        continue;
+                    }
+                    ends[i / 2][i % 2] = Some(vertices.len());
+                    ends[j / 2][j % 2] = Some(vertices.len());
+                    vertices.push((joint, vec![a, b]));
+                    break;
                 }
-                ends[i / 2][i % 2] = Some(vertices.len());
-                ends[j / 2][j % 2] = Some(vertices.len());
-                vertices.push((joint, vec![a, b]));
-                break;
             }
         }
         Network::assemble(paths, vertices)

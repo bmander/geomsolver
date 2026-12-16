@@ -478,28 +478,15 @@ impl Envelope<'_> {
                             continue;
                         };
                         if wire != j {
-                            let e = self.tool.edge(self.edges[i]);
-                            let EdgeCurve::Curve(c) = &e.curve else {
-                                continue;
-                            };
-                            // For separate walks the relative direction
-                            // is unknown. Adjacent half-arcs in an exposed
-                            // sector have the same signed speed order.
-                            let order = |h: Hit| {
-                                let [u, _, t] = h.args;
-                                let m = self.path.at(t).ok()?;
-                                let [l, r] = self.edge_flow(i, u, Twist::body(m), c.d1(u).0)?;
-                                Some(l - r)
-                            };
-                            let half = |u: EndUse, k: usize| {
-                                order(clipped[u.arc][k + u.last as usize].sides[0])
-                            };
-                            let (Some(x), Some(y), Some(v), Some(z)) = (
+                            // Adjacent halves of an exposed sector share
+                            // the same speed order.
+                            let half = |u: EndUse, k: usize| clipped[u.arc][k + u.last as usize];
+                            let Some([x, y, v, z]) = self.speed_orders([
                                 half(a, cuts[0].0),
                                 half(a.opposite(), cuts[0].0),
                                 half(b, cuts[1].0),
                                 half(b.opposite(), cuts[1].0),
-                            ) else {
+                            ]) else {
                                 continue;
                             };
                             if !(x * y < 0. && v * z < 0.) {
@@ -520,30 +507,7 @@ impl Envelope<'_> {
             let mut fan = Vec::new();
             let mut gap: f64 = 0.;
             for (u, (k, s)) in uses.into_iter().zip(cuts) {
-                let arc = clipped.len();
-                let mut tail = clipped[u.arc].split_off(k + 1);
-                clipped[u.arc].push(s);
-                tail.insert(0, s);
-                clipped.push(tail);
-                if let Some(id) = net.ends[u.arc][1] {
-                    for old in &mut net.vertices[id].1 {
-                        if old.arc == u.arc && old.last {
-                            old.arc = arc
-                        }
-                    }
-                }
-                let mut halves = [
-                    EndUse {
-                        arc: u.arc,
-                        last: true,
-                        side: 0,
-                    },
-                    EndUse {
-                        arc,
-                        last: false,
-                        side: 0,
-                    },
-                ];
+                let mut halves = split_at(&mut clipped, &mut net, u.arc, k, s);
                 if u.last {
                     halves.reverse()
                 }
@@ -561,9 +525,165 @@ impl Envelope<'_> {
             ));
             net = Network::assemble(&clipped, net.vertices)?;
         }
+        net = self.finish_contacts(&mut clipped, net)?;
         *paths = clipped;
         Ok(net)
     }
+
+    // Transverse visibility probes can lose the edge on *both*
+    // approaches to a rank loss. Use an independently traced contact
+    // on the opposite face to bracket and solve the missing crossing.
+    fn finish_contacts(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        mut net: Network,
+    ) -> Result<Network, KernelError> {
+        let tips: Vec<_> = net
+            .ends
+            .iter()
+            .enumerate()
+            .flat_map(|(i, e)| {
+                (0..2).filter_map(move |k| e[k].is_none().then_some(EndUse::at(2 * i + k, 0)))
+            })
+            .filter(|u| paths[u.arc][0].kind == SeamKind::Tangent)
+            .collect();
+        for (i, &a) in tips.iter().enumerate() {
+            if net.ends[a.arc][a.last as usize].is_some() {
+                continue;
+            }
+            let l = end_seam(paths, a);
+            let mut options = Vec::new();
+            for &b in &tips[i + 1..] {
+                if a.arc == b.arc || net.ends[b.arc][b.last as usize].is_some() {
+                    continue;
+                }
+                let r = end_seam(paths, b);
+                if l.sides.map(|h| h.generator) != r.sides.map(|h| h.generator)
+                    || norm(sub(l.point, r.point)) > self.size * 0.005
+                    || (l.sides[0].args[2] - r.sides[0].args[2]).abs()
+                        > 0.005 * (self.span[1] - self.span[0])
+                {
+                    continue;
+                }
+                for (j, path) in paths.iter().enumerate() {
+                    if path[0].kind != SeamKind::Tangent
+                        || path[0].sides[0].generator != l.sides[0].generator
+                    {
+                        continue;
+                    }
+                    let Some([(_, root), (k, cut)]) = self.contact_crossing(&[l, r], path) else {
+                        continue;
+                    };
+                    let Some(left) = self.approach_contact(a, l, root) else {
+                        continue;
+                    };
+                    let Some(right) = self.approach_contact(b, r, root) else {
+                        continue;
+                    };
+                    let Some([x, y, v, w]) = self.speed_orders([l, r, path[k], path[k + 1]]) else {
+                        continue;
+                    };
+                    if x * y < 0. && v * w < 0. {
+                        options.push((b, j, k, root, cut, left, right, x * w < 0.))
+                    }
+                }
+            }
+            if options.len() != 1 {
+                continue;
+            }
+            let (b, j, k, root, cut, left, right, reverse) = options.pop().unwrap();
+            for (u, extension) in [(a, left), (b, right)] {
+                if u.last {
+                    paths[u.arc].extend(extension)
+                } else {
+                    paths[u.arc].splice(0..0, extension.into_iter().rev());
+                }
+            }
+            let mut halves = split_at(paths, &mut net, j, k, cut);
+            if reverse {
+                halves.reverse();
+            }
+            let joint = Junction {
+                point: root.point,
+                sectors: vec![root.sides[0], root.sides[1], cut.sides[0], cut.sides[1]],
+                gap: [root, cut]
+                    .map(|s| norm(sub(s.point, s.sides[1].point)))
+                    .into_iter()
+                    .fold(0., f64::max),
+            };
+            net.vertices
+                .push((joint, vec![a, b.other(), halves[0], halves[1].other()]));
+            net = Network::assemble(paths, net.vertices)?;
+        }
+        Ok(net)
+    }
+
+    fn speed_orders(&self, stations: [Seam; 4]) -> Option<[f64; 4]> {
+        let Generator::Edge(i) = stations[0].sides[0].generator else {
+            return None;
+        };
+        let EdgeCurve::Curve(c) = &self.tool.edge(self.edges[i]).curve else {
+            return None;
+        };
+        let mut out = [0.; 4];
+        for (x, s) in out.iter_mut().zip(stations) {
+            let [u, _, t] = s.sides[0].args;
+            let [l, r] = self.edge_flow(i, u, Twist::body(self.path.at(t).ok()?), c.d1(u).0)?;
+            *x = l - r;
+        }
+        Some(out)
+    }
+
+    fn approach_contact(&self, u: EndUse, tip: Seam, mut root: Seam) -> Option<Vec<Seam>> {
+        let delta = sub(root.point, tip.point);
+        let dir = normalised(delta)?;
+        let sign = if u.last { 1. } else { -1. };
+        if sign * dot(dir, tip.tangent) < 0.99 || norm(delta) < 16. * self.source_threshold() {
+            return None;
+        }
+        let [edge, face] = tip.sides;
+        let mut out = Vec::new();
+        for t in [0.25, 0.5, 0.75] {
+            let p = add(tip.point, scale(delta, t));
+            let mut s = self.join_in(edge, face, p, self.tol * 500.).ok()??;
+            if norm(sub(s.point, p)) > 0.02 * norm(delta)
+                || dot(s.tangent, dir).abs() < 0.99
+                || s.sides
+                    .iter()
+                    .zip(tip.sides)
+                    .any(|(x, y)| dot(x.normal, y.normal) < 0.99)
+            {
+                return None;
+            }
+            s.tangent = scale(s.tangent, sign * dot(s.tangent, dir).signum());
+            out.push(s);
+        }
+        root.tangent = scale(root.tangent, sign * dot(root.tangent, dir).signum());
+        out.push(root);
+        Some(out)
+    }
+}
+
+fn split_at(
+    paths: &mut Vec<Vec<Seam>>,
+    net: &mut Network,
+    index: usize,
+    k: usize,
+    s: Seam,
+) -> [EndUse; 2] {
+    let arc = paths.len();
+    let mut tail = paths[index].split_off(k + 1);
+    paths[index].push(s);
+    tail.insert(0, s);
+    paths.push(tail);
+    if let Some(id) = net.ends[index][1] {
+        for old in &mut net.vertices[id].1 {
+            if old.arc == index && old.last {
+                old.arc = arc
+            }
+        }
+    }
+    [EndUse::at(2 * index + 1, 0), EndUse::at(2 * arc, 0)]
 }
 
 #[test]

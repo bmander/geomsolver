@@ -344,3 +344,23 @@ generators and test interior stations on each proposed trim before
 inserting the three arcs. Bounded transverse probes keep their offset
 small relative to the length of the proposed trim. A missed direct
 cut can be retried using the two exposed sides on separate lines.
+
+## Interrupted contact traces
+
+At a sharp edge the two incident normal speeds can vanish together.
+For independent normals, their common kernel is the tangent line of
+the edge. The edge sweep then loses rank. A line crossing the exposed
+edge sector may miss it just before this event on either side.
+
+When two tips on one incident contact bracket an intersection with
+the other contact in edge parameter and time, solve both restrictions
+and test for a unique transverse crossing. On each trace the sign of
+the difference of normal speeds must reverse. Pair adjacent half arcs
+by matching that sign. Test intermediate contacts on both approaches
+with bounded visibility probes before splitting the surviving trace.
+The checks are numerical and can miss other events between stations.
+
+For a return with one trace extending past the event, the second search
+pass allows the tangent arc to be cut back from a more distant endpoint.
+The joint must be bracketed by the retained and discarded tangent samples.
+The crossing still has to reach the joint within the local search radius.
