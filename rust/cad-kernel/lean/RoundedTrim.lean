@@ -95,6 +95,13 @@ theorem bisector (x y z a b c r : R) (unit : a*a+b*b+c*c=1) :
 theorem outward (x h z : R) :
     (x+z-h)^2 = (x-h)^2 + 2*(x-h)*z + z^2 := by grind
 
+-- A three-way meeting adds one end to AB, AC and BC. If two
+-- sides are odd it strictly reduces the number of unmatched pairs,
+-- even when the third side is an arc between meetings.
+theorem tripleParity (ab ac bc : Nat) (one : ab % 2 = 1) (two : ac % 2 = 1) :
+    (ab+1) % 2 + (ac+1) % 2 + (bc+1) % 2 < ab % 2 + ac % 2 + bc % 2 := by
+  omega
+
 variable [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
 
 -- If the posed enclosing balls overlap, centre travel cannot
@@ -293,6 +300,51 @@ omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] i
 theorem cylinderRim (x y u v s k : R) :
     ((1-s)*(-k*y)+s*(-k*v))*((1-s)*x+s*u) +
     ((1-s)*(k*x)+s*(k*u))*((1-s)*y+s*v) = 0 := by grind
+
+-- An offset of a curve is stationary at closest station s.
+-- At a common centre and normal, the spatial quadratic term k is
+-- shared. The mixed term is the dot product with the spine tangent.
+-- Eliminate both station rates before comparing the two distances.
+-- If both curvatures are positive, the exposed side on A has
+-- b*u² ≥ a*v², so its two sectors are separated by u = 0.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem tubeSectors (a b u v s t k : R)
+    (first : a*s = u) (second : b*t = v) :
+    a*b*((k+b*t^2-2*v*t)-(k+a*s^2-2*u*s)) = b*u^2-a*v^2 := by
+  rw [← first, ← second]
+  grind
+
+-- Two nested supports differ by w²/2 in half squared distance.
+-- At w=0, moving along the spatial intersection gives partials
+-- c = ∂x w, a = ∂t w. The two stationary time rates i and j
+-- satisfy the equations below with curvature e and mixed term b.
+-- Eliminating b gives the same crossing direction on both sheets.
+theorem crossingSide (e a b c i j : R) (curvature : 0 < e)
+    (low : b + e*i = 0) (high : b + e*j + a*(c+a*j) = 0) :
+    0 < c+a*i ↔ 0 < c+a*j := by
+  have balance : e*(c+a*i) = (e+a*a)*(c+a*j) := by
+    have := congrArg (fun x => a*x) low
+    have := congrArg (fun x => a*x) high
+    grind
+  have square : 0 ≤ a*a := by
+    by_cases h : 0 ≤ a
+    · exact OrderedRing.mul_nonneg h h
+    have := OrderedRing.mul_nonneg (show 0 ≤ -a by grind) (show 0 ≤ -a by grind)
+    grind
+  have larger : 0 < e+a*a := by grind
+  constructor
+  · intro h
+    apply Classical.byContradiction
+    intro hn
+    have := OrderedRing.mul_pos curvature h
+    have := OrderedRing.mul_nonneg (show 0 ≤ e+a*a by grind) (show 0 ≤ -(c+a*j) by grind)
+    grind
+  · intro h
+    apply Classical.byContradiction
+    intro hn
+    have := OrderedRing.mul_pos larger h
+    have := OrderedRing.mul_nonneg (show 0 ≤ e by grind) (show 0 ≤ -(c+a*i) by grind)
+    grind
 
 -- Each signed perpendicular belongs to the convex sector exactly where
 -- both boundary inequalities hold. Each inequality is affine in station.

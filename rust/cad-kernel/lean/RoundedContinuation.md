@@ -95,7 +95,10 @@ exposure, including at the ends of the incidence interval. Probe both
 sides of each isolated fold. This distinguishes a narrow exposed strip
 between two hidden regions from an entirely hidden interval. A competing
 minimum on a rim can be only cubically deep near a fold, so request
-three extra decimal places from the distance search there. For a distinct
+three extra decimal places from the distance search on the rim and
+the adjoining seam. Probe just inside both ends of the interval. A
+missed short cut can give three unmatched labels and suggest a
+spurious triple meeting. For a distinct
 competing pose, correct the distance equality along the source tangent,
 however small the time separation. Sewing and acceptance keep the
 original caller tolerance. Global exposure and discovery of sign changes
@@ -112,6 +115,11 @@ enclosure and reproduce the actual edge points on both incident faces.
 For a box the quadratic can have no real root on part of the untrimmed
 angular range. Try narrower angular intervals before declining this
 chart. STEP can then evaluate the whole rectangle containing the trim.
+For a cylinder on a general hull, if the time solution cannot be
+bounded across the full normal sector, try the slope range sampled
+on the actual trim curves with a margin. The enclosure must cover
+the resulting rectangle. These samples do not prove that every
+extremum of the trim lies inside.
 At a corner choose a local x axis from the interior centroid toward
 the corner. Every incident outward normal has positive x component,
 so write its direction as (1,s,w) and solve for w by tangency.
@@ -153,11 +161,55 @@ Singular charts or ambiguous pairings can cause a refusal.
   At zero separation the four residuals are the first four Taylor
   coefficients of the squared distance. The Rust evaluator uses a
   local series through degree 21 and checks the original contacts.
-* Three unpaired cuts with feature pairs AB, AC, BC can meet at a
-  triple point. The first hidden continuation step supplies a third
-  time estimate for a simultaneous solve in six variables. Partition
-  the unmatched pairs into disjoint triangles before solving. Refuse
-  components with ambiguous or incomplete incidence.
+
+## Pairing events
+
+At a transverse two-pose intersection, orient the tangent by crossing
+the two normals. A simultaneous change of source feature at both poses
+produces **two** outgoing pairs. Identify the face active on each side
+of each seam and zip the two ordered lists. This avoids dependence on
+which support won a nearest-point tie. At a cap, the derivative of the
+generating time determines whether the branch enters the motion.
+
+For a seam between nested supports, let the higher rank add w²/2 to
+half squared distance. At w = 0 write a = ∂ₜw and c for its spatial
+derivative along the tangent. Differentiating stationarity gives
+b + e i = 0 on the lower support and b + e j + a(c + a j) = 0 on the
+higher one. Here e is the lower time curvature and i,j are the two
+time rates. Hence e(c + a i) = (e + a²)(c + a j). For positive e the
+sign of the crossing is the same on both charts. Orient w with an
+interior normal of the higher support. See `RoundedTrim.crossingSide`.
+
+Each triple meeting adds one end to each of AB, AC and BC. Start
+on an odd pair with a regular incoming direction and follow its
+exposed intersection. Refine the first bracket with a hidden point,
+recover the third support from the winning pose and solve the six
+contact equations together. Check the resulting contacts against the
+original distances, feature projections and pose interval. Require a
+second odd side of this triangle. This strictly decreases the number
+of odd pairs, even for two meetings linked by an internal arc
+(`RoundedTrim.tripleParity`).
+
+A pair can have several exposed arcs. Bound continuation steps by the
+distance to the nearest remaining end in space and both pose times.
+Use the seam direction and terminal tangent to decide when to stop.
+
+### Tangencies of two equal-radius tubes
+
+A cylindrical cap is a tube about a line. A moving spherical corner
+is a tube about its centre trajectory. If the two spines cross, the
+two sheets can share both point and normal. Solve for coincident
+centres and check the two offsets along the common perpendicular.
+Require a unique exposed point with positive stationary curvatures.
+
+Let a,b be the two station curvatures, u,v the projections of a
+displacement on the spine tangents. Eliminating the stationary
+displacements gives the distance difference to second order,
+proportional to b u² − a v². Each sheet has two exposed sectors
+distinguished by the sign of its own projection (`RoundedTrim.tubeSectors`).
+Terminate all four arms at the common vertex. During loop traversal,
+match the sign for that face as well as vertex and time. Near the
+vertex use the divided endpoint equations at the two separate poses.
 
 `RoundedContinuation.lean` proves the algebraic identities behind the
 divided systems. It does not prove completeness of event discovery,
@@ -207,12 +259,16 @@ implementation in Rust are outside the Lean proofs.
 
 ## Acceptance and interchange
 
-The graph uses shared vertices and edges. Loop traversal matches both
-vertex and time. Global distance queries test the guide points, edge
-samples and interior probes. The shell must pass the topology and
-geometry checks. The current trial handles one arc per feature pair
-and requires disjoint triple meetings. It can miss short branches
+The graph uses shared vertices and edges. Loop traversal matches vertex, time and any saddle sector. Global distance queries test the guide points, edge
+samples and interior probes. If a chord places an interior probe across a curved trim,
+bisect both parameter curves at that scan height and check the corrected
+interval. A failed probe still inside the corrected interval rejects
+the face. The shell must pass the topology and geometry checks. The trial can miss short branches
 between probes or an isolated trim loop wholly inside a chart.
+It requires an exposed seam seed for triple discovery and progress
+in the parity count. The four-arm construction handles one isolated
+transverse spine crossing for the pair. Coincident spines, networks
+of higher-order tangencies and unbounded charts can still be refused.
 Unresolved cases return to the existing solver selection.
 
 The STEP fit can refine the two directions of a contact surface

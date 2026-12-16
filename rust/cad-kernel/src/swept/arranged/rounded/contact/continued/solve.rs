@@ -43,7 +43,7 @@ impl Feature {
     }
     // On nested supports the higher-rank residual gains the square
     // of one coordinate. Choose its axis intrinsically, in tool space.
-    fn added(self, other: Self) -> Option<V> {
+    pub(super) fn added(self, other: Self) -> Option<V> {
         let rank = |f: Self| f.sign.iter().filter(|&&x| x != 0.).count();
         let along = |f: Self| Some(f.frame.dir(AXES[f.sign.iter().position(|&x| x == 0.)?]));
         let axis = match (rank(self), rank(other)) {
@@ -194,19 +194,17 @@ impl Law {
         let ratio = b / (2. * speed);
         [d[0], d[1], w + h * ratio, a + ratio * ratio]
     }
-    // Two different contacts can end with the same pose and normal.
+    // Contacts can share a normal at a common pose or at a tube saddle.
     // The ordinary distance rows then agree. Solve for the secant
     // from the common endpoint, dividing out the zero first variation
     // before doing any floating-point subtractions.
     pub(super) fn departure(&self, pair: [Feature; 2], end: State, plane: Five, h: f64) -> Option<State> {
         let supports = pair.map(|f| Feature { cap: 0, ..f });
-        if supports[0] == supports[1] {
+        if end.t[0] == end.t[1] && supports[0] == supports[1] {
             // The same support needs the higher-order rim or symmetric system.
             return None;
         }
-        let t = end.t[0];
-        let back = self.pose(t).inverse();
-        let rows = supports.map(|f| self.rows::<4>(end.x, t, 3, f).1);
+        let rows = [0, 1].map(|i| self.rows::<4>(end.x, end.t[i], 3, supports[i]).1);
         let xyz = |v: [f64; 4]| [v[0], v[1], v[2]];
         let normal = xyz(rows[0][0]);
         if norm(sub(normal, xyz(rows[1][0]))) > 1e-10 * self.r {
@@ -218,6 +216,8 @@ impl Law {
             let dx = [v[0], v[1], v[2]];
             let [[a, sa], [b, sb]] = [0, 1].map(|i| {
                 let f = pair[i];
+                let t = end.t[i];
+                let back = self.pose(t).inverse();
                 let project = |x| f.mask(f.frame.dir_local(x));
                 let y = project(back.vector(dx));
                 if f.cap != 0 {

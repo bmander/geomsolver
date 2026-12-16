@@ -157,20 +157,25 @@ impl Convex for Hull {
     }
 }
 impl Geometry for Hull {
+    fn interior_normal(&self, k: Face) -> V {
+        self.flags[k.0].iter().fold([0.; 3], |v, &i| add(v, self.poly.flags[i].n))
+    }
     fn clearance(&self, law: Law) -> bool {
         self.excludes_competitors(law)
     }
     fn feature(&self, k: Face) -> Feature {
-        Feature {
-            cap: k.1,
-            ..self.features[k.0]
-        }
+        Feature { cap: k.1, ..self.features[k.0] }
     }
     fn cap(&self, _: &Brep, k: Face) -> Option<Surface> {
         Some(self.poly.surfaces[k.0].clone())
     }
-    fn support(&self, law: Law, k: Face) -> Option<support::Support> {
-        self.poly_support(law, k)
+    fn support(
+        &self,
+        law: Law,
+        k: Face,
+        boundary: impl Iterator<Item = Option<(V, f64)>>,
+    ) -> Option<support::Support> {
+        self.poly_support(law, k, boundary)
     }
 }
 

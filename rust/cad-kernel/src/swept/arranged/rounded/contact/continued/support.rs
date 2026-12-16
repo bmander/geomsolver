@@ -150,7 +150,12 @@ impl hull::Hull {
     // One orthonormal chart per feature. The frame origin lies on
     // its inset support. Station is the free coordinate of a cylinder.
     // Corner normals are written (1,s,w), solving w from tangency.
-    pub(super) fn poly_support(&self, mut law: Law, k: Face) -> Option<Support> {
+    pub(super) fn poly_support(
+        &self,
+        mut law: Law,
+        k: Face,
+        boundary: impl Iterator<Item = Option<(V, f64)>>,
+    ) -> Option<Support> {
         let ids = &self.flags[k.0];
         let flag = |j: usize| self.poly.flags[j];
         let radius = law.r;
@@ -263,6 +268,30 @@ impl hull::Hull {
         }
         let branch = (s.rates[0][0][1] + s.rates[1][0][1]).signum();
         let s = Support { chart: Chart::TimedFan(span, branch), time: [0., 1.], ..s };
+        if s.enclose(s.domain()).bounded() {
+            return Some(s);
+        }
+        // A separated sector of a cylinder can occupy just a small
+        // part of the cone. The inverse time chart may have no real
+        // roots beyond it. Bound the sector used by the trims and
+        // still require an enclosure over the entire resulting chart.
+        let [mut lo, mut hi] = [f64::INFINITY, f64::NEG_INFINITY];
+        for state in boundary {
+            let (x, t) = state?;
+            let q = frame.local(law.pose(t).inverse().point(x));
+            if !(q[0] > 0.) {
+                return None;
+            }
+            let a = q[1] / q[0];
+            lo = lo.min(a);
+            hi = hi.max(a);
+        }
+        if !(lo < hi) {
+            return None;
+        }
+        let pad = 0.02 * (span[1] - span[0]);
+        let span = [span[0].max(lo - pad), span[1].min(hi + pad)];
+        let s = Support { chart: Chart::TimedFan(span, branch), ..s };
         s.enclose(s.domain()).bounded().then_some(s)
     }
 }

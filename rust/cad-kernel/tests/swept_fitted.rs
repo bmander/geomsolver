@@ -461,11 +461,27 @@ mod rounded_boxes {
             (4,0.01,0.18,2.,0.25,-3.,0.,0.,57,15),
             // Different supports have the same position and normal at a tip.
             (4,-0.035,0.24,50.,0.25,-2.,2.,-2.,53,15),
+            // Simultaneous rim and source crossings, with two cylindrical
+            // caps or moving corners sharing a four-way tangent vertex.
+            (4,0.01,0.18,8.,0.08,0.,0.,0.,65,17),
+            (4,0.01,0.18,20.,0.08,0.,0.,0.,67,23),
+            (4,-0.035,0.24,150.,0.08,0.,0.,0.,57,23),
+            // Two triples share a face pair. The short reversed motion
+            // has a third pose just inside the end of a source seam.
+            (4,0.01,0.18,150.,0.5,0.,0.5,0.5,66,25),
+            (4,0.01,0.18,8.,-0.25,0.,-1.,-2.,57,15),
+            (5,0.,0.18,50.,0.08,0.,0.,0.,71,16),
+            // A very shallow competing pose on a seam and an
+            // intersection requiring a bounded angular chart.
+            (6,0.,0.18,50.,0.08,0.,0.,0.,81,18),
+            (6,0.,0.18,150.,0.5,0.,0.5,0.5,86,31),
+            // A straight UV chord crosses a curved trim near a meeting.
+            (4,-0.035,0.24,20.,0.08,0.,0.,0.,69,19),
             // Short corner trim whose tangent turns near its last seam.
             (10,0.015,0.095,4.,0.35,0.,0.4,0.7,116,31),
         ] {
             let half = PI/sides as f64;
-            let phase = match sides {4=>half,10=>0.26,_=>0.15};
+            let phase = match sides {4=>half,6=>0.35,10=>0.26,_=>0.15};
             let radius = if sides==4 {0.6*2_f64.sqrt()} else {0.7};
             let points = (0..sides).map(|i| {
                 let angle = phase + 2.*half*i as f64;

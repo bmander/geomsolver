@@ -130,6 +130,14 @@ impl CurveDefinition for Trace {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Probe {
+    uv: Span,
+    edge: usize,
+    side: usize,
+    parameter: f64,
+}
+
 impl<C: Geometry> Graph<'_, C> {
     fn cap(&self, tool: &Brep, k: Face) -> Option<Surface> {
         let pose = self.law.pose(self.law.roll[usize::from(k.1 > 0)]);
@@ -141,31 +149,77 @@ impl<C: Geometry> Graph<'_, C> {
     // A posteriori exposure check, including the interiors of the
     // primitive caps. Chords in UV locate probes only. Never use
     // this polygon to define or evaluate a trimming curve.
-    fn interior(&self, polygon: &[Span], surface: &Surface) -> Option<()> {
-        let lo = polygon.iter().map(|v| v[1]).fold(f64::INFINITY, f64::min);
-        let hi = polygon.iter().map(|v| v[1]).fold(f64::NEG_INFINITY, f64::max);
+    fn interior(&self, polygon: &[Probe], surface: &Surface, support: Option<&Support>) -> Option<()> {
+        let lo = polygon.iter().map(|v| v.uv[1]).fold(f64::INFINITY, f64::min);
+        let hi = polygon.iter().map(|v| v.uv[1]).fold(f64::NEG_INFINITY, f64::max);
         let mut count = 0;
         for k in 0..7 {
             let t = lo + (hi - lo) * (k as f64 + 0.5) / 7.;
             let mut cuts = Vec::new();
-            for segment in polygon.windows(2) {
-                let [[x, a], [y, b]] = [segment[0], segment[1]];
+            for (i, segment) in polygon.windows(2).enumerate() {
+                let [[x, a], [y, b]] = [segment[0].uv, segment[1].uv];
                 if (t < a) != (t < b) {
-                    cuts.push(x + (t - a) * (y - x) / (b - a))
+                    cuts.push((x + (t - a) * (y - x) / (b - a), i))
                 }
             }
-            cuts.sort_by(f64::total_cmp);
+            cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
             if cuts.len() % 2 != 0 {
                 return None;
             }
-            for pair in cuts.chunks_exact(2) {
-                for u in [0.25, 0.5, 0.75] {
-                    let p = surface.point([pair[0] + (pair[1] - pair[0]) * u, t]);
-                    if !(self.gap(p)?.abs() <= 2. * self.field.error) {
-                        return None;
-                    }
-                    count += 1;
+            // A chord can put a probe across a sharply turning trim.
+            // In that case locate both crossings on the original
+            // curves. A failed probe still inside the interval vetoes
+            // the face, as does a failure on the corrected interval.
+            let crossing = |i: usize| {
+                let [a, b] = [polygon[i], polygon[i + 1]];
+                if a.edge != b.edge || a.side != b.side {
+                    return None;
                 }
+                let (mut l, mut h) = (a.parameter, b.parameter);
+                let edge = &self.edges[a.edge];
+                for _ in 0..42 {
+                    let u = 0.5 * (l + h);
+                    let p = edge.b.at(&self.law, u)?;
+                    let [x, y] = match support {
+                        Some(s) => s.uv(p.x, p.t[a.side]),
+                        None => surface.inverse(p.x),
+                    };
+                    if (y - t).abs() < 1e-12 * (1. + t.abs()) {
+                        return Some(x);
+                    }
+                    if (y > t) == (a.uv[1] > t) {
+                        l = u;
+                    } else {
+                        h = u;
+                    }
+                }
+                None
+            };
+            let exposed = |x| Some(self.gap(surface.point([x, t]))?.abs() <= 2. * self.field.error);
+            for pair in cuts.chunks_exact(2) {
+                let [(l, i), (h, j)] = [pair[0], pair[1]];
+                let mut refined = None;
+                for u in [0.25, 0.5, 0.75] {
+                    let x = l + (h - l) * u;
+                    if !exposed(x)? {
+                        let [a, b] = match refined {
+                            Some(ab) => ab,
+                            None => [crossing(i)?, crossing(j)?],
+                        };
+                        if !(a < b) || (a..=b).contains(&x) {
+                            return None;
+                        }
+                        refined = Some([a, b]);
+                    }
+                }
+                if let Some([a, b]) = refined {
+                    for u in [0.25, 0.5, 0.75] {
+                        if !exposed(a + (b - a) * u)? {
+                            return None;
+                        }
+                    }
+                }
+                count += 1;
             }
         }
         (count > 0).then_some(())
@@ -192,12 +246,39 @@ impl<C: Geometry> Graph<'_, C> {
             for j in 0..2 {
                 let [a, b] = e.range;
                 let times = [e.b.at(&law, a)?.t[j], e.b.at(&law, b)?.t[j]];
-                uses.entry(e.pair[j]).or_insert(vec![]).push((id, j, [0, 1].map(|m| (e.ends[m], times[m]))));
+                // At a tube saddle, two sectors on each face have the
+                // same vertex and time. Pair arms by the sign along
+                // this face's spine (RoundedTrim.tubeSectors).
+                let mut sector = 0;
+                if let Some(axes) = self.saddles.get(&e.ends[1]) {
+                    let Boundary::Cut(_, guide) = &e.b else {
+                        return None;
+                    };
+                    let v = sub(guide[guide.len() - 2].1.x, self.points[e.ends[1]]);
+                    let d = dot(axes[j], v);
+                    if !(d.abs() > 1e-12) {
+                        return None;
+                    }
+                    sector = if d > 0. { 1 } else { -1 };
+                }
+                uses.entry(e.pair[j]).or_insert(vec![]).push((
+                    id,
+                    j,
+                    [(e.ends[0], times[0], 0), (e.ends[1], times[1], sector)],
+                ));
             }
         }
         for (face, mut list) in uses {
             let (surface, support) = if face.1 == 0 {
-                let s = self.field.core.support(law, face)?;
+                let boundary = list.iter().flat_map(|&(id, j, _)| {
+                    let e = &self.edges[id];
+                    (0..=12).map(move |k| {
+                        let t = e.range[0] + (e.range[1] - e.range[0]) * (k as f64 / 12.);
+                        let p = e.b.at(&law, t.clamp(e.range[0], e.range[1]))?;
+                        Some((p.x, p.t[j]))
+                    })
+                });
+                let s = self.field.core.support(law, face, boundary)?;
                 let (i, j, _) = list[0];
                 let e = &self.edges[i];
                 let p = e.b.at(&law, (e.range[0] + e.range[1]) * 0.5)?;
@@ -236,7 +317,12 @@ impl<C: Geometry> Graph<'_, C> {
                         if j == 0 && !self.clear(p, e.pair.map(|k| self.feature(k))) {
                             return None;
                         }
-                        polygon.push([a, b]);
+                        polygon.push(Probe {
+                            uv: [a, b],
+                            edge: id,
+                            side: j,
+                            parameter: u.clamp(e.range[0], e.range[1]),
+                        });
                         let pose = law.pose(p.t[j]);
                         let n = pose.vector(
                             law.f.dir(self.field.core.project(law.f.local(pose.inverse().point(x))).0),
@@ -263,7 +349,9 @@ impl<C: Geometry> Graph<'_, C> {
                     };
                     cycle.push(Coedge { edge: *edge, reversed: rev, pcurve });
                     let next = ends[usize::from(!rev)];
-                    let matches = |(i, t): (usize, f64)| i == next.0 && (t - next.1).abs() < 1e-8;
+                    let matches = |(i, t, side): (usize, f64, i32)| {
+                        i == next.0 && side == next.2 && (t - next.1).abs() < 1e-8
+                    };
                     if matches(start) {
                         break;
                     }
@@ -285,7 +373,7 @@ impl<C: Geometry> Graph<'_, C> {
                 if !(area.abs() > 0. && orientation.abs() > 0.) {
                     return None;
                 }
-                self.interior(&polygon, &surface)?;
+                self.interior(&polygon, &surface, support.as_deref())?;
                 if orientation * area < 0. {
                     cycle = topo::reverse_loop(cycle)
                 }

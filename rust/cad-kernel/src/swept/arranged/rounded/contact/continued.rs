@@ -4,7 +4,7 @@
 //!
 //! A cut is indexed by its two generators, with one time per use.
 //! Continue from the source seams, rims and original endpoint edges.
-//! Resolve isolated cusp ends and independent triple meetings.
+//! Resolve cusp ends, simultaneous seam changes and triple meetings.
 //! Ambiguous incidence or a failed exposure check declines the trial.
 //! Discovery and global visibility checks are numerical. The support
 //! charts and implicit edge equations are independent of fit spacing.
@@ -81,7 +81,7 @@ impl Boundary {
                 }
                 let plane = delta(b.vec(), a.vec()).map(|x| x / (h - l));
                 let (end, offset) = if u - l < h - u { (a, u - l) } else { (b, u - h) };
-                if offset.abs() < 1e-4 && end.t[0] == end.t[1] {
+                if offset.abs() < 1e-4 && (end.t[0] == end.t[1] || (offset < 0. && i + 1 == guide.len())) {
                     if let Some(p) = law.departure(*pair, end, plane, offset) {
                         return Some(p);
                     }
@@ -137,8 +137,15 @@ trait Geometry: Convex {
         false
     }
     fn feature(&self, k: Face) -> Feature;
+    // Any direction strictly inside the normal cone of this feature.
+    fn interior_normal(&self, k: Face) -> V;
     fn cap(&self, tool: &Brep, k: Face) -> Option<Surface>;
-    fn support(&self, law: Law, k: Face) -> Option<support::Support>;
+    fn support(
+        &self,
+        law: Law,
+        k: Face,
+        boundary: impl Iterator<Item = Option<(V, f64)>>,
+    ) -> Option<support::Support>;
 }
 impl Core {
     fn sign(&self, face: Face) -> V {
@@ -146,6 +153,9 @@ impl Core {
     }
 }
 impl Geometry for Core {
+    fn interior_normal(&self, k: Face) -> V {
+        self.frame.dir(self.sign(k))
+    }
     fn feature(&self, k: Face) -> Feature {
         let sign = self.sign(k);
         Feature { frame: self.frame, sign, anchor: [0, 1, 2].map(|i| self.half[i] * sign[i]), cap: k.1 }
@@ -159,7 +169,12 @@ impl Geometry for Core {
             _ => return None,
         })
     }
-    fn support(&self, law: Law, k: Face) -> Option<support::Support> {
+    fn support(
+        &self,
+        law: Law,
+        k: Face,
+        _: impl Iterator<Item = Option<(V, f64)>>,
+    ) -> Option<support::Support> {
         self.box_support(law, k)
     }
 }
@@ -167,6 +182,8 @@ struct Graph<'a, C: Geometry> {
     field: &'a Field<C>,
     points: Vec<V>,
     edges: Vec<Edge>,
+    saddles: BTreeMap<usize, [V; 2]>,
+    crossings: BTreeMap<usize, Vec<(Pair, Face, State)>>,
     ports: BTreeMap<Pair, Vec<(usize, State)>>,
     law: Law,
 }
@@ -174,7 +191,15 @@ impl<'a, C: Geometry> Graph<'a, C> {
     fn new(field: &'a Field<C>, h: V) -> Self {
         let law =
             Law { f: field.core.frame(), h, r: field.core.radius(), screws: field.screws, roll: field.roll };
-        Self { field, law, ports: BTreeMap::new(), points: vec![], edges: vec![] }
+        Self {
+            field,
+            law,
+            saddles: BTreeMap::new(),
+            crossings: BTreeMap::new(),
+            ports: BTreeMap::new(),
+            points: vec![],
+            edges: vec![],
+        }
     }
     fn gap(&self, x: V) -> Option<f64> {
         self.field.at(x, self.law.r).map(|p| p.0)
@@ -315,10 +340,10 @@ impl<C: Geometry> Graph<'_, C> {
             _ => None,
         };
         let folded = |p: State, f| law.rows::<4>(p.x, p.t[0], 3, f).1[1][3] < 0.;
-        // Near a fold the competing minimum on a rim can be only
-        // cubically deep in the time separation. Reserve three more
-        // decimal places for that search. Keep the sewing tolerance.
-        let tol = if matches!(b, Boundary::Rim(..)) { error * 1e-3 } else { error };
+        // Near a fold a competing minimum on the rim or the adjacent
+        // seam can be only cubically deep in the time separation. Use
+        // the same accuracy on both sides. Keep the sewing tolerance.
+        let tol = if local_feature.is_some() { error * 1e-3 } else { error };
         let hidden = |u| {
             let state = b.at(&law, u)?;
             if local_feature.is_some_and(|f| folded(state, f)) {
@@ -333,9 +358,11 @@ impl<C: Geometry> Graph<'_, C> {
         // can be higher-order contacts and are checked after sewing.
         let mut visible = false;
         let mut first = 0;
-        let mut probes = (0..=80)
-            .map(|k| l + (h - l) * ((k as f64 + 0.2) / 80.4))
-            .collect::<Vec<_>>();
+        let mut probes = (0..=80).map(|k| l + (h - l) * ((k as f64 + 0.2) / 80.4)).collect::<Vec<_>>();
+        // Do not lose a crossing just inside a seam end. A missing
+        // short segment can mimic a three-face event at the vertex.
+        probes.insert(0, l + (h - l) * 1e-8);
+        probes.push(h - (h - l) * 1e-8);
         if let Some(f) = local_feature {
             // A local fold and a competing pose can hide opposite
             // ends of a single probe interval. Isolate the fold first
@@ -431,9 +458,8 @@ impl<C: Geometry> Graph<'_, C> {
                     } else {
                         0
                     };
-                    for face in pair {
-                        self.port([face, Face(q.face, tag)], id, State { x: p.x, t: [p.t[0], q.time] })
-                    }
+                    let state = State { x: p.x, t: [p.t[0], q.time] };
+                    self.crossings.entry(id).or_default().push((pair, Face(q.face, tag), state));
                 } else {
                     self.port(pair, id, p);
                 }
@@ -467,6 +493,7 @@ pub(in crate::swept::arranged::rounded) fn build(
     finish(g, tool, eps)
 }
 fn finish<C: Geometry>(mut g: Graph<'_, C>, tool: &Brep, eps: f64) -> Option<Brep> {
+    g.crossings()?;
     // An empty list of seam crossings cannot exclude a trim loop
     // wholly inside a panel. Require independent clearance in that case.
     if g.ports.is_empty() {
@@ -480,6 +507,70 @@ fn finish<C: Geometry>(mut g: Graph<'_, C>, tool: &Brep, eps: f64) -> Option<Bre
     g.sew(tool, eps)
 }
 impl<C: Geometry> Graph<'_, C> {
+    // RoundedTrim.crossingSide. Order the two faces at a seam by the direction of travel
+    // along the spatial intersection (-tangent, +tangent).
+    fn sides(&self, pair: Pair, x: V, t: f64, tangent: V) -> Option<Pair> {
+        let rate = |k| {
+            let (_, [_, row]) = self.law.rows::<4>(x, t, 3, self.feature(k));
+            let dx = dot([row[0], row[1], row[2]], tangent);
+            (row[3] > 0.).then_some(-dx / row[3])
+        };
+        let (mut order, speed) = if pair[0].0 == pair[1].0 {
+            // Rim. Increasing time points into the sweep at the
+            // first cap and out of the sweep at the last cap.
+            let [moving, cap] = pair;
+            ([cap, moving], -f64::from(cap.1) * rate(moving)?)
+        } else {
+            // Adjacent nested features. The higher rank adds one
+            // squared coordinate to the lower rank distance.
+            let (i, axis) =
+                (0..2).find_map(|i| Some((i, self.feature(pair[i]).added(self.feature(pair[1 - i]))?)))?;
+            let [low, high] = [pair[i], pair[1 - i]];
+            let back = self.law.pose(t).inverse();
+            let dq = add(back.vector(tangent), scale(back.velocity(x), rate(low)?));
+            let sign = dot(axis, self.field.core.interior_normal(high));
+            ([low, high], sign * dot(axis, dq))
+        };
+        if !speed.is_finite() || speed.abs() <= 1e-12 {
+            return None;
+        }
+        if speed < 0. {
+            order.reverse()
+        }
+        Some(order)
+    }
+    fn crossings(&mut self) -> Option<()> {
+        for (id, cuts) in std::mem::take(&mut self.crossings) {
+            match cuts.as_slice() {
+                &[(pair, witness, p)] => {
+                    for face in pair {
+                        self.port([face, witness], id, p)
+                    }
+                }
+                &[(a, _, p), (b, _, q)] => {
+                    // Both poses change feature at the same vertex.
+                    // Their common normal cross product orients both
+                    // seams. There is one outgoing pair on each side.
+                    if (p.t[0] - q.t[1]).abs().max((p.t[1] - q.t[0]).abs()) > 1e-8 {
+                        return None;
+                    }
+                    let x = self.points[id];
+                    let normal = |k, t| {
+                        let (_, [n, _]) = self.law.rows::<4>(x, t, 3, self.feature(k));
+                        [n[0], n[1], n[2]]
+                    };
+                    let tangent = unit(cross(normal(a[0], p.t[0]), normal(b[0], q.t[0])));
+                    let left = self.sides(a, x, p.t[0], tangent)?;
+                    let right = self.sides(b, x, q.t[0], tangent)?;
+                    for i in 0..2 {
+                        self.port([left[i], right[i]], id, State { x, t: [p.t[0], q.t[0]] })
+                    }
+                }
+                _ => return None,
+            }
+        }
+        Some(())
+    }
     // At a source vertex, an odd incidence leaves one open end
     // of that face. At an ordinary cut, both incident faces need
     // to meet the winning feature from the other pose.
@@ -509,105 +600,108 @@ impl<C: Geometry> Graph<'_, C> {
                 return None;
             }
         }
-        let mut singles = vec![];
-        for (&pair, pts) in self.ports.clone().iter() {
-            if pts.len() != 1 {
-                continue;
-            }
-            let p = pts[0].1;
-            if pair[0] == pair[1] {
-                if pair[0].1 != 0
-                    || (p.t[1] - p.t[0]).abs() * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>()
-                        > 0.5
-                {
-                    return None;
-                }
-                let mut v = p.vec();
-                v[3] = (v[3] + v[4]) * 0.5;
-                v[4] = v[3];
-                let q = self.law.correct(pair.map(|a| self.feature(a)), v, [0., 0., 0., -1., 1.])?;
-                let i = self.node(q.x);
-                if !self.clear(q, pair.map(|k| self.feature(k))) {
-                    return None;
-                }
-                self.port(pair, i, q);
-            } else {
-                singles.push((pair, p))
-            }
-        }
-        // Disconnected components of the unmatched feature graph are
-        // independent. A triangle with degree two at each label is
-        // forced. Never guess a matching for an ambiguous component.
-        while let Some(first) = singles.pop() {
-            let mut group = vec![first];
-            for label in first.0 {
-                let i = singles.iter().position(|(pair, _)| pair.contains(&label))?;
-                group.push(singles.swap_remove(i));
-            }
-            let third = *group[1].0.iter().find(|x| !first.0.contains(x))?;
-            if !group[2].0.contains(&third)
-                || singles.iter().any(|(p, _)| p.iter().any(|f| first.0.contains(f) || *f == third))
+
+        // Use the symmetric time series up to a half-separation of
+        // 0.5 radians. Validate against the original pose equations.
+        let cusps: Vec<_> = self
+            .ports
+            .iter()
+            .filter(|(pair, pts)| pair[0] == pair[1] && pts.len() == 1)
+            .map(|(&pair, pts)| (pair, pts[0].1))
+            .collect();
+        for (pair, p) in cusps {
+            if pair[0].1 != 0
+                || (p.t[1] - p.t[0]).abs() * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>() > 1.
             {
                 return None;
             }
-            group.sort_by_key(|entry| entry.0);
-            self.triple(group)?;
+            let mut v = p.vec();
+            v[3] = (v[3] + v[4]) * 0.5;
+            v[4] = v[3];
+            let q = self.law.correct(pair.map(|a| self.feature(a)), v, [0., 0., 0., -1., 1.])?;
+            let i = self.node(q.x);
+            if !self.clear(q, pair.map(|k| self.feature(k))) {
+                return None;
+            }
+            self.port(pair, i, q);
         }
-        Some(())
+        // Discover the third pose on the exposed branch. Each triple
+        // toggles AB, BC, CA. Two odd sides suffice to reduce the
+        // unmatched count (RoundedTrim.tripleParity). The third can
+        // be an internal arc between consecutive meetings.
+        loop {
+            let odd: Vec<_> = self.ports.iter().filter(|(_, v)| v.len() % 2 == 1).collect();
+            if odd.is_empty() {
+                return Some(());
+            }
+            let mut starts: Vec<_> = odd
+                .iter()
+                .flat_map(|&(&pair, pts)| pts.iter().map(move |&(id, p)| (pair, id, p)))
+                .filter(|(_, _, p)| p.t[0] != p.t[1])
+                .collect();
+            starts.sort_by(|a, b| (b.2.t[1] - b.2.t[0]).abs().total_cmp(&(a.2.t[1] - a.2.t[0]).abs()));
+            let (labels, x, times) = starts.into_iter().find_map(|(pair, id, p)| {
+                let dir = self.inward(pair, id, p)?;
+                let (labels, x, times) = self.triple(pair, p, dir)?;
+                let other = labels[2];
+                let incident =
+                    odd.iter().any(|(ab, _)| ab.contains(&other) && ab.iter().any(|k| pair.contains(k)));
+                incident.then_some((labels, x, times))
+            })?;
+            let id = self.node(x);
+            for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+                self.port([labels[i], labels[j]], id, State { x, t: [times[i], times[j]] });
+            }
+        }
     }
-    fn triple(&mut self, singles: Vec<(Pair, State)>) -> Option<()> {
-        // Three single ends AB, BC, AC can meet away from any
-        // seam. March from the best separated pair until the
-        // third pose wins, then solve all six equations jointly.
-        let mut faces = BTreeMap::new();
-        for (pair, p) in &singles {
-            for j in 0..2 {
-                faces.entry(pair[j]).or_insert(vec![]).push(p.t[j])
-            }
-        }
-        if faces.len() != 3 || singles.len() != 3 {
-            return None;
-        }
-        if faces.values().any(|q| q.len() != 2) {
-            return None;
-        }
-        let mut times = [0.; 3];
-        let labels: Vec<_> = faces.keys().copied().collect();
-        for i in 0..3 {
-            times[i] = faces[&labels[i]].iter().sum::<f64>() * 0.5
-        }
-        let mut x = scale(singles.iter().fold([0.; 3], |a, p| add(a, p.1.x)), 1. / 3.);
-        let &(pair, mut p) = singles.iter().max_by(|a, b| {
-            let dt = |q: State| (q.t[0] - q.t[1]).abs();
-            dt(a.1).total_cmp(&dt(b.1))
-        })?;
-        let mut dir =
-            delta(State { x, t: pair.map(|k| times[labels.binary_search(&k).unwrap()]) }.vec(), p.vec());
-        let mut seeded = false;
-        let initial = p;
-        for step in 0..200 {
-            (p, dir) = (0..10)
-                .find_map(|n| self.law.step(pair.map(|k| self.feature(k)), p, dir, 0.02 * 0.5f64.powi(n)))?;
-
-            let (d, _, t) = self.field.witness(p.x, self.law.r)?;
-            if d < -self.field.error {
-                if step == 0 {
-                    p = initial;
-                    dir = dir.map(|v| -v);
-                    continue;
+    fn triple(&self, pair: Pair, mut p: State, mut dir: solve::Five) -> Option<([Face; 3], V, [f64; 3])> {
+        let features = pair.map(|k| self.feature(k));
+        let tol = self.field.error * 1e-3;
+        for _ in 0..200 {
+            let (mut next, d, mut time) = (0..14).find_map(|n| {
+                let step = self.law.step(features, p, dir, 0.02 * 0.5f64.powi(n))?;
+                let (d, _, t) = self.field.witness_at(step.0.x, self.law.r, tol)?;
+                (d < -tol || self.clear(step.0, features)).then_some((step, d, t))
+            })?;
+            if d < -tol {
+                // Approach the first hidden sample from the exposed
+                // side before identifying the third active support.
+                let mut lo = p;
+                for _ in 0..14 {
+                    let a = lo.vec();
+                    let step = delta(next.0.vec(), a);
+                    let m =
+                        self.law.correct(features, std::array::from_fn(|i| a[i] + 0.5 * step[i]), step)?;
+                    let (g, _, t) = self.field.witness_at(m.x, self.law.r, tol)?;
+                    if g < -tol {
+                        next.0 = m;
+                        time = t;
+                    } else {
+                        lo = m;
+                    }
                 }
-                let q = self.field.foot(p.x, t, f64::INFINITY)?;
-                seeded = true;
-                x = p.x;
-                for i in 0..3 {
-                    times[i] = pair.iter().position(|&k| k == labels[i]).map_or(q.time, |j| p.t[j])
+                let p = next.0;
+                let q = self.field.foot(p.x, time, f64::INFINITY)?;
+                let tag = if q.time == self.law.roll[0] {
+                    -1
+                } else if q.time == self.law.roll[1] {
+                    1
+                } else {
+                    0
+                };
+                let third = Face(q.face, tag);
+                if pair.contains(&third) {
+                    return None;
                 }
-                break;
+                let labels = [pair[0], pair[1], third];
+                let (x, times) = self.refine(labels, p.x, [p.t[0], p.t[1], q.time])?;
+                return Some((labels, x, times));
             }
+            (p, dir) = next;
         }
-        if !seeded {
-            return None;
-        }
+        None
+    }
+    fn refine(&self, labels: [Face; 3], mut x: V, mut times: [f64; 3]) -> Option<(V, [f64; 3])> {
         for _ in 0..25 {
             let mut m = [[0.; 6]; 6];
             let mut r = [0.; 6];
@@ -628,74 +722,214 @@ impl<C: Geometry> Graph<'_, C> {
                 break;
             }
         }
-        let i = self.node(x);
-        for (pair, _) in singles {
-            let p = State { x, t: pair.map(|f| times[labels.binary_search(&f).unwrap()]) };
-            if !self.clear(p, pair.map(|k| self.feature(k))) {
+        for i in 0..3 {
+            let j = (i + 1) % 3;
+            let p = State { x, t: [times[i], times[j]] };
+            if !self.clear(p, [self.feature(labels[i]), self.feature(labels[j])]) {
                 return None;
             }
-            self.port(pair, i, p);
         }
-        Some(())
+        Some((x, times))
+    }
+    // RoundedTrim.tubeSectors. Cylinder caps and moving corners are tubes about a line or
+    // a curve. If their spines cross, the two offset sheets touch at
+    // radius r along the common perpendicular. The two intersection
+    // branches cross here. A regular continuation would run through
+    // the vertex and join opposite exposed sectors on each sheet.
+    fn saddle(&self, pair: Pair, pts: &[(usize, State)]) -> Option<(State, [V; 2])> {
+        let features = pair.map(|k| self.feature(k));
+        let mut u = [0.; 2];
+        let mut t = pts[0].1.t;
+        for i in 0..2 {
+            let f = features[i];
+            let rank = f.sign.iter().filter(|&&s| s != 0.).count();
+            if f.cap == 0 && rank == 3 {
+                u[i] = pts.iter().map(|p| p.1.t[i]).sum::<f64>() / pts.len() as f64;
+            } else if f.cap == 0 || rank != 2 {
+                return None;
+            }
+        }
+        for _ in 0..16 {
+            if (0..2).any(|i| features[i].cap == 0 && !(self.law.roll[0]..=self.law.roll[1]).contains(&u[i]))
+            {
+                return None;
+            }
+            let [(a, v), (b, w)] = [0, 1].map(|i| {
+                let f = features[i];
+                let c = f.frame.at(f.anchor);
+                if f.cap == 0 {
+                    t[i] = u[i];
+                    let pose = self.law.pose(t[i]);
+                    (pose.point(c), pose.velocity(c))
+                } else {
+                    let pose = self.law.pose(t[i]);
+                    let axis = f.frame.dir(f.sign.map(|x| if x == 0. { 1. } else { 0. }));
+                    (pose.point(add(c, scale(axis, u[i]))), pose.vector(axis))
+                }
+            });
+            let r = sub(b, a);
+            if norm(r) < 1e-12 * self.law.r {
+                let normal = cross(v, w);
+                if !(norm(normal) > 1e-10 * norm(v) * norm(w)) {
+                    return None;
+                }
+                let n = unit(normal);
+                let mut found = None;
+                for sign in [-1., 1.] {
+                    let p = State { x: add(a, scale(n, sign * self.law.r)), t };
+                    if self.clear(p, features)
+                        && (0..2).all(|i| {
+                            features[i].cap != 0 || self.law.rows::<4>(p.x, t[i], 3, features[i]).1[1][3] > 0.
+                        })
+                    {
+                        if found.is_some() {
+                            return None;
+                        }
+                        found = Some((p, [v, w]));
+                    }
+                }
+                return found;
+            }
+            let delta = solve([[dot(v, v), -dot(v, w)], [-dot(w, v), dot(w, w)]], [dot(v, r), -dot(w, r)])?;
+            for i in 0..2 {
+                u[i] += delta[i];
+            }
+        }
+        None
+    }
+    // A pair can have several exposed arcs. Use the active side
+    // of a source seam to orient the spatial tangent into the arc.
+    fn inward(&self, pair: Pair, id: usize, p: State) -> Option<solve::Five> {
+        let [a, b] = [0, 1].map(|i| {
+            let (_, [n, _]) = self.law.rows::<4>(p.x, p.t[i], 3, self.feature(pair[i]));
+            [n[0], n[1], n[2]]
+        });
+        let v = unit(cross(a, b));
+        for edge in &self.edges {
+            if matches!(edge.b, Boundary::Cut(..)) {
+                continue;
+            }
+            if let Some(j) = edge.ends.iter().position(|&n| n == id) {
+                let t = edge.b.at(&self.law, edge.range[j])?.t[0];
+                if let Some(i) = (0..2).find(|&i| edge.pair.contains(&pair[i]) && (p.t[i] - t).abs() < 1e-8) {
+                    let sides = self.sides(edge.pair, p.x, t, v)?;
+                    let [x, y, z] = if sides[1] == pair[i] { v } else { scale(v, -1.) };
+                    return self.law.tangent(pair.map(|k| self.feature(k)), p, [x, y, z, 0., 0.]);
+                }
+            }
+        }
+        None
     }
     // Start at a regular end. A pose time can reverse on an arc,
     // so step along the intersection in (x,y,z,t1,t2) instead.
     fn connect(&mut self) -> Option<()> {
-        for (&pair, pts) in &self.ports {
-            let [(i, a), (j, b)] = pts[..] else { return None };
-            let features = pair.map(|f| self.feature(f));
-            let (i, a, j, b) = if a.t[0] == a.t[1] { (j, b, i, a) } else { (i, a, j, b) };
-            if pair[0] == pair[1]
-                && (pair[0].1 != 0
-                    || (a.t[1] - a.t[0]).abs() * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>()
-                        > 0.5)
-            {
+        for (pair, mut pts) in std::mem::take(&mut self.ports) {
+            if pts.len() % 2 != 0 {
                 return None;
             }
-            // Even a very short arc can turn through the transverse
-            // plane near its last seam. Compare the chord against the
-            // terminal tangent before using a single guide interval.
-            let terminal = if b.t[0] != b.t[1] && pair[0] != pair[1] {
-                self.law.tangent(features, b, delta(b.vec(), a.vec()))
+
+            let features = pair.map(|f| self.feature(f));
+            let saddle = if pts.len() == 4 {
+                if let Some((p, axes)) = self.saddle(pair, &pts) {
+                    let id = self.points.len();
+                    if self.node(p.x) != id {
+                        return None;
+                    }
+                    self.saddles.insert(id, axes);
+                    Some((id, p))
+                } else {
+                    None
+                }
             } else {
                 None
             };
-            let mut guide = vec![(0., a)];
-            let mut dir = delta(b.vec(), a.vec());
-            let mut p = a;
-            let mut distance = 0.;
-            for k in 0..512 {
-                let end = len(delta(b.vec(), p.vec()));
-                let aligned = terminal.is_none_or(|d| {
-                    let v = delta(b.vec(), p.vec());
-                    let projection: f64 = v.iter().zip(d).map(|(x, y)| x * y).sum();
-                    projection.abs() >= 0.8 * end
-                });
-                let q = if (end < 0.004 && aligned) || pair[0] == pair[1] {
-                    b
-                } else {
-                    let (q, d) = [1., -1.].into_iter().take(if k == 0 { 2 } else { 1 }).find_map(|s| {
-                        (0..10).find_map(|n| {
-                            let h = 0.65 * end.min(0.035) * 0.5f64.powi(n);
-                            let (q, d) = self.law.step(features, p, dir.map(|v| s * v), h)?;
-                            self.clear(q, features).then_some((q, d))
-                        })
-                    })?;
-                    dir = d;
-                    q
-                };
-                distance += len(delta(p.vec(), q.vec()));
-                guide.push((distance, q));
-                if q == b {
-                    break;
+            while !pts.is_empty() {
+                let multiple = pts.len() > 2 || saddle.is_some();
+                let start = pts.iter().position(|(_, p)| p.t[0] != p.t[1]).unwrap_or(pts.len() - 1);
+                let (i, a) = pts.remove(start);
+                if pair[0] == pair[1]
+                    && (multiple
+                        || pair[0].1 != 0
+                        || (a.t[1] - a.t[0]).abs()
+                            * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>()
+                            > 1.)
+                {
+                    return None;
                 }
-                p = q;
+                let mut guide = vec![(0., a)];
+                let mut dir =
+                    if multiple { self.inward(pair, i, a)? } else { delta(pts[0].1.vec(), a.vec()) };
+                let mut p = a;
+                let mut distance = 0.;
+                let mut target = None;
+                for k in 0..512 {
+                    // Limit each step by the nearest remaining end. Only
+                    // consume an end approached along its incoming branch.
+                    let gap = |b: State| len(delta(b.vec(), p.vec()));
+                    let ends = saddle.as_slice();
+                    let options = if saddle.is_some() { ends } else { &pts[..] };
+                    let (index, &(j, b)) = options
+                        .iter()
+                        .enumerate()
+                        .min_by(|(_, (_, a)), (_, (_, b))| gap(*a).total_cmp(&gap(*b)))?;
+                    let end = gap(b);
+                    let aligned = |d: solve::Five| {
+                        let v = delta(b.vec(), p.vec());
+                        v.iter().zip(d).map(|(x, y)| x * y).sum::<f64>()
+                    };
+                    let close = if end >= 0.004 {
+                        false
+                    } else if saddle.is_some() {
+                        aligned(dir) > 0.8 * end
+                    } else if multiple {
+                        aligned(dir) > 0.
+                            && self.inward(pair, j, b).map_or_else(
+                                || {
+                                    self.law
+                                        .tangent(features, b, dir)
+                                        .is_some_and(|d| aligned(d) >= 0.8 * end)
+                                },
+                                |d| aligned(d) <= -0.8 * end,
+                            )
+                    } else {
+                        b.t[0] == b.t[1]
+                            || self
+                                .law
+                                .tangent(features, b, delta(b.vec(), a.vec()))
+                                .is_none_or(|d| aligned(d).abs() >= 0.8 * end)
+                    };
+                    let q = if close || pair[0] == pair[1] {
+                        target = Some(index);
+                        b
+                    } else {
+                        let (q, d) = [1., -1.]
+                            .into_iter()
+                            .take(if k == 0 && !multiple { 2 } else { 1 })
+                            .find_map(|s| {
+                                (0..10).find_map(|n| {
+                                    let h = 0.65 * end.min(0.035) * 0.5f64.powi(n);
+                                    let (q, d) = self.law.step(features, p, dir.map(|v| s * v), h)?;
+                                    self.clear(q, features).then_some((q, d))
+                                })
+                            })?;
+                        dir = d;
+                        q
+                    };
+                    distance += len(delta(p.vec(), q.vec()));
+                    guide.push((distance, q));
+                    if target.is_some() {
+                        break;
+                    }
+                    p = q;
+                }
+                let index = target?;
+                let (j, _) = saddle.unwrap_or_else(|| pts.remove(index));
+                if !(distance > 0.) {
+                    return None;
+                }
+                let b = Boundary::Cut(features, guide);
+                self.edges.push(Edge { pair, ends: [i, j], b, range: [0., distance] });
             }
-            if !(distance > 0.) || guide.last()?.1 != b {
-                return None;
-            }
-            let b = Boundary::Cut(features, guide);
-            self.edges.push(Edge { pair, ends: [i, j], b, range: [0., distance] });
         }
         Some(())
     }
