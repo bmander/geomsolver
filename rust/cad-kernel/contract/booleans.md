@@ -42,6 +42,24 @@ disc run on past the corner and within reach of the side is taken by neither), a
 `a_run_cut_off_by_the_cylinder_it_leaves_off_tangent_is_met_to_its_corner` the run cut off alone,
 turned 1e-3 to 1e-2, rounded 1 to 3 and mirrored.
 
+## A spline wall is one surface however either operand writes it
+
+**Gate:** `spline_walls::a_round_on_a_spline_wall_unites_with_a_solid_cut_by_that_wall`,
+`shallow_ends::a_spline_run_on_is_the_same_surface`.
+
+**A spline wall is one surface however either operand writes it** (#1154, `ssi::same_within`): two
+extrusions along one way are the same where their curves are, and two splines are the same curve
+where one runs on past the other (`BSpline::run_on`), or where knots put into one, or its degree
+raised, make them one (`refined_alike`: each segmented to the domain they share, raised to one
+degree, given each other's interior knots, their poles compared); a sheet swept straight along the
+extrusion's way, one span of degree 1 whose pole pairs step alike, is the extrusion of its first row
+of poles (`swept_profile`) and so the same surface too. Every edge of one operand on such a face of
+the other is then along it by its class, not searched for. A rail on a spline wall, its rim rounded
+1 so its contact lies on the wall, united with a block under the wall, cut by the wall's extrusion,
+by its curve with a knot put in, and by a sheet swept up it, is the two solids' volumes to 1e-9;
+before, the second was refused as a piece of the extrusion touching the extrusion along no face of
+either, and the third as one touching the bspline so.
+
 ## A tube all but tangent to another at a seam is on it
 
 **Gate:** `brep_lobes::a_boss_or_a_bore_on_a_lobe_of_its_own_radius_builds`; in the solver's suite

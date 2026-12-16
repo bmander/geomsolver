@@ -705,12 +705,26 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
     let ([(a,da),(b,db)],seeds) = past_inputs();
     if !read {
         let sides = [(a,da,b),(b,db,a)];
-        let mut fresh: Vec<Branch> = Vec::new();
-        for (s,d,o) in ridge_order(a,b).map(|k| sides[k]) {
-            for r in ridges(s,d,o,tol)? { fresh.extend(ridge_branches(s,d,o,&r,tol)) }
-            if !fresh.is_empty() { break }
+        // a side of either box lying in the other surface is a branch read off it, and where the
+        // march was refused on one, no ridge is sought (#1154: a round's canal touching a wall
+        // along its contact, the touch at its box's edge, which a ridge over the canal's
+        // parameters does not reach and one over the wall's reads the canal's distance by a search
+        // at every sample)
+        let edged: Vec<Branch> = sides.iter().flat_map(|&(s,d,o)| box_sides_on(s,d,o,tol)).collect();
+        // (held too where the march was refused past either box: no point of these faces, the
+        // touch run on past them; a shallow stretch inside them no side holds is refused again
+        // when the march is read with these known)
+        let held = !edged.is_empty() && (!(in_box(a,da,refused.at,tol) && in_box(b,db,refused.at,tol))
+            || edged.iter().any(|br| distance(br.curve.point(br.curve.inverse(refused.at)),refused.at) <= tol.on_curve()));
+        branches.extend(edged);
+        if !held {
+            let mut fresh: Vec<Branch> = Vec::new();
+            for (s,d,o) in ridge_order(a,b).map(|k| sides[k]) {
+                for r in ridges(s,d,o,tol)? { fresh.extend(ridge_branches(s,d,o,&r,tol)) }
+                if !fresh.is_empty() { break }
+            }
+            branches.extend(fresh);
         }
-        branches.extend(fresh);
     }
     // (the seeds are clear of the branches known before: whichever they are on is a new one)
     let free: Vec<V> = seeds.into_iter().filter(|&p| !on_a_branch(a,b,&branches,p,tol)).collect();
@@ -1015,6 +1029,38 @@ pub(crate) fn through(a: &Surface,da: [[f64;2];2],b: &Surface,db: [[f64;2];2],se
         Ok(found)
     })?;
     Ok(traced.into_iter().chain(branches.into_iter().map(|br| br.curve)).collect())
+}
+
+/// **The sides of the box `d` of `s`'s parameters that lie in `o`**, each as a branch: a side whose
+/// 33 points are all within `ON_CURVE` of `o`, fitted through 65, touching where `o`'s normal is
+/// along `s`'s at every point, crossing otherwise. A periodic parameter's box spanning its period
+/// has no side that way.
+pub(crate) fn box_sides_on(s: &Surface,d: [[f64;2];2],o: &Surface,tol: Tol) -> Vec<Branch> {
+    let periods = s.periods();
+    let mut out = Vec::new();
+    for k in 0..2 {
+        if periods[k].is_some_and(|p| d[k][1]-d[k][0] >= p*(1.-part::PART)) { continue }
+        for &at in &d[k] {
+            let uv = |t: f64| { let x = d[1-k][0]+t*(d[1-k][1]-d[1-k][0]); if k == 0 { [at,x] } else { [x,at] } };
+            let on = (0..=32).all(|i| {
+                let p = s.point(uv(i as f64/32.));
+                distance(o.point(o.inverse(p)),p) <= tol.on_curve()
+            });
+            if !on { continue }
+            let pts: Vec<V> = (0..=64).map(|i| s.point(uv(i as f64/64.))).collect();
+            let touching = (0..=8).all(|i| {
+                let q = uv(i as f64/8.);
+                match (s.normal(q),o.normal(o.inverse(s.point(q)))) {
+                    (Some(n),Some(m)) => norm(cross(n,m)) <= part::PARALLEL,
+                    _ => false,
+                }
+            });
+            if let Some(curve) = fitted(&pts) {
+                out.push(Branch {curve,contact:if touching { Contact::Touching } else { Contact::Crossing }})
+            }
+        }
+    }
+    out
 }
 
 /// The sides a meeting's ridges are read over, in the order they are tried: first the one whose

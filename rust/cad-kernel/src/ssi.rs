@@ -351,6 +351,56 @@ fn cross2(a: Meridian,b: Meridian,tol: Tol) -> Option<Vec<[f64;2]>> {
 
 /// Whether two swept curves are one curve once `seen` takes out the motion that sweeps them: the
 /// same degree and knots and poles within `tol`, or else equal outright.
+/// **The spline a sheet sweeps straight along `z`**: where the net is one straight span one way (its
+/// degree 1, two poles, unweighted), each pair of poles that way the same step along `z`, the row
+/// of poles the other way at its start, as a curve over that parameter. `None` for any other net.
+fn swept_profile(n: &super::nurbs::Net,z: V) -> Option<super::nurbs::BSpline> {
+    if n.weights.is_some() { return None }
+    let along = |d: V| norm(cross(d,z)) <= part::PARALLEL*norm(d).max(part::NOUGHT) && norm(d) > 0.;
+    if n.dv == 1 && n.poles[0].len() == 2 {
+        let step = sub(n.poles[0][1],n.poles[0][0]);
+        if along(step) && n.poles.iter().all(|r| norm(sub(sub(r[1],r[0]),step)) <= part::ROUNDED*(1.+norm(step))) {
+            return super::nurbs::BSpline::new(n.du,n.uknots.clone(),n.poles.iter().map(|r| r[0]).collect()).ok()
+        }
+    }
+    if n.du == 1 && n.poles.len() == 2 {
+        let step = sub(n.poles[1][0],n.poles[0][0]);
+        if along(step) && n.poles[0].iter().zip(&n.poles[1]).all(|(a,b)| norm(sub(sub(*b,*a),step)) <= part::ROUNDED*(1.+norm(step))) {
+            return super::nurbs::BSpline::new(n.dv,n.vknots.clone(),n.poles[0].clone()).ok()
+        }
+    }
+    None
+}
+
+/// Two clamped splines of one degree over one domain, each with every knot of the other's inserted
+/// as often as the other has it (two knots a rounding apart read as one): the same curve has then
+/// the same poles. `None` where a knot would be inserted past its degree.
+fn refined_alike(mut x: super::nurbs::BSpline,mut y: super::nurbs::BSpline) -> Option<(super::nurbs::BSpline,super::nurbs::BSpline)> {
+    let d = x.degree;
+    let near = |p: f64,q: f64| (p-q).abs() <= part::ROUNDED*(1.+p.abs());
+    let inner = |c: &super::nurbs::BSpline| -> Vec<(f64,usize)> {
+        let [lo,hi] = c.domain();
+        let mut out: Vec<(f64,usize)> = Vec::new();
+        for &k in &c.knots {
+            if near(k,lo) || near(k,hi) { continue }
+            match out.last_mut() { Some(l) if near(l.0,k) => l.1 += 1,_ => out.push((k,1)) }
+        }
+        out
+    };
+    for _ in 0..2 {
+        let (a,b) = (inner(&x),inner(&y));
+        for &(k,m) in &b {
+            let have = a.iter().find(|q| near(q.0,k)).map_or(0,|q| q.1);
+            if m > d { return None }
+            let at = a.iter().find(|q| near(q.0,k)).map_or(k,|q| q.0);
+            for _ in have..m { x = x.with_knot(at); }
+        }
+        std::mem::swap(&mut x,&mut y);
+    }
+    let close = |p: &[f64],q: &[f64]| p.len() == q.len() && p.iter().zip(q).all(|(&a,&b)| near(a,b));
+    close(&x.knots,&y.knots).then_some((x,y))
+}
+
 fn same_curve(c: &Curve,d: &Curve,tol: Tol,seen: &dyn Fn(V) -> V) -> bool {
     match (c,d) {
         (Curve::BSpline(a),Curve::BSpline(b)) => {
@@ -358,16 +408,18 @@ fn same_curve(c: &Curve,d: &Curve,tol: Tol,seen: &dyn Fn(V) -> V) -> bool {
                 && a.poles.len() == b.poles.len() && a.poles.iter().zip(&b.poles).all(|(&p,&q)| norm(sub(seen(p),seen(q))) <= tol.length());
             if same(a,b) { return true }
             // (one run on past the other's ends, `BSpline::run_on`, a strip carried on past its
-            // face's edge: the same over the domain they share, as `one_net` reads two sheets)
-            if a.degree != b.degree || a.periodic || b.periodic || a.weights.is_some() != b.weights.is_some() { return false }
+            // face's edge; one with knots inserted or its degree raised, the same curve written
+            // with more poles: the same over the domain they share, as `one_net` reads two
+            // sheets, each refined to the other's knots)
+            if a.periodic || b.periodic || a.weights.is_some() != b.weights.is_some() { return false }
             let ([a0,a1],[b0,b1]) = (a.domain(),b.domain());
             let u = [a0.max(b0),a1.min(b1)];
             if !(u[0] < u[1]) || (u != [a0,a1] && u != [b0,b1]) { return false }
-            if (0..=4).any(|k| { let t = u[0]+(u[1]-u[0])*k as f64/4.; norm(sub(seen(a.point(t)),seen(b.point(t)))) > tol.length() }) { return false }
-            let close = |x: &[f64],y: &[f64]| x.len() == y.len() && x.iter().zip(y).all(|(p,q)| (p-q).abs() <= part::ROUNDED*(1.+p.abs()));
-            let (x,y) = (a.segment(u),b.segment(u));
-            close(&x.knots,&y.knots) && x.poles.len() == y.poles.len()
-                && x.poles.iter().zip(&y.poles).all(|(&p,&q)| norm(sub(seen(p),seen(q))) <= tol.length())
+            if (0..=8).any(|k| { let t = u[0]+(u[1]-u[0])*k as f64/8.; norm(sub(seen(a.point(t)),seen(b.point(t)))) > tol.length() }) { return false }
+            let degree = a.degree.max(b.degree);
+            let (Ok(x),Ok(y)) = (a.segment(u).elevated(degree-a.degree),b.segment(u).elevated(degree-b.degree)) else { return false };
+            let Some((x,y)) = refined_alike(x,y) else { return false };
+            x.poles.len() == y.poles.len() && x.poles.iter().zip(&y.poles).all(|(&p,&q)| norm(sub(seen(p),seen(q))) <= tol.length())
         }
         _ => c == d,
     }
@@ -407,6 +459,9 @@ pub(crate) fn same_within(a: &Surface,b: &Surface,tol: Tol) -> bool {
         // with that motion taken out: along the direction, or to their meridian (ρ, z))
         (Surface::Extrusion(_,c),Surface::Extrusion(_,d)) => parallel
             && same_curve(&c,&d,tol,&|p| sub(p,scale(f.z,dot(p,f.z)))),
+        // (a sheet swept straight along the extrusion's way, the same spline: one surface)
+        (Surface::Extrusion(e,c),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Extrusion(e,c)) =>
+            swept_profile(&n,e.z).is_some_and(|d| same_curve(&c,&Curve::BSpline(std::sync::Arc::new(d)),tol,&|p| sub(p,scale(e.z,dot(p,e.z))))),
         (Surface::Revolution(_,c),Surface::Revolution(_,d)) => parallel && on_axis
             && same_curve(&c,&d,tol,&|p| { let q = sub(p,f.o); let h = dot(q,f.z); [norm(sub(q,scale(f.z,h))),h,0.] }),
         // (a blend written as another is, section for section and carry for carry: a face's strip

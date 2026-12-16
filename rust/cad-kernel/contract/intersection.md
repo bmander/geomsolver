@@ -745,6 +745,22 @@ a bspline meet at 0.40°" though each alone was built;
 seeds, no ridges read: `swept::general::beside_rails`, and the trim's completion from a witness),
 where they called the trace and a march of their own beside it.
 
+## A side of a face's box lying in the other surface is a branch of their meeting, read before its ridges
+
+**Gate:** `spline_walls::a_round_on_a_spline_wall_unites_with_a_solid_cut_by_that_wall`.
+
+**A side of a face's box of parameters lying in the other surface is a branch of their meeting**
+(#1154, `meeting::box_sides_on`), read in `marched` where the march is refused as shallow, before
+any ridge: a side of either box whose 33 points are within `ON_CURVE` of the other surface is laid
+as a branch through 65, touching where the normals are along each other at nine of them, crossing
+otherwise (a periodic parameter spanning its period has no side). Where the march was refused on
+such a side, or past either box (the touch run on past both faces), no ridge is sought: a shallow
+stretch inside both boxes no side holds is refused again when the march is read with them known. A
+round's canal touches the wall it was rolled on along its contact, the side of its net's box; a
+solid cut by that wall, united with the rounded one, met the canal and the wall in a touch the
+ridges over the canal's parameters did not reach (it is at the box's edge) and the ridges over the
+wall's read only by a search on the canal's net at every sample: 5.8 s of a 6 s union, now 0.2 s.
+
 ## The trace's refusal as shallow is known by its type and is where the meeting is read another way
 
 **Gate:** `touch_curves::a_march_refused_as_shallow_says_so_by_its_type`,

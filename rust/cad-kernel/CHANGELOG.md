@@ -26,6 +26,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   continued, and one so continued is the same surface as the one it
   came from. A rim on an open spline wall with plane ends now rounds.
 
+- A spline wall is one surface however either operand of a Boolean
+  writes it: as an extrusion of its curve, of the curve with knots put
+  in or its degree raised, or as a sheet swept straight up it. A round
+  whose contact lies on the wall unites with a solid cut by it.
+
+- Where a meeting's march is refused as shallow, a side of either
+  face's box lying in the other surface (a round's canal touching its
+  wall along its contact) is read as a branch first, and the ridges
+  only where it does not hold the refusal.
+
 ## [0.39.1] - 2026-12-15
 
 - Sweep dispatch can now admit a polyhedral tool under a general
