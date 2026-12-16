@@ -247,7 +247,10 @@ impl Envelope<'_> {
                 }
                 let mut b = EndUse::at(j, 0);
                 let mut q = end_seam(paths, b);
-                if q.kind != SeamKind::Tangent {
+                if q.kind != SeamKind::Tangent
+                    && !(q.kind == SeamKind::Crossing
+                        && matches!(s.sides.map(|h|h.generator),[Generator::Face(i),Generator::Face(j)] if i!=j))
+                {
                     continue;
                 }
                 if q.sides[0].generator == s.sides[0].generator {

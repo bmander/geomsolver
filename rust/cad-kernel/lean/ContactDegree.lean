@@ -186,3 +186,21 @@ theorem profileNormal (a b av bv : P R) (rate : R) :
   simp only [cross,vel, Prod.mk.injEq]
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- If two contact visits exchange time order at their shared edge,
+-- both normals annihilate the same material velocity. For transverse
+-- source faces the cross of the normals is an edge tangent.
+theorem simultaneousContact (l r w : P R)
+    (hl : dot l w = 0) (hr : dot r w = 0) :
+    cross (cross l r) w = (0,0,0) := by
+  have identity : cross (cross l r) w = vel r l (dot l w) (-(dot r w)) := by
+    simp only [dot,vel,cross,Prod.mk.injEq]
+    grind
+  rw [identity,hl,hr]
+  simp only [vel,Prod.mk.injEq]
+  grind
+end ContactDegree

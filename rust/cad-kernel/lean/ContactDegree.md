@@ -134,3 +134,12 @@ unnormalized normal N. The derivative of normal speed scaled by W²
 is N_v · w + N · (ω × P_v). The exporter uses this derivative
 for quadratic rational profiles and checks the resulting patch
 against the original boundary stations before accepting it.
+
+`simultaneousContact` gives the converse local condition when two
+transverse contact sheets exchange their order in time. At the equal-time
+point their common source edge is singular in the motion. To continue
+the intersection through this event, the junction solver brackets the
+time difference, constrains both source visits to their common coedge
+and solves both normal-speed equations. A join still requires matching
+directions and the same source pair on both sides. The identity does
+not prove exposure through an unresolved interval.

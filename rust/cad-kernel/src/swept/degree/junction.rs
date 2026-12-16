@@ -235,7 +235,20 @@ impl Envelope<'_> {
         if !(2..=32).contains(&count) || !(reach > 0. && reach.is_finite()) {
             return None;
         }
+        // Two independent contact sheets can meet the common source
+        // edge at the same time. Opposite signs of the time difference
+        // bracket that event. The edge constraint selects the point on
+        // their intersection without imposing a fold on either face.
+        let exchange = count == 2
+            && fan.iter().all(|s| s.kind == SeamKind::Crossing)
+            && matches!(fan[0].sides.map(|h|h.generator),[Face(i),Face(j)] if i!=j)
+            && {
+                let delta = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
+                // The second seam is in reverse sector order.
+                delta(fan[0]) * delta(fan[1]) > 0.
+            };
         if count == 2
+            && !exchange
             && !(fan.iter().any(|s| s.kind == SeamKind::Crossing)
                 && fan.iter().any(|s| s.kind == SeamKind::Tangent)
                 && matches!(
@@ -263,7 +276,17 @@ impl Envelope<'_> {
         let mut ties = fan
             .iter()
             .enumerate()
-            .map(|(i, &s)| self.tie(s, &mut x, i, (i + 1) % count))
+            .map(|(i, &s)| {
+                let incidence = if exchange && i == 0 {
+                    Seam {
+                        kind: SeamKind::Boundary,
+                        ..s
+                    }
+                } else {
+                    s
+                };
+                self.tie(incidence, &mut x, i, (i + 1) % count)
+            })
             .collect::<Option<Vec<_>>>()?;
         // A single returning seam in the fan has both times tied by
         // the other incidences. At the limiting equal-time event
@@ -353,7 +376,7 @@ impl Envelope<'_> {
                             return None;
                         }
                         let (p, a, b, w, d) = self.contact(j, s.args, m)?;
-                        if count == 2 && matches!(s.generator, Face(_)) {
+                        if count == 2 && !exchange && matches!(s.generator, Face(_)) {
                             self.fold_row(j, s.args, k, &mut sys)?;
                         }
                         let n = cross(a, b);

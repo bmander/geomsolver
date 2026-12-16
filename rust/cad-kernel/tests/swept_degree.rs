@@ -703,3 +703,68 @@ fn cap_contains_the_extrema_of_an_off_axis_rim() {
         assert!(env.section(scale(d, 1. + 1e-6), z).unwrap().is_empty());
     }
 }
+
+#[test]
+fn crossing_contacts_exchange_times_on_the_common_edge() {
+    use cad_kernel::swept::degree;
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    let center = [0., 1., 1.];
+    let z = [0.25, -1. / 12., -1. / 12., 0.25];
+    let path = Trajectory::bezier_tumble(
+        center,
+        std::array::from_fn(|i| [i as f64 / 3., 1. + z[i], 1. + z[i]]),
+        [0., 0., 1.],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+    // The z=1 contact has time 1/2. On y=1, g=0 gives
+    // x=sin(t)-2(t-1/2)cos(t). Their intersection reaches the
+    // common edge at x=sin(1/2), with both times equal.
+    let at = |dt: f64| {
+        let t = 0.5 + dt;
+        let p = [t.sin() - 2. * dt * t.cos(), 1., 1. - dt * dt];
+        let point = path.at(t).unwrap().point(p);
+        let sides = [(1, t), (2, 0.5)].map(|(axis, time)| {
+            let m = path.at(time).unwrap();
+            let p = m.inverse().point(point);
+            let (i, f) = tool
+                .faces()
+                .iter()
+                .enumerate()
+                .find(|(_, f)| {
+                    let a = f.surface.frame();
+                    a.z[axis].abs() > 0.99 && (a.o[axis] - 1.).abs() < 1e-10
+                })
+                .unwrap();
+            let frame = f.surface.frame();
+            let [u, v, w] = frame.local(p);
+            assert!(w.abs() < 1e-12);
+            degree::Hit {
+                generator: Generator::Face(i),
+                point,
+                args: [u, v, time],
+                normal: m.vector(frame.z),
+                distance: 0.,
+            }
+        });
+        degree::Seam {
+            kind: degree::SeamKind::Crossing,
+            sides,
+            point,
+            tangent: [1., 0., 0.],
+        }
+    };
+    let reversed = |mut s: degree::Seam| {
+        s.sides.swap(0, 1);
+        s
+    };
+    let joint = env
+        .junction(&[at(-0.001), reversed(at(0.001))], 0.01)
+        .unwrap();
+    let expected = path.at(0.5).unwrap().point([0.5_f64.sin(), 1., 1.]);
+    assert!(norm(sub(expected, joint.point)) < 1e-9);
+    assert!(joint.sectors.iter().all(|s| (s.args[2] - 0.5).abs() < 1e-9));
+    assert!(env
+        .junction(&[at(0.001), reversed(at(0.002))], 0.01)
+        .is_none());
+}
