@@ -226,6 +226,48 @@ impl Envelope<'_> {
         Some(())
     }
 
+    // A C1 source surface can have a corner on its contact curve.
+    // Both limits share the same normal, but the derivative of g uses
+    // the second fundamental form and can jump at a repeated knot.
+    fn contact_break(&self, fan: &[Seam]) -> Option<(usize, usize, f64)> {
+        if fan.len() != 2
+            || fan[0].kind != fan[1].kind
+            || !matches!(fan[0].kind, SeamKind::Cap | SeamKind::Tangent)
+        {
+            return None;
+        }
+        let i = fan[0]
+            .sides
+            .iter()
+            .position(|h| matches!(h.generator, Face(_)))?;
+        let a = fan[0].sides[i];
+        let b = fan[1].sides[1 - i];
+        let Face(j) = a.generator else { return None };
+        if b.generator != a.generator || dot(a.normal, b.normal) < 0.999 {
+            return None;
+        }
+        let Surface::BSpline(_, net) = &self.tool.faces().get(j)?.surface else {
+            return None;
+        };
+        let mut found = None;
+        for (axis, (knots, degree)) in [(&net.uknots, net.du), (&net.vknots, net.dv)]
+            .into_iter()
+            .enumerate()
+        {
+            let (u, v) = (a.args[axis], b.args[axis]);
+            let start = knots.partition_point(|&k| k <= u.min(v));
+            let stop = knots.partition_point(|&k| k < u.max(v));
+            if start < stop {
+                if found.is_some() || stop - start + 1 != degree || knots[start] != knots[stop - 1]
+                {
+                    return None;
+                }
+                found = Some((i, axis, knots[start]));
+            }
+        }
+        found
+    }
+
     /// Refine a candidate junction inside a ball of radius `reach`.
     /// The input is a cyclic fan of incident seams. Side 1 of each
     /// seam must match side 0 of the next, including the closing pair.
@@ -247,7 +289,9 @@ impl Envelope<'_> {
                 // The second seam is in reverse sector order.
                 delta(fan[0]) * delta(fan[1]) > 0.
             };
+        let knot = self.contact_break(fan);
         if count == 2
+            && knot.is_none()
             && !exchange
             && !(fan.iter().any(|s| s.kind == SeamKind::Crossing)
                 && fan.iter().any(|s| s.kind == SeamKind::Tangent)
@@ -376,7 +420,12 @@ impl Envelope<'_> {
                             return None;
                         }
                         let (p, a, b, w, d) = self.contact(j, s.args, m)?;
-                        if count == 2 && !exchange && matches!(s.generator, Face(_)) {
+                        if let Some((sector, axis, value)) = knot {
+                            if sector == i {
+                                let weight = norm([a, b][axis]);
+                                sys.row(weight * (x[k + axis] - value), &[(k + axis, weight)]);
+                            }
+                        } else if count == 2 && !exchange && matches!(s.generator, Face(_)) {
                             self.fold_row(j, s.args, k, &mut sys)?;
                         }
                         let n = cross(a, b);

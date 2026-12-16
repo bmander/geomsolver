@@ -219,3 +219,43 @@ theorem doubleVisitJet (h d a b c : R) :
       h^4 * (a+(2*d+h)*b+(h+d)^2*c) := by
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- At fixed generatrix distance v, reduce cone contact to one linear
+-- equation in the unit radial vector. s and c are the sine and cosine
+-- of the semi-angle. w is the velocity at the reference origin.
+theorem coneContact (z r w omega : P R) (s c radius v : R)
+    (angle : c*c+s*s=1) :
+    dot (vel r z c (-s))
+      (vel w (cross omega (vel r z (radius+s*v) (c*v))) 1 1)
+    = dot r (vel w (cross omega z) c (v+s*radius)) - s*dot z w := by
+  have identity :
+      dot (vel r z c (-s))
+        (vel w (cross omega (vel r z (radius+s*v) (c*v))) 1 1)
+      = dot r (vel w (cross omega z) c ((c*c+s*s)*v+s*radius)) - s*dot z w := by
+    unfold dot cross vel
+    grind
+  rw [identity, angle]
+  grind
+
+-- Two roots of q·r = d in an orthonormal plane. The two branches
+-- have opposite signs of h with h² = |q|² - d².
+theorem radialRoots (a b d h : R) (disc : h*h+d*d=a*a+b*b) :
+    a*(d*a-h*b)+b*(d*b+h*a) = d*(a*a+b*b) ∧
+    (d*a-h*b)^2+(d*b+h*a)^2 = (a*a+b*b)^2 := by
+  have normSq : (d*a-h*b)^2+(d*b+h*a)^2 = (h*h+d*d)*(a*a+b*b) := by grind
+  rw [normSq, disc]
+  grind
+
+-- In a chart with a C1 break at constant u, the two one-sided
+-- derivatives of g may differ in u. They give the same tangent
+-- component across the break. The jump is along its image.
+theorem contactKnot (u v : P R) (gl gr gv : R) :
+    vel (vel u v gv (-gl)) (vel u v gv (-gr)) 1 (-1)
+      = vel v u (gr-gl) 0 := by
+  simp only [vel,Prod.mk.injEq]
+  grind
+end ContactDegree

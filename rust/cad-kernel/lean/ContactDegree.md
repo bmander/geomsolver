@@ -157,3 +157,53 @@ conditions and centred differences with Richardson extrapolation for
 the third. It requires a nonsingular Newton system, agreement at two
 step sizes, a time bracket, membership in the source face and approach
 along the incoming trace. These numerical checks are local.
+
+### Contact at a repeated knot
+
+In a regular chart cut at constant u, the two one-sided gradients of
+normal speed can be (gl, gv) and (gr, gv). If the carrier is C1 and the
+two restrictions agree along the cut, the contact tangents can turn
+there even though the normal is continuous. `contactKnot` gives the jump
+in the unnormalized tangents. When gv is nonzero, fixing the knot and
+solving g = 0 locates the crossing without averaging tangents. The Rust
+solver requires a bracket at a single C1 knot and checks both directed
+approaches. For a tangent seam the contact restriction uses edge
+parameter and time.
+
+### Cone contact
+
+Write r for the unit radial vector in the plane normal to the cone
+axis z. With s and c the sine and cosine of the semi-angle, the point
+relative to the reference origin is (R + sv)r + cvz and its normal
+is cr − sz. Let w denote velocity at the reference origin. At given
+time and v, `coneContact` reduces normal speed zero to
+
+    q · r = d
+    q = projection onto the radial plane of (c w + (v + s R)(ω × z))
+    d = s (w · z)
+
+For nonzero q, `radialRoots` verifies both the equation and unit
+length after clearing the denominator |q|². Use the sign of the
+component along z × q to select the branch witnessed on the boundary.
+A vanishing discriminant needs separate treatment. This includes
+cylinders when s = 0. The STEP exporter interpolates the resulting
+analytical positions over height and time. The identities do not
+certify interpolation error or global trimming.
+
+### Crossing two restrictions on a common edge
+
+The seam solver uses (edge parameter, time) as a shared chart. At a
+crossing it evaluates the two incident faces at their own pcurves.
+Each Newton row is (g_u u′ + g_v v′, g_t). The two scalar contact
+equations give an isolated point when these rows are independent.
+For transverse incident faces, `simultaneousContact` makes the velocity
+parallel to their common tangent. A single edge wire can cross itself
+at this point. Splitting both contacts keeps the face sides continuous
+and pairs the incoming and outgoing edge sides into separate loops.
+
+A self-intersection returning to a tangent contact also has two edge
+sectors. In the exposed portion the two face speeds have opposite
+signs. By `crease`, their order determines the orientation. The Rust
+solver matches these signs at the approaching stations and checks
+the orientation of the resulting wires. The actual source parameters
+can turn back, so their order alone cannot identify a sector.

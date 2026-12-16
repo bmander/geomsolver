@@ -100,12 +100,27 @@ impl FanSearch<'_, '_> {
         self.budget -= 1;
         let last = end_seam(self.paths, *fan.last().unwrap()).sides[1];
         let first = end_seam(self.paths, fan[0]).sides[0];
-        if fan.len() >= 3 && last.generator == first.generator {
+        let contact_break = fan.len() == 2 && {
+            let [a, b] = [fan[0], fan[1]].map(|u| end_seam(self.paths, u));
+            a.kind == b.kind
+                && matches!(a.kind, SeamKind::Cap | SeamKind::Tangent)
+                && fan[0].arc != fan[1].arc
+        };
+        if (fan.len() >= 3 || contact_break) && last.generator == first.generator {
             let seams = fan
                 .iter()
                 .map(|&u| end_seam(self.paths, u))
                 .collect::<Vec<_>>();
             if let Some(j) = self.env.junction(&seams, self.reach) {
+                if contact_break
+                    && fan.iter().zip(&seams).any(|(u, s)| {
+                        let delta = sub(j.point, s.point);
+                        let sign = if u.last { 1. } else { -1. };
+                        sign * dot(delta, s.tangent) < 0.98 * norm(delta)
+                    })
+                {
+                    return;
+                }
                 let mut score: f64 = 0.;
                 for (i, s) in seams.iter().enumerate() {
                     let a = j.sectors[i];
@@ -209,7 +224,7 @@ impl Envelope<'_> {
                         .push((norm(sub(s.point, j.point)), j, vec![end]));
                 }
             }
-            if candidates.len() >= 2 {
+            if !candidates.is_empty() {
                 // Keep highly coincident or duplicate starts from causing
                 // factorial work. An unproved corner simply stays open.
                 search.budget = 256;
@@ -953,15 +968,21 @@ impl Envelope<'_> {
                 if norm(sub(r.first()?.point, j.point)) < self.tol * 50. {
                     r.remove(0);
                 }
-                // Pair the two sides in the source chart. The return
-                // travelling away from the pinch on one side of u
-                // must meet the contact on that same side.
-                let delta = |h: Hit| {
-                    let v = (h.args[0] - hit.args[0]) / period;
-                    v - v.round()
+                // Each exposed edge sector has opposite normal speeds
+                // on its incident faces. Match the limiting signs across
+                // the pinch. The sign of u-u0 alone can reverse along a
+                // sector if the contact turns back in the source chart.
+                let EdgeCurve::Curve(c) = &e.curve else {
+                    return None;
                 };
-                let left = delta(l.last()?.sides[0]);
-                let right = delta(r.first()?.sides[0]);
+                let sector = |h: Hit| {
+                    let [u, _, t] = h.args;
+                    let m = self.path.at(t).ok()?;
+                    let [a, b] = self.edge_flow(i, u, Twist::body(m), c.d1(u).0)?;
+                    Some(a - b)
+                };
+                let left = sector(l.last()?.sides[0])?;
+                let right = sector(r.first()?.sides[0])?;
                 let p = &paths[a];
                 let mut stations = p.iter();
                 let near = loop {
@@ -974,15 +995,14 @@ impl Envelope<'_> {
                         break s;
                     }
                 };
-                let side = usize::from(delta(near.sides[0]) * right < 0.);
+                let branch = [sector(near.sides[0])?, sector(near.sides[1])?];
+                let side = usize::from(branch[0] * right < 0.);
                 if let Some(u) = w.uses.iter().find(|u| u.arc == b) {
                     if (side == depart.side) != u.last {
                         return None;
                     }
                 }
-                if left * right >= 0.
-                    || delta(near.sides[side]) * right <= 0.
-                    || delta(near.sides[1 - side]) * left <= 0.
+                if !(left * right < 0. && branch[side] * right > 0. && branch[1 - side] * left > 0.)
                 {
                     return None;
                 }
@@ -1157,3 +1177,6 @@ fn between(
     out.push(b);
     (out.len() >= 3).then_some(out)
 }
+
+#[path = "resolve.rs"]
+mod resolve;

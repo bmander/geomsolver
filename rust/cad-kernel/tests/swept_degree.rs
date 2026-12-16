@@ -293,6 +293,17 @@ fn closed_fans_require_shared_source_incidence() {
     assert_eq!(net.vertices.len(), 6);
     assert!(net.wires.iter().any(|w| !w.closed));
     assert_eq!(net.wires.iter().map(|w| w.uses.len()).sum::<usize>(), 22);
+    let net = env.bridge_short_trims(&mut paths, net, 0.005).unwrap();
+    assert_eq!(paths.len(), 11);
+    let net = env.bridge_short_trims(&mut paths, net, 2.01).unwrap();
+    assert_eq!(paths.len(), 12);
+    assert_eq!(net.vertices.len(), 8);
+    assert!(net.wires.iter().all(|w| w.closed && w.uses.len() == 4));
+    let restored = paths.last().unwrap();
+    assert!(restored
+        .iter()
+        .all(|s| (s.point[0].abs() - 1.).abs() < 1e-10 && (s.point[1].abs() - 1.).abs() < 1e-10));
+    assert!(restored[2].point[2].abs() < 1e-10);
 }
 
 #[test]
