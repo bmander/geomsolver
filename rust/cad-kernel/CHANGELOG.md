@@ -36,6 +36,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   wall along its contact) is read as a branch first, and the ridges
   only where it does not hold the refusal.
 
+- A curve read against a sheet joined from nets whose parameters run
+  at unlike rates (a narrow nose between long sides) is read piece by
+  piece, and span by span where a piece is still more than a search
+  may read: such a sheet is no longer refused as past any search's
+  boxes.
+
+- A curve starting on a surface keeps every crossing past its start:
+  only the run beside an end is taken for the end's. Evenly spaced
+  crossings could be read as the end's run and lost.
+
 ## [0.39.1] - 2026-12-15
 
 - Sweep dispatch can now admit a polyhedral tool under a general

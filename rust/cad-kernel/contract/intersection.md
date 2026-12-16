@@ -563,6 +563,7 @@ reads a curve lying in a net only where its start, middle and end are each by a 
 
 **Gate:** `enclosures::the_general_reading_holds_every_closed_form`,
 `enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`,
+`net_pieces::a_curve_against_a_sheet_joined_from_nets_of_unlike_rates_is_read_piece_by_piece`,
 `swept_closed::a_rims_sheet_in_closed_form_is_held_to_the_general_search`,
 `swept_closed::a_conic_and_a_spline_edge_are_read_certified`.
 
@@ -584,7 +585,15 @@ found apart from the kernel; the pinion's sheet is laid on fewer rows since #904
 `brep_export::the_pinion_as_written_is_built_by_sectors`); a line is read span by span, clipped to
 each span's box grown by its size (`net_index`); any other curve over the whole net, and only where
 that reads past any search's boxes (`GaveUp::Most`) over the hull of the spans its pieces reach
-(`query::reached`: halved about a span across, a piece reaching no span's box dropped). The whole
+(`query::reached`: halved about a span across, a piece reaching no span's box dropped), and where
+that hull reads past them too, piece by piece over the hull of the spans each reaches, and a piece
+whose hull does over each span it reaches alone, grown by a thousandth of itself within the net, a
+root two pieces or spans share one (#1154: a sheet joined from nets whose parameters run at unlike
+rates, a bow's side over a whole unit beside its nose over a fortieth, its spans 1e-5 of the side's;
+a stretch beside the nose reaches the side's span and the nose's, and their hull halved past any
+search's boxes, the bow's support refused where its nets were joined into one face;
+`net_pieces::a_curve_against_a_sheet_joined_from_nets_of_unlike_rates_is_read_piece_by_piece`, a
+hairpin's nose a thousandth and a hundred-thousandth of its sides' parameters). The whole
 first: a curve along a sheet across many spans is one run proved over the whole, which a box cutting
 the run proves less readily or not at all; the hull for a circle along a quintic tube's rim, which
 the whole net read by restricted Bézier patches reads past them
@@ -622,7 +631,8 @@ heights (`query::spline_plane`) (`enclosures::the_general_reading_holds_every_cl
 
 ## Whatever any reader of a curve against a surface returns is settled by one rule
 
-**Gate:** `swept_closed::an_edge_is_read_certified_and_settled_as_a_ray_is`; in the solver's suite
+**Gate:** `swept_closed::an_edge_is_read_certified_and_settled_as_a_ray_is`,
+`net_pieces::a_curve_from_a_sheet_keeps_each_crossing_however_they_are_spaced`; in the solver's suite
 `round_lowering::rounds_that_run_out_onto_a_face_are_rolled_and_cut_off`,
 `rounds_examples::the_runouts_are_the_stacks`,
 `round_lowering::a_round_across_seams_between_arcs_on_a_drafted_prism_is_glued`.
@@ -639,7 +649,11 @@ another, and a turned ring built three times its volume on the first), at its mi
 not turn — (a double root rounding parts, a root two spans or stretches both find, and the noise a
 polynomial's rounding makes where a line runs along a torus's tube top, its distance the fourth
 power of the way: hundreds of crossings a micrometre apart before); and an end on the surface is a
-crossing there, taking the run the curve keeps within the tolerance beside it — not only the roots
+crossing there, taking the run the curve keeps within the tolerance beside it — the run beside the
+end only, as between two runs the curve has left the tolerance (read against every run, the quarters
+between an end on a wall and a crossing four even steps on were crossings, and that crossing and the
+eighth were taken for the end's and lost,
+`net_pieces::a_curve_from_a_sheet_keeps_each_crossing_however_they_are_spaced`) — not only the roots
 within the tolerance of it along the curve: a touch rounding places a little way in from an end on
 the surface, kept beside the end's crossing, left a plane's pieces open
 (`round_lowering::rounds_that_run_out_onto_a_face_are_rolled_and_cut_off`,
