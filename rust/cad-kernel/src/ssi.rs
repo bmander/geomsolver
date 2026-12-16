@@ -349,8 +349,6 @@ fn cross2(a: Meridian,b: Meridian,tol: Tol) -> Option<Vec<[f64;2]>> {
     pts.map(|pts| pts.into_iter().filter(|q| q[0] >= -tol.length()).collect())
 }
 
-/// Whether two swept curves are one curve once `seen` takes out the motion that sweeps them: the
-/// same degree and knots and poles within `tol`, or else equal outright.
 /// **The spline a sheet sweeps straight along `z`**: where the net is one straight span one way (its
 /// degree 1, two poles, unweighted), each pair of poles that way the same step along `z`, the row
 /// of poles the other way at its start, as a curve over that parameter. `None` for any other net.
@@ -390,9 +388,8 @@ fn refined_alike(mut x: super::nurbs::BSpline,mut y: super::nurbs::BSpline) -> O
     for _ in 0..2 {
         let (a,b) = (inner(&x),inner(&y));
         for &(k,m) in &b {
-            let have = a.iter().find(|q| near(q.0,k)).map_or(0,|q| q.1);
             if m > d { return None }
-            let at = a.iter().find(|q| near(q.0,k)).map_or(k,|q| q.0);
+            let (at,have) = a.iter().find(|q| near(q.0,k)).map_or((k,0),|&q| q);
             for _ in have..m { x = x.with_knot(at); }
         }
         std::mem::swap(&mut x,&mut y);
@@ -401,12 +398,14 @@ fn refined_alike(mut x: super::nurbs::BSpline,mut y: super::nurbs::BSpline) -> O
     close(&x.knots,&y.knots).then_some((x,y))
 }
 
+/// Whether two swept curves are one curve once `seen` takes out the motion that sweeps them: the
+/// same degree and knots and poles within `tol`, or else equal outright.
 fn same_curve(c: &Curve,d: &Curve,tol: Tol,seen: &dyn Fn(V) -> V) -> bool {
     match (c,d) {
         (Curve::BSpline(a),Curve::BSpline(b)) => {
-            let same = |a: &super::nurbs::BSpline,b: &super::nurbs::BSpline| a.degree == b.degree && a.knots == b.knots
-                && a.poles.len() == b.poles.len() && a.poles.iter().zip(&b.poles).all(|(&p,&q)| norm(sub(seen(p),seen(q))) <= tol.length());
-            if same(a,b) { return true }
+            let poles_alike = |a: &super::nurbs::BSpline,b: &super::nurbs::BSpline| a.poles.len() == b.poles.len()
+                && a.poles.iter().zip(&b.poles).all(|(&p,&q)| norm(sub(seen(p),seen(q))) <= tol.length());
+            if a.degree == b.degree && a.knots == b.knots && poles_alike(a,b) { return true }
             // (one run on past the other's ends, `BSpline::run_on`, a strip carried on past its
             // face's edge; one with knots inserted or its degree raised, the same curve written
             // with more poles: the same over the domain they share, as `one_net` reads two
@@ -419,7 +418,7 @@ fn same_curve(c: &Curve,d: &Curve,tol: Tol,seen: &dyn Fn(V) -> V) -> bool {
             let degree = a.degree.max(b.degree);
             let (Ok(x),Ok(y)) = (a.segment(u).elevated(degree-a.degree),b.segment(u).elevated(degree-b.degree)) else { return false };
             let Some((x,y)) = refined_alike(x,y) else { return false };
-            x.poles.len() == y.poles.len() && x.poles.iter().zip(&y.poles).all(|(&p,&q)| norm(sub(seen(p),seen(q))) <= tol.length())
+            poles_alike(&x,&y)
         }
         _ => c == d,
     }

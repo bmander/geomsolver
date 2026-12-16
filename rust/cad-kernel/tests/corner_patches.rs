@@ -17,14 +17,10 @@ use cad_kernel::geom::tolerance;
 use cad_kernel::nurbs::Net;
 use cad_kernel::props::{area,volume};
 use cad_kernel::topo::Brep;
+use crate::common::rounds::{cross,dot,norm,sub,unit};
 
 const R: f64 = 3.;
 
-fn sub(a: [f64;3],b: [f64;3]) -> [f64;3] { [a[0]-b[0],a[1]-b[1],a[2]-b[2]] }
-fn dot(a: [f64;3],b: [f64;3]) -> f64 { a[0]*b[0]+a[1]*b[1]+a[2]*b[2] }
-fn cross(a: [f64;3],b: [f64;3]) -> [f64;3] { [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]] }
-fn norm(a: [f64;3]) -> f64 { dot(a,a).sqrt() }
-fn unit(a: [f64;3]) -> [f64;3] { let n = norm(a); [a[0]/n,a[1]/n,a[2]/n] }
 
 /// The sheet: a bicubic patch over x in [−10, 50] and y in [−10, 40], its poles evenly spaced in
 /// both, so `x` and `y` run linearly in its parameters, its heights about 20 a few apart.
@@ -89,7 +85,7 @@ fn a_corner_of_three_rolled_runs_under_a_sheet_is_the_balls_triangle() {
     assert!((area(&corner.piece,patch)-want).abs() < 1e-9*want,"the patch {} against {want}",area(&corner.piece,patch));
     // the piece: the cell less the ball's cone over its triangle
     let mut cell = b.clone();
-    for &(_,o,n) in &corner.sections { cell = kept(&cell,o,n.map(|x| -x),0.).unwrap(); }
+    for &(_,n) in &corner.sections { cell = kept(&cell,corner.centre,n.map(|x| -x),0.).unwrap(); }
     let want = volume(&cell)-R.powi(3)*excess/3.;
     assert!((volume(&corner.piece)-want).abs() < 1e-9*want,"the piece {} against {want}",volume(&corner.piece));
     // the runs, cut off at the corner's sections, and the corner: one piece, meeting in sections

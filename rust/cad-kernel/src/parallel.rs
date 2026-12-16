@@ -187,6 +187,7 @@ fn enclosed(m: &Parallel,t: [f64;2]) -> Patch<1> {
         // (each run of the profile's reach read alone, and their readings joined: the two ends of a
         // closed profile, about its seam, read as one stretch were its whole turn, its normal
         // every way)
+        let hodograph = match &**c { Curve::BSpline(b) => b.hodograph().map(|h| Curve::BSpline(Arc::new(h))),_ => None };
         let read = profile_reach(c,f,&e.at).and_then(|runs| runs.into_iter().map(|u| {
             use crate::enclose::{c3,cross3,dot3};
             let pc = c.enclose([u]);
@@ -199,16 +200,13 @@ fn enclosed(m: &Parallel,t: [f64;2]) -> Patch<1> {
             // shadow is the profile's) and the normal turning at `n' = (k' − n (n · k')) / |k|`,
             // `k = c' × z`: read where the profile's second derivative is enclosed (a spline's,
             // through its hodograph), else not read
-            let rate = match &**c {
-                Curve::BSpline(b) => b.hodograph().map(|h| {
-                    let ddc = Curve::BSpline(Arc::new(h)).enclose([u]).d[0];
-                    let dk = cross3(ddc,z);
-                    let dn: I3 = std::array::from_fn(|i| (dk[i]-n[i]*dot3(n,dk))/l);
-                    let du = dot3(e.d[0],pc.d[0])/dot3(pc.d[0],pc.d[0]);
-                    add3(e.d[0],scale3(dn,Iv::point(m.d)*du))
-                }),
-                _ => None,
-            }.unwrap_or([Iv::ANY;3]);
+            let rate = hodograph.as_ref().map(|h| {
+                let ddc = h.enclose([u]).d[0];
+                let dk = cross3(ddc,z);
+                let dn: I3 = std::array::from_fn(|i| (dk[i]-n[i]*dot3(n,dk))/l);
+                let du = dot3(e.d[0],pc.d[0])/dot3(pc.d[0],pc.d[0]);
+                add3(e.d[0],scale3(dn,Iv::point(m.d)*du))
+            }).unwrap_or([Iv::ANY;3]);
             (at,rate)
         }).reduce(|(a,r),(b,q)| (crate::enclose::hull3(a,b),crate::enclose::hull3(r,q))));
         if let Some((at,rate)) = read {
@@ -230,8 +228,7 @@ fn enclosed(m: &Parallel,t: [f64;2]) -> Patch<1> {
         }
         return on_foot(m,&e,[lo,hi],back).unwrap_or(rough)
     }
-    let r = on_foot(m,&e,t,0.);
-    r.unwrap_or(rough)
+    on_foot(m,&e,t,0.).unwrap_or(rough)
 }
 
 /// **The parameters of `c` (a curve in the plane through `f.o` square to `f.z`) whose points

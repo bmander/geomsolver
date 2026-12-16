@@ -66,7 +66,7 @@ field cad_kernel::Coedge.reversed: bool
 field cad_kernel::Context.. (private fields)
 field cad_kernel::Corner.centre: V
 field cad_kernel::Corner.piece: Brep
-field cad_kernel::Corner.sections: Vec<(usize, V, V)>
+field cad_kernel::Corner.sections: Vec<(usize, V)>
 field cad_kernel::Counts.. (private fields)
 field cad_kernel::Edge.. (private fields)
 field cad_kernel::Edge.curve: EdgeCurve

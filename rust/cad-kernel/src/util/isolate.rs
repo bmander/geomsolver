@@ -677,16 +677,20 @@ pub fn solve_by<const N: usize>(test: &dyn Test<N>,sys: &dyn System<N>,domain: [
         // shadow on a profile's plane stands still at the stretch's middle — a loop's end, turning
         // square to the plane there — was read never to carry the system along it, and the other
         // side halved to rounding while it stayed whole)
-        let (_,jm) = sys.at(m);
+        // (read only for the sides still wide, and not at all where one alone is: it is the widest)
         let w: [f64;N] = std::array::from_fn(|i| bx[i][1]-bx[i][0]);
-        let column = |j: &[[f64;N];N],i: usize| (0..N).map(|r| j[r][i].abs()).fold(0f64,f64::max);
-        let smear: [f64;N] = std::array::from_fn(|i| {
-            let quarters = [0.25,0.75].map(|q| { let mut x = m; x[i] = bx[i][0]+q*w[i]; column(&sys.at(x).1,i) });
-            w[i]*column(&jm,i).max(quarters[0]).max(quarters[1])
-        });
         let wide = |i: &usize| w[*i] > width;
-        let k = if (0..N).filter(wide).all(|i| smear[i].is_finite() && smear[i] > 0.) {
-            (0..N).filter(wide).max_by(|&i,&j| smear[i].total_cmp(&smear[j]))
+        let k = if (0..N).filter(wide).count() > 1 {
+            let (_,jm) = sys.at(m);
+            let column = |j: &[[f64;N];N],i: usize| (0..N).map(|r| j[r][i].abs()).fold(0f64,f64::max);
+            let smear: [f64;N] = std::array::from_fn(|i| {
+                if !wide(&i) { return 0. }
+                let quarters = [0.25,0.75].map(|q| { let mut x = m; x[i] = bx[i][0]+q*w[i]; column(&sys.at(x).1,i) });
+                w[i]*column(&jm,i).max(quarters[0]).max(quarters[1])
+            });
+            if (0..N).filter(wide).all(|i| smear[i].is_finite() && smear[i] > 0.) {
+                (0..N).filter(wide).max_by(|&i,&j| smear[i].total_cmp(&smear[j]))
+            } else { None }
         } else { None };
         let k = k.unwrap_or_else(|| (0..N).max_by(|&i,&j| w[i].total_cmp(&w[j])).unwrap_or(0));
         let (mut a,mut b) = (bx,bx);

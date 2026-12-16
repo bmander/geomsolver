@@ -1187,7 +1187,7 @@ impl Surface {
                 // (a foot held at a spline's end carried on along its tangent, `run_on`)
                 let q = f.at([x,y,0.]);
                 let mut t = foot(q,0)?;
-                if let Some(([a,z],_)) = ends_of(c) {
+                if let Some([a,z]) = ends_of(c).map(|b| b.domain()) {
                     let end = if t <= a { a } else if t >= z { z } else { f64::NAN };
                     if end.is_finite() {
                         let (x,d) = c.d1(end);
@@ -2308,6 +2308,12 @@ impl Curve {
 
 
 
+/// A spline that ends (not read round, not rational): what an extrusion runs on past along its
+/// tangents (`run_on`, `fillet::carried_on`).
+pub(crate) fn ends_of(c: &Curve) -> Option<&super::nurbs::BSpline> {
+    match c { Curve::BSpline(b) if !b.periodic && b.weights.is_none() => Some(b),_ => None }
+}
+
 /// `S_uu`, `S_uv`, `S_vv` at `uv`, on the side of a joint `uv` lies (a spline sheet's knot line,
 /// a face family's station, where the second derivatives jump, or the first): a polynomial or
 /// rational net's own, in its span holding `uv`; elsewhere the differences of the exact first
@@ -2315,18 +2321,13 @@ impl Curve {
 /// lies within that. Differences across a joint read the two sides' mean — or, across a crease,
 /// its jump over two millionths — and the rate of a foot a millionth past a quadratic net's knot
 /// was read 0.92 where the feet run at 0.99 (`step_read::a_foot_just_past_a_joint_runs_at_its_own_rate`).
-/// A spline's domain and itself, where it ends (not read round, not rational): what an extrusion
-/// runs on past along its tangents (`run_on`).
-fn ends_of(c: &Curve) -> Option<([f64;2],&super::nurbs::BSpline)> {
-    match c { Curve::BSpline(b) if !b.periodic && b.weights.is_none() => Some((b.domain(),b)),_ => None }
-}
 
 /// **A swept curve's point and rate at `t`, run on past a spline's ends along its tangent there**
 /// (`BSpline::run_on`): the extrusion of a spline that ends is the whole surface its tangent
 /// extension sweeps, as its signed distance (`swept_side`) reads it — so a ball carried past the
 /// face's end rolls on the same surface its pieces are written on.
 fn run_on(c: &Curve,t: f64) -> (V,V) {
-    if let Some(([a,z],_)) = ends_of(c) {
+    if let Some([a,z]) = ends_of(c).map(|b| b.domain()) {
         let end = if t < a { a } else if t > z { z } else { return c.d1(t) };
         let (x,d) = c.d1(end);
         return (add(x,scale(d,t-end)),d)

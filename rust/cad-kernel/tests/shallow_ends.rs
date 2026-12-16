@@ -65,7 +65,7 @@ fn a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does() {
 fn a_curved_rim_ending_at_a_shallow_crease_is_rounded() {
     let corner = 1.-std::f64::consts::PI/4.;
     let curve = BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![[0.,0.,0.],[L/3.,-1.,0.],[2.*L/3.,0.,0.],[L,0.,0.]]).unwrap();
-    let length: f64 = (0..4096).map(|k| cad_kernel::util::space::distance(curve.point(k as f64/4096.),curve.point((k+1) as f64/4096.))).sum();
+    let length: f64 = (0..4096).map(|k| cad_kernel::space::distance(curve.point(k as f64/4096.),curve.point((k+1) as f64/4096.))).sum();
     for bend in [10.,3.] {
         let (straight,bowed) = (taken(&slab(bend,Some(0.)),[L/2.,0.,5.]),taken(&slab(bend,Some(-1.)),[L/2.,0.,5.]));
         let added = bowed-straight;
@@ -86,13 +86,13 @@ fn a_swept_spline_runs_on_along_its_tangents() {
     for t in [-0.4,-0.1,1.05,1.3] {
         let [x,y] = tangent(t);
         let p = swept.point([t,2.]);
-        assert!(cad_kernel::util::space::distance(p,[x,y,2.]) <= 1e-12,"at {t}: {p:?}");
+        assert!(cad_kernel::space::distance(p,[x,y,2.]) <= 1e-12,"at {t}: {p:?}");
         let uv = swept.inverse(p);
         assert!((uv[0]-t).abs() <= 1e-9 && (uv[1]-2.).abs() <= 1e-9,"at {t}: {uv:?}");
         // a point off it, square to the tangent: its signed distance and the offset's
         let (_,d) = spline.d1(if t < 0. { 0. } else { 1. });
-        let n = cad_kernel::util::space::unit([d[1],-d[0],0.]);
-        let q = cad_kernel::util::space::add(p,cad_kernel::util::space::scale(n,0.3));
+        let n = cad_kernel::space::unit([d[1],-d[0],0.]);
+        let q = cad_kernel::space::add(p,cad_kernel::space::scale(n,0.3));
         assert!((swept.implicit(q).abs()-0.3).abs() <= 1e-9,"at {t}: {}",swept.implicit(q));
         let off = swept.parallel(0.3*swept.implicit(q).signum(),1e-9).and_then(|o| o.surface()).unwrap();
         assert!(off.implicit(q).abs() <= 1e-9,"at {t}: the offset {}",off.implicit(q));
@@ -109,7 +109,7 @@ fn a_spline_run_on_is_the_same_surface() {
     let on = spline.run_on(4.);
     assert_eq!(on.domain()[1]-on.domain()[0] > 1.,true);
     for t in [0.,0.2,0.5,0.9,1.] {
-        assert!(cad_kernel::util::space::distance(on.point(t),spline.point(t)) <= 1e-12,"at {t}");
+        assert!(cad_kernel::space::distance(on.point(t),spline.point(t)) <= 1e-12,"at {t}");
     }
     let frame = Frame::new([0.,0.,0.],[0.,0.,1.],[1.,0.,0.]);
     let swept = |b: BSpline| Surface::Extrusion(frame,Arc::new(Curve::BSpline(Arc::new(b))));
