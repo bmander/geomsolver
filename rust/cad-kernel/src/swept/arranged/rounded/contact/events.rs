@@ -250,7 +250,7 @@ impl RoundedEnvelope {
 // Recover the unique contact of a regular seam from its two labels.
 // One face is always a round. The other fixes either the station
 // (sphere) or the normal (flat). Use this same equation on both sides.
-pub(super) fn seam(a: V, b: V, half: V, v: Twist) -> Option<(V, V)> {
+pub(super) fn seam_flags(a: V, b: V, half: V) -> Option<([V; 2], [V; 2])> {
     let dim = |s: V| s.iter().filter(|&&x| x != 0.).count();
     let (round, other) = if dim(a) == 2 { (a, b) } else { (b, a) };
     let i = round.iter().position(|&x| x == 0.)?;
@@ -258,26 +258,25 @@ pub(super) fn seam(a: V, b: V, half: V, v: Twist) -> Option<(V, V)> {
     match dim(other) {
         1 => {
             let d = scale(AXES[i], half[i]);
-            let [l, h] = [sub(c, d), add(c, d)].map(|p| dot(v.velocity(p), other));
-            let u = l / (l - h);
-            if !(-1e-10..=1. + 1e-10).contains(&u) {
-                return None;
-            }
-            c[i] = half[i] * (2. * u.clamp(0., 1.) - 1.);
-            Some((c, other))
+            Some(([sub(c, d), add(c, d)], [other; 2]))
         }
         3 => {
             c[i] = half[i] * other[i];
-            let [x, y] = [(i + 1) % 3, (i + 2) % 3].map(|j| scale(AXES[j], round[j]));
-            let [l, h] = [x, y].map(|n| dot(v.velocity(c), n));
-            let u = l / (l - h);
-            if !(-1e-10..=1. + 1e-10).contains(&u) {
-                return None;
-            }
-            Some((c, mix(x, y, u.clamp(0., 1.))))
+            let n = [(i + 1) % 3, (i + 2) % 3].map(|j| scale(AXES[j], round[j]));
+            Some(([c; 2], n))
         }
         _ => None,
     }
+}
+
+pub(super) fn section(v: Twist, c: [V; 2], n: [V; 2]) -> Option<(V, V)> {
+    let [l, h] = [0, 1].map(|i| dot(v.velocity(c[i]), n[i]));
+    let u = l / (l - h);
+    if !(-1e-10..=1. + 1e-10).contains(&u) {
+        return None;
+    }
+    let u = u.clamp(0., 1.);
+    Some((mix(c[0], c[1], u), mix(n[0], n[1], u)))
 }
 impl RoundedEnvelope {
     /// Evaluate a panel by its two bounding seams. At a singular
@@ -300,7 +299,10 @@ impl RoundedEnvelope {
         if panel.neighbors[0] == panel.neighbors[1] {
             return None;
         }
-        let [a, b] = panel.neighbors.map(|i| seam(s, key(i)?, core.half, v));
+        let [a, b] = panel.neighbors.map(|i| {
+            let (c, n) = seam_flags(s, key(i)?, core.half)?;
+            section(v, c, n)
+        });
         let ((c0, n0), (c1, n1)) = (a?, b?);
         let mut ns = [n0, n1];
         if s.iter().filter(|&&x| x == 0.).count() == 1 {

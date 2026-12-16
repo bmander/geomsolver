@@ -174,16 +174,6 @@ impl Geometry for Hull {
     }
 }
 
-pub(super) fn section(law: &Law, c: [V; 2], n: [V; 2], t: f64) -> Option<(V, V)> {
-    let twist = law.twist(t);
-    let [a, b] = [0, 1].map(|i| dot(n[i], twist.velocity(c[i])));
-    let u = a / (a - b);
-    if !u.is_finite() {
-        return None;
-    }
-    Some((mix(c[0], c[1], u), mix(n[0], n[1], u)))
-}
-
 // A seam can change incidence only at a zero of one of its endpoint
 // velocities. Use a half-angle chart centred in the roll.
 fn times(law: &Law, c: V, n: V) -> Option<Vec<f64>> {
@@ -244,7 +234,7 @@ impl Graph<'_, Hull> {
                     if t != a && t != b {
                         continue;
                     }
-                    let (p, d) = section(&law, c, n, t)?;
+                    let (p, d) = section(law.twist(t), c, n)?;
                     let x = law.pose(t).point(add(p, scale(unit(d), law.r)));
                     let mut key = labels;
                     key.sort();
@@ -260,28 +250,39 @@ impl Graph<'_, Hull> {
         for (i, t) in [l, h].into_iter().enumerate() {
             let end = if i == 0 { -1 } else { 1 };
             for (&face, pts) in &rims[i] {
-                let &[(a, mut x), (b, mut y)] = pts.as_slice() else {
-                    return None;
-                };
+                // On a cylinder the signed perpendicular to transverse
+                // velocity is affine in station. Each sign intersects the
+                // normal sector in one interval (RoundedTrim.rimSector).
+                // Four ends give two arcs. Keep the magnitude so that
+                // interpolating the normals preserves tangency throughout.
+                let mut branches = [Vec::new(), Vec::new()];
                 if let Surface::Cylinder(f, _) = poly.surfaces[face] {
-                    // Transverse velocity is affine in station. Carry
-                    // its magnitude as well as the normal direction.
                     let v = law.twist(t);
-                    let dir = |c, d| {
-                        let u = cross(f.z, v.velocity(c));
-                        scale(u, dot(u, d).signum())
-                    };
-                    x = dir(a, x);
-                    y = dir(b, y);
-                    if dot(x, cross(f.z, v.velocity(a))) * dot(y, cross(f.z, v.velocity(b))) <= 0. {
-                        return None;
+                    let speed = pts.iter().map(|&(p, _)| norm(v.velocity(p))).fold(0., f64::max);
+                    for &(p, d) in pts {
+                        let u = cross(f.z, v.velocity(p));
+                        let h = dot(u, d);
+                        if !(h.abs() > 1e-13 * norm(d) * speed) {
+                            return None;
+                        }
+                        branches[usize::from(h > 0.)].push((p, scale(u, h.signum())));
                     }
+                } else {
+                    branches[0].extend_from_slice(pts);
                 }
-                self.clip(
-                    [Face(face, 0), Face(face, end)],
-                    Boundary::Rim([a, b], [x, y], t),
-                    [0., 1.],
-                )?;
+                for branch in &branches {
+                    if branch.is_empty() {
+                        continue;
+                    }
+                    let &[(a, x), (b, y)] = branch.as_slice() else {
+                        return None;
+                    };
+                    self.clip(
+                        [Face(face, 0), Face(face, end)],
+                        Boundary::Rim([a, b], [x, y], t),
+                        [0., 1.],
+                    )?;
+                }
             }
             let pose = path.pose(t).ok()?;
             self.original(

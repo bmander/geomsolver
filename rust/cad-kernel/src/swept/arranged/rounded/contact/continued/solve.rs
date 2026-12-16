@@ -276,6 +276,27 @@ impl Law {
             let (_, b) = self.rows(p.x, p.t[i], 3 + i, pair[i]);
             m[2 * i..2 * i + 2].copy_from_slice(&b);
         }
+        // Both ends of a trim can occur where the moving contact coincides
+        // with its own cap. The two distance rows then agree. Use the
+        // derivative of the divided rim equation for the predictor too.
+        if p.t[0] == p.t[1] {
+            let t = p.t[0];
+            for i in 0..2 {
+                let j = 1 - i;
+                let f = pair[i];
+                if f.cap == 0 && pair[j].cap != 0 && f == (Feature { cap: 0, ..pair[j] }) {
+                    // Q = D₂(t) + (e-t)D₃(t) + ... . D₂ is quadratic
+                    // in space, so a centred unit difference is exact.
+                    let mut row = [0.; 5];
+                    for (k, axis) in AXES.into_iter().enumerate() {
+                        let [a, b] = [add(p.x, axis), sub(p.x, axis)].map(|x| self.series(x, t, f)[2]);
+                        row[k] = (a - b) * 0.5;
+                    }
+                    row[3 + i] = 2. * self.series(p.x, t, f)[3];
+                    m[2 * j] = row;
+                }
+            }
+        }
         m[4] = dir;
         let d = solve(m, [0., 0., 0., 0., 1.])?;
         let tangent = d.map(|x| x / len(d));

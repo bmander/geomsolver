@@ -61,6 +61,38 @@ For a straight seam interpolate the two stations. Clip the resulting
 rail once for both adjacent faces. At each endpoint pose join the
 intersections on each feature and reuse the original edge identities.
 
+The same seam equation serves boxes and general polyhedra. For endpoint
+speeds a and b the seam coordinate is s = a/(a−b). Its derivative is
+(a b′ − b a′)/(a−b)². Read the slopes from the linear coefficients of
+the half-angle polynomials centred at the current time. Differentiate
+the normalisation and rigid motion as well. This supplies the tangent
+for transverse clipping without probing past a seam endpoint.
+
+At a fixed cap the transverse velocity v on a cylinder is affine in
+axial station. Split the rim ends by the sign of n·(axis × v). In
+each class the unnormalised normal is a fixed sign times axis × v.
+Membership in the cylinder's normal sector imposes two linear
+inequalities in station. Each class therefore gives at most one
+interval. In particular, four ends give two arcs even when their
+ordering changes around the cylinder. Interpolate the signed vectors
+before normalising them. Refuse a vanishing transverse velocity or
+an unmatched end. See `cylinderRim`, `rimSector` and `rimRegular`
+in `RoundedTrim.lean`.
+
+To distinguish local burial from a close competitor, write d for the
+residual after projection on an inset support and P for the linear
+part of that residual. With inverse motion q and the observer point
+held fixed, the quadratic term of squared distance at contact is
+|P q′|² + d·q″. A negative value gives burial arbitrarily close to
+the generating time, even when no sampled pose resolves the gap.
+On a seam one side uses the lower rank support and the other adds
+a squared coordinate. If the velocity in that coordinate vanishes,
+the quadratic coefficients agree. On a rim the test uses the moving
+feature from the available side of the cap. Bisect local sign changes.
+For a distinct competing pose, correct the distance equality along the
+source tangent, however small the time separation. Global exposure
+and discovery of sign changes still use numerical queries.
+
 On a facet solve the affine velocity equation for one coordinate.
 On a cylinder first try station and time, solving for the transverse
 normal. If this chart cannot be bounded, use the normal slope in the
@@ -83,6 +115,11 @@ Singular charts or ambiguous pairings can cause a refusal.
   D(t) = D′(t) = 0, so use the divided equation
   (D(e) − D(t) − h D′(t)) / h² = 0. Its limit is D″(t)/2. Locate
   this zero along the rim and connect just one moving/cap pair.
+  When both ends coincide with the cap, use the same divided
+  equation for the predictor. Its derivative in t is 2D₃ at t = e,
+  where D₃ is the cubic Taylor coefficient. Its spatial derivative
+  follows by polarising the quadratic coefficient D₂. The original
+  distance rows would be identical here.
   A distinct competitor on another feature still produces two pairs.
 * At a cylinder–corner birth, the corner adds one squared distance
   coordinate to the cylinder. Dividing out the time difference and

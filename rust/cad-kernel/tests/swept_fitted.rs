@@ -445,13 +445,18 @@ mod rounded_boxes {
 
     #[test]
     fn oblique_cylinders_close_at_rim_events_and_across_long_rolls() {
-        // Cases with a stationary contact at a cap, a cylinder that
-        // needs a change of chart, and a roll with no trim endpoints.
-        for (sides,draft,r,degrees,clear,faces,contacts) in [
-            (4,0.01,0.18,50_f64,false,62,23),
-            (4,0.01,0.18,150.,false,64,24),
-            (5,0.,0.18,150.,false,67,23),
-            (5,0.035,0.08,150.,true,60,18),
+        // Include both signs of the transverse velocity on one
+        // cylinder, folds on a short roll and a triangular prism
+        // whose contact approaches a seam at a cap.
+        for (sides,draft,r,degrees,rate,off,y,z,faces,contacts) in [
+            (4,0.01,0.18,50_f64,0.25,0.,0.5,0.5,62,23),
+            (4,0.01,0.18,150.,0.25,0.,0.5,0.5,64,24),
+            (5,0.,0.18,150.,0.25,0.,0.5,0.5,67,23),
+            (5,0.035,0.08,150.,0.25,-2.,2.,-2.,60,18),
+            (4,-0.035,0.24,20.,0.5,0.,0.5,0.5,63,17),
+            (5,0.,0.18,8.,0.5,0.,0.5,0.5,65,18),
+            (3,0.,0.12,150.,0.25,0.,0.5,0.5,47,18),
+            (4,0.01,0.18,2.,0.25,-3.,0.,0.,57,15),
         ] {
             let half = PI/sides as f64;
             let phase = if sides==4 {half} else {0.15};
@@ -467,13 +472,11 @@ mod rounded_boxes {
             let edges = (0..block.edges().len()).collect::<Vec<_>>();
             let tool = rounds::rounded(&block,&edges,r,geom::tolerance(block.size())).unwrap();
             let eps = geom::tolerance(tool.size());
-            let path = if clear {
-                let spin = |origin,axis,ratio| Box::new(Trajectory::Twist(Screw {origin,axis,ratio,advance:0.}));
-                Trajectory::Relative {
-                    source:spin([2.,-2.,0.],[0.,0.,1.],0.25),
-                    observer:spin([0.,2.,-2.],[1.,0.,0.],1.),
-                }
-            } else { tumble(0.25,0.) };
+            let spin = |origin,axis,ratio| Box::new(Trajectory::Twist(Screw {origin,axis,ratio,advance:0.}));
+            let path = Trajectory::Relative {
+                source:spin([2.,off,0.],[0.,0.,1.],rate),
+                observer:spin([0.,y,z],[1.,0.,0.],1.),
+            };
             let a = degrees.to_radians()/2.;
             let b = sweeps::sweep(&tool,&path,[a,-a],eps).unwrap().built().unwrap();
             b.check(eps).unwrap();

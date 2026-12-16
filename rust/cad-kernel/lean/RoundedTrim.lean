@@ -13,6 +13,30 @@ theorem shared (a b u v : R)
     (left : (1-u)*a+u*b = 0) (right : (1-v)*a+v*b = 0) :
     (a-b)*(u-v) = 0 := by grind
 
+-- Differentiate the seam equation before normalising its direction.
+-- This gives the numerator of the station derivative without probing
+-- either side of an incidence interval.
+theorem seamTangent (a b da db s ds : R)
+    (contact : (a-b)*s = a)
+    (tangent : (a-b)*ds + (da-db)*s = da) :
+    (a-b)^2*ds = a*db - b*da := by
+  have := congrArg (fun t => (a-b)*t) tangent
+  have := congrArg (fun t => (da-db)*t) contact
+  grind
+
+-- The divided rim equation at fixed e and t=e+u starts with
+-- D₂(t)-u D₃(t). Translating the expansion of D from e to t adds
+-- 3u D₃(e) to D₂. The linear term of the predictor is 2u D₃(e).
+theorem rimPredictor (u d₂ d₃ a b c : R) :
+    (d₂ + 3*u*d₃ + u^2*a) - u*(d₃ + u*b) + u^2*c =
+    d₂ + 2*u*d₃ + u^2*(a-b+c) := by grind
+
+-- Spatial dependence of each coefficient is quadratic, so the
+-- symmetric unit difference gives its exact derivative.
+theorem spatialDerivative (x a b c : R) :
+    (a*(x+1)^2+b*(x+1)+c) - (a*(x-1)^2+b*(x-1)+c) =
+    2*(2*a*x+b) := by grind
+
 -- Bilinear contact on a cylindrical round. A change of pairing
 -- away from a corner needs both transverse velocities to vanish.
 theorem saddle (a b c d s : R)
@@ -240,5 +264,51 @@ theorem rim (h d slope second tail cap inv : R)
   · intro root
     rw [eq,root]
     grind
+
+-- In transverse cylinder coordinates the velocity (x,y) varies affinely
+-- along the axis. The two possible unnormalised normals are ±(-y,x).
+-- Keeping the sign and the magnitude gives a contact at every station.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem cylinderRim (x y u v s k : R) :
+    ((1-s)*(-k*y)+s*(-k*v))*((1-s)*x+s*u) +
+    ((1-s)*(k*x)+s*(k*u))*((1-s)*y+s*v) = 0 := by grind
+
+-- Each signed perpendicular belongs to the convex sector exactly where
+-- both boundary inequalities hold. Each inequality is affine in station.
+-- The feasible stations on this branch therefore form one interval.
+theorem rimSector (a b s : R) (left : 0 ≤ a) (right : 0 ≤ b)
+    (lo : 0 ≤ s) (hi : s ≤ 1) : 0 ≤ (1-s)*a+s*b := by
+  have := OrderedRing.mul_nonneg (show 0 ≤ 1-s by grind) left
+  have := OrderedRing.mul_nonneg lo right
+  grind
+
+-- A pointed sector has a linear functional strictly positive on both
+-- nonzero endpoints. Interpolation cannot pass through zero.
+theorem rimRegular (a b s : R) (left : 0 < a) (right : 0 < b)
+    (lo : 0 ≤ s) (hi : s ≤ 1) : 0 < (1-s)*a+s*b := by
+  by_cases endPt : s = 1
+  · rw [endPt]; grind
+  have := OrderedRing.mul_pos (show 0 < 1-s by grind) left
+  have := OrderedRing.mul_nonneg lo (show 0 ≤ b by grind)
+  grind
+
+-- Half the second derivative of squared distance to an affine support.
+-- The projected residual in each coordinate has constant term x, linear
+-- term v and quadratic term a. At a seam the higher rank support adds
+-- a coordinate with x=0, hence adds a nonnegative square to this term.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem projectedSquare (x v a h : R) :
+    (x+h*v+h^2*a)^2 = x^2 + 2*h*x*v + h^2*(v^2+2*x*a) + h^3*(2*v*a+h*a^2) := by
+  grind
+
+-- On the side where the lower rank support is active, the generating
+-- contact has zero excess and slope. A negative quadratic coefficient
+-- gives an interior witness for every sufficiently small nonzero step.
+theorem localBurial (h q tail excess : R)
+    (expansion : excess = h^2*q + h^3*tail) (step : 0 < h^2)
+    (negative : q < 0) (small : h*tail ≤ 0 ∨ h*tail < -q) :
+    excess < 0 := by
+  have := OrderedRing.mul_pos step (show 0 < -(q+h*tail) by grind)
+  grind
 
 end RoundedTrim

@@ -14,7 +14,7 @@ mod solve;
 use solve::{delta, len, solve};
 mod sew;
 mod support;
-use super::events::{signs, AXES};
+use super::events::{coefficients, seam_flags, section, signs, AXES};
 use super::*;
 use crate::geom::{Curve, Rigid, Surface};
 use crate::topo::EdgeCurve;
@@ -62,7 +62,6 @@ enum Boundary {
     // A chord provides a transverse plane and initial estimate.
     // The point is the corrected root in that plane.
     Cut([Feature; 2], Vec<(f64, State)>),
-    Rail(V, V),
     Seam([V; 2], [V; 2]),
     Rim([V; 2], [V; 2], f64),
     Original(Curve, f64),
@@ -85,12 +84,7 @@ impl Boundary {
                 return law.correct(*pair, std::array::from_fn(|i| v[i] + plane[i] * (u - l)), plane);
             }
             Self::Seam(c, n) => {
-                let (c, n) = hull::section(law, *c, *n, u)?;
-                (law.pose(u).point(add(c, scale(unit(n), law.r))), u)
-            }
-            Self::Rail(a, b) => {
-                let v = law.twist(u);
-                let (c, n) = super::events::seam(*a, *b, law.h, v)?;
+                let (c, n) = section(law.twist(u), *c, *n)?;
                 (law.pose(u).point(law.f.at(add(c, scale(unit(n), law.r)))), u)
             }
             Self::Rim([a, b], [c, d], t) => {
@@ -99,6 +93,37 @@ impl Boundary {
             Self::Original(c, t) => (c.point(u), *t),
         };
         Some(State { x, t: [t; 2] })
+    }
+    // Differentiate the source curve in its own coordinate. In particular,
+    // never evaluate a short seam outside its incidence interval for Newton.
+    fn tangent(&self, law: &Law, u: f64) -> Option<V> {
+        let offset = |[a, b]: [V; 2], [x, y]: [V; 2], s| {
+            let d = mix(x, y, s);
+            let n = unit(d);
+            let v = sub(y, x);
+            let dn = scale(sub(v, scale(n, dot(n, v))), law.r / norm(d));
+            law.f.dir(add(sub(b, a), dn))
+        };
+        match *self {
+            Self::Original(ref curve, _) => Some(curve.tangent(u)),
+            Self::Rim(c, n, t) => Some(law.pose(t).vector(offset(c, n, u))),
+            Self::Seam(c, n) => {
+                // Half-angle numerator centred at u. The derivative of
+                // tan(rate * dt / 2) at zero is rate / 2.
+                let at = coefficients(law.f, law.screws, u);
+                let [[a, da], [b, db]] = [0, 1].map(|i| {
+                    let v = at(law.f.at(c[i]));
+                    [0, 1].map(|j| dot(n[i], v.map(|r| r[j])))
+                });
+                let s = a / (a - b);
+                let ds = 0.5 * law.screws[0].ratio * (a * db - b * da) / (a - b).powi(2);
+                let (p, d) = section(law.twist(u), c, n)?;
+                let pose = law.pose(u);
+                let v = pose.velocity(law.f.at(add(p, scale(unit(d), law.r))));
+                Some(add(v, pose.vector(scale(offset(c, n, s), ds))))
+            }
+            Self::Cut(..) => None,
+        }
     }
 }
 trait Geometry: Convex {
@@ -174,7 +199,8 @@ impl Graph<'_, Core> {
             }
             let [a, b] = pair.map(|k| env.core.sign(k));
             for range in intervals {
-                self.clip(pair, Boundary::Rail(a, b), range)?
+                let (c, n) = seam_flags(a, b, self.law.h)?;
+                self.clip(pair, Boundary::Seam(c, n), range)?
             }
         }
         for (end, t) in [(-1, lo), (1, hi)] {
@@ -270,10 +296,26 @@ impl<C: Geometry> Graph<'_, C> {
         let field = self.field;
         let law = self.law;
         let error = self.field.error;
+        // For a stationary contact the first nonzero term of squared
+        // distance can be quadratic. At a seam use the lower rank
+        // support, active on one side of the pose. The other side
+        // adds a squared coordinate (RoundedTrim.projectedSquare).
+        let local_feature = match b {
+            Boundary::Rim(..) => Some(self.feature(pair[0])),
+            Boundary::Seam(..) => pair
+                .into_iter()
+                .map(|k| self.feature(k))
+                .min_by_key(|k| k.sign.iter().filter(|&&x| x != 0.).count()),
+            _ => None,
+        };
+        let folded = |p: State, f| law.rows::<4>(p.x, p.t[0], 3, f).1[1][3] < 0.;
         let hidden = |u| {
-            let p = b.at(&law, u)?.x;
-            let (d, _, t) = field.witness(p, law.r)?;
-            Some((d < -error, t))
+            let state = b.at(&law, u)?;
+            if local_feature.is_some_and(|f| folded(state, f)) {
+                return Some((true, None));
+            }
+            let (d, _, t) = field.witness(state.x, law.r)?;
+            Some((d < -error, Some(t)))
         };
         let mut cuts = vec![l];
         let mut last = l;
@@ -299,47 +341,16 @@ impl<C: Geometry> Graph<'_, C> {
                     }
                 }
                 let mut z = no;
-                let mut t = hidden(no)?.1;
-                let spin = law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>();
-                // At a fixed end the competing minimum can be born
-                // on this very feature. At coincidence the rim ends
-                // on the zero of the second time derivative, with a
-                // single moving/cap pair instead of a self crossing.
-                let boundary = b.at(&law, no)?;
-                let near = spin * (t - boundary.t[0]).abs() < 0.0125;
-                let rim = near
-                    && matches!(b, Boundary::Rim(..))
-                    && field.foot(boundary.x, t, f64::INFINITY)?.face == pair[0].0;
-                let local = rim || (near && matches!(b, Boundary::Rail(..) | Boundary::Seam(..)));
-                if local {
-                    let f = if rim {
-                        self.feature(pair[0])
-                    } else {
-                        pair.into_iter()
-                            .map(|k| self.feature(k))
-                            .min_by_key(|k| k.sign.iter().filter(|&&x| x != 0.).count())?
-                    };
-                    let curvature = |u| {
-                        let p = b.at(&law, u)?;
-                        Some(law.rows::<4>(p.x, p.t[0], 3, f).1[1][3])
-                    };
-                    for _ in 0..8 {
-                        let step = curvature(z)? * 2e-6 / (curvature(z + 1e-6)? - curvature(z - 1e-6)?);
-                        z -= step;
-                        if !(l < z && z < h) {
-                            return None;
-                        }
-                        if step.abs() < 1e-12 {
-                            break;
-                        }
-                    }
-                } else {
+                // The negative quadratic term identifies a local
+                // fold even when the competing pose is closer than
+                // the distance tolerance resolves. At a genuine
+                // two-pose crossing the witness time is distinct.
+                let witness = if let Some(mut t) = hidden(no)?.1 {
                     for _ in 0..12 {
                         let p = b.at(&law, z)?;
                         let q = field.foot(p.x, t, f64::INFINITY)?;
                         t = q.time;
-                        let dt = 1e-7;
-                        let v = scale(sub(b.at(&law, z + dt)?.x, b.at(&law, z - dt)?.x), 0.5 / dt);
+                        let v = b.tangent(&law, z)?;
                         let step = dot(sub(p.x, q.point), q.normal) / dot(v, q.normal);
                         z -= step;
                         if !(l < z && z < h) {
@@ -349,15 +360,29 @@ impl<C: Geometry> Graph<'_, C> {
                             break;
                         }
                     }
-                }
+                    Some(t)
+                } else {
+                    let f = local_feature?;
+                    for _ in 0..32 {
+                        z = (yes + no) * 0.5;
+                        if z == yes || z == no {
+                            break;
+                        }
+                        let p = b.at(&law, z)?;
+                        if folded(p, f) {
+                            no = z;
+                        } else {
+                            yes = z;
+                        }
+                    }
+                    None
+                };
                 let p = b.at(&law, z)?;
                 if z <= *cuts.last()? {
                     return None;
                 }
                 let id = self.node(p.x);
-                if local {
-                    self.port(pair, id, p);
-                } else {
+                if let Some(t) = witness {
                     let q = field.foot(p.x, t, f64::INFINITY)?;
                     if norm(sub(p.x, q.point)) > error {
                         return None;
@@ -372,6 +397,8 @@ impl<C: Geometry> Graph<'_, C> {
                     for face in pair {
                         self.port([face, Face(q.face, tag)], id, State { x: p.x, t: [p.t[0], q.time] })
                     }
+                } else {
+                    self.port(pair, id, p);
                 }
                 cuts.push(z);
                 visible = !visible;
