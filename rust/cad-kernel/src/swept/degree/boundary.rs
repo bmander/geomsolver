@@ -338,7 +338,7 @@ impl Envelope<'_> {
     // Solve from the material witness. Count back from the positive
     // exterior to that hit, bypassing any unresolved events behind
     // it. Require two independently tilted sections (exteriorSuffix).
-    fn exterior_visit(
+    pub(super) fn exterior_visit(
         &self,
         p: V,
         d: V,

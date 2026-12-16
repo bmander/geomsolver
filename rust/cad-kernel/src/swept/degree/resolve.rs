@@ -135,6 +135,10 @@ impl Envelope<'_> {
         }
         let net = self.bridge_creases(paths, net, reach);
         let net = self.bridge_pinches(paths, net, reach);
+        // A newly recovered pinch can lie inside an existing contact.
+        // Separate its two edge sectors before walking the panels.
+        let net = self.splice_returns(paths, net)?;
+        let net = self.cap_pinches(paths, net, reach);
         Ok(self.clip_occlusions(paths, net, reach))
     }
 
@@ -818,7 +822,17 @@ impl Envelope<'_> {
         Some(out)
     }
 
-    fn approach_contact(&self, u: EndUse, tip: Seam, mut root: Seam) -> Option<Vec<Seam>> {
+    fn approach_contact(&self, u: EndUse, tip: Seam, root: Seam) -> Option<Vec<Seam>> {
+        self.approach_contact_in(u, tip, root, false)
+    }
+
+    fn approach_contact_in(
+        &self,
+        u: EndUse,
+        tip: Seam,
+        mut root: Seam,
+        cap_pinch: bool,
+    ) -> Option<Vec<Seam>> {
         let delta = sub(root.point, tip.point);
         let dir = normalised(delta)?;
         let sign = if u.last { 1. } else { -1. };
@@ -829,7 +843,45 @@ impl Envelope<'_> {
         let mut out = Vec::new();
         for t in [0.25, 0.5, 0.75] {
             let p = add(tip.point, scale(delta, t));
-            let mut s = self.join_in(edge, face, p, self.tol * 500.).ok()??;
+            let mut s = if cap_pinch {
+                let (Generator::Edge(i), Generator::Face(j)) = (edge.generator, face.generator)
+                else {
+                    return None;
+                };
+                let raw = self
+                    .restrict_contact(i, edge.args[0], edge.args[2], j, None, p)
+                    .ok()??;
+                let [l, r] = raw.sides;
+                let offset = normalised(cross(raw.tangent, r.normal))?;
+                let gap = norm(sub(l.point, r.point));
+                let exposed = |width| {
+                    let eps: f64 = self.tol * width;
+                    if eps <= gap * 6. {
+                        return false;
+                    }
+                    let mask = |h: Hit, d: f64| {
+                        self.exterior_visit(
+                            add(raw.point, scale(offset, d * eps)),
+                            r.normal,
+                            raw.tangent,
+                            h,
+                            eps,
+                        )
+                        .ok()
+                    };
+                    matches!(
+                        [mask(l, 1.), mask(r, 1.), mask(l, -1.), mask(r, -1.)],
+                        [Some(true), Some(false), Some(false), Some(true)]
+                            | [Some(false), Some(true), Some(true), Some(false)]
+                    )
+                };
+                if ![500., 50.].into_iter().any(exposed) {
+                    return None;
+                }
+                raw
+            } else {
+                self.join_in(edge, face, p, self.tol * 500.).ok()??
+            };
             if norm(sub(s.point, p)) > 0.02 * norm(delta)
                 || dot(s.tangent, dir).abs() < 0.99
                 || s.sides
@@ -868,6 +920,139 @@ fn split_at(
         }
     }
     [EndUse::at(2 * index + 1, 0), EndUse::at(2 * arc, 0)]
+}
+
+impl Envelope<'_> {
+    // A pinching edge can interrupt a tangent all the way back to
+    // the cap. Look for a fan Edge -> Face -> Cap -> Cap -> Edge.
+    // The stationary time at the pinch must lie strictly between
+    // the other two visits on the contact. Splice the two lobes
+    // only after both halves have been verified independently.
+    fn cap_pinches(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network, reach: f64) -> Network {
+        let free = (0..2 * paths.len())
+            .filter(|&i| net.ends[i / 2][i % 2].is_none())
+            .map(|i| EndUse::at(i, 0))
+            .collect::<Vec<_>>();
+        for &tip in &free {
+            let s = end_seam(paths, tip);
+            if s.kind != SeamKind::Tangent || net.ends[tip.arc][tip.last as usize].is_some() {
+                continue;
+            }
+            let Generator::Edge(i) = s.sides[0].generator else {
+                continue;
+            };
+            let edge = self.tool.edge(self.edges[i]);
+            let period = (edge.t[1] - edge.t[0]) * if edge.closed() { 1. } else { 4. };
+            let pinches = net
+                .vertices
+                .iter()
+                .enumerate()
+                .filter_map(|(id, (j, fan))| {
+                    let h = j.sectors[0];
+                    (fan.len() == 1
+                        && h.generator == s.sides[0].generator
+                        && norm(sub(h.point, s.point)) < reach * 32.)
+                        .then_some((id, h))
+                })
+                .collect::<Vec<_>>();
+            let [(id, pinch)] = pinches.as_slice() else {
+                continue;
+            };
+            let pick = |kind: SeamKind, from: Generator, point: V, r: f64| {
+                let mut choices = free.iter().flat_map(|&u| [u, u.other()]).filter(|&u| {
+                    let a = end_seam(paths, u);
+                    net.ends[u.arc][u.last as usize].is_none()
+                        && a.kind == kind
+                        && a.sides[0].generator == from
+                        && norm(sub(a.point, point)) <= r
+                });
+                let a = choices.next()?;
+                choices.next().is_none().then_some(a)
+            };
+            let Some(b) = pick(SeamKind::Cap, s.sides[1].generator, s.point, reach * 32.) else {
+                continue;
+            };
+            let y = end_seam(paths, b);
+            let Some(c) = pick(SeamKind::Boundary, y.sides[1].generator, y.point, reach) else {
+                continue;
+            };
+            let z = end_seam(paths, c);
+            let Some(d) = pick(SeamKind::Boundary, s.sides[0].generator, y.point, reach) else {
+                continue;
+            };
+            let d = d.other();
+            let fan = [tip, b, c, d];
+            let w = end_seam(paths, d);
+            if w.sides[0].generator != z.sides[1].generator
+                || !matches!(
+                    (z.sides[0].generator, z.sides[1].generator),
+                    (Generator::Start(_), Generator::Start(_))
+                        | (Generator::End(_), Generator::End(_))
+                )
+            {
+                continue;
+            }
+            let Some(j) = self.junction(&[s, y, z, w], reach * 32.) else {
+                continue;
+            };
+            let root = Seam {
+                point: j.point,
+                sides: [j.sectors[0], j.sectors[1]],
+                ..s
+            };
+            if fan.iter().any(|&u| {
+                let a = end_seam(paths, u);
+                let delta = sub(j.point, a.point);
+                let sign = if u.last { 1. } else { -1. };
+                (u != tip && norm(delta) > reach)
+                    || sign * dot(delta, a.tangent) < 0.98 * norm(delta)
+            }) {
+                continue;
+            }
+            let t = pinch.args[2];
+            if (t - root.sides[0].args[2]) * (t - s.sides[0].args[2]) >= 0. {
+                continue;
+            }
+            let Some((_, mut mid)) = self.cut_contact(&[s, root], *pinch, period) else {
+                continue;
+            };
+            // At rank loss the edge normal depends on the approach.
+            // Along this tangent trim its limit is the face normal.
+            mid.sides[0].normal = mid.sides[1].normal;
+            let Some(mut link) = self.approach_contact_in(tip, s, mid, true) else {
+                continue;
+            };
+            let Some(tail) = self.approach_contact_in(tip, mid, root, true) else {
+                continue;
+            };
+            link.pop(); // splice_returns inserts the exact pinch.
+            link.extend(tail);
+            let mut vertices = net.vertices.clone();
+            vertices.push((j, fan.to_vec()));
+            let Ok(next) = Network::assemble(paths, vertices) else {
+                continue;
+            };
+            let mut trial = paths.clone();
+            if tip.last {
+                trial[tip.arc].extend(link)
+            } else {
+                trial[tip.arc].splice(0..0, link.into_iter().rev());
+            }
+            // Validate the actual splice before committing this fan.
+            // A second contact can make the choice ambiguous.
+            let Ok(joined) = self.splice_returns(&mut trial, next) else {
+                continue;
+            };
+            if joined.vertices[*id].1.len() != 3
+                || !joined.vertices[*id].1.iter().any(|u| u.arc == tip.arc)
+            {
+                continue;
+            }
+            *paths = trial;
+            net = joined;
+        }
+        net
+    }
 }
 
 #[test]

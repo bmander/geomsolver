@@ -79,7 +79,7 @@ impl Envelope<'_> {
         Ok(best)
     }
 
-    fn restrict_contact(
+    pub(super) fn restrict_contact(
         &self,
         i: usize,
         mut u: f64,

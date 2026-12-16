@@ -395,3 +395,19 @@ theorem planeDoubleVisit (h u v d z : R) (height : u*u*d + v*z = 0) :
     _ = 2*u*v*v*d - 2*h*u*u*v - u*(v*z) := by grind
     _ = _ := by rw [hz]; grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- Along a tangent trim the edge derivative and material velocity
+-- are both in the face plane. The signed edge normal can vanish
+-- while the face normal stays regular.
+theorem edgeContactNormal (u v : P R) (a b c d : R) :
+    cross (vel u v a b) (vel u v c d) =
+    vel (cross u v) (0,0,0) (a*d-b*c) 0 := by
+  unfold cross vel
+  apply Prod.ext
+  · grind
+  apply Prod.ext <;> grind
+end ContactDegree

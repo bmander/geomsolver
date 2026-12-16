@@ -406,3 +406,25 @@ For a linear slide, the planes x = 0 and y = 0 have a straight trim
 on the z axis. The interior of a ball of radius r swept parallel to x
 across that axis covers precisely -r < z < r there. The regression
 test checks both reconstructed junctions independently.
+
+## Rejoining the contact through a pinch
+
+An edge pinch recognized late in the solve can lie on an already
+traced tangent trim. Repeat the incidence test on those trims before
+walking the face loops. Omitting that split can leave the two exposed
+edge sectors in one self-intersecting wire.
+
+Write the edge derivative and rigid velocity in the regular face
+basis U,V with coefficients (a,b) and (c,d). The identity
+edgeContactNormal shows that the normal of the swept edge equals
+(ad - bc) times the normal of the face. At a pinch the determinant
+vanishes. When tracing along the tangent trim we can still use the
+face normal, with its material orientation, as a reference there.
+
+If the missing portion reaches a cap, solve the terminal fan on the
+edge, the incident moving face and both cap faces. Require the pinch
+to lie between the two times and on this same contact branch.
+On both halves check opposing material witnesses along independent
+tilted rays. Accept the extension only if the resulting contact can
+be split into the two edge sectors at the solved pinch. This is a
+numerical exposure test and a local topology check.
