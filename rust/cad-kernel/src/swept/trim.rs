@@ -587,7 +587,7 @@ pub(super) fn contacts(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[Given],bar: f64,tol: f64,trim: Trim,quick: bool)
+pub(super) fn build_trim(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[Given],bar: f64,tol: f64,trim: Trim,quick: bool)
     -> Result<(Brep,Report),Unbuilt> {
     let solid = Solid::new(tool,bar,1.)?;
     let swept = Swept::new(&solid,path,roll);

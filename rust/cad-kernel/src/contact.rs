@@ -10,7 +10,9 @@
 //!   a revolution of a line): the contact is linear along it, `a + b v = 0`, one root (`Affine`);
 //! * **a plane**: linear across it, `a + b u + c v = 0`, a line (`Surface::plane_contact`).
 //!
-//! Every other surface (a blend, a B-spline, a face family's wall) is read numerically: its
+//! A general affine ruling also admits a quadratic determinant even
+//! when the normal varies along it ([Surface::ruling_contacts]).
+//! Every surface also has a numerical reading: its
 //! contact function evaluated (`Surface::normal_velocity`) and its zeros found along a line of
 //! its parameters (`Surface::contact_along`). The closed forms are that function, exactly
 //! rearranged, and are held to it.
@@ -22,6 +24,8 @@ use crate::util::fmath::Det;
 use crate::geom::{Curve,Surface,Uv,V};
 use crate::trajectory::{Error,Motion,Twist,normalized};
 use crate::util::space::{add,cross,dot,length,normalised,scale,sub};
+
+pub(crate) mod ruled;
 
 const TAU: f64 = std::f64::consts::TAU;
 
@@ -159,7 +163,8 @@ impl Surface {
         if !matches!(self.contact_form(),Form::Linear | Form::Rulings | Form::Rings {rulings:true}) { return None }
         let (p,su,d) = self.d1([u,0.]);
         let n = normalised(cross(su,d)).or_else(|| self.normal([u,1.]))?;
-        Some(Affine {a:dot(n,twist.velocity(p)),b:dot(n,cross(twist.omega,d))})
+        let [a,b] = ruled::affine(n,p,d,*twist);
+        Some(Affine {a,b})
     }
 
     /// A plane's contact, `[a, b, c]` of `a + b u + c v`: with its frame's origin `o` and axes `x`,

@@ -1216,3 +1216,56 @@ lean -DwarningAsError=true lean/RoundedTrim.lean
 cargo test --test kernel swept_fitted::rounded_boxes
 cargo run --release --example rounded_box_trims -- regular.step > crossings.csv
 ```
+
+## Ruled contact and compound motion
+
+Run from `rust/cad-kernel` with the pinned Lean toolchain.
+
+```sh
+lean -DwarningAsError=true lean/RuledContact.lean
+cargo test --test kernel surface_contact::
+cargo test --test kernel compound_tumble
+cargo test --test kernel cubes_on_benchys_cubic -- --ignored
+cargo run --release --example benchy_cube -- 12 cube.step
+```
+
+For a ruling `S = A(u) + s B(u)`, set `n = A' × B` and `m = B' × B`.
+At a given time, read the body twist with `Twist::body`. Write
+`r = v₀ + ω × A` and `d = ω × B`. The unnormalised contact equation is
+
+```text
+(m · d) s² + (n · d + m · r) s + n · r = 0.
+```
+
+`RuledContact.lean` proves this identity and the affine reduction for
+extrusions. It proves the two-root factorisation, the double-root
+condition and exclusion by a negative discriminant. `RulingContacts::solve`
+accepts A, B and their derivatives. `Surface::ruling_contacts` reads
+these data from an affine v segment, including one polynomial degree-one
+B-spline span. Rust changes to a unit interval and checks the minimum
+normal magnitude to exclude singular sources. Whole-ruling contact and
+a double root have separate results. A regular contact chart can use
+the single root when v is the dependent coordinate, with a residual
+check and the original bracket as fallback.
+
+`Trajectory::bezier_tumble` composes three fixed-axis turns with an
+independently moving cubic pivot. Restricted Bézier control hulls enclose
+the translation and its derivatives. For angular rates of absolute sum
+W, repeated application of the product rule bounds the kth derivative
+of the rotation and its transpose in operator norm by W^k. The inverse
+motion acts on p − c(t), so the bounds include the mixed terms checked
+in `leibniz`. For the benchmark's particular cubic, `progress` and
+`horizon` also prove that two poses at which a point is covered by a
+tool of pivot radius R are at most R/90 apart in time. This latter bound
+is a research result and is not required by the solver.
+
+The example replaces the boat with a centred cube and uses the full
+[benchmark trajectory](https://github.com/bmander/brep-bench/blob/main/cases/swept/tumbling-benchy.md).
+It uses the ordinary polyhedral solid sweep. The solver first tries
+joining regular strips on each supporting surface before pairing
+overlapping faces, retaining the original strips for fallback. It still
+fits moving walls in time, finds trims numerically and checks the result.
+The proofs cover algebraic identities. Floating-point root classification,
+coverage of the trim graph and STEP export remain numerical. In particular,
+8 and 12 mm cubes close, while a 10 mm cube exposed a missing branch where
+an edge's swept surface crosses itself near the final pose.

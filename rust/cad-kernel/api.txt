@@ -48,6 +48,7 @@ enum cad_kernel::region::Leg
 enum cad_kernel::region::Op
 enum cad_kernel::region::Seg
 enum cad_kernel::sweeps::Generator
+enum cad_kernel::sweeps::RulingContacts
 enum cad_kernel::sweeps::Visibility
 enum cad_kernel::sweeps::Why
 field cad_kernel::Affine.m: [[f64; 3]; 3]
@@ -536,6 +537,7 @@ fn cad_kernel::Pace::range(&self, roll: [f64; 2]) -> Result<[f64; 2], KernelErro
 fn cad_kernel::Pace::value(&self, t: f64) -> Result<f64, KernelError>
 fn cad_kernel::Path::along(&self) -> Option<(BSpline, f64, bool, String)>
 fn cad_kernel::Path::at(&self, t: f64) -> Result<Motion, KernelError>
+fn cad_kernel::Path::point_rates(&self, _p: [Interval; 3], _domain: Interval, _forward: bool) -> Result<[Interval; 4], IntervalError>
 fn cad_kernel::Path::pose(&self, t: f64) -> Result<Pose, KernelError>
 fn cad_kernel::Path::speed_over(&self, b: [Interval; 3], lo: f64, hi: f64, g: &Stretch) -> Result<Interval, IntervalError>
 fn cad_kernel::Path::stretch(&self, a: f64, b: f64) -> Option<Stretch>
@@ -632,6 +634,7 @@ fn cad_kernel::Surface::plane_contact(&self, twist: &Twist) -> Option<[f64; 3]>
 fn cad_kernel::Surface::point(&self, uv: [f64; 2]) -> V
 fn cad_kernel::Surface::reflected(&self, m: &Rigid) -> Result<(Surface, bool), KernelError>
 fn cad_kernel::Surface::ruling_contact(&self, u: f64, twist: &Twist) -> Option<Affine>
+fn cad_kernel::Surface::ruling_contacts(&self, u: f64, span: [f64; 2], twist: &Twist) -> Option<RulingContacts>
 fn cad_kernel::Surface::side(&self, p: V) -> (f64, V)
 fn cad_kernel::Surface::tube(f: Frame, c: Curve, r: f64) -> Surface
 fn cad_kernel::SurfaceDefinition::bounds(&self, range: [[f64; 2]; 2]) -> Box3
@@ -674,6 +677,7 @@ fn cad_kernel::Tol::on_meeting(self, sine: f64) -> f64
 fn cad_kernel::Tol::pad(self) -> f64
 fn cad_kernel::Tol::root(self) -> f64
 fn cad_kernel::Trajectory::at(&self, t: f64) -> Result<Motion, KernelError>
+fn cad_kernel::Trajectory::bezier_tumble(pivot: [f64; 3], controls: [[f64; 3]; 4], rates: [f64; 3]) -> Result<Self, KernelError>
 fn cad_kernel::Trajectory::fixed_point(&self) -> Option<[f64; 3]>
 fn cad_kernel::Trajectory::inverse_point_acceleration_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
 fn cad_kernel::Trajectory::inverse_point_speed_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
@@ -820,6 +824,7 @@ fn cad_kernel::sweeps::RoundedEnvelope::trim_sections(&self, time: f64, max_cell
 fn cad_kernel::sweeps::RoundedSection::at(&self, [u, v]: [f64; 2]) -> Option<RoundedPoint>
 fn cad_kernel::sweeps::RoundedSection::face(&self) -> usize
 fn cad_kernel::sweeps::RoundedSection::whole_face(&self) -> bool
+fn cad_kernel::sweeps::RulingContacts::solve(a: V, b: V, da: V, db: V, span: [f64; 2], twist: &Twist) -> Option<Self>
 fn cad_kernel::sweeps::ball(b: &Brep, mm: f64) -> Option<([f64; 3], f64, String)>
 fn cad_kernel::sweeps::closed(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
 fn cad_kernel::sweeps::cut_from(blank: &Brep, tool: &Brep, path: &Trajectory, roll: [f64; 2], bar: f64, tol: f64) -> Result<Brep, Unbuilt>
@@ -925,6 +930,7 @@ impl Clone for cad_kernel::sweeps::RoundedPoint
 impl Clone for cad_kernel::sweeps::RoundedProfile
 impl Clone for cad_kernel::sweeps::RoundedSection
 impl Clone for cad_kernel::sweeps::RoundedTrim
+impl Clone for cad_kernel::sweeps::RulingContacts
 impl Clone for cad_kernel::sweeps::SurfaceSweep
 impl Clone for cad_kernel::sweeps::TrimCell
 impl Clone for cad_kernel::sweeps::Tube
@@ -976,6 +982,7 @@ impl Copy for cad_kernel::sweeps::RoundedPanel
 impl Copy for cad_kernel::sweeps::RoundedPoint
 impl Copy for cad_kernel::sweeps::RoundedSection
 impl Copy for cad_kernel::sweeps::RoundedTrim
+impl Copy for cad_kernel::sweeps::RulingContacts
 impl Copy for cad_kernel::sweeps::TrimCell
 impl Copy for cad_kernel::sweeps::Visibility
 impl Debug for Error
@@ -1068,6 +1075,7 @@ impl Debug for cad_kernel::sweeps::RoundedPoint
 impl Debug for cad_kernel::sweeps::RoundedProfile
 impl Debug for cad_kernel::sweeps::RoundedSection
 impl Debug for cad_kernel::sweeps::RoundedTrim
+impl Debug for cad_kernel::sweeps::RulingContacts
 impl Debug for cad_kernel::sweeps::SurfaceSweep
 impl Debug for cad_kernel::sweeps::TrimCell
 impl Debug for cad_kernel::sweeps::Tube
@@ -1236,6 +1244,7 @@ impl PartialEq for cad_kernel::sweeps::Generator
 impl PartialEq for cad_kernel::sweeps::OrbitArc
 impl PartialEq for cad_kernel::sweeps::OrbitEnd
 impl PartialEq for cad_kernel::sweeps::RoundedPanel
+impl PartialEq for cad_kernel::sweeps::RulingContacts
 impl PartialEq for cad_kernel::sweeps::TrimCell
 impl PartialEq for cad_kernel::sweeps::Visibility
 impl PartialEq for cad_kernel::sweeps::Why
@@ -1301,6 +1310,7 @@ impl StructuralPartialEq for cad_kernel::sweeps::Generator
 impl StructuralPartialEq for cad_kernel::sweeps::OrbitArc
 impl StructuralPartialEq for cad_kernel::sweeps::OrbitEnd
 impl StructuralPartialEq for cad_kernel::sweeps::RoundedPanel
+impl StructuralPartialEq for cad_kernel::sweeps::RulingContacts
 impl StructuralPartialEq for cad_kernel::sweeps::TrimCell
 impl StructuralPartialEq for cad_kernel::sweeps::Visibility
 impl StructuralPartialEq for cad_kernel::sweeps::Why
@@ -1519,6 +1529,11 @@ variant cad_kernel::region::Seg::Line { a: P, b: P }
 variant cad_kernel::sweeps::Generator::Contact { wall: usize }
 variant cad_kernel::sweeps::Generator::Edge { walls: [usize; 2] }
 variant cad_kernel::sweeps::Generator::Pose { wall: usize }
+variant cad_kernel::sweeps::RulingContacts::Double(f64)
+variant cad_kernel::sweeps::RulingContacts::Empty
+variant cad_kernel::sweeps::RulingContacts::One(f64)
+variant cad_kernel::sweeps::RulingContacts::Two([f64; 2])
+variant cad_kernel::sweeps::RulingContacts::Whole
 variant cad_kernel::sweeps::Visibility::Buried { at: f64 }
 variant cad_kernel::sweeps::Visibility::Exposed
 variant cad_kernel::sweeps::Visibility::Unresolved

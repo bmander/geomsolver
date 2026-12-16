@@ -286,7 +286,18 @@ impl ContactSheet {
         let [a,b] = self.cell[k];
         let (fa,fb) = (eval(a).ok_or_else(unread)?,eval(b).ok_or_else(unread)?);
         let path = self.law.path();
-        let closed = || if k == 2 { self.law.time(&path,uv,[a,b]) } else { None };
+        let closed = || match k {
+            2 => self.law.time(&path,uv,[a,b]),
+            1 => {
+                // Only accept a unique, transverse root in this chart.
+                // Keep the bracket for singular or ill-conditioned readings.
+                let w = Twist::body(self.law.motion(q[2])?);
+                let crate::sweeps::RulingContacts::One(v) =
+                    self.law.surface.ruling_contacts(q[0],[a,b],&w)? else { return None };
+                (eval(v)?.abs() <= 1e-13*fa.abs().max(fb.abs())).then_some(v)
+            },
+            _ => None,
+        };
         q[k] = if fa == 0. { a } else if fb == 0. { b }
             else if (fa > 0.) == (fb > 0.) { return Ok(None) }
             else { closed().unwrap_or_else(|| crate::util::roots::bracketed_root(eval,a,fa,b,fb,0.)) };
