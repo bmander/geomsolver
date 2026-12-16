@@ -364,3 +364,24 @@ For a return with one trace extending past the event, the second search
 pass allows the tangent arc to be cut back from a more distant endpoint.
 The joint must be bracketed by the retained and discarded tangent samples.
 The crossing still has to reach the joint within the local search radius.
+
+## Return from an edge to a face pinch
+
+When one face meets an edge at two different times, the missing
+third trim can be a double visit of the face itself. Solve the
+three-way contact first. For continuation only, bound any seed at
+most 1e-9 of a knot range outside the parameter domain. Use the
+original junction as the trim endpoint. Solve the contact, fold and
+fold-rate equations at the other end. Correct interior stations on
+both branches with quadratic spacing toward this pinch, checking
+exposure and monotone convergence of the two times.
+
+For the moving plane test, rotate the frame back by the mid-pose
+angle. The normal becomes (sin h cos h, sin² h, cos h) and the
+origin (0,h²,0). At x = 0 the signed height is even in h. Put
+u = sin h, v = cos h, d = y - h². The height is u²d + vz and its
+derivative is 2uvd - 2hu² - uz. The identity planeDoubleVisit
+eliminates z. For nonzero small h the stationary solution has
+d = 2hu²v/(2uv² + u³) and z = -u²d/v. Both time branches converge
+to the origin. This calculation checks the numerical continuation
+on a known family and does not certify the global visibility search.

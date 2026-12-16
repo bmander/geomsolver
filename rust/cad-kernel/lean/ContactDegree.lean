@@ -377,3 +377,21 @@ theorem normalSpeed (a b c d y : R) :
       6*(a*h + b*h*h + c*h*h*h + d*h*h*h*h) := by
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- In a frame centred on the middle pose, put u = sin h, v = cos h,
+-- d = y - h². The signed height at x = 0 is even in h.
+-- Eliminate z between the height and its derivative. The first
+-- identity supplies d away from the coalescence, the second verifies
+-- the derivative without dividing by a small sine.
+theorem planeDoubleVisit (h u v d z : R) (height : u*u*d + v*z = 0) :
+    v*(2*u*v*d - 2*h*u*u - u*z) =
+    (2*u*v*v + u*u*u)*d - 2*h*u*u*v := by
+  have hz : v*z = -(u*u*d) := by grind
+  calc
+    _ = 2*u*v*v*d - 2*h*u*u*v - u*(v*z) := by grind
+    _ = _ := by rw [hz]; grind
+end ContactDegree

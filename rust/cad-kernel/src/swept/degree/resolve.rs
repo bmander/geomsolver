@@ -133,7 +133,150 @@ impl Envelope<'_> {
                 paths.pop();
             }
         }
-        Ok(self.bridge_creases(paths, net, reach))
+        let net = self.bridge_creases(paths, net, reach);
+        Ok(self.bridge_pinches(paths, net, reach))
+    }
+
+    // At an edge/face contact, a second visit to the same face
+    // can cut the edge sheet. The third sector is a self-intersection
+    // of the moving face. Its two inverse visits terminate together
+    // at a pinch, not at the fold of the original edge contact.
+    fn bridge_pinches(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network, reach: f64) -> Network {
+        for (i, candidates) in neighbours(paths, reach).iter().enumerate() {
+            if net.ends[i / 2][i % 2].is_some() {
+                continue;
+            }
+            let u = EndUse::at(i, 1);
+            let a = end_seam(paths, u);
+            if a.kind != SeamKind::Tangent {
+                continue;
+            }
+            let mut choices = candidates.iter().filter_map(|&j| {
+                if net.ends[j / 2][j % 2].is_some() {
+                    return None;
+                }
+                let mut v = EndUse::at(j, 0);
+                if end_seam(paths, v).sides[0].generator != a.sides[1].generator {
+                    v = v.other();
+                }
+                let b = end_seam(paths, v);
+                if b.kind != SeamKind::Crossing
+                    || b.sides[1].generator != a.sides[0].generator
+                    || b.sides[0].generator != a.sides[1].generator
+                {
+                    return None;
+                }
+                let (path, corner, end) = self.face_return(a, b, reach)?;
+                for (t, s) in [(u, a), (v, b)] {
+                    let d = sub(corner.point, s.point);
+                    let sign = if t.last { 1. } else { -1. };
+                    if sign * dot(d, s.tangent) < 0.98 * norm(d) {
+                        return None;
+                    }
+                }
+                Some((v, path, corner, end))
+            });
+            let Some((v, path, corner, end)) = choices.next() else {
+                continue;
+            };
+            if choices.next().is_some() {
+                continue;
+            }
+            let arc = paths.len();
+            let mut vertices = net.vertices.clone();
+            vertices.push((corner, vec![u, v, EndUse::at(2 * arc, 0)]));
+            vertices.push((end, vec![EndUse::at(2 * arc + 1, 0)]));
+            paths.push(path);
+            if let Ok(next) = Network::assemble(paths, vertices) {
+                net = next
+            } else {
+                paths.pop();
+            }
+        }
+        net
+    }
+
+    fn face_return(&self, a: Seam, b: Seam, reach: f64) -> Option<(Vec<Seam>, Junction, Junction)> {
+        let kind = SeamKind::Crossing;
+        let c = Seam {
+            kind,
+            sides: [b.sides[1], a.sides[0]],
+            point: scale(add(a.point, b.point), 0.5),
+            tangent: [0.; 3],
+        };
+        let corner = self.junction(&[a, b, c], reach)?;
+        let sides = [corner.sectors[2], corner.sectors[0]];
+        let (path, end) = self.trace_pinch(sides, corner.point, 8. * reach)?;
+        Some((path, corner, end))
+    }
+
+    fn trace_pinch(
+        &self,
+        mut sides: [Hit; 2],
+        point: V,
+        reach: f64,
+    ) -> Option<(Vec<Seam>, Junction)> {
+        let kind = SeamKind::Crossing;
+        let Generator::Face(i) = sides[0].generator else {
+            return None;
+        };
+        let bounds = &self.domains[i];
+        // A constrained coedge solve can round just outside a knot
+        // interval. Bound only the Newton seed. The accepted endpoints
+        // still come from the simultaneous junction equations.
+        for h in &mut sides {
+            for k in 0..2 {
+                let x = h.args[k].clamp(bounds.lo[k], bounds.hi[k]);
+                if (x - h.args[k]).abs() > 1e-9 * (bounds.hi[k] - bounds.lo[k]) {
+                    return None;
+                }
+                h.args[k] = x;
+            }
+        }
+        let tangent = normalised(cross(sides[0].normal, sides[1].normal))?;
+        let mut s = Seam {
+            kind,
+            sides,
+            tangent,
+            point,
+        };
+        let end = self.pinch(s, reach)?;
+        let delta = sub(end.point, s.point);
+        if norm(delta) < self.source_threshold() * 64. {
+            return None;
+        }
+        let sign = dot(delta, tangent).signum();
+        s.tangent = scale(tangent, sign);
+        let mut path = vec![s];
+        // The separation of the two times is first order in the
+        // square root of distance to an ordinary pinch.
+        let time = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
+        for k in 1..16 {
+            let t = 1. - (1. - k as f64 / 16.).powi(2);
+            let p = add(point, scale(delta, t));
+            let mut q = self.intersect(s.sides, p).ok()??;
+            q.tangent = scale(q.tangent, sign);
+            if !(0.0..1.).contains(&(time(q) / time(s)))
+                || time(q) == 0.
+                || norm(sub(q.point, p)) > 0.02 * norm(delta)
+                || dot(q.tangent, s.tangent) < 0.99
+                || dot(sub(q.point, s.point), q.tangent) <= 0.
+                || dot(sub(end.point, q.point), q.tangent) <= 0.
+            {
+                return None;
+            }
+            path.push(q);
+            s = q;
+        }
+        if (time(s) / time(path[0])).abs() > 0.1 {
+            return None;
+        }
+        path.push(Seam {
+            point: end.point,
+            sides: [end.sectors[0]; 2],
+            ..s
+        });
+        Some((path, end))
     }
 
     fn diagonal(
@@ -865,4 +1008,57 @@ fn recover_small_triangular_edge_sheet() {
         .iter()
         .any(|(j, _)| norm(sub(j.point, [0., -w, 1. - w])) < 1e-9));
     net.clipped(&paths).unwrap();
+}
+
+#[test]
+fn continue_self_contact_to_pinch() {
+    use crate::build;
+    let (s, c) = 2.5_f64.sin_cos();
+    let n = [-s, 0., c];
+    let tool = build::prism(&build::disc([0.; 3], n, 2.), 0., 1.).unwrap();
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        [0.25, -1. / 12., -1. / 12., 0.25].map(|v| [-s * v * 25., c * v * 25., 0.]),
+        [0., 5., 5.],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+    let (i, f) = tool
+        .faces()
+        .iter()
+        .enumerate()
+        .find(|(_, f)| f.surface.kind() == "plane" && norm(f.surface.frame().o) < 1e-10)
+        .unwrap();
+    // In coordinates rotated back by 2.5 radians about z, the
+    // normal is (sin h cos h, sin² h, cos h) and origin (0,h²,0).
+    // Requiring double contact at ±h determines y and z. They tend
+    // to zero as the two stationary plane visits coalesce.
+    let h = 0.02_f64;
+    let (u, v) = h.sin_cos();
+    let d = 2. * h * u * u / (2. * u * v + u * u * u / v);
+    let y = h * h + d;
+    let point = [-s * y, c * y, -d * u * u / v];
+    let sides = [0.5 - h / 5., 0.5 + h / 5.].map(|t| {
+        let m = path.at(t).unwrap();
+        let [a, b, z] = f.surface.frame().local(m.inverse().point(point));
+        assert!(z.abs() < 1e-12);
+        Hit {
+            generator: Generator::Face(i),
+            point,
+            normal: m.vector(scale(n, -1.)),
+            distance: 0.,
+            args: [a, b, t],
+        }
+    });
+
+    let (samples, end) = env.trace_pinch(sides, point, 0.001).unwrap();
+    assert!(norm(end.point) < 1e-9);
+    assert!(env.trace_pinch(sides, point, 1e-6).is_none());
+    for sample in &samples[1..samples.len() - 1] {
+        let h = 5. * (sample.sides[1].args[2] - 0.5);
+        let (u, v) = h.sin_cos();
+        let d = 2. * h * u * u / (2. * u * v + u * u * u / v);
+        let y = h * h + d;
+        assert!(norm(sub(sample.point, [-s * y, c * y, -d * u * u / v])) < 1e-7);
+    }
 }
