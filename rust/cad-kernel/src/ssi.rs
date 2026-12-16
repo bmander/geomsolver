@@ -353,8 +353,22 @@ fn cross2(a: Meridian,b: Meridian,tol: Tol) -> Option<Vec<[f64;2]>> {
 /// same degree and knots and poles within `tol`, or else equal outright.
 fn same_curve(c: &Curve,d: &Curve,tol: Tol,seen: &dyn Fn(V) -> V) -> bool {
     match (c,d) {
-        (Curve::BSpline(a),Curve::BSpline(b)) => a.degree == b.degree && a.knots == b.knots
-            && a.poles.len() == b.poles.len() && a.poles.iter().zip(&b.poles).all(|(&p,&q)| norm(sub(seen(p),seen(q))) <= tol.length()),
+        (Curve::BSpline(a),Curve::BSpline(b)) => {
+            let same = |a: &super::nurbs::BSpline,b: &super::nurbs::BSpline| a.degree == b.degree && a.knots == b.knots
+                && a.poles.len() == b.poles.len() && a.poles.iter().zip(&b.poles).all(|(&p,&q)| norm(sub(seen(p),seen(q))) <= tol.length());
+            if same(a,b) { return true }
+            // (one run on past the other's ends, `BSpline::run_on`, a strip carried on past its
+            // face's edge: the same over the domain they share, as `one_net` reads two sheets)
+            if a.degree != b.degree || a.periodic || b.periodic || a.weights.is_some() != b.weights.is_some() { return false }
+            let ([a0,a1],[b0,b1]) = (a.domain(),b.domain());
+            let u = [a0.max(b0),a1.min(b1)];
+            if !(u[0] < u[1]) || (u != [a0,a1] && u != [b0,b1]) { return false }
+            if (0..=4).any(|k| { let t = u[0]+(u[1]-u[0])*k as f64/4.; norm(sub(seen(a.point(t)),seen(b.point(t)))) > tol.length() }) { return false }
+            let close = |x: &[f64],y: &[f64]| x.len() == y.len() && x.iter().zip(y).all(|(p,q)| (p-q).abs() <= part::ROUNDED*(1.+p.abs()));
+            let (x,y) = (a.segment(u),b.segment(u));
+            close(&x.knots,&y.knots) && x.poles.len() == y.poles.len()
+                && x.poles.iter().zip(&y.poles).all(|(&p,&q)| norm(sub(seen(p),seen(q))) <= tol.length())
+        }
         _ => c == d,
     }
 }

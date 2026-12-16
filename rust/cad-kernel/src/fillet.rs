@@ -588,7 +588,7 @@ pub fn roll_varying_creased(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,creases: &[
         let section = |k: usize,f: usize,leaving: V| -> Result<Cut,KernelError> {
             ball_section(b,&m.uses,&m.sides_faces[k],f,v,ball(t)?,k,leaving,tol,&names)
         };
-        let (trim,faces) = end_at(b,&m.by,&m.sides_faces,&m.chain,v,normals,tol,&names,r_most,&section)?;
+        let (trim,faces) = end_at(b,&m.by,&m.sides_faces,&m.chain,v,normals,tol,&names,r_most,m.concave,&section)?;
         stops.push(Stop {trim,t,faces});
     }
     let trims: Vec<Trim> = stops.iter().map(|s| s.trim.clone()).collect();
@@ -728,6 +728,33 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     // its domain, its continuation's (`Surface::Offset`), as the ball's centre runs on it
     let toward = |k: usize,c: V| scale(unit([oa,ob][k].gradient(c)),-sides[k]);
     let seed = onto.project(guess);
+    // **where a run ends, what cuts it off there** (`end_at`), and the ball's centre over the
+    // vertex, `r` from each face
+    let mut trims: Vec<(Trim,Vec<usize>,V)> = Vec::new();
+    for &v in &stops {
+        let p = b.vertices()[v as usize].p;
+        let m = [0,1].map(|k| scale(toward(k,p),-1.));
+        let c = onto.project(over(p,m));
+        // a tangent chain's seam: the ball over the vertex, where its contact with the side going on
+        // must stand on the seam too, or no one section joins this run to the next
+        let section = |k: usize,f: usize,leaving: V| -> Result<Cut,KernelError> {
+            ball_section(b,&uses,&sides_faces[k],f,v,(c,[toward(0,c),toward(1,c)],r),k,leaving,tol,&names())
+        };
+        let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,concave,&section)?;
+        trims.push((trim,faces,c));
+    }
+    // **how far past an end the ball rolls before its section is cut off whole**: its section, `r`
+    // and its corner's reach about the centre, past the nearest cut — farther the more nearly the
+    // cut lies along the run, `1 / sin` of the angle between them, a crease the end face leaves
+    // the run at by a few degrees carrying it on dozens of radii (held to 128)
+    let beyond = trims.iter().map(|(trim,_,c)| {
+        let along = unit(cross(toward(0,*c),toward(1,*c)));
+        trim.cuts.iter().map(|cut| {
+            let n = match cut { Cut::Plane {keep,..} | Cut::Section {keep,..} => *keep,
+                Cut::Solid {surface,..} => unit(surface.gradient(trim.o)) };
+            4.*r/dot(along,n).abs().max(1./32.)
+        }).fold(f64::INFINITY,f64::min)
+    }).filter(|x| x.is_finite()).fold(0.,f64::max);
     let spine = match super::ssi::intersect(oa,ob,tol) {
         super::ssi::Ssi::Curves(cs) => cs,
         super::ssi::Ssi::Same => return Err(KernelError::failed(format!("{} lie on one surface",names()))),
@@ -739,7 +766,7 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
             let ((lo,hi),grow) = if [oa,ob].iter().any(|s| matches!(s,Surface::Offset(..))) {
                 let mut bx = super::geom::EMPTY;
                 for &e in &chain { if let EdgeCurve::Curve(c) = &b.edges()[e].curve { super::geom::widen(&mut bx,c.bounds(b.edges()[e].t)); } }
-                (bx,r+2.*distance(guess,p0))
+                (bx,(r+2.*distance(guess,p0)).max(beyond))
             } else { let (lo,hi) = b.bounds(); ((lo,hi),4.*r+norm(sub(hi,lo))) };
             super::ssi::trace(oa,ob,&[seed],lo.map(|x| x-grow),hi.map(|x| x+grow),tol)?
         }
@@ -763,21 +790,7 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
     })?;
     // **a run that ends**: at each end the faces there besides the two lie in one plane, which cuts
     // the fillet off; the ball rolls on past it and the piece is trimmed there
-    let mut ends: Vec<Stop> = Vec::new();
-    for &v in &stops {
-        let p = b.vertices()[v as usize].p;
-        let m = [0,1].map(|k| scale(toward(k,p),-1.));
-        // a tangent chain's seam: the ball over the vertex, where its contact with the side going on
-        // must stand on the seam too, or no one section joins this run to the next
-        let section = |k: usize,f: usize,leaving: V| -> Result<Cut,KernelError> {
-            let c = onto.project(over(p,m));
-            ball_section(b,&uses,&sides_faces[k],f,v,(c,[toward(0,c),toward(1,c)],r),k,leaving,tol,&names())
-        };
-        let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,&section)?;
-        // the ball's centre over the vertex, `r` from each face
-        let t = spine.inverse(onto.project(over(p,m)));
-        ends.push(Stop {trim,t,faces});
-    }
+    let mut ends: Vec<Stop> = trims.into_iter().map(|(trim,faces,c)| Stop {trim,t:spine.inverse(c),faces}).collect();
     // each strip's surface, its seam turned away from the loop
     let loop_pts: Vec<V> = chain.iter().flat_map(|&e| { let ed = &b.edges()[e];
         (0..16).map(move |k| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*k as f64/16.,b.vertices())) }).collect();
@@ -844,8 +857,10 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
         if !(lo <= at_seed && at_seed <= hi) {
             return Err(KernelError::failed(format!("the run of {} does not lie between its ends",names())));
         }
+        // (a curve that ends holds its point at its end: the ball rolls no farther on it)
         let (floor,ceiling) = match &spine {
             Curve::Traced(c) if !c.closed => (0.,c.pts.len() as f64-1.),
+            Curve::BSpline(c) if !c.periodic => { let [a,z] = c.domain(); (a,z) }
             _ => (f64::NEG_INFINITY,f64::INFINITY),
         };
         let length = spine.period().unwrap_or(ceiling-floor);
@@ -1139,7 +1154,7 @@ fn dome(b: &Brep,m: &Meeting,k: usize,centre: V,ring: Frame,foot: V,r: f64,tol: 
                     it and `{}` goes on from it at once: no stretch of its dome is cut off there yet",b.faces()[f].name,
                     b.faces()[g].name)));
             }
-            let cuts = at.iter().map(|&g| cut_by(b,g,pv,leaving,names)).collect::<Result<Vec<Cut>,KernelError>>()?;
+            let cuts = at.iter().map(|&g| cut_by(b,g,pv,leaving,*concave,r,tol,names)).collect::<Result<Vec<Cut>,KernelError>>()?;
             cut.push(CutEnd {pv,stop:Stop {trim:Trim {vertex:v,o:pv,cuts},t:0.,faces:at}});
             continue;
         }
@@ -2077,7 +2092,15 @@ fn holds_ball_by(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_faces: &[Vec<u
         Cut::Section {o,reach,..} => c.kept(p) < -tol && distance(p,*o) <= *reach,
         _ => false,
     });
-    let far = |p: V| cut_away(p) || stations.iter().all(|&(c,d)| distance(c,p) > d+gap+tol);
+    // (and past an end's cut, where the ball rolled on only for the cut to take its section off
+    // whole — dozens of radii past a face the run meets at a shallow crease: what lies beyond the
+    // cut by the stations carried past it is cut off with them)
+    let cuts: Vec<&Cut> = ends.iter().flat_map(|s| &s.trim.cuts).filter(|c| !matches!(c,Cut::Section {..})).collect();
+    let carried_off = |p: V| {
+        let nearest = stations.iter().map(|&(c,_)| c).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p)));
+        nearest.is_some_and(|c| cuts.iter().any(|cut| cut.kept(c) < -tol && cut.kept(p) < -tol))
+    };
+    let far = |p: V| cut_away(p) || carried_off(p) || stations.iter().all(|&(c,d)| distance(c,p) > d+gap+tol);
     for k in 0..2 {
         let o = 1-k;
         let contact = |u: f64| { let (c,e) = frame_at(u); add(c,scale(e[k],radius(u))) };
@@ -2415,7 +2438,7 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
             seam_aligned(b,&uses,&sides_faces[k],f,v,legs_at(e,keep)[k],tol,&names)?;
             Ok(Cut::Section {o:e,keep,reach})
         };
-        let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names,legs[0].max(legs[1]),&section)?;
+        let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names,legs[0].max(legs[1]),concave,&section)?;
         ends.push(Stop {trim,t:edge.inverse(q),faces});
     }
     let winding = [0,1].map(|k| ends.is_empty() && winds(&strips[k],&loop_pts));
@@ -2601,12 +2624,13 @@ fn coaxial(surfaces: &[Surface;2],tol: f64) -> Option<(V,V)> {
 
 /// Where a run of `b`'s edges `chain` between the faces `sides_faces` ends, at its vertex `v`: the
 /// other faces there, each cutting the run off (`Trim`: a plane, or a cylinder's, a cone's or a
-/// sphere's solid, kept on the side the run lies on) — or, where it goes on smoothly from face `k`
+/// sphere's solid, kept on the side the run lies on; for any other face, where the run is not
+/// `concave`, the plane past it, `past_face`) — or, where it goes on smoothly from face `k`
 /// (`m[k]` the way from face `k` toward the region there), what `section(k, face, leaving)` cuts
 /// it at — or the run is refused, naming why.
 #[allow(clippy::too_many_arguments)]
 fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize],v: u32,m: [V;2],tol: f64,
-    names: &str,size: f64,section: &dyn Fn(usize,usize,V) -> Result<Cut,KernelError>) -> Result<(Trim,Vec<usize>),KernelError> {
+    names: &str,size: f64,concave: bool,section: &dyn Fn(usize,usize,V) -> Result<Cut,KernelError>) -> Result<(Trim,Vec<usize>),KernelError> {
     let names = || names.to_string();
     let p = b.vertices()[v as usize].p;
     let sides: Vec<usize> = sides_faces.iter().flatten().copied().collect();
@@ -2637,7 +2661,7 @@ fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize
             if !cuts.iter().any(|c| c.same(&cut,tol)) { cuts.push(cut); }
             continue;
         }
-        let cut = cut_by(b,f,p,leaving,&names())?;
+        let cut = cut_by(b,f,p,leaving,concave,size,tol,&names())?;
         if !cuts.iter().any(|k| k.same(&cut,tol)) { cuts.push(cut); }
     }
     // **an end of several faces** (#994, `beyond_end`): past an end face shorter than the section,
@@ -2659,8 +2683,11 @@ fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize
 
 /// What face `f` of `b`, through `p`, cuts a run off by where the run leaves `p` along `leaving`:
 /// its plane's half-space, or the solid its curved surface bounds (the surfaces `cuts_off` lists),
-/// the run kept on its side — or the run is refused, naming why (`names` the run's two faces).
-fn cut_by(b: &Brep,f: usize,p: V,leaving: V,names: &str) -> Result<Cut,KernelError> {
+/// the run kept on its side — or, for a face no closed form bounds, where the run is convex
+/// (`concave` false), the plane past it (`past_face`) — or the run is refused, naming why (`names`
+/// the run's two faces).
+#[allow(clippy::too_many_arguments)]
+fn cut_by(b: &Brep,f: usize,p: V,leaving: V,concave: bool,reach: f64,tol: f64,names: &str) -> Result<Cut,KernelError> {
     let face = &b.faces()[f];
     let s = dot(leaving,unit(face.surface.gradient(p)));
     if s.abs() < MIN_TURN.dsin() {
@@ -2669,9 +2696,35 @@ fn cut_by(b: &Brep,f: usize,p: V,leaving: V,names: &str) -> Result<Cut,KernelErr
     Ok(match face.surface {
         Surface::Plane(fr) => Cut::Plane {o:p,keep:if dot(leaving,fr.z) > 0. { fr.z } else { scale(fr.z,-1.) }},
         _ if cuts_off(&face.surface) => Cut::Solid {surface:face.surface.clone(),inside:s < 0.},
+        _ if !concave => past_face(&face.surface,p,leaving,reach,tol),
         _ => return Err(KernelError::failed(format!("the fillet of {names} runs out onto `{}` ({}), which cuts nothing off yet",face.name,
             face.surface.kind()))),
     })
+}
+
+/// **The plane past a face no closed form bounds** (#1154 item 1), where a convex run ends on it at
+/// `p`: square to the face's normal there, moved off the run (`leaving` the way into it) until the
+/// face's surface within `3 reach` of `p` lies on the run's side, and a tenth of `reach` further.
+/// A convex run's piece is taken away, and only what of it lies in the body counts: carried on
+/// past the face into what lies beyond it, nothing of the body, and cut off there, the Boolean
+/// that takes it away cuts it off at the face itself, exactly. (A concave run's piece is added, so
+/// it may not run past the face, and is refused.)
+fn past_face(s: &Surface,p: V,leaving: V,reach: f64,tol: f64) -> Cut {
+    let n = unit(s.gradient(p));
+    let keep = if dot(leaving,n) > 0. { n } else { scale(n,-1.) };
+    // two ways square to the normal, and the surface's points over a disc of them about `p`
+    let a = unit(cross(keep,if keep[0].abs() < 0.9 { [1.,0.,0.] } else { [0.,1.,0.] }));
+    let c = cross(keep,a);
+    let mut behind: f64 = 0.;
+    for i in 1..=8 {
+        for j in 0..24 {
+            let (w,t) = (3.*reach*i as f64/8.,std::f64::consts::TAU*j as f64/24.);
+            let x = add(p,add(scale(a,w*t.cos()),scale(c,w*t.sin())));
+            let q = s.point(s.inverse(x));
+            if distance(q,x) <= 3.*reach { behind = behind.max(-dot(sub(q,p),keep)); }
+        }
+    }
+    Cut::Plane {o:sub(p,scale(keep,behind+0.1*reach+tol)),keep}
 }
 
 /// **Whether a face beyond a run's end face cuts the run off** (#994): a face reached from the end
@@ -2767,9 +2820,10 @@ pub fn one_surface(b: &Brep,f: usize,g: usize,tol: f64) -> bool {
 /// `goes_on` reads at a run's end, and `dome` the face going on from its side `k` by.
 fn tangent(n: V,m: V) -> bool { 1.-dot(n,m).abs() <= 1e-9 }
 
-/// Whether a face on `s` beyond a run's end face cuts the run off (`faces_on`): a plane's
-/// half-space, or a cylinder's, a cone's or a sphere's solid (an affine image's too); a sheet's
-/// or any other surface read by no closed form cuts nothing there yet.
+/// Whether a face on `s` cuts a run off by a solid it bounds (`faces_on`): a plane's half-space, or
+/// a cylinder's, a cone's or a sphere's solid (an affine image's too). A sheet or any other
+/// surface read by no closed form bounds none: a convex run ending on it is cut off by the plane
+/// past it (`past_face`), and a concave run is refused.
 fn cuts_off(s: &Surface) -> bool {
     matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Affine(..))
 }
@@ -3366,6 +3420,18 @@ fn reframed(s: &Surface,pts: &[V]) -> Surface {
 /// domain more; any other surface as it is, and a sheet reaching no farther than its domain, or
 /// rational, which is not carried on.
 fn carried_on(s: &Surface,pts: &[V]) -> Surface {
+    // (a spline swept along a line run on along its tangents, as the extrusion reads it past its
+    // ends, `BSpline::run_on`: as far as the farthest point reached stands off the curve's ends)
+    let ended = match s { Surface::Extrusion(f,c) => match &**c {
+        Curve::BSpline(b) if !b.periodic && b.weights.is_none() => Some((f,b)),_ => None },_ => None };
+    if let Some((f,b)) = ended {
+        let [lo,hi] = b.domain();
+        if pts.iter().all(|&p| { let u = s.inverse(p)[0]; u >= lo && u <= hi }) { return s.clone() }
+        let ends = [b.point(lo),b.point(hi)];
+        let reach = pts.iter().map(|&p| { let q = f.local(p); let q = f.at([q[0],q[1],0.]); distance(q,ends[0]).min(distance(q,ends[1])) })
+            .fold(0.,f64::max);
+        return Surface::Extrusion(*f,Arc::new(Curve::BSpline(Arc::new(b.run_on(1.05*reach)))))
+    }
     let Surface::BSpline(f,n) = s else { return s.clone() };
     let uvs: Vec<[f64;2]> = pts.iter().map(|&p| s.continued_inverse(p)).collect();
     let mut net: Option<Net> = None;

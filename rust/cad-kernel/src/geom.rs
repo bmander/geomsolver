@@ -1061,7 +1061,7 @@ impl Surface {
         let (su,cu) = u.dsin_cos();
         match self {
             Surface::Extrusion(f,c) => {
-                let (x,d) = c.d1(u);
+                let (x,d) = run_on(c,u);
                 return (add(x,scale(f.z,v)),d,f.z)
             }
             Surface::Revolution(f,c) => {
@@ -1184,8 +1184,18 @@ impl Surface {
         let [x,y,z] = self.frame().local(p);
         match self {
             Surface::Extrusion(f,c) => {
-                let t = foot(f.at([x,y,0.]),0)?;
-                Some([t,dot(sub(p,c.point(t)),f.z)])
+                // (a foot held at a spline's end carried on along its tangent, `run_on`)
+                let q = f.at([x,y,0.]);
+                let mut t = foot(q,0)?;
+                if let Some(([a,z],_)) = ends_of(c) {
+                    let end = if t <= a { a } else if t >= z { z } else { f64::NAN };
+                    if end.is_finite() {
+                        let (x,d) = c.d1(end);
+                        let s = dot(sub(q,x),d)/dot(d,d);
+                        if (end == a && s < 0.) || (end == z && s > 0.) { t = end+s; }
+                    }
+                }
+                Some([t,dot(sub(p,run_on(c,t).0),f.z)])
             }
             Surface::Revolution(f,_) => {
                 let u = if x == 0. && y == 0. { 0. } else { wrap(y.datan2(x)) };
@@ -1416,6 +1426,8 @@ impl Surface {
     fn swept_net(&self) -> Option<super::nurbs::Net> {
         let (Surface::Extrusion(f,_),Some(b)) = (self,self.swept_spline()) else { return None };
         let reach = diagonal(hull(b.poles.iter().copied())).max(f64::MIN_POSITIVE);
+        // (a spline that ends run on along its tangents, as the extrusion is, `run_on`)
+        let b = b.run_on(reach);
         let net = super::nurbs::Net::of(b.degree,1,b.knots.clone(),vec![-reach,-reach,reach,reach],b.poles.iter().map(|&p| vec![add(p,scale(f.z,-reach)),add(p,scale(f.z,reach))]).collect(),b.weights.as_ref().map(|w| w.iter().map(|&w| vec![w,w]).collect()));
         net.check().ok().map(|_| net)
     }
@@ -2303,6 +2315,25 @@ impl Curve {
 /// lies within that. Differences across a joint read the two sides' mean — or, across a crease,
 /// its jump over two millionths — and the rate of a foot a millionth past a quadratic net's knot
 /// was read 0.92 where the feet run at 0.99 (`step_read::a_foot_just_past_a_joint_runs_at_its_own_rate`).
+/// A spline's domain and itself, where it ends (not read round, not rational): what an extrusion
+/// runs on past along its tangents (`run_on`).
+fn ends_of(c: &Curve) -> Option<([f64;2],&super::nurbs::BSpline)> {
+    match c { Curve::BSpline(b) if !b.periodic && b.weights.is_none() => Some((b.domain(),b)),_ => None }
+}
+
+/// **A swept curve's point and rate at `t`, run on past a spline's ends along its tangent there**
+/// (`BSpline::run_on`): the extrusion of a spline that ends is the whole surface its tangent
+/// extension sweeps, as its signed distance (`swept_side`) reads it — so a ball carried past the
+/// face's end rolls on the same surface its pieces are written on.
+fn run_on(c: &Curve,t: f64) -> (V,V) {
+    if let Some(([a,z],_)) = ends_of(c) {
+        let end = if t < a { a } else if t > z { z } else { return c.d1(t) };
+        let (x,d) = c.d1(end);
+        return (add(x,scale(d,t-end)),d)
+    }
+    c.d1(t)
+}
+
 pub(crate) fn second(surface: &Surface,uv: Uv) -> (V,V,V) {
     if let Surface::BSpline(_,n) = surface { let [_,_,_,suu,suv,svv] = n.d2(uv[0],uv[1]); return (suu,suv,svv) }
     let at = |k: usize,s: f64| { let mut q = uv; q[k] += s; let (_,a,b) = surface.d1(q); (a,b) };

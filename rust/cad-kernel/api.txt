@@ -241,6 +241,7 @@ fn cad_kernel::BSpline::of(degree: usize, knots: Vec<f64>, poles: Vec<V>, weight
 fn cad_kernel::BSpline::point(&self, t: f64) -> V
 fn cad_kernel::BSpline::rational(degree: usize, knots: Vec<f64>, poles: Vec<V>, weights: Vec<f64>) -> Result<BSpline, KernelError>
 fn cad_kernel::BSpline::reversed(&self) -> BSpline
+fn cad_kernel::BSpline::run_on(&self, reach: f64) -> BSpline
 fn cad_kernel::BSpline::segment(&self, [a, b]: [f64; 2]) -> BSpline
 fn cad_kernel::BSpline::unrolled(&self, [a, b]: [f64; 2]) -> BSpline
 fn cad_kernel::BSpline::width(&self) -> f64

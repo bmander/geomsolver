@@ -8,6 +8,22 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A convex round that ends on a face no closed form bounds (a spline
+  wall, a sheet) is cut off past it: the run is carried on by the
+  face's own continuation until its section is past the face, and the
+  Boolean cuts it at the face. A concave one is still refused by name.
+
+- A round that ends at a shallow crease (a wall going on out of its
+  line by a few degrees) is carried on past the vertex as far as its
+  section takes to clear the wall, up to 128 radii; a run that cannot
+  clear it within its spine is refused, never searched for ever.
+
+- A spline swept along a line runs on past its curve's ends along its
+  tangents: its point, its parameters and its offset sheet there, as
+  its signed distance always did. `BSpline::run_on` writes a spline so
+  continued, and one so continued is the same surface as the one it
+  came from. A rim on an open spline wall with plane ends now rounds.
+
 ## [0.39.1] - 2026-12-15
 
 - Sweep dispatch can now admit a polyhedral tool under a general

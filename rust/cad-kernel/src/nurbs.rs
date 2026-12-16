@@ -207,6 +207,30 @@ impl BSpline {
     }
     /// Where the curve is defined.
     pub fn domain(&self) -> [f64;2] { [self.knots[self.degree],self.knots[self.poles.len()]] }
+    /// **The curve run on past each end along its tangent there, `reach` long**: a straight span
+    /// each way, its parameter running on at the end's own rate, joined to the curve where it
+    /// ends (a knot of the degree's multiplicity, its point and rate matched) — so its
+    /// continuation past the new ends (`Net::d2_continued`, a sheet swept from it) is that line
+    /// too. The curve itself is unchanged over its own domain. A curve read round
+    /// (`periodic`), a rational one, or one whose rate vanishes at an end, is given back as it is.
+    pub fn run_on(&self,reach: f64) -> BSpline {
+        use crate::util::space::{add,norm,scale};
+        let p = self.degree;
+        let [a,z] = self.domain();
+        let ([x0,d0,_],[x1,d1,_]) = (self.ders(a,1),self.ders(z,1));
+        let (s0,s1) = (norm(d0),norm(d1));
+        if self.periodic || self.weights.is_some() || p == 0 || !(s0 > 0. && s1 > 0. && reach > 0.) { return self.clone() }
+        let (l0,l1) = (reach/s0,reach/s1);
+        let mut knots = vec![a-l0;p+1];
+        knots.extend(std::iter::repeat_n(a,p));
+        knots.extend_from_slice(&self.knots[p+1..self.poles.len()]);
+        knots.extend(std::iter::repeat_n(z,p));
+        knots.extend(std::iter::repeat_n(z+l1,p+1));
+        let mut poles: Vec<V> = (0..p).map(|k| add(x0,scale(d0,-l0*(p-k) as f64/p as f64))).collect();
+        poles.extend_from_slice(&self.poles);
+        poles.extend((1..=p).map(|k| add(x1,scale(d1,l1*k as f64/p as f64))));
+        BSpline::of(p,knots,poles,None,false)
+    }
     /// The same curve with the knot `t` put in once (`insert`, Boehm): one more pole, so a change of
     /// the poles at either end reaches no farther in than the span `t` bounds. Unchanged where `t`
     /// is not strictly inside the domain.

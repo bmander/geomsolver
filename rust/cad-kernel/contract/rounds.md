@@ -277,6 +277,51 @@ in the section of the ball over the seam, `roll`'s `Cut::Section`, its contact w
 on held to the seam (`seam_aligned`), so the next piece — a ball of the seam's radius standing still
 in a corner as tight as it — takes on from there.
 
+## A convex run that ends on a face no closed form bounds is cut off past it, and the Boolean cuts it at the face
+
+**Gate:** `run_ends::a_rim_rounded_to_a_spline_wall_is_its_closed_form`,
+`run_ends::a_rim_rounded_to_a_sheet_is_its_closed_form`,
+`run_ends::an_inside_edge_ending_on_a_spline_wall_is_refused`.
+
+**A run that ends on a face whose surface bounds no solid in closed form** (#1154 item 1): a spline
+extrusion, a sheet, an offset. A plane's half-space or a cylinder's, a cone's or a sphere's solid
+cuts a run off exactly (`cut_by`). Such a face has neither, so where the run is convex its piece is
+cut off by **the plane past the face** (`past_face`). That plane is square to the face's normal at
+the run's vertex. It is moved off the run until the face's surface within three times the ball's
+radius of the vertex lies on the run's side, and then a tenth of the radius further.
+
+A convex run's piece is taken away from the body, and only what of it lies in the body counts. So
+the piece is carried on past the face, into what lies beyond it, which holds nothing of the body,
+and the Boolean that takes the piece away cuts it off at the face itself, exactly. The gates check
+this against closed forms: a slab's top front rim rounded to a spline wall in plan that leans out of
+square and bends back, and to a bicubic sheet bent both ways, each the corner the round's section
+leaves integrated up to the wall, to 1e-9.
+
+A concave run's piece is added, so it may not run past the face, and is still refused ("cuts
+nothing off yet"), as an L's inside edge ending on the same wall is.
+
+## A run ending at a shallow crease is carried on until its section clears the face, and never further than its spine
+
+**Gate:** `shallow_ends::a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does`,
+`shallow_ends::a_curved_rim_ending_at_a_shallow_crease_is_rounded`.
+
+**A run that ends where the face cutting it off goes on nearly in the run's line** (#1154 item 3):
+a wall going on out of a rim's wall by a few degrees. The ball rolls on past the vertex until its
+whole section (its centre, its arc and the corner across it) lies past the cut. That takes about
+`1 / sin θ` of the section's reach, `θ` the angle between the run and the cut: some twenty radii
+at three degrees. So the cuts are read before the spine, and a spine traced round the run (on a
+sheet's offset) is traced that far past each end, `4 r / sin θ`, held to 128 radii. A spine that
+ends (a trace, a spline) holds its point at its end, so the ball rolls no farther than the spine
+runs. A run whose section has not cleared the cut there is refused by name ("cannot roll on past
+where … cut it off"), never stepped for ever. Whatever the faces' bands meet beyond a cut, by the
+stations carried past it, is cut off with them and is no edge to the ball (`holds_ball_by`).
+
+The gates round a slab's top rims where its front wall, a spline swept along `z`, ends and a plane
+wall goes on out of its line by 90, 10 and 3 degrees. Each rim is cut off where the other wall meets
+it. With the spline straight, each round takes off what the same slab with a plane front takes, to
+1e-7. With the spline bowed, the round takes off the straight wall's and the corner's section
+`(1 − π/4) r²` along the length the bow adds, to 1e-5.
+
 ## A radius whose rate jumps breaks the canal at each crease
 
 **Gate:** `varying_rounds::a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms`,
