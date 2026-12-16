@@ -446,7 +446,9 @@ fn polygon(l: &[Step]) -> Vec<P> {
     }).collect()
 }
 pub(crate) fn signed_area(p: &[P]) -> f64 { (0..p.len()).map(|i| cross(p[i],p[(i+1)%p.len()])).sum::<f64>()/2. }
-fn winding(poly: &[P],q: P) -> bool {
+/// Whether `q` lies inside the polygon `poly`, by the even-odd count of its sides a ray from it
+/// crosses.
+pub(crate) fn winding(poly: &[P],q: P) -> bool {
     let mut inside = false;
     for i in 0..poly.len() {
         let (a,b) = (poly[i],poly[(i+1)%poly.len()]);

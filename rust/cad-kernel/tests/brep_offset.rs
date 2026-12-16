@@ -981,30 +981,21 @@ fn a_hollow_is_the_solid_less_its_wall() {
 #[test]
 fn an_elliptic_cylinder_shrunk_past_its_curvature_is_trimmed_where_its_offset_crosses_itself() {
     use cad_kernel::geom::Curve;
-    let (a,b,d,h) = (5.,3.,2.5,10.);
-    let ts = ((((d*a/b) as f64).powi(2)-b*b)/(a*a-b*b)).sqrt().asin();
-    let (mut area,mut length) = (0.,0.);
-    let n = 20000;
-    for k in 0..=n {
-        let t = ts+(PI-2.*ts)*k as f64/n as f64;
+    use crate::brep::{ellipse_spline,simpson};
+    let (a,b,d,h): (f64,f64,f64,f64) = (5.,3.,2.5,10.);
+    let ts = (((d*a/b).powi(2)-b*b)/(a*a-b*b)).sqrt().asin();
+    // the offset at `t`, its rate `w`, its curvature `κ`, and `c'` itself
+    let at = |t: f64| {
         let (s,c) = t.sin_cos();
         let w = (a*a*s*s+b*b*c*c).sqrt();
-        let (x,y) = (a*c-d*b*c/w,b*s-d*a*s/w);
-        let stretch = 1.-d*a*b/(w*w*w);
-        let simpson = if k == 0 || k == n { 1. } else if k%2 == 1 { 4. } else { 2. };
-        area += simpson*stretch*(x*b*c+y*a*s)/2.;
-        length += simpson*(w-d*a*b/(w*w));
-    }
-    let step = (PI-2.*ts)/n as f64/3.;
-    let (area,length) = (2.*area*step,2.*length*step);
+        ([a*c-d*b*c/w,b*s-d*a*s/w],w,a*b/(w*w*w),[-a*s,b*c])
+    };
+    let area = 2.*simpson(ts,PI-ts,20000,|t| { let (p,_,k,dc) = at(t); (1.-d*k)*(p[0]*dc[1]-p[1]*dc[0])/2. });
+    let length = 2.*simpson(ts,PI-ts,20000,|t| { let (_,w,k,_) = at(t); (1.-d*k)*w });
     let (v,s) = (area*(h-2.*d),2.*area+length*(h-2.*d));
-    let exact = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Exact(Curve::Ellipse(Frame::WORLD,a,b))]],names:Vec::new()};
-    let at = |x: f64,y: f64| [a*x,b*y,0.];
-    let poles = vec![at(1.,0.),at(1.,1.),at(0.,1.),at(-1.,1.),at(-1.,0.),at(-1.,-1.),at(0.,-1.),at(1.,-1.),at(1.,0.)];
-    let knots = vec![0.,0.,0.,0.25,0.25,0.5,0.5,0.75,0.75,1.,1.,1.];
-    let w = FRAC_1_SQRT_2;
-    let rim = BSpline::rational(2,knots,poles,vec![1.,w,1.,w,1.,w,1.,w,1.]).unwrap();
-    let spline = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(Arc::new(rim))]],names:Vec::new()};
+    let section = |edge: ProfileEdge| Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![edge]],names:Vec::new()};
+    let exact = section(ProfileEdge::Exact(Curve::Ellipse(Frame::WORLD,a,b)));
+    let spline = section(ProfileEdge::Spline(Arc::new(ellipse_spline(a,b))));
     for (what,section) in [("exact",exact),("spline",spline)] {
         let shrunk = shrunk(&prism(&section,0.,h).unwrap(),d,Join::Round).unwrap();
         shrunk.check(1e-7).unwrap();

@@ -161,7 +161,7 @@ it would fold, past the curve's least radius of curvature
 **Gate:** `brep_offset::an_elliptic_cylinder_shrunk_past_its_curvature_is_trimmed_where_its_offset_crosses_itself`.
 
 **Where an extrusion's sweep folds, a distance set's piece is the rectangles swept either side of the
-fold and the prism of a fan between** (`offset::trimmed_sweep`; brep-bench's
+fold and the prism of a fan between** (`offset::trimmed`, `offset::fan`; brep-bench's
 offset/elliptic-cylinder-shrunk-past-its-curvature).  Past the curve's radius of curvature the
 rectangle's far side, the curve's offset, runs out to a cusp, back across itself and out to another in
 a swallowtail; but a point within `d` of the face stands off its nearest point along the normal by no
