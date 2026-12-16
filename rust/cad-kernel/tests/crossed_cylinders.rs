@@ -67,12 +67,44 @@ fn rods_crossing_at_30_at_radii_nearly_equal() { for dr in DR { held(dr,30.,0.) 
 
 /// Axes passing a hair apart, the radii further apart than that: the lesser still goes right
 /// through the other, two loops. (Of one radius, the axes' gap opens one neck and closes the other
-/// into a turn: one loop, traced as before, and refused — see `contract/intersection.md`.)
+/// into a turn: one loop — `rods_of_one_radius_passing_a_hair_apart` below for the bench's rods, and
+/// see `contract/intersection.md` for the rest.)
 #[test]
 fn rods_passing_a_hair_apart() {
     for e in [1e-7,1e-6,1e-4] {
         for deg in [90.,60.,30.] {
             for dr in [1e-2,-1e-2,1e-3,-1e-3] { held(dr,deg,e) }
+        }
+    }
+}
+
+/// **Two rods of one radius crossed square, their axes a hair apart, are combined** (brep-bench's
+/// `tangent/equal-cylinders-crossing-a-hair-apart`, from brep-conformance's
+/// `equal-cylinders-just-missing`): rods of radius 3.5 and length 14, along x and along y, the
+/// second's axis lifted `e`. Their walls meet in one loop through the ellipses' two necks, at well
+/// under a degree beside them (0.64° at `e = 2e-4`), so the march along `∇a × ∇b` is refused there
+/// as shallow and the loop is marched in both surfaces' parameters (`meeting::parametric`). Its
+/// cubic is refined while each round still halves its worst stray from the meeting: held to three
+/// rounds, the loop, 54 long and met at under a degree, stood 1.2e-8 off where its fit asks a
+/// quarter of the tolerance, its polyline asked more points than it allows, and the meeting was
+/// refused ("a cylinder and a cylinder meet at 0.64° … nearly touching"). Every Boolean either way
+/// round is closed and holds the closed form (`rods_shared`: each rod reaches past the other's
+/// side, so what they share is the infinite rods').
+#[test]
+fn rods_of_one_radius_passing_a_hair_apart() {
+    let (r,half) = (3.5,7.);
+    for e in [2e-4,1e-3] {
+        let a = rod([0.;3],[1.,0.,0.],r,half);
+        let b = rod([0.,0.,e],[0.,1.,0.],r,half);
+        let (va,common) = (PI*r*r*2.*half,rods_shared(r,r,PI/2.,e));
+        let what = format!("rods of radius {r}, {e:e} apart");
+        for (x,y) in [(&a,&b),(&b,&a)] {
+            for (op,want) in [(Op::Union,2.*va-common),(Op::Cut,va-common),(Op::Common,common)] {
+                let out = combined(x,y,op,0.).unwrap_or_else(|m| panic!("{what}, {op:?}: {m}"));
+                out.check(1e-8).unwrap_or_else(|m| panic!("{what}, {op:?}: {m}"));
+                let v = volume(&out);
+                assert!((v-want).abs() <= 1e-9*common,"{what}, {op:?}: {v} against {want} ({:.1e})",(v-want)/common);
+            }
         }
     }
 }

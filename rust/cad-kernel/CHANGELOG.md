@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A Boolean of two solids whose faces stand parallel a few tolerances apart
+  reads them as one surface, as it already lays their edges as one: a block
+  united with a copy of itself whose faces each stand 10⁻⁸ to 10⁻⁵ off its own
+  is built, where it was refused ("faces … coincide along it").
+
+- Two rods of one radius crossed square with their axes a hair apart are
+  combined: the loop their walls meet in, marched in both surfaces'
+  parameters past a shallow refusal, is fitted by a cubic refined while it
+  converges, and a closed spline's foot near its end is read from both ends
+  whatever its slopes there. Each was refused as "nearly touching".
+
 - `sweeps::sweep` now selects an analytical B-rep automatically for
   convex polyhedra, sharp or uniformly rounded, under two relative
   rotations when a clearance bound excludes competing contacts.
