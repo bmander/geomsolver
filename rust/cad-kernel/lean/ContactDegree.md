@@ -143,3 +143,17 @@ time difference, constrains both source visits to their common coedge
 and solves both normal-speed equations. A join still requires matching
 directions and the same source pair on both sides. The identity does
 not prove exposure through an unresolved interval.
+
+For two tangent visits to a single smooth face, both roots of a
+local implicit defining function have multiplicity at least two.
+Assuming a smooth bounded remaining factor, `doubleVisitJet` expands
+the product at the first time. The quadratic and cubic coefficients
+then vanish at coalescence. This is an algebraic identity. Regularity
+of the factor and existence of a limiting event are separate assumptions.
+
+The Rust corrector solves contact, the material derivative of contact
+and its next derivative. It uses analytical values for the first two
+conditions and centred differences with Richardson extrapolation for
+the third. It requires a nonsingular Newton system, agreement at two
+step sizes, a time bracket, membership in the source face and approach
+along the incoming trace. These numerical checks are local.

@@ -610,11 +610,16 @@ impl Envelope<'_> {
 }
 
 impl Envelope<'_> {
+    /// For a self-contact of a moving face use the coalescing
+    /// double-root equations below.
     /// The two inverse images of a self-intersection of X(u,t) can
     /// coalesce at a pinch point. Solve X_u × X_t = 0 in body space.
     /// The normal has three components but just two independent
     /// equations. Require both pivots and both approaching branches.
     pub fn pinch(&self, s: Seam, reach: f64) -> Option<Junction> {
+        if let Face(i) = s.sides[0].generator {
+            return self.face_pinch(s, i, reach);
+        }
         let [a, b] = s.sides;
         let Edge(i) = a.generator else { return None };
         if s.kind != SeamKind::Crossing
@@ -676,5 +681,136 @@ impl Envelope<'_> {
             t -= dot(cross(du, n), pivot) / dot(pivot, pivot);
         }
         None
+    }
+}
+
+impl Envelope<'_> {
+    // At the end of a regular double contact on a single smooth
+    // sheet the two double roots in trajectory time merge. Solve
+    // g = Dg = D²g = 0, where D transports an inverse visit at fixed
+    // world position. Use the analytical contact and fold for the
+    // first two rows. Check stability of the last row at two scales.
+    fn face_pinch(&self, s: Seam, i: usize, reach: f64) -> Option<Junction> {
+        let [a, b] = s.sides;
+        if s.kind != SeamKind::Crossing
+            || a.generator != b.generator
+            || i >= self.domains.len()
+            || !(reach > 0. && reach.is_finite())
+            || dot(a.normal, b.normal) < 0.98
+        {
+            return None;
+        }
+        let span = self.span[1] - self.span[0];
+        let dt = (a.args[2] - b.args[2]).abs();
+        if dt == 0. || dt > 0.01 * span {
+            return None;
+        }
+        let mid = scale(add(a.args, b.args), 0.5);
+        let eval = |q: V| {
+            if !(self.span[0]..=self.span[1]).contains(&q[2]) {
+                return None;
+            }
+            let (p, u, v, w, d) = self.contact(i, q, self.path.at(q[2]).ok()?)?;
+            let n = cross(u, v);
+            let area = norm(n);
+            if !(area > 1e-10 * norm(u) * norm(v)) {
+                return None;
+            }
+            let dir = [
+                -dot(cross(w, v), n) / (area * area),
+                -dot(cross(u, w), n) / (area * area),
+                1.,
+            ];
+            Some((
+                dot(w, n) / area,
+                dot(d, dir) / area,
+                dir,
+                [norm(u), norm(v), norm(w).max(self.size / span)],
+                p,
+            ))
+        };
+        let solve = |mut x: V, factor: f64| -> Option<V> {
+            for _ in 0..14 {
+                let (_, _, _, lengths, _) = eval(x)?;
+                let h = factor * self.size;
+                let residual = |q: V| -> Option<V> {
+                    let (g, fold, dir, _, _) = eval(q)?;
+                    let step = h / lengths[2];
+                    let diff = |r| -> Option<f64> {
+                        Some(
+                            (eval(add(q, scale(dir, r)))?.1 - eval(sub(q, scale(dir, r)))?.1)
+                                / (2. * r),
+                        )
+                    };
+                    // Differentiating the area factor adds only a
+                    // multiple of the fold row at the simultaneous root.
+                    let rate = (4. * diff(step * 0.5)? - diff(step)?) / 3.;
+                    Some([g, fold, rate])
+                };
+                let f = residual(x)?;
+                let mut jac = [[0.; 3]; 3];
+                for k in 0..3 {
+                    let mut dq = [0.; 3];
+                    dq[k] = h / lengths[k];
+                    let col = scale(sub(residual(add(x, dq))?, residual(sub(x, dq))?), 0.5 / h);
+                    for l in 0..3 {
+                        jac[l][k] = col[l]
+                    }
+                }
+                let [l, m, n] = jac;
+                let det = dot(l, cross(m, n));
+                if !(det.abs() > 1e-9 * norm(l) * norm(m) * norm(n)) {
+                    return None;
+                }
+                let delta = scale(
+                    add(
+                        add(scale(cross(m, n), f[0]), scale(cross(n, l), f[1])),
+                        scale(cross(l, m), f[2]),
+                    ),
+                    1. / det,
+                );
+                if !delta.iter().all(|v| v.is_finite()) {
+                    return None;
+                }
+                for k in 0..3 {
+                    x[k] -= delta[k] / lengths[k]
+                }
+                if (x[2] - mid[2]).abs() > dt * 0.5 {
+                    return None;
+                }
+                if norm(delta) < crate::geom::tolerance(self.size) * 0.05 {
+                    return Some(x);
+                }
+            }
+            None
+        };
+        // Cancellation limits very short steps on tightly spaced
+        // spline knots. Accept only agreement at adjacent scales.
+        let tol = crate::geom::tolerance(self.size);
+        let (x, p) = [4e-6, 2e-6, 1e-6].into_iter().find_map(|factor| {
+            let first = solve(mid, factor)?;
+            let x = solve(first, factor * 0.5)?;
+            let (g, _, _, lengths, p) = eval(x)?;
+            let stable: V = std::array::from_fn(|k| (x[k] - first[k]) * lengths[k]);
+            (norm(stable) <= tol && g.abs() * span <= tol).then_some((x, p))
+        })?;
+        if !self.domains[i].contains(self.tool, i, [x[0], x[1]]) {
+            return None;
+        }
+        let point = self.path.at(x[2]).ok()?.point(p);
+        let dist = norm(sub(point, s.point));
+        if dist > reach || dot(sub(point, s.point), s.tangent).abs() < 0.98 * dist {
+            return None;
+        }
+        Some(Junction {
+            point,
+            sectors: vec![Hit {
+                point,
+                args: x,
+                distance: 0.,
+                ..a
+            }],
+            gap: 0.,
+        })
     }
 }

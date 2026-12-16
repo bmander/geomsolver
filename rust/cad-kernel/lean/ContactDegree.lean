@@ -204,3 +204,18 @@ theorem simultaneousContact (l r w : P R)
   simp only [vel,Prod.mk.injEq]
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- Expand two double factors in a local defining function about the
+-- first visit. d is the separation of the visit times. The quadratic
+-- and cubic coefficients vanish together as d tends to zero for a
+-- bounded smooth residual factor with bounded first derivative.
+theorem doubleVisitJet (h d a b c : R) :
+    h^2 * (h+d)^2 * (a+b*h+c*h^2) =
+    (d^2*a)*h^2 + (2*d*a+d^2*b)*h^3 +
+      h^4 * (a+(2*d+h)*b+(h+d)^2*c) := by
+  grind
+end ContactDegree

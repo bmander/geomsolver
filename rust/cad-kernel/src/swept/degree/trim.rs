@@ -28,92 +28,128 @@ impl<'a> Domain<'a> {
             hi: [f64::NEG_INFINITY; 2],
             arcs: Vec::new(),
         };
-        for c in b.faces()[i].loops.iter().flatten() {
-            let e = b.edge(c.edge);
-            let mut breaks = vec![e.t[0]];
-            if let EdgeCurve::Curve(curve) = &e.curve {
-                breaks.extend(curve.breaks(e.t));
-            }
-            breaks.push(e.t[1]);
-            let mut t = e.t[0];
-            let surface = &b.faces()[i].surface;
-            let eval = |t| {
-                c.pcurve
-                    .at_and_derivative_from(t, e, surface, b.vertices(), None)
-            };
-            let (mut p, mut dp) = eval(t);
-            for w in breaks.windows(2) {
-                let n = if matches!(c.pcurve, crate::topo::Pcurve::Line { .. }) {
-                    1
-                } else {
-                    16
-                };
-                for k in 1..=n {
-                    let v = w[0] + (w[1] - w[0]) * k as f64 / n as f64;
-                    let (q, dq) = eval(v);
-                    // A coordinate can attain its maximum arbitrarily
-                    // close to an end, with the midpoint still between
-                    // the two endpoint values. Isolate sign changes of
-                    // each derivative before using endpoint bounds.
-                    let mut cuts = [v; 2];
-                    for axis in 0..2 {
-                        let a = dp[axis];
-                        let z = dq[axis];
-                        if a * z < 0.
-                            && (v - t) * (a.abs() + z.abs()) > 1e-13 * (1. + q[axis].abs())
-                        {
-                            let (mut l, mut r) = (t, v);
-                            for _ in 0..44 {
-                                let m = (l + r) * 0.5;
-                                if m == l || m == r {
-                                    break;
-                                }
-                                let slope = c.pcurve.derivative(m, e, surface, b.vertices())[axis];
-                                if (slope > 0.) == (a > 0.) {
-                                    l = m
-                                } else {
-                                    r = m
-                                }
-                            }
-                            cuts[axis] = (l + r) * 0.5;
-                        }
-                    }
-                    cuts.sort_by(f64::total_cmp);
-                    for u in cuts {
-                        if u > t && u < v {
-                            let x = at(b, i, c, u);
-                            d.split(
-                                b,
-                                i,
-                                Piece {
-                                    side: c,
-                                    span: [t, u],
-                                    ends: [p, x],
-                                },
-                                0,
-                            );
-                            t = u;
-                            p = x;
-                        }
-                    }
-                    d.split(
-                        b,
-                        i,
-                        Piece {
-                            side: c,
-                            span: [t, v],
-                            ends: [p, q],
-                        },
-                        0,
-                    );
-                    t = v;
-                    p = q;
-                    dp = dq;
+        for wire in &b.faces()[i].loops {
+            let mut endpoints = Vec::new();
+            for c in wire {
+                let first = d.arcs.len();
+                let e = b.edge(c.edge);
+                let mut breaks = vec![e.t[0]];
+                if let EdgeCurve::Curve(curve) = &e.curve {
+                    breaks.extend(curve.breaks(e.t));
                 }
+                breaks.push(e.t[1]);
+                let mut t = e.t[0];
+                let surface = &b.faces()[i].surface;
+                let eval = |t| {
+                    c.pcurve
+                        .at_and_derivative_from(t, e, surface, b.vertices(), None)
+                };
+                let (mut p, mut dp) = eval(t);
+                for w in breaks.windows(2) {
+                    let n = if matches!(c.pcurve, crate::topo::Pcurve::Line { .. }) {
+                        1
+                    } else {
+                        16
+                    };
+                    for k in 1..=n {
+                        let v = if k == n {
+                            w[1]
+                        } else {
+                            w[0] + (w[1] - w[0]) * k as f64 / n as f64
+                        };
+                        let (q, dq) = eval(v);
+                        // A coordinate can attain its maximum arbitrarily
+                        // close to an end, with the midpoint still between
+                        // the two endpoint values. Isolate sign changes of
+                        // each derivative before using endpoint bounds.
+                        let mut cuts = [v; 2];
+                        for axis in 0..2 {
+                            let a = dp[axis];
+                            let z = dq[axis];
+                            if a * z < 0.
+                                && (v - t) * (a.abs() + z.abs()) > 1e-13 * (1. + q[axis].abs())
+                            {
+                                let (mut l, mut r) = (t, v);
+                                for _ in 0..44 {
+                                    let m = (l + r) * 0.5;
+                                    if m == l || m == r {
+                                        break;
+                                    }
+                                    let slope =
+                                        c.pcurve.derivative(m, e, surface, b.vertices())[axis];
+                                    if (slope > 0.) == (a > 0.) {
+                                        l = m
+                                    } else {
+                                        r = m
+                                    }
+                                }
+                                cuts[axis] = (l + r) * 0.5;
+                            }
+                        }
+                        cuts.sort_by(f64::total_cmp);
+                        for u in cuts {
+                            if u > t && u < v {
+                                let x = at(b, i, c, u);
+                                d.split(
+                                    b,
+                                    i,
+                                    Piece {
+                                        side: c,
+                                        span: [t, u],
+                                        ends: [p, x],
+                                    },
+                                    0,
+                                );
+                                t = u;
+                                p = x;
+                            }
+                        }
+                        d.split(
+                            b,
+                            i,
+                            Piece {
+                                side: c,
+                                span: [t, v],
+                                ends: [p, q],
+                            },
+                            0,
+                        );
+                        t = v;
+                        p = q;
+                        dp = dq;
+                    }
+                }
+                let mut pair = [(first, 0), (d.arcs.len() - 1, 1)];
+                if c.reversed {
+                    pair.swap(0, 1);
+                }
+                endpoints.push(pair);
             }
+            d.close_roundoff(&endpoints);
         }
         d
     }
+
+    // A ray crossing a shared ordinate must see the very same
+    // vertex from both sides. Even sin(2π) and sin(0) can otherwise
+    // differ enough to classify the centre of a disk as exterior.
+    // Reconcile roundoff only between consecutive coedges, preserving
+    // the two distinct parameter values across a periodic cut.
+    fn close_roundoff(&mut self, endpoints: &[[(usize, usize); 2]]) {
+        for (j, pair) in endpoints.iter().enumerate() {
+            let (i, a) = pair[1];
+            let (k, b) = endpoints[(j + 1) % endpoints.len()][0];
+            let p = self.arcs[i].ends[a];
+            let q = self.arcs[k].ends[b];
+            if (0..2).all(|axis| {
+                let scale = self.lo[axis].abs().max(self.hi[axis].abs());
+                (p[axis] - q[axis]).abs() <= 128. * f64::EPSILON * scale
+            }) {
+                self.arcs[i].ends[a] = q;
+            }
+        }
+    }
+
     fn split(&mut self, b: &Brep, i: usize, p: Piece<'a>, depth: usize) {
         let [l, r] = p.span;
         let [a, z] = p.ends;

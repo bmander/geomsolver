@@ -768,3 +768,55 @@ fn crossing_contacts_exchange_times_on_the_common_edge() {
         .junction(&[at(0.001), reversed(at(0.002))], 0.01)
         .is_none());
 }
+
+#[test]
+fn double_contact_of_a_tumbling_plane() {
+    use cad_kernel::swept::degree;
+    let (s, c) = 0.5_f64.sin_cos();
+    let n = [-s, 0., c];
+    let tool = build::prism(&build::disc([0.; 3], n, 2.), 0., 1.).unwrap();
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        [0.25, -1. / 12., -1. / 12., 0.25].map(|v| [-s * v, c * v, 0.]),
+        [0., 1., 1.],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+    let (i, f) = tool
+        .faces()
+        .iter()
+        .enumerate()
+        .find(|(_, f)| f.surface.kind() == "plane" && norm(f.surface.frame().o) < 1e-10)
+        .unwrap();
+    // In coordinates rotated back by half a radian about z, the
+    // normal is (sin h cos h, sin² h, cos h) and origin (0,h²,0).
+    // Requiring double contact at ±h determines y and z. They tend
+    // to zero as the two stationary plane visits coalesce.
+    let h = 0.004_f64;
+    let (u, v) = h.sin_cos();
+    let d = 2. * h * u * u / (2. * u * v + u * u * u / v);
+    let y = h * h + d;
+    let point = [-s * y, c * y, -d * u * u / v];
+    let sides = [0.5 - h, 0.5 + h].map(|t| {
+        let m = path.at(t).unwrap();
+        let [a, b, z] = f.surface.frame().local(m.inverse().point(point));
+        assert!(z.abs() < 1e-12);
+        degree::Hit {
+            generator: Generator::Face(i),
+            point,
+            normal: m.vector(n),
+            distance: 0.,
+            args: [a, b, t],
+        }
+    });
+    let seam = degree::Seam {
+        kind: degree::SeamKind::Crossing,
+        point,
+        tangent: [-s, c, 0.],
+        sides,
+    };
+    let j = env.pinch(seam, 0.001).unwrap();
+    assert!(norm(j.point) < 1e-9);
+    assert!((j.sectors[0].args[2] - 0.5).abs() < 1e-9);
+    assert!(env.pinch(seam, 1e-6).is_none());
+}
