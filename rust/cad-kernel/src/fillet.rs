@@ -482,7 +482,7 @@ const TURNED: f64 = 5.*std::f64::consts::PI/180.;
 /// stretch its own ball's. The spine and the contacts are the runs' joined where the ball touches
 /// all three faces. Any other run is `roll_across`'s.
 fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
-    let first = roll_across(b,at,r,tol,&[])?;
+    let first = roll_part(b,at,r,tol,&[],false,true)?;
     if first.trims.is_empty() { return Ok(first) }
     let m = meeting(b,at,tol)?;
     // each run: what it rolled and its two sides, by their faces
@@ -527,7 +527,7 @@ fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
         if runs[i].0.trims.iter().any(|t| t.vertex == v && t.cuts.iter().any(|c| matches!(c,Cut::Section {..}))) { continue }
         let Some((q,_)) = next_at(&runs[i],v,&seen) else { continue };
         let n = meeting(b,q,tol)?;
-        let rolled = roll_across(b,q,r,tol,&[])?;
+        let rolled = roll_part(b,q,r,tol,&[],false,true)?;
         if rolled.chain.iter().any(|e| seen.contains(e)) { continue }
         seen.extend(rolled.chain.iter().copied());
         for t in &rolled.trims { if t.vertex != v { ends.push((runs.len(),t.vertex,front)); } }
@@ -644,7 +644,7 @@ fn joined_runs(runs: &[(Rolled,[Vec<usize>;2])],order: &[usize],r: f64,b: &Brep,
 /// `wedge` (each a point and a normal, the wedge what stands on every normal's side): the stretch
 /// of the run a piece beyond that seam's normal surface takes, cut away from this one (#422).
 pub(crate) fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Result<Rolled,KernelError> {
-    roll_part(b,at,r,tol,wedge,false)
+    roll_part(b,at,r,tol,wedge,false,false)
 }
 
 /// **What a standing ball rounds beside the run it stands over** (#962): where the ball between
@@ -654,7 +654,7 @@ pub(crate) fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Res
 /// to this run's edge at `vertex`, which the run's own region holds (its crease runs on to there).
 /// `Err` where the ball does not stand still, or its section there passes the vertex.
 pub(crate) fn roll_beside(b: &Brep,at: V,r: f64,tol: f64) -> Result<Brep,KernelError> {
-    Ok(roll_part(b,at,r,tol,&[],true)?.piece)
+    Ok(roll_part(b,at,r,tol,&[],true,false)?.piece)
 }
 
 /// **A ball whose radius varies along the edge** (brep-bench's `fillet/variable-radius-*`): the
@@ -836,7 +836,7 @@ pub fn joined(pieces: &[Brep],tol: f64) -> Result<Brep,KernelError> {
 pub(crate) fn join_bar(size: f64,tol: f64) -> f64 { (2e-7*size).max(8.*tol) }
 
 /// `roll_across`, or (`beside`) `roll_beside`'s part.
-fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Result<Rolled,KernelError> {
+fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whole: bool) -> Result<Rolled,KernelError> {
     let m = meeting(b,at,tol)?;
     flat_enough(&m,r,tol)?;
     // the ball's centre is where the faces' offsets by its radius meet: along a curve, or — where
@@ -866,9 +866,16 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool) -> Res
             m.names)))
     }
     // **the ball rolled on across a seam** (#1065's item 2): where a contact crosses a seam it goes
-    // on across in another section than the crease's vertex, the run is the whole smooth crease
+    // on across in another section than the crease's vertex, the run is the whole smooth crease;
+    // one cut off by a face or closing round a loop (#1154 item 2) for `roll` alone (`whole`), and
+    // where `roll_on` refuses it, the run's own construction as before
     if wedge.is_empty() {
-        if let Some(crease) = smooth::carried(b,&m,r,tol) { return smooth::roll_on(b,&m,crease,r,tol) }
+        if let Some(crease) = smooth::carried(b,&m,r,tol) {
+            if !crease.whole() { return smooth::roll_on(b,&m,crease,r,tol) }
+            if whole {
+                if let Ok(rolled) = smooth::roll_on(b,&m,crease,r,tol) { return Ok(rolled) }
+            }
+        }
     }
     let onto = super::geom::Traced::new(oa,ob,Vec::new(),false);
     // **about one axis the round is turned**: between surfaces turned about one axis with straight

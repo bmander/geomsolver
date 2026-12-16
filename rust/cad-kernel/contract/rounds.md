@@ -277,6 +277,33 @@ in the section of the ball over the seam, `roll`'s `Cut::Section`, its contact w
 on held to the seam (`seam_aligned`), so the next piece — a ball of the seam's radius standing still
 in a corner as tight as it — takes on from there.
 
+## A smooth crease cut off by a face at an end, or closing round a loop, is one canal rolled across its seams
+
+**Gate:** `rolled_on_seams::a_rim_rolled_on_across_leaning_corners_and_cut_off_by_a_plane_is_steiners`,
+`rolled_on_seams::a_pocket_floor_rolled_on_across_leaning_corners_and_cut_off_by_a_plane_is_steiners`,
+`rolled_on_seams::a_rim_rolled_on_across_leaning_corners_round_a_loop_is_steiners`,
+`rolled_on_seams::a_pocket_floor_rolled_on_across_leaning_corners_round_a_loop_is_steiners`; in the
+solver's suite `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`.
+
+**A run whose ball's contact crosses a tangent seam in another section than the crease's vertex is
+rolled along the whole smooth crease as one canal** (`fillet::smooth`, #1065's item 2), its strips
+cut by each seam from the crease's vertex to where the contact crosses it. The crease ends where its
+two sides turn tangent to one another (the canal closes on a point there); **or where a face meets
+it at an angle** (#1154 item 2a): the ball rolls on past that vertex as far as `roll` carries a run
+on (`4 r` over the sine the cut meets the run at), the canal is capped in its section there, the
+crease carried on to the cap along the two faces' meeting, and the piece cut off by what `end_at`
+says cuts the run off, a plane's half-space or a curved face's solid (`trimmed`), its trims the
+run's; **or it closes round a loop** (#1154 item 2b): the ball rolls from the middle of the loop's
+least edge round to there, the canal seamed in that section and a side of one face a ring between
+the crease and the contact. Either way every run of the crease rolls the one canal from the same
+end. These two are `roll`'s alone (`Crease::whole`): the lowering's runs (`roll_across`) and
+`rolls_on` leave such a crease to each run's own construction, as before, and so does `roll` where
+`roll_on` refuses it (a face's offset closing onto a curve). A face cutting the crease off where a
+side goes on tangent too is refused. The gate is a block slanted along an axis leaning 10°, its walls going on into corners
+whose axes lean: its top rim round, from either run, and its half's from its mirror plane back to
+it, as a rim and as a pocket's floor, each to Steiner's formula for its opening (1e-8 round, 1e-7
+cut off; refused before, its contact crossing the seams 0.52 off the vertices' sections).
+
 ## A convex run that ends on a face no closed form bounds is cut off past it, and the Boolean cuts it at the face
 
 **Gate:** `run_ends::a_rim_rounded_to_a_spline_wall_is_its_closed_form`,

@@ -55,6 +55,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   edge there. Opening such a band (shrunk, then grown) is not built
   yet.
 
+- A round whose ball goes on across tangent seams (its contact crossing
+  them away from the crease's vertices: walls going on into corners
+  whose axes lean) is rolled along the whole crease where a face cuts
+  the crease off at an end, and where the crease closes round a loop:
+  one canal, cut off past the face as `roll` cuts a run off, or closed
+  on itself (by `roll`; the lowering's runs not yet).
+
 ## [0.39.1] - 2026-12-15
 
 - Sweep dispatch can now admit a polyhedral tool under a general
