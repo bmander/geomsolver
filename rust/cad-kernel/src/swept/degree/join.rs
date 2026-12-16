@@ -82,11 +82,25 @@ impl Envelope<'_> {
     pub(super) fn restrict_contact(
         &self,
         i: usize,
+        u: f64,
+        t: f64,
+        j: usize,
+        other: Option<usize>,
+        through: V,
+    ) -> Result<Option<Seam>, KernelError> {
+        self.coedge_contact(i, u, t, j, other, Some(through))
+    }
+
+    // Without a spatial section, keep u fixed and solve for time.
+    // This chart can pass through a stationary contact time.
+    pub(super) fn coedge_contact(
+        &self,
+        i: usize,
         mut u: f64,
         mut t: f64,
         j: usize,
         other: Option<usize>,
-        through: V,
+        through: Option<V>,
     ) -> Result<Option<Seam>, KernelError> {
         let Some(&id) = self.edges.get(i) else {
             return Ok(None);
@@ -123,9 +137,10 @@ impl Envelope<'_> {
                 return Ok(None);
             };
             let d = *axis.get_or_insert(tangent);
-            let h = dot(sub(x, through), d);
-            let hu = dot(xu, d);
-            let ht = dot(xt, d);
+            let (h, hu, ht) = match through {
+                Some(q) => (dot(sub(x, q), d), dot(xu, d), dot(xt, d)),
+                None => (0., 1., 0.),
+            };
             let det = hu * gt - ht * gu;
             if !det.is_finite() || det == 0. {
                 return Ok(None);
@@ -331,5 +346,49 @@ impl Envelope<'_> {
             return Some(k + 1 - drop);
         }
         None
+    }
+}
+
+#[test]
+fn trace_at_constant_contact_time() {
+    let tool = crate::build::block([-1.; 3], [1.; 3]).unwrap();
+    // The top face translates by (0,t,-(t-1/2)^2). Its contact
+    // covers an entire source edge at exactly one time.
+    let z = [-0.25, 1. / 12., 1. / 12., -0.25];
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        std::array::from_fn(|i| [0., i as f64 / 3., z[i]]),
+        [0.; 3],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 8).unwrap();
+    let id = tool
+        .edge_ids()
+        .find(|&i| {
+            tool.edge(i)
+                .v
+                .iter()
+                .all(|&v| tool.vertex(v).p[1..] == [1., 1.])
+        })
+        .unwrap();
+    let face = tool
+        .edge_uses(id)
+        .iter()
+        .find(|s| tool.face(s.face).surface.frame().z[2].abs() > 0.99)
+        .unwrap()
+        .face;
+    let e = tool.edge(id);
+    for t in [0.2, 0.7] {
+        for a in [0.01, 0.25, 0.5, 0.75, 0.99] {
+            let u = e.t[0] + a * (e.t[1] - e.t[0]);
+            let s = env
+                .coedge_contact(id.index(), u, t, face.index(), None, None)
+                .unwrap()
+                .unwrap();
+            let expected = path.at(0.5).unwrap().point(e.point(u, tool.vertices()));
+            assert!((s.sides[0].args[2] - 0.5).abs() < 1e-10);
+            assert!(norm(sub(s.point, expected)) < 1e-9);
+            assert!(s.tangent[0].abs() > 0.999999);
+        }
     }
 }

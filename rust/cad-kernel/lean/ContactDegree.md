@@ -443,3 +443,16 @@ contact, solve the two normal-speed equations on the common edge chart.
 Check that the split paths still bracket this event. These checks use
 the local normal identity above. They do not prove that every global
 intersection was found.
+
+## Contact time can turn before the fold
+
+For a cut that runs from a third sheet to an edge-face fold, fix the
+source edge parameter s instead of time. In trimCorrection take
+hs = 1, ht = h = 0. This gives determinant gt, ds = 0 and time
+correction g / gt. At a stationary contact time gs vanishes and gt
+can stay regular. The image direction is gt times the carried edge
+derivative minus gs times the velocity. The implementation requires
+a regular pivot, validates exposed interior samples, subdivides when
+the chord disagrees with the tangent, and checks both endpoints
+against independent junction solves. A singular chart or ambiguous
+connection leaves the ends open.

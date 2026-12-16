@@ -104,7 +104,7 @@ impl Envelope<'_> {
         };
         let t = f.args[2];
         let p = self.path.at(t).ok()?.inverse().point(f.point);
-        let (u, d) = boundary::nearest(self.tool.edge(self.edges[i]), p)?;
+        let (u, d) = boundary::nearest(self.tool.edge(*self.edges.get(i)?), p)?;
         if d > reach {
             return None;
         }
@@ -223,5 +223,160 @@ impl Envelope<'_> {
         }
         result.push(b);
         Some((result, mid.point))
+    }
+}
+
+impl Envelope<'_> {
+    // A face-edge intersection ends on their tangent join at a fold
+    // of the face contact. At the opposite end a third sheet cuts
+    // through both. Solve the two endpoints independently before
+    // following the restricted contact equation on the source coedge.
+    pub(super) fn fold_contacts(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        mut net: Network,
+        reach: f64,
+    ) -> Network {
+        let free = (0..paths.len() * 2)
+            .flat_map(|i| [EndUse::at(i, 0), EndUse::at(i, 1)])
+            .filter(|u| {
+                net.ends[u.arc][u.last as usize].is_none()
+                    && paths[u.arc][0].kind == SeamKind::Crossing
+            })
+            .collect::<Vec<_>>();
+        for &tip in &free {
+            let loose = |u: EndUse| net.ends[u.arc][u.last as usize].is_none();
+            if !loose(tip) {
+                continue;
+            }
+            let x = end_seam(paths, tip);
+            let [edge, face] = x.sides;
+            let [Generator::Edge(i), Generator::Face(j)] = x.sides.map(|s| s.generator) else {
+                continue;
+            };
+            let Some(&id) = self.edges.get(i) else {
+                continue;
+            };
+            if !self.tool.edge_uses(id).iter().any(|c| c.face.index() == j) {
+                continue;
+            }
+            let tangent = Seam {
+                kind: SeamKind::Tangent,
+                sides: [face, edge],
+                ..x
+            };
+            let Some(fold) = self.junction(&[x, tangent], reach) else {
+                continue;
+            };
+            let shift = sub(fold.point, x.point);
+            let sign = if tip.last { 1. } else { -1. };
+            if sign * dot(shift, x.tangent) < 0.98 * norm(shift) {
+                continue;
+            }
+            let mut choices = Vec::new();
+            for &first in &free {
+                if !loose(first) || first.arc == tip.arc {
+                    continue;
+                }
+                let f = end_seam(paths, first);
+                if f.sides[0].generator != face.generator
+                    || norm(sub(f.point, fold.point)) > 0.03 * self.size
+                {
+                    continue;
+                }
+                for &second in &free {
+                    if !loose(second) || second.arc == tip.arc || second.arc == first.arc {
+                        continue;
+                    }
+                    let e = end_seam(paths, second);
+                    if e.sides.map(|h| h.generator) != [f.sides[1].generator, edge.generator]
+                        || norm(sub(e.point, f.point)) > reach
+                    {
+                        continue;
+                    }
+                    let a = Seam {
+                        kind: SeamKind::Tangent,
+                        sides: [e.sides[1], f.sides[0]],
+                        ..e
+                    };
+                    let Some(joint) = self.junction(&[a, f, e], reach) else {
+                        continue;
+                    };
+                    if let Some(path) = self.fold_link(i, j, &joint, &fold) {
+                        choices.push((first, second, joint, path));
+                    }
+                }
+            }
+            if choices.len() != 1 {
+                continue;
+            }
+            let (first, second, joint, path) = choices.pop().unwrap();
+            let id = paths.len();
+            let mut vertices = net.vertices.clone();
+            vertices.push((joint, vec![EndUse::at(2 * id, 0), first, second]));
+            vertices.push((fold, vec![tip, EndUse::at(2 * id + 1, 1)]));
+            paths.push(path);
+            if let Ok(next) = Network::assemble(paths, vertices) {
+                net = next
+            } else {
+                paths.pop();
+            }
+        }
+        net
+    }
+
+    fn fold_link(&self, i: usize, j: usize, start: &Junction, end: &Junction) -> Option<Vec<Seam>> {
+        let [u, _, mut t] = start.sectors[0].args;
+        let v = end.sectors[0].args[0];
+        let len = norm(sub(start.point, end.point));
+        let n = ((len / 0.035).ceil() as usize).clamp(16, 96);
+        let mut path: Vec<Seam> = vec![];
+        let mut fractions = (0..=n)
+            .rev()
+            .map(|k| k as f64 / n as f64)
+            .collect::<Vec<_>>();
+        let mut last = 0.;
+        while let Some(r) = fractions.pop() {
+            let q = u + (v - u) * r;
+            let mut s = self.coedge_contact(i, q, t, j, None, None).ok()??;
+            if r == 0. || r == 1. {
+                let a = if r == 0. { start } else { end };
+                if norm(sub(s.point, a.point)) > self.source_threshold() {
+                    return None;
+                }
+            } else if ![f64::INFINITY, self.tol * 500., self.tol * 50.]
+                .into_iter()
+                .any(|w| self.visible_join_in(s, w).ok().flatten().is_some())
+            {
+                return None;
+            }
+            let first = path.len() == 1;
+            if let Some(p) = path.last_mut() {
+                let delta = sub(s.point, p.point);
+                let d = normalised(delta)?;
+                if first {
+                    p.tangent = scale(p.tangent, dot(d, p.tangent).signum())
+                }
+                s.tangent = scale(s.tangent, dot(d, s.tangent).signum());
+                if norm(delta) > len * 4. / n as f64
+                    || dot(d, p.tangent) < 0.97
+                    || dot(d, s.tangent) < 0.97
+                {
+                    if r - last < 1e-5 {
+                        return None;
+                    }
+                    fractions.push(r);
+                    fractions.push((last + r) * 0.5);
+                    continue;
+                }
+            }
+            t = s.sides[0].args[2];
+            last = r;
+            path.push(s);
+            if path.len() > 256 {
+                return None;
+            }
+        }
+        Some(path)
     }
 }
