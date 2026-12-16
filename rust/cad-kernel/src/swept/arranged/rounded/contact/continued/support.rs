@@ -12,6 +12,7 @@ use crate::KernelError;
 enum Chart {
     Plane(usize, usize),
     Corner(usize),
+    Cone(Span),
     Station(usize, usize),
     Angle(usize),
     Saddle(usize, f64),
@@ -143,16 +144,107 @@ fn rotate<X: Num>(s: Screw, t: X, x: [X; 3]) -> [X; 3] {
             + (v[k].scaled(s.axis[j]) - v[j].scaled(s.axis[k])) * sn
     })
 }
-impl Graph<'_> {
-    pub(super) fn support(&self, k: Face) -> Option<Support> {
-        let law = self.law;
+impl hull::Hull {
+    // One orthonormal chart per feature. The frame origin lies on
+    // its inset support. Station is the free coordinate of a cylinder.
+    // Corner normals are written (1,s,w), solving w from tangency.
+    pub(super) fn poly_support(&self, mut law: Law, k: Face) -> Option<Support> {
+        let ids = &self.flags[k.0];
+        let flag = |j: usize| self.poly.flags[j];
+        let radius = law.r;
+        let size = norm(law.h);
+        let mid = law.roll.iter().sum::<f64>() * 0.5;
+        let v = law.twist(mid);
+        let (frame, sign, h, chart, axis) = match self.poly.surfaces[k.0] {
+            Surface::Sphere(f, _) => {
+                let x = unit(sub(f.o, self.poly.center));
+                let w = v.velocity(f.o);
+                let z = sub(w, scale(x, dot(x, w)));
+                if norm(z) < 1e-10 {
+                    return None;
+                }
+                let frame = Frame::new(f.o, z, x);
+                let mut span = [f64::INFINITY, f64::NEG_INFINITY];
+                for &id in ids {
+                    let [a, b, _] = frame.dir_local(flag(id).n);
+                    if a <= 0. {
+                        return None;
+                    }
+                    span = [span[0].min(b / a), span[1].max(b / a)];
+                }
+                if span[0] >= span[1] {
+                    return None;
+                }
+                (frame, [1.; 3], [0.; 3], Chart::Cone(span), None)
+            }
+            Surface::Cylinder(f, _) => {
+                let mut lo = f64::INFINITY;
+                let mut hi = f64::NEG_INFINITY;
+                for &id in ids {
+                    let z = f.local(flag(id).c)[2];
+                    lo = lo.min(z);
+                    hi = hi.max(z);
+                }
+                let o = add(f.o, scale(f.z, (lo + hi) / 2.));
+                (
+                    Frame::new(o, f.z, scale(f.x, -1.)),
+                    [1., 1., 0.],
+                    [0., 0., (hi - lo) * 0.5],
+                    Chart::Station(2, 1),
+                    Some(2),
+                )
+            }
+            Surface::Plane(_) => {
+                let n = flag(ids[0]).n;
+                let slope = cross(n, v.omega);
+                if norm(slope) < 1e-12 {
+                    return None;
+                }
+                let o = scale(ids.iter().fold([0.; 3], |c, &id| add(c, flag(id).c)), 1. / ids.len() as f64);
+                let frame = Frame::new(o, n, slope);
+                let h = [0, 1, 2]
+                    .map(|i| ids.iter().map(|&id| frame.local(flag(id).c)[i].abs()).fold(0., f64::max));
+                (frame, [0., 0., 1.], [h[0], h[1], 0.], Chart::Plane(0, 1), Some(1))
+            }
+            _ => return None,
+        };
+        law.f = frame;
+        law.h = h;
+        let coefficients = super::super::events::coefficients(frame, law.screws, 0.);
+        let at = |q| coefficients(frame.at(q));
+        let mut q = h.map(|x| -x);
+        let base = at(q);
+        let slope = if matches!(chart, Chart::Plane(..)) {
+            let top = at([h[0], -h[1], 0.]);
+            scale(sub(top[2], base[2]), 0.5 / h[0])
+        } else {
+            [0.; 3]
+        };
+        if let Some(i) = axis {
+            q[i] = h[i];
+        }
+        let s = Support {
+            law,
+            sign,
+            chart,
+            rates: [base, at(q)],
+            slope,
+            time: law.roll,
+            placement: Rigid::identity(),
+            size: size + radius,
+        };
+        s.enclose(s.domain()).bounded().then_some(s)
+    }
+}
+impl Core {
+    pub(super) fn box_support(&self, law: Law, k: Face) -> Option<Support> {
         let sign = self.sign(k);
         let v = law.twist(0.);
         let center = v.v0;
         let dominant = (0..3).max_by(|&a, &b| center[a].abs().total_cmp(&center[b].abs()))?;
         let free: Vec<_> = (0..3).filter(|&i| sign[i] == 0.).collect();
         let mut key = (0..3).fold(0usize, |key, i| key + if sign[i] > 0. { 1 << i } else { 0 });
-        let at = super::super::events::rates(&self.env.core, law.screws, 0.);
+        let at = super::super::events::rates(self, law.screws, 0.);
         let mut time = law.roll;
         let (axis, chart) = match free[..] {
             [] => (None, Chart::Corner(dominant)),
@@ -186,7 +278,9 @@ impl Graph<'_> {
             [at[key]; 2]
         };
         let slope = if let Chart::Plane(a, _) = chart {
-            [0, 1, 2].map(|i| dot(sign, sub(at[key | (1 << a)].map(|v| v[i]), at[key].map(|v| v[i]))) / (2. * law.h[a]))
+            [0, 1, 2].map(|i| {
+                dot(sign, sub(at[key | (1 << a)].map(|v| v[i]), at[key].map(|v| v[i]))) / (2. * law.h[a])
+            })
         } else {
             [0.; 3]
         };
@@ -216,6 +310,7 @@ impl Support {
             Chart::Plane(_, i) | Chart::Station(i, _) => [station(i), t],
             Chart::Corner(i) | Chart::Angle(i) => [angle(i), t],
             Chart::Saddle(i, _) => [angle(i), station(i)],
+            Chart::Cone([l, h]) => [(q[1] / q[0] - l) / (h - l), t],
         }
     }
     fn at<X: Read>(&self, u: X, mut t: X) -> [X; 3] {
@@ -234,9 +329,7 @@ impl Support {
         }
         if let Chart::Saddle(i, branch) = self.chart {
             c[i] = station(i, t);
-            let [l, r] = self
-                .rates
-                .map(|m| [0, 1, 2].map(|j| product(n, constant3(m.map(|v| v[j])))));
+            let [l, r] = self.rates.map(|m| [0, 1, 2].map(|j| product(n, constant3(m.map(|v| v[j])))));
             let [a0, a1, a2] = [0, 1, 2].map(|j| l[j] + t * (r[j] - l[j]));
             let disc = a1 * a1 - (a0 * a2).scaled(4.);
             let half = a0.scaled(-2.) / (a1 + disc.sqrt().scaled(branch));
@@ -247,6 +340,10 @@ impl Support {
             let [l, r] = self.rates.map(|m| m.map(rate));
             let v = [0, 1, 2].map(|i| l[i] + (r[i] - l[i]) * u);
             match self.chart {
+                Chart::Cone([a, b]) => {
+                    n = [X::of(1.), X::of(a) + u.scaled(b - a), X::of(0.)];
+                    n[2] = -product(n, v) / v[2];
+                }
                 Chart::Corner(i) => n[i] = -product(n, v) / v[i],
                 Chart::Station(i, d) => {
                     let j = 3 - i - d;
@@ -268,7 +365,8 @@ impl Support {
         let length = product(n, n).sqrt();
         let y = [0, 1, 2].map(|i| c[i] + (n[i] / length).scaled(law.r));
         let f = law.f;
-        let x = [0, 1, 2].map(|i| X::of(f.o[i]) + y[0].scaled(f.x[i]) + y[1].scaled(f.y[i]) + y[2].scaled(f.z[i]));
+        let x = [0, 1, 2]
+            .map(|i| X::of(f.o[i]) + y[0].scaled(f.x[i]) + y[1].scaled(f.y[i]) + y[2].scaled(f.z[i]));
         let point = rotate(b, -t, rotate(a, t, x));
         [0, 1, 2].map(|i| X::of(self.placement.t[i]) + product(point, constant3(self.placement.r[i])))
     }
@@ -283,10 +381,7 @@ impl Support {
         let p = self.at(u, v);
         let span = [0, 1].map(|i| over[i][1] - over[i][0]);
         let axis = usize::from(span[1] > span[0] * (self.time[1] - self.time[0]));
-        if depth < 16
-            && p.iter()
-                .any(|x| x.bounds().is_none() || x.hi() - x.lo() > 2. * norm(self.law.h))
-        {
+        if depth < 16 && p.iter().any(|x| x.bounds().is_none() || x.hi() - x.lo() > 2. * norm(self.law.h)) {
             let [a, b] = over[axis];
             let m = (a + b) * 0.5;
             if a < m && m < b {
@@ -303,14 +398,12 @@ impl Support {
     fn range(&self, over: [Span; 2], depth: u32) -> Patch<2> {
         let [u, t] = over.map(|[a, b]| Iv::new(a, b));
         let q = self.at(S::var(0, u), S::var(1, t));
-        let mut p = Patch {
-            at: q.map(|x| x.value()),
-            d: [0, 1].map(|i| q.map(|x| x.d(i))),
-            proved: true,
-        };
+        let mut p = Patch { at: q.map(|x| x.value()), d: [0, 1].map(|i| q.map(|x| x.d(i))), proved: true };
         if !p.bounded() && depth < 10 {
             let mut bounds = over;
-            let i = usize::from((over[1][1] - over[1][0]) > (over[0][1] - over[0][0]) * (self.time[1] - self.time[0]));
+            let i = usize::from(
+                (over[1][1] - over[1][0]) > (over[0][1] - over[0][0]) * (self.time[1] - self.time[0]),
+            );
             let [l, h] = over[i];
             let m = (l + h) * 0.5;
             if l < m && m < h {
@@ -319,11 +412,7 @@ impl Support {
                 bounds[i] = [m, h];
                 let b = self.range(bounds, depth + 1);
                 let hull = |a: [Iv; 3], b: [Iv; 3]| [0, 1, 2].map(|k| a[k].hull(b[k]));
-                p = Patch {
-                    at: hull(a.at, b.at),
-                    d: [0, 1].map(|j| hull(a.d[j], b.d[j])),
-                    proved: true,
-                };
+                p = Patch { at: hull(a.at, b.at), d: [0, 1].map(|j| hull(a.d[j], b.d[j])), proved: true };
             }
         }
         p
@@ -338,7 +427,7 @@ impl SurfaceDefinition for Support {
         Some(super::super::native::contact_net(self, true, tol))
     }
     fn kind(&self) -> &'static str {
-        "rounded box contact"
+        "rounded polyhedron contact"
     }
     fn domain(&self) -> [Span; 2] {
         [[0., 1.], self.time]
@@ -418,10 +507,7 @@ impl SurfaceDefinition for Support {
         best
     }
     fn moved(&self, m: &Rigid) -> DefinedSurface {
-        DefinedSurface::new(Self {
-            placement: self.placement.then(m),
-            ..self.clone()
-        })
+        DefinedSurface::new(Self { placement: self.placement.then(m), ..self.clone() })
     }
     fn reflected(&self, _: &Frame, _: &Rigid) -> Result<(Surface, bool), KernelError> {
         Err(KernelError::refused("reflection of a rounded contact is unsupported"))

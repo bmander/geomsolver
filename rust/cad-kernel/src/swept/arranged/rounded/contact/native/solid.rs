@@ -8,6 +8,58 @@ use super::*;
 use crate::topo::{Coedge, EdgeCurve, EdgeId, Editor, Face, Pcurve, VertexId};
 use std::collections::BTreeMap;
 
+// A nearly tangential facet can fail the single-axis test even when
+// every competing pose is excluded. On a cone with one weak generator
+// u, the other generators either provide a strong outward direction
+// themselves or all move inward. In the latter case n lies within
+// asin(beta) of u. See RoundedTrim.coneWeight and tiltedSupport.
+fn cone_clear(tool: &Brep, bounds: &[(f64, f64, f64, bool)], acc: f64, spin: f64, r: f64) -> Option<()> {
+    // A facet speed is affine. Use its extrema over the whole facet
+    // for every cone containing that facet, including along an edge.
+    let mut facet = bounds.to_vec();
+    for f in tool.faces() {
+        if !matches!(f.surface, Surface::Plane(..)) {
+            continue;
+        }
+        let ids = || {
+            f.loops[0]
+                .iter()
+                .map(|e| tool[e.edge].v[usize::from(e.reversed)].index())
+        };
+        let mut range = (f64::INFINITY, 0_f64, f64::INFINITY, true);
+        for i in ids() {
+            let (l, h, g, strong) = bounds[i];
+            range = (range.0.min(l), range.1.max(h), range.2.min(g), range.3 && strong);
+        }
+        for i in ids() {
+            facet[i] = range;
+        }
+    }
+    for f in tool.faces() {
+        if !matches!(f.surface, Surface::Sphere(..)) {
+            continue;
+        }
+        let mut weak = None;
+        let mut inward = f64::INFINITY;
+        for e in &f.loops[0] {
+            let (l, h, g, strong) = facet[tool[e.edge].v[usize::from(e.reversed)].index()];
+            if strong {
+                inward = inward.min(l);
+            } else if weak.replace((h, g)).is_some() {
+                return None;
+            }
+        }
+        if let Some((out, g)) = weak {
+            let beta = out / inward;
+            let speed = g - spin * r * beta;
+            if !(beta < 1. && speed > 0. && speed * speed > 2. * r * acc * beta * beta * (1. + 1e-10)) {
+                return None;
+            }
+        }
+    }
+    Some(())
+}
+
 struct Strip {
     face: usize,
     neighbors: Pair,
@@ -64,48 +116,87 @@ impl<'a> Sweep<'a> {
             }
             tau = tau.min(2. * (extent + eps) / lower);
         }
-        // Inverse acceleration of the image of x, evaluated at its
-        // generating pose. For z=x-A, y=Ra z+A-B, differentiate
-        // Ra(-s) (Rb(s-t)y+B-A) twice in s and set s=t. In varying
-        // the generating time t, only Ra and y change.
-        let wa = scale(a.axis, a.ratio);
-        let wb = scale(b.axis, b.ratio);
-        let rot = a.at((l + h) * 0.5).ok()?;
-        let back = rot.inverse();
-        let acceleration = |x| {
-            let z = sub(x, a.origin);
-            let y = add(rot.vector(z), sub(a.origin, b.origin));
-            let v = cross(wb, y);
-            add(
-                cross(wa, cross(wa, z)),
-                sub(back.vector(cross(wb, v)), scale(cross(wa, back.vector(v)), 2.)),
-            )
-        };
-        // Pay for the generating time, the radius vector, and the
-        // cubic Taylor remainder. Only the last depends on tau.
-        let (sa, sb) = (a.ratio.abs(), b.ratio.abs());
-        let variation = sa * (2. * sa * sb + sb * sb) * (2. * reach + offset) * span / 2.;
-        let jerk = spin.powi(3) * (reach + offset) + sa.powi(3) * offset;
-        let error = variation + spin.powi(2) * solid.radius + jerk * tau / 3.;
-        let accel: Vec<_> = solid.flags.iter().map(|s| acceleration(s.c)).collect();
-        let acc = accel.iter().map(|&x| norm(x)).fold(0., f64::max) + error;
-        // Normal speed is affine on each facet. Require a single strict
-        // sign there over the whole roll. For an exposed normal in a
-        // corner or edge cone, at least one generating support moves
-        // outward in inverse time. Its projection pays the whole Taylor
-        // loss, independent of angles between supports (RoundedTrim).
-        let mut positive = Vec::with_capacity(solid.flags.len());
-        for (s, acceleration) in solid.flags.iter().zip(accel) {
-            let rate = dot(s.n, twist.velocity(s.c));
-            // A support direction need not be parallel to the offset
-            // normal. Pay for the rotation of the radius vector as well.
-            let projected = dot(s.n, acceleration).abs() + error;
-            let speed = rate.abs() - spin * solid.radius - change - projected * tau / 2.;
-            if !(speed > 0. && speed * speed > solid.radius * acc * (1. + 1e-10)) {
-                return None;
+        // Subdivide the generating time only. Every slab still
+        // compares against the entire competing time window.
+        let certify = |lo: f64, hi: f64| {
+            let mid = (lo + hi) * 0.5;
+            let twist = Twist::body(path.at(mid).ok()?);
+            let span = hi - lo;
+            let change = (a.ratio * b.ratio).abs() * (reach + offset) * span / 2.;
+            // Inverse acceleration of the image of x, evaluated at its
+            // generating pose. For z=x-A, y=Ra z+A-B, differentiate
+            // Ra(-s) (Rb(s-t)y+B-A) twice in s and set s=t. In varying
+            // the generating time t, only Ra and y change.
+            let wa = scale(a.axis, a.ratio);
+            let wb = scale(b.axis, b.ratio);
+            let rot = a.at(mid).ok()?;
+            let back = rot.inverse();
+            let acceleration = |x| {
+                let z = sub(x, a.origin);
+                let y = add(rot.vector(z), sub(a.origin, b.origin));
+                let v = cross(wb, y);
+                add(
+                    cross(wa, cross(wa, z)),
+                    sub(back.vector(cross(wb, v)), scale(cross(wa, back.vector(v)), 2.)),
+                )
+            };
+            // Pay for the generating time, the radius vector, and the
+            // cubic Taylor remainder. Only the last depends on tau.
+            let (sa, sb) = (a.ratio.abs(), b.ratio.abs());
+            let variation = sa * (2. * sa * sb + sb * sb) * (2. * reach + offset) * span / 2.;
+            let jerk = spin.powi(3) * (reach + offset) + sa.powi(3) * offset;
+            let error = variation + spin.powi(2) * solid.radius + jerk * tau / 3.;
+            let accel: Vec<_> = solid.flags.iter().map(|s| acceleration(s.c)).collect();
+            let acc = accel.iter().map(|&x| norm(x)).fold(0., f64::max) + error;
+            // Normal speed is affine on each facet. Require a single strict
+            // sign there over the whole roll. For an exposed normal in a
+            // corner or edge cone, at least one generating support moves
+            // outward in inverse time. Its projection pays the whole Taylor
+            // loss, independent of angles between supports (RoundedTrim).
+            let mut positive = Vec::with_capacity(solid.flags.len());
+            let mut bounds = Vec::with_capacity(solid.flags.len());
+            let rate_at = coefficients(Frame::WORLD, [a, b], mid);
+            let theta = sa * span * 0.5;
+            let mut weak = false;
+            for (s, acceleration) in solid.flags.iter().zip(accel) {
+                let rate = dot(s.n, twist.velocity(s.c));
+                let terms = rate_at(s.c);
+                let [a, b, c] = [0, 1, 2].map(|j| dot(s.n, terms.map(|v| v[j])));
+                let variation = change.min(b.abs() * theta / 2. + (a - c).abs() * theta * theta / 4.);
+                // The outward direction for this support can only
+                // lead to earlier poses when its velocity is positive.
+                let dt = if rate > 0. { hi - l } else { h - lo };
+                let loss = (error - dot(s.n, acceleration)).max(0.) * tau.min(dt) / 2.;
+                let lower = rate.abs() - variation;
+                if !(lower > 0.) {
+                    return None;
+                }
+                let speed = lower - spin * solid.radius - loss;
+                let strong = speed > 0. && speed * speed > solid.radius * acc * (1. + 1e-10);
+                weak |= !strong;
+                bounds.push((lower, rate.abs() + variation, lower - loss, strong));
+                positive.push(rate > 0.);
             }
-            positive.push(rate > 0.);
-        }
+            if weak {
+                if solid.radius == 0. {
+                    return None;
+                }
+                cone_clear(tool, &bounds, acc, spin, solid.radius)?;
+            }
+            Some(positive)
+        };
+        let mut positive = if let Some(s) = certify(l, h) {
+            s
+        } else {
+            let time = |i| l + span * (i as f64 / 32.);
+            let signs = certify(l, time(1))?;
+            for i in 1..32 {
+                if certify(time(i), if i == 31 { h } else { time(i + 1) })? != signs {
+                    return None;
+                }
+            }
+            signs
+        };
         let mut panels = vec![];
         let size = tool.size();
         // Each side of a strip interpolates two incident normal flags.

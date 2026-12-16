@@ -348,6 +348,11 @@ pub(in crate::swept) fn build(tool: &Brep, path: &Trajectory, roll: [f64; 2], to
 }
 
 pub(in crate::swept) fn native(tool:&Brep,path:&Trajectory,roll:[f64;2],eps:f64)->Option<Brep>{
-    contact::native::solid::build(tool,path,roll,eps)
-        .or_else(|| contact::trimmed(&RoundedEnvelope::new(tool,path,roll,eps)?,tool,eps))
+    contact::native::solid::build(tool,path,roll,eps).or_else(|| {
+        if let Some(env) = RoundedEnvelope::new(tool,path,roll,eps) {
+            contact::trimmed(&env,tool,eps)
+        } else {
+            contact::trimmed_polyhedron(tool,path,roll,eps)
+        }
+    })
 }

@@ -1,8 +1,7 @@
 import Std
 
-/- A one-dimensional certificate for pruning time intervals of a rounded
-   box sweep. Work in the moving box frame. Sum support over the three
-   coordinates, then apply prune with the projected Taylor remainder. -/
+/- Certificates for pruning time intervals of a moving convex offset.
+   Work in the tool frame and bound the projected Taylor remainder. -/
 namespace RoundedSweep
 -- An isometric family carries a radius-r neighbourhood of a set to
 -- the same neighbourhood of its sweep. Use the inverse motion on a
@@ -36,6 +35,19 @@ theorem support (h q c p x : R) (lo : -h ≤ x) (hi : x ≤ h)
     · have := OrderedRing.mul_nonneg (show 0 ≤ c-q by grind) (show 0 ≤ x-c by grind)
       grind
   have := OrderedRing.sq_nonneg (a:=p-x-(q-c))
+  grind
+
+-- For an arbitrary convex core, w is the displacement from the closest
+-- core point c to the midpoint query. Every core point c-y is behind
+-- its supporting plane. This gives the same lower bound at a query
+-- shifted by d even if its closest feature has changed.
+theorem convexSupport (a b c i j k x y z : R)
+    (supporting : 0 ≤ a*x+b*y+c*z) :
+    a^2+b^2+c^2 + 2*(a*i+b*j+c*k) ≤
+      (a+i+x)^2+(b+j+y)^2+(c+k+z)^2 := by
+  have := OrderedRing.sq_nonneg (a:=i+x)
+  have := OrderedRing.sq_nonneg (a:=j+y)
+  have := OrderedRing.sq_nonneg (a:=k+z)
   grind
 
 -- d is squared core distance at the midpoint, v the derivative there,

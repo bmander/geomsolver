@@ -1,4 +1,4 @@
-# Continuing the trims of a rounded box
+# Continuing the trims of convex polyhedral offsets
 
 Run these commands from `rust/cad-kernel`.
 
@@ -15,9 +15,20 @@ an observer rotation with ratio 1, over −75° to +75°.
 
 ## What is being solved
 
-In the inset box frame, let `q(t) = A(t)⁻¹ B(t) x`. Each feature fixes
-some coordinates of the closest point on the inset box. Let `d` retain
-the offsets in those coordinates and zero the others. Set
+In the tool frame let `q(t) = A(t)⁻¹ B(t) x`. For the inset convex
+core K use the residual `d = q − project(K,q)`. For a box this
+projection clamps three coordinates. For an arbitrary convex
+polyhedron, first find the largest positive supporting-plane excess.
+If its orthogonal foot lies on the facet it is the closest point.
+Otherwise the closest point lies on an edge or vertex. Minimize over
+the finite segments, clamping each station to its two ends. A point
+inside the core has zero residual. The same projection drives the
+interval search and stationary-point correction. The supporting
+plane inequality `RoundedSweep.convexSupport` applies even when
+the closest feature changes within the interval.
+
+In each feature's own orthonormal frame, `active` projects onto
+the normal space of the facet, edge or corner. This gives
 
 ```
 D(x,t) = d · d − r²
@@ -39,6 +50,24 @@ a transverse plane. This works across a turning point of either time.
 The stored guide points choose the branch and the plane. Each curve
 evaluation solves the constraints again. The two pcurves use separate
 times, even when both belong to the same face.
+
+## Source seams and contact charts
+
+For each incidence of an inset vertex and a supporting plane, find
+zeros of its normal speed using a half-angle quadratic. Between roots,
+opposite endpoint signs locate the contact on a seam by a linear
+ratio. For a circular seam interpolate the two normals and normalize.
+For a straight seam interpolate the two stations. Clip the resulting
+rail once for both adjacent faces. At each endpoint pose join the
+intersections on each feature and reuse the original edge identities.
+
+On a facet solve the affine velocity equation for one coordinate.
+On a cylinder use station and time, solving for the transverse normal.
+At a corner choose a local x axis from the interior centroid toward
+the corner. Every incident outward normal has positive x component,
+so write its direction as (1,s,w) and solve for w by tangency.
+Singular charts or ambiguous pairings can cause a refusal. The box
+specialization also handles the quadratic time chart described above.
 
 ## Events
 
@@ -73,7 +102,7 @@ and at most one independent triple meeting. It can miss short branches
 between probes or an isolated trim loop wholly inside a chart.
 Unresolved cases return to the existing solver selection.
 
-For this motion the closed native shell has 74 vertices, 136 edges and
+For the 150° box motion the closed native shell has 74 vertices, 136 edges and
 64 faces. Of those, 24 are analytical contact surfaces. The 40 posed
 end faces are planes, cylinders and spheres. The two self-contact
 edges each have two uses on a single nonperiodic chart. On export,

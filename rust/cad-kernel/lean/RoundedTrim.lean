@@ -113,4 +113,61 @@ theorem chord (a b u sag radius : R) (left : a+sag < radius)
     (show 0 < radius-b-sag by grind)
   grind
 
+-- Normalize the coefficient of the sole outward ray u to one.
+-- If all other ray speeds are at most -m, their total coefficient
+-- w cannot exceed the ratio of the outward speed to m.
+theorem coneWeight (outward m w beta : R) (pos : 0 < m)
+    (exposed : 0 ≤ outward - m*w) (ratio : outward ≤ m*beta) :
+    w ≤ beta := by
+  by_cases h : w ≤ beta
+  · exact h
+  have := OrderedRing.mul_pos pos (show 0 < w-beta by grind)
+  grind
+
+-- Write u+e = a*n with u,n unit, c=u·n and |e|≤beta<1.
+-- Its transverse component and the loss 1-c are both controlled.
+theorem coneAngle (a c beta : R) (pos : 0 < a) (unit : c ≤ 1)
+    (small : beta^2 < 1) (perturb : a^2-2*a*c+1 ≤ beta^2) :
+    0 < c ∧ 1-c^2 ≤ beta^2 ∧ 1-c ≤ beta^2 := by
+  have sq := OrderedRing.sq_nonneg (a:=a-c)
+  have hc : 0 < c := by
+    by_cases h : 0 < c
+    · exact h
+    have := OrderedRing.mul_nonneg (show 0 ≤ a by grind) (show 0 ≤ -c by grind)
+    have := OrderedRing.sq_nonneg (a:=a)
+    grind
+  have := OrderedRing.mul_nonneg (show 0 ≤ c by grind) (show 0 ≤ 1-c by grind)
+  grind
+
+-- norm((1-t)n+t*u) ≤ 1-t(1-t)(1-c).
+theorem mixedNorm (length h : R)
+    (square : length^2 = 1-2*h) : length ≤ 1-h := by
+  have := OrderedRing.sq_nonneg (a:=1-length)
+  grind
+
+-- For the mixed direction t=min(1,A*dt/g), let x=g*dt,
+-- y=A*dt² and z=r*(1-c). The speed test gives 2*z*y < x².
+-- The inequality separates the inverse point from the entire offset.
+theorem tiltedSupport (x y z t : R) (px : 0 < x) (py : 0 ≤ y)
+    (pz : 0 ≤ z) (strong : 2*z*y < x^2) (pt : 0 < t)
+    (weight : t*x=y ∨ (t=1 ∧ x ≤ y)) :
+    0 < 2*t*x - (1-t)*y - 2*t^2*z := by
+  rcases weight with h | ⟨h,g⟩
+  · subst y
+    have hx : 2*z*t < x := by
+      by_cases hl : 2*z*t < x
+      · exact hl
+      have := OrderedRing.mul_nonneg (show 0 ≤ 2*z*t-x by grind) (show 0 ≤ x by grind)
+      grind
+    have := OrderedRing.mul_pos pt (show 0 < x-2*z*t by grind)
+    have := OrderedRing.mul_pos (OrderedRing.mul_pos pt pt) px
+    grind
+  · subst t
+    have := OrderedRing.mul_nonneg (show 0 ≤ y-x by grind) pz
+    by_cases hz : z < x
+    · grind
+    have := OrderedRing.mul_nonneg (show 0 ≤ z-x by grind) (show 0 ≤ x by grind)
+    have := OrderedRing.mul_pos px px
+    grind
+
 end RoundedTrim

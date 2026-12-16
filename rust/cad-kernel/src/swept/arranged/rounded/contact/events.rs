@@ -55,7 +55,7 @@ pub(super) fn coefficients(
 
 // Monotone intervals between derivative roots. Include critical points
 // with a small residual, so an even root also separates the charts.
-fn roots(p: &[f64], limit: f64) -> Vec<f64> {
+pub(super) fn roots(p: &[f64], limit: f64) -> Vec<f64> {
     let size = p.iter().map(|x| x.abs()).sum::<f64>();
     if p.len() < 2 || size == 0. {
         return vec![];

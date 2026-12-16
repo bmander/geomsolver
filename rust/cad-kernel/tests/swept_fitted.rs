@@ -315,10 +315,10 @@ mod rounded_boxes {
             observer:spin([-7.,-10.,16.],[0.5_f64.sqrt(),-0.5_f64.sqrt(),0.],1.),
         };
         for (sides,draft,radius) in [(3,0.,0.08),(5,0.035,0.08),(6,0.,0.08),(7,0.,0.08),(8,0.,0.08),
-                                     (5,0.035,0.),(8,0.,0.)] {
+                                     (5,0.035,0.),(8,0.,0.),(4,0.035,0.08),(7,0.035,0.08)] {
             // The skew profile travels through 30 degrees. Disjoint
             // enclosing balls restrict the competing poses to a short arc.
-            let skew=sides==6;
+            let skew=sides==6 || sides==4 || (sides==7 && draft>0.);
             let (path,h)=if skew {(&tilted,15_f64.to_radians())} else {(&path,0.002)};
             let points=(0..sides).map(|j|{
                 let a=j as f64*TAU/sides as f64+if skew {0.38} else {0.15};
@@ -371,6 +371,75 @@ mod rounded_boxes {
                 let data=step::write(&body,"swept frustum",eps,step::Fit::Exact).unwrap();
                 assert_eq!(data.matches("B_SPLINE_SURFACE_WITH_KNOTS(").count(),moving);
             }
+        }
+    }
+
+    #[test]
+    fn two_pose_trims_on_rounded_prisms_are_exposed_and_sewn() {
+        // The hexagon also has a cut between two moving contacts.
+        for (sides,phase,expected) in [(5,0.15,(3,0)),(6,0.35,(5,1))] {
+            let r = 0.18;
+            let half = PI/sides as f64;
+            let points = (0..sides).map(|i| {
+                let a = phase + 2.*half*i as f64;
+                [3.+0.7*a.cos(),0.7*a.sin(),0.]
+            }).collect::<Vec<_>>();
+            let section = build::Profile {
+                origin:[0.;3], normal:[0.,0.,1.], names:vec![], loops:vec![crate::brep::poly(&points)],
+            };
+            let block = build::drafted(&section,1.4,2.6,0.).unwrap();
+            let edges = (0..block.edges().len()).collect::<Vec<_>>();
+            let tool = rounds::rounded(&block,&edges,r,geom::tolerance(block.size())).unwrap();
+            let eps = geom::tolerance(tool.size());
+            let path = tumble(0.25,0.);
+            let a = 25_f64.to_radians();
+            let b = sweeps::sweep(&tool,&path,[-a,a],eps).unwrap().built().unwrap();
+            b.check(eps).unwrap();
+            assert_eq!(b.shells().len(),1);
+
+            // Independent distance to the inset prism. Fold the polar angle
+            // into one sector and clamp the foot to its finite side segment.
+            let gap = |[x,y,z]:[f64;3]| {
+                let rho = (x-3.).hypot(y);
+                let theta = (y.atan2(x-3.)-phase).rem_euclid(2.*half)-half;
+                let apothem = 0.7*half.cos()-r;
+                let d = (rho*theta.cos()-apothem).max(0.);
+                let s = (rho*theta.sin().abs()-apothem*half.tan()).max(0.);
+                d.hypot(s).hypot(((z-2.).abs()-(0.6-r)).max(0.))-r
+            };
+            let poses = (0..=256).map(|i| path.at(a*(i as f64/128.-1.)).unwrap().inverse()).collect::<Vec<_>>();
+            let mut distinct = 0;
+            let mut moving = 0;
+            for id in b.edge_ids() {
+                let e = &b[id];
+                let t = (e.t[0]+e.t[1])*0.5;
+                let x = e.point(t,b.vertices());
+                for pose in &poses {
+                    assert!(gap(pose.point(x))>=-2.*eps);
+                }
+                let [left,right] = b.edge_uses(id) else { panic!("open trim") };
+                let times = [left,right].map(|u| {
+                    let f = &b[u.face];
+                    let uv = f.loops[u.lp][u.at].pcurve.at(t,e,&f.surface,b.vertices());
+                    assert!(norm(sub(x,f.surface.d1(uv).0))<eps);
+                    if matches!(f.surface,geom::Surface::Defined(..)) {
+                        assert!(gap(path.at(uv[1]).unwrap().inverse().point(x)).abs()<eps);
+                        uv[1]
+                    } else {
+                        // A posed primitive carries source UVs. Determine
+                        // which cap owns it directly from the prism.
+                        let [l,h] = [-a,a].map(|t| gap(path.at(t).unwrap().inverse().point(x)).abs());
+                        assert!(l.min(h)<eps && l.max(h)>eps);
+                        if l<h { -a } else { a }
+                    }
+                });
+                if (times[0]-times[1]).abs()>1e-5 {
+                    distinct+=1;
+                    if times.iter().all(|t| t.abs()<a-1e-5) { moving+=1; }
+                }
+            }
+            assert_eq!((distinct,moving),expected);
+            step::write(&b,"trimmed prism",eps,step::Fit::Exact).unwrap();
         }
     }
 

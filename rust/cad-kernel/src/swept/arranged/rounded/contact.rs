@@ -4,12 +4,12 @@
 //! n · V(c). A flat therefore needs one line clip, an edge needs a
 //! perpendicular in the transverse plane, and a corner needs a plane
 //! slice of the triangle of normal rays. No root search in source UV.
-mod events;
 mod continued;
-pub(super) use continued::build as trimmed;
+mod events;
+pub(super) use continued::{build as trimmed, hull::build as trimmed_polyhedron};
 pub(super) mod native;
 mod visibility;
-use super::field::{Core, Field};
+use super::field::{Convex, Core, Field};
 use crate::space::{add, cross, dot, norm, scale, sub, unit};
 use crate::{Brep, Frame, Motion, Trajectory, Twist, V};
 pub use events::RoundedPanel;
@@ -276,17 +276,17 @@ fn section(h: V, sign: V, vel: Twist, mut emit: impl FnMut(Domain)) {
     }
 }
 
-impl Field {
+impl<C: Convex> Field<C> {
     // Refine only the winning pose. Let q be the inverse point and
-    // d=q-clamp(q). On a fixed feature, the derivatives of |d|²/2
+    // d=q-project(q). On a fixed feature, the derivatives of |d|²/2
     // are d·q' and |active(q')|²+d·q''. Recompute the active set on
     // each step. At convergence c+r d/|d| is a tangent contact by
     // RoundedContact.foot and offset, or an endpoint with one-sided sign.
     pub(super) fn foot(&self, point: V, mut time: f64, gap: f64) -> Option<RoundedPoint> {
         let [a, b] = self.screws;
         let [lo, hi] = self.roll;
-        let f = self.core.frame;
-        let r = self.core.radius;
+        let f = self.core.frame();
+        let r = self.core.radius();
         let wa = scale(a.axis, a.ratio);
         let wb = scale(b.axis, b.ratio);
         // A witness may still lie across a feature transition from
@@ -300,7 +300,7 @@ impl Field {
             let back = observer.then(source.inverse());
             let x = back.point(point);
             let q = f.local(x);
-            let d = self.core.displacement(q);
+            let (d, face) = self.core.project(q);
             let length = norm(d);
             if !(length > 0.) {
                 return None;
@@ -316,8 +316,6 @@ impl Field {
                 if length - r > gap + self.error {
                     return None;
                 }
-                let sign = d.map(|x| if x == 0. { 0. } else { x.signum() });
-                let face = self.core.faces[Core::key(sign)];
                 return Some(sample(face, time, back.inverse(), f, r, sub(q, d), unit(d)));
             }
             // q' = R_a^-1 V_b - V_a(q). Both angular velocities
@@ -326,7 +324,7 @@ impl Field {
                 source.inverse().vector(cross(wb, observer.velocity(point))),
                 cross(wa, add(scale(speed, 2.), a.velocity(x))),
             );
-            let active = [0, 1, 2].map(|i| if d[i] == 0. { 0. } else { v[i] });
+            let active = self.core.active(face, d, v);
             let curvature = dot(active, active) + dot(d, f.dir_local(acceleration));
             if slope < 0. {
                 left = time;

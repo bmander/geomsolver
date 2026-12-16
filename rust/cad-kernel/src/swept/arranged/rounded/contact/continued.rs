@@ -8,6 +8,7 @@
 //! Ambiguous incidence or a failed exposure check declines the trial.
 //! Discovery and global visibility checks are numerical. The support
 //! charts and implicit edge equations are independent of fit spacing.
+pub(in crate::swept::arranged::rounded) mod hull;
 mod solve;
 use solve::{delta, len, solve};
 mod sew;
@@ -26,6 +27,8 @@ type Span = [f64; 2];
 struct Face(usize, i8);
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Feature {
+    frame: Frame,
+    anchor: V,
     sign: V,
     cap: i8,
 }
@@ -50,10 +53,7 @@ impl Law {
     }
     fn twist(&self, t: f64) -> Twist {
         let w = Twist::body(self.pose(t));
-        Twist {
-            omega: self.f.dir_local(w.omega),
-            v0: self.f.dir_local(w.velocity(self.f.o)),
-        }
+        Twist { omega: self.f.dir_local(w.omega), v0: self.f.dir_local(w.velocity(self.f.o)) }
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -62,6 +62,7 @@ enum Boundary {
     // The point is the corrected root in that plane.
     Cut([Feature; 2], Vec<(f64, State)>),
     Rail(V, V),
+    Seam([V; 2], [V; 2]),
     Rim([V; 2], [V; 2], f64),
     Original(Curve, f64),
 }
@@ -82,52 +83,72 @@ impl Boundary {
                 let v = a.vec();
                 return law.correct(*pair, std::array::from_fn(|i| v[i] + plane[i] * (u - l)), plane);
             }
+            Self::Seam(c, n) => {
+                let (c, n) = hull::section(law, *c, *n, u)?;
+                (law.pose(u).point(add(c, scale(unit(n), law.r))), u)
+            }
             Self::Rail(a, b) => {
                 let v = law.twist(u);
                 let (c, n) = super::events::seam(*a, *b, law.h, v)?;
                 (law.pose(u).point(law.f.at(add(c, scale(unit(n), law.r)))), u)
             }
-            Self::Rim([a, b], [c, d], t) => (
-                law.pose(*t)
-                    .point(law.f.at(add(mix(*a, *b, u), scale(unit(mix(*c, *d, u)), law.r)))),
-                *t,
-            ),
+            Self::Rim([a, b], [c, d], t) => {
+                (law.pose(*t).point(law.f.at(add(mix(*a, *b, u), scale(unit(mix(*c, *d, u)), law.r)))), *t)
+            }
             Self::Original(c, t) => (c.point(u), *t),
         };
         Some(State { x, t: [t; 2] })
     }
 }
-struct Graph<'a> {
-    env: &'a RoundedEnvelope,
+trait Geometry: Convex {
+    fn feature(&self, k: Face) -> Feature;
+    fn cap(&self, tool: &Brep, k: Face) -> Option<Surface>;
+    fn support(&self, law: Law, k: Face) -> Option<support::Support>;
+}
+impl Core {
+    fn sign(&self, face: Face) -> V {
+        signs(self.faces.iter().position(|&x| x == face.0).unwrap())
+    }
+}
+impl Geometry for Core {
+    fn feature(&self, k: Face) -> Feature {
+        let sign = self.sign(k);
+        Feature { frame: self.frame, sign, anchor: [0, 1, 2].map(|i| self.half[i] * sign[i]), cap: k.1 }
+    }
+    fn cap(&self, tool: &Brep, k: Face) -> Option<Surface> {
+        let back = scale(self.frame.dir(self.sign(k)), -1.);
+        Some(match tool.faces()[k.0].surface {
+            Surface::Cylinder(f, r) => Surface::Cylinder(Frame::new(f.o, f.z, back), r),
+            Surface::Sphere(f, r) => Surface::Sphere(Frame::new(f.o, cross(back, self.frame.x), back), r),
+            Surface::Plane(f) => Surface::Plane(f),
+            _ => return None,
+        })
+    }
+    fn support(&self, law: Law, k: Face) -> Option<support::Support> {
+        self.box_support(law, k)
+    }
+}
+struct Graph<'a, C: Geometry> {
+    field: &'a Field<C>,
     points: Vec<V>,
     edges: Vec<Edge>,
     ports: BTreeMap<Pair, Vec<(usize, State)>>,
     law: Law,
 }
-impl<'a> Graph<'a> {
-    fn sign(&self, face: Face) -> V {
-        signs(self.env.core.faces.iter().position(|&x| x == face.0).unwrap())
+impl<'a, C: Geometry> Graph<'a, C> {
+    fn new(field: &'a Field<C>, h: V) -> Self {
+        let law =
+            Law { f: field.core.frame(), h, r: field.core.radius(), screws: field.screws, roll: field.roll };
+        Self { field, law, ports: BTreeMap::new(), points: vec![], edges: vec![] }
     }
-    fn new(env: &'a RoundedEnvelope) -> Option<Self> {
-        let core = env.core;
-        let law = Law {
-            f: core.frame,
-            h: core.half,
-            r: core.radius,
-            screws: env.field()?.screws,
-            roll: env.roll,
-        };
-        Some(Self {
-            env,
-            law,
-            ports: BTreeMap::new(),
-            points: vec![],
-            edges: vec![],
-        })
+    fn gap(&self, x: V) -> Option<f64> {
+        self.field.at(x, self.law.r).map(|p| p.0)
     }
-    fn source(&mut self, tool: &Brep) -> Option<()> {
+}
+impl Graph<'_, Core> {
+    fn source(&mut self, env: &RoundedEnvelope, tool: &Brep) -> Option<()> {
         let [lo, hi] = self.law.roll;
-        let panels = self.env.panels()?;
+        let panels = env.panels()?;
         let mut rails = BTreeMap::<Pair, Vec<Span>>::new();
         for p in &panels {
             for &j in &p.neighbors {
@@ -147,20 +168,20 @@ impl<'a> Graph<'a> {
                 }
                 intervals.push(span)
             }
-            let [a, b] = pair.map(|k| self.sign(k));
+            let [a, b] = pair.map(|k| env.core.sign(k));
             for range in intervals {
                 self.clip(pair, Boundary::Rail(a, b), range)?
             }
         }
         for (end, t) in [(-1, lo), (1, hi)] {
-            let pose = self.env.path.pose(t).ok()?;
+            let pose = env.path.pose(t).ok()?;
             let m = Rigid { r: pose.r, t: pose.p };
             let mut ends = BTreeMap::new();
             for p in &panels {
                 if !p.time.contains(&t) {
                     continue;
                 }
-                let s = self.env.panel_section(p, t)?;
+                let s = env.panel_section(p, t)?;
                 for i in 0..2 {
                     let mut pair = [p.face, p.neighbors[i]];
                     pair.sort();
@@ -169,47 +190,63 @@ impl<'a> Graph<'a> {
                 let Domain::Segment(c, n) = s.domain else { return None };
                 self.clip([Face(p.face, 0), Face(p.face, end)], Boundary::Rim(c, n, t), [0., 1.])?;
             }
-            let v = self.law.twist(t);
-            for id in tool.edge_ids() {
-                let edge = &tool[id];
-                let EdgeCurve::Curve(c) = &edge.curve else { return None };
-                let mut incident = tool
-                    .face_ids()
-                    .filter(|&k| tool[k].loops.iter().flatten().any(|x| x.edge == id));
-                let labels = [incident.next()?.index(), incident.next()?.index()];
-                let cv = c.moved(&m);
-                let [a, b] = edge.t;
-                let mut cuts = vec![a, b];
-                if let Some(&x) = ends.get(&labels) {
-                    let mut s = cv.inverse(x);
-                    if matches!(cv, Curve::Circle(..)) {
-                        s += std::f64::consts::TAU * ((0.5 * (a + b) - s) / std::f64::consts::TAU).round()
-                    }
-                    if !(a < s && s < b) {
-                        return None;
-                    }
-                    cuts.insert(1, s);
+            self.original(tool, end, t, m, &ends, None)?;
+        }
+        Some(())
+    }
+}
+impl<C: Geometry> Graph<'_, C> {
+    fn original(
+        &mut self,
+        tool: &Brep,
+        end: i8,
+        t: f64,
+        m: Rigid,
+        ends: &BTreeMap<[usize; 2], V>,
+        seams: Option<&[[usize; 2]]>,
+    ) -> Option<()> {
+        let v = self.law.twist(t);
+        for id in tool.edge_ids() {
+            let edge = &tool[id];
+            let EdgeCurve::Curve(c) = &edge.curve else { return None };
+            let labels = if let Some(pairs) = seams {
+                let mut pair = pairs[id.index()];
+                pair.sort();
+                pair
+            } else {
+                let mut incident =
+                    tool.face_ids().filter(|&k| tool[k].loops.iter().flatten().any(|x| x.edge == id));
+                [incident.next()?.index(), incident.next()?.index()]
+            };
+            let cv = c.moved(&m);
+            let [a, b] = edge.t;
+            let mut cuts = vec![a, b];
+            if let Some(&x) = ends.get(&labels) {
+                let mut s = cv.inverse(x);
+                if matches!(cv, Curve::Circle(..)) {
+                    s += std::f64::consts::TAU * ((0.5 * (a + b) - s) / std::f64::consts::TAU).round()
                 }
-                for span in cuts.windows(2) {
-                    let p = self.law.f.local(c.point(0.5 * (span[0] + span[1])));
-                    let g = dot(self.env.core.displacement(p), v.velocity(p));
-                    if g * (end as f64) > 0. {
-                        self.clip(
-                            labels.map(|i| Face(i, end)),
-                            Boundary::Original(cv.clone(), t),
-                            [span[0], span[1]],
-                        )?;
-                    }
+                if !(a < s && s < b) {
+                    return None;
+                }
+                cuts.insert(1, s);
+            }
+            for span in cuts.windows(2) {
+                let p = self.law.f.local(c.point(0.5 * (span[0] + span[1])));
+                let g = dot(self.field.core.project(p).0, v.velocity(p));
+                if g * (end as f64) > 0. {
+                    self.clip(
+                        labels.map(|i| Face(i, end)),
+                        Boundary::Original(cv.clone(), t),
+                        [span[0], span[1]],
+                    )?;
                 }
             }
         }
         Some(())
     }
     fn feature(&self, k: Face) -> Feature {
-        Feature {
-            sign: self.sign(k),
-            cap: k.1,
-        }
+        self.field.core.feature(k)
     }
     fn port(&mut self, mut pair: Pair, id: usize, mut p: State) {
         if pair[0] > pair[1] || pair[0] == pair[1] && p.t[0] > p.t[1] {
@@ -219,16 +256,16 @@ impl<'a> Graph<'a> {
         self.ports.entry(pair).or_default().push((id, p))
     }
     fn node(&mut self, x: V) -> usize {
-        if let Some(i) = self.points.iter().position(|p| norm(sub(*p, x)) < self.env.error) {
+        if let Some(i) = self.points.iter().position(|p| norm(sub(*p, x)) < self.field.error) {
             return i;
         }
         self.points.push(x);
         self.points.len() - 1
     }
     fn clip(&mut self, pair: Pair, b: Boundary, [l, h]: Span) -> Option<()> {
-        let field = self.env.field()?;
+        let field = self.field;
         let law = self.law;
-        let error = self.env.error;
+        let error = self.field.error;
         let hidden = |u| {
             let p = b.at(&law, u)?.x;
             let (d, _, t) = field.witness(p, law.r)?;
@@ -260,7 +297,8 @@ impl<'a> Graph<'a> {
                 let mut z = no;
                 let mut t = hidden(no)?.1;
                 let spin = law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>();
-                let local = matches!(b, Boundary::Rail(..)) && spin * (t - b.at(&law, no)?.t[0]).abs() < 0.0125;
+                let local = matches!(b, Boundary::Rail(..) | Boundary::Seam(..))
+                    && spin * (t - b.at(&law, no)?.t[0]).abs() < 0.0125;
                 if local {
                     let f = pair
                         .into_iter()
@@ -317,14 +355,7 @@ impl<'a> Graph<'a> {
                         0
                     };
                     for face in pair {
-                        self.port(
-                            [face, Face(q.face, tag)],
-                            id,
-                            State {
-                                x: p.x,
-                                t: [p.t[0], q.time],
-                            },
-                        )
+                        self.port([face, Face(q.face, tag)], id, State { x: p.x, t: [p.t[0], q.time] })
                     }
                 }
                 cuts.push(z);
@@ -336,12 +367,7 @@ impl<'a> Graph<'a> {
 
         for a in cuts[first..].chunks_exact(2) {
             let ends = [self.node(b.at(&self.law, a[0])?.x), self.node(b.at(&self.law, a[1])?.x)];
-            self.edges.push(Edge {
-                pair,
-                ends,
-                b: b.clone(),
-                range: [a[0], a[1]],
-            });
+            self.edges.push(Edge { pair, ends, b: b.clone(), range: [a[0], a[1]] });
         }
         Some(())
     }
@@ -352,9 +378,16 @@ struct Edge {
     b: Boundary,
     range: Span,
 }
-pub(in crate::swept::arranged::rounded) fn build(env: &RoundedEnvelope, tool: &Brep, eps: f64) -> Option<Brep> {
-    let mut g = Graph::new(env)?;
-    g.source(tool)?;
+pub(in crate::swept::arranged::rounded) fn build(
+    env: &RoundedEnvelope,
+    tool: &Brep,
+    eps: f64,
+) -> Option<Brep> {
+    let mut g = Graph::new(env.field()?, env.core.half);
+    g.source(env, tool)?;
+    finish(g, tool, eps)
+}
+fn finish<C: Geometry>(mut g: Graph<'_, C>, tool: &Brep, eps: f64) -> Option<Brep> {
     // A contact contour without an exposed seam crossing could
     // still enclose a wholly internal trim loop. The separate
     // clearance solver handles the proven all-exposed class.
@@ -365,7 +398,7 @@ pub(in crate::swept::arranged::rounded) fn build(env: &RoundedEnvelope, tool: &B
     g.connect()?;
     g.sew(tool, eps)
 }
-impl Graph<'_> {
+impl<C: Geometry> Graph<'_, C> {
     // At a source vertex, an odd incidence leaves one open end
     // of that face. At an ordinary cut, both incident faces need
     // to meet the winning feature from the other pose.
@@ -390,14 +423,7 @@ impl Graph<'_> {
                 let mut it = inc.into_iter();
                 let (a, t) = it.next()?;
                 let (b, u) = it.next()?;
-                self.port(
-                    [a, b],
-                    i,
-                    State {
-                        x: self.points[i],
-                        t: [t, u],
-                    },
-                );
+                self.port([a, b], i, State { x: self.points[i], t: [t, u] });
             } else if !inc.is_empty() {
                 return None;
             }
@@ -410,16 +436,15 @@ impl Graph<'_> {
             let p = pts[0].1;
             if pair[0] == pair[1] {
                 if pair[0].1 != 0
-                    || (p.t[1] - p.t[0]).abs() * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>() > 0.25
+                    || (p.t[1] - p.t[0]).abs() * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>()
+                        > 0.25
                 {
                     return None;
                 }
                 let mut v = p.vec();
                 v[3] = (v[3] + v[4]) * 0.5;
                 v[4] = v[3];
-                let q = self
-                    .law
-                    .correct(pair.map(|a| self.feature(a)), v, [0., 0., 0., -1., 1.])?;
+                let q = self.law.correct(pair.map(|a| self.feature(a)), v, [0., 0., 0., -1., 1.])?;
                 let i = self.node(q.x);
                 if !self.clear(q, pair.map(|k| self.feature(k))) {
                     return None;
@@ -455,30 +480,23 @@ impl Graph<'_> {
                 let dt = |q: State| (q.t[0] - q.t[1]).abs();
                 dt(a.1).total_cmp(&dt(b.1))
             })?;
-            let mut dir = delta(
-                State {
-                    x,
-                    t: pair.map(|k| times[labels.binary_search(&k).unwrap()]),
-                }
-                .vec(),
-                p.vec(),
-            );
+            let mut dir =
+                delta(State { x, t: pair.map(|k| times[labels.binary_search(&k).unwrap()]) }.vec(), p.vec());
             let mut seeded = false;
             let initial = p;
             for step in 0..200 {
                 (p, dir) = (0..10).find_map(|n| {
-                    self.law
-                        .step(pair.map(|k| self.feature(k)), p, dir, 0.02 * 0.5f64.powi(n))
+                    self.law.step(pair.map(|k| self.feature(k)), p, dir, 0.02 * 0.5f64.powi(n))
                 })?;
 
-                let (d, _, t) = self.env.field()?.witness(p.x, self.law.r)?;
-                if d < -self.env.error {
+                let (d, _, t) = self.field.witness(p.x, self.law.r)?;
+                if d < -self.field.error {
                     if step == 0 {
                         p = initial;
                         dir = dir.map(|v| -v);
                         continue;
                     }
-                    let q = self.env.field()?.foot(p.x, t, f64::INFINITY)?;
+                    let q = self.field.foot(p.x, t, f64::INFINITY)?;
                     seeded = true;
                     x = p.x;
                     for i in 0..3 {
@@ -512,10 +530,7 @@ impl Graph<'_> {
             }
             let i = self.node(x);
             for (pair, _) in singles {
-                let p = State {
-                    x,
-                    t: pair.map(|f| times[labels.binary_search(&f).unwrap()]),
-                };
+                let p = State { x, t: pair.map(|f| times[labels.binary_search(&f).unwrap()]) };
                 if !self.clear(p, pair.map(|k| self.feature(k))) {
                     return None;
                 }
@@ -533,7 +548,8 @@ impl Graph<'_> {
             let (i, a, j, b) = if a.t[0] == a.t[1] { (j, b, i, a) } else { (i, a, j, b) };
             if pair[0] == pair[1]
                 && (pair[0].1 != 0
-                    || (a.t[1] - a.t[0]).abs() * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>() > 0.25)
+                    || (a.t[1] - a.t[0]).abs() * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>()
+                        > 0.25)
             {
                 return None;
             }
@@ -567,12 +583,7 @@ impl Graph<'_> {
                 return None;
             }
             let b = Boundary::Cut(features, guide);
-            self.edges.push(Edge {
-                pair,
-                ends: [i, j],
-                b,
-                range: [0., distance],
-            });
+            self.edges.push(Edge { pair, ends: [i, j], b, range: [0., distance] });
         }
         Some(())
     }
@@ -585,23 +596,18 @@ impl Graph<'_> {
             let back = law.pose(t).inverse();
             let q = law.f.local(back.point(p.x));
             let v = law.f.dir_local(back.velocity(p.x));
-            let d = self.env.core.displacement(q);
+            let d = self.field.core.project(q).0;
             let slope = dot(d, v);
-            let tol = self.env.error * (1. + norm(v));
+            let tol = self.field.error * (1. + norm(v));
             if (k.cap == 0 && slope.abs() > tol) || slope * (k.cap as f64) > tol {
                 return false;
             }
-            let expected = [0, 1, 2].map(|i| {
-                if k.sign[i] == 0. {
-                    0.
-                } else {
-                    q[i] - k.sign[i] * law.h[i]
-                }
-            });
-            if norm(sub(d, expected)) > self.env.error || (norm(d) - law.r).abs() > self.env.error {
+            let local = k.frame.local(back.point(p.x));
+            let expected = law.f.dir_local(k.frame.dir(k.mask(sub(local, k.anchor))));
+            if norm(sub(d, expected)) > self.field.error || (norm(d) - law.r).abs() > self.field.error {
                 return false;
             }
         }
-        self.env.gap(p.x).is_some_and(|g| g.abs() < 2. * self.env.error)
+        self.gap(p.x).is_some_and(|g| g.abs() < 2. * self.field.error)
     }
 }

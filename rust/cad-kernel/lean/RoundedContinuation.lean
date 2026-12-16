@@ -39,6 +39,16 @@ theorem divide (e o u v h i : R) (inv : i*(2*h)=1)
   have hv' := cancel v (by grind)
   grind
 
+-- A nested feature adds one orthogonal residual coordinate whether
+-- or not the supporting planes of the original tool are perpendicular.
+-- (a,b,c) is the old residual and (x,y,z) the added unit direction.
+theorem nested (a b c x y z w : R) (axis : x*x+y*y+z*z=1)
+    (perp : a*x+b*y+c*z=0) :
+    (a+w*x)^2+(b+w*y)^2+(c+w*z)^2 = a^2+b^2+c^2+w^2 := by
+  have := congrArg (fun u => w*w*u) axis
+  have := congrArg (fun u => w*u) perp
+  grind
+
 -- A corner adds w² to the cylinder's D. At the stationary zero t
 -- of the latter let D(t+h)=h² A and D'(t+h)=h B. Write z=B/(2w').
 -- Replacing w/h by -z leaves a regular equation A+z²=0 at birth.

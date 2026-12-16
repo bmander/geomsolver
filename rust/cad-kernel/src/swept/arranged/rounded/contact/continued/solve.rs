@@ -30,21 +30,49 @@ pub(super) fn solve<const N: usize>(mut m: [[f64; N]; N], mut b: [f64; N]) -> Op
 }
 impl State {
     pub(super) fn from([x, y, z, t, s]: Five) -> Self {
-        Self {
-            x: [x, y, z],
-            t: [t, s],
-        }
+        Self { x: [x, y, z], t: [t, s] }
     }
     pub(super) fn vec(self) -> Five {
         let [x, y, z] = self.x;
         [x, y, z, self.t[0], self.t[1]]
     }
 }
+impl Feature {
+    pub(super) fn mask(self, p: V) -> V {
+        [0, 1, 2].map(|i| if self.sign[i] != 0. { p[i] } else { 0. })
+    }
+    // On nested supports the higher-rank residual gains the square
+    // of one coordinate. Choose its axis intrinsically, in tool space.
+    fn added(self, other: Self) -> Option<V> {
+        let rank = |f: Self| f.sign.iter().filter(|&&x| x != 0.).count();
+        let along = |f: Self| Some(f.frame.dir(AXES[f.sign.iter().position(|&x| x == 0.)?]));
+        let axis = match (rank(self), rank(other)) {
+            (2, 3) => along(self)?,
+            (1, 2) => {
+                let n = self.frame.dir(self.sign);
+                let z = along(other)?;
+                if dot(n, z).abs() > 1e-10 {
+                    return None;
+                }
+                unit(cross(n, z))
+            }
+            _ => return None,
+        };
+        let origin = other.frame.at(other.anchor);
+        (norm(self.mask(sub(self.frame.local(origin), self.anchor))) < 1e-10).then_some(axis)
+    }
+}
 impl Law {
     // Inverse motion q = A^-1 B x. The derivatives are with the
     // observer point held fixed, including when the foot is stationary.
-    pub(super) fn rows<const N: usize>(&self, x: V, t: f64, k: usize, feature: Feature) -> ([f64; 2], [[f64; N]; 2]) {
-        let f = self.f;
+    pub(super) fn rows<const N: usize>(
+        &self,
+        x: V,
+        t: f64,
+        k: usize,
+        feature: Feature,
+    ) -> ([f64; 2], [[f64; N]; 2]) {
+        let f = feature.frame;
         let [a, b] = self.screws;
         let pose = self.pose(t);
         let back = pose.inverse();
@@ -53,14 +81,10 @@ impl Law {
         let w = back.velocity(x);
         let v = f.dir_local(w);
         let acc = sub(
-            a.at(t)
-                .unwrap()
-                .inverse()
-                .vector(cross(scale(b.axis, b.ratio), b.at(t).unwrap().velocity(x))),
+            a.at(t).unwrap().inverse().vector(cross(scale(b.axis, b.ratio), b.at(t).unwrap().velocity(x))),
             cross(scale(a.axis, a.ratio), add(scale(w, 2.), a.velocity(y))),
         );
-        let mask = |p: V| [0, 1, 2].map(|i| if feature.sign[i] != 0. { p[i] } else { 0. });
-        let d = mask([0, 1, 2].map(|i| q[i] - feature.sign[i] * self.h[i]));
+        let d = feature.mask(sub(q, feature.anchor));
         let n = f.dir(d);
         let mut jac = [[0.; N]; 2];
         jac[0][..3].copy_from_slice(&pose.vector(n));
@@ -68,10 +92,10 @@ impl Law {
         let res = match feature.cap {
             0 => {
                 jac[1][..3].copy_from_slice(&add(
-                    pose.vector(f.dir(mask(v))),
+                    pose.vector(f.dir(feature.mask(v))),
                     sub(pose.velocity(n), pose.velocity([0.; 3])),
                 ));
-                jac[1][k] = dot(mask(v), v) + dot(d, f.dir_local(acc));
+                jac[1][k] = dot(feature.mask(v), v) + dot(d, f.dir_local(acc));
                 jac[0][k]
             }
             end => {
@@ -84,7 +108,7 @@ impl Law {
     // Taylor expansion of the fixed-feature squared distance around
     // the midpoint. Evaluate symmetric divided differences directly,
     // including the limit where the two stationary times coincide.
-    fn series(&self, x: V, mid: f64, s: V) -> [f64; 16] {
+    fn series(&self, x: V, mid: f64, s: Feature) -> [f64; 16] {
         let [a, b] = self.screws;
 
         let ia = a.at(mid).unwrap().inverse();
@@ -107,16 +131,11 @@ impl Law {
             }
         }
         for (i, y) in q.iter_mut().enumerate() {
-            *y = if i == 0 {
-                sub(self.f.local(add(a.origin, *y)), [0, 1, 2].map(|j| s[j] * self.h[j]))
+            *y = s.mask(if i == 0 {
+                sub(s.frame.local(add(a.origin, *y)), s.anchor)
             } else {
-                self.f.dir_local(*y)
-            };
-            for j in 0..3 {
-                if s[j] == 0. {
-                    y[j] = 0.
-                }
-            }
+                s.frame.dir_local(*y)
+            });
         }
         let mut d = [0.; N];
         d[0] = -self.r * self.r;
@@ -127,7 +146,7 @@ impl Law {
         }
         d
     }
-    fn symmetric(&self, p: State, s: V) -> [f64; 4] {
+    fn symmetric(&self, p: State, s: Feature) -> [f64; 4] {
         let mid = (p.t[0] + p.t[1]) * 0.5;
         let h = (p.t[1] - p.t[0]) * 0.5;
         let d = self.series(p.x, mid, s);
@@ -146,14 +165,15 @@ impl Law {
     // coordinate w². Eliminate w/h by stationarity before dividing
     // the difference of distances by h². At h=0 this picks the
     // seam where the lower feature's second derivative vanishes.
-    fn birth(&self, p: State, pair: [Feature; 2], i: usize, j: usize) -> [f64; 4] {
+    fn birth(&self, p: State, pair: [Feature; 2], i: usize, axis: V) -> [f64; 4] {
         let t = p.t[i];
         let u = p.t[1 - i];
         let h = u - t;
-        let d = self.series(p.x, t, pair[i].sign);
+        let d = self.series(p.x, t, pair[i]);
         let back = self.pose(u).inverse();
-        let w = self.f.local(back.point(p.x))[j] - self.h[j] * pair[1 - i].sign[j];
-        let speed = self.f.dir_local(back.velocity(p.x))[j];
+        let other = pair[1 - i];
+        let w = dot(sub(back.point(p.x), other.frame.at(other.anchor)), axis);
+        let speed = dot(back.velocity(p.x), axis);
         let mut a = 0.;
         let mut b = 0.;
         for k in (2..d.len()).rev() {
@@ -167,32 +187,19 @@ impl Law {
         let mut v = center;
         for _ in 0..25 {
             let p = State::from(v);
-            if !p
-                .t
-                .iter()
-                .all(|t| self.screws.iter().all(|s| (s.ratio * t).is_finite()))
-            {
+            if !p.t.iter().all(|t| self.screws.iter().all(|s| (s.ratio * t).is_finite())) {
                 return None;
             }
             let mut m = [[0.; 5]; 5];
             let mut r = [0.; 5];
             let birth = if (center[3] - center[4]).abs() < 0.012 && pair.iter().all(|k| k.cap == 0) {
-                (0..2).find_map(|i| {
-                    let s = pair[i].sign;
-                    let j = s.iter().position(|&x| x == 0.)?;
-                    let mut other = pair[1 - i].sign;
-                    if other[j] == 0. {
-                        return None;
-                    }
-                    other[j] = 0.;
-                    (s == other).then_some((i, j))
-                })
+                (0..2).find_map(|i| Some((i, pair[i].added(pair[1 - i])?)))
             } else {
                 None
             };
             if pair[0] == pair[1] || birth.is_some() {
                 let eval = |v| match birth {
-                    None => self.symmetric(State::from(v), pair[0].sign),
+                    None => self.symmetric(State::from(v), pair[0]),
                     Some((i, j)) => self.birth(State::from(v), pair, i, j),
                 };
                 r[..4].copy_from_slice(&eval(v));

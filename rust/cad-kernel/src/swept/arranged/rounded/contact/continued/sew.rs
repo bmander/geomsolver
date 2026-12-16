@@ -105,19 +105,13 @@ impl CurveDefinition for Trace {
         let r = self.speed();
         let d = r * (h - l) * 0.5;
         let at = self.point((l + h) * 0.5).map(|x| Iv::new(x - d, x + d));
-        Patch {
-            at,
-            d: [[Iv::new(-r, r); 3]],
-            proved: false,
-        }
+        Patch { at, d: [[Iv::new(-r, r); 3]], proved: false }
     }
     fn inverse(&self, p: V) -> f64 {
         let [l, h] = self.span;
         let d = |t| norm(sub(self.point(t), p));
-        let mut t = (0..=16)
-            .map(|i| l + (h - l) * i as f64 / 16.)
-            .min_by(|&a, &b| d(a).total_cmp(&d(b)))
-            .unwrap();
+        let mut t =
+            (0..=16).map(|i| l + (h - l) * i as f64 / 16.).min_by(|&a, &b| d(a).total_cmp(&d(b))).unwrap();
         for _ in 0..16 {
             let (x, v, _) = self.d2(t);
             let next = (t + dot(sub(p, x), v) / dot(v, v)).clamp(l, h);
@@ -129,28 +123,19 @@ impl CurveDefinition for Trace {
         t
     }
     fn moved(&self, m: &Rigid) -> Curve {
-        Curve::Defined(Defined::new(Self {
-            placement: self.placement.then(m),
-            ..self.clone()
-        }))
+        Curve::Defined(Defined::new(Self { placement: self.placement.then(m), ..self.clone() }))
     }
     fn reflected(&self, m: &Rigid) -> Result<Curve, KernelError> {
         Ok(self.moved(m))
     }
 }
 
-impl Graph<'_> {
+impl<C: Geometry> Graph<'_, C> {
     fn cap(&self, tool: &Brep, k: Face) -> Option<Surface> {
-        let back = scale(self.law.f.dir(self.sign(k)), -1.);
-        let t = self.law.roll[usize::from(k.1 > 0)];
-        let pose = self.env.path.pose(t).ok()?;
-        let placement = Rigid { r: pose.r, t: pose.p };
-        let s = match tool.faces()[k.0].surface {
-            Surface::Cylinder(f, r) => Surface::Cylinder(Frame::new(f.o, f.z, back), r),
-            Surface::Sphere(f, r) => Surface::Sphere(Frame::new(f.o, cross(back, self.law.f.x), back), r),
-            Surface::Plane(f) => Surface::Plane(f),
-            _ => return None,
-        };
+        let pose = self.law.pose(self.law.roll[usize::from(k.1 > 0)]);
+        let placement =
+            Rigid { r: [0, 1, 2].map(|i| AXES.map(|e| pose.vector(e)[i])), t: pose.point([0.; 3]) };
+        let s = self.field.core.cap(tool, k)?;
         Some(s.moved(&placement))
     }
     // A posteriori exposure check, including the interiors of the
@@ -176,7 +161,7 @@ impl Graph<'_> {
             for pair in cuts.chunks_exact(2) {
                 for u in [0.25, 0.5, 0.75] {
                     let p = surface.point([pair[0] + (pair[1] - pair[0]) * u, t]);
-                    if !(self.env.gap(p)?.abs() <= 2. * self.env.error) {
+                    if !(self.gap(p)?.abs() <= 2. * self.field.error) {
                         return None;
                     }
                     count += 1;
@@ -200,36 +185,26 @@ impl Graph<'_> {
                 placement: Rigid::identity(),
                 rate: 0.,
             };
-            let curve = if let Boundary::Original(c, _) = &e.b {
-                c.clone()
-            } else {
-                trace.clone().curve()?
-            };
+            let curve =
+                if let Boundary::Original(c, _) = &e.b { c.clone() } else { trace.clone().curve()? };
             let eid = out.edge(EdgeCurve::Curve(curve), e.range, e.ends.map(|i| vertices[i]));
             edges.push((eid, trace));
             for j in 0..2 {
                 let [a, b] = e.range;
                 let times = [e.b.at(&law, a)?.t[j], e.b.at(&law, b)?.t[j]];
-                uses.entry(e.pair[j])
-                    .or_insert(vec![])
-                    .push((id, j, [0, 1].map(|m| (e.ends[m], times[m]))));
+                uses.entry(e.pair[j]).or_insert(vec![]).push((id, j, [0, 1].map(|m| (e.ends[m], times[m]))));
             }
         }
         for (face, mut list) in uses {
             let (surface, support) = if face.1 == 0 {
-                let s = self.support(face)?;
+                let s = self.field.core.support(law, face)?;
                 let (i, j, _) = list[0];
                 let e = &self.edges[i];
                 let p = e.b.at(&law, (e.range[0] + e.range[1]) * 0.5)?;
                 let pose = law.pose(p.t[j]);
-                let n = pose.vector(
-                    law.f
-                        .dir(self.env.core.displacement(law.f.local(pose.inverse().point(p.x)))),
-                );
-                (
-                    Surface::Defined(Frame::about(p.x, n), DefinedSurface::new(s.clone())),
-                    Some(Arc::new(s)),
-                )
+                let n =
+                    pose.vector(law.f.dir(self.field.core.project(law.f.local(pose.inverse().point(p.x))).0));
+                (Surface::Defined(Frame::about(p.x, n), DefinedSurface::new(s.clone())), Some(Arc::new(s)))
             } else {
                 (self.cap(tool, face)?, None)
             };
@@ -264,8 +239,7 @@ impl Graph<'_> {
                         polygon.push([a, b]);
                         let pose = law.pose(p.t[j]);
                         let n = pose.vector(
-                            law.f
-                                .dir(self.env.core.displacement(law.f.local(pose.inverse().point(x)))),
+                            law.f.dir(self.field.core.project(law.f.local(pose.inverse().point(x))).0),
                         );
                         let sign = dot(n, cross(du, dv));
                         if sign.abs() > orientation.abs() {
@@ -287,11 +261,7 @@ impl Graph<'_> {
                         let [a, b] = e.ends.map(|i| surface.inverse(self.points[i]));
                         Pcurve::Inverse { a, b }
                     };
-                    cycle.push(Coedge {
-                        edge: *edge,
-                        reversed: rev,
-                        pcurve,
-                    });
+                    cycle.push(Coedge { edge: *edge, reversed: rev, pcurve });
                     let next = ends[usize::from(!rev)];
                     let matches = |(i, t): (usize, f64)| i == next.0 && (t - next.1).abs() < 1e-8;
                     if matches(start) {

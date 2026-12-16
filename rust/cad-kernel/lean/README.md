@@ -1182,11 +1182,29 @@ exceeds r A₂. Rust evaluates inverse acceleration at each corner at
 the middle pose, adding bounds for variation in the generating time,
 the offset vector and the third derivative over the comparison window.
 
+A near-tangent support u can fail this test. Suppose no strong
+generator points outward and u is the only weak generator in the
+cone. Scale the coefficients of the contact normal so u has weight
+one. If u has speed at most U and all the other generators move
+inward at speed at least m, their weights sum to at most β = U/m.
+For β < 1 we have sin ∠(n,u) ≤ β and 1 − n·u ≤ β². Thus rotation
+of the radius vector costs at most r β times the angular speed
+bound along u. Write g for the remaining lower speed after this
+cost and the projected Taylor loss.
+
+For g > 0 use the separating direction (1 − t)n + t u with
+t = min(1, A₂ |Δt| / g). The bounds in `mixedNorm` and
+`tiltedSupport` exclude competing poses if g² > 2 r A₂ β².
+Take extrema across a whole facet before using its ray in a cone.
+If a whole-roll bound fails, retry on 32 slabs of generating times.
+The signs must agree across all slabs. Each slab still compares
+against all possible competing times, including other slabs.
+
 The kernel clips the posed originals, sews each strip and verifies
 the closed shell. STEP fits the moving surfaces only at interchange.
-If the clearance test declines, the 150° rounded-box example uses
-[continued intersections](RoundedContinuation.md). That continuation
-and the box-specific fitted fallback still require box geometry.
+If clearance is unresolved on a rounded tool, the kernel tries
+[continued intersections](RoundedContinuation.md). The inspection
+API and fitted fallback for rounded boxes retain their box geometry.
 
 Lean covers the algebra of seam equality, event
 polynomials, distance comparison, chord and clearance inequalities.
