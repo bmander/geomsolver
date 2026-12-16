@@ -62,17 +62,28 @@ rail once for both adjacent faces. At each endpoint pose join the
 intersections on each feature and reuse the original edge identities.
 
 On a facet solve the affine velocity equation for one coordinate.
-On a cylinder use station and time, solving for the transverse normal.
+On a cylinder first try station and time, solving for the transverse
+normal. If this chart cannot be bounded, use the normal slope in the
+bisector frame and solve the affine station equation. If that division
+also fails, take slope and station as parameters. The first harmonic
+then gives time by the half-angle quadratic. The second parameter in
+this last chart is normalized station. Each chart must have a bounded
+enclosure and reproduce the actual edge points on both incident faces.
 At a corner choose a local x axis from the interior centroid toward
 the corner. Every incident outward normal has positive x component,
 so write its direction as (1,s,w) and solve for w by tangency.
-Singular charts or ambiguous pairings can cause a refusal. The box
-specialization also handles the quadratic time chart described above.
+Singular charts or ambiguous pairings can cause a refusal.
 
 ## Events
 
 * At a change of the active feature, clip the shared source seam once.
   A competing stationary pose supplies the other incident feature.
+* A contact on a moving feature can meet its own endpoint e as the
+  generating time t approaches e. Put h = e − t. On the moving sheet
+  D(t) = D′(t) = 0, so use the divided equation
+  (D(e) − D(t) − h D′(t)) / h² = 0. Its limit is D″(t)/2. Locate
+  this zero along the rim and connect just one moving/cap pair.
+  A distinct competitor on another feature still produces two pairs.
 * At a cylinder–corner birth, the corner adds one squared distance
   coordinate to the cylinder. Dividing out the time difference and
   eliminating the added coordinate gives the regular system in
@@ -82,15 +93,58 @@ specialization also handles the quadratic time chart described above.
   then differentiate both with respect to the squared half separation.
   At zero separation the four residuals are the first four Taylor
   coefficients of the squared distance. The Rust evaluator uses a
-  local series through degree 15 and checks the original contacts.
+  local series through degree 21 and checks the original contacts.
 * Three unpaired cuts with feature pairs AB, AC, BC can meet at a
   triple point. The first hidden continuation step supplies a third
-  time estimate for a simultaneous solve in six variables.
+  time estimate for a simultaneous solve in six variables. Partition
+  the unmatched pairs into disjoint triangles before solving. Refuse
+  components with ambiguous or incomplete incidence.
 
 `RoundedContinuation.lean` proves the algebraic identities behind the
 divided systems. It does not prove completeness of event discovery,
 convergence of Newton iteration, a floating-point error bound or
 global exposure of every point.
+
+## Clearance without an exposed seam crossing
+
+A closed trim loop could lie inside a panel. Require a separate proof
+of exposure before sewing a polyhedral graph with no visible trim
+endpoints. The calculation in `continued/clearance.rs` works with
+the entire normal cone of an inset feature. It also covers contacts
+where normal velocity changes sign over a generating facet.
+
+In the generating frame, let the inverse relative motion to a competing
+pose at time separation h > 0 displace the inset point by h v + h² b
+and rotate by R. Write T = (R − I)/h. The displacement D of the offset
+point has the additional term h r T n. At an interior contact n·v = 0.
+At an exposed cap n·v ≥ 0. Thus n·(v/h + b) ≥ n·(m v + b) for any
+common multiplier m on an interior contact, or m ≤ 1/h at a cap.
+This is `coneMultiplier` in `RoundedTrim.lean`.
+
+Choose a supporting ray u and nonnegative g,k. For a = r/(1+h k)
+the vector p = a (n + h g u) supports the core at the same point.
+Completing the square against p bounds the excess squared distance
+to any competing core point from below by
+
+```
+2 p·D − |p − r n|² = 2 a (n·D + h g u·D) − a² h² |g u − k n|².
+```
+
+Divide by a h². Use an upper bound on a for the last term and
+n·T n = −h |T n|²/2. Bound |T n| by angular speed and project the
+core travel along u. The resulting test is linear in n apart from a
+constant threshold. Convert it to a per-ray test using `threshold`.
+For a positive threshold the lower cosine bound comes from clipping
+the cone by the upper bounds on signed speed. For a negative threshold
+use the unit upper bound. Intersect the admissible intervals of m at
+all flags. Bisection can narrow the cylinder stations, generating times
+and time separations. Each successful bound covers its entire interval.
+
+For distant poses a different facet may separate the whole feature.
+For planar features try positive combinations of two support normals,
+using |n + x w| ≤ 1 + x n·w + x²/2. Intersect the open intervals of x
+that work for all vertices. The time remainder bounds and the interval
+implementation in Rust are outside the Lean proofs.
 
 ## Acceptance and interchange
 
@@ -98,7 +152,7 @@ The graph uses shared vertices and edges. Loop traversal matches both
 vertex and time. Global distance queries test the guide points, edge
 samples and interior probes. The shell must pass the topology and
 geometry checks. The current trial handles one arc per feature pair
-and at most one independent triple meeting. It can miss short branches
+and requires disjoint triple meetings. It can miss short branches
 between probes or an isolated trim loop wholly inside a chart.
 Unresolved cases return to the existing solver selection.
 

@@ -170,4 +170,75 @@ theorem tiltedSupport (x y z t : R) (px : 0 < x) (py : 0 ≤ y)
     have := OrderedRing.mul_pos px px
     grind
 
+-- On an interior contact v=0. On a cap v >= 0 so the multiplier
+-- is limited by m*h <= 1. A common m lets us check affine bounds
+-- at the vertices of the whole feature, including oblique corners.
+theorem coneMultiplier (h v b m L : R) (time : 0 < h)
+    (velocity : v = 0 ∨ (0 ≤ v ∧ m*h ≤ 1)) (bound : L < b + m*v) :
+    h^2*L < h*v + h^2*b := by
+  have := OrderedRing.mul_pos (OrderedRing.mul_pos time time)
+    (show 0 < b + m*v - L by grind)
+  rcases velocity with hv | ⟨hv,limit⟩
+  · subst v; grind
+  have := OrderedRing.mul_nonneg (OrderedRing.mul_nonneg (show 0 ≤ h by grind) hv)
+    (show 0 ≤ 1-m*h by grind)
+  grind
+
+-- A per-ray threshold linear in the support direction can be summed
+-- with the cone coefficients. For a positive threshold use a lower
+-- bound c on cos = n·axis. For a negative one use the unit upper bound.
+theorem threshold (L t c cos : R) (unit : cos ≤ 1)
+    (choice : (L ≤ 0 ∧ t=L) ∨ (0 ≤ L ∧ 0 < c ∧ c ≤ cos ∧ t*c=L)) :
+    L ≤ t*cos := by
+  rcases choice with ⟨h,h'⟩ | ⟨h,hc,h',eq⟩
+  · have := OrderedRing.mul_nonneg (show 0 ≤ -L by grind) (show 0 ≤ 1-cos by grind)
+    grind
+  have pos : 0 ≤ t := by
+    by_cases hi : 0 ≤ t
+    · exact hi
+    have := OrderedRing.mul_pos hc (show 0 < -t by grind)
+    grind
+  have := OrderedRing.mul_nonneg pos (show 0 ≤ cos-c by grind)
+  grind
+
+-- For the separating vector p = a*(n+h*g*u), r=a*(1+h*k),
+-- p-r*n = a*h*(g*u-k*n). Completing the square in the displacement
+-- gives a lower bound 2*p·D - |p-r*n|² on excess squared distance.
+-- Let s=|g*u-k*n|² and q=n·D+h*g*u·D. Use the upper bound A on a.
+theorem coneClear (h a A s q : R) (pos : 0 < a) (upper : a ≤ A)
+    (square : 0 ≤ s) (bound : h^2*A*s < 2*q) :
+    0 < 2*a*q - a^2*h^2*s := by
+  have := OrderedRing.mul_nonneg
+    (OrderedRing.mul_nonneg (OrderedRing.sq_nonneg (a:=h)) square)
+    (show 0 ≤ A-a by grind)
+  have := OrderedRing.mul_pos pos (show 0 < 2*q-h^2*a*s by grind)
+  grind
+
+-- For any two unit supporting directions the square of the norm
+-- of n+x*w is 1+2*x*cos+x². This quadratic upper estimate lets
+-- each vertex contribute one interval of admissible tilts.
+theorem facetTilt (x cos length : R)
+    (unit : length^2 = 1 + 2*x*cos + x^2) :
+    2*length ≤ 2 + 2*x*cos + x^2 := by
+  have := OrderedRing.sq_nonneg (a:=length-1)
+  grind
+
+-- At a cap e=t+h, divide out the double root at the generating pose.
+-- q = D''(t)/2 + h*tail is the regular extension through h=0.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem rim (h d slope second tail cap inv : R)
+    (expansion : cap=d+h*slope+h^2*second+h^3*tail)
+    (contact : d=0) (stationary : slope=0) (away : h*inv=1) :
+    cap=0 ↔ second + h*tail=0 := by
+  have eq : cap=h^2*(second+h*tail) := by rw [expansion, contact, stationary]; grind
+  have := congrArg (fun a => a^2 * (second+h*tail)) away
+  have := congrArg (fun a => a*inv^2) eq
+  constructor
+  · intro zero
+    have := congrArg (fun a => a*inv^2) zero
+    grind
+  · intro root
+    rw [eq,root]
+    grind
+
 end RoundedTrim

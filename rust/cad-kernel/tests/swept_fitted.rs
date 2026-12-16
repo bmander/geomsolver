@@ -444,6 +444,82 @@ mod rounded_boxes {
     }
 
     #[test]
+    fn oblique_cylinders_close_at_rim_events_and_across_long_rolls() {
+        // Cases with a stationary contact at a cap, a cylinder that
+        // needs a change of chart, and a roll with no trim endpoints.
+        for (sides,draft,r,degrees,clear,faces,contacts) in [
+            (4,0.01,0.18,50_f64,false,62,23),
+            (4,0.01,0.18,150.,false,64,24),
+            (5,0.,0.18,150.,false,67,23),
+            (5,0.035,0.08,150.,true,60,18),
+        ] {
+            let half = PI/sides as f64;
+            let phase = if sides==4 {half} else {0.15};
+            let radius = if sides==4 {0.6*2_f64.sqrt()} else {0.7};
+            let points = (0..sides).map(|i| {
+                let angle = phase + 2.*half*i as f64;
+                [3.+radius*angle.cos(),radius*angle.sin(),0.]
+            }).collect::<Vec<_>>();
+            let section = build::Profile {
+                origin:[0.;3], normal:[0.,0.,1.], names:vec![], loops:vec![crate::brep::poly(&points)],
+            };
+            let block = build::drafted(&section,1.4,2.6,draft).unwrap();
+            let edges = (0..block.edges().len()).collect::<Vec<_>>();
+            let tool = rounds::rounded(&block,&edges,r,geom::tolerance(block.size())).unwrap();
+            let eps = geom::tolerance(tool.size());
+            let path = if clear {
+                let spin = |origin,axis,ratio| Box::new(Trajectory::Twist(Screw {origin,axis,ratio,advance:0.}));
+                Trajectory::Relative {
+                    source:spin([2.,-2.,0.],[0.,0.,1.],0.25),
+                    observer:spin([0.,2.,-2.],[1.,0.,0.],1.),
+                }
+            } else { tumble(0.25,0.) };
+            let a = degrees.to_radians()/2.;
+            let b = sweeps::sweep(&tool,&path,[a,-a],eps).unwrap().built().unwrap();
+            b.check(eps).unwrap();
+            assert_eq!(b.shells().len(),1);
+            assert_eq!(b.faces().len(),faces);
+            assert_eq!(b.faces().iter().filter(|f|matches!(f.surface,geom::Surface::Defined(..))).count(),contacts);
+
+            // Independent distance to the drafted inset prism. In a
+            // single angular sector the closest section is interior,
+            // on a side or at its end. Clamp each candidate in height.
+            let m = draft.tan();
+            let w = half.tan();
+            let c = radius*half.cos()-r/draft.cos();
+            let gap = |[x,y,z]:[f64;3]| {
+                let rho = (x-3.).hypot(y);
+                let theta = (y.atan2(x-3.)-phase).rem_euclid(2.*half)-half;
+                let p = rho*theta.cos()-c;
+                let q = rho*theta.sin().abs()-w*c;
+                let candidates = [z,(z-m*p)/(1.+m*m),(z-m*(p+w*q))/(1.+m*m*(1.+w*w))];
+                candidates.into_iter().map(|t| {
+                    let h = t.clamp(1.4+r,2.6-r);
+                    (p+m*h).max(0.).hypot((q+w*m*h).max(0.)).hypot(h-z)-r
+                }).fold(f64::INFINITY,f64::min)
+            };
+            let poses = (0..=256).map(|i| path.at(a*(i as f64/128.-1.)).unwrap().inverse()).collect::<Vec<_>>();
+            for id in b.edge_ids() {
+                let e = &b[id];
+                let [left,right] = b.edge_uses(id) else {panic!("open edge")};
+                for u in [0.13,0.5,0.87] {
+                    let t = e.t[0]+(e.t[1]-e.t[0])*u;
+                    let p = e.point(t,b.vertices());
+                    for pose in &poses {
+                        assert!(gap(pose.point(p))>=-2.*eps);
+                    }
+                    for co in [left,right] {
+                        let face = &b[co.face];
+                        let uv = face.loops[co.lp][co.at].pcurve.at(t,e,&face.surface,b.vertices());
+                        assert!(norm(sub(face.surface.d1(uv).0,p))<eps);
+                    }
+                }
+            }
+            step::write(&b,"analytical roll",eps,step::Fit::Exact).unwrap();
+        }
+    }
+
+    #[test]
     fn diagonal_motion_sews_native_contact_faces_at_working_precision() {
         use cad_kernel::space::dot;
         let cube=tool([0.6;3],0.18);
@@ -779,12 +855,26 @@ mod rounded_boxes {
 
     #[test]
     fn visible_flanks_follow_the_motion_and_round_radius() {
-        // A short roll exposes one additional flat per end. The
-        // longer roll exposes two, even with a smaller tool radius.
+        // The short roll now resolves its rim births analytically.
+        // The longer roll with a smaller radius exercises the fit.
         let path = tumble(0.25,0.);
-        for (degrees,r,planes,cylinders) in [(1_f64,0.15,4,8),(75.,0.096,6,10)] {
+        for (degrees,r,planes,cylinders) in [(1_f64,0.15,8,20),(75.,0.096,6,10)] {
             let a = degrees.to_radians();
-            let b = sweeps::sweep(&tool([0.6;3],r),&path,[-a,a],0.006).unwrap().built().unwrap();
+            let cube = tool([0.6;3],r);
+            let b = sweeps::sweep(&cube,&path,[-a,a],0.006).unwrap().built().unwrap();
+            if degrees==1. {
+                let eps = geom::tolerance(cube.size());
+                let env = sweeps::RoundedEnvelope::new(&cube,&path,[-a,a],eps).unwrap();
+                assert_eq!(b.shells().len(),1);
+                assert_eq!(b.faces().iter().filter(|f|matches!(f.surface,geom::Surface::Defined(..))).count(),15);
+                assert!(b.faces().iter().all(|f|!matches!(f.surface,geom::Surface::BSpline(..))));
+                for e in b.edges() {
+                    for j in 0..=12 {
+                        let t = e.t[0]+(e.t[1]-e.t[0])*(j as f64/12.);
+                        assert!(env.gap(e.point(t,b.vertices())).unwrap().abs()<eps);
+                    }
+                }
+            }
             let count = |kind: &str| b.faces().iter().filter(|f| f.surface.kind()==kind).count();
             assert_eq!((count("plane"),count("cylinder")),(planes,cylinders));
             b.check(geom::tolerance(b.size())).unwrap();

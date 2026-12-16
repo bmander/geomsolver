@@ -4,10 +4,11 @@
 //!
 //! A cut is indexed by its two generators, with one time per use.
 //! Continue from the source seams, rims and original endpoint edges.
-//! This trial handles isolated cusp ends and a single triple meeting.
+//! Resolve isolated cusp ends and independent triple meetings.
 //! Ambiguous incidence or a failed exposure check declines the trial.
 //! Discovery and global visibility checks are numerical. The support
 //! charts and implicit edge equations are independent of fit spacing.
+mod clearance;
 pub(in crate::swept::arranged::rounded) mod hull;
 mod solve;
 use solve::{delta, len, solve};
@@ -101,6 +102,9 @@ impl Boundary {
     }
 }
 trait Geometry: Convex {
+    fn clearance(&self, _law: Law) -> bool {
+        false
+    }
     fn feature(&self, k: Face) -> Feature;
     fn cap(&self, tool: &Brep, k: Face) -> Option<Surface>;
     fn support(&self, law: Law, k: Face) -> Option<support::Support>;
@@ -297,13 +301,24 @@ impl<C: Geometry> Graph<'_, C> {
                 let mut z = no;
                 let mut t = hidden(no)?.1;
                 let spin = law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>();
-                let local = matches!(b, Boundary::Rail(..) | Boundary::Seam(..))
-                    && spin * (t - b.at(&law, no)?.t[0]).abs() < 0.0125;
+                // At a fixed end the competing minimum can be born
+                // on this very feature. At coincidence the rim ends
+                // on the zero of the second time derivative, with a
+                // single moving/cap pair instead of a self crossing.
+                let boundary = b.at(&law, no)?;
+                let near = spin * (t - boundary.t[0]).abs() < 0.0125;
+                let rim = near
+                    && matches!(b, Boundary::Rim(..))
+                    && field.foot(boundary.x, t, f64::INFINITY)?.face == pair[0].0;
+                let local = rim || (near && matches!(b, Boundary::Rail(..) | Boundary::Seam(..)));
                 if local {
-                    let f = pair
-                        .into_iter()
-                        .map(|k| self.feature(k))
-                        .min_by_key(|k| k.sign.iter().filter(|&&x| x != 0.).count())?;
+                    let f = if rim {
+                        self.feature(pair[0])
+                    } else {
+                        pair.into_iter()
+                            .map(|k| self.feature(k))
+                            .min_by_key(|k| k.sign.iter().filter(|&&x| x != 0.).count())?
+                    };
                     let curvature = |u| {
                         let p = b.at(&law, u)?;
                         Some(law.rows::<4>(p.x, p.t[0], 3, f).1[1][3])
@@ -388,14 +403,16 @@ pub(in crate::swept::arranged::rounded) fn build(
     finish(g, tool, eps)
 }
 fn finish<C: Geometry>(mut g: Graph<'_, C>, tool: &Brep, eps: f64) -> Option<Brep> {
-    // A contact contour without an exposed seam crossing could
-    // still enclose a wholly internal trim loop. The separate
-    // clearance solver handles the proven all-exposed class.
+    // An empty list of seam crossings cannot exclude a trim loop
+    // wholly inside a panel. Require independent clearance in that case.
     if g.ports.is_empty() {
-        return None;
+        if !g.field.core.clearance(g.law) {
+            return None;
+        }
+    } else {
+        g.events()?;
+        g.connect()?;
     }
-    g.events()?;
-    g.connect()?;
     g.sew(tool, eps)
 }
 impl<C: Geometry> Graph<'_, C> {
@@ -437,7 +454,7 @@ impl<C: Geometry> Graph<'_, C> {
             if pair[0] == pair[1] {
                 if pair[0].1 != 0
                     || (p.t[1] - p.t[0]).abs() * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>()
-                        > 0.25
+                        > 0.5
                 {
                     return None;
                 }
@@ -454,88 +471,106 @@ impl<C: Geometry> Graph<'_, C> {
                 singles.push((pair, p))
             }
         }
-        if !singles.is_empty() {
-            // Three single ends AB, BC, AC can meet away from any
-            // seam. March from the best separated pair until the
-            // third pose wins, then solve all six equations jointly.
-            let mut faces = BTreeMap::new();
-            for (pair, p) in &singles {
-                for j in 0..2 {
-                    faces.entry(pair[j]).or_insert(vec![]).push(p.t[j])
-                }
+        // Disconnected components of the unmatched feature graph are
+        // independent. A triangle with degree two at each label is
+        // forced. Never guess a matching for an ambiguous component.
+        while let Some(first) = singles.pop() {
+            let mut group = vec![first];
+            for label in first.0 {
+                let i = singles.iter().position(|(pair, _)| pair.contains(&label))?;
+                group.push(singles.swap_remove(i));
             }
-            if faces.len() != 3 || singles.len() != 3 {
+            let third = *group[1].0.iter().find(|x| !first.0.contains(x))?;
+            if !group[2].0.contains(&third)
+                || singles.iter().any(|(p, _)| p.iter().any(|f| first.0.contains(f) || *f == third))
+            {
                 return None;
             }
-            if faces.values().any(|q| q.len() != 2) {
-                return None;
+            group.sort_by_key(|entry| entry.0);
+            self.triple(group)?;
+        }
+        Some(())
+    }
+    fn triple(&mut self, singles: Vec<(Pair, State)>) -> Option<()> {
+        // Three single ends AB, BC, AC can meet away from any
+        // seam. March from the best separated pair until the
+        // third pose wins, then solve all six equations jointly.
+        let mut faces = BTreeMap::new();
+        for (pair, p) in &singles {
+            for j in 0..2 {
+                faces.entry(pair[j]).or_insert(vec![]).push(p.t[j])
             }
-            let mut times = [0.; 3];
-            let labels: Vec<_> = faces.keys().copied().collect();
-            for i in 0..3 {
-                times[i] = faces[&labels[i]].iter().sum::<f64>() * 0.5
-            }
-            let mut x = scale(singles.iter().fold([0.; 3], |a, p| add(a, p.1.x)), 1. / 3.);
-            let &(pair, mut p) = singles.iter().max_by(|a, b| {
-                let dt = |q: State| (q.t[0] - q.t[1]).abs();
-                dt(a.1).total_cmp(&dt(b.1))
-            })?;
-            let mut dir =
-                delta(State { x, t: pair.map(|k| times[labels.binary_search(&k).unwrap()]) }.vec(), p.vec());
-            let mut seeded = false;
-            let initial = p;
-            for step in 0..200 {
-                (p, dir) = (0..10).find_map(|n| {
-                    self.law.step(pair.map(|k| self.feature(k)), p, dir, 0.02 * 0.5f64.powi(n))
-                })?;
+        }
+        if faces.len() != 3 || singles.len() != 3 {
+            return None;
+        }
+        if faces.values().any(|q| q.len() != 2) {
+            return None;
+        }
+        let mut times = [0.; 3];
+        let labels: Vec<_> = faces.keys().copied().collect();
+        for i in 0..3 {
+            times[i] = faces[&labels[i]].iter().sum::<f64>() * 0.5
+        }
+        let mut x = scale(singles.iter().fold([0.; 3], |a, p| add(a, p.1.x)), 1. / 3.);
+        let &(pair, mut p) = singles.iter().max_by(|a, b| {
+            let dt = |q: State| (q.t[0] - q.t[1]).abs();
+            dt(a.1).total_cmp(&dt(b.1))
+        })?;
+        let mut dir =
+            delta(State { x, t: pair.map(|k| times[labels.binary_search(&k).unwrap()]) }.vec(), p.vec());
+        let mut seeded = false;
+        let initial = p;
+        for step in 0..200 {
+            (p, dir) = (0..10)
+                .find_map(|n| self.law.step(pair.map(|k| self.feature(k)), p, dir, 0.02 * 0.5f64.powi(n)))?;
 
-                let (d, _, t) = self.field.witness(p.x, self.law.r)?;
-                if d < -self.field.error {
-                    if step == 0 {
-                        p = initial;
-                        dir = dir.map(|v| -v);
-                        continue;
-                    }
-                    let q = self.field.foot(p.x, t, f64::INFINITY)?;
-                    seeded = true;
-                    x = p.x;
-                    for i in 0..3 {
-                        times[i] = pair.iter().position(|&k| k == labels[i]).map_or(q.time, |j| p.t[j])
-                    }
-                    break;
+            let (d, _, t) = self.field.witness(p.x, self.law.r)?;
+            if d < -self.field.error {
+                if step == 0 {
+                    p = initial;
+                    dir = dir.map(|v| -v);
+                    continue;
                 }
-            }
-            if !seeded {
-                return None;
-            }
-            for _ in 0..25 {
-                let mut m = [[0.; 6]; 6];
-                let mut r = [0.; 6];
+                let q = self.field.foot(p.x, t, f64::INFINITY)?;
+                seeded = true;
+                x = p.x;
                 for i in 0..3 {
-                    let (a, b) = self.law.rows(x, times[i], 3 + i, self.feature(labels[i]));
-                    r[2 * i..2 * i + 2].copy_from_slice(&a);
-                    m[2 * i..2 * i + 2].copy_from_slice(&b);
+                    times[i] = pair.iter().position(|&k| k == labels[i]).map_or(q.time, |j| p.t[j])
                 }
-                let d = solve(m, r)?;
-                for i in 0..3 {
-                    x[i] -= d[i];
-                    times[i] -= d[3 + i];
-                    if !(self.law.roll[0]..=self.law.roll[1]).contains(&times[i]) {
-                        return None;
-                    }
-                }
-                if d.iter().all(|z| z.abs() < 1e-11) {
-                    break;
-                }
+                break;
             }
-            let i = self.node(x);
-            for (pair, _) in singles {
-                let p = State { x, t: pair.map(|f| times[labels.binary_search(&f).unwrap()]) };
-                if !self.clear(p, pair.map(|k| self.feature(k))) {
+        }
+        if !seeded {
+            return None;
+        }
+        for _ in 0..25 {
+            let mut m = [[0.; 6]; 6];
+            let mut r = [0.; 6];
+            for i in 0..3 {
+                let (a, b) = self.law.rows(x, times[i], 3 + i, self.feature(labels[i]));
+                r[2 * i..2 * i + 2].copy_from_slice(&a);
+                m[2 * i..2 * i + 2].copy_from_slice(&b);
+            }
+            let d = solve(m, r)?;
+            for i in 0..3 {
+                x[i] -= d[i];
+                times[i] -= d[3 + i];
+                if !(self.law.roll[0]..=self.law.roll[1]).contains(&times[i]) {
                     return None;
                 }
-                self.port(pair, i, p);
             }
+            if d.iter().all(|z| z.abs() < 1e-11) {
+                break;
+            }
+        }
+        let i = self.node(x);
+        for (pair, _) in singles {
+            let p = State { x, t: pair.map(|f| times[labels.binary_search(&f).unwrap()]) };
+            if !self.clear(p, pair.map(|k| self.feature(k))) {
+                return None;
+            }
+            self.port(pair, i, p);
         }
         Some(())
     }
@@ -549,7 +584,7 @@ impl<C: Geometry> Graph<'_, C> {
             if pair[0] == pair[1]
                 && (pair[0].1 != 0
                     || (a.t[1] - a.t[0]).abs() * self.law.screws.iter().map(|s| s.ratio.abs()).sum::<f64>()
-                        > 0.25)
+                        > 0.5)
             {
                 return None;
             }

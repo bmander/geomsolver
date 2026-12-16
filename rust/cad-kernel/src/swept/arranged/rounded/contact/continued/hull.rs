@@ -157,6 +157,9 @@ impl Convex for Hull {
     }
 }
 impl Geometry for Hull {
+    fn clearance(&self, law: Law) -> bool {
+        self.excludes_competitors(law)
+    }
     fn feature(&self, k: Face) -> Feature {
         Feature {
             cap: k.1,

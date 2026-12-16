@@ -108,14 +108,14 @@ impl Law {
     // Taylor expansion of the fixed-feature squared distance around
     // the midpoint. Evaluate symmetric divided differences directly,
     // including the limit where the two stationary times coincide.
-    fn series(&self, x: V, mid: f64, s: Feature) -> [f64; 16] {
+    fn series(&self, x: V, mid: f64, s: Feature) -> [f64; 22] {
         let [a, b] = self.screws;
 
         let ia = a.at(mid).unwrap().inverse();
         let ob = b.at(mid).unwrap();
         let wa = scale(a.axis, -a.ratio);
         let wb = scale(b.axis, b.ratio);
-        const N: usize = 16;
+        const N: usize = 22;
         let mut r = [[0.; 3]; N];
         r[0] = sub(ob.point(x), a.origin);
         r[1] = ob.velocity(x);
@@ -161,6 +161,17 @@ impl Law {
         }
         y
     }
+    // On a rim the moving pose s and the endpoint e share a feature.
+    // The third constraint is (D(e)-D(s)-(e-s)D'(s))/(e-s)^2.
+    // Its limit at the rim is D''(s)/2.
+    fn rim(&self, p: State, pair: [Feature; 2], i: usize) -> [f64; 4] {
+        let j = 1 - i;
+        let t = p.t[i];
+        let end = self.roll[usize::from(pair[j].cap > 0)];
+        let d = self.series(p.x, t, pair[i]);
+        let q = d[2..].iter().rev().fold(0., |a, &b| a * (end - t) + b);
+        [d[0], d[1], q, p.t[j] - end]
+    }
     // The higher dimensional normal cone adds one squared
     // coordinate w². Eliminate w/h by stationarity before dividing
     // the difference of distances by h². At h=0 this picks the
@@ -197,10 +208,23 @@ impl Law {
             } else {
                 None
             };
-            if pair[0] == pair[1] || birth.is_some() {
-                let eval = |v| match birth {
-                    None => self.symmetric(State::from(v), pair[0]),
-                    Some((i, j)) => self.birth(State::from(v), pair, i, j),
+            let rim = (0..2).find(|&i| {
+                pair[i].cap == 0
+                    && pair[1 - i].cap != 0
+                    && pair[i] == Feature { cap: 0, ..pair[1 - i] }
+                    && (center[3] - center[4]).abs() * self.screws.iter().map(|s| s.ratio.abs()).sum::<f64>()
+                        < 0.25
+            });
+            if pair[0] == pair[1] || birth.is_some() || rim.is_some() {
+                let eval = |v| {
+                    if let Some(i) = rim {
+                        self.rim(State::from(v), pair, i)
+                    } else {
+                        match birth {
+                            None => self.symmetric(State::from(v), pair[0]),
+                            Some((i, j)) => self.birth(State::from(v), pair, i, j),
+                        }
+                    }
                 };
                 r[..4].copy_from_slice(&eval(v));
                 for j in 0..5 {

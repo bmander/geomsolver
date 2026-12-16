@@ -13,6 +13,8 @@ enum Chart {
     Plane(usize, usize),
     Corner(usize),
     Cone(Span),
+    Fan(Span),
+    TimedFan(Span, f64),
     Station(usize, usize),
     Angle(usize),
     Saddle(usize, f64),
@@ -233,6 +235,34 @@ impl hull::Hull {
             placement: Rigid::identity(),
             size: size + radius,
         };
+        if s.enclose(s.domain()).bounded() {
+            return Some(s);
+        }
+        if !matches!(chart, Chart::Station(..)) {
+            return None;
+        }
+        // If the transverse velocity can vanish, switch the independent
+        // coordinate to the normal's slope in the bisector frame.
+        let mut span = [f64::INFINITY, f64::NEG_INFINITY];
+        for &id in ids {
+            let [x, y, _] = frame.dir_local(flag(id).n);
+            if !(x > 0.) {
+                return None;
+            }
+            span = [span[0].min(y / x), span[1].max(y / x)];
+        }
+        if !(span[0] < span[1]) {
+            return None;
+        }
+        let s = Support { chart: Chart::Fan(span), ..s };
+        if s.enclose(s.domain()).bounded() {
+            return Some(s);
+        }
+        if law.screws[0].ratio == 0. {
+            return None;
+        }
+        let branch = (s.rates[0][0][1] + s.rates[1][0][1]).signum();
+        let s = Support { chart: Chart::TimedFan(span, branch), time: [0., 1.], ..s };
         s.enclose(s.domain()).bounded().then_some(s)
     }
 }
@@ -310,7 +340,8 @@ impl Support {
             Chart::Plane(_, i) | Chart::Station(i, _) => [station(i), t],
             Chart::Corner(i) | Chart::Angle(i) => [angle(i), t],
             Chart::Saddle(i, _) => [angle(i), station(i)],
-            Chart::Cone([l, h]) => [(q[1] / q[0] - l) / (h - l), t],
+            Chart::TimedFan([l, h], _) => [(q[1] / q[0] - l) / (h - l), station(2)],
+            Chart::Cone([l, h]) | Chart::Fan([l, h]) => [(q[1] / q[0] - l) / (h - l), t],
         }
     }
     fn at<X: Read>(&self, u: X, mut t: X) -> [X; 3] {
@@ -327,7 +358,14 @@ impl Support {
             n[j] = (X::of(1.) - u).scaled(s[j]);
             n[k] = u.scaled(s[k]);
         }
-        if let Chart::Saddle(i, branch) = self.chart {
+        if let Chart::TimedFan([a, b], _) = self.chart {
+            n = [X::of(1.), X::of(a) + u.scaled(b - a), X::of(0.)];
+        }
+        if let Chart::Saddle(_, branch) | Chart::TimedFan(_, branch) = self.chart {
+            let i = match self.chart {
+                Chart::Saddle(i, _) => i,
+                _ => 2,
+            };
             c[i] = station(i, t);
             let [l, r] = self.rates.map(|m| [0, 1, 2].map(|j| product(n, constant3(m.map(|v| v[j])))));
             let [a0, a1, a2] = [0, 1, 2].map(|j| l[j] + t * (r[j] - l[j]));
@@ -340,6 +378,11 @@ impl Support {
             let [l, r] = self.rates.map(|m| m.map(rate));
             let v = [0, 1, 2].map(|i| l[i] + (r[i] - l[i]) * u);
             match self.chart {
+                Chart::Fan([a, b]) => {
+                    n = [X::of(1.), X::of(a) + u.scaled(b - a), X::of(0.)];
+                    let (x, y) = (product(n, l), product(n, r));
+                    c[2] = station(2, x / (x - y));
+                }
                 Chart::Cone([a, b]) => {
                     n = [X::of(1.), X::of(a) + u.scaled(b - a), X::of(0.)];
                     n[2] = -product(n, v) / v[2];
@@ -359,7 +402,7 @@ impl Support {
                     let slope = rate(self.slope);
                     c[i] = X::of(-h[i]) - product(n, v) / slope;
                 }
-                Chart::Saddle(..) => unreachable!(),
+                Chart::Saddle(..) | Chart::TimedFan(..) => unreachable!(),
             }
         }
         let length = product(n, n).sqrt();
