@@ -70,3 +70,33 @@ Run the checks from `rust/cad-kernel`.
 lean -DwarningAsError=true lean/ContactDegree.lean
 cargo test --test kernel -- swept_degree::
 ```
+
+## From traces to directed wires
+
+The two sides of a trace retain their own material parameters and time.
+At a prospective vertex, cycle through incident sectors. Impose one
+common spatial point. Shared source incidences constrain times and
+coedge parameters, while transverse returns have independent times.
+The local system uses scaled QR and rejects rank loss. At a return
+whose times coalesce, the scalar triple product in `collapse` supplies
+an additional constraint. At an isolated pinch of a returning edge,
+the edge tangent and velocity are parallel. Both preimages must
+approach the solution from opposite sides.
+
+A smooth source split can impose redundant contact constraints. The
+representative surface solves contact and each adjacent surface has
+its own normal and speed checked. These numerical checks also appear
+in the continuation of the smooth split. The algebra in Lean assumes
+the differential data and does not certify root isolation, numerical
+conditioning, or topology.
+
+`Envelope::sew` uses a search radius only for proposing vertices.
+A separate traversal uses the cyclic order of the accepted incidences
+to build the coedges of each wire. Relative orientation is propagated
+across opposite uses. `Network::clipped` writes the solved vertex back
+to the incident traces, preserving separate parameter witnesses.
+`departures` and `reveal` predict missing branches to trace. The fan
+search has finite depth and a finite search budget. An open chain
+remains open when no verified continuation has been found. Even a
+network with all its wires closed would still need loop nesting,
+material orientation, support surfaces and geometric validation.

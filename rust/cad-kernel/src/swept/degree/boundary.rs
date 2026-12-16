@@ -3,6 +3,35 @@
 use super::*;
 use Generator::*;
 
+// Adjacent source faces may share a chain of coedges of very
+// different lengths. A midpoint cannot identify the active member.
+// Compare projections on the bounded curves, retaining both endpoints
+// as candidates at periodic cuts.
+pub(super) fn nearest(e: &crate::topo::Edge, p: V) -> Option<(f64, f64)> {
+    let EdgeCurve::Curve(c) = &e.curve else {
+        return None;
+    };
+    let [a, b] = e.t;
+    let cost = |t| norm(sub(c.point(t), p));
+    let mut u = (0..=12)
+        .map(|i| a + (b - a) * (i as f64 / 12.))
+        .min_by(|x, y| cost(*x).total_cmp(&cost(*y)))?;
+    let mut d = cost(u);
+    for _ in 0..10 {
+        let (q, v) = c.d1(u);
+        let t = (u + dot(sub(p, q), v) / dot(v, v)).clamp(a, b);
+        if !t.is_finite() || t == u {
+            break;
+        }
+        let next = cost(t);
+        if next >= d {
+            break;
+        }
+        (u, d) = (t, next);
+    }
+    Some((u, d))
+}
+
 impl Envelope<'_> {
     /// Project a nearby point to a shared vertex trajectory or to a
     /// shared edge at the beginning or end of the motion.
@@ -85,48 +114,43 @@ impl Envelope<'_> {
                     return Ok(None);
                 };
                 let m = self.path.at(t)?;
-                let edge = match (a, b) {
-                    (Edge(i), _) | (_, Edge(i)) => self.edges.get(i).copied(),
+                let projection = match (a, b) {
+                    (Edge(i), _) | (_, Edge(i)) => self.edges.get(i).copied().and_then(|id| {
+                        let u = sides.iter().find(|s| matches!(s.generator, Edge(_)))?.args[0];
+                        Some((id, u))
+                    }),
                     (Start(i), Start(j)) | (End(i), End(j)) => {
                         let Some(f) = self.tool.faces().get(i) else {
                             return Ok(None);
                         };
+                        let q = m.inverse().point(p);
                         f.loops
                             .iter()
                             .flatten()
-                            .map(|c| c.edge)
-                            .filter(|&e| self.tool.edge_uses(e).iter().any(|s| s.face.index() == j))
-                            .min_by(|&a, &b| {
-                                let dist = |e| {
-                                    let edge = self.tool.edge(e);
-                                    let u = 0.5 * (edge.t[0] + edge.t[1]);
-                                    norm(sub(m.point(edge.point(u, self.tool.vertices())), p))
-                                };
-                                dist(a).total_cmp(&dist(b))
+                            .filter_map(|c| {
+                                if !self
+                                    .tool
+                                    .edge_uses(c.edge)
+                                    .iter()
+                                    .any(|s| s.face.index() == j)
+                                {
+                                    return None;
+                                }
+                                let (u, d) = nearest(self.tool.edge(c.edge), q)?;
+                                Some((c.edge, u, d))
                             })
+                            .min_by(|l, r| l.2.total_cmp(&r.2))
+                            .map(|(id, u, _)| (id, u))
                     }
                     _ => None,
                 };
-                let Some(id) = edge else { return Ok(None) };
+                let Some((id, mut u)) = projection else {
+                    return Ok(None);
+                };
                 let e = self.tool.edge(id);
                 let EdgeCurve::Curve(c) = &e.curve else {
                     return Ok(None);
                 };
-                let mut u = sides
-                    .iter()
-                    .find(|s| matches!(s.generator, Edge(_)))
-                    .map_or_else(
-                        || {
-                            (0..=12)
-                                .map(|k| e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 12.)
-                                .min_by(|&a, &b| {
-                                    let score = |u| norm(sub(m.point(c.point(u)), p));
-                                    score(a).total_cmp(&score(b))
-                                })
-                                .unwrap()
-                        },
-                        |s| s.args[0],
-                    );
                 let mut solution = None;
                 for _ in 0..12 {
                     if !(e.t[0]..=e.t[1]).contains(&u) {
@@ -188,7 +212,7 @@ impl Envelope<'_> {
                         solution = Some((x, tangent));
                         break;
                     }
-                    u -= h / dot(d, dx);
+                    u = solve::unwrap_edge(e, u - h / dot(d, dx));
                 }
                 let Some(sol) = solution else { return Ok(None) };
                 sol

@@ -78,3 +78,51 @@ theorem trimCorrection (gs gt hs ht g h : R) :
     gs*ds + gt*dt = g*det ∧ hs*ds + ht*dt = h*det := by
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- At coalescing times on a cap and an incident edge, subtract the
+-- common point on the cap and divide by the time separation. If
+-- the limiting material velocity lies in the cap tangent span, its
+-- normal speed vanishes. For two meeting edges the spanning vectors
+-- are the two incident tangents instead.
+theorem collapse (u v w : P R) (a b : R) (h : w = vel u v a b) :
+    dot (cross u v) w = 0 := by
+  rw [h]
+  unfold dot cross vel
+  grind
+
+-- Differential of the additional scalar equation. The coedge
+-- derivatives and the time derivative enter independently.
+theorem collapseDerivative (u v w du dv dw : P R) :
+    dot (cross du v) w + dot (cross u dv) w + dot (cross u v) dw =
+    dot (cross v w) du + dot (cross w u) dv + dot (cross u v) dw := by
+  unfold dot cross
+  grind
+end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- At height h on a cylinder, w is the velocity of the point on
+-- the axis. A nonzero radius vector parallel to axis × w is
+-- perpendicular to both axis and the velocity at the contact.
+theorem cylinderContact (axis w omega : P R) (scale : R) :
+    let d := cross axis w
+    let radial : P R := (scale*d.1, scale*d.2.1, scale*d.2.2)
+    dot axis radial = 0 ∧ dot radial (vel w (cross omega radial) 1 1) = 0 := by
+  simp only [dot, vel, cross]
+  grind
+
+-- Plane contact is au+bv+c=0. Its other coordinate is the
+-- projection -bu+av along the line. No division at a=b=0.
+theorem planeContact (a b c s : R) :
+    let d := a*a + b*b
+    let u := -a*c - b*s
+    let v := -b*c + a*s
+    a*u + b*v + c*d = 0 ∧ -b*u + a*v = s*d := by
+  grind
+end ContactDegree

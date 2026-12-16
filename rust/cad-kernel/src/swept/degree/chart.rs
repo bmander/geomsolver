@@ -24,6 +24,8 @@ pub enum SeamKind {
     Crossing,
     /// Smooth contact reaches the trim of its source face.
     Tangent,
+    /// Two contacts agree along a smooth source edge.
+    Smooth,
     /// A contact reaches the initial or final pose.
     Cap,
     /// An original edge at an endpoint, or a moving source vertex.
@@ -153,6 +155,7 @@ impl<'a> Envelope<'a> {
         let [a, b] = s.sides;
         let next = match s.kind {
             SeamKind::Cap => self.cap_contact(a, p)?,
+            SeamKind::Smooth => self.smooth([a, b], p)?,
             SeamKind::Tangent => self.join(a, b, p)?,
             SeamKind::Boundary => self.boundary([a, b], p)?,
             SeamKind::Crossing => self.intersect([a, b], p)?,

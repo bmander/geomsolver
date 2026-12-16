@@ -194,3 +194,163 @@ fn smooth_cap_trim() {
     let s = env.advance(seam, 0.1).unwrap().unwrap();
     assert!(s.point[0].abs() < 1e-9 && (norm(s.point) - 1.).abs() < 1e-9);
 }
+
+#[test]
+fn closed_fans_require_shared_source_incidence() {
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    let path = Trajectory::bezier_tumble([0.; 3], [[0.; 3]; 4], [0.; 3]).unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 1).unwrap();
+    let mut paths = vec![];
+    for k in 0..3 {
+        let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+        for l in [-1., 1.] {
+            for r in [-1., 1.] {
+                let mut x = [0.; 3];
+                x[a] = l;
+                x[b] = r;
+                let get = |axis: usize| {
+                    let mut d = [0.; 3];
+                    d[axis] = x[axis];
+                    let mut p = scale(x, 0.8);
+                    p[axis] = 0.;
+                    env.section(p, d).unwrap()[1]
+                };
+                let pair = [get(a), get(b)];
+                let mut path = vec![];
+                // No endpoints are equal. All three incident coedges
+                // must solve to the original corner.
+                for t in [-0.999, 0., 0.999] {
+                    x[k] = t;
+                    path.push(env.boundary(pair, x).unwrap().unwrap());
+                }
+                paths.push(path);
+            }
+        }
+    }
+    let net = env.sew(&paths, 0.005).unwrap();
+    assert_eq!(net.vertices.len(), 8);
+    assert!(net.vertices.iter().all(|(j, fan)| j.gap < 1e-11
+        && fan.len() == 3
+        && j.point.iter().all(|x| (x.abs() - 1.).abs() < 1e-11)));
+    assert_eq!(net.wires.len(), 6);
+    assert!(net.wires.iter().all(|w| w.closed && w.uses.len() == 4));
+    assert!(net.ends.iter().flatten().all(Option::is_some));
+    let mut uses = vec![[None; 2]; paths.len()];
+    for w in &net.wires {
+        for u in &w.uses {
+            assert!(uses[u.arc][u.side].replace(u.last).is_none());
+        }
+    }
+    assert!(uses
+        .iter()
+        .all(|p| matches!(p, [Some(false), Some(true)] | [Some(true), Some(false)])));
+    let clipped = net.clipped(&paths).unwrap();
+    for w in &net.wires {
+        for (a, b) in w.uses.iter().zip(w.uses.iter().cycle().skip(1)) {
+            let end = |id: usize, last| {
+                if last {
+                    clipped[id].last().unwrap().point
+                } else {
+                    clipped[id][0].point
+                }
+            };
+            assert_eq!(end(a.arc, !a.last), end(b.arc, b.last));
+        }
+    }
+    paths.pop();
+    assert!(net.clipped(&paths).is_err());
+    let net = env.sew(&paths, 0.005).unwrap();
+    assert_eq!(net.vertices.len(), 6);
+    assert!(net.wires.iter().any(|w| !w.closed));
+    assert_eq!(net.wires.iter().map(|w| w.uses.len()).sum::<usize>(), 22);
+}
+
+#[test]
+fn across_a_smooth_source_split() {
+    let p = [
+        [0., 0., -1.],
+        [1., 0., -1.],
+        [1., 0., 0.],
+        [1., 0., 1.],
+        [0., 0., 1.],
+    ];
+    let profile = build::Profile {
+        origin: p[0],
+        normal: [0., -1., 0.],
+        names: vec![],
+        loops: vec![(0..5)
+            .map(|i| build::ProfileEdge::Line {
+                a: p[i],
+                b: p[(i + 1) % 5],
+            })
+            .collect()],
+    };
+    let tool = build::revolve(&profile, [0.; 3], [0., 0., 1.], TAU).unwrap();
+    let path = slide();
+    let env = Envelope::new(&tool, &path, [0., 1.], 10).unwrap();
+    let sample = |z| env.section([3., 0., z], [0., 1., 0.]).unwrap()[1];
+    let s = env
+        .smooth([sample(-0.01), sample(0.01)], [3., 1., 0.])
+        .unwrap()
+        .unwrap();
+    assert_ne!(s.sides[0].generator, s.sides[1].generator);
+    assert!(norm(sub(s.sides[0].point, s.sides[1].point)) < 1e-10);
+    let q = env.advance(s, 0.25).unwrap().unwrap();
+    assert!((norm(sub(q.point, s.point)) - 0.25).abs() < 1e-9);
+    assert!((q.point[1] - 1.).abs() < 1e-10 && q.point[2].abs() < 1e-10);
+}
+
+#[test]
+fn self_intersection_of_a_rotating_edge_ends_at_a_pinch() {
+    use cad_kernel::swept::degree;
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    // Rotate about Z and translate in Z by (t - 1/2)^2. At equal
+    // heights the preimages on y=z=1 have x=±tan(t-1/2).
+    let c = [0.25, -1. / 12., -1. / 12., 0.25].map(|z| [0., 0., z]);
+    let path = Trajectory::bezier_tumble([0.; 3], c, [0., 0., 1.]).unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 8).unwrap();
+    let (i, e) = tool
+        .edges()
+        .iter()
+        .enumerate()
+        .find(|(_, e)| {
+            e.v.iter().all(|&v| {
+                let [_, y, z] = tool.vertex(v).point();
+                y == 1. && z == 1.
+            })
+        })
+        .unwrap();
+    let at = |h: f64| {
+        let [l, r] = e.t.map(|u| e.point(u, tool.vertices())[0]);
+        let u = e.t[0] + (e.t[1] - e.t[0]) * (h.tan() - l) / (r - l);
+        let t = 0.5 + h;
+        let point = path.at(t).unwrap().point(e.point(u, tool.vertices()));
+        degree::Hit {
+            generator: Generator::Edge(i),
+            point,
+            normal: [0., 0., 1.],
+            args: [u, 0., t],
+            distance: 0.,
+        }
+    };
+    let sides = [at(-0.02), at(0.02)];
+    assert!(norm(sub(sides[0].point, sides[1].point)) < 1e-12);
+    let seam = degree::Seam {
+        sides,
+        point: sides[0].point,
+        tangent: [0., 0., 1.],
+        kind: degree::SeamKind::Crossing,
+    };
+    let j = env.pinch(seam, 0.001).unwrap();
+    assert!(norm(sub(j.point, at(0.).point)) < 1e-12);
+    assert!(env.pinch(seam, 1e-6).is_none());
+    assert!(env
+        .pinch(
+            degree::Seam {
+                sides: [at(0.01), at(0.02)],
+                ..seam
+            },
+            0.1
+        )
+        .is_none());
+}

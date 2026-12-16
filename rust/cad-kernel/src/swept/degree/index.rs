@@ -38,8 +38,15 @@ impl Bounds {
                 }
                 continue;
             }
-            let u = (self.lo[k] - l.origin[k]) / l.dir[k];
-            let v = (self.hi[k] - l.origin[k]) / l.dir[k];
+            let parameter = |x: f64| {
+                if l.inverse[k].is_finite() {
+                    (x - l.origin[k]) * l.inverse[k]
+                } else {
+                    (x - l.origin[k]) / l.dir[k]
+                }
+            };
+            let u = parameter(self.lo[k]);
+            let v = parameter(self.hi[k]);
             a = a.max(u.min(v));
             b = b.min(u.max(v));
             if a > b {

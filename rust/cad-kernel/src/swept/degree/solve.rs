@@ -31,7 +31,40 @@ fn derivatives(s: &Surface, [u, v]: Uv) -> Option<[V; 6]> {
     Some([p, a, b, aa, ab, bb])
 }
 
+// A regular closed edge may have a nonperiodic spline representation.
+// Continue through its endpoint only if the source vertex is shared
+// and the one-sided tangents agree.
+pub(super) fn unwrap_edge(e: &crate::topo::Edge, t: f64) -> f64 {
+    let [a, b] = e.t;
+    if !(a..=b).contains(&t) && e.closed() && a < b {
+        if let EdgeCurve::Curve(c) = &e.curve {
+            if dot(unit(c.d1(a).1), unit(c.d1(b).1)) > 1. - 1e-10 {
+                return a + (t - a).rem_euclid(b - a);
+            }
+        }
+    }
+    t
+}
+
 impl Envelope<'_> {
+    pub(super) fn unwrap_face(&self, i: usize, x: &mut V) {
+        let dom = &self.domains[i];
+        for (k, period) in self.tool.faces()[i]
+            .surface
+            .periods()
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(p) = period {
+                let lo = dom.lo[k];
+                let hi = dom.hi[k];
+                if (hi - lo - p).abs() <= 1e-8 * p && !(lo..=hi).contains(&x[k]) {
+                    x[k] = lo + (x[k] - lo).rem_euclid(p);
+                }
+            }
+        }
+    }
+
     pub(super) fn edge_flow(&self, i: usize, u: f64, w: Twist, p: V) -> Option<[f64; 2]> {
         let id = self.edges[i];
         let mut speed = [0.; 2];
@@ -65,7 +98,7 @@ impl Envelope<'_> {
         let size = sub(seed.hi, seed.lo);
         for _ in 0..22 {
             let [u, v, t] = x;
-            let m = self.path.at(t).ok()?;
+            let m = self.pose(t)?;
             let edge = matches!(seed.g, Edge(_) | Knot(..));
             let (p, a, b, w, grad) = match seed.g {
                 Face(i) => self.contact(i, x, m)?,
@@ -213,7 +246,14 @@ impl Envelope<'_> {
             x[2] = x[2].clamp(self.span[0], self.span[1]);
             if let Edge(i) = seed.g {
                 let [lo, hi] = self.tool.edge(self.edges[i]).t;
+                if size[0] == hi - lo {
+                    x[0] = unwrap_edge(self.tool.edge(self.edges[i]), x[0]);
+                }
                 x[0] = x[0].clamp(lo, hi);
+            } else if let Start(i) | End(i) | Face(i) = seed.g {
+                if size[0] == self.domains[i].hi[0] - self.domains[i].lo[0] {
+                    self.unwrap_face(i, &mut x);
+                }
             }
             if x == prior {
                 return None;

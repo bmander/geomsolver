@@ -27,6 +27,12 @@ mod chart;
 mod index;
 #[path = "degree/join.rs"]
 mod join;
+#[path = "degree/junction.rs"]
+mod junction;
+pub use junction::Junction;
+#[path = "degree/network.rs"]
+mod network;
+pub use network::{EndUse, Network, Wire};
 #[path = "degree/solve.rs"]
 mod solve;
 #[path = "degree/trim.rs"]
@@ -63,6 +69,7 @@ pub struct Envelope<'a> {
     domains: Vec<trim::Domain<'a>>,
     edges: Vec<crate::topo::EdgeId>,
     index: index::Index,
+    poses: Vec<(f64, Motion)>,
     tol: f64,
     size: f64,
 }
@@ -71,6 +78,7 @@ pub struct Envelope<'a> {
 struct Line {
     origin: V,
     dir: V,
+    inverse: V,
     x: V,
     y: V,
 }
@@ -81,7 +89,13 @@ impl Line {
         }
         let dir = normalised(dir)?;
         let (x, y) = across(dir);
-        Some(Self { origin, dir, x, y })
+        Some(Self {
+            origin,
+            dir,
+            inverse: dir.map(|x| x.recip()),
+            x,
+            y,
+        })
     }
 }
 
@@ -144,11 +158,38 @@ impl<'a> Envelope<'a> {
             domains,
             edges: tool.edge_ids().collect(),
             index: index::Index::default(),
+            poses: Vec::new(),
             tol: size * 2e-13,
             size,
         };
         env.index = index::Index::build(&env, intervals)?;
+        // All initial solves start at an endpoint or a time-cell
+        // midpoint. Reuse those exact poses also for repeated cap
+        // iterations. Newton iterates must never be quantized.
+        let grid = |j: usize| a + (b - a) * j as f64 / intervals as f64;
+        for i in 0..intervals {
+            let t = 0.5 * (grid(i) + grid(i + 1));
+            env.poses.push((t, path.at(t)?));
+        }
+        env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
         Ok(env)
+    }
+    fn pose(&self, t: f64) -> Option<Motion> {
+        let n = self.poses.len() - 2;
+        let [a, b] = self.span;
+        let index = if t == a {
+            n
+        } else if t == b {
+            n + 1
+        } else {
+            ((t - a) / (b - a) * n as f64) as usize
+        };
+        if let Some(&(k, m)) = self.poses.get(index) {
+            if k.to_bits() == t.to_bits() {
+                return Some(m);
+            }
+        }
+        self.path.at(t).ok()
     }
     /// Candidate signed crossings, including buried sheets. The normal
     /// points towards decreasing degree. Use section for solid queries.

@@ -1,0 +1,547 @@
+//! Simultaneous refinement of a junction of regular trim curves.
+//! Each sector keeps its own (u,v,t), allowing the very same surface
+//! to return at a different time. Equal times are imposed only for
+//! incidence inherited from the original tool.
+use super::*;
+use crate::topo::EdgeId;
+use crate::util::linalg::{min_norm_solve, Mat};
+use Generator::*;
+
+#[derive(Clone, Debug)]
+pub struct Junction {
+    pub point: V,
+    /// One source witness per sector, in the order of the input fan.
+    pub sectors: Vec<Hit>,
+    /// Maximum distance from a witness to the shared point.
+    pub gap: f64,
+}
+
+#[derive(Clone, Copy)]
+enum Tie {
+    Independent,
+    SameTime,
+    Vertex(f64, f64),
+    Curve(EdgeId, usize),
+}
+
+struct System {
+    cols: usize,
+    rows: Vec<f64>,
+    residual: Vec<f64>,
+}
+
+impl System {
+    fn row(&mut self, f: f64, terms: &[(usize, f64)]) {
+        let offset = self.rows.len();
+        self.rows.resize(offset + self.cols, 0.);
+        self.residual.push(f);
+        for &(i, k) in terms {
+            self.rows[offset + i] += k
+        }
+    }
+    fn solve(mut self) -> Option<Vec<f64>> {
+        let n = self.cols;
+        if self.residual.len() < n {
+            return None;
+        }
+        let mut d = vec![0.; n];
+        for row in self.rows.chunks_exact(n) {
+            for i in 0..n {
+                d[i] += row[i] * row[i];
+            }
+        }
+        for k in &mut d {
+            if *k <= 0. || !k.is_finite() {
+                return None;
+            }
+            *k = 1. / k.sqrt()
+        }
+        for row in self.rows.chunks_exact_mut(n) {
+            for i in 0..n {
+                row[i] *= d[i]
+            }
+        }
+        let (mut correction, rank) = min_norm_solve(
+            &Mat::from_vec(self.residual.len(), n, self.rows),
+            &self.residual,
+            1e-10,
+        );
+        if rank != n {
+            return None;
+        }
+        for i in 0..n {
+            correction[i] *= d[i]
+        }
+        Some(correction)
+    }
+}
+
+fn face(g: Generator) -> Option<usize> {
+    match g {
+        Start(i) | End(i) | Face(i) => Some(i),
+        _ => None,
+    }
+}
+fn offset(i: usize) -> usize {
+    3 + 3 * i
+}
+
+impl Envelope<'_> {
+    fn tie(&self, seam: Seam, x: &mut Vec<f64>, i: usize, j: usize) -> Option<Tie> {
+        if seam.kind == SeamKind::Crossing {
+            return Some(Tie::Independent);
+        }
+        let [a, b] = seam.sides;
+        match (a.generator, b.generator) {
+            (Edge(k), Edge(l)) => {
+                let e = self.tool.edge(*self.edges.get(k)?);
+                let f = self.tool.edge(*self.edges.get(l)?);
+                let q = self.path.at(a.args[2]).ok()?.inverse().point(seam.point);
+                let vertex =
+                    e.v.into_iter()
+                        .filter(|v| f.v.contains(v))
+                        .min_by(|&v, &w| {
+                            let dist = |u| norm(sub(self.tool.vertex(u).p, q));
+                            dist(v).total_cmp(&dist(w))
+                        })?;
+                Some(Tie::Vertex(
+                    e.t[usize::from(e.v[0] != vertex)],
+                    f.t[usize::from(f.v[0] != vertex)],
+                ))
+            }
+            (Edge(k), _) => Some(Tie::Curve(*self.edges.get(k)?, offset(i))),
+            (_, Edge(k)) => Some(Tie::Curve(*self.edges.get(k)?, offset(j))),
+            (l, r) => {
+                let (l, r) = (face(l)?, face(r)?);
+                if l == r {
+                    return Some(Tie::SameTime);
+                }
+                let q = self.path.at(a.args[2]).ok()?.inverse().point(seam.point);
+                let (id, u, _) = self
+                    .tool
+                    .faces()
+                    .get(l)?
+                    .loops
+                    .iter()
+                    .flatten()
+                    .filter_map(|c| {
+                        if !self
+                            .tool
+                            .edge_uses(c.edge)
+                            .iter()
+                            .any(|s| s.face.index() == r)
+                        {
+                            return None;
+                        }
+                        let e = self.tool.edge(c.edge);
+                        let (u, d) = boundary::nearest(e, q)?;
+                        Some((c.edge, u, d))
+                    })
+                    .min_by(|a, b| a.2.total_cmp(&b.2))?;
+                x.push(u);
+                Some(Tie::Curve(id, x.len() - 1))
+            }
+        }
+    }
+
+    /// Refine a candidate junction inside a ball of radius `reach`.
+    /// The input is a cyclic fan of incident seams. Side 1 of each
+    /// seam must match side 0 of the next, including the closing pair.
+    /// Reject rank loss, incompatible source incidence or large gaps.
+    pub fn junction(&self, fan: &[Seam], reach: f64) -> Option<Junction> {
+        let count = fan.len();
+        if !(3..=32).contains(&count) || !(reach > 0. && reach.is_finite()) {
+            return None;
+        }
+        let center = scale(
+            fan.iter().fold([0.; 3], |x, s| add(x, s.point)),
+            1. / count as f64,
+        );
+        let mut x = center.to_vec();
+        let mut sectors = Vec::new();
+        for (i, s) in fan.iter().enumerate() {
+            let a = s.sides[0];
+            let b = fan[(i + count - 1) % count].sides[1];
+            if a.generator != b.generator || norm(sub(s.point, center)) > reach {
+                return None;
+            }
+            x.extend(a.args);
+            sectors.push(a);
+        }
+        let mut ties = fan
+            .iter()
+            .enumerate()
+            .map(|(i, &s)| self.tie(s, &mut x, i, (i + 1) % count))
+            .collect::<Option<Vec<_>>>()?;
+        // A single returning seam in the fan has both times tied by
+        // the other incidences. At the limiting equal-time event
+        // the difference quotient supplies a missing normal equation.
+        let incident = |j: usize, g: Generator| {
+            let Edge(k) = g else { return false };
+            self.edges
+                .get(k)
+                .is_some_and(|id| self.tool.edge_uses(*id).iter().any(|s| s.face.index() == j))
+        };
+        let collapse = ties
+            .iter()
+            .filter(|q| matches!(q, Tie::Independent))
+            .count()
+            == 1;
+        // Select one representative of every chain of smooth
+        // contacts. This is invariant under rotation and reversal
+        // of the proposed cyclic order.
+        let mut anchor: Vec<_> = sectors.iter().map(|s| s.generator).collect();
+        for _ in 0..count {
+            for i in 0..count {
+                if fan[i].kind == SeamKind::Smooth {
+                    let j = (i + 1) % count;
+                    anchor[i] = anchor[i].min(anchor[j]);
+                    anchor[j] = anchor[i];
+                }
+            }
+        }
+        let unit_time = self.size / (self.span[1] - self.span[0]);
+        let tolerance = crate::geom::tolerance(self.size);
+        for _ in 0..18 {
+            let mut sys = System {
+                cols: x.len(),
+                rows: Vec::new(),
+                residual: Vec::new(),
+            };
+            let point = [x[0], x[1], x[2]];
+            if norm(sub(point, center)) > reach {
+                return None;
+            }
+            let mut lengths = Vec::new();
+            let mut gap: f64 = 0.;
+            let mut smooth_agrees = true;
+            for (i, s) in sectors.iter_mut().enumerate() {
+                let k = offset(i);
+                let (u, v, t) = (x[k], x[k + 1], x[k + 2]);
+                let m = self.path.at(t).ok()?;
+                s.args = [u, v, t];
+                let (p, a, b, w) = match s.generator {
+                    Edge(j) => {
+                        let e = self.tool.edge(*self.edges.get(j)?);
+                        let EdgeCurve::Curve(c) = &e.curve else {
+                            return None;
+                        };
+                        let (p, a) = c.d1(u);
+                        sys.row(v, &[(k + 1, 1.)]);
+                        (p, a, [0.; 3], Twist::body(m).velocity(p))
+                    }
+                    Face(j) | Start(j) | End(j)
+                        if matches!(s.generator, Face(_))
+                            || (collapse
+                                && ((matches!(ties[i], Tie::Independent)
+                                    && incident(j, fan[i].sides[1].generator))
+                                    || (matches!(
+                                        ties[(i + count - 1) % count],
+                                        Tie::Independent
+                                    ) && incident(
+                                        j,
+                                        fan[(i + count - 1) % count].sides[0].generator,
+                                    )))) =>
+                    {
+                        if !matches!(s.generator, Face(_)) {
+                            let end = usize::from(matches!(s.generator, End(_)));
+                            sys.row((t - self.span[end]) * unit_time, &[(k + 2, unit_time)]);
+                        }
+                        if j >= self.domains.len() {
+                            return None;
+                        }
+                        let (p, a, b, w, d) = self.contact(j, s.args, m)?;
+                        let n = cross(a, b);
+                        // Scale a speed residual by its derivative in model
+                        // units. A full time interval would overweight
+                        // curvature on a small fillet.
+                        let weight = 1.
+                            / (d[0].abs() / norm(a))
+                                .max(d[1].abs() / norm(b))
+                                .max(d[2].abs() / unit_time)
+                                .max(norm(n) / (self.span[1] - self.span[0]));
+                        // Along a smooth split the incident patches share the
+                        // same contact condition. As for restrict_contact, solve
+                        // it on one patch and check the other normal separately.
+                        let redundant = anchor[i] != s.generator;
+                        if redundant {
+                            smooth_agrees &= dot(n, w).abs() <= 1e-6 * norm(n) * norm(w);
+                        } else {
+                            sys.row(
+                                dot(n, w) * weight,
+                                &[
+                                    (k, d[0] * weight),
+                                    (k + 1, d[1] * weight),
+                                    (k + 2, d[2] * weight),
+                                ],
+                            );
+                        }
+                        (p, a, b, w)
+                    }
+                    Start(j) | End(j) => {
+                        let end = usize::from(matches!(s.generator, End(_)));
+                        sys.row((t - self.span[end]) * unit_time, &[(k + 2, unit_time)]);
+                        let (p, a, b) = self.tool.faces().get(j)?.surface.d1([u, v]);
+                        (p, a, b, Twist::body(m).velocity(p))
+                    }
+                    Knot(..) | Face(_) => return None,
+                };
+                let [a, b, w] = [a, b, w].map(|q| m.vector(q));
+                let n = normalised(cross(a, if matches!(s.generator, Edge(_)) { w } else { b }))?;
+                s.normal = scale(n, if dot(n, s.normal) > 0. { 1. } else { -1. });
+                s.point = m.point(p);
+                s.distance = 0.;
+                gap = gap.max(norm(sub(s.point, point)));
+                lengths.push([norm(a), norm(b)]);
+                for j in 0..3 {
+                    sys.row(
+                        s.point[j] - point[j],
+                        &[(k, a[j]), (k + 1, b[j]), (k + 2, w[j]), (j, -1.)],
+                    );
+                }
+            }
+            for (i, &tie) in ties.iter().enumerate() {
+                let j = (i + 1) % count;
+                let l = offset(i);
+                let r = offset(j);
+                if matches!(tie, Tie::Independent) {
+                    if collapse {
+                        if let (Edge(a), Edge(b)) = (sectors[i].generator, sectors[j].generator) {
+                            let EdgeCurve::Curve(c) = &self.tool.edge(self.edges[a]).curve else {
+                                return None;
+                            };
+                            let EdgeCurve::Curve(d) = &self.tool.edge(self.edges[b]).curve else {
+                                return None;
+                            };
+                            let (p, u, uu) = c.d2(x[l]);
+                            let (_, v, vv) = d.d2(x[r]);
+                            let w = Twist::body(self.path.at(x[l + 2]).ok()?);
+                            let vel = w.velocity(p);
+                            let n = cross(u, v);
+                            let rate = self.path.body_velocity_rate(x[l + 2], p)?;
+                            let k = (self.span[1] - self.span[0]) / norm(n);
+                            sys.row(
+                                k * dot(n, vel),
+                                &[
+                                    (l, k * (dot(cross(uu, v), vel) + dot(n, cross(w.omega, u)))),
+                                    (r, k * dot(cross(u, vv), vel)),
+                                    (l + 2, k * dot(n, rate)),
+                                ],
+                            );
+                        }
+                    }
+                    continue;
+                }
+                sys.row(
+                    (x[l + 2] - x[r + 2]) * unit_time,
+                    &[(l + 2, unit_time), (r + 2, -unit_time)],
+                );
+                match tie {
+                    Tie::Vertex(a, b) => {
+                        for (k, value) in [(i, a), (j, b)] {
+                            let w = lengths[k][0];
+                            sys.row((x[offset(k)] - value) * w, &[(offset(k), w)]);
+                        }
+                    }
+                    Tie::Curve(id, at) => {
+                        let e = self.tool.edge(id);
+                        let t = x[at].clamp(e.t[0], e.t[1]);
+                        for k in [i, j] {
+                            let Some(fi) = face(sectors[k].generator) else {
+                                continue;
+                            };
+                            let side = self
+                                .tool
+                                .edge_uses(id)
+                                .iter()
+                                .find(|s| s.face.index() == fi)?;
+                            let f = self.tool.face(side.face);
+                            let pc = &f.loops[side.lp][side.at].pcurve;
+                            let uv = pc.at(t, e, &f.surface, self.tool.vertices());
+                            let rate = pc.derivative(t, e, &f.surface, self.tool.vertices());
+                            for h in 0..2 {
+                                let w = lengths[k][h];
+                                let col = offset(k) + h;
+                                sys.row((x[col] - uv[h]) * w, &[(col, w), (at, -w * rate[h])]);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if !sys.residual.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            let max = sys.residual.iter().map(|v| v.abs()).fold(0., f64::max);
+            let step = sys.solve()?;
+            if smooth_agrees
+                && gap <= tolerance
+                && max <= tolerance
+                && step[..3].iter().all(|v| v.abs() < self.tol * 100.)
+            {
+                for (i, s) in sectors.iter().enumerate() {
+                    if norm(sub(s.point, fan[i].point)) > reach {
+                        return None;
+                    }
+                    if fan[i].kind == SeamKind::Smooth
+                        && norm(sub(s.normal, sectors[(i + 1) % count].normal)) > 1e-6
+                    {
+                        return None;
+                    }
+                    if !(self.span[0]..=self.span[1]).contains(&s.args[2]) {
+                        return None;
+                    }
+                    if let Some(fi) = face(s.generator) {
+                        let constrained = (0..count).any(|k| {
+                            let j = (k + 1) % count;
+                            matches!(ties[k], Tie::Curve(..))
+                                && [k, j].iter().any(|&k| {
+                                    face(sectors[k].generator) == Some(fi)
+                                        && (k == i
+                                            || ((k + 1) % count == i
+                                                && matches!(ties[k], Tie::SameTime))
+                                            || ((i + 1) % count == k
+                                                && matches!(ties[i], Tie::SameTime)))
+                                })
+                        });
+                        if !constrained
+                            && !self.domains[fi].contains(self.tool, fi, [s.args[0], s.args[1]])
+                        {
+                            return None;
+                        }
+                    }
+                    if let Edge(j) = s.generator {
+                        let e = self.tool.edge(self.edges[j]);
+                        if !(e.t[0]..=e.t[1]).contains(&s.args[0]) {
+                            return None;
+                        }
+                    }
+                }
+                for tie in &ties {
+                    if let Tie::Curve(id, k) = *tie {
+                        let e = self.tool.edge(id);
+                        if !(e.t[0]..=e.t[1]).contains(&x[k]) {
+                            return None;
+                        }
+                    }
+                }
+                return Some(Junction {
+                    point,
+                    sectors,
+                    gap,
+                });
+            }
+            for (value, d) in x.iter_mut().zip(step) {
+                *value -= d;
+                if !value.is_finite() {
+                    return None;
+                }
+            }
+            for (i, s) in sectors.iter().enumerate() {
+                let k = offset(i);
+                x[k + 2] = x[k + 2].clamp(self.span[0], self.span[1]);
+                if let Edge(j) = s.generator {
+                    let e = self.tool.edge(self.edges[j]);
+                    x[k] = x[k].clamp(e.t[0], e.t[1]);
+                }
+            }
+            // A Newton correction can cross an artificial split of a
+            // shared cap edge. Reselect the bounded coedge at the
+            // corrected point before clamping the curve parameter.
+            for (i, tie) in ties.iter_mut().enumerate() {
+                if let Tie::Curve(id, k) = *tie {
+                    if k >= offset(count) && matches!(sectors[i].generator, Start(_) | End(_)) {
+                        let e = self.tool.edge(id);
+                        if !(e.t[0]..=e.t[1]).contains(&x[k]) {
+                            let mut s = fan[i];
+                            s.point = [x[0], x[1], x[2]];
+                            let mut params = Vec::new();
+                            if let Some(Tie::Curve(new, _)) =
+                                self.tie(s, &mut params, i, (i + 1) % count)
+                            {
+                                if new != id {
+                                    x[k] = params[0];
+                                    *tie = Tie::Curve(new, k);
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    let e = self.tool.edge(id);
+                    x[k] = x[k].clamp(e.t[0], e.t[1]);
+                }
+            }
+        }
+        None
+    }
+}
+
+impl Envelope<'_> {
+    /// The two inverse images of a self-intersection of X(u,t) can
+    /// coalesce at a pinch point. Solve X_u × X_t = 0 in body space.
+    /// The normal has three components but just two independent
+    /// equations. Require both pivots and both approaching branches.
+    pub fn pinch(&self, s: Seam, reach: f64) -> Option<Junction> {
+        let [a, b] = s.sides;
+        let Edge(i) = a.generator else { return None };
+        if s.kind != SeamKind::Crossing
+            || b.generator != a.generator
+            || !reach.is_finite()
+            || reach <= 0.
+        {
+            return None;
+        }
+        let e = self.tool.edge(*self.edges.get(i)?);
+        let EdgeCurve::Curve(c) = &e.curve else {
+            return None;
+        };
+        let mut l = a.args[0];
+        let r = b.args[0];
+        let period = e.t[1] - e.t[0];
+        if e.closed() {
+            l -= period * ((l - r) / period).round()
+        }
+        let t0 = a.args[2];
+        let t1 = b.args[2];
+        let mut u = (l + r) * 0.5;
+        let mut t = (t0 + t1) * 0.5;
+        for _ in 0..16 {
+            let v = solve::unwrap_edge(e, u);
+            if !(e.t[0]..=e.t[1]).contains(&v) || !(self.span[0]..=self.span[1]).contains(&t) {
+                return None;
+            }
+            let (p, tan, second) = c.d2(v);
+            let m = self.path.at(t).ok()?;
+            let twist = Twist::body(m);
+            let w = twist.velocity(p);
+            let n = cross(tan, w);
+            let du = add(cross(second, w), cross(tan, cross(twist.omega, tan)));
+            let dt = cross(tan, self.path.body_velocity_rate(t, p)?);
+            let pivot = cross(du, dt);
+            if !(norm(pivot) > 1e-9 * norm(du) * norm(dt)) {
+                return None;
+            }
+            if norm(n) < 1e-11 * norm(tan) * norm(w) {
+                let point = m.point(p);
+                if norm(sub(point, s.point)) > reach
+                    || (t0 - t) * (t1 - t) > 0.
+                    || (l - u) * (r - u) > 0.
+                {
+                    return None;
+                }
+                let mut hit = a;
+                hit.point = point;
+                hit.args = [v, 0., t];
+                hit.distance = 0.;
+                return Some(Junction {
+                    point,
+                    sectors: vec![hit],
+                    gap: 0.,
+                });
+            }
+            u -= dot(cross(n, dt), pivot) / dot(pivot, pivot);
+            t -= dot(cross(du, n), pivot) / dot(pivot, pivot);
+        }
+        None
+    }
+}
