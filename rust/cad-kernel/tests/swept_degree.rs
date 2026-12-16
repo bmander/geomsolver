@@ -676,3 +676,30 @@ fn recover_a_four_sector_cap_corner() {
     assert_eq!(net.vertices[0].1.len(), 4);
     assert!(norm(sub(net.vertices[0].0.point, [-1., -1., 1.])) < 1e-9);
 }
+
+#[test]
+fn cap_contains_the_extrema_of_an_off_axis_rim() {
+    use cad_kernel::geom::Frame;
+    let z = [0., 0., 1.];
+    let mut profile = build::disc([0.; 3], z, 1.);
+    // Put the parameter seam close to a coordinate maximum. The
+    // midpoint of the last interval misses the turn on the rim.
+    let a = 0.0123_f64;
+    profile.loops[0][0] = build::ProfileEdge::Arc {
+        frame: Frame::new([0.; 3], z, [a.cos(), a.sin(), 0.]),
+        r: 1.,
+        span: None,
+    };
+    let tool = build::prism(&profile, 0., 1.).unwrap();
+    let path =
+        Trajectory::bezier_tumble([0.; 3], [[0.; 3], z, scale(z, 2.), scale(z, 3.)], [0.; 3])
+            .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+    for d in [[1., 0., 0.], [-1., 0., 0.], [0., 1., 0.], [0., -1., 0.]] {
+        let hits = env.section(scale(d, 1. - 1e-6), z).unwrap();
+        assert_eq!(hits.len(), 2);
+        assert!((hits[0].distance).abs() < 1e-9);
+        assert!((hits[1].distance - 4.).abs() < 1e-9);
+        assert!(env.section(scale(d, 1. + 1e-6), z).unwrap().is_empty());
+    }
+}
