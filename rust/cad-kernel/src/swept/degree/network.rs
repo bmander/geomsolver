@@ -1251,5 +1251,7 @@ fn between(
 mod circle;
 #[path = "crease.rs"]
 mod crease;
+#[path = "occlusion.rs"]
+mod occlusion;
 #[path = "resolve.rs"]
 mod resolve;

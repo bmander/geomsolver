@@ -385,3 +385,24 @@ eliminates z. For nonzero small h the stationary solution has
 d = 2hu²v/(2uv² + u³) and z = -u²d/v. Both time branches converge
 to the origin. This calculation checks the numerical continuation
 on a known family and does not certify the global visibility search.
+
+## Occlusions within a continuation step
+
+A pair of open intersections can terminate at the interior of an
+existing trim. Form a cyclic fan using the existing generators,
+solve its three contact positions and require a unique bracket
+in both position and visit time. Two such cuts in one step can
+bound a hidden interval. Test for an exposed continuation on each
+outer side and an interior section on each inner side.
+
+Before deleting the middle interval, solve the original untrimmed
+equations again at seven internal stations. At each station require
+odd parity of the preceding boundary events along two tilted lines
+and clearance from the nearest event. This reduces sensitivity to
+missing contacts at a chart pole. The sampling does not certify
+that no additional transitions occur between the stations.
+
+For a linear slide, the planes x = 0 and y = 0 have a straight trim
+on the z axis. The interior of a ball of radius r swept parallel to x
+across that axis covers precisely -r < z < r there. The regression
+test checks both reconstructed junctions independently.

@@ -1174,3 +1174,56 @@ fn touching_pieces_share_a_line_only_with_material_identity() {
     let joined = editor.finish();
     assert_eq!(contacts(&joined), 1);
 }
+
+#[test]
+fn an_intermediate_tool_hides_part_of_an_existing_seam() {
+    // The forward block's start cap x=0 and the trailing block's
+    // swept side y=0 intersect on the z axis. Between two exposed
+    // samples the swept ball covers exactly -r < z < r.
+    let r = 0.03;
+    let tool = build::block([0., -1., -1.], [1., 1., 1.])
+        .unwrap()
+        .joined(&build::block([-4., -1., -1.], [-3., 0., 1.]).unwrap())
+        .joined(&build::sphere([-2., 0., 0.], [0., 1., 0.], r).unwrap());
+    let path = slide();
+    let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
+    let cap = env.section([0., 0.3, 0.15], [1., 0., 0.]).unwrap()[0];
+    let side = *env
+        .section([-0.6, 0., 0.15], [0., 1., 0.])
+        .unwrap()
+        .last()
+        .unwrap();
+    let mut paths = vec![[-0.15, 0.15]
+        .map(|z| env.intersect([cap, side], [0., 0., z]).unwrap().unwrap())
+        .to_vec()];
+    for sign in [-1., 1.] {
+        let ball = *env
+            .section([-0.2, 0.001, 0.], [0., 0., sign])
+            .unwrap()
+            .last()
+            .unwrap();
+        for (other, dir) in [(cap, [0., 1., 0.]), (side, [-1., 0., 0.])] {
+            let mut arc = [0.003, 0.0001].map(|d| {
+                let p = [dir[0] * d, dir[1] * d, sign * r];
+                env.intersect([other, ball], p).unwrap().unwrap()
+            });
+            if dot(arc[0].tangent, dir) > 0. {
+                arc.reverse()
+            }
+            paths.push(arc.to_vec());
+        }
+    }
+    let net = env.sew(&paths, 0.001).unwrap();
+    let net = env.bridge_short_trims(&mut paths, net, 0.001).unwrap();
+    assert_eq!(paths.len(), 6);
+    let clipped = net.clipped(&paths).unwrap();
+    assert!((clipped[0].last().unwrap().point[2] + r).abs() < 1e-9);
+    assert!((clipped[5][0].point[2] - r).abs() < 1e-9);
+    assert_eq!(
+        net.vertices
+            .iter()
+            .filter(|(_, fan)| fan.len() == 3)
+            .count(),
+        2
+    );
+}

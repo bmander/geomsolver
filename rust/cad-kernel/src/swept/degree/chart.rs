@@ -202,21 +202,36 @@ impl<'a> Envelope<'a> {
 
     fn intersect_in(
         &self,
-        mut sides: [Hit; 2],
+        sides: [Hit; 2],
         p: V,
         width: Option<f64>,
     ) -> Result<Option<Seam>, KernelError> {
+        let Some(axis) = normalised(cross(sides[0].normal, sides[1].normal)) else {
+            return Ok(None);
+        };
+        let Some(seam) = self.untrimmed_crossing(sides, p, axis) else {
+            return Ok(None);
+        };
+        let d = add(seam.sides[0].normal, seam.sides[1].normal);
+        match self.probe(seam.point, d, axis) {
+            Ok(hits) => Ok(hits
+                .iter()
+                .any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, d) > 0.)
+                .then_some(seam)),
+            Err(err) => match width {
+                Some(w) => self.visible_join_in(seam, w),
+                None => Err(err),
+            },
+        }
+    }
+    pub(super) fn untrimmed_crossing(&self, mut sides: [Hit; 2], p: V, axis: V) -> Option<Seam> {
         use Generator::{Edge, End, Start};
         // Two faces at one endpoint can only meet along their
         // inherited source boundary. They have no independent visit.
         let pair = sides.map(|q| q.generator);
         if matches!(pair, [Start(_), Start(_)] | [End(_), End(_)]) {
-            return Ok(None);
+            return None;
         }
-        let [a, b] = sides.map(|s| s.normal);
-        let Some(axis) = normalised(cross(a, b)) else {
-            return Ok(None);
-        };
         let mut x = p;
         for _ in 0..14 {
             // Intersect the two tangent planes and the fixed section
@@ -225,7 +240,7 @@ impl<'a> Envelope<'a> {
             let t = cross(a, b);
             let det = dot(t, axis);
             if det < 1e-6 {
-                return Ok(None);
+                return None;
             }
             let delta = scale(
                 add(
@@ -237,7 +252,7 @@ impl<'a> Envelope<'a> {
             x = add(x, delta);
             for side in &mut sides {
                 let Some(q) = self.lift(*side, x, side.normal) else {
-                    return Ok(None);
+                    return None;
                 };
                 *side = q;
             }
@@ -257,7 +272,7 @@ impl<'a> Envelope<'a> {
                                 .iter()
                                 .any(|s| s.face.index() == f) =>
                         {
-                            return Ok(None);
+                            return None;
                         }
                         [Edge(i), Edge(j)] if i != j => {
                             let edges = [i, j].map(|k| self.tool.edge(self.edges[k]));
@@ -270,17 +285,17 @@ impl<'a> Envelope<'a> {
                                     })
                                 })
                             }) {
-                                return Ok(None);
+                                return None;
                             }
                         }
                         _ => {}
                     }
                 }
                 let [l, r] = sides.map(|s| s.normal);
-                let d = add(l, r);
+
                 let tangent = cross(l, r);
                 if dot(tangent, axis) < 1e-6 {
-                    return Ok(None);
+                    return None;
                 }
                 let seam = Seam {
                     kind: SeamKind::Crossing,
@@ -288,19 +303,10 @@ impl<'a> Envelope<'a> {
                     point: x,
                     tangent: unit(tangent),
                 };
-                return match self.probe(x, d, axis) {
-                    Ok(hits) => Ok(hits
-                        .iter()
-                        .any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, d) > 0.)
-                        .then_some(seam)),
-                    Err(err) => match width {
-                        Some(w) => self.visible_join_in(seam, w),
-                        None => Err(err),
-                    },
-                };
+                return Some(seam);
             }
         }
-        Ok(None)
+        None
     }
 
     /// Continue by a signed distance along the current tangent, then

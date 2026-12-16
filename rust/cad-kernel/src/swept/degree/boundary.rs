@@ -45,9 +45,19 @@ impl Envelope<'_> {
 
     pub(super) fn boundary_in(
         &self,
-        mut sides: [Hit; 2],
+        sides: [Hit; 2],
         p: V,
         width: f64,
+    ) -> Result<Option<Seam>, KernelError> {
+        let Some(s) = self.untrimmed_boundary(sides, p)? else {
+            return Ok(None);
+        };
+        self.visible_join_in(s, width)
+    }
+    pub(super) fn untrimmed_boundary(
+        &self,
+        mut sides: [Hit; 2],
+        p: V,
     ) -> Result<Option<Seam>, KernelError> {
         let [a, b] = sides.map(|s| s.generator);
         if a == b {
@@ -221,15 +231,12 @@ impl Envelope<'_> {
         if gap > self.source_threshold() {
             return Ok(None);
         }
-        self.visible_join_in(
-            Seam {
-                kind: SeamKind::Boundary,
-                sides,
-                point,
-                tangent,
-            },
-            width,
-        )
+        Ok(Some(Seam {
+            kind: SeamKind::Boundary,
+            sides,
+            point,
+            tangent,
+        }))
     }
 
     // The common trim can be excluded from both open charts. Check

@@ -134,7 +134,8 @@ impl Envelope<'_> {
             }
         }
         let net = self.bridge_creases(paths, net, reach);
-        Ok(self.bridge_pinches(paths, net, reach))
+        let net = self.bridge_pinches(paths, net, reach);
+        Ok(self.clip_occlusions(paths, net, reach))
     }
 
     // At an edge/face contact, a second visit to the same face
