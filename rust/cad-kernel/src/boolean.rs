@@ -2151,8 +2151,12 @@ impl<'a> Arrangement<'a> {
                     for c in traced.iter_mut() { if let Some(on) = self.end_on_touch(c,faces,surfaces) { *c = on } }
                     let mut met = ends_met(&traced,self.tol);
                     // (an end on an edge crossing the other surface is that crossing's, found by
-                    // the edges' search; one on an edge lying in it is found by nothing else)
+                    // the edges' search; one on an edge lying in it is found by nothing else; and
+                    // one within a touch's reach of that edge's end is at its vertex, which the
+                    // faces' boundaries cut — a branch settled micrometres short of a deck's corner
+                    // made a second vertex beside it)
                     let held = self.held_edges(faces,surfaces);
+                    let spread = self.touch_spread(faces);
                     for (c,m) in traced.iter().zip(met.iter_mut()) {
                         let ends = match c {
                             Curve::BSpline(b) if c.period().is_none() => { let [t0,t1] = b.domain(); vec![c.point(t0),c.point(t1)] }
@@ -2161,6 +2165,7 @@ impl<'a> Arrangement<'a> {
                         };
                         for p in ends {
                             if m.iter().any(|&q| distance(p,q) <= self.tol.on_curve()) { continue }
+                            if held.iter().any(|&(ec,t)| distance(ec.point(t[0]),p) <= spread || distance(ec.point(t[1]),p) <= spread) { continue }
                             if held.iter().any(|&(ec,t)| super::tolerant::onto_edge(ec,t,p,self.tol).is_some()) { m.push(p) }
                         }
                     }
@@ -2286,6 +2291,13 @@ impl<'a> Arrangement<'a> {
         stretches
     }
 
+    /// The reach of a touch between the two faces (`Touches::spread`): eight times the mean of the
+    /// tolerance and the larger face's diagonal.
+    fn touch_spread(&self,faces: Two) -> f64 {
+        let size = |k: usize| { let bx = self.boxes[faces.s[k]][faces.f[k]]; distance(bx.0,bx.1) };
+        8.*(self.tol.length()*size(0).max(size(1))).sqrt()
+    }
+
     /// **An open spline of a meeting ending beside a touch on an edge, ended there** (#1154 item 6):
     /// each end standing off every edge of the two faces but within the reach of a touch
     /// (`Touches::spread`) of one lying in both surfaces, where the two turn tangent along that edge
@@ -2294,11 +2306,9 @@ impl<'a> Arrangement<'a> {
         let Curve::BSpline(b) = c else { return None };
         if c.period().is_some() { return None }
         // the edges of either face lying in both surfaces, over their stretches
-        let tol = self.tol;
         let stretches = self.held_edges(faces,surfaces);
         if stretches.is_empty() { return None }
-        let size = |k: usize| { let bx = self.boxes[faces.s[k]][faces.f[k]]; distance(bx.0,bx.1) };
-        let spread = 8.*(tol.length()*size(0).max(size(1))).sqrt();
+        let spread = self.touch_spread(faces);
         let [t0,t1] = b.domain();
         let mut poles = b.poles.clone();
         let mut moved = false;
