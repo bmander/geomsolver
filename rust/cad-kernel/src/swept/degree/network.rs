@@ -183,6 +183,22 @@ impl Envelope<'_> {
             budget: 0,
             found: Vec::new(),
         };
+        // Cut a regular closed contact at a single material station.
+        // Both uses return to that station in their own source domain.
+        for (i, p) in paths.iter().enumerate() {
+            let s = p[0];
+            if s.point == p.last().unwrap().point && self.circuit_end(p) == Some(p.len() - 1) {
+                let gap = norm(sub(s.sides[0].point, s.sides[1].point));
+                let j = Junction {
+                    point: s.point,
+                    sectors: s.sides.to_vec(),
+                    gap,
+                };
+                search
+                    .found
+                    .push((0., j, vec![EndUse::at(2 * i, 0), EndUse::at(2 * i + 1, 1)]));
+            }
+        }
         for (i, candidates) in neighbours(paths, reach).iter().enumerate() {
             if candidates.is_empty() {
                 let end = EndUse::at(i, 0);

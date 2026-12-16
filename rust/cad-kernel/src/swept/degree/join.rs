@@ -250,3 +250,59 @@ impl Envelope<'_> {
         Ok(None)
     }
 }
+
+impl Envelope<'_> {
+    /// First completed circuit of a regular contact on a closed
+    /// source edge. A winding brackets a return. Correct in the
+    /// section through the start and verify both source visits.
+    /// Keep path[..n] and append path[0] for a single closed trace.
+    pub fn circuit_end(&self, path: &[Seam]) -> Option<usize> {
+        let &first = path.first()?;
+        let Generator::Edge(i) = first.sides[0].generator else {
+            return None;
+        };
+        let e = self.tool.edge(*self.edges.get(i)?);
+        if first.kind != SeamKind::Tangent || !e.closed() {
+            return None;
+        }
+        let period = e.t[1] - e.t[0];
+        let mut winding = 0.;
+        for (k, pair) in path.windows(2).enumerate() {
+            let (a, b) = (pair[0], pair[1]);
+            if b.kind != first.kind
+                || b.sides.map(|h| h.generator) != first.sides.map(|h| h.generator)
+            {
+                return None;
+            }
+            let step = (b.sides[0].args[0] - a.sides[0].args[0]) / period;
+            let d = step - step.round();
+            if d.abs() > 0.25 || winding * d < 0. {
+                return None;
+            }
+            winding += d;
+            if winding.abs() < 1. - 1e-12 {
+                continue;
+            }
+            let seed = if norm(sub(a.point, first.point)) < norm(sub(b.point, first.point)) {
+                a
+            } else {
+                b
+            };
+            let back = self
+                .join(seed.sides[0], seed.sides[1], first.point)
+                .ok()??;
+            if norm(sub(back.point, first.point)) > self.tol * 20.
+                || dot(back.tangent, first.tangent) < 0.999999
+                || back.sides.iter().zip(first.sides).any(|(h, q)| {
+                    (h.args[2] - q.args[2]).abs() > 1e-9 * (self.span[1] - self.span[0])
+                        || norm(sub(h.point, q.point)) > self.tol * 20.
+                })
+            {
+                return None;
+            }
+            let drop = usize::from(norm(sub(a.point, first.point)) <= self.tol * 20.);
+            return Some(k + 1 - drop);
+        }
+        None
+    }
+}

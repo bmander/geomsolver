@@ -483,3 +483,54 @@ fn edge_return_at_a_fold() {
     assert_eq!(clipped[0][1].point, clipped[1][0].point);
     assert!(norm(sub(clipped[0][1].point, pair(0.5, 0.5).point)) < 1e-9);
 }
+
+#[test]
+fn a_closed_contact_keeps_just_one_winding() {
+    use cad_kernel::swept::degree;
+    let tool = build::prism(&build::disc([0.; 3], [0., 0., 1.], 1.), -1., 1.).unwrap();
+    // The upper cap reaches its maximum height at t=1/2.
+    let z = [-0.25, 1. / 12., 1. / 12., -0.25];
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        std::array::from_fn(|i| [i as f64 / 3. - 0.5, 0., z[i]]),
+        [0.; 3],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 24).unwrap();
+    let (i, e) = tool
+        .edges()
+        .iter()
+        .enumerate()
+        .find(|(_, e)| e.closed() && e.point(e.t[0], tool.vertices())[2] > 0.)
+        .unwrap();
+    let j = tool
+        .faces()
+        .iter()
+        .position(|f| f.surface.kind() == "plane" && f.surface.frame().o[2] > 0.)
+        .unwrap();
+    let mut trace = Vec::new();
+    for k in 0..60 {
+        let u = e.t[0] + (e.t[1] - e.t[0]) * ((k as f64 + 0.5) / 32.).fract();
+        let p = e.point(u, tool.vertices());
+        let edge = degree::Hit {
+            generator: Generator::Edge(i),
+            point: p,
+            args: [u, 0., 0.5],
+            normal: [0., 0., 1.],
+            distance: 0.,
+        };
+        let face = degree::Hit {
+            generator: Generator::Face(j),
+            ..edge
+        };
+        trace.push(env.join(edge, face, p).unwrap().unwrap());
+    }
+    assert_eq!(env.circuit_end(&trace[..32]), None);
+    assert_eq!(env.circuit_end(&trace), Some(32));
+    trace.truncate(32);
+    trace.push(trace[0]);
+    let net = env.sew(&[trace], 0.001).unwrap();
+    assert_eq!(net.vertices.len(), 1);
+    assert_eq!(net.wires.len(), 2);
+    assert!(net.wires.iter().all(|w| w.closed));
+}
