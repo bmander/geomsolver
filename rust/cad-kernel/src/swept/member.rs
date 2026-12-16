@@ -453,13 +453,32 @@ impl Swept<'_> {
     /// Whether `x` stands more than `pad` past everything the tool reaches over `roll` along
     /// `path` where that is told by boxes alone: under a slide (a constant twist or one placed
     /// first) the tool's box carried to the roll's two ends and their hull, the sweep lying within it
-    /// — so a path of pieces reads only the pieces near the point. Any other motion tells nothing.
+    /// — under a turn, the height along the axis and distance to the turn's origin
+    /// are invariant. Compare both with the tool's box before it turns.
     fn clear_of(&self,path: &Trajectory,[lo,hi]: [f64;2],x: V,pad: f64) -> bool {
         let (Trajectory::Twist(s) | Trajectory::Placed {twist:s,..}) = path else { return false };
-        if !s.is_slide() { return false }
-        let (Ok(p),Ok(q)) = (path.pose(lo),path.pose(hi)) else { return false };
         let (b0,b1) = self.tool.bounds;
+        if s.is_turn() {
+            let pad = pad+self.tool.mesh_sag;
+            let (o,w) = match path {
+                Trajectory::Placed {at,..} => (at.inverse().point(s.origin),at.inverse().vector(s.axis)),
+                _ => (s.origin,s.axis),
+            };
+            let h = dot(sub(x,s.origin),s.axis);
+            let (mut low,mut high,mut near) = (0.,0.,0.);
+            for k in 0..3 {
+                let (a,b) = (b0[k]-o[k],b1[k]-o[k]);
+                low += (a*w[k]).min(b*w[k]);
+                high += (a*w[k]).max(b*w[k]);
+                let d = a.max(-b).max(0.);
+                near += d*d;
+            }
+            let far = norm(sub(x,s.origin))+pad;
+            return h < low-pad || h > high+pad || far*far < near
+        }
+        if !s.is_slide() { return false }
         let pad = pad+self.tool.sag;
+        let (Ok(p),Ok(q)) = (path.pose(lo),path.pose(hi)) else { return false };
         let corners = (0..8).map(|k| std::array::from_fn(|i| if (k>>i)&1 == 0 { b0[i] } else { b1[i] }));
         let (mut l,mut h) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
         for c in corners.flat_map(|c: V| [p.point(c),q.point(c)]) {

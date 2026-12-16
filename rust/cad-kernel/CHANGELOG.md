@@ -19,6 +19,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   converges, and a closed spline's foot near its end is read from both ends
   whatever its slopes there. Each was refused as "nearly touching".
 
+- `sweeps::cut_from` supports radial ball-end finishing on round stock
+  with equally spaced meridians, full parallels and a plunge at the
+  pole. It preserves the scallops between passes on spherical and
+  toroidal faces. A tilted cutter turning clear of the stock can now
+  skip that move even when its bounding box overlaps the stock.
+
 - `sweeps::sweep` now selects an analytical B-rep automatically for
   convex polyhedra, sharp or uniformly rounded, under two relative
   rotations when a clearance bound excludes competing contacts.
