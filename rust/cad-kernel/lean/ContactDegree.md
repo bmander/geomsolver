@@ -32,6 +32,15 @@ are clipped against the source loops and sorted on the line. A change
 between zero and positive degree gives an exposed point. A count of two
 or more is inside. In particular, a parity test would be incorrect here.
 
+Clipping a single source face does use parity in its parameter plane.
+For more than eight trim pieces, the kernel indexes their endpoints after
+reconciling shared vertices. A ray toward increasing u visits a box only
+when v lies in its half-open range [v_min, v_max) and u ≤ u_max.
+`trimRayNode` and `trimRayCount` show why this filter preserves the
+original crossing count. The index bounds the endpoint tests, without
+assuming that a box encloses the entire curve. Ambiguous crossings still
+use the original pcurve refinement.
+
 A chart uses the tangent plane at a known solution as its parameter plane.
 For each coordinate, lift along its fixed normal d back onto the original
 generator and verify the resulting branch against the global section. At

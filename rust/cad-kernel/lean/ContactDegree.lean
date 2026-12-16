@@ -493,3 +493,32 @@ theorem obliqueContact (A B gv gt ds dr : R) :
       (B*gv-A*gt)*ds+(A*gv+B*gt)*dr := by
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R] [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+
+-- A trim piece can change parity at (x,y) only if its endpoints
+-- straddle y and at least one endpoint reaches x. Every ancestor
+-- box of the piece must then pass the same half-open ray test.
+theorem trimRayNode (x y x₁ y₁ x₂ y₂ lo hi right : R)
+    (low : lo ≤ y₁ ∧ lo ≤ y₂) (high : y₁ ≤ hi ∧ y₂ ≤ hi)
+    (endpoints : x₁ ≤ right ∧ x₂ ≤ right)
+    (straddle : ¬(y < y₁ ↔ y < y₂))
+    (reach : ¬(x₁ < x ∧ x₂ < x)) :
+    lo ≤ y ∧ y < hi ∧ x ≤ right := by
+  grind
+
+-- Filtering by any conservative predicate preserves the number
+-- of crossings, hence its parity, including on loops around holes.
+theorem trimRayCount {α : Type} (keep hit : α → Bool)
+    (safe : ∀ p, hit p = true → keep p = true) (pieces : List α) :
+    ((pieces.filter keep).filter hit).length = (pieces.filter hit).length := by
+  rw [List.filter_filter]
+  have eq : (fun p => hit p && keep p) = hit := by
+    funext p
+    cases h : hit p with
+    | false => simp
+    | true => simp [safe p h]
+  rw [eq]
+end ContactDegree

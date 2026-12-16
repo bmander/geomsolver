@@ -3,6 +3,7 @@
 //! refine on the original pcurve when its abscissa is in doubt.
 use super::*;
 use crate::topo::Coedge;
+use crate::util::bvh::{Bounds, Bvh};
 
 struct Piece<'a> {
     side: &'a Coedge,
@@ -14,6 +15,7 @@ pub(super) struct Domain<'a> {
     pub lo: Uv,
     pub hi: Uv,
     arcs: Vec<Piece<'a>>,
+    crossings: Option<Bvh<2>>,
 }
 
 fn at(b: &Brep, i: usize, c: &Coedge, t: f64) -> Uv {
@@ -27,6 +29,7 @@ impl<'a> Domain<'a> {
             lo: [f64::INFINITY; 2],
             hi: [f64::NEG_INFINITY; 2],
             arcs: Vec::new(),
+            crossings: None,
         };
         for wire in &b.faces()[i].loops {
             let mut endpoints = Vec::new();
@@ -127,6 +130,23 @@ impl<'a> Domain<'a> {
             }
             d.close_roundoff(&endpoints);
         }
+        // Index exactly the endpoint tests below, *after* both sides of
+        // each shared vertex have been reconciled. This is a broad phase
+        // for the parity test, independent of the shape of the pcurve.
+        // A single BVH leaf would cost more than scanning the pieces.
+        if d.arcs.len() > 8
+            && d.arcs
+                .iter()
+                .all(|p| p.ends.iter().flatten().all(|x| x.is_finite()))
+        {
+            d.crossings = Some(Bvh::new(d.arcs.iter().map(|p| {
+                let [a, z] = p.ends;
+                Bounds {
+                    lo: [a[0].min(z[0]), a[1].min(z[1])],
+                    hi: [a[0].max(z[0]), a[1].max(z[1])],
+                }
+            })));
+        }
         d
     }
 
@@ -190,14 +210,14 @@ impl<'a> Domain<'a> {
     }
     pub fn contains(&self, b: &Brep, i: usize, [x, y]: Uv) -> bool {
         let mut inside = false;
-        for p in &self.arcs {
+        let mut visit = |p: &Piece| {
             let [a, z] = p.ends;
             if (a[1] > y) == (z[1] > y) || a[0].max(z[0]) < x {
-                continue;
+                return;
             }
             if a[0].min(z[0]) > x {
                 inside = !inside;
-                continue;
+                return;
             }
             let [mut l, mut r] = p.span;
             let mut q = a;
@@ -213,7 +233,52 @@ impl<'a> Domain<'a> {
             if q[0] > x {
                 inside = !inside
             }
+        };
+        if let Some(tree) = &self.crossings {
+            // (a.y > y) XOR (z.y > y) is precisely min <= y < max.
+            // Equality at the rightmost x still requires the original
+            // curve test. Order is immaterial for parity.
+            tree.query(
+                |r| r.lo[1] <= y && y < r.hi[1] && x <= r.hi[0],
+                |j| visit(&self.arcs[j]),
+            );
+        } else {
+            self.arcs.iter().for_each(visit);
         }
         inside
     }
+}
+
+#[test]
+fn indexed_parity_matches_scan_at_trim_vertices() {
+    use crate::build;
+    let disc = |r| build::disc([0.; 3], [0., 0., 1.], r);
+    let mut profile = disc(5.);
+    profile.loops.extend(disc(2.).loops);
+    let b = build::prism(&profile, -1., 1.).unwrap();
+    let mut checked = 0;
+    for (i, face) in b.faces().iter().enumerate() {
+        if face.loops.len() != 2 {
+            continue;
+        }
+        let mut d = Domain::new(&b, i);
+        let mut queries = Vec::new();
+        for arc in &d.arcs {
+            for [x, y] in arc.ends {
+                for u in [x.next_down(), x, x.next_up(), d.lo[0]] {
+                    for v in [y.next_down(), y, y.next_up()] {
+                        queries.push([u, v]);
+                    }
+                }
+            }
+        }
+        let tree = d.crossings.take().expect("indexed cap");
+        let scan: Vec<_> = queries.iter().map(|&uv| d.contains(&b, i, uv)).collect();
+        d.crossings = Some(tree);
+        for (uv, expected) in queries.into_iter().zip(scan) {
+            assert_eq!(d.contains(&b, i, uv), expected, "face {i}, {uv:?}");
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 2);
 }

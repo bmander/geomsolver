@@ -1301,3 +1301,34 @@ fn cylinder_return_meets_the_time_boundary_at_a_fold() {
     assert!(norm(sub(r.point, p)) < 1e-9);
     assert!(env.junction(&[x, y], 1e-5).is_none());
 }
+
+#[test]
+fn axial_sections_of_an_annular_sweep_respect_both_trim_loops() {
+    let disc = |r| build::disc([0.; 3], [0., 0., 1.], r);
+    let mut profile = disc(5.);
+    profile.loops.extend(disc(2.).loops);
+    let tool = build::prism(&profile, -1., 1.).unwrap();
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        std::array::from_fn(|i| [0., 0., i as f64]),
+        [0.; 3],
+    )
+    .unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+    // Cross the cap through the bore, the annulus and the exterior.
+    // Include both signed zeros at the circle seam and the exact
+    // ordinates of the two extrema of the bore, away from its rim.
+    for y in [-2., -1e-12, -0., 0., 1e-12, 2., 3.] {
+        for x in [-5.1, -4.1, -2.1, -1.9, -0.5, 0.5, 1.9, 2.1, 4.1, 5.1] {
+            let r2 = x * x + y * y;
+            let hits = env.section([x, y, -3.], [0., 0., 1.]).unwrap();
+            if 4. < r2 && r2 < 25. {
+                assert_eq!(hits.len(), 2, "{x} {y}");
+                assert!((hits[0].distance - 2.).abs() < 1e-9);
+                assert!((hits[1].distance - 7.).abs() < 1e-9);
+            } else {
+                assert!(hits.is_empty(), "{x} {y}");
+            }
+        }
+    }
+}
