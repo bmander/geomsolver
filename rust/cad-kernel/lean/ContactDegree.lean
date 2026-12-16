@@ -315,3 +315,22 @@ theorem cuspRoot (g k dg dk : R) (root : g=0) :
     -k*g=0 ∧ -(dk*g+k*dg) = -k*dg := by
   grind
 end ContactDegree
+
+namespace ContactDegree
+
+-- Order regular signed jumps from the negative to the positive
+-- exterior. The marked jump leaves one layer. If the full cut is
+-- balanced, its positive suffix alone determines exposure there.
+theorem exteriorSuffix (before after : List Int)
+    (balanced : (before ++ [-1] ++ after).sum = 0) :
+    before.sum = 1 - after.sum ∧
+    (before.sum = 1 ↔ (-after.sum) = 0) := by
+  have split (a b : List Int) : (a ++ b).sum = a.sum + b.sum := by
+    induction a with
+    | nil => simp
+    | cons x xs ih => simp [ih, Int.add_assoc]
+  rw [split, split] at balanced
+  simp at balanced
+  omega
+
+end ContactDegree

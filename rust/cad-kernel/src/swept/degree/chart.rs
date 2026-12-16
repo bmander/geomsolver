@@ -131,19 +131,38 @@ impl<'a> Envelope<'a> {
                 *side = q;
             }
             if sides.iter().all(|s| norm(sub(s.point, x)) < self.tol * 8.) {
-                // A cap and its own coedge at the cap time can also
-                // give a regular transverse root. Keep the original
-                // coedge instead of introducing a second trim there.
-                if let [Start(f) | End(f), Edge(e)] | [Edge(e), Start(f) | End(f)] = pair {
-                    if (sides[0].args[2] - sides[1].args[2]).abs()
-                        <= 1e-11 * (self.span[1] - self.span[0])
-                        && self
-                            .tool
-                            .edge_uses(self.edges[e])
-                            .iter()
-                            .any(|s| s.face.index() == f)
-                    {
-                        return Ok(None);
+                // At equal time the inverse motion is injective. A
+                // coedge on its own cap, or the vertex common to two
+                // edge charts, already has an inherited boundary.
+                // Keep independent returns of the same pair.
+                if (sides[0].args[2] - sides[1].args[2]).abs()
+                    <= 1e-11 * (self.span[1] - self.span[0])
+                {
+                    match pair {
+                        [Start(f) | End(f), Edge(e)] | [Edge(e), Start(f) | End(f)]
+                            if self
+                                .tool
+                                .edge_uses(self.edges[e])
+                                .iter()
+                                .any(|s| s.face.index() == f) =>
+                        {
+                            return Ok(None);
+                        }
+                        [Edge(i), Edge(j)] if i != j => {
+                            let edges = [i, j].map(|k| self.tool.edge(self.edges[k]));
+                            if edges[0].v.iter().any(|v| {
+                                edges.iter().zip(sides).all(|(edge, h)| {
+                                    edge.v.iter().zip(edge.t).any(|(w, u)| {
+                                        w == v
+                                            && (h.args[0] - u).abs()
+                                                <= 1e-10 * (edge.t[1] - edge.t[0])
+                                    })
+                                })
+                            }) {
+                                return Ok(None);
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 let [l, r] = sides.map(|s| s.normal);

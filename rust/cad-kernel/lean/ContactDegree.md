@@ -259,3 +259,22 @@ on the other copy of the edge. The limiting contact equations
 distinct oriented sectors, constrains the shared edge coordinate
 and time, and solves both limiting equations. The identities do
 not prove the existence of a return or guarantee its visibility.
+
+## Visibility at repeated visits
+
+Two incident moving edges share the trajectory of their common vertex.
+An intersection there at the same time is an inherited boundary. An
+intersection of those edges at distinct times can be an independent
+trim. A line near this trajectory can meet one edge several times.
+
+For a known outward crossing, `exteriorSuffix` gives the exposure
+test using just the jumps between the crossing and the positive
+exterior. Missing events farther inside the body cannot affect this
+sum. If a vertex probe misses a local visit, Rust can solve again
+from its material coordinates and count backwards along two tilted
+rays. Each count must stay nonnegative and end at zero. Another
+event indistinguishable in depth invalidates the count unless it
+is the same visit. The proof assumes a complete regular suffix on a
+balanced line. Numerical root discovery can still miss events on
+either ray, so this is a consistency check and no completeness
+guarantee follows from agreement.

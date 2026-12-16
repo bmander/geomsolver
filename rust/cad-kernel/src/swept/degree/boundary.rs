@@ -247,6 +247,9 @@ impl Envelope<'_> {
         if cosine <= 0. {
             return Ok(None);
         }
+        let vertex = sides
+            .iter()
+            .all(|h| matches!(h.generator, Generator::Edge(_)));
         let mut eps = initial;
         for _ in 0..3 {
             let across = scale(cross(d, tangent), eps * cosine);
@@ -256,7 +259,8 @@ impl Envelope<'_> {
                 .into_iter()
                 .enumerate()
             {
-                for hit in self.probe_from(x, d, tangent, &sides)? {
+                let cut = self.probe_from(x, d, tangent, &sides)?;
+                for hit in &cut {
                     for (i, side) in sides.iter().enumerate() {
                         if hit.generator != side.generator || hit.distance.abs() >= 10. * eps {
                             continue;
@@ -271,6 +275,23 @@ impl Envelope<'_> {
                         }
                     }
                 }
+                // Repeated visits to a moving edge can be much closer
+                // than the spacing between indexed Newton seeds.
+                if vertex && masks[k] == 0 {
+                    for (i, side) in sides.iter().enumerate() {
+                        if (eps <= floor
+                            || cut.iter().any(|q| {
+                                q.generator == side.generator
+                                    && q.distance.abs() < self.tol * 1e9
+                                    && (q.args[2] - side.args[2]).abs()
+                                        > 1e-3 * (self.span[1] - self.span[0])
+                            }))
+                            && self.exterior_visit(x, d, tangent, *side, eps)?
+                        {
+                            masks[k] |= 1 << i;
+                        }
+                    }
+                }
             }
             if matches!(masks, [1, 2] | [2, 1]) {
                 return Ok(Some(seam));
@@ -279,12 +300,47 @@ impl Envelope<'_> {
             // crease. A missing witness on one side needs the same
             // refinement as a matched witness with a rotated normal.
             let thin = masks.contains(&0) && masks != [0, 0];
-            if eps <= floor || !(turn || thin) {
+            if eps <= floor || !(turn || thin || vertex) {
                 break;
             }
             eps = (eps * 0.04).max(floor);
         }
         Ok(None)
+    }
+
+    // Solve from the material witness. Count back from the positive
+    // exterior to that hit, bypassing any unresolved events behind
+    // it. Require two independently tilted sections (exteriorSuffix).
+    fn exterior_visit(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        side: Hit,
+        eps: f64,
+    ) -> Result<bool, KernelError> {
+        let Some(seed) = index::Seed::local(self, side.generator) else {
+            return Ok(false);
+        };
+        for k in [0.27, -0.49] {
+            let dir = add(d, scale(tangent, k));
+            let line =
+                Line::new(p, dir).ok_or_else(|| KernelError::failed("invalid trim probe"))?;
+            let Some(q) = self.solve(&seed, line, side.args) else {
+                return Ok(false);
+            };
+            if q.distance.abs() >= 10. * eps
+                || dot(q.normal, side.normal) <= 0.999
+                || dot(q.normal, dir) <= 0.
+                || (q.args[2] - side.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
+            {
+                return Ok(false);
+            }
+            if !clear_suffix(&self.events(p, dir)?, q, dir, self.tol * 10000.) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     // A remote degeneracy can invalidate a section. Tilting it along
@@ -521,4 +577,52 @@ impl Envelope<'_> {
         out.extend(seeds.into_iter().flatten());
         out
     }
+}
+
+// On a transverse line, each outward crossing adds one layer
+// when traversed backwards. Refuse ambiguous simultaneous hits.
+fn clear_suffix(hits: &[Hit], q: Hit, dir: V, tolerance: f64) -> bool {
+    let mut depth = 0;
+    for h in hits.iter().rev() {
+        let delta = h.distance - q.distance;
+        if delta < -tolerance {
+            break;
+        }
+        if delta.abs() <= tolerance {
+            if h.generator == q.generator
+                && (q.args[2] - h.args[2]).abs() < 1e-7
+                && dot(q.normal, h.normal) > 0.
+            {
+                continue;
+            }
+            return false;
+        }
+        depth += if dot(h.normal, dir) > 0. { 1 } else { -1 };
+        if depth < 0 {
+            return false;
+        }
+    }
+    depth == 0
+}
+
+#[test]
+fn positive_ray_distinguishes_repeated_visits() {
+    let d = [1., 0., 0.];
+    let visit = |distance: f64, time, sign| Hit {
+        generator: Generator::Edge(0),
+        point: scale(d, distance),
+        normal: scale(d, sign),
+        args: [0., 0., time],
+        distance,
+    };
+    let q = visit(0., 0.2, 1.);
+    let behind = visit(-0.003, 0.21, 1.);
+    let enter = visit(0.002, 0.3, -1.);
+    let leave = visit(0.004, 0.4, 1.);
+    let clear = |hits: &[Hit]| clear_suffix(hits, q, d, 1e-7);
+    assert!(clear(&[behind, q, enter, leave]));
+    assert!(clear(&[behind, enter, leave]));
+    assert!(!clear(&[behind, q, leave]));
+    assert!(!clear(&[behind, q, enter]));
+    assert!(!clear(&[q, visit(1e-9, 0.21, 1.)]));
 }

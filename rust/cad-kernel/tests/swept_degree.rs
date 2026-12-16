@@ -156,6 +156,7 @@ fn original_vertex_and_cap_trim() {
         .boundary([top(3.1), side], [3.1, 1., 1.])
         .unwrap()
         .unwrap();
+    assert!(env.intersect(vertex.sides, vertex.point).unwrap().is_none());
     let s = env.advance(vertex, 0.2).unwrap().unwrap();
     assert!(norm(sub(s.point, [3.3, 1., 1.])) < 1e-10);
     let cap = env
