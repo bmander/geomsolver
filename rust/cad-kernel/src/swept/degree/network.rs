@@ -1065,16 +1065,33 @@ impl Envelope<'_> {
                     }
                 };
                 let branch = [sector(near.sides[0])?, sector(near.sides[1])?];
-                let side = usize::from(branch[0] * right < 0.);
-                if let Some(u) = w.uses.iter().find(|u| u.arc == b) {
-                    if (side == depart.side) != u.last {
-                        return None;
-                    }
-                }
-                if !(left * right < 0. && branch[side] * right > 0. && branch[1 - side] * left > 0.)
-                {
+                if branch[0] * branch[1] >= 0. {
                     return None;
                 }
+                let continuation = w.uses.iter().find(|u| u.arc == b).map(|u| {
+                    if u.last {
+                        depart.side
+                    } else {
+                        1 - depart.side
+                    }
+                });
+                let zero = 1e-10 * branch[0].abs().max(branch[1].abs());
+                let side = if left.abs().max(right.abs()) <= zero {
+                    // Both normals can have zero speed all along a
+                    // tangent. In that case use the existing cyclic
+                    // order, never the sign of roundoff.
+                    continuation?
+                } else {
+                    let side = usize::from(branch[0] * right < 0.);
+                    if continuation.is_some_and(|s| s != side)
+                        || !(left * right < 0.
+                            && branch[side] * right > 0.
+                            && branch[1 - side] * left > 0.)
+                    {
+                        return None;
+                    }
+                    side
+                };
                 l.push(tip);
                 r.insert(0, tip);
                 Some((b, side, l, r, tip.sides[1]))
@@ -1144,18 +1161,7 @@ impl Envelope<'_> {
         let pc = &f.loops[side.lp][side.at].pcurve;
         let [a, b] = pc.at(u, e, &f.surface, self.tool.vertices());
         let [da, db] = pc.derivative(u, e, &f.surface, self.tool.vertices());
-        let (k, alpha) = path.windows(2).enumerate().find_map(|(k, pair)| {
-            let start = pair[0].sides[0].args[0];
-            let du = |v: f64| {
-                let h = (v - start) / period;
-                h - h.round()
-            };
-            let alpha = du(u) / du(pair[1].sides[0].args[0]);
-            (0.0..=1.).contains(&alpha).then_some((k, alpha))
-        })?;
-        let t0 = path[k].sides[0].args[2];
-        let t1 = path[k + 1].sides[0].args[2];
-        let mut guess = t0 + alpha * (t1 - t0);
+        let (k, mut guess) = closest_visit(path, u, t, period)?;
         for _ in 0..10 {
             if !(self.span[0]..=self.span[1]).contains(&guess) {
                 return None;
@@ -1168,25 +1174,73 @@ impl Envelope<'_> {
                 break;
             }
         }
-        if !guess.is_finite() || (guess - t).abs() > 1e-9 * (self.span[1] - self.span[0]) {
+        let EdgeCurve::Curve(c) = &e.curve else {
+            return None;
+        };
+        let motion = self.path.at(t).ok()?;
+        let (source, fu, fv, w, _) = self.contact(j, [a, b, t], motion)?;
+        let n = cross(fu, fv);
+        let precise = crate::geom::tolerance(self.size) * 0.01;
+        let span = self.span[1] - self.span[0];
+        if !guess.is_finite() || (guess - t).abs() > 1e-5 * span {
             return None;
         }
-        let m = self.path.at(t).ok()?;
-        let (p, fu, fv, w, [ga, gb, gt]) = self.contact(j, [a, b, t], m)?;
+        let (mut x, mut time) = (u, t);
+        let (mut uv, mut d) = ([a, b], [da, db]);
+        if (guess - t).abs() > 1e-9 * span
+            || (guess - t).abs() * norm(w) > precise
+            || dot(n, w).abs() > 1e-10 * norm(n) * norm(w)
+        {
+            // An inconsistent source pcurve can move the contact
+            // time appreciably at fixed u. At a pinch, q' is
+            // parallel to velocity. Follow the null direction of
+            // the edge sweep, keeping the spatial point fixed to
+            // first order, and solve for contact on the pcurve.
+            let (q, qu) = c.d1(u);
+            let dq = Twist::body(motion).velocity(q);
+            let rate = -dot(qu, dq) / dot(qu, qu);
+            if self.source_uncertainty == 0.
+                || norm(sub(source, q)) > self.source_threshold()
+                || norm(add(dq, scale(qu, rate))) > 1e-9 * norm(dq)
+            {
+                return None;
+            }
+            for _ in 0..10 {
+                let m = self.path.at(time).ok()?;
+                let (_, fu, fv, w, [ga, gb, gt]) = self.contact(j, [uv[0], uv[1], time], m)?;
+                let delta = dot(cross(fu, fv), w) / (gt + rate * (ga * d[0] + gb * d[1]));
+                time -= delta;
+                x = u + rate * (time - t);
+                if !(e.t[0]..=e.t[1]).contains(&x)
+                    || !(self.span[0]..=self.span[1]).contains(&time)
+                    || (time - t).abs() > 1e-5 * span
+                {
+                    return None;
+                }
+                uv = pc.at(x, e, &f.surface, self.tool.vertices());
+                d = pc.derivative(x, e, &f.surface, self.tool.vertices());
+                if delta.abs() < 1e-13 {
+                    break;
+                }
+            }
+        }
+        let m = self.path.at(time).ok()?;
+        let [a, b] = uv;
+        let [da, db] = d;
+        let (p, fu, fv, w, [ga, gb, gt]) = self.contact(j, [a, b, time], m)?;
         let n = cross(fu, fv);
-        // g/|n| is a speed. Bound both its angular residual and
-        // the distance to the independently recovered time root.
+        let (q, qu) = c.d1(x);
+        // Only the discrepancy already present on the source may
+        // carry over to this inherited face/edge incidence.
         if dot(n, w).abs() > 1e-10 * norm(n) * norm(w)
-            || (guess - t).abs() * norm(w) > crate::geom::tolerance(self.size) * 0.01
             || norm(sub(m.point(p), hit.point)) > self.source_threshold()
+            || (time != t
+                && (norm(sub(m.point(q), hit.point)) > precise
+                    || norm(sub(p, q)) > self.source_threshold()))
         {
             return None;
         }
         let normal = scale(unit(m.vector(n)), if f.reversed { -1. } else { 1. });
-        let EdgeCurve::Curve(c) = &e.curve else {
-            return None;
-        };
-        let (q, qu) = c.d1(u);
         let mut tangent = normalised(m.vector(sub(
             scale(qu, gt),
             scale(Twist::body(m).velocity(q), ga * da + gb * db),
@@ -1196,7 +1250,7 @@ impl Envelope<'_> {
         }
         let face = Hit {
             generator: Generator::Face(j),
-            args: [a, b, t],
+            args: [a, b, time],
             normal,
             point: m.point(p),
             distance: 0.,
@@ -1211,6 +1265,51 @@ impl Envelope<'_> {
             },
         ))
     }
+}
+
+fn closest_visit(path: &[Seam], u: f64, t: f64, period: f64) -> Option<(usize, f64)> {
+    // The edge parameter can turn back even on a regular contour.
+    // Identify the visit in (u,t) before solving at fixed u.
+    path.windows(2)
+        .enumerate()
+        .filter_map(|(k, pair)| {
+            let start = pair[0].sides[0].args[0];
+            let du = |v: f64| {
+                let h = (v - start) / period;
+                h - h.round()
+            };
+            let alpha = du(u) / du(pair[1].sides[0].args[0]);
+            let [t0, t1] = [pair[0], pair[1]].map(|s| s.sides[0].args[2]);
+            (0.0..=1.)
+                .contains(&alpha)
+                .then_some((k, t0 + alpha * (t1 - t0)))
+        })
+        .min_by(|a, b| (a.1 - t).abs().total_cmp(&(b.1 - t).abs()))
+}
+
+#[test]
+fn contact_visits_on_a_returning_contour() {
+    let samples = [(0.94, 0.), (0.06, 0.4), (0.94, 1.)].map(|(u, time)| {
+        let side = Hit {
+            generator: Generator::Edge(0),
+            args: [u, 0., time],
+            point: [0.; 3],
+            normal: [0.; 3],
+            distance: 0.,
+        };
+        Seam {
+            kind: SeamKind::Tangent,
+            point: side.point,
+            tangent: [0.; 3],
+            sides: [side; 2],
+        }
+    });
+    for (index, t) in [(0, 0.2), (1, 0.7)] {
+        let (k, estimate) = closest_visit(&samples, 0., t, 1.).unwrap();
+        assert_eq!(k, index);
+        assert!((estimate - t).abs() < 1e-12);
+    }
+    assert!(closest_visit(&samples, 0.5, 0., 1.).is_none());
 }
 
 fn winding(path: &[Seam], side: usize, period: f64) -> Option<f64> {

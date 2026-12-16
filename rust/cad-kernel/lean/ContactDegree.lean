@@ -467,3 +467,29 @@ theorem twinLineCancellation (edge w ray : P R) (l r : R) :
   rw [crease, crease]
   grind
 end ContactDegree
+
+namespace ContactDegree
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- At an edge pinch the velocity w equals -rate times q'.
+-- Simultaneously changing the edge parameter and time along
+-- (rate,1) therefore leaves the world point fixed to first order.
+-- The scalar Newton equation cancels the linearized normal speed.
+theorem pinchCorrection (q w : P R) (rate h g gu gt : R)
+    (pinch : vel q w rate 1 = (0,0,0))
+    (step : (gt+rate*gu)*h = -g) :
+    vel q w (rate*h) h = (0,0,0) ∧ g+gu*(rate*h)+gt*h = 0 := by
+  unfold vel at *
+  simp only [Prod.mk.injEq] at *
+  grind
+
+-- In scaled profile/time coordinates, project onto s=B*v-A*t.
+-- The tangent (gt,-gv) projects to the same pivot used when
+-- solving the contact equation along the complementary axis.
+theorem obliqueContact (A B gv gt ds dr : R) :
+    B*gt-A*(-gv) = A*gv+B*gt ∧
+    gv*(B*ds+A*dr)+gt*(-A*ds+B*dr) =
+      (B*gv-A*gt)*ds+(A*gv+B*gt)*dr := by
+  grind
+end ContactDegree
