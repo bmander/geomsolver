@@ -9,9 +9,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 ## Unreleased
 
 - `sweeps::sweep` now selects an analytical B-rep automatically for
-  supported rounded-box sweeps under two relative rotations. This
-  includes the 150° tumble with two-pose contacts, cusps and a triple
-  contact. The solver checks exposure and shell closure. If it cannot
+  convex polyhedra, sharp or uniformly rounded, under two relative
+  rotations when a clearance bound excludes competing contacts.
+  Rounded boxes also support selected self-contacts, including the
+  150° tumble with two-pose contacts, cusps and a triple contact. The solver checks exposure and shell closure. If it cannot
   resolve the trims, the existing solvers handle the request at the
   caller's tolerance. See `examples/rounded_box_trims.rs`.
 

@@ -1,4 +1,4 @@
-//! Sweep a cube rounded on all twelve edges and write the fitted B-rep to STEP.
+//! Sweep a cube rounded on all twelve edges and write the resulting B-rep to STEP.
 //!
 //! cargo run --release --example rounded_box_tumble -- out.step 0.18 -75 75 0.25 0 0.006
 //!

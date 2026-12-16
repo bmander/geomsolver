@@ -997,7 +997,7 @@ turns give an acceleration bound by differentiating the composition.
 The search keeps both roll endpoints and subdivides time intervals
 that could improve the best pose. It declines unresolved queries.
 
-For open sweeps the solver first tries to preserve the central flat
+For open sweeps the fitted fallback tries to preserve the central flat
 and part of each adjacent cylinder and sphere at both ends. For any
 candidate normal, the fillet offset adds the same radius to both
 support values. It suffices to bound the eight moving inset vertices.
@@ -1023,7 +1023,7 @@ measured from the deeper side. `trimDepth` bounds that depth over each
 angular strip. This oblique section is an affine image of a quarter
 circle, reproduced exactly by the rational boundary of the fitted sheet.
 
-The default example retains five complete flats, one partial flat, ten
+The fitted fallback at radius 0.16 retains five complete flats, one partial flat, ten
 cylinders and eight spherical patches. Ten cubic side sheets include
 any remaining exposed material beyond the conservative trim. If that
 construction fails the solver retries the initial rim.
@@ -1143,27 +1143,44 @@ There can be multiple cuts within one section. Candidate roots are
 checked numerically. This does not prove that every intersection has
 been found or continue the intersections through time.
 
-For direct construction the kernel uses a sufficient clearance test.
-Suppose every component of velocity on the outer box has constant
-strict sign throughout the roll, with absolute value at least m.
-Let A₂ bound the acceleration of the inverse moving point and let H
-be the duration. At a tangent or an outward-facing end cap, at least
-one active coordinate moves outward toward any competing time. Taylor
-bounds its displacement below by (m − A₂ H/2) |Δt|. Along this axis
-the squared-distance support inequality gains the square of this
-displacement. The adverse change from all three normal terms is at
-most r A₂ Δt². Thus a positive m − A₂ H/2 with square greater than
-r A₂ excludes every competing pose. The signs also fix the incidence
-over time. Clip the original source edges at each end, retain the
-posed primitives, and use each intersected edge's identity for one
-shared analytic rail. Face loops and the closed shell are checked by
-the kernel. The automatic selector tries this construction before
-fitting. STEP conversion samples the native surfaces only at export
-and reports a measured fit error.
+### Direct construction on convex polyhedra
 
-The 150° example has competing poses and still uses the checked
-fitted B-rep. The example's separate diagonal motion satisfies the
-clearance test. Lean covers the algebra of seam equality, event
+The direct construction accepts the sharp polyhedron or its uniform
+ball offset under two relative rotations. It reads supporting planes,
+edges and corners from the input topology. A hierarchy of bounding
+boxes checks the supports against the inset vertices. Neither the
+number of sides nor the angles between supports are prescribed.
+
+Each facet must have one strict normal velocity sign over the roll.
+The normal velocity is affine on the facet, so the test uses its
+vertices and a bound on variation in time. Adjacent facets with
+opposite signs generate an edge strip. At positive radius the
+corresponding cylinder sweeps a strip and a slice through each
+incident spherical normal cone connects adjacent strips. At zero
+radius the original edge sweeps the strip and each incident vertex
+sweeps a shared rail. Edge and face identities give the trim graph.
+
+Consider a contact or outward cap point c + r n. In inverse motion
+towards a competing pose at least one generating support direction u
+has positive speed. Let m bound that component from below after
+allowing for rotation of the offset vector. Let A₂ bound inverse
+acceleration over the duration H. Taylor bounds travel along u from
+below by (m − A₂ H/2) |Δt|. For any competing core point y, c − y
+projects nonnegatively on both n and u. `projectedSupport` bounds
+squared distance by retaining the square of the projection along u,
+even when u and n differ. The normal term can lose at most r A₂ Δt².
+Thus `clear` excludes all competing poses if m − A₂ H/2 is positive
+and its square exceeds r A₂. Rust computes A₂ from inverse acceleration
+at the middle pose, bounding its change with the third derivative
+at the centre image and a spatial bound over the whole tool.
+
+The kernel clips the posed originals, sews each strip and verifies
+the closed shell. STEP fits the moving surfaces only at interchange.
+If the clearance test declines, the 150° rounded-box example uses
+[continued intersections](RoundedContinuation.md). That continuation
+and the box-specific fitted fallback still require box geometry.
+
+Lean covers the algebra of seam equality, event
 polynomials, distance comparison, chord and clearance inequalities.
 Motion bounds, floating-point root isolation, visibility subdivision,
 sewing and STEP interpolation are implemented in Rust outside the proof.

@@ -1,6 +1,6 @@
 import Std
 
-/- The trims of the contact sheets of a ball-offset box. Work with
+/- The trims of the contact sheets of a ball-offset polyhedron. Work with
    unnormalised support directions. Endpoints on a seam solve the
    same linear equation in both incident charts. -/
 namespace RoundedTrim
@@ -52,10 +52,29 @@ theorem outward (x h z : R) :
 
 variable [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
 
--- Sum the support inequalities for the three coordinates at the
--- source pose. On one active axis the inverse point travels outward
--- by at least speed*dt. The normal Taylor loss already includes
--- radius times an acceleration bound. No other pose can bury it.
+-- For any generating support direction u=(a,b,c), project the
+-- displacement from a competing core point onto u. The omitted
+-- transverse squared distance is nonnegative. The original normal
+-- n=(i,j,k) may be a combination of several nonorthogonal supports.
+theorem projectedSupport (x y z a b c i j k r : R)
+    (axis : a*a + b*b + c*c = 1) (normal : i*i + j*j + k*k = 1) :
+    r^2 + 2*(r*(i*x+j*y+k*z)) + (a*x+b*y+c*z)^2 ≤
+      (x+r*i)^2 + (y+r*j)^2 + (z+r*k)^2 := by
+  have := congrArg (fun t => r*r*t) normal
+  have := congrArg (fun t => (x*x+y*y+z*z)*t) axis
+  have sq (w : R) : 0 ≤ w*w := by
+    by_cases h : 0 ≤ w
+    · exact OrderedRing.mul_nonneg h h
+    have := OrderedRing.mul_nonneg (show 0 ≤ -w by grind) (show 0 ≤ -w by grind)
+    grind
+  have := sq (a*y-b*x)
+  have := sq (b*z-c*y)
+  have := sq (c*x-a*z)
+  grind
+
+-- On one active support the inverse point travels outward by at least
+-- speed*dt. The normal Taylor loss includes the radius times an
+-- acceleration bound. No other pose can bury it.
 theorem clear (dist radius normal z speed dt loss : R)
     (support : radius^2 + 2*normal + z^2 ≤ dist)
     (remainder : -loss * dt^2 ≤ 2*normal)

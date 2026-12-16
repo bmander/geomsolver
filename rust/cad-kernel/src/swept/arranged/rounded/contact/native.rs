@@ -124,6 +124,9 @@ impl Sheet {
         let rate = |[x, y, z]: V| S::of((x + z) * 0.5) + cs.scaled((x - z) * 0.5) + sn.scaled(y * 0.5);
         let lerp = |a: S3<C>, b: S3<C>, s: S<C>| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * s);
         let ends = self.flags.map(|[l, h]| {
+            if self.radius == 0. {
+                return (constant3(l.c), constant3(l.n));
+            }
             let (x, y) = (rate(l.rate), rate(h.rate));
             let s = x / (x - y);
             let c = lerp(constant3(l.c), constant3(h.c), s);
@@ -149,7 +152,7 @@ impl Sheet {
             n[j] = y.scaled(-self.orientation);
             n[k] = x.scaled(self.orientation);
         }
-        let length = product(n, n).sqrt();
+        let length = if self.radius == 0. { S::of(1.) } else { product(n, n).sqrt() };
         let source = jets::frame_at(&self.frame, [0, 1, 2].map(|i| c[i] + (n[i] / length).scaled(self.radius)));
         let turn = |s| Trajectory::Twist(s);
         let (ra, pa) = jets::motion(&turn(a), t).unwrap();
@@ -195,7 +198,7 @@ impl SurfaceDefinition for Sheet {
         Some(contact_net(self, false, tol))
     }
     fn kind(&self) -> &'static str {
-        "rounded box contact"
+        if self.radius == 0. { "swept edge" } else { "rounded polyhedron contact" }
     }
     fn domain(&self) -> [Span; 2] {
         [[0., 1.], self.time]

@@ -300,6 +300,71 @@ mod rounded_boxes {
         assert!(split);
     }
 
+
+    #[test]
+    fn sharp_and_rounded_polyhedra_sew_analytical_faces_at_oblique_angles() {
+        use cad_kernel::geom::Surface;
+        use cad_kernel::space::{dot,scale,unit,cross};
+        let spin=|origin,axis,ratio|Box::new(Trajectory::Twist(Screw{origin,axis,ratio,advance:0.}));
+        let path=Trajectory::Relative{
+            source:spin([2.,-80.,0.],[0.,0.,1.],0.8),
+            observer:spin([0.,80.,-80.],[1.,0.,0.],1.),
+        };
+        for (sides,draft,radius) in [(3,0.,0.08),(5,0.035,0.08),(7,0.,0.08),(8,0.,0.08),
+                                     (5,0.035,0.),(8,0.,0.)] {
+            let points=(0..sides).map(|j|{
+                let a=j as f64*TAU/sides as f64+0.15;
+                [3.+0.6*a.cos(),0.6*a.sin(),0.]
+            }).collect::<Vec<_>>();
+            let section=build::Profile{origin:[0.;3],normal:[0.,0.,1.],names:vec![],loops:vec![crate::brep::poly(&points)]};
+            let block=build::drafted(&section,1.4,2.6,draft).unwrap();
+            let edges=(0..block.edges().len()).collect::<Vec<_>>();
+            let tool=if radius==0. {block} else {
+                rounds::rounded(&block,&edges,radius,geom::tolerance(block.size())).unwrap()
+            };
+            let centers=if radius==0. {
+                tool.vertices().iter().map(|v|v.p).collect::<Vec<_>>()
+            } else {
+                tool.faces().iter().filter_map(|f|match f.surface {
+                    Surface::Sphere(s,_)=>Some(s.o),_=>None,
+                }).collect()
+            };
+            let eps=geom::tolerance(tool.size());
+            let roll=if sides%2==0 { [0.002,-0.002] } else { [-0.002,0.002] };
+            let body=sweeps::sweep(&tool,&path,roll,eps).unwrap().built().unwrap();
+            body.check(eps).unwrap();
+            assert_eq!(body.shells().len(),1);
+            let mut moving=0;
+            for f in body.faces() {
+                match f.surface {
+                    Surface::Plane(..)|Surface::Cylinder(..)|Surface::Sphere(..)=>continue,
+                    Surface::Defined(..)=>moving+=1,
+                    _=>panic!("unexpected surface {}",f.surface.kind()),
+                }
+                for u in [0.13,0.5,0.87] {
+                    for t in [-0.002,-0.0003,0.002] {
+                        let (p,du,dv)=f.surface.d1([u,t]);
+                        let n=scale(unit(cross(du,dv)),if f.reversed {-1.} else {1.});
+                        let pose=path.at(t).unwrap();
+                        let q=pose.inverse().point(p);
+                        assert!(dot(n,pose.velocity(q)).abs()<1e-8);
+                        // Independent support function for the offset hull.
+                        // Every moving point must be exactly one radius
+                        // outside its furthest inset corner along n.
+                        let gap=centers.iter().map(|&c|dot(sub(p,pose.point(c)),n)-radius)
+                            .fold(f64::INFINITY,f64::min);
+                        assert!(gap.abs()<1e-10,"{sides} sides, gap {gap}");
+                    }
+                }
+            }
+            assert_eq!(moving,if radius==0. { sides+2 } else { 2*(sides+2) });
+            if sides==5 {
+                let data=step::write(&body,"swept frustum",eps,step::Fit::Exact).unwrap();
+                assert_eq!(data.matches("B_SPLINE_SURFACE_WITH_KNOTS(").count(),moving);
+            }
+        }
+    }
+
     #[test]
     fn diagonal_motion_sews_native_contact_faces_at_working_precision() {
         use cad_kernel::space::dot;

@@ -14,10 +14,28 @@ pub(super) fn signs(i: usize) -> V {
 // For fixed p only the source angle appears, and only to first order
 // in sine and cosine. Sample the three coefficients on a local chart.
 type Quadratic = [f64; 3];
-pub(super) fn rates(core: &Core, [a, b]: [crate::trajectory::Screw; 2], mid: f64) -> [[Quadratic; 3]; 8] {
+pub(super) fn rates(core: &Core, screws: [crate::trajectory::Screw; 2], mid: f64) -> [[Quadratic; 3]; 8] {
+    let f = core.frame;
+    let velocity = coefficients(f, screws, mid);
+    std::array::from_fn(|k| {
+        velocity(f.at([0, 1, 2].map(|i| {
+            if k & (1 << i) == 0 {
+                -core.half[i]
+            } else {
+                core.half[i]
+            }
+        })))
+    })
+}
+
+// In any orthonormal chart, including a non-axial edge of a polyhedron.
+pub(super) fn coefficients(
+    f: Frame,
+    [a, b]: [crate::trajectory::Screw; 2],
+    mid: f64,
+) -> impl Fn(V) -> [Quadratic; 3] {
     let wa = scale(a.axis, a.ratio);
     let wb = scale(b.axis, b.ratio);
-    let f = core.frame;
     let rot = |p: V| {
         let z = scale(a.axis, dot(a.axis, p));
         let (s, c) = (mid * a.ratio).sin_cos();
@@ -27,12 +45,12 @@ pub(super) fn rates(core: &Core, [a, b]: [crate::trajectory::Screw; 2], mid: f64
     };
     let w = rot(wb);
     let v = rot(cross(wb, sub(a.origin, b.origin)));
-    std::array::from_fn(|k| {
-        let p = f.at([0, 1, 2].map(|i| if k & (1 << i) == 0 { -core.half[i] } else { core.half[i] }));
+    move |p| {
         let d = sub(p, a.origin);
-        let vs = [0, 1, 2].map(|j| f.dir_local(sub(cross(sub(if j == 1 { [0.; 3] } else { wa }, w[j]), d), v[j])));
+        let vs =
+            [0, 1, 2].map(|j| f.dir_local(sub(cross(sub(if j == 1 { [0.; 3] } else { wa }, w[j]), d), v[j])));
         [0, 1, 2].map(|i| vs.map(|x| x[i]))
-    })
+    }
 }
 
 // Monotone intervals between derivative roots. Include critical points

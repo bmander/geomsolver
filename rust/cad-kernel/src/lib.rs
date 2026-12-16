@@ -144,9 +144,12 @@ pub mod region {
 /// in reverse for relative twists and split a sheet at a detected fold.
 /// The retries share the original work budget and validation checks.
 ///
-/// [RoundedEnvelope](sweeps::RoundedEnvelope) evaluates the analytic
-/// contact sections of a uniformly rounded box. The automatic B-rep
-/// builder can use these contacts to refine its fitted sides.
+/// For a convex polyhedron, sharp or uniformly rounded, the automatic
+/// builder tries analytical contact faces under two relative turns.
+/// It checks that each facet keeps its velocity sign and that no other
+/// pose can cover a contact. Rounded boxes also support selected
+/// self-contacts. [RoundedEnvelope](sweeps::RoundedEnvelope) evaluates
+/// the sections of a rounded box independently of the built solid.
 ///
 /// For relative rotations, an uncut thread can use [BandSweep](sweeps::BandSweep)
 /// to fit long spline faces from circular orbit intervals. If that fails,

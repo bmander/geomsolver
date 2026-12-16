@@ -1,7 +1,7 @@
-//! Constant-radius box blends under two relative rotations. Build
-//! native faces when a strict clearance bound applies or the competing
-//! poses admit a checked continuation graph. Otherwise try a checked
-//! fit only at a requested fit tolerance.
+//! Sharp and uniformly rounded convex polyhedra under two relative
+//! rotations. Build native faces under a strict clearance bound.
+//! For rounded boxes also try a checked continuation graph and, at
+//! a requested fit tolerance, a fitted fallback.
 //! Preserve exposed planes, cylinders and spheres at both ends when
 //! possible. The fallback charts use a cubical atlas. Both constructions
 //! assign a single edge to each shared seam.
@@ -9,6 +9,7 @@ mod caps;
 mod contact;
 pub use contact::{RoundedEnvelope, RoundedPanel, RoundedProfile, RoundedCrossing, RoundedTrim, RoundedPoint, RoundedSection};
 mod field;
+mod polytope;
 use crate::geom::{Curve, Frame, Surface};
 use crate::nurbs::{interpolate_grid, BSpline};
 use crate::space::{add, cross, dot, norm, scale, sub, unit};
@@ -347,7 +348,6 @@ pub(in crate::swept) fn build(tool: &Brep, path: &Trajectory, roll: [f64; 2], to
 }
 
 pub(in crate::swept) fn native(tool:&Brep,path:&Trajectory,roll:[f64;2],eps:f64)->Option<Brep>{
-    let core=Core::read(tool,eps)?;
-    contact::native::solid::build(core,tool,path,roll,eps)
+    contact::native::solid::build(tool,path,roll,eps)
         .or_else(|| contact::trimmed(&RoundedEnvelope::new(tool,path,roll,eps)?,tool,eps))
 }
