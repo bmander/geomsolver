@@ -46,6 +46,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   only the run beside an end is taken for the end's. Evenly spaced
   crossings could be read as the end's run and lost.
 
+- A band of spline extrusions (a sheer's section met with a hull's
+  plan, the plan interpolated or periodic) is shrunk: a moved edge of
+  a spline extrusion is enclosed run by run along its profile, and a
+  traced branch ending on an edge that lies in the other surface (or
+  beside a touch along one) is cut into it there. A profile that is
+  one spline closing at a corner is built as two faces meeting at an
+  edge there. Opening such a band (shrunk, then grown) is not built
+  yet.
+
 ## [0.39.1] - 2026-12-15
 
 - Sweep dispatch can now admit a polyhedral tool under a general

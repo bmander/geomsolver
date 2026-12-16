@@ -79,6 +79,7 @@ mod signed_near;
 mod smoke;
 mod solid_graph;
 mod space;
+mod spline_bands;
 mod spline_walls;
 mod step_corpus;
 mod step_curves;

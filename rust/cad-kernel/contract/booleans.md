@@ -679,6 +679,35 @@ Where a closed form's traced pieces end on one another (a branch on its coincide
 end is laid as a point on both (`boolean`'s `ends_on_one_another`), which no crossing of two curves
 finds.
 
+## A traced branch's open end on an edge lying in the other surface is a vertex of it
+
+**Gate:** `spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`,
+`touch_curves::a_vault_cut_at_and_below_its_crown_is_the_vault_less_its_segment`.
+
+**An open end of a traced branch is laid as a vertex of the edge it ends on where that edge, of
+either face, lies in the other surface** (#1154 item 6, `boolean`'s `Ssi::Traced` arm): no crossing
+of an edge with a face finds such a point, the edge lying in the face. An end standing off both
+faces' edges but within the touches' spread (`8·sqrt(tol·size)`) of one lying in both surfaces is
+first carried onto the touch along that edge (`end_on_touch`): where the touch read at the end's
+foot has a branch along the edge, the root of `(n_a × n_b) · c'/|c'|` along it is bracketed in
+windows growing from the spread (`touch_on_edge`), and the curve's end pole put there. An end on an
+edge crossing the other surface is that crossing's, found by the edges' search, and is not laid
+again: a vault cut a hair under its crown, its meeting read as one curve along the crown, ended on
+the end caps' arcs beside the two crossings and the pieces did not close. A periodic band's marched
+branch ended 2.7e-6 off the edge it arrived along — a strip the normals of a moved face sweep from
+its edge, tangent to the wall that edge bounds where the wall's plan turns — and its piece was kept
+on one side of the edge and dropped on the other.
+
+## A face's walk ending on a closed net's seam takes the side it came from
+
+**Gate:** `spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`.
+
+**A face's walk ending on the seam of a net closed round with no period takes the side it came
+from** (#1154 item 6, `FaceCut::internal`'s `walk`): where a parameter with no period ends within
+`PARAM_SLACK` of either end of the surface's domain, and the two sides are one point in space, the
+walk's end takes the side nearer its last point. An offset of a periodic spline extrusion keeps no
+period of its own, and its pieces' walks leapt across the seam (`a offset has a hole in no piece`).
+
 ## An open sheet reaching past the domain is an operand of arrangement_within as a solid is
 
 **Gate:** `swept_closed::two_sheets_meeting_a_cylinder_in_one_helix_split_it_once`.

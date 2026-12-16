@@ -518,13 +518,18 @@ inside both and the two that find it are one
 
 ## A box is halved across the side it smears farthest along
 
-**Gate:** `enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`; in the solver's
-suite `brep_export::the_pinion_as_written_is_built_by_sectors`.
+**Gate:** `enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`,
+`spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`; in the
+solver's suite `brep_export::the_pinion_as_written_is_built_by_sectors`.
 
 **A box is halved across the side it smears farthest along** (`isolate::solve_by`): each side's
-width times its unknown's Jacobian column at the middle, among the sides still wider than the
-resolution, the widest side where that is not finite — so a box stays about as wide in what it reads
-every way.
+width times the most of its unknown's Jacobian column at the middle and at the quarters along that
+side, among the sides still wider than the resolution, the widest side where that is not finite —
+so a box stays about as wide in what it reads every way. The quarters are #1154 item 6's: a traced
+edge round a periodic plan read against a spline extrusion, its shadow on the profile's plane
+standing still at the stretch's middle (the loop turning square to the plane there), was read at the
+middle alone never to carry the system along it, and the other sides were halved to rounding while
+the stretch stayed whole (`GaveUp::Most`).
 
 ## Not proved means refused: a root is returned only once settled within the box it was certified in
 

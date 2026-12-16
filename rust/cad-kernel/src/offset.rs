@@ -1281,8 +1281,11 @@ fn extruded_sweep(b: &Brep,fi: usize,([u0,u1],[v0,v1]): ([f64;2],[f64;2]),s: [f6
         if !(norm(n) > 0.) { return Err(KernelError::failed(format!("its curve stops at {p:?}, where it has no normal"))) }
         Ok((add(p,scale(frame.z,v0)),scale(unit(n),out)))
     };
-    // the face closes round its curve where its two sides `u0`, `u1` are one line
-    let closed = distance(f.surface.point([u0,v0]),f.surface.point([u1,v0])) <= tolerance(b.size());
+    // the face closes round its curve where its two sides `u0`, `u1` are one line and its normal
+    // is one there: a curve closed at a corner (its tangent turning at its ends) is swept open, each
+    // end's section square to its own tangent, and the corner is a crease's
+    let closed = distance(f.surface.point([u0,v0]),f.surface.point([u1,v0])) <= tolerance(b.size())
+        && normal(u0).ok().zip(normal(u1).ok()).is_some_and(|((_,a),(_,c))| norm(cross(a,c)) <= crate::util::part::PARALLEL && dot(a,c) > 0.);
     // how fast the normal turns along the curve against the curve's own pace, `n' · c' / |c'|²`
     // (`n = (c' × z) / |c' × z|`, so `n' · c' = (c'' × z) · c' / |c' × z|`): the sweep to `s`
     // runs at `1 + s` that, and folds where it reaches nothing; its least and most along the curve

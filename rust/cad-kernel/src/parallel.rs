@@ -178,6 +178,44 @@ fn enclosed(m: &Parallel,t: [f64;2]) -> Patch<1> {
         let p = Patch {at:meet3(at,near),d:[rate],proved:e.proved};
         if p.bounded() { return p }
     }
+    // **on a spline swept along a line** the normal is the profile's at the curve's foot on it,
+    // `n(u) = c'(u) × z / |c'(u) × z|`, the same all up the line: read over the profile's
+    // parameters the curve's box can reach (`profile_reach`), so the point is held to the curve's
+    // own box moved along that normal, not grown by `|d|` every way (a face's moved edge, read
+    // against the wall beside it, was never excluded where it stands a whole `d` clear)
+    if let (Surface::Extrusion(f,c),None) = (&m.base,&m.foot) {
+        // (each run of the profile's reach read alone, and their readings joined: the two ends of a
+        // closed profile, about its seam, read as one stretch were its whole turn, its normal
+        // every way)
+        let read = profile_reach(c,f,&e.at).and_then(|runs| runs.into_iter().map(|u| {
+            use crate::enclose::{c3,cross3,dot3};
+            let pc = c.enclose([u]);
+            let z = c3(f.z);
+            let k = cross3(pc.d[0],z);
+            let l = crate::util::interval::Num::sqrt(dot3(k,k));
+            let n: I3 = k.map(|x| x/l);
+            let at = add3(e.at,scale3(n,Iv::point(m.d)));
+            // its rate `q' + d n'(u) u'`, the foot running at `u' = q' · c' / |c'|²` (the curve's
+            // shadow is the profile's) and the normal turning at `n' = (k' − n (n · k')) / |k|`,
+            // `k = c' × z`: read where the profile's second derivative is enclosed (a spline's,
+            // through its hodograph), else not read
+            let rate = match &**c {
+                Curve::BSpline(b) => b.hodograph().map(|h| {
+                    let ddc = Curve::BSpline(Arc::new(h)).enclose([u]).d[0];
+                    let dk = cross3(ddc,z);
+                    let dn: I3 = std::array::from_fn(|i| (dk[i]-n[i]*dot3(n,dk))/l);
+                    let du = dot3(e.d[0],pc.d[0])/dot3(pc.d[0],pc.d[0]);
+                    add3(e.d[0],scale3(dn,Iv::point(m.d)*du))
+                }),
+                _ => None,
+            }.unwrap_or([Iv::ANY;3]);
+            (at,rate)
+        }).reduce(|(a,r),(b,q)| (crate::enclose::hull3(a,b),crate::enclose::hull3(r,q))));
+        if let Some((at,rate)) = read {
+            let at = meet3(at,near);
+            if at.iter().all(|x| x.bounds().is_some()) { return Patch {at,d:[rate],proved:e.proved} }
+        }
+    }
     // **a curve closed on itself is read on the turn its foot is written over**
     // (`Parallel::round`): a stretch whole turns on is taken back by them, and one across the
     // turn's end is its two pieces, each on its own side of it
@@ -192,8 +230,67 @@ fn enclosed(m: &Parallel,t: [f64;2]) -> Patch<1> {
         }
         return on_foot(m,&e,[lo,hi],back).unwrap_or(rough)
     }
-    on_foot(m,&e,t,0.).unwrap_or(rough)
+    let r = on_foot(m,&e,t,0.);
+    r.unwrap_or(rough)
 }
+
+/// **The parameters of `c` (a curve in the plane through `f.o` square to `f.z`) whose points
+/// may lie under the box `at`** seen along `f.z`: `c`'s domain halved, a stretch kept while its
+/// enclosure reaches the box's shadow, and halved again until its enclosure is no wider than the
+/// shadow (or `PROFILE_HALVINGS` deep); their runs, each touching the next joined, or `None` where
+/// `c` has no domain or reaches nothing. So the foot of a curve's small box is held to about as small a stretch, and the
+/// normal read over it nearly a point: a moved edge crossing a wall at `5e-4` rad in plan, its
+/// normal read over a 4096th of the profile, was never settled there.
+fn profile_reach(c: &Curve,f: &Frame,at: &I3) -> Option<Vec<[f64;2]>> {
+    let [a,b] = curve_domain(c)?;
+    let l = crate::enclose::frame_local(f,*at);
+    let shadow = [l[0].bounds()?,l[1].bounds()?];
+    // grown by how far the curve may stand off the profile: a point's foot on it is no farther
+    // than any of its points, the one under the shadow's middle among them (a curve where two
+    // surfaces meet lies on either only to its fit)
+    let mid = [0.5*(shadow[0][0]+shadow[0][1]),0.5*(shadow[1][0]+shadow[1][1])];
+    let o = add(f.o,add(scale(f.x,mid[0]),scale(f.y,mid[1])));
+    let foot = crate::enclose::frame_local(f,c.enclose([{ let u = c.inverse(o).clamp(a,b); [u,u] }]).at);
+    let off = (0..2).map(|k| foot[k].bounds().map_or(f64::INFINITY,|[lo,hi]| (lo-mid[k]).abs().max((hi-mid[k]).abs()))).fold(0f64,f64::max);
+    let half = (0..2).map(|k| 0.5*(shadow[k][1]-shadow[k][0])).fold(0f64,f64::max);
+    let grow = 2.*(off*std::f64::consts::SQRT_2+half*std::f64::consts::SQRT_2);
+    if !grow.is_finite() { return None }
+    let shadow = shadow.map(|[lo,hi]| [lo-grow,hi+grow]);
+    let wide = (shadow[0][1]-shadow[0][0]).max(shadow[1][1]-shadow[1][0]);
+    // whether the stretch reaches the shadow, and how wide its enclosure is
+    let meets = |t: [f64;2]| -> Option<f64> {
+        let p = crate::enclose::frame_local(f,c.enclose([t]).at);
+        let mut size = 0f64;
+        for k in 0..2 {
+            match p[k].bounds() {
+                Some([lo,hi]) => { if lo > shadow[k][1] || hi < shadow[k][0] { return None } size = size.max(hi-lo) }
+                None => size = f64::INFINITY,
+            }
+        }
+        Some(size)
+    };
+    let mut stack = vec![([a,b],0)];
+    let mut kept: Vec<[f64;2]> = Vec::new();
+    while let Some((t,depth)) = stack.pop() {
+        let Some(size) = meets(t) else { continue };
+        if depth >= PROFILE_HALVINGS || size <= wide { kept.push(t); continue }
+        let m = 0.5*(t[0]+t[1]);
+        stack.extend([([t[0],m],depth+1),([m,t[1]],depth+1)]);
+    }
+    kept.sort_by(|x,y| x[0].total_cmp(&y[0]));
+    let mut runs: Vec<[f64;2]> = Vec::new();
+    for t in kept {
+        match runs.last_mut() {
+            Some(r) if t[0] <= r[1] => r[1] = r[1].max(t[1]),
+            _ => runs.push(t),
+        }
+    }
+    (!runs.is_empty()).then_some(runs)
+}
+
+/// The most times `profile_reach` halves a profile's domain: a stretch of a fifty-second
+/// power of two, a double's rounding of its parameter.
+const PROFILE_HALVINGS: usize = 52;
 
 /// `enclosed` through the curve's foot over `t`, `e` the curve's own enclosure there,
 /// read `back` before it (the turns a closed curve's stretch stands past the one its foot is
