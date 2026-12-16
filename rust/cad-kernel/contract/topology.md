@@ -224,6 +224,25 @@ onto their meeting at the least sine** (#994, `Arrangement::classed`, `tolerant:
 they lean apart less than the arrangement resolves a meeting at, and two otherwise, their meeting
 laid.
 
+## Two faces' boxes share space where they come within the reach of one surface
+
+**Gate:** `brep_coincident::blocks_whose_faces_stand_a_hair_apart_are_combined`.
+
+**Two faces' boxes are read as sharing space where they come within `ON_CURVE` tolerances of each
+other** (`Tol::sharing`, half the reach a box: `tolerant::one_surface`, `Surfaces::one`,
+`Shared::index_over`, `Shared::one`): two faces within the reach of one surface have boxes no farther apart than
+it, and an edge of either lies within the reach of the other, where it is laid as one edge with
+the other's. Read with each box widened by the tolerance alone, two parallel planes a few
+tolerances apart — flat boxes with no thickness across them — shared nothing and were two
+surfaces, while the edges they each make with a third were laid as one edge: two faces round it
+that a step in does not part, and the complex refused (`faces … (a plane and a plane) coincide
+along it`). A block united with a copy of itself whose faces each stand `10⁻⁸` to `10⁻⁵` off its
+own (brep-bench's `tangent/boxes-a-hair-apart-united`), the moves dealt round its faces six ways
+and turned, combined every way either first, is closed and holds the boxes' volume to what
+reading a face on the other's surface moves it by
+(`brep_coincident::blocks_whose_faces_stand_a_hair_apart_are_combined`). A face standing past the
+reach is a surface of its own, its edges laid where they lie.
+
 ## One rule, tolerant::one_surface, reads a surface onto a surface, and what reads a Boolean's result reads by it
 
 **Gate:** `brep_coincident::faces_a_union_made_one_surface_are_one_surface_after_it`.
@@ -237,9 +256,9 @@ the tolerance alone (`ssi::same`, axes parallel to `1e-12`) two pieces of a plat
 made one surface were two to the ball rolled along them and to the field after it
 (`faces_a_union_made_one_surface_are_one_surface_after_it`). Not yet read by it: `Shared::one` (two
 indices of two kinds, a sheet lying in a plane, or not given a class) and `Surfaces::one` for a face
-a trim met with nothing read over what the boxes share without the reach past it, and two faces
-whose boxes share nothing as not one; routing them through `tolerant::one_surface` moves what a
-Boolean reads, and was not tried.
+a trim met with nothing read over what the boxes share (each widened by `Tol::sharing`) without the
+reach past it, and two faces whose boxes share nothing so as not one; routing them through
+`tolerant::one_surface` moves what a Boolean reads, and was not tried.
 
 ## A span of a meeting lying along a face's boundary within ON_CURVE tolerances at every eighth is on that face
 

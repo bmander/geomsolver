@@ -763,6 +763,10 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
     Ok((t,branches.into_branches()))
 }
 
+/// **The most points a branch marched in both surfaces' parameters is fitted through**, its cubic's
+/// refined or its polyline's.
+const MARCHED_MOST: usize = 200_000;
+
 /// **Where two surfaces meet, marched in both their parameters at once** (#942 F1, `marched`'s
 /// fallback; first the general road's, `swept::general::beside_rails`): from `seed` (on
 /// both), the solutions `x = (u_a, v_a, u_b, v_b)` of `A(u_a, v_a) = B(u_b, v_b)` followed both ways
@@ -927,9 +931,13 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     let mut chain: Vec<(X,V)> = halves.get(1).map_or(Vec::new(),|h| h.iter().rev().cloned().collect());
     chain.extend(halves[0].iter().skip(if halves.len() > 1 { 1 } else { 0 }).cloned());
     if chain.len() < 2 { return None }
-    // the cubic, refined where it strays from the meeting halfway between two of its points (and
-    // taken at the last within `tol`)
-    for round in 0..8 {
+    // the cubic, refined where it strays from the meeting halfway between two of its points, for as
+    // long as each round brings its worst stray down to a quarter or less, within the points a
+    // branch may have (a cubic that follows the meeting strays as the cube of its spacing, an
+    // eighth a round: one round past a pinch's turn, three times as many points round a long loop
+    // met at under a degree)
+    let mut before = f64::INFINITY;
+    for _ in 0..8 {
         let xs: Vec<V> = chain.iter().map(|c| c.1).collect();
         let mut params = vec![0.];
         for w in xs.windows(2) { params.push(params.last().unwrap()+distance(w[0],w[1]).max(part::NOUGHT)) }
@@ -957,7 +965,8 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
         }
         if more.is_empty() { return Some(Curve::BSpline(std::sync::Arc::new(curve))) }
         if crate::debug() { eprintln!("brep: marched {} points, {} more, the worst {worst:e} off",chain.len(),more.len()) }
-        if round == 2 { break }
+        if !(worst <= 0.25*before) || chain.len()+more.len() > MARCHED_MOST { break }
+        before = worst;
         for (i,m) in more.into_iter().rev() { chain.insert(i,m) }
     }
     // (where no cubic follows it — about a pinch the meeting turns within a few points — a
@@ -970,7 +979,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             // Every outstanding interval must emit at least its
             // right endpoint. Splitting one adds another mandatory
             // endpoint. Check the point budget before a Newton solve.
-            if fine.len()+todo.len()+1 > 200_000 { return None }
+            if fine.len()+todo.len()+1 > MARCHED_MOST { return None }
             // At the depth limit the original chord is kept either
             // way. Its midpoint can cost 60 Newton steps at a pinch.
             if depth < 24 {
@@ -1232,7 +1241,7 @@ impl Shared {
     pub(crate) fn index_over(&mut self,s: &Surface,tol: Tol,region: super::geom::Box3) -> usize {
         let mine = self.of_kind.entry(s.kind()).or_default();
         let found = mine.iter().copied().find(|&i| self.surfaces[i] == *s)
-            .or_else(|| mine.iter().copied().find(|&i| match common(self.regions[i],region,tol.length()) {
+            .or_else(|| mine.iter().copied().find(|&i| match common(self.regions[i],region,tol.sharing()) {
                 r if (0..3).all(|k| r.0[k] <= r.1[k]) => super::ssi::same_over(&self.surfaces[i],s,tol.on_curve(),r),
                 _ => super::ssi::same_within(&self.surfaces[i],s,tol),
             }));
@@ -1278,7 +1287,7 @@ impl Shared {
         if i == j { return true }
         let classed = self.classed.contains(&i) && self.classed.contains(&j);
         if classed && self.surfaces[i].kind() == self.surfaces[j].kind() { return false }
-        let shared = common(self.regions[i],self.regions[j],tol.length());
+        let shared = common(self.regions[i],self.regions[j],tol.sharing());
         (0..3).all(|k| shared.0[k] <= shared.1[k])
             && super::ssi::same_over(&self.surfaces[i],&self.surfaces[j],tol.on_curve(),shared)
     }
