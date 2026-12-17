@@ -37,8 +37,12 @@ fn main() -> Result<(), String> {
     let full_grid = match mode.as_deref() {
         None => false,
         Some("grid") => true,
-        Some("tiles" | "regions" | "adaptive") => false,
-        _ => return Err("expected adaptive, regions, tiles, grid or no sampling mode".into()),
+        Some("tiles" | "regions" | "adaptive" | "continue") => false,
+        _ => {
+            return Err(
+                "expected continue, adaptive, regions, tiles, grid or no sampling mode".into(),
+            )
+        }
     };
     if count == 0 {
         return Err("expected a positive sample count".into());
@@ -57,7 +61,10 @@ fn main() -> Result<(), String> {
     let now = Instant::now();
     let index = env.section_index(bins)?;
     eprintln!("yaw {yaw} bins {bins} index {:?}", now.elapsed());
-    if matches!(mode.as_deref(), Some("tiles" | "regions" | "adaptive")) {
+    if matches!(
+        mode.as_deref(),
+        Some("tiles" | "regions" | "adaptive" | "continue")
+    ) {
         return tiles(&env, &index, count, mode.as_deref().unwrap());
     }
     let mut sample = Vec::new();
@@ -153,7 +160,9 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
 }
 
 fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
-    if mode == "adaptive" {
+    if mode == "continue" {
+        println!("axis,tile,depth,initial_tests,tree_ms,continuation_tests,continuation_ms,open_before,branches,graphed,traces,open_after,uniform_before,uniform_after,regular,charted,reference_roots,isolated_before,isolated_after,point_tests,point_open,point_different,traced_samples,narrow_samples");
+    } else if mode == "adaptive" {
         println!("axis,tile,depth,nodes,tests,ms,stored,roots_per_line,open_per_line,complete,samples,isolated,pending,missing,extra,reference_tests,refine_tests,refine_ms,refine_open,refine_different");
     } else if mode == "regions" {
         println!("axis,tile,width_mm,isolated,unresolved,tests,ms");
@@ -182,8 +191,8 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Resu
                     o
                 })
                 .collect();
-            if mode == "adaptive" {
-                adaptive(index, axis, tile, origins[36], d)?;
+            if matches!(mode, "adaptive" | "continue") {
+                adaptive(index, axis, tile, origins[36], d, mode == "continue")?;
                 continue;
             }
             if mode == "regions" {
@@ -248,6 +257,7 @@ fn adaptive(
     tile: usize,
     center: [f64; 3],
     dir: [f64; 3],
+    follow: bool,
 ) -> Result<(), String> {
     let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
     let (mut lo, mut hi) = (center, center);
@@ -265,6 +275,99 @@ fn adaptive(
             return Err("reference section incomplete".into());
         }
         checks.push((point, q));
+    }
+    if follow {
+        for depth in [4, 8, 12, 16] {
+            let start = Instant::now();
+            let tree = index.isolate_adaptive(lo, hi, dir, depth, 4_000_000)?;
+            let ms = start.elapsed().as_secs_f64() * 1000.;
+            let before = tree.tested();
+            let open: usize = tree.nodes().iter().map(|n| n.unresolved.len()).sum();
+            let area = |a: [f64; 3], b: [f64; 3]| (b[j] - a[j]) * (b[k] - a[k]);
+            let uniform: f64 = tree
+                .nodes()
+                .iter()
+                .filter(|n| {
+                    n.split.is_none()
+                        && n.unresolved.is_empty()
+                        && tree.nodes()[0].unresolved.is_empty()
+                })
+                .map(|n| area(n.lo, n.hi))
+                .sum();
+            let found: usize = checks
+                .iter()
+                .map(|(p, _)| tree.at(*p).unwrap().roots.len())
+                .sum();
+            let start = Instant::now();
+            let cover = tree.continue_boundaries(4_000_000);
+            let elapsed = start.elapsed().as_secs_f64() * 1000.;
+            let (mut samples, mut narrow) = (0, 0);
+            let (mut count, mut graphs, mut traces, mut left) = (0, 0, 0, 0);
+            let (mut regular, mut charted, mut full) = (0., 0., 0.);
+            for (i, n) in cover.nodes().iter().enumerate() {
+                left += n.unresolved.len();
+                let branches = cover.branches(i);
+                count += branches.len();
+                let mut all = true;
+                let mid = std::array::from_fn(|l| (n.lo[l] + n.hi[l]) * 0.5);
+                for (branch, b) in branches.iter().enumerate() {
+                    if b.graphed() {
+                        graphs += 1;
+                    } else {
+                        all = false;
+                    }
+                    let cuts = b.crossings(mid);
+                    traces += cuts.len();
+                    // Sample a bounded number of possible crossings at the
+                    // transverse midpoint. Width measures interval precision.
+                    if samples < 128 && !cuts.is_empty() {
+                        let tight = cover.trace(i, branch, mid, 10).unwrap();
+                        for (coarse, cut) in cuts.iter().zip(tight) {
+                            let [l, h] = cut.position;
+                            if l < coarse.position[0] || h > coarse.position[1] {
+                                return Err("trace enclosure did not tighten".into());
+                            }
+                            if samples < 128 && l <= n.hi[cut.axis] && h >= n.lo[cut.axis] {
+                                samples += 1;
+                                if h - l < 1e-6 {
+                                    narrow += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                if n.split.is_none()
+                    && n.unresolved.is_empty()
+                    && cover.nodes()[0].unresolved.is_empty()
+                {
+                    let a = area(n.lo, n.hi);
+                    regular += a;
+                    if all {
+                        charted += a;
+                    }
+                    if branches.is_empty() {
+                        full += a;
+                    }
+                }
+            }
+            let (mut reference, mut classified, mut tests, mut pending, mut different) =
+                (0, 0, 0, 0, 0);
+            for (p, q) in &checks {
+                reference += q.roots.len();
+                classified += cover.at(*p).unwrap().roots.len();
+                let f = cover.refine_at(*p, 100000).unwrap();
+                tests += f.tested;
+                pending += f.unresolved.len();
+                if !compatible(q, &f) {
+                    different += 1;
+                }
+            }
+            println!("{axis},{tile},{depth},{before},{ms:.3},{},{elapsed:.3},{open},{count},{graphs},{traces},{left},{uniform:.6},{full:.6},{regular:.6},{charted:.6},{reference},{found},{classified},{tests},{pending},{different},{samples},{narrow}",cover.tested()-before);
+            if different != 0 || pending != 0 {
+                return Err("continuation reference check failed".into());
+            }
+        }
+        return Ok(());
     }
     // Compute the same 4 by 4 cover from scratch for a cost baseline.
     let start = Instant::now();

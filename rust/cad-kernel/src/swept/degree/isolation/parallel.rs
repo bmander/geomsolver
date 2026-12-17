@@ -5,7 +5,7 @@ use super::*;
 
 #[path = "adaptive.rs"]
 mod adaptive;
-pub use adaptive::{RegionCover, RegionNode};
+pub use adaptive::{BoundaryBranch, BoundaryCover, Crossing, RegionCover, RegionNode};
 
 /// One support branch over the entire convex hull of these origins.
 /// Only the indicated parameter box is covered. Other branches can
@@ -387,6 +387,15 @@ impl<'e, 't> Equations<'_, 'e, 't> {
             }
             for i in 0..N {
                 let slack = (width(x[i]) / 256.).max(f64::EPSILON.sqrt() * width(initial[i]));
+                // Each adaptive child inherits a new initial width.
+                // Preserve rounding room for the other coordinates
+                // even after several generations of contraction.
+                let slack = if queries[0].line.is_none() {
+                    let scale = x[i][0].abs().max(x[i][1].abs()).max(1.);
+                    slack.max(64. * f64::EPSILON * scale)
+                } else {
+                    slack
+                };
                 next[i] = [
                     (next[i][0] - slack).max(x[i][0]),
                     (next[i][1] + slack).min(x[i][1]),

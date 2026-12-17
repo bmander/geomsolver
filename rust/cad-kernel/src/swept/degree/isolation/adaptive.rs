@@ -2,6 +2,10 @@
 //! parameter box is independent of that for every other support.
 use super::*;
 
+#[path = "continuation.rs"]
+mod continuation;
+pub use continuation::{BoundaryBranch, BoundaryCover, Crossing};
+
 /// All reports are incremental. Only the leaf's unresolved boxes
 /// and the permanent deferrals at the root apply to a selected line.
 #[derive(Debug)]
@@ -40,7 +44,10 @@ impl RegionCover<'_, '_, '_> {
     /// A nonempty unresolved list still means the audit is incomplete.
     /// Returns None for an origin outside this cover.
     pub fn refine_at(&self, origin: V, limit: usize) -> Option<SectionReport> {
-        let inherited = self.at(origin)?;
+        self.finish(origin, self.at(origin)?, limit)
+    }
+
+    fn finish(&self, origin: V, inherited: SectionReport, limit: usize) -> Option<SectionReport> {
         let mut q = Query::new(c3(origin), self.dir, None, &self.index.deferred);
         q.report.roots = inherited.roots;
         let poses = Default::default();
@@ -69,7 +76,16 @@ impl RegionCover<'_, '_, '_> {
     /// the shared plane. Pick the upper child there to avoid duplicates.
     /// The test count is the cost along this path, including shared work.
     pub fn at(&self, origin: V) -> Option<SectionReport> {
-        let mut node = &self.nodes[0];
+        self.read(origin, |_, _| {})
+    }
+
+    fn read(
+        &self,
+        origin: V,
+        mut visit: impl FnMut(usize, &mut SectionReport),
+    ) -> Option<SectionReport> {
+        let mut id = 0;
+        let mut node = &self.nodes[id];
         if !(0..3).all(|i| (node.lo[i]..=node.hi[i]).contains(&origin[i])) {
             return None;
         }
@@ -78,10 +94,12 @@ impl RegionCover<'_, '_, '_> {
             result.roots.extend_from_slice(&node.roots);
             result.unresolved.extend_from_slice(&node.unresolved);
             result.tested += node.tested;
+            visit(id, &mut result);
             let Some((axis, left)) = node.split else {
                 return Some(result);
             };
-            node = &self.nodes[left + usize::from(origin[axis] >= self.nodes[left].hi[axis])];
+            id = left + usize::from(origin[axis] >= self.nodes[left].hi[axis]);
+            node = &self.nodes[id];
         }
     }
 }

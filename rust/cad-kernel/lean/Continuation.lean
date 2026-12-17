@@ -1161,6 +1161,125 @@ theorem rejoinSlabs (a m b l h : R) (root : R → Prop)
     (root t ∧ ((a ≤ t ∧ t ≤ m) ∨ (m ≤ t ∧ t ≤ b))) ↔
     (root t ∧ l ≤ t ∧ t ≤ h) := by grind
 
+-- Continue even when the corrector does not send the parameter box
+-- into itself. Only the argument of the next iteration is clamped.
+-- The *unclamped* result decides membership in the support domain.
+theorem continued (arch : Arch R) (complete : Complete R)
+    {I : R → Prop} {box : V R → Prop} {T : R → V R → V R}
+    {project : V R → V R} {c : V R} {D q B : R}
+    (bounded : ∀ x, box x → dist x c ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (contract : ∀ s, I s → ∀ x y, box x → box y → dist (T s x) (T s y) ≤ q*dist x y)
+    (drift : ∀ s t, I s → I t → ∀ x, box x → dist (T s x) (T t x) ≤ B*gap s t) :
+    ∃ w : R → V R,
+      (∀ s, I s → T s (project (w s)) = w s) ∧
+      (∀ s, I s → ∀ x, (box x ∧ T s x = x) ↔ (box (w s) ∧ x = w s)) ∧
+      (∀ s t, I s → I t → (1-q)*dist (project (w s)) (project (w t)) ≤ B*gap s t) := by
+  obtain ⟨u,hu,motion⟩ := rectangle arch complete (I := I) (T := fun s x => project (T s x))
+    bounded into fixed shrink factor strict (B := B) (fun _ _ _ _ => into _)
+    (fun s hs x y hx hy => Std.le_trans (shrink _ _) (contract s hs x y hx hy))
+    (fun s t hs ht x hx => Std.le_trans (shrink _ _) (drift s t hs ht x hx))
+  let w s := T s (u s)
+  have clip (s) (hs : I s) : project (w s) = u s := ((hu s hs _).mpr rfl).2
+  refine ⟨w,fun s hs => by rw [clip s hs],?_,?_⟩
+  · intro s hs x
+    constructor
+    · rintro ⟨hx,h⟩
+      have e := (hu s hs x).mp ⟨hx, by rw [h,fixed _ hx]⟩
+      have eq : w s = x := by unfold w; rw [← e,h]
+      exact ⟨eq.symm ▸ hx,eq.symm⟩
+    · rintro ⟨hx,rfl⟩
+      have e := clip s hs
+      rw [fixed _ hx] at e
+      exact ⟨hx,congrArg (T s) e⟩
+  · intro s t hs ht
+    rw [clip s hs,clip t ht]
+    exact motion s t hs ht
+
+-- Permute the blocking parameter to x, scale the origin offset by
+-- its nonzero coefficient there, and hold the other origin axes fixed.
+-- Eliminating that offset gives a second corrector for the crossing.
+def shiftRow (a : V R) (s b c : R) : V R := ⟨a.x+s,a.y+b*s,a.z+c*s⟩
+
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R] in
+theorem crossing (a w : V R) (s b c edge : R) :
+    (w = shiftRow a s b c ∧ w.x = edge) ↔
+    (s = edge-a.x ∧ w = shiftRow a (edge-a.x) b c) := by
+  unfold shiftRow
+  grind
+
+-- In scaled coordinates, if the response in the pivot row were
+-- reversed, the positive offset could be no larger than that row's
+-- remainder. The reduced row bounds then force all three differences
+-- strictly below their own maximum.
+theorem crossing_order (u v a d : V R) (s t b c : R)
+    (p : u = shiftRow a s b c) (r : v = shiftRow d t b c) (inc : s < t)
+    (bx : a.x-d.x < dist u v)
+    (strictY : gap a.y d.y + gap b 0 * gap a.x d.x < dist u v)
+    (strictZ : gap a.z d.z + gap c 0 * gap a.x d.x < dist u v) :
+    u.x < v.x := by
+  by_cases h : u.x < v.x
+  · exact h
+  have step : gap s t ≤ gap a.x d.x := by
+    rw [gap_le]
+    unfold shiftRow at p r
+    have := gap_le.mp (Std.le_refl (gap a.x d.x))
+    grind
+  have hy := support (p := b) (x := s-t) (Std.le_refl (gap b 0))
+    (by rw [gap_le]; have := gap_le.mp step; grind : gap (s-t) 0 ≤ gap a.x d.x)
+  have hz := support (p := c) (x := s-t) (Std.le_refl (gap c 0))
+    (by rw [gap_le]; have := gap_le.mp step; grind : gap (s-t) 0 ≤ gap a.x d.x)
+  have := gap_le.mp hy
+  have := gap_le.mp hz
+  have := gap_le.mp (Std.le_refl (gap a.y d.y))
+  have := gap_le.mp (Std.le_refl (gap a.z d.z))
+  unfold shiftRow at p r
+  have ux : gap u.x v.x < dist u v := by unfold gap larger; split <;> grind
+  have uy : gap u.y v.y < dist u v := by unfold gap larger; split <;> grind
+  have uz : gap u.z v.z < dist u v := by unfold gap larger; split <;> grind
+  unfold dist larger at ux uy uz
+  grind
+
+-- The eliminated row also has a contraction test. Its fixed point
+-- determines the unique origin coordinate for the parameter crossing,
+-- including when another parameter is already clamped.
+def boundaryMap (a : V R) (b c edge : R) :=
+  shiftRow a (edge-a.x) b c
+
+theorem crossingGraph (arch : Arch R) (complete : Complete R)
+    {I : R → Prop} {box : V R → Prop} {T : R → V R → V R}
+    {project : V R → V R} {center : V R} {D q B : R} (b c edge : R)
+    (bounded : ∀ x, box x → dist x center ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (contract : ∀ s, I s → ∀ x y, box x → box y →
+      dist (boundaryMap (T s x) b c edge) (boundaryMap (T s y) b c edge) ≤ q*dist x y)
+    (drift : ∀ s t, I s → I t → ∀ x, box x →
+      dist (boundaryMap (T s x) b c edge) (boundaryMap (T t x) b c edge) ≤ B*gap s t) :
+    ∃ cut : R → R, ∀ s, I s → ∀ t,
+      (∃ w, w = shiftRow (T s (project w)) t b c ∧ w.x = edge) ↔ t = cut s := by
+  let G s x := boundaryMap (T s x) b c edge
+  obtain ⟨u,hu,_⟩ := rectangle arch complete (I := I) (T := fun s x => project (G s x))
+    bounded into fixed shrink factor strict (B := B) (fun _ _ _ _ => into _)
+    (fun s hs x y hx hy => Std.le_trans (shrink _ _) (contract s hs x y hx hy))
+    (fun s t hs ht x hx => Std.le_trans (shrink _ _) (drift s t hs ht x hx))
+  refine ⟨fun s => edge-(T s (u s)).x,?_⟩
+  intro s hs t
+  constructor
+  · rintro ⟨w,eq⟩
+    obtain ⟨et,ew⟩ := (crossing _ _ _ _ _ _).mp eq
+    have hp : project w = u s := (hu s hs _).mp ⟨into w,congrArg project ew.symm⟩
+    rw [et,hp]
+  · rintro rfl
+    have hp : project (G s (u s)) = u s := ((hu s hs _).mpr rfl).2
+    refine ⟨G s (u s),?_⟩
+    rw [hp]
+    exact (crossing _ _ _ _ _ _).mpr ⟨rfl,rfl⟩
+
 end LineSection
 
 end Discovery

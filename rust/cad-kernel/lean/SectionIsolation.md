@@ -189,6 +189,78 @@ identities. The assumptions on enclosures and uniform contraction
 still apply. An unresolved box can reflect a domain boundary, failed
 inclusion or exhaustion of work. It does not establish a topology change.
 
+## Continuation across the parameter boundary
+
+Call `tree.continue_boundaries(limit)` on an adaptive region cover.
+It consumes the tree and spends at most one new interval test per
+undecided box up to the additional limit. Permanent deferrals, failed
+contractions and unvisited boxes remain unresolved. A node now also
+has conditional branches. An empty list of undecided boxes alone no
+longer means a constant set of roots throughout the region.
+
+For a parameter box X, let C clamp each coordinate to X. At the node's
+lower origin let T(x) = x − Y F(x), with the same numerical preconditioner
+Y throughout. Let A be Y times the two projection rows with a zero
+third row when needed. For a displacement p the continued equation is
+
+    w = T(C(w)) + A p.
+
+With E enclosing I − Y J(X), the test seeks positive scales z satisfying
+|E| z < z componentwise. This gives a contraction in scaled maximum
+norm. Clamping is nonexpansive, so the projected equation has a unique
+solution in X for every p. Recover the unclamped w by one application
+of the right hand side. The original system has a root in X exactly
+when w lies in X. Indeed, then C(w) = w, and contraction implies Y is
+invertible for this square system. A zero outside X is never inferred
+from the extension. Strict tests leave numerical ties undecided.
+
+A potential crossing of side wᵢ = h can be written as a graph over the
+other origin coordinates. Fix those coordinates, let s be the remaining
+displacement, a its column of A, and absorb the fixed translation into T.
+Eliminate s using
+
+    s = (h − Tᵢ(C(w))) / aᵢ,
+    wᵢ = h,
+    wⱼ = Tⱼ(C(w)) + aⱼ s     for j ≠ i.
+
+Require aᵢ to exclude zero. For each nonpivot row j the strengthened
+test uses |Eⱼ| + |aⱼ / aᵢ| |Eᵢ| in place of |Eⱼ|. This proves contraction
+of the eliminated system and the orientation of the crossing. For
+example, if increasing the normalized displacement aᵢ s failed to
+increase wᵢ, the change in aᵢ s could be no larger than the remainder
+in row i. All scaled coordinate differences would then be strictly
+below their own maximum.
+
+In Lean, `continued`, `crossing`, `crossingGraph` and `crossing_order`
+check the clamped fixed point, elimination, uniqueness of a crossing
+and its orientation in scaled coordinates. They require the stated
+contraction, projection, drift and row bounds. Rust checks sufficient
+interval inequalities. The proof does not verify the Rust interval
+library, the supplied surface enclosures or source trimming.
+
+* `cover.branches(node)` gives the conditional branches. `graphed()`
+  means that every potentially active bound has a graph. Other bounds
+  can still prevent an individual crossing from being a physical event.
+* `branch.crossings(point)` encloses the crossing coordinate on each
+  certified graph at the transverse coordinates of point. A graph can
+  extend beyond the node. `cover.trace(node, branch, point, steps)`
+  recenters the enclosure using fresh evaluations at clamped parameters
+  while keeping Y fixed. This can tighten the coordinate interval.
+* `cover.at(origin)` checks the unclamped intervals, then uses strict
+  crossing comparisons where possible. `cover.refine_at(origin, limit)`
+  searches any remaining boxes on the selected line. Neither method
+  certifies visibility, clipping, or ordering of separate support roots.
+
+### Related work
+
+[LeanCAD's fibre tracing](https://github.com/netrondev/leancad/blob/eb5f5cb24b3ec921ab52dd8b1d6a9878274df00c/LeanKernel/Trace.lean#L507-L548)
+tracks polynomial roots between changes in the fibre intersections.
+Its [rigid sweep](https://github.com/netrondev/leancad/blob/eb5f5cb24b3ec921ab52dd8b1d6a9878274df00c/LeanKernel/Carry.lean#L1-L56)
+uses a coarse contact partition and projected patches. The useful
+common idea here is to follow a regular branch and isolate its events.
+The [project's discussion of exactness](https://github.com/netrondev/leancad/blob/eb5f5cb24b3ec921ab52dd8b1d6a9878274df00c/README.md#structure)
+explicitly separates its floating-point freeform sweeps from its proofs.
+
 ## Reproduction
 
 Run from the crate with a source B-rep in `swept::dump` format.
@@ -201,6 +273,7 @@ cargo run --release --example section_audit -- boat 128 80 96 grid
 cargo run --release --example section_audit -- boat 3 80 96 tiles
 cargo run --release --example section_audit -- boat 1 80 96 regions
 cargo run --release --example section_audit -- boat 1 80 96 adaptive
+cargo run --release --example section_audit -- boat 1 80 96 continue
 ```
 
 The example uses the primary grid of the analytical Benchy runner, with
@@ -231,3 +304,13 @@ and after point refinement. A match requires generator identity, the
 same parameterization and overlapping enclosures in each coordinate.
 The sample fraction and the continuous area fraction answer different
 questions. Neither one establishes global trim closure.
+
+The `continue` mode uses the same 1 mm squares and reference origins.
+It reports area fractions with a constant set of roots (`uniform_after`),
+all remaining candidates contractive (`regular`) and all potentially
+active sides graphed as well (`charted`). These fractions are nested.
+At each depth and axis it also tightens intervals on up to 128 crossing
+graphs whose intervals meet their leaves at transverse midpoints. The
+last column counts intervals narrower than 10⁻⁶ mm after ten steps.
+This is a deterministic width check. It does not measure actual model
+error or establish the topology at a singularity.
