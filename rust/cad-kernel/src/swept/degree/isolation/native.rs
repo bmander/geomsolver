@@ -544,7 +544,33 @@ impl Envelope<'_> {
         if !meter::tick(Stage::Judge) {
             meter::go_on()?;
         }
-        let Ok(env) = Envelope::new(tool, path, [0., 1.], 3) else {
+        // Axis::read proved that only one coordinate changes and its
+        // controls are strictly ordered. Every continuous monotone
+        // pacing traverses exactly the segment between the endpoints.
+        // Repace only the whole-solid trial to avoid accelerations
+        // obscuring the end-cap minima. Keep both endpoints and all
+        // transverse coordinates bit-for-bit, even for a shifted pivot.
+        let Some(k) = (0..3).find(|&k| controls[0][k] != controls[3][k]) else {
+            return Ok(None);
+        };
+        let mut paced = controls;
+        let (a, b) = (controls[0][k], controls[3][k]);
+        let third = (b - a) / 3.;
+        paced[1][k] = a + third;
+        paced[2][k] = b - third;
+        if !paced.windows(2).all(|w| {
+            if a < b {
+                w[0][k] < w[1][k]
+            } else {
+                w[0][k] > w[1][k]
+            }
+        }) {
+            return Ok(None);
+        }
+        let Ok(translation) = Trajectory::bezier_tumble(pivot, paced, [0.; 3]) else {
+            return Ok(None);
+        };
+        let Ok(env) = Envelope::new(tool, &translation, [0., 1.], 3) else {
             return Ok(None);
         };
         let limit = (1_000_000 / (4 * n + 1)).min(100_000);

@@ -1601,8 +1601,14 @@ fn a_disjoint_layer_above_two_edge_sweeps_does_not_hide_their_crossing() {
 #[test]
 fn default_sweep_builds_periodic_solids_and_preserves_the_bore() {
     use cad_kernel::{sweeps::sweep, volume, Located, Place};
-    let path =
-        Trajectory::bezier_tumble([0.; 3], [0., 1., 2., 3.].map(|x| [x, 0., 0.]), [0.; 3]).unwrap();
+    // Strongly nonuniform speed can obscure the cap minima. Replacing
+    // the pacing must preserve the original pivot and endpoints.
+    let path = Trajectory::bezier_tumble(
+        [-2., 5., -1.],
+        [0., 0.75, 2.25, 3.].map(|x| [x - 2., 5., -1.]),
+        [0.; 3],
+    )
+    .unwrap();
     let axis = [1., 0., 0.];
     let ball = |x| build::sphere([x, 0., 0.], axis, 1.).unwrap();
     let pair = ball(0.).joined(&ball(4.));

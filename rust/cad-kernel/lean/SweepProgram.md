@@ -1478,6 +1478,18 @@ Bézier controls with no transverse motion. Other inputs keep their
 existing paths. No model name, feature ID or application setting is
 part of the dispatch.
 
+For the whole solid only, reparameterize the axial translation with
+interior controls near the two trisection points. The original and
+replacement controls must both be strictly ordered. Each scalar
+Bézier is continuous and stays between its endpoints by the convex
+hull property. Both therefore visit every coordinate between the same
+two endpoints. With constant transverse controls, the same pivot and
+zero rotation, applying [NativeSweep.rebase](NativeSweep.lean) to each
+pacing gives identical material sets. No original contact times are
+reported by this route. This removes an acceleration term that could
+prevent the interval proof at an end cap. The regression uses a shifted
+pivot and control fractions of one quarter and three quarters.
+
 The contact bands bracket the outer equator and, for rings, the inner
 equator. The interval search must exclude the remaining meridian
 domain. It must classify the caps, prove the walls visible, pair the
