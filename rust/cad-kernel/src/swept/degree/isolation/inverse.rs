@@ -9,7 +9,7 @@ use crate::{
 };
 use std::{
     collections::HashMap,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 type UvBox = [Iv; 2];
@@ -21,12 +21,14 @@ type Key = (usize, usize, bool, [u64; 2]);
 pub(super) struct InverseCache {
     sheets: Vec<OnceLock<Option<Sheet>>>,
     arcs: Mutex<HashMap<Key, Option<UvBox>>>,
+    traces: Mutex<HashMap<(usize, usize), Option<Arc<TraceCover>>>>,
 }
 impl InverseCache {
     pub(super) fn new(n: usize) -> Self {
         Self {
             sheets: (0..n).map(|_| OnceLock::new()).collect(),
             arcs: Mutex::default(),
+            traces: Mutex::default(),
         }
     }
 }
@@ -281,6 +283,113 @@ impl Sheet {
     }
 }
 
+// A complete outer cover of an implicit cut, independent of the
+// measured edge parameterization. Keep disconnected components too.
+struct TraceCover(Vec<(UvBox, I3)>);
+impl TraceCover {
+    // A transferred trim uses the incident spline's UV coordinates.
+    // For a cylinder we need the height of the original space curve.
+    fn for_face(face: &Surface, nominal: &Surface, cylinder: &Surface, tol: f64) -> Option<Self> {
+        let Surface::Cylinder(f, r) = cylinder else {
+            return None;
+        };
+        let spline = match face {
+            Surface::BSpline(..) => face,
+            Surface::Cylinder(..) if face == cylinder => nominal,
+            _ => return None,
+        };
+        Self::build(spline, f, *r, tol)
+    }
+
+    fn build(s: &Surface, f: &crate::geom::Frame, radius: f64, tol: f64) -> Option<Self> {
+        let Surface::BSpline(_, net) = s else {
+            return None;
+        };
+        let mut cells = Vec::new();
+        let mut todo = vec![(net.domain(), 0)];
+        let mut budget = 8192usize;
+        while let Some((domain, level)) = todo.pop() {
+            budget = budget.checked_sub(1)?;
+            let q = s.enclose(domain);
+            if !q.proved {
+                return None;
+            }
+            let p = q.at.map(|x| x + Iv::new(-tol, tol));
+            let local = frame_local(f, p);
+            let [x, y, _] = local;
+            if !(x.square() + y.square() - Iv::point(radius).square()).has_zero() {
+                continue;
+            }
+            let k = level % 2;
+            let m = iv(domain[k]).mid();
+            if budget < todo.len() + 2 || level >= 16 || !(domain[k][0] < m && m < domain[k][1]) {
+                cells.push((domain.map(iv), local));
+            } else {
+                let (mut left, mut right) = (domain, domain);
+                left[k][1] = m;
+                right[k][0] = m;
+                todo.push((left, level + 1));
+                todo.push((right, level + 1));
+            }
+        }
+        (!cells.is_empty()).then_some(Self(cells))
+    }
+
+    // One unobstructed ray from the whole query box proves the
+    // parity of a closed loop is zero there.
+    fn outside(&self, uv: UvBox) -> bool {
+        (0..2).any(|k| {
+            let j = 1 - k;
+            [false, true].into_iter().any(|ahead| {
+                self.0.iter().all(|(p, _)| {
+                    p[j].hi() < uv[j].lo()
+                        || p[j].lo() > uv[j].hi()
+                        || if ahead {
+                            p[k].hi() < uv[k].lo()
+                        } else {
+                            p[k].lo() > uv[k].hi()
+                        }
+                })
+            })
+        })
+    }
+
+    // For all possible points at this azimuth, require a strict
+    // common side in height. Include every possible turn.
+    fn ahead(&self, [angle, height]: UvBox) -> Option<bool> {
+        let (s, c) = angle.sin_cos();
+        let mut side = None;
+        for &(_, [x, y, z]) in &self.0 {
+            if !(y * c - x * s).has_zero() || (x * c + y * s).hi() < 0. {
+                continue;
+            }
+            let above = z.lo() > height.hi();
+            if !above && z.hi() >= height.lo() {
+                return None;
+            }
+            if side.is_some_and(|sign| sign != above) {
+                return None;
+            }
+            side = Some(above);
+        }
+        Some(side.unwrap_or(false))
+    }
+}
+
+fn trace_surfaces(edge: &crate::topo::Edge) -> Option<(&Surface, &Surface)> {
+    let EdgeCurve::Curve(Curve::Traced(tr)) = &edge.curve else {
+        return None;
+    };
+    if !tr.closed || !edge.closed() {
+        return None;
+    }
+    match (&tr.a, &tr.b) {
+        (a @ Surface::BSpline(..), b @ Surface::Cylinder(..))
+        | (b @ Surface::Cylinder(..), a @ Surface::BSpline(..)) => Some((a, b)),
+        _ => None,
+    }
+}
+
 impl SectionIndex<'_, '_> {
     fn sheet(&self, i: usize) -> Option<&Sheet> {
         self.inverse.sheets[i]
@@ -288,40 +397,78 @@ impl SectionIndex<'_, '_> {
             .as_ref()
     }
 
-    // A closed trace can have only measured 3D parameter bounds.
-    // For a complete UV loop on a spline, enclose the entire zero
-    // set of its cylinder instead. If all possible preimages are on
-    // one side of the query box, the loop contributes even parity.
+    fn trace_cover(&self, i: usize, side: &Coedge) -> Option<Arc<TraceCover>> {
+        let edge = self.env.tool.edge(side.edge);
+        let (s, cylinder) = trace_surfaces(edge)?;
+        let mut cache = self.inverse.traces.lock().ok()?;
+        cache
+            .entry((i, side.edge.index()))
+            .or_insert_with(|| {
+                let tol = self.env.source_threshold().max(edge.tol());
+                let face = &self.env.tool.faces()[i].surface;
+                TraceCover::for_face(face, s, cylinder, tol).map(Arc::new)
+            })
+            .clone()
+    }
+
     pub(super) fn outside_loop(&self, i: usize, side: &Coedge, uv: UvBox) -> bool {
-        let e = self.env.tool.edge(side.edge);
-        let EdgeCurve::Curve(Curve::Traced(tr)) = &e.curve else {
-            return false;
+        let face = &self.env.tool.faces()[i].surface;
+        matches!(side.pcurve, Pcurve::Inverse { .. })
+            && matches!(face, Surface::BSpline(..))
+            && self.trace_cover(i, side).is_some_and(|c| c.outside(uv))
+    }
+
+    // The lifted cylinder trim need not be closed in UV. All hits of
+    // the vertical line ahead means endpoint parity applies. Otherwise
+    // never substitute a measured arc enclosure for a proof.
+    pub(super) fn cylinder_parity(&self, i: usize, side: &Coedge, uv: UvBox) -> Option<bool> {
+        let Pcurve::Inverse { a, b } = side.pcurve else {
+            return None;
         };
-        if !e.closed() || !tr.closed || !matches!(side.pcurve, Pcurve::Inverse { .. }) {
-            return false;
+        let face = &self.env.tool.faces()[i].surface;
+        let Surface::Cylinder(f, _) = face else {
+            return None;
+        };
+        let edge = self.env.tool.edge(side.edge);
+        if !self.trace_cover(i, side)?.ahead(uv)? {
+            return Some(false);
         }
-        let (frame, radius) = match (&tr.a, &tr.b) {
-            (Surface::Cylinder(f, r), Surface::BSpline(..))
-            | (Surface::BSpline(..), Surface::Cylinder(f, r)) => (f, *r),
-            _ => return false,
+        let v = self.env.tool.vertex(edge.v[0]);
+        let tol = Iv::point(self.env.source_threshold().max(edge.tol())) + Iv::point(v.tol());
+        let p = c3(v.p).map(|q| q + Iv::new(-tol.hi(), tol.hi()));
+        let [x, y, _] = frame_local(f, p);
+        let above = |u| {
+            let w = angle(x, y, Iv::point(u))? - Iv::point(uv[0].mid());
+            (!w.has_zero()).then(|| w.lo() > 0.)
         };
-        let Some(sheet) = self.sheet(i) else {
-            return false;
-        };
-        let tol = self.env.source_threshold().max(e.tol());
-        let mut hull: Option<UvBox> = None;
-        for c in &sheet.charts {
-            let p = c.image.map(|x| x + Iv::new(-tol, tol));
-            let [x, y, _] = frame_local(frame, p);
-            if !(x.square() + y.square() - Iv::point(radius).square()).has_zero() {
-                continue;
+        Some(above(a[0])? ^ above(b[0])?)
+    }
+
+    // All possible incident face normals, up to a positive scale.
+    // Used only to prove zero edge weight without assuming membership.
+    pub(super) fn incident_normal(&self, i: usize, side: &Coedge, p: I3) -> Option<I3> {
+        if !matches!(side.pcurve, Pcurve::Inverse { .. }) {
+            return None;
+        }
+        let tol = self
+            .env
+            .source_threshold()
+            .max(self.env.tool.edge(side.edge).tol());
+        let target = p.map(|x| x + Iv::new(-tol, tol));
+        let s = &self.env.tool.faces()[i].surface;
+        match s {
+            Surface::Cylinder(f, r) if *r > 0. => {
+                let [x, y, _] = frame_local(f, target);
+                let tangent = sub3(scale3(c3(f.y), x), scale3(c3(f.x), y));
+                Some(cross3(tangent, c3(f.z)))
             }
-            hull = Some(match hull {
-                None => c.uv,
-                Some(old) => [0, 1].map(|k| old[k].hull(c.uv[k])),
-            });
+            Surface::BSpline(..) => {
+                let uv = self.sheet(i)?.inverse(s, target)?;
+                let q = s.enclose(uv.map(|w| [w.lo(), w.hi()]));
+                q.proved.then(|| cross3(q.d[0], q.d[1]))
+            }
+            _ => None,
         }
-        hull.is_some_and(|b| (0..2).any(|k| uv[k].hi() < b[k].lo() || uv[k].lo() > b[k].hi()))
     }
 
     pub(super) fn inverse_range(&self, i: usize, side: &Coedge, span: Span) -> Option<UvBox> {
@@ -477,6 +624,80 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn transferred_trim_uses_incident_parameters_but_original_height() {
+        let f = Frame::about([0.; 3], [0., 0., 1.]);
+        let plane = |u: f64, h: f64| {
+            let knots = vec![u, u, u + 1., u + 1.];
+            Surface::BSpline(
+                f,
+                Net::of(
+                    1,
+                    1,
+                    knots.clone(),
+                    knots,
+                    [-2., 2.].map(|x| vec![[x, -2., h], [x, 2., h]]).to_vec(),
+                    None,
+                )
+                .into(),
+            )
+        };
+        let nominal = plane(0., 0.);
+        let carried = plane(10., 1e-6);
+        let cylinder = Surface::Cylinder(f, 1.);
+        let cover = TraceCover::for_face(&carried, &nominal, &cylinder, 1e-5).unwrap();
+        let mid = Iv::point(10.5);
+        assert!(!cover.outside([mid, mid]));
+        assert!(cover.outside([Iv::point(10.96), mid]));
+        let ring = TraceCover::for_face(&cylinder, &nominal, &cylinder, 1e-5).unwrap();
+        assert_eq!(ring.ahead([Iv::point(0.), Iv::point(0.)]), None);
+        assert!(
+            TraceCover::for_face(&Surface::Cylinder(f, 2.), &nominal, &cylinder, 1e-5).is_none()
+        );
+    }
+
+    #[test]
+    fn implicit_trace_checks_all_azimuths_and_both_sides_of_a_fold() {
+        let f = Frame::about([0.; 3], [0., 0., 1.]);
+        let plane = Net::of(
+            1,
+            1,
+            vec![0., 0., 1., 1.],
+            vec![0., 0., 1., 1.],
+            [-2., 2.].map(|x| vec![[x, -2., 0.], [x, 2., 0.]]).to_vec(),
+            None,
+        );
+        let s = Surface::BSpline(f, plane.into());
+        let ring = TraceCover::build(&s, &f, 1., 1e-5).unwrap();
+        let u = Iv::point(0.5);
+        assert!(ring.outside([Iv::point(0.96), u]));
+        assert!(!ring.outside([u, u]));
+        assert!(!ring.outside([Iv::point(0.75), u]));
+        for theta in [-7.1, 0., 1.23, 6.3] {
+            let a = Iv::new(theta - 0.005, theta + 0.005);
+            assert_eq!(ring.ahead([a, Iv::point(-0.05)]), Some(true));
+            assert_eq!(ring.ahead([a, Iv::point(0.05)]), Some(false));
+            assert_eq!(ring.ahead([a, Iv::point(1e-6)]), None);
+        }
+        // At theta zero both heights -1/2 and +1/2 are possible.
+        let folded = Net::of(
+            2,
+            1,
+            vec![0., 0., 0., 1., 1., 1.],
+            vec![0., 0., 1., 1.],
+            [(1., -1.), (-1., 0.), (1., 1.)]
+                .map(|(x, z)| vec![[x, -2., z], [x, 2., z]])
+                .to_vec(),
+            None,
+        );
+        let t = Surface::BSpline(f, folded.into());
+        let cut = TraceCover::build(&t, &f, 0.25, 1e-7).unwrap();
+        let a = Iv::point(0.);
+        assert_eq!(cut.ahead([a, a]), None);
+        assert_eq!(cut.ahead([a, Iv::point(-1.)]), Some(true));
+        assert_eq!(cut.ahead([a, Iv::point(1.)]), Some(false));
     }
 
     #[test]

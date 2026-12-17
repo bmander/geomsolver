@@ -122,6 +122,12 @@ fn clip(index: &SectionIndex, i: usize, uv: [Iv; 2], k: usize) -> Option<bool> {
             }
         }
         for c in wire {
+            if k == 1 {
+                if let Some(parity) = index.cylinder_parity(i, c, uv) {
+                    inside ^= parity;
+                    continue;
+                }
+            }
             let e = tool.edge(c.edge);
             let range = |s| uv_range(index, i, c, s);
             stack.push(e.t);
@@ -230,7 +236,7 @@ impl Equations<'_, '_, '_> {
         // Restrict any enclosures inherited from larger origin boxes.
         for _ in 0..10 {
             let old = root.within;
-            if matches!(self.cell.generator, Face(_)) {
+            if self.cell.on_sheet || matches!(self.cell.generator, Face(_)) {
                 self.tighten::<3>(&mut root.within)
             } else {
                 self.tighten::<2>(&mut root.within)
@@ -246,9 +252,6 @@ impl Equations<'_, '_, '_> {
     fn visit(&self, mut root: RootBox) -> Result<Option<Candidate>, SelectionIssue> {
         use SelectionIssue::*;
         let g = self.cell.generator;
-        if self.cell.on_sheet {
-            return Err(SourceTrim(g));
-        }
         self.restrict(&mut root);
         let x = root.within;
         let src = source(self.index.env, g, x).ok_or(Enclosure(g))?;
@@ -259,6 +262,27 @@ impl Equations<'_, '_, '_> {
                 .ok_or(Enclosure(g))?,
         );
         let vel = m.velocity(src.at);
+        if self.cell.on_sheet {
+            let Edge(i) = g else {
+                return Err(SourceTrim(g));
+            };
+            let env = self.index.env;
+            let [a, b] = env.tool.edge_uses(env.edges[i]) else {
+                return Err(SourceTrim(g));
+            };
+            let flow = |side: &crate::topo::EdgeUse| {
+                let f = env.tool.face(side.face);
+                let c = &f.loops[side.lp][side.at];
+                let n = self.index.incident_normal(side.face.index(), c, src.at)?;
+                Some(positive(dot3(matrix(m.r, n), vel))? ^ f.reversed)
+            };
+            // If the support belongs to this trace, equal incident
+            // signs cancel. Otherwise it has no weight either way.
+            if flow(a).zip(flow(b)).is_some_and(|(x, y)| x == y) {
+                return Ok(None);
+            }
+            return Err(SourceTrim(g));
+        }
         let d = self.line.dir;
         let enter = match g {
             Start(i) | End(i) | Face(i) => {

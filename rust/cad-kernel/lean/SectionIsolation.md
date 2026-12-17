@@ -541,8 +541,8 @@ restriction at the exact knot and the right span's usual evaluation.
 For a pair of edges with identical vertex IDs, parameter interval and
 line coefficients, opposite jumps cancel by `twinLineCancellation` in
 [ContactDegree.lean](ContactDegree.lean). Same-sign pairs still require
-ownership. Unknown signs, unsupported knots and roots on auxiliary
-intersection sheets still require separate tests.
+ownership. Unknown signs and unsupported knots remain unresolved.
+For auxiliary intersection roots see [implicit trace filters](#implicit-trace-filters).
 
 For a regular face contact let J be the three-row Jacobian of the
 projected equations and normal speed. At contact the time tangent is
@@ -649,13 +649,6 @@ The tolerance pads the necessary preimage test. It does not merge visits.
   justifies this reduction even for a nonunit direction. Use the
   same chart contraction and hull as for a spline. Keep possible
   singular preimages. Periodic bases still require a lift.
-* A one-edge closed UV loop on a spline may be the trace of a cylinder
-  intersection with only a measured parameterization. Test the cylinder
-  equation against the padded chart images. If the entire possible
-  intersection lies strictly on one side of the query box, the closed
-  loop has even parity there. This test needs the source incidence
-  contract and gives no right to use a measured trace as an enclosure.
-  The general case remains pending.
 
 `creaseJump` checks the sign table for an internal crease, including
 orientation reversal and exchanging the fixed and free parameters.
@@ -664,6 +657,48 @@ with a repeated interior knot, a cylindrical seam and
 ambiguous lift, a spline annulus with an inverse curved hole, and a
 crease whose two normal speeds have opposite signs for one velocity
 and matching signs for another.
+
+### Implicit trace filters
+
+[TraceFilter.lean](TraceFilter.lean) checks the algebra for
+[these tests](../src/swept/degree/isolation/inverse.rs) given valid source
+incidence and outward enclosures. A closed intersection trace of a
+cylinder and a spline may have only a measured parameterization. Cover
+the entire implicit cut, including any disconnected components.
+Bisect the spline domain and map each rectangle into the cylinder frame
+after padding the spatial image by the source allowance. Discard a
+rectangle only when the interval for x² + y² − r² excludes zero.
+Keep all survivors at the depth or work limit. A failure to enclose
+the spline leaves the test unavailable.
+
+* For a one-edge closed inverse loop on a spline, use the **incident**
+  spline chart even when the space curve came from another surface.
+  If a coordinate half-ray from the whole UV query box misses all
+  surviving rectangles, the loop contributes even parity.
+* On the defining cylinder use the **original** intersecting spline
+  for the height bounds. A hit at angle u requires y cos u − x sin u
+  = 0 and x cos u + y sin u ≥ 0 on every lift. Check all possible
+  hits for the whole angular interval. If all are below, the upward
+  ray has zero parity. If all are strictly above, the lifted arc
+  contributes the XOR of its endpoint sides at the witness angle.
+  Determine both sides by enclosing the vertex with its tolerance
+  and lifting near the respective endpoint hints. The lifted endpoints
+  may be a turn apart. Mixed heights, an uncertain lift or possible
+  query contact defer to the ordinary clipping test.
+* A support root on the auxiliary intersection need not belong to
+  the requested trace. If it did, each inverse coedge would give an
+  incident normal. Bound the spline normal over all admissible
+  preimages. On the cylinder the angular tangent is x Y − y X in
+  terms of the frame axes X,Y. Equal strict oriented normal-speed
+  signs give zero weight whether or not the root belongs to this
+  trace. Other signs still require a branch membership test.
+
+These tests require a valid positive-radius cylinder frame, continuous
+trim lifts and the source tolerances above. The Lean parity reduction
+takes a finite chain of crossing sides as input. Establishing those
+geometric hypotheses and validating the input tolerances remain separate
+obligations. The tests include shifted UV domains, periodic azimuths and
+a folded sheet with two potential heights at the same angle.
 
 ### Relative depth on a regular region
 

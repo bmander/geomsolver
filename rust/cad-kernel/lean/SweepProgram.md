@@ -23,9 +23,9 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | A | Input domains and tolerances | B-rep, trajectory and enclosure evaluators | Oriented, consistent trims, bounded charts and time slabs, certified outer extent, recorded source repairs and error budget |
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs) and [regular recovery](SupportRecovery.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
-| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
+| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
-| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
+| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean) and [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | Analytical evaluation, interpolated geometry and native checks on selected examples | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
 | I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
@@ -322,3 +322,41 @@ completed comparisons. Five source features account for 329 trim
 deferrals. The common geometry is a cylinder cutting a spline. These
 diagnostics establish local overlap on the linked visits. They do
 not cover an entire silhouette or resolve cap-to-wall junctions.
+
+## D and F — Implicit traces on adjacent source faces
+
+[Implicit trace filters](SectionIsolation.md#implicit-trace-filters)
+bound the complete cylinder/spline cut. They establish outside parity,
+height separation or zero weight without needing the parameterization
+of a particular component. A first version lost coverage when a trim
+was transferred onto another spline. The corrected test distinguishes
+the incident UV chart from the surfaces defining the space curve.
+A shifted-domain fixture guards this distinction.
+
+The same grid gives the following counts. The two primary columns
+each have 48 queries per yaw. The square count includes three buried
+exchanges and one region resolved by a single split. Transfers use
+only the regular stacks before exchanges and splits.
+
+| Yaw | Lines | Squares | Line transfers | Square transfers |
+|---|---:|---:|---:|---:|
+| 70° | 48 | 42 | 159 / 192 | 107 / 168 |
+| 80° | 48 | 39 | 156 / 192 | 91 / 156 |
+| 90° | 42 | 28 | 138 / 168 | 47 / 104 |
+| 110° | 42 | 29 | 142 / 168 | 67 / 108 |
+| Total | 180 | 138 | 595 / 720 | 312 / 536 |
+
+All 314 regular stacks agreed with the numerical center search
+(9,972 visits, 628 exposed). The 12 open lines split evenly between
+flow and trim. The 54 open squares have 42 support, six flow and six
+trim deferrals. Of 907 successful transfers, 850 reversed the crossing
+sense. The 349 open transfers involve support (138), trim (184),
+flow (23) or depth (4). No comparison reported a missing visit,
+ambiguous identity or count conflict.
+
+Edges 475 and 478 account for 137 remaining target trim deferrals.
+A next D test should identify which connected component of an implicit
+intersection an edge follows, with an unresolved result at a possible
+branch change. These are local checks. Entire silhouettes, incidence
+at cap transitions, closed native construction and the two-minute
+end-to-end target remain open.
