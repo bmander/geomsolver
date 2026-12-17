@@ -315,7 +315,7 @@ impl Envelope<'_> {
     /// First completed circuit of a regular contact on a closed
     /// source edge. A winding brackets a return. Correct in the
     /// section through the start and verify both source visits.
-    /// Keep path[..n] and append path[0] for a single closed trace.
+    /// Keep `path[..n]` and append `path[0]` for a single closed trace.
     pub fn circuit_end(&self, path: &[Seam]) -> Option<usize> {
         let &first = path.first()?;
         let Generator::Edge(i) = first.sides[0].generator else {

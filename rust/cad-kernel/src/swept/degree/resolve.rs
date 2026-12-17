@@ -576,7 +576,7 @@ impl Envelope<'_> {
                 if !(0.0..=1.).contains(&s) || !(0.0..=1.).contains(&t) {
                     continue;
                 }
-                let mut q = [x[0] + s * dx[0], x[1] + s * dx[1]];
+                let q = [x[0] + s * dx[0], x[1] + s * dx[1]];
                 let correct = |[u, t]: Uv| {
                     if !(e.t[0]..=e.t[1]).contains(&u)
                         || !(self.span[0]..=self.span[1]).contains(&t)
