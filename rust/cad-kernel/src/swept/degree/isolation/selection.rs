@@ -262,27 +262,6 @@ impl Equations<'_, '_, '_> {
                 .ok_or(Enclosure(g))?,
         );
         let vel = m.velocity(src.at);
-        if self.cell.on_sheet {
-            let Edge(i) = g else {
-                return Err(SourceTrim(g));
-            };
-            let env = self.index.env;
-            let [a, b] = env.tool.edge_uses(env.edges[i]) else {
-                return Err(SourceTrim(g));
-            };
-            let flow = |side: &crate::topo::EdgeUse| {
-                let f = env.tool.face(side.face);
-                let c = &f.loops[side.lp][side.at];
-                let n = self.index.incident_normal(side.face.index(), c, src.at)?;
-                Some(positive(dot3(matrix(m.r, n), vel))? ^ f.reversed)
-            };
-            // If the support belongs to this trace, equal incident
-            // signs cancel. Otherwise it has no weight either way.
-            if flow(a).zip(flow(b)).is_some_and(|(x, y)| x == y) {
-                return Ok(None);
-            }
-            return Err(SourceTrim(g));
-        }
         let d = self.line.dir;
         let enter = match g {
             Start(i) | End(i) | Face(i) => {
@@ -308,6 +287,47 @@ impl Equations<'_, '_, '_> {
                     }
                     positive(dot3(n, d)).ok_or(Orientation(g))? == f.reversed
                 }
+            }
+            Edge(i) if self.cell.on_sheet => {
+                let env = self.index.env;
+                let [a, b] = env.tool.edge_uses(env.edges[i]) else {
+                    return Err(SourceTrim(g));
+                };
+                let flow = |side: &crate::topo::EdgeUse, feet| {
+                    let f = env.tool.face(side.face);
+                    let c = &f.loops[side.lp][side.at];
+                    let n = self
+                        .index
+                        .incident_normal(side.face.index(), c, src.at, feet)?;
+                    Some(positive(dot3(matrix(m.r, n), vel))? ^ f.reversed)
+                };
+                // If the support belongs to this trace, equal incident
+                // signs cancel. Otherwise it has no weight either way.
+                let signs = flow(a, None).zip(flow(b, None));
+                if signs.is_some_and(|(x, y)| x == y) {
+                    return Ok(None);
+                }
+                let (tangent, feet) = match self
+                    .index
+                    .trace_branch(i, [iv(x[0]), iv(x[1])], &src)
+                    .ok_or(SourceTrim(g))?
+                {
+                    inverse::Branch::Outside => return Ok(None),
+                    inverse::Branch::Tangent(t, feet) => (t, feet),
+                };
+                let (fa, fb) = signs
+                    .or_else(|| flow(a, Some(feet)).zip(flow(b, Some(feet))))
+                    .ok_or(Flow(g))?;
+                if fa == fb {
+                    return Ok(None);
+                }
+                let along = if env.tool.face(a.face).loops[a.lp][a.at].reversed {
+                    fb
+                } else {
+                    fa
+                };
+                let n = cross3(matrix(m.r, tangent), vel);
+                positive(dot3(n, d)).ok_or(Orientation(g))? != along
             }
             Edge(i) => {
                 let Some(along) = self.edge_sign(i, iv(x[0]), &m, vel)? else {
@@ -894,6 +914,86 @@ mod tests {
                     for (hit, exact) in v.iter().zip([-1., 4.]) {
                         assert!(hit.depth[0] <= exact && exact <= hit.depth[1]);
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn implicit_rims_agree_with_circles_on_an_oblique_translation() {
+        use crate::{geom::Traced, nurbs::Net};
+        let disc = build::disc([0.; 3], [0., 0., 1.], 1.);
+        let solid = build::prism(&disc, -0.5, 0.5).unwrap();
+        let mut edit = solid.clone().edit();
+        for id in solid.face_ids() {
+            let face = solid.face(id);
+            let Surface::Plane(f) = face.surface else {
+                continue;
+            };
+            let poles = [-2., 2.]
+                .map(|u| [-2., 2.].map(|v| f.at([u, v, 0.])).to_vec())
+                .to_vec();
+            let knots = vec![-2., -2., 2., 2.];
+            let spline =
+                Surface::BSpline(f, Net::of(1, 1, knots.clone(), knots, poles, None).into());
+            edit.set_face_surface(id, spline.clone());
+            let rim = face.loops[0][0].edge;
+            let e = solid.edge(rim);
+            assert!(e.closed());
+            let other = solid.edge_uses(rim).iter().find(|u| u.face != id).unwrap();
+            let wall = solid.face(other.face);
+            let mut side = wall.loops[other.lp][other.at].clone();
+            let [a, b] =
+                e.t.map(|t| side.pcurve.at(t, e, &wall.surface, solid.vertices()));
+            side.pcurve = Pcurve::Inverse { a, b };
+            edit.replace_coedge(other.face, other.lp, other.at, side);
+            let pts = (0..=32)
+                .map(|i| {
+                    e.point(
+                        e.t[0] + (e.t[1] - e.t[0]) * (i as f64 / 32.),
+                        solid.vertices(),
+                    )
+                })
+                .collect();
+            let curve = Traced::new(spline, wall.surface.clone(), pts, true);
+            edit.set_edge_curve(rim, EdgeCurve::Curve(Curve::Traced(curve.into())));
+            edit.set_edge_span(rim, [0., 32.]);
+        }
+        let traced = edit.finish();
+        let path =
+            Trajectory::bezier_tumble([0.; 3], [0., 1., 2., 3.].map(|u| [u, 0., u]), [0.; 3])
+                .unwrap();
+        for (tool, implicit) in [(&solid, false), (&traced, true)] {
+            let env = Envelope::new(tool, &path, [0., 1.], 3).unwrap();
+            let index = env.section_index(7).unwrap();
+            for direction in [1., -1.] {
+                let cover = index
+                    .isolate_adaptive(
+                        [1.3999, 0.3499, 0.],
+                        [1.4001, 0.3501, 0.],
+                        [0., 0., direction],
+                        0,
+                        50000,
+                    )
+                    .unwrap();
+                let cells = cover.select_regions(0, 0);
+                let stack = cells[0].visits.as_ref().unwrap();
+                assert_eq!(stack.len(), 2);
+                for (v, sign) in stack.iter().zip([-1., 1.]) {
+                    assert!(matches!(v.root.unique.generator, Edge(_)));
+                    assert_eq!(v.root.unique.on_sheet, implicit);
+                    let depth = 1.4 * direction + sign * (0.5 + (1.0_f64 - 0.35 * 0.35).sqrt());
+                    assert!(v.depth[0] <= depth && depth <= v.depth[1]);
+                    assert_eq!(v.before, usize::from(sign > 0.));
+                    assert_eq!(v.after, usize::from(sign < 0.));
+                }
+                let report = cover
+                    .cross_view([0., 0., -direction], true, 100000)
+                    .unwrap();
+                let links = report.regions[0].checks.as_ref().unwrap();
+                assert_eq!(links.len(), 2);
+                for link in links {
+                    assert!(link.target.as_ref().unwrap().reversed);
                 }
             }
         }

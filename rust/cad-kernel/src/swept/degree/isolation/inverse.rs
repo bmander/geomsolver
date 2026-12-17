@@ -283,6 +283,87 @@ impl Sheet {
     }
 }
 
+// Cylinder-frame projection of a spline. With independent interval
+// rows the inverse also bounds displacements between two feet in
+// the rectangle (TraceBranch.offset), including across C0 knots.
+struct RadialInverse {
+    inverse: [[Iv; 2]; 2],
+    positive: bool,
+}
+
+fn radial_rows(f: &crate::geom::Frame, q: &Source<2>) -> [[Iv; 2]; 2] {
+    [f.x, f.y].map(|axis| q.d.map(|d| dot3(c3(axis), d)))
+}
+
+impl RadialInverse {
+    fn over(sheet: &Surface, f: &crate::geom::Frame, uv: UvBox) -> Option<Self> {
+        let Surface::BSpline(_, net) = sheet else {
+            return None;
+        };
+        let domain = uv.map(|q| [q.lo(), q.hi()]);
+        if !continuous(&net.uknots, net.du, domain[0])
+            || !continuous(&net.vknots, net.dv, domain[1])
+        {
+            return None;
+        }
+        let wide = sheet.enclose(domain);
+        if !wide.proved {
+            return None;
+        }
+        let [[a, b], [c, d]] = radial_rows(f, &wide);
+        let det = a * d - b * c;
+        if det.has_zero() {
+            return None;
+        }
+        Some(Self {
+            inverse: [[d / det, -b / det], [-c / det, a / det]],
+            positive: det.lo() > 0.,
+        })
+    }
+    fn offset(&self, [dx, dy]: UvBox) -> UvBox {
+        self.inverse.map(|[a, b]| a * dx + b * dy)
+    }
+}
+
+// The measured edge parameter is unnecessary. Contract all possible
+// points above one angular interval. Only disjoint boxes are discarded.
+fn projected_height(
+    sheet: &Surface,
+    f: &crate::geom::Frame,
+    mut uv: UvBox,
+    xy: UvBox,
+) -> Option<Iv> {
+    for _ in 0..4 {
+        let Some(inverse) = RadialInverse::over(sheet, f, uv) else {
+            break;
+        };
+        let center = uv.map(|q| Iv::point(q.mid()));
+        let q = sheet.enclose(center.map(|a| [a.mid(); 2]));
+        if !q.proved {
+            break;
+        }
+        let [x, y, _] = frame_local(f, q.at);
+        let delta = inverse.offset([xy[0] - x, xy[1] - y]);
+        let old = uv;
+        for k in 0..2 {
+            let b = center[k] + delta[k];
+            if uv[k].hi() < b.lo() || b.hi() < uv[k].lo() {
+                return None;
+            }
+            uv[k] = uv[k].meet(b);
+        }
+        if (0..2).all(|k| uv[k].hi() - uv[k].lo() >= 0.9 * (old[k].hi() - old[k].lo())) {
+            break;
+        }
+    }
+    let q = sheet.enclose(uv.map(|u| [u.lo(), u.hi()]));
+    Some(if q.proved {
+        frame_local(f, q.at)[2]
+    } else {
+        Iv::ANY
+    })
+}
+
 // A complete outer cover of an implicit cut, independent of the
 // measured edge parameterization. Keep disconnected components too.
 struct TraceCover(Vec<(UvBox, I3)>);
@@ -335,6 +416,79 @@ impl TraceCover {
         (!cells.is_empty()).then_some(Self(cells))
     }
 
+    // Keep every spatial component touching the anchor. A continuous
+    // trace cannot jump between two disjoint finite unions of closed
+    // boxes. In particular, never pick the closest vertex preimage.
+    fn anchored(mut self, vertex: I3) -> Option<Self> {
+        let boxes: Vec<_> = self.0.iter().map(|&(_, p)| bounds(p)).collect();
+        let tree = Bvh::new(boxes.iter().copied());
+        let mut keep = vec![false; boxes.len()];
+        let mut todo = vec![bounds(vertex)];
+        while let Some(b) = todo.pop() {
+            tree.query_box(b, |i| {
+                if !keep[i] && b.overlaps(boxes[i]) {
+                    keep[i] = true;
+                    todo.push(boxes[i]);
+                }
+            });
+        }
+        let mut iter = keep.into_iter();
+        self.0.retain(|_| iter.next().unwrap());
+        (!self.0.is_empty()).then_some(self)
+    }
+
+    // On the entire closed turn, some point of the trace has this
+    // radial projection. Prove there is room for only one spline foot.
+    // The rows of the mean-value matrix need not come from the same
+    // point. Use an interval determinant over the entire UV hull.
+    fn branch(
+        &self,
+        cut: &Cut,
+        uv: UvBox,
+        src: &Source<2>,
+        forward: bool,
+        tol: f64,
+    ) -> Option<Branch> {
+        let f = cut.frame;
+        let local = frame_local(f, src.at);
+        if !self
+            .0
+            .iter()
+            .any(|&(_, p)| bounds(p).overlaps(bounds(local)))
+        {
+            return Some(Branch::Outside);
+        }
+        let mut hull = uv;
+        for &(b, p) in &self.0 {
+            if (0..2).all(|k| p[k].lo() <= local[k].hi() && local[k].lo() <= p[k].hi()) {
+                hull = [0, 1].map(|k| hull[k].hull(b[k]));
+            }
+        }
+        let inverse = RadialInverse::over(cut.sheet, f, hull)?;
+        // Every inverse lift on this same spline within the source
+        // allowance has a retained padded cell containing this point.
+        // The same nonsingular interval matrix bounds its displacement.
+        let [dx, dy] = [f.x, f.y].map(|axis| dot3(c3(axis), [Iv::new(-tol, tol); 3]));
+        let offset = inverse.offset([dx, dy]);
+        let feet = [0, 1].map(|k| hull[k].meet(uv[k] + offset[k]));
+        // Pull back (-y,x) by the adjugate of the projection.
+        // Correct for both the determinant and the oriented turn.
+        let [[a, b], [c, d]] = radial_rows(f, src);
+        let [x, y, _] = local;
+        let t = add3(
+            scale3(src.d[0], -d * y - b * x),
+            scale3(src.d[1], c * y + a * x),
+        );
+        Some(Branch::Tangent(
+            if forward == inverse.positive {
+                t
+            } else {
+                t.map(|a| -a)
+            },
+            feet,
+        ))
+    }
+
     // One unobstructed ray from the whole query box proves the
     // parity of a closed loop is zero there.
     fn outside(&self, uv: UvBox) -> bool {
@@ -356,12 +510,22 @@ impl TraceCover {
 
     // For all possible points at this azimuth, require a strict
     // common side in height. Include every possible turn.
-    fn ahead(&self, [angle, height]: UvBox) -> Option<bool> {
+    fn ahead(
+        &self,
+        [angle, height]: UvBox,
+        refinement: Option<(&Surface, &crate::geom::Frame, f64)>,
+    ) -> Option<bool> {
         let (s, c) = angle.sin_cos();
         let mut side = None;
-        for &(_, [x, y, z]) in &self.0 {
+        for &(uv, [x, y, mut z]) in &self.0 {
             if !(y * c - x * s).has_zero() || (x * c + y * s).hi() < 0. {
                 continue;
+            }
+            if let Some((sheet, f, r)) = refinement {
+                let Some(hit) = projected_height(sheet, f, uv, [c.times(r), s.times(r)]) else {
+                    continue;
+                };
+                z = z.meet(hit);
             }
             let above = z.lo() > height.hi();
             if !above && z.hi() >= height.lo() {
@@ -374,6 +538,21 @@ impl TraceCover {
         }
         Some(side.unwrap_or(false))
     }
+}
+
+pub(super) enum Branch {
+    Outside,
+    Tangent(I3, UvBox),
+}
+
+// The endpoint lifts of a closed trim differ by an integral turn.
+// A signed distance strictly between half and one and a half turns
+// isolates +1 or -1 without comparing rounded angles for equality.
+fn one_turn([x, y, _]: I3, a: f64, b: f64) -> Option<bool> {
+    use std::f64::consts::PI;
+    let delta = angle(x, y, Iv::point(b))? - angle(x, y, Iv::point(a))?;
+    (delta.mag() < 3. * PI.next_down() && (delta.lo() > PI.next_up() || delta.hi() < -PI.next_up()))
+        .then(|| delta.lo() > 0.)
 }
 
 fn trace_surfaces(edge: &crate::topo::Edge) -> Option<(&Surface, &Surface)> {
@@ -397,6 +576,41 @@ impl SectionIndex<'_, '_> {
             .as_ref()
     }
 
+    fn anchor(&self, edge: &crate::topo::Edge, f: &crate::geom::Frame) -> I3 {
+        let v = self.env.tool.vertex(edge.v[0]);
+        let tol = Iv::point(self.env.source_threshold().max(edge.tol())) + Iv::point(v.tol());
+        frame_local(f, c3(v.p).map(|q| q + Iv::new(-tol.hi(), tol.hi())))
+    }
+
+    pub(super) fn trace_branch(&self, i: usize, uv: UvBox, src: &Source<2>) -> Option<Branch> {
+        let edge = self.env.tool.edge(self.env.edges[i]);
+        let (_, cylinder) = trace_surfaces(edge)?;
+        let cut = cut(self.env, Edge(i))?;
+        if cut.radius <= 0. {
+            return None;
+        }
+        let (face, side) = self
+            .env
+            .tool
+            .edge_uses(self.env.edges[i])
+            .iter()
+            .find_map(|u| {
+                let face = self.env.tool.face(u.face);
+                (&face.surface == cylinder).then(|| (u.face.index(), &face.loops[u.lp][u.at]))
+            })?;
+        let Pcurve::Inverse { a, b } = side.pcurve else {
+            return None;
+        };
+        let forward = one_turn(self.anchor(edge, cut.frame), a[0], b[0])?;
+        self.trace_cover(face, side)?.branch(
+            &cut,
+            uv,
+            src,
+            forward,
+            self.env.source_threshold().max(edge.tol()),
+        )
+    }
+
     fn trace_cover(&self, i: usize, side: &Coedge) -> Option<Arc<TraceCover>> {
         let edge = self.env.tool.edge(side.edge);
         let (s, cylinder) = trace_surfaces(edge)?;
@@ -406,7 +620,10 @@ impl SectionIndex<'_, '_> {
             .or_insert_with(|| {
                 let tol = self.env.source_threshold().max(edge.tol());
                 let face = &self.env.tool.faces()[i].surface;
-                TraceCover::for_face(face, s, cylinder, tol).map(Arc::new)
+                let cover = TraceCover::for_face(face, s, cylinder, tol)?;
+                cover
+                    .anchored(self.anchor(edge, cylinder.frame()))
+                    .map(Arc::new)
             })
             .clone()
     }
@@ -426,17 +643,19 @@ impl SectionIndex<'_, '_> {
             return None;
         };
         let face = &self.env.tool.faces()[i].surface;
-        let Surface::Cylinder(f, _) = face else {
+        let Surface::Cylinder(f, r) = face else {
             return None;
         };
         let edge = self.env.tool.edge(side.edge);
-        if !self.trace_cover(i, side)?.ahead(uv)? {
+        let cover = self.trace_cover(i, side)?;
+        let ahead = cover.ahead(uv, None).or_else(|| {
+            let (sheet, _) = trace_surfaces(edge)?;
+            cover.ahead(uv, Some((sheet, f, *r)))
+        })?;
+        if !ahead {
             return Some(false);
         }
-        let v = self.env.tool.vertex(edge.v[0]);
-        let tol = Iv::point(self.env.source_threshold().max(edge.tol())) + Iv::point(v.tol());
-        let p = c3(v.p).map(|q| q + Iv::new(-tol.hi(), tol.hi()));
-        let [x, y, _] = frame_local(f, p);
+        let [x, y, _] = self.anchor(edge, f);
         let above = |u| {
             let w = angle(x, y, Iv::point(u))? - Iv::point(uv[0].mid());
             (!w.has_zero()).then(|| w.lo() > 0.)
@@ -445,8 +664,14 @@ impl SectionIndex<'_, '_> {
     }
 
     // All possible incident face normals, up to a positive scale.
-    // Used only to prove zero edge weight without assuming membership.
-    pub(super) fn incident_normal(&self, i: usize, side: &Coedge, p: I3) -> Option<I3> {
+    // A tightened footprint only applies to the defining spline.
+    pub(super) fn incident_normal(
+        &self,
+        i: usize,
+        side: &Coedge,
+        p: I3,
+        feet: Option<UvBox>,
+    ) -> Option<I3> {
         if !matches!(side.pcurve, Pcurve::Inverse { .. }) {
             return None;
         }
@@ -463,7 +688,13 @@ impl SectionIndex<'_, '_> {
                 Some(cross3(tangent, c3(f.z)))
             }
             Surface::BSpline(..) => {
-                let uv = self.sheet(i)?.inverse(s, target)?;
+                let uv = match feet {
+                    Some(b) if trace_surfaces(self.env.tool.edge(side.edge))?.0 == s => b,
+                    _ => self.sheet(i)?.inverse(s, target)?,
+                };
+                if uv.iter().any(|w| w.0.is_none()) {
+                    return None;
+                }
                 let q = s.enclose(uv.map(|w| [w.lo(), w.hi()]));
                 q.proved.then(|| cross3(q.d[0], q.d[1]))
             }
@@ -627,6 +858,37 @@ mod tests {
     }
 
     #[test]
+    fn anchor_reaches_touching_boxes_and_keeps_ambiguous_components() {
+        let cells = || {
+            TraceCover(
+                [0., 1., 2., 4.]
+                    .map(|x| ([Iv::point(x); 2], [Iv::new(x, x + 1.); 3]))
+                    .to_vec(),
+            )
+        };
+        assert_eq!(cells().anchored(c3([0.5; 3])).unwrap().0.len(), 3);
+        assert_eq!(cells().anchored([Iv::new(2.9, 4.1); 3]).unwrap().0.len(), 4);
+        assert!(cells().anchored(c3([3.5; 3])).is_none());
+    }
+
+    #[test]
+    fn only_single_turn_lifts_supply_an_orientation() {
+        use std::f64::consts::{PI, TAU};
+        let p = c3([1., 0., 0.]);
+        for (a, b, expect) in [
+            (0., TAU, Some(true)),
+            (TAU, 0., Some(false)),
+            (-TAU, 0., Some(true)),
+            (0., 0., None),
+            (0., 2. * TAU, None),
+            (PI, TAU, None),
+        ] {
+            assert_eq!(one_turn(p, a, b), expect);
+        }
+        assert_eq!(one_turn(c3([0.; 3]), 0., TAU), None);
+    }
+
+    #[test]
     fn transferred_trim_uses_incident_parameters_but_original_height() {
         let f = Frame::about([0.; 3], [0., 0., 1.]);
         let plane = |u: f64, h: f64| {
@@ -652,7 +914,7 @@ mod tests {
         assert!(!cover.outside([mid, mid]));
         assert!(cover.outside([Iv::point(10.96), mid]));
         let ring = TraceCover::for_face(&cylinder, &nominal, &cylinder, 1e-5).unwrap();
-        assert_eq!(ring.ahead([Iv::point(0.), Iv::point(0.)]), None);
+        assert_eq!(ring.ahead([Iv::point(0.), Iv::point(0.)], None), None);
         assert!(
             TraceCover::for_face(&Surface::Cylinder(f, 2.), &nominal, &cylinder, 1e-5).is_none()
         );
@@ -677,9 +939,9 @@ mod tests {
         assert!(!ring.outside([Iv::point(0.75), u]));
         for theta in [-7.1, 0., 1.23, 6.3] {
             let a = Iv::new(theta - 0.005, theta + 0.005);
-            assert_eq!(ring.ahead([a, Iv::point(-0.05)]), Some(true));
-            assert_eq!(ring.ahead([a, Iv::point(0.05)]), Some(false));
-            assert_eq!(ring.ahead([a, Iv::point(1e-6)]), None);
+            assert_eq!(ring.ahead([a, Iv::point(-0.05)], None), Some(true));
+            assert_eq!(ring.ahead([a, Iv::point(0.05)], None), Some(false));
+            assert_eq!(ring.ahead([a, Iv::point(1e-6)], None), None);
         }
         // At theta zero both heights -1/2 and +1/2 are possible.
         let folded = Net::of(
@@ -695,9 +957,30 @@ mod tests {
         let t = Surface::BSpline(f, folded.into());
         let cut = TraceCover::build(&t, &f, 0.25, 1e-7).unwrap();
         let a = Iv::point(0.);
-        assert_eq!(cut.ahead([a, a]), None);
-        assert_eq!(cut.ahead([a, Iv::point(-1.)]), Some(true));
-        assert_eq!(cut.ahead([a, Iv::point(1.)]), Some(false));
+        assert_eq!(cut.ahead([a, a], None), None);
+        assert_eq!(cut.ahead([a, Iv::point(-1.)], None), Some(true));
+        assert_eq!(cut.ahead([a, Iv::point(1.)], None), Some(false));
+        assert_eq!(cut.ahead([a, a], Some((&t, &f, 0.25))), None);
+        assert_eq!(
+            cut.ahead([a, Iv::point(-0.5001)], Some((&t, &f, 0.25))),
+            Some(true)
+        );
+        // An exact point on the implicit cut is insufficient. Both
+        // feet have identical radial coordinates, so no orientation
+        // can be assigned using the winding test alone.
+        let curve = Curve::Circle(f, 0.25);
+        let section = Cut {
+            sheet: &t,
+            curve: &curve,
+            frame: &f,
+            radius: 0.25,
+        };
+        for u in [0.25, 0.75] {
+            let p = t.enclose([[u; 2], [0.5; 2]]);
+            assert!(cut
+                .branch(&section, [Iv::point(u), Iv::point(0.5)], &p, true, 1e-7)
+                .is_none());
+        }
     }
 
     #[test]

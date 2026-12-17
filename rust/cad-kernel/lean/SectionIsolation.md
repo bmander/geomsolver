@@ -691,7 +691,7 @@ the spline leaves the test unavailable.
   preimages. On the cylinder the angular tangent is x Y − y X in
   terms of the frame axes X,Y. Equal strict oriented normal-speed
   signs give zero weight whether or not the root belongs to this
-  trace. Other signs still require a branch membership test.
+  trace. Other signs require a [branch membership test](#identifying-a-closed-implicit-edge).
 
 These tests require a valid positive-radius cylinder frame, continuous
 trim lifts and the source tolerances above. The Lean parity reduction
@@ -699,6 +699,81 @@ takes a finite chain of crossing sides as input. Establishing those
 geometric hypotheses and validating the input tolerances remain separate
 obligations. The tests include shifted UV domains, periodic azimuths and
 a folded sheet with two potential heights at the same angle.
+
+### Identifying a closed implicit edge
+
+[TraceBranch.lean](TraceBranch.lean) and
+[the Rust implementation](../src/swept/degree/isolation/inverse.rs)
+extend the filters to nonzero crossings. A cut can contain several
+components. In cylinder-frame space, start at **all** retained boxes
+meeting the uncertain edge vertex and follow every closed-box overlap.
+The reached and unreached boxes form disjoint finite closed unions.
+A connected edge through the vertex stays in the reached set. A box
+inside that set may still contain a different branch. Keep that
+ambiguity for the next test. A missing anchor leaves the check open.
+
+Use a closed, simple trace with a continuous angular lift on its
+defining cylinder. Enclose both endpoint angles with the vertex
+allowance and the respective inverse pcurve hints. A difference
+strictly between π and 3π in magnitude proves one turn because the
+endpoint positions agree. Thus each azimuth has at least one foot.
+No monotonicity of the angular coordinate is needed.
+
+Let F(u,v) be the first two coordinates of the defining spline in the
+cylinder frame. Let Q enclose a support root and H be the UV hull of
+Q and every retained cell whose padded radial projection overlaps
+F(Q). Enclose the two rows of DF throughout H by
+
+    [a b]
+    [c d].
+
+If the interval for ad − bc excludes zero, two points of H with the
+same projection must coincide. Apply the scalar mean-value formula
+separately to the two coordinates along their joining segment, with
+one-sided partial bounds at continuous knots. The rows may come from
+different intermediate points. Reject a possible interior jump. Since
+a foot on the actual trace exists with this radial projection, it
+must be the support root. If two feet can occupy the same projection,
+the test can defer even when the edge is unambiguous in space.
+
+At a regular azimuth the signed crossing count is the net change
+of the lifted turn index. With only one possible foot and a simple
+edge, the crossing sign equals the winding sign. Count the two ends
+at the cut as one point of the closed edge. Pull back the angular
+tangent (−y,x) by the adjugate, obtaining (−dy−bx, cy+ax) in UV.
+Correct the sign for the determinant and winding. Map the tangent
+through the surface and motion to get the oriented edge contribution
+using both incident normal speeds. Depth derivatives and comparisons
+between views use the radial equation as their third row.
+
+Two other bounds use the same interval inverse.
+
+* On the defining spline, every incident inverse lift within source
+  tolerance has a padded box containing the support point. Apply the
+  inverse to its possible radial displacement and add this to Q. This
+  bounds the incident normals even when other nearby spline charts
+  give poor bounds. A transferred trim still needs its own chart.
+* On the cylinder, a vertical trim-ray hit has radial coordinates
+  (r cos u, r sin u). Subtract the radial projection of each candidate
+  cell center, apply the interval inverse, and intersect the resulting
+  UV enclosure with the cell. Recompute the height. A singular cell
+  keeps its current bounds. Discard only a proved disjoint cell.
+
+The Lean reductions assume connectedness on the cover, a finite
+regular crossing chain with a continuous lift, source incidence and
+sound mean-value enclosures. Their Rust counterparts are conditional
+on those A obligations. Tests compare the same obliquely translating
+solid with circular and implicitly traced rims, including the exact
+depths on reversed rays and agreement between views. Other tests cover
+touching and ambiguous components, multiple turns and a folded spline
+with distinct feet at the same radial coordinates.
+
+For numerical comparisons, the support root on an implicit edge
+has spline coordinates (u,v,t), while its numerical hit stores an
+edge parameter and time. Compare the UV intervals of the region
+and the point support search. Check the numerical hit separately
+for generator, time, depth and orientation. This comparison shares
+the support equations and serves as a regression check.
 
 ### Relative depth on a regular region
 

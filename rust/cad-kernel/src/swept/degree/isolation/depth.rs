@@ -15,11 +15,7 @@ impl Equations<'_, '_, '_> {
     fn slope(&self, x: Box3) -> Option<[Iv; 2]> {
         let (_, [a, b, c]) = self.read(x)?;
         let g = self.cell.generator;
-        let c = match g {
-            Face(_) => c,
-            Start(_) | End(_) => c3([0., 0., 1.]),
-            Edge(_) | Knot(..) => c3([0., 1., 0.]),
-        };
+        let c = self.cell.constraint(c);
         let bc = cross3(b, c);
         let det = dot3(a, bc);
         if det.has_zero() {

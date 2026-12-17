@@ -334,6 +334,17 @@ impl Equations<'_, '_, '_> {
     }
 }
 impl SearchBox {
+    // Complete the projection system with its actual constraint row.
+    // An implicit edge uses the cut equation, not a dummy coordinate.
+    fn constraint(&self, row: I3) -> I3 {
+        match self.generator {
+            Face(_) => row,
+            Edge(_) if self.on_sheet => row,
+            Start(_) | End(_) => c3([0., 0., 1.]),
+            Edge(_) | Knot(..) => c3([0., 1., 0.]),
+        }
+    }
+
     fn axes(self) -> [usize; 3] {
         if !self.on_sheet && matches!(self.generator, Edge(_) | Knot(..)) {
             [0, 2, 1]

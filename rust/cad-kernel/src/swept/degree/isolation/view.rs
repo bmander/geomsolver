@@ -97,11 +97,7 @@ fn positive_area(
     // Append the fixed coordinate to the two projection rows for
     // caps, edges and knots. Its sign convention is common to both
     // projections. The extra pivot factor removes the ray scale sign.
-    let row = match r.unique.generator {
-        Face(_) => c,
-        Start(_) | End(_) => c3([0., 0., 1.]),
-        Edge(_) | Knot(..) => c3([0., 1., 0.]),
-    };
+    let row = r.unique.constraint(c);
     let area = dot3(a, cross3(b, row)) * line.dir[line.k];
     (!area.has_zero()).then(|| area.lo() > 0.)
 }

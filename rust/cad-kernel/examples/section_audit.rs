@@ -281,20 +281,43 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Resu
     Ok(())
 }
 
+// Numerical hits on implicit edges carry an edge parameter, while
+// support boxes from both searches use spline UV. Compare UV boxes
+// directly and still check numerical time, depth and orientation.
+fn hit_inside(r: &RootBox, h: &Hit, domain: SearchBox, tol: f64) -> bool {
+    h.generator == domain.generator
+        && r.unique.on_sheet == domain.on_sheet
+        && (0..3).all(|k| {
+            let [lo, hi] = if r.unique.on_sheet && k < 2 {
+                r.within[k]
+            } else {
+                [h.args[k]; 2]
+            };
+            domain.args[k][0] - tol <= hi && lo <= domain.args[k][1] + tol
+        })
+}
+
 // Compare the complete stack (including buried visits) against a
 // separate point search with the original numerical clipping rules.
 // A balanced pair missing on either side must count as a difference.
 fn stack_matches(axis: usize, stack: &[RegionVisit], reference: &SectionReport) -> bool {
-    let mut hits: Vec<_> = reference.roots.iter().filter_map(|r| r.hit).collect();
-    hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    let mut hits: Vec<_> = reference
+        .roots
+        .iter()
+        .filter_map(|r| Some((r, r.hit?)))
+        .collect();
+    hits.sort_by(|(_, a), (_, b)| a.distance.total_cmp(&b.distance));
     hits.len() == stack.len()
-        && hits.iter().zip(stack).all(|(h, v)| {
-            h.generator == v.root.unique.generator
-                && (h.normal[axis] < 0.) == (v.after > v.before)
-                && (0..3).all(|k| {
-                    v.root.within[k][0] - 1e-7 <= h.args[k]
-                        && h.args[k] <= v.root.within[k][1] + 1e-7
-                })
+        && hits.iter().zip(stack).all(|((r, h), v)| {
+            hit_inside(
+                r,
+                h,
+                SearchBox {
+                    args: v.root.within,
+                    ..v.root.unique
+                },
+                1e-7,
+            ) && (h.normal[axis] < 0.) == (v.after > v.before)
                 && v.depth[0] - 1e-6 <= h.point[axis]
                 && h.point[axis] <= v.depth[1] + 1e-6
         })
@@ -455,14 +478,10 @@ fn selection(
                                 point[k] = v;
                                 let check = index.isolate(point, dir, 100_000)?;
                                 let depth = |root: &RootBox| {
-                                    let mut hits =
-                                        check.roots.iter().filter_map(|r| r.hit).filter(|h| {
-                                            h.generator == root.unique.generator
-                                                && (0..3).all(|x| {
-                                                    root.unique.args[x][0] <= h.args[x]
-                                                        && h.args[x] <= root.unique.args[x][1]
-                                                })
-                                        });
+                                    let mut hits = check.roots.iter().filter_map(|r| {
+                                        let h = r.hit?;
+                                        hit_inside(r, &h, root.unique, 0.).then_some(h)
+                                    });
                                     let t = hits.next()?.point[axis];
                                     hits.next().is_none().then_some(t)
                                 };
