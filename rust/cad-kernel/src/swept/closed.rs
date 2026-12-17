@@ -1499,7 +1499,34 @@ fn general_pass(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
         }
         _ => None,
     };
+    let first = matches!(pinches, super::general::Pinches::Detect);
     let (candidates,given,culled) = super::general::with_pinches(tool,path,roll,tol,around,pinches)?;
+    crate::util::meter::go_on()?;
+    // Long bounded paths cut the same fan at every contact event.
+    // Zoning each strip at tool scale can exhaust the membership budget.
+    // Cancel regular internal rims before testing overlapping face boxes.
+    // Work on a copy so refusal can reuse the original strips and cuts.
+    if first && blank.is_none() && matches!(path,Trajectory::General(_))
+        && crate::Interval::new(roll[0].min(roll[1]),roll[0].max(roll[1]))
+            .and_then(|t| path.inverse_point_acceleration_bound([0.;3],t)).is_ok() {
+        let mut compact = candidates.clone();
+        for b in &mut compact { super::general::join_regular_rims(b); }
+        // Limit the quadratic direct pairing pass to small arrangements.
+        if compact.iter().map(|b| b.faces().len()).sum::<usize>() <= 128 {
+            // A self-crossing that reaches a vertex may continue on
+            // another fan. Reconcile duplicate traces there before
+            // arrangement. Keep the original cuts for fallback.
+            let mut linked = given.clone();
+            let changed = super::ruled_branch::returning::connect(&compact,&mut linked,tol);
+            for cuts in changed.then_some(&linked).into_iter().chain([&given]) {
+                match super::trim::build_trim(tool,path,roll,&compact,cuts,bar,tol,trim,true) {
+                    Ok((out,_)) => return Ok(out),
+                    Err(e @ Unbuilt::Budget {..}) => return Err(e),
+                    Err(_) => {}
+                }
+            }
+        }
+    }
     crate::util::meter::go_on()?;
     let within = |reach| super::trim::Trim {reach:Some(reach),..trim};
     let swept = match reach {

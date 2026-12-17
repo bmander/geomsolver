@@ -233,3 +233,33 @@ fn ray_crosses_a_long_weighted_quarter_cylinder_in_its_own_span() {
         close(hits[0].0,2.,1e-8);
     }
 }
+
+#[test]
+fn two_polynomial_spans_at_a_repeated_knot() {
+    // Each span traces (s,s²) translated by its index (a line for p=1).
+    // The two parameter speeds differ. At the join take the right derivative.
+    for p in 1..=25 {
+        let d = p as f64;
+        let mut knots = vec![-1.;p+1];
+        knots.extend(vec![0.25;p]);
+        knots.extend(vec![2.25;p+1]);
+        let mut poles = Vec::new();
+        for i in 0..2 {
+            for j in i..=p {
+                let k = j as f64;
+                let y = if p == 1 { k } else { k*(k-1.)/(d*(d-1.)) };
+                poles.push([i as f64+k/d,i as f64+y,0.]);
+            }
+        }
+        let curve = BSpline::new(p,knots,poles).unwrap();
+        for t in [-1.,-0.7,0.25_f64.next_down(),0.25,0.25_f64.next_up(),1.6,2.25] {
+            let (i,a,h) = if t < 0.25 { (0.,-1.,1.25) } else { (1.,0.25,2.) };
+            let s = (t-a)/h;
+            let (y,dy,ddy) = if p == 1 { (s,1.,0.) } else { (s*s,2.*s,2.) };
+            let (q,v,w) = curve.d2(t);
+            near(q,[i+s,i+y,0.],1e-12,"position");
+            near(v,[1./h,dy/h,0.],1e-11,"velocity");
+            near(w,[0.,ddy/(h*h),0.],1e-10,"acceleration");
+        }
+    }
+}

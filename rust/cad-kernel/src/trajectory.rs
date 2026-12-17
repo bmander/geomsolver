@@ -23,6 +23,7 @@ use crate::util::interval::{Error as IntervalError,Interval};
 use std::sync::Arc;
 
 mod along;
+mod tumble;
 pub use along::{Along,Guide};
 
 type V3 = [f64;3];
@@ -355,6 +356,9 @@ pub trait Pace: Send + Sync + std::fmt::Debug {
 /// A rigid motion read only by evaluating it: its pose and its rate at each time (K2).
 pub trait Path: Send + Sync + std::fmt::Debug {
     fn at(&self, t: f64) -> Result<Motion, KernelError>;
+    /// Time derivative of the material velocity expressed in body
+    /// coordinates at a fixed source point, if available.
+    fn body_velocity_rate(&self, _t: f64, _point: V3) -> Option<V3> { None }
     /// The pose at `t` alone: `at`'s, unless the path reads it more cheaply.
     fn pose(&self, t: f64) -> Result<Pose, KernelError> { let m = self.at(t)?; Ok(Pose { r: m.r, p: m.p }) }
     /// What the motion does over `[a, b]` of the parameter, enclosed (`Stretch`), or `None` where it
@@ -367,6 +371,11 @@ pub trait Path: Send + Sync + std::fmt::Debug {
     fn speed_over(&self, b: [Interval; 3], lo: f64, hi: f64, g: &Stretch) -> Result<Interval, IntervalError> {
         let _ = (lo, hi);
         g.speed_of(b)
+    }
+    /// Enclose the norms of the first four time derivatives of every
+    /// point in the box under this motion, or under its inverse.
+    fn point_rates(&self, _p: [Interval;3], _domain: Interval, _forward: bool) -> Result<[Interval;4],IntervalError> {
+        Err(IntervalError::InvalidBounds)
     }
     /// The path's inputs where it is a frame carried along a B-spline (`Along::from`'s: the curve, the
     /// home, whether the frame is the curve's own, its name) — what a dump writes of it, made again
@@ -556,6 +565,15 @@ fn read(e: Error, t: f64) -> KernelError {
 }
 
 impl Trajectory {
+    /// Derivative of R(t)ᵀ (R'(t) p + c'(t)) at fixed p.
+    pub fn body_velocity_rate(&self, t: f64, p: V3) -> Option<V3> {
+        match self {
+            Self::Twist(_) | Self::Placed { .. } => Some([0.; 3]),
+            Self::General(path) => path.body_velocity_rate(t, p),
+            _ => None,
+        }
+    }
+
     /// The pose at `t` and its rate by `t`.
     pub fn at(&self, t: f64) -> Result<Motion, KernelError> {
         if !t.is_finite() { return Err(read(Error::NonFinite, t)) }
@@ -647,7 +665,7 @@ impl Trajectory {
     /// `z = F₂(t, F₁(t, x))`, `F₂` rigid in its point, has `z⁽ᵏ⁾ = Σⱼ C(k, j) ∂ₜᵏ⁻ʲ F₂,y[y⁽ʲ⁾]`, each
     /// term at most the second node's spin `Ω₂` (`spin_bound`) to the `k − j` times `|y⁽ʲ⁾|` but the
     /// first (`j = 0`), the second node's own rate at its point. A pace (whose rate's rates no node
-    /// reads), a path evaluated or a path of pieces is no bound (`InvalidBounds`).
+    /// reads), a path without `Path::point_rates` or a path of pieces gives no bound.
     pub(crate) fn point_jet_bound_over(&self, point: [Interval; 3], domain: Interval, forward: bool) -> Result<[f64; 4], IntervalError> {
         let mut bound = Bound {tau:Interval::point(std::f64::consts::TAU)?,
             reach:{ let [lo,hi] = domain.bounds(); Interval::point(lo.abs().max(hi.abs()))? },domain,read:Vec::new()};
@@ -944,6 +962,7 @@ impl Bound {
                 }
                 Ok(z)
             }
+            Trajectory::General(path) => path.point_rates(b,self.domain,forward),
             // (placed first, a rigid placement moving nothing; inverse, unplaced last)
             Trajectory::Placed {twist,at} if forward => Self::turning(twist,Self::placed(*at,b)?),
             Trajectory::Twist(s) | Trajectory::Placed {twist:s,..} => Self::turning(s,b),

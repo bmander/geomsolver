@@ -103,3 +103,107 @@ theorem necessary (source : R → R) (a b c d e f eps : R)
   grind
 
 end SplineBudget
+
+namespace SplineBudget
+open Lean.Grind
+variable {R : Type} [CommRing R] [LE R] [LT R] [Std.IsLinearOrder R]
+  [Std.LawfulOrderLT R] [OrderedRing R]
+
+-- Polar form of a scalar Bézier residual. The diagonal is the usual
+-- de Casteljau evaluation. Mixed endpoints are the restricted controls.
+def polar (p : Nat → R) : List R → Nat → R
+  | [], i => p i
+  | t :: ts, i => lin t (polar p ts i) (polar p ts (i+1))
+
+-- Consume one parameter before all the others.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem commute (p : Nat → R) (t : R) (ts : List R) (i : Nat) :
+    polar p (t :: ts) i = polar (fun j => lin t (p j) (p (j+1))) ts i := by
+  induction ts generalizing i with
+  | nil => rfl
+  | cons u us ih =>
+    rw [polar, polar, polar, polar, ← ih i, ← ih (i+1)]
+    simp only [polar, lin]
+    grind
+
+-- Only the count of each endpoint matters. Hence just n+1 corners
+-- per half span are needed even though the blossom has n arguments.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem symmetric (p : Nat → R) (xs ys : List R) (perm : xs.Perm ys) (i : Nat) :
+    polar p xs i = polar p ys i := by
+  induction perm generalizing i with
+  | nil => rfl
+  | cons x _ ih => rw [polar, polar, ih i, ih (i+1)]
+  | swap x y tail =>
+    simp only [polar, lin]
+    grind
+  | trans _ _ h g => exact (h i).trans (g i)
+
+-- A half span is [a,b] = [0,1/2] or [1/2,1]. This works for
+-- arbitrary subintervals. The implementation tests both signs.
+theorem subspan (p : Nat → R) (a b t bound : R) (lo : 0 ≤ t) (hi : t ≤ 1)
+    (n : Nat) (checked : ∀ ts : List R, ts.length = n →
+      (∀ z ∈ ts, z = a ∨ z = b) → polar p ts 0 ≤ bound) :
+    polar p (List.replicate n (lin t a b)) 0 ≤ bound := by
+  induction n generalizing p with
+  | zero => exact checked [] rfl (by simp)
+  | succ n ih =>
+    rw [List.replicate_succ, commute]
+    apply ih
+    intro ts len corners
+    rw [← commute, polar]
+    have l := checked (a :: ts) (by simp [len]) (by simp; exact corners)
+    have r := checked (b :: ts) (by simp [len]) (by simp; exact corners)
+    rw [polar] at l r
+    have := OrderedRing.mul_le_mul_of_nonneg_left l (show 0 ≤ 1-t by grind)
+    have := OrderedRing.mul_le_mul_of_nonneg_left r lo
+    unfold lin at *
+    grind
+
+-- Necessary for C¹ in the split coefficient budget. The join q is
+-- the span-weighted average of its neighbours l,r in the replacement.
+-- At the half step, the source and candidate neighbours are averaged
+-- with their respective join. Clear the factor of two.
+theorem joinBound (x y z l q r w e : R) (lo : 0 ≤ w) (hi : w ≤ 1)
+    (smooth : q = lin w l r)
+    (left : x+y-(l+q) ≤ 2*e) (mid : q-y ≤ e)
+    (right : z+y-(r+q) ≤ 2*e) :
+    lin w x z - y ≤ 4*e := by
+  have := OrderedRing.mul_le_mul_of_nonneg_left left (show 0 ≤ 1-w by grind)
+  have := OrderedRing.mul_le_mul_of_nonneg_left right lo
+  unfold lin at *
+  grind
+
+-- Alternative necessary condition from endpoint derivative errors.
+-- For degree k the endpoint derivative on a unit interval is k times
+-- the first pole difference. Markov's inequality gives a bound 2k²ε
+-- on the derivative of a polynomial of sup norm ε, hence d = 2kε.
+-- These one-sided bounds are hypotheses here, not a proof of Markov.
+theorem slopeBound (x y z l q r w d : R) (lo : 0 ≤ w) (hi : w ≤ 1)
+    (smooth : q = lin w l r)
+    (left : x-y-(l-q) ≤ d) (right : z-y-(r-q) ≤ d) :
+    lin w x z - y ≤ d := by
+  have := OrderedRing.mul_le_mul_of_nonneg_left left (show 0 ≤ 1-w by grind)
+  have := OrderedRing.mul_le_mul_of_nonneg_left right lo
+  unfold lin at *
+  grind
+
+-- Each tensor direction gets its own coordinate budget e.
+theorem twoAxes (x y z e : R) (u : x-y ≤ e) (v : y-z ≤ e) :
+    x-z ≤ 2*e := by grind
+
+-- The Euclidean displacement after applying both tensor reductions.
+theorem chartBudget (p q : Point R) (e : R)
+    (x : -(2*e) ≤ p.x-q.x ∧ p.x-q.x ≤ 2*e)
+    (y : -(2*e) ≤ p.y-q.y ∧ p.y-q.y ≤ 2*e)
+    (z : -(2*e) ≤ p.z-q.z ∧ p.z-q.z ≤ 2*e) :
+    dist2 p q ≤ 12*e^2 := by
+  have sq (a : R) (h : -(2*e) ≤ a ∧ a ≤ 2*e) : a^2 ≤ 4*e^2 := by
+    have := OrderedRing.mul_nonneg (show 0 ≤ 2*e-a by grind) (show 0 ≤ 2*e+a by grind)
+    grind
+  have := sq _ x
+  have := sq _ y
+  have := sq _ z
+  unfold dist2
+  grind
+end SplineBudget

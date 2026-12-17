@@ -33,6 +33,57 @@ theorem factor (a b w diff : V R) (h : R) (secant : diff = mul h w) :
   unfold dot mul cross
   grind
 
+-- The same fan at t and t+h has *two* diagonal factors, even across
+-- polynomial pieces. W and E are the secants of its origin and ruling.
+theorem selfFactor (d e w : V R) (h : R) :
+    dot (mul h w) (cross d (plus d (mul h e))) = h^2 * dot w (cross d e) := by
+  unfold dot cross plus mul
+  grind
+
+-- At an exit on the moving vertex (the second fraction is zero),
+-- the self-intersection is also on every neighbouring fan sharing
+-- that vertex. It supplies both the anchor and the signed time gap.
+theorem exitOnRail (d e v w : V R) (x h ih : R)
+    (away : ih*h = 1) (exit : mul x d = mul h w) :
+    dot w (cross d e) = 0 ∧ dot w (cross d v) = 0 := by
+  have on (a : V R) : dot w (cross d a) = 0 := by
+    have eq := factor d a w (mul x d) h exit
+    have zero : dot (mul x d) (cross d a) = x * dot d (cross d a) := by
+      unfold dot mul
+      grind
+    rw [zero, (normal d a).1] at eq
+    grind
+  exact ⟨on e, on v⟩
+
+-- At fixed nonzero time separation the derivative of the incidence
+-- determinant is just the relative velocity of the material points
+-- projected on the common normal. Here diff = Q(s) - P(t) and
+-- dv = Q'(s) - P'(t). A nonzero result gives a regular time chart.
+theorem gapSlope (d e dd de diff dv : V R) (x y : R)
+    (hit : diff = minus (mul x d) (mul y e)) :
+    dot dv (cross d e) + dot diff (plus (cross dd e) (cross d de)) =
+      dot (minus dv (minus (mul x dd) (mul y de))) (cross d e) := by
+  rw [hit]
+  unfold minus plus mul dot cross
+  grind
+
+-- Away from incidence use signed distance to the second line,
+-- projected on the unit common normal n. At the closest pair the
+-- residual is k*n. Its dot with the rate dn of the unit normal
+-- vanishes. The rates of the two line fractions also cancel.
+theorem distanceRate (d e n dn relative : V R) (dx dy k : R)
+    (unitRate : dot n dn = 0) (first : dot d n = 0) (second : dot e n = 0) :
+    dot (plus relative (minus (mul dy e) (mul dx d))) n + dot (mul k n) dn =
+      dot relative n := by
+  have add (a b : V R) : dot (plus a b) n = dot a n + dot b n := by
+    unfold dot plus
+    grind
+  have scale : dot (mul k n) dn = k * dot n dn := by
+    unfold dot mul
+    grind
+  rw [add, linear, first, second, scale, unitRate]
+  grind
+
 -- Recover both line parameters without solving a nearly singular
 -- surface / surface Newton system. The residual is normal to the lines.
 set_option maxHeartbeats 1000000 in
@@ -609,6 +660,31 @@ theorem controlError (a b t e : R) (l : 0 ≤ t) (r : t ≤ 1)
   have := OrderedRing.mul_le_mul_of_nonneg_left pa.2 (show 0 ≤ 1-t by grind)
   have := OrderedRing.mul_le_mul_of_nonneg_left pb.1 l
   have := OrderedRing.mul_le_mul_of_nonneg_left pb.2 l
+  grind
+
+-- Apply to the diagonal function P'·(D×E), or its negation. The
+-- derivative enclosure gives positive secants by the mean value
+-- theorem. The calculus hypotheses are explicit, as in newtonBracket.
+theorem simpleContact (f : R → R) (l r : R)
+    (signs : f l < 0 ∧ 0 < f r)
+    (ivt : f l < 0 → 0 < f r → ∃ x, l < x ∧ x < r ∧ f x = 0)
+    (slope : ∀ x y, l < x → x < y → y < r →
+      ∃ d, 0 < d ∧ f y - f x = d * (y - x)) :
+    ∃ x, l < x ∧ x < r ∧ f x = 0 ∧
+      ∀ y, l < y → y < r → f y = 0 → y = x := by
+  obtain ⟨x, lx, xr, zero⟩ := ivt signs.1 signs.2
+  refine ⟨x,lx,xr,zero,?_⟩
+  intro y ly yr other
+  have pos (s t : R) (ls : l < s) (st : s < t) (tr : t < r) : 0 < f t - f s := by
+    obtain ⟨d, hd, eq⟩ := slope s t ls st tr
+    rw [eq]
+    exact OrderedRing.mul_pos hd (by grind)
+  by_cases xy : x < y
+  · have := pos x y lx xy yr
+    grind
+  by_cases yx : y < x
+  · have := pos y x ly yx xr
+    grind
   grind
 
 -- Strict interval Newton inclusion implies a sign change. Negate

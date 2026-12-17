@@ -22,6 +22,8 @@ pub mod extruded;
 pub mod member;
 pub mod cuts;
 pub mod closed;
+pub mod coverage;
+pub mod degree;
 pub mod trim;
 pub mod contacts;
 pub mod general;

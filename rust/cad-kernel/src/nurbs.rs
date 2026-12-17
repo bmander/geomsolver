@@ -523,10 +523,13 @@ pub(crate) fn with_basis<R>(p: usize,u: &[f64],count: usize,t: f64,n: usize,f: i
         return f(3,&[&d[0],&d[1],&d[2]])
     }
     fn tabled<const M: usize,R>(p: usize,u: &[f64],count: usize,t: f64,n: usize,f: impl FnOnce(usize,&[&[f64];3]) -> R) -> R {
-        let (s,d) = basis_ders_in::<M>(p,u,count,t,n);
+        let (s,d) = large_basis::<M>(p,u,count,t,n);
         f(s,&[&d[0],&d[1],&d[2]])
     }
-    if p < 4 { tabled::<4,R>(p,u,count,t,n,f) } else if p < SMALL { tabled::<SMALL,R>(p,u,count,t,n,f) } else { tabled::<W,R>(p,u,count,t,n,f) }
+    if p < 4 {
+        let (s,d) = small_basis(p,u,count,t,n);
+        f(s,&[&d[0],&d[1],&d[2]])
+    } else if p < SMALL { tabled::<SMALL,R>(p,u,count,t,n,f) } else { tabled::<W,R>(p,u,count,t,n,f) }
 }
 
 /// **The `j`-th Bézier control point of a polynomial piece restricted to `[t0, t1]`**: the piece
@@ -607,6 +610,24 @@ fn casteljau<const M: usize>(poles: &[[f64;4]],f: f64) -> V {
     [d[0][0]/d[0][3],d[0][1]/d[0][3],d[0][2]/d[0][3]]
 }
 
+// Give the compiler fixed triangular loops for the common degrees,
+// without specializing the caller's tensor contraction for every pair.
+fn small_basis(p: usize,u: &[f64],count: usize,t: f64,n: usize) -> (usize,[[f64;4];3]) {
+    match p {
+        1 => basis_ders_in(1,u,count,t,n),
+        2 => basis_ders_in(2,u,count,t,n),
+        3 => basis_ders_in(3,u,count,t,n),
+        _ => basis_ders_in(0,u,count,t,n),
+    }
+}
+
+// Keep the generic high-degree table out of the many with_basis closures.
+#[inline(never)]
+fn large_basis<const M: usize>(p: usize,u: &[f64],count: usize,t: f64,n: usize) -> (usize,[[f64;M];3]) {
+    basis_ders_in(p,u,count,t,n)
+}
+
+#[inline(always)]
 fn basis_ders_in<const M: usize>(p: usize,u: &[f64],count: usize,t: f64,n: usize) -> (usize,[[f64;M];3]) {
     let s = span(p,u,count,t);
     let mut ndu = [[0.;M];M];
@@ -624,40 +645,29 @@ fn basis_ders_in<const M: usize>(p: usize,u: &[f64],count: usize,t: f64,n: usize
         }
         ndu[j][j] = saved;
     }
-    let orders = n.min(p).min(2);
     let mut ders = [[0.;M];3];
-    for j in 0..=p { ders[0][j] = ndu[j][p]; }
-    let mut a2 = [[0.;M];2];
     for r in 0..=p {
-        let (mut s1,mut s2) = (0usize,1usize);
-        a2[0][0] = 1.;
-        for k in 1..=orders {
-            let mut d = 0.;
-            let rk = r as isize-k as isize;
-            let pk = p-k;
-            if r >= k {
-                a2[s2][0] = a2[s1][0]/ndu[pk+1][rk as usize];
-                d = a2[s2][0]*ndu[rk as usize][pk];
-            }
-            let j1 = if rk >= -1 { 1 } else { (-rk) as usize };
-            let j2 = if (r as isize-1) <= pk as isize { k-1 } else { p-r };
-            for j in j1..=j2 {
-                let idx = (rk+j as isize) as usize;
-                a2[s2][j] = (a2[s1][j]-a2[s1][j-1])/ndu[pk+1][idx];
-                d += a2[s2][j]*ndu[idx][pk];
-            }
-            if r <= pk {
-                a2[s2][k] = -a2[s1][k-1]/ndu[pk+1][r];
-                d += a2[s2][k]*ndu[r][pk];
-            }
-            ders[k][r] = d;
-            std::mem::swap(&mut s1,&mut s2);
+        ders[0][r] = ndu[r][p];
+        if n == 0 || p == 0 { continue }
+        // Only two entries survive the first difference in A2.3.
+        // They share one lower basis entry on the next difference.
+        // Keep the divisions and accumulation order (TraceJets.secondRow).
+        let (mut l,mut h,mut d) = (0.,0.,0.);
+        if r > 0 {
+            l = 1./ndu[p][r-1];
+            d = l*ndu[r-1][p-1];
         }
-    }
-    let mut factor = p as f64;
-    for k in 1..=orders {
-        for j in 0..=p { ders[k][j] *= factor; }
-        factor *= (p-k) as f64;
+        if r < p {
+            h = -1./ndu[p][r];
+            d += h*ndu[r][p-1];
+        }
+        ders[1][r] = d*p as f64;
+        if n < 2 || p < 2 { continue }
+        let mut dd = 0.;
+        if r >= 2 { dd = (l/ndu[p-1][r-2])*ndu[r-2][p-2]; }
+        if r > 0 && r < p { dd += ((h-l)/ndu[p-1][r-1])*ndu[r-1][p-2]; }
+        if r < p-1 { dd += (-h/ndu[p-1][r])*ndu[r][p-2]; }
+        ders[2][r] = dd*(p*(p-1)) as f64;
     }
     (s,ders)
 }

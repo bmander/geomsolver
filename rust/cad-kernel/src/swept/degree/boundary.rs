@@ -1,0 +1,727 @@
+//! One-dimensional source boundaries. Retain both parameter witnesses
+//! from the same material vertex or coedge.
+use super::*;
+use crate::{
+    geom::Curve,
+    topo::{Coedge, EdgeId},
+};
+use Generator::*;
+
+// Adjacent source faces may share a chain of coedges of very
+// different lengths. A midpoint cannot identify the active member.
+// Compare projections on the bounded curves, retaining both endpoints
+// as candidates at periodic cuts.
+pub(super) fn nearest(e: &crate::topo::Edge, p: V) -> Option<(f64, f64)> {
+    let EdgeCurve::Curve(c) = &e.curve else {
+        return None;
+    };
+    let [a, b] = e.t;
+    let cost = |t| norm(sub(c.point(t), p));
+    let mut u = (0..=12)
+        .map(|i| a + (b - a) * (i as f64 / 12.))
+        .min_by(|x, y| cost(*x).total_cmp(&cost(*y)))?;
+    let mut d = cost(u);
+    for _ in 0..10 {
+        let (q, v) = c.d1(u);
+        let t = (u + dot(sub(p, q), v) / dot(v, v)).clamp(a, b);
+        if !t.is_finite() || t == u {
+            break;
+        }
+        let next = cost(t);
+        if next >= d {
+            break;
+        }
+        (u, d) = (t, next);
+    }
+    Some((u, d))
+}
+
+impl Envelope<'_> {
+    /// Project a nearby point to a shared vertex trajectory or to a
+    /// shared edge at the beginning or end of the motion.
+    pub fn boundary(&self, sides: [Hit; 2], p: V) -> Result<Option<Seam>, KernelError> {
+        self.boundary_in(sides, p, f64::INFINITY)
+    }
+
+    pub(super) fn boundary_in(
+        &self,
+        sides: [Hit; 2],
+        p: V,
+        width: f64,
+    ) -> Result<Option<Seam>, KernelError> {
+        let Some(s) = self.untrimmed_boundary(sides, p)? else {
+            return Ok(None);
+        };
+        self.visible_join_in(s, width)
+    }
+    pub(super) fn untrimmed_boundary(
+        &self,
+        mut sides: [Hit; 2],
+        p: V,
+    ) -> Result<Option<Seam>, KernelError> {
+        let [a, b] = sides.map(|s| s.generator);
+        if a == b {
+            return Ok(None);
+        }
+        let mut axis = None;
+        let (point, tangent) = match (a, b) {
+            (Edge(i), Edge(j)) => {
+                let Some(&l) = self.edges.get(i) else {
+                    return Ok(None);
+                };
+                let Some(&r) = self.edges.get(j) else {
+                    return Ok(None);
+                };
+                let l = self.tool.edge(l);
+                let r = self.tool.edge(r);
+                let mut t = 0.5 * (sides[0].args[2] + sides[1].args[2]);
+                let Some(&v) = l.v.iter().filter(|v| r.v.contains(v)).min_by(|&&u, &&v| {
+                    let m = self.path.at(t).ok();
+                    let distance = |v| {
+                        m.map_or(f64::INFINITY, |m| {
+                            norm(sub(m.point(self.tool.vertex(v).p), p))
+                        })
+                    };
+                    distance(u).total_cmp(&distance(v))
+                }) else {
+                    return Ok(None);
+                };
+                let q = self.tool.vertex(v).p;
+                let mut solution = None;
+                for _ in 0..12 {
+                    if !(self.span[0]..=self.span[1]).contains(&t) {
+                        return Ok(None);
+                    }
+                    let m = self.path.at(t)?;
+                    let x = m.point(q);
+                    let dx = m.vector(Twist::body(m).velocity(q));
+                    let Some(tangent) = normalised(dx) else {
+                        return Ok(None);
+                    };
+                    let d = *axis.get_or_insert(tangent);
+                    let h = dot(d, sub(x, p));
+                    if h.abs() < self.tol {
+                        for (s, e) in sides.iter_mut().zip([l, r]) {
+                            let EdgeCurve::Curve(c) = &e.curve else {
+                                return Ok(None);
+                            };
+                            let u = e.t[usize::from(e.v[0] != v)];
+                            let (point, du) = c.d1(u);
+                            let Some(n) = normalised(cross(m.vector(du), dx)) else {
+                                return Ok(None);
+                            };
+                            s.normal = if dot(n, s.normal) > 0. {
+                                n
+                            } else {
+                                scale(n, -1.)
+                            };
+                            s.point = m.point(point);
+                            s.distance = 0.;
+                            s.args = [u, 0., t];
+                        }
+                        solution = Some((x, tangent));
+                        break;
+                    }
+                    t -= h / dot(dx, d);
+                }
+                let Some(sol) = solution else { return Ok(None) };
+                sol
+            }
+            _ => {
+                let cap = |g| match g {
+                    Start(_) => Some(self.span[0]),
+                    End(_) => Some(self.span[1]),
+                    _ => None,
+                };
+                let Some(t) = cap(a).or_else(|| cap(b)) else {
+                    return Ok(None);
+                };
+                let m = self.path.at(t)?;
+                let projection = match (a, b) {
+                    (Edge(i), _) | (_, Edge(i)) => self.edges.get(i).copied().and_then(|id| {
+                        let u = sides.iter().find(|s| matches!(s.generator, Edge(_)))?.args[0];
+                        Some((id, u))
+                    }),
+                    (Start(i), Start(j)) | (End(i), End(j)) => {
+                        let Some(f) = self.tool.faces().get(i) else {
+                            return Ok(None);
+                        };
+                        let q = m.inverse().point(p);
+                        f.loops
+                            .iter()
+                            .flatten()
+                            .filter_map(|c| {
+                                if self.material_coedge(c.edge, j).is_none() {
+                                    return None;
+                                }
+                                let (u, d) = nearest(self.tool.edge(c.edge), q)?;
+                                Some((c.edge, u, d))
+                            })
+                            .min_by(|l, r| l.2.total_cmp(&r.2))
+                            .map(|(id, u, _)| (id, u))
+                    }
+                    _ => None,
+                };
+                let Some((id, mut u)) = projection else {
+                    return Ok(None);
+                };
+                let e = self.tool.edge(id);
+                let EdgeCurve::Curve(c) = &e.curve else {
+                    return Ok(None);
+                };
+                let mut solution = None;
+                for _ in 0..12 {
+                    if !(e.t[0]..=e.t[1]).contains(&u) {
+                        return Ok(None);
+                    }
+                    let (q, du) = c.d1(u);
+                    let x = m.point(q);
+                    let dx = m.vector(du);
+                    let Some(tangent) = normalised(dx) else {
+                        return Ok(None);
+                    };
+                    let d = *axis.get_or_insert(tangent);
+                    let h = dot(d, sub(x, p));
+                    if h.abs() < self.tol {
+                        for s in &mut sides {
+                            s.distance = 0.;
+                            match s.generator {
+                                Start(i) | End(i) => {
+                                    let Some(coedge) = self.material_coedge(id, i) else {
+                                        return Ok(None);
+                                    };
+                                    let f = &self.tool.faces()[i];
+                                    let uv =
+                                        coedge.pcurve.at(u, e, &f.surface, self.tool.vertices());
+                                    let Some(n) = f.surface.normal(uv) else {
+                                        return Ok(None);
+                                    };
+                                    s.point = m.point(f.surface.point(uv));
+                                    s.args = [uv[0], uv[1], t];
+                                    s.normal =
+                                        scale(m.vector(n), if f.reversed { -1. } else { 1. });
+                                }
+                                Edge(_) => {
+                                    let Some(n) =
+                                        normalised(cross(dx, m.vector(Twist::body(m).velocity(q))))
+                                    else {
+                                        return Ok(None);
+                                    };
+                                    s.normal = if dot(n, s.normal) > 0. {
+                                        n
+                                    } else {
+                                        scale(n, -1.)
+                                    };
+                                    s.point = x;
+                                    s.args = [u, 0., t];
+                                }
+                                _ => return Ok(None),
+                            }
+                        }
+                        solution = Some((x, tangent));
+                        break;
+                    }
+                    u = solve::unwrap_edge(e, u - h / dot(d, dx));
+                }
+                let Some(sol) = solution else { return Ok(None) };
+                sol
+            }
+        };
+        let gap = norm(sub(sides[0].point, sides[1].point));
+        if gap > self.source_threshold() {
+            return Ok(None);
+        }
+        Ok(Some(Seam {
+            kind: SeamKind::Boundary,
+            sides,
+            point,
+            tangent,
+        }))
+    }
+
+    // The common trim can be excluded from both open charts. Check
+    // the two branch identities on opposite sides of the trim.
+    pub(super) fn visible_join(&self, seam: Seam) -> Result<Option<Seam>, KernelError> {
+        self.visible_join_in(seam, f64::INFINITY)
+    }
+
+    pub(super) fn visible_join_in(
+        &self,
+        seam: Seam,
+        width: f64,
+    ) -> Result<Option<Seam>, KernelError> {
+        let Seam {
+            sides,
+            point,
+            tangent,
+            ..
+        } = seam;
+        let gap = norm(sub(sides[0].point, sides[1].point));
+        let Some(d) = normalised(add(sides[0].normal, sides[1].normal)) else {
+            return Ok(None);
+        };
+        // The normal of a moving edge can turn arbitrarily fast
+        // near a rank loss. Reduce the transverse offset if the right
+        // generator is present but the witness has rotated too far.
+        // A large offset on a thin sheet can also miss it altogether.
+        let floor = (self.tol * 5000.).min(width * 0.3).max(gap * 6.);
+        let initial = (self.tol * 2e6).max(gap * 16.).min(width.max(floor));
+        // For a narrow wedge the bisector ray is almost tangent
+        // to both sides. Measure the offset in a tangent plane.
+        // Moving across by eps*cos(half angle) makes the predicted
+        // depth at most eps, even for nearly opposite normals.
+        let cosine = dot(d, sides[0].normal).min(dot(d, sides[1].normal));
+        if cosine <= 0. {
+            return Ok(None);
+        }
+        let vertex = sides
+            .iter()
+            .all(|h| matches!(h.generator, Generator::Edge(_)));
+        let mut eps = initial;
+        // At a grazing wedge a normal satisfying the .999 orientation
+        // test can still reverse the sign of a ray crossing.
+        if cosine > 0.05
+            && eps > 0.
+            && 10. * eps < self.tol * 1e9
+            && self.exterior_pair(&seam, d, scale(cross(d, tangent), eps * cosine), 10. * eps)
+        {
+            return Ok(Some(seam));
+        }
+        for _ in 0..3 {
+            let across = scale(cross(d, tangent), eps * cosine);
+            let mut masks = [0u8; 2];
+            let mut turn = false;
+            for (k, x) in [sub(point, across), add(point, across)]
+                .into_iter()
+                .enumerate()
+            {
+                let cut = self.probe_from(x, d, tangent, &sides)?;
+                for hit in &cut {
+                    for (i, side) in sides.iter().enumerate() {
+                        if hit.generator != side.generator || hit.distance.abs() >= 10. * eps {
+                            continue;
+                        }
+                        if dot(hit.normal, side.normal) > 0.999
+                            && (hit.args[2] - side.args[2]).abs()
+                                < (self.span[1] - self.span[0]) * 1e-3
+                        {
+                            masks[k] |= 1 << i;
+                        } else if dot(hit.normal, side.normal) > 0. {
+                            turn = true;
+                        }
+                    }
+                }
+                // Repeated visits to a moving edge can be much closer
+                // than the spacing between indexed Newton seeds.
+                if vertex && masks[k] == 0 {
+                    for (i, side) in sides.iter().enumerate() {
+                        if (eps <= floor
+                            || cut.iter().any(|q| {
+                                q.generator == side.generator
+                                    && q.distance.abs() < self.tol * 1e9
+                                    && (q.args[2] - side.args[2]).abs()
+                                        > 1e-3 * (self.span[1] - self.span[0])
+                            }))
+                            && self.exterior_visit(x, d, tangent, *side, eps)?
+                        {
+                            masks[k] |= 1 << i;
+                        }
+                    }
+                }
+            }
+            if matches!(masks, [1, 2] | [2, 1]) {
+                return Ok(Some(seam));
+            }
+            // A transverse section can already have passed the next
+            // crease. A missing witness on one side needs the same
+            // refinement as a matched witness with a rotated normal.
+            let thin = masks.contains(&0) && masks != [0, 0];
+            if eps <= floor || !(turn || thin || vertex) {
+                break;
+            }
+            eps = (eps * 0.04).max(floor);
+        }
+        Ok(None)
+    }
+
+    // Each ray must end at a different regular material witness.
+    // Anything tied, buried or missing still needs the full probe with
+    // restarts, tilts and offset refinement. See TraceVisibility.lean.
+    fn exterior_pair(&self, seam: &Seam, d: V, across: V, radius: f64) -> bool {
+        let mut mask = 0;
+        for x in [sub(seam.point, across), add(seam.point, across)] {
+            let Ok(mut hits) = self.forward_events(x, d) else {
+                return false;
+            };
+            let Some((h, prior)) = hits.split_last() else {
+                return false;
+            };
+            if h.distance.abs() >= radius
+                || dot(h.normal, d) <= 0.
+                || prior.last().is_some_and(|q| q.distance >= -radius)
+            {
+                return false;
+            }
+            let Some(k) = self.witness(seam, h, 1e-3) else {
+                return false;
+            };
+            // The witness must come from the index itself. A local
+            // restart revealing another nearby branch is ambiguous.
+            let count = hits.len();
+            if self.restart_nearby(x, d, &seam.sides, &mut hits).is_err() || hits.len() != count {
+                return false;
+            }
+            mask |= 1 << k;
+        }
+        mask == 3
+    }
+
+    // Solve from the material witness. Count back from the positive
+    // exterior to that hit, bypassing any unresolved events behind
+    // it. Require two independently tilted sections (exteriorSuffix).
+    pub(super) fn exterior_visit(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        side: Hit,
+        eps: f64,
+    ) -> Result<bool, KernelError> {
+        let Some(seed) = index::Seed::local(self, side.generator) else {
+            return Ok(false);
+        };
+        for k in [0.27, -0.49] {
+            let dir = add(d, scale(tangent, k));
+            let line =
+                Line::new(p, dir).ok_or_else(|| KernelError::failed("invalid trim probe"))?;
+            let Some(q) = self.solve(&seed, line, side.args) else {
+                return Ok(false);
+            };
+            if q.distance.abs() >= 10. * eps
+                || dot(q.normal, side.normal) <= 0.999
+                || dot(q.normal, dir) <= 0.
+                || (q.args[2] - side.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
+            {
+                return Ok(false);
+            }
+            if !clear_suffix(&self.events(p, dir)?, q, dir, self.tol * 10000.) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn restart_nearby(
+        &self,
+        p: V,
+        dir: V,
+        sides: &[Hit],
+        hits: &mut Vec<Hit>,
+    ) -> Result<(), KernelError> {
+        // A section through a narrow cap near its own coedge can
+        // miss the cap when started at the center of a spline span.
+        // Retry the known local branch before tilting the whole cut.
+        let line = Line::new(p, dir).ok_or_else(|| KernelError::failed("invalid trim probe"))?;
+        let band = self.tol * 1e9;
+        for side in sides {
+            if hits
+                .iter()
+                .any(|h| h.generator == side.generator && h.distance.abs() < band)
+            {
+                continue;
+            }
+            let Some(seed) = index::Seed::local(self, side.generator) else {
+                continue;
+            };
+            if let Some(h) = self.solve(&seed, line, side.args) {
+                if h.distance.abs() < band {
+                    let i = hits.partition_point(|q| q.distance < h.distance);
+                    hits.insert(i, h)
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // A remote degeneracy can invalidate a section. Tilting it along
+    // the seam preserves the projected side and both normal signs.
+    pub(super) fn probe(&self, p: V, d: V, tangent: V) -> Result<Vec<Hit>, KernelError> {
+        self.probe_from(p, d, tangent, &[])
+    }
+    fn probe_from(&self, p: V, d: V, tangent: V, sides: &[Hit]) -> Result<Vec<Hit>, KernelError> {
+        for k in [0., 0.27, -0.49] {
+            let dir = add(d, scale(tangent, k));
+            let mut hits = self.search(p, dir, 1)?;
+            self.restart_nearby(p, dir, sides, &mut hits)?;
+            if let Some(cut) = self.trim(&hits, dir) {
+                return Ok(cut);
+            }
+        }
+        self.section(p, d)
+    }
+}
+
+impl Envelope<'_> {
+    /// Find exposed endpoint seams on thin cusps. A nearby pair
+    /// of section samples need never see both sheets of the wedge.
+    /// Use opposite source normals to select candidate edges, and
+    /// recover each witness from its own material coedge. These are
+    /// starts only. A trim still needs continuation and solved ends.
+    fn cusp_caps(&self) -> Vec<Seam> {
+        crate::util::par::indices(self.edges.len(), |i| {
+            let mut seeds = Vec::new();
+            let id = self.edges[i];
+            let e = self.tool.edge(id);
+            let EdgeCurve::Curve(c) = &e.curve else {
+                return seeds;
+            };
+            let sides = self.tool.edge_uses(id);
+            if sides.len() != 2 {
+                return seeds;
+            }
+            for fraction in [0.5, 0.1, 0.9, 0.01, 0.99] {
+                let u = e.t[0] + fraction * (e.t[1] - e.t[0]);
+                let (p, du) = c.d1(u);
+                let witness = |k: usize| {
+                    let s = &sides[k];
+                    let f = self.tool.face(s.face);
+                    let coedge = &f.loops[s.lp][s.at];
+                    let uv = coedge.pcurve.at(u, e, &f.surface, self.tool.vertices());
+                    let n = f.surface.normal(uv)?;
+                    Some((
+                        scale(n, if f.reversed { -1. } else { 1. }),
+                        uv,
+                        coedge.reversed,
+                    ))
+                };
+                let (Some(l), Some(r)) = (witness(0), witness(1)) else {
+                    continue;
+                };
+                if dot(l.0, r.0) > -0.99 {
+                    continue;
+                }
+                for (end, t) in self.span.into_iter().enumerate() {
+                    let Ok(m) = self.path.at(t) else { continue };
+                    let w = Twist::body(m).velocity(p);
+                    let Some(n) = normalised(cross(du, w)) else {
+                        continue;
+                    };
+                    let positive = dot(l.0, w) > 0.;
+                    if positive == (dot(r.0, w) > 0.) {
+                        continue;
+                    }
+                    let normal = m.vector(scale(n, if positive != l.2 { 1. } else { -1. }));
+                    let edge = Hit {
+                        generator: Edge(i),
+                        args: [u, 0., t],
+                        normal,
+                        point: m.point(p),
+                        distance: 0.,
+                    };
+                    let k = usize::from(positive != (end == 1));
+                    let j = sides[k].face.index();
+                    let (n, [a, b], _) = [l, r][k];
+                    let cap = Hit {
+                        generator: if end == 1 { End(j) } else { Start(j) },
+                        normal: m.vector(n),
+                        args: [a, b, t],
+                        ..edge
+                    };
+                    if let Ok(Some(s)) = self.boundary([edge, cap], edge.point) {
+                        seeds.push(s)
+                    }
+                }
+            }
+            seeds
+        })
+        .into_iter()
+        .flatten()
+        .collect()
+    }
+}
+
+// A non-manifold source can split one line into several uses with
+// distinct edge ids. Require identical endpoint ids and parameters
+// and identical affine maps. Equal endpoints alone would identify
+// opposite semicircles. Do not modify the source or weld by distance.
+fn same_line(a: &crate::topo::Edge, b: &crate::topo::Edge) -> bool {
+    let line = |e: &crate::topo::Edge| match e.curve {
+        EdgeCurve::Curve(Curve::Line { p, d }) => Some((p, d)),
+        _ => None,
+    };
+    a.v == b.v && a.t == b.t && line(a).is_some_and(|l| line(b) == Some(l))
+}
+
+impl Envelope<'_> {
+    pub(super) fn material_coedge(&self, id: EdgeId, face: usize) -> Option<&Coedge> {
+        let f = self.tool.faces().get(face)?;
+        if let Some(s) = self
+            .tool
+            .edge_uses(id)
+            .iter()
+            .find(|s| s.face.index() == face)
+        {
+            return Some(&f.loops[s.lp][s.at]);
+        }
+        let e = self.tool.edge(id);
+        if !matches!(e.curve, EdgeCurve::Curve(Curve::Line { .. })) {
+            return None;
+        }
+        f.loops
+            .iter()
+            .flatten()
+            .find(|c| same_line(e, self.tool.edge(c.edge)))
+    }
+
+    /// A cap may include an entire small face unseen in the initial
+    /// sections. Try its material boundaries directly. Only emit starts
+    /// for missing pairs of faces with two exposed sides.
+    pub fn cap_seeds(&self, paths: &[Vec<Seam>]) -> Vec<Seam> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let pair = |mut p: [Generator; 2]| {
+            p.sort();
+            p
+        };
+        let known = paths
+            .iter()
+            .filter_map(|p| p.first())
+            .map(|s| pair(s.sides.map(|h| h.generator)))
+            .collect::<BTreeSet<_>>();
+        let mut lines = BTreeMap::new();
+        for &id in &self.edges {
+            let e = self.tool.edge(id);
+            if matches!(e.curve, EdgeCurve::Curve(Curve::Line { .. })) {
+                lines.entry(e.v).or_insert_with(Vec::new).push(id);
+            }
+        }
+        let mut out = self.cusp_caps();
+        let seeds = crate::util::par::indices(self.edges.len(), |i| {
+            let id = self.edges[i];
+            let e = self.tool.edge(id);
+            if matches!(e.curve, EdgeCurve::Degenerate) {
+                return Vec::new();
+            }
+            let mut uses = self.tool.edge_uses(id).to_vec();
+            for &other in lines.get(&e.v).into_iter().flatten() {
+                if id != other && same_line(e, self.tool.edge(other)) {
+                    if other < id {
+                        return Vec::new();
+                    }
+                    uses.extend_from_slice(self.tool.edge_uses(other));
+                }
+            }
+            let mut seeds = vec![];
+            let u = 0.5 * (e.t[0] + e.t[1]);
+            let p = e.point(u, self.tool.vertices());
+            for (k, t) in self.span.into_iter().enumerate() {
+                let Ok(m) = self.path.at(t) else { continue };
+                let mut caps = vec![];
+                for s in &uses {
+                    let f = self.tool.face(s.face);
+                    let uv = f.loops[s.lp][s.at]
+                        .pcurve
+                        .at(u, e, &f.surface, self.tool.vertices());
+                    let Some(n) = f.surface.normal(uv) else {
+                        continue;
+                    };
+                    let normal = scale(m.vector(n), if f.reversed { -1. } else { 1. });
+                    if (dot(normal, m.velocity(p)) > 0.) != (k == 1) {
+                        continue;
+                    }
+                    let j = s.face.index();
+                    caps.push(Hit {
+                        generator: if k == 0 { Start(j) } else { End(j) },
+                        normal,
+                        point: m.point(p),
+                        args: [uv[0], uv[1], t],
+                        distance: 0.,
+                    });
+                }
+                for (i, &a) in caps.iter().enumerate() {
+                    for &b in &caps[..i] {
+                        if known.contains(&pair([a.generator, b.generator])) {
+                            continue;
+                        }
+                        if let Ok(Some(s)) = self.boundary([a, b], a.point) {
+                            seeds.push(s)
+                        }
+                    }
+                }
+            }
+            seeds
+        });
+        out.extend(seeds.into_iter().flatten());
+        out
+    }
+}
+
+// On a transverse line, each outward crossing adds one layer
+// when traversed backwards. Refuse ambiguous simultaneous hits.
+fn clear_suffix(hits: &[Hit], q: Hit, dir: V, tolerance: f64) -> bool {
+    let mut depth = 0;
+    for h in hits.iter().rev() {
+        let delta = h.distance - q.distance;
+        if delta < -tolerance {
+            break;
+        }
+        if delta.abs() <= tolerance {
+            if h.generator == q.generator
+                && (q.args[2] - h.args[2]).abs() < 1e-7
+                && dot(q.normal, h.normal) > 0.
+            {
+                continue;
+            }
+            return false;
+        }
+        depth += if dot(h.normal, dir) > 0. { 1 } else { -1 };
+        if depth < 0 {
+            return false;
+        }
+    }
+    depth == 0
+}
+
+#[test]
+fn positive_ray_distinguishes_repeated_visits() {
+    let d = [1., 0., 0.];
+    let visit = |distance: f64, time, sign| Hit {
+        generator: Generator::Edge(0),
+        point: scale(d, distance),
+        normal: scale(d, sign),
+        args: [0., 0., time],
+        distance,
+    };
+    let q = visit(0., 0.2, 1.);
+    let behind = visit(-0.003, 0.21, 1.);
+    let enter = visit(0.002, 0.3, -1.);
+    let leave = visit(0.004, 0.4, 1.);
+    let clear = |hits: &[Hit]| clear_suffix(hits, q, d, 1e-7);
+    assert!(clear(&[behind, q, enter, leave]));
+    assert!(clear(&[behind, enter, leave]));
+    assert!(!clear(&[behind, q, leave]));
+    assert!(!clear(&[behind, q, enter]));
+    assert!(!clear(&[q, visit(1e-9, 0.21, 1.)]));
+}
+
+// Split nonmanifold lines have independent edge records but the same
+// material parameter. Keep separate incidences. At a given visit their
+// degree contributions may cancel. Leave higher multiplicity alone.
+pub(super) fn twin_lines(tool: &Brep, edges: &[EdgeId]) -> Vec<Option<usize>> {
+    let mut lines = std::collections::BTreeMap::new();
+    let mut twins = vec![None; edges.len()];
+    for (i, &id) in edges.iter().enumerate() {
+        let e = tool.edge(id);
+        if matches!(e.curve, EdgeCurve::Curve(Curve::Line { .. })) {
+            lines.entry(e.v).or_insert_with(Vec::new).push(i);
+        }
+    }
+    for group in lines.values() {
+        if let &[i, j] = group.as_slice() {
+            if same_line(tool.edge(edges[i]), tool.edge(edges[j])) {
+                twins[i] = Some(j);
+                twins[j] = Some(i);
+            }
+        }
+    }
+    twins
+}

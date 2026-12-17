@@ -1677,3 +1677,49 @@ fn the_straight_bevel_gears_tooth_space_is_cut_by_its_pinion() {
     assert!((a/5510.103282296842-1.).abs() <= 1e-8,"its surface {a} against cadrs's 5510.103282296842");
 }
 
+
+/// The full swept/tumbling-benchy motion, with a cube about the boat's
+/// pivot. Check both directions of the envelope condition on vertices
+/// against the original poses. The solver does not use this time grid.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier: full compound sweeps and a returning trim")]
+fn cubes_on_benchys_cubic() {
+    use cad_kernel::{block,space::sub,sweeps,tolerance,volume};
+    use std::f64::consts::{TAU,PI,FRAC_PI_2};
+    let pivot = [0.,0.,15.];
+    let path = Trajectory::bezier_tumble(pivot,
+        [pivot,[80.,0.,15.],[120.,80.,75.],[200.,80.,75.]],[TAU,PI,FRAC_PI_2]).unwrap();
+    let poses = (0..=4096).map(|i| path.at(i as f64/4096.).unwrap().inverse()).collect::<Vec<_>>();
+    for (h,reference) in [(4.,22629.887937),(5.,35575.028857),(6.,51543.044632)] {
+        let cube = block([-h,-h,15.-h],[h,h,15.+h]).unwrap();
+        let eps = tolerance(cube.size());
+        let b = sweeps::sweep(&cube,&path,[0.,1.],eps).unwrap().built().unwrap();
+        b.check(eps).unwrap();
+        assert_eq!(b.shells().len(),1);
+        assert!((volume(&b)-reference).abs() < 1e-6*reference);
+        if h == 5. {
+            // Independently intersect two moving cube edges at a
+            // separation of .002. The cut must reach the vertex at
+            // which the second contact meets the self-intersection.
+            use cad_kernel::{EdgeCurve,space::distance};
+            let at = |t,p| path.at(t).unwrap().point(p);
+            let p = at(0.9724771393724551,[-5.,4.491440259241427,20.]);
+            let q = at(0.9744771393724551,[-4.997658132536425,5.,20.]);
+            assert!(distance(p,q) < eps);
+            let exit = at(0.9779635369973456,[-5.,5.,20.]);
+            assert!(b.edges().iter().any(|edge| {
+                let EdgeCurve::Curve(c) = &edge.curve else { return false };
+                let t = c.inverse(p);
+                edge.t[0] <= t && t <= edge.t[1] && distance(c.point(t),p) < 4.*eps &&
+                    edge.v.iter().any(|v| distance(b[*v].p,exit) < 4.*eps)
+            }), "the two-time cut must join the fold at its exit");
+        }
+        for vertex in b.vertices() {
+            let gap = poses.iter().map(|pose| sub(pose.point(vertex.p),pivot).into_iter()
+                .map(f64::abs).fold(0.,f64::max)-h).fold(f64::INFINITY,f64::min);
+            // A sampled time is within 1/8192 of the contact; a point
+            // of either tool travels below 500 mm per unit parameter.
+            assert!((-1e-5..=500./8192.).contains(&gap),"{h} {:?} {gap}",vertex.p);
+        }
+    }
+}

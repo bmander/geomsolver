@@ -181,3 +181,63 @@ fn a_free_form_face_is_read_numerically() {
     }
     assert!(found >= 6,"{found}");
 }
+
+// S=(u,v,uv) at u=0 has normal (-v,0,1). A spin about z and
+// translation (a,0,c) give v²-av+c, including contact without crossing.
+#[test]
+fn twisted_ruling_contacts() {
+    use cad_kernel::{Net,sweeps::RulingContacts::*};
+    let knots = vec![0.,0.,1.,1.];
+    let surface = Surface::BSpline(Frame::WORLD,Arc::new(Net::of(1,1,knots.clone(),knots,
+        vec![vec![[0.,0.,0.],[0.,1.,0.]],vec![[1.,0.,0.],[1.,1.,1.]]],None)));
+    let w = |a,c| Twist {omega:[0.,0.,1.],v0:[a,0.,c]};
+    let solve = |tw| surface.ruling_contacts(0.,[0.,1.],&tw).unwrap();
+    let arbitrary = cad_kernel::sweeps::RulingContacts::solve([0.;3],[0.,1.,0.],
+        [1.,0.,0.],[0.,0.,1.],[-1.,1.],&w(0.,-0.25));
+    assert_eq!(arbitrary,Some(Two([-0.5,0.5])));
+    assert_eq!(solve(w(1.,0.1875)),Two([0.25,0.75]));
+    assert_eq!(solve(w(1.,0.25)),Double(0.5));
+    assert_eq!(solve(w(1.,0.26)),Empty);
+    assert_eq!(solve(w(1.,0.)),Two([0.,1.]));
+    assert_eq!(solve(w(2.5,1.)),One(0.5));
+    assert_eq!(solve(Twist {omega:[0.;3],v0:[0.,1.,0.]}),Whole);
+    assert_eq!(solve(Twist {omega:[0.;3],v0:[1.,0.,0.5]}),One(0.5));
+    assert_eq!(surface.ruling_contacts(0.,[0.5,1.],&w(1.,0.1875)),Some(One(0.75)));
+    let Some(Two([small,large])) = surface.ruling_contacts(0.,[0.,1.],&w(1.,1e-20)) else { panic!() };
+    assert_eq!([small,large],[1e-20,1.]);
+    assert!(Surface::Cone(Frame::WORLD,0.,0.4).ruling_contacts(0.,[-1.,1.],&w(1.,1.)).is_none());
+    assert!(Surface::Sphere(Frame::WORLD,1.).ruling_contacts(0.,[0.,1.],&w(1.,1.)).is_none());
+}
+
+#[test]
+fn ruled_candidates_agree_with_normal_velocity() {
+    use cad_kernel::sweeps::RulingContacts::*;
+    let mut rng = Rng::new(342);
+    let mut count = 0;
+    for _ in 0..100 {
+        let f = frame(&mut rng);
+        let w = twist(&mut rng);
+        for (_,s,span) in surfaces(f) {
+            let u = rng.uniform(0.,1.);
+            let Some(roots) = s.ruling_contacts(u,span,&w) else { continue };
+            let at = |v| s.normal_velocity([u,v],&w).unwrap();
+            let hits = match roots {
+                One(x) | Double(x) => vec![x],
+                Two(pair) => pair.to_vec(),
+                Empty => vec![],
+                Whole => panic!("unexpected stationary ruling"),
+            };
+            count += hits.len();
+            for &v in &hits {
+                assert!(span[0] <= v && v <= span[1] && at(v).abs() < 1e-9);
+            }
+            for k in 0..32 {
+                let t = |i| span[0]+(span[1]-span[0])*i as f64/32.;
+                if at(t(k))*at(t(k+1)) < 0. {
+                    assert!(hits.iter().any(|&v| t(k) <= v && v <= t(k+1)));
+                }
+            }
+        }
+    }
+    assert!(count > 10);
+}

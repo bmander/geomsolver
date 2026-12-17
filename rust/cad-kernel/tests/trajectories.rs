@@ -241,3 +241,50 @@ fn a_frame_along_a_curve_turns_only_as_its_tangent_does() {
         vec![1.,std::f64::consts::FRAC_1_SQRT_2,1.]).unwrap();
     assert!(Along::new(rational).unwrap().stretch(0.,1.).is_none(),"a rational curve's stretch has no bound here");
 }
+
+#[test]
+fn compound_tumble_pose_velocity_and_enclosures() {
+    use cad_kernel::{Interval,space::{distance,norm,scale,sub}};
+    use std::f64::consts::{TAU,PI,FRAC_PI_2};
+    let pivot = [0.,0.,15.];
+    let controls = [pivot,[80.,0.,15.],[120.,80.,75.],[200.,80.,75.]];
+    let path = Trajectory::bezier_tumble(pivot,controls,[TAU,PI,FRAC_PI_2]).unwrap();
+    let Trajectory::General(law) = &path else { panic!() };
+    // Evaluate the specification independently using the expanded
+    // cubic and elementary rotations. Check the order on off-axis points.
+    let at = |p,t: f64| {
+        let [x,y,z] = sub(p,pivot);
+        let (sx,cx) = (TAU*t).sin_cos();
+        let (sy,cy) = (PI*t).sin_cos();
+        let (sz,cz) = (FRAC_PI_2*t).sin_cos();
+        let (y,z) = (cx*y-sx*z,sx*y+cx*z);
+        let (x,z) = (cy*x+sy*z,cy*z-sy*x);
+        let h = t*t*(3.-2.*t);
+        [cz*x-sz*y+t*(240.+t*(-120.+80.*t)),sz*x+cz*y+80.*h,z+15.+60.*h]
+    };
+    for i in 0..16 {
+        let (a,b) = (i as f64/16.,(i+1) as f64/16.);
+        let range = Interval::new(a,b).unwrap();
+        let g = law.stretch(a,b).unwrap();
+        for p in PROBES {
+            let speed = path.inverse_point_speed_bound(p,range).unwrap();
+            let accel = path.inverse_point_acceleration_bound(p,range).unwrap();
+            for j in 0..=8 {
+                let t = a+(b-a)*j as f64/8.;
+                let m = path.at(t).unwrap();
+                agree(m.point(p),at(p,t),"compound motion");
+                let h = 1e-6;
+                let diff = |f: &dyn Fn(f64)->V| scale(sub(f(t+h),f(t-h)),0.5/h);
+                assert!(distance(m.velocity(p),diff(&|s| at(p,s))) < 1e-6);
+                assert!(norm(m.inverse().velocity(p)) <= speed);
+                assert!(norm(diff(&|s| path.at(s).unwrap().inverse().velocity(p))) <= accel);
+                let pose = path.pose(t).unwrap();
+                for k in 0..3 {
+                    assert!(g.point[k].contains(at(pivot,t)[k]));
+                    for l in 0..3 { assert!(g.turn[k][l].contains(pose.r[k][l])); }
+                }
+            }
+        }
+    }
+    assert!(Trajectory::bezier_tumble(pivot,controls,[f64::NAN;3]).is_err());
+}

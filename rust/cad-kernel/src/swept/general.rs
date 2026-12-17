@@ -1078,7 +1078,7 @@ impl<'a> Tool<'a> {
     fn edge_contact(&self,m: &Moving,f: usize,e: usize) -> ([f64;2],bool) {
         let ([p,q],_) = self.edges[e].unwrap();
         let n = self.faces[f].0;
-        let line = |v: Twist| [dot(n,v.velocity(p)),dot(n,cross(v.omega,sub(q,p)))];
+        let line = |v: Twist| crate::contact::ruled::affine(n,p,sub(q,p),v);
         let g = line(self.first(m,f));
         if m.side == 0. && g != [0.,0.] { return (g,false) }
         // A cut isolated by bisection can be off by rounding. Check

@@ -13,6 +13,7 @@ use crate::topo::{Brep, Given};
 use crate::util::space::{add, cross, distance, dot, norm, scale, sub};
 use std::sync::Arc;
 
+pub(super) mod returning;
 type V = [f64; 3];
 
 struct Pair<'a> {

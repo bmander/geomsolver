@@ -1216,3 +1216,97 @@ lean -DwarningAsError=true lean/RoundedTrim.lean
 cargo test --test kernel swept_fitted::rounded_boxes
 cargo run --release --example rounded_box_trims -- regular.step > crossings.csv
 ```
+
+## Ruled contact and compound motion
+
+Run from `rust/cad-kernel` with the pinned Lean toolchain.
+
+```sh
+lean -DwarningAsError=true lean/RuledContact.lean
+cargo test --test kernel surface_contact::
+cargo test --test kernel compound_tumble
+cargo test --test kernel cubes_on_benchys_cubic -- --ignored
+cargo run --release --example benchy_cube -- 12 cube.step
+```
+
+For a ruling `S = A(u) + s B(u)`, set `n = A' × B` and `m = B' × B`.
+At a given time, read the body twist with `Twist::body`. Write
+`r = v₀ + ω × A` and `d = ω × B`. The unnormalised contact equation is
+
+```text
+(m · d) s² + (n · d + m · r) s + n · r = 0.
+```
+
+`RuledContact.lean` proves this identity and the affine reduction for
+extrusions. It proves the two-root factorisation, the double-root
+condition and exclusion by a negative discriminant. `RulingContacts::solve`
+accepts A, B and their derivatives. `Surface::ruling_contacts` reads
+these data from an affine v segment, including one polynomial degree-one
+B-spline span. Rust changes to a unit interval and checks the minimum
+normal magnitude to exclude singular sources. Whole-ruling contact and
+a double root have separate results. A regular contact chart can use
+the single root when v is the dependent coordinate, with a residual
+check and the original bracket as fallback.
+
+`Trajectory::bezier_tumble` composes three fixed-axis turns with an
+independently moving cubic pivot. Restricted Bézier control hulls enclose
+the translation and its derivatives. For angular rates of absolute sum
+W, repeated application of the product rule bounds the kth derivative
+of the rotation and its transpose in operator norm by W^k. The inverse
+motion acts on p − c(t), so the bounds include the mixed terms checked
+in `leibniz`. For the benchmark's particular cubic, `progress` and
+`horizon` also prove that two poses at which a point is covered by a
+tool of pivot radius R are at most R/90 apart in time. This latter bound
+is a research result and is not required by the solver.
+
+The example replaces the boat with a centred cube and uses the full
+[benchmark trajectory](https://github.com/bmander/brep-bench/blob/main/cases/swept/tumbling-benchy.md).
+It uses the ordinary polyhedral solid sweep. The solver first tries
+joining regular strips on each supporting surface before pairing
+overlapping faces, retaining the original strips for fallback. It still
+fits moving walls in time, finds trims numerically and checks the result.
+The proofs cover algebraic identities. Floating-point root classification,
+coverage of the trim graph and STEP export remain numerical. The 10 mm
+regression checks that a point independently found at two different
+poses belongs to the trim edge that terminates at the fold exit.
+
+### Where a double curve meets a moving vertex
+
+A straight edge sweeps a ruled surface. On that surface, intersections
+between different times reduce to incidence of two lines. This is a
+different question from finding the focal points of a moving *ruled
+face* (Pottmann and Peternell, [§6.8, equation 40](https://www.geometrie.tuwien.ac.at/peternell/env.pdf#page=14)).
+For the rational case see also [Jia, Chen and Deng (2009)](https://doi.org/10.1016/j.cagd.2008.09.005).
+The following identities need no rational parameterization in time.
+
+* Write the two origins as P and P + h W, their directions as D
+  and D + h E. The incidence determinant has a double factor h
+  (`RuledBranch.selfFactor`). At a nonzero separation, an intersection
+  on the second ruling's endpoint P + h W is also on each incident
+  fan through that endpoint (`exitOnRail`). It gives a shared trim
+  vertex with two distinct times.
+* To follow the next branch from the shared vertex trajectory to
+  this exit, fix h = s − t and solve only for t. Project the origin
+  difference onto the two ruling directions. The remaining gap is
+  normal to both. The derivative of the determinant is the relative
+  velocity dotted with that normal (`gapSlope` at incidence, `distanceRate` for signed line distance).
+  Holding one time fixed instead can lose the branch where that
+  time turns around.
+* On the diagonal, the divided gap is P′·(D×E). The Rust classifier
+  encloses this function at both ends of a bracket around the shared
+  event and its derivative throughout the bracket, on one polynomial
+  piece per sheet. Opposite endpoint signs and a derivative excluding
+  zero give a unique simple root (`simpleContact`, assuming the
+  intermediate value and secant properties). A multiple root, a
+  parallel pair or an inconclusive enclosure gets no new cut.
+* The compact trim uses these two endpoints to reconstruct a cubic
+  B-spline, keeping the remainder of each matched trace and supplying
+  the new branch once. This also handles duplicate traces arriving
+  from opposite directions. The ordinary global arrangement and swept
+  membership test decide which parts survive. The original cuts and
+  unjoined strips remain available on refusal.
+
+The interval check is local to the stored quintics. The Newton solves
+away from the diagonal, matching the old traces, checking the spline
+between its interpolation points and deciding global visibility are
+numerical. There is no proof of exhaustive branch coverage.
