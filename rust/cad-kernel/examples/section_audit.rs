@@ -2,7 +2,7 @@
 //! runner's primary grid. Supply a source B-rep written by swept::dump.
 use cad_kernel::{
     swept::{
-        degree::{Envelope, Generator, Hit, SectionIndex, SectionReport},
+        degree::{Envelope, Generator, Hit, SearchBox, SectionIndex, SectionReport},
         dump,
     },
     Trajectory,
@@ -37,8 +37,8 @@ fn main() -> Result<(), String> {
     let full_grid = match mode.as_deref() {
         None => false,
         Some("grid") => true,
-        Some("tiles" | "regions") => false,
-        _ => return Err("expected regions, tiles, grid or no sampling mode".into()),
+        Some("tiles" | "regions" | "adaptive") => false,
+        _ => return Err("expected adaptive, regions, tiles, grid or no sampling mode".into()),
     };
     if count == 0 {
         return Err("expected a positive sample count".into());
@@ -57,8 +57,8 @@ fn main() -> Result<(), String> {
     let now = Instant::now();
     let index = env.section_index(bins)?;
     eprintln!("yaw {yaw} bins {bins} index {:?}", now.elapsed());
-    if matches!(mode.as_deref(), Some("tiles" | "regions")) {
-        return tiles(&env, &index, count, mode.as_deref() == Some("regions"));
+    if matches!(mode.as_deref(), Some("tiles" | "regions" | "adaptive")) {
+        return tiles(&env, &index, count, mode.as_deref().unwrap());
     }
     let mut sample = Vec::new();
     for axis in 0..3 {
@@ -152,8 +152,10 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
     rest.is_empty()
 }
 
-fn tiles(env: &Envelope, index: &SectionIndex, count: usize, regions: bool) -> Result<(), String> {
-    if regions {
+fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
+    if mode == "adaptive" {
+        println!("axis,tile,depth,nodes,tests,ms,stored,roots_per_line,open_per_line,complete,samples,isolated,pending,missing,extra,reference_tests,refine_tests,refine_ms,refine_open,refine_different");
+    } else if mode == "regions" {
         println!("axis,tile,width_mm,isolated,unresolved,tests,ms");
     } else {
         println!("axis,tile,events,roots,baseline_boxes,bundle_boxes,shared,open_single,open_batch,different_roots,different_hits,production_ms,single_ms,batch_ms,branches,covered,max_lines");
@@ -180,7 +182,11 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, regions: bool) -> R
                     o
                 })
                 .collect();
-            if regions {
+            if mode == "adaptive" {
+                adaptive(index, axis, tile, origins[36], d)?;
+                continue;
+            }
+            if mode == "regions" {
                 for width in [0., 1e-6, 1e-3, 1.] {
                     let mut lo = origins[36];
                     let mut hi = lo;
@@ -231,6 +237,110 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, regions: bool) -> R
             single.iter().map(|a|a.unresolved.len()).sum::<usize>(),batch.sections.iter().map(|a|a.unresolved.len()).sum::<usize>(),
             batch.branches.len(),batch.branches.iter().map(|b|b.origins.len()).sum::<usize>(),
             batch.branches.iter().map(|b|b.origins.len()).max().unwrap_or(0));
+        }
+    }
+    Ok(())
+}
+
+fn adaptive(
+    index: &SectionIndex,
+    axis: usize,
+    tile: usize,
+    center: [f64; 3],
+    dir: [f64; 3],
+) -> Result<(), String> {
+    let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
+    let (mut lo, mut hi) = (center, center);
+    for i in [j, k] {
+        lo[i] -= 0.5;
+        hi[i] += 0.5;
+    }
+    let mut checks = Vec::new();
+    for i in 0..16 {
+        let mut point = lo;
+        point[j] += ((i % 4) as f64 + 0.37) / 4.;
+        point[k] += ((i / 4) as f64 + 0.59) / 4.;
+        let q = index.isolate(point, dir, 100000)?;
+        if !q.unresolved.is_empty() {
+            return Err("reference section incomplete".into());
+        }
+        checks.push((point, q));
+    }
+    // Compute the same 4 by 4 cover from scratch for a cost baseline.
+    let start = Instant::now();
+    let mut tests = 0;
+    let mut roots = 0;
+    let mut open = 0;
+    for i in 0..16 {
+        let mut a = lo;
+        a[j] += (i % 4) as f64 * 0.25;
+        a[k] += (i / 4) as f64 * 0.25;
+        let mut b = a;
+        b[j] += 0.25;
+        b[k] += 0.25;
+        let report = index.isolate_region(a, b, dir, 100_000)?;
+        tests += report.tested;
+        roots += report.roots.len();
+        open += report.unresolved.len();
+    }
+    eprintln!(
+        "uniform axis {axis} tile {tile} tests {tests} roots {roots} open {open} ms {:.3}",
+        start.elapsed().as_secs_f64() * 1000.
+    );
+    for depth in [0, 4, 8, 12, 16] {
+        let start = Instant::now();
+        let tree = index.isolate_adaptive(lo, hi, dir, depth, 4_000_000)?;
+        let ms = start.elapsed().as_secs_f64() * 1000.;
+        let (mut stored, mut roots, mut open, mut complete) = (0, 0., 0., 0.);
+        for n in tree.nodes() {
+            stored += n.roots.len();
+            let area = (n.hi[j] - n.lo[j]) * (n.hi[k] - n.lo[k]);
+            roots += n.roots.len() as f64 * area;
+            open += n.unresolved.len() as f64 * area;
+            if n.split.is_none() && tree.at(n.lo).unwrap().unresolved.is_empty() {
+                complete += area;
+            }
+        }
+        let start = Instant::now();
+        let refined: Vec<_> = checks
+            .iter()
+            .map(|(point, _)| tree.refine_at(*point, 100_000).unwrap())
+            .collect();
+        let refine_ms = start.elapsed().as_secs_f64() * 1000.;
+        let reference_tests: usize = checks.iter().map(|(_, q)| q.tested).sum();
+        let refine_tests: usize = refined.iter().map(|q| q.tested).sum();
+        let refine_open: usize = refined.iter().map(|q| q.unresolved.len()).sum();
+        let refine_different = checks
+            .iter()
+            .zip(&refined)
+            .filter(|((_, q), r)| !compatible(q, r))
+            .count();
+        let (mut isolated, mut pending, mut missing, mut extra) = (0, 0, 0, 0);
+        for (point, q) in &checks {
+            let mut r = tree.at(*point).unwrap();
+            for root in &q.roots {
+                let same = |g: &SearchBox, b: [[f64; 2]; 3]| {
+                    g.generator == root.unique.generator
+                        && g.on_sheet == root.unique.on_sheet
+                        && (0..3)
+                            .all(|i| root.within[i][0] <= b[i][1] && b[i][0] <= root.within[i][1])
+                };
+                if let Some(i) = r.roots.iter().position(|a| same(&a.unique, a.within)) {
+                    isolated += 1;
+                    r.roots.swap_remove(i);
+                } else if r.unresolved.iter().any(|a| same(a, a.args)) {
+                    pending += 1;
+                } else {
+                    missing += 1;
+                }
+            }
+            extra += r.roots.len();
+        }
+        println!("{axis},{tile},{depth},{},{},{ms:.3},{stored},{roots:.4},{open:.4},{complete:.6},{},{isolated},{pending},{missing},{extra},{reference_tests},{refine_tests},{refine_ms:.3},{refine_open},{refine_different}",tree.nodes().len(),tree.tested(),checks.len());
+        if missing != 0 || extra != 0 || (refine_open == 0 && refine_different != 0) {
+            return Err(format!(
+                "adaptive cover disagrees with reference at axis {axis}, depth {depth}"
+            ));
         }
     }
     Ok(())

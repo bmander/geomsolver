@@ -3,6 +3,10 @@
 //! belong to the parameter box and are shared by every line in it.
 use super::*;
 
+#[path = "adaptive.rs"]
+mod adaptive;
+pub use adaptive::{RegionCover, RegionNode};
+
 /// One support branch over the entire convex hull of these origins.
 /// Only the indicated parameter box is covered. Other branches can
 /// start or end between the queried lines.
@@ -29,9 +33,19 @@ pub struct ParallelReport {
 struct Query {
     projection: Projection,
     line: Option<Line>,
+    adaptive: bool,
     report: SectionReport,
 }
 impl Query {
+    fn region(lo: V, hi: V, dir: V, deferred: &[SearchBox]) -> Result<Self, KernelError> {
+        line(lo, dir)?;
+        if (0..3).any(|i| !hi[i].is_finite() || hi[i] < lo[i]) {
+            return Err(KernelError::failed("invalid section region"));
+        }
+        let origin = std::array::from_fn(|i| Iv::new(lo[i], hi[i]));
+        Ok(Self::new(origin, dir, None, deferred))
+    }
+
     fn new(origin: I3, dir: V, line: Option<Line>, deferred: &[SearchBox]) -> Self {
         let k = (0..3)
             .max_by(|&a, &b| dir[a].abs().total_cmp(&dir[b].abs()))
@@ -43,6 +57,7 @@ impl Query {
                 k,
             },
             line,
+            adaptive: false,
             report: SectionReport {
                 unresolved: deferred.to_vec(),
                 ..Default::default()
@@ -102,12 +117,7 @@ impl SectionIndex<'_, '_> {
         dir: V,
         limit: usize,
     ) -> Result<SectionReport, KernelError> {
-        line(lo, dir)?;
-        if (0..3).any(|i| !hi[i].is_finite() || hi[i] < lo[i]) {
-            return Err(KernelError::failed("invalid section region"));
-        }
-        let origin = std::array::from_fn(|i| Iv::new(lo[i], hi[i]));
-        Ok(self.single(Query::new(origin, dir, None, &self.deferred), limit))
+        Ok(self.single(Query::region(lo, hi, dir, &self.deferred)?, limit))
     }
 
     fn single(&self, mut q: Query, limit: usize) -> SectionReport {
@@ -236,23 +246,45 @@ impl<'e, 't> Equations<'_, 'e, 't> {
             return false;
         }
         let map = isolate::image(m, r, fm, j).ok();
+        let mut split_origin = false;
         for i in members(mask) {
             let [a, b] = shifts[i];
-            let k = map
-                .as_ref()
-                .map(|(y, k)| std::array::from_fn(|l| k[l] + a.times(y[l][0]) + b.times(y[l][1])));
+            if queries[i].adaptive
+                && map
+                    .as_ref()
+                    .is_some_and(|(y, k)| !adaptive::feasible(x, [a, b], y, k))
+            {
+                continue;
+            }
+            let k = map.as_ref().map(|(y, k)| {
+                std::array::from_fn(|l| {
+                    let shift = a.times(y[l][0]) + b.times(y[l][1]);
+                    let image = k[l] + shift;
+                    // On a blocking row, bisect the origin region first
+                    // when the translation spans more than the remainder.
+                    // This is a scheduling decision, never an exclusion.
+                    if queries[i].adaptive
+                        && (image.lo() <= x[l][0] || image.hi() >= x[l][1])
+                        && shift.hi() - shift.lo() > k[l].hi() - k[l].lo()
+                    {
+                        split_origin = true;
+                    }
+                    image
+                })
+            });
             visit(i, &mut queries[i], k);
         }
         // If the patch spans less than the separation of two lines
         // in one projection row, no subbox can serve the whole region.
         // Retain such boxes for subdivision of the origin region.
-        queries[0].line.is_none()
-            && queries[0].projection.diagonals().iter().any(|delta| {
-                (0..2).any(|i| {
-                    let span = range[i] - range[i];
-                    span.hi() < delta[i].lo() || span.lo() > delta[i].hi()
+        split_origin
+            || queries[0].line.is_none()
+                && queries[0].projection.diagonals().iter().any(|delta| {
+                    (0..2).any(|i| {
+                        let span = range[i] - range[i];
+                        span.hi() < delta[i].lo() || span.lo() > delta[i].hi()
+                    })
                 })
-            })
     }
 
     fn search<const N: usize>(

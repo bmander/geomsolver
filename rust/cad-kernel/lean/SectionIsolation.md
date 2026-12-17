@@ -135,6 +135,60 @@ assumes the contraction bound. Rust uses strict interval inclusion and
 does not compute an explicit Lipschitz constant. Visibility, trim
 membership and crossing order can change along a continuous branch.
 
+## Adaptive origin regions
+
+Use `index.isolate_adaptive(lo, hi, direction, depth, limit)?` to build
+a tree for the closed box of origins. Depth counts binary splits. A
+square transverse to an axis gets at most 16 × 16 leaves at depth 8
+and 256 × 256 at depth 16. The work limit applies across the whole
+tree, including both sides of each split. The construction proceeds
+breadth first. A budget stop leaves candidates in the report.
+
+* `cover.nodes()` exposes incremental reports. Each isolated branch
+  belongs to the highest node that isolated it. Both children inherit
+  it, and only undecided parameter boxes pass to the next search.
+  Missing source enclosures remain at the root.
+* `cover.at(origin)` collects the path for one origin. Either closed
+  child covers the cut plane. Reading the upper child on equality avoids
+  counting a branch twice. The test count sums work along that path.
+* `cover.refine_at(origin, limit)` searches the remaining boxes for a
+  single origin. Its budget and test count refer to fresh work. It
+  retains inherited enclosures, so `within` may be wider than the result
+  of an independent line search. Both queries return `None` outside the
+  origin box. All returned roots still concern the untrimmed equations,
+  with no numerical hit classification. Check `unresolved` before use.
+
+On a blocking row of the Krawczyk image, a projected origin shift wider
+than the fixed remainder suggests splitting the origin box before
+further parameter cuts. Bisect the longest transverse displacement.
+These choices affect work and coverage at a finite budget. They cannot
+exclude a root.
+
+For pruning, write a row as x = e + a s + b t. The parameter x lies in
+its search interval and e in the common image at the anchor. When a is
+nonzero, intersect the allowed s with (x − e − b t) / a and analogously
+for t. Every row needs the same pair of displacements. An empty
+intersection excludes the box. Strict inclusion always uses the full
+original shift interval, since partial feasibility cannot establish a
+branch for the entire family.
+
+A parameter split can cut a smooth branch. Rejoin outstanding boxes
+inside one parent when it contributed no isolated root. At the top
+level this can span consecutive time bins of one source rectangle.
+An empty bin, a source break or an accepted branch ends the run. Split
+the candidate set at gaps in successive parameter coordinates before
+taking enclosing boxes. This keeps separated contacts apart. Enclosing
+boxes can add work but stay within the unsolved parent domains.
+
+In `Continuation.Discovery`, `Accounts.read_complete` and
+`OriginTree.read_finish` check coverage along a selected path and its
+point refinement, assuming each step retains the requisite roots.
+`closedSplit`, `translatedWidth`, `recoverDisplacement` and
+`rejoinSlabs` give the local split, width, inverse-row and interval
+identities. The assumptions on enclosures and uniform contraction
+still apply. An unresolved box can reflect a domain boundary, failed
+inclusion or exhaustion of work. It does not establish a topology change.
+
 ## Reproduction
 
 Run from the crate with a source B-rep in `swept::dump` format.
@@ -146,6 +200,7 @@ cargo run --release --example section_audit -- boat 32 80 96
 cargo run --release --example section_audit -- boat 128 80 96 grid
 cargo run --release --example section_audit -- boat 3 80 96 tiles
 cargo run --release --example section_audit -- boat 1 80 96 regions
+cargo run --release --example section_audit -- boat 1 80 96 adaptive
 ```
 
 The example uses the primary grid of the analytical Benchy runner, with
@@ -164,3 +219,15 @@ The hit check compares both interval searches with the sampled solver.
 The last three columns count common branches, their total memberships
 and the largest membership. The region audit varies the side length of
 a square transverse to each axis around a central grid line.
+
+The `adaptive` mode uses the same pivot times and 1 mm squares.
+The uniform baseline in stderr runs 16 independent quarter-millimetre
+squares. In the CSV, `tests` and `ms` cover construction at the specified
+depth. `stored` counts local inclusions. The two per-line columns integrate
+branch and pending-box counts over the square. `complete` is the area
+fraction with no pending boxes. At 16 fixed interior origins per square,
+the example compares with the independent interval search both before
+and after point refinement. A match requires generator identity, the
+same parameterization and overlapping enclosures in each coordinate.
+The sample fraction and the continuous area fraction answer different
+questions. Neither one establishes global trim closure.

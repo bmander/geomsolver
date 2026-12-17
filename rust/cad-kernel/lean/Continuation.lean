@@ -1064,6 +1064,103 @@ theorem parallelRoots {P : Type} (arch : Arch R) (complete : Complete R)
   have := contract _ _ hp hr
   grind
 
+-- At an origin node, solve some parameter boxes uniformly and pass
+-- only the pending part to both children. The readout takes one path
+-- even when the closed children overlap. Here X includes generator
+-- identity, so coincident points need not describe the same root.
+inductive OriginTree (P X : Type) where
+  | leaf (pending : P → X → Prop)
+  | keep (branch : P → X → Prop) (rest : OriginTree P X)
+  | fork (upper : P → Bool) (left right : OriginTree P X)
+
+def OriginTree.read {P X : Type} (p : P) (x : X) : OriginTree P X → Prop
+  | .leaf pending => pending p x
+  | .keep branch rest => branch p x ∨ rest.read p x
+  | .fork upper left right => if upper p then right.read p x else left.read p x
+
+inductive Accounts {P X : Type} :
+    (P → Prop) → (P → X → Prop) → OriginTree P X → Prop where
+  | stop {region roots pending} (retains : ∀ p, region p → ∀ x, roots p x → pending p x) :
+      Accounts region roots (.leaf pending)
+  | isolate {region roots branch pending rest}
+      (cover : ∀ p, region p → ∀ x, roots p x → branch p x ∨ pending p x)
+      (child : Accounts region pending rest) :
+      Accounts region roots (.keep branch rest)
+  | divide {region roots lower higher left right} (upper : P → Bool)
+      (low : ∀ p, region p → upper p = false → lower p)
+      (high : ∀ p, region p → upper p = true → higher p)
+      (a : Accounts lower roots left) (b : Accounts higher roots right) :
+      Accounts region roots (.fork upper left right)
+
+theorem Accounts.read_complete {P X : Type} {region roots} {tree : OriginTree P X}
+    (audit : Accounts region roots tree) (p : P) (x : X)
+    (inside : region p) (isRoot : roots p x) : tree.read p x := by
+  induction audit with
+  | stop retains => exact retains p inside x isRoot
+  | isolate cover _ ih =>
+    exact (cover p inside x isRoot).imp_right (ih inside)
+  | divide upper low high _ _ l r =>
+    simp only [OriginTree.read]
+    cases h : upper p with
+    | false => simpa using l (low p inside h) isRoot
+    | true => simpa using r (high p inside h) isRoot
+
+-- A point query keeps all the inherited branches and revisits
+-- only its pending boxes. The new predicate includes residual
+-- work at a budget stop, as in Accounts.stop.
+def OriginTree.finish {P X : Type} (f : (P → X → Prop) → P → X → Prop) :
+    OriginTree P X → OriginTree P X
+  | .leaf pending => .leaf (f pending)
+  | .keep branch rest => .keep branch (rest.finish f)
+  | .fork upper left right => .fork upper (left.finish f) (right.finish f)
+
+theorem OriginTree.read_finish {P X : Type} (tree : OriginTree P X)
+    (f : (P → X → Prop) → P → X → Prop) (p : P) (x : X)
+    (retains : ∀ pending, pending p x → f pending p x)
+    (covered : tree.read p x) : (tree.finish f).read p x := by
+  induction tree with
+  | leaf pending => exact retains pending covered
+  | keep branch rest ih =>
+    simp only [finish, read] at *
+    exact covered.imp_right ih
+  | fork upper left right ihl ihr =>
+    simp only [finish, read] at *
+    split at covered <;> simp_all
+
+omit [DecidableLE R] in
+theorem closedSplit (a m b x : R) (inParent : a ≤ x ∧ x ≤ b) :
+    (x < m → a ≤ x ∧ x ≤ m) ∧ (¬ x < m → m ≤ x ∧ x ≤ b) := by grind
+
+-- In one blocking row the image width is the sum of the fixed
+-- remainder and translated width. A midpoint split of the origin
+-- variable responsible for width d reduces the bound by d/2.
+omit [DecidableLE R] in
+theorem translatedWidth (l h u v a b : R) (d : 0 < v-u)
+    (half : 2*(b-a) = v-u) :
+    h+b-(l+a) < h+v-(l+u) := by grind
+
+-- Solve a blocking row backwards. Applying this identity to each
+-- displacement in turn preserves every feasible pair, even when
+-- a preceding row has already tightened the other displacement.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem recoverDisplacement (x e a b s t inv : R)
+    (row : x = e + a*s + b*t) (inverse : inv*a = 1) :
+    s = inv*(x-e-b*t) := by
+  have := congrArg (fun z => z*s) inverse
+  grind
+
+-- Joining two consecutive time slabs leaves the source rectangle
+-- unchanged. When every remaining root lies in the smaller hull,
+-- searching it is equivalent to searching both original slabs.
+omit [DecidableLE R] in
+theorem rejoinSlabs (a m b l h : R) (root : R → Prop)
+    (lo : a ≤ l) (hi : h ≤ b)
+    (retained : ∀ t, root t → ((a ≤ t ∧ t ≤ m) ∨ (m ≤ t ∧ t ≤ b)) →
+      l ≤ t ∧ t ≤ h) (t : R) :
+    (root t ∧ ((a ≤ t ∧ t ≤ m) ∨ (m ≤ t ∧ t ≤ b))) ↔
+    (root t ∧ l ≤ t ∧ t ≤ h) := by grind
+
 end LineSection
 
 end Discovery

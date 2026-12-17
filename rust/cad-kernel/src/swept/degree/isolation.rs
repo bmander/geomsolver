@@ -487,7 +487,7 @@ impl<'a> Envelope<'a> {
 
 #[path = "isolation/parallel.rs"]
 mod parallel;
-pub use parallel::{BundleRoot, ParallelReport};
+pub use parallel::{BundleRoot, ParallelReport, RegionCover, RegionNode};
 
 impl Equations<'_, '_, '_> {
     fn classify(&self, unique: SearchBox, within: Box3, line: Line) -> Option<Hit> {
