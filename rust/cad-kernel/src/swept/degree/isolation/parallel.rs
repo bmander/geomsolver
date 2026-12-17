@@ -10,8 +10,9 @@ pub use adaptive::{
     CapTransition, CapVertex, ContactWall, Crossing, DepthExchange, EventBox, ExchangeLink,
     PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder, RegionVisit, RunCut,
     RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue,
-    StripLink, StripSeam, ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport, WallAssembly,
-    WallGap, WallIssue, WallJoinIssue, WallLink, WallRim, WallTile,
+    StripLink, StripSeam, VertexEnd, VertexKind, VertexTransition, ViewCheck, ViewIssue, ViewLink,
+    ViewRegion, ViewReport, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink, WallRim,
+    WallTile,
 };
 
 /// One support branch over the entire convex hull of these origins.

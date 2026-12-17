@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — All 192 primary Benchy lines and 177 of 192 small squares have selections or resolved arrangements. The next step is ownership at moving source vertices. These local probes leave whole-model coverage and native construction open.
+**Current milestone** — All 192 primary Benchy lines and 191 of 192 small squares have selections or resolved arrangements. One face contact at 110° remains open. These local probes leave whole-model coverage and native construction open.
 
 ## What counts as done
 
@@ -23,8 +23,8 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | A | Input domains and tolerances | B-rep, trajectory and enclosure evaluators | Oriented, consistent trims, bounded charts and time slabs, certified outer extent, recorded source repairs and error budget |
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs), [regular recovery](SupportRecovery.lean) and [smooth edge knots](SmoothKnot.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
-| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
-| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) and [cap transitions](CapTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
+| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean), [zero-weight support](ActiveSupport.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
+| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs), [regular exchanges](DepthExchange.lean), [cap transitions](CapTransition.lean) and [moving vertices](VertexTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean), [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) and [periodic shell graph](../src/swept/degree/isolation/shells.rs) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | [Native periodic construction](SectionIsolation.md#native-geometry-from-closed-cycles), [error reductions](NativeSweep.lean), [vertex links](../src/swept/degree/links.rs) and kernel checks | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
@@ -871,7 +871,7 @@ support recovery took 1,055 extra interval tests across the selection
 probes, down from 1,883. View work grew from 5,113,433 to 5,472,704
 tests with the larger set of visible visits.
 
-**Next connection** — Nine of the 14 first pending support boxes
+**Endpoint audit** — Nine of the 14 first pending support boxes
 touch a physical edge endpoint. The corresponding original vertices
 have two incident edges (398), three (91, 101, 175, 220, 255, 274,
 427) or five (325). None is one of the four known source pinches.
@@ -884,3 +884,50 @@ separate. The other witnesses are two knot supports on faces 100
 and 103, two face supports on 105, one traced edge (62), and the
 flow at a crease of face 42. Each witness is the first reported
 obstacle in its square. Further obligations can appear behind it.
+
+## C–G · Active support and moving vertex ownership
+
+[Material filtering](SectionIsolation.md#material-selection-with-unisolated-supports)
+preserves raw unknowns while proving a complete list of weighted
+visits in more regions. [Vertex transitions](SectionIsolation.md#projected-vertex-transitions)
+use incident edge identities, a graph over a free origin coordinate
+and a strict slot in the full stack. These reductions apply to the
+sectional arrangement. They do not yet generate a global face graph.
+
+| Yaw | Regular lines | Regular squares | Depth arrangements | Vertex switches | Vertex pairs | Resolved squares |
+|---|---:|---:|---:|---:|---:|---:|
+| 70° | 48 | 46 | 0 | 1 | 1 | 48/48 |
+| 80° | 48 | 46 | 0 | 1 | 1 | 48/48 |
+| 90° | 48 | 43 | 2 | 3 | 0 | 48/48 |
+| 110° | 48 | 44 | 2 | 1 | 0 | 47/48 |
+
+All 371 regular stacks matched the separate point search at the
+centres, including 12,310 signed visits and 742 visible ones.
+The twelve arranged squares are counted separately. The primary
+`support` counter includes the eight vertex events. Three buried
+exchanges and one depth split make up the other four arrangements.
+The regular line and square counts exclude all twelve.
+
+The nine endpoint witnesses now have the following explanations on
+the original source. Six vertices switch one buried crossing (91,
+101, 175, 255, 274 and 427). The two branches at vertices 220 and
+325 have counts 2 → 3 → 2 on one side and constant count 2 on the
+other. The ellipse at 220 also has a separate interior visit, so
+its endpoint fragment must keep a different preimage. Both pending
+supports at vertex 398 have zero weight. The largest reported
+endpoint discrepancy bound for the eight events was below
+3 × 10⁻¹² mm. Their shared identity depends on source incidence.
+
+Other regular selections came from inactive knot and trace boxes,
+the second-order spline extension, and subdividing the free
+parameter and time for each side of a crease. Each sign test
+requires unanimous strict sign, with the same parent polynomial
+used for all children.
+
+General fixtures include a translating block, a straight edge split
+at an artificial vertex, and a diamond prism whose tip creates a
+pair of visible crossings. Both ray senses are checked. The block
+test connects two event regions and then deliberately changes
+their vertex identity to require that the link be refused.
+The new public `RegionOrder::Vertex` case requires downstream
+exhaustive matches to handle this kind of event.

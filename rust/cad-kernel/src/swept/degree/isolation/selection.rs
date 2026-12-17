@@ -4,6 +4,10 @@
 use super::*;
 use crate::topo::Pcurve;
 
+#[path = "vertex.rs"]
+mod vertex;
+pub use vertex::{VertexEnd, VertexKind, VertexTransition};
+
 #[path = "span_flow.rs"]
 mod span_flow;
 
@@ -39,6 +43,7 @@ pub enum RegionOrder {
     Regular(Vec<RegionVisit>),
     Exchange(Box<DepthExchange>),
     Transition(Box<CapTransition>),
+    Vertex(Box<VertexTransition>),
 }
 
 /// A visit retained in the signed stack, including buried crossings.
@@ -280,10 +285,17 @@ impl Equations<'_, '_, '_> {
     }
 
     fn visit(&self, mut root: RootBox) -> Result<Option<Candidate>, SelectionIssue> {
+        self.restrict(&mut root);
+        Ok(self
+            .crossing(root.within)?
+            .map(|(enter, depth)| Candidate { root, enter, depth }))
+    }
+
+    // Conditional on a root anywhere in x. Only Ok(None) proves
+    // inactivity, independently of the number or existence of roots.
+    fn crossing(&self, x: Box3) -> Result<Option<(bool, Span)>, SelectionIssue> {
         use SelectionIssue::*;
         let g = self.cell.generator;
-        self.restrict(&mut root);
-        let x = root.within;
         let src = source(self.index.env, g, x).ok_or(Enclosure(g))?;
         let m = Pose::from(
             self.index
@@ -380,11 +392,28 @@ impl Equations<'_, '_, '_> {
                     return Err(SourceTrim(g));
                 };
                 let c = f64::from_bits(bits);
-                let [l, r] =
-                    knot_sides(net, k, c, root.unique.args[0], x[0]).ok_or(Enclosure(g))?;
-                let sign = |n| positive(dot3(matrix(m.r, n), vel)).ok_or(Flow(g));
-                let left = sign(l)?;
-                if left == sign(r)? {
+                let chart = self.cell.args[0];
+                let sides = knot_sides(net, k, c, chart, x[0]).ok_or(Enclosure(g))?;
+                // Subdivide the free parameter and time without
+                // changing the one-sided parent polynomial.
+                let sign = |side: usize| {
+                    positive(dot3(matrix(m.r, sides[side]), vel))
+                        .or_else(|| {
+                            span_flow::product_sign(
+                                [x[0], x[2]],
+                                |[u, t]| {
+                                    let normal = knot_sides(net, k, c, chart, u)?[side];
+                                    let p = source(self.index.env, g, [u, x[1], t])?;
+                                    let sub = Pose::from(self.index.path.motion_jet(iv(t).0?)?);
+                                    Some(dot3(matrix(sub.r, normal), sub.velocity(p.at)))
+                                },
+                                256,
+                            )
+                        })
+                        .ok_or(Flow(g))
+                };
+                let left = sign(0)?;
+                if left == sign(1)? {
                     return Ok(None);
                 }
                 let mut uv = [iv(x[0]); 2];
@@ -401,11 +430,7 @@ impl Equations<'_, '_, '_> {
         };
         let depth = dot3(d, m.point(src.at));
         depth.0.ok_or(Enclosure(g))?;
-        Ok(Some(Candidate {
-            root,
-            depth: [depth.lo(), depth.hi()],
-            enter,
-        }))
+        Ok(Some((enter, [depth.lo(), depth.hi()])))
     }
 }
 
@@ -451,24 +476,32 @@ fn select(
     }
 }
 
+fn advance(
+    count: &mut usize,
+    Candidate { root, depth, enter }: Candidate,
+) -> Result<RegionVisit, SelectionIssue> {
+    let before = *count;
+    let after = if enter {
+        before + 1
+    } else {
+        before
+            .checked_sub(1)
+            .ok_or(SelectionIssue::NegativeCoverage(root.unique.generator))?
+    };
+    *count = after;
+    Ok(RegionVisit {
+        root,
+        depth,
+        before,
+        after,
+    })
+}
+
 fn scan(stack: Vec<Candidate>) -> Result<Vec<RegionVisit>, SelectionIssue> {
     let mut before = 0usize;
     let mut visits = Vec::with_capacity(stack.len());
-    for Candidate { root, depth, enter } in stack {
-        let after = if enter {
-            before + 1
-        } else {
-            before
-                .checked_sub(1)
-                .ok_or(SelectionIssue::NegativeCoverage(root.unique.generator))?
-        };
-        visits.push(RegionVisit {
-            root,
-            depth,
-            before,
-            after,
-        });
-        before = after;
+    for v in stack {
+        visits.push(advance(&mut before, v)?);
     }
     if before != 0 {
         return Err(SelectionIssue::Unbalanced(before));
@@ -477,7 +510,34 @@ fn scan(stack: Vec<Candidate>) -> Result<Vec<RegionVisit>, SelectionIssue> {
 }
 
 impl RegionCover<'_, '_, '_> {
+    // A support need not be isolated to prove its weight vanishes.
+    // Retain the original boxes for raw root queries. Never discharge
+    // permanent deferrals or inspect unbounded pending trees here.
+    // See lean/ActiveSupport.lean.
+    fn first_active(&self, node: &RegionNode) -> Option<SearchBox> {
+        let first = *node.unresolved.first()?;
+        if !self.index.deferred.is_empty() || node.unresolved.len() > 64 {
+            return Some(first);
+        }
+        let Ok(query) = Query::region(node.lo, node.hi, self.dir, &[]) else {
+            return Some(first);
+        };
+        let poses = Default::default();
+        node.unresolved.iter().copied().find(|&cell| {
+            let eq = Equations {
+                index: self.index,
+                line: &query.projection,
+                cell,
+                shared: true,
+                poses: &poses,
+            };
+            !matches!(eq.crossing(cell.args), Ok(None))
+        })
+    }
+
     /// Select over every leaf, retaining all ancestors' support roots.
+    /// An unresolved support is harmless only if the entire remaining
+    /// box is proved inactive. Raw support queries keep those boxes.
     /// When depth ranges overlap, split the origin box up to `depth`
     /// extra levels within a shared `splits` budget. Never split a cell
     /// with incomplete support. The output includes all pending regions.
@@ -489,13 +549,15 @@ impl RegionCover<'_, '_, '_> {
                 hi: r.hi,
                 visits: r.order.map(|o| match o {
                     RegionOrder::Regular(v) => v,
-                    RegionOrder::Exchange(_) | RegionOrder::Transition(_) => unreachable!(),
+                    RegionOrder::Exchange(_)
+                    | RegionOrder::Transition(_)
+                    | RegionOrder::Vertex(_) => unreachable!(),
                 }),
             })
             .collect()
     }
 
-    /// Also isolate a single regular depth exchange or a transition
+    /// Also isolate a single vertex event, regular exchange or transition
     /// between one cap and one contact branch. Match endpoints across
     /// neighboring cells when their common identity is established.
     /// Other depth failures retain the ordinary subdivision budget.
@@ -503,6 +565,7 @@ impl RegionCover<'_, '_, '_> {
         let mut regions = self.arrange(depth, splits, true);
         depth::connect(self.index, self.dir, &mut regions);
         cap::connect(self.index, self.dir, &mut regions);
+        vertex::connect(self.index, &mut regions);
         regions
     }
 
@@ -512,7 +575,7 @@ impl RegionCover<'_, '_, '_> {
         let mut stack = vec![(0, 0, None)];
         while let Some((id, keep, pending)) = stack.pop() {
             let node = &self.nodes[id];
-            let pending = pending.or_else(|| node.unresolved.first().copied());
+            let pending = pending.or_else(|| self.first_active(node));
             roots.truncate(keep);
             roots.extend_from_slice(&node.roots);
             if let Some((_, left)) = node.split {
@@ -525,6 +588,10 @@ impl RegionCover<'_, '_, '_> {
                         Some(b) if exchanges && !node.unresolved.is_empty() => {
                             cap::resolve(self.index, node, self.dir, &roots)
                                 .map(|c| RegionOrder::Transition(Box::new(c)))
+                                .or_else(|| {
+                                    vertex::resolve(self.index, node, self.dir, &roots)
+                                        .map(|c| RegionOrder::Vertex(Box::new(c)))
+                                })
                                 .ok_or(SelectionIssue::Support(b))
                         }
                         Some(b) => Err(SelectionIssue::Support(b)),
@@ -1012,6 +1079,60 @@ mod tests {
                     assert!(v.depth[0] <= expected && expected <= v.depth[1]);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn zero_weight_needs_no_root_count_but_a_live_box_does() {
+        let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+        let path = Trajectory::bezier_tumble(
+            [0.; 3],
+            [0., 1., 2., 3.].map(|v| [v, 0.6 * v, 0.4 * v]),
+            [0.; 3],
+        )
+        .unwrap();
+        let env = Envelope::new(&tool, &path, [0., 1.], 3).unwrap();
+        let index = env.section_index(7).unwrap();
+        let lo = [1.33, 0., 0.49];
+        let mut cover = index
+            .isolate_adaptive(lo, [1.3301, 0., 0.4901], [0., 1., 0.], 0, 50000)
+            .unwrap();
+        cover.recover_support(2000);
+        assert!(cover.nodes[0].unresolved.is_empty());
+        let visits = cover.select_regions(0, 0).remove(0).visits.unwrap();
+        let live = |g| visits.iter().any(|v| v.root.unique.generator == g);
+        assert_eq!(visits.len(), 2);
+        // Replace a proved root by its search box alone. First
+        // remove one whose incident faces have equal flow.
+        for active in [false, true] {
+            let node = &mut cover.nodes[0];
+            let i = node
+                .roots
+                .iter()
+                .position(|r| {
+                    matches!(r.unique.generator, Edge(_)) && live(r.unique.generator) == active
+                })
+                .unwrap();
+            let r = node.roots.remove(i);
+            node.unresolved.push(r.unique);
+            let result = cover.select_regions(0, 0).remove(0).visits;
+            if active {
+                assert!(
+                    matches!(result,Err(SelectionIssue::Support(b)) if b.generator==r.unique.generator)
+                );
+            } else {
+                let after = result.unwrap();
+                assert_eq!(after.len(), 2);
+                assert!(after
+                    .iter()
+                    .zip(&visits)
+                    .all(|(x, y)| x.root.unique.generator == y.root.unique.generator
+                        && x.depth == y.depth));
+            }
+            assert_eq!(
+                cover.at(lo).unwrap().unresolved.len(),
+                1 + usize::from(active)
+            );
         }
     }
 

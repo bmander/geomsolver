@@ -14,7 +14,8 @@ mod selection;
 pub use selection::{
     ArrangedRegion, CapArc, CapCycle, CapCycleIssue, CapTransition, CapVertex, ContactWall,
     DepthExchange, ExchangeLink, PeriodicSplit, RegionOrder, RegionVisit, SelectedRegion,
-    SelectionIssue, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink, WallRim, WallTile,
+    SelectionIssue, VertexEnd, VertexKind, VertexTransition, WallAssembly, WallGap, WallIssue,
+    WallJoinIssue, WallLink, WallRim, WallTile,
 };
 
 #[path = "continuation.rs"]

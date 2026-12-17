@@ -1,6 +1,7 @@
 //! Complete regular branches split by artificial parameter cuts.
 //! See lean/SupportRecovery.lean. All changes to a generator's cover
-//! are committed together, only after every pending box is accounted for.
+//! are committed together, except certified components strictly
+//! separated from the remaining endpoint boxes.
 use super::*;
 
 fn contains(outer: Box3, inner: Box3) -> bool {
@@ -131,6 +132,85 @@ impl Recovery<'_> {
     }
 }
 
+// An edge may return to a line far from its vertex while a
+// different visit is born at the endpoint. Group touching intervals
+// before separating the interior from both endpoint components.
+fn interior(pending: &[SearchBox], g: Generator, span: Span) -> Option<Span> {
+    let mut intervals = vec![];
+    for c in pending.iter().filter(|c| c.generator == g) {
+        if c.on_sheet || intervals.len() >= 256 {
+            return None;
+        }
+        intervals.push(c.args[0]);
+    }
+    intervals.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    intervals.dedup_by(|b, a| {
+        if b[0] > a[1] {
+            return false;
+        }
+        a[1] = a[1].max(b[1]);
+        true
+    });
+    let left = usize::from(intervals.first()?[0] == span[0]);
+    let right = intervals.len() - usize::from(intervals.last()?[1] == span[1]);
+    if left >= right || (left == 0 && right == intervals.len()) {
+        return None;
+    }
+    Some([intervals[left][0], intervals[right - 1][1]])
+}
+
+// A moving face differentiates S_u x S_v in its third equation.
+// Expand each tensor coordinate only through knots where all
+// second partials agree. A cap needs just the first partials.
+// The original rectangles remain intact for events and cap links.
+fn extend(knots: &[f64], p: usize, order: usize, limits: Span, [mut a, mut b]: Span) -> Span {
+    let mut first = knots.partition_point(|&x| x < a);
+    while limits[0] < a && first > 0 {
+        let end = knots.partition_point(|&x| x <= a);
+        if first == end || end - first + order > p {
+            break;
+        }
+        a = knots[first - 1].max(limits[0]);
+        first = knots.partition_point(|&x| x < a);
+    }
+    let mut end = knots.partition_point(|&x| x <= b);
+    while b < limits[1] && end < knots.len() {
+        let first = knots.partition_point(|&x| x < b);
+        if first == end || end - first + order > p {
+            break;
+        }
+        b = knots[end].min(limits[1]);
+        end = knots.partition_point(|&x| x <= b);
+    }
+    [a, b]
+}
+
+fn chart(index: &SectionIndex, g: Generator, mut d: Box3) -> Box3 {
+    let (i, order) = match g {
+        Face(i) => (i, 2),
+        Start(i) | End(i) => (i, 1),
+        _ => return d,
+    };
+    let Surface::BSpline(_, n) = &index.env.tool.faces()[i].surface else {
+        return d;
+    };
+    let trim = &index.env.domains[i];
+    for (k, (knots, p)) in [(&n.uknots, n.du), (&n.vknots, n.dv)]
+        .into_iter()
+        .enumerate()
+    {
+        let [a, b] = n.domain()[k];
+        d[k] = extend(
+            knots,
+            p,
+            order,
+            [a.max(trim.lo[k]), b.min(trim.hi[k])],
+            d[k],
+        );
+    }
+    d
+}
+
 impl RegionCover<'_, '_, '_> {
     /// Revisit incomplete leaves using at most `limit` additional
     /// interval tests across this cover. A recovered root may straddle
@@ -188,18 +268,24 @@ impl RegionCover<'_, '_, '_> {
                     tested: &mut tested,
                     limit: stop,
                 };
-                let complete = node
-                    .unresolved
-                    .iter()
-                    .filter(|c| c.generator == g)
-                    .all(|&cell| {
-                        let mut charts = domains.iter().filter(|&&b| contains(b, cell.args));
-                        let Some(&domain) = charts.next() else {
+                let mut core = None;
+                loop {
+                    let remove = |c: &SearchBox| {
+                        c.generator == g
+                            && core
+                                .is_none_or(|[a, b]: Span| a <= c.args[0][0] && c.args[0][1] <= b)
+                    };
+                    let complete = node.unresolved.iter().filter(|c| remove(c)).all(|&cell| {
+                        let mut charts = domains
+                            .iter()
+                            .filter(|&&b| contains(b, cell.args))
+                            .map(|&d| chart(self.index, g, d));
+                        let Some(domain) = charts.next() else {
                             return false;
                         };
                         // A singleton exactly at a knot cannot choose a
                         // one-sided continuation by search order.
-                        if charts.next().is_some() {
+                        if charts.any(|d| d != domain) {
                             return false;
                         }
                         let sys = Equations {
@@ -215,9 +301,36 @@ impl RegionCover<'_, '_, '_> {
                             attempt.complete::<2>(&sys, domain)
                         }
                     });
-                if complete {
-                    node.roots.extend_from_slice(&attempt.known[n..]);
-                    node.unresolved.retain(|c| c.generator != g);
+                    if complete {
+                        let new = &attempt.known[n..];
+                        // A grown inclusion box can cross the partition.
+                        // Require its *root bound* to miss every retained
+                        // fragment, even if the original seeds were apart.
+                        if core.is_none()
+                            || node
+                                .unresolved
+                                .iter()
+                                .filter(|b| b.generator == g && !remove(b))
+                                .all(|b| new.iter().all(|r| apart(r.within, b.args)))
+                        {
+                            node.roots.extend_from_slice(new);
+                            node.unresolved.retain(|c| !remove(c));
+                        }
+                        break;
+                    }
+                    let Edge(i) = g else { break };
+                    if core.is_some() || *attempt.tested >= stop {
+                        break;
+                    }
+                    core = interior(
+                        &node.unresolved,
+                        g,
+                        self.index.env.tool[self.index.env.edges[i]].t,
+                    );
+                    if core.is_none() {
+                        break;
+                    }
+                    attempt.known.truncate(n);
                 }
             }
             node.tested += tested - start;
@@ -239,6 +352,39 @@ mod tests {
             [0.; 3],
         )
         .unwrap()
+    }
+
+    #[test]
+    fn contact_needs_one_more_derivative_than_a_cap() {
+        let k = [0., 0., 0., 0., 0.25, 0.5, 0.5, 0.75, 1., 1., 1., 1.];
+        let limits = [0.1, 0.9];
+        assert_eq!(extend(&k, 3, 2, limits, [0.1, 0.25]), [0.1, 0.5]);
+        assert_eq!(extend(&k, 3, 2, limits, [0.75, 0.9]), [0.5, 0.9]);
+        assert_eq!(extend(&k, 3, 1, limits, [0.25, 0.5]), limits);
+        assert_eq!(extend(&k, 3, 1, limits, [0.5, 0.75]), limits);
+    }
+
+    #[test]
+    fn interior_returns_are_separated_from_both_endpoint_chains() {
+        let group = |a, b| SearchBox {
+            generator: Edge(3),
+            on_sheet: false,
+            args: [[a, b], [0.; 2], [0., 1.]],
+        };
+        let mut pending = [
+            group(6., 7.),
+            group(2., 3.),
+            group(5., 5.5),
+            group(0., 2.),
+            group(4., 5.),
+            group(6.5, 8.),
+        ];
+        let find = |p: &[SearchBox]| interior(p, Edge(3), [0., 8.]);
+        assert_eq!(find(&pending), Some([4., 5.5]));
+        pending.reverse();
+        assert_eq!(find(&pending), Some([4., 5.5]));
+        pending[1] = group(3., 5.);
+        assert_eq!(find(&pending), None);
     }
 
     #[test]

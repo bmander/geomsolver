@@ -54,4 +54,15 @@ theorem complete {I : Type} (branches : I → Branch root)
   · rintro ⟨i,eq,_⟩
     rw [eq]
     exact (branches i).existsAt o
+-- A component may be committed separately if each added branch
+-- misses all remaining boxes by its new bound. Separation of the
+-- initial seeds alone is insufficient after recentering.
+theorem detached {I : Type} (new : I → Branch root) (pending : X → Prop)
+    (apart : ∀ i x, (new i).bound x → ¬ pending x)
+    (o : O) (x : X) (left : pending x) :
+    ∀ i, x ≠ (new i).point o := by
+  intro i h
+  rw [h] at left
+  exact apart i _ ((new i).encloses o) left
+
 end SupportRecovery

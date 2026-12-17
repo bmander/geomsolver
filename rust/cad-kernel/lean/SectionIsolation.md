@@ -1695,3 +1695,106 @@ intersection edge uses a different system. Neither inherits this
 reduction. The moving-block regression keeps the geometry and the
 origin rectangle fixed while changing a quadratic knot from simple
 to double. A double knot defers even if the poles happen to align.
+
+## Material selection with unisolated supports
+
+[ActiveSupport.lean](ActiveSupport.lean) separates the obligation to
+enumerate **all roots** from the one to account for **all nonzero
+crossings**. A raw result retains its pending boxes. The material
+query may discharge an entire box if the conditional crossing test
+returns no contribution everywhere inside it. Examples include both
+incident faces advancing, a knot with equal one-sided flow signs,
+and an untrimmed support wholly outside its face. The test must
+use the full enclosure, including endpoints. It assumes neither
+existence nor uniqueness of a root. A failed evaluation or unknown
+sign leaves the support open. At most 64 pending boxes per leaf
+are considered for this reduction. Permanent enclosure failures are
+retained.
+
+An interior visit can occur on the same edge as an endpoint event.
+After ordinary recovery fails, group touching closed parameter
+intervals, including chains. Retry the interior components together
+within the original interval budget. New root bounds must be
+disjoint from **all** retained endpoint fragments. Otherwise keep
+the original cover. See `detached` in [SupportRecovery.lean](SupportRecovery.lean).
+
+Face contact recovery now allows smooth tensor knots of multiplicity
+m satisfying m + 2 ≤ p in their own coordinate. Cap recovery needs
+m + 1 ≤ p. [SmoothKnot.lean](SmoothKnot.lean) proves agreement for
+the second difference basis, and the projected speed-rate expression
+under matching jets. The extension is clipped to the face rectangle
+and spline domain. The original support search, event limits and
+domains used by other algorithms retain their cuts.
+
+## Projected vertex transitions
+
+[VertexTransition.lean](VertexTransition.lean) formalizes cancellation
+around one cyclic vertex link, the derivatives on a fixed-coordinate
+fiber, monotone existence and uniqueness given intermediate values,
+order on the two-visit side and shared time at an adjacent wall.
+The [Rust implementation](../src/swept/degree/isolation/vertex.rs)
+handles a single event on a rectangle of axis-parallel rays.
+
+For a point P(u,t) on a moving incident edge, use transverse and
+free coordinates X and H in the origin plane and ray depth Z.
+Solve H(u,t) = h uniformly by interval Newton, requiring Hₜ to
+have strict sign. The same solve on the vertex path gives the graph
+X = g(h). Enclose its intersections with opposite or adjacent
+rectangle walls. A transverse wall cut requires strict monotonicity.
+If the graph can leave the rectangle between two interior ends
+without a monotonicity proof, defer the event.
+
+At fixed h the derivatives are
+
+    dX/du = Xᵤ − Xₜ Hᵤ / Hₜ
+    dZ/du = Zᵤ − Zₜ Hᵤ / Hₜ
+
+Enlarge each active edge interval inward from the shared endpoint.
+Require the tube to cover all its pending fragments, avoid every
+independent root bound of that edge, have a strict transverse rate
+and reach beyond the entire origin band at its far end. A strict
+rate identifies the occupied side of g, even at clipped corners.
+The active edges must belong to one unpinched vertex link. Check
+the other incident labels on the seam and all remaining pending
+supports for zero weight. Neighboring vertices on one ray can
+have different fans. No distance search chooses the mate.
+
+* **Switch** — opposite occupied sides, equal crossing signs. Insert
+  a single crossing, including at the common endpoint.
+* **Pair** — same occupied side, opposite signs. At the shared
+  endpoint both depths agree. Disjoint enclosures of dZ/dX give
+  depth order right up to that endpoint, reversing the comparison
+  on the lower side. Retain the intervening count. The tied group
+  has zero total jump. The other side has no visit from this pair.
+
+The combined depth band must occupy one strict slot among the
+remaining ordered crossings. Verify nonnegative coverage and
+return to zero. Opposite walls can link only at the same source
+vertex, with matching generators and counts and one possible
+crossing time by strict wall velocity throughout the time hull.
+Ambiguous or nonreciprocal mates remain unlinked.
+
+This reduction assumes exact source incidence. `endpoint_gap`
+records an interval upper bound on the active source edge endpoints'
+deviations from their common vertex. A discrepancy above the
+source contract prevents acceptance. A small discrepancy alone
+proves neither exact equality nor a bound on the final solid.
+The test is conditional for imported toleranced sources. No
+vertex was moved. More than two active ends, multiple fans, a
+vanishing rate or an unresolved order still require another chart
+or a different event proof.
+
+For the far-end test, a uniform lower bound on the transverse
+displacement sometimes suffices. When its derivative varies rapidly,
+evaluate the lifted far point directly. Strict sign of Xₜ/Hₜ on the
+tube places the required extremum on one free wall (`farWall`).
+Otherwise bound the full free interval. This refinement only replaces
+the far-end inequality. The transverse rate still has to exclude zero
+on the entire tube.
+
+The selection example records `vertex_transitions` in addition to
+`cap_transitions`. Both are subsets of the primary `support` count.
+For each accepted vertex the log gives the vertex, generator pair,
+vertex event kind, enclosed wall intersections, surrounding counts and
+source endpoint discrepancy. A pair records the count between its
+visits. The separate view audit currently checks regular regions only.

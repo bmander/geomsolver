@@ -181,7 +181,7 @@ pub(super) fn affine_flow(
     product_sign([span, time], speed, 256)
 }
 
-fn product_sign(
+pub(super) fn product_sign(
     domain: [Span; 2],
     bound: impl Fn([Span; 2]) -> Option<Iv>,
     mut budget: usize,

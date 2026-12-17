@@ -90,4 +90,27 @@ theorem firstJet (w : Nat → Int → R) (m p : Nat) (h : Repeated w m)
     (value (basis w m p), rate (basis w m (p-1))) := by
   rw [agree w m h p (by omega), agree w m h (p-1) (by omega)]
 
+-- The face contact equation also differentiates its normal.
+-- Agreement of basis values down to degree p-2 supplies the
+-- second differences, independently in each tensor direction.
+theorem secondJet (w : Nat → Int → R) (m p : Nat) (h : Repeated w m)
+    (smooth : m + 2 ≤ p) (value rate accel : (Int → R) → R) :
+    (value (basis w 0 p), rate (basis w 0 (p-1)), accel (basis w 0 (p-2))) =
+    (value (basis w m p), rate (basis w m (p-1)), accel (basis w m (p-2))) := by
+  rw [agree w m h p (by omega), agree w m h (p-1) (by omega),
+      agree w m h (p-2) (by omega)]
+
+-- With matching position and derivatives through second order,
+-- every projected equation and Jacobian entry agrees. In particular
+-- each derivative of the normal speed has this bilinear form.
+def speedRate {K : Type} [CommRing K]
+    (a b da db v dv : K) := (da*b+a*db)*v + a*b*dv
+theorem contact {K : Type} [CommRing K]
+    (a b da db v dv c d dc dd : K)
+    (same : (a,b,da,db) = (c,d,dc,dd)) :
+    speedRate a b da db v dv = speedRate c d dc dd v dv := by
+  simp only [Prod.mk.injEq] at same
+  rcases same with ⟨rfl,rfl,rfl,rfl⟩
+  rfl
+
 end SmoothKnot

@@ -38,8 +38,9 @@ pub use isolation::{
     PeriodicBoundary, PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder,
     RegionVisit, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas, SectionIndex, SectionReport,
     SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue, ShellGraph, StripLink,
-    StripSeam, TranslationCover, ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport,
-    WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink, WallRim, WallTile,
+    StripSeam, TranslationCover, VertexEnd, VertexKind, VertexTransition, ViewCheck, ViewIssue,
+    ViewLink, ViewRegion, ViewReport, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink,
+    WallRim, WallTile,
 };
 #[path = "degree/join.rs"]
 mod join;

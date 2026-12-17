@@ -221,7 +221,7 @@ fn tiles(
     if mode == "views" {
         println!("axis,tile,width_mm,target_axis,source_pending,exposed,matched,reversed,tangent,target_support,target_trim,target_flow,target_depth,target_other,ambiguous,missing,counts,budget,tests,ms");
     } else if mode == "selection" {
-        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different,exchanges,exposed_exchanges,pending_before_recovery,recovery_tests,cap_transitions");
+        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different,exchanges,exposed_exchanges,pending_before_recovery,recovery_tests,cap_transitions,vertex_transitions");
     } else if mode == "atlas" {
         println!("axis,tile,build_ms,atlas_ms,strips,scan_links,cross_links,parameter_links,reference,definite,row_matches,row_empty,row_regular,row_fold,row_unknown,row_corner,row_tangent,empty,regular,fold,unknown,corner,tangent,components,charted");
     } else if mode == "events" {
@@ -480,6 +480,7 @@ fn selection(
         let (mut visits, mut visible) = (0, 0);
         let (mut pending, mut recovery) = (0, 0);
         let mut transitions = 0;
+        let mut vertices = 0;
         let (mut exchanges, mut exposed) = (0, 0);
         let (mut matched, mut open, mut different) = (0, 0, 0);
         for (i, &(p, ref reference)) in references.iter().enumerate() {
@@ -515,9 +516,12 @@ fn selection(
                     Err(Support(_)) => {
                         // Preserve the regular-only counters. A transition
                         // discharges a pending time limit in arrangement.
-                        if let Ok(RegionOrder::Transition(c)) =
-                            &cover.arrange_regions(0, 0)[0].order
-                        {
+                        let arrangement = cover.arrange_regions(0, 0);
+                        if let Ok(RegionOrder::Vertex(c)) = &arrangement[0].order {
+                            vertices += 1;
+                            eprintln!("vertex axis {axis} tile {tile} sample {i} width {width} {:?} {:?} {:?} at {:?} counts {} {} gap {}",c.vertex,c.kind,c.parts.map(|b|b.generator),c.ends,c.before,c.after,c.endpoint_gap);
+                        }
+                        if let Ok(RegionOrder::Transition(c)) = &arrangement[0].order {
                             transitions += 1;
                             eprintln!("transition axis {axis} tile {tile} sample {i} width {width} cap {:?} transverse {} span {:?} ends {:?} exposed {}",c.cap.unique.generator,c.axis,c.span,c.ends,c.exposed());
                         }
@@ -567,7 +571,7 @@ fn selection(
                             for piece in cover.arrange_regions(8, 255) {
                                 let bin = match piece.order {
                                     Ok(RegionOrder::Regular(_)) => 0,
-                                    Ok(RegionOrder::Transition(_)) => 4,
+                                    Ok(RegionOrder::Transition(_) | RegionOrder::Vertex(_)) => 4,
                                     Ok(RegionOrder::Exchange(c)) => 1 + usize::from(c.exposed()),
                                     Err(_) => 3,
                                 };
@@ -586,7 +590,7 @@ fn selection(
         }
         let ms = start.elapsed().as_secs_f64() * 1000.;
         let stats = counts.map(|v| v.to_string()).join(",");
-        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3},{matched},{open},{different},{exchanges},{exposed},{pending},{recovery},{transitions}");
+        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3},{matched},{open},{different},{exchanges},{exposed},{pending},{recovery},{transitions},{vertices}");
     }
     Ok(())
 }
