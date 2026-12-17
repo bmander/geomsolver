@@ -25,8 +25,8 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs) and [regular recovery](SupportRecovery.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) and [cap transitions](CapTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
-| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
-| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits) and [periodic cap cycles](CapCycle.lean) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
+| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [outward normal segment](WallVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
+| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean) and [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | Analytical evaluation, interpolated geometry and native checks on selected examples | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
 | I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
 
@@ -562,3 +562,64 @@ the polar gaps with regular charts and prove that the exposed
 regions between the five cycles induce the right oriented loops.
 The complete shell, error checks and validated Benchy timing remain
 open.
+
+## C–G — Full contact walls and both incident cap boundaries
+
+[Wall visibility](SectionIsolation.md#visibility-of-an-entire-regular-contact-wall)
+uses a transverse test in source coordinates. At contact the normal
+component of the first derivative is zero. A secant bound eliminates
+the angular and meridian increments of any second preimage. The
+remaining normal displacement has a strictly negative quadratic
+coefficient on accepted local boxes. All other moving source boxes
+must miss a short outward segment. The [Lean reductions](WallVisibility.lean)
+and [Rust checks](../src/swept/degree/isolation/wall.rs) cover the
+entire two-dimensional graph including the time limits, conditional
+on the input, smoothness and enclosure assumptions in SectionIsolation.
+
+Both reference walls pass at L = 3 with v in [−0.15,0.15] and
+normal coefficient H = 10⁻⁵. Each annulus uses 48 interval tiles
+and 32 tile ends on each rim. Independent projected cap cycles use
+different subdivisions. Their common refinement has 65, 237, 233
+and 65 links, in order of increasing physical x. The tests check
+every shared arc against the exact reference and the direction of
+each wall use against the incident cap. All 600 links pass.
+These are proof subdivisions of four physical seams.
+
+The area check uses the signed corners of every tile. Removing one
+interior tile invalidates both rims even when all cap-adjacent tiles
+survive. Inverting the cap side while preserving the cycle prevents
+a join. Repeating part of a wall with another component at x = 2.5
+keeps an explicit second-source witness and withholds both rims.
+That run uses a 20,000-test limit and also reports exhaustion.
+
+Sequential wall checks with Rust opt-level 2, median of three runs
+per case after envelope setup, including wall search and excluding
+independent cap searches, native realization and STEP exchange.
+
+| Source and motion | Work | Accepted tiles | Pending | Wall ms |
+|---|---:|---:|---:|---:|
+| First reference component | 10,532 | 48 | 0 | 38.7 |
+| Second reference component | 11,248 | 48 | 0 | 36.3 |
+| Unit sphere on a curved cubic | 35,451 | 151 | 0 | 132.6 |
+| Translating and rotating unit sphere | 113,596 | 292 | 0 | 360.2 |
+| Inner wall of a translating ring torus | 10,383 | 48 | 0 | 36.3 |
+| Reverse translation of a unit sphere | 10,269 | 48 | 0 | 38.3 |
+| Overlapping wall, deferred | 20,000 | 20 | 112 | 49.9 |
+
+Including both independent cap searches and linking took 10.12 s
+and 9.61 s for the two reference components in single runs. The
+separate cap checks dominate. Neither timing includes the central
+exchange, complete cap regions, shell construction or validation.
+
+All 72 diagnostic rows for the four Benchy yaws match `b2f4a9094`
+excluding timing. The new APIs are explicit and do not change the
+production path. These results address the full side walls of the
+reference family at L = 3. They do not reclassify the pending axial
+projection rectangles, which still include singular views and poles.
+
+**Next connection** — On a time cap the first-order normal term
+has a known one-sided sign. Extend the exclusion argument to active
+cap bands and handle the second component's crossing by the selected
+depth exchange. Supply regular charts for poles, then require the
+resulting cap regions and walls to share exactly one oriented shell.
+No end-to-end Benchy timing or global error claim follows yet.

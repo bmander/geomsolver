@@ -129,6 +129,31 @@ impl SectionIndex<'_, '_> {
             _ => return None,
         };
         let t = [self.env.span[usize::from(end)]; 2];
+        let (v, gradient) = self.contact_band(i, u, band, t)?;
+        let rev = self.env.tool.faces()[i].reversed;
+        let cap_below = positive(gradient[1])? ^ rev ^ end;
+        let p = source(self.env, cap, [u, v, t])?;
+        let pose = Pose::from(self.path.motion_jet(iv(t).0?)?);
+        let n = matrix(pose.r, cross3(p.d[0], p.d[1]));
+        Some(Strip {
+            cap,
+            u,
+            v,
+            point: pose.point(p.at),
+            normal: if rev { n.map(|x| -x) } else { n },
+            velocity: pose.velocity(p.at),
+            cap_below,
+        })
+    }
+
+    // Solve for v on every fiber of a closed (u,time) rectangle.
+    pub(super) fn contact_band(
+        &self,
+        i: usize,
+        u: Span,
+        band: Span,
+        t: Span,
+    ) -> Option<(Span, I3)> {
         let cell = SearchBox {
             generator: Face(i),
             on_sheet: false,
@@ -148,8 +173,7 @@ impl SectionIndex<'_, '_> {
             return None;
         }
         let rate = j[2][1];
-        let rev = self.env.tool.faces()[i].reversed;
-        let cap_below = positive(rate)? ^ rev ^ end;
+        positive(rate)?;
         // The derivative covers the whole input band. The Newton
         // image strictly inside implies existence and uniqueness for
         // every u, including both boundary fibers.
@@ -167,18 +191,7 @@ impl SectionIndex<'_, '_> {
             v = v.meet(next);
         }
         let v = v.bounds()?;
-        let p = source(self.env, cap, [u, v, t])?;
-        let pose = Pose::from(self.path.motion_jet(iv(t).0?)?);
-        let n = matrix(pose.r, cross3(p.d[0], p.d[1]));
-        Some(Strip {
-            cap,
-            u,
-            v,
-            point: pose.point(p.at),
-            normal: if rev { n.map(|x| -x) } else { n },
-            velocity: pose.velocity(p.at),
-            cap_below,
-        })
+        Some((v, j[2]))
     }
 }
 
@@ -455,14 +468,46 @@ mod tests {
         let b = ball(0.).joined(&ball(4.));
         let motion = path(0.);
         let env = Envelope::new(&b, &motion, [0., 1.], 3).unwrap();
-        for (g, x) in [(Start(0), 0.), (End(0), 3.), (Start(1), 4.), (End(1), 7.)] {
-            let mut c = env.cap_cycle(g, [-0.15, 0.15], 9, 3500000).unwrap();
-            check(&c, x, 0.);
-            c.arcs[0].counts = [2, 1];
-            assert!(!c.closed());
-            c.arcs[0].counts = [1, 0];
-            c.arcs.remove(1);
-            assert!(c.vertices().is_none());
+        for i in 0..2 {
+            let assembly = env
+                .wall_with_caps(i, [-0.15, 0.15], 1e-5, 250000, 9, 3500000)
+                .unwrap();
+            let w = assembly.wall;
+            let rims = w.rims().unwrap();
+            for (k, mut c) in assembly.caps.into_iter().enumerate() {
+                let x = (4 * i + 3 * k) as f64;
+                check(&c, x, 0.);
+                let links = assembly.links[k].as_ref().unwrap();
+                eprintln!(
+                    "wall {i} tiles {} work {} rim {k} links {}",
+                    w.tiles.len(),
+                    w.tested,
+                    links.len()
+                );
+                assert!(links.windows(2).all(|p| p[0].u[1] == p[1].u[0]));
+                assert_eq!(links[0].u[0], 0.);
+                assert!(links.last().unwrap().u[1] >= turn().hi());
+                for link in links {
+                    assert_eq!(link.wall_increasing, k == 0);
+                    assert!(iv(link.v).has_zero());
+                    let (s, b) = iv(link.u).mid().sin_cos();
+                    for ([l, h], p) in link.point.into_iter().zip([x, b, s]) {
+                        assert!(l <= p && p <= h);
+                    }
+                }
+                c.arcs[0].counts = [2, 1];
+                assert!(!c.closed());
+                c.arcs[0].counts = [1, 0];
+                for a in &mut c.arcs {
+                    a.cap_below = !a.cap_below;
+                }
+                assert!(matches!(
+                    wall::join(&w, &rims[k], &c, false),
+                    Err(WallJoinIssue::Incidence)
+                ));
+                c.arcs.remove(1);
+                assert!(c.vertices().is_none());
+            }
         }
     }
 

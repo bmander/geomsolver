@@ -658,11 +658,12 @@ impl<'a> Envelope<'a> {
 mod parallel;
 pub use parallel::{
     ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, CapArc, CapCycle,
-    CapCycleIssue, CapTransition, CapVertex, Crossing, DepthExchange, EventBox, ExchangeLink,
-    ParallelReport, PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder,
-    RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip,
+    CapCycleIssue, CapTransition, CapVertex, ContactWall, Crossing, DepthExchange, EventBox,
+    ExchangeLink, ParallelReport, PeriodicSplit, ProjectionTest, RegionCover, RegionNode,
+    RegionOrder, RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip,
     SelectedRegion, SelectionIssue, StripLink, StripSeam, ViewCheck, ViewIssue, ViewLink,
-    ViewRegion, ViewReport,
+    ViewRegion, ViewReport, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink, WallRim,
+    WallTile,
 };
 
 impl Equations<'_, '_, '_> {

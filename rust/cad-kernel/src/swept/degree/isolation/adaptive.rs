@@ -12,8 +12,9 @@ mod recovery;
 #[path = "selection.rs"]
 mod selection;
 pub use selection::{
-    ArrangedRegion, CapArc, CapCycle, CapCycleIssue, CapTransition, CapVertex, DepthExchange,
-    ExchangeLink, PeriodicSplit, RegionOrder, RegionVisit, SelectedRegion, SelectionIssue,
+    ArrangedRegion, CapArc, CapCycle, CapCycleIssue, CapTransition, CapVertex, ContactWall,
+    DepthExchange, ExchangeLink, PeriodicSplit, RegionOrder, RegionVisit, SelectedRegion,
+    SelectionIssue, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink, WallRim, WallTile,
 };
 
 #[path = "continuation.rs"]

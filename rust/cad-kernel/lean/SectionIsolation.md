@@ -1168,3 +1168,114 @@ The proof does not find suitable cuts. Both the split wall and the
 two angular cuts are supplied by the caller. A complete cycle can
 coexist with unrelated pending regions. Check both the region status
 and the endpoint links when deciding whether to continue to sewing.
+
+## Visibility of an entire regular contact wall
+
+An axial view can collapse a two-dimensional wall to a curve. Instead
+of using ever smaller origins in that view, take the outward normal of
+each prospective wall point as its transverse direction. Test a short
+segment directly against **all positions of the source boundary**.
+This proves exposure without ordering unrelated visits on the rest
+of each infinite line. It is a sufficient test. A failed segment does
+not prove burial.
+
+### Target graph and offset
+
+Write X(u,v,t) for the world position of a moving source point. On
+a periodic face use the same strict normal-speed graph test as for a
+cap rim, now uniformly on each rectangle of (u,t). Write g for the
+unoriented normal speed and n for the outward normal at the root,
+with magnitude inherited from the surface derivatives. Require the
+two graph tangents
+
+    Wᵤ = Xᵤ − Xᵥ gᵤ/gᵥ
+    Wₜ = Xₜ − Xᵥ gₜ/gᵥ
+
+to have a strictly signed triple product with n. Check that its sign
+matches gᵥ, so the induced boundary directions oppose the oriented
+cap uses at both time limits. The graph and all comparison boxes
+include both endpoints of time. As for the cap cycle the face must
+have a complete periodic u rectangle and the v band must be
+strictly inside its physical limits.
+
+For each target point P on this graph, exclude a second preimage
+of P + h n for 0 ≤ h ≤ H. The supplied H is a coefficient of the
+unnormalized normal. It is independent of geometric fitting tolerance.
+Subdivision covers *unfiltered* source rectangles through all time.
+A source point can obstruct the segment even if it never generates
+a contact sheet. Including inactive trim areas is conservative and
+can cause extra deferrals. Physical edges and vertices are covered
+by the closed source rectangles under the input coverage contract.
+
+### Separating the generating preimage
+
+The moving source necessarily meets the segment at P when h = 0.
+Consequently, spatial boxes alone can never complete the search.
+On the generating face lift the competing angular interval by an
+exact turn if useful, and take the parameter hull of both boxes.
+Let A, B, C be the averages of Xᵤ, Xᵥ, Xₜ on the straight parameter
+segment connecting the preimages. If there is such a competing point,
+
+    A Δu + B Δv + C Δt = h n.
+
+For D = det(A,B,n) bounded away from zero, take determinants to get
+
+    Δu = x Δt,    x = −det(C,B,n)/D
+    Δv = y Δt,    y = −det(A,C,n)/D.
+
+There is no division by Δt. Enclosing each derivative over the entire
+hull encloses its average. Since the linear normal term vanishes by
+contact, Taylor's theorem on that same segment gives
+
+    2 h (n · n) = Q (Δt)²
+    Q = n · (Xᵤᵤ x² + 2 Xᵤᵥ x y + Xᵥᵥ y² + 2 Xᵤₜ x + 2 Xᵥₜ y + Xₜₜ)
+
+at an intermediate parameter. Require an interval upper bound on Q
+strictly below zero. It follows that Δt, Δu, Δv and h all vanish.
+This also rules out self-overlap of accepted tiles except for the
+periodic identification and their shared source boundaries. The
+calculation requires a smooth hull with a valid second jet. It is
+only invoked on the recognized smooth periodic source face.
+
+At the generating time a sufficiently short outward segment is outside
+the solid. For positive h the whole segment stays outside because no
+boundary can be crossed along it. The same argument in time gives
+exterior at every position of the solid. For compact closed input
+and continuous motion the union of closed positions is closed. Thus
+every neighborhood of P meets the complement of the regularized
+sweep, and P belongs to that sweep by source regularity.
+
+[WallVisibility.lean](WallVisibility.lean) proves the projected
+secant reduction, quadratic scaling, diagonal exclusion, transport
+from exterior, the neighborhood boundary implication and orientation
+and coverage identities. The analytic hypotheses include the secant
+and Taylor identities, valid interval enclosures, regular source
+orientation, compact coverage and continuity across the time span.
+These reductions do not formally verify the floating-point kernel.
+
+### Coverage and shared boundary uses
+
+[contact_wall](../src/swept/degree/isolation/wall.rs) retains every
+failed target rectangle with a cause. Possible additional preimages
+retain their source box. A bounded cache reuses motion jets on identical
+time intervals. The split heuristic gives less weight to time on
+the generating face because the local test cancels Δt. Only enclosure
+and sign checks decide acceptance.
+
+Before returning rims, sum signed corner contributions of the half-open
+tiles and subtract those of the parent rectangle. A prefix sum at any
+(u,t) is the multiplicity minus one by the rectangle identity. Requiring
+every corner coefficient to vanish catches a missing or doubled
+interior tile even if both rims look complete. Closed tile enclosures
+cover the final time fiber and the exact period. The common graph
+on the full v band identifies shared roots at every tile boundary.
+
+`wall_with_caps` also computes the two independent projected cap
+cycles on the same envelope. Walk both sorted u partitions to form
+their common refinement. Every link records the two owners, the
+angular interval, shared v and point bounds and the orientation of
+the wall use. The opposite cap use must have the same exposure and
+the opposite direction. Reject an entire rim for an open cycle,
+incompatible incidence or missing identity. These links are analytical
+boundary data. They do not certify the regions on the other side of
+the cap rims or realize native faces.

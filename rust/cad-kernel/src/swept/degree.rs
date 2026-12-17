@@ -29,11 +29,12 @@ mod index;
 mod isolation;
 pub use isolation::{
     ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, CapArc, CapCycle,
-    CapCycleIssue, CapTransition, CapVertex, Crossing, DepthExchange, EventBox, ExchangeLink,
-    ParallelReport, PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder,
-    RegionVisit, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas, SectionIndex, SectionReport,
-    SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue, StripLink, StripSeam,
-    ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport,
+    CapCycleIssue, CapTransition, CapVertex, ContactWall, Crossing, DepthExchange, EventBox,
+    ExchangeLink, ParallelReport, PeriodicSplit, ProjectionTest, RegionCover, RegionNode,
+    RegionOrder, RegionVisit, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas, SectionIndex,
+    SectionReport, SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue, StripLink,
+    StripSeam, ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport, WallAssembly, WallGap,
+    WallIssue, WallJoinIssue, WallLink, WallRim, WallTile,
 };
 #[path = "degree/join.rs"]
 mod join;

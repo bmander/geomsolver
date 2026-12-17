@@ -4,6 +4,12 @@
 use super::*;
 use crate::topo::Pcurve;
 
+#[path = "wall.rs"]
+mod wall;
+pub use wall::{
+    ContactWall, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink, WallRim, WallTile,
+};
+
 #[path = "cycle.rs"]
 mod cycle;
 pub use cycle::{CapArc, CapCycle, CapCycleIssue, CapVertex};
