@@ -88,6 +88,53 @@ The section formulation follows the two-plane approach of
 published results and the distinction between signed events and visible
 boundaries.
 
+## Parallel sections
+
+For a group with fixed direction, let d be the two projection rows of
+the displacement from the first origin to another. Append a zero if
+there is a third row. Neither the normal speed nor a source cylinder
+constraint depends on the origin. In a common parameter box B,
+
+    Fᵢ(x) = F₀(x) − dᵢ
+    Jᵢ(B) = J₀(B)
+    Kᵢ(B) = K₀(B) + Y dᵢ.
+
+The [parallel search](../src/swept/degree/isolation/parallel.rs) computes
+the expensive source and motion bounds once per box. It checks each
+translated right hand side against the direct and mean-value enclosures,
+then translates the common Krawczyk image. Each line retains its own
+budget and decision. Only undecided lines continue down the tree, using
+the hull of their contracted parameter boxes.
+
+* `index.isolate_parallel(&origins, direction, limit)?` returns a
+  `SectionReport` per requested line in order. Put nearby lines next
+  to each other for reuse in groups of 64. Each `BundleRoot` records
+  one common strict inclusion. The unrefined images in that box use
+  the same Y and remainder, so their hull covers the branch for every
+  convex combination of the listed origins. The result is local to
+  that parameter box. Other branches can arise between lines.
+* `index.isolate_region(lo, hi, direction, limit)?` uses an interval
+  displacement for the entire closed box of origins in world space.
+  Each accepted root applies throughout the box. There is no single
+  numerical hit, so `hit` is always absent. If a projected patch is
+  narrower than the separation of two requested lines, no subdivision
+  of that patch can cover both. Keep the candidate in `unresolved`
+  for a smaller origin region. This also happens at artificial time
+  partitions. An unresolved box need not contain any actual root.
+
+In Lean, `parallelRow` and `offsetHull` check the translation identity
+and interpolation of the image. `necessarySpan` checks the width test.
+Under a common contraction bound q < 1, image inclusion and the same
+fixed-point hypotheses as `sectionRoot`, `parallelRoots` gives a unique
+root u for each origin and bounds its motion by
+
+    (1 − q) dist(uᵢ, uⱼ) ≤ dist(Y dᵢ, Y dⱼ).
+
+This proves continuity when the offsets vary continuously. The theorem
+assumes the contraction bound. Rust uses strict interval inclusion and
+does not compute an explicit Lipschitz constant. Visibility, trim
+membership and crossing order can change along a continuous branch.
+
 ## Reproduction
 
 Run from the crate with a source B-rep in `swept::dump` format.
@@ -97,6 +144,8 @@ lean -DwarningAsError=true lean/Continuation.lean
 cargo test --lib swept::degree::isolation
 cargo run --release --example section_audit -- boat 32 80 96
 cargo run --release --example section_audit -- boat 128 80 96 grid
+cargo run --release --example section_audit -- boat 3 80 96 tiles
+cargo run --release --example section_audit -- boat 1 80 96 regions
 ```
 
 The example uses the primary grid of the analytical Benchy runner, with
@@ -107,3 +156,11 @@ mode selects a different deterministic sequence without using either
 solver. Match each event once by generator, crossing direction, time
 within 10⁻⁷ and distance within 10⁻⁶ mm. CSV rows separate raw support
 roots, accepted events, matches and unresolved boxes.
+
+For `tiles` and `regions`, count instead selects equally spaced interior
+pivot times. Each tile compares an 8 × 8 block per axis. The raw-root
+check pairs overlapping enclosures by generator and parameterization.
+The hit check compares both interval searches with the sampled solver.
+The last three columns count common branches, their total memberships
+and the largest membership. The region audit varies the side length of
+a square transverse to each axis around a central grid line.

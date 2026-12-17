@@ -971,6 +971,99 @@ theorem sectionRoot (arch : Arch R) (complete : Complete R)
   rw [fx] at cover
   exact ⟨_,cover,(solves _ hx).mp fx,fun y hy ry => (h y).mp ⟨hy,(solves _ hy).mpr ry⟩⟩
 
+-- In parallel sections only the first two residuals change. Write
+-- s and t for the projected displacement of the line origin. The
+-- preconditioned correction changes by the first two columns of Y.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem parallelRow (x a b c f g h s t : R) :
+    x - (a*(f-s) + b*(g-t) + c*h) =
+      x - (a*f + b*g + c*h) + a*s + b*t := by grind
+
+omit [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem commonOffset (x y p : V R) : dist (sub x p) (sub y p) = dist x y := by
+  have aux (a b k : R) : gap (a-k) (b-k) = gap a b := by
+    unfold gap
+    congr 1 <;> grind
+  simp only [sub, dist, aux]
+
+theorem differentOffsets (x p q : V R) : dist (sub x p) (sub x q) = dist p q := by
+  rw [symm p q]
+  have aux (a b k : R) : gap (k-a) (k-b) = gap b a := by
+    unfold gap
+    congr 1 <;> grind
+  simp only [sub, dist, aux]
+
+-- With the same preconditioner and parameter box, each row of
+-- the image at an intermediate offset is bounded by the hull of
+-- the endpoint images. The error e can be any common remainder.
+omit [DecidableLE R] in
+theorem offsetHull (base a b s t u v e l h w : R)
+    (first : l ≤ base+a*s+b*t+e ∧ base+a*s+b*t+e ≤ h)
+    (last : l ≤ base+a*u+b*v+e ∧ base+a*u+b*v+e ≤ h)
+    (low : 0 ≤ w) (high : w ≤ 1) :
+    let z := base+a*((1-w)*s+w*u)+b*((1-w)*t+w*v)+e
+    l ≤ z ∧ z ≤ h := by
+  have rest : 0 ≤ 1-w := by grind
+  have := OrderedRing.mul_le_mul_of_nonneg_left first.1 rest
+  have := OrderedRing.mul_le_mul_of_nonneg_left first.2 rest
+  have := OrderedRing.mul_le_mul_of_nonneg_left last.1 low
+  have := OrderedRing.mul_le_mul_of_nonneg_left last.2 low
+  grind
+
+-- A parameter box that serves two lines must span their projected
+-- separation in every row. Failing this test calls for a smaller
+-- family of lines. It cannot rule out all roots in the box.
+omit [DecidableLE R] in
+theorem necessarySpan {X : Type} (box : X → Prop) (row : X → R)
+    (lo hi a b : R) (bounds : ∀ x, box x → lo ≤ row x ∧ row x ≤ hi)
+    (first : ∃ x, box x ∧ row x = a) (last : ∃ y, box y ∧ row y = b) :
+    lo - hi ≤ b - a ∧ b - a ≤ hi - lo := by
+  obtain ⟨x,hx,rfl⟩ := first
+  obtain ⟨y,hy,rfl⟩ := last
+  have := bounds x hx
+  have := bounds y hy
+  grind
+
+-- P may index all origins in a closed rectangle, not just its corners.
+-- offset p is minus Y times the projected displacement. The Krawczyk
+-- enclosure and its strict contraction bound are uniform on the box.
+-- The isolated root is a single graph, with explicit parameter drift.
+theorem parallelRoots {P : Type} (arch : Arch R) (complete : Complete R)
+    {box image : V R → Prop} {root : P → V R → Prop}
+    {T project : V R → V R} (offset : P → V R)
+    {c : V R} {D q : R}
+    (bounded : ∀ x, box x → dist x c ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (enclosed : ∀ p x, box x → image (sub (T x) (offset p)))
+    (inside : ∀ x, image x → box x)
+    (contract : ∀ x y, box x → box y → dist (T x) (T y) ≤ q*dist x y)
+    (solves : ∀ p x, box x → (sub (T x) (offset p) = x ↔ root p x)) :
+    ∃ u : P → V R,
+      (∀ p, image (u p) ∧ root p (u p) ∧ ∀ y, box y → root p y → y = u p) ∧
+      ∀ p r, (1-q)*dist (u p) (u r) ≤ dist (offset p) (offset r) := by
+  have one (p : P) := sectionRoot arch complete bounded into fixed shrink factor strict
+    (enclosed p) inside (by
+      intro x y hx hy
+      rw [commonOffset]
+      exact contract x y hx hy) (solves p)
+  let u (p : P) := Classical.choose (one p)
+  have holds (p : P) : image (u p) ∧ root p (u p) ∧ ∀ y, box y → root p y → y = u p :=
+    Classical.choose_spec (one p)
+  refine ⟨u,holds,?_⟩
+  intro p r
+  have hp := inside _ (holds p).1
+  have hr := inside _ (holds r).1
+  have fp := (solves p _ hp).mpr (holds p).2.1
+  have fr := (solves r _ hr).mpr (holds r).2.1
+  have bound := triangle (sub (T (u p)) (offset p)) (sub (T (u r)) (offset p))
+    (sub (T (u r)) (offset r))
+  rw [commonOffset, differentOffsets, fp, fr] at bound
+  have := contract _ _ hp hr
+  grind
+
 end LineSection
 
 end Discovery

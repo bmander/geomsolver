@@ -27,7 +27,7 @@ mod chart;
 mod index;
 #[path = "degree/isolation.rs"]
 mod isolation;
-pub use isolation::{RootBox, SearchBox, SectionIndex, SectionReport};
+pub use isolation::{BundleRoot, ParallelReport, RootBox, SearchBox, SectionIndex, SectionReport};
 #[path = "degree/join.rs"]
 mod join;
 #[path = "degree/junction.rs"]

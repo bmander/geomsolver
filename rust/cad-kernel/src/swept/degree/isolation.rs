@@ -218,6 +218,7 @@ fn second(s: &Surface, [u, v, _]: Box3, p: &Source<2>) -> Option<[I3; 3]> {
 // Exact line equations even for oblique queries. A computed orthonormal
 // pair would define a slightly different line. Eliminate the parameter
 // using the largest nonzero direction component.
+#[derive(Clone, Copy)]
 struct Projection {
     origin: I3,
     dir: I3,
@@ -237,6 +238,7 @@ struct Equations<'s, 'e, 'a> {
     index: &'s SectionIndex<'e, 'a>,
     line: &'s Projection,
     cell: SearchBox,
+    shared: bool,
     poses: &'s std::cell::RefCell<std::collections::HashMap<[u64; 2], Pose>>,
 }
 impl Equations<'_, '_, '_> {
@@ -268,7 +270,7 @@ impl Equations<'_, '_, '_> {
             let n = cross3(a, b);
             let nw = matrix(m.r, n);
             value[2] = dot3(nw, vel);
-            if value.iter().all(|x| x.has_zero()) {
+            if value[2].has_zero() && (self.shared || (rx.has_zero() && ry.has_zero())) {
                 let [aa, ab, bb] =
                     second(&env.tool.faces()[i].surface, x, &p).unwrap_or([[Iv::ANY; 3]; 3]);
                 let partial = |q, dn| dot3(matrix(m.r, dn), vel) + dot3(nw, matrix(m.dr, q));
@@ -483,48 +485,9 @@ impl<'a> Envelope<'a> {
     }
 }
 
-impl SectionIndex<'_, '_> {
-    /// Audit a whole line. The work limit counts interval tests on this
-    /// line, excluding the reusable broad phase. No tolerance merges.
-    pub fn isolate(&self, origin: V, dir: V, limit: usize) -> Result<SectionReport, KernelError> {
-        let line =
-            Line::new(origin, dir).ok_or_else(|| KernelError::failed("invalid section line"))?;
-        let k = (0..3)
-            .max_by(|&a, &b| dir[a].abs().total_cmp(&dir[b].abs()))
-            .unwrap();
-        let proj = Projection {
-            origin: c3(origin),
-            dir: c3(dir),
-            k,
-        };
-        let mut report = SectionReport {
-            unresolved: self.deferred.clone(),
-            ..Default::default()
-        };
-        let poses = Default::default();
-        self.tree.query(
-            |b| {
-                let p = std::array::from_fn(|i| Iv::new(b.lo[i], b.hi[i]));
-                proj.residual(p).iter().all(|x| x.has_zero())
-            },
-            |i| {
-                let cell = self.boxes[i];
-                let sys = Equations {
-                    index: self,
-                    line: &proj,
-                    poses: &poses,
-                    cell,
-                };
-                if cell.on_sheet || matches!(cell.generator, Face(_)) {
-                    sys.search::<3>(line, limit, &mut report)
-                } else {
-                    sys.search::<2>(line, limit, &mut report)
-                }
-            },
-        );
-        Ok(report)
-    }
-}
+#[path = "isolation/parallel.rs"]
+mod parallel;
+pub use parallel::{BundleRoot, ParallelReport};
 
 impl Equations<'_, '_, '_> {
     fn classify(&self, unique: SearchBox, within: Box3, line: Line) -> Option<Hit> {
@@ -550,96 +513,30 @@ impl Equations<'_, '_, '_> {
         })
     }
 
-    fn search<const N: usize>(&self, line: Line, limit: usize, report: &mut SectionReport) {
-        let axes = self.cell.axes();
-        let initial: [Span; N] = std::array::from_fn(|i| self.cell.args[axes[i]]);
-        let width = |[a, b]: Span| b - a;
-        let relative = |x: [Span; N], i: usize| width(x[i]) / width(initial[i]);
-        let cell = |b| SearchBox {
-            args: self.lift(b),
-            ..self.cell
-        };
-        let mut stack = vec![(initial, 0)];
-        while let Some((x, depth)) = stack.pop() {
-            if report.tested >= limit || depth >= 80 {
-                report.unresolved.push(cell(x));
-                continue;
-            }
-            report.tested += 1;
-            let mut next = x;
-            match isolate::krawczyk(self, &x) {
-                Ok(None) => continue,
-                Ok(Some(k)) => {
-                    if (0..N).any(|i| k[i].hi() < x[i][0] || k[i].lo() > x[i][1]) {
-                        continue;
-                    }
-                    if (0..N).all(|i| k[i].lo() > x[i][0] && k[i].hi() < x[i][1]) {
-                        let unique = cell(x);
-                        let mut inner = k.map(|a| [a.lo(), a.hi()]);
-                        // A sheet root may lie on a different component of
-                        // the same intersection. Contract before inversion.
-                        if unique.on_sheet {
-                            for _ in 0..4 {
-                                let Ok(Some(q)) = isolate::krawczyk(self, &inner) else {
-                                    break;
-                                };
-                                let smaller = std::array::from_fn(|i| {
-                                    [inner[i][0].max(q[i].lo()), inner[i][1].min(q[i].hi())]
-                                });
-                                if smaller.iter().any(|w| w[0] > w[1]) {
-                                    break;
-                                }
-                                inner = smaller;
-                            }
-                        }
-                        let within = self.lift(inner);
-                        let hit = self.classify(unique, within, line);
-                        report.roots.push(RootBox {
-                            unique,
-                            within,
-                            hit,
-                        });
-                        continue;
-                    }
-                    // Keep slack in axes already resolved while another
-                    // axis still needs contraction. Rounding a linear
-                    // coordinate to its enclosure too early can make the
-                    // next strict inclusion impossible. Never expand X.
-                    next = std::array::from_fn(|i| {
-                        let slack =
-                            (width(x[i]) / 256.).max(f64::EPSILON.sqrt() * width(initial[i]));
-                        [
-                            (k[i].lo() - slack).max(x[i][0]),
-                            (k[i].hi() + slack).min(x[i][1]),
-                        ]
-                    });
-                    if (0..N).any(|i| width(next[i]) < width(x[i]) * 0.5) {
-                        stack.push((next, depth + 1));
-                        continue;
-                    }
+    fn finish<const N: usize>(&self, unique: SearchBox, k: [Iv; N], line: Option<Line>) -> RootBox {
+        let mut inner = k.map(|a| [a.lo(), a.hi()]);
+        // A sheet root may lie on a different component of
+        // the same intersection. Contract before inversion.
+        if unique.on_sheet {
+            for _ in 0..4 {
+                let Ok(Some(q)) = isolate::krawczyk(self, &inner) else {
+                    break;
+                };
+                let smaller = std::array::from_fn(|i| {
+                    [inner[i][0].max(q[i].lo()), inner[i][1].min(q[i].hi())]
+                });
+                if smaller.iter().any(|w| w[0] > w[1]) {
+                    break;
                 }
-                Err(()) => {}
+                inner = smaller;
             }
-            // Avoid cutting symmetric angular domains at cardinal
-            // directions. A knot interval only one ulp wide may
-            // still be excluded by refining another coordinate.
-            let split = |i: usize| {
-                let [l, h] = next[i];
-                let m = l + (h - l) * (31. / 64.);
-                (l < m && m < h && relative(next, i) >= 1e-12).then_some((i, m))
-            };
-            let Some((i, m)) = (0..N)
-                .filter_map(split)
-                .max_by(|&(i, _), &(j, _)| relative(next, i).total_cmp(&relative(next, j)))
-            else {
-                report.unresolved.push(cell(next));
-                continue;
-            };
-            let mut left = next;
-            left[i][1] = m;
-            next[i][0] = m;
-            stack.push((next, depth + 1));
-            stack.push((left, depth + 1));
+        }
+        let within = self.lift(inner);
+        let hit = line.and_then(|l| self.classify(unique, within, l));
+        RootBox {
+            unique,
+            within,
+            hit,
         }
     }
 }
@@ -687,6 +584,98 @@ mod tests {
     }
 
     #[test]
+    fn shared_sphere_contacts_cover_the_hull_across_multiple_batches() {
+        let b = build::sphere([0.; 3], [0., 0., 1.], 1.).unwrap();
+        let path = translation();
+        let env = Envelope::new(&b, &path, [0., 1.], 8).unwrap();
+        let index = env.section_index(8).unwrap();
+        let dir = [0., -2., 0.];
+        let mut origins = (0..67)
+            .map(|i| [1.33 + i as f64 * 1e-5, 0., 0.21 + (i % 3) as f64 * 1e-4])
+            .collect::<Vec<_>>();
+        origins[1] = [10.; 3];
+        let report = index.isolate_parallel(&origins, dir, 5000).unwrap();
+        assert_eq!(report.sections.len(), origins.len());
+        assert!(report.shared > 0);
+        let mut total = 0;
+        for (&o, q) in origins.iter().zip(&report.sections) {
+            let single = index.isolate(o, dir, 5000).unwrap();
+            total += single.tested;
+            assert!(q.unresolved.is_empty() && single.unresolved.is_empty());
+            assert_eq!(q.roots.len(), single.roots.len());
+            if o == [10.; 3] {
+                assert!(q.roots.is_empty());
+                continue;
+            }
+            let mut y = q
+                .roots
+                .iter()
+                .filter_map(|r| r.hit.map(|h| h.point[1]))
+                .collect::<Vec<_>>();
+            y.sort_by(f64::total_cmp);
+            let a = (1. - o[2].powi(2)).sqrt();
+            assert_eq!(y.len(), 2);
+            assert!((y[0] + a).abs() < 1e-8 && (y[1] - a).abs() < 1e-8);
+        }
+        assert!(report.tested < total);
+        let mut coverage = vec![0; origins.len()];
+        for branch in report
+            .branches
+            .iter()
+            .filter(|q| q.unique.generator == Face(0))
+        {
+            assert!(branch.origins.len() >= 2);
+            let [lo, hi] = branch.within[2];
+            for &i in &branch.origins {
+                let t = origins[i][0] / 3.;
+                assert!(lo <= t && t <= hi);
+                coverage[i] += 1;
+            }
+        }
+        assert_eq!(coverage[1], 0);
+        assert_eq!(coverage[63], 2);
+        assert_eq!(coverage[66], 2);
+    }
+
+    #[test]
+    fn continuous_sphere_roots_and_incomplete_regions() {
+        let b = build::sphere([0.; 3], [0., 0., 1.], 1.).unwrap();
+        let path = translation();
+        let env = Envelope::new(&b, &path, [0., 1.], 8).unwrap();
+        let index = env.section_index(8).unwrap();
+        let dir = [0., 1., 0.];
+        let lo = [1.33, 0., 0.21];
+        let hi = [1.331, 0., 0.211];
+        let q = index.isolate_region(lo, hi, dir, 5000).unwrap();
+        assert!(q.unresolved.is_empty(), "{q:?}");
+        assert!(q.roots.iter().all(|r| r.hit.is_none()));
+        let contacts = q
+            .roots
+            .iter()
+            .filter(|r| r.unique.generator == Face(0))
+            .collect::<Vec<_>>();
+        assert_eq!(contacts.len(), 2);
+        for r in contacts {
+            let [a, b] = r.within[2];
+            assert!(a <= lo[0] / 3. && hi[0] / 3. <= b);
+        }
+        let cut = index
+            .isolate_region([1.49, 0., 0.21], [1.51, 0., 0.211], dir, 5000)
+            .unwrap();
+        assert!(!cut.unresolved.is_empty());
+        assert!(cut.tested < 5000);
+        let limited = index.isolate_parallel(&[lo, hi], dir, 0).unwrap();
+        assert_eq!(limited.tested, 0);
+        assert!(limited.sections.iter().all(|q| !q.unresolved.is_empty()));
+        assert!(index.isolate_region(hi, lo, dir, 1).is_err());
+        assert!(index.isolate_region(lo, [f64::NAN; 3], dir, 1).is_err());
+        assert!(index.isolate_parallel(&[lo], [0.; 3], 1).is_err());
+        assert!(index
+            .isolate_parallel(&[[f64::INFINITY; 3]], dir, 1)
+            .is_err());
+    }
+
+    #[test]
     fn no_false_completion_at_a_time_boundary_or_on_budget_stop() {
         let b = build::sphere([0.; 3], [0., 0., 1.], 1.).unwrap();
         let path = translation();
@@ -720,18 +709,24 @@ mod tests {
         .unwrap();
         let env = Envelope::new(&b, &path, [0., 1.], 64).unwrap();
         let index = env.section_index(16).unwrap();
-        for origin in [[0.2, 0.4, 0.3], [1.2, 0.6, 1.1], [2.7, 0.8, 1.9]] {
-            let dir = [0.18, 1., -0.12];
+        let origins = [[0.2, 0.4, 0.3], [1.2, 0.6, 1.1], [2.7, 0.8, 1.9]];
+        let dir = [0.18, 1., -0.12];
+        let batch = index.isolate_parallel(&origins, dir, 5000).unwrap();
+        for (origin, section) in origins.into_iter().zip(batch.sections) {
             let old = env.events(origin, dir).unwrap();
             let report = index.isolate(origin, dir, 5000).unwrap();
             assert!(report.unresolved.is_empty(), "{report:?}");
             assert!(!old.is_empty());
+            assert!(section.unresolved.is_empty());
+            assert_eq!(report.roots.len(), section.roots.len());
             for h in old {
-                assert!(report
-                    .roots
-                    .iter()
-                    .filter_map(|q| q.hit)
-                    .any(|q| h.generator == q.generator && norm(sub(q.point, h.point)) < 1e-7));
+                for candidate in [&report, &section] {
+                    assert!(candidate
+                        .roots
+                        .iter()
+                        .filter_map(|q| q.hit)
+                        .any(|q| h.generator == q.generator && norm(sub(q.point, h.point)) < 1e-7));
+                }
             }
         }
     }
