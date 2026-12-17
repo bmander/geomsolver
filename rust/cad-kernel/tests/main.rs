@@ -141,6 +141,7 @@ mod swept_vertex;
 mod tapered;
 mod tolerance;
 mod topo_invariants;
+mod touch_branches;
 mod touch_curves;
 mod traced_meeting;
 mod trajectories;

@@ -263,6 +263,41 @@ shrinking, its differences' rounding (the crown at a `tol` of 1e-9 cycled throug
 `a_groin_vault_is_four_vaults_meeting_at_the_crown` and
 `brep_export::a_groin_vault_is_built_exactly` (`groin_vault.sv`) are the gate.
 
+## A touch's half-branch that leaves the faces while the two still touch along it is traced to their edge
+
+**Gate:** `touch_branches::a_touchs_half_branches_into_a_sheets_run_on_trace_nothing`,
+`spline_bands::a_band_shrunk_is_its_operands_shrunk_and_met`.
+
+**A half-branch leaving a touch is stepped out only over the faces** (#1161): a march from a touch
+steps out along its half-branch, doubling, until the two part beyond `SHALLOW`. A step-out that lands
+off either patch (a sheet run on past its edge, `Surface::off_patch`) or out of the box while the two
+still stand that near parallel has left the faces: the half-branch is traced up to where it leaves
+them, bisected, and is a curve only where that point stands farther from the touch than the two can
+be told apart at (`Tol::on_meeting`); else nothing, and no refusal. A blend narrower than a step
+about its touch (a band's corner shrunk) holds a piece of each half-branch that way; a touch on a
+patch's edge, whose half-branch leaves at once, holds none. Two rounds of one radius on one floor, each a sheet run on into the floor past its foot,
+touch where their feet cross; one half-branch runs up into the corner and the other three into the
+run-on, where the two are one plane, or a round on its own foot. Stepped out there to sixty-four
+steps, the trace refused the whole meeting as shallow, the corner's curve with it (#3DBenchy's well,
+its aft round on its side round); or, where a run-on parts from the round it touches at last, took
+that point 3 mm off for its curve's second (a round of 0.6 on the stern touching the top edge of the
+aft round of 1 there). The gate traces the corner within a box about it and within one wide enough
+to hold the sixty-four steps, each the Steinmetz diagonal alone.
+
+## A touch is held at a vertex it cannot be told from
+
+**Gate:** `touch_branches::a_touch_is_held_at_a_vertex_it_cannot_be_told_from`.
+
+**A touch's place is a vertex's within the meeting's reach of it** (#1161): `touch_near` settles a
+touch by height, its place along the way the two curve nearly alike fixed only to the slope's
+rounding. A seed where a face's edge crosses the other (on both within `Tol::flat`) and within
+`Tol::on_meeting` of the touch, at the sine the two meet at there, cannot be told from the touch: the
+touch is read there, so the curves leaving it end at the vertex the faces' edges end at. Read 4e-6
+along a tangent edge from its vertex (the top edge of a round of 1 tangent to a stern a round of 0.6
+is tangent to as well), the curve leaving the touch passed beside the vertex, and the face's cut did
+not close. The gate seeds the corner of two rounds on one floor 1e-5 along the floor from their
+touch: the curve passes through that seed.
+
 ## Near a degenerate edge the face's parameters decide where a point is
 
 **Gate:** `swept_apex::behind_a_point_is_outside_the_tool`.

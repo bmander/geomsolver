@@ -23,6 +23,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- Where two surfaces touch, a half-branch of their meeting that leaves
+  the faces while the two still touch along it (a sheet run on past
+  its edge, or out of the box) traces nothing; the meeting is no longer
+  refused as shallow for it, and no longer takes a point far along it
+  for its curve's next. A touch is read at a vertex within the reach of
+  the meeting's own tolerance of it, so the curves leaving it end where
+  the faces' edges do. On #3DBenchy's well the rounds at its aft corner
+  now cut.
+
 - A point's foot on a spline sheet found from a hint is no longer held
   at a knot where the sheet stands still: a run-on started from the last
   row of poles again has no rate there, and Newton's method came to rest
