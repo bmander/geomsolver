@@ -24,7 +24,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs) and [strip graph](../src/swept/degree/isolation/atlas.rs) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
-| E | Arrangement with incidence | [Continuation](Continuation.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and local seams | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
+| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and local seams | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs) and Benchy construction | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | Analytical evaluation, interpolated geometry and native checks on selected examples | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
@@ -147,3 +147,38 @@ derivative reduces overlapping intervals on regular branches. A true
 order exchange still requires a seam with incident regions. The next
 integration test is the circular order exchange for the translating
 balls, including the connection to G.
+
+## E — Relative depth on regular branches
+
+[DepthGap.lean](DepthGap.lean) proves the adjoint identity and reduction
+to a scalar difference bound. The [order test](SectionIsolation.md#relative-depth-on-a-regular-region)
+subtracts whole-region slopes before multiplying by the common origin
+displacement. An oblique view through a thin moving block checks the
+case where the two individual depth ranges overlap. Reversing and scaling
+the ray also works. The translating balls still defer on the true seam,
+as do touching independent lines without shared source identity.
+
+On the same grid and work limits, 45 of 47 square depth deferrals
+cleared without subdivision. Line counts and earlier obligations were
+unchanged.
+
+| Yaw | Squares selected / 48 | Square C | Square D | Square E |
+|---|---:|---:|---:|---:|
+| 70° | 35 | 12 | 1 | 0 |
+| 80° | 34 | 14 | 0 | 0 |
+| 90° | 19 | 24 | 4 | 1 |
+| 110° | 18 | 22 | 7 | 1 |
+| Total | 106 | 72 | 12 | 2 |
+
+All 176 successful lines and 106 successful squares matched the
+numerically clipped center stacks, including 8,858 visits in total
+and 564 exposed crossings. No reference was pending on these samples.
+These comparisons do not test sewing, full extent or native validation.
+
+The two open depth tests were on axis 1 of tile 0. At 90° sample 14
+compares face 13 with edge 63. At 110° sample 5 compares edges 79
+and 548. The overlap alone neither proves nor excludes an exchange.
+Next, establish opposite orders at witnesses and a sign-definite
+transverse derivative where possible. Carry the two branch identities
+through the resulting seam, check the sectors on both sides against
+the interval union on the translating balls, then connect to G.

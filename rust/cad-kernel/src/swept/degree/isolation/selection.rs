@@ -4,12 +4,17 @@
 use super::*;
 use crate::topo::Pcurve;
 
+#[path = "depth.rs"]
+mod depth;
+
 /// A visit retained in the signed stack, including buried crossings.
 #[derive(Debug, Clone, Copy)]
 pub struct RegionVisit {
     pub root: RootBox,
     /// Bounds on point · direction, using the supplied (unnormalized)
     /// direction. Only differences of this coordinate on a line matter.
+    /// Successive ranges may overlap if the difference at a common
+    /// origin is proved strictly positive over the whole region.
     pub depth: [f64; 2],
     pub before: usize,
     pub after: usize,
@@ -132,6 +137,7 @@ fn positive(x: Iv) -> Option<bool> {
     (!x.has_zero()).then(|| x.lo() > 0.)
 }
 
+#[derive(Clone, Copy)]
 struct Candidate {
     root: RootBox,
     depth: Span,
@@ -204,16 +210,11 @@ impl Equations<'_, '_, '_> {
         Ok((flows[0] != flows[1]).then_some(flows[0]))
     }
 
-    fn visit(&self, mut root: RootBox) -> Result<Option<Candidate>, SelectionIssue> {
-        use SelectionIssue::*;
-        let g = self.cell.generator;
-        if self.cell.on_sheet {
-            return Err(SourceTrim(g));
-        }
+    fn restrict(&self, root: &mut RootBox) {
         // Restrict any enclosures inherited from larger origin boxes.
         for _ in 0..10 {
             let old = root.within;
-            if matches!(g, Face(_)) {
+            if matches!(self.cell.generator, Face(_)) {
                 self.tighten::<3>(&mut root.within)
             } else {
                 self.tighten::<2>(&mut root.within)
@@ -224,6 +225,15 @@ impl Equations<'_, '_, '_> {
                 break;
             }
         }
+    }
+
+    fn visit(&self, mut root: RootBox) -> Result<Option<Candidate>, SelectionIssue> {
+        use SelectionIssue::*;
+        let g = self.cell.generator;
+        if self.cell.on_sheet {
+            return Err(SourceTrim(g));
+        }
+        self.restrict(&mut root);
         let x = root.within;
         let src = source(self.index.env, g, x).ok_or(Enclosure(g))?;
         let m = Pose::from(
@@ -337,15 +347,7 @@ fn select(
             stack.push(v);
         }
     }
-    stack.sort_unstable_by(|a, b| a.depth[0].total_cmp(&b.depth[0]));
-    for pair in stack.windows(2) {
-        if pair[0].depth[1] >= pair[1].depth[0] {
-            return Err(SelectionIssue::Depth(Box::new([
-                pair[0].root,
-                pair[1].root,
-            ])));
-        }
-    }
+    depth::order(index, &proj, &poses, &mut stack)?;
     let mut before = 0usize;
     let mut visits = Vec::with_capacity(stack.len());
     for Candidate { root, depth, enter } in stack {
@@ -563,6 +565,35 @@ mod tests {
                         assert_eq!([stack[0].after, stack[1].after], [1, 0]);
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn shared_depth_slope_separates_thin_oblique_sections() {
+        let tool = build::block([0., -2., -2.], [0.01, 2., 2.]).unwrap();
+        let path = translate(0.01);
+        let env = Envelope::new(&tool, &path, [0., 1.], 3).unwrap();
+        let index = env.section_index(7).unwrap();
+        // Depth is d*(2*x+y) at origin (0,y,z) for direction (d,d,0).
+        // Individual ranges overlap by much more than the gap.
+        for d in [1., -2.] {
+            let cover = index
+                .isolate_adaptive([0., -0.1, 0.31], [0., 0.1, 0.32], [d, d, 0.], 0, 50000)
+                .unwrap();
+            let cells = cover.select_regions(0, 0);
+            assert_eq!(cells.len(), 1);
+            let pair = cells[0].visits.as_ref().unwrap();
+            assert_eq!(pair.len(), 2);
+            assert!(pair[0].depth[1] > pair[1].depth[0]);
+            for (i, v) in pair.iter().enumerate() {
+                let x = if (i == 0) == (d > 0.) { 0. } else { 0.02 };
+                for y in [-0.1, 0.1] {
+                    let t = d * (2. * x + y);
+                    assert!(v.depth[0] <= t && t <= v.depth[1]);
+                }
+                assert!(v.exposed());
+                assert_eq!(v.after, 1 - i);
             }
         }
     }

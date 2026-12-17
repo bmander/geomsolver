@@ -556,8 +556,10 @@ normal and fold signs together. Caps use oriented normal speed and
 the projected normal. Ordinary swept edges use the difference of
 the adjacent positive-flow indicators and the oriented edge sweep.
 
-Sort by the intervals for d · X. Only strict separation authorizes a
-scan. The extra depth and split budget refine ambiguous order in
+Sort by the intervals for d · X. Where ranges overlap, test the
+[relative depth](#relative-depth-on-a-regular-region) at a common origin.
+Only strict ordering over the full region authorizes a scan.
+The extra depth and split budget refine ambiguous order in
 origin space without restarting support search. Remaining overlaps
 retain both parameter boxes, including time, for event resolution.
 A negative prefix or nonzero terminal coverage rejects the entire
@@ -662,3 +664,43 @@ with a repeated interior knot, a cylindrical seam and
 ambiguous lift, a spline annulus with an inverse curved hole, and a
 crease whose two normal speeds have opposite signs for one velocity
 and matching signs for another.
+
+### Relative depth on a regular region
+
+For a support root with parameters q at line origin o and direction d,
+let P be the two-row projection used by the support search. The first
+two equations are P X(q) = P o. The last equation is normal speed zero
+on a face, fixed time for a cap, or fixed dummy coordinate on a swept
+edge or crease. For a displacement δ in origin space and depth D = d · X,
+implicit differentiation gives
+
+    J q′ = (Pδ, 0)
+    D′   = ∂q D · q′ = w · Pδ.
+
+The two entries of w are the first two entries of the row ∂q D J⁻¹.
+[DepthGap.lean](DepthGap.lean) proves the cofactor formula after
+multiplying through by det J. The [Rust order test](../src/swept/degree/isolation/depth.rs)
+requires a determinant interval excluding zero for this reduction.
+It assumes a regular continuous branch over the box with valid derivative
+bounds. The existing branch isolation supplies the center root. A second
+contraction restricts it to the center without a new search.
+
+For two visits A and B, the mean-value bound along the segment from
+center c to any origin o in the box gives
+
+    (D_B − D_A)(o) ∈ (D_B − D_A)(c) + (W_B − W_A) · P(o − c).
+
+W includes all slope rows on the region. The two mean derivatives need
+not occur at the same parameter. The displacement is common. This keeps
+nearly parallel sheets separated when the individual depth ranges
+overlap. Lean checks the subtraction and implication of a positive
+lower bound given the mean-value identities. The analytic hypotheses
+and floating-point enclosures are separate obligations.
+
+Only connected groups of overlapping depth intervals require this work.
+Sort each such group by proposed center order. Verify every successive
+pair by absolute separation or a strictly positive gap over the box.
+No fixed tolerance breaks ties. If a comparison fails, subdivide within
+budget or return both root boxes as an unresolved depth event. Consumers
+must use the returned visit order since individual depth bounds can
+overlap even on a successful region.
