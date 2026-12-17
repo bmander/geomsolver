@@ -659,9 +659,10 @@ mod parallel;
 pub use parallel::{
     ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, CapArc, CapCycle,
     CapCycleIssue, CapTransition, CapVertex, Crossing, DepthExchange, EventBox, ExchangeLink,
-    ParallelReport, ProjectionTest, RegionCover, RegionNode, RegionOrder, RegionVisit, RunCut,
-    RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue,
-    StripLink, StripSeam, ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport,
+    ParallelReport, PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder,
+    RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip,
+    SelectedRegion, SelectionIssue, StripLink, StripSeam, ViewCheck, ViewIssue, ViewLink,
+    ViewRegion, ViewReport,
 };
 
 impl Equations<'_, '_, '_> {

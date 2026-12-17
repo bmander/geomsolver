@@ -467,6 +467,95 @@ mod tests {
     }
 
     #[test]
+    fn central_exchange_on_the_same_periodic_source_as_the_rims() {
+        let ball = |x| build::sphere([x, 0., 0.], [1., 0., 0.], 1.).unwrap();
+        let b = ball(0.).joined(&ball(4.));
+        let motion = path(0.);
+        let env = Envelope::new(&b, &motion, [0., 1.], 3).unwrap();
+        let split = PeriodicSplit {
+            axis: 2,
+            at: -0.003,
+            cuts: [FRAC_PI_2, -FRAC_PI_2],
+            bins: 7,
+            support_depth: 11,
+            support_limit: 3_500_000,
+            order_depth: 8,
+            order_splits: 400_000,
+        };
+        let run =
+            |s| env.arrange_periodic([0., -0.923, -0.923], [0., 0.917, 0.917], [1., 0., 0.], s);
+        assert!(run(PeriodicSplit { axis: 0, ..split }).is_err());
+        assert!(run(PeriodicSplit {
+            cuts: [0., f64::NAN],
+            ..split
+        })
+        .is_err());
+        let (empty, work) = run(PeriodicSplit {
+            support_limit: 0,
+            ..split
+        })
+        .unwrap();
+        assert_eq!(work, [0; 2]);
+        assert!(empty.len() >= 2 && empty.iter().all(|r| r.order.is_err()));
+        let (cells, work) = run(split).unwrap();
+        let mut pending = 0;
+        let mut first = None;
+        let mut arcs = 0;
+        let mut wrapped = 0;
+        for (i, r) in cells.iter().enumerate() {
+            let rsq = Iv::new(r.lo[1], r.hi[1]).square() + Iv::new(r.lo[2], r.hi[2]).square();
+            let touches = rsq.lo() <= 0.75 && rsq.hi() >= 0.75;
+            let Ok(RegionOrder::Exchange(x)) = &r.order else {
+                assert!(!touches, "missing arc {r:?}");
+                pending += usize::from(r.order.is_err());
+                continue;
+            };
+            assert!(touches && x.exposed());
+            first.get_or_insert(i);
+            arcs += 1;
+            for (t, f) in x.ends.into_iter().zip(x.free_ends.unwrap()) {
+                assert!((iv(t).square() + iv(f).square() - Iv::point(0.75)).has_zero());
+            }
+            let pair = |s: &DepthExchange| [s.lower[s.first], s.lower[s.first + 1]];
+            for visit in pair(x) {
+                // At the tie x=3.5 the two exposed caps are at
+                // signed latitudes ±π/6 on the same source charts.
+                let v = match visit.root.unique.generator {
+                    End(0) => std::f64::consts::FRAC_PI_6,
+                    Start(1) => -std::f64::consts::FRAC_PI_6,
+                    _ => panic!("wrong cap"),
+                };
+                let [l, h] = visit.root.within[1];
+                assert!(l <= v && v <= h);
+            }
+            for link in x.neighbors {
+                let to = link.unwrap();
+                let Ok(RegionOrder::Exchange(y)) = &cells[to.region].order else {
+                    panic!()
+                };
+                if i >= to.region {
+                    continue;
+                }
+                let p = pair(x)[0];
+                let q = pair(y)[usize::from(to.swapped)];
+                assert_eq!(p.root.unique.generator, q.root.unique.generator);
+                if (iv(p.root.within[0]).mid() - iv(q.root.within[0]).mid()).abs()
+                    > std::f64::consts::PI
+                {
+                    wrapped += 1;
+                }
+            }
+        }
+        let cycle = ArrangedRegion::exchange_cycle(&cells, first.unwrap()).unwrap();
+        eprintln!(
+            "periodic exchange {} work {work:?} pending {pending} arcs {arcs} wrapped {wrapped}",
+            cells.len()
+        );
+        assert_eq!(cycle.len(), arcs);
+        assert_eq!(wrapped, 1);
+    }
+
+    #[test]
     fn tilted_velocity_changes_meridian_and_preserves_closure() {
         let b = build::sphere([0.; 3], [1., 0., 0.], 1.).unwrap();
         let motion = path(0.087);

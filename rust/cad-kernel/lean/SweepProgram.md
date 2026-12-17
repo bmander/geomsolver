@@ -502,3 +502,63 @@ exposed region between cycles. Verify opposite uses, vertex links
 and shell ownership against the interval union before realizing
 native geometry. The remaining search domains, geometry bounds and
 validated Benchy sweep under 120 seconds are open.
+
+## C–G — All five reference curves on one source
+
+The +x polar charts from the cap tests now support the central
+order exchange too. [Paired periodic cuts](SectionIsolation.md#one-arrangement-with-two-periodic-cuts)
+preserve the same physical sources and the same motion. The
+[recut lemma](CapCycle.lean) identifies each shifted root in the
+other chart's uniqueness domain. The method checks unchanged v and
+time coordinates, both visit identities and the oriented labels.
+It uses no expected seam radius in the solver.
+
+For L = 3, project along +x over the square [−0.923,0.917]² in y,z.
+Split at z = −0.003 and take cuts π/2 below and −π/2 above. Use seven
+bins, depth 11 per half, 3,500,000 support tests per half including
+recovery, then at most eight further levels of order refinement with
+400,000 splits per half. The two halves use 167,122 and 176,288
+support tests. Of 3,344 regions, 239 carry one exposed order-exchange
+cycle and 480 are unresolved. The cycle crosses the split twice.
+One link changes the lift by a turn. Both caps are continuous across
+the link, with the correct latitudes π/6 on the first end cap and
+−π/6 on the second start cap. Every cell meeting y² + z² = 3/4
+carries an exchange. The endpoint enclosures contain the exact
+circle and all reciprocal links return in the original branch order.
+Zero budget leaves the regions unresolved.
+
+### Which domains remain open
+
+The same projection audit at four depths measures the union of
+pending **ray origins** in the square. It uses exact rational areas
+from the binary64 rectangle corners. All open regions first failed
+support isolation. The reference circle is tested after arrangement.
+The timing column covers the paired arrangement with four concurrent
+runs at Rust opt-level 1. It excludes envelope setup and native output.
+
+| Depth | Regions | Unresolved | Unresolved area | Exchange pieces / cells meeting circle | Closed | Seconds |
+|---|---:|---:|---:|---:|:---:|---:|
+| 9 | 1,072 | 479 | 46.7773% | 60 / 134 | no | 1.96 |
+| 11 | 3,344 | 480 | 11.7188% | 239 / 239 | yes | 3.27 |
+| 13 | 6,243 | 718 | 4.3823% | 287 / 287 | yes | 5.24 |
+| 15 | 9,942 | 1,242 | 1.8951% | 288 / 288 | yes | 7.30 |
+
+At depth 15 the 166 pending rectangles near the source poles lie
+inside r < 0.071. All 1,076 others lie within 0.983 < r < 1.015.
+Of these, 588 actually intersect the r = 1 silhouette, 368 are
+strictly inside and 120 strictly outside. The axial projection
+collapses the side walls along the direction of motion, so finer
+subdivision alone cannot supply a regular chart on those walls.
+The percentages apply only to this square. Unobserved regions of
+the full spatial extent remain obligations.
+
+All 72 local Benchy diagnostic rows again agree with `4d5771c5b`
+excluding timing. These two explicit APIs still require caller
+choices of chart and domain. There is no change to default dispatch.
+
+**Next connection** — Cover the walls with transverse charts and
+relate their end fibers directly to the two time limits. Resolve
+the polar gaps with regular charts and prove that the exposed
+regions between the five cycles induce the right oriented loops.
+The complete shell, error checks and validated Benchy timing remain
+open.

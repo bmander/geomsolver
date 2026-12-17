@@ -349,7 +349,7 @@ fn shares(index: &SectionIndex, dir: V, a: &ArrangedRegion, b: &ArrangedRegion) 
             poses: &poses,
         }
         .restrict(&mut root);
-        contains(to.cap.unique.args, root.within)
+        contains_lift(index, to.cap.unique, root.within)
     };
     inside(p, q, b, 1) || inside(q, p, a, 0)
 }

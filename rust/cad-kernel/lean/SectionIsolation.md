@@ -1138,3 +1138,33 @@ complete cycle supplies sewing vertices. The caller must still cover
 the rest of the face, find additional components, resolve physical
 trim intersections and chart singularities, and verify the adjoining
 two-dimensional regions. A closed rim alone cannot certify a shell.
+
+## One arrangement with two periodic cuts
+
+`Envelope::arrange_periodic` partitions a rectangular ray domain on
+one interior wall. Each half uses its own angular cut for complete
+periodic faces, with unchanged equations and the same physical trim
+limits. The split plan supplies both cuts and per-side limits for
+support work, binary depth and subsequent ordering. Each half keeps
+all its unresolved regions. The returned work counts include support
+recovery. The two region lists are joined **before** computing
+neighbors, so all links index one common arrangement.
+
+For a potential depth exchange link, restrict both visits of one
+arc to the shared wall and the bounded transverse endpoint. Require
+the same generators, compatible sector counts and containment of the
+restricted visits in the opposite uniqueness domains, allowing the
+same permutation of the two visits as in the single-chart test.
+The new step permits u, u − 2π or u + 2π, with outward interval bounds
+for each shift. Require containment of the full shifted enclosure.
+This change only applies to angle parameters of recognized periodic
+faces and their time caps. The meridian, time, physical edge and knot
+parameters retain the ordinary containment test. A time-cap transition
+uses the same rule for its single identifying cap lift. The lemma
+`CapCycle.recut` gives the identity under periodic evaluation and
+uniqueness. An overlap of spatial bounds alone cannot join the arcs.
+
+The proof does not find suitable cuts. Both the split wall and the
+two angular cuts are supplied by the caller. A complete cycle can
+coexist with unrelated pending regions. Check both the region status
+and the endpoint links when deciding whether to continue to sewing.

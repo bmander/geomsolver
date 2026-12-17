@@ -485,11 +485,7 @@ fn continues(
                 poses: &poses,
             }
             .restrict(&mut root);
-            (0..3).all(|k| {
-                let [lo, hi] = q.root.unique.args[k];
-                let [u, v] = root.within[k];
-                lo <= u && v <= hi
-            })
+            contains_lift(index, q.root.unique, root.within)
         })
     };
     [false, true]
@@ -499,7 +495,7 @@ fn continues(
 
 // Each side of a cut is partitioned into intervals with disjoint
 // interiors. Merge the sorted sides. Only use on a single disjoint
-// cover with a common index, projection and direction.
+// cover with a common source, projection and direction.
 pub(super) fn connect(index: &SectionIndex, dir: V, regions: &mut [ArrangedRegion]) {
     use std::collections::BTreeMap;
     let mut cuts = BTreeMap::new();

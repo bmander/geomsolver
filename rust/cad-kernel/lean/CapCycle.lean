@@ -96,6 +96,26 @@ theorem transfer {V P R : Type} [OfNat R 0] (proj : V → P) (g : V → R) (insi
   rw [←sole (proj v) v hv rfl]
   exact ⟨rfl,zero⟩
 
+-- The source evaluation, including its time and selected equations,
+-- repeats after one turn. A translated preimage in the next chart's
+-- uniqueness region identifies exactly the same visit. This applies
+-- independently to both visits at a regular depth exchange.
+theorem recut {R V P : Type} [CommRing R] (p u : R) (v : V) (x : R → V → P)
+    (period : ∀ r w, x (r+p) w = x r w)
+    (t : R) (w : V) (inside : R → V → Prop)
+    (one : ∀ s z, inside s z → x s z = x u v → (s,z) = (t,w))
+    (r : R) (turn : r = u ∨ r = u+p ∨ r = u-p)
+    (accept : inside r v) :
+    r = t ∧ v = w ∧ x t w = x u v := by
+  have eq : x r v = x u v := by
+    rcases turn with a | b | c
+    · rw [a]
+    · rw [b,period]
+    · have add : r+p = u := by grind
+      exact (period r v).symm.trans (congrArg (fun s => x s v) add)
+  obtain ⟨a,b⟩ := Prod.mk.inj (one r v accept eq)
+  exact ⟨a,b,by rw [←a,←b,eq]⟩
+
 -- The ordered integer counts are converted to the source outward
 -- orientation before comparison. A reversed view swaps both sides.
 def counts (outward : Bool) (a b : Nat) := if outward then (a,b) else (b,a)

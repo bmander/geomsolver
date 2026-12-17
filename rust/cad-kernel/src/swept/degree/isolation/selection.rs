@@ -535,6 +535,92 @@ impl RegionCover<'_, '_, '_> {
     }
 }
 
+// The caller has checked both visits have the same generator.
+// A shifted chart represents the same point modulo one full turn
+// only for periodic source faces. Never shift edge parameters or time.
+fn contains_lift(index: &SectionIndex, target: SearchBox, within: Box3) -> bool {
+    let inside = |k: usize, [l, h]: Span| target.args[k][0] <= l && h <= target.args[k][1];
+    if !inside(1, within[1]) || !inside(2, within[2]) {
+        return false;
+    }
+    if inside(0, within[0]) {
+        return true;
+    }
+    let (Start(i) | End(i) | Face(i)) = target.generator else {
+        return false;
+    };
+    if target.on_sheet || !matches!(index.bands.get(i), Some(Some(_))) {
+        return false;
+    }
+    let u = iv(within[0]);
+    [u - turn(), u + turn()]
+        .into_iter()
+        .any(|p| p.bounds().is_some_and(|s| inside(0, s)))
+}
+
+/// Two adjacent parallel-ray rectangles on the same source. Each
+/// side can choose its artificial cut for complete angular faces.
+/// Search limits and subdivision depths apply per side.
+#[derive(Debug, Clone, Copy)]
+pub struct PeriodicSplit {
+    /// Divide the varying coordinate at this interior value.
+    pub axis: usize,
+    pub at: f64,
+    /// Lower angular limit on the low and high sides, in [-π,π].
+    pub cuts: [f64; 2],
+    pub bins: usize,
+    pub support_depth: usize,
+    /// Combined interval tests for isolation and recovery.
+    pub support_limit: usize,
+    pub order_depth: usize,
+    pub order_splits: usize,
+}
+
+impl Envelope<'_> {
+    /// Arrange both halves with independent periodic charts, then
+    /// join reciprocal wall endpoints over the entire rectangle.
+    /// Returned work counts include support recovery. A successful
+    /// call can still contain unresolved regions and open links.
+    pub fn arrange_periodic(
+        &self,
+        lo: V,
+        hi: V,
+        dir: V,
+        plan: PeriodicSplit,
+    ) -> Result<(Vec<ArrangedRegion>, [usize; 2]), KernelError> {
+        let k = plan.axis;
+        if k >= 3
+            || !(lo[k] < plan.at && plan.at < hi[k])
+            || !plan.cuts.iter().all(|c| c.abs() <= std::f64::consts::PI)
+            || (0..3).filter(|&j| lo[j] < hi[j]).count() != 2
+        {
+            return Err(KernelError::failed("invalid periodic section split"));
+        }
+        let a = self.index_with_cut(plan.bins, Some(plan.cuts[0]))?;
+        let b = self.index_with_cut(plan.bins, Some(plan.cuts[1]))?;
+        let mut regions = Vec::new();
+        let mut work = [0; 2];
+        for (side, index) in [&a, &b].into_iter().enumerate() {
+            let (mut l, mut h) = (lo, hi);
+            if side == 0 {
+                h[k] = plan.at;
+            } else {
+                l[k] = plan.at;
+            }
+            let mut c =
+                index.isolate_adaptive(l, h, dir, plan.support_depth, plan.support_limit)?;
+            c.recover_support(plan.support_limit.saturating_sub(c.tested()));
+            work[side] = c.tested();
+            regions.extend(c.arrange(plan.order_depth, plan.order_splits, true));
+        }
+        // Root restriction uses the common source equations. Only
+        // lift containment depends on how a periodic cut was placed.
+        depth::connect(&a, dir, &mut regions);
+        cap::connect(&a, dir, &mut regions);
+        Ok((regions, work))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
