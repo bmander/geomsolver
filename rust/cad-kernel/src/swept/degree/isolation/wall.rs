@@ -294,7 +294,7 @@ impl SectionIndex<'_, '_> {
 impl Envelope<'_> {
     /// Search a complete periodic face for one exposed regular
     /// contact graph over the supplied meridian band and full time.
-    /// The tested outward segment is X + [0,height] n, where n is
+    /// The tested outward segment is `X + [0,height] n`, where n is
     /// the unnormalized oriented source normal. A wider segment
     /// strengthens the check but may encounter unrelated geometry.
     /// The limit counts target attempts and candidate source boxes.

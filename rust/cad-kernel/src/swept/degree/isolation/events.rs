@@ -30,7 +30,7 @@ pub struct RunEnd {
 }
 
 /// A single support root over a closed interval. Its exact lower
-/// and upper endpoints are enclosed by ends[0] and ends[1].
+/// and upper endpoints are enclosed by `ends[0]` and `ends[1]`.
 #[derive(Debug)]
 pub struct SectionRun {
     pub support: SearchBox,

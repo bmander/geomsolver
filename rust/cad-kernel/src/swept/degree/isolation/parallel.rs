@@ -114,7 +114,7 @@ impl SectionIndex<'_, '_> {
     }
 
     /// Cover every parallel line whose origin lies in the closed box
-    /// [lo,hi]. Each reported box contains one support root for *each*
+    /// `[lo,hi]`. Each reported box contains one support root for *each*
     /// origin, subject to the enclosure assumptions. No single numerical
     /// hit represents such a family, so hit is always None. A branch that
     /// ends in the region can leave unresolved boxes.

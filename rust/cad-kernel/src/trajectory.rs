@@ -360,12 +360,16 @@ pub trait Path: Send + Sync + std::fmt::Debug {
     /// Time derivative of the material velocity expressed in body
     /// coordinates at a fixed source point, if available.
     fn body_velocity_rate(&self, _t: f64, _point: V3) -> Option<V3> { None }
+    // Internal witnesses for the interval solver. MotionJet and its
+    // arithmetic are implementation details outside the stable API.
     /// Outward enclosures of the pose and its first two derivatives.
     /// Section isolation must defer when the path cannot supply these.
+    #[doc(hidden)]
     fn motion_jet(&self, _domain: Interval) -> Option<MotionJet> { None }
-    /// Exact structural witness on [0,1]. No rotation and displacement
+    /// Exact structural witness on `[0,1]`. No rotation and displacement
     /// equal to the cubic Bézier with these controls minus this pivot.
     /// A sample fit is insufficient for analytical sweep construction.
+    #[doc(hidden)]
     fn translation_cubic(&self) -> Option<(V3,[V3;4])> { None }
     /// The pose at `t` alone: `at`'s, unless the path reads it more cheaply.
     fn pose(&self, t: f64) -> Result<Pose, KernelError> { let m = self.at(t)?; Ok(Pose { r: m.r, p: m.p }) }
