@@ -4,6 +4,10 @@
 use super::*;
 use crate::topo::Pcurve;
 
+#[path = "cycle.rs"]
+mod cycle;
+pub use cycle::{CapArc, CapCycle, CapCycleIssue, CapVertex};
+
 #[path = "cap.rs"]
 mod cap;
 pub use cap::CapTransition;
@@ -115,6 +119,9 @@ fn uv_range(
 // Each accepted piece is disjoint from the box. A failure is never an
 // exclusion. Trying both axes avoids some ray/vertex alignments.
 fn clip(index: &SectionIndex, i: usize, uv: [Iv; 2], k: usize) -> Option<bool> {
+    if let Some(Some(band)) = index.bands.get(i) {
+        return band.interior(uv).then_some(true);
+    }
     let tool = index.env.tool;
     let f = &tool.faces()[i];
     let h = 1 - k;

@@ -54,6 +54,7 @@ pub struct SectionReport {
 pub struct SectionIndex<'e, 'a> {
     env: &'e Envelope<'a>,
     inverse: inverse::InverseCache,
+    bands: Vec<Option<Band>>,
     path: &'a dyn Path,
     tree: Bvh<3>,
     boxes: Vec<SearchBox>,
@@ -373,11 +374,108 @@ impl<const N: usize> System<N> for Equations<'_, '_, '_> {
     }
 }
 
+// Only a complete periodic rectangle with two opposite uses of the
+// same edge allows moving the artificial u cut. The physical v limits
+// and all other trim edges remain in the ordinary support search.
+#[derive(Clone, Copy)]
+struct Band {
+    start: f64,
+    v: Span,
+    seam: crate::topo::EdgeId,
+}
+
+impl Band {
+    fn read(face: &crate::topo::Face, start: f64) -> Option<Self> {
+        use crate::topo::Pcurve;
+        use std::f64::consts::TAU;
+        if !matches!(
+            face.surface,
+            Surface::Sphere(..) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Torus(..)
+        ) {
+            return None;
+        }
+        let [wire] = face.loops.as_slice() else {
+            return None;
+        };
+        if wire.len() != 4 {
+            return None;
+        }
+        let mut ends = Vec::new();
+        for c in wire {
+            let Pcurve::Line { a, b } = c.pcurve else {
+                return None;
+            };
+            ends.push(if c.reversed { [b, a] } else { [a, b] });
+        }
+        for i in 0..4 {
+            if ends[i][1] != ends[(i + 1) % 4][0] {
+                return None;
+            }
+        }
+        let i = usize::from(ends[0][0][0] != ends[0][1][0]);
+        let j = (i + 2) % 4;
+        let [[u, a], [w, b]] = ends[i];
+        let [[z, c], [t, d]] = ends[j];
+        if !a.is_finite()
+            || !b.is_finite()
+            || u != w
+            || z != t
+            || a != d
+            || b != c
+            || a == b
+            || u.min(z) != 0.
+            || u.max(z) != TAU
+            || wire[i].edge != wire[j].edge
+            || wire[i].reversed == wire[j].reversed
+        {
+            return None;
+        }
+        Some(Self {
+            start,
+            v: [a.min(b), a.max(b)],
+            seam: wire[i].edge,
+        })
+    }
+    fn u(self) -> Span {
+        [self.start, (Iv::point(self.start) + turn()).hi()]
+    }
+    fn interior(self, [u, v]: [Iv; 2]) -> bool {
+        self.start < u.lo()
+            && u.hi() < (Iv::point(self.start) + turn()).lo()
+            && self.v[0] < v.lo()
+            && v.hi() < self.v[1]
+    }
+}
+
+// Enclose the real period on both sides. Only the outer endpoint is
+// used to search. The inner endpoint protects against duplicate lifts.
+fn turn() -> Iv {
+    use std::f64::consts::TAU;
+    Iv::new(TAU.next_down(), TAU.next_up())
+}
+
 impl<'a> Envelope<'a> {
     /// Cover the entire UV rectangles from the source domains, source
     /// edges, cap rectangles and possible C0 knot lines. This audit does
     /// not assume the sampled contact index found every component.
     pub fn section_index(&self, bins: usize) -> Result<SectionIndex<'_, 'a>, KernelError> {
+        self.index_with_cut(bins, None)
+    }
+
+    fn index_with_cut(
+        &self,
+        bins: usize,
+        cut_at: Option<f64>,
+    ) -> Result<SectionIndex<'_, 'a>, KernelError> {
+        let bands: Vec<_> = match cut_at {
+            Some(start) => self
+                .tool
+                .faces()
+                .iter()
+                .map(|f| Band::read(f, start))
+                .collect(),
+            None => vec![],
+        };
         let Trajectory::General(path) = self.path else {
             return Err(KernelError::failed("no motion jet for this trajectory"));
         };
@@ -456,6 +554,13 @@ impl<'a> Envelope<'a> {
             let s = &f.surface;
             let d = &self.domains[i];
             let [u, v] = [0, 1].map(|k| {
+                if let Some(Some(band)) = bands.get(i) {
+                    return if k == 0 {
+                        band.u().to_vec()
+                    } else {
+                        band.v.to_vec()
+                    };
+                }
                 let (mut lo, mut hi) = (d.lo[k], d.hi[k]);
                 if let Surface::BSpline(_, n) = s {
                     let domain = n.domain()[k];
@@ -503,6 +608,9 @@ impl<'a> Envelope<'a> {
             }
         }
         for (i, &id) in self.edges.iter().enumerate() {
+            if bands.iter().flatten().any(|b| b.seam == id) {
+                continue;
+            }
             let e = self.tool.edge(id);
             let EdgeCurve::Curve(c) = &e.curve else {
                 continue;
@@ -534,6 +642,7 @@ impl<'a> Envelope<'a> {
         }
         Ok(SectionIndex {
             env: self,
+            bands,
             inverse: inverse::InverseCache::new(self.tool.faces().len()),
             path: path.as_ref(),
             tree: Bvh::new(bounds.into_iter()),
@@ -548,11 +657,11 @@ impl<'a> Envelope<'a> {
 #[path = "isolation/parallel.rs"]
 mod parallel;
 pub use parallel::{
-    ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, CapTransition,
-    Crossing, DepthExchange, EventBox, ExchangeLink, ParallelReport, ProjectionTest, RegionCover,
-    RegionNode, RegionOrder, RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun,
-    SectionStrip, SelectedRegion, SelectionIssue, StripLink, StripSeam, ViewCheck, ViewIssue,
-    ViewLink, ViewRegion, ViewReport,
+    ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, CapArc, CapCycle,
+    CapCycleIssue, CapTransition, CapVertex, Crossing, DepthExchange, EventBox, ExchangeLink,
+    ParallelReport, ProjectionTest, RegionCover, RegionNode, RegionOrder, RegionVisit, RunCut,
+    RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue,
+    StripLink, StripSeam, ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport,
 };
 
 impl Equations<'_, '_, '_> {

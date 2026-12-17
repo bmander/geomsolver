@@ -26,7 +26,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) and [cap transitions](CapTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
-| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean) and [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
+| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits) and [periodic cap cycles](CapCycle.lean) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | Analytical evaluation, interpolated geometry and native checks on selected examples | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
 | I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
 
@@ -450,3 +450,55 @@ this coverage. Require a single closed edge cycle with source identity
 and consistent labels before using it to sew the reference family.
 The full native shell, error bounds and two-minute Benchy requirement
 remain open.
+
+## C–G — Closing a cap rim through several views
+
+[Periodic ownership](CapCycle.lean) and the [source band search](SectionIsolation.md#a-regular-cap-rim-across-multiple-viewing-directions)
+extend the transition check around a full turn. Each accepted interval
+owns one part of a regular speed-zero graph. Consecutive intervals
+share a unique source root, including at the period. The tests check
+changing ray pivots and shifted chart cuts, both material counts,
+the cap side, the enclosures of every shared vertex and a point
+inside every arc against an independent formula.
+
+For L = 3 the two sphere charts use +x as polar axis, keeping the
+rims clear of both poles. Each search uses v in [−0.15,0.15], nine
+bins and a limit of 3,500,000 interval tests and strip attempts.
+
+| Cap | Physical x | Pieces | Work | Open pieces |
+|---|---:|---:|---:|---:|
+| First start | 0 | 65 | 176,385 | 0 |
+| First end | 3 | 237 | 1,061,572 | 0 |
+| Second start | 4 | 233 | 1,032,401 | 0 |
+| Second end | 7 | 65 | 161,015 | 0 |
+
+The 600 vertices are internal subdivision identities. The four
+circles each separate coverage 1 from 0. This count says nothing
+about the number of native B-rep edges required. A single unit
+sphere moving parallel to (1,0.087,−0.0435) has the nonconstant
+start rim v = −atan(0.087 cos u − 0.0435 sin u). It closes in 80
+pieces and 271,281 work units. Removing a piece or changing its
+sector counts prevents closure. Budgets of 0, 100 and 10,000
+preserve the union of accepted and unresolved intervals. A hole or
+two distinct physical edges in place of a seam prevent recutting.
+
+These are local graphs under the regularity and enclosure assumptions
+in SectionIsolation. Chart orientation was chosen in the fixtures.
+In particular, the earlier depth exchange circle used +z as polar
+axis. Its chart and the four cap cycles still need a common source
+identification. The new API requires an enclosing band and does
+not prove absence of other components outside that band.
+
+The four Benchy yaw audits reproduced all 72 diagnostic rows of
+`4d5771c5b` excluding timing. The 326 regular stacks still agree
+with the separate center search. The local results remain 186/192
+lines, 144/192 squares including arrangement and refinement, and
+1,085/1,304 projection transfers. These audits do not call
+`cap_cycle` or time native sweep construction.
+
+**Next connection** — Carry the order exchange and both time limits
+on one common source. Require oriented boundary uses for each
+exposed region between cycles. Verify opposite uses, vertex links
+and shell ownership against the interval union before realizing
+native geometry. The remaining search domains, geometry bounds and
+validated Benchy sweep under 120 seconds are open.

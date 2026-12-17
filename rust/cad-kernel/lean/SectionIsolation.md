@@ -1072,3 +1072,69 @@ This first version needs a graph spanning both free walls with the
 same transverse axis on neighboring cells. Transitions at corners,
 changes of axis, multiple simultaneous time limits and intervening
 depth exchanges remain separate obligations.
+
+## A regular cap rim across multiple viewing directions
+
+A closed cap rim need not be a graph in any one ray projection.
+Use a periodic source coordinate u and a closed interior v band J.
+For a time limit t, let g(u,v) be the source normal dotted with the
+velocity at t. On a candidate interval I of u, require the interval
+D enclosing ∂ᵥg on I × J to exclude zero. With m the midpoint of J,
+check
+
+    m − g(I,m) / D ⊂ interior(J).
+
+For each fixed u the derivative has a strict sign, so g is strictly
+monotone. The strict inclusion gives opposite signs at the ends of J
+by the mean value theorem. Thus there is exactly one root v(u).
+Use the original derivative enclosure to contract the v interval
+further. The sign of D, the face sense and the choice of time limit
+determine which side belongs to the cap. These steps assume a smooth
+regular source chart and a valid motion jet at the limit.
+
+[The Rust implementation](../src/swept/degree/isolation/cycle.rs)
+proposes rays using the normal, velocity and their cross product.
+The proposal has no role in acceptance. Enclose the **entire** lifted
+arc in a ray origin rectangle by projection to a fixed coordinate
+plane. Require a regular cap transition on that rectangle, with the
+same cap generator and with the complete lifted parameter box inside
+the cap's uniqueness domain. At each u the point projects to an origin
+in the rectangle. Its unique cap lift is the point we started with.
+Consequently the speed zero is the same seam in that projection.
+This step rules out joining a nearby branch of the same surface.
+Orient the two counts by the source normal and check agreement along
+the cycle. A cycle with positive counts on both sides is buried.
+
+### Periodic chart and ownership
+
+For an elementary surface with angular u, move the chart cut only
+on a single full rectangular wire with opposite uses of the same
+seam edge. The wire must have straight pcurves with matching corners
+and span u from 0 to the kernel's full-turn constant. This assumes
+a valid input B-rep in which that constant represents the exact
+period. Keep both physical v limits. At a cut c, use an outward
+upper bound for c + 2π in the domain search and a strict inward
+bound when accepting each root. The latter prevents accepting
+both a root and a padded copy. When converting canonical u to the
+shifted chart, subtract an interval enclosing 2π. A root touching a
+cut remains unresolved in that chart. The unshifted public section
+index continues to search its original source domains.
+
+[CapCycle.lean](CapCycle.lean) proves the half-open ownership rule
+for an entire accepted subdivision tree, the separation of lifts
+in an inner strip, transfer by unique cap lift, equality of shared
+vertices by unique periodic source zero, and orientation of counts.
+Existence of the regular graph, validity of the ray rectangle,
+periodicity, and sound floating-point enclosures are hypotheses.
+The last piece covers the exact full turn, with ownership restricted
+to [0,2π). The shared vertex uses u = 0. Intersect adjacent point
+and v enclosures to bound that vertex after establishing identity.
+
+`Envelope::cap_cycle` takes a generator, v band, initial bin count
+and work limit. Work counts subdivision attempts and interval search
+tests including support recovery. The result retains any open arc
+with a budget, graph, projection, identity or sector issue. Only a
+complete cycle supplies sewing vertices. The caller must still cover
+the rest of the face, find additional components, resolve physical
+trim intersections and chart singularities, and verify the adjoining
+two-dimensional regions. A closed rim alone cannot certify a shell.
