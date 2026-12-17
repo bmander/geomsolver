@@ -1304,6 +1304,30 @@ fn touching_pieces_share_a_line_only_with_material_identity() {
     };
     assert_eq!(events(&tool), 2);
     assert_eq!(events(&joined), 0);
+
+    // The same cancellation must hold over the whole origin box,
+    // even where the numerical classifier is never called.
+    let select = |b: &cad_kernel::topo::Brep| {
+        let env = Envelope::new(b, &path, [0., 1.], 12).unwrap();
+        let index = env.section_index(7).unwrap();
+        let cover = index
+            .isolate_adaptive(
+                [1.47, -1.47, 0.13],
+                [1.471, -1.469, 0.131],
+                [1., 1., 0.],
+                0,
+                50000,
+            )
+            .unwrap();
+        cover.select_regions(0, 0).pop().unwrap().visits
+    };
+    assert!(matches!(
+        select(&tool),
+        Err(cad_kernel::swept::degree::SelectionIssue::Depth(_))
+    ));
+    let stack = select(&joined).unwrap();
+    assert_eq!(stack.len(), 2);
+    assert!(stack.iter().all(|v| v.exposed()));
 }
 
 #[test]

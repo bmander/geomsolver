@@ -48,12 +48,28 @@ pub struct SelectedRegion {
 
 // UV ranges use the actual pcurve parameterization. In particular the
 // endpoints stored for an inverse pcurve only choose the periodic branch.
-fn uv_range(pc: &Pcurve, e: &crate::topo::Edge, surface: &Surface, span: Span) -> Option<[Iv; 2]> {
-    let uv = match pc {
+fn uv_range(
+    index: &SectionIndex,
+    i: usize,
+    side: &crate::topo::Coedge,
+    span: Span,
+) -> Option<[Iv; 2]> {
+    let e = index.env.tool.edge(side.edge);
+    let uv = match &side.pcurve {
         Pcurve::Line { a, b } => {
             let [lo, hi] = e.t.map(Iv::point);
             let s = (iv(span) - lo) / (hi - lo);
-            [0, 1].map(|k| Iv::point(a[k]) + s * (Iv::point(b[k]) - Iv::point(a[k])))
+            // An outward rounding beyond the original knot domain
+            // would add a spurious zero partial to a clamped sheet.
+            // affineRange applies only within the edge's own span.
+            [0, 1].map(|k| {
+                let q = Iv::point(a[k]) + s * (Iv::point(b[k]) - Iv::point(a[k]));
+                if e.t[0] <= span[0] && span[1] <= e.t[1] {
+                    q.meet(Iv::new(a[k], b[k]))
+                } else {
+                    q
+                }
+            })
         }
         Pcurve::Curve(c) => {
             let q = c.enclose([span]);
@@ -62,17 +78,7 @@ fn uv_range(pc: &Pcurve, e: &crate::topo::Edge, surface: &Surface, span: Span) -
             }
             [q.at[0], q.at[1]]
         }
-        Pcurve::Inverse { .. } => {
-            let (Surface::Plane(f), EdgeCurve::Curve(c)) = (surface, &e.curve) else {
-                return None;
-            };
-            let q = c.enclose([span]);
-            if !q.proved {
-                return None;
-            }
-            let p = sub3(q.at, c3(f.o));
-            [f.x, f.y].map(|v| dot3(c3(v), p))
-        }
+        Pcurve::Inverse { .. } => index.inverse_range(i, side, span)?,
     };
     uv.iter().all(|x| x.0.is_some()).then_some(uv)
 }
@@ -82,33 +88,41 @@ fn uv_range(pc: &Pcurve, e: &crate::topo::Edge, surface: &Surface, span: Span) -
 // split until every piece either misses the ray or is strictly ahead.
 // Each accepted piece is disjoint from the box. A failure is never an
 // exclusion. Trying both axes avoids some ray/vertex alignments.
-fn clip(tool: &Brep, i: usize, uv: [Iv; 2], k: usize) -> Option<bool> {
+fn clip(index: &SectionIndex, i: usize, uv: [Iv; 2], k: usize) -> Option<bool> {
+    let tool = index.env.tool;
     let f = &tool.faces()[i];
     let h = 1 - k;
     let mut inside = false;
     let mut stack = Vec::new();
-    for c in f.loops.iter().flatten() {
-        let e = tool.edge(c.edge);
-        let range = |s| uv_range(&c.pcurve, e, &f.surface, s);
-        stack.push(e.t);
-        let mut budget = 128usize;
-        while let Some([lo, hi]) = stack.pop() {
-            budget = budget.checked_sub(1)?;
-            let b = range([lo, hi])?;
-            if b[h].hi() < uv[h].lo() || b[h].lo() > uv[h].hi() || b[k].hi() < uv[k].lo() {
+    for wire in &f.loops {
+        if let [only] = wire.as_slice() {
+            if index.outside_loop(i, only, uv) {
                 continue;
             }
-            if b[k].lo() > uv[k].hi() {
-                let side = |t| positive(range([t, t])?[h] - Iv::point(uv[h].mid()));
-                inside ^= side(lo)? ^ side(hi)?;
-                continue;
+        }
+        for c in wire {
+            let e = tool.edge(c.edge);
+            let range = |s| uv_range(index, i, c, s);
+            stack.push(e.t);
+            let mut budget = 128usize;
+            while let Some([lo, hi]) = stack.pop() {
+                budget = budget.checked_sub(1)?;
+                let b = range([lo, hi]).unwrap_or([Iv::ANY; 2]);
+                if b[h].hi() < uv[h].lo() || b[h].lo() > uv[h].hi() || b[k].hi() < uv[k].lo() {
+                    continue;
+                }
+                if b[k].lo() > uv[k].hi() {
+                    let side = |t| positive(range([t, t])?[h] - Iv::point(uv[h].mid()));
+                    inside ^= side(lo)? ^ side(hi)?;
+                    continue;
+                }
+                let mid = lo * 0.5 + hi * 0.5;
+                if !(lo < mid && mid < hi) {
+                    return None;
+                }
+                stack.push([lo, mid]);
+                stack.push([mid, hi]);
             }
-            let mid = lo * 0.5 + hi * 0.5;
-            if !(lo < mid && mid < hi) {
-                return None;
-            }
-            stack.push([lo, mid]);
-            stack.push([mid, hi]);
         }
     }
     Some(inside)
@@ -124,6 +138,42 @@ struct Candidate {
     enter: bool,
 }
 
+// A crease has two one-sided speed signs. At the knot the ordinary
+// evaluator chooses the right span. Restrict the left polynomial
+// explicitly instead of perturbing the knot in floating point.
+fn knot_sides(
+    net: &crate::nurbs::Net,
+    k: usize,
+    c: f64,
+    chart: Span,
+    free: Span,
+) -> Option<[I3; 2]> {
+    let (knots, degree) = if k == 0 {
+        (&net.uknots, net.du)
+    } else {
+        (&net.vknots, net.dv)
+    };
+    let start = knots.partition_point(|&t| t < c);
+    let end = knots.partition_point(|&t| t <= c);
+    if start == 0 || end == knots.len() || end - start != degree {
+        return None;
+    }
+    let pair = |fixed, other| {
+        if k == 0 {
+            [fixed, other]
+        } else {
+            [other, fixed]
+        }
+    };
+    let uv = pair([c, c], free);
+    let (left, _) = net.contact_span(pair([knots[start - 1], c], chart), uv)?;
+    let right = net.enclose(uv);
+    if !left.proved || !right.proved {
+        return None;
+    }
+    Some([left, right].map(|p| cross3(p.d[0], p.d[1])))
+}
+
 impl Equations<'_, '_, '_> {
     fn edge_sign(
         &self,
@@ -134,16 +184,13 @@ impl Equations<'_, '_, '_> {
     ) -> Result<Option<bool>, SelectionIssue> {
         let g = Edge(i);
         let env = self.index.env;
-        if env.twins[i].is_some() {
-            return Err(SelectionIssue::SourceTrim(g));
-        }
         let id = env.edges[i];
 
         let mut flows = [false; 2];
         for side in env.tool.edge_uses(id) {
             let f = env.tool.face(side.face);
             let c = &f.loops[side.lp][side.at];
-            let uv = uv_range(&c.pcurve, env.tool.edge(id), &f.surface, [u.lo(), u.hi()])
+            let uv = uv_range(self.index, side.face.index(), c, [u.lo(), u.hi()])
                 .ok_or(SelectionIssue::SourceTrim(g))?
                 .map(|q| [q.lo(), q.hi()]);
             let src = f.surface.enclose(uv);
@@ -160,7 +207,7 @@ impl Equations<'_, '_, '_> {
     fn visit(&self, mut root: RootBox) -> Result<Option<Candidate>, SelectionIssue> {
         use SelectionIssue::*;
         let g = self.cell.generator;
-        if self.cell.on_sheet || matches!(g, Knot(..)) {
+        if self.cell.on_sheet {
             return Err(SourceTrim(g));
         }
         // Restrict any enclosures inherited from larger origin boxes.
@@ -191,8 +238,8 @@ impl Equations<'_, '_, '_> {
             Start(i) | End(i) | Face(i) => {
                 let f = &self.index.env.tool.faces()[i];
                 let uv = [iv(x[0]), iv(x[1])];
-                if !clip(self.index.env.tool, i, uv, 0)
-                    .or_else(|| clip(self.index.env.tool, i, uv, 1))
+                if !clip(self.index, i, uv, 0)
+                    .or_else(|| clip(self.index, i, uv, 1))
                     .ok_or(SourceTrim(g))?
                 {
                     return Ok(None);
@@ -216,10 +263,41 @@ impl Equations<'_, '_, '_> {
                 let Some(along) = self.edge_sign(i, iv(x[0]), &m, vel)? else {
                     return Ok(None);
                 };
+                // twin_lines requires identical vertex IDs, parameter
+                // range and line coefficients. Both roots therefore
+                // exist at this same parameter and time. Opposite
+                // crease weights cancel (twinLineCancellation).
+                if let Some(j) = self.index.env.twins[i] {
+                    if self.edge_sign(j, iv(x[0]), &m, vel)? == Some(!along) {
+                        return Ok(None);
+                    }
+                }
                 let n = cross3(matrix(m.r, src.d[0]), vel);
                 positive(dot3(n, d)).ok_or(Orientation(g))? != along
             }
-            Knot(..) => unreachable!(),
+            Knot(i, k, bits) => {
+                let Surface::BSpline(_, net) = &self.index.env.tool.faces()[i].surface else {
+                    return Err(SourceTrim(g));
+                };
+                let c = f64::from_bits(bits);
+                let [l, r] =
+                    knot_sides(net, k, c, root.unique.args[0], x[0]).ok_or(Enclosure(g))?;
+                let sign = |n| positive(dot3(matrix(m.r, n), vel)).ok_or(Flow(g));
+                let left = sign(l)?;
+                if left == sign(r)? {
+                    return Ok(None);
+                }
+                let mut uv = [iv(x[0]); 2];
+                uv[k] = Iv::point(c);
+                if !clip(self.index, i, uv, 0)
+                    .or_else(|| clip(self.index, i, uv, 1))
+                    .ok_or(SourceTrim(g))?
+                {
+                    return Ok(None);
+                }
+                let n = cross3(matrix(m.r, src.d[0]), vel);
+                positive(dot3(n, d)).ok_or(Orientation(g))? != (left == (k == 0))
+            }
         };
         let depth = dot3(d, m.point(src.at));
         depth.0.ok_or(Enclosure(g))?;
@@ -553,5 +631,100 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn inverse_spline_cap_keeps_a_curved_hole() {
+        // Exchange the annular prism's planar caps for bilinear nets
+        // in the same coordinates. Both loops use inverse pcurves.
+        let disc = |r| build::disc([0.; 3], [0., 0., 1.], r);
+        let mut annulus = disc(5.);
+        annulus.loops.extend(disc(2.).loops);
+        let solid = build::prism(&annulus, -1., 1.).unwrap();
+        let mut edit = solid.clone().edit();
+        let mut caps = Vec::new();
+        for id in solid.face_ids() {
+            let f = solid.face(id);
+            let Surface::Plane(frame) = f.surface else {
+                continue;
+            };
+            assert!(f
+                .loops
+                .iter()
+                .flatten()
+                .all(|c| matches!(c.pcurve, Pcurve::Inverse { .. })));
+            let poles = [-12., 12.]
+                .map(|u| [-12., 12.].map(|v| frame.at([u, v, 0.])).to_vec())
+                .to_vec();
+            let knots = vec![-12., -12., 12., 12.];
+            let net = crate::nurbs::Net::of(1, 1, knots.clone(), knots, poles, None);
+            edit.set_face_surface(id, Surface::BSpline(frame, net.into()));
+            caps.push((id.index(), frame));
+        }
+        let solid = edit.finish();
+        assert_eq!(caps.len(), 2);
+        let path = translate(3.);
+        let env = Envelope::new(&solid, &path, [0., 1.], 3).unwrap();
+        let index = env.section_index(5).unwrap();
+        for (i, frame) in caps {
+            for (x, expected) in [
+                (0.37, Some(false)),
+                (2.5, Some(true)),
+                (5.1, Some(false)),
+                (2., None),
+            ] {
+                let [u, v, _] = frame.local([x, if x == 2. { 0. } else { 0.29 }, frame.o[2]]);
+                let uv = [u, v].map(|a| Iv::new(a - 0.005, a + 0.005));
+                assert_eq!(
+                    clip(&index, i, uv, 0).or_else(|| clip(&index, i, uv, 1)),
+                    expected,
+                    "x={x}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn crease_uses_both_one_sided_speeds() {
+        let poles = [0., 1.]
+            .map(|u| vec![[u, 0., 1.], [u, 1., 0.], [u, 2., 1.]])
+            .to_vec();
+        let net = crate::nurbs::Net::of(
+            1,
+            1,
+            vec![0., 0., 1., 1.],
+            vec![0., 0., 1., 2., 2.],
+            poles,
+            None,
+        );
+        let [l, r] = knot_sides(&net, 1, 1., [0., 1.], [0.35, 0.4]).unwrap();
+        assert!(l[1].lo() > 0. && r[1].hi() < 0.);
+        assert!(l[2].lo() > 0. && r[2].lo() > 0.);
+        assert!(knot_sides(&net, 1, 0., [0., 1.], [0.35, 0.4]).is_none());
+    }
+
+    #[test]
+    fn straight_boundary_does_not_extend_a_clamped_domain() {
+        let b = build::block([-1.; 3], [1.; 3]).unwrap();
+        let path = translate(3.);
+        let env = Envelope::new(&b, &path, [0., 1.], 3).unwrap();
+        let index = env.section_index(5).unwrap();
+        let mut checked = 0;
+        for (i, f) in b.faces().iter().enumerate() {
+            for side in f.loops.iter().flatten() {
+                let Pcurve::Line { a, b: end } = side.pcurve else {
+                    continue;
+                };
+                let t = b.edge(side.edge).t;
+                let uv = uv_range(&index, i, side, t).unwrap();
+                for k in 0..2 {
+                    if a[k] == end[k] {
+                        assert_eq!(uv[k].bounds(), Some([a[k]; 2]));
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 0);
     }
 }

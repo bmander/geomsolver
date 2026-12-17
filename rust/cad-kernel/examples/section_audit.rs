@@ -3,8 +3,8 @@
 use cad_kernel::{
     swept::{
         degree::{
-            BoundaryEvent, Envelope, EventBox, Generator, Hit, ProjectionTest, RootBox, RunCut,
-            SearchBox, SectionIndex, SectionReport, SelectionIssue, StripSeam,
+            BoundaryEvent, Envelope, EventBox, Generator, Hit, ProjectionTest, RegionVisit,
+            RootBox, RunCut, SearchBox, SectionIndex, SectionReport, SelectionIssue, StripSeam,
         },
         dump,
     },
@@ -163,7 +163,7 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
 
 fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
     if mode == "selection" {
-        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms");
+        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different");
     } else if mode == "atlas" {
         println!("axis,tile,build_ms,atlas_ms,strips,scan_links,cross_links,parameter_links,reference,definite,row_matches,row_empty,row_regular,row_fold,row_unknown,row_corner,row_tangent,empty,regular,fold,unknown,corner,tangent,components,charted");
     } else if mode == "events" {
@@ -265,6 +265,25 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Resu
     Ok(())
 }
 
+// Compare the complete stack (including buried visits) against a
+// separate point search with the original numerical clipping rules.
+// A balanced pair missing on either side must count as a difference.
+fn stack_matches(axis: usize, stack: &[RegionVisit], reference: &SectionReport) -> bool {
+    let mut hits: Vec<_> = reference.roots.iter().filter_map(|r| r.hit).collect();
+    hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    hits.len() == stack.len()
+        && hits.iter().zip(stack).all(|(h, v)| {
+            h.generator == v.root.unique.generator
+                && (h.normal[axis] < 0.) == (v.after > v.before)
+                && (0..3).all(|k| {
+                    v.root.within[k][0] - 1e-7 <= h.args[k]
+                        && h.args[k] <= v.root.within[k][1] + 1e-7
+                })
+                && v.depth[0] - 1e-6 <= h.point[axis]
+                && h.point[axis] <= v.depth[1] + 1e-6
+        })
+}
+
 // Use the same reference lines as the strip audit, first as points
 // and then as small regions. Count each region once, by the first
 // unmet obligation. This is a diagnostic, not a swept-area estimate.
@@ -276,14 +295,19 @@ fn selection(
     dir: [f64; 3],
 ) -> Result<(), String> {
     let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut references = Vec::new();
+    for i in 0..16 {
+        let mut p = center;
+        p[j] = (center[j] - 0.5) + ((i % 4) as f64 + 0.37) / 4.;
+        p[k] = (center[k] - 0.5) + ((i / 4) as f64 + 0.59) / 4.;
+        references.push((p, index.isolate(p, dir, 100_000)?));
+    }
     for width in [0., 0.001] {
         let start = Instant::now();
         let mut counts = [0; 8];
         let (mut visits, mut visible) = (0, 0);
-        for i in 0..16 {
-            let mut p = center;
-            p[j] = (center[j] - 0.5) + ((i % 4) as f64 + 0.37) / 4.;
-            p[k] = (center[k] - 0.5) + ((i / 4) as f64 + 0.59) / 4.;
+        let (mut matched, mut open, mut different) = (0, 0, 0);
+        for (i, &(p, ref reference)) in references.iter().enumerate() {
             let (mut lo, mut hi) = (p, p);
             for a in [j, k] {
                 lo[a] -= width * 0.5;
@@ -299,6 +323,14 @@ fn selection(
                 }
                 counts[match cell.visits {
                     Ok(stack) => {
+                        if !reference.unresolved.is_empty() {
+                            open += 1;
+                        } else if stack_matches(axis, &stack, reference) {
+                            matched += 1;
+                        } else {
+                            different += 1;
+                            eprintln!("different selection axis {axis} tile {tile} sample {i} width {width} origin {p:?}");
+                        }
                         visits += stack.len();
                         visible += stack.iter().filter(|v| v.exposed()).count();
                         0
@@ -315,7 +347,7 @@ fn selection(
         }
         let ms = start.elapsed().as_secs_f64() * 1000.;
         let stats = counts.map(|v| v.to_string()).join(",");
-        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3}");
+        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3},{matched},{open},{different}");
     }
     Ok(())
 }

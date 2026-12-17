@@ -13,6 +13,9 @@ use crate::{
     },
 };
 use Generator::*;
+#[path = "isolation/inverse.rs"]
+mod inverse;
+
 type Span = [f64; 2];
 type Box3 = [Span; 3];
 
@@ -50,6 +53,7 @@ pub struct SectionReport {
 /// multiple lines. Every initial box is excluded, indexed or deferred.
 pub struct SectionIndex<'e, 'a> {
     env: &'e Envelope<'a>,
+    inverse: inverse::InverseCache,
     path: &'a dyn Path,
     tree: Bvh<3>,
     boxes: Vec<SearchBox>,
@@ -516,6 +520,7 @@ impl<'a> Envelope<'a> {
         }
         Ok(SectionIndex {
             env: self,
+            inverse: inverse::InverseCache::new(self.tool.faces().len()),
             path: path.as_ref(),
             tree: Bvh::new(bounds.into_iter()),
             boxes,

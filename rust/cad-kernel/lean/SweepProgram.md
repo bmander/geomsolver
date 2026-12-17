@@ -16,14 +16,14 @@ We can enumerate the obligations of an answer. A short list of named singulariti
 
 ## Dependency map
 
-Read down the rows for one case. Different algorithms may discharge the same obligation. The evidence column starts with the baseline at `71d97dead` and includes the regular-cell selector. Each exit test applies to the **whole declared input**.
+Read down the rows for one case. Different algorithms may discharge the same obligation. The evidence column starts with the baseline at `71d97dead` and includes the regular-cell selector and inverse trim bounds. Each exit test applies to the **whole declared input**.
 
 | ID | Required result | Existing evidence | Exit test |
 |---|---|---|---|
 | A | Input domains and tolerances | B-rep, trajectory and enclosure evaluators | Oriented, consistent trims, bounded charts and time slabs, certified outer extent, recorded source repairs and error budget |
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs) and [strip graph](../src/swept/degree/isolation/atlas.rs) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
-| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
+| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and local seams | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs) and Benchy construction | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
@@ -34,7 +34,7 @@ C through E refine each other. A newly found trim or equality can force subdivis
 
 ## Where the current paths meet
 
-* The audit in [section_audit.rs](../examples/section_audit.rs) follows roots of **untrimmed** equations. A strip link proves continuity of one support branch. It cannot establish which two exposed faces share a trim edge.
+* The audit in [section_audit.rs](../examples/section_audit.rs) starts with roots of **untrimmed** equations. Its selection mode also tests clipping, ordering and visibility. A strip link proves continuity of one support branch. It cannot establish which two exposed faces share a trim edge.
 * The constructive path uses numerical sections, visibility and trace recovery. The archived yaw 80° run at `b1dff3b22` produced an OCCT-valid native solid with 980 faces, 2,640 shared edges and seven shells. It used interpolated contact geometry and a 0.461 nm source adjustment. Those checks leave search completeness and global approximation error open.
 * [Regular-cell selection](SectionIsolation.md#selecting-material-on-a-regular-region) connects C–F on supported regions with strictly ordered visits. On the translating balls the Rust tests check both axial directions at two radii for each of the five lengths, a transverse chart, the change of visibility across the circular seam and explicit deferrals on that seam and on coincident walls. A moving block exercises edge orientation and an annulus exercises curved clipping and holes. These are local checks.
 * **Missing connection** — resolve the remaining event regions, establish shared ownership across them, cover all required charts and use their selected incidences as input to G. In particular no complete sphere-family shell or new Benchy solid follows from the cell tests.
@@ -99,9 +99,51 @@ inverse pcurves. The source contains 122 inverse pcurves on splines,
 663 on planes. The first-failure counts cannot tell us how many later
 obligations will fail.
 
-**D next** — Enclose inverse parameter curves over edge intervals.
+**D baseline task** — Enclose inverse parameter curves over edge intervals.
 Prove the selected inverse branch stays on the intended patch, respect
 periodic lifts and bound the residual introduced by source tolerances.
 Check a trimmed spline with a hole and a periodic seam independently.
 Run the same four probes again. Preserve unproved boxes and report any
 new failure category before changing event or sewing rules.
+
+## D — Inverse source trims and one-sided flow
+
+[InverseTrim.lean](InverseTrim.lean) and the [inverse trim code](../src/swept/degree/isolation/inverse.rs)
+bound the possible preimages on supported charts. Folded charts retain
+all surviving feet. Ambiguous lifts and failed enclosures remain open.
+The interval selector can now use one-sided derivatives at spline creases
+and cancel opposite contributions on lines with explicit twin identity.
+[Section isolation](SectionIsolation.md#inverse-pcurve-bounds) lists the
+hypotheses. A consistent source and a bounded inverse residual remain
+input obligations at A. Proving the algebra does not establish them.
+
+Same dump and origin grid as the baseline, 96 time bins, 100,000 tests
+and no extra origin subdivision. Each entry counts the first outcome
+for a line or square. Here D includes trim and flow, E is a depth overlap.
+
+| Yaw | Lines selected / 48 | Line D | Squares selected / 48 | Square C | Square D | Square E |
+|---|---:|---:|---:|---:|---:|---:|
+| 70° | 48 | 0 | 15 | 12 | 1 | 20 |
+| 80° | 48 | 0 | 22 | 14 | 0 | 12 |
+| 90° | 42 | 6 | 14 | 24 | 4 | 6 |
+| 110° | 38 | 10 | 10 | 22 | 7 | 9 |
+| Total | 176 | 16 | 61 | 72 | 12 | 47 |
+
+All 237 accepted stacks matched a separate point search at the center
+using the same kernel's numerical clipping. They contain 5,660 line
+visits and 1,490 square visits, of which 352 and 122 were exposed.
+This checks ordered stacks at witnesses only. The squares overlap
+the line sample by design. These are neither a whole-model coverage
+measure nor an end-to-end construction time.
+
+The remaining D failures involve flow on edges 140 and 625, auxiliary
+spline/cylinder cuts on edges 478 and 666 and trims on faces 173 and
+248. These IDs locate diagnostic witnesses only. For auxiliary cuts,
+the entire intersection can contain components beyond the trim.
+Require branch incidence and an orientation before admitting a visit.
+Keep source parameters distinct from sheet coordinates in the reference
+comparison. For E, test whether bounding the depth *difference* by its
+derivative reduces overlapping intervals on regular branches. A true
+order exchange still requires a seam with incident regions. The next
+integration test is the circular order exchange for the translating
+balls, including the connection to G.

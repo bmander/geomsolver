@@ -526,14 +526,23 @@ source validity and enclosure assumptions above.
 [The selector](../src/swept/degree/isolation/selection.rs) contracts
 inherited boxes on the child and tests active source domains over their
 full UV enclosures. It supports line pcurves, directly enclosed pcurve
-geometry and plane inverses of enclosed space curves. A continuous trim arc
+geometry and [inverse pcurve bounds](#inverse-pcurve-bounds). A continuous trim arc
 wholly to the right of a disjoint UV box contributes the parity of its
 endpoint sides at one witness ordinate. Pieces wholly above, below or
 to the left contribute zero. Subdivide other arcs or return an unresolved
 trim. The witness applies to the entire box since every accepted piece
 avoids it. This requires closed, consistent UV loops. No inferred repair
-of mismatched endpoints is included. Knots, paired edges and roots on
-auxiliary intersection sheets still require separate ownership tests.
+of mismatched endpoints is included.
+
+At an interior B-spline crease compare the signs of the two one-sided
+normal speeds. Equal signs cancel. Opposite signs contribute one oriented
+visit when the crease is inside the source trim. Use the left polynomial
+restriction at the exact knot and the right span's usual evaluation.
+For a pair of edges with identical vertex IDs, parameter interval and
+line coefficients, opposite jumps cancel by `twinLineCancellation` in
+[ContactDegree.lean](ContactDegree.lean). Same-sign pairs still require
+ownership. Unknown signs, unsupported knots and roots on auxiliary
+intersection sheets still require separate tests.
 
 For a regular face contact let J be the three-row Jacobian of the
 projected equations and normal speed. At contact the time tangent is
@@ -572,3 +581,84 @@ For each of the 16 reference origins on each axis the diagnostic tests
 a point and a 0.001 mm square. It records the first unmet obligation
 per region with no extra origin splits. Counts are sensitive to search
 order, work budgets and widths. They measure that sample only.
+
+For accepted stacks the last three columns count agreements, pending
+reference sections and differences with a separate point isolation
+using the original numerical clipper. Compare the entire ordered list,
+including buried visits, by generator, orientation, parameters and depth
+at the center. The comparison allows 1e−7 in source parameters and 1e−6
+in spatial coordinates. Those allowances never decide a visit. The
+reference uses the same kernel and cannot establish completeness by
+itself. The reported time excludes building the reference.
+
+### Inverse pcurve bounds
+
+[InverseTrim.lean](InverseTrim.lean) checks algebraic reductions used by
+[the interval code](../src/swept/degree/isolation/inverse.rs). The input
+contract requires continuous, closed UV loops on valid source charts.
+For an inverse spline or extrusion trim the lift must stay on the declared
+domain, within the greater of the edge tolerance and the envelope's
+source threshold of its space curve. The selector does not certify that
+input contract. Invalid source data need independent validation at A.
+The tolerance pads the necessary preimage test. It does not merge visits.
+
+* A plane uses its frame coordinates. For a straight trim, intersect
+  the interpolated coordinates with the endpoint ranges on the edge
+  interval (`affineRange`). In particular an isoparametric edge keeps
+  its constant coordinate exactly. Otherwise a one-ulp extension outside
+  a spline domain can introduce a zero into a derivative enclosure.
+* For a cylinder, compute a trial azimuth near the interpolated reference.
+  Bound the forward and perpendicular components in that rotated frame
+  using interval sine and cosine. When the forward component is strictly
+  positive, the angular departure is bounded by the absolute tangent
+  on the forward half-plane. Accept only if the resulting angle range
+  lies strictly within half a turn of the reference for the whole arc.
+  `cone` assumes the elementary tangent inequalities and `lift` assumes
+  the separation of different turns. Neither theorem assumes a correctly
+  rounded trial azimuth. An ambiguous turn requires subdivision.
+  For cones use `coneFoot` to distinguish the nearer of the two
+  meridians by the sign of the difference of squared distances. A
+  possible tie or axis crossing stays unresolved.
+* When a short curve fragment has only a measured enclosure, a proved
+  derivative bound over the whole edge and a proved midpoint enclosure
+  can still enclose it by the mean-value theorem. Intersect the result
+  with the whole-edge position bound. Neither test uses a measured
+  enclosure as a substitute for a proof.
+* For a spline, partition the **full** UV domain. Index chart images by
+  spatial bounds. Query with the enclosed edge arc padded by the source
+  allowance. For each intersecting chart, let m be its center, J an
+  enclosure of its partials, T the padded spatial box and Y a numerical
+  two-by-three approximate left inverse. Every admissible parameter q
+  satisfies
+
+      q ∈ m + Y (T − S(m)) + (I − Y J) (q − m).
+
+  Intersect each coordinate with this bound, reuse the smaller box and
+  recenter the operator on surviving rectangles, then take the hull
+  of all surviving charts. `overlap`, `contract`,
+  `intersectRow`, `survives` and `together` justify these steps subject to
+  sound mean-value bounds. This is an outer bound. It proves neither
+  existence nor uniqueness. The code retains singular charts at the
+  subdivision limit and refuses nets with possible interior jumps.
+* For an extrusion S(u,v) = C(u) + vz with a nonperiodic spline
+  base, take each nonempty knot span U and bound the unbounded
+  coordinate by v ∈ z · (T − C(U)) / (z · z). The denominator must
+  have a positive lower bound. The identity `extrusionProjection`
+  justifies this reduction even for a nonunit direction. Use the
+  same chart contraction and hull as for a spline. Keep possible
+  singular preimages. Periodic bases still require a lift.
+* A one-edge closed UV loop on a spline may be the trace of a cylinder
+  intersection with only a measured parameterization. Test the cylinder
+  equation against the padded chart images. If the entire possible
+  intersection lies strictly on one side of the query box, the closed
+  loop has even parity there. This test needs the source incidence
+  contract and gives no right to use a measured trace as an enclosure.
+  The general case remains pending.
+
+`creaseJump` checks the sign table for an internal crease, including
+orientation reversal and exchanging the fixed and free parameters.
+The tests include a folded two-to-one spline, a tilted extrusion
+with a repeated interior knot, a cylindrical seam and
+ambiguous lift, a spline annulus with an inverse curved hole, and a
+crease whose two normal speeds have opposite signs for one velocity
+and matching signs for another.
