@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 91.54% of the 0.1 mm charts and 6.77% of the 1 mm charts by area. Support isolation is the main open obligation there. Whole-model coverage and native Benchy construction are open.
+**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 91.80% of the 0.1 mm charts and 7.42% of the 1 mm charts by area. Support isolation is the main open obligation there. Whole-model coverage and native Benchy construction are open.
 
 ## What counts as done
 
@@ -22,7 +22,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 |---|---|---|---|
 | A | Input domains and tolerances | B-rep, trajectory and enclosure evaluators | Oriented, consistent trims, bounded charts and time slabs, certified outer extent, recorded source repairs and error budget |
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
-| C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs), [regular recovery](SupportRecovery.lean) and [smooth edge knots](SmoothKnot.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
+| C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs), [regular recovery](SupportRecovery.lean), [families across origin tiles](SupportFamily.lean) and [smooth edge knots](SmoothKnot.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean), [zero-weight support](ActiveSupport.lean), [contact orientation](ContactOrientation.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs), [regular exchanges](DepthExchange.lean), [cap transitions](CapTransition.lean) and [moving vertices](VertexTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [signed coverage bounds](CoverageBounds.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
@@ -1156,3 +1156,79 @@ burial without any assumption on the number of hidden visits. Never
 accept a gap on the strength of a sampling or mesh test. The global
 Benchy construction, error guarantee, native validation and 120 s
 target remain open.
+
+## C–F · One regular branch over a family of origin tiles
+
+[SupportFamily.lean](SupportFamily.lean) proves how to combine
+local inclusions without importing an extra branch at a shared
+wall. For each origin, every contraction must retain every root in
+the **same** initial parameter box. A unique root in the contracted
+box is then unique in the initial box. Thus the two child witnesses
+at a shared origin coincide, even if the child contractions differ.
+The parameter hull of the witnesses supplies an enclosure. Taking
+a hull alone proves neither existence nor uniqueness.
+
+[Family recovery](../src/swept/degree/isolation/family.rs) starts
+after the individual attempts for a generator fail. Every fragment
+must have the same smooth chart, including all spans incident to a
+singleton at a knot. Enlarge the joint hull within that chart.
+For each closed tile of origins, contract a fresh copy with the
+Krawczyk image and interval Gauss–Seidel. The row identity in Lean
+explains why solving a preconditioned mean-value equation for one
+coordinate retains every root when the pivot excludes zero. The
+inclusion test still has to succeed strictly in every coordinate.
+The numerical enclosures, mean-value property, subdivision coverage
+and Krawczyk criterion remain assumptions of these reductions.
+
+A tile without a root defeats this proof for the family. A tile
+without a decision can split in origin space up to four levels.
+A failed family commits no roots. All retries share the existing
+256 tests per generator and leaf and the overall recovery budget.
+The separate rule for disjoint interior components still applies.
+
+A translating block fixture reparameterizes a straight edge by
+(u + u²)/2. It checks inclusion across a simple quadratic spline
+knot in both fragment orders, refusal at a double knot given only
+multiplicity, exact-knot ambiguity, exhaustion and a child beyond
+the physical endpoint.
+
+### Four-yaw continuous chart replay
+
+The audit now checks the full signed stack at the center of each
+regular leaf, as well as the exposed stack at the center of each
+leaf settled by coverage bounds. The independent point searches
+are outside the timers. Event arrangements have separate tests.
+
+| Width (mm) | Arranged | Additional exterior | Combined | Full charts | Regular matches | Exterior matches |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0.001 | 100% | 0% | 100% | 12 / 12 | 41 | 0 |
+| 0.01 | 98.31% | 1.69% | 100% | 12 / 12 | 311 | 4 |
+| 0.1 | 76.15% | 15.65% | 91.80% | 7 / 12 | 560 | 149 |
+| 1 | 4.02% | 3.40% | 7.42% | 0 / 12 | 27 | 28 |
+
+At 1 mm this cost 722,583 interval tests across the 12 original
+charts, up from 642,203. The spline round identified above was
+the first issue on 16.28 percentage points, down from 27.34.
+The combined area gained only 0.65 percentage points. Several
+visits can obstruct the same region. Remaining first issues
+account for 84.24 points of support isolation, 6.90 of flow and
+1.43 of trim. These percentages concern only the selected charts.
+
+All 939 regular checks and 181 exterior checks passed on each
+source representation across the four yaws, with no pending
+reference or differing center stack. The area fractions reproduced
+after the source partition changes. All 192 primary lines and
+192 small squares still passed. Both alternate views matched all
+1,774 exposed checks with all 213 internal walls paired. Fewer
+projection subdivisions account for the reduced counts.
+Cases were timed concurrently
+and included no native solid construction.
+
+**Next obligation** — An uncertain internal count can prevent the
+exterior scan from finishing even when both outside crossings have
+been isolated. Establish a second proof of burial from intervals
+strictly inside individual posed source solids. Account for every
+possible intervening face, including uncertain trim and tangency.
+Intervals can combine across poses only with certified overlap.
+Keep the global coverage, shared incidence, native validation and
+120 s gates open.

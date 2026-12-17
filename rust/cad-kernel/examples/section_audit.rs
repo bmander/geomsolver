@@ -220,7 +220,7 @@ fn tiles(
     comparison: Option<(&SectionIndex, &SourceMap)>,
 ) -> Result<(), String> {
     if mode == "coverage" {
-        println!("axis,tile,width_mm,leaves,tests,ms,regular,buried_events,exposed_events,support,enclosure,trim,flow,orientation,depth,coverage_error,bounded_exterior,bound_ms,bound_matches,bound_open,bound_different");
+        println!("axis,tile,width_mm,leaves,tests,ms,regular,buried_events,exposed_events,support,enclosure,trim,flow,orientation,depth,coverage_error,bounded_exterior,bound_ms,bound_matches,bound_open,bound_different,regular_matches,regular_open,regular_different");
     } else if mode == "views" {
         println!("axis,tile,width_mm,target_axis,source_pending,exposed,matched,reversed,tangent,target_support,target_trim,target_flow,target_depth,target_other,ambiguous,missing,counts,budget,tests,local,leaves,walls,open_walls,ms");
     } else if mode == "selection" {
@@ -430,11 +430,31 @@ fn coverage(
         let mut fractions = [0.; 10];
         let mut bounded = 0.;
         let mut bound_ms = 0.;
-        let (mut matched, mut open, mut different) = (0, 0, 0);
+        // Independent point searches are regressions only, excluded
+        // from both timers. Regular cells must match buried visits too.
+        let mut checks = [[0usize; 3]; 2];
         for cell in &cells {
+            let mut check = |visits: &[RegionVisit], exterior: bool| -> Result<(), String> {
+                let mid = [0, 1, 2].map(|k| 0.5 * (cell.lo[k] + cell.hi[k]));
+                let reference = index.isolate(mid, dir, 100_000)?;
+                let result = if !reference.unresolved.is_empty() {
+                    eprintln!("open point {axis} {mid:?}");
+                    1
+                } else if compare_stack(axis, visits, &reference, exterior) {
+                    0
+                } else {
+                    eprintln!("different point {axis} {mid:?}");
+                    2
+                };
+                checks[usize::from(!exterior)][result] += 1;
+                Ok(())
+            };
             use SelectionIssue::*;
             let bin = match &cell.order {
-                Ok(RegionOrder::Regular(_)) => 0,
+                Ok(RegionOrder::Regular(visits)) => {
+                    check(visits, false)?;
+                    0
+                }
                 Ok(RegionOrder::Vertex(x)) => 1 + usize::from(x.exposed()),
                 Ok(RegionOrder::Transition(x)) => 1 + usize::from(x.exposed()),
                 Ok(RegionOrder::Exchange(x)) => 1 + usize::from(x.exposed()),
@@ -447,19 +467,7 @@ fn coverage(
                     bound_ms += start.elapsed().as_secs_f64() * 1000.;
                     if let Some(ref visits) = result {
                         bounded += area(cell.lo, cell.hi) / area(lo, hi);
-                        // Regression check only. This point search does
-                        // not participate in the area certificate.
-                        let mid = [0, 1, 2].map(|k| 0.5 * (cell.lo[k] + cell.hi[k]));
-                        let reference = index.isolate(mid, dir, 100_000)?;
-                        if !reference.unresolved.is_empty() {
-                            open += 1;
-                            eprintln!("open point {axis} {mid:?}");
-                        } else if compare_stack(axis, visits, &reference, true) {
-                            matched += 1;
-                        } else {
-                            different += 1;
-                            eprintln!("different point {axis} {mid:?}");
-                        }
+                        check(visits, true)?;
                         eprintln!(
                             "bounded axis {axis} tile {tile} width {width} {:?} {:?} visits {}",
                             cell.lo,
@@ -484,9 +492,10 @@ fn coverage(
             };
             fractions[bin] += area(cell.lo, cell.hi) / area(lo, hi);
         }
+        let [[matched, open, different], [rm, ro, rd]] = checks;
         let shares = fractions.map(|v| v.to_string()).join(",");
         println!(
-            "{axis},{tile},{width},{},{},{ms:.3},{shares},{bounded},{bound_ms:.3},{matched},{open},{different}",
+            "{axis},{tile},{width},{},{},{ms:.3},{shares},{bounded},{bound_ms:.3},{matched},{open},{different},{rm},{ro},{rd}",
             cells.len(),
             cover.tested()
         );

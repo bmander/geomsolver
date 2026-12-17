@@ -4,6 +4,9 @@
 //! separated from the remaining endpoint boxes.
 use super::*;
 
+#[path = "family.rs"]
+mod family;
+
 fn contains(outer: Box3, inner: Box3) -> bool {
     (0..3).all(|i| outer[i][0] <= inner[i][0] && inner[i][1] <= outer[i][1])
 }
@@ -211,6 +214,17 @@ fn chart(index: &SectionIndex, g: Generator, mut d: Box3) -> Box3 {
     d
 }
 
+// At a singleton on a knot every incident span must agree. Never
+// choose a one-sided continuation by search order.
+fn common_chart(index: &SectionIndex, cell: SearchBox, domains: &[Box3]) -> Option<Box3> {
+    let mut charts = domains
+        .iter()
+        .filter(|&&b| contains(b, cell.args))
+        .map(|&d| chart(index, cell.generator, d));
+    let domain = charts.next()?;
+    charts.all(|d| d == domain).then_some(domain)
+}
+
 impl RegionCover<'_, '_, '_> {
     /// Revisit incomplete leaves using at most `limit` additional
     /// interval tests across this cover. A recovered root may straddle
@@ -276,18 +290,9 @@ impl RegionCover<'_, '_, '_> {
                                 .is_none_or(|[a, b]: Span| a <= c.args[0][0] && c.args[0][1] <= b)
                     };
                     let complete = node.unresolved.iter().filter(|c| remove(c)).all(|&cell| {
-                        let mut charts = domains
-                            .iter()
-                            .filter(|&&b| contains(b, cell.args))
-                            .map(|&d| chart(self.index, g, d));
-                        let Some(domain) = charts.next() else {
+                        let Some(domain) = common_chart(self.index, cell, domains) else {
                             return false;
                         };
-                        // A singleton exactly at a knot cannot choose a
-                        // one-sided continuation by search order.
-                        if charts.any(|d| d != domain) {
-                            return false;
-                        }
                         let sys = Equations {
                             index: self.index,
                             line: &line,
@@ -301,6 +306,11 @@ impl RegionCover<'_, '_, '_> {
                             attempt.complete::<2>(&sys, domain)
                         }
                     });
+                    let complete = complete
+                        || (core.is_none() && *attempt.tested < stop && {
+                            attempt.known.truncate(n);
+                            attempt.family(self.index, node, self.dir, g, &poses)
+                        });
                     if complete {
                         let new = &attempt.known[n..];
                         // A grown inclusion box can cross the partition.
