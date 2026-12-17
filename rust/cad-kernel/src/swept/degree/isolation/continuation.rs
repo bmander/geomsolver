@@ -5,9 +5,15 @@
 //! of w and eliminating one component of p.
 use super::*;
 
+#[path = "singular.rs"]
+mod singular;
+pub use singular::{BoundaryEvent, EventBox, ProjectionTest};
+
 #[path = "events.rs"]
 mod events;
-pub use events::{RunCut, RunEnd, SectionRow, SectionRun};
+pub use events::{
+    RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip, StripLink, StripSeam,
+};
 
 type Matrix = [I3; 3];
 
@@ -132,10 +138,17 @@ impl BoundaryBranch {
         if !point.iter().all(|x| x.is_finite()) {
             return Vec::new();
         }
+        self.trace_interval(c3(point), sys, steps)
+    }
+
+    fn trace_interval(&self, point: I3, sys: Option<&Equations>, steps: usize) -> Vec<Crossing> {
+        if !point.iter().all(|x| x.0.is_some()) {
+            return Vec::new();
+        }
         let mut result = Vec::new();
         for &i in &self.cell.axes()[..self.n] {
             let Some(axis) = self.pivot[i] else { continue };
-            let mut o = c3(point);
+            let mut o = point;
             o[axis] = Iv::point(self.origin[axis]);
             let base = self.translated(o);
             let a = self.slope.map(|r| r[axis]);

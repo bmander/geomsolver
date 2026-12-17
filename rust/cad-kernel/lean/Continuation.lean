@@ -1353,6 +1353,124 @@ theorem sewWindows {X : Type} (a m b : R) (l r : R → X)
       a ≤ t ∧ t ≤ b ∧ x = (if t ≤ m then l t else r t) := by
   split <;> grind
 
+-- Project the support to scan X and transverse Y. For a third
+-- constraint G, the tangent of Y,G constant is dY × dG. Pad a
+-- two-parameter support by the unused coordinate G = z.
+section Fold
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R]
+    [OrderedRing R] [DecidableLE R]
+
+def plusV (a b : V R) : V R := ⟨a.x+b.x,a.y+b.y,a.z+b.z⟩
+
+def triple (a b c : V R) :=
+  a.x * (b.y*c.z - b.z*c.y) + a.y * (b.z*c.x - b.x*c.z) +
+  a.z * (b.x*c.y - b.y*c.x)
+
+-- H = det(dX,dY,dG). On the tangent, the first rate of X is H
+-- and its second rate at H=0 is the following augmented determinant.
+theorem foldTest (dx dy dg dh : V R)
+    (critical : triple dx dy dg = 0) (simple : triple dy dg dh ≠ 0) :
+    triple dy dy dg = 0 ∧ triple dg dy dg = 0 ∧
+    triple dx dy dg = 0 ∧ triple dh dy dg ≠ 0 := by
+  unfold triple at *
+  grind
+
+-- Differentiate the polynomial determinant along each parameter.
+theorem foldColumn (a b c u v w : V R) :
+    triple (plusV a u) (plusV b v) (plusV c w) - triple a b c -
+      triple u v c - triple u b w - triple a v w - triple u v w =
+    triple u b c + triple a v c + triple a b w := by
+  simp only [triple,plusV]
+  grind
+end Fold
+
+-- Work in a local tangent coordinate with the orientation chosen
+-- so that the second rate is positive. The two secant premises follow
+-- from the mean-value theorem for X and its rate. They establish a
+-- strict minimum and injective arms, even if the root is not sampled.
+omit [DecidableLE R] in
+theorem foldArms (x rate : R → R) (l m h : R) (turn : rate m = 0)
+    (rise : ∀ a b, l ≤ a → a < b → b ≤ h → rate a < rate b)
+    (secant : ∀ a b, l ≤ a → a < b → b ≤ h →
+      ∃ q, a < q ∧ q < b ∧ x b - x a = (b-a)*rate q)
+    (a b : R) (lo : l ≤ a) (lt : a < b) (hi : b ≤ h)
+    (inside : l ≤ m ∧ m ≤ h) :
+    (b ≤ m → x b < x a) ∧ (m ≤ a → x a < x b) := by
+  obtain ⟨q,hq,qb,eq⟩ := secant a b lo lt hi
+  have pos : 0 < b-a := by grind
+  constructor
+  · intro before
+    have r := rise q m (by grind) (by grind) inside.2
+    have neg : 0 < -rate q := by grind
+    have := OrderedRing.mul_pos pos neg
+    grind
+  · intro after
+    have r := rise m q inside.1 (by grind) (by grind)
+    have up : 0 < rate q := by grind
+    have := OrderedRing.mul_pos pos up
+    grind
+
+-- A two-dimensional strip uses an enclosure of the *whole* graph
+-- on a transverse interval. A different cut may win outside it.
+theorem stripSeam {X : Type} (I : R → Prop) (a b c : R → R)
+    (left right : R → R → X) (l h : R)
+    (ordered : ∀ y, I y → a y ≤ b y ∧ b y ≤ c y)
+    (enclosed : ∀ y, I y → l ≤ b y ∧ b y ≤ h)
+    (same : ∀ y, I y → ∀ t, l ≤ t → t ≤ h → t = b y → left y t = right y t)
+    (y : R) (hy : I y) (t : R) (u v : X)
+    (one : (a y ≤ t ∧ t ≤ b y ∧ u = left y t) ∨
+           (b y ≤ t ∧ t ≤ c y ∧ u = right y t))
+    (two : (a y ≤ t ∧ t ≤ b y ∧ v = left y t) ∨
+           (b y ≤ t ∧ t ≤ c y ∧ v = right y t)) : u = v := by
+  obtain ⟨low,high⟩ := enclosed y hy
+  obtain ⟨p,q⟩ := ordered y hy
+  have join := same y hy _ low high rfl
+  have graph := sewWindows _ _ _ _ _ p q join t
+  exact ((graph u).mp one).2.2.trans ((graph v).mp two).2.2.symm
+
+-- A point of the nullspace of J is fixed by I - Y J. A norm
+-- contraction of the latter excludes singularity even when a direct
+-- interval expansion of det J is too wide. No inverse axiom for Y.
+theorem projectedRank (J Y : V R → V R) (q : R)
+    (strict : q < 1) (atZero : Y zero = zero)
+    (shrink : ∀ x, dist (sub x (Y (J x))) zero ≤ q * dist x zero)
+    (v : V R) (null : J v = zero) : v = zero := by
+  have h := shrink v
+  rw [null, atZero] at h
+  have e : sub v zero = v := by clear shrink; cases v; simp only [sub,zero,V.mk.injEq]; grind
+  rw [e] at h
+  apply separate
+  apply Classical.byContradiction
+  intro bad
+  have := OrderedRing.mul_pos (show 0 < 1-q by grind)
+    (show 0 < dist v zero by grind)
+  grind
+
+-- A regular projection maps a boundary corner to two independent
+-- tangent directions. For G = 0, the two parameter cuts can be used
+-- as coordinates if the remaining partial is nonzero. Their tangent
+-- vectors are scaled to avoid division by that partial.
+section Corner
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R]
+    [OrderedRing R] [DecidableLE R]
+theorem cornerArea (a b g : V R) :
+    (a.x*g.z-a.z*g.x)*(b.y*g.z-b.z*g.y) -
+    (a.y*g.z-a.z*g.y)*(b.x*g.z-b.z*g.x) = g.z*triple a b g := by
+  unfold triple
+  grind
+end Corner
+
+-- At a repeated knot the two charts agree on the point but their
+-- normal speeds can differ. Closed intervals keep BOTH limiting
+-- contacts. At the knot itself do not interpolate the speeds.
+omit [DecidableLE R] in
+theorem knotContacts (a k b : R) (l r : R → R) (before : a ≤ k) (after : k ≤ b)
+    (t : R) :
+    ((a ≤ t ∧ t ≤ k ∧ l t = 0) ∨ (k ≤ t ∧ t ≤ b ∧ r t = 0)) ↔
+    (a ≤ t ∧ t < k ∧ l t = 0) ∨ (k < t ∧ t ≤ b ∧ r t = 0) ∨
+    (t = k ∧ (l k = 0 ∨ r k = 0)) := by
+  grind
+
 end LineSection
 
 end Discovery

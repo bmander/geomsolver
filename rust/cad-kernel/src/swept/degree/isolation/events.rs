@@ -2,6 +2,9 @@
 //! root survives between its last entry and first exit. Preserve ties,
 //! singularities and failed proofs explicitly rather than sampling them.
 use super::*;
+#[path = "atlas.rs"]
+mod atlas;
+pub use atlas::{SectionAtlas, SectionStrip, StripLink, StripSeam};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +151,18 @@ impl BoundaryBranch {
         span: Span,
         steps: usize,
     ) -> Result<Option<SectionRun>, ()> {
-        let mut o = c3(point);
+        self.clip_strip(sys, c3(point), axis, span, steps)
+    }
+
+    fn clip_strip(
+        &self,
+        sys: &Equations,
+        point: I3,
+        axis: usize,
+        span: Span,
+        steps: usize,
+    ) -> Result<Option<SectionRun>, ()> {
+        let mut o = point;
         o[axis] = iv(span);
         let v = self.enclosure(o);
         let cell = self.cell;
@@ -173,7 +187,7 @@ impl BoundaryBranch {
         }
         let mut ends = span.map(|p| region(p, cell.args));
         let mut tied = [false; 2];
-        for c in row.trace(point, Some(sys), steps) {
+        for c in row.trace_interval(point, Some(sys), steps) {
             let i = c.parameter;
             let val = cell.args[i][c.upper as usize];
             let cut = if sys

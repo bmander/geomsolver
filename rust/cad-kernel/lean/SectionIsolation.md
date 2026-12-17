@@ -401,3 +401,114 @@ links, preserves support limits and rejects missing or extra roots.
 The charted area is the area of leaves with no pending boxes or missing
 graphs, including permanent deferrals in the completeness check. Row
 checks have their own budget and do not change that area.
+## Projected folds and two-dimensional adjacency
+
+For a planar origin cover, call `cover.atlas([a,b], steps, split_limit)`.
+The scan coordinate is a, the transverse coordinate is b and the
+remaining coordinate k is fixed. The line direction d must have
+nonzero component k. To classify the pending supports of a refined row
+use `cover.event_row(point, [a,b], steps, row_limit)`. A line parallel
+to the origin plane leaves the projection undecided.
+
+### Fold test
+
+Let P be a moving support point. Its projected coordinates are
+
+    X = Pₐ − (Pₖ − Oₖ) dₐ / dₖ
+    Y = Pᵦ − (Pₖ − Oₖ) dᵦ / dₖ.
+
+For a three-parameter equation let G be the third constraint. For
+a two-parameter equation use a dummy fixed coordinate G, with its
+coordinate vector as gradient. Write U = ∇Y × ∇G and H = ∇X · U.
+On an integral curve of U, Y and G are constant and the first and
+second rates of X are H and ∇H · U. Thus a simple fold at Y = y
+can be found by isolating the augmented system
+
+    Y − y = 0,  H = 0,  G = 0.
+
+Eliminate the fixed coordinate and G for two parameters. Differentiate
+the determinant by replacing one row at a time. The augmented system
+uses support second partials and motion accelerations, including the
+radial constraint Hessian on spline–cylinder cuts. The normal-speed
+constraint on a face would require third derivatives. Without those
+bounds the code can still exclude roots or establish full rank there.
+
+A fold certificate needs strict inclusion for the augmented system,
+an image within the requested scan range and a strict sign of the
+second rate. A transverse interval in the right hand side requires
+these conditions for every row in that interval. The result is one
+critical point per transverse value in the tested box. It does not
+prove that two entire arms reach specified neighboring strips. Different
+boxes can cover different parts of the same geometric fold.
+
+For an uncertain individual row, solve the mean-value equations
+backwards one coordinate at a time, dividing only by coefficients
+excluding zero. A contraction for I − Y₀ J, with numerical
+preconditioner Y₀, excludes a null direction even if the expanded
+determinant encloses zero. At most 96 parameter boxes per outstanding
+row box are visited in this secondary test. The search only returns
+a classification when all subboxes are accounted for. A regular box
+need not contain a root. Unknown records neither existence nor absence.
+
+Separately check simultaneous source limits by fixing two parameters
+and isolating the remaining constraint when present. A nonzero
+projection determinant and a nonzero free constraint partial ensure
+transverse corner tangents. For two-parameter supports a boundary
+tangency requires an isolated zero of the transverse rate along the
+side, a nonzero second rate there and a regular projection. These tests
+record positive witnesses. An empty witness list does not exclude
+other boundary events.
+
+### One-sided spline contact
+
+At a multiple knot a continuous B-spline can have different limiting
+normal speeds. A face contact is defined on one smooth rectangle.
+When the rectangle fits in a single knot span in each axis, the contact
+search selects its Bézier pieces from the parent lower limits and
+evaluates them up to the exact upper knot, including point queries
+there. Its neighbors retain their own limiting derivatives. Possible
+creases have a separate knot generator. The general spline enclosure
+continues to include both sides of a box touching a knot.
+
+### Strip graph
+
+The interval graph calculation now accepts a transverse interval.
+A strip exists when the winning ends are separated over the whole
+interval. The endpoints describe graphs rather than straight edges.
+The run interior guaranteed for every transverse value extends from
+the upper bound of the entrance to the lower bound of the exit.
+Uncertain transverse spans can split up to six levels under a shared
+split budget. Pending boxes retain their scan and transverse ranges.
+
+For scan neighbors use the common transverse span. For transverse
+neighbors intersect the guaranteed scan interiors. A join requires
+positive length, identical equations and a root enclosure fitting
+inside the neighboring uniqueness box throughout that interval.
+Up to two Krawczyk steps tighten a shared plane witness. Internal
+parameter cuts use the oriented crossing proof over the whole span.
+Source limits are excluded. A long side can have several short
+neighbors. `atlas.components()` propagates labels through the proved
+links. A component is connected in support space. It may have several
+branches over a single origin and other connections may remain open.
+
+In [Continuation.lean](Continuation.lean), `foldTest` and `foldColumn`
+give the determinant identities. `foldArms` derives injectivity of
+both arms from explicit mean-value and increasing-rate hypotheses.
+`projectedRank` excludes a null direction, `cornerArea` checks the
+corner tangent determinant and `knotContacts` describes the closed
+one-sided contact union. `stripSeam` extends the window identity over
+a transverse interval. The theorems do not verify the numerical
+enclosures, motion implementation or interval library.
+
+Run the audit with
+
+    cargo run --release --example section_audit -- boat 1 80 96 atlas
+
+It checks the primary squares with initial depth 12, two selective
+passes of two levels, one endpoint refinement step and up to 4096
+extra strip splits per square. Independent row checks use six steps
+and 5000 extra search tests per row. The charted fraction describes
+the earlier region cover before strip construction. It differs from
+the count of roots in guaranteed strip interiors. Both concern
+untrimmed equations. Source visibility and a closed B-rep require
+additional work.

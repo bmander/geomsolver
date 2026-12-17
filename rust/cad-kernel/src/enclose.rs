@@ -307,7 +307,7 @@ impl Enclosed<2> for Net {
         let ([u0,u1],[v0,v1]) = ([self.uknots[self.du],self.uknots[nu]],[self.vknots[self.dv],self.vknots[nv]]);
         if self.du < BEZIER && self.dv < BEZIER && u[1] >= u0 && u[0] <= u1 && v[1] >= v0 && v[0] <= v1 {
             let (u,v) = ([u[0].max(u0),u[1].min(u1)],[v[0].max(v0),v[1].min(v1)]);
-            let restricted = if self.weights.is_none() { self.restricted(u,v) } else { self.restricted_rational(u,v) };
+            let restricted = if self.weights.is_none() { self.restricted(u,v,None) } else { self.restricted_rational(u,v,None) };
             if let Some(mut p) = restricted {
                 for (k,past) in [past.0,past.1].into_iter().enumerate() {
                     if past { p.d[k] = p.d[k].map(|x| x.hull(Iv::point(0.))) }
@@ -453,6 +453,26 @@ impl BSpline {
 }
 
 impl Net {
+    /// One smooth contact patch up to and including its upper knot.
+    /// Select the polynomial piece from the parent rectangle, even for a
+    /// point query on its rim. Keep the original blossom arguments, so
+    /// no sliver is lost at a repeated knot. Ordinary enclosures still
+    /// take the hull of all spans touched by the closed query box.
+    pub(crate) fn contact_span(&self,chart: [[f64;2];2],[u,v]: [[f64;2];2]) -> Option<(Patch<2>,[usize;2])> {
+        if self.du >= BEZIER || self.dv >= BEZIER { return None }
+        let piece = |p: usize,kn: &[f64],n: usize,[a,b]: [f64;2],[l,h]: [f64;2]| {
+            let i = span(p,kn,n,a);
+            (kn[i] <= a && a < b && b <= kn[i+1] && a <= l && l <= h && h <= b)
+                .then_some((i,h == kn[i+1] && i+1 < n))
+        };
+        let (k,ku) = piece(self.du,&self.uknots,self.poles.len(),chart[0],u)?;
+        let (l,lv) = piece(self.dv,&self.vknots,self.poles[0].len(),chart[1],v)?;
+        if !(ku || lv) { return None }
+        let at = Some([k,l]);
+        let q = if self.weights.is_none() { self.restricted(u,v,at) } else { self.restricted_rational(u,v,at) }?;
+        Some((q,[k,l]))
+    }
+
     /// **Its second partials `S_uu`, `S_uv`, `S_vv` over a box within its domain** (its sides in
     /// order), rational or not, by its spans' Bézier forms restricted to the box (`tensor_each`),
     /// as `restricted` and `restricted_rational` read its point and first partials: in homogeneous
@@ -464,12 +484,18 @@ impl Net {
     /// offset's partials are read from (Weingarten's, `offset_enclosed`). `None` where a degree
     /// reaches `BEZIER`, a weight is not positive, or a difference's knot gap is empty.
     pub(crate) fn second_partials(&self,u: [f64;2],v: [f64;2],s: &Patch<2>) -> Option<[I3;3]> {
+        self.second_in_spans(u,v,s,None)
+    }
+
+    pub(crate) fn second_in_spans(&self,u: [f64;2],v: [f64;2],s: &Patch<2>,piece: Option<[usize;2]>) -> Option<[I3;3]> {
         let (du,dv) = (self.du,self.dv);
         if !(du < BEZIER && dv < BEZIER) { return None }
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
         let (uk,vk) = (&self.uknots,&self.vknots);
-        let (k0,k1) = (span(du,uk,nu,u[0]),span(du,uk,nu,u[1]));
-        let (l0,l1) = (span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]));
+        let ((k0,k1),(l0,l1)) = match piece {
+            Some([k,l]) => ((k,k),(l,l)),
+            None => ((span(du,uk,nu,u[0]),span(du,uk,nu,u[1])),(span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]))),
+        };
         let about: V = std::array::from_fn(|k| Iv::of_all(self.poles_over(u,v).map(|q| q[k])).mid());
         let rational = self.weights.is_some();
         let wt = |i: usize,j: usize| self.weights.as_ref().map_or(1.,|w| w[i][j]);
@@ -547,12 +573,14 @@ impl Net {
     /// splines a degree less; each hull widened by its rounding (`rounding`). Tighter than de Boor
     /// read in intervals, which loses the blending's dependence on the one parameter, and read in
     /// floats. `None` where a difference's knot gap is empty.
-    fn restricted(&self,u: [f64;2],v: [f64;2]) -> Option<Patch<2>> {
+    fn restricted(&self,u: [f64;2],v: [f64;2],piece: Option<[usize;2]>) -> Option<Patch<2>> {
         let (du,dv) = (self.du,self.dv);
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
         let (uk,vk) = (&self.uknots,&self.vknots);
-        let (k0,k1) = (span(du,uk,nu,u[0]),span(du,uk,nu,u[1]));
-        let (l0,l1) = (span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]));
+        let ((k0,k1),(l0,l1)) = match piece {
+            Some([k,l]) => ((k,k),(l,l)),
+            None => ((span(du,uk,nu,u[0]),span(du,uk,nu,u[1])),(span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]))),
+        };
         let (mut at,mut su,mut sv) = (EMPTY,EMPTY,EMPTY);
         let (mut m,mut mu,mut mv) = (0f64,0f64,0f64);
         // what rounding moved the difference nets' poles by (a subtraction and a division each)
@@ -605,13 +633,15 @@ impl Net {
     /// term the hull of its control points, which close about the patch as the box narrows where
     /// de Boor's algorithm read in intervals does not. `None` where a weight over the box is not
     /// positive or a difference's knot gap is empty.
-    fn restricted_rational(&self,u: [f64;2],v: [f64;2]) -> Option<Patch<2>> {
+    fn restricted_rational(&self,u: [f64;2],v: [f64;2],piece: Option<[usize;2]>) -> Option<Patch<2>> {
         let weights = self.weights.as_ref()?;
         let (du,dv) = (self.du,self.dv);
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
         let (uk,vk) = (&self.uknots,&self.vknots);
-        let (k0,k1) = (span(du,uk,nu,u[0]),span(du,uk,nu,u[1]));
-        let (l0,l1) = (span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]));
+        let ((k0,k1),(l0,l1)) = match piece {
+            Some([k,l]) => ((k,k),(l,l)),
+            None => ((span(du,uk,nu,u[0]),span(du,uk,nu,u[1])),(span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]))),
+        };
         let hull: I3 = std::array::from_fn(|k| Iv::of_all(self.poles_over(u,v).map(|q| q[k])));
         let about = hull.map(Iv::mid);
         // the point's control points carried over their weights, the homogeneous ones' hull and the

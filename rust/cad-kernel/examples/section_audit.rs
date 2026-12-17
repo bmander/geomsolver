@@ -3,7 +3,8 @@
 use cad_kernel::{
     swept::{
         degree::{
-            Envelope, Generator, Hit, RootBox, RunCut, SearchBox, SectionIndex, SectionReport,
+            BoundaryEvent, Envelope, EventBox, Generator, Hit, ProjectionTest, RootBox, RunCut,
+            SearchBox, SectionIndex, SectionReport, StripSeam,
         },
         dump,
     },
@@ -39,13 +40,11 @@ fn main() -> Result<(), String> {
     let full_grid = match mode.as_deref() {
         None => false,
         Some("grid") => true,
-        Some("tiles" | "regions" | "adaptive" | "continue" | "events") => false,
-        _ => {
-            return Err(
-                "expected events, continue, adaptive, regions, tiles, grid or no sampling mode"
-                    .into(),
-            )
-        }
+        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas") => false,
+        _ => return Err(
+            "expected atlas, events, continue, adaptive, regions, tiles, grid or no sampling mode"
+                .into(),
+        ),
     };
     if count == 0 {
         return Err("expected a positive sample count".into());
@@ -66,7 +65,7 @@ fn main() -> Result<(), String> {
     eprintln!("yaw {yaw} bins {bins} index {:?}", now.elapsed());
     if matches!(
         mode.as_deref(),
-        Some("tiles" | "regions" | "adaptive" | "continue" | "events")
+        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas")
     ) {
         return tiles(&env, &index, count, mode.as_deref().unwrap());
     }
@@ -163,7 +162,9 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
 }
 
 fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
-    if mode == "events" {
+    if mode == "atlas" {
+        println!("axis,tile,build_ms,atlas_ms,strips,scan_links,cross_links,parameter_links,reference,definite,row_matches,row_empty,row_regular,row_fold,row_unknown,row_corner,row_tangent,empty,regular,fold,unknown,corner,tangent,components,charted");
+    } else if mode == "events" {
         println!(
             "axis,tile,depth,extra,tests,ms,charted,open,branches,reference,isolated,point_tests,runs,region_links,split_links,source_ends,open_ends,row_pending,row_matched,row_ms,row_tests"
         );
@@ -198,7 +199,7 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Resu
                     o
                 })
                 .collect();
-            if matches!(mode, "adaptive" | "continue" | "events") {
+            if matches!(mode, "adaptive" | "continue" | "events" | "atlas") {
                 adaptive(index, axis, tile, origins[36], d, mode)?;
                 continue;
             }
@@ -282,6 +283,140 @@ fn adaptive(
             return Err("reference section incomplete".into());
         }
         checks.push((point, q));
+    }
+    if mode == "atlas" {
+        let start = Instant::now();
+        let mut cover = index
+            .isolate_adaptive(lo, hi, dir, 12, 4_000_000)?
+            .continue_boundaries(4_000_000);
+        for _ in 0..2 {
+            cover.refine_events(2, 1_000_000)?;
+        }
+        let build_ms = start.elapsed().as_secs_f64() * 1e3;
+        let start = Instant::now();
+        let atlas = cover.atlas([j, k], 1, 4096).ok_or("invalid atlas axes")?;
+        let labels = atlas.components();
+        let components = labels.iter().enumerate().filter(|&(i, &c)| i == c).count();
+        let atlas_ms = start.elapsed().as_secs_f64() * 1e3;
+        let mut charted = 0.;
+        if cover.nodes()[0].unresolved.is_empty() {
+            for (i, n) in cover.nodes().iter().enumerate() {
+                if n.split.is_none()
+                    && n.unresolved.is_empty()
+                    && cover.branches(i).iter().all(|b| b.graphed())
+                {
+                    charted += (n.hi[j] - n.lo[j]) * (n.hi[k] - n.lo[k]);
+                }
+            }
+        }
+        let (mut scan, mut cross, mut parameter) = (0, 0, 0);
+        for link in &atlas.links {
+            let [a, b] = link.strips;
+            assert_eq!(labels[a], labels[b]);
+            let (s, t) = (&atlas.strips[a], &atlas.strips[b]);
+            assert_eq!(s.run.support.generator, t.run.support.generator);
+            assert!(link.span[0] < link.span[1] && a != b);
+            match link.seam {
+                StripSeam::Plane { axis, value } if axis == j => {
+                    scan += 1;
+                    assert_eq!(s.run.ends[1].position, [value; 2]);
+                    assert_eq!(t.run.ends[0].position, [value; 2]);
+                }
+                StripSeam::Plane { axis, value } => {
+                    cross += 1;
+                    assert_eq!(axis, k);
+                    assert_eq!(s.transverse[1], value);
+                    assert_eq!(t.transverse[0], value);
+                }
+                StripSeam::Parameter { .. } => parameter += 1,
+            }
+        }
+        let (mut reference, mut definite, mut row_count) = (0, 0, 0);
+        let mut events = Vec::new();
+        for group in checks.chunks_exact(4) {
+            let (row, pending) = cover.event_row(group[0].0, [j, k], 6, 5000).unwrap();
+            assert_eq!(row.unresolved.len(), pending.len());
+            events.extend(pending);
+            for (p, q) in group {
+                let mut rest = q.roots.iter().collect::<Vec<_>>();
+                let f = cover.refine_at(*p, 100000).unwrap();
+                if !f.unresolved.is_empty() || !compatible(q, &f) {
+                    return Err("point refinement mismatch".into());
+                }
+                reference += rest.len();
+                let mut row_rest = rest.clone();
+                let overlaps = |r: &RootBox, c: SearchBox| {
+                    r.unique.generator == c.generator
+                        && r.unique.on_sheet == c.on_sheet
+                        && (0..3).all(|a| {
+                            r.within[a][1] >= c.args[a][0] && r.within[a][0] <= c.args[a][1]
+                        })
+                };
+                for r in &row.runs {
+                    if r.ends[0].position[1] < p[j] && p[j] < r.ends[1].position[0] {
+                        let id = row_rest
+                            .iter()
+                            .position(|r0| overlaps(r0, r.support))
+                            .ok_or("extra row root")?;
+                        row_rest.swap_remove(id);
+                        row_count += 1;
+                    }
+                }
+                let mut edges = Vec::new();
+                for s in &atlas.strips {
+                    let [a, b] = s.transverse;
+                    if p[k] < a || p[k] > b {
+                        continue;
+                    }
+                    let [l, h] = s.run.ends;
+                    if p[j] < l.position[0] || p[j] > h.position[1] {
+                        continue;
+                    }
+                    if p[k] == a || p[k] == b || p[j] <= l.position[1] || p[j] >= h.position[0] {
+                        edges.push(s.run.support);
+                        continue;
+                    }
+                    let id = rest
+                        .iter()
+                        .position(|r| overlaps(r, s.run.support))
+                        .ok_or("extra strip root")?;
+                    rest.swap_remove(id);
+                    definite += 1;
+                }
+                for r in rest {
+                    if !edges.iter().any(|c| overlaps(r, *c))
+                        && !atlas.pending.iter().any(|e| {
+                            !matches!(e.test, ProjectionTest::Empty)
+                                && (e.scan[0]..=e.scan[1]).contains(&p[j])
+                                && (e.transverse[0]..=e.transverse[1]).contains(&p[k])
+                                && overlaps(r, e.support)
+                        })
+                    {
+                        return Err("lost strip root".into());
+                    }
+                }
+            }
+        }
+        let stats = |list: &[EventBox]| {
+            let mut counts = [0usize; 6];
+            for e in list {
+                counts[match e.test {
+                    ProjectionTest::Empty => 0,
+                    ProjectionTest::Regular => 1,
+                    ProjectionTest::Fold { .. } => 2,
+                    ProjectionTest::Unknown => 3,
+                }] += 1;
+                for b in &e.boundaries {
+                    counts[match b {
+                        BoundaryEvent::Corner { .. } => 4,
+                        BoundaryEvent::Tangency { .. } => 5,
+                    }] += 1;
+                }
+            }
+            counts.map(|v| v.to_string()).join(",")
+        };
+        println!("{axis},{tile},{build_ms:.3},{atlas_ms:.3},{},{scan},{cross},{parameter},{reference},{definite},{row_count},{},{},{components},{charted:.9}",atlas.strips.len(),stats(&events),stats(&atlas.pending));
+        return Ok(());
     }
     if mode == "events" {
         for depth in [12, 16] {

@@ -257,7 +257,24 @@ impl Equations<'_, '_, '_> {
     fn read(&self, x: Box3) -> Option<(I3, [I3; 3])> {
         let env = self.index.env;
         let g = self.cell.generator;
-        let p = source(env, g, x)?;
+        // Normal speed uses derivatives of this smooth rectangle.
+        // At an upper knot evaluate its one-sided jet. The adjacent
+        // rectangle and the knot generator are indexed independently.
+        let span = if let Face(i) = g {
+            if let Surface::BSpline(_, net) = &env.tool.faces()[i].surface {
+                net.contact_span([self.cell.args[0], self.cell.args[1]], [x[0], x[1]])
+                    .map(|(q, piece)| (q, net, piece))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let p = if let Some((q, _, _)) = span {
+            q
+        } else {
+            source(env, g, x)?
+        };
         let mut poses = self.poses.borrow_mut();
         let key = x[2].map(f64::to_bits);
         if poses.len() >= 4096 {
@@ -283,8 +300,12 @@ impl Equations<'_, '_, '_> {
             let nw = matrix(m.r, n);
             value[2] = dot3(nw, vel);
             if value[2].has_zero() && (self.shared || (rx.has_zero() && ry.has_zero())) {
-                let [aa, ab, bb] =
-                    second(&env.tool.faces()[i].surface, x, &p).unwrap_or([[Iv::ANY; 3]; 3]);
+                let [aa, ab, bb] = if let Some((_, net, piece)) = span {
+                    net.second_in_spans(x[0], x[1], &p, Some(piece))
+                } else {
+                    second(&env.tool.faces()[i].surface, x, &p)
+                }
+                .unwrap_or([[Iv::ANY; 3]; 3]);
                 let partial = |q, dn| dot3(matrix(m.r, dn), vel) + dot3(nw, matrix(m.dr, q));
                 let acc = add3(m.ddc, matrix(m.ddr, sub3(p.at, m.origin)));
                 j[2] = [
@@ -507,8 +528,9 @@ impl<'a> Envelope<'a> {
 #[path = "isolation/parallel.rs"]
 mod parallel;
 pub use parallel::{
-    BoundaryBranch, BoundaryCover, BundleRoot, Crossing, ParallelReport, RegionCover, RegionNode,
-    RunCut, RunEnd, SectionRow, SectionRun,
+    BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, Crossing, EventBox, ParallelReport,
+    ProjectionTest, RegionCover, RegionNode, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun,
+    SectionStrip, StripLink, StripSeam,
 };
 
 impl Equations<'_, '_, '_> {

@@ -5,7 +5,8 @@ use super::*;
 #[path = "continuation.rs"]
 mod continuation;
 pub use continuation::{
-    BoundaryBranch, BoundaryCover, Crossing, RunCut, RunEnd, SectionRow, SectionRun,
+    BoundaryBranch, BoundaryCover, BoundaryEvent, Crossing, EventBox, ProjectionTest, RunCut,
+    RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip, StripLink, StripSeam,
 };
 
 /// All reports are incremental. Only the leaf's unresolved boxes
