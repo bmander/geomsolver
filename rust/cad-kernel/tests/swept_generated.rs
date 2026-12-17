@@ -16,7 +16,7 @@ type V = [f64;3];
 /// along x from x = `from` to `to` — a single start of lead 2π, its axial section the trapezoid π
 /// wide at radius 10 from radius 7.5 to 12.5, its flanks 20° from square to the axis — built about
 /// z, screwed a turn past each end and cut off there, then laid along x.
-fn worm_thread(at: V,from: f64,to: f64) -> Brep {
+pub(crate) fn worm_thread(at: V,from: f64,to: f64) -> Brep {
     let w = |r: f64| FRAC_PI_2-(r-10.)*20f64.to_radians().tan();
     let z0 = -TAU*((-from/TAU).ceil()+1.)-FRAC_PI_2;
     let section = polygon(&[[7.5,0.,z0-w(7.5)],[12.5,0.,z0-w(12.5)],[12.5,0.,z0+w(12.5)],[7.5,0.,z0+w(7.5)]]);
@@ -29,7 +29,7 @@ fn worm_thread(at: V,from: f64,to: f64) -> Brep {
 
 /// The worm turning at 1 about its axis through `at` along x, seen from the wheel turning at 1/30
 /// about z.
-fn in_mesh(at: V) -> Trajectory {
+pub(crate) fn in_mesh(at: V) -> Trajectory {
     let worm = Trajectory::Twist(Screw {origin:at,axis:[1.,0.,0.],ratio:1.,advance:0.});
     let wheel = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1./30.,advance:0.});
     Trajectory::Relative {source:Box::new(worm),observer:Box::new(wheel)}

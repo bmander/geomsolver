@@ -259,6 +259,14 @@ impl Thread {
     }
 }
 
+/// **Whether the rack's road reads `tool` under `path` over `roll`**, by their structure alone
+/// (`closed::reads_general`, the closed class's admission): `tool` a thread (`Thread::read`) and
+/// `path` a rack's to it over the roll (`Rack::read`). No blank is asked: whether the thread's ends
+/// stand clear of one is the build's (`candidates`).
+pub(crate) fn admits(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> bool {
+    Thread::read(tool).is_some_and(|thread| matches!(Rack::read(&thread,path,roll),Ok(Some(_))))
+}
+
 /// **The motion a rack's** (`read`): the thread's turn read as its slide, seen from the observer's
 /// turn (`path`, its pose `O(t)⁻¹ · slide(t δ)`), the twists it moves the tool by at the roll's two
 /// ends (`n · V` affine between them), the roll between the period's copies (`step`, `L/δ`) and how

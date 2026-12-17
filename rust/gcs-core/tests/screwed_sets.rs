@@ -206,6 +206,79 @@ x := Thread()
     assert!(why.contains("meets itself"), "{why}");
 }
 
+/// **A screwed section's reading is a number everywhere and one-Lipschitz** (`carried::Reading`,
+/// an axial crossing): what a region's term must be, so a box is enclosed by its centre's value
+/// within its half-diagonal and a sweep of the thread by its value within its travel — a worm's
+/// thread hobbing its wheel reads it so over thirty turns.  The section is a triangle pointing at
+/// the axis, whose field (its sides' greatest) reads less than the distance past its corner, and
+/// the screw is steep against it, so each of the reading's parts is asked: the strip the section
+/// lies in, the stretch its value is taken over, the rolls a turn apart either side of the
+/// interval, and the floor about the axis.  Held to the definition point by point — within where a
+/// roll of the interval carries the point back into the triangle — and pair by pair to a length a
+/// length, on the axis, across it and far out.
+#[test]
+fn a_screwed_sections_reading_is_a_number_everywhere_and_one_lipschitz() {
+    let src = "\
+unit mm
+use std
+use std.place (coords)
+use std.motion (screws)
+
+component Thread() {
+  screw := frame
+  screw screws(4mm) std.top.normal
+  in std.front {
+    apex := point
+    low := point
+    high := point
+    apex coords(du: 6mm, dv: 0mm) std.front
+    low coords(du: 12mm, dv: -1.5mm) std.front
+    high coords(du: 12mm, dv: 1.5mm) std.front
+    under := line(apex, low)
+    back := line(low, high)
+    over := line(high, apex)
+  }
+  sec := face(under, back, over)
+  thread := solid({ p | some t in (0deg, 1080deg): p in sec at(under: screw) t })
+}
+x := Thread()
+";
+    let e = solved(src);
+    close(props::volume(&exact(&e, "x.thread").brep), 9.0 * 2.0 * PI * 10.0 * 3.0, 1e-7);
+    let field = general(&e.sketch, ent(&e, "x.thread").i()).unwrap();
+    // the definition: a roll of the three turns carrying the point back into the triangle
+    let within = |p: [f64; 3]| {
+        let (rho, turn) = (p[0].hypot(p[1]), p[1].atan2(p[0]).rem_euclid(2.0 * PI));
+        (0..3).any(|k| {
+            let z = p[2] - 4.0 * (turn / (2.0 * PI) + k as f64);
+            rho < 12.0 && z.abs() < (rho - 6.0) / 4.0
+        })
+    };
+    let mut rng = gcs_core::rng::Rng::new(846);
+    let (mut inside, mut steepest) = (0, 0.0f64);
+    for k in 0..40000 {
+        // by the thread, about the axis, and far from both; steps short and long
+        let reach = [14.0, 3.0, 60.0][k % 3];
+        let p = [rng.uniform(-reach, reach), rng.uniform(-reach, reach), rng.uniform(-6.0, 20.0)];
+        let step = [1e-3, 0.3, 8.0][(k / 3) % 3];
+        let q = [0, 1, 2].map(|i| p[i] + step * rng.uniform(-1.0, 1.0));
+        let (a, b) = (field.value(p), field.value(q));
+        assert!(a.is_finite() && b.is_finite(), "{p:?} reads {a}, {q:?} reads {b}");
+        let apart = (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>().sqrt();
+        steepest = steepest.max((a - b).abs() / apart);
+        assert!((a - b).abs() <= apart * (1.0 + 1e-9) + 1e-12, "{p:?} reads {a}, {q:?} reads {b}, {apart} apart");
+        if a.abs() > 1e-9 {
+            assert_eq!(a < 0.0, within(p), "{p:?} reads {a}");
+        }
+        inside += usize::from(a < 0.0);
+    }
+    eprintln!("{inside} read within, the steepest pair {steepest} a length");
+    assert!(inside > 200, "{inside} of the points read within the thread");
+    // on the axis, and across it: the floor, positive
+    assert!(field.value([0.0, 0.0, 5.0]) > 0.0);
+    assert!(field.value([1e-13, -1e-13, 5.0]) > 0.0);
+}
+
 /// A slide carries a face along a line crossing its plane: the face's area times how far the
 /// slide carries it across the plane.  A turn short of a whole one, from anywhere: Pappus's.
 #[test]

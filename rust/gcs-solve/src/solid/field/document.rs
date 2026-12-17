@@ -155,6 +155,35 @@ pub(crate) fn section(sk: &Sketch,face: usize) -> Result<(Basis,PlanarField,Opti
     Ok((basis,field,reach))
 }
 
+/// **How far a drawn face reaches along `n`**, in its plane's own view coordinates: the least and
+/// the greatest of `n · (x, y)` over its loops' edges (`face_loops`) — a line's at its ends, an
+/// arc's there or where its circle turns along `n` within its sweep, a conic's within its control
+/// triangle's corners. Its material lies within the convex hull of its boundary, so between them.
+pub(crate) fn section_span(sk: &Sketch,face: usize,n: [f64;2]) -> Result<[f64;2],String> {
+    let (_,loops) = face_loops(sk,face)?;
+    let along = |p: [f64;2]| n[0]*p[0]+n[1]*p[1];
+    let mut span = [f64::INFINITY,f64::NEG_INFINITY];
+    let mut take = |v: f64| span = [span[0].min(v),span[1].max(v)];
+    for e in loops.iter().flatten() {
+        match *e {
+            Edge::Line {a,b,..} => { take(along(a)); take(along(b)); }
+            Edge::Arc {center,radius,start,sweep,ends} => {
+                take(along(ends[0])); take(along(e.at(1.)));
+                let size = n[0].dhypot(n[1]);
+                // the circle's two points furthest along `n` and against it
+                let toward = n[1].datan2(n[0]);
+                for (angle,sign) in [(toward,1.),(toward+TAU/2.,-1.)] {
+                    let turned = ((angle-start)*sweep.signum()).rem_euclid(TAU);
+                    if size > 0. && turned <= sweep.abs() { take(along(center)+sign*radius*size); }
+                }
+            }
+            Edge::Conic {a,m,b,..} => { take(along(a)); take(along(m)); take(along(b)); }
+        }
+    }
+    if span[0] > span[1] { return Err("a face with no edge reaches nowhere".into()) }
+    Ok(span)
+}
+
 fn extruded(sk: &Sketch,face: usize,range: [f64;2],draft: f64) -> Result<ExtrudedField,String> {
     let (basis,loops) = face_loops(sk,face)?;
     let field = ExtrudedField::new(PlanarField::from_loops(&loops,0.)?,basis.o,basis.u,basis.v,range)

@@ -938,3 +938,38 @@ fn the_drum_end_screwed_chases_its_section_up_the_rod() {
     assert_eq!(found.kind(),"a screw");
     near(exported(&e,"rod"),1339.548902340676*6./20.,1e-8);
 }
+
+/// `worm_wheel.sv` (a tool that is itself swept, hobbing): brep-bench's
+/// `worm-wheel-hobbed-by-its-worm`. The thread is a face carried up a screw (`solid::carried`),
+/// kept between its end planes, so the hob is a sweep of swept material, and its field reads the
+/// thread's own point by point over the roll (`carried::Reading`, one-Lipschitz). No other class
+/// reads a thread; the closed class admits it by its structure — a thread, under a turn about its
+/// own line seen from a turn, over a roll after which both stand as they began
+/// (`closed::reads_general`) — and the kernel's rack's road cuts it (`swept::generated`), one
+/// tooth space in its sector, patterned round. The wheel is held to brep-bench's settled volume,
+/// 34429.34924855, which two kernels built apart from this one agree on to 1.6e-9 (and a third,
+/// by a different method, to 8e-10): built 1.4e-9 from it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 12 s: a worm wheel's thirty teeth hobbed by its worm, held to its field over thirty turns")]
+fn the_worm_hobs_its_wheel() {
+    let e = example("worm_wheel.sv");
+    let Class::Closed(found) = class(&e,"wheel") else { panic!("the closed class") };
+    assert_eq!(found.kind(),"any rigid motion");
+    near(exported(&e,"wheel"),34429.34924855,1e-8);
+}
+
+/// `worm_wheel.sv`'s admission, which reads nothing but the tool's B-rep and the motion's
+/// structure: the closed class, under no constant twist. Its thread shortened to stand within the
+/// blank's reach is still admitted — the ends are the build's to refuse — and a roll that is no
+/// whole turn of the wheel is no rack's endless motion, so the class asked first refuses the
+/// thread by its row (T1: a screwed face, which no closed form reads).
+#[test]
+fn the_worm_and_its_wheel_are_the_closed_classs_by_their_structure() {
+    let e = example("worm_wheel.sv");
+    let Class::Closed(found) = class(&e,"wheel") else { panic!("the closed class") };
+    assert_eq!(found.kind(),"any rigid motion");
+    assert!(found.screw().is_none());
+    let short = fixtures::read(&text("worm_wheel.sv").replace("360deg * teeth","300deg * teeth"));
+    let refused = admission::admit_body(&short.sketch,fixtures::solid(&short,"wheel"),&Options::default()).unwrap_err().to_string();
+    assert!(refused.contains("T1") && refused.contains("thread"),"{refused}");
+}

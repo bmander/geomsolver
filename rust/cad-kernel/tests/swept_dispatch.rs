@@ -139,3 +139,36 @@ fn relative_turns_admit_a_polyhedron_to_the_closed_builder() {
     let still = Trajectory::Relative {source:Box::new(own.clone()),observer:Box::new(own)};
     assert!(read(&still).is_err());
 }
+
+/// The worm wheel's blank (brep-bench's): the disc of radius 32 about z from z = −6 to 6.
+struct Disc;
+
+impl Blank for Disc {
+    fn inside(&self,p: V) -> bool { p[0].hypot(p[1]) < 32. && p[2].abs() < 6. }
+    fn extent(&self) -> Option<(V,V)> { self.boxed() }
+    fn boxed(&self) -> Option<(V,V)> { Some(([-32.,-32.,-6.],[32.,32.,6.])) }
+}
+
+/// **A thread under the motion a rack's to it is the closed class's, by its structure**
+/// (`closed::reads_general`, `generated::admits`): brep-bench's worm, its faces a screw's sheets no
+/// row reads (T1), turning about its own axis seen from its wheel's turn over thirty turns — a
+/// roll after which both stand as they began — is admitted, nothing sampled, as the build takes it
+/// first (`k2`'s rack's road). Over a roll that is no whole turn of the wheel the motion is no
+/// rack's endless one, and the refusal of the class asked first stands: T1, the generating class's.
+#[test]
+fn a_thread_hobbing_its_wheel_is_admitted_by_its_structure() {
+    let at = [0.,40.,0.];
+    let (thread,path) = (crate::swept_generated::worm_thread(at,-20.,20.),crate::swept_generated::in_mesh(at));
+    let names = Names {sweep:"hob".into(),tool:"thread".into(),motion:"mesh".into()};
+    let read = |roll: [f64;2]| {
+        let s = Sweep {tool:Ok(&thread),path:&path,roll,mm:1.,names:&names,pocketed:false};
+        dispatch::sweep(&s,&Disc,&Ask {poses:&[Motion::identity()],revolved:None,sampling:Sampling::default(),margin:1e-6})
+    };
+    let turns = |n: f64| [0.,n*std::f64::consts::TAU];
+    let Class::Closed(c) = read(turns(30.)).unwrap().class else { panic!("the closed class") };
+    assert!(c.path.screw().is_none() && c.first.is_none());
+    assert_eq!(c.roll,turns(30.));
+    let r = read(turns(25.)).unwrap_err();
+    assert_eq!((r.row,r.asked),(dispatch::Row::Tool,dispatch::Asked::Generating));
+    assert!(matches!(&r.seen,dispatch::Seen::Words(m) if m.contains("`thread` is read by its boundary")),"{:?}",r.seen);
+}

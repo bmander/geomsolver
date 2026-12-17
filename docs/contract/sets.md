@@ -304,8 +304,23 @@ or a slide's point by point (`carried::Reading`, from `region/general.rs`): a le
 a slide's face crossed by its direction, a screw's square to its axis — is passed once by each
 point's path, so one roll carries the point back to the face's plane; an axial one — a screw's face
 in a plane holding its axis, on one side of it — once a turn into the face's half-plane, the least
-over the rolls a turn apart that could carry it back within the heights the face spans.  A turn's
-is read about a line in the face's plane as before.  Refused, by `Carried::checked` and so by the
+over every roll a turn apart that carries it back there.  **An axial crossing's reading is a
+number everywhere and one-Lipschitz** (`Reading::through_axis`), as every term of a region is and
+a sweep's source must be (a sweep of the thread reads it within its travel over the roll:
+generating.md, the worm wheel): each roll's term is the section's value at the point carried back —
+held to the strip the section lies in, no nearer the axis than it comes and between the heights it
+spans, read exactly off its loops' edges (`field::section_span`), since a convex loop's field reads
+less than the distance past a corner — or the arc the roll turns past the interval; a length round
+the axis at radius `ρ` moves the carried height `c / ρ` (`c` the screw's rise a radian), so no
+further out than half the section's least radius the value is taken over the stretch
+`√(1 + c²/ρ₀²)` there, and within it the reading is a floor, positive and below every term.  The
+least is found exactly, the rolls read outward from the one a term's bound is least at until the
+bound reaches the best.  Its sign is the definition's: negative where a roll of the interval
+carries the point into the face (`screwed_sets::a_screwed_sections_reading_is_a_number_everywhere_and_one_lipschitz`:
+a triangle pointing at the axis up a steep screw, pair by pair and point by point).  A screw's
+level crossing is read as it was, by the one roll that carries the point back to the plane: its
+value moves faster than the point far from the axis, so a sweep of such a body is not yet held to
+its field.  A turn's is read about a line in the face's plane as before.  Refused, by `Carried::checked` and so by the
 field and the route alike, with its reason: a screw's face leaning on its axis, an axial face that
 reaches the axis or — carried more than a turn — spans as much as the screw rises a turn (the sweep
 meets itself), a slide along the face's plane, a turn about a line off it; a motion that is no
