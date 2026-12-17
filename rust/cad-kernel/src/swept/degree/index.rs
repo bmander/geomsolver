@@ -30,8 +30,10 @@ impl Bounds {
         self.lo = self.lo.map(|x| x - d);
         self.hi = self.hi.map(|x| x + d)
     }
-    fn intersects(&self, l: Line) -> bool {
-        let (mut a, mut b) = (f64::NEG_INFINITY, f64::INFINITY);
+    // Intersect the slabs with the requested half-line. A negative
+    // infinite start preserves the full line for ordinary sections.
+    fn intersects(&self, l: Line, mut a: f64) -> bool {
+        let mut b = f64::INFINITY;
         for k in 0..3 {
             if l.dir[k] == 0. {
                 if !(self.lo[k]..=self.hi[k]).contains(&l.origin[k]) {
@@ -75,15 +77,15 @@ pub(super) struct Index {
     pub contacts: Vec<(usize, V, V)>,
 }
 impl Index {
-    pub fn visit(&self, line: Line, mut f: impl FnMut(&Seed)) {
+    pub fn visit(&self, line: Line, low: f64, mut f: impl FnMut(&Seed)) {
         let mut i = 0;
         while let Some(n) = self.nodes.get(i) {
-            if !n.bounds.intersects(line) {
+            if !n.bounds.intersects(line, low) {
                 i = n.end;
                 continue;
             }
             for s in &self.seeds[n.first..n.first + n.count] {
-                if s.bounds.intersects(line) {
+                if s.bounds.intersects(line, low) {
                     f(s)
                 }
             }

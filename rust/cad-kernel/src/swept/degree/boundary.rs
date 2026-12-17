@@ -278,6 +278,15 @@ impl Envelope<'_> {
             .iter()
             .all(|h| matches!(h.generator, Generator::Edge(_)));
         let mut eps = initial;
+        // At a grazing wedge a normal satisfying the .999 orientation
+        // test can still reverse the sign of a ray crossing.
+        if cosine > 0.05
+            && eps > 0.
+            && 10. * eps < self.tol * 1e9
+            && self.exterior_pair(&seam, d, scale(cross(d, tangent), eps * cosine), 10. * eps)
+        {
+            return Ok(Some(seam));
+        }
         for _ in 0..3 {
             let across = scale(cross(d, tangent), eps * cosine);
             let mut masks = [0u8; 2];
@@ -335,6 +344,38 @@ impl Envelope<'_> {
         Ok(None)
     }
 
+    // Each ray must end at a different regular material witness.
+    // Anything tied, buried or missing still needs the full probe with
+    // restarts, tilts and offset refinement. See TraceVisibility.lean.
+    fn exterior_pair(&self, seam: &Seam, d: V, across: V, radius: f64) -> bool {
+        let mut mask = 0;
+        for x in [sub(seam.point, across), add(seam.point, across)] {
+            let Ok(mut hits) = self.forward_events(x, d) else {
+                return false;
+            };
+            let Some((h, prior)) = hits.split_last() else {
+                return false;
+            };
+            if h.distance.abs() >= radius
+                || dot(h.normal, d) <= 0.
+                || prior.last().is_some_and(|q| q.distance >= -radius)
+            {
+                return false;
+            }
+            let Some(k) = self.witness(seam, h, 1e-3) else {
+                return false;
+            };
+            // The witness must come from the index itself. A local
+            // restart revealing another nearby branch is ambiguous.
+            let count = hits.len();
+            if self.restart_nearby(x, d, &seam.sides, &mut hits).is_err() || hits.len() != count {
+                return false;
+            }
+            mask |= 1 << k;
+        }
+        mask == 3
+    }
+
     // Solve from the material witness. Count back from the positive
     // exterior to that hit, bypassing any unresolved events behind
     // it. Require two independently tilted sections (exteriorSuffix).
@@ -370,6 +411,38 @@ impl Envelope<'_> {
         Ok(true)
     }
 
+    fn restart_nearby(
+        &self,
+        p: V,
+        dir: V,
+        sides: &[Hit],
+        hits: &mut Vec<Hit>,
+    ) -> Result<(), KernelError> {
+        // A section through a narrow cap near its own coedge can
+        // miss the cap when started at the center of a spline span.
+        // Retry the known local branch before tilting the whole cut.
+        let line = Line::new(p, dir).ok_or_else(|| KernelError::failed("invalid trim probe"))?;
+        let band = self.tol * 1e9;
+        for side in sides {
+            if hits
+                .iter()
+                .any(|h| h.generator == side.generator && h.distance.abs() < band)
+            {
+                continue;
+            }
+            let Some(seed) = index::Seed::local(self, side.generator) else {
+                continue;
+            };
+            if let Some(h) = self.solve(&seed, line, side.args) {
+                if h.distance.abs() < band {
+                    let i = hits.partition_point(|q| q.distance < h.distance);
+                    hits.insert(i, h)
+                }
+            }
+        }
+        Ok(())
+    }
+
     // A remote degeneracy can invalidate a section. Tilting it along
     // the seam preserves the projected side and both normal signs.
     pub(super) fn probe(&self, p: V, d: V, tangent: V) -> Result<Vec<Hit>, KernelError> {
@@ -379,31 +452,7 @@ impl Envelope<'_> {
         for k in [0., 0.27, -0.49] {
             let dir = add(d, scale(tangent, k));
             let mut hits = self.search(p, dir, 1)?;
-            // A section through a narrow cap near its own coedge can
-            // miss the cap when started at the center of a spline span.
-            // Retry the known local branch before tilting the whole cut.
-            let line =
-                Line::new(p, dir).ok_or_else(|| KernelError::failed("invalid trim probe"))?;
-            // Limit Newton restarts to a local search band. Acceptance
-            // still requires both independent visibility masks.
-            let band = self.tol * 1e9;
-            for side in sides {
-                if hits
-                    .iter()
-                    .any(|h| h.generator == side.generator && h.distance.abs() < band)
-                {
-                    continue;
-                }
-                let Some(seed) = index::Seed::local(self, side.generator) else {
-                    continue;
-                };
-                if let Some(h) = self.solve(&seed, line, side.args) {
-                    if h.distance.abs() < band {
-                        let i = hits.partition_point(|q| q.distance < h.distance);
-                        hits.insert(i, h)
-                    }
-                }
-            }
+            self.restart_nearby(p, dir, sides, &mut hits)?;
             if let Some(cut) = self.trim(&hits, dir) {
                 return Ok(cut);
             }

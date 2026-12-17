@@ -200,6 +200,66 @@ impl<'a> Envelope<'a> {
             })
     }
 
+    // Keep the same local restart band as probe_from. The index
+    // supplies numerical seeds, not a completeness proof.
+    pub(super) fn forward_events(&self, p: V, d: V) -> Result<Vec<Hit>, KernelError> {
+        self.search_from(p, d, 1, -self.tol * 1e9)
+    }
+
+    pub(super) fn witness(&self, s: &Seam, h: &Hit, relative: f64) -> Option<usize> {
+        s.sides.iter().position(|q| {
+            q.generator == h.generator
+                && dot(q.normal, h.normal) > 0.999
+                && (q.args[2] - h.args[2]).abs() < relative * (self.span[1] - self.span[0])
+        })
+    }
+
+    // Handle only two distinct interior visits. At cap transitions,
+    // nearly parallel tangents or a returning visit, keep the full
+    // section. The two local jumps must both lead outwards and all
+    // more distant components must cancel when traversed backwards.
+    fn exterior_crossing(&self, s: &Seam, d: V) -> bool {
+        let [a, b] = s.sides;
+        let window = 0.001 * (self.span[1] - self.span[0]);
+        if dot(a.normal, b.normal).abs() > 0.995
+            || (a.args[2] - b.args[2]).abs() <= window
+            || s.sides
+                .iter()
+                .any(|q| q.args[2] - self.span[0] <= window || self.span[1] - q.args[2] <= window)
+        {
+            return false;
+        }
+        let Ok(hits) = self.forward_events(s.point, d) else {
+            return false;
+        };
+        let radius = self.tol * 1000.;
+        let mut mask = 0;
+        let mut depth = 0;
+        for h in hits.iter().rev() {
+            if h.distance <= -radius {
+                break;
+            }
+            if h.distance >= radius {
+                depth += if dot(h.normal, d) > 0. { 1 } else { -1 };
+                if depth < 0 {
+                    return false;
+                }
+            } else {
+                if depth != 0 || dot(h.normal, d) <= 0. {
+                    return false;
+                }
+                let Some(k) = self.witness(s, h, 1e-7) else {
+                    return false;
+                };
+                if mask & (1 << k) != 0 {
+                    return false;
+                }
+                mask |= 1 << k;
+            }
+        }
+        mask == 3
+    }
+
     fn intersect_in(
         &self,
         sides: [Hit; 2],
@@ -213,11 +273,29 @@ impl<'a> Envelope<'a> {
             return Ok(None);
         };
         let d = add(seam.sides[0].normal, seam.sides[1].normal);
-        match self.probe(seam.point, d, axis) {
-            Ok(hits) => Ok(hits
-                .iter()
-                .any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, d) > 0.)
-                .then_some(seam)),
+        let exposed = |dir| {
+            self.probe(seam.point, dir, axis).map(|hits| {
+                hits.iter()
+                    .any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, dir) > 0.)
+            })
+        };
+        let primary = if self.exterior_crossing(&seam, d) {
+            Ok(true)
+        } else {
+            exposed(d)
+        };
+        match primary {
+            Ok(false) => Ok(None),
+            Ok(true) if self.has_poles => {
+                // A line on a swept pole can lose both crossings of an
+                // occluder. Tilting along the seam may stay on that same
+                // locus. Skew across it while keeping both signs positive
+                // (TraceVisibility.skew). Require independent agreement.
+                let [a, b] = seam.sides.map(|h| h.normal);
+                let skew = add(d, scale(sub(a, b), 0.25 * (1. + dot(a, b))));
+                Ok(exposed(skew)?.then_some(seam))
+            }
+            Ok(true) => Ok(Some(seam)),
             Err(err) => match width {
                 Some(w) => self.visible_join_in(seam, w),
                 None => Err(err),

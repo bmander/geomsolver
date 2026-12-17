@@ -544,6 +544,10 @@ impl Envelope<'_> {
         } else {
             vec![[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
         };
+        let in_range = |s: &Seam| {
+            let dist = norm(sub(p, s.point));
+            dist > reach * 0.01 && dist < reach
+        };
         for dir in dirs {
             for k in [0.5, -0.5, 0.05, -0.05] {
                 let x = add(p, scale(dir, k * reach));
@@ -557,7 +561,17 @@ impl Envelope<'_> {
                         },
                         x,
                     ),
-                    SeamKind::Boundary => self.boundary([a, b], x),
+                    SeamKind::Boundary => {
+                        // Visibility can only discard a boundary point. Test
+                        // the departure annulus before the two section solves.
+                        let Ok(Some(q)) = self.untrimmed_boundary([a, b], x) else {
+                            continue;
+                        };
+                        if !in_range(&q) {
+                            continue;
+                        }
+                        self.visible_join(q)
+                    }
                     SeamKind::Smooth => self.smooth([a, b], x),
                     SeamKind::Tangent => {
                         if matches!(a.generator, Generator::Edge(_)) {
@@ -568,8 +582,7 @@ impl Envelope<'_> {
                     }
                 };
                 if let Ok(Some(q)) = found {
-                    let dist = norm(sub(p, q.point));
-                    if dist > reach * 0.01 && dist < reach {
+                    if in_range(&q) {
                         return Some(q);
                     }
                 }

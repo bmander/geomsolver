@@ -1377,3 +1377,63 @@ fn contact_row_reused_across_oblique_lines() {
         }
     }
 }
+
+#[test]
+fn two_exit_visibility_distinguishes_distant_and_covering_components() {
+    // At x=4 the two unit balls have separate material times. Their
+    // swept cylinders intersect at y=0, z=0.8. The third ball either
+    // adds a disjoint interval above the seam or covers it.
+    let ball = |x, y, z, r| build::sphere([x, y, z], [0., 0., 1.], r).unwrap();
+    let pair = ball(0., -0.6, 0., 1.).joined(&ball(3., 0.6, 0., 1.));
+    let path = slide();
+    // With the polar axis parallel to the bisector, the two hits
+    // of the third sphere can both be singular in UV.
+    for axis in [[0., 1., 0.], [0., 0., 1.]] {
+        for z in [2., 0.8] {
+            let tool = pair.joined(&build::sphere([1.5, 0., z], axis, 0.15).unwrap());
+            for intervals in [13, 24] {
+                let env = Envelope::new(&tool, &path, [0., 1.], intervals).unwrap();
+                for x in [3.6, 4., 5.5] {
+                    let top = |y| {
+                        *env.section([x, y, 0.], [0., 0., 1.])
+                            .unwrap()
+                            .last()
+                            .unwrap()
+                    };
+                    let (a, b) = (top(-0.25), top(0.25));
+                    for order in [[a, b], [b, a]] {
+                        let seam = env.intersect(order, [x, 0., 0.81]).unwrap();
+                        assert_eq!(seam.is_some(), z > 1.);
+                        if let Some(s) = seam {
+                            assert!(norm(sub(s.point, [x, 0., 0.8])) < 1e-9);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_disjoint_layer_above_two_edge_sweeps_does_not_hide_their_crossing() {
+    // The first block contributes the top, the next the right side.
+    // Their outward bisector passes through the third block in both
+    // cases, but only one of those intervals covers the crossing.
+    let block = |lo, hi| build::block(lo, hi).unwrap();
+    let pair = block([0., -1.4, -1.], [0.5, 1., 0.]).joined(&block([3., -1., -1.3], [3.5, 0., 1.]));
+    let path = slide();
+    for y in [-0.1, 0.5] {
+        let tool = pair.joined(&block([1., y, y - 0.05], [1.5, y + 0.12, y + 0.2]));
+        let env = Envelope::new(&tool, &path, [0., 1.], 17).unwrap();
+        let exit = |p, d| *env.section(p, d).unwrap().last().unwrap();
+        let top = exit([4., 0.3, -0.2], [0., 0., 1.]);
+        let side = exit([4., -0.2, 0.3], [0., 1., 0.]);
+        for order in [[top, side], [side, top]] {
+            let seam = env.intersect(order, [4., 0.01, 0.01]).unwrap();
+            assert_eq!(seam.is_some(), y > 0.);
+            if let Some(s) = seam {
+                assert!(norm(sub(s.point, [4., 0., 0.])) < 1e-9);
+            }
+        }
+    }
+}

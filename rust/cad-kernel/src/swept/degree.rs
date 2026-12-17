@@ -71,6 +71,7 @@ pub struct Envelope<'a> {
     twins: Vec<Option<usize>>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
+    has_poles: bool,
     source_uncertainty: f64,
     tol: f64,
     size: f64,
@@ -163,6 +164,9 @@ impl<'a> Envelope<'a> {
             edges,
             index: index::Index::default(),
             poses: Vec::new(),
+            has_poles: tool
+                .edge_ids()
+                .any(|id| matches!(tool.edge(id).curve, EdgeCurve::Degenerate)),
             source_uncertainty: 0.,
             tol: size * 2e-13,
             size,
@@ -220,11 +224,22 @@ impl<'a> Envelope<'a> {
         self.search(origin, dir, 3)
     }
     fn search(&self, origin: V, dir: V, passes: usize) -> Result<Vec<Hit>, KernelError> {
+        self.search_from(origin, dir, passes, f64::NEG_INFINITY)
+    }
+    // The cutoff applies to the seed boxes, not to the Newton
+    // iterates. Always classify the actual converged distances.
+    fn search_from(
+        &self,
+        origin: V,
+        dir: V,
+        passes: usize,
+        low: f64,
+    ) -> Result<Vec<Hit>, KernelError> {
         let line =
             Line::new(origin, dir).ok_or_else(|| KernelError::failed("zero line direction"))?;
         let mut hits = Vec::new();
         for pass in 0..passes {
-            self.index.visit(line, |s| {
+            self.index.visit(line, low, |s| {
                 let mut push = |x| {
                     if let Some(h) = self.solve(s, line, x) {
                         if !hits.iter().any(|q: &Hit| {
