@@ -613,18 +613,11 @@ mod tests {
     fn chart_requires_a_true_seam_and_complete_coverage() {
         let b = build::sphere([0.; 3], [1., 0., 0.], 1.).unwrap();
         let mut f = b.faces()[0].clone();
-        let band = Band::read(&f, 0.).unwrap();
+        Band::read(&f, 0.).unwrap();
+        let seam = Band::seams(&f).next().unwrap();
         // A physical edge at an otherwise identical cut cannot be dropped.
-        let other = f.loops[0]
-            .iter()
-            .find(|c| c.edge != band.seam)
-            .unwrap()
-            .edge;
-        f.loops[0]
-            .iter_mut()
-            .find(|c| c.edge == band.seam)
-            .unwrap()
-            .edge = other;
+        let other = f.loops[0].iter().find(|c| c.edge != seam).unwrap().edge;
+        f.loops[0].iter_mut().find(|c| c.edge == seam).unwrap().edge = other;
         assert!(Band::read(&f, 0.).is_none());
         let mut hole = b.faces()[0].clone();
         hole.loops.push(hole.loops[0].clone());

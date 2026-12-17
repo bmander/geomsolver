@@ -71,12 +71,7 @@ impl Field {
         let (frame, major, radius) = match &f.surface {
             Surface::Sphere(frame, r) if band.v == [-FRAC_PI_2, FRAC_PI_2] => (frame, 0., *r),
             Surface::Torus(frame, big, r)
-                if *big > *r
-                    && band.v[1] - band.v[0] == TAU
-                    && (0..2).all(|k| {
-                        let wire = &f.loops[0];
-                        wire[k].edge == wire[k + 2].edge && wire[k].reversed != wire[k + 2].reversed
-                    }) =>
+                if *big > *r && band.v[1] - band.v[0] == TAU && band.meridian_seam =>
             {
                 (frame, *big, *r)
             }

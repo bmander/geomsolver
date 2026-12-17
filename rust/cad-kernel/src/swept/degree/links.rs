@@ -5,10 +5,23 @@ use super::*;
 use crate::topo::VertexId;
 
 pub(super) fn vertex_links(b: &Brep) -> Result<(), VertexId> {
+    let fans = vertex_fans(b)?;
+    for v in b.vertex_ids() {
+        if fans[v.index()].len() != 1 {
+            return Err(v);
+        }
+    }
+    Ok(())
+}
+
+/// Edge ends in cyclic order for each fan, encoded as twice the
+/// edge index plus the endpoint. The first end of each cycle is
+/// the least and cycles are in increasing order.
+pub(super) fn vertex_fans(b: &Brep) -> Result<Vec<Vec<Vec<usize>>>, VertexId> {
     // Each oriented corner joins the arriving edge end to the departing
     // one. Manifold edge uses give each end one predecessor and successor.
     let mut next = vec![None; 2 * b.edges().len()];
-    let mut members = vec![(0, 0); b.vertices().len()];
+    let mut fans = vec![Vec::new(); b.vertices().len()];
     for wire in b.faces().iter().flat_map(|f| &f.loops) {
         let mut edges = wire
             .iter()
@@ -24,23 +37,26 @@ pub(super) fn vertex_links(b: &Brep) -> Result<(), VertexId> {
             if v != b[c.edge].v[j] || next[a].replace(d).is_some() {
                 return Err(v);
             }
-            let group = &mut members[v.index()];
-            group.0 = a;
-            group.1 += 1;
             prev = c;
         }
     }
-    for v in b.vertex_ids() {
-        let (start, count) = members[v.index()];
+    for start in 0..next.len() {
+        if next[start].is_none() {
+            continue;
+        }
+        let v = b.edges()[start / 2].v[start % 2];
         let mut at = start;
-        for _ in 0..count {
+        let mut fan = Vec::new();
+        loop {
+            fan.push(at);
             at = next[at].take().ok_or(v)?;
+            if at == start {
+                break;
+            }
         }
-        if count == 0 || at != start {
-            return Err(v);
-        }
+        fans[v.index()].push(fan);
     }
-    Ok(())
+    Ok(fans)
 }
 
 #[cfg(test)]

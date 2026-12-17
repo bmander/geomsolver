@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — The translating reference family has native results for L = 1, 3, 4 and 5 and a nonmanifold witness for L = 2. The next gap is source clipping across multiple faces of one component. Keep the Benchy cases as integration tests.
+**Current milestone** — Smooth subdivisions now preserve the reference sweep through native validation. The next gap is flow and ownership along physical trims of different charts. Use the four Benchy yaws to measure progress.
 
 ## What counts as done
 
@@ -750,11 +750,60 @@ The other-view checks matched 1,085 of 1,304 exposed visits.
 The new route has explicit inputs and separate dispatch. It
 cannot construct the full trimmed Benchy or establish its timing.
 
-**Next connection** — Lift the component field and source cover
-to multiple trimmed faces. Start by proving that splitting a smooth
-source into adjacent subpatches leaves the selected solid invariant.
-Require coverage of the parent, paired internal trims with consistent
-normals and a source identity map through the split. A missing
-subpatch must cause a refusal. Then use physical trims and sharp
-edges where the field changes across the join. Keep the same
-native checks and revisit the four entire yaw cases under I.
+## A, D and G — Smooth subdivisions on a common source chart
+
+[Source partition](SectionIsolation.md#cancelling-internal-source-trims)
+and [the Lean proof](SourcePartition.lean) describe when a trim can
+be removed. Test the full parent as well as each smaller piece.
+An identical surface alone does not justify removing a shared edge.
+
+A 3 × 3 unequal subdivision retains twelve interior edge IDs per
+parent in the source map. The native output dump and geometry bound
+are identical to the unsplit result for the two-component exchange
+at L = 3, the overlapping orbits at L = 5 and a translated ring.
+These include a tile with no surviving sides, split angular seams,
+degenerate pole edges and a ring cut in both directions. Removing
+the middle tile, reversing it, giving it different wall bands or
+changing a pcurve invalidates the corresponding check.
+
+The aligned Benchy has 22 shared edges between distinct faces with
+identical oriented surfaces. Twenty also have identical pcurves.
+Seven merged patches take the input from 257 to 245 faces and 690
+to 670 edges. Two distinct lifts remain separate. The general cover
+preserves every retained cyclic link. Four original vertices have
+two disconnected fans each, even though edge counts balance.
+
+| Source vertex | First fan, face IDs | Second fan, face IDs |
+|---|---|---|
+| 225 | 110, 112 | 127, 131, 129 |
+| 226 | 111, 113 | 115, 116, 118 |
+| 231 | 117, 119 | 121, 122, 124 |
+| 235 | 121, 125, 123 | 128, 130 |
+
+Those contacts remain in the audit. No source coordinates were
+changed. The solid constructor continues to require one link per
+output vertex. Whether the swept boundary is regular there depends
+on global visibility. An input pinch can be entirely buried.
+
+Reproduce for each yaw of 70, 80, 90 and 110 with the aligned dump.
+
+    cargo run --release --example section_audit -- boat 1 80 96 selection cover
+    cargo run --release --example section_audit -- boat 1 80 96 views cover
+
+The selection audit uses the original source for the reference
+point search and maps its hits to the normalized generator table.
+All 326 regular stacks agreed, including 10,520 signed visits and
+652 exposed ones. All 72 rows matched the original input at
+`749b371be` excluding work and time. Initially pending selections
+fell from 72 to 70 and recovery tests from 1,883 to 1,857. The
+other-view work grew from 4,950,012 to 4,963,072 tests. This is
+evidence for subdivision invariance on the probes. It establishes
+no speedup or full native result for Benchy. The general source
+cover is explicit. The native periodic method applies the stronger
+partition checks automatically when complete charts were split.
+
+**Next connection** — Bound orientation and flow across physical
+edge trims of different incident surfaces. Edge 140 of the aligned
+dump, between a spline and a plane, still accounts for 11 of the 12
+primary flow deferrals. Preserve all possible preimages and test
+both a folded chart and a regular one.

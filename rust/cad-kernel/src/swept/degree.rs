@@ -23,6 +23,9 @@ use crate::util::space::{across, add, cross, dot, norm, normalised, scale, sub, 
 mod boundary;
 #[path = "degree/chart.rs"]
 mod chart;
+#[path = "degree/cover.rs"]
+mod cover;
+pub use cover::{SourceCover, SourceMap, SourcePatch};
 #[path = "degree/index.rs"]
 mod index;
 #[path = "degree/isolation.rs"]

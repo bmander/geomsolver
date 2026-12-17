@@ -1534,3 +1534,94 @@ their common circle. Both are nonmanifold. Return `Kind::NotManifold`
 with the two source IDs and a point witness before spending the
 search budget. Lean checks the supporting-plane inequality. The
 manifold interpretation is a separate geometric argument.
+
+## Cancelling internal source trims
+
+[SourcePartition.lean](SourcePartition.lean) and
+[cover.rs](../src/swept/degree/cover.rs) separate two questions.
+Which uses of a trim cancel in an oriented chart? When is the
+remaining boundary the boundary of the entire parent?
+
+### Oriented trim identity
+
+Fix a parameter off the trims and take a transverse ray. Each
+directed trim has an integer winding contribution. If two uses
+traverse exactly the same chart curve in opposite directions, their
+contributions sum to zero, even on a curved trim with many extrema.
+A permutation of the remaining uses preserves the sum. If the
+original faces have the ordinary 0 or 1 local winding rule after
+orientation, the sum is the number of covering interiors. A parent
+winding of one therefore means unique local ownership. A parent
+winding of zero means exclusion. At a cut, extend agreement by
+closure under the hypothesis that regular interior points are
+dense in each closed patch. This covers poles but does not justify
+keeping an isolated curve without adjacent material. On an oriented
+smooth chart the normal speed is the same on both sides, so its
+convex combinations can vanish only at an ordinary face contact.
+Identical occupied interiors in body space give identical unions
+under any common rigid motion.
+
+Lean checks these implications, including accounting with
+multiplicity, the half-open side identity, closure and time union.
+It assumes the geometric meaning of the winding numbers, density,
+regularity, and the body's oriented boundary semantics. A matching
+curve alone says nothing about a physical crease or about two
+different sheets meeting along that curve.
+
+### Rebuilding the source
+
+Use `SourceCover::new(&tool, tol)` on a closed oriented input. As
+elsewhere in the kernel, the first loop is the exterior wire. This
+implementation cancels only outer-wire uses from distinct faces
+on identical parameterized surfaces with equal orientation and
+the same edge ID. The pcurves must have the same representation
+and compare equal over the edge's parameter, including both
+anchors for an inverse curve. Opposite uses on different periodic
+lifts survive. The tolerance is for numerical B-rep checks only.
+
+Build components of the matched face pairs. To trace the successor
+of a retained use, step to its successor on the old wire. Whenever
+that use was removed, continue from the successor of its mate.
+Require exactly one closed exterior wire consuming every surviving
+outer use once. Carry all holes through unchanged. Rebuild with the
+original vertices, edge curves, parameter intervals, pcurves and
+measured tolerances. The map stores source faces and removed edges
+per patch and original IDs per retained edge and vertex. Projection
+of a generator on a removed edge fails explicitly. This is an
+input for sweep evaluation, without the original Boolean history.
+
+Check the ordered fan of edge ends around every vertex before and
+after. Project the original cycles to surviving ends, up to cyclic
+rotation, and compare to the reconstructed cycles. A vertex wholly
+internal to a tile partition may disappear. If the original link
+has several cycles, none may disappear or merge. Report such source
+vertices in `map.pinches`. The audit can therefore represent an
+existing nonmanifold contact. Native validation still requires one
+cycle per output vertex. No welding or separation by distance occurs.
+
+### Covering a complete component
+
+For a native periodic sweep, supply the same wall bands on each
+child of one parent. Check every split tile as a convex polygon
+in the common UV rectangle. Check exact closure, distinct corners,
+inclusion in the parent bounds and the supporting half-plane of
+every directed side with adaptive orientation predicates. Collinear
+subdivision points are allowed. The determinant test conservatively
+restricts nonzero UV magnitudes to [10⁻⁹⁰,10⁹⁰].
+
+The parent wire may have arbitrarily many coedges on each side.
+Require its sides to lie on the four parameter limits with the
+correct direction. Sort each side's intervals and require contiguous
+coverage exactly once. Require the two sides of each periodic seam
+to pair segment by segment by edge ID, opposite use and identical
+remaining parameter interval. Only these proven angular seam edges
+can be omitted when moving the angular cut. A full sphere or
+ring additionally needs its complete meridian domain. An incomplete
+or unsupported parent is refused. Subsequent translation reduction
+uses indices in this normalized cover.
+
+The general cover supports curved trims and retained holes subject
+to valid input chart assumptions. The stronger complete periodic
+gate only handles positive linear tiles in these parent charts.
+Numerical validation of a toleranced exchange source does not
+establish exact agreement of its edge curves, pcurves and vertices.

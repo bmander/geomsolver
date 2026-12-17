@@ -380,17 +380,23 @@ impl<const N: usize> System<N> for Equations<'_, '_, '_> {
     }
 }
 
-// Only a complete periodic rectangle with two opposite uses of the
-// same edge allows moving the artificial u cut. The physical v limits
-// and all other trim edges remain in the ordinary support search.
+// A complete rectangle may retain several coedges along each
+// side after removing artificial cuts. Check coverage and pairing
+// in parameter space, including the lift of every individual seam.
 #[derive(Clone, Copy)]
 struct Band {
     start: f64,
     v: Span,
-    seam: crate::topo::EdgeId,
+    meridian_seam: bool,
 }
 
 impl Band {
+    fn seams(face: &crate::topo::Face) -> impl Iterator<Item = crate::topo::EdgeId> + '_ {
+        face.loops[0].iter().filter_map(|c| match c.pcurve {
+            crate::Pcurve::Line { a, b } if a[0] == 0. && b[0] == 0. => Some(c.edge),
+            _ => None,
+        })
+    }
     fn read(face: &crate::topo::Face, start: f64) -> Option<Self> {
         use crate::topo::Pcurve;
         use std::f64::consts::TAU;
@@ -403,43 +409,65 @@ impl Band {
         let [wire] = face.loops.as_slice() else {
             return None;
         };
-        if wire.len() != 4 {
-            return None;
-        }
-        let mut ends = Vec::new();
+        let mut ends = Vec::with_capacity(wire.len());
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
         for c in wire {
             let Pcurve::Line { a, b } = c.pcurve else {
                 return None;
             };
+            if !a.into_iter().chain(b).all(f64::is_finite) {
+                return None;
+            }
+            lo = lo.min(a[1]).min(b[1]);
+            hi = hi.max(a[1]).max(b[1]);
             ends.push(if c.reversed { [b, a] } else { [a, b] });
         }
-        for i in 0..4 {
-            if ends[i][1] != ends[(i + 1) % 4][0] {
+        if !(lo < hi) {
+            return None;
+        }
+        let bounds = [[0., TAU], [lo, hi]];
+        // Sides at low/high u and low/high v respectively.
+        let mut sides: [Vec<(Span, crate::EdgeId, bool)>; 4] = Default::default();
+        for (i, (&[a, b], c)) in ends.iter().zip(wire).enumerate() {
+            if b != ends[(i + 1) % ends.len()][0] || a == b {
+                return None;
+            }
+            let k = usize::from(a[0] != b[0]);
+            let d = 1 - k;
+            if a[k] != b[k] {
+                return None;
+            }
+            let side = bounds[k].iter().position(|&v| v == a[k])?;
+            if (a[d] < b[d]) != ((k != side) ^ face.reversed) {
+                return None;
+            }
+            sides[2 * k + side].push(([a[d].min(b[d]), a[d].max(b[d])], c.edge, c.reversed));
+        }
+        for (j, side) in sides.iter_mut().enumerate() {
+            side.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+            let [mut at, stop] = bounds[1 - j / 2];
+            for &([a, b], _, _) in side.iter() {
+                if a != at {
+                    return None;
+                }
+                at = b;
+            }
+            if at != stop {
                 return None;
             }
         }
-        let i = usize::from(ends[0][0][0] != ends[0][1][0]);
-        let j = (i + 2) % 4;
-        let [[u, a], [w, b]] = ends[i];
-        let [[z, c], [t, d]] = ends[j];
-        if !a.is_finite()
-            || !b.is_finite()
-            || u != w
-            || z != t
-            || a != d
-            || b != c
-            || a == b
-            || u.min(z) != 0.
-            || u.max(z) != TAU
-            || wire[i].edge != wire[j].edge
-            || wire[i].reversed == wire[j].reversed
-        {
-            return None;
-        }
-        Some(Self {
+        let paired = |i: usize| {
+            sides[i].len() == sides[i + 1].len()
+                && sides[i]
+                    .iter()
+                    .zip(&sides[i + 1])
+                    .all(|(a, b)| a.0 == b.0 && a.1 == b.1 && a.2 != b.2)
+        };
+        paired(0).then(|| Self {
             start,
-            v: [a.min(b), a.max(b)],
-            seam: wire[i].edge,
+            v: [lo, hi],
+            meridian_seam: paired(2),
         })
     }
     fn u(self) -> Span {
@@ -613,8 +641,16 @@ impl<'a> Envelope<'a> {
                 }
             }
         }
+        let seams: std::collections::BTreeSet<_> = self
+            .tool
+            .faces()
+            .iter()
+            .zip(&bands)
+            .filter(|(_, b)| b.is_some())
+            .flat_map(|(f, _)| Band::seams(f))
+            .collect();
         for (i, &id) in self.edges.iter().enumerate() {
-            if bands.iter().flatten().any(|b| b.seam == id) {
+            if seams.contains(&id) {
                 continue;
             }
             let e = self.tool.edge(id);

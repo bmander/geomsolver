@@ -14,6 +14,8 @@ mod orbit;
 pub use orbit::TranslationCover;
 
 pub struct NativeBoundary {
+    /// Optional source partition, applied before translation reduction.
+    pub source: Option<SourceMap>,
     /// Evidence and source map when coincident ranges were combined.
     pub translation: Option<TranslationCover>,
     pub boundary: PeriodicBoundary,
@@ -502,6 +504,8 @@ impl Envelope<'_> {
     /// Native realization currently requires strictly monotone translation
     /// along the polar axes of cardinal frames. Paired caps must be coaxial
     /// with matching frames. Other motions retain the periodic graph result.
+    /// Give each original face its parent component's bands. A convex
+    /// partition in a common UV chart is checked and joined first.
     /// When translated copies cover one continuous orbit, the graph uses
     /// the reduced source and path recorded in translation. A proven
     /// nonmanifold tangency returns an error with a point witness.
@@ -515,6 +519,54 @@ impl Envelope<'_> {
         if !(tol > 0. && tol.is_finite()) {
             return Err(KernelError::failed("expected positive finite error budget"));
         }
+        if self.tool.faces().iter().all(|f| Field::read(f).is_some()) {
+            return self.realize_periodic(bands, height, limit, tol);
+        }
+        if bands.len() != self.tool.faces().len() {
+            return Err(KernelError::failed("need wall bands per original face"));
+        }
+        let cover = SourceCover::new(self.tool, tol)?;
+        if let Some(&v) = cover.map.pinches.first() {
+            return Err(KernelError::new(
+                crate::Kind::NotManifold,
+                "split source has a disconnected vertex link",
+            )
+            .at(crate::Witness::Point(self.tool[v].p)));
+        }
+        let mut common = Vec::new();
+        for (face, patch) in cover.tool.faces().iter().zip(&cover.map.patches) {
+            let bad = || {
+                KernelError::refused("incomplete or unsupported periodic source cover")
+                    .of(crate::About::Face(patch.faces[0].index()))
+            };
+            let band = Band::read(face, 0.).ok_or_else(bad)?;
+            Field::read(face).ok_or_else(bad)?;
+            let bs = &bands[patch.faces[0].index()];
+            for &id in &patch.faces {
+                if bs != &bands[id.index()]
+                    || !cover::positive_tile(&self.tool[id], [[0., TAU], band.v])
+                {
+                    return Err(KernelError::refused(
+                        "need convex source tiles with matching wall bands",
+                    )
+                    .of(crate::About::Face(id.index())));
+                }
+            }
+            common.push(bs.clone());
+        }
+        let env = Envelope::new(&cover.tool, self.path, self.span, 3)?
+            .with_source_uncertainty(self.source_uncertainty)?;
+        let mut result = env.realize_periodic(&common, height, limit, tol)?;
+        result.source = Some(cover.map);
+        Ok(result)
+    }
+    fn realize_periodic(
+        &self,
+        bands: &[Vec<Span>],
+        height: f64,
+        limit: usize,
+        tol: f64,
+    ) -> Result<NativeBoundary, KernelError> {
         if let Some(reduction) = orbit::reduce(self, bands) {
             let cover = match reduction {
                 orbit::Reduction::Pinch(e) => return Err(e),
@@ -526,6 +578,7 @@ impl Envelope<'_> {
             let boundary = reduced.periodic_boundary(&bands[..1], height, limit)?;
             let native = realize(&reduced, &boundary, tol);
             return Ok(NativeBoundary {
+                source: None,
                 translation: Some(cover),
                 boundary,
                 native,
@@ -534,6 +587,7 @@ impl Envelope<'_> {
         let boundary = self.periodic_boundary(bands, height, limit)?;
         let native = realize(self, &boundary, tol);
         Ok(NativeBoundary {
+            source: None,
             translation: None,
             boundary,
             native,

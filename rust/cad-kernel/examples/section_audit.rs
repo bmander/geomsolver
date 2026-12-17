@@ -5,7 +5,7 @@ use cad_kernel::{
         degree::{
             BoundaryEvent, Envelope, EventBox, Generator, Hit, ProjectionTest, RegionOrder,
             RegionVisit, RootBox, RunCut, SearchBox, SectionIndex, SectionReport, SelectionIssue,
-            StripSeam,
+            SourceCover, SourceMap, StripSeam,
         },
         dump,
     },
@@ -60,7 +60,47 @@ fn main() -> Result<(), String> {
         ],
         [TAU, PI, yaw.to_radians()],
     )?;
-    let env = Envelope::new(&b, &path, [0., 1.], 192)?.with_source_uncertainty(5e-7)?;
+    // With "cover", selection checks every reported stack against
+    // the unmodified input, including original generator identities.
+    let cover = match args.next().as_deref() {
+        None => None,
+        Some("cover") if matches!(mode.as_deref(), Some("selection" | "views")) => {
+            let start = Instant::now();
+            let c = SourceCover::new(&b, 5e-7)?;
+            eprintln!(
+                "source cover {:?} faces {} -> {} edges {} -> {}",
+                start.elapsed(),
+                b.faces().len(),
+                c.tool.faces().len(),
+                b.edges().len(),
+                c.tool.edges().len()
+            );
+            eprintln!("preserved source pinches {:?}", c.map.pinches);
+            for (i, patch) in c
+                .map
+                .patches
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| !p.cuts.is_empty())
+            {
+                eprintln!("patch {i} sources {:?} cuts {:?}", patch.faces, patch.cuts);
+            }
+            Some(c)
+        }
+        _ => return Err("optional cover requires selection or views".into()),
+    };
+    let original = if cover.is_some() && mode.as_deref() == Some("selection") {
+        Some(Envelope::new(&b, &path, [0., 1.], 192)?.with_source_uncertainty(5e-7)?)
+    } else {
+        None
+    };
+    let raw = original
+        .as_ref()
+        .map(|env| env.section_index(bins))
+        .transpose()?;
+    let comparison = raw.as_ref().zip(cover.as_ref().map(|c| &c.map));
+    let env = Envelope::new(cover.as_ref().map_or(&b, |c| &c.tool), &path, [0., 1.], 192)?
+        .with_source_uncertainty(5e-7)?;
     let now = Instant::now();
     let index = env.section_index(bins)?;
     eprintln!("yaw {yaw} bins {bins} index {:?}", now.elapsed());
@@ -77,7 +117,7 @@ fn main() -> Result<(), String> {
                 | "views"
         )
     ) {
-        return tiles(&env, &index, count, mode.as_deref().unwrap());
+        return tiles(&env, &index, count, mode.as_deref().unwrap(), comparison);
     }
     let mut sample = Vec::new();
     for axis in 0..3 {
@@ -171,7 +211,13 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
     rest.is_empty()
 }
 
-fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
+fn tiles(
+    env: &Envelope,
+    index: &SectionIndex,
+    count: usize,
+    mode: &str,
+    comparison: Option<(&SectionIndex, &SourceMap)>,
+) -> Result<(), String> {
     if mode == "views" {
         println!("axis,tile,width_mm,target_axis,source_pending,exposed,matched,reversed,tangent,target_support,target_trim,target_flow,target_depth,target_other,ambiguous,missing,counts,budget,tests,ms");
     } else if mode == "selection" {
@@ -218,7 +264,7 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Resu
                 continue;
             }
             if mode == "selection" {
-                selection(index, axis, tile, origins[36], d)?;
+                selection(index, axis, tile, origins[36], d, comparison)?;
                 continue;
             }
             if matches!(mode, "adaptive" | "continue" | "events" | "atlas") {
@@ -407,12 +453,26 @@ fn selection(
     tile: usize,
     center: [f64; 3],
     dir: [f64; 3],
+    comparison: Option<(&SectionIndex, &SourceMap)>,
 ) -> Result<(), String> {
     let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
     let mut references = Vec::new();
     for i in 0..16 {
         let p = sample_origin(center, j, k, i);
-        references.push((p, index.isolate(p, dir, 100_000)?));
+        let mut reference = match comparison {
+            Some((raw, _)) => raw.isolate(p, dir, 100_000)?,
+            None => index.isolate(p, dir, 100_000)?,
+        };
+        if let Some((_, map)) = comparison {
+            for root in &mut reference.roots {
+                if let Some(h) = &mut root.hit {
+                    h.generator = map
+                        .project(h.generator)
+                        .ok_or("active visit lost on a cancelled edge")?;
+                }
+            }
+        }
+        references.push((p, reference));
     }
     for width in [0., 0.001] {
         let start = Instant::now();
