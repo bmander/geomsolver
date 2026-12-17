@@ -17,6 +17,7 @@ use crate::util::space::{add,cross,distance,distance_squared,dot,norm,scale,sler
 use std::sync::Arc;
 use crate::tolerant::Tol;
 
+mod overrun;
 mod smooth;
 pub use smooth::rolls_on;
 
@@ -946,7 +947,7 @@ pub fn roll_varying_creased(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,creases: &[
     let strips = [0,1].map(|k| reframed(&surfaces[k],&loop_pts));
     let reversed = [m.faces[0].reversed,m.faces[1].reversed];
     let piece = open_run(b,&m.chain,&net,net_err,strips,&frame_at,&r_at,&|u| tangent_at(t_of(u)),&trims,reversed,m.concave,
-        tol)?;
+        tol,&[])?;
     found()?;
     let given = canal_given(&piece,&net,&contacts,&surfaces);
     let mut ed = piece.edit();
@@ -1253,7 +1254,17 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // a wall goes on tangent into a groove): every section the same, the piece is the prism on the
     // section, its legs the faces' own sections from the edge to the contacts, a line on a plane
     // and an arc on a cylinder (`section_on`)
-    let ruled = match spine { Curve::Line {d,..} if ruled_along(&surfaces,&ends,d) => Some(d),_ => None };
+    // **a contact run off its face across a tangent seam beside the run** (`overrun`, #1161 item 1):
+    // read first on the spine rolled on the sides' own faces, no prism where it does
+    let ending: Vec<usize> = ends.iter().flat_map(|e| e.faces.iter().copied()).collect();
+    let beside = overrun::seams_beside(b,&uses,&sides_faces,&chain,&ending);
+    let on_spine = |u: f64| { let c = spine.point(t0+span*u); (c,[toward(0,c),toward(1,c)]) };
+    let spills = !beside.is_empty() && !overrun::overruns(b,&beside,&on_spine,r,tol).is_empty();
+    if spills && ends.is_empty() {
+        return Err(KernelError::failed(format!("the ball of {} runs across a seam round a loop that closes, which is not built yet",
+            names())))
+    }
+    let ruled = match spine { Curve::Line {d,..} if !spills && ruled_along(&surfaces,&ends,d) => Some(d),_ => None };
     if let Some(d) = ruled {
         let frame = |u: f64| { let c = spine.point(t0+span*u); (c,[toward(0,c),toward(1,c)]) };
         let reach = reach_of(&frame)?;
@@ -1274,7 +1285,22 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // the ball's centre at `u` and the directions to its contacts, each projected once however
     // many points of the canal's arc there are read (the fit asks each `u` for its whole row)
     let frames = std::cell::RefCell::new(std::collections::BTreeMap::<u64,(V,[V;2])>::new());
-    let frame_of = |u: f64| -> (V,[V;2]) { let c = onto.project(guide.point(u.clamp(0.,1.))); (c,[toward(0,c),toward(1,c)]) };
+    let on_guide = |u: f64| -> (V,[V;2]) { let c = onto.project(guide.point(u.clamp(0.,1.))); (c,[toward(0,c),toward(1,c)]) };
+    // (where a contact runs across a seam, the ball there on the face beyond's offset, read again
+    // along the guide)
+    let over = if spills { overrun::overruns(b,&beside,&on_guide,r,tol) } else { Vec::new() };
+    let meetings: Vec<super::geom::Traced> = over.iter().map(|o| {
+        let mut s = [oa.clone(),ob.clone()];
+        s[o.k] = o.offset.clone();
+        let [x,y] = s;
+        super::geom::Traced::new(x,y,Vec::new(),false)
+    }).collect();
+    let frame_of = |u: f64| -> (V,[V;2]) {
+        match over.iter().position(|o| o.holds(u)) {
+            Some(i) => over[i].frame(&meetings[i],guide.point(u.clamp(0.,1.)),&|c| toward(1-over[i].k,c)),
+            None => on_guide(u),
+        }
+    };
     let frame_at = |u: f64| -> (V,[V;2]) {
         let u = u.clamp(0.,1.);
         if let Some(&f) = frames.borrow().get(&u.to_bits()) { return f }
@@ -1284,8 +1310,11 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     };
     let canal = |u: f64,v: f64| { let (c,e) = frame_at(u); add(c,scale(slerp(e[0],e[1],v),r)) };
     let reach = reach_of(&frame_at)?;
-    // (read uncached: the band's probes are no stations the fit asks for)
-    holds_ball(b,&uses,&sides_faces,&chain,&ends,&frame_of,&surfaces,sides,r,reach,tol,&names(),wedge)?;
+    // (read uncached: the band's probes are no stations the fit asks for; a face a contact runs
+    // onto across a seam one of its side's)
+    let mut held = sides_faces.clone();
+    for o in &over { held[o.k].push(o.into); }
+    holds_ball(b,&uses,&held,&chain,&ends,&frame_of,&surfaces,sides,r,reach,tol,&names(),wedge)?;
     // fitted to a tenth of the boundary's own tolerance however loosely `tol` reads it
     // (`canal_fitted`), and refused past the bar asked, no worse than a ten-millionth of the
     // boundary: its contacts are read at what was measured (`Edge::tol`)
@@ -1302,6 +1331,8 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
         if surfaces[k] != own[k] { breaks.extend(edge_crossings(&own[k],&surfaces[k],&|u| canal(u,k as f64))); }
         breaks.extend(knot_crossings(&surfaces[k],&|u| canal(u,k as f64)));
     }
+    // and where a contact crosses a seam onto the face beyond and back
+    breaks.extend(over.iter().flat_map(|o| o.at));
     let Canal {net,err:net_err,spine:spine_fit,spine_err,contacts} =
         canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,b.size(),&breaks).ok_or_else(|| KernelError::failed("the canal could not be fitted"))?;
     if net_err > bar { return Err(KernelError::failed(format!("the canal between {} misses its fit by {net_err:e}",names()))); }
@@ -1331,9 +1362,14 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     let piece = if ends.is_empty() && cuts.iter().any(|c| !c.is_empty()) {
         build_ring(b,&chain,&net,&strips,reversed,concave,tol,net_err,&cuts)?
     } else if ends.is_empty() { build(b,&chain,&net,&strips,reversed,concave,tol,net_err,split)? } else {
-        open_run(b,&chain,&net,net_err,strips,&frame_at,&|_| r,&|u| guide.d2(u.clamp(0.,1.)).1,&trims,reversed,concave,tol)?
+        open_run(b,&chain,&net,net_err,strips,&frame_at,&|_| r,&|u| guide.d2(u.clamp(0.,1.)).1,&trims,reversed,concave,tol,
+            &over)?
     };
-    let given = canal_given(&piece,&net,&contacts,&own);
+    // (no contact given on a side whose contact runs onto another face: it leaves the side's
+    // surface there)
+    let given: Vec<_> = canal_given(&piece,&net,&contacts,&own).into_iter()
+        .filter(|g| !over.iter().any(|o| g.surfaces[1] == own[o.k]))
+        .chain(overrun::given(&piece,&net,&contacts,&over)).collect();
     let mut ed = piece.edit();
     ed.give_all(&given);
     let piece = ed.finish();
@@ -1439,8 +1475,8 @@ fn run_on_past(s: &Surface,pts: &[V]) -> Option<Surface> {
 /// and the faces met there likewise.
 #[allow(clippy::too_many_arguments)]
 fn open_run(b: &Brep,chain: &[usize],net: &Net,net_err: f64,strips: [Surface;2],frame_at: &dyn Fn(f64) -> (V,[V;2]),
-    r_at: &dyn Fn(f64) -> f64,along: &dyn Fn(f64) -> V,trims: &[Trim],reversed: [bool;2],concave: bool,tol: f64)
-    -> Result<Brep,KernelError> {
+    r_at: &dyn Fn(f64) -> f64,along: &dyn Fn(f64) -> V,trims: &[Trim],reversed: [bool;2],concave: bool,tol: f64,
+    over: &[overrun::Overrun]) -> Result<Brep,KernelError> {
     let corner_of = |u: f64| { let (c,e) = frame_at(u); (c,e,across(c,e,r_at(u))) };
     let [[u0,u1],[v0,v1]] = net.domain();
     let reached: Vec<V> = (0..=64).flat_map(|i| { let u = u0+(u1-u0)*i as f64/64.; [net.point(u,v0),net.point(u,v1)] })
@@ -1456,7 +1492,7 @@ fn open_run(b: &Brep,chain: &[usize],net: &Net,net_err: f64,strips: [Surface;2],
     };
     let corner = |u: f64| { let (c,_,k) = corner_of(u); crossing_plane(&meeting,c,section(u).1,k) };
     let run = build_open(b,chain,net,&strips,&meeting,&section,&corner,[trims[0].vertex,trims[1].vertex],reversed,concave,tol,
-        net_err,None)?;
+        net_err,None,over)?;
     trimmed(run,trims)
 }
 
@@ -3012,7 +3048,7 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
     let section = |u: f64| { let (e,t,_) = frame_at(u); (e,t) };
     let corner = |u: f64| frame_at(u).0;
     let run = build_open(b,&chain,&net,&strips,&meet,&section,&corner,[ends[0].trim.vertex,ends[1].trim.vertex],reversed,concave,
-        tol,net_err,Some(middle))?;
+        tol,net_err,Some(middle),&[])?;
     trimmed(run,&trims)
 }
 
@@ -3428,11 +3464,11 @@ fn fitted(meeting: &super::geom::Traced,a: V,z: V,along: &dyn Fn(f64) -> V,tol: 
 /// run (`chain`, edges of `b`, run on past each end along the faces' `meeting`) and the net's edge
 /// on it, and at each end of the net a cap in the plane of its section. `section` is the plane the
 /// net's row at `u` lies in (a point of it and its normal, along `u`), `corner` where the faces
-/// meet in it; `edge` orients a flat's face (`surface_face`).
+/// meet in it; `edge` orients a flat's face (`surface_face_of`).
 #[allow(clippy::too_many_arguments)]
 fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting: &super::geom::Traced,
     section: &dyn Fn(f64) -> (V,V),corner: &dyn Fn(f64) -> V,stops: [u32;2],face_reversed: [bool;2],concave: bool,
-    tol: f64,fit: f64,edge: Option<V>) -> Result<Brep,KernelError> {
+    tol: f64,fit: f64,edge: Option<V>,over: &[overrun::Overrun]) -> Result<Brep,KernelError> {
     let [[u0,u1],[v0,v1]] = net.domain();
     let mut out = Brep::editor();
     let (last_u,last_v) = (net.poles.len()-1,net.poles[0].len()-1);
@@ -3440,7 +3476,34 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
     // the net's corners: contact `k` at each end
     let ct = [[net.point(u0,v0),net.point(u1,v0)],[net.point(u0,v1),net.point(u1,v1)]];
     let cv = ct.map(|p| p.map(|q| out.vertex(q)));
-    let contact = [0,1].map(|k| out.edge(EdgeCurve::Curve(column(net,[0,last_v][k])),[u0,u1],cv[k]).index());
+    // each contact, in pieces where it runs across a seam onto the face beyond (`overrun`) and back:
+    // its pieces in order along it, those on a face beyond the odd ones; and each such stretch's
+    // piece and the seam between its crossings
+    let mut contact: [Vec<(EdgeId,[f64;2])>;2] = [Vec::new(),Vec::new()];
+    let mut beyond: Vec<(&overrun::Overrun,EdgeId,usize)> = Vec::new();
+    for k in 0..2 {
+        let mut stations: Vec<(f64,VertexId)> = vec![(u0,cv[k][0])];
+        let mut seams: Vec<(&overrun::Overrun,usize)> = Vec::new();
+        for o in over.iter().filter(|o| o.k == k) {
+            let us = o.at.map(|a| u0+(u1-u0)*a);
+            let vs = us.map(|u| out.vertex(net.point(u,[v0,v1][k])));
+            // the seam from where the contact crosses it to where it crosses back, on its own curve
+            let ed = &b.edges()[o.seam];
+            let EdgeCurve::Curve(c) = &ed.curve else { return Err(KernelError::failed("a seam a round's contact crosses is degenerate")) };
+            let mut ts = vs.map(|v| c.inverse(out.vertices()[v.index()].p));
+            if let Some(p) = c.period() { ts = ts.map(|t| around(t,ed.t[0],p)); }
+            let seam = if ts[0] <= ts[1] { out.edge(EdgeCurve::Curve(c.clone()),ts,vs) }
+                else { out.edge(EdgeCurve::Curve(c.clone()),[ts[1],ts[0]],[vs[1],vs[0]]) };
+            stations.extend([(us[0],vs[0]),(us[1],vs[1])]);
+            seams.push((o,seam.index()));
+        }
+        stations.push((u1,cv[k][1]));
+        for (i,w) in stations.windows(2).enumerate() {
+            let e = out.edge(EdgeCurve::Curve(column(net,[0,last_v][k])),[w[0].0,w[1].0],[w[0].1,w[1].1]);
+            contact[k].push((e,[w[0].0,w[1].0]));
+            if i%2 == 1 { let (o,seam) = seams[i/2]; beyond.push((o,e,seam)); }
+        }
+    }
     let arc = [0,1].map(|j| out.edge(EdgeCurve::Curve(row(net,[0,last_u][j])),[v0,v1],[cv[0][j],cv[1][j]]).index());
     let (copied,mut run) = copy_run(b,chain,&mut out);
     // at each end: the section through the vertex (where the corner passes it), the run on along
@@ -3478,15 +3541,25 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
         face_out(&mut out,cap_plane,if j == 0 { scale(nrm,-1.) } else { nrm },&cap,["start","end"][j])?;
         caps.push([cap[0],cap[1],cap[2]]);
     }
-    surface_face(&mut out,net,contact.map(EdgeId::new),arc.map(EdgeId::new),edge);
-    // each strip: the run (on past both ends), a cap's curve, the contact, the other cap's curve
+    surface_face_of(&mut out,net,[&contact[0],&contact[1]],arc.map(EdgeId::new),edge);
+    // each strip: the run (on past both ends), a cap's curve, the contact, the other cap's curve —
+    // and where the contact runs onto a face beyond a seam, the seam in its stead there
     for k in 0..2 {
         let reversed = face_reversed[k] != concave;
         let mut es = run.clone();
-        es.extend([caps[0][1+k],contact[k],caps[1][1+k]]);
+        es.extend([caps[0][1+k],caps[1][1+k]]);
+        es.extend(contact[k].iter().step_by(2).map(|&(e,_)| e.index()));
+        es.extend(beyond.iter().filter(|(o,..)| o.k == k).map(|&(_,_,seam)| seam));
         let l = closed_loop(out.as_brep(),&es,&surfaces[k])?;
         out.face(Face {surface:surfaces[k].clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
             name:["a","b"][k].into()});
+    }
+    // on each face beyond a seam, the stretch between the seam and the contact
+    for &(o,piece,seam) in &beyond {
+        let reversed = b.faces()[o.into].reversed != concave;
+        let l = closed_loop(out.as_brep(),&[piece.index(),seam],&o.surface)?;
+        out.face(Face {surface:o.surface.clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
+            name:["a","b"][o.k].into()});
     }
     out.measure_tolerances();
     out.finish_checked(10.*tol.max(worst))
@@ -3558,16 +3631,10 @@ fn copy_run(b: &Brep,chain: &[usize],out: &mut Editor) -> (std::collections::BTr
 }
 
 /// The fitted face over `net`, bounded by its two contacts (along `u`, at its first and last
-/// columns) and the edges at its ends (along `v`: a seam used twice, or an arc at each end): a
-/// round's canal (`edge` none: its piece lies outside the ball, so it looks toward the spine,
-/// behind the middle of its arc), or a flat, its piece looking away from `edge`, the point of the
-/// faces' meeting in its middle section.
-fn surface_face(out: &mut Editor,net: &Net,contact: [EdgeId;2],ends: [EdgeId;2],edge: Option<V>) {
-    let [[u0,u1],_] = net.domain();
-    surface_face_of(out,net,[&[(contact[0],[u0,u1])],&[(contact[1],[u0,u1])]],ends,edge)
-}
-
-/// `surface_face` with each contact in pieces, each an edge over a stretch of `u`, in order.
+/// columns, each in pieces, each an edge over a stretch of `u`, in order) and the edges at its ends
+/// (along `v`: a seam used twice, or an arc at each end): a round's canal (`edge` none: its piece
+/// lies outside the ball, so it looks toward the spine, behind the middle of its arc), or a flat,
+/// its piece looking away from `edge`, the point of the faces' meeting in its middle section.
 fn surface_face_of(out: &mut Editor,net: &Net,contact: [&[(EdgeId,[f64;2])];2],ends: [EdgeId;2],edge: Option<V>) {
     let [[u0,u1],[v0,v1]] = net.domain();
     let line = |a: Uv,z: Uv| Pcurve::Line {a,b:z};
@@ -3600,7 +3667,7 @@ pub(super) fn face_out(out: &mut Editor,s: Surface,outward: V,es: &[usize],name:
 fn build(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],face_reversed: [bool;2],concave: bool,tol: f64,fit: f64,
     split: Option<f64>) -> Result<Brep,KernelError> { build_with(b,chain,net,surfaces,face_reversed,concave,tol,fit,None,split,None) }
 
-/// `build` over a fitted face `surface_face` orients by `edge`, the contact on the second face
+/// `build` over a fitted face `surface_face_of` orients by `edge`, the contact on the second face
 /// split at `split` (its `u`) where a strip winding round its surface too has its seam (#218's 7:
 /// the loop winding round both). Where the contact on face `point` is a point — a flat's leg where
 /// the other's offset closes onto a curve, the net's column there standing still — that contact

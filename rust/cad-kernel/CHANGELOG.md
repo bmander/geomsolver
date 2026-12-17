@@ -23,6 +23,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- A round whose contact runs off its face across a tangent seam beside
+  the run rolls on the face beyond there: its centre on that face's
+  offset, the canal broken where the contact crosses the seam, the
+  strip cut along the seam and laid on the face beyond between the seam
+  and the contact. Along #3DBenchy's gunwale, under the band, the ball
+  grazed 0.0008 past the band's underside and the Boolean adding the
+  round refused it.
+
 - A round rolled along a sheet breaks its canal where a contact crosses
   a knot line the sheet's curvature jumps across (a cubic's knot of
   multiplicity two or more), each stretch fitted on its own: across

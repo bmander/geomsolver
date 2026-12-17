@@ -74,6 +74,7 @@ mod shallow_ends;
 mod tangent_ends;
 mod net_ends;
 mod knot_seams;
+mod seam_overruns;
 mod saddle_level;
 mod screwed_copies;
 mod series;

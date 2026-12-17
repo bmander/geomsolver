@@ -512,6 +512,42 @@ to 1e-9 of the slab (`S = (1 − π/4) r²` the corner's section, `L` the front'
 slab's ends, `Θ` the angle it turns and `ȳ` the section's centroid's depth), its contact on the
 front holding a knot of full multiplicity at the front's knot.
 
+## A contact run off its face across a tangent seam beside the run rolls on the face beyond
+
+**Gate:** `seam_overruns::a_ball_wider_than_its_ledge_rolls_on_across_the_seam_onto_the_rim`,
+`seam_overruns::a_ball_round_a_leaning_boss_rolls_on_across_the_seam_beside_its_wall`.
+
+**Where a side's face goes on tangent into another across an edge beside the run** — not from the
+run's vertex, as a smooth crease's side does — and is narrower than the ball's touch over a stretch
+(#1161 item 1, brep-bench's benchy: its gunwale's band underside, between the hull and the band's
+rounded outer rim, narrower than a ball of 0.2 for 2 mm on each side), the ball there rolls on the
+face beyond (`fillet::overrun`): its centre on that face's offset and the other side's, its contact
+on it. It changes face where its contact on the side's own face crosses the seam's normal surface —
+past the plane through the seam square to the face there, read from the section's corner — where
+the two balls are one, touching both faces at the seam; the canal is fitted in pieces broken there,
+the offsets' curvatures differing across. The side's strip is cut along the seam between the two
+crossings, the stretch between the seam and the contact laid as a face on the face beyond, on its
+surface, and the canal's meeting with that surface given to the Booleans as the contact over the
+stretch, its whole meeting (`overrun::given`): off it the ball stands on the side's own face, the
+face beyond bending away past the seam. Both `roll`'s run and the smooth crease's (`smooth::roll_on`)
+read it, the second round a loop that closes too. Before, a ball wider than its face was refused
+as larger than the face could hold, and where its touch only grazed past the seam — the band's,
+0.0008 past it — the round rolled on the face's surface carried on, and the Boolean that added it
+refused the touch it made with the face beyond, "nearly touching". A stretch running to the
+canal's end, across a seam's end or on both sides at once, or past the seam by no more than
+rounding, is none: the run is built as before, and a ball wider than its face refused as larger
+than the face can hold.
+
+The gates' step has a wall `x = 0` and a ledge `z = 0` holed beside it, the hole's rim rounded to 1
+into the ledge, its torus 0.6 off the wall: the wall's foot rounded to 1 rolls onto the torus for
+`|y| < y*`, `y* = √(6² − 5.6²)`, its centre `R + 1` from the torus's core circle with its centre 1
+off the wall — the spine that closed form to 1e-7, its face on the rim spanning `±y*` to 1e-8 —
+and it adds the columns under the balls' envelope over that stretch, integrated, and the corner's
+section swept beyond, to 1e-8 of the step. A boss leaning 10° about `x` on a plate holed the same
+way beside its wall `x = 0`, its foot's crease closing round its corners' leaning cylinders, rolls
+the smooth crease's one canal, the spine the step's beside the hole, and adds beyond what it adds
+on the plate with no hole the step's columns less the corner's section swept over that stretch.
+
 ## Straight edges rounded together are placed by surgery on the boundary, each corner closed by rule
 
 **Gate:** `rounds_together::a_box_rounded_on_every_edge_is_planes_cylinders_and_spheres`,
