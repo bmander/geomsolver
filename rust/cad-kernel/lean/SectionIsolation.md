@@ -314,3 +314,90 @@ graphs whose intervals meet their leaves at transverse midpoints. The
 last column counts intervals narrower than 10⁻⁶ mm after ten steps.
 This is a deterministic width check. It does not measure actual model
 error or establish the topology at a singularity.
+## Event isolation and adjacency on a transverse row
+
+After continuation, `cover.refine_events(levels, limit)?` spends a
+separate budget on origin subdivision. Only boxes without a contraction
+or a graph for every potentially active side descend into the children.
+Branches with all their graphs stay at the parent, including when their
+membership varies. A query must read **all** branches along its path.
+The only unresolved boxes stored on internal nodes are permanent
+deferrals at the root. The budget includes both subdivision tests and
+attempted continuations. Conservative boxes can proliferate while their
+total area decreases.
+
+`cover.row(point, axis, steps)` fixes all but one origin coordinate and
+ranges that coordinate over the whole root interval. When a region split
+is transverse to the row, select one child using the same convention as
+`at`. At a split along the row visit both children. Each uniform root
+contributes one closed run over the span where it was introduced.
+
+Recheck the conditional roots over the row. Reuse a graph only if its
+pivot is the moving origin coordinate. Otherwise require a new contraction
+for this pivot. A parameter inequality is then a half line, oriented by
+the sign of the pivot coefficient and the side of the parameter box.
+The exact surviving origin interval is
+
+    [max(region start, all entrances), min(region end, all exits)].
+
+Compute enclosures of the two extrema. An entrance strictly after the
+exit excludes the branch. A run needs strictly separated ends and one
+winning constraint at each end. Overlapping competitors, grazing events
+and failed pivots stay pending unless another constraint excludes the
+branch. `refine_row(point, axis, steps, limit)` can restrict pending
+supports to that row, recompute the interval tests and split remaining
+spans breadth first up to 12 levels. Permanent deferrals are retained.
+The extra budget applies to subdivision and continuation. The separate
+`steps` argument limits recentering per crossing and allows up to two
+Krawczyk refinements per unmatched origin endpoint.
+
+Each run has a support and two endpoint enclosures. The cut type
+determines which identity proof is available.
+
+* **Region** ends have an exact origin coordinate. A root enclosure
+  contained in the neighboring uniqueness box on the same support
+  identifies the two parameter roots. Tighten at this specific origin
+  if the inherited enclosure is too wide.
+* **Split** ends lie on an artificial search cut. Require opposite sides
+  of the same parameter at the exact same value and the same support.
+  An enclosed root on that side which fits in the opposing box is a
+  witness for its crossing equation. Uniqueness identifies the crossing
+  coordinate as well as the other parameters.
+* **Support** ends are domain, knot or motion limits. Leave these for
+  source clipping and continuity analysis. Internal time bins belong
+  to the search partition.
+
+Only a unique match in both directions sets `neighbor`. Overlap alone
+does not identify a pair. A missing neighbor at an internal region
+boundary or search split leaves adjacency open. Check `unresolved` as
+well, since an entire run may still be missing. Counts of pending boxes
+are not counts of distinct geometric singularities.
+
+In [Continuation.lean](Continuation.lean), `crossingHalf` and
+`crossingWindow` give the oriented inequality and intersection rules.
+`winningCut` checks strict separation. `commonCut` transfers an exact
+solution through the neighboring clamped corrector and unique graph.
+`sewWindows` proves that two closed runs agreeing at their shared end
+describe a single function there. These are conditional proofs over the
+equations. They assume sound enclosures and do not check floating-point
+implementation details. Row adjacency describes the untrimmed supports
+along one coordinate. Extending the connections over a transverse
+interval, ordering intersections of different supports and establishing
+global visibility remain separate problems.
+
+### Reproducing the event audit
+
+From the kernel directory, use a Benchy source dump and run
+
+    cargo run --release --example section_audit -- boat 1 80 96 events
+
+The audit prints one record for each of three axes, two initial depths
+and four selective refinement budgets. It checks 16 origins per square
+against individual section isolation, then traces four rows through
+those origins. Each definite run at a sample point must match a distinct
+reference enclosure. Any remaining reference root must be accounted
+for by a pending box or endpoint bracket. The program checks reciprocal
+links, preserves support limits and rejects missing or extra roots.
+The charted area is the area of leaves with no pending boxes or missing
+graphs, including permanent deferrals in the completeness check. Row
+checks have their own budget and do not change that area.

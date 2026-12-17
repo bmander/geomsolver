@@ -29,7 +29,7 @@ mod index;
 mod isolation;
 pub use isolation::{
     BoundaryBranch, BoundaryCover, BundleRoot, Crossing, ParallelReport, RegionCover, RegionNode,
-    RootBox, SearchBox, SectionIndex, SectionReport,
+    RootBox, RunCut, RunEnd, SearchBox, SectionIndex, SectionReport, SectionRow, SectionRun,
 };
 #[path = "degree/join.rs"]
 mod join;

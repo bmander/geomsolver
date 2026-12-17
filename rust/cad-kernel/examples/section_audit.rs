@@ -2,7 +2,9 @@
 //! runner's primary grid. Supply a source B-rep written by swept::dump.
 use cad_kernel::{
     swept::{
-        degree::{Envelope, Generator, Hit, SearchBox, SectionIndex, SectionReport},
+        degree::{
+            Envelope, Generator, Hit, RootBox, RunCut, SearchBox, SectionIndex, SectionReport,
+        },
         dump,
     },
     Trajectory,
@@ -37,10 +39,11 @@ fn main() -> Result<(), String> {
     let full_grid = match mode.as_deref() {
         None => false,
         Some("grid") => true,
-        Some("tiles" | "regions" | "adaptive" | "continue") => false,
+        Some("tiles" | "regions" | "adaptive" | "continue" | "events") => false,
         _ => {
             return Err(
-                "expected continue, adaptive, regions, tiles, grid or no sampling mode".into(),
+                "expected events, continue, adaptive, regions, tiles, grid or no sampling mode"
+                    .into(),
             )
         }
     };
@@ -63,7 +66,7 @@ fn main() -> Result<(), String> {
     eprintln!("yaw {yaw} bins {bins} index {:?}", now.elapsed());
     if matches!(
         mode.as_deref(),
-        Some("tiles" | "regions" | "adaptive" | "continue")
+        Some("tiles" | "regions" | "adaptive" | "continue" | "events")
     ) {
         return tiles(&env, &index, count, mode.as_deref().unwrap());
     }
@@ -160,7 +163,11 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
 }
 
 fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
-    if mode == "continue" {
+    if mode == "events" {
+        println!(
+            "axis,tile,depth,extra,tests,ms,charted,open,branches,reference,isolated,point_tests,runs,region_links,split_links,source_ends,open_ends,row_pending,row_matched,row_ms,row_tests"
+        );
+    } else if mode == "continue" {
         println!("axis,tile,depth,initial_tests,tree_ms,continuation_tests,continuation_ms,open_before,branches,graphed,traces,open_after,uniform_before,uniform_after,regular,charted,reference_roots,isolated_before,isolated_after,point_tests,point_open,point_different,traced_samples,narrow_samples");
     } else if mode == "adaptive" {
         println!("axis,tile,depth,nodes,tests,ms,stored,roots_per_line,open_per_line,complete,samples,isolated,pending,missing,extra,reference_tests,refine_tests,refine_ms,refine_open,refine_different");
@@ -191,8 +198,8 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Resu
                     o
                 })
                 .collect();
-            if matches!(mode, "adaptive" | "continue") {
-                adaptive(index, axis, tile, origins[36], d, mode == "continue")?;
+            if matches!(mode, "adaptive" | "continue" | "events") {
+                adaptive(index, axis, tile, origins[36], d, mode)?;
                 continue;
             }
             if mode == "regions" {
@@ -257,7 +264,7 @@ fn adaptive(
     tile: usize,
     center: [f64; 3],
     dir: [f64; 3],
-    follow: bool,
+    mode: &str,
 ) -> Result<(), String> {
     let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
     let (mut lo, mut hi) = (center, center);
@@ -276,7 +283,122 @@ fn adaptive(
         }
         checks.push((point, q));
     }
-    if follow {
+    if mode == "events" {
+        for depth in [12, 16] {
+            let start = Instant::now();
+            let mut cover = index
+                .isolate_adaptive(lo, hi, dir, depth, 4_000_000)?
+                .continue_boundaries(4_000_000);
+            let mut ms = start.elapsed().as_secs_f64() * 1e3;
+            for extra in [0, 2, 4, 6] {
+                let start = Instant::now();
+                if extra != 0 {
+                    cover.refine_events(2, 1_000_000)?;
+                }
+                ms += start.elapsed().as_secs_f64() * 1e3;
+                let mut area = 0.;
+                let (mut open, mut branches) = (0, 0);
+                for (i, n) in cover.nodes().iter().enumerate() {
+                    branches += cover.branches(i).len();
+                    open += n.unresolved.len();
+                    if n.split.is_none()
+                        && n.unresolved.is_empty()
+                        && cover.nodes()[0].unresolved.is_empty()
+                        && cover.branches(i).iter().all(|b| b.graphed())
+                    {
+                        area += (n.hi[j] - n.lo[j]) * (n.hi[k] - n.lo[k]);
+                    }
+                }
+                let (mut reference, mut found, mut tests) = (0, 0, 0);
+                for (p, q) in &checks {
+                    reference += q.roots.len();
+                    found += cover.at(*p).unwrap().roots.len();
+                    let f = cover.refine_at(*p, 100000).unwrap();
+                    tests += f.tested;
+                    if !f.unresolved.is_empty() || !compatible(q, &f) {
+                        return Err("event refinement mismatch".into());
+                    }
+                }
+                let start = Instant::now();
+                let (
+                    mut runs,
+                    mut regions,
+                    mut splits,
+                    mut source,
+                    mut unmatched,
+                    mut pending,
+                    mut matched,
+                ) = (0, 0, 0, 0, 0, 0, 0);
+                let mut row_tests = 0;
+                for group in checks.chunks_exact(4) {
+                    let row = cover.refine_row(group[0].0, j, 6, 5000).unwrap();
+                    row_tests += row.tested;
+                    runs += row.runs.len();
+                    pending += row.unresolved.len();
+                    for (id, r) in row.runs.iter().enumerate() {
+                        for (side, e) in r.ends.iter().enumerate() {
+                            if let Some(next) = e.neighbor {
+                                assert_eq!(row.runs[next].ends[1 - side].neighbor, Some(id));
+                                if side == 1 {
+                                    match e.cut {
+                                        RunCut::Region => regions += 1,
+                                        RunCut::Split { .. } => splits += 1,
+                                        RunCut::Support { .. } => {
+                                            return Err("joined source boundary".into())
+                                        }
+                                    }
+                                }
+                            } else if matches!(e.cut, RunCut::Support { .. }) {
+                                source += 1;
+                            } else if e.position[0] != lo[j] && e.position[1] != hi[j] {
+                                unmatched += 1;
+                            }
+                        }
+                    }
+                    for (p, q) in group {
+                        let t = p[j];
+                        let mut rest = q.roots.iter().collect::<Vec<_>>();
+                        let overlaps = |r: &RootBox, c: SearchBox| {
+                            r.unique.generator == c.generator
+                                && r.unique.on_sheet == c.on_sheet
+                                && (0..3).all(|a| {
+                                    r.within[a][1] >= c.args[a][0] && r.within[a][0] <= c.args[a][1]
+                                })
+                        };
+                        for r in &row.runs {
+                            if r.ends[0].position[1] < t && t < r.ends[1].position[0] {
+                                let id = rest
+                                    .iter()
+                                    .position(|q| overlaps(q, r.support))
+                                    .ok_or("extra row root")?;
+                                rest.swap_remove(id);
+                                matched += 1;
+                            }
+                        }
+                        for q in rest {
+                            if !row
+                                .unresolved
+                                .iter()
+                                .any(|([a, b], cell)| *a <= t && t <= *b && overlaps(q, *cell))
+                                && !row.runs.iter().any(|r| {
+                                    r.ends
+                                        .iter()
+                                        .any(|e| (e.position[0]..=e.position[1]).contains(&t))
+                                        && overlaps(q, r.support)
+                                })
+                            {
+                                return Err("lost row root".into());
+                            }
+                        }
+                    }
+                }
+                let row_ms = start.elapsed().as_secs_f64() * 1e3;
+                println!("{axis},{tile},{depth},{extra},{},{ms:.3},{area:.9},{open},{branches},{reference},{found},{tests},{runs},{regions},{splits},{source},{unmatched},{pending},{matched},{row_ms:.3},{row_tests}",cover.tested());
+            }
+        }
+        return Ok(());
+    }
+    if mode == "continue" {
         for depth in [4, 8, 12, 16] {
             let start = Instant::now();
             let tree = index.isolate_adaptive(lo, hi, dir, depth, 4_000_000)?;

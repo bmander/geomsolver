@@ -4,7 +4,9 @@ use super::*;
 
 #[path = "continuation.rs"]
 mod continuation;
-pub use continuation::{BoundaryBranch, BoundaryCover, Crossing};
+pub use continuation::{
+    BoundaryBranch, BoundaryCover, Crossing, RunCut, RunEnd, SectionRow, SectionRun,
+};
 
 /// All reports are incremental. Only the leaf's unresolved boxes
 /// and the permanent deferrals at the root apply to a selected line.
@@ -213,6 +215,46 @@ impl Equations<'_, '_, '_> {
 }
 
 impl<'e, 'a> SectionIndex<'e, 'a> {
+    fn children(
+        &self,
+        (lo, hi, dir): (V, V, V),
+        (axis, mid): (usize, f64),
+        pending: &[SearchBox],
+        poses: &PoseCache,
+        tested: &mut usize,
+        limit: usize,
+    ) -> Result<Vec<RegionNode>, KernelError> {
+        let mut counts = ParallelReport::default();
+        let mut parts = Vec::new();
+        let mut children = Vec::with_capacity(2);
+        for upper in [false, true] {
+            let (mut a, mut b) = (lo, hi);
+            if upper {
+                a[axis] = mid;
+            } else {
+                b[axis] = mid;
+            }
+            let mut child = Query::region(a, b, dir, &[])?;
+            child.adaptive = true;
+            let projection = child.projection;
+            for &cell in pending {
+                let sys = Equations {
+                    index: self,
+                    line: &projection,
+                    poses,
+                    cell,
+                    shared: true,
+                };
+                sys.refine(&mut child, limit - *tested, &mut counts, &mut parts);
+                compact(&mut parts, 0, &mut child.report.unresolved);
+                parts.clear();
+            }
+            *tested += child.report.tested;
+            children.push(RegionNode::new(a, b, child.report));
+        }
+        Ok(children)
+    }
+
     /// Isolate support branches over a closed region, refining the
     /// origin box at most `depth` binary levels. `limit` is a single
     /// subdivision-test budget across the entire tree. Inspect the
@@ -278,31 +320,14 @@ impl<'e, 'a> SectionIndex<'e, 'a> {
                 let left = nodes.len();
                 nodes[id].split = Some((axis, left));
                 let pending = std::mem::take(&mut nodes[id].unresolved);
-                for upper in [false, true] {
-                    let (mut a, mut b) = (lo, hi);
-                    if upper {
-                        a[axis] = mid;
-                    } else {
-                        b[axis] = mid;
-                    }
-                    let mut child = Query::region(a, b, dir, &[])?;
-                    child.adaptive = true;
-                    let projection = child.projection;
-                    for &cell in &pending {
-                        let sys = Equations {
-                            index: self,
-                            line: &projection,
-                            poses: &poses,
-                            cell,
-                            shared: true,
-                        };
-                        sys.refine(&mut child, limit - tested, &mut counts, &mut parts);
-                        compact(&mut parts, 0, &mut child.report.unresolved);
-                        parts.clear();
-                    }
-                    tested += child.report.tested;
-                    nodes.push(RegionNode::new(a, b, child.report));
-                }
+                nodes.extend(self.children(
+                    (lo, hi, dir),
+                    (axis, mid),
+                    &pending,
+                    &poses,
+                    &mut tested,
+                    limit,
+                )?);
             }
             start = end;
         }

@@ -5,7 +5,10 @@ use super::*;
 
 #[path = "adaptive.rs"]
 mod adaptive;
-pub use adaptive::{BoundaryBranch, BoundaryCover, Crossing, RegionCover, RegionNode};
+pub use adaptive::{
+    BoundaryBranch, BoundaryCover, Crossing, RegionCover, RegionNode, RunCut, RunEnd, SectionRow,
+    SectionRun,
+};
 
 /// One support branch over the entire convex hull of these origins.
 /// Only the indicated parameter box is covered. Other branches can

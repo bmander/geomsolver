@@ -5,6 +5,10 @@
 //! of w and eliminating one component of p.
 use super::*;
 
+#[path = "events.rs"]
+mod events;
+pub use events::{RunCut, RunEnd, SectionRow, SectionRun};
+
 type Matrix = [I3; 3];
 
 /// A parameter boundary of a continued support. The origin coordinate
@@ -22,7 +26,7 @@ pub struct Crossing {
 
 /// A unique continued solution, subject to the support's enclosure
 /// assumptions. It may leave and reenter the parameter domain.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct BoundaryBranch {
     cell: SearchBox,
     origin: V,
@@ -322,57 +326,117 @@ impl<'s, 'e, 'a> RegionCover<'s, 'e, 'a> {
     /// Failed contractions and unvisited boxes remain unresolved.
     pub fn continue_boundaries(mut self, limit: usize) -> BoundaryCover<'s, 'e, 'a> {
         let poses = Default::default();
-        let mut remaining = limit;
-        let mut branches = Vec::with_capacity(self.nodes.len());
-        for (id, node) in self.nodes.iter_mut().enumerate() {
-            let mut charts = Vec::new();
-            let proj = Query::new(c3(node.lo), self.dir, None, &[]).projection;
-            let skip = if id == 0 {
-                self.index.deferred.len()
-            } else {
-                0
-            };
-            let mut report = SectionReport::default();
-            for (n, cell) in std::mem::take(&mut node.unresolved).into_iter().enumerate() {
-                if n >= skip && remaining > 0 {
-                    remaining -= 1;
-                    self.tested += 1;
-                    node.tested += 1;
-                    let sys = Equations {
-                        index: self.index,
-                        line: &proj,
-                        cell,
-                        shared: true,
-                        poses: &poses,
-                    };
-                    let chart = if cell.on_sheet || matches!(cell.generator, Face(_)) {
-                        sys.continuation::<3>(node.lo, node.hi)
-                    } else {
-                        sys.continuation::<2>(node.lo, node.hi)
-                    };
-                    if let Some(b) = chart {
-                        let v =
-                            b.enclosure(std::array::from_fn(|i| Iv::new(node.lo[i], node.hi[i])));
-                        if !b.decide(v, &mut report) {
-                            charts.push(b);
-                        }
-                        continue;
-                    }
-                }
-                report.unresolved.push(cell);
-            }
-            node.unresolved = report.unresolved;
-            node.roots.extend(report.roots);
-            branches.push(charts);
-        }
+        let end = self.tested.saturating_add(limit);
+        let branches = (0..self.nodes.len())
+            .map(|id| self.continue_node(id, &poses, end))
+            .collect();
         BoundaryCover {
             tree: self,
             branches,
         }
     }
+    fn continue_node(&mut self, id: usize, poses: &PoseCache, end: usize) -> Vec<BoundaryBranch> {
+        let node = &mut self.nodes[id];
+        let mut charts = Vec::new();
+        let proj = Query::new(c3(node.lo), self.dir, None, &[]).projection;
+        let skip = if id == 0 {
+            self.index.deferred.len()
+        } else {
+            0
+        };
+        let mut report = SectionReport::default();
+        for (n, cell) in std::mem::take(&mut node.unresolved).into_iter().enumerate() {
+            if n >= skip && self.tested < end {
+                self.tested += 1;
+                node.tested += 1;
+                let sys = Equations {
+                    index: self.index,
+                    line: &proj,
+                    cell,
+                    shared: true,
+                    poses,
+                };
+                let chart = if cell.on_sheet || matches!(cell.generator, Face(_)) {
+                    sys.continuation::<3>(node.lo, node.hi)
+                } else {
+                    sys.continuation::<2>(node.lo, node.hi)
+                };
+                if let Some(b) = chart {
+                    let v = b.enclosure(std::array::from_fn(|i| Iv::new(node.lo[i], node.hi[i])));
+                    if !b.decide(v, &mut report) {
+                        charts.push(b);
+                    }
+                    continue;
+                }
+            }
+            report.unresolved.push(cell);
+        }
+        node.unresolved = report.unresolved;
+        node.roots.extend(report.roots);
+        charts
+    }
 }
 
 impl BoundaryCover<'_, '_, '_> {
+    /// Subdivide only unresolved boxes and conditional branches lacking
+    /// a crossing graph. A solved branch stays on its ancestor, so a
+    /// descendant's branch list alone no longer describes the whole path.
+    /// The limit counts additional subdivision and continuation tests.
+    pub fn refine_events(&mut self, levels: usize, limit: usize) -> Result<(), KernelError> {
+        let tree = &mut self.tree;
+        let end = tree.tested.saturating_add(limit);
+        let poses = Default::default();
+        let mut start = 0;
+        for _ in 0..levels {
+            let stop = tree.nodes.len();
+            if start == stop || tree.tested >= end {
+                break;
+            }
+            for id in start..stop {
+                let node = &tree.nodes[id];
+                if node.split.is_some() {
+                    continue;
+                }
+                let skip = if id == 0 {
+                    tree.index.deferred.len()
+                } else {
+                    0
+                };
+                let mut pending = node.unresolved[skip..].to_vec();
+                pending.extend(
+                    self.branches[id]
+                        .iter()
+                        .filter(|b| !b.graphed())
+                        .map(|b| b.cell),
+                );
+                if pending.is_empty() || pending.len() > (end - tree.tested) / 2 {
+                    continue;
+                }
+                let Some(cut) = node.bisect(tree.dir) else {
+                    continue;
+                };
+                let children = tree.index.children(
+                    (node.lo, node.hi, tree.dir),
+                    cut,
+                    &pending,
+                    &poses,
+                    &mut tree.tested,
+                    end,
+                )?;
+                let left = tree.nodes.len();
+                tree.nodes[id].unresolved.truncate(skip);
+                tree.nodes[id].split = Some((cut.0, left));
+                self.branches[id].retain(BoundaryBranch::graphed);
+                tree.nodes.extend(children);
+                for child in left..left + 2 {
+                    self.branches.push(tree.continue_node(child, &poses, end));
+                }
+            }
+            start = stop;
+        }
+        Ok(())
+    }
+
     pub fn nodes(&self) -> &[RegionNode] {
         self.tree.nodes()
     }

@@ -54,6 +54,16 @@ pub struct SectionIndex<'e, 'a> {
     tree: Bvh<3>,
     boxes: Vec<SearchBox>,
     deferred: Vec<SearchBox>,
+    // Source domain and knot limits must not be sewn as search splits.
+    source_limits: std::collections::BTreeSet<(Generator, usize, u64)>,
+}
+
+fn limit_bits(x: f64) -> u64 {
+    if x == 0. {
+        0
+    } else {
+        x.to_bits()
+    }
 }
 
 fn iv([l, h]: Span) -> Iv {
@@ -234,12 +244,14 @@ impl Projection {
     }
 }
 
+type PoseCache = std::cell::RefCell<std::collections::HashMap<[u64; 2], Pose>>;
+
 struct Equations<'s, 'e, 'a> {
     index: &'s SectionIndex<'e, 'a>,
     line: &'s Projection,
     cell: SearchBox,
     shared: bool,
-    poses: &'s std::cell::RefCell<std::collections::HashMap<[u64; 2], Pose>>,
+    poses: &'s PoseCache,
 }
 impl Equations<'_, '_, '_> {
     fn read(&self, x: Box3) -> Option<(I3, [I3; 3])> {
@@ -359,6 +371,7 @@ impl<'a> Envelope<'a> {
                     .ok_or_else(|| KernelError::failed("path cannot enclose motion jet"))
             })
             .collect::<Result<_, _>>()?;
+        let mut source_limits = std::collections::BTreeSet::new();
         let mut cover = |g: Generator, u: Span, v: Span| {
             let range = match g {
                 Start(_) => bins..bins + 1,
@@ -370,6 +383,11 @@ impl<'a> Envelope<'a> {
                 on_sheet: cut(self, g).is_some(),
                 args: [u, v, [times[range.start].0[0], times[range.end - 1].0[1]]],
             };
+            for (i, span) in cell.args.iter().enumerate() {
+                for &v in span {
+                    source_limits.insert((g, i, limit_bits(v)));
+                }
+            }
             let Some(p) = source(self, g, cell.args) else {
                 deferred.push(cell);
                 return;
@@ -481,6 +499,7 @@ impl<'a> Envelope<'a> {
             tree: Bvh::new(bounds.into_iter()),
             boxes,
             deferred,
+            source_limits,
         })
     }
 }
@@ -489,6 +508,7 @@ impl<'a> Envelope<'a> {
 mod parallel;
 pub use parallel::{
     BoundaryBranch, BoundaryCover, BundleRoot, Crossing, ParallelReport, RegionCover, RegionNode,
+    RunCut, RunEnd, SectionRow, SectionRun,
 };
 
 impl Equations<'_, '_, '_> {

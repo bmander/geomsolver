@@ -1280,6 +1280,79 @@ theorem crossingGraph (arch : Arch R) (complete : Complete R)
     rw [hp]
     exact (crossing _ _ _ _ _ _).mpr ⟨rfl,rfl⟩
 
+-- After choosing the sign of the row coordinate, crossing_order gives
+-- strictly positive motion. The sign of the side inequality then selects
+-- which half of the row survives, including its endpoint.
+omit [DecidableLE R] in
+theorem crossingHalf (w : R → R) (e h t : R)
+    (inc : ∀ a b, a < b → w a < w b) (atEdge : w e = h) :
+    (h ≤ w t ↔ e ≤ t) ∧ (w t ≤ h ↔ t ≤ e) := by
+  have u := inc t e
+  have v := inc e t
+  clear inc
+  by_cases q : e = t
+  · subst t
+    grind
+  have cases : t < e ∨ e < t := by grind
+  rcases cases with lt | gt
+  · have := u lt
+    grind
+  · have := v gt
+    grind
+
+-- Sweep a single transverse coordinate through a regular origin cell.
+-- Each certified inequality is a half line, after orienting its cut.
+-- The last entrance and first exit clip the entire continued graph.
+omit [DecidableLE R] [CommRing R] [LT R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem crossingWindow {X : Type} (branch : R → X) (root : R → X → Prop)
+    (enters exits : R → Prop) (a b : R)
+    (graph : ∀ t x, root t x ↔ x = branch t ∧
+      (∀ e, enters e → e ≤ t) ∧ (∀ e, exits e → t ≤ e))
+    (lastIn : enters a) (firstOut : exits b)
+    (latest : ∀ e, enters e → e ≤ a) (earliest : ∀ e, exits e → b ≤ e)
+    (t : R) (x : X) :
+    root t x ↔ x = branch t ∧ a ≤ t ∧ t ≤ b := by
+  rw [graph]
+  constructor
+  · rintro ⟨p,l,h⟩
+    exact ⟨p,l a lastIn,h b firstOut⟩
+  · rintro ⟨p,l,h⟩
+    exact ⟨p,fun e he => Std.le_trans (latest e he) l,
+      fun e he => Std.le_trans h (earliest e he)⟩
+
+-- A strict separation of enclosures selects one active constraint.
+-- Coincident corners require a separate analysis.
+omit [DecidableLE R] in
+theorem winningCut (a b l h : R) (left : a ≤ h) (right : l ≤ b)
+    (apart : h < l) : a < b := by grind
+
+-- At a shared parameter cut the two crossing coordinates need not
+-- have identical floating enclosures. Containment transfers a witness
+-- of the SAME equations on the common side. Uniqueness for the second
+-- crossing identifies both the origin coordinate and the parameters.
+theorem commonCut {S X : Type} (root : S → X → Prop) (inside : X → Prop)
+    (side : X → Prop) (s t : S) (x y : X)
+    (project : X → X) (T : S → X → X)
+    (fixed : ∀ z, inside z → project z = z)
+    (correct : ∀ u z, root u z → inside z → T u z = z)
+    (graph : ∀ u, (∃ z, T u (project z) = z ∧ side z) ↔ u = t)
+    (unique : ∀ z, T t (project z) = z → z = y)
+    (old : root s x) (onSide : side x) (fits : inside x) :
+    s = t ∧ x = y := by
+  have eq : T s (project x) = x := by rw [fixed x fits, correct s x old fits]
+  have hit := (graph s).mp ⟨x,eq,onSide⟩
+  rw [hit] at eq
+  exact ⟨hit,unique x eq⟩
+
+-- The artificial cut can be removed. Roots on the cut belong to
+-- both closed windows but determine a single value in the union.
+theorem sewWindows {X : Type} (a m b : R) (l r : R → X)
+    (left : a ≤ m) (right : m ≤ b) (same : l m = r m)
+    (t : R) (x : X) :
+    ((a ≤ t ∧ t ≤ m ∧ x = l t) ∨ (m ≤ t ∧ t ≤ b ∧ x = r t)) ↔
+      a ≤ t ∧ t ≤ b ∧ x = (if t ≤ m then l t else r t) := by
+  split <;> grind
+
 end LineSection
 
 end Discovery
