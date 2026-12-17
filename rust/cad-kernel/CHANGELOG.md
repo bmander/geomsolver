@@ -23,6 +23,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- A round turning at a shallow crease that slants across the face
+  across is one run: the crease leaves the ball's cell through one
+  run's section, that run's piece is kept within the other wall, and
+  the cell between the sections is built (`pivot_cell`). Rolled from
+  either edge, a box bent 4.5° under a top tilted 25° loses the same
+  volume to 1e-9. A face going on tangent at a run's end is a seam,
+  never a shallow crease: #3DBenchy's roof, whose rim's walls meet
+  tangent there, was refused (no ball touches the three).
+
 - A round turning at a shallow crease goes on as one run up to ten
   degrees (it was five): #3DBenchy's gunwale turns at its bow by 2.6°
   to 7.6°, and a run ended there rolled on past the vertex through the

@@ -524,7 +524,7 @@ fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
 /// (none of the run's `chain`) between `g` and a face of the other side, along which the run goes
 /// on.
 #[derive(Clone,Copy)]
-struct Turn { k: usize,g: usize,crease: usize,on: usize }
+struct Turn { k: usize,g: usize,wall: usize,crease: usize,on: usize }
 
 /// Each way the run between `sides` along `chain` turns at its end `v` (`Turn`).
 fn turns_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides: &[Vec<usize>;2],chain: &[usize],v: u32) -> Vec<Turn> {
@@ -540,22 +540,33 @@ fn turns_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides: &[Vec<usize>;2],ch
             let [x,y] = fs[..] else { continue };
             let (g,wall) = if sides[k].contains(&x) && !sides[1-k].contains(&y) && !sides[k].contains(&y) { (y,x) }
                 else if sides[k].contains(&y) && !sides[1-k].contains(&x) && !sides[k].contains(&x) { (x,y) } else { continue };
+            // (a face going on tangent is a seam, `end_at`'s section, not a crease)
             let turn = dot(normal(g),normal(wall)).clamp(-1.,1.).acos();
-            if !(turn < TURNED && turn > 1e-9) { continue }
+            if !(turn < TURNED) || tangent(normal(g),normal(wall)) { continue }
             out.extend(at_v.iter().copied().filter(|&f| f != e && {
                 let gs = faces_of(f);
                 gs.len() == 2 && gs.contains(&g) && gs.iter().any(|h| sides[1-k].contains(h))
-            }).map(|on| Turn {k,g,crease:e,on}));
+            }).map(|on| Turn {k,g,wall,crease:e,on}));
         }
     }
     out
 }
 
-/// **Where a run turning at a convex crease pivots** (`mitre_at`): at the vertex `vertex`, the
-/// centre of the ball touching both walls and the face across, and their surfaces — this run's
-/// wall, the next one's and the face across, each sheet run on past its edge as far as the ball
-/// touches it — the corner the two runs' pieces are joined through (`corner_among`).
-struct Pivot { vertex: u32,centre: V,faces: [Surface;3] }
+/// **Where a run turning at a crease toward its ball pivots** (`mitre_at`): at the vertex
+/// `vertex`, the centre of the ball touching both walls and the face across, their surfaces —
+/// this run's wall, the next one's and the face across, each sheet run on past its edge as far as
+/// the ball touches it — and where the crease leaves the cell between the two runs' sections
+/// (`exit`): what the two runs' pieces are joined through. `edge` is one of the run's edges.
+struct Pivot { vertex: u32,edge: usize,centre: V,faces: [Surface;3],walls: [usize;2],exit: Exit }
+
+/// **Where a crease leaves the cell a ball pivots in** (`Pivot`), between the two runs' sections
+/// through its centre: where it meets the face across, the crease square enough to it that both
+/// sections cross the edges on their own runs' sides of the vertex (the cell `corner_among`'s);
+/// or, the crease slanting across the face across, through this run's section (`Here`) or the
+/// next one's (`There`), the vertex inside that run's piece (the cell `pivot_cell`'s, that piece
+/// kept within the body).
+#[derive(Clone,Copy,PartialEq,Eq,Debug)]
+enum Exit { Across,Here,There }
 
 /// The pivots `turning`'s runs are cut off at, as each is rolled.
 type Pivots = std::cell::RefCell<Vec<Pivot>>;
@@ -579,11 +590,12 @@ type Pivots = std::cell::RefCell<Vec<Pivot>>;
 /// `v`; refused where no ball touches the three.
 #[allow(clippy::too_many_arguments)]
 fn mitre_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_faces: &[Vec<usize>;2],chain: &[usize],v: u32,surfaces: &[Surface;2],
-    sides: [f64;2],c: V,r: f64,names: &str) -> Result<Option<(usize,Cut,Option<Pivot>)>,KernelError> {
-    let Some(Turn {k,g,crease,..}) = turns_at(b,uses,sides_faces,chain,v).first().copied() else { return Ok(None) };
+    sides: [f64;2],c: V,r: f64,concave: bool,names: &str) -> Result<Option<(usize,Cut,Option<Pivot>)>,KernelError> {
+    let Some(Turn {k,g,wall:wall_face,crease,..}) = turns_at(b,uses,sides_faces,chain,v).first().copied() else { return Ok(None) };
     let p = b.vertices()[v as usize].p;
     // the run's way leaving the vertex, along its edge
-    let Some(e) = chain.iter().map(|&e| &b.edges()[e]).find(|e| e.v.contains(&VertexId(v))) else { return Ok(None) };
+    let Some(e_index) = chain.iter().copied().find(|&e| b.edges()[e].v.contains(&VertexId(v))) else { return Ok(None) };
+    let e = &b.edges()[e_index];
     let EdgeCurve::Curve(curve) = &e.curve else { return Ok(None) };
     let leaving = if e.v[0] == VertexId(v) { unit(curve.tangent(e.t[0])) } else { scale(unit(curve.tangent(e.t[1])),-1.) };
     // `g` on the side of it the ball stands on: its wall's, the two facing one way
@@ -604,8 +616,18 @@ fn mitre_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_faces: &[Vec<usize>
     let [wall,next,across] = [(0,sides[k]),(1,side_g),(2,sides[1-k])].map(|(i,side)| foot_toward(&three[i],side,x).0);
     let section = |t: V,way: f64| { let n = unit(cross(sub(across,x),sub(t,x))); if dot(n,leaving)*way < 0. { scale(n,-1.) } else { n } };
     let (this,that) = (section(wall,1.),section(next,-1.));
-    if dot(sub(x,p),this) > 0. && dot(sub(x,p),that) > 0. {
-        return Ok(Some((g,Cut::Plane {o:x,keep:this},Some(Pivot {vertex:v,centre:x,faces:three}))))
+    // (the crease turning toward the ball: the next wall's touch on the ball's side of this one's
+    // tangent plane; and where it leaves the cell, by the sides of the sections the vertex lies on)
+    let toward = dot(sub(next,wall),sub(x,wall)) > 0. && dot(sub(next,x),this) < 0. && dot(sub(wall,x),that) < 0.;
+    let exit = match (dot(sub(x,p),this) > 0.,dot(sub(x,p),that) > 0.) {
+        (true,true) => Some(Exit::Across),
+        (false,true) if !concave => Some(Exit::Here),
+        (true,false) if !concave => Some(Exit::There),
+        _ => None,
+    };
+    if let (true,Some(exit)) = (toward,exit) {
+        let pivot = Pivot {vertex:v,edge:e_index,centre:x,faces:three,walls:[wall_face,g],exit};
+        return Ok(Some((g,Cut::Plane {o:x,keep:this},Some(pivot))))
     }
     // the plane through the centre and the crease's way at the vertex, along its edge
     let ed = &b.edges()[crease];
@@ -638,13 +660,36 @@ fn joined_runs(runs: &[(Rolled,[Vec<usize>;2])],order: &[usize],pivots: &[Pivot]
     for w in order.windows(2) {
         let (this,next) = (&runs[w[0]].0,&runs[w[1]].0);
         let at = this.trims.iter().map(|t| t.vertex).find(|v| next.trims.iter().any(|t| t.vertex == *v));
+        let mut next_piece = next.piece.clone();
         if let Some(pivot) = at.and_then(|v| pivots.iter().find(|q| q.vertex == v)) {
-            let [a,g,c] = &pivot.faces;
-            let corner = corner_among(b.vertices()[pivot.vertex as usize].p,pivot.centre,r,[a,g,c],tol)
-                .map_err(|e| e.saying(|m| format!("a run turning at a shallow crease: the ball's corner where it pivots: {m}")))?;
+            // (the pivot as this run reads it: its wall first, and whether the crease leaves the
+            // cell through this run's section or the next one's)
+            let mine = this.chain.contains(&pivot.edge);
+            let [w,g,c] = &pivot.faces;
+            let (a,o) = if mine { (w,g) } else { (g,w) };
+            let [wa,wo] = if mine { pivot.walls } else { [pivot.walls[1],pivot.walls[0]] };
+            let exit = match (pivot.exit,mine) { (Exit::Across,_) => Exit::Across,(x,true) => x,
+                (Exit::Here,false) => Exit::There,(Exit::There,false) => Exit::Here };
+            let vertex = b.vertices()[pivot.vertex as usize].p;
+            let said = |e: KernelError| e.saying(|m| format!("a run turning at a shallow crease: the ball's corner where it pivots: {m}"));
+            // (a piece whose section the crease crosses runs on past it, out of the body there:
+            // kept within the other wall — the solid its surface bounds, or the body)
+            let within = |p: &Brep,f: usize| {
+                let face = &b.faces()[f];
+                match face.surface {
+                    Surface::Plane(fr) => super::build::kept(p,fr.o,if face.reversed { fr.z } else { scale(fr.z,-1.) },0.),
+                    _ if cuts_off(&face.surface) => super::build::kept_by_solid(p,&face.surface,!face.reversed,0.),
+                    _ => combined(p,b,Op::Common,0.),
+                }
+            }.map_err(said);
+            let corner = match exit {
+                Exit::Across => corner_among(vertex,pivot.centre,r,[a,o,c],tol).map_err(said)?,
+                Exit::Here => { piece = within(&piece,wo)?; pivot_cell(vertex,pivot.centre,r,[a,o,c],tol).map_err(said)? }
+                Exit::There => { next_piece = within(&next_piece,wa)?; pivot_cell(vertex,pivot.centre,r,[o,a,c],tol).map_err(said)? }
+            };
             piece = joined(&piece,&corner)?;
         }
-        piece = joined(&piece,&next.piece)?;
+        piece = joined(&piece,&next_piece)?;
     }
     // each run's contacts in the first run's order of its sides (by the side they share)
     let side_of = |i: usize,f: &[usize]| (0..2).find(|&k| runs[i].1[k].iter().any(|g| f.contains(g)));
@@ -1029,7 +1074,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
         };
         // (where the run turns at a shallow crease and goes on, `turning`'s, it is cut off at the
         // mitre there, the next run's piece taking on from it)
-        let mitre = match turns { Some(_) => mitre_at(b,&uses,&sides_faces,&chain,v,&surfaces,sides,c,r,&names())?,None => None };
+        let mitre = match turns { Some(_) => mitre_at(b,&uses,&sides_faces,&chain,v,&surfaces,sides,c,r,concave,&names())?,None => None };
         let mitre = mitre.map(|(g,cut,pivot)| { pivots.extend(pivot); (g,cut) });
         let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,concave,&section,mitre)?;
         trims.push((trim,faces,c));
@@ -4012,7 +4057,6 @@ impl Corner {
 /// and `round`, the ball's triangle. Every curve is the meeting `ssi::intersect` gives in closed
 /// form, or `ssi::trace` near the corner.
 pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f64) -> Result<Brep,KernelError> {
-    use super::ssi::{intersect,Ssi};
     let pairs = [(0,1),(1,2),(2,0)];
     // where the ball touches each face, and the way from it to the ball
     let touches: [V;3] = faces.map(|s| s.point(foot_settled(s,centre)));
@@ -4020,19 +4064,10 @@ pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f
         return Err(KernelError::failed("a corner's ball touches its faces nowhere"))
     }
     let toward: [V;3] = std::array::from_fn(|i| unit(sub(centre,touches[i])));
-    // the curve through `p` of where two surfaces meet: in closed form, or traced about the corner
-    // (a section of a cone, two cylinders' saddle) within a box holding its cell
+    // (a box holding its cell, any meeting traced within it)
     let reach = distance(vertex,centre)+2.*r;
-    let (lo,hi) = (centre.map(|x| x-reach),centre.map(|x| x+reach));
-    let meeting = |a: &Surface,b: &Surface,p: V| -> Result<Curve,KernelError> {
-        let cs = match intersect(a,b,tol) {
-            Ssi::Curves(cs) => cs,
-            Ssi::Traced => super::ssi::trace(a,b,&[p],lo,hi,tol)?,
-            Ssi::Same => return Err(KernelError::failed(format!("a corner where a {} and a {} lie on one surface",a.kind(),b.kind()))),
-        };
-        cs.into_iter().find(|c| distance(c.point(c.inverse(p)),p) <= 1e3*tol)
-            .ok_or_else(|| KernelError::failed(format!("a corner where a {} and a {} meet away from it",a.kind(),b.kind())))
-    };
+    let within = (centre.map(|x| x-reach),centre.map(|x| x+reach));
+    let meeting = |a: &Surface,b: &Surface,p: V| meeting_through(a,b,p,within,tol);
     let edges: Vec<Curve> = pairs.iter().map(|&(i,j)| meeting(faces[i],faces[j],vertex)).collect::<Result<_,_>>()?;
     // each edge's section: the plane of the ball's arc between the two faces — through its centre
     // and where it touches both (square to the edge where the ball's centre runs along it: planes,
@@ -4044,30 +4079,11 @@ pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f
         let n = if norm(n) > 1e-12*(1.+r*r) { unit(n) } else { unit(edges[k].tangent(edges[k].inverse(centre))) };
         if dot(n,sub(centre,vertex)) < 0. { scale(n,-1.) } else { n }
     });
-    let feet: [V;3] = std::array::from_fn(|k| {
-        let c = &edges[k];
-        let mut t = c.inverse(centre);
-        for _ in 0..64 {
-            let (p,d) = (c.point(t),c.tangent(t));
-            let along = dot(d,dirs[k]);
-            if along.abs() < 1e-300 { break }
-            let step = dot(sub(p,centre),dirs[k])/along;
-            t -= step;
-            if step.abs() <= 1e-15*(1.+t.abs()) { break }
-        }
-        c.point(t)
-    });
+    let feet: [V;3] = std::array::from_fn(|k| crossing_on(&edges[k],centre,dirs[k],centre));
     let mut out = Brep::editor();
     let pv = out.vertex(vertex);
     let fv = feet.map(|p| out.vertex(p));
     let tv = touches.map(|p| out.vertex(p));
-    // a stretch of a curve from `a` to `z` (the short way round a closed one)
-    let stretch = |out: &mut Editor,c: &Curve,a: V,z: V,va: VertexId,vz: VertexId| -> usize {
-        let (t0,mut t1) = (c.inverse(a),c.inverse(z));
-        if let Some(period) = c.period() { t1 = t0+around(t1-t0,-0.5*period,period); }
-        if t0 <= t1 { out.edge(EdgeCurve::Curve(c.clone()),[t0,t1],[va,vz]).index() }
-        else { out.edge(EdgeCurve::Curve(c.clone()),[t1,t0],[vz,va]).index() }
-    };
     // along each edge from the vertex to its foot; across each face from a foot to its touch
     let runs: Vec<usize> = (0..3).map(|k| stretch(&mut out,&edges[k],vertex,feet[k],pv,fv[k])).collect();
     let sections: [Surface;3] = dirs.map(|d| Surface::Plane(Frame::about(centre,d)));
@@ -4085,21 +4101,14 @@ pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f
     }
     // the ball's arc in each section, from one touch to the other about the centre
     let arcs: Vec<usize> = pairs.iter().enumerate().map(|(k,&(i,j))| {
-        let x = unit(sub(touches[i],centre));
-        let z = if dot(cross(x,sub(touches[j],centre)),dirs[k]) >= 0. { dirs[k] } else { scale(dirs[k],-1.) };
-        let frame = Frame {o:centre,x,y:cross(z,x),z};
-        let w = sub(touches[j],centre);
-        let end = dot(w,frame.y).datan2(dot(w,frame.x));
-        out.edge(EdgeCurve::Curve(Curve::Circle(frame,r)),[0.,end],[tv[i],tv[j]]).index()
+        arc_about(&mut out,centre,r,dirs[k],[touches[i],touches[j]],[tv[i],tv[j]])
     }).collect();
     // on each face, the piece toward the ball from it: outward, away from the ball, where the loop
     // starts
     for (i,name) in ["a","b","c"].into_iter().enumerate() {
         let (k0,k1) = ((i+2)%3,i);
         let es = [runs[k0],across[k0][1],across[k1][0],runs[k1]];
-        let at = out.vertices()[out.edges()[es[0]].v[0].index()].p;
-        let g = unit(faces[i].gradient(at));
-        let away = if dot(unit(faces[i].gradient(touches[i])),toward[i]) > 0. { scale(g,-1.) } else { g };
+        let away = away_from(&out,faces[i],es[0],touches[i],toward[i]);
         face_out(&mut out,faces[i].clone(),away,&es,name)?;
     }
     // each section: foot, touch, arc, touch; the piece lies toward the vertex from it
@@ -4110,6 +4119,135 @@ pub(crate) fn corner_among(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f
     let middle = unit(scale(add(add(toward[0],toward[1]),toward[2]),-1.));
     let sphere = Surface::Sphere(Frame::new(centre,Frame::about(centre,middle).x,scale(middle,-1.)),r);
     face_out(&mut out,sphere,scale(middle,-1.),&arcs,"round")?;
+    out.measure_tolerances();
+    out.finish_checked(10.*tol)
+}
+
+/// The curve of where `a` and `b` meet through `p`: in closed form, or traced (a section of a
+/// cone, two cylinders' saddle) within the box `within` (a corner's cell's).
+fn meeting_through(a: &Surface,b: &Surface,p: V,(lo,hi): (V,V),tol: f64) -> Result<Curve,KernelError> {
+    use super::ssi::{intersect,Ssi};
+    let cs = match intersect(a,b,tol) {
+        Ssi::Curves(cs) => cs,
+        Ssi::Traced => super::ssi::trace(a,b,&[p],lo,hi,tol)?,
+        Ssi::Same => return Err(KernelError::failed(format!("a corner where a {} and a {} lie on one surface",a.kind(),b.kind()))),
+    };
+    cs.into_iter().find(|c| distance(c.point(c.inverse(p)),p) <= 1e3*tol)
+        .ok_or_else(|| KernelError::failed(format!("a corner where a {} and a {} meet away from it",a.kind(),b.kind())))
+}
+
+/// Where `c` crosses the plane through `o` square to `n`: Newton's steps along it from its point
+/// nearest `seed`.
+fn crossing_on(c: &Curve,o: V,n: V,seed: V) -> V {
+    let mut t = c.inverse(seed);
+    for _ in 0..64 {
+        let (p,d) = (c.point(t),c.tangent(t));
+        let along = dot(d,n);
+        if along.abs() < 1e-300 { break }
+        let step = dot(sub(p,o),n)/along;
+        t -= step;
+        if step.abs() <= 1e-15*(1.+t.abs()) { break }
+    }
+    c.point(t)
+}
+
+/// An edge of `out` along a stretch of `c` from `a` to `z` (the short way round a closed one).
+fn stretch(out: &mut Editor,c: &Curve,a: V,z: V,va: VertexId,vz: VertexId) -> usize {
+    let (t0,mut t1) = (c.inverse(a),c.inverse(z));
+    if let Some(period) = c.period() { t1 = t0+around(t1-t0,-0.5*period,period); }
+    if t0 <= t1 { out.edge(EdgeCurve::Curve(c.clone()),[t0,t1],[va,vz]).index() }
+    else { out.edge(EdgeCurve::Curve(c.clone()),[t1,t0],[vz,va]).index() }
+}
+
+/// An edge of `out` along the ball's arc about `centre` in the plane square to `n`, from `t[0]` to
+/// `t[1]` (vertices `v`), the short way.
+fn arc_about(out: &mut Editor,centre: V,r: f64,n: V,t: [V;2],v: [VertexId;2]) -> usize {
+    let x = unit(sub(t[0],centre));
+    let z = if dot(cross(x,sub(t[1],centre)),n) >= 0. { n } else { scale(n,-1.) };
+    let frame = Frame {o:centre,x,y:cross(z,x),z};
+    let w = sub(t[1],centre);
+    let end = dot(w,frame.y).datan2(dot(w,frame.x));
+    out.edge(EdgeCurve::Curve(Curve::Circle(frame,r)),[0.,end],v).index()
+}
+
+/// The way out of a ball's cell through its face on `s`, read at the start of `out`'s edge `e`:
+/// `s`'s normal there, turned away from the ball (`toward` the way from its touch `touch` to the
+/// centre).
+fn away_from(out: &Editor,s: &Surface,e: usize,touch: V,toward: V) -> V {
+    let at = out.vertices()[out.edges()[e].v[0].index()].p;
+    let g = unit(s.gradient(at));
+    if dot(unit(s.gradient(touch)),toward) > 0. { scale(g,-1.) } else { g }
+}
+
+/// **A ball's patch where a run pivots at a crease that slants across the face across**
+/// (`mitre_at`'s `Exit::Here`): the ball touching the walls `faces[0]` and `faces[1]`, meeting along
+/// the crease, and the face across `faces[2]`, the crease leaving the cell between the two runs'
+/// sections through the centre by `faces[0]`'s run's section, not by the face across (its vertex
+/// there lies inside that run's piece). The cell: between the two sections,
+/// under the face across, over the plane through the centre and the touches on both walls, out to
+/// the walls each side of the crease, less the ball. Faces: `a`, `faces[0]`'s triangle (the
+/// crease's crossings of its section and of that plane, the touch); `b`, `faces[1]`'s pentagon
+/// (its meeting with the face across between the two sections, its touch, the crease); `c`, the
+/// face across's triangle; `near_a` and `near_b`, the sections; `facet`, the plane; and `round`,
+/// the ball's triangle. `vertex` is where the three meet, seeding their meetings.
+fn pivot_cell(vertex: V,centre: V,r: f64,faces: [&Surface;3],tol: f64) -> Result<Brep,KernelError> {
+    let touches: [V;3] = faces.map(|s| s.point(foot_settled(s,centre)));
+    if touches.iter().any(|&t| (distance(t,centre)-r).abs() > 1e-6*(1.+r)) {
+        return Err(KernelError::failed("a pivot's ball touches its faces nowhere"))
+    }
+    let toward: [V;3] = std::array::from_fn(|i| unit(sub(centre,touches[i])));
+    let [ta,tb,tc] = touches;
+    let reach = distance(vertex,centre)+2.*r;
+    let within = (centre.map(|x| x-reach),centre.map(|x| x+reach));
+    let meeting = |a: &Surface,b: &Surface,p: V| meeting_through(a,b,p,within,tol);
+    // the planes: each section through the centre and the touches on its wall and across, and the
+    // facet through the centre and both walls' touches, each facing out of the cell (away from
+    // the other wall's touch, and from the touch across)
+    let plane = |u: V,w: V,from: V| { let n = unit(cross(sub(u,centre),sub(w,centre))); if dot(n,sub(from,centre)) > 0. { scale(n,-1.) } else { n } };
+    let (na,nb,nf) = (plane(tc,ta,tb),plane(tc,tb,ta),plane(ta,tb,tc));
+    let [sa,sb,sf] = [na,nb,nf].map(|n| Surface::Plane(Frame::about(centre,n)));
+    let (crease,rim) = (meeting(faces[0],faces[1],vertex)?,meeting(faces[1],faces[2],vertex)?);
+    // where the crease crosses `a`'s section and the facet, and the rim each section
+    let qa = crossing_on(&crease,centre,na,ta);
+    let qf = crossing_on(&crease,centre,nf,scale(add(ta,tb),0.5));
+    let (fa,fb) = (crossing_on(&rim,centre,na,tc),crossing_on(&rim,centre,nb,tc));
+    // (each on the cell's side of the other planes: the crease crossing `a`'s section between the
+    // rim and the touch, and the facet between the two touches)
+    let off = |x: V,n: V| dot(sub(x,centre),n);
+    if !(off(qa,nb) < 0. && off(qa,nf) < 0. && off(qf,na) < 0. && off(qf,nb) < 0. && off(fa,nb) < 0. && off(fb,na) < 0.) {
+        return Err(KernelError::failed("a pivot's crease leaves its cell elsewhere than through its section"))
+    }
+    let mut out = Brep::editor();
+    let [vta,vtb,vtc,vqa,vqf,vfa,vfb] = [ta,tb,tc,qa,qf,fa,fb].map(|p| out.vertex(p));
+    let crease_e = stretch(&mut out,&crease,qa,qf,vqa,vqf);
+    let rim_e = stretch(&mut out,&rim,fa,fb,vfa,vfb);
+    let on = |out: &mut Editor,plane: &Surface,s: &Surface,a: V,z: V,va: VertexId,vz: VertexId| -> Result<usize,KernelError> {
+        let c = meeting(plane,s,a)?;
+        if distance(c.point(c.inverse(z)),z) > 1e3*tol {
+            return Err(KernelError::failed(format!("a pivot's plane meets a {} away from its cell",s.kind())))
+        }
+        Ok(stretch(out,&c,a,z,va,vz))
+    };
+    let a_c = on(&mut out,&sa,faces[2],fa,tc,vfa,vtc)?;
+    let a_b = on(&mut out,&sa,faces[1],fa,qa,vfa,vqa)?;
+    let a_a = on(&mut out,&sa,faces[0],qa,ta,vqa,vta)?;
+    let b_c = on(&mut out,&sb,faces[2],fb,tc,vfb,vtc)?;
+    let b_b = on(&mut out,&sb,faces[1],fb,tb,vfb,vtb)?;
+    let f_a = on(&mut out,&sf,faces[0],qf,ta,vqf,vta)?;
+    let f_b = on(&mut out,&sf,faces[1],qf,tb,vqf,vtb)?;
+    let arc_a = arc_about(&mut out,centre,r,na,[tc,ta],[vtc,vta]);
+    let arc_b = arc_about(&mut out,centre,r,nb,[tc,tb],[vtc,vtb]);
+    let arc_f = arc_about(&mut out,centre,r,nf,[ta,tb],[vta,vtb]);
+    let aways = [(0,a_a),(1,rim_e),(2,rim_e)].map(|(i,e)| away_from(&out,faces[i],e,touches[i],toward[i]));
+    face_out(&mut out,faces[0].clone(),aways[0],&[a_a,f_a,crease_e],"a")?;
+    face_out(&mut out,faces[1].clone(),aways[1],&[rim_e,b_b,f_b,crease_e,a_b],"b")?;
+    face_out(&mut out,faces[2].clone(),aways[2],&[a_c,rim_e,b_c],"c")?;
+    face_out(&mut out,sa,na,&[a_c,a_b,a_a,arc_a],"near_a")?;
+    face_out(&mut out,sb,nb,&[b_c,b_b,arc_b],"near_b")?;
+    face_out(&mut out,sf,nf,&[f_a,f_b,arc_f],"facet")?;
+    let middle = unit(scale(add(add(toward[0],toward[1]),toward[2]),-1.));
+    let sphere = Surface::Sphere(Frame::new(centre,Frame::about(centre,middle).x,scale(middle,-1.)),r);
+    face_out(&mut out,sphere,scale(middle,-1.),&[arc_a,arc_b,arc_f],"round")?;
     out.measure_tolerances();
     out.finish_checked(10.*tol)
 }

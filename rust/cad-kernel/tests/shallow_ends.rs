@@ -225,3 +225,60 @@ fn a_run_past_a_wall_curling_in_returns() {
     let corner = 1.-std::f64::consts::PI/4.;
     assert!(removed > corner*19. && removed < corner*22.,"{removed}");
 }
+
+/// **A rim turning at a crease that slants across the face across** (#1159): the bent box of
+/// `a_rim_turning_at_a_shallow_crease_is_one_run` with its top tilted `±25°` along the run, so
+/// that the crease, upright, meets it slanting, and its ends square to the rim's two edges, each
+/// `l` long. Where the ball pivots, the crease leaves the cell between the two runs' sections not
+/// through the top but through one run's section, the vertex inside that run's piece
+/// (`pivot_cell`): that piece is kept within the other wall, and the cell between the sections is
+/// the walls', the top's and the plane through both walls' touches, less the ball. Rolled from
+/// either edge — the crease leaving through this run's section or the next one's — the round is the
+/// same, its spine `r` under the top and from the nearer wall throughout; and it takes off each
+/// edge's section along its length, to within the corner's hundredth of `r³`.
+#[test]
+fn a_rim_turning_at_a_slanted_crease_is_one_run() {
+    let (l,w,h,r) = (30.,10.,30.,1.);
+    let th = f64::to_radians(4.5);
+    let (c,s) = (th.cos(),th.sin());
+    let pi = std::f64::consts::PI;
+    for tilt in [25f64,-25.] {
+        let (tc,ts) = (tilt.to_radians().cos(),tilt.to_radians().sin());
+        let big = 2.*l;
+        let corners: [V;5] = [[-big,0.,0.],[0.,0.,0.],[big*c,big*s,0.],[big*c-w*s,big*s+w*c,0.],[-big,w,0.]];
+        let edges = (0..5).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%5]}).collect();
+        let prism = prism(&Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![edges],names:vec![]},0.,2.*h).unwrap();
+        // (the top: the plane through `(0, 0, h)` tilted along `x`; each end square to its edge,
+        // `l` along it from the crease)
+        let vertex = [0.,0.,h];
+        let ways = [[-tc,0.,-ts],[c,s,c*ts/tc]].map(|u: V| { let n = (u[0]*u[0]+u[1]*u[1]+u[2]*u[2]).sqrt(); u.map(|x| x/n) });
+        let mut b = cad_kernel::build::kept(&prism,vertex,[ts,0.,-tc],0.).unwrap();
+        for u in ways {
+            b = cad_kernel::build::kept(&b,[vertex[0]+l*u[0],vertex[1]+l*u[1],vertex[2]+l*u[2]],u.map(|x| -x),0.).unwrap();
+        }
+        b.rename_faces(|i,n| *n = format!("face {i}").into());
+        let top = |p: V| tc*(p[2]-h)-ts*p[0];
+        let mut taken = Vec::new();
+        for u in ways {
+            let at = [vertex[0]+0.5*l*u[0],vertex[1]+0.5*l*u[1],vertex[2]+0.5*l*u[2]];
+            let round = cad_kernel::fillet::roll(&b,at,r,tolerance(b.size())).unwrap();
+            assert_eq!(round.chain.len(),2,"tilted {tilt}° from {at:?}: {:?}",round.chain);
+            let [t0,t1] = round.spine.domain();
+            for k in 0..=200 {
+                let p = round.spine.point(t0+(t1-t0)*k as f64/200.);
+                let wall = p[1].min(-p[0]*s+p[1]*c);
+                assert!((top(p)+r).abs() <= 1e-9 && (wall-r).abs() <= 1e-9,"tilted {tilt}° from {at:?}: the spine at {p:?}");
+            }
+            let rounded = combined(&b,&round.piece,Op::Cut,0.).unwrap();
+            rounded.check(1e-7).unwrap();
+            taken.push(volume(&b)-volume(&rounded));
+        }
+        assert!((taken[0]-taken[1]).abs() <= 1e-9*volume(&b),"tilted {tilt}°: {taken:?} taken off from either edge");
+        // (each edge's section: the corner of its wall and the top, `r² cot(α/2) − r² (π − α)/2` at
+        // their dihedral angle `α`, square on the front and opened by `asin(sin θ sin tilt)` on the
+        // wall turned)
+        let section = |alpha: f64| r*r/(alpha/2.).tan()-r*r*(pi-alpha)/2.;
+        let near = l*(section(pi/2.)+section(pi-(-s*ts).acos()));
+        assert!((taken[0]-near).abs() <= 0.01*r*r*r,"tilted {tilt}°: {} taken off, the sections {near}",taken[0]);
+    }
+}

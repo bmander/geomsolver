@@ -384,6 +384,7 @@ spine held at its domain's end for more than ten minutes — is built.
 
 **Gate:** `shallow_ends::a_rim_turning_at_a_shallow_crease_is_one_run`,
 `shallow_ends::a_rim_turning_twice_across_a_narrow_face_is_one_run`,
+`shallow_ends::a_rim_turning_at_a_slanted_crease_is_one_run`,
 `shallow_ends::a_curved_rim_ending_at_a_shallow_crease_is_rounded`,
 `shallow_ends::a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does`.
 
@@ -418,11 +419,23 @@ run's strip on its wall ends where the body's wall does. Each run was once cut o
 run's face instead, as a run ending there is: that crosses the run lengthwise along the whole
 stretch over which the wall bends off, so a crease turning away from the ball (concave along a
 convex run) left a wedge of the corner between the two pieces, and a box bent 3° the reflex way
-had 11.05 taken off where the round takes 12.88. (Where the crease slants across the face, the
-walls' angles to the face across part as the run turns, and the ball touching all three stands a
-radius or so along one run, its sections crossing the edges on one side of the vertex: no corner
-cell lies between them, and the mitre there leaves the two canals' sections apart by up to a
-thousandth of a radius. #1159 holds what that turn is.)
+had 11.05 taken off where the round takes 12.88.
+
+**Where the crease slants across the face across, it leaves the ball's cell through one run's
+section** (`Exit`, #1159): the walls' angles to the face across part as the run turns, the ball
+touching all three stands a radius or so along one run, and the vertex lies inside that run's
+piece, past its section, rather than between the two sections. The ball still pivots, each run cut
+off at its section through the centre, but the cell between them is `pivot_cell`'s: the walls',
+the face across's and the facet plane's, the crease running from where it crosses that run's
+section to where it crosses the facet, and the rim of the other wall and the face across from
+section to section. The piece the crease crosses runs on past it out of the body, and is kept
+within the other wall (its plane's half-space, the solid its surface bounds, or the body). A
+convex run only: on a concave one, or where the touches on the two walls lie on the far side of
+each other's sections (the sections crossing rim-side, the two canals overlapping there rather
+than leaving a gap — #3DBenchy's underside, its two nets meeting the carrier), the run is mitred,
+which leaves the canals' sections apart by up to a thousandth of a radius; the overlap's joint is
+the two canals crossing along a curve tangent at its ends, not built. A face going on tangent at
+the vertex is a seam, never a crease, however little it turns.
 
 The gates round a box whose front is broken 3° and 4.5° along a vertical line, both ways, its top
 rim rolled by one call at one edge, and a box whose front turns 4° onto a face 2 wide and 7.5° more,
@@ -433,7 +446,12 @@ toward the body, the two runs each `r tan(θ/2)` short of it and the ball's corn
 θ r³ / 3` (the kite of the walls and the sections `r` deep, less the ball's wedge of `θ`); turned
 away, the mitre's `−2 tan(θ/2) S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the section's middle's depth
 from the wall — to 1e-9 of the box. The two agree to first order in `θ`. The other two gates round
-a slab whose front is a spline, bowed and straight, its wall bent 3° either way.
+a slab whose front is a spline, bowed and straight, its wall bent 3° either way. The slanted gate
+rounds the box bent 4.5° with its top tilted 25° either way along the run and its ends square to
+the rim's two edges, from either edge: the crease leaves the cell through one run's section, then
+the other's, and the two rounds take off the same to 1e-9 of the box, each edge's section (the
+corner of its wall and the top at their dihedral angle) along its length to within a hundredth
+of `r³`.
 
 ## A corner where three rolled runs meet is the ball touching all three, its runs cut off at its sections
 
