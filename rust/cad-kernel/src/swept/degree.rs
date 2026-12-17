@@ -32,7 +32,7 @@ pub use isolation::{
     DepthExchange, EventBox, ExchangeLink, ParallelReport, ProjectionTest, RegionCover, RegionNode,
     RegionOrder, RegionVisit, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas, SectionIndex,
     SectionReport, SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue, StripLink,
-    StripSeam,
+    StripSeam, ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport,
 };
 #[path = "degree/join.rs"]
 mod join;

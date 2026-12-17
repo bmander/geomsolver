@@ -41,9 +41,9 @@ fn main() -> Result<(), String> {
     let full_grid = match mode.as_deref() {
         None => false,
         Some("grid") => true,
-        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas" | "selection") => false,
+        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas" | "selection" | "views") => false,
         _ => return Err(
-            "expected selection, atlas, events, continue, adaptive, regions, tiles, grid or no sampling mode"
+            "expected views, selection, atlas, events, continue, adaptive, regions, tiles, grid or no sampling mode"
                 .into(),
         ),
     };
@@ -66,7 +66,16 @@ fn main() -> Result<(), String> {
     eprintln!("yaw {yaw} bins {bins} index {:?}", now.elapsed());
     if matches!(
         mode.as_deref(),
-        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas" | "selection")
+        Some(
+            "tiles"
+                | "regions"
+                | "adaptive"
+                | "continue"
+                | "events"
+                | "atlas"
+                | "selection"
+                | "views"
+        )
     ) {
         return tiles(&env, &index, count, mode.as_deref().unwrap());
     }
@@ -163,7 +172,9 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
 }
 
 fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
-    if mode == "selection" {
+    if mode == "views" {
+        println!("axis,tile,width_mm,target_axis,source_pending,exposed,matched,reversed,tangent,target_support,target_trim,target_flow,target_depth,target_other,ambiguous,missing,counts,budget,tests,ms");
+    } else if mode == "selection" {
         println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different,exchanges,exposed_exchanges,pending_before_recovery,recovery_tests");
     } else if mode == "atlas" {
         println!("axis,tile,build_ms,atlas_ms,strips,scan_links,cross_links,parameter_links,reference,definite,row_matches,row_empty,row_regular,row_fold,row_unknown,row_corner,row_tangent,empty,regular,fold,unknown,corner,tangent,components,charted");
@@ -202,6 +213,10 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Resu
                     o
                 })
                 .collect();
+            if mode == "views" {
+                views(index, axis, tile, origins[36], d)?;
+                continue;
+            }
             if mode == "selection" {
                 selection(index, axis, tile, origins[36], d)?;
                 continue;
@@ -285,6 +300,81 @@ fn stack_matches(axis: usize, stack: &[RegionVisit], reference: &SectionReport) 
         })
 }
 
+fn sample_origin(mut center: [f64; 3], j: usize, k: usize, i: usize) -> [f64; 3] {
+    center[j] = (center[j] - 0.5) + ((i % 4) as f64 + 0.37) / 4.;
+    center[k] = (center[k] - 0.5) + ((i / 4) as f64 + 0.59) / 4.;
+    center
+}
+
+fn views(
+    index: &SectionIndex,
+    axis: usize,
+    tile: usize,
+    center: [f64; 3],
+    dir: [f64; 3],
+) -> Result<(), String> {
+    use cad_kernel::swept::degree::ViewIssue::*;
+    let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
+    for width in [0., 0.001] {
+        let mut rows = [[0usize; 15]; 2];
+        let mut times = [0.; 2];
+        for i in 0..16 {
+            let origin = sample_origin(center, j, k, i);
+            let (mut lo, mut hi) = (origin, origin);
+            for a in [j, k] {
+                lo[a] -= width * 0.5;
+                hi[a] += width * 0.5;
+            }
+            let mut cover = index.isolate_adaptive(lo, hi, dir, 0, 100_000)?;
+            cover.recover_support(100_000usize.saturating_sub(cover.tested()));
+            for (id, target) in [j, k].into_iter().enumerate() {
+                let mut d = [0.; 3];
+                d[target] = 1.;
+                let now = Instant::now();
+                let report = cover.cross_view(d, true, 200_000)?;
+                times[id] += now.elapsed().as_secs_f64() * 1000.;
+                let row = &mut rows[id];
+                row[14] += report.tested;
+                for cell in report.regions {
+                    let Ok(checks) = cell.checks else {
+                        row[0] += 1;
+                        continue;
+                    };
+                    for check in checks {
+                        row[1] += 1;
+                        row[match check.target {
+                            Ok(q) => {
+                                row[3] += usize::from(q.reversed);
+                                2
+                            }
+                            Err(e) => {
+                                eprintln!("axis {axis} target {target} tile {tile} sample {i} width {width} {:?} {e:?}",check.visit.root.unique.generator);
+                                match e {
+                                    Transversality => 4,
+                                    Target(SelectionIssue::Support(_)) => 5,
+                                    Target(SelectionIssue::SourceTrim(_)) => 6,
+                                    Target(SelectionIssue::Flow(_)) => 7,
+                                    Target(SelectionIssue::Depth(_)) => 8,
+                                    Target(_) | Enclosure => 9,
+                                    Ambiguous => 10,
+                                    Missing => 11,
+                                    Counts { .. } => 12,
+                                    Budget => 13,
+                                }
+                            }
+                        }] += 1;
+                    }
+                }
+            }
+        }
+        for (id, target) in [j, k].into_iter().enumerate() {
+            let stats = rows[id].map(|v| v.to_string()).join(",");
+            println!("{axis},{tile},{width},{target},{stats},{:.3}", times[id]);
+        }
+    }
+    Ok(())
+}
+
 // Use the same reference lines as the strip audit, first as points
 // and then as small regions. Count each region once, by the first
 // unmet obligation. This is a diagnostic, not a swept-area estimate.
@@ -298,9 +388,7 @@ fn selection(
     let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
     let mut references = Vec::new();
     for i in 0..16 {
-        let mut p = center;
-        p[j] = (center[j] - 0.5) + ((i % 4) as f64 + 0.37) / 4.;
-        p[k] = (center[k] - 0.5) + ((i / 4) as f64 + 0.59) / 4.;
+        let p = sample_origin(center, j, k, i);
         references.push((p, index.isolate(p, dir, 100_000)?));
     }
     for width in [0., 0.001] {

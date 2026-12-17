@@ -2,6 +2,10 @@
 //! parameter box is independent of that for every other support.
 use super::*;
 
+#[path = "view.rs"]
+mod view;
+pub use view::{ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport};
+
 #[path = "recovery.rs"]
 mod recovery;
 

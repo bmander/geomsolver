@@ -824,3 +824,50 @@ The [implementation](../src/swept/degree/isolation/recovery.rs) uses
 the existing interval operator and its analytic assumptions. It cannot
 convert a boundary root, a singularity or an actual birth into a regular
 branch without a new inclusion proof.
+
+### Agreement between projection views
+
+`RegionCover::cross_view(direction, exposed_only, limit)` checks each
+requested regular visit over its whole source region. A source with an
+incomplete stack is reported separately. The target searches share an
+additional test budget. See [ViewTransfer.lean](ViewTransfer.lean) and
+[the implementation](../src/swept/degree/isolation/view.rs).
+
+For a source line with origin o, direction d and depth h, the point is
+
+    p = o + d (h − d · o) / (d · d).
+
+Intersect this enclosure with the posed source image. Project p along
+the target direction e onto the plane with coordinate k zero, choosing
+the largest absolute component of e. This encloses the entire footprint
+of the source visit, possibly with extra target origins. Recompute
+support, clipping, ordering and material counts for that rectangle.
+A difficult unrelated branch can make this conservative check defer.
+
+To transport sides, append the fixed parameter equation on caps and
+swept curves. For a face use the contact row. If its derivative is
+(a,b,c) and the spatial columns are U,V,W, the projected determinant
+times the pivot is the squared pivot times the ray dotted with
+
+    a (V × W) + b (W × U) + c (U × V).
+
+The vector is independent of the view. Require both signs to be strict.
+If they differ, exchange before and after. A zero interval that could
+contain a tangency leaves the handoff open.
+
+The target stack must contain the same preimage at every projected
+origin because the visit is active and transverse. Exclude competitors
+by generator and disjoint parameter bounds, including time. Accept only
+a single survivor. This uses completeness of the entire target stack.
+Overlap alone cannot identify two branches without that hypothesis.
+Compare the full integer counts, even on a buried sheet. Missing
+preimages and inconsistent counts are reported separately from
+incomplete searches or ambiguous matches. The Lean file checks these
+reductions given the geometric and enclosure hypotheses.
+
+Use `section_audit boat 1 80 96 views` to check both alternate positive
+coordinate axes for every exposed visit on the selection grid. Each
+source query keeps its 100,000-test budget. Each target direction has
+200,000 additional tests shared by its visits. The diagnostic counts
+the two projections separately. The `ms` column includes reselecting
+the source and checking the target, excluding original isolation.

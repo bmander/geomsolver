@@ -540,7 +540,8 @@ pub use parallel::{
     ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, Crossing,
     DepthExchange, EventBox, ExchangeLink, ParallelReport, ProjectionTest, RegionCover, RegionNode,
     RegionOrder, RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip,
-    SelectedRegion, SelectionIssue, StripLink, StripSeam,
+    SelectedRegion, SelectionIssue, StripLink, StripSeam, ViewCheck, ViewIssue, ViewLink,
+    ViewRegion, ViewReport,
 };
 
 impl Equations<'_, '_, '_> {

@@ -290,3 +290,35 @@ spatial branch and on the adjacent material sectors before discarding
 any chart cut. Check the capsule walls and the transition to the cap
 patches against the interval union. The loop test alone cannot discharge
 these obligations.
+
+## F — First transfer between projections
+
+[View transfer](SectionIsolation.md#agreement-between-projection-views)
+checks identity and the two material-side counts across independently
+searched projections. On moving balls the tests transfer opposite
+cylinder walls to a transverse projection, leave axial tangencies open
+and check exposed and buried cap visits under oblique and reversed rays.
+They also check ambiguous identity, missing visits, inconsistent coverage
+and exhausted budgets. The Lean reductions are in
+[ViewTransfer.lean](ViewTransfer.lean).
+
+Each regular Benchy source visit exposed on the preceding grid was
+projected to the other two positive coordinate directions. The counts
+below are per requested transfer. They exclude unresolved source stacks
+and regions that need exchanges or extra splits.
+
+| Yaw | Lines matched / requested | Squares matched / requested |
+|---|---:|---:|
+| 70° | 125 / 192 | 82 / 168 |
+| 80° | 130 / 192 | 76 / 156 |
+| 90° | 109 / 168 | 37 / 104 |
+| 110° | 106 / 152 | 50 / 96 |
+| Total | 470 / 704 | 245 / 524 |
+
+658 successes reversed the ray crossing sense. The remaining 513
+target searches deferred at support (136), trim (351), flow (22) or
+depth (4). There were no missing identities or count conflicts among
+completed comparisons. Five source features account for 329 trim
+deferrals. The common geometry is a cylinder cutting a spline. These
+diagnostics establish local overlap on the linked visits. They do
+not cover an entire silhouette or resolve cap-to-wall junctions.
