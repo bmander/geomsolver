@@ -1661,3 +1661,37 @@ use, separately from the support root counter. Missing enclosures,
 a zero that cannot be excluded, conflicting signs, no surviving piece
 or exhausted work defer selection. A folded sheet with opposite
 preimages and a crease with distinct derivatives exercise the rule.
+
+## Recovery across a smooth knot of an edge
+
+For an explicit moving curve C, a projected support solves the two
+components of `P(M(t) C(u) − o) = 0`. Its interval Jacobian uses the
+first derivative of C. The search still splits every spline span.
+For recovery only, concatenate adjacent parameter intervals of the
+same nonperiodic B-spline edge if the other coordinates coincide,
+the trimmed domain lies inside the spline domain and the common
+knot has multiplicity m strictly less than degree p. This requires
+the usual valid knot and positive weight assumptions.
+
+[SmoothKnot.lean](SmoothKnot.lean) derives the active Cox–de Boor
+weights at the repeated knot. The left degree-zero basis vector
+stays fixed for m steps. The right one moves one index per step
+until they coincide. Each subsequent step preserves equality.
+This gives agreement at both degrees p and p−1 when m < p. The
+difference formula for the derivative uses the latter basis
+([DerivativeBounds.lean](DerivativeBounds.lean)). The same argument
+applies separately to the homogeneous numerator and weight. Taking
+the quotient requires nonzero weight. The Lean proof treats the
+value and derivative as fixed functions of these bases. It does
+not verify the floating-point spline evaluator.
+
+The [index](../src/swept/degree/isolation.rs) retains the original
+bounds for its spatial search and its event limits. Only the
+maximum domain for a new inclusion proof changes. Interval tests
+must still bound the entire enlarged box, including both spans.
+Multiplicity p, periodic seams and physical endpoints retain their
+cuts. A surface contact needs second partials, and an implicit
+intersection edge uses a different system. Neither inherits this
+reduction. The moving-block regression keeps the geometry and the
+origin rectangle fixed while changing a quadratic knot from simple
+to double. A double knot defers even if the poles happen to align.

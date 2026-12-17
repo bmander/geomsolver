@@ -74,7 +74,7 @@ impl Recovery<'_> {
             }
             if let Some(k) = image {
                 // Recenter across artificial cuts. The parent chart,
-                // including physical endpoints and knot cuts, is fixed.
+                // including physical endpoints and nonsmooth knots, is fixed.
                 let mut grown = x;
                 for i in 0..N {
                     let l = x[i][0].min(k[i].lo());
@@ -239,6 +239,74 @@ mod tests {
             [0.; 3],
         )
         .unwrap()
+    }
+
+    #[test]
+    fn simple_knots_allow_one_visit_across_a_whole_origin_box() {
+        use crate::nurbs::BSpline;
+        let path = Trajectory::bezier_tumble(
+            [0.; 3],
+            [0., 1., 2., 3.].map(|v| [v, 0.6 * v, 0.4 * v]),
+            [0.; 3],
+        )
+        .unwrap();
+        // Same straight edges. Degree two with a simple knot is C1.
+        // A double knot supplies only C0 from multiplicity alone.
+        for double in [false, true] {
+            let b = build::block([-1.; 3], [1.; 3]).unwrap();
+            let mut edit = b.clone().edit();
+            for id in b.edge_ids() {
+                let edge = b.edge(id);
+                let [a, b] = edge.v.map(|v| b[v].p);
+                if a[2] == b[2] {
+                    continue;
+                }
+                let mut knots = vec![0., 0., 0., 0.5, 1., 1., 1.];
+                if double {
+                    knots.insert(3, 0.5)
+                }
+                let poles = knots[1..knots.len() - 1]
+                    .windows(2)
+                    .map(|w| {
+                        let t = (w[0] + w[1]) * 0.5;
+                        [0, 1, 2].map(|k| a[k] + t * (b[k] - a[k]))
+                    })
+                    .collect();
+                let spline = BSpline::of(2, knots, poles, None, false);
+                edit.replace_edge(
+                    id,
+                    EdgeCurve::Curve(Curve::BSpline(spline.into())),
+                    [0., 1.],
+                    edge.v,
+                );
+            }
+            let tool = edit.finish_checked(1e-8).unwrap();
+            let env = Envelope::new(&tool, &path, [0., 1.], 3).unwrap();
+            let index = env.section_index(7).unwrap();
+            let mut cover = index
+                .isolate_adaptive(
+                    [1.3299, 0., 0.1319],
+                    [1.3301, 0., 0.1321],
+                    [0., 1., 0.],
+                    0,
+                    50000,
+                )
+                .unwrap();
+            assert!(!cover.nodes()[0].unresolved.is_empty());
+            cover.recover_support(5000);
+            let mut regions = cover.select_regions(0, 0);
+            let result = regions.remove(0).visits;
+            if double {
+                assert!(!cover.nodes()[0].unresolved.is_empty());
+                assert!(result.is_err());
+            } else {
+                let visits = result.unwrap();
+                assert_eq!(visits.len(), 2);
+                assert!(visits.iter().all(|v| v.exposed()));
+                let [lo, hi] = visits[0].root.within[0];
+                assert!(lo < 0.5 && 0.5 < hi);
+            }
+        }
     }
 
     #[test]

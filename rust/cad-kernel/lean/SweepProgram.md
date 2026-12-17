@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — All 192 primary Benchy probe lines now have complete ordered selections. The adjacent two-dimensional regions still need support continuation and shared event ownership.
+**Current milestone** — All 192 primary Benchy lines and 177 of 192 small squares have selections or resolved arrangements. The next step is ownership at moving source vertices. These local probes leave whole-model coverage and native construction open.
 
 ## What counts as done
 
@@ -22,7 +22,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 |---|---|---|---|
 | A | Input domains and tolerances | B-rep, trajectory and enclosure evaluators | Oriented, consistent trims, bounded charts and time slabs, certified outer extent, recorded source repairs and error budget |
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
-| C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs) and [regular recovery](SupportRecovery.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
+| C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs), [regular recovery](SupportRecovery.lean) and [smooth edge knots](SmoothKnot.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) and [cap transitions](CapTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
@@ -835,3 +835,52 @@ no contradictory visit. These are local checks on specific probes.
 The first support witness for 29 of the 42 remaining squares touches
 a smooth interior edge knot. Test whether the same support continues
 across the knot before classifying it as a physical event.
+
+## C–F · Recover support across regular spline knots
+
+[Continuity of the edge equations](SectionIsolation.md#recovery-across-a-smooth-knot-of-an-edge)
+lets a single interval proof cross several original spline pieces.
+The new moving-block test exercises both admissible continuation and
+refusal at a possible crease. The four Benchy probes use the same
+origins, source and work limits as the previous table.
+
+| Yaw | Lines / 48 | Regular squares | Arranged | Support open | Flow open | Total resolved squares / 48 |
+|---|---:|---:|---:|---:|---:|---:|
+| 70° | 48 | 46 | 0 | 2 | 0 | 46 |
+| 80° | 48 | 44 | 0 | 4 | 0 | 44 |
+| 90° | 48 | 42 | 2 | 3 | 1 | 44 |
+| 110° | 48 | 41 | 2 | 5 | 0 | 43 |
+
+Support deferrals fell from 42 to 14. One newly recovered support
+revealed an unresolved flow test at a surface crease. The four
+arrangements still consist of three buried exchanges and one split
+into two regular children. All 365 regular stacks agreed at their
+centres, including 12,104 signed visits and 730 visible visits.
+
+Each visible visit requests two alternate views. The line probes
+matched 740/768 with 28 source trims open. The small squares matched
+593/692 with 58 support, 27 trim, eight flow and six depth deferrals.
+All 1,333 matches passed the correspondence tests. A target that
+cannot certify a full stack supplies no match. These counts do not
+imply coverage between probes, source-wide validity, a closed shell
+or a timing result for a native Benchy sweep.
+
+The original and simplified sources agreed on the 72 selection
+and view rows excluding work and timing. On the original source,
+support recovery took 1,055 extra interval tests across the selection
+probes, down from 1,883. View work grew from 5,113,433 to 5,472,704
+tests with the larger set of visible visits.
+
+**Next connection** — Nine of the 14 first pending support boxes
+touch a physical edge endpoint. The corresponding original vertices
+have two incident edges (398), three (91, 101, 175, 220, 255, 274,
+427) or five (325). None is one of the four known source pinches.
+Contact with the endpoint of a box does not prove a root there.
+Isolate the projected vertex path over time, account for every
+incident edge in cyclic order, and certify the two sides before
+pairing uses by identity. Start with a translating polyhedron and
+an artificial split along a straight edge. Keep distinct fans
+separate. The other witnesses are two knot supports on faces 100
+and 103, two face supports on 105, one traced edge (62), and the
+flow at a crease of face 42. Each witness is the first reported
+obstacle in its square. Further obligations can appear behind it.

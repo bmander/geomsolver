@@ -65,7 +65,8 @@ pub struct SectionIndex<'e, 'a> {
     tree: Bvh<3>,
     boxes: Vec<SearchBox>,
     deferred: Vec<SearchBox>,
-    // Source domain and knot limits must not be sewn as search splits.
+    // Recovery charts may cross smooth edge knots. The original
+    // limits still govern event identity and the search index.
     domains: std::collections::BTreeMap<Generator, Vec<Box3>>,
     source_limits: std::collections::BTreeSet<(Generator, usize, u64)>,
 }
@@ -681,6 +682,35 @@ impl<'a> Envelope<'a> {
             for w in vals.windows(2) {
                 cover(Edge(i), [w[0], w[1]], [0.; 2])
             }
+        }
+        // The edge equations use only the curve and its first
+        // derivative. A knot of multiplicity m < p splits the BVH
+        // for tight enclosures, but not the C1 recovery chart.
+        // Traced edges, periodic seams and surface contacts have
+        // different regularity obligations. Keep their original cuts.
+        for (g, charts) in &mut domains {
+            let Edge(i) = *g else { continue };
+            let e = self.tool.edge(self.edges[i]);
+            let EdgeCurve::Curve(Curve::BSpline(s)) = &e.curve else {
+                continue;
+            };
+            let [a, b] = s.domain();
+            if s.periodic || !(a <= e.t[0] && e.t[1] <= b) {
+                continue;
+            }
+            charts.dedup_by(|next, prev| {
+                let x = next[0][0];
+                if prev[0][1] != x || prev[1..] != next[1..] {
+                    return false;
+                }
+                let first = s.knots.partition_point(|&k| k < x);
+                let end = s.knots.partition_point(|&k| k <= x);
+                if end - first >= s.degree {
+                    return false;
+                }
+                prev[0][1] = next[0][1];
+                true
+            });
         }
         Ok(SectionIndex {
             env: self,
