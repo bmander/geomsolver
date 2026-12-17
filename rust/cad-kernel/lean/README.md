@@ -1,5 +1,7 @@
 # Swept helical bands
 
+[Analytical solid sweep program, evidence and milestones](SweepProgram.md)
+
 `Sweep.lean` uses Lean's standard library. From this directory, with
 the toolchain in `lean-toolchain`, run
 
