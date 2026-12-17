@@ -1397,3 +1397,140 @@ and continuity hypotheses, enclosure validity, and the topology of
 the supplied charts remain assumptions. This is a conditional
 analytical incidence result. A native B-rep requires further geometry,
 seam realization, tolerances and independent validation.
+
+## Native geometry from closed cycles
+
+[NativeSweep.lean](NativeSweep.lean) and
+[native.rs](../src/swept/degree/isolation/native.rs) take the complete
+component graph through native construction in one restricted class.
+Use `Envelope::native_periodic_boundary(bands, height, limit, tol)`.
+The result retains the entire earlier audit even when `native` is an
+error. `NativeIssue::Graph` preserves its first unresolved witness.
+A motion or frame refusal means that the geometry constructor lacks
+a structural witness. A circle or region refusal identifies the
+unresolved graph index. Precision, topology, link and kernel validation
+failures also withhold the solid.
+
+Require a cubic Bézier translation on [0,1] with strictly monotone
+axial controls and fixed transverse coordinates equal to the pivot's.
+The derivative is a positive Bernstein combination of differences
+of the same sign, up to a common direction. Use the exact data supplied
+by `Path::translation_cubic`, never sampled poses. Each source chart
+must have a right-handed signed permutation frame with this polar axis
+or its negative. For now the frames on a cap exchange must also
+have the same basis and transverse origin. This makes the radial
+coordinates and angular parameter identical at the shared circle.
+Different unconnected components need not have the same axis line.
+
+Write (R,z) for the moved meridian center, r for the tube or ball
+radius and (c,s) for (cos v,sin v). The outward normal in the
+meridian is (c,s). At an interior contact, axial speed times s
+vanishes, so the wall radius is R ± r. The certified speed band
+picks the sign. Its cylinder is trimmed in axial order even when
+time runs the other way. The orientation comes from the lower
+boundary use, including on the inner wall of a ring.
+
+For two caps let d = (x,y) be the difference of meridian centers,
+D = d·d and a,b their squared radii. Every common point relative to
+the first center has the form
+
+    t d + q (-y,x)
+    t = (D + a − b) / (2D)
+    q = ±√(a/D − t²).
+
+Lean checks the two circle equations and necessity of the two
+projections. Require strictly positive D and radicand. The two
+reciprocal transition brackets on the initial angular fiber exclude
+wrong candidates, as does negative radius. The graph has already
+proved existence. Requiring exactly one surviving positive-radius
+candidate avoids guessing a branch from proximity. An atan2 estimate
+only proposes an angle. Check opposite oriented cross products at
+the bracket ends and positive dot throughout, inside a single
+meridian lift. Reject ambiguous lifts and overlapping endpoint
+enclosures. For a wrapping torus interval lift its end by one turn.
+
+### Displacement and identity checks
+
+Construct the exact and stored charts using the same fractions
+of their two parameter intervals. This correspondence covers both
+rectangles, including the two cut copies of a periodic seam. Use
+outward arithmetic on the actual binary input. Let δ(x) bound the
+difference of a stored value from its exact interval and let P
+bound the discrepancy in one turn. The two endpoint errors bound
+the entire linearly interpolated parameter error by their maximum.
+The arc length for a parameter change bounds the corresponding
+chord. The resulting bounds in model units are
+
+* circular rim, δ(z) + δ(ρ) + ρ_stored P
+* cylinder, δ(ρ) + ρ_stored P + max δ(zᵢ)
+* sphere or ring, δ(z_center) + (R+r) P + r max δ(vᵢ)
+* meridian seam, stored origin error plus the axial or angular
+  contribution on its own parameter
+* vertex or collapsed pole, interval coordinate error summed in
+  absolute value.
+
+A straight parameter curve along any chart side inherits the
+chart bound. Twice the maximum covers each discrepancy between
+two representations of the same target, including both trims of
+a shared edge. The bound concerns the mathematical primitives with
+stored coefficients. Kernel evaluation roundoff, STEP translation,
+input error and minimum feature separation need separate checks.
+Lean proves the interpolation and triangle reductions. The arc
+length inequality, trig enclosures and implementation remain trusted.
+
+Create one edge and one vertex per cycle in graph order. Faces
+follow region order. Each has one additional meridian edge used
+twice at angular coordinates 0 and τ. Only collapsed poles receive
+a degenerate edge. The editor checks closed wires, edge uses and
+geometry. Check the physical edges against the two graph uses and
+the connected face sets against the graph shells. Independently
+classify shell facing and nesting in the kernel.
+
+[The vertex link check](../src/swept/degree/links.rs) treats each
+end of a closed edge as a different node. Each corner carries an
+incoming end to the outgoing one past any collapsed chart edge.
+Following the successors from one end must use each end once and
+return to the start. Lean checks the finite coverage step. A test
+identifies the touching poles of two spheres in the topology. Edge
+counts and wires still pass, while the two disjoint links fail.
+The check detects combinatorial pinches. Separate vertices at the
+same position and unintended surface intersections remain geometric
+questions.
+
+### Exact reduction of repeated translations
+
+For any component interior and a fixed point, membership in the
+sweep is existence of a displacement with a true material predicate.
+Translate a copy of the component by an offset along the orbit.
+Its displacement range is shifted by exactly that offset. On two
+ordered ranges [a,b] and [c,d] with a ≤ c ≤ b ≤ d, existence in
+either is equivalent to existence in [a,d]. The same holds after
+taking closure. This identifies coincident wall area and adjoining
+time limits before any surface search. The argument depends only
+on the range of the continuous motion. It does not preserve visit
+multiplicity or time coordinates.
+
+[orbit.rs](../src/swept/degree/isolation/orbit.rs) currently recognizes
+a single connected chain of complete congruent coaxial components
+with the same supplied bands. A strict monotone translation gives
+each the same range width. Sort by lower endpoint, require no gap
+between consecutive ranges, and reparameterize the entire extent
+with a monotone cubic on a single representative. Check the residual
+of each binary addition or subtraction with TwoSum before using an
+endpoint or support equality. A nonzero residual leaves the ordinary
+path in place. A successful reduction stores the original face IDs,
+center ranges, axis, representative and reduced controls. All graph
+identities and audit parameters then refer to the reduced input.
+The separate `periodic_boundary` method always audits the original
+domains.
+
+For exactly two such components there is another outcome. If the
+upper support coordinate of one equals the lower support coordinate
+of the other, the common plane cuts each swept component only at
+radius R. For R = 0 this is a point. Deleting it disconnects every
+small boundary neighborhood. For R > 0 each normal section has two
+tangent disks, and there are four incident sectors of boundary along
+their common circle. Both are nonmanifold. Return `Kind::NotManifold`
+with the two source IDs and a point witness before spending the
+search budget. Lean checks the supporting-plane inequality. The
+manifold interpretation is a separate geometric argument.

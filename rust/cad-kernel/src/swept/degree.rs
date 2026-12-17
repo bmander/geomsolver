@@ -31,18 +31,20 @@ pub use isolation::{
     ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BoundaryIssue, BundleRoot,
     CapArc, CapAtlas, CapColumn, CapCycle, CapCycleIssue, CapIssue, CapLabel, CapPart,
     CapTransition, CapVertex, ClosedRegion, ContactWall, Crossing, CycleUse, DepthExchange,
-    EventBox, ExchangeLink, ParallelReport, PeriodicBoundary, PeriodicSplit, ProjectionTest,
-    RegionCover, RegionNode, RegionOrder, RegionVisit, RootBox, RunCut, RunEnd, SearchBox,
-    SectionAtlas, SectionIndex, SectionReport, SectionRow, SectionRun, SectionStrip,
-    SelectedRegion, SelectionIssue, ShellGraph, StripLink, StripSeam, ViewCheck, ViewIssue,
-    ViewLink, ViewRegion, ViewReport, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink,
-    WallRim, WallTile,
+    EventBox, ExchangeLink, NativeBoundary, NativeIssue, NativeShell, ParallelReport,
+    PeriodicBoundary, PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder,
+    RegionVisit, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas, SectionIndex, SectionReport,
+    SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue, ShellGraph, StripLink,
+    StripSeam, TranslationCover, ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport,
+    WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink, WallRim, WallTile,
 };
 #[path = "degree/join.rs"]
 mod join;
 #[path = "degree/junction.rs"]
 mod junction;
 pub use junction::Junction;
+#[path = "degree/links.rs"]
+mod links;
 #[path = "degree/network.rs"]
 mod network;
 pub use network::{EndUse, Network, Wire};

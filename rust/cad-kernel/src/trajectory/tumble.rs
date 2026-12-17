@@ -129,6 +129,9 @@ pub struct MotionJet {
 }
 
 impl Path for Tumble {
+    fn translation_cubic(&self) -> Option<(V3,[V3;4])> {
+        (self.rates == [0.;3]).then_some((self.pivot,self.controls))
+    }
     fn motion_jet(&self, domain: I) -> Option<MotionJet> {
         let [p, v, a, _] = self.hulls(domain.bounds()).ok()?;
         let center = std::array::from_fn(|i| Jet {

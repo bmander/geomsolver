@@ -485,3 +485,7 @@ impl Envelope<'_> {
 #[path = "shells.rs"]
 mod shells;
 pub use shells::{BoundaryIssue, ClosedRegion, CycleUse, PeriodicBoundary, ShellGraph};
+
+#[path = "native.rs"]
+mod native;
+pub use native::{NativeBoundary, NativeIssue, NativeShell, TranslationCover};

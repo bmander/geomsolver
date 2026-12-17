@@ -17,7 +17,7 @@ use Generator::*;
 mod endcap;
 pub use endcap::{
     BoundaryIssue, CapAtlas, CapColumn, CapIssue, CapLabel, CapPart, ClosedRegion, CycleUse,
-    PeriodicBoundary, ShellGraph,
+    NativeBoundary, NativeIssue, NativeShell, PeriodicBoundary, ShellGraph, TranslationCover,
 };
 #[path = "isolation/inverse.rs"]
 mod inverse;

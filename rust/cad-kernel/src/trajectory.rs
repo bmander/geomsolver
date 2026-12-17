@@ -363,6 +363,10 @@ pub trait Path: Send + Sync + std::fmt::Debug {
     /// Outward enclosures of the pose and its first two derivatives.
     /// Section isolation must defer when the path cannot supply these.
     fn motion_jet(&self, _domain: Interval) -> Option<MotionJet> { None }
+    /// Exact structural witness on [0,1]. No rotation and displacement
+    /// equal to the cubic Bézier with these controls minus this pivot.
+    /// A sample fit is insufficient for analytical sweep construction.
+    fn translation_cubic(&self) -> Option<(V3,[V3;4])> { None }
     /// The pose at `t` alone: `at`'s, unless the path reads it more cheaply.
     fn pose(&self, t: f64) -> Result<Pose, KernelError> { let m = self.at(t)?; Ok(Pose { r: m.r, p: m.p }) }
     /// What the motion does over `[a, b]` of the parameter, enclosed (`Stretch`), or `None` where it
