@@ -6,7 +6,7 @@
 //! lean is turned: one surface wherever any phase asks (`meeting::Shared::index_over`,
 //! `ssi::same_over`), their volumes those of the solids drawn and their boundaries closed. A lean
 //! past the reach is two surfaces still.
-use cad_kernel::boolean::{combined_written,Op};
+use cad_kernel::boolean::{combined,combined_written,Op};
 use cad_kernel::build::{cone,prism,revolve,sphere,Profile,ProfileEdge};
 use cad_kernel::geom::{tolerance,Frame,Rigid,Surface,V};
 use cad_kernel::props::volume;
@@ -32,8 +32,12 @@ fn moved_by(a: &Brep,b: &Brep,area: f64) -> f64 { cad_kernel::tolerant::ON_CURVE
 /// became is written on the solid's surface (the lower operand's), and the other's edges and
 /// corners laid on it stood no farther off it than the two surfaces stood apart there.
 fn built(a: &Brep,b: &Brep,op: Op,what: &str) -> Brep {
+    sound(combined_written(a,None,b,op,0.).unwrap_or_else(|e| panic!("{what}: {e}")).0,a,b,what)
+}
+
+/// `out`, the Boolean of `a` and `b`, checked as `built` checks it.
+fn sound(out: Brep,a: &Brep,b: &Brep,what: &str) -> Brep {
     let tol = tolerance(a.size().max(b.size()));
-    let out = combined_written(a,None,b,op,0.).unwrap_or_else(|e| panic!("{what}: {e}")).0;
     out.check(10.*tol).unwrap_or_else(|e| panic!("{what}: {e}"));
     let reach = cad_kernel::tolerant::ON_CURVE*tol;
     for (fi,f) in out.faces().iter().enumerate() {
@@ -110,6 +114,46 @@ fn flush_blocks_overlapping_in_part_are_united() {
             let u = built(x,y,Op::Union,&what);
             close(volume(&u),100.+60.-30.,moved_by(x,y,2.*30.),&what);
             assert_eq!(u.faces().len(),flush,"{what}: the faces of the two drawn exactly flush");
+        }
+    } }
+}
+
+/// **Two blocks whose faces each stand a hair off the other's, parallel, are one solid however
+/// they are combined** (brep-bench's `tangent/boxes-a-hair-apart-united`, from brep-conformance's
+/// `box-faces-a-hair-apart`): a block 10 × 6 × 4 and a copy of it with each face moved out or in by
+/// `10⁻⁸` to `10⁻⁵`, the six moves dealt round its faces in turn and turned the other way. A face
+/// standing within `ON_CURVE` tolerances of the other's is one surface with it — the reach at which
+/// an edge of either is laid as an edge of the other — and one farther off is a surface of its own:
+/// two flat faces a few tolerances apart have boxes as thin as a plane, which read at the
+/// tolerance alone shared nothing, so the faces were two while their edges were laid as one, and
+/// the complex could not order the two round it ("faces … (a plane and a plane) coincide along
+/// it", `tolerant::one_surface`). Every Boolean either way round is closed and holds the volume of
+/// the boxes as drawn, `V_A + V_B − V_{A∩B}` and its parts, to what reading a face on the other's
+/// surface moves it by.
+#[test]
+fn blocks_whose_faces_stand_a_hair_apart_are_combined() {
+    let (lo,hi) = ([0.,0.,0.],[10.,6.,4.]);
+    let a = block(lo,hi);
+    // the bench's moves: its low corner's, then its high corner's
+    let moves: [f64;6] = [-1e-7,2e-7,-1e-5,1e-6,-1e-8,5e-8];
+    let size = |l: V,h: V| (h[0]-l[0])*(h[1]-l[1])*(h[2]-l[2]);
+    for turn in 0..6 { for sign in [1.,-1.] {
+        let m: [f64;6] = std::array::from_fn(|k| sign*moves[(k+turn)%6]);
+        let (bl,bh): (V,V) = (std::array::from_fn(|k| lo[k]+m[k]),std::array::from_fn(|k| hi[k]+m[3+k]));
+        let b = block(bl,bh);
+        let shared = size(std::array::from_fn(|k| lo[k].max(bl[k])),std::array::from_fn(|k| hi[k].min(bh[k])));
+        let (va,vb) = (size(lo,hi),size(bl,bh));
+        let what = format!("moved by {m:?}");
+        // (each face read on the other's surface moves the volume by its area times their distance)
+        let bar = moved_by(&a,&b,2.*(10.*6.+10.*4.+6.*4.));
+        for (x,y,vx) in [(&a,&b,va),(&b,&a,vb)] {
+            for (op,want) in [(Op::Union,va+vb-shared),(Op::Cut,vx-shared),(Op::Common,shared)] {
+                // (`combined`, not a body's `combined_written`, which would move every face within
+                // its flush reach onto the other's — the 1e-5 moves too — and build other boxes)
+                let what = format!("{what}, {op:?}");
+                let out = sound(combined(x,y,op,0.).unwrap_or_else(|e| panic!("{what}: {e}")),x,y,&what);
+                close(volume(&out),want,bar,&what);
+            }
         }
     } }
 }

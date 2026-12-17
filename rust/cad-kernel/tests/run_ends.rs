@@ -1,0 +1,118 @@
+//! **A run that ends on a face no closed form bounds** (#1154 item 1): a slab whose right end is a
+//! spline wall, its top front rim rounded to where the wall cuts it off, against its closed form;
+//! and an inside edge ending on the same wall, whose piece is added and may not run past the wall,
+//! still refused; and the rim rounded to a wall that is a sheet curved both ways.
+use cad_kernel::boolean::{combined,Op};
+use cad_kernel::build::{prism,Profile,ProfileEdge};
+use cad_kernel::geom::{tolerance,BSpline,V};
+use cad_kernel::nurbs::Net;
+use cad_kernel::props::volume;
+use std::f64::consts::PI;
+use std::sync::Arc;
+use crate::common::rounds::gauss_legendre;
+
+const L: f64 = 20.;
+const W: f64 = 8.;
+const H: f64 = 5.;
+
+/// The wall's curve in plan: a cubic from `(L, 0)` to `(L + 2, W)`, leaning out of square to the
+/// front and bending back.
+fn wall() -> BSpline {
+    let poles = vec![[L,0.,0.],[L+3.,W/3.,0.],[L-1.,2.*W/3.,0.],[L+2.,W,0.]];
+    BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,1.,1.],poles).unwrap()
+}
+
+/// The wall's `x` where it stands `y` behind the front (its `y` rises along it).
+fn wall_x(y: f64) -> f64 {
+    let c = wall();
+    let (mut lo,mut hi) = (0.,1.);
+    for _ in 0..200 { let m = 0.5*(lo+hi); if c.point(m)[1] < y { lo = m } else { hi = m } }
+    c.point(0.5*(lo+hi))[0]
+}
+
+/// The slab under `z = H`, from `x = 0` to the wall, `y` from 0 to `W`.
+fn slab() -> cad_kernel::topo::Brep {
+    let o = [0.,0.,0.];
+    let edges = vec![ProfileEdge::Line {a:o,b:[L,0.,0.]},ProfileEdge::Spline(Arc::new(wall())),
+                     ProfileEdge::Line {a:[L+2.,W,0.],b:[0.,W,0.]},ProfileEdge::Line {a:[0.,W,0.],b:o}];
+    let mut b = prism(&Profile {origin:o,normal:[0.,0.,1.],loops:vec![edges],names:vec![]},0.,H).unwrap();
+    // (each face its own name: faces of one name are read as pieces of one face)
+    b.rename_faces(|i,n| *n = format!("face {i}").into());
+    b
+}
+
+/// **A convex run cut off by a spline wall it ends on**: the round of the top front rim, radius
+/// `r`, removes the corner its section leaves — `r − √(2ry − y²)` high at `y` behind the front —
+/// from `x = 0` to the wall at each `y`: `∫₀ʳ (r − √(2ry − y²)) X(y) dy`, read at `y = r(1 − cos φ)`
+/// where it is smooth.
+#[test]
+fn a_rim_rounded_to_a_spline_wall_is_its_closed_form() {
+    let r = 1.;
+    let body = slab();
+    let tol = tolerance(body.size());
+    let round = cad_kernel::fillet::roll(&body,[L/2.,0.,H],r,tol).unwrap();
+    assert!(!round.concave);
+    let rounded = combined(&body,&round.piece,Op::Cut,0.).unwrap();
+    rounded.check(1e-7).unwrap();
+    let removed: f64 = gauss_legendre(48).iter().map(|&(x,w)| {
+        let phi = PI/4.*(x+1.);
+        let y = r*(1.-phi.cos());
+        w*PI/4.*r*(1.-phi.sin())*wall_x(y)*r*phi.sin()
+    }).sum();
+    let (before,after) = (volume(&body),volume(&rounded));
+    assert!(((before-after)-removed).abs() <= 1e-9*before,"removed {} against {removed}",before-after);
+}
+
+/// **A concave run may not run past the face it ends on**: an L's inside edge along `x`, the L cut
+/// off by the spline wall, is refused by name.
+#[test]
+fn an_inside_edge_ending_on_a_spline_wall_is_refused() {
+    let o = [0.,0.,0.];
+    let corners: [V;6] = [o,[0.,W,0.],[0.,W,2.],[0.,2.,2.],[0.,2.,H],[0.,0.,H]];
+    let edges = (0..6).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%6]}).collect();
+    let l = prism(&Profile {origin:o,normal:[1.,0.,0.],loops:vec![edges],names:vec![]},-1.,L+5.).unwrap();
+    let mut body = combined(&l,&slab(),Op::Common,0.).unwrap();
+    body.rename_faces(|i,n| *n = format!("face {i}").into());
+    let tol = tolerance(body.size());
+    let e = cad_kernel::fillet::roll(&body,[L/2.,2.,2.],0.5,tol).err().expect("refused");
+    assert!(e.to_string().contains("cuts nothing off"),"{e}");
+}
+
+/// The sheet across the slab's right end: a bicubic over `y` from −1 to `W + 1` and `z` from −1 to
+/// `H + 1`, its poles evenly spaced in both (so `y` and `z` are affine in its parameters), `x` about
+/// `L` bent both ways.
+fn bent() -> Net {
+    let bump = [[0.,1.,-0.5,0.5],[0.8,-0.6,1.2,0.],[-0.4,1.,0.2,0.9],[0.3,-0.2,0.6,-0.7]];
+    let poles = (0..4).map(|i| (0..4).map(|j| [L+bump[i][j],-1.+(W+2.)*i as f64/3.,-1.+(H+2.)*j as f64/3.]).collect()).collect();
+    let k = vec![0.,0.,0.,0.,1.,1.,1.,1.];
+    Net::of(3,3,k.clone(),k,poles,None)
+}
+
+/// **A convex run cut off by a sheet it ends on**: the box short of the sheet, its top front rim
+/// rounded; the corner the round's section leaves, at `(y, z)`, runs from `x = 0` to the sheet's
+/// `x` there: `∫₀ʳ ∫ X(y, z) dz dy` over the corner.
+#[test]
+fn a_rim_rounded_to_a_sheet_is_its_closed_form() {
+    let r = 1.;
+    let net = bent();
+    let block = cad_kernel::block([0.,0.,0.],[L+5.,W,H]).unwrap();
+    let tol = tolerance(block.size());
+    let cells = cad_kernel::split(&block,&cad_kernel::sheet(net.clone()).unwrap(),tol).unwrap();
+    // (the cell on the side of `x = 0`)
+    let mut body = cells.into_iter().find(|c| c.bounds().0[0] < 1.).unwrap();
+    body.rename_faces(|i,n| *n = format!("face {i}").into());
+    let round = cad_kernel::fillet::roll(&body,[L/2.,0.,H],r,tol).unwrap();
+    let rounded = combined(&body,&round.piece,Op::Cut,0.).unwrap();
+    rounded.check(1e-7).unwrap();
+    let x = |y: f64,z: f64| net.point((y+1.)/(W+2.),(z+1.)/(H+2.))[0];
+    let g = gauss_legendre(32);
+    let removed: f64 = g.iter().map(|&(s,w)| {
+        let phi = PI/4.*(s+1.);
+        let y = r*(1.-phi.cos());
+        let h = r*(1.-phi.sin());
+        let across: f64 = g.iter().map(|&(t,v)| v*0.5*h*x(y,H-0.5*h*(1.-t))).sum();
+        w*PI/4.*across*r*phi.sin()
+    }).sum();
+    let (before,after) = (volume(&body),volume(&rounded));
+    assert!(((before-after)-removed).abs() <= 1e-9*before,"removed {} against {removed}",before-after);
+}

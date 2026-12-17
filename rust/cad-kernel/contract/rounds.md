@@ -277,6 +277,123 @@ in the section of the ball over the seam, `roll`'s `Cut::Section`, its contact w
 on held to the seam (`seam_aligned`), so the next piece — a ball of the seam's radius standing still
 in a corner as tight as it — takes on from there.
 
+## A smooth crease cut off by a face at an end, or closing round a loop, is one canal rolled across its seams
+
+**Gate:** `rolled_on_seams::a_rim_rolled_on_across_leaning_corners_and_cut_off_by_a_plane_is_steiners`,
+`rolled_on_seams::a_pocket_floor_rolled_on_across_leaning_corners_and_cut_off_by_a_plane_is_steiners`,
+`rolled_on_seams::a_rim_rolled_on_across_leaning_corners_round_a_loop_is_steiners`,
+`rolled_on_seams::a_pocket_floor_rolled_on_across_leaning_corners_round_a_loop_is_steiners`; in the
+solver's suite `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`.
+
+**A run whose ball's contact crosses a tangent seam in another section than the crease's vertex is
+rolled along the whole smooth crease as one canal** (`fillet::smooth`, #1065's item 2), its strips
+cut by each seam from the crease's vertex to where the contact crosses it. The crease ends where its
+two sides turn tangent to one another (the canal closes on a point there); **or where a face meets
+it at an angle** (#1154 item 2a): the ball rolls on past that vertex as far as `roll` carries a run
+on (`4 r` over the sine the cut meets the run at), the canal is capped in its section there, the
+crease carried on to the cap along the two faces' meeting, and the piece cut off by what `end_at`
+says cuts the run off, a plane's half-space or a curved face's solid (`trimmed`), its trims the
+run's; **or it closes round a loop** (#1154 item 2b): the ball rolls from the middle of the loop's
+least edge round to there, the canal seamed in that section and a side of one face a ring between
+the crease and the contact. Either way every run of the crease rolls the one canal from the same
+end. These two are `roll`'s alone (`Crease::whole`): the lowering's runs (`roll_across`) and
+`rolls_on` leave such a crease to each run's own construction, as before, and so does `roll` where
+`roll_on` refuses it (a face's offset closing onto a curve). A face cutting the crease off where a
+side goes on tangent too is refused. The gate is a block slanted along an axis leaning 10°, its walls going on into corners
+whose axes lean: its top rim round, from either run, and its half's from its mirror plane back to
+it, as a rim and as a pocket's floor, each to Steiner's formula for its opening (1e-8 round, 1e-7
+cut off; refused before, its contact crossing the seams 0.52 off the vertices' sections).
+
+## A convex run that ends on a face no closed form bounds is cut off past it, and the Boolean cuts it at the face
+
+**Gate:** `run_ends::a_rim_rounded_to_a_spline_wall_is_its_closed_form`,
+`run_ends::a_rim_rounded_to_a_sheet_is_its_closed_form`,
+`run_ends::an_inside_edge_ending_on_a_spline_wall_is_refused`.
+
+**A run that ends on a face whose surface bounds no solid in closed form** (#1154 item 1): a spline
+extrusion, a sheet, an offset. A plane's half-space or a cylinder's, a cone's or a sphere's solid
+cuts a run off exactly (`cut_by`). Such a face has neither, so where the run is convex its piece is
+cut off by **the plane past the face** (`past_face`). That plane is square to the face's normal at
+the run's vertex. It is moved off the run until the face's surface within three times the ball's
+radius of the vertex lies on the run's side, and then a tenth of the radius further.
+
+A convex run's piece is taken away from the body, and only what of it lies in the body counts. So
+the piece is carried on past the face, into what lies beyond it, which holds nothing of the body,
+and the Boolean that takes the piece away cuts it off at the face itself, exactly. The gates check
+this against closed forms: a slab's top front rim rounded to a spline wall in plan that leans out of
+square and bends back, and to a bicubic sheet bent both ways, each the corner the round's section
+leaves integrated up to the wall, to 1e-9.
+
+A concave run's piece is added, so it may not run past the face, and is still refused ("cuts
+nothing off yet"), as an L's inside edge ending on the same wall is.
+
+## A run ending at a shallow crease is carried on until its section clears the face, and never further than its spine
+
+**Gate:** `shallow_ends::a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does`,
+`shallow_ends::a_curved_rim_ending_at_a_shallow_crease_is_rounded`,
+`shallow_ends::a_run_past_a_wall_curling_in_returns`.
+
+**A run that ends where the face cutting it off goes on nearly in the run's line** (#1154 item 3):
+a wall going on out of a rim's wall by a few degrees. The ball rolls on past the vertex until its
+whole section (its centre, its arc and the corner across it) lies past the cut. That takes about
+`1 / sin θ` of the section's reach, `θ` the angle between the run and the cut: some twenty radii
+at three degrees. So the cuts are read before the spine, and a spine traced round the run (on a
+sheet's offset) is traced that far past each end, `4 r / sin θ`, held to 128 radii. A spine that
+ends (a trace, a spline) holds its point at its end, so the ball rolls no farther than the spine
+runs. A run whose section has not cleared the cut there is refused by name ("cannot roll on past
+where … cut it off"), never stepped for ever. Whatever the faces' bands meet beyond a cut, by the
+stations carried past it, is cut off with them and is no edge to the ball (`holds_ball_by`).
+
+The gates round a slab's top rims where its front wall, a spline swept along `z`, ends and a plane
+wall goes on out of its line by 90, 10 and 3 degrees. Each rim is cut off where the other wall meets
+it. With the spline straight, each round takes off what the same slab with a plane front takes, to
+1e-7. With the spline bowed, the round takes off the straight wall's and the corner's section
+`(1 − π/4) r²` along the length the bow adds, to 1e-5. The run that never returned — a front
+curling back in at its end, a wall going on 10° out of its line, rolled on past the end along a
+spine held at its domain's end for more than ten minutes — is built.
+
+## A run turning at a crease of under five degrees goes on as one, mitred where it turns
+
+**Gate:** `shallow_ends::a_rim_turning_at_a_shallow_crease_is_one_run`.
+
+**Where a run ends at a vertex where one of its faces is broken by a crease turning less than
+`TURNED` (5°), and the edge between the other face and the face beyond the crease goes on from
+there, `roll` rolls that edge too** (#1154 item 3, `turning`), and so on along every such crease.
+A face going on tangent (a seam, cut off in the ball's section there) is no crease. Each run is cut
+off where the next face meets it, so the pieces overlap past the crease, and their union is the
+round turning there. Its canal is mitred: each stretch is its own ball's, continuous across the
+crease, and the two meet where the ball touches all three faces, which for planes lies in the plane
+bisecting the crease. The spine and the contacts are the runs' own, cut where the ball touches the
+next run's face and joined there. The edges are both runs', and the trims are the outer ends'.
+
+The gate rounds a box whose front is broken 3° (and 4.5°) along a vertical line, its top rim rolled
+by one call at one edge. Both edges are in the run. The spine is everywhere `r` under the top and
+`r` from the nearer wall. The volume taken off is the closed form of two prisms of the corner's
+section `S = (1 − π/4) r²` mitred: `2 L S − 2 tan(θ/2) S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the
+section's middle's depth from the wall, to 1e-9 of the box.
+
+## A corner where three rolled runs meet is the ball touching all three, its runs cut off at its sections
+
+**Gate:** `corner_patches::a_corner_of_three_rolled_runs_under_a_sheet_is_the_balls_triangle`,
+`corner_patches::a_concave_corner_of_three_rolled_runs_over_a_sheet_is_the_balls_triangle`.
+
+**A corner where three rolled runs meet, between faces of any surfaces, is closed by the ball
+touching all three** (#1154 item 4, `fillet::corner_at`): its centre where the three faces' offsets
+by the radius meet, by Newton's method from the corner's tangent planes, each step the three
+tangent planes at the centre's feet moved by the radius and met; the corner's piece the cell the
+three sections through the centre cut from the corner, less the ball (`corner_among`). Each section
+is the plane of the ball's arc between two touches, which is the canal's section of the run along
+that edge where its centre passes the corner's, so the ball's triangle meets each canal tangent
+along a great arc; each run, cut off at the vertex by the third face as `roll` cuts it, is kept past
+its section (`Corner::trimmed`), and the four meet in the sections alone. A touch on a searched
+surface is the foot settled by Gauss–Newton's steps past `inverse`'s tolerance (`foot_settled`: a
+sheet's touch 6e-8 along it set the triangle's area 6e-9 off). Refused where the vertex has other
+than three edges or faces, where its edges turn both ways, or where no ball touches the three. The
+gate is a box whose top is a shallow bicubic sheet: its triangle's area `r² E` (its spherical excess,
+from a centre and touches found apart from the kernel), its piece the cell less the cone `r³ E / 3`,
+the four pieces' union their sum, each to 1e-9, the canals through the arcs with the ball's normals;
+and the cavity it leaves in a block, its corner the same piece.
+
 ## A radius whose rate jumps breaks the canal at each crease
 
 **Gate:** `varying_rounds::a_pocket_floor_round_eased_through_tighter_corners_is_its_closed_forms`,

@@ -28,6 +28,16 @@ pub(crate) fn lerp(a: P,b: P,t: f64) -> P { [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1
 pub fn unit(a: P) -> P { scale(a,1./norm(a)) }
 /// `a` turned a quarter counter-clockwise.
 pub fn left(a: P) -> P { [-a[1],a[0]] }
+/// Whether `q` lies inside the polygon `poly`: an odd count of its sides crossed going out from it
+/// along `x`.
+pub(crate) fn inside(poly: &[P],q: P) -> bool {
+    let mut inside = false;
+    for i in 0..poly.len() {
+        let (a,b) = (poly[i],poly[(i+1)%poly.len()]);
+        if (a[1] <= q[1]) != (b[1] <= q[1]) && a[0]+(q[1]-a[1])/(b[1]-a[1])*(b[0]-a[0]) > q[0] { inside = !inside; }
+    }
+    inside
+}
 
 /// How a meeting tells a touch from a crossing and from a miss.
 #[derive(Clone,Copy,Debug,PartialEq)]

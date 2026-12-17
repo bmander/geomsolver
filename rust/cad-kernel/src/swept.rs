@@ -52,6 +52,7 @@ pub mod subtraction;
 pub mod pocket;
 pub mod dispatch;
 pub(crate) mod raster;
+mod radial;
 pub(crate) mod pieces;
 pub mod upright;
 pub mod door;

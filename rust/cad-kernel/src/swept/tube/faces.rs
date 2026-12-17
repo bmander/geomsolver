@@ -1719,7 +1719,7 @@ fn faces(tube: &Tube,vertices: &[Vertex],arcs: &[Arc2],trims: &[Trim],cuts: &[(C
             for (j,(pj,aj)) in polys.iter().enumerate() {
                 if *aj > 0. { continue }
                 let host = (0..loops.len()).filter(|&i| polys[i].1 > 0. && !loops[i].1.iter().any(|n| loops[j].1.contains(n))
-                    && inside(pj[0],&polys[i].0)).min_by(|&x,&y| polys[x].1.total_cmp(&polys[y].1));
+                    && crate::plane2::inside(&polys[i].0,pj[0])).min_by(|&x,&y| polys[x].1.total_cmp(&polys[y].1));
                 if let Some(i) = host { holes[i].push(j) }
             }
             for (i,(l,_)) in loops.iter().enumerate() {
@@ -1782,14 +1782,6 @@ fn interior(rings: &[&[P]]) -> Option<P> {
         }
     }
     None
-}
-
-/// Whether `p` lies inside the polygon `poly` (even and odd crossings of the way out along `u`).
-fn inside(p: P,poly: &[P]) -> bool {
-    (0..poly.len()).filter(|&j| {
-        let (a,b) = (poly[j],poly[(j+1)%poly.len()]);
-        (a[1] <= p[1]) != (b[1] <= p[1]) && a[0]+(p[1]-a[1])/(b[1]-a[1])*(b[0]-a[0]) > p[0]
-    }).count()%2 == 1
 }
 
 /// **A window's planar graph walked into loops**, each part on the left of its edges: at each

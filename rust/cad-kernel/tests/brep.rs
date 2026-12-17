@@ -2629,7 +2629,7 @@ fn bean() -> cad_kernel::nurbs::BSpline {
 /// The ellipse of semi-axes `a` and `b` about the origin in the plane z = 0, as other kernels write
 /// it: a closed rational quadratic B-spline, four quarters each on the corner of the box round it,
 /// weighted √2/2.
-fn ellipse_spline(a: f64,b: f64) -> cad_kernel::nurbs::BSpline {
+pub(crate) fn ellipse_spline(a: f64,b: f64) -> cad_kernel::nurbs::BSpline {
     let at = |x: f64,y: f64| [a*x,b*y,0.];
     let poles = vec![at(1.,0.),at(1.,1.),at(0.,1.),at(-1.,1.),at(-1.,0.),at(-1.,-1.),at(0.,-1.),at(1.,-1.),at(1.,0.)];
     let h = std::f64::consts::FRAC_1_SQRT_2;

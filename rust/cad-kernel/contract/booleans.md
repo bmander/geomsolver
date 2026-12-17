@@ -42,6 +42,24 @@ disc run on past the corner and within reach of the side is taken by neither), a
 `a_run_cut_off_by_the_cylinder_it_leaves_off_tangent_is_met_to_its_corner` the run cut off alone,
 turned 1e-3 to 1e-2, rounded 1 to 3 and mirrored.
 
+## A spline wall is one surface however either operand writes it
+
+**Gate:** `spline_walls::a_round_on_a_spline_wall_unites_with_a_solid_cut_by_that_wall`,
+`shallow_ends::a_spline_run_on_is_the_same_surface`.
+
+**A spline wall is one surface however either operand writes it** (#1154, `ssi::same_within`): two
+extrusions along one way are the same where their curves are, and two splines are the same curve
+where one runs on past the other (`BSpline::run_on`), or where knots put into one, or its degree
+raised, make them one (`refined_alike`: each segmented to the domain they share, raised to one
+degree, given each other's interior knots, their poles compared); a sheet swept straight along the
+extrusion's way, one span of degree 1 whose pole pairs step alike, is the extrusion of its first row
+of poles (`swept_profile`) and so the same surface too. Every edge of one operand on such a face of
+the other is then along it by its class, not searched for. A rail on a spline wall, its rim rounded
+1 so its contact lies on the wall, united with a block under the wall, cut by the wall's extrusion,
+by its curve with a knot put in, and by a sheet swept up it, is the two solids' volumes to 1e-9;
+before, the second was refused as a piece of the extrusion touching the extrusion along no face of
+either, and the third as one touching the bspline so.
+
 ## A tube all but tangent to another at a seam is on it
 
 **Gate:** `brep_lobes::a_boss_or_a_bore_on_a_lobe_of_its_own_radius_builds`; in the solver's suite
@@ -660,6 +678,35 @@ read in the parameters.
 Where a closed form's traced pieces end on one another (a branch on its coincidence circle), each
 end is laid as a point on both (`boolean`'s `ends_on_one_another`), which no crossing of two curves
 finds.
+
+## A traced branch's open end on an edge lying in the other surface is a vertex of it
+
+**Gate:** `spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`,
+`touch_curves::a_vault_cut_at_and_below_its_crown_is_the_vault_less_its_segment`.
+
+**An open end of a traced branch is laid as a vertex of the edge it ends on where that edge, of
+either face, lies in the other surface** (#1154 item 6, `boolean`'s `Ssi::Traced` arm): no crossing
+of an edge with a face finds such a point, the edge lying in the face. An end standing off both
+faces' edges but within the touches' spread (`8·sqrt(tol·size)`) of one lying in both surfaces is
+first carried onto the touch along that edge (`end_on_touch`): where the touch read at the end's
+foot has a branch along the edge, the root of `(n_a × n_b) · c'/|c'|` along it is bracketed in
+windows growing from the spread (`touch_on_edge`), and the curve's end pole put there. An end on an
+edge crossing the other surface is that crossing's, found by the edges' search, and is not laid
+again: a vault cut a hair under its crown, its meeting read as one curve along the crown, ended on
+the end caps' arcs beside the two crossings and the pieces did not close. A periodic band's marched
+branch ended 2.7e-6 off the edge it arrived along — a strip the normals of a moved face sweep from
+its edge, tangent to the wall that edge bounds where the wall's plan turns — and its piece was kept
+on one side of the edge and dropped on the other.
+
+## A face's walk ending on a closed net's seam takes the side it came from
+
+**Gate:** `spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`.
+
+**A face's walk ending on the seam of a net closed round with no period takes the side it came
+from** (#1154 item 6, `FaceCut::internal`'s `walk`): where a parameter with no period ends within
+`PARAM_SLACK` of either end of the surface's domain, and the two sides are one point in space, the
+walk's end takes the side nearer its last point. An offset of a periodic spline extrusion keeps no
+period of its own, and its pieces' walks leapt across the seam (`a offset has a hole in no piece`).
 
 ## An open sheet reaching past the domain is an operand of arrangement_within as a solid is
 

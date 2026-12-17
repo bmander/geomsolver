@@ -344,7 +344,7 @@ impl Region {
         let polys: Vec<Vec<P>> = loops.iter().map(|l| polygon(l)).collect();
         let loops = loops.iter().enumerate().map(|(i,l)| {
             let area = signed_area(&polys[i]);
-            let depth = (0..loops.len()).filter(|&j| j != i && winding(&polys[j],interior_point(&polys[i]))).count();
+            let depth = (0..loops.len()).filter(|&j| j != i && crate::plane2::inside(&polys[j],interior_point(&polys[i]))).count();
             let ccw = depth % 2 == 0;
             if (area > 0.) == ccw { l.clone() } else { l.iter().rev().map(Step::reversed).collect() }
         }).collect();
@@ -446,14 +446,6 @@ fn polygon(l: &[Step]) -> Vec<P> {
     }).collect()
 }
 pub(crate) fn signed_area(p: &[P]) -> f64 { (0..p.len()).map(|i| cross(p[i],p[(i+1)%p.len()])).sum::<f64>()/2. }
-fn winding(poly: &[P],q: P) -> bool {
-    let mut inside = false;
-    for i in 0..poly.len() {
-        let (a,b) = (poly[i],poly[(i+1)%poly.len()]);
-        if (a[1] <= q[1]) != (b[1] <= q[1]) && a[0]+(q[1]-a[1])/(b[1]-a[1])*(b[0]-a[0]) > q[0] { inside = !inside; }
-    }
-    inside
-}
 /// A point just inside a polygon's first edge (on its left if counter-clockwise, either way a
 /// point of no other loop's boundary).
 fn interior_point(p: &[P]) -> P {

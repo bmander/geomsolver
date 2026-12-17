@@ -468,6 +468,29 @@ holds a foot to the domain's width past it along every other way only.
 `brep::an_ellipses_foot_is_its_nearest_point` the swept ellipse's (its offset 2 in stands its
 distance off with its foot at the point's own height, 3000 up the sweep and 500 below).
 
+## A spline swept along a line runs on past its curve's ends along its tangents
+
+**Gate:** `shallow_ends::a_swept_spline_runs_on_along_its_tangents`,
+`shallow_ends::a_spline_run_on_is_the_same_surface`.
+
+**An extrusion of a spline that ends is the whole surface its curve's tangent extension sweeps**
+(#1154 item 3). Its signed distance always read it so (`swept_side`, the distance to the tangent
+line at the foot). Its point and rates (`d1`) and its parameters (`inverse`, a foot held at the
+curve's end carried on along the tangent) now read it the same way past the curve's ends. Its sheet
+(`swept_net`, its offset's) is swept from the spline run on along its tangents too
+(`BSpline::run_on`). That spline is unchanged over its own domain. Beyond each end it has a straight
+span, joined where the curve ends with its point and rate matched, so the sheet's own continuation
+past it is that line. A ball carried past a face's end therefore rolls on the surface its piece is
+written on. A spline read round (`periodic`), and a rational one, is not run on.
+
+**A spline run on past its ends is the curve it was** (`ssi::same`). Two splines of one degree are
+the same where one's domain holds the other's and, over that, their pieces (`segment`) agree. So a
+face's strip carried on past its edge (`carried_on`, as a sheet's is by its own polynomials) is the
+face's surface to the Booleans. The gates read a two-span cubic's extrusion at 0.4 and 0.3 of its
+domain past each end: its point is on the tangent line, its parameters are read back to 1e-9, and
+its signed distance and its offset's stand 0.3 off. Each of the curve and its run-on is the same
+surface as the other, and a curve bent 0.01 at one pole is not.
+
 ## The offset of a draft is a draft
 
 **Gate:** `drafted_rounds::a_drafts_offset_is_the_draft_of_its_curves_parallel`,
@@ -569,6 +592,14 @@ surface's distance and gradient at one point), the answer it would find again â€
 them in another's hands finds its own and holds nothing (`util::kept::Held`). A spline swept or
 turned is inverted near a hint (a pcurve's) by Newton on its curve where that lands on the surface,
 and globally otherwise, as a sheet is.
+
+**A closed spline's foot held at one end is read again from the other, the nearer kept**
+(`BSpline::settled`), closed being its two ends one point, however it passes between them: a loop
+marched round a meeting and interpolated through its points ends where it began, its slopes there
+no one's, and the nearest sample of a point just short of its end is the shared point, read at the
+start, where Newton is clamped. Held to ends whose slopes agree too, a seed `2e-4` short of the end
+of two rods' loop was read `2e-4` off it, taken for a branch no march had found and traced again
+over the loop (`crossed_cylinders::rods_of_one_radius_passing_a_hair_apart`, the rod across first).
 
 ## A spline closed on itself with no corner is periodic
 

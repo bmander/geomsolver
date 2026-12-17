@@ -155,7 +155,7 @@ impl Surfaces {
     fn one(&self,solids: &Sides<&Brep>,(s,f): (Side,usize),(o,g): (Side,usize)) -> bool {
         if let (Some(&i),Some(&j)) = (self.of.get(&(s,f)),self.of.get(&(o,g))) { return self.shared.one(i,j,self.tol) }
         let bx = |s: Side,f: usize| super::flush::face_box(solids[s],&solids[s].faces()[f]);
-        let region = super::meeting::common(bx(s,f),bx(o,g),self.tol.length());
+        let region = super::meeting::common(bx(s,f),bx(o,g),self.tol.sharing());
         (0..3).all(|k| region.0[k] <= region.1[k])
             && super::ssi::same_over(&solids[s].faces()[f].surface,&solids[o].faces()[g].surface,self.tol.on_curve(),region)
     }
@@ -2140,7 +2140,37 @@ impl<'a> Arrangement<'a> {
                         }
                         None => true,
                     });
-                    let met = ends_met(&traced,self.tol);
+                    // **an end on an edge of either face lying in the other surface is a vertex**
+                    // (#1154 item 6): a branch read in both surfaces' parameters
+                    // (`meeting::marched`) ends where it leaves them, on an edge they meet along
+                    // there — the touch's other branch, which that edge is — and no crossing of an
+                    // edge with a face found it, the edge lying in the face. Settled
+                    // there only to where the two stand nearer parallel than a step can part (a
+                    // micrometre short of the edge, 1.4e-5 up a strip's ruling), its end is
+                    // carried onto the touch read along that edge (`touch_on_edge`) and cut into it
+                    let held = self.held_edges(faces,surfaces);
+                    let spread = self.touch_spread(faces);
+                    if !held.is_empty() {
+                        for c in traced.iter_mut() { if let Some(on) = self.end_on_touch(c,faces,surfaces,&held,spread) { *c = on } }
+                    }
+                    let mut met = ends_met(&traced,self.tol);
+                    // (an end on an edge crossing the other surface is that crossing's, found by
+                    // the edges' search; one on an edge lying in it is found by nothing else; and
+                    // one within a touch's reach of that edge's end is at its vertex, which the
+                    // faces' boundaries cut — a branch settled micrometres short of a deck's corner
+                    // made a second vertex beside it)
+                    for (c,m) in traced.iter().zip(met.iter_mut()) {
+                        let ends = match c {
+                            Curve::BSpline(b) if c.period().is_none() => { let [t0,t1] = b.domain(); [c.point(t0),c.point(t1)] }
+                            Curve::Traced(t) if !t.closed => [t.pts[0],t.pts[t.pts.len()-1]],
+                            _ => continue,
+                        };
+                        for p in ends {
+                            if m.iter().any(|&q| distance(p,q) <= self.tol.on_curve()) { continue }
+                            if held.iter().any(|&(ec,t)| distance(ec.point(t[0]),p) <= spread || distance(ec.point(t[1]),p) <= spread) { continue }
+                            if held.iter().any(|&(ec,t)| super::tolerant::onto_edge(ec,t,p,self.tol).is_some()) { m.push(p) }
+                        }
+                    }
                     (traced,met,true)
                 }
             };
@@ -2232,6 +2262,74 @@ impl<'a> Arrangement<'a> {
             es.dedup();
             (!es.is_empty()).then_some((k,es))
         })
+    }
+
+    /// Whether `p` stands within `ON_CURVE` tolerances of an edge of face `fi` of operand `s`,
+    /// inside its stretch.
+    fn on_boundary(&self,s: Side,fi: usize,p: V) -> bool {
+        let sol = self.solids[s];
+        sol.faces()[fi].loops.iter().flatten().any(|co| {
+            let e = &sol.edges()[co.edge.index()];
+            let EdgeCurve::Curve(ec) = &e.curve else { return false };
+            super::tolerant::onto_edge(ec,e.t,p,self.tol).is_some()
+        })
+    }
+
+    /// The edges of either face lying in the other's surface (within `ON_CURVE` at nine points),
+    /// over their stretches, each once.
+    fn held_edges(&self,faces: Two,surfaces: [&Surface;2]) -> Vec<(&'a Curve,[f64;2])> {
+        let tol = self.tol;
+        let mut stretches: Vec<(&'a Curve,[f64;2])> = Vec::new();
+        for k in 0..2 {
+            let sol: &'a Brep = self.solids[faces.s[k]];
+            for co in sol.faces()[faces.f[k]].loops.iter().flatten() {
+                let e = &sol.edges()[co.edge.index()];
+                let EdgeCurve::Curve(ec) = &e.curve else { continue };
+                let other = surfaces[1-k];
+                if (0..=8).all(|j| { let p = ec.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/8.); distance(other.point(other.inverse(p)),p) <= tol.on_curve() })
+                    && !stretches.iter().any(|&(x,t)| std::ptr::eq(x,ec) && t == e.t) { stretches.push((ec,e.t)) }
+            }
+        }
+        stretches
+    }
+
+    /// The reach of a touch between the two faces (`Touches::spread`): eight times the mean of the
+    /// tolerance and the larger face's diagonal.
+    fn touch_spread(&self,faces: Two) -> f64 {
+        let size = |k: usize| { let bx = self.boxes[faces.s[k]][faces.f[k]]; distance(bx.0,bx.1) };
+        8.*(self.tol.length()*size(0).max(size(1))).sqrt()
+    }
+
+    /// **An open spline of a meeting ending beside a touch on an edge, ended there** (#1154 item 6):
+    /// each end standing off every edge of the two faces but within the reach of a touch
+    /// (`Touches::spread`) of one lying in both surfaces, where the two turn tangent along that edge
+    /// (`touch_on_edge`), its end pole put on that point; `None` where neither end is. `stretches`
+    /// are the edges of either face lying in both surfaces (`held_edges`), `spread` the reach of a
+    /// touch (`touch_spread`).
+    fn end_on_touch(&self,c: &Curve,faces: Two,surfaces: [&Surface;2],stretches: &[(&Curve,[f64;2])],spread: f64) -> Option<Curve> {
+        let Curve::BSpline(b) = c else { return None };
+        if c.period().is_some() { return None }
+        let [t0,t1] = b.domain();
+        let mut poles: Option<Vec<V>> = None;
+        for (end,t) in [(0,t0),(1,t1)] {
+            let p = b.point(t);
+            if (0..2).any(|k| self.on_boundary(faces.s[k],faces.f[k],p)) { continue }
+            // the touch read at the foot on the nearest such edge
+            let Some((_,ec,span,at)) = stretches.iter().map(|&(ec,span)| {
+                let at = ec.inverse(p);
+                (distance(ec.point(at),p),ec,span,at)
+            }).min_by(|x,y| x.0.total_cmp(&y.0)) else { continue };
+            let foot = ec.point(at.clamp(span[0],span[1]));
+            if !(distance(foot,p) <= spread) { continue }
+            let Some(t) = super::ssi::touch(surfaces[0],surfaces[1],foot) else { continue };
+            let Some(q) = touch_on_edge(surfaces,stretches,spread,&t) else { continue };
+            if !(distance(q,p) <= spread) { continue }
+            if super::debug() { eprintln!("brep:   a branch's end {p:?} carried {:.1e} onto the touch at {q:?}",distance(p,q)) }
+            let poles = poles.get_or_insert_with(|| b.poles.clone());
+            let n = poles.len();
+            poles[if end == 0 { 0 } else { n-1 }] = q;
+        }
+        poles.map(|poles| Curve::BSpline(std::sync::Arc::new(crate::nurbs::BSpline::of(b.degree,b.knots.clone(),poles,b.weights.clone(),false))))
     }
 
     /// The edge of either of the two faces the traced curve `c` lies along, over all of it — which
@@ -3164,7 +3262,7 @@ impl<'s,'a> Touches<'s,'a> {
     fn new(arr: &'s Arrangement<'a>,faces: Two,stretches: &'s [(&'s Curve,[f64;2])]) -> Touches<'s,'a> {
         let surfaces = [0,1].map(|k| &arr.solids[faces.s[k]].faces()[faces.f[k]].surface);
         let size = |k: usize| { let bx = arr.boxes[faces.s[k]][faces.f[k]]; distance(bx.0,bx.1) };
-        let spread = 8.*(arr.tol.length()*size(0).max(size(1))).sqrt();
+        let spread = arr.touch_spread(faces);
         let least = size(0).min(size(1));
         Touches {arr,faces,surfaces,stretches,spread,least,read:Vec::new()}
     }
@@ -3725,13 +3823,7 @@ fn landing(surfaces: [&Surface;2],stretches: &[(&Curve,[f64;2])],spread: f64,tol
         // the root nearest the last, sought out in windows doubling from the step down
         let mut reach = 4.*(d-dn)/speed;
         let root = loop {
-            let (lo,hi) = ((s-reach).max(span[0]),(s+reach).min(span[1]));
-            const N: usize = 16;
-            let xs: Vec<(f64,Option<f64>)> = (0..=N).map(|k| { let x = lo+(hi-lo)*k as f64/N as f64; (x,f(x)) }).collect();
-            let found = xs.windows(2).filter_map(|v| match (v[0].1,v[1].1) {
-                (Some(a),Some(b)) if (a < 0.) != (b < 0.) => Some(crate::util::roots::bracketed_root(&f,v[0].0,a,v[1].0,b,part::BRACKETED*(1.+s.abs()))),
-                _ => None,
-            }).min_by(|x,y| (x-s).abs().total_cmp(&(y-s).abs()));
+            let found = root_near(&f,s,reach,span);
             if found.is_some() { break found }
             if reach*speed > spread { break None }
             reach *= 2.;
@@ -3747,6 +3839,60 @@ fn landing(surfaces: [&Surface;2],stretches: &[(&Curve,[f64;2])],spread: f64,tol
     Some(out)
 }
 
+
+/// **A touch on an edge both surfaces hold is on that edge** (#1154 item 6): where two surfaces
+/// crossing along a curve both hold (an edge one operand has lying in the other's face) turn
+/// tangent at a point of it, their meeting's second branch crosses that curve there, and a touch
+/// read on either surface settles its height but not its place along the way the two curve alike —
+/// a strip the normals of a face sweep from its edge, standing on a wall that edge bounds, tangent
+/// where the wall's plan turns, was placed `1.4e-5` up the strip's ruling, off the edge, which then
+/// no vertex cut. So a touch at `p` whose branches (`ssi::touch`) run one along such an edge,
+/// standing within `spread` of it, is the root along it, nearest `p`'s foot, of the sine the two
+/// meet at about it, sought in windows doubling from `spread`: a crossing along the edge, read in
+/// one parameter. An edge the two touch all along has no such touch (`touch` reads none there).
+fn touch_on_edge(surfaces: [&Surface;2],stretches: &[(&Curve,[f64;2])],spread: f64,t: &super::ssi::Touch) -> Option<V> {
+    use crate::util::space::{cross,dot,normalised};
+    let (sa,sb) = (surfaces[0],surfaces[1]);
+    let p = t.at;
+    stretches.iter().filter_map(|&(c,span)| {
+        let mut s0 = c.inverse(p);
+        if let Some(period) = c.period() { s0 = around(s0,span[0],period); }
+        let s0 = s0.clamp(span[0],span[1]);
+        if !(distance(c.point(s0),p) <= spread) { return None }
+        let way = normalised(c.tangent(s0))?;
+        if !t.branches.iter().any(|&d| dot(d,way).abs() > ALONG_BRANCH) { return None }
+        // the sine the two meet at, about the edge's way
+        let sine = |x: f64| -> Option<f64> {
+            let q = c.point(x);
+            Some(dot(cross(normalised(sa.gradient(q))?,normalised(sb.gradient(q))?),normalised(c.tangent(x))?))
+        };
+        let speed = norm(c.tangent(s0)).max(part::NOUGHT);
+        let mut reach = spread/speed;
+        for _ in 0..TOUCH_WINDOWS {
+            if let Some(x) = root_near(&sine,s0,reach,span) { return Some(c.point(x)) }
+            reach *= 2.;
+        }
+        None
+    }).filter(|&q| distance(q,p) <= spread).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p)))
+}
+
+/// The root of `f` nearest `s` within `reach` of it and inside `span`: each change of sign
+/// between sixteen evenly spaced samples bracketed (`landing`, `touch_on_edge`).
+fn root_near(f: &impl Fn(f64) -> Option<f64>,s: f64,reach: f64,span: [f64;2]) -> Option<f64> {
+    const N: usize = 16;
+    let (lo,hi) = ((s-reach).max(span[0]),(s+reach).min(span[1]));
+    let xs: [(f64,Option<f64>);N+1] = std::array::from_fn(|k| { let x = lo+(hi-lo)*k as f64/N as f64; (x,f(x)) });
+    xs.windows(2).filter_map(|v| match (v[0].1,v[1].1) {
+        (Some(a),Some(b)) if (a < 0.) != (b < 0.) => Some(crate::util::roots::bracketed_root(f,v[0].0,a,v[1].0,b,part::BRACKETED*(1.+s.abs()))),
+        _ => None,
+    }).min_by(|x,y| (x-s).abs().total_cmp(&(y-s).abs()))
+}
+
+/// The cosine above which a touch's branch runs along an edge (`touch_on_edge`), about 8°.
+const ALONG_BRANCH: f64 = 0.99;
+
+/// How many windows, each twice the last, `touch_on_edge` seeks a root in.
+const TOUCH_WINDOWS: usize = 4;
 
 /// A face being split: its halves so far — its boundary's, then each edge laid across it, both
 /// ways round — and the edges they use.
@@ -3807,7 +3953,7 @@ impl<'s,'a> FaceCut<'s,'a> {
         // singular/ball-dimpled-a-hair-from-its-cutters-pole — turned half a period in one of 32
         // steps, unwrapped onto the wrong side: walked once round the pole, it read as no turn,
         // both its ends at `2π`, and the cutter's pieces did not close)
-        let periods = f.surface.periods();
+        let (periods,domain) = (f.surface.periods(),super::query::domain(&f.surface));
         let walk = |to: f64,v: u32| {
             let (mut uv,mut before) = (start,start);
             let mut at = mid;
@@ -3823,6 +3969,21 @@ impl<'s,'a> FaceCut<'s,'a> {
                 before = uv;
                 uv = next;
                 at = t;
+            }
+            // **an end on a closed net's seam is on the side the walk came from** (#1154 item 6): a
+            // sheet closed on itself whose parameters run on no period (a periodic wall's offset,
+            // written over its net) inverts a point of its seam to either side of its domain, and
+            // the walk's last step leapt across it, the edge drawn the long way round the face
+            if let Some(dom) = domain {
+                for k in 0..2 {
+                    if periods[k].is_some() { continue }
+                    let [lo,hi] = dom[k];
+                    let slack = part::PARAM_SLACK*(hi-lo);
+                    let other = if (uv[k]-lo).abs() <= slack { hi } else if (uv[k]-hi).abs() <= slack { lo } else { continue };
+                    let mut across = uv;
+                    across[k] = other;
+                    if (before[k]-other).abs() < (before[k]-uv[k]).abs() && distance(f.surface.point(across),f.surface.point(uv)) <= tol.near() { uv = across }
+                }
             }
             if poleless { return held(v,uv) }
             let p = c.point(to);

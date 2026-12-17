@@ -534,6 +534,33 @@ fn read(rev: &Revolved,mill: Option<&super::raster::Mill>,path: &Trajectory,[lo,
     closed
 }
 
+/// A turn preserves height along its axis. Bound the turned tool there by
+/// projecting its meridian, avoiding the extra reach of a tilted box's corners.
+/// In particular a retracted cutter can turn above the work without cutting it.
+fn turns_clear(rev: &Revolved,path: &Trajectory,t: f64,bounds: crate::geom::Box3,tol: f64) -> bool {
+    let (Trajectory::Twist(s) | Trajectory::Placed {twist:s,..}) = path else { return false };
+    if !s.is_turn() { return false }
+    let Ok(at) = path.pose(t) else { return false };
+    let w = unit(s.axis);
+    let z = at.vector(rev.frame.z);
+    let (along,across) = (dot(w,z),norm(cross(w,z)));
+    let h = dot(at.point(rev.frame.o),w);
+    let (mut lo,mut hi) = (f64::INFINITY,f64::NEG_INFINITY);
+    let mut include = |[r,a]: P2,pad: f64| {
+        let centre = h+a*along;
+        lo = lo.min(centre-r*across-pad);
+        hi = hi.max(centre+r*across+pad);
+    };
+    for e in &rev.elements {
+        match *e {
+            Element::Line {a,b} => { include(a,0.); include(b,0.); }
+            Element::Arc {c,r,..} => include(c,r),
+        }
+    }
+    let corners = super::closed::corners_of(bounds);
+    corners.iter().all(|&p| dot(p,w) < lo-tol) || corners.iter().all(|&p| dot(p,w) > hi+tol)
+}
+
 /// The box a piece's sweep stands in, by its tool's box at poses along it: at its two ends under a
 /// slide; at every 64th of the piece and grown by the chord's sag under any other motion.
 fn reach(tool: &Brep,path: &Trajectory,[lo,hi]: [f64;2]) -> Option<crate::geom::Box3> {
@@ -568,6 +595,9 @@ pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
     };
     let clock = crate::util::clock::Instant::now();
     let mill = super::raster::Mill::read(tool,tol);
+    if let Some(out) = mill.as_ref().and_then(|m| super::radial::cut(blank,m,pieces.pieces(),roll,tol)) {
+        return Some(judged(out,blank,tool,path,roll,bar,tol))
+    }
     let bounds = blank.bounds();
     if !bounds.0[0].is_finite() { return None }
     let [a,b] = [roll[0].min(roll[1]),roll[0].max(roll[1])];
@@ -578,6 +608,7 @@ pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
     let moves: Vec<(usize,&Trajectory,Move,bool)> = pieces.pieces().iter().enumerate().filter_map(|(i,piece)| {
         let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
         if !(hi > lo) { return None }
+        if turns_clear(&rev,&piece.path,lo,bounds,tol) { return None }
         let box_ = reach(tool,&piece.path,[lo,hi])?;
         if !overlap(&box_,&bounds,tol) { return None }
         Some((i,&piece.path,read(&rev,mill.as_ref(),&piece.path,[lo,hi])?,Some(i) == first))

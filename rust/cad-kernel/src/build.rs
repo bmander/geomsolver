@@ -216,19 +216,26 @@ pub(crate) fn walks(p: &Profile,coords: &dyn Fn(V) -> [f64;2]) -> Result<Vec<Vec
     let tol = tolerance(size);
     let mut out = Vec::new();
     for (li,l) in p.loops.iter().enumerate() {
-        let segs: Vec<Seg> = l.iter().enumerate().map(|(source,e)| match *e {
+        let segs: Vec<Seg> = l.iter().enumerate().flat_map(|(source,e)| match *e {
             ProfileEdge::Line {a,b} => {
                 let d = sub(b,a);
-                Seg {curve:Curve::Line {p:a,d:unit(d)},t:[0.,norm(d)],source}
+                vec![Seg {curve:Curve::Line {p:a,d:unit(d)},t:[0.,norm(d)],source}]
             }
-            ProfileEdge::Arc {frame,r,span} => Seg {curve:Curve::Circle(frame,r),t:span.unwrap_or([0.,TAU]),source},
+            ProfileEdge::Arc {frame,r,span} => vec![Seg {curve:Curve::Circle(frame,r),t:span.unwrap_or([0.,TAU]),source}],
             // (a spline that is a loop of its own and closes with no corner, read round as an
-            // ellipse is: what runs along it runs on past its seam)
+            // ellipse is: what runs along it runs on past its seam; one that closes at a corner
+            // halved at its middle, so the corner is an edge two faces meet at and no face's seam
+            // is a crease, which a face's offset and its rounds read as smooth)
             ProfileEdge::Spline(ref b) => match (l.len() == 1).then(|| b.looped()).flatten() {
-                Some(round) => Seg {t:round.domain(),curve:Curve::BSpline(Arc::new(round)),source},
-                None => Seg {curve:Curve::BSpline(b.clone()),t:b.domain(),source},
+                Some(round) => vec![Seg {t:round.domain(),curve:Curve::BSpline(Arc::new(round)),source}],
+                None if l.len() == 1 && !b.periodic && distance(b.point(b.domain()[0]),b.point(b.domain()[1])) <= tol => {
+                    let [t0,t1] = b.domain();
+                    let m = 0.5*(t0+t1);
+                    [[t0,m],[m,t1]].into_iter().map(|t| Seg {curve:Curve::BSpline(Arc::new(b.segment(t))),t,source}).collect()
+                }
+                None => vec![Seg {curve:Curve::BSpline(b.clone()),t:b.domain(),source}],
             },
-            ProfileEdge::Exact(ref curve) => Seg {curve:curve.clone(),t:exact_span(curve),source},
+            ProfileEdge::Exact(ref curve) => vec![Seg {curve:curve.clone(),t:exact_span(curve),source}],
         }).collect();
         if let Some(s) = segs.iter().find(|s| no_length(s.length(),size)) {
             let name = p.name(li,s.source);

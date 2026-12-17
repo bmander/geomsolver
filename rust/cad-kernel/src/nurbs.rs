@@ -207,6 +207,30 @@ impl BSpline {
     }
     /// Where the curve is defined.
     pub fn domain(&self) -> [f64;2] { [self.knots[self.degree],self.knots[self.poles.len()]] }
+    /// **The curve run on past each end along its tangent there, `reach` long**: a straight span
+    /// each way, its parameter running on at the end's own rate, joined to the curve where it
+    /// ends (a knot of the degree's multiplicity, its point and rate matched) — so its
+    /// continuation past the new ends (`Net::d2_continued`, a sheet swept from it) is that line
+    /// too. The curve itself is unchanged over its own domain. A curve read round
+    /// (`periodic`), a rational one, or one whose rate vanishes at an end, is given back as it is.
+    pub fn run_on(&self,reach: f64) -> BSpline {
+        use crate::util::space::{add,norm,scale};
+        let p = self.degree;
+        let [a,z] = self.domain();
+        let ([x0,d0,_],[x1,d1,_]) = (self.ders(a,1),self.ders(z,1));
+        let (s0,s1) = (norm(d0),norm(d1));
+        if self.periodic || self.weights.is_some() || p == 0 || !(s0 > 0. && s1 > 0. && reach > 0.) { return self.clone() }
+        let (l0,l1) = (reach/s0,reach/s1);
+        let mut knots = vec![a-l0;p+1];
+        knots.extend(std::iter::repeat_n(a,p));
+        knots.extend_from_slice(&self.knots[p+1..self.poles.len()]);
+        knots.extend(std::iter::repeat_n(z,p));
+        knots.extend(std::iter::repeat_n(z+l1,p+1));
+        let mut poles: Vec<V> = (0..p).map(|k| add(x0,scale(d0,-l0*(p-k) as f64/p as f64))).collect();
+        poles.extend_from_slice(&self.poles);
+        poles.extend((1..=p).map(|k| add(x1,scale(d1,l1*k as f64/p as f64))));
+        BSpline::of(p,knots,poles,None,false)
+    }
     /// The same curve with the knot `t` put in once (`insert`, Boehm): one more pole, so a change of
     /// the poles at either end reaches no farther in than the span `t` bounds. Unchanged where `t`
     /// is not strictly inside the domain.
@@ -396,16 +420,19 @@ impl BSpline {
     fn settled(&self,p: V,t: f64) -> f64 {
         let [a,z] = self.domain();
         let t = self.refined(p,t);
-        // (a closed spline passing its seam smoothly, its foot held at one end by the search's clamp,
-        // read again from the other end, the nearer kept: a point of a closed spline's extrusion just
-        // short of its seam, seeded at the seam's first end, read a foot 0.07 off, #880 Q1b S6)
+        // (a closed spline, its foot held at one end by the search's clamp, read again from the other
+        // end, the nearer kept: a point of a closed spline's extrusion just short of its seam, seeded
+        // at the seam's first end, read a foot 0.07 off, #880 Q1b S6. **Closed is its ends meeting,
+        // however it passes its seam**: a loop marched round and interpolated through its points
+        // ends where it began, its slopes there no one's — held to a seam passed smoothly, a seed
+        // 2e-4 short of the end of two rods' loop was read 2e-4 off it at its start, taken for a
+        // branch no march had found, and traced again over the loop)
         if t == a || t == z {
             use crate::util::space::{distance,norm};
-            let (da,dz) = (self.ders(a,1),self.ders(z,1));
-            let closed = distance(da[0],dz[0]) <= 1e-12*(1.+norm(da[0])) && distance(da[1],dz[1]) <= 1e-9*norm(da[1]);
-            if closed {
+            let (pa,pz) = (self.point(a),self.point(z));
+            if distance(pa,pz) <= 1e-12*(1.+norm(pa)) {
                 let other = self.refined(p,if t == a { z } else { a });
-                if distance(self.point(other),p) < distance(self.point(t),p) { return other }
+                if distance(self.point(other),p) < distance(if t == a { pa } else { pz },p) { return other }
             }
         }
         t

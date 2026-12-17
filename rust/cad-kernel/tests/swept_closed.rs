@@ -2395,3 +2395,85 @@ fn a_drill_pecking_a_hole_takes_one_hole() {
     let removed = volume(&plate)-volume(&cut);
     assert!((removed-expected).abs() <= 1e-9*expected,"{removed} against {expected}");
 }
+
+/// Radial cuts on a smaller blank with a different pitch from cnc/five-axis-dome.
+/// Check the remaining skin on and between passes, including the transition to
+/// the first parallel and the spindle tori next to the pole.
+#[test]
+fn radial_ball_passes_leave_their_scallops() {
+    use cad_kernel::build::{disc,prism};
+    use cad_kernel::graph::cut_from;
+    use cad_kernel::query::{Located,Place};
+    use cad_kernel::util::space::scale;
+    use std::f64::consts::{FRAC_PI_2,TAU};
+    let z = [0.,0.,1.];
+    let (r,d,clear) = (3.,13.,32.);
+    let stock = prism(&disc([0.;3],z,12.),0.,12.).unwrap();
+    let tool = ball_end_mill([0.;3],r,20.);
+    let mut p = Program::from([0.;3]);
+    p.pose.p = scale(z,clear);
+    let turn = |p: &mut Program,axis,angle: f64| {
+        p.take(Screw {origin:[0.;3],axis,ratio:angle.signum(),advance:0.},angle.abs());
+    };
+    let plunge = |p: &mut Program,h| { p.line(scale(p.pose.vector(z),h)); };
+    let start = 4f64.to_radians();
+    let end = 70f64.to_radians();
+    let pitch = TAU/36.;
+    turn(&mut p,[0.,1.,0.],FRAC_PI_2-start);
+    for i in 0..36 {
+        let (s,c) = (i as f64*pitch).sin_cos();
+        let w = [s,-c,0.];
+        plunge(&mut p,d-r);
+        turn(&mut p,w,end-start);
+        plunge(&mut p,clear);
+        turn(&mut p,w,start-end);
+        turn(&mut p,z,pitch);
+    }
+    turn(&mut p,[0.,-1.,0.],end-start);
+    for _ in 0..4 {
+        plunge(&mut p,d-r);
+        turn(&mut p,z,TAU);
+        plunge(&mut p,clear);
+        turn(&mut p,[0.,-1.,0.],5f64.to_radians());
+    }
+    plunge(&mut p,d-r);
+    let (path,roll) = p.path();
+    let cut = cut_from(&stock,&tool,&path,roll,0.02,1e-8).unwrap();
+    cut.check(1e-8).unwrap();
+    let solid = Located::new(&cut,1e-8);
+    // Closest approach to the centres in the first meridian plane and to each parallel.
+    for lat in [1f64,4.,26.,68.,70.,72.5,85.,89.9] {
+        let (s,c) = lat.to_radians().sin_cos();
+        for lon in [0f64,2.,4.99] {
+            let (y,x) = lon.to_radians().sin_cos();
+            let u = [c*x,c*y,s];
+            let a = s.atan2(c*x).clamp(start,end);
+            let mut best = c*x*a.cos()+s*a.sin();
+            for i in 0..=4 {
+                let l = (70.+i as f64*5.).to_radians();
+                best = best.max(c*l.cos()+s*l.sin());
+            }
+            let h = d*best-(r*r-d*d*(1.-best*best)).sqrt();
+            assert_eq!(solid.solid_place(scale(u,h-1e-4)),Place::In);
+            assert_eq!(solid.solid_place(scale(u,h+1e-4)),Place::Out);
+        }
+    }
+}
+
+/// The tilted mill's square bounding box reaches down to 7/√2 - 2, but the mill
+/// itself only to 5/√2. A turn at that height leaves the plate intact.
+#[test]
+fn a_tilted_mill_turning_above_the_plate_clears_it() {
+    use cad_kernel::graph::cut_from;
+    use std::f64::consts::{FRAC_PI_4,FRAC_1_SQRT_2};
+    let tool = flat_end_mill([0.;3],2.,10.);
+    let plate = block([-8.,-8.,0.],[8.,8.,3.3]);
+    let mut p = Program::from([0.;3]);
+    p.pose.p = [0.,0.,7.];
+    p.pose = p.pose.then(Screw {origin:[0.;3],axis:[-FRAC_1_SQRT_2,FRAC_1_SQRT_2,0.],
+        ratio:1.,advance:0.}.pose(FRAC_PI_4));
+    p.arc([0.;2],FRAC_PI_4);
+    let (path,roll) = p.path();
+    let cut = cut_from(&plate,&tool,&path,roll,0.01,1e-8).unwrap();
+    assert_eq!(volume(&cut),volume(&plate));
+}
