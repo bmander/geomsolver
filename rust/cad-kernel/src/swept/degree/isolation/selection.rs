@@ -185,6 +185,26 @@ fn positive(x: Iv) -> Option<bool> {
     (!x.has_zero()).then(|| x.lo() > 0.)
 }
 
+// Use the midpoint rows only to choose two scalar shears.
+// Each operation preserves the determinant, even if the pivot
+// estimate is inaccurate. Cyclic permutations preserve its sign.
+fn face_sign(rows: [I3; 3], pivot: Iv) -> Option<bool> {
+    for i in 0..3 {
+        let a = rows[i];
+        let b = rows[(i + 1) % 3];
+        let c = rows[(i + 2) % 3];
+        let k = (0..3).max_by(|&u, &v| a[u].mid().abs().total_cmp(&a[v].mid().abs()))?;
+        if a[k].mid() == 0. {
+            continue;
+        }
+        let shear = |r: I3| sub3(r, scale3(a, Iv::point(r[k].mid() / a[k].mid())));
+        if let Some(sign) = positive(dot3(a, cross3(shear(b), shear(c))) * pivot) {
+            return Some(sign);
+        }
+    }
+    None
+}
+
 #[derive(Clone, Copy)]
 struct Candidate {
     root: RootBox,
@@ -320,7 +340,9 @@ impl Equations<'_, '_, '_> {
                     // twice in the signed image normal and cancels.
                     let (_, [a, b, c]) = self.read(x).ok_or(Enclosure(g))?;
                     let det = dot3(a, cross3(b, c));
-                    positive(det * d[self.line.k]).ok_or(Orientation(g))?
+                    positive(det * d[self.line.k])
+                        .or_else(|| face_sign([a, b, c], d[self.line.k]))
+                        .ok_or(Orientation(g))?
                 } else {
                     let n = matrix(m.r, cross3(src.d[0], src.d[1]));
                     let advancing = positive(dot3(n, vel)).ok_or(Flow(g))? ^ f.reversed;
@@ -538,7 +560,7 @@ impl RegionCover<'_, '_, '_> {
     /// Select over every leaf, retaining all ancestors' support roots.
     /// An unresolved support is harmless only if the entire remaining
     /// box is proved inactive. Raw support queries keep those boxes.
-    /// When depth ranges overlap, split the origin box up to `depth`
+    /// For uncertain orientation or order, split the origin box up to `depth`
     /// extra levels within a shared `splits` budget. Never split a cell
     /// with incomplete support. The output includes all pending regions.
     pub fn select_regions(&self, depth: usize, splits: usize) -> Vec<SelectedRegion> {
@@ -597,7 +619,13 @@ impl RegionCover<'_, '_, '_> {
                         Some(b) => Err(SelectionIssue::Support(b)),
                         None => select(self.index, lo, hi, self.dir, &roots, exchanges),
                     };
-                    if levels > 0 && splits > 0 && matches!(visits, Err(SelectionIssue::Depth(_))) {
+                    if levels > 0
+                        && splits > 0
+                        && matches!(
+                            visits,
+                            Err(SelectionIssue::Depth(_) | SelectionIssue::Orientation(_))
+                        )
+                    {
                         if let Some((k, mid)) = RegionNode::bisect_box(lo, hi, self.dir) {
                             let (mut a, mut b) = (lo, hi);
                             a[k] = mid;
@@ -1080,6 +1108,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn determinant_shears_tighten_nearly_parallel_rows_without_accepting_a_tie() {
+        let q = |x: f64| Iv::new(x - 0.0001, x + 0.0001);
+        let a = [1., 1., 1.].map(q);
+        let b = [1., 1.01, 1.].map(q);
+        let c = [1., 1., 1.01].map(q);
+        let one = Iv::point(1.);
+        assert!(dot3(a, cross3(b, c)).has_zero());
+        assert_eq!(face_sign([a, b, c], one), Some(true));
+        assert_eq!(face_sign([b, a, c], one), Some(false));
+        assert_eq!(face_sign([a, b, c], -one), Some(false));
+        assert_eq!(face_sign([a, b, b], one), None);
     }
 
     #[test]

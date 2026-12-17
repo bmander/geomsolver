@@ -221,7 +221,7 @@ fn tiles(
     if mode == "views" {
         println!("axis,tile,width_mm,target_axis,source_pending,exposed,matched,reversed,tangent,target_support,target_trim,target_flow,target_depth,target_other,ambiguous,missing,counts,budget,tests,ms");
     } else if mode == "selection" {
-        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different,exchanges,exposed_exchanges,pending_before_recovery,recovery_tests,cap_transitions,vertex_transitions");
+        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different,exchanges,exposed_exchanges,pending_before_recovery,recovery_tests,cap_transitions,vertex_transitions,regular_covers,extra_tests");
     } else if mode == "atlas" {
         println!("axis,tile,build_ms,atlas_ms,strips,scan_links,cross_links,parameter_links,reference,definite,row_matches,row_empty,row_regular,row_fold,row_unknown,row_corner,row_tangent,empty,regular,fold,unknown,corner,tangent,components,charted");
     } else if mode == "events" {
@@ -481,6 +481,7 @@ fn selection(
         let (mut pending, mut recovery) = (0, 0);
         let mut transitions = 0;
         let mut vertices = 0;
+        let (mut regular_covers, mut extra_tests) = (0, 0);
         let (mut exchanges, mut exposed) = (0, 0);
         let (mut matched, mut open, mut different) = (0, 0, 0);
         for (i, &(p, ref reference)) in references.iter().enumerate() {
@@ -524,6 +525,31 @@ fn selection(
                         if let Ok(RegionOrder::Transition(c)) = &arrangement[0].order {
                             transitions += 1;
                             eprintln!("transition axis {axis} tile {tile} sample {i} width {width} cap {:?} transverse {} span {:?} ends {:?} exposed {}",c.cap.unique.generator,c.axis,c.span,c.ends,c.exposed());
+                        }
+                        // A failed uniform support enclosure need not be an
+                        // event. Spend only the remaining support budget.
+                        let remaining = 100_000usize.saturating_sub(cover.tested());
+                        if arrangement[0].order.is_err() && width > 0. && remaining > 0 {
+                            let mut sub = index.isolate_adaptive(lo, hi, dir, 6, remaining)?;
+                            sub.recover_support(remaining.saturating_sub(sub.tested()));
+                            extra_tests += sub.tested();
+                            let children = sub.select_regions(6, 255);
+                            let mut centers = 0;
+                            let mut regular =
+                                !children.is_empty() && reference.unresolved.is_empty();
+                            for r in &children {
+                                let Ok(branches) = &r.visits else {
+                                    regular = false;
+                                    continue;
+                                };
+                                if (0..3).all(|k| r.lo[k] <= p[k] && p[k] <= r.hi[k]) {
+                                    centers += 1;
+                                    regular &= stack_matches(axis, branches, reference);
+                                }
+                            }
+                            let accepted = regular && centers > 0;
+                            regular_covers += usize::from(accepted);
+                            eprintln!("subcover axis {axis} tile {tile} sample {i} width {width} children {} pending {} centre checks {centers} tests {} accepted {accepted}",children.len(),children.iter().filter(|r|r.visits.is_err()).count(),sub.tested());
                         }
                         1
                     }
@@ -590,7 +616,7 @@ fn selection(
         }
         let ms = start.elapsed().as_secs_f64() * 1000.;
         let stats = counts.map(|v| v.to_string()).join(",");
-        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3},{matched},{open},{different},{exchanges},{exposed},{pending},{recovery},{transitions},{vertices}");
+        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3},{matched},{open},{different},{exchanges},{exposed},{pending},{recovery},{transitions},{vertices},{regular_covers},{extra_tests}");
     }
     Ok(())
 }

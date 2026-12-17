@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — All 192 primary Benchy lines and 191 of 192 small squares have selections or resolved arrangements. One face contact at 110° remains open. These local probes leave whole-model coverage and native construction open.
+**Current milestone** — The 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements. Next, cover alternate views and carry their shared identities beyond the probes. Whole-model coverage and native Benchy construction are open.
 
 ## What counts as done
 
@@ -23,7 +23,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | A | Input domains and tolerances | B-rep, trajectory and enclosure evaluators | Oriented, consistent trims, bounded charts and time slabs, certified outer extent, recorded source repairs and error budget |
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs), [regular recovery](SupportRecovery.lean) and [smooth edge knots](SmoothKnot.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
-| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean), [zero-weight support](ActiveSupport.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
+| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean), [zero-weight support](ActiveSupport.lean), [contact orientation](ContactOrientation.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs), [regular exchanges](DepthExchange.lean), [cap transitions](CapTransition.lean) and [moving vertices](VertexTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean), [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) and [periodic shell graph](../src/swept/degree/isolation/shells.rs) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
@@ -931,3 +931,73 @@ test connects two event regions and then deliberately changes
 their vertex identity to require that the link be refused.
 The new public `RegionOrder::Vertex` case requires downstream
 exhaustive matches to handle this kind of event.
+
+## C–F · Complete local primary probes
+
+The last open square in the preceding table was axis 1, tile 0,
+sample 11 at 110°. A 5 × 5 point diagnostic found 77 support roots
+per line and two visits to face 105 on each. This suggested an
+enclosure problem. The point grid did not decide the region.
+Six levels of adaptive support search produced 53 children.
+Six still lacked a strict contact orientation. More support levels
+alone left three ambiguous orientation tests even at level 14.
+
+[Contact orientation](SectionIsolation.md#contact-orientation-on-an-adaptive-cover)
+uses determinant-preserving row operations before spending any extra
+origin splits. The same six levels now give 53 complete regular
+children with no orientation deferrals, using 8,939 additional
+support interval tests within the original 100,000-test budget.
+All four children containing the centre matched its separate search.
+
+| Yaw | Lines | Single regular squares | Vertex events | Depth arrangements | Adaptive covers | Total squares |
+|---|---:|---:|---:|---:|---:|---:|
+| 70° | 48 | 46 | 2 | 0 | 0 | 48 |
+| 80° | 48 | 46 | 2 | 0 | 0 | 48 |
+| 90° | 48 | 43 | 3 | 2 | 0 | 48 |
+| 110° | 48 | 44 | 1 | 2 | 1 | 48 |
+| Total | 192 | 179 | 8 | 4 | 1 | 192 |
+
+The audit distinguishes the 371 directly regular stacks from the
+thirteen squares requiring arrangement or an adaptive cover.
+Each square has side 0.001 mm. These results say nothing about the
+unexamined space between squares. A point comparison is a regression
+check in the same kernel. The Lean results establish mathematical
+implications under the stated enclosure and incidence assumptions.
+
+### Remaining projection obligations
+
+For the original source, the separate view audit requests both
+other coordinate directions for each of the 742 visible regular
+visits. It records the thirteen squares that need extra work as
+26 pending source queries. It does not yet transfer their event
+or adaptive arrangements.
+
+| Yaw | Matches / requested | Support open | Trim open | Flow open | Depth open |
+|---|---:|---:|---:|---:|---:|
+| 70° | 341 / 376 | 8 | 23 | 2 | 2 |
+| 80° | 367 / 376 | 5 | 1 | 2 | 1 |
+| 90° | 343 / 364 | 18 | 0 | 2 | 1 |
+| 110° | 319 / 368 | 10 | 32 | 4 | 3 |
+| Total | 1,370 / 1,484 | 41 | 56 | 10 | 7 |
+
+No completed comparison found contradictory counts, a missing
+owner or an ambiguous owner. The 114 open target queries remain
+unresolved. All 28 deferrals on zero-width source probes concern
+trim classification on three faces. Faces 0 and 174 are splines.
+Face 171 is cylindrical. All three have inverse pcurves on traced
+edges. Measure the distance to the entire projected footprint and
+prove branch membership or split at the trim. A point's proximity
+to a numerical trace cannot determine ownership.
+
+**Next connection** — Transport visits through the target
+arrangement, including buried events, without requiring unrelated
+visits to be regular across the whole enclosing rectangle. Prove
+agreement on the common origin and parameter domains of the source
+and target cells. Then test increasing chart areas and require
+reciprocal incidence on every shared wall. The full Benchy boundary,
+native validation, production dispatch and the 120 s limit are open.
+
+All 72 primary and view rows agree on the original and simplified
+sources after excluding work counts and timings. The adaptive retry
+on the simplified source took 8,976 support tests. The probe runs
+shared compute resources. They are not full sweep timings.

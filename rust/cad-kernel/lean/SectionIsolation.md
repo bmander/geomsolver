@@ -1798,3 +1798,29 @@ For each accepted vertex the log gives the vertex, generator pair,
 vertex event kind, enclosed wall intersections, surrounding counts and
 source endpoint discrepancy. A pair records the count between its
 visits. The separate view audit currently checks regular regions only.
+
+## Contact orientation on an adaptive cover
+
+A small interval around a nearly singular Jacobian can give a wide
+determinant range because the same entries appear in several terms.
+[ContactOrientation.lean](ContactOrientation.lean) proves cyclic row
+invariance and simultaneous subtraction of multiples of one row from
+both others. [Selection](../src/swept/degree/isolation/selection.rs)
+uses the midpoint only to choose the two real coefficients. It applies
+the operations to interval rows, requiring strict sign on the resulting
+determinant times the ray pivot. A zero pivot estimate skips that trial.
+A tie stays unresolved. An uncertain orientation can also use the
+existing origin subdivision budget.
+
+In selection mode, if a whole origin square has unresolved support
+and neither a cap nor a moving vertex resolves it, the audit can
+retry with the remaining support work out of 100,000 tests. Allow
+six support levels and recover pending boxes. Give orientation and
+order another six levels, with at most 255 splits. Each closed child
+must independently return a complete regular stack. The children
+cover the parent by construction. Check every child containing the
+centre against the separate point search, including shared cuts.
+The example records `regular_covers` separately from uniform
+`selected` stacks, and `extra_tests` separately from the first
+recovery. This proves no global connectivity between unrelated
+regions. The retry policy lives in the diagnostic example.
