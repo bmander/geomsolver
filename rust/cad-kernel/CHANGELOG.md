@@ -23,6 +23,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- A round rolled along a sheet breaks its canal where a contact crosses
+  a knot line the sheet's curvature jumps across (a cubic's knot of
+  multiplicity two or more), each stretch fitted on its own: across
+  #3DBenchy's well nets, their knots doubled, the canal missed its fit
+  by 3e-4 after 4096 stretches.
+
 - A round turning at a shallow crease that slants across the face
   across is one run: the crease leaves the ball's cell through one
   run's section, that run's piece is kept within the other wall, and

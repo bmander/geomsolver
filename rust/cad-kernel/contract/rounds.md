@@ -494,6 +494,24 @@ touching along a line and refused. Refused: a radius of no size anywhere along t
 closes, a crease off the run, a face's offset that is no surface, a face that cannot hold the ball
 (`holds_ball_by`).
 
+## A canal is broken where a contact crosses a sheet's knot line its curvature jumps across
+
+**Gate:** `knot_seams::a_rim_along_a_sheet_creased_at_its_knots_is_its_closed_form`.
+
+**Where a contact crosses a knot line of a sheet it rolls on** that the sheet is less than twice
+differentiable across — a knot of a cubic's multiplicity two or more inside its domain, of a
+quadratic's one or more (`knot_crossings`) — the sheet's curvature jumps, its offset is creased
+there and the ball's centre turns a corner its fit along cannot follow but by halving without end.
+`roll` breaks the canal at each such crossing (`canal_fitted`'s breaks), as at the edge of a sheet
+run on, each stretch fitted on its own and joined row for row. brep-bench's benchy has the knots of
+its well's nets doubled: the canal along the well's floor was refused 3e-4 off its fit after 4096
+stretches, and fitted within the bar, the Booleans that cut it from the well read a piece that did
+not close. The gate's slab has a front cubic along its run, its knot 1 doubled, its curvature 0.30
+on one side and 0.38 on the other: the round of 0.5 along its top front rim takes off `S (L − ȳ Θ)`
+to 1e-9 of the slab (`S = (1 − π/4) r²` the corner's section, `L` the front's length between the
+slab's ends, `Θ` the angle it turns and `ȳ` the section's centroid's depth), its contact on the
+front holding a knot of full multiplicity at the front's knot.
+
 ## Straight edges rounded together are placed by surgery on the boundary, each corner closed by rule
 
 **Gate:** `rounds_together::a_box_rounded_on_every_edge_is_planes_cylinders_and_spheres`,

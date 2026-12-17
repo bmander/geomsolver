@@ -1300,6 +1300,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // tangent extension goes on from there with its rate, not its curvature
     for k in 0..2 {
         if surfaces[k] != own[k] { breaks.extend(edge_crossings(&own[k],&surfaces[k],&|u| canal(u,k as f64))); }
+        breaks.extend(knot_crossings(&surfaces[k],&|u| canal(u,k as f64)));
     }
     let Canal {net,err:net_err,spine:spine_fit,spine_err,contacts} =
         canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,b.size(),&breaks).ok_or_else(|| KernelError::failed("the canal could not be fitted"))?;
@@ -1354,6 +1355,49 @@ fn edge_crossings(own: &Surface,on: &Surface,contact: &dyn Fn(f64) -> V) -> Vec<
         if inside == within(z) { continue }
         while z-a > f64::EPSILON*4. { let m = 0.5*(a+z); if within(m) == inside { a = m } else { z = m } }
         out.push(0.5*(a+z));
+    }
+    out
+}
+
+/// **Where a contact crosses a sheet's knot line of less than two derivatives' continuity**: a
+/// knot of a cubic's multiplicity two or more inside its domain is a seam where the sheet's
+/// curvature jumps, its offset there creased, and the ball's centre turning a corner — which no
+/// cubic follows but by halving without end (a net its knots doubled was 3e-4 off its fit after
+/// 4096 stretches). The canal is fitted piece by piece between such crossings
+/// (`canal_fitted`'s breaks), as between the edges of a sheet run on. None for any other surface.
+fn knot_crossings(on: &Surface,contact: &dyn Fn(f64) -> V) -> Vec<f64> {
+    let Surface::BSpline(_,n) = on else { return Vec::new() };
+    // each way's seams: a knot inside the domain of multiplicity at least its degree less one
+    let seams = |knots: &[f64],d: usize| -> Vec<f64> {
+        if d < 2 { return Vec::new() }
+        let (lo,hi) = (knots[d],knots[knots.len()-1-d]);
+        let mut out: Vec<f64> = Vec::new();
+        for &k in &knots[d+1..knots.len()-1-d] {
+            if k <= lo || k >= hi || out.last() == Some(&k) { continue }
+            if knots.iter().filter(|&&x| x == k).count()+1 >= d { out.push(k); }
+        }
+        out
+    };
+    let lines = [seams(&n.uknots,n.du),seams(&n.vknots,n.dv)];
+    if lines.iter().all(Vec::is_empty) { return Vec::new() }
+    // which side of each seam the contact's foot stands at `u`
+    let sides = |u: f64| -> Vec<bool> {
+        let p = on.inverse(contact(u));
+        lines.iter().enumerate().flat_map(|(k,ks)| ks.iter().map(move |&s| p[k] > s)).collect()
+    };
+    let steps = 256;
+    let mut out = Vec::new();
+    let mut before = sides(0.);
+    for i in 1..=steps {
+        let z = i as f64/steps as f64;
+        let after = sides(z);
+        for (j,(&x,&y)) in before.iter().zip(&after).enumerate() {
+            if x == y { continue }
+            let (mut a,mut b) = ((i-1) as f64/steps as f64,z);
+            while b-a > f64::EPSILON*4. { let m = 0.5*(a+b); if sides(m)[j] == x { a = m } else { b = m } }
+            out.push(0.5*(a+b));
+        }
+        before = after;
     }
     out
 }
