@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — Smooth subdivisions now preserve the reference sweep through native validation. The next gap is flow and ownership along physical trims of different charts. Use the four Benchy yaws to measure progress.
+**Current milestone** — All 192 primary Benchy probe lines now have complete ordered selections. The adjacent two-dimensional regions still need support continuation and shared event ownership.
 
 ## What counts as done
 
@@ -23,7 +23,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | A | Input domains and tolerances | B-rep, trajectory and enclosure evaluators | Oriented, consistent trims, bounded charts and time slabs, certified outer extent, recorded source repairs and error budget |
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs) and [regular recovery](SupportRecovery.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
-| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
+| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) and [cap transitions](CapTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean), [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) and [periodic shell graph](../src/swept/degree/isolation/shells.rs) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
@@ -802,8 +802,36 @@ no speedup or full native result for Benchy. The general source
 cover is explicit. The native periodic method applies the stronger
 partition checks automatically when complete charts were split.
 
-**Next connection** — Bound orientation and flow across physical
+**Follow-up** — Bound orientation and flow across physical
 edge trims of different incident surfaces. Edge 140 of the aligned
 dump, between a spline and a plane, still accounts for 11 of the 12
 primary flow deferrals. Preserve all possible preimages and test
 both a folded chart and a regular one.
+
+## D–F · One-sided edge flow
+
+[Incident normal signs](SectionIsolation.md#signs-over-a-physical-edge-trim)
+now close all 12 primary flow deferrals. A spline inverse footprint
+crossing a repeated knot accounted for eleven at 90°. The remaining
+one at 70° needed the product of edge parameter and time subdivided
+on an extrusion. No source ID, yaw or distance threshold selects
+these methods.
+
+| Yaw | Regular lines | Regular 0.001 mm squares | Order events or splits | Pending support |
+|---|---:|---:|---:|---:|
+| 70° | 48 | 43 | 0 | 5 |
+| 80° | 48 | 39 | 0 | 9 |
+| 90° | 48 | 31 | 2 | 15 |
+| 110° | 48 | 33 | 2 | 13 |
+
+All 338 regular stacks agree with the original point search at the
+centres, with 11,048 signed visits and 676 visible ones. Three buried
+exchanges and one split into two regular children bring the square
+count to 150/192. Of 1,352 alternate projections, 1,142 match a
+visible visit. Support (154), source trim (47), flow (5) and depth
+(4) remain open on the other projection. The matching tests found
+no contradictory visit. These are local checks on specific probes.
+
+The first support witness for 29 of the 42 remaining squares touches
+a smooth interior edge knot. Test whether the same support continues
+across the knot before classifying it as a physical event.

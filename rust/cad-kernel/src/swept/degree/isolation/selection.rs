@@ -4,6 +4,9 @@
 use super::*;
 use crate::topo::Pcurve;
 
+#[path = "span_flow.rs"]
+mod span_flow;
+
 #[path = "wall.rs"]
 mod wall;
 pub use wall::{
@@ -225,6 +228,7 @@ impl Equations<'_, '_, '_> {
         &self,
         i: usize,
         u: Iv,
+        time: Span,
         m: &Pose,
         vel: I3,
     ) -> Result<Option<bool>, SelectionIssue> {
@@ -244,8 +248,16 @@ impl Equations<'_, '_, '_> {
                 return Err(SelectionIssue::Enclosure(g));
             }
             let n = matrix(m.r, cross3(src.d[0], src.d[1]));
-            flows[usize::from(c.reversed)] =
-                positive(dot3(n, vel)).ok_or(SelectionIssue::Flow(g))? ^ f.reversed;
+            flows[usize::from(c.reversed)] = positive(dot3(n, vel))
+                .filter(|_| !span_flow::needs_left(&f.surface, uv))
+                .or_else(|| {
+                    span_flow::inverse_flow(env, c, &f.surface, [u.lo(), u.hi()], uv, m, vel)
+                })
+                .or_else(|| {
+                    span_flow::affine_flow(self.index, side.face.index(), c, [u.lo(), u.hi()], time)
+                })
+                .ok_or(SelectionIssue::Flow(g))?
+                ^ f.reversed;
         }
         Ok((flows[0] != flows[1]).then_some(flows[0]))
     }
@@ -348,7 +360,7 @@ impl Equations<'_, '_, '_> {
                 positive(dot3(n, d)).ok_or(Orientation(g))? != along
             }
             Edge(i) => {
-                let Some(along) = self.edge_sign(i, iv(x[0]), &m, vel)? else {
+                let Some(along) = self.edge_sign(i, iv(x[0]), x[2], &m, vel)? else {
                     return Ok(None);
                 };
                 // twin_lines requires identical vertex IDs, parameter
@@ -356,7 +368,7 @@ impl Equations<'_, '_, '_> {
                 // exist at this same parameter and time. Opposite
                 // crease weights cancel (twinLineCancellation).
                 if let Some(j) = self.index.env.twins[i] {
-                    if self.edge_sign(j, iv(x[0]), &m, vel)? == Some(!along) {
+                    if self.edge_sign(j, iv(x[0]), x[2], &m, vel)? == Some(!along) {
                         return Ok(None);
                     }
                 }

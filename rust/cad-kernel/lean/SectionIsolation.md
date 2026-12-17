@@ -1625,3 +1625,39 @@ to valid input chart assumptions. The stronger complete periodic
 gate only handles positive linear tiles in these parent charts.
 Numerical validation of a toleranced exchange source does not
 establish exact agreement of its edge curves, pcurves and vertices.
+
+## Signs over a physical edge trim
+
+[SpanFlow.lean](SpanFlow.lean) proves the reduction to unanimous
+one-sided signs, rejection by a separating coordinate, preservation
+of the strict sign under positive combinations, and joining closed
+intervals in either order. These results assume coverage and valid
+interval bounds. The existence of each incident source trim comes
+from the input contract, independently of this sign test.
+
+[span_flow.rs](../src/swept/degree/isolation/span_flow.rs) handles
+two sources of overestimation in the incident normal speed
+`(R(t) (Sᵤ × Sᵥ)) · V(t, C(s))`. The face reversal is applied after
+certifying the sign. Both incident uses still have to succeed.
+
+* An inverse pcurve can have a disconnected UV footprint. Intersect
+  its enclosure with every incident closed spline piece. Include both
+  sides when the interval begins or ends at an interior crease. The
+  ordinary right derivative alone cannot certify a lower crease.
+  Require the left polynomial at interior upper knots. Exclude a
+  piece if a coordinate misses the enclosed edge image widened by
+  the greater of the edge tolerance and the source threshold. Form
+  the scalar product separately on each remaining piece. A hull of
+  partial derivatives from different pieces can introduce false zeros.
+  Subdivide ambiguous pieces along the larger estimated variation.
+* For an affine pcurve, bisect the edge parameter and time alternately.
+  Recompute the incident UV box, 3D edge and pose on each rectangle.
+  The two halves include the cut. Each must prove the same strict
+  sign over the full rectangle. An affine trim at a lower spline
+  crease with ambiguous one-sided ownership remains unresolved.
+
+The additional sign search allows 256 boxes per uncertain incident
+use, separately from the support root counter. Missing enclosures,
+a zero that cannot be excluded, conflicting signs, no surviving piece
+or exhausted work defer selection. A folded sheet with opposite
+preimages and a crease with distinct derivatives exercise the rule.
