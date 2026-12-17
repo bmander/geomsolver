@@ -853,8 +853,8 @@ impl Envelope<'_> {
                 p,
             ))
         };
-        let solve = |mut x: V, factor: f64| -> Option<V> {
-            for _ in 0..14 {
+        let solve = |mut x: V, factor: f64, iterations: usize| -> Option<V> {
+            for _ in 0..iterations {
                 let (_, _, _, lengths, _) = eval(x)?;
                 let h = factor * self.size;
                 let residual = |q: V| -> Option<V> {
@@ -911,13 +911,25 @@ impl Envelope<'_> {
         // Cancellation limits very short steps on tightly spaced
         // spline knots. Accept only agreement at adjacent scales.
         let tol = crate::geom::tolerance(self.size);
-        let (x, p) = [4e-6, 2e-6, 1e-6].into_iter().find_map(|factor| {
-            let first = solve(mid, factor)?;
-            let x = solve(first, factor * 0.5)?;
+        let check = |factor, iterations| {
+            let first = solve(mid, factor, iterations)?;
+            let x = solve(first, factor * 0.5, iterations)?;
             let (g, _, _, lengths, p) = eval(x)?;
             let stable: V = std::array::from_fn(|k| (x[k] - first[k]) * lengths[k]);
             (norm(stable) <= tol && g.abs() * span <= tol).then_some((x, p))
-        })?;
+        };
+        // Near a triple root the differentiated fold can spend several
+        // iterations at the roundoff floor. Retry with a longer budget,
+        // including one larger stencil to reduce cancellation. Keep the
+        // same residual, two-scale agreement and geometric checks.
+        let (x, p) = [4e-6, 2e-6, 1e-6]
+            .into_iter()
+            .find_map(|factor| check(factor, 14))
+            .or_else(|| {
+                [8e-6, 4e-6, 2e-6, 1e-6]
+                    .into_iter()
+                    .find_map(|factor| check(factor, 48))
+            })?;
         if !self.domains[i].contains(self.tool, i, [x[0], x[1]]) {
             return None;
         }
