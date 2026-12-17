@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 91.80% of the 0.1 mm charts and 7.42% of the 1 mm charts by area. Support isolation is the main open obligation there. Whole-model coverage and native Benchy construction are open.
+**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 96.09% of the original 0.1 mm charts and 20.44% of the original 1 mm charts by area. Support isolation is the main open obligation there. Whole-model coverage and native Benchy construction are open.
 
 ## What counts as done
 
@@ -25,7 +25,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs), [regular recovery](SupportRecovery.lean), [families across origin tiles](SupportFamily.lean) and [smooth edge knots](SmoothKnot.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean), [zero-weight support](ActiveSupport.lean), [contact orientation](ContactOrientation.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs), [regular exchanges](DepthExchange.lean), [cap transitions](CapTransition.lean) and [moving vertices](VertexTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
-| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [signed coverage bounds](CoverageBounds.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
+| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [signed coverage bounds](CoverageBounds.lean), [posed interior intervals](PoseFill.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean), [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) and [periodic shell graph](../src/swept/degree/isolation/shells.rs) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | [Native periodic construction](SectionIsolation.md#native-geometry-from-closed-cycles), [error reductions](NativeSweep.lean), [vertex links](../src/swept/degree/links.rs) and kernel checks | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
 | I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
@@ -1232,3 +1232,127 @@ possible intervening face, including uncertain trim and tangency.
 Intervals can combine across poses only with certified overlap.
 Keep the global coverage, shared incidence, native validation and
 120 s gates open.
+
+## C and F · Prove burial with the source at individual times
+
+A region can contain many contacts hidden behind the same material.
+[PoseFill.lean](PoseFill.lean) supplies an independent sufficient
+condition for burial. At **one fixed time**, isolate a transverse
+entry of the original solid on every line of a chart. If its depth
+is at most a, and every other possible boundary above it is at
+least b, the entire open interval (a, b) is in the solid. Read the
+opposite direction for a transverse exit. The argument uses
+interior immediately on the material side and a boundary between
+any interior and noninterior points on the line. It assumes the
+source has that geometric interpretation. In particular, a label
+from an open or misoriented shell cannot establish it.
+
+[The Rust implementation](../src/swept/degree/isolation/pose_fill.rs)
+indexes all source rectangles once in their own frame and transforms
+their bounds at a proposed time. It solves the two projection
+equations with time fixed, clips to the face and checks the outward
+normal. There is no normal-speed test on this static solid. Every
+possible root, including unresolved boxes and uncertain trim, limits
+the depth of an interval unless excluded. An overlapping group
+cannot establish a transverse entry or exit. Open interiors from
+different poses combine only with strict overlap. Equal endpoints
+leave an unproved slice.
+
+[Exterior selection](../src/swept/degree/isolation/bounds.rs) checks
+each depth slab from a band start through the lesser of the next
+start and the largest upper endpoint seen. If count bounds fail to
+classify a possible crossing, the whole closed slab must fit strictly
+inside the union of proved open intervals. This supplies no count
+for the following slab. If multiplicity cannot be bounded, the full
+parameter fragment replaces its partial charges. Any direction of
+the count scan that may include this fragment loses its bound.
+Between two such fragments both directions can be inconclusive,
+even at an isolated crossing. The Lean lemmas cover the depth
+and count implications conditional on enclosure, source crossing
+semantics and the generic degree rule.
+
+The coverage audit calls `bound_exterior_with_poses` with up to
+eight placements per cell, starting near the unresolved band's
+time. Each placement allows 512 subdivision tests and at most 128
+pending rectangles for classification. Failed placements contribute
+nothing. The times are proposals and supply no approximation of the
+union between them. A zero placement budget preserves the earlier
+`bound_exterior` behavior, also used by the view audit. This change
+is local to exterior selection. It constructs no new faces by
+joining the posed solids.
+
+General fixtures exercise a translating block in both line
+directions with nonunit depth scaling, a chart straddling its edge,
+overlapping boundary enclosures, just-touching open intervals,
+an uncertain slab extending beyond the next start, and an isolated
+exit between two regions of unknown multiplicity. A possible gap
+between translating balls must still defer.
+
+### Identical midpoint partitions, before and after pose witnesses
+
+The original 257-face source was swept at each yaw with 96 initial
+time bins. The percentages below include the full arrangements
+and the additional exterior proofs, averaged over the same three
+orthogonal origin charts per yaw. The comparison uses the preceding
+family recovery revision `0e774d930` for both baselines.
+
+| Yaw | 0.1 mm before | 0.1 mm after | 1 mm before | 1 mm after | Additional leaves at 0.1 / 1 mm |
+|---:|---:|---:|---:|---:|---:|
+| 70° | 88.02% | 89.58% | 17.19% | 42.71% | 3 / 49 |
+| 80° | 97.40% | 97.40% | 6.25% | 12.50% | 0 / 12 |
+| 90° | 97.40% | 97.40% | 3.13% | 8.85% | 0 / 11 |
+| 110° | 84.38% | 100% | 3.13% | 17.71% | 30 / 28 |
+| Mean | 91.80% | 96.09% | 7.42% | 20.44% | 133 new leaves in total |
+
+All twelve 0.001 and 0.01 mm charts remained fully covered at
+each scale. Eight of twelve 0.1 mm charts and no 1 mm charts
+were fully covered. The 1 mm results include 4.02% full
+arrangements and 16.42% additional exterior proofs. First
+remaining issues account for 71.35 percentage points of support,
+6.77 of flow and 1.43 of source trim. The first support issue
+alone does not tell whether an exposed boundary, a hidden visit
+or a coverage budget stopped the exterior proof.
+
+The normalized source reproduced the partition totals and the
+133 gains. Comparing the two revisions separately on each source
+preserved each previous exterior leaf, its visit count and the
+underlying first-issue records. There were 939 full-stack and 314
+exterior center matches per source. The primary probes and both
+alternate views retained the preceding results.
+
+### Additional locations on the trajectory
+
+Run `section_audit boat 2 110 96 coverage` and repeat at 70°, 80°
+and 90°. These use the original source and the same grid convention
+at one third and two thirds of the trajectory instead of the midpoint.
+They add 24 charts at each scale. The percentages are shares of
+these charts only. All 2,746 additional regular or exterior center
+comparisons agreed. The checks cannot detect an omitted component
+between probes independently of the enclosure assumptions.
+
+| Width (mm) | Full arrangements | Combined | Full charts | Regular matches | Exterior matches |
+|---:|---:|---:|---:|---:|---:|
+| 0.001 | 100% | 100% | 24 / 24 | 92 | 0 |
+| 0.01 | 95.77% | 99.09% | 23 / 24 | 780 | 21 |
+| 0.1 | 60.89% | 92.90% | 16 / 24 | 1,128 | 560 |
+| 1 | 0.20% | 10.74% | 0 / 24 | 3 | 162 |
+
+The remaining 0.01 mm chart is the 110° second location viewed
+along +Z. Its first open support is a circular rim between a plane
+and cylinder, original edge 680. Near (130.413, 59.638906, 56.954041)
+at time 0.699734, a numerical search suggests loss of rank in the
+projected edge sweep. The projection determinant changes sign
+across the edge parameter and the incident normal speeds have
+opposite signs. These observations locate a candidate event. They
+establish neither its type nor its exposure.
+
+**Next obligation** — On an independent swept arc fixture, prove
+the two-root, one-tangent and empty sides of a regular projection
+fold. Use a transverse projection for incidence, and prove burial
+or exposure of the pair before connecting adjacent chart selections.
+Test this on both sets of locations and distinguish the first
+unresolved support from the actual reason the exterior proof stops.
+Large regions still require too much repeated work. The timers in
+these concurrent diagnostics exclude point regressions, construction
+and native validation. Complete coverage, closed native Benchy
+geometry, error bounds and the 120 s gate remain open.

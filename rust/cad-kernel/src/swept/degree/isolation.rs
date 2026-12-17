@@ -60,6 +60,7 @@ pub struct SectionReport {
 pub struct SectionIndex<'e, 'a> {
     env: &'e Envelope<'a>,
     inverse: inverse::InverseCache,
+    pose_source: std::sync::OnceLock<Option<PoseSource>>,
     bands: Vec<Option<Band>>,
     path: &'a dyn Path,
     tree: Bvh<3>,
@@ -69,6 +70,13 @@ pub struct SectionIndex<'e, 'a> {
     // limits still govern event identity and the search index.
     domains: std::collections::BTreeMap<Generator, Vec<Box3>>,
     source_limits: std::collections::BTreeSet<(Generator, usize, u64)>,
+}
+
+// All untrimmed source rectangles in their original frame.
+// Built lazily for fixed-pose material witnesses.
+struct PoseSource {
+    tree: Bvh<3>,
+    cells: Vec<SearchBox>,
 }
 
 fn limit_bits(x: f64) -> u64 {
@@ -715,6 +723,7 @@ impl<'a> Envelope<'a> {
         Ok(SectionIndex {
             env: self,
             bands,
+            pose_source: Default::default(),
             inverse: inverse::InverseCache::new(self.tool.faces().len()),
             path: path.as_ref(),
             tree: Bvh::new(bounds.into_iter()),

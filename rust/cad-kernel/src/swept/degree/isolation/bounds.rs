@@ -1,11 +1,16 @@
 //! Exterior-only selection by bounds on the signed crossing count.
-//! See CoverageBounds.lean. A pending box receives either no weight
-//! or one possible jump. Never take positive credit for its existence.
+//! See CoverageBounds.lean and PoseFill.lean. A pending box contributes
+//! at most one optional jump only after proving a multiplicity bound.
+//! Otherwise no count can propagate through it.
 use super::*;
 
+#[path = "pose_fill.rs"]
+mod pose_fill;
+
 struct Band {
+    time: f64,
     depth: Span,
-    step: [isize; 2],
+    step: Option<[isize; 2]>,
     // Present only for a proved, active visit with a known sign.
     root: Option<RootBox>,
 }
@@ -176,7 +181,12 @@ impl Equations<'_, '_, '_> {
             .depth_range(x)
             .and_then(|s| iv(depth).meet(iv(s)).bounds())
             .unwrap_or(depth);
-        bands.push(Band { depth, step, root });
+        bands.push(Band {
+            time: iv(x[2]).mid(),
+            depth,
+            step: Some(step),
+            root,
+        });
         Some(())
     }
 }
@@ -185,27 +195,42 @@ impl Equations<'_, '_, '_> {
 // and future. Between starts a band can only finish, tightening both
 // lower bounds. A touching endpoint remains active. Only a single
 // isolated mandatory jump may be reported as an exposed crossing.
-fn scan(mut bands: Vec<Band>) -> Option<Vec<RegionVisit>> {
+fn scan(bands: Vec<Band>) -> Option<Vec<RegionVisit>> {
+    scan_with(bands, |_, _| false)
+}
+
+fn scan_with(
+    mut bands: Vec<Band>,
+    mut filled: impl FnMut(Span, f64) -> bool,
+) -> Option<Vec<RegionVisit>> {
     bands.sort_unstable_by(|a, b| a.depth[0].total_cmp(&b.depth[0]));
     let mut ends: Vec<_> = bands.iter().collect();
     ends.sort_unstable_by(|a, b| a.depth[1].total_cmp(&b.depth[1]));
     let mut past = [0isize; 2];
     let mut future = [0isize; 2];
     let mut live = [0isize; 2];
+    let mut first_unknown = f64::INFINITY;
+    let mut last_unknown = f64::NEG_INFINITY;
     for b in &bands {
-        future[0] += b.step[0];
-        future[1] += b.step[1];
+        if let Some([l, h]) = b.step {
+            future[0] += l;
+            future[1] += h;
+        } else {
+            first_unknown = first_unknown.min(b.depth[0]);
+            last_unknown = last_unknown.max(b.depth[1]);
+        }
     }
-    if future[0] > 0 || future[1] < 0 {
+    if first_unknown > last_unknown && (future[0] > 0 || future[1] < 0) {
         return None;
     }
     let mut out = Vec::new();
     let (mut i, mut j) = (0, 0);
+    let mut reach = f64::NEG_INFINITY;
     while i < bands.len() {
         let b = &bands[i];
         let start = b.depth[0];
         while j < i && ends[j].depth[1] < start {
-            let [l, h] = ends[j].step;
+            let [l, h] = ends[j].step.unwrap_or_default();
             past[0] += l;
             past[1] += h;
             live[0] -= l.min(0);
@@ -213,30 +238,47 @@ fn scan(mut bands: Vec<Band>) -> Option<Vec<RegionVisit>> {
             j += 1;
         }
         while i < bands.len() && bands[i].depth[0] == start {
-            let [l, h] = bands[i].step;
+            reach = reach.max(bands[i].depth[1]);
+            let [l, h] = bands[i].step.unwrap_or_default();
             future[0] -= l;
             future[1] -= h;
             live[0] += l.min(0);
             live[1] += h.max(0);
             i += 1;
         }
-        let low = (past[0] + live[0]).max(-future[1] - live[1]);
-        let high = (past[1] + live[1]).min(-future[0] - live[0]);
+        // No finite sum includes an unknown multiplicity. Discard
+        // every direction that could encounter one, including at a
+        // shared endpoint. If both fail, require a material witness.
+        let combine =
+            |a: [isize; 2], b: [isize; 2]| match (start < first_unknown, start > last_unknown) {
+                (true, true) => [a[0].max(b[0]), a[1].min(b[1])],
+                (true, false) => a,
+                (false, true) => b,
+                (false, false) => [isize::MIN, isize::MAX],
+            };
+        let [low, high] = combine(
+            [past[0] + live[0], past[1] + live[1]],
+            [-future[1] - live[1], -future[0] - live[0]],
+        );
         if low > high || high < 0 {
             return None;
         }
         if low > 0 {
             continue;
         }
-        if i - j != 1 || (i < bands.len() && bands[i].depth[0] <= b.depth[1]) {
-            return None;
+        let step = b.step.unwrap_or_default()[0];
+        let [before, upper] = combine(past, [-future[1] - step, -future[0] - step]);
+        let next = bands.get(i).map_or(f64::INFINITY, |v| v.depth[0]);
+        if i - j != 1 || next <= b.depth[1] || b.root.is_none() || before != upper {
+            // From this start until the next, every possible jump
+            // lies at or below reach. Prove strict interior on the
+            // whole slab, without changing ANY later count bounds.
+            if !filled([start, reach.min(next)], b.time) {
+                return None;
+            }
+            continue;
         }
         let root = b.root?;
-        let step = b.step[0];
-        let before = past[0].max(-future[1] - step);
-        if before != past[1].min(-future[0] - step) {
-            return None;
-        }
         let visit = RegionVisit {
             root,
             depth: b.depth,
@@ -257,6 +299,18 @@ impl RegionCover<'_, '_, '_> {
     /// lines. Hidden visits and their order may still be unresolved.
     /// Returns None if the bounds or a unique owning leaf are missing.
     pub fn bound_exterior(&self, lo: V, hi: V) -> Option<Vec<RegionVisit>> {
+        self.bound_exterior_with_poses(lo, hi, 0)
+    }
+
+    /// Additionally try up to pose_limit individual placements of
+    /// the original solid to establish strict interior where degree
+    /// bounds alone are inconclusive. Failure remains unresolved.
+    pub fn bound_exterior_with_poses(
+        &self,
+        lo: V,
+        hi: V,
+        pose_limit: usize,
+    ) -> Option<Vec<RegionVisit>> {
         if !self.index.deferred.is_empty() {
             return None;
         }
@@ -277,12 +331,39 @@ impl RegionCover<'_, '_, '_> {
         let mut bands = Vec::new();
         let mut remaining = 512;
         for cell in report.unresolved {
-            equations(cell).possible_bands(&mut bands, &mut remaining)?;
+            let sys = equations(cell);
+            let old = bands.len();
+            if sys.possible_bands(&mut bands, &mut remaining).is_none() {
+                if pose_limit == 0 {
+                    return None;
+                }
+                // Discard partial charges. Cover the entire original
+                // fragment including any branches still on the stack.
+                bands.truncate(old);
+                let x = cell.args;
+                let depth = sys.depth_range(x).or_else(|| {
+                    let p = source(self.index.env, cell.generator, x)?;
+                    let m = Pose::from(self.index.path.motion_jet(iv(x[2]).0?)?);
+                    dot3(line.dir, m.point(p.at)).bounds()
+                })?;
+                bands.push(Band {
+                    depth,
+                    time: iv(x[2]).mid(),
+                    step: None,
+                    root: None,
+                });
+            }
         }
         for r in report.roots {
             equations(r.unique).add_band(r.within, Some(r), &mut bands)?;
         }
-        scan(bands)
+        if pose_limit == 0 {
+            return scan(bands);
+        }
+        let mut witness = pose_fill::Witness::new(pose_limit);
+        scan_with(bands, |slab, time| {
+            witness.covers(self.index, &line, &poses, slab, time)
+        })
     }
 }
 
@@ -302,7 +383,12 @@ mod tests {
             within: unique.args,
             hit: None,
         });
-        Band { depth, step, root }
+        Band {
+            time: 0.,
+            depth,
+            step: Some(step),
+            root,
+        }
     }
 
     #[test]
@@ -320,6 +406,57 @@ mod tests {
         assert!(check(2.1).is_none());
         assert!(scan(vec![band(1, [1, 1], [0., 1.])]).is_none());
         assert!(scan(vec![band(0, [-1, -1], [0., 0.]), band(1, [1, 1], [1., 1.])]).is_none());
+    }
+
+    #[test]
+    fn unbounded_multiplicity_blocks_both_directions_even_between_witnesses() {
+        let visits = || {
+            let unknown = |a, b| Band {
+                time: 0.,
+                depth: [a, b],
+                step: None,
+                root: None,
+            };
+            vec![
+                band(0, [1, 1], [0., 0.]),
+                unknown(1., 2.),
+                band(1, [-1, -1], [3., 3.]),
+                unknown(4., 5.),
+                band(2, [-1, -1], [6., 6.]),
+            ]
+        };
+        // An isolated exit between two unknowns might still be
+        // exposed. Neither known exterior count can reach it.
+        assert!(scan_with(visits(), |[a, _], _| a != 3.).is_none());
+        assert!(scan_with(visits(), |[a, _], _| a != 4.).is_none());
+        assert!(scan_with(visits(), |[a, _], _| a != 1.).is_none());
+        let out = scan_with(visits(), |[a, b], _| 0. < a && b < 6.).unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!((out[0].before, out[1].after), (0, 0));
+    }
+
+    #[test]
+    fn posed_material_must_cover_the_entire_uncertain_slab() {
+        let visits = || {
+            vec![
+                band(0, [1, 1], [0., 0.]),
+                band(1, [-1, 0], [1., 3.]),
+                band(2, [0, 1], [2., 2.5]),
+                band(3, [-1, -1], [5., 5.]),
+            ]
+        };
+        assert!(scan(visits()).is_none());
+        assert!(scan_with(visits(), |[_, h], _| h < 3.).is_none());
+        let mut slabs = vec![];
+        let out = scan_with(visits(), |s, _| {
+            slabs.push(s);
+            true
+        })
+        .unwrap();
+        assert_eq!(slabs, [[1., 2.], [2., 3.]]);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].root.unique.generator, Edge(0));
+        assert_eq!(out[1].root.unique.generator, Edge(3));
     }
 
     // Compare every accepted answer with every admissible completion
@@ -369,6 +506,72 @@ mod tests {
             }
         }
         assert!(checked > 10);
+    }
+
+    // Try exact and hidden steps, including jumps with magnitude two.
+    // Give the oracle only slabs whose entire depth range is interior.
+    // Widened bands touch, so the ordering is then only partly known.
+    #[test]
+    fn material_oracle_never_conceals_a_possible_gap() {
+        let mut checked = 0;
+        for mut code in 0..5usize.pow(4) {
+            let mut steps = [1isize, 0, 0, 0, 0, -1];
+            for w in &mut steps[1..5] {
+                *w = (code % 5) as isize - 2;
+                code /= 5;
+            }
+            let mut count = 0;
+            let mut depths = vec![];
+            let mut valid = true;
+            for (i, w) in steps.into_iter().enumerate() {
+                let after = count + w;
+                valid &= after >= 0;
+                if (count == 0) != (after == 0) {
+                    depths.push((i, count as usize, after as usize));
+                }
+                count = after;
+            }
+            if !valid || count != 0 {
+                continue;
+            }
+            for mask in 0..16 {
+                for radius in [0., 1.] {
+                    let mut bands = vec![];
+                    for (i, w) in steps.into_iter().enumerate() {
+                        let x = 2. * i as f64;
+                        let mut b = band(i, [w, w], [x - radius, x + radius]);
+                        if w.abs() != 1 || (i > 0 && i < 5 && mask & (1 << (i - 1)) != 0) {
+                            b.step = None;
+                            b.root = None;
+                        }
+                        bands.push(b);
+                    }
+                    let Some(out) = scan_with(bands, |[a, b], _| {
+                        let mut n = 0;
+                        for (i, w) in steps.into_iter().enumerate() {
+                            let x = 2. * i as f64;
+                            if x > b {
+                                break;
+                            }
+                            if x >= a && (n == 0 || n + w == 0) {
+                                return false;
+                            }
+                            n += w;
+                        }
+                        n > 0
+                    }) else {
+                        continue;
+                    };
+                    checked += 1;
+                    assert_eq!(out.len(), depths.len());
+                    for (hit, &(i, pre, post)) in out.iter().zip(&depths) {
+                        assert_eq!(hit.root.unique.generator, Edge(i));
+                        assert_eq!((hit.before, hit.after), (pre, post));
+                    }
+                }
+            }
+        }
+        assert!(checked > 100);
     }
 
     #[test]
@@ -471,6 +674,7 @@ mod tests {
             let checks = &report.regions[0].checks;
             if length == 1. {
                 assert!(result.is_none());
+                assert!(cover.bound_exterior_with_poses(lo, hi, 8).is_none());
                 assert!(matches!(checks, Err(SelectionIssue::Support(_))));
                 assert_eq!(report.tested, 0);
             } else {

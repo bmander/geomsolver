@@ -462,7 +462,7 @@ fn coverage(
                     let start = Instant::now();
                     let result = match issue {
                         Unbalanced(_) | NegativeCoverage(_) => None,
-                        _ => cover.bound_exterior(cell.lo, cell.hi),
+                        _ => cover.bound_exterior_with_poses(cell.lo, cell.hi, 8),
                     };
                     bound_ms += start.elapsed().as_secs_f64() * 1000.;
                     if let Some(ref visits) = result {
