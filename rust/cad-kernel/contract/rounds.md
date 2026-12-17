@@ -332,11 +332,12 @@ whose axes lean: its top rim round, from either run, and its half's from its mir
 it, as a rim and as a pocket's floor, each to Steiner's formula for its opening (1e-8 round, 1e-7
 cut off; refused before, its contact crossing the seams 0.52 off the vertices' sections).
 
-## A convex run that ends on a face no closed form bounds is cut off past it, and the Boolean cuts it at the face
+## A run that ends on a face no closed form bounds is cut off past it where convex, and by the face's own sheet where concave
 
 **Gate:** `run_ends::a_rim_rounded_to_a_spline_wall_is_its_closed_form`,
 `run_ends::a_rim_rounded_to_a_sheet_is_its_closed_form`,
-`run_ends::an_inside_edge_ending_on_a_spline_wall_is_refused`.
+`run_ends::an_inside_edge_ending_on_a_spline_wall_is_its_closed_form`,
+`run_ends::an_inside_edge_ending_on_a_sheet_is_its_closed_form`.
 
 **A run that ends on a face whose surface bounds no solid in closed form** (#1154 item 1): a spline
 extrusion, a sheet, an offset. A plane's half-space or a cylinder's, a cone's or a sphere's solid
@@ -352,8 +353,15 @@ this against closed forms: a slab's top front rim rounded to a spline wall in pl
 square and bends back, and to a bicubic sheet bent both ways, each the corner the round's section
 leaves integrated up to the wall, to 1e-9.
 
-A concave run's piece is added, so it may not run past the face, and is still refused ("cuts
-nothing off yet"), as an L's inside edge ending on the same wall is.
+A concave run's piece is added, so it may not run past the face (#1161 item 3): it is cut off by
+**the face's own surface** (`Cut::Sheet`, `build::kept_by_sheet`). The sheet's exact net over its
+own parameters (`Surface::sheet_net`: a spline or an ellipse swept along a line, or a B-spline sheet
+run on along its tangents past its edges) is cut to the parameters the piece's box reaches, grown by
+half its size either way, and laid as one face — on the swept surface itself, whose parameters are
+the net's. The piece is split by it (`boolean::split`), and the cells on the run's side of its
+normal are kept. The gates check this against closed forms: an L's inside edge ending on the same
+spline wall, and ending on the same bicubic sheet, each the corner the round fills integrated out
+to the wall, to 1e-9. Any other surface still cuts nothing off ("cuts nothing off yet").
 
 ## A run ending at a shallow crease is carried on until its section clears the face, and never further than its spine
 
@@ -473,7 +481,8 @@ than three edges or faces, where its edges turn both ways, or where no ball touc
 gate is a box whose top is a shallow bicubic sheet: its triangle's area `r² E` (its spherical excess,
 from a centre and touches found apart from the kernel), its piece the cell less the cone `r³ E / 3`,
 the four pieces' union their sum, each to 1e-9, the canals through the arcs with the ball's normals;
-and the cavity it leaves in a block, its corner the same piece.
+and the cavity it leaves in a block, its corner the same piece, and its four pieces' union their sum
+too — the upright run cut off by the sheet itself (#1161 item 3).
 
 ## A radius whose rate jumps breaks the canal at each crease
 

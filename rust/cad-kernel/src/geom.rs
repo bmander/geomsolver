@@ -1431,6 +1431,32 @@ impl Surface {
         let net = super::nurbs::Net::of(b.degree,1,b.knots.clone(),vec![-reach,-reach,reach,reach],b.poles.iter().map(|&p| vec![add(p,scale(f.z,-reach)),add(p,scale(f.z,reach))]).collect(),b.weights.as_ref().map(|w| w.iter().map(|&w| vec![w,w]).collect()));
         net.check().ok().map(|_| net)
     }
+    /// **A sheet as one exact net over its own parameters, run on past its edges**: a spline or an
+    /// ellipse swept along a line (`swept_net`), or a B-spline sheet run on along its tangents past
+    /// each edge as far as its poles are wide (`Net::run_on`), so it reaches past what lies near it
+    /// either way. `None` for any other kind, and for a rational sheet or one not clamped.
+    pub(crate) fn sheet_net(&self) -> Option<super::nurbs::Net> {
+        match self {
+            Surface::Extrusion(..) => self.swept_net(),
+            Surface::BSpline(_,n) => {
+                let reach = diagonal(hull(n.poles.iter().flatten().copied())).max(f64::MIN_POSITIVE);
+                let mut net = (**n).clone();
+                for k in 0..2 {
+                    for high in [false,true] {
+                        // (the sheet's rate across the edge, at the edge's middle)
+                        let [[u0,u1],[v0,v1]] = net.domain();
+                        let [u,v] = match (k,high) { (0,h) => [if h { u1 } else { u0 },0.5*(v0+v1)],(_,h) => [0.5*(u0+u1),if h { v1 } else { v0 }] };
+                        let (_,su,sv) = net.d1(u,v);
+                        let rate = norm(if k == 0 { su } else { sv });
+                        if !(rate > 0.) { return None }
+                        net = net.run_on(k,high,reach/rate)?;
+                    }
+                }
+                Some(net)
+            }
+            _ => None,
+        }
+    }
     /// `offset` where only a surface will do (a leg's meeting, a ball's spine against a wall),
     /// refused saying why: `what` is wider than `face` holds past where the offset closes, and as
     /// wide as it where the offset closes onto what the surface is drawn about, which nothing is

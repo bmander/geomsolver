@@ -506,6 +506,9 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let mut across_ends: [EdgeId;2];
     let mut cap_curves: [[Option<usize>;2];2] = [[None;2];2];
     let mut run_on: [Option<usize>;2] = [None;2];
+    // (at a cut end, each face's surface as the ball rolls on past the vertex: a sheet run on along
+    // its tangents past its edge as far as the cap reaches, `run_on_past`, as `roll` rolls a run on)
+    let mut end_surfaces: [Option<[Surface;2]>;2] = [None,None];
     if closed {
         let v = [0,1].map(|k| out.vertex(net.point(u0,[v0,v1][k])));
         starts = [v,v];
@@ -529,7 +532,10 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             let l = if j == 0 { links[0] } else { *links.last().unwrap() };
             let vertex = b.vertices()[ends[j] as usize].p;
             let pts: Vec<V> = (0..=8).flat_map(|i| [0,1].map(|k| net.point(end+(at_u(0.5)-end)*i as f64/64.,[v0,v1][k]))).chain([vertex]).collect();
-            let surfaces = l.faces.map(|f| reframed(&b.faces()[f].surface,&pts));
+            let (c,e) = frame_at([0.,1.][j]);
+            let reach: Vec<V> = pts.iter().copied().chain([across(c,e,r)]).collect();
+            let surfaces = l.faces.map(|f| { let s = &b.faces()[f].surface; super::run_on_past(s,&reach).unwrap_or_else(|| reframed(s,&pts)) });
+            end_surfaces[j] = Some(surfaces.clone());
             let meeting = super::super::geom::Traced::new(surfaces[0].clone(),surfaces[1].clone(),Vec::new(),false);
             // the section at the end: through the ball's centre, square to its arc's plane, its normal
             // away from the run
@@ -660,7 +666,10 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             let (edges,vertices) = (out.edges(),out.vertices());
             let pts: Vec<V> = es.iter().flat_map(|&e| { let ed = &edges[e];
                 (0..8).map(move |j| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*j as f64/8.,vertices)) }).collect();
-            let surface = reframed(&b.faces()[f].surface,&pts);
+            // (a face the crease is carried on past a cut end on: the surface it was carried on)
+            let carried = [(0,i == 0),(1,i+1 == side_faces[k].len())].into_iter()
+                .find_map(|(j,last)| if last { end_surfaces[j].as_ref().map(|s| s[k].clone()) } else { None });
+            let surface = carried.unwrap_or_else(|| reframed(&b.faces()[f].surface,&pts));
             let reversed = b.faces()[f].reversed != concave;
             let l = closed_loop(out.as_brep(),&es,&surface)?;
             out.face(Face {surface,reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],

@@ -1446,7 +1446,7 @@ const AT_EDGE: f64 = 1e-9;
 /// (`Net::run_on`): each edge a point's foot on the sheet falls on, run on by the point's distance
 /// from there at the sheet's rate across it, and a twentieth of the domain more. None for any
 /// other surface, a rational sheet, and one every point's foot lies inside of.
-fn run_on_past(s: &Surface,pts: &[V]) -> Option<Surface> {
+pub(super) fn run_on_past(s: &Surface,pts: &[V]) -> Option<Surface> {
     let Surface::BSpline(f,n) = s else { return None };
     let mut net: Option<Net> = None;
     for k in 0..2 {
@@ -3190,10 +3190,17 @@ fn cut_by(b: &Brep,f: usize,p: V,leaving: V,concave: bool,reach: f64,tol: f64,na
         Surface::Plane(fr) => Cut::Plane {o:p,keep:if dot(leaving,fr.z) > 0. { fr.z } else { scale(fr.z,-1.) }},
         _ if cuts_off(&face.surface) => Cut::Solid {surface:face.surface.clone(),inside:s < 0.},
         _ if !concave => past_face(&face.surface,p,leaving,reach,tol),
+        // (a concave run's piece is added, so it may not run past the face: cut off by the sheet
+        // itself, which its net reaches past the piece either way)
+        _ if face.surface.sheet_net().is_some() => Cut::Sheet {surface:face.surface.clone(),
+            keep:if dot(leaving,sheet_normal(&face.surface,p)) > 0. { 1. } else { -1. }},
         _ => return Err(KernelError::failed(format!("the fillet of {names} runs out onto `{}` ({}), which cuts nothing off yet",face.name,
             face.surface.kind()))),
     })
 }
+
+/// The unit normal `S_u × S_v` of the sheet `s` at the foot of `p`: the side `Cut::Sheet` reads.
+fn sheet_normal(s: &Surface,p: V) -> V { let (_,su,sv) = s.d1(s.inverse(p)); unit(cross(su,sv)) }
 
 /// **The plane past a face no closed form bounds** (#1154 item 1), where a convex run ends on it at
 /// `p`: square to the face's normal there, moved off the run (`leaving` the way into it) until the
@@ -3355,7 +3362,8 @@ fn ball_section(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],f: usi
 
 /// What cuts a run off where it ends (#218's 7): a plane through `o`, the run kept on the side
 /// `keep` points to; or the solid a curved face's surface bounds (a cylinder, a cone or a sphere),
-/// the run kept within it (`inside`) or outside it.
+/// the run kept within it (`inside`) or outside it; or a sheet no closed form bounds, the run kept
+/// on the side `keep` (a sign) of its normal `S_u × S_v` (`build::kept_by_sheet`).
 #[derive(Clone,Debug)]
 pub enum Cut {
     Plane { o: V,keep: V },
@@ -3364,6 +3372,7 @@ pub enum Cut {
     /// ball over the vertex, through `o`, the run kept on the side `keep` points to within `reach`
     /// of it — the next piece takes on from there (#218's 7).
     Section { o: V,keep: V,reach: f64 },
+    Sheet { surface: Surface,keep: f64 },
 }
 
 impl Cut {
@@ -3374,7 +3383,8 @@ impl Cut {
     /// (held to 128).
     pub(crate) fn beyond(&self,o: V,along: V,r: f64) -> f64 {
         let n = match self { Cut::Plane {keep,..} | Cut::Section {keep,..} => *keep,
-            Cut::Solid {surface,..} => unit(surface.gradient(o)) };
+            Cut::Solid {surface,..} => unit(surface.gradient(o)),
+            Cut::Sheet {surface,..} => sheet_normal(surface,o) };
         4.*r/dot(along,n).abs().max(1./32.)
     }
 
@@ -3382,7 +3392,7 @@ impl Cut {
     fn surface(&self) -> Surface {
         match self {
             Cut::Plane {o,keep} | Cut::Section {o,keep,..} => Surface::Plane(Frame::about(*o,*keep)),
-            Cut::Solid {surface,..} => surface.clone(),
+            Cut::Solid {surface,..} | Cut::Sheet {surface,..} => surface.clone(),
         }
     }
 
@@ -3392,6 +3402,7 @@ impl Cut {
         match self {
             Cut::Plane {o,keep} | Cut::Section {o,keep,..} => dot(sub(x,*o),*keep),
             Cut::Solid {surface,inside} => if *inside { -surface.implicit(x) } else { surface.implicit(x) },
+            Cut::Sheet {surface,keep} => keep*super::build::sheet_side(surface,x),
         }
     }
 
@@ -3401,6 +3412,7 @@ impl Cut {
             (Cut::Plane {o,keep},Cut::Plane {o: p,keep: k}) => dot(*keep,*k) >= 1.-1e-9 && dot(sub(*p,*o),*keep).abs() <= tol,
             (Cut::Solid {surface,inside},Cut::Solid {surface: s,inside: i}) => inside == i && super::ssi::same(surface,s,tol),
             (Cut::Section {o,keep,..},Cut::Section {o: p,keep: k,..}) => dot(*keep,*k) >= 1.-1e-9 && distance(*o,*p) <= tol,
+            (Cut::Sheet {surface,keep},Cut::Sheet {surface: s,keep: k}) => keep == k && super::ssi::same(surface,s,tol),
             _ => false,
         }
     }
@@ -3605,6 +3617,7 @@ fn trimmed(mut piece: Brep,trims: &[Trim]) -> Result<Brep,KernelError> {
             Cut::Plane {o,keep} => super::build::kept(&piece,*o,*keep,0.),
             Cut::Solid {surface,inside} => super::build::kept_by_solid(&piece,surface,*inside,0.),
             Cut::Section {o,keep,reach} => super::build::cut_before(&piece,*o,*keep,*reach,0.),
+            Cut::Sheet {surface,keep} => super::build::kept_by_sheet(&piece,surface,*keep,0.),
         }.map_err(|m| m.saying(|m| format!("a fillet's run cannot be cut off where it ends: {m}")))?;
     }
     Ok(piece)

@@ -23,6 +23,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- A concave round that ends on a face no closed form bounds (a spline
+  extrusion, a sheet) is cut off by that face's own surface: the piece
+  split by the sheet's exact net laid past it, the cells on the run's
+  side kept (`Cut::Sheet`). It was refused ("cuts nothing off yet").
+  A smooth crease cut off at an end builds the faces there on their
+  sheets run on past their edges, as `roll` does: on the face's own
+  net, the crease carried on past the edge had no foot, and whether
+  #3DBenchy's well's bow round built depended on what was asked before.
+
 - A round whose contact runs off its face across a tangent seam beside
   the run rolls on the face beyond there: its centre on that face's
   offset, the canal broken where the contact crosses the seam, the

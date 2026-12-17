@@ -122,8 +122,8 @@ fn a_corner_of_three_rolled_runs_under_a_sheet_is_the_balls_triangle() {
 /// The same corner turned inside out: the box under the sheet cut from a block round it, a cavity
 /// whose three edges at the corner are concave, and the corner filled by the ball's triangle, the
 /// same piece as the box's. The runs along the sheet, cut off at the corner, meet it in their
-/// sections; the upright run, ending on the sheet, is a concave run ending on a face no closed form
-/// bounds, still refused (#1154 item 1).
+/// sections; and the upright run, a concave run ending on a face no closed form bounds, cut off by
+/// the sheet itself (#1161 item 3), meets it in its section too.
 #[test]
 fn a_concave_corner_of_three_rolled_runs_over_a_sheet_is_the_balls_triangle() {
     let net = sheet();
@@ -141,7 +141,7 @@ fn a_concave_corner_of_three_rolled_runs_over_a_sheet_is_the_balls_triangle() {
     assert!((area(&corner.piece,patch)-R*R*excess).abs() < 1e-9*R*R*excess);
     let mut all = corner.piece.clone();
     let mut sum = volume(&corner.piece);
-    for at in [[0.,15.,top(0.,15.)],[20.,0.,top(20.,0.)]] {
+    for at in [[0.,15.,top(0.,15.)],[20.,0.,top(20.,0.)],[0.,0.,10.]] {
         let run = cad_kernel::roll(&b,at,R,tol).unwrap();
         assert!(run.concave);
         let cut = corner.trimmed(&run).unwrap();
@@ -152,8 +152,6 @@ fn a_concave_corner_of_three_rolled_runs_over_a_sheet_is_the_balls_triangle() {
     let filled = combined(&b,&all,Op::Union,0.).unwrap();
     filled.check(1e-7).unwrap();
     assert!((volume(&filled)-volume(&b)-sum).abs() < 1e-9*sum);
-    let why = cad_kernel::roll(&b,[0.,0.,10.],R,tol).err().unwrap();
-    assert!(why.to_string().contains("cuts nothing off yet"),"{why}");
     // the same corner as the box's: the cell less the ball, inside out
     let convex = cad_kernel::corner_at(&inner,[0.,0.,top(0.,0.)],R,tolerance(inner.size())).unwrap();
     assert!((volume(&corner.piece)-volume(&convex.piece)).abs() < 1e-9*volume(&convex.piece));
