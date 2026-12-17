@@ -1,13 +1,20 @@
 //! Exterior-only selection by bounds on the signed crossing count.
-//! See CoverageBounds.lean and PoseFill.lean. A pending box contributes
-//! at most one optional jump only after proving a multiplicity bound.
-//! Otherwise no count can propagate through it.
+//! CoverageBounds.lean, PoseFill.lean and FoldPair.lean. A pending box
+//! can carry a single optional jump or a zero-sum fold pair only with
+//! the corresponding proof. Otherwise counts cannot pass through it.
 use super::*;
 
 #[path = "pose_fill.rs"]
 mod pose_fill;
 
+#[path = "fold_pair.rs"]
+mod fold_pair;
+
+#[derive(Clone)]
 struct Band {
+    // A certified fold has net zero. Its intermediate contribution
+    // is either zero or the sign of the first of its two crossings.
+    excursion: isize,
     time: f64,
     depth: Span,
     step: Option<[isize; 2]>,
@@ -182,6 +189,7 @@ impl Equations<'_, '_, '_> {
             .and_then(|s| iv(depth).meet(iv(s)).bounds())
             .unwrap_or(depth);
         bands.push(Band {
+            excursion: 0,
             time: iv(x[2]).mid(),
             depth,
             step: Some(step),
@@ -199,6 +207,31 @@ fn scan(bands: Vec<Band>) -> Option<Vec<RegionVisit>> {
     scan_with(bands, |_, _| false)
 }
 
+// A proof can change which slab first needs an interior witness.
+// Preserve the original proposals when the fold proof alone fails.
+// Both passes share one cache of ranges and one placement budget.
+fn scan_folds(
+    bands: Vec<Band>,
+    mut filled: impl FnMut(Span, f64) -> bool,
+) -> Option<Vec<RegionVisit>> {
+    if bands.iter().any(|b| b.excursion != 0) {
+        if let Some(out) = scan(bands.clone()) {
+            return Some(out);
+        }
+        let mut unclassified = bands.clone();
+        for b in &mut unclassified {
+            if b.excursion != 0 {
+                b.excursion = 0;
+                b.step = None;
+            }
+        }
+        if let Some(out) = scan_with(unclassified, &mut filled) {
+            return Some(out);
+        }
+    }
+    scan_with(bands, filled)
+}
+
 fn scan_with(
     mut bands: Vec<Band>,
     mut filled: impl FnMut(Span, f64) -> bool,
@@ -209,6 +242,10 @@ fn scan_with(
     let mut past = [0isize; 2];
     let mut future = [0isize; 2];
     let mut live = [0isize; 2];
+    // A net-zero pair with first jump w has prefix range hull(0,w)
+    // and suffix range hull(0,-w) = hull(0,w) - w. The two scans
+    // cannot use the same intermediate bound for an excursion.
+    let mut excursions = 0isize;
     let mut first_unknown = f64::INFINITY;
     let mut last_unknown = f64::NEG_INFINITY;
     for b in &bands {
@@ -233,8 +270,9 @@ fn scan_with(
             let [l, h] = ends[j].step.unwrap_or_default();
             past[0] += l;
             past[1] += h;
-            live[0] -= l.min(0);
-            live[1] -= h.max(0);
+            excursions -= ends[j].excursion;
+            live[0] -= l.min(ends[j].excursion);
+            live[1] -= h.max(ends[j].excursion);
             j += 1;
         }
         while i < bands.len() && bands[i].depth[0] == start {
@@ -242,8 +280,9 @@ fn scan_with(
             let [l, h] = bands[i].step.unwrap_or_default();
             future[0] -= l;
             future[1] -= h;
-            live[0] += l.min(0);
-            live[1] += h.max(0);
+            excursions += bands[i].excursion;
+            live[0] += l.min(bands[i].excursion);
+            live[1] += h.max(bands[i].excursion);
             i += 1;
         }
         // No finite sum includes an unknown multiplicity. Discard
@@ -258,7 +297,10 @@ fn scan_with(
             };
         let [low, high] = combine(
             [past[0] + live[0], past[1] + live[1]],
-            [-future[1] - live[1], -future[0] - live[0]],
+            [
+                -future[1] - live[1] + excursions,
+                -future[0] - live[0] + excursions,
+            ],
         );
         if low > high || high < 0 {
             return None;
@@ -330,13 +372,10 @@ impl RegionCover<'_, '_, '_> {
         };
         let mut bands = Vec::new();
         let mut remaining = 512;
-        for cell in report.unresolved {
+        for (id, &cell) in report.unresolved.iter().enumerate() {
             let sys = equations(cell);
             let old = bands.len();
             if sys.possible_bands(&mut bands, &mut remaining).is_none() {
-                if pose_limit == 0 {
-                    return None;
-                }
                 // Discard partial charges. Cover the entire original
                 // fragment including any branches still on the stack.
                 bands.truncate(old);
@@ -346,10 +385,33 @@ impl RegionCover<'_, '_, '_> {
                     let m = Pose::from(self.index.path.motion_jet(iv(x[2]).0?)?);
                     dot3(line.dir, m.point(p.at)).bounds()
                 })?;
+                let fold = if matches!(cell.generator, Edge(_)) {
+                    let mut others: Vec<_> = report
+                        .roots
+                        .iter()
+                        .filter(|r| r.unique.generator == cell.generator)
+                        .map(|r| r.within)
+                        .collect();
+                    others.extend(
+                        report
+                            .unresolved
+                            .iter()
+                            .enumerate()
+                            .filter(|(j, c)| *j != id && c.generator == cell.generator)
+                            .map(|(_, c)| c.args),
+                    );
+                    sys.fold_pair(&others)
+                } else {
+                    None
+                };
+                if pose_limit == 0 && fold.is_none() {
+                    return None;
+                }
                 bands.push(Band {
+                    excursion: fold.map_or(0, sign),
                     depth,
                     time: iv(x[2]).mid(),
-                    step: None,
+                    step: fold.map(|_| [0, 0]),
                     root: None,
                 });
             }
@@ -361,7 +423,7 @@ impl RegionCover<'_, '_, '_> {
             return scan(bands);
         }
         let mut witness = pose_fill::Witness::new(pose_limit);
-        scan_with(bands, |slab, time| {
+        scan_folds(bands, |slab, time| {
             witness.covers(self.index, &line, &poses, slab, time)
         })
     }
@@ -384,6 +446,7 @@ mod tests {
             hit: None,
         });
         Band {
+            excursion: 0,
             time: 0.,
             depth,
             step: Some(step),
@@ -412,6 +475,7 @@ mod tests {
     fn unbounded_multiplicity_blocks_both_directions_even_between_witnesses() {
         let visits = || {
             let unknown = |a, b| Band {
+                excursion: 0,
                 time: 0.,
                 depth: [a, b],
                 step: None,
@@ -433,6 +497,60 @@ mod tests {
         let out = scan_with(visits(), |[a, b], _| 0. < a && b < 6.).unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!((out[0].before, out[1].after), (0, 0));
+    }
+
+    #[test]
+    fn a_fold_can_open_a_hole_in_the_last_layer() {
+        let pair = |first| Band {
+            excursion: first,
+            step: Some([0, 0]),
+            time: 0.5,
+            depth: [1., 2.],
+            root: None,
+        };
+        let entry = || band(0, [1, 1], [0.; 2]);
+        let exit = || band(1, [-1, -1], [3.; 2]);
+        // Outside the fold there is one layer in both directions.
+        // Inside, its first jump can expose a gap from either view.
+        assert!(scan(vec![entry(), pair(-1), exit()]).is_none());
+        assert!(scan(vec![pair(1)]).is_none());
+        assert_eq!(scan(vec![entry(), pair(1), exit()]).unwrap().len(), 2);
+        assert!(scan(vec![entry(), pair(-1), pair(1), exit()]).is_none());
+        let mut second = entry();
+        second.depth = [0.5; 2];
+        let mut last = exit();
+        last.depth = [3.5; 2];
+        assert_eq!(
+            scan(vec![entry(), second, pair(-1), exit(), last])
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn fold_recovery_preserves_the_original_witness_schedule() {
+        let visits = || {
+            let mut fold = band(1, [0, 0], [1., 2.]);
+            fold.excursion = 1;
+            fold.root = None;
+            vec![
+                band(0, [1, 1], [0.; 2]),
+                fold,
+                band(2, [-1, 0], [3., 4.]),
+                band(3, [0, 1], [3., 4.]),
+                band(4, [-1, -1], [5.; 2]),
+            ]
+        };
+        // One placement proposed at the first uncertain slab covers
+        // both. Starting at the second slab would lose that witness.
+        assert!(scan(visits()).is_none());
+        let mut first = None;
+        let out = scan_folds(visits(), |[a, _], _| *first.get_or_insert(a) == 1.).unwrap();
+        assert_eq!(out.len(), 2);
+        // If the first proposal fails, the fold still allows us to
+        // reach the second slab and try another placement there.
+        assert_eq!(scan_folds(visits(), |[a, _], _| a == 3.).unwrap().len(), 2);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 96.09% of the original 0.1 mm charts and 20.44% of the original 1 mm charts by area. Support isolation is the main open obligation there. Whole-model coverage and native Benchy construction are open.
+**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 96.35% of the original 0.1 mm charts and 23.05% of the original 1 mm charts by area. Most of the remaining area has uncertain individual crossings or counts. Whole-model coverage and native Benchy construction are open.
 
 ## What counts as done
 
@@ -24,7 +24,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs), [regular recovery](SupportRecovery.lean), [families across origin tiles](SupportFamily.lean) and [smooth edge knots](SmoothKnot.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean), [zero-weight support](ActiveSupport.lean), [contact orientation](ContactOrientation.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
-| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs), [regular exchanges](DepthExchange.lean), [cap transitions](CapTransition.lean) and [moving vertices](VertexTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
+| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs), [regular fold pairs](FoldPair.lean), [regular exchanges](DepthExchange.lean), [cap transitions](CapTransition.lean) and [moving vertices](VertexTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [signed coverage bounds](CoverageBounds.lean), [posed interior intervals](PoseFill.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean), [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) and [periodic shell graph](../src/swept/degree/isolation/shells.rs) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | [Native periodic construction](SectionIsolation.md#native-geometry-from-closed-cycles), [error reductions](NativeSweep.lean), [vertex links](../src/swept/degree/links.rs) and kernel checks | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
@@ -1356,3 +1356,110 @@ Large regions still require too much repeated work. The timers in
 these concurrent diagnostics exclude point regressions, construction
 and native validation. Complete coverage, closed native Benchy
 geometry, error bounds and the 120 s gate remain open.
+
+## C, E and F · Opposite crossings at a regular edge fold
+
+[FoldPair.lean](FoldPair.lean) classifies a whole interval of the
+swept source edge at each origin. Write X and Y for the projected
+line residuals, u for edge parameter, t for time. With Yₜ bounded
+away from zero, a strict interval Newton inclusion in time brackets
+a unique t = T(u) solving Y = 0 across the interval. Let h denote X
+restricted to that graph and s = T′ = −Yᵤ/Yₜ. For a scalar F write
+Q(F) = Fᵤᵤ + 2s Fᵤₜ + s² Fₜₜ. Then
+
+    h′  = Xᵤ + s Xₜ
+    h″  = Q(X) − (Xₜ / Yₜ) Q(Y)
+    det ∂(X,Y)/∂(u,t) = Yₜ h′
+
+Normalize the scan sign so h″ is strictly positive. Prove that h
+is positive at both ends and h′ goes from negative to positive.
+At the unique minimum the sign of h determines the result.
+Positive gives no crossing, zero a single tangent, and negative
+two crossings with opposite determinant signs. Strictly monotone
+depth along the graph orders the pair and gives a regular
+transverse coordinate. The `classify` theorem combines these
+statements assuming the indicated mean value, intermediate value
+and monotonicity conditions. The derivative reductions and strict
+Newton bracket are separate lemmas. Valid source and motion jets
+and interval arithmetic remain assumptions.
+
+[The edge test](../src/swept/degree/isolation/fold_pair.rs) uses
+the existing projected Hessians. It can grow across time bins but
+must remain within the time range and a smooth edge interval. It
+checks both projection row orders, the one-sided flows of both
+incident faces, and separation from all other unresolved fragments
+and all known root enclosures on the same generator. An implicit
+edge, a twin cancellation, a curve break, an endpoint, a possible
+extra root, or a failed derivative enclosure can defeat the proof.
+Every enlargement is for the proof only. The original parameter
+fragment still bounds all its actual preimages.
+
+### Effect on selection
+
+In the [exterior scan](../src/swept/degree/isolation/bounds.rs)
+the whole group contributes zero before and after the fold band.
+For first jump w the signed contribution on a prefix of the band
+lies between 0 and w. The suffix contribution lies between 0 and
+−w. The implementation subtracts the sum of active first jumps
+from the prefix interval to get the suffix interval. Without this
+correction a reverse scan could wrongly bury an exit followed by
+an entry in the last material layer. The scan can accept a buried
+fold without deciding which side of its critical level every
+origin lies on. It leaves a possibly exposed pair unresolved unless
+an independent material witness covers it. No geometric seam or
+artificial face is introduced at a change of view.
+
+
+### Regression checks and limits
+
+Run the disc and hollow prism examples with the same axial velocity
+and opposite transverse velocities. A unit rim has a tangent at its
+projected crest. Inside the crest the two depths are known from the
+circle equation. Outside it there is no root. The Rust fixtures check
+both ray directions, including a nonunit ray, opposite crossing
+signs on an inner and outer rim, and deferral on a possible exposed
+fold. A second fixture checks that an exit followed by an entry in
+the last layer cannot be discarded.
+
+Skipping the first interior witness can change the placements proposed
+for a later overlap. An earlier trial lost five proofs at 70° that way.
+The selector first tries the signed bounds alone. If they fail and
+there is a fold, it preserves the previous placement order by first
+treating each fold as an unknown band. The final pass can use the fold
+bounds and every already witnessed interval. Both attempts together
+use the same placement budget.
+
+The aligned 257-face source at yaw 70°, 80°, 90° and 110° was checked
+against revision `dffa932f2` on unchanged partitions. Each previously
+bounded leaf kept its exposed visit count. The original and normalized
+midpoint runs each gained 22 leaves. At the two additional locations
+the original source gained 27 leaves, including the last 14 at 0.01 mm
+on the 110° chart. The following numbers count either a complete
+arrangement or a complete exterior proof. A hidden arrangement can
+remain unknown in the second case.
+
+| Width (mm) | Midpoint area | Full charts | Other locations area | Full charts |
+|---:|---:|---:|---:|---:|
+| 0.001 | 100% | 12 / 12 | 100% | 24 / 24 |
+| 0.01 | 100% | 12 / 12 | 100% | 24 / 24 |
+| 0.1 | 96.35% | 8 / 12 | 93.68% | 17 / 24 |
+| 1 | 23.05% | 0 / 12 | 10.81% | 0 / 24 |
+
+The separate point search agreed at 939 regular and 336 exterior
+centers for each midpoint source and 2,003 regular and 770 exterior
+centers at the additional locations. Both searches use the same
+kernel. No claim about unseen components follows from the point tests.
+
+The first failed exterior proof, measured in a separate diagnostic
+build, can involve different generators from the first open support.
+At 1 mm the first failures on midpoint charts divide into 36.98
+percentage points with optional visits, 26.56 with uncertain counts
+at an isolated mandatory crossing, 8.59 with overlapping depth bands,
+3.91 with unknown multiplicity and 0.91 with no failed slab recorded.
+This classification tests multiplicity first, then an active fold,
+an optional visit, overlap, and finally the count. Each percentage
+uses the full area of the probed charts as denominator. A failed
+test is a missing proof, not evidence that the branch is exposed.
+The instrumented and ordinary runs agreed on all non-timing columns
+at 0.1 and 1 mm. These concurrent local searches exclude native
+construction and validation. The general Benchy sweep remains open.

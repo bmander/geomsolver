@@ -58,6 +58,21 @@ struct Frame<'s, 'e, 'a> {
     scan: usize,
 }
 
+impl Equations<'_, '_, '_> {
+    // Same two unnormalized projection rows and order as read().
+    pub(in crate::swept::degree::isolation) fn projection_hessians(
+        &self,
+        args: Box3,
+    ) -> Option<[Matrix; 2]> {
+        let frame = Frame {
+            sys: Equations { ..*self },
+            scan: (self.line.k + 1) % 3,
+        };
+        let [a, b, _] = frame.hessians(args)?;
+        Some([a, b].map(|h| h.map(|r| scale3(r, self.line.dir[self.line.k]))))
+    }
+}
+
 impl Frame<'_, '_, '_> {
     fn three(&self) -> bool {
         self.sys.cell.on_sheet || matches!(self.sys.cell.generator, Face(_))
