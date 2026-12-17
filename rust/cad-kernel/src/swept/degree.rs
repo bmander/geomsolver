@@ -35,6 +35,8 @@ mod network;
 pub use network::{EndUse, Network, Wire};
 #[path = "degree/solve.rs"]
 mod solve;
+#[path = "degree/theta.rs"]
+mod theta;
 #[path = "degree/trim.rs"]
 mod trim;
 pub use chart::{Patch, Sample, Seam, SeamKind};
@@ -71,6 +73,7 @@ pub struct Envelope<'a> {
     twins: Vec<Option<usize>>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
+    theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
     has_poles: bool,
     source_uncertainty: f64,
     tol: f64,
@@ -164,6 +167,7 @@ impl<'a> Envelope<'a> {
             edges,
             index: index::Index::default(),
             poses: Vec::new(),
+            theta_source: Default::default(),
             has_poles: tool
                 .edge_ids()
                 .any(|id| matches!(tool.edge(id).curve, EdgeCurve::Degenerate)),
@@ -193,6 +197,7 @@ impl<'a> Envelope<'a> {
             return Err(KernelError::failed("invalid source uncertainty"));
         }
         self.source_uncertainty = limit;
+        self.theta_source.take();
         Ok(self)
     }
 

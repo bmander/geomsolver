@@ -250,6 +250,9 @@ impl Envelope<'_> {
         seam: Seam,
         width: f64,
     ) -> Result<Option<Seam>, KernelError> {
+        if self.locally_buried(&seam) {
+            return Ok(None);
+        }
         let Seam {
             sides,
             point,

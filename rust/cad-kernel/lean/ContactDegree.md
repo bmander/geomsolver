@@ -6,6 +6,9 @@ interval. The primary result is a procedural solid. It supports line sections,
 membership away from the boundary, point and tangent evaluation on regular
 patches, and local continuation of several kinds of seams.
 
+See [Local burial and the limits of contact counting](ContactTheta.md) for
+the orientation convention, prior work and hypotheses of the local tests.
+
 ## Local geometry
 
 Write the carried point as X = R(t) S(u,v) + c(t), with body velocity
