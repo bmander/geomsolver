@@ -947,3 +947,21 @@ the search keeps wherever it stands within a thousandth of the point's size of t
 walk's end and its pcurve's end read the same point the same (benchy's face #27487, its corner
 crumpled back within 9.5e-5 of its corner vertex: the vertex read on the corner as one edge's end
 and on the crumple as the next's start, a loop broken in parameters where the file's is whole).
+
+## A foot from a hint is not held at a knot where the sheet stands still
+
+**Gate:** `net_inverse::a_foot_from_a_hint_is_not_held_where_the_sheet_stands_still`.
+
+**A foot from a hint is not held at a knot where the sheet stands still** (`geom::net_newton`,
+`nearer_beside`; #1161): where Gauss–Newton comes to rest with the gap square to no rate of the
+sheet — at a knot where a rate jumps (a joint of continuity none) or comes to nothing (a row of
+poles given twice: a run-on started from the last row again) the one-sided step stands still
+though the sheet comes nearer across the knot — a step a ten-millionth of the domain along either
+parameter that brings the sheet nearer by more than the coordinates' rounding is taken, and the
+method goes on from there; where none does it is a foot (or the domain's edge with the point beyond
+it), as before. Held at the knot, benchy's well wall, run on past its bow row from that row again,
+gave a point 0.024 off the wall the knot as its foot; the meeting of the wall with the gunwale's top
+pulled a point between two of its traced points onto that foot 0.02 along itself, the curve fitted
+through it folded back on itself there, and the round at the bow, applied, met that edge with its
+faces ordered back to front.
+

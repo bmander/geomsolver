@@ -130,3 +130,35 @@ fn a_points_foot_near_a_hint_does_not_depend_on_what_was_asked_before() {
         assert!(off <= 1e-12, "{when}: the point read {off:e} off, at {uv:?}");
     }
 }
+
+/// **A foot from a hint is not held at a knot where the sheet's rate stops** (`geom::net_newton`;
+/// #1161). A sheet run on past its last row from that row again — its next pole the row itself,
+/// as benchy's well wall was, straight on along its tangent — stands still in `u` along the knot:
+/// its rate there is nothing on the run-on's side. Newton's method from a hint on the run-on,
+/// for a point whose foot lies just short of the knot, walked down to the knot and stood there,
+/// where the gap is square to no rate the run-on has, and gave it as the foot 0.01 off the true one:
+/// a meeting's point pulled onto that foot slid along the meeting, and the curve fitted through
+/// it folded back on itself. It goes on across the knot to the foot.
+#[test]
+fn a_foot_from_a_hint_is_not_held_where_the_sheet_stands_still() {
+    // `x` runs to 3 at the knot, then on from the row repeated
+    let row = |x: f64| vec![[x, 0., 0.], [x, 1., 0.]];
+    let rows = [0., 1., 2., 3., 3., 3.5, 4.].map(row).to_vec();
+    let k = 0.977861293688;
+    let knots = vec![0., 0., 0., 0., k, k, k, 2., 2., 2., 2.];
+    let n = Arc::new(Net::of(3, 1, knots, vec![0., 0., 1., 1.], rows, None));
+    n.check().unwrap();
+    let s = Surface::BSpline(Frame::WORLD, n.clone());
+    // the run-on's rate at the knot is nothing, the span's before it some 3
+    let (_, before, _) = n.d1(k - 1e-9, 0.5);
+    let (_, after, _) = n.d1(k, 0.5);
+    assert!(norm(before) > 2.9 && norm(after) < 1e-6, "rates {} and {}", norm(before), norm(after));
+    // (from along the run-on, and from a hair past the knot, where Newton's method comes to rest)
+    let hints = [(2.99, 1.5), (2.97, 1.9), (2.999, 1.2), (2.99, k + 1e-12), (2.9, k + 1e-12), (2.99, k + 1e-9)];
+    for (x, hint) in hints {
+        let p = [x, 0.4, 0.02];
+        let uv = s.foot_from(p, [hint, 0.6]).expect("a foot");
+        let foot = n.point(uv[0], uv[1]);
+        assert!(distance(foot, [x, 0.4, 0.]) <= 1e-9, "the foot of {p:?} from u = {hint} read at {uv:?}, {foot:?}");
+    }
+}

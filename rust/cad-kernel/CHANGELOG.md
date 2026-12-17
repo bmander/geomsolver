@@ -23,6 +23,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- A point's foot on a spline sheet found from a hint is no longer held
+  at a knot where the sheet stands still: a run-on started from the last
+  row of poles again has no rate there, and Newton's method came to rest
+  on the knot short of the foot. It now steps across to the side where
+  the sheet comes nearer and goes on. On #3DBenchy's well wall the knot
+  was given as a foot 0.024 off, and the wall's meeting with the
+  gunwale's top was fitted through it folded back on itself.
+
 - A smooth crease's contact changes face where the fitted contact
   crosses the seam, read again on the canal's own contact: read on the
   exact ball's, the contact on #3DBenchy's well wall ran 7e-7 on past

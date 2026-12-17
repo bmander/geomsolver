@@ -593,8 +593,16 @@ fn net_newton(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
         }
         let moved = (next[0]-uv[0]).abs().max((next[1]-uv[1]).abs());
         uv = next;
-        // still: at a foot, or at the domain's edge with the point beyond it (the nearest the domain has)
-        if moved <= 1e-14*size { return Some(uv) }
+        // still: at a foot, or at the domain's edge with the point beyond it (the nearest the domain
+        // has) — or at a knot where the sheet's rate in a parameter jumps or comes to nothing (a
+        // joint of continuity none, a row of poles given twice), the gap not square to the sheet
+        // there: the one-sided step stands still though the sheet comes nearer across the knot, and
+        // goes on from the side that does (benchy's well, a wall run on past its last row from that
+        // row again: a point 0.024 off the wall given the joint as its foot, a meeting's point
+        // pulled along to it, and the curve fitted through it folded back on itself)
+        if moved <= 1e-14*size {
+            match nearer_beside(n,p,uv) { Some(w) => uv = w,None => return Some(uv) }
+        }
         // settled along the edge: the free parameter's gap square to the surface, and the descent
         // still pushing the held one out. Where it no longer does, the edge is let go and the next
         // step is a joint one: the free parameter settled first can leave the held one pulled
@@ -612,6 +620,26 @@ fn net_newton(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
     None
 }
 
+
+/// **A short step off `uv` along one parameter that brings the sheet nearer `p`** (a ten-millionth
+/// of the domain's width, within it): where Gauss–Newton stood still short of a foot. None where
+/// every such step leads off by more than the coordinates' rounding — at a foot, or at the domain's
+/// edge with the point beyond it.
+fn nearer_beside(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> {
+    let d = n.domain();
+    let gap = |w: Uv| crate::util::space::distance(n.point(w[0],w[1]),p);
+    let mut best = (gap(uv)-1e-12*(1.+dot(p,p).sqrt()),None);
+    for k in 0..2 {
+        for s in [-1.,1.] {
+            let mut w = uv;
+            w[k] = (uv[k]+s*1e-7*(d[k][1]-d[k][0])).clamp(d[k][0],d[k][1]);
+            if w[k] == uv[k] { continue }
+            let g = gap(w);
+            if g < best.0 { best = (g,Some(w)) }
+        }
+    }
+    best.1
+}
 
 /// The parameters of a B-spline sheet's point nearest `p`: Gauss–Newton from the last foot this
 /// thread found on it where `p` is near the sheet there (within a thousandth of the sheet's size —
