@@ -609,6 +609,16 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         };
         let mut prev = (starts[0][k],at_u(0.));
         for (i,&u) in switches[k].iter().enumerate() {
+            // where the fitted contact crosses the seam: the ball's own crossing read again on the
+            // contact the canal touches the face along, which its fit leaves a hair off (7e-7 on
+            // #3DBenchy's well, the contact on the wall running on past the seam that much, a sliver
+            // the Boolean refused)
+            let on = |u: f64| past(&seams[k][i],net.point(at_u(u),[v0,v1][k]));
+            let reach = 1e-4;
+            let u = match (on(u-reach),on(u+reach)) {
+                (a,z) if a*z < 0. => crate::util::roots::bracketed_root(|x| Some(on(x)),u-reach,a,u+reach,z,1e-15),
+                _ => u,
+            };
             let x = net.point(at_u(u),[v0,v1][k]);
             let change = &changes[k][i];
             let v = copied[&change.vertex];

@@ -23,6 +23,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- A smooth crease's contact changes face where the fitted contact
+  crosses the seam, read again on the canal's own contact: read on the
+  exact ball's, the contact on #3DBenchy's well wall ran 7e-7 on past
+  the seam, a sliver the Boolean adding the round refused.
+
 - A concave round that ends on a face no closed form bounds (a spline
   extrusion, a sheet) is cut off by that face's own surface: the piece
   split by the sheet's exact net laid past it, the cells on the run's
