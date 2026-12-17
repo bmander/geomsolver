@@ -382,23 +382,36 @@ spine held at its domain's end for more than ten minutes — is built.
 
 ## A run turning at a crease of under five degrees goes on as one, mitred where it turns
 
-**Gate:** `shallow_ends::a_rim_turning_at_a_shallow_crease_is_one_run`.
+**Gate:** `shallow_ends::a_rim_turning_at_a_shallow_crease_is_one_run`,
+`shallow_ends::a_curved_rim_ending_at_a_shallow_crease_is_rounded`,
+`shallow_ends::a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does`.
 
 **Where a run ends at a vertex where one of its faces is broken by a crease turning less than
 `TURNED` (5°), and the edge between the other face and the face beyond the crease goes on from
 there, `roll` rolls that edge too** (#1154 item 3, `turning`), and so on along every such crease.
-A face going on tangent (a seam, cut off in the ball's section there) is no crease. Each run is cut
-off where the next face meets it, so the pieces overlap past the crease, and their union is the
-round turning there. Its canal is mitred: each stretch is its own ball's, continuous across the
-crease, and the two meet where the ball touches all three faces, which for planes lies in the plane
-bisecting the crease. The spine and the contacts are the runs' own, cut where the ball touches the
-next run's face and joined there. The edges are both runs', and the trims are the outer ends'.
+A face going on tangent (a seam, cut off in the ball's section there) is no crease. Its canal is
+mitred: each stretch is its own ball's, continuous across the crease, and the two meet where the
+ball touches all three faces. **Each run is cut off at the mitre** (`mitre_at`, #1159): the plane
+through the crease and the centre of the ball touching the three, which for planes is the plane
+bisecting the crease, where the two balls' tubes meet. The two pieces share their section there and
+are glued in it, or united where it parts. The crease lies in the plane, so each run's strip on the
+wall ends where the body's wall does: a plane through the centre a hair off the crease (the canals'
+own mitre where the wall curves) ends the strip a hair past it, where the wall and the face beyond
+meet nearly flat and the Boolean reads them as one. Each run was once cut off by the next run's
+face instead, as a run ending there is: that crosses the run lengthwise along the whole stretch
+over which the wall bends off, so a crease turning away from the ball (concave along a convex run)
+left a wedge of the corner between the two pieces, and a box bent 3° the reflex way had 11.05 taken
+off where the round takes 12.88. The spine and the contacts are the runs' own, cut where the ball
+touches the next run's face and joined there. The edges are both runs', and the trims are the
+outer ends'.
 
-The gate rounds a box whose front is broken 3° (and 4.5°) along a vertical line, its top rim rolled
-by one call at one edge. Both edges are in the run. The spine is everywhere `r` under the top and
-`r` from the nearer wall. The volume taken off is the closed form of two prisms of the corner's
-section `S = (1 − π/4) r²` mitred: `2 L S − 2 tan(θ/2) S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the
-section's middle's depth from the wall, to 1e-9 of the box.
+The gate rounds a box whose front is broken 3° and 4.5° along a vertical line, both ways, its top
+rim rolled by one call at one edge. Both edges are in the run. The spine is everywhere `r` under the
+top and `r` from the nearer wall (bent the reflex way, the farther). The volume taken off is the
+closed form of two prisms of the corner's section `S = (1 − π/4) r²` mitred: `2 L S − 2 tan(θ/2)
+S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the section's middle's depth from the wall, `θ` signed, to
+1e-9 of the box. The other two gates round a slab whose front is a spline, bowed and straight, its
+wall bent 3° either way.
 
 ## A corner where three rolled runs meet is the ball touching all three, its runs cut off at its sections
 

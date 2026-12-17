@@ -492,32 +492,9 @@ fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
     let mut seen: std::collections::BTreeSet<usize> = runs[0].0.chain.iter().copied().collect();
     let next_at = |run: &(Rolled,[Vec<usize>;2]),v: u32,seen: &std::collections::BTreeSet<usize>| -> Option<V> {
         let (rolled,sides) = run;
-        let p = b.vertices()[v as usize].p;
-        let at_v: Vec<usize> = (0..b.edges().len()).filter(|&e| b.edges()[e].v.iter().any(|w| w.index() == v as usize)
-            && !rolled.chain.contains(&e)).collect();
-        let faces_of = |e: usize| -> Vec<usize> { let mut f: Vec<usize> = m.uses[e].iter().map(|u| u.0).collect(); f.dedup(); f };
-        let normal = |f: usize| unit(b.faces()[f].outward_gradient(p));
-        // the face beyond a crease of side `k` (its edge with a face of that side at `v`, turning
-        // less than `TURNED`), and the edge on from there between it and the other side
-        for k in 0..2 {
-            for &e in &at_v {
-                let fs = faces_of(e);
-                let [x,y] = fs[..] else { continue };
-                let (g,wall) = if sides[k].contains(&x) && !sides[1-k].contains(&y) && !sides[k].contains(&y) { (y,x) }
-                    else if sides[k].contains(&y) && !sides[1-k].contains(&x) && !sides[k].contains(&x) { (x,y) } else { continue };
-                let turn = dot(normal(g),normal(wall)).clamp(-1.,1.).acos();
-                if !(turn < TURNED && turn > 1e-9) { continue }
-                let on = at_v.iter().copied().find(|&f| f != e && !seen.contains(&f) && {
-                    let gs = faces_of(f);
-                    gs.len() == 2 && gs.contains(&g) && gs.iter().any(|h| sides[1-k].contains(h))
-                });
-                if let Some(f) = on {
-                    let ed = &b.edges()[f];
-                    return Some(ed.point(0.5*(ed.t[0]+ed.t[1]),b.vertices()))
-                }
-            }
-        }
-        None
+        let f = turns_at(b,&m.uses,sides,&rolled.chain,v).into_iter().map(|t| t.on).find(|on| !seen.contains(on))?;
+        let ed = &b.edges()[f];
+        Some(ed.point(0.5*(ed.t[0]+ed.t[1]),b.vertices()))
     };
     // on from each end of the runs found so far, until no crease turns the run on
     let mut ends: Vec<(usize,u32,bool)> = runs[0].0.trims.iter().enumerate().map(|(j,t)| (0,t.vertex,j == 0)).collect();
@@ -538,15 +515,102 @@ fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
     joined_runs(&runs,&order.into_iter().collect::<Vec<_>>(),r,b)
 }
 
+/// **Where a run turns at a crease, at its end `v`** (`turning`): side `k`'s face broken there by
+/// the edge `crease`, turning less than `TURNED`, into the face `g`, and the edge `on` at `v`
+/// (none of the run's `chain`) between `g` and a face of the other side, along which the run goes
+/// on.
+#[derive(Clone,Copy)]
+struct Turn { k: usize,g: usize,crease: usize,on: usize }
+
+/// Each way the run between `sides` along `chain` turns at its end `v` (`Turn`).
+fn turns_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides: &[Vec<usize>;2],chain: &[usize],v: u32) -> Vec<Turn> {
+    let p = b.vertices()[v as usize].p;
+    let at_v: Vec<usize> = (0..b.edges().len()).filter(|&e| b.edges()[e].v.iter().any(|w| w.index() == v as usize)
+        && !chain.contains(&e)).collect();
+    let faces_of = |e: usize| -> Vec<usize> { let mut f: Vec<usize> = uses[e].iter().map(|u| u.0).collect(); f.dedup(); f };
+    let normal = |f: usize| unit(b.faces()[f].outward_gradient(p));
+    let mut out = Vec::new();
+    for k in 0..2 {
+        for &e in &at_v {
+            let fs = faces_of(e);
+            let [x,y] = fs[..] else { continue };
+            let (g,wall) = if sides[k].contains(&x) && !sides[1-k].contains(&y) && !sides[k].contains(&y) { (y,x) }
+                else if sides[k].contains(&y) && !sides[1-k].contains(&x) && !sides[k].contains(&x) { (x,y) } else { continue };
+            let turn = dot(normal(g),normal(wall)).clamp(-1.,1.).acos();
+            if !(turn < TURNED && turn > 1e-9) { continue }
+            out.extend(at_v.iter().copied().filter(|&f| f != e && {
+                let gs = faces_of(f);
+                gs.len() == 2 && gs.contains(&g) && gs.iter().any(|h| sides[1-k].contains(h))
+            }).map(|on| Turn {k,g,crease:e,on}));
+        }
+    }
+    out
+}
+
+/// **The mitre where a run turns at a shallow crease** (`turning`): at its end `v`, where side
+/// `k`'s face is broken by a crease into the face `g` and the run goes on (`turns_at`), the plane
+/// through the crease and the centre of the ball touching both sides and `g` (`ball_among`, from
+/// the ball's centre `c` over the vertex), kept on this run's side. Two balls' tubes meet where a
+/// point stands as far from both spines, and where the wall and `g` are planes that centre stands
+/// as far from both, so this is the plane bisecting the crease, where the two canals meet; and the
+/// crease lies in it, so each run's strip on the wall ends on the crease, where the body's wall
+/// does. (A plane through the centre missing the crease by a hair — the canals' own mitre, where
+/// the wall curves — would end the strip a hair past it, where the wall and `g` meet nearly flat
+/// and the Boolean reads them as one.) Cut off by `g` itself, as a run ending there is, a run
+/// whose wall turns away from the ball (a concave crease along a convex run) is cut lengthwise, `g`
+/// crossing it along the whole stretch where the wall bends off, and the two runs' pieces leave a
+/// wedge of the corner between them. None where the run does not turn at `v`; refused where no
+/// ball touches the three.
+#[allow(clippy::too_many_arguments)]
+fn mitre_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_faces: &[Vec<usize>;2],chain: &[usize],v: u32,surfaces: &[Surface;2],
+    sides: [f64;2],c: V,r: f64,names: &str) -> Result<Option<(usize,Cut)>,KernelError> {
+    let Some(Turn {k,g,crease,..}) = turns_at(b,uses,sides_faces,chain,v).first().copied() else { return Ok(None) };
+    let p = b.vertices()[v as usize].p;
+    // the run's way leaving the vertex, along its edge
+    let Some(e) = chain.iter().map(|&e| &b.edges()[e]).find(|e| e.v.contains(&VertexId(v))) else { return Ok(None) };
+    let EdgeCurve::Curve(curve) = &e.curve else { return Ok(None) };
+    let leaving = if e.v[0] == VertexId(v) { unit(curve.tangent(e.t[0])) } else { scale(unit(curve.tangent(e.t[1])),-1.) };
+    // `g` on the side of it the ball stands on: its wall's, the two facing one way
+    let beyond = &b.faces()[g].surface;
+    let side_g = if dot(beyond.gradient(p),surfaces[k].gradient(p)) < 0. { -sides[k] } else { sides[k] };
+    // (each sheet run on along its tangents where the ball touches it past its edge, as a run is
+    // rolled on, `run_on_past`: the touches of the ball over the vertex, and a radius either way
+    // along the run, read on it)
+    let on = |s: &Surface,side: f64| {
+        let touches: Vec<V> = [-r,0.,r].iter().map(|&w| { let q = add(c,scale(leaving,w)); sub(q,scale(foot_toward(s,side,q).1,r)) }).collect();
+        run_on_past(s,&touches).unwrap_or_else(|| s.clone())
+    };
+    let three = [on(&surfaces[k],sides[k]),on(&surfaces[1-k],sides[1-k]),on(beyond,side_g)];
+    let x = ball_among([&three[0],&three[1],&three[2]],[sides[k],sides[1-k],side_g],c,r).ok_or_else(|| KernelError::failed(
+        format!("the ball of {names} turning at a shallow crease into `{}`: no ball touches the three",b.faces()[g].name)))?;
+    // the crease's way at the vertex, along its edge, and the plane through it and the ball's
+    // centre, kept on the side this run goes away from the crease on (square to the ways to its
+    // touches there)
+    let ed = &b.edges()[crease];
+    let EdgeCurve::Curve(along) = &ed.curve else { return Ok(None) };
+    let d = along.tangent(if ed.v[0] == VertexId(v) { ed.t[0] } else { ed.t[1] });
+    let way = unit(cross(foot_toward(&three[0],sides[k],x).1,foot_toward(&three[1],sides[1-k],x).1));
+    let Some(n) = crate::util::space::normalised(cross(d,sub(x,p))) else { return Ok(None) };
+    let keep = if (dot(n,way) > 0.) == (dot(way,leaving) > 0.) { n } else { scale(n,-1.) };
+    Ok(Some((g,Cut::Plane {o:p,keep})))
+}
+
 /// **Runs turning at creases, as one** (`turning`): the pieces united, the spines and contacts cut
 /// where the ball touches the faces of both runs at each crease and joined there, the runs' edges
 /// and their outer ends' trims.
 fn joined_runs(runs: &[(Rolled,[Vec<usize>;2])],order: &[usize],r: f64,b: &Brep) -> Result<Rolled,KernelError> {
     let first = &runs[order[0]].0;
     let mut piece = first.piece.clone();
+    // (each run cut off at the mitre the next one starts at, `mitre_at`: two pieces sharing their
+    // section there, glued in it — their canals one within their fits — or, where the faces' lines
+    // in it part, united)
     for &i in &order[1..] {
-        piece = super::boolean::combined(&piece,&runs[i].0.piece,super::boolean::Op::Union,0.)
-            .map_err(|e| e.saying(|m| format!("a run turning at a shallow crease: its pieces could not be joined: {m}")))?;
+        let next = &runs[i].0.piece;
+        piece = match super::boolean::glued(&piece,next,join_bar(piece.size().max(next.size()),0.)) {
+            Some(glued) => { let mut ed = glued.edit(); ed.measure_tolerances(); ed.finish() }
+            None => super::boolean::combined(&piece,next,super::boolean::Op::Union,0.)
+                .map_err(|e| e.saying(|m| format!("a run turning at a shallow crease: its pieces could not be joined: {m}")))?,
+        };
     }
     // each run's contacts in the first run's order of its sides (by the side they share)
     let side_of = |i: usize,f: &[usize]| (0..2).find(|&k| runs[i].1[k].iter().any(|g| f.contains(g)));
@@ -757,7 +821,7 @@ pub fn roll_varying_creased(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,creases: &[
         let section = |k: usize,f: usize,leaving: V| -> Result<Cut,KernelError> {
             ball_section(b,&m.uses,&m.sides_faces[k],f,v,ball(t)?,k,leaving,tol,&names)
         };
-        let (trim,faces) = end_at(b,&m.by,&m.sides_faces,&m.chain,v,normals,tol,&names,r_most,m.concave,&section)?;
+        let (trim,faces) = end_at(b,&m.by,&m.sides_faces,&m.chain,v,normals,tol,&names,r_most,m.concave,&section,None)?;
         stops.push(Stop {trim,t,faces});
     }
     let trims: Vec<Trim> = stops.iter().map(|s| s.trim.clone()).collect();
@@ -928,7 +992,10 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whol
         let section = |k: usize,f: usize,leaving: V| -> Result<Cut,KernelError> {
             ball_section(b,&uses,&sides_faces[k],f,v,(c,[toward(0,c),toward(1,c)],r),k,leaving,tol,&names())
         };
-        let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,concave,&section)?;
+        // (where the run turns at a shallow crease and goes on, `turning`'s, it is cut off at the
+        // mitre there, the next run's piece taking on from it)
+        let mitre = if whole { mitre_at(b,&uses,&sides_faces,&chain,v,&surfaces,sides,c,r,&names())? } else { None };
+        let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,concave,&section,mitre)?;
         trims.push((trim,faces,c));
     }
     // how far past each end the ball rolls before its section is cut off whole, past the nearest
@@ -2691,7 +2758,7 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
             seam_aligned(b,&uses,&sides_faces[k],f,v,legs_at(e,keep)[k],tol,&names)?;
             Ok(Cut::Section {o:e,keep,reach})
         };
-        let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names,legs[0].max(legs[1]),concave,&section)?;
+        let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names,legs[0].max(legs[1]),concave,&section,None)?;
         ends.push(Stop {trim,t:edge.inverse(q),faces});
     }
     let winding = [0,1].map(|k| ends.is_empty() && winds(&strips[k],&loop_pts));
@@ -2880,10 +2947,12 @@ fn coaxial(surfaces: &[Surface;2],tol: f64) -> Option<(V,V)> {
 /// sphere's solid, kept on the side the run lies on; for any other face, where the run is not
 /// `concave`, the plane past it, `past_face`) — or, where it goes on smoothly from face `k`
 /// (`m[k]` the way from face `k` toward the region there), what `section(k, face, leaving)` cuts
-/// it at — or the run is refused, naming why.
+/// it at; the face `mitre` names, where the run turns at a shallow crease into it, the mitre's
+/// cut (`mitre_at`) — or the run is refused, naming why.
 #[allow(clippy::too_many_arguments)]
 fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize],v: u32,m: [V;2],tol: f64,
-    names: &str,size: f64,concave: bool,section: &dyn Fn(usize,usize,V) -> Result<Cut,KernelError>) -> Result<(Trim,Vec<usize>),KernelError> {
+    names: &str,size: f64,concave: bool,section: &dyn Fn(usize,usize,V) -> Result<Cut,KernelError>,mitre: Option<(usize,Cut)>)
+    -> Result<(Trim,Vec<usize>),KernelError> {
     let names = || names.to_string();
     let p = b.vertices()[v as usize].p;
     let sides: Vec<usize> = sides_faces.iter().flatten().copied().collect();
@@ -2914,7 +2983,7 @@ fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize
             if !cuts.iter().any(|c| c.same(&cut,tol)) { cuts.push(cut); }
             continue;
         }
-        let cut = cut_by(b,f,p,leaving,concave,size,tol,&names())?;
+        let cut = match &mitre { Some((g,cut)) if *g == f => cut.clone(),_ => cut_by(b,f,p,leaving,concave,size,tol,&names())? };
         if !cuts.iter().any(|k| k.same(&cut,tol)) { cuts.push(cut); }
     }
     // **an end of several faces** (#994, `beyond_end`): past an end face shorter than the section,
@@ -3740,6 +3809,43 @@ fn crossing(u: &dyn Fn(f64) -> f64,target: f64,period: f64,from: f64,span: f64) 
     None
 }
 
+/// A surface's foot of `c`, and the way from there toward the ball (`side` the side of the
+/// surface's gradient the ball stands on).
+fn foot_toward(s: &Surface,side: f64,c: V) -> (V,V) {
+    let q = s.point(foot_settled(s,c));
+    (q,scale(unit(s.gradient(q)),side))
+}
+
+/// **The ball of radius `r` touching three surfaces**, each on its `sides` (the side of its
+/// gradient the ball stands on): its centre, found by Newton's method from `start` — each step the
+/// point `r` off the three tangent planes at the feet of the last — settled where a step is
+/// rounding, or where the steps go on wandering but stand `r` off all three to rounding (two of
+/// the surfaces nearly one, their crease shallow: the centre slides along it, ill-conditioned,
+/// standing as near the three anywhere it goes). None where those planes meet in no point, or the
+/// steps never settle.
+fn ball_among(surfaces: [&Surface;3],sides: [f64;3],start: V,r: f64) -> Option<V> {
+    // the point a distance `r` along each `n[i]` from `q[i]`: three planes met
+    let met = |n: [V;3],q: [V;3]| -> Option<V> {
+        let det = dot(n[0],cross(n[1],n[2]));
+        if !(det.abs() > 1e-12) { return None }
+        let b: [f64;3] = std::array::from_fn(|i| dot(n[i],q[i])+r);
+        Some(scale(add(add(scale(cross(n[1],n[2]),b[0]),scale(cross(n[2],n[0]),b[1])),scale(cross(n[0],n[1]),b[2])),1./det))
+    };
+    let feet = |c: V| -> [(V,V);3] { std::array::from_fn(|i| foot_toward(surfaces[i],sides[i],c)) };
+    // how far the ball at `c` stands from touching the three, at most
+    let off = |c: V| feet(c).iter().map(|&(q,_)| (distance(q,c)-r).abs()).fold(0.,f64::max);
+    let at = feet(start);
+    let mut c = met(at.map(|f| f.1),[start;3])?;
+    for _ in 0..64 {
+        let f = feet(c);
+        let next = met(f.map(|f| f.1),f.map(|f| f.0))?;
+        let step = distance(next,c);
+        c = next;
+        if step <= 1e-15*(1.+norm(c)+r) { return Some(c) }
+    }
+    (off(c) <= 1e-12*(1.+norm(c)+r)).then_some(c)
+}
+
 /// **A spherical corner** (rung 3): where three planar faces meet at `vertex` and a fillet of
 /// radius `r` rounds all three of its edges, the ball touching all three faces sits at `centre`,
 /// and the corner's piece is the corner's cell less the ball (`corner_among` over the three
@@ -3788,31 +3894,11 @@ pub fn corner_at(b: &Brep,at: V,r: f64,tol: f64) -> Result<Corner,KernelError> {
         edge_faces.push((e,pair));
     }
     if faces.len() != 3 { return Err(KernelError::failed(format!("a corner at {vertex:?} of {} faces, not three",faces.len()))) }
-    // each face's foot of `c`, and the way from it toward the ball
-    let foot = |i: usize,c: V| -> (V,V) {
-        let s = &faces[i].1;
-        let q = s.point(foot_settled(s,c));
-        (q,scale(unit(s.gradient(q)),faces[i].2))
-    };
-    // the point a distance `d[i]` along each `n[i]` from `q[i]`: three planes met
-    let met = |n: [V;3],q: [V;3],d: [f64;3]| -> Option<V> {
-        let det = dot(n[0],cross(n[1],n[2]));
-        if !(det.abs() > 1e-12) { return None }
-        let b: [f64;3] = std::array::from_fn(|i| dot(n[i],q[i])+d[i]);
-        Some(scale(add(add(scale(cross(n[1],n[2]),b[0]),scale(cross(n[2],n[0]),b[1])),scale(cross(n[0],n[1]),b[2])),1./det))
-    };
     let stuck = || KernelError::failed(format!("no ball of radius {r} touches the three faces at the corner {vertex:?}"));
-    let mut c = met(std::array::from_fn(|i| foot(i,vertex).1),[vertex;3],[r;3]).ok_or_else(stuck)?;
-    let mut settled = false;
-    for _ in 0..64 {
-        let feet: [(V,V);3] = std::array::from_fn(|i| foot(i,c));
-        let next = met(feet.map(|f| f.1),feet.map(|f| f.0),[r;3]).ok_or_else(stuck)?;
-        let step = distance(next,c);
-        c = next;
-        if step <= 1e-15*(1.+norm(c)+r) { settled = true; break }
-    }
-    if !settled { return Err(stuck()) }
-    let piece = corner_among(vertex,c,r,[&faces[0].1,&faces[1].1,&faces[2].1],tol)?;
+    let surfaces = [&faces[0].1,&faces[1].1,&faces[2].1];
+    let c = ball_among(surfaces,[faces[0].2,faces[1].2,faces[2].2],vertex,r).ok_or_else(stuck)?;
+    let foot = |i: usize,c: V| foot_toward(surfaces[i],faces[i].2,c);
+    let piece = corner_among(vertex,c,r,surfaces,tol)?;
     // each section (`corner_among`'s, between faces `(0, 1)`, `(1, 2)`, `(2, 0)`): the plane of the
     // ball's arc between the two touches, its normal away from the vertex, and the edge it crosses
     let touches: [V;3] = std::array::from_fn(|i| foot(i,c).0);

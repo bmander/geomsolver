@@ -44,10 +44,11 @@ fn taken(b: &cad_kernel::topo::Brep,at: V) -> f64 {
 /// **A rim ending where a wall goes on out of its line by a few degrees**: the ball rolls on past
 /// the vertex until its section is past the wall's plane — some twenty radii at three degrees —
 /// over the swept spline run on along its tangent, and takes off what the plane front's round
-/// does; and the plane wall's rim, ending on the spline, likewise.
+/// does; and the plane wall's rim, ending on the spline, likewise. At three degrees either way the
+/// rim turns at the crease (`turning`), cut off at its mitre, which holds the crease.
 #[test]
 fn a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does() {
-    for bend in [90.,10.,3.] {
+    for bend in [90.,10.,3.,-3.] {
         let (plane,spline) = (slab(bend,None),slab(bend,Some(0.)));
         let a = bend.to_radians();
         for at in [[L/2.,0.,5.],[L+L/2.*a.cos(),L/2.*a.sin(),5.]] {
@@ -60,13 +61,13 @@ fn a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does() {
 /// **A rim on a curved spline wall ending at a shallow crease** is rounded, the ball carried on
 /// past the vertex along the wall's tangent there: it takes off what the straight wall's round
 /// does and the corner's section, `(1 − π/4) r²`, along the length the bow adds to the rim — to
-/// the little the rim's turning moves the section's middle (Pappus).
+/// the little the rim's turning moves the section's middle (Pappus); the crease bent either way.
 #[test]
 fn a_curved_rim_ending_at_a_shallow_crease_is_rounded() {
     let corner = 1.-std::f64::consts::PI/4.;
     let curve = BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![[0.,0.,0.],[L/3.,-1.,0.],[2.*L/3.,0.,0.],[L,0.,0.]]).unwrap();
     let length: f64 = (0..4096).map(|k| cad_kernel::space::distance(curve.point(k as f64/4096.),curve.point((k+1) as f64/4096.))).sum();
-    for bend in [10.,3.] {
+    for bend in [10.,3.,-3.] {
         let (straight,bowed) = (taken(&slab(bend,Some(0.)),[L/2.,0.,5.]),taken(&slab(bend,Some(-1.)),[L/2.,0.,5.]));
         let added = bowed-straight;
         assert!((added-corner*(length-L)).abs() <= 1e-5,"bent {bend}°: {added} more taken off, the length adding {}",corner*(length-L));
@@ -125,11 +126,13 @@ fn a_spline_run_on_is_the_same_surface() {
 /// round is the two cylinders mitred at the plane bisecting the crease: the corner's section
 /// `S = (1 − π/4) r²` along each wall's length `L`, less what the mitre takes from the fibres
 /// standing in from the wall, `2 tan(θ/2) S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the section's
-/// middle's depth.
+/// middle's depth. Bent the other way (#1159), the crease reflex, the mitre adds what it took: each
+/// run was cut off by the other's wall, which crossed it lengthwise over the whole stretch the wall
+/// bends off by, and 11.05 was taken off where the round takes 12.88.
 #[test]
 fn a_rim_turning_at_a_shallow_crease_is_one_run() {
     let (l,w,h,r) = (30.,10.,5.,1.);
-    for bend in [3.,4.5] {
+    for bend in [3.,4.5,-3.,-4.5] {
         let th = f64::to_radians(bend);
         let (c,s) = (th.cos(),th.sin());
         let corners: [V;5] = [[-l,0.,0.],[0.,0.,0.],[l*c,l*s,0.],[l*c-w*s,l*s+w*c,0.],[-l,w,0.]];
@@ -139,12 +142,13 @@ fn a_rim_turning_at_a_shallow_crease_is_one_run() {
         let round = cad_kernel::fillet::roll(&b,[-l/2.,0.,h],r,tolerance(b.size())).unwrap();
         assert_eq!(round.chain.len(),2,"bent {bend}°: {:?}",round.chain);
         // the spine, joined where the ball touches both walls: everywhere `r` under the top and
-        // from the nearer wall, across the crease too
+        // from the nearer wall (bent away from the ball, the farther), across the crease too
         let [t0,t1] = round.spine.domain();
         for k in 0..=200 {
             let p = round.spine.point(t0+(t1-t0)*k as f64/200.);
             let walls = [p[1],-p[0]*s+p[1]*c];
-            assert!((p[2]-(h-r)).abs() <= 1e-9 && (walls[0].min(walls[1])-r).abs() <= 1e-9,"bent {bend}°: the spine at {p:?}");
+            let wall = if bend > 0. { walls[0].min(walls[1]) } else { walls[0].max(walls[1]) };
+            assert!((p[2]-(h-r)).abs() <= 1e-9 && (wall-r).abs() <= 1e-9,"bent {bend}°: the spine at {p:?}");
         }
         let rounded = combined(&b,&round.piece,Op::Cut,0.).unwrap();
         rounded.check(1e-7).unwrap();

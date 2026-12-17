@@ -23,6 +23,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- A round turning at a shallow crease (`roll` across a crease of under
+  five degrees) cuts each run off at the mitre, the plane through the
+  crease and the ball touching the three faces, and joins the two
+  pieces there. Each run was cut off by the next run's face, which
+  crossed it lengthwise: a crease bent away from the ball (concave
+  along a convex rim) left a wedge of the corner unrounded, and a box
+  bent 3° that way had 11.05 mm³ taken off where its round takes
+  12.88.
+
 - A round along a sheet that must roll on past the sheet's edge to be
   cut off rolls on the sheet run on along its tangents there, as far
   as the ball goes. Carried on by its own polynomials, a sheet whose

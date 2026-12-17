@@ -274,7 +274,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         let section = |_: usize,_: usize,_: V| -> Result<Cut,KernelError> {
             Err(KernelError::failed(format!("the fillet of {names} is cut off where a side goes on tangent, which is not built yet")))
         };
-        let (trim,_) = end_at(b,&m.by,&side_faces,&chain,ends[j],*ways,tol,names,r,concave,&section)?;
+        let (trim,_) = end_at(b,&m.by,&side_faces,&chain,ends[j],*ways,tol,names,r,concave,&section,None)?;
         let c = [c_start,c_end][j];
         let e = [toward(&o[0],l.faces[0],c),toward(&o[1],l.faces[1],c)];
         let along = unit(cross(e[0],e[1]));
