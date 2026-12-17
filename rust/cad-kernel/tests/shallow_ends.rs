@@ -1,7 +1,7 @@
 //! **A run ending at a shallow crease, and a spline swept along a line run on past its ends** (#1154
 //! item 3): a slab's front wall is a spline swept along `z`, and past its end a plane wall goes on
 //! out of its line by a few degrees; the top rims of both are rounded, each cut off where the other
-//! wall meets it, or, under five degrees, both by one call turning at the crease. Written with a
+//! wall meets it, or, under ten degrees, both by one call turning at the crease. Written with a
 //! straight spline, each round takes off what the same slab with a plane front takes; the swept
 //! spline runs on past its curve's ends along its tangents, as its signed distance always read it;
 //! and one run on so is the surface it was.
@@ -48,7 +48,7 @@ fn taken(b: &cad_kernel::topo::Brep,at: V) -> f64 {
 /// rim turns at the crease (`turning`), cut off at its mitre, which holds the crease.
 #[test]
 fn a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does() {
-    for bend in [90.,10.,3.,-3.] {
+    for bend in [90.,15.,3.,-3.] {
         let (plane,spline) = (slab(bend,None),slab(bend,Some(0.)));
         let a = bend.to_radians();
         for at in [[L/2.,0.,5.],[L+L/2.*a.cos(),L/2.*a.sin(),5.]] {
@@ -67,7 +67,7 @@ fn a_curved_rim_ending_at_a_shallow_crease_is_rounded() {
     let corner = 1.-std::f64::consts::PI/4.;
     let curve = BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![[0.,0.,0.],[L/3.,-1.,0.],[2.*L/3.,0.,0.],[L,0.,0.]]).unwrap();
     let length: f64 = (0..4096).map(|k| cad_kernel::space::distance(curve.point(k as f64/4096.),curve.point((k+1) as f64/4096.))).sum();
-    for bend in [10.,3.,-3.] {
+    for bend in [15.,3.,-3.] {
         let (straight,bowed) = (taken(&slab(bend,Some(0.)),[L/2.,0.,5.]),taken(&slab(bend,Some(-1.)),[L/2.,0.,5.]));
         let added = bowed-straight;
         assert!((added-corner*(length-L)).abs() <= 1e-5,"bent {bend}°: {added} more taken off, the length adding {}",corner*(length-L));
@@ -121,14 +121,29 @@ fn a_spline_run_on_is_the_same_surface() {
     assert!(!cad_kernel::ssi::same(&swept(bent.run_on(4.)),&swept(spline),1e-9));
 }
 
+/// What a round of radius `r` along a wall takes off at a crease turning it by `th` (radians, toward
+/// the body positive) under a plane face across, beyond the corner's section `S = (1 − π/4) r²`
+/// along each wall's length to the crease. Turned toward the body, the ball touching both walls
+/// and the face stands still while the run turns (`mitre_at`'s pivot): each run is cut off at its
+/// section through that centre, `r tan(θ/2)` short of the crease, and between the two the corner
+/// they leave, the kite of the walls and the sections `r` deep, `r³ tan(θ/2)`, less the ball's
+/// wedge of `θ` over its middle, `θ r³ / 3`. Turned away, the two cylinders are mitred at the
+/// plane bisecting the crease, the mitre adding what it takes from the fibres standing in from the
+/// wall, `−2 tan(θ/2) S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the section's middle's depth. The two
+/// agree to first order in `θ`: `−θ r³ (5/6 − π/4)`.
+fn turned(th: f64,r: f64) -> f64 {
+    let pi = std::f64::consts::PI;
+    let area = (1.-pi/4.)*r*r;
+    let t = (th/2.).tan();
+    if th > 0. { -2.*r*t*area+r*r*r*(t-th/3.) } else { -2.*t*area*r*(10.-3.*pi)/(3.*(4.-pi)) }
+}
+
 /// **A rim turning at a crease of a few degrees is one run** (#1154 item 3): a box whose front is
 /// broken 3° along a vertical line, its top rim rounded by one call. Both edges are rolled, and the
-/// round is the two cylinders mitred at the plane bisecting the crease: the corner's section
-/// `S = (1 − π/4) r²` along each wall's length `L`, less what the mitre takes from the fibres
-/// standing in from the wall, `2 tan(θ/2) S ȳ`, `ȳ = r (10 − 3π) / (3 (4 − π))` the section's
-/// middle's depth. Bent the other way (#1159), the crease reflex, the mitre adds what it took: each
-/// run was cut off by the other's wall, which crossed it lengthwise over the whole stretch the wall
-/// bends off by, and 11.05 was taken off where the round takes 12.88.
+/// round is the two cylinders joined where the ball pivots at the crease (`turned`). Bent the other
+/// way (#1159), the crease reflex, the two are mitred, which adds what it took: each run was cut
+/// off by the other's wall, which crossed it lengthwise over the whole stretch the wall bends off
+/// by, and 11.05 was taken off where the round takes 12.88.
 #[test]
 fn a_rim_turning_at_a_shallow_crease_is_one_run() {
     let (l,w,h,r) = (30.,10.,5.,1.);
@@ -152,24 +167,53 @@ fn a_rim_turning_at_a_shallow_crease_is_one_run() {
         }
         let rounded = combined(&b,&round.piece,Op::Cut,0.).unwrap();
         rounded.check(1e-7).unwrap();
-        let pi = std::f64::consts::PI;
-        let area = (1.-pi/4.)*r*r;
-        let depth = r*(10.-3.*pi)/(3.*(4.-pi));
-        let exact = 2.*l*area-2.*(th/2.).tan()*area*depth;
+        let area = (1.-std::f64::consts::PI/4.)*r*r;
+        let exact = 2.*l*area+turned(th,r);
         let taken = volume(&b)-volume(&rounded);
         assert!((taken-exact).abs() <= 1e-9*volume(&b),"bent {bend}°: {taken} taken off, the closed form {exact}");
     }
 }
 
+/// **A rim turning twice across a narrow face is one run** (#1159): a box whose front turns 4° onto
+/// a face 2 wide and 7.5° more onto a second wall — #3DBenchy's bow, whose rims turn from the wall
+/// onto a narrow face and on onto a net, by 2.6° to 7.6° — its top rim rounded by one call, the
+/// creases turned both ways. All three edges are in the run, and the round is the three prisms of
+/// the corner's section `S` along the front's three lengths, joined at each crease (`turned`).
+#[test]
+fn a_rim_turning_twice_across_a_narrow_face_is_one_run() {
+    let (l,narrow,w,h,r) = (30.,2.,10.,5.,1.);
+    for sign in [1.,-1.] {
+        let turns = [4f64.to_radians()*sign,7.5f64.to_radians()*sign];
+        let way = |a: f64| [a.cos(),a.sin(),0.];
+        let at = |p: V,a: f64,d: f64| { let u = way(a); [p[0]+d*u[0],p[1]+d*u[1],0.] };
+        let (a,b) = (turns[0],turns[0]+turns[1]);
+        let p1 = at([0.,0.,0.],a,narrow);
+        let p2 = at(p1,b,l);
+        let p3 = at(p2,b+std::f64::consts::FRAC_PI_2,w);
+        let corners: [V;6] = [[-l,0.,0.],[0.,0.,0.],p1,p2,p3,[-l,w,0.]];
+        let edges = (0..6).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%6]}).collect();
+        let mut body = prism(&Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![edges],names:vec![]},0.,h).unwrap();
+        body.rename_faces(|i,n| *n = format!("face {i}").into());
+        let round = cad_kernel::fillet::roll(&body,[-l/2.,0.,h],r,tolerance(body.size())).unwrap();
+        assert_eq!(round.chain.len(),3,"turned {sign}: {:?}",round.chain);
+        let rounded = combined(&body,&round.piece,Op::Cut,0.).unwrap();
+        rounded.check(1e-7).unwrap();
+        let area = (1.-std::f64::consts::PI/4.)*r*r;
+        let exact = (2.*l+narrow)*area+turns.iter().map(|&t| turned(t,r)).sum::<f64>();
+        let taken = volume(&body)-volume(&rounded);
+        assert!((taken-exact).abs() <= 1e-9*volume(&body),"turned {sign}: {taken} taken off, the closed form {exact}");
+    }
+}
+
 /// **The run that never returned** (#1154 item 3): a slab 20 long whose front is a spline bowing
-/// out and curling back in at its end, where a plane wall goes on out of its line by 10°. The ball
+/// out and curling back in at its end, where a plane wall goes on out of its line by 15°. The ball
 /// was rolled on past the end along the spline's spine, which held its point at the end of its
 /// domain, and never cleared the wall: the search ran past ten minutes. The spine now runs on along
 /// the wall's tangent, the run clears the wall within the spine it has, and the round is built.
 #[test]
 fn a_run_past_a_wall_curling_in_returns() {
     let s = BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![[0.,0.,0.],[20./3.,-1.,0.],[40./3.,0.,0.],[20.,0.,0.]]).unwrap();
-    let a = f64::to_radians(10.);
+    let a = f64::to_radians(15.);
     let e = [20.+10.*a.cos(),10.*a.sin(),0.];
     let edges = vec![ProfileEdge::Spline(Arc::new(s)),ProfileEdge::Line {a:[20.,0.,0.],b:e},
         ProfileEdge::Line {a:e,b:[e[0],8.,0.]},ProfileEdge::Line {a:[e[0],8.,0.],b:[0.,8.,0.]},

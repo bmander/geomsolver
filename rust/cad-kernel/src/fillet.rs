@@ -470,19 +470,23 @@ fn canal_piece(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,halves: bool) -> Opt
 pub fn roll(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> { turning(b,at,r,tol) }
 
 /// Faces turning less than this (radians) at a crease across a run's end are one wall to the ball:
-/// the run turns at the crease and goes on (`turning`).
-const TURNED: f64 = 5.*std::f64::consts::PI/180.;
+/// the run turns at the crease and goes on (`turning`). Ended there instead, the run would roll on
+/// past the vertex until its section cleared the face beyond, more than `cot 10° ≈ 5.7` of the
+/// section's reach, through whatever else meets there (#1159: the bow of #3DBenchy's gunwale, its
+/// rims turning by 2.6° to 7.6° from the wall onto a narrow face and on onto two nets).
+const TURNED: f64 = 10.*std::f64::consts::PI/180.;
 
 /// **A run that turns at a shallow crease goes on as one** (#1154 item 3): where a run ends at a
 /// vertex where one of its faces is broken by a crease turning less than `TURNED` — a wall going on
 /// out of its line by a few degrees — and the edge between the other face and the face beyond the
 /// crease goes on from there, that edge is rolled too, and so on along every such crease. Each run
-/// is cut off where the next face meets it (`end_at`), so the pieces overlap past each crease and
-/// their union is the round turning there: its canal mitred, continuous across the crease, each
-/// stretch its own ball's. The spine and the contacts are the runs' joined where the ball touches
-/// all three faces. Any other run is `roll_across`'s.
+/// is cut off where the next one starts (`mitre_at`), each stretch its own ball's: at the ball's
+/// sections where it pivots, the ball's corner between them, or at the mitre, and the pieces are
+/// joined there (`joined_runs`). The spine and the contacts are the runs' joined where the ball
+/// touches all three faces. Any other run is `roll_across`'s.
 fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
-    let first = roll_part(b,at,r,tol,&[],false,true)?;
+    let pivots = Pivots::default();
+    let first = roll_part(b,at,r,tol,&[],false,Some(&pivots))?;
     if first.trims.is_empty() { return Ok(first) }
     let m = meeting(b,at,tol)?;
     // each run: what it rolled and its two sides, by their faces
@@ -504,7 +508,7 @@ fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
         if runs[i].0.trims.iter().any(|t| t.vertex == v && t.cuts.iter().any(|c| matches!(c,Cut::Section {..}))) { continue }
         let Some(q) = next_at(&runs[i],v,&seen) else { continue };
         let n = meeting(b,q,tol)?;
-        let rolled = roll_part(b,q,r,tol,&[],false,true)?;
+        let rolled = roll_part(b,q,r,tol,&[],false,Some(&pivots))?;
         if rolled.chain.iter().any(|e| seen.contains(e)) { continue }
         seen.extend(rolled.chain.iter().copied());
         for t in &rolled.trims { if t.vertex != v { ends.push((runs.len(),t.vertex,front)); } }
@@ -512,7 +516,7 @@ fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
         if front { order.push_front(runs.len()-1) } else { order.push_back(runs.len()-1) }
     }
     if runs.len() == 1 { return Ok(runs.pop().expect("a run").0) }
-    joined_runs(&runs,&order.into_iter().collect::<Vec<_>>(),r,b)
+    joined_runs(&runs,&order.into_iter().collect::<Vec<_>>(),&pivots.into_inner(),r,b,tol)
 }
 
 /// **Where a run turns at a crease, at its end `v`** (`turning`): side `k`'s face broken there by
@@ -547,23 +551,35 @@ fn turns_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides: &[Vec<usize>;2],ch
     out
 }
 
-/// **The mitre where a run turns at a shallow crease** (`turning`): at its end `v`, where side
-/// `k`'s face is broken by a crease into the face `g` and the run goes on (`turns_at`), the plane
-/// through the crease and the centre of the ball touching both sides and `g` (`ball_among`, from
-/// the ball's centre `c` over the vertex), kept on this run's side. Two balls' tubes meet where a
-/// point stands as far from both spines, and where the wall and `g` are planes that centre stands
-/// as far from both, so this is the plane bisecting the crease, where the two canals meet; and the
-/// crease lies in it, so each run's strip on the wall ends on the crease, where the body's wall
-/// does. (A plane through the centre missing the crease by a hair — the canals' own mitre, where
-/// the wall curves — would end the strip a hair past it, where the wall and `g` meet nearly flat
-/// and the Boolean reads them as one.) Cut off by `g` itself, as a run ending there is, a run
-/// whose wall turns away from the ball (a concave crease along a convex run) is cut lengthwise, `g`
-/// crossing it along the whole stretch where the wall bends off, and the two runs' pieces leave a
-/// wedge of the corner between them. None where the run does not turn at `v`; refused where no
-/// ball touches the three.
+/// **Where a run turning at a convex crease pivots** (`mitre_at`): at the vertex `vertex`, the
+/// centre of the ball touching both walls and the face across, and their surfaces — this run's
+/// wall, the next one's and the face across, each sheet run on past its edge as far as the ball
+/// touches it — the corner the two runs' pieces are joined through (`corner_among`).
+struct Pivot { vertex: u32,centre: V,faces: [Surface;3] }
+
+/// The pivots `turning`'s runs are cut off at, as each is rolled.
+type Pivots = std::cell::RefCell<Vec<Pivot>>;
+
+/// **Where a run that turns at a shallow crease is cut off** (`turning`): at its end `v`, where
+/// side `k`'s face is broken by a crease into the face `g` and the run goes on (`turns_at`), the
+/// ball touching both sides and `g` (`ball_among`, from the ball's centre `c` over the vertex).
+/// Where the crease turns toward the ball (a wall going on into a convex run's body), that ball
+/// touches each wall on its own side of the crease: the ball rolling along this run stops there,
+/// the next run's starts there, and between the two it pivots, its centre still — the run is cut
+/// off at its own section through that centre (the plane of the ball's arc between its touches,
+/// square to its spine), returned with the `Pivot` the two pieces are joined through. No canal
+/// is carried past where its ball stands in the body: two canals carried on to cross would meet
+/// at the crease's few degrees, tangent to each other and to both walls at one point. Where the
+/// crease turns away from the ball (a reflex crease), the touches lie past it, on the walls carried
+/// on: the run is cut off at the plane through the crease and the centre, kept on this run's side,
+/// the canals' mitre where the wall and `g` are planes, each run's strip on its wall ending on the
+/// crease, where the body's wall does. (Cut off by `g` itself, as a run ending there is, it would
+/// be cut lengthwise, `g` crossing it along the whole stretch where the wall bends off, and the two
+/// runs' pieces leave a wedge of the corner between them.) None where the run does not turn at
+/// `v`; refused where no ball touches the three.
 #[allow(clippy::too_many_arguments)]
 fn mitre_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_faces: &[Vec<usize>;2],chain: &[usize],v: u32,surfaces: &[Surface;2],
-    sides: [f64;2],c: V,r: f64,names: &str) -> Result<Option<(usize,Cut)>,KernelError> {
+    sides: [f64;2],c: V,r: f64,names: &str) -> Result<Option<(usize,Cut,Option<Pivot>)>,KernelError> {
     let Some(Turn {k,g,crease,..}) = turns_at(b,uses,sides_faces,chain,v).first().copied() else { return Ok(None) };
     let p = b.vertices()[v as usize].p;
     // the run's way leaving the vertex, along its edge
@@ -580,37 +596,55 @@ fn mitre_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_faces: &[Vec<usize>
         let touches: Vec<V> = [-r,0.,r].iter().map(|&w| { let q = add(c,scale(leaving,w)); sub(q,scale(foot_toward(s,side,q).1,r)) }).collect();
         run_on_past(s,&touches).unwrap_or_else(|| s.clone())
     };
-    let three = [on(&surfaces[k],sides[k]),on(&surfaces[1-k],sides[1-k]),on(beyond,side_g)];
-    let x = ball_among([&three[0],&three[1],&three[2]],[sides[k],sides[1-k],side_g],c,r).ok_or_else(|| KernelError::failed(
+    let three = [on(&surfaces[k],sides[k]),on(beyond,side_g),on(&surfaces[1-k],sides[1-k])];
+    let x = ball_among([&three[0],&three[1],&three[2]],[sides[k],side_g,sides[1-k]],c,r).ok_or_else(|| KernelError::failed(
         format!("the ball of {names} turning at a shallow crease into `{}`: no ball touches the three",b.faces()[g].name)))?;
-    // the crease's way at the vertex, along its edge, and the plane through it and the ball's
-    // centre, kept on the side this run goes away from the crease on (square to the ways to its
-    // touches there)
+    // where it touches each, and each run's section through it: the plane of the ball's arc
+    // between its touches on its wall and across, facing along the run away from the crease
+    let [wall,next,across] = [(0,sides[k]),(1,side_g),(2,sides[1-k])].map(|(i,side)| foot_toward(&three[i],side,x).0);
+    let section = |t: V,way: f64| { let n = unit(cross(sub(across,x),sub(t,x))); if dot(n,leaving)*way < 0. { scale(n,-1.) } else { n } };
+    let (this,that) = (section(wall,1.),section(next,-1.));
+    if dot(sub(x,p),this) > 0. && dot(sub(x,p),that) > 0. {
+        return Ok(Some((g,Cut::Plane {o:x,keep:this},Some(Pivot {vertex:v,centre:x,faces:three}))))
+    }
+    // the plane through the centre and the crease's way at the vertex, along its edge
     let ed = &b.edges()[crease];
     let EdgeCurve::Curve(along) = &ed.curve else { return Ok(None) };
     let d = along.tangent(if ed.v[0] == VertexId(v) { ed.t[0] } else { ed.t[1] });
-    let way = unit(cross(foot_toward(&three[0],sides[k],x).1,foot_toward(&three[1],sides[1-k],x).1));
     let Some(n) = crate::util::space::normalised(cross(d,sub(x,p))) else { return Ok(None) };
-    let keep = if (dot(n,way) > 0.) == (dot(way,leaving) > 0.) { n } else { scale(n,-1.) };
-    Ok(Some((g,Cut::Plane {o:p,keep})))
+    Ok(Some((g,Cut::Plane {o:p,keep:if dot(n,this) > 0. { n } else { scale(n,-1.) }},None)))
 }
 
 /// **Runs turning at creases, as one** (`turning`): the pieces united, the spines and contacts cut
 /// where the ball touches the faces of both runs at each crease and joined there, the runs' edges
 /// and their outer ends' trims.
-fn joined_runs(runs: &[(Rolled,[Vec<usize>;2])],order: &[usize],r: f64,b: &Brep) -> Result<Rolled,KernelError> {
+fn joined_runs(runs: &[(Rolled,[Vec<usize>;2])],order: &[usize],pivots: &[Pivot],r: f64,b: &Brep,tol: f64)
+    -> Result<Rolled,KernelError> {
     let first = &runs[order[0]].0;
     let mut piece = first.piece.clone();
-    // (each run cut off at the mitre the next one starts at, `mitre_at`: two pieces sharing their
-    // section there, glued in it — their canals one within their fits — or, where the faces' lines
-    // in it part, united)
-    for &i in &order[1..] {
-        let next = &runs[i].0.piece;
-        piece = match super::boolean::glued(&piece,next,join_bar(piece.size().max(next.size()),0.)) {
+    // (each run cut off where the next one starts, `mitre_at`: at a pivot, each at its section
+    // through the ball's centre, the ball's corner between them — the corner of the two walls and
+    // the face across less the ball, `corner_among` — sharing a section with each; at a reflex
+    // crease, both at the plane through it; glued in what they share, their canals one within
+    // their fits, or, where they part more, united)
+    use super::boolean::{combined,glued,Op};
+    let joined = |piece: &Brep,next: &Brep| -> Result<Brep,KernelError> {
+        Ok(match glued(piece,next,join_bar(piece.size().max(next.size()),0.)) {
             Some(glued) => { let mut ed = glued.edit(); ed.measure_tolerances(); ed.finish() }
-            None => super::boolean::combined(&piece,next,super::boolean::Op::Union,0.)
+            None => combined(piece,next,Op::Union,0.)
                 .map_err(|e| e.saying(|m| format!("a run turning at a shallow crease: its pieces could not be joined: {m}")))?,
-        };
+        })
+    };
+    for w in order.windows(2) {
+        let (this,next) = (&runs[w[0]].0,&runs[w[1]].0);
+        let at = this.trims.iter().map(|t| t.vertex).find(|v| next.trims.iter().any(|t| t.vertex == *v));
+        if let Some(pivot) = at.and_then(|v| pivots.iter().find(|q| q.vertex == v)) {
+            let [a,g,c] = &pivot.faces;
+            let corner = corner_among(b.vertices()[pivot.vertex as usize].p,pivot.centre,r,[a,g,c],tol)
+                .map_err(|e| e.saying(|m| format!("a run turning at a shallow crease: the ball's corner where it pivots: {m}")))?;
+            piece = joined(&piece,&corner)?;
+        }
+        piece = joined(&piece,&next.piece)?;
     }
     // each run's contacts in the first run's order of its sides (by the side they share)
     let side_of = |i: usize,f: &[usize]| (0..2).find(|&k| runs[i].1[k].iter().any(|g| f.contains(g)));
@@ -706,7 +740,7 @@ fn joined_runs(runs: &[(Rolled,[Vec<usize>;2])],order: &[usize],r: f64,b: &Brep)
 /// `wedge` (each a point and a normal, the wedge what stands on every normal's side): the stretch
 /// of the run a piece beyond that seam's normal surface takes, cut away from this one (#422).
 pub(crate) fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Result<Rolled,KernelError> {
-    roll_part(b,at,r,tol,wedge,false,false)
+    roll_part(b,at,r,tol,wedge,false,None)
 }
 
 /// **What a standing ball rounds beside the run it stands over** (#962): where the ball between
@@ -716,7 +750,7 @@ pub(crate) fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Res
 /// to this run's edge at `vertex`, which the run's own region holds (its crease runs on to there).
 /// `Err` where the ball does not stand still, or its section there passes the vertex.
 pub(crate) fn roll_beside(b: &Brep,at: V,r: f64,tol: f64) -> Result<Brep,KernelError> {
-    Ok(roll_part(b,at,r,tol,&[],true,false)?.piece)
+    Ok(roll_part(b,at,r,tol,&[],true,None)?.piece)
 }
 
 /// **A ball whose radius varies along the edge** (brep-bench's `fillet/variable-radius-*`): the
@@ -898,14 +932,14 @@ pub fn joined(pieces: &[Brep],tol: f64) -> Result<Brep,KernelError> {
 pub(crate) fn join_bar(size: f64,tol: f64) -> f64 { (2e-7*size).max(8.*tol) }
 
 /// `roll_across`, or (`beside`) `roll_beside`'s part.
-fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whole: bool) -> Result<Rolled,KernelError> {
-    roll_part_on(b,at,r,tol,wedge,beside,whole,None)
+fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turns: Option<&Pivots>) -> Result<Rolled,KernelError> {
+    roll_part_on(b,at,r,tol,wedge,beside,turns,None)
 }
 
 /// `roll_part`, the faces' surfaces the ball rolls on `sheets` where given: the sides' own, each
 /// sheet run on past its edges as far as the ball rolls past the run's ends (`run_on_past`).
 #[allow(clippy::too_many_arguments)]
-fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whole: bool,sheets: Option<[Surface;2]>)
+fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turns: Option<&Pivots>,sheets: Option<[Surface;2]>)
     -> Result<Rolled,KernelError> {
     let mut m = meeting(b,at,tol)?;
     // (the faces' own surfaces, which the piece's contacts are given as meetings with)
@@ -941,12 +975,12 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whol
     }
     // **the ball rolled on across a seam** (#1065's item 2): where a contact crosses a seam it goes
     // on across in another section than the crease's vertex, the run is the whole smooth crease;
-    // one cut off by a face or closing round a loop (#1154 item 2) for `roll` alone (`whole`), and
+    // one cut off by a face or closing round a loop (#1154 item 2) for `roll` alone (`turns`), and
     // where `roll_on` refuses it, the run's own construction as before
     if wedge.is_empty() {
         if let Some(crease) = smooth::carried(b,&m,r,tol) {
             if !crease.whole() { return smooth::roll_on(b,&m,crease,r,tol) }
-            if whole {
+            if turns.is_some() {
                 if let Ok(rolled) = smooth::roll_on(b,&m,crease,r,tol) { return Ok(rolled) }
             }
         }
@@ -983,6 +1017,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whol
     // **where a run ends, what cuts it off there** (`end_at`), and the ball's centre over the
     // vertex, `r` from each face
     let mut trims: Vec<(Trim,Vec<usize>,V)> = Vec::new();
+    let mut pivots: Vec<Pivot> = Vec::new();
     for &v in &stops {
         let p = b.vertices()[v as usize].p;
         let m = [0,1].map(|k| scale(toward(k,p),-1.));
@@ -994,7 +1029,8 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whol
         };
         // (where the run turns at a shallow crease and goes on, `turning`'s, it is cut off at the
         // mitre there, the next run's piece taking on from it)
-        let mitre = if whole { mitre_at(b,&uses,&sides_faces,&chain,v,&surfaces,sides,c,r,&names())? } else { None };
+        let mitre = match turns { Some(_) => mitre_at(b,&uses,&sides_faces,&chain,v,&surfaces,sides,c,r,&names())?,None => None };
+        let mitre = mitre.map(|(g,cut,pivot)| { pivots.extend(pivot); (g,cut) });
         let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,concave,&section,mitre)?;
         trims.push((trim,faces,c));
     }
@@ -1018,9 +1054,12 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whol
         if on.iter().any(Option::is_some) {
             let [s0,s1] = on;
             let sheets = [s0.unwrap_or_else(|| surfaces[0].clone()),s1.unwrap_or_else(|| surfaces[1].clone())];
-            return roll_part_on(b,at,r,tol,wedge,beside,whole,Some(sheets))
+            return roll_part_on(b,at,r,tol,wedge,beside,turns,Some(sheets))
         }
     }
+    // (where the run pivots at its ends, said to `turning` once it is rolled on the sheets it rolls
+    // on)
+    if let Some(turns) = turns { turns.borrow_mut().extend(pivots); }
     let spine = match super::ssi::intersect(oa,ob,tol) {
         super::ssi::Ssi::Curves(cs) => cs,
         super::ssi::Ssi::Same => return Err(KernelError::failed(format!("{} lie on one surface",names()))),
@@ -1140,8 +1179,15 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whol
             e.past((0..=8).map(|k| add(c,scale(slerp(ends[0],ends[1],k as f64/8.),r))).chain([c,corner]),0.1*r)
         };
         let room = |lo: f64,hi: f64| lo >= floor && hi <= ceiling && spine.period().is_none_or(|p| hi-lo < p);
-        while !past(lo,&ends[0].trim) { lo -= step; if !room(lo,hi) { break } }
-        while !past(hi,&ends[1].trim) { hi += step; if !room(lo,hi) { break } }
+        // (and past the vertex, whose section the piece's strips run on to: a run cut off short of
+        // its vertex, where it pivots at a crease, `mitre_at`, is past its cut there already)
+        let short = |t: f64,j: usize| {
+            let v = b.vertices()[ends[j].trim.vertex as usize].p;
+            let ahead = dot(sub(v,spine.point(t)),spine.tangent(t));
+            if j == 0 { ahead <= 0. } else { ahead >= 0. }
+        };
+        while !past(lo,&ends[0].trim) || short(lo,0) { lo -= step; if !room(lo,hi) { break } }
+        while !past(hi,&ends[1].trim) || short(hi,1) { hi += step; if !room(lo,hi) { break } }
         if !room(lo,hi) {
             // (one face at both ends — a chord a rim's run starts and ends on — said once: the run
             // carried on round from both until they meet, no section cut off whole, is the whole

@@ -23,6 +23,18 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- A round turning at a shallow crease goes on as one run up to ten
+  degrees (it was five): #3DBenchy's gunwale turns at its bow by 2.6°
+  to 7.6°, and a run ended there rolled on past the vertex through the
+  faces beyond. Where the crease turns toward the ball, each run is cut
+  off at its own section through the ball touching both walls and the
+  face across, and the ball's corner between the two sections is glued
+  to both, as three runs' corner is: the two canals carried on to a
+  mitre met at the crease's few degrees, tangent to each other and to
+  both walls at one point, and could not be joined. A box bent 4.5°
+  toward the body has 4e-5 mm³ less taken off than the mitre took, the
+  ball's facet against the sharp crease `r θ² / 8` deep.
+
 - A round turning at a shallow crease (`roll` across a crease of under
   five degrees) cuts each run off at the mitre, the plane through the
   crease and the ball touching the three faces, and joins the two
