@@ -1279,3 +1279,121 @@ the opposite direction. Reject an entire rim for an open cycle,
 incompatible incidence or missing identity. These links are analytical
 boundary data. They do not certify the regions on the other side of
 the cap rims or realize native faces.
+
+## Classifying complete caps by time minima
+
+The normal-segment test above treats candidates on a moving wall.
+At a time limit there is an additional term of known sign. For a
+component represented by a smooth field F, take F < 0 inside and
+F = 0 on its complete boundary. At a prospective cap point P define
+
+    f(s) = F(M(s)⁻¹ P).
+
+A negative value at **any** time makes P interior. A boundary
+point of the regularized union has a witness with f = 0, by
+compactness. Each such witness minimizes its own field at zero.
+An interior minimum in time requires zero speed. At a time limit
+the inward derivative must instead be nonnegative. These conditions
+cover the possible generators for complete smooth components.
+
+### Supported fields and charts
+
+[The Rust search](../src/swept/degree/isolation/endcap.rs) currently
+accepts disjoint complete outer components, each represented by one
+full spherical face or one ring torus. It requires a valid closed
+source with the periodic wire and orientation conventions described
+above. Specific fields supply the geometry. The selection, graph
+and adjacency rules do not depend on a known sweep result.
+
+Use the actual source frame inverse by cofactors. In local
+coordinates x,y,z the two fields are x² + y² + z² − r² and
+(√(x² + y²) − R)² + z² − r² respectively. The ring requires R > r.
+A box containing the revolution axis cannot use a singular radial
+derivative bound. The time argument uses the inverse rigid motion
+and its first two derivatives over the requested interval.
+
+On the generating component divide the field derivative by 2r.
+In local coordinates the resulting covector is
+
+    (cos u cos v, sin u cos v, sin v).
+
+Pair it with the inverse motion velocity, reversing time at the end
+cap. This representation stays regular at both sphere poles, where
+the angular chart itself loses rank. The pole is one point on the
+surface. The chart encloses all latitudes up to the exact pole with
+outward padding. No event crossing at a pole is accepted. For rings
+the endpoints of the meridian parameter are opposite uses of the
+same edge spanning a full turn. Move that cut to −π/2 and enclose
+through 3π/2, so both equators are internal. This assumes the kernel
+full-turn convention on both angular coordinates. The wall check
+uses the same domain for competing preimages.
+
+### Proving both sides
+
+Parameterize time inward from an endpoint. Strictly negative initial
+derivative gives an interior visit arbitrarily soon. For nonnegative
+initial derivative and strictly positive second derivative on the
+entire span, Taylor gives f(h) > f(0) for every h > 0. A strict
+derivative sign over the whole span also suffices. For a competing
+component the search can also prove strict separation uniformly, or
+witness burial at one endpoint. An uncertified interior minimum
+remains open.
+
+At a sole zero the nonvanishing spatial gradient gives an outward
+direction. By continuity it gives a positive derivative along a short
+outward segment for all nearby times. On the remaining compact times
+the strictly positive minimum persists under small displacements.
+Apply this to every component to obtain exterior in every neighborhood.
+At a transverse exchange take the closure of the exposed side. This
+does not require the outward directions of the two endpoint surfaces
+to coincide.
+
+The full angular interval is split into columns. Each successful
+column covers its complete meridian by ordered intervals. A regular
+interval has one label. A transition requires a strictly signed
+meridian derivative and strict opposite signs on the two walls
+uniformly in u. One interval Newton enclosure contains the unique
+root on every fiber. For a competing endpoint the centered form
+uses both spatial partial derivatives to tighten the field range.
+A proposed meridian split must itself be regular. Failed columns
+retain their angular domain and first unresolved meridian witness.
+The work limit counts meridian classifications, including cut tests.
+
+### Sewing without matching samples
+
+[The shell graph](../src/swept/degree/isolation/shells.rs) requires
+one sorted list of separated contact bands per face. It checks the
+entire complement of the proposed bands for omitted speed zeros
+throughout time, using the same regular covector. Each band must
+carry one exposed wall over all u and time. This excludes wall
+self-intersections, partly hidden walls and shared wall areas in
+this first contract. The limit applies separately to each cap and
+wall, and once to the common exclusion search.
+
+Closed event graphs are indexed by their order on the meridian.
+All columns must agree, including across the angular cut. An exposed
+interval between two events is an annulus. On a sphere a pole closes
+a disk. On a ring the exposed interval can wrap through the
+meridian cut. Match a wall by the same face, time, compatible
+orientation and overlapping **monotone sign domains**. Two
+sign-equivalent scalar graphs with the same sign order on intersecting
+brackets must have the same root. Spatial overlap is insufficient.
+
+At a simple exchange, both complete cap classifiers see exactly the
+same visible two-generator locus. Require exactly one closed curve
+per such pair and reciprocal uses from different generators. The
+two uses oppose each other because the outward-normal cross products
+reverse. The local angular coordinates need not agree. Graph edges
+are whole circles in the topological sense, with no junction vertices.
+Connected components follow from the region incidence graph.
+`PeriodicBoundary::graph` returns an explicit error if these requirements
+are unmet. The result retains the cap, wall and exclusion evidence.
+
+[CapVisibility.lean](CapVisibility.lean) checks the endpoint
+inequalities, collar and seam implications, the minimum argument for
+generator coverage, overlapping sign charts, reciprocal identity and
+oriented tangent algebra. The field semantics, rigid motion, Taylor
+and continuity hypotheses, enclosure validity, and the topology of
+the supplied charts remain assumptions. This is a conditional
+analytical incidence result. A native B-rep requires further geometry,
+seam realization, tolerances and independent validation.

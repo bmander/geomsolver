@@ -28,13 +28,15 @@ mod index;
 #[path = "degree/isolation.rs"]
 mod isolation;
 pub use isolation::{
-    ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, CapArc, CapCycle,
-    CapCycleIssue, CapTransition, CapVertex, ContactWall, Crossing, DepthExchange, EventBox,
-    ExchangeLink, ParallelReport, PeriodicSplit, ProjectionTest, RegionCover, RegionNode,
-    RegionOrder, RegionVisit, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas, SectionIndex,
-    SectionReport, SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue, StripLink,
-    StripSeam, ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport, WallAssembly, WallGap,
-    WallIssue, WallJoinIssue, WallLink, WallRim, WallTile,
+    ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BoundaryIssue, BundleRoot,
+    CapArc, CapAtlas, CapColumn, CapCycle, CapCycleIssue, CapIssue, CapLabel, CapPart,
+    CapTransition, CapVertex, ClosedRegion, ContactWall, Crossing, CycleUse, DepthExchange,
+    EventBox, ExchangeLink, ParallelReport, PeriodicBoundary, PeriodicSplit, ProjectionTest,
+    RegionCover, RegionNode, RegionOrder, RegionVisit, RootBox, RunCut, RunEnd, SearchBox,
+    SectionAtlas, SectionIndex, SectionReport, SectionRow, SectionRun, SectionStrip,
+    SelectedRegion, SelectionIssue, ShellGraph, StripLink, StripSeam, ViewCheck, ViewIssue,
+    ViewLink, ViewRegion, ViewReport, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink,
+    WallRim, WallTile,
 };
 #[path = "degree/join.rs"]
 mod join;

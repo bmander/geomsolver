@@ -305,13 +305,24 @@ impl Envelope<'_> {
         height: f64,
         limit: usize,
     ) -> Result<ContactWall, KernelError> {
-        let index = self.index_with_cut(1, Some(0.))?;
+        let mut index = self.index_with_cut(1, Some(0.))?;
+        // Complete meridians can be enclosed at the poles or recut
+        // at a different periodic seam without removing material.
+        for (i, f) in self.tool.faces().iter().enumerate() {
+            if let Some(v) = endcap::full_meridian(f) {
+                for d in index.domains.get_mut(&Face(i)).into_iter().flatten() {
+                    d[1] = v;
+                }
+            }
+        }
         let Some(Some(rect)) = index.bands.get(face) else {
             return Err(KernelError::failed("expected a complete periodic face"));
         };
-        if !(rect.v[0] < band[0]
+        let recut = endcap::full_meridian(&self.tool.faces()[face]).is_some_and(|v| {
+            v[0].next_up().next_up() < band[0] && band[1] < v[1].next_down().next_down()
+        });
+        if !((recut || (rect.v[0] < band[0] && band[1] < rect.v[1]))
             && band[0] < band[1]
-            && band[1] < rect.v[1]
             && height.is_finite()
             && height > 0.)
         {

@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — Carry one complete family through the interval search, source trims, visibility, sewing and independent checks. Use the two translating balls below. Freeze the Benchy cases as integration tests. A new singularity handler earns priority when it closes an identified gap in this chain.
+**Current milestone** — Realize and validate the analytical shell graph of the two translating components at L = 3. Complete smooth implicit components now have a route through generator coverage, selection and cycle pairing under the restrictions below. The graph still needs native geometry and verification. Keep the Benchy cases as integration tests.
 
 ## What counts as done
 
@@ -25,8 +25,8 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs) and [regular recovery](SupportRecovery.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) and [cap transitions](CapTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
-| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [outward normal segment](WallVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
-| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean) and [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
+| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
+| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean), [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) and [periodic shell graph](../src/swept/degree/isolation/shells.rs) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | Analytical evaluation, interpolated geometry and native checks on selected examples | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
 | I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
 
@@ -37,7 +37,7 @@ C through E refine each other. A newly found trim or equality can force subdivis
 * The audit in [section_audit.rs](../examples/section_audit.rs) starts with roots of **untrimmed** equations. Its selection mode also tests clipping, ordering and visibility. A strip link proves continuity of one support branch. It cannot establish which two exposed faces share a trim edge.
 * The constructive path uses numerical sections, visibility and trace recovery. The archived yaw 80° run at `b1dff3b22` produced an OCCT-valid native solid with 980 faces, 2,640 shared edges and seven shells. It used interpolated contact geometry and a 0.461 nm source adjustment. Those checks leave search completeness and global approximation error open.
 * [Regular-cell selection](SectionIsolation.md#selecting-material-on-a-regular-region) connects C–F on supported regions with strictly ordered visits. On the translating balls the Rust tests check both axial directions at two radii for each of the five lengths, a transverse chart, the change of visibility across the circular seam and explicit deferrals on that seam and on coincident walls. A moving block exercises edge orientation and an annulus exercises curved clipping and holes. The complete circular exchange is now checked in one projection. These are sectional checks.
-* **Missing connection** — resolve the remaining event regions, establish shared ownership across them, cover all required charts and use their selected incidences as input to G. In particular no complete sphere-family shell or new Benchy solid follows from the cell tests.
+* **Missing connection** — resolve the remaining event regions, establish shared ownership across them, cover all required charts and use their selected incidences as input to G. The [periodic graph](#bg--complete-implicit-components) supplies a separate route for a restricted smooth family. No native sphere-family shell or new Benchy solid follows from the cell tests.
 
 The four archived atlas runs used the aligned 257-face Benchy. Each yaw contributed three 1 mm × 1 mm origin squares, one per axis. Reference lines used a separate search in the same kernel.
 
@@ -623,3 +623,64 @@ cap bands and handle the second component's crossing by the selected
 depth exchange. Supply regular charts for poles, then require the
 resulting cap regions and walls to share exactly one oriented shell.
 No end-to-end Benchy timing or global error claim follows yet.
+
+## B–G — Complete implicit components
+
+[Cap visibility](SectionIsolation.md#classifying-complete-caps-by-time-minima)
+and [the Lean reductions](CapVisibility.lean) replace the independent
+rim projections in this restricted route. Every boundary witness
+minimizes a component field at zero. Cover both endpoints and every
+possible interior speed zero. The meridian normal stays regular at
+sphere poles. Complete outward spherical and ring-torus components
+share the same temporal selection and sewing rules. There are no
+physical face trims or sharp features in this input class.
+
+For L = 3, the two exposed walls meet two outer disks and two
+inner annuli. The inner annuli meet along the single depth exchange.
+The result has six regions, five shared cycles and one connected
+component. Tests independently check the pole labels and the
+latitudes 0 and ±π/6 against the interval union. The graph does not
+depend on sampled seam seeds. Interior exclusions use four boxes in
+the complement of the two supplied bands. No gaps remain in this
+source cover. The old singular axial view is still singular.
+
+Median of three sequential runs with Rust opt-level 2. The timer
+starts after envelope setup and includes all cap classifications,
+contact wall searches, omitted-contact checks and graph assembly.
+The graph column lists connected components, regions and cycles.
+
+| Fixture | Graph | ms |
+|---|---|---:|
+| Two components, L = 3 | 1 / 6 / 5 | 86.0 |
+| One sphere on a curved cubic | 1 / 3 / 2 | 129.5 |
+| One rotating and translating sphere | 1 / 3 / 2 | 389.6 |
+| Ring torus with radii 2 and 1 | 1 / 4 / 4 | 97.1 |
+| Two components, L = 1 | 2 / 6 / 4 | 62.7 |
+| Second center (4,0.10,0.05), radius 0.95 | 1 / 6 / 5 | 82.1 |
+| Reverse translation, L = −3 | 1 / 6 / 5 | 81.9 |
+| Point contact, L = 2 | unresolved | 548.6 |
+| Wall ends meeting, L = 4 | unresolved | 360.9 |
+| Coincident wall area, L = 5 | unresolved | 357.3 |
+
+Bands are [−0.15,0.15] on each face and also [3,3.28] on the
+ring. Wall height coefficient is 10⁻⁵. Work limits are 500,000
+per search for regular cases and 20,000 for L = 2, 4 and 5.
+The closed graphs are conditional on the field, enclosure and
+regularity contracts. The negative controls retain the actual
+failed domains. The point contact occurs at a pole and does not
+admit the regular closed-curve test. The two longer motions need
+contact at a shared time limit and repeated-wall ownership. A
+missing inner wall on the torus also fails the exclusion search.
+
+All 72 local selection and view rows on the aligned Benchy at 70°,
+80°, 90° and 110° match `6fc464998` excluding timings. These probes
+exercise existing dispatch. The periodic graph does not accept the
+trimmed, multi-face Benchy source.
+
+**Next connection** — Realize the paired loops as shared native
+edges, bound errors on the surfaces and both pcurves, and validate
+topology and geometric agreement independently. Extend beyond this
+smooth family using bounds for trimmed source components. The new
+search takes explicit bands and is separate from default dispatch.
+These times exclude native construction, native validation and STEP.
+The full four-yaw Benchy requirement remains open.

@@ -13,6 +13,12 @@ use crate::{
     },
 };
 use Generator::*;
+#[path = "isolation/endcap.rs"]
+mod endcap;
+pub use endcap::{
+    BoundaryIssue, CapAtlas, CapColumn, CapIssue, CapLabel, CapPart, ClosedRegion, CycleUse,
+    PeriodicBoundary, ShellGraph,
+};
 #[path = "isolation/inverse.rs"]
 mod inverse;
 
