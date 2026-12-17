@@ -952,7 +952,7 @@ the target direction e onto the plane with coordinate k zero, choosing
 the largest absolute component of e. This encloses the entire footprint
 of the source visit, possibly with extra target origins. Recompute
 support, clipping, ordering and material counts for that rectangle.
-A difficult unrelated branch can make this conservative check defer.
+A complete stack is tried first.
 
 To transport sides, append the fixed parameter equation on caps and
 swept curves. For a face use the contact row. If its derivative is
@@ -968,19 +968,88 @@ contain a tangency leaves the handoff open.
 The target stack must contain the same preimage at every projected
 origin because the visit is active and transverse. Exclude competitors
 by generator and disjoint parameter bounds, including time. Accept only
-a single survivor. This uses completeness of the entire target stack.
+a single survivor. This uses completeness of the target owner search.
 Overlap alone cannot identify two branches without that hypothesis.
 Compare the full integer counts, even on a buried sheet. Missing
 preimages and inconsistent counts are reported separately from
 incomplete searches or ambiguous matches. The Lean file checks these
 reductions given the geometric and enclosure hypotheses.
 
+The normal transfer requires a complete target stack. When the
+stack is incomplete, [the local scan](../src/swept/degree/isolation/view.rs)
+can still certify a single target visit. It requires a complete
+support cover with **exactly one** possible active owner, including
+checks against the unclassified domains. Its root, sign and active
+trim must hold over the entire target rectangle. Every other live
+or unresolved support must have depth strictly separated from this
+root. A root with unknown activity or a support with unknown
+multiplicity invalidates the scan from its own end of the line.
+Permanent deferrals and unbounded search work remain pending.
+
+For signed sum L before the crossing, sum R after it, and jump w,
+the two exterior scans give
+
+    (before, after) = (L, L + w) = (−R − w, −R).
+
+This assumes the integer degree is zero at both exterior ends.
+Either scan suffices if the intervening crossings are complete,
+even when their internal order changes. Require agreement when both
+are available. Reject negative counts, depth ties at the owner, and
+two blocked ends. The source counts enter only at comparison. The
+link records `local` when certified this way. It gives no evidence
+for target visits beyond the scanned segment. The original support
+cover retains every unresolved box. See `separated` and `localScan`
+in [ViewTransfer.lean](ViewTransfer.lean).
+
+`RegionCover::cross_exposed` additionally handles buried source events.
+Across a switch, pair birth or order exchange, require a hidden event
+on each sector and preserve the net jump through the event. Then the
+exposed visits and their original counts agree throughout, including
+at a tied seam with the same total. This is the `buried` theorem.
+Exposed events require sector-specific transfer and remain pending.
+On an uncertain projection, bisect the **source** box, contract the
+same roots over each closed child and recompute the target footprint.
+A contradiction, missing owner, ambiguity or exhausted budget stays
+visible. A successful parent is never subdivided. The results include
+both children of each cut, even if one is unresolved.
+
 Use `section_audit boat 1 80 96 views` to check both alternate positive
 coordinate axes for every exposed visit on the selection grid. Each
-source query keeps its 100,000-test budget. Each target direction has
-200,000 additional tests shared by its visits. The diagnostic counts
-the two projections separately. The `ms` column includes reselecting
-the source and checking the target, excluding original isolation.
+source query keeps its 100,000-test budget, including the adaptive
+retry for unresolved support. Each direction shares 200,000 target
+tests across its visits and all projection retries. The adaptive
+source retry has 1,000,000 per direction for its entire subcover.
+The audit allows eight levels each for ordering and projection.
+The `leaves` column counts final regions including open ones,
+`local` is a subset of `matched`, and `tests` includes discarded
+target attempts. The `ms` column includes reselecting the source
+and checking the target, excluding original isolation.
+
+### Shared walls in the source chart
+
+For a two-dimensional source rectangle, `ViewReport.walls` records
+every positive-length internal wall between final regions. A
+nonrectangular handoff, a junction between separate queries or an
+intersection at just one corner is outside this check. For each cut,
+sort each side by its lower coordinate along the wall. Intervals on
+the same side have disjoint interiors. After comparing the two first
+intervals, discard the one ending first, or both on a tie. No later
+interval on the opposite side can overlap the discarded interior.
+A long interval is therefore compared with all its shorter neighbors.
+
+On each overlap require two completed lists of the same size in
+source depth order. For every rank, require matching generators,
+charts, material counts and sense of view reversal. Restrict a root
+to this common wall and prove containment in its counterpart's
+uniqueness box in at least one direction. For a complete periodic
+band, compare in the same lift as for exchange endpoints. The root
+then solves the same equations there. By uniqueness it is the same
+preimage. Each view link already identifies its own target root on
+the mapped subset. Composing these facts gives the same target
+preimage from both sides, pointwise on the wall. This is the
+`wall` reduction in [ViewTransfer.lean](ViewTransfer.lean). A failed
+check sets `matched` to false and increments `open_walls`. A matched
+wall describes the requested visits only and creates no trim edge.
 
 ## A regular transition from a time cap to a contact sheet
 
@@ -1797,7 +1866,7 @@ The selection example records `vertex_transitions` in addition to
 For each accepted vertex the log gives the vertex, generator pair,
 vertex event kind, enclosed wall intersections, surrounding counts and
 source endpoint discrepancy. A pair records the count between its
-visits. The separate view audit currently checks regular regions only.
+visits. The view audit transports the regular exterior through buried events.
 
 ## Contact orientation on an adaptive cover
 

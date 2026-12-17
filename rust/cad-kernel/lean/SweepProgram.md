@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — The 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements. Next, cover alternate views and carry their shared identities beyond the probes. Whole-model coverage and native Benchy construction are open.
+**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. At 1 mm the continuous charts have only 3.90% of their area arranged. Support isolation is the main open obligation there. Whole-model coverage and native Benchy construction are open.
 
 ## What counts as done
 
@@ -964,7 +964,7 @@ unexamined space between squares. A point comparison is a regression
 check in the same kernel. The Lean results establish mathematical
 implications under the stated enclosure and incidence assumptions.
 
-### Remaining projection obligations
+### Full-stack projection baseline
 
 For the original source, the separate view audit requests both
 other coordinate directions for each of the 742 visible regular
@@ -1001,3 +1001,97 @@ All 72 primary and view rows agree on the original and simplified
 sources after excluding work counts and timings. The adaptive retry
 on the simplified source took 8,976 support tests. The probe runs
 shared compute resources. They are not full sweep timings.
+
+## E–G · Exterior coverage and shared projection walls
+
+The preceding table measures full target stacks only. The new
+[view audit](SectionIsolation.md#agreement-between-projection-views)
+first tries a full stack. On failure it can establish the requested
+visit from a complete exterior segment. The geometric test covers
+every possible owner and excludes uncertain supports from that
+segment by strict depth bounds. [ViewTransfer.lean](ViewTransfer.lean)
+proves the signed-count reduction conditional on the exterior
+degree and cover hypotheses. The target calculation has no access
+to the expected counts until the final comparison.
+
+On the 1,484 original requests this recovered 107 of 114 deferrals,
+including all 28 on zero-width probes. The remaining seven target
+rectangles had uncertain support. Splitting the **source** region,
+then transferring every exposed visit on both children, resolved
+all seven. The unclassified portions of unrelated target stacks
+remain unclassified. A local certificate does not fill those gaps.
+
+The audit now includes the thirteen source squares previously
+omitted. It transports the regular exterior through eight buried
+vertex events and three buried exchanges. One more square needed
+an order split, and one needed a support subcover. The two views
+can choose different subdivisions. Both contribute to the counts.
+
+| Yaw | Final regions | Matched visits | Via exterior segment | Internal walls matched | Target tests |
+|---|---:|---:|---:|---:|---:|
+| 70° | 192 | 384 / 384 | 36 | 0 / 0 | 1,451,607 |
+| 80° | 192 | 384 / 384 | 9 | 0 / 0 | 1,372,485 |
+| 90° | 207 | 414 / 414 | 34 | 19 / 19 | 1,837,141 |
+| 110° | 300 | 600 / 600 | 48 | 199 / 199 | 2,551,141 |
+| Total | 891 | 1,782 / 1,782 | 127 | 218 / 218 | 7,212,374 |
+
+There are 384 initial source domains and two target directions
+per domain. Each final region in this run has two exposed visits.
+The audit records 1,686 direction reversals. No source or target
+failure, ambiguity, count mismatch or budget stop remains on these
+domains. At 70° and 80° no source cut was needed. At 90° and 110°
+all positive-length [internal walls](SectionIsolation.md#shared-walls-in-the-source-chart)
+agree on the entire overlap. Adjacency is local to one query. The
+separate source squares do not share edges with one another.
+
+General regressions exercise a translating ball on a nonuniform
+three-rectangle partition, an exposed cap switch, a buried cap
+switch, and two moving components with a deliberately unresolved
+support. Negative tests include a wrong preimage of the same
+generator, inconsistent counts, touching depth bounds and both
+exterior segments blocked. Exposed events still require transfer
+on their individual sectors.
+
+All 72 primary and view rows agreed on the original and simplified
+sources apart from work counts and timing. The latter required
+7,232,149 target tests. These comparisons establish local projection
+agreement conditional on the source and interval contracts. They
+do not certify the complete swept solid.
+
+## C–F · Continuous area beyond the probes
+
+Run `section_audit boat 1 80 96 coverage` for each yaw, then repeat
+with `cover` appended. Each direction now tests **one continuous
+square** centered on the tile at each scale. At 1 mm this contains
+all sixteen probe squares in that direction. Smaller scales are
+concentric subsets, distinct from the earlier probes. Each chart
+gets up to 100,000 support tests including recovery, six levels of
+support subdivision and four additional levels of ordering with
+up to 64 ordering cuts. The example logs each pending leaf with
+its domain and first issue. It accounts for the entire area by
+summing disjoint leaf interiors, including open leaves.
+
+| Side (mm) | Fully arranged charts | Arranged area | Support open | Trim open | Flow open | Depth open |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0.001 | 12 / 12 | 100% | 0% | 0% | 0% | 0% |
+| 0.01 | 10 / 12 | 98.31% | 0.13% | 1.04% | 0.52% | 0% |
+| 0.1 | 2 / 12 | 76.15% | 16.67% | 2.34% | 3.91% | 0.94% |
+| 1 | 0 / 12 | 3.90% | 88.67% | 1.43% | 5.99% | 0.01% |
+
+Each row aggregates twelve equal-area charts across three axes
+and four yaws. Fractions agree on both source representations.
+Arranged area includes exposed events whose sectors have yet to
+be transferred. There were no negative or unbalanced count reports.
+Neither this area nor elapsed time on these local queries measures
+the full sweep. The original 1 mm run spent 642,203 support tests.
+Only three of twelve charts exhausted the 100,000-test limit.
+
+**Next obligation** — Resolve or exclude entire families of pending
+supports on continuous charts. Separate regular roots crossing
+artificial subdivision planes from genuine trim, fold and vertex
+events. Measure what remains on each chart. For buried events, a
+lower bound on material coverage must hold throughout the uncertain
+depth range before any boundary can be omitted. A balanced pair
+alone cannot justify omission. Exposed sector transport, global
+incidence, realization error, native validation and the end-to-end
+120 s target remain open.

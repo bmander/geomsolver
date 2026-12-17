@@ -41,9 +41,9 @@ fn main() -> Result<(), String> {
     let full_grid = match mode.as_deref() {
         None => false,
         Some("grid") => true,
-        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas" | "selection" | "views") => false,
+        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas" | "selection" | "views" | "coverage") => false,
         _ => return Err(
-            "expected views, selection, atlas, events, continue, adaptive, regions, tiles, grid or no sampling mode"
+            "expected coverage, views, selection, atlas, events, continue, adaptive, regions, tiles, grid or no sampling mode"
                 .into(),
         ),
     };
@@ -64,7 +64,7 @@ fn main() -> Result<(), String> {
     // the unmodified input, including original generator identities.
     let cover = match args.next().as_deref() {
         None => None,
-        Some("cover") if matches!(mode.as_deref(), Some("selection" | "views")) => {
+        Some("cover") if matches!(mode.as_deref(), Some("selection" | "views" | "coverage")) => {
             let start = Instant::now();
             let c = SourceCover::new(&b, 5e-7)?;
             eprintln!(
@@ -87,7 +87,7 @@ fn main() -> Result<(), String> {
             }
             Some(c)
         }
-        _ => return Err("optional cover requires selection or views".into()),
+        _ => return Err("optional cover requires selection, views or coverage".into()),
     };
     let original = if cover.is_some() && mode.as_deref() == Some("selection") {
         Some(Envelope::new(&b, &path, [0., 1.], 192)?.with_source_uncertainty(5e-7)?)
@@ -115,6 +115,7 @@ fn main() -> Result<(), String> {
                 | "atlas"
                 | "selection"
                 | "views"
+                | "coverage"
         )
     ) {
         return tiles(&env, &index, count, mode.as_deref().unwrap(), comparison);
@@ -218,8 +219,10 @@ fn tiles(
     mode: &str,
     comparison: Option<(&SectionIndex, &SourceMap)>,
 ) -> Result<(), String> {
-    if mode == "views" {
-        println!("axis,tile,width_mm,target_axis,source_pending,exposed,matched,reversed,tangent,target_support,target_trim,target_flow,target_depth,target_other,ambiguous,missing,counts,budget,tests,ms");
+    if mode == "coverage" {
+        println!("axis,tile,width_mm,leaves,tests,ms,regular,buried_events,exposed_events,support,enclosure,trim,flow,orientation,depth,coverage_error");
+    } else if mode == "views" {
+        println!("axis,tile,width_mm,target_axis,source_pending,exposed,matched,reversed,tangent,target_support,target_trim,target_flow,target_depth,target_other,ambiguous,missing,counts,budget,tests,local,leaves,walls,open_walls,ms");
     } else if mode == "selection" {
         println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different,exchanges,exposed_exchanges,pending_before_recovery,recovery_tests,cap_transitions,vertex_transitions,regular_covers,extra_tests");
     } else if mode == "atlas" {
@@ -259,6 +262,10 @@ fn tiles(
                     o
                 })
                 .collect();
+            if mode == "coverage" {
+                coverage(index, axis, tile, origins[36], d)?;
+                continue;
+            }
             if mode == "views" {
                 views(index, axis, tile, origins[36], d)?;
                 continue;
@@ -375,6 +382,65 @@ fn sample_origin(mut center: [f64; 3], j: usize, k: usize, i: usize) -> [f64; 3]
     center
 }
 
+// Account for a continuous source chart at increasing scales. Each
+// leaf contributes its area once, including unresolved leaves. This
+// measures arrangement, before projection transfer or surface sewing.
+fn coverage(
+    index: &SectionIndex,
+    axis: usize,
+    tile: usize,
+    center: [f64; 3],
+    dir: [f64; 3],
+) -> Result<(), String> {
+    let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
+    let area = |lo: [f64; 3], hi: [f64; 3]| (hi[j] - lo[j]) * (hi[k] - lo[k]);
+    for width in [0.001, 0.01, 0.1, 1.] {
+        let (mut lo, mut hi) = (center, center);
+        for a in [j, k] {
+            lo[a] -= 0.5 * width;
+            hi[a] += 0.5 * width;
+        }
+        let now = Instant::now();
+        let mut cover = index.isolate_adaptive(lo, hi, dir, 6, 100_000)?;
+        cover.recover_support(100_000usize.saturating_sub(cover.tested()));
+        let cells = cover.arrange_regions(4, 64);
+        let ms = now.elapsed().as_secs_f64() * 1000.;
+        let mut fractions = [0.; 10];
+        for cell in &cells {
+            use SelectionIssue::*;
+            let bin = match &cell.order {
+                Ok(RegionOrder::Regular(_)) => 0,
+                Ok(RegionOrder::Vertex(x)) => 1 + usize::from(x.exposed()),
+                Ok(RegionOrder::Transition(x)) => 1 + usize::from(x.exposed()),
+                Ok(RegionOrder::Exchange(x)) => 1 + usize::from(x.exposed()),
+                Err(issue) => {
+                    eprintln!(
+                        "axis {axis} tile {tile} width {width} {:?} {:?} {issue:?}",
+                        cell.lo, cell.hi
+                    );
+                    match issue {
+                        Support(_) => 3,
+                        Enclosure(_) => 4,
+                        SourceTrim(_) => 5,
+                        Flow(_) => 6,
+                        Orientation(_) => 7,
+                        Depth(_) => 8,
+                        Unbalanced(_) | NegativeCoverage(_) => 9,
+                    }
+                }
+            };
+            fractions[bin] += area(cell.lo, cell.hi) / area(lo, hi);
+        }
+        let shares = fractions.map(|v| v.to_string()).join(",");
+        println!(
+            "{axis},{tile},{width},{},{},{ms:.3},{shares}",
+            cells.len(),
+            cover.tested()
+        );
+    }
+    Ok(())
+}
+
 fn views(
     index: &SectionIndex,
     axis: usize,
@@ -385,7 +451,7 @@ fn views(
     use cad_kernel::swept::degree::ViewIssue::*;
     let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
     for width in [0., 0.001] {
-        let mut rows = [[0usize; 15]; 2];
+        let mut rows = [[0usize; 19]; 2];
         let mut times = [0.; 2];
         for i in 0..16 {
             let origin = sample_origin(center, j, k, i);
@@ -396,14 +462,37 @@ fn views(
             }
             let mut cover = index.isolate_adaptive(lo, hi, dir, 0, 100_000)?;
             cover.recover_support(100_000usize.saturating_sub(cover.tested()));
+            // Reuse the selection audit's subcover policy for unresolved
+            // source supports. Charge these tests separately from projection.
+            let mut retry = false;
+            if width > 0.
+                && matches!(
+                    cover.arrange_regions(0, 0)[0].order,
+                    Err(SelectionIssue::Support(_))
+                )
+            {
+                let remaining = 100_000usize.saturating_sub(cover.tested());
+                cover = index.isolate_adaptive(lo, hi, dir, 6, remaining)?;
+                cover.recover_support(remaining.saturating_sub(cover.tested()));
+                retry = true;
+            }
             for (id, target) in [j, k].into_iter().enumerate() {
                 let mut d = [0.; 3];
                 d[target] = 1.;
                 let now = Instant::now();
-                let report = cover.cross_view(d, true, 200_000)?;
+                let report = cover.cross_exposed(d, 8, if retry { 1_000_000 } else { 200_000 })?;
                 times[id] += now.elapsed().as_secs_f64() * 1000.;
                 let row = &mut rows[id];
                 row[14] += report.tested;
+                row[16] += report.regions.len();
+                if width > 0. {
+                    let walls = report.walls.ok_or("expected a rectangular view")?;
+                    row[17] += walls.len();
+                    for wall in walls.iter().filter(|w| !w.matched) {
+                        row[18] += 1;
+                        eprintln!("axis {axis} target {target} tile {tile} sample {i} width {width} open {wall:?}");
+                    }
+                }
                 for cell in report.regions {
                     let Ok(checks) = cell.checks else {
                         row[0] += 1;
@@ -414,6 +503,7 @@ fn views(
                         row[match check.target {
                             Ok(q) => {
                                 row[3] += usize::from(q.reversed);
+                                row[15] += usize::from(q.local);
                                 2
                             }
                             Err(e) => {

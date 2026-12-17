@@ -734,8 +734,8 @@ pub use parallel::{
     ExchangeLink, ParallelReport, PeriodicSplit, ProjectionTest, RegionCover, RegionNode,
     RegionOrder, RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip,
     SelectedRegion, SelectionIssue, StripLink, StripSeam, VertexEnd, VertexKind, VertexTransition,
-    ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport, WallAssembly, WallGap, WallIssue,
-    WallJoinIssue, WallLink, WallRim, WallTile,
+    ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport, ViewWall, WallAssembly, WallGap,
+    WallIssue, WallJoinIssue, WallLink, WallRim, WallTile,
 };
 
 impl Equations<'_, '_, '_> {

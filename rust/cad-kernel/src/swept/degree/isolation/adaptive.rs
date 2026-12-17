@@ -2,10 +2,6 @@
 //! parameter box is independent of that for every other support.
 use super::*;
 
-#[path = "view.rs"]
-mod view;
-pub use view::{ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport};
-
 #[path = "recovery.rs"]
 mod recovery;
 
@@ -14,8 +10,9 @@ mod selection;
 pub use selection::{
     ArrangedRegion, CapArc, CapCycle, CapCycleIssue, CapTransition, CapVertex, ContactWall,
     DepthExchange, ExchangeLink, PeriodicSplit, RegionOrder, RegionVisit, SelectedRegion,
-    SelectionIssue, VertexEnd, VertexKind, VertexTransition, WallAssembly, WallGap, WallIssue,
-    WallJoinIssue, WallLink, WallRim, WallTile,
+    SelectionIssue, VertexEnd, VertexKind, VertexTransition, ViewCheck, ViewIssue, ViewLink,
+    ViewRegion, ViewReport, ViewWall, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink,
+    WallRim, WallTile,
 };
 
 #[path = "continuation.rs"]

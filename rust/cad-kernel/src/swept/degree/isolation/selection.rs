@@ -4,6 +4,10 @@
 use super::*;
 use crate::topo::Pcurve;
 
+#[path = "view.rs"]
+mod view;
+pub use view::{ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport, ViewWall};
+
 #[path = "vertex.rs"]
 mod vertex;
 pub use vertex::{VertexEnd, VertexKind, VertexTransition};

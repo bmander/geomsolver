@@ -11,8 +11,8 @@ pub use adaptive::{
     PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder, RegionVisit, RunCut,
     RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue,
     StripLink, StripSeam, VertexEnd, VertexKind, VertexTransition, ViewCheck, ViewIssue, ViewLink,
-    ViewRegion, ViewReport, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink, WallRim,
-    WallTile,
+    ViewRegion, ViewReport, ViewWall, WallAssembly, WallGap, WallIssue, WallJoinIssue, WallLink,
+    WallRim, WallTile,
 };
 
 /// One support branch over the entire convex hull of these origins.

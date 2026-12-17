@@ -459,6 +459,12 @@ mod tests {
                         assert_eq!(c.before, usize::from(s > 0.));
                         assert_eq!(c.after, usize::from(s < 0.));
                         assert!(c.exposed());
+                        let views = cover.cross_exposed(dir, 1, 10000).unwrap();
+                        assert_eq!(views.tested, 0);
+                        assert!(matches!(
+                            views.regions[0].checks,
+                            Err(SelectionIssue::Support(_))
+                        ));
                         assert_eq!((c.axis, c.free), (0, 2));
                         assert_eq!(c.neighbors, [None; 2]);
                         for (z, span) in [(l, c.ends[0]), (h, c.ends[1])] {
@@ -528,6 +534,16 @@ mod tests {
             assert!(!c.exposed());
             assert_eq!((c.before, c.after), if s > 0. { (2, 1) } else { (1, 2) });
             assert_eq!(c.others.len(), 3);
+            let report = cover.cross_exposed([-0.25 * s, -s, 0.], 0, 50000).unwrap();
+            let checks = report.regions[0].checks.as_ref().unwrap();
+            assert_eq!(checks.len(), 2);
+            for check in checks {
+                assert!(check.visit.exposed());
+                let link = check.target.as_ref().unwrap();
+                assert!(link.local && link.reversed);
+                assert_eq!(check.visit.before, link.visit.after);
+                assert_eq!(check.visit.after, link.visit.before);
+            }
         }
     }
 
