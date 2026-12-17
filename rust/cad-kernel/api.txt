@@ -542,6 +542,7 @@ fn cad_kernel::Pace::range(&self, roll: [f64; 2]) -> Result<[f64; 2], KernelErro
 fn cad_kernel::Pace::value(&self, t: f64) -> Result<f64, KernelError>
 fn cad_kernel::Path::along(&self) -> Option<(BSpline, f64, bool, String)>
 fn cad_kernel::Path::at(&self, t: f64) -> Result<Motion, KernelError>
+fn cad_kernel::Path::body_velocity_rate(&self, _t: f64, _point: [f64; 3]) -> Option<[f64; 3]>
 fn cad_kernel::Path::point_rates(&self, _p: [Interval; 3], _domain: Interval, _forward: bool) -> Result<[Interval; 4], IntervalError>
 fn cad_kernel::Path::pose(&self, t: f64) -> Result<Pose, KernelError>
 fn cad_kernel::Path::speed_over(&self, b: [Interval; 3], lo: f64, hi: f64, g: &Stretch) -> Result<Interval, IntervalError>
@@ -683,6 +684,7 @@ fn cad_kernel::Tol::pad(self) -> f64
 fn cad_kernel::Tol::root(self) -> f64
 fn cad_kernel::Trajectory::at(&self, t: f64) -> Result<Motion, KernelError>
 fn cad_kernel::Trajectory::bezier_tumble(pivot: [f64; 3], controls: [[f64; 3]; 4], rates: [f64; 3]) -> Result<Self, KernelError>
+fn cad_kernel::Trajectory::body_velocity_rate(&self, t: f64, p: [f64; 3]) -> Option<[f64; 3]>
 fn cad_kernel::Trajectory::fixed_point(&self) -> Option<[f64; 3]>
 fn cad_kernel::Trajectory::inverse_point_acceleration_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
 fn cad_kernel::Trajectory::inverse_point_speed_bound(&self, point: [f64; 3], domain: Interval) -> Result<f64, IntervalError>
