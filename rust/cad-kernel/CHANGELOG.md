@@ -23,6 +23,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   It is the motion `cut_from` already builds by the rack's road; a
   caller that asks `dispatch::sweep` first is no longer refused at T1.
 
+- A round along a sheet that must roll on past the sheet's edge to be
+  cut off rolls on the sheet run on along its tangents there, as far
+  as the ball goes. Carried on by its own polynomials, a sheet whose
+  last span is short folded within a tenth of a millimetre and the
+  round was refused ("cannot roll on past where … cut it off").
+  `Net::run_on` writes a sheet so continued, the sheet's version of
+  `BSpline::run_on`. A round that rolls past a sheet's edge now reads
+  that extension there, where it read the polynomials before: the
+  Bézier dome's round moves by 3e-5 mm³.
+
 - A convex round that ends on a face no closed form bounds (a spline
   wall, a sheet) is cut off past it: the run is carried on by the
   face's own continuation until its section is past the face, and the

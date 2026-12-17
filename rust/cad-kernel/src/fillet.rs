@@ -835,7 +835,19 @@ pub(crate) fn join_bar(size: f64,tol: f64) -> f64 { (2e-7*size).max(8.*tol) }
 
 /// `roll_across`, or (`beside`) `roll_beside`'s part.
 fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whole: bool) -> Result<Rolled,KernelError> {
-    let m = meeting(b,at,tol)?;
+    roll_part_on(b,at,r,tol,wedge,beside,whole,None)
+}
+
+/// `roll_part`, the faces' surfaces the ball rolls on `sheets` where given: the sides' own, each
+/// sheet run on past its edges as far as the ball rolls past the run's ends (`run_on_past`).
+#[allow(clippy::too_many_arguments)]
+fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whole: bool,sheets: Option<[Surface;2]>)
+    -> Result<Rolled,KernelError> {
+    let mut m = meeting(b,at,tol)?;
+    // (the faces' own surfaces, which the piece's contacts are given as meetings with)
+    let own = m.surfaces.clone();
+    let run_on = sheets.is_some();
+    if let Some(s) = sheets { m.surfaces = s; }
     flat_enough(&m,r,tol)?;
     // the ball's centre is where the faces' offsets by its radius meet: along a curve, or — where
     // one closes onto what its surface is drawn about, a ball as wide as a cylinder — at a point
@@ -919,11 +931,29 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whole: 
         let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,concave,&section)?;
         trims.push((trim,faces,c));
     }
-    // how far past an end the ball rolls before its section is cut off whole, past the nearest cut
-    let beyond = trims.iter().map(|(trim,_,c)| {
+    // how far past each end the ball rolls before its section is cut off whole, past the nearest
+    // cut, and the farthest of them
+    let past_ends: Vec<f64> = trims.iter().map(|(trim,_,c)| {
         let along = unit(cross(toward(0,*c),toward(1,*c)));
         trim.cuts.iter().map(|cut| cut.beyond(trim.o,along,r)).fold(f64::INFINITY,f64::min)
-    }).filter(|x| x.is_finite()).fold(0.,f64::max);
+    }).collect();
+    let beyond = past_ends.iter().copied().filter(|x| x.is_finite()).fold(0.,f64::max);
+    // **a run along a sheet that ends**: where the ball rolls on past a sheet's edge, it rolls on
+    // the sheet run on along its tangents there (`Net::run_on`) as far as its contact reaches past
+    // each end, the same surface over the face's own: rolled again on those
+    if !run_on {
+        let reached = |k: usize| -> Vec<V> { trims.iter().zip(&past_ends).filter(|(_,far)| far.is_finite()).map(|((_,_,c),&far)| {
+            let along = unit(cross(toward(0,*c),toward(1,*c)));
+            let out = if dot(along,sub(*c,seed)) < 0. { -far } else { far };
+            add(add(*c,scale(along,out)),scale(toward(k,*c),r))
+        }).collect() };
+        let on = [0,1].map(|k| run_on_past(&surfaces[k],&reached(k)));
+        if on.iter().any(Option::is_some) {
+            let [s0,s1] = on;
+            let sheets = [s0.unwrap_or_else(|| surfaces[0].clone()),s1.unwrap_or_else(|| surfaces[1].clone())];
+            return roll_part_on(b,at,r,tol,wedge,beside,whole,Some(sheets))
+        }
+    }
     let spine = match super::ssi::intersect(oa,ob,tol) {
         super::ssi::Ssi::Curves(cs) => cs,
         super::ssi::Ssi::Same => return Err(KernelError::failed(format!("{} lie on one surface",names()))),
@@ -1104,10 +1134,15 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whole: 
     let bar = tol.max(1e-7*b.size());
     // where the run goes on tangent into another face: the section through the ball's centre over
     // that end's vertex, where this piece is cut off and the next starts
-    let breaks: Vec<f64> = ends.iter().flat_map(|e| &e.trim.cuts).filter_map(|c| match c {
+    let mut breaks: Vec<f64> = ends.iter().flat_map(|e| &e.trim.cuts).filter_map(|c| match c {
         Cut::Section {o,..} => section_through(&frame_at,*o),
         _ => None,
     }).collect();
+    // and where a contact crosses the edge a sheet was run on past (`run_on_past`): the sheet's
+    // tangent extension goes on from there with its rate, not its curvature
+    for k in 0..2 {
+        if surfaces[k] != own[k] { breaks.extend(edge_crossings(&own[k],&surfaces[k],&|u| canal(u,k as f64))); }
+    }
     let Canal {net,err:net_err,spine:spine_fit,spine_err,contacts} =
         canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,b.size(),&breaks).ok_or_else(|| KernelError::failed("the canal could not be fitted"))?;
     if net_err > bar { return Err(KernelError::failed(format!("the canal between {} misses its fit by {net_err:e}",names()))); }
@@ -1139,11 +1174,59 @@ fn roll_part(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,whole: 
     } else if ends.is_empty() { build(b,&chain,&net,&strips,reversed,concave,tol,net_err,split)? } else {
         open_run(b,&chain,&net,net_err,strips,&frame_at,&|_| r,&|u| guide.d2(u.clamp(0.,1.)).1,&trims,reversed,concave,tol)?
     };
-    let given = canal_given(&piece,&net,&contacts,&surfaces);
+    let given = canal_given(&piece,&net,&contacts,&own);
     let mut ed = piece.edit();
     ed.give_all(&given);
     let piece = ed.finish();
     Ok(Rolled {piece,chain,spine:spine_fit,contacts,concave,r,reach,trims})
+}
+
+/// **Where along a run (`u` in `[0, 1]`) its `contact` with a sheet run on (`run_on_past`) crosses
+/// an edge of the sheet's own domain**, `own` the face's sheet and `on` the sheet run on: each
+/// change of whether its foot on `on` lies in `own`'s domain, bisected to rounding.
+fn edge_crossings(own: &Surface,on: &Surface,contact: &dyn Fn(f64) -> V) -> Vec<f64> {
+    let Surface::BSpline(_,n) = own else { return Vec::new() };
+    let [[u0,u1],[v0,v1]] = n.domain();
+    let within = |u: f64| { let [a,b] = on.inverse(contact(u)); a >= u0 && a <= u1 && b >= v0 && b <= v1 };
+    let steps = 256;
+    let mut out = Vec::new();
+    for i in 0..steps {
+        let (mut a,mut z) = (i as f64/steps as f64,(i+1) as f64/steps as f64);
+        let inside = within(a);
+        if inside == within(z) { continue }
+        while z-a > f64::EPSILON*4. { let m = 0.5*(a+z); if within(m) == inside { a = m } else { z = m } }
+        out.push(0.5*(a+z));
+    }
+    out
+}
+
+/// How near a foot's parameter, a fraction of the domain, stands to the domain's end to be held at
+/// its edge (a point past the sheet).
+const AT_EDGE: f64 = 1e-9;
+
+/// **A sheet run on along its tangents as far as the points `pts` reach past its edges**
+/// (`Net::run_on`): each edge a point's foot on the sheet falls on, run on by the point's distance
+/// from there at the sheet's rate across it, and a twentieth of the domain more. None for any
+/// other surface, a rational sheet, and one every point's foot lies inside of.
+fn run_on_past(s: &Surface,pts: &[V]) -> Option<Surface> {
+    let Surface::BSpline(f,n) = s else { return None };
+    let mut net: Option<Net> = None;
+    for k in 0..2 {
+        let [lo,hi] = n.domain()[k];
+        let (mut by,margin) = ([0.;2],0.05*(hi-lo));
+        for &p in pts {
+            let uv = s.inverse(p);
+            let edge = if uv[k] <= lo+AT_EDGE*(hi-lo) { 0 } else if uv[k] >= hi-AT_EDGE*(hi-lo) { 1 } else { continue };
+            let (x,su,sv) = n.d1(uv[0],uv[1]);
+            let rate = norm(if k == 0 { su } else { sv });
+            if rate > 0. { by[edge] = f64::max(by[edge],distance(p,x)/rate); }
+        }
+        for (high,by) in [(false,by[0]),(true,by[1])] {
+            if by <= 0. { continue }
+            net = Some(net.as_ref().unwrap_or(n).run_on(k,high,by+margin)?);
+        }
+    }
+    net.map(|net| Surface::BSpline(*f,Arc::new(net)))
 }
 
 /// **A run that ends, its canal `net` fitted** (`roll`'s and `roll_varying`'s): the ball's centre

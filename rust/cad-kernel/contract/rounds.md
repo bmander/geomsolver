@@ -19,8 +19,36 @@ of its centre: the whole body grown by its size, a sheet's continuation wandered
 and the trace took 23,000 points and four seconds to fit. Its contacts are read along the offsets'
 gradients (the faces' own where they have one in closed form, the continued sheet's past a sheet's
 edge), and a run that ends lays each sheet's strip on the sheet extended as far as the strip reaches
-(`Net::extended`, exactly the sheet over its domain), the faces' meeting past the ends read on
-those, not on a net held at its edge.
+(`Net::extended`, exactly the sheet over its domain; where the ball rolled past a sheet's edge, the
+sheet run on along its tangents, below), the faces' meeting past the ends read on those, not on a
+net held at its edge.
+
+## A run that rolls past a sheet's edge rolls on the sheet run on along its tangents
+
+**Gate:** `net_ends::a_rim_rolled_past_the_edge_of_its_sheet_is_its_closed_form`,
+`net_ends::a_sheet_run_on_is_its_tangent_extension`,
+`sheet_rounds::the_bezier_dome_block_rounded_along_one_top_edge`,
+`sheet_rounds::the_bezier_domes_round_is_its_balls_arc_across`.
+
+**Where a run that ends rolls on past the edge of a sheet it runs along** (#1159 item 2, brep-bench's
+benchy, its gunwale rim along the bow's support), the sheet is run on along its tangents across that
+edge (`Net::run_on`, `fillet::run_on_past`) as far as the ball's contact reaches rolling on past
+each end (`Cut::beyond`, from the ball over the end's vertex), and the ball rolls on that: the
+offset its centre runs on, the spine traced there, the strips laid on it. The sheet's polynomials
+carried on bend on at the curvature of its end span. A rail fitted with a short last span folds a
+tenth of a millimetre past its edge, and the spine traced on its offset stalled there, short of
+where the section clears the face that cuts the run off ("cannot roll on past where … cut it off").
+The tangent extension never folds. It meets the sheet with its rate and not its curvature, so the
+canal is fitted in pieces broken where a contact crosses the sheet's own edge (`edge_crossings`),
+as at a tangent seam. The piece's contacts are given as meetings with the faces' own surfaces.
+
+The gate's slab has a front that is the plane `y = 0` as a bicubic whose parameter along `x` slows
+to its end, 0.3 past the rim's, and turns back: carried on by its polynomials it reaches 2e-5 farther.
+Its top front rim, cut off by a wall leaning 30° back (or forward) across the slab, needs the ball
+some 0.68 past the end. The round takes off `S (L + tan α ȳ)`, the corner's section `S = (1 − π/4)
+r²` from `x = 0` to the wall, `ȳ` its middle's depth, to 1e-9 of the slab. The Bézier dome's round,
+rolled on past the caps, is its sections integrated on the dome's tangent extension past them, to
+1e-7 (it reads 7e-9), its canal no more than 160 poles along.
 
 ## A ball rolls on a drafted curve's face on the draft's exact offset, its spine closing with the curve
 

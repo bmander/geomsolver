@@ -72,6 +72,7 @@ mod rounds_together;
 mod run_ends;
 mod shallow_ends;
 mod tangent_ends;
+mod net_ends;
 mod saddle_level;
 mod screwed_copies;
 mod series;

@@ -1403,6 +1403,42 @@ impl Net {
         }
         Some(net)
     }
+    /// **The sheet run on past an edge along its rate across it** (`BSpline::run_on`'s straight
+    /// span, a sheet's): `by` along `u` (`k` 0) or `v` (`k` 1), past the end (`high`) or before
+    /// the start, each line of poles across carried on along the sheet's rate there at that rate,
+    /// joined at the edge by a knot of the degree's multiplicity, its points and rates matched. Past
+    /// the edge it is the sheet's tangent extension, which never folds, where its polynomials
+    /// carried on (`extended`) bend on at an end span's curvature and fold within a fraction of a
+    /// millimetre past a short one. The same surface over the old domain. None for a rational net
+    /// or one not clamped at that edge.
+    pub fn run_on(&self,k: usize,high: bool,by: f64) -> Option<Net> {
+        if self.weights.is_some() { return None }
+        if k == 1 {
+            let back = |n: &Net| Net::of(n.dv,n.du,n.vknots.clone(),n.uknots.clone(),
+                (0..n.poles[0].len()).map(|j| n.poles.iter().map(|r| r[j]).collect()).collect(),None);
+            return back(self).run_on(0,high,by).map(|n| back(&n))
+        }
+        let (p,n) = (self.du,self.poles.len());
+        let [a,z] = self.domain()[0];
+        let end = if high { z } else { a };
+        if p == 0 || !(by > 0.) || self.uknots.iter().filter(|&&t| t == end).count() < p+1 { return None }
+        // the edge's points and the rate across it, line by line of poles across
+        let rates: Vec<[V;2]> = (0..self.poles[0].len()).map(|j| { let [x,d,_] = self.column(j).ders(end,1); [x,d] }).collect();
+        let step = |s: f64| -> Vec<V> { rates.iter().map(|&[x,d]| [0,1,2].map(|c| x[c]+s*d[c])).collect() };
+        let mut net = self.clone();
+        if high {
+            net.uknots = self.uknots[..self.uknots.len()-1].to_vec();
+            net.uknots.extend(std::iter::repeat_n(z+by,p+1));
+            net.poles.extend((1..=p).map(|i| step(by*i as f64/p as f64)));
+        } else {
+            net.uknots = vec![a-by;p+1];
+            net.uknots.extend_from_slice(&self.uknots[1..]);
+            net.poles = (0..p).map(|i| step(-by*(p-i) as f64/p as f64)).collect();
+            net.poles.extend_from_slice(&self.poles);
+        }
+        debug_assert_eq!(net.uknots.len(),net.poles.len()+p+1,"{n}");
+        Some(net)
+    }
     /// The poles whose basis reaches `[u0, u1] × [v0, v1]` (clamped into the domain): their hull
     /// holds the surface there.
     pub(crate) fn poles_over(&self,[u0,u1]: [f64;2],[v0,v1]: [f64;2]) -> impl Iterator<Item=V> + '_ {
