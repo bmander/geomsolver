@@ -288,6 +288,23 @@ fn closed_fans_require_shared_source_incidence() {
             assert_eq!(end(a.arc, !a.last), end(b.arc, b.last));
         }
     }
+    // Rechecking an ordinary closed fan must preserve both the
+    // vertex labels and the directed permutation. Invalid input
+    // cannot be used as a seed for inserting a return.
+    let mut ordinary = clipped.clone();
+    let baseline = env.sew(&ordinary, 0.005).unwrap();
+    let endpoints = baseline.ends.clone();
+    let ordered = env.resolve_branch_order(&mut ordinary, baseline).unwrap();
+    assert_eq!(ordered.ends, endpoints);
+    assert_eq!(ordinary.len(), clipped.len());
+    assert!(ordered
+        .wires
+        .iter()
+        .zip(&net.wires)
+        .all(|(a, b)| a.uses == b.uses));
+    ordinary[0].truncate(1);
+    assert!(env.resolve_branch_order(&mut ordinary, ordered).is_err());
+
     // The independent tracing can number and orient all arcs differently.
     // Two missing stars on this tracing should be replaced together.
     let mut other = paths.clone();

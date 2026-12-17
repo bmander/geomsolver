@@ -1341,3 +1341,36 @@ The Lean arithmetic is conditional on the supplied bounds, using scaled
 integers. It does not certify floating-point section completeness, the
 smooth limit, root uniqueness, or the exported solid. The runtime tests
 use sampled visibility, source incidence, and native B-rep checks.
+
+### Ordering inverse visits near singularities
+
+[BranchOrder.lean](BranchOrder.lean) accompanies
+`src/swept/degree/order.rs`. Run `lean -DwarningAsError=true BranchOrder.lean`.
+
+A wire can be combinatorially closed and still pass through itself.
+At a smooth contact the edge tangent and material velocity are both
+in the tangent plane. The rank identity expresses their cross product
+as the oriented face normal times a scalar determinant. A reversal of
+that scalar across a continuous regular contact brackets a rank loss.
+
+For the local cross-cap model `(s,h) ↦ (s,h²,s h)`, two distinct visits
+to the same point have `s = 0` and opposite offsets from the singular
+time. The two residuals factor by the time difference. The Lean
+double-curve and error-bound lemmas explain both the reflected first
+prediction from the cap and why the diagonal solve becomes ill-conditioned.
+The edge solver checks the actual moving curve at both visits, then
+continues in decreasing time separation to an independently solved pinch.
+
+A moving edge and an incident moving face can also exchange order
+before the predicted fold. Use a fixed nonzero time difference as a
+fourth equation. Compare the edge time to the contact time at the same
+source parameter. A sign change gives a second contact away from the
+diagonal. Split there and follow both inverse images of the face to
+their common pinch, again with time separation as the parameter.
+
+The cross-cap equations are a local model. Lean proves the algebra
+over commutative rings and the conditional inequalities in scaled
+integers. Detecting the bracket, checking local chart regularity,
+continuing with floating-point Newton steps, and classifying global
+coverage remain numerical. A successful local solve still needs wire
+and solid validation.

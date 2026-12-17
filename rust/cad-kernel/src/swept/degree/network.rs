@@ -1385,3 +1385,6 @@ mod gaps;
 mod rim;
 #[path = "union.rs"]
 mod union;
+
+#[path = "order.rs"]
+mod order;
