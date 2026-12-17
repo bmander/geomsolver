@@ -22,11 +22,11 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 |---|---|---|---|
 | A | Input domains and tolerances | B-rep, trajectory and enclosure evaluators | Oriented, consistent trims, bounded charts and time slabs, certified outer extent, recorded source repairs and error budget |
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
-| C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs) and [strip graph](../src/swept/degree/isolation/atlas.rs) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
+| C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs) and [regular recovery](SupportRecovery.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
-| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs) and [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
+| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean) and [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | Analytical evaluation, interpolated geometry and native checks on selected examples | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
 | I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
 
@@ -36,7 +36,7 @@ C through E refine each other. A newly found trim or equality can force subdivis
 
 * The audit in [section_audit.rs](../examples/section_audit.rs) starts with roots of **untrimmed** equations. Its selection mode also tests clipping, ordering and visibility. A strip link proves continuity of one support branch. It cannot establish which two exposed faces share a trim edge.
 * The constructive path uses numerical sections, visibility and trace recovery. The archived yaw 80° run at `b1dff3b22` produced an OCCT-valid native solid with 980 faces, 2,640 shared edges and seven shells. It used interpolated contact geometry and a 0.461 nm source adjustment. Those checks leave search completeness and global approximation error open.
-* [Regular-cell selection](SectionIsolation.md#selecting-material-on-a-regular-region) connects C–F on supported regions with strictly ordered visits. On the translating balls the Rust tests check both axial directions at two radii for each of the five lengths, a transverse chart, the change of visibility across the circular seam and explicit deferrals on that seam and on coincident walls. A moving block exercises edge orientation and an annulus exercises curved clipping and holes. These are local checks.
+* [Regular-cell selection](SectionIsolation.md#selecting-material-on-a-regular-region) connects C–F on supported regions with strictly ordered visits. On the translating balls the Rust tests check both axial directions at two radii for each of the five lengths, a transverse chart, the change of visibility across the circular seam and explicit deferrals on that seam and on coincident walls. A moving block exercises edge orientation and an annulus exercises curved clipping and holes. The complete circular exchange is now checked in one projection. These are sectional checks.
 * **Missing connection** — resolve the remaining event regions, establish shared ownership across them, cover all required charts and use their selected incidences as input to G. In particular no complete sphere-family shell or new Benchy solid follows from the cell tests.
 
 The four archived atlas runs used the aligned 257-face Benchy. Each yaw contributed three 1 mm × 1 mm origin squares, one per axis. Reference lines used a separate search in the same kernel.
@@ -227,3 +227,66 @@ a closed cycle of shared incidences and check its material labels
 against the interval union. Parallel work on C and D must preserve
 that contract, including explicit failures for ambiguous branch
 incidence. Physical trim realization and native validation remain open.
+
+## C and G — A closed exchange cycle in one projection
+
+[Recovery](SectionIsolation.md#recovering-branches-split-by-parameter-cuts)
+lets a regular root extend across artificial cuts while preserving
+every visit. [Cycle transport](ExchangeCycle.lean) handles changes of
+the transverse graph coordinate in one projection. The [regression
+test](../src/swept/degree/isolation/recovery.rs) translates two disjoint
+unit balls by 3 along x. Both polar axes are z. The input meridians
+point along y so they lie on the outer silhouette. This choice leaves
+the inner seam independent of source-chart changes.
+
+Use one rectangular origin domain [−0.923, 0.917]², with rays along
++x and seven time bins. No circle seeds, special support equations or
+radial exclusions enter the search. The oracle checks every resulting
+cell against y² + z² = 3/4, checks both endpoint bounds of every
+exchange, requires one side to expose two visits and the other four,
+and requires a single reciprocal cycle returning both branch names to
+their initial positions. Removing a link or introducing an odd total
+permutation must fail.
+
+| Origin split depth | Exchange arcs | Axis changes | Name swaps | Unmatched ends | Result |
+|---|---:|---:|---:|---:|---|
+| 11 | 201 | 16 | 8 | 2 | Open at a pending support |
+| 12 | 247 | 22 | 12 | 0 | One cycle |
+| 13 | 363 | 38 | 16 | 0 | One cycle |
+
+The depth-12 regression used 691,160 interval tests, including 362,088
+for recovery. Of 3,465 regions, 312 remained unresolved away from the
+exchange. The arcs are subdivisions of one seam. They are not a count
+of B-rep edges. This closes the inner order exchange in a single view.
+The tangent outer contour and the cylinder walls need other evidence
+before the result can be a shell.
+
+### Four-yaw replay
+
+Same origin grid and original 100,000-test limit per query, with recovery
+using the remaining allowance. Regular counts exclude the separate
+arrangement checks. The other four resolved squares consist of three
+buried exchanges and one square with two regular children.
+
+| Yaw | Regular lines | Regular squares | Subdivided | Exchanges | Square C open | Square D open | Recovery tests |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 70° | 48 | 42 | 0 | 0 | 5 | 1 | 271 |
+| 80° | 48 | 39 | 0 | 0 | 9 | 0 | 447 |
+| 90° | 42 | 26 | 1 | 1 | 15 | 5 | 586 |
+| 110° | 38 | 24 | 0 | 2 | 13 | 9 | 579 |
+| Total | 176 | 131 | 1 | 3 | 42 | 15 | 1,883 |
+
+Thus 135 of 192 square queries completed local arrangement, up from
+108. All 307 regular line and square stacks matched the numerical center
+search, including 9,668 visits and 614 exposed crossings. Among the 30
+newly resolved support queries, three exposed further D failures.
+All 16 unresolved lines still defer at D. Whole-solid native validation
+and timing are still outstanding.
+
+**Next connection** — Cover the other side of the silhouette using a
+second projection. Distinguish a regular surface tangent to a view
+from an actual junction of generators. Require agreement on the shared
+spatial branch and on the adjacent material sectors before discarding
+any chart cut. Check the capsule walls and the transition to the cap
+patches against the interval union. The loop test alone cannot discharge
+these obligations.

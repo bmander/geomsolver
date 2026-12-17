@@ -164,7 +164,7 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
 
 fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
     if mode == "selection" {
-        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different,exchanges,exposed_exchanges");
+        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different,exchanges,exposed_exchanges,pending_before_recovery,recovery_tests");
     } else if mode == "atlas" {
         println!("axis,tile,build_ms,atlas_ms,strips,scan_links,cross_links,parameter_links,reference,definite,row_matches,row_empty,row_regular,row_fold,row_unknown,row_corner,row_tangent,empty,regular,fold,unknown,corner,tangent,components,charted");
     } else if mode == "events" {
@@ -307,6 +307,7 @@ fn selection(
         let start = Instant::now();
         let mut counts = [0; 8];
         let (mut visits, mut visible) = (0, 0);
+        let (mut pending, mut recovery) = (0, 0);
         let (mut exchanges, mut exposed) = (0, 0);
         let (mut matched, mut open, mut different) = (0, 0, 0);
         for (i, &(p, ref reference)) in references.iter().enumerate() {
@@ -315,7 +316,9 @@ fn selection(
                 lo[a] -= width * 0.5;
                 hi[a] += width * 0.5;
             }
-            let cover = index.isolate_adaptive(lo, hi, dir, 0, 100_000)?;
+            let mut cover = index.isolate_adaptive(lo, hi, dir, 0, 100_000)?;
+            pending += usize::from(!cover.nodes()[0].unresolved.is_empty());
+            recovery += cover.recover_support(100_000usize.saturating_sub(cover.tested()));
             for cell in cover.select_regions(0, 0) {
                 use SelectionIssue::*;
                 if let Err(issue) = &cell.visits {
@@ -404,7 +407,7 @@ fn selection(
         }
         let ms = start.elapsed().as_secs_f64() * 1000.;
         let stats = counts.map(|v| v.to_string()).join(",");
-        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3},{matched},{open},{different},{exchanges},{exposed}");
+        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3},{matched},{open},{different},{exchanges},{exposed},{pending},{recovery}");
     }
     Ok(())
 }

@@ -753,19 +753,74 @@ They cover the Newton identity, sign tests, unique fiber, clipping,
 incidence counts and endpoint identity. They do not prove that the
 underlying Rust evaluators meet the analytic hypotheses.
 
-For two neighboring strips in the same projection with the same
-transverse axis, match their shared free-coordinate cut exactly.
-Contract both branch parameters at one endpoint. Require the origin
-and the two roots to lie inside the other strip's domains of uniqueness,
-with matching generators and material labels. The other strip then
-has the same tied roots and therefore the same endpoint. Store the
-two region indices reciprocally in `neighbors`. Mere overlapping
-boxes or close points are insufficient. A missing link is explicit.
-Changes of transverse axis, corners, junctions and transitions between
-projections still require other incidence tests.
+For two neighboring strips in the same projection, identify the wall
+at each arc end. The transverse coordinate may vary along that wall
+or be fixed by it. Match the shared cut exactly, then require an
+endpoint enclosure strictly inside the opposite wall segment. Contract
+both branch parameters at the common endpoint. Require each to lie in
+the other strip's corresponding uniqueness domain. The other strip then
+has the same tied roots and therefore the same endpoint. Overlapping
+ranges and spatial proximity alone do not supply this evidence.
+
+A change of transverse axis can reverse the two branch names in the
+lower stack. Try the two permutations and exchange the two side labels
+along with the names. Check the signed material counts in both side
+stacks. Record each reciprocal link as the other region, its endpoint
+and the permutation. An unmatched end has no link. The link indices
+refer to this exact arrangement, before reordering or filtering.
+
+`ArrangedRegion::exchange_cycle(&regions, start)` traces from end zero
+of a chosen exchange. It follows the opposite end of each arc, requires
+the reciprocal link and returns a cycle only after returning to the
+initial entering end with the original branch names. A missing or
+inconsistent partner or an odd total permutation leaves it open.
+[ExchangeCycle.lean](ExchangeCycle.lean) checks the sector permutation,
+composition, reverse traversal, uniqueness of predecessors and the fact
+that a repeated directed arc on a reciprocal walk closes at its start.
+This proves neither the existence of the necessary links nor that all
+physical trims are represented. Projection changes, corner contacts
+and junctions still require separate incidence tests.
 
 In the selection audit, `exchanges` and `exposed_exchanges` are subsets
 of `depth`, measured before extra splits. For remaining square depth
 deferrals the diagnostic also records numerical corner differences
 and a separate arrangement with up to eight levels and 255 origin
 splits. Corner diagnostics never decide inclusion or ownership.
+
+### Recovering branches split by parameter cuts
+
+A regular root may cross an artificial subdivision plane as the line
+origin varies. Even when each child contains part of its graph, strict
+inclusion in either child can fail. A smaller origin cell need not fix
+the split. `RegionCover::recover_support(limit)` revisits these open
+parameter boxes with an explicit additional test budget. In the
+selection audit it receives only what remains of the original 100,000
+tests per query. The CSV records the number of regions with pending
+support before recovery and how many new interval tests were used.
+
+Retain the original smooth charts before cutting time bins. For each
+generator on a leaf, include all its inherited branches. Intersect a
+pending parameter box with necessary Krawczyk bounds. An exclusion
+removes the box. Otherwise try a larger box containing the surviving
+parameters and the interval image, clipped to the original smooth
+chart. Reject ambiguous chart ownership. A strict inclusion certifies a
+branch throughout the origin region. The new root need not have been in
+the pending fragment at every origin. The proof must cover every
+possible root of the fragment, and the enlarged box must be within the
+declared support domain.
+
+Compare each proposed branch to the existing branches of this generator.
+An inner bound contained in the other uniqueness box proves identity.
+Disjoint root bounds prove separate visits. A failed comparison never
+authorizes another visit. Bisect remaining boxes within depth and work
+limits. Commit all additions and remove the pending boxes for a
+generator only after accounting for every fragment. Otherwise keep
+the old list intact, including its pending boxes. The counters include
+failed work. Permanent missing enclosures remain deferred.
+
+[SupportRecovery.lean](SupportRecovery.lean) checks the implications of
+inclusion, uniqueness and separation given valid branch certificates.
+The [implementation](../src/swept/degree/isolation/recovery.rs) uses
+the existing interval operator and its analytic assumptions. It cannot
+convert a boundary root, a singularity or an actual birth into a regular
+branch without a new inclusion proof.

@@ -59,6 +59,7 @@ pub struct SectionIndex<'e, 'a> {
     boxes: Vec<SearchBox>,
     deferred: Vec<SearchBox>,
     // Source domain and knot limits must not be sewn as search splits.
+    domains: std::collections::BTreeMap<Generator, Vec<Box3>>,
     source_limits: std::collections::BTreeSet<(Generator, usize, u64)>,
 }
 
@@ -396,6 +397,7 @@ impl<'a> Envelope<'a> {
                     .ok_or_else(|| KernelError::failed("path cannot enclose motion jet"))
             })
             .collect::<Result<_, _>>()?;
+        let mut domains = std::collections::BTreeMap::<Generator, Vec<Box3>>::new();
         let mut source_limits = std::collections::BTreeSet::new();
         let mut cover = |g: Generator, u: Span, v: Span| {
             let range = match g {
@@ -408,6 +410,7 @@ impl<'a> Envelope<'a> {
                 on_sheet: cut(self, g).is_some(),
                 args: [u, v, [times[range.start].0[0], times[range.end - 1].0[1]]],
             };
+            domains.entry(g).or_default().push(cell.args);
             for (i, span) in cell.args.iter().enumerate() {
                 for &v in span {
                     source_limits.insert((g, i, limit_bits(v)));
@@ -525,6 +528,7 @@ impl<'a> Envelope<'a> {
             tree: Bvh::new(bounds.into_iter()),
             boxes,
             deferred,
+            domains,
             source_limits,
         })
     }
@@ -534,8 +538,8 @@ impl<'a> Envelope<'a> {
 mod parallel;
 pub use parallel::{
     ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, Crossing,
-    DepthExchange, EventBox, ParallelReport, ProjectionTest, RegionCover, RegionNode, RegionOrder,
-    RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip,
+    DepthExchange, EventBox, ExchangeLink, ParallelReport, ProjectionTest, RegionCover, RegionNode,
+    RegionOrder, RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip,
     SelectedRegion, SelectionIssue, StripLink, StripSeam,
 };
 

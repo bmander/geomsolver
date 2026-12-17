@@ -136,6 +136,16 @@ fn relative_order(
     Ok(())
 }
 
+/// Identity of an endpoint in the original arrangement and transport
+/// of the two visit names. When swapped, lower on this arc corresponds
+/// to upper on the other arc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExchangeLink {
+    pub region: usize,
+    pub end: usize,
+    pub swapped: bool,
+}
+
 /// A unique graph over the other varying origin coordinate, or a
 /// single transverse root on a 1D region. The branch at `lower[first]`
 /// continues to `upper[first+1]`, and conversely. Every other index is
@@ -155,7 +165,7 @@ pub struct DepthExchange {
     /// For each end, the region index on the opposite side of the
     /// shared cut, in the original arrange_regions result. None means
     /// an outer boundary or no established continuation.
-    pub neighbors: [Option<usize>; 2],
+    pub neighbors: [Option<ExchangeLink>; 2],
     /// Derivative of depth(second) - depth(first), in lower stack
     /// identity order, with respect to increasing transverse coordinate.
     pub derivative: Span,
@@ -411,99 +421,143 @@ fn graph(
     })
 }
 
-// Same projection, same index, adjacent closed strips. Either endpoint
-// enclosure must put the tied origin and BOTH support roots in the
-// other's uniqueness domains. Overlap alone is insufficient. The
-// decreasing gap convention fixes the pair permutation on both sides.
+// A wall fixes one varying origin coordinate. Arcs on opposite sides
+// of it may use either transverse axis, or terminate on a clipped side.
+#[derive(Clone, Copy)]
+struct End {
+    region: usize,
+    end: usize,
+    along: Span,
+}
+
+fn arc(r: &ArrangedRegion) -> &DepthExchange {
+    let Ok(RegionOrder::Exchange(x)) = &r.order else {
+        unreachable!()
+    };
+    x
+}
+
+// Put one tied origin and both its roots in the other chart's
+// uniqueness domains. The same wall cannot contain another crossing
+// there. See DepthExchange.endpoint and ExchangeCycle.sectors.
 fn continues(
     index: &SectionIndex,
     dir: V,
-    free: usize,
-    a: &ArrangedRegion,
-    b: &ArrangedRegion,
-) -> bool {
-    let (Ok(RegionOrder::Exchange(x)), Ok(RegionOrder::Exchange(y))) = (&a.order, &b.order) else {
-        return false;
-    };
+    regions: &[ArrangedRegion],
+    along: usize,
+    wall: usize,
+    a: End,
+    b: End,
+) -> Option<bool> {
     let poses = Default::default();
-    let cut = a.hi[free];
-    let inside = |x: &DepthExchange, end: usize, b: &ArrangedRegion, y: &DepthExchange| {
-        let [l, h] = x.ends[end];
-        let mut origin = c3(b.lo);
-        origin[free] = Iv::point(cut);
-        origin[x.axis] = Iv::new(l, h);
+    let cut = regions[a.region].hi[wall];
+    let inside = |a: End, b: End, swapped: bool| {
+        let x = arc(&regions[a.region]);
+        let target = &regions[b.region];
+        let y = arc(target);
+        let [l, h] = a.along;
+        if !(target.lo[along] < l && h < target.hi[along]) {
+            return false;
+        }
+        let mut origin = c3(target.lo);
+        origin[wall] = Iv::point(cut);
+        origin[along] = Iv::new(l, h);
         let line = Query::new(origin, dir, None, &[]).projection;
-        b.lo[x.axis] <= l
-            && h <= b.hi[x.axis]
-            && (0..2).all(|i| {
-                let p = x.lower[x.first + i];
-                let q = y.lower[y.first + i];
-                let same_label =
-                    |p: RegionVisit, q: RegionVisit| p.before == q.before && p.after == q.after;
-                same_label(p, q)
-                    && same_label(x.upper[x.first + i], y.upper[y.first + i])
-                    && p.root.unique.generator == q.root.unique.generator
-                    && p.root.unique.on_sheet == q.root.unique.on_sheet
-                    && {
-                        // Restrict the parameter enclosure to the shared
-                        // endpoint before asking for inclusion.
-                        let mut root = p.root;
-                        Equations {
-                            index,
-                            line: &line,
-                            cell: root.unique,
-                            shared: true,
-                            poses: &poses,
-                        }
-                        .restrict(&mut root);
-                        (0..3).all(|k| {
-                            let [lo, hi] = q.root.unique.args[k];
-                            let [u, v] = root.within[k];
-                            lo <= u && v <= hi
-                        })
-                    }
+        let (lower, upper) = if swapped {
+            (&y.upper, &y.lower)
+        } else {
+            (&y.lower, &y.upper)
+        };
+        (0..2).all(|i| {
+            let p = x.lower[x.first + i];
+            let q = lower[y.first + i];
+            let same_label =
+                |p: RegionVisit, q: RegionVisit| p.before == q.before && p.after == q.after;
+            if !same_label(p, q)
+                || !same_label(x.upper[x.first + i], upper[y.first + i])
+                || p.root.unique.generator != q.root.unique.generator
+                || p.root.unique.on_sheet != q.root.unique.on_sheet
+            {
+                return false;
+            }
+            let mut root = p.root;
+            Equations {
+                index,
+                line: &line,
+                cell: root.unique,
+                shared: true,
+                poses: &poses,
+            }
+            .restrict(&mut root);
+            (0..3).all(|k| {
+                let [lo, hi] = q.root.unique.args[k];
+                let [u, v] = root.within[k];
+                lo <= u && v <= hi
             })
+        })
     };
-    x.axis == y.axis && (inside(x, 1, b, y) || inside(y, 0, a, x))
+    [false, true]
+        .into_iter()
+        .find(|&swap| inside(a, b, swap) || inside(b, a, swap))
 }
 
-// The interior of each side is disjoint from all other sides in
-// the same direction along a cut. Merge the two sorted sequences.
-// Only use on a single, disjoint cover produced by arrange_regions.
+// Each side of a cut is partitioned into intervals with disjoint
+// interiors. Merge the sorted sides. Only use on a single disjoint
+// cover with a common index, projection and direction.
 pub(super) fn connect(index: &SectionIndex, dir: V, regions: &mut [ArrangedRegion]) {
     use std::collections::BTreeMap;
     let mut cuts = BTreeMap::new();
-    for (i, r) in regions.iter().enumerate() {
+    for (region, r) in regions.iter().enumerate() {
         let Ok(RegionOrder::Exchange(x)) = &r.order else {
             continue;
         };
-        let Some(free) = (0..3).find(|&j| j != x.axis && r.lo[j] < r.hi[j]) else {
+        let Some(ends) = x.free_ends else {
+            continue;
+        };
+        let Some(free) = (0..3).find(|&k| k != x.axis && r.lo[k] < r.hi[k]) else {
             continue;
         };
         let fixed = 3 - free - x.axis;
-        for (end, t) in [r.lo[free], r.hi[free]].into_iter().enumerate() {
-            if x.free_ends.is_none_or(|f| f[end] != [t; 2]) {
-                continue;
+        for (end, y) in ends.into_iter().enumerate() {
+            let t = x.ends[end];
+            for (wall, along, at, span) in [(free, x.axis, y, t), (x.axis, free, t, y)] {
+                let side = if at == [r.lo[wall]; 2] {
+                    0
+                } else if at == [r.hi[wall]; 2] {
+                    1
+                } else {
+                    continue;
+                };
+                let key = (along, wall, limit_bits(r.lo[fixed]), limit_bits(at[0]));
+                cuts.entry(key).or_insert_with(|| [Vec::new(), Vec::new()])[side].push(End {
+                    region,
+                    end,
+                    along: span,
+                });
+                break;
             }
-            let key = (x.axis, free, limit_bits(r.lo[fixed]), limit_bits(t));
-            cuts.entry(key).or_insert_with(|| [Vec::new(), Vec::new()])[end].push(i);
         }
     }
-    for ((axis, free, _, _), [mut starts, mut ends]) in cuts {
+    for ((along, wall, _, _), [mut starts, mut ends]) in cuts {
         for side in [&mut starts, &mut ends] {
-            side.sort_unstable_by(|&i, &j| regions[i].lo[axis].total_cmp(&regions[j].lo[axis]));
+            side.sort_unstable_by(|i, j| {
+                regions[i.region].lo[along].total_cmp(&regions[j.region].lo[along])
+            });
         }
         let (mut i, mut j) = (0, 0);
         while i < ends.len() && j < starts.len() {
             let (a, b) = (ends[i], starts[j]);
-            let (u, v) = (regions[a].hi[axis], regions[b].hi[axis]);
-            if u > regions[b].lo[axis]
-                && v > regions[a].lo[axis]
-                && continues(index, dir, free, &regions[a], &regions[b])
-            {
-                for (k, end, other) in [(a, 1, b), (b, 0, a)] {
-                    if let Ok(RegionOrder::Exchange(x)) = &mut regions[k].order {
-                        x.neighbors[end] = Some(other);
+            let (u, v) = (regions[a.region].hi[along], regions[b.region].hi[along]);
+            if u > regions[b.region].lo[along] && v > regions[a.region].lo[along] {
+                if let Some(swapped) = continues(index, dir, regions, along, wall, a, b) {
+                    for (here, other) in [(a, b), (b, a)] {
+                        if let Ok(RegionOrder::Exchange(x)) = &mut regions[here.region].order {
+                            x.neighbors[here.end] = Some(ExchangeLink {
+                                region: other.region,
+                                end: other.end,
+                                swapped,
+                            });
+                        }
                     }
                 }
             }
@@ -512,6 +566,51 @@ pub(super) fn connect(index: &SectionIndex, dir: V, regions: &mut [ArrangedRegio
             }
             if v <= u {
                 j += 1;
+            }
+        }
+    }
+}
+
+impl ArrangedRegion {
+    /// Trace the component beginning at the low free-coordinate end
+    /// of an exchange. Each item gives its entering end and cumulative
+    /// permutation relative to the initial lower-side order. Require
+    /// reciprocal links, exact return and identity of both branch names.
+    /// None for a non-exchange, a broken link or an unclosed component.
+    pub fn exchange_cycle(regions: &[Self], start: usize) -> Option<Vec<ExchangeLink>> {
+        let get = |i: usize| match &regions.get(i)?.order {
+            Ok(RegionOrder::Exchange(x)) => Some(x.as_ref()),
+            _ => None,
+        };
+        let mut path = Vec::new();
+        let mut here = ExchangeLink {
+            region: start,
+            end: 0,
+            swapped: false,
+        };
+        loop {
+            if path.len() >= regions.len() {
+                return None;
+            }
+            path.push(here);
+            let exit = 1 - here.end;
+            let to = get(here.region)?.neighbors[exit]?;
+            let back = *get(to.region)?.neighbors.get(to.end)?;
+            if back
+                != Some(ExchangeLink {
+                    region: here.region,
+                    end: exit,
+                    swapped: to.swapped,
+                })
+            {
+                return None;
+            }
+            here = ExchangeLink {
+                swapped: here.swapped ^ to.swapped,
+                ..to
+            };
+            if here.region == start {
+                return (here.end == 0 && !here.swapped).then_some(path);
             }
         }
     }

@@ -7,9 +7,9 @@ use super::*;
 mod adaptive;
 pub use adaptive::{
     ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, Crossing, DepthExchange,
-    EventBox, ProjectionTest, RegionCover, RegionNode, RegionOrder, RegionVisit, RunCut, RunEnd,
-    SectionAtlas, SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue, StripLink,
-    StripSeam,
+    EventBox, ExchangeLink, ProjectionTest, RegionCover, RegionNode, RegionOrder, RegionVisit,
+    RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip, SelectedRegion,
+    SelectionIssue, StripLink, StripSeam,
 };
 
 /// One support branch over the entire convex hull of these origins.

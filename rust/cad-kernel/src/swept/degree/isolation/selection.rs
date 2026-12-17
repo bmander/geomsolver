@@ -6,7 +6,7 @@ use crate::topo::Pcurve;
 
 #[path = "depth.rs"]
 mod depth;
-pub use depth::DepthExchange;
+pub use depth::{DepthExchange, ExchangeLink};
 
 /// Arrangement on one closed origin region, including the first
 /// outstanding obligation if neither regular nor a simple exchange.
@@ -587,7 +587,14 @@ mod tests {
                     panic!("{p:?}");
                 };
                 assert_eq!(c.exposed(), !buried);
-                assert_eq!(c.neighbors[1 - i], Some(1 - i));
+                assert_eq!(
+                    c.neighbors[1 - i],
+                    Some(ExchangeLink {
+                        region: 1 - i,
+                        end: i,
+                        swapped: false
+                    })
+                );
                 assert_eq!(c.neighbors[i], None);
             }
             // Coincident endpoint bounds cannot justify identifying a

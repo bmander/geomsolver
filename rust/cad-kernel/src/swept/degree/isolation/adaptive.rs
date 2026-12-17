@@ -2,10 +2,14 @@
 //! parameter box is independent of that for every other support.
 use super::*;
 
+#[path = "recovery.rs"]
+mod recovery;
+
 #[path = "selection.rs"]
 mod selection;
 pub use selection::{
-    ArrangedRegion, DepthExchange, RegionOrder, RegionVisit, SelectedRegion, SelectionIssue,
+    ArrangedRegion, DepthExchange, ExchangeLink, RegionOrder, RegionVisit, SelectedRegion,
+    SelectionIssue,
 };
 
 #[path = "continuation.rs"]
