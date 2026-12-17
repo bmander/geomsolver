@@ -4,7 +4,7 @@ use cad_kernel::{
     swept::{
         degree::{
             BoundaryEvent, Envelope, EventBox, Generator, Hit, ProjectionTest, RootBox, RunCut,
-            SearchBox, SectionIndex, SectionReport, StripSeam,
+            SearchBox, SectionIndex, SectionReport, SelectionIssue, StripSeam,
         },
         dump,
     },
@@ -40,9 +40,9 @@ fn main() -> Result<(), String> {
     let full_grid = match mode.as_deref() {
         None => false,
         Some("grid") => true,
-        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas") => false,
+        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas" | "selection") => false,
         _ => return Err(
-            "expected atlas, events, continue, adaptive, regions, tiles, grid or no sampling mode"
+            "expected selection, atlas, events, continue, adaptive, regions, tiles, grid or no sampling mode"
                 .into(),
         ),
     };
@@ -65,7 +65,7 @@ fn main() -> Result<(), String> {
     eprintln!("yaw {yaw} bins {bins} index {:?}", now.elapsed());
     if matches!(
         mode.as_deref(),
-        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas")
+        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas" | "selection")
     ) {
         return tiles(&env, &index, count, mode.as_deref().unwrap());
     }
@@ -162,7 +162,9 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
 }
 
 fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
-    if mode == "atlas" {
+    if mode == "selection" {
+        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms");
+    } else if mode == "atlas" {
         println!("axis,tile,build_ms,atlas_ms,strips,scan_links,cross_links,parameter_links,reference,definite,row_matches,row_empty,row_regular,row_fold,row_unknown,row_corner,row_tangent,empty,regular,fold,unknown,corner,tangent,components,charted");
     } else if mode == "events" {
         println!(
@@ -199,6 +201,10 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Resu
                     o
                 })
                 .collect();
+            if mode == "selection" {
+                selection(index, axis, tile, origins[36], d)?;
+                continue;
+            }
             if matches!(mode, "adaptive" | "continue" | "events" | "atlas") {
                 adaptive(index, axis, tile, origins[36], d, mode)?;
                 continue;
@@ -255,6 +261,61 @@ fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Resu
             batch.branches.len(),batch.branches.iter().map(|b|b.origins.len()).sum::<usize>(),
             batch.branches.iter().map(|b|b.origins.len()).max().unwrap_or(0));
         }
+    }
+    Ok(())
+}
+
+// Use the same reference lines as the strip audit, first as points
+// and then as small regions. Count each region once, by the first
+// unmet obligation. This is a diagnostic, not a swept-area estimate.
+fn selection(
+    index: &SectionIndex,
+    axis: usize,
+    tile: usize,
+    center: [f64; 3],
+    dir: [f64; 3],
+) -> Result<(), String> {
+    let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
+    for width in [0., 0.001] {
+        let start = Instant::now();
+        let mut counts = [0; 8];
+        let (mut visits, mut visible) = (0, 0);
+        for i in 0..16 {
+            let mut p = center;
+            p[j] = (center[j] - 0.5) + ((i % 4) as f64 + 0.37) / 4.;
+            p[k] = (center[k] - 0.5) + ((i / 4) as f64 + 0.59) / 4.;
+            let (mut lo, mut hi) = (p, p);
+            for a in [j, k] {
+                lo[a] -= width * 0.5;
+                hi[a] += width * 0.5;
+            }
+            let cover = index.isolate_adaptive(lo, hi, dir, 0, 100_000)?;
+            for cell in cover.select_regions(0, 0) {
+                use SelectionIssue::*;
+                if let Err(issue) = &cell.visits {
+                    eprintln!(
+                        "axis {axis} tile {tile} sample {i} width {width} origin {p:?} {issue:?}"
+                    );
+                }
+                counts[match cell.visits {
+                    Ok(stack) => {
+                        visits += stack.len();
+                        visible += stack.iter().filter(|v| v.exposed()).count();
+                        0
+                    }
+                    Err(Support(_)) => 1,
+                    Err(Enclosure(_)) => 2,
+                    Err(SourceTrim(_)) => 3,
+                    Err(Flow(_)) => 4,
+                    Err(Orientation(_)) => 5,
+                    Err(Depth(_)) => 6,
+                    Err(NegativeCoverage(_) | Unbalanced(_)) => 7,
+                }] += 1;
+            }
+        }
+        let ms = start.elapsed().as_secs_f64() * 1000.;
+        let stats = counts.map(|v| v.to_string()).join(",");
+        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3}");
     }
     Ok(())
 }

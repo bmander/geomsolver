@@ -2,6 +2,10 @@
 //! parameter box is independent of that for every other support.
 use super::*;
 
+#[path = "selection.rs"]
+mod selection;
+pub use selection::{RegionVisit, SelectedRegion, SelectionIssue};
+
 #[path = "continuation.rs"]
 mod continuation;
 pub use continuation::{
@@ -120,13 +124,17 @@ impl RegionNode {
     }
 
     fn bisect(&self, dir: V) -> Option<(usize, f64)> {
+        Self::bisect_box(self.lo, self.hi, dir)
+    }
+
+    fn bisect_box(lo: V, hi: V, dir: V) -> Option<(usize, f64)> {
         // Length of the origin displacement transverse to the lines,
         // up to a constant factor. Moving along a line cannot help.
         (0..3)
             .filter_map(|i| {
-                let mid = self.lo[i] * 0.5 + self.hi[i] * 0.5;
-                let span = (self.hi[i] - self.lo[i]) * dir[(i + 1) % 3].hypot(dir[(i + 2) % 3]);
-                (span > 0. && self.lo[i] < mid && mid < self.hi[i]).then_some((i, mid, span))
+                let mid = lo[i] * 0.5 + hi[i] * 0.5;
+                let span = (hi[i] - lo[i]) * dir[(i + 1) % 3].hypot(dir[(i + 2) % 3]);
+                (span > 0. && lo[i] < mid && mid < hi[i]).then_some((i, mid, span))
             })
             .max_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(i, m, _)| (i, m))

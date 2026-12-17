@@ -29,8 +29,9 @@ mod index;
 mod isolation;
 pub use isolation::{
     BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, Crossing, EventBox, ParallelReport,
-    ProjectionTest, RegionCover, RegionNode, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas,
-    SectionIndex, SectionReport, SectionRow, SectionRun, SectionStrip, StripLink, StripSeam,
+    ProjectionTest, RegionCover, RegionNode, RegionVisit, RootBox, RunCut, RunEnd, SearchBox,
+    SectionAtlas, SectionIndex, SectionReport, SectionRow, SectionRun, SectionStrip,
+    SelectedRegion, SelectionIssue, StripLink, StripSeam,
 };
 #[path = "degree/join.rs"]
 mod join;

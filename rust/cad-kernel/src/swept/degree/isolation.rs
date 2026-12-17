@@ -529,8 +529,8 @@ impl<'a> Envelope<'a> {
 mod parallel;
 pub use parallel::{
     BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, Crossing, EventBox, ParallelReport,
-    ProjectionTest, RegionCover, RegionNode, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun,
-    SectionStrip, StripLink, StripSeam,
+    ProjectionTest, RegionCover, RegionNode, RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow,
+    SectionRun, SectionStrip, SelectedRegion, SelectionIssue, StripLink, StripSeam,
 };
 
 impl Equations<'_, '_, '_> {

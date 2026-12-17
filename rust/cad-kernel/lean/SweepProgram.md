@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Next milestone** — Carry one complete family through the interval search, source trims, visibility, sewing and independent checks. Use the two translating balls below. Freeze the Benchy cases as integration tests. A new singularity handler earns priority when it closes an identified gap in this chain.
+**Current milestone** — Carry one complete family through the interval search, source trims, visibility, sewing and independent checks. Use the two translating balls below. Freeze the Benchy cases as integration tests. A new singularity handler earns priority when it closes an identified gap in this chain.
 
 ## What counts as done
 
@@ -16,16 +16,16 @@ We can enumerate the obligations of an answer. A short list of named singulariti
 
 ## Dependency map
 
-Read down the rows for one case. Different algorithms may discharge the same obligation. The evidence column describes existing work at `71d97dead` plus the new cell lemma. Each exit test applies to the **whole declared input**.
+Read down the rows for one case. Different algorithms may discharge the same obligation. The evidence column starts with the baseline at `71d97dead` and includes the regular-cell selector. Each exit test applies to the **whole declared input**.
 
 | ID | Required result | Existing evidence | Exit test |
 |---|---|---|---|
 | A | Input domains and tolerances | B-rep, trajectory and enclosure evaluators | Oriented, consistent trims, bounded charts and time slabs, certified outer extent, recorded source repairs and error budget |
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs) and [strip graph](../src/swept/degree/isolation/atlas.rs) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
-| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs) and local sign identities | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
+| D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and local seams | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
-| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport](SectionCell.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
+| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs) and Benchy construction | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | Analytical evaluation, interpolated geometry and native checks on selected examples | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
 | I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
@@ -36,7 +36,8 @@ C through E refine each other. A newly found trim or equality can force subdivis
 
 * The audit in [section_audit.rs](../examples/section_audit.rs) follows roots of **untrimmed** equations. A strip link proves continuity of one support branch. It cannot establish which two exposed faces share a trim edge.
 * The constructive path uses numerical sections, visibility and trace recovery. The archived yaw 80° run at `b1dff3b22` produced an OCCT-valid native solid with 980 faces, 2,640 shared edges and seven shells. It used interpolated contact geometry and a 0.461 nm source adjustment. Those checks leave search completeness and global approximation error open.
-* **Missing connection** — pass named, clipped and oriented visits from C–D into E–F, then use the selected cells and their incidences as the input to G. Closing the last unknown support box alone would leave this connection open.
+* [Regular-cell selection](SectionIsolation.md#selecting-material-on-a-regular-region) connects C–F on supported regions with strictly ordered visits. On the translating balls the Rust tests check both axial directions at two radii for each of the five lengths, a transverse chart, the change of visibility across the circular seam and explicit deferrals on that seam and on coincident walls. A moving block exercises edge orientation and an annulus exercises curved clipping and holes. These are local checks.
+* **Missing connection** — resolve the remaining event regions, establish shared ownership across them, cover all required charts and use their selected incidences as input to G. In particular no complete sphere-family shell or new Benchy solid follows from the cell tests.
 
 The four archived atlas runs used the aligned 257-face Benchy. Each yaw contributed three 1 mm × 1 mm origin squares, one per axis. Reference lines used a separate search in the same kernel.
 
@@ -76,3 +77,31 @@ The theorem works for **any supplied list**, even an incomplete one. The example
 For every failure record the first open ID, input revision, domain or feature IDs, violated invariant, witness, tolerance and cost. Reduce it to a reusable fixture. Prioritize wrong accepted results, then missing connections between stages, then unresolved domains by impact and cost. Add third derivatives when a measured C or E obstruction needs them. Do not infer an error class from a yaw angle.
 
 Run `lean SectionCell.lean` in this directory to check the transport proof and examples. [Section isolation](SectionIsolation.md) gives the Rust audit command and its assumptions.
+
+## Regular-cell baseline and next obligation
+
+The [selection audit](SectionIsolation.md#selecting-material-on-a-regular-region)
+used the aligned 257-face dump with SHA-256
+`b3040c7154d0a1a220b38878be1301c7589c536538a1b00f9740f822b3acc69f`.
+It tested 48 reference lines and 48 squares of side 0.001 mm per yaw.
+No sample completed selection. The first unmet obligations were as follows.
+
+| Yaw | Line C | Line D | Square C | Square D |
+|---|---:|---:|---:|---:|
+| 70° | 0 | 48 | 12 | 36 |
+| 80° | 0 | 48 | 14 | 34 |
+| 90° | 0 | 48 | 24 | 24 |
+| 110° | 0 | 48 | 22 | 26 |
+
+D first stopped on three B-spline faces and one cylinder, all with
+inverse pcurves. The source contains 122 inverse pcurves on splines,
+157 on cylinders, two on extrusions and one on a cone, in addition to
+663 on planes. The first-failure counts cannot tell us how many later
+obligations will fail.
+
+**D next** — Enclose inverse parameter curves over edge intervals.
+Prove the selected inverse branch stays on the intended patch, respect
+periodic lifts and bound the residual introduced by source tolerances.
+Check a trimmed spline with a hole and a periodic seam independently.
+Run the same four probes again. Preserve unproved boxes and report any
+new failure category before changing event or sewing rules.

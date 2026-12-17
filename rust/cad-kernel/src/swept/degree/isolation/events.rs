@@ -259,7 +259,7 @@ impl Equations<'_, '_, '_> {
     // Existence is already proved. Intersect the witness with its
     // Krawczyk image at the shared origin, without changing the domain
     // on which uniqueness was proved.
-    fn tighten<const N: usize>(&self, within: &mut Box3) {
+    pub(in crate::swept::degree::isolation) fn tighten<const N: usize>(&self, within: &mut Box3) {
         let axes = self.cell.axes();
         let x = std::array::from_fn(|i| within[axes[i]]);
         let Ok(Some(k)) = isolate::krawczyk::<N>(self, &x) else {

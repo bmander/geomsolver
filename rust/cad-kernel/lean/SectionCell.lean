@@ -91,3 +91,95 @@ example : atExit 1 1 [0,1,2,3] = (1,1) := by decide
 example : atExit 1 1 [0,2,1,3] = (1,1) := by decide
 example : atExit 1 2 [0,1] = (1,0) := by decide
 end SectionCell
+
+namespace SectionCell
+open Lean.Grind
+
+-- At face contact the time column is a linear combination of the
+-- two source tangent columns in the projection. The determinant is
+-- minus projected area times the (unsigned-source) fold factor.
+-- This avoids dividing by a small surface metric in the interval test.
+theorem facePivot {R : Type} [CommRing R]
+    (xu xv yu yv a b gu gv gt : R) :
+    let xt := a*xu + b*xv
+    let yt := a*yu + b*yv
+    xu*(yv*gt-yt*gv) + xv*(yt*gu-yu*gt) + xt*(yu*gv-yv*gu) =
+      -(xu*yv-xv*yu)*(a*gu+b*gv-gt) := by
+  dsimp
+  grind
+
+-- In cyclic coordinates with pivot k last, the two projection
+-- covectors cross to d_k * d. Hence the sign of d_k times the
+-- determinant above is positive on entry, for either ray direction.
+theorem rayArea {R : Type} [CommRing R]
+    (dx dy dk ax ay ak bx by_ bk : R) :
+    (dk*ax-dx*ak)*(dk*by_-dy*bk) - (dk*bx-dx*bk)*(dk*ay-dy*ak) =
+    dk*(dx*(ay*bk-ak*by_) + dy*(ak*bx-ax*bk) + dk*(ax*by_-ay*bx)) := by
+  grind
+
+variable {X I R : Type} [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R]
+    [DecidableLT R] [OfNat R 0]
+
+private theorem sumAppend (a b : List Int) : (a ++ b).sum = a.sum + b.sum := by
+  induction a with
+  | nil => simp
+  | cons x xs ih => simp [ih, Int.add_assoc]
+
+private theorem identicalSum (l : List I) (f g : I → Int)
+    (h : ∀ i ∈ l, f i = g i) : (l.map f).sum = (l.map g).sum :=
+  congrArg List.sum (List.map_congr_left h)
+
+-- The implementation sorts the disjoint depth ranges once, then
+-- scans the list. Its accumulator on either side agrees with the
+-- unordered definition for every pivot of a strictly ordered stack.
+theorem scan (depth score : I → X → R) (x : X) (p : I) (left right : List I)
+    (earlier : ∀ i ∈ left, depth i x < depth p x)
+    (later : ∀ i ∈ right, depth p x < depth i x) :
+    let jump := fun i => if 0 < score i x then (1 : Int) else -1
+    let before := (left.map jump).sum
+    sides depth score (left ++ p :: right) p x = (before, before + jump p) := by
+  let j := fun i => if 0 < score i x then (1 : Int) else -1
+  let l := fun i => if depth i x < depth p x then j i else 0
+  let r := fun i => if depth p x < depth i x then 0 else j i
+  have ll := identicalSum left l j (by intro i hi; simp [l, earlier i hi])
+  have lr := identicalSum left r j (by
+    intro i hi
+    have h := (Std.lt_iff_le_and_not_ge.mp (earlier i hi)).1
+    simp [r, Std.not_lt.mpr h])
+  have rl := identicalSum right l (fun _ => 0) (by
+    intro i hi
+    have h := (Std.lt_iff_le_and_not_ge.mp (later i hi)).1
+    simp [l, Std.not_lt.mpr h])
+  have rr := identicalSum right r (fun _ => 0) (by intro i hi; simp [r, later i hi])
+  have self : ¬ depth p x < depth p x := Std.not_lt.mpr (Std.le_refl _)
+  change (((left ++ p :: right).map l).sum, ((left ++ p :: right).map r).sum) =
+    ((left.map j).sum, (left.map j).sum + j p)
+  have zeros : (right.map (fun _ => (0 : Int))).sum = 0 := by
+    clear rl rr later
+    induction right <;> simp_all
+  simp only [List.map_append, List.map_cons, sumAppend, List.sum_cons, ll, lr, rl, rr, zeros]
+  simp [l, r, self]
+end SectionCell
+
+namespace SectionCell
+-- For an arc wholly ahead of the query box, every crossing of the
+-- witness ordinate toggles the endpoint side. Subdivision at any
+-- finite sequence of interior sides cancels in pairs, so extrema and
+-- the choice of coedge direction do not affect crossing parity.
+def toggles (a : Bool) : List Bool → Bool
+  | [] => false
+  | b :: bs => (a ^^ b) ^^ toggles b bs
+
+theorem arcParity (a b : Bool) (cuts : List Bool) :
+    toggles a (cuts ++ [b]) = (a ^^ b) := by
+  induction cuts generalizing a with
+  | nil => simp [toggles]
+  | cons c cs ih =>
+    simp only [List.cons_append, toggles, ih]
+    cases a <;> cases b <;> cases c <;> decide
+
+theorem reverseArc (a b : Bool) (cuts : List Bool) :
+    toggles a (cuts ++ [b]) = toggles b (cuts.reverse ++ [a]) := by
+  rw [arcParity, arcParity]
+  cases a <;> cases b <;> decide
+end SectionCell

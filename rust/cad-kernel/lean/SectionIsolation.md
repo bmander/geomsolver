@@ -512,3 +512,63 @@ the earlier region cover before strip construction. It differs from
 the count of roots in guaranteed strip interiors. Both concern
 untrimmed equations. Source visibility and a closed B-rep require
 additional work.
+
+## Selecting material on a regular region
+
+Call `index.isolate_adaptive(lo, hi, dir, depth, limit)?.select_regions(extra_depth, splits)`.
+This API uses the incremental support tree directly. It does not use Newton
+hits to discard candidates. Each leaf inherits every root and deferral
+along its path. A leaf with any unresolved support returns
+`SelectionIssue::Support`. An empty successful stack has a different
+meaning. It means every candidate was excluded, subject to the index,
+source validity and enclosure assumptions above.
+
+[The selector](../src/swept/degree/isolation/selection.rs) contracts
+inherited boxes on the child and tests active source domains over their
+full UV enclosures. It supports line pcurves, directly enclosed pcurve
+geometry and plane inverses of enclosed space curves. A continuous trim arc
+wholly to the right of a disjoint UV box contributes the parity of its
+endpoint sides at one witness ordinate. Pieces wholly above, below or
+to the left contribute zero. Subdivide other arcs or return an unresolved
+trim. The witness applies to the entire box since every accepted piece
+avoids it. This requires closed, consistent UV loops. No inferred repair
+of mismatched endpoints is included. Knots, paired edges and roots on
+auxiliary intersection sheets still require separate ownership tests.
+
+For a regular face contact let J be the three-row Jacobian of the
+projected equations and normal speed. At contact the time tangent is
+a linear combination of the spatial tangents. Expanding along that
+column gives
+
+    dₖ det J = −dₖ² (d · R(Sᵤ × Sᵥ)) (a gᵤ + b gᵥ − gₜ).
+
+The sign is positive at an entrance. Source reversal changes the
+normal and fold signs together. Caps use oriented normal speed and
+the projected normal. Ordinary swept edges use the difference of
+the adjacent positive-flow indicators and the oriented edge sweep.
+
+Sort by the intervals for d · X. Only strict separation authorizes a
+scan. The extra depth and split budget refine ambiguous order in
+origin space without restarting support search. Remaining overlaps
+retain both parameter boxes, including time, for event resolution.
+A negative prefix or nonzero terminal coverage rejects the entire
+stack. `RegionVisit::exposed()` selects transitions between zero and
+positive coverage. Retain the hidden visits for subsequent incidence
+work. These decisions cover regular cells only. They do not construct
+a seam in an unresolved overlap or join adjacent regions.
+
+[SectionCell.lean](SectionCell.lean) checks the pivot identities, finite
+parity cancellation, agreement of the sorted scan with the direct
+definition, and transport across a cell under the stated hypotheses.
+It assumes the geometric and enclosure facts used by these reductions.
+It does not verify the Rust implementation or prove all contacts found.
+
+Run the following diagnostic for each yaw, with the aligned source
+dump and the same settings used for the strip audit.
+
+    cargo run --release --example section_audit -- boat 1 80 96 selection
+
+For each of the 16 reference origins on each axis the diagnostic tests
+a point and a 0.001 mm square. It records the first unmet obligation
+per region with no extra origin splits. Counts are sensitive to search
+order, work budgets and widths. They measure that sample only.
