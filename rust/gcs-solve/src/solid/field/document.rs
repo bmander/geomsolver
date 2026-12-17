@@ -155,6 +155,23 @@ pub(crate) fn section(sk: &Sketch,face: usize) -> Result<(Basis,PlanarField,Opti
     Ok((basis,field,reach))
 }
 
+/// **How far a drawn face reaches along each of `ways`** from `from`: the least and the greatest of
+/// `way · (x − from)` over its loops' edges (`face_loops`, `Edge::bounds_along`), read once for
+/// them all.  Its material lies within the convex hull of its boundary, so between them.
+pub(crate) fn section_span<const N: usize>(sk: &Sketch,face: usize,from: [f64;3],
+    ways: [[f64;3];N]) -> Result<[[f64;2];N],String> {
+    let (b,loops) = face_loops(sk,face)?;
+    if loops.iter().all(|l| l.is_empty()) {
+        return Err("a face with no edge reaches nowhere".into());
+    }
+    Ok(ways.map(|w| {
+        let at = crate::space::dot(crate::space::sub(b.o,from),w);
+        let n = [crate::space::dot(b.u,w),crate::space::dot(b.v,w)];
+        loops.iter().flatten().map(|e| e.bounds_along(n))
+            .fold([f64::INFINITY,f64::NEG_INFINITY],|s,e| [s[0].min(at+e[0]),s[1].max(at+e[1])])
+    }))
+}
+
 fn extruded(sk: &Sketch,face: usize,range: [f64;2],draft: f64) -> Result<ExtrudedField,String> {
     let (basis,loops) = face_loops(sk,face)?;
     let field = ExtrudedField::new(PlanarField::from_loops(&loops,0.)?,basis.o,basis.u,basis.v,range)

@@ -48,41 +48,40 @@ pub struct Carried {
 
 /// How a screw's or a slide's path crosses the section's plane: once (`Level`: a slide's crossing
 /// plane, a screw's plane square to its axis), or once a turn where the plane holds a screw's axis
-/// (`Axial`: the angle about the axis of the half-plane the section lies in, and the heights along
-/// the axis it spans).
+/// (`Axial`: the half-plane the section lies in and its reach there).
 #[derive(Clone, Copy, Debug)]
 enum Crossing {
     Level,
-    Axial { side: f64, heights: [f64; 2] },
+    Axial(Axial),
 }
 
-/// A screw's section in a plane holding its axis: the half-plane it lies in and the heights it
-/// spans, refused where it reaches the axis or across it, or — carried more than a turn — where it
-/// spans as much as the screw rises a turn, so the sweep would meet itself.
-fn axial(sk: &Sketch, face: u32, screw: &Screw, roll: [f64; 2]) -> Result<Crossing, String> {
-    let poly = super::face_poly(sk, face as usize, super::REPORT_UNIT).ok_or("no such face")?;
-    let pts: Vec<V> = poly.pts.iter().map(|&(x, y)| poly.basis.lift(x, y)).collect();
+/// A screw's section in a plane holding its axis: the half-plane it lies in, how near the axis it
+/// comes and the heights it spans (exact, off its loops' edges: `field::section_span`), refused
+/// where it reaches the axis or across it, or — carried more than a turn — where it spans as much
+/// as the screw rises a turn, so the sweep would meet itself.
+fn axial(sk: &Sketch, face: u32, normal: V, screw: &Screw, roll: [f64; 2])
+    -> Result<Axial, String> {
     // across the plane from the axis, square to it
-    let out = crate::space::cross(poly.basis.normal(), screw.axis);
-    let sides: Vec<f64> = pts.iter().map(|&p| dot(sub(p, screw.origin), out)).collect();
-    let size = pts.iter().map(|&p| crate::space::norm(sub(p, poly.basis.o))).fold(0.0, f64::max);
-    let near = 1e-9 * (1.0 + size);
-    let positive = sides.iter().all(|&x| x > near);
-    if !positive && !sides.iter().all(|&x| x < -near) {
+    let out = crate::space::unit(crate::space::cross(normal, screw.axis));
+    let [across, heights] =
+        crate::solid::field::section_span(sk, face as usize, screw.origin, [out, screw.axis])?;
+    let tol = 1e-9 * (1.0 + across[0].abs().max(across[1].abs()));
+    let (out, near) = if across[0] > tol {
+        (out, across[0])
+    } else if across[1] < -tol {
+        (out.map(|x| -x), -across[1])
+    } else {
         return Err("a face swept by a screw about a line in its plane lies on one side of the \
             line: one that reaches the axis, or across it, sweeps a body that meets itself".into());
-    }
-    let heights = pts.iter().map(|&p| screw.height(p))
-        .fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], h| [a.min(h), b.max(h)]);
+    };
     // what it rises a turn
     let rise = (screw.advance / TAU * screw.period()).abs();
-    if roll[1] - roll[0] > screw.period() + 1e-12 && heights[1] - heights[0] >= rise - near {
+    if roll[1] - roll[0] > screw.period() + 1e-12 && heights[1] - heights[0] >= rise - tol {
         return Err(format!("a face carried more than a turn up a screw spans less along its axis \
             than the screw rises a turn ({}): this one spans {}, so its sweep meets itself",
             crate::vocab::num(rise), crate::vocab::num(heights[1] - heights[0])));
     }
-    let side = screw.angle(crate::space::add(screw.origin, if positive { out } else { out.map(|x| -x) }));
-    Ok(Crossing::Axial { side, heights })
+    Ok(Axial::new(out, near, heights, screw))
 }
 
 /// The constant twist motion `m` is, where it is one.
@@ -139,7 +138,7 @@ impl Carried {
         } else if (1.0 - across).abs() <= 1e-9 {
             Some(Crossing::Level)
         } else if super::defined::lies_in(&b, screw.origin, screw.axis) {
-            Some(axial(sk, face, &screw, roll)?)
+            Some(Crossing::Axial(axial(sk, face, b.normal(), &screw, roll)?))
         } else {
             return Err("a face swept by a screw is read where its plane is square to the screw's \
                 axis or holds it, so the screw carries each point across it once a turn: a \
@@ -208,7 +207,11 @@ impl Carried {
         }
         let normal = b.normal();
         let frame = crate::brep::geom::Frame::about(s.origin, s.axis);
-        Ok(Reading { carried: self.clone(), crossing, basis: b, normal, frame, region, planes })
+        let axial = match crossing {
+            Crossing::Level => None,
+            Crossing::Axial(a) => Some(a),
+        };
+        Ok(Reading { carried: self.clone(), axial, basis: b, normal, frame, region, planes })
     }
 }
 
@@ -252,7 +255,8 @@ pub fn face_names(sk: &Sketch, solid: usize) -> Option<Vec<String>> {
 /// rolls that could carry it into the face.
 pub(crate) struct Reading {
     carried: Carried,
-    crossing: Crossing,
+    /// An axial crossing's half-plane and the section's reach in it; none for a level one.
+    axial: Option<Axial>,
     basis: Basis,
     /// The section's plane's normal, and the frame about the screw's axis its angles are read in.
     normal: V,
@@ -279,39 +283,138 @@ impl Reading {
     /// The reading at `p`: negative within the sweep.
     pub fn value(&self, p: V) -> f64 {
         let s = &self.carried.screw;
-        let rise = s.advance / TAU;
-        match self.crossing {
-            Crossing::Level => {
-                let rate = dot(self.normal, s.axis) * rise;
+        match &self.axial {
+            None => {
+                let rate = dot(self.normal, s.axis) * (s.advance / TAU);
                 self.at(p, dot(self.normal, sub(p, self.basis.o)) / rate, rate.abs())
             }
-            Crossing::Axial { side, heights } => {
-                let period = s.period();
-                let speed = crate::space::norm(s.velocity(p));
-                // the rolls a turn apart carrying `p` into the section's half-plane, those that
-                // carry it back to a height the section spans within a turn of the interval
-                let l = self.frame.local(p);
-                let first = (l[1].datan2(l[0]) - side) / s.ratio;
-                let back = heights.map(|h| -s.time_to(p, h));
-                let [t0, t1] = self.carried.roll;
-                let mut lo = back[0].min(back[1]).max(t0) - period;
-                let mut hi = back[0].max(back[1]).min(t1) + period;
-                if lo > hi {
-                    let mid = ((lo + hi) / 2.0).clamp(t0, t1);
-                    (lo, hi) = (mid - period, mid + period);
-                }
-                let mut best = f64::INFINITY;
-                let mut k = ((lo - first) / period).ceil();
-                while first + k * period <= hi {
-                    let t = first + k * period;
-                    // a roll whose way past the interval already reaches the best reads no more
-                    if self.beyond(t, speed) < best {
-                        best = best.min(self.at(p, t, speed));
-                    }
-                    k += 1.0;
-                }
-                best
+            Some(a) => self.through_axis(a, p),
+        }
+    }
+
+    /// **An axial crossing's reading at `p`: finite everywhere and one-Lipschitz**, as every term
+    /// of a region is (`field::region`: a box is enclosed by its centre's value within its
+    /// half-diagonal, and a sweep's source by its value within its travel).
+    ///
+    /// The rolls a turn apart carry `p` back into the section's half-plane, to the radius `ρ` it
+    /// stands at and a height that falls with the roll.  Each has a term: the section's value at
+    /// the point carried back (held to the strip the section lies in: no nearer the axis than it
+    /// comes, between the heights it spans — its field, a convex loop's sides' greatest, reads
+    /// less than the distance past a corner), or how far the roll falls outside the interval.  As
+    /// `p` moves a length round the axis at `ρ` its height in the half-plane moves `c / ρ` (`c`
+    /// the screw's rise a radian), so no further out than `ρ₀` (`Axial::inner`, half the section's
+    /// least radius) the section's value moves at most `√(1 + c²/ρ₀²)` a length, and is taken over
+    /// that; the roll past the interval is read as the arc it turns at `ρ₀`, less than the point's
+    /// own.  The reading is the least term over **every** such roll — where the angle wraps, each
+    /// roll passes to the next, so the least is continuous — and is found exactly: a term is no
+    /// less than its height's way past the section's and its arc past the interval, a bound least
+    /// at one roll and rising either way from it, so the rolls are read outward from there until
+    /// the bound reaches the best.
+    ///
+    /// Within `ρ₀` the reading is a floor (`Axial::floor`): positive, rising with `ρ`, and below
+    /// every term there (each reads at least the strip's inner side).  The least of the two is
+    /// one-Lipschitz across the axis too, and negative exactly where a roll within the interval
+    /// carries the point back into the face.
+    fn through_axis(&self, a: &Axial, p: V) -> f64 {
+        let s = &self.carried.screw;
+        let l = self.frame.local(p);
+        let rho = l[0].dhypot(l[1]);
+        let floor = a.floor(rho);
+        if rho <= a.inner {
+            return floor;
+        }
+        let period = s.period();
+        let first = (l[1].datan2(l[0]) - a.side) / s.ratio;
+        // the rolls that carry `p` back to the heights the section spans
+        let back = a.heights.map(|h| (l[2] - h) / a.rise);
+        let (b0, b1) = (back[0].min(back[1]), back[0].max(back[1]));
+        // carried back over a roll, `p` stands at `rho` in the half-plane, at a height falling with
+        // the roll: where it stands in the section's plane, at the axis's height, and the axis
+        let (x0, y0) = self.basis.view_coords(crate::space::add(s.origin, a.out.map(|x| x * rho)));
+        let up = [dot(s.axis, self.basis.u), dot(s.axis, self.basis.v)];
+        let wide = a.near - rho;
+        let term = |t: f64, beyond: f64| {
+            let h = l[2] - a.rise * t;
+            let strip = wide.max(h - a.heights[1]).max(a.heights[0] - h);
+            let value = self.region.value([x0 + h * up[0], y0 + h * up[1]]);
+            (value.max(strip) / a.stretch).max(beyond)
+        };
+        // where a term's bound is least: where the heights' rolls and the interval's meet, or
+        // between their nearer ends at the roll the two ways past are as far
+        let [t0, t1] = self.carried.roll;
+        let least = if b1 < t0 {
+            (a.climb * b1 + a.arc * t0) / (a.climb + a.arc)
+        } else if b0 > t1 {
+            (a.climb * b0 + a.arc * t1) / (a.climb + a.arc)
+        } else {
+            0.5 * (b0.max(t0) + b1.min(t1))
+        };
+        // a term is no less than its bound, a number only past the heights or the interval
+        // (within both, a term is as deep as the section): read the roll `k` turns from `first`
+        // where its bound is below the best
+        let mut best = f64::INFINITY;
+        let mut read = |k: f64| {
+            let t = first + k * period;
+            let beyond = self.beyond(t, a.arc);
+            let bound = (a.climb * (b0 - t).max(t - b1)).max(beyond);
+            let below = !(bound > 0.0 && bound >= best);
+            if below {
+                best = best.min(term(t, beyond));
             }
+            below
+        };
+        let k0 = ((least - first) / period).round();
+        read(k0);
+        for way in [-1.0, 1.0] {
+            let mut k = k0 + way;
+            while read(k) {
+                k += way;
+            }
+        }
+        best.min(floor)
+    }
+}
+
+/// **An axial crossing as its reading takes it** (`Reading::through_axis`): the half-plane the
+/// section lies in (`side`, its angle about the axis, and `out`, the unit way out into it), how
+/// near the axis the section comes and the heights it spans (`near`, `heights`), the radius within
+/// which the reading is its floor (`inner`), the stretch the section's value is taken over outside
+/// it, the screw's rise a radian of its roll (`rise`), and how fast a roll moves a point's height
+/// taken over the stretch (`climb`) and turns a point at `inner` (`arc`).
+#[derive(Clone, Copy, Debug)]
+struct Axial {
+    side: f64,
+    out: V,
+    near: f64,
+    heights: [f64; 2],
+    inner: f64,
+    stretch: f64,
+    rise: f64,
+    climb: f64,
+    arc: f64,
+}
+
+impl Axial {
+    fn new(out: V, near: f64, heights: [f64; 2], s: &Screw) -> Axial {
+        let side = s.angle(crate::space::add(s.origin, out));
+        let rise = s.advance / TAU;
+        let inner = 0.5 * near;
+        // the screw's rise a radian of its turn, against the radius
+        let stretch = (1.0 + (rise / s.ratio / inner).powi(2)).sqrt();
+        let (climb, arc) = (rise.abs() / stretch, inner * s.ratio.abs());
+        Axial { side, out, near, heights, inner, stretch, rise, climb, arc }
+    }
+
+    /// **The floor at `rho` from the axis**: what the strip's inner side reads at `inner` (`q`),
+    /// rising a length a length outside it, and falling inside it no faster than leaves it half
+    /// of `q` on the axis — so positive everywhere, one-Lipschitz, and at most `q` within `inner`,
+    /// where every term reads `q` or more.
+    fn floor(&self, rho: f64) -> f64 {
+        let q = (self.near - self.inner) / self.stretch;
+        if rho >= self.inner {
+            q + (rho - self.inner)
+        } else {
+            q - (q / (2.0 * self.inner)).min(1.0) * (self.inner - rho)
         }
     }
 }

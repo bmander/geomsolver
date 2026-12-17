@@ -3214,6 +3214,26 @@ before anything else (a tool no thread, a motion no rack to it, or ends in the r
 membership a hair either side), `a_thread_whose_ends_reach_the_wheel_is_left_to_the_other_roads`,
 `a_face_gears_worm_is_the_racks_within_its_ring_charted_by_its_stations` (the helicon's worm left
 to the others within the whole cylinder, taken within the ring and charted by its stations there).
+**A drawing reaches the rack's road through the closed class's admission** (`closed::reads_general`,
+`generated::admits`): under a motion no constant twist, a tool that is a thread (`Thread::read`: its
+faces a screw's sheets of one line and rise, its ends planes square to it) under a motion that is a
+rack's to it over the roll (`Rack::read`: a turn or a screw about that line seen from a turn, the
+roll whole turns of the observer and whole leads of the slide) is admitted before the convex tool of
+revolution's contact is asked — as `k2` builds it before anything else — by the tool's B-rep and
+the trajectory's structure alone, nothing sampled, whatever row the class asked first refused it by
+(a thread's faces are T1's: no closed form of the walk reads a screwed sheet). What the road asks of
+a blank, the thread's ends clear of its reach, is asked where it builds, and a thread it leaves to
+the other roads is refused there in the closed class's words. A roll that is no whole turn of the
+observer is no rack's, and the first refusal stands. The tool may itself be swept material: a
+drawing's thread is a face carried up a screw (`solid::carried`, sets.md) kept between two planes,
+a body built of a sweep, and the sweep that hobs with it reads the thread's field over the roll —
+one-Lipschitz, as a sweep's source must be (sets.md, `carried::Reading`) — where its STL is held to
+its material field. Gates: `swept_dispatch::a_thread_hobbing_its_wheel_is_admitted_by_its_structure`
+(the kernel's, no drawing), `solid_sweeps_examples::the_worm_and_its_wheel_are_the_closed_classs_by_their_structure`
+and `the_worm_hobs_its_wheel` (slow tier: `solid_sweeps/worm_wheel.sv`, brep-bench's worm wheel
+from its document, to 34429.34924855 within 1e-8, built 1.4e-9 from it; its field agreement finds
+no disagreement, and leaves undecided within its evaluations about a third of its probes, each a
+tenth of a millimetre inside a flank, where the thread slides past for turns of the roll).
 **Where the turn does not chart a run, the thread's stations do** (`generated::stations`): where
 `touching` refuses it, or its sheets over the turn stray past `STRAY` of the reach's radii from its
 axis (a run of the crest's corners alone, each fan running from one face's instant to the other's,

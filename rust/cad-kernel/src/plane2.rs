@@ -214,22 +214,35 @@ impl Edge {
         crate::planar::Seg::Conic {a,m,b,w}
     }
 
-    pub fn radial_bounds(&self) -> [f64;2] {
-        // a conic's arc lies within its control triangle
-        if let Self::Conic {a,m,b,..} = *self {
-            return [a[0].min(m[0]).min(b[0]),a[0].max(m[0]).max(b[0])];
-        }
-        let mut lo = self.at(0.)[0].min(self.at(1.)[0]);
-        let mut hi = self.at(0.)[0].max(self.at(1.)[0]);
-        if let Self::Arc {center,radius,start,sweep,..} = *self {
-            for angle in [0.,PI] {
-                if ((angle-start)*sweep.signum()).rem_euclid(TAU) <= sweep.abs() {
-                    let r = center[0]+radius*angle.dcos();
-                    lo = lo.min(r); hi = hi.max(r);
+    /// The least and the greatest of the first coordinate over the edge (a meridian's radii).
+    pub fn radial_bounds(&self) -> [f64;2] { self.bounds_along([1.,0.]) }
+
+    /// **How far the edge reaches along `n`**: the least and the greatest of `n · x` over it — a
+    /// line's at its ends, an arc's there or where its circle turns along `n` within its sweep, a
+    /// conic's within its control triangle's corners.
+    pub fn bounds_along(&self,n: [f64;2]) -> [f64;2] {
+        let along = |p: [f64;2]| dot(n,p);
+        let span = |a: f64,b: f64| [a.min(b),a.max(b)];
+        match *self {
+            // a conic's arc lies within its control triangle
+            Self::Conic {a,m,b,..} => {
+                let [lo,hi] = span(along(a),along(b));
+                [lo.min(along(m)),hi.max(along(m))]
+            }
+            Self::Line {..} => span(along(self.at(0.)),along(self.at(1.))),
+            Self::Arc {center,radius,start,sweep,..} => {
+                let [mut lo,mut hi] = span(along(self.at(0.)),along(self.at(1.)));
+                // the circle's two points furthest along `n` and against it
+                let (size,toward) = (norm(n),n[1].datan2(n[0]));
+                for (angle,sign) in [(toward,1.),(toward+PI,-1.)] {
+                    if ((angle-start)*sweep.signum()).rem_euclid(TAU) <= sweep.abs() {
+                        let x = along(center)+sign*radius*size;
+                        lo = lo.min(x); hi = hi.max(x);
+                    }
                 }
+                [lo,hi]
             }
         }
-        [lo,hi]
     }
 
     pub fn reflect(&mut self) {

@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Sweep dispatch admits a thread hobbing a blank to the closed class by
+  its structure: a tool whose faces are one screw's sheets between end
+  planes square to its axis, under a turn or a screw about that axis
+  seen from a turn, over a roll after which both stand as they began.
+  It is the motion `cut_from` already builds by the rack's road; a
+  caller that asks `dispatch::sweep` first is no longer refused at T1.
+
 - A convex round that ends on a face no closed form bounds (a spline
   wall, a sheet) is cut off past it: the run is carried on by the
   face's own continuation until its section is past the face, and the

@@ -1,14 +1,16 @@
 //! **The closed class** (#721 F2c5's dispatch, docs/swept-solid-design.md): a sweep the other
 //! classes refuse, of a polyhedral tool under one slide, turn or screw (or under a slide a tool of
 //! planes, cylinders, cones and balls, its edges lines and circles; or under any other rigid motion,
-//! a convex tool of revolution or a polyhedral tool), built by the kernel's one
+//! a convex tool of revolution, a polyhedral tool, or a thread turning about its own axis seen
+//! from a turn over a roll after which both stand as they began), built by the kernel's one
 //! pipeline (`brep::swept::closed`) — the blank split by every candidate face of the sweep's
 //! boundary at once, each cell kept where the kernel's membership says it is no member of the
 //! sweep. Under a constant twist nothing about the tool's contacts is sampled at admission: what
 //! the pipeline asks is the tool's and the motion's structure (rows C1 and C2, the kernel's
 //! `closed::reads`). Under any other motion the contact moves on the tool, so its structure is
 //! read at instants along the roll (`closed::reads_general`: a contact curve for a tool of
-//! revolution, or the slide instants of planar faces). A refusal preserves the reason from the
+//! revolution, or the slide instants of planar faces; a thread hobbing is read by its structure
+//! alone, the rack it is to the blank). A refusal preserves the reason from the
 //! class asked first. What it cannot settle it refuses while it builds (C3, a cell whose membership
 //! stays unsettled, with the
 //! point). The solver reads the tool, the motion and the roll off the drawing and says the
