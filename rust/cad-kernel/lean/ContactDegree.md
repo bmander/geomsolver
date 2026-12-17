@@ -618,3 +618,6 @@ additional contact roots can find a poor interpolation but cannot
 establish a uniform error bound between samples. In particular the
 coefficient test in `SplineBudget.md` concerns compression *after*
 interpolation in the chosen chart.
+
+For an independent interval audit of individual line sections and the
+limits of the completeness claim, see [SectionIsolation.md](SectionIsolation.md).

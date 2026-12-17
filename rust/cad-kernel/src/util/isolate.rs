@@ -469,7 +469,7 @@ fn about<const N: usize>(bx: &[[f64;2];N]) -> ([f64;N],[Iv;N]) {
 
 /// `K(X)` over the box `bx`, or `None` where the mean-value form proves the box holds no root;
 /// `Err(())` where the Jacobian's enclosure or its middle's inverse is wanting.
-fn krawczyk<const N: usize>(sys: &dyn System<N>,bx: &[[f64;2];N]) -> Result<Option<[Iv;N]>,()> {
+pub(crate) fn krawczyk<const N: usize>(sys: &dyn System<N>,bx: &[[f64;2];N]) -> Result<Option<[Iv;N]>,()> {
     let (m,r) = about(bx);
     let (range,j) = sys.over(bx);
     // off nought across the box, an equation at a time: its values over the box, or `Fᵢ(m) +

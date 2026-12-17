@@ -906,6 +906,73 @@ theorem Cover.found {X : Type} {critical seeded box : X → Prop}
   | narrow kept _ child => exact child (kept x inside key)
   | split both _ _ l r => exact (both x inside).elim l r
 
+-- A line section of a moving support. The first two rows eliminate
+-- the line parameter using one nonzero direction component. In Rust
+-- no reciprocal or normalized direction is needed to evaluate them.
+section LineSection
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem projection (x y z a b d inv : R) (pivot : inv*d = 1) :
+    (d*x-a*z = 0 ∧ d*y-b*z = 0) ↔
+      ∃ t, x = a*t ∧ y = b*t ∧ z = d*t := by
+  constructor
+  · rintro ⟨h,k⟩
+    refine ⟨inv*z, ?_, ?_, ?_⟩ <;> grind
+  · rintro ⟨t,rfl,rfl,rfl⟩
+    grind
+
+-- A spline cut by a cylinder. At any point of positive radius
+-- the squared implicit row has the same null directions as the
+-- radial residual. No derivative of the sampled trace is required.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem cylinderJet (x y u v r h : R) (onCut : x*x+y*y=r*r) :
+    (x+h*u)*(x+h*u)+(y+h*v)*(y+h*v)-r*r =
+    h*(2*(x*u+y*v)+h*(u*u+v*v)) := by grind
+
+-- One row of K = m − Y F(m) + (I − Y J(X))(X−m).
+-- f is a component of Y F(m). a,b,d are the corresponding
+-- components of a mean-value row of Y J. x,y,z are offsets.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem krawczykRow (m f a b d x y z : R)
+    (root : f+a*x+b*y+d*z = 0) :
+    m+x = m-f+(1-a)*x-b*y-d*z := by grind
+
+-- Scaled to the unit box. In a strict interval inclusion each row's
+-- absolute coefficient sum is less than one, regardless of the
+-- signed offset. The inequalities below are the two enclosing ends.
+omit [DecidableLE R] in
+theorem rowFactor {offset row : R} (lo : -1 < offset-row)
+    (hi : offset+row < 1) : row < 1 := by grind
+
+-- Apply the rectangle fixed-point proof at a single section. The
+-- interval mean-value and row bounds, completeness, the clamping
+-- map and equivalence of fixed points to zeros are explicit inputs.
+-- A separate numerical root proposal is unnecessary for existence.
+theorem sectionRoot (arch : Arch R) (complete : Complete R)
+    {box image root : V R → Prop} {T project : V R → V R}
+    {c : V R} {D q : R}
+    (bounded : ∀ x, box x → dist x c ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (enclosed : ∀ x, box x → image (T x)) (inside : ∀ x, image x → box x)
+    (contract : ∀ x y, box x → box y → dist (T x) (T y) ≤ q*dist x y)
+    (solves : ∀ x, box x → (T x = x ↔ root x)) :
+    ∃ x, image x ∧ root x ∧ ∀ y, box y → root y → y = x := by
+  obtain ⟨curve,graph,_⟩ := rectangle arch complete (I := fun _ => True)
+    (T := fun _ => T) (B := 0) bounded into fixed shrink factor strict
+    (fun _ _ x hx => inside _ (enclosed x hx)) (fun _ _ => contract)
+    (fun _ _ _ _ _ _ => by rw [self]; grind)
+  have h := graph 0 trivial
+  obtain ⟨hx,fx⟩ := (h _).mpr rfl
+  have cover := enclosed _ hx
+  rw [fx] at cover
+  exact ⟨_,cover,(solves _ hx).mp fx,fun y hy ry => (h y).mp ⟨hy,(solves _ hy).mpr ry⟩⟩
+
+end LineSection
+
 end Discovery
 
 theorem parametric (arch : Arch R) (complete : Complete R)

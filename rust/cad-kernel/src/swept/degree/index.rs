@@ -440,3 +440,15 @@ impl Seed {
         })
     }
 }
+
+impl Seed {
+    pub(super) fn at(g: Generator, domain: [[f64; 2]; 3]) -> Self {
+        Self {
+            g,
+            lo: domain.map(|x| x[0]),
+            hi: domain.map(|x| x[1]),
+            center: usize::MAX,
+            bounds: Bounds::new(),
+        }
+    }
+}

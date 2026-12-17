@@ -224,6 +224,20 @@ impl Enclosed<1> for BSpline {
 }
 
 impl BSpline {
+    /// The second derivative on one spline span. Differentiate the
+    /// homogeneous difference net and apply A = W P twice.
+    pub(crate) fn acceleration(&self,t: [f64;2],p: I3,d: I3) -> Option<I3> {
+        let (n,k) = (self.poles.len(),self.degree);
+        let [lo,hi] = self.domain();
+        if t[0] < lo || t[1] > hi || k == 0 { return None }
+        let pole = |i: usize| lift(c3(self.poles[i]),[0.;3],self.weights.as_ref().map_or(1.,|w| w[i]));
+        let diff = |i| difference(k,&self.knots,i,pole(i),pole(i+1));
+        let (v,_) = spline(k,&self.knots,n,&pole,t,false);
+        let (dv,dd) = spline(k-1,&self.knots[1..],n-1,&diff,t,k > 1);
+        let dd = if k == 1 { [Iv::point(0.);4] } else { dd };
+        Some(std::array::from_fn(|i| (dd[i]-p[i]*dd[3]-d[i]*dv[3].times(2.))/v[3]))
+    }
+
     /// `enclose`, its whole spans' Bézier forms read from `forms` where given (`span_forms`).
     fn enclosed_with(&self,[t]: [[f64;2];1],forms: Option<&SpanForms>) -> Patch<1> {
         // (a periodic spline's stretch leaving its domain is the same points moved back onto it by
@@ -449,7 +463,7 @@ impl Net {
     /// (`S` less `about`); a polynomial net's `W` is one, its differences nought. What a sheet's
     /// offset's partials are read from (Weingarten's, `offset_enclosed`). `None` where a degree
     /// reaches `BEZIER`, a weight is not positive, or a difference's knot gap is empty.
-    fn second_partials(&self,u: [f64;2],v: [f64;2],s: &Patch<2>) -> Option<[I3;3]> {
+    pub(crate) fn second_partials(&self,u: [f64;2],v: [f64;2],s: &Patch<2>) -> Option<[I3;3]> {
         let (du,dv) = (self.du,self.dv);
         if !(du < BEZIER && dv < BEZIER) { return None }
         let (nu,nv) = (self.poles.len(),self.poles[0].len());

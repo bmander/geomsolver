@@ -25,6 +25,9 @@ mod boundary;
 mod chart;
 #[path = "degree/index.rs"]
 mod index;
+#[path = "degree/isolation.rs"]
+mod isolation;
+pub use isolation::{RootBox, SearchBox, SectionIndex, SectionReport};
 #[path = "degree/join.rs"]
 mod join;
 #[path = "degree/junction.rs"]

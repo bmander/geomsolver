@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 mod along;
 mod tumble;
+pub use tumble::MotionJet;
 pub use along::{Along,Guide};
 
 type V3 = [f64;3];
@@ -359,6 +360,9 @@ pub trait Path: Send + Sync + std::fmt::Debug {
     /// Time derivative of the material velocity expressed in body
     /// coordinates at a fixed source point, if available.
     fn body_velocity_rate(&self, _t: f64, _point: V3) -> Option<V3> { None }
+    /// Outward enclosures of the pose and its first two derivatives.
+    /// Section isolation must defer when the path cannot supply these.
+    fn motion_jet(&self, _domain: Interval) -> Option<MotionJet> { None }
     /// The pose at `t` alone: `at`'s, unless the path reads it more cheaply.
     fn pose(&self, t: f64) -> Result<Pose, KernelError> { let m = self.at(t)?; Ok(Pose { r: m.r, p: m.p }) }
     /// What the motion does over `[a, b]` of the parameter, enclosed (`Stretch`), or `None` where it
