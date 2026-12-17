@@ -906,7 +906,7 @@ impl Envelope<'_> {
     }
 }
 
-fn split_at(
+pub(super) fn split_at(
     paths: &mut Vec<Vec<Seam>>,
     net: &mut Network,
     index: usize,

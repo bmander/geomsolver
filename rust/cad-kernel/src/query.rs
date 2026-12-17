@@ -3244,11 +3244,11 @@ impl<'a> Located<'a> {
     /// read there: `nearest_feature`'s distance, unsigned — read on the boundary too, where
     /// `nearest_feature` gives none (a point on an edge, whose side `solid_place` reads `On`).
     pub(crate) fn nearest_unsigned(&self,p: V,reach: f64) -> Option<(f64,Feature)> {
-        self.nearest_foot(p,reach,None).map(|(d,feature,_,_)| (d,feature))
+        self.nearest_foot(p,reach,None,None).map(|(d,feature,_,_)| (d,feature))
     }
 
     fn nearest_read(&self,p: V,reach: f64,feet: Option<&mut Feet>) -> Option<Nearest> {
-        let (d,feature,at,side) = self.nearest_foot(p,reach,feet)?;
+        let (d,feature,at,side) = self.nearest_foot(p,reach,feet,None)?;
         let outside = match side.or_else(|| match feature { Feature::Edge {edge,t} => self.edge_side(edge,t,sub(p,at)),_ => None }) {
             Some(out) => out,
             None => match self.solid_place(p) { Place::In => false,Place::Out => true,Place::On => return None },
@@ -3256,8 +3256,15 @@ impl<'a> Located<'a> {
         Some(Nearest {signed:if outside { d } else { -d },feature,at})
     }
 
+    /// The unsigned foot on one closed face, including all its edges.
+    /// Exclusion of a moving point has to allow a different supporting
+    /// ball for each wall at a reentrant corner.
+    pub(crate) fn face_foot(&self,fi: usize,p: V,feet: &mut Feet) -> Option<(f64,V)> {
+        self.nearest_foot(p,f64::INFINITY,Some(feet),Some(fi)).map(|(d,_,at,_)| (d,at))
+    }
+
     /// The nearest feature's distance, the feature, its point and the side its face's normal reads.
-    fn nearest_foot(&self,p: V,reach: f64,mut feet: Option<&mut Feet>) -> Option<(f64,Feature,V,Option<bool>)> {
+    fn nearest_foot(&self,p: V,reach: f64,mut feet: Option<&mut Feet>,only: Option<usize>) -> Option<(f64,Feature,V,Option<bool>)> {
         if let Some(f) = feet.as_deref_mut() {
             if f.faces.len() != self.b.faces().len() { f.faces = vec![None;self.b.faces().len()] }
             if f.edges.len() != self.b.edges().len() { f.edges = vec![None;self.b.edges().len()] }
@@ -3267,7 +3274,8 @@ impl<'a> Located<'a> {
         // face's normal says)
         let mut best: Option<(f64,Feature,V,Option<bool>)> = None;
         let mut seen: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
-        for (fi,f) in self.b.faces().iter().enumerate() {
+        for fi in only.map_or(0..self.b.faces().len(),|i| i..i+1) {
+            let f = &self.b.faces()[fi];
             if gap(self.space[fi],p) > reach { continue }
             let warm = feet.as_deref().and_then(|w| w.faces[fi]).and_then(|h| f.surface.foot_from(p,h)).filter(|&uv| {
                 // (a foot stands square to the surface, `p` off it along its normal alone, or on

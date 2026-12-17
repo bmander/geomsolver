@@ -356,7 +356,8 @@ impl Envelope<'_> {
             }
         }
         let net = self.unify(paths, net)?;
-        self.finish_tangent(paths, net)
+        let net = self.finish_tangent(paths, net)?;
+        Ok(self.clip_returns(paths, net))
     }
     fn return_cap(&self, a: Seam, b: Seam, len: f64) -> Option<Junction> {
         let (edge, cap) = if matches!(a.sides[0].generator, Edge(_)) {

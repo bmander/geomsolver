@@ -19,7 +19,7 @@ impl Envelope<'_> {
     // Five equations (equal position and zero speed on each face)
     // leave one parameter. The visit separation can turn around on
     // this arc, so cut with a plane perpendicular to the chord.
-    fn contact_cut(&self, mut s: Seam, p: V, axis: V) -> Option<Seam> {
+    pub(super) fn contact_cut(&self, mut s: Seam, p: V, axis: V) -> Option<Seam> {
         let [Face(i), Face(j)] = s.sides.map(|h| h.generator) else {
             return None;
         };

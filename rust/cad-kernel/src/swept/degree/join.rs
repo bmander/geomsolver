@@ -245,6 +245,12 @@ impl Envelope<'_> {
     /// Smooth contact at the start or end of a sweep. Fix time and
     /// continue the zero of the contact function in the source face.
     pub fn cap_contact(&self, cap: Hit, through: V) -> Result<Option<Seam>, KernelError> {
+        let Some(s) = self.cap_station(cap, through)? else {
+            return Ok(None);
+        };
+        self.visible_join(s)
+    }
+    pub(super) fn cap_station(&self, cap: Hit, through: V) -> Result<Option<Seam>, KernelError> {
         let (j, t) = match cap.generator {
             Generator::Start(i) => (i, self.span[0]),
             Generator::End(i) => (i, self.span[1]),
@@ -294,12 +300,12 @@ impl Envelope<'_> {
                     generator: Generator::Face(j),
                     ..a
                 };
-                return self.visible_join(Seam {
+                return Ok(Some(Seam {
                     kind: SeamKind::Cap,
                     sides: [a, b],
                     point: x,
                     tangent,
-                });
+                }));
             }
             u -= (h * gv - g * hv) / det;
             v -= (g * hu - h * gu) / det;
