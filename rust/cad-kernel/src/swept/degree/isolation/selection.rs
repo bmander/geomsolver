@@ -6,6 +6,22 @@ use crate::topo::Pcurve;
 
 #[path = "depth.rs"]
 mod depth;
+pub use depth::DepthExchange;
+
+/// Arrangement on one closed origin region, including the first
+/// outstanding obligation if neither regular nor a simple exchange.
+#[derive(Debug)]
+pub struct ArrangedRegion {
+    pub lo: V,
+    pub hi: V,
+    pub order: Result<RegionOrder, SelectionIssue>,
+}
+
+#[derive(Debug)]
+pub enum RegionOrder {
+    Regular(Vec<RegionVisit>),
+    Exchange(Box<DepthExchange>),
+}
 
 /// A visit retained in the signed stack, including buried crossings.
 #[derive(Debug, Clone, Copy)]
@@ -325,7 +341,8 @@ fn select(
     hi: V,
     dir: V,
     roots: &[RootBox],
-) -> Result<Vec<RegionVisit>, SelectionIssue> {
+    exchanges: bool,
+) -> Result<RegionOrder, SelectionIssue> {
     let proj = Query::new(
         std::array::from_fn(|i| Iv::new(lo[i], hi[i])),
         dir,
@@ -347,7 +364,20 @@ fn select(
             stack.push(v);
         }
     }
-    depth::order(index, &proj, &poses, &mut stack)?;
+    match depth::order(index, &proj, &poses, &mut stack) {
+        Ok(()) => scan(stack).map(RegionOrder::Regular),
+        Err(SelectionIssue::Depth(pair)) if exchanges => {
+            if let Some(seam) = depth::exchange(index, &proj, &poses, &stack, *pair)? {
+                Ok(RegionOrder::Exchange(Box::new(seam)))
+            } else {
+                Err(SelectionIssue::Depth(pair))
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn scan(stack: Vec<Candidate>) -> Result<Vec<RegionVisit>, SelectionIssue> {
     let mut before = 0usize;
     let mut visits = Vec::with_capacity(stack.len());
     for Candidate { root, depth, enter } in stack {
@@ -377,7 +407,30 @@ impl RegionCover<'_, '_, '_> {
     /// When depth ranges overlap, split the origin box up to `depth`
     /// extra levels within a shared `splits` budget. Never split a cell
     /// with incomplete support. The output includes all pending regions.
-    pub fn select_regions(&self, depth: usize, mut splits: usize) -> Vec<SelectedRegion> {
+    pub fn select_regions(&self, depth: usize, splits: usize) -> Vec<SelectedRegion> {
+        self.arrange(depth, splits, false)
+            .into_iter()
+            .map(|r| SelectedRegion {
+                lo: r.lo,
+                hi: r.hi,
+                visits: r.order.map(|o| match o {
+                    RegionOrder::Regular(v) => v,
+                    RegionOrder::Exchange(_) => unreachable!(),
+                }),
+            })
+            .collect()
+    }
+
+    /// Also isolate a single regular exchange of neighboring depths.
+    /// Both side stacks and the common crossing refer to the same roots.
+    /// Other depth failures retain the ordinary subdivision budget.
+    pub fn arrange_regions(&self, depth: usize, splits: usize) -> Vec<ArrangedRegion> {
+        let mut regions = self.arrange(depth, splits, true);
+        depth::connect(self.index, self.dir, &mut regions);
+        regions
+    }
+
+    fn arrange(&self, depth: usize, mut splits: usize, exchanges: bool) -> Vec<ArrangedRegion> {
         let mut out = Vec::new();
         let mut roots = Vec::new();
         let mut stack = vec![(0, 0, None)];
@@ -394,7 +447,7 @@ impl RegionCover<'_, '_, '_> {
                 while let Some((lo, hi, levels)) = parts.pop() {
                     let visits = match pending {
                         Some(b) => Err(SelectionIssue::Support(b)),
-                        None => select(self.index, lo, hi, self.dir, &roots),
+                        None => select(self.index, lo, hi, self.dir, &roots, exchanges),
                     };
                     if levels > 0 && splits > 0 && matches!(visits, Err(SelectionIssue::Depth(_))) {
                         if let Some((k, mid)) = RegionNode::bisect_box(lo, hi, self.dir) {
@@ -407,7 +460,11 @@ impl RegionCover<'_, '_, '_> {
                             continue;
                         }
                     }
-                    out.push(SelectedRegion { lo, hi, visits });
+                    out.push(ArrangedRegion {
+                        lo,
+                        hi,
+                        order: visits,
+                    });
                 }
             }
         }
@@ -471,6 +528,147 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_side_exchange_clips_the_free_coordinate() {
+        let ball = |x| build::sphere([x, 0., 0.], [0., 0., 1.], 1.).unwrap();
+        let tool = ball(0.).joined(&ball(4.));
+        let path = translate(3.);
+        let env = Envelope::new(&tool, &path, [0., 1.], 3).unwrap();
+        let index = env.section_index(7).unwrap();
+        let z = 0.17;
+        let y = (0.75_f64 - z * z).sqrt();
+        // The arc enters through y = y0, leaves at z = z0 - h.
+        let h = 0.0001;
+        let cover = index
+            .isolate_adaptive([0., y, z - h], [0., y + h, z + h], [1., 0., 0.], 0, 50000)
+            .unwrap();
+        let cells = cover.arrange_regions(0, 0);
+        let Ok(RegionOrder::Exchange(c)) = &cells[0].order else {
+            panic!("{cells:?}");
+        };
+        assert_eq!(c.axis, 1);
+        let ends = c.free_ends.unwrap();
+        assert_eq!(ends[0], [z - h; 2]);
+        assert_eq!(c.ends[1], [y; 2]);
+        assert!(ends[1][0] <= z && z <= ends[1][1] && ends[1][1] - ends[1][0] < 1e-9);
+        let expected = (0.75 - (z - h) * (z - h)).sqrt();
+        assert!(c.ends[0][0] <= expected && expected <= c.ends[0][1]);
+        assert!(c.exposed());
+    }
+
+    #[test]
+    fn exchange_link_requires_both_branch_identities_and_preserves_burial() {
+        let ball = |x, r| build::sphere([x, 0., 0.], [0., 0., 1.], r).unwrap();
+        let tool = ball(0., 1.).joined(&ball(4., 1.));
+        // The third, initially disjoint component sweeps across the
+        // entire exchange. It changes incidence, not the graph.
+        let middle = tool.joined(&ball(2., 0.94));
+        let path = translate(3.);
+        for (source, buried) in [(&tool, false), (&middle, true)] {
+            let env = Envelope::new(source, &path, [0., 1.], 3).unwrap();
+            let index = env.section_index(7).unwrap();
+            let y = (0.75_f64 - 0.17 * 0.17).sqrt();
+            let mut pieces = Vec::new();
+            for (l, h) in [(0.1699, 0.17), (0.17, 0.1701)] {
+                let cover = index
+                    .isolate_adaptive(
+                        [0., y - 0.0002, l],
+                        [0., y + 0.0002, h],
+                        [1., 0., 0.],
+                        0,
+                        50000,
+                    )
+                    .unwrap();
+                pieces.extend(cover.arrange_regions(0, 0));
+            }
+            assert_eq!(pieces.len(), 2);
+            depth::connect(&index, [1., 0., 0.], &mut pieces);
+            for (i, p) in pieces.iter().enumerate() {
+                let Ok(RegionOrder::Exchange(c)) = &p.order else {
+                    panic!("{p:?}");
+                };
+                assert_eq!(c.exposed(), !buried);
+                assert_eq!(c.neighbors[1 - i], Some(1 - i));
+                assert_eq!(c.neighbors[i], None);
+            }
+            // Coincident endpoint bounds cannot justify identifying a
+            // different source branch on one side.
+            for p in &mut pieces {
+                let Ok(RegionOrder::Exchange(c)) = &mut p.order else {
+                    unreachable!()
+                };
+                c.neighbors = [None; 2];
+            }
+            let Ok(RegionOrder::Exchange(c)) = &mut pieces[1].order else {
+                unreachable!()
+            };
+            c.lower[c.first].root.unique.generator = Edge(usize::MAX);
+            depth::connect(&index, [1., 0., 0.], &mut pieces);
+            let Ok(RegionOrder::Exchange(c)) = &pieces[0].order else {
+                unreachable!()
+            };
+            assert_eq!(c.neighbors, [None; 2]);
+        }
+    }
+
+    #[test]
+    fn transverse_exchange_has_two_sectors_and_one_shared_graph() {
+        let ball = |x| build::sphere([x, 0., 0.], [0., 0., 1.], 1.).unwrap();
+        let tool = ball(0.).joined(&ball(4.));
+        let path = translate(3.);
+        let env = Envelope::new(&tool, &path, [0., 1.], 3).unwrap();
+        let index = env.section_index(7).unwrap();
+        for (axis, free) in [(1, 2), (2, 1)] {
+            for sign in [-1., 1.] {
+                for dir in [1., -2.] {
+                    let mut p = [0.; 3];
+                    p[free] = 0.17;
+                    p[axis] = sign * (0.75_f64 - 0.17 * 0.17).sqrt();
+                    let (mut a, mut b) = (p, p);
+                    a[axis] -= 0.0002;
+                    b[axis] += 0.0002;
+                    a[free] -= 0.0001;
+                    b[free] += 0.0001;
+                    let cover = index
+                        .isolate_adaptive(a, b, [dir, 0., 0.], 0, 50000)
+                        .unwrap();
+                    let cells = cover.arrange_regions(0, 0);
+                    assert_eq!(cells.len(), 1);
+                    let Ok(RegionOrder::Exchange(c)) = &cells[0].order else {
+                        panic!("{axis} {sign} {dir}: {cells:?}");
+                    };
+                    assert_eq!(c.axis, axis);
+                    assert_eq!(c.first, 1);
+                    assert!(c.exposed() && c.derivative[1] < 0.);
+                    for (i, t) in [a[free], b[free]].into_iter().enumerate() {
+                        let x = sign * (0.75 - t * t).sqrt();
+                        let [l, h] = c.ends[i];
+                        assert!(
+                            c.span[0] <= l && l <= x && x <= h && h <= c.span[1] && h - l < 1e-9,
+                            "{x} outside {l}..{h}"
+                        );
+                    }
+                    for (i, row) in [&c.lower, &c.upper].into_iter().enumerate() {
+                        let outside = (sign > 0.) == (i == 1);
+                        let expected = if outside { [1, 0, 1, 0] } else { [1, 2, 1, 0] };
+                        assert_eq!(row.len(), 4);
+                        for (v, n) in row.iter().zip(expected) {
+                            assert_eq!(v.after, n);
+                        }
+                        assert_eq!(row[1].exposed(), outside);
+                        assert_eq!(row[2].exposed(), outside);
+                    }
+                    for i in 1..=2 {
+                        let u = c.lower[i].root.unique;
+                        let v = c.upper[3 - i].root.unique;
+                        assert_eq!(u.generator, v.generator);
+                        assert_eq!(u.args, v.args);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn order_exchange_and_search_exhaustion_cannot_be_selected() {
         let ball = |x| build::sphere([x, 0., 0.], [0., 0., 1.], 1.).unwrap();
         let tool = ball(0.).joined(&ball(4.));
@@ -497,6 +695,12 @@ mod tests {
                     matches!(cells[0].visits, Err(SelectionIssue::Depth(_))),
                     "{cells:?}"
                 );
+                let cells = cover.arrange_regions(0, 0);
+                let Ok(RegionOrder::Exchange(c)) = &cells[0].order else {
+                    panic!("{cells:?}");
+                };
+                assert!(c.exposed() && c.span[0] <= seam && seam <= c.span[1]);
+                assert_eq!(c.ends[0], c.ends[1]);
                 // The two closed children touching the exchange must
                 // remain pending. All other children have a stable order.
                 let parts = cover.select_regions(5, 16);

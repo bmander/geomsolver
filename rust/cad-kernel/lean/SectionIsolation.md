@@ -704,3 +704,68 @@ No fixed tolerance breaks ties. If a comparison fails, subdivide within
 budget or return both root boxes as an unresolved depth event. Consumers
 must use the returned visit order since individual depth bounds can
 overlap even on a successful region.
+
+### A regular exchange between adjacent visits
+
+`RegionCover::arrange_regions(extra_depth, splits)` returns a regular
+stack, one graph with both ordered side stacks, or an explicit pending
+obligation on each region. The simpler `select_regions` API still
+requires a single order over the whole box. Both share the search,
+source, orientation, numerical and work-limit assumptions above.
+
+Start with a complete set of active visits. For the unresolved pair A,B,
+remove B and prove the order of every remaining visit. Do the same
+with A removed. Require the same slot for A and B, with identical branch
+identities in all other slots. Thus every third visit lies strictly
+before both or strictly after both everywhere, and there is no other
+exchange. Multiple branches on one generator retain their distinct
+parameter boxes.
+
+Let f be depth(B) − depth(A) and let x be a transverse origin coordinate.
+The [implicit derivative](#relative-depth-on-a-regular-region) gives an
+interval D for ∂f/∂x. Require D to exclude zero. There are two cases.
+
+* **Complete strip.** On the central slice x = m, bound f over the free
+  coordinate by a center value and the free derivative. If m − f(m)/D
+  lies strictly inside the transverse interval, each fiber has opposite
+  signs at its ends. Each has a unique root in the Newton image.
+* **Clipped strip.** If both partials exclude zero, orient the two
+  axes to make f increasing in each. Check strict interval signs at all
+  four corners. Each wall contains at most one root. Fibers containing
+  a root are exactly those satisfying f(low,y) ≤ 0 ≤ f(high,y).
+  Each inequality cuts a half interval of y. Require two boundary
+  crossings with separated y bounds. The interval between the two
+  crossings is the entire graph domain. Monotonicity in y bounds x
+  by the two end ranges. Corner zeros remain open in this test.
+
+Interval Newton contracts the endpoints while keeping the original
+projection, support identities and derivative bounds. The side called
+`lower` has the smaller transverse coordinate on a crossing fiber.
+For a clipped strip it extends to every origin where the gap in
+lower-stack identity order is positive. The upper stack has the
+opposite sign. Both scans must have nonnegative prefixes and end at zero.
+Only exposed half-sheets can contribute to a physical boundary.
+A buried exchange is still part of the arrangement.
+
+The [Lean reductions](DepthExchange.lean) assume the intermediate
+value property, monotonicity or secant bounds and a valid input family.
+They cover the Newton identity, sign tests, unique fiber, clipping,
+incidence counts and endpoint identity. They do not prove that the
+underlying Rust evaluators meet the analytic hypotheses.
+
+For two neighboring strips in the same projection with the same
+transverse axis, match their shared free-coordinate cut exactly.
+Contract both branch parameters at one endpoint. Require the origin
+and the two roots to lie inside the other strip's domains of uniqueness,
+with matching generators and material labels. The other strip then
+has the same tied roots and therefore the same endpoint. Store the
+two region indices reciprocally in `neighbors`. Mere overlapping
+boxes or close points are insufficient. A missing link is explicit.
+Changes of transverse axis, corners, junctions and transitions between
+projections still require other incidence tests.
+
+In the selection audit, `exchanges` and `exposed_exchanges` are subsets
+of `depth`, measured before extra splits. For remaining square depth
+deferrals the diagnostic also records numerical corner differences
+and a separate arrangement with up to eight levels and 255 origin
+splits. Corner diagnostics never decide inclusion or ownership.

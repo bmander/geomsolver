@@ -6,9 +6,10 @@ use super::*;
 #[path = "adaptive.rs"]
 mod adaptive;
 pub use adaptive::{
-    BoundaryBranch, BoundaryCover, BoundaryEvent, Crossing, EventBox, ProjectionTest, RegionCover,
-    RegionNode, RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip,
-    SelectedRegion, SelectionIssue, StripLink, StripSeam,
+    ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, Crossing, DepthExchange,
+    EventBox, ProjectionTest, RegionCover, RegionNode, RegionOrder, RegionVisit, RunCut, RunEnd,
+    SectionAtlas, SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue, StripLink,
+    StripSeam,
 };
 
 /// One support branch over the entire convex hull of these origins.

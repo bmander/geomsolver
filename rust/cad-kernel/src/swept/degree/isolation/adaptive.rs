@@ -4,7 +4,9 @@ use super::*;
 
 #[path = "selection.rs"]
 mod selection;
-pub use selection::{RegionVisit, SelectedRegion, SelectionIssue};
+pub use selection::{
+    ArrangedRegion, DepthExchange, RegionOrder, RegionVisit, SelectedRegion, SelectionIssue,
+};
 
 #[path = "continuation.rs"]
 mod continuation;

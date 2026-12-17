@@ -24,9 +24,9 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs) and [strip graph](../src/swept/degree/isolation/atlas.rs) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
-| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and local seams | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
+| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
-| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs) and Benchy construction | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
+| G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs) and [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | Analytical evaluation, interpolated geometry and native checks on selected examples | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
 | I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
 
@@ -182,3 +182,48 @@ Next, establish opposite orders at witnesses and a sign-definite
 transverse derivative where possible. Carry the two branch identities
 through the resulting seam, check the sectors on both sides against
 the interval union on the translating balls, then connect to G.
+
+## E–G — Depth exchanges, sector labels and local endpoint identity
+
+[DepthExchange.lean](DepthExchange.lean) and
+[the arrangement implementation](../src/swept/degree/isolation/depth.rs)
+handle one transverse exchange of adjacent visits over a complete,
+clipped region. [The API and hypotheses](SectionIsolation.md#a-regular-exchange-between-adjacent-visits)
+describe the two orders, whole and clipped graphs, and how shared
+endpoints are identified through both support roots. Graph membership
+alone never selects a physical trim.
+
+The translating-ball test checked the exact circle y² + z² = 3/4 on
+eight local strips, varying transverse coordinate, sign and ray
+direction. It checked both ends, both side counts and both visit
+identities. Another strip cuts adjacent sides. A third initially
+disjoint ball of radius 0.94 centered at (2,0,0) buries the crossing.
+Two adjacent strips linked reciprocally in both the visible and buried
+cases. Changing a source identity prevented the link even with identical
+end bounds. These checks do not close the circle.
+
+The two depth deferrals in the preceding audit gave different results.
+
+* At 90° a single origin split proved a regular order over both halves.
+  The four comparison gaps were between 5.28e−7 and 6.45e−7 mm.
+  They serve only as diagnostics.
+* At 110° an arc between adjacent sides exchanged two buried edge
+  visits, with no extra origin splits. In (x,z) origin coordinates its
+  ends are near (100.534, 45.25575817) and (100.53428529, 45.256) mm.
+  Neither incident sheet contributes a material boundary there.
+
+The 106 regular squares, one subdivided square and one exchange account
+for 108 of the 192 original square queries. All 176 completed lines and
+106 undivided regular squares still match their numerical center stacks.
+The two extra squares were assessed by the arrangement checks separately.
+The remaining 84 square queries first defer at C (72) and D (12).
+All 16 unresolved lines first defer at D. These results are local
+and leave the end-to-end native time unmeasured.
+
+**Next connection** — Continue the same seam through a change of
+transverse coordinate. Account for every unlinked end, projection
+boundary and change of source chart on the translating balls. Require
+a closed cycle of shared incidences and check its material labels
+against the interval union. Parallel work on C and D must preserve
+that contract, including explicit failures for ambiguous branch
+incidence. Physical trim realization and native validation remain open.

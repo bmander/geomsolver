@@ -3,8 +3,9 @@
 use cad_kernel::{
     swept::{
         degree::{
-            BoundaryEvent, Envelope, EventBox, Generator, Hit, ProjectionTest, RegionVisit,
-            RootBox, RunCut, SearchBox, SectionIndex, SectionReport, SelectionIssue, StripSeam,
+            BoundaryEvent, Envelope, EventBox, Generator, Hit, ProjectionTest, RegionOrder,
+            RegionVisit, RootBox, RunCut, SearchBox, SectionIndex, SectionReport, SelectionIssue,
+            StripSeam,
         },
         dump,
     },
@@ -163,7 +164,7 @@ fn compatible(a: &SectionReport, b: &SectionReport) -> bool {
 
 fn tiles(env: &Envelope, index: &SectionIndex, count: usize, mode: &str) -> Result<(), String> {
     if mode == "selection" {
-        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different");
+        println!("axis,tile,width_mm,regions,selected,support,enclosure,trim,flow,orientation,depth,coverage,visits,visible,ms,reference_matches,reference_open,reference_different,exchanges,exposed_exchanges");
     } else if mode == "atlas" {
         println!("axis,tile,build_ms,atlas_ms,strips,scan_links,cross_links,parameter_links,reference,definite,row_matches,row_empty,row_regular,row_fold,row_unknown,row_corner,row_tangent,empty,regular,fold,unknown,corner,tangent,components,charted");
     } else if mode == "events" {
@@ -306,6 +307,7 @@ fn selection(
         let start = Instant::now();
         let mut counts = [0; 8];
         let (mut visits, mut visible) = (0, 0);
+        let (mut exchanges, mut exposed) = (0, 0);
         let (mut matched, mut open, mut different) = (0, 0, 0);
         for (i, &(p, ref reference)) in references.iter().enumerate() {
             let (mut lo, mut hi) = (p, p);
@@ -340,14 +342,69 @@ fn selection(
                     Err(SourceTrim(_)) => 3,
                     Err(Flow(_)) => 4,
                     Err(Orientation(_)) => 5,
-                    Err(Depth(_)) => 6,
+                    Err(Depth(pair)) => {
+                        // Keep the regular-only count comparable with prior
+                        // runs. Reuse the same complete support tree.
+                        if let Ok(RegionOrder::Exchange(c)) = &cover.arrange_regions(0, 0)[0].order
+                        {
+                            exchanges += 1;
+                            exposed += usize::from(c.exposed());
+                            eprintln!("exchange axis {axis} tile {tile} sample {i} width {width} transverse {} span {:?} ends {:?} free {:?} exposed {}",c.axis,c.span,c.ends,c.free_ends,c.exposed());
+                        } else if width > 0. {
+                            // Distinguish a real order reversal from wide
+                            // enclosures. Corners are diagnostics only.
+                            for (u, v) in [
+                                (lo[j], lo[k]),
+                                (hi[j], lo[k]),
+                                (hi[j], hi[k]),
+                                (lo[j], hi[k]),
+                            ] {
+                                let mut point = p;
+                                point[j] = u;
+                                point[k] = v;
+                                let check = index.isolate(point, dir, 100_000)?;
+                                let depth = |root: &RootBox| {
+                                    let mut hits =
+                                        check.roots.iter().filter_map(|r| r.hit).filter(|h| {
+                                            h.generator == root.unique.generator
+                                                && (0..3).all(|x| {
+                                                    root.unique.args[x][0] <= h.args[x]
+                                                        && h.args[x] <= root.unique.args[x][1]
+                                                })
+                                        });
+                                    let t = hits.next()?.point[axis];
+                                    hits.next().is_none().then_some(t)
+                                };
+                                let gap = depth(&pair[0]).zip(depth(&pair[1])).map(|(a, b)| b - a);
+                                eprintln!(
+                                    "corner {point:?} depth gap {gap:?} pending {}",
+                                    check.unresolved.len()
+                                );
+                            }
+                            let mut tally = [0; 4];
+                            let mut area = [0.; 4];
+                            for piece in cover.arrange_regions(8, 255) {
+                                let bin = match piece.order {
+                                    Ok(RegionOrder::Regular(_)) => 0,
+                                    Ok(RegionOrder::Exchange(c)) => 1 + usize::from(c.exposed()),
+                                    Err(_) => 3,
+                                };
+                                tally[bin] += 1;
+                                area[bin] += (piece.hi[j] - piece.lo[j])
+                                    * (piece.hi[k] - piece.lo[k])
+                                    / (width * width);
+                            }
+                            eprintln!("refined axis {axis} tile {tile} sample {i} regular/buried/exposed/pending {tally:?} area fractions {area:?}");
+                        }
+                        6
+                    }
                     Err(NegativeCoverage(_) | Unbalanced(_)) => 7,
                 }] += 1;
             }
         }
         let ms = start.elapsed().as_secs_f64() * 1000.;
         let stats = counts.map(|v| v.to_string()).join(",");
-        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3},{matched},{open},{different}");
+        println!("{axis},{tile},{width},16,{stats},{visits},{visible},{ms:.3},{matched},{open},{different},{exchanges},{exposed}");
     }
     Ok(())
 }
