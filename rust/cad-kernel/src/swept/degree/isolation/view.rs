@@ -378,10 +378,16 @@ impl RegionCover<'_, '_, '_> {
         levels: usize,
         limit: usize,
     ) -> Result<ViewReport, KernelError> {
-        let cells = self
-            .arrange_regions(levels, limit)
-            .into_iter()
-            .map(|cell| (cell.lo, cell.hi, cell.order.and_then(exterior_visits)));
+        let cells = self.arrange_regions(levels, limit).into_iter().map(|cell| {
+            let stack = match cell.order {
+                Ok(order) => exterior_visits(order),
+                Err(e @ (SelectionIssue::Unbalanced(_) | SelectionIssue::NegativeCoverage(_))) => {
+                    Err(e)
+                }
+                Err(e) => self.bound_exterior(cell.lo, cell.hi).ok_or(e),
+            };
+            (cell.lo, cell.hi, stack)
+        });
         self.transfer_regions(dir, limit, levels, cells)
     }
 

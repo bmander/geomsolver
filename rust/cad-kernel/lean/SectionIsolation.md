@@ -1893,3 +1893,96 @@ The example records `regular_covers` separately from uniform
 `selected` stacks, and `extra_tests` separately from the first
 recovery. This proves no global connectivity between unrelated
 regions. The retry policy lives in the diagnostic example.
+
+## Exterior selection with uncertain crossings
+
+`RegionCover::bound_exterior(lo, hi)` attempts to return **all** the
+exposed visits on one closed subrectangle of a leaf. A successful
+answer can omit hidden visits, including ones for which source
+membership, orientation or existence remains unknown. A failure
+returns `None` and preserves the input cover and arrangement issue.
+`cross_exposed` tries this after an unresolved source arrangement.
+It preserves negative and unbalanced counts as errors and still
+defers on an exposed event needing two sector descriptions.
+
+The proof is conditional on the section index enclosures, the
+oriented input and the signed degree rule. On generic lines the
+initial coverage and final coverage are both zero. Each active
+generator contributes one signed jump per preimage. Actual
+crossings must be completely covered. A search budget exhausted
+with unexamined boxes still has to account for those boxes. An
+unbounded input deferral blocks the method. As elsewhere, use
+regularized material and limits of generic lines at singular points.
+This does not establish the signed degree rule for a new class of
+degenerate sources.
+
+### Bound the possible jumps
+
+[The Rust scan](../src/swept/degree/isolation/bounds.rs) first
+restricts the parent roots to the query rectangle. A proved active
+visit contributes exactly +1 or −1. A proved inactive support
+contributes nothing. An isolated root with uncertain activity
+contributes a value in [−1,1], tightened to [0,1] or [−1,0] if
+the orientation is known.
+
+For an unresolved box, interval Newton exclusion or disjointness
+from its image suffices to remove it. Otherwise bound the number
+of roots *before* charging one possible jump. Given two roots in a
+convex smooth box, the scalar mean value theorem applied to each
+equation supplies a matrix annihilating their difference. The
+three rows may come from different points. A strict interval
+determinant for this independent family forces the difference to
+vanish. Append the fixed coordinate as an equation on caps and
+ordinary edges. See `atMostOne` in
+[CoverageBounds.lean](CoverageBounds.lean). This test proves
+at most one root and permits zero, even if a box touches a
+neighbor. Assign a shared root only once. Every other copy may
+take zero because every pending interval contains zero. Never
+use a pending box to certify the existence of a visible face.
+
+If the test fails, try splitting the parameter box. The current
+limits per source leaf query are 256 initial pending boxes, six
+levels of bisection per box and 512 pending box attempts in total.
+This extra work is local to the bound and included in `bound_ms`.
+It neither modifies the support tree nor consumes the original
+isolation budget.
+
+For depth h and equations F, enclose h − w·F about the midpoint.
+At a root, this equals h for **any** constant w. With displacement
+δ, midpoint values h₀, F₀, depth derivative H and Jacobian J the
+enclosure is
+
+    h₀ − w·F₀ + (H − w J)·δ.
+
+Use outward-rounded derivative ranges on the enclosing box.
+The midpoint inverse proposes w. Its accuracy affects only the
+width of the result. Intersect with the direct depth range and
+the enclosure for w = 0. This is the `reduced` identity.
+
+### Certify every depth cut
+
+Sort both endpoints of all depth bands. At a new lower endpoint,
+first retire bands whose upper endpoints are strictly smaller.
+Admit all new bands with the same lower endpoint together.
+Touching bands stay active. Maintain signed sum intervals P for
+past bands and Q for future bands. For every active band [l,h]
+of possible jumps, either side of a cut can receive a contribution
+in [min(0,l),max(0,h)]. Sum these intervals into A. The degree
+at every compatible cut is bounded below by
+
+    max(P.lo + A.lo, −Q.hi − A.hi).
+
+A strict positive lower bound certifies material for every such
+cut. Between starts a band can only finish, improving or preserving
+both lower bounds. This argument includes every possible order of
+the active visits. The Lean results `partialSum`, `finish` and
+`interior` prove these reductions given a partition of the line.
+
+Where the bound cannot rule out zero, require exactly one mandatory
+visit disjoint in depth from all others. For known jump w, intersect
+P with [−Q.hi−w,−Q.lo−w]. Both endpoints must give the same
+nonnegative integer and its sum with w must be nonnegative.
+The `isolated` theorem recovers both counts. Return this visit only
+when one side has zero coverage. Any remaining ambiguity invalidates
+the whole answer, including any faces already found. After the
+geometric tests, the scan takes O(n log n) for n depth bands.

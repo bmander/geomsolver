@@ -1,6 +1,6 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. At 1 mm the continuous charts have only 3.90% of their area arranged. Support isolation is the main open obligation there. Whole-model coverage and native Benchy construction are open.
+**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 91.54% of the 0.1 mm charts and 6.77% of the 1 mm charts by area. Support isolation is the main open obligation there. Whole-model coverage and native Benchy construction are open.
 
 ## What counts as done
 
@@ -25,7 +25,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs), [regular recovery](SupportRecovery.lean) and [smooth edge knots](SmoothKnot.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean), [zero-weight support](ActiveSupport.lean), [contact orientation](ContactOrientation.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
 | E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs), [regular exchanges](DepthExchange.lean), [cap transitions](CapTransition.lean) and [moving vertices](VertexTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
-| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
+| F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [signed coverage bounds](CoverageBounds.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean), [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) and [periodic shell graph](../src/swept/degree/isolation/shells.rs) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | [Native periodic construction](SectionIsolation.md#native-geometry-from-closed-cycles), [error reductions](NativeSweep.lean), [vertex links](../src/swept/degree/links.rs) and kernel checks | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
 | I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
@@ -1095,3 +1095,64 @@ depth range before any boundary can be omitted. A balanced pair
 alone cannot justify omission. Exposed sector transport, global
 incidence, realization error, native validation and the end-to-end
 120 s target remain open.
+
+## C–F · Prove exterior selection without full internal arrangements
+
+[CoverageBounds.lean](CoverageBounds.lean) and the
+[exterior scan](../src/swept/degree/isolation/bounds.rs) can establish
+a complete exposed list on a leaf where the full signed stack is
+still open. Use the Jacobian over the entire smooth parameter box to
+prove at most one root. If existence or activity is uncertain, include
+zero in its possible jumps. Enclose depth using a constant combination
+of the support equations. Then bound coverage from both exterior ends
+over every possible order of overlapping jumps. Only strictly positive
+bounds prove burial. Only an isolated guaranteed crossing with exact
+side counts can supply an exposed visit. See the
+[contract and implementation](SectionIsolation.md#exterior-selection-with-uncertain-crossings).
+
+The `coverage` audit preserves the original full-arrangement columns.
+`bounded_exterior` measures the *additional* fraction for which all
+exposed visits are certified. It is a subset of the area with unresolved
+internal events. The combined column below counts each region once.
+A resolved arrangement with an exposed event still needs transfer on
+its sectors. The table aggregates the same twelve concentric charts
+at each scale, with unchanged support and ordering budgets.
+
+| Side (mm) | Arranged | Additional exterior | Combined | Complete charts by either test | Extra center matches |
+|---:|---:|---:|---:|---:|---:|
+| 0.001 | 100% | 0% | 100% | 12 / 12 | 0 |
+| 0.01 | 98.31% | 1.69% | 100% | 12 / 12 | 4 |
+| 0.1 | 76.15% | 15.39% | 91.54% | 7 / 12 | 146 |
+| 1 | 3.90% | 2.87% | 6.77% | 0 / 12 | 23 |
+
+All 173 new leaves matched the exposed crossings of a separate
+center-line search. Counts and area fractions also reproduced on the
+simplified source with 173 matches. Each run used its corresponding
+input for this regression. The numerical point search checks the
+implementation in the same kernel. It supplies no proof between
+points. The added work is timed separately in `bound_ms`, excluding
+point comparisons. At 1 mm on the original input the summed local
+bound time over twelve charts was 10.08 s, on top of 13.33 s for
+isolation and arrangement. These concurrent diagnostic runs make
+no end-to-end timing claim.
+
+General tests compare accepted scans with every balanced, nonnegative
+completion of six ordered jumps under five sign choices per jump.
+Two overlapping translating balls retain exactly the exterior when
+both internal cap roots are downgraded to pending boxes. The separated
+case leaves a possible gap and must defer. Additional tests cover
+touching depth ranges, an uncertain sign between two occupied layers,
+both senses of projection and depth on an analytical cylinder.
+
+**Next obligation** — At 1 mm the remaining area has first issues of
+support isolation (85.94 percentage points), flow (5.86) and source
+trim (1.43). A single rational spline round of bidegree (3, 2) with 179
+simple internal knots in the cubic direction is the first support
+issue on 27.34 percentage points. This is an attribution by first
+failure only. Measure correlated support fragments across smooth
+knots and time cuts before charging them independently. Also test
+whether a certified interval inside a posed source solid can prove
+burial without any assumption on the number of hidden visits. Never
+accept a gap on the strength of a sampling or mesh test. The global
+Benchy construction, error guarantee, native validation and 120 s
+target remain open.

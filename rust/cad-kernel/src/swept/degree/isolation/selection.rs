@@ -4,6 +4,9 @@
 use super::*;
 use crate::topo::Pcurve;
 
+#[path = "bounds.rs"]
+mod bounds;
+
 #[path = "view.rs"]
 mod view;
 pub use view::{ViewCheck, ViewIssue, ViewLink, ViewRegion, ViewReport, ViewWall};

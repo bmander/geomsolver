@@ -14,13 +14,18 @@ impl Equations<'_, '_, '_> {
     // inverse Jacobian gives the response to the projected displacement.
     fn slope(&self, x: Box3) -> Option<[Iv; 2]> {
         let (_, [a, b, c]) = self.read(x)?;
-        let g = self.cell.generator;
         let c = self.cell.constraint(c);
         let bc = cross3(b, c);
         let det = dot3(a, bc);
         if det.has_zero() {
             return None;
         }
+        let row = self.depth_gradient(x)?;
+        Some([bc, cross3(c, a)].map(|v| dot3(row, v) / det))
+    }
+
+    pub(super) fn depth_gradient(&self, x: Box3) -> Option<I3> {
+        let g = self.cell.generator;
         let mut src = source(self.index.env, g, x)?;
         if let Face(i) = g {
             if let Surface::BSpline(_, net) = &self.index.env.tool.faces()[i].surface {
@@ -42,7 +47,7 @@ impl Equations<'_, '_, '_> {
             m.velocity(src.at),
         ]
         .map(|v| dot3(self.line.dir, v));
-        Some([bc, cross3(c, a)].map(|v| dot3(row, v) / det))
+        Some(row)
     }
 
     fn center_depth(&self, mut root: RootBox) -> Option<Iv> {
