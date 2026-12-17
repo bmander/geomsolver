@@ -548,11 +548,11 @@ impl<'a> Envelope<'a> {
 #[path = "isolation/parallel.rs"]
 mod parallel;
 pub use parallel::{
-    ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, Crossing,
-    DepthExchange, EventBox, ExchangeLink, ParallelReport, ProjectionTest, RegionCover, RegionNode,
-    RegionOrder, RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun, SectionStrip,
-    SelectedRegion, SelectionIssue, StripLink, StripSeam, ViewCheck, ViewIssue, ViewLink,
-    ViewRegion, ViewReport,
+    ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BundleRoot, CapTransition,
+    Crossing, DepthExchange, EventBox, ExchangeLink, ParallelReport, ProjectionTest, RegionCover,
+    RegionNode, RegionOrder, RegionVisit, RunCut, RunEnd, SectionAtlas, SectionRow, SectionRun,
+    SectionStrip, SelectedRegion, SelectionIssue, StripLink, StripSeam, ViewCheck, ViewIssue,
+    ViewLink, ViewRegion, ViewReport,
 };
 
 impl Equations<'_, '_, '_> {

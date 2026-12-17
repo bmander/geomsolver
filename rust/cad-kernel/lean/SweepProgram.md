@@ -24,7 +24,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs) and [regular recovery](SupportRecovery.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
-| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
+| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs) and [regular exchanges](DepthExchange.lean) and [cap transitions](CapTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean) and [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | Analytical evaluation, interpolated geometry and native checks on selected examples | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
@@ -408,3 +408,45 @@ boundary, then transport the labels through that transition. This
 is needed to turn separate projection checks into a complete cover
 for sewing. These Benchy probes still leave the full native solid,
 error bounds and end-to-end timing open.
+
+## C–G — A cap and a contact sheet sharing one boundary
+
+[Time boundary transitions](SectionIsolation.md#a-regular-transition-from-a-time-cap-to-a-contact-sheet)
+now run inside `arrange_regions`. The lifted normal speed determines
+which generator is active throughout each side. The depth slot and
+both material counts are shared. The endpoint test identifies the
+same source parameters in both neighboring regions. See the
+[Lean reductions](CapTransition.lean) and [Rust checks](../src/swept/degree/isolation/cap.rs).
+This connects support, arrangement and local adjacency for a single
+regular time limit under the stated input and interval assumptions.
+
+For the unit balls translating by three, both rims of both components
+are checked near positive y with projection direction (1/4, 1, 0).
+At each physical x coordinate X in {0, 3, 4, 7}, the exact projected
+seam has origin coordinate X − √(1 − z²)/4. The tests enclose this
+graph and its endpoints over adjacent z intervals [0.29,0.30] and
+[0.30,0.31]. They compare each side with a separate point query and
+repeat with reversed motion and reversed, scaled rays. All 32 pieces
+and 16 shared endpoints pass. Conflicting counts invalidate the link.
+
+A second configuration puts the rim inside another component's swept
+volume. The two ray senses give 2 → 1 and 1 → 2, so the seam stays
+hidden. Translating a circular cylinder joins its curved caps to a
+flat strip at both time limits. A zero search budget and two pending
+contacts in one projection retain explicit support failures.
+
+All 72 rows of preexisting counters on the four Benchy grids were
+unchanged. No primary region qualified for the new transition count.
+The results remain 186/192 lines, 144/192 small squares and 1,085/1,304
+alternate projections, with 326/326 regular stacks agreeing at the
+center. The new `cap_transitions` column is a subset of the regular
+selector's support deferrals, analogous to exchanges within depth
+deferrals. These counts do not measure native construction or timing.
+
+**Next connection** — Extend these local graphs through corners and
+axis changes, and check coverage of a complete cap boundary in several
+views. A view tangent to one part of the rim cannot by itself supply
+this coverage. Require a single closed edge cycle with source identity
+and consistent labels before using it to sew the reference family.
+The full native shell, error bounds and two-minute Benchy requirement
+remain open.

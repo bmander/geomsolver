@@ -981,3 +981,94 @@ source query keeps its 100,000-test budget. Each target direction has
 200,000 additional tests shared by its visits. The diagnostic counts
 the two projections separately. The `ms` column includes reselecting
 the source and checking the target, excluding original isolation.
+
+## A regular transition from a time cap to a contact sheet
+
+[CapTransition.lean](CapTransition.lean) checks the reductions used by
+[cap.rs](../src/swept/degree/isolation/cap.rs). This case occurs when a
+contact time reaches the beginning or end of a motion. A search for a
+regular contact root across the entire region cannot succeed because
+the root disappears on one side. The cap and contact have the same
+source parameters at the seam. Their common position alone would be
+insufficient to establish this incidence.
+
+### Prove a single source lift
+
+Let X(u,v,t) be the moving face, o a ray origin and P the two-row
+projection along its direction d. Use increasing inward time s from the
+physical limit t₀, with t = t₀ + e s and e = 1 at the start, −1 at
+the end. Let g be the normal speed computed from the ordered source
+partials. Let r = ±1 correct for face reversal.
+
+The branch starts at an already isolated cap support. All remaining
+support boxes must belong to one face and be contained in one smooth
+source chart. Enlarge their hull and the cap footprint into a tube
+extending into the physical time span. The expansion factors affect
+only the chance of success. For every origin and time in this product,
+require strict two-dimensional Krawczyk inclusion for
+
+    P(X(u,v,t) − o) = 0.
+
+The time range is an interval parameter of this inclusion. Require
+a nonsingular UV projection, membership in the source trim on the
+entire lifted tube and separation from other regular contacts on this
+face. The cap root is enclosed in the tube at t₀. These tests establish
+which branch continues it. A failed trial leaves every pending box
+available to the caller. Permanent search deferrals preclude this test.
+
+### Determine the two owners
+
+On this lift put f(s,o) = e r g(u,v,t). With A the UV derivative of
+the two projection rows and J the full three-by-three derivative of
+the projection rows and g, implicit differentiation gives
+
+    ∂f/∂s = r det(J) / det(A).
+
+The two inward-time factors cancel. Require a strictly negative interval
+for this derivative and negative f at the far wall for every origin.
+Where f(0,o) is negative only the cap is active. Where it is positive
+there is one interior contact and the cap is inactive. At zero there
+is one common endpoint. The projection determinant and ray pivot give
+the same crossing sign for both active pieces. The restriction to
+decreasing speed excludes a pair birth or a persistent tangency.
+
+Along an origin coordinate j, the derivative of the cap speed is
+
+    e r (gᵤ,gᵥ) A⁻¹ P(unitⱼ).
+
+Apply the transverse graph argument from [DepthExchange.lean](DepthExchange.lean)
+to f(0,o). Require a strictly signed slope and a strict bracket on
+every fiber. Each interval Newton update uses a slope bound valid on
+the **original** interval. A strict improvement of the lower bound
+certifies one endpoint sign, and a strict improvement of the upper
+bound certifies the other. These improvements can come from different
+iterations. Recompute the bounds on both free-coordinate walls.
+
+### Label and link the seam
+
+Order all other active visits and require a strict depth slot for the
+whole tube. Scan the common crossing once in that slot. The counts
+before and after it apply on both open pieces and at the seam. Keep
+buried transitions in the arrangement. Only a zero-to-positive or
+positive-to-zero change supplies boundary geometry.
+
+At a differentiable seam, subtract the two derivatives for a common
+displacement of the ray origin. The difference is parallel to the
+viewing ray. Its normal component equals the time derivative of the
+contact parameter times the zero normal speed. Since the ray is
+transverse, the two depth slopes coincide (`commonSlope`). This gives
+a consistency condition for future edge realization.
+
+`RegionCover::arrange_regions` returns `RegionOrder::Transition` with
+both generator identities, a conditional contact domain, the common
+slot, counts, other ordered visits and graph bounds. `select_regions`
+continues to require a regular stack over the whole box. Two incident
+endpoints can link when they lie on opposite sides of a common wall,
+the cap generator and orientation and both counts agree, and one seam
+root lies inside the other cap's uniqueness box. Uniqueness of the
+transverse zero then gives the same spatial point and source identity.
+Only reciprocal unique links are retained. A missing link is open.
+This first version needs a graph spanning both free walls with the
+same transverse axis on neighboring cells. Transitions at corners,
+changes of axis, multiple simultaneous time limits and intervening
+depth exchanges remain separate obligations.

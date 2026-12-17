@@ -4,6 +4,10 @@
 use super::*;
 use crate::topo::Pcurve;
 
+#[path = "cap.rs"]
+mod cap;
+pub use cap::CapTransition;
+
 #[path = "depth.rs"]
 mod depth;
 pub use depth::{DepthExchange, ExchangeLink};
@@ -21,6 +25,7 @@ pub struct ArrangedRegion {
 pub enum RegionOrder {
     Regular(Vec<RegionVisit>),
     Exchange(Box<DepthExchange>),
+    Transition(Box<CapTransition>),
 }
 
 /// A visit retained in the signed stack, including buried crossings.
@@ -459,18 +464,20 @@ impl RegionCover<'_, '_, '_> {
                 hi: r.hi,
                 visits: r.order.map(|o| match o {
                     RegionOrder::Regular(v) => v,
-                    RegionOrder::Exchange(_) => unreachable!(),
+                    RegionOrder::Exchange(_) | RegionOrder::Transition(_) => unreachable!(),
                 }),
             })
             .collect()
     }
 
-    /// Also isolate a single regular exchange of neighboring depths.
-    /// Both side stacks and the common crossing refer to the same roots.
+    /// Also isolate a single regular depth exchange or a transition
+    /// between one cap and one contact branch. Match endpoints across
+    /// neighboring cells when their common identity is established.
     /// Other depth failures retain the ordinary subdivision budget.
     pub fn arrange_regions(&self, depth: usize, splits: usize) -> Vec<ArrangedRegion> {
         let mut regions = self.arrange(depth, splits, true);
         depth::connect(self.index, self.dir, &mut regions);
+        cap::connect(self.index, self.dir, &mut regions);
         regions
     }
 
@@ -490,6 +497,11 @@ impl RegionCover<'_, '_, '_> {
                 let mut parts = vec![(node.lo, node.hi, depth)];
                 while let Some((lo, hi, levels)) = parts.pop() {
                     let visits = match pending {
+                        Some(b) if exchanges && !node.unresolved.is_empty() => {
+                            cap::resolve(self.index, node, self.dir, &roots)
+                                .map(|c| RegionOrder::Transition(Box::new(c)))
+                                .ok_or(SelectionIssue::Support(b))
+                        }
                         Some(b) => Err(SelectionIssue::Support(b)),
                         None => select(self.index, lo, hi, self.dir, &roots, exchanges),
                     };
