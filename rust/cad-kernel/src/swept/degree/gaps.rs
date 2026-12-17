@@ -74,7 +74,7 @@ impl Envelope<'_> {
             })
         })
     }
-    fn regular(&self, a: Seam, b: Seam) -> Option<Vec<Seam>> {
+    pub(super) fn regular(&self, a: Seam, b: Seam, restart: bool) -> Option<Vec<Seam>> {
         let delta = sub(b.point, a.point);
         let dir = normalised(delta)?;
         let n = ((norm(delta) / (self.size * 5e-4)).ceil() as usize).max(8);
@@ -121,7 +121,9 @@ impl Envelope<'_> {
                 if self.visible_join_in(q, w).ok().flatten().is_some() {
                     return true;
                 }
-                if q.kind != Boundary || dot(q.sides[0].normal, q.sides[1].normal) > -0.98 {
+                if !(restart && q.kind == Tangent)
+                    && (q.kind != Boundary || dot(q.sides[0].normal, q.sides[1].normal) > -0.98)
+                {
                     return false;
                 }
                 [-1., 1.].into_iter().any(|sign| {
@@ -267,7 +269,7 @@ impl Envelope<'_> {
                 continue;
             }
             if matches!(a.kind, Boundary | Tangent) {
-                if let Some(path) = self.regular(a, b) {
+                if let Some(path) = self.regular(a, b, false) {
                     let n = path.len() / 2;
                     let mid = path[n];
                     let mut vertices = net.vertices.clone();

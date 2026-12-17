@@ -106,6 +106,84 @@ fn shared_seam_on_overlapping_sweeps() {
 }
 
 #[test]
+fn reconcile_opposite_halves_of_a_double_visit() {
+    use cad_kernel::swept::degree::{EndUse, Junction, Network};
+    let ball = |p| build::sphere(p, [0., 0., 1.], 1.).unwrap();
+    let tool = ball([0., -0.6, 0.]).joined(&ball([3., 0.6, 0.]));
+    let path = slide();
+    let env = Envelope::new(&tool, &path, [0., 1.], 17).unwrap();
+    let top = |y| {
+        *env.section([4., y, 0.], [0., 0., 1.])
+            .unwrap()
+            .last()
+            .unwrap()
+    };
+    let seed = [top(-0.1), top(0.1)];
+    let sample = |x| env.intersect(seed, [x, 0., 0.84]).unwrap().unwrap();
+    for overlap in [true, false] {
+        // Adjacent pieces fix the outer stars. Inside, use different
+        // sampling phases, reverse one path and exchange its sides.
+        let mut a = vec![sample(3.5), sample(3.6), sample(3.7), sample(3.8)];
+        let mut b = vec![sample(4.4), sample(4.3), sample(4.2), sample(4.1)];
+        if overlap {
+            a.extend([sample(3.9), sample(4.), sample(4.12)]);
+            b.extend([sample(3.95), sample(3.85), sample(3.75)]);
+        }
+        for s in a.iter_mut().chain(&mut b) {
+            if s.tangent[0] < 0. {
+                s.tangent = scale(s.tangent, -1.);
+            }
+        }
+        let endpoints = [a[0], b[0]];
+        for s in &mut b {
+            s.sides.swap(0, 1);
+            s.tangent = scale(s.tangent, -1.);
+        }
+        let mut paths = vec![
+            a,
+            b,
+            vec![sample(3.4), endpoints[0]],
+            vec![endpoints[1], sample(4.5)],
+        ];
+        let mut net = Network {
+            vertices: vec![],
+            ends: vec![[None; 2]; 4],
+            wires: vec![],
+        };
+        for (k, s) in endpoints.iter().enumerate() {
+            net.vertices.push((
+                Junction {
+                    point: s.point,
+                    sectors: s.sides.to_vec(),
+                    gap: 0.,
+                },
+                vec![
+                    EndUse {
+                        arc: k,
+                        last: false,
+                        side: k,
+                    },
+                    EndUse {
+                        arc: k + 2,
+                        last: k == 0,
+                        side: 1,
+                    },
+                ],
+            ));
+            net.ends[k][0] = Some(k);
+            net.ends[k + 2][1 - k] = Some(k);
+        }
+        let n = env.resolve_branch_order(&mut paths, net).unwrap();
+        assert_eq!(paths.len(), if overlap { 3 } else { 4 });
+        if overlap {
+            assert_eq!(n.ends[0], [Some(0), Some(1)]);
+            assert!(paths[0].windows(2).all(|s| s[0].point[0] < s[1].point[0]));
+        }
+        assert!(n.clipped(&paths).is_ok());
+    }
+}
+
+#[test]
 fn tangent_join_of_tilted_cylinder_sweep() {
     let tool = build::prism(&build::disc([0.; 3], [0., 0., 1.], 1.), -1., 1.).unwrap();
     let path = Trajectory::bezier_tumble(

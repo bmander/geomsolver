@@ -3,8 +3,10 @@ use super::*;
 impl Envelope<'_> {
     // A polyline distance depends on the sampling phase. Instead use
     // the other trace's visits to solve the section through each station.
-    fn retraced(&self, p: &[Seam], known: &[Seam]) -> bool {
-        if known[0].kind != SeamKind::Crossing {
+    pub(super) fn retraced(&self, p: &[Seam], known: &[Seam]) -> bool {
+        if !matches!(known[0].kind, SeamKind::Crossing | SeamKind::Tangent)
+            || p[0].kind != known[0].kind
+        {
             return false;
         }
         let tol = self.source_threshold();
@@ -37,6 +39,22 @@ impl Envelope<'_> {
                 }
                 w.iter().any(|q| {
                     let [a, b] = q.sides;
+                    if q.kind == SeamKind::Tangent {
+                        let (e, f) = if matches!(a.generator, Generator::Edge(_)) {
+                            (a, b)
+                        } else {
+                            (b, a)
+                        };
+                        let (Generator::Edge(i), Generator::Face(j)) = (e.generator, f.generator)
+                        else {
+                            return false;
+                        };
+                        return self
+                            .restrict_contact(i, e.args[0], e.args[2], j, None, s.point)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|v| same(s, v));
+                    }
                     let axis = scale(
                         s.tangent,
                         dot(cross(a.normal, b.normal), s.tangent).signum(),

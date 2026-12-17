@@ -20,7 +20,7 @@ fn inward(paths: &[Vec<Seam>], u: EndUse) -> Seam {
     s
 }
 
-fn direct(p: &mut [Seam]) -> Option<()> {
+pub(super) fn direct(p: &mut [Seam]) -> Option<()> {
     for i in 0..p.len() {
         let a = p[i.saturating_sub(1)].point;
         let b = p[(i + 1).min(p.len() - 1)].point;
@@ -43,7 +43,8 @@ impl Envelope<'_> {
     /// Resolve hidden return arcs at coincident edge/face visits.
     /// Pass clipped paths with their original network. Rebuild local
     /// fans only for bracketed returns and solved pinches. Unresolved
-    /// ends may remain. This does not test completeness or distant
+    /// ends may remain. Removing retraced arcs may renumber arcs and vertices.
+    /// This does not test completeness or distant
     /// occlusion. Validate the resulting trimmed panels and solid.
     pub fn resolve_branch_order(
         &self,
@@ -115,6 +116,9 @@ impl Envelope<'_> {
                 net = n;
             }
         }
+        if net.ends.iter().flatten().any(Option::is_none) {
+            return self.refine(paths, net);
+        }
         Ok(net)
     }
 
@@ -150,14 +154,65 @@ impl Envelope<'_> {
             return None;
         }
         let delta = sub(s.point, prev.point);
-        let end = self.pinch(s, norm(delta))?;
-        let other = self.pinch(prev, 2. * norm(delta))?;
+        let (end, other, knot) = self
+            .pinch(s, norm(delta))
+            .zip(self.pinch(prev, 2. * norm(delta)))
+            .map(|(a, b)| (a, b, false))
+            .or_else(|| {
+                // A broader stencil reduces cancellation in the derivative
+                // of the fold. Check a second seed on the same inverse branch.
+                let first = self.face_pinch(s, i, norm(delta), true)?;
+                let axis = normalised(cross(s.sides[0].normal, s.sides[1].normal))?;
+                let mid =
+                    self.untrimmed_crossing(s.sides, scale(add(s.point, first.point), 0.5), axis)?;
+                if !between(d(mid), 0., d(s)) {
+                    return None;
+                }
+                let second = self.face_pinch(mid, i, norm(delta), true)?;
+
+                Some((first, second, false))
+            })
+            .or_else(|| {
+                // At a C1 break there need not be a common third derivative.
+                let first = self.knot_pinch(i, s, 4. * norm(delta))?;
+                let second = self.knot_pinch(i, prev, 5. * norm(delta))?;
+
+                Some((first, second, true))
+            })?;
         if dot(sub(end.point, s.point), delta) <= 0.
             || norm(sub(other.point, end.point)) > crate::geom::tolerance(self.size)
         {
             return None;
         }
-        let mut tail = self.follow_face(i, s, &end)?;
+        let mut tail = if knot {
+            let axis = normalised(cross(s.sides[0].normal, s.sides[1].normal))?;
+            let delta = sub(end.point, s.point);
+            if dot(axis, unit(delta)).abs() < 0.99 || norm(delta) > self.size * 1e-4 {
+                return None;
+            }
+            let mut path = vec![s];
+            for t in [0.125, 0.25, 0.5] {
+                let q = self.untrimmed_crossing(
+                    path.last()?.sides,
+                    add(s.point, scale(delta, t)),
+                    axis,
+                )?;
+                if !between(d(q), 0., d(*path.last()?))
+                    || norm(sub(q.point, add(s.point, scale(delta, t)))) > self.source_threshold()
+                {
+                    return None;
+                }
+                path.push(q);
+            }
+            path.push(Seam {
+                point: end.point,
+                sides: [end.sectors[0]; 2],
+                ..s
+            });
+            path
+        } else {
+            self.follow_face(i, s, &end)?
+        };
         if visit.side != a.side {
             for q in &mut tail {
                 q.sides.swap(0, 1);
@@ -414,6 +469,18 @@ impl Envelope<'_> {
     // pinch in decreasing time separation. A chord predictor can jump
     // between visits here. Extrapolate both parameter triples instead.
     fn follow_face(&self, j: usize, seed: Seam, end: &Junction) -> Option<Vec<Seam>> {
+        self.face_tail(j, seed, end, 1)
+    }
+
+    // The independent endpoint supplies the last station. On very short
+    // returns its nearest interior section can be ill-conditioned.
+    pub(super) fn face_tail(
+        &self,
+        j: usize,
+        seed: Seam,
+        end: &Junction,
+        stop: usize,
+    ) -> Option<Vec<Seam>> {
         let mut path = vec![seed];
         let [mut a, mut b] = seed.sides;
         let dt = a.args[2] - b.args[2];
@@ -421,15 +488,18 @@ impl Envelope<'_> {
         if norm(axis) < 64. * self.source_threshold() {
             return None;
         }
-        for step in (1..16).rev() {
+        for step in (stop..16).rev() {
             if path.len() > 1 {
                 let last = path[path.len() - 2].sides;
                 a.args = add(a.args, sub(a.args, last[0].args));
                 b.args = add(b.args, sub(b.args, last[1].args));
             }
             a.args[2] = b.args[2] + dt * step as f64 / 16.;
+            // As in coedge_contact, speed is not a distance. Only use
+            // an angular residual after a spatially negligible Newton step.
             let mut solved = false;
-            for _ in 0..18 {
+            let mut stable = false;
+            for _ in 0..48 {
                 if [a, b]
                     .iter()
                     .any(|q| !(self.span[0]..=self.span[1]).contains(&q.args[2]))
@@ -446,8 +516,18 @@ impl Envelope<'_> {
                 let f = dot(w, cross(x, y));
                 let e = dot(v, cross(l, r));
                 if norm(z) < self.tol
-                    && f.abs() < self.tol * norm(cross(x, y))
-                    && e.abs() < self.tol * norm(cross(l, r))
+                    && f.abs()
+                        < (if stable {
+                            self.tol.max(1e-11 * norm(w))
+                        } else {
+                            self.tol
+                        }) * norm(cross(x, y))
+                    && e.abs()
+                        < (if stable {
+                            self.tol.max(1e-11 * norm(v))
+                        } else {
+                            self.tol
+                        }) * norm(cross(l, r))
                 {
                     let sign = if self.tool.faces()[j].reversed {
                         -1.
@@ -477,9 +557,16 @@ impl Envelope<'_> {
                 if !lu_solve(5, mat.as_flattened_mut(), &mut d) {
                     return None;
                 }
+                stable = d
+                    .into_iter()
+                    .zip([x, y, l, r, if norm(w) > norm(v) { w } else { v }])
+                    .map(|(a, b)| a.abs() * norm(b))
+                    .sum::<f64>()
+                    < crate::geom::tolerance(self.size) * 0.01;
                 a.args = sub(a.args, [d[0], d[1], d[4]]);
                 b.args = sub(b.args, [d[2], d[3], d[4]]);
             }
+
             if !solved
                 || [a, b]
                     .iter()

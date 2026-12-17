@@ -1388,3 +1388,11 @@ mod union;
 
 #[path = "order.rs"]
 mod order;
+
+#[path = "repair.rs"]
+mod repair;
+#[path = "return_strip.rs"]
+mod return_strip;
+
+#[path = "pocket.rs"]
+mod pocket;
