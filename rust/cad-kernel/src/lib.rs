@@ -138,6 +138,14 @@ pub mod region {
 /// **Solids swept by a tool under a motion**: the general sweep (a node of the solid graph), the
 /// closed sweeps of a tool along a path, cut from a blank or not, and the canal a ball sweeps.
 ///
+/// For a full cubic Bézier translation along a coordinate axis, [sweep](sweeps::sweep)
+/// and [closed](sweeps::closed) can build complete spheres and rings with
+/// aligned polar axes directly from circular trim cycles. This requires
+/// strictly monotone controls and zero rotation. The kernel checks the
+/// selected shell and its geometry error before returning it. Inconclusive
+/// cases continue through the existing solvers. A proved nonmanifold
+/// contact is refused.
+///
 /// For a polyhedral tool under a general rigid motion, both
 /// [sweep](sweeps::sweep) and [closed](sweeps::closed) automatically
 /// build and trim ruled sheets. A failed trim can retry the same poses

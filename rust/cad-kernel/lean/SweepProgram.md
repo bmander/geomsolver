@@ -28,7 +28,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [signed coverage bounds](CoverageBounds.lean), [posed interior intervals](PoseFill.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean), [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) and [periodic shell graph](../src/swept/degree/isolation/shells.rs) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | [Native periodic construction](SectionIsolation.md#native-geometry-from-closed-cycles), [error reductions](NativeSweep.lean), [vertex links](../src/swept/degree/links.rs) and kernel checks | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
-| I | Production and cost | Separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
+| I | Production and cost | Automatic axial dispatch, separate runners and phase timings | Default dispatch, explicit fallback status, reproducible robustness matrix and end-to-end timing. Target under 120 s for Benchy including native validation, with 60 s as the stretch goal. Time optional STEP export and regression readback separately |
 
 C through E refine each other. A newly found trim or equality can force subdivision. The accounting must preserve the parent domain and every boundary shared by children. Specialized closed forms can bypass subdivision by supplying equivalent evidence directly.
 
@@ -1463,3 +1463,46 @@ test is a missing proof, not evidence that the branch is exposed.
 The instrumented and ordinary runs agreed on all non-timing columns
 at 0.1 and 1 mm. These concurrent local searches exclude native
 construction and validation. The general Benchy sweep remains open.
+
+## I · Default native dispatch and release scope
+
+The default whole-solid entry points `cad_kernel::sweeps::sweep`
+followed by `.built()`, and `cad_kernel::sweeps::closed`, try
+[the axial constructor](../src/swept/degree/isolation/native.rs)
+before the general arrangement. The trial reads the actual B-rep and
+a structural motion witness. It applies to complete spheres and ring
+tori in signed coordinate frames translating along their polar axes.
+It requires the full unit interval in either direction, a positive
+finite tolerance, zero rotation, and strictly monotone axial cubic
+Bézier controls with no transverse motion. Other inputs keep their
+existing paths. No model name, feature ID or application setting is
+part of the dispatch.
+
+The contact bands bracket the outer equator and, for rings, the inner
+equator. The interval search must exclude the remaining meridian
+domain. It must classify the caps, prove the walls visible, pair the
+cycles and validate the native geometry within the requested tolerance.
+A missing proof declines the trial. A proved nonmanifold pinch keeps
+its witness, and exhaustion of the enclosing kernel work budget
+remains a budget refusal. To limit speculative work the automatic
+trial admits at most 32 source faces and allocates at most 100,000
+tests to a cap, wall or common exclusion search, with a combined
+allowance of at most one million such tests. It charges the build's
+judge and membership stages. The explicit graph constructor can take
+other search limits and source partitions.
+
+Run the integration regressions from the crate directory.
+
+    cargo test --test kernel swept_degree::default_sweep
+
+The public entry point checks overlap volume, shell count, retention
+of the bore, a reversed roll, a nonmanifold point and a metered stop.
+Internal tests also exercise the unavailable precision, subspan,
+nonmonotone and small-rotation cases. See the preceding sections for
+the independent native checks and the numerical Benchy diagnostics.
+
+The research effort on a general sweep is paused. The 257-face boat
+does not meet the automatic trial's hypotheses. The section experiments
+supply no fallback solid, implicit reconstruction, export or timing
+claim for it. The whole-model C–I obligations for that family remain
+open.

@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Whole sweeps of complete spheres and rings can now use analytical caps,
+  cylindrical walls and shared circular edges automatically. This covers
+  strictly monotone axial cubic translations over the full unit interval
+  in coordinate-aligned frames, including some multi-component tools.
+  The kernel checks the native solid and tolerance before accepting it.
+  An inconclusive trial falls through to the existing solvers. A proved
+  point or circle pinch returns a nonmanifold error with a witness.
+
 - A convex round that ends on a face no closed form bounds (a spline
   wall, a sheet) is cut off past it: the run is carried on by the
   face's own continuation until its section is past the face, and the

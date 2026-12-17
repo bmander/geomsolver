@@ -1597,3 +1597,61 @@ fn a_disjoint_layer_above_two_edge_sweeps_does_not_hide_their_crossing() {
         }
     }
 }
+
+#[test]
+fn default_sweep_builds_periodic_solids_and_preserves_the_bore() {
+    use cad_kernel::{sweeps::sweep, volume, Located, Place};
+    let path =
+        Trajectory::bezier_tumble([0.; 3], [0., 1., 2., 3.].map(|x| [x, 0., 0.]), [0.; 3]).unwrap();
+    let axis = [1., 0., 0.];
+    let ball = |x| build::sphere([x, 0., 0.], axis, 1.).unwrap();
+    let pair = ball(0.).joined(&ball(4.));
+    let ring = build::torus([0.; 3], axis, 2., 1.).unwrap();
+    // The two capsules have a spherical lens in common. The ring
+    // keeps both cylindrical walls for the entire stroke.
+    for (source, span, faces, expected, middle) in [
+        (
+            &pair,
+            [0., 1.],
+            6,
+            2. * PI * (3. + 4. / 3.) - 5. * PI / 12.,
+            Place::In,
+        ),
+        (&ring, [1., 0.], 4, 4. * PI * PI + 24. * PI, Place::Out),
+    ] {
+        let solid = sweep(source, &path, span, 1e-8).unwrap().built().unwrap();
+        solid.check(1e-8).unwrap();
+        assert_eq!(solid.faces().len(), faces);
+        assert_eq!(solid.lumps().len(), 1);
+        assert!((volume(&solid) - expected).abs() < 1e-9);
+        let query = Located::new(&solid, 1e-8);
+        assert_eq!(query.solid_place([1.5, 0., 0.]), middle);
+    }
+}
+
+#[test]
+fn default_sweep_preserves_proved_pinches_and_the_work_budget() {
+    use cad_kernel::{
+        swept::closed::{closed_within, Unbuilt, BUDGET},
+        util::meter::{Budget, Stage},
+        Kind, Witness,
+    };
+    let ball = |x| build::sphere([x, 0., 0.], [1., 0., 0.], 1.).unwrap();
+    let pair = ball(0.).joined(&ball(8.));
+    let path = slide();
+    let run = |budget| closed_within(&pair, &path, [0., 1.], 0.001, 1e-8, budget);
+    let Err(Unbuilt::Failed(error)) = run(BUDGET) else {
+        panic!("expected a point pinch");
+    };
+    assert_eq!(error.kind, Kind::NotManifold);
+    assert!(matches!(error.witness, Some(Witness::Point([7., 0., 0.]))));
+    let mut limits = BUDGET.0;
+    limits[Stage::Judge as usize] = 0;
+    assert!(matches!(
+        run(Budget(limits)),
+        Err(Unbuilt::Budget {
+            stage: Stage::Judge,
+            ..
+        })
+    ));
+}

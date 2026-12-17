@@ -500,6 +500,75 @@ fn realize(
 }
 
 impl Envelope<'_> {
+    // Automatic whole-solid path. A structural motion witness and the
+    // exact source charts determine applicability. In particular a short
+    // subspan must never be replaced by the full cubic.
+    pub(in crate::swept) fn axial_translation(
+        tool: &Brep,
+        path: &Trajectory,
+        roll: Span,
+        tol: f64,
+    ) -> Result<Option<Brep>, crate::swept::closed::Unbuilt> {
+        use crate::util::meter::{self, Stage};
+        let Trajectory::General(motion) = path else {
+            return Ok(None);
+        };
+        if !matches!(roll, [0., 1.] | [1., 0.]) || !(tol > 0. && tol.is_finite()) {
+            return Ok(None);
+        }
+        let Some((pivot, controls)) = motion.translation_cubic() else {
+            return Ok(None);
+        };
+        // Two caps and at most two walls per face, plus one exclusion
+        // search. Bound the total trial even for multi-component inputs.
+        let n = tool.faces().len();
+        if n == 0 || n > 32 {
+            return Ok(None);
+        }
+        let mut bands = Vec::with_capacity(n);
+        let mut scale = 0_f64;
+        for f in tool.faces() {
+            let Some(axis) = Axis::read(f, pivot, controls) else {
+                return Ok(None);
+            };
+            // Axial flow vanishes at v = 0 (also pi on a ring).
+            // These angular brackets only propose search domains.
+            // periodic_boundary must exclude their whole complement.
+            let mut walls = vec![[-0.15, 0.15]];
+            if axis.major > 0. {
+                walls.push([PI - 0.15, PI + 0.15]);
+            }
+            bands.push(walls);
+            scale = scale.max(axis.major + axis.r);
+        }
+        if !meter::tick(Stage::Judge) {
+            meter::go_on()?;
+        }
+        let Ok(env) = Envelope::new(tool, path, [0., 1.], 3) else {
+            return Ok(None);
+        };
+        let limit = (1_000_000 / (4 * n + 1)).min(100_000);
+        // The normal used by the wall test has units of length squared.
+        let result = env.native_periodic_boundary(&bands, 1e-5 / scale, limit, tol);
+        meter::go_on()?;
+        let report = match result {
+            Ok(r) => r,
+            // A proved pinch cannot be repaired by a different solver.
+            Err(e) if e.kind == crate::Kind::NotManifold => return Err(e.into()),
+            Err(_) => return Ok(None),
+        };
+        let b = &report.boundary;
+        let tests = b.exclusion_tests
+            + b.caps.iter().map(|c| c.tested).sum::<usize>()
+            + b.walls.iter().map(|w| w.tested).sum::<usize>();
+        if !meter::charge(Stage::Membership, tests as u64, || {
+            (pivot, "periodic sweep visibility".into())
+        }) {
+            meter::go_on()?;
+        }
+        Ok(report.native.ok().map(|shell| shell.solid))
+    }
+
     /// Assemble selected periodic regions and validate the resulting B-rep.
     /// Native realization currently requires strictly monotone translation
     /// along the polar axes of cardinal frames. Paired caps must be coaxial
@@ -738,6 +807,24 @@ mod tests {
             assert_eq!(q.solid_place([2., 1., z]), state);
         }
     }
+    #[test]
+    fn automatic_sweep_defers_outside_the_proved_motion_and_precision() {
+        let b = pair(1., 0.);
+        let full = path(3.);
+        let decline = |p: &Trajectory, span, tol| {
+            assert!(Envelope::axial_translation(&b, p, span, tol)
+                .unwrap()
+                .is_none());
+        };
+        decline(&full, [0., 0.5], 1e-8);
+        decline(&full, [0., 1.], 1e-17);
+        let cubic = |xs: [f64; 4], rates| {
+            Trajectory::bezier_tumble([0.; 3], xs.map(|x| [x, 0., 0.]), rates).unwrap()
+        };
+        decline(&cubic([0., 3., 2., 1.], [0.; 3]), [0., 1.], 1e-8);
+        decline(&cubic([0., 1., 2., 3.], [0., 0., 1e-12]), [0., 1.], 1e-8);
+    }
+
     #[test]
     fn preserve_the_evidence_for_refusals() {
         let t = path(3.);

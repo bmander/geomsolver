@@ -7,6 +7,10 @@
 //! trajectory's structure), never off how a body was made, in the order `closed::closed` asks them
 //! with no blank:
 //!
+//! Before these roads, a whole axial cubic translation of complete spheres
+//! and rings can use the checked native periodic boundary in `degree`.
+//! This applies only to the full parameter span and zero rotation.
+//!
 //! 1. **the quotient's closed forms**, a whole turn: a convex polyhedral tool by its slices' radial
 //!    spans (`turned_whole`), any other by its shadow in a half-plane through the axis
 //!    (`shadow::turned`);
