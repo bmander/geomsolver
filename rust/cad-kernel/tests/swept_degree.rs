@@ -288,6 +288,29 @@ fn closed_fans_require_shared_source_incidence() {
             assert_eq!(end(a.arc, !a.last), end(b.arc, b.last));
         }
     }
+    // The independent tracing can number and orient all arcs differently.
+    // Two missing stars on this tracing should be replaced together.
+    let mut other = paths.clone();
+    other.reverse();
+    for p in &mut other {
+        p.reverse();
+        for s in p {
+            s.tangent = s.tangent.map(|v| -v);
+        }
+    }
+    let alt = env.sew(&other, 0.005).unwrap();
+    let mut open = paths[..11].to_vec();
+    let partial = env.sew(&open, 0.005).unwrap();
+    let joined = env.reconcile(&mut open, partial, &other, &alt).unwrap();
+    assert_eq!(open.len(), 12);
+    assert_eq!(joined.vertices.len(), 8);
+    assert_eq!(joined.wires.len(), 6);
+    assert!(joined.wires.iter().all(|w| w.closed && w.uses.len() == 4));
+    joined.clipped(&open).unwrap();
+    // A missing or incompatible alternate trace cannot consume a port.
+    let before = open.len();
+    assert!(env.reconcile(&mut open, joined, &other[1..], &alt).is_err());
+    assert_eq!(open.len(), before);
     paths.pop();
     assert!(net.clipped(&paths).is_err());
     let net = env.sew(&paths, 0.005).unwrap();
@@ -1190,16 +1213,28 @@ fn touching_pieces_share_a_line_only_with_material_identity() {
 
 #[test]
 fn an_intermediate_tool_hides_part_of_an_existing_seam() {
+    hidden_interval(0.03, false);
+}
+
+#[test]
+fn a_short_hidden_interval_splits_a_previously_sewn_trace() {
+    // Cut separation is 96 source tolerances. The interior probes
+    // lie less than 20 source tolerances from the corners.
+    hidden_interval(0.000024, true);
+}
+
+fn hidden_interval(r: f64, narrow: bool) {
     // The forward block's start cap x=0 and the trailing block's
     // swept side y=0 intersect on the z axis. Between two exposed
     // samples the swept ball covers exactly -r < z < r.
-    let r = 0.03;
+
     let tool = build::block([0., -1., -1.], [1., 1., 1.])
         .unwrap()
         .joined(&build::block([-4., -1., -1.], [-3., 0., 1.]).unwrap())
         .joined(&build::sphere([-2., 0., 0.], [0., 1., 0.], r).unwrap());
     let path = slide();
     let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
+    let env = env.with_source_uncertainty(5e-7).unwrap();
     let cap = env.section([0., 0.3, 0.15], [1., 0., 0.]).unwrap()[0];
     let side = *env
         .section([-0.6, 0., 0.15], [0., 1., 0.])
@@ -1211,12 +1246,12 @@ fn an_intermediate_tool_hides_part_of_an_existing_seam() {
         .to_vec()];
     for sign in [-1., 1.] {
         let ball = *env
-            .section([-0.2, 0.001, 0.], [0., 0., sign])
+            .section([-0.2, r / 30., 0.], [0., 0., sign])
             .unwrap()
             .last()
             .unwrap();
         for (other, dir) in [(cap, [0., 1., 0.]), (side, [-1., 0., 0.])] {
-            let mut arc = [0.003, 0.0001].map(|d| {
+            let mut arc = [r * 0.1, r / 300.].map(|d| {
                 let p = [dir[0] * d, dir[1] * d, sign * r];
                 env.intersect([other, ball], p).unwrap().unwrap()
             });
@@ -1226,8 +1261,14 @@ fn an_intermediate_tool_hides_part_of_an_existing_seam() {
             paths.push(arc.to_vec());
         }
     }
-    let net = env.sew(&paths, 0.001).unwrap();
+    let net = env.sew(&paths, r / 30.).unwrap();
     let net = env.bridge_short_trims(&mut paths, net, 0.001).unwrap();
+    let net = if narrow {
+        assert_eq!(paths.len(), 5);
+        env.close_intervals(&mut paths, net, 0.001).unwrap()
+    } else {
+        net
+    };
     assert_eq!(paths.len(), 6);
     let clipped = net.clipped(&paths).unwrap();
     assert!((clipped[0].last().unwrap().point[2] + r).abs() < 1e-9);

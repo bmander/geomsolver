@@ -1375,5 +1375,13 @@ mod resolve;
 #[path = "plane_fold.rs"]
 mod plane_fold;
 
+#[path = "closure.rs"]
+mod closure;
 #[path = "cusp.rs"]
 mod cusp;
+#[path = "gaps.rs"]
+mod gaps;
+#[path = "rim.rs"]
+mod rim;
+#[path = "union.rs"]
+mod union;

@@ -71,7 +71,11 @@ impl Envelope<'_> {
                         let delta = sub(joint.point, s.point);
                         dot(delta, s.tangent) * (if u.last { 1. } else { -1. }) > 0.98 * norm(delta)
                     };
-                    if forward(first, a) && forward(tip, x) {
+                    if (forward(first, a)
+                        || norm(sub(joint.point, a.point)) < self.source_threshold())
+                        && (forward(tip, x)
+                            || norm(sub(joint.point, x.point)) < self.source_threshold())
+                    {
                         choices.push((first, last, joint, fold, path));
                     }
                 }
@@ -94,6 +98,92 @@ impl Envelope<'_> {
         net
     }
 
+    // An overdetermined fan may have consumed BOTH ends of a short
+    // return at one vertex. Undo only that fan, restore the preceding
+    // independent stations and refit the split and fold separately.
+    // Also handle a short return with only its fold already assigned.
+    pub(super) fn refit_plane(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        mut net: Network,
+        reach: f64,
+    ) -> Network {
+        for i in 0..paths.len() {
+            let p = &paths[i];
+            if p[0].kind != Crossing || !p[0].sides.iter().all(|h| matches!(h.generator, Face(_))) {
+                continue;
+            }
+            let [a, b] = net.ends[i];
+            let v = match (a, b) {
+                (Some(v), Some(w)) if v == w && p.len() == 2 => v,
+                (Some(v), None) | (None, Some(v))
+                    if net.vertices[v].1.len() == 2
+                        && norm(sub(p[0].point, p.last().unwrap().point)) < reach * 2. =>
+                {
+                    v
+                }
+                _ => continue,
+            };
+            if !net.vertices[v].1.iter().any(|u| {
+                paths[u.arc][0].kind == Smooth
+                    && paths[u.arc][0]
+                        .sides
+                        .iter()
+                        .all(|h| p[0].sides.iter().any(|q| q.generator == h.generator))
+            }) {
+                continue;
+            }
+            let mut vertices = net.vertices.clone();
+            vertices.remove(v);
+            let Ok(open) = Network::assemble(paths, vertices) else {
+                continue;
+            };
+            let mut trial = paths.clone();
+            if a == b {
+                for u in &net.vertices[v].1 {
+                    if u.arc != i && trial[u.arc].len() > 2 {
+                        let q = &mut trial[u.arc];
+                        let k = if u.last { q.len() - 1 } else { 0 };
+                        q.remove(k);
+                    }
+                }
+            }
+            let next = self.plane_returns(&mut trial, open, reach * 4.);
+            if trial.len() != paths.len() + 1 || next.vertices.len() != net.vertices.len() + 1 {
+                continue;
+            }
+            let new = trial.pop().unwrap();
+            if norm(sub(new[0].point, p[0].point)) > reach * 4.
+                || !p[0]
+                    .sides
+                    .iter()
+                    .all(|h| new[0].sides.iter().any(|q| q.generator == h.generator))
+                || next.ends[i] != [None, None]
+            {
+                continue;
+            }
+            let mut vertices = next.vertices;
+            for (_, fan) in &mut vertices {
+                for u in fan {
+                    if u.arc == paths.len() {
+                        u.arc = i;
+                    }
+                }
+            }
+            trial[i] = new;
+            let Ok(next) = Network::assemble(&trial, vertices) else {
+                continue;
+            };
+            if next.ends.iter().flatten().filter(|q| q.is_none()).count()
+                <= net.ends.iter().flatten().filter(|q| q.is_none()).count()
+                && next.clipped(&trial).is_ok()
+            {
+                *paths = trial;
+                net = next;
+            }
+        }
+        net
+    }
     fn plane_link(
         &self,
         a: Seam,
@@ -194,7 +284,7 @@ impl Envelope<'_> {
         }
         let mut lo = 0.;
         let mut hi = sep;
-        for _ in 0..26 {
+        for _ in 0..34 {
             let h = 0.5 * (lo + hi);
             let s = r.station(self, q, h)?;
             if dist(s)? * prev > 0. {
@@ -225,7 +315,22 @@ impl Envelope<'_> {
             sides: [adj, at.sides[1]],
             ..at
         };
-        let joint = self.junction(&[edge, turn, bridge], reach)?;
+        // The coedge brackets a plane split, so use its scalar
+        // equation if the three-sheet Jacobian loses rank. Check
+        // coincidence with the bounded curve, not its tangent line.
+        let joint = self.junction(&[edge, turn, bridge], reach).or_else(|| {
+            let (_, off) = boundary::nearest(curve, m.inverse().point(at.point))?;
+            let sectors = vec![at.sides[0], adj, at.sides[1]];
+            let gap = sectors
+                .iter()
+                .map(|h| norm(sub(at.point, h.point)))
+                .fold(dist(at)?.abs(), f64::max);
+            (off <= self.source_threshold() && gap <= self.tol * 100.).then_some(Junction {
+                point: at.point,
+                sectors,
+                gap,
+            })
+        })?;
         if norm(sub(joint.point, at.point)) > self.source_threshold() * 2.
             || norm(sub(fold.point, joint.point)) > 2. * reach
             || norm(sub(joint.point, x.point)) > reach

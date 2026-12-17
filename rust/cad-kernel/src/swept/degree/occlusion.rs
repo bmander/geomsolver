@@ -14,8 +14,18 @@ impl Envelope<'_> {
     pub(super) fn clip_occlusions(
         &self,
         paths: &mut Vec<Vec<Seam>>,
+        net: Network,
+        reach: f64,
+    ) -> Network {
+        self.clip_intervals(paths, net, reach, false)
+    }
+
+    pub(super) fn clip_intervals(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
         mut net: Network,
         reach: f64,
+        narrow: bool,
     ) -> Network {
         let free = |i: usize| net.ends[i / 2][i % 2].is_none();
         let mut cuts = BTreeMap::<(usize, usize), Vec<Cut>>::new();
@@ -92,7 +102,12 @@ impl Envelope<'_> {
                 let step = (reach * 0.3)
                     .min(gap * 0.2)
                     .min(norm(sub(w[j].point, p)) * 0.25);
-                if step < 64. * self.source_threshold() {
+                // Distinguish separation of two solved cuts from the
+                // probe displacement inside their common bracket. Keep
+                // the eight-uncertainty clearance test on every ray.
+                let min_step = if narrow { 16. } else { 64. };
+                if gap < 64. * self.source_threshold() || step < min_step * self.source_threshold()
+                {
                     return None;
                 }
                 let delta = scale(
@@ -236,7 +251,12 @@ impl Envelope<'_> {
             // through a symmetry axis can pass through the pole of
             // another chart and miss an entire occluder.
             for k in [-0.27, 0.27] {
-                let hits = self.section(s.point, add(dir, scale(s.tangent, k))).ok()?;
+                // Only retry unresolved sections. A successfully resolved
+                // ray with exterior material vetoes the cut immediately.
+                let hits = [1., 0.95, 1.05, 0.9, 1.1].into_iter().find_map(|scale_k| {
+                    self.section(s.point, add(dir, scale(s.tangent, k * scale_k)))
+                        .ok()
+                })?;
                 if hits
                     .iter()
                     .any(|h| h.distance.abs() < 8. * self.source_threshold())

@@ -1310,3 +1310,34 @@ The interval check is local to the stored quintics. The Newton solves
 away from the diagonal, matching the old traces, checking the spline
 between its interpolation points and deciding global visibility are
 numerical. There is no proof of exhaustive branch coverage.
+
+### Exchanging analytical trim components
+
+[TrimExchange.lean](TrimExchange.lean) checks the local rules used by
+`src/swept/degree/{union,closure,rim}.rs`. Run from this directory with
+`lean -DwarningAsError=true TrimExchange.lean`.
+
+Two independent tracings can miss different corners of the same sweep.
+Identify a shared vertex only when the complete cyclic order of its
+oriented ends agrees, including its generator labels and visits. Reversing
+the order swaps the two sides at each end. Away from these matching
+vertices, all the paths incident to one vertex move together. At a match,
+connect each path to the corresponding path of the other tracing. One
+decision per connected component then preserves both ends of each retained
+stretch. The pairing and successor lemmas apply to completed stretches.
+The improvement lemma counts the unresolved ends on incomplete ones.
+The implementation rebuilds the wire permutation and checks clipping
+again after exchange.
+
+For a moving rim meeting a cap, the independent visit can collapse into
+the cap time. Write the signed residual as the time separation multiplied
+by normal speed plus a remainder. If the two visits coincide in space,
+the normal speed is bounded by the remainder divided by separation. In
+the smooth limit it vanishes. The Rust search brackets this speed on the
+source coedge, solves it by bisection, and requires both analytically
+continued ends to agree with the two cap corners.
+
+The Lean arithmetic is conditional on the supplied bounds, using scaled
+integers. It does not certify floating-point section completeness, the
+smooth limit, root uniqueness, or the exported solid. The runtime tests
+use sampled visibility, source incidence, and native B-rep checks.
