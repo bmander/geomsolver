@@ -8,6 +8,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A solid swept under a compound tumble (a pivot carried along a cubic
+  Bézier while the body turns at constant rates about three axes,
+  `Trajectory::bezier_tumble`) is traced and trimmed analytically: its
+  exposed faces, edges and end contacts are found by signed degree, the
+  junctions recovered, a trim that returns split at its singular points,
+  and the wires assembled by which side holds material. A ruled face's
+  contacts along a ruling are solved in closed form
+  (`Surface::ruling_contacts`, `sweeps::RulingContacts`). `Path` gains
+  `body_velocity_rate` and `point_rates`, provided methods that a path
+  without them answers with none and with an error. A face pinch that fails is tried again
+  with a wider stencil and a bounded further budget, under the same
+  checks.
+
 - Whole sweeps of complete spheres and rings can now use analytical caps,
   cylindrical walls and shared circular edges automatically. This covers
   strictly monotone axial cubic translations over the full unit interval
