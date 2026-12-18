@@ -332,6 +332,21 @@ whose axes lean: its top rim round, from either run, and its half's from its mir
 it, as a rim and as a pocket's floor, each to Steiner's formula for its opening (1e-8 round, 1e-7
 cut off; refused before, its contact crossing the seams 0.52 off the vertices' sections).
 
+## A side's pieces of one surface are one face to a crease rolled across seams
+
+**Gate:** `rolled_on_seams::a_pocket_rim_whose_top_is_split_at_its_corners_rolls_as_the_top_whole`.
+
+**A face a Boolean left split along an edge parting nothing of a side is no seam the ball
+crosses** (#1161): where the crease walks on from one face of a side into another of one surface
+with it (`fillet::one_surface`), its offset is the same surface, so the crease is read on the face
+it came on first and the other is the side's too (`Crease::alike`), at its ends and beside it. A
+concave round's piece filling a corner lays its cap on the face its run is cut off by, beside that
+face's own piece, along the stretch of the old crease the round filled — the old crease running on
+from the side's rim tangent to the crease at the seam — and read as a seam the ball crosses there,
+the crease ran along it and was refused. The gate is a pocket cut with sharp corners in a plate and
+each corner filled again by what lies between the sharp corner and the round one: its top rim
+rolled round the loop takes as much as it takes from the pocket cut whole, to 1e-9.
+
 ## A run that ends on a face no closed form bounds is cut off past it where convex, and by the face's own sheet where concave
 
 **Gate:** `run_ends::a_rim_rounded_to_a_spline_wall_is_its_closed_form`,

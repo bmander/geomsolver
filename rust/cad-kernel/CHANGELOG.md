@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A crease rolled on across tangent seams reads a side's faces of one
+  surface as one face: a face split by a Boolean along an edge running on
+  from the crease tangent to it (a concave round's cap beside the face it
+  was cut off by) refused the round as running along a seam it goes on
+  across.
 - A curve running within the tolerance of a surface over a stretch inside
   its span and leaving it at a tangent either side is met once there — a
   crossing where it leaves on opposite sides, a touch where it leaves on
