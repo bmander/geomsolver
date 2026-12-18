@@ -4,6 +4,17 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.233] A line touches a circle in space.** `l tangent k`, a line and a circle or an arc not
+drawn in one plane — a circle in space, or one drawn in another view — is the tangency in space:
+the line in the round's plane, both its ends, and the centre a radius from it, three equations
+and no unknown (the contact is the foot of the perpendicular from the centre).  `side:` names
+the side the centre stands on looking down the round's normal, and with none said is read off
+the drawing, so a line stays the side it was drawn on.  Through 0.232 the pair was E062, "no
+meaning in space", and only `l tangent(at: p) k`, `p` held on the round, held.  A line and a
+curve traced in space (a spline over points in space) still need their point of contact named,
+and the bare pair is refused saying how: `m coincident g` and `g tangent(at: m) l`, where it said
+`tangent` did not relate a line to "a traced".
+
 **[0.232] A fraction of a unit is one literal** (#1056). A whole number over a whole number written
 tight, with a unit straight after them, is that fraction of the unit: `3/16"` is three sixteenths
 of an inch, `1/2deg` half a degree, and `1' 1/2"` a foot and a half inch. It is one number, so `2 *

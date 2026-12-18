@@ -25,7 +25,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::remove::mentions;
-use super::{in_root, splice, Edit, Kind, Splice};
+use super::{in_root, line_start, splice, Edit, Kind, Splice};
 use crate::ir::PathStep;
 use crate::model::{EntRef, Sketch};
 use crate::program::{Elaborated, Site};
@@ -348,7 +348,6 @@ fn component_edit(
     // above the drawing, and every name left outside that named what moved, through the instance
     let mut edits: Vec<Splice> = Vec::new();
     let first = moving[0];
-    let line_lo = |at: usize| text[..at].rfind('\n').map_or(0, |k| k + 1);
     for u in &moving {
         let anchor = std::ptr::eq(*u, first) && u.block.is_none();
         let mut at = Span::new(u.lo, u.hi);
@@ -367,7 +366,7 @@ fn component_edit(
     match first.block {
         // the instance stands before the block the first moved line was in, which stays
         Some(b) if !emptied.contains(&b) => {
-            let at = line_lo(prog.in_blocks[b].header.lo as usize);
+            let at = line_start(text, prog.in_blocks[b].header.lo as usize);
             edits.push(Splice { at: Span::new(at, at), with: format!("{call}\n") });
         }
         _ => {}
@@ -376,7 +375,7 @@ fn component_edit(
         let instance_here = first.block == Some(k);
         for (i, part) in [b.header, b.close].into_iter().enumerate() {
             let (lo, hi) = (part.lo as usize, part.hi as usize);
-            let ls = line_lo(lo);
+            let ls = line_start(text, lo);
             let le = text[hi..].find('\n').map_or(text.len(), |n| hi + n);
             let alone = text[ls..lo].trim().is_empty() && text[hi..le].trim().is_empty();
             let at = if alone { Span::new(ls, (le + 1).min(text.len())) } else { part };
@@ -507,7 +506,6 @@ impl Values {
 
 /// The root's statements as the lines they are written on, in order.
 fn units_of<'a>(text: &str, body: &'a [Stmt], blocks: &[syntax::InBlock]) -> Vec<Unit<'a>> {
-    let line_lo = |at: usize| text[..at].rfind('\n').map_or(0, |k| k + 1);
     let line_hi = |at: usize| text[at..].find('\n').map_or(text.len(), |k| at + k);
     let mut units: Vec<Unit> = Vec::new();
     for st in body {
@@ -516,7 +514,7 @@ fn units_of<'a>(text: &str, body: &'a [Stmt], blocks: &[syntax::InBlock]) -> Vec
             continue; // a module's, past the document's own text
         }
         match units.last_mut() {
-            Some(u) if line_lo(lo) <= line_hi(u.hi) => {
+            Some(u) if line_start(text, lo) <= line_hi(u.hi) => {
                 u.stmts.push(st);
                 u.lo = u.lo.min(lo);
                 u.hi = u.hi.max(hi);
@@ -525,7 +523,7 @@ fn units_of<'a>(text: &str, body: &'a [Stmt], blocks: &[syntax::InBlock]) -> Vec
         }
     }
     for u in &mut units {
-        let (ls, le) = (line_lo(u.lo), line_hi(u.hi));
+        let (ls, le) = (line_start(text, u.lo), line_hi(u.hi));
         let before = text[ls..u.lo].trim().is_empty();
         let tail = text[u.hi..le].trim();
         let after = tail.is_empty() || tail.starts_with("//");
@@ -589,7 +587,7 @@ fn definition_at(prog: &Program, text: &str, def: &str) -> (usize, String) {
         .filter(|&lo| lo <= text.len())
         .min()
         .unwrap_or(text.len());
-    let at = text[..first].rfind('\n').map_or(0, |k| k + 1);
+    let at = line_start(text, first);
     // set off from a heading, `unit` or `use` above it by a blank line, as below
     let lead = if at == 0 || text[..at].ends_with("\n\n") { "" } else { "\n" };
     (at, format!("{lead}{def}\n\n"))

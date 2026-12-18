@@ -1165,6 +1165,82 @@ k := circle(center: oc, normal: hint(dir: (0, 0, 0)))
     assert!(said.iter().any(|m| m.starts_with("E103") && m.contains("no direction")), "{said:?}");
 }
 
+/// **A line touching a circle in space at no point named** lies in the circle's plane, as far
+/// from its centre as the radius (`TangentLineCircle3`): three rows, so a line touching a held
+/// circle keeps three freedoms — which tangent, and where its ends stand along it — where a
+/// radius off the centre alone would be a tangent to the sphere and keep five.  The side the
+/// centre stands on, looking down the circle's normal, is read off the drawing where none is said,
+/// so a line drawn either way round stays where it was drawn; `side:` said is kept.
+#[test]
+fn a_line_touches_a_circle_in_space_in_its_plane() {
+    use gcs_core::constraints::CKind;
+    use gcs_core::diagnose::{diagnose, DiagnoseOptions};
+    let doc = |ends: [&str; 2], said: &str| format!("{PATHS}
+oc := point hint((0, 0, 0))
+fix((0mm, 0mm, 0mm)) oc
+k := circle(center: oc, normal: std.z)
+radius(10mm) k
+p := point hint({})
+q := point hint({})
+l := line(p, q)
+l tangent{said} k
+", ends[0], ends[1]);
+    let at = |e: &Elaborated, n: &str| e.sketch.world_point(e.map.ent_named(n).unwrap().i());
+    // the centre's signed distance from p → q, looking down `z`
+    let side = |e: &Elaborated| {
+        let (p, q) = (at(e, "p"), at(e, "q"));
+        cross(sub(q, p), sub([0.0; 3], p))[2] / dot(sub(q, p), sub(q, p)).sqrt()
+    };
+    let (up, down) = (["(12, -5, 1)", "(12, 5, 2)"], ["(12, 5, 2)", "(12, -5, 1)"]);
+    for (ends, said, want) in [(up, "", 10.0), (down, "", -10.0), (up, "(side: right)", -10.0)] {
+        let mut e = solved(&doc(ends, said));
+        let kinds: Vec<CKind> = e.sketch.user_constraints().iter().map(|c| c.kind).collect();
+        assert!(kinds.contains(&CKind::TangentLineCircle3), "{said}: {kinds:?}");
+        for n in ["p", "q"] {
+            assert!(at(&e, n)[2].abs() < 1e-9, "{said}: {n} in the circle's plane: {:?}", at(&e, n));
+        }
+        assert!((side(&e) - want).abs() < 1e-7, "{ends:?} {said}: {}", side(&e));
+        assert_eq!(diagnose(&mut e.sketch, DiagnoseOptions::default()).dof, 3, "{said}");
+    }
+    // **the page's Tangent button reads the pair as the statement does** (`program::as_drawn`):
+    // the kind in space, its side read looking down the round's normal — here `-z`, so the
+    // centre is right of `p → q` where the page's `x`, `y` would have said left — and the
+    // page's `parallel` between lines in space is the relation in space too
+    let e = solved(&format!("{PATHS}
+oc := point hint((0, 0, 0))
+k := circle(center: oc, normal: hint(dir: (0, 0, -1))) hint(r: 10)
+p := point hint((12, -5, 1))
+q := point hint((12, 5, 2))
+l := line(p, q)
+m1 := point hint((0, 0, 5))
+m2 := point hint((3, 4, 9))
+m := line(m1, m2)
+"));
+    let ix = |n: &str| e.map.ent_named(n).unwrap().i();
+    let add = |json: String| {
+        let v = gcs_core::json::parse(&json).unwrap();
+        gcs_core::report::constraint_from_json(&e.sketch, &v).unwrap()
+    };
+    let c = add(format!(r#"{{"type": "TangentLineCircle", "args": [["line", {}], ["circle", {}], null]}}"#,
+                        ix("l"), ix("k")));
+    assert_eq!(c.kind, CKind::TangentLineCircle3);
+    assert_eq!(c.args[2], gcs_core::constraints::Arg::Str("right".into()));
+    let c = add(format!(r#"{{"type": "Parallel", "args": [["line", {}], ["line", {}]]}}"#,
+                        ix("l"), ix("m")));
+    assert_eq!(c.kind, CKind::Parallel3);
+    // a curve traced in space has no foot to stand for the contact: the point is the drawing's
+    // to hold and name, and the refusal says how, either way round
+    for said in ["l tangent cubic", "cubic tangent l"] {
+        let got = refusals(&format!("{PATHS}{CUBIC}la := point hint((0, 0, 0))
+lb := point hint((9, 9, 9))
+l := line(la, lb)
+{said}
+"));
+        assert!(got.iter().any(|m| m.contains("`m coincident cubic` and `cubic tangent(at: m) l`")),
+                "{said}: {got:?}");
+    }
+}
+
 /// **A circle's gauge is taken again where a solve ends** (#363 S6): its turn about its normal
 /// is held square to an axis chosen off the normal as the circle was drawn, and a normal that
 /// swings onto that axis in the solve — seeded along `z`, so held square to `x`, and solved along

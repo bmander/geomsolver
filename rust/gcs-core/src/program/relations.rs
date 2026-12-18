@@ -130,6 +130,24 @@ pub(crate) fn settle(
                     return Ok((k, swapped.assemble(k)?));
                 }
             }
+            // **a line touching a curve traced in space at no point named**: the contact is an
+            // unknown of its own there, which the drawing holds by a point on the curve — so the
+            // refusal says how, rather than that the two are unrelated
+            let traced_line = matches!((a, b), (EntKind::Line, EntKind::Traced)
+                | (EntKind::Traced, EntKind::Line));
+            if word == "tangent" && traced_line && w.sel("at").is_none() {
+                let name = |i: usize| crate::syntax::ref_text(&w.ops[i]);
+                let (curve, line) = match a {
+                    EntKind::Traced => (name(0), name(1)),
+                    _ => (name(1), name(0)),
+                };
+                return Err((w.word.span, format!(
+                    "a line touches a curve in space at a point of it, which nothing here names: \
+                     hold one on the curve and say the tangent there, `m coincident {curve}` and \
+                     `{curve} tangent(at: m) {line}` — `m` the line's end, where the line leaves \
+                     the curve"
+                )));
+            }
             // a circle under an affine map is an ellipse (#357): carried by two pairs only
             if word == "mapped" && pairs == 3 && a == EntKind::Circle && b == EntKind::Circle {
                 return Err((w.word.span, "under a map of three pairs a circle is an ellipse, \
@@ -1104,7 +1122,8 @@ fn across_views(
     if ckind != CKind::Project {
         super::reading::read_twins(&cx.sk, &mut args);
     }
-    match super::reading::in_space(&cx.sk, ckind, &args, reader) {
+    let said = |i: usize| left_out.get(i) != Some(&true);
+    match super::reading::in_space(&cx.sk, ckind, &args, said, reader) {
         Ok(None) => Some((ckind, spec, args, left_out)),
         Ok(Some((k, a, l))) => Some((k, k.spec(), a, l)),
         Err((key, message)) => {

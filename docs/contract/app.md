@@ -20,6 +20,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   a seed the definition already writes — no clause is written into a definition, so the Rect
   tool's bare `Rectangle` stays bare; drawn twice, it is two poses of one statement and left
   alone.
+  **What is drawn in a plane is written in its block** (`edit::appending`, the one place an
+  appended statement is written): a run of declarations in one plane is `in P { … }`, each
+  without the clause the block says once, the relations appended among them inside it; a run
+  starting in the plane of the `in` block the document ends with goes on in that block, indented
+  as its last statement is; a statement in no plane or another closes it
+  (`what_is_drawn_in_a_plane_is_written_in_its_block`).
   `reconcile` and `retext` **apply themselves to the `Elaborated` and do not rebuild the
   drawing** (that would invalidate a half-finished tool's proxies).  `retext` re-parses (same
   ids); `adopt` extends the map onto new statements.  `reconcile` reads only the *append* (past
@@ -327,7 +333,14 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   plane's own axes (`v0.u`, `v0.v`).  The constraint bar relates them as anything else:
   `app/relate.ts` sorts the selection into bins (`axes` beside `planes`; a `direction` slot is a
   ray, a line or an axis) and asks the core what the button's word means over the pair
-  (`constraints::word_between`, `infix_op` either way round; `relate::meant`).  With colour by
+  (`constraints::word_between`, `infix_op` either way round; `relate::meant`).  What the core
+  is handed is then read where its operands are drawn, as a statement is (`program::as_drawn`
+  in `report::constraint_from_json`, over `reading::in_space`): across planes or in space the
+  relation in space (`parallel` of two lines in space is `Parallel3`, a line `tangent` a round
+  `TangentLineCircle3`), a slot the page left out read off the drawing in space (a tangency's
+  side looking down the round's normal), a word with no meaning there refused in a statement's
+  words — so a button and the statement it writes never differ (`tests/space_paths.rs`,
+  `a_line_touches_a_circle_in_space_in_its_plane`).  With colour by
   state on, the box inks the drawing's own axes and planes by state
   (`paint::inkOf`, the one ink rule: selected, highlighted, state), std's keeping their quiet ink.
   Points in space stand in no view: seen where they are (`Projection::point`; per frame
@@ -341,7 +354,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   space: `std.front`, `std.up`)
   — read once an edit (`gcs_workspace_json`); the maps are per frame (`gcs_workspace_maps`, a
   buffer).  The front end compares place ids, never maps.  **Everything is drawn in space**:
-  there is no current plane, no chooser of one and nothing a click on a plane makes current.  A
+  there is no current plane, no chooser of one and nothing a click on a plane makes current —
+  but the plane the drawing is held to, by a right-click's Constrain to plane (below).  A
   tool's click is read on the eye's picture plane (`toolCam`, the eye's own camera) and mints a
   point in space where it was seen, on the plane through the origin square to the eye's ray,
   nought deep (`workspace::unseen`, `gcs_sketch_point_seen`, `Sketch.pointSeen`), each
@@ -364,7 +378,17 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   yet — the three-point arc, the fitted curve, Rect — draws in the
   standard plane the eye is most square to (`SketchView.facingPlane`, `toolPlane`), chosen afresh
   at each press, a document without `use std` gaining it on the first (`ensureToolPlane`, one
-  undo step), and snaps only to points in a plane (`snapTarget`).  Extrude and Revolve take the
+  undo step), and snaps only to points in a plane (`snapTarget`).  **Constrain to plane** (a
+  right-click on a plane or on a flat face of an object, `choose.ts::holding`) holds the drawing
+  to it — plane sketching, on any plane (`SketchView.heldTo`, by name; view state as the section
+  is, let go by a load, by × on its strip (`plane-bar.ts`), by the menu's Stop constraining, and
+  where an undo takes the plane away).  Every tool that draws (`draws`) draws in it, as
+  `toolPlane`: its clicks read on the plane, what it mints in it, written in the plane's block
+  (above).  A face is held by the plane already lying on it (`Document.facePlane`: a prism's cap
+  on its profile's plane is that plane), else by one written touching it (`sketchOnFace`, one
+  undoable edit), so what is drawn follows the face (`app.test.ts`, "held to a plane, what is
+  drawn is drawn in it …", "held to a face, …").
+  Extrude and Revolve take the
   region on the nearest plane under the pointer that has one (`planesAt`, `solids::regionAt`),
   else on the page.  A plane dropped with nothing selected, and a section turned on, are set off
   the plane the eye faces.  **A plane is selected as anything else is** — a click picks it, a

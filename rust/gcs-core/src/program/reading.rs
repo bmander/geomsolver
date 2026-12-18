@@ -156,11 +156,14 @@ pub(super) enum Reader {
 /// its arguments in `k`'s spec order with the inferred slots left for
 /// `constraints::seed_omitted` — or, a turn about a plane's normal, the plane's own kind
 /// (`about_axis`); `Err` a word that has no meaning in space (E062), or a selector that says
-/// nothing there (E040, at the key named), with the message.
+/// nothing there (E040, at the key named), with the message.  `said(i)` is whether the
+/// statement wrote slot `i`: a side it left out is no side said (a tangency's defaults to `left`
+/// in a plane), and in space is read off the drawing.
 pub(super) fn in_space(
     sk: &Sketch,
     kind: CKind,
     args: &[Arg],
+    said: impl Fn(usize) -> bool,
     reader: Reader,
 ) -> Result<Option<(CKind, Vec<Arg>, Vec<bool>)>, Refusal> {
     // an ordinate is one statement in a view and in space — its form says which kernel reads it
@@ -203,7 +206,7 @@ pub(super) fn in_space(
     // one plane, the 2D relation
     let one_plane =
         views.first().is_some_and(|v| v.is_some()) && views.iter().all(|v| *v == views[0]);
-    let chosen = |i: usize| chosen(args, i);
+    let chosen = |i: usize| said(i) && chosen(args, i);
     // the plane's kind says which way where it is an angle or names a side or a sense
     // (`CKind::side_slot`), which a set's body, in space, does not
     let says_which_way = kind == CKind::Angle || kind.side_slot().is_some_and(chosen);
@@ -247,6 +250,9 @@ pub(super) fn in_space(
             CKind::Perpendicular3
         }
         CKind::Parallel => CKind::Parallel3,
+        // a line touching a round at no point named: in the round's plane, a radius from its
+        // centre — the contact the foot of the perpendicular, so no unknown is needed for it
+        CKind::TangentLineCircle => CKind::TangentLineCircle3,
         CKind::EqualLength => CKind::EqualLength3,
         // the midpoint and the mirror are as well defined in space as in a plane: the mirror
         // in a line is the half turn about it, which on the line's own plane is the reflection
@@ -308,6 +314,31 @@ pub(super) fn in_space(
         }
     }
     Ok(Some((k3, out, left_out)))
+}
+
+/// **A relation the page adds is read where its operands are drawn**, as a written one is: the
+/// kind in space where they are not drawn in one plane, its slots the core infers seeded off the
+/// drawing — so a button and a statement are one rule.  `said(i)` is whether the page gave slot
+/// `i`, as `in_space` reads it.  `Err` is the refusal a statement would have been given.
+pub(crate) fn as_drawn(
+    sk: &Sketch,
+    kind: CKind,
+    args: Vec<Arg>,
+    said: impl Fn(usize) -> bool,
+) -> Result<(CKind, Vec<Arg>), String> {
+    // a sketch of the page, built without a document, has points in no view and not in space:
+    // its relations are the page's, as they always were
+    let on_page = |p: usize| sk.plane_of(p).is_none() && sk.points[p].z.is_none();
+    if view_points(sk, kind, &args).is_some_and(|pts| pts.into_iter().any(on_page)) {
+        return Ok((kind, args));
+    }
+    match in_space(sk, kind, &args, said, Reader::Drawn).map_err(|(_, m)| m)? {
+        None => Ok((kind, args)),
+        Some((k, mut out, left_out)) => {
+            crate::constraints::seed_omitted(sk, k, &mut out, |i| left_out[i])?;
+            Ok((k, out))
+        }
+    }
 }
 
 /// Whether slot `i` holds a word the statement said: a side, a sense.

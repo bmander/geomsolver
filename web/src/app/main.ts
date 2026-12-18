@@ -92,6 +92,7 @@ import { Tool } from './view.js';
 import type { ShownKind } from '../core/model.js';
 import { Timeline } from './timeline.js';
 import { SectionBar } from './section-bar.js';
+import { PlaneBar } from './plane-bar.js';
 
 /* -- the tools and commands ------------------------------------------------------ *
  *
@@ -722,6 +723,10 @@ view.onContextMenu = onContextMenu;
 const sectionBar = new SectionBar(document.getElementById('section-bar') as HTMLElement, view);
 view.onSection = () => sectionBar.refresh();
 sectionBar.refresh();
+// the plane the drawing is held to, while it is
+const planeBar = new PlaneBar(document.getElementById('plane-bar') as HTMLElement, view);
+view.onHeld = () => planeBar.refresh();
+planeBar.refresh();
 view.onChanged = () => {
   refresh(); refreshProgram(); outline.refresh(); sectionBar.refresh();
 };
