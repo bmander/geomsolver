@@ -130,3 +130,100 @@ fn a_points_foot_near_a_hint_does_not_depend_on_what_was_asked_before() {
         assert!(off <= 1e-12, "{when}: the point read {off:e} off, at {uv:?}");
     }
 }
+
+/// **A foot from a hint is not held at a knot where the sheet's rate stops** (`geom::net_newton`;
+/// #1161). A sheet run on past its last row from that row again — its next pole the row itself,
+/// as benchy's well wall was, straight on along its tangent — stands still in `u` along the knot:
+/// its rate there is nothing on the run-on's side. Newton's method from a hint on the run-on,
+/// for a point whose foot lies just short of the knot, walked down to the knot and stood there,
+/// where the gap is square to no rate the run-on has, and gave it as the foot 0.01 off the true one:
+/// a meeting's point pulled onto that foot slid along the meeting, and the curve fitted through
+/// it folded back on itself. It goes on across the knot to the foot.
+#[test]
+fn a_foot_from_a_hint_is_not_held_where_the_sheet_stands_still() {
+    // `x` runs to 3 at the knot, then on from the row repeated
+    let row = |x: f64| vec![[x, 0., 0.], [x, 1., 0.]];
+    let rows = [0., 1., 2., 3., 3., 3.5, 4.].map(row).to_vec();
+    let k = 0.977861293688;
+    let knots = vec![0., 0., 0., 0., k, k, k, 2., 2., 2., 2.];
+    let n = Arc::new(Net::of(3, 1, knots, vec![0., 0., 1., 1.], rows, None));
+    n.check().unwrap();
+    let s = Surface::BSpline(Frame::WORLD, n.clone());
+    // the run-on's rate at the knot is nothing, the span's before it some 3
+    let (_, before, _) = n.d1(k - 1e-9, 0.5);
+    let (_, after, _) = n.d1(k, 0.5);
+    assert!(norm(before) > 2.9 && norm(after) < 1e-6, "rates {} and {}", norm(before), norm(after));
+    // (from along the run-on, and from a hair past the knot, where Newton's method comes to rest)
+    let hints = [(2.99, 1.5), (2.97, 1.9), (2.999, 1.2), (2.99, k + 1e-12), (2.9, k + 1e-12), (2.99, k + 1e-9)];
+    for (x, hint) in hints {
+        let p = [x, 0.4, 0.02];
+        let uv = s.foot_from(p, [hint, 0.6]).expect("a foot");
+        let foot = n.point(uv[0], uv[1]);
+        assert!(distance(foot, [x, 0.4, 0.]) <= 1e-9, "the foot of {p:?} from u = {hint} read at {uv:?}, {foot:?}");
+    }
+}
+
+/// **An offset's foot from a hint is not held where its sheet stands still** (#1161): a point's
+/// foot on a sheet's offset is its foot on the sheet's continuation (`continued_foot`), found by
+/// Newton's method from a hint as the sheet's own is, and was held at the knot past which the
+/// sheet runs on from its last row of poles given again, its rate there nothing, as the sheet's
+/// own was (`a_foot_from_a_hint_is_not_held_where_the_sheet_stands_still`): 0.01 off the true foot,
+/// for a point 0.6 off the sheet just short of the knot — where the well walls of #3DBenchy's bow
+/// stand still, their offsets carrying the ball of the round down the walls' crease. It goes on
+/// across the knot to the foot.
+#[test]
+fn an_offsets_foot_from_a_hint_is_not_held_where_the_sheet_stands_still() {
+    let row = |x: f64| vec![[x, 0., 0.], [x, 1., 0.]];
+    let rows = [0., 1., 2., 3., 3., 3.5, 4.].map(row).to_vec();
+    let k = 0.977861293688;
+    let knots = vec![0., 0., 0., 0., k, k, k, 2., 2., 2., 2.];
+    let n = Arc::new(Net::of(3, 1, knots, vec![0., 0., 1., 1.], rows, None));
+    let d = 0.6;
+    let s = Surface::Offset(Frame::WORLD, n.clone(), d);
+    let hints = [(2.99, 1.5), (2.97, 1.9), (2.999, 1.2), (2.99, k + 1e-12), (2.9, k + 1e-12), (2.99, k + 1e-9)];
+    for (x, hint) in hints {
+        let p = [x, 0.4, 0.62];
+        let uv = s.foot_from(p, [hint, 0.6]).expect("a foot");
+        let foot = n.point(uv[0], uv[1]);
+        assert!(distance(foot, [x, 0.4, 0.]) <= 1e-9, "the foot of {p:?} from u = {hint} read at {uv:?}, {foot:?}");
+    }
+}
+
+/// **A point's distance from an offset is read from its foot on the offset's own side**
+/// (`Surface::Offset`'s `implicit`, #1161): a point on the offset stands `d` off the sheet along
+/// its normal. Its foot is sought first from the thread's last foot on the sheet, kept where it
+/// stands `d` off — and it was kept `d` off on either side, so a point on the offset beside a second
+/// layer of the sheet a hair farther, the point standing on that layer's other side, read `2d` off
+/// its own offset after a point near that layer was read. #3DBenchy's well walls run on past the
+/// stem, each round under the other's: a ball's centre on both walls' offsets read 1.2 off one of
+/// them from a foot along the run-on, the march of the two offsets' meeting stepped onto a second
+/// branch 1.4 away, and the round down the bow's crease rolled off its own meeting. A sheet
+/// spiralling in `u` (a layer at `z = 0`, round over a layer at 2.4 and back under it to one at
+/// 1.202, each turn two rational quarters, carried along `y`), and points 0.6 above its first
+/// layer, each read after a point 0.5 under its third: on the offset, 0 off.
+#[test]
+fn a_points_distance_from_an_offset_is_read_on_the_offsets_side() {
+    let (d, top, third) = (0.6, 2.4, 1.202);
+    let (r1, r2) = (top / 2., (top - third) / 2.);
+    let w = FRAC_1_SQRT_2;
+    let profile: [([f64; 2], f64); 15] = [
+        ([0., 0.], 1.), ([1., 0.], 1.), ([2., 0.], 1.),
+        ([2. + r1, 0.], w), ([2. + r1, r1], 1.), ([2. + r1, top], w), ([2., top], 1.),
+        ([1., top], 1.), ([0., top], 1.),
+        ([-r2, top], w), ([-r2, top - r2], 1.), ([-r2, third], w), ([0., third], 1.),
+        ([1., third], 1.), ([2., third], 1.),
+    ];
+    let rows = profile.iter().map(|&([x, z], _)| vec![[x, 0., z], [x, 1., z]]).collect();
+    let weights = profile.iter().map(|&(_, w)| vec![w, w]).collect();
+    let knots = vec![0., 0., 0., 1., 1., 2., 2., 3., 3., 4., 4., 5., 5., 6., 6., 7., 7., 7.];
+    let n = Arc::new(Net::of(2, 1, knots, vec![0., 0., 1., 1.], rows, Some(weights)));
+    n.check().unwrap();
+    let s = Surface::Offset(Frame::WORLD, n.clone(), d);
+    // (the first layer's normal and the third's both up: the point stands on the third's other side)
+    for x in [0.3, 0.8, 1., 1.4, 1.7] {
+        let _ = s.implicit([x, 0.5, third + 0.5]);
+        let p = [x, 0.5, d];
+        let off = s.implicit(p);
+        assert!(off.abs() <= 1e-9, "the point {p:?} on the offset read {off:e} off it");
+    }
+}

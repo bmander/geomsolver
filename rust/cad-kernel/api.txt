@@ -530,6 +530,7 @@ fn cad_kernel::Net::kinks(&self, k: usize) -> Vec<f64>
 fn cad_kernel::Net::of(du: usize, dv: usize, uknots: Vec<f64>, vknots: Vec<f64>, poles: Vec<Vec<V>>, weights: Option<Vec<Vec<f64>>>) -> Net
 fn cad_kernel::Net::point(&self, u: f64, v: f64) -> V
 fn cad_kernel::Net::row(&self, i: usize) -> BSpline
+fn cad_kernel::Net::run_on(&self, k: usize, high: bool, by: f64) -> Option<Net>
 fn cad_kernel::Net::segment(&self, [u0, u1]: [f64; 2], [v0, v1]: [f64; 2]) -> Net
 fn cad_kernel::Net::with_knots(self, uknots: Vec<f64>, vknots: Vec<f64>) -> Net
 fn cad_kernel::Net::with_poles(self, poles: Vec<Vec<V>>) -> Net

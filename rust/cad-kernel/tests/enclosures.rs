@@ -1007,3 +1007,38 @@ fn ruled_separation_keeps_contacts_on_quintic_walls() {
         }
     }
 }
+
+/// **An edge whose shadow on an extrusion's profile plane stands still until it turns at its end
+/// is found where it crosses** (#1161, `isolate::solve_by`'s halving): read against an extrusion,
+/// an edge is two unknowns, its own parameter and the profile's, and a box is halved across the
+/// side it smears farthest along, read from its unknown's Jacobian column. An edge running along
+/// the extrusion's way stands still in the profile's plane, so its column is nothing there; where
+/// it ran so over all of a box but its end — #3DBenchy's gunwale's inner round's contact along the
+/// top behind the transom, turning the corner into its crossing with the transom's inside — the
+/// column read at the side's middle and quarters was nothing, the profile's side was halved to
+/// rounding beside the root while the edge's stayed whole, and the search gave up after 65536
+/// boxes. Read at the side's ends as well, the edge's side is halved, and the one crossing found:
+/// a parabola `x = z² / 10` swept along `y`, an edge 0.135 behind it along `y` for nine tenths of
+/// its spans, turning out across it and dropping a little in its last.
+#[test]
+fn an_edge_standing_still_on_a_profiles_plane_until_its_end_is_found_where_it_crosses() {
+    let profile = BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],vec![[0.4,0.,-2.],[-0.4,0.,0.],[0.4,0.,2.]]).unwrap();
+    let frame = Frame::new([0.;3],[0.,1.,0.],[1.,0.,0.]);
+    let wall = Surface::Extrusion(frame,Arc::new(Curve::BSpline(Arc::new(profile))));
+    let (x0,z0) = (0.1*0.3*0.3-0.135,0.3);
+    let mut poles: Vec<V> = (0..40).map(|i| [x0,9.*i as f64/39.,z0]).collect();
+    poles.extend([[x0+0.05,9.4,z0-0.01],[0.6,9.7,z0-0.025],[2.,9.8,z0-0.04]]);
+    let n = poles.len();
+    let knots: Vec<f64> = (0..n+4).map(|i| i.saturating_sub(3).min(n-3) as f64/(n-3) as f64).collect();
+    let edge = Curve::BSpline(Arc::new(BSpline::new(3,knots,poles).unwrap()));
+    // (the profile's own `x = z² / 10`: the edge 0.135 behind it until it turns)
+    let gap = |t: f64| { let q = edge.point(t); q[0]-0.1*q[2]*q[2] };
+    assert!((gap(0.5)+0.135).abs() <= 1e-12 && gap(1.) > 1.,"{} {}",gap(0.5),gap(1.));
+    let (mut a,mut b) = (0.5,1.);
+    for _ in 0..80 { let c = 0.5*(a+b); if gap(c) < 0. { a = c } else { b = c } }
+    let m = curve_surface(&edge,[0.,1.],&wall,1e-6);
+    let Meets::At(found) = &m else { panic!("{m:?}") };
+    assert_eq!(found.len(),1,"{found:?}");
+    let (t,touch) = found[0];
+    assert!(!touch && (t-a).abs() <= 1e-6,"found at {t}, crossing at {a}");
+}

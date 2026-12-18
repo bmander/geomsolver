@@ -1860,6 +1860,50 @@ pub fn kept_by_solid(piece: &Brep,surface: &Surface,inside: bool,floor: f64) -> 
     Ok(super::boolean::combined(piece,&bounded_by(piece.bounds(),surface)?,op,floor)?)
 }
 
+/// How far `x` stands off the sheet `s` along its unit normal `S_u × S_v` at its foot, signed: the
+/// side of a surface no closed form bounds (`kept_by_sheet`).
+pub(crate) fn sheet_side(s: &Surface,x: V) -> f64 {
+    let (q,su,sv) = s.d1(s.inverse(x));
+    dot(sub(x,q),unit(cross(su,sv)))
+}
+
+/// **`piece` kept on one side of a sheet** — the side `keep` (a sign) of its normal `S_u × S_v`
+/// (`sheet_side`): split by the sheet's exact net (`Surface::sheet_net`) over the parameters the
+/// piece's box reaches, grown by half its size either way (`boolean::split`), the face on the
+/// sheet's own surface where their parameters are one (a spline swept along a line), and the cells
+/// on that side united. Refused for a surface with no such net.
+pub fn kept_by_sheet(piece: &Brep,surface: &Surface,keep: f64,floor: f64) -> Result<Brep,KernelError> {
+    let (lo,hi) = piece.bounds();
+    if !lo[0].is_finite() { return Err(KernelError::failed("a piece of nothing cut off at a sheet")) }
+    let net = surface.sheet_net().ok_or_else(|| KernelError::failed(format!("a {} cuts nothing off yet",surface.kind())))?;
+    // the parameters the piece's box, grown, reaches: its corners' and its vertices' feet
+    let grow = 0.5*distance(lo,hi);
+    let corners = (0..8).map(|i: usize| [0,1,2].map(|k| if i>>k&1 == 1 { hi[k]+grow } else { lo[k]-grow }));
+    let mut reach = [[f64::INFINITY,f64::NEG_INFINITY];2];
+    for x in corners.chain(piece.vertices().iter().map(|v| v.p)) {
+        let uv = surface.inverse(x);
+        for k in 0..2 { reach[k] = [reach[k][0].min(uv[k]),reach[k][1].max(uv[k])]; }
+    }
+    let domain = net.domain();
+    let span = |k: usize| {
+        let w = 0.25*(reach[k][1]-reach[k][0]);
+        [(reach[k][0]-w).max(domain[k][0]),(reach[k][1]+w).min(domain[k][1])]
+    };
+    let mut sheet = super::sheet(net.segment(span(0),span(1)))?;
+    if let Surface::Extrusion(..) = surface {
+        let mut ed = sheet.edit();
+        ed.set_face_surface(FaceId::new(0),surface.clone());
+        sheet = ed.finish();
+    }
+    let tol = tolerance(piece.size()).max(floor);
+    let cells = super::boolean::split(piece,&sheet,tol)?;
+    // each cell's side: its vertex farthest off the sheet
+    let side = |c: &Brep| c.vertices().iter().map(|v| sheet_side(surface,v.p)).max_by(|a,b| a.abs().total_cmp(&b.abs())).unwrap_or(0.);
+    let mut kept = cells.into_iter().filter(|c| side(c)*keep > 0.);
+    let first = kept.next().ok_or_else(|| KernelError::failed("a piece cut off at a sheet keeps nothing"))?;
+    kept.try_fold(first,|all,c| Ok(super::boolean::combined(&all,&c,super::boolean::Op::Union,floor)?))
+}
+
 /// The solid `surface` bounds, reaching past the box `(lo, hi)` either way where it is unbounded:
 /// an affine image's the image of its preimage's, reaching past the box carried back.
 fn bounded_by((lo,hi): super::geom::Box3,surface: &Surface) -> Result<Brep,KernelError> {
