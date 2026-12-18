@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.41.0] - 2026-12-18
+
 - A crease rolled across tangent seams round a loop, one side of it one
   face of a periodic surface (a post standing through a leaning wall,
   benchy's rod holder), seams its ring on that face along the surface's
