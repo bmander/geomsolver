@@ -14,6 +14,7 @@ mod lift;
 mod planes;
 mod views;
 mod reading;
+pub(crate) use reading::as_drawn;
 mod regions;
 mod relations;
 mod resolve;

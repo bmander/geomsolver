@@ -162,6 +162,11 @@ fn splice_landing(text: &str, edits: Vec<Splice>) -> (String, Vec<Option<Span>>)
     (out, landed)
 }
 
+/// Where the line holding byte `at` of `text` starts.
+fn line_start(text: &str, at: usize) -> usize {
+    text[..at].rfind('\n').map_or(0, |k| k + 1)
+}
+
 /// Whether a statement is one of the root component's own.
 ///
 /// Not the same question as "is it reached once".  A component instantiated a single time makes

@@ -265,12 +265,12 @@ N := plane(u: l, v: m)
 fn reconcile_writes_membership_a_plane_and_a_projection() {
     let mut e = read(VIEWS);
     let top = at(&e, "top");
-    // a point drawn in the current plane: its statement says so
+    // a point drawn in the current plane: written in its block
     let p = e.sketch.point(20.0, 110.0, false, "new");
     e.sketch.set_plane(p, Some(top));
     let out = reconciled(&mut e);
     assert_eq!(out.kind, Kind::Structural);
-    assert!(out.text.contains("p0 := point hint((20, 110)) in top"), "{}", out.text);
+    assert!(out.text.contains("in top {\n  p0 := point hint((20, 110))\n}"), "{}", out.text);
     // an anonymous plane is named the moment a point is put in it
     let mut e = read("use std\nplane(u: std.x, v: std.y)\n");
     let pl = 0;   // the document's own, numbered before the standard datums
@@ -278,7 +278,7 @@ fn reconcile_writes_membership_a_plane_and_a_projection() {
     e.sketch.set_plane(p, Some(pl));
     let out = reconciled(&mut e);
     assert!(out.text.contains("\nv0 := plane("), "{}", out.text);
-    assert!(out.text.contains(" in v0"), "{}", out.text);
+    assert!(out.text.contains("\nin v0 {\n"), "{}", out.text);
     // a plane made by a gesture is written over its axes, and a projection with two operands
     let mut e = read(&format!("{VIEWS}a := point in front\nb := point in top\n"));
     let aux = Basis { u: [0.6, 0.8, 0.0], v: [0.0, 0.0, 1.0], o: [0.0; 3] };

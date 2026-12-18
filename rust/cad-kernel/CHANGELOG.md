@@ -58,21 +58,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   other) stepped onto another branch. An offset's foot sought from a
   hint is no longer held at a knot where the sheet stands still.
 
-- Whole sweeps of complete spheres and rings can now use analytical caps,
-  cylindrical walls and shared circular edges automatically. This covers
-  strictly monotone axial cubic translations over the full unit interval
-  in coordinate-aligned frames, including some multi-component tools.
-  The kernel checks the native solid and tolerance before accepting it.
-  An inconclusive trial falls through to the existing solvers. A proved
-  point or circle pinch returns a nonmanifold error with a witness.
-
-- Sweep dispatch admits a thread hobbing a blank to the closed class by
-  its structure: a tool whose faces are one screw's sheets between end
-  planes square to its axis, under a turn or a screw about that axis
-  seen from a turn, over a roll after which both stand as they began.
-  It is the motion `cut_from` already builds by the rack's road; a
-  caller that asks `dispatch::sweep` first is no longer refused at T1.
-
 - Where two surfaces touch, a half-branch of their meeting that leaves
   the faces while the two still touch along it (a sheet run on past
   its edge, or out of the box) traces nothing; the meeting is no longer
@@ -157,6 +142,36 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   `BSpline::run_on`. A round that rolls past a sheet's edge now reads
   that extension there, where it read the polynomials before: the
   Bézier dome's round moves by 3e-5 mm³.
+
+## [0.40.0] - 2026-12-18
+
+- A solid swept under a compound tumble (a pivot carried along a cubic
+  Bézier while the body turns at constant rates about three axes,
+  `Trajectory::bezier_tumble`) is traced and trimmed analytically: its
+  exposed faces, edges and end contacts are found by signed degree, the
+  junctions recovered, a trim that returns split at its singular points,
+  and the wires assembled by which side holds material. A ruled face's
+  contacts along a ruling are solved in closed form
+  (`Surface::ruling_contacts`, `sweeps::RulingContacts`). `Path` gains
+  `body_velocity_rate` and `point_rates`, provided methods that a path
+  without them answers with none and with an error. A face pinch that fails is tried again
+  with a wider stencil and a bounded further budget, under the same
+  checks.
+
+- Whole sweeps of complete spheres and rings can now use analytical caps,
+  cylindrical walls and shared circular edges automatically. This covers
+  strictly monotone axial cubic translations over the full unit interval
+  in coordinate-aligned frames, including some multi-component tools.
+  The kernel checks the native solid and tolerance before accepting it.
+  An inconclusive trial falls through to the existing solvers. A proved
+  point or circle pinch returns a nonmanifold error with a witness.
+
+- Sweep dispatch admits a thread hobbing a blank to the closed class by
+  its structure: a tool whose faces are one screw's sheets between end
+  planes square to its axis, under a turn or a screw about that axis
+  seen from a turn, over a roll after which both stand as they began.
+  It is the motion `cut_from` already builds by the rack's road; a
+  caller that asks `dispatch::sweep` first is no longer refused at T1.
 
 - A convex round that ends on a face no closed form bounds (a spline
   wall, a sheet) is cut off past it: the run is carried on by the

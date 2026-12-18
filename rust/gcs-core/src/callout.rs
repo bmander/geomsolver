@@ -118,6 +118,7 @@ macro_rules! undrawn {
             | CKind::PointOnPlane
             | CKind::PointOnCircle3
             | CKind::TangentCircleAt3
+            | CKind::TangentLineCircle3
             | CKind::PointOnLine3
             | CKind::EqualLength3
             | CKind::Midpoint3

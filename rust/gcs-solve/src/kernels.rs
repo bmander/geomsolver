@@ -159,9 +159,11 @@ pub enum K {
     SymmetricAxis,
     // two rounds touching at a point of both, their centres and it on one line (#962)
     TangentCirclesAt,
+    // a line in space touching a round at no point named: in its plane, a radius from its centre
+    TangentLineCircle3,
 }
 
-pub const N_KERNELS: usize = 107;
+pub const N_KERNELS: usize = 108;
 
 #[derive(Clone, Copy)]
 pub struct Kernel {
@@ -3378,6 +3380,19 @@ fn tangent_circle_at3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
     [vdot(r, d), vdot(n, d)]
 }
 
+/// Columns of `tangent_line_circle3`: (A, B, C, r, du, dv), K = (side) — the line's ends' hidden
+/// points, the round's centre's, its radius and its plane's axes.  `n̂·(A − C)` and `n̂·(B − C)`,
+/// the line in the round's plane, then `((B − A) × (C − A))·n̂ / |B − A| − side·r`: the centre a
+/// radius from the line, on the side `side` names looking down `n̂` — `tangent_line_circle` in the
+/// round's own plane, wherever the line's ends are drawn.  Degree 1.
+fn tangent_line_circle3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
+    let (a, b, c) = (vec3(v, 0), vec3(v, 3), vec3(v, 6));
+    let (_, _, n) = frame(vec3(v, 10), vec3(v, 13));
+    let d = vsub(b, a);
+    let gap = vdot(vcross(d, vsub(c, a)), n) / vlen(d, MIN_LINE_LEN);
+    [vdot(n, vsub(a, c)), vdot(n, vsub(b, c)), gap - v[9] * T::cst(k[0])]
+}
+
 /// Columns of `developed_length`: (f, g), the home ruling's ends drawn in the plane a
 /// development is laid in, K = (L), the panel's home ruling's length as the drawing stands
 /// (#645).  `|g − f| − L`: the image as long as the ruling.  Degree 1.
@@ -3954,6 +3969,7 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("line_fraction_free", line_fraction_free_rows, n_res: 1, n_par: 10, degree: 0, n_const: 2),
     num_kernel!("symmetric_axis", symmetric_axis_rows, n_res: 3, n_par: 12, degree: 1, n_const: 0),
     num_kernel!("tangent_circles_at", tangent_circles_at_rows, n_res: 1, n_par: 6, degree: 1, n_const: 0),
+    num_kernel!("tangent_line_circle3", tangent_line_circle3_rows, n_res: 3, n_par: 16, degree: 1, n_const: 1),
 ];
 
 /// One row of a kernel: residual and Jacobian for a single constraint's local values.  The

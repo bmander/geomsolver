@@ -745,13 +745,15 @@ pub fn validate(
 /// the same reading before and after the add.
 fn skew_parallel(sk: &Sketch, l1: EntRef, l2: EntRef) -> bool {
     use crate::space::{cross, norm, sub};
-    let ends = |l: EntRef| {
-        let l = &sk.lines[l.i()];
-        (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize))
-    };
-    let ((a, b), (c, d)) = (ends(l1), ends(l2));
+    let ((a, b), (c, d)) = (world_ends(sk, l1), world_ends(sk, l2));
     let (e1, e2) = (sub(b, a), sub(d, c));
     norm(cross(e1, e2)) <= crate::plane::PARALLEL_TOL * norm(e1) * norm(e2)
+}
+
+/// A line's ends where they are drawn (`Sketch::world_point`).
+fn world_ends(sk: &Sketch, l: EntRef) -> ([f64; 3], [f64; 3]) {
+    let l = &sk.lines[l.i()];
+    (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize))
 }
 
 /// A non-entity argument the core reads off the geometry, for the kinds whose omitted value is
@@ -773,6 +775,16 @@ pub fn infer_value(sk: &Sketch, kind: CKind, args: &[Arg], i: usize) -> Option<A
         // which have no common perpendicular, are refused by `validate`
         (CKind::LineLine3, 3) => {
             (!skew_parallel(sk, args[0].ent(), args[1].ent())).then_some(Arg::Int(0))
+        }
+        // the side of the line the round's centre stands on, looking down the round's normal: in
+        // space which way a round faces is no one's choice, so no word is a fixed default
+        (CKind::TangentLineCircle3, 2) => {
+            use crate::space::{cross, dot, sub};
+            let c = sk.round_center(args[1].ent());
+            let n = sk.basis(sk.plane_of(c)?).normal();
+            let (a, b) = world_ends(sk, args[0].ent());
+            let s = dot(cross(sub(b, a), sub(sk.world_point(c), a)), n);
+            Some(Arg::Str(side_word(if s < 0.0 { -1 } else { 1 }).to_string()))
         }
         _ => None,
     }

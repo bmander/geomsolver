@@ -1614,7 +1614,7 @@ test('a three-point arc is drawn in the standard plane the eye faces, its core-m
     assert.equal(p.plane, top, 'every point of the arc is in the plane');
   }
   view.afterEdit();
-  assert.ok(view.source.includes(' in std.top'), view.source);
+  assert.ok(view.source.includes('\nin std.top {\n'), view.source);
   // and the source keeps up: a second sync is not refused
   const before = view.source;
   view.syncSource();
@@ -1675,7 +1675,7 @@ test('a tool that cannot draw in space yet draws in the standard plane the eye f
   for (const p of view.sketch.arcs[0].children) {
     assert.equal(p.plane, planeNamed(view, 'std.top'));
   }
-  assert.ok(view.source.includes(' in std.top'), view.source);
+  assert.ok(view.source.includes('\nin std.top {\n'), view.source);
 });
 
 test('what a tool mints stands in no plane, where it was seen', () => {
@@ -1747,6 +1747,65 @@ test('a circle is drawn in space square to the line of sight, its radius as the 
   assert.equal(view.source, VIEWS);
 });
 
+test('held to a plane, what is drawn is drawn in it and written in its block', () => {
+  // a plane through (0, 0, 10), tilted up 45° about x
+  const src = `${VIEWS}w := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 1)))`
+    + ' hint(origin: (0, 0, 10))\nfix(origin == (0, 0, 10)) w\n';
+  const view = docView(src);
+  view.orbit = { az: 0.3, el: 0.4 };
+  view.holdTo('w');
+  const w = planeNamed(view, 'w');
+  assert.equal(view.heldPlane, w);
+  view.setTool('line');
+  assert.equal(view.toolPlane, w, 'every tool draws in it');
+  click(view, 10, 20);
+  click(view, 40, 30);
+  assert.ok(/\nin w \{\n  p0 := point hint\(\([^)]*\)\)\n  p1 := point hint\(\([^)]*\)\)\n  l0 := line\(p0, p1\)\n\}\n$/
+    .test(view.source), view.source);
+  for (const n of ['p0', 'p1']) assert.equal(pointNamed(view, n).plane, w, `${n} is drawn in w`);
+  // a circle drawn on goes on in the same block
+  view.setTool('circle');
+  click(view, 70, 20);
+  click(view, 90, 20);
+  assert.equal(view.source.split('in w {').length, 2, view.source);
+  assert.ok(/\n  c0 := circle\(center: p2\)[^\n]*\n\}\n$/.test(view.source), view.source);
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+  // let go, a point is drawn in space again, after the block
+  view.holdTo(null);
+  assert.equal(view.heldPlane, null);
+  view.setTool('point');
+  click(view, 5, 5);
+  assert.ok(/\}\np3 := point hint\(\([^)]*, [^)]*, [^)]*\)\)\n$/.test(view.source), view.source);
+  assert.ok(view.inSpace(pointNamed(view, 'p3')));
+});
+
+test('held to a face, what is drawn is held to the plane lying on it, or one written there', () => {
+  const view = docView(BLOCK);
+  view.orbit = { az: 0.3, el: 0.4 };
+  const index = view.doc.solids().find((s) => s.name === 'block')!.index;
+  // the near cap lies on the profile's own plane: held to that, and nothing is written
+  const before = view.source;
+  view.holdToFace({ name: 'block', index, face: 'block.near', at: [10, 5, 0] });
+  assert.equal(view.heldTo, 'std.top');
+  assert.equal(view.source, before);
+  // the far one has none: a plane is written touching it, and the drawing held to that
+  view.holdToFace({ name: 'block', index, face: 'block.far', at: [10, 5, -5] });
+  const name = view.heldTo!;
+  assert.ok(name && name !== 'std.top', `held to ${name}`);
+  assert.ok(view.source.includes(`${name}.origin in boundary(block.far.side)`), view.source);
+  view.setTool('point');
+  click(view, 10, 20);
+  assert.ok(new RegExp(`\\nin ${name} \\{\\n  p0 := point hint\\(\\([^)]*\\)\\)\\n\\}\\n$`)
+              .test(view.source), view.source);
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+  // the plane written is an edit like any other: undone, the drawing lets it go
+  view.undo();
+  view.undo();
+  assert.equal(view.source, before);
+  assert.equal(view.heldPlane, null);
+  assert.equal(view.heldTo, null);
+});
+
 test('a spline over points in space is written, and read again as a curve in space', () => {
   const view = docView(VIEWS);
   view.setTool('spline');
@@ -1786,7 +1845,7 @@ test('a standard plane the document does not have comes in with `use std` on the
   click(view, 30, 35);
   assert.equal(view.doc.nameOf(view.sketch.arcs[0].children[0].plane!), 'std.side');
   assert.ok(view.source.startsWith('use std\n'), view.source);
-  assert.ok(view.source.includes(' in std.side'), view.source);
+  assert.ok(view.source.includes('\nin std.side {\n'), view.source);
   assert.ok(!view.source.includes('fix('), view.source);
   // and undo takes the whole of it back, the `use` included
   view.undo();

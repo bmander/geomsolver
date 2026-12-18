@@ -298,7 +298,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 |---|---|---|
 | `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment (1.14, *Developable panels*) |
 | `distance` | infix | two points (length; with `along:`, an **ordinate**: signed from the first to the second along an axis, a line, or the view's own `u`/`v`, `right`/`left`/`up`/`down` with the sign said); a point and a line, or two lines (a magnitude, `side:` picks the side); two concentric circles or arcs; a point and a plane (`along: u`/`v`/`n`); two planes (along the first's normal) |
-| `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
+| `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
 | `curvature` | infix | spline or curve and a circle/arc: the osculating circle there |
 | `horizontal`, `vertical` | prefix | a line. Between two points they are `std.place`'s words (1.9): `use std.place (horizontal)`, then `a horizontal b` |
@@ -365,6 +365,10 @@ sweep passed in.
 `line tangent(at: p2) circle`, `arc tangent(at: start) line`. `p coincident circle` plus a bare
 `line tangent circle` is rank-deficient at every solution (the diagnosis reports a motion "blocked
 at second order").
+
+**A line touching a spline in space** names its point of contact: `m coincident g` and
+`g tangent(at: m) l` (a bare `l tangent g` is refused there, saying so), `m` usually the line's
+end.  A line touching a circle in space needs none: `l tangent k` holds.
 
 **The tangent at a point of any path**: `g tangent(at: m) l`, `m` a point a relation already holds
 on `g`, says `l` runs along `g` there — one equation. Of a spline or a curve it reads the place of
@@ -2605,8 +2609,8 @@ v1 tangent(at: v1.origin) boundary(b0.far.side)
 
 Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everything on `v1` follows.
 `v1` keeps four freedoms (where its origin sits, how its axes turn); hold them as anything else.
-Double-clicking a face in the workspace writes these statements, or picks a plane already lying
-there. Refused (E040): the bare face (write `.surface`), a curved side, a `Through` cutter's
+In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
+or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block. Refused (E040): the bare face (write `.surface`), a curved side, a `Through` cutter's
 caps (its ends are known only once the drawing is solved), an edge with no name; and, because the
 evaluator reads the surface of a prism's face alone yet, the faces of a revolution, a face family
 or a motion's sweep.

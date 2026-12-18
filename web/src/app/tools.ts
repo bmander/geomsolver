@@ -167,6 +167,13 @@ export function cancelTool(v: SketchView): void {
   // nothing else to back out of: the part open is closed (#679)
   else v.closePart();
 }
+/** **Whether a tool draws**, so draws in the plane the drawing is held to where it is held to
+ *  one (`SketchView.heldTo`): every tool that mints points. */
+export function draws(tool: Tool): boolean {
+  return tool === 'point' || tool === 'line' || tool === 'circle' || tool === 'arc'
+    || tool === 'spline' || drawsInPlane(tool);
+}
+
 /** **Whether a tool still draws in a plane.**  Every tool draws in space, what it mints standing
  *  in no plane where the eye sees the click — but these, until the core can draw them there: a
  *  three-point arc and a curve fitted through places in space, and a rectangle.  They draw in
@@ -350,7 +357,7 @@ function rectClick(v: SketchView, sp: [number, number]): void {
   const e = v.doc.addRectangle(
     v.placeLength(Math.abs(x1 - x0)) || 1,
     v.placeLength(Math.abs(y1 - y0)) || 1,
-    v.facingPlane(),
+    v.heldTo ?? v.facingPlane(),
   );
   if (v.apply(e, `${e.names[0]}: Rectangle`)) {
     placeRectangle(v, e.names[0], e.names[1], x0, y0, x1, y1);
