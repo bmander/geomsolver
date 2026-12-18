@@ -647,6 +647,16 @@ pole is the face's split as walked.
 `brep::two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed` (the common's volume and areas
 their closed forms by Gauss–Bonnet, its mesh closed) is the gate.
 
+## A loop of one use through a pole is closed along it
+
+**Gate:** `pinch_points::a_cone_apex_on_a_torus_top_circle`.
+
+**A loop of one use through a pole is closed along it** (`close_pole_after`): a loop whose one use
+leaves the pole it arrives at — a meeting from a cone's apex round to it, the cone's piece inside
+bounded by that edge and the apex — has its pole edge laid between its two ends as any loop's, its
+far end read from its pcurve with its near end already set there, the one pcurve written once.
+Before, a loop of one use was passed over and the piece refused ("loop breaks in parameters").
+
 ## The convex hull of points is a solid of plane faces, one a facet
 
 **Gate:** `brep_hull::the_platonic_solids_are_the_hulls_of_their_corners`,

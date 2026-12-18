@@ -834,6 +834,20 @@ dropped as an open one's past its last point, which left an elliptic bore out of
 use of a cylinder's seam unmatched where a branch touches it inside at one point
 (`a_tee_tangent_at_a_point_unites`).
 
+## A traced meeting whose ends meet is a loop with its vertex at both ends
+
+**Gate:** `pinch_points::a_cone_apex_on_a_torus_top_circle`.
+
+**A traced meeting whose ends meet is a loop with its vertex at both ends** (`closed_domain`;
+brep-bench's singular/cone-apex-on-a-torus-top-circle-common): as a clamped spline whose ends meet
+is, an open trace whose two ends are one point and which runs round a loop far wider than the
+tolerance is split as a closed curve, its one vertex at both ends. A cone lying level with its apex
+on a torus's top circle meets it in one loop from the apex round to the apex; with no span it cut
+neither face and the common part was read as nothing. The common part is now 15.5100223 at twelve
+bearings round the torus (two other kernels agreeing to 3e-10), to 1e-8, the worst where the
+torus's seam runs through the apex; with its march ended at the apex (intersection.md) and its
+pole edge laid by its one use (topology.md).
+
 ## A face is split along a meeting through its pole
 
 **Gate:** in the solver's suite `brep::a_ball_cut_through_its_poles_is_its_part`,
@@ -849,6 +863,23 @@ of a point a hair out along its tangent, which `close_poles` reads too), and eac
 face is cut at every such value inside it (`boolean::poles_cut`), its pieces no edges of their own
 (`Half::pole`: a piece's loop leaves them out, and the result's `close_poles` — a Boolean's, a
 split's and a selection's — lays one between the uses arriving and leaving).
+
+## A way out of a node at a pole is ordered by the surface's rates along its chord
+
+**Gate:** `pinch_points::viviani_through_a_balls_poles`,
+`pinch_points::a_balls_pole_on_a_frustums_rim`.
+
+**A way out of a node at a pole is ordered by the surface's rates along its chord**
+(`pieces_of_face`'s `dir_at`; brep-bench's singular/viviani-*-through-the-balls-poles
+and singular/ball-pole-on-a-frustums-rim-united-turned): the ways out of a node are ordered by their
+angle in the face's chart, each parameter scaled by the surface's rate along it, and at a pole the
+collapsed parameter has no rate, so every way read square to it — a meeting leaving the pole along
+the seam's meridian tied with the meridian itself however far it ran, though it turns off it in the
+parameters as fast as it bends. At a pole (`topo::near_pole`, the one reading of it) the rates are
+read at the chord's middle instead. Viviani's curve, a rod of half a ball's radius through
+its centre and both its poles, was refused at every bearing of the rod against the seam ("a sphere's
+pieces do not close"), and a ball centred on a frustum's top rim, its poles over and under the rim,
+at a quarter turn from its seam; each is its closed form to 1e-9 at four bearings, every Boolean.
 
 ## A half's point at a pole takes the half's own value of the collapsed parameter
 

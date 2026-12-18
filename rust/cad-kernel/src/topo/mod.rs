@@ -733,7 +733,11 @@ impl Brep {
         // the use leaving the pole, past the pole edge already there, if one is
         let pole = degenerate(&l[(k+1)%n]).then_some((k+1)%n);
         let j = (k+1+pole.is_some() as usize)%n;
-        if j == k || degenerate(&l[j]) { return }
+        // (a loop of one use leaves the pole it arrives at: a meeting from a cone's apex round to
+        // it, the cone lying on a torus with its apex on the torus's top circle, the piece inside
+        // it bounded by that one edge and the apex's stretch between its two ends)
+        let alone = n == 1;
+        if (j == k && !alone) || degenerate(&l[j]) { return }
         let (c,next) = (l[k].clone(),l[j].clone());
         let v = self.ends(&c)[1];
         let f = &self.faces[fi];
@@ -790,7 +794,11 @@ impl Brep {
             let uv = pcurve.at(e.t[end],e,&f.surface,&self.vertices);
             Some((pcurve,uv))
         };
-        let (into,from) = (arriving(&c,true),arriving(&next,false));
+        let into = arriving(&c,true);
+        // (one use alone: its far end read from its pcurve with its near end already set there, the
+        // one written last carrying both)
+        let next = match &into { Some((p,_)) if alone => Coedge {pcurve:p.clone(),..next},_ => next };
+        let from = arriving(&next,false);
         let a = into.as_ref().map_or(a,|x| x.1);
         let b = from.as_ref().map_or(b,|x| x.1);
         let gap = (b[along]-a[along]).abs();

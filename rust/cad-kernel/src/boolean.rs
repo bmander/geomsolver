@@ -3132,9 +3132,16 @@ fn leaps(periods: [Option<f64>;2],a: Uv,b: Uv) -> bool { (0..2).any(|k| periods[
 /// A clamped B-spline's parameter domain where its two ends are one point (within `tol`) and it
 /// runs round a loop far wider than that: a closed curve with no period, whose parameter does not
 /// run round — not a fitted meeting shrunk to a point, all of it within a few tolerances of its ends.
+/// So too an open trace whose ends are one point: a meeting leaving a point and coming back to it
+/// along another branch, a corner there — a cone lying on a torus, its apex on the torus's top
+/// circle, met it in a loop from the apex round to the apex, which with its one vertex bounded no
+/// span and cut neither face.
 fn closed_domain(c: &Curve,tol: Tol) -> Option<[f64;2]> {
-    let Curve::BSpline(b) = c else { return None };
-    let [lo,hi] = b.domain();
+    let [lo,hi] = match c {
+        Curve::BSpline(b) => b.domain(),
+        Curve::Traced(t) if !t.closed && t.pts.len() > 2 => [0.,(t.pts.len()-1) as f64],
+        _ => return None,
+    };
     let start = c.point(lo);
     if distance(start,c.point(hi)) > tol.length() { return None }
     (1..16).any(|k| distance(c.point(lo+(hi-lo)*k as f64/16.),start) > tol.clear()).then_some([lo,hi])
@@ -4652,7 +4659,14 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
             let along = if (h.to[0]-h.from[0]).abs() >= (h.to[1]-h.from[1]).abs() { 0 } else { 1 };
             q[1-along] = p[1-along];
         }
-        let (_,su,sv) = f.surface.d1(p);
+        // (the rates at the node, or at a pole (`topo::near_pole`), where the collapsed parameter's
+        // rate is nothing, at the chord's middle: every way out of a pole reads square to it at the
+        // pole itself, a curve leaving along the seam's meridian tied with that meridian at every
+        // length, though it turns off it in the parameters as fast as it bends, Viviani's curve
+        // through a ball's poles; any rates of one sign order the ways alike)
+        let pole = super::topo::near_pole(&f.surface,p,tol.length()).is_some();
+        let uv = if pole { [0.5*(p[0]+q[0]),0.5*(p[1]+q[1])] } else { p };
+        let (_,su,sv) = f.surface.d1(uv);
         let (ku,kv) = (norm(su).max(part::LENGTH_NOUGHT),norm(sv).max(part::LENGTH_NOUGHT));
         let (p,q) = (oriented(f,p),oriented(f,q));
         ((q[1]-p[1])*kv).datan2((q[0]-p[0])*ku)

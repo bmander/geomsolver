@@ -760,6 +760,25 @@ fn plane_through_apex(pl: &Frame,c: &Frame,r: f64,half: f64,tol: Tol) -> Option<
     generators(c,half,apex,n,&[0.]).filter(|g| !g.is_empty())
 }
 
+/// The apex of either of `a` and `b` that is a cone's, where the other holds it (`trace_landing`'s
+/// march ends there: `apex_ahead`).
+fn apices_held(a: &Surface,b: &Surface,tol: Tol) -> Vec<V> {
+    [(a,b),(b,a)].into_iter()
+        .filter_map(|(c,o)| cone_apex_of(c).map(|x| x.2).filter(|&x| o.implicit(x).abs() <= tol.flat()))
+        .collect()
+}
+
+/// **A march's next step reaches a cone's apex the other surface holds** (`trace_landing`): of
+/// `apices` (`apices_held`), the one within the step `h` ahead of `p` along `t`, the march's way.
+fn apex_ahead(apices: &[V],p: V,t: V,h: f64,tol: Tol) -> Option<V> {
+    // (past the march's own point, within a step, and ahead along it: a branch through the apex
+    // runs at it, its chord within 26° of the march's tangent)
+    apices.iter().copied().find(|&x| {
+        let d = distance(x,p);
+        d > tol.length() && d <= h && dot(sub(x,p),t) >= 0.9*d
+    })
+}
+
 /// **A cone's apex that another surface touches there alone** (brep-bench's
 /// tangent/wide-cone-tip-on-a-block-aslant and cone-tip-on-a-ball-aslant: a cone stood on its apex,
 /// leaning, on a block's top or a ball's): `p` within the tolerance of the apex of either surface,
@@ -3243,6 +3262,13 @@ pub(crate) fn alone_over(a: &Surface,b: &Surface,t: &Touch) -> bool {
 /// step itself is. The slope is read from both exact gradients, not from `b`'s signed distance by
 /// differences, whose rounding it would carry over the step.
 ///
+/// **But not while it still converges**: along a branch of the meeting through the touch the height
+/// is nothing at every point, so a first step from a march along the branch rose nothing, though it
+/// left the touch as far along the branch as Newton's square of the march's distance from it — the
+/// two equal tori side by side, a plane's oval of their meeting ended 2e-4 along it from the point
+/// the other curve through the touch ended at, two vertices, and the cut of each torus did not close.
+/// A step under the height's bar ends it only where it shrank by less than half the one before.
+///
 /// **Sixteen steps** (#1013): where it settles on a touch it does in a dozen; past that it has
 /// wandered off, steps of the surfaces' size, and settles if at all off both (the crossed tori's
 /// sheets asked it a hundred times beside their folds, two of three running all thirty-two steps
@@ -3251,6 +3277,7 @@ pub(crate) fn touch_near(a: &Surface,b: &Surface,p: V,tol: Tol) -> Option<V> {
     let on_a = |q: V| a.point(a.inverse(q));
     let h = difference_step(a,b);
     let mut x = on_a(p);
+    let mut last = f64::INFINITY;
     for _ in 0..TOUCH_STEPS {
         let f = Frame::about(x,a.gradient(x));
         // b's unit normal less a's (turned to agree with it) at a point of a near x, along a's
@@ -3270,9 +3297,10 @@ pub(crate) fn touch_near(a: &Surface,b: &Surface,p: V,tol: Tol) -> Option<V> {
         x = on_a(add(x,add(scale(f.x,ds),scale(f.y,dt))));
         let (step,rise) = (ds.dhypot(dt),0.5*(g[0]*ds+g[1]*dt).abs());
         if !step.is_finite() { return None }
-        if step <= tol.root() || rise <= tol.root() {
+        if step <= tol.root() || (rise <= tol.root() && step > 0.5*last) {
             return (b.implicit(x).abs() <= tol.on_curve()).then_some(x)
         }
+        last = step;
     }
     None
 }
@@ -3394,6 +3422,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
     // the seeds, then each touch's half-branches: a start, and the sense its march leaves in (none:
     // both ways from a seed)
     let mut starts: Vec<(V,Option<V>)> = projected.iter().map(|&p| (p,None)).collect();
+    let apices = apices_held(a,b,tol);
     let mut k = 0;
     loop {
         // every seed traced: each touch's half-branches no curve arrived along, once
@@ -3420,6 +3449,8 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
         }
         let mut halves: Vec<Vec<V>> = Vec::new();
         let mut closed = false;
+        // (a march from a cone's apex round a loop back to it: the meeting, its ends one point)
+        let mut round = false;
         // a point on both surfaces and on both patches: past a sheet's domain its foot is held at the
         // edge and its signed distance runs on along its tangent extension, so it is the distance to
         // the patch itself that says so — read by the signed one alone, a trace went back and forth at
@@ -3510,6 +3541,21 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                         probe.project(add(p,scale(t,h)))
                     }
                 };
+                // **a march arriving at a cone's apex the other surface holds ends there**: the cone
+                // is singular at its apex and the meeting crosses itself there, a branch from either
+                // nappe running on through it, so a step across it lands on whichever branch the
+                // projection takes — the cylinder along whose wall a cone stands from rim to rim,
+                // its apex on the top rim, had its march up one branch come back down the other, the
+                // curve fitted through that hook and inverted onto the cone's far side at the apex
+                // — and where the march began at that apex, it went round a loop from the apex back
+                // to it, which is the meeting whole, the other way round it the same loop (a cone
+                // stood inside a rod, its axis along the rod's and its apex on the rod's wall)
+                if let Some(x) = apex_ahead(&apices,p,t,h,tol) {
+                    drop_crowding(&mut pts,x,0.25*h0,tol);
+                    if distance(x,*pts.last().unwrap()) > tol.length() { pts.push(x) }
+                    round = pts.len() > 3 && distance(x,p0) <= tol.length();
+                    break
+                }
                 // a projection that does not reach both surfaces (`lands`): a step too long
                 // (shortened), or past a sheet's domain (still so at the least step), the end of this
                 // direction
@@ -3655,6 +3701,12 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                     stalled += 1;
                     if stalled >= 8 {
                         if super::debug() { eprintln!("brep:   a march stalled after {} points at {p:?}, h {h:.1e}",pts.len()) }
+                        // (its points that stood where the one before them did dropped: a curve ending
+                        // in a run of points a rounding apart has no way there — a march from a cone's
+                        // apex, where the cone has no gradient, stood seven steps at the apex, and the
+                        // loop the other march brought back to it ended with no tangent, its end on the
+                        // cone set where the walk stood and its pcurve run backwards between its ends)
+                        while pts.len() > 1 && distance(pts[pts.len()-1],pts[pts.len()-2]) <= tol.length() { pts.pop(); }
                         break
                     }
                 } else { stalled = 0 }
@@ -3676,16 +3728,32 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                 }
             }
             halves.push(pts);
-            if closed { break }
+            if closed || round { break }
         }
-        let pts = if closed { halves.swap_remove(0) } else {
+        // **a march from a cone's apex leaves it along two branches, each a curve of its own**: the
+        // meeting crosses itself at the apex, the two ways out of it along two generators' sides
+        // with a corner between them, which a curve fitted through both bent round in a loop on
+        // the other nappe (a cone lying along a rod, its apex on the rod's wall: the fit with no
+        // gap off was the one whose cut of the cone kept and dropped one shell)
+        let apex = !closed && !round && leaving.is_none()
+            && apices.iter().any(|&x| distance(x,p0) <= tol.length());
+        let pts: Vec<Vec<V>> = if closed { vec![halves.swap_remove(0)] }
+        else if round { vec![halves.pop().unwrap()] }
+        else if apex {
+            // (each from the apex, the steps it stood there before it left dropped)
+            halves.into_iter().map(|h| {
+                let mut out = vec![h[0]];
+                out.extend(h.into_iter().skip(1).skip_while(|&q| distance(q,p0) <= tol.length()));
+                out
+            }).collect()
+        } else {
             let mut back = halves.pop().unwrap();
             back.reverse();
             back.pop();
             back.extend(halves.pop().unwrap());
-            back
+            vec![back]
         };
-        if pts.len() >= 2 {
+        for pts in pts.into_iter().filter(|p| p.len() >= 2) {
             if super::debug() { eprintln!("brep:   a curve of {} points, closed {closed}, from {:?} to {:?}",pts.len(),pts[0],pts[pts.len()-1]); }
             let traced = Traced::new(a.clone(),b.clone(),pts,closed);
             traced_so_far.push(Curve::Traced(std::sync::Arc::new(traced)));
