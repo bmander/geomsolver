@@ -15,7 +15,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   there crossing the seam; a seam closed on its curve's ends is broken
   there, and a face beyond on a closed sheet that is not periodic is laid
   in two where the sheet joins. Such a stretch was refused as the ball
-  larger than its face could hold.
+  larger than its face could hold. Such an end is cut in the plane of the
+  arc of the ball standing on the face beyond, which the next run's piece
+  ends on too; cut in the plane of the ball the side's own face would
+  hold, the two pieces ended on two curves and left a lens between them.
 - A crease rolled on across tangent seams finds the seam it goes on across
   from a face it reads as one surface with the face before between the
   faces it really lies on ("goes on … along no seam").

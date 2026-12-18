@@ -7,7 +7,7 @@ use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{prism,Profile,ProfileEdge};
 use cad_kernel::fillet::roll;
 use cad_kernel::geom::{tolerance,Frame,Rigid,Surface};
-use cad_kernel::props::volume;
+use cad_kernel::props::{area,volume};
 use cad_kernel::topo::Brep;
 use std::f64::consts::PI;
 
@@ -47,9 +47,12 @@ fn rounded(x: [f64;2],y: [f64;2],c: f64,z: [f64;2],split: bool) -> Brep {
 /// The slab `0 ≤ z ≤ 4` over the house, its walls rounded into the slab's underside by `E` round
 /// the house: one closed crease, smooth across the house's corners, whose lean puts their seams in
 /// other sections than the crease's vertices.
-fn eaved() -> Brep {
+fn eaved() -> Brep { eaved_to(4.2) }
+
+/// `eaved`, the house's wall straight to `|y| = straight` before it leans.
+fn eaved_to(straight: f64) -> Brep {
     let slab = rounded([0.,12.],[-Y-CORNER,Y+CORNER],CORNER,[0.,4.],false);
-    let house = rounded([W,10.],[-4.7,4.7],0.5,[-5.,2.5],true).moved(&Rigid::turn([0.;3],[1.,0.,0.],LEAN));
+    let house = rounded([W,10.],[-straight-0.5,straight+0.5],0.5,[-5.,2.5],true).moved(&Rigid::turn([0.;3],[1.,0.,0.],LEAN));
     let body = named(combined(&slab,&house,Op::Union,0.).unwrap());
     let tol = tolerance(body.size());
     let eaves = roll(&body,[W,1.,0.],E,tol).unwrap();
@@ -102,4 +105,28 @@ fn a_rim_whose_ball_touches_the_eaves_the_whole_run_rolls_on_them_end_to_end() {
     let want = 2.*Y*section();
     let got = volume(&body)-volume(&after);
     assert!((got-want).abs() <= 1e-8*body.size(),"the rim takes off {got}, not {want} ({:e})",got-want);
+}
+
+/// **Two runs whose ball stands on the eaves where one hands over to the other end on one arc**:
+/// the house's wall straight only to `|y| = 3.7`, the eaves already round its corner where the
+/// slab's side goes on tangent round the slab's corner at `|y| = 4`, the strip of underside there
+/// still narrower than the ball's touch. The side's run and the corner's each end in the section
+/// of the ball on the eaves there — one ball, its arc's plane leaning off the plane of the ball the
+/// underside would hold, which cuts the two canals, parting beyond it, along two curves — so cut
+/// both from the slab they meet along one arc: no face of the result smaller than a thousandth of
+/// a square millimetre (before, a lens between the two curves).
+#[test]
+fn a_rims_runs_handing_over_on_the_eaves_end_on_one_arc() {
+    let body = eaved_to(3.7);
+    let tol = tolerance(body.size());
+    let at = [[0.,1.,0.],[CORNER*(1.-0.5f64.sqrt()),Y+CORNER*0.5f64.sqrt(),0.]];
+    let runs: Vec<_> = at.iter().map(|&p| roll(&body,p,R,tol).unwrap()).collect();
+    let mut after = body.clone();
+    for run in &runs {
+        assert!(!run.concave);
+        after = combined(&after,&run.piece,Op::Cut,0.).unwrap();
+    }
+    after.check(10.*tol).unwrap();
+    let least = after.faces().iter().map(|f| area(&after,f)).fold(f64::INFINITY,f64::min);
+    assert!(least > 1e-3,"a face of {least:e} mm² is left where the runs meet");
 }

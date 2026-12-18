@@ -1321,6 +1321,28 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // (`canal_fitted`), and refused past the bar asked, no worse than a ten-millionth of the
     // boundary: its contacts are read at what was measured (`Edge::tol`)
     let bar = tol.max(1e-7*b.size());
+    // (at an end the ball reaches standing on a face beyond a seam, the section is that ball's: its
+    // centre where its path crosses the plane of the ball on the side's own face, which holds the
+    // seam the run goes on across, and the plane of its arc — the next run's ball there too, its
+    // contacts the same, so the two pieces end on one arc; the side's own ball's plane cuts the two
+    // canals, which part beyond it, along two curves)
+    for (j,end) in ends.iter_mut().enumerate() {
+        if !over.iter().any(|o| o.ends()[j]) { continue }
+        for cut in &mut end.trim.cuts {
+            let Cut::Section {o:at,keep,..} = cut else { continue };
+            let side = |u: f64| dot(sub(frame_of(u).0,*at),*keep);
+            const N: usize = 256;
+            let ds: Vec<f64> = (0..=N).map(|i| side(i as f64/N as f64)).collect();
+            let near = section_through(&on_guide,*at).unwrap_or(j as f64);
+            let Some(i) = (0..N).filter(|&i| ds[i]*ds[i+1] <= 0.)
+                .min_by(|&x,&y| (x as f64/N as f64-near).abs().total_cmp(&((y as f64/N as f64-near).abs()))) else { continue };
+            let u = crate::util::roots::bracketed_root(|u| Some(side(u)),i as f64/N as f64,ds[i],(i+1) as f64/N as f64,ds[i+1],1e-15);
+            let (c,e) = frame_of(u);
+            let n = unit(cross(e[0],e[1]));
+            *keep = if dot(n,*keep) < 0. { scale(n,-1.) } else { n };
+            *at = c;
+        }
+    }
     // where the run goes on tangent into another face: the section through the ball's centre over
     // that end's vertex, where this piece is cut off and the next starts
     let mut breaks: Vec<f64> = ends.iter().flat_map(|e| &e.trim.cuts).filter_map(|c| match c {

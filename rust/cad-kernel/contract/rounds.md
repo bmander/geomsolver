@@ -541,7 +541,8 @@ front holding a knot of full multiplicity at the front's knot.
 
 **Gate:** `seam_overruns::a_ball_wider_than_its_ledge_rolls_on_across_the_seam_onto_the_rim`,
 `seam_overruns::a_ball_round_a_leaning_boss_rolls_on_across_the_seam_beside_its_wall`,
-`eave_overruns::a_rim_whose_ball_touches_the_eaves_the_whole_run_rolls_on_them_end_to_end`.
+`eave_overruns::a_rim_whose_ball_touches_the_eaves_the_whole_run_rolls_on_them_end_to_end`,
+`eave_overruns::a_rims_runs_handing_over_on_the_eaves_end_on_one_arc`.
 
 **Where a side's face goes on tangent into another across an edge beside the run** — not from the
 run's vertex, as a smooth crease's side does — and is narrower than the ball's touch over a stretch
@@ -570,7 +571,15 @@ in the cap's plane. A seam closed on its curve's ends, not periodic (the contact
 crease's canal), is taken the way round past the contact's middle and broken into edges where it
 passes the curve's ends; and a face beyond on a sheet closed and not periodic (that canal itself),
 where the stretch crosses where the sheet joins, is laid in two faces split along the sheet's iso
-line there (`sheet_join`), each read in parameters on its own side of the join. A stretch running
+line there (`sheet_join`), each read in parameters on its own side of the join. Such an end is
+cut in the section of the ball standing on the face beyond — its centre where its path crosses the
+plane of the ball the side's own face would hold, which holds the seam the run goes on across, and
+the plane its arc — not in that other ball's plane: the next run's ball there is the same ball, its
+contacts the same, so the two pieces end on one arc, where the other plane, leaning off it where
+the face beyond curves across the run (the eaves round the house's corner), cut the two canals,
+which part beyond it, along two curves, and the Boolean adding the second piece left a lens
+between them (benchy's roof, 0.6 long and 1.2e-6 across, refused by a door frame added after). A
+stretch running
 to any other end of the canal, across a seam's end or on both sides at once, or past the seam by
 no more than rounding, is none: the run is built as before, and a ball wider than its face refused
 as larger than the face can hold.
@@ -590,6 +599,9 @@ by 1, one closed crease starting at the wall's vertex `y = 0`: the side's rim ro
 on the eaves' round from end to end, its centre 0.5 off the side and 1.5 off the eaves' axis — the
 spine that closed form to 1e-7 — its face on the eaves in two at their sheet's join, and it takes
 off that section (by Green's theorem over its lines and arcs) over the run, to 1e-8 of the slab.
+With the house's wall straight only to `|y| = 3.7`, the eaves curving round its corner where the
+side's run hands over to the corner's, the two runs cut from the slab leave no face smaller than a
+thousandth of a square millimetre (before, a lens of 5.2e-7 between the two curves).
 
 ## Straight edges rounded together are placed by surgery on the boundary, each corner closed by rule
 
