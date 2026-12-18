@@ -449,7 +449,7 @@ impl Envelope<'_> {
         Some((paths, [j0, j1, j2]))
     }
 
-    fn short_arc(
+    pub(super) fn short_arc(
         &self,
         left: [Hit; 2],
         right: [Hit; 2],
@@ -906,7 +906,7 @@ impl Envelope<'_> {
     }
 }
 
-fn split_at(
+pub(super) fn split_at(
     paths: &mut Vec<Vec<Seam>>,
     net: &mut Network,
     index: usize,

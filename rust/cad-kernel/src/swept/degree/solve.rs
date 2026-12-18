@@ -249,10 +249,7 @@ impl Envelope<'_> {
                             return None;
                         }
                         if matches!(seed.g, Face(_)) {
-                            let jac = dot(n, n);
-                            let alpha = dot(cross(w, b), n) / jac;
-                            let beta = dot(cross(a, w), n) / jac;
-                            let fold = out * (alpha * grad[0] + beta * grad[1] - grad[2]);
+                            let fold = theta::scaled_theta(a, b, n, w, grad, out);
                             if fold == 0. {
                                 return None;
                             }

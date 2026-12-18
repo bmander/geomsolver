@@ -906,6 +906,573 @@ theorem Cover.found {X : Type} {critical seeded box : X → Prop}
   | narrow kept _ child => exact child (kept x inside key)
   | split both _ _ l r => exact (both x inside).elim l r
 
+-- A line section of a moving support. The first two rows eliminate
+-- the line parameter using one nonzero direction component. In Rust
+-- no reciprocal or normalized direction is needed to evaluate them.
+section LineSection
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem projection (x y z a b d inv : R) (pivot : inv*d = 1) :
+    (d*x-a*z = 0 ∧ d*y-b*z = 0) ↔
+      ∃ t, x = a*t ∧ y = b*t ∧ z = d*t := by
+  constructor
+  · rintro ⟨h,k⟩
+    refine ⟨inv*z, ?_, ?_, ?_⟩ <;> grind
+  · rintro ⟨t,rfl,rfl,rfl⟩
+    grind
+
+-- A spline cut by a cylinder. At any point of positive radius
+-- the squared implicit row has the same null directions as the
+-- radial residual. No derivative of the sampled trace is required.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem cylinderJet (x y u v r h : R) (onCut : x*x+y*y=r*r) :
+    (x+h*u)*(x+h*u)+(y+h*v)*(y+h*v)-r*r =
+    h*(2*(x*u+y*v)+h*(u*u+v*v)) := by grind
+
+-- One row of K = m − Y F(m) + (I − Y J(X))(X−m).
+-- f is a component of Y F(m). a,b,d are the corresponding
+-- components of a mean-value row of Y J. x,y,z are offsets.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem krawczykRow (m f a b d x y z : R)
+    (root : f+a*x+b*y+d*z = 0) :
+    m+x = m-f+(1-a)*x-b*y-d*z := by grind
+
+-- Scaled to the unit box. In a strict interval inclusion each row's
+-- absolute coefficient sum is less than one, regardless of the
+-- signed offset. The inequalities below are the two enclosing ends.
+omit [DecidableLE R] in
+theorem rowFactor {offset row : R} (lo : -1 < offset-row)
+    (hi : offset+row < 1) : row < 1 := by grind
+
+-- Apply the rectangle fixed-point proof at a single section. The
+-- interval mean-value and row bounds, completeness, the clamping
+-- map and equivalence of fixed points to zeros are explicit inputs.
+-- A separate numerical root proposal is unnecessary for existence.
+theorem sectionRoot (arch : Arch R) (complete : Complete R)
+    {box image root : V R → Prop} {T project : V R → V R}
+    {c : V R} {D q : R}
+    (bounded : ∀ x, box x → dist x c ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (enclosed : ∀ x, box x → image (T x)) (inside : ∀ x, image x → box x)
+    (contract : ∀ x y, box x → box y → dist (T x) (T y) ≤ q*dist x y)
+    (solves : ∀ x, box x → (T x = x ↔ root x)) :
+    ∃ x, image x ∧ root x ∧ ∀ y, box y → root y → y = x := by
+  obtain ⟨curve,graph,_⟩ := rectangle arch complete (I := fun _ => True)
+    (T := fun _ => T) (B := 0) bounded into fixed shrink factor strict
+    (fun _ _ x hx => inside _ (enclosed x hx)) (fun _ _ => contract)
+    (fun _ _ _ _ _ _ => by rw [self]; grind)
+  have h := graph 0 trivial
+  obtain ⟨hx,fx⟩ := (h _).mpr rfl
+  have cover := enclosed _ hx
+  rw [fx] at cover
+  exact ⟨_,cover,(solves _ hx).mp fx,fun y hy ry => (h y).mp ⟨hy,(solves _ hy).mpr ry⟩⟩
+
+-- In parallel sections only the first two residuals change. Write
+-- s and t for the projected displacement of the line origin. The
+-- preconditioned correction changes by the first two columns of Y.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem parallelRow (x a b c f g h s t : R) :
+    x - (a*(f-s) + b*(g-t) + c*h) =
+      x - (a*f + b*g + c*h) + a*s + b*t := by grind
+
+omit [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem commonOffset (x y p : V R) : dist (sub x p) (sub y p) = dist x y := by
+  have aux (a b k : R) : gap (a-k) (b-k) = gap a b := by
+    unfold gap
+    congr 1 <;> grind
+  simp only [sub, dist, aux]
+
+theorem differentOffsets (x p q : V R) : dist (sub x p) (sub x q) = dist p q := by
+  rw [symm p q]
+  have aux (a b k : R) : gap (k-a) (k-b) = gap b a := by
+    unfold gap
+    congr 1 <;> grind
+  simp only [sub, dist, aux]
+
+-- With the same preconditioner and parameter box, each row of
+-- the image at an intermediate offset is bounded by the hull of
+-- the endpoint images. The error e can be any common remainder.
+omit [DecidableLE R] in
+theorem offsetHull (base a b s t u v e l h w : R)
+    (first : l ≤ base+a*s+b*t+e ∧ base+a*s+b*t+e ≤ h)
+    (last : l ≤ base+a*u+b*v+e ∧ base+a*u+b*v+e ≤ h)
+    (low : 0 ≤ w) (high : w ≤ 1) :
+    let z := base+a*((1-w)*s+w*u)+b*((1-w)*t+w*v)+e
+    l ≤ z ∧ z ≤ h := by
+  have rest : 0 ≤ 1-w := by grind
+  have := OrderedRing.mul_le_mul_of_nonneg_left first.1 rest
+  have := OrderedRing.mul_le_mul_of_nonneg_left first.2 rest
+  have := OrderedRing.mul_le_mul_of_nonneg_left last.1 low
+  have := OrderedRing.mul_le_mul_of_nonneg_left last.2 low
+  grind
+
+-- A parameter box that serves two lines must span their projected
+-- separation in every row. Failing this test calls for a smaller
+-- family of lines. It cannot rule out all roots in the box.
+omit [DecidableLE R] in
+theorem necessarySpan {X : Type} (box : X → Prop) (row : X → R)
+    (lo hi a b : R) (bounds : ∀ x, box x → lo ≤ row x ∧ row x ≤ hi)
+    (first : ∃ x, box x ∧ row x = a) (last : ∃ y, box y ∧ row y = b) :
+    lo - hi ≤ b - a ∧ b - a ≤ hi - lo := by
+  obtain ⟨x,hx,rfl⟩ := first
+  obtain ⟨y,hy,rfl⟩ := last
+  have := bounds x hx
+  have := bounds y hy
+  grind
+
+-- P may index all origins in a closed rectangle, not just its corners.
+-- offset p is minus Y times the projected displacement. The Krawczyk
+-- enclosure and its strict contraction bound are uniform on the box.
+-- The isolated root is a single graph, with explicit parameter drift.
+theorem parallelRoots {P : Type} (arch : Arch R) (complete : Complete R)
+    {box image : V R → Prop} {root : P → V R → Prop}
+    {T project : V R → V R} (offset : P → V R)
+    {c : V R} {D q : R}
+    (bounded : ∀ x, box x → dist x c ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (enclosed : ∀ p x, box x → image (sub (T x) (offset p)))
+    (inside : ∀ x, image x → box x)
+    (contract : ∀ x y, box x → box y → dist (T x) (T y) ≤ q*dist x y)
+    (solves : ∀ p x, box x → (sub (T x) (offset p) = x ↔ root p x)) :
+    ∃ u : P → V R,
+      (∀ p, image (u p) ∧ root p (u p) ∧ ∀ y, box y → root p y → y = u p) ∧
+      ∀ p r, (1-q)*dist (u p) (u r) ≤ dist (offset p) (offset r) := by
+  have one (p : P) := sectionRoot arch complete bounded into fixed shrink factor strict
+    (enclosed p) inside (by
+      intro x y hx hy
+      rw [commonOffset]
+      exact contract x y hx hy) (solves p)
+  let u (p : P) := Classical.choose (one p)
+  have holds (p : P) : image (u p) ∧ root p (u p) ∧ ∀ y, box y → root p y → y = u p :=
+    Classical.choose_spec (one p)
+  refine ⟨u,holds,?_⟩
+  intro p r
+  have hp := inside _ (holds p).1
+  have hr := inside _ (holds r).1
+  have fp := (solves p _ hp).mpr (holds p).2.1
+  have fr := (solves r _ hr).mpr (holds r).2.1
+  have bound := triangle (sub (T (u p)) (offset p)) (sub (T (u r)) (offset p))
+    (sub (T (u r)) (offset r))
+  rw [commonOffset, differentOffsets, fp, fr] at bound
+  have := contract _ _ hp hr
+  grind
+
+-- At an origin node, solve some parameter boxes uniformly and pass
+-- only the pending part to both children. The readout takes one path
+-- even when the closed children overlap. Here X includes generator
+-- identity, so coincident points need not describe the same root.
+inductive OriginTree (P X : Type) where
+  | leaf (pending : P → X → Prop)
+  | keep (branch : P → X → Prop) (rest : OriginTree P X)
+  | fork (upper : P → Bool) (left right : OriginTree P X)
+
+def OriginTree.read {P X : Type} (p : P) (x : X) : OriginTree P X → Prop
+  | .leaf pending => pending p x
+  | .keep branch rest => branch p x ∨ rest.read p x
+  | .fork upper left right => if upper p then right.read p x else left.read p x
+
+inductive Accounts {P X : Type} :
+    (P → Prop) → (P → X → Prop) → OriginTree P X → Prop where
+  | stop {region roots pending} (retains : ∀ p, region p → ∀ x, roots p x → pending p x) :
+      Accounts region roots (.leaf pending)
+  | isolate {region roots branch pending rest}
+      (cover : ∀ p, region p → ∀ x, roots p x → branch p x ∨ pending p x)
+      (child : Accounts region pending rest) :
+      Accounts region roots (.keep branch rest)
+  | divide {region roots lower higher left right} (upper : P → Bool)
+      (low : ∀ p, region p → upper p = false → lower p)
+      (high : ∀ p, region p → upper p = true → higher p)
+      (a : Accounts lower roots left) (b : Accounts higher roots right) :
+      Accounts region roots (.fork upper left right)
+
+theorem Accounts.read_complete {P X : Type} {region roots} {tree : OriginTree P X}
+    (audit : Accounts region roots tree) (p : P) (x : X)
+    (inside : region p) (isRoot : roots p x) : tree.read p x := by
+  induction audit with
+  | stop retains => exact retains p inside x isRoot
+  | isolate cover _ ih =>
+    exact (cover p inside x isRoot).imp_right (ih inside)
+  | divide upper low high _ _ l r =>
+    simp only [OriginTree.read]
+    cases h : upper p with
+    | false => simpa using l (low p inside h) isRoot
+    | true => simpa using r (high p inside h) isRoot
+
+-- A point query keeps all the inherited branches and revisits
+-- only its pending boxes. The new predicate includes residual
+-- work at a budget stop, as in Accounts.stop.
+def OriginTree.finish {P X : Type} (f : (P → X → Prop) → P → X → Prop) :
+    OriginTree P X → OriginTree P X
+  | .leaf pending => .leaf (f pending)
+  | .keep branch rest => .keep branch (rest.finish f)
+  | .fork upper left right => .fork upper (left.finish f) (right.finish f)
+
+theorem OriginTree.read_finish {P X : Type} (tree : OriginTree P X)
+    (f : (P → X → Prop) → P → X → Prop) (p : P) (x : X)
+    (retains : ∀ pending, pending p x → f pending p x)
+    (covered : tree.read p x) : (tree.finish f).read p x := by
+  induction tree with
+  | leaf pending => exact retains pending covered
+  | keep branch rest ih =>
+    simp only [finish, read] at *
+    exact covered.imp_right ih
+  | fork upper left right ihl ihr =>
+    simp only [finish, read] at *
+    split at covered <;> simp_all
+
+omit [DecidableLE R] in
+theorem closedSplit (a m b x : R) (inParent : a ≤ x ∧ x ≤ b) :
+    (x < m → a ≤ x ∧ x ≤ m) ∧ (¬ x < m → m ≤ x ∧ x ≤ b) := by grind
+
+-- In one blocking row the image width is the sum of the fixed
+-- remainder and translated width. A midpoint split of the origin
+-- variable responsible for width d reduces the bound by d/2.
+omit [DecidableLE R] in
+theorem translatedWidth (l h u v a b : R) (d : 0 < v-u)
+    (half : 2*(b-a) = v-u) :
+    h+b-(l+a) < h+v-(l+u) := by grind
+
+-- Solve a blocking row backwards. Applying this identity to each
+-- displacement in turn preserves every feasible pair, even when
+-- a preceding row has already tightened the other displacement.
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+  [DecidableLE R] in
+theorem recoverDisplacement (x e a b s t inv : R)
+    (row : x = e + a*s + b*t) (inverse : inv*a = 1) :
+    s = inv*(x-e-b*t) := by
+  have := congrArg (fun z => z*s) inverse
+  grind
+
+-- Joining two consecutive time slabs leaves the source rectangle
+-- unchanged. When every remaining root lies in the smaller hull,
+-- searching it is equivalent to searching both original slabs.
+omit [DecidableLE R] in
+theorem rejoinSlabs (a m b l h : R) (root : R → Prop)
+    (lo : a ≤ l) (hi : h ≤ b)
+    (retained : ∀ t, root t → ((a ≤ t ∧ t ≤ m) ∨ (m ≤ t ∧ t ≤ b)) →
+      l ≤ t ∧ t ≤ h) (t : R) :
+    (root t ∧ ((a ≤ t ∧ t ≤ m) ∨ (m ≤ t ∧ t ≤ b))) ↔
+    (root t ∧ l ≤ t ∧ t ≤ h) := by grind
+
+-- Continue even when the corrector does not send the parameter box
+-- into itself. Only the argument of the next iteration is clamped.
+-- The *unclamped* result decides membership in the support domain.
+theorem continued (arch : Arch R) (complete : Complete R)
+    {I : R → Prop} {box : V R → Prop} {T : R → V R → V R}
+    {project : V R → V R} {c : V R} {D q B : R}
+    (bounded : ∀ x, box x → dist x c ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (contract : ∀ s, I s → ∀ x y, box x → box y → dist (T s x) (T s y) ≤ q*dist x y)
+    (drift : ∀ s t, I s → I t → ∀ x, box x → dist (T s x) (T t x) ≤ B*gap s t) :
+    ∃ w : R → V R,
+      (∀ s, I s → T s (project (w s)) = w s) ∧
+      (∀ s, I s → ∀ x, (box x ∧ T s x = x) ↔ (box (w s) ∧ x = w s)) ∧
+      (∀ s t, I s → I t → (1-q)*dist (project (w s)) (project (w t)) ≤ B*gap s t) := by
+  obtain ⟨u,hu,motion⟩ := rectangle arch complete (I := I) (T := fun s x => project (T s x))
+    bounded into fixed shrink factor strict (B := B) (fun _ _ _ _ => into _)
+    (fun s hs x y hx hy => Std.le_trans (shrink _ _) (contract s hs x y hx hy))
+    (fun s t hs ht x hx => Std.le_trans (shrink _ _) (drift s t hs ht x hx))
+  let w s := T s (u s)
+  have clip (s) (hs : I s) : project (w s) = u s := ((hu s hs _).mpr rfl).2
+  refine ⟨w,fun s hs => by rw [clip s hs],?_,?_⟩
+  · intro s hs x
+    constructor
+    · rintro ⟨hx,h⟩
+      have e := (hu s hs x).mp ⟨hx, by rw [h,fixed _ hx]⟩
+      have eq : w s = x := by unfold w; rw [← e,h]
+      exact ⟨eq.symm ▸ hx,eq.symm⟩
+    · rintro ⟨hx,rfl⟩
+      have e := clip s hs
+      rw [fixed _ hx] at e
+      exact ⟨hx,congrArg (T s) e⟩
+  · intro s t hs ht
+    rw [clip s hs,clip t ht]
+    exact motion s t hs ht
+
+-- Permute the blocking parameter to x, scale the origin offset by
+-- its nonzero coefficient there, and hold the other origin axes fixed.
+-- Eliminating that offset gives a second corrector for the crossing.
+def shiftRow (a : V R) (s b c : R) : V R := ⟨a.x+s,a.y+b*s,a.z+c*s⟩
+
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R] [OrderedRing R]
+    [DecidableLE R] in
+theorem crossing (a w : V R) (s b c edge : R) :
+    (w = shiftRow a s b c ∧ w.x = edge) ↔
+    (s = edge-a.x ∧ w = shiftRow a (edge-a.x) b c) := by
+  unfold shiftRow
+  grind
+
+-- In scaled coordinates, if the response in the pivot row were
+-- reversed, the positive offset could be no larger than that row's
+-- remainder. The reduced row bounds then force all three differences
+-- strictly below their own maximum.
+theorem crossing_order (u v a d : V R) (s t b c : R)
+    (p : u = shiftRow a s b c) (r : v = shiftRow d t b c) (inc : s < t)
+    (bx : a.x-d.x < dist u v)
+    (strictY : gap a.y d.y + gap b 0 * gap a.x d.x < dist u v)
+    (strictZ : gap a.z d.z + gap c 0 * gap a.x d.x < dist u v) :
+    u.x < v.x := by
+  by_cases h : u.x < v.x
+  · exact h
+  have step : gap s t ≤ gap a.x d.x := by
+    rw [gap_le]
+    unfold shiftRow at p r
+    have := gap_le.mp (Std.le_refl (gap a.x d.x))
+    grind
+  have hy := support (p := b) (x := s-t) (Std.le_refl (gap b 0))
+    (by rw [gap_le]; have := gap_le.mp step; grind : gap (s-t) 0 ≤ gap a.x d.x)
+  have hz := support (p := c) (x := s-t) (Std.le_refl (gap c 0))
+    (by rw [gap_le]; have := gap_le.mp step; grind : gap (s-t) 0 ≤ gap a.x d.x)
+  have := gap_le.mp hy
+  have := gap_le.mp hz
+  have := gap_le.mp (Std.le_refl (gap a.y d.y))
+  have := gap_le.mp (Std.le_refl (gap a.z d.z))
+  unfold shiftRow at p r
+  have ux : gap u.x v.x < dist u v := by unfold gap larger; split <;> grind
+  have uy : gap u.y v.y < dist u v := by unfold gap larger; split <;> grind
+  have uz : gap u.z v.z < dist u v := by unfold gap larger; split <;> grind
+  unfold dist larger at ux uy uz
+  grind
+
+-- The eliminated row also has a contraction test. Its fixed point
+-- determines the unique origin coordinate for the parameter crossing,
+-- including when another parameter is already clamped.
+def boundaryMap (a : V R) (b c edge : R) :=
+  shiftRow a (edge-a.x) b c
+
+theorem crossingGraph (arch : Arch R) (complete : Complete R)
+    {I : R → Prop} {box : V R → Prop} {T : R → V R → V R}
+    {project : V R → V R} {center : V R} {D q B : R} (b c edge : R)
+    (bounded : ∀ x, box x → dist x center ≤ D)
+    (into : ∀ x, box (project x)) (fixed : ∀ x, box x → project x = x)
+    (shrink : ∀ x y, dist (project x) (project y) ≤ dist x y)
+    (factor : 0 ≤ q) (strict : q < 1)
+    (contract : ∀ s, I s → ∀ x y, box x → box y →
+      dist (boundaryMap (T s x) b c edge) (boundaryMap (T s y) b c edge) ≤ q*dist x y)
+    (drift : ∀ s t, I s → I t → ∀ x, box x →
+      dist (boundaryMap (T s x) b c edge) (boundaryMap (T t x) b c edge) ≤ B*gap s t) :
+    ∃ cut : R → R, ∀ s, I s → ∀ t,
+      (∃ w, w = shiftRow (T s (project w)) t b c ∧ w.x = edge) ↔ t = cut s := by
+  let G s x := boundaryMap (T s x) b c edge
+  obtain ⟨u,hu,_⟩ := rectangle arch complete (I := I) (T := fun s x => project (G s x))
+    bounded into fixed shrink factor strict (B := B) (fun _ _ _ _ => into _)
+    (fun s hs x y hx hy => Std.le_trans (shrink _ _) (contract s hs x y hx hy))
+    (fun s t hs ht x hx => Std.le_trans (shrink _ _) (drift s t hs ht x hx))
+  refine ⟨fun s => edge-(T s (u s)).x,?_⟩
+  intro s hs t
+  constructor
+  · rintro ⟨w,eq⟩
+    obtain ⟨et,ew⟩ := (crossing _ _ _ _ _ _).mp eq
+    have hp : project w = u s := (hu s hs _).mp ⟨into w,congrArg project ew.symm⟩
+    rw [et,hp]
+  · rintro rfl
+    have hp : project (G s (u s)) = u s := ((hu s hs _).mpr rfl).2
+    refine ⟨G s (u s),?_⟩
+    rw [hp]
+    exact (crossing _ _ _ _ _ _).mpr ⟨rfl,rfl⟩
+
+-- After choosing the sign of the row coordinate, crossing_order gives
+-- strictly positive motion. The sign of the side inequality then selects
+-- which half of the row survives, including its endpoint.
+omit [DecidableLE R] in
+theorem crossingHalf (w : R → R) (e h t : R)
+    (inc : ∀ a b, a < b → w a < w b) (atEdge : w e = h) :
+    (h ≤ w t ↔ e ≤ t) ∧ (w t ≤ h ↔ t ≤ e) := by
+  have u := inc t e
+  have v := inc e t
+  clear inc
+  by_cases q : e = t
+  · subst t
+    grind
+  have cases : t < e ∨ e < t := by grind
+  rcases cases with lt | gt
+  · have := u lt
+    grind
+  · have := v gt
+    grind
+
+-- Sweep a single transverse coordinate through a regular origin cell.
+-- Each certified inequality is a half line, after orienting its cut.
+-- The last entrance and first exit clip the entire continued graph.
+omit [DecidableLE R] [CommRing R] [LT R] [Std.LawfulOrderLT R] [OrderedRing R] in
+theorem crossingWindow {X : Type} (branch : R → X) (root : R → X → Prop)
+    (enters exits : R → Prop) (a b : R)
+    (graph : ∀ t x, root t x ↔ x = branch t ∧
+      (∀ e, enters e → e ≤ t) ∧ (∀ e, exits e → t ≤ e))
+    (lastIn : enters a) (firstOut : exits b)
+    (latest : ∀ e, enters e → e ≤ a) (earliest : ∀ e, exits e → b ≤ e)
+    (t : R) (x : X) :
+    root t x ↔ x = branch t ∧ a ≤ t ∧ t ≤ b := by
+  rw [graph]
+  constructor
+  · rintro ⟨p,l,h⟩
+    exact ⟨p,l a lastIn,h b firstOut⟩
+  · rintro ⟨p,l,h⟩
+    exact ⟨p,fun e he => Std.le_trans (latest e he) l,
+      fun e he => Std.le_trans h (earliest e he)⟩
+
+-- A strict separation of enclosures selects one active constraint.
+-- Coincident corners require a separate analysis.
+omit [DecidableLE R] in
+theorem winningCut (a b l h : R) (left : a ≤ h) (right : l ≤ b)
+    (apart : h < l) : a < b := by grind
+
+-- At a shared parameter cut the two crossing coordinates need not
+-- have identical floating enclosures. Containment transfers a witness
+-- of the SAME equations on the common side. Uniqueness for the second
+-- crossing identifies both the origin coordinate and the parameters.
+theorem commonCut {S X : Type} (root : S → X → Prop) (inside : X → Prop)
+    (side : X → Prop) (s t : S) (x y : X)
+    (project : X → X) (T : S → X → X)
+    (fixed : ∀ z, inside z → project z = z)
+    (correct : ∀ u z, root u z → inside z → T u z = z)
+    (graph : ∀ u, (∃ z, T u (project z) = z ∧ side z) ↔ u = t)
+    (unique : ∀ z, T t (project z) = z → z = y)
+    (old : root s x) (onSide : side x) (fits : inside x) :
+    s = t ∧ x = y := by
+  have eq : T s (project x) = x := by rw [fixed x fits, correct s x old fits]
+  have hit := (graph s).mp ⟨x,eq,onSide⟩
+  rw [hit] at eq
+  exact ⟨hit,unique x eq⟩
+
+-- The artificial cut can be removed. Roots on the cut belong to
+-- both closed windows but determine a single value in the union.
+theorem sewWindows {X : Type} (a m b : R) (l r : R → X)
+    (left : a ≤ m) (right : m ≤ b) (same : l m = r m)
+    (t : R) (x : X) :
+    ((a ≤ t ∧ t ≤ m ∧ x = l t) ∨ (m ≤ t ∧ t ≤ b ∧ x = r t)) ↔
+      a ≤ t ∧ t ≤ b ∧ x = (if t ≤ m then l t else r t) := by
+  split <;> grind
+
+-- Project the support to scan X and transverse Y. For a third
+-- constraint G, the tangent of Y,G constant is dY × dG. Pad a
+-- two-parameter support by the unused coordinate G = z.
+section Fold
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R]
+    [OrderedRing R] [DecidableLE R]
+
+def plusV (a b : V R) : V R := ⟨a.x+b.x,a.y+b.y,a.z+b.z⟩
+
+def triple (a b c : V R) :=
+  a.x * (b.y*c.z - b.z*c.y) + a.y * (b.z*c.x - b.x*c.z) +
+  a.z * (b.x*c.y - b.y*c.x)
+
+-- H = det(dX,dY,dG). On the tangent, the first rate of X is H
+-- and its second rate at H=0 is the following augmented determinant.
+theorem foldTest (dx dy dg dh : V R)
+    (critical : triple dx dy dg = 0) (simple : triple dy dg dh ≠ 0) :
+    triple dy dy dg = 0 ∧ triple dg dy dg = 0 ∧
+    triple dx dy dg = 0 ∧ triple dh dy dg ≠ 0 := by
+  unfold triple at *
+  grind
+
+-- Differentiate the polynomial determinant along each parameter.
+theorem foldColumn (a b c u v w : V R) :
+    triple (plusV a u) (plusV b v) (plusV c w) - triple a b c -
+      triple u v c - triple u b w - triple a v w - triple u v w =
+    triple u b c + triple a v c + triple a b w := by
+  simp only [triple,plusV]
+  grind
+end Fold
+
+-- Work in a local tangent coordinate with the orientation chosen
+-- so that the second rate is positive. The two secant premises follow
+-- from the mean-value theorem for X and its rate. They establish a
+-- strict minimum and injective arms, even if the root is not sampled.
+omit [DecidableLE R] in
+theorem foldArms (x rate : R → R) (l m h : R) (turn : rate m = 0)
+    (rise : ∀ a b, l ≤ a → a < b → b ≤ h → rate a < rate b)
+    (secant : ∀ a b, l ≤ a → a < b → b ≤ h →
+      ∃ q, a < q ∧ q < b ∧ x b - x a = (b-a)*rate q)
+    (a b : R) (lo : l ≤ a) (lt : a < b) (hi : b ≤ h)
+    (inside : l ≤ m ∧ m ≤ h) :
+    (b ≤ m → x b < x a) ∧ (m ≤ a → x a < x b) := by
+  obtain ⟨q,hq,qb,eq⟩ := secant a b lo lt hi
+  have pos : 0 < b-a := by grind
+  constructor
+  · intro before
+    have r := rise q m (by grind) (by grind) inside.2
+    have neg : 0 < -rate q := by grind
+    have := OrderedRing.mul_pos pos neg
+    grind
+  · intro after
+    have r := rise m q inside.1 (by grind) (by grind)
+    have up : 0 < rate q := by grind
+    have := OrderedRing.mul_pos pos up
+    grind
+
+-- A two-dimensional strip uses an enclosure of the *whole* graph
+-- on a transverse interval. A different cut may win outside it.
+theorem stripSeam {X : Type} (I : R → Prop) (a b c : R → R)
+    (left right : R → R → X) (l h : R)
+    (ordered : ∀ y, I y → a y ≤ b y ∧ b y ≤ c y)
+    (enclosed : ∀ y, I y → l ≤ b y ∧ b y ≤ h)
+    (same : ∀ y, I y → ∀ t, l ≤ t → t ≤ h → t = b y → left y t = right y t)
+    (y : R) (hy : I y) (t : R) (u v : X)
+    (one : (a y ≤ t ∧ t ≤ b y ∧ u = left y t) ∨
+           (b y ≤ t ∧ t ≤ c y ∧ u = right y t))
+    (two : (a y ≤ t ∧ t ≤ b y ∧ v = left y t) ∨
+           (b y ≤ t ∧ t ≤ c y ∧ v = right y t)) : u = v := by
+  obtain ⟨low,high⟩ := enclosed y hy
+  obtain ⟨p,q⟩ := ordered y hy
+  have join := same y hy _ low high rfl
+  have graph := sewWindows _ _ _ _ _ p q join t
+  exact ((graph u).mp one).2.2.trans ((graph v).mp two).2.2.symm
+
+-- A point of the nullspace of J is fixed by I - Y J. A norm
+-- contraction of the latter excludes singularity even when a direct
+-- interval expansion of det J is too wide. No inverse axiom for Y.
+theorem projectedRank (J Y : V R → V R) (q : R)
+    (strict : q < 1) (atZero : Y zero = zero)
+    (shrink : ∀ x, dist (sub x (Y (J x))) zero ≤ q * dist x zero)
+    (v : V R) (null : J v = zero) : v = zero := by
+  have h := shrink v
+  rw [null, atZero] at h
+  have e : sub v zero = v := by clear shrink; cases v; simp only [sub,zero,V.mk.injEq]; grind
+  rw [e] at h
+  apply separate
+  apply Classical.byContradiction
+  intro bad
+  have := OrderedRing.mul_pos (show 0 < 1-q by grind)
+    (show 0 < dist v zero by grind)
+  grind
+
+-- A regular projection maps a boundary corner to two independent
+-- tangent directions. For G = 0, the two parameter cuts can be used
+-- as coordinates if the remaining partial is nonzero. Their tangent
+-- vectors are scaled to avoid division by that partial.
+section Corner
+omit [LE R] [LT R] [Std.IsLinearOrder R] [Std.LawfulOrderLT R]
+    [OrderedRing R] [DecidableLE R]
+theorem cornerArea (a b g : V R) :
+    (a.x*g.z-a.z*g.x)*(b.y*g.z-b.z*g.y) -
+    (a.y*g.z-a.z*g.y)*(b.x*g.z-b.z*g.x) = g.z*triple a b g := by
+  unfold triple
+  grind
+end Corner
+
+-- At a repeated knot the two charts agree on the point but their
+-- normal speeds can differ. Closed intervals keep BOTH limiting
+-- contacts. At the knot itself do not interpolate the speeds.
+omit [DecidableLE R] in
+theorem knotContacts (a k b : R) (l r : R → R) (before : a ≤ k) (after : k ≤ b)
+    (t : R) :
+    ((a ≤ t ∧ t ≤ k ∧ l t = 0) ∨ (k ≤ t ∧ t ≤ b ∧ r t = 0)) ↔
+    (a ≤ t ∧ t < k ∧ l t = 0) ∨ (k < t ∧ t ≤ b ∧ r t = 0) ∨
+    (t = k ∧ (l k = 0 ∨ r k = 0)) := by
+  grind
+
+end LineSection
+
 end Discovery
 
 theorem parametric (arch : Arch R) (complete : Complete R)

@@ -171,15 +171,15 @@ impl Index {
         Ok(index)
     }
 }
-struct Builder<'a> {
+struct Builder<'a, 'tool> {
     poses: &'a [(f64, Motion, Twist)],
     seeds: &'a mut Vec<Seed>,
     first: &'a mut Vec<(V, V, V)>,
     contacts: &'a mut Vec<(usize, V, V)>,
-    env: &'a Envelope<'a>,
+    env: &'a Envelope<'tool>,
     size: f64,
 }
-impl Builder<'_> {
+impl Builder<'_, '_> {
     fn face(&mut self, s: &Surface, i: usize, l: Uv, h: Uv, depth: usize) {
         if l[0] >= h[0] || l[1] >= h[1] {
             return;
@@ -438,5 +438,17 @@ impl Seed {
             hi: [h[0], h[1], b],
             bounds: Bounds::new(),
         })
+    }
+}
+
+impl Seed {
+    pub(super) fn at(g: Generator, domain: [[f64; 2]; 3]) -> Self {
+        Self {
+            g,
+            lo: domain.map(|x| x[0]),
+            hi: domain.map(|x| x[1]),
+            center: usize::MAX,
+            bounds: Bounds::new(),
+        }
     }
 }

@@ -106,6 +106,84 @@ fn shared_seam_on_overlapping_sweeps() {
 }
 
 #[test]
+fn reconcile_opposite_halves_of_a_double_visit() {
+    use cad_kernel::swept::degree::{EndUse, Junction, Network};
+    let ball = |p| build::sphere(p, [0., 0., 1.], 1.).unwrap();
+    let tool = ball([0., -0.6, 0.]).joined(&ball([3., 0.6, 0.]));
+    let path = slide();
+    let env = Envelope::new(&tool, &path, [0., 1.], 17).unwrap();
+    let top = |y| {
+        *env.section([4., y, 0.], [0., 0., 1.])
+            .unwrap()
+            .last()
+            .unwrap()
+    };
+    let seed = [top(-0.1), top(0.1)];
+    let sample = |x| env.intersect(seed, [x, 0., 0.84]).unwrap().unwrap();
+    for overlap in [true, false] {
+        // Adjacent pieces fix the outer stars. Inside, use different
+        // sampling phases, reverse one path and exchange its sides.
+        let mut a = vec![sample(3.5), sample(3.6), sample(3.7), sample(3.8)];
+        let mut b = vec![sample(4.4), sample(4.3), sample(4.2), sample(4.1)];
+        if overlap {
+            a.extend([sample(3.9), sample(4.), sample(4.12)]);
+            b.extend([sample(3.95), sample(3.85), sample(3.75)]);
+        }
+        for s in a.iter_mut().chain(&mut b) {
+            if s.tangent[0] < 0. {
+                s.tangent = scale(s.tangent, -1.);
+            }
+        }
+        let endpoints = [a[0], b[0]];
+        for s in &mut b {
+            s.sides.swap(0, 1);
+            s.tangent = scale(s.tangent, -1.);
+        }
+        let mut paths = vec![
+            a,
+            b,
+            vec![sample(3.4), endpoints[0]],
+            vec![endpoints[1], sample(4.5)],
+        ];
+        let mut net = Network {
+            vertices: vec![],
+            ends: vec![[None; 2]; 4],
+            wires: vec![],
+        };
+        for (k, s) in endpoints.iter().enumerate() {
+            net.vertices.push((
+                Junction {
+                    point: s.point,
+                    sectors: s.sides.to_vec(),
+                    gap: 0.,
+                },
+                vec![
+                    EndUse {
+                        arc: k,
+                        last: false,
+                        side: k,
+                    },
+                    EndUse {
+                        arc: k + 2,
+                        last: k == 0,
+                        side: 1,
+                    },
+                ],
+            ));
+            net.ends[k][0] = Some(k);
+            net.ends[k + 2][1 - k] = Some(k);
+        }
+        let n = env.resolve_branch_order(&mut paths, net).unwrap();
+        assert_eq!(paths.len(), if overlap { 3 } else { 4 });
+        if overlap {
+            assert_eq!(n.ends[0], [Some(0), Some(1)]);
+            assert!(paths[0].windows(2).all(|s| s[0].point[0] < s[1].point[0]));
+        }
+        assert!(n.clipped(&paths).is_ok());
+    }
+}
+
+#[test]
 fn tangent_join_of_tilted_cylinder_sweep() {
     let tool = build::prism(&build::disc([0.; 3], [0., 0., 1.], 1.), -1., 1.).unwrap();
     let path = Trajectory::bezier_tumble(
@@ -288,6 +366,46 @@ fn closed_fans_require_shared_source_incidence() {
             assert_eq!(end(a.arc, !a.last), end(b.arc, b.last));
         }
     }
+    // Rechecking an ordinary closed fan must preserve both the
+    // vertex labels and the directed permutation. Invalid input
+    // cannot be used as a seed for inserting a return.
+    let mut ordinary = clipped.clone();
+    let baseline = env.sew(&ordinary, 0.005).unwrap();
+    let endpoints = baseline.ends.clone();
+    let ordered = env.resolve_branch_order(&mut ordinary, baseline).unwrap();
+    assert_eq!(ordered.ends, endpoints);
+    assert_eq!(ordinary.len(), clipped.len());
+    assert!(ordered
+        .wires
+        .iter()
+        .zip(&net.wires)
+        .all(|(a, b)| a.uses == b.uses));
+    ordinary[0].truncate(1);
+    assert!(env.resolve_branch_order(&mut ordinary, ordered).is_err());
+
+    // The independent tracing can number and orient all arcs differently.
+    // Two missing stars on this tracing should be replaced together.
+    let mut other = paths.clone();
+    other.reverse();
+    for p in &mut other {
+        p.reverse();
+        for s in p {
+            s.tangent = s.tangent.map(|v| -v);
+        }
+    }
+    let alt = env.sew(&other, 0.005).unwrap();
+    let mut open = paths[..11].to_vec();
+    let partial = env.sew(&open, 0.005).unwrap();
+    let joined = env.reconcile(&mut open, partial, &other, &alt).unwrap();
+    assert_eq!(open.len(), 12);
+    assert_eq!(joined.vertices.len(), 8);
+    assert_eq!(joined.wires.len(), 6);
+    assert!(joined.wires.iter().all(|w| w.closed && w.uses.len() == 4));
+    joined.clipped(&open).unwrap();
+    // A missing or incompatible alternate trace cannot consume a port.
+    let before = open.len();
+    assert!(env.reconcile(&mut open, joined, &other[1..], &alt).is_err());
+    assert_eq!(open.len(), before);
     paths.pop();
     assert!(net.clipped(&paths).is_err());
     let net = env.sew(&paths, 0.005).unwrap();
@@ -1186,20 +1304,56 @@ fn touching_pieces_share_a_line_only_with_material_identity() {
     };
     assert_eq!(events(&tool), 2);
     assert_eq!(events(&joined), 0);
+
+    // The same cancellation must hold over the whole origin box,
+    // even where the numerical classifier is never called.
+    let select = |b: &cad_kernel::topo::Brep| {
+        let env = Envelope::new(b, &path, [0., 1.], 12).unwrap();
+        let index = env.section_index(7).unwrap();
+        let cover = index
+            .isolate_adaptive(
+                [1.47, -1.47, 0.13],
+                [1.471, -1.469, 0.131],
+                [1., 1., 0.],
+                0,
+                50000,
+            )
+            .unwrap();
+        cover.select_regions(0, 0).pop().unwrap().visits
+    };
+    assert!(matches!(
+        select(&tool),
+        Err(cad_kernel::swept::degree::SelectionIssue::Depth(_))
+    ));
+    let stack = select(&joined).unwrap();
+    assert_eq!(stack.len(), 2);
+    assert!(stack.iter().all(|v| v.exposed()));
 }
 
 #[test]
 fn an_intermediate_tool_hides_part_of_an_existing_seam() {
+    hidden_interval(0.03, false);
+}
+
+#[test]
+fn a_short_hidden_interval_splits_a_previously_sewn_trace() {
+    // Cut separation is 96 source tolerances. The interior probes
+    // lie less than 20 source tolerances from the corners.
+    hidden_interval(0.000024, true);
+}
+
+fn hidden_interval(r: f64, narrow: bool) {
     // The forward block's start cap x=0 and the trailing block's
     // swept side y=0 intersect on the z axis. Between two exposed
     // samples the swept ball covers exactly -r < z < r.
-    let r = 0.03;
+
     let tool = build::block([0., -1., -1.], [1., 1., 1.])
         .unwrap()
         .joined(&build::block([-4., -1., -1.], [-3., 0., 1.]).unwrap())
         .joined(&build::sphere([-2., 0., 0.], [0., 1., 0.], r).unwrap());
     let path = slide();
     let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
+    let env = env.with_source_uncertainty(5e-7).unwrap();
     let cap = env.section([0., 0.3, 0.15], [1., 0., 0.]).unwrap()[0];
     let side = *env
         .section([-0.6, 0., 0.15], [0., 1., 0.])
@@ -1211,12 +1365,12 @@ fn an_intermediate_tool_hides_part_of_an_existing_seam() {
         .to_vec()];
     for sign in [-1., 1.] {
         let ball = *env
-            .section([-0.2, 0.001, 0.], [0., 0., sign])
+            .section([-0.2, r / 30., 0.], [0., 0., sign])
             .unwrap()
             .last()
             .unwrap();
         for (other, dir) in [(cap, [0., 1., 0.]), (side, [-1., 0., 0.])] {
-            let mut arc = [0.003, 0.0001].map(|d| {
+            let mut arc = [r * 0.1, r / 300.].map(|d| {
                 let p = [dir[0] * d, dir[1] * d, sign * r];
                 env.intersect([other, ball], p).unwrap().unwrap()
             });
@@ -1226,8 +1380,14 @@ fn an_intermediate_tool_hides_part_of_an_existing_seam() {
             paths.push(arc.to_vec());
         }
     }
-    let net = env.sew(&paths, 0.001).unwrap();
+    let net = env.sew(&paths, r / 30.).unwrap();
     let net = env.bridge_short_trims(&mut paths, net, 0.001).unwrap();
+    let net = if narrow {
+        assert_eq!(paths.len(), 5);
+        env.close_intervals(&mut paths, net, 0.001).unwrap()
+    } else {
+        net
+    };
     assert_eq!(paths.len(), 6);
     let clipped = net.clipped(&paths).unwrap();
     assert!((clipped[0].last().unwrap().point[2] + r).abs() < 1e-9);
@@ -1436,4 +1596,68 @@ fn a_disjoint_layer_above_two_edge_sweeps_does_not_hide_their_crossing() {
             }
         }
     }
+}
+
+#[test]
+fn default_sweep_builds_periodic_solids_and_preserves_the_bore() {
+    use cad_kernel::{sweeps::sweep, volume, Located, Place};
+    // Strongly nonuniform speed can obscure the cap minima. Replacing
+    // the pacing must preserve the original pivot and endpoints.
+    let path = Trajectory::bezier_tumble(
+        [-2., 5., -1.],
+        [0., 0.75, 2.25, 3.].map(|x| [x - 2., 5., -1.]),
+        [0.; 3],
+    )
+    .unwrap();
+    let axis = [1., 0., 0.];
+    let ball = |x| build::sphere([x, 0., 0.], axis, 1.).unwrap();
+    let pair = ball(0.).joined(&ball(4.));
+    let ring = build::torus([0.; 3], axis, 2., 1.).unwrap();
+    // The two capsules have a spherical lens in common. The ring
+    // keeps both cylindrical walls for the entire stroke.
+    for (source, span, faces, expected, middle) in [
+        (
+            &pair,
+            [0., 1.],
+            6,
+            2. * PI * (3. + 4. / 3.) - 5. * PI / 12.,
+            Place::In,
+        ),
+        (&ring, [1., 0.], 4, 4. * PI * PI + 24. * PI, Place::Out),
+    ] {
+        let solid = sweep(source, &path, span, 1e-8).unwrap().built().unwrap();
+        solid.check(1e-8).unwrap();
+        assert_eq!(solid.faces().len(), faces);
+        assert_eq!(solid.lumps().len(), 1);
+        assert!((volume(&solid) - expected).abs() < 1e-9);
+        let query = Located::new(&solid, 1e-8);
+        assert_eq!(query.solid_place([1.5, 0., 0.]), middle);
+    }
+}
+
+#[test]
+fn default_sweep_preserves_proved_pinches_and_the_work_budget() {
+    use cad_kernel::{
+        swept::closed::{closed_within, Unbuilt, BUDGET},
+        util::meter::{Budget, Stage},
+        Kind, Witness,
+    };
+    let ball = |x| build::sphere([x, 0., 0.], [1., 0., 0.], 1.).unwrap();
+    let pair = ball(0.).joined(&ball(8.));
+    let path = slide();
+    let run = |budget| closed_within(&pair, &path, [0., 1.], 0.001, 1e-8, budget);
+    let Err(Unbuilt::Failed(error)) = run(BUDGET) else {
+        panic!("expected a point pinch");
+    };
+    assert_eq!(error.kind, Kind::NotManifold);
+    assert!(matches!(error.witness, Some(Witness::Point([7., 0., 0.]))));
+    let mut limits = BUDGET.0;
+    limits[Stage::Judge as usize] = 0;
+    assert!(matches!(
+        run(Budget(limits)),
+        Err(Unbuilt::Budget {
+            stage: Stage::Judge,
+            ..
+        })
+    ));
 }

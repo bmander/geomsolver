@@ -23,18 +23,39 @@ use crate::util::space::{across, add, cross, dot, norm, normalised, scale, sub, 
 mod boundary;
 #[path = "degree/chart.rs"]
 mod chart;
+#[path = "degree/cover.rs"]
+mod cover;
+pub use cover::{SourceCover, SourceMap, SourcePatch};
 #[path = "degree/index.rs"]
 mod index;
+#[path = "degree/isolation.rs"]
+mod isolation;
+pub use isolation::{
+    ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BoundaryIssue, BundleRoot,
+    CapArc, CapAtlas, CapColumn, CapCycle, CapCycleIssue, CapIssue, CapLabel, CapPart,
+    CapTransition, CapVertex, ClosedRegion, ContactWall, Crossing, CycleUse, DepthExchange,
+    EventBox, ExchangeLink, NativeBoundary, NativeIssue, NativeShell, ParallelReport,
+    PeriodicBoundary, PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder,
+    RegionVisit, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas, SectionIndex, SectionReport,
+    SectionRow, SectionRun, SectionStrip, SelectedRegion, SelectionIssue, ShellGraph, StripLink,
+    StripSeam, TranslationCover, VertexEnd, VertexKind, VertexTransition, ViewCheck, ViewIssue,
+    ViewLink, ViewRegion, ViewReport, ViewWall, WallAssembly, WallGap, WallIssue, WallJoinIssue,
+    WallLink, WallRim, WallTile,
+};
 #[path = "degree/join.rs"]
 mod join;
 #[path = "degree/junction.rs"]
 mod junction;
 pub use junction::Junction;
+#[path = "degree/links.rs"]
+mod links;
 #[path = "degree/network.rs"]
 mod network;
 pub use network::{EndUse, Network, Wire};
 #[path = "degree/solve.rs"]
 mod solve;
+#[path = "degree/theta.rs"]
+mod theta;
 #[path = "degree/trim.rs"]
 mod trim;
 pub use chart::{Patch, Sample, Seam, SeamKind};
@@ -71,6 +92,7 @@ pub struct Envelope<'a> {
     twins: Vec<Option<usize>>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
+    theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
     has_poles: bool,
     source_uncertainty: f64,
     tol: f64,
@@ -164,6 +186,7 @@ impl<'a> Envelope<'a> {
             edges,
             index: index::Index::default(),
             poses: Vec::new(),
+            theta_source: Default::default(),
             has_poles: tool
                 .edge_ids()
                 .any(|id| matches!(tool.edge(id).curve, EdgeCurve::Degenerate)),
@@ -193,6 +216,7 @@ impl<'a> Envelope<'a> {
             return Err(KernelError::failed("invalid source uncertainty"));
         }
         self.source_uncertainty = limit;
+        self.theta_source.take();
         Ok(self)
     }
 

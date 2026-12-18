@@ -1,0 +1,171 @@
+use super::*;
+
+impl Envelope<'_> {
+    // A polyline distance depends on the sampling phase. Instead use
+    // the other trace's visits to solve the section through each station.
+    pub(super) fn retraced(&self, p: &[Seam], known: &[Seam]) -> bool {
+        if !matches!(known[0].kind, SeamKind::Crossing | SeamKind::Tangent)
+            || p[0].kind != known[0].kind
+        {
+            return false;
+        }
+        let tol = self.source_threshold();
+        let same = |x: Seam, y: Seam| {
+            norm(sub(x.point, y.point)) <= tol
+                && [0, 1].into_iter().any(|i| {
+                    (0..2).all(|k| {
+                        let (a, b) = (x.sides[k], y.sides[k ^ i]);
+                        a.generator == b.generator
+                            && (a.args[2] - b.args[2]).abs() < 1e-6 * (self.span[1] - self.span[0])
+                    })
+                })
+        };
+        let mut pair = p[0].sides.map(|h| h.generator);
+        let other = known[0].sides.map(|h| h.generator);
+        if pair != other {
+            pair.reverse();
+            if pair != other {
+                return false;
+            }
+        }
+        p.iter().all(|&s| {
+            known.windows(2).any(|w| {
+                if same(s, w[0]) || same(s, w[1]) {
+                    return true;
+                }
+                let project = |q: Seam| dot(sub(q.point, s.point), s.tangent);
+                if project(w[0]) * project(w[1]) > 0. {
+                    return false;
+                }
+                w.iter().any(|q| {
+                    let [a, b] = q.sides;
+                    if q.kind == SeamKind::Tangent {
+                        let (e, f) = if matches!(a.generator, Generator::Edge(_)) {
+                            (a, b)
+                        } else {
+                            (b, a)
+                        };
+                        let (Generator::Edge(i), Generator::Face(j)) = (e.generator, f.generator)
+                        else {
+                            return false;
+                        };
+                        return self
+                            .restrict_contact(i, e.args[0], e.args[2], j, None, s.point)
+                            .ok()
+                            .flatten()
+                            .is_some_and(|v| same(s, v));
+                    }
+                    let axis = scale(
+                        s.tangent,
+                        dot(cross(a.normal, b.normal), s.tangent).signum(),
+                    );
+                    self.untrimmed_crossing(q.sides, s.point, axis)
+                        .is_some_and(|v| same(s, v))
+                })
+            })
+        })
+    }
+    // An isolated discovery track can sit just below another surface.
+    // Require the origin strictly inside a section interval at every
+    // station, with a distinct occluding generator on the outward side.
+    fn buried(&self, p: &[Seam]) -> bool {
+        p.iter().all(|s| {
+            let [a, b] = s.sides;
+            let Some(d) = normalised(add(a.normal, b.normal)) else {
+                return false;
+            };
+            let eps = self.tol * 4.;
+            self.section(s.point, d).is_ok_and(|hits| {
+                hits.chunks_exact(2).any(|w| {
+                    w[0].distance < -eps
+                        && w[1].distance > eps
+                        && w[1].generator != a.generator
+                        && w[1].generator != b.generator
+                })
+            })
+        })
+    }
+    /// Retry unresolved local trim events. Reach bounds prediction,
+    /// never geometric acceptance. The result may still have open ends.
+    pub fn complete(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        mut net: Network,
+        reach: f64,
+    ) -> Result<Network, KernelError> {
+        net.check_tracing(paths)?;
+        for r in [reach, 3. * reach, 17. * reach] {
+            net = self.bridge_short_trims(paths, net, r)?;
+        }
+        self.nearby_vertex(paths, &mut net, reach);
+        // Source links may be walked from either sector. Put the
+        // moving edge in slot zero, as required by contact_crossing.
+        let reverse: Vec<_> = paths
+            .iter()
+            .map(|p| {
+                p[0].kind == SeamKind::Tangent
+                    && matches!(p[0].sides[1].generator, Generator::Edge(_))
+            })
+            .collect();
+        if reverse.iter().any(|q| *q) {
+            for (i, p) in paths.iter_mut().enumerate() {
+                if reverse[i] {
+                    for s in p {
+                        s.sides.swap(0, 1);
+                    }
+                }
+            }
+            for (_, fan) in &mut net.vertices {
+                for u in fan {
+                    if reverse[u.arc] {
+                        u.side = 1 - u.side;
+                    }
+                }
+            }
+            net = Network::assemble(paths, net.vertices)?;
+        }
+        net = self.split_contacts(paths, net)?;
+        net = self.refit_plane(paths, net, reach);
+        self.close_rims(paths, &mut net, reach);
+        let mut remove = Vec::new();
+        for (id, p) in paths.iter().enumerate() {
+            if net.ends[id] != [None, None] || p[0].kind != SeamKind::Crossing {
+                continue;
+            }
+            if paths
+                .iter()
+                .enumerate()
+                .any(|(k, q)| net.ends[k].iter().all(Option::is_some) && self.retraced(p, q))
+                || self.buried(p)
+            {
+                remove.push(id);
+            }
+        }
+        if remove.is_empty() {
+            return Ok(net);
+        }
+        let mut vertices = net.vertices;
+        for (_, fan) in &mut vertices {
+            for u in fan {
+                u.arc -= remove.partition_point(|&i| i < u.arc);
+            }
+        }
+        for &i in remove.iter().rev() {
+            paths.remove(i);
+        }
+        Network::assemble(paths, vertices)
+    }
+}
+
+impl Network {
+    pub(super) fn check_tracing(&self, paths: &[Vec<Seam>]) -> Result<(), KernelError> {
+        if self
+            .vertices
+            .iter()
+            .any(|(_, fan)| fan.is_empty() || fan.iter().any(|u| u.side > 1))
+        {
+            return Err(KernelError::failed("invalid trim star"));
+        }
+        self.clipped(paths).map(|_| ())
+    }
+}

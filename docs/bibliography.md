@@ -135,6 +135,11 @@ compared but not implemented stay with the design notes that made them (the last
   sweeps*, arXiv:1404.0119, 2014; and *Incorporating sharp features in the general solid sweep
   framework*, Computer Graphics Forum 35(5), 2016 (arXiv:1405.7457).  The contact set read face
   by face; a sharp edge's fan (docs/spiral-bevel-roadmap.md).
+- Adsul, Machchhar & Sohoni, *Local and Global Analysis of Parametric Solid Sweeps*,
+  [arXiv:1305.7351](https://arxiv.org/abs/1305.7351). The inverse-distance invariant
+  and its [orientation check](../rust/cad-kernel/lean/ContactTheta.md).
+- Ju et al., *Lifted Surfacing of Generalized Sweep Volumes*, ACM TOG 44(6), 2025,
+  [Theorem 4.1](https://doi.org/10.1145/3763360). Winding and occupancy intervals.
 - Machchhar, Plakhotnik & Elber, *Precise algebraic-based swept volumes for arbitrary free-form
   shaped tools towards multi-axis CNC machining verification*, CAD 90, 2017.
 - Sellán, Aigerman & Jacobson, *Swept volumes via spacetime numerical continuation*, ACM TOG

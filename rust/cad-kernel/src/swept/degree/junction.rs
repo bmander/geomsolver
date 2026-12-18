@@ -205,7 +205,7 @@ impl Envelope<'_> {
     // inverse images then coalesce along (-alpha, -beta, 1).
     // Differentiating contact in this null direction gives -K.
     // K itself is analytical. Only its Newton row uses differences.
-    fn fold_factor(&self, j: usize, q: V) -> Option<(f64, V)> {
+    pub(super) fn fold_factor(&self, j: usize, q: V) -> Option<(f64, V)> {
         let (_, a, b, w, d) = self.contact(j, q, self.path.at(q[2]).ok()?)?;
         let n = cross(a, b);
         let da = dot(cross(w, b), n);
@@ -742,7 +742,7 @@ impl Envelope<'_> {
     /// equations. Require both pivots and both approaching branches.
     pub fn pinch(&self, s: Seam, reach: f64) -> Option<Junction> {
         if let Face(i) = s.sides[0].generator {
-            return self.face_pinch(s, i, reach);
+            return self.face_pinch(s, i, reach, false);
         }
         let [a, b] = s.sides;
         let Edge(i) = a.generator else { return None };
@@ -809,12 +809,120 @@ impl Envelope<'_> {
 }
 
 impl Envelope<'_> {
+    // A double contact can shrink onto a C1 knot from opposite
+    // spans. The fold need only vanish on one side. Fix the knot
+    // coordinate and solve g = fold = 0 on that one-sided jet.
+    pub(super) fn knot_pinch(&self, i: usize, s: Seam, reach: f64) -> Option<Junction> {
+        let Surface::BSpline(_, net) = &self.tool.faces()[i].surface else {
+            return None;
+        };
+        let [a, b] = s.sides;
+        let mut bracket = None;
+        for (axis, (knots, degree)) in [(&net.uknots, net.du), (&net.vknots, net.dv)]
+            .into_iter()
+            .enumerate()
+        {
+            let u = a.args[axis];
+            let v = b.args[axis];
+            let start = knots.partition_point(|&k| k <= u.min(v));
+            let end = knots.partition_point(|&k| k < u.max(v));
+            if start < end {
+                if bracket.is_some() || end - start + 1 != degree || knots[start] != knots[end - 1]
+                {
+                    return None;
+                }
+                bracket = Some((axis, knots[start]));
+            }
+        }
+        let (axis, knot) = bracket?;
+        let span = self.span[1] - self.span[0];
+        let tol = crate::geom::tolerance(self.size);
+        let solve = |h: Hit| -> Option<Junction> {
+            let mut q = h.args;
+            q[axis] = if q[axis] < knot {
+                knot.next_down()
+            } else {
+                knot.next_up()
+            };
+            let free = 1 - axis;
+            for _ in 0..12 {
+                if !(self.span[0]..=self.span[1]).contains(&q[2]) {
+                    return None;
+                }
+                let m = self.path.at(q[2]).ok()?;
+                let (_, du, dv, w, g) = self.contact(i, q, m)?;
+                let n = cross(du, dv);
+                let (fold, lengths) = self.fold_factor(i, q)?;
+                let diff = |k: usize| -> Option<f64> {
+                    let step = 1e-6 * self.size / lengths[k];
+                    let mut lo = q;
+                    let mut hi = q;
+                    lo[k] -= step;
+                    hi[k] += step;
+                    if k == 2 && (lo[k] < self.span[0] || hi[k] > self.span[1]) {
+                        return None;
+                    }
+                    Some((self.fold_factor(i, hi)?.0 - self.fold_factor(i, lo)?.0) / (2. * step))
+                };
+                let (x, t) = (diff(free)?, diff(2)?);
+                let det = g[free] * t - g[2] * x;
+                if !(det.abs() > 1e-9 * (g[free].abs() * t.abs() + g[2].abs() * x.abs())) {
+                    return None;
+                }
+                let speed = dot(n, w);
+                let dx = (speed * t - fold * g[2]) / det;
+                let dt = (fold * g[free] - speed * x) / det;
+                if dx.abs() * lengths[free] + dt.abs() * lengths[2] < tol * 0.05
+                    && speed.abs() * span < tol * norm(n)
+                {
+                    q[axis] = knot;
+                    let (p, u, v, w, _) = self.contact(i, q, m)?;
+                    let point = m.point(p);
+                    let normal = normalised(cross(u, v))?;
+                    if dot(normal, w).abs() * span > tol
+                        || norm(sub(point, s.point)) > reach
+                        || !self.domains[i].contains(self.tool, i, [q[0], q[1]])
+                    {
+                        return None;
+                    }
+                    let normal = scale(
+                        m.vector(normal),
+                        if self.tool.faces()[i].reversed {
+                            -1.
+                        } else {
+                            1.
+                        },
+                    );
+                    if [a, b].iter().any(|side| dot(normal, side.normal) < 0.999) {
+                        return None;
+                    }
+                    return Some(Junction {
+                        sectors: vec![Hit {
+                            point,
+                            args: q,
+                            normal,
+                            ..h
+                        }],
+                        point,
+                        gap: 0.,
+                    });
+                }
+                q[free] -= dx;
+                q[2] -= dt;
+            }
+            None
+        };
+        let mut opts = [a, b].into_iter().filter_map(solve);
+        let root = opts.next()?;
+        opts.next().is_none().then_some(root)
+    }
+
     // At the end of a regular double contact on a single smooth
     // sheet the two double roots in trajectory time merge. Solve
     // g = Dg = D²g = 0, where D transports an inverse visit at fixed
     // world position. Use the analytical contact and fold for the
     // first two rows. Check stability of the last row at two scales.
-    fn face_pinch(&self, s: Seam, i: usize, reach: f64) -> Option<Junction> {
+    pub(super) fn face_pinch(&self, s: Seam, i: usize, reach: f64, wide: bool) -> Option<Junction> {
         let [a, b] = s.sides;
         if s.kind != SeamKind::Crossing
             || a.generator != b.generator
@@ -922,14 +1030,20 @@ impl Envelope<'_> {
         // iterations at the roundoff floor. Retry with a longer budget,
         // including one larger stencil to reduce cancellation. Keep the
         // same residual, two-scale agreement and geometric checks.
-        let (x, p) = [4e-6, 2e-6, 1e-6]
-            .into_iter()
-            .find_map(|factor| check(factor, 14))
-            .or_else(|| {
-                [8e-6, 4e-6, 2e-6, 1e-6]
-                    .into_iter()
-                    .find_map(|factor| check(factor, 48))
-            })?;
+        let (x, p) = if wide {
+            [1e-4, 8e-5, 6e-5, 4e-5, 2e-5]
+                .into_iter()
+                .find_map(|factor| check(factor, 48))
+        } else {
+            [4e-6, 2e-6, 1e-6]
+                .into_iter()
+                .find_map(|factor| check(factor, 14))
+                .or_else(|| {
+                    [8e-6, 4e-6, 2e-6, 1e-6]
+                        .into_iter()
+                        .find_map(|factor| check(factor, 48))
+                })
+        }?;
         if !self.domains[i].contains(self.tool, i, [x[0], x[1]]) {
             return None;
         }

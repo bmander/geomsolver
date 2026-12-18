@@ -1,5 +1,7 @@
 # Swept helical bands
 
+[Analytical solid sweep program, evidence and milestones](SweepProgram.md)
+
 `Sweep.lean` uses Lean's standard library. From this directory, with
 the toolchain in `lean-toolchain`, run
 
@@ -1310,3 +1312,67 @@ The interval check is local to the stored quintics. The Newton solves
 away from the diagonal, matching the old traces, checking the spline
 between its interpolation points and deciding global visibility are
 numerical. There is no proof of exhaustive branch coverage.
+
+### Exchanging analytical trim components
+
+[TrimExchange.lean](TrimExchange.lean) checks the local rules used by
+`src/swept/degree/{union,closure,rim}.rs`. Run from this directory with
+`lean -DwarningAsError=true TrimExchange.lean`.
+
+Two independent tracings can miss different corners of the same sweep.
+Identify a shared vertex only when the complete cyclic order of its
+oriented ends agrees, including its generator labels and visits. Reversing
+the order swaps the two sides at each end. Away from these matching
+vertices, all the paths incident to one vertex move together. At a match,
+connect each path to the corresponding path of the other tracing. One
+decision per connected component then preserves both ends of each retained
+stretch. The pairing and successor lemmas apply to completed stretches.
+The improvement lemma counts the unresolved ends on incomplete ones.
+The implementation rebuilds the wire permutation and checks clipping
+again after exchange.
+
+For a moving rim meeting a cap, the independent visit can collapse into
+the cap time. Write the signed residual as the time separation multiplied
+by normal speed plus a remainder. If the two visits coincide in space,
+the normal speed is bounded by the remainder divided by separation. In
+the smooth limit it vanishes. The Rust search brackets this speed on the
+source coedge, solves it by bisection, and requires both analytically
+continued ends to agree with the two cap corners.
+
+The Lean arithmetic is conditional on the supplied bounds, using scaled
+integers. It does not certify floating-point section completeness, the
+smooth limit, root uniqueness, or the exported solid. The runtime tests
+use sampled visibility, source incidence, and native B-rep checks.
+
+### Ordering inverse visits near singularities
+
+[BranchOrder.lean](BranchOrder.lean) accompanies
+`src/swept/degree/order.rs`. Run `lean -DwarningAsError=true BranchOrder.lean`.
+
+A wire can be combinatorially closed and still pass through itself.
+At a smooth contact the edge tangent and material velocity are both
+in the tangent plane. The rank identity expresses their cross product
+as the oriented face normal times a scalar determinant. A reversal of
+that scalar across a continuous regular contact brackets a rank loss.
+
+For the local cross-cap model `(s,h) ↦ (s,h²,s h)`, two distinct visits
+to the same point have `s = 0` and opposite offsets from the singular
+time. The two residuals factor by the time difference. The Lean
+double-curve and error-bound lemmas explain both the reflected first
+prediction from the cap and why the diagonal solve becomes ill-conditioned.
+The edge solver checks the actual moving curve at both visits, then
+continues in decreasing time separation to an independently solved pinch.
+
+A moving edge and an incident moving face can also exchange order
+before the predicted fold. Use a fixed nonzero time difference as a
+fourth equation. Compare the edge time to the contact time at the same
+source parameter. A sign change gives a second contact away from the
+diagonal. Split there and follow both inverse images of the face to
+their common pinch, again with time separation as the parameter.
+
+The cross-cap equations are a local model. Lean proves the algebra
+over commutative rings and the conditional inequalities in scaled
+integers. Detecting the bracket, checking local chart regularity,
+continuing with floating-point Newton steps, and classifying global
+coverage remain numerical. A successful local solve still needs wire
+and solid validation.

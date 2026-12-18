@@ -462,14 +462,14 @@ pub trait Test<const N: usize> {
 pub(crate) struct Krawczyk;
 
 /// The box's middle and the reach of each unknown from it, enclosed.
-fn about<const N: usize>(bx: &[[f64;2];N]) -> ([f64;N],[Iv;N]) {
+pub(crate) fn about<const N: usize>(bx: &[[f64;2];N]) -> ([f64;N],[Iv;N]) {
     let m: [f64;N] = std::array::from_fn(|k| 0.5*(bx[k][0]+bx[k][1]));
     (m,std::array::from_fn(|k| Iv::new(bx[k][0],bx[k][1])-Iv::point(m[k])))
 }
 
 /// `K(X)` over the box `bx`, or `None` where the mean-value form proves the box holds no root;
 /// `Err(())` where the Jacobian's enclosure or its middle's inverse is wanting.
-fn krawczyk<const N: usize>(sys: &dyn System<N>,bx: &[[f64;2];N]) -> Result<Option<[Iv;N]>,()> {
+pub(crate) fn krawczyk<const N: usize>(sys: &dyn System<N>,bx: &[[f64;2];N]) -> Result<Option<[Iv;N]>,()> {
     let (m,r) = about(bx);
     let (range,j) = sys.over(bx);
     // off nought across the box, an equation at a time: its values over the box, or `Fᵢ(m) +
@@ -488,6 +488,13 @@ fn krawczyk<const N: usize>(sys: &dyn System<N>,bx: &[[f64;2];N]) -> Result<Opti
             if !s.has_zero() { return Ok(None) }
         }
     }
+    image(m,r,fm,j).map(|(_,k)| Some(k))
+}
+
+/// Keep Y as well as K when a family differs only in the constant
+/// right hand side. Changing F to F − b translates the image by Y b.
+pub(crate) fn image<const N: usize>(m: [f64;N],r: [Iv;N],fm: [Iv;N],j: [[Iv;N];N])
+    -> Result<([[f64;N];N],[Iv;N]),()> {
     if j.iter().flatten().any(|x| x.0.is_none()) || fm.iter().any(|x| x.0.is_none()) { return Err(()) }
     let middle: [[f64;N];N] = std::array::from_fn(|i| std::array::from_fn(|k| j[i][k].mid()));
     let y = inverse(middle).ok_or(())?;
@@ -500,7 +507,7 @@ fn krawczyk<const N: usize>(sys: &dyn System<N>,bx: &[[f64;2];N]) -> Result<Opti
         Iv::point(m[i])-step+bend
     });
     if k.iter().any(|x| x.0.is_none()) { return Err(()) }
-    Ok(Some(k))
+    Ok((y,k))
 }
 
 impl<const N: usize> Test<N> for Krawczyk {

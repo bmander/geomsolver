@@ -672,6 +672,13 @@ fn whole_turn(screw: &crate::trajectory::Screw,roll: [f64;2]) -> bool {
 /// a slide's shadow, the clip and the reach trim — is the plan's rules' (`recipe::plan`, #1068),
 /// each answered by its own function here (`arranged_cut`, `clipped_within`, `contacts_within`).
 fn build(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64) -> Result<Brep,Unbuilt> {
+    // Complete periodic components on a straight cubic translation.
+    // A missing graph, precision bound or native check declines the trial.
+    if bar.is_finite() && bar > 0. {
+        if let Some(solid) = super::degree::Envelope::axial_translation(tool,path,roll,tol)? {
+            return Ok(solid)
+        }
+    }
     // a path of pieces with a screw among them (#880 K1): each piece's sweep by the road that takes
     // it alone, united, and the union judged
     if let Some(united) = united(tool,path,roll,bar,tol) { return united }

@@ -6,6 +6,9 @@ interval. The primary result is a procedural solid. It supports line sections,
 membership away from the boundary, point and tangent evaluation on regular
 patches, and local continuation of several kinds of seams.
 
+See [Local burial and the limits of contact counting](ContactTheta.md) for
+the orientation convention, prior work and hypotheses of the local tests.
+
 ## Local geometry
 
 Write the carried point as X = R(t) S(u,v) + c(t), with body velocity
@@ -615,3 +618,6 @@ additional contact roots can find a poor interpolation but cannot
 establish a uniform error bound between samples. In particular the
 coefficient test in `SplineBudget.md` concerns compression *after*
 interpolation in the chosen chart.
+
+For an independent interval audit of individual line sections and the
+limits of the completeness claim, see [SectionIsolation.md](SectionIsolation.md).

@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Whole sweeps of complete spheres and rings can now use analytical caps,
+  cylindrical walls and shared circular edges automatically. This covers
+  strictly monotone axial cubic translations over the full unit interval
+  in coordinate-aligned frames, including some multi-component tools.
+  The kernel checks the native solid and tolerance before accepting it.
+  An inconclusive trial falls through to the existing solvers. A proved
+  point or circle pinch returns a nonmanifold error with a witness.
+
 - Sweep dispatch admits a thread hobbing a blank to the closed class by
   its structure: a tool whose faces are one screw's sheets between end
   planes square to its axis, under a turn or a screw about that axis

@@ -5,7 +5,7 @@
 //! remains a bound through a change of nearest face, edge or vertex.
 use super::{Burial,Charged,MOST_READS,Swept,Unsettled,V};
 use crate::geom::Surface;
-use crate::query::{Feature,Feet,Nearest};
+use crate::query::{Feature,Feet,Located,Nearest,Place};
 use crate::trajectory::Trajectory;
 use crate::util::interval::Interval;
 use crate::util::space::{add,distance,dot,scale,sub};
@@ -37,6 +37,35 @@ impl Depth {
         self.search(swept,x,samples,Goal::Cut(eps),Some(own))
     }
 
+    /// Query the whole inverse orbit against the original B-rep. The
+    /// supplied visit is a starting point, never a time window. An interior
+    /// sample disproves exposure, but a miss must exhaust the search.
+    pub(in crate::swept) fn cover(&mut self,source: &Located,path: &Trajectory,
+        [a,b]: [f64;2],x: V,eps: f64,visit: f64) -> Result<Option<Burial>,Unsettled> {
+        let domain = Interval::new(a,b).map_err(|_| Unsettled::Unbounded)?;
+        let (speed,acc) = match path.inverse_point_rates(x,domain) {
+            Ok([speed,acc]) => (speed,Some(acc)),
+            Err(_) => (path.inverse_point_speed_bound(x,domain)
+                .map_err(|_| Unsettled::Unbounded)?,None),
+        };
+        let size = source.b.size();
+        let tol = crate::geom::tolerance(size)*0.1;
+        let mut run = Run {tool:None,path,source:(source,1.),x,feet:&mut self.feet,
+            acc,speed,size,tol,goal:Goal::Cut(eps),own:None,best:None,
+            charged:Charged {x,owed:0},reads:0};
+        let hint = self.last.map(|d| d.at).filter(|&s| a<=s && s<=b)
+            .or_else(|| (a<=visit && visit<=b).then_some(visit));
+        let best = run.least(a,b,hint.or(Some(a)),16)?;
+        self.last = best;
+        if let Some(w) = best.filter(|w| w.depth < -eps) {
+            if source.solid_place(run.point(w.at)?) != Place::In {
+                return Err(Unsettled::Near {at:w.at})
+            }
+            return Ok(Some(w))
+        }
+        Ok(None)
+    }
+
     pub(super) fn search(&mut self,swept: &Swept,x: V,samples: usize,goal: Goal,own: Option<Own>)
         -> Result<Option<Burial>,Unsettled> {
         let [a,b] = [swept.roll[0].min(swept.roll[1]),swept.roll[0].max(swept.roll[1])];
@@ -57,7 +86,8 @@ impl Depth {
         let (speed,acc) = swept.rates(x,domain)?;
         let size = distance(swept.tool.bounds.0,swept.tool.bounds.1);
         let tol = crate::geom::tolerance(size)*0.1;
-        let mut run = Run {swept,x,feet:&mut self.feet,acc,speed,size,tol,goal,own,best:None,
+        let mut run = Run {tool:Some(swept.tool),path:swept.path,
+            source:(&swept.tool.held.0,swept.tool.held.1),x,feet:&mut self.feet,acc,speed,size,tol,goal,own,best:None,
             charged:Charged {x,owed:0},reads:0};
         let hint = self.last.map(|d| d.at).filter(|&s| a <= s && s <= b);
         let found = run.least(a,b,hint,samples)?;
@@ -67,19 +97,22 @@ impl Depth {
 }
 
 struct Run<'a> {
-    swept: &'a Swept<'a>, x: V, feet: &'a mut Feet, acc: Option<f64>,speed: f64,
+    // The exact source is sufficient for the interval search. The meshed
+    // tool, when present, only supplies optional accelerators.
+    tool: Option<&'a super::Solid>, path: &'a Trajectory, source: (&'a Located<'a>,f64),
+    x: V, feet: &'a mut Feet, acc: Option<f64>,speed: f64,
     size: f64,tol: f64,goal: Goal,own: Option<Own<'a>>,
     best: Option<Burial>,charged: Charged,reads: usize,
 }
 
 impl Run<'_> {
     fn point(&self,s: f64) -> Result<V,Unsettled> {
-        Ok(self.swept.path.pose(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().point(self.x))
+        Ok(self.path.pose(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().point(self.x))
     }
 
     fn exact(&mut self,q: V,reach: f64) -> Result<Nearest,Unsettled> {
-        let (located,k) = &self.swept.tool.held;
-        let p = scale(q,*k);
+        let (located,k) = self.source;
+        let p = scale(q,k);
         let n = located.nearest_warm(p,reach*k,self.feet)
             .or_else(|| located.nearest_warm(p,f64::INFINITY,self.feet));
         if let Some(n) = n { return Ok(Nearest {signed:n.signed/k,..n}) }
@@ -113,8 +146,8 @@ impl Run<'_> {
     // A pure turn tangent to every bounding surface leaves the entire
     // intersection invariant. This includes the caps of an axial drum.
     fn slides(&self) -> bool {
-        let Some(s) = self.swept.path.screw().filter(|s| s.is_turn()) else { return false };
-        let Some((faces,k)) = &self.swept.tool.exact else { return false };
+        let Some(s) = self.path.screw().filter(|s| s.is_turn()) else { return false };
+        let Some((faces,k)) = self.tool.and_then(|tool| tool.exact.as_ref()) else { return false };
         faces.iter().all(|(f,_)| {
             let frame = f.frame();
             let parallel = crate::util::space::cross(s.axis,frame.z) == [0.;3];
@@ -125,6 +158,34 @@ impl Run<'_> {
                 _ => parallel && centred,
             }
         })
+    }
+
+    // At a concave corner one ball cannot support both walls. Instead
+    // exclude every face from the orbit segment, using independent
+    // unsigned distances. Continuity then preserves the exterior sign
+    // of a known clear endpoint. A missing foot proves nothing.
+    fn disjoint(&mut self,l: Read,r: Read,sag: f64) -> bool {
+        let source = self.source.0;
+        let margin = sag+source.tol.length();
+        let (a,b) = if l.b.depth >= r.b.depth { (l,r) } else { (r,l) };
+        if a.b.depth <= margin || b.b.depth <= margin { return false }
+        let width = distance(a.q,b.q);
+        if width > self.size*0.002 { return false }
+        let radius = self.size*0.002;
+        for i in 0..source.b.faces().len() {
+            let (lo,hi) = source.face_box(i);
+            if (0..3).any(|j| a.q[j].min(b.q[j]) > hi[j]+margin
+                            || a.q[j].max(b.q[j]) < lo[j]-margin) { continue }
+            let Some((d,q)) = source.face_foot(i,a.q,self.feet) else { return false };
+            if d > width+margin { continue }
+            if d <= margin { return false }
+            let c = add(a.q,scale(sub(a.q,q),radius/d));
+            let need = radius.max(distance(c,b.q))+margin;
+            if need >= radius+d { return false }
+            let Some((gap,_)) = source.face_foot(i,c,self.feet) else { return false };
+            if gap <= need { return false }
+        }
+        true
     }
 
     /// Over [l,r] the trajectory departs from its chord by at most
@@ -138,7 +199,8 @@ impl Run<'_> {
         let sag = 0.5*acc*h*h;
         if d-0.5*distance(l.q,r.q)-sag >= target { return Ok(true) }
         if d-sag < target { return Ok(false) }
-        if let Some((faces,k)) = &self.swept.tool.exact {
+        if self.tool.is_none() && self.disjoint(l,r,sag) { return Ok(true) }
+        if let Some((faces,k)) = self.tool.and_then(|tool| tool.exact.as_ref()) {
             // Convex implicit faces admit an infinite-radius support.
             for (f,sign) in faces {
                 if !matches!(f,Surface::Plane(_)) && (*sign < 0. || matches!(f,Surface::Torus(..))) { continue }
@@ -149,7 +211,7 @@ impl Run<'_> {
         }
         let near = if l.b.depth <= r.b.depth { l } else { r };
         let n = near.b.nearest;
-        let (located,k) = &self.swept.tool.held;
+        let (located,k) = self.source;
         let normal = match n.feature {
             Feature::Face {face,uv} => {
                 let f = &located.b.faces()[face];
@@ -172,7 +234,7 @@ impl Run<'_> {
     /// the threshold, fall back to the general distance search.
     fn band(&mut self,band: &super::band::Band,acc: f64,eps: f64,a: f64,b: f64,hint: Option<f64>)
         -> Result<bool,Unsettled> {
-        let k = self.swept.tool.held.1;
+        let k = self.source.1;
         let mut best = (f64::INFINITY,a);
         let mut stack = vec![(a,b)];
         // A minimum at a roll end must name the posed face exactly.
@@ -186,7 +248,7 @@ impl Run<'_> {
             if cells > MOST_READS { return Ok(false) }
             if !self.charged.read() { return Err(Unsettled::Stopped) }
             let s = (l+r)*0.5;
-            let m = self.swept.path.at(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse();
+            let m = self.path.at(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse();
             let (v,lower) = band.bound(scale(m.point(self.x),k),scale(m.velocity(self.x),k),acc*k,(r-l)*0.5);
             if v/k < best.0 { best = (v/k,s) }
             // Until a witness is proposed, every stretch must be proved
@@ -206,7 +268,7 @@ impl Run<'_> {
     fn least(&mut self,a: f64,b: f64,hint: Option<f64>,samples: usize) -> Result<Option<Burial>,Unsettled> {
         let q = self.point(a)?;
         if a == b || self.speed == 0. || self.slides() { return Ok(Some(self.read(a,q,f64::INFINITY)?.b)) }
-        if let (Some(band),Some(acc),Goal::Cut(eps) | Goal::Buried(eps)) = (&self.swept.tool.band,self.acc,self.goal) {
+        if let (Some(band),Some(acc),Goal::Cut(eps) | Goal::Buried(eps)) = (self.tool.and_then(|t| t.band.as_ref()),self.acc,self.goal) {
             if self.band(band,acc,eps,a,b,hint)? { return Ok(self.best) }
         }
         let mut initial = Vec::with_capacity(4);
@@ -214,11 +276,11 @@ impl Run<'_> {
         if let Some(t) = hint {
             initial.push(self.read(t,self.point(t)?,self.size)?);
             if self.answered() { return Ok(self.best) }
-        } else {
+        } else if let Some(tool) = self.tool {
             let m = (a+b)*0.5;
             let p = self.point(m)?;
-            let (d,inside) = self.swept.tool.signed_near(p);
-            let sag = self.swept.tool.sag;
+            let (d,inside) = tool.signed_near(p);
+            let sag = tool.sag;
             if !inside && d-sag > self.speed*(b-a)*0.5 { return Ok(None) }
             initial.push(self.read(m,p,d+2.*sag)?);
             if self.answered() { return Ok(self.best) }
@@ -246,9 +308,9 @@ impl Run<'_> {
             let p = self.point(s)?;
             let reach = (l.b.depth.abs()+distance(p,l.q)).min(r.b.depth.abs()+distance(p,r.q))+self.tol;
             if target <= 0. {
-                if let (Some(band),Some(acc)) = (&self.swept.tool.band,self.acc) {
-                    let k = self.swept.tool.held.1;
-                    let v = self.swept.path.at(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().velocity(self.x);
+                if let (Some(band),Some(acc)) = (self.tool.and_then(|t| t.band.as_ref()),self.acc) {
+                    let k = self.source.1;
+                    let v = self.path.at(s).map_err(|e| Unsettled::Unread(e.msg))?.inverse().velocity(self.x);
                     if band.bound(scale(p,k),scale(v,k),acc*k,(r.s-l.s)*0.5).1/k >= target { continue }
                 }
             }
@@ -258,5 +320,72 @@ impl Run<'_> {
             stack.push((mid,r));
         }
         Ok(self.best)
+    }
+}
+
+#[cfg(test)]
+mod orbit_tests {
+    use super::*;
+    use crate::build;
+    use crate::query::Located;
+
+    #[test]
+    fn a_short_visit_outside_the_seed_bracket_hides_the_point() {
+        // The tiny component hits the point for only 1/30000 of the
+        // motion, between both the seed and the initial dyadic probes.
+        let ball = |x,y,r| build::sphere([x,y,0.],[0.,0.,1.],r).unwrap();
+        let path = Trajectory::bezier_tumble([0.;3],
+            [[0.;3],[2.,0.,0.],[4.,0.,0.],[6.,0.,0.]],[0.;3]).unwrap();
+        let tool = ball(0.,-1.,1.).joined(&ball(3.1234,0.,1e-4));
+        let source = Located::new(&tool,1e-9);
+        let mut depth = Depth::default();
+        let query = |d:&mut Depth,p,range| d.cover(&source,&path,range,p,1e-7,0.75).unwrap();
+        let p = [4.5,0.,0.];
+        let inside = query(&mut depth,p,[0.,1.]).unwrap();
+        assert!((6.*inside.at + 3.1234 - 4.5).abs() < 1e-4);
+        assert!(inside.depth < -1e-7);
+        // Neither the previous witness nor its source feature may
+        // stand in for the new point's distance.
+        assert!(query(&mut depth,[4.5,0.001,0.],[0.,1.]).is_none());
+        assert!(query(&mut depth,p,[0.5,1.]).is_none());
+    }
+
+    #[test]
+    fn cap_burial_and_tangent_contact_have_different_outcomes() {
+        let tool = build::sphere([0.;3],[0.,0.,1.],1.).unwrap();
+        let source = Located::new(&tool,1e-9);
+        let mut depth = Depth::default();
+        let path = Trajectory::bezier_tumble([0.;3],
+            [[0.;3],[2.,0.,0.],[4.,0.,0.],[6.,0.,0.]],[0.;3]).unwrap();
+        for x in [-1.,7.] {
+            let at = if x < 0. {0.} else {1.};
+            let p = [x+(3.-x)*1e-5,0.,0.];
+            let hit = depth.cover(&source,&path,[0.,1.],p,1e-7,0.5).unwrap().unwrap();
+            assert_eq!(hit.at,at);
+            assert!(depth.cover(&source,&path,[0.,1.],[x,0.,0.],1e-7,0.5).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn separate_supports_clear_a_slit_but_detect_a_crossing() {
+        let ball = |y,r| build::sphere([0.,y,0.],[0.,0.,1.],r).unwrap();
+        let slit = ball(1.000001,1.).joined(&ball(-1.000001,1.));
+        let path = Trajectory::bezier_tumble([0.;3],
+            [[0.;3],[1.,0.,0.],[2.,0.,0.],[3.,0.,0.]],[0.;3]).unwrap();
+        let clear = |tool| {
+            let source = Located::new(tool,1e-10);
+            let mut run = Run {tool:None,path:&path,source:(&source,1.),x:[0.;3],
+                feet:&mut Feet::default(),acc:Some(0.),speed:3.,size:tool.size(),tol:1e-10,
+                goal:Goal::Cut(1e-7),own:None,best:None,charged:Charged{x:[0.;3],owed:0},reads:0};
+            let l = run.read(0.,[2e-5,0.,0.],1.).unwrap();
+            let r = run.read(4e-5/3.,[-2e-5,0.,0.],1.).unwrap();
+            run.disjoint(l,r,0.)
+        };
+        assert!(clear(&slit));
+        let obstructed = slit.joined(&ball(0.,5e-7));
+        assert!(!clear(&obstructed));
+        let source = Located::new(&obstructed,1e-10);
+        let mut d = Depth::default();
+        assert!(d.cover(&source,&path,[0.,4e-5/3.],[2e-5,0.,0.],1e-7,0.).unwrap().is_some());
     }
 }

@@ -318,6 +318,8 @@ impl Envelope<'_> {
         // A smooth source split and both nominal edge contacts can
         // solve the same incidence equations. The swept common edge
         // has no exposed chart if both normal speeds have one sign.
+        // The first step can still lie in the uncertainty band at a
+        // smooth split. Look for a regular departure at larger scales.
         if choices.len() > 1 {
             choices.retain(|(j, kinds)| {
                 kinds.iter().enumerate().all(|(i, k)| {
@@ -334,9 +336,11 @@ impl Envelope<'_> {
                         sides,
                         ..a
                     };
-                    [-1., 1.]
-                        .into_iter()
-                        .any(|s| self.advance(next, floor * 8. * s).ok().flatten().is_some())
+                    [-1., 1.].into_iter().any(|s| {
+                        [8., 32., 128., 512., 2048.]
+                            .iter()
+                            .any(|k| self.advance(next, floor * k * s).ok().flatten().is_some())
+                    })
                 })
             });
         }
@@ -512,6 +516,106 @@ impl Envelope<'_> {
         Some((trial, joined))
     }
 
+    // A return tree can finish without consuming all of the original
+    // tips. Close a remaining moving-vertex fan only when there is one
+    // cyclic match and every extension solves its own source equation.
+    pub(super) fn nearby_vertex(&self, paths: &mut [Vec<Seam>], net: &mut Network, reach: f64) {
+        let loose = (0..paths.len() * 2)
+            .filter(|&i| net.ends[i / 2][i % 2].is_none())
+            .collect::<Vec<_>>();
+        for &e in &loose {
+            if net.ends[e / 2][e % 2].is_some() {
+                continue;
+            }
+            let u = EndUse::at(e, 0);
+            let a = end_seam(paths, u);
+            if !matches!(a.kind, Tangent | Smooth | Boundary) {
+                continue;
+            }
+            let mut stack = vec![vec![u]];
+            let mut choices = vec![];
+            let mut budget = 128;
+            while let Some(chain) = stack.pop() {
+                if budget == 0 {
+                    break;
+                }
+                budget -= 1;
+                let last = end_seam(paths, *chain.last().unwrap()).sides[1];
+                if chain.len() >= 2 && a.sides[0].generator == last.generator {
+                    if chain.len() < 3
+                        || chain
+                            .iter()
+                            .filter(|u| paths[u.arc][0].kind == Boundary)
+                            .count()
+                            != 1
+                    {
+                        continue;
+                    }
+                    let links = chain
+                        .iter()
+                        .map(|&u| {
+                            (
+                                u.end(),
+                                Link {
+                                    from: Origin::Existing(u),
+                                    side: u.side,
+                                    seam: end_seam(paths, u),
+                                },
+                            )
+                        })
+                        .collect::<Vec<_>>();
+
+                    let result = self.vertex_links(&links, reach);
+
+                    if let Some((j, arcs)) = result {
+                        choices.push((chain, j, arcs));
+                    }
+                    continue;
+                }
+                if chain.len() >= 6 {
+                    continue;
+                }
+                for &k in &loose {
+                    if !matches!(paths[k / 2][0].kind, Tangent | Smooth | Boundary)
+                        || k <= e
+                        || net.ends[k / 2][k % 2].is_some()
+                        || chain.iter().any(|u| u.end() == k)
+                    {
+                        continue;
+                    }
+                    for side in [0, 1] {
+                        let v = EndUse::at(k, side);
+                        let s = end_seam(paths, v);
+                        if s.sides[0].generator != last.generator
+                            || norm(sub(s.point, a.point)) > self.size * 0.04
+                        {
+                            continue;
+                        }
+                        let mut next = chain.clone();
+                        next.push(v);
+                        stack.push(next);
+                    }
+                }
+            }
+            if choices.len() != 1 || budget == 0 {
+                continue;
+            }
+            let (fan, j, arcs) = choices.pop().unwrap();
+            let mut vertices = net.vertices.clone();
+            vertices.push((j, fan.clone()));
+            if let Ok(next) = Network::assemble(paths, vertices) {
+                for (u, arc) in fan.into_iter().zip(arcs) {
+                    let p = &mut paths[u.arc];
+                    if u.last {
+                        p.extend(arc)
+                    } else {
+                        p.splice(..0, arc.into_iter().rev());
+                    }
+                }
+                *net = next;
+            }
+        }
+    }
     fn vertex_links(
         &self,
         chain: &[(usize, Link)],
@@ -658,7 +762,9 @@ impl Envelope<'_> {
             }
             q.tangent = scale(q.tangent, dot(dir, q.tangent).signum());
             if q.kind != Smooth && !self.exposed_split(q) {
-                return None;
+                if q.kind != Tangent || !self.tangent_limit(q) {
+                    return None;
+                }
             }
             arc.push(q);
         }
@@ -668,6 +774,53 @@ impl Envelope<'_> {
             ..end
         });
         Some(arc)
+    }
+
+    // Test the same material contact from both directions along the
+    // seam. Very near a rank loss the transverse probes can both miss
+    // the edge side. Require exposed contacts on both sides along the
+    // curve and an exterior witness on the face side at the station.
+    fn tangent_limit(&self, s: Seam) -> bool {
+        let [a, b] = s.sides;
+        let (e, f) = if matches!(a.generator, Edge(_)) {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        let (Edge(i), Face(j)) = (e.generator, f.generator) else {
+            return false;
+        };
+        let Some(d) = normalised(add(e.normal, f.normal)) else {
+            return false;
+        };
+        let Some(w) = normalised(cross(s.tangent, d)) else {
+            return false;
+        };
+        if ![-1., 1.].iter().any(|sign| {
+            [1e-6, 1e-7, 1e-8].into_iter().any(|k| {
+                let r = self.size * k;
+                self.exterior_visit(add(s.point, scale(w, r * sign)), d, s.tangent, f, r)
+                    .unwrap_or(false)
+            })
+        }) {
+            return false;
+        }
+        [-1., 1.].into_iter().all(|sign| {
+            [1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 2e-4, 3e-4, 4e-4, 5e-4]
+                .into_iter()
+                .any(|k| {
+                    let r = self.size * k;
+                    let p = add(s.point, scale(s.tangent, sign * r));
+                    self.restrict_contact(i, e.args[0], e.args[2], j, None, p)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|q| {
+                            norm(sub(q.point, p)) < 0.03 * r
+                                && dot(s.tangent, q.tangent).abs() > 0.999
+                                && self.exposed_split(q)
+                        })
+                })
+        })
     }
 
     fn exposed_split(&self, s: Seam) -> bool {

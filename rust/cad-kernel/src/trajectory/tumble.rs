@@ -2,7 +2,7 @@
 //! Keep the product of rotations. A spline through sampled poses changes
 //! both the instantaneous contact and its folds.
 use super::{Interval as I,IntervalError as Error,Motion,Path,Stretch,Trajectory,V3};
-use crate::util::interval::Iv;
+use crate::util::interval::{Iv, Jet};
 use crate::KernelError;
 use std::sync::Arc;
 
@@ -119,7 +119,32 @@ impl Tumble {
     }
 }
 
+/// Interval jets of x ↦ turn(t) (x − origin) + center(t).
+/// Derivatives are with respect to the original time parameter.
+#[derive(Clone, Copy, Debug)]
+pub struct MotionJet {
+    pub origin: V3,
+    pub center: [Jet<Iv>; 3],
+    pub turn: [[Jet<Iv>; 3]; 3],
+}
+
 impl Path for Tumble {
+    fn translation_cubic(&self) -> Option<(V3,[V3;4])> {
+        (self.rates == [0.;3]).then_some((self.pivot,self.controls))
+    }
+    fn motion_jet(&self, domain: I) -> Option<MotionJet> {
+        let [p, v, a, _] = self.hulls(domain.bounds()).ok()?;
+        let center = std::array::from_fn(|i| Jet {
+            v: Iv(Some(p[i])), d: Iv(Some(v[i])), dd: Iv(Some(a[i])),
+        });
+        let t = Jet::at(Iv(Some(domain)));
+        let [(sx,cx),(sy,cy),(sz,cz)] = self.rates.map(|w| t.times(w).sin_cos());
+        let turn = [[cz*cy,cz*sy*sx-sz*cx,cz*sy*cx+sz*sx],
+                    [sz*cy,sz*sy*sx+cz*cx,sz*sy*cx-cz*sx],
+                    [-sy,cy*sx,cy*cx]];
+        Some(MotionJet { origin: self.pivot, center, turn })
+    }
+
     fn at(&self, t: f64) -> Result<Motion, KernelError> {
         let s = 1. - t;
         let combine = |w: [f64; 4]| -> V3 {
