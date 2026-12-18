@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.40.0] - 2026-12-18
+
 - A solid swept under a compound tumble (a pivot carried along a cubic
   Bézier while the body turns at constant rates about three axes,
   `Trajectory::bezier_tumble`) is traced and trimmed analytically: its
