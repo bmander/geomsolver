@@ -1696,9 +1696,13 @@ pub fn constraint_from_json(sk: &Sketch, v: &Json) -> Result<Constraint, String>
         });
     }
     // a hidden unknown nobody supplied starts where the geometry puts it
-    crate::constraints::seed_omitted(sk, kind, &mut args, |i| crate::io::omitted(raw.get(i)))?;
+    let said = |i: usize| !crate::io::omitted(raw.get(i));
+    crate::constraints::seed_omitted(sk, kind, &mut args, |i| !said(i))?;
+    // what it means where its operands are drawn — the relation in space across planes — read
+    // as a statement is (`program::as_drawn`)
+    let (kind, args) = crate::program::as_drawn(sk, kind, args, said)?;
     // the tangencies read their branch off the sketch when none was supplied
-    let omitted = raw.get(2).map(|x| matches!(x, Json::Null)).unwrap_or(true);
+    let omitted = !said(2);
     if omitted && kind == CKind::TangentLineCircle {
         return Ok(Constraint::tangent_line_circle(sk, args[0].ent(), args[1].ent(), None));
     }

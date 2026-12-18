@@ -294,6 +294,13 @@ fn all_constraints(seed: u32) -> Sketch {
         // and at a point of a circle drawn in a stated view
         Constraint::new(CKind::TangentCircleAt3, vec![e(ka), e(me1), e(EntRef::point(kas))]),
         Constraint::new(CKind::TangentCircleAt3, vec![e(EntRef::circle(kb)), e(me2), e(qe)]),
+        // and touching one at no point named, its ends anywhere: in the round's plane, a radius
+        // off its centre, either side
+        Constraint::new(CKind::TangentLineCircle3, vec![e(me1), e(ka), Arg::Str("left".into())]),
+        Constraint::new(
+            CKind::TangentLineCircle3,
+            vec![e(me2), e(EntRef::circle(kb)), Arg::Str("right".into())],
+        ),
         Constraint::point_on_spline(&sk, pe, spe),
         Constraint::point_on_spline(&sk, qe, spe),
         Constraint::spline_tangent_line(&sk, spe, le1),

@@ -11,12 +11,10 @@ use super::*;
 /// comment, and a drawing tool should not write past it.
 pub(super) fn append_at(prog: &Program) -> (Span, String) {
     let root = prog.root();
-    // past the statement, or past the `in` block it was hoisted out of: an appended statement
-    // writes its own membership, which inside the block would be said twice
+    // past the statement, or past the `in` block it was hoisted out of: what goes back into a
+    // block is `appending`'s to say
     let after = |st: &syntax::Stmt| {
-        let hi = prog.in_blocks.iter()
-            .find(|b| b.header.lo <= st.span.lo && st.span.hi <= b.close.hi)
-            .map_or(st.span.hi, |b| b.close.hi) as usize;
+        let hi = block_of(prog, st).map_or(st.span.hi, |b| b.close.hi) as usize;
         (Span::new(hi, hi), "\n".to_string())
     };
     if let Some(preview) = prog.preview {
@@ -76,13 +74,123 @@ fn appended(prog: &Program, stmts: &[StmtKind]) -> Result<(String, Span), String
 }
 
 /// The splice appending statements, a line each, where `append_at` says.
+///
+/// **What is drawn in a plane is written in its block** (§6.7): a run of declarations in one
+/// plane is `in P { … }`, each without the clause the block says once, and the relations among
+/// them inside it; a run starting in the plane of the `in` block the document ends with goes on
+/// in that block, so drawing on a plane keeps one block of it.  A statement in no plane, or in
+/// another, closes the block.
 pub(super) fn appending(prog: &Program, stmts: &[StmtKind]) -> Result<Splice, String> {
-    let (at, mut with) = append_at(prog);
-    for (i, k) in stmts.iter().enumerate() {
-        if i > 0 { with.push('\n'); }
-        syntax::write_stmt_to(&mut with, k).map_err(|e| e.to_string())?;
+    let (mut at, mut lead) = append_at(prog);
+    let mut lines: Vec<String> = Vec::new();
+    // the plane of the block open, and how its body is indented: two in a block written here,
+    // as it is in one the document wrote
+    let mut open: Option<syntax::Ref> = None;
+    let mut indent = "  ".to_string();
+    let same = |a: &syntax::Ref, b: &syntax::Ref| syntax::ref_text(a) == syntax::ref_text(b);
+    // the document's last block goes on where the first statement is drawn in its plane: the
+    // lines replace its brace, and close it again
+    if let (Some((b, written)), Some(Home::In(p))) =
+        (trailing_block(prog, at), stmts.first().map(home))
+    {
+        if same(&b.plane, &p) {
+            at = b.close;
+            lead.clear();
+            open = Some(p);
+            indent = written;
+        }
     }
-    Ok(Splice { at, with })
+    for k in stmts {
+        match home(k) {
+            Home::In(p) if open.as_ref().is_some_and(|q| same(q, &p)) => {}
+            Home::In(p) => {
+                if open.take().is_some() { lines.push("}".into()); }
+                lines.push(format!("in {} {{", syntax::ref_text(&p)));
+                open = Some(p);
+                indent = "  ".into();
+            }
+            Home::Neutral => {}
+            Home::Out => {
+                if open.take().is_some() { lines.push("}".into()); }
+            }
+        }
+        let mut text = String::new();
+        match &open {
+            Some(plane) => {
+                syntax::write_stmt_to(&mut text, &in_its_block(k, plane))
+                    .map_err(|e| e.to_string())?;
+                lines.extend(text.lines().map(|l| format!("{indent}{l}")));
+            }
+            None => {
+                syntax::write_stmt_to(&mut text, k).map_err(|e| e.to_string())?;
+                lines.push(text);
+            }
+        }
+    }
+    if open.is_some() { lines.push("}".into()); }
+    Ok(Splice { at, with: lead + &lines.join("\n") })
+}
+
+/// Which plane an appended statement is drawn in, for its block (`appending`).
+enum Home {
+    /// Declared in one plane by its own clause.
+    In(syntax::Ref),
+    /// A relation: in the block that is open, if one is.
+    Neutral,
+    /// Anything else: in no block.
+    Out,
+}
+
+fn home(k: &StmtKind) -> Home {
+    let m = match k {
+        StmtKind::Decl(d) => &d.membership,
+        StmtKind::Instance(i) => &i.membership,
+        StmtKind::Relation(_) => return Home::Neutral,
+        _ => return Home::Out,
+    };
+    match m.written() {
+        Some(p) if m.also().is_empty() && m.rides().is_empty() => Home::In(p.clone()),
+        _ => Home::Out,
+    }
+}
+
+/// A statement as it is written inside the `in` block of `plane`: its own clause left to the
+/// block.
+fn in_its_block(k: &StmtKind, plane: &syntax::Ref) -> StmtKind {
+    let mut k = k.clone();
+    let from_block = || {
+        let mut m = syntax::Membership::default();
+        m.join(plane, syntax::Source::Block);
+        m
+    };
+    match &mut k {
+        StmtKind::Decl(d) if d.membership.written().is_some() => d.membership = from_block(),
+        StmtKind::Instance(i) if i.membership.written().is_some() => i.membership = from_block(),
+        _ => {}
+    }
+    k
+}
+
+/// The `in` block a statement was written in, if one was.
+fn block_of<'a>(prog: &'a Program, st: &syntax::Stmt) -> Option<&'a syntax::InBlock> {
+    prog.in_blocks.iter().find(|b| b.header.lo <= st.span.lo && st.span.hi <= b.close.hi)
+}
+
+/// The `in` block the document ends with, where appending goes at `at` past its brace — one at
+/// the top level that declares no frame, outside a preview — and how its last statement is
+/// indented.
+fn trailing_block(prog: &Program, at: Span) -> Option<(&syntax::InBlock, String)> {
+    if prog.preview.is_some() {
+        return None;
+    }
+    let last = prog.root().body.last()?;
+    let b = block_of(prog, last).filter(|b| !b.declares && b.close.hi == at.lo)?;
+    let text = prog.text();
+    let lo = last.span.lo as usize;
+    let lead = &text[line_start(text, lo)..lo];
+    // a statement sharing its line with the header (`in P { a := … }`) has no indent to copy
+    let indent = if lead.trim().is_empty() { lead.to_string() } else { "  ".to_string() };
+    Some((b, indent))
 }
 
 /// `use NAME`, so the document reaches a module it did not — the workspace adds `use std` when
@@ -155,7 +263,7 @@ pub(super) fn use_line(prog: &Program, line: &str) -> Splice {
                 .filter(|&lo| lo <= text.len())
                 .min();
             match first {
-                Some(lo) => text[..lo].rfind('\n').map_or(0, |k| k + 1),
+                Some(lo) => line_start(text, lo),
                 None => text.len(),
             }
         }

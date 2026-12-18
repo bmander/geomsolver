@@ -2311,7 +2311,7 @@ test('a plane is written through the edit API over two lines, and its origin ans
   p.plane = pl;
   const r = next.reconcile();
   assert.ok(!r.refused, r.refused ?? '');
-  assert.ok(/p0 := point hint\(\(3, 4\)\) in tilted/.test(r.text), r.text);
+  assert.ok(/\nin tilted \{\n  p0 := point hint\(\(3, 4\)\)\n\}/.test(r.text), r.text);
   next.dispose();
   d.dispose();
 });

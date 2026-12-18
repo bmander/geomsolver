@@ -6,6 +6,7 @@
  * what is there (`SketchView.onChoose`); this is only the list.  A right-click's menu is such a
  * list too (`onContextMenu`), of what can be done with the one thing it was on. */
 import type { SourceSpan } from '../core/program.js';
+import { Plane } from '../core/model.js';
 import type { Row } from '../core/outline.js';
 import { view } from './shell.js';
 import { hide, hideableRow, partToOpen, rowOf } from './hidden.js';
@@ -72,6 +73,7 @@ export function onContextMenu(hit: Hit | null, at: [number, number]): void {
     items.push({ cells: [['verb', 'Open'], ['name', part.label]], hit: whole,
                  take: () => { view.openPart(part); } });
   }
+  items.push(...holding(hit));
   if (view.opened !== null) {
     items.push({ cells: [['verb', 'Close part'], ['note', 'Esc']], hit: null,
                  take: () => { view.closePart(); } });
@@ -84,6 +86,28 @@ export function onContextMenu(hit: Hit | null, at: [number, number]): void {
   if (!items.length) return;
   const named = whole && hitName(view.doc, whole);
   openList(named ? `${named.kind} ${named.name}` : null, items, at);
+}
+
+/** **Constrain to plane** on a plane or a face of an object — every point drawn after held to it
+ *  (`SketchView.holdTo`) — and, while the drawing is held to one, the row that lets it go. */
+function holding(hit: Hit | null): Item[] {
+  const held = view.heldTo;
+  const plane = hit?.kind === 'entity' && hit.ent instanceof Plane && hit.ent.planar ? hit.ent : null;
+  const name = plane && view.doc.nameOf(plane);
+  const face = hit?.kind === 'solid' && hit.pick.face ? hit.pick : null;
+  const items: Item[] = [];
+  if (name && name !== held) {
+    items.push({ cells: [['verb', 'Constrain to plane'], ['name', name]], hit,
+                 take: () => view.holdTo(name) });
+  } else if (face) {
+    items.push({ cells: [['verb', 'Constrain to plane'], ['name', face.face]], hit,
+                 take: () => view.holdToFace(face) });
+  }
+  if (held) {
+    items.push({ cells: [['verb', 'Stop constraining to plane'], ['name', held]], hit: null,
+                 take: () => view.holdTo(null) });
+  }
+  return items;
 }
 
 /** A row's text, by the class each span is drawn in. */

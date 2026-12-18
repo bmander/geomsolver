@@ -12,7 +12,7 @@ use gcs_core::style::Classes;
 use gcs_core::model::{EntKind, EntRef};
 use gcs_core::program::elaborate;
 use gcs_core::solve::{solve, SolveOpts};
-use crate::common::{gestures::reconciled, parse, parsed::prog_of, STD_POINTS};
+use crate::common::{gestures::{reconciled, taken}, parse, parsed::prog_of, STD_POINTS};
 
 /// A little document with everything an edit could wreck: a comment at the top, a comment inside,
 /// blank lines, alignment, and a trailing note after the last statement.
@@ -278,6 +278,42 @@ fn a_rectangle_is_a_component_instance() {
     assert!(r.success, "{}", r.message);
     let d = gcs_core::diagnose::diagnose(&mut sk, gcs_core::diagnose::DiagnoseOptions::default());
     assert_eq!(d.dof, 6, "a loose point and two rectangles' corners (2 each)");
+}
+
+/// **What is drawn in a plane is written in its block**: a run of declarations in one plane is
+/// `in P { … }`, each without its clause and the relations among them inside; what is drawn next
+/// in the plane the document ends with goes on in that block, as it is indented; and what is
+/// drawn in no plane closes it.
+#[test]
+fn what_is_drawn_in_a_plane_is_written_in_its_block() {
+    let mut e = elaborate(&prog_of("use std\n"));
+    let top = e.map.ent_named("std.top").unwrap().i();
+    let a = e.sketch.point(10.0, 5.0, false, "");
+    let b = e.sketch.point(30.0, 5.0, false, "");
+    for p in [a, b] { e.sketch.set_plane(p, Some(top)); }
+    e.sketch.line(a, b);
+    let text = taken(reconciled(&mut e));
+    assert!(text.trim_end().ends_with("in std.top {\n  p0 := point hint((10, 5))\n  \
+                                       p1 := point hint((30, 5))\n  l0 := line(p0, p1)\n}"),
+            "{text}");
+    // drawn on in the plane: the same block, a relation among them inside it
+    let c = e.sketch.point(30.0, 25.0, false, "");
+    e.sketch.set_plane(c, Some(top));
+    e.sketch.line(b, c);
+    let text = taken(reconciled(&mut e));
+    assert_eq!(text.matches("in std.top {").count(), 1, "{text}");
+    assert!(text.trim_end()
+                .ends_with("  l0 := line(p0, p1)\n  p2 := point hint((30, 25))\n  l1 := line(p1, p2)\n}"),
+            "{text}");
+    // a point in space closes it, and stands after it
+    e.sketch.point3([1.0, 2.0, 3.0], false, "");
+    let text = taken(reconciled(&mut e));
+    assert!(text.trim_end().ends_with("}\np3 := point hint((1, 2, 3))"), "{text}");
+    let back = elaborate(&prog_of(&text));
+    assert!(back.ok(), "{:?}", back.errors().map(|d| d.message.clone()).collect::<Vec<_>>());
+    let p = |n: &str| back.map.ent_named(n).unwrap().i();
+    assert!(["p0", "p1", "p2"].iter().all(|n| back.sketch.plane_of(p(n)) == Some(top)));
+    assert_eq!(back.sketch.plane_of(p("p3")), None);
 }
 
 /// A minted name never collides with one already written, whatever it is.
@@ -1048,7 +1084,9 @@ fn appending_to_a_document_that_uses_a_module_keeps_the_module_in_the_map() {
         assert!(out.refused.is_none(), "{:?}", out.refused);
     }
     let text = e.program.text().to_string();
-    assert_eq!(text.matches(" in std.side").count(), 3, "{text}");
+    // the three in one block of the plane, each point where it was drawn
+    assert_eq!(text.matches("in std.side {").count(), 1, "{text}");
+    assert_eq!(text.matches("  p").count(), 3, "{text}");
     assert!(!text.contains("fix("), "the library's datums are not the document's: {text}");
 }
 

@@ -549,6 +549,8 @@ fn each_word_across_planes_is_the_relation_in_space() {
         ("a midpoint lb", CKind::Midpoint3),
         ("a symmetry(lb) la.p1", CKind::Symmetric3),
         ("a coincident cb", CKind::PointOnCircle3),
+        // a line touching a round drawn in another plane: in the round's plane, a radius off it
+        ("la tangent cb", CKind::TangentLineCircle3),
         // a plane is a place in space whatever plane the point is drawn in
         ("s coincident std.side", CKind::PointOnPlane),
         ("la coincident std.side", CKind::LineOnPlane),
@@ -622,7 +624,6 @@ fn a_word_with_no_meaning_in_space_is_refused_across_planes() {
     refused_as("a horizontal b", "E062", "no meaning in space", "a horizontal b");
     refused_as("a distance(5, along: u) b", "E062", "no meaning in space", "a distance(5, along: u) b");
     refused_as("a distance(5, along: u) s", "E062", "no meaning in space", "a distance(5, along: u) s");
-    refused_as("la tangent cb", "E062", "no meaning in space", "la tangent cb");
     // an angle stated as another is a relation of the plane's turns, and has none in space
     refused_as("la angle(la, lb) lb", "E062", "no meaning in space", "la angle(la, lb) lb");
     refused_as("la angle(60deg, sense: cw) lb", "E040", "unsigned", "sense");

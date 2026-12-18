@@ -206,7 +206,9 @@ impl Constraint {
             CKind::LineFraction => vec![self.args[2].num()],
             CKind::Radius => vec![self.args[1].num()],
             // the word times the radius: the centre stands off the line on the side it names
-            CKind::TangentLineCircle => vec![self.side().unwrap_or(1.0)],
+            CKind::TangentLineCircle | CKind::TangentLineCircle3 => {
+                vec![self.side().unwrap_or(1.0)]
+            }
             CKind::TangentCircleCircle => {
                 vec![if matches!(self.args[2], Arg::Bool(true)) { 1.0 } else { -1.0 }]
             }
@@ -541,6 +543,7 @@ impl Constraint {
             | CKind::EqualRadius
             | CKind::AnnularDistance
             | CKind::TangentLineCircle
+            | CKind::TangentLineCircle3
             | CKind::TangentCircleCircle
             // two rounds' radii, no line among them (#962)
             | CKind::TangentCirclesAt
@@ -882,6 +885,11 @@ impl Constraint {
                 let v = self.attitude_read(sk).expect("a circle in space is drawn in a plane");
                 [self.lifted_columns(sk), plane_columns(sk, v)[3..].to_vec()].concat()
             }
+            // the line's ends and the centre in space, the radius, then the round's plane's axes
+            CKind::TangentLineCircle3 => {
+                let v = self.attitude_read(sk).expect("a circle in space is drawn in a plane");
+                [self.lifted_columns(sk), vec![rad(1)], plane_columns(sk, v)[3..].to_vec()].concat()
+            }
             // the curve's columns, its home ruling's ends (#645)
             CKind::DevelopedLength => sk.entity_params(e(0)),
             // the lifts, then the plane's origin and axes — and a round's plane's axes, and a
@@ -1169,6 +1177,7 @@ impl Constraint {
             CKind::TangentCircleAt3 => {
                 [vec![e(2).i(), sk.round_center(e(0))], ends(1).to_vec()].concat()
             }
+            CKind::TangentLineCircle3 => [ends(0).to_vec(), vec![sk.round_center(e(1))]].concat(),
             // the point of contact, then the line's ends or the round's centre (#645)
             CKind::PlaneTangentLine => [vec![e(2).i()], ends(1).to_vec()].concat(),
             CKind::PlaneTangentRound => vec![e(2).i(), sk.round_center(e(1))],
@@ -1320,6 +1329,7 @@ impl Constraint {
                 sk.plane_of(sk.round_center(self.args[1].ent()))
             }
             CKind::TangentCircleAt3 => sk.plane_of(sk.round_center(self.args[0].ent())),
+            CKind::TangentLineCircle3 => sk.plane_of(sk.round_center(self.args[1].ent())),
             _ => None,
         }
     }

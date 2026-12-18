@@ -952,7 +952,7 @@ impl<'v> Lowering<'v> {
             self.slot.insert(*p as u32, *s);
         }
         // a word between points in space is the relation in space
-        let (kind, cargs) = match in_space(&self.sk, r.kind, &cargs, Reader::Drawn)
+        let (kind, cargs) = match in_space(&self.sk, r.kind, &cargs, |_| true, Reader::Drawn)
             .map_err(|(_, m)| (Code::E062, st.span, m))? {
             Some((k, args, left_out)) => {
                 if left_out.iter().enumerate().any(|(i, &l)| l && k.infers_arg(i)) {

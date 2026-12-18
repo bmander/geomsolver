@@ -365,7 +365,52 @@ export class SketchView {
    *  draw in space yet (`drawsInPlane`) draws in the standard plane the eye is most square to,
    *  chosen afresh at each press: `toolPlane`, null for every other tool. */
   get toolPlane(): Plane | null {
+    const held = this.heldPlane;
+    if (held) return tools.draws(this.tool) ? held : null;
     return tools.drawsInPlane(this.tool) ? this.facingStd() : null;
+  }
+
+  /** **The plane the drawing is held to** (Constrain to plane, a right-click on a plane or a
+   *  flat face), by name: every tool draws in it, as `toolPlane`, and what it draws is written in
+   *  the plane's block, `in P { … }` (`edit::appending`) — plane sketching, on any plane.  View
+   *  state, as the section is: never saved or undone, let go by a load, by × on its strip, and
+   *  when its name no longer reaches a plane — so where it is set, `heldPlane` is that plane. */
+  heldTo: string | null = null;
+  /** Told when the plane held to changes, so its strip shows it. */
+  onHeld: () => void = () => {};
+
+  /** The plane the drawing is held to, where its name still reaches one. */
+  get heldPlane(): Plane | null { return this.planeNamed(this.heldTo); }
+
+  /** The plane a name reaches, one that can be drawn on. */
+  private planeNamed(name: string | null): Plane | null {
+    const pl = name === null ? null : this.doc.entity(name);
+    return pl instanceof Plane && pl.planar ? pl : null;
+  }
+
+  /** **Hold the drawing to a plane**, by name — or let it go, `null` — showing it if it was
+   *  hidden. */
+  holdTo(name: string | null): void {
+    const pl = this.planeNamed(name);
+    this.heldTo = pl ? name : null;
+    if (name !== null && !pl) {
+      this.onStatus(`${name} is no plane to draw on`);
+    } else if (pl) {
+      hidden.reveal(this, pl);
+      this.onStatus(`drawing on ${name}: what is drawn is drawn in it`);
+    }
+    this.onHeld();
+    this.draw();
+  }
+
+  /** **Hold the drawing to a flat face** of an object: to the plane already lying on it, else to
+   *  one written there touching it (`Document.sketchOnFace`, one undoable edit), so what is drawn
+   *  follows the face wherever the object's numbers take it. */
+  holdToFace(pick: SolidPick): void {
+    const lying = this.doc.facePlane(pick.index, pick.face);
+    if (lying) return this.holdTo(lying);
+    const e = this.doc.sketchOnFace(pick.index, pick.face, pick.at);
+    if (this.apply(e)) this.holdTo(e.names[0]);
   }
 
   /** The standard plane the eye is most square to, where the document has it. */
@@ -979,16 +1024,19 @@ export class SketchView {
     const anyway = this.shownAnyway;
     const opened = this.opened;
     const cut = this.section;
+    const heldTo = this.heldTo;
     this.hiddenRows = new Set();
     this.shownRows = new Set();
     this.shownAnyway = new Set();
     this.opened = null;
     this.section = null;
+    this.heldTo = null;
     if (read()) {
       if (cut) {
         this.sectionEpoch++;
         this.onSection();
       }
+      if (heldTo !== null) this.onHeld();
       return true;
     }
     this.hiddenRows = held;
@@ -996,6 +1044,7 @@ export class SketchView {
     this.shownAnyway = anyway;
     this.opened = opened;
     this.section = cut;
+    this.heldTo = heldTo;
     return false;
   }
 
@@ -1057,6 +1106,11 @@ export class SketchView {
     hidden.carryHidden(this);
     // the section by its plane's name, on the drawing just taken (a load let it go first)
     this.applySection();
+    // and the plane the drawing is held to: let go where an undo took it away
+    if (this.heldTo !== null && !this.heldPlane) {
+      this.heldTo = null;
+      this.onHeld();
+    }
     if (this.liveExtent && !extent.liveHandle(this)) this.endExtent();
     // a new document is looked at the way it is drawn: a flat one square on, one with solids or
     // with geometry off the front plane from three quarters
@@ -1950,6 +2004,11 @@ export class SketchView {
    *  that cannot draw in space yet draws in the standard plane the eye is most square to, and a
    *  document without `use std` gains it (one undoable edit).  True when the tool can draw. */
   ensureToolPlane(): boolean {
+    const held = this.heldPlane;
+    if (held) {
+      hidden.reveal(this, held);
+      return true;
+    }
     if (!tools.drawsInPlane(this.tool)) return true;
     const name = this.facingPlane();
     if (!this.facingStd() && !this.apply(this.doc.addUse('std'), `use std, for ${name}`)) {
