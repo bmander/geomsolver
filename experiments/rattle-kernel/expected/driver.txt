@@ -1,0 +1,20 @@
+fmath n=320000 ab9433b2bdbb76c6
+fmath.sin(1) 3feaed548f090cee
+fmath.cos(1e22) cecd32493d86c355
+fmath.atan2(1,-1) 4002d97c7f3321d2
+fmath.exp(-745.2) 0000000000000000
+fmath.pow(2,0.5) 3ff6a09e667f3bcc
+fmath.hypot(3e200,4e200) 699a20df0dcd3af0
+fmath.f32.sin(0.5) 3fdeaee880000000
+space n=197542 92130db192c0dae5
+interval n=173776 7bafc2b22730abfa
+minimum.lo c00c1cf6a9892678
+minimum.hi c00c1c7a3eb9fa8f
+minimum.witness bff4d04000000000
+minimum.evaluations 4000 converged false
+predicates n=24376 21c848891a9b307d
+expansion n=18117 6df5e483a1d2874b
+roots n=35280 9913f3bdbd0d42e7
+linalg n=5038 1c336b547d18db9f
+series n=10500 ae37191276b2bc34
+sets n=4421 9389e030a84cb9f2

@@ -1,0 +1,20 @@
+# The differential driver built by cargo against the kernel itself: the reference the Rattle build
+# of the same source (`../driver`) is compared with.  Its own workspace, so the repository's is
+# untouched.
+[package]
+name = "reference"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+cad-kernel = { path = "../../../rust/cad-kernel" }
+
+[[bin]]
+name = "driver"
+path = "../driver/src/main.rs"
+
+[profile.release]
+debug = 0

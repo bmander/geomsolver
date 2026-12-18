@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "suite",
+    crate_edition = "2021",
+    deps = [
+        "//cad_kernel",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "suite_test",
+    size = "medium",
+    crate = ":suite",
+)

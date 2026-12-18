@@ -1,0 +1,7 @@
+"""A subset of cad-kernel built and proved by Rattle (https://github.com/anthropics/rattle)."""
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = ".rattle/rattle",  # a link to a checkout of anthropics/rattle with its compiler built; see README.md
+)
