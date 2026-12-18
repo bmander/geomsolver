@@ -870,13 +870,13 @@ split's and a selection's — lays one between the uses arriving and leaving).
 `pinch_points::a_balls_pole_on_a_frustums_rim`.
 
 **A way out of a node at a pole is ordered by the surface's rates along its chord**
-(`pieces_of_face`'s `dir_at`, `POLE_RATE`; brep-bench's singular/viviani-*-through-the-balls-poles
+(`pieces_of_face`'s `dir_at`; brep-bench's singular/viviani-*-through-the-balls-poles
 and singular/ball-pole-on-a-frustums-rim-united-turned): the ways out of a node are ordered by their
 angle in the face's chart, each parameter scaled by the surface's rate along it, and at a pole the
 collapsed parameter has no rate, so every way read square to it — a meeting leaving the pole along
 the seam's meridian tied with the meridian itself however far it ran, though it turns off it in the
-parameters as fast as it bends. Where one rate at the node is under a millionth of the other the
-rates are read at the chord's middle instead. Viviani's curve, a rod of half a ball's radius through
+parameters as fast as it bends. At a pole (`topo::near_pole`, the one reading of it) the rates are
+read at the chord's middle instead. Viviani's curve, a rod of half a ball's radius through
 its centre and both its poles, was refused at every bearing of the rod against the seam ("a sphere's
 pieces do not close"), and a ball centred on a frustum's top rim, its poles over and under the rim,
 at a quarter turn from its seam; each is its closed form to 1e-9 at four bearings, every Boolean.

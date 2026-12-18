@@ -4617,10 +4617,6 @@ fn fine_area(cycle: &[Half],f: &Face,out: &[WEdge],pool: &Pool) -> f64 {
 /// as much as a step along an arc turns its chord, a ten-thousandth of the arc's angle.
 const TANGENT_TIE: f64 = 1e-3;
 
-/// A parameter's rate at a node this small beside the other's is a pole's: a way out of the node
-/// is read by the rates at its chord's middle (`pieces_of_face`'s `dir_at`).
-const POLE_RATE: f64 = 1e-6;
-
 /// The face split into pieces by its halves: each piece its outer cycle and its holes.
 fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -> Result<Vec<Vec<Vec<Half>>>,KernelError> {
     // (an edge all within the tolerance of one point bounds nothing: a piece of a
@@ -4663,18 +4659,15 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
             let along = if (h.to[0]-h.from[0]).abs() >= (h.to[1]-h.from[1]).abs() { 0 } else { 1 };
             q[1-along] = p[1-along];
         }
-        // (the rates at the node, or, where one vanishes there — a pole, its collapsed parameter's
-        // rate nothing — at the chord's middle: every way out of a pole reads square to it at the
+        // (the rates at the node, or at a pole (`topo::near_pole`), where the collapsed parameter's
+        // rate is nothing, at the chord's middle: every way out of a pole reads square to it at the
         // pole itself, a curve leaving along the seam's meridian tied with that meridian at every
         // length, though it turns off it in the parameters as fast as it bends, Viviani's curve
         // through a ball's poles; any rates of one sign order the ways alike)
-        let (_,su,sv) = f.surface.d1(p);
-        let (mut ku,mut kv) = (norm(su),norm(sv));
-        if ku.min(kv) <= POLE_RATE*ku.max(kv) {
-            let (_,su,sv) = f.surface.d1([0.5*(p[0]+q[0]),0.5*(p[1]+q[1])]);
-            (ku,kv) = (norm(su),norm(sv));
-        }
-        let (ku,kv) = (ku.max(part::LENGTH_NOUGHT),kv.max(part::LENGTH_NOUGHT));
+        let pole = super::topo::near_pole(&f.surface,p,tol.length()).is_some();
+        let uv = if pole { [0.5*(p[0]+q[0]),0.5*(p[1]+q[1])] } else { p };
+        let (_,su,sv) = f.surface.d1(uv);
+        let (ku,kv) = (norm(su).max(part::LENGTH_NOUGHT),norm(sv).max(part::LENGTH_NOUGHT));
         let (p,q) = (oriented(f,p),oriented(f,q));
         ((q[1]-p[1])*kv).datan2((q[0]-p[0])*ku)
     };

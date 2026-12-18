@@ -736,7 +736,7 @@ impl Brep {
         // (a loop of one use leaves the pole it arrives at: a meeting from a cone's apex round to
         // it, the cone lying on a torus with its apex on the torus's top circle, the piece inside
         // it bounded by that one edge and the apex's stretch between its two ends)
-        let alone = j == k && n == 1;
+        let alone = n == 1;
         if (j == k && !alone) || degenerate(&l[j]) { return }
         let (c,next) = (l[k].clone(),l[j].clone());
         let v = self.ends(&c)[1];
@@ -795,13 +795,12 @@ impl Brep {
             Some((pcurve,uv))
         };
         let into = arriving(&c,true);
-        // (one use alone: its far end read from its pcurve with its near end already set there)
+        // (one use alone: its far end read from its pcurve with its near end already set there, the
+        // one written last carrying both)
         let next = match &into { Some((p,_)) if alone => Coedge {pcurve:p.clone(),..next},_ => next };
         let from = arriving(&next,false);
         let a = into.as_ref().map_or(a,|x| x.1);
         let b = from.as_ref().map_or(b,|x| x.1);
-        // (its one pcurve written once, both its ends set: the far end's carries the near's)
-        let into = if alone && from.is_some() { None } else { into };
         let gap = (b[along]-a[along]).abs();
         // the two ends one place on the pole: nothing to lay
         let apart = gap > 1e-9 && distance(f.surface.point(a),f.surface.point(b)) <= within;

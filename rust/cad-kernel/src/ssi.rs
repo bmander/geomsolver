@@ -760,16 +760,22 @@ fn plane_through_apex(pl: &Frame,c: &Frame,r: f64,half: f64,tol: Tol) -> Option<
     generators(c,half,apex,n,&[0.]).filter(|g| !g.is_empty())
 }
 
-/// **A march's next step reaches a cone's apex the other surface holds** (`trace_landing`): the
-/// apex, where it is within the step `h` ahead of `p` along `t`, the march's way; none else.
-fn apex_ahead(a: &Surface,b: &Surface,p: V,t: V,h: f64,tol: Tol) -> Option<V> {
-    [(a,b),(b,a)].into_iter().find_map(|(c,o)| {
-        let (_,_,apex) = cone_apex_of(c)?;
-        let d = distance(apex,p);
-        // (on the other surface, past the march's own point, within a step, and ahead along it:
-        // a branch through the apex runs at it, its chord within 26° of the march's tangent)
-        (o.implicit(apex).abs() <= tol.flat() && d > tol.length() && d <= h
-            && dot(sub(apex,p),t) >= 0.9*d).then_some(apex)
+/// The apex of either of `a` and `b` that is a cone's, where the other holds it (`trace_landing`'s
+/// march ends there: `apex_ahead`).
+fn apices_held(a: &Surface,b: &Surface,tol: Tol) -> Vec<V> {
+    [(a,b),(b,a)].into_iter()
+        .filter_map(|(c,o)| cone_apex_of(c).map(|x| x.2).filter(|&x| o.implicit(x).abs() <= tol.flat()))
+        .collect()
+}
+
+/// **A march's next step reaches a cone's apex the other surface holds** (`trace_landing`): of
+/// `apices` (`apices_held`), the one within the step `h` ahead of `p` along `t`, the march's way.
+fn apex_ahead(apices: &[V],p: V,t: V,h: f64,tol: Tol) -> Option<V> {
+    // (past the march's own point, within a step, and ahead along it: a branch through the apex
+    // runs at it, its chord within 26° of the march's tangent)
+    apices.iter().copied().find(|&x| {
+        let d = distance(x,p);
+        d > tol.length() && d <= h && dot(sub(x,p),t) >= 0.9*d
     })
 }
 
@@ -3404,6 +3410,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
     // the seeds, then each touch's half-branches: a start, and the sense its march leaves in (none:
     // both ways from a seed)
     let mut starts: Vec<(V,Option<V>)> = projected.iter().map(|&p| (p,None)).collect();
+    let apices = apices_held(a,b,tol);
     let mut k = 0;
     loop {
         // every seed traced: each touch's half-branches no curve arrived along, once
@@ -3499,7 +3506,8 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                 // — and where the march began at that apex, it went round a loop from the apex back
                 // to it, which is the meeting whole, the other way round it the same loop (a cone
                 // stood inside a rod, its axis along the rod's and its apex on the rod's wall)
-                if let Some(x) = apex_ahead(a,b,p,t,h,tol) {
+                if let Some(x) = apex_ahead(&apices,p,t,h,tol) {
+                    drop_crowding(&mut pts,x,0.25*h0,tol);
                     if distance(x,*pts.last().unwrap()) > tol.length() { pts.push(x) }
                     round = pts.len() > 3 && distance(x,p0) <= tol.length();
                     break
@@ -3689,9 +3697,10 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
         // with a corner between them, which a curve fitted through both bent round in a loop on
         // the other nappe (a cone lying along a rod, its apex on the rod's wall: the fit with no
         // gap off was the one whose cut of the cone kept and dropped one shell)
-        let apex = !closed && !round && leaving.is_none() && [a,b].into_iter()
-            .any(|s| cone_apex_of(s).is_some_and(|(_,_,x)| distance(x,p0) <= tol.length()));
-        let pts: Vec<Vec<V>> = if closed { vec![halves.swap_remove(0)] } else if round { halves.split_off(halves.len()-1) }
+        let apex = !closed && !round && leaving.is_none()
+            && apices.iter().any(|&x| distance(x,p0) <= tol.length());
+        let pts: Vec<Vec<V>> = if closed { vec![halves.swap_remove(0)] }
+        else if round { vec![halves.pop().unwrap()] }
         else if apex {
             // (each from the apex, the steps it stood there before it left dropped)
             halves.into_iter().map(|h| {
