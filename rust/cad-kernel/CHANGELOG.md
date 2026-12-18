@@ -8,6 +8,143 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.41.0] - 2026-12-18
+
+- A crease rolled across tangent seams round a loop, one side of it one
+  face of a periodic surface (a post standing through a leaning wall,
+  benchy's rod holder), seams its ring on that face along the surface's
+  own line through a vertex of the crease, the contact split where it
+  crosses that line: joined to the contact's start in the ball's section,
+  the seam was a chord off the surface and the Booleans refused the piece
+  ("a cylinder's pieces end nowhere"). Each stretch of such a crease is
+  traced within reach of its faces, not of the whole body, where their
+  offsets read on far past them met shallow and the roll was refused.
+- A round whose ball's contact runs across a tangent seam onto the face
+  beyond is built where the stretch runs to an end of its run that goes on
+  tangent into the next (benchy's roof: the underside between the back and
+  the eaves' round narrower than the rim's ball the whole run), the cap
+  there crossing the seam; a seam closed on its curve's ends is broken
+  there, and a face beyond on a closed sheet that is not periodic is laid
+  in two where the sheet joins. Such a stretch was refused as the ball
+  larger than its face could hold. Such an end is cut in the plane of the
+  arc of the ball standing on the face beyond, which the next run's piece
+  ends on too; cut in the plane of the ball the side's own face would
+  hold, the two pieces ended on two curves and left a lens between them.
+- A crease rolled on across tangent seams finds the seam it goes on across
+  from a face it reads as one surface with the face before between the
+  faces it really lies on ("goes on … along no seam").
+- A crease rolled on across tangent seams reads a side's faces of one
+  surface as one face: a face split by a Boolean along an edge running on
+  from the crease tangent to it (a concave round's cap beside the face it
+  was cut off by) refused the round as running along a seam it goes on
+  across.
+- A curve running within the tolerance of a surface over a stretch inside
+  its span and leaving it at a tangent either side is met once there — a
+  crossing where it leaves on opposite sides, a touch where it leaves on
+  one — and the rest read as before; only a stretch at an end was read so,
+  and the search ran out of boxes ("read more boxes than any search may"),
+  refusing the difference of two solids drawn apart from the same lines.
+- An edge read against an extrusion whose shadow on the profile's plane
+  stands still over most of a stretch and turns at its end (a round's
+  contact run along the extrusion's way, then turning the corner across
+  it) is found where it crosses; the search halved only the profile's
+  side and gave up ("read more boxes than any search may"), refusing
+  the Boolean.
+
+- A point on a sheet's offset is read on that offset (its distance 0)
+  where a second layer of the sheet passes a hair farther on its other
+  side: the foot is kept only where the point stands off it on the
+  offset's side, and searched cold otherwise. Before, a point beside
+  such a layer read twice the offset off, and a meeting of two offsets
+  (a ball's centre rolled between two walls each run on past the
+  other) stepped onto another branch. An offset's foot sought from a
+  hint is no longer held at a knot where the sheet stands still.
+
+- Where two surfaces touch, a half-branch of their meeting that leaves
+  the faces while the two still touch along it (a sheet run on past
+  its edge, or out of the box) traces nothing; the meeting is no longer
+  refused as shallow for it, and no longer takes a point far along it
+  for its curve's next. A touch is read at a vertex within the reach of
+  the meeting's own tolerance of it, so the curves leaving it end where
+  the faces' edges do. On #3DBenchy's well the rounds at its aft corner
+  now cut.
+
+- A point's foot on a spline sheet found from a hint is no longer held
+  at a knot where the sheet stands still: a run-on started from the last
+  row of poles again has no rate there, and Newton's method came to rest
+  on the knot short of the foot. It now steps across to the side where
+  the sheet comes nearer and goes on. On #3DBenchy's well wall the knot
+  was given as a foot 0.024 off, and the wall's meeting with the
+  gunwale's top was fitted through it folded back on itself.
+
+- A smooth crease's contact changes face where the fitted contact
+  crosses the seam, read again on the canal's own contact: read on the
+  exact ball's, the contact on #3DBenchy's well wall ran 7e-7 on past
+  the seam, a sliver the Boolean adding the round refused.
+
+- A concave round that ends on a face no closed form bounds (a spline
+  extrusion, a sheet) is cut off by that face's own surface: the piece
+  split by the sheet's exact net laid past it, the cells on the run's
+  side kept (`Cut::Sheet`). It was refused ("cuts nothing off yet").
+  A smooth crease cut off at an end builds the faces there on their
+  sheets run on past their edges, as `roll` does: on the face's own
+  net, the crease carried on past the edge had no foot, and whether
+  #3DBenchy's well's bow round built depended on what was asked before.
+
+- A round whose contact runs off its face across a tangent seam beside
+  the run rolls on the face beyond there: its centre on that face's
+  offset, the canal broken where the contact crosses the seam, the
+  strip cut along the seam and laid on the face beyond between the seam
+  and the contact. Along #3DBenchy's gunwale, under the band, the ball
+  grazed 0.0008 past the band's underside and the Boolean adding the
+  round refused it.
+
+- A round rolled along a sheet breaks its canal where a contact crosses
+  a knot line the sheet's curvature jumps across (a cubic's knot of
+  multiplicity two or more), each stretch fitted on its own: across
+  #3DBenchy's well nets, their knots doubled, the canal missed its fit
+  by 3e-4 after 4096 stretches.
+
+- A round turning at a shallow crease that slants across the face
+  across is one run: the crease leaves the ball's cell through one
+  run's section, that run's piece is kept within the other wall, and
+  the cell between the sections is built (`pivot_cell`). Rolled from
+  either edge, a box bent 4.5° under a top tilted 25° loses the same
+  volume to 1e-9. A face going on tangent at a run's end is a seam,
+  never a shallow crease: #3DBenchy's roof, whose rim's walls meet
+  tangent there, was refused (no ball touches the three).
+
+- A round turning at a shallow crease goes on as one run up to ten
+  degrees (it was five): #3DBenchy's gunwale turns at its bow by 2.6°
+  to 7.6°, and a run ended there rolled on past the vertex through the
+  faces beyond. Where the crease turns toward the ball, each run is cut
+  off at its own section through the ball touching both walls and the
+  face across, and the ball's corner between the two sections is glued
+  to both, as three runs' corner is: the two canals carried on to a
+  mitre met at the crease's few degrees, tangent to each other and to
+  both walls at one point, and could not be joined. A box bent 4.5°
+  toward the body has 4e-5 mm³ less taken off than the mitre took, the
+  ball's facet against the sharp crease `r θ² / 8` deep.
+
+- A round turning at a shallow crease (`roll` across a crease of under
+  five degrees) cuts each run off at the mitre, the plane through the
+  crease and the ball touching the three faces, and joins the two
+  pieces there. Each run was cut off by the next run's face, which
+  crossed it lengthwise: a crease bent away from the ball (concave
+  along a convex rim) left a wedge of the corner unrounded, and a box
+  bent 3° that way had 11.05 mm³ taken off where its round takes
+  12.88.
+
+- A round along a sheet that must roll on past the sheet's edge to be
+  cut off rolls on the sheet run on along its tangents there, as far
+  as the ball goes. Carried on by its own polynomials, a sheet whose
+  last span is short folded within a tenth of a millimetre and the
+  round was refused ("cannot roll on past where … cut it off").
+  `Net::run_on` writes a sheet so continued, the sheet's version of
+  `BSpline::run_on`. A round that rolls past a sheet's edge now reads
+  that extension there, where it read the polynomials before: the
+  Bézier dome's round moves by 3e-5 mm³.
+
 ## [0.40.0] - 2026-12-18
 
 - A solid swept under a compound tumble (a pivot carried along a cubic

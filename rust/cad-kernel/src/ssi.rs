@@ -3399,10 +3399,22 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
     // there; a seed standing there is traced from once the rest are, along each half of each
     // branch no curve has arrived along
     // (found walking over either: a fitted sheet's foot is read numerically, an analytic one's not)
+    // **a touch is held at a vertex it cannot be told from** (#1161): a seed where a face's edge
+    // crosses the other, within the reach at which a point on both is read as on their meeting at the
+    // angle they meet at there (`Tol::on_meeting`), is the touch, whose place along the way the two
+    // curve nearly alike is fixed only to the slope's rounding (`touch_near`); and the vertex is where
+    // the faces' edges end. Found 4e-6 along it (a round of 0.6 on a stern where the top edge of a
+    // round of 1 is tangent to the stern too), the curve leaving the touch passed beside its vertex,
+    // and the face's cut did not close
+    let sine = |x: V| norm(cross(unit(a.gradient(x)),unit(b.gradient(x))));
     let touch_at = |q: V| -> Option<Touch> {
         let at = touch_near(a,b,q,tol).or_else(|| touch_near(b,a,q,tol))?;
-        let t = touch(a,b,at)?;
-        (distance(at,q) <= 2.*t.radius.max(h0)).then_some(t)
+        let mut t = touch(a,b,at)?;
+        if distance(at,q) > 2.*t.radius.max(h0) { return None }
+        let vertex = edge_seeds.iter().copied().filter(|&s| distance(s,at) <= tol.on_meeting(sine(s)))
+            .min_by(|x,y| distance(*x,at).total_cmp(&distance(*y,at)));
+        if let Some(s) = vertex { t.at = s }
+        Some(t)
     };
     // whether a touch has a branch the way `t` a march runs
     let aligned = |u: &Touch,t: V| u.branches.iter().any(|&d| dot(d,t) > 0.9);
@@ -3439,6 +3451,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
         let mut closed = false;
         // (a march from a cone's apex round a loop back to it: the meeting, its ends one point)
         let mut round = false;
+        // a point on both surfaces and on both patches: past a sheet's domain its foot is held at the
+        // edge and its signed distance runs on along its tangent extension, so it is the distance to
+        // the patch itself that says so — read by the signed one alone, a trace went back and forth at
+        // an edge a hundred thousand times
+        let lands = |q: V| {
+            let off = |s: &Surface| s.off_patch(q).unwrap_or(0.);
+            off_both(a,b,q).max(off(a)).max(off(b)) <= tol.flat()
+        };
         for sense in [1.,-1.] {
             // from a touch, one way only: out along its half-branch
             if leaving.is_some() && sense < 0. { halves.push(vec![p0]); continue }
@@ -3452,9 +3472,33 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                 let mut r = h0;
                 let first = loop {
                     let q = probe.project(add(p0,scale(t,r)));
-                    if tangent(q).is_some() || r > 64.*h0 { break q }
+                    if tangent(q).is_some() || r > 64.*h0 || !lands(q) || !inside(q,h0) { break q }
                     r *= 2.;
                 };
+                // **a half-branch that leaves the faces while the two still touch along it**
+                // (#1161): traced only as far as the faces, off a patch (a sheet run on past its
+                // edge) or out of the box — the piece up to the patch's edge, where the edge is that
+                // far on, and else nothing. Two rounds of one radius on one floor, each run on into
+                // the floor past its foot, touch where their feet cross, and two of the touch's
+                // half-branches run the other way, into the run-on: past both feet the two are one
+                // plane, past one a round on its own foot. Stepped out there to sixty-four steps, the
+                // trace refused the whole meeting (benchy's well, its aft round on its side round,
+                // read 9 mm off in the floor), the corner's one curve with it; or met where a run-on
+                // parts from the round it touches at last, and took that point 3 mm off for the
+                // curve's second (a round of 0.6 on the stern, touching there the top edge of the aft
+                // round, cut by a chord across both). A blend narrower than a step about the touch
+                // (a band's corner shrunk) holds a piece of each half-branch, kept where its edge
+                // stands farther from the touch than the two can be told apart at (`on_meeting`)
+                if !lands(first) || !inside(first,h0) {
+                    let along = |m: f64| probe.project(add(p0,scale(t,m)));
+                    let kept = |m: f64| { let q = along(m); lands(q) && inside(q,0.) };
+                    let r = distance(first,p0);
+                    let (m,_) = crate::util::roots::bisect(0.,r,|x,y| 0.5*(x+y),|x,y| y-x > tol.length(),kept);
+                    let end = along(m);
+                    if m > 0. && distance(end,p0) > tol.on_meeting(sine(end)) { pts.push(end) }
+                    halves.push(pts);
+                    continue
+                }
                 let Some(tq) = tangent(first) else { return Err(shallow(first)) };
                 pts.push(first);
                 p = first;
@@ -3512,15 +3556,9 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
                     round = pts.len() > 3 && distance(x,p0) <= tol.length();
                     break
                 }
-                // a projection that does not reach both surfaces: a step too long (shortened), or past a
-                // sheet's domain, where its foot is held at the edge (still so at the least step): the
-                // end of this direction. Past the edge a sheet's signed distance runs on along its
-                // tangent extension, so it is the distance to the patch itself that says so — read by
-                // the signed one alone, a trace went back and forth at an edge a hundred thousand times
-                let lands = |q: V| {
-                    let off = |s: &Surface| s.off_patch(q).unwrap_or(0.);
-                    off_both(a,b,q).max(off(a)).max(off(b)) <= tol.flat()
-                };
+                // a projection that does not reach both surfaces (`lands`): a step too long
+                // (shortened), or past a sheet's domain (still so at the least step), the end of this
+                // direction
                 if step.is_none() && !lands(q) {
                     // a step too long for the projection to land: shorter, as a turn too sharp is
                     if h > h0*SHORTEST { h /= 2.; continue }

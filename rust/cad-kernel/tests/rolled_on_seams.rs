@@ -145,3 +145,48 @@ fn a_pocket_floor_rolled_on_across_leaning_corners_round_a_loop_is_steiners() {
     let (got,want) = (volume(&filled)-volume(&pocket),2.*steiners());
     assert!(((got-want)/want).abs() < 1e-8,"filled {got}, Steiner's {want}");
 }
+
+/// The slanted block's shape with its corners sharp: its profile's rectangle swept along the axis
+/// leaning `LEAN` degrees in x, far past both planes.
+fn sharp() -> Brep {
+    let beta = LEAN.to_radians();
+    let axis = [beta.sin(),0.,beta.cos()];
+    let e1 = [beta.cos(),0.,-beta.sin()];
+    let at = |u: f64,v: f64| [u*e1[0],v,u*e1[2]];
+    let line = |p: [f64;3],q: [f64;3]| ProfileEdge::Line {a:p,b:q};
+    let loop_ = vec![line(at(-A,-B),at(A,-B)),line(at(A,-B),at(A,B)),line(at(A,B),at(-A,B)),line(at(-A,B),at(-A,-B))];
+    prism(&Profile {names:vec![],origin:[0.;3],normal:axis,loops:vec![loop_]},-40.,40.).unwrap()
+}
+
+/// **A side split into pieces of one surface rolls as the side whole** (#1161): a pocket cut with
+/// sharp corners in a plate and each corner filled again by what lies between the sharp corner and
+/// the round one — as a concave round's piece fills a corner, its cap on the face its run was cut
+/// off by — is the pocket of the slanted block's shape, but the plate's top is split at each
+/// corner along the sharp corner's rim, which runs on from the wall's rim tangent to it at the seam
+/// into the corner. The top rim rolled round the loop takes as much as it takes from the pocket cut
+/// whole; read as a seam the ball crosses, the split was refused as running along the crease.
+#[test]
+fn a_pocket_rim_whose_top_is_split_at_its_corners_rolls_as_the_top_whole() {
+    let plate = || block([-60.,-40.,-H-10.],[60.,40.,H]).unwrap();
+    let level = |s: &Brep| combined(s,&block([-100.,-100.,-H],[100.,100.,H+5.]).unwrap(),Op::Common,0.).unwrap();
+    let whole_cut = named(combined(&plate(),&whole(5.),Op::Cut,0.).unwrap());
+    let corners = combined(&level(&sharp()),&level(&slanted()),Op::Cut,0.).unwrap();
+    let corners = combined(&corners,&plate(),Op::Common,0.).unwrap();
+    let split = combined(&combined(&plate(),&level(&sharp()),Op::Cut,0.).unwrap(),&corners,Op::Union,0.).unwrap();
+    let split = named(split);
+    assert!((volume(&split)-volume(&whole_cut)).abs() < 1e-9*volume(&whole_cut));
+    // apart from the kernel: the plate's top is more than one face, all on its plane
+    let tops = split.faces().iter().filter(|f| matches!(f.surface,cad_kernel::geom::Surface::Plane(fr)
+        if (fr.o[2]-H).abs() < 1e-9 && fr.z[2].abs() > 1.-1e-12)).count();
+    assert!(tops > 1,"the top is {tops} face");
+    let at = [H*LEAN.to_radians().tan(),B,H];
+    let took = |s: &Brep| {
+        let rolled = cad_kernel::roll(s,at,BALL,tolerance(s.size())).unwrap();
+        assert!(!rolled.concave && rolled.trims.is_empty());
+        let rounded = combined(s,&rolled.piece,Op::Cut,0.).unwrap();
+        rounded.check(1e-7).unwrap();
+        volume(s)-volume(&rounded)
+    };
+    let (got,want) = (took(&split),took(&whole_cut));
+    assert!(want > 0. && ((got-want)/want).abs() < 1e-9,"took {got} from the split top, {want} from the whole");
+}

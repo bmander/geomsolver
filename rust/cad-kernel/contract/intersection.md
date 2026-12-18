@@ -263,6 +263,41 @@ shrinking, its differences' rounding (the crown at a `tol` of 1e-9 cycled throug
 `a_groin_vault_is_four_vaults_meeting_at_the_crown` and
 `brep_export::a_groin_vault_is_built_exactly` (`groin_vault.sv`) are the gate.
 
+## A touch's half-branch that leaves the faces while the two still touch along it is traced to their edge
+
+**Gate:** `touch_branches::a_touchs_half_branches_into_a_sheets_run_on_trace_nothing`,
+`spline_bands::a_band_shrunk_is_its_operands_shrunk_and_met`.
+
+**A half-branch leaving a touch is stepped out only over the faces** (#1161): a march from a touch
+steps out along its half-branch, doubling, until the two part beyond `SHALLOW`. A step-out that lands
+off either patch (a sheet run on past its edge, `Surface::off_patch`) or out of the box while the two
+still stand that near parallel has left the faces: the half-branch is traced up to where it leaves
+them, bisected, and is a curve only where that point stands farther from the touch than the two can
+be told apart at (`Tol::on_meeting`); else nothing, and no refusal. A blend narrower than a step
+about its touch (a band's corner shrunk) holds a piece of each half-branch that way; a touch on a
+patch's edge, whose half-branch leaves at once, holds none. Two rounds of one radius on one floor, each a sheet run on into the floor past its foot,
+touch where their feet cross; one half-branch runs up into the corner and the other three into the
+run-on, where the two are one plane, or a round on its own foot. Stepped out there to sixty-four
+steps, the trace refused the whole meeting as shallow, the corner's curve with it (#3DBenchy's well,
+its aft round on its side round); or, where a run-on parts from the round it touches at last, took
+that point 3 mm off for its curve's second (a round of 0.6 on the stern touching the top edge of the
+aft round of 1 there). The gate traces the corner within a box about it and within one wide enough
+to hold the sixty-four steps, each the Steinmetz diagonal alone.
+
+## A touch is held at a vertex it cannot be told from
+
+**Gate:** `touch_branches::a_touch_is_held_at_a_vertex_it_cannot_be_told_from`.
+
+**A touch's place is a vertex's within the meeting's reach of it** (#1161): `touch_near` settles a
+touch by height, its place along the way the two curve nearly alike fixed only to the slope's
+rounding. A seed where a face's edge crosses the other (on both within `Tol::flat`) and within
+`Tol::on_meeting` of the touch, at the sine the two meet at there, cannot be told from the touch: the
+touch is read there, so the curves leaving it end at the vertex the faces' edges end at. Read 4e-6
+along a tangent edge from its vertex (the top edge of a round of 1 tangent to a stern a round of 0.6
+is tangent to as well), the curve leaving the touch passed beside the vertex, and the face's cut did
+not close. The gate seeds the corner of two rounds on one floor 1e-5 along the floor from their
+touch: the curve passes through that seed.
+
 ## Near a degenerate edge the face's parameters decide where a point is
 
 **Gate:** `swept_apex::behind_a_point_is_outside_the_tool`.
@@ -506,24 +541,31 @@ nothing inside it searched again
 touching its operands, a conrod's pocket rims). A curve all but tangent to a sheet is told off it
 along the sheet's normal (`System::frame`), where the world axes' components are not.
 
-## A curve ending on a surface it touches there is read past its end's stretch within the tolerance
+## A curve running within the tolerance of a surface over a stretch is read past that stretch
 
 **Gate:** `tangent_ends::a_curve_ending_tangent_on_a_spline_wall_touches_it_at_its_end`,
+`flat_stretches::a_curve_hugging_a_wall_and_leaving_it_at_a_tangent_is_met_once`,
 `shallow_ends::a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does`,
 `shallow_ends::a_curved_rim_ending_at_a_shallow_crease_is_rounded`.
 
-**A tangent end is a touch at the end** (#1154): a curve that ends on a surface tangent to it there
-has a singular root at its end, and a box beside it neither parts nor excludes it; against a spline
-extrusion the two unknowns' search ran out of boxes. Where a reader's search gives up and an end of
-the stretch lies within the tolerance of the surface, the stretch from that end to where the curve
-stands `FLAT_CLEAR` tolerances off the surface — stepped from the end at twice the tolerance and
-doubled, no farther than the stretch's middle — is one touch at the end, as every touch is a double
-root known only to the square root of the tolerance (the rule settling roots, below), and the rest
-of the stretch is read again by the same reader (`query::past_flat_ends`). A search that settles
-is never read again: only what was refused is. The seam two pieces of a round mitred at a shallow
-crease meet along ends on the wall the round rolls on, tangent to it, and marched in both surfaces'
-parameters and fitted by a cubic (where it was once a polyline, whose last chord crossed the wall)
-it refused the Boolean applying the round.
+**A stretch within the tolerance is one meeting** (#1154, #1161): where a curve keeps within the
+tolerance of a surface for a while and leaves it at a tangent, a box beside the stretch neither
+parts nor excludes its roots, and the search runs out of boxes. Where a reader's search gives up,
+the stretches the curve keeps within the tolerance of the surface at the steps the sampled search
+takes are each one meeting, and the rest of the stretch — from where the curve stands
+`FLAT_CLEAR` tolerances off the surface beside one (stepped from it at twice the tolerance and
+doubled) to beside the next — is read again by the same reader (`query::past_flat_stretches`). A
+stretch at an end is a touch at the end, as every touch is a double root known only to the square
+root of the tolerance (the rule settling roots, below); one inside is its two ends on the
+tolerance's edge, one run to that rule: a crossing where the surface's side changes across it, a
+touch where it does not. Where the curve does not stand clear between two stretches, or the rest
+is not read either, the reading is refused. A search that settles is never read again: only what
+was refused is. The seam two pieces of a round mitred at a shallow crease meet along ends on the
+wall the round rolls on, tangent to it, and marched in both surfaces' parameters and fitted by a
+cubic (where it was once a polyline, whose last chord crossed the wall) it refused the Boolean
+applying the round; and two solids drawn apart from the same lines — a model and the reference it
+is checked against — lie within billionths of each other along whole edges, so an edge of one
+leaving a face of the other at a tangent refused their difference.
 
 ## A box is read grown past its sides, so a root on the face two halves share is found once
 
@@ -538,17 +580,22 @@ inside both and the two that find it are one
 ## A box is halved across the side it smears farthest along
 
 **Gate:** `enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`,
-`spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`; in the
-solver's suite `brep_export::the_pinion_as_written_is_built_by_sectors`.
+`spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`,
+`enclosures::an_edge_standing_still_on_a_profiles_plane_until_its_end_is_found_where_it_crosses`;
+in the solver's suite `brep_export::the_pinion_as_written_is_built_by_sectors`.
 
 **A box is halved across the side it smears farthest along** (`isolate::solve_by`): each side's
-width times the most of its unknown's Jacobian column at the middle and at the quarters along that
-side, among the sides still wider than the resolution, the widest side where that is not finite —
-so a box stays about as wide in what it reads every way. The quarters are #1154 item 6's: a traced
-edge round a periodic plan read against a spline extrusion, its shadow on the profile's plane
-standing still at the stretch's middle (the loop turning square to the plane there), was read at the
-middle alone never to carry the system along it, and the other sides were halved to rounding while
-the stretch stayed whole (`GaveUp::Most`).
+width times the most of its unknown's Jacobian column at the middle, the quarters and the ends along
+that side, among the sides still wider than the resolution, the widest side where that is not
+finite — so a box stays about as wide in what it reads every way. The quarters are #1154 item 6's:
+a traced edge round a periodic plan read against a spline extrusion, its shadow on the profile's
+plane standing still at the stretch's middle (the loop turning square to the plane there), was read
+at the middle alone never to carry the system along it, and the other sides were halved to rounding
+while the stretch stayed whole (`GaveUp::Most`). The ends are #1161's: #3DBenchy's gunwale's inner
+round's contact runs along the top behind the transom, along the way the transom's inside is
+extruded, and turns the corner into its crossing with that face at the end of a box; read at the
+middle and the quarters, its shadow stood still over the whole side, and the profile's side was
+halved to rounding beside the root over 65536 boxes.
 
 ## Not proved means refused: a root is returned only once settled within the box it was certified in
 

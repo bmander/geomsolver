@@ -1,7 +1,8 @@
 //! **A ball rolled on a sheet** (`brep::fillet::roll` where a face is a B-spline sheet): the ball's
 //! centre stands off the sheet by its radius, and a sheet's offset has no closed form, so it is
 //! read by the sheet's signed distance (`Surface::parallel`, `Surface::Offset`) — on the sheet
-//! carried on past its domain by its own polynomials, where the ball rolls on past a face's edge.
+//! run on past its domain along its tangents (`Net::run_on`), where the ball rolls on past a face's
+//! edge.
 //! Each property is held to what it says, and the round of brep-bench's
 //! fillet/bezier-dome-one-edge to its volume integrated here from the patch alone, section by
 //! section, sharing nothing with the kernel but the patch's heights.
@@ -157,8 +158,8 @@ fn splines_lying_in_a_face_cross_where_they_cross() {
 }
 
 /// The volume the round takes off the block, integrated from the patch alone: the patch is the
-/// height field `z = h(x, y)`, the bicubic Bernstein sum (its continuation past the square the
-/// same polynomial); the ball's centre stands 1 under it along its normal, `C = F − N(F)` from its
+/// height field `z = h(x, y)`, the bicubic Bernstein sum (past the caps its tangent extension, as
+/// the ball rolls on it there, `Net::run_on`); the ball's centre stands 1 under it along its normal, `C = F − N(F)` from its
 /// foot `F`, and 1 off the side y = 0, so on the plane y = 1; in the plane x = c the round's
 /// section is bounded by the side, the dome and the ball's arc from its touch on the side to its
 /// touch on the dome, each point of the arc `C + slerp(e_side, N, s)` at the ball's centre whose arc
@@ -168,9 +169,12 @@ fn removed_by_sections() -> f64 {
     let bern = |t: f64| [(1.-t).powi(3),3.*t*(1.-t).powi(2),3.*t*t*(1.-t),t.powi(3)];
     let dbern = |t: f64| [-3.*(1.-t).powi(2),3.*(1.-t).powi(2)-6.*t*(1.-t),6.*t*(1.-t)-3.*t*t,3.*t*t];
     let sum = |bu: [f64;4],bv: [f64;4]| (0..4).map(|i| (0..4).map(|j| bu[i]*bv[j]*HEIGHTS[i][j]).sum::<f64>()).sum::<f64>();
-    let h = |x: f64,y: f64| sum(bern(x/SIDE),bern(y/SIDE));
-    let hx = |x: f64,y: f64| sum(dbern(x/SIDE),bern(y/SIDE))/SIDE;
-    let hy = |x: f64,y: f64| sum(bern(x/SIDE),dbern(y/SIDE))/SIDE;
+    // (past the caps, `d` beyond the square's edge at `e`, its tangent extension: the edge's height
+    // and its rates there carried on along x)
+    let past = |x: f64| { let e = x.clamp(0.,SIDE); (e/SIDE,x-e) };
+    let h = |x: f64,y: f64| { let (e,d) = past(x); sum(bern(e),bern(y/SIDE))+d*sum(dbern(e),bern(y/SIDE))/SIDE };
+    let hx = |x: f64,y: f64| sum(dbern(past(x).0),bern(y/SIDE))/SIDE;
+    let hy = |x: f64,y: f64| { let (e,d) = past(x); (sum(bern(e),dbern(y/SIDE))+d*sum(dbern(e),dbern(y/SIDE))/SIDE)/SIDE };
     let normal = |x: f64,y: f64| unit([-hx(x,y),-hy(x,y),1.]);
     let centre = |x: f64,y: f64| sub([x,y,h(x,y)],normal(x,y));
     // the foot's y whose centre stands on y = 1, by the secant method
@@ -190,31 +194,55 @@ fn removed_by_sections() -> f64 {
         (0..panels).map(|k| { let m = a+w*(k as f64+0.5);
             rule.iter().map(|&(t,g)| 0.5*w*g*f(m+0.5*w*t)).sum::<f64>() }).sum()
     };
+    // (where the foot runs off the square, at a cap, the dome's extension turns its curvature off:
+    // each integral is split there, so each piece Gauss–Legendre reads is smooth)
+    let bisect = |f: &dyn Fn(f64) -> f64,mut a: f64,mut b: f64| {
+        let fa = f(a);
+        for _ in 0..80 { let m = 0.5*(a+b); if (f(m) > 0.) == (fa > 0.) { a = m } else { b = m } }
+        0.5*(a+b)
+    };
+    let pieces = |a: f64,b: f64,cuts: &mut Vec<f64>| -> Vec<f64> {
+        cuts.retain(|&x| x > a && x < b);
+        cuts.sort_by(f64::total_cmp);
+        [vec![a],cuts.clone(),vec![b]].concat()
+    };
     let area = |c: f64| {
-        // the arc, from the side's touch to the dome's: ½ (y z' − z y') along s, x held at c
-        let mut start = c;
-        let along = gauss(0.,1.,4,&mut |s| {
-            let x = foot_x(c,s,start);
-            start = x;
-            let e = 1e-6;
-            let p = arc(x,s);
-            let ps = scale(sub(arc(x,s+e),arc(x,s-e)),0.5/e);
-            let px = scale(sub(arc(x+e,s),arc(x-e,s)),0.5/e);
-            let dp = add(ps,scale(px,-ps[0]/px[0]));
-            0.5*(p[1]*dp[2]-p[2]*dp[1])
-        });
+        // the arc, from the side's touch to the dome's: ½ (y z' − z y') along s, x held at c, split
+        // where its foot crosses a cap
+        let mut cuts: Vec<f64> = [0.,SIDE].iter().filter_map(|&cap| {
+            let g = |s: f64| foot_x(c,s,c)-cap;
+            (g(0.)*g(1.) < 0.).then(|| bisect(&g,0.,1.))
+        }).collect();
+        let ends = pieces(0.,1.,&mut cuts);
+        let along: f64 = ends.windows(2).map(|w| {
+            let mut start = c;
+            gauss(w[0],w[1],4,&mut |s| {
+                let x = foot_x(c,s,start);
+                start = x;
+                let e = 1e-6;
+                let p = arc(x,s);
+                let ps = scale(sub(arc(x,s+e),arc(x,s-e)),0.5/e);
+                let px = scale(sub(arc(x+e,s),arc(x-e,s)),0.5/e);
+                let dp = add(ps,scale(px,-ps[0]/px[0]));
+                0.5*(p[1]*dp[2]-p[2]*dp[1])
+            })
+        }).sum();
         // the dome, from its touch back to the corner over the side: z = h(c, y), y from its touch to 0
         let ya = arc(foot_x(c,1.,c),1.)[1];
         let over = gauss(0.,ya,4,&mut |y| 0.5*(y*hy(c,y)-h(c,y)));
         // (the side, y = 0, adds nothing)
         (along-over).abs()
     };
-    gauss(0.,SIDE,40,&mut |c| area(c))
+    // along x, split where the arc's ends have their feet at a cap
+    let mut cuts: Vec<f64> = [0.,SIDE].iter().flat_map(|&cap| [0.,1.].map(|s| arc(cap,s)[0])).collect();
+    let ends = pieces(0.,SIDE,&mut cuts);
+    ends.windows(2).map(|w| gauss(w[0],w[1],(40.*(w[1]-w[0])/SIDE).ceil() as usize,&mut |c| area(c))).sum()
 }
 
 /// **The Bézier dome block with one top edge rounded** (brep-bench's fillet/bezier-dome-one-edge):
 /// both faces at the edge are sheets — the bicubic dome and the side y = 0, a net flat in its
-/// plane — and the ball rolls on past the caps x = 0 and x = 20 on the sheets carried on, the
+/// plane — and the ball rolls on past the caps x = 0 and x = 20 on the sheets run on along their
+/// tangents, the
 /// round cut off by the caps. Valid, and its volume the block's less what the sections say the
 /// round takes (`removed_by_sections`); the block's own volume is the mean of the patch's heights
 /// over the square, each Bernstein polynomial's integral a quarter.
