@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A curve running within the tolerance of a surface over a stretch inside
+  its span and leaving it at a tangent either side is met once there — a
+  crossing where it leaves on opposite sides, a touch where it leaves on
+  one — and the rest read as before; only a stretch at an end was read so,
+  and the search ran out of boxes ("read more boxes than any search may"),
+  refusing the difference of two solids drawn apart from the same lines.
 - An edge read against an extrusion whose shadow on the profile's plane
   stands still over most of a stretch and turns at its end (a round's
   contact run along the extrusion's way, then turning the corner across

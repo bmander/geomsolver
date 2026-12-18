@@ -541,24 +541,31 @@ nothing inside it searched again
 touching its operands, a conrod's pocket rims). A curve all but tangent to a sheet is told off it
 along the sheet's normal (`System::frame`), where the world axes' components are not.
 
-## A curve ending on a surface it touches there is read past its end's stretch within the tolerance
+## A curve running within the tolerance of a surface over a stretch is read past that stretch
 
 **Gate:** `tangent_ends::a_curve_ending_tangent_on_a_spline_wall_touches_it_at_its_end`,
+`flat_stretches::a_curve_hugging_a_wall_and_leaving_it_at_a_tangent_is_met_once`,
 `shallow_ends::a_rim_ending_at_a_shallow_crease_rounds_as_its_plane_does`,
 `shallow_ends::a_curved_rim_ending_at_a_shallow_crease_is_rounded`.
 
-**A tangent end is a touch at the end** (#1154): a curve that ends on a surface tangent to it there
-has a singular root at its end, and a box beside it neither parts nor excludes it; against a spline
-extrusion the two unknowns' search ran out of boxes. Where a reader's search gives up and an end of
-the stretch lies within the tolerance of the surface, the stretch from that end to where the curve
-stands `FLAT_CLEAR` tolerances off the surface — stepped from the end at twice the tolerance and
-doubled, no farther than the stretch's middle — is one touch at the end, as every touch is a double
-root known only to the square root of the tolerance (the rule settling roots, below), and the rest
-of the stretch is read again by the same reader (`query::past_flat_ends`). A search that settles
-is never read again: only what was refused is. The seam two pieces of a round mitred at a shallow
-crease meet along ends on the wall the round rolls on, tangent to it, and marched in both surfaces'
-parameters and fitted by a cubic (where it was once a polyline, whose last chord crossed the wall)
-it refused the Boolean applying the round.
+**A stretch within the tolerance is one meeting** (#1154, #1161): where a curve keeps within the
+tolerance of a surface for a while and leaves it at a tangent, a box beside the stretch neither
+parts nor excludes its roots, and the search runs out of boxes. Where a reader's search gives up,
+the stretches the curve keeps within the tolerance of the surface at the steps the sampled search
+takes are each one meeting, and the rest of the stretch — from where the curve stands
+`FLAT_CLEAR` tolerances off the surface beside one (stepped from it at twice the tolerance and
+doubled) to beside the next — is read again by the same reader (`query::past_flat_stretches`). A
+stretch at an end is a touch at the end, as every touch is a double root known only to the square
+root of the tolerance (the rule settling roots, below); one inside is its two ends on the
+tolerance's edge, one run to that rule: a crossing where the surface's side changes across it, a
+touch where it does not. Where the curve does not stand clear between two stretches, or the rest
+is not read either, the reading is refused. A search that settles is never read again: only what
+was refused is. The seam two pieces of a round mitred at a shallow crease meet along ends on the
+wall the round rolls on, tangent to it, and marched in both surfaces' parameters and fitted by a
+cubic (where it was once a polyline, whose last chord crossed the wall) it refused the Boolean
+applying the round; and two solids drawn apart from the same lines — a model and the reference it
+is checked against — lie within billionths of each other along whole edges, so an edge of one
+leaving a face of the other at a tangent refused their difference.
 
 ## A box is read grown past its sides, so a root on the face two halves share is found once
 
