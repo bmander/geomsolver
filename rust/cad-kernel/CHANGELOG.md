@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A point on a sheet's offset is read on that offset (its distance 0)
+  where a second layer of the sheet passes a hair farther on its other
+  side: the foot is kept only where the point stands off it on the
+  offset's side, and searched cold otherwise. Before, a point beside
+  such a layer read twice the offset off, and a meeting of two offsets
+  (a ball's centre rolled between two walls each run on past the
+  other) stepped onto another branch. An offset's foot sought from a
+  hint is no longer held at a knot where the sheet stands still.
+
 - Whole sweeps of complete spheres and rings can now use analytical caps,
   cylindrical walls and shared circular edges automatically. This covers
   strictly monotone axial cubic translations over the full unit interval
