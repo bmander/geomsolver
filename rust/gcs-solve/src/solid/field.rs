@@ -6,7 +6,7 @@ use crate::interval::{Error,Interval as I};
 use crate::fmath::Det;
 mod profile;
 mod sections;
-pub(crate) use document::section;
+pub(crate) use document::{section,section_span};
 mod spatial;
 mod document;
 pub use document::CHORD_SLACK;

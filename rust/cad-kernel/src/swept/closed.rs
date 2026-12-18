@@ -1347,9 +1347,19 @@ fn arranged_or_dumped(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &
 /// Check the moving contact of a convex tool of revolution before
 /// construction. Dispatch separately decides whether a polyhedron
 /// can answer the original refusal.
+///
+/// **A thread under the motion a rack's to it is read first, as `k2` builds it first** (the
+/// rack's road, `generated`): its faces screws of one line and rise and its ends planes square to
+/// it (`generated::Thread::read`), the motion a turn or a screw about that line seen from a turn
+/// over a roll after which both stand as they began (`generated::Rack::read`). Both are read off
+/// the tool's B-rep and the trajectory's structure, nothing sampled; that road reads every point
+/// of the thread's contact in closed form, whatever class refused the sweep first. What it asks of
+/// a blank (the thread's ends clear of its reach) is asked where it builds.
 pub(crate) fn reads_general(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<(),Unbuilt> {
     if path.screw().is_some() { return Err(Unbuilt::Motion) }
-    super::patches::admits(tool,path,[roll[0].min(roll[1]),roll[0].max(roll[1])])
+    let roll = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    if super::generated::admits(tool,path,roll) { return Ok(()) }
+    super::patches::admits(tool,path,roll)
 }
 
 /// How finely K2's sheet is fitted, as a part of the arrangement's tolerance: its touches with the
