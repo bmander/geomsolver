@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A round whose ball's contact runs across a tangent seam onto the face
+  beyond is built where the stretch runs to an end of its run that goes on
+  tangent into the next (benchy's roof: the underside between the back and
+  the eaves' round narrower than the rim's ball the whole run), the cap
+  there crossing the seam; a seam closed on its curve's ends is broken
+  there, and a face beyond on a closed sheet that is not periodic is laid
+  in two where the sheet joins. Such a stretch was refused as the ball
+  larger than its face could hold.
+- A crease rolled on across tangent seams finds the seam it goes on across
+  from a face it reads as one surface with the face before between the
+  faces it really lies on ("goes on … along no seam").
 - A crease rolled on across tangent seams reads a side's faces of one
   surface as one face: a face split by a Boolean along an edge running on
   from the crease tangent to it (a concave round's cap beside the face it

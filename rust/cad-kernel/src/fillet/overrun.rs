@@ -55,13 +55,15 @@ pub(super) fn seams_beside(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_face
 /// ball along the canal `frame(u)` (its centre and the ways to its contacts, rolled on the sides'
 /// own faces): the stretches where the contact stands past the seam's normal surface — on the far
 /// side of the plane through the seam square to the face there, from the section's corner — by
-/// more than rounding, each end bisected to where it lies on that surface. A stretch not built yet
-/// is none of these, the run built as before and refused as it was — the ball larger than its face
-/// can hold, where the face ends short of its touch: one running to the canal's end, one leaving
-/// the seam's ends while across it, one on both sides at once, and one onto a face too tightly
-/// curved to hold the ball.
-pub(super) fn overruns(b: &Brep,beside: &[(usize,usize,usize,usize)],frame: &dyn Fn(f64) -> (V,[V;2]),r: f64,tol: f64)
-    -> Vec<Overrun> {
+/// more than rounding, each end bisected to where it lies on that surface. A stretch running to an
+/// end of the canal the run goes on from tangent into the next (`open`, a section cuts it there)
+/// runs to that end, the next run's taking on there. A stretch not built yet is none of these, the
+/// run built as before and refused as it was — the ball larger than its face can hold, where the
+/// face ends short of its touch: one running to any other end of the canal, one leaving the seam's
+/// ends while across it, one on both sides at once, and one onto a face too tightly curved to hold
+/// the ball.
+pub(super) fn overruns(b: &Brep,beside: &[(usize,usize,usize,usize)],frame: &dyn Fn(f64) -> (V,[V;2]),r: f64,tol: f64,
+    open: [bool;2]) -> Vec<Overrun> {
     let mut out: Vec<Overrun> = Vec::new();
     for &(k,f,e,g) in beside {
         let ed = &b.edges()[e];
@@ -94,11 +96,13 @@ pub(super) fn overruns(b: &Brep,beside: &[(usize,usize,usize,usize)],frame: &dyn
         // the ball first stands past the seam, nearly `r` off it
         let surface = &b.faces()[g].surface;
         for [i,j] in stretches {
-            if i == 0 || j == N || at[i-1].is_none() || at[j+1].is_none() { continue }
+            let (start,end) = (i == 0,j == N);
+            if (start && !open[0]) || (end && !open[1]) { continue }
+            if (!start && at[i-1].is_none()) || (!end && at[j+1].is_none()) { continue }
             if (i..=j).filter_map(|x| at[x]).fold(0.,f64::max) <= 10.*tol { continue }
             let cross_at = |a: usize,z: usize| crate::util::roots::bracketed_root(|u| past(u),a as f64/N as f64,at[a].unwrap_or(0.),
                 z as f64/N as f64,at[z].unwrap_or(0.),1e-14);
-            let span = [cross_at(i-1,i),cross_at(j,j+1)];
+            let span = [if start { 0. } else { cross_at(i-1,i) },if end { 1. } else { cross_at(j,j+1) }];
             if out.iter().any(|o| o.k != k && o.at[0] < span[1] && span[0] < o.at[1]) { continue }
             let side = if surface.implicit(frame(i as f64/N as f64).0) < 0. { -1. } else { 1. };
             let Some(Offset::Surface(offset)) = surface.parallel(side*r,tol) else { continue };
@@ -110,8 +114,14 @@ pub(super) fn overruns(b: &Brep,beside: &[(usize,usize,usize,usize)],frame: &dyn
 }
 
 impl Overrun {
-    /// Whether the canal's `u` lies on this stretch, strictly between its crossings.
-    pub(super) fn holds(&self,u: f64) -> bool { self.at[0] < u && u < self.at[1] }
+    /// Whether the canal's `u` lies on this stretch, strictly between its crossings, or on to an
+    /// end of the canal it runs to.
+    pub(super) fn holds(&self,u: f64) -> bool {
+        (self.at[0] == 0. || self.at[0] < u) && (self.at[1] == 1. || u < self.at[1])
+    }
+
+    /// Whether the stretch runs to each end of the canal, crossing no seam there.
+    pub(super) fn ends(&self) -> [bool;2] { [self.at[0] == 0.,self.at[1] == 1.] }
 
     /// The ball's centre near `c` and the ways to its contacts, on this stretch: on `meeting`, the
     /// face beyond's offset's with the other side's, its contact on the face beyond along that

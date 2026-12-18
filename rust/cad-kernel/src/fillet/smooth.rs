@@ -182,6 +182,7 @@ fn crease(b: &Brep,m: &Meeting,tol: f64) -> Result<Crease,KernelError> {
     // round filled — is no seam the ball crosses, its offset the same surface: each link read on
     // the piece of it the crease came on first, the others kept as the side's (`alike`)
     let mut alike: [Vec<usize>;2] = [Vec::new(),Vec::new()];
+    let own: Vec<[usize;2]> = links.iter().map(|l| l.faces).collect();
     for i in 1..links.len() {
         for k in 0..2 {
             let (from,into) = (links[i-1].faces[k],links[i].faces[k]);
@@ -191,15 +192,18 @@ fn crease(b: &Brep,m: &Meeting,tol: f64) -> Result<Crease,KernelError> {
         }
     }
     // where a side goes on into another face: the seam between them at the vertex the links share
+    // (between the faces the links lie on, whichever piece of one surface each is read on)
     let mut changes: [Vec<Change>;2] = [Vec::new(),Vec::new()];
-    let mut pairs: Vec<[Link;2]> = links.windows(2).map(|w| [w[0],w[1]]).collect();
-    if closed { pairs.push([*links.last().unwrap(),links[0]]) }
-    for w in &pairs {
-        let v = end_of(b,&w[0],true);
+    let n = links.len();
+    let mut pairs: Vec<[usize;2]> = (1..n).map(|i| [i-1,i]).collect();
+    if closed { pairs.push([n-1,0]) }
+    for &[i,j] in &pairs {
+        let v = end_of(b,&links[i],true);
         for k in 0..2 {
-            let (from,into) = (w[0].faces[k],w[1].faces[k]);
+            let (from,into) = (links[i].faces[k],links[j].faces[k]);
             if from == into { continue }
-            let seam = (0..b.edges().len()).find(|&e| b.edges()[e].v.contains(&VertexId(v)) && m.by[e].contains(&from) && m.by[e].contains(&into))
+            let (x,y) = (own[i][k],own[j][k]);
+            let seam = (0..b.edges().len()).find(|&e| b.edges()[e].v.contains(&VertexId(v)) && m.by[e].contains(&x) && m.by[e].contains(&y))
                 .ok_or_else(|| KernelError::failed(format!("the fillet of {names} goes on from `{}` into `{}` along no seam",
                     b.faces()[from].name,b.faces()[into].name)))?;
             changes[k].push(Change {vertex:v,seam,into});
@@ -466,7 +470,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     // ball on the face beyond's offset and the other side's face's in its stretch, each stretch of
     // it within one of the crease's
     let beside = super::overrun::seams_beside(b,&m.uses,&sides_all,&chain,&ending);
-    let over = if beside.is_empty() { Vec::new() } else { super::overrun::overruns(b,&beside,&on_faces,r,tol) };
+    let over = if beside.is_empty() { Vec::new() } else { super::overrun::overruns(b,&beside,&on_faces,r,tol,[false;2]) };
     let meets: Vec<(usize,super::super::geom::Traced)> = over.iter().map(|o| {
         let i = stretch_at(o.at[0]).0;
         if stretch_at(o.at[1]).0 != i {

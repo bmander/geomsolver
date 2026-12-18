@@ -339,7 +339,8 @@ cut off; refused before, its contact crossing the seams 0.52 off the vertices' s
 **A face a Boolean left split along an edge parting nothing of a side is no seam the ball
 crosses** (#1161): where the crease walks on from one face of a side into another of one surface
 with it (`fillet::one_surface`), its offset is the same surface, so the crease is read on the face
-it came on first and the other is the side's too (`Crease::alike`), at its ends and beside it. A
+it came on first and the other is the side's too (`Crease::alike`), at its ends and beside it; a
+seam it goes on across from such a piece is the one between the faces the links lie on. A
 concave round's piece filling a corner lays its cap on the face its run is cut off by, beside that
 face's own piece, along the stretch of the old crease the round filled — the old crease running on
 from the side's rim tangent to the crease at the seam — and read as a seam the ball crosses there,
@@ -539,7 +540,8 @@ front holding a knot of full multiplicity at the front's knot.
 ## A contact run off its face across a tangent seam beside the run rolls on the face beyond
 
 **Gate:** `seam_overruns::a_ball_wider_than_its_ledge_rolls_on_across_the_seam_onto_the_rim`,
-`seam_overruns::a_ball_round_a_leaning_boss_rolls_on_across_the_seam_beside_its_wall`.
+`seam_overruns::a_ball_round_a_leaning_boss_rolls_on_across_the_seam_beside_its_wall`,
+`eave_overruns::a_rim_whose_ball_touches_the_eaves_the_whole_run_rolls_on_them_end_to_end`.
 
 **Where a side's face goes on tangent into another across an edge beside the run** — not from the
 run's vertex, as a smooth crease's side does — and is narrower than the ball's touch over a stretch
@@ -557,10 +559,21 @@ face beyond bending away past the seam. Both `roll`'s run and the smooth crease'
 read it, the second round a loop that closes too. Before, a ball wider than its face was refused
 as larger than the face could hold, and where its touch only grazed past the seam — the band's,
 0.0008 past it — the round rolled on the face's surface carried on, and the Boolean that added it
-refused the touch it made with the face beyond, "nearly touching". A stretch running to the
-canal's end, across a seam's end or on both sides at once, or past the seam by no more than
-rounding, is none: the run is built as before, and a ball wider than its face refused as larger
-than the face can hold.
+refused the touch it made with the face beyond, "nearly touching".
+
+**A stretch may run to an end of `roll`'s run where the run goes on tangent into the next** (a
+section cuts it there, #1161 item 4, benchy's roof: its underside between the back and the eaves'
+round 0.195 wide, the rim's ball 0.4): the ball stands on the face beyond to the canal's end, the
+next run taking on there in the same section. The cap at that end runs from the contact across the
+face beyond to the seam and on across the side's own face to the corner, the seam's piece starting
+in the cap's plane. A seam closed on its curve's ends, not periodic (the contact of a closed
+crease's canal), is taken the way round past the contact's middle and broken into edges where it
+passes the curve's ends; and a face beyond on a sheet closed and not periodic (that canal itself),
+where the stretch crosses where the sheet joins, is laid in two faces split along the sheet's iso
+line there (`sheet_join`), each read in parameters on its own side of the join. A stretch running
+to any other end of the canal, across a seam's end or on both sides at once, or past the seam by
+no more than rounding, is none: the run is built as before, and a ball wider than its face refused
+as larger than the face can hold.
 
 The gates' step has a wall `x = 0` and a ledge `z = 0` holed beside it, the hole's rim rounded to 1
 into the ledge, its torus 0.6 off the wall: the wall's foot rounded to 1 rolls onto the torus for
@@ -571,6 +584,12 @@ section swept beyond, to 1e-8 of the step. A boss leaning 10° about `x` on a pl
 way beside its wall `x = 0`, its foot's crease closing round its corners' leaning cylinders, rolls
 the smooth crease's one canal, the spine the step's beside the hole, and adds beyond what it adds
 on the plate with no hole the step's columns less the corner's section swept over that stretch.
+The third's slab has a side `x = 0` whose run `|y| ≤ 4` goes on tangent round corners of 3 at both
+ends, over a house leaning 10° about `x` whose wall `x = 1.2` is rounded into the slab's underside
+by 1, one closed crease starting at the wall's vertex `y = 0`: the side's rim rounded to 0.5 rolls
+on the eaves' round from end to end, its centre 0.5 off the side and 1.5 off the eaves' axis — the
+spine that closed form to 1e-7 — its face on the eaves in two at their sheet's join, and it takes
+off that section (by Green's theorem over its lines and arcs) over the run, to 1e-8 of the slab.
 
 ## Straight edges rounded together are placed by surgery on the boundary, each corner closed by rule
 

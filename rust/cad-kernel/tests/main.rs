@@ -76,6 +76,7 @@ mod flat_stretches;
 mod net_ends;
 mod knot_seams;
 mod seam_overruns;
+mod eave_overruns;
 mod saddle_level;
 mod screwed_copies;
 mod series;

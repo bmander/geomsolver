@@ -1259,7 +1259,9 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     let ending: Vec<usize> = ends.iter().flat_map(|e| e.faces.iter().copied()).collect();
     let beside = overrun::seams_beside(b,&uses,&sides_faces,&chain,&ending);
     let on_spine = |u: f64| { let c = spine.point(t0+span*u); (c,[toward(0,c),toward(1,c)]) };
-    let spills = !beside.is_empty() && !overrun::overruns(b,&beside,&on_spine,r,tol).is_empty();
+    // (a stretch may run to an end where the run goes on tangent into the next, which takes on there)
+    let open = [0,1].map(|j| ends.get(j).is_some_and(|e| e.trim.cuts.iter().any(|c| matches!(c,Cut::Section {..}))));
+    let spills = !beside.is_empty() && !overrun::overruns(b,&beside,&on_spine,r,tol,open).is_empty();
     if spills && ends.is_empty() {
         return Err(KernelError::failed(format!("the ball of {} runs across a seam round a loop that closes, which is not built yet",
             names())))
@@ -1288,7 +1290,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     let on_guide = |u: f64| -> (V,[V;2]) { let c = onto.project(guide.point(u.clamp(0.,1.))); (c,[toward(0,c),toward(1,c)]) };
     // (where a contact runs across a seam, the ball there on the face beyond's offset, read again
     // along the guide)
-    let over = if spills { overrun::overruns(b,&beside,&on_guide,r,tol) } else { Vec::new() };
+    let over = if spills { overrun::overruns(b,&beside,&on_guide,r,tol,open) } else { Vec::new() };
     let meetings: Vec<super::geom::Traced> = over.iter().map(|o| {
         let mut s = [oa.clone(),ob.clone()];
         s[o.k] = o.offset.clone();
@@ -1332,7 +1334,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
         breaks.extend(knot_crossings(&surfaces[k],&|u| canal(u,k as f64)));
     }
     // and where a contact crosses a seam onto the face beyond and back
-    breaks.extend(over.iter().flat_map(|o| o.at));
+    breaks.extend(over.iter().flat_map(|o| o.at).filter(|&a| a > 0. && a < 1.));
     let Canal {net,err:net_err,spine:spine_fit,spine_err,contacts} =
         canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,b.size(),&breaks).ok_or_else(|| KernelError::failed("the canal could not be fitted"))?;
     if net_err > bar { return Err(KernelError::failed(format!("the canal between {} misses its fit by {net_err:e}",names()))); }
@@ -3488,40 +3490,134 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
     // the net's corners: contact `k` at each end
     let ct = [[net.point(u0,v0),net.point(u1,v0)],[net.point(u0,v1),net.point(u1,v1)]];
     let cv = ct.map(|p| p.map(|q| out.vertex(q)));
-    // each contact, in pieces where it runs across a seam onto the face beyond (`overrun`) and back:
-    // its pieces in order along it, those on a face beyond the odd ones; and each such stretch's
-    // piece and the seam between its crossings
+    // each contact, in pieces where it runs across a seam onto the face beyond (`overrun`) and back,
+    // in order along it: those on the side's own face (`own`), and each stretch's pieces on the face
+    // beyond with the seam between its crossings — or, where the stretch runs to the canal's end,
+    // from the seam's point in the cap's plane there (`seam_ends`) — as faces beyond (`beyond`: the
+    // stretch, which of its ends the face holds, none for both, its edges but the caps', and its
+    // vertices where the sheet it lies on joins)
     let mut contact: [Vec<(EdgeId,[f64;2])>;2] = [Vec::new(),Vec::new()];
-    let mut beyond: Vec<(&overrun::Overrun,EdgeId,usize)> = Vec::new();
+    let mut own: [Vec<usize>;2] = [Vec::new(),Vec::new()];
+    let mut seams: [Vec<usize>;2] = [Vec::new(),Vec::new()];
+    let mut beyond: Vec<(usize,Option<usize>,Vec<usize>,Vec<VertexId>)> = Vec::new();
+    let mut seam_ends: [[Option<(VertexId,usize)>;2];2] = [[None;2];2];
     for k in 0..2 {
-        let mut stations: Vec<(f64,VertexId)> = vec![(u0,cv[k][0])];
-        let mut seams: Vec<(&overrun::Overrun,usize)> = Vec::new();
-        for o in over.iter().filter(|o| o.k == k) {
+        let (mut from_u,mut from_v) = (u0,cv[k][0]);
+        let column_k = || EdgeCurve::Curve(column(net,[0,last_v][k]));
+        for (i,o) in over.iter().enumerate().filter(|(_,o)| o.k == k) {
             let us = o.at.map(|a| u0+(u1-u0)*a);
-            let vs = us.map(|u| out.vertex(net.point(u,[v0,v1][k])));
+            let ends = o.ends();
+            let vs = [0,1].map(|j| if ends[j] { cv[k][j] } else { out.vertex(net.point(us[j],[v0,v1][k])) });
             // the seam from where the contact crosses it to where it crosses back, on its own curve
             let ed = &b.edges()[o.seam];
             let EdgeCurve::Curve(c) = &ed.curve else { return Err(KernelError::failed("a seam a round's contact crosses is degenerate")) };
-            let mut ts = vs.map(|v| c.inverse(out.vertices()[v.index()].p));
-            if let Some(p) = c.period() { ts = ts.map(|t| around(t,ed.t[0],p)); }
-            let seam = if ts[0] <= ts[1] { out.edge(EdgeCurve::Curve(c.clone()),ts,vs) }
-                else { out.edge(EdgeCurve::Curve(c.clone()),[ts[1],ts[0]],[vs[1],vs[0]]) };
-            stations.extend([(us[0],vs[0]),(us[1],vs[1])]);
-            seams.push((o,seam.index()));
+            let mut sv = vs;
+            for j in 0..2 {
+                if !ends[j] { continue }
+                let (at,n) = section([u0,u1][j]);
+                sv[j] = out.vertex(crossing_on(c,at,n,out.vertices()[vs[j].index()].p));
+                seam_ends[k][j] = Some((sv[j],i));
+            }
+            // (on a closed seam, the way round past the contact's foot at the stretch's middle; on
+            // one closed at its curve's ends, in pieces where it passes them)
+            let closed = c.period().or_else(|| (ed.v[0] == ed.v[1]).then_some(ed.t[1]-ed.t[0]));
+            let mut ts = sv.map(|v| c.inverse(out.vertices()[v.index()].p));
+            if let Some(p) = closed {
+                let mid = c.inverse(net.point(0.5*(us[0]+us[1]),[v0,v1][k]));
+                let [a,z] = ts;
+                let up = [mid-(mid-a).rem_euclid(p),mid+(z-mid).rem_euclid(p)];
+                let down = [mid+(a-mid).rem_euclid(p),mid-(mid-z).rem_euclid(p)];
+                ts = if up[1]-up[0] <= down[0]-down[1] { up } else { down };
+            }
+            let joins = match closed { Some(p) if c.period().is_none() => Some(p),_ => None };
+            let shift = |t: f64| match joins { Some(p) => ((t-ed.t[0])/p).floor()*p,None => 0. };
+            // where the face beyond's sheet, closed and not periodic, joins: the contact's `u` and the
+            // seam's parameter there, and its iso line between them
+            let split = match sheet_join(&o.surface,&|u| net.point(u,[v0,v1][k]),us) {
+                Some((uj,iso)) => {
+                    let tj = sheet_join(&o.surface,&|t| c.point(t-shift(t)),ts).map(|(t,_)| t)
+                        .ok_or_else(|| KernelError::failed("a round's contact runs across a seam onto a face over where its \
+                            closed sheet joins, and the seam does not"))?;
+                    Some((uj,tj,iso))
+                }
+                None => None,
+            };
+            // the seam's pieces, ordered as its parameter runs, broken at its curve's joins and the
+            // sheet's: each with its middle's parameter
+            let (lo,hi,swapped) = if ts[0] <= ts[1] { (ts[0],ts[1],false) } else { (ts[1],ts[0],true) };
+            let mut cuts: Vec<f64> = Vec::new();
+            if let Some(p) = joins {
+                let mut n = ((lo-ed.t[0])/p).floor()+1.;
+                while ed.t[0]+n*p < hi { cuts.push(ed.t[0]+n*p); n += 1.; }
+            }
+            let near = 1e-9*(hi-lo);
+            let mut sheet_cut = None;
+            if let Some((_,tj,_)) = split {
+                match cuts.iter().copied().find(|&t| (t-tj).abs() <= near) {
+                    Some(t) => sheet_cut = Some(t),
+                    None => { cuts.push(tj); sheet_cut = Some(tj); }
+                }
+            }
+            cuts.sort_by(f64::total_cmp);
+            let (mut at_t,mut at_v) = (lo,if swapped { sv[1] } else { sv[0] });
+            let mut pieces: Vec<(f64,usize)> = Vec::new();
+            let mut sheet_v: Option<VertexId> = None;
+            for t in cuts.iter().copied().chain([hi]) {
+                let s = shift(0.5*(at_t+t));
+                let v = if t == hi { if swapped { sv[0] } else { sv[1] } } else { out.vertex(c.point(t-s)) };
+                if Some(t) == sheet_cut { sheet_v = Some(v) }
+                let e = out.edge(EdgeCurve::Curve(c.clone()),[at_t-s,t-s],[at_v,v]).index();
+                pieces.push((0.5*(at_t+t),e));
+                (at_t,at_v) = (t,v);
+            }
+            seams[k].extend(pieces.iter().map(|&(_,e)| e));
+            if us[0] > from_u {
+                let e = out.edge(column_k(),[from_u,us[0]],[from_v,vs[0]]);
+                contact[k].push((e,[from_u,us[0]]));
+                own[k].push(e.index());
+            }
+            match (split,sheet_cut,sheet_v) {
+                (Some((uj,_,iso)),Some(tj),Some(sj)) => {
+                    // the face beyond in two, along the sheet's iso line where it joins
+                    let cj = out.vertex(net.point(uj,[v0,v1][k]));
+                    let [p,q] = [cj,sj].map(|v| out.vertices()[v.index()].p);
+                    let [tp,tq] = [iso.inverse(p),iso.inverse(q)];
+                    let line = if tp <= tq { out.edge(EdgeCurve::Curve(iso.clone()),[tp,tq],[cj,sj]) }
+                        else { out.edge(EdgeCurve::Curve(iso.clone()),[tq,tp],[sj,cj]) }.index();
+                    for (j,span,ends_v) in [(0,[us[0],uj],[vs[0],cj]),(1,[uj,us[1]],[cj,vs[1]])] {
+                        let e = out.edge(column_k(),span,ends_v);
+                        contact[k].push((e,span));
+                        let mut es = vec![e.index(),line];
+                        // (the seam's pieces on this side of the join, the start's lying first along
+                        // the seam's parameter unless the seam runs against the contact)
+                        es.extend(pieces.iter().filter(|&&(m,_)| ((m < tj) != swapped) == (j == 0)).map(|&(_,e)| e));
+                        beyond.push((i,Some(j),es,vec![cj,sj]));
+                    }
+                }
+                _ => {
+                    let e = out.edge(column_k(),us,vs);
+                    contact[k].push((e,us));
+                    let mut es = vec![e.index()];
+                    es.extend(pieces.iter().map(|&(_,e)| e));
+                    beyond.push((i,None,es,Vec::new()));
+                }
+            }
+            (from_u,from_v) = (us[1],vs[1]);
         }
-        stations.push((u1,cv[k][1]));
-        for (i,w) in stations.windows(2).enumerate() {
-            let e = out.edge(EdgeCurve::Curve(column(net,[0,last_v][k])),[w[0].0,w[1].0],[w[0].1,w[1].1]);
-            contact[k].push((e,[w[0].0,w[1].0]));
-            if i%2 == 1 { let (o,seam) = seams[i/2]; beyond.push((o,e,seam)); }
+        if from_u < u1 {
+            let e = out.edge(column_k(),[from_u,u1],[from_v,cv[k][1]]);
+            contact[k].push((e,[from_u,u1]));
+            own[k].push(e.index());
         }
     }
     let arc = [0,1].map(|j| out.edge(EdgeCurve::Curve(row(net,[0,last_u][j])),[v0,v1],[cv[0][j],cv[1][j]]).index());
     let (copied,mut run) = copy_run(b,chain,&mut out);
     // at each end: the section through the vertex (where the corner passes it), the run on along
     // the faces' meeting from the cap's corner to the vertex, and on each face the cap's curve from
-    // the contact to the corner
-    let mut caps: Vec<[usize;3]> = Vec::new();
+    // the contact to the corner — from the contact on the face beyond to the seam, and on from there,
+    // where a contact runs across a seam to the end
+    let mut caps: Vec<[usize;2]> = Vec::new();
+    let mut caps_beyond: Vec<(usize,usize,usize)> = Vec::new();
     for (j,&stop) in stops.iter().enumerate() {
         let vertex = b.vertices()[stop as usize].p;
         let n = 512;
@@ -3541,17 +3637,30 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
         let (c,nrm) = section(end);
         let cap_plane = Surface::Plane(Frame::about(c,nrm));
         let mut cap = vec![arc[j]];
+        let mut on_own = [0;2];
         for k in 0..2 {
+            let mut from = (ct[k][j],cv[k][j]);
+            if let Some((sv,i)) = seam_ends[k][j] {
+                let on = super::geom::Traced::new(over[i].surface.clone(),cap_plane.clone(),Vec::new(),false);
+                let q = out.vertices()[sv.index()].p;
+                let (curve,err) = fitted(&on,from.0,q,&|s| crate::util::space::lerp(from.0,q,s),tol)?;
+                worst = worst.max(err);
+                let e = out.edge(EdgeCurve::Curve(curve),[0.,1.],[from.1,sv]).index();
+                cap.push(e);
+                caps_beyond.push((i,j,e));
+                from = (q,sv);
+            }
             let on = super::geom::Traced::new(surfaces[k].clone(),cap_plane.clone(),Vec::new(),false);
-            let p = ct[k][j];
+            let p = from.0;
             let (curve,err) = fitted(&on,p,k_end,&|s| crate::util::space::lerp(p,k_end,s),tol)?;
             worst = worst.max(err);
-            let e = out.edge(EdgeCurve::Curve(curve),[0.,1.],[cv[k][j],k_v]).index();
+            let e = out.edge(EdgeCurve::Curve(curve),[0.,1.],[from.1,k_v]).index();
             cap.push(e);
+            on_own[k] = e;
         }
         // the cap: its piece lies toward the run, its outward normal away along the spine
         face_out(&mut out,cap_plane,if j == 0 { scale(nrm,-1.) } else { nrm },&cap,["start","end"][j])?;
-        caps.push([cap[0],cap[1],cap[2]]);
+        caps.push(on_own);
     }
     surface_face_of(&mut out,net,[&contact[0],&contact[1]],arc.map(EdgeId::new),edge);
     // each strip: the run (on past both ends), a cap's curve, the contact, the other cap's curve —
@@ -3559,22 +3668,63 @@ fn build_open(b: &Brep,chain: &[usize],net: &Net,surfaces: &[Surface;2],meeting:
     for k in 0..2 {
         let reversed = face_reversed[k] != concave;
         let mut es = run.clone();
-        es.extend([caps[0][1+k],caps[1][1+k]]);
-        es.extend(contact[k].iter().step_by(2).map(|&(e,_)| e.index()));
-        es.extend(beyond.iter().filter(|(o,..)| o.k == k).map(|&(_,_,seam)| seam));
+        es.extend([caps[0][k],caps[1][k]]);
+        es.extend(&own[k]);
+        es.extend(&seams[k]);
         let l = closed_loop(out.as_brep(),&es,&surfaces[k])?;
         out.face(Face {surface:surfaces[k].clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
             name:["a","b"][k].into()});
     }
-    // on each face beyond a seam, the stretch between the seam and the contact
-    for &(o,piece,seam) in &beyond {
+    // on each face beyond a seam, the stretch between the seam and the contact (closed at an end of
+    // the canal by the cap's curve on it)
+    for (i,half,es,join) in &beyond {
+        let o = &over[*i];
         let reversed = b.faces()[o.into].reversed != concave;
-        let l = closed_loop(out.as_brep(),&[piece.index(),seam],&o.surface)?;
+        let mut es = es.clone();
+        es.extend(caps_beyond.iter().filter(|&&(x,j,_)| x == *i && half.is_none_or(|h| h == j)).map(|&(_,_,e)| e));
+        // (walked from a vertex off where the sheet joins, whose parameters there are either end's)
+        if let Some(at) = es.iter().position(|&e| !join.contains(&out.as_brep().edges()[e].v[0])) { es.rotate_left(at) }
+        let l = closed_loop(out.as_brep(),&es,&o.surface)?;
         out.face(Face {surface:o.surface.clone(),reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
             name:["a","b"][o.k].into()});
     }
     out.measure_tolerances();
     out.finish_checked(10.*tol.max(worst))
+}
+
+/// **Where a curve on a closed sheet that is not periodic crosses where the sheet joins**: the
+/// parameter in `span` where `at`'s point's parameter on the sheet jumps across its domain between
+/// steps, bisected to rounding, and the sheet's iso line there. None where the
+/// sheet is not such a B-spline or the curve does not cross.
+fn sheet_join(sheet: &Surface,at: &dyn Fn(f64) -> V,span: [f64;2]) -> Option<(f64,Curve)> {
+    let Surface::BSpline(_,net) = sheet else { return None };
+    let [[a0,a1],[b0,b1]] = net.domain();
+    let size = distance(net.point(a0,b0),net.point(a1,b1)).max(1.);
+    let shut = |d: usize| (0..=4).all(|i| {
+        let w = i as f64/4.;
+        let (p,q) = if d == 0 { (net.point(a0,b0+(b1-b0)*w),net.point(a1,b0+(b1-b0)*w)) }
+            else { (net.point(a0+(a1-a0)*w,b0),net.point(a0+(a1-a0)*w,b1)) };
+        distance(p,q) <= 1e-9*size
+    });
+    let d = (0..2).find(|&d| shut(d))?;
+    let half = 0.5*[a1-a0,b1-b0][d];
+    let n = 64;
+    let mut prev = sheet.inverse(at(span[0]));
+    for i in 1..=n {
+        let (mut x,mut z) = (span[0]+(span[1]-span[0])*(i-1) as f64/n as f64,span[0]+(span[1]-span[0])*i as f64/n as f64);
+        let uv = sheet.inverse(at(z));
+        if (uv[d]-prev[d]).abs() > half {
+            let from = prev;
+            for _ in 0..64 {
+                let m = 0.5*(x+z);
+                if (sheet.inverse(at(m))[d]-from[d]).abs() > half { z = m } else { x = m }
+            }
+            let iso = if d == 0 { Curve::BSpline(Arc::new(net.row(0))) } else { column(net,0) };
+            return Some((0.5*(x+z),iso))
+        }
+        prev = uv;
+    }
+    None
 }
 
 /// Whether a run between `surfaces` is a prism: both planes, the run ending at both ends, and no
