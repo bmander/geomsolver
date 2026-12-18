@@ -10,6 +10,24 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## [0.41.0] - 2026-12-18
 
+- Booleans whose surfaces meet through a point where their meeting is
+  not a simple curve are built: a sphere's pole, a cone's apex, or a
+  point where two surfaces touch. Where they were refused or answered
+  with an empty solid, they now hold to closed forms or quadratures:
+  - Viviani's window through two balls' poles. A face split at a pole
+    orders its ways out by each way's chord, since the angle in the chart
+    reads them all as one there.
+  - A cone along a rod's wall, or inside it with its apex on the wall.
+    A march through an apex on the other surface ends there, and its
+    two ways out are two curves.
+  - A ball's pole on a frustum's rim.
+  - Two equal tori side by side. The touch between them is searched
+    until Newton's method stops converging, where the curves through it
+    ended 2e-4 apart.
+  - A cone's apex on a torus's top circle. An open traced curve whose
+    ends meet is split as a closed loop, and a loop of one use through
+    a pole gets its pole edge.
+
 - A crease rolled across tangent seams round a loop, one side of it one
   face of a periodic surface (a post standing through a leaning wall,
   benchy's rod holder), seams its ring on that face along the surface's
