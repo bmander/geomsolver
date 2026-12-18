@@ -3132,9 +3132,16 @@ fn leaps(periods: [Option<f64>;2],a: Uv,b: Uv) -> bool { (0..2).any(|k| periods[
 /// A clamped B-spline's parameter domain where its two ends are one point (within `tol`) and it
 /// runs round a loop far wider than that: a closed curve with no period, whose parameter does not
 /// run round — not a fitted meeting shrunk to a point, all of it within a few tolerances of its ends.
+/// So too an open trace whose ends are one point: a meeting leaving a point and coming back to it
+/// along another branch, a corner there — a cone lying on a torus, its apex on the torus's top
+/// circle, met it in a loop from the apex round to the apex, which with its one vertex bounded no
+/// span and cut neither face.
 fn closed_domain(c: &Curve,tol: Tol) -> Option<[f64;2]> {
-    let Curve::BSpline(b) = c else { return None };
-    let [lo,hi] = b.domain();
+    let [lo,hi] = match c {
+        Curve::BSpline(b) => b.domain(),
+        Curve::Traced(t) if !t.closed && t.pts.len() > 2 => [0.,(t.pts.len()-1) as f64],
+        _ => return None,
+    };
     let start = c.point(lo);
     if distance(start,c.point(hi)) > tol.length() { return None }
     (1..16).any(|k| distance(c.point(lo+(hi-lo)*k as f64/16.),start) > tol.clear()).then_some([lo,hi])
@@ -4610,6 +4617,10 @@ fn fine_area(cycle: &[Half],f: &Face,out: &[WEdge],pool: &Pool) -> f64 {
 /// as much as a step along an arc turns its chord, a ten-thousandth of the arc's angle.
 const TANGENT_TIE: f64 = 1e-3;
 
+/// A parameter's rate at a node this small beside the other's is a pole's: a way out of the node
+/// is read by the rates at its chord's middle (`pieces_of_face`'s `dir_at`).
+const POLE_RATE: f64 = 1e-6;
+
 /// The face split into pieces by its halves: each piece its outer cycle and its holes.
 fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -> Result<Vec<Vec<Vec<Half>>>,KernelError> {
     // (an edge all within the tolerance of one point bounds nothing: a piece of a
@@ -4652,8 +4663,18 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
             let along = if (h.to[0]-h.from[0]).abs() >= (h.to[1]-h.from[1]).abs() { 0 } else { 1 };
             q[1-along] = p[1-along];
         }
+        // (the rates at the node, or, where one vanishes there — a pole, its collapsed parameter's
+        // rate nothing — at the chord's middle: every way out of a pole reads square to it at the
+        // pole itself, a curve leaving along the seam's meridian tied with that meridian at every
+        // length, though it turns off it in the parameters as fast as it bends, Viviani's curve
+        // through a ball's poles; any rates of one sign order the ways alike)
         let (_,su,sv) = f.surface.d1(p);
-        let (ku,kv) = (norm(su).max(part::LENGTH_NOUGHT),norm(sv).max(part::LENGTH_NOUGHT));
+        let (mut ku,mut kv) = (norm(su),norm(sv));
+        if ku.min(kv) <= POLE_RATE*ku.max(kv) {
+            let (_,su,sv) = f.surface.d1([0.5*(p[0]+q[0]),0.5*(p[1]+q[1])]);
+            (ku,kv) = (norm(su),norm(sv));
+        }
+        let (ku,kv) = (ku.max(part::LENGTH_NOUGHT),kv.max(part::LENGTH_NOUGHT));
         let (p,q) = (oriented(f,p),oriented(f,q));
         ((q[1]-p[1])*kv).datan2((q[0]-p[0])*ku)
     };

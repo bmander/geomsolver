@@ -1368,6 +1368,50 @@ the field's about that touch.
 **Not yet**: a shallow crossing, not a touch — a rod sunk `0.01` into a frustum's side at 30° — is
 still traced and refused as nearly touching.
 
+## A touch is settled only where Newton has stopped converging on it
+
+**Gate:** `pinch_points::equal_tori_side_by_side`.
+
+**A touch is settled only where Newton has stopped converging on it** (`ssi::touch_near`;
+brep-bench's tangent/equal-tori-side-by-side-*): the search above stops where a step changes the
+height by under a thousandth of the tolerance, but along a branch of the meeting through the touch
+the height is nothing everywhere, so a first step from a march along the branch rose nothing though
+it left the point as far as the square of the march's distance from it. Two equal tori side by
+side, their meeting two loops crossing where the tubes cross square, had one curve through the
+crossing end 2e-4 along from where the other did: two vertices, and neither torus's cut closed (the
+common part empty, the union refused). A step under the height's bar ends the search only where it
+shrank by less than half the one before. The tori 6 apart at three bearings, every Boolean, are the
+quadrature's 153.3096352426 to 1e-9.
+
+## A march arriving at a cone's apex the other surface holds ends there
+
+**Gate:** `pinch_points::a_cone_along_a_rods_wall`,
+`pinch_points::a_cone_inside_a_rod_its_apex_on_the_wall`,
+`pinch_points::a_cone_apex_on_a_torus_top_circle`.
+
+**A march arriving at a cone's apex the other surface holds ends there** (`ssi::apex_ahead`, in
+`trace_landing`; brep-bench's singular/cone-along-a-cylinders-wall-*): the cone is singular at its
+apex and the meeting crosses itself there, so a step across it landed on whichever branch the
+projection took. A cone stood on a rod's floor with its axis on the rod's wall and its apex on the
+top rim meets the wall in a loop from rim to rim through the apex; its march up one branch came back
+down the other, the curve was fitted through that hook and inverted onto the cone's far side, and the
+Boolean refused ("a shell of the arrangement is kept on one side of a cylinder and dropped on
+another"). Where the apex lies on the other surface, within the step ahead and along the march's
+way (its chord within 26° of the march's tangent), the march takes the apex as its last point. A
+march that stalls drops the points that stood where the one before them did: one from the apex,
+where the cone has no gradient, stood seven steps there, and the curve ending on them had no way
+there, its pcurve on the cone run backwards. Each Boolean is the quadrature's 120.4389549151182 to
+1e-9 at four bearings of the cone round the rod.
+
+So too from the apex (the cone's seam crosses the other surface there, so the apex is a seed): a
+march from it that comes back to it has gone round a loop, the meeting whole, and the other way round
+is that loop again — a cone stood inside a rod, its axis a radius off the rod's and its apex on the
+rod's wall, was traced round twice, end to end, a curve over its own path, and refused. And a
+march from the apex leaves it along two branches with a corner between them, each a curve of its own:
+joined, the fit through the corner bent round onto the other nappe, and the fit with no gap off was
+the one whose cut kept and dropped a shell of the cone (the same cone of base radius 3 stood below
+the rod's floor). Both are the quadrature's common part to 1e-9 at four bearings, every Boolean.
+
 ## A cylinder touching a torus round a meridian meets it there and crosses it beside the meridian
 
 **Gate:** `swept_door::a_bull_nose_along_a_line_an_arc_and_a_line_through_the_door_is_its_sweep`,

@@ -62,6 +62,7 @@ mod net_inverse;
 mod net_pieces;
 mod par;
 mod patch_layers;
+mod pinch_points;
 mod planar;
 mod rational;
 mod resting_touches;
