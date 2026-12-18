@@ -573,17 +573,22 @@ inside both and the two that find it are one
 ## A box is halved across the side it smears farthest along
 
 **Gate:** `enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`,
-`spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`; in the
-solver's suite `brep_export::the_pinion_as_written_is_built_by_sectors`.
+`spline_bands::a_band_round_a_periodic_plan_shrunk_is_its_operands_shrunk_and_met`,
+`enclosures::an_edge_standing_still_on_a_profiles_plane_until_its_end_is_found_where_it_crosses`;
+in the solver's suite `brep_export::the_pinion_as_written_is_built_by_sectors`.
 
 **A box is halved across the side it smears farthest along** (`isolate::solve_by`): each side's
-width times the most of its unknown's Jacobian column at the middle and at the quarters along that
-side, among the sides still wider than the resolution, the widest side where that is not finite —
-so a box stays about as wide in what it reads every way. The quarters are #1154 item 6's: a traced
-edge round a periodic plan read against a spline extrusion, its shadow on the profile's plane
-standing still at the stretch's middle (the loop turning square to the plane there), was read at the
-middle alone never to carry the system along it, and the other sides were halved to rounding while
-the stretch stayed whole (`GaveUp::Most`).
+width times the most of its unknown's Jacobian column at the middle, the quarters and the ends along
+that side, among the sides still wider than the resolution, the widest side where that is not
+finite — so a box stays about as wide in what it reads every way. The quarters are #1154 item 6's:
+a traced edge round a periodic plan read against a spline extrusion, its shadow on the profile's
+plane standing still at the stretch's middle (the loop turning square to the plane there), was read
+at the middle alone never to carry the system along it, and the other sides were halved to rounding
+while the stretch stayed whole (`GaveUp::Most`). The ends are #1161's: #3DBenchy's gunwale's inner
+round's contact runs along the top behind the transom, along the way the transom's inside is
+extruded, and turns the corner into its crossing with that face at the end of a box; read at the
+middle and the quarters, its shadow stood still over the whole side, and the profile's side was
+halved to rounding beside the root over 65536 boxes.
 
 ## Not proved means refused: a root is returned only once settled within the box it was certified in
 

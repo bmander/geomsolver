@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An edge read against an extrusion whose shadow on the profile's plane
+  stands still over most of a stretch and turns at its end (a round's
+  contact run along the extrusion's way, then turning the corner across
+  it) is found where it crosses; the search halved only the profile's
+  side and gave up ("read more boxes than any search may"), refusing
+  the Boolean.
+
 - A point on a sheet's offset is read on that offset (its distance 0)
   where a second layer of the sheet passes a hair farther on its other
   side: the foot is kept only where the point stands off it on the

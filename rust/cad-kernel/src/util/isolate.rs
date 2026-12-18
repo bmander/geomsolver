@@ -680,10 +680,14 @@ pub fn solve_by<const N: usize>(test: &dyn Test<N>,sys: &dyn System<N>,domain: [
         // still wider than `width` — so a box stays about as wide in what it reads every way, where
         // halving the widest side in the unknowns' own scales left it long along one that moves
         // the system far (a short edge read against a whole sheet)
-        // (each column read at the middle and at the quarters along its own side: a curve whose
-        // shadow on a profile's plane stands still at the stretch's middle — a loop's end, turning
-        // square to the plane there — was read never to carry the system along it, and the other
-        // side halved to rounding while it stayed whole)
+        // (each column read at the middle, at the quarters and at the ends along its own side: a
+        // curve whose shadow on a profile's plane stands still at the stretch's middle — a loop's
+        // end, turning square to the plane there — was read never to carry the system along it,
+        // and the other side halved to rounding while it stayed whole; and one whose shadow stands
+        // still over all but the end of its side — a round's contact along the top behind
+        // #3DBenchy's transom, run along the transom's extrusion's way until it turns the corner
+        // into its crossing at the side's end — likewise, the profile's side halved to rounding
+        // over 65536 boxes along the root, #1161)
         // (read only for the sides still wide, and not at all where one alone is: it is the widest)
         let w: [f64;N] = std::array::from_fn(|i| bx[i][1]-bx[i][0]);
         let wide = |i: &usize| w[*i] > width;
@@ -692,8 +696,8 @@ pub fn solve_by<const N: usize>(test: &dyn Test<N>,sys: &dyn System<N>,domain: [
             let column = |j: &[[f64;N];N],i: usize| (0..N).map(|r| j[r][i].abs()).fold(0f64,f64::max);
             let smear: [f64;N] = std::array::from_fn(|i| {
                 if !wide(&i) { return 0. }
-                let quarters = [0.25,0.75].map(|q| { let mut x = m; x[i] = bx[i][0]+q*w[i]; column(&sys.at(x).1,i) });
-                w[i]*column(&jm,i).max(quarters[0]).max(quarters[1])
+                let read = [0.,0.25,0.75,1.].map(|q| { let mut x = m; x[i] = bx[i][0]+q*w[i]; column(&sys.at(x).1,i) });
+                w[i]*read.iter().fold(column(&jm,i),|a,&c| a.max(c))
             });
             if (0..N).filter(wide).all(|i| smear[i].is_finite() && smear[i] > 0.) {
                 (0..N).filter(wide).max_by(|&i,&j| smear[i].total_cmp(&smear[j]))
