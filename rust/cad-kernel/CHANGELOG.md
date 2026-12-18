@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A crease rolled across tangent seams round a loop, one side of it one
+  face of a periodic surface (a post standing through a leaning wall,
+  benchy's rod holder), seams its ring on that face along the surface's
+  own line through a vertex of the crease, the contact split where it
+  crosses that line: joined to the contact's start in the ball's section,
+  the seam was a chord off the surface and the Booleans refused the piece
+  ("a cylinder's pieces end nowhere"). Each stretch of such a crease is
+  traced within reach of its faces, not of the whole body, where their
+  offsets read on far past them met shallow and the roll was refused.
 - A round whose ball's contact runs across a tangent seam onto the face
   beyond is built where the stretch runs to an end of its run that goes on
   tangent into the next (benchy's roof: the underside between the back and

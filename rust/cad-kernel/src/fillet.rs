@@ -4051,17 +4051,36 @@ fn closed_loop(b: &Brep,es: &[usize],s: &Surface) -> Result<Loop,KernelError> {
 fn turned(l: Vec<Coedge>,reversed: bool) -> Vec<Coedge> { if reversed { reverse_loop(l) } else { l } }
 
 /// Two loops each once round a surface's period — the contact first, the original edges second,
-/// each starting at a vertex on one iso line of the surface (constant first parameter) — joined
-/// into one by a seam along that line between them, used both ways.
+/// each with a vertex on one iso line of the surface (constant first parameter) — joined into one
+/// by a seam along that line between them, used both ways: each loop walked from that vertex,
+/// the first such pair along them.
 fn seamed(out: &mut Editor,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Result<Vec<Coedge>,KernelError> {
     let [contact,edges]: [Loop;2] = loops.try_into().map_err(|_| KernelError::failed("a strip has two loops"))?;
     let period = s.periods()[0].ok_or_else(|| KernelError::failed("a winding strip is on a periodic surface"))?;
-    let start = |l: &Loop| -> (Uv,VertexId) {
-        let c = &l.coedges[0];
+    let start_of = |c: &Coedge| -> (Uv,VertexId) {
         let (e,v) = (&out.edges()[c.edge.index()],out.as_brep().ends(c)[0]);
         let t = if c.reversed { e.t[1] } else { e.t[0] };
         (c.pcurve.at(t,e,s,out.vertices()),v)
     };
+    let shift = |c: Coedge,d: Uv| match c.pcurve {
+        Pcurve::Inverse {a,b} => Coedge {pcurve:Pcurve::Inverse {a:[a[0]+d[0],a[1]+d[1]],b:[b[0]+d[0],b[1]+d[1]]},..c},
+        _ => c,
+    };
+    // (a loop walked from its `i`th use, those before it moved to its end a turn on)
+    let from = |l: Loop,i: usize| -> Loop {
+        let Loop {mut coedges,turn,area} = l;
+        let moved: Vec<Coedge> = coedges.drain(..i).map(|c| shift(c,turn)).collect();
+        coedges.extend(moved);
+        Loop {coedges,turn,area}
+    };
+    let us = |l: &Loop| -> Vec<f64> { l.coedges.iter().map(|c| start_of(c).0[0]).collect() };
+    let (ue,uc) = (us(&edges),us(&contact));
+    let one_line = |x: f64,y: f64| { let d = (x-y).rem_euclid(period); d.min(period-d) <= 1e-6 };
+    let (i,j) = (0..ue.len()).flat_map(|i| (0..uc.len()).map(move |j| (i,j))).find(|&(i,j)| one_line(ue[i],uc[j]))
+        .ok_or_else(|| KernelError::failed("the strip of a fillet round a loop has no vertex on its contact on the iso line of one on its \
+            edges, where a seam along the surface would join them"))?;
+    let (edges,contact) = (from(edges,i),from(contact,j));
+    let start = |l: &Loop| -> (Uv,VertexId) { start_of(&l.coedges[0]) };
     let (low,v_low) = start(&edges);
     let (high,v_high) = start(&contact);
     // the seam, along the iso line from the loop's vertex to the contact's
@@ -4072,10 +4091,6 @@ fn seamed(out: &mut Editor,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Resul
     // the contact runs the other way round to the loop, from the far end of the seam
     let w = (edges.turn[0]/period).round();
     let contact = if (contact.turn[0]/period).round() == w { reverse_loop(contact.coedges) } else { contact.coedges };
-    let shift = |c: Coedge,du: f64| match c.pcurve {
-        Pcurve::Inverse {a,b} => Coedge {pcurve:Pcurve::Inverse {a:[a[0]+du,a[1]],b:[b[0]+du,b[1]]},..c},
-        _ => c,
-    };
     let u_end = low[0]+w*period;
     let contact: Vec<Coedge> = {
         // its first use starts where the seam arrives, `u_end`
@@ -4084,7 +4099,7 @@ fn seamed(out: &mut Editor,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Resul
         let t = if first.reversed { e.t[1] } else { e.t[0] };
         let at = first.pcurve.at(t,e,s,out.vertices())[0];
         let du = u_end-at;
-        contact.into_iter().map(|c| shift(c,du)).collect()
+        contact.into_iter().map(|c| shift(c,[du,0.])).collect()
     };
     let mut l = edges.coedges;
     l.push(Coedge {edge:seam,reversed:false,pcurve:Pcurve::Line {a:[u_end,low[1]],b:[u_end,high[1]]}});

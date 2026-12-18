@@ -360,9 +360,14 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             super::super::ssi::Ssi::Curves(cs) => cs,
             super::super::ssi::Ssi::Same => return Err(KernelError::failed(format!("{names} lie on one surface"))),
             super::super::ssi::Ssi::Traced => {
-                let grow = 4.*r+size;
-                let (lo,hi) = b.bounds();
-                super::super::ssi::trace(&oa,&ob,&[c],lo.map(|x| x-grow),hi.map(|x| x+grow),tol)
+                // (within reach of the pair's own faces: the ball's centre stands `r` from contacts
+                // on them, and rolls on `beyond` past a cut end; the offsets read on past the faces
+                // may meet anywhere, shallow far off where the ball never comes)
+                let grow = 4.*r+beyond[0].max(beyond[1]);
+                let (mut lo,mut hi) = super::super::flush::face_box(b,&b.faces()[faces[0]]);
+                let (lo1,hi1) = super::super::flush::face_box(b,&b.faces()[faces[1]]);
+                for k in 0..3 { lo[k] = lo[k].min(lo1[k])-grow; hi[k] = hi[k].max(hi1[k])+grow }
+                super::super::ssi::trace(&oa,&ob,&[c],lo,hi,tol)
                     .map_err(|e| { let said = format!("the ball of {names} rolls nowhere: {e:?}"); KernelError::from(e).saying(|_| said) })?
             }
         };
@@ -601,6 +606,28 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let mut on_face: [Vec<Vec<(EdgeId,[f64;2])>>;2] = [Vec::new(),Vec::new()];
     let mut seams_crossed: [Vec<Vec<usize>>;2] = [Vec::new(),Vec::new()];
     let mut beyond: Vec<(&super::overrun::Overrun,EdgeId,usize)> = Vec::new();
+    // **round a loop on one face of a surface closed round its first parameter**, a ring between
+    // the crease and the contact (`strip`), joined by a seam along the surface's iso line through
+    // the crease's vertex: the contact's own vertex on that line, where the contact crosses it —
+    // the ball's section at the start crossing the surface's lines aslant wherever the crease does
+    // (a rod's foot rounded where it stands through a leaning wall)
+    let iso_at: [Option<f64>;2] = [0,1].map(|k| {
+        if !closed || side_faces[k].len() != 1 { return None }
+        let s = &b.faces()[side_faces[k][0]].surface;
+        let period = s.periods()[0]?;
+        let u_v = s.inverse(b.vertices()[b.edges()[links[0].edge].v[0].index()].p)[0];
+        let off = |x: f64| {
+            let d = (s.inverse(net.point(at_u(x),[v0,v1][k]))[0]-u_v).rem_euclid(period);
+            if d > 0.5*period { d-period } else { d }
+        };
+        let n = 256;
+        let xs: Vec<f64> = (0..=n).map(|i| i as f64/n as f64).collect();
+        let gs: Vec<f64> = xs.iter().map(|&x| off(x)).collect();
+        if gs[0].abs() <= 1e-9 || gs[n].abs() <= 1e-9 { return None }
+        (0..n).find(|&i| gs[i]*gs[i+1] <= 0. && (gs[i]-gs[i+1]).abs() < 0.5*period)
+            .map(|i| crate::util::roots::bracketed_root(|x| Some(off(x)),xs[i],gs[i],xs[i+1],gs[i+1],1e-15))
+            .filter(|&x| x > 1e-9 && x < 1.-1e-9)
+    });
     for k in 0..2 {
         // a piece of the contact from `prev` to `u` (at `to`), the face `i`'s, split where it runs
         // across a seam beside the crease and back
@@ -656,6 +683,11 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             piece(&mut out,prev,xv,at_u(u),i)?;
             seam_edges[k].push(seam);
             prev = (xv,at_u(u));
+        }
+        if let Some(x) = iso_at[k] {
+            let xv = out.vertex(net.point(at_u(x),[v0,v1][k]));
+            piece(&mut out,prev,xv,at_u(x),switches[k].len())?;
+            prev = (xv,at_u(x));
         }
         piece(&mut out,prev,starts[1][k],at_u(1.),switches[k].len())?;
     }

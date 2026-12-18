@@ -332,6 +332,27 @@ whose axes lean: its top rim round, from either run, and its half's from its mir
 it, as a rim and as a pocket's floor, each to Steiner's formula for its opening (1e-8 round, 1e-7
 cut off; refused before, its contact crossing the seams 0.52 off the vertices' sections).
 
+## A ring rolled round a loop on one periodic face is seamed along the face's own line through the crease
+
+**Gate:** `post_foot::a_posts_foot_through_a_leaning_wall_is_rounded_round_the_post`.
+
+**Where a crease rolled across seams closes round a loop and one side is one face of a surface
+closed round its first parameter** (a post's cylinder, #1161: benchy's rod holder standing through
+its transom), the strip between the crease and the contact is a ring, and its two loops are joined
+by a seam along the surface's iso line (a generator of the cylinder): from a vertex of the crease to
+the contact's own vertex where the contact crosses that line (`smooth::roll_on`, the contact split
+there; `fillet::seamed`, each loop walked from that pair). The ball starts in the section through
+the middle of the loop's least edge, and where the crease crosses the surface's lines aslant that
+section's contact lies on another line than any crease vertex: joined to it, the seam was a chord
+off the surface, and the Booleans refused the piece ("a cylinder's pieces end nowhere"). Each pair of
+faces' offsets is traced within reach of the two faces (`4 r` and what a cut end rolls on beyond
+them), not of the whole body: read on far past the faces, they may meet shallow where the ball never
+comes, and the trace was refused there (benchy's transom with its rod holder, 160 below). The gate is
+a slab under a well whose floor rounds up into a wall leaning back, bowed toward the well and
+rounded over into the top, and a post leaning with the wall half in it: its foot's piece adds
+itself to the slab whole, and its strip on the post is seamed by one line along the post's axis, on
+the post.
+
 ## A side's pieces of one surface are one face to a crease rolled across seams
 
 **Gate:** `rolled_on_seams::a_pocket_rim_whose_top_is_split_at_its_corners_rolls_as_the_top_whole`.
