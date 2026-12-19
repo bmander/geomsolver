@@ -1,12 +1,13 @@
 -- What the orientation's terms are.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+use RattleFloats.Ieee as F
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
 from RattleFloats.Ieee use binary64
 from RattleFloats.Proofs.Exact use Multiple
 from RattleGenerated.Prelude use List, [], ◌∷◌, ⊤
-from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 pub from Rattle.exact.specs use Factor
@@ -166,3 +167,111 @@ abbrev pub group_value : Float → Float → Float → Float → Float → Float
 group_value x xe y ye u ue v ve w we z ze =
     (sum2 x xe * sum2 x xe + sum2 y ye * sum2 y ye)
       * (sum2 u ue * sum2 v ve + sum2 w we * sum2 z ze)
+
+-- ---- the power of a weighted point
+
+-- the kernel's `power` over the differences from e of a, b, c, d (x, y, z) and their weights, in
+-- its own names: the six minors, the four cofactors, the four lifts, and its `det`
+abbrev pub power_det : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+power_det ax ay az wa bx by bz wb cx cy cz wc dx dy dz wd =
+    let ab = ax * by - bx * ay in
+    let bc = bx * cy - cx * by in
+    let cd = cx * dy - dx * cy in
+    let da = dx * ay - ax * dy in
+    let ac = ax * cy - cx * ay in
+    let bd = bx * dy - dx * by in
+    let abc = az * bc - bz * ac + cz * ab in
+    let bcd = bz * cd - cz * bd + dz * bc in
+    let cda = cz * da + dz * ac + az * cd in
+    let dab = dz * ab + az * bd + bz * da in
+    let la = ax * ax + ay * ay + az * az in
+    let lb = bx * bx + by * by + bz * bz in
+    let lc = cx * cx + cy * cy + cz * cz in
+    let ld = dx * dx + dy * dy + dz * dz in
+    ((ld - wd) * abc - (lc - wc) * dab) + ((lb - wb) * cda - (la - wa) * bcd)
+
+-- what `power` answers the sign of: minus that `det`, each weighted point (x, y, z, weight) read
+-- against e
+abbrev pub conflict : List Float → List Float → List Float → List Float → List Float → ℚ
+conflict a b c d e =
+    neg (power_det
+      (off a e 0) (off a e 1) (off a e 2) (off a e 3)
+      (off b e 0) (off b e 1) (off b e 2) (off b e 3)
+      (off c e 0) (off c e 1) (off c e 2) (off c e 3)
+      (off d e 0) (off d e 1) (off d e 2) (off d e 3))
+
+-- a coordinate or a weight where every step of `power` is exact: finite, at most 2 ^ 109 in
+-- size, and zero or at least 2 ^ -109
+abbrev pub Coord5 : Float → Type 0
+Coord5 x =
+    IsFinite x
+    × (abs (val x) ≤ nat (2 ^ 109))
+    × ((val x ≡ 𝟘) ⊎ (1 // (2 ^ 109) ≤ abs (val x)))
+
+abbrev pub Coords5 : List Float → Type 0
+Coords5 [] = ⊤
+Coords5 (x ∷ xs) = Coord5 x × Coords5 xs
+
+-- a part of a difference of such: a whole number of steps of 2 ^ -161, at most 2 ^ 111; a part
+-- of a product of two parts: of 2 ^ -322, at most 2 ^ 223; and of a product of such a piece and
+-- a part: of 2 ^ -483, at most 2 ^ 335
+abbrev pub Part5 : Float → Type 0
+Part5 x = IsFinite x × Multiple binary64 913 (val x) × (abs (val x) ≤ nat (2 ^ 111))
+
+abbrev pub Piece5 : Float → Type 0
+Piece5 x = IsFinite x × Multiple binary64 752 (val x) × (abs (val x) ≤ nat (2 ^ 223))
+
+abbrev pub Third : Float → Type 0
+Third x = IsFinite x × Multiple binary64 591 (val x) × (abs (val x) ≤ nat (2 ^ 335))
+
+abbrev pub AllPieces5 : List Float → Type 0
+AllPieces5 [] = ⊤
+AllPieces5 (x ∷ xs) = Piece5 x × AllPieces5 xs
+
+abbrev pub AllThirds : List Float → Type 0
+AllThirds [] = ⊤
+AllThirds (x ∷ xs) = Third x × AllThirds xs
+
+-- the eight doubles are finite, and two by two their sums are the coordinates and the weight of
+-- q − p
+abbrev pub Diffs4 : List Float → List Float
+    → Float × Float × Float × Float × Float × Float × Float × Float
+    → Type 0
+Diffs4 p q r =
+    IsFinite r.0 × IsFinite r.1 × IsFinite r.2 × IsFinite r.3
+    × IsFinite r.4 × IsFinite r.5 × IsFinite r.6 × IsFinite r.7
+    × (sum2 r.0 r.1 ≡ coord q 0 - coord p 0)
+    × (sum2 r.2 r.3 ≡ coord q 1 - coord p 1)
+    × (sum2 r.4 r.5 ≡ coord q 2 - coord p 2)
+    × (sum2 r.6 r.7 ≡ coord q 3 - coord p 3)
+
+abbrev pub Parts8 : Float × Float × Float × Float × Float × Float × Float × Float → Type 0
+Parts8 r =
+    Part5 r.0 × Part5 r.1 × Part5 r.2 × Part5 r.3 × Part5 r.4 × Part5 r.5 × Part5 r.6 × Part5 r.7
+
+-- (x + xe)² + (y + ye)² + (z + ze)² + w + we
+abbrev pub lift_value : Float → Float → Float → Float → Float → Float → Float → Float → ℚ
+lift_value x xe y ye z ze w we =
+    pair_value x xe x xe + pair_value y ye y ye + pair_value z ze z ze + sum2 w we
+
+-- det[p; q; r] over the x, y, z of three differences, as six triples, the sign of each carried
+-- by its first factor
+abbrev pub cof_value : Float × Float × Float × Float × Float × Float × Float × Float
+    → Float × Float × Float × Float × Float × Float × Float × Float
+    → Float × Float × Float × Float × Float × Float × Float × Float
+    → ℚ
+cof_value p q r =
+    triple_value p.4 p.5 q.0 q.1 r.2 r.3
+    + triple_value (F.neg p.4) (F.neg p.5) r.0 r.1 q.2 q.3
+    + triple_value (F.neg q.4) (F.neg q.5) p.0 p.1 r.2 r.3
+    + triple_value q.4 q.5 r.0 r.1 p.2 p.3
+    + triple_value r.4 r.5 p.0 p.1 q.2 q.3
+    + triple_value (F.neg r.4) (F.neg r.5) q.0 q.1 p.2 p.3
+
+abbrev pub term_value : Float × Float × Float × Float × Float × Float × Float × Float
+    → Float → Float
+    → Float × Float × Float × Float × Float × Float × Float × Float
+    → Float × Float × Float × Float × Float × Float × Float × Float
+    → Float × Float × Float × Float × Float × Float × Float × Float
+    → ℚ
+term_value l w we p q r = lift_value l.0 l.1 l.2 l.3 l.4 l.5 w we * cof_value p q r

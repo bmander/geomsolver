@@ -2,7 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.predicates.crate.given use product_onto-given, scale_by-given, scale_onto-given
-from Rattle.predicates.specs use AllFinite, AllPieces, product_value, scaled, scaled_by, total
+from Rattle.predicates.specs use
+    AllFinite, AllPieces, AllPieces5, AllThirds, Part5, product_value, scaled, scaled_by, total
 from reals.Rational.Rat use ◌+◌
 from std.Path use ◌≡◌
 
@@ -13,7 +14,10 @@ scale_onto = record {
     (AllFinite now.args.out.old → AllFinite now.out.old)
     × (total now.out.old + scaled now.t-iterator now.args.z now.args.ze
       ≡ total now.args.out.old + scaled now.args.terms.now now.args.z now.args.ze)
-    × (AllPieces now.args.terms.now → AllPieces now.t-iterator);
+    × (AllPieces now.args.terms.now → AllPieces now.t-iterator)
+    × (AllPieces5 now.args.terms.now → AllPieces5 now.t-iterator)
+    × (AllPieces5 now.args.terms.now → Part5 now.args.z → Part5 now.args.ze
+      → AllThirds now.args.out.old → AllThirds now.out.old);
 }
 
 -- the same for one multiplier
@@ -23,7 +27,8 @@ scale_by = record {
     (AllFinite now.args.out.old → AllFinite now.out.old)
     × (total now.out.old + scaled_by now.args.x now.y-iterator
       ≡ total now.args.out.old + scaled_by now.args.x now.args.ys.now)
-    × (AllPieces now.args.ys.now → AllPieces now.y-iterator);
+    × (AllPieces now.args.ys.now → AllPieces now.y-iterator)
+    × (AllPieces5 now.args.ys.now → AllPieces5 now.y-iterator);
 }
 
 -- and for a list of multipliers, each taken with the whole of ys
@@ -33,5 +38,6 @@ product_onto = record {
     (AllFinite now.args.out.old → AllFinite now.out.old)
     × (total now.out.old + product_value now.x-iterator now.args.ys.now
       ≡ total now.args.out.old + product_value now.args.xs.now now.args.ys.now)
-    × (AllPieces now.args.xs.now → AllPieces now.x-iterator);
+    × (AllPieces now.args.xs.now → AllPieces now.x-iterator)
+    × (AllThirds now.args.xs.now → AllThirds now.x-iterator);
 }

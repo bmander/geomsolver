@@ -1,14 +1,18 @@
-//! The proved `orient2`, `orient3` and `in_circle` against the kernel's own
-//! (`util::predicates::orient2`, `orient` and `in_circle`, a filter and then Shewchuk's
-//! expansions), on families of points made to reach the exact path: `check [COUNT]`.  The proved
-//! ones are the oracle: where the two differ, the kernel's is wrong.
+//! The proved `orient2`, `orient3`, `in_circle` and `power` against the kernel's own
+//! (`util::predicates`'s `orient2`, `orient`, `in_circle` and `power`, a filter and then
+//! Shewchuk's expansions), on families of points made to reach the exact path: `check [COUNT]`.
+//! The proved ones are the oracle: where the two differ, the kernel's is wrong.  `power` is given
+//! a tenth of the count: one call of the proved one adds forty thousand doubles.
 use cad_kernel::util::predicates::{exact_calls,in_circle as kernel_circle,orient as kernel3,
-    orient2 as kernel2};
+    orient2 as kernel2,power as kernel_power,Weighted};
 use cad_kernel::util::rng::Rng;
-use predicates::{in_circle as proved_circle,orient2 as proved2,orient3 as proved3};
+use predicates::{in_circle as proved_circle,orient2 as proved2,orient3 as proved3,
+    power as proved_power};
 
 type Q = [f64;2];
 type P = [f64;3];
+/// A point and its weight.
+type W = [f64;4];
 
 #[derive(Default)]
 struct Tally { same: u64,differ: u64,refused: u64,signs: [u64;3] }
@@ -39,6 +43,11 @@ impl Tally {
     }
     fn circle(&mut self,a: Q,b: Q,c: Q,d: Q) {
         self.compare(kernel_circle(a,b,c,d),proved_circle(a,b,c,d),&[&a,&b,&c,&d]);
+    }
+    fn power(&mut self,p: [W;5]) {
+        let k = |q: W| Weighted { p: [q[0],q[1],q[2]],w: q[3] };
+        self.compare(kernel_power(k(p[0]),k(p[1]),k(p[2]),k(p[3]),k(p[4])),
+            proved_power(p[0],p[1],p[2],p[3],p[4]),&[&p[0],&p[1],&p[2],&p[3],&p[4]]);
     }
     fn report(&self,name: &str,exact_before: u64) {
         println!("{name}: same {} differ {} refused {} | negative {} zero {} positive {} | kernel \
@@ -250,6 +259,103 @@ fn circle(count: usize,rng: &mut Rng) {
     t.report("exponents from -170 to 170, half of them nearly on a circle",before);
 }
 
+/// The point at `r` from `o` in a direction drawn evenly from a cube, as doubles round it, moved
+/// by a few doubles.
+fn on_sphere(rng: &mut Rng,o: P,r: f64) -> P {
+    let u = [rng.uniform(-1.,1.),rng.uniform(-1.,1.),rng.uniform(-1.,1.)];
+    let long = (u[0]*u[0]+u[1]*u[1]+u[2]*u[2]).sqrt();
+    let mut at = [0.;3];
+    for k in 0..3 {
+        let by = rng.int(5);
+        at[k] = nudged(o[k]+r*u[k]/long,by);
+    }
+    at
+}
+
+/// `p` with the weight `w`.
+fn weighted(p: P,w: f64) -> W { [p[0],p[1],p[2],w] }
+
+fn spheres(count: usize,rng: &mut Rng) {
+    let point =
+        |rng: &mut Rng| [rng.uniform(-100.,100.),rng.uniform(-100.,100.),rng.uniform(-100.,100.)];
+    let grid = |rng: &mut Rng| [rng.int(5) as f64-2.,rng.int(5) as f64-2.,rng.int(5) as f64-2.,
+        rng.int(5) as f64-2.];
+    let five = |rng: &mut Rng,one: &mut dyn FnMut(&mut Rng) -> W| {
+        let mut p = [[0.;4];5];
+        for q in p.iter_mut() { *q = one(rng); }
+        p
+    };
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let p = five(rng,&mut |rng| { let w = rng.uniform(-100.,100.); weighted(point(rng),w) });
+        t.power(p);
+    }
+    t.report("any five weighted points",before);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let (o,r) = (point(rng),rng.uniform(1.,100.));
+        let p = five(rng,&mut |rng| weighted(on_sphere(rng,o,r),0.));
+        t.power(p);
+    }
+    t.report("five nearly on one sphere, no weights",before);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let (o,r2) = (point(rng),rng.uniform(-1000.,1000.));
+        let p = five(rng,&mut |rng| {
+            let q = point(rng);
+            let apart = (q[0]-o[0])*(q[0]-o[0])+(q[1]-o[1])*(q[1]-o[1])+(q[2]-o[2])*(q[2]-o[2]);
+            let by = rng.int(5);
+            weighted(q,nudged(apart-r2,by))
+        });
+        t.power(p);
+    }
+    t.report("five weighted to be nearly orthogonal to one sphere",before);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let e = rng.int(41) as i64-20;
+        let unit = scaled(rng,e).abs();
+        let p = five(rng,&mut |rng| {
+            let q = grid(rng);
+            [q[0]*unit+0.1,q[1]*unit+0.1,q[2]*unit+0.1,q[3]*unit*unit]
+        });
+        t.power(p);
+    }
+    t.report("a weighted lattice, scaled and shifted off the origin",before);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let unit = power(rng.int(101) as i64-50);
+        let p = five(rng,&mut |rng| {
+            let q = grid(rng);
+            [(q[0]+3.)*unit,(q[1]-5.)*unit,(q[2]+7.)*unit,q[3]*unit*unit]
+        });
+        t.power(p);
+    }
+    t.report("a weighted lattice, scaled by a power of two: every step exact",before);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let e = rng.int(81) as i64-40;
+        let one = |rng: &mut Rng| { let by = rng.int(41) as i64-20; scaled(rng,e+by) };
+        let wide = |rng: &mut Rng| [one(rng),one(rng),one(rng)];
+        let (o,r) = (wide(rng),one(rng).abs());
+        let near = rng.int(2) == 0;
+        let p = five(rng,&mut |rng| {
+            if near { weighted(on_sphere(rng,o,r),0.) } else {
+                let by = rng.int(41) as i64-20;
+                let w = scaled(rng,2*e+by);
+                weighted(wide(rng),w)
+            }
+        });
+        t.power(p);
+    }
+    t.report("exponents from -60 to 60, weights from -100 to 100, half nearly on a sphere",before);
+}
+
 /// The exponent the wide families of `space` and `circle` are centred within: they spread by
 /// twenty more, and a point of a plane or a circle gains a few, which stays inside the 190
 /// `orient3` and `in_circle` promise an answer to.
@@ -261,4 +367,5 @@ fn main() {
     plane(count,&mut rng);
     space(count,&mut rng);
     circle(count,&mut rng);
+    spheres(count/10,&mut rng);
 }

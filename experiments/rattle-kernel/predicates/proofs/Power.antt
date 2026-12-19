@@ -1,0 +1,163 @@
+-- The values in `power`: the differences from e read against the coordinates and weights, a
+-- term as its lift times its cofactor, and the four terms, whose sum is minus the kernel's `det`.
+
+use RattleFloats.Ieee as F
+from Rattle.exact.specs use DiffOf
+from Rattle.predicates.crate.proofs.Grow use pushed
+from Rattle.predicates.crate.proofs.Terms use coord_at
+from Rattle.predicates.crate.proofs.Terms3 use turned
+from Rattle.predicates.specs use
+    AllFinite, Diffs4, Grew, conflict, power_det, product_value, sum2, term_value, total
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use List, Some, [], ◌++◌, ◌∷◌
+from native.List use get_elem?
+from reals.Rational.Rat use neg, ℚ, ◌*◌, ◌+◌, ◌-◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- diffs4
+pub differences4 : (p q : List Float) (px py pz pw qx qy qz qw : Float) (x y z w : Float × Float)
+    → get_elem? p 0 ≡ Some px
+    → get_elem? p 1 ≡ Some py
+    → get_elem? p 2 ≡ Some pz
+    → get_elem? p 3 ≡ Some pw
+    → get_elem? q 0 ≡ Some qx
+    → get_elem? q 1 ≡ Some qy
+    → get_elem? q 2 ≡ Some qz
+    → get_elem? q 3 ≡ Some qw
+    → DiffOf qx px x.0 x.1
+    → DiffOf qy py y.0 y.1
+    → DiffOf qz pz z.0 z.1
+    → DiffOf qw pw w.0 w.1
+    → Diffs4 p q (x.0, x.1, y.0, y.1, z.0, z.1, w.0, w.1)
+differences4 p q px py pz pw qx qy qz qw x y z w p0 p1 p2 p3 q0 q1 q2 q3 X Y Z W =
+    let P0 = coord_at p 0 px p0 in
+    let P1 = coord_at p 1 py p1 in
+    let P2 = coord_at p 2 pz p2 in
+    let P3 = coord_at p 3 pw p3 in
+    let Q0 = coord_at q 0 qx q0 in
+    let Q1 = coord_at q 1 qy q1 in
+    let Q2 = coord_at q 2 qz q2 in
+    let Q3 = coord_at q 3 qw q3 in
+    (X.0, X.1, Y.0, Y.1, Z.0, Z.1, W.0, W.1,
+      lin (X.3 & P0 & Q0) (reify atom) unfold follows in tt,
+      lin (Y.3 & P1 & Q1) (reify atom) unfold follows in tt,
+      lin (Z.3 & P2 & Q2) (reify atom) unfold follows in tt,
+      lin (W.3 & P3 & Q3) (reify atom) unfold follows in tt)
+
+-- ---- lists pushed from nothing
+pub chain4 : (o0 o1 o2 o3 o4 : List Float) (q1 q2 q3 q4 : ℚ)
+    → o0 ≡ []
+    → Grew o0 o1 q1
+    → Grew o1 o2 q2
+    → Grew o2 o3 q3
+    → Grew o3 o4 q4
+    → AllFinite o4 × (total o4 ≡ q1 + q2 + q3 + q4)
+chain4 o0 o1 o2 o3 o4 q1 q2 q3 q4 e G1 G2 G3 G4 =
+    let empty : AllFinite o0 = subst AllFinite (sym e) tt in
+    (G4.0 (G3.0 (G2.0 (G1.0 empty))),
+      lin (ap total e & G1.1 & G2.1 & G3.1 & G4.1) (reify atom) unfold follows in tt)
+
+pub chain6 : (o0 o1 o2 o3 o4 o5 o6 : List Float) (q1 q2 q3 q4 q5 q6 : ℚ)
+    → o0 ≡ []
+    → Grew o0 o1 q1
+    → Grew o1 o2 q2
+    → Grew o2 o3 q3
+    → Grew o3 o4 q4
+    → Grew o4 o5 q5
+    → Grew o5 o6 q6
+    → total o6 ≡ q1 + q2 + q3 + q4 + q5 + q6
+chain6 o0 o1 o2 o3 o4 o5 o6 q1 q2 q3 q4 q5 q6 e G1 G2 G3 G4 G5 G6 =
+    lin (ap total e & G1.1 & G2.1 & G3.1 & G4.1 & G5.1 & G6.1) (reify atom) unfold follows in tt
+
+-- the lift: three squares, then the weight's two doubles
+pub lifted : (o0 o1 o2 o3 o4 o5 : List Float) (q1 q2 q3 : ℚ) (w we : Float)
+    → o0 ≡ []
+    → Grew o0 o1 q1
+    → Grew o1 o2 q2
+    → Grew o2 o3 q3
+    → o4 ≡ o3 ++ [ w ]
+    → o5 ≡ o4 ++ [ we ]
+    → total o5 ≡ q1 + q2 + q3 + sum2 w we
+lifted o0 o1 o2 o3 o4 o5 q1 q2 q3 w we e G1 G2 G3 p1 p2 =
+    let s1 = pushed _ _ _ p1 in
+    let s2 = pushed _ _ _ p2 in
+    lin (ap total e & G1.1 & G2.1 & G3.1 & s1.0 & s2.0) (reify atom) unfold follows in tt
+
+-- a term: the cofactor's list times the lift's
+pub termed : (o n xs ys cof lift : List Float) (L C : ℚ)
+    → xs ≡ cof
+    → ys ≡ lift
+    → total cof ≡ C
+    → total lift ≡ L
+    → Grew o n (product_value xs ys)
+    → Grew o n (L * C)
+termed o n xs ys cof lift L C ex ey tc tl G =
+    let m : total xs * total ys ≡ C * L =
+      ap (λ q. q * total ys) (ap total ex ∙ tc) ∙ ap (λ q. C * q) (ap total ey ∙ tl) in
+    (G.0, lin (G.1 & m) (reify atom) unfold follows in tt)
+
+-- ---- the four terms
+-- a term's value, its doubles' sums named: (X² + Y² + Z² + N) det[p; q; r] as six triples
+abbrev tv : (X Y Z N PX PY PZ NP QX QY QZ NQ RX RY RZ NR : ℚ) → ℚ
+tv X Y Z N PX PY PZ NP QX QY QZ NQ RX RY RZ NR =
+    (X * X + Y * Y + Z * Z + N)
+    * (PZ * QX * RY + NP * RX * QY + NQ * PX * RY + QZ * RX * PY + RZ * PX * QY + NR * QX * PY)
+
+-- the four terms are minus the kernel's `det`, once the differences are named
+identity : (ax ay az bx by bz cx cy cz dx dy dz wa wb wc wd : ℚ)
+    (naz nbz ncz ndz nwa nwb nwc nwd : ℚ)
+    (Ax Ay Az Bx By Bz Cx Cy Cz Dx Dy Dz Wa Wb Wc Wd : ℚ)
+    → naz ≡ neg az → nbz ≡ neg bz → ncz ≡ neg cz → ndz ≡ neg dz
+    → nwa ≡ neg wa → nwb ≡ neg wb → nwc ≡ neg wc → nwd ≡ neg wd
+    → ax ≡ Ax → ay ≡ Ay → az ≡ Az → bx ≡ Bx
+    → by ≡ By → bz ≡ Bz → cx ≡ Cx → cy ≡ Cy
+    → cz ≡ Cz → dx ≡ Dx → dy ≡ Dy → dz ≡ Dz
+    → wa ≡ Wa → wb ≡ Wb → wc ≡ Wc → wd ≡ Wd
+    → tv dx dy dz nwd bx by bz nbz ax ay az naz cx cy cz ncz
+        + tv cx cy cz nwc dx dy dz ndz ax ay az naz bx by bz nbz
+        + tv bx by bz nwb dx dy dz ndz cx cy cz ncz ax ay az naz
+        + tv ax ay az nwa bx by bz nbz cx cy cz ncz dx dy dz ndz
+      ≡ neg (power_det Ax Ay Az Wa Bx By Bz Wb Cx Cy Cz Wc Dx Dy Dz Wd)
+identity ax ay az bx by bz cx cy cz dx dy dz wa wb wc wd
+    naz nbz ncz ndz nwa nwb nwc nwd
+    Ax Ay Az Bx By Bz Cx Cy Cz Dx Dy Dz Wa Wb Wc Wd
+    n0 n1 n2 n3 n4 n5 n6 n7
+    e0 e1 e2 e3 e4 e5 e6 e7
+    e8 e9 e10 e11 e12 e13 e14 e15 =
+    rw (n0, n1, n2, n3, n4, n5, n6, n7,
+      e0, e1, e2, e3, e4, e5, e6, e7,
+      e8, e9, e10, e11, e12, e13, e14, e15)
+      (ring (reify atom) unfold alike in tt)
+
+pub assembled_power : (a b c d e : List Float)
+    (u v w x : Float × Float × Float × Float × Float × Float × Float × Float)
+    (o0 o1 o2 o3 o4 : List Float)
+    → Diffs4 e a u
+    → Diffs4 e b v
+    → Diffs4 e c w
+    → Diffs4 e d x
+    → o0 ≡ []
+    → Grew o0 o1 (term_value x (F.neg x.6) (F.neg x.7) v u w)
+    → Grew o1 o2 (term_value w (F.neg w.6) (F.neg w.7) x u v)
+    → Grew o2 o3 (term_value v (F.neg v.6) (F.neg v.7) x w u)
+    → Grew o3 o4 (term_value u (F.neg u.6) (F.neg u.7) v w x)
+    → AllFinite o4 × (total o4 ≡ conflict a b c d e)
+assembled_power a b c d e u v w x o0 o1 o2 o3 o4 U V W X z G1 G2 G3 G4 =
+    let S = chain4 o0 o1 o2 o3 o4 _ _ _ _ z G1 G2 G3 G4 in
+    let I =
+      identity
+        (sum2 u.0 u.1) (sum2 u.2 u.3) (sum2 u.4 u.5) (sum2 v.0 v.1) (sum2 v.2 v.3) (sum2 v.4 v.5)
+        (sum2 w.0 w.1) (sum2 w.2 w.3) (sum2 w.4 w.5) (sum2 x.0 x.1) (sum2 x.2 x.3) (sum2 x.4 x.5)
+        (sum2 u.6 u.7) (sum2 v.6 v.7) (sum2 w.6 w.7) (sum2 x.6 x.7) (sum2 (F.neg u.4) (F.neg u.5))
+        (sum2 (F.neg v.4) (F.neg v.5)) (sum2 (F.neg w.4) (F.neg w.5))
+        (sum2 (F.neg x.4) (F.neg x.5)) (sum2 (F.neg u.6) (F.neg u.7))
+        (sum2 (F.neg v.6) (F.neg v.7)) (sum2 (F.neg w.6) (F.neg w.7))
+        (sum2 (F.neg x.6) (F.neg x.7))
+        _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+        (turned u.4 u.5 U.4 U.5) (turned v.4 v.5 V.4 V.5) (turned w.4 w.5 W.4 W.5)
+        (turned x.4 x.5 X.4 X.5) (turned u.6 u.7 U.6 U.7) (turned v.6 v.7 V.6 V.7)
+        (turned w.6 w.7 W.6 W.7) (turned x.6 x.7 X.6 X.7)
+        U.8 U.9 U.10 V.8 V.9 V.10 W.8 W.9 W.10 X.8 X.9 X.10 U.11 V.11 W.11 X.11 in
+    (S.0, S.1 ∙ I)

@@ -27,7 +27,7 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- a whole number of fine enough steps, not too large, is a factor
-grained : (x : Float) (k : ℕ) (n : ℕ)
+pub grained : (x : Float) (k : ℕ) (n : ℕ)
     → IsFinite x
     → Multiple binary64 k (val x)
     → abs (val x) ≤ nat (2 ^ n)

@@ -1,7 +1,7 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# The proved `orient2`, `orient3` and `in_circle` held against the kernel's own, from the Rust
-# dialect: `check [COUNT]` prints, for each family of points, how often the two agree.
+# The proved predicates held against the kernel's own, from the Rust dialect: `check [COUNT]`
+# prints, for each family of points, how often the two agree.
 rattle_binary(
     name = "check",
     crate_edition = "2021",

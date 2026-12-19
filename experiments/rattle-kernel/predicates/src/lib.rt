@@ -1,6 +1,6 @@
-//! The orientation of three points in the plane and of four in space, and a point against the
-//! circle of three, exact, after `cad-kernel`'s `util::predicates::orient2`, `orient` and
-//! `in_circle`.
+//! The orientation of three points in the plane and of four in space, a point against the circle
+//! of three, and a weighted point against the orthosphere of four, exact, after `cad-kernel`'s
+//! `util::predicates`: its `orient2`, `orient`, `in_circle` and `power`.
 
 ghost { from RattleFloats.Ieee use Float };
 
@@ -103,6 +103,18 @@ fn pair(x: f64, xe: f64, y: f64, ye: f64) -> Option<[f64; 8]>
     ensures complete {
         specs.Part x → specs.Part xe → specs.Part y → specs.Part ye → result ≢ None
     }
+    ensures fine5 {
+        (r : List Float)
+            → result ≡ Some r
+            → specs.Part5 x
+            → specs.Part5 xe
+            → specs.Part5 y
+            → specs.Part5 ye
+            → specs.AllPieces5 r
+    }
+    ensures complete5 {
+        specs.Part5 x → specs.Part5 xe → specs.Part5 y → specs.Part5 ye → result ≢ None
+    }
 {
     let (p0, p1) = exact::two_product_checked(x, y)?;
     let (p2, p3) = exact::two_product_checked(x, ye)?;
@@ -119,6 +131,17 @@ fn scale_onto(out: &mut Vec<f64>, terms: &[f64], z: f64, ze: f64) -> bool
         result ≡ true → specs.Grew out.old out.new (specs.scaled terms.now z ze)
     }
     ensures complete { specs.AllPieces terms.now → specs.Part z → specs.Part ze → result ≡ true }
+    ensures fine5 {
+        result ≡ true
+            → specs.AllPieces5 terms.now
+            → specs.Part5 z
+            → specs.Part5 ze
+            → specs.AllThirds out.old
+            → specs.AllThirds out.new
+    }
+    ensures complete5 {
+        specs.AllPieces5 terms.now → specs.Part5 z → specs.Part5 ze → result ≡ true
+    }
 {
     for &t in terms {
         let Some((p, e)) = exact::two_product_checked(t, z) else {
@@ -144,6 +167,18 @@ fn triple(out: &mut Vec<f64>, x: f64, xe: f64, y: f64, ye: f64, z: f64, ze: f64)
     }
     ensures complete {
         specs.Part x → specs.Part xe → specs.Part y → specs.Part ye → specs.Part z → specs.Part ze
+            → result ≡ true
+    }
+    ensures fine5 {
+        result ≡ true
+            → specs.Part5 x → specs.Part5 xe → specs.Part5 y → specs.Part5 ye
+            → specs.Part5 z → specs.Part5 ze
+            → specs.AllThirds out.old
+            → specs.AllThirds out.new
+    }
+    ensures complete5 {
+        specs.Part5 x → specs.Part5 xe → specs.Part5 y → specs.Part5 ye
+            → specs.Part5 z → specs.Part5 ze
             → result ≡ true
     }
 {
@@ -247,6 +282,18 @@ fn pair_onto(out: &mut Vec<f64>, x: f64, xe: f64, y: f64, ye: f64) -> bool
     ensures complete {
         specs.Part x → specs.Part xe → specs.Part y → specs.Part ye → result ≡ true
     }
+    ensures fine5 {
+        result ≡ true
+            → specs.Part5 x
+            → specs.Part5 xe
+            → specs.Part5 y
+            → specs.Part5 ye
+            → specs.AllPieces5 out.old
+            → specs.AllPieces5 out.new
+    }
+    ensures complete5 {
+        specs.Part5 x → specs.Part5 xe → specs.Part5 y → specs.Part5 ye → result ≡ true
+    }
 {
     let Some((p0, p1)) = exact::two_product_checked(x, y) else {
         return false;
@@ -277,6 +324,7 @@ fn pair_onto(out: &mut Vec<f64>, x: f64, xe: f64, y: f64, ye: f64) -> bool
 fn scale_by(out: &mut Vec<f64>, ys: &[f64], x: f64) -> bool
     ensures sound { result ≡ true → specs.Grew out.old out.new (specs.scaled_by x ys.now) }
     ensures complete { specs.Piece x → specs.AllPieces ys.now → result ≡ true }
+    ensures complete5 { specs.Third x → specs.AllPieces5 ys.now → result ≡ true }
 {
     for &y in ys {
         let Some((p, e)) = exact::two_product_checked(x, y) else {
@@ -296,6 +344,7 @@ fn product_onto(out: &mut Vec<f64>, xs: &[f64], ys: &[f64]) -> bool
         result ≡ true → specs.Grew out.old out.new (specs.product_value xs.now ys.now)
     }
     ensures complete { specs.AllPieces xs.now → specs.AllPieces ys.now → result ≡ true }
+    ensures complete5 { specs.AllThirds xs.now → specs.AllPieces5 ys.now → result ≡ true }
 {
     for &x in xs {
         if !scale_by(out, ys, x) {
@@ -386,9 +435,150 @@ pub fn in_circle(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<i
     signs::sign_of_sum(&terms)
 }
 
+// ---- the power of a weighted point
+
+/// The coordinates and the weight of `q − p`, each as a difference and its error: `None` unless
+/// each is exact.
+#[total]
+fn diffs4(p: [f64; 4], q: [f64; 4]) -> Option<(f64, f64, f64, f64, f64, f64, f64, f64)>
+    ensures sound {
+        (r : Float × Float × Float × Float × Float × Float × Float × Float)
+            → result ≡ Some r
+            → specs.Diffs4 p q r
+    }
+    ensures fine {
+        (r : Float × Float × Float × Float × Float × Float × Float × Float)
+            → result ≡ Some r
+            → specs.Coords5 p
+            → specs.Coords5 q
+            → specs.Parts8 r
+    }
+    ensures complete { specs.Coords5 p → specs.Coords5 q → result ≢ None }
+{
+    let (px, py, pz, pw) = (p[0], p[1], p[2], p[3]);
+    let (qx, qy, qz, qw) = (q[0], q[1], q[2], q[3]);
+    let (x, xe) = exact::two_diff_checked(qx, px)?;
+    let (y, ye) = exact::two_diff_checked(qy, py)?;
+    let (z, ze) = exact::two_diff_checked(qz, pz)?;
+    let (w, we) = exact::two_diff_checked(qw, pw)?;
+    Some((x, xe, y, ye, z, ze, w, we))
+}
+
+/// Pushes onto `out` the doubles of `(|l|² + w + we) det[p; q; r]`, with `l`, `p`, `q`, `r` the
+/// differences of `diffs4` (their weights unread but `l`'s, which comes negated as `w`, `we`): a
+/// list of 26 pieces, the lift, times a list of 192, the cofactor, two doubles a product.
+#[total]
+fn term(
+    out: &mut Vec<f64>,
+    l: (f64, f64, f64, f64, f64, f64, f64, f64),
+    w: f64,
+    we: f64,
+    p: (f64, f64, f64, f64, f64, f64, f64, f64),
+    q: (f64, f64, f64, f64, f64, f64, f64, f64),
+    r: (f64, f64, f64, f64, f64, f64, f64, f64),
+) -> bool
+    ensures sound {
+        result ≡ true → specs.Grew out.old out.new (specs.term_value l w we p q r)
+    }
+    ensures complete {
+        specs.Parts8 l → specs.Part5 w → specs.Part5 we
+            → specs.Parts8 p → specs.Parts8 q → specs.Parts8 r
+            → result ≡ true
+    }
+{
+    let mut lift = Vec::new();
+    if !pair_onto(&mut lift, l.0, l.1, l.0, l.1) {
+        return false;
+    }
+    if !pair_onto(&mut lift, l.2, l.3, l.2, l.3) {
+        return false;
+    }
+    if !pair_onto(&mut lift, l.4, l.5, l.4, l.5) {
+        return false;
+    }
+    lift.push(w);
+    lift.push(we);
+    // pz (qx ry − rx qy) − qz (px ry − rx py) + rz (px qy − qx py)
+    let mut cof = Vec::new();
+    if !triple(&mut cof, p.4, p.5, q.0, q.1, r.2, r.3) {
+        return false;
+    }
+    if !triple(&mut cof, -p.4, -p.5, r.0, r.1, q.2, q.3) {
+        return false;
+    }
+    if !triple(&mut cof, -q.4, -q.5, p.0, p.1, r.2, r.3) {
+        return false;
+    }
+    if !triple(&mut cof, q.4, q.5, r.0, r.1, p.2, p.3) {
+        return false;
+    }
+    if !triple(&mut cof, r.4, r.5, p.0, p.1, q.2, q.3) {
+        return false;
+    }
+    if !triple(&mut cof, -r.4, -r.5, q.0, q.1, p.2, p.3) {
+        return false;
+    }
+    product_onto(out, &cof, &lift)
+}
+
+/// 39,936 doubles whose exact sum is minus the kernel's `power` determinant, with every difference
+/// taken from `e`: four terms, each a lift less its weight times a cofactor.
+/// `None` when a coordinate, a weight or an intermediate is outside the range where every step is
+/// exact; never when each is finite and zero or between `2^-109` and `2^109` in size.
+#[total]
+pub fn power_terms(a: [f64; 4], b: [f64; 4], c: [f64; 4], d: [f64; 4], e: [f64; 4])
+    -> Option<Vec<f64>>
+    ensures sound {
+        (t : List Float) → result ≡ Some t
+            → specs.AllFinite t × (specs.total t ≡ specs.conflict a b c d e)
+    }
+    ensures complete {
+        specs.Coords5 a → specs.Coords5 b → specs.Coords5 c → specs.Coords5 d → specs.Coords5 e
+            → result ≢ None
+    }
+{
+    let u = diffs4(e, a)?;
+    let v = diffs4(e, b)?;
+    let w = diffs4(e, c)?;
+    let x = diffs4(e, d)?;
+    let mut out = Vec::new();
+    // −det = (ld − wd)(−abc) + (lc − wc) dab + (lb − wb)(−cda) + (la − wa) bcd: each cofactor's
+    // rows ordered to carry its sign, −abc = det[b; a; c] and −cda = det[d; c; a]
+    if !term(&mut out, x, -x.6, -x.7, v, u, w) {
+        return None;
+    }
+    if !term(&mut out, w, -w.6, -w.7, x, u, v) {
+        return None;
+    }
+    if !term(&mut out, v, -v.6, -v.7, x, w, u) {
+        return None;
+    }
+    if !term(&mut out, u, -u.6, -u.7, v, w, x) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Whether `e` is in conflict with the positively oriented tetrahedron `abcd` of weighted points
+/// (x, y, z, weight): 1 when its power with respect to the tetrahedron's orthosphere is negative
+/// (inside the sphere, for zero weights), 0 on it, −1 outside.  Exact.  `None` outside the range
+/// where every step is exact, so never for coordinates and weights that are finite and zero or
+/// between `2^-109` and `2^109` in size.
+#[total]
+pub fn power(a: [f64; 4], b: [f64; 4], c: [f64; 4], d: [f64; 4], e: [f64; 4]) -> Option<i8>
+    ensures sound { (s : ℤ) → result ≡ Some s → specs.SignOf (specs.conflict a b c d e) s }
+    ensures complete {
+        specs.Coords5 a → specs.Coords5 b → specs.Coords5 c → specs.Coords5 d → specs.Coords5 e
+            → result ≢ None
+    }
+{
+    let terms = power_terms(a, b, c, d, e)?;
+    signs::sign_of_sum(&terms)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{in_circle, orient2, orient2_terms, orient3};
+    use super::{in_circle, orient2, orient2_terms, orient3, power};
     use core::num::MaybeNan;
     use core::num::casts::FloatCast;
 
@@ -596,5 +786,82 @@ mod tests {
         assert!(in_circle([f64::NAN, 0.0], [1.0, 0.0], [0.0, 1.0], o).is_none());
         assert!(in_circle([0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [f64::INFINITY, 0.0]).is_none());
         assert!(in_circle([1e300, 0.0], [1.0, 0.0], [0.0, 1.0], o).is_none());
+    }
+
+    #[test]
+    fn unit_tetrahedron_power() {
+        let (o, x) = ([0.0; 4], [1.0, 0.0, 0.0, 0.0]);
+        let (y, z) = ([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]);
+        let p = |q: [f64; 4]| [q[0], q[1], q[2]];
+        assert!(orient3(p(o), p(x), p(y), p(z)) == Some(1));
+        // the circumcentre (1/2, 1/2, 1/2) is inside, a far point outside
+        assert!(power(o, x, y, z, [0.5, 0.5, 0.5, 0.0]) == Some(1));
+        assert!(power(o, x, y, z, [10.0, 10.0, 10.0, 0.0]) == Some(-1));
+        // two of the tetrahedron's points swapped, the signs turn
+        assert!(power(x, o, y, z, [0.5, 0.5, 0.5, 0.0]) == Some(-1));
+        assert!(power(o, x, z, y, [10.0, 10.0, 10.0, 0.0]) == Some(1));
+    }
+
+    #[test]
+    fn on_the_sphere() {
+        // (0, 3, 0), (3, 0, 0), (0, 0, 3), (−1, −2, −2) and (2, −1, 2) are on the sphere of
+        // radius 3 about the origin, the first four positively oriented; scaled by 1/8 and moved
+        // by (13/32, −23/32, 37/32), every coordinate is still exact in a double
+        let a = [0.40625, -0.34375, 1.15625, 0.0];
+        let b = [0.78125, -0.71875, 1.15625, 0.0];
+        let c = [0.40625, -0.71875, 1.53125, 0.0];
+        let d = [0.28125, -0.96875, 0.90625, 0.0];
+        assert!(power(a, b, c, d, [0.65625, -0.84375, 1.40625, 0.0]) == Some(0));
+        assert!(power(a, b, c, d, [0.40625, -0.71875, 1.15625, 0.0]) == Some(1));
+        // e's x is 2/8 beyond the centre's: the next double down moves it toward the centre, so
+        // inside the sphere, and the next up away from it, outside
+        assert!(power(a, b, c, d, [0.6562499999999999, -0.84375, 1.40625, 0.0]) == Some(1));
+        assert!(power(a, b, c, d, [0.6562500000000001, -0.84375, 1.40625, 0.0]) == Some(-1));
+        assert!(power(b, a, c, d, [0.6562499999999999, -0.84375, 1.40625, 0.0]) == Some(-1));
+        assert!(power(a, b, d, c, [0.6562500000000001, -0.84375, 1.40625, 0.0]) == Some(1));
+    }
+
+    #[test]
+    fn weights() {
+        let (o, x) = ([0.0; 4], [1.0, 0.0, 0.0, 0.0]);
+        let (y, z) = ([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]);
+        // the sphere through the unit tetrahedron has centre (1/2, 1/2, 1/2) and r² = 3/4; e at
+        // (2, 1/2, 1/2) is at distance² 9/4, so its power |e − c|² − r² − w is 3/2 − w: out of
+        // conflict at w = 0 and 1, on the sphere at w = 3/2, in conflict at w = 2
+        assert!(power(o, x, y, z, [2.0, 0.5, 0.5, 0.0]) == Some(-1));
+        assert!(power(o, x, y, z, [2.0, 0.5, 0.5, 1.0]) == Some(-1));
+        assert!(power(o, x, y, z, [2.0, 0.5, 0.5, 1.5]) == Some(0));
+        assert!(power(o, x, y, z, [2.0, 0.5, 0.5, 2.0]) == Some(1));
+        // the four of weight 1: the orthosphere's r² is 3/4 − 1, so e at the centre has power
+        // 0 + 1/4 − w: zero at w = 1/4
+        let w = |q: [f64; 4]| [q[0], q[1], q[2], 1.0];
+        assert!(power(w(o), w(x), w(y), w(z), [0.5, 0.5, 0.5, 0.0]) == Some(-1));
+        assert!(power(w(o), w(x), w(y), w(z), [0.5, 0.5, 0.5, 0.25]) == Some(0));
+        assert!(power(w(o), w(x), w(y), w(z), [0.5, 0.5, 0.5, 0.5]) == Some(1));
+    }
+
+    #[test]
+    fn in_range_power() {
+        let t = 1.5407439555097887e-33; // 2^-109
+        let h = 6.490371073168535e32; // 2^109
+        let o = [0.0; 4];
+        assert!(power([t, 0.0, 0.0, t], [0.0, t, 0.0, 0.0], [0.0, 0.0, t, -t], [t, t, t, 0.0], o)
+            .is_some());
+        assert!(power([h, 0.0, 0.0, h], [0.0, h, 0.0, 0.0], [0.0, 0.0, h, -h], [h, h, h, 0.0], o)
+            .is_some());
+        assert!(power([h, t, 0.0, t], [-t, h, 0.0, h], [0.0, -h, h, t], [t, t, -h, -h],
+            [-h, t, h, 0.0]).is_some());
+    }
+
+    #[test]
+    fn out_of_range_power() {
+        let (o, x) = ([0.0; 4], [1.0, 0.0, 0.0, 0.0]);
+        let (y, z) = ([0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]);
+        assert!(power(o, x, y, z, [f64::NAN, 0.5, 0.5, 0.0]).is_none());
+        assert!(power(o, x, y, z, [0.5, 0.5, 0.5, f64::NAN]).is_none());
+        assert!(power([f64::INFINITY, 0.0, 0.0, 0.0], x, y, z, o).is_none());
+        assert!(power(o, x, y, [0.0, 0.0, 1.0, f64::INFINITY], [0.5, 0.5, 0.5, 0.0]).is_none());
+        assert!(power(o, [1e300, 0.0, 0.0, 0.0], y, z, [0.5, 0.5, 0.5, 0.0]).is_none());
+        assert!(power(o, x, y, z, [0.5, 0.5, 0.5, 1e300]).is_none());
     }
 }
