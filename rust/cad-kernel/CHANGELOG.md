@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.42.1] - 2026-12-19
+
 - Two surfaces touching along an edge and crossing beside it past a
   lune (their gap rising between by more than the tolerance) cross
   there of their own: a seed, a point near a touch branch and a vertex
