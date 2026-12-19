@@ -37,6 +37,18 @@ pub const FLATNESS_PX: f64 = 0.3;
 /// Recursion cap per span, so a pathological curve cannot make an unbounded polyline.
 const MAX_DEPTH: u32 = 10;
 
+/// The most chords a span is drawn in: what `MAX_DEPTH` halvings make of it.
+const MOST: usize = 1 << MAX_DEPTH;
+
+/// How near the span's end its evened chords are run to, as a part of the span, before the last
+/// is ended there.
+const EVEN: f64 = 1e-6;
+
+/// How far short of the tolerance a polynomial span's chords are marched, as a part of it: far
+/// more than rounding moves a chord's bound by, so that the proved bound (`proved::flat`) passes
+/// every chord at the tolerance itself.
+const SHORT: f64 = 1e-6;
+
 /// The parameter interval the curve is drawn over.
 pub fn domain(sk: &Sketch, i: usize) -> (f64, f64) {
     let s = &sk.splines[i];
@@ -98,6 +110,8 @@ fn spans_with_bounds(sk: &Sketch, i: usize) -> Vec<(usize, f64, f64)> {
 }
 
 
+/// A rational span, halved until a chord's middle and quarter points are within `tol` of the
+/// curve's: three samples, where a polynomial span has a bound (`Bend`).
 fn refine(
     sk: &Sketch,
     i: usize,
@@ -108,7 +122,7 @@ fn refine(
     pb: (f64, f64),
     tol: f64,
     depth: u32,
-    out: &mut Vec<(f64, f64)>,
+    out: &mut Vec<(f64, (f64, f64))>,
 ) {
     let m = 0.5 * (a + b);
     let pm = eval_on(sk, i, span, m).p;
@@ -120,11 +134,172 @@ fn refine(
         (q.0 - c.0).dhypot(q.1 - c.1) <= tol
     });
     if depth == 0 || ((pm.0 - cx).dhypot(pm.1 - cy) <= tol && quarters()) {
-        out.push(pb);
+        out.push((b, pb));
         return;
     }
     refine(sk, i, span, a, pa, m, pm, tol, depth - 1, out);
     refine(sk, i, span, m, pm, b, pb, tol, depth - 1, out);
+}
+
+/// How a polynomial span bends, which is all its chords' sag depends on: over the span's own
+/// parameter `s` from 0 to 1 a sixth of its second derivative is `e + s d`, the second
+/// differences of the span's Bézier points at its two ends and what lies between.
+///
+/// The stretch from `a` to `a + h` is a cubic piece of its own, with points `Q0 … Q3`, and it
+/// less its chord at the fraction `u` is `u(1 − u)((1 − u)F1 + uF2)`, where
+/// `F1 = 3Q1 − 2Q0 − Q3 = −h²(3E(a) + hd)` and `F2 = 3Q2 − Q0 − 2Q3 = −h²(3E(a) + 2hd)`.  So the
+/// chord is nowhere further from the curve, point for point along the parameter, than a quarter
+/// of the longer of them (`sag`): a bound on the whole chord, where a sample is a bound on one
+/// point of it.  That a piece whose `F`s are within `4 tol` is within `tol` of its chord
+/// everywhere is proved (`proved::flat`, `experiments/rattle-kernel/sag`).
+struct Bend {
+    e: (f64, f64),
+    d: (f64, f64),
+}
+
+impl Bend {
+    fn of(sk: &Sketch, i: usize, span: usize, a: f64, b: f64) -> Bend {
+        let sixth = (b - a) * (b - a) / 6.0;
+        let (ea, eb) = (eval_on(sk, i, span, a).d2, eval_on(sk, i, span, b).d2);
+        let e = (ea.0 * sixth, ea.1 * sixth);
+        Bend { e, d: (eb.0 * sixth - e.0, eb.1 * sixth - e.1) }
+    }
+
+    /// The longer of `3E(a) + hd` and `3E(a) + 2hd`: of `F1` and `F2` over `h²`.
+    fn longer(&self, a: f64, h: f64) -> f64 {
+        let e = (3.0 * (self.e.0 + a * self.d.0), 3.0 * (self.e.1 + a * self.d.1));
+        let n = |k: f64| {
+            let (x, y) = (e.0 + k * h * self.d.0, e.1 + k * h * self.d.1);
+            x * x + y * y
+        };
+        n(1.0).max(n(2.0)).sqrt()
+    }
+
+    /// The most the chord from `a` to `a + h` strays from the curve, at most.
+    fn sag(&self, a: f64, h: f64) -> f64 {
+        0.25 * h * h * self.longer(a, h)
+    }
+
+    /// A chord from `a` as long as `tol` lets it be, `limit` at most: where `sag` crosses `tol`,
+    /// closed in on from both sides and answered from the side that passes.  The root of the sag
+    /// is what is followed, which is a line in `h` where the span bends evenly, so that from
+    /// `guess`, the chord before, a step or two is there; across an inflection it is not, and
+    /// the bracket is what holds.
+    fn reach(&self, a: f64, tol: f64, guess: f64, limit: f64) -> f64 {
+        let root = tol.sqrt();
+        let over = |h: f64| self.sag(a, h).sqrt() - root;
+        let (mut lo, mut under) = (0.0, -root);
+        let mut hi = guess.min(limit);
+        if !(hi > 0.0) {
+            return limit;
+        }
+        let mut above = over(hi);
+        while !(above > 0.0) {
+            if hi >= limit {
+                return limit;
+            }
+            (lo, under) = (hi, above);
+            hi = (1.5 * hi).min(limit);
+            above = over(hi);
+        }
+        let mut kept = 0i8;
+        for _ in 0..48 {
+            if hi - lo <= 1e-10 * hi || under >= -1e-9 * root {
+                break;
+            }
+            let mut h = lo - under * (hi - lo) / (above - under);
+            if !(h > lo && h < hi) {
+                h = 0.5 * (lo + hi);
+            }
+            let f = over(h);
+            // (an end kept twice running counts for half, or one side would never close in)
+            if f > 0.0 {
+                (hi, above) = (h, f);
+                if kept == -1 { under *= 0.5 }
+                kept = -1;
+            } else {
+                (lo, under) = (h, f);
+                if kept == 1 { above *= 0.5 }
+                kept = 1;
+            }
+        }
+        lo
+    }
+
+    /// Where chords marched from the span's start end, each as long as `tol` lets it be and the
+    /// first sought from `first`: `n` of them, or as many as pass the span's end, `MOST` at
+    /// most.  The last may end past the span, which the cubic does not.
+    fn run(&self, n: Option<usize>, tol: f64, first: f64) -> Vec<f64> {
+        let (mut a, mut h, mut out) = (0.0, first, Vec::with_capacity(n.unwrap_or(8)));
+        while out.len() < n.unwrap_or(MOST) && (n.is_some() || a < 1.0) {
+            h = self.reach(a, tol, h, 4.0).max(1.0 / MOST as f64);
+            a += h;
+            out.push(a);
+        }
+        out
+    }
+
+    /// Where the span's chords end, in its own parameter, the last at 1: marched from its start
+    /// each as long as `tol` lets it be, which is as few as marching makes them, and then evened.
+    ///
+    /// Marched so, the last chord is whatever was left over, a sliver beside its neighbours and
+    /// on one side of a span that is the same from both.  So the same number are marched again
+    /// to a tighter tolerance, the one at which they end where the span does: every chord is
+    /// then bound as every other is, the one such division, which a span's mirror image shares.
+    fn chords(&self, tol: f64) -> Vec<f64> {
+        let mut plain = self.run(None, tol, 1.0);
+        let (n, past) = (plain.len(), plain.pop().unwrap_or(1.0));
+        // (the last is cut at the span's end, and a chord cut short passes where its bound grows
+        // with it: asked all the same, and marched on where it does not)
+        let mut a = plain.last().copied().unwrap_or(0.0);
+        while plain.len() + 1 < MOST && self.sag(a, 1.0 - a) > tol {
+            a += self.reach(a, tol, 1.0 - a, 1.0 - a).max(1.0 / MOST as f64);
+            if a >= 1.0 {
+                break;
+            }
+            plain.push(a);
+        }
+        plain.push(1.0);
+        if n < 2 || n >= MOST || plain.len() != n || !(past.is_finite() && past >= 1.0) {
+            return plain;
+        }
+        // a chord's length goes as the root of its tolerance where the span bends evenly and as
+        // its cube root across an inflection: the power is read off the last two runs
+        let (mut part, mut power, mut last) = (1.0f64, 0.5f64, (1.0f64, past));
+        let (mut even, mut off) = (None, f64::INFINITY);
+        for _ in 0..12 {
+            let next = (part * last.1.dpowf(-1.0 / power)).min(1.0);
+            if next == part {
+                break;
+            }
+            part = next;
+            let ends = self.run(Some(n), part * tol, plain[0]);
+            let end = ends[n - 1];
+            if !(end.is_finite() && end > 0.0) {
+                break;
+            }
+            let by = (end - 1.0).abs();
+            if ends[n - 2] < 1.0 && (end >= 1.0 || by <= EVEN) && by < off {
+                (even, off) = (Some(ends), by);
+            }
+            if by <= EVEN {
+                break;
+            }
+            let slope = (end / last.1).dln() / (part / last.0).dln();
+            if slope.is_finite() {
+                power = slope.clamp(0.2, 0.6);
+            }
+            last = (part, end);
+        }
+        let Some(mut even) = even else { return plain };
+        even[n - 1] = 1.0;
+        // what was marched is what stands: each chord under the tolerance by `sag` itself
+        let stands = (0..n).all(|k| {
+            let from = if k == 0 { 0.0 } else { even[k - 1] };
+            self.sag(from, even[k] - from) <= tol
+        });
+        if stands { even } else { plain }
+    }
 }
 
 /// The world length a chord may stray from its curve at `unit` (the world length of one screen
@@ -134,18 +309,43 @@ pub fn flatness(unit: f64) -> f64 {
     (unit.abs() * FLATNESS_PX).max(1e-12)
 }
 
-/// The curve as a polyline, refined until a chord strays less than `FLATNESS_PX` screen pixels
-/// from it.  `unit` is the world length of one screen pixel, exactly as the callouts use it: the
-/// core lays the figure out and the front end only strokes what it is handed, so a front end
-/// never evaluates a basis function.
+/// The curve as a polyline whose chords stray less than `FLATNESS_PX` screen pixels from it.
+/// `unit` is the world length of one screen pixel, exactly as the callouts use it: the core lays
+/// the figure out and the front end only strokes what it is handed, so a front end never
+/// evaluates a basis function.
 pub fn tessellate(sk: &Sketch, i: usize, unit: f64) -> Vec<(f64, f64)> {
+    chords(sk, i, unit).into_iter().map(|(_, p)| p).collect()
+}
+
+/// The same polyline with the parameter alongside each point: every knot one of them, and
+/// between two knots as few chords as marching makes of the span.
+///
+/// A polynomial span's chords are each as long as a bound on the whole chord lets it be
+/// (`Bend`), where they were once a span halved until three samples of each passed: halved, a
+/// chord is a power of two of its span and up to twice as short as it need be, so the marched
+/// polyline has a quarter to a third fewer chords at the same tolerance.  And a sample cannot be
+/// marched to: pushed to the edge of what three points see, most chords stray past the
+/// tolerance between them.  A rational span is not a cubic piece and has no such bound here: it
+/// is halved by its samples, as before.
+pub fn chords(sk: &Sketch, i: usize, unit: f64) -> Vec<(f64, (f64, f64))> {
     let tol = flatness(unit);
     let spans = spans_with_bounds(sk, i);
-    let start = spans.first().map(|&(s, a, _)| eval_on(sk, i, s, a).p).unwrap_or((0.0, 0.0));
+    let start =
+        spans.first().map(|&(s, a, _)| (a, eval_on(sk, i, s, a).p)).unwrap_or((0.0, (0.0, 0.0)));
     let mut out = vec![start];
+    let rational = sk.splines[i].weights.is_some();
     for &(span, a, b) in &spans {
-        let (pa, pb) = (eval_on(sk, i, span, a).p, eval_on(sk, i, span, b).p);
-        refine(sk, i, span, a, pa, b, pb, tol, MAX_DEPTH, &mut out);
+        if rational {
+            let (pa, pb) = (eval_on(sk, i, span, a).p, eval_on(sk, i, span, b).p);
+            refine(sk, i, span, a, pa, b, pb, tol, MAX_DEPTH, &mut out);
+            continue;
+        }
+        let ends = Bend::of(sk, i, span, a, b).chords(tol * (1.0 - SHORT));
+        let last = ends.len() - 1;
+        for (k, s) in ends.into_iter().enumerate() {
+            let t = if k == last { b } else { a + (b - a) * s };
+            out.push((t, eval_on(sk, i, span, t).p));
+        }
     }
     out
 }

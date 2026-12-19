@@ -114,6 +114,173 @@ fn tessellation_lands_on_the_curve_and_gets_finer_with_the_zoom() {
     }
 }
 
+/// A spline through `pts`' control points, and one with weights.
+fn drawn(pts: &[(f64, f64)], weights: Option<Vec<f64>>) -> (Sketch, usize) {
+    let mut sk = Sketch::new();
+    let ctrl: Vec<usize> = pts.iter().enumerate()
+        .map(|(i, &(x, y))| sk.point(x, y, false, &format!("c{i}"))).collect();
+    let s = sk.spline_weighted(&ctrl, None, weights).unwrap();
+    (sk, s)
+}
+
+/// An arch, a wave of five spans with an inflection in each, a hook that turns tightly at one
+/// end and hardly at the other, and a line.
+fn shapes() -> Vec<Vec<(f64, f64)>> {
+    vec![
+        vec![(0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0)],
+        (0..8).map(|i| (i as f64 * 7.0, if i % 2 == 0 { 0.0 } else { 9.0 })).collect(),
+        vec![(0.0, 0.0), (1.0, 3.0), (0.5, 4.0), (30.0, 5.0), (60.0, 5.5), (90.0, 5.75)],
+        vec![(0.0, 0.0), (1.0, 2.0), (2.0, 4.0), (3.0, 6.0)],
+    ]
+}
+
+/// The chord from one point of `chords` to the next as a cubic piece of its own: its ends, and a
+/// third of its rates there along the chord's stretch of the parameter.
+fn piece(sk: &Sketch, s: usize, a: f64, b: f64) -> [[f64; 3]; 4] {
+    let span = curve::span_of(sk, s, 0.5 * (a + b));
+    let (fa, fb) = (curve::eval_on(sk, s, span, a), curve::eval_on(sk, s, span, b));
+    let third = (b - a) / 3.0;
+    [
+        [fa.p.0, fa.p.1, 0.0],
+        [fa.p.0 + fa.d1.0 * third, fa.p.1 + fa.d1.1 * third, 0.0],
+        [fb.p.0 - fb.d1.0 * third, fb.p.1 - fb.d1.1 * third, 0.0],
+        [fb.p.0, fb.p.1, 0.0],
+    ]
+}
+
+/// The most a chord strays from the curve, point for point along the parameter, read at 64
+/// places.
+fn strays(sk: &Sketch, s: usize, a: (f64, (f64, f64)), b: (f64, (f64, f64))) -> f64 {
+    let span = curve::span_of(sk, s, 0.5 * (a.0 + b.0));
+    (1..64).map(|k| {
+        let u = k as f64 / 64.0;
+        let q = curve::eval_on(sk, s, span, a.0 + (b.0 - a.0) * u).p;
+        let c = (a.1 .0 + (b.1 .0 - a.1 .0) * u, a.1 .1 + (b.1 .1 - a.1 .1) * u);
+        (q.0 - c.0).hypot(q.1 - c.1)
+    }).fold(0.0, f64::max)
+}
+
+/// How many chords the spline is in when each span is halved until a chord's middle and quarter
+/// points are within the tolerance: how a spline was drawn before its chords were marched.
+fn halved(sk: &Sketch, s: usize, unit: f64) -> usize {
+    fn go(sk: &Sketch, s: usize, span: usize, a: f64, b: f64, tol: f64, depth: u32) -> usize {
+        let (pa, pb) = (curve::eval_on(sk, s, span, a).p, curve::eval_on(sk, s, span, b).p);
+        let flat = [0.5, 0.25, 0.75].iter().all(|&u| {
+            let q = curve::eval_on(sk, s, span, a + (b - a) * u).p;
+            (q.0 - pa.0 - (pb.0 - pa.0) * u).hypot(q.1 - pa.1 - (pb.1 - pa.1) * u) <= tol
+        });
+        if depth == 0 || flat {
+            return 1;
+        }
+        let m = 0.5 * (a + b);
+        go(sk, s, span, a, m, tol, depth - 1) + go(sk, s, span, m, b, tol, depth - 1)
+    }
+    let (knots, n) = (&sk.splines[s].knots, sk.splines[s].ctrl.len());
+    (DEGREE..n).filter(|&k| knots[k] < knots[k + 1])
+        .map(|k| go(sk, s, k, knots[k], knots[k + 1], curve::flatness(unit), 10))
+        .sum()
+}
+
+/// Every chord of a polynomial spline is within the tolerance of the curve along the whole of
+/// it: the proved bound (`proved::flat`) passes each as a cubic piece of its own, at the
+/// tolerance, and so do 64 places read along it.  Every knot is a vertex.
+#[test]
+fn a_polynomial_splines_chords_are_within_the_tolerance_everywhere() {
+    let mut chords = 0;
+    for pts in shapes() {
+        let (sk, s) = drawn(&pts, None);
+        for unit in [3.0, 1.0, 0.1, 0.01, 0.001, 1e-4] {
+            let tol = curve::flatness(unit);
+            let line = curve::chords(&sk, s, unit);
+            let points: Vec<(f64, f64)> = line.iter().map(|c| c.1).collect();
+            assert_eq!(points, curve::tessellate(&sk, s, unit));
+            let (t0, t1) = curve::domain(&sk, s);
+            assert!(line[0].0 == t0 && line[line.len() - 1].0 == t1);
+            for k in sk.splines[s].knots.iter().filter(|&&k| k > t0 && k < t1) {
+                assert!(line.iter().any(|c| c.0 == *k), "the knot {k} is no vertex");
+            }
+            for w in line.windows(2) {
+                assert!(w[0].0 < w[1].0, "the parameter stands at {} then {}", w[0].0, w[1].0);
+                let [p0, p1, p2, p3] = piece(&sk, s, w[0].0, w[1].0);
+                assert_eq!(gcs_core::proved::flat(p0, p1, p2, p3, tol), Some(true),
+                    "the chord from {} to {} at {unit}", w[0].0, w[1].0);
+                let most = strays(&sk, s, w[0], w[1]);
+                assert!(most <= tol, "the chord from {} strays {most} past {tol}", w[0].0);
+                chords += 1;
+            }
+        }
+    }
+    assert!(chords > 2_000, "{chords}");
+    // and a span is in 1024 chords at most, whatever the tolerance asks
+    let (sk, s) = drawn(&shapes()[1], None);
+    assert_eq!(curve::chords(&sk, s, 1e-9).len() - 1, 5 * 1024);
+}
+
+/// The bound on how far a piece strays from its chord: a quarter of the longer of
+/// `3P1 − 2P0 − P3` and `3P2 − P0 − 2P3`.
+fn bound(p: [[f64; 3]; 4]) -> f64 {
+    let f = |a: usize, b: usize, c: usize| {
+        (3.0 * p[b][0] - 2.0 * p[a][0] - p[c][0]).hypot(3.0 * p[b][1] - 2.0 * p[a][1] - p[c][1])
+    };
+    0.25 * f(0, 1, 3).max(f(3, 2, 0))
+}
+
+/// Marched, a spline is in no more chords than halved, and over these a fifth fewer; and no chord
+/// of a span is a sliver beside the rest, the bound on each nearly the bound on every other, so
+/// a span that is the same from both ends is drawn the same from both.
+#[test]
+fn a_marched_spline_is_in_fewer_chords_than_a_halved_one_and_they_are_even() {
+    let (mut marched, mut once) = (0, 0);
+    for pts in shapes().into_iter().take(3) {
+        let (sk, s) = drawn(&pts, None);
+        for unit in [0.1, 0.01, 0.001] {
+            let (now, before) = (curve::chords(&sk, s, unit), halved(&sk, s, unit));
+            let n = now.len() - 1;
+            assert!(n <= before, "{n} chords marched, {before} halved, at {unit}");
+            marched += n;
+            once += before;
+            let tol = curve::flatness(unit);
+            let (t0, t1) = curve::domain(&sk, s);
+            // between two knots: the least of the chords' bounds against the greatest
+            let knots: Vec<f64> = sk.splines[s].knots.iter().copied()
+                .filter(|&k| k >= t0 && k <= t1).collect();
+            for span in knots.windows(2).filter(|w| w[0] < w[1]) {
+                let bounds: Vec<f64> = now.windows(2)
+                    .filter(|w| w[0].0 >= span[0] && w[1].0 <= span[1])
+                    .map(|w| bound(piece(&sk, s, w[0].0, w[1].0))).collect();
+                if bounds.len() < 3 { continue }
+                let (least, most) =
+                    bounds.iter().fold((f64::MAX, 0.0f64), |(l, m), &x| (l.min(x), m.max(x)));
+                assert!(least >= 0.9 * most && most > 0.4 * tol && most <= tol,
+                    "a span's chords are bound from {least} to {most}, the tolerance {tol}");
+            }
+        }
+    }
+    assert!(marched * 5 <= once * 4, "{marched} chords marched, {once} halved");
+    // the arch is the same from both ends, and so is its polyline
+    let (sk, s) = drawn(&shapes()[0], None);
+    let line = curve::tessellate(&sk, s, 0.01);
+    let n = line.len();
+    for k in 0..n {
+        let (p, q) = (line[k], line[n - 1 - k]);
+        assert!((p.0 - (10.0 - q.0)).abs() < 1e-5 && (p.1 - q.1).abs() < 1e-5, "{p:?} and {q:?}");
+    }
+}
+
+/// A rational spline is no cubic piece: it is halved by its samples, as it was, each chord
+/// within the tolerance where it is read.
+#[test]
+fn a_rational_spline_is_halved_by_its_samples() {
+    let (sk, s) = drawn(&shapes()[0], Some(vec![1.0, 2.0, 0.5, 1.0]));
+    for unit in [1.0, 0.01] {
+        let line = curve::chords(&sk, s, unit);
+        assert_eq!(line.len() - 1, halved(&sk, s, unit));
+        for w in line.windows(2) {
+            assert!(strays(&sk, s, w[0], w[1]) <= 1.2 * curve::flatness(unit));
+        }
+    }
+}
+
 /// The point of the whole design: a contact addresses one span, so its column count does not
 /// grow with the spline.
 #[test]

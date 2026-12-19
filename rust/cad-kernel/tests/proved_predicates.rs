@@ -230,3 +230,51 @@ fn outside_its_range_a_proved_predicate_has_no_answer_and_the_kernel_has() {
     let (low,high) = (2f64.powi(-400),2f64.powi(400));
     assert_eq!(proved::orient2([-high,-high],[high,high],[0.,low]),Some(1));
 }
+
+/// `flat` on pieces of whole numbers and tolerances a whole number of eighths: whether
+/// `|3P1 − 2P0 − P3|²` and `|3P2 − P0 − 2P3|²` are at most `16 tol²` is a comparison of integers,
+/// and it is what `flat` answers, at equality too.  And a piece it passes is within the tolerance
+/// of its chord at every one of 257 places along it, the piece's point less the chord's.
+#[test]
+fn a_cubic_the_proved_bound_passes_is_within_its_tolerance_of_its_chord() {
+    let mut rng = Rng::new(0x5a6);
+    let (mut passed,mut failed,mut edge) = (0,0,0);
+    for round in 0..40_000 {
+        let bound = [3,40,100_000][round%3];
+        let p: [[i64;3];4] = std::array::from_fn(|_| std::array::from_fn(|_| int(&mut rng,bound)));
+        let f = |a: usize,b: usize,c: usize| (0..3).map(|k| {
+            let x = (3*p[b][k]-2*p[a][k]-p[c][k]) as i128;
+            x*x
+        }).sum::<i128>();
+        let (f1,f2) = (f(0,1,3),f(3,2,0));
+        // a tolerance near the bound, and every fourth round on it where it is a whole number of
+        // eighths: 16 tol² = (eighths / 2)², so 4 · |F|² against eighths²
+        let near = ((4*f1.max(f2)) as f64).sqrt();
+        let eighths = (near as i128+[-1,0,1,2][rng.int(4)]).max(0);
+        let tol = eighths as f64/8.;
+        let within = 4*f1 <= eighths*eighths && 4*f2 <= eighths*eighths;
+        if 4*f1.max(f2) == eighths*eighths { edge += 1 }
+        let q = p.map(|x| x.map(|v| v as f64));
+        assert_eq!(proved::flat(q[0],q[1],q[2],q[3],tol),Some(within),"{p:?} at {tol}");
+        if !within { failed += 1; continue }
+        passed += 1;
+        for k in 0..=256 {
+            let u = k as f64/256.;
+            let (s,w) = (1.-u,[(1.-u)*(1.-u)*(1.-u),3.*(1.-u)*(1.-u)*u,3.*(1.-u)*u*u,u*u*u]);
+            let stray = (0..3).map(|c| {
+                let on = (0..4).map(|i| w[i]*q[i][c]).sum::<f64>();
+                let d = on-(s*q[0][c]+u*q[3][c]);
+                d*d
+            }).sum::<f64>().sqrt();
+            assert!(stray <= tol*(1.+1e-12)+1e-9*bound as f64,"{p:?}: {stray} past {tol} at {u}");
+        }
+    }
+    assert!(passed > 5_000 && failed > 5_000 && edge > 100,"{passed} {failed} {edge}");
+    // no answer where it has none to give, and none wrong
+    let (o,x) = ([0.;3],[1.,0.,0.]);
+    assert_eq!(proved::flat(o,o,x,x,-1.),None);
+    assert_eq!(proved::flat(o,o,x,x,f64::NAN),None);
+    assert_eq!(proved::flat([f64::INFINITY,0.,0.],o,x,x,1.),None);
+    assert_eq!(proved::flat(o,[1e-200,0.,0.],x,x,1.),None);
+    assert_eq!(proved::flat(o,o,o,o,0.),Some(true));
+}

@@ -139,11 +139,13 @@ face is meshed, each face past the one that keeps such a side has its two triang
 side's middle (`mesh::split_shared_diagonals`); a mesh with no such side is untouched, so a placed
 copy's mesh is still a fresh evaluation's (`bindings`).
 
-## Edge sampling and curve::tessellate test quarter points, since a midpoint misses a cubic's S-bend
+## Edge sampling tests quarter points, since a midpoint misses a cubic's S-bend
 
 **Gate:** none yet.
 
-Edge sampling and `curve::tessellate` test quarter points (a midpoint misses a cubic's S-bend).
+Edge sampling tests quarter points (a midpoint misses a cubic's S-bend), and so does the solver's
+`curve::tessellate` on a rational span.  A polynomial span it marches by a bound on the whole
+chord (`util::proved::flat`, [kernel.md](kernel.md)), which no sample is.
 
 ## A face's parameters are scaled by its speed at their box's middle unless the chart nearly collapses there
 

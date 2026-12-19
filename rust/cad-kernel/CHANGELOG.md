@@ -18,6 +18,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the proved signs. `orient2_exact` and `in_circle_exact` are the two
   plane predicates with no filter, as `orient_exact` and `power_exact`
   were for space.
+- `util::proved::flat` says whether a cubic Bézier piece is within a
+  tolerance of its chord at every point of it, by a bound on its
+  control points decided exactly, and that is proved. It is for holding
+  a polyline to its tolerance after the fact: it costs some ten
+  microseconds a chord.
 
 ## [0.41.0] - 2026-12-18
 

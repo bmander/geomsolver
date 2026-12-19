@@ -1,7 +1,8 @@
-//! How many chords a spline is drawn in: `curve::tessellate`, which bisects a span until a
-//! chord's middle and quarter points are within the tolerance, beside what a bound on a cubic
-//! piece's sag asks for, the bound being one that holds at every point of a chord and not at
-//! three.
+//! How many chords a spline is drawn in: halved until a chord's middle and quarter points are
+//! within the tolerance, as `curve::tessellate` drew one, beside what a bound on a cubic piece's
+//! sag asks for, the bound being one that holds at every point of a chord and not at three; and
+//! `curve::tessellate` as it is now, which marches by that bound, each of its chords asked of
+//! the proved function.
 //!
 //! A span of a polynomial cubic B-spline is a cubic Bézier piece `B` with points `P0 … P3` and
 //! second differences `D0 = P0 − 2P1 + P2`, `D1 = P1 − 2P2 + P3`.  Over the stretch from `a` to
@@ -17,8 +18,6 @@
 use gcs_core::curve::{self, DEGREE};
 use gcs_core::model::Sketch;
 use std::time::{Duration, Instant};
-
-mod proved;
 
 type V = [f64; 2];
 
@@ -73,7 +72,7 @@ impl Piece {
     /// Whether the proved function says the stretch stands.
     fn proved(&self, a: f64, z: f64, tol: f64) -> bool {
         let [p0, p1, p2, p3] = self.stretch(a, z);
-        proved::flat(p0, p1, p2, p3, tol) == Some(true)
+        gcs_core::proved::flat(p0, p1, p2, p3, tol) == Some(true)
     }
     /// The bound over the whole piece, for a chord `h` long in the parameter.
     fn whole(&self, h: f64) -> f64 { 0.75 * h * h * norm(self.d[0]).max(norm(self.d[1])) }
@@ -117,8 +116,14 @@ fn marched(flat: &dyn Fn(f64, f64) -> bool) -> Vec<(f64, f64)> {
 
 #[derive(Default, Clone)]
 struct Counts {
-    /// `curve::tessellate`'s chords.
+    /// `curve::tessellate`'s chords; of them, those the proved function says stand, those
+    /// straying past the tolerance somewhere, and the most any strays as a part of it.
     drawn: usize,
+    stood: usize,
+    drawn_over: usize,
+    drawn_worst: f64,
+    /// Halved until three samples pass, as `curve::tessellate` drew a span before.
+    once: usize,
     /// Bisected by the net's bound.
     halved: usize,
     /// Each span in the fewest equal chords the bound over the whole span lets it be in.
@@ -138,48 +143,58 @@ struct Counts {
     /// says stand.
     certified: usize,
     upheld: usize,
-    /// Of the drawn chords, those straying past the tolerance somewhere, and the most by which.
+    /// Of the chords halved by samples, those straying past the tolerance somewhere, and the
+    /// most by which.
     over: usize,
     worst: f64,
-    /// Marched by the net's bound to a millionth short of the tolerance, and of those the chords
-    /// the proved function says stand at the tolerance.
-    short: usize,
-    stood: usize,
-    /// What drawing, marching by the bound, marching by the proved function, and marching short
-    /// with each chord then asked of the proved function once, took.
-    took: [Duration; 4],
+    /// What drawing, halving by samples, marching by the bound, marching by the proved function
+    /// and asking the proved function once of each drawn chord took.
+    took: [Duration; 5],
 }
 
 impl Counts {
     fn add(&mut self, c: &Counts) {
         self.drawn += c.drawn; self.halved += c.halved; self.equal += c.equal; self.even += c.even;
+        self.stood += c.stood; self.drawn_over += c.drawn_over; self.once += c.once;
+        self.drawn_worst = self.drawn_worst.max(c.drawn_worst);
         self.marched += c.marched; self.fewest += c.fewest; self.over += c.over;
         self.worst = self.worst.max(c.worst);
         self.sampled += c.sampled; self.sampled_over += c.sampled_over;
         self.sampled_worst = self.sampled_worst.max(c.sampled_worst);
         self.certified += c.certified; self.upheld += c.upheld;
-        self.short += c.short; self.stood += c.stood;
-        for k in 0..4 { self.took[k] += c.took[k] }
+        for k in 0..5 { self.took[k] += c.took[k] }
     }
 }
 
 fn count(sk: &Sketch, i: usize, unit: f64, c: &mut Counts) {
     let tol = curve::flatness(unit);
     let start = Instant::now();
-    let drawn = curve::tessellate(sk, i, unit).len() - 1;
+    let line = curve::chords(sk, i, unit);
     c.took[0] += start.elapsed();
-    let mut again = 0;
+    c.drawn += line.len() - 1;
     for q in pieces(sk, i) {
-        // the solver's rule on its own evaluator, so that its chords are known and not only
-        // their number
+        // the solver's chords on this span, in the span's own parameter
+        let own: Vec<(f64, f64)> = line.windows(2).filter(|w| w[0].0 >= q.from && w[1].0 <= q.to)
+            .map(|w| ((w[0].0 - q.from) / (q.to - q.from), (w[1].0 - q.from) / (q.to - q.from))).collect();
+        for &(a, z) in &own {
+            let most = q.most(a, z);
+            if most > tol { c.drawn_over += 1 }
+            c.drawn_worst = c.drawn_worst.max(most / tol);
+        }
+        let start = Instant::now();
+        c.stood += own.iter().filter(|&&(a, z)| q.proved(a, z, tol)).count();
+        c.took[4] += start.elapsed();
+        // the rule the solver had, on its own evaluator
         let on = |t: f64| { let f = curve::eval_on(sk, i, q.span, q.from + (q.to - q.from) * t); [f.p.0, f.p.1] };
         let sampled = |a: f64, z: f64| [0.5, 0.25, 0.75].iter().all(|&u| {
             let (pa, pz) = (on(a), on(z));
             norm(sub(on(a + (z - a) * u), add(mul(pa, 1.0 - u), mul(pz, u)))) <= tol
         });
         let mut chords = Vec::new();
+        let start = Instant::now();
         bisected(0.0, 1.0, 10, &sampled, &mut chords);
-        again += chords.len();
+        c.took[1] += start.elapsed();
+        c.once += chords.len();
         for &(a, z) in &chords {
             let most = q.most(a, z);
             if most > tol { c.over += 1 }
@@ -193,16 +208,11 @@ fn count(sk: &Sketch, i: usize, unit: f64, c: &mut Counts) {
         c.even += (1..=1024).find(|&n| (0..n).all(|k| net(k as f64 / n as f64, (k + 1) as f64 / n as f64))).unwrap_or(1024);
         let start = Instant::now();
         let by_net = marched(&net);
-        c.took[1] += start.elapsed();
+        c.took[2] += start.elapsed();
         c.marched += by_net.len();
         c.upheld += by_net.iter().filter(|&&(a, z)| q.proved(a, z, tol)).count();
         let start = Instant::now();
         c.certified += marched(&|a, z| q.proved(a, z, tol)).len();
-        c.took[2] += start.elapsed();
-        let start = Instant::now();
-        let short = marched(&|a, z| q.net(a, z) <= tol * (1.0 - 1e-6));
-        c.short += short.len();
-        c.stood += short.iter().filter(|&&(a, z)| q.proved(a, z, tol)).count();
         c.took[3] += start.elapsed();
         c.fewest += marched(&|a, z| q.most(a, z) <= tol).len();
         let by_samples = marched(&sampled);
@@ -213,8 +223,6 @@ fn count(sk: &Sketch, i: usize, unit: f64, c: &mut Counts) {
             c.sampled_worst = c.sampled_worst.max(most / tol);
         }
     }
-    assert_eq!(again, drawn, "the rule here is not the solver's");
-    c.drawn += drawn;
 }
 
 /// The identity and the two bounds, on pieces and stretches drawn at random: what the counts
@@ -283,8 +291,8 @@ fn main() {
                 let mut c = Counts::default();
                 count(&sk, i, size / px, &mut c);
                 if px == 1000.0 || px == 100_000.0 {
-                    line += &format!(" | {px} px: drawn {} halved {} equal {} even {} marched {} sampled {} fewest {}",
-                        c.drawn, c.halved, c.equal, c.even, c.marched, c.sampled, c.fewest);
+                    line += &format!(" | {px} px: drawn {} once {} halved {} equal {} even {} marched {} sampled {} fewest {}",
+                        c.drawn, c.once, c.halved, c.equal, c.even, c.marched, c.sampled, c.fewest);
                 }
                 totals[k].add(&c);
             }
@@ -293,14 +301,14 @@ fn main() {
     }
     println!("{curves} curves of {spans} spans, in {read} documents read; {rational} rational curves left out; {unread} documents not read");
     for (px, t) in across.iter().zip(&totals) {
-        println!("{px} px across: drawn {} | halved {} equal {} even {} marched {} | fewest {} | drawn chords past the tolerance {} the worst {:.4} of it | marched by samples {} past the tolerance {} the worst {:.4} of it | marched by the proved function {}, which upholds {} of the {} marched by the bound and {} of the {} marched a millionth short",
-            t.drawn, t.halved, t.equal, t.even, t.marched, t.fewest, t.over, t.worst, t.sampled, t.sampled_over, t.sampled_worst,
-            t.certified, t.upheld, t.marched, t.stood, t.short);
+        println!("{px} px across: drawn {}, of which the proved function upholds {}, past the tolerance {}, the worst {:.4} of it | once, halved by samples {} past the tolerance {} the worst {:.4} of it | halved {} equal {} even {} marched {} | fewest {} | marched by samples {} past the tolerance {} the worst {:.4} of it | marched by the proved function {}, which upholds {} of the {} marched by the bound",
+            t.drawn, t.stood, t.drawn_over, t.drawn_worst, t.once, t.over, t.worst, t.halved, t.equal, t.even, t.marched, t.fewest,
+            t.sampled, t.sampled_over, t.sampled_worst, t.certified, t.upheld, t.marched);
     }
     if std::env::args().any(|a| a == "--times") {
         for (px, t) in across.iter().zip(&totals) {
-            println!("{px} px across: drawing took {:?}, marching by the bound {:?}, marching by the proved function {:?}, marching short and asking it once a chord {:?}",
-                t.took[0], t.took[1], t.took[2], t.took[3]);
+            println!("{px} px across: drawing took {:?}, halving by samples {:?}, marching by the bound {:?}, marching by the proved function {:?}, asking it once of each drawn chord {:?}",
+                t.took[0], t.took[1], t.took[2], t.took[3], t.took[4]);
         }
     }
 }

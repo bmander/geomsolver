@@ -155,7 +155,7 @@ warm starts and the parallel map's marks of its own workers.
 `orient2`, `orient3`, `in_circle`, `power`): the sign of the real determinant over the values its
 doubles stand for, or `None` outside a stated range, and never a wrong sign.  They are written in
 Rattle, with contracts, in geomsolver's `experiments/rattle-kernel` (`exact`, `signs`,
-`predicates`), and proved there with no axiom; `util/proved/`'s three modules are those sources
+`predicates`), and proved there with no axiom; `util/proved/`'s modules are those sources
 with the contracts dropped and nothing else changed (`experiments/rattle-kernel/extract.py`,
 whose `--check` CI runs), so they are not edited here.  An answer is promised for coordinates
 that are zero or between 2^-400 and 2^400 in size (`orient2`), 2^-190 and 2^190 (`orient3`,
@@ -171,6 +171,26 @@ and one in 256 after are asked of the proved predicate too, and a sign that diff
 Not proved: the filters; the expansions; and that rustc reads the extracted lines as Rattle does,
 which the first gate tests against `i128` on integers and `experiments/rattle-kernel/compare.sh`
 by running both builds over the same cases.
+
+## A cubic piece the proved bound passes is within its tolerance of its chord at every point
+
+**Gate:** `proved_predicates::a_cubic_the_proved_bound_passes_is_within_its_tolerance_of_its_chord`;
+in the solver's suite `curve::a_polynomial_splines_chords_are_within_the_tolerance_everywhere`.
+
+`util::proved::flat(p0, p1, p2, p3, tol)` is a bound on a whole chord, where a sample is a bound
+on one point of it.  For the cubic Bézier piece with those points, `F1 = 3P1 − 2P0 − P3` and
+`F2 = 3P2 − P0 − 2P3`, the piece less its chord at `u` is `u(1 − u)((1 − u)F1 + uF2)`, so it is
+within `tol` of its chord, point for point along the parameter, wherever `|F1|` and `|F2|` are at
+most `4 tol`.  `flat` answers whether they are, exactly, over the values the doubles stand for
+(`Some(true)` at equality), and it is proved that a piece it passes is within `tol` at every
+rational `u` from 0 to 1.  `None` for a negative `tol`, and outside the range where every product
+it takes is exact: coordinates and `tol` zero or between 2^-484 and 2^498 in size.  Written and
+proved in `experiments/rattle-kernel/sag`, and extracted as the predicates are.
+
+It costs some ten microseconds, so it is no search's own test: a polyline is marched by the same
+bound in doubles and its chords are asked of `flat` afterwards (the solver's `curve::chords`, in
+its suite).  What it is asked is a piece whose points are doubles; a stretch of a longer curve
+has its points computed, and they are rounded, which is no part of what is proved.
 
 ## Work asked of the cores from a worker of theirs is done on that worker
 
