@@ -1,0 +1,130 @@
+-- The doubles' sum, from the steps' values: a square multiplied out, the slack assembled from its
+-- four parts, its sign read as the test, and the test of the tolerance.
+
+use RattleFloats.Ieee as F
+from Rattle.sag.crate.proofs.Grow use coord_at, negated_val
+from Rattle.sag.specs use
+    AllFinite, Grew, Nonneg, SignOf, Tol, less_square, product_value, slack, total
+from Prim.Native.Nat use ℕ
+from RattleFloats.Ieee use Float, binary64, fin, inf, le, nan, of_bits
+from RattleFloats.Proofs.Compare use le_iff
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use Bool, List, Some, [], false, true, ◌∷◌
+from RattleIntegers.Integer use leb_ℤ, pos, ℤ
+from native.List use get_elem?
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from reals.Rational.RatFacts use <_dec
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- b + b + b − a − a − c times its negation
+pub squared : (o n : List Float) (a b c : Float)
+    → Grew o n
+        (product_value
+          [ b, b, b, F.neg a, F.neg a, F.neg c ] [ F.neg b, F.neg b, F.neg b, a, a, c ])
+    → Grew o n (less_square a b c)
+squared o n a b c G =
+    let na = negated_val a in
+    let nb = negated_val b in
+    let nc = negated_val c in
+    let v = nat 3 * val b - nat 2 * val a - val c in
+    let tx : total [ b, b, b, F.neg a, F.neg a, F.neg c ] ≡ v =
+      lin (na & nc) (reify atom) unfold follows in tt in
+    let ty : total [ F.neg b, F.neg b, F.neg b, a, a, c ] ≡ neg v =
+      lin nb (reify atom) unfold follows in tt in
+    let m
+        : total [ b, b, b, F.neg a, F.neg a, F.neg c ]
+            * total [ F.neg b, F.neg b, F.neg b, a, a, c ]
+          ≡ v * neg v =
+      ap (λ q. q * total [ F.neg b, F.neg b, F.neg b, a, a, c ]) tx ∙ ap (λ q. v * q) ty in
+    (G.0, lin (G.1 & m) (reify atom) unfold follows in tt)
+
+-- 16 tol², then the three coordinates' squares taken away, pushed from nothing
+pub assembled : (a b c : List Float) (tol : Float) (a0 a1 a2 b0 b1 b2 c0 c1 c2 : Float)
+    (o0 o1 o2 o3 o4 : List Float)
+    → get_elem? a 0 ≡ Some a0
+    → get_elem? b 0 ≡ Some b0
+    → get_elem? c 0 ≡ Some c0
+    → get_elem? a 1 ≡ Some a1
+    → get_elem? b 1 ≡ Some b1
+    → get_elem? c 1 ≡ Some c1
+    → get_elem? a 2 ≡ Some a2
+    → get_elem? b 2 ≡ Some b2
+    → get_elem? c 2 ≡ Some c2
+    → o0 ≡ []
+    → Grew o0 o1 (product_value [ tol, tol, tol, tol ] [ tol, tol, tol, tol ])
+    → Grew o1 o2 (less_square a0 b0 c0)
+    → Grew o2 o3 (less_square a1 b1 c1)
+    → Grew o3 o4 (less_square a2 b2 c2)
+    → AllFinite o4 × (total o4 ≡ slack a b c tol)
+assembled a b c tol a0 a1 a2 b0 b1 b2 c0 c1 c2 o0 o1 o2 o3 o4 ea0 eb0 ec0 ea1 eb1 ec1 ea2 eb2 ec2
+    e G0 G1 G2 G3 =
+    let empty : AllFinite o0 = subst AllFinite (sym e) tt in
+    let start : total o0 ≡ total [] = ap total e in
+    let A0 = coord_at a 0 a0 ea0 in
+    let A1 = coord_at a 1 a1 ea1 in
+    let A2 = coord_at a 2 a2 ea2 in
+    let B0 = coord_at b 0 b0 eb0 in
+    let B1 = coord_at b 1 b1 eb1 in
+    let B2 = coord_at b 2 b2 eb2 in
+    let C0 = coord_at c 0 c0 ec0 in
+    let C1 = coord_at c 1 c1 ec1 in
+    let C2 = coord_at c 2 c2 ec2 in
+    let s
+        : slack a b c tol
+          ≡ nat 16 * (val tol * val tol)
+            - ((nat 3 * val b0 - nat 2 * val a0 - val c0)
+                * (nat 3 * val b0 - nat 2 * val a0 - val c0)
+              + (nat 3 * val b1 - nat 2 * val a1 - val c1)
+                * (nat 3 * val b1 - nat 2 * val a1 - val c1)
+              + (nat 3 * val b2 - nat 2 * val a2 - val c2)
+                * (nat 3 * val b2 - nat 2 * val a2 - val c2)) =
+      rw (A0, A1, A2, B0, B1, B2, C0, C1, C2) in
+    (G3.0 (G2.0 (G1.0 (G0.0 empty))),
+      lin (start & G0.1 & G1.1 & G2.1 & G3.1 & s) (reify atom) unfold follows in tt)
+
+-- the sign of what equals r, not below 0, is whether 0 ≤ r
+pub decided : (q r : ℚ) (s : ℤ) (k : Bool)
+    → q ≡ r
+    → SignOf q s
+    → k ≡ leb_ℤ (pos 0) s
+    → (k ≡ true → 𝟘 ≤ r) × (𝟘 ≤ r → k ≡ true)
+decided q r s k e S K = elim (<_dec q 𝟘) [
+  | inl below ↦
+      let kf : k ≡ false = K ∙ ap (leb_ℤ (pos 0)) (S.2 below) in
+      (λ t. absurd (cc (kf, t)),
+        λ h. absurd (lin (below & e & h) (reify atom) unfold follows in tt))
+  | inr above ↦
+      let kt : k ≡ true = elim (<_dec 𝟘 q) [
+        | inl over ↦ K ∙ ap (leb_ℤ (pos 0)) (S.0 over)
+        | inr under ↦
+            K ∙ ap (leb_ℤ (pos 0)) (S.1 (lin (above & under) (reify atom) unfold follows in tt))
+      ] in
+      (λ _. lin (above & e) (reify atom) unfold follows in tt, λ _. kt)
+]
+
+inf_val : (s : Bool) → val (inf s) ≡ 𝟘
+unfolding val
+inf_val s = refl
+
+nan_val : (s : Bool) (q : Bool) (p : ℕ) → val (nan s q p) ≡ 𝟘
+unfolding val
+nan_val s q p = refl
+
+-- a tolerance that is not negative passes the test `tol >= 0.0`
+zero_val : val (of_bits binary64 0) ≡ 𝟘
+zero_val = val-zero false _
+
+pub admitted : (x : Float) → Tol x → T (le (of_bits binary64 0) x)
+admitted x Q = (le_iff _ x tt Q.0.0).1 (subst (λ z. z ≤ val x) (sym zero_val) Q.1)
+
+-- and a tolerance that passes it is not negative: an infinity or a NaN is worth 0
+pub passed : (x : Float) → le (of_bits binary64 0) x ≡ true → Nonneg x
+passed (fin s m e) h =
+    subst (λ z. z ≤ val (fin s m e)) zero_val
+      ((le_iff _ (fin s m e) tt tt).0 (subst T (sym h) tt))
+passed (inf s) _ = lin (inf_val s) (reify atom) unfold follows in tt
+passed (nan s q p) _ = lin (nan_val s q p) (reify atom) unfold follows in tt

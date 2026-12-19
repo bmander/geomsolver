@@ -1,0 +1,156 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Grow
+pub mod Terms
+pub mod Bound
+
+from Rattle.sag.crate.needs use
+    scale_by-loop-y-preserved-goal, scale_by-returns-clause-sound-goal,
+    scale_by-returns-else-two_product_checked-clause-complete-goal,
+    product_onto-loop-x-preserved-goal, product_onto-returns-clause-sound-goal,
+    less_square-returns-clause-sound-goal, less_square-returns-clause-complete-goal,
+    slack-returns-clause-sound-goal, within-returns-clause-exact-goal,
+    flat-returns-then-not-tol-ge0-clause-complete-goal,
+    flat-returns-then-not-near-clause-exact-goal, flat-returns-clause-exact-goal,
+    flat-returns-clause-sound-goal, flat-returns-then-not-near-clause-refused-goal,
+    flat-returns-clause-refused-goal
+from Rattle.sag.crate.proofs.Bound use flat_of_net
+from Rattle.sag.crate.proofs.Grow use first_of, negated, none_of, pushed, some_inj
+from Rattle.sag.crate.proofs.Terms use admitted, assembled, decided, passed, squared
+from Rattle.sag.specs use AllFinite, Coords, product_value, scaled_by, slack, total
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Support.Numbers use T
+from RattleGenerated.Prelude use false
+from reals.Rational.Rat use ◌+◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- ---- scale_by: two pushes a term, whose sum is x times the term
+pub scale_by-loop-y-preserved {𝓁} : scale_by-loop-y-preserved-goal {𝓁}
+scale_by-loop-y-preserved known =
+    let I = known.loop-y.invariant in
+    let step =
+      first_of _ _ _ known.in-Some.field-0 known.next.ensures.value known.in-Some.is in
+    let P = known.two_product_checked-p.ensures.value _ known.in-Some-two_product_checked.is in
+    let s1 = pushed _ _ _ known.push.ensures.value in
+    let s2 = pushed _ _ _ known.push-2.ensures.value in
+    let whole = subst (λ l. total known.loop-y.out + scaled_by known.args.x l
+        ≡ total known.args.out.old + scaled_by known.args.x known.args.ys.now)
+      step I.1 in
+    (λ F. s2.1 (s1.1 (I.0 F) P.0) P.1,
+      lin (whole & s1.0 & s2.0 & P.3) (reify atom) unfold follows in tt,
+      λ A. (subst Coords step (I.2 A)).1)
+
+pub scale_by-returns-clause-sound {𝓁} : scale_by-returns-clause-sound-goal {𝓁}
+scale_by-returns-clause-sound known _ =
+    let I = known.loop-y.invariant in
+    let empty = none_of _ _ _ known.next.ensures.value known.in-None-next.is in
+    let whole = subst (λ l. total known.loop-y.out + scaled_by known.args.x l
+        ≡ total known.args.out.old + scaled_by known.args.x known.args.ys.now)
+      empty I.1 in
+    (λ F. subst AllFinite (sym known.end-out) (I.0 F),
+      lin (whole & ap total known.end-out) (reify atom) unfold follows in tt)
+
+-- x and the term are factors, so the product is exact
+pub scale_by-returns-else-two_product_checked-clause-complete {𝓁}
+    : scale_by-returns-else-two_product_checked-clause-complete-goal {𝓁}
+scale_by-returns-else-two_product_checked-clause-complete known X A =
+    let step =
+      first_of _ _ _ known.in-Some.field-0 known.next.ensures.value known.in-Some.is in
+    let Y = (subst Coords step (known.loop-y.invariant.2 A)).0 in
+    absurd (known.two_product_checked-p.ensures.unnamed-2 X Y known.in-None.is)
+
+-- ---- product_onto: each of xs times the whole of ys
+pub product_onto-loop-x-preserved {𝓁} : product_onto-loop-x-preserved-goal {𝓁}
+product_onto-loop-x-preserved known =
+    let I = known.loop-x.invariant in
+    let step =
+      first_of _ _ _ known.in-Some.field-0 known.next.ensures.value known.in-Some.is in
+    let G = known.scale_by.ensures.sound known.if-not-scale_by.is in
+    let whole = subst (λ l. total known.loop-x.out + product_value l known.args.ys.now
+        ≡ total known.args.out.old + product_value known.args.xs.now known.args.ys.now)
+      step I.1 in
+    (λ F. G.0 (I.0 F),
+      lin (whole & G.1) (reify atom) unfold follows in tt,
+      λ A. (subst Coords step (I.2 A)).1)
+
+pub product_onto-returns-clause-sound {𝓁} : product_onto-returns-clause-sound-goal {𝓁}
+product_onto-returns-clause-sound known _ =
+    let I = known.loop-x.invariant in
+    let empty = none_of _ _ _ known.next.ensures.value known.in-None.is in
+    let whole = subst (λ l. total known.loop-x.out + product_value l known.args.ys.now
+        ≡ total known.args.out.old + product_value known.args.xs.now known.args.ys.now)
+      empty I.1 in
+    (λ F. subst AllFinite (sym known.end-out) (I.0 F),
+      lin (whole & ap total known.end-out) (reify atom) unfold follows in tt)
+
+-- ---- less_square: the six times their negation
+pub less_square-returns-clause-sound {𝓁} : less_square-returns-clause-sound-goal {𝓁}
+less_square-returns-clause-sound known r = squared _ _ _ _ _ (known.product_onto.ensures.sound r)
+
+pub less_square-returns-clause-complete {𝓁} : less_square-returns-clause-complete-goal {𝓁}
+less_square-returns-clause-complete known A B C =
+    known.product_onto.ensures.complete
+      (B, (B, (B, (negated _ A, (negated _ A, (negated _ C, tt))))))
+      (negated _ B, (negated _ B, (negated _ B, (A, (A, (C, tt))))))
+
+-- ---- slack: tol squared four by four, and three squares taken away, from nothing
+pub slack-returns-clause-sound {𝓁} : slack-returns-clause-sound-goal {𝓁}
+slack-returns-clause-sound known t found =
+    subst
+      (λ l. AllFinite l × (total l ≡ slack known.args.a known.args.b known.args.c known.args.tol))
+      (some_inj _ _ found)
+      (assembled known.args.a known.args.b known.args.c known.args.tol _ _ _ _ _ _ _ _ _ _ _ _ _ _
+        known.element-a.is known.element-b.is known.element-c.is known.element-a-2.is
+        known.element-b-2.is known.element-c-2.is known.element-a-3.is known.element-b-3.is
+        known.element-c-3.is known.new-out.ensures.value
+        (known.product_onto.ensures.sound known.if-not-product_onto.is)
+        (known.less_square.ensures.sound known.if-not-less_square.is)
+        (known.less_square-2.ensures.sound known.if-not-less_square-2.is)
+        (known.less_square-3.ensures.sound known.if-not-less_square-3.is))
+
+-- ---- within: the sign of the slack
+pub within-returns-clause-exact {𝓁} : within-returns-clause-exact-goal {𝓁}
+within-returns-clause-exact known k found =
+    let S = known.sign_of_sum-s.ensures.sound _ known.in_ok-s.is in
+    let L = known.slack-terms.ensures.sound _ known.in_ok-terms.is in
+    decided _ _ _ k (ap total known.deref.ensures.value ∙ L.1) S.1 (sym (some_inj _ _ found))
+
+-- ---- flat
+-- a tolerance in range passes the test
+pub flat-returns-then-not-tol-ge0-clause-complete {𝓁}
+    : flat-returns-then-not-tol-ge0-clause-complete-goal {𝓁}
+flat-returns-then-not-tol-ge0-clause-complete known C0 C1 C2 C3 Q _ =
+    subst T known.if-not-tol-ge0.is (admitted _ Q)
+
+-- an answer passed the test, so tol is not negative
+pub flat-returns-then-not-near-clause-refused {𝓁}
+    : flat-returns-then-not-near-clause-refused-goal {𝓁}
+flat-returns-then-not-near-clause-refused known _ _ = passed _ known.if-not-tol-ge0.is
+
+pub flat-returns-clause-refused {𝓁} : flat-returns-clause-refused-goal {𝓁}
+flat-returns-clause-refused known _ _ = passed _ known.if-not-tol-ge0.is
+
+-- F1 too long: not net, and the answer is false
+pub flat-returns-then-not-near-clause-exact {𝓁} : flat-returns-then-not-near-clause-exact-goal {𝓁}
+flat-returns-then-not-near-clause-exact known k found =
+    let kf : k ≡ false = sym (some_inj _ _ found) in
+    let E = known.within-near.ensures.exact _ known.in_ok-near.is in
+    (λ t. absurd (cc (kf, t)),
+      λ N. absurd (cc (known.if-not-near.is,
+        E.1 (lin N.0 (reify atom) unfold follows in tt))))
+
+-- F1 short enough: the answer is F2's
+pub flat-returns-clause-exact {𝓁} : flat-returns-clause-exact-goal {𝓁}
+flat-returns-clause-exact known k found =
+    let W1 = (known.within-near.ensures.exact _ known.in_ok-near.is).0 known.if-not-near.is in
+    let E2 = known.within.ensures.exact k found in
+    (λ t.
+      (lin W1 (reify atom) unfold follows in tt, lin (E2.0 t) (reify atom) unfold follows in tt),
+      λ N. E2.1 (lin N.1 (reify atom) unfold follows in tt))
+
+-- and a true answer is net, so flat
+pub flat-returns-clause-sound {𝓁} : flat-returns-clause-sound-goal {𝓁}
+flat-returns-clause-sound known found =
+    flat_of_net _ _ _ _ _ ((flat-returns-clause-exact known _ found).0 refl)

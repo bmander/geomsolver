@@ -1,0 +1,71 @@
+-- The bound. A cubic piece less its chord is u (1 − u) ((1 − u) F1 + u F2), u (1 − u) is at most
+-- 1/4, and a convex combination of F1 and F2 is no longer than the longer of them: so where |F1|²
+-- and |F2|² are at most 16 tol², the piece is within tol of its chord at every u from 0 to 1.
+
+from Rattle.sag.specs use Flat, Net, bezier, chord, coord, f1, f2, norm, sag
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, square, ◌&◌, ◌✕◌
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use List
+from reals.Rational.Rat use nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Path use subst, sym, ◌≡◌
+
+-- the identity, one coordinate at a time
+pub split : (a b c d u : ℚ)
+    → bezier a b c d u - chord a d u
+      ≡ u * (𝟙 - u) * ((𝟙 - u) * (nat 3 * b - nat 2 * a - d) + u * (nat 3 * c - a - nat 2 * d))
+split a b c d u = ring (reify atom) unfold alike in tt
+
+-- with x = F1 and y = F2, the bound over the rationals
+pub bound : (x0 x1 x2 y0 y1 y2 t u : ℚ)
+    → 𝟘 ≤ u
+    → u ≤ 𝟙
+    → x0 * x0 + x1 * x1 + x2 * x2 ≤ nat 16 * t
+    → y0 * y0 + y1 * y1 + y2 * y2 ≤ nat 16 * t
+    → u * (𝟙 - u) * ((𝟙 - u) * x0 + u * y0) * (u * (𝟙 - u) * ((𝟙 - u) * x0 + u * y0))
+        + u * (𝟙 - u) * ((𝟙 - u) * x1 + u * y1) * (u * (𝟙 - u) * ((𝟙 - u) * x1 + u * y1))
+        + u * (𝟙 - u) * ((𝟙 - u) * x2 + u * y2) * (u * (𝟙 - u) * ((𝟙 - u) * x2 + u * y2))
+      ≤ t
+bound x0 x1 x2 y0 y1 y2 t u U0 U1 X Y =
+    let w = u * (𝟙 - u) in
+    let V : 𝟘 ≤ 𝟙 - u = lin U1 (reify atom) unfold follows in tt in
+    let W0 : 𝟘 ≤ w = lin (U0 ✕ V) (reify atom) unfold follows in tt in
+    -- 1/4 − u (1 − u) = (u − 1/2)²
+    let W1 : w ≤ 1 // 4 = lin (square (u - 1 // 2)) (reify atom) unfold follows in tt in
+    let WW : w * w ≤ 1 // 16 = lin (W0 ✕ W1 & W1) (reify atom) unfold follows in tt in
+    let T : 𝟘 ≤ t = lin (X & square x0 & square x1 & square x2) (reify atom) unfold follows in tt in
+    -- (1 − u) x² + u y² − ((1 − u) x + u y)² = u (1 − u) (x − y)²
+    let Q
+        : ((𝟙 - u) * x0 + u * y0) * ((𝟙 - u) * x0 + u * y0)
+          + ((𝟙 - u) * x1 + u * y1) * ((𝟙 - u) * x1 + u * y1)
+          + ((𝟙 - u) * x2 + u * y2) * ((𝟙 - u) * x2 + u * y2)
+          ≤ nat 16 * t =
+      lin (V ✕ X & U0 ✕ Y & W0 ✕ square (x0 - y0) & W0 ✕ square (x1 - y1)
+        & W0 ✕ square (x2 - y2))
+        (reify atom) unfold follows in tt in
+    lin (square w ✕ Q & T ✕ WW) (reify atom) unfold follows in tt
+
+-- three squares, each of a number replaced by its equal
+moved : (s0 s1 s2 r0 r1 r2 t : ℚ)
+    → s0 ≡ r0
+    → s1 ≡ r1
+    → s2 ≡ r2
+    → r0 * r0 + r1 * r1 + r2 * r2 ≤ t
+    → s0 * s0 + s1 * s1 + s2 * s2 ≤ t
+moved s0 s1 s2 r0 r1 r2 t e0 e1 e2 h =
+    subst (λ z. z * z + s1 * s1 + s2 * s2 ≤ t) (sym e0)
+      (subst (λ z. r0 * r0 + z * z + s2 * s2 ≤ t) (sym e1)
+        (subst (λ z. r0 * r0 + r1 * r1 + z * z ≤ t) (sym e2) h))
+
+-- the theorem: the bound holds, so the piece is flat
+pub flat_of_net : (p0 p1 p2 p3 : List Float) (tol : Float)
+    → Net p0 p1 p2 p3 tol
+    → Flat p0 p1 p2 p3 tol
+flat_of_net p0 p1 p2 p3 tol N u U0 U1 =
+    moved (sag p0 p1 p2 p3 u 0) (sag p0 p1 p2 p3 u 1) (sag p0 p1 p2 p3 u 2) _ _ _
+      (val tol * val tol)
+      (split (coord p0 0) (coord p1 0) (coord p2 0) (coord p3 0) u)
+      (split (coord p0 1) (coord p1 1) (coord p2 1) (coord p3 1) u)
+      (split (coord p0 2) (coord p1 2) (coord p2 2) (coord p3 2) u)
+      (bound (f1 p0 p1 p2 p3 0) (f1 p0 p1 p2 p3 1) (f1 p0 p1 p2 p3 2) (f2 p0 p1 p2 p3 0)
+        (f2 p0 p1 p2 p3 1) (f2 p0 p1 p2 p3 2) (val tol * val tol) u U0 U1 N.0 N.1)

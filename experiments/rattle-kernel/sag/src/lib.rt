@@ -1,0 +1,196 @@
+//! Whether a cubic Bézier piece is within a tolerance of its chord, decided exactly, by a bound on
+//! its sag that holds at every point of the piece and not at a few.
+
+ghost { from RattleFloats.Ieee use Float };
+
+/// Pushes onto `out` the product of `x` with each of `ys`, as the rounded product and its error:
+/// `false`, with `out` part done, unless each product is exact.
+#[total]
+fn scale_by(out: &mut Vec<f64>, ys: &[f64], x: f64) -> bool
+    ensures sound { result ≡ true → specs.Grew out.old out.new (specs.scaled_by x ys.now) }
+    ensures complete { specs.Factor x → specs.Coords ys.now → result ≡ true }
+{
+    for &y in ys {
+        let Some((p, e)) = exact::two_product_checked(x, y) else {
+            return false;
+        };
+        out.push(p);
+        out.push(e);
+    }
+    true
+}
+
+/// Pushes onto `out` the product of each of `xs` with each of `ys`, two doubles a product: their
+/// sum is the sum of `xs` times the sum of `ys`.
+#[total]
+fn product_onto(out: &mut Vec<f64>, xs: &[f64], ys: &[f64]) -> bool
+    ensures sound {
+        result ≡ true → specs.Grew out.old out.new (specs.product_value xs.now ys.now)
+    }
+    ensures complete { specs.Coords xs.now → specs.Coords ys.now → result ≡ true }
+{
+    for &x in xs {
+        if !scale_by(out, ys, x) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Pushes onto `out` the 72 doubles of −(3b − 2a − c)²: `b + b + b − a − a − c` times its negation,
+/// multiplied out, so that nothing is scaled or added in doubles.
+#[total]
+fn less_square(out: &mut Vec<f64>, a: f64, b: f64, c: f64) -> bool
+    ensures sound { result ≡ true → specs.Grew out.old out.new (specs.less_square a b c) }
+    ensures complete { specs.Factor a → specs.Factor b → specs.Factor c → result ≡ true }
+{
+    let f = [b, b, b, -a, -a, -c];
+    let g = [-b, -b, -b, a, a, c];
+    product_onto(out, &f, &g)
+}
+
+/// 248 doubles whose exact sum is 16 tol² − |3b − 2a − c|²: `tol` four times, squared, and each
+/// coordinate's `less_square`.  `None` unless every product is exact.
+#[total]
+fn slack(a: [f64; 3], b: [f64; 3], c: [f64; 3], tol: f64) -> Option<Vec<f64>>
+    ensures sound {
+        (t : List Float) → result ≡ Some t
+            → specs.AllFinite t × (specs.total t ≡ specs.slack a b c tol)
+    }
+    ensures complete {
+        specs.Coords a → specs.Coords b → specs.Coords c → specs.Factor tol → result ≢ None
+    }
+{
+    let t = [tol, tol, tol, tol];
+    let mut out = Vec::new();
+    if !product_onto(&mut out, &t, &t) {
+        return None;
+    }
+    if !less_square(&mut out, a[0], b[0], c[0]) {
+        return None;
+    }
+    if !less_square(&mut out, a[1], b[1], c[1]) {
+        return None;
+    }
+    if !less_square(&mut out, a[2], b[2], c[2]) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Whether |3b − 2a − c|² ≤ 16 tol², exactly.
+#[total]
+fn within(a: [f64; 3], b: [f64; 3], c: [f64; 3], tol: f64) -> Option<bool>
+    ensures exact {
+        (k : Bool) → result ≡ Some k
+            → (k ≡ true → specs.Within a b c tol) × (specs.Within a b c tol → k ≡ true)
+    }
+    ensures complete {
+        specs.Coords a → specs.Coords b → specs.Coords c → specs.Factor tol → result ≢ None
+    }
+{
+    let terms = slack(a, b, c, tol)?;
+    let s = signs::sign_of_sum(&terms)?;
+    Some(s >= 0)
+}
+
+/// Whether a cubic Bézier piece is nowhere further than `tol` from its chord.
+///
+/// With `F1 = 3P1 − 2P0 − P3` and `F2 = 3P2 − P0 − 2P3`, the piece less its chord at `u` is
+/// `u(1 − u)((1 − u)F1 + uF2)`, so it is within `tol` everywhere when `|F1|` and `|F2|` are at most
+/// `4 tol`; that is what is decided, exactly.  `None` when `tol` is negative, and when a product
+/// would not be exact (a NaN, an infinity, a number out of range); never when every coordinate and
+/// `tol` are finite, zero or between `2^-484` and `2^498` in size, and `tol` is not negative.
+#[total]
+pub fn flat(p0: [f64; 3], p1: [f64; 3], p2: [f64; 3], p3: [f64; 3], tol: f64) -> Option<bool>
+    ensures exact {
+        (k : Bool) → result ≡ Some k
+            → (k ≡ true → specs.Net p0 p1 p2 p3 tol) × (specs.Net p0 p1 p2 p3 tol → k ≡ true)
+    }
+    ensures sound { result ≡ Some true → specs.Flat p0 p1 p2 p3 tol }
+    ensures refused { (k : Bool) → result ≡ Some k → specs.Nonneg tol }
+    ensures complete {
+        specs.Coords p0 → specs.Coords p1 → specs.Coords p2 → specs.Coords p3 → specs.Tol tol
+            → result ≢ None
+    }
+{
+    if !(tol >= 0.0) {
+        return None;
+    }
+    // F1, then F2
+    let near = within(p0, p1, p3, tol)?;
+    if !near {
+        return Some(false);
+    }
+    within(p3, p2, p0, tol)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flat;
+
+    #[test]
+    fn straight() {
+        // evenly spaced on a line: F1 = F2 = 0, so flat at any tolerance, 0 too
+        let (p0, p1) = ([0.0, 0.0, 0.0], [1.0, 0.5, 0.25]);
+        let (p2, p3) = ([2.0, 1.0, 0.5], [3.0, 1.5, 0.75]);
+        assert!(flat(p0, p1, p2, p3, 1e-100) == Some(true));
+        assert!(flat(p0, p1, p2, p3, 0.0) == Some(true));
+        // a middle point one double off the line: not flat at 0
+        assert!(flat(p0, [1.0, 0.5000000000000001, 0.25], p2, p3, 0.0) == Some(false));
+        assert!(flat(p0, [1.0, 0.5000000000000001, 0.25], p2, p3, 1e-15) == Some(true));
+    }
+
+    #[test]
+    fn arch() {
+        // |F1|² = |F2|² = 10, so the bound is √10 / 4 = 0.79056941504209…; the piece itself sags
+        // 0.75 at its middle
+        let (p0, p1, p2, p3) = ([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+        assert!(flat(p0, p1, p2, p3, 0.7906) == Some(true));
+        assert!(flat(p0, p1, p2, p3, 0.7905) == Some(false));
+        // the two doubles either side of √10 / 4
+        assert!(flat(p0, p1, p2, p3, 0.7905694150420948) == Some(false));
+        assert!(flat(p0, p1, p2, p3, 0.7905694150420949) == Some(true));
+        assert!(flat(p3, p2, p1, p0, 0.7905) == Some(false));
+    }
+
+    #[test]
+    fn at_the_bound() {
+        // F1 = (−4, 3, 0) and F2 = (4, 3, 0): |F1|² = |F2|² = 25 = 16 · 1.25²
+        let (p0, p1) = ([0.0, 0.0, 0.0], [-1.0, 1.0, 0.0]);
+        let (p2, p3) = ([2.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+        assert!(flat(p0, p1, p2, p3, 1.25) == Some(true));
+        assert!(flat(p0, p1, p2, p3, 1.2499999999999998) == Some(false));
+        // F1 = (−1, 3, 0), |F1|² = 10: F2 alone is at the bound
+        let q1 = [0.0, 1.0, 0.0];
+        assert!(flat(p0, q1, p2, p3, 1.25) == Some(true));
+        assert!(flat(p0, q1, p2, p3, 1.2499999999999998) == Some(false));
+        // and F1 alone, the piece reversed
+        assert!(flat(p3, p2, q1, p0, 1.25) == Some(true));
+        assert!(flat(p3, p2, q1, p0, 1.2499999999999998) == Some(false));
+    }
+
+    #[test]
+    fn in_range() {
+        // 2^498 and 2^-484, the ends of the range where the result is never `None`
+        let (tiny, huge) = (2.002083095183101e-146, 8.183476519740355e149);
+        let o = [0.0, 0.0, 0.0];
+        assert!(flat([huge, -huge, tiny], [tiny, huge, -huge], [-huge, tiny, huge], o, tiny)
+            .is_some());
+        assert!(flat(o, [tiny, 0.0, 0.0], [0.0, tiny, 0.0], o, huge) == Some(true));
+        assert!(flat(o, [huge, 0.0, 0.0], o, o, tiny) == Some(false));
+    }
+
+    #[test]
+    fn out_of_range() {
+        let (o, x) = ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        assert!(flat([f64::NAN, 0.0, 0.0], o, x, x, 1.0).is_none());
+        assert!(flat(o, [0.0, f64::INFINITY, 0.0], x, x, 1.0).is_none());
+        assert!(flat(o, o, [0.0, 0.0, 1e300], x, 1.0).is_none());
+        assert!(flat(o, o, x, [1e-200, 0.0, 0.0], 1.0).is_none());
+        assert!(flat(o, o, x, x, -1.0).is_none());
+        assert!(flat(o, o, x, x, f64::NAN).is_none());
+        assert!(flat(o, o, x, x, f64::INFINITY).is_none());
+        assert!(flat(o, o, x, x, 1e300).is_none());
+    }
+}

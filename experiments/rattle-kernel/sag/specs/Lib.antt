@@ -1,0 +1,106 @@
+-- What it is for a cubic piece to be flat to a tolerance, and the bound that decides it.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use val
+from RattleGenerated.Prelude use List, [], ◌∷◌, ⊤
+from reals.Rational.Rat use nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌
+-- a double whose product with another such is exact: finite, at most 2 ^ 498 in size, and zero or
+-- at least 2 ^ -484
+pub from Rattle.exact.specs use Factor
+-- the exact sum of a list of doubles, that every one of them is finite, and the sign of a number
+pub from Rattle.signs.specs use AllFinite, SignOf, total
+
+-- the value of a point's coordinate i: its x is 0, its y 1, its z 2
+abbrev pub coord : List Float → ℕ → ℚ
+coord [] _ = 𝟘
+coord (x ∷ _) zero = val x
+coord (_ ∷ xs) (suc i) = coord xs i
+
+-- |v|², v given by its three coordinates
+abbrev pub norm : (ℕ → ℚ) → ℚ
+norm v = v 0 * v 0 + v 1 * v 1 + v 2 * v 2
+
+-- ---- the piece and its chord
+
+-- B(u) = (1 − u)³ a + 3 (1 − u)² u b + 3 (1 − u) u² c + u³ d, one coordinate of the cubic
+abbrev pub bezier : ℚ → ℚ → ℚ → ℚ → ℚ → ℚ
+bezier a b c d u =
+    (𝟙 - u) * (𝟙 - u) * (𝟙 - u) * a + nat 3 * (𝟙 - u) * (𝟙 - u) * u * b
+    + nat 3 * (𝟙 - u) * u * u * c + u * u * u * d
+
+-- L(u) = (1 − u) a + u d, one coordinate of the chord
+abbrev pub chord : ℚ → ℚ → ℚ → ℚ
+chord a d u = (𝟙 - u) * a + u * d
+
+-- coordinate i of B(u) − L(u)
+abbrev pub sag : List Float → List Float → List Float → List Float → ℚ → ℕ → ℚ
+sag p0 p1 p2 p3 u i =
+    bezier (coord p0 i) (coord p1 i) (coord p2 i) (coord p3 i) u - chord (coord p0 i) (coord p3 i) u
+
+-- at every u from 0 to 1 the piece is no further than tol from its chord
+abbrev pub Flat : List Float → List Float → List Float → List Float → Float → Type 0
+Flat p0 p1 p2 p3 tol =
+    (u : ℚ) → 𝟘 ≤ u → u ≤ 𝟙 → norm (sag p0 p1 p2 p3 u) ≤ val tol * val tol
+
+-- ---- the bound
+
+-- coordinate i of F1 = 3 P1 − 2 P0 − P3 and of F2 = 3 P2 − P0 − 2 P3:
+-- B(u) − L(u) = u (1 − u) ((1 − u) F1 + u F2)
+abbrev pub f1 : List Float → List Float → List Float → List Float → ℕ → ℚ
+f1 p0 p1 p2 p3 i = nat 3 * coord p1 i - nat 2 * coord p0 i - coord p3 i
+
+abbrev pub f2 : List Float → List Float → List Float → List Float → ℕ → ℚ
+f2 p0 p1 p2 p3 i = nat 3 * coord p2 i - coord p0 i - nat 2 * coord p3 i
+
+-- |F1|² and |F2|² are at most 16 tol²: so |B(u) − L(u)|² is at most tol² for u from 0 to 1
+abbrev pub Net : List Float → List Float → List Float → List Float → Float → Type 0
+Net p0 p1 p2 p3 tol =
+    (norm (f1 p0 p1 p2 p3) ≤ nat 16 * (val tol * val tol))
+    × (norm (f2 p0 p1 p2 p3) ≤ nat 16 * (val tol * val tol))
+
+-- ---- where an answer is promised
+
+-- every element is a factor: of a point, every coordinate
+abbrev pub Coords : List Float → Type 0
+Coords [] = ⊤
+Coords (x ∷ xs) = Factor x × Coords xs
+
+-- a tolerance not negative
+abbrev pub Nonneg : Float → Type 0
+Nonneg tol = 𝟘 ≤ val tol
+
+-- a tolerance that is a factor and not negative
+abbrev pub Tol : Float → Type 0
+Tol tol = Factor tol × Nonneg tol
+
+-- ---- the steps
+
+-- coordinate i of 3 b − 2 a − c: F1 is that of P0, P1, P3, and F2 of P3, P2, P0
+abbrev pub bent : List Float → List Float → List Float → ℕ → ℚ
+bent a b c i = nat 3 * coord b i - nat 2 * coord a i - coord c i
+
+-- 16 tol² − |3 b − 2 a − c|²
+abbrev pub slack : List Float → List Float → List Float → Float → ℚ
+slack a b c tol = nat 16 * (val tol * val tol) - norm (bent a b c)
+
+-- |3 b − 2 a − c|² ≤ 16 tol²
+abbrev pub Within : List Float → List Float → List Float → Float → Type 0
+Within a b c tol = 𝟘 ≤ slack a b c tol
+
+-- −(3 b − 2 a − c)², of doubles
+abbrev pub less_square : Float → Float → Float → ℚ
+less_square a b c =
+    neg ((nat 3 * val b - nat 2 * val a - val c) * (nat 3 * val b - nat 2 * val a - val c))
+
+-- new is old with doubles added whose sum is q: finite if old is
+abbrev pub Grew : List Float → List Float → ℚ → Type 0
+Grew old new q = (AllFinite old → AllFinite new) × (total new ≡ total old + q)
+
+-- x times a sum of doubles, and a sum of doubles times another
+abbrev pub scaled_by : Float → List Float → ℚ
+scaled_by x ys = val x * total ys
+
+abbrev pub product_value : List Float → List Float → ℚ
+product_value xs ys = total xs * total ys

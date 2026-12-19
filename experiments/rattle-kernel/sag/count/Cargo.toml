@@ -1,0 +1,16 @@
+# The chord counts: the solver's own tessellation of its splines beside what a bound on a cubic's
+# sag asks.  Built by cargo alone (it elaborates documents, which is the language's); its own
+# workspace, so the repository's is untouched.
+[package]
+name = "count"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+gcs-core = { path = "../../../../rust/gcs-core" }
+
+[profile.release]
+debug = 0

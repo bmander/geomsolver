@@ -11,7 +11,10 @@ in plain Rattle with contracts that say what the functions compute: `exact/`, `s
 `predicates/`, which together are the kernel's four exact predicates — `orient2`, `orient` in
 space, `in_circle` and `power` — each proved to return the sign of the real determinant.  The
 kernel itself now carries them, as Rust extracted from the proved sources (`util::proved`), and
-holds its own exact evaluations to them.
+holds its own exact evaluations to them.  A fourth, `sag/`, asks another kind of question: not
+whether the kernel's answer is right but whether less work would do, a cubic's chord proved
+within its tolerance at every point, and the chords a spline then needs counted beside the
+chords the solver draws.
 
 ## What was found
 
@@ -26,6 +29,7 @@ holds its own exact evaluations to them.
 | Pieces verified for what they compute | `exact/`: the kernel's `two_sum`, `two_diff`, `fast_two_sum`, a `grow` and an exact product, each proved exact — `x + e` is `a + b` (or `a · b`) in the reals. |
 | The exact predicates | All four of the kernel's, as `predicates::orient2`, `orient3`, `in_circle` and `power`: each **proved to return the sign of the real determinant**, or `None` outside a stated range; never a wrong sign. |
 | The proved predicates in the kernel | `rust/cad-kernel/src/util/proved/`: the proved sources with their contracts dropped, which cargo compiles.  The kernel's expansions still answer, since the proved predicates cost ten to thirty times as much, and their exact answers are held to the proved ones by a debug assertion, so in every test of the kernel and the solver.  On 15,600,000 cases the filter, the expansions and the proved predicate agree on every one, in the Rattle build and in cargo's alike. |
+| A chord's sag | `sag::flat`: **proved** that a cubic piece it passes is within the tolerance of its chord at every rational parameter, decided exactly.  On the 20 polynomial splines of the example documents, chords marched to that bound are **27 to 33% fewer** than the solver draws by halving, all within the tolerance, and 0.1 to 4.5% more than the fewest there could be; marched to the solver's own three samples, up to four in five chords pass the tolerance, by 8.6% at worst.  Asking the proved function once a chord costs 11 µs, which makes the drawing sixteen times as slow as it is now. |
 | Speed of the program | Rattle `-O3` and `cargo --release` run the nineteen solids in the same time (0.36 s; ten rounds 3.55 s and 3.57 s). |
 | Speed of the build | Rattle compiles the kernel and its own standard library from source in 2.4 s (dev) and 37 s (`-O3`); cargo takes 1 m 29 s and 2 m 58 s.  A proof costs more: see below. |
 
@@ -224,6 +228,110 @@ common) and 600,000 for `power` (five nearly on one sphere; five weighted to be 
 orthogonal to one sphere; weighted lattices; wide exponents).  All 15,600,000 agree three ways,
 none refused; 371,914 have a determinant of exactly zero, and the filter failed on 4,237,255.
 
+## A chord's sag
+
+The predicates ask whether an answer is right.  This asks whether less would do: the solver
+draws a spline as a polyline, halving a span until a chord's middle and quarter points are
+within the tolerance of the curve (`curve::tessellate`), and three points are not the chord.
+What can be said of all of it?
+
+A span of a polynomial cubic B-spline is a cubic Bézier piece `B` with points `P0 … P3`, and
+its chord is `L(u) = (1 − u)P0 + uP3`.  With `F1 = 3P1 − 2P0 − P3` and `F2 = 3P2 − P0 − 2P3`,
+
+```text
+B(u) − L(u) = u(1 − u) · ((1 − u) F1 + u F2)
+```
+
+and `u(1 − u)` is a quarter at most and the bracket no longer than the longer of `F1` and
+`F2`, so the piece is within `tol` of its chord, point for point, wherever `|F1|` and `|F2|`
+are at most `4 tol`.  `sag::flat(p0, p1, p2, p3, tol)` decides that, exactly:
+
+```text
+ensures exact    { (k : Bool) → result ≡ Some k
+                     → (k ≡ true → specs.Net p0 p1 p2 p3 tol) × (specs.Net p0 p1 p2 p3 tol → k ≡ true) }
+ensures sound    { result ≡ Some true → specs.Flat p0 p1 p2 p3 tol }
+ensures refused  { (k : Bool) → result ≡ Some k → specs.Nonneg tol }
+ensures complete { specs.Coords p0 → specs.Coords p1 → specs.Coords p2 → specs.Coords p3
+                     → specs.Tol tol → result ≢ None }
+```
+
+`Net` is the two inequalities, `|F1|² ≤ 16 tol²` and `|F2|² ≤ 16 tol²`, over the rationals the
+doubles are.  `Flat` is what they are for: at every rational `u` from 0 to 1 the squared
+distance from the cubic's point to the chord's is at most `tol²`, the cubic written out as its
+Bernstein polynomial.  `sound` is `exact` and one lemma (`proofs/Bound.antt`, 71 lines): the
+identity above by `ring`, `¼ − u(1 − u) = (u − ½)²`, and
+`(1 − u)x² + uy² − ((1 − u)x + uy)² = u(1 − u)(x − y)²`, the last two given to `lin` as
+squares.  `exact` is the predicates' way again and simpler: `3b − 2a − c` is kept as the six
+doubles `b, b, b, −a, −a, −c` and never added, each square is those six times their negations,
+`16 tol²` is `tol` four times, squared, and `signs::sign_of_sum` takes the 248 doubles of
+`16 tol² − |F|²`.  Nothing is rounded but products of two of the caller's doubles, so the range
+is the exact product's own: coordinates and `tol` zero or between 2^-484 and 2^498 in size,
+`tol` not negative, and `None` outside it.
+
+| crate | code | specification | proof |
+|---|---|---|---|
+| `sag/` | 127 lines | 106 | 470 |
+
+No axiom, nothing `proved = False`, nothing left open.  Each of these, tried one at a time,
+makes the proved build fail: the tolerance's side five `tol`s squared, and three; 16 made 15
+and 17 in the specification; `F2` taken from the wrong points; one factor of a square wrong;
+the answer negated; equality answered false, and a negative sum answered true; a long
+`F1` answered true; a negative `tol` let through; a wrong Bernstein coefficient; `Flat`
+claimed for `u` up to 2; the chord's ends exchanged.
+
+### The chords it lets a curve be drawn in
+
+`sag/count` is a cargo program over the solver.  It reads every document of `rust/examples`,
+solves those that draw a spline, and takes each polynomial spline's spans as Bézier pieces: 20
+curves of 36 spans (about a dozen shapes, several drawn in more than one document; 5 rational
+splines are left out, and 21 documents that do not parse, link or elaborate alone are not
+read).  Each curve is drawn at six scales, from 100 to 100,000 pixels across at the solver's
+0.3 of a pixel, and its chords counted seven ways ([`expected/count.txt`](expected/count.txt)):
+
+| chords, all 20 curves | 100 px | 1,000 px | 10,000 px | 100,000 px |
+|---|---|---|---|---|
+| the solver: halved until three samples pass | 287 | 852 | 2,612 | 8,900 |
+| halved until the bound passes | 295 | 865 | 2,613 | 8,906 |
+| each span in equal chords, as few as the bound lets | 274 | 835 | 2,610 | 8,231 |
+| marched from the left, each chord as long as the bound lets | 210 | 622 | 1,897 | 5,930 |
+| the same, by the proved function itself | 210 | 622 | 1,897 | 5,930 |
+| marched until three samples fail | 201 | 602 | 1,887 | 5,924 |
+| the fewest: marched by the most a chord strays | 201 | 603 | 1,887 | 5,924 |
+
+A stretch of a span is a piece of its own, its four points the cubic's blossom at the
+stretch's ends, and "the bound" is `Net` of those.
+
+- **Halving is as tight with samples as with the bound.**  The two counts differ by 3% at
+  most, and of the solver's chords none strays past the tolerance (the worst reaches it).  On
+  a cubic three samples are nearly the whole chord: there is nothing to loosen in the test.
+- **The looser polyline is in the search.**  A halved chord is a power of two of its span, so
+  it is up to twice as short as it need be.  Marched chords are 27% fewer at every scale but
+  the finest, 33% fewer there, and within 0.1 to 4.5% of the fewest.
+- **Marching is where a sampled test stops being safe.**  Marched until the three samples fail,
+  the chords are as few as can be and 154 of 201, 473 of 602, 544 of 1,887 and 881 of 5,924 of
+  them stray past the tolerance, by 8.6% at worst: a search that pushes each chord to the
+  edge finds the places three points do not see.  Halving hides this, since it stops well
+  short.  A chord the bound passes is within the tolerance wherever it ends, which is what
+  lets the search be any search.
+- **The proved function upholds what rounded arithmetic marched.**  Marched by the bound in
+  doubles to a millionth short of the tolerance, every chord at every scale is passed by the
+  proved function at the tolerance (marched to the tolerance itself, 3 of 622 and 349 of 5,930
+  are not: they end on the edge, and rounding decides which side).
+
+What it costs, the 20 curves at 1,000 pixels: drawing them as the solver does takes 0.46 ms and
+marching by the bound in doubles 0.73 ms; asking the proved function once of each of the 622
+chords adds 6.6 ms, 11 µs a chord, and marching by the proved function itself takes 218 ms.
+So the proved function is a check on a finished polyline and not the search's own test, as the
+proved predicates are a check on the kernel's expansions.
+
+What this does not say.  The theorem is about the cubic whose points are the doubles given;
+a stretch's points are computed here by rounded arithmetic, so the answer is about a cubic
+within rounding of the stretch.  `Flat` is stated at every rational parameter and not at
+every real one, which follows by continuity and is not in the proof.  The solver draws as it
+did: nothing of this is in it.  Rational splines, the kernel's own edges (`mesh::edge_params`,
+which also bounds a chord's turn and measures to the chord and not along the parameter) and
+every surface are not measured.
+
 ## The whole kernel through the prover
 
 `whole/sweep.sh` runs the crate's theorem step once per module with `--trial --no-callees --only
@@ -284,7 +392,8 @@ order, threads started for each map where the kernel keeps them.
 | `exact/` | error-free transformations in plain Rattle, with contracts and proofs; `caller/` calls them from the dialect |
 | `signs/` | the exact sign of a sum of doubles, proved; `caller/` likewise |
 | `predicates/` | the kernel's four predicates, each proved to be the sign of the real determinant; `check/` holds the kernel's to them, in both builds |
-| `extract.py` | writes the three proved crates, their contracts dropped, as the kernel's `util/proved/` |
+| `sag/` | a cubic piece within a tolerance of its chord, proved at every point; `count/` counts the chords of the solver's splines by it (cargo alone) |
+| `extract.py` | writes the proved crates, their contracts dropped: three as the kernel's `util/proved/`, `sag` beside `sag/count` |
 | `reference/`, `expected/` | the cargo build of the three programs, and what it printed |
 
 ## Reproducing
@@ -308,10 +417,19 @@ bazel build //exact/... //signs/... //predicates/... && bazel test //suite:suite
 bazel-bin/predicates/check/check 1000000
 ```
 
+```bash
+bazel build //sag/... && bazel test //sag:sag_test
+```
+
+```bash
+cargo run --release --manifest-path sag/count/Cargo.toml -- ../../rust/examples
+```
+
 `setup.sh` links the checkout and writes `whole/src` from `rust/cad-kernel/src` and the patch.
 `compare.sh` checks the extraction, builds the three programs and holds each one's output to
 `expected/`, which `cargo run --release --manifest-path reference/Cargo.toml --bin driver` (or
-`solids`, or `check 200000`) printed.  The
+`solids`, or `check 200000`) printed.  The last command prints `expected/count.txt` as the
+examples stood when it was written (`--times` adds what each way of marching took).  The
 sweep is `bazel build //whole/proved:cad_kernel`, which fails for memory and leaves the theorem
 step's inputs, then `whole/sweep.sh`.
 
@@ -333,8 +451,18 @@ Made against Rattle at `3237c1496` (2026-12-17) and rustc 1.97.0.
   smaller factors, or one that scales its factors first, would widen them.
 - The proved predicates are slow, `power` most of all, because each multiplies its determinant
   out into doubles and never gathers them, as the kernel's expansions do.
-- The kernel's own filter is not proved.  Its claim is a bound on rounding error, which needs
-  lemmas on relative error that the float library does not state.
+- The kernel's own filter is not proved.  Its claim is a bound on rounding error; the float
+  library states the relative error of a rounding (`fl_error`, `fl_error_normal`) and has a
+  checker of straight-line code against a polynomial (`Tracking`), and neither was tried.
+- `sag::flat` is exact where a bound computed in doubles with its rounding accounted for would
+  do (the same two tools): the same arithmetic in doubles, unproved, marched these curves seven
+  hundred times as fast.
+- A stretch's points are not proved to be the stretch's: a `flat` over a piece and two
+  parameters, or the blossom proved to within a stated error, would close that.
+- Marching is not in the solver.  A change to `curve::tessellate` is a change to what every
+  curve is drawn in, and was not asked for.
+- The bound is proved for a cubic.  A rational piece, a higher degree and a surface's facet
+  need their own.
 - `signs` is proved for `x86_64-linux` alone (its first line says so).
 - The timings are medians of five on a machine that was not idle.
 - The solver and the language (`gcs-solve`, `gcs-core`) were not tried.

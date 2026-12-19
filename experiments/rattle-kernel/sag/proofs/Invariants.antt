@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sag.crate.given use product_onto-given, scale_by-given
+from Rattle.sag.specs use AllFinite, Coords, product_value, scaled_by, total
+from reals.Rational.Rat use ◌+◌
+from std.Path use ◌≡◌
+
+-- what is pushed so far and what is left make the whole, and the factors left are factors
+abbrev pub scale_by {𝓁} : scale_by-given {𝓁, _}
+scale_by = record {
+  loop-y = λ now.
+    (AllFinite now.args.out.old → AllFinite now.out.old)
+    × (total now.out.old + scaled_by now.args.x now.y-iterator
+      ≡ total now.args.out.old + scaled_by now.args.x now.args.ys.now)
+    × (Coords now.args.ys.now → Coords now.y-iterator);
+}
+
+-- and for a list of multipliers, each taken with the whole of ys
+abbrev pub product_onto {𝓁} : product_onto-given {𝓁, _}
+product_onto = record {
+  loop-x = λ now.
+    (AllFinite now.args.out.old → AllFinite now.out.old)
+    × (total now.out.old + product_value now.x-iterator now.args.ys.now
+      ≡ total now.args.out.old + product_value now.args.xs.now now.args.ys.now)
+    × (Coords now.args.xs.now → Coords now.x-iterator);
+}

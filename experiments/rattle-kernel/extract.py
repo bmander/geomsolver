@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-"""extract.py — the proved predicates as the Rust the kernel compiles.
+"""extract.py — the proved crates as the Rust cargo compiles.
 
 A plain-Rattle source is Rust with clauses: `requires`/`ensures` between a signature and its body,
 `#[total]`, a `ghost` import of the logic's names, a `#![targets(…)]`.  The clauses are what is
 proved and no part of what runs.  This drops them, and each crate's tests (which are Rattle's),
-and writes what is left, token for token, as a module of `rust/cad-kernel/src/util/proved/`:
+and writes what is left, token for token, as a module: the predicates and what they stand on
+into `rust/cad-kernel/src/util/proved/`, the chord's bound into `sag/count/src/proved/`, where
+the program that counts chords by it takes the kernel's two modules beside it:
 
-    extract.py            write the three modules
+    extract.py            write the modules
     extract.py --check    exit 1 if a module is not what the sources give now
 
 Nothing here reads a proof: that the sources are proved is `bazel build //exact/... //signs/...
-//predicates/...` in this directory.
+//predicates/... //sag/...` in this directory.
 """
 import os,re,sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE,'..','..','rust','cad-kernel','src','util','proved')
-# crate, the modules of `proved` it names
-CRATES = [('exact',[]),('signs',[]),('predicates',['exact','signs'])]
+KERNEL = os.path.join(HERE,'..','..','rust','cad-kernel','src','util','proved')
+COUNT = os.path.join(HERE,'sag','count','src','proved')
+# crate, the modules beside it that it names, where it is written
+CRATES = [('exact',[],KERNEL),('signs',[],KERNEL),('predicates',['exact','signs'],KERNEL),
+    ('sag',['exact','signs'],COUNT)]
 
 def clause_end(lines,i):
     """The index after the clause that starts at line `i`: its braces, balanced."""
@@ -57,13 +61,13 @@ def extract(crate,uses):
 
 def main():
     check,stale = '--check' in sys.argv[1:],[]
-    for crate,uses in CRATES:
-        text,path = extract(crate,uses),os.path.join(OUT,crate+'.rs')
+    for crate,uses,out in CRATES:
+        text,path = extract(crate,uses),os.path.join(out,crate+'.rs')
         if check:
             if not os.path.exists(path) or open(path,encoding='utf8').read() != text:
                 stale.append(os.path.relpath(path,os.path.join(HERE,'..','..')))
         else:
-            os.makedirs(OUT,exist_ok=True)
+            os.makedirs(out,exist_ok=True)
             open(path,'w',encoding='utf8').write(text)
     if stale:
         print('not what the proved sources give: '+', '.join(stale)); sys.exit(1)

@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# Whether a cubic Bézier piece is within a tolerance of its chord, decided exactly: a bound on its
+# sag that holds at every point of the piece, multiplied out over `exact` and signed by `signs`.
+# `count/` beside this is a cargo program, no part of the package.
+rattle_library(
+    name = "sag",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//exact",
+        "//signs",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "sag_test",
+    size = "small",
+    crate = ":sag",
+)

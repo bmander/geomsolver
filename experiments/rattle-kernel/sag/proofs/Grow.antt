@@ -1,0 +1,86 @@
+-- The sum and the finiteness of doubles pushed onto a vector, the step of a slice's iterator, a
+-- double negated, and a coordinate read as the double that indexing gives.
+
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from Rattle.core.specs.Traits.Iterator use Lifted, YieldsFirstRef
+from Rattle.exact.specs use Factor
+from Rattle.sag.specs use AllFinite, Coords, coord, total
+from RattleFloats.Ieee use Float, fin, inf, nan
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use List, None, Option, Some, [], ◌++◌, ◌∷◌
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from reals.Rational.Rat use abs, nat, neg, ℚ, 𝟘, ◌+◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Order use abs-neg
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub total-append : (xs ys : List Float) → total (xs ++ ys) ≡ total xs + total ys
+total-append [] ys = ring (reify atom) unfold alike in tt
+total-append (x ∷ xs) ys = lin (total-append xs ys) (reify atom) unfold follows in tt
+
+pub finite-append : (xs ys : List Float) → AllFinite xs → AllFinite ys → AllFinite (xs ++ ys)
+finite-append [] ys _ h = h
+finite-append (x ∷ xs) ys h k = (h.0, finite-append xs ys h.1 k)
+
+-- one double pushed
+pub pushed : (o n : List Float) (p : Float)
+    → n ≡ o ++ [ p ]
+    → (total n ≡ total o + val p) × (AllFinite o → IsFinite p → AllFinite n)
+pushed o n p is =
+    let sum : total (o ++ [ p ]) ≡ total o + val p =
+      lin (total-append o [ p ]) (reify atom) unfold follows in tt in
+    (ap total is ∙ sum, λ F P. subst AllFinite (sym is) (finite-append o [ p ] F (P, tt)))
+
+-- the iterator of a slice gives its first element, and what it leaves is the rest
+pub first_of {ℓ} : (old new : List Float) (r : Option (RefValue Float)) (x : RefValue Float)
+    → Lifted {ℓ} YieldsFirstRef old r new
+    → r ≡ Some x
+    → old ≡ x.now ∷ new
+first_of old new r x h e = (subst (λ q. Lifted {ℓ} YieldsFirstRef old q new) e h).lower
+
+-- and when it gives nothing, nothing was left
+pub none_of {ℓ} : (old new : List Float) (r : Option (RefValue Float))
+    → Lifted {ℓ} YieldsFirstRef old r new
+    → r ≡ None
+    → old ≡ []
+none_of old new r h e = (subst (λ q. Lifted {ℓ} YieldsFirstRef old q new) e h).lower.0
+
+-- a double negated is worth its value negated, also a NaN or an infinity, worth 0
+pub negated_val : (x : Float) → val (F.neg x) ≡ neg (val x)
+unfolding val
+negated_val (fin s m e) = (neg_val (fin s m e) tt).1
+negated_val (inf s) = ring (reify atom) unfold alike in tt
+negated_val (nan s q p) = ring (reify atom) unfold alike in tt
+
+-- a factor negated is one
+pub negated : (x : Float) → Factor x → Factor (F.neg x)
+negated x G =
+    let (N, v) = neg_val x G.0 in
+    let size : abs (val (F.neg x)) ≡ abs (val x) = ap abs v ∙ abs-neg ℚ_algebra (val x) in
+    (N, subst (λ z. z ≤ nat (2 ^ 498)) (sym size) G.1, elim G.2 [
+      | inl z ↦ inl (lin (v & z) (reify atom) unfold follows in tt)
+      | inr l ↦ inr (subst (λ z. 1 // (2 ^ 484) ≤ z) (sym size) l)
+    ])
+
+-- a coordinate is the value of the double at its index
+pub coord_at : (xs : List Float) (i : ℕ) (v : Float) → get_elem? xs i ≡ Some v → coord xs i ≡ val v
+coord_at [] i v h = absurd (cc h)
+coord_at (x ∷ xs) zero v h = ap val (cc h)
+coord_at (x ∷ xs) (suc i) v h = coord_at xs i v h
+
+-- and is a factor when every coordinate is
+pub factor_at : (xs : List Float) (i : ℕ) (v : Float)
+    → Coords xs
+    → get_elem? xs i ≡ Some v
+    → Factor v
+factor_at [] i v _ h = absurd (cc h)
+factor_at (x ∷ xs) zero v C h = subst Factor (cc h) C.0
+factor_at (x ∷ xs) (suc i) v C h = factor_at xs i v C.1 h
+
+pub some_inj : {A : Type 0} (x y : A) → Some x ≡ Some y → x ≡ y
+some_inj x y h = cc h
