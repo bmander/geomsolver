@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A Boolean of a solid with thousands of faces is no longer quadratic in
+  them: a plate cut by ten thousand drills in one Boolean builds in 14 s
+  where it took 145. A point is placed against the faces near it, a hole
+  is offered only to the outer cycles whose boxes it is in, and two
+  faces are read for one surface only where their boxes meet or their
+  planes, cylinders or spheres lie at one distance from the origin.
+
 ## [0.41.0] - 2026-12-18
 
 - Booleans whose surfaces meet through a point where their meeting is

@@ -2888,7 +2888,16 @@ pub struct Located<'a> {
     /// is no sheet's or the box is the whole net.
     grown: Vec<std::sync::OnceLock<[[f64;2];2]>>,
     cut: Vec<std::sync::OnceLock<Option<Surface>>>,
+    /// The faces' boxes, each grown by twice `Tol::both`, in a tree (`util::bvh`), for a solid of more
+    /// than `INDEXED` faces: grown the first time a point is placed against it (`solid_place`), so
+    /// that a point is read against the faces near it, not every face of a plate drilled ten
+    /// thousand times.
+    indexed: std::sync::OnceLock<Option<crate::util::bvh::Bvh<3>>>,
 }
+
+/// How many faces a solid has before `Located::solid_place` reads them through a tree of their
+/// boxes: fewer are read box by box as cheaply.
+const INDEXED: usize = 64;
 
 /// **A face's parameter box `inner` grown toward `grown` only while its surface stays regular**
 /// (#1013 T3, T4). On each side, the strip the growth adds is read on a 4 × 17 grid, across the
@@ -2938,9 +2947,9 @@ impl<'a> Located<'a> {
     pub fn owned(b: Brep,tol: f64) -> Located<'static> { Located::owned_within(b,Tol::new(tol)) }
     /// `owned` of a tolerance made (`Tol`): what the layer calls, its own in hand.
     pub(crate) fn owned_within(b: Brep,tol: Tol) -> Located<'static> {
-        let (tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut) = { let l = Located::within(&b,tol);
-            (l.tol,l.coarse,l.drawn,l.space,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut) };
-        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut}
+        let (tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut,indexed) = { let l = Located::within(&b,tol);
+            (l.tol,l.coarse,l.drawn,l.space,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut,l.indexed) };
+        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut,indexed}
     }
     pub fn new(b: &'a Brep,tol: f64) -> Located<'a> { Located::within(b,Tol::new(tol)) }
     /// `new` of a tolerance made (`Tol`): what the layer calls, its own in hand.
@@ -2958,7 +2967,7 @@ impl<'a> Located<'a> {
         let seams = b.faces().iter().map(Face::seams).collect();
         let edge_space = (0..b.edges().len()).map(|e| edge_box(b,e,size)).collect();
         let (grown,cut) = ((0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect());
-        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut}
+        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut,indexed:std::sync::OnceLock::new()}
     }
 
     fn outline(&self,fi: usize,bar: f64) -> Outline {
@@ -3404,7 +3413,22 @@ impl<'a> Located<'a> {
     /// the parity of the faces a ray from it crosses (a ray grazing an edge or touching a face, or
     /// one whose reading against a face was refused, is abandoned for another direction).
     pub fn solid_place(&self,p: V) -> Place {
-        for (fi,f) in self.b.faces().iter().enumerate() {
+        // the faces whose boxes, grown by twice `Tol::both` (past what either reading below grows
+        // them by, so the tree's slabs, read in another order of rounding, leave out none they
+        // would keep), a line from `p` along `d` meets within `[0, reach]` (a point, `d` nought):
+        // every face, where the solid has too few to index, in their order either way
+        let indexed = self.indexed.get_or_init(|| (self.space.len() > INDEXED).then(|| { let grow = 2.*self.tol.both();
+            crate::util::bvh::Bvh::new(self.space.iter().map(|&(lo,hi)| crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)})) }));
+        let near = |d: V,reach: f64| -> Vec<usize> {
+            let Some(tree) = indexed else { return (0..self.space.len()).collect() };
+            let mut found = Vec::new();
+            if d == [0.;3] { tree.query_box(crate::util::bvh::Bounds {lo:p,hi:p},|fi| found.push(fi)) }
+            else { tree.query_ray(p,d,0.,reach,|fi| found.push(fi)) }
+            found.sort_unstable();
+            found
+        };
+        for fi in near([0.;3],0.) {
+            let f = &self.b.faces()[fi];
             // (a face whose box stands farther than the tolerance holds no point on it: its
             // surface's distance not asked, which a fitted sheet reads by searching its poles)
             let (lo,hi) = self.space[fi];
@@ -3427,7 +3451,7 @@ impl<'a> Located<'a> {
             let reach = exit+self.tol.length()+part::PART*self.size;
             let ray = Curve::Line {p,d};
             let mut crossings = 0;
-            for fi in 0..self.b.faces().len() {
+            for fi in near(d,reach) {
                 // (a face whose box the ray misses is crossed nowhere: its surface is not cut for it)
                 let (lo,hi) = self.space[fi];
                 if line_in_box(p,d,[0.,reach],(lo.map(|x| x-self.tol.both()),hi.map(|x| x+self.tol.both()))).is_none() { continue }
