@@ -42,6 +42,27 @@ disc run on past the corner and within reach of the side is taken by neither), a
 `a_run_cut_off_by_the_cylinder_it_leaves_off_tangent_is_met_to_its_corner` the run cut off alone,
 turned 1e-3 to 1e-2, rounded 1 to 3 and mirrored.
 
+## A branch the ridges read as a crossing along a stretch two faces touch along is that touch
+
+**Gate:** `touched_crossings::a_crossing_read_along_a_touch_is_the_touch` (slow).
+
+Where a pair's trace is refused as shallow and its meeting read from its ridges (`meeting::marched`),
+**a branch read as a crossing every point of which is `Touches::touching`** — shallow, within the
+touch's spread of a stretch the two touch along, as a seed there is — **is that touch**, and is not
+laid (`boolean`'s `traced_meeting_with`): from the stretch out to it the two stand within the
+tolerance of each other. Laid, benchy's gunwale's inner rim, its canal read 1.8e-5 beside its
+contact on the well's wall at a sine under 9e-5, took the vertex where the contact ends onto the
+branch where that vertex's foot fell just inside the branch's end (read past it, it was not, and
+the build stood or fell by that), and the span cut a sliver off the canal whose every point was on
+the wall: refused as a piece touching it "along no face of either". The gate's slab lies along a
+block's top at its end edge, a billionth under it to 1e-5 and crossing it again at a sine of 8e-3
+two along: that crossing refused as shallow, the ridges read a crossing on the stretch, and the
+union is whole and its closed form's to 1e-9. It holds the path, not the failure: its ridges put
+the crossing on the stretch itself, where laid it is merged into the edge, so it stands without the
+rule too; what failed is benchy with half its warm starts dropped (seed 12), whose geometry is not
+the kernel's to hold. Its 150 s, with the rule or without, are the shallow crossing's own, a
+slowness yet to be read.
+
 ## A spline wall is one surface however either operand writes it
 
 **Gate:** `spline_walls::a_round_on_a_spline_wall_unites_with_a_solid_cut_by_that_wall`,

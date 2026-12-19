@@ -2797,11 +2797,22 @@ impl<'a> Arrangement<'a> {
         let started = crate::util::clock::Instant::now();
         // beside a ridge's branch, or one marched in both surfaces' parameters, is beside a known meeting
         // a march stopped beside a touch along an edge carried on to where it joins that edge
+        // **a branch the ridges read as a crossing that lies along a stretch the two touch along is
+        // that touch** (`Touches::touching` at every point of it, as a seed there is): the two
+        // stand within the tolerance of each other from the stretch out to it, and laid, it cut a
+        // sliver off the face whose every point is on the other's — benchy's inner rim's canal,
+        // 1.8e-5 beside its contact on the well's wall at a sine under 9e-5, a vertex at the
+        // contact's end read onto the branch where its foot fell just inside the branch's end
+        let along_touch = |c: &Curve| super::geom::curve_domain(c).is_some_and(|[t0,t1]|
+            (0..=16).all(|i| touches.touching(c.point(t0+(t1-t0)*i as f64/16.))));
+        let branches: Vec<Curve> = ridged.branches().iter()
+            .filter(|br| br.contact == super::meeting::Contact::Touching || !along_touch(&br.curve))
+            .map(|br| br.curve.clone()).collect();
         let (surfaces,stretches,spread) = (touches.surfaces,touches.stretches,touches.spread.max(tol.on_curve()));
         let beside = &mut |p: V| touches.beside(p) || super::meeting::on_a_branch(sa,sb,ridged,p,tol);
         let land = &mut |p: V| landing(surfaces,stretches,spread,tol,p);
         let mut traced = known.to_vec();
-        traced.extend(ridged.branches().iter().map(|br| br.curve.clone()));
+        traced.extend(branches);
         if past {
             // read from its ridges and marched in both surfaces' parameters (#778, #942 F1): each seed
             // left traced alone

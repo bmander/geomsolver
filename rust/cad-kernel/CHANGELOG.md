@@ -37,6 +37,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   round's canal, pieced with a span 5.5e-8 wide between two triple
   knots, read a point on its edge 1.07e-6 off it from a warm start, and
   the round was refused as nearly touching the wall it rolls on.
+- Where two faces' meeting is read from its ridges, a branch read as a
+  crossing that lies along an edge the two touch along is that touch,
+  and is not laid. Benchy's gunwale's inner rim, its round's canal read
+  1.8e-5 beside its contact on the well's wall, cut a sliver off the
+  canal and was refused as touching the wall "along no face of either".
 
 ## [0.41.0] - 2026-12-18
 
