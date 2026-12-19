@@ -1,0 +1,35 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.signs.crate.given use sign_of_sum-given
+from Rattle.signs.crate.proofs.Units use Below, verdict, weight
+from Rattle.signs.specs use AllFinite, total
+from RattleGenerated.Prelude use drop, false, length, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use nat
+
+-- What the first loop has added: the terms' sum, in units of 2 ^ -1074, is the two rows' weights
+-- apart, with what is left.  Each bucket holds less than 2 ^ 53 for each term read.
+abbrev pub sign_of_sum {𝓁} : sign_of_sum-given {𝓁, _}
+sign_of_sum = record {
+  loop-x = λ now.
+      (Q.◌*◌ (total now.terms.now) (nat (2 ^ 1074))
+        ≡ Q.◌+◌ (Q.◌-◌ (nat (weight now.up)) (nat (weight now.down)))
+            (Q.◌*◌ (total now.x-iterator) (nat (2 ^ 1074))))
+      × (length now.x-iterator ≤ length now.terms.now)
+      × Below ((length now.terms.now - length now.x-iterator) * 2 ^ 53) now.up
+      × Below ((length now.terms.now - length now.x-iterator) * 2 ^ 53) now.down
+      × (AllFinite now.x-iterator → AllFinite now.terms.now)
+      × (AllFinite now.terms.now → AllFinite now.x-iterator);
+  loop-j = λ now.
+      (verdict (now.high + weight (drop now.j now.up)) (now.low + weight (drop now.j now.down))
+          now.odd
+        ≡ verdict (weight now.up) (weight now.down) false)
+      × (now.high ≤ 2 ^ 117)
+      × (now.low ≤ 2 ^ 117)
+      × Below (2 ^ 117) now.up
+      × Below (2 ^ 117) now.down
+      × (Q.◌*◌ (total now.terms.now) (nat (2 ^ 1074))
+        ≡ Q.◌-◌ (nat (weight now.up)) (nat (weight now.down)))
+      × AllFinite now.terms.now;
+}

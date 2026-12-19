@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# The exact sign of a sum of doubles, with a contract that says so: the predicates' last resort.
+rattle_library(
+    name = "signs",
+    visibility = ["//visibility:public"],
+)
+
+rattle_test(
+    name = "signs_test",
+    size = "small",
+    crate = ":signs",
+)

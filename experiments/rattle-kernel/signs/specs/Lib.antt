@@ -1,0 +1,22 @@
+-- What the sign of a sum is.
+
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use List, [], ◌∷◌, ⊤
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from reals.Rational.Rat use ℚ, 𝟘, ◌+◌, ◌<◌
+from std.Path use ◌≡◌
+
+-- the exact (real) sum of the terms, a finite double's value and 0 for any other
+abbrev pub total : List Float → ℚ
+total [] = 𝟘
+total (x ∷ xs) = val x + total xs
+
+-- every term is finite
+abbrev pub AllFinite : List Float → Type 0
+AllFinite [] = ⊤
+AllFinite (x ∷ xs) = IsFinite x × AllFinite xs
+
+-- s is the sign of q: 1, 0 or -1
+abbrev pub SignOf : ℚ → ℤ → Type 0
+SignOf q s = ((𝟘 < q) → s ≡ pos 1) × ((q ≡ 𝟘) → s ≡ pos 0) × ((q < 𝟘) → s ≡ negsuc 0)

@@ -1,0 +1,235 @@
+-- A double's bits read as a whole number of units 2 ^ -1074, and the buckets that add them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set
+from Rattle.signs.specs use SignOf, total
+from RattleFloats.Ieee use Float, binary64, finite, fits, odd, of_bits, of_fields, to_bits
+from RattleFloats.Proofs.FloatOps use HasVal-of_HasValue
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use IsFinite, signed, val
+from RattleGenerated.Prelude use List, Some, [], cond, eqb, leb, ltb, ◌∷◌, ◌≢◌
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleSep.Proofs.Ieee.Bits use of_bits-to_bits
+from RattleSep.Proofs.Ieee.Exact use odd_sign
+from RattleSep.Proofs.Ieee.Numbers use pow_pos
+from native.List use get_elem?, length, length-replicate, replicate, set
+from native.Nat use mul_assoc, mul_comm, pow-succ'
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use nat, ℚ, 𝟘, ◌//◌
+from reals.Rational.RatLaws use //-mul, nat-add, nat_reflects
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The fields of a 64-bit pattern b
+
+-- the exponent's field, 2047 for an infinity or a NaN
+abbrev pub field : ℕ → ℕ
+field b = b % 9223372036854775808 / 4503599627370496
+
+-- the digits below the hidden one
+abbrev pub fraction : ℕ → ℕ
+fraction b = b % 4503599627370496
+
+-- the significand m, with its hidden digit if the field is not 0
+abbrev pub digits : ℕ → ℕ
+digits b = cond (eqb (field b) 0) (fraction b) (4503599627370496 + fraction b)
+
+-- the power k of 2 by which m counts the units
+abbrev pub place : ℕ → ℕ
+place b = field b - 1
+
+-- the sign bit
+abbrev pub negative : ℕ → Bool
+negative b = leb 9223372036854775808 b
+
+-- m * 2 ^ k, the size of the value in units
+abbrev pub amount : ℕ → ℕ
+amount b = digits b * 2 ^ place b
+
+-- a pattern that is not an infinity's or a NaN's is the float m * 2 ^ k / 2 ^ 1074, with its sign
+pub pattern : (b : ℕ) → field b ≢ 2047
+    → of_bits binary64 b ≡ odd 53 (negative b) (digits b) (place b) 1074
+pattern b apart = go (field b) refl
+  where
+    go : (e : ℕ) → field b ≡ e → of_bits binary64 b ≡ odd 53 (negative b) (digits b) (place b) 1074
+    go zero e = rw e refl
+    go (suc x) e =
+        let other : eqb (suc x) 2047 ≡ false = grind (apart, e) in
+        let fields : of_bits binary64 b ≡ of_fields binary64 (negative b) (field b) (fraction b) =
+          refl in
+        let read : of_fields binary64 (negative b) (suc x) (fraction b)
+            ≡ odd 53 (negative b) (4503599627370496 + fraction b) x 1074 = rw other refl in
+        let m : digits b ≡ 4503599627370496 + fraction b = grind (e) in
+        let k : place b ≡ x = omega in
+        fields ∙ ap (λ z. of_fields binary64 (negative b) z (fraction b)) e ∙ read
+          ∙ sym (rw (m, k) refl)
+
+-- signed s (a / 2 ^ 1074) * 2 ^ 1074 is signed s a
+scaled : (s : Bool) (a : ℕ) → Q.◌*◌ (signed s (a // 2 ^ 1074)) (nat (2 ^ 1074)) ≡ signed s (nat a)
+scaled false a = //-mul a (2 ^ 1074) (pow_pos 1074)
+scaled true a =
+    let turn : Q.◌*◌ (Q.neg (a // 2 ^ 1074)) (nat (2 ^ 1074))
+        ≡ Q.neg (Q.◌*◌ (a // 2 ^ 1074) (nat (2 ^ 1074))) = ring (reify atom) unfold alike in tt in
+    turn ∙ ap Q.neg (//-mul a (2 ^ 1074) (pow_pos 1074))
+
+-- a double whose field is not 2047 is finite, and its value is its amount of units, signed
+pub valued : (x : Float) (b : ℕ)
+    → T (fits binary64 x)
+    → b ≡ to_bits binary64 x
+    → field b ≢ 2047
+    → IsFinite x × (Q.◌*◌ (val x) (nat (2 ^ 1074)) ≡ signed (negative b) (nat (amount b)))
+valued x b fit is apart =
+    let same : x ≡ odd 53 (negative b) (digits b) (place b) 1074 =
+      sym (of_bits-to_bits binary64 x fit) ∙ ap (of_bits binary64) (sym is) ∙ pattern b apart in
+    let held = HasVal-of_HasValue _ (negative b) (amount b) (2 ^ 1074) (pow_pos 1074)
+      (odd_sign 53 (negative b) (digits b) (place b) 1074) in
+    (subst IsFinite (sym same) held.0,
+      ap (λ y. Q.◌*◌ (val y) (nat (2 ^ 1074))) same
+        ∙ ap (λ q. Q.◌*◌ q (nat (2 ^ 1074))) held.1
+        ∙ scaled (negative b) (amount b))
+
+-- ---- Buckets
+
+-- the number that a row of buckets holds, bucket i counting 2 ^ i
+abbrev pub weight : List ℕ → ℕ
+weight [] = 0
+weight (v ∷ vs) = v + 2 * weight vs
+
+-- m added to bucket k adds m * 2 ^ k
+pub weight_set : (bs : List ℕ) (k v m : ℕ)
+    → get_elem? bs k ≡ Some v
+    → weight (set bs k (v + m)) ≡ weight bs + m * 2 ^ k
+weight_set [] _ _ _ found = absurd (grind only (found))
+weight_set (b ∷ bs) zero v m found = grind (found)
+weight_set (b ∷ bs) (suc k) v m found =
+    let step = weight_set bs k v m found in
+    let power : m * 2 ^ suc k ≡ 2 * (m * 2 ^ k) = grind (pow-succ' 2 k, mul_assoc, mul_comm) in
+    grind (step, power)
+
+pub weight_zero : (n : ℕ) → weight (replicate n 0) ≡ 0
+unfolding replicate
+weight_zero zero = refl
+weight_zero (suc n) = grind (weight_zero n)
+
+-- no bucket holds more than c
+abbrev pub Below : ℕ → List ℕ → Type 0
+Below c bs = (i v : ℕ) → get_elem? bs i ≡ Some v → v ≤ c
+
+pub below_zero : (c n : ℕ) → Below c (replicate n 0)
+below_zero c n i v at =
+    let inside = at_bound (replicate n 0) i at in
+    let other = at_replicate {A = ℕ} n i 0 (omega (inside, length-replicate {A = ℕ} n 0)) in
+    let is_zero : v ≡ 0 = cc (at, other) in omega
+
+pub below_set : (c e : ℕ) (bs : List ℕ) (k v m : ℕ)
+    → Below c bs
+    → get_elem? bs k ≡ Some v
+    → m ≤ e
+    → Below (c + e) (set bs k (v + m))
+below_set c e bs k v m below found small i w at = elim (at_set bs k i (v + m) at) [
+  | inl same ↦ let old = below k v found in omega (same.1, old)
+  | inr other ↦ let old = below i w other.1 in omega
+]
+
+pub below_more : (c d : ℕ) (bs : List ℕ) → Below c bs → c ≤ d → Below d bs
+below_more c d bs below le i v at = let old = below i v at in omega
+
+-- ---- The sign
+
+-- the sign of a - b, or if they are equal, 1 if a digit below was odd
+abbrev pub verdict : ℕ → ℕ → Bool → ℤ
+verdict a b o = cond (ltb b a) (pos 1) (cond (ltb a b) (negsuc 0) (cond o (pos 1) (pos 0)))
+
+-- a - b is d + 2 (a' - b'), and d is the digit that the carry leaves
+pub shift : (a b a' b' d : ℕ) (o o' : Bool)
+    → a + 2 * b' ≡ d + 2 * a' + b
+    → d < 2
+    → (d ≡ 1 → o' ≡ true)
+    → (d ≡ 0 → o' ≡ o)
+    → verdict a b o ≡ verdict a' b' o'
+shift a b a' b' d o o' moved digit odd even = grind
+
+-- 2 ^ 1074 is positive at ℚ
+unit_pos : Q.◌<◌ 𝟘 (nat (2 ^ 1074))
+unit_pos small = absurd (omega (nat_reflects (2 ^ 1074) 0 small, pow_pos 1074))
+
+-- nat a < nat b at ℚ when a < b
+nat_lt : (a b : ℕ) → a < b → Q.◌<◌ (nat a) (nat b)
+nat_lt a b lt le = absurd (omega (nat_reflects b a le, lt))
+
+-- q times 2 ^ 1074 is p - n, so q has the sign of p - n
+pub signs : (q : ℚ) (p n : ℕ)
+    → Q.◌*◌ q (nat (2 ^ 1074)) ≡ Q.◌-◌ (nat p) (nat n)
+    → SignOf q (verdict p n false)
+signs q p n scaled =
+    let cases : (n < p) ⊎ (p < n) ⊎ (p ≡ n) = omega in
+    let unit = unit_pos in
+    elim cases [
+      | inl above ↦
+          let more = nat_lt n p above in
+          let is : verdict p n false ≡ pos 1 = grind in
+          (λ _. is,
+            λ none. absurd
+              (lin (scaled & multiple (nat (2 ^ 1074)) none & more) (reify atom)
+                unfold follows in tt),
+            λ below. absurd (lin (scaled & below ✕ unit & more) (reify atom) unfold follows in tt))
+      | inr rest ↦ elim rest [
+          | inl under ↦
+              let less = nat_lt p n under in
+              let is : verdict p n false ≡ negsuc 0 = grind in
+              (λ above. absurd
+                  (lin (scaled & above ✕ unit & less) (reify atom) unfold follows in tt),
+                λ none. absurd
+                  (lin (scaled & multiple (nat (2 ^ 1074)) none & less) (reify atom)
+                    unfold follows in tt),
+                λ _. is)
+          | inr same ↦
+              let is : verdict p n false ≡ pos 0 = grind in
+              let even : nat p ≡ nat n = ap nat same in
+              (λ above. absurd
+                  (lin (scaled & above ✕ unit & even) (reify atom) unfold follows in tt),
+                λ _. is,
+                λ below. absurd
+                  (lin (scaled & below ✕ unit & even) (reify atom) unfold follows in tt))
+        ]
+    ]
+
+-- ---- A term read
+
+-- a pattern whose field is 2047 is an infinity's or a NaN's
+pub not_finite : (x : Float) (b : ℕ)
+    → T (fits binary64 x)
+    → b ≡ to_bits binary64 x
+    → field b ≡ 2047
+    → IsFinite x
+    → ⊥
+not_finite x b fit is full held =
+    let same : x ≡ of_fields binary64 (negative b) 2047 (fraction b) =
+      sym (of_bits-to_bits binary64 x fit) ∙ ap (of_bits binary64) (sym is)
+        ∙ ap (λ z. of_fields binary64 (negative b) z (fraction b)) full in
+    let gone : finite (of_fields binary64 (negative b) 2047 (fraction b)) ≡ false =
+      grind_qf in
+    subst T (ap finite same ∙ gone) held
+
+-- a positive term's units added to the first row
+pub advance_up : (all rest : List Float) (x : Float) (u w a : ℕ)
+    → Q.◌*◌ (total all) (nat (2 ^ 1074))
+      ≡ Q.◌+◌ (Q.◌-◌ (nat u) (nat w)) (Q.◌*◌ (total (x ∷ rest)) (nat (2 ^ 1074)))
+    → Q.◌*◌ (val x) (nat (2 ^ 1074)) ≡ nat a
+    → Q.◌*◌ (total all) (nat (2 ^ 1074))
+      ≡ Q.◌+◌ (Q.◌-◌ (nat (u + a)) (nat w)) (Q.◌*◌ (total rest) (nat (2 ^ 1074)))
+advance_up all rest x u w a before term =
+    lin (before & term & nat-add u a) (reify atom) unfold follows in tt
+
+-- a negative term's units added to the second row
+pub advance_down : (all rest : List Float) (x : Float) (u w a : ℕ)
+    → Q.◌*◌ (total all) (nat (2 ^ 1074))
+      ≡ Q.◌+◌ (Q.◌-◌ (nat u) (nat w)) (Q.◌*◌ (total (x ∷ rest)) (nat (2 ^ 1074)))
+    → Q.◌*◌ (val x) (nat (2 ^ 1074)) ≡ Q.neg (nat a)
+    → Q.◌*◌ (total all) (nat (2 ^ 1074))
+      ≡ Q.◌+◌ (Q.◌-◌ (nat u) (nat (w + a))) (Q.◌*◌ (total rest) (nat (2 ^ 1074)))
+advance_down all rest x u w a before term =
+    lin (before & term & nat-add w a) (reify atom) unfold follows in tt

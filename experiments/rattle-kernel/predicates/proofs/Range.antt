@@ -1,0 +1,101 @@
+-- Where no step fails: a coordinate that is zero or at least 2 ^ -400 in size is a whole number
+-- of steps of 2 ^ -452, and so are a difference of two, its rounding and its error. So each part
+-- of a difference is zero or at least 2 ^ -452, and at most 2 ^ 402, in size: a factor.
+
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from Rattle.exact.specs use DiffOf, Factor, Moderate
+from Rattle.predicates.specs use Coord, Coords
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Proofs.ErrorFree use Good, Held-two^, Held-val, big, sub_good
+from RattleFloats.Proofs.Exact use Multiple, zero_or_step
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Proofs.Held use
+    Multiple-fl_at, Multiple-sub, Multiple_above, fl_stays, half
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use IsFinite, fl, step, val
+from RattleGenerated.Prelude use List, Some, [], ◌∷◌
+from native.List use get_elem?
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use nat_mono, ℚ_algebra, ≤_trans
+from reals.Solver.Order use abs-add, abs-neg
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- the coordinate at an index
+pub coord_of : (xs : List Float) (i : ℕ) (v : Float) → Coords xs → get_elem? xs i ≡ Some v → Coord v
+coord_of [] i v _ h = absurd (cc h)
+coord_of (x ∷ xs) zero v C h = subst Coord (cc h) C.0
+coord_of (x ∷ xs) (suc i) v C h = coord_of xs i v C.1 h
+
+pub moderate : (x : Float) → Coord x → Moderate x
+moderate x C = (C.0, ≤_trans _ _ _ C.1 (nat_mono _ _ omega))
+
+-- ---- steps of 2 ^ -452
+abbrev pub grain : ℕ
+grain = 622
+
+nothing : Multiple binary64 grain 𝟘
+nothing = (0, 0, ring (reify atom) unfold alike in tt)
+
+on_grid : (x : Float) → Good x → Coord x → Multiple binary64 grain (val x)
+on_grid x X C = elim C.2 [
+  | inl z ↦ subst (Multiple binary64 grain) (sym z) nothing
+  | inr l ↦
+      let low : half binary64 * step binary64 grain ≤ 1 // (2 ^ 400) = unfold computes in tt in
+      Multiple_above binary64 grain (val x) (Held-val x X) (≤_trans _ _ _ low l)
+]
+
+-- a whole number of steps of 2 ^ -452 up to 2 ^ 402 in size is a factor's value
+factor : (x : Float)
+    → IsFinite x
+    → Multiple binary64 grain (val x)
+    → abs (val x) ≤ nat (2 ^ 402)
+    → Factor x
+factor x X M h =
+    let fine : 1 // (2 ^ 484) ≤ step binary64 grain = unfold computes in tt in
+    (X, ≤_trans _ _ _ h (nat_mono _ _ omega), elim (zero_or_step binary64 grain (val x) M) [
+      | inl z ↦ inl z
+      | inr l ↦ inr (≤_trans _ _ _ fine l)
+    ])
+
+-- the two parts of b - a
+pub parts : (a b x e : Float)
+    → T (fits binary64 a)
+    → T (fits binary64 b)
+    → Coord a
+    → Coord b
+    → DiffOf b a x e
+    → Factor x × Factor e
+parts a b x e fa fb A B D =
+    let α = val a in
+    let β = val b in
+    let one : nat (2 ^ 400) + nat (2 ^ 400) ≤ nat (2 ^ 401) = unfold computes in tt in
+    let two : nat (2 ^ 401) + nat (2 ^ 401) ≤ nat (2 ^ 402) = unfold computes in tt in
+    let d : abs (β - α) ≤ nat (2 ^ 401) =
+      lin (abs-add ℚ_algebra β (neg α) & abs-neg ℚ_algebra α & A.1 & B.1 & one)
+        (reify atom) unfold follows in tt in
+    let S = sub_good b a (B.0, fb) (A.0, fa) (≤_trans _ _ _ d (nat_mono _ _ omega)) in
+    let x_is : val x ≡ fl binary64 (β - α) = ap val D.2 ∙ S.1 in
+    let M = Multiple-sub binary64 grain β α (on_grid b (B.0, fb) B) (on_grid a (A.0, fa) A) in
+    let MX = subst (Multiple binary64 grain) (sym x_is) (Multiple-fl_at binary64 grain _ M) in
+    let e_is : val e ≡ (β - α) - val x = lin D.3 (reify atom) unfold follows in tt in
+    let ME = subst (Multiple binary64 grain) (sym e_is) (Multiple-sub binary64 grain _ _ M MX) in
+    let xs : abs (val x) ≤ nat (2 ^ 401) =
+      subst (λ z. abs z ≤ nat (2 ^ 401)) (sym x_is) (fl_stays binary64 _ _ (Held-two^ 401) d) in
+    let es : abs (val e) ≤ nat (2 ^ 402) =
+      lin (ap abs e_is & abs-add ℚ_algebra (β - α) (neg (val x)) & abs-neg ℚ_algebra (val x) & d
+        & xs & two)
+        (reify atom) unfold follows in tt in
+    (factor x D.0 MX (≤_trans _ _ _ xs (nat_mono _ _ omega)), factor e D.1 ME es)
+
+-- a factor negated is one
+pub negated : (x : Float) → Factor x → Factor (F.neg x)
+negated x G =
+    let (N, v) = neg_val x G.0 in
+    let size : abs (val (F.neg x)) ≡ abs (val x) = ap abs v ∙ abs-neg ℚ_algebra (val x) in
+    (N, subst (λ z. z ≤ nat (2 ^ 498)) (sym size) G.1, elim G.2 [
+      | inl z ↦ inl (lin (v & z) (reify atom) unfold follows in tt)
+      | inr l ↦ inr (subst (λ z. 1 // (2 ^ 484) ≤ z) (sym size) l)
+    ])

@@ -6,8 +6,10 @@ proof of concept: how much of the kernel Rattle takes as it stands, what a proof
 whether the result computes what the Rust build computes.
 
 Rattle reads `.rs` files as a dialect of Rust and proves them memory-safe with no contract and no
-hand-written proof.  That is what the spike asks of the kernel.  One small piece, `exact/`, goes
-further: plain Rattle with contracts that say what the functions compute.
+hand-written proof.  That is what the spike asks of the kernel.  Three small crates go further,
+in plain Rattle with contracts that say what the functions compute: `exact/`, `signs/` and
+`predicates/`, which together are the kernel's `orient2` proved to return the sign of the real
+determinant.
 
 ## What was found
 
@@ -19,7 +21,8 @@ further: plain Rattle with contracts that say what the functions compute.
 | What it computes | Nineteen solids — primitives, Booleans, a grown and a shelled body — each checked, measured, meshed, written as STEP and read back: every line **the same as cargo's, bit for bit**, in a dev build and at `-O3`. |
 | The whole kernel's proof, as one crate | **Not obtained.**  On a 16 GB machine the theorem step is killed for memory, at about 12.5 GiB resident, on twelve threads, four and one.  Rattle's reference also says a crate of 3,000 generated functions takes over half the checker's step limit, and the kernel has some 6,900 functions, its closures not counted: a proved kernel is several crates. |
 | The whole kernel's proof, a module at a time | The same step in its trial mode, narrowed to one module: with **9 more edit sites** every function's generated proof checks except **four closures** in three modules.  A trial writes no theorem, so this measures how far the prover gets, and proves nothing. |
-| A piece verified for what it computes | `exact/`: the kernel's `two_sum`, `two_diff`, `fast_two_sum` and a `grow`, proved exact — `x + e` is `a + b` in the reals — in 64 lines of code, 38 of specification and 499 of proof. |
+| Pieces verified for what they compute | `exact/`: the kernel's `two_sum`, `two_diff`, `fast_two_sum`, a `grow` and an exact product, each proved exact — `x + e` is `a + b` (or `a · b`) in the reals. |
+| An exact predicate | `predicates::orient2`: **proved to return the sign of the real determinant** `(b − a) × (c − a)`, or `None` outside a stated range; never a wrong sign.  Against the kernel's own `orient2` on 5,000,000 triples, 1,130,530 of which sent the kernel to its exact path: no difference, none refused. |
 | Speed of the program | Rattle `-O3` and `cargo --release` run the nineteen solids in the same time (0.36 s; ten rounds 3.55 s and 3.57 s). |
 | Speed of the build | Rattle compiles the kernel and its own standard library from source in 2.4 s (dev) and 37 s (`-O3`); cargo takes 1 m 29 s and 2 m 58 s.  A proof costs more: see below. |
 
@@ -34,7 +37,67 @@ kernel's own files.
 - `//exact`: its contracts.  `two_sum(a, b)` returns the rounded sum and an error term whose real
   values add to `a + b` exactly, both finite, for operands up to 2^1000 in size.  No axiom, no
   `proved = False`.  Breaking the error term's last operation makes the build fail.
+- `//signs`, `//predicates`: their contracts, the next section.
 - `//whole:cad_kernel` and `//solids`: nothing.  They are built `proved = False`.
+
+## The exact predicate
+
+`predicates::orient2(a, b, c) -> Option<i8>` is the kernel's `util::predicates::orient2` with its
+answer proved.  Its contract, as the source states it:
+
+```
+ensures sound { (s : ℤ) → result ≡ Some s → specs.SignOf (specs.det a b c) s }
+ensures complete { specs.Coords a → specs.Coords b → specs.Coords c → result ≢ None }
+```
+
+`det a b c` is `(bx − ax)(cy − ay) − (by − ay)(cx − ax)` over the rationals, on the values the six
+doubles stand for; `SignOf q s` says `s` is 1, 0 or −1 as `q` is above, at or below zero.  `Coords`
+is the range where an answer is promised: each coordinate finite, and zero or between 2^-400 and
+2^400 in size.  Outside it the function may still answer, and an answer is always right.  It has no
+`requires`, never panics and always ends (`#[total]`), so code with no proofs can call it.
+
+It is built in two halves, neither of them the kernel's way:
+
+- **The determinant, exactly, in doubles** (`exact/`, `predicates::orient2_terms`).  Each of the
+  four differences is two doubles by `two_diff`; each of the eight products of those is two more
+  by an exact product, `x = a * b`, `e = a.mul_add(b, -x)`.  Sixteen doubles whose sum is the
+  determinant.  The kernel splits its factors (Dekker); Rattle's float library proves the fused
+  form, and where both are exact they are the same two doubles.  A product is exact only between
+  2^-968 and 2^1000, which is where the range comes from: the proof shows that no difference of
+  coordinates in the range, nor its rounding error, is small enough to leave it.
+- **The sign of a sum of doubles, in integers** (`signs::sign_of_sum`).  The kernel keeps the sum
+  as one of Shewchuk's expansions, whose sign is its last component's; proving that needs his
+  theory of nonoverlapping components, which nothing in Rattle's library begins.  Every finite
+  double is a whole number below 2^53 of units of 2^(k−1074), so the terms are added by `k` into
+  two rows of 2,046 buckets, one for the positive and one for the negative, and one pass up the
+  rows carries their difference in base 2.  The sign is the last carry's.  All of it is whole
+  numbers, which Rattle's tactics decide.
+
+`orient2` is those two in sequence, and needs no proof of its own: the default tactic closes both
+its goals from the halves' contracts.
+
+| crate | code | specification | proof |
+|---|---|---|---|
+| `exact/` | 107 lines | 58 | 861 |
+| `signs/` | 73 | 22 | 467 |
+| `predicates/` | 61 | 51 | 287 |
+
+No axiom, nothing `proved = False`, nothing left open.  Each of these, tried one at a time, makes
+the proved build fail: the operands of `orient2` swapped, the last signs of `sign_of_sum`
+exchanged, a term added without its hidden digit, a negation dropped, a wrong factor paired, the
+error of a product computed with the wrong sign.
+
+`predicates/check` runs the proved predicate beside the kernel's from the Rust dialect, the
+kernel's being the twelve modules of `cad_kernel/`.  On a million triples of each of five families
+(any three points; a third nearly on the line of two, moved by a few doubles; a lattice scaled and
+shifted off the origin; a lattice scaled by a power of two, where every step is exact; exponents
+from −340 to 340) the two agree on every one, 42,265 of them exactly on a line.  The kernel left
+its filter 1,130,530 times, so its expansions were held to the proved answer that often.
+
+What it costs: about 8 µs a call at `-O3` (five million in 42 s, the kernel's call included), since
+every call fills and walks the two rows of buckets, where the kernel's filter decides most calls
+in a few operations.  It is a last resort and an oracle, not a replacement: the use is the
+kernel's filter in front and this behind it, or this beside the kernel's in its tests.
 
 ## The whole kernel through the prover
 
@@ -94,6 +157,8 @@ order, threads started for each map where the kernel keeps them.
 | `whole/` | the whole kernel: its patch, the unproved build, `proved/` asking for the proof, and the sweep |
 | `solids/` | nineteen solids through the whole kernel, printing what each measures |
 | `exact/` | error-free transformations in plain Rattle, with contracts and proofs; `caller/` calls them from the dialect |
+| `signs/` | the exact sign of a sum of doubles, proved; `caller/` likewise |
+| `predicates/` | `orient2`, proved to be the sign of the real determinant; `check/` holds the kernel's to it |
 | `reference/`, `expected/` | the cargo build of both programs, and what it printed |
 
 ## Reproducing
@@ -110,7 +175,11 @@ whose `rattle/build/rattle` is built, Bazelisk on the path as `bazel`, and `patc
 ```
 
 ```bash
-bazel build //exact/... && bazel test //suite:suite_test
+bazel build //exact/... //signs/... //predicates/... && bazel test //suite:suite_test //signs:signs_test //predicates:predicates_test
+```
+
+```bash
+bazel-bin/predicates/check/check 1000000
 ```
 
 `setup.sh` links the checkout and writes `whole/src` from `rust/cad-kernel/src` and the patch.
@@ -127,8 +196,13 @@ Made against Rattle at `3237c1496` (2026-12-17) and rustc 1.97.0.
   into crates the prover can hold (`util`, `geom` and `topo`, the Booleans, `swept`) is the next
   step, and the sweep says which functions would stop it.
 - The four closures above are named, not fixed.
-- `exact/` is not wired into the kernel.  A dialect crate can call its checked entry
-  (`two_sum_checked`, which tests the bound at run time); a direct call to `two_sum` from the
-  dialect is refused, since nothing there can prove the bound.
+- The proved `orient2` is not wired into the kernel, and the kernel's other three predicates
+  (`orient` in space, `in_circle`, `power`) are not proved.  The same two halves serve them: only
+  the count of terms grows, and with three factors a product the range narrows.
+- The kernel's own filter is not proved.  Its claim is a bound on rounding error, which needs
+  lemmas on relative error that the float library does not state.
+- A file with contracts is not Rust, so cargo cannot build these crates.  Whether Rattle can write
+  the same code without its clauses was not looked into.
+- `signs` is proved for `x86_64-linux` alone (its first line says so).
 - The timings are medians of five on a machine that was not idle.
 - The solver and the language (`gcs-solve`, `gcs-core`) were not tried.

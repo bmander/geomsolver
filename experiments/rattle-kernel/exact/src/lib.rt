@@ -62,3 +62,46 @@ pub fn two_sum_checked(a: f64, b: f64) -> Option<(f64, f64)>
         None
     }
 }
+
+/// `two_diff` for any two doubles: `None` unless both are finite and at most `2^1000` in size.
+#[total]
+pub fn two_diff_checked(a: f64, b: f64) -> Option<(f64, f64)>
+    ensures { (r : Float × Float) → result ≡ Some r → specs.DiffOf a b r.0 r.1 }
+    ensures { specs.Moderate a → specs.Moderate b → result ≢ None }
+{
+    if a.abs() <= 1.0715086071862673e301 && b.abs() <= 1.0715086071862673e301 {
+        Some(two_diff(a, b))
+    } else {
+        None
+    }
+}
+
+/// The rounded product `x` of `a` and `b`, and its error `e` by one fused step: `x + e` is
+/// `a * b` exactly.
+#[total]
+pub fn two_product(a: f64, b: f64) -> (f64, f64)
+    requires { specs.Factors a b }
+    ensures { specs.ProductOf a b result.0 result.1 }
+{
+    let x = a * b;
+    (x, a.mul_add(b, -x))
+}
+
+/// `two_product` for any two doubles: `None` unless the product is exact, that is unless both
+/// are finite and at most `2^498` in size, and each is zero or at least `2^-484` in size.
+#[total]
+pub fn two_product_checked(a: f64, b: f64) -> Option<(f64, f64)>
+    ensures { (r : Float × Float) → result ≡ Some r → specs.ProductOf a b r.0 r.1 }
+    ensures { specs.Factor a → specs.Factor b → result ≢ None }
+{
+    let (sa, sb) = (a.abs(), b.abs());
+    if !(sa <= 8.183476519740355e149 && sb <= 8.183476519740355e149) {
+        None
+    } else if sa == 0.0 || sb == 0.0 {
+        Some((a * b, 0.0))
+    } else if sa >= 2.002083095183101e-146 && sb >= 2.002083095183101e-146 {
+        Some(two_product(a, b))
+    } else {
+        None
+    }
+}

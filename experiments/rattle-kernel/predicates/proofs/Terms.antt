@@ -1,0 +1,80 @@
+-- The terms' sum, from the steps' values: each difference and each product is exact, so the sum
+-- is the determinant, once a coordinate is read as the double that indexing gives.
+
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.exact.specs use DiffOf, ProductOf
+from Rattle.predicates.specs use AllFinite, Expanded, Orient2Terms, coord, det, total
+from RattleFloats.Ieee use Float
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use List, None, Some, [], ◌∷◌, ⊤
+from native.List use get_elem?
+from reals.Rational.Rat use neg, ℚ, ◌*◌, ◌+◌, ◌-◌
+from std.Path use ap, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- a coordinate is the value of the double at its index
+pub coord_at : (xs : List Float) (i : ℕ) (v : Float) → get_elem? xs i ≡ Some v → coord xs i ≡ val v
+coord_at [] i v h = absurd (cc h)
+coord_at (x ∷ xs) zero v h = ap val (cc h)
+coord_at (x ∷ xs) (suc i) v h = coord_at xs i v h
+
+-- the four exact products of (x + xe)(y + ye)
+pub expanded : (x xe y ye : Float) (a b c d : Float × Float)
+    → ProductOf x y a.0 a.1
+    → ProductOf x ye b.0 b.1
+    → ProductOf xe y c.0 c.1
+    → ProductOf xe ye d.0 d.1
+    → Expanded x xe y ye (a.0, a.1, b.0, b.1, c.0, c.1, d.0, d.1)
+expanded x xe y ye a b c d A B C D =
+    (A.0, A.1, B.0, B.1, C.0, C.1, D.0, D.1,
+      lin (A.3 & B.3 & C.3 & D.3) (reify atom) unfold follows in tt)
+
+-- the sixteen, from the differences and the two expansions
+pub assembled : (a b c : List Float) (ax ay bx yb cx cy : Float) (d1 d2 d3 d4 : Float × Float)
+    (p q : Float × Float × Float × Float × Float × Float × Float × Float)
+    → get_elem? a 0 ≡ Some ax
+    → get_elem? a 1 ≡ Some ay
+    → get_elem? b 0 ≡ Some bx
+    → get_elem? b 1 ≡ Some yb
+    → get_elem? c 0 ≡ Some cx
+    → get_elem? c 1 ≡ Some cy
+    → DiffOf bx ax d1.0 d1.1
+    → DiffOf cy ay d2.0 d2.1
+    → DiffOf yb ay d3.0 d3.1
+    → DiffOf cx ax d4.0 d4.1
+    → Expanded d1.0 d1.1 d2.0 d2.1 p
+    → Expanded (F.neg d3.0) (F.neg d3.1) d4.0 d4.1 q
+    → Orient2Terms a b c
+        [ p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7, q.0, q.1, q.2, q.3, q.4, q.5, q.6, q.7 ]
+assembled a b c ax ay bx yb cx cy d1 d2 d3 d4 p q a0 a1 b0 b1 c0 c1 D1 D2 D3 D4 P Q =
+    let n0 = neg_val d3.0 D3.0 in
+    let n1 = neg_val d3.1 D3.1 in
+    let u : val (F.neg d3.0) + val (F.neg d3.1) ≡ neg (val yb - val ay) =
+      lin (n0.1 & n1.1 & D3.3) (reify atom) unfold follows in tt in
+    let sp
+        : val p.0 + val p.1 + val p.2 + val p.3 + val p.4 + val p.5 + val p.6 + val p.7
+          ≡ (val bx - val ax) * (val cy - val ay) =
+      subst₂ (λ s w. val p.0 + val p.1 + val p.2 + val p.3 + val p.4 + val p.5 + val p.6 + val p.7
+          ≡ s * w) D1.3 D2.3 P.8 in
+    let sq
+        : val q.0 + val q.1 + val q.2 + val q.3 + val q.4 + val q.5 + val q.6 + val q.7
+          ≡ neg (val yb - val ay) * (val cx - val ax) =
+      subst₂ (λ s w. val q.0 + val q.1 + val q.2 + val q.3 + val q.4 + val q.5 + val q.6 + val q.7
+          ≡ s * w) u D4.3 Q.8 in
+    let A0 = coord_at a 0 ax a0 in
+    let A1 = coord_at a 1 ay a1 in
+    let B0 = coord_at b 0 bx b0 in
+    let B1 = coord_at b 1 yb b1 in
+    let C0 = coord_at c 0 cx c0 in
+    let C1 = coord_at c 1 cy c1 in
+    let d
+        : det a b c ≡ (val bx - val ax) * (val cy - val ay) - (val yb - val ay) * (val cx - val ax) =
+      rw (A0, A1, B0, B1, C0, C1) in
+    ((P.0, (P.1, (P.2, (P.3, (P.4, (P.5, (P.6, (P.7,
+      (Q.0, (Q.1, (Q.2, (Q.3, (Q.4, (Q.5, (Q.6, (Q.7, tt)))))))))))))))),
+      lin (sp & sq & d) (reify atom) unfold follows in tt)
+
+pub some_inj : {A : Type 0} (x y : A) → Some x ≡ Some y → x ≡ y
+some_inj x y h = cc h

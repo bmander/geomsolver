@@ -1,0 +1,51 @@
+//! Sums whose sign a floating-point sum gets wrong, or that need every bit of a term.
+
+use super::sign_of_sum;
+
+/// The largest finite double, and the least above 0.
+const MAX: f64 = 1.7976931348623157e308;
+const TINY: f64 = 5e-324;
+
+#[test]
+fn cancellation() {
+    assert!(matches!(sign_of_sum(&[1e300, 1.0, -1e300]), Some(1)));
+    assert!(matches!(sign_of_sum(&[1e300, -1.0, -1e300]), Some(-1)));
+    assert!(matches!(sign_of_sum(&[1e16, 1.0, -1e16, -1.0]), Some(0)));
+    assert!(matches!(sign_of_sum(&[2.0, -1.0, -1.0]), Some(0)));
+    assert!(matches!(sign_of_sum(&[0.1, 0.2, -0.3]), Some(1)));
+}
+
+#[test]
+fn subnormals() {
+    assert!(matches!(sign_of_sum(&[TINY, -TINY]), Some(0)));
+    assert!(matches!(sign_of_sum(&[TINY]), Some(1)));
+    assert!(matches!(sign_of_sum(&[-TINY]), Some(-1)));
+    assert!(matches!(sign_of_sum(&[TINY, TINY, -3.0 * TINY]), Some(-1)));
+}
+
+#[test]
+fn zeros() {
+    assert!(matches!(sign_of_sum(&[]), Some(0)));
+    assert!(matches!(sign_of_sum(&[0.0]), Some(0)));
+    assert!(matches!(sign_of_sum(&[-0.0]), Some(0)));
+    assert!(matches!(sign_of_sum(&[0.0, -0.0, -0.0]), Some(0)));
+}
+
+#[test]
+fn the_tiny_term_decides() {
+    assert!(matches!(sign_of_sum(&[MAX, TINY, -MAX]), Some(1)));
+    assert!(matches!(sign_of_sum(&[MAX, -TINY, -MAX]), Some(-1)));
+    assert!(matches!(sign_of_sum(&[MAX, MAX, -TINY, -MAX, -MAX]), Some(-1)));
+    assert!(matches!(sign_of_sum(&[-MAX, 1.0, MAX, -TINY, -1.0, TINY, TINY]), Some(1)));
+}
+
+#[test]
+fn not_finite() {
+    let nan = f64::from_bits(0x7ff8_0000_0000_0000);
+    let infinity = f64::from_bits(0x7ff0_0000_0000_0000);
+    let below = f64::from_bits(0xfff0_0000_0000_0000);
+    assert!(matches!(sign_of_sum(&[nan]), None));
+    assert!(matches!(sign_of_sum(&[1.0, infinity]), None));
+    assert!(matches!(sign_of_sum(&[below, 1.0]), None));
+    assert!(matches!(sign_of_sum(&[MAX, nan, -MAX]), None));
+}

@@ -1,0 +1,106 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Terms
+pub mod Range
+
+from Rattle.predicates.crate.needs use
+    expand-returns-goal, orient2_terms-returns-goal,
+    orient2_terms-returns-in_err-dx1-clause-unnamed-2-goal,
+    orient2_terms-returns-in_err-dy2-clause-unnamed-2-goal,
+    orient2_terms-returns-in_err-dy1-clause-unnamed-2-goal,
+    orient2_terms-returns-in_err-dx2-clause-unnamed-2-goal,
+    orient2_terms-returns-in_err-p-clause-unnamed-2-goal,
+    orient2_terms-returns-in_err-q-clause-unnamed-2-goal
+from Rattle.predicates.crate.proofs.Range use coord_of, moderate, negated, parts
+from Rattle.predicates.crate.proofs.Terms use assembled, expanded, some_inj
+from Rattle.predicates.specs use Expanded, Orient2Terms
+from std.Path use subst
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- ---- expand: the four products, in order
+pub expand-returns {𝓁} : expand-returns-goal {𝓁}
+expand-returns known r found =
+    let P0 = known.two_product_checked-p0.ensures.value _ known.in_ok-p0.is in
+    let P2 = known.two_product_checked-p2.ensures.value _ known.in_ok-p2.is in
+    let P4 = known.two_product_checked-p4.ensures.value _ known.in_ok-p4.is in
+    let P6 = known.two_product_checked-p6.ensures.value _ known.in_ok-p6.is in
+    subst (Expanded known.args.x known.args.xe known.args.y known.args.ye) (some_inj _ _ found)
+      (expanded _ _ _ _ known.in_ok-p0.field-0 known.in_ok-p2.field-0 known.in_ok-p4.field-0
+        known.in_ok-p6.field-0 P0 P2 P4 P6)
+
+-- ---- orient2_terms: the four differences and the two expansions
+pub orient2_terms-returns {𝓁} : orient2_terms-returns-goal {𝓁}
+orient2_terms-returns known t found =
+    let D1 = known.two_diff_checked-dx1.ensures.value _ known.in_ok-dx1.is in
+    let D2 = known.two_diff_checked-dy2.ensures.value _ known.in_ok-dy2.is in
+    let D3 = known.two_diff_checked-dy1.ensures.value _ known.in_ok-dy1.is in
+    let D4 = known.two_diff_checked-dx2.ensures.value _ known.in_ok-dx2.is in
+    let P = known.expand-p.ensures.value _ known.in_ok-p.is in
+    let Q = known.expand-q.ensures.value _ known.in_ok-q.is in
+    subst (Orient2Terms known.args.a known.args.b known.args.c) (some_inj _ _ found)
+      (assembled known.args.a known.args.b known.args.c _ _ _ _ _ _ known.in_ok-dx1.field-0
+        known.in_ok-dy2.field-0 known.in_ok-dy1.field-0 known.in_ok-dx2.field-0
+        known.in_ok-p.field-0 known.in_ok-q.field-0 known.element-a.is known.element-a-2.is
+        known.element-b.is known.element-b-2.is known.element-c-2.is known.element-c.is D1 D2 D3
+        D4 P Q)
+
+-- ---- orient2_terms never gives up on coordinates in range: each `?` that could is refuted by its
+-- callee's second clause, a difference's operands being moderate and its parts factors
+pub orient2_terms-returns-in_err-dx1-clause-unnamed-2 {𝓁}
+    : orient2_terms-returns-in_err-dx1-clause-unnamed-2-goal {𝓁}
+orient2_terms-returns-in_err-dx1-clause-unnamed-2 known A B C _ =
+    known.two_diff_checked-dx1.ensures.unnamed-2
+      (moderate _ (coord_of known.args.b 0 _ B known.element-b.is))
+      (moderate _ (coord_of known.args.a 0 _ A known.element-a.is)) known.in_err-dx1.is
+
+pub orient2_terms-returns-in_err-dy2-clause-unnamed-2 {𝓁}
+    : orient2_terms-returns-in_err-dy2-clause-unnamed-2-goal {𝓁}
+orient2_terms-returns-in_err-dy2-clause-unnamed-2 known A B C _ =
+    known.two_diff_checked-dy2.ensures.unnamed-2
+      (moderate _ (coord_of known.args.c 1 _ C known.element-c.is))
+      (moderate _ (coord_of known.args.a 1 _ A known.element-a-2.is)) known.in_err-dy2.is
+
+pub orient2_terms-returns-in_err-dy1-clause-unnamed-2 {𝓁}
+    : orient2_terms-returns-in_err-dy1-clause-unnamed-2-goal {𝓁}
+orient2_terms-returns-in_err-dy1-clause-unnamed-2 known A B C _ =
+    known.two_diff_checked-dy1.ensures.unnamed-2
+      (moderate _ (coord_of known.args.b 1 _ B known.element-b-2.is))
+      (moderate _ (coord_of known.args.a 1 _ A known.element-a-2.is)) known.in_err-dy1.is
+
+pub orient2_terms-returns-in_err-dx2-clause-unnamed-2 {𝓁}
+    : orient2_terms-returns-in_err-dx2-clause-unnamed-2-goal {𝓁}
+orient2_terms-returns-in_err-dx2-clause-unnamed-2 known A B C _ =
+    known.two_diff_checked-dx2.ensures.unnamed-2
+      (moderate _ (coord_of known.args.c 0 _ C known.element-c-2.is))
+      (moderate _ (coord_of known.args.a 0 _ A known.element-a.is)) known.in_err-dx2.is
+
+pub orient2_terms-returns-in_err-p-clause-unnamed-2 {𝓁}
+    : orient2_terms-returns-in_err-p-clause-unnamed-2-goal {𝓁}
+orient2_terms-returns-in_err-p-clause-unnamed-2 known A B C _ =
+    let X1 =
+      parts _ _ _ _ known.ranges-a.value.0 known.ranges-b.value.0
+        (coord_of known.args.a 0 _ A known.element-a.is)
+        (coord_of known.args.b 0 _ B known.element-b.is)
+        (known.two_diff_checked-dx1.ensures.value _ known.in_ok-dx1.is) in
+    let Y2 =
+      parts _ _ _ _ known.ranges-a-2.value.0 known.ranges-c.value.0
+        (coord_of known.args.a 1 _ A known.element-a-2.is)
+        (coord_of known.args.c 1 _ C known.element-c.is)
+        (known.two_diff_checked-dy2.ensures.value _ known.in_ok-dy2.is) in
+    known.expand-p.ensures.unnamed-2 X1.0 X1.1 Y2.0 Y2.1 known.in_err-p.is
+
+pub orient2_terms-returns-in_err-q-clause-unnamed-2 {𝓁}
+    : orient2_terms-returns-in_err-q-clause-unnamed-2-goal {𝓁}
+orient2_terms-returns-in_err-q-clause-unnamed-2 known A B C _ =
+    let Y1 =
+      parts _ _ _ _ known.ranges-a-2.value.0 known.ranges-b-2.value.0
+        (coord_of known.args.a 1 _ A known.element-a-2.is)
+        (coord_of known.args.b 1 _ B known.element-b-2.is)
+        (known.two_diff_checked-dy1.ensures.value _ known.in_ok-dy1.is) in
+    let X2 =
+      parts _ _ _ _ known.ranges-a.value.0 known.ranges-c-2.value.0
+        (coord_of known.args.a 0 _ A known.element-a.is)
+        (coord_of known.args.c 0 _ C known.element-c-2.is)
+        (known.two_diff_checked-dx2.ensures.value _ known.in_ok-dx2.is) in
+    known.expand-q.ensures.unnamed-2 (negated _ Y1.0) (negated _ Y1.1) X2.0 X2.1 known.in_err-q.is

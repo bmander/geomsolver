@@ -1,9 +1,10 @@
 -- What the error-free transformations compute.
 
 from Prim.Native.Nat use ℕ, ◌^◌
-from RattleFloats.Ieee use Float, add, binary64, sub
+from RattleFloats.Ieee use Float, add, binary64, mul, sub
 from RattleFloats.Value use IsFinite, val
-from reals.Rational.Rat use abs, nat, ℚ, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 -- 2 ^ 1000, the size up to which a sum's error is exact.
@@ -36,3 +37,22 @@ Small x = IsFinite x × (abs (val x) ≤ nat (2 ^ 999))
 abbrev pub GrowOf : Float → Float → Float → Float → Float → Float → Type 0
 GrowOf e0 e1 b h0 h1 h2 =
     IsFinite h0 × IsFinite h1 × IsFinite h2 × (val h0 + val h1 + val h2 ≡ val e0 + val e1 + val b)
+
+-- a and b are finite, and their product is between 2 ^ -968 and 2 ^ 1000 in size, where the error
+-- of the rounded product is a double
+abbrev pub Factors : Float → Float → Type 0
+Factors a b =
+    IsFinite a × IsFinite b × (1 // (2 ^ 968) ≤ abs (val a * val b)) × (abs (val a * val b) ≤ big)
+
+-- x is the rounded product of a and b, and e its error: x + e is a * b exactly
+abbrev pub ProductOf : Float → Float → Float → Float → Type 0
+ProductOf a b x e =
+    IsFinite x × IsFinite e × (x ≡ mul binary64 a b) × (val x + val e ≡ val a * val b)
+
+-- a finite float of size at most 2 ^ 498, and zero or at least 2 ^ -484: the product of two is
+-- exact
+abbrev pub Factor : Float → Type 0
+Factor x =
+    IsFinite x
+    × (abs (val x) ≤ nat (2 ^ 498))
+    × ((val x ≡ 𝟘) ⊎ (1 // (2 ^ 484) ≤ abs (val x)))

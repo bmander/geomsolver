@@ -1,0 +1,51 @@
+-- What the orientation's terms are.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from RattleFloats.Ieee use Float
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use List, [], ◌∷◌, ⊤
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+pub from Rattle.exact.specs use Factor
+-- the exact sum of a list of doubles, that every one of them is finite, and the sign of a number
+pub from Rattle.signs.specs use AllFinite, SignOf, total
+
+-- the value of a point's coordinate i: its x is 0, its y 1
+abbrev pub coord : List Float → ℕ → ℚ
+coord [] _ = 𝟘
+coord (x ∷ _) zero = val x
+coord (_ ∷ xs) (suc i) = coord xs i
+
+-- (b − a) × (c − a) = (bx − ax)(cy − ay) − (by − ay)(cx − ax), exactly
+abbrev pub det : List Float → List Float → List Float → ℚ
+det a b c =
+    (coord b 0 - coord a 0) * (coord c 1 - coord a 1)
+    - (coord b 1 - coord a 1) * (coord c 0 - coord a 0)
+
+-- t is finite and its exact sum is the determinant of a, b and c
+abbrev pub Orient2Terms : List Float → List Float → List Float → List Float → Type 0
+Orient2Terms a b c t = AllFinite t × (total t ≡ det a b c)
+
+-- the eight are finite and their exact sum is (x + xe)(y + ye)
+abbrev pub Expanded : Float → Float → Float → Float
+    → Float × Float × Float × Float × Float × Float × Float × Float
+    → Type 0
+Expanded x xe y ye r =
+    IsFinite r.0 × IsFinite r.1 × IsFinite r.2 × IsFinite r.3
+    × IsFinite r.4 × IsFinite r.5 × IsFinite r.6 × IsFinite r.7
+    × (val r.0 + val r.1 + val r.2 + val r.3 + val r.4 + val r.5 + val r.6 + val r.7
+      ≡ (val x + val xe) * (val y + val ye))
+
+-- a coordinate where every step is exact: finite, at most 2 ^ 400 in size, and zero or at least
+-- 2 ^ -400
+abbrev pub Coord : Float → Type 0
+Coord x =
+    IsFinite x
+    × (abs (val x) ≤ nat (2 ^ 400))
+    × ((val x ≡ 𝟘) ⊎ (1 // (2 ^ 400) ≤ abs (val x)))
+
+-- every coordinate of a point is one
+abbrev pub Coords : List Float → Type 0
+Coords [] = ⊤
+Coords (x ∷ xs) = Coord x × Coords xs

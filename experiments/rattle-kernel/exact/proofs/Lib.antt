@@ -4,6 +4,7 @@ pub mod Diffs
 pub mod Checked
 pub mod Fast
 pub mod Grow
+pub mod Products
 pub mod Sums
 
 from Rattle.exact.crate.needs use
@@ -12,13 +13,22 @@ from Rattle.exact.crate.needs use
     two_diff-not_nan_add-result-goal, two_diff-not_nan_sub-bv-goal,
     two_diff-not_nan_sub-result-2-goal, two_diff-not_nan_sub-result-goal, two_diff-returns-goal,
     fast_two_sum-not_nan_sub-result-2-goal, fast_two_sum-returns-goal,
-    two_sum_checked-two_sum-requires-goal, two_sum_checked-returns-clause-unnamed-2-goal
+    two_sum_checked-two_sum-requires-goal, two_sum_checked-returns-clause-unnamed-2-goal,
+    two_diff_checked-two_diff-requires-goal, two_diff_checked-returns-clause-unnamed-2-goal,
+    two_product-returns-goal, two_product_checked-two_product-requires-goal,
+    two_product_checked-returns-goal, two_product_checked-returns-clause-unnamed-2-goal
 from Rattle.exact.crate.proofs.Checked use fails, passes
 from Rattle.exact.crate.proofs.Diffs use diffs
 from Rattle.exact.crate.proofs.Fast use fast
+from Rattle.exact.crate.proofs.Products use
+    large, not_large, not_small, nought, product, sizes, small, zero_of, zeros
+from RattleFloats.Ieee use binary64, mul
+from Rattle.exact.specs use ProductOf
 from Rattle.exact.crate.proofs.Sums use no_nan, sums
-from std.Logic use inl, inr
-from std.Path use refl
+from std.Logic use inl, inr, ◌⊎◌
+from RattleFloats.Value use val
+from reals.Rational.Rat use 𝟘
+from std.Path use refl, subst, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -117,5 +127,89 @@ two_sum_checked-returns-clause-unnamed-2 known A B = elim known.after-if-abs-le.
   | inr way ↦ elim way.not-then-abs-le.branch [
       | inl w ↦ λ _. absurd (fails _ _ known.abs.ensures.value w.if-abs-le.is A)
       | inr w ↦ λ _. absurd (fails _ _ w.abs-then-abs-le.ensures.value w.if-abs-le-then-abs-le.is B)
+    ]
+]
+
+-- ---- two_diff_checked, as two_sum_checked
+pub two_diff_checked-two_diff-requires {𝓁} : two_diff_checked-two_diff-requires-goal {𝓁}
+two_diff_checked-two_diff-requires known =
+    (passes _ _ known.abs.ensures.value known.if-abs-le.is,
+      passes _ _ known.abs-then-abs-le.ensures.value known.if-abs-le-then-abs-le.is)
+
+pub two_diff_checked-returns-clause-unnamed-2 {𝓁}
+    : two_diff_checked-returns-clause-unnamed-2-goal {𝓁}
+two_diff_checked-returns-clause-unnamed-2 known A B = elim known.after-if-abs-le.branch [
+  | inl way ↦ λ gone. cc (way.value-is, gone)
+  | inr way ↦ elim way.not-then-abs-le.branch [
+      | inl w ↦ λ _. absurd (fails _ _ known.abs.ensures.value w.if-abs-le.is A)
+      | inr w ↦ λ _.
+          absurd (fails _ _ w.abs-then-abs-le.ensures.value w.if-abs-le-then-abs-le.is B)
+    ]
+]
+
+-- ---- two_product: `product` once the code's names are replaced by their values
+pub two_product-returns {𝓁} : two_product-returns-goal {𝓁}
+two_product-returns known =
+    product known.args.a known.args.b known.x.result known.mul_add.result
+      (known.requires.0, known.ranges.a.0) (known.requires.1, known.ranges.b.0) known.requires.2
+      known.requires.3 known.x.is known.mul_add.ensures.number
+
+-- ---- two_product_checked: the first test bounds each factor, the second finds a zero, and the
+-- third keeps each factor away from zero
+pub two_product_checked-two_product-requires {𝓁} : two_product_checked-two_product-requires-goal {𝓁}
+two_product_checked-two_product-requires known =
+    let A = small _ _ known.abs.ensures.value known.if-sa-le.is in
+    let B = small _ _ known.abs-2.ensures.value known.if-sb-le.is in
+    let S =
+      sizes _ _ A.1 B.1 (large _ _ A.0 known.abs.ensures.value known.if-sa-ge.is)
+        (large _ _ B.0 known.abs-2.ensures.value known.if-sb-ge.is) in
+    (A.0, B.0, S.0, S.1)
+
+pub two_product_checked-returns {𝓁} : two_product_checked-returns-goal {𝓁}
+two_product_checked-returns known r found = elim known.after-if-sa-le.branch [
+  | inl way ↦ absurd (cc (way.value-is, found))
+  | inr way ↦
+      let A = small _ _ known.abs.ensures.value way.if-sa-le.is in
+      let B = small _ _ known.abs-2.ensures.value way.if-sb-le.is in
+      elim way.after-if-sa-eq0.branch [
+        | inl w ↦
+            let zero : (val known.args.a ≡ 𝟘) ⊎ (val known.args.b ≡ 𝟘) =
+              elim w.after-if-sa-eq0-2.branch [
+                | inl u ↦ inl (zero_of _ _ A.0 known.abs.ensures.value u.if-sa-eq0.is)
+                | inr u ↦ inr (zero_of _ _ B.0 known.abs-2.ensures.value u.if-sb-eq0.is)
+              ] in
+            let same : (mul binary64 known.args.a known.args.b, nought) ≡ r =
+              cc (way.value-is, w.value-is, found) in
+            subst (λ z. ProductOf known.args.a known.args.b z.0 z.1) same
+              (zeros _ _ (A.0, known.ranges.a.0) (B.0, known.ranges.b.0) A.1 B.1 zero)
+        | inr w ↦ elim w.after-if-sa-ge.branch [
+            | inl v ↦
+                let same : v.two_product.result ≡ r =
+                  cc (way.value-is, w.value-is, v.value-is, found) in
+                subst (λ z. ProductOf known.args.a known.args.b z.0 z.1) same
+                  v.two_product.ensures.value
+            | inr v ↦ absurd (cc (way.value-is, w.value-is, v.value-is, found))
+          ]
+      ]
+]
+
+pub two_product_checked-returns-clause-unnamed-2 {𝓁}
+    : two_product_checked-returns-clause-unnamed-2-goal {𝓁}
+two_product_checked-returns-clause-unnamed-2 known fa fb = elim known.after-if-sa-le.branch [
+  | inl way ↦ elim way.not-then-sa-le.branch [
+      | inl w ↦ λ _. absurd (not_small _ _ fa known.abs.ensures.value w.if-sa-le.is)
+      | inr w ↦ λ _. absurd (not_small _ _ fb known.abs-2.ensures.value w.if-sb-le.is)
+    ]
+  | inr way ↦ elim way.after-if-sa-eq0.branch [
+      | inl w ↦ λ gone. cc (way.value-is, w.value-is, gone)
+      | inr w ↦ elim w.after-if-sa-ge.branch [
+          | inl v ↦ λ gone. cc (way.value-is, w.value-is, v.value-is, gone)
+          | inr v ↦ elim v.not-then-sa-ge.branch [
+              | inl u ↦ λ _.
+                  absurd (not_large _ _ fa known.abs.ensures.value w.if-sa-eq0.is u.if-sa-ge.is)
+              | inr u ↦ λ _.
+                  absurd (not_large _ _ fb known.abs-2.ensures.value w.if-sb-eq0.is u.if-sb-ge.is)
+            ]
+        ]
     ]
 ]

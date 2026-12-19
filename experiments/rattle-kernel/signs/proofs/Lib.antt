@@ -1,0 +1,197 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Units
+
+from Rattle.signs.crate.needs use
+    sign_of_sum-loop-j-init-goal, sign_of_sum-loop-j-preserved-goal, sign_of_sum-loop-x-init-goal,
+    sign_of_sum-loop-x-preserved-goal, sign_of_sum-returns-clause-sound-goal,
+    sign_of_sum-returns-then-field-eq2047-clause-complete-goal
+from Rattle.signs.crate.proofs.Units use
+    advance_down, advance_up, amount, below_more, below_set, below_zero, digits, field, negative,
+    not_finite, place, shift, signs, valued, verdict, weight, weight_set, weight_zero
+from Rattle.signs.specs use AllFinite, SignOf, total
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleGenerated.Prelude use
+    List, [], drop, false, length, true, ◌*◌, ◌%◌, ◌+◌, ◌-◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use drop_of_length-le
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- ---- The first loop
+
+pub sign_of_sum-loop-x-init {𝓁} : sign_of_sum-loop-x-init-goal {𝓁}
+sign_of_sum-loop-x-init known =
+    let it : known.into_iter.result ≡ known.args.terms.now = known.into_iter.ensures.value in
+    rw (it, weight_zero 2046)
+      (ring (reify atom) unfold alike in tt, omega, below_zero _ 2046, below_zero _ 2046,
+        λ all. all, λ all. all)
+
+pub sign_of_sum-returns-then-field-eq2047-clause-complete {𝓁}
+    : sign_of_sum-returns-then-field-eq2047-clause-complete-goal {𝓁}
+sign_of_sum-returns-then-field-eq2047-clause-complete known all _ =
+    let x = known.in-Some.field-0.now in
+    let step : known.loop-x.x-iterator ≡ x ∷ known.borrow-next.new =
+      grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let each = subst AllFinite step (known.loop-x.invariant.5 all) in
+    not_finite x known.to_bits-bits.result known.ranges-x.x.0 known.to_bits-bits.ensures.value
+      (sym known.field.is ∙ known.if-field-eq2047.is) each.0
+
+pub sign_of_sum-loop-x-preserved {𝓁} : sign_of_sum-loop-x-preserved-goal {𝓁}
+sign_of_sum-loop-x-preserved known =
+    let x = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let all = known.args.terms.now in
+    let b = known.to_bits-bits.result in
+    let m = known.if-field-ne0.m in
+    let k = known.if-field-ne0.k in
+    let before = known.loop-x.invariant in
+    let step : known.loop-x.x-iterator ≡ x ∷ rest =
+      grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let term = valued x b known.ranges-x.x.0 known.to_bits-bits.ensures.value
+      (λ full. known.if-field-eq2047.is (known.field.is ∙ full)) in
+    let read : (m ≡ digits b) × (k ≡ place b) = elim known.if-field-ne0.branch [
+      | inl way ↦
+          (grind (way.m-is, way.m.is, known.field.is, known.fraction.is, way.if-field-ne0.is),
+            grind (way.k-is, way.k.is, known.field.is))
+      | inr way ↦ (grind (way.m-is, known.field.is, known.fraction.is, way.if-field-ne0.is),
+          grind (way.k-is, known.field.is, way.if-field-ne0.is))
+    ] in
+    let units : m * 2 ^ k ≡ amount b = rw (read.0, read.1) refl in
+    let small : m ≤ 2 ^ 53 = grind (read.0, known.fraction.is) in
+    let sum = rw step at before.0 in
+    let shorter : length known.loop-x.x-iterator ≡ length rest + 1 = rw step omega in
+    let count : (length all - length known.loop-x.x-iterator) * 2 ^ 53 + 2 ^ 53
+        ≡ (length all - length rest) * 2 ^ 53 = omega (before.1, shorter) in
+    let longer : (length all - length known.loop-x.x-iterator) * 2 ^ 53
+        ≤ (length all - length rest) * 2 ^ 53 = omega (before.1, shorter) in
+    let finite_rest : AllFinite rest → AllFinite all =
+      λ each. before.4 (subst AllFinite (sym step) (term.0, each)) in
+    let finite_all : AllFinite all → AllFinite rest =
+      λ each. (subst AllFinite step (before.5 each)).1 in
+    elim known.if-bits-ge9223372036854775808.branch [
+      | inl way ↦
+          let sign : negative b ≡ true = grind (way.if-bits-ge9223372036854775808.is) in
+          let added = weight_set known.loop-x.down k _ m way.element-down.is in
+          rw (way.up-is, way.down-is)
+            (rw (added, units)
+                (advance_down all rest x _ _ (amount b) sum (rw sign at term.1)),
+              omega (before.1, shorter),
+              below_more _ _ _ before.2 longer,
+              rw (sym count) (below_set _ (2 ^ 53) _ k _ m before.3 way.element-down.is small),
+              finite_rest, finite_all)
+      | inr way ↦
+          let sign : negative b ≡ false = grind (way.if-bits-ge9223372036854775808.is) in
+          let added = weight_set known.loop-x.up k _ m way.element-up.is in
+          rw (way.up-is, way.down-is)
+            (rw (added, units)
+                (advance_up all rest x _ _ (amount b) sum (rw sign at term.1)),
+              omega (before.1, shorter),
+              rw (sym count) (below_set _ (2 ^ 53) _ k _ m before.2 way.element-up.is small),
+              below_more _ _ _ before.3 longer,
+              finite_rest, finite_all)
+    ]
+
+-- ---- The carries
+
+pub sign_of_sum-loop-j-init {𝓁} : sign_of_sum-loop-j-init-goal {𝓁}
+sign_of_sum-loop-j-init known =
+    let before = known.loop-x.invariant in
+    let ended : known.loop-x.x-iterator ≡ [] =
+      grind_qf only (known.next.ensures.value, known.in-None.is) in
+    let sum = rw ended at before.0 in
+    let bound : (length known.args.terms.now - length known.loop-x.x-iterator) * 2 ^ 53 ≤ 2 ^ 117 =
+      rw ended (omega (known.ranges.terms-length, known.wide_words.address_space)) in
+    (grind, omega, omega, below_more _ _ _ before.2 bound, below_more _ _ _ before.3 bound,
+      lin (sum) (reify atom) unfold follows in tt, before.4 (rw ended tt))
+
+pub sign_of_sum-loop-j-preserved {𝓁} : sign_of_sum-loop-j-preserved-goal {𝓁}
+sign_of_sum-loop-j-preserved known =
+    let before = known.loop-j.invariant in
+    let j = known.loop-j.j in
+    let next : (j + 1) % 2 ^ 64 ≡ j + 1 = omega (known.loop-j-test.is) in
+    let wu : weight (drop j known.loop-x.up)
+        ≡ known.element-up.value + 2 * weight (drop (j + 1) known.loop-x.up) =
+      ap weight (drop_next known.loop-x.up j known.element-up.is) in
+    let wd : weight (drop j known.loop-x.down)
+        ≡ known.element-down.value + 2 * weight (drop (j + 1) known.loop-x.down) =
+      ap weight (drop_next known.loop-x.down j known.element-down.is) in
+    let pb = before.3 j known.element-up.value known.element-up.is in
+    let qb = before.4 j known.element-down.value known.element-down.is in
+    rw (known.wide_words.address_space, next) (elim known.if-a-b.branch [
+      | inl way ↦
+          let moved : known.loop-j.high + weight (drop j known.loop-x.up)
+                + 2 * (known.if-a-b.low + weight (drop (j + 1) known.loop-x.down))
+              ≡ way.t.result % 2 + 2 * (known.if-a-b.high + weight (drop (j + 1) known.loop-x.up))
+                + (known.loop-j.low + weight (drop j known.loop-x.down)) =
+            omega (wu, wd, known.a.is, known.b.is, way.if-a-b.is, way.t.is, way.high.is,
+            way.high-is, way.low-is) in
+          let one : way.t.result % 2 ≡ 1 → known.if-a-b.odd ≡ true =
+            λ odd. elim way.if-t-eq1.branch [
+              | inl w ↦ way.odd-is ∙ w.odd-is
+              | inr w ↦ absurd (w.if-t-eq1.is odd)
+            ] in
+          let zero : way.t.result % 2 ≡ 0 → known.if-a-b.odd ≡ known.loop-j.odd =
+            λ even. elim way.if-t-eq1.branch [
+              | inl w ↦ absurd (omega (even, w.if-t-eq1.is))
+              | inr w ↦ way.odd-is ∙ w.odd-is
+            ] in
+          (sym (shift _ _ _ _ (way.t.result % 2) _ _ moved omega one zero) ∙ before.0,
+            omega (way.high-is, way.high.is, way.t.is, known.a.is, before.1, pb),
+            omega (way.low-is), before.3, before.4, before.5, before.6)
+      | inr way ↦
+          let moved : known.loop-j.high + weight (drop j known.loop-x.up)
+                + 2 * (known.if-a-b.low + weight (drop (j + 1) known.loop-x.down))
+              ≡ way.t.result % 2 + 2 * (known.if-a-b.high + weight (drop (j + 1) known.loop-x.up))
+                + (known.loop-j.low + weight (drop j known.loop-x.down)) =
+            omega (wu, wd, known.a.is, known.b.is, way.if-a-b.is, way.t.is, way.low.is,
+            way.high-is, way.low-is) in
+          let one : way.t.result % 2 ≡ 1 → known.if-a-b.odd ≡ true =
+            λ odd. elim way.if-t-eq1-else-a-b.branch [
+              | inl w ↦ way.odd-is ∙ w.odd-is
+              | inr w ↦ absurd (w.if-t-eq1-else-a-b.is odd)
+            ] in
+          let zero : way.t.result % 2 ≡ 0 → known.if-a-b.odd ≡ known.loop-j.odd =
+            λ even. elim way.if-t-eq1-else-a-b.branch [
+              | inl w ↦ absurd (omega (even, w.if-t-eq1-else-a-b.is))
+              | inr w ↦ way.odd-is ∙ w.odd-is
+            ] in
+          (sym (shift _ _ _ _ (way.t.result % 2) _ _ moved omega one zero) ∙ before.0,
+            omega (way.high-is),
+            omega (way.low-is, way.low.is, way.t.is, known.b.is, before.2, qb), before.3,
+            before.4, before.5, before.6)
+    ])
+
+-- ---- The sign
+
+pub sign_of_sum-returns-clause-sound {𝓁} : sign_of_sum-returns-clause-sound-goal {𝓁}
+sign_of_sum-returns-clause-sound known s got =
+    let before = known.loop-j.invariant in
+    let high = known.loop-j.high in
+    let low = known.loop-j.low in
+    let at_end : known.loop-j.j ≡ 2046 =
+      omega (known.loop-j.is-between, known.loop-j-test.is) in
+    let gone_up : drop known.loop-j.j known.loop-x.up ≡ [] =
+      drop_of_length-le known.loop-x.up (omega (known.ranges-loop-x.up-length, at_end)) in
+    let gone_down : drop known.loop-j.j known.loop-x.down ≡ [] =
+      drop_of_length-le known.loop-x.down (omega (known.ranges-loop-x.down-length, at_end)) in
+    let last : verdict (high + 0) (low + 0) known.loop-j.odd
+        ≡ verdict (weight known.loop-x.up) (weight known.loop-x.down) false =
+      rw (gone_up, gone_down) at before.0 in
+    let picked : s ≡ verdict (high + 0) (low + 0) known.loop-j.odd = elim known.if-high-low.branch [
+      | inl way ↦ grind (got, way.value-is, way.if-high-low.is)
+      | inr way ↦ elim way.if-low-high.branch [
+          | inl w ↦ grind (got, way.value-is, w.value-is, w.if-low-high.is, way.if-high-low.is)
+          | inr w ↦ elim w.if-odd.branch [
+              | inl v ↦ grind (got, way.value-is, w.value-is, v.value-is, v.if-odd.is,
+                  w.if-low-high.is, way.if-high-low.is)
+              | inr v ↦ grind (got, way.value-is, w.value-is, v.value-is, v.if-odd.is,
+                  w.if-low-high.is, way.if-high-low.is)
+            ]
+        ]
+    ] in
+    (before.6,
+      subst (SignOf (total known.args.terms.now)) (sym (picked ∙ last))
+        (signs (total known.args.terms.now) _ _ before.5))

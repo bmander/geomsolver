@@ -1,0 +1,268 @@
+-- The product and its error by one fused step, by `ErrorFree.product_exact`, and the tests of
+-- `two_product_checked`: a size against a literal, read as a value.
+
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.exact.crate.proofs.Sums use more
+from Rattle.exact.specs use Factor, ProductOf, big
+from RattleFloats.Ieee use Float, binary64, eq, fin, inf, is_nan, le, nan, of_bits, with_sign
+from RattleFloats.Proofs.Compare use eq_iff, le_iff
+from RattleFloats.Proofs.ErrorFree use Good, Held-val, mul_good, product_exact
+from RattleFloats.Proofs.FloatOps use abs_val
+from RattleFloats.Proofs.Held use Held, fl_stays
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use IsFinite, fl, val
+from RattleSep.Proofs.Ieee.Class use is_finite
+from RattleSep.Proofs.Ieee.Class use IsFinite as SepFinite
+from RattleSep.Proofs.Ieee.Compare use finite_abs_le
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Order use abs-mul, abs_nonneg, abs_of_nonneg, neg-≤-abs, ≤-abs
+from std.Logic use inl, inr, ◌⊎◌
+from std.Bool use false, true
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- the literals the code compares with
+abbrev pub wide : Float
+wide = of_bits binary64 6849975033230524416
+
+abbrev pub narrow : Float
+narrow = of_bits binary64 2427440199152697344
+
+abbrev pub nought : Float
+nought = of_bits binary64 0
+
+pub wide_val : val wide ≡ nat (2 ^ 498)
+unfolding val
+wide_val = refl
+
+pub narrow_val : val narrow ≡ 1 // (2 ^ 484)
+unfolding val
+narrow_val = refl
+
+pub nought_val : val nought ≡ 𝟘
+unfolding val
+nought_val = refl
+
+pub wide_finite : IsFinite wide
+wide_finite = tt
+
+pub narrow_finite : IsFinite narrow
+narrow_finite = tt
+
+pub nought_finite : IsFinite nought
+nought_finite = tt
+
+nought_good : Good nought
+unfolding F.fits
+nought_good = (tt, tt)
+
+-- the two libraries' finiteness, the same test
+to_sep : (x : Float) → IsFinite x → SepFinite x
+unfolding is_finite
+to_sep (fin _ _ _) _ = tt
+to_sep (inf _) it = absurd it
+to_sep (nan _ _ _) it = absurd it
+
+of_sep : (x : Float) → SepFinite x → IsFinite x
+unfolding is_finite
+of_sep (fin _ _ _) _ = tt
+of_sep (inf _) it = absurd it
+of_sep (nan _ _ _) it = absurd it
+
+-- a finite float is no NaN, as the library's contracts say it
+no_nan : (x : Float) → IsFinite x → is_nan x ≡ false
+no_nan (fin _ _ _) _ = refl
+no_nan (inf _) it = absurd it
+no_nan (nan _ _ _) it = absurd it
+
+-- ---- the exact product
+pub product : (a b x e : Float)
+    → Good a
+    → Good b
+    → 1 // (2 ^ 968) ≤ abs (val a * val b)
+    → abs (val a * val b) ≤ big
+    → x ≡ F.mul binary64 a b
+    → (is_nan (F.mul_add binary64 a b (F.neg x)) ≡ false → e ≡ F.mul_add binary64 a b (F.neg x))
+    → ProductOf a b x e
+product a b x e A B least most x_is e_is =
+    let P = product_exact a b A B least most in
+    let fused : is_nan (F.mul_add binary64 a b (F.neg x)) ≡ false =
+      subst (λ z. is_nan (F.mul_add binary64 a b (F.neg z)) ≡ false) (sym x_is) (no_nan _ P.2.0) in
+    let e_fused : e ≡ F.mul_add binary64 a b (F.neg (F.mul binary64 a b)) =
+      subst (λ z. e ≡ F.mul_add binary64 a b (F.neg z)) x_is (e_is fused) in
+    (subst IsFinite (sym x_is) P.0.0, subst IsFinite (sym e_fused) P.2.0, x_is,
+      lin (ap val x_is & ap val e_fused & P.3) (reify atom) unfold follows in tt)
+
+-- ---- sizes of a product
+mul_sizes : (x y : ℚ)
+    → abs x ≤ nat (2 ^ 498)
+    → abs y ≤ nat (2 ^ 498)
+    → abs (x * y) ≤ big
+mul_sizes x y p q =
+    let m = abs-mul ℚ_algebra x y in
+    let c : nat (2 ^ 498) * nat (2 ^ 498) ≤ big = unfold computes in tt in
+    lin (m & p & q & c & p ✕ abs_nonneg ℚ_algebra y & q ✕ abs_nonneg ℚ_algebra x)
+      (reify atom) unfold follows in tt
+
+pub sizes : (x y : ℚ)
+    → abs x ≤ nat (2 ^ 498)
+    → abs y ≤ nat (2 ^ 498)
+    → 1 // (2 ^ 484) ≤ abs x
+    → 1 // (2 ^ 484) ≤ abs y
+    → (1 // (2 ^ 968) ≤ abs (x * y)) × (abs (x * y) ≤ big)
+sizes x y p q r s =
+    let m = abs-mul ℚ_algebra x y in
+    let c : 1 // (2 ^ 968) ≤ (1 // (2 ^ 484)) * (1 // (2 ^ 484)) = unfold computes in tt in
+    let d : 𝟘 ≤ 1 // (2 ^ 484) = unfold computes in tt in
+    (lin (m & r & s & c & d & r ✕ s & r ✕ d) (reify atom) unfold follows in tt,
+      mul_sizes x y p q)
+
+-- a product with a zero factor is exact: its error is zero
+pub zero_product : (a b : Float)
+    → Good a
+    → Good b
+    → abs (val a) ≤ nat (2 ^ 498)
+    → abs (val b) ≤ nat (2 ^ 498)
+    → (val a * val b ≡ 𝟘)
+    → IsFinite (F.mul binary64 a b) × (val (F.mul binary64 a b) ≡ 𝟘)
+zero_product a b A B p q z =
+    let (M, v) = mul_good a b A B (more _ _ _ (mul_sizes _ _ p q) omega) in
+    let nothing : abs 𝟘 ≤ 𝟘 = unfold computes in tt in
+    let none : abs (val a * val b) ≤ 𝟘 = subst (λ q. abs q ≤ 𝟘) (sym z) nothing in
+    let held : Held binary64 𝟘 = subst (Held binary64) nought_val (Held-val nought nought_good) in
+    let w : abs (val (F.mul binary64 a b)) ≤ 𝟘 =
+      subst (λ q. abs q ≤ 𝟘) (sym v) (fl_stays binary64 𝟘 _ held none) in
+    (M.0, lin (w & ≤-abs ℚ_algebra (val (F.mul binary64 a b))
+      & neg-≤-abs ℚ_algebra (val (F.mul binary64 a b))) (reify atom) unfold follows in tt)
+
+-- ---- the tests, on the size `y` of `x` as `f64::abs` gives it
+pub below : (x y l : Float)
+    → IsFinite l
+    → y ≡ with_sign false x
+    → le y l ≡ true
+    → IsFinite x × (abs (val x) ≤ val l)
+below x y l L is test =
+    let t : T (le (with_sign false x) l) = subst (λ z. T (le z l)) is (subst T (sym test) tt) in
+    let finite = of_sep x (finite_abs_le x l (to_sep l L) t) in
+    let size = abs_val x finite in
+    (finite, subst (λ z. z ≤ val l) size.1 ((le_iff _ l size.0 L).0 t))
+
+pub not_below : (x y l : Float)
+    → IsFinite x
+    → IsFinite l
+    → y ≡ with_sign false x
+    → le y l ≡ false
+    → abs (val x) ≤ val l
+    → ⊥
+not_below x y l X L is test h =
+    let size = abs_val x X in
+    let t = (le_iff _ l size.0 L).1 (subst (λ z. z ≤ val l) (sym size.1) h) in
+    subst T test (subst (λ z. T (le z l)) (sym is) t)
+
+pub above : (x y l : Float)
+    → IsFinite x
+    → IsFinite l
+    → y ≡ with_sign false x
+    → le l y ≡ true
+    → val l ≤ abs (val x)
+above x y l X L is test =
+    let t : T (le l (with_sign false x)) = subst (λ z. T (le l z)) is (subst T (sym test) tt) in
+    let size = abs_val x X in
+    subst (λ z. val l ≤ z) size.1 ((le_iff l _ L size.0).0 t)
+
+pub not_above : (x y l : Float)
+    → IsFinite x
+    → IsFinite l
+    → y ≡ with_sign false x
+    → le l y ≡ false
+    → val l ≤ abs (val x)
+    → ⊥
+not_above x y l X L is test h =
+    let size = abs_val x X in
+    let t = (le_iff l _ L size.0).1 (subst (λ z. val l ≤ z) (sym size.1) h) in
+    subst T test (subst (λ z. T (le l z)) (sym is) t)
+
+pub zero_of : (x y : Float)
+    → IsFinite x
+    → y ≡ with_sign false x
+    → eq y nought ≡ true
+    → val x ≡ 𝟘
+zero_of x y X is test =
+    let t : T (eq (with_sign false x) nought) =
+      subst (λ z. T (eq z nought)) is (subst T (sym test) tt) in
+    let size = abs_val x X in
+    let same : abs (val x) ≡ 𝟘 =
+      sym size.1 ∙ (eq_iff _ nought size.0 nought_finite).0 t ∙ nought_val in
+    lin (same & ≤-abs ℚ_algebra (val x) & neg-≤-abs ℚ_algebra (val x)) (reify atom)
+      unfold follows in tt
+
+not_zero : (x y : Float)
+    → IsFinite x
+    → y ≡ with_sign false x
+    → eq y nought ≡ false
+    → val x ≡ 𝟘
+    → ⊥
+not_zero x y X is test zero =
+    let size = abs_val x X in
+    let level : 𝟘 ≤ 𝟘 = unfold computes in tt in
+    let nothing : abs 𝟘 ≡ 𝟘 = abs_of_nonneg ℚ_algebra 𝟘 level in
+    let same : val (with_sign false x) ≡ val nought =
+      size.1 ∙ ap abs zero ∙ nothing ∙ sym nought_val in
+    let t = (eq_iff _ nought size.0 nought_finite).1 same in
+    subst T test (subst (λ z. T (eq z nought)) (sym is) t)
+
+-- ---- the checked product's three ends
+-- under the first test, a factor is finite and at most 2 ^ 498
+pub small : (x y : Float)
+    → y ≡ with_sign false x
+    → le y wide ≡ true
+    → IsFinite x × (abs (val x) ≤ nat (2 ^ 498))
+small x y is test =
+    let S = below x y wide wide_finite is test in
+    (S.0, subst (λ z. abs (val x) ≤ z) wide_val S.1)
+
+-- a factor fails the first test only if it is no factor
+pub not_small : (x y : Float) → Factor x → y ≡ with_sign false x → le y wide ≡ false → ⊥
+not_small x y F is test =
+    not_below x y wide F.0 wide_finite is test (subst (λ z. abs (val x) ≤ z) (sym wide_val) F.1)
+
+-- under the last, at least 2 ^ -484
+pub large : (x y : Float)
+    → IsFinite x
+    → y ≡ with_sign false x
+    → le narrow y ≡ true
+    → 1 // (2 ^ 484) ≤ abs (val x)
+large x y X is test =
+    subst (λ z. z ≤ abs (val x)) narrow_val (above x y narrow X narrow_finite is test)
+
+-- a factor that is not zero passes the last
+pub not_large : (x y : Float)
+    → Factor x
+    → y ≡ with_sign false x
+    → eq y nought ≡ false
+    → le narrow y ≡ false
+    → ⊥
+not_large x y F is nonzero test = elim F.2 [
+  | inl zero ↦ not_zero x y F.0 is nonzero zero
+  | inr size ↦
+      not_above x y narrow F.0 narrow_finite is test
+        (subst (λ z. z ≤ abs (val x)) (sym narrow_val) size)
+]
+
+-- with a zero factor, the rounded product is exact and its error zero
+pub zeros : (a b : Float)
+    → Good a
+    → Good b
+    → abs (val a) ≤ nat (2 ^ 498)
+    → abs (val b) ≤ nat (2 ^ 498)
+    → (val a ≡ 𝟘) ⊎ (val b ≡ 𝟘)
+    → ProductOf a b (F.mul binary64 a b) nought
+zeros a b A B p q zero =
+    let z : val a * val b ≡ 𝟘 = elim zero [
+      | inl h ↦ lin (multiple (val b) h) (reify atom) unfold follows in tt
+      | inr h ↦ lin (multiple (val a) h) (reify atom) unfold follows in tt
+    ] in
+    let Z = zero_product a b A B p q z in
+    (Z.0, nought_finite, refl, lin (Z.1 & nought_val & z) (reify atom) unfold follows in tt)

@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# `cad-kernel`'s `util::predicates::orient2`, exact: the determinant as sixteen doubles over
+# `exact`'s error-free steps, and its sign by `signs`, with a contract that says so.
+rattle_library(
+    name = "predicates",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//exact",
+        "//signs",
+    ],
+)
+
+rattle_test(
+    name = "predicates_test",
+    size = "small",
+    crate = ":predicates",
+)
