@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.42.0] - 2026-12-19
+
 - `hull_of_circles`: the convex hull of two circles that each cross the
   other's plane, as a solid. Its boundary is the developable ruled
   between them, traced on the sphere of normals where both circles'
