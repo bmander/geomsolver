@@ -395,7 +395,12 @@ fn nearest_held(b: &Arc<BSpline>,p: V) -> f64 {
 /// either side's normal is the point's distance only on that side's half-plane — which one
 /// Newton's method stopped on is its start's, so a warm start read a centre on the offset as
 /// 8.4e-5 off it. The distance to the crease itself, signed by the side the point is on, is the
-/// point's on both.
+/// point's on both. **A foot within a search's step of the domain's edge is on the edge** (`BESIDE`
+/// of its width, the nearest a step beside it reads the sheet): a point past the edge reads its
+/// distance along the normal there, the sheet's extension's. Read as a crease's, a foot Newton's
+/// method held 1e-14 inside the edge of a round's canal gave a point a step past the edge its
+/// distance to the foot, and a march off the canal projected back onto its start and took the
+/// same point twice more (benchy's rim round, its cap's curve fitted through them 4e-5 off).
 fn patch_side(p: V,uv: Uv,[[u0,u1],[v0,v1]]: [[f64;2];2],d1: &dyn Fn(Uv) -> (V,V,V)) -> (f64,V) {
     let x = d1(uv).0;
     let middle = [(u0+u1)/2.,(v0+v1)/2.];
@@ -409,7 +414,8 @@ fn patch_side(p: V,uv: Uv,[[u0,u1],[v0,v1]]: [[f64;2];2],d1: &dyn Fn(Uv) -> (V,V
     let d = sub(p,x);
     let n = normal(uv).or_else(|| normal(inward)).unwrap_or_else(|| crate::util::space::normalised(d).unwrap_or([0.,0.,1.]));
     let (along,off) = (dot(d,n),norm(d));
-    let within = u0 < uv[0] && uv[0] < u1 && v0 < uv[1] && uv[1] < v1;
+    let inside = |x: f64,a: f64,b: f64| { let edge = BESIDE*(b-a).abs(); x > a.min(b)+edge && x < a.max(b)-edge };
+    let within = inside(uv[0],u0,u1) && inside(uv[1],v0,v1);
     if within && off > 1e-9*(1.+norm(p)) && along*along < (1.-1e-12)*off*off {
         let sign = if along < 0. { -1. } else { 1. };
         return (sign*off,scale(d,sign/off))
@@ -802,8 +808,14 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         let foot = |uv: Uv| (crate::util::space::distance(n.point(uv[0],uv[1]),p),uv);
         // (a warm foot within `near` of the point is kept whatever the nearest box: no box is nearer
         // than nought — so the boxes are not searched for it, most asks of a march along the sheet)
-        let warm = start.and_then(newton).map(foot);
-        if let Some((d,uv)) = warm { if d <= near { return Some(uv) } }
+        // **A warm foot held on a crease is weighed against the search** (`crease_ways`): Newton's
+        // method stops there where neither side leads nearer, but the sheet may come back past the
+        // crease — benchy's bow round's canal, pieced with a span 5.5e-8 wide between two triple
+        // knots, gave a point on its edge a foot held on the first 1.07e-6 off, the true one
+        // 6.5e-7 on past it, and its contact edge was read as not lying in the canal
+        let creased = |uv: Uv| (0..2).any(|k| crease_knots(n,k).contains(&uv[k]));
+        let warm = start.and_then(newton).map(|uv| (foot(uv).0,uv,creased(uv)));
+        if let Some((d,uv,false)) = warm { if d <= near { return Some(uv) } }
         let index = crate::nurbs::net_index(net);
         let gap = |b: crate::util::bvh::Bounds<3>| {
             let d: V = std::array::from_fn(|k| (b.lo[k]-p[k]).max(p[k]-b.hi[k]).max(0.));
@@ -818,11 +830,12 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         });
         let nearest = nearest.into_inner();
         let least = nearest[0].0;
-        if let Some((_,uv)) = warm.filter(|&(d,_)| d <= least+near) { return Some(uv) }
+        if let Some((_,uv,false)) = warm.filter(|&(d,..)| d <= least+near) { return Some(uv) }
         nearest.iter().filter(|c| c.1 != usize::MAX).filter_map(|&(_,i)| {
             let [su,sv] = index.spans[i];
             newton([0.5*(su[0]+su[1]),0.5*(sv[0]+sv[1])]).map(foot)
-        }).min_by(|a,b| a.0.total_cmp(&b.0)).filter(|&(d,_)| d <= least+near).map(|(_,uv)| uv)
+        }).chain(warm.map(|(d,uv,_)| (d,uv)))
+            .min_by(|a,b| a.0.total_cmp(&b.0)).filter(|&(d,_)| d <= least+near).map(|(_,uv)| uv)
     };
     // (a rational sheet indexed as any other, its spans boxed in homogeneous coordinates)
     let uv = indexed().unwrap_or_else(|| {

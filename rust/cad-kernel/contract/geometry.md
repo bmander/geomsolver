@@ -668,9 +668,10 @@ blossom a point; and a large tree's first levels are grown on threads of their o
 past 32 768 items), the very tree one thread grows
 (`brep::a_large_tree_answers_as_a_scan_of_its_boxes`).
 
-## A sheet's foot is the thread's warm foot where that stands near, and its nearest poles are read through a tree
+## A sheet's foot is the thread's warm foot where that stands near off a crease, and its nearest poles are read through a tree
 
-**Gate:** `brep::a_large_sheets_feet_are_its_nearest_points_warm_or_cold`.
+**Gate:** `brep::a_large_sheets_feet_are_its_nearest_points_warm_or_cold`,
+`creased_sheets::a_foot_held_on_a_crease_is_weighed_against_the_sheet_beyond`.
 
 A sheet's foot (`geom::net_search`) is the thread's warm foot, without its spans' boxes searched,
 where that foot stands within a thousandth of the sheet's size of the point — no box is nearer than
@@ -678,7 +679,16 @@ nought, so the search keeps it anyway — and where the boxes leave a point off 
 its nearest poles are read through a tree of them (`query::net_poles`, past 4 096 poles) as the scan
 of every pole reads them, the first in the rows' order among equals
 (`brep::a_large_sheets_feet_are_its_nearest_points_warm_or_cold`): the crossed tori's Boolean 20 s
-to 12 s, the case 28.5 s to 20.6 s, its file the same.
+to 12 s, the case 28.5 s to 20.6 s, its file the same. **A warm foot held on a crease is weighed
+against the search** (`geom::crease_knots`): Newton's method stops on a crease where neither side
+leads nearer, and the sheet may come back past it, so the nearest span's feet are found as cold and
+the nearest of them and the warm one taken. Kept, benchy's bow round's canal — pieced where its run
+turns, a span 5.5e-8 wide between two triple knots — gave a point on its edge a foot held on the
+first crease 1.07e-6 off (past the Boolean's 7.1e-7) where the true one, 6.5e-7 on, stood 7e-14
+off, and the round's contact edge was read as not lying in the canal: its points seeded a trace
+where the canal and the wall are tangent, refused as nearly touching. The gate's wall turns up a
+span 1e-4 long between two triple knots and folds back through a point a millionth past the first;
+from three warm feet along the wall the point's foot is on it to 1e-12.
 
 ## A B-spline surface is a net, rational where it carries weights
 
@@ -995,16 +1005,23 @@ and was refused.
 
 ## A sheet's distance at a crease is the point's from the crease, and a foot's search stops on it
 
-**Gate:** `creased_sheets::a_sheets_distance_in_a_creases_fan_is_the_points_from_the_crease`.
+**Gate:** `creased_sheets::a_sheets_distance_in_a_creases_fan_is_the_points_from_the_crease`,
+`creased_sheets::a_foot_held_a_rounding_inside_an_edge_is_on_the_edge`.
 
 **A sheet's distance at a crease is the point's from the crease** (`geom::patch_side`, the
 `implicit` and `gradient` of `Surface::BSpline`, `Surface::Offset` and `Surface::Defined`): a
 crease is a knot within the domain of multiplicity at least the degree whose two sides' rates turn
 by more than a millionth of a radian there (`geom::creased`). A point in the fan between the two
 sides' normals has its foot on the crease, where the distance along either side's normal falls
-short of the point's by `1 − cos` of its angle off that normal; where a foot strictly inside the
-domain has the point standing off the normal there, the distance is the point's from the foot,
-signed by the side it stands, and its gradient the way from the foot — both sides read alike. A
+short of the point's by `1 − cos` of its angle off that normal; where a foot inside the domain
+has the point standing off the normal there, the distance is the point's from the foot, signed by
+the side it stands, and its gradient the way from the foot — both sides read alike. **A foot
+within `BESIDE` of the domain's width of its edge is on the edge**, and a point past the edge reads
+its distance along the normal there, the sheet's extension's: Newton's method holds a foot a
+rounding inside the edge it is clamped to, and read as a crease's, benchy's rim round's canal gave
+a point a step past its edge that step as its distance — a march off the canal projected back onto
+its start, took it twice more, and the cap's curve fitted through them stood 4e-5 off the plane it
+was cut by, enough for the next Boolean's face walk to take the wrong edge. A
 normal made of a rate's rounding, where the rate comes to nothing, is none: read a step toward the
 domain's middle, as where it is not defined. **A foot's search stops on a crease** (`net_newton`,
 `continued_foot`; `crease_ways`, `crease_step`): Newton's method, its model one side's, would step
@@ -1020,4 +1037,5 @@ crease's fan was given a foot 2e-4 in parameters past the crease, 4.5e-5 off in 
 gate's walls turn by 0.05 at a crease, plainly and with the pole given again; a sweep round the
 crease and back at three distances, from either side's warm foot, reads the sheet's and its
 offset's distance to 1e-10 of the closed form, the gradient within the fan the way from the
-crease.
+crease. The second's square holds the foot of a point past an edge 1e-14 inside it, and a point a
+millionth to 0.2 past each edge, on the plane and off it, reads the plane's distance and normal.

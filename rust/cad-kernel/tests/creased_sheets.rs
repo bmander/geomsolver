@@ -7,9 +7,12 @@
 //! centre on the round's offset as 8.4e-5 off it and the round's canal missed its fit by 0.24.
 //! Held on two walls creased by `TURN` (the crease plain, and stilled: its pole given again), read
 //! along a sweep round the crease and back, so each point's foot is sought from either side's.
-use cad_kernel::geom::{Frame, Surface, V};
+use cad_kernel::enclose::Patch;
+use cad_kernel::geom::{Box3, DefinedSurface, Frame, Rigid, Surface, SurfaceDefinition, V};
 use cad_kernel::nurbs::Net;
+use cad_kernel::util::interval::Iv;
 use cad_kernel::util::space::{norm, sub};
+use cad_kernel::KernelError;
 use std::sync::Arc;
 
 /// The angle the wall turns through at its crease.
@@ -70,3 +73,82 @@ fn a_sheets_distance_in_a_creases_fan_is_the_points_from_the_crease() {
     }
 }
 
+
+/// The square `[0, 1]²` of the plane z = 0, its foot of a point past an edge held a rounding inside
+/// that edge, as Newton's method holds one there (1e-14 on benchy's rim round's canal).
+#[derive(Clone, Debug, PartialEq)]
+struct Held;
+
+impl SurfaceDefinition for Held {
+    fn kind(&self) -> &'static str { "held square" }
+    fn d1(&self, [u, v]: [f64; 2]) -> (V, V, V) { ([u, v, 0.], [1., 0., 0.], [0., 1., 0.]) }
+    fn enclose(&self, [u, v]: [[f64; 2]; 2]) -> Patch<2> {
+        let iv = |x: [f64; 2]| Iv::new(x[0].min(x[1]), x[0].max(x[1]));
+        let (p, o, l) = (Iv::point, Iv::point(0.), Iv::point(1.));
+        Patch { at: [iv(u), iv(v), p(0.)], d: [[l, o, o], [o, l, o]], proved: true }
+    }
+    fn domain(&self) -> [[f64; 2]; 2] { [[0., 1.]; 2] }
+    fn periods(&self) -> [Option<f64>; 2] { [None; 2] }
+    fn breaks(&self, _: usize, _: [f64; 2]) -> Vec<f64> { vec![] }
+    fn bounds(&self, [u, v]: [[f64; 2]; 2]) -> Box3 { ([u[0], v[0], 0.], [u[1], v[1], 0.]) }
+    fn feature(&self) -> f64 { 1. }
+    fn reach(&self) -> f64 { 1. }
+    fn newton(&self, p: V, _: [f64; 2]) -> [f64; 2] { self.inverse(p) }
+    fn inverse(&self, p: V) -> [f64; 2] {
+        let held = |x: f64| if x <= 0. { 1e-14 } else if x >= 1. { 1. - 1e-14 } else { x };
+        [held(p[0]), held(p[1])]
+    }
+    fn moved(&self, _: &Rigid) -> DefinedSurface { DefinedSurface::new(Held) }
+    fn reflected(&self, _: &Frame, _: &Rigid) -> Result<(Surface, bool), KernelError> {
+        Err(KernelError::failed("a held square is not reflected"))
+    }
+}
+
+/// **A foot a rounding inside a patch's edge is on the edge**: a point past the edge reads its
+/// distance along the normal there, as the patch's extension stands — not its distance to the
+/// foot, as a crease's is read. Read so, a point a step past a round's canal on its extension stood
+/// that step off it, and a march projected back onto its start.
+#[test]
+fn a_foot_held_a_rounding_inside_an_edge_is_on_the_edge() {
+    let s = Surface::Defined(Frame::WORLD, DefinedSurface::new(Held));
+    for h in [1e-6, 0.01, 0.2] {
+        for (x, y) in [(-h, 0.5), (1. + h, 0.5), (0.5, -h), (0.5, 1. + h)] {
+            for z in [0., 0.1, -0.05] {
+                let p = [x, y, z];
+                let (value, g) = s.side(p);
+                assert!((value - z).abs() < 1e-12 && norm(sub(g, [0., 0., 1.])) < 1e-9,
+                    "{p:?}: {value:e} along {g:?}, the extension's {z}");
+                assert!((s.implicit(p) - z).abs() < 1e-12, "{p:?}: {:e}", s.implicit(p));
+            }
+        }
+    }
+}
+
+/// A wall along `x` to the origin, then a span 1e-4 long turned up `+y` between two triple knots,
+/// then one folding back down through `(PAST, 0)`, a millionth past the first crease: the sheet
+/// comes back past its crease, as a canal pieced where its run turns does.
+fn folded() -> Net {
+    const H: f64 = 1e-4;
+    let path = [[-1., 0.], [-2. / 3., 0.], [-1. / 3., 0.], [0., 0.], [0., H / 3.], [0., 2. * H / 3.], [0., H],
+        [2. * PAST / 3., H / 3.], [4. * PAST / 3., -H / 3.], [2. * PAST, -H]];
+    Net::of(3, 1, vec![0., 0., 0., 0., 1., 1., 1., 1.001, 1.001, 1.001, 2., 2., 2., 2.], vec![0., 0., 1., 1.],
+        path.iter().map(|p| vec![[p[0], p[1], -1.], [p[0], p[1], 1.]]).collect(), None)
+}
+
+/// How far past the first crease the fold comes back through the plane `y = 0`.
+const PAST: f64 = 1e-6;
+
+/// **A warm foot held on a crease is weighed against the search**: Newton's method from a foot
+/// along the wall stops on the crease, neither side leading nearer, a millionth off a point the
+/// sheet comes back through; the point's foot is that one, on the sheet, whatever was asked before.
+#[test]
+fn a_foot_held_on_a_crease_is_weighed_against_the_sheet_beyond() {
+    let s = Surface::BSpline(Frame::WORLD, Arc::new(folded()));
+    let p = [PAST, 0., 0.3];
+    for before in [[-0.5, 0., 0.], [-0.01, 0., 0.5], [-0.9, 0., -0.5]] {
+        cad_kernel::util::warm::forget();
+        s.inverse(before);
+        let uv = s.inverse(p);
+        assert!(norm(sub(s.point(uv), p)) < 1e-12, "from {before:?}: {uv:?}, {:e} off", norm(sub(s.point(uv), p)));
+    }
+}

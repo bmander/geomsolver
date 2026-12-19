@@ -24,6 +24,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   on a crease instead of stepping over it and back. Benchy's well wall,
   creased 0.7° at such a knot, read a ball's centre 8.4e-5 off the
   round's offset from a warm start, and its canal missed its fit by 0.24.
+- A point past a sheet's edge whose foot Newton's method held a
+  rounding inside that edge reads its distance along the normal there,
+  not its distance from the foot as at a crease. Benchy's rim round,
+  started cold, projected a march's step back onto its start, and the
+  cap's curve fitted through the repeated points stood 4e-5 off the
+  plane that cut it: the body's next Boolean refused, "a plane's pieces
+  do not close".
+- A sheet's foot found by Newton's method from the thread's last foot,
+  where it stops on a crease, is weighed against the feet of the
+  nearest spans: the sheet may come back past the crease. Benchy's bow
+  round's canal, pieced with a span 5.5e-8 wide between two triple
+  knots, read a point on its edge 1.07e-6 off it from a warm start, and
+  the round was refused as nearly touching the wall it rolls on.
 
 ## [0.41.0] - 2026-12-18
 
