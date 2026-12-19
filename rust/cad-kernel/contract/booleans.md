@@ -786,6 +786,30 @@ check. So a shaper's run of 270 bites against a blank (`bench bites`, in `make b
 s where it took 21.8; what remains grows with the blank's two faces every bite meets (each of 744
 edges by the end, traced again at every bite).
 
+## A face's pieces among thousands are read only against those near them
+
+**Gate:** `drilled_plate::a_plate_cut_by_four_hundred_drills_at_once_is_its_closed_form`,
+`drilled_plate::drills_off_the_plate_or_across_its_edge_cut_only_what_they_meet`.
+
+**A face's pieces among thousands are read only against those near them**: a plate's top cut by
+ten thousand drills in one Boolean (the drills taken together by `Brep::joined`, which meet nowhere)
+has ten thousand outer cycles, as many halves and the drills' twenty thousand caps on two planes,
+and every reading that walked them all for each of them made the cut quadratic. A point is placed
+in a solid of more than `INDEXED` (64) faces against the faces whose boxes, grown by
+`Tol::both`, hold it or meet the ray (a bounding volume hierarchy grown at the first point,
+`Located::indexed`); a piece's point is read against a face of the other solid for its surface only
+where the face's box stands within the tolerance of it, the faces the same tree holds it in
+(`Located::faces_near`) and each box (`face_gap`) asked before `Surfaces::one`
+(`Surfaces::holding`).
+A hole is offered to an outer cycle only when its probe is not clear of the cycle's outline box in
+the parameters and its halves' box in space (`reading::Clearing`, drawn the first time a hole asks);
+an end laid across at a vertex is read against the parameters the halves record at that vertex, not
+every half (`FaceCut::nodes`). `Arrangement::classed` reads a pair of faces for one surface only
+where their grown boxes meet or their surfaces could be one — a plane, a cylinder or a sphere by
+its distance from the origin within the tolerance and what `part::PARALLEL` turns it by, swept in
+order (`classed_pairs`). So the plate of `scale/plate-drilled-with-ten-thousand-holes` is cut in
+14 s where it took 145, and a plate of four hundred holes is its closed form to 1e-9.
+
 ## An end all but flush with a face is moved onto it before the Boolean
 
 **Gate:** `brep_flush::an_end_within_reach_of_a_face_is_moved_onto_it`,

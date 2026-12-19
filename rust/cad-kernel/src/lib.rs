@@ -100,8 +100,8 @@ pub(crate) mod traced;
 #[doc(inline)] pub use affine::Affine;
 // solids built from profiles and by their numbers
 #[doc(inline)] pub use build::{ball_section,block,canal,capped,cone,cut_before,disc,drafted,
-    ellipsoid,face,grid_sheet,hull,kept,kept_by_solid,lofted,offset as offset_profile,prism,revolve,
-    screwed,sheet,sphere,square,torus,tube,Profile,ProfileEdge};
+    ellipsoid,face,grid_sheet,hull,hull_of_circles,kept,kept_by_solid,lofted,offset as offset_profile,
+    prism,revolve,screwed,sheet,sphere,square,torus,tube,Profile,ProfileEdge};
 #[doc(inline)] pub use family::{Run,Sheet,Stations,Wall,NODES};
 #[doc(inline)] pub use build::family::family;
 #[doc(inline)] pub use recipe::FamilyWall;

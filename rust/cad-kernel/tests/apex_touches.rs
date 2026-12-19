@@ -18,27 +18,10 @@ use cad_kernel::geom::V;
 use cad_kernel::props::volume;
 use cad_kernel::topo::Brep;
 use cad_kernel::util::space::unit;
+use crate::common::touching;
 
 /// The cone on its apex at the origin, of base radius `r` at `h` along `axis`.
 fn tip(axis: V,r: f64,h: f64) -> Brep { cone([0.;3],unit(axis),0.,r,h).unwrap() }
-
-/// Every Boolean of `a` and `b`, touching at a point alone, either way round: valid, the union both
-/// whole, the cut the first whole, the common part empty or refused as nothing (never a solid).
-fn touching(a: &Brep,b: &Brep,what: &str) {
-    let (va,vb) = (volume(a),volume(b));
-    for (x,y,vx,vy) in [(a,b,va,vb),(b,a,vb,va)] {
-        let union = combined(x,y,Op::Union,0.).unwrap_or_else(|m| panic!("{what}, union: {m}"));
-        union.check(1e-8).unwrap_or_else(|m| panic!("{what}, union: {m}"));
-        let v = volume(&union);
-        assert!((v-vx-vy).abs() <= 1e-12*(vx+vy),"{what}, union: {v} against {}",vx+vy);
-        let cut = combined(x,y,Op::Cut,0.).unwrap_or_else(|m| panic!("{what}, cut: {m}"));
-        cut.check(1e-8).unwrap_or_else(|m| panic!("{what}, cut: {m}"));
-        assert!((volume(&cut)-vx).abs() <= 1e-12*vx,"{what}, cut: {} against {vx}",volume(&cut));
-        if let Ok(common) = combined(x,y,Op::Common,0.) {
-            assert!(volume(&common).abs() <= 1e-12*vx,"{what}, common: {}",volume(&common));
-        }
-    }
-}
 
 /// brep-bench's two cases themselves.
 #[test]
