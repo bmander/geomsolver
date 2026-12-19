@@ -624,6 +624,33 @@ With the house's wall straight only to `|y| = 3.7`, the eaves curving round its 
 side's run hands over to the corner's, the two runs cut from the slab leave no face smaller than a
 thousandth of a square millimetre (before, a lens of 5.2e-7 between the two curves).
 
+## A ball rolls on against a sharp edge beside the run where the face beyond turns back over it
+
+**Gate:** `lip_overruns::a_ball_wider_than_the_wall_under_a_boss_rolls_on_against_its_lip`.
+
+**Where a side's face has a sharp edge beside the run and the face beyond turns back toward the
+ball** — the material going on past the edge, so the edge is a lip: reflex to a ball inside the
+material, convex to one outside — and the face is narrower than the ball's touch over a stretch
+(benchy's well floor under the hawse pipes' mouths, where the bore leaves the wall narrower than
+the floor's round of 1 can touch), the ball there touches the lip itself (`fillet::overrun`,
+`Beyond::Lip`). A sample is on a lip where the face beyond's outward normal at the nearest point of
+the edge leans toward the ball's way across it by more than a hundredth; edges of one face against
+one face beyond are read as one lip. Over the stretch the centre lies on the other side's offset,
+in the plane through the run's centre square to its guide, the ball's radius from the lip — walked
+along the offset's line in that plane from the centre on the guide, the root bracketed over twice
+the radius — and the contact is the point of the lip nearest it. The lip's contact lies on the
+side's own surface, so the piece is built as the side's own (no face beyond laid, no meeting given
+the Booleans) and the lip's edges are held by the ball (`holds_ball`). A stretch reaching an end of
+the canal is none, and a ball wider than its face there is refused as before. Before, benchy's hawse
+mouths' lips were rounded 0.003 for the ball to roll on.
+
+The gate's block `x ≤ 0`, `z ≥ 0` has a boss of radius 2 standing out of its wall along `x`, its
+bottom 0.5 over the floor; the floor's edge rounded to 1 rolls against the boss's lip, the circle
+the wall and the boss meet in, for `|y|` within where the ball's touch on the wall reaches it: the
+spine is the closed form `−√(R² − (R_B − ρ)²)` deep to 1e-7, R from the lip over that stretch, the
+wall's contact on the lip there; and the volume taken is the integral across the lip and the
+corner's section swept beyond, to 1e-8 of the block.
+
 ## Straight edges rounded together are placed by surgery on the boundary, each corner closed by rule
 
 **Gate:** `rounds_together::a_box_rounded_on_every_edge_is_planes_cylinders_and_spheres`,

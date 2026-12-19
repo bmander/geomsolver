@@ -2697,7 +2697,14 @@ impl<'a> Arrangement<'a> {
             let past_end = c.period().is_none() && matches!(c,Curve::BSpline(_))
                 && { let [lo,hi] = match c { Curve::BSpline(b) => b.domain(),_ => unreachable!() }; t <= lo || t >= hi };
             let reach = if past_end || given { self.tol.on_curve() } else { self.tol.on_meeting(sine) };
-            if distance(c.point(t),p) <= reach && !ts.iter().any(|&(_,w)| w == v) { ts.push((t,v)); }
+            // (and the widened reach only where the two stay within the tolerance of each other
+            // from the point to the curve: past a lune between, the point is where they touch and
+            // the curve where they cross beside it — a slab's floor touching a block's top along
+            // its edge and crossing it a millimetre in, the edge's ends taken onto the crossing at
+            // the sine of the touch)
+            let q = c.point(t);
+            if distance(q,p) <= reach && (distance(q,p) <= self.tol.on_curve() || !super::meeting::parted(sa,sb,p,q,self.tol))
+                && !ts.iter().any(|&(_,w)| w == v) { ts.push((t,v)); }
         }
         for q in crossed {
             let v = self.pool.at(q);
@@ -2857,12 +2864,23 @@ impl<'a> Arrangement<'a> {
         let started = crate::util::clock::Instant::now();
         // beside a ridge's branch, or one marched in both surfaces' parameters, is beside a known meeting
         // a march stopped beside a touch along an edge carried on to where it joins that edge
+        // **a branch the ridges read as a crossing that lies along a stretch the two touch along is
+        // that touch** (`Touches::touching` at every point of it, as a seed there is): the two
+        // stand within the tolerance of each other from the stretch out to it, and laid, it cut a
+        // sliver off the face whose every point is on the other's — benchy's inner rim's canal,
+        // 1.8e-5 beside its contact on the well's wall at a sine under 9e-5, a vertex at the
+        // contact's end read onto the branch where its foot fell just inside the branch's end
+        let along_touch = |c: &Curve| super::geom::curve_domain(c).is_some_and(|[t0,t1]|
+            (0..=16).all(|i| touches.touching(c.point(t0+(t1-t0)*i as f64/16.))));
+        let branches: Vec<Curve> = ridged.branches().iter()
+            .filter(|br| br.contact == super::meeting::Contact::Touching || !along_touch(&br.curve))
+            .map(|br| br.curve.clone()).collect();
         let (surfaces,stretches,spread) = (touches.surfaces,touches.stretches,touches.spread.max(tol.on_curve()));
         let beside = &mut |p: V| touches.beside(p) || super::meeting::on_a_branch(sa,sb,ridged,p,tol);
         let land = &mut |p: V| landing(surfaces,stretches,spread,tol,p);
         let along = &mut |p: V,d: V| runs_along(stretches,spread,p,d);
         let mut traced = known.to_vec();
-        traced.extend(ridged.branches().iter().map(|br| br.curve.clone()));
+        traced.extend(branches);
         if past {
             // read from its ridges and marched in both surfaces' parameters (#778, #942 F1): each seed
             // left traced alone
@@ -3345,7 +3363,9 @@ impl<'s,'a> Touches<'s,'a> {
         self.stretches.iter().any(|&(c,span)| {
             let mut t = c.inverse(p);
             if let Some(period) = c.period() { t = around(t,span[0],period); }
-            distance(c.point(t.clamp(span[0],span[1])),p) <= self.spread.max(self.arr.tol.on_curve())
+            let q = c.point(t.clamp(span[0],span[1]));
+            distance(q,p) <= self.spread.max(self.arr.tol.on_curve())
+                && !super::meeting::parted(self.surfaces[0],self.surfaces[1],p,q,self.arr.tol)
         })
     }
 

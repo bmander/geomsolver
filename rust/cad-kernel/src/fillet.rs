@@ -1261,7 +1261,10 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     let on_spine = |u: f64| { let c = spine.point(t0+span*u); (c,[toward(0,c),toward(1,c)]) };
     // (a stretch may run to an end where the run goes on tangent into the next, which takes on there)
     let open = [0,1].map(|j| ends.get(j).is_some_and(|e| e.trim.cuts.iter().any(|c| matches!(c,Cut::Section {..}))));
-    let spills = !beside.is_empty() && !overrun::overruns(b,&beside,&on_spine,r,tol,open).is_empty();
+    let spills = !beside.is_empty() && {
+        let (o,l) = overrun::overruns(b,&beside,&on_spine,r,tol,open,concave);
+        !o.is_empty() || !l.is_empty()
+    };
     if spills && ends.is_empty() {
         return Err(KernelError::failed(format!("the ball of {} runs across a seam round a loop that closes, which is not built yet",
             names())))
@@ -1289,8 +1292,9 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     let frames = std::cell::RefCell::new(std::collections::BTreeMap::<u64,(V,[V;2])>::new());
     let on_guide = |u: f64| -> (V,[V;2]) { let c = onto.project(guide.point(u.clamp(0.,1.))); (c,[toward(0,c),toward(1,c)]) };
     // (where a contact runs across a seam, the ball there on the face beyond's offset, read again
-    // along the guide)
-    let over = if spills { overrun::overruns(b,&beside,&on_guide,r,tol,open) } else { Vec::new() };
+    // along the guide; and where it runs against a lip, along the other side's offset to the ball
+    // the lip holds)
+    let (over,lips) = if spills { overrun::overruns(b,&beside,&on_guide,r,tol,open,concave) } else { (Vec::new(),Vec::new()) };
     let meetings: Vec<super::geom::Traced> = over.iter().map(|o| {
         let mut s = [oa.clone(),ob.clone()];
         s[o.k] = o.offset.clone();
@@ -1298,8 +1302,14 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
         super::geom::Traced::new(x,y,Vec::new(),false)
     }).collect();
     let frame_of = |u: f64| -> (V,[V;2]) {
-        match over.iter().position(|o| o.holds(u)) {
-            Some(i) => over[i].frame(&meetings[i],guide.point(u.clamp(0.,1.)),&|c| toward(1-over[i].k,c)),
+        if let Some(i) = over.iter().position(|o| o.holds(u)) {
+            return over[i].frame(&meetings[i],guide.point(u.clamp(0.,1.)),&|c| toward(1-over[i].k,c))
+        }
+        match lips.iter().find(|l| l.holds(u)) {
+            Some(l) => {
+                let u = u.clamp(0.,1.);
+                l.against(b,[oa,ob][1-l.k],on_guide(u),guide.d2(u).1,r,&|c| toward(1-l.k,c))
+            }
             None => on_guide(u),
         }
     };
@@ -1316,6 +1326,8 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // onto across a seam one of its side's)
     let mut held = sides_faces.clone();
     for o in &over { held[o.k].push(o.into); }
+    // (and a lip's face beyond, which the ball touches only at the lip)
+    for l in &lips { held[l.k].push(l.into); }
     holds_ball(b,&uses,&held,&chain,&ends,&frame_of,&surfaces,sides,r,reach,tol,&names(),wedge)?;
     // fitted to a tenth of the boundary's own tolerance however loosely `tol` reads it
     // (`canal_fitted`), and refused past the bar asked, no worse than a ten-millionth of the
@@ -1355,8 +1367,9 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
         if surfaces[k] != own[k] { breaks.extend(edge_crossings(&own[k],&surfaces[k],&|u| canal(u,k as f64))); }
         breaks.extend(knot_crossings(&surfaces[k],&|u| canal(u,k as f64)));
     }
-    // and where a contact crosses a seam onto the face beyond and back
-    breaks.extend(over.iter().flat_map(|o| o.at).filter(|&a| a > 0. && a < 1.));
+    // and where a contact crosses a seam onto the face beyond and back, or a lip
+    let crossings = over.iter().map(|o| o.at).chain(lips.iter().map(|l| l.at)).flatten();
+    breaks.extend(crossings.filter(|&a| a > 0. && a < 1.));
     let Canal {net,err:net_err,spine:spine_fit,spine_err,contacts} =
         canal_fitted(&|u| { let (c,e) = frame_at(u); (c,e,r) },tol,b.size(),&breaks).ok_or_else(|| KernelError::failed("the canal could not be fitted"))?;
     if net_err > bar { return Err(KernelError::failed(format!("the canal between {} misses its fit by {net_err:e}",names()))); }

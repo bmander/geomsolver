@@ -474,8 +474,10 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     // **where a contact runs off its face across a seam beside the crease** (`overrun`): there the
     // ball on the face beyond's offset and the other side's face's in its stretch, each stretch of
     // it within one of the crease's
-    let beside = super::overrun::seams_beside(b,&m.uses,&sides_all,&chain,&ending);
-    let over = if beside.is_empty() { Vec::new() } else { super::overrun::overruns(b,&beside,&on_faces,r,tol,[false;2]) };
+    // (tangent seams alone: no lip is rolled against beside a smooth crease)
+    let beside: Vec<_> = super::overrun::seams_beside(b,&m.uses,&sides_all,&chain,&ending).into_iter()
+        .filter(|x| x.tangent).collect();
+    let over = if beside.is_empty() { Vec::new() } else { super::overrun::overruns(b,&beside,&on_faces,r,tol,[false;2],false).0 };
     let meets: Vec<(usize,super::super::geom::Traced)> = over.iter().map(|o| {
         let i = stretch_at(o.at[0]).0;
         if stretch_at(o.at[1]).0 != i {

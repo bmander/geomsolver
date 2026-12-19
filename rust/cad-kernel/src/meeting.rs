@@ -514,13 +514,17 @@ pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: T
     let (crossing,touching) = (tol.on_curve()/sine,if sine < super::ssi::SHALLOW { (tol.on_curve()*feature).sqrt().max(feature/12.) }
         else { (tol.on_curve()*feature).sqrt().max(tol.on_curve()) });
     let reach = |i: usize| match branches.branches[i].contact { Contact::Crossing => crossing,Contact::Touching => touching };
+    // (a touch holds a point only where the two do not part between them: past a lune they cross
+    // of their own)
+    let holds = |i: usize,q: V| distance(q,p) <= reach(i)
+        && (branches.branches[i].contact == Contact::Crossing || !parted(a,b,p,q,tol));
     // a chord within its branch's reach (those whose boxes come within the farther reach, a hair
     // past it for rounding)
     let far = crossing.max(touching)*(1.+part::PART);
     let mut on = false;
     branches.boxes.query_box(Bounds {lo:p.map(|x| x-far),hi:p.map(|x| x+far)},|j| if !on {
         let (i,u,v) = branches.chords[j];
-        on = crate::util::space::segment_distance(p,u,v) <= reach(i);
+        on = holds(i,crate::util::space::closest_on_segment(p,u,v));
     });
     if on { return true }
     // else a branch's own foot, none sought beyond its reach of the box its curve lies in
@@ -529,8 +533,21 @@ pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: T
             if (Bounds {lo,hi}).gap(Bounds {lo:p,hi:p})*(1.-part::ROUNDED) > reach(i) { return false }
         }
         crate::util::meter::analysis("branch feet",1);
-        distance(br.curve.point(br.curve.inverse(p)),p) <= reach(i)
+        holds(i,br.curve.point(br.curve.inverse(p)))
     })
+}
+
+/// **Whether `a` and `b` part between `p` and `q` by more than the tolerance past what they stand
+/// apart at either**, `q` a point of where they touch: a lune lies between, and `p`, however near
+/// the touch and however shallow they meet there, is where they cross of their own (a slab's floor
+/// touching a block's top along its edge and dipping 1.5e-6 under it for a millimetre beside). A
+/// point standing off the two, their gap closing all the way to the touch, is beside the touch:
+/// a seed read near a meeting is not on it (benchy's well floor's round, seeds 3e-5 and 2e-3 off
+/// a face read beside its contact).
+pub(crate) fn parted(a: &Surface,b: &Surface,p: V,q: V,tol: Tol) -> bool {
+    let gap = |x: V| { let on_a = a.point(a.inverse(x)); distance(on_a,b.point(b.inverse(on_a))) };
+    let ends = gap(p).max(gap(q));
+    (1..8).any(|i| gap(crate::util::space::lerp(p,q,i as f64/8.)) > ends+tol.length())
 }
 
 /// **The branches a ridge holds** (#778 T2, T3): the stretches where its fold is within `tol` of
@@ -592,10 +609,26 @@ pub(crate) fn ridge_branches(a: &Surface,d: [[f64;2];2],b: &Surface,r: &Ridge,to
         // named so; a meeting's crossing beside a fold is a march's, refined by the trace after)
         let (at_,value) = (|t: f64| gd(t),|t: f64| crate::util::interval::Iv::point(g(t)));
         let fold = crate::util::isolate::Parts {at:&at_,value:&value,slope:&|_,_| crate::util::interval::Iv::ANY};
+        // (over the box alone: past a side, a spline clamped to its edge reads that edge's
+        // distance all the way out — nought along a side lying in the other surface, a stretch no
+        // bound parts, halved to the root's width until the search gave up, nine milliseconds at
+        // each of a ridge's 1537 points beside a slab's floor touching a block's top)
+        let periods = a.periods();
+        let [lo,hi] = (0..2).fold([-reach,reach],|[lo,hi],k| {
+            let rate = n[k]/sp[k];
+            let whole = periods[k].is_some_and(|per| d[k][1]-d[k][0] >= per*(1.-part::ROUNDED));
+            if whole || !(rate.abs() > 0.) { return [lo,hi] }
+            let ends = [(d[k][0]-part::PART*w[k]-uv[k])/rate,(d[k][1]+part::PART*w[k]-uv[k])/rate];
+            [lo.max(ends[0].min(ends[1])),hi.min(ends[0].max(ends[1]))]
+        });
         let roots = crate::util::isolate::roots_by(&crate::util::isolate::Bounded(&bound),crate::util::meter::Stage::Ray,&fold,
-            [-reach,reach],tol.root(),&|t| g(t).abs() <= tol.length()).unwrap_or_default();
-        let plus = roots.iter().filter(|x| x.at > 0. && !x.touch).map(|x| x.at).fold(f64::INFINITY,f64::min);
-        let minus = roots.iter().filter(|x| x.at < 0. && !x.touch).map(|x| x.at).fold(f64::NEG_INFINITY,f64::max);
+            [lo,hi],tol.root(),&|t| g(t).abs() <= tol.length()).unwrap_or_default();
+        // (a crossing where `f` goes on past it to the other side of nought by more than the
+        // tolerance: beside a side the box ends on that lies in the other surface, `f` stays within
+        // rounding of nought, and the rounding's own changes of sign are no crossing)
+        let past = |t: f64,end: f64| (1..=8).any(|i| { let x = g(t+(end-t)*i as f64/8.); x*v < 0. && x.abs() > tol.length() });
+        let plus = roots.iter().filter(|x| x.at > 0. && !x.touch && past(x.at,hi)).map(|x| x.at).fold(f64::INFINITY,f64::min);
+        let minus = roots.iter().filter(|x| x.at < 0. && !x.touch && past(x.at,lo)).map(|x| x.at).fold(f64::NEG_INFINITY,f64::max);
         if !(plus.is_finite() && minus.is_finite()) || !inside(at(plus)) || !inside(at(minus)) { flush(&mut sides,&mut out); continue }
         sides[0].push(a.point(at(plus)));
         sides[1].push(a.point(at(minus)));

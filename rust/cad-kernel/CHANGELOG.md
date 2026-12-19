@@ -8,6 +8,49 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Two surfaces touching along an edge and crossing beside it past a
+  lune (their gap rising between by more than the tolerance) cross
+  there of their own: a seed, a point near a touch branch and a vertex
+  taken onto a meeting's curve at the touch's sine are the touch only
+  where no lune lies between. A slab's floor tangent to a block's top
+  and crossing it a millimetre in was refused united and cut; a ridge's
+  crossings are searched for over the face's box alone, where they took
+  13 s reading a clamped spline's nought past its side.
+- `Brep::check` allows an edge's gap, read again, to stand past its
+  measured tolerance by the rounding of its feet (the point's
+  coordinates and a billionth of the gap). Benchy's well floor ring was
+  refused or not by 7e-16, as the warm starts before it left the feet.
+- A round whose ball's touch reaches past a sharp edge beside the run,
+  where the face beyond turns back over the edge (a lip), rolls on
+  against the edge itself: its centre on the other side's offset, the
+  ball's radius from the lip. It was refused as larger than the face
+  could hold, and benchy's hawse pipes' mouths' lips were rounded 0.003
+  for the ball to roll on.
+- A sheet's distance and gradient at a crease (a knot of multiplicity
+  at least the degree whose two sides turn there) are the point's from
+  the crease, whichever side's foot was found, and a foot's search stops
+  on a crease instead of stepping over it and back. Benchy's well wall,
+  creased 0.7° at such a knot, read a ball's centre 8.4e-5 off the
+  round's offset from a warm start, and its canal missed its fit by 0.24.
+- A point past a sheet's edge whose foot Newton's method held a
+  rounding inside that edge reads its distance along the normal there,
+  not its distance from the foot as at a crease. Benchy's rim round,
+  started cold, projected a march's step back onto its start, and the
+  cap's curve fitted through the repeated points stood 4e-5 off the
+  plane that cut it: the body's next Boolean refused, "a plane's pieces
+  do not close".
+- A sheet's foot found by Newton's method from the thread's last foot,
+  where it stops on a crease, is weighed against the feet of the
+  nearest spans: the sheet may come back past the crease. Benchy's bow
+  round's canal, pieced with a span 5.5e-8 wide between two triple
+  knots, read a point on its edge 1.07e-6 off it from a warm start, and
+  the round was refused as nearly touching the wall it rolls on.
+- Where two faces' meeting is read from its ridges, a branch read as a
+  crossing that lies along an edge the two touch along is that touch,
+  and is not laid. Benchy's gunwale's inner rim, its round's canal read
+  1.8e-5 beside its contact on the well's wall, cut a sliver off the
+  canal and was refused as touching the wall "along no face of either".
+
 ## [0.42.0] - 2026-12-19
 
 - `hull_of_circles`: the convex hull of two circles that each cross the

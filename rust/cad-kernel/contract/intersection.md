@@ -811,6 +811,30 @@ foot's noise floor, which it would otherwise walk to its forty steps
 (`ctc_booleans::a_band_in_common_with_a_rolled_round_finishes`, its two halves the whole to 1e-7:
 the band's floor touches the round's).
 
+## Two surfaces touching along an edge and crossing beside it past a lune cross there of their own
+
+**Gate:** `touch_lunes::a_crossing_beside_a_touch_past_a_lune_is_its_own`.
+
+**Past a lune between, a point near a touch is not that touch** (`meeting::parted`): where the
+two surfaces' gap rises between a point and its foot on the touch by more than the tolerance past
+what it is at either, they cross at the point of their own, however near the touch and however
+shallow. A point standing off the two with their gap closing all the way to the touch is beside
+it — a seed read near a meeting is not on it (benchy's well floor's round, seeds 3e-5 and 2e-3 off
+a face beside its contact). Read so by every reach a touch is given: a seed within the spread of
+an edge two faces touch along (`Touches::touching`), a point within a touch branch's reach
+(`meeting::on_a_branch`, `feature/12` off a ridge), and a vertex taken onto a meeting's curve at
+the sine where it stands (`points_on`: at a touch the sine is nought and the reach `on_meeting`'s
+widest). A slab's floor tangent to a block's top along its near edge, dipping 1.5e-6 under it and
+crossing it a millimetre in at a sine of a hundredth, had the crossing's seeds taken for the touch,
+then the touch's end vertices onto the crossing, and was refused united and cut.
+
+**A ridge's crossings are searched for over the box alone** (`ridge_branches`): past a side a
+spline clamped to its edge reads that edge's distance all the way out — nought along a side lying
+in the other surface — a stretch no bound parts, halved to the root's width until the search gave
+up, nine milliseconds at each of the slab's ridge's 1537 points. A root is a crossing where `f`
+goes on past it to the other side of nought by more than the tolerance: beside such a side `f`
+stays within rounding of nought, and the rounding's own changes of sign are none.
+
 ## A crossing with no ridge, too shallow to march, is marched in both surfaces' parameters at once
 
 **Gate:** `touch_curves::two_cylinders_crossed_a_hair_deep_meet_in_their_one_shallow_loop`,

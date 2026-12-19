@@ -1083,9 +1083,11 @@ impl Brep {
                         return Err(KernelError::failed(format!("face {fi} ({}): loop {li} breaks in parameters after use {k}: {a:?} to {b:?}",f.name)))
                     }
                     let e = &self.edges[c.edge.index()];
+                    // (the edge's tolerance its gap as measured, `standing`, each foot there sought from
+                    // the one before: read again here from the line between its ends, `regap`)
                     for (j,on,of) in self.pcurve_readings(f,c) {
                         let d = distance(on,of);
-                        if d > tol.max(e.tol) {
+                        if d > tol.max(regap(e.tol,of)) {
                             let kind = e.curve.kind();
                             if crate::debug() {
                                 let pk = match &c.pcurve { Pcurve::Line {..} => "line",Pcurve::Inverse {..} => "inverse",Pcurve::Curve(_) => "curve" };
@@ -1395,6 +1397,16 @@ impl Brep {
 /// How many faces a solid has before `measure_tolerances` reads them on every core (fewer, the
 /// threads cost more than they spare).
 const SPREAD_FACES: usize = 32;
+
+/// **A gap read twice differs by its feet's rounding** (`check`): a foot on a sheet sought from
+/// other seeds lands elsewhere by its rounding, and the gap read there with it — by the rounding of
+/// the point's coordinates, and a share of the gap (`FOOT_ROUNDING`, which a file's tolerances
+/// carry as measured, `Editor::measure_step_tolerances`). The most a gap measured as `gap` reads
+/// again at the point `x`. Benchy's well floor's ring, a section arc's gap to the canal measured
+/// 2.6455313802e-6 and read again 7e-16 more, was refused.
+fn regap(gap: f64,x: V) -> f64 { gap*(1.+FOOT_ROUNDING)+1e-14*(1.+norm(x)) }
+/// The share of a gap its feet's rounding moves it by, read again (`regap`).
+pub(crate) const FOOT_ROUNDING: f64 = 1e-9;
 
 /// The point of an edge's stretch `t` of `curve` nearest `p`: its parameter and distance (a
 /// closed curve read on the representative nearest the stretch; a degenerate edge is its `pole`).
