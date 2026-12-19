@@ -614,9 +614,35 @@ curve has its Jacobian in the profile's columns against central differences; and
   [parameters.md](parameters.md), #398 A); `tests/jansen.rs` holds Jansen's leg, so followed,
   against a circle-intersection model at 24 angles.
 - A curve is *geometry*, laid out in the core and only stroked by the front end:
-  `curve::tessellate` refines to `FLATNESS_PX` through `unit`, and `curve::closest` is the pick
-  test and a fresh contact's seed.  No binding evaluates a basis function or writes the degree:
-  `report::registry_json` publishes `curve.minCtrl`, matching `Sketch::spline_with`.
+  `curve::tessellate` draws it in chords within `FLATNESS_PX` through `unit`, and
+  `curve::closest` is the pick test and a fresh contact's seed.
+- **A polynomial spline's chords are marched by a bound on the whole chord, and evened**
+  (`curve::chords`, the polyline with its parameters; `tessellate` is its points).  A span is a
+  cubic piece, and so is any stretch of it; with `F1 = 3Q1 − 2Q0 − Q3` and `F2 = 3Q2 − Q0 − 2Q3`
+  of a stretch's points, the stretch less its chord at `u` is `u(1 − u)((1 − u)F1 + uF2)`, so the
+  chord is within a quarter of the longer `F` of the curve at every point, along the parameter
+  (`Bend::sag`, from the span's second derivative at its two ends: no point of the curve is
+  evaluated to place a chord).  Each chord is as long as that lets it be (`reach`, a bracketed
+  root), which is as few chords as marching makes of a span; then the same number are marched
+  to the tighter tolerance at which they end where the span does (`Bend::chords`), so every
+  chord of a span is bound alike, none is a sliver left over at a knot, and a span that is the
+  same from both ends is drawn the same from both.  Every knot is a vertex, and a span is in
+  1024 chords at most.  They were once a span halved until a chord's middle and quarter points
+  passed: a halved chord is a power of two of its span, up to twice as short as it need be, and
+  marched chords are a quarter to a third fewer at the same tolerance (the example documents'
+  polynomial splines, counted when the march was written).  A sample cannot be marched to:
+  pushed to the edge of what three points see, most chords stray past the tolerance between
+  them.  **The bound is an identity of the cubic**, held in integers, where it is exact
+  (`curve::a_cubic_less_its_chord_is_the_product_its_bound_is_read_off`); the chords are
+  marched in doubles a millionth short of the tolerance (`SHORT`), and
+  `curve::a_polynomial_splines_chords_are_within_the_tolerance_everywhere` reads the bound of
+  every chord off the chord's own Bézier points, at the tolerance, and 64 places along each.
+  `curve::a_marched_spline_is_in_fewer_chords_than_a_halved_one_and_they_are_even` holds the
+  count, the evenness and the symmetry.  **A rational span is no cubic piece** and has no such
+  bound here: it is halved by its samples, as before
+  (`curve::a_rational_spline_is_halved_by_its_samples`).  No binding evaluates a basis function
+  or writes the degree: `report::registry_json` publishes `curve.minCtrl`, matching
+  `Sketch::spline_with`.
 
 - **A body traced in space** (#326, [0.107], [0.108]; `traced.rs`, `program/traced.rs`) is
   `EntKind::Traced` (`TracedE`: the body, the entities its component was given — points, lines,
