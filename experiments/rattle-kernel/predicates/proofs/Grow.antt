@@ -1,0 +1,42 @@
+-- The sum and the finiteness of doubles pushed onto a vector, and the step of a slice's iterator.
+
+from Rattle.core.specs.Traits.Iterator use Lifted, YieldsFirstRef
+from Rattle.predicates.specs use AllFinite, total
+from RattleFloats.Ieee use Float
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use IsFinite, val
+from RattleGenerated.Prelude use List, None, Option, Some, [], ◌++◌, ◌∷◌
+from RattleOwnership.References use RefValue
+from reals.Rational.Rat use ℚ, ◌+◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub total-append : (xs ys : List Float) → total (xs ++ ys) ≡ total xs + total ys
+total-append [] ys = ring (reify atom) unfold alike in tt
+total-append (x ∷ xs) ys = lin (total-append xs ys) (reify atom) unfold follows in tt
+
+pub finite-append : (xs ys : List Float) → AllFinite xs → AllFinite ys → AllFinite (xs ++ ys)
+finite-append [] ys _ h = h
+finite-append (x ∷ xs) ys h k = (h.0, finite-append xs ys h.1 k)
+
+-- one double pushed
+pub pushed : (o n : List Float) (p : Float)
+    → n ≡ o ++ [ p ]
+    → (total n ≡ total o + val p) × (AllFinite o → IsFinite p → AllFinite n)
+pushed o n p is =
+    let sum : total (o ++ [ p ]) ≡ total o + val p =
+      lin (total-append o [ p ]) (reify atom) unfold follows in tt in
+    (ap total is ∙ sum, λ F P. subst AllFinite (sym is) (finite-append o [ p ] F (P, tt)))
+
+-- the iterator of a slice gives its first element, and what it leaves is the rest
+pub first_of {ℓ} : (old new : List Float) (r : Option (RefValue Float)) (x : RefValue Float)
+    → Lifted {ℓ} YieldsFirstRef old r new
+    → r ≡ Some x
+    → old ≡ x.now ∷ new
+first_of old new r x h e = (subst (λ q. Lifted {ℓ} YieldsFirstRef old q new) e h).lower
+
+-- and when it gives nothing, nothing was left
+pub none_of {ℓ} : (old new : List Float) (r : Option (RefValue Float))
+    → Lifted {ℓ} YieldsFirstRef old r new
+    → r ≡ None
+    → old ≡ []
+none_of old new r h e = (subst (λ q. Lifted {ℓ} YieldsFirstRef old q new) e h).lower.0

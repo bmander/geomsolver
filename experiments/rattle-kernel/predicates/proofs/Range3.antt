@@ -1,0 +1,130 @@
+-- Where no step of `orient3` fails. A coordinate that is zero or at least 2 ^ -190 in size is a
+-- whole number of steps of 2 ^ -242; so are a difference of two, its rounding and its error, each
+-- at most 2 ^ 192 in size: parts. A product of two parts, its rounding and its error, are whole
+-- numbers of steps of 2 ^ -484 (`ExactSteps.Multiple-mul`), at most 2 ^ 385: pieces. A part or a
+-- piece is zero or at least 2 ^ -484 in size, so a factor of an exact product.
+
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from Rattle.exact.specs use DiffOf, Factor, Moderate, ProductOf
+from Rattle.predicates.specs use Coord3, Coords3, Part, Piece
+from RattleFloats.Ieee use Float, binary64, fits
+from RattleFloats.Proofs.ErrorFree use Good, Held-two^, Held-val, in_range
+from RattleFloats.Proofs.Exact use Multiple, Multiple-neg, zero_or_step
+from RattleFloats.Proofs.ExactSteps use Multiple-mul
+from RattleFloats.Proofs.FloatOps use mul_val, neg_val, sub_val
+from RattleFloats.Proofs.Held use
+    Multiple-fl_at, Multiple-sub, Multiple_above, fl_stays, half
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use IsFinite, fl, step, val
+from RattleGenerated.Prelude use List, Some, [], ◌∷◌
+from native.List use get_elem?
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use nat_mono, ℚ_algebra, ≤_trans
+from reals.Solver.Order use abs-add, abs-mul, abs-neg, abs_nonneg
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- a whole number of fine enough steps, not too large, is a factor
+grained : (x : Float) (k : ℕ) (n : ℕ)
+    → IsFinite x
+    → Multiple binary64 k (val x)
+    → abs (val x) ≤ nat (2 ^ n)
+    → 1 // (2 ^ 484) ≤ step binary64 k
+    → nat (2 ^ n) ≤ nat (2 ^ 498)
+    → Factor x
+grained x k n X M h fine big =
+    (X, ≤_trans _ _ _ h big, elim (zero_or_step binary64 k (val x) M) [
+      | inl z ↦ inl z
+      | inr l ↦ inr (≤_trans _ _ _ fine l)
+    ])
+
+pub part_factor : (x : Float) → Part x → Factor x
+part_factor x P = grained x 832 192 P.0 P.1 P.2 (unfold computes in tt) (nat_mono _ _ omega)
+
+pub piece_factor : (x : Float) → Piece x → Factor x
+piece_factor x P = grained x 590 385 P.0 P.1 P.2 (unfold computes in tt) (nat_mono _ _ omega)
+
+-- ---- coordinates
+pub coord3_of : (xs : List Float) (i : ℕ) (v : Float)
+    → Coords3 xs
+    → get_elem? xs i ≡ Some v
+    → Coord3 v
+coord3_of [] i v _ h = absurd (cc h)
+coord3_of (x ∷ xs) zero v C h = subst Coord3 (cc h) C.0
+coord3_of (x ∷ xs) (suc i) v C h = coord3_of xs i v C.1 h
+
+pub moderate3 : (x : Float) → Coord3 x → Moderate x
+moderate3 x C = (C.0, ≤_trans _ _ _ C.1 (nat_mono _ _ omega))
+
+nothing : Multiple binary64 832 𝟘
+nothing = (0, 0, ring (reify atom) unfold alike in tt)
+
+on_grid : (x : Float) → Good x → Coord3 x → Multiple binary64 832 (val x)
+on_grid x X C = elim C.2 [
+  | inl z ↦ subst (Multiple binary64 832) (sym z) nothing
+  | inr l ↦
+      let low : half binary64 * step binary64 832 ≤ 1 // (2 ^ 190) = unfold computes in tt in
+      Multiple_above binary64 832 (val x) (Held-val x X) (≤_trans _ _ _ low l)
+]
+
+-- the two parts of b - a
+pub parts3 : (a b x e : Float)
+    → T (fits binary64 a)
+    → T (fits binary64 b)
+    → Coord3 a
+    → Coord3 b
+    → DiffOf b a x e
+    → Part x × Part e
+parts3 a b x e fa fb A B D =
+    let α = val a in
+    let β = val b in
+    let one : nat (2 ^ 190) + nat (2 ^ 190) ≤ nat (2 ^ 191) = unfold computes in tt in
+    let two : nat (2 ^ 191) + nat (2 ^ 191) ≤ nat (2 ^ 192) = unfold computes in tt in
+    let d : abs (β - α) ≤ nat (2 ^ 191) =
+      lin (abs-add ℚ_algebra β (neg α) & abs-neg ℚ_algebra α & A.1 & B.1 & one)
+        (reify atom) unfold follows in tt in
+    let S = sub_val binary64 b a B.0 A.0 (in_range _ (≤_trans _ _ _ d (nat_mono _ _ omega))) in
+    let x_is : val x ≡ fl binary64 (β - α) = ap val D.2 ∙ S.1 in
+    let M = Multiple-sub binary64 832 β α (on_grid b (B.0, fb) B) (on_grid a (A.0, fa) A) in
+    let MX = subst (Multiple binary64 832) (sym x_is) (Multiple-fl_at binary64 832 _ M) in
+    let e_is : val e ≡ (β - α) - val x = lin D.3 (reify atom) unfold follows in tt in
+    let ME = subst (Multiple binary64 832) (sym e_is) (Multiple-sub binary64 832 _ _ M MX) in
+    let xs : abs (val x) ≤ nat (2 ^ 191) =
+      subst (λ z. abs z ≤ nat (2 ^ 191)) (sym x_is) (fl_stays binary64 _ _ (Held-two^ 191) d) in
+    let es : abs (val e) ≤ nat (2 ^ 192) =
+      lin (ap abs e_is & abs-add ℚ_algebra (β - α) (neg (val x)) & abs-neg ℚ_algebra (val x) & d
+        & xs & two)
+        (reify atom) unfold follows in tt in
+    ((D.0, MX, ≤_trans _ _ _ xs (nat_mono _ _ omega)), (D.1, ME, es))
+
+-- a part negated is one
+pub negated_part : (x : Float) → Part x → Part (F.neg x)
+negated_part x P =
+    let (N, v) = neg_val x P.0 in
+    (N, subst (Multiple binary64 832) (sym v) (Multiple-neg binary64 832 _ P.1),
+      subst (λ z. z ≤ nat (2 ^ 192)) (sym (ap abs v ∙ abs-neg ℚ_algebra (val x))) P.2)
+
+-- the two parts of the exact product of two parts are pieces
+pub pieces : (x y p e : Float) → Part x → Part y → ProductOf x y p e → Piece p × Piece e
+pieces x y p e X Y R =
+    let c : nat (2 ^ 192) * nat (2 ^ 192) ≤ nat (2 ^ 384) = unfold computes in tt in
+    let two : nat (2 ^ 384) + nat (2 ^ 384) ≤ nat (2 ^ 385) = unfold computes in tt in
+    let s : abs (val x * val y) ≤ nat (2 ^ 384) =
+      lin (abs-mul ℚ_algebra (val x) (val y) & X.2 & Y.2 & c & X.2 ✕ abs_nonneg ℚ_algebra (val y)
+        & Y.2 ✕ abs_nonneg ℚ_algebra (val x))
+        (reify atom) unfold follows in tt in
+    let S = mul_val binary64 x y X.0 Y.0 (in_range _ (≤_trans _ _ _ s (nat_mono _ _ omega))) in
+    let p_is : val p ≡ fl binary64 (val x * val y) = ap val R.2 ∙ S.1 in
+    let M = Multiple-mul binary64 832 832 590 _ _ refl X.1 Y.1 in
+    let MP = subst (Multiple binary64 590) (sym p_is) (Multiple-fl_at binary64 590 _ M) in
+    let e_is : val e ≡ val x * val y - val p = lin R.3 (reify atom) unfold follows in tt in
+    let ME = subst (Multiple binary64 590) (sym e_is) (Multiple-sub binary64 590 _ _ M MP) in
+    let ps : abs (val p) ≤ nat (2 ^ 384) =
+      subst (λ z. abs z ≤ nat (2 ^ 384)) (sym p_is) (fl_stays binary64 _ _ (Held-two^ 384) s) in
+    let es : abs (val e) ≤ nat (2 ^ 385) =
+      lin (ap abs e_is & abs-add ℚ_algebra (val x * val y) (neg (val p))
+        & abs-neg ℚ_algebra (val p) & s & ps & two)
+        (reify atom) unfold follows in tt in
+    ((R.0, MP, ≤_trans _ _ _ ps (nat_mono _ _ omega)), (R.1, ME, es))

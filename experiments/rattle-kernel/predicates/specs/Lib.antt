@@ -3,6 +3,8 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
 from RattleFloats.Ieee use Float
 from RattleFloats.Value use IsFinite, val
+from RattleFloats.Ieee use binary64
+from RattleFloats.Proofs.Exact use Multiple
 from RattleGenerated.Prelude use List, [], ◌∷◌, ⊤
 from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
 from std.Logic use ◌⊎◌
@@ -49,3 +51,73 @@ Coord x =
 abbrev pub Coords : List Float → Type 0
 Coords [] = ⊤
 Coords (x ∷ xs) = Coord x × Coords xs
+
+-- ---- three dimensions
+
+-- the value of a double and its error
+abbrev pub sum2 : Float → Float → ℚ
+sum2 x e = val x + val e
+
+-- (x + xe)(y + ye), (x + xe)(y + ye)(z + ze), and a sum of doubles times z + ze
+abbrev pub pair_value : Float → Float → Float → Float → ℚ
+pair_value x xe y ye = sum2 x xe * sum2 y ye
+
+abbrev pub triple_value : Float → Float → Float → Float → Float → Float → ℚ
+triple_value x xe y ye z ze = sum2 x xe * sum2 y ye * sum2 z ze
+
+abbrev pub scaled : List Float → Float → Float → ℚ
+scaled ts z ze = total ts * sum2 z ze
+
+-- (b − a) · ((c − a) × (d − a)), exactly: the kernel's `orient`
+abbrev pub det3 : List Float → List Float → List Float → List Float → ℚ
+det3 a b c d =
+    (coord b 0 - coord a 0)
+      * ((coord c 1 - coord a 1) * (coord d 2 - coord a 2)
+        - (coord c 2 - coord a 2) * (coord d 1 - coord a 1))
+    + (coord b 1 - coord a 1)
+      * ((coord c 2 - coord a 2) * (coord d 0 - coord a 0)
+        - (coord c 0 - coord a 0) * (coord d 2 - coord a 2))
+    + (coord b 2 - coord a 2)
+      * ((coord c 0 - coord a 0) * (coord d 1 - coord a 1)
+        - (coord c 1 - coord a 1) * (coord d 0 - coord a 0))
+
+-- a coordinate where every step of `orient3` is exact: finite, at most 2 ^ 190 in size, and zero
+-- or at least 2 ^ -190
+abbrev pub Coord3 : Float → Type 0
+Coord3 x =
+    IsFinite x
+    × (abs (val x) ≤ nat (2 ^ 190))
+    × ((val x ≡ 𝟘) ⊎ (1 // (2 ^ 190) ≤ abs (val x)))
+
+abbrev pub Coords3 : List Float → Type 0
+Coords3 [] = ⊤
+Coords3 (x ∷ xs) = Coord3 x × Coords3 xs
+
+-- a part of a difference of such coordinates: a whole number of steps of 2 ^ -242, at most 2 ^ 192
+abbrev pub Part : Float → Type 0
+Part x = IsFinite x × Multiple binary64 832 (val x) × (abs (val x) ≤ nat (2 ^ 192))
+
+-- a part of a product of two parts: a whole number of steps of 2 ^ -484, at most 2 ^ 385
+abbrev pub Piece : Float → Type 0
+Piece x = IsFinite x × Multiple binary64 590 (val x) × (abs (val x) ≤ nat (2 ^ 385))
+
+abbrev pub AllPieces : List Float → Type 0
+AllPieces [] = ⊤
+AllPieces (x ∷ xs) = Piece x × AllPieces xs
+
+-- the six doubles are finite, and two by two their sums are the coordinates of q − p
+abbrev pub Diffs3 : List Float → List Float
+    → Float × Float × Float × Float × Float × Float
+    → Type 0
+Diffs3 p q r =
+    IsFinite r.0 × IsFinite r.1 × IsFinite r.2 × IsFinite r.3 × IsFinite r.4 × IsFinite r.5
+    × (sum2 r.0 r.1 ≡ coord q 0 - coord p 0)
+    × (sum2 r.2 r.3 ≡ coord q 1 - coord p 1)
+    × (sum2 r.4 r.5 ≡ coord q 2 - coord p 2)
+
+abbrev pub Parts6 : Float × Float × Float × Float × Float × Float → Type 0
+Parts6 r = Part r.0 × Part r.1 × Part r.2 × Part r.3 × Part r.4 × Part r.5
+
+-- new is old with doubles added whose sum is q: finite if old is
+abbrev pub Grew : List Float → List Float → ℚ → Type 0
+Grew old new q = (AllFinite old → AllFinite new) × (total new ≡ total old + q)

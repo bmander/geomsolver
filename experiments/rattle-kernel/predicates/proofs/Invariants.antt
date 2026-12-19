@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.predicates.crate.given use scale_onto-given
+from Rattle.predicates.specs use AllFinite, AllPieces, scaled, total
+from reals.Rational.Rat use ◌+◌
+from std.Path use ◌≡◌
+
+-- what is pushed so far and what is left make the whole, and the pieces left are pieces
+abbrev pub scale_onto {𝓁} : scale_onto-given {𝓁, _}
+scale_onto = record {
+  loop-t = λ now.
+    (AllFinite now.args.out.old → AllFinite now.out.old)
+    × (total now.out.old + scaled now.t-iterator now.args.z now.args.ze
+      ≡ total now.args.out.old + scaled now.args.terms.now now.args.z now.args.ze)
+    × (AllPieces now.args.terms.now → AllPieces now.t-iterator);
+}

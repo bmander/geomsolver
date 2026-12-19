@@ -1,5 +1,5 @@
-//! The orientation of three points as an exact expansion, after `cad-kernel`'s
-//! `util::predicates::orient2`.
+//! The orientation of three points in the plane and of four in space, exact, after
+//! `cad-kernel`'s `util::predicates::orient2` and `orient`.
 
 ghost { from RattleFloats.Ieee use Float };
 
@@ -59,9 +59,156 @@ pub fn orient2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Option<i8>
     signs::sign_of_sum(&terms)
 }
 
+// ---- three dimensions
+
+/// The coordinates of `q − p`, each as a difference and its error: `None` unless each is exact.
+#[total]
+fn diffs(p: [f64; 3], q: [f64; 3]) -> Option<(f64, f64, f64, f64, f64, f64)>
+    ensures sound {
+        (r : Float × Float × Float × Float × Float × Float) → result ≡ Some r → specs.Diffs3 p q r
+    }
+    ensures fine {
+        (r : Float × Float × Float × Float × Float × Float)
+            → result ≡ Some r
+            → specs.Coords3 p
+            → specs.Coords3 q
+            → specs.Parts6 r
+    }
+    ensures complete { specs.Coords3 p → specs.Coords3 q → result ≢ None }
+{
+    let (px, py, pz) = (p[0], p[1], p[2]);
+    let (qx, qy, qz) = (q[0], q[1], q[2]);
+    let (x, xe) = exact::two_diff_checked(qx, px)?;
+    let (y, ye) = exact::two_diff_checked(qy, py)?;
+    let (z, ze) = exact::two_diff_checked(qz, pz)?;
+    Some((x, xe, y, ye, z, ze))
+}
+
+/// `expand` as an array: the eight doubles of `(x + xe)(y + ye)`.
+#[total]
+fn pair(x: f64, xe: f64, y: f64, ye: f64) -> Option<[f64; 8]>
+    ensures sound {
+        (r : List Float) → result ≡ Some r → specs.total r ≡ specs.pair_value x xe y ye
+    }
+    ensures fine {
+        (r : List Float)
+            → result ≡ Some r
+            → specs.Part x
+            → specs.Part xe
+            → specs.Part y
+            → specs.Part ye
+            → specs.AllPieces r
+    }
+    ensures complete {
+        specs.Part x → specs.Part xe → specs.Part y → specs.Part ye → result ≢ None
+    }
+{
+    let (p0, p1) = exact::two_product_checked(x, y)?;
+    let (p2, p3) = exact::two_product_checked(x, ye)?;
+    let (p4, p5) = exact::two_product_checked(xe, y)?;
+    let (p6, p7) = exact::two_product_checked(xe, ye)?;
+    Some([p0, p1, p2, p3, p4, p5, p6, p7])
+}
+
+/// Pushes onto `out` each term's products with `z` and with `ze`, each as the rounded product and
+/// its error: `false`, with `out` part done, unless each product is exact.
+#[total]
+fn scale_onto(out: &mut Vec<f64>, terms: &[f64], z: f64, ze: f64) -> bool
+    ensures sound {
+        result ≡ true → specs.Grew out.old out.new (specs.scaled terms.now z ze)
+    }
+    ensures complete { specs.AllPieces terms.now → specs.Part z → specs.Part ze → result ≡ true }
+{
+    for &t in terms {
+        let Some((p, e)) = exact::two_product_checked(t, z) else {
+            return false;
+        };
+        out.push(p);
+        out.push(e);
+        let Some((p, e)) = exact::two_product_checked(t, ze) else {
+            return false;
+        };
+        out.push(p);
+        out.push(e);
+    }
+    true
+}
+
+/// Pushes onto `out` the 32 doubles of `(x + xe)(y + ye)(z + ze)`.
+#[total]
+fn triple(out: &mut Vec<f64>, x: f64, xe: f64, y: f64, ye: f64, z: f64, ze: f64) -> bool
+    ensures sound {
+        result ≡ true
+            → specs.Grew out.old out.new (specs.triple_value x xe y ye z ze)
+    }
+    ensures complete {
+        specs.Part x → specs.Part xe → specs.Part y → specs.Part ye → specs.Part z → specs.Part ze
+            → result ≡ true
+    }
+{
+    let Some(r) = pair(x, xe, y, ye) else {
+        return false;
+    };
+    scale_onto(out, &r, z, ze)
+}
+
+/// 192 doubles whose exact sum is det[b − a; c − a; d − a]: six triple products of the
+/// differences, each with the sign of its term carried by its first factor.
+/// `None` when a coordinate or an intermediate is outside the range where every step is exact;
+/// never when each coordinate is finite and zero or between `2^-190` and `2^190` in size.
+#[total]
+pub fn orient3_terms(a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]) -> Option<Vec<f64>>
+    ensures sound {
+        (t : List Float) → result ≡ Some t
+            → specs.AllFinite t × (specs.total t ≡ specs.det3 a b c d)
+    }
+    ensures complete {
+        specs.Coords3 a → specs.Coords3 b → specs.Coords3 c → specs.Coords3 d → result ≢ None
+    }
+{
+    let u = diffs(a, b)?;
+    let v = diffs(a, c)?;
+    let w = diffs(a, d)?;
+    let mut out = Vec::new();
+    // bx (cy dz − cz dy) + by (cz dx − cx dz) + bz (cx dy − cy dx)
+    if !triple(&mut out, u.0, u.1, v.2, v.3, w.4, w.5) {
+        return None;
+    }
+    if !triple(&mut out, -u.0, -u.1, v.4, v.5, w.2, w.3) {
+        return None;
+    }
+    if !triple(&mut out, u.2, u.3, v.4, v.5, w.0, w.1) {
+        return None;
+    }
+    if !triple(&mut out, -u.2, -u.3, v.0, v.1, w.4, w.5) {
+        return None;
+    }
+    if !triple(&mut out, u.4, u.5, v.0, v.1, w.2, w.3) {
+        return None;
+    }
+    if !triple(&mut out, -u.4, -u.5, v.2, v.3, w.0, w.1) {
+        return None;
+    }
+    Some(out)
+}
+
+/// The sign of det[b − a; c − a; d − a]: positive when `d` lies on the side of the plane `abc`
+/// that (b − a) × (c − a) points to.  Exact.  `None` outside the range where every step is exact,
+/// so never for coordinates that are finite and zero or between `2^-190` and `2^190` in size.
+#[total]
+pub fn orient3(a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]) -> Option<i8>
+    ensures sound { (s : ℤ) → result ≡ Some s → specs.SignOf (specs.det3 a b c d) s }
+    ensures complete {
+        specs.Coords3 a → specs.Coords3 b → specs.Coords3 c → specs.Coords3 d → result ≢ None
+    }
+{
+    let terms = orient3_terms(a, b, c, d)?;
+    signs::sign_of_sum(&terms)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{orient2, orient2_terms};
+    use super::{orient2, orient2_terms, orient3};
     use core::num::MaybeNan;
     use core::num::casts::FloatCast;
 
@@ -150,5 +297,63 @@ mod tests {
         assert!(orient2_terms([0.0, 0.0], [1.0, 0.0], [0.0, 1e300]).is_none());
         assert!(orient2([f64::NAN, 0.0], [1.0, 0.0], [0.0, 1.0]).is_none());
         assert!(orient2([0.0, 0.0], [1.0, 0.0], [0.0, 1e300]).is_none());
+    }
+
+    #[test]
+    fn tetrahedra() {
+        let o = [0.0, 0.0, 0.0];
+        let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        // x · (y × z) = 1
+        assert!(orient3(o, x, y, z) == Some(1));
+        assert!(orient3(o, x, z, y) == Some(-1));
+        assert!(orient3([0.5, 0.25, 0.125], [3.0, 1.0, -2.0], [-1.0, 4.0, 0.5], [2.0, 2.0, 9.0])
+            == Some(1));
+    }
+
+    #[test]
+    fn coplanar() {
+        // a = (7, 19, 45)/64, b = a + u, c = a + v, d = a + 2u − 3v with u = (3, −1, 2)/8 and
+        // v = (−1, 4, 1)/8: every coordinate a double exactly, and det = 0 exactly
+        let a = [0.109375, 0.296875, 0.703125];
+        let b = [0.484375, 0.171875, 0.953125];
+        let c = [-0.015625, 0.796875, 0.828125];
+        assert!(orient3(a, b, c, [1.234375, -1.453125, 0.828125]) == Some(0));
+        // the plane is not axis-aligned: u × v = (−9, −5, 11)/64, so moving d's z by ε changes
+        // det by 11ε/64; one double up or down, ε = ±2^-53
+        assert!(orient3(a, b, c, [1.234375, -1.453125, 0.8281250000000001]) == Some(1));
+        assert!(orient3(a, b, c, [1.234375, -1.453125, 0.8281249999999999]) == Some(-1));
+        assert!(orient3(a, c, b, [1.234375, -1.453125, 0.8281250000000001]) == Some(-1));
+    }
+
+    #[test]
+    fn nearly_coplanar() {
+        // d near the plane of a, b, c: the exact determinant is about +1.49e-13 (by rationals),
+        // and the formula in doubles gives −3.4e-13
+        let a = [0.1, 0.3, 0.7];
+        let b = [12.1, 12.3, 15.7];
+        let c = [27.1, 24.3, 24.7];
+        let d = [32.85848240700219, 30.808482407002195, 34.33560300875274];
+        assert!(orient3(a, b, c, d) == Some(1));
+        assert!(orient3(a, c, b, d) == Some(-1));
+    }
+
+    #[test]
+    fn in_range_3() {
+        // 2^-190 and 2^190, the ends of the range where the result is never `None`
+        let (tiny, huge) = (6.372367644529809e-58, 1.5692754338466702e57);
+        let a = [tiny, 0.0, -tiny];
+        let b = [huge, tiny, 0.0];
+        let c = [0.0, -huge, huge];
+        let d = [-huge, -tiny, tiny];
+        assert!(orient3(a, b, c, d).is_some());
+        assert!(orient3([tiny, tiny, tiny], [-tiny, tiny, 0.0], [0.0, -tiny, tiny], d).is_some());
+    }
+
+    #[test]
+    fn out_of_range_3() {
+        let (o, x, y) = ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        assert!(orient3(o, x, y, [0.0, f64::NAN, 1.0]).is_none());
+        assert!(orient3(o, x, [f64::INFINITY, 1.0, 0.0], [0.0, 0.0, 1.0]).is_none());
+        assert!(orient3(o, x, y, [0.0, 0.0, 1e300]).is_none());
     }
 }

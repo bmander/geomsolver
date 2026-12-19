@@ -70,7 +70,8 @@ assembled a b c ax ay bx yb cx cy d1 d2 d3 d4 p q a0 a1 b0 b1 c0 c1 D1 D2 D3 D4 
     let C0 = coord_at c 0 cx c0 in
     let C1 = coord_at c 1 cy c1 in
     let d
-        : det a b c ≡ (val bx - val ax) * (val cy - val ay) - (val yb - val ay) * (val cx - val ax) =
+        : det a b c
+          ≡ (val bx - val ax) * (val cy - val ay) - (val yb - val ay) * (val cx - val ax) =
       rw (A0, A1, B0, B1, C0, C1) in
     ((P.0, (P.1, (P.2, (P.3, (P.4, (P.5, (P.6, (P.7,
       (Q.0, (Q.1, (Q.2, (Q.3, (Q.4, (Q.5, (Q.6, (Q.7, tt)))))))))))))))),
