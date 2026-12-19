@@ -1,0 +1,38 @@
+-- What the error-free transformations compute.
+
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Ieee use Float, add, binary64, sub
+from RattleFloats.Value use IsFinite, val
+from reals.Rational.Rat use abs, nat, ℚ, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ◌≡◌
+
+-- 2 ^ 1000, the size up to which a sum's error is exact.
+abbrev pub big : ℚ
+big = nat (2 ^ 1000)
+
+-- a finite float of size at most 2 ^ 1000
+abbrev pub Moderate : Float → Type 0
+Moderate x = IsFinite x × (abs (val x) ≤ big)
+
+-- x is the rounded sum of a and b, and e its error: x + e is a + b exactly
+abbrev pub SumOf : Float → Float → Float → Float → Type 0
+SumOf a b x e =
+    IsFinite x × IsFinite e × (x ≡ add binary64 a b) × (val x + val e ≡ val a + val b)
+
+-- x is the rounded difference of a and b, and e its error: x + e is a - b exactly
+abbrev pub DiffOf : Float → Float → Float → Float → Type 0
+DiffOf a b x e =
+    IsFinite x × IsFinite e × (x ≡ sub binary64 a b) × (val x + val e ≡ val a - val b)
+
+-- b is no larger than a
+abbrev pub Leading : Float → Float → Type 0
+Leading a b = abs (val b) ≤ abs (val a)
+
+-- a finite float of size at most 2 ^ 999, so that the sum of two is moderate
+abbrev pub Small : Float → Type 0
+Small x = IsFinite x × (abs (val x) ≤ nat (2 ^ 999))
+
+-- h0, h1 and h2 are finite, and their sum is e0 + e1 + b exactly
+abbrev pub GrowOf : Float → Float → Float → Float → Float → Float → Type 0
+GrowOf e0 e1 b h0 h1 h2 =
+    IsFinite h0 × IsFinite h1 × IsFinite h2 × (val h0 + val h1 + val h2 ≡ val e0 + val e1 + val b)

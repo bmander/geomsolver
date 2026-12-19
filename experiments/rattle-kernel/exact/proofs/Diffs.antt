@@ -1,0 +1,101 @@
+-- The kernel's two-difference, by the two-sum of a and -b on the rationals: `ExactSum` holds
+-- each step's value, and `fl-neg` turns the steps that subtract the other way round.
+
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Ieee use Float, binary64
+from Rattle.exact.crate.proofs.Sums use added, more
+from RattleFloats.Proofs.ErrorFree use Good, Held-two^, Held-val, big
+from RattleFloats.Proofs.ExactSteps use exact_sum
+from RattleFloats.Proofs.Held use Held, Held-neg
+from RattleFloats.Proofs.Rounding use fl-neg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use fl, val
+from reals.Rational.Rat use abs, nat, neg, ℚ, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- x = a - b, bv = a - x, av = x + bv, ((a - av) + (bv - b))
+mod _ (a b : Float) where
+  abbrev pub x : Float
+  x = F.sub binary64 a b
+
+  abbrev pub bv : Float
+  bv = F.sub binary64 a x
+
+  abbrev pub av : Float
+  av = F.add binary64 x bv
+
+  abbrev pub ar : Float
+  ar = F.sub binary64 a av
+
+  abbrev pub br : Float
+  br = F.sub binary64 bv b
+
+  abbrev pub e : Float
+  e = F.add binary64 ar br
+
+pub record Diffs (a b : Float) : Type 0 where
+  pub difference : Good (x a b)
+  pub back : Good (bv a b)
+  pub again : Good (av a b)
+  pub first : Good (ar a b)
+  pub second : Good (br a b)
+  pub error : Good (e a b)
+  pub exact : val (x a b) + val (e a b) ≡ val a - val b
+
+pub diffs : (a b : Float)
+    → Good a
+    → Good b
+    → abs (val a) ≤ big
+    → abs (val b) ≤ big
+    → Diffs a b
+diffs a b A B p q =
+    let X = (added a b (2 ^ 1000) A B p q (Held-two^ 1001) omega).1 in
+    let V = (added a (x a b) (2 ^ 1001) A X.0 (more _ _ _ p omega) X.2 (Held-two^ 1002) omega).1 in
+    let W =
+      (added (x a b) (bv a b) (2 ^ 1002) X.0 V.0 (more _ _ _ X.2 omega) V.2 (Held-two^ 1003)
+        omega).0 in
+    let C =
+      (added a (av a b) (2 ^ 1003) A W.0 (more _ _ _ p omega) W.2 (Held-two^ 1004) omega).1 in
+    let D =
+      (added (bv a b) b (2 ^ 1003) V.0 B (more _ _ _ V.2 omega) (more _ _ _ q omega)
+        (Held-two^ 1004) omega).1 in
+    let E = (added (ar a b) (br a b) (2 ^ 1004) C.0 D.0 C.2 D.2 (Held-two^ 1005) omega).0 in
+    -- the exact sum of a and -b, on the rationals
+    let α = val a in
+    let β = neg (val b) in
+    let ξ = val (x a b) in
+    let S = exact_sum binary64 α β (Held-val a A) (Held-neg binary64 _ (Held-val b B)) in
+    let φ = fl binary64 (ξ - α) in
+    let turned : α - val b ≡ α + β = ring (reify atom) unfold alike in tt in
+    let x_is : ξ ≡ fl binary64 (α + β) = X.1 ∙ ap (fl binary64) turned in
+    let back_held : Held binary64 (ξ - φ) =
+      subst (λ z. Held binary64 (z - fl binary64 (z - α))) (sym x_is) S.back in
+    let first_held : Held binary64 (α - (ξ - φ)) =
+      subst (λ z. Held binary64 (α - (z - fl binary64 (z - α)))) (sym x_is) S.first in
+    let second_held : Held binary64 (β - φ) =
+      subst (λ z. Held binary64 (β - fl binary64 (z - α))) (sym x_is) S.second in
+    let error_held : Held binary64 (α + β - ξ) =
+      subst (λ z. Held binary64 (α + β - z)) (sym x_is) S.error in
+    let away : α - ξ ≡ neg (ξ - α) = ring (reify atom) unfold alike in tt in
+    let bv_is : val (bv a b) ≡ neg φ = V.1 ∙ ap (fl binary64) away ∙ fl-neg binary64 _ in
+    let av_sum : ξ + neg φ ≡ ξ - φ = ring (reify atom) unfold alike in tt in
+    let av_is : val (av a b) ≡ ξ - φ =
+      W.1 ∙ ap (λ z. fl binary64 (ξ + z)) bv_is ∙ ap (fl binary64) av_sum ∙ back_held in
+    let ar_is : val (ar a b) ≡ α - (ξ - φ) =
+      C.1 ∙ ap (λ z. fl binary64 (α - z)) av_is ∙ first_held in
+    let br_sum : neg φ - val b ≡ β - φ = ring (reify atom) unfold alike in tt in
+    let br_is : val (br a b) ≡ β - φ =
+      D.1 ∙ ap (λ z. fl binary64 (z - val b)) bv_is ∙ ap (fl binary64) br_sum ∙ second_held in
+    let e_sum : val (ar a b) + val (br a b) ≡ α + β - ξ =
+      lin (ar_is & br_is) (reify atom) unfold follows in tt in
+    let e_is : val (e a b) ≡ α + β - ξ = E.1 ∙ ap (fl binary64) e_sum ∙ error_held in
+    record {
+      difference = X.0;
+      back = V.0;
+      again = W.0;
+      first = C.0;
+      second = D.0;
+      error = E.0;
+      exact = lin e_is (reify atom) unfold follows in tt;
+    }

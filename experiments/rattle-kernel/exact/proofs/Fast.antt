@@ -1,0 +1,65 @@
+-- The kernel's fast two-sum, `(x, b - (x - a))`. The library's `fast_sum_exact` is for the other
+-- form, `(a - x) + b`; this one is by the same two steps that it rests on, with `x - a` turned.
+
+use RattleFloats.Ieee as F
+from Prim.Native.Nat use ℕ, ◌^◌
+from RattleFloats.Ieee use Float, binary64
+from Rattle.exact.crate.proofs.Sums use added, more
+from RattleFloats.Proofs.ErrorFree use Good, Held-two^, Held-val, big
+from RattleFloats.Proofs.ExactSteps use Leads-of_≤, fast_step_held, sum_error_held
+from RattleFloats.Proofs.Held use Held, Held-neg
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌
+from RattleFloats.Value use fl, val
+from reals.Rational.Rat use abs, nat, neg, ℚ, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- x = a + b, f = x - a, b - f
+mod _ (a b : Float) where
+  abbrev pub x : Float
+  x = F.add binary64 a b
+
+  abbrev pub f : Float
+  f = F.sub binary64 x a
+
+  abbrev pub e : Float
+  e = F.sub binary64 b f
+
+pub record Fast (a b : Float) : Type 0 where
+  pub sum : Good (x a b)
+  pub back : Good (f a b)
+  pub error : Good (e a b)
+  pub exact : val (x a b) + val (e a b) ≡ val a + val b
+
+pub fast : (a b : Float)
+    → Good a
+    → Good b
+    → abs (val a) ≤ big
+    → abs (val b) ≤ big
+    → abs (val b) ≤ abs (val a)
+    → Fast a b
+fast a b A B p q l =
+    let X = (added a b (2 ^ 1000) A B p q (Held-two^ 1001) omega).0 in
+    let V = (added (x a b) a (2 ^ 1001) X.0 A X.2 (more _ _ _ p omega) (Held-two^ 1002) omega).1 in
+    let E =
+      (added b (f a b) (2 ^ 1002) B V.0 (more _ _ _ q omega) V.2 (Held-two^ 1003) omega).1 in
+    let α = val a in
+    let β = val b in
+    let ξ = val (x a b) in
+    let L = Leads-of_≤ binary64 α β (Held-val a A) (Held-val b B) l in
+    let step : Held binary64 (α - ξ) =
+      subst (λ z. Held binary64 (α - z)) (sym X.1) (fast_step_held binary64 α β (Held-val a A) L) in
+    let turned : neg (α - ξ) ≡ ξ - α = ring (reify atom) unfold alike in tt in
+    let back_held : Held binary64 (ξ - α) = subst (Held binary64) turned (Held-neg binary64 _ step) in
+    let f_is : val (f a b) ≡ ξ - α = V.1 ∙ back_held in
+    let error_held : Held binary64 (α + β - ξ) =
+      subst (λ z. Held binary64 (α + β - z)) (sym X.1)
+        (sum_error_held binary64 α β (Held-val a A) L) in
+    let rest : β - (ξ - α) ≡ α + β - ξ = ring (reify atom) unfold alike in tt in
+    let e_is : val (e a b) ≡ α + β - ξ =
+      E.1 ∙ ap (λ z. fl binary64 (β - z)) f_is ∙ ap (fl binary64) rest ∙ error_held in
+    record {
+      sum = X.0;
+      back = V.0;
+      error = E.0;
+      exact = lin e_is (reify atom) unfold follows in tt;
+    }

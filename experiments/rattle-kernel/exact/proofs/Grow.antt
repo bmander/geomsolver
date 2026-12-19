@@ -1,0 +1,37 @@
+-- The goals of `grow`: each call's `requires` from the sizes, and the sum from the two calls'.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Grow ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.exact.crate.needs use
+    grow-returns-goal, grow-two_sum-q-2-requires-goal, grow-two_sum-q-requires-goal
+from Rattle.exact.crate.proofs.Sums use added, more
+from Rattle.exact.specs use big
+from RattleFloats.Proofs.ErrorFree use Held-two^
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use val
+from reals.Rational.Rat use abs, ◌≤◌
+from std.Path use subst, sym
+
+pub grow-two_sum-q-requires {𝓁} : grow-two_sum-q-requires-goal {𝓁}
+grow-two_sum-q-requires known =
+    let (_, _, B) = known.requires in
+    let (E, _, _) = known.requires in
+    ((B.0, more _ _ _ B.1 omega), (E.0, more _ _ _ E.1 omega))
+
+pub grow-two_sum-q-2-requires {𝓁} : grow-two_sum-q-2-requires-goal {𝓁}
+grow-two_sum-q-2-requires known =
+    let (E, F, B) = known.requires in
+    let Q = known.two_sum-q.ensures.value in
+    let sum =
+      (added known.args.b known.args.e0 (2 ^ 999) (B.0, known.ranges.b.0) (E.0, known.ranges.e0.0)
+        B.1 E.1 (Held-two^ 1000) omega).0 in
+    ((Q.0, subst (λ z. abs (val z) ≤ big) (sym Q.2) (more _ _ _ sum.2 omega)),
+      (F.0, more _ _ _ F.1 omega))
+
+pub grow-returns {𝓁} : grow-returns-goal {𝓁}
+grow-returns known =
+    let P = known.two_sum-q.ensures.value in
+    let Q = known.two_sum-q-2.ensures.value in
+    (P.1, Q.1, Q.0, lin (P.3 & Q.3) (reify atom) unfold follows in tt)

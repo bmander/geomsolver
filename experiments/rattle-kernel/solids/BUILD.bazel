@@ -1,13 +1,11 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# The kernel end to end (`src/main.rs`): it needs the whole kernel, so it is built over the port of
-# all of it, not over `//cad_kernel`'s subset.
+# The kernel end to end (`src/main.rs`), over the port of all of it.
 rattle_binary(
     name = "solids",
     crate_edition = "2021",
-    tags = ["manual"],
     deps = [
-        "//cad_kernel",
+        "//whole:cad_kernel",
         "@rattle//library/std",
     ],
 )

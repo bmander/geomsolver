@@ -1,0 +1,121 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Diffs
+pub mod Checked
+pub mod Fast
+pub mod Grow
+pub mod Sums
+
+from Rattle.exact.crate.needs use
+    two_sum-not_nan_add-result-goal, two_sum-not_nan_sub-av-goal, two_sum-not_nan_sub-result-2-goal,
+    two_sum-not_nan_sub-result-goal, two_sum-returns-goal, two_diff-not_nan_add-av-goal,
+    two_diff-not_nan_add-result-goal, two_diff-not_nan_sub-bv-goal,
+    two_diff-not_nan_sub-result-2-goal, two_diff-not_nan_sub-result-goal, two_diff-returns-goal,
+    fast_two_sum-not_nan_sub-result-2-goal, fast_two_sum-returns-goal,
+    two_sum_checked-two_sum-requires-goal, two_sum_checked-returns-clause-unnamed-2-goal
+from Rattle.exact.crate.proofs.Checked use fails, passes
+from Rattle.exact.crate.proofs.Diffs use diffs
+from Rattle.exact.crate.proofs.Fast use fast
+from Rattle.exact.crate.proofs.Sums use no_nan, sums
+from std.Logic use inl, inr
+from std.Path use refl
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- ---- two_sum: each goal is a step of `sums`, once the code's names are replaced by their values
+pub two_sum-not_nan_sub-av {𝓁} : two_sum-not_nan_sub-av-goal {𝓁}
+two_sum-not_nan_sub-av known =
+    let S = sums known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.bv.is, known.x.is) (no_nan _ S.again.0)
+
+pub two_sum-not_nan_sub-result {𝓁} : two_sum-not_nan_sub-result-goal {𝓁}
+two_sum-not_nan_sub-result known =
+    let S = sums known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.av.is, known.bv.is, known.x.is) (no_nan _ S.first.0)
+
+pub two_sum-not_nan_sub-result-2 {𝓁} : two_sum-not_nan_sub-result-2-goal {𝓁}
+two_sum-not_nan_sub-result-2 known =
+    let S = sums known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.bv.is, known.x.is) (no_nan _ S.second.0)
+
+pub two_sum-not_nan_add-result {𝓁} : two_sum-not_nan_add-result-goal {𝓁}
+two_sum-not_nan_add-result known =
+    let S = sums known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.av.is, known.bv.is, known.x.is) (no_nan _ S.error.0)
+
+pub two_sum-returns {𝓁} : two_sum-returns-goal {𝓁}
+two_sum-returns known =
+    let S = sums known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.av.is, known.bv.is, known.x.is) (S.sum.0, S.error.0, refl, S.exact)
+
+-- ---- two_diff, the same way
+pub two_diff-not_nan_sub-bv {𝓁} : two_diff-not_nan_sub-bv-goal {𝓁}
+two_diff-not_nan_sub-bv known =
+    let S = diffs known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw known.x.is (no_nan _ S.back.0)
+
+pub two_diff-not_nan_add-av {𝓁} : two_diff-not_nan_add-av-goal {𝓁}
+two_diff-not_nan_add-av known =
+    let S = diffs known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.bv.is, known.x.is) (no_nan _ S.again.0)
+
+pub two_diff-not_nan_sub-result {𝓁} : two_diff-not_nan_sub-result-goal {𝓁}
+two_diff-not_nan_sub-result known =
+    let S = diffs known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.av.is, known.bv.is, known.x.is) (no_nan _ S.first.0)
+
+pub two_diff-not_nan_sub-result-2 {𝓁} : two_diff-not_nan_sub-result-2-goal {𝓁}
+two_diff-not_nan_sub-result-2 known =
+    let S = diffs known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.bv.is, known.x.is) (no_nan _ S.second.0)
+
+pub two_diff-not_nan_add-result {𝓁} : two_diff-not_nan_add-result-goal {𝓁}
+two_diff-not_nan_add-result known =
+    let S = diffs known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.av.is, known.bv.is, known.x.is) (no_nan _ S.error.0)
+
+pub two_diff-returns {𝓁} : two_diff-returns-goal {𝓁}
+two_diff-returns known =
+    let S = diffs known.args.a known.args.b (known.requires.0.0, known.ranges.a.0)
+      (known.requires.1.0, known.ranges.b.0) known.requires.0.1 known.requires.1.1 in
+    rw (known.av.is, known.bv.is, known.x.is) (S.difference.0, S.error.0, refl, S.exact)
+
+-- ---- fast_two_sum
+pub fast_two_sum-not_nan_sub-result-2 {𝓁} : fast_two_sum-not_nan_sub-result-2-goal {𝓁}
+fast_two_sum-not_nan_sub-result-2 known =
+    let S = fast known.args.a known.args.b (known.requires.unnamed-1.0.0, known.ranges.a.0)
+      (known.requires.unnamed-1.1.0, known.ranges.b.0) known.requires.unnamed-1.0.1
+      known.requires.unnamed-1.1.1 known.requires.unnamed-2 in
+    rw known.x.is (no_nan _ S.error.0)
+
+pub fast_two_sum-returns {𝓁} : fast_two_sum-returns-goal {𝓁}
+fast_two_sum-returns known =
+    let S = fast known.args.a known.args.b (known.requires.unnamed-1.0.0, known.ranges.a.0)
+      (known.requires.unnamed-1.1.0, known.ranges.b.0) known.requires.unnamed-1.0.1
+      known.requires.unnamed-1.1.1 known.requires.unnamed-2 in
+    rw known.x.is (S.sum.0, S.error.0, refl, S.exact)
+
+-- ---- two_sum_checked: the tests are the requires
+pub two_sum_checked-two_sum-requires {𝓁} : two_sum_checked-two_sum-requires-goal {𝓁}
+two_sum_checked-two_sum-requires known =
+    (passes _ _ known.abs.ensures.value known.if-abs-le.is,
+      passes _ _ known.abs-then-abs-le.ensures.value known.if-abs-le-then-abs-le.is)
+
+pub two_sum_checked-returns-clause-unnamed-2 {𝓁} : two_sum_checked-returns-clause-unnamed-2-goal {𝓁}
+two_sum_checked-returns-clause-unnamed-2 known A B = elim known.after-if-abs-le.branch [
+  | inl way ↦ λ gone. cc (way.value-is, gone)
+  | inr way ↦ elim way.not-then-abs-le.branch [
+      | inl w ↦ λ _. absurd (fails _ _ known.abs.ensures.value w.if-abs-le.is A)
+      | inr w ↦ λ _. absurd (fails _ _ w.abs-then-abs-le.ensures.value w.if-abs-le-then-abs-le.is B)
+    ]
+]

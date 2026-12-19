@@ -1,0 +1,8 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Error-free transformations of `cad-kernel`'s `util::expansion`, with contracts that state what
+# they compute.
+rattle_library(
+    name = "exact",
+    visibility = ["//visibility:public"],
+)

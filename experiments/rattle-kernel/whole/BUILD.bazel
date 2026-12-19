@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The whole kernel: `src/` is `rust/cad-kernel/src` with `whole-kernel.patch` applied, which
+# `../setup.sh` writes (it is not checked in).  `large`: its theorem is checked on four threads, which
+# is what keeps the proof of 166,000 lines near the memory of a 16 GB machine.
+rattle_library(
+    name = "cad_kernel",
+    const_eval = True,
+    crate_edition = "2021",
+    large = True,
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std"],
+)

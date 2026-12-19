@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# A crate in the Rust dialect, with no contract and no proof, that calls `exact`: what the kernel's
+# own `.rs` code would do.
+rattle_library(
+    name = "caller",
+    crate_edition = "2021",
+    deps = [
+        "//exact",
+        "@rattle//library/std",
+    ],
+)

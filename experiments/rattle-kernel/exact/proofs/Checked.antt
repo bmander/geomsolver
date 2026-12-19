@@ -1,0 +1,58 @@
+-- A double is moderate exactly when its size is at most the literal `2^1000`, as `le` tests it.
+
+from Prim.Native.Nat use ℕ, ◌^◌
+from Rattle.exact.specs use Moderate, big
+from RattleFloats.Ieee use Float, binary64, fin, inf, le, nan, of_bits, with_sign
+from RattleFloats.Proofs.Compare use le_iff
+from RattleFloats.Proofs.FloatOps use abs_val
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use IsFinite, val
+from RattleIntegers.Integer use pos
+from RattleSep.Proofs.Ieee.Class use is_finite
+from RattleSep.Proofs.Ieee.Class use IsFinite as SepFinite
+from RattleSep.Proofs.Ieee.Compare use finite_abs_le
+from reals.Rational.Rat use abs, computes, nat, ◌≤◌
+from std.Bool use false, true
+from std.Path use refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- the literal, as the compiler writes it
+abbrev pub limit : Float
+limit = of_bits binary64 9110782046170513408
+
+limit_is : limit ≡ fin false 1 (pos 1000)
+limit_is = refl
+
+limit_val : val limit ≡ big
+unfolding val
+limit_val = refl
+
+limit_finite : SepFinite limit
+unfolding is_finite
+limit_finite = tt
+
+finite_of : (x : Float) → SepFinite x → IsFinite x
+unfolding is_finite
+finite_of (fin _ _ _) _ = tt
+finite_of (inf _) it = absurd it
+finite_of (nan _ _ _) it = absurd it
+
+-- a size that passes the test is moderate
+pub checked : (x : Float) → T (le (with_sign false x) limit) → Moderate x
+checked x t =
+    let finite = finite_of x (finite_abs_le x limit limit_finite t) in
+    let size = abs_val x finite in
+    let below : val (with_sign false x) ≤ val limit = (le_iff _ limit size.0 tt).0 t in
+    (finite, subst₂ ◌≤◌ size.1 limit_val below)
+
+-- and a moderate one passes
+pub admitted : (x : Float) → Moderate x → T (le (with_sign false x) limit)
+admitted x m =
+    let size = abs_val x m.0 in
+    (le_iff _ limit size.0 tt).1 (subst₂ ◌≤◌ (sym size.1) (sym limit_val) m.1)
+
+-- the test as the code's facts give it
+pub passes : (x y : Float) → y ≡ with_sign false x → le y limit ≡ true → Moderate x
+passes x y is test = checked x (subst (λ z. T (le z limit)) is (subst T (sym test) tt))
+
+pub fails : (x y : Float) → y ≡ with_sign false x → le y limit ≡ false → Moderate x → ⊥
+fails x y is test m = subst T test (subst (λ z. T (le z limit)) (sym is) (admitted x m))

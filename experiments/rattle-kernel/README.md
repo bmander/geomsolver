@@ -5,8 +5,9 @@ and proved by [Rattle](https://github.com/anthropics/rattle), a Rust-like langua
 checks contracts down to the executable's bytes.  A proof of concept: what of the kernel compiles
 as it stands, what a proof of it costs, and what the binary is worth.
 
-**Status: scaffolding.**  The compiler is being bootstrapped; nothing here has been compiled by
-Rattle yet.  This file is rewritten as the spike lands.
+**Status: in progress.**  The twelve `util` modules build and are proved as they stand; the whole
+kernel builds with the edits in [`PORT.md`](PORT.md) and both programs print what cargo's do, bit
+for bit; its proof is being measured.  This file is rewritten when the spike lands.
 
 | folder | holds |
 |---|---|

@@ -1,0 +1,117 @@
+-- Each step of the two-sum is finite, and its error is exact: `ErrorFree.two_sum_exact` for the
+-- last, and its own bounds, restated here (`added` is private there), for the steps between.
+
+from Prim.Native.Nat use ℕ, ◌^◌
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64, fin, inf, is_nan, nan
+from RattleFloats.Proofs.ErrorFree use Good, Held-two^, add_good, big, sub_good, two_sum_exact
+from RattleFloats.Proofs.Held use Held, fl_stays
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use IsFinite, fl, val
+from RattleSep.Proofs.Ieee.Class use NotNan
+from reals.Rational.Rat use abs, nat, neg, ℚ, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Order use abs-add, abs-neg
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- A finite float is no NaN.
+pub no_nan : (x : Float) → IsFinite x → NotNan x
+no_nan (fin _ _ _) _ = tt
+no_nan (inf _) it = absurd it
+no_nan (nan _ _ _) it = absurd it
+
+-- ---- bounds, as in `ErrorFree`
+sum_size : (x y : ℚ) (m n k : ℕ)
+    → abs x ≤ nat m
+    → abs y ≤ nat n
+    → nat m + nat n ≤ nat k
+    → (abs (x + y) ≤ nat k) × (abs (x - y) ≤ nat k)
+sum_size x y m n k p q r =
+    (lin (abs-add ℚ_algebra x y & p & q & r) (reify atom) unfold follows in tt,
+      lin (abs-add ℚ_algebra x (neg y) & abs-neg ℚ_algebra y & p & q & r) (reify atom)
+        unfold follows in tt)
+
+pub more : (x : ℚ) (m n : ℕ) → abs x ≤ nat m → Prim.Native.Nat.◌≤◌ m n → abs x ≤ nat n
+more x m n h l = reals.Rational.RatLaws.≤_trans _ _ _ h (reals.Rational.RatLaws.nat_mono m n l)
+
+doubles : (n : ℕ) → nat n + nat n ≤ nat (Prim.Native.Nat.◌+◌ n n)
+doubles n = reals.Solver.Linear.≤_of_≡ ℚ_algebra _ _ (sym (reals.Rational.RatLaws.nat-add n n))
+
+-- the sum or the difference of two values up to 2 ^ n is a value up to 2 ^ (n + 1)
+pub added : (x y : Float) (n : ℕ)
+    → Good x
+    → Good y
+    → abs (val x) ≤ nat n
+    → abs (val y) ≤ nat n
+    → Held binary64 (nat (Prim.Native.Nat.◌+◌ n n))
+    → Prim.Native.Nat.◌≤◌ (Prim.Native.Nat.◌+◌ n n) (2 ^ 1020)
+    → (Good (F.add binary64 x y)
+        × (val (F.add binary64 x y) ≡ fl binary64 (val x + val y))
+        × (abs (val (F.add binary64 x y)) ≤ nat (Prim.Native.Nat.◌+◌ n n)))
+      × (Good (F.sub binary64 x y)
+          × (val (F.sub binary64 x y) ≡ fl binary64 (val x - val y))
+          × (abs (val (F.sub binary64 x y)) ≤ nat (Prim.Native.Nat.◌+◌ n n)))
+added x y n X Y p q H l =
+    let (s, d) = sum_size _ _ n n _ p q (doubles n) in
+    let (a, u) = add_good x y X Y (more _ _ _ s l) in
+    let (b, v) = sub_good x y X Y (more _ _ _ d l) in
+    ((a, u, subst (λ z. abs z ≤ nat (Prim.Native.Nat.◌+◌ n n)) (sym u) (fl_stays binary64 _ _ H s)),
+      (b, v,
+      subst (λ z. abs z ≤ nat (Prim.Native.Nat.◌+◌ n n)) (sym v) (fl_stays binary64 _ _ H d)))
+
+-- ---- the kernel's two-sum: x = a + b, bv = x - a, av = x - bv, ((a - av) + (b - bv))
+mod _ (a b : Float) where
+  abbrev pub x : Float
+  x = F.add binary64 a b
+
+  abbrev pub bv : Float
+  bv = F.sub binary64 x a
+
+  abbrev pub av : Float
+  av = F.sub binary64 x bv
+
+  abbrev pub ar : Float
+  ar = F.sub binary64 a av
+
+  abbrev pub br : Float
+  br = F.sub binary64 b bv
+
+  abbrev pub e : Float
+  e = F.add binary64 ar br
+
+pub record Sums (a b : Float) : Type 0 where
+  pub sum : Good (x a b)
+  pub back : Good (bv a b)
+  pub again : Good (av a b)
+  pub first : Good (ar a b)
+  pub second : Good (br a b)
+  pub error : Good (e a b)
+  pub exact : val (x a b) + val (e a b) ≡ val a + val b
+
+pub sums : (a b : Float)
+    → Good a
+    → Good b
+    → abs (val a) ≤ big
+    → abs (val b) ≤ big
+    → Sums a b
+sums a b A B p q =
+    let X = (added a b (2 ^ 1000) A B p q (Held-two^ 1001) omega).0 in
+    let V = (added (x a b) a (2 ^ 1001) X.0 A X.2 (more _ _ _ p omega) (Held-two^ 1002) omega).1 in
+    let W =
+      (added (x a b) (bv a b) (2 ^ 1002) X.0 V.0 (more _ _ _ X.2 omega) V.2 (Held-two^ 1003)
+        omega).1 in
+    let C =
+      (added a (av a b) (2 ^ 1003) A W.0 (more _ _ _ p omega) W.2 (Held-two^ 1004) omega).1 in
+    let D =
+      (added b (bv a b) (2 ^ 1003) B V.0 (more _ _ _ q omega) (more _ _ _ V.2 omega)
+        (Held-two^ 1004) omega).1 in
+    let E = two_sum_exact a b A B p q in
+    record {
+      sum = X.0;
+      back = V.0;
+      again = W.0;
+      first = C.0;
+      second = D.0;
+      error = E.0;
+      exact = lin E.1 (reify atom) unfold follows in tt;
+    }

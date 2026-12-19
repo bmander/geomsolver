@@ -3,3 +3,4 @@
 /.rattle
 /user.bazelrc
 /reference/target
+/whole/src

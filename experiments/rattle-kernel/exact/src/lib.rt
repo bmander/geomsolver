@@ -1,0 +1,64 @@
+//! Error-free transformations, after `cad-kernel`'s `util::expansion` (Shewchuk's expansions).
+
+ghost { from RattleFloats.Ieee use Float };
+
+/// The rounded sum `x` of `a` and `b`, and its error `e`: `x + e` is `a + b` exactly.
+#[total]
+pub fn two_sum(a: f64, b: f64) -> (f64, f64)
+    requires { specs.Moderate a × specs.Moderate b }
+    ensures { specs.SumOf a b result.0 result.1 }
+{
+    let x = a + b;
+    let bv = x - a;
+    let av = x - bv;
+    (x, (a - av) + (b - bv))
+}
+
+/// The rounded difference `x` of `a` and `b`, and its error `e`: `x + e` is `a - b` exactly.
+#[total]
+pub fn two_diff(a: f64, b: f64) -> (f64, f64)
+    requires { specs.Moderate a × specs.Moderate b }
+    ensures { specs.DiffOf a b result.0 result.1 }
+{
+    let x = a - b;
+    let bv = a - x;
+    let av = x + bv;
+    (x, (a - av) + (bv - b))
+}
+
+/// `two_sum` in three operations, when `a` is at least as large as `b`.
+#[total]
+pub fn fast_two_sum(a: f64, b: f64) -> (f64, f64)
+    requires { specs.Moderate a × specs.Moderate b }
+    requires { specs.Leading a b }
+    ensures { specs.SumOf a b result.0 result.1 }
+{
+    let x = a + b;
+    (x, b - (x - a))
+}
+
+/// Shewchuk's GROW-EXPANSION for a two-component expansion `(e0, e1)` and a double `b`:
+/// `h0 + h1 + h2` is `e0 + e1 + b` exactly.
+#[total]
+pub fn grow(e0: f64, e1: f64, b: f64) -> (f64, f64, f64)
+    requires { specs.Small e0 × specs.Small e1 × specs.Small b }
+    ensures { specs.GrowOf e0 e1 b result.0 result.1 result.2 }
+{
+    let (q, h0) = two_sum(b, e0);
+    let (q, h1) = two_sum(q, e1);
+    (h0, h1, q)
+}
+
+/// `two_sum` for any two doubles: `None` unless both are finite and at most `2^1000` in size.
+/// What a caller with no proof (the Rust dialect) can call.
+#[total]
+pub fn two_sum_checked(a: f64, b: f64) -> Option<(f64, f64)>
+    ensures { (r : Float × Float) → result ≡ Some r → specs.SumOf a b r.0 r.1 }
+    ensures { specs.Moderate a → specs.Moderate b → result ≢ None }
+{
+    if a.abs() <= 1.0715086071862673e301 && b.abs() <= 1.0715086071862673e301 {
+        Some(two_sum(a, b))
+    } else {
+        None
+    }
+}
