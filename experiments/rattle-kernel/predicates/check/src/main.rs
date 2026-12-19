@@ -1,10 +1,11 @@
-//! The proved `orient2` and `orient3` against the kernel's own (`util::predicates::orient2` and
-//! `orient`, a filter and then Shewchuk's expansions), on families of points made to reach the
-//! exact path: `check [COUNT]`.  The proved ones are the oracle: where the two differ, the
-//! kernel's is wrong.
-use cad_kernel::util::predicates::{exact_calls,orient as kernel3,orient2 as kernel2};
+//! The proved `orient2`, `orient3` and `in_circle` against the kernel's own
+//! (`util::predicates::orient2`, `orient` and `in_circle`, a filter and then Shewchuk's
+//! expansions), on families of points made to reach the exact path: `check [COUNT]`.  The proved
+//! ones are the oracle: where the two differ, the kernel's is wrong.
+use cad_kernel::util::predicates::{exact_calls,in_circle as kernel_circle,orient as kernel3,
+    orient2 as kernel2};
 use cad_kernel::util::rng::Rng;
-use predicates::{orient2 as proved2,orient3 as proved3};
+use predicates::{in_circle as proved_circle,orient2 as proved2,orient3 as proved3};
 
 type Q = [f64;2];
 type P = [f64;3];
@@ -35,6 +36,9 @@ impl Tally {
     }
     fn three(&mut self,a: P,b: P,c: P,d: P) {
         self.compare(kernel3(a,b,c,d),proved3(a,b,c,d),&[&a,&b,&c,&d]);
+    }
+    fn circle(&mut self,a: Q,b: Q,c: Q,d: Q) {
+        self.compare(kernel_circle(a,b,c,d),proved_circle(a,b,c,d),&[&a,&b,&c,&d]);
     }
     fn report(&self,name: &str,exact_before: u64) {
         println!("{name}: same {} differ {} refused {} | negative {} zero {} positive {} | kernel \
@@ -185,8 +189,70 @@ fn space(count: usize,rng: &mut Rng) {
     t.report("exponents from -170 to 170, half of them nearly on a plane",before);
 }
 
-/// The exponent the wide families of `space` are centred within: they spread by twenty more, and
-/// a point of a plane gains a few, which stays inside the 190 `orient3` promises an answer to.
+/// The point of the circle about `o` of radius `r` at the angle `at`, as doubles round it, moved
+/// by a few doubles.
+fn on_circle(rng: &mut Rng,o: Q,r: f64,at: f64) -> Q {
+    [nudged(o[0]+r*at.cos(),rng.int(5)),nudged(o[1]+r*at.sin(),rng.int(5))]
+}
+
+fn circle(count: usize,rng: &mut Rng) {
+    let point = |rng: &mut Rng| [rng.uniform(-100.,100.),rng.uniform(-100.,100.)];
+    let grid = |rng: &mut Rng| [rng.int(7) as f64-3.,rng.int(7) as f64-3.];
+    let turn = |rng: &mut Rng| rng.uniform(0.,std::f64::consts::TAU);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let (a,b,c,d) = (point(rng),point(rng),point(rng),point(rng));
+        t.circle(a,b,c,d);
+    }
+    t.report("any four points of the plane",before);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let (o,r) = (point(rng),rng.uniform(1.,100.));
+        let (ta,tb,tc,td) = (turn(rng),turn(rng),turn(rng),turn(rng));
+        let (a,b,c) = (on_circle(rng,o,r,ta),on_circle(rng,o,r,tb),on_circle(rng,o,r,tc));
+        let d = on_circle(rng,o,r,td);
+        t.circle(a,b,c,d);
+    }
+    t.report("four nearly on one circle",before);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let (a,b,c,d) = (grid(rng),grid(rng),grid(rng),grid(rng));
+        let e = rng.int(41) as i64-20;
+        let unit = scaled(rng,e).abs();
+        let at = |q: Q| [q[0]*unit+0.1,q[1]*unit+0.1];
+        t.circle(at(a),at(b),at(c),at(d));
+    }
+    t.report("a smaller lattice, scaled and shifted off the origin",before);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let (a,b,c,d) = (grid(rng),grid(rng),grid(rng),grid(rng));
+        let unit = power(rng.int(2*REACH as usize+1) as i64-REACH);
+        let at = |q: Q| [(q[0]+3.)*unit,(q[1]-5.)*unit];
+        t.circle(at(a),at(b),at(c),at(d));
+    }
+    t.report("a smaller lattice, scaled by a power of two: every step exact",before);
+
+    let (mut t,before) = (Tally::default(),exact_calls());
+    for _ in 0..count {
+        let e = rng.int(2*REACH as usize+1) as i64-REACH;
+        let one = |rng: &mut Rng| { let by = rng.int(41) as i64-20; scaled(rng,e+by) };
+        let wide = |rng: &mut Rng| [one(rng),one(rng)];
+        let (o,r) = (wide(rng),one(rng).abs());
+        let (ta,tb,tc,td) = (turn(rng),turn(rng),turn(rng),turn(rng));
+        let (a,b,c) = (on_circle(rng,o,r,ta),on_circle(rng,o,r,tb),on_circle(rng,o,r,tc));
+        let d = if rng.int(2) == 0 { wide(rng) } else { on_circle(rng,o,r,td) };
+        t.circle(a,b,c,d);
+    }
+    t.report("exponents from -170 to 170, half of them nearly on a circle",before);
+}
+
+/// The exponent the wide families of `space` and `circle` are centred within: they spread by
+/// twenty more, and a point of a plane or a circle gains a few, which stays inside the 190
+/// `orient3` and `in_circle` promise an answer to.
 const REACH: i64 = 150;
 
 fn main() {
@@ -194,4 +260,5 @@ fn main() {
     let mut rng = Rng::new(20261219);
     plane(count,&mut rng);
     space(count,&mut rng);
+    circle(count,&mut rng);
 }

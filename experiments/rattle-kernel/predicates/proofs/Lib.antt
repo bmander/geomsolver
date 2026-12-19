@@ -5,6 +5,7 @@ pub mod Range
 pub mod Grow
 pub mod Range3
 pub mod Terms3
+pub mod Circle
 
 from Rattle.predicates.crate.needs use
     expand-returns-goal, orient2_terms-returns-goal,
@@ -41,6 +42,27 @@ from std.Path use ap, sym, ◌≡◌
 from Rattle.predicates.crate.proofs.Terms use assembled, expanded, some_inj
 from Rattle.predicates.specs use Expanded, Orient2Terms
 from std.Path use subst
+
+from Rattle.predicates.crate.needs use
+    diffs2-returns-in_err-x-clause-complete-goal, diffs2-returns-in_err-y-clause-complete-goal,
+    diffs2-returns-clause-sound-goal, diffs2-returns-clause-fine-goal,
+    pair_onto-returns-else-two_product_checked-clause-complete-goal,
+    pair_onto-returns-else-two_product_checked-2-clause-complete-goal,
+    pair_onto-returns-else-two_product_checked-3-clause-complete-goal,
+    pair_onto-returns-else-two_product_checked-4-clause-complete-goal,
+    pair_onto-returns-clause-sound-goal, pair_onto-returns-clause-fine-goal,
+    scale_by-returns-else-two_product_checked-clause-complete-goal,
+    scale_by-loop-y-preserved-goal, scale_by-returns-clause-sound-goal,
+    product_onto-loop-x-preserved-goal, product_onto-returns-clause-sound-goal,
+    group-returns-clause-sound-goal,
+    in_circle_terms-returns-then-not-group-clause-complete-goal,
+    in_circle_terms-returns-then-not-group-2-clause-complete-goal,
+    in_circle_terms-returns-then-not-group-3-clause-complete-goal,
+    in_circle_terms-returns-clause-sound-goal
+from Rattle.predicates.crate.proofs.Range3 use pieces
+from Rattle.predicates.crate.proofs.Circle use
+    assembled_circle, differences2, grouped, piece_pushed
+from Rattle.predicates.specs use Diffs2, Parts4, circle, product_value, scaled_by
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
@@ -313,3 +335,225 @@ orient3_terms-returns-then-not-triple-6-clause-complete known A B C D _ =
     let W = known.diffs-w.ensures.fine _ known.in_ok-w.is A D in
     cc (known.if-not-triple-6.is,
       known.triple-6.ensures.complete (negated_part _ U.4) (negated_part _ U.5) V.2 V.3 W.0 W.1)
+
+-- ---- diffs2: two differences, read against the coordinates
+pub diffs2-returns-clause-sound {𝓁} : diffs2-returns-clause-sound-goal {𝓁}
+diffs2-returns-clause-sound known r found =
+    subst (Diffs2 known.args.p known.args.q) (some_inj _ _ found)
+      (differences2 known.args.p known.args.q _ _ _ _ known.in_ok-x.field-0
+        known.in_ok-y.field-0 known.element-p.is known.element-p-2.is known.element-q.is
+        known.element-q-2.is (known.two_diff_checked-x.ensures.value _ known.in_ok-x.is)
+        (known.two_diff_checked-y.ensures.value _ known.in_ok-y.is))
+
+pub diffs2-returns-clause-fine {𝓁} : diffs2-returns-clause-fine-goal {𝓁}
+diffs2-returns-clause-fine known r found P Q =
+    let X =
+      parts3 _ _ _ _ known.ranges-p.value.0 known.ranges-q.value.0
+        (coord3_of known.args.p 0 _ P known.element-p.is)
+        (coord3_of known.args.q 0 _ Q known.element-q.is)
+        (known.two_diff_checked-x.ensures.value _ known.in_ok-x.is) in
+    let Y =
+      parts3 _ _ _ _ known.ranges-p-2.value.0 known.ranges-q-2.value.0
+        (coord3_of known.args.p 1 _ P known.element-p-2.is)
+        (coord3_of known.args.q 1 _ Q known.element-q-2.is)
+        (known.two_diff_checked-y.ensures.value _ known.in_ok-y.is) in
+    subst Parts4 (some_inj _ _ found) (X.0, X.1, Y.0, Y.1)
+
+pub diffs2-returns-in_err-x-clause-complete {𝓁}
+    : diffs2-returns-in_err-x-clause-complete-goal {𝓁}
+diffs2-returns-in_err-x-clause-complete known P Q _ =
+    known.two_diff_checked-x.ensures.unnamed-2
+      (moderate3 _ (coord3_of known.args.q 0 _ Q known.element-q.is))
+      (moderate3 _ (coord3_of known.args.p 0 _ P known.element-p.is)) known.in_err-x.is
+
+pub diffs2-returns-in_err-y-clause-complete {𝓁}
+    : diffs2-returns-in_err-y-clause-complete-goal {𝓁}
+diffs2-returns-in_err-y-clause-complete known P Q _ =
+    known.two_diff_checked-y.ensures.unnamed-2
+      (moderate3 _ (coord3_of known.args.q 1 _ Q known.element-q-2.is))
+      (moderate3 _ (coord3_of known.args.p 1 _ P known.element-p-2.is)) known.in_err-y.is
+
+-- ---- pair_onto: the four products, pushed in order
+pub pair_onto-returns-clause-sound {𝓁} : pair_onto-returns-clause-sound-goal {𝓁}
+pair_onto-returns-clause-sound known _ =
+    let A = known.two_product_checked-p0.ensures.value _ known.in-Some.is in
+    let B =
+      known.two_product_checked-p2.ensures.value _ known.in-Some-two_product_checked.is in
+    let C =
+      known.two_product_checked-p4.ensures.value _ known.in-Some-two_product_checked-2.is in
+    let D =
+      known.two_product_checked-p6.ensures.value _ known.in-Some-two_product_checked-3.is in
+    let s1 = pushed _ _ _ known.push.ensures.value in
+    let s2 = pushed _ _ _ known.push-2.ensures.value in
+    let s3 = pushed _ _ _ known.push-3.ensures.value in
+    let s4 = pushed _ _ _ known.push-4.ensures.value in
+    let s5 = pushed _ _ _ known.push-5.ensures.value in
+    let s6 = pushed _ _ _ known.push-6.ensures.value in
+    let s7 = pushed _ _ _ known.push-7.ensures.value in
+    let s8 = pushed _ _ _ known.push-8.ensures.value in
+    (λ F. s8.1 (s7.1 (s6.1 (s5.1 (s4.1 (s3.1 (s2.1 (s1.1 F A.0) A.1) B.0) B.1) C.0) C.1) D.0)
+        D.1,
+      lin (s1.0 & s2.0 & s3.0 & s4.0 & s5.0 & s6.0 & s7.0 & s8.0 & A.3 & B.3 & C.3 & D.3)
+        (reify atom) unfold follows in tt)
+
+pub pair_onto-returns-clause-fine {𝓁} : pair_onto-returns-clause-fine-goal {𝓁}
+pair_onto-returns-clause-fine known _ X XE Y YE O =
+    let A =
+      pieces _ _ _ _ X Y (known.two_product_checked-p0.ensures.value _ known.in-Some.is) in
+    let B =
+      pieces _ _ _ _ X YE
+        (known.two_product_checked-p2.ensures.value _ known.in-Some-two_product_checked.is) in
+    let C =
+      pieces _ _ _ _ XE Y
+        (known.two_product_checked-p4.ensures.value _ known.in-Some-two_product_checked-2.is) in
+    let D =
+      pieces _ _ _ _ XE YE
+        (known.two_product_checked-p6.ensures.value _ known.in-Some-two_product_checked-3.is) in
+    let P1 = piece_pushed _ _ _ known.push.ensures.value O A.0 in
+    let P2 = piece_pushed _ _ _ known.push-2.ensures.value P1 A.1 in
+    let P3 = piece_pushed _ _ _ known.push-3.ensures.value P2 B.0 in
+    let P4 = piece_pushed _ _ _ known.push-4.ensures.value P3 B.1 in
+    let P5 = piece_pushed _ _ _ known.push-5.ensures.value P4 C.0 in
+    let P6 = piece_pushed _ _ _ known.push-6.ensures.value P5 C.1 in
+    let P7 = piece_pushed _ _ _ known.push-7.ensures.value P6 D.0 in
+    piece_pushed _ _ _ known.push-8.ensures.value P7 D.1
+
+pub pair_onto-returns-else-two_product_checked-clause-complete {𝓁}
+    : pair_onto-returns-else-two_product_checked-clause-complete-goal {𝓁}
+pair_onto-returns-else-two_product_checked-clause-complete known X XE Y YE =
+    absurd (known.two_product_checked-p0.ensures.unnamed-2 (part_factor _ X) (part_factor _ Y)
+      known.in-None.is)
+
+pub pair_onto-returns-else-two_product_checked-2-clause-complete {𝓁}
+    : pair_onto-returns-else-two_product_checked-2-clause-complete-goal {𝓁}
+pair_onto-returns-else-two_product_checked-2-clause-complete known X XE Y YE =
+    absurd (known.two_product_checked-p2.ensures.unnamed-2 (part_factor _ X) (part_factor _ YE)
+      known.in-None-two_product_checked.is)
+
+pub pair_onto-returns-else-two_product_checked-3-clause-complete {𝓁}
+    : pair_onto-returns-else-two_product_checked-3-clause-complete-goal {𝓁}
+pair_onto-returns-else-two_product_checked-3-clause-complete known X XE Y YE =
+    absurd (known.two_product_checked-p4.ensures.unnamed-2 (part_factor _ XE) (part_factor _ Y)
+      known.in-None-two_product_checked-2.is)
+
+pub pair_onto-returns-else-two_product_checked-4-clause-complete {𝓁}
+    : pair_onto-returns-else-two_product_checked-4-clause-complete-goal {𝓁}
+pair_onto-returns-else-two_product_checked-4-clause-complete known X XE Y YE =
+    absurd (known.two_product_checked-p6.ensures.unnamed-2 (part_factor _ XE) (part_factor _ YE)
+      known.in-None-two_product_checked-3.is)
+
+-- ---- scale_by: two pushes a term, whose sum is x times the term
+pub scale_by-loop-y-preserved {𝓁} : scale_by-loop-y-preserved-goal {𝓁}
+scale_by-loop-y-preserved known =
+    let I = known.loop-y.invariant in
+    let step =
+      first_of _ _ _ known.in-Some.field-0 known.next.ensures.value known.in-Some.is in
+    let P = known.two_product_checked-p.ensures.value _ known.in-Some-two_product_checked.is in
+    let s1 = pushed _ _ _ known.push.ensures.value in
+    let s2 = pushed _ _ _ known.push-2.ensures.value in
+    let whole = subst (λ l. total known.loop-y.out + scaled_by known.args.x l
+        ≡ total known.args.out.old + scaled_by known.args.x known.args.ys.now)
+      step I.1 in
+    (λ F. s2.1 (s1.1 (I.0 F) P.0) P.1,
+      lin (whole & s1.0 & s2.0 & P.3) (reify atom) unfold follows in tt,
+      λ A. (subst AllPieces step (I.2 A)).1)
+
+pub scale_by-returns-clause-sound {𝓁} : scale_by-returns-clause-sound-goal {𝓁}
+scale_by-returns-clause-sound known _ =
+    let I = known.loop-y.invariant in
+    let empty = none_of _ _ _ known.next.ensures.value known.in-None-next.is in
+    let whole = subst (λ l. total known.loop-y.out + scaled_by known.args.x l
+        ≡ total known.args.out.old + scaled_by known.args.x known.args.ys.now)
+      empty I.1 in
+    (λ F. subst AllFinite (sym known.end-out) (I.0 F),
+      lin (whole & ap total known.end-out) (reify atom) unfold follows in tt)
+
+-- x and the term are pieces, so the product is exact
+pub scale_by-returns-else-two_product_checked-clause-complete {𝓁}
+    : scale_by-returns-else-two_product_checked-clause-complete-goal {𝓁}
+scale_by-returns-else-two_product_checked-clause-complete known X A =
+    let step =
+      first_of _ _ _ known.in-Some.field-0 known.next.ensures.value known.in-Some.is in
+    let T = (subst AllPieces step (known.loop-y.invariant.2 A)).0 in
+    absurd (known.two_product_checked-p.ensures.unnamed-2 (piece_factor _ X) (piece_factor _ T)
+      known.in-None.is)
+
+-- ---- product_onto: each of xs times the whole of ys
+pub product_onto-loop-x-preserved {𝓁} : product_onto-loop-x-preserved-goal {𝓁}
+product_onto-loop-x-preserved known =
+    let I = known.loop-x.invariant in
+    let step =
+      first_of _ _ _ known.in-Some.field-0 known.next.ensures.value known.in-Some.is in
+    let G = known.scale_by.ensures.sound known.if-not-scale_by.is in
+    let whole = subst (λ l. total known.loop-x.out + product_value l known.args.ys.now
+        ≡ total known.args.out.old + product_value known.args.xs.now known.args.ys.now)
+      step I.1 in
+    (λ F. G.0 (I.0 F),
+      lin (whole & G.1) (reify atom) unfold follows in tt,
+      λ A. (subst AllPieces step (I.2 A)).1)
+
+pub product_onto-returns-clause-sound {𝓁} : product_onto-returns-clause-sound-goal {𝓁}
+product_onto-returns-clause-sound known _ =
+    let I = known.loop-x.invariant in
+    let empty = none_of _ _ _ known.next.ensures.value known.in-None.is in
+    let whole = subst (λ l. total known.loop-x.out + product_value l known.args.ys.now
+        ≡ total known.args.out.old + product_value known.args.xs.now known.args.ys.now)
+      empty I.1 in
+    (λ F. subst AllFinite (sym known.end-out) (I.0 F),
+      lin (whole & ap total known.end-out) (reify atom) unfold follows in tt)
+
+-- ---- group: the two lists of sixteen, and their product
+pub group-returns-clause-sound {𝓁} : group-returns-clause-sound-goal {𝓁}
+group-returns-clause-sound known r =
+    grouped _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ known.new-lift.ensures.value
+      (known.pair_onto.ensures.sound known.if-not-pair_onto.is)
+      (known.pair_onto-2.ensures.sound known.if-not-pair_onto-2.is)
+      known.new-cross.ensures.value
+      (known.pair_onto-3.ensures.sound known.if-not-pair_onto-3.is)
+      (known.pair_onto-4.ensures.sound known.if-not-pair_onto-4.is)
+      known.deref.ensures.value known.deref-2.ensures.value (known.product_onto.ensures.sound r)
+
+-- ---- in_circle_terms: three groups, from nothing
+pub in_circle_terms-returns-clause-sound {𝓁} : in_circle_terms-returns-clause-sound-goal {𝓁}
+in_circle_terms-returns-clause-sound known t found =
+    subst
+      (λ l. AllFinite l × (total l ≡ circle known.args.a known.args.b known.args.c known.args.d))
+      (some_inj _ _ found)
+      (assembled_circle known.args.a known.args.b known.args.c known.args.d _ _ _ _ _ _ _
+        (known.diffs2-u.ensures.sound _ known.in_ok-u.is)
+        (known.diffs2-v.ensures.sound _ known.in_ok-v.is)
+        (known.diffs2-w.ensures.sound _ known.in_ok-w.is) known.new-out.ensures.value
+        (known.group.ensures.sound known.if-not-group.is)
+        (known.group-2.ensures.sound known.if-not-group-2.is)
+        (known.group-3.ensures.sound known.if-not-group-3.is))
+
+-- each group's second cross term has its first factor negated: a part negated is one
+pub in_circle_terms-returns-then-not-group-clause-complete {𝓁}
+    : in_circle_terms-returns-then-not-group-clause-complete-goal {𝓁}
+in_circle_terms-returns-then-not-group-clause-complete known A B C D _ =
+    let U = known.diffs2-u.ensures.fine _ known.in_ok-u.is D A in
+    let V = known.diffs2-v.ensures.fine _ known.in_ok-v.is D B in
+    let W = known.diffs2-w.ensures.fine _ known.in_ok-w.is D C in
+    cc (known.if-not-group.is,
+      known.group.ensures.complete U.0 U.1 U.2 U.3 V.0 V.1 W.2 W.3 (negated_part _ W.0)
+        (negated_part _ W.1) V.2 V.3)
+
+pub in_circle_terms-returns-then-not-group-2-clause-complete {𝓁}
+    : in_circle_terms-returns-then-not-group-2-clause-complete-goal {𝓁}
+in_circle_terms-returns-then-not-group-2-clause-complete known A B C D _ =
+    let U = known.diffs2-u.ensures.fine _ known.in_ok-u.is D A in
+    let V = known.diffs2-v.ensures.fine _ known.in_ok-v.is D B in
+    let W = known.diffs2-w.ensures.fine _ known.in_ok-w.is D C in
+    cc (known.if-not-group-2.is,
+      known.group-2.ensures.complete V.0 V.1 V.2 V.3 W.0 W.1 U.2 U.3 (negated_part _ U.0)
+        (negated_part _ U.1) W.2 W.3)
+
+pub in_circle_terms-returns-then-not-group-3-clause-complete {𝓁}
+    : in_circle_terms-returns-then-not-group-3-clause-complete-goal {𝓁}
+in_circle_terms-returns-then-not-group-3-clause-complete known A B C D _ =
+    let U = known.diffs2-u.ensures.fine _ known.in_ok-u.is D A in
+    let V = known.diffs2-v.ensures.fine _ known.in_ok-v.is D B in
+    let W = known.diffs2-w.ensures.fine _ known.in_ok-w.is D C in
+    cc (known.if-not-group-3.is,
+      known.group-3.ensures.complete W.0 W.1 W.2 W.3 U.0 U.1 V.2 V.3 (negated_part _ V.0)
+        (negated_part _ V.1) U.2 U.3)

@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.predicates.crate.given use scale_onto-given
-from Rattle.predicates.specs use AllFinite, AllPieces, scaled, total
+from Rattle.predicates.crate.given use product_onto-given, scale_by-given, scale_onto-given
+from Rattle.predicates.specs use AllFinite, AllPieces, product_value, scaled, scaled_by, total
 from reals.Rational.Rat use ◌+◌
 from std.Path use ◌≡◌
 
@@ -14,4 +14,24 @@ scale_onto = record {
     × (total now.out.old + scaled now.t-iterator now.args.z now.args.ze
       ≡ total now.args.out.old + scaled now.args.terms.now now.args.z now.args.ze)
     × (AllPieces now.args.terms.now → AllPieces now.t-iterator);
+}
+
+-- the same for one multiplier
+abbrev pub scale_by {𝓁} : scale_by-given {𝓁, _}
+scale_by = record {
+  loop-y = λ now.
+    (AllFinite now.args.out.old → AllFinite now.out.old)
+    × (total now.out.old + scaled_by now.args.x now.y-iterator
+      ≡ total now.args.out.old + scaled_by now.args.x now.args.ys.now)
+    × (AllPieces now.args.ys.now → AllPieces now.y-iterator);
+}
+
+-- and for a list of multipliers, each taken with the whole of ys
+abbrev pub product_onto {𝓁} : product_onto-given {𝓁, _}
+product_onto = record {
+  loop-x = λ now.
+    (AllFinite now.args.out.old → AllFinite now.out.old)
+    × (total now.out.old + product_value now.x-iterator now.args.ys.now
+      ≡ total now.args.out.old + product_value now.args.xs.now now.args.ys.now)
+    × (AllPieces now.args.xs.now → AllPieces now.x-iterator);
 }

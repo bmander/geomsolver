@@ -121,3 +121,48 @@ Parts6 r = Part r.0 × Part r.1 × Part r.2 × Part r.3 × Part r.4 × Part r.5
 -- new is old with doubles added whose sum is q: finite if old is
 abbrev pub Grew : List Float → List Float → ℚ → Type 0
 Grew old new q = (AllFinite old → AllFinite new) × (total new ≡ total old + q)
+
+-- ---- the circle
+
+-- the coordinate i of p − d, and the square of the distance from d to p
+abbrev pub off : List Float → List Float → ℕ → ℚ
+off p d i = coord p i - coord d i
+
+abbrev pub lift : List Float → List Float → ℚ
+lift p d = off p d 0 * off p d 0 + off p d 1 * off p d 1
+
+-- the kernel's `in_circle`, exactly: la (bx cy − cx by) + lb (cx ay − ax cy) + lc (ax by − bx ay)
+-- with each difference taken from d
+abbrev pub circle : List Float → List Float → List Float → List Float → ℚ
+circle a b c d =
+    lift a d * (off b d 0 * off c d 1 - off c d 0 * off b d 1)
+    + lift b d * (off c d 0 * off a d 1 - off a d 0 * off c d 1)
+    + lift c d * (off a d 0 * off b d 1 - off b d 0 * off a d 1)
+
+-- every coordinate of a point in the plane is in the range of `Coord3`
+abbrev pub Coords2 : List Float → Type 0
+Coords2 p = Coords3 p
+
+-- the four doubles are finite, and two by two their sums are the coordinates of q − p
+abbrev pub Diffs2 : List Float → List Float → Float × Float × Float × Float → Type 0
+Diffs2 p q r =
+    IsFinite r.0 × IsFinite r.1 × IsFinite r.2 × IsFinite r.3
+    × (sum2 r.0 r.1 ≡ coord q 0 - coord p 0)
+    × (sum2 r.2 r.3 ≡ coord q 1 - coord p 1)
+
+abbrev pub Parts4 : Float × Float × Float × Float → Type 0
+Parts4 r = Part r.0 × Part r.1 × Part r.2 × Part r.3
+
+-- x times a sum of doubles, and a sum of doubles times another
+abbrev pub scaled_by : Float → List Float → ℚ
+scaled_by x ys = val x * total ys
+
+abbrev pub product_value : List Float → List Float → ℚ
+product_value xs ys = total xs * total ys
+
+-- ((x + xe)² + (y + ye)²) ((u + ue)(v + ve) + (w + we)(z + ze))
+abbrev pub group_value : Float → Float → Float → Float → Float → Float → Float → Float
+    → Float → Float → Float → Float → ℚ
+group_value x xe y ye u ue v ve w we z ze =
+    (sum2 x xe * sum2 x xe + sum2 y ye * sum2 y ye)
+      * (sum2 u ue * sum2 v ve + sum2 w we * sum2 z ze)

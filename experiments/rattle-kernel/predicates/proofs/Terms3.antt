@@ -79,7 +79,7 @@ rows b0 b1 b2 c0 c1 c2 d0 d1 d2 B0 B1 B2 C0 C1 C2 D0 D1 D2 e0 e1 e2 f0 f1 f2 g0 
     rw (e0, e1, e2, f0, f1, f2, g0, g1, g2) (ring (reify atom) unfold alike in tt)
 
 -- a pair negated sums to the negated sum
-turned : (x e : Float) → IsFinite x → IsFinite e → sum2 (F.neg x) (F.neg e) ≡ neg (sum2 x e)
+pub turned : (x e : Float) → IsFinite x → IsFinite e → sum2 (F.neg x) (F.neg e) ≡ neg (sum2 x e)
 turned x e X E =
     lin ((neg_val x X).1 & (neg_val e E).1) (reify atom) unfold follows in tt
 

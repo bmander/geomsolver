@@ -8,8 +8,8 @@ whether the result computes what the Rust build computes.
 Rattle reads `.rs` files as a dialect of Rust and proves them memory-safe with no contract and no
 hand-written proof.  That is what the spike asks of the kernel.  Three small crates go further,
 in plain Rattle with contracts that say what the functions compute: `exact/`, `signs/` and
-`predicates/`, which together are the kernel's `orient2` and its `orient` in space, each proved to
-return the sign of the real determinant.
+`predicates/`, which together are the kernel's `orient2`, its `orient` in space and its
+`in_circle`, each proved to return the sign of the real determinant.
 
 ## What was found
 
@@ -22,7 +22,7 @@ return the sign of the real determinant.
 | The whole kernel's proof, as one crate | **Not obtained.**  On a 16 GB machine the theorem step is killed for memory, at about 12.5 GiB resident, on twelve threads, four and one.  Rattle's reference also says a crate of 3,000 generated functions takes over half the checker's step limit, and the kernel has some 6,900 functions, its closures not counted: a proved kernel is several crates. |
 | The whole kernel's proof, a module at a time | The same step in its trial mode, narrowed to one module: with **9 more edit sites** every function's generated proof checks except **four closures** in three modules.  A trial writes no theorem, so this measures how far the prover gets, and proves nothing. |
 | Pieces verified for what they compute | `exact/`: the kernel's `two_sum`, `two_diff`, `fast_two_sum`, a `grow` and an exact product, each proved exact — `x + e` is `a + b` (or `a · b`) in the reals. |
-| The exact predicates | `predicates::orient2` and `predicates::orient3`: each **proved to return the sign of the real determinant**, `(b − a) × (c − a)` and `det[b − a; c − a; d − a]`, or `None` outside a stated range; never a wrong sign.  Against the kernel's own `orient2` and `orient` on 5,000,000 triples and 5,000,000 quadruples, 2,669,292 of which sent the kernel to its exact path: no difference, none refused. |
+| The exact predicates | `predicates::orient2`, `predicates::orient3` and `predicates::in_circle`: each **proved to return the sign of the real determinant** — `(b − a) × (c − a)`, `det[b − a; c − a; d − a]` and the in-circle determinant — or `None` outside a stated range; never a wrong sign.  Against the kernel's own `orient2`, `orient` and `in_circle` on 5,000,000 cases each, 4,008,967 of which sent the kernel to its exact path: no difference, none refused. |
 | Speed of the program | Rattle `-O3` and `cargo --release` run the nineteen solids in the same time (0.36 s; ten rounds 3.55 s and 3.57 s). |
 | Speed of the build | Rattle compiles the kernel and its own standard library from source in 2.4 s (dev) and 37 s (`-O3`); cargo takes 1 m 29 s and 2 m 58 s.  A proof costs more: see below. |
 
@@ -104,18 +104,43 @@ error are whole numbers of steps of 2^-484: just enough.  2^-191 would not be, a
 stated range to 2^200 fails the proof at that step.  `Coords3` is that range; outside it an answer
 may still come, and is still right.
 
+### The circle
+
+`predicates::in_circle(a, b, c, d) -> Option<i8>` is the kernel's `util::predicates::in_circle`:
+positive when `d` is strictly inside the circle through the counter-clockwise `a`, `b`, `c`, zero
+on it, negative outside.
+
+```
+ensures sound { (s : ℤ) → result ≡ Some s → specs.SignOf (specs.circle a b c d) s }
+ensures complete {
+    specs.Coords2 a → specs.Coords2 b → specs.Coords2 c → specs.Coords2 d → result ≢ None
+}
+```
+
+`circle a b c d` is the kernel's line over the rationals, `la (bx cy − cx by) + lb (cx ay − ax cy)
++ lc (ax by − bx ay)` with every difference taken from `d` and `la = ax² + ay²`.  It has degree
+four, and the order of multiplying sets the range.  Three differences and then the fourth would
+put a factor on a grid of 2^-726, below what the exact product takes, and hold coordinates to
+about 2^±109.  Two and two keeps both factors of the last product on the grid of 2^-484: `la` is
+sixteen doubles (two squares, eight each), `bx cy − cx by` sixteen more, and every double of one
+times every double of the other is 256 products of two doubles each.  Three such groups are 1,536
+doubles whose sum is the determinant, and the range is `orient3`'s: coordinates zero or between
+2^-190 and 2^190 in size (`Coords2`).
+
 | crate | code | specification | proof |
 |---|---|---|---|
 | `exact/` | 107 lines | 58 | 861 |
 | `signs/` | 73 | 22 | 467 |
-| `predicates/` | 207 | 123 | 801 |
+| `predicates/` | 386 | 168 | 1,177 |
 
 No axiom, nothing `proved = False`, nothing left open.  Each of these, tried one at a time, makes
 the proved build fail: the operands of `orient2` swapped, the last signs of `sign_of_sum`
 exchanged, a term added without its hidden digit, a negation dropped, a wrong factor paired, the
 error of a product computed with the wrong sign; and in space a triple given the wrong row, a
 triple's negation dropped, a term multiplied twice by the third factor's value and never by its
-error, a difference taken the other way round.
+error, a difference taken the other way round; and for the circle a group given the wrong
+factor, a group's negation dropped, the squares multiplied by themselves, a double squared where
+two were to be multiplied, a difference taken from the wrong point.
 
 `predicates/check` runs the proved predicates beside the kernel's from the Rust dialect, the
 kernel's being the twelve modules of `cad_kernel/`.  On a million triples of each of five families
@@ -125,11 +150,15 @@ from −340 to 340) the two agree on every one, 42,265 of them exactly on a line
 its filter 1,130,530 times, so its expansions were held to the proved answer that often.  In space
 the same five (a fourth point nearly on the plane of three; exponents from −170 to 170): a million
 quadruples of each, every one agreed, 46,628 exactly coplanar, and the kernel left its filter
-1,538,762 times.
+1,538,762 times.  For the circle the same five again (four points nearly on one circle; a
+smaller lattice, where four points on a circle are common): a million quadruples of each, every
+one agreed, 275,939 of them with a determinant of exactly zero, and the kernel left its filter
+1,339,675 times.
 
-What it costs: about 8 µs a call in the plane and 9 µs in space at `-O3` (five million of each in
-42 s and 46 s, the kernel's call included), since every call fills and walks the two rows of
-buckets, where the kernel's filter decides most calls in a few operations.  It is a last resort
+What it costs at `-O3`: about 8 µs a call for `orient2`, 9 µs for `orient3` and 18 µs for
+`in_circle` (five million of each in 42 s, 46 s and 92 s, the kernel's call included), since
+every call fills and walks the two rows of buckets, where the kernel's filter decides most calls
+in a few operations.  It is a last resort
 and an oracle, not a replacement: the use is the kernel's filter in front and this behind it, or
 this beside the kernel's in its tests.
 
@@ -192,7 +221,7 @@ order, threads started for each map where the kernel keeps them.
 | `solids/` | nineteen solids through the whole kernel, printing what each measures |
 | `exact/` | error-free transformations in plain Rattle, with contracts and proofs; `caller/` calls them from the dialect |
 | `signs/` | the exact sign of a sum of doubles, proved; `caller/` likewise |
-| `predicates/` | `orient2` and `orient3`, each proved to be the sign of the real determinant; `check/` holds the kernel's to them |
+| `predicates/` | `orient2`, `orient3` and `in_circle`, each proved to be the sign of the real determinant; `check/` holds the kernel's to them |
 | `reference/`, `expected/` | the cargo build of both programs, and what it printed |
 
 ## Reproducing
@@ -230,12 +259,12 @@ Made against Rattle at `3237c1496` (2026-12-17) and rustc 1.97.0.
   into crates the prover can hold (`util`, `geom` and `topo`, the Booleans, `swept`) is the next
   step, and the sweep says which functions would stop it.
 - The four closures above are named, not fixed.
-- The proved `orient2` and `orient3` are not wired into the kernel, and the kernel's other two
-  predicates (`in_circle`, `power`) are not proved.  The same two halves serve them: only the
-  count of terms grows, and with four factors a product the range narrows again.
-- `orient3`'s range could be wider.  It is set by the floor the exact product asks of a factor,
-  2^-484, which is safe and not tight; a product proved for smaller factors, or one that scales
-  its factors first, would widen it.
+- The proved predicates are not wired into the kernel, and the kernel's fourth, `power` (the
+  weighted in-sphere test, of degree five in space), is not proved.  The same two halves serve
+  it: only the count of terms grows, and with five factors a product the range narrows again.
+- The range of `orient3` and `in_circle` could be wider.  It is set by the floor the exact
+  product asks of a factor, 2^-484, which is safe and not tight; a product proved for smaller
+  factors, or one that scales its factors first, would widen it.
 - The kernel's own filter is not proved.  Its claim is a bound on rounding error, which needs
   lemmas on relative error that the float library does not state.
 - A file with contracts is not Rust, so cargo cannot build these crates.  Whether Rattle can write

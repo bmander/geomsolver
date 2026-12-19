@@ -1,5 +1,6 @@
-//! The orientation of three points in the plane and of four in space, exact, after
-//! `cad-kernel`'s `util::predicates::orient2` and `orient`.
+//! The orientation of three points in the plane and of four in space, and a point against the
+//! circle of three, exact, after `cad-kernel`'s `util::predicates::orient2`, `orient` and
+//! `in_circle`.
 
 ghost { from RattleFloats.Ieee use Float };
 
@@ -206,9 +207,188 @@ pub fn orient3(a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]) -> Option<i8>
     signs::sign_of_sum(&terms)
 }
 
+// ---- the circle
+
+/// The coordinates of `q − p` in the plane, each as a difference and its error: `None` unless each
+/// is exact.
+#[total]
+fn diffs2(p: [f64; 2], q: [f64; 2]) -> Option<(f64, f64, f64, f64)>
+    ensures sound { (r : Float × Float × Float × Float) → result ≡ Some r → specs.Diffs2 p q r }
+    ensures fine {
+        (r : Float × Float × Float × Float)
+            → result ≡ Some r
+            → specs.Coords2 p
+            → specs.Coords2 q
+            → specs.Parts4 r
+    }
+    ensures complete { specs.Coords2 p → specs.Coords2 q → result ≢ None }
+{
+    let (px, py) = (p[0], p[1]);
+    let (qx, qy) = (q[0], q[1]);
+    let (x, xe) = exact::two_diff_checked(qx, px)?;
+    let (y, ye) = exact::two_diff_checked(qy, py)?;
+    Some((x, xe, y, ye))
+}
+
+/// Pushes onto `out` the eight doubles of `(x + xe)(y + ye)`: `false`, with `out` part done,
+/// unless each product is exact.
+#[total]
+fn pair_onto(out: &mut Vec<f64>, x: f64, xe: f64, y: f64, ye: f64) -> bool
+    ensures sound { result ≡ true → specs.Grew out.old out.new (specs.pair_value x xe y ye) }
+    ensures fine {
+        result ≡ true
+            → specs.Part x
+            → specs.Part xe
+            → specs.Part y
+            → specs.Part ye
+            → specs.AllPieces out.old
+            → specs.AllPieces out.new
+    }
+    ensures complete {
+        specs.Part x → specs.Part xe → specs.Part y → specs.Part ye → result ≡ true
+    }
+{
+    let Some((p0, p1)) = exact::two_product_checked(x, y) else {
+        return false;
+    };
+    let Some((p2, p3)) = exact::two_product_checked(x, ye) else {
+        return false;
+    };
+    let Some((p4, p5)) = exact::two_product_checked(xe, y) else {
+        return false;
+    };
+    let Some((p6, p7)) = exact::two_product_checked(xe, ye) else {
+        return false;
+    };
+    out.push(p0);
+    out.push(p1);
+    out.push(p2);
+    out.push(p3);
+    out.push(p4);
+    out.push(p5);
+    out.push(p6);
+    out.push(p7);
+    true
+}
+
+/// Pushes onto `out` the product of `x` with each of `ys`, as the rounded product and its error:
+/// `false`, with `out` part done, unless each product is exact.
+#[total]
+fn scale_by(out: &mut Vec<f64>, ys: &[f64], x: f64) -> bool
+    ensures sound { result ≡ true → specs.Grew out.old out.new (specs.scaled_by x ys.now) }
+    ensures complete { specs.Piece x → specs.AllPieces ys.now → result ≡ true }
+{
+    for &y in ys {
+        let Some((p, e)) = exact::two_product_checked(x, y) else {
+            return false;
+        };
+        out.push(p);
+        out.push(e);
+    }
+    true
+}
+
+/// Pushes onto `out` the product of each of `xs` with each of `ys`, two doubles a product: their
+/// sum is the sum of `xs` times the sum of `ys`.
+#[total]
+fn product_onto(out: &mut Vec<f64>, xs: &[f64], ys: &[f64]) -> bool
+    ensures sound {
+        result ≡ true → specs.Grew out.old out.new (specs.product_value xs.now ys.now)
+    }
+    ensures complete { specs.AllPieces xs.now → specs.AllPieces ys.now → result ≡ true }
+{
+    for &x in xs {
+        if !scale_by(out, ys, x) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Pushes onto `out` the 512 doubles of `((x + xe)² + (y + ye)²) ((u + ue)(v + ve) + (w + we)(z +
+/// ze))`: two lists of sixteen pieces, multiplied out.
+#[total]
+fn group(
+    out: &mut Vec<f64>,
+    x: f64, xe: f64, y: f64, ye: f64,
+    u: f64, ue: f64, v: f64, ve: f64, w: f64, we: f64, z: f64, ze: f64,
+) -> bool
+    ensures sound {
+        result ≡ true
+            → specs.Grew out.old out.new (specs.group_value x xe y ye u ue v ve w we z ze)
+    }
+    ensures complete {
+        specs.Part x → specs.Part xe → specs.Part y → specs.Part ye
+            → specs.Part u → specs.Part ue → specs.Part v → specs.Part ve
+            → specs.Part w → specs.Part we → specs.Part z → specs.Part ze
+            → result ≡ true
+    }
+{
+    let mut lift = Vec::new();
+    if !pair_onto(&mut lift, x, xe, x, xe) {
+        return false;
+    }
+    if !pair_onto(&mut lift, y, ye, y, ye) {
+        return false;
+    }
+    let mut cross = Vec::new();
+    if !pair_onto(&mut cross, u, ue, v, ve) {
+        return false;
+    }
+    if !pair_onto(&mut cross, w, we, z, ze) {
+        return false;
+    }
+    product_onto(out, &lift, &cross)
+}
+
+/// 1,536 doubles whose exact sum is the in-circle determinant, with the differences taken from
+/// `d`: three groups `|p − d|² ((q − d) × (r − d))`, each the product of two lists of sixteen.
+/// `None` when a coordinate or an intermediate is outside the range where every step is exact;
+/// never when each coordinate is finite and zero or between `2^-190` and `2^190` in size.
+#[total]
+pub fn in_circle_terms(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<Vec<f64>>
+    ensures sound {
+        (t : List Float) → result ≡ Some t
+            → specs.AllFinite t × (specs.total t ≡ specs.circle a b c d)
+    }
+    ensures complete {
+        specs.Coords2 a → specs.Coords2 b → specs.Coords2 c → specs.Coords2 d → result ≢ None
+    }
+{
+    let u = diffs2(d, a)?;
+    let v = diffs2(d, b)?;
+    let w = diffs2(d, c)?;
+    let mut out = Vec::new();
+    // la (bx cy − cx by) + lb (cx ay − ax cy) + lc (ax by − bx ay)
+    if !group(&mut out, u.0, u.1, u.2, u.3, v.0, v.1, w.2, w.3, -w.0, -w.1, v.2, v.3) {
+        return None;
+    }
+    if !group(&mut out, v.0, v.1, v.2, v.3, w.0, w.1, u.2, u.3, -u.0, -u.1, w.2, w.3) {
+        return None;
+    }
+    if !group(&mut out, w.0, w.1, w.2, w.3, u.0, u.1, v.2, v.3, -v.0, -v.1, u.2, u.3) {
+        return None;
+    }
+    Some(out)
+}
+
+/// Positive when `d` is strictly inside the circle through the counter-clockwise `a`, `b`, `c`,
+/// zero on it, negative outside.  Exact.  `None` outside the range where every step is exact, so
+/// never for coordinates that are finite and zero or between `2^-190` and `2^190` in size.
+#[total]
+pub fn in_circle(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<i8>
+    ensures sound { (s : ℤ) → result ≡ Some s → specs.SignOf (specs.circle a b c d) s }
+    ensures complete {
+        specs.Coords2 a → specs.Coords2 b → specs.Coords2 c → specs.Coords2 d → result ≢ None
+    }
+{
+    let terms = in_circle_terms(a, b, c, d)?;
+    signs::sign_of_sum(&terms)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{orient2, orient2_terms, orient3};
+    use super::{in_circle, orient2, orient2_terms, orient3};
     use core::num::MaybeNan;
     use core::num::casts::FloatCast;
 
@@ -355,5 +535,66 @@ mod tests {
         assert!(orient3(o, x, y, [0.0, f64::NAN, 1.0]).is_none());
         assert!(orient3(o, x, [f64::INFINITY, 1.0, 0.0], [0.0, 0.0, 1.0]).is_none());
         assert!(orient3(o, x, y, [0.0, 0.0, 1e300]).is_none());
+    }
+
+    #[test]
+    fn inside_and_outside() {
+        let (a, b, c) = ([0.0, 0.0], [1.0, 0.0], [0.0, 1.0]);
+        assert!(in_circle(a, b, c, [0.5, 0.5]) == Some(1));
+        assert!(in_circle(a, b, c, [2.0, 2.0]) == Some(-1));
+        // clockwise, the sign turns
+        assert!(in_circle(a, c, b, [0.5, 0.5]) == Some(-1));
+        assert!(in_circle(a, c, b, [2.0, 2.0]) == Some(1));
+    }
+
+    #[test]
+    fn on_the_circle() {
+        // (5, 0), (3, 4), (−4, 3) and (0, −5) are on the circle of radius 5 about the origin, the
+        // first three counter-clockwise; scaled by 1/8 and moved by (37/32, −19/64), every
+        // coordinate is still exact in a double, so the four are exactly on one circle
+        let (a, b, c) = ([1.78125, -0.296875], [1.53125, 0.203125], [0.65625, 0.078125]);
+        assert!(in_circle(a, b, c, [1.15625, -0.921875]) == Some(0));
+        assert!(in_circle(a, b, c, [1.15625, -0.296875]) == Some(1));
+        assert!(in_circle(a, b, c, [1.15625, -0.921875 - 0.125]) == Some(-1));
+    }
+
+    #[test]
+    fn one_double_off_the_circle() {
+        // d is the circle's lowest point, straight below its centre: the next double up is inside
+        // it and the next down outside.  The plain double formula gives +1.1e-16 for both, the
+        // wrong sign for the one outside.
+        let (a, b, c) = ([1.78125, -0.296875], [1.53125, 0.203125], [0.65625, 0.078125]);
+        assert!(in_circle(a, b, c, [1.15625, -0.9218749999999999]) == Some(1));
+        assert!(in_circle(a, b, c, [1.15625, -0.9218750000000001]) == Some(-1));
+        assert!(in_circle(b, a, c, [1.15625, -0.9218749999999999]) == Some(-1));
+    }
+
+    #[test]
+    fn nearly_cocircular() {
+        // the exact determinant is about +1.7e-16, the plain double formula gives −4.0e-16; a, b, c
+        // are counter-clockwise
+        let a = [8.638000675461681, 9.447553774678227];
+        let b = [8.733362805254513, 9.339139976529085];
+        let c = [10.442701137358718, 10.51063759805142];
+        let d = [10.527253345072989, 10.175640802953144];
+        assert!(in_circle(a, b, c, d) == Some(1));
+        assert!(in_circle(b, a, c, d) == Some(-1));
+    }
+
+    #[test]
+    fn in_range_circle() {
+        let tiny = 6.372367644529809e-58; // 2^-190
+        let huge = 1.5692754338466702e57; // 2^190
+        assert!(in_circle([tiny, 0.0], [0.0, tiny], [-tiny, -tiny], [0.0, 0.0]).is_some());
+        assert!(in_circle([huge, 0.0], [0.0, huge], [-huge, -huge], [0.0, 0.0]).is_some());
+        assert!(in_circle([huge, tiny], [-tiny, huge], [-huge, -huge], [tiny, -huge]).is_some());
+    }
+
+    #[test]
+    fn out_of_range_circle() {
+        let o = [0.0, 0.0];
+        assert!(in_circle([f64::NAN, 0.0], [1.0, 0.0], [0.0, 1.0], o).is_none());
+        assert!(in_circle([0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [f64::INFINITY, 0.0]).is_none());
+        assert!(in_circle([1e300, 0.0], [1.0, 0.0], [0.0, 1.0], o).is_none());
     }
 }
