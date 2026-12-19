@@ -1,0 +1,19 @@
+block faces=6 edges=12 valid=true volume=408f3fffffffffff area=4082c00000000000 mesh=8/12 step=7025 reread=408f3fffffffffff n=7100 a3f28478c0a16d9d
+prism faces=6 edges=12 valid=true volume=408f3fffffffffff area=4082c00000000000 mesh=8/12 step=7021 reread=408f3fffffffffff n=7096 3e18f4173e7829b1
+cylinder faces=3 edges=3 valid=true volume=407534ac0f198609 area=4071abe4b73fefad mesh=96/188 step=3975 reread=407534ac0f198609 n=4839 8475e3c02d034d56
+sphere faces=1 edges=3 valid=true volume=4070c152382d7367 area=406921fb54442d1a mesh=1639/3274 step=2912 reread=4070c152382d7367 n=17661 7e6d800cec6c7cea
+cone faces=3 edges=3 valid=true volume=4066386089804687 area=40673890d5801c57 mesh=74/140 step=4035 reread=4066386089804687 n=4689 ba957ca457796da3
+torus faces=1 edges=2 valid=true volume=407d9bdb2e9d68cb area=407d9bdb2e9d68cd mesh=1860/3720 step=3625 reread=407d9bdb2e9d68cb n=20375 18785264233c53b1
+ellipsoid faces=1 edges=3 valid=true volume=405921fb54442d18 area=405be2ede4d97a9a mesh=1709/3414 step=18119 reread=405921fb54442d17 n=33498 c373b4d69eddb986
+revolved faces=3 edges=3 valid=true volume=4073bd3cc9be45dd area=40754f5c7f0288b3 mesh=1340/2676 step=4218 reread=4073bd3cc9be45de n=16278 b5b3db3a19764e3d
+hull faces=10 edges=15 valid=true volume=4049c00000000000 area=4053f0013129fe35 mesh=7/10 step=9618 reread=4049c00000000000 n=9688 14ac6171ede4a61e
+drilled faces=7 edges=15 valid=true volume=40866a0da4600825 area=4086df933bd32f63 mesh=104/208 step=8979 reread=40866a0da4600825 n=9931 1f3b9f04a5bc9852
+block+sphere faces=7 edges=19 valid=true volume=40934a49fc49f13f area=408711d7327bb7c1 mesh=852/1700 step=9663 reread=40934a49fc49f13f n=17335 e179fa5ccddb0270
+block-sphere faces=7 edges=16 valid=true volume=408e33eadc7d28c9 area=40825b7812aeef4c mesh=208/412 step=8766 reread=408e33eadc7d28c9 n=10642 c726ff2e5fcf1354
+block&sphere faces=4 edges=7 valid=true volume=4040c152382d7365 area=404f6a7a2955385e mesh=408/812 step=5078 reread=4040c152382d7365 n=8751 e205bc75530fcd05
+sphere&cone faces=4 edges=7 valid=true volume=4061301303a3bc00 area=4060c7557fae2b9e mesh=639/1274 step=6633 reread=4061301303a3bc00 n=12385 743d982d54698129
+torus-block faces=6 edges=17 valid=true volume=407412c59cc0f4fc area=407d063f6a4daa67 mesh=1699/3398 step=259879 reread=407412c59cc0f4fd n=275185 ac0330e77c34948e
+cross faces=7 edges=12 valid=true volume=407a32700082f660 area=4076dafcf27dddef mesh=216/428 step=49584 reread=407a327001cda3cb n=51532 6b3b893352f04092
+drilled twice faces=9 edges=24 valid=true volume=4084b43b864d7161 area=40871befc98bc247 mesh=224/456 step=54180 reread=4084b43b85a80e7c n=56238 2b6469a5a6770bdd
+grown faces=26 edges=68 valid=true volume=409a89bf0c282c14 area=4089087ed5110b44 mesh=397/790 step=37115 reread=409a89bf0c282c14 n=40711 2f8ccce575c54d55
+shelled faces=46 edges=92 valid=true volume=407a800000000000 area=408bbfffffffffff mesh=48/92 step=42946 reread=407a800000000000 n=43421 635aac89100ce5de

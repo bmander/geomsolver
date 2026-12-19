@@ -1,5 +1,5 @@
-# The differential driver built by cargo against the kernel itself: the reference the Rattle build
-# of the same source (`../driver`) is compared with.  Its own workspace, so the repository's is
+# The differential programs built by cargo against the kernel itself: the reference the Rattle
+# builds of the same sources (`../driver`, `../solids`) are compared with.  Its own workspace, so the repository's is
 # untouched.
 [package]
 name = "reference"
@@ -15,6 +15,10 @@ cad-kernel = { path = "../../../rust/cad-kernel" }
 [[bin]]
 name = "driver"
 path = "../driver/src/main.rs"
+
+[[bin]]
+name = "solids"
+path = "../solids/src/main.rs"
 
 [profile.release]
 debug = 0
