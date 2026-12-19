@@ -8,6 +8,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The four exact predicates are held to proved ones. `util::proved` has
+  `orient2`, `orient3`, `in_circle` and `power` with their answers
+  proved: each is the sign of the real determinant, or `None` outside a
+  stated range. They are written and proved in Rattle, and compiled here
+  with their contracts dropped. `util::predicates` answers as before, by
+  its filters and expansions, which are ten to thirty times faster; in a
+  build with debug assertions its exact evaluations are checked against
+  the proved signs. `orient2_exact` and `in_circle_exact` are the two
+  plane predicates with no filter, as `orient_exact` and `power_exact`
+  were for space.
+
 ## [0.41.0] - 2026-12-18
 
 - Booleans whose surfaces meet through a point where their meeting is

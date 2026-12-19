@@ -64,6 +64,7 @@ mod par;
 mod patch_layers;
 mod pinch_points;
 mod planar;
+mod proved_predicates;
 mod rational;
 mod resting_touches;
 mod rim_rounds;

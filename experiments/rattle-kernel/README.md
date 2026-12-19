@@ -9,7 +9,9 @@ Rattle reads `.rs` files as a dialect of Rust and proves them memory-safe with n
 hand-written proof.  That is what the spike asks of the kernel.  Three small crates go further,
 in plain Rattle with contracts that say what the functions compute: `exact/`, `signs/` and
 `predicates/`, which together are the kernel's four exact predicates — `orient2`, `orient` in
-space, `in_circle` and `power` — each proved to return the sign of the real determinant.
+space, `in_circle` and `power` — each proved to return the sign of the real determinant.  The
+kernel itself now carries them, as Rust extracted from the proved sources (`util::proved`), and
+holds its own exact evaluations to them.
 
 ## What was found
 
@@ -22,7 +24,8 @@ space, `in_circle` and `power` — each proved to return the sign of the real de
 | The whole kernel's proof, as one crate | **Not obtained.**  On a 16 GB machine the theorem step is killed for memory, at about 12.5 GiB resident, on twelve threads, four and one.  Rattle's reference also says a crate of 3,000 generated functions takes over half the checker's step limit, and the kernel has some 6,900 functions, its closures not counted: a proved kernel is several crates. |
 | The whole kernel's proof, a module at a time | The same step in its trial mode, narrowed to one module: with **9 more edit sites** every function's generated proof checks except **four closures** in three modules.  A trial writes no theorem, so this measures how far the prover gets, and proves nothing. |
 | Pieces verified for what they compute | `exact/`: the kernel's `two_sum`, `two_diff`, `fast_two_sum`, a `grow` and an exact product, each proved exact — `x + e` is `a + b` (or `a · b`) in the reals. |
-| The exact predicates | All four of the kernel's, as `predicates::orient2`, `orient3`, `in_circle` and `power`: each **proved to return the sign of the real determinant**, or `None` outside a stated range; never a wrong sign.  Against the kernel's own on 5,000,000 cases each (600,000 for `power`), 4,237,364 of which sent the kernel to its exact path: no difference, none refused. |
+| The exact predicates | All four of the kernel's, as `predicates::orient2`, `orient3`, `in_circle` and `power`: each **proved to return the sign of the real determinant**, or `None` outside a stated range; never a wrong sign. |
+| The proved predicates in the kernel | `rust/cad-kernel/src/util/proved/`: the proved sources with their contracts dropped, which cargo compiles.  The kernel's expansions still answer, since the proved predicates cost ten to thirty times as much, and their exact answers are held to the proved ones by a debug assertion, so in every test of the kernel and the solver.  On 15,600,000 cases the filter, the expansions and the proved predicate agree on every one, in the Rattle build and in cargo's alike. |
 | Speed of the program | Rattle `-O3` and `cargo --release` run the nineteen solids in the same time (0.36 s; ten rounds 3.55 s and 3.57 s). |
 | Speed of the build | Rattle compiles the kernel and its own standard library from source in 2.4 s (dev) and 37 s (`-O3`); cargo takes 1 m 29 s and 2 m 58 s.  A proof costs more: see below. |
 
@@ -174,29 +177,52 @@ of a cofactor exchanged, a weight added where it is subtracted, one square put f
 minor's columns exchanged, a cofactor multiplied by itself, a difference taken to the wrong
 point.
 
-`predicates/check` runs the proved predicates beside the kernel's from the Rust dialect, the
-kernel's being the twelve modules of `cad_kernel/`.  On a million triples of each of five families
-(any three points; a third nearly on the line of two, moved by a few doubles; a lattice scaled and
-shifted off the origin; a lattice scaled by a power of two, where every step is exact; exponents
-from −340 to 340) the two agree on every one, 42,265 of them exactly on a line.  The kernel left
-its filter 1,130,530 times, so its expansions were held to the proved answer that often.  In space
-the same five (a fourth point nearly on the plane of three; exponents from −170 to 170): a million
-quadruples of each, every one agreed, 46,628 exactly coplanar, and the kernel left its filter
-1,538,762 times.  For the circle the same five again (four points nearly on one circle; a
-smaller lattice, where four points on a circle are common): a million quadruples of each, every
-one agreed, 275,939 of them with a determinant of exactly zero, and the kernel left its filter
-1,339,675 times.  For `power`, six families of five weighted points at a tenth of the count
-(any five; five nearly on one sphere; five weighted to be nearly orthogonal to one sphere; a
-weighted lattice shifted, and scaled by a power of two; wide exponents): 600,000 in all, every
-one agreed, 7,082 exactly zero, and the kernel left its filter 228,397 times.
+What they cost at `-O3`: about 8 µs a call for `orient2`, 9 µs for `orient3`, 18 µs for
+`in_circle` and 190 µs for `power`.  Every call fills and walks the two rows of buckets, and
+`power` adds forty thousand doubles into them, where the kernel's filter decides most calls in
+a few operations and its expansions the rest in a microsecond or a few.
 
-What it costs at `-O3`: about 8 µs a call for `orient2`, 9 µs for `orient3`, 18 µs for
-`in_circle` and 190 µs for `power` (five million of each of the first three in 42 s, 46 s and
-92 s, and the 600,000 in 113 s, the kernel's call included).  Every call fills and walks the two
-rows of buckets, and `power` adds forty thousand doubles into them, where the kernel's filter
-decides most calls in a few operations.  They are a last resort and an oracle, not a
-replacement: the use is the kernel's filter in front and these behind it, or these beside the
-kernel's in its tests.
+## In the kernel
+
+The kernel is built by cargo, and a file with contracts is not Rust.  But it is Rust with clauses
+added: `extract.py` drops the `requires` and `ensures`, the `#[total]`, the `ghost` imports and
+the Rattle tests, and what is left of `exact`, `signs` and `predicates`, line for line, is three
+modules of `rust/cad-kernel/src/util/proved/` (526 lines) that rustc compiles as they are.
+`extract.py --check` fails when they are not what the sources give; `compare.sh` and CI run it.
+`util::proved` names the four predicates, and any caller that wants the proved sign can ask it.
+
+**The kernel's expansions still answer.**  Making the proved predicates the kernel's exact path
+was tried and measured (cargo, release): the exact `orient` goes from 0.7 µs to 7.1 µs, the exact
+`power` from 5.8 µs to 144 µs, and the regular triangulation of a 40³ lattice, which reaches the
+exact path 772,571 times, from 55 µs a point to 1,377 µs, twenty-five times slower.  On wasm,
+where the fused step is done in software, it would be worse.  So `util::predicates` is wired the
+other way round: its filter, then its expansions, and with debug assertions the sign the
+expansions give is held to the proved predicate's wherever that has one (`held`).  The kernel's
+and the solver's suites run with debug assertions, so the exact evaluations their tests make are
+checked against the proof's answer; a release build pays nothing.  Holding every one was tried
+first: both suites passed (1,132 and 3,783 tests), and one test, a triangulation of points on a
+sphere and a plane, went from under five seconds to over a minute.  So it is a thread's first 256
+exact evaluations and one in 256 after, and each test runs on a thread of its own.
+
+`rust/cad-kernel/tests/proved_predicates.rs` is the gate.  It holds the extracted predicates to
+`i128` on integer input, where every product is exact by construction (so rustc's reading of the
+code is tested, which the proof does not cover), then the kernel's filtered and exact
+evaluations to the proved ones on doubles at and beside degeneracy, and it shows the proved
+predicate declining outside its range while the kernel answers.
+
+`predicates/check` asks every case three ways — the filtered predicate, its expansions with no
+filter, the proved predicate — and it is one source for two builds.  Under Rattle the kernel's
+`util::proved` is the proved crates themselves (`cad_kernel/src/util/proved.rs`), compiled by the
+compiler that checked their proofs; under cargo (`reference/`) it is the extracted Rust.  The two
+print the same, which `compare.sh` holds (`expected/check.txt`).  At a count of a million, under
+cargo: five million triples for `orient2` (any three points; a third nearly on the line of two,
+moved by a few doubles; a lattice scaled and shifted off the origin; a lattice scaled by a power
+of two, where every step is exact; exponents from −340 to 340), five million quadruples for
+`orient3` (a fourth point nearly on the plane of three; exponents from −170 to 170), five million
+for `in_circle` (four points nearly on one circle; a smaller lattice, where four on a circle are
+common) and 600,000 for `power` (five nearly on one sphere; five weighted to be nearly
+orthogonal to one sphere; weighted lattices; wide exponents).  All 15,600,000 agree three ways,
+none refused; 371,914 have a determinant of exactly zero, and the filter failed on 4,237,255.
 
 ## The whole kernel through the prover
 
@@ -250,15 +276,16 @@ order, threads started for each map where the kernel keeps them.
 
 | folder | holds |
 |---|---|
-| `cad_kernel/` | twelve modules of the kernel's `util`, each file the kernel's own |
+| `cad_kernel/` | twelve modules of the kernel's `util`, each file the kernel's own, and `util/proved.rs`, which here is the proved crates |
 | `driver/` | a program over them, printing the bits each computes |
 | `suite/` | the kernel's own tests of three of them, for Rattle's test runner |
 | `whole/` | the whole kernel: its patch, the unproved build, `proved/` asking for the proof, and the sweep |
 | `solids/` | nineteen solids through the whole kernel, printing what each measures |
 | `exact/` | error-free transformations in plain Rattle, with contracts and proofs; `caller/` calls them from the dialect |
 | `signs/` | the exact sign of a sum of doubles, proved; `caller/` likewise |
-| `predicates/` | the kernel's four predicates, each proved to be the sign of the real determinant; `check/` holds the kernel's to them |
-| `reference/`, `expected/` | the cargo build of both programs, and what it printed |
+| `predicates/` | the kernel's four predicates, each proved to be the sign of the real determinant; `check/` holds the kernel's to them, in both builds |
+| `extract.py` | writes the three proved crates, their contracts dropped, as the kernel's `util/proved/` |
+| `reference/`, `expected/` | the cargo build of the three programs, and what it printed |
 
 ## Reproducing
 
@@ -282,8 +309,9 @@ bazel-bin/predicates/check/check 1000000
 ```
 
 `setup.sh` links the checkout and writes `whole/src` from `rust/cad-kernel/src` and the patch.
-`compare.sh` builds both programs and holds each one's output to `expected/`, which
-`cargo run --release --manifest-path reference/Cargo.toml --bin driver` (or `solids`) printed.  The
+`compare.sh` checks the extraction, builds the three programs and holds each one's output to
+`expected/`, which `cargo run --release --manifest-path reference/Cargo.toml --bin driver` (or
+`solids`, or `check 200000`) printed.  The
 sweep is `bazel build //whole/proved:cad_kernel`, which fails for memory and leaves the theorem
 step's inputs, then `whole/sweep.sh`.
 
@@ -295,7 +323,11 @@ Made against Rattle at `3237c1496` (2026-12-17) and rustc 1.97.0.
   into crates the prover can hold (`util`, `geom` and `topo`, the Booleans, `swept`) is the next
   step, and the sweep says which functions would stop it.
 - The four closures above are named, not fixed.
-- The proved predicates are not wired into the kernel: they stand beside it, as its oracle.
+- The kernel's exact answers are checked against the proved predicates, not given by them: in a
+  release build the expansions answer alone.  What would change that is a proved predicate as
+  fast as an expansion, which means proving Shewchuk's expansions themselves.
+- That rustc and Rattle read the extracted lines alike is tested, on 3,120,000 cases in both
+  builds and against integers in the kernel's suite, and not proved.
 - The ranges of `orient3`, `in_circle` and `power` could be wider.  Each is set by the floor the
   exact product asks of a factor, 2^-484, which is safe and not tight; a product proved for
   smaller factors, or one that scales its factors first, would widen them.
@@ -303,8 +335,6 @@ Made against Rattle at `3237c1496` (2026-12-17) and rustc 1.97.0.
   out into doubles and never gathers them, as the kernel's expansions do.
 - The kernel's own filter is not proved.  Its claim is a bound on rounding error, which needs
   lemmas on relative error that the float library does not state.
-- A file with contracts is not Rust, so cargo cannot build these crates.  Whether Rattle can write
-  the same code without its clauses was not looked into.
 - `signs` is proved for `x86_64-linux` alone (its first line says so).
 - The timings are medians of five on a machine that was not idle.
 - The solver and the language (`gcs-solve`, `gcs-core`) were not tried.

@@ -1,14 +1,15 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# The proved predicates held against the kernel's own, from the Rust dialect: `check [COUNT]`
-# prints, for each family of points, how often the two agree.
+# The kernel's predicates held to the proved ones, from the Rust dialect: `check [COUNT]` prints,
+# for each family of points, how often the filter, the expansions and the proved sign agree.
+# `//cad_kernel`'s `util::proved` is the proved crates; cargo builds the same source over the
+# kernel's own (`reference/`).
 rattle_binary(
     name = "check",
     crate_edition = "2021",
     o3 = True,
     deps = [
         "//cad_kernel",
-        "//predicates",
         "@rattle//library/std",
     ],
 )

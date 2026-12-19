@@ -3,8 +3,8 @@
 Part of [the kernel's contract](README.md): what the crate is and how it is released, its modules,
 its errors, its work on threads, the context a caller passes in and what is kept in a curve or a
 sheet, the recipe and solid graph it builds from, and its plan's rungs.
-Read it when you touch `lib.rs`, `error`, `util::context`, `util::kept`, `recipe`, `graph`, `plan`, the public surface
-(`api.txt`), or the release. Each rule is a
+Read it when you touch `lib.rs`, `error`, `util::context`, `util::kept`, `util::predicates`,
+`util::proved`, `recipe`, `graph`, `plan`, the public surface (`api.txt`), or the release. Each rule is a
 heading that states it; its **Gate** names the tests that hold it, by module and name — in this
 crate's `tests/` unless said to be in the solver's suite, which is geomsolver's
 `rust/gcs-core/tests`. An issue number (#n) says where a rule came from; what a case read before the
@@ -144,6 +144,33 @@ changed one), and one changed in place while it is built forgets what it kept (`
 Booleans, on two threads or one after the other in either order, are the same bits, sharing nothing.
 Only `util`, the numerical ground, holds a `static` or a thread-local: the context, the meter, the
 warm starts and the parallel map's marks of its own workers.
+
+## An exact predicate's sign is the proved one's: the sign of the real determinant
+
+**Gate:** `proved_predicates::the_proved_signs_are_the_integer_determinants_signs`,
+`proved_predicates::the_kernels_exact_signs_are_the_proved_ones`,
+`proved_predicates::outside_its_range_a_proved_predicate_has_no_answer_and_the_kernel_has`.
+
+**What each of the four predicates has to answer is stated and proved** (`util::proved`:
+`orient2`, `orient3`, `in_circle`, `power`): the sign of the real determinant over the values its
+doubles stand for, or `None` outside a stated range, and never a wrong sign.  They are written in
+Rattle, with contracts, in geomsolver's `experiments/rattle-kernel` (`exact`, `signs`,
+`predicates`), and proved there with no axiom; `util/proved/`'s three modules are those sources
+with the contracts dropped and nothing else changed (`experiments/rattle-kernel/extract.py`,
+whose `--check` CI runs), so they are not edited here.  An answer is promised for coordinates
+that are zero or between 2^-400 and 2^400 in size (`orient2`), 2^-190 and 2^190 (`orient3`,
+`in_circle`), and for coordinates and weights between 2^-109 and 2^109 (`power`).
+
+**The expansions answer, and are held to it** (`util::predicates`).  A predicate is its filter,
+then Shewchuk's expansions (`orient_exact`, `power_exact`, `orient2_exact`, `in_circle_exact`),
+which are ten to thirty times faster than the proved predicate and answer outside its range as
+well; with debug assertions, which every suite runs with, a thread's first 256 exact evaluations
+and one in 256 after are asked of the proved predicate too, and a sign that differs panics
+(`predicates::held`).  A release build asks the expansions alone.
+
+Not proved: the filters; the expansions; and that rustc reads the extracted lines as Rattle does,
+which the first gate tests against `i128` on integers and `experiments/rattle-kernel/compare.sh`
+by running both builds over the same cases.
 
 ## Work asked of the cores from a worker of theirs is done on that worker
 

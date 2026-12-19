@@ -3,7 +3,12 @@
 //! absolute values), and only a value inside that bound is re-evaluated exactly in expansions.
 //! The orientation bound is Shewchuk's `o3derrboundA`; the power test's is his insphere bound
 //! doubled for the weight difference in each lifted coordinate.
+//!
+//! What an exact evaluation has to answer is stated and proved in `proved`: the sign of the real
+//! determinant.  The expansions answer here, at a tenth to a thirtieth of its cost, and with
+//! debug assertions their answers are held to the proved one (`held`).
 use super::expansion::Expansion;
+use super::proved;
 
 type P = [f64;3];
 
@@ -23,6 +28,27 @@ fn count_exact() { EXACT_CALLS.with(|c| c.set(c.get()+1)); }
 
 fn sign(v: f64) -> i8 { if v > 0. { 1 } else if v < 0. { -1 } else { 0 } }
 
+/// How many of a thread's first exact evaluations are held to the proved predicate with debug
+/// assertions, and one in how many after: every one would make a triangulation of a lattice,
+/// which asks hundreds of thousands, some twenty-five times slower.
+const HELD: u64 = 256;
+
+/// The expansions' sign.  With debug assertions it is held to the proved predicate's, wherever
+/// that has an answer (it has none outside its range), for a thread's first `HELD` exact
+/// evaluations and every `HELD`th after.
+fn held(expanded: i8,proved: impl Fn() -> Option<i8>) -> i8 {
+    if cfg!(debug_assertions) {
+        let nth = exact_calls();
+        if nth <= HELD || nth.is_multiple_of(HELD) {
+            if let Some(sign) = proved() {
+                assert!(sign == expanded,
+                    "an exact predicate's sign is {expanded} and the proved one's is {sign}");
+            }
+        }
+    }
+    expanded
+}
+
 /// The sign of `det[b − a; c − a; d − a]`: positive when `d` lies on the side of the plane
 /// `abc` that `(b − a) × (c − a)` points to.
 pub fn orient(a: P,b: P,c: P,d: P) -> i8 {
@@ -41,7 +67,7 @@ pub fn orient(a: P,b: P,c: P,d: P) -> i8 {
 pub fn orient_exact(a: P,b: P,c: P,d: P) -> i8 {
     count_exact();
     let row = |p: P| [0,1,2].map(|k| Expansion::diff(p[k],a[k]));
-    det3(&row(b),&row(c),&row(d)).sign()
+    held(det3(&row(b),&row(c),&row(d)).sign(),|| proved::orient3(a,b,c,d))
 }
 
 fn det3(r0: &[Expansion;3],r1: &[Expansion;3],r2: &[Expansion;3]) -> Expansion {
@@ -101,7 +127,8 @@ pub fn power_exact(a: Weighted,b: Weighted,c: Weighted,d: Weighted,e: Weighted) 
         let term = rows[i].1.mul(&det3(r[0],r[1],r[2]));
         det = if i % 2 == 0 { det.sub(&term) } else { det.add(&term) };
     }
-    -det.sign()
+    let q = |x: Weighted| [x.p[0],x.p[1],x.p[2],x.w];
+    held(-det.sign(),|| proved::power(q(a),q(b),q(c),q(d),q(e)))
 }
 
 /* -- in the plane (#510 S2) -------------------------------------------------------------------- */
@@ -117,9 +144,15 @@ pub fn orient2(a: Q,b: Q,c: Q) -> i8 {
     let det = l-r;
     let bound = ORIENT2_BOUND*(l.abs()+r.abs());
     if det > bound || -det > bound { return sign(det); }
+    orient2_exact(a,b,c)
+}
+
+/// `orient2` with no filter.
+pub fn orient2_exact(a: Q,b: Q,c: Q) -> i8 {
     count_exact();
-    Expansion::diff(b[0],a[0]).mul(&Expansion::diff(c[1],a[1]))
-        .sub(&Expansion::diff(b[1],a[1]).mul(&Expansion::diff(c[0],a[0]))).sign()
+    let sign = Expansion::diff(b[0],a[0]).mul(&Expansion::diff(c[1],a[1]))
+        .sub(&Expansion::diff(b[1],a[1]).mul(&Expansion::diff(c[0],a[0]))).sign();
+    held(sign,|| proved::orient2(a,b,c))
 }
 
 /// Positive when `d` is strictly inside the circle through the counter-clockwise `a`, `b`, `c`,
@@ -132,6 +165,11 @@ pub fn in_circle(a: Q,b: Q,c: Q,d: Q) -> i8 {
         +lc*((ax*by).abs()+(bx*ay).abs());
     let bound = IN_CIRCLE_BOUND*permanent;
     if det > bound || -det > bound { return sign(det); }
+    in_circle_exact(a,b,c,d)
+}
+
+/// `in_circle` with no filter.
+pub fn in_circle_exact(a: Q,b: Q,c: Q,d: Q) -> i8 {
     count_exact();
     let e = |x: f64,y: f64| Expansion::diff(x,y);
     let (ax,ay,bx,by,cx,cy) = (e(a[0],d[0]),e(a[1],d[1]),e(b[0],d[0]),e(b[1],d[1]),e(c[0],d[0]),
@@ -139,6 +177,7 @@ pub fn in_circle(a: Q,b: Q,c: Q,d: Q) -> i8 {
     let sq = |x: &Expansion,y: &Expansion| x.mul(x).add(&y.mul(y));
     let cr = |x1: &Expansion,y1: &Expansion,x2: &Expansion,y2: &Expansion|
         x1.mul(y2).sub(&x2.mul(y1));
-    sq(&ax,&ay).mul(&cr(&bx,&by,&cx,&cy)).add(&sq(&bx,&by).mul(&cr(&cx,&cy,&ax,&ay)))
-        .add(&sq(&cx,&cy).mul(&cr(&ax,&ay,&bx,&by))).sign()
+    let sign = sq(&ax,&ay).mul(&cr(&bx,&by,&cx,&cy)).add(&sq(&bx,&by).mul(&cr(&cx,&cy,&ax,&ay)))
+        .add(&sq(&cx,&cy).mul(&cr(&ax,&ay,&bx,&by))).sign();
+    held(sign,|| proved::in_circle(a,b,c,d))
 }

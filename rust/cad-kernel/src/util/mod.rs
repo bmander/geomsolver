@@ -17,6 +17,7 @@ pub mod meter;
 pub mod part;
 pub mod par;
 pub mod predicates;
+pub mod proved;
 pub mod quadrature;
 pub mod rng;
 pub mod roots;

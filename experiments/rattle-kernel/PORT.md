@@ -5,6 +5,11 @@
 and why: each edit is a limit of the dialect that the kernel met.  The twelve modules of `util`
 under `cad_kernel/` needed none.
 
+One file is not edited but exchanged, in `cad_kernel/` and in `whole/src` alike, and is no limit
+of the dialect: `util/proved.rs`.  In the kernel it is the proved predicates extracted to Rust
+(`extract.py`); here it re-exports the proved crates themselves, so that what the kernel's
+predicates are held to in a Rattle build is the code whose proofs were checked.  `setup.sh` makes the exchange; the patch does not carry it.
+
 **Totals:** 17 files, 42 edit sites (16 of them one rename and its call sites), 56 lines added and
 135 removed, of which 6 and 93 are one rewrite, `util/par.rs`'s thread pool.  Every other edit is
 one to three lines.  Sections A to E (33 sites) are what the kernel needed to *compile and run*;

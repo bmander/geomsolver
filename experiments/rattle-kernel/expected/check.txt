@@ -1,0 +1,21 @@
+any three points: same 200000 differ 0 refused 0 | negative 100406 zero 0 positive 99594 | the filter failed 0
+the third nearly on the line of two: same 200000 differ 0 refused 0 | negative 100304 zero 3 positive 99693 | the filter failed 133687
+a small lattice, scaled and shifted off the origin: same 200000 differ 0 refused 0 | negative 98127 zero 3732 positive 98141 | the filter failed 4521
+a small lattice, scaled by a power of two: every step exact: same 200000 differ 0 refused 0 | negative 97935 zero 4523 positive 97542 | the filter failed 4523
+exponents from -340 to 340, half of them nearly on a line: same 200000 differ 0 refused 0 | negative 100192 zero 0 positive 99808 | the filter failed 83632
+any four points: same 200000 differ 0 refused 0 | negative 100052 zero 0 positive 99948 | the filter failed 0
+the fourth nearly on the plane of three: same 200000 differ 0 refused 0 | negative 99590 zero 0 positive 100410 | the filter failed 197091
+a small lattice in space, scaled and shifted off the origin: same 200000 differ 0 refused 0 | negative 98136 zero 3861 positive 98003 | the filter failed 5410
+a small lattice in space, scaled by a power of two: every step exact: same 200000 differ 0 refused 0 | negative 97078 zero 5384 positive 97538 | the filter failed 5384
+exponents from -170 to 170, half of them nearly on a plane: same 200000 differ 0 refused 0 | negative 100037 zero 0 positive 99963 | the filter failed 99899
+any four points of the plane: same 200000 differ 0 refused 0 | negative 99934 zero 0 positive 100066 | the filter failed 0
+four nearly on one circle: same 200000 differ 0 refused 0 | negative 100304 zero 0 positive 99696 | the filter failed 158704
+a smaller lattice, scaled and shifted off the origin: same 200000 differ 0 refused 0 | negative 86790 zero 26566 positive 86644 | the filter failed 29055
+a smaller lattice, scaled by a power of two: every step exact: same 200000 differ 0 refused 0 | negative 85560 zero 29103 positive 85337 | the filter failed 29103
+exponents from -170 to 170, half of them nearly on a circle: same 200000 differ 0 refused 0 | negative 100094 zero 0 positive 99906 | the filter failed 51812
+any five weighted points: same 20000 differ 0 refused 0 | negative 10133 zero 0 positive 9867 | the filter failed 0
+five nearly on one sphere, no weights: same 20000 differ 0 refused 0 | negative 10017 zero 0 positive 9983 | the filter failed 19732
+five weighted to be nearly orthogonal to one sphere: same 20000 differ 0 refused 0 | negative 9917 zero 0 positive 10083 | the filter failed 20000
+a weighted lattice, scaled and shifted off the origin: same 20000 differ 0 refused 0 | negative 9789 zero 495 positive 9716 | the filter failed 851
+a weighted lattice, scaled by a power of two: every step exact: same 20000 differ 0 refused 0 | negative 9484 zero 838 positive 9678 | the filter failed 838
+exponents from -60 to 60, weights from -100 to 100, half nearly on a sphere: same 20000 differ 0 refused 0 | negative 10117 zero 0 positive 9883 | the filter failed 4179

@@ -10,5 +10,8 @@ rattle_library(
     crate_edition = "2021",
     proved = False,
     visibility = ["//visibility:public"],
-    deps = ["@rattle//library/std"],
+    deps = [
+        "//predicates",
+        "@rattle//library/std",
+    ],
 )

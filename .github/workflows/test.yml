@@ -58,6 +58,10 @@ jobs:
       # a line of api.txt, so it is a decision a review sees (#1078)
       - name: The kernel's public surface is its list
         run: scripts/cad-kernel-api.py --check
+      # `util/proved` is not written by hand: it is the proved predicates of
+      # experiments/rattle-kernel with their contracts dropped, and has to be what they give now
+      - name: The proved predicates are what their sources give
+        run: experiments/rattle-kernel/extract.py --check
 
   build:
     # a pull request from this repository has already been tested by its push
