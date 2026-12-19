@@ -629,11 +629,15 @@ every vertex ours.
 
 ## A loop through a pole is closed along it
 
-**Gate:** in the solver's suite `brep::two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed`.
+**Gate:** `cone_points::two_cones_at_one_apex_touching_along_a_generator`; in the solver's suite
+`brep::two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed`.
 
 **A loop through a pole is closed along it** (#797; brep-bench's singular/sectors-sharing-an-apex).
 Two cones with one apex meet in the generators of the first that the second holds, exactly (`ssi`'s
-`cones_at_one_apex`: `A + R cos(u − φ) = ±cos β`, none where the cones touch along a generator);
+`cones_at_one_apex`: `A + R cos(u − φ) = ±cos β`, a double root the generator they touch along, the
+one's sheet against the other's other sheet — given up for the trace, which refused it as untouched
+where every point of the line was as near a meeting as any other: two cones of 60° about axes 60°
+apart, a grown Meissner body's tip cones at a corner where three rounded edges end);
 traced, the meeting of two spherical sectors sharing their apex crowded its steps toward the apex
 and was fitted with 36 000 knots a curve, and each face's area took seconds. A pcurve read through
 the surface's inverse ends on a pole at the value its line from `a` to `b` gives (`topo`'s

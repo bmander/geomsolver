@@ -1307,11 +1307,28 @@ fn line_poly(c: &[f64],p: V,d: V,[t0,t1]: [f64;2],surface: &Surface,tol: Tol,kee
 
 /// A line against a cone (`Surface::Cone`, its frame `f`, radius `r` at the origin, half-angle
 /// `a`): `x² + y² − (r + z tan a)²` along it, a quadratic, on the one sheet the cone's parameters
-/// reach (`r + z tan a ≥ 0`).
+/// reach (`r + z tan a ≥ 0`). **A generator of the double cone is read by its sheets**: the
+/// quadratic, both sheets', is nought all along one, and no isolation proves anything of it — a
+/// wedge's edge running out along the other sheet of a cone at a corner of the grown Meissner
+/// body, its points a quarter of the body's side off the cone's own, was refused once the search
+/// (and the general reading's after it) had read more boxes than any may. A stretch on the own
+/// sheet lies along it; one past the apex on the other meets it nowhere, or at an end at the apex
+/// (a touch); one through the apex is the general reading's.
 fn line_cone(p: V,d: V,t: [f64;2],f: &super::geom::Frame,r: f64,a: f64,surface: &Surface,tol: Tol) -> Certified {
     let (sa,ca) = a.dsin_cos();
     if !(ca.abs() > part::ALIGNED) { return Err(Uncertified::NoForm) }
     let k = sa/ca;
+    // the distance from either sheet, `(ρ − |r + z tan a|) cos a`, and the radius `r + z tan a` the
+    // own sheet has at the height of the line's point at `s`
+    let local = |s: f64| f.local(add(p,scale(d,s)));
+    let off = |s: f64| { let x = local(s); (x[0].dhypot(x[1])-(r+k*x[2]).abs()).abs()*ca.abs() };
+    if [t[0],0.5*(t[0]+t[1]),t[1]].into_iter().all(|s| off(s) <= tol.length()) {
+        let radius = |s: f64| r+k*local(s)[2];
+        let ends = t.map(radius);
+        if ends.iter().all(|&w| w >= -tol.length()) { return Ok(Meets::Along) }
+        if ends.iter().any(|&w| w > tol.length()) { return Err(Uncertified::NoForm) }
+        return Ok(Meets::At((0..2).filter(|&i| ends[i] >= -tol.length()).map(|i| (t[i],true)).collect()))
+    }
     let (q,e) = (f.local(p),f.dir_local(d));
     // (r + z k)² with z = q₂ + t e₂, and x² + y²
     let w = [r+k*q[2],k*e[2]];

@@ -23,6 +23,22 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   faces are read for one surface only where their boxes meet or their
   planes, cylinders or spheres lie at one distance from the origin.
 
+- The Meissner bodies, and the Meissner body grown, build at any size,
+  turn and placing, where about one placing in six was refused. Each
+  case below was found by building them at random sizes, turns and
+  placings and holding each to its closed form:
+  - Two cones with one apex that touch along a generator meet along it
+    as well, where the whole meeting was left to a trace that refused
+    it.
+  - A spindle torus's poles are read as a cone's apex: a lemon's tip on
+    a plane, or two lemons tip to tip whose tangent cones share no
+    generator but where two sheets touch, meet there alone.
+  - A touch on an edge two faces touch along is not marched along that
+    edge: two cones tangent along a generator both faces end on.
+  - A line along a generator of a cone's other sheet meets the cone
+    nowhere, where its search gave up on the quadratic, which is
+    nought all along it.
+
 ## [0.41.0] - 2026-12-18
 
 - Booleans whose surfaces meet through a point where their meeting is

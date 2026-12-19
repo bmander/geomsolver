@@ -83,6 +83,29 @@ to one side by more than `SHALLOW` (`|A| − R > SHALLOW` in `generators`' terms
 from it, and the search for unseen meetings knows it as a meeting point. The cone's gradient at its
 apex is no normal; marched from there, a trace left both surfaces and came back as a loop.
 
+## A spindle torus's pole is a cone's apex, and two double cones at one point meet there alone where no sheets cross
+
+**Gate:** `cone_points::a_lemons_tip_on_a_block_touches_it_there_alone`,
+`cone_points::two_lemons_tip_to_tip_at_a_meissner_corner_touch_there_alone`,
+`cone_points::two_lemons_tip_to_tip_apart_touch_there_alone`.
+
+**A spindle torus's pole is read as a cone's apex** (`ssi::tips_of`, read by `apex_alone` and by the
+search for unseen meetings): where `r > |R|` its lemon and its outer sheet meet on the axis at `z =
+±√(r² − R²)`, each leaving at `β` to it, `tan β = √(r² − R²) / |R|` — the double cone of half-angle
+`β` about the axis, as a cone is at its apex. A lemon's tip on a plane that leaves its tangent cone to
+one side is the point they meet in alone: the search for loops no edge crosses found the tip of a
+Meissner body's lemon on the plane of its neighbour's wedge, 35° off the lemon's axis, and could
+trace nothing from it ("in a curve that could not be traced"). **Two surfaces each a double cone at
+one point meet there alone where no sheet of the one's tangent cone crosses a sheet of the other's**
+(`ssi::cones_apart`): each pair of sheets' axes `φ` apart clear of `(|α − β|, α + β)` by `SHALLOW`
+within it, so their tangent cones share no generator but where two sheets touch. Two lemons of a
+Meissner body tip to tip at a corner (30° each, about edges 60° apart, touching along the generator
+between them) were marched from the tip along a tangent read off gradients that are no normals
+there, and refused as nearly touching at one placing in six; an axis and its half-angles alike
+(nearly one cone) are not apart. Two sheets that touch along a generator and cross at second order —
+the two lemons' outer sheets, which no face of a lemon holds — are read as apart too: a meeting along
+them arrives by a march, refused at the point, never built without it.
+
 ## A trace's end gives way in its fit only to a seed at its own place
 
 **Gate:** `saddle_level::a_saddle_drum_cut_level_through_its_saddle`.
@@ -424,6 +447,20 @@ hole next to it (a turned rim's chamfer from 32 out,
 A line meets a cylinder or a sphere in closed form (`query::line_cylinder`, `line_sphere`, one
 chord, `line_chord`): one touch exactly at the foot where it is tangent, in one evaluation where a
 sampled search takes thousands.
+
+## A line along a generator of a cone is read by its sheets
+
+**Gate:** `cone_points::a_line_along_a_cones_generator_is_read_by_its_sheets`.
+
+**A line along a generator of a cone is read by its sheets** (`query::line_cone`): within the
+tolerance of the double cone at its stretch's ends and middle, it lies along the own sheet where the
+radius there, `r + z tan a`, is none or more at both ends; past the apex on the other sheet at both
+it meets the cone nowhere, or at an end standing at the apex, a touch; through the apex it is the
+general reading's. The quadratic along it, both sheets', is nought all along such a line, and no
+isolation proves anything of it: a wedge's edge running out along the other sheet of a grown
+Meissner body's tip cone, a quarter of the body's side off the cone's own, was refused once its
+search had read more boxes than any may, and the general reading's after it, whose enclosure of the
+cone is no sheet's either.
 
 ## A plane cutting every generator of a cone meets it in an ellipse, and a circle and an ellipse cross certified
 
@@ -1223,6 +1260,23 @@ edge, a point of it, one curve; it stopped short before, the stop read as a touc
 other half-branches were traced along the edge, and the pieces did not close
 (`swept_contacts::a_contact_carried_back_through_its_start_pose_is_arranged_with_it`, the leaning
 torus's carried contact re-entering the start pose it touches along its rim).
+
+## A touch's half-branch along an edge the two touch along is no start
+
+**Gate:** `cone_points::two_cones_tangent_along_a_generator_both_faces_end_on`.
+
+**A touch's half-branch along an edge the two touch along is no start** (`ssi::queue_branches`,
+`boolean`'s `runs_along`): a touch on such an edge, within its spread, whose half-branch runs within
+the turn a touch's branch is matched to a march by (`dot > 0.9`) of the edge's tangent there — into
+the stretch only, at its ends — is a meeting known, and no march leaves along it. Two cones tangent
+along a generator both faces' edges lie on — the cone a grown Meissner body's rounded edge's tip
+sweeps, beside the wedge of a sharp edge from the same corner — were read with a touch on the
+generator whose half-branch along it was marched, along the touch, and refused as nearly touching.
+Where the two are tangent along a line their touch's quadratic is singular along it, and the branch
+read leaves it by a few degrees (6° at a Meissner body of side 412), so the branch is read by its way,
+not by a point out along it, which stood off the line by more than a touch spreads. **Not yet**: two
+whole cones tangent along a shared generator that is no edge of either (their meeting the line twice
+over and a conic, a hyperbola where it is open) are still traced and refused as nearly touching.
 
 ## A plane through a quadric's asymptotic cone is tangent where its constant at the centre is rounding
 

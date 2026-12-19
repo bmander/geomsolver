@@ -29,6 +29,7 @@ mod brep_offset;
 mod chained_curves;
 mod coil_through_rod;
 mod complex;
+mod cone_points;
 mod contact_trace;
 mod corner_patches;
 mod context;
