@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `hull_of_circles`: the convex hull of two circles that each cross the
+  other's plane, as a solid. Its boundary is the developable ruled
+  between them, traced on the sphere of normals where both circles'
+  support values agree; each face is a B-spline ruled between the
+  circles, of degree 7 along them, and its edges are the circles' arcs
+  and rulings. The oloid's volume and area are their closed forms to
+  1e-9.
+
 - A Boolean of a solid with thousands of faces is no longer quadratic in
   them: a plate cut by ten thousand drills in one Boolean builds in 14 s
   where it took 145. A point is placed against the faces near it, a hole

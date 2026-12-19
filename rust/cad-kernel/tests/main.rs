@@ -23,6 +23,7 @@ mod brep_coincident;
 mod brep_draft;
 mod brep_flush;
 mod brep_hull;
+mod circles_hull;
 mod brep_lobes;
 mod brep_offset;
 mod chained_curves;
