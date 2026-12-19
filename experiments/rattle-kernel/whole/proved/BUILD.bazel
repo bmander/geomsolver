@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The whole kernel asking for its proof (`src` is a link to `../src`, which `../../setup.sh`
+# writes).  Its theorem step was killed for memory at 13 GiB on four threads, on twelve and on one,
+# so nothing depends on this target and no wildcard builds it; `../sweep.sh` runs that step over
+# one module at a time.
+rattle_library(
+    name = "cad_kernel",
+    const_eval = True,
+    crate_edition = "2021",
+    large = True,
+    tags = ["manual"],
+    deps = ["@rattle//library/std"],
+)

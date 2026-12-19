@@ -5,11 +5,12 @@
 and why: each edit is a limit of the dialect that the kernel met.  The twelve modules of `util`
 under `cad_kernel/` needed none.
 
-**Totals:** 12 files, 33 edit sites (16 of them one rename and its call sites), 40 lines added and
-127 removed, of which 6 and 93 are one rewrite, `util/par.rs`'s thread pool.  Every other edit is
-one to three lines.  The patched sources are still ordinary Rust: `cargo check` passes on them, and
-the kernel's own suite built by cargo against them passes as it does on the original (1132 passed,
-0 failed, 131 ignored, the fast tier).
+**Totals:** 17 files, 42 edit sites (16 of them one rename and its call sites), 56 lines added and
+135 removed, of which 6 and 93 are one rewrite, `util/par.rs`'s thread pool.  Every other edit is
+one to three lines.  Sections A to E (33 sites) are what the kernel needed to *compile and run*;
+section F (9 sites) is what its generated proofs needed on top.  The patched sources are still
+ordinary Rust: `cargo check` passes on them, and the kernel's own suite built by cargo against
+them passes as it does on the original (1132 passed, 0 failed, 131 ignored, the fast tier).
 
 "README" below is Rattle's `rattle/tests/dialect/README.md`, "REFERENCE" its
 `rattle/docs/REFERENCE.md`.  Line numbers are the patched files'.
@@ -23,6 +24,7 @@ the kernel's own suite built by cargo against them passes as it does on the orig
 | C. Things with no size (`dyn` as a `Deref` target; `str` as a trait's argument) | 3 (+2 consequences) | 9 |
 | D. Nothing unwinds (`join` returns `Result<T, Infallible>`; a pool built on `catch_unwind` and raw `dyn` pointers) | 3 | 2 + the pool (+6 −93) |
 | E. Borrow checker: every type is dropped at the end of its scope; two fields of a `Box` | 3 | 4 |
+| F. For the proof only: a pointer made from a reference that a closure captured, or that an indexing reaches | 9 | 16 |
 
 ## A. A constant that depends on a generic parameter (16 sites, mechanical)
 
@@ -82,6 +84,46 @@ lang/rust/thread.rt`: "It is always `Ok`, since a panic aborts"), and there is n
 | `swept/tube.rs:960` | this is moved while it is borrowed (`holes` returned while `Depth {…, holes:&holes}` and `trace::Saved::new(&field)` are live) | README, Settings: `implicit_drop` — every type is dropped, so the end-of-scope drop of `field`/`saved` is a use after the move (Rust's NLL knows they have no drop glue) | `drop(saved); drop(field);` before `Ok((pieces,search,holes))` (a single `drop((traced,saved,field))` was refused too: moving `field` while `saved` borrows it; the closure `traced` needed no drop) | mechanical |
 | `swept/degree/isolation/vertex.rs:495` | this is borrowed while it is mutably borrowed (`c.vertex` read inside `for … in c.ends.iter_mut()`) | README, Limits: "Some borrows of two fields of a `Box` … `let value = &mut *boxed;` avoids these" (`c: &mut Box<VertexTransition>`) | `let c = &mut **c;` after the `let … else` | mechanical |
 | `swept/degree/isolation/selection.rs:880` (in a `#[cfg(test)]` module, so only a build that keeps tests meets it) | this is borrowed while it is mutably borrowed (`c.lower[c.first]…generator = …`) | the same limit, two fields of a `Box` | `let first = c.first;` before the assignment | mechanical |
+
+## F. For the proof only: where a raw pointer is made (9 sites, mechanical)
+
+The unproved build accepts all of these as written.  The theorem step does not: making a raw
+pointer is a statement Rattle proves by rule only in the plain case, a local reference turned into
+a pointer.  The kernel compares faces, edges and curves by address in thirteen places with
+`std::ptr::eq(a,b)`, whose arguments are references coerced to pointers at the call; nine of them
+coerce a reference that the closure *captured* (`|f| std::ptr::eq(f,face)`), which reads the
+pointer's place through the closure's own environment, and one of those through an indexing as
+well (`m.faces[k]`).  For each the prover says "no rule proves this statement: this makes or
+follows a raw pointer ... prove it by hand" and leaves the closure's goal unanswered.  Rattle's own
+dialect test that calls `ptr::eq` (`rattle/tests/dialect/tree_model`) is built `proved = False`.
+
+The edit makes the pointer once, outside the closure, from a local reference; the closure then
+captures a pointer and compares it.  The comparison is the same one.
+
+| file:line | change |
+|---|---|
+| `trajectory.rs:870` | `let node: *const Trajectory = node;` before the `find` |
+| `boolean.rs:2290` | `{ let at = ec as *const _; !stretches.iter().any(\|&(x,t)\| std::ptr::eq(x,at) && t == e.t) }` |
+| `fillet.rs:1137` | `let at = face as *const _;` before the `match`, `std::ptr::eq(f,at)` in it |
+| `fillet.rs:4293` | `let face = m.faces[k]; let face = face as *const _;` (the pointer made from the indexing itself, `m.faces[k] as *const _`, was refused too) |
+| `swept/general.rs:434` | `let at = e as *const _;` before the `let … else` |
+| `swept/trim.rs:759, 856, 891` | `let at = f as *const _;` before the line that compares |
+| `swept/trim.rs:1050` | `\|f\| { let at = f as *const _; boxed.is_some_and(…std::ptr::eq(g,at)…) }` |
+
+With these, each of the five modules passes the prover's trial run (`whole/sweep.tsv`); before
+them each failed on exactly these closures.
+
+## What is left unproved after every edit
+
+Four functions, all closures, in three modules.  None was edited: each wants a restructuring or a
+proof by hand, and the spike stops at naming them.
+
+| function | what the prover says | tried |
+|---|---|---|
+| `step_check.rs:609`, the closure `spline` of `swept_curve` | "compiler bug: the proof generated for `step_check-swept_curve-closure-14-Fn-call` doesn't check, unless it needs a larger `--max-type-depth`" | `--max-type-depth 256` (the default is 128): the same error |
+| `step_check.rs:657`, the closure `elementary` of `surface_matches` | the same, for `…-closure-7-Fn-call` | the same |
+| `swept/degree/isolation/singular.rs:440`, the closure `ends` of `Frame::boundaries` | "no proof can be generated yet for a call that needs a bound between lifetimes which the function's trait doesn't have; write the bound in the trait" (it returns an iterator that borrows `self`) | nothing |
+| `swept/tube/faces.rs:1968`, a closure of `sheet_net` calling `tube.net_row(side,t)` | the same, "which the caller's trait doesn't have" (`net_row` returns `impl Fn(f64) -> Option<V> + '_`) | nothing |
 
 ## What the edits change for a Rust caller
 

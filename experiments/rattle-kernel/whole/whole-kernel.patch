@@ -1,3 +1,15 @@
+diff -ruN a/src/boolean.rs b/src/boolean.rs
+--- a/src/boolean.rs
++++ b/src/boolean.rs
+@@ -2287,7 +2287,7 @@
+                 let EdgeCurve::Curve(ec) = &e.curve else { continue };
+                 let other = surfaces[1-k];
+                 if (0..=8).all(|j| { let p = ec.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/8.); distance(other.point(other.inverse(p)),p) <= tol.on_curve() })
+-                    && !stretches.iter().any(|&(x,t)| std::ptr::eq(x,ec) && t == e.t) { stretches.push((ec,e.t)) }
++                    && { let at = ec as *const _; !stretches.iter().any(|&(x,t)| std::ptr::eq(x,at) && t == e.t) } { stretches.push((ec,e.t)) }
+             }
+         }
+         stretches
 diff -ruN a/src/chained.rs b/src/chained.rs
 --- a/src/chained.rs
 +++ b/src/chained.rs
@@ -126,6 +138,30 @@ diff -ruN a/src/enclose.rs b/src/enclose.rs
              let e = x.surface.enclose([b0,b1]);
              let local = |da: Iv,dt: Iv| add3(scale3(e.d[0],pa[0]*da+pt[0]*dt),scale3(e.d[1],pa[1]*da+pt[1]*dt));
              let (lu,ls) = (local(dp,dt),local(ps,dts));
+diff -ruN a/src/fillet.rs b/src/fillet.rs
+--- a/src/fillet.rs
++++ b/src/fillet.rs
+@@ -1134,7 +1134,8 @@
+                 let face = [face_a,face_b][k];
+                 let why = KernelError::failed(format!("the ball between {}, of radius {r}, is larger than `{}` can hold: it touches the \
+                     face's surface past the face's own end, where it is not carried on",names(),face.name)).at(Witness::Point(touch));
+-                match b.faces().iter().position(|f| std::ptr::eq(f,face)) { Some(fi) => why.of(About::Face(fi)),None => why }
++                let at = face as *const _;
++                match b.faces().iter().position(|f| std::ptr::eq(f,at)) { Some(fi) => why.of(About::Face(fi)),None => why }
+             }
+             None => KernelError::failed(format!("the ball between {} rolls nowhere",names())),
+         }
+@@ -4289,7 +4290,9 @@
+         concave = Some(m.concave);
+         let mut pair = [0;2];
+         for k in 0..2 {
+-            let fi = b.faces().iter().position(|f| std::ptr::eq(f,m.faces[k])).ok_or_else(|| KernelError::failed("a meeting's face is no face"))?;
++            let face = m.faces[k];
++            let face = face as *const _;
++            let fi = b.faces().iter().position(|f| std::ptr::eq(f,face)).ok_or_else(|| KernelError::failed("a meeting's face is no face"))?;
+             if !faces.iter().any(|x| x.0 == fi) { faces.push((fi,m.surfaces[k].clone(),m.sides[k])); }
+             pair[k] = fi;
+         }
 diff -ruN a/src/geom/defined.rs b/src/geom/defined.rs
 --- a/src/geom/defined.rs
 +++ b/src/geom/defined.rs
@@ -254,6 +290,62 @@ diff -ruN a/src/swept/envelope/native.rs b/src/swept/envelope/native.rs
      }
      fn bounds(&self,range: [Span;2]) -> Box3 {
          let p = self.enclose(range).at;
+diff -ruN a/src/swept/general.rs b/src/swept/general.rs
+--- a/src/swept/general.rs
++++ b/src/swept/general.rs
+@@ -431,8 +431,9 @@
+             let p = r.point(lo);
+             if distance(p,q) <= ON*tol { continue }
+             // (the edge's own wall's parameters at `P`, by its use's)
++            let at = e as *const _;
+             let Some(own_p) = faces[w].iter().flat_map(|&f| own.faces()[f].loops.iter().flatten().map(move |u| (f,u)))
+-                .find(|(_,u)| std::ptr::eq(&own.edges()[u.edge.index()],e)).map(|(f,u)| u.pcurve.at(lo,e,&own.faces()[f].surface,own.vertices())) else { continue };
++                .find(|(_,u)| std::ptr::eq(&own.edges()[u.edge.index()],at)).map(|(f,u)| u.pcurve.at(lo,e,&own.faces()[f].surface,own.vertices())) else { continue };
+             let mut at_p = [[0.;2];2];
+             (at_p[w],at_p[1-w]) = (own_p,kept);
+             if best.as_ref().is_none_or(|x| distance(p,q) > distance(x.0,q)) { best = Some((p,w,r,lo,from,at_p)) }
+diff -ruN a/src/swept/trim.rs b/src/swept/trim.rs
+--- a/src/swept/trim.rs
++++ b/src/swept/trim.rs
+@@ -756,7 +756,8 @@
+     let proved = |f: &crate::topo::Face,p: V| -> bool {
+         if let Ok(Some(_)) = swept.beyond(p,ON_CURVE*tol) {
+             if debug() {
+-                let of = candidates.iter().enumerate().find_map(|(k,c)| c.faces().iter().position(|g| std::ptr::eq(g,f)).map(|i| (k,i)));
++                let at = f as *const _;
++                let of = candidates.iter().enumerate().find_map(|(k,c)| c.faces().iter().position(|g| std::ptr::eq(g,at)).map(|i| (k,i)));
+                 eprintln!("trim: a piece of a {} ({of:?}) at {p:?}: proved off the boundary",f.surface.kind())
+             }
+             return true
+@@ -852,7 +853,8 @@
+             }
+         }
+         if debug() {
+-            let of = candidates.iter().enumerate().find_map(|(k,c)| c.faces().iter().position(|g| std::ptr::eq(g,f)).map(|i| (k,i)));
++            let at = f as *const _;
++            let of = candidates.iter().enumerate().find_map(|(k,c)| c.faces().iter().position(|g| std::ptr::eq(g,at)).map(|i| (k,i)));
+             eprintln!("trim: a piece of a {} ({of:?}) at {p:?}, normal {n:?}: ahead {ahead:?}, behind {behind:?}",f.surface.kind())
+         }
+         let (Ok(ahead),Ok(behind)) = (ahead,behind) else { return Err("its sides unsettled") };
+@@ -886,7 +888,8 @@
+     let sided = |f: &crate::topo::Face,points: &mut dyn Iterator<Item=V>| -> Result<Option<bool>,KernelError> {
+         read.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+         let mut first = None;
+-        let own = boxed.is_some_and(|b| candidates[b].faces().iter().any(|g| std::ptr::eq(g,f)));
++        let at = f as *const _;
++        let own = boxed.is_some_and(|b| candidates[b].faces().iter().any(|g| std::ptr::eq(g,at)));
+         let mut settled: Option<(V,Option<bool>,bool)> = None;
+         let mut confirmed = 0;
+         // (a plug's piece of the box read at its first points, the middles of the widest spans
+@@ -1044,7 +1047,7 @@
+                     // the reach's cylinder inside the sweep is "not the boundary" anywhere, and the
+                     // witness falls on the reach rather than on the meeting missing; the helical
+                     // rack of 14 teeth)
+-                    let own = |f: &crate::topo::Face| boxed.is_some_and(|b| candidates[b].faces().iter().any(|g| std::ptr::eq(g,f)));
++                    let own = |f: &crate::topo::Face| { let at = f as *const _; boxed.is_some_and(|b| candidates[b].faces().iter().any(|g| std::ptr::eq(g,at))) };
+                     let across = missing_across(&out,&candidates,&|f,p| match verdict(f,p) {
+                         _ if own(f) => match member(p) { Ok(true) => Some(Some(false)),Ok(false) => Some(None),Err(_) => None },
+                         Ok(None) if !matches!(swept.beyond(p,CLEAR*hair),Ok(Some(_))) => None,
 diff -ruN a/src/swept/tube.rs b/src/swept/tube.rs
 --- a/src/swept/tube.rs
 +++ b/src/swept/tube.rs
@@ -278,6 +370,17 @@ diff -ruN a/src/topo/provenance.rs b/src/topo/provenance.rs
  
  impl PartialEq<&str> for FaceOrigin {
      fn eq(&self,other: &&str) -> bool { self.eq_str(other) }
+diff -ruN a/src/trajectory.rs b/src/trajectory.rs
+--- a/src/trajectory.rs
++++ b/src/trajectory.rs
+@@ -867,6 +867,7 @@
+ 
+     /// What `node`, a leaf, read (`read_all`).
+     fn leaf(&self,node: &Trajectory) -> Result<Leaf,IntervalError> {
++        let node: *const Trajectory = node;
+         self.read.iter().find(|(n,_)| std::ptr::eq(*n,node)).map(|(_,l)| *l).ok_or(IntervalError::InvalidBounds)
+     }
+ 
 diff -ruN a/src/util/bvh.rs b/src/util/bvh.rs
 --- a/src/util/bvh.rs
 +++ b/src/util/bvh.rs

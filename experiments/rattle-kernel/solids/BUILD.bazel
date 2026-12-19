@@ -1,9 +1,10 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
-# The kernel end to end (`src/main.rs`), over the port of all of it.
+# Nineteen solids through the whole kernel.  No proof, since `//whole:cad_kernel` has none.
 rattle_binary(
     name = "solids",
     crate_edition = "2021",
+    proved = False,
     deps = [
         "//whole:cad_kernel",
         "@rattle//library/std",

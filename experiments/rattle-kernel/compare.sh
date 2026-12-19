@@ -1,6 +1,7 @@
 #!/bin/bash
-# compare.sh — builds both programs with Rattle, proofs and all, and holds each one's output to
-# what the cargo build of the same source printed (`expected/`).
+# compare.sh — builds both programs with Rattle and holds each one's output to what the cargo build
+# of the same source printed (`expected/`).  `//driver` is built with its proof, over the twelve
+# modules of `cad_kernel/`; `//solids` with none, over the whole kernel (`whole/BUILD.bazel` says why).
 set -euo pipefail
 cd "$(dirname "$0")"
 bazel build //driver //solids "$@"

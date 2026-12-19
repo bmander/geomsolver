@@ -1,13 +1,14 @@
 load("@rattle//bazel:rules.bzl", "rattle_library")
 
 # The whole kernel: `src/` is `rust/cad-kernel/src` with `whole-kernel.patch` applied, which
-# `../setup.sh` writes (it is not checked in).  `large`: its theorem is checked on four threads, which
-# is what keeps the proof of 166,000 lines near the memory of a 16 GB machine.
+# `../setup.sh` writes (it is not checked in).  Built with no proof: as one crate its theorem fits
+# neither the spike's machine nor, by Rattle's reference, the checker's step limit.  `proved/` is
+# the same sources asking for it, and `sweep.sh` is how the prover was run over them anyway.
 rattle_library(
     name = "cad_kernel",
     const_eval = True,
     crate_edition = "2021",
-    large = True,
+    proved = False,
     visibility = ["//visibility:public"],
     deps = ["@rattle//library/std"],
 )
