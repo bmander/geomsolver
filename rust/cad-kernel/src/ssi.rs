@@ -699,6 +699,27 @@ pub fn cone_apex_of(s: &Surface) -> Option<(Frame,f64,V)> {
     finite_apex(&f,r,half).map(|apex| (f,half,apex))
 }
 
+/// **A surface's points where it is a double cone**, each with the frame of its tangent cone there
+/// (`z` along the axis), its half-angle and the point: a cone's apex (`cone_apex_of`), and a spindle
+/// torus's two poles, where its lemon and its outer sheet meet on the axis (`r > |R|`, at `z =
+/// ±√(r² − R²)`, each sheet leaving at `β` to the axis, `tan β = √(r² − R²) / |R|`: the meridian
+/// circle's tangent there) — the tips of a lemon, at the corners of the Meissner bodies. None of a
+/// torus whose poles are nearly one (a horn's, `r` within a part of `|R|`) or that is nearly a
+/// ball about its centre (`R` within a part of `r`), whose tangent cone there is no cone.
+fn tips_of(s: &Surface) -> Vec<(Frame,f64,V)> {
+    match *s {
+        Surface::Cone(..) => cone_apex_of(s).into_iter().collect(),
+        Surface::Torus(f,big,r) => {
+            let (big,r) = (big.abs(),r.abs());
+            if !(r > big*(1.+part::ALIGNED)) || !(big > r*part::ALIGNED) { return Vec::new() }
+            let h = (r*r-big*big).sqrt();
+            let half = h.datan2(big);
+            [h,-h].into_iter().map(|z| (f,half,f.at([0.,0.,z]))).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// How the generators `d(u) = sin α (cos u x + sin u y) + cos α z` of the cone about `c` of
 /// half-angle `half` read against `m`: `d·m = A + R cos(u − φ)`, as `(A, R, φ)`.
 fn lean(c: &Frame,half: f64,m: V) -> (f64,f64,f64) {
@@ -711,35 +732,42 @@ fn lean(c: &Frame,half: f64,m: V) -> (f64,f64,f64) {
 /// first, `d(u) = sin α (cos u x + sin u y) + cos α z` from the apex, that the second holds,
 /// `(d·z′)² = cos² β` — `A + R cos(u − φ) = ±cos β`, two generators a sign or none. Traced, the
 /// meeting of two spherical sectors sharing their apex crowded its steps toward the apex, where
-/// both surfaces' curvature grows without bound, and its fit took 36 000 knots a curve. None where
-/// the apices part by more than `tol`, the axes are one (the meridians' reading), or the cones
-/// touch along a generator (a double root, left to the trace's reading of a touch).
+/// both surfaces' curvature grows without bound, and its fit took 36 000 knots a curve. Where the
+/// cones touch along a generator (a double root) that generator is theirs as well, the line the
+/// two rest on one another along: the trace, where every point of the line is as near a meeting as
+/// any other, found none and refused the pair (two cones of 60° at a corner of the grown Meissner
+/// body, their axes 60° apart, the one's other nappe along the other). None where the apices part
+/// by more than `tol` or the axes are one (the meridians' reading).
 fn cones_at_one_apex((c,r,half): (&Frame,f64,f64),(k,s,kalf): (&Frame,f64,f64),tol: Tol) -> Option<Vec<Curve>> {
     let (p,q) = (finite_apex(c,r,half)?,finite_apex(k,s,kalf)?);
     if distance(p,q) > tol.length() || norm(cross(c.z,k.z)) <= part::PARALLEL { return None }
     let cb = kalf.dcos();
     if !(cb.abs() > part::PARALLEL) { return None }
-    generators(c,half,scale(add(p,q),0.5),k.z,&[cb,-cb])
+    generators(c,half,scale(add(p,q),0.5),k.z,&[cb,-cb],true)
 }
 
 /// The generators from `p` (the apex) of the cone about `c` of half-angle `half` whose ways
 /// `d(u) = sin α (cos u x + sin u y) + cos α z` read each of `targets` against `m`: `d·m = t`, that is
-/// `A + R cos(u − φ) = t`, two generators a target or none. None where `R` vanishes (`m` along the
-/// axis: every generator alike) or a target is a double root (the cone touching along one).
-fn generators(c: &Frame,half: f64,p: V,m: V,targets: &[f64]) -> Option<Vec<Curve>> {
+/// `A + R cos(u − φ) = t`, two generators a target or none. A target that is a double root (the
+/// cone touching along one) gives that one where `touch`, and none at all otherwise. None where `R`
+/// vanishes (`m` along the axis: every generator alike).
+fn generators(c: &Frame,half: f64,p: V,m: V,targets: &[f64],touch: bool) -> Option<Vec<Curve>> {
     let (sa,ca) = half.dsin_cos();
     let (a0,big_r,phi) = lean(c,half,m);
     if !(big_r > part::LENGTH_NOUGHT) { return None }
     let mut out = Vec::new();
+    let mut line = |u: f64| { let (su,cu) = u.dsin_cos(); out.push(Curve::Line {p,d:c.dir([sa*cu,sa*su,ca])}) };
     for &target in targets {
         let x = (target-a0)/big_r;
-        if (x.abs()-1.).abs() <= part::ALIGNED { return None }
+        if (x.abs()-1.).abs() <= part::ALIGNED {
+            if !touch { return None }
+            line(if x > 0. { phi } else { phi+std::f64::consts::PI });
+            continue
+        }
         if x.abs() > 1. { continue }
         let w = x.dacos();
-        for u in [phi-w,phi+w] {
-            let (su,cu) = u.dsin_cos();
-            out.push(Curve::Line {p,d:c.dir([sa*cu,sa*su,ca])});
-        }
+        line(phi-w);
+        line(phi+w);
     }
     Some(out)
 }
@@ -757,7 +785,7 @@ fn plane_through_apex(pl: &Frame,c: &Frame,r: f64,half: f64,tol: Tol) -> Option<
     let apex = cone_apex(c,r,half);
     let n = unit(pl.z);
     if dot(n,sub(apex,pl.o)).abs() > tol.length() { return None }
-    generators(c,half,apex,n,&[0.]).filter(|g| !g.is_empty())
+    generators(c,half,apex,n,&[0.],false).filter(|g| !g.is_empty())
 }
 
 /// The apex of either of `a` and `b` that is a cone's, where the other holds it (`trace_landing`'s
@@ -781,24 +809,50 @@ fn apex_ahead(apices: &[V],p: V,t: V,h: f64,tol: Tol) -> Option<V> {
 
 /// **A cone's apex that another surface touches there alone** (brep-bench's
 /// tangent/wide-cone-tip-on-a-block-aslant and cone-tip-on-a-ball-aslant: a cone stood on its apex,
-/// leaning, on a block's top or a ball's): `p` within the tolerance of the apex of either surface,
-/// a cone, lying on the other, whose tangent plane there leaves every generator of the cone's
-/// nappe to one side, each leaning off it by more than `SHALLOW` — `n·d(u) = A + R cos(u − φ)`
-/// (`lean`) one-signed, `|A| − R > SHALLOW`. Near the apex the other surface is its tangent
-/// plane to first order and each generator leaves it at that slope, so the two meet there in the
-/// apex alone: nothing to trace. (The cone's gradient at its apex is no normal, and a march from
-/// there along their cross product left both surfaces and came back to the apex as a loop of six
-/// points, an edge through the block.) Not where the other is a cone with its apex there too, whose
-/// gradient is none either (`cones_at_one_apex`).
+/// leaning, on a block's top or a ball's): `p` within the tolerance of a point where either surface
+/// is a double cone (`tips_of`: a cone's apex, a spindle torus's pole), lying on the other, whose
+/// tangent plane there leaves every generator of the tangent cone to one side, each leaning off it
+/// by more than `SHALLOW` — `n·d(u) = A + R cos(u − φ)` (`lean`) one-signed, `|A| − R > SHALLOW`.
+/// Near the apex the other surface is its tangent plane to first order and each generator leaves it
+/// at that slope, so the two meet there in the apex alone: nothing to trace. (The cone's gradient at
+/// its apex is no normal, and a march from there along their cross product left both surfaces and
+/// came back to the apex as a loop of six points, an edge through the block; from a lemon's tip on
+/// the plane of a face through it, the Meissner body's wedge, the search for loops no edge crosses
+/// found the tip and could trace nothing from it.)
+///
+/// **Two surfaces each a double cone at one point meet there alone where no sheet of the one's
+/// tangent cone crosses a sheet of the other's** (`cones_apart`): to first order their meeting
+/// near the point is the generators the two tangent cones share, and sheets whose axes stand apart
+/// by more than the sum of their half-angles, or less than the difference, share none — two lemons
+/// of the Meissner body tip to tip at a corner, each leaving at 30° about edges 60° apart, their
+/// sheets touching along the generator between them. A march from such a point read a tangent off
+/// the gradients there, which are no normals, and was refused as nearly touching. Two sheets
+/// touching along a generator that part only at second order are read as apart here: what crosses
+/// there arrives by a march along it, refused at the point as ill-conditioned, never built without
+/// it. Two cones with one apex are read before this (`cones_at_one_apex`).
 fn apex_alone(a: &Surface,b: &Surface,p: V,tol: Tol) -> bool {
-    [(a,b),(b,a)].into_iter().any(|(c,o)| {
-        let Some((f,half,apex)) = cone_apex_of(c) else { return false };
+    [(a,b),(b,a)].into_iter().any(|(c,o)| tips_of(c).into_iter().any(|(f,half,apex)| {
         if distance(apex,p) > tol.flat() || o.implicit(apex).abs() > tol.flat() { return false }
-        if cone_apex_of(o).is_some_and(|(_,_,q)| distance(q,apex) <= tol.flat()) { return false }
+        let mut theirs = tips_of(o).into_iter().filter(|&(_,_,q)| distance(q,apex) <= tol.flat()).peekable();
+        if theirs.peek().is_some() { return theirs.all(|(g,kalf,_)| cones_apart((&f,half),(&g,kalf))) }
         let g = o.gradient(apex);
         if !(norm(g) > 0.) { return false }
         let (a0,big_r,_) = lean(&f,half,unit(g));
         a0.abs()-big_r > SHALLOW
+    }))
+}
+
+/// Whether the double cones about the axes of `f` and `g` of half-angles `half` and `kalf`, with one
+/// apex, share no generator but where two sheets touch: each pair of sheets, their axes `φ` apart
+/// (`θ` or `π − θ`), clear of `(|α − β|, α + β)` by `SHALLOW` within it. Not where the two are
+/// nearly one cone (axes along one line, half-angles alike), which meet along every generator.
+fn cones_apart((f,half): (&Frame,f64),(g,kalf): (&Frame,f64)) -> bool {
+    let (alpha,beta) = (half.abs(),kalf.abs());
+    let theta = dot(unit(f.z),unit(g.z)).clamp(-1.,1.).dacos();
+    let (low,high) = ((alpha-beta).abs(),alpha+beta);
+    [theta,std::f64::consts::PI-theta].into_iter().all(|phi| {
+        if phi <= SHALLOW && low <= SHALLOW { return false }
+        !(phi > low+SHALLOW && phi < high-SHALLOW)
     })
 }
 
@@ -3163,6 +3217,9 @@ fn off_both(a: &Surface,b: &Surface,p: V) -> f64 { a.implicit(p).abs().max(b.imp
 /// has a singular point): refused, not traced (one degree).
 pub(crate) const SHALLOW: f64 = 0.0175;
 
+/// The cosine within which a march runs the way a touch's branch does: `dot > BRANCH_LEAN`.
+pub(crate) const BRANCH_LEAN: f64 = 0.9;
+
 /// The cosine of the most a march's step turns through, about 5°: a step turning more is halved
 /// (`trace_landing`, and `meeting::parametric`'s march in both surfaces' parameters).
 pub(crate) const STEP_TURN: f64 = 0.996;
@@ -3357,16 +3414,17 @@ pub(crate) fn trace_within(a: &Surface,b: &Surface,seeds: &[V],lo: V,hi: V,tol: 
 /// `trace`, ending where it comes `beside` a known meeting.
 pub(crate) fn trace_beside(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn FnMut(V) -> bool,lo: V,hi: V,tol: Tol)
     -> Result<Vec<Curve>,Shallow> {
-    trace_landing(a,b,seeds,beside,&mut |_| None,lo,hi,tol)
+    trace_landing(a,b,seeds,beside,&mut |_| None,&mut |_,_| false,lo,hi,tol)
 }
 
 /// `trace_beside`, a march that ends beside a known meeting carried on to it where `land` says how:
 /// given the last point it landed, the points of the meeting from there to where it joins the
 /// known one (#880 Q1b: a branch arriving at a touch along an edge, where the two
 /// surfaces part too slowly for a step to land, joins the edge where they pass through each other).
+/// No touch's half-branch is marched that `along` says runs along such an edge (`queue_branches`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn FnMut(V) -> bool,
-    land: &mut dyn FnMut(V) -> Option<Vec<V>>,lo: V,hi: V,tol: Tol) -> Result<Vec<Curve>,Shallow> {
+    land: &mut dyn FnMut(V) -> Option<Vec<V>>,along: &mut dyn FnMut(V,V) -> bool,lo: V,hi: V,tol: Tol) -> Result<Vec<Curve>,Shallow> {
     use super::geom::Traced;
     let tangent = |p: V| -> Option<V> {
         let t = cross(a.gradient(p),b.gradient(p));
@@ -3417,7 +3475,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
         Some(t)
     };
     // whether a touch has a branch the way `t` a march runs
-    let aligned = |u: &Touch,t: V| u.branches.iter().any(|&d| dot(d,t) > 0.9);
+    let aligned = |u: &Touch,t: V| u.branches.iter().any(|&d| dot(d,t) > BRANCH_LEAN);
     let mut touches: Vec<Touch> = Vec::new();
     // the seeds, then each touch's half-branches: a start, and the sense its march leaves in (none:
     // both ways from a seed)
@@ -3426,7 +3484,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
     let mut k = 0;
     loop {
         // every seed traced: each touch's half-branches no curve arrived along, once
-        if k == projected.len() { queue_branches(&mut starts,&touches,&traced_so_far,tol) }
+        if k == projected.len() { queue_branches(&mut starts,&touches,&traced_so_far,along,tol) }
         let Some(&(p0,leaving)) = starts.get(k) else { break };
         k += 1;
         if leaving.is_none() && traced_so_far.iter().any(|c| crate::util::space::distance(c.point(c.inverse(p0)),p0) <= tol.on_curve()) { continue }
@@ -3901,10 +3959,18 @@ fn drop_crowding(pts: &mut Vec<V>,end: V,reach: f64,tol: Tol) {
 }
 
 /// Once every seed is traced: from each touch where two surfaces' meeting has branches crossing,
-/// each half-branch no traced curve arrives along, queued as a start leaving that way.
-fn queue_branches(starts: &mut Vec<(V,Option<V>)>,touches: &[Touch],traced: &[Curve],tol: Tol) {
+/// each half-branch no traced curve arrives along, queued as a start leaving that way. **Nor one
+/// running along a stretch the two are known to touch along** (`along`, the touch on it and the
+/// branch along its tangent there): two cones tangent along a generator both faces' edges lie on
+/// (the tip's cone of a lemon at a corner of the grown Meissner body beside an edge's wedge), a
+/// touch read on the generator had a half-branch along it, and its march, along the touch, was
+/// refused as nearly touching. (Where the two are tangent along a line their touch's quadratic is
+/// singular along it, and the branch read there leaves it by a few degrees: read by a point out
+/// along the branch, it stood off the line by more than a touch spreads.)
+fn queue_branches(starts: &mut Vec<(V,Option<V>)>,touches: &[Touch],traced: &[Curve],along: &mut dyn FnMut(V,V) -> bool,tol: Tol) {
     for t in touches {
         for &d in &t.branches {
+            if along(t.at,d) { continue }
             // a curve arrives along it where a point of the curve stands out that way from the touch
             let probe = add(t.at,scale(d,t.radius.max(tol.clear())));
             let arrived = traced.iter().any(|c| {
@@ -4172,7 +4238,7 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
         for j in 0..=n { let p = c.point(t0+(t1-t0)*j as f64/n as f64); grid.insert(p,along.len() as u32); along.push(p); }
     }
     // a cone's apex the other touches there alone is a meeting known, a point (`apex_alone`)
-    for (_,_,apex) in [a,b].into_iter().filter_map(cone_apex_of) {
+    for (_,_,apex) in [a,b].into_iter().flat_map(tips_of) {
         if apex_alone(a,b,apex,tol) { grid.insert(apex,along.len() as u32); along.push(apex); }
     }
     let near_known = |p: V,within: f64| {

@@ -2,8 +2,9 @@
 //! drafted or not), turned about a line in its plane (a revolution), or a ball's disc screwed along
 //! a helix (a canal), from the loops of lines, arcs, circles and B-splines the CAD recipe carries
 //! (`solid::cad::recipe`); the sphere, the cone and the torus by their numbers (`sphere`,
-//! `cone`, `torus`), each its meridian turned; and the convex hull of points (`hull`), a face for
-//! each of its facets.
+//! `cone`, `torus`), each its meridian turned; the convex hull of points (`hull`), a face for
+//! each of its facets; and the convex hull of two circles (`hull_of_circles`), the developable
+//! ruled between them.
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
@@ -13,9 +14,11 @@ use std::sync::Arc;
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Editor,Face,FaceId,Pcurve,VertexId};
 use written::Writer;
 use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
+mod circles;
 mod hull;
 pub mod family;
 pub mod written;
+pub use circles::hull_of_circles;
 pub use hull::hull;
 
 const TAU: f64 = std::f64::consts::TAU;

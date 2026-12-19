@@ -733,6 +733,7 @@ fn cad_kernel::glued(a: &Brep, b: &Brep, tol: f64) -> Option<Brep>
 fn cad_kernel::grid_sheet(net: &Net, us: &[f64], vs: &[f64], names: &[String], closed: [bool; 2]) -> Result<Brep, KernelError>
 fn cad_kernel::grown(b: &Brep, d: f64, join: Join) -> Result<Brep, KernelError>
 fn cad_kernel::hull(points: &[V]) -> Result<Brep, KernelError>
+fn cad_kernel::hull_of_circles(a: (V, V, f64), b: (V, V, f64)) -> Result<Brep, KernelError>
 fn cad_kernel::interpolate(pts: &[V], t: &[f64], degree: usize) -> Option<BSpline>
 fn cad_kernel::interpolate_net(points: &[V], rows: usize, columns: usize, kind: Parametrization) -> Option<Net>
 fn cad_kernel::joined(pieces: &[Brep], tol: f64) -> Result<Brep, KernelError>

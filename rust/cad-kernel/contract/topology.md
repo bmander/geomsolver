@@ -629,11 +629,15 @@ every vertex ours.
 
 ## A loop through a pole is closed along it
 
-**Gate:** in the solver's suite `brep::two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed`.
+**Gate:** `cone_points::two_cones_at_one_apex_touching_along_a_generator`; in the solver's suite
+`brep::two_sectors_sharing_an_apex_meet_in_lines_and_mesh_closed`.
 
 **A loop through a pole is closed along it** (#797; brep-bench's singular/sectors-sharing-an-apex).
 Two cones with one apex meet in the generators of the first that the second holds, exactly (`ssi`'s
-`cones_at_one_apex`: `A + R cos(u − φ) = ±cos β`, none where the cones touch along a generator);
+`cones_at_one_apex`: `A + R cos(u − φ) = ±cos β`, a double root the generator they touch along, the
+one's sheet against the other's other sheet — given up for the trace, which refused it as untouched
+where every point of the line was as near a meeting as any other: two cones of 60° about axes 60°
+apart, a grown Meissner body's tip cones at a corner where three rounded edges end);
 traced, the meeting of two spherical sectors sharing their apex crowded its steps toward the apex
 and was fitted with 36 000 knots a curve, and each face's area took seconds. A pcurve read through
 the surface's inverse ends on a pole at the value its line from `a` to `b` gives (`topo`'s
@@ -688,6 +692,32 @@ through it: eight corners, twelve edges, six faces),
 `a_cloud_of_points_gives_one_hull_in_any_order` and `points_bounding_nothing_are_refused` are the
 gate, each hull checked closed, every point given on or beneath every face, no two faces across an
 edge one plane, and `V − E + F = 2`.
+
+## The convex hull of two circles that cross each other's planes is their developable, ruled between them
+
+**Gate:** `circles_hull::the_oloid_is_its_closed_forms`,
+`circles_hull::two_circles_linked_aslant_are_the_hull_of_their_points_in_the_limit`,
+`circles_hull::circles_one_beside_the_others_plane_are_refused`.
+
+**The convex hull of two circles that cross each other's planes is their developable, ruled
+between them** (`build::hull_of_circles`; brep-bench's geometry/oloid): built with its topology
+whole, no Boolean. A segment joining the circles lies in the boundary where one plane supports
+both, so the rulings are the outward normals `m` where the circles' support values agree,
+`Γ: h₁(m) = h₂(m)` with `hᵢ(m) = m·cᵢ + rᵢ |m − (m·nᵢ) nᵢ|`. The gradient of `hᵢ` is the point the
+plane touches circle `i` at, so the gradient of `h₁ − h₂` along `Γ` is the ruling: `Γ` is smooth
+where the circles do not meet, and every piece of it parts normals holding one of `±n₁` from ones
+holding one of `±n₂`, so it is found where it crosses the great arcs between them and traced round.
+Where a circle's touch point turns back along `Γ` its fold ends, and there the surface is parted
+into faces; between two such points both touch points run one way, so `σ = r₁|Δθ₁| + r₂|Δθ₂|` is a
+regular parameter of the face's rulings. Each face is the B-spline ruled between the touch points,
+of degree 7 along `σ` on the fewest uniform spans that hold both rims to an eighth of the tolerance
+(the rulings' ends are tied by an elliptic relation, so no rational net is exact), linear along the
+rulings; its edges are the circles' arcs, exact, and the rulings at its ends. A circle that does not
+cross the other's plane (a disc of it would be a face), circles that meet, and a face no 4096 spans
+hold are refused by what they are. The oloid (two circles of radius 10 at right angles, each through
+the other's centre) is four faces between six corners, its folds two arcs of 240°, its volume
+`(2/3)(2E(3/4) + K(3/4)) r³` and its area `4πr²` each to 1e-9; two circles of other radii linked
+aslant stand above the hull of 300 points on each by no more than its area times the chords' sag.
 
 ## Faces built apart are sewn into a solid by tolerant topology
 
