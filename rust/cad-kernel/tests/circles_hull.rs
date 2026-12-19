@@ -4,11 +4,11 @@
 //! limit, closed, its volume above every hull of points on them by no more than those points'
 //! chords allow; circles whose discs would be faces refused.
 use cad_kernel::build::{hull,hull_of_circles};
-use cad_kernel::geom::{tolerance,Surface,V};
+use cad_kernel::geom::{tolerance,Curve,Frame,Surface,V};
 use cad_kernel::props::volume;
 use cad_kernel::topo::Brep;
-use cad_kernel::util::space::{add,cross,scale,unit};
 use crate::brep::total_area;
+use crate::common::close_as;
 use std::f64::consts::{PI,TAU};
 
 /// `K(m)` and `E(m)`, the complete elliptic integrals in the parameter `m`, by the
@@ -36,10 +36,6 @@ fn holds(b: &Brep) {
     }
 }
 
-fn close(what: &str,a: f64,b: f64,within: f64) {
-    assert!((a-b).abs() <= within*b.abs(),"{what}: {a} against {b} ({:e})",(a-b)/b);
-}
-
 /// **The oloid is its closed forms**: two circles of radius 10 at right angles, each through the
 /// other's centre — four faces between six corners, its folds the two arcs of 240°.
 #[test]
@@ -49,21 +45,19 @@ fn the_oloid_is_its_closed_forms() {
     holds(&b);
     let (v,a) = (volume(&b),total_area(&b));
     let (k,e) = elliptic(0.75);
-    close("volume",v,2./3.*(2.*e+k)*r*r*r,1e-9);
-    close("area",a,4.*PI*r*r,1e-9);
+    close_as("volume",v,2./3.*(2.*e+k)*r*r*r);
+    close_as("area",a,4.*PI*r*r);
     assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(4,8,6),"faces, edges and corners");
     // the folds: four arcs of 120°, two on each circle
     let arcs: Vec<f64> = b.edges().iter().filter(|e| e.curve.kind() == "circle").map(|e| e.t[1]-e.t[0]).collect();
     assert_eq!(arcs.len(),4);
-    for t in arcs { close("an arc's turn",t,TAU/3.,1e-9); }
+    for t in arcs { close_as("an arc's turn",t,TAU/3.); }
 }
 
 /// The points of a circle about `o` square to `n` of radius `r`, `k` of them evenly round it.
 fn points(o: V,n: V,r: f64,k: usize) -> Vec<V> {
-    let n = unit(n);
-    let x = unit(cross(n,if n[0].abs() < 0.9 { [1.,0.,0.] } else { [0.,1.,0.] }));
-    let y = cross(n,x);
-    (0..k).map(|i| { let t = TAU*i as f64/k as f64; add(o,add(scale(x,r*t.cos()),scale(y,r*t.sin()))) }).collect()
+    let circle = Curve::Circle(Frame::about(o,n),r);
+    (0..k).map(|i| circle.point(TAU*i as f64/k as f64)).collect()
 }
 
 /// **Two circles of other radii, linked aslant, are the hull of their points in the limit**:

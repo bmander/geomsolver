@@ -833,8 +833,8 @@ fn apex_ahead(apices: &[V],p: V,t: V,h: f64,tol: Tol) -> Option<V> {
 fn apex_alone(a: &Surface,b: &Surface,p: V,tol: Tol) -> bool {
     [(a,b),(b,a)].into_iter().any(|(c,o)| tips_of(c).into_iter().any(|(f,half,apex)| {
         if distance(apex,p) > tol.flat() || o.implicit(apex).abs() > tol.flat() { return false }
-        let theirs: Vec<(Frame,f64,V)> = tips_of(o).into_iter().filter(|&(_,_,q)| distance(q,apex) <= tol.flat()).collect();
-        if !theirs.is_empty() { return theirs.iter().all(|&(g,kalf,_)| cones_apart((&f,half),(&g,kalf))) }
+        let mut theirs = tips_of(o).into_iter().filter(|&(_,_,q)| distance(q,apex) <= tol.flat()).peekable();
+        if theirs.peek().is_some() { return theirs.all(|(g,kalf,_)| cones_apart((&f,half),(&g,kalf))) }
         let g = o.gradient(apex);
         if !(norm(g) > 0.) { return false }
         let (a0,big_r,_) = lean(&f,half,unit(g));
@@ -3217,6 +3217,9 @@ fn off_both(a: &Surface,b: &Surface,p: V) -> f64 { a.implicit(p).abs().max(b.imp
 /// has a singular point): refused, not traced (one degree).
 pub(crate) const SHALLOW: f64 = 0.0175;
 
+/// The cosine within which a march runs the way a touch's branch does: `dot > BRANCH_LEAN`.
+pub(crate) const BRANCH_LEAN: f64 = 0.9;
+
 /// The cosine of the most a march's step turns through, about 5°: a step turning more is halved
 /// (`trace_landing`, and `meeting::parametric`'s march in both surfaces' parameters).
 pub(crate) const STEP_TURN: f64 = 0.996;
@@ -3472,7 +3475,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
         Some(t)
     };
     // whether a touch has a branch the way `t` a march runs
-    let aligned = |u: &Touch,t: V| u.branches.iter().any(|&d| dot(d,t) > 0.9);
+    let aligned = |u: &Touch,t: V| u.branches.iter().any(|&d| dot(d,t) > BRANCH_LEAN);
     let mut touches: Vec<Touch> = Vec::new();
     // the seeds, then each touch's half-branches: a start, and the sense its march leaves in (none:
     // both ways from a seed)

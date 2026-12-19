@@ -27,7 +27,7 @@ use crate::KernelError;
 use crate::geom::{tolerance,Curve,Frame,Surface,V};
 use crate::nurbs::{interpolate_on,BSpline,Net};
 use crate::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
-use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
+use crate::util::space::{across,add,cross,distance,dot,lerp,norm,scale,sub,unit};
 use std::collections::BTreeMap;
 use std::f64::consts::{PI,TAU};
 use std::sync::Arc;
@@ -94,14 +94,12 @@ fn trace(p: &Pair,m0: V) -> Option<Trace> {
     let t0 = p.tangent(m0);
     for _ in 0..200_000 {
         let t = p.tangent(m);
-        let Some(next) = p.settle(add(m,scale(t,h))) else { h /= 2.; if h < 1e-9 { return None } continue };
-        let moved = [0,1].map(|k| distance(p.c[k].foot(next),p.c[k].foot(m))/p.c[k].r);
-        let bend = norm(sub(p.tangent(next),t));
-        if moved.iter().any(|&d| d > 0.02) || bend > 0.02 || distance(next,m) > 2.*h {
-            h /= 2.;
-            if h < 1e-9 { return None }
-            continue
-        }
+        // a step that does not settle, or moves a touch point, turns or runs too far, halved
+        let kept = p.settle(add(m,scale(t,h))).filter(|&next| {
+            let moved = [0,1].map(|k| distance(p.c[k].foot(next),p.c[k].foot(m))/p.c[k].r);
+            !(moved.iter().any(|&d| d > 0.02) || norm(sub(p.tangent(next),t)) > 0.02 || distance(next,m) > 2.*h)
+        });
+        let Some(next) = kept else { h /= 2.; if h < 1e-9 { return None } continue };
         gone += distance(next,m);
         // round again: past the start along its tangent, near it
         if gone > 0.05 && distance(next,m0) < 0.1 && dot(sub(next,m0),t0) >= 0. && dot(sub(m,m0),t0) < 0. {
@@ -137,7 +135,7 @@ fn seeds(p: &Pair) -> Vec<V> {
     for s0 in [1.,-1.] {
         for s1 in [1.,-1.] {
             let (u,w) = (scale(p.c[0].f.z,s0),scale(p.c[1].f.z,s1));
-            let at = |b: f64| unit(add(scale(u,1.-b),scale(w,b)));
+            let at = |b: f64| unit(lerp(u,w,b));
             const N: usize = 4096;
             for i in 0..N {
                 let (mut lo,mut hi) = (i as f64/N as f64,(i+1) as f64/N as f64);
@@ -178,12 +176,11 @@ impl Stretch {
         let k = self.sigma.partition_point(|&x| x <= s).clamp(1,self.sigma.len()-1)-1;
         let (s0,s1) = (self.sigma[k],self.sigma[k+1]);
         let b = if s1 > s0 { ((s-s0)/(s1-s0)).clamp(0.,1.) } else { 0. };
-        let mut m = unit(add(scale(self.m[k],1.-b),scale(self.m[k+1],b)));
+        let mut m = unit(lerp(self.m[k],self.m[k+1],b));
         let angles = |m: V| [0,1].map(|c| self.angle[k][c]+turn(p.c[c].angle(m),self.angle[k][c]));
         let sigma = |a: [f64;2]| (0..2).map(|c| p.c[c].r*self.sign[c]*(a[c]-self.angle[0][c])).sum::<f64>();
         for _ in 0..40 {
-            let e1 = unit(cross(m,if m[0].abs() < 0.9 { [1.,0.,0.] } else { [0.,1.,0.] }));
-            let e2 = cross(m,e1);
+            let (e1,e2) = across(m);
             let dg = scale(p.ruling(m),-1.);
             let ds = add(scale(p.c[0].d_angle(m),p.c[0].r*self.sign[0]),scale(p.c[1].d_angle(m),p.c[1].r*self.sign[1]));
             let (f1,f2) = (p.g(m),sigma(angles(m))-s);
@@ -221,12 +218,11 @@ const DEGREE: usize = 7;
 fn ruled(p: &Pair,st: &Stretch,fit: f64) -> Option<Net> {
     let l = st.length();
     let mut spans = 1;
-    let degree = DEGREE;
     while spans <= 4096 {
-        let mut knots = vec![0.;degree+1];
+        let mut knots = vec![0.;DEGREE+1];
         knots.extend((1..spans).map(|i| l*i as f64/spans as f64));
-        knots.extend(vec![l;degree+1]);
-        let curves: Vec<BSpline> = (0..2).map(|c| interpolate_on(&|s| p.c[c].foot(st.at(p,s).0),degree,knots.clone()))
+        knots.extend(vec![l;DEGREE+1]);
+        let curves: Vec<BSpline> = (0..2).map(|c| interpolate_on(&|s| p.c[c].foot(st.at(p,s).0),DEGREE,knots.clone()))
             .collect::<Option<_>>()?;
         let held = (0..spans*4).all(|i| {
             let s = l*(i as f64+0.5)/(spans*4) as f64;
@@ -235,7 +231,7 @@ fn ruled(p: &Pair,st: &Stretch,fit: f64) -> Option<Net> {
         });
         if held {
             let poles = (0..curves[0].poles.len()).map(|i| vec![curves[0].poles[i],curves[1].poles[i]]).collect();
-            return Some(Net::of(degree,1,knots,vec![0.,0.,1.,1.],poles,None))
+            return Some(Net::of(DEGREE,1,knots,vec![0.,0.,1.,1.],poles,None))
         }
         spans *= 2;
     }
@@ -305,7 +301,7 @@ pub fn hull_of_circles(a: (V,V,f64),b: (V,V,f64)) -> Result<Brep,KernelError> {
                 let (r0,r1) = (p.rate(c,m0),p.rate(c,m1));
                 if (r0 > 0.) == (r1 > 0.) { continue }
                 let (mut lo,mut hi) = (0.,1.);
-                let at = |b: f64| p.settle(add(scale(m0,1.-b),scale(m1,b)));
+                let at = |b: f64| p.settle(lerp(m0,m1,b));
                 for _ in 0..60 {
                     let mid = 0.5*(lo+hi);
                     match at(mid) { Some(m) if (p.rate(c,m) > 0.) == (r0 > 0.) => lo = mid,_ => hi = mid }
@@ -358,8 +354,7 @@ pub fn hull_of_circles(a: (V,V,f64),b: (V,V,f64)) -> Result<Brep,KernelError> {
     let mut faces = Vec::new();
     for (i,st) in stretches.iter().enumerate() {
         let l = st.length();
-        let fit = tol/8.;
-        let mut net = ruled(&p,st,fit)
+        let mut net = ruled(&p,st,tol/8.)
             .ok_or_else(|| KernelError::failed("a hull of two circles: a face not held to the tolerance on 4096 spans"))?;
         // outward: the circle at v = 0 swapped onto v = 1 where the parameters' normal points in
         let (_,su,sv) = net.d1(0.5*l,0.5);
@@ -374,12 +369,13 @@ pub fn hull_of_circles(a: (V,V,f64),b: (V,V,f64)) -> Result<Brep,KernelError> {
         let mut side = |br: &mut crate::topo::Editor,k: usize,s0: f64,s1: f64| -> Result<Vec<Coedge>,KernelError> {
             let ring = &on_ring[k];
             let n = ring.len();
-            let (a0,a1) = (st.at(&p,s0).1[k],st.at(&p,s1).1[k]);
+            let ((m0,a0),(m1,a1)) = (st.at(&p,s0),st.at(&p,s1));
+            let (a0,a1) = (a0[k],a1[k]);
             let dir = if a1 > a0 { 1. } else { -1. };
-            let start = vertex(br,c[k].foot(st.at(&p,s0).0));
+            let start = vertex(br,c[k].foot(m0));
             let mut idx = (0..n).find(|&x| ring[x].1 == start)
                 .ok_or_else(|| KernelError::failed("a hull of two circles: a face's side starts at no vertex of its circle"))?;
-            let target = vertex(br,c[k].foot(st.at(&p,s1).0));
+            let target = vertex(br,c[k].foot(m1));
             let (mut s,mut a,mut out) = (s0,a0,Vec::new());
             for _ in 0..=n {
                 if ring[idx].1 == target && out.len() > 0 { break }

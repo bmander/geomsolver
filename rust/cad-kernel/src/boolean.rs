@@ -159,6 +159,15 @@ impl Surfaces {
         (0..3).all(|k| region.0[k] <= region.1[k])
             && super::ssi::same_over(&solids[s].faces()[f].surface,&solids[o].faces()[g].surface,self.tol.on_curve(),region)
     }
+
+    /// The faces of operand `o` (read by `located`) on one surface with operand `s`'s face `f`
+    /// that hold `p`, in their order: a face whose box stands farther than the tolerance holds no
+    /// point on it (as `solid_place` reads it), asked first and from the tree of `o`'s faces, so
+    /// that a piece is not read against every face of a solid of thousands for its surface.
+    fn holding<'a>(&'a self,solids: &'a Sides<&Brep>,located: &'a Located,(s,f): (Side,usize),o: Side,p: V) -> impl Iterator<Item = usize> + 'a {
+        located.faces_near(p).into_iter().filter(move |&g| located.face_gap(g,p) <= self.tol.length()
+            && self.one(solids,(s,f),(o,g)) && located.face_holds(g,p))
+    }
 }
 
 /// **The pairs of faces `Arrangement::classed` reads**, each `(i, j)` with `i < j` handed
@@ -173,15 +182,15 @@ impl Surfaces {
 fn classed_pairs<'s>(faces: &[(Side,usize,Box3)],surface: &dyn Fn(usize) -> &'s Surface,tol: Tol,visit: &mut dyn FnMut(usize,usize)) {
     use crate::util::space::{cross,dot,unit};
     let mut add = |a: usize,b: usize| { if a != b { visit(a.min(b),a.max(b)) } };
-    // boxes that meet, grown (twice over, for the rounding of the sweep)
-    let pad = 2.*tol.sharing()+tol.length();
+    // boxes that meet, grown (twice over, for the rounding of the sweep); a sort is stable, so
+    // faces at one `x` stay in their order
+    let pad = 2.*(2.*tol.sharing()+tol.length());
     let mut by_x: Vec<usize> = (0..faces.len()).collect();
-    by_x.sort_by(|&a,&b| faces[a].2.0[0].total_cmp(&faces[b].2.0[0]).then(a.cmp(&b)));
+    by_x.sort_by(|&a,&b| faces[a].2.0[0].total_cmp(&faces[b].2.0[0]));
     for (k,&i) in by_x.iter().enumerate() {
-        let (lo,hi) = faces[i].2;
         for &j in &by_x[k+1..] {
-            if faces[j].2.0[0] > hi[0]+2.*pad { break }
-            if (0..3).all(|c| faces[j].2.0[c] <= hi[c]+2.*pad && lo[c] <= faces[j].2.1[c]+2.*pad) { add(i,j); }
+            if faces[j].2.0[0] > faces[i].2.1[0]+pad { break }
+            if overlap(&faces[i].2,&faces[j].2,pad) { add(i,j); }
         }
     }
     // the surfaces: a distance from the origin where the kind has one, else none (paired with all)
@@ -200,7 +209,7 @@ fn classed_pairs<'s>(faces: &[(Side,usize,Box3)],surface: &dyn Fn(usize) -> &'s 
         match keyed(s) { Some((d,o)) => entry.0.push((d,o,i)),None => entry.1.push(i) }
     }
     for (keys,rest) in kinds.values_mut() {
-        keys.sort_by(|a,b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+        keys.sort_by(|a,b| a.0.total_cmp(&b.0));
         // within the tolerance twice over, and what a turn of `PARALLEL` (ten times over) moves a
         // point as far from the origin as the farthest frame's by
         let far = keys.iter().map(|k| k.1).fold(0.,f64::max);
@@ -671,11 +680,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol) -> Res
         // whether what is left closes is the result's check
         let Some(&first) = inner.peek() else { continue };
         // a face of the other on this one's surface holding `p`
-        // (a face whose box stands farther than the tolerance holds no point on it, as
-        // `solid_place` reads it: asked first, so that a piece is not read against every face of a
-        // solid of thousands for its surface)
-        let partner = |p: V| (0..solids[other].faces().len()).find(|&g| located[other].face_gap(g,p) <= tol.length()
-            && surfaces.one(&solids,(s,fi),(other,g)) && located[other].face_holds(g,p));
+        let partner = |p: V| surfaces.holding(&solids,&located[other],(s,fi),other,p).next();
         let (p,place) = inner.map(|p| (p,if partner(p).is_some() { Place::On } else { located[other].solid_place(p) }))
             .find(|&(p,place)| place != Place::On || partner(p).is_some())
             .unwrap_or((first,Place::On));
@@ -1017,10 +1022,9 @@ fn arranged(operands: &[&Brep],given: &[Given],clips: usize,tol: Tol) -> Result<
         let mut from = vec![Origin {operand:s.0,face:fi,alike:true}];
         let mut stood_for = false;
         for o in solids.all().filter(|&o| o != s) {
-            for (g,h) in solids[o].faces().iter().enumerate() {
-                if located[o].face_gap(g,p) > tol.length() || !surfaces.one(&solids,(s,fi),(o,g)) || !located[o].face_holds(g,p) { continue }
+            for g in surfaces.holding(&solids,&located[o],(s,fi),o,p) {
                 if o < s { stood_for = true; }
-                from.push(Origin {operand:o.0,face:g,alike:facing_alike(f,h,p)});
+                from.push(Origin {operand:o.0,face:g,alike:facing_alike(f,&solids[o].faces()[g],p)});
             }
         }
         let note = said(&|| format!("at {p:?}: {from:?}{}",if stood_for { ", stood for by a lower operand's" } else { "" }));
@@ -1075,8 +1079,7 @@ pub(crate) fn trimmed(operands: &[&Brep],given: &[Given],meet: Meet<'_>,side: &(
             if crate::debug() { eprintln!("trimmed: a piece of operand {} face {fi} ({}) has no point inside: dropped",s.0,f.surface.kind()) }
             return Ok(None)
         };
-        let stood_for = solids.all().filter(|&o| o < s).any(|o| (0..solids[o].faces().len()).any(|g|
-            located[o].face_gap(g,p) <= tol.length() && surfaces.one(&solids,(s,fi),(o,g)) && located[o].face_holds(g,p)));
+        let stood_for = solids.all().filter(|&o| o < s).any(|o| surfaces.holding(&solids,&located[o],(s,fi),o,p).next().is_some());
         if stood_for {
             if crate::debug() { eprintln!("trimmed: a piece of operand {} face {fi} ({}) at {p:?} stood for by a lower operand's",s.0,f.surface.kind()) }
             return Ok(None)
@@ -3847,22 +3850,30 @@ fn onto(roots: Vec<(f64,bool)>,exact: &[(f64,bool)],speed: f64,tol: Tol) -> Vec<
 /// `1e3` tolerances, a touch — placed only to the square root of the tolerance — `1e4`.
 fn onto_reach(touch: bool,tol: Tol) -> f64 { if touch { tol.landed() } else { tol.near() } }
 
+/// `p`'s foot on curve `c` over `span`: the parameter read for it (a closed curve's moved into the
+/// span's period), that clamped to the span, and the distance of the point there from `p`.
+fn foot(c: &Curve,span: [f64;2],p: V) -> (f64,f64,f64) {
+    let mut t = c.inverse(p);
+    if let Some(period) = c.period() { t = around(t,span[0],period); }
+    let s = t.clamp(span[0],span[1]);
+    (t,s,distance(c.point(s),p))
+}
+
 /// **Whether a march from `p` along `d` runs along an edge the two touch along**: `p` within
 /// `spread` of one over its stretch, and `d` within the turn a touch's branch is matched to a march
-/// by (`dot > 0.9`) of the edge's tangent there, either way along it — but at an end of the stretch
-/// only into it (`ssi::queue_branches`).
+/// by (`ssi::BRANCH_LEAN`) of the edge's tangent there, either way along it — but at an end of the
+/// stretch only into it (`ssi::queue_branches`).
 fn runs_along(stretches: &[(&Curve,[f64;2])],spread: f64,p: V,d: V) -> bool {
     use crate::util::space::{dot,normalised};
+    use super::ssi::BRANCH_LEAN;
     let Some(d) = normalised(d) else { return false };
     stretches.iter().any(|&(c,span)| {
-        let mut t = c.inverse(p);
-        if let Some(period) = c.period() { t = around(t,span[0],period); }
-        let s = t.clamp(span[0],span[1]);
-        if !(distance(c.point(s),p) <= spread) { return false }
+        let (t,s,gap) = foot(c,span,p);
+        if !(gap <= spread) { return false }
         let Some(k) = normalised(c.tangent(s)) else { return false };
         let lean = dot(k,d);
         // (past an end the stretch is none of the edge's: only a way back into it runs along it)
-        if t <= span[0] { lean > 0.9 } else if t >= span[1] { lean < -0.9 } else { lean.abs() > 0.9 }
+        if t <= span[0] { lean > BRANCH_LEAN } else if t >= span[1] { lean < -BRANCH_LEAN } else { lean.abs() > BRANCH_LEAN }
     })
 }
 
@@ -3880,12 +3891,8 @@ fn landing(surfaces: [&Surface;2],stretches: &[(&Curve,[f64;2])],spread: f64,tol
     let (sa,sb) = (surfaces[0],surfaces[1]);
     let project = |x: V| sa.point(sa.inverse(x));
     // the nearest edge they touch along, and `p`'s foot on it
-    let (c,span,s0,gap) = stretches.iter().map(|&(c,span)| {
-        let mut t = c.inverse(p);
-        if let Some(period) = c.period() { t = around(t,span[0],period); }
-        let t = t.clamp(span[0],span[1]);
-        (c,span,t,distance(c.point(t),p))
-    }).min_by(|x,y| x.3.total_cmp(&y.3))?;
+    let (c,span,s0,gap) = stretches.iter().map(|&(c,span)| { let (_,s,gap) = foot(c,span,p); (c,span,s,gap) })
+        .min_by(|x,y| x.3.total_cmp(&y.3))?;
     if !(gap <= spread) || !(gap > tol.length()) { return None }
     // across the edge in `a`, toward `p`'s side
     let side = {
@@ -4035,10 +4042,10 @@ impl<'s,'a> FaceCut<'s,'a> {
         // node of its vertex, which `pieces_of_face` would take it for: a node's width off one, it is
         // that node already)
         let held = |v: u32,uv: Uv| -> Uv {
-            let nodes: Vec<Uv> = self.nodes.get(&v).cloned().unwrap_or_default();
+            let nodes: &[Uv] = self.nodes.get(&v).map_or(&[],Vec::as_slice);
             if nodes.is_empty() || nodes.iter().any(|q| (q[0]-uv[0]).abs() < NODE && (q[1]-uv[1]).abs() < NODE) { return uv }
             let p = f.surface.point(uv);
-            nodes.into_iter().filter(|&q| distance(f.surface.point(q),p) <= tol.near())
+            nodes.iter().copied().filter(|&q| distance(f.surface.point(q),p) <= tol.near())
                 .min_by(|a,b| (a[0]-uv[0]).hypot(a[1]-uv[1]).total_cmp(&(b[0]-uv[0]).hypot(b[1]-uv[1]))).unwrap_or(uv)
         };
         // (a step that `leaps` is halved, down to a trillionth of the walk: beside a pole the parameter round it turns as fast as the
@@ -4996,7 +5003,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
     let face_area: f64 = areas.iter().filter(|&&a| a > 0.).sum();
     // what each outer cycle is read clear of without reading it (`reading::Clearing`), drawn the
     // first time a hole asks: a face cut by ten thousand drills has as many outer cycles as holes
-    let clear: Vec<std::sync::OnceLock<reading::Clearing>> = (0..pieces.len()).map(|_| std::sync::OnceLock::new()).collect();
+    let mut clear: Vec<Option<reading::Clearing>> = (0..pieces.len()).map(|_| None).collect();
     for i in (0..cycles.len()).filter(|&i| areas[i] <= 0.) {
         // a hole goes in the smallest outer cycle holding a point of it, read against that cycle
         // (`reading::holds`). An outer cycle sharing one of its edges is on that edge's other
@@ -5008,7 +5015,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
         let mut host: Option<usize> = None;
         for (k,(o,_)) in pieces.iter().enumerate() {
             if cycles[*o].iter().any(|h| cycles[i].iter().any(|g| g.edge == h.edge)) { continue }
-            if clear[k].get_or_init(|| reading::clearing(&cycles[*o],&drawn[*o],out,pool)).clears(probe) { continue }
+            if clear[k].get_or_insert_with(|| reading::clearing(&cycles[*o],&drawn[*o],out,pool)).clears(probe) { continue }
             let held = reading::holds(std::slice::from_ref(&cycles[*o]),&drawn[*o],bar,f,out,pool,probe);
             if held == Some(true) && host.is_none_or(|h| areas[*o] < areas[pieces[h].0]) { host = Some(k); }
         }

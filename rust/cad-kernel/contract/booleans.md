@@ -798,7 +798,9 @@ and every reading that walked them all for each of them made the cut quadratic. 
 in a solid of more than `INDEXED` (64) faces against the faces whose boxes, grown by
 `Tol::both`, hold it or meet the ray (a bounding volume hierarchy grown at the first point,
 `Located::indexed`); a piece's point is read against a face of the other solid for its surface only
-where the face's box stands within the tolerance of it (`face_gap`, asked before `Surfaces::one`).
+where the face's box stands within the tolerance of it, the faces the same tree holds it in
+(`Located::faces_near`) and each box (`face_gap`) asked before `Surfaces::one`
+(`Surfaces::holding`).
 A hole is offered to an outer cycle only when its probe is not clear of the cycle's outline box in
 the parameters and its halves' box in space (`reading::Clearing`, drawn the first time a hole asks);
 an end laid across at a vertex is read against the parameters the halves record at that vertex, not

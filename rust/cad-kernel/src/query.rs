@@ -1318,13 +1318,11 @@ fn line_cone(p: V,d: V,t: [f64;2],f: &super::geom::Frame,r: f64,a: f64,surface: 
     let (sa,ca) = a.dsin_cos();
     if !(ca.abs() > part::ALIGNED) { return Err(Uncertified::NoForm) }
     let k = sa/ca;
-    // the distance from either sheet, `(ρ − |r + z tan a|) cos a`, and the radius `r + z tan a` the
-    // own sheet has at the height of the line's point at `s`
-    let local = |s: f64| f.local(add(p,scale(d,s)));
-    let off = |s: f64| { let x = local(s); (x[0].dhypot(x[1])-(r+k*x[2]).abs()).abs()*ca.abs() };
-    if [t[0],0.5*(t[0]+t[1]),t[1]].into_iter().all(|s| off(s) <= tol.length()) {
-        let radius = |s: f64| r+k*local(s)[2];
-        let ends = t.map(radius);
+    // at the line's ends and middle, the radius `r + z tan a` the own sheet has at the point's
+    // height, and the distance from either sheet, `(ρ − |r + z tan a|) cos a`
+    let read = [t[0],0.5*(t[0]+t[1]),t[1]].map(|s| { let x = f.local(add(p,scale(d,s))); (r+k*x[2],x[0].dhypot(x[1])) });
+    if read.iter().all(|&(w,rho)| (rho-w.abs()).abs()*ca.abs() <= tol.length()) {
+        let ends = [read[0].0,read[2].0];
         if ends.iter().all(|&w| w >= -tol.length()) { return Ok(Meets::Along) }
         if ends.iter().any(|&w| w > tol.length()) { return Err(Uncertified::NoForm) }
         return Ok(Meets::At((0..2).filter(|&i| ends[i] >= -tol.length()).map(|i| (t[i],true)).collect()))
@@ -3154,6 +3152,26 @@ impl<'a> Located<'a> {
     /// How far face `fi`'s box is from `p`: no point of the face or its edges is nearer.
     pub fn face_gap(&self,fi: usize,p: V) -> f64 { gap(self.space[fi],p) }
 
+    /// The faces' boxes in a tree, grown by twice `Tol::both` (past what any reading of them grows
+    /// them by, so the tree's slabs, read in another order of rounding, leave out none it would
+    /// keep): none where the solid has too few faces to index.
+    fn index(&self) -> Option<&crate::util::bvh::Bvh<3>> {
+        self.indexed.get_or_init(|| (self.space.len() > INDEXED).then(|| { let grow = 2.*self.tol.both();
+            crate::util::bvh::Bvh::new(self.space.iter().map(|&(lo,hi)| crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)})) }))
+            .as_ref()
+    }
+
+    /// The faces that may stand within the tolerance of `p`, in their order: those whose boxes
+    /// in the tree hold it, so a point is not read against every face of a solid of thousands, or
+    /// every face where the solid has too few to index. A caller reads each box (`face_gap`).
+    pub(crate) fn faces_near(&self,p: V) -> Vec<usize> {
+        let Some(tree) = self.index() else { return (0..self.space.len()).collect() };
+        let mut found = Vec::new();
+        tree.query_box(crate::util::bvh::Bounds {lo:p,hi:p},|fi| found.push(fi));
+        found.sort_unstable();
+        found
+    }
+
     /// The point of an edge nearest `p`: its parameter and distance.
     pub fn nearest(&self,e: u32,p: V) -> (f64,f64) {
         let e = &self.b.edges()[e as usize];
@@ -3430,21 +3448,7 @@ impl<'a> Located<'a> {
     /// the parity of the faces a ray from it crosses (a ray grazing an edge or touching a face, or
     /// one whose reading against a face was refused, is abandoned for another direction).
     pub fn solid_place(&self,p: V) -> Place {
-        // the faces whose boxes, grown by twice `Tol::both` (past what either reading below grows
-        // them by, so the tree's slabs, read in another order of rounding, leave out none they
-        // would keep), a line from `p` along `d` meets within `[0, reach]` (a point, `d` nought):
-        // every face, where the solid has too few to index, in their order either way
-        let indexed = self.indexed.get_or_init(|| (self.space.len() > INDEXED).then(|| { let grow = 2.*self.tol.both();
-            crate::util::bvh::Bvh::new(self.space.iter().map(|&(lo,hi)| crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)})) }));
-        let near = |d: V,reach: f64| -> Vec<usize> {
-            let Some(tree) = indexed else { return (0..self.space.len()).collect() };
-            let mut found = Vec::new();
-            if d == [0.;3] { tree.query_box(crate::util::bvh::Bounds {lo:p,hi:p},|fi| found.push(fi)) }
-            else { tree.query_ray(p,d,0.,reach,|fi| found.push(fi)) }
-            found.sort_unstable();
-            found
-        };
-        for fi in near([0.;3],0.) {
+        for fi in self.faces_near(p) {
             let f = &self.b.faces()[fi];
             // (a face whose box stands farther than the tolerance holds no point on it: its
             // surface's distance not asked, which a fitted sheet reads by searching its poles)
@@ -3468,7 +3472,13 @@ impl<'a> Located<'a> {
             let reach = exit+self.tol.length()+part::PART*self.size;
             let ray = Curve::Line {p,d};
             let mut crossings = 0;
-            for fi in near(d,reach) {
+            // the faces whose boxes a line from `p` along `d` meets within `[0, reach]`, in their
+            // order (every face, where the solid has too few to index)
+            let crossed: Vec<usize> = match self.index() {
+                Some(tree) => { let mut found = Vec::new(); tree.query_ray(p,d,0.,reach,|fi| found.push(fi)); found.sort_unstable(); found }
+                None => (0..self.space.len()).collect(),
+            };
+            for fi in crossed {
                 // (a face whose box the ray misses is crossed nowhere: its surface is not cut for it)
                 let (lo,hi) = self.space[fi];
                 if line_in_box(p,d,[0.,reach],(lo.map(|x| x-self.tol.both()),hi.map(|x| x+self.tol.both()))).is_none() { continue }

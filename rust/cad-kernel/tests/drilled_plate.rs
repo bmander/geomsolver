@@ -10,9 +10,8 @@ use cad_kernel::geom::{tolerance,Surface};
 use cad_kernel::props::volume;
 use cad_kernel::topo::Brep;
 use crate::brep::total_area;
+use crate::common::close_as;
 use std::f64::consts::PI;
-
-fn close(what: &str,a: f64,b: f64) { assert!((a-b).abs() <= 1e-9*b.abs(),"{what}: {a} against {b} ({:e})",(a-b)/b); }
 
 /// The drills of an `n` × `n` grid at a pitch of 4, each of radius 1.5 through a plate 2 thick,
 /// joined two by two into one tool.
@@ -37,9 +36,11 @@ fn a_plate_cut_by_four_hundred_drills_at_once_is_its_closed_form() {
     let plate = block([0.;3],[side,side,2.]).unwrap();
     let cut = combined(&plate,&drills(n),Op::Cut,0.).unwrap();
     cut.check(tolerance(cut.size())).unwrap();
-    let holes = (n*n) as f64;
-    close("volume",volume(&cut),2.*(side*side-holes*PI*1.5*1.5));
-    close("area",total_area(&cut),2.*(side*side-holes*PI*1.5*1.5)+4.*side*2.+holes*2.*PI*1.5*2.);
+    let (holes,r) = ((n*n) as f64,1.5);
+    // the top and bottom, each the plate less its holes; the four sides; and the bores
+    let faces = side*side-holes*PI*r*r;
+    close_as("volume",volume(&cut),2.*faces);
+    close_as("area",total_area(&cut),2.*faces+4.*side*2.+holes*2.*PI*r*2.);
     // the plate's six faces, its top and bottom each with a hole for every drill, and every bore
     let planes: Vec<_> = cut.faces().iter().filter(|f| matches!(f.surface,Surface::Plane(_))).collect();
     assert_eq!(planes.len(),6,"the plate's faces");
@@ -60,5 +61,5 @@ fn drills_off_the_plate_or_across_its_edge_cut_only_what_they_meet() {
     cut.check(tolerance(cut.size())).unwrap();
     let r2 = 1.5*1.5;
     let (whole,notched) = ((10*n) as f64,n as f64);
-    close("volume",volume(&cut),2.*(42.*4.*n as f64-whole*PI*r2-notched*PI*r2/2.));
+    close_as("volume",volume(&cut),2.*(42.*4.*n as f64-whole*PI*r2-notched*PI*r2/2.));
 }

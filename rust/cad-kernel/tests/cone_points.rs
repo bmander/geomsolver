@@ -7,20 +7,17 @@
 //! touching or untraced at one placing in six or so and built at the rest.
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{block,cone,revolve,sphere};
-use cad_kernel::geom::{Curve,Frame,Surface,V};
+use cad_kernel::geom::{Curve,Frame,Rigid,Surface,V};
 use cad_kernel::props::volume;
 use cad_kernel::query::{curve_surface,Meets};
 use cad_kernel::topo::Brep;
 use cad_kernel::util::space::{add,cross,distance,dot,scale,sub,unit};
 use cad_kernel::{Profile,ProfileEdge};
 use std::f64::consts::{PI,TAU};
+use crate::common::{cut_whole,touching,united};
 
 /// `v` turned by `angle` about `axis`.
-fn turned(v: V,axis: V,angle: f64) -> V {
-    let k = unit(axis);
-    let (s,c) = angle.sin_cos();
-    add(add(scale(v,c),scale(cross(k,v),s)),scale(k,dot(k,v)*(1.-c)))
-}
+fn turned(v: V,axis: V,angle: f64) -> V { Rigid::turn([0.;3],axis,angle).vector(v) }
 
 /// The `k`th of a few turns and places, a direction and the axis's partner by it.
 fn placed(k: usize) -> (V,V) {
@@ -42,29 +39,6 @@ fn lemon(x: V,y: V,side: V,beta: f64) -> Brep {
     let arc = ProfileEdge::Arc {frame:Frame::new(add(mid,scale(toward,big)),normal,scale(toward,-1.)),r,span:Some([-beta,beta])};
     let section = Profile {origin:x,normal,loops:vec![vec![ProfileEdge::Line {a:x,b:y},arc]],names:Vec::new()};
     revolve(&section,x,along,TAU).unwrap()
-}
-
-/// The union of `a` and `b`, which touch at a point or along a line alone: valid, the two whole.
-fn united(a: &Brep,b: &Brep,what: &str) {
-    let union = combined(a,b,Op::Union,0.).unwrap_or_else(|m| panic!("{what}, union: {m}"));
-    union.check(1e-8).unwrap_or_else(|m| panic!("{what}, union: {m}"));
-    let (v,want) = (volume(&union),volume(a)+volume(b));
-    assert!((v-want).abs() <= 1e-12*want,"{what}, union: {v} against {want}");
-}
-
-/// Every Boolean of `a` and `b`, touching at a point alone, either way round: the union both whole,
-/// the cut the first whole, the common part empty or refused as nothing (never a solid).
-fn touching(a: &Brep,b: &Brep,what: &str) {
-    for (x,y) in [(a,b),(b,a)] {
-        united(x,y,what);
-        let cut = combined(x,y,Op::Cut,0.).unwrap_or_else(|m| panic!("{what}, cut: {m}"));
-        cut.check(1e-8).unwrap_or_else(|m| panic!("{what}, cut: {m}"));
-        let vx = volume(x);
-        assert!((volume(&cut)-vx).abs() <= 1e-12*vx,"{what}, cut: {} against {vx}",volume(&cut));
-        if let Ok(common) = combined(x,y,Op::Common,0.) {
-            assert!(volume(&common).abs() <= 1e-12*vx,"{what}, common: {}",volume(&common));
-        }
-    }
 }
 
 /// The area of the unit sphere within `a` of one direction and within `b` of another `g` from it.
@@ -172,10 +146,7 @@ fn two_cones_tangent_along_a_generator_both_faces_end_on() {
             let (a,b) = (sector(w,unit(sub(c,w)),g,2.*s,2.*ta),sector(x,unit(sub(x,c)),g,s,2.*tb));
             let what = format!("placing {k}, turns {ta} and {tb}");
             united(&a,&b,&what);
-            let cut = combined(&a,&b,Op::Cut,0.).unwrap_or_else(|m| panic!("{what}, cut: {m}"));
-            cut.check(1e-8).unwrap_or_else(|m| panic!("{what}, cut: {m}"));
-            let va = volume(&a);
-            assert!((volume(&cut)-va).abs() <= 1e-10*va,"{what}, cut: {} against {va}",volume(&cut));
+            cut_whole(&a,&b,&what,1e-10);
         }
     }
 }
@@ -197,14 +168,13 @@ fn a_line_along_a_cones_generator_is_read_by_its_sheets() {
     // from the apex along a generator of the other sheet, and back along the own sheet
     let d = f.dir([(PI/3.).sin()*0.6f64.cos(),(PI/3.).sin()*0.6f64.sin(),-(PI/3.).cos()]);
     let line = Curve::Line {p:f.o,d};
-    for (t,want) in [([0.5,3.],"nowhere"),([0.,3.],"at the apex"),([-3.,-0.5],"along it")] {
+    let cases: [([f64;2],&str,&dyn Fn(&Meets) -> bool);3] = [
+        ([0.5,3.],"nowhere",&|m| matches!(m,Meets::At(r) if r.is_empty())),
+        ([0.,3.],"at the apex",&|m| matches!(m,Meets::At(r) if r.len() == 1 && r[0].0.abs() <= 1e-9)),
+        ([-3.,-0.5],"along it",&|m| matches!(m,Meets::Along)),
+    ];
+    for (t,want,holds) in cases {
         let met = curve_surface(&line,t,&cone,1e-9);
-        let ok = match &met {
-            Meets::At(r) if want == "nowhere" => r.is_empty(),
-            Meets::At(r) if want == "at the apex" => r.len() == 1 && r[0].0.abs() <= 1e-9,
-            Meets::Along => want == "along it",
-            _ => false,
-        };
-        assert!(ok,"{t:?}: {met:?}, not {want}");
+        assert!(holds(&met),"{t:?}: {met:?}, not {want}");
     }
 }
