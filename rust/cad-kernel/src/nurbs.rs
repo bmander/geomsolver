@@ -1052,7 +1052,8 @@ pub struct Net {
 }
 
 /// **What is read once of a net and kept in it** (`util::kept`, #1082): its spans' index
-/// (`NetIndex`), the tree of its poles, its size, coarse parameter tiles and recent wide enclosures.
+/// (`NetIndex`), the tree of its poles, its size, coarse parameter tiles, recent wide enclosures
+/// and the knots it may crease at.
 #[derive(Clone,Debug,Default,PartialEq)]
 pub(crate) struct NetKept {
     pub(crate) tiles: crate::util::kept::Kept<Option<Box<crate::enclose::tiles::Tile>>>,
@@ -1060,6 +1061,9 @@ pub(crate) struct NetKept {
     index: crate::util::kept::Kept<NetIndex>,
     poles: crate::util::kept::Kept<crate::util::bvh::Bvh<3>>,
     pub(crate) size: crate::util::kept::Kept<f64>,
+    /// Its knots within the domain of multiplicity at least the degree, along `u` and `v`: where it
+    /// may crease (`geom::creased`), read at each step of a foot's search.
+    pub(crate) joints: [crate::util::kept::Kept<Vec<f64>>;2],
 }
 
 impl Net {

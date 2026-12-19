@@ -475,7 +475,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     // ball on the face beyond's offset and the other side's face's in its stretch, each stretch of
     // it within one of the crease's
     let beside = super::overrun::seams_beside(b,&m.uses,&sides_all,&chain,&ending);
-    let over = if beside.is_empty() { Vec::new() } else { super::overrun::overruns(b,&beside,&on_faces,r,tol,[false;2]) };
+    let over = if beside.is_empty() { Vec::new() } else { super::overrun::overruns(b,&beside,&on_faces,r,tol,[false;2],None) };
     let meets: Vec<(usize,super::super::geom::Traced)> = over.iter().map(|o| {
         let i = stretch_at(o.at[0]).0;
         if stretch_at(o.at[1]).0 != i {
@@ -484,7 +484,8 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         }
         let st = &stretches[i];
         let mut s = [st.onto.a.clone(),st.onto.b.clone()];
-        s[o.k] = o.offset.clone();
+        let super::overrun::Beyond::Face {offset,..} = &o.beyond else { unreachable!("no lip beside a smooth crease") };
+        s[o.k] = offset.clone();
         let [x,y] = s;
         Ok((i,super::super::geom::Traced::new(x,y,Vec::new(),false)))
     }).collect::<Result<_,KernelError>>()?;

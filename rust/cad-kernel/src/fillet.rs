@@ -1261,7 +1261,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     let on_spine = |u: f64| { let c = spine.point(t0+span*u); (c,[toward(0,c),toward(1,c)]) };
     // (a stretch may run to an end where the run goes on tangent into the next, which takes on there)
     let open = [0,1].map(|j| ends.get(j).is_some_and(|e| e.trim.cuts.iter().any(|c| matches!(c,Cut::Section {..}))));
-    let spills = !beside.is_empty() && !overrun::overruns(b,&beside,&on_spine,r,tol,open).is_empty();
+    let spills = !beside.is_empty() && !overrun::overruns(b,&beside,&on_spine,r,tol,open,Some(concave)).is_empty();
     if spills && ends.is_empty() {
         return Err(KernelError::failed(format!("the ball of {} runs across a seam round a loop that closes, which is not built yet",
             names())))
@@ -1290,17 +1290,23 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     let on_guide = |u: f64| -> (V,[V;2]) { let c = onto.project(guide.point(u.clamp(0.,1.))); (c,[toward(0,c),toward(1,c)]) };
     // (where a contact runs across a seam, the ball there on the face beyond's offset, read again
     // along the guide)
-    let over = if spills { overrun::overruns(b,&beside,&on_guide,r,tol,open) } else { Vec::new() };
-    let meetings: Vec<super::geom::Traced> = over.iter().map(|o| {
-        let mut s = [oa.clone(),ob.clone()];
-        s[o.k] = o.offset.clone();
-        let [x,y] = s;
-        super::geom::Traced::new(x,y,Vec::new(),false)
+    // (and where it runs against a lip, along the other side's offset to the ball the lip holds)
+    let over = if spills { overrun::overruns(b,&beside,&on_guide,r,tol,open,Some(concave)) } else { Vec::new() };
+    let meetings: Vec<Option<super::geom::Traced>> = over.iter().map(|o| match &o.beyond {
+        overrun::Beyond::Face {offset,..} => {
+            let mut s = [oa.clone(),ob.clone()];
+            s[o.k] = offset.clone();
+            let [x,y] = s;
+            Some(super::geom::Traced::new(x,y,Vec::new(),false))
+        }
+        overrun::Beyond::Lip(_) => None,
     }).collect();
     let frame_of = |u: f64| -> (V,[V;2]) {
-        match over.iter().position(|o| o.holds(u)) {
-            Some(i) => over[i].frame(&meetings[i],guide.point(u.clamp(0.,1.)),&|c| toward(1-over[i].k,c)),
-            None => on_guide(u),
+        let Some(i) = over.iter().position(|o| o.holds(u)) else { return on_guide(u) };
+        let (o,u) = (&over[i],u.clamp(0.,1.));
+        match &meetings[i] {
+            Some(meeting) => o.frame(meeting,guide.point(u),&|c| toward(1-o.k,c)),
+            None => o.against(b,[oa,ob][1-o.k],on_guide(u),guide.d2(u).1,r,&|c| toward(1-o.k,c)),
         }
     };
     let frame_at = |u: f64| -> (V,[V;2]) {
@@ -1315,6 +1321,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // (read uncached: the band's probes are no stations the fit asks for; a face a contact runs
     // onto across a seam one of its side's)
     let mut held = sides_faces.clone();
+    // (a lip's face beyond, which the ball touches only at the lip, one of its side's too)
     for o in &over { held[o.k].push(o.into); }
     holds_ball(b,&uses,&held,&chain,&ends,&frame_of,&surfaces,sides,r,reach,tol,&names(),wedge)?;
     // fitted to a tenth of the boundary's own tolerance however loosely `tol` reads it
@@ -1327,7 +1334,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // contacts the same, so the two pieces end on one arc; the side's own ball's plane cuts the two
     // canals, which part beyond it, along two curves)
     for (j,end) in ends.iter_mut().enumerate() {
-        if !over.iter().any(|o| o.ends()[j]) { continue }
+        if !over.iter().any(|o| !o.lip() && o.ends()[j]) { continue }
         for cut in &mut end.trim.cuts {
             let Cut::Section {o:at,keep,..} = cut else { continue };
             let side = |u: f64| dot(sub(frame_of(u).0,*at),*keep);
@@ -1386,13 +1393,15 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     let piece = if ends.is_empty() && cuts.iter().any(|c| !c.is_empty()) {
         build_ring(b,&chain,&net,&strips,reversed,concave,tol,net_err,&cuts)?
     } else if ends.is_empty() { build(b,&chain,&net,&strips,reversed,concave,tol,net_err,split)? } else {
+        // (a lip's contact on its side's own surface, the strip running on along it)
+        let onto_faces: Vec<overrun::Overrun> = over.iter().filter(|o| !o.lip()).cloned().collect();
         open_run(b,&chain,&net,net_err,strips,&frame_at,&|_| r,&|u| guide.d2(u.clamp(0.,1.)).1,&trims,reversed,concave,tol,
-            &over)?
+            &onto_faces)?
     };
     // (no contact given on a side whose contact runs onto another face: it leaves the side's
-    // surface there)
+    // surface there; against a lip it does not)
     let given: Vec<_> = canal_given(&piece,&net,&contacts,&own).into_iter()
-        .filter(|g| !over.iter().any(|o| g.surfaces[1] == own[o.k]))
+        .filter(|g| !over.iter().any(|o| !o.lip() && g.surfaces[1] == own[o.k]))
         .chain(overrun::given(&piece,&net,&contacts,&over)).collect();
     let mut ed = piece.edit();
     ed.give_all(&given);

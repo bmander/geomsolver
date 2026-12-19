@@ -992,3 +992,32 @@ read 1.2 off one of them from a foot along the run-on, the march of the two offs
 onto a second branch 1.4 away, and the round of 0.6 down the bow's crease rolled off its own meeting
 and was refused.
 
+
+## A sheet's distance at a crease is the point's from the crease, and a foot's search stops on it
+
+**Gate:** `creased_sheets::a_sheets_distance_in_a_creases_fan_is_the_points_from_the_crease`.
+
+**A sheet's distance at a crease is the point's from the crease** (`geom::patch_side`, the
+`implicit` and `gradient` of `Surface::BSpline`, `Surface::Offset` and `Surface::Defined`): a
+crease is a knot within the domain of multiplicity at least the degree whose two sides' rates turn
+by more than a millionth of a radian there (`geom::creased`). A point in the fan between the two
+sides' normals has its foot on the crease, where the distance along either side's normal falls
+short of the point's by `1 − cos` of its angle off that normal; where a foot strictly inside the
+domain has the point standing off the normal there, the distance is the point's from the foot,
+signed by the side it stands, and its gradient the way from the foot — both sides read alike. A
+normal made of a rate's rounding, where the rate comes to nothing, is none: read a step toward the
+domain's middle, as where it is not defined. **A foot's search stops on a crease** (`net_newton`,
+`continued_foot`; `crease_ways`, `crease_step`): Newton's method, its model one side's, would step
+over the corner to that side's foot past it and back without end; a step is stopped at the first
+crease it would cross, from a crease it goes to the side whose own rate leads nearer — a
+ten-millionth of the domain's width where the model's step does not — and a parameter on a crease
+neither side of which leads nearer is held there, the other found alone. No foot is taken on a
+crease from one side's rates square to the gap (a rate there coming to nothing) where the other
+side leads nearer. Before, benchy's well wall — its knot of multiplicity three followed by its pole
+row given again, 0.7° creased — read a ball's centre on the round's offset 8.4e-5 off it from one
+side's warm foot (8.6e-13 cold), and the round's canal missed its fit by 0.24; a point in a plain
+crease's fan was given a foot 2e-4 in parameters past the crease, 4.5e-5 off in distance. The
+gate's walls turn by 0.05 at a crease, plainly and with the pole given again; a sweep round the
+crease and back at three distances, from either side's warm foot, reads the sheet's and its
+offset's distance to 1e-10 of the closed form, the gradient within the fan the way from the
+crease.

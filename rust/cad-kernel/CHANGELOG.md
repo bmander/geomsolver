@@ -8,6 +8,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A round whose ball's touch reaches past a sharp edge beside the run,
+  where the face beyond turns back over the edge (a lip), rolls on
+  against the edge itself: its centre on the other side's offset, the
+  ball's radius from the lip. It was refused as larger than the face
+  could hold, and benchy's hawse pipes' mouths' lips were rounded 0.003
+  for the ball to roll on.
+- A sheet's distance and gradient at a crease (a knot of multiplicity
+  at least the degree whose two sides turn there) are the point's from
+  the crease, whichever side's foot was found, and a foot's search stops
+  on a crease instead of stepping over it and back. Benchy's well wall,
+  creased 0.7° at such a knot, read a ball's centre 8.4e-5 off the
+  round's offset from a warm start, and its canal missed its fit by 0.24.
+
 ## [0.41.0] - 2026-12-18
 
 - Booleans whose surfaces meet through a point where their meeting is

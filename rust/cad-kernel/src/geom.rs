@@ -387,14 +387,33 @@ fn nearest_held(b: &Arc<BSpline>,p: V) -> f64 {
 
 /// A patch's side of `p`: the distance along the normal at its nearest point `uv` — or, where the
 /// normal is not defined there (a tangent vanishing), the normal a step toward `middle`, and failing
-/// that the direction to the point itself.
-fn patch_side(p: V,uv: Uv,middle: Uv,d1: &dyn Fn(Uv) -> (V,V,V)) -> (f64,V) {
+/// that the direction to the point itself. **At a crease the distance is the point's from the
+/// crease** (benchy's well wall, whose knot of multiplicity three is followed by a pole row given
+/// twice: the sheet only G0 there, its normals 0.7° apart): a foot `uv` strictly inside the
+/// domain `inside` with the point standing off its normal there is a foot on a crease, where the
+/// point is in the fan between the two sides' normals, and the distance along either side's
+/// normal is the point's distance only on that side's half-plane — which one Newton's method
+/// stopped on is its start's, so a warm start read a centre on the offset as 8.4e-5 off it. The
+/// distance to the crease itself, signed by the side the point is on, is the point's on both.
+fn patch_side(p: V,uv: Uv,middle: Uv,inside: [[f64;2];2],d1: &dyn Fn(Uv) -> (V,V,V)) -> (f64,V) {
     let x = d1(uv).0;
-    let normal = |uv: Uv| { let (_,su,sv) = d1(uv); crate::util::space::normalised(cross(su,sv)) };
+    // (a rate's rounding where it comes to nothing is no normal: as `offset_d1` reads it)
+    let normal = |uv: Uv| {
+        let (_,su,sv) = d1(uv);
+        let (n,reach) = (cross(su,sv),norm(su)+norm(sv));
+        if norm(n) > 1e-12*reach*reach { crate::util::space::normalised(n) } else { None }
+    };
     let inward = [uv[0]+(middle[0]-uv[0])*1e-6,uv[1]+(middle[1]-uv[1])*1e-6];
     let d = sub(p,x);
     let n = normal(uv).or_else(|| normal(inward)).unwrap_or_else(|| crate::util::space::normalised(d).unwrap_or([0.,0.,1.]));
-    (dot(d,n),n)
+    let (along,off) = (dot(d,n),norm(d));
+    let [[u0,u1],[v0,v1]] = inside;
+    let within = u0 < uv[0] && uv[0] < u1 && v0 < uv[1] && uv[1] < v1;
+    if within && off > 1e-9*(1.+norm(p)) && along*along < (1.-1e-12)*off*off {
+        let sign = if along < 0. { -1. } else { 1. };
+        return (sign*off,scale(d,sign/off))
+    }
+    (along,n)
 }
 
 /// The squared distance from `p`'s model at a sheet's point `x` (`e = x − p`, the partials `d`):
@@ -438,12 +457,25 @@ fn continued_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
         let gap = dot(e,e).sqrt();
         let square = |d: V| dot(e,d).abs() <= 1e-12*gap*dot(d,d).sqrt();
         if gap <= on { break }
-        if square(xu) && square(xv) { match beside(uv) { Some(w) => { uv = w; continue } None => break } }
+        // (on a crease, no foot where the other side comes nearer; a parameter there neither side of
+        // which comes nearer held, the other found alone; from a crease to the side that comes
+        // nearer; a step stopped on the first crease it would cross: `crease_ways`)
+        let ways = crease_ways(n,uv,e);
+        let leaves = ways.iter().any(|w| w.is_some_and(|s| s != 0.));
+        if square(xu) && square(xv) && !leaves { match beside(uv) { Some(w) => { uv = w; continue } None => break } }
         let ([a11,a12,a22],[b1,b2]) = foot_model(e,[xu,xv,xuu,xuv,xvv]);
-        let det = a11*a22-a12*a12;
-        if !(det.abs() > 0.) { return None }
-        let step = [(a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det];
-        uv = [round(uv[0]-step[0]),uv[1]-step[1]];
+        let step = match ways.map(|w| w == Some(0.)) {
+            [true,true] => break,
+            [true,false] => (a22 > 0.).then(|| [0.,b2/a22]),
+            [false,true] => (a11 > 0.).then(|| [b1/a11,0.]),
+            [false,false] => {
+                let det = a11*a22-a12*a12;
+                (det.abs() > 0.).then(|| [(a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det])
+            }
+        };
+        let to = crease_step(n,uv,ways,step.map(|s| [uv[0]-s[0],uv[1]-s[1]]))?;
+        let step = [uv[0]-to[0],uv[1]-to[1]];
+        uv = [round(to[0]),to[1]];
         if step[0].abs().max(step[1].abs()) <= 1e-15*(1.+size) { match beside(uv) { Some(w) => uv = w,None => break } }
     }
     let past = |k: usize,[lo,hi]: [f64;2]| if straight(n,k) { 0. } else { (lo-uv[k]).max(uv[k]-hi) };
@@ -579,6 +611,70 @@ fn net_moved(n: &super::nurbs::Net,m: &Rigid) -> super::nurbs::Net {
 /// The middle of a sheet's domain.
 fn net_middle(n: &super::nurbs::Net) -> Uv { let [[u0,u1],[v0,v1]] = n.domain(); [(u0+u1)/2.,(v0+v1)/2.] }
 
+/// **Where a sheet creases** along its `k`th parameter (0 `u`, 1 `v`), through `uv`: at a knot within
+/// the domain of multiplicity at least the degree whose two sides' rates there turn by more than a
+/// millionth of a radian (benchy's well wall, its knot of multiplicity three followed by its pole
+/// row given again, the sheet 0.7° creased there) — a knot as smooth as that (a rational circle's
+/// quarter knots) is not one, its distance read as any other point's. `creased` gives the two
+/// sides' rates (`−` first) where `uv[k]` is a crease.
+fn crease_knots(n: &super::nurbs::Net,k: usize) -> impl Iterator<Item = f64> + '_ {
+    n.kept().joints[k].get(|| {
+        let (knots,degree) = if k == 0 { (&n.uknots,n.du) } else { (&n.vknots,n.dv) };
+        let (lo,hi) = (knots[degree],knots[knots.len()-degree-1]);
+        knots.chunk_by(|a,b| a == b).filter(|r| r.len() >= degree && r[0] > lo && r[0] < hi).map(|r| r[0]).collect()
+    }).iter().copied()
+}
+fn creased(n: &super::nurbs::Net,k: usize,uv: Uv) -> Option<[V;2]> {
+    if !crease_knots(n,k).any(|c| c == uv[k]) { return None }
+    let d = n.domain();
+    let rate = |s: f64| {
+        let mut w = uv;
+        w[k] += s*1e-8*(d[k][1]-d[k][0]);
+        let [_,xu,xv,..] = n.d2_continued(w[0],w[1]);
+        if k == 0 { xu } else { xv }
+    };
+    let (l,r) = (rate(-1.),rate(1.));
+    let turn = norm(cross(l,r))/(norm(l)*norm(r));
+    (turn > 1e-6).then_some([l,r])
+}
+
+/// **A foot's step across a crease stops on it; from one it goes to the side that comes nearer, and
+/// where neither does it is held there** (`net_newton`, `continued_foot`): the distance has a corner
+/// at a crease, and Newton's method, its model each side's, steps over it to that side's foot past
+/// it and back without end — a point in a crease's fan of normals, whose foot is on the crease, was
+/// read 2e-4 in parameters past it — and on the crease its model is one side's, whose rate may come
+/// to nothing there (a row of poles given again). `crease_ways` reads, for each parameter standing
+/// on a crease, the side whose own rate leads nearer `p` (`e` = the sheet's point there less `p`),
+/// the steeper where both do: `1` or `-1`, and `0` where neither does (the parameter held).
+/// `crease_step` takes the model's step `next` (`None` where it has none) to that side where it
+/// does not go there — a ten-millionth of the domain's width, as `nearer_beside` steps — and stops
+/// it at the first crease it would cross.
+fn crease_ways(n: &super::nurbs::Net,uv: Uv,e: V) -> [Option<f64>;2] {
+    std::array::from_fn(|k| creased(n,k,uv).map(|[l,r]| {
+        let slope = |x: V,s: f64| s*dot(x,e)/norm(x);
+        let (l,r) = (slope(l,-1.),slope(r,1.));
+        if l >= 0. && r >= 0. { 0. } else if r <= l { 1. } else { -1. }
+    }))
+}
+fn crease_step(n: &super::nurbs::Net,uv: Uv,ways: [Option<f64>;2],mut next: Option<Uv>) -> Option<Uv> {
+    let d = n.domain();
+    for (k,way) in ways.into_iter().enumerate() {
+        let Some(s) = way.filter(|&s| s != 0.) else { continue };
+        let mut m = next.unwrap_or(uv);
+        if !((m[k]-uv[k])*s > 0.) { m[k] = uv[k]+s*1e-7*(d[k][1]-d[k][0]) }
+        next = Some(m);
+    }
+    let mut next = next?;
+    for k in 0..2 {
+        let (a,b) = (uv[k],next[k]);
+        let at = |c: f64| { let mut w = uv; w[k] = c; w };
+        let first = crease_knots(n,k).filter(|&c| (c-a)*(b-c) > 0. && creased(n,k,at(c)).is_some())
+            .min_by(|x,y| (x-a).abs().total_cmp(&(y-a).abs()));
+        if let Some(c) = first { next[k] = c }
+    }
+    Some(next)
+}
+
 /// Gauss–Newton for the parameters of a B-spline sheet's point nearest `p`, from `uv` and held to
 /// the domain: where it reaches a foot — on the sheet, off it along its normal (to a millionth of a
 /// radian), or held at the domain's edge with the point beyond it — or `None` where it does not
@@ -593,24 +689,28 @@ fn net_newton(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
         let e = sub(x,p);
         let gap = dot(e,e).sqrt();
         let square = |d: V| dot(e,d).abs() <= 1e-6*gap*dot(d,d).sqrt();
-        if gap <= on || (square(xu) && square(xv)) { return Some(uv) }
+        // (on a crease the rates read are one side's, square to the gap where they come to nothing:
+        // no foot where the other side comes nearer, `crease_ways`)
+        let ways = crease_ways(n,uv,e);
+        let leaves = ways.iter().any(|w| w.is_some_and(|s| s != 0.));
+        if gap <= on || (square(xu) && square(xv) && !leaves) { return Some(uv) }
         let ([a11,a12,a22],[b1,b2]) = foot_model(e,[xu,xv,xuu,xuv,xvv]);
         // a parameter at the domain's edge with the descent pushing it out is held there, and the
-        // other found alone (the joint step would keep moving it along the edge)
-        let held_u = (uv[0] <= u0 && b1 > 0.) || (uv[0] >= u1 && b1 < 0.);
-        let held_v = (uv[1] <= v0 && b2 > 0.) || (uv[1] >= v1 && b2 < 0.);
+        // other found alone (the joint step would keep moving it along the edge), and one on a
+        // crease neither side of which comes nearer
+        let held_u = (uv[0] <= u0 && b1 > 0.) || (uv[0] >= u1 && b1 < 0.) || ways[0] == Some(0.);
+        let held_v = (uv[1] <= v0 && b2 > 0.) || (uv[1] >= v1 && b2 < 0.) || ways[1] == Some(0.);
         let next = match (held_u,held_v) {
             (true,true) => return Some(uv),
-            (true,false) => { if !(a22 > 0.) { return None } [uv[0],(uv[1]-b2/a22).clamp(v0,v1)] }
-            (false,true) => { if !(a11 > 0.) { return None } [(uv[0]-b1/a11).clamp(u0,u1),uv[1]] }
+            (true,false) => (a22 > 0.).then(|| [uv[0],(uv[1]-b2/a22).clamp(v0,v1)]),
+            (false,true) => (a11 > 0.).then(|| [(uv[0]-b1/a11).clamp(u0,u1),uv[1]]),
             (false,false) => {
                 let det = a11*a22-a12*a12;
-                if !(det.abs() > 0.) { return None }
-                [(uv[0]-(a22*b1-a12*b2)/det).clamp(u0,u1),(uv[1]-(a11*b2-a12*b1)/det).clamp(v0,v1)]
+                (det.abs() > 0.).then(|| [(uv[0]-(a22*b1-a12*b2)/det).clamp(u0,u1),(uv[1]-(a11*b2-a12*b1)/det).clamp(v0,v1)])
             }
         };
         // a step that moves farther off is halved back toward where it began
-        let mut next = next;
+        let mut next = crease_step(n,uv,ways,next)?;
         for _ in 0..8 {
             let f = sub(n.point(next[0],next[1]),p);
             if dot(f,f) <= dot(e,e) { break }
@@ -1580,15 +1680,15 @@ impl Surface {
                 // revolution's above, smooth past the patch's edges)
                 if let Some(side) = d.side(p) { return Some(side) }
                 let [[u0,u1],[v0,v1]] = d.domain();
-                Some(patch_side(p,d.inverse(p),[(u0+u1)/2.,(v0+v1)/2.],&|uv| d.d1(uv)))
+                Some(patch_side(p,d.inverse(p),[(u0+u1)/2.,(v0+v1)/2.],d.domain(),&|uv| d.d1(uv)))
             }
             // a B-spline sheet likewise, toward the middle of its domain
-            Surface::BSpline(_,n) => Some(patch_side(p,net_inverse(n,p),net_middle(n),&|[u,v]| n.d1(u,v))),
+            Surface::BSpline(_,n) => Some(patch_side(p,net_inverse(n,p),net_middle(n),n.domain(),&|[u,v]| n.d1(u,v))),
             Surface::Affine(m) => Some(m.side(p)),
             // the sheet's distance on its continuation (`offset_foot`) less `d`, its gradient the
             // sheet's normal there
             Surface::Offset(_,n,d) => {
-                let (x,g) = patch_side(p,offset_foot(n,p,*d),net_middle(n),&|[u,v]| { let [x,xu,xv,..] = n.d2_continued(u,v); (x,xu,xv) });
+                let (x,g) = patch_side(p,offset_foot(n,p,*d),net_middle(n),n.domain(),&|[u,v]| { let [x,xu,xv,..] = n.d2_continued(u,v); (x,xu,xv) });
                 Some((x-d,g))
             }
             // the distance from its spine less its radius, exactly (`tube_foot`)
@@ -1605,7 +1705,7 @@ impl Surface {
     /// or where Newton's method does not settle, `side`.
     pub(crate) fn side_from(&self,p: V,hint: Option<Uv>) -> (f64,V) {
         if let (Surface::BSpline(_,n),Some(h)) = (self,hint) {
-            if let Some(uv) = net_newton(n,p,h) { return patch_side(p,uv,net_middle(n),&|[u,v]| n.d1(u,v)) }
+            if let Some(uv) = net_newton(n,p,h) { return patch_side(p,uv,net_middle(n),n.domain(),&|[u,v]| n.d1(u,v)) }
         }
         self.side(p)
     }
