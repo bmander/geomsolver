@@ -211,10 +211,17 @@ impl Lip {
         let centre = |l: f64| if l == 0. { c0 } else { path.project(add(c0,scale(d,l))) };
         let off = |l: f64| { let c = centre(l); foot(b,&self.edges,c,true).map(|(q,_)| distance(q,c)-r) };
         const STEPS: usize = 16;
-        let ls: Vec<f64> = (0..=STEPS).map(|i| 2.*r*i as f64/STEPS as f64).collect();
-        let at: Vec<Option<f64>> = ls.iter().map(|&l| off(l)).collect();
-        let Some(i) = (0..STEPS).find(|&i| at[i].is_some_and(|x| x >= 0.) && at[i+1].is_some_and(|x| x < 0.)) else { return on };
-        let (a,fa,z,fz) = (ls[i],at[i].unwrap(),ls[i+1],at[i+1].unwrap());
+        let mut last = (0.,off(0.));
+        let mut bracket = None;
+        for i in 1..=STEPS {
+            let l = 2.*r*i as f64/STEPS as f64;
+            let next = (l,off(l));
+            if let ((a,Some(fa)),(z,Some(fz))) = (last,next) {
+                if fa >= 0. && fz < 0. { bracket = Some((a,fa,z,fz)); break }
+            }
+            last = next;
+        }
+        let Some((a,fa,z,fz)) = bracket else { return on };
         let l = crate::util::roots::bracketed_root(off,a,fa,z,fz,4.*f64::EPSILON*r);
         let c = centre(l);
         let Some((q,_)) = foot(b,&self.edges,c,true) else { return on };

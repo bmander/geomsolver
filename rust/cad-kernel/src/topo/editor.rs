@@ -665,7 +665,7 @@ impl Editor {
         self.close_poles();
         self.measure_tolerances();
         self.measure_tolerances();
-        for e in &mut self.b.edges { e.tol *= 1.+1e-9; }
+        for e in &mut self.b.edges { e.tol *= 1.+super::FOOT_ROUNDING; }
     }
 
     /// Drop every unused edge and vertex, renumbering the rest in place.

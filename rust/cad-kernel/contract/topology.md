@@ -792,6 +792,23 @@ CADGenBench 240 is 0.02 mm while its edges measure 1e-4). A loop turning the oth
 whose stated normal points into the material its own edges bound it on: its sense and its boundary
 contradict each other, and which the file meant is not guessed.
 
+## An edge's gap read again is held to its measure and its feet's rounding
+
+**Gate:** `measured_gaps::a_body_checks_against_its_own_measured_tolerances`.
+
+**An edge's gap read again is held to its measure and its feet's rounding** (`Brep::check`,
+`topo::regap`): an edge's tolerance is its gap to each face as measured (`standing`, each foot on a
+sheet sought from the one before), and `check` reads the gap again at every eighth of the edge from
+the line between its pcurve's ends. A foot on a sheet sought from other seeds lands elsewhere by its
+rounding, and the gap read there with it: by the rounding of the point's coordinates, `1e-14` of
+its distance from the origin, and a share of the gap, `FOOT_ROUNDING` (`1e-9`, the share a file's
+tolerances carry as measured, `Editor::measure_step_tolerances`). The tolerance itself is not
+widened. Before, benchy's well floor's ring — a section arc's gap to the fitted canal measured
+2.6455313802e-6 and read again 7e-16 more — was refused, or not, as the warm starts before it
+left the feet. The gate's bodies (a block rounded against a boss's lip, a block split by a creased
+wall) check at no tolerance of their own once measured; their readings agree to the bit without the
+allowance too, and benchy's disagreement is not reproduced there.
+
 ## A sliver its tolerances cannot orient turns no way
 
 **Gate:** `brep::a_face_thinner_than_its_tolerance_turns_no_way`.

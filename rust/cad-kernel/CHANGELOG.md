@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `Brep::check` allows an edge's gap, read again, to stand past its
+  measured tolerance by the rounding of its feet (the point's
+  coordinates and a billionth of the gap). Benchy's well floor ring was
+  refused or not by 7e-16, as the warm starts before it left the feet.
 - A round whose ball's touch reaches past a sharp edge beside the run,
   where the face beyond turns back over the edge (a lip), rolls on
   against the edge itself: its centre on the other side's offset, the

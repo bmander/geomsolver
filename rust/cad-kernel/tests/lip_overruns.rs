@@ -14,13 +14,13 @@ use cad_kernel::topo::Brep;
 use std::f64::consts::PI;
 
 /// The ball rounding the bottom edge.
-const R: f64 = 1.;
+pub(crate) const R: f64 = 1.;
 /// The boss: its radius, and the height of its bottom over the floor, less than the ball's touch
 /// `R` on the wall; its axis is `x` at `y = 0`, `z = H + RB`.
 const RB: f64 = 2.;
 const H: f64 = 0.5;
 /// How far along `y` the block runs each way.
-const HALF: f64 = 6.;
+pub(crate) const HALF: f64 = 6.;
 
 fn named(mut b: Brep) -> Brep {
     b.rename_faces(|i,n| *n = format!("face {i}").into());
@@ -28,7 +28,7 @@ fn named(mut b: Brep) -> Brep {
 }
 
 /// The block `x ≤ 0`, `z ≥ 0`, and the boss standing out of its wall `x = 0`.
-fn bossed() -> Brep {
+pub(crate) fn bossed() -> Brep {
     let body = block([-6.,-HALF,0.],[0.,HALF,6.]).unwrap();
     let boss = prism(&disc([-3.,0.,H+RB],[1.,0.,0.],RB),0.,7.).unwrap();
     named(combined(&body,&boss,Op::Union,0.).unwrap())

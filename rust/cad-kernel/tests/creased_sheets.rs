@@ -21,7 +21,7 @@ const K: f64 = 0.977861293688;
 /// A wall straight up from a path along `x` to `(15, 0)` and on from there turned by `TURN`
 /// toward `+y`, the crease a knot of multiplicity three — with the crease's pole given again past
 /// it when `stilled` (benchy's), its rate there nothing.
-fn wall(stilled: bool) -> Net {
+pub(crate) fn wall(stilled: bool) -> Net {
     let (c, s) = (TURN.cos(), TURN.sin());
     let on = |l: f64| [15. + l * c, l * s];
     let path: Vec<[f64; 2]> = if stilled {
