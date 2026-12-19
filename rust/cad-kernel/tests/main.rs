@@ -150,6 +150,7 @@ mod tolerance;
 mod topo_invariants;
 mod touch_branches;
 mod touch_curves;
+mod touch_lunes;
 mod touched_crossings;
 mod traced_meeting;
 mod trajectories;

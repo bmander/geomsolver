@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Two surfaces touching along an edge and crossing beside it past a
+  lune (their gap rising between by more than the tolerance) cross
+  there of their own: a seed, a point near a touch branch and a vertex
+  taken onto a meeting's curve at the touch's sine are the touch only
+  where no lune lies between. A slab's floor tangent to a block's top
+  and crossing it a millimetre in was refused united and cut; a ridge's
+  crossings are searched for over the face's box alone, where they took
+  13 s reading a clamped spline's nought past its side.
 - `Brep::check` allows an edge's gap, read again, to stand past its
   measured tolerance by the rounding of its feet (the point's
   coordinates and a billionth of the gap). Benchy's well floor ring was

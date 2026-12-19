@@ -2637,7 +2637,14 @@ impl<'a> Arrangement<'a> {
             let past_end = c.period().is_none() && matches!(c,Curve::BSpline(_))
                 && { let [lo,hi] = match c { Curve::BSpline(b) => b.domain(),_ => unreachable!() }; t <= lo || t >= hi };
             let reach = if past_end || given { self.tol.on_curve() } else { self.tol.on_meeting(sine) };
-            if distance(c.point(t),p) <= reach && !ts.iter().any(|&(_,w)| w == v) { ts.push((t,v)); }
+            // (and the widened reach only where the two stay within the tolerance of each other
+            // from the point to the curve: past a lune between, the point is where they touch and
+            // the curve where they cross beside it — a slab's floor touching a block's top along
+            // its edge and crossing it a millimetre in, the edge's ends taken onto the crossing at
+            // the sine of the touch)
+            let q = c.point(t);
+            if distance(q,p) <= reach && (distance(q,p) <= self.tol.on_curve() || !super::meeting::parted(sa,sb,p,q,self.tol))
+                && !ts.iter().any(|&(_,w)| w == v) { ts.push((t,v)); }
         }
         for q in crossed {
             let v = self.pool.at(q);
@@ -3295,7 +3302,9 @@ impl<'s,'a> Touches<'s,'a> {
         self.stretches.iter().any(|&(c,span)| {
             let mut t = c.inverse(p);
             if let Some(period) = c.period() { t = around(t,span[0],period); }
-            distance(c.point(t.clamp(span[0],span[1])),p) <= self.spread.max(self.arr.tol.on_curve())
+            let q = c.point(t.clamp(span[0],span[1]));
+            distance(q,p) <= self.spread.max(self.arr.tol.on_curve())
+                && !super::meeting::parted(self.surfaces[0],self.surfaces[1],p,q,self.arr.tol)
         })
     }
 
