@@ -1530,7 +1530,8 @@ counter-clockwise from its start; `arc(center: c, sense: cw)` runs clockwise, so
 plane may turn right at it. A chain may also enter an arc at its end and walk it to its start —
 threaded with both ends written, `-> tangent (k := arc(center: c, start: f, end: e)) ->` entered
 at `e`, or the arc named there — and `k.start` is still `f`. A face over a point in space is E080;
-a spline over points in space is a curve in space: its contacts a traced curve's (`m coincident(t == 0.5) k`, `k tangent(at: m) l`), a `path`, and
+a spline over points in space, or over points drawn in planes of their own (a rail up through
+waterlines), is a curve in space: its contacts a traced curve's (`m coincident(t == 0.5) k`, `k tangent(at: m) l`), a `path`, and
 `spline(through: rims)` over corners in space the cubic through them (it bounds no face; the
 workspace draws it in space, as an axis). In the workspace such points are dragged across the
 eye's picture plane; depth stays the constraints'.

@@ -717,17 +717,20 @@ pub(super) fn places(sk: &mut Sketch, deferred: &[Deferred], diags: &mut Vec<Dia
 }
 
 /// **A spline over points in space is a curve traced in space** (#363 S3): `k := spline(a, b, c,
-/// d)` with a control point no plane reaches is the body `X = Σ Rᵢ(u)·Pᵢ` over the control points'
-/// lifts (`traced::RowKind::Spline`), its formal the spline's parameter over its domain — so its
-/// contacts are a traced curve's, exact, it is a `path`, and `spline(through: …)` over corners in
-/// space is the cubic through them.  A representation, never a meaning: the curve is the spline's
+/// d)` with a control point no plane reaches, or with control points drawn in planes of their own
+/// (a rail run up through waterlines each drawn at its height), is the body `X = Σ Rᵢ(u)·Pᵢ` over
+/// the control points' lifts (`traced::RowKind::Spline`), its formal the spline's parameter over
+/// its domain — so its contacts are a traced curve's, exact, it is a `path`, and `spline(through:
+/// …)` over corners in space is the cubic through them.  A representation, never a meaning: the curve is the spline's
 /// own, its knots and weights.  Its name reads the traced curve, and the spline, kept so no index
 /// moves, is no primitive (`Sketch::spline_traced`).  Asked once every membership is in.
 pub(super) fn splines_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut super::SourceMap) {
     for i in 0..sk.splines.len() {
         let s = &sk.splines[i];
-        if sk.spline_traced.contains_key(&(i as u32))
-            || s.ctrl.iter().all(|&p| sk.plane_of(p as usize).is_some()) {
+        let planes: BTreeSet<Option<usize>> =
+            s.ctrl.iter().map(|&p| sk.plane_of(p as usize)).collect();
+        let one_plane = planes.len() == 1 && planes.first().is_some_and(Option::is_some);
+        if sk.spline_traced.contains_key(&(i as u32)) || one_plane {
             continue;
         }
         let n = s.ctrl.len();

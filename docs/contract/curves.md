@@ -444,7 +444,9 @@ curve has its Jacobian in the profile's columns against central differences; and
 - **A spline over points in space is a curve traced in space** (#363 S3, [0.126]): route (b) of
   the issue, a representation and never a meaning.  `entities::splines_in_space` (in `holds`,
   once every membership is in, before E060 is asked) makes a spline with a control point no plane
-  reaches a `TracedE` over the control points (`args`), its body one row of
+  reaches, or with control points drawn in more than one plane (**[0.234]**: a rail up through
+  waterlines, `space_paths::a_spline_over_points_drawn_in_planes_of_their_own_is_traced_in_space`),
+  a `TracedE` over the control points (`args`), its body one row of
   `traced::RowKind::Spline` — `X − Σ Rᵢ(u)·Pᵢ`, columns `[u, P₀ … Pₙ₋₁, X]`, constants the knots
   then the weights (`spline_shape` checks them as any encoding is read), its Newton rows
   (`spline_res`/`_jac`) and its jets (`spline_jets`: each basis function the cubic of the jet's

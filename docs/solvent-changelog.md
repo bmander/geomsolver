@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.234] A spline over points drawn in planes of their own is a curve in space.** `r :=
+spline(w0.k3, w1.k3, w2.k3, w3.k3)`, each control point drawn in a plane of its own — a rail run
+up through waterlines, each sketched in its plane at its height — is the curve `Σ Rᵢ(u)·Pᵢ` over
+the points' places in space, as a spline over a point standing in space has been since 0.126: a
+`path`, its contacts a curve in space's.  Through 0.233 it was a spline of no one plane, and
+every contact on it was E062, "no meaning in space"; a rail was drawn over points in space held
+coincident with the sketches' (`p := point`, `p coincident w0.k3`).
+
 **[0.233] A line touches a circle in space.** `l tangent k`, a line and a circle or an arc not
 drawn in one plane — a circle in space, or one drawn in another view — is the tangency in space:
 the line in the round's plane, both its ends, and the centre a radius from it, three equations

@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.233 — December 2026**
+**Specification, Draft 0.234 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -647,7 +647,9 @@ turns it; a seed along no direction is **E103**. With none it is **E060**, and a
 circle drawn in a plane is **E040**. **[0.126]** A spline over a point in
 space is a **curve in space** (§6.5): the same curve, `Σ Rᵢ(u)·Pᵢ` over its control points where
 they stand and its parameter over its own domain, whose contacts are a curve in space's and which
-is a `path`; `spline(through: …)` over corners in space is the cubic through them. It is drawn in
+is a `path`; `spline(through: …)` over corners in space is the cubic through them. **[0.234]** So
+is a spline over control points drawn in planes of their own — a rail run up through waterlines,
+each drawn in its plane at its height — over the points' places in space. It is drawn in
 no plane, so it bounds no face (**E080**). A 2D drawing is drawn in a plane — `use
 std`, then `in std.front { … }` — and there is no page: `std.front` is a plane like any other,
 the one at the world origin with u = x to the right and v = z up, its viewer at −y.
