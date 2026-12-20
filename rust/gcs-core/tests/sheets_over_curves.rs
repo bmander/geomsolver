@@ -196,3 +196,62 @@ side := spline(w0.c, w1.c, odd)
     assert!(d.message.contains("share one basis") && d.message.contains("`odd` has 5"),
             "{}", d.message);
 }
+
+/// **A sheet over two curves is ruled**: its rails are lines, each from one curve's control point
+/// to the other's, so the curve at `v` has each control point `(1 − v) P₀ⱼ + v P₁ⱼ`; and the loft
+/// over it is the loft over those lines written by hand.
+#[test]
+fn a_sheet_over_two_curves_is_ruled() {
+    let at_v = determined(&format!("{WATERS}{}
+side := spline(w0.c, w3.c)
+lv := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+lv.u parallel(sense: same) std.x
+lv.v parallel(sense: same) std.y
+lv.origin coincident(t == 0.3) side.r0
+in lv {{
+  sec := side at 0.3
+}}", waters()));
+    for j in 0..4 {
+        assert_eq!(at_v.map.ent_named(&format!("side.r{j}")).unwrap().kind,
+                   gcs_core::model::EntKind::Line);
+        let pole = |(z, a, b): (f64, f64, f64)| [[0.0, 0.0, z], [0.0, a, z], [b, a, z], [b, 0.0, z]][j];
+        let (p, q) = (pole(AT[0]), pole(AT[3]));
+        let want: V = std::array::from_fn(|k| 0.7 * p[k] + 0.3 * q[k]);
+        let got = at(&at_v, &format!("sec.k{j}"));
+        assert!((0..3).all(|k| (got[k] - want[k]).abs() <= 1e-9), "k{j}: {got:?} against {want:?}");
+    }
+    let sheet = determined(&format!("{WATERS}{}side := spline(w0.c, w3.c)
+{LEVEL}{HALF}", waters()));
+    let rails: String = (0..4).map(|j| format!("r{j} := line(w0.k{j}, w3.k{j})\n")).collect();
+    let by_hand = determined(&format!("{WATERS}{}{rails}{}
+in lv {{
+  q0 := point hint((0, 0))
+  q1 := point hint((0, 5))
+  q2 := point hint((20, 5))
+  q3 := point hint((20, 0))
+  sec := spline(q0, q1, q2, q3)
+  shut := line(q3, q0)
+  f := face(sec, shut)
+}}
+q0 coincident(t == v) r0
+q1 coincident(t == v) r1
+q2 coincident(t == v) r2
+q3 coincident(t == v) r3
+hull := solid({{ p | some v: p in f at v }})
+", waters(), LEVEL.replace("side.r0", "r0")));
+    let (a, b) = (volume(&sheet, "hull"), volume(&by_hand, "hull"));
+    assert!(a > 1000.0, "{a}");
+    assert!((a - b).abs() <= 1e-12 * a, "the ruled sheet {a} against its lines by hand {b}");
+}
+
+/// **A ruled sheet takes no knots**: its rails are lines, so knots or weights written on a sheet
+/// over two curves are refused (E103).
+#[test]
+fn a_ruled_sheet_with_knots_is_refused() {
+    let e = build(&format!("{WATERS}{}
+side := spline(w0.c, w3.c) knots [0, 0, 1, 1]
+", waters()));
+    let d = e.errors().find(|d| d.code == Code::E103)
+        .unwrap_or_else(|| panic!("no E103: {:?}", e.diags));
+    assert!(d.message.contains("is ruled") && d.message.contains("no knots"), "{}", d.message);
+}

@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.237] A sheet over two curves is ruled.** `wall := spline(top, bottom)`, two splines of one
+basis, is the ruled surface between them: its rails `wall.r0` … are lines from one curve's control
+points to the other's, and `wall at w` is the curve between at `w` — so a face family over it is a
+loft between two sections, as #3DBenchy's band is at its bow.  Through 0.236 a sheet's rails were
+cubics, and two items were E103, a curve needing more than three control points.
+
 **[0.236] A family's walls are rounded.** A face family over a face drawn in the document, `hull
 := solid({ p | some v: p in f at v })`, names each wall by the edge of `f` it is swept from, under
 the solid (`hull.a`, `hull.transom`), and the words of `std.rounds` reach them: `part.hull.a

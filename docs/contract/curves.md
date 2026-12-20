@@ -501,6 +501,13 @@ curve has its Jacobian in the profile's columns against central differences; and
   to 1e-9; a loft over the sheet is the loft over its rails written by hand to 1e-12 and the same
   written before its curves; the lens of two sheets sharing their ends is twice the half each
   bounds with a chord; curves of other numbers of control points refused.
+- **A sheet over two curves is ruled** ([0.237], `flatten::sheets`): its rails are lines, each the
+  declaration's `line` from one item's `j`-th control point to the other's (construction), so the
+  curve at `v` has each control point `(1 − v) P₀ⱼ + v P₁ⱼ` and a family over it is a loft between
+  two sections; a spline is cubic, so two items could make no rail else.  Knots or weights written
+  on it are E103.  Gate: `sheets_over_curves::a_sheet_over_two_curves_is_ruled` (the curve at 0.3,
+  and the loft over it is the loft over the lines written by hand),
+  `sheets_over_curves::a_ruled_sheet_with_knots_is_refused`.
 - A control polygon is edited three ways.  *Inserting* is `curve::insert_control` (Boehm's knot
   insertion: C(t) unchanged, every contact keeps parameter and place; `DEGREE - 1` neighbours
   move, keeping identity).  *Deleting* shortens the curve: `Sketch::min_children` is the general

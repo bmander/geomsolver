@@ -17,6 +17,9 @@
 //!   `solid({ p | some v: p in f at v })` sweep the sheet's sections.  A rail over the control
 //!   points another rail is over is the same curve, so curves read at one roll in one plane share
 //!   their point on it: a port and a starboard side meeting at the stem close a face.
+//! * Over two curves the sheet is ruled (0.237): each rail the line between the two items' `j`-th
+//!   control points, so the curve at `v` is the loft between two sections (a spline is cubic, and
+//!   two items could make no rail else); it takes no knots or weights.
 //!
 //! Refused (E103): an item that is no spline, or a spline through a chain's corners (its control
 //! points are made, not named); items of different numbers of control points, knots or weights;
@@ -234,11 +237,23 @@ impl Walk<'_> {
                 columns[j].push(Ref::dotted(&local, at));
             }
         }
+        // over two curves the sheet is ruled: each rail the line from one item's control point to
+        // the other's, its parameter the sheet's across, and it takes no knots or weights
+        let ruled = items.len() == 2;
+        if ruled && (s.d.knots.is_some() || s.d.weights.is_some()) {
+            self.err(Code::E103, at, format!("a sheet over two curves is ruled, its rails lines \
+                from one curve's control points to the other's, and `{}` takes no knots or weights",
+                s.d.name.key().text));
+            return;
+        }
         let own = s.d.name.key().text.clone();
         for (j, column) in columns.into_iter().enumerate() {
             let mut rail = s.d.clone();
             rail.name = DeclName::Written(Name { text: format!("{own}.r{j}"), span: at });
             rail.children = vec![column.into_iter().map(Kid::Ref).collect()];
+            if ruled {
+                rail.kind = EntKind::Line;
+            }
             rail.annotations.roles.construction = true;
             self.walk_decl(&rail, &s.st, &s.scope, &s.scope.vals, &s.path, &s.prefix);
         }
