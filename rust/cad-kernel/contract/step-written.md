@@ -148,6 +148,21 @@ STEP writes a sheet as the net fitted within `step::FIT` (`family_net`, cubic al
 quintic along `s`: a cubic through 512 rows misses a 3½-turn auger by 1e-6), rails and rims as
 cubics within it.
 
+## A face family's wall over a line or a whole spline is written on its own net, exactly
+
+**Gate:** `family_nets::a_wall_over_spline_rails_is_written_as_their_tensor_product`,
+`family_nets::a_wall_is_written_as_it_is_read_wherever_its_pieces_break`,
+`family_nets::a_line_wall_is_written_on_its_ends`.
+
+**A wall whose edge is a line, or a spline over its whole span the same at every node, is written
+on its own net** (`fit::family_own`): along the edge the line's ends or the spline's knots, weights
+and poles (reflected where the span runs backward), along `s` each piece's quintic in Bernstein
+form joined in value at the joints — the very polynomials the wall reads its numbers from, so the
+net is the wall to the rounding, held at each piece's middle within `family::EXACT`.  Benchy's hull,
+waterlines lofted through station sketches, was refused fitted no nearer than 3e-6 where the file
+holds 1e-6; on its own net it is measured as the kernel's to 2e-11.  Any other run, or a span that
+moves over the nodes, is fitted as above.
+
 ## A loft face whose rails are splines is written on the rails' own poles, fitted along its screw alone within step::EXACT
 
 **Gate:** `step_lofts::a_spline_screwed_is_written_on_its_own_poles`,

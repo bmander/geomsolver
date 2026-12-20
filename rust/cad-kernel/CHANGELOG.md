@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A face family's wall whose edge is a line, or a spline over its whole
+  span, is written to STEP on its own net: the edge's knots and poles
+  along it, each piece's quintic in Bernstein form across, exact where it
+  was fitted. A hull lofted through waterline splines was refused, its
+  net fitted no nearer than 3e-6 mm across the rails' knots.
+  `step::family_net` is public.
+
 ## [0.42.1] - 2026-12-19
 
 - Two surfaces touching along an edge and crossing beside it past a
