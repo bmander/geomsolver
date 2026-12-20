@@ -1,0 +1,122 @@
+//! **A ball rolled on a face family's wall** (`fit::on_nets`): a wall over a line or a whole
+//! spline has no offset of its own read, but it is its own net exactly (`fit::family_own`), so a
+//! ball rolls on it as on that sheet, and the solid it rounds is put on the same nets, so the
+//! round's sides and the solid's walls are one surface.
+//!
+//! Held to the same boat built the other way, as brep-bench's Benchy builds its hull: its two sides
+//! and its transom B-spline sheets over the very nets, capped by planes and sewn.  The two solids
+//! are one, and rounded at the stem and a corner of the transom they stay one.
+use cad_kernel::boolean::{combined,Op};
+use cad_kernel::build::{face,sheet,Profile,ProfileEdge};
+use cad_kernel::fillet::roll;
+use cad_kernel::family::{Run,Sheet,Stations,Wall,NODES};
+use cad_kernel::geom::tolerance;
+use cad_kernel::nurbs::{BSpline,Net};
+use cad_kernel::props::volume;
+use cad_kernel::topo::Brep;
+use cad_kernel::util::space::distance;
+use std::sync::Arc;
+
+type V = [f64;3];
+
+/// The waterlines' heights, half-breadths at the transom, and lengths: `(z, a, b)`.
+const AT: [(f64,f64,f64);4] = [(0.,5.,20.),(7.,8.,24.),(14.,7.,28.),(20.,6.,30.)];
+
+/// A cubic's clamped knots over `[0, 1]`.
+const CUBIC: [f64;8] = [0.,0.,0.,0.,1.,1.,1.,1.];
+
+/// The side `y` (port 1, starboard −1) of waterline `i`'s control points, from the transom's
+/// corner to the stem.
+fn poles(i: usize,y: f64) -> [V;4] {
+    let (z,a,b) = AT[i];
+    [[0.,y*a,z],[b/3.,y*a,z],[2.*b/3.,y*a,z],[b,0.,z]]
+}
+
+/// The side `y`'s rails: each control point up through the waterlines, a cubic.
+fn rails(y: f64) -> Vec<BSpline> {
+    (0..4).map(|j| BSpline::new(3,CUBIC.to_vec(),(0..4).map(|i| poles(i,y)[j]).collect()).unwrap()).collect()
+}
+
+/// The side `y`'s wall, its edge walked from the transom to the stem, or back: at each node its
+/// rails' points there, then the span of the edge's parameter.
+fn side(y: f64,back: bool) -> Arc<Sheet> {
+    let at = vec![NODES.map(|t| (t+1.)/2.)];
+    let nodes = at[0].iter().map(|&s| {
+        let mut n: Vec<f64> = rails(y).iter().flat_map(|r| r.point(s)).collect();
+        n.extend(if back { [1.,0.] } else { [0.,1.] });
+        n
+    }).collect();
+    let run = Run::Spline {degree:3,knots:CUBIC.to_vec(),weights:None};
+    Arc::new(Sheet::new(run,Arc::new(Stations::new(vec![[0.,1.]],at).unwrap()),nodes,false).unwrap())
+}
+
+/// The transom's wall, the line from the starboard corner to the port one.
+fn transom() -> Arc<Sheet> {
+    let at = vec![NODES.map(|t| (t+1.)/2.)];
+    let nodes = at[0].iter().map(|&s| [rails(-1.)[0].point(s),rails(1.)[0].point(s)].concat()).collect();
+    Arc::new(Sheet::new(Run::Line,Arc::new(Stations::new(vec![[0.,1.]],at).unwrap()),nodes,false).unwrap())
+}
+
+/// The boat as a face family: the port side to the stem, the starboard side back, the transom.
+fn family() -> Brep {
+    let wall = |sheet: Arc<Sheet>,name: &str| Wall {sheet,name:name.into()};
+    cad_kernel::family(&[vec![wall(side(1.,false),"port"),wall(side(-1.,true),"starboard"),wall(transom(),"transom")]],0.,None)
+        .unwrap()
+}
+
+/// The boat as brep-bench builds Benchy's hull: each side the sheet over its net, the transom the
+/// sheet between the sides' first rows, capped by the planes of the first and last waterlines, and
+/// each face named on its own (a round refuses to turn between pieces of one face).
+fn sewn() -> Brep {
+    let net = |y: f64| (0..4).map(|j| (0..4).map(|i| poles(i,y)[j]).collect()).collect::<Vec<Vec<V>>>();
+    let (port,starboard) = (net(1.),net(-1.));
+    let mut faces = vec![sheet(Net::of(3,3,CUBIC.to_vec(),CUBIC.to_vec(),port.clone(),None)).unwrap(),
+                         sheet(Net::of(3,3,CUBIC.to_vec(),CUBIC.to_vec(),starboard.clone(),None)).unwrap(),
+                         sheet(Net::of(1,3,vec![0.,0.,1.,1.],CUBIC.to_vec(),vec![starboard[0].clone(),port[0].clone()],None)).unwrap()];
+    for i in [0,3] {
+        let rim = |y: f64| ProfileEdge::Spline(Arc::new(BSpline::new(3,CUBIC.to_vec(),poles(i,y).to_vec()).unwrap()));
+        let stern = ProfileEdge::Line {a:poles(i,1.)[0],b:poles(i,-1.)[0]};
+        faces.push(face(&Profile {origin:[0.,0.,AT[i].0],normal:[0.,0.,1.],loops:vec![vec![rim(1.),stern,rim(-1.)]],names:Vec::new()})
+            .unwrap());
+    }
+    let mut b = cad_kernel::sewn(&faces,tolerance(60.)).unwrap();
+    b.rename_faces(|f,name| *name = format!("face {}",f.index()).into());
+    b
+}
+
+/// The edge of `b` whose middle is nearest `p`.
+fn edge_at(b: &Brep,p: V) -> usize {
+    let middle = |e: usize| { let ed = &b.edges()[e]; ed.point(0.5*(ed.t[0]+ed.t[1]),b.vertices()) };
+    (0..b.edges().len()).min_by(|&e,&f| distance(middle(e),p).total_cmp(&distance(middle(f),p))).unwrap()
+}
+
+/// `b` with the edges through `at` rounded to `r` in turn, as brep-bench's Benchy rounds its hull:
+/// each ball rolled against the solid and its piece cut away (or filled).
+fn rolled(b: &Brep,at: &[V],r: f64) -> Brep {
+    at.iter().fold(b.clone(),|solid,&p| {
+        let round = roll(&solid,p,r,tolerance(solid.size())).unwrap();
+        combined(&solid,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.).unwrap()
+    })
+}
+
+/// **A face family is the boat its nets sew**, and **rounded on its walls it is that boat
+/// rounded**: the stem and the transom's port corner, rounded to 2 — each ball rolled on
+/// the walls' own nets, its piece cut from the family — take what they take of the sewn sheets;
+/// and `rounded`, given the edges, takes the same.
+#[test]
+fn a_family_rounded_on_its_walls_is_its_nets_rounded() {
+    let (fam,net) = (family(),sewn());
+    let (vf,vn) = (volume(&fam),volume(&net));
+    assert!((vf-vn).abs() <= 1e-10*vn,"the family {vf} against its nets sewn {vn}");
+    let stem = rails(1.)[3].point(0.4);
+    let corners = [stem,rails(1.)[0].point(0.4)];
+    let (rf,rn) = (rolled(&fam,&corners,2.),rolled(&net,&corners,2.));
+    let (vf,vn) = (volume(&rf),volume(&rn));
+    assert!(vn < volume(&net)-1.,"the rounds take something: {vn}");
+    assert!((vf-vn).abs() <= 1e-9*vn,"the family rounded {vf} against its nets rounded {vn}");
+    assert_eq!(rf.faces().len(),rn.faces().len());
+    let edges: Vec<usize> = corners.iter().map(|&p| edge_at(&fam,p)).collect();
+    let given = volume(&cad_kernel::rounded(&fam,&edges,2.,tolerance(fam.size())).unwrap());
+    assert!((given-vn).abs() <= 1e-9*vn,"the edges rounded as given: {given} against {vn}");
+}
+

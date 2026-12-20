@@ -121,6 +121,7 @@ mod extremal;
 mod extrude;
 mod face_edits;
 mod face_family;
+mod family_rounds;
 mod far_from_origin;
 mod far_seed;
 mod extruded_envelope;

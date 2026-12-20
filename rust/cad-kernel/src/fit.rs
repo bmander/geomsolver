@@ -9,7 +9,10 @@ use crate::KernelError;
 use crate::util::fmath::Det;
 use super::geom::{Curve,Frame,Surface};
 use std::sync::Arc;
-use super::topo::Brep;
+use super::topo::{Brep,EdgeCurve,EdgeId,Face,FaceId,Pcurve};
+use super::geom::Uv;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use crate::util::space::{add,distance,dot,norm,scale};
 use super::geom::V;
 
@@ -404,6 +407,15 @@ impl OnNet {
 /// Face `fi`'s net where STEP writes it as one (`OnNet`), else none (an analytic surface or a swept
 /// curve, written as itself); refused where a loft's or a family's net cannot be fitted, or an
 /// affine image's preimage has no net (a revolution or an extrusion of anything but a spline).
+/// **Face `fi`'s own net where it is a face family's wall over a line or a whole spline**
+/// (`family_own`): the exact chart `face_net` gives it, and nothing fitted — `None` for any other
+/// face, and for a wall only a fit would hold.
+pub(crate) fn family_own_net(b: &Brep,fi: usize) -> Option<OnNet> {
+    let Surface::Defined(g,d) = &b.faces()[fi].surface else { return None };
+    let net = Arc::new(family_own(d.of::<super::family::Sheet>()?)?);
+    Some(OnNet {surface:Surface::BSpline(*g,net.clone()),net,arcs:[None,None],fit:0.})
+}
+
 pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
     use super::nurbs::{arc,Net};
     use std::f64::consts::FRAC_PI_2;
@@ -538,4 +550,142 @@ pub(crate) fn stretch_poles(n: &super::nurbs::Net,at: Option<[[f64;2];2]>) -> us
         Some([u,v]) => count(&n.uknots,n.du,u,du)*count(&n.vknots,n.dv,v,dv),
         None => n.poles.len()*n.poles[0].len(),
     }
+}
+
+/// **`b` with each face on an affine image put on the image's exact net** (`fit::face_net`, the
+/// net a file writes it as: a ball stretched, an ellipsoid, is one turn of a rational circle by a
+/// rational meridian, its poles mapped).  An image's offset has no closed form and keeps no
+/// parameters of its own (`Surface::has_normal_moved`), but a sheet's is read exactly by its signed
+/// distance over the sheet's own parameters (`Surface::Offset`), its poles the net's collapsed rows
+/// (`geom::offset_at_pole`, `enclose::pole_normal`) — so on its net the face is swept as a sheet's
+/// is.  So is a face family's wall whose net is its own (`fit::family_own`: over a line or a whole
+/// spline), which has no offset of its own read either — and a ball rolls on it as on a sheet
+/// (`fillet`).  A net only fitted to its face (a blend's, any other family wall's, or an image of
+/// either) is no exact chart and is left as it is.
+pub(crate) fn on_nets(b: &Brep) -> Cow<'_,Brep> {
+    let charted = |s: &Surface| match s {
+        Surface::Affine(_) => true,
+        Surface::Defined(_,d) => d.of::<crate::family::Sheet>().is_some(),
+        _ => false,
+    };
+    if !b.faces().iter().any(|f| charted(&f.surface)) { return Cow::Borrowed(b) }
+    let mut ed: Option<crate::topo::Editor> = None;
+    // (each face's uses of each edge: a face put on its net changes none)
+    let uses = b.uses();
+    for fi in 0..b.faces().len() {
+        let cur = ed.as_ref().map_or(b,|e| e.as_brep());
+        let net = match &cur.faces()[fi].surface {
+            Surface::Affine(_) => face_net(cur,fi).and_then(Result::ok),
+            s if charted(s) => family_own_net(cur,fi),
+            _ => None,
+        };
+        let Some(net) = net else { continue };
+        if net.fit != 0. { continue }
+        let Some((face,seams)) = on_net(cur,uses,fi,&net) else { continue };
+        let o = ed.get_or_insert_with(|| b.clone().edit());
+        o.set_face(FaceId::new(fi),face);
+        for (e,curve,t) in seams {
+            o.set_edge_curve(e,curve);
+            o.set_edge_span(e,t);
+            o.measure_edge_ends(e,0.);
+        }
+    }
+    match ed { Some(e) => Cow::Owned(e.finish()),None => Cow::Borrowed(b) }
+}
+
+/// **Two operands of a Boolean, a face family's wall in either put on its own exact net where the
+/// other has a B-spline sheet** (`on_nets`): a ball rolled on a wall rolls on its net, and the
+/// round's side lies on it there, a sheet — which the arrangement reads as one surface with the
+/// wall only once the wall is on the net too.  The net is the wall exactly, so nothing moves; each
+/// operand with no such wall, or beside no sheet, is handed on as it is.
+pub(crate) fn beside_sheets<'a,'b>(a: &'a Brep,b: &'b Brep) -> (Cow<'a,Brep>,Cow<'b,Brep>) {
+    let sheets = |x: &Brep| x.faces().iter().any(|f| matches!(f.surface,Surface::BSpline(..)));
+    let walls = |x: &Brep| x.faces().iter().any(|f| matches!(&f.surface,Surface::Defined(_,d) if d.of::<crate::family::Sheet>().is_some()));
+    let a2 = if walls(a) && sheets(b) { on_nets(a) } else { Cow::Borrowed(a) };
+    let b2 = if walls(b) && sheets(a) { on_nets(b) } else { Cow::Borrowed(b) };
+    (a2,b2)
+}
+
+/// **Face `fi` of `b` put on its net `net`** (`on_nets`), and the seams it alone uses laid on the
+/// net's own rows.  Each use's pcurve is its edge inverted onto the net between its ends'
+/// parameters carried onto the net's (`OnNet::uv`, which is exact, so a seam's two uses keep
+/// their own sides of a net closed round, which an inversion could not tell apart), and a
+/// collapsed edge the line between its ends there, along the net's collapsed row.  An edge only
+/// this face uses, each use a line along `v` at an end of the net's `u` (a ball's seam, from pole
+/// to pole), is the net's row there over the stretch of `v` between its ends (`Net::row`, exact:
+/// a rational meridian, the same at either end of a net closed round; reversed where the edge runs
+/// against `v`), its parameter the net's,
+/// so each use's pcurve is a line again — and its foot is known where the face is moved along its
+/// normal (`parallel::Foot`), which an inverted pcurve's is not.  Its sense its outward normal's.
+/// `None` where it has no outward normal inside it, or its area on the net is not its area on its
+/// own surface.
+fn on_net(b: &Brep,uses: &[Vec<crate::topo::EdgeUse>],fi: usize,net: &OnNet) -> Option<(Face,Vec<(EdgeId,EdgeCurve,[f64;2])>)> {
+    let old = &b.faces()[fi];
+    let mut face = old.clone();
+    // each use's ends on the net, and whether its pcurve was a line
+    let mut ends: BTreeMap<EdgeId,Vec<(Uv,Uv,bool)>> = BTreeMap::new();
+    for (l,used) in face.loops.iter_mut().zip(&old.loops) {
+        for (c,was) in l.iter_mut().zip(used) {
+            let e = &b[was.edge];
+            let [a,z] = e.t.map(|t| net.uv(was.pcurve.at(t,e,&old.surface,b.vertices())).0);
+            c.pcurve = match e.curve { EdgeCurve::Degenerate => Pcurve::Line {a,b:z},_ => Pcurve::Inverse {a,b:z} };
+            ends.entry(was.edge).or_default().push((a,z,matches!(was.pcurve,Pcurve::Line {..})));
+        }
+    }
+    // the seams laid on the net's rows
+    let [[u0,u1],_] = net.net.domain();
+    let mut seams = Vec::new();
+    for (&ei,at) in &ends {
+        let e = &b[ei];
+        if matches!(e.curve,EdgeCurve::Degenerate) || uses[ei.index()].iter().any(|u| u.face != FaceId::new(fi)) { continue }
+        let (va,vb) = (at[0].0[1],at[0].1[1]);
+        let iso = |&(a,z,line): &(Uv,Uv,bool)| line && a[0] == z[0] && (a[0] == u0 || a[0] == u1) && a[1] == va && z[1] == vb;
+        if !(va != vb && at.iter().all(iso)) { continue }
+        // the row run the edge's way: against `v`, reversed, its parameter `v₀ + v₁ − v`
+        let row = net.net.row(if at[0].0[0] == u0 { 0 } else { net.net.poles.len()-1 });
+        let ([v0,v1],back) = (row.domain(),va > vb);
+        let (row,t) = if back { (row.reversed(),[v0+v1-va,v0+v1-vb]) } else { (row,[va,vb]) };
+        let curve = EdgeCurve::Curve(Curve::BSpline(Arc::new(row)));
+        seams.push((ei,curve,t));
+        for c in face.loops.iter_mut().flatten().filter(|c| c.edge == ei) {
+            let Pcurve::Inverse {a,b:z} = c.pcurve else { continue };
+            c.pcurve = Pcurve::Line {a,b:z};
+        }
+    }
+    face.surface = net.surface.clone();
+    let mut laid = b.clone().edit();
+    for (e,curve,t) in &seams {
+        laid.set_edge_curve(*e,curve.clone());
+        laid.set_edge_span(*e,*t);
+        laid.measure_edge_ends(*e,0.);
+    }
+    let laid = laid.finish();
+    Some((sensed(b,&laid,old,face,|uv| net.uv(uv).0)?,seams))
+}
+
+/// **`face`, `b`'s face `old` put on another surface, its sense set and its area held**: its sense
+/// its outward normal's at a point inside it (`at` that point's parameters on the new surface,
+/// from its own), and its area on the new surface, its edges `on`'s, its area on its own
+/// (`recharted`, `on_net`). `None` where it has no outward normal there, or the areas differ.
+pub(crate) fn sensed(b: &Brep,on: &Brep,old: &Face,mut face: Face,at: impl Fn(Uv) -> Uv) -> Option<Face> {
+    let (_,[lo,hi]) = samples(b,old);
+    let mid = [(lo[0]+hi[0])/2.,(lo[1]+hi[1])/2.];
+    let out = old.outward(old.surface.point(mid))?;
+    let n = face.surface.normal(at(mid))?;
+    face.reversed = dot(n,out) < 0.;
+    let (want,got) = (crate::props::area(b,old),crate::props::area(on,&face));
+    ((want-got).abs() <= part::PART*want.max(f64::MIN_POSITIVE)).then_some(face)
+}
+
+/// Each use of an edge on face `f`, sampled in the face's parameters at nine points along it, and
+/// the box of every sample.
+pub(crate) fn samples(b: &Brep,f: &Face) -> (Vec<(EdgeId,Vec<Uv>)>,[Uv;2]) {
+    let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
+    let runs = f.loops.iter().flatten().map(|c| {
+        let e = &b[c.edge];
+        let run: Vec<Uv> = (0..=8).map(|k| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,e,&f.surface,b.vertices())).collect();
+        for uv in &run { for j in 0..2 { lo[j] = lo[j].min(uv[j]); hi[j] = hi[j].max(uv[j]); } }
+        (c.edge,run)
+    }).collect();
+    (runs,[lo,hi])
 }

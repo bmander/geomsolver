@@ -46,7 +46,7 @@ likewise (`query::curve_surface`); two images are one where their preimages are,
 forms agree (`ssi::same`). A map reversing space walks every loop the other way round, and a face's
 sense follows its normal's image (`M⁻ᵀ`, by the sign of `det M` and of its parameters' map). An
 image is not of revolution and has no offset in closed form (an offset puts its face on its exact
-net, whose offset is read exactly: `offset::on_nets`). STEP has no image of a surface: each wrapped
+net, whose offset is read exactly: `fit::on_nets`). STEP has no image of a surface: each wrapped
 face is written as its preimage's exact net over the parameters it reaches, poles mapped
 (`step::face_net`, the net a sheet, a loft's face and a family's wall are written as too: one turn
 of a rational circle by a sphere's or a torus's meridian, a cylinder's or a cone's generator, a

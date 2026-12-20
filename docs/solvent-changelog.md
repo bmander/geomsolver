@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.236] A family's walls are rounded.** A face family over a face drawn in the document, `hull
+:= solid({ p | some v: p in f at v })`, names each wall by the edge of `f` it is swept from, under
+the solid (`hull.a`, `hull.transom`), and the words of `std.rounds` reach them: `part.hull.a
+round(r: 2mm) part.hull.b` rounds a hull's stem, the ball rolled on the wall's own exact net.
+Through 0.235 the round was W116, its path naming no face, and the kernel had no offset of a
+family's wall to roll on; Benchy's hull rounded at its stem and transom's corners is now the
+kernel's own rounding of it, 38884.290371 mm³.
+
 **[0.235] A spline over curves is a sheet.** `side := spline(keel, w1, w2, sheer) knots [...]`,
 each item a spline of one basis (as many control points, the same knots and weights), is the
 tensor-product surface over them — its rails `side.r0` … `side.rn` the splines up through the

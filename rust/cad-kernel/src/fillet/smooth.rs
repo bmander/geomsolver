@@ -815,6 +815,7 @@ pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
 /// own (`Rolled`), so that each run of a smooth crease is that crease's one piece, cut at its own
 /// ends but these.
 pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> Option<[u32;2]> {
+    let b = &*crate::fit::on_nets(b);
     let m = meeting(b,at,tol).ok()?;
     carried(b,&m,r,tol).filter(|c| !c.whole()).map(|c| c.ends)
 }

@@ -176,6 +176,32 @@ fn part_of(sk: &Sketch, face: u32, station: &[EntRef], prefix: &str) -> (Part, V
     (Part::around_all(&held, &seeds), outer)
 }
 
+/// **A family's walls by name**, as its exact boundary names them (`walk_face`): each leg's face's
+/// edges, in the order they are written, under the leg's instance — the faces a block over the
+/// family's faces runs over besides its caps (`faces::face_paths`), once each.
+pub fn wall_names(sk: &Sketch, si: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for leg in sk.solids[si].def.legs() {
+        let prefix = leg.held.contains('.').then(|| crate::model::station_prefix(leg.held))
+            .unwrap_or_default();
+        let Some(f) = sk.faces.get(leg.face as usize) else { continue };
+        let scope = f.name.rsplit_once('.').map_or(String::new(), |(p, _)| format!("{p}."));
+        let under = scope.strip_prefix(prefix.as_str()).unwrap_or("");
+        let mut wall = 0;
+        for (edges, edge_names) in f.boundaries() {
+            for i in 0..edges.len() {
+                let name = edge_names.get(i).cloned().unwrap_or_else(|| format!("e{wall}"));
+                let name = crate::vocab::public_path(&format!("{under}{name}"));
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+                wall += 1;
+            }
+        }
+    }
+    out
+}
+
 /// Each loop of face `fi` as walked (`profile::walk_loop`), each edge's wall, and the walls' names
 /// under the instance `prefix`.
 fn walk_face(sk: &Sketch, fi: usize, prefix: &str)

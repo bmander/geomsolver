@@ -468,7 +468,10 @@ fn canal_piece(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,halves: bool) -> Opt
 /// The ball of radius `r` rolled along the edge of `b` nearest `at`, the faces either side of it
 /// meeting on a closed loop; `tol` the boundary's tolerance, and the bar the canal and the spine
 /// are fitted within. `Err` says why it cannot be rolled exactly.
-pub fn roll(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> { turning(b,at,r,tol) }
+pub fn roll(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
+    // a face with no offset of its own read but an exact net, rolled on as that net (`on_nets`)
+    turning(&crate::fit::on_nets(b),at,r,tol)
+}
 
 /// Faces turning less than this (radians) at a crease across a run's end are one wall to the ball:
 /// the run turns at the crease and goes on (`turning`). Ended there instead, the run would roll on
@@ -786,7 +789,7 @@ fn joined_runs(runs: &[(Rolled,[Vec<usize>;2])],order: &[usize],pivots: &[Pivot]
 /// `wedge` (each a point and a normal, the wedge what stands on every normal's side): the stretch
 /// of the run a piece beyond that seam's normal surface takes, cut away from this one (#422).
 pub(crate) fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Result<Rolled,KernelError> {
-    roll_part(b,at,r,tol,wedge,false,None)
+    roll_part(&crate::fit::on_nets(b),at,r,tol,wedge,false,None)
 }
 
 /// **What a standing ball rounds beside the run it stands over** (#962): where the ball between
@@ -796,7 +799,7 @@ pub(crate) fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Res
 /// to this run's edge at `vertex`, which the run's own region holds (its crease runs on to there).
 /// `Err` where the ball does not stand still, or its section there passes the vertex.
 pub(crate) fn roll_beside(b: &Brep,at: V,r: f64,tol: f64) -> Result<Brep,KernelError> {
-    Ok(roll_part(b,at,r,tol,&[],true,None)?.piece)
+    Ok(roll_part(&crate::fit::on_nets(b),at,r,tol,&[],true,None)?.piece)
 }
 
 /// **A ball whose radius varies along the edge** (brep-bench's `fillet/variable-radius-*`): the
@@ -2857,6 +2860,7 @@ impl<'a> Band<'a> {
 /// the face inside the loop. Between two planes the flat is a plane, and about one axis
 /// (`coaxial`) it is the section's triangle turned: both exact, no net fitted.
 pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Result<Brep,KernelError> {
+    let b = &*crate::fit::on_nets(b);
     let Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,theta,parting,sides,surfaces,concave,names,..} = meeting(b,at,tol)?;
     // (a flat between faces turning less than `MIN_TURN` is not built: its legs' offsets meet no
     // better than a ball's centre does, `flat_enough`, and none is asked for)

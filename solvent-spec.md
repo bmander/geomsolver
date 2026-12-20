@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.235 — December 2026**
+**Specification, Draft 0.236 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -1333,7 +1333,7 @@ body := solid(block)
 recess cut body       // block − (pocket − boss), which the flat rule cannot spell
 ```
 
-**A solid's faces are reached by path, never by index** (§3.2). **[0.199]** One rule names them, for `std.solids`' words and a set written by hand alike (above). A prism's caps are `.far` and `.near`, the lower and the higher of its two ordinates along the normal, so `from: -d, to: 0mm` leaves `.near` the face the view shows; each side is named by the edge it was swept from (**[0.80]** a drafted side crossing its parting plane, in two pieces of that name), in the name the *source* wrote (`block.side_l`). A revolution names its wall by the edge likewise and its caps `.start` and `.end` where the turn is partial. **[0.100]** A face family has `.start` and `.end` caps and walls named by its section's edges under the instance. Through a body the operand keeps its own name (`body.block.near`). An implementation MUST NOT name a face by its position in anything: that is §13.1's rule, and a boolean is exactly the operation that would renumber one.
+**A solid's faces are reached by path, never by index** (§3.2). **[0.199]** One rule names them, for `std.solids`' words and a set written by hand alike (above). A prism's caps are `.far` and `.near`, the lower and the higher of its two ordinates along the normal, so `from: -d, to: 0mm` leaves `.near` the face the view shows; each side is named by the edge it was swept from (**[0.80]** a drafted side crossing its parting plane, in two pieces of that name), in the name the *source* wrote (`block.side_l`). A revolution names its wall by the edge likewise and its caps `.start` and `.end` where the turn is partial. **[0.100]** A face family has `.start` and `.end` caps and walls named by its section's edges under the instance; **[0.236]** a family over a face drawn in the document, `hull := solid({ p | some v: p in f at v })`, names its walls by `f`'s edges under the solid (`hull.a`, `hull.transom`), and `std.rounds`' words reach them as any face (`part.hull.a round(r: 2mm) part.hull.b`). Through a body the operand keeps its own name (`body.block.near`). An implementation MUST NOT name a face by its position in anything: that is §13.1's rule, and a boolean is exactly the operation that would renumber one.
 
 What a report says about a solid (§16.3) is therefore `NAME.volume`, `NAME.area`, `NAME.bounds.{x,y,z}{0,1}`, and `PATH.area` for each of its faces that survived — a bore that ate a cap leaves a name the document still writes and no area behind it, which is a fact and not an error. Those numbers MUST be taken at a faceting the **document** fixes and never at the screen's: a volume that changed with the zoom is a number nobody could quote.
 

@@ -34,6 +34,15 @@ and one cut or fill of each (`flatten::same`, [language.md](language.md)): `roun
 regions, not 52 (240, not 1152, before the words paired only faces that meet).
 `tests/symmetric.rs` holds the count and the block rounded and chamfered all over to the words
 written without `symmetric`.
+**A face family's walls are faces** ([0.236], `solid::family::wall_names`): `face_paths` lists a
+family's walls as `exact`'s names have them — each leg's edge under the station's instance where
+the face is an instance's (`duct.sec.ab`), and under the face's own scope where it is drawn in the
+document (`hull.a`) — and its caps, so a round names them and is not W116.  The kernel rolls the
+ball on the wall's own exact net and cuts the piece from the family on it (`fit::on_nets`,
+`fit::beside_sheets`; the kernel's [offsets.md](../../rust/cad-kernel/contract/offsets.md)), so
+a hull lofted as a family and rounded at its stem is its exact B-rep given to `brep::rounded` at
+that edge (`family_rounds::a_familys_walls_are_rounded_by_their_edges_names`).
+
 **Only faces that meet** (#625, [0.187]): the words pair `a` and `b` only where `a meets b`, and
 round a corner only of three that each meet the other two ([language.md](language.md)), so a body
 whose faces are many — every operand's listed, eaten or not — makes copies for its edges and

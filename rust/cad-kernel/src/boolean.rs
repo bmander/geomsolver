@@ -596,6 +596,11 @@ pub fn combined_written(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op
 /// reads them).
 fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol) -> Result<(Brep,Known),super::KernelError> {
     crate::util::context::count(crate::util::context::Count::Combined,1);
+    // a face family's wall beside a sheet is put on its own exact net (`fit::beside_sheets`): a
+    // round rolled on the wall has its side there, and the two are one surface only so charted
+    let (charted,operand) = super::fit::beside_sheets(solid,operand);
+    let (solid,known) = match &charted { std::borrow::Cow::Owned(s) => (s,None),_ => (solid,known) };
+    let operand = &*operand;
     with_projection_retry(solid,operand,|| checked_combination(solid,known,operand,op,tol))
 }
 

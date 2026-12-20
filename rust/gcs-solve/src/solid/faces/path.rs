@@ -80,6 +80,13 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
             SolidDef::Region { .. } if let Some(v) = crate::solid::carried::face_names(sk, p) => {
                 return v;
             }
+            // a face family's walls by its station face's edges (`family::wall_names`), as its
+            // exact boundary names them, then its caps
+            SolidDef::Family { .. } => {
+                let mut v = crate::solid::family::wall_names(sk, p);
+                v.extend(s.caps().iter().map(|c| c.to_string()));
+                return v;
+            }
             // the inside of a closed shell (#953): each member by the set it is
             SolidDef::Region { .. } if let Some(m) = crate::solid::enclosed::members(sk, p) => {
                 let mut v: Vec<String> = Vec::new();

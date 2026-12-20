@@ -278,7 +278,7 @@ fn a_spline_ball_grown_is_a_ball() {
 /// **An ellipsoid's offset** (brep-bench's `offset/oblate-spheroid-grown`,
 /// `shell/oblate-spheroid-hollowed`, `shell/prolate-spheroid-hollowed` and the box with a
 /// spheroidal cavity grown and shrunk): a ball stretched is an affine image, whose offset has no
-/// closed form, so its face is put on the image's exact net (`offset::on_nets`) and swept on that
+/// closed form, so its face is put on the image's exact net (`fit::on_nets`) and swept on that
 /// sheet's exact offset, its poles the net's collapsed rows.  A convex body's volume grown by `d` is
 /// Steiner's `V + S d + M d² + 4π d³/3` and its area that polynomial's derivative, `M` the integral
 /// of its mean curvature; shrunk, the same at `−d` within its least radius of curvature (3/2 for

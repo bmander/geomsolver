@@ -14,6 +14,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   was fitted. A hull lofted through waterline splines was refused, its
   net fitted no nearer than 3e-6 mm across the rails' knots.
   `step::family_net` is public.
+- A face family's wall over a line or a whole spline is rounded: a ball
+  rolls on it as on its own net (exactly the wall), and a Boolean puts
+  the wall on that net beside an operand with a B-spline face, so the
+  round's piece and the wall are one surface. A boat lofted as a family
+  was refused at `roll` (no offset read on the family) and then at the
+  cut (the piece touching the family along no face of either); rounded
+  at its stem and transom's corner it is now the boat sewn from those
+  nets rounded so, to 1e-9.
 
 ## [0.42.1] - 2026-12-19
 

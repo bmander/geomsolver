@@ -293,7 +293,9 @@ level plane that a face family sweeps:
 
 Its control points are `a.k0` …; two sheets whose curves share a control point (port and
 starboard meeting at the stem) share it at `v` as well, so the face closes. Items of other numbers
-of control points, knots or weights are E103.
+of control points, knots or weights are E103. The hull's walls are named by `f`'s edges under it,
+so a round reaches them as any face's: `part := solid(hull)` and `part.hull.a round(r: 2mm)
+part.hull.b` rounds the stem (`use std.rounds (round)`).
 
 A **free curve**, `rope := curve(a, b)`, runs from `a` to `b` with a shape its energy settles
 (1.10).
