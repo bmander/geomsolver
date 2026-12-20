@@ -38,6 +38,7 @@ mod interfaces;
 mod keys;
 mod steps;
 mod through;
+mod sheets;
 mod image;
 mod carried;
 mod valued;
@@ -912,6 +913,13 @@ struct Walk<'a> {
     /// Every reading at an instant walked and not yet settled (#391 S2): what it reads, and the
     /// scope that names it in — see `carried`.
     readings: Vec<(Ref, Scope)>,
+    /// The sheets made (Solvent [0.235], `sheets`), by absolute name.
+    sheets: BTreeMap<String, sheets::Made>,
+    /// The absolute names of the splines walked, which a sheet's items are.
+    spline_names: BTreeSet<String>,
+    /// The control points of the sheets' curves read at an instant, by their rail's control
+    /// points, the roll, the prefix and the plane they are drawn in: one point a column.
+    sheet_points: BTreeMap<(Vec<String>, String, String, String), String>,
     /// The components being expanded, outermost first, each with the numbers it was given: a
     /// call to one already here is a component instantiating itself, walked like any other call
     /// (a `when` ends it, §12.9) unless it is given the numbers it was given there, which make
@@ -983,6 +991,12 @@ struct Aside {
     blocks: Vec<Pending>,
     /// The splines through a chain's corners, waiting for every chain — see `through::Fit`.
     fits: Vec<through::Fit>,
+    /// The splines whose items may be curves, waiting for every curve — see `sheets::Sheet`.
+    sheets: Vec<sheets::Sheet>,
+    /// Set while those are made, so a spline walked then is walked, never set aside again.
+    sheets_settling: bool,
+    /// The readings at an instant whose source may be a sheet — see `sheets::SheetRead`.
+    sheet_reads: Vec<sheets::SheetRead>,
     /// Statements held aside in the walk's own output while a deferred block is expanded into a
     /// vector of its own, so the statement cap counts them.
     held: usize,
@@ -1293,6 +1307,9 @@ impl<'a> Walk<'a> {
             measured_claims: Vec::new(),
             claims_judged: BTreeSet::new(),
             readings: Vec::new(),
+            sheets: BTreeMap::new(),
+            spline_names: BTreeSet::new(),
+            sheet_points: BTreeMap::new(),
             instantiating: Vec::new(),
             rings: Rings::default(),
             words: WordState::default(),
@@ -1429,6 +1446,7 @@ impl<'a> Walk<'a> {
     fn finish(mut self) -> Expansion {
         self.expand_pending();
         self.expand_fits();
+        self.expand_sheets();
         // what each reading at an instant reads, once every name is known (#391 S2): a solid's
         // faces are named of what it is
         self.settle_readings();
@@ -1440,6 +1458,7 @@ impl<'a> Walk<'a> {
         self.developments();
         self.expand_pending();
         self.expand_fits();
+        self.expand_sheets();
         self.listed_names();
         let (mut flat, mut aliases) = self.resolve();
         // the given bodies the document read, declared before everything else (#993 stage 2)

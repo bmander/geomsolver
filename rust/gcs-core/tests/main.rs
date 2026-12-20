@@ -301,6 +301,7 @@ mod sets;
 mod shallow_ends;
 mod shared_contact;
 mod sheet;
+mod sheets_over_curves;
 mod shell;
 mod shell_examples;
 mod short_straights;

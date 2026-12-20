@@ -269,6 +269,11 @@ impl<'a> Walk<'a> {
         let c = d.carried.as_ref().expect("a reading at an instant");
         let k = self.readings.len();
         self.readings.push((c.source.clone(), scope.clone()));
+        // a sheet read at an instant is its curve there, made once the readings are settled
+        self.aside.sheet_reads.push(super::sheets::SheetRead {
+            d: d.clone(), st: st.clone(), scope: scope.clone(), path: path.to_vec(),
+            prefix: prefix.to_string(), k,
+        });
         // a frame where what it reads is one (#524)
         let abs = format!("{prefix}{}", d.name.key().text);
         self.declare_frame(abs, Some(self.readings[k].clone()), path);
@@ -329,7 +334,21 @@ impl<'a> Walk<'a> {
         for (_, _, sc) in &mut self.out {
             sc.reading = None;
         }
+        // each reading of a sheet, its curve there (`sheets`)
+        let sources: Vec<Option<String>> = self.readings.iter().map(|(source, sc)|
+            match self.look(&alias).raw(source, sc) {
+                Some((abs, rest)) if rest.is_empty() => Some(abs),
+                _ => None,
+            }).collect();
         self.readings.clear();
+        for r in std::mem::take(&mut self.aside.sheet_reads) {
+            if read[r.k] != Some(Read::Sheet) {
+                continue;
+            }
+            let Some(made) = sources[r.k].as_ref().and_then(|s| self.sheets.get(s)).cloned()
+            else { continue };
+            self.sheet_read(r, &made);
+        }
     }
 
     /// What a reading of the declaration named `abs` is: what its kind makes it, or, where that
@@ -338,6 +357,9 @@ impl<'a> Walk<'a> {
     /// given body's.
     fn read_of(&self, abs: &str, read: &[Option<super::carried::Read>])
         -> Option<super::carried::Read> {
+        if self.sheets.contains_key(abs) {
+            return Some(super::carried::Read::Sheet);
+        }
         for (st, _, sc) in &self.out {
             let StmtKind::Decl(d) = &st.kind else { continue };
             if d.name.key().text != abs {
@@ -416,6 +438,13 @@ impl<'a> Walk<'a> {
                 prefix: prefix.to_string(),
             });
             return;
+        }
+        // a spline whose items may be curves waits for every curve (a sheet, `sheets`)
+        if self.sheet_aside(d, st, scope, path, prefix) {
+            return;
+        }
+        if d.kind == crate::model::EntKind::Spline {
+            self.spline_names.insert(abs.clone());
         }
         let mut d2 = d.clone();
         d2.name = d.name.prefixed(abs.clone(), scope.block.copies);

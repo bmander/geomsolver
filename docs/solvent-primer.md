@@ -271,6 +271,30 @@ link, so its `t` is `k` at corner `k`; at the first corner it runs along `start:
 along `end:` (a line or an axis), and an end given neither runs straight out. Its control points
 are minted (`rail.k1` …); the chain may be written after it.
 
+**A spline over curves is a sheet**: `side := spline(keel, w1, w2, sheer) knots [0, 0, 0, 0,
+0.34, 0.67, 1, 1, 1, 1]`, each item a spline of as many control points over the same knots and
+weights (waterlines, each drawn in its plane at its height), is the surface faired through them.
+Its rails are `side.r0` …, the splines up through the items' `j`-th control points (curves in
+space); `sec := side at v` is the curve of the sheet at `v`, drawn where it is written — in a
+level plane that a face family sweeps:
+
+    param v: Scalar over (0, 1)
+    lv := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+    lv.u parallel(sense: same) std.x
+    lv.v parallel(sense: same) std.y
+    lv.origin coincident(t == v) port.r0
+    in lv {
+      a := port at v
+      b := starboard at v
+      transom := line(b.k0, a.k0)
+      f := face(a, b, transom)
+    }
+    hull := solid({ p | some v: p in f at v })
+
+Its control points are `a.k0` …; two sheets whose curves share a control point (port and
+starboard meeting at the stem) share it at `v` as well, so the face closes. Items of other numbers
+of control points, knots or weights are E103.
+
 A **free curve**, `rope := curve(a, b)`, runs from `a` to `b` with a shape its energy settles
 (1.10).
 

@@ -4,6 +4,16 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.235] A spline over curves is a sheet.** `side := spline(keel, w1, w2, sheer) knots [...]`,
+each item a spline of one basis (as many control points, the same knots and weights), is the
+tensor-product surface over them — its rails `side.r0` … `side.rn` the splines up through the
+items' control points — and `sec := side at v` is its curve at `v`, its control points held on
+the rails there.  A face family sweeps it: `in lv { a := port at v … f := face(a, b, transom) }`,
+`solid({ p | some v: p in f at v })`.  Curves read at one roll off rails over the same control
+points share their point there, so two sides meeting at a stem close a face.  Through 0.234 a
+spline's items were points, and a curve among them was refused; a loft through waterlines wrote
+each rail and each control point of its section by hand (#3DBenchy's hull: 447 lines, 101 now).
+
 **[0.234] A spline over points drawn in planes of their own is a curve in space.** `r :=
 spline(w0.k3, w1.k3, w2.k3, w3.k3)`, each control point drawn in a plane of its own — a rail run
 up through waterlines, each sketched in its plane at its height — is the curve `Σ Rᵢ(u)·Pᵢ` over
