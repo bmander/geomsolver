@@ -20,6 +20,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   over the sine: rolled that far always, it overshot a crease turning back
   across the cut, taking the next run's round off, or ended on a carrier's
   cylinder curving back across it, the cut refused.
+- A recipe's run along a whole smooth crease (`Whole`) that ends where a
+  face cuts the crease off keeps the canal on past the vertex to its cap:
+  its box, grown by the piece's reach alone, left out the round a cut at a
+  few degrees leaves standing tens of radii on.
 - `fit::on_nets` is read once of a B-rep and kept in it (forgotten when the
   B-rep is changed in place, empty in a clone): a body rounded run by run
   asked it of every run, each time measuring its family walls' areas. The

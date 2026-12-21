@@ -312,6 +312,7 @@ in a corner as tight as it — takes on from there.
 `rolled_on_seams::a_rim_rolled_on_across_leaning_corners_round_a_loop_is_steiners`,
 `rolled_on_seams::a_pocket_floor_rolled_on_across_leaning_corners_round_a_loop_is_steiners`,
 `rolled_on_seams::a_rim_whose_top_side_comes_back_onto_a_face_rolls_round_as_its_halves`,
+`rolled_on_seams::a_run_cut_off_by_a_face_keeps_the_canal_rolled_on_past_its_end`,
 `rolled_on_seams::a_crease_cut_off_by_a_face_bounding_the_body_about_its_end_alone_is_cut_there_alone`;
 in the solver's suite `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`,
 `rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners` and
@@ -342,7 +343,14 @@ there) — cut by that face's whole solid, the canal was cut away wherever else 
 and a lowering that asks for it — where the run's own construction is refused, the caller's to
 judge — has the one canal kept within the box its run's edges stand in, grown by the piece's reach
 (`2 reach + r`), and cut square at the run's ends but the crease's: a loop comes back past the
-planes a run is cut at, and the box keeps its other stretches out. `roll` leaves the crease to the
+planes a run is cut at, and the box keeps its other stretches out.  **At an end of the run a face
+cuts the crease off at, the box takes in the canal on past the vertex to its cap** (the spine from
+the vertex away from the run's other end): a crease cut off at a few degrees leaves its round
+standing within the cut tens of radii on, and that round is the run's (gate
+`rolled_on_seams::a_run_cut_off_by_a_face_keeps_the_canal_rolled_on_past_its_end`: the crease's
+last millimetre before a cut at 4°, its stretch the canal cut at its start, to 1e-7; 13% of it was
+left out, kept to 3.5 on — Benchy's band, its knuckle's run a few hundredths long before a
+carrier's cylinder cuts it off, the field reading the sliver past it 3 mm on). `roll` leaves the crease to the
 run's own construction where `roll_on` refuses it (a face's offset closing onto a curve), as
 before. A face cutting the crease off where a
 side goes on tangent too is refused. The gate is a block slanted along an axis leaning 10°, its walls going on into corners

@@ -443,12 +443,29 @@ fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
 /// A run's stretch of the piece `rolled` along its whole smooth crease (#1154 item 2): what lies
 /// within the box its edges stand in, grown by how far the piece stands from them (where it is
 /// cut at all: a loop comes back past the planes it is cut at, the box keeps its other stretches
-/// out), cut at each of `w.cuts`.
+/// out), cut at each of `w.cuts`.  At an end of the run a face cuts the crease off at, the box
+/// takes in the canal rolled on past it too, its spine from the vertex to its cap: a crease a face
+/// cuts off at a few degrees leaves its round standing within the cut millimetres on, and the run
+/// cut off there is the run that round is the field's (Benchy's band, the knuckle's run a few
+/// hundredths long before a carrier's cylinder cuts it off, the sliver of its round 3 mm on).
 fn stretch(rolled: super::fillet::Rolled,radius: f64,w: &Whole,floor: f64) -> Built {
     let mut piece = rolled.piece;
-    if !w.cuts.is_empty() {
+    if let Some(&(a,..)) = w.cuts.first() {
         let grow = 2.*rolled.reach+radius;
-        let [lo,hi] = w.within;
+        let [mut lo,mut hi] = w.within;
+        let spine = super::geom::Curve::BSpline(std::sync::Arc::new(rolled.spine.clone()));
+        let [d0,d1] = rolled.spine.domain();
+        let near = 1e-9*(1.+lo.iter().chain(&hi).fold(0.,|m: f64,x| m.max(x.abs())));
+        for t in &rolled.trims {
+            if (0..3).any(|i| t.o[i] < lo[i]-near || t.o[i] > hi[i]+near) { continue }
+            // (the spine on past the vertex, away from the run's other end)
+            let (uv,ua) = (spine.inverse(t.o),spine.inverse(a));
+            let span = if ua < uv { [uv,d1] } else { [d0,uv] };
+            for k in 0..=256 {
+                let x = spine.point(span[0]+(span[1]-span[0])*k as f64/256.);
+                for i in 0..3 { lo[i] = lo[i].min(x[i]); hi[i] = hi[i].max(x[i]) }
+            }
+        }
         let block = super::build::block(lo.map(|x| x-grow),hi.map(|x| x+grow))?;
         piece = super::boolean::combined(&piece,&block,super::boolean::Op::Common,floor)
             .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease kept to its run: {e}")))?;

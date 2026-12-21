@@ -296,7 +296,7 @@ fn a_crease_cut_off_by_a_face_bounding_the_body_about_its_end_alone_is_cut_there
 /// far as the cut leaves anything to take, clear of every boundary.
 #[test]
 fn past_a_cut_end_the_ball_rolls_on_against_the_faces_its_contact_goes_on_into() {
-    rolled_past_a_cut(Past {ramp:12.,cut:10.8,bow_to:40.,on:14.8,untouched:None});
+    rolled_past_a_cut(Past {ramp:12.,cut:10.8,bow_to:40.,on:14.8,untouched:None,stretch:false});
 }
 
 /// **Past a cut end, the ball rolls on until its whole section lies beyond the cut, and no farther**:
@@ -311,15 +311,29 @@ fn past_a_cut_end_the_ball_rolls_on_against_the_faces_its_contact_goes_on_into()
 /// every centre, and one past it not at all.
 #[test]
 fn past_a_cut_end_the_ball_rolls_on_until_its_section_lies_past_the_cut() {
-    rolled_past_a_cut(Past {ramp:40.,cut:10.,bow_to:100.,on:50.,untouched:Some(30.)});
+    rolled_past_a_cut(Past {ramp:40.,cut:10.,bow_to:100.,on:50.,untouched:Some(30.),stretch:false});
 }
 
-/// The body of the two gates above: a ramp `ramp` long, cut `cut` along it, a bow to `x =
-/// bow_to`; points checked from 2 short of the cut to `on` past it, and from `untouched` past it
-/// none taken.
-struct Past { ramp: f64,cut: f64,bow_to: f64,on: f64,untouched: Option<f64> }
+/// **A run that ends where a face cuts a smooth crease off keeps the canal rolled on past it** (a
+/// recipe's rolled run along a whole crease, `Whole`): the run's stretch of the one canal is what
+/// lies within the box its edges stand in, grown by the piece's reach — and at the crease's cut
+/// end the box takes in the canal on past the vertex to its cap.  The body of
+/// `past_a_cut_end_the_ball_rolls_on_until_its_section_lies_past_the_cut`, its run the crease's
+/// last millimetre before the cut at 4°: its stretch, built by the recipe, is the canal cut at
+/// the run's other end, to 1e-7 — the round standing within the cut 23 on is the run's (13% of
+/// it left out before, the box keeping 3.5 on: Benchy's band, its knuckle's run a few hundredths
+/// long before a carrier's cylinder cuts it off, the field reading the sliver past it).
+#[test]
+fn a_run_cut_off_by_a_face_keeps_the_canal_rolled_on_past_its_end() {
+    rolled_past_a_cut(Past {ramp:40.,cut:10.,bow_to:100.,on:50.,untouched:Some(30.),stretch:true});
+}
 
-fn rolled_past_a_cut(Past {ramp: ramp_length,cut: cut_at,bow_to,on: span,untouched}: Past) {
+/// The body of the gates above: a ramp `ramp` long, cut `cut` along it, a bow to `x = bow_to`;
+/// points checked from 2 short of the cut to `on` past it, and from `untouched` past it none taken;
+/// or (`stretch`) the recipe's stretch of the canal for the crease's last millimetre.
+struct Past { ramp: f64,cut: f64,bow_to: f64,on: f64,untouched: Option<f64>,stretch: bool }
+
+fn rolled_past_a_cut(Past {ramp: ramp_length,cut: cut_at,bow_to,on: span,untouched,stretch}: Past) {
     use cad_kernel::{Located,Place};
     type V = [f64;3];
     const BALL: f64 = 1.;
@@ -370,6 +384,26 @@ fn rolled_past_a_cut(Past {ramp: ramp_length,cut: cut_at,bow_to,on: span,untouch
     let crease = lean(ahead(ramp[0],50.,5.),0.);
     let rolled = cad_kernel::roll(&body,crease,BALL,tolerance(body.size())).unwrap();
     assert_eq!(rolled.trims.len(),2);
+    if stretch {
+        use cad_kernel::recipe::plan::{Mode,Plan};
+        use cad_kernel::recipe::{Body,Lowered,Named,Node,Recipe,Rolled,Whole};
+        // the run: the crease from a millimetre short of the cut to it, cut at its start
+        let (start,middle) = (lean(ahead(ramp[0],50.,cut_at-1.),0.),lean(ahead(ramp[0],50.,cut_at-0.5),0.));
+        let within = [std::array::from_fn(|i| start[i].min(at_cut[i])),std::array::from_fn(|i| start[i].max(at_cut[i]))];
+        let cuts = vec![(start,crease_way,200.)];
+        let run = Rolled {at:middle,radius:BALL,flat:None,cuts:Vec::new(),kept:Vec::new(),wedge:Vec::new(),beside:false,
+            whole:Some(Whole {within,cuts:cuts.clone()})};
+        let lowered = Lowered {pieces:Vec::new(),corners:Vec::new(),rolled:vec![run],joins:Vec::new(),gaps:Vec::new(),
+            stratum:Some(Body {stock:0,..Body::default()}),beyond:Vec::new()};
+        let recipe = Recipe {root:1,nodes:vec![
+            Named {id:0,name:"body".into(),said:None,node:Node::Given(cad_kernel::recipe::Given::of(std::sync::Arc::new(body.clone())))},
+            Named {id:1,name:"round".into(),said:None,node:Node::Lowered(lowered)}]};
+        let built = Plan::new(&recipe,Mode::Plain).unnamed().built().unwrap_or_else(|e| panic!("{e}"));
+        let want = cad_kernel::cut_before(&rolled.piece,start,crease_way,200.,0.).unwrap();
+        let (got,want) = (volume(&built),volume(&want));
+        assert!(((got-want)/want).abs() < 1e-7,"the run's stretch {got}, the canal past its start {want}");
+        return;
+    }
     let rounded = combined(&body,&rolled.piece,Op::Cut,0.).unwrap();
     rounded.check(1e-7).unwrap();
     // the profile's top by its length from the foot's base: its point and the way into the

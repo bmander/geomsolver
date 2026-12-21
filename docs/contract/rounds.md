@@ -603,9 +603,10 @@ off a tangent seam) is the region's second reading: its own pieces first, as abo
 where those are refused — by the lowering or by the gate — the region lowered again with each run
 along such a crease its stretch of it (`piece::build`'s `whole`, `Rolled::whole`, the recipe's
 `Whole` built by `fillet::roll_whole`): what of the one canal lies within the box its run's edges
-stand in, grown by the piece's reach, cut square at its ends but the crease's (a loop comes back
-past the planes a run is cut at), and gated as any lowering.  Past an end a face cuts the crease
-off at, the ball rolls on against each side's smooth surface as the field's `a.smooth` reads it,
+stand in, grown by the piece's reach — at the crease's cut end on to the canal's cap, the round a
+shallow cut leaves standing past the vertex being the run's — cut square at its ends but the
+crease's (a loop comes back past the planes a run is cut at), and gated as any lowering.  Past an
+end a face cuts the crease off at, the ball rolls on against each side's smooth surface as the field's `a.smooth` reads it,
 crossing a seam onward onto the face beyond wherever its contact does (the kernel's "Past a cut end,
 a smooth crease's ball rolls on against the faces its contacts go on into"): Benchy's band, its ramp
 cut off by a carrier's cylinder at 2–4° a millimetre short of its knuckle into the bow, the field
