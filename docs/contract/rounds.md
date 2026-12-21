@@ -573,7 +573,7 @@ and cut off there (`fillet::end_at`'s `Cut`s: the plane, a curved end's solid, o
 goes on tangent across a seam into another piece's — the section
 that piece ends at, refused where the ball crosses the seam elsewhere, `seam_aligned`:
 `bullnose.sv` — but where both faces go on tangent across their seams, the ball rolled on across
-them, below); one per run of the region (`BodyFaces::runs`), winding round both faces or not,
+them, and where its crease closes or a face cuts it off, the crease rolled whole, below); one per run of the region (`BodyFaces::runs`), winding round both faces or not,
 cut short at a corner's section (the plane of the ball's arc) and glued there (`frustum.sv`); a
 flat the same with a line for the arc, `fillet::flat_along` (`crotch.sv`); `Beyond` (#422: a ring's
 or a traced run's section past a seam's normal surface, against the chain's next face, glued to the
@@ -597,8 +597,20 @@ each region of the crease (the walls', the top rounds', the bottom rounds' — `
 per pair of faces) rolls the one canal, cut square to its run where its crease goes on
 (`Rolled::cuts`), and the regions' pieces meet on one surface. The Booleans are given the canal's
 contacts on each analytic side and its touch with each face it closes against at an end
-(`topo::Given`). An end the crease does not come to nothing at (a face cutting it off) is
-refused as not built yet. `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`
+(`topo::Given`). **A crease cut off by a face at an end, or closing round a loop** (#1154 item
+2: a block slanted along a leaning axis, its rim going on across every corner; a boss's root
+off a tangent seam) is the region's second reading: its own pieces first, as above, and only
+where those are refused — by the lowering or by the gate — the region lowered again with each run
+along such a crease its stretch of it (`piece::build`'s `whole`, `Rolled::whole`, the recipe's
+`Whole` built by `fillet::roll_whole`): what of the one canal lies within the box its run's edges
+stand in, grown by the piece's reach, cut square at its ends but the crease's (a loop comes back
+past the planes a run is cut at), and gated as any lowering.  That refused too, the first
+reading's refusal is said.  `rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners`
+and `a_slanted_blocks_half_rim_rounded_to_its_cut_is_steiners` (each to Steiner's formula for the
+opening, 1e-7), `round_lowering::a_root_across_a_tangent_seam_is_rolled` (the boss off the seam,
+`bullnose_root_at`'s quadrature to 1e-6) and
+`round_onto_round::a_round_boss_across_a_convex_round_is_rolled` (off the round's axis, the field
+the kernel's point by point). `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`
 (the kernel's: each canal `r` along its normal from a centre `r` from the cross, by the cores'
 exact distance, to 1e-7) and, slow, `a_drafted_crosss_inside_corners_run_on_into_its_rounds`
 (brep-bench's document: twelve faces, one canal a corner). **The gate**: the

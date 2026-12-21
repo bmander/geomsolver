@@ -17,7 +17,7 @@ type Built = Result<Brep,KernelError>;
 mod node;
 pub mod plan;
 mod sectioned;
-pub use node::{Body,Corner,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,SewnPiece,Swept,Use};
+pub use node::{Body,Corner,Given,Kept,Lowered,Named,Names,Node,Offset,Recipe,Rolled,Run,SewnPiece,Swept,Use,Whole};
 // a profile as written and a face family's walls are what `build` takes and makes (#1079): the
 // recipe names them as it always did
 pub use crate::build::written::{Edge,Section,Stroke,Writer};
@@ -404,8 +404,16 @@ fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
         Some((legs,on)) => super::fillet::flat_along(stratum,k.at,legs,Some(on),tol).map_err(|e| e.saying(|e| format!("a flat along a run: {e}")))?,
         None if k.beside => super::fillet::roll_beside(stratum,k.at,k.radius,tol)
             .map_err(|e| e.saying(|e| format!("a standing ball beside a run: {e}")))?,
-        None => super::fillet::roll_across(stratum,k.at,k.radius,tol,&k.wedge)
-            .map_err(|e| e.saying(|e| format!("a rolled round: {e}")))?.piece,
+        None => match &k.whole {
+            // a run's stretch of a whole smooth crease (#1154 item 2)
+            Some(w) => {
+                let rolled = super::fillet::roll_whole(stratum,k.at,k.radius,tol)
+                    .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease: {e}")))?;
+                stretch(rolled,k.radius,w,floor)?
+            }
+            None => super::fillet::roll_across(stratum,k.at,k.radius,tol,&k.wedge)
+                .map_err(|e| e.saying(|e| format!("a rolled round: {e}")))?.piece,
+        },
     };
     // the stretch a piece beyond a seam takes (#422): what lies past both planes of the wedge, cut
     // away — a box about the piece kept past each
@@ -428,6 +436,26 @@ fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
             super::geom::Surface::Plane(f) => kept(&piece,f.o,if *inside { f.z.map(|x| -x) } else { f.z },floor),
             _ => kept_by_solid(&piece,surface,*inside,floor),
         }.map_err(|e| e.saying(|e| format!("a flat along a run kept short of a seam: {e}")))?;
+    }
+    Ok(piece)
+}
+
+/// A run's stretch of the piece `rolled` along its whole smooth crease (#1154 item 2): what lies
+/// within the box its edges stand in, grown by how far the piece stands from them (where it is
+/// cut at all: a loop comes back past the planes it is cut at, the box keeps its other stretches
+/// out), cut at each of `w.cuts`.
+fn stretch(rolled: super::fillet::Rolled,radius: f64,w: &Whole,floor: f64) -> Built {
+    let mut piece = rolled.piece;
+    if !w.cuts.is_empty() {
+        let grow = 2.*rolled.reach+radius;
+        let [lo,hi] = w.within;
+        let block = super::build::block(lo.map(|x| x-grow),hi.map(|x| x+grow))?;
+        piece = super::boolean::combined(&piece,&block,super::boolean::Op::Common,floor)
+            .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease kept to its run: {e}")))?;
+    }
+    for &(at,normal,reach) in &w.cuts {
+        piece = cut_before(&piece,at,normal,reach,floor)
+            .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease cut at its run's end: {e}")))?;
     }
     Ok(piece)
 }

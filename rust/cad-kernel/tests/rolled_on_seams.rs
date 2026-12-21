@@ -190,3 +190,93 @@ fn a_pocket_rim_whose_top_is_split_at_its_corners_rolls_as_the_top_whole() {
     let (got,want) = (took(&split),took(&whole_cut));
     assert!(want > 0. && ((got-want)/want).abs() < 1e-9,"took {got} from the split top, {want} from the whole");
 }
+
+/// A rounded rectangle's prism standing upright (the profile's half widths `A` and `B`, its corners
+/// `R`), its top a bump swept along y: an arc of radius 60 over the middle, 24° of it, going on
+/// tangent into a plane down either way — so its top rim crosses the bump's two seams on each of
+/// its long sides, and the ball's contact with the top crosses each in another section than the
+/// crease's vertex (the plan's corners there too, the top sloping along the rim).
+fn bumped() -> Brep {
+    let (rt,half) = (60.,12f64.to_radians());
+    let centre = [0.,0.,H-rt];
+    let arc_at = |phi: f64| [rt*phi.cos(),0.,centre[2]+rt*phi.sin()];
+    let (right,left) = (arc_at(PI/2.-half),arc_at(PI/2.+half));
+    // down the tangent from each end of the arc to x = ±50
+    let slope = half.tan();
+    let down = |p: [f64;3],x: f64| [x,0.,p[2]-slope*(x.abs()-p[0].abs())];
+    let (far_r,far_l) = (down(right,50.),down(left,-50.));
+    let line = |p: [f64;3],q: [f64;3]| ProfileEdge::Line {a:p,b:q};
+    let top = vec![
+        line(far_l,left),
+        ProfileEdge::Arc {frame:Frame::new(centre,[0.,-1.,0.],[1.,0.,0.]),r:rt,span:Some([PI/2.-half,PI/2.+half])},
+        line(right,far_r),line(far_r,[50.,0.,-20.]),line([50.,0.,-20.],[-50.,0.,-20.]),line([-50.,0.,-20.],far_l)];
+    let top = prism(&Profile {names:vec![],origin:[0.;3],normal:[0.,1.,0.],loops:vec![top]},-60.,60.).unwrap();
+    let (z,x) = ([0.,0.,1.],[1.,0.,0.]);
+    let at = |u: f64,v: f64| [u,v,0.];
+    let arc = |c: [f64;3],from: f64| ProfileEdge::Arc {frame:Frame::new(c,z,x),r:R,span:Some([from,from+PI/2.])};
+    let plan = vec![
+        line(at(-A+R,-B),at(A-R,-B)),arc(at(A-R,-B+R),-PI/2.),
+        line(at(A,-B+R),at(A,B-R)),arc(at(A-R,B-R),0.),
+        line(at(A-R,B),at(-A+R,B)),arc(at(-A+R,B-R),PI/2.),
+        line(at(-A,B-R),at(-A,-B+R)),arc(at(-A+R,-B+R),PI)];
+    let plan = prism(&Profile {names:vec![],origin:[0.;3],normal:z,loops:vec![plan]},-10.,40.).unwrap();
+    named(combined(&plan,&top,Op::Common,0.).unwrap())
+}
+
+/// **A side the crease comes back onto is a strip of its own each time** (#1154 item 2): the
+/// bumped block's top rim runs round across the plan's corners and the bump's seams, its top side
+/// on the bump's arc, its plane down to the right, the arc again, the plane down to the left — the
+/// arc a side twice, once along each long wall. Rolled round from a run whose ball crosses a
+/// corner's seam aslant, it is one canal, and takes as much as
+/// rounding the block's halves either side of its mirror plane y = 0 takes (each a crease cut off
+/// by the plane, its top side crossing each face once); refused before as going on back onto a
+/// face it left.
+#[test]
+fn a_rim_whose_top_side_comes_back_onto_a_face_rolls_round_as_its_halves() {
+    let block = bumped();
+    // (on the long side, on the plane down to the right, between the bump's seam and the plan's
+    // corner: a run whose ball's contact crosses the corner's seam aslant)
+    let (rt,half) = (60.,12f64.to_radians());
+    let at = [16.,B,H-rt+rt*half.cos()-half.tan()*(16.-rt*half.sin())];
+    let took = |s: &Brep,trims: usize| {
+        let rolled = cad_kernel::roll(s,at,2.,tolerance(s.size())).unwrap();
+        assert_eq!(rolled.trims.len(),trims);
+        let rounded = combined(s,&rolled.piece,Op::Cut,0.).unwrap();
+        rounded.check(1e-7).unwrap();
+        volume(s)-volume(&rounded)
+    };
+    let whole = took(&block,0);
+    let half = named(combined(&block,&cad_kernel::build::block([-100.,0.,-50.],[100.,100.,50.]).unwrap(),Op::Common,0.).unwrap());
+    let halves = 2.*took(&half,2);
+    assert!(whole > 0. && ((whole-halves)/whole).abs() < 1e-7,"took {whole} round, {halves} as its halves");
+}
+
+/// **What cuts a crease off at an end is cut about that end alone**: the slanted block's half,
+/// kept within a cylinder about an upright axis at (10, 80) of radius 78.5 or wherever x < 0 — so
+/// the cylinder cuts its top rim off on the far wall, at y ≈ 5, and bounds nothing on the near
+/// side, where the rim passes outside it, down to the mirror plane — rolled from the mirror plane
+/// round to the cylinder. On the near side it is the half's own round, which the cylinder leaves
+/// whole: what lies there of the two agrees. Cut by the cylinder's whole solid, the near side's
+/// canal was cut away where it passes outside (Benchy's band, its stern outside a carrier's
+/// cylinder and within the aft block).
+#[test]
+fn a_crease_cut_off_by_a_face_bounding_the_body_about_its_end_alone_is_cut_there_alone() {
+    let half = named(combined(&whole(0.),&block([-100.,0.,-H],[100.,100.,H]).unwrap(),Op::Common,0.).unwrap());
+    let ring = |from: f64| ProfileEdge::Arc {frame:Frame::new([10.,80.,-50.],[0.,0.,1.],[1.,0.,0.]),r:78.5,span:Some([from,from+PI])};
+    let cylinder = prism(&Profile {names:vec![],origin:[0.,0.,-50.],normal:[0.,0.,1.],loops:vec![vec![ring(0.),ring(PI)]]},0.,100.).unwrap();
+    let within = combined(&cylinder,&block([-150.,-150.,-60.],[0.,250.,60.]).unwrap(),Op::Union,0.).unwrap();
+    let cut = named(combined(&half,&within,Op::Common,0.).unwrap());
+    assert!(volume(&cut) < volume(&half)-1.,"the cylinder cuts the half");
+    let at = [H*LEAN.to_radians().tan(),B,H];
+    let rounded = |s: &Brep,trims: usize| {
+        let rolled = cad_kernel::roll(s,at,BALL,tolerance(s.size())).unwrap();
+        assert_eq!(rolled.trims.len(),trims);
+        let rounded = combined(s,&rolled.piece,Op::Cut,0.).unwrap();
+        rounded.check(1e-7).unwrap();
+        rounded
+    };
+    // (the near side, x < −5, of each)
+    let near = |s: &Brep| volume(&combined(s,&block([-100.,-100.,-50.],[-5.,100.,50.]).unwrap(),Op::Common,0.).unwrap());
+    let (got,want) = (near(&rounded(&cut,2)),near(&rounded(&half,2)));
+    assert!(((got-want)/want).abs() < 1e-9,"the near side {got}, the half's {want}");
+}

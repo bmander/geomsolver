@@ -69,8 +69,8 @@ pub(super) struct Crease { links: Vec<Link>,ends: [u32;2],cut: [bool;2],closed: 
 
 impl Crease {
     /// Whether the crease is cut off by a face at an end or closes round a loop (#1154 item 2):
-    /// built by `roll` alone, and there only where `roll_on` builds it — a run it refuses is left
-    /// to the run's own construction, as before.
+    /// built by `roll` and by the lowering's runs (`roll_whole`), and by `roll` only where `roll_on`
+    /// builds it — a run it refuses is left to the run's own construction, as before.
     pub(super) fn whole(&self) -> bool { self.closed || self.cut.iter().any(|&c| c) }
 }
 
@@ -215,15 +215,6 @@ fn crease(b: &Brep,m: &Meeting,tol: f64) -> Result<Crease,KernelError> {
         fs
     };
     let side_faces = [faces_of(0),faces_of(1)];
-    // (a side's face changing only across a seam: one face of a side the crease leaves and comes
-    // back to is no strip of one face)
-    for k in 0..2 {
-        // (round a loop, a side coming back at its end onto the face it started on)
-        let fs = &side_faces[k][..side_faces[k].len()-usize::from(closed && side_faces[k].len() > 1)];
-        if (1..fs.len()).any(|i| fs[..i].contains(&fs[i])) {
-            return Err(KernelError::failed(format!("the fillet of {names} goes on across a seam back onto a face it left")))
-        }
-    }
     if side_faces.iter().all(|fs| fs.len() == 1) {
         return Err(KernelError::failed(format!("the fillet of {names} goes on across no seam")))
     }
@@ -304,6 +295,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         beyond[j] = trim.cuts.iter().map(|x| x.beyond(trim.o,along,r)).fold(0.,f64::max);
         trims.push(trim);
     }
+    let ran_on = beyond;
     // the crease's way at its start, into the run
     let crease_way = |l: &Link,at_end: bool| -> Result<V,KernelError> {
         let ed = &b.edges()[l.edge];
@@ -705,13 +697,22 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             super::strip(&mut out,&walk,&crease,&surface,b.faces()[f].reversed != concave,["a","b"][k])?;
             continue
         }
+        // each link's stretch of the side: the faces the side has crossed into before it (a face
+        // the side comes back to is a strip of its own each time), round a loop the last stretch
+        // the first's where the side comes back onto the face it started on
+        let n = side_faces[k].len();
+        let mut stretch = 0;
+        let visits: Vec<usize> = links.iter().enumerate().map(|(j,l)| {
+            if j > 0 && l.faces[k] != links[j-1].faces[k] { stretch += 1 }
+            if closed && n > 1 && stretch+1 == n { 0 } else { stretch }
+        }).collect();
         for (i,&f) in side_faces[k].iter().enumerate() {
             // (round a loop, the face it started on and comes back to is one strip, built at the
             // start)
-            let back = closed && i > 0 && side_faces[k][0] == f;
+            let back = closed && i > 0 && i+1 == n;
             if back { continue }
-            // the crease's edges on this face, its seams at either end, its stretch of the contact
-            let mut es: Vec<usize> = links.iter().zip(&run).filter(|(l,_)| l.faces[k] == f).map(|(_,&e)| e).collect();
+            // the crease's edges on this stretch, its seams at either end, its stretch of the contact
+            let mut es: Vec<usize> = links.iter().zip(&run).zip(&visits).filter(|(_,&s)| s == i).map(|((_,&e),_)| e).collect();
             if i > 0 { es.extend(seam_edges[k][i-1]) }
             if i < seam_edges[k].len() { es.extend(seam_edges[k][i]) }
             es.extend(on_face[k][i].iter().map(|&(e,_)| e.index()));
@@ -777,7 +778,12 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         }
     }
     let piece = out.finish_checked(10.*tol.max(worst))?;
-    let piece = super::trimmed(piece,&trims)?;
+    // **cut off about each end alone**: the crease runs on far from an end, and the face that cuts
+    // it off there may bound the body about it alone (a carrier's cylinder the band's stern stands
+    // out of, an aft block holding it there), so what an end's cuts take is taken within a cube
+    // about its vertex, as far as the ball rolls on past it and its section reaches
+    let near: Vec<f64> = (0..2).filter(|&j| cut[j]).map(|j| ran_on[j]+2.*(reach+r)).collect();
+    let piece = trimmed_near(piece,&trims,&near)?;
     Ok(Rolled {piece,chain,spine,contacts,concave,r,reach,trims})
 }
 
@@ -808,14 +814,42 @@ pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
     if misaligned { crease(b,m,tol).ok() } else { None }
 }
 
-/// **The two vertices where the smooth crease the ball along the run of `b` nearest `at` goes on
-/// along comes to nothing** (`carried`), where it goes on across a seam; `None` where it does not,
-/// and where the crease is cut off by a face or closes round a loop (`Crease::whole`: `roll` builds
-/// those, the lowering not yet). The lowering asks it of a run before it builds one piece of its
-/// own (`Rolled`), so that each run of a smooth crease is that crease's one piece, cut at its own
-/// ends but these.
-pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> Option<[u32;2]> {
+/// **Where the ball along the run of `b` nearest `at` goes on across a seam** (`carried`): the
+/// smooth crease it rolls along, its ends — the two vertices where it comes to nothing or a face
+/// cuts it off (none round a loop) — and whether it is whole, cut off by a face at an end or
+/// closing round a loop (`Crease::whole`); `None` where it does not go on. The lowering asks it of
+/// a run before it builds one piece of its own (`Rolled`), so that each run of a smooth crease is
+/// a stretch of that crease's one piece, cut at its own ends but these: rolled as `roll_across`
+/// rolls it, or along the whole crease (`roll_whole`).
+pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> Option<(Vec<u32>,bool)> {
     let b = &*crate::fit::on_nets(b);
     let m = meeting(b,at,tol).ok()?;
-    carried(b,&m,r,tol).filter(|c| !c.whole()).map(|c| c.ends)
+    let crease = carried(b,&m,r,tol)?;
+    Some((if crease.closed { Vec::new() } else { crease.ends.to_vec() },crease.whole()))
+}
+
+/// **The ball rolled along the whole smooth crease of the run of `b` nearest `at`** (`rolls_on`'s
+/// whole crease): round its loop, or on past its ends to where a face cuts it off, one canal
+/// (`roll_on`).
+pub(crate) fn roll_whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
+    let b = &*crate::fit::on_nets(b);
+    let m = meeting(b,at,tol)?;
+    let crease = carried(b,&m,r,tol).filter(Crease::whole)
+        .ok_or_else(|| KernelError::failed(format!("the fillet of {} rolls along no whole smooth crease",m.names)))?;
+    roll_on(b,&m,crease,r,tol)
+}
+
+/// `piece` less what each of `trims` cuts off (`trimmed`) within the cube of half side `near` about
+/// its vertex, and nothing of it farther off.
+fn trimmed_near(mut piece: Brep,trims: &[Trim],near: &[f64]) -> Result<Brep,KernelError> {
+    use crate::boolean::{combined,Op};
+    for (t,&h) in trims.iter().zip(near) {
+        let cube = crate::build::block(t.o.map(|x| x-h),t.o.map(|x| x+h))?;
+        let kept = super::trimmed(cube.clone(),std::slice::from_ref(t))?;
+        let away = combined(&cube,&kept,Op::Cut,0.)
+            .map_err(|m| m.saying(|m| format!("a fillet's run cannot be cut off where it ends: {m}")))?;
+        piece = combined(&piece,&away,Op::Cut,0.)
+            .map_err(|m| m.saying(|m| format!("a fillet's run cannot be cut off where it ends: {m}")))?;
+    }
+    Ok(piece)
 }

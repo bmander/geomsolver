@@ -22,6 +22,21 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   cut (the piece touching the family along no face of either); rounded
   at its stem and transom's corner it is now the boat sewn from those
   nets rounded so, to 1e-9.
+- A recipe's rolled node can be `whole` (`recipe::Whole`): the ball
+  rolled along the whole smooth crease of its run — cut off by a face at
+  an end, or closing round a loop — and of that one canal the run's
+  stretch, kept within the box its edges stand in and cut at the
+  `Whole`'s cuts. `fillet::rolls_on` now answers the crease's ends and
+  whether it is whole (it answered nothing for such a crease). A slanted
+  block's rim rounded in Solvent was refused, every run's ball reaching
+  past its seams.
+- A ball rolled on across seams along a smooth crease whose side comes
+  back onto a face it left builds a strip of that face for each stretch
+  (it was refused as going back onto a face it left), and what cuts the
+  crease off at an end is cut within a cube about that end (it was cut
+  by the face's whole solid, taking the canal away wherever else it
+  passed outside: the stern of Benchy's band outside a carrier's
+  cylinder).
 
 ## [0.42.1] - 2026-12-19
 

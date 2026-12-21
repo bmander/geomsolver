@@ -310,8 +310,12 @@ in a corner as tight as it — takes on from there.
 **Gate:** `rolled_on_seams::a_rim_rolled_on_across_leaning_corners_and_cut_off_by_a_plane_is_steiners`,
 `rolled_on_seams::a_pocket_floor_rolled_on_across_leaning_corners_and_cut_off_by_a_plane_is_steiners`,
 `rolled_on_seams::a_rim_rolled_on_across_leaning_corners_round_a_loop_is_steiners`,
-`rolled_on_seams::a_pocket_floor_rolled_on_across_leaning_corners_round_a_loop_is_steiners`; in the
-solver's suite `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`.
+`rolled_on_seams::a_pocket_floor_rolled_on_across_leaning_corners_round_a_loop_is_steiners`,
+`rolled_on_seams::a_rim_whose_top_side_comes_back_onto_a_face_rolls_round_as_its_halves`,
+`rolled_on_seams::a_crease_cut_off_by_a_face_bounding_the_body_about_its_end_alone_is_cut_there_alone`;
+in the solver's suite `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`,
+`rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners` and
+`rolled_on_seams::a_slanted_blocks_half_rim_rounded_to_its_cut_is_steiners`.
 
 **A run whose ball's contact crosses a tangent seam in another section than the crease's vertex is
 rolled along the whole smooth crease as one canal** (`fillet::smooth`, #1065's item 2), its strips
@@ -324,9 +328,22 @@ says cuts the run off, a plane's half-space or a curved face's solid (`trimmed`)
 run's; **or it closes round a loop** (#1154 item 2b): the ball rolls from the middle of the loop's
 least edge round to there, the canal seamed in that section and a side of one face a ring between
 the crease and the contact. Either way every run of the crease rolls the one canal from the same
-end. These two are `roll`'s alone (`Crease::whole`): the lowering's runs (`roll_across`) and
-`rolls_on` leave such a crease to each run's own construction, as before, and so does `roll` where
-`roll_on` refuses it (a face's offset closing onto a curve). A face cutting the crease off where a
+end. **A side may come back onto a face it left** (a band's top along its rim, the sheer's faces
+crossed going aft on one side and forward on the other): each stretch of the side between its
+seams is a strip of its own, the links its own, and round a loop the last stretch is the first's
+where the side comes back onto the face it started on. **What cuts the crease off at an end is cut
+about that end alone**: within a cube about the vertex as wide as the ball rolls on past it and its
+section reaches (`2 reach + r` more), for the face that cuts it off may bound the body about there
+alone (Benchy's band: a carrier's cylinder its stern stands outside of, the aft block holding it
+there) — cut by that face's whole solid, the canal was cut away wherever else it passes outside.
+`roll` builds these two (`Crease::whole`), and so does a recipe's rolled node marked `whole`
+(`roll_whole`): `rolls_on` answers the crease's ends (none round a loop) and whether it is whole,
+and a lowering that asks for it — where the run's own construction is refused, the caller's to
+judge — has the one canal kept within the box its run's edges stand in, grown by the piece's reach
+(`2 reach + r`), and cut square at the run's ends but the crease's: a loop comes back past the
+planes a run is cut at, and the box keeps its other stretches out. `roll` leaves the crease to the
+run's own construction where `roll_on` refuses it (a face's offset closing onto a curve), as
+before. A face cutting the crease off where a
 side goes on tangent too is refused. The gate is a block slanted along an axis leaning 10°, its walls going on into corners
 whose axes lean: its top rim round, from either run, and its half's from its mirror plane back to
 it, as a rim and as a pocket's floor, each to Steiner's formula for its opening (1e-8 round, 1e-7

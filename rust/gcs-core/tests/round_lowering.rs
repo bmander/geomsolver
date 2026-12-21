@@ -1464,7 +1464,8 @@ fn a_rim_winding_round_both_faces_is_rolled() {
 /// the seam and cut off at the section the stretch ends at — together the ball rolled the whole way
 /// round (`bullnose_root`, #85's quadrature, to 1e-6). Stood off the seam, the ball's contact
 /// crosses the seam in another section than the edge does, so no one section joins the run to the
-/// piece going on: refused, saying so.
+/// piece going on: the root is its whole crease's, the ball rolled round the boss in one piece
+/// (#1154 item 2), the quadrature with the boss's axis moved (`bullnose_root_at`).
 #[test]
 fn a_root_across_a_tangent_seam_is_rolled() {
     let src = include_str!("../../examples/rounds/bullnose.sv");
@@ -1475,8 +1476,13 @@ fn a_root_across_a_tangent_seam_is_rolled() {
     let sharp = props::volume(&exported(&solved(&src.replace(round, "")), "part"));
     near_quadrature(props::volume(&exported(&e, "part")), sharp + crate::common::rounds::bullnose_root(4.0, 10.0, 1.0));
     agrees_with_field(&e, "part", 0.01);
-    let why = refused(&solved(&src.replace("fix((0, 0)) q", "fix((0, -1)) q")), "part");
-    assert!(why.contains("runs on smoothly into") && why.contains("crosses their seam in another section"), "{why}");
+    // (scratch) off the seam
+    let off = solved(&src.replace("fix((0, 0)) q", "fix((0, -1)) q"));
+    let sharp_off = props::volume(&exported(&solved(&src.replace("fix((0, 0)) q", "fix((0, -1)) q").replace(round, "")), "part"));
+    let got = props::volume(&exported(&off, "part"));
+    let want = sharp_off + crate::common::rounds::bullnose_root_at(4.0, 10.0, 1.0, -1.0);
+    eprintln!("OFF got {got:.10} want {want:.10} diff {:.3e}", got - want);
+    agrees_with_field(&off, "part", 0.01);
 }
 
 /// A mixed vertex the stratum leaves to the kernel: `runout.sv`'s lug rounded all over. The boss's

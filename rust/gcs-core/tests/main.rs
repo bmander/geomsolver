@@ -282,6 +282,7 @@ mod rim_seams;
 mod ring_balls;
 mod rings_all_round;
 mod roll_through;
+mod rolled_on_seams;
 mod round_lowering;
 mod round_onto_round;
 mod rounds;

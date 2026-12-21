@@ -280,14 +280,16 @@ fn a_round_onto_a_round_not_built_yet_is_refused_saying_why() {
 /// **The convex twin**: a boss across an edge rounded convex (`taken`), whose face's offset away
 /// from the material never closes — an ordinary ball rolled against a cylinder, its canal fitted,
 /// glued to the ring on the top and the runs down the end.  Built where the boss's axis meets the
-/// round's, each ball's contact on the seams at the stretch's ends; off it refused, as a rolled
-/// run whose contact crosses a seam in another section is.
+/// round's, each ball's contact on the seams at the stretch's ends; off it, where a rolled run's
+/// contact crosses a seam in another section, the root is its whole crease's, the ball rolled on
+/// from the boss's foot round to it again in one piece (#1154 item 2), the field's point by point.
 #[test]
 fn a_round_boss_across_a_convex_round_is_rolled() {
     let b = exported(&solved(&convex(58.0, 6.0, 2.0, "round(r: 2mm)")), "part");
     assert_eq!(kinds(&b).get("bspline"), Some(&2), "{:?}", kinds(&b));
-    let why = refused(&convex(60.0, 6.0, 2.0, "round(r: 2mm)"));
-    assert!(why.contains("runs on smoothly into `frame.top`, but its contact crosses their seam"), "{why}");
+    let e = solved(&convex(60.0, 6.0, 2.0, "round(r: 2mm)"));
+    assert_eq!(kinds(&exported(&e, "part")).get("bspline"), Some(&2));
+    crate::common::rounds::field_is_the_kernels(&e, "part", [51.0, -29.0, 0.0], [69.0, -11.0, 14.0], 0.05, 2000);
 }
 
 /// `rounds/onto_round.sv`, the case in the library: the issue's 2 against a boss of 6; and its

@@ -705,6 +705,10 @@ impl Assembly {
             kept: k.kept.iter().map(|kept| (kept.face.surface(w), kept.inside)).collect(),
             wedge: k.wedge.iter().map(|&(at, n)| (w.point(at), n)).collect(),
             beside: k.beside.is_some(),
+            whole: k.whole.as_ref().map(|whole| recipe::Whole {
+                within: whole.within.map(|p| w.point(p)),
+                cuts: whole.cuts.iter().map(|&(at, n, reach)| (w.point(at), n, w.length(reach))).collect(),
+            }),
         }).collect();
         let beyond = self.beyond.iter().map(|b| spill::Beyond {
             face: b.face.surface(w), toward: b.toward, chain: b.chain.surface(w), wall: b.wall.surface(w),

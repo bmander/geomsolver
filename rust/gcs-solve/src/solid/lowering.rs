@@ -481,6 +481,20 @@ pub struct Rolled {
     /// at an end: there the dome is carried past and cut off (`brep::fillet::dome_cut`), its section
     /// at the other end the next run's only in part, and the two are unioned (#994).
     pub stands: bool,
+    /// Where its ball rolls along a whole smooth crease — round a loop, or on to where a face cuts
+    /// it off (`brep::fillet::rolls_on`) — the run is its stretch of that crease's one piece, built
+    /// where the region's own construction is refused (#1154 item 2, `lowered`).
+    pub whole: Option<Whole>,
+}
+
+/// **A run's stretch of a whole smooth crease** (model units; the recipe's `Whole` in its own,
+/// #1154 item 2): the crease's one piece kept about the box its run's edges stand in (`within`)
+/// and cut at `cuts` (a point, the section's normal toward the run, its reach) where the run ends
+/// but the crease goes on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Whole {
+    pub within: [V; 2],
+    pub cuts: Vec<(V, V, f64)>,
 }
 
 
@@ -527,14 +541,23 @@ pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, Strin
         Err(e) => return Some(Err(e)),
     };
     let key = super::MemoKey::own(sk, solid, vec![body.clone()]);
+    // its own pieces, and where those are refused, its runs along a whole smooth crease each its
+    // stretch of the crease's one piece (#1154 item 2) — that refused too, the own refusal said
     let build = || {
         crate::progress::made(crate::progress::Made::Lowered, || sk.solids[solid].name.clone());
         let spill = seams_beside(&body, &faces, section);
-        piece::build(&body, &faces, section, &spill, sk.units)
-    }.and_then(|pieces| {
-        gate(sk, solid, &pieces, &body, || beside_edges(&body, &faces, section))?;
-        Ok(Rc::new(pieces))
-    });
+        let gated = |pieces: Vec<Piece>| {
+            gate(sk, solid, &pieces, &body, || beside_edges(&body, &faces, section))?;
+            Ok(Rc::new(pieces))
+        };
+        let own = piece::build(&body, &faces, section, &spill, sk.units, false);
+        let first = own.clone().and_then(gated);
+        let Err(why) = first else { return first };
+        match piece::build(&body, &faces, section, &spill, sk.units, true) {
+            Ok(whole) if own.as_ref().is_ok_and(|own| *own != whole) || own.is_err() => gated(whole).map_err(|_| why),
+            _ => Err(why),
+        }
+    };
     Some(sk.caches.lowering.get_or(solid, key.clone(), || match &sk.caches.incremental {
         Some(cache) => cache.round(sk, solid, key, build),
         None => build(),
@@ -1025,4 +1048,5 @@ crate::record!(Kept { face, inside });
 crate::record!(Corner { vertex, centre, r, faces });
 crate::record!(Ring { section, axis_origin, axis, angle, beyond });
 crate::record!(Beyond { face, toward, chain, wall, sides, seam, section, ends, run, seamed });
-crate::record!(Rolled { at, r, flat, ends, kept, wedge, beyond, cuts, beside, stands });
+crate::record!(Rolled { at, r, flat, ends, kept, wedge, beyond, cuts, beside, stands, whole });
+crate::record!(Whole { within, cuts });
