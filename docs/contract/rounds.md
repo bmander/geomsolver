@@ -610,7 +610,16 @@ end a face cuts the crease off at, the ball rolls on against each side's smooth 
 crossing a seam onward onto the face beyond wherever its contact does (the kernel's "Past a cut end,
 a smooth crease's ball rolls on against the faces its contacts go on into"): Benchy's band, its ramp
 cut off by a carrier's cylinder at 2–4° a millimetre short of its knuckle into the bow, the field
-reading the knuckle past the cut and the ramp's plane run on reading 0.1 off it.  That refused too,
+reading the knuckle past the cut and the ramp's plane run on reading 0.1 off it.  So too a run a face
+cuts off at both its ends, going on across no seam (the kernel's `fillet::rolls_cut`): a wall meeting
+it at a few degrees, the run is the whole of its canal, carried on past each end.  **Two stretches of
+one whole crease meeting at a cut are glued there, not unioned** (`lowering::assemble`): cut from one
+canal at one plane, their contact with a face both lie on crosses it a hair from the section, a
+sliver to a union.  **A foot on a patch's rim that is no foot** — the surface's parameters ending
+there, the point off the normal by ten tolerances — is past the patch, as a foot run on past the rim
+would be (`BodyFaces`' reading of a point beside a face).  The gate of all three is the whole band,
+its four walls' rims rounded against the section in four statements, its volume brep-bench's:
+`benchy::the_bands_rounded_rims_are_the_references`.  That refused too,
 the first reading's refusal is said.  `rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners`
 and `a_slanted_blocks_half_rim_rounded_to_its_cut_is_steiners` (each to Steiner's formula for the
 opening, 1e-7), `round_lowering::a_root_across_a_tangent_seam_is_rolled` (the boss off the seam,

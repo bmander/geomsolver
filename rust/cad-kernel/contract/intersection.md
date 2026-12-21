@@ -1010,6 +1010,12 @@ each from its centre 1 under the patch on the plane y = 1, to 1e-7 (it agrees to
 `sheet_rounds::the_bezier_dome_block_rounded_along_one_top_edge`, with
 `a_sheet_carried_on_is_the_same_sheet` and `splines_lying_in_a_face_cross_where_they_cross`.
 
+**A flat root at a crossing found beside its edge is that crossing** (#1154), and is taken to no
+other along the stretch: a round's contact on a carrier, touched along it by the round's canal, is
+crossed there by another round's trimmed edge 1.6e-5 from where the contact ends at the next wall,
+and moved onto that end it left the carrier's face cut on one side only ("two of its cells joined
+round an edge"; gate, in the solver's suite, `benchy::the_bands_rounded_rims_are_the_references`).
+
 ## A line or a conic crosses a traced curve of two algebraic surfaces where it meets both
 
 **Gate:**

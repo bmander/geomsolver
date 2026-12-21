@@ -398,6 +398,18 @@ pub fn assemble<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> Assembly {
         }
     }
     out.joins.extend(standing);
+    // stretches of one whole smooth crease (#1154 item 2), each its run's of the crease's one piece
+    // cut at the seam where the next run starts: glued there, the two cut from one canal at one
+    // plane — unioned, the canal's contact with a face both strips lie on, fitted to a tolerance,
+    // crosses that face's surface a hair from the section, and the union reads a sliver there
+    fn ended(k: &Rolled) -> &[(V, V, f64)] { k.whole.as_ref().map_or(&[], |w| &w.cuts[..]) }
+    for i in 0..out.rolled.len() {
+        for j in i + 1..out.rolled.len() {
+            if ended(&out.rolled[i]).iter().any(|&(p, d, _)| ended(&out.rolled[j]).iter().any(|&(q, e, _)| near(p, q) && dot(d, e) < 0.0)) {
+                out.joins.push([rolled_from + i, rolled_from + j]);
+            }
+        }
+    }
     // each stretch of a ring by where its turn starts and ends, and its section's hull there
     let hulls: Vec<Option<([V; 2], [Vec<V>; 2])>> = out.rings.iter().map(|g| g.stretch().then(|| {
         ([g.section.origin, g.end().0], ring_ends(g, g.section.section_hull()))

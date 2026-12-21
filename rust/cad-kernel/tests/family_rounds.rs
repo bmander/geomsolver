@@ -1,5 +1,5 @@
 //! **A ball rolled on a face family's wall** (`fit::on_nets`): a wall over a line or a whole
-//! spline has no offset of its own read, but it is its own net exactly (`fit::family_own`), so a
+//! spline has no offset of its own read, but it is its own net exactly (`family::own_net`), so a
 //! ball rolls on it as on that sheet, and the solid it rounds is put on the same nets, so the
 //! round's sides and the solid's walls are one surface.
 //!
@@ -143,4 +143,27 @@ fn a_familys_nets_are_read_once_and_kept_in_it() {
     b.rename_faces(|_,o| o.face = format!("{}'",o.face));
     let renamed = on_nets(&b);
     assert!(renamed.faces().iter().all(|f| f.name.face.ends_with('\'')),"changed in place, it reads them again");
+}
+
+/// **A wall read past its patch is its own net run on along its tangents**: past the stem, a point
+/// out along the wall's rate across its edge stands on it, and one a millimetre off that line along
+/// the edge's normal a millimetre off, less what the run on turns by there (its rates turn along the
+/// edge); on the edge itself the wall's own reading holds.
+#[test]
+fn a_wall_read_past_its_patch_is_its_net_run_on() {
+    use cad_kernel::geom::{DefinedSurface,Frame,Surface};
+    use cad_kernel::util::space::{add,cross,scale,unit};
+    let port = side(1.,false);
+    let net = cad_kernel::step::family_net(&port).unwrap().0;
+    let wall = Surface::Defined(Frame::WORLD,DefinedSurface::of_shared(port.clone()));
+    for s in [0.2,0.5,0.9] {
+        let (x,su,sv) = net.d1(1.,s);
+        let (out,n) = (unit(su),unit(cross(su,sv)));
+        for past in [0.,1.,4.] {
+            let on = add(x,scale(out,past));
+            assert!(wall.implicit(on).abs() <= 1e-9,"{past} past the stem at {s}: {:e} off the wall",wall.implicit(on));
+            let off = wall.implicit(add(on,n)).abs();
+            assert!(off <= 1.+1e-9 && off > 0.99,"{past} past the stem at {s}: {off} off along the normal");
+        }
+    }
 }

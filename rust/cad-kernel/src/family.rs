@@ -32,6 +32,9 @@ const ON_FOOT: f64 = 1e-10;
 /// from, the nearest first (`Sheet::inverse`): a layered wall's search, for any wall whose nearest
 /// start settles on a bound.
 const HELD_STARTS: usize = 4;
+/// How far past its patch's edge a wall is read by its exact net run on (`Sheet::side`), as a part
+/// of its size: nearer, a point of the edge, read a rounding past it.
+const PAST: f64 = 1e-6;
 
 /// The six Gauss–Lobatto points of degree five on `[−1, 1]`: where a piece's stations are solved.
 pub const NODES: [f64;6] = [-1.,-0.7650553239294647,-0.2852315164806451,0.2852315164806451,0.7650553239294647,1.];
@@ -581,6 +584,9 @@ pub struct Sheet {
     pub(crate) rail_starts: [crate::util::kept::Kept<Vec<(f64,V)>>;2],
     /// Per piece, each number's coefficients in the piece's own variable, enclosed (`coefficients`).
     pub(crate) coefficients: crate::util::kept::Kept<Vec<Vec<[crate::util::interval::Iv;6]>>>,
+    /// Its exact net run on past its edges (`own_net`, `geom::run_on_net`): what it reads
+    /// past its patch (`side`).
+    pub(crate) run_on: crate::util::kept::Kept<Option<Arc<crate::nurbs::Net>>>,
 }
 
 
@@ -631,7 +637,7 @@ impl Sheet {
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
             return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
         }
-        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),coefficients:Default::default()}.boxed())
+        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed())
     }
     /// The sheet with its pieces' boxes read off its numbers, and its size off them.
     fn boxed(mut self) -> Sheet {
@@ -739,7 +745,7 @@ impl Sheet {
     /// The wall over the pieces `js` alone, read over `stations` (`Stations::band`'s of them).
     pub(crate) fn band(&self,stations: Arc<Stations>,js: std::ops::Range<usize>) -> Sheet {
         let nodes = self.nodes[6*js.start..6*js.end].to_vec();
-        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),coefficients:Default::default()}.boxed()
+        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed()
     }
     /// `∂S/∂s` at `(u, s)` as piece `j` reads it: at a joint, from either side of it.
     pub(crate) fn rate_in(&self,j: usize,[u,s]: Uv) -> V {
@@ -1301,6 +1307,82 @@ pub(crate) fn circle(n: &[f64],rel: f64) -> Option<(V,V,f64)> {
 #[derive(Clone,Debug)]
 pub struct Wall { pub sheet: Arc<Sheet>,pub name: String }
 
+/// **A face family's wall on its own net**: where its edge is a line, or a B-spline run
+/// over its whole span (either way round) with its knots and weights fixed, the wall is
+/// `Σᵢ Nᵢ(u) Pᵢ(s)` — the edge's own basis along `u`, and each pole `Pᵢ` between a piece's nodes the
+/// degree-five polynomial through its six (`Stations`) — so the net along `u` is the edge's knots
+/// and weights, its poles in the order the wall walks them, and along `s` each piece's polynomial
+/// written in its Bernstein form over the piece and joined to the next with a knot of
+/// multiplicity five, where the two take the same node: the surface the kernel reads, written
+/// exactly. A tensor product over spline rails (`nurbs/bspline-dome`, a hull lofted through its
+/// waterlines) is written so to its rounding, where a net fitted across the rails' knots missed it
+/// by 3e-6 mm. Held to the wall at each piece's middle within `EXACT` of the wall's size, else
+/// none (and the wall is fitted). None for any other edge, or a spline run over part of its span.
+pub(crate) fn own_net(w: &Sheet) -> Option<crate::nurbs::Net> {
+    let st = &w.stations;
+    let first = w.nodes.first()?;
+    let len = first.len();
+    // along `u`: the degree, the knots over `[0, 1]`, where each pole's three numbers start in the
+    // order `u` walks them, and the weights in that order
+    let (du,uknots,at,weights) = match &w.run {
+        Run::Line => (1,vec![0.,0.,1.,1.],vec![0,3],None),
+        Run::Spline {degree,knots,weights} => {
+            let (d,m) = (*degree,(len-2)/3);
+            let (t0,t1) = (first[len-2],first[len-1]);
+            if w.nodes.iter().any(|n| n[len-2] != t0 || n[len-1] != t1) { return None }
+            let (a,b) = (knots[d],knots[knots.len()-1-d]);
+            let near = |x: f64,y: f64| (x-y).abs() <= crate::util::part::ROUNDED*(b-a).abs();
+            let order: Vec<usize> = if near(t0,a) && near(t1,b) { (0..m).collect() }
+                else if near(t0,b) && near(t1,a) { (0..m).rev().collect() } else { return None };
+            let reversed = order.first() != Some(&0);
+            let ks = if reversed { knots.iter().rev().map(|k| (b-k)/(b-a)).collect() }
+                else { knots.iter().map(|k| (k-a)/(b-a)).collect() };
+            let ws = weights.as_ref().map(|w| order.iter().map(|&i| w[i]).collect::<Vec<f64>>());
+            (d,ks,order.iter().map(|&i| 3*i).collect::<Vec<usize>>(),ws)
+        }
+        _ => return None,
+    };
+    // along `s`: each piece's polynomial in its own `t = (s − middle) / half`, then in
+    // `x = (t + 1) / 2` over the piece, then its Bernstein coefficients
+    const C: [[f64;6];6] = [[1.,0.,0.,0.,0.,0.],[1.,1.,0.,0.,0.,0.],[1.,2.,1.,0.,0.,0.],
+        [1.,3.,3.,1.,0.,0.],[1.,4.,6.,4.,1.,0.],[1.,5.,10.,10.,5.,1.]];
+    let bernstein = |j: usize,q: usize| -> [f64;6] {
+        let inv = st.inverse(j);
+        let nodes = &w.nodes[6*j..6*j+6];
+        let c: [f64;6] = std::array::from_fn(|k| (0..6).map(|i| inv[k][i]*nodes[i][q]).sum());
+        // (2x − 1)ᵏ = Σₘ C(k, m) 2ᵐ (−1)ᵏ⁻ᵐ xᵐ
+        let power: [f64;6] = std::array::from_fn(|m| (m..6).map(|k| {
+            let sign = if (k-m)%2 == 0 { 1. } else { -1. };
+            c[k]*C[k][m]*(1u32<<m) as f64*sign
+        }).sum());
+        std::array::from_fn(|i| (0..=i).map(|m| C[i][m]/C[5][m]*power[m]).sum())
+    };
+    let mut vknots = vec![st.spans[0][0];6];
+    for sp in &st.spans[..st.spans.len()-1] { vknots.extend([sp[1];5]); }
+    vknots.extend([st.spans[st.spans.len()-1][1];6]);
+    let poles: Vec<Vec<V>> = at.iter().map(|&i| {
+        let mut row: Vec<V> = Vec::with_capacity(5*st.spans.len()+1);
+        for j in 0..st.spans.len() {
+            let [x,y,z] = [0,1,2].map(|k| bernstein(j,i+k));
+            for b in (if j == 0 { 0 } else { 1 })..6 { row.push([x[b],y[b],z[b]]); }
+        }
+        row
+    }).collect();
+    let rows = poles[0].len();
+    let weights = weights.map(|ws| ws.iter().map(|&w| vec![w;rows]).collect());
+    let net = crate::nurbs::Net::of(du,5,uknots,vknots,poles,weights);
+    // held to the wall at each piece's middle, along the edge
+    let bar = EXACT*w.size().max(1.);
+    for sp in &st.spans {
+        let s = 0.5*(sp[0]+sp[1]);
+        for k in 0..=8 {
+            let u = k as f64/8.;
+            if distance(net.d1(u,s).0,w.d1([u,s]).0) > bar { return None }
+        }
+    }
+    Some(net)
+}
+
 impl SurfaceDefinition for Sheet {
     fn kind(&self) -> &'static str { "family" }
     fn d1(&self,uv: Uv) -> (V,V,V) { Sheet::d1(self,uv) }
@@ -1317,6 +1399,25 @@ impl SurfaceDefinition for Sheet {
     fn inverse(&self,p: V) -> Uv { Sheet::inverse(self,p) }
     fn inverse_cold(&self,p: V) -> Uv { Sheet::inverse_cold(self,p) }
     fn sheet(&self) -> bool { true }
+    // past its patch, its exact net run on along its tangents (`own_net`, `geom::run_on_net`):
+    // the continuation the wall is cut by once put on its net (`fit::on_nets`), and what a tangent
+    // wall beside it carries on as — an arc's wall running on into the plane beside it — so a side
+    // read past the patch and a cut made there are one surface. Its own polynomials carried on
+    // bend away from it. Within a hair of the patch the wall's own is read, a point on its edge
+    // standing on one surface whichever side it is read from; none where it has no such net
+    fn side(&self,p: V) -> Option<(f64,V)> {
+        let uv = Sheet::inverse(self,p);
+        let domain = SurfaceDefinition::domain(self);
+        let (q,su,sv) = Sheet::d1(self,uv);
+        // (how far past the patch's edge it stands, along the wall's rate out across that edge)
+        let past = [su,sv].iter().zip(uv).zip(domain).filter_map(|((&rate,x),[lo,hi])| {
+            let out = if x <= lo { -1. } else if x >= hi { 1. } else { return None };
+            Some(out*crate::util::space::dot(crate::util::space::sub(p,q),crate::util::space::normalised(rate)?))
+        }).fold(0.,f64::max);
+        if past <= PAST*self.size { return None }
+        let run = self.run_on.get(|| own_net(self).and_then(|n| crate::geom::run_on_net(&n)).map(Arc::new));
+        run.as_ref().map(|n| crate::geom::run_on_side(n,p))
+    }
     fn moved(&self,m: &Rigid) -> DefinedSurface { DefinedSurface::new(Sheet::moved(self,m)) }
     fn reflected(&self,_f: &Frame,_m: &Rigid) -> Result<(Surface,bool),KernelError> {
         Err(KernelError::failed(crate::blend::NOT_REFLECTED))

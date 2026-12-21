@@ -573,8 +573,21 @@ impl BodyFaces {
             }
         }
         let f = &self.loc.b.faces()[fi];
-        let foot = f.surface.point(f.surface.inverse(q));
-        let read = (foot, self.loc.face_place(fi, foot));
+        let uv = f.surface.inverse(q);
+        let foot = f.surface.point(uv);
+        let mut place = self.loc.face_place(fi, foot);
+        // a foot on the patch's rim that is no foot — its surface's parameters ending there, the
+        // point off the normal (a spline wall's foot held at its end, the point past the seam it
+        // ends at): past the patch, as a foot run on past the rim would be
+        if place == Place::On {
+            let (_, su, sv) = f.surface.d1(uv);
+            let off = sub(q, foot);
+            let along = |t: V| { let n = norm(t); if n > 0.0 { dot(off, t).abs() / n } else { 0.0 } };
+            if along(su).max(along(sv)) > 10.0 * self.loc.tol.length() {
+                place = Place::Out;
+            }
+        }
+        let read = (foot, place);
         FEET.with_borrow_mut(|feet| feet[slot] = Some((self.id, fi, at, read)));
         read
     }

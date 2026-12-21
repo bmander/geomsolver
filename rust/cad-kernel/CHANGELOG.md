@@ -8,6 +8,23 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A curve or a sheet cut a rounding off a knot is cut at that knot: it
+  was left a span of no length at its end, where the search for a
+  point's foot stood still, and a Boolean missed an edge ending on a
+  round's contact ("a plane's pieces do not close").
+- A root an edge meets a face at flatly is left at a crossing found
+  beside the edge there, not moved onto another of the edge's cuts: two
+  rounds crossing 1.6e-5 from the corner their walls make were refused.
+- A meeting traced again from a seed a shallow angle leaves off it is
+  dropped where it lies on the curve already found.
+- `fillet::rolls_cut`: a run a face cuts off at both its ends is one
+  canal carried on past each and cut off about it, where the run's own
+  construction is refused (a face meeting it at a few degrees).
+- A round's run ending on a spline wall or a sheet is cut off by that
+  sheet, where a convex one was cut off by a plane past it.
+- A ball rolls past a sheet's patch on the sheet run on along its
+  tangents, and a face family's wall is read past its patch on its own
+  net run on so, as each is cut there.
 - A smooth crease cut off by a face at an end rolls its ball on past the
   end against each side's smooth surface: where a contact crosses a
   tangent seam of its face into another, the ball goes on against that

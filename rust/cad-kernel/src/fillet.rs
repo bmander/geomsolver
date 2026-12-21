@@ -19,7 +19,7 @@ use crate::tolerant::Tol;
 
 mod overrun;
 mod smooth;
-pub use smooth::rolls_on;
+pub use smooth::{rolls_cut,rolls_on};
 pub(crate) use smooth::roll_whole;
 
 const TAU: f64 = std::f64::consts::TAU;
@@ -3218,9 +3218,10 @@ fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize
 
 /// What face `f` of `b`, through `p`, cuts a run off by where the run leaves `p` along `leaving`:
 /// its plane's half-space, or the solid its curved surface bounds (the surfaces `cuts_off` lists),
-/// the run kept on its side — or, for a face no closed form bounds, where the run is convex
-/// (`concave` false), the plane past it (`past_face`) — or the run is refused, naming why (`names`
-/// the run's two faces).
+/// the run kept on its side; for a face no closed form bounds, the sheet itself where its net runs
+/// on past its edges (`Surface::sheet_net`), and otherwise, where the run is convex (`concave`
+/// false), the plane past it (`past_face`) — or the run is refused, naming why (`names` the run's
+/// two faces).
 #[allow(clippy::too_many_arguments)]
 fn cut_by(b: &Brep,f: usize,p: V,leaving: V,concave: bool,reach: f64,tol: f64,names: &str) -> Result<Cut,KernelError> {
     let face = &b.faces()[f];
@@ -3231,11 +3232,12 @@ fn cut_by(b: &Brep,f: usize,p: V,leaving: V,concave: bool,reach: f64,tol: f64,na
     Ok(match face.surface {
         Surface::Plane(fr) => Cut::Plane {o:p,keep:if dot(leaving,fr.z) > 0. { fr.z } else { scale(fr.z,-1.) }},
         _ if cuts_off(&face.surface) => Cut::Solid {surface:face.surface.clone(),inside:s < 0.},
-        _ if !concave => past_face(&face.surface,p,leaving,reach,tol),
-        // (a concave run's piece is added, so it may not run past the face: cut off by the sheet
-        // itself, which its net reaches past the piece either way)
+        // (cut off by the sheet itself, which its net reaches past the piece either way: a concave
+        // run's piece is added, so it may not run past the face, and a convex one's is where the
+        // round's own set ends)
         _ if face.surface.sheet_net().is_some() => Cut::Sheet {surface:face.surface.clone(),
             keep:if dot(leaving,sheet_normal(&face.surface,p)) > 0. { 1. } else { -1. }},
+        _ if !concave => past_face(&face.surface,p,leaving,reach,tol),
         _ => return Err(KernelError::failed(format!("the fillet of {names} runs out onto `{}` ({}), which cuts nothing off yet",face.name,
             face.surface.kind()))),
     })

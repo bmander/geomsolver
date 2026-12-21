@@ -25,6 +25,7 @@ mod axis_sense;
 mod ball_paths;
 mod bare_plane;
 mod beams;
+mod benchy;
 mod bindings;
 mod blanket;
 mod bodies;

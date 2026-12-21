@@ -5,6 +5,7 @@
 //! write circles, fillets and blends as. Without weights nothing here divides, so a polynomial
 //! spline reads the same bits it always did. Positive weights keep a span within its poles' hull,
 //! so every bound read off the poles holds for both.
+use crate::util::part;
 use crate::KernelError;
 use super::geom::{around,Frame,V};
 
@@ -991,6 +992,11 @@ fn insert<const N: usize>(knots: &mut Vec<f64>,poles: &mut Vec<Vec<[f64;N]>>,p: 
 /// until the curve passes through a pole there, and the poles and knots between kept, clamped.
 fn segment<const N: usize>(knots: &[f64],poles: &[Vec<[f64;N]>],p: usize,a: f64,b: f64) -> (Vec<f64>,Vec<Vec<[f64;N]>>) {
     let (mut k,mut q) = (knots.to_vec(),poles.to_vec());
+    // (a knot a rounding off an end is that end: put in beside it, the end would close a span of no
+    // length, its poles one point and the curve's rate there none, where a foot searched from it
+    // never leaves — a round's contact cut where its canal's strips join, 3e-17 off the knot there)
+    let hair = part::ROUNDED*(k[k.len()-1]-k[0]).abs().max(a.abs()).max(b.abs());
+    if b-a > 2.*hair { for x in &mut k { for t in [a,b] { if (*x-t).abs() <= hair { *x = t } } } }
     for t in [a,b] {
         while k.iter().filter(|&&x| x == t).count() < p { insert(&mut k,&mut q,p,t); }
     }
@@ -1052,8 +1058,8 @@ pub struct Net {
 }
 
 /// **What is read once of a net and kept in it** (`util::kept`, #1082): its spans' index
-/// (`NetIndex`), the tree of its poles, its size, coarse parameter tiles, recent wide enclosures
-/// and the knots it may crease at.
+/// (`NetIndex`), the tree of its poles, its size, coarse parameter tiles, recent wide enclosures,
+/// the knots it may crease at and its run on.
 #[derive(Clone,Debug,Default,PartialEq)]
 pub(crate) struct NetKept {
     pub(crate) tiles: crate::util::kept::Kept<Option<Box<crate::enclose::tiles::Tile>>>,
@@ -1064,6 +1070,9 @@ pub(crate) struct NetKept {
     /// Its knots within the domain of multiplicity at least the degree, along `u` and `v`: where it
     /// may crease (`geom::creased`), read at each step of a foot's search.
     pub(crate) joints: [crate::util::kept::Kept<Vec<f64>>;2],
+    /// It run on past each edge along its tangents (`geom::run_on_net`): the sheet a ball rolls on
+    /// past its patch.
+    pub(crate) run_on: crate::util::kept::Kept<Option<std::sync::Arc<Net>>>,
 }
 
 impl Net {

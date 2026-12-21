@@ -940,3 +940,15 @@ a hole, the face was refused ("a sphere has a hole in no piece"), a slab on a ba
 the seam's meridian, a vane's side through a crowned disc's axis, a fill over a crown's top
 (`a_cut_through_a_pole_along_the_seams_meridian_parts_the_sphere`, to its closed form to 1e-9;
 `sphere_rounds`).
+
+## A trace lying on one its meeting already has is that one
+
+**Gate:** in the solver's suite `benchy::the_bands_rounded_rims_are_the_references`.
+
+**A trace lying on one its meeting already has is that one** (`Arrangement::meetings`): two
+surfaces' meeting is traced once for every pair of faces on them, from the seeds no curve known
+passes. Where the two meet at a shallow angle a vertex stands the tolerance over that angle's sine
+off the curve, so its seed is traced again. A trace every one of whose points stands within that
+reach (`Tol::on_meeting`) of a curve the meeting has is dropped. Kept, the copies ended at one point
+where the sheet's edge stopped them, and that end, read as branches meeting there (`ends_met`), was a
+vertex beside the faces' corner.

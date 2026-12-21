@@ -1381,6 +1381,8 @@ fn rejoined(mut b: Brep) -> Brep {
 fn outer_first(b: &mut Editor,parted: &[usize]) {
     for &f in parted {
         let face = &b.faces()[f];
+        // (a face the parting left no loop: nothing to order)
+        if face.loops.is_empty() { continue }
         let area = |l: &[Coedge]| b.loop_area(face,l).abs();
         let outer = (0..face.loops.len()).max_by(|&i,&j| area(&face.loops[i]).total_cmp(&area(&face.loops[j]))).unwrap_or(0);
         b.swap_face_loops(FaceId::new(f),0,outer);
@@ -2015,6 +2017,10 @@ impl<'a> Arrangement<'a> {
         for l in loose {
             let beside = &crossings.beside[l.edge];
             if self.cuts[l.edge].len() < 2 && beside.is_empty() { continue }
+            // (a root at a crossing found beside the edge is that crossing, wherever else along the
+            // stretch another stands: a round's contact on a wall, crossed there by another round's
+            // trimmed edge 1.6e-5 from where the contact ends at the next wall, #1154)
+            if beside.contains(&l.vertex) { continue }
             let j = self.surface_index(l.against,l.face);
             let solids = Sides(self.solids.0.clone());
             let e = &solids[l.side].edges()[l.index];
@@ -2194,6 +2200,19 @@ impl<'a> Arrangement<'a> {
                         Some(read) => read?,
                         _ => self.traced_meeting(faces,crossings,&known,within,searches.entry(ids).or_default())?,
                     };
+                    // **a trace lying on one the meeting already has is that one** (#1154): a seed at
+                    // a shallow meeting's vertex, the tolerance over the sine of the angle off the
+                    // curve known, is traced again for each pair of faces on the two surfaces — and
+                    // the ends of the copies, one point a sheet's edge stops them all at, read as
+                    // branches meeting there (`ends_met`), were a vertex beside the faces' corner
+                    let whole = |c: &Curve| super::geom::curve_domain(c).unwrap_or([0.,1.]);
+                    let reach = |p: V| self.tol.on_meeting(norm(crate::util::space::cross(surfaces[0].gradient(p),surfaces[1].gradient(p))));
+                    let on = |c: &Curve,k: &Curve| { let ([a,z],[lo,hi]) = (whole(c),whole(k)); c.period() == k.period()
+                        && (0..=32).all(|i| { let p = c.point(a+(z-a)*i as f64/32.); distance(k.point(k.inverse(p).clamp(lo,hi)),p) <= reach(p) }) };
+                    let mut n = known.len();
+                    while n < traced.len() {
+                        if traced[..n].iter().any(|k| on(&traced[n],k)) { traced.remove(n); } else { n += 1; }
+                    }
                     self.shared.add_traced(ids[0],ids[1],traced[known.len()..].iter().cloned());
                     // a traced meeting lying along an edge either face already has is that edge
                     // (#735 A2: "this meeting is that existing edge"), laid once, not twice

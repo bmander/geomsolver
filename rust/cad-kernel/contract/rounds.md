@@ -315,8 +315,9 @@ in a corner as tight as it — takes on from there.
 `rolled_on_seams::a_run_cut_off_by_a_face_keeps_the_canal_rolled_on_past_its_end`,
 `rolled_on_seams::a_crease_cut_off_by_a_face_bounding_the_body_about_its_end_alone_is_cut_there_alone`;
 in the solver's suite `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`,
-`rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners` and
-`rolled_on_seams::a_slanted_blocks_half_rim_rounded_to_its_cut_is_steiners`.
+`rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners`,
+`rolled_on_seams::a_slanted_blocks_half_rim_rounded_to_its_cut_is_steiners` and
+`benchy::the_bands_rounded_rims_are_the_references`.
 
 **A run whose ball's contact crosses a tangent seam in another section than the crease's vertex is
 rolled along the whole smooth crease as one canal** (`fillet::smooth`, #1065's item 2), its strips
@@ -357,6 +358,17 @@ side goes on tangent too is refused. The gate is a block slanted along an axis l
 whose axes lean: its top rim round, from either run, and its half's from its mirror plane back to
 it, as a rim and as a pocket's floor, each to Steiner's formula for its opening (1e-8 round, 1e-7
 cut off; refused before, its contact crossing the seams 0.52 off the vertices' sections).
+
+**A run a face cuts off at both its ends, going on across no seam, is such a crease too, asked for**
+(`rolls_cut`, `roll_whole`): where a face meets the run at a few degrees, the ball rolls on along
+that face's cut for many radii, round the whole loop of its spine, before its section clears it, and
+the run's own construction is refused; carried on past each end and cut off about it, it is one
+canal. **What an end's cuts take off is cut from the cube about it each on its own** (`trimmed_near`):
+the cube on the far side of each cut, taken from the piece in turn, and not the cube less what the
+trim keeps, two solids flush over five faces. A cut by a sheet is taken in a cube reaching on past
+the vertex as far as the ball rolls on: the sheet run on past its face meets the other end's run on,
+which is not this end's to cut. **On a sheet the ball rolls, past its patch, on the sheet run on along
+its tangents** (`geom::run_on_net`), as its strips and its caps lie on it.
 
 ## Past a cut end, a smooth crease's ball rolls on against the faces its contacts go on into
 
@@ -433,7 +445,7 @@ the crease ran along it and was refused. The gate is a pocket cut with sharp cor
 each corner filled again by what lies between the sharp corner and the round one: its top rim
 rolled round the loop takes as much as it takes from the pocket cut whole, to 1e-9.
 
-## A run that ends on a face no closed form bounds is cut off past it where convex, and by the face's own sheet where concave
+## A run that ends on a face no closed form bounds is cut off by the face's own sheet, or past it where it has none
 
 **Gate:** `run_ends::a_rim_rounded_to_a_spline_wall_is_its_closed_form`,
 `run_ends::a_rim_rounded_to_a_sheet_is_its_closed_form`,
@@ -442,8 +454,9 @@ rolled round the loop takes as much as it takes from the pocket cut whole, to 1e
 
 **A run that ends on a face whose surface bounds no solid in closed form** (#1154 item 1): a spline
 extrusion, a sheet, an offset. A plane's half-space or a cylinder's, a cone's or a sphere's solid
-cuts a run off exactly (`cut_by`). Such a face has neither, so where the run is convex its piece is
-cut off by **the plane past the face** (`past_face`). That plane is square to the face's normal at
+cuts a run off exactly (`cut_by`). Such a face has neither. Where its net runs on past its edges
+(`Surface::sheet_net`) the run is cut off by that sheet, convex or concave (below); where it has none
+and the run is convex, its piece is cut off by **the plane past the face** (`past_face`). That plane is square to the face's normal at
 the run's vertex. It is moved off the run until the face's surface within three times the ball's
 radius of the vertex lies on the run's side, and then a tenth of the radius further.
 
@@ -454,8 +467,9 @@ this against closed forms: a slab's top front rim rounded to a spline wall in pl
 square and bends back, and to a bicubic sheet bent both ways, each the corner the round's section
 leaves integrated up to the wall, to 1e-9.
 
-A concave run's piece is added, so it may not run past the face (#1161 item 3): it is cut off by
-**the face's own surface** (`Cut::Sheet`, `build::kept_by_sheet`). The sheet's exact net over its
+A concave run's piece is added, so it may not run past the face (#1161 item 3), and a convex run's is
+where the round's own set ends, which the solver's gate holds it to: either is cut off by **the
+face's own surface** (`Cut::Sheet`, `build::kept_by_sheet`). The sheet's exact net over its
 own parameters (`Surface::sheet_net`: a spline or an ellipse swept along a line, or a B-spline sheet
 run on along its tangents past its edges) is cut to the parameters the piece's box reaches, grown by
 half its size either way, and laid as one face — on the swept surface itself, whose parameters are

@@ -779,6 +779,37 @@ fn nearer_beside(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> {
 /// nearest of a grid across its knot spans.
 fn net_inverse(net: &std::sync::Arc<super::nurbs::Net>,p: V) -> Uv { net_search(net,p,true) }
 
+/// **A B-spline sheet run on past each edge along its tangents** as far as its poles are wide
+/// (`Net::run_on`): the continuation it is cut by (`sheet_net`) and a ball rolls on past its patch
+/// over (`fillet::smooth`). `None` for a rational sheet or one not clamped.
+pub(crate) fn run_on_net(n: &super::nurbs::Net) -> Option<super::nurbs::Net> {
+    let reach = diagonal(hull(n.poles.iter().flatten().copied())).max(f64::MIN_POSITIVE);
+    let mut net = n.clone();
+    for k in 0..2 {
+        for high in [false,true] {
+            // (the sheet's rate across the edge, at the edge's middle)
+            let [[u0,u1],[v0,v1]] = net.domain();
+            let [u,v] = match (k,high) { (0,h) => [if h { u1 } else { u0 },0.5*(v0+v1)],(_,h) => [0.5*(u0+u1),if h { v1 } else { v0 }] };
+            let (_,su,sv) = net.d1(u,v);
+            let rate = norm(if k == 0 { su } else { sv });
+            if !(rate > 0.) { return None }
+            net = net.run_on(k,high,reach/rate)?;
+        }
+    }
+    Some(net)
+}
+
+/// **The signed distance from `p` to the sheet `n`, already run on past its edges** (`run_on_net`),
+/// and its gradient: a face family's wall read past its patch (`family::Sheet::side`).
+pub(crate) fn run_on_side(n: &std::sync::Arc<super::nurbs::Net>,p: V) -> (f64,V) {
+    patch_side(p,net_inverse(n,p),n.domain(),&|[u,v]| n.d1(u,v))
+}
+
+/// `run_on_net` of `n`, kept in it (`util::kept`): one net for every ball rolled on the sheet.
+pub(crate) fn run_on_kept(n: &super::nurbs::Net) -> Option<std::sync::Arc<super::nurbs::Net>> {
+    n.kept().run_on.get(|| run_on_net(n).map(std::sync::Arc::new)).clone()
+}
+
 /// `net_inverse`, from the thread's last foot on the sheet and keeping this one (`warmed`), or
 /// **cold: a function of the point alone**. A warm start is kept where its foot stands within a
 /// thousandth of the sheet's size (`NEAR`) of the nearest span's box — the nearest to that, and no
@@ -1604,22 +1635,7 @@ impl Surface {
     pub(crate) fn sheet_net(&self) -> Option<super::nurbs::Net> {
         match self {
             Surface::Extrusion(..) => self.swept_net(),
-            Surface::BSpline(_,n) => {
-                let reach = diagonal(hull(n.poles.iter().flatten().copied())).max(f64::MIN_POSITIVE);
-                let mut net = (**n).clone();
-                for k in 0..2 {
-                    for high in [false,true] {
-                        // (the sheet's rate across the edge, at the edge's middle)
-                        let [[u0,u1],[v0,v1]] = net.domain();
-                        let [u,v] = match (k,high) { (0,h) => [if h { u1 } else { u0 },0.5*(v0+v1)],(_,h) => [0.5*(u0+u1),if h { v1 } else { v0 }] };
-                        let (_,su,sv) = net.d1(u,v);
-                        let rate = norm(if k == 0 { su } else { sv });
-                        if !(rate > 0.) { return None }
-                        net = net.run_on(k,high,reach/rate)?;
-                    }
-                }
-                Some(net)
-            }
+            Surface::BSpline(_,n) => run_on_net(n),
             _ => None,
         }
     }

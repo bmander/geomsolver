@@ -1039,3 +1039,26 @@ crease and back at three distances, from either side's warm foot, reads the shee
 offset's distance to 1e-10 of the closed form, the gradient within the fan the way from the
 crease. The second's square holds the foot of a point past an edge 1e-14 inside it, and a point a
 millionth to 0.2 past each edge, on the plane and off it, reads the plane's distance and normal.
+
+## A curve or a sheet cut a rounding off a knot is cut at that knot
+
+**Gate:** `brep::a_curve_cut_a_rounding_off_a_knot_is_cut_there`.
+
+**A curve or a sheet cut a rounding off a knot is cut at that knot** (`nurbs::segment`): a knot
+within `part::ROUNDED` of the stretch's end, as a part of the knots' span, is taken to be that end.
+The end put in beside it closed a span of no length, its poles one point and the curve's rate there
+none, and the search for a foot, started at the end, never left it: a round's contact cut where its
+canal's strips join, 3e-17 off the knot there, did not hold a point 9e-3 along it, and the edge
+ending at that point was not read there ("a plane's pieces do not close").
+
+## A face family's wall is read past its patch on its own net run on
+
+**Gate:** `family_rounds::a_wall_read_past_its_patch_is_its_net_run_on`; in the solver's suite
+`benchy::the_bands_rounded_rims_are_the_references`.
+
+**A face family's wall is read past its patch on its own net run on along its tangents**
+(`family::Sheet::side`, `family::own_net`, `geom::run_on_net`): that is the continuation it is cut
+by once put on its net (`fit::on_nets`), and the plane an arc's wall goes on into. Its own
+polynomials carried on bend away from both. Within a millionth of the wall's size of its edge the
+wall's own reading holds, so a point of the edge stands on one surface whichever side it is read
+from; a wall with no such net is read as before.

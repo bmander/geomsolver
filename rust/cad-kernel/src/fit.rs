@@ -237,13 +237,13 @@ pub fn tube_net(s: &Surface,at: Option<[[f64;2];2]>) -> Result<(super::nurbs::Ne
 }
 
 /// A face family's wall as the file writes it (#243 L2): on its own net where its edge is a line or
-/// a spline over its whole span (`family_own`), exactly; otherwise the net through it fitted within
+/// a spline over its whole span (`family::own_net`), exactly; otherwise the net through it fitted within
 /// `FIT` as a loft face is — cubic along its edge, quintic along the family, whose rails may wind many
 /// times (a cubic through a twisted wall's 512 rows of a three-and-a-half-turn auger misses by
 /// 1e-6) — its `v` the family's running number over its interval. With how far the net was
 /// measured off the wall.
 pub fn family_net(w: &super::family::Sheet) -> Result<(super::nurbs::Net,f64),KernelError> {
-    if let Some(net) = family_own(w) { return Ok((net,0.)) }
+    if let Some(net) = super::family::own_net(w) { return Ok((net,0.)) }
     let [a,b] = w.span();
     let pieces = w.stations.spans.len().clamp(4,64);
     let err = match super::nurbs::fit_net(&|u,v| w.d1([u,a+(b-a)*v]).0,3,5,8,pieces,FIT) {
@@ -257,83 +257,6 @@ pub fn family_net(w: &super::family::Sheet) -> Result<(super::nurbs::Net,f64),Ke
     // (a wall whose stations' polynomials meet at an angle, its piece by piece)
     if let Some(fit) = family_pieces(w).filter(|f| f.1 <= FIT) { return Ok(fit) }
     Err(KernelError::failed(format!("a face family's wall is fitted no nearer than {err:.3e} mm to its surface, past the file's {FIT:e}")))
-}
-
-/// **A face family's wall on its own net**: where its edge is a line, or a B-spline run
-/// over its whole span (either way round) with its knots and weights fixed, the wall is
-/// `Σᵢ Nᵢ(u) Pᵢ(s)` — the edge's own basis along `u`, and each pole `Pᵢ` between a piece's nodes the
-/// degree-five polynomial through its six (`Stations`) — so the net along `u` is the edge's knots
-/// and weights, its poles in the order the wall walks them, and along `s` each piece's polynomial
-/// written in its Bernstein form over the piece and joined to the next with a knot of
-/// multiplicity five, where the two take the same node: the surface the kernel reads, written
-/// exactly. A tensor product over spline rails (`nurbs/bspline-dome`, a hull lofted through its
-/// waterlines) is written so to its rounding, where a net fitted across the rails' knots missed it
-/// by 3e-6 mm. Held to the wall at each piece's middle within `EXACT` of the wall's size, else
-/// none (and the wall is fitted). None for any other edge, or a spline run over part of its span.
-fn family_own(w: &super::family::Sheet) -> Option<super::nurbs::Net> {
-    use super::family::Run;
-    let st = &w.stations;
-    let first = w.nodes.first()?;
-    let len = first.len();
-    // along `u`: the degree, the knots over `[0, 1]`, where each pole's three numbers start in the
-    // order `u` walks them, and the weights in that order
-    let (du,uknots,at,weights) = match &w.run {
-        Run::Line => (1,vec![0.,0.,1.,1.],vec![0,3],None),
-        Run::Spline {degree,knots,weights} => {
-            let (d,m) = (*degree,(len-2)/3);
-            let (t0,t1) = (first[len-2],first[len-1]);
-            if w.nodes.iter().any(|n| n[len-2] != t0 || n[len-1] != t1) { return None }
-            let (a,b) = (knots[d],knots[knots.len()-1-d]);
-            let near = |x: f64,y: f64| (x-y).abs() <= part::ROUNDED*(b-a).abs();
-            let order: Vec<usize> = if near(t0,a) && near(t1,b) { (0..m).collect() }
-                else if near(t0,b) && near(t1,a) { (0..m).rev().collect() } else { return None };
-            let reversed = order.first() != Some(&0);
-            let ks = if reversed { knots.iter().rev().map(|k| (b-k)/(b-a)).collect() }
-                else { knots.iter().map(|k| (k-a)/(b-a)).collect() };
-            let ws = weights.as_ref().map(|w| order.iter().map(|&i| w[i]).collect::<Vec<f64>>());
-            (d,ks,order.iter().map(|&i| 3*i).collect::<Vec<usize>>(),ws)
-        }
-        _ => return None,
-    };
-    // along `s`: each piece's polynomial in its own `t = (s − middle) / half`, then in
-    // `x = (t + 1) / 2` over the piece, then its Bernstein coefficients
-    const C: [[f64;6];6] = [[1.,0.,0.,0.,0.,0.],[1.,1.,0.,0.,0.,0.],[1.,2.,1.,0.,0.,0.],
-        [1.,3.,3.,1.,0.,0.],[1.,4.,6.,4.,1.,0.],[1.,5.,10.,10.,5.,1.]];
-    let bernstein = |j: usize,q: usize| -> [f64;6] {
-        let inv = st.inverse(j);
-        let nodes = &w.nodes[6*j..6*j+6];
-        let c: [f64;6] = std::array::from_fn(|k| (0..6).map(|i| inv[k][i]*nodes[i][q]).sum());
-        // (2x − 1)ᵏ = Σₘ C(k, m) 2ᵐ (−1)ᵏ⁻ᵐ xᵐ
-        let power: [f64;6] = std::array::from_fn(|m| (m..6).map(|k| {
-            let sign = if (k-m)%2 == 0 { 1. } else { -1. };
-            c[k]*C[k][m]*(1u32<<m) as f64*sign
-        }).sum());
-        std::array::from_fn(|i| (0..=i).map(|m| C[i][m]/C[5][m]*power[m]).sum())
-    };
-    let mut vknots = vec![st.spans[0][0];6];
-    for sp in &st.spans[..st.spans.len()-1] { vknots.extend([sp[1];5]); }
-    vknots.extend([st.spans[st.spans.len()-1][1];6]);
-    let poles: Vec<Vec<V>> = at.iter().map(|&i| {
-        let mut row: Vec<V> = Vec::with_capacity(5*st.spans.len()+1);
-        for j in 0..st.spans.len() {
-            let [x,y,z] = [0,1,2].map(|k| bernstein(j,i+k));
-            for b in (if j == 0 { 0 } else { 1 })..6 { row.push([x[b],y[b],z[b]]); }
-        }
-        row
-    }).collect();
-    let rows = poles[0].len();
-    let weights = weights.map(|ws| ws.iter().map(|&w| vec![w;rows]).collect());
-    let net = super::nurbs::Net::of(du,5,uknots,vknots,poles,weights);
-    // held to the wall at each piece's middle, along the edge
-    let bar = super::family::EXACT*w.size().max(1.);
-    for sp in &st.spans {
-        let s = 0.5*(sp[0]+sp[1]);
-        for k in 0..=8 {
-            let u = k as f64/8.;
-            if distance(net.d1(u,s).0,w.d1([u,s]).0) > bar { return None }
-        }
-    }
-    Some(net)
 }
 
 /// **A face family's wall fitted piece by piece** of its stations (#993 stage 1): each piece's
@@ -408,11 +331,11 @@ impl OnNet {
 /// curve, written as itself); refused where a loft's or a family's net cannot be fitted, or an
 /// affine image's preimage has no net (a revolution or an extrusion of anything but a spline).
 /// **Face `fi`'s own net where it is a face family's wall over a line or a whole spline**
-/// (`family_own`): the exact chart `face_net` gives it, and nothing fitted — `None` for any other
+/// (`family::own_net`): the exact chart `face_net` gives it, and nothing fitted — `None` for any other
 /// face, and for a wall only a fit would hold.
 pub(crate) fn family_own_net(b: &Brep,fi: usize) -> Option<OnNet> {
     let Surface::Defined(g,d) = &b.faces()[fi].surface else { return None };
-    let net = Arc::new(family_own(d.of::<super::family::Sheet>()?)?);
+    let net = Arc::new(super::family::own_net(d.of::<super::family::Sheet>()?)?);
     Some(OnNet {surface:Surface::BSpline(*g,net.clone()),net,arcs:[None,None],fit:0.})
 }
 
@@ -558,7 +481,7 @@ pub(crate) fn stretch_poles(n: &super::nurbs::Net,at: Option<[[f64;2];2]>) -> us
 /// parameters of its own (`Surface::has_normal_moved`), but a sheet's is read exactly by its signed
 /// distance over the sheet's own parameters (`Surface::Offset`), its poles the net's collapsed rows
 /// (`geom::offset_at_pole`, `enclose::pole_normal`) — so on its net the face is swept as a sheet's
-/// is.  So is a face family's wall whose net is its own (`fit::family_own`: over a line or a whole
+/// is.  So is a face family's wall whose net is its own (`family::own_net`: over a line or a whole
 /// spline), which has no offset of its own read either — and a ball rolls on it as on a sheet
 /// (`fillet`).  A net only fitted to its face (a blend's, any other family wall's, or an image of
 /// either) is no exact chart and is left as it is.  Read once of `b` and kept in it.

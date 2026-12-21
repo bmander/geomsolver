@@ -155,7 +155,7 @@ cubics within it.
 `family_nets::a_line_wall_is_written_on_its_ends`.
 
 **A wall whose edge is a line, or a spline over its whole span the same at every node, is written
-on its own net** (`fit::family_own`): along the edge the line's ends or the spline's knots, weights
+on its own net** (`family::own_net`): along the edge the line's ends or the spline's knots, weights
 and poles (reflected where the span runs backward), along `s` each piece's quintic in Bernstein
 form joined in value at the joints — the very polynomials the wall reads its numbers from, so the
 net is the wall to the rounding, held at each piece's middle within `family::EXACT`.  Benchy's hull,

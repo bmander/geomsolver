@@ -1324,6 +1324,34 @@ fn a_curve_segmented_is_the_same_curve() {
     }
 }
 
+/// **A curve cut a rounding off a knot is cut at that knot**: put in beside it, the cut would close
+/// a span of no length at the curve's end, its poles one point and its rate there none, where the
+/// search for a point's foot stands still. Cut a few units in the last place either side of a knot,
+/// at either end, the curve leaves its ends at the rate it had there, and a point of it a little way
+/// in is found.
+#[test]
+fn a_curve_cut_a_rounding_off_a_knot_is_cut_there() {
+    use cad_kernel::nurbs::{distinct,BSpline};
+    let poles: Vec<V> = (0..7).map(|i| { let x = i as f64; [x+0.3*x.sin(),-0.2*x*x,(2.*x).cos()] }).collect();
+    let b = BSpline::new(3,vec![0.,0.,0.,0.,0.3,0.45,0.7,1.,1.,1.,1.],poles).unwrap();
+    let beside = |x: f64,n: i64| f64::from_bits((x.to_bits() as i64+n) as u64);
+    for n in [-3,-1,1,3] {
+        for d in [[beside(0.3,n),1.],[0.,beside(0.7,n)],[beside(0.3,n),beside(0.7,-n)]] {
+            let cut = b.segment(d);
+            assert_eq!(cut.domain(),d);
+            let ks = distinct(&cut.knots);
+            assert!(ks.windows(2).all(|w| w[1].0-w[0].0 > 1e-9),"{d:?} leaves a span of no length: {ks:?}");
+            for (t,step) in [(d[0],1e-3),(d[1],-1e-3)] {
+                let (rate,want) = (cut.d1(t).1,b.d1(t).1);
+                assert!((0..3).all(|c| (rate[c]-want[c]).abs() <= 1e-9),"{d:?} at {t}: the rate {rate:?}, not {want:?}");
+                let p = b.point(t+step);
+                let foot = cad_kernel::geom::Curve::BSpline(std::sync::Arc::new(cut.clone())).inverse(p);
+                assert!((foot-t-step).abs() <= 1e-9,"{d:?}: the point at {} read at {foot}",t+step);
+            }
+        }
+    }
+}
+
 /// A net carried on past its domain (`Net::extended`) is its own polynomials continued: a net cut
 /// short within its end span and carried back out to where it was cut is the uncut net there, at
 /// either end and along either parameter — over the cut's domain the same surface as the cut.

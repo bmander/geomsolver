@@ -222,7 +222,7 @@ suite `family_rounds::a_familys_walls_are_rounded_by_their_edges_names`.
 
 **A face family's wall over a line or a whole spline is put on its own net** (`fit::on_nets`,
 `fit::family_own_net`), as a face on an affine image is: the wall keeps no offset of its own read,
-but it is its own net exactly (`fit::family_own`, the net STEP writes it on, fit 0), so its face
+but it is its own net exactly (`family::own_net`, the net STEP writes it on, fit 0), so its face
 keeps its edges, each use inverted onto the net and the face held to its area, and a ball rolls on
 the net's exact offset.  Every entry that rolls a ball (`fillet::roll`, `roll_across`,
 `roll_beside`, `flat_along`, `smooth::rolls_on`, `rounded`) reads the solid so; and a Boolean puts
