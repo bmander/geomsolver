@@ -246,6 +246,11 @@ pub struct Caches {
     /// unit it was stepped at: validation and the evaluation each ask it, and it is a solve a
     /// station.
     pub(crate) family: Memo<Result<Rc<crate::solid::family::Family>, String>>,
+    /// Each face family stepped and its walls, against what the stepping reads
+    /// (`solid::family::stepping`): its stations' parts, not every number of the drawing — so a
+    /// family the drawing moved elsewhere around, as the elaboration's next pass draws it, is
+    /// not stepped again.
+    pub stepping: crate::solid::Steppings,
     /// Each developable panel's band faceted (`solid::sheet::band`, #645), against `solid::reads`
     /// at the unit it was faceted at.
     pub(crate) sheet: Memo<Result<Rc<crate::solid::sheet::Band>, String>>,
@@ -342,6 +347,7 @@ impl Caches {
             whole: self.whole.shared(),
             built: self.built.shared(),
             family: self.family.shared(),
+            stepping: self.stepping.shared(),
             sheet: self.sheet.shared(),
             shell: self.shell.shared(),
             followed: self.followed.clone(),
@@ -378,6 +384,7 @@ impl Caches {
         self.whole.clear();
         self.built.clear();
         self.family.clear();
+        self.stepping.clear();
         self.sheet.clear();
         self.shell.clear();
         self.followed.borrow_mut().clear();

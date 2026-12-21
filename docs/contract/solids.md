@@ -823,7 +823,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   `drawn()`, the panes, the pane picks and `callout::layout` leave out.  **The drawn station is
   solved with the drawing at the middle**, so the document's DOF and diagnosis are its too.
   **Evaluation re-solves it** (`family::built`, memoised in `Caches::family` against
-  `MemoKey::at`, which reads every parameter and every constraint's number): the station's part
+  `MemoKey::at`, which reads every parameter and every constraint's number, and beneath it in
+  `Caches::stepping` against what the stepping reads, `family::stepping_key`: each leg's part
+  written out whole and what the leg reads besides, never where the drawing numbers its
+  entities — so a drawing moved where the stations do not reach, as an elaboration's next pass
+  draws it, steps the family and its exact walls (`family::walls`, read once of a stepping) again
+  nowhere; gate `family_rounds::a_family_is_stepped_again_only_where_its_stations_move`): the
+  station's part
   (`graft::Part::around_all` from the face, every primitive, plane pose, lift and outer free
   variable not the station's held fixed — a plane's origin is no wall while its plane moves, and
   a plane held along drawn lines keeps its intrinsic rows across `graft`), then a run from the

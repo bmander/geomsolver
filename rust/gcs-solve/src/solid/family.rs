@@ -104,11 +104,108 @@ pub(crate) struct Family {
 }
 
 /// The family solid `si` stepped at `unit`, remembered against everything it reads
-/// (`Caches::family`).  Stepped no coarser than a report asks, so validation, a report and a
-/// mesh, each asking at its own unit, share one stepping.
+/// (`Caches::family`) and, where the drawing moved elsewhere, against what its stepping reads
+/// (`stepping`).  Stepped no coarser than a report asks, so validation, a report and a mesh, each
+/// asking at its own unit, share one stepping.
 pub(crate) fn built(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Family>, String> {
     let unit = unit.min(REPORT_UNIT);
-    sk.caches.family.get_or(si, MemoKey::at(sk, si, unit), || march(sk, si, unit).map(Rc::new))
+    sk.caches.family.get_or(si, MemoKey::at(sk, si, unit),
+                            || stepping(sk, si, unit)?.family.clone())
+}
+
+/// **A family stepped, and its walls** (`march`, `walls`), as `Steppings` remembers them.
+#[derive(Debug)]
+pub struct Stepping {
+    family: Result<Rc<Family>, String>,
+    /// Its walls as `walls` reads them over the stepping, but for the carry its statements say
+    /// (`stated_carry`, read of the drawing outside the station's part): asked of the stepping at
+    /// `REPORT_UNIT` alone.
+    walls: std::cell::OnceCell<Result<Rc<Walls>, String>>,
+}
+
+/// **Each face family stepped, against what its stepping reads** (`stepping`).  Shared, copied
+/// and forgotten as a `Memo` is.
+#[derive(Debug, Default)]
+pub struct Steppings(Rc<std::cell::RefCell<Remembered>>);
+
+/// What `Steppings` holds: by solid and the bits of the unit, the key and the stepping.
+type Remembered = std::collections::BTreeMap<(usize, u64), (String, Rc<Stepping>)>;
+
+impl Clone for Steppings {
+    fn clone(&self) -> Steppings {
+        Steppings(Rc::new(self.0.as_ref().clone()))
+    }
+}
+
+impl Steppings {
+    /// The steppings remembered for solid `si`, at each unit it was stepped at.
+    pub fn of(&self, si: usize) -> Vec<Rc<Stepping>> {
+        self.0.borrow().range((si, 0)..=(si, u64::MAX)).map(|(_, (_, s))| s.clone()).collect()
+    }
+
+    /// Forget every stepping.
+    pub(crate) fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+
+    /// These steppings themselves, for a drawing changed only in what some solids read
+    /// (`Caches::shared`).
+    pub(crate) fn shared(&self) -> Steppings {
+        Steppings(self.0.clone())
+    }
+}
+
+/// **Family `si` stepped at `unit`, remembered against what the stepping reads** (#243): its
+/// legs' parts of the drawing (`leg_part`), each written out whole, and what each leg reads
+/// besides (`stepping_key`) — not every number of the drawing, which `Caches::family` keys on.
+/// So a drawing that moved only where the stations do not reach steps none of its families
+/// again: an elaboration's passes, each drawing the document again with more of its blocks run
+/// over faces, stepped Benchy's hull four times, four seconds each, where it was drawn alike.
+fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
+    let def = &sk.solids[si].def;
+    let SolidDef::Family { station, over, .. } = def else {
+        return Err("not a face family".into());
+    };
+    let (a, b) = over.pair();
+    if !(a.is_finite() && b.is_finite() && a < b) {
+        return Err("a face family needs a finite interval running forward".into());
+    }
+    let tol = crate::curve::flatness(unit);
+    let parts: Vec<LegPart> =
+        def.legs().iter().map(|l| leg_part(sk, station, l, tol)).collect::<Result<_, _>>()?;
+    let key = stepping_key(def, unit, &parts);
+    let slot = (si, unit.to_bits());
+    if let Some((_, s)) = sk.caches.stepping.0.borrow().get(&slot).filter(|(k, _)| *k == key) {
+        return Ok(s.clone());
+    }
+    let family = march(def, unit, parts).map(Rc::new);
+    let s = Rc::new(Stepping { family, walls: Default::default() });
+    sk.caches.stepping.0.borrow_mut().insert(slot, (key, s.clone()));
+    Ok(s)
+}
+
+/// What family `def`'s stepping at `unit` reads, `parts` its legs' parts: each part's drawing
+/// written out whole (`Debug`, so nothing it holds is left out), and what each leg reads besides —
+/// its face, running number and walls in the part, the unknowns of the drawing it holds, its
+/// interval and flatness, and the frame and motion it rides on along a path — with the family's
+/// interval and how each leg after the first meets the last.  None of it is where the drawing
+/// numbers its entities, which another pass of an elaboration moves.
+fn stepping_key(def: &SolidDef, unit: f64, parts: &[LegPart]) -> String {
+    use std::fmt::Write;
+    let SolidDef::Family { over, .. } = def else { return String::new() };
+    let mut key = format!("{unit:?}|{over:?}|");
+    for (k, (lp, leg)) in parts.iter().zip(def.legs()).enumerate() {
+        let rd = &lp.rd;
+        let along = rd.along.as_ref().map(|a| (&a.motion, a.frame, &a.home));
+        let twins: Vec<_> = twins(def).get(k.wrapping_sub(1)).map_or(Vec::new(), |pairs| {
+            let before = &parts[k - 1].part;
+            pairs.iter().map(|&(a, b)| (before.entity_in(a), lp.part.entity_in(b))).collect()
+        });
+        let _ = write!(key, "{}|{}|{}|{}|{:?}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|",
+                       leg.held, leg.at, leg.from, leg.to, rd.loops, rd.face, rd.held, rd.outer,
+                       rd.tol, rd.span, rd.rated, along, lp.names, twins, lp.part.sketch);
+    }
+    key
 }
 
 /// The station's part of the drawing: everything the station is not held where the drawing
@@ -827,19 +924,9 @@ fn twins(def: &SolidDef) -> Vec<Vec<(EntRef, EntRef)>> {
 /// its ends, the samples settled across every leg, each end that would not solve read as its
 /// limit, and the stations judged — over a chain, the legs joined where one link meets the next,
 /// the station there solved on both and kept once.
-fn march(sk: &Sketch, si: usize, unit: f64) -> Result<Family, String> {
-    let def = &sk.solids[si].def;
-    let SolidDef::Family { station, over, .. } = def else {
-        return Err("not a face family".into());
-    };
-    let (a, b) = over.pair();
-    if !(a.is_finite() && b.is_finite() && a < b) {
-        return Err("a face family needs a finite interval running forward".into());
-    }
+fn march(def: &SolidDef, unit: f64, mut parts: Vec<LegPart>) -> Result<Family, String> {
     let legs = def.legs();
     let tol = crate::curve::flatness(unit);
-    let mut parts: Vec<LegPart> =
-        legs.iter().map(|l| leg_part(sk, station, l, tol)).collect::<Result<_, _>>()?;
     if parts.iter().any(|p| !one_section(&parts[0], p)) {
         return Err("the stations on the chain's links are not one section: their edges differ"
             .into());
@@ -1392,9 +1479,18 @@ fn pieces(sk: &mut Sketch, rd: &Reading, runs: &Runs, start: Node, to: f64, tol:
 /// **The family's walls, exact** (#243 L2), as the recipe's `family` node carries them (in model
 /// units): the faceted family judged first (its stations' topology, their rank, the swept volume),
 /// then the station run from the middle to each end in pieces whose polynomials hold to a station
-/// solved between their nodes within `EXACT` of the section's size.
+/// solved between their nodes within `EXACT` of the section's size.  Read once of a stepping
+/// (`Stepping::walls`), which reads nothing of the drawing the stepping does not: the carry the
+/// statements say is read of the drawing each time.
 pub(crate) fn walls(sk: &Sketch, si: usize) -> Result<Walls, String> {
-    let fam = built(sk, si, REPORT_UNIT)?;
+    let stepping = stepping(sk, si, REPORT_UNIT)?;
+    let fam = stepping.family.clone()?;
+    let walls = stepping.walls.get_or_init(|| stepped_walls(sk, si, &fam).map(Rc::new)).clone()?;
+    Ok(Walls { carry: stated_carry(sk, si), ..(*walls).clone() })
+}
+
+/// `walls` over the family stepped, `fam`, but for the carry.
+fn stepped_walls(sk: &Sketch, si: usize, fam: &Family) -> Result<Walls, String> {
     let def = &sk.solids[si].def;
     let SolidDef::Family { station, .. } = def else {
         return Err("not a face family".into());
@@ -1463,7 +1559,7 @@ pub(crate) fn walls(sk: &Sketch, si: usize) -> Result<Walls, String> {
                 .collect(),
         }).collect()
     }).collect();
-    Ok(Walls { spans, at, vanish: fam.tol, loops, carry: stated_carry(sk, si) })
+    Ok(Walls { spans, at, vanish: fam.tol, loops, carry: None })
 }
 
 /// **A family its statements say a motion carries** (#366 S3): one whose every row reading its

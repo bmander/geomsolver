@@ -9,7 +9,7 @@
 //! between them.  The gate is the kernel itself: the part rounded at the stem is the unrounded
 //! hull's exact B-rep given to `brep::rounded` at that edge.
 
-use crate::common::{parse, solved};
+use crate::common::{at_path, parse, solid_named, solved};
 use gcs_core::program::elaborate;
 use gcs_core::solid::ApproximationPolicy::Report;
 
@@ -154,4 +154,47 @@ fn a_drawings_over_part_is_read_a_block_at_a_time() {
             }
         }
     }
+}
+
+/// **A family is stepped against what its stepping reads** (`Caches::stepping`): its stations'
+/// parts of the drawing, not every number of it — so a drawing moved where the stations do not
+/// reach steps it again nowhere, and one moved where they do steps it again.  Keyed on every
+/// number of the drawing, an elaboration's next pass, which draws the document again with more
+/// of its blocks run over faces, stepped Benchy's hull again at each.
+#[test]
+fn a_family_is_stepped_again_only_where_its_stations_move() {
+    let doc = format!("{BOAT}spare := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 0, 1)))
+in spare {{
+  q := point
+}}
+");
+    let (prog, errs) = parse(&doc);
+    assert!(errs.is_empty(), "{errs:?}");
+    let e = elaborate(&prog);
+    assert!(e.ok(), "{:?}", e.diags.iter().map(|d| &d.message).collect::<Vec<_>>());
+    let sk = solved(&e);
+    let hull = solid_named(&e, "hull");
+    sk.exact_solid(hull).expect("the hull is built");
+    let first = sk.caches.stepping.of(hull);
+    assert_eq!(first.len(), 1, "stepped once");
+    // a point no station reaches, moved: every number of the drawing is not what it was, and the
+    // family is the one stepped
+    let q = at_path(&e, "q");
+    let mut moved = sk.clone();
+    for p in moved.own_params(q) {
+        moved.params[p as usize].value += 3.0;
+    }
+    assert!(gcs_core::solid::reads(&moved, hull, 0.0) != gcs_core::solid::reads(&sk, hull, 0.0));
+    moved.exact_solid(hull).expect("the hull is built");
+    let again = moved.caches.stepping.of(hull);
+    assert!(again.len() == 1 && std::rc::Rc::ptr_eq(&again[0], &first[0]), "stepped again");
+    // a waterline's corner moved: the stations move, and the family is stepped again
+    let k1 = at_path(&e, "w1.k1");
+    let mut moved = sk.clone();
+    for p in moved.own_params(k1) {
+        moved.params[p as usize].value += 0.5;
+    }
+    moved.exact_solid(hull).expect("the hull is built");
+    let again = moved.caches.stepping.of(hull);
+    assert!(again.len() == 1 && !std::rc::Rc::ptr_eq(&again[0], &first[0]), "not stepped again");
 }

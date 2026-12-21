@@ -94,6 +94,7 @@ pub use field::BoundaryComponent;
 mod raycast;
 mod section;
 pub(crate) mod family;
+pub use family::{Stepping, Steppings};
 pub mod sheet;
 pub mod enclosed;
 pub mod rated;
