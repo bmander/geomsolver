@@ -8,6 +8,18 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A smooth crease cut off by a face at an end rolls its ball on past the
+  end against each side's smooth surface: where a contact crosses a
+  tangent seam of its face into another, the ball goes on against that
+  face, each such stretch a strip of its own and the crease carried on in
+  pieces to the cap. A band's ramp cut off by a cylinder at a few degrees,
+  1.2 short of its knuckle into the bow, was rounded with the ball on the
+  ramp's plane run on past the knuckle.
+- Rolled on past a cut end, a smooth crease's ball stops where its whole
+  section lies past the cut, as a plain run's does, no farther than `4 r`
+  over the sine: rolled that far always, it overshot a crease turning back
+  across the cut, taking the next run's round off, or ended on a carrier's
+  cylinder curving back across it, the cut refused.
 - `fit::on_nets` is read once of a B-rep and kept in it (forgotten when the
   B-rep is changed in place, empty in a clone): a body rounded run by run
   asked it of every run, each time measuring its family walls' areas. The

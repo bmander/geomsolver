@@ -604,8 +604,13 @@ where those are refused — by the lowering or by the gate — the region lowere
 along such a crease its stretch of it (`piece::build`'s `whole`, `Rolled::whole`, the recipe's
 `Whole` built by `fillet::roll_whole`): what of the one canal lies within the box its run's edges
 stand in, grown by the piece's reach, cut square at its ends but the crease's (a loop comes back
-past the planes a run is cut at), and gated as any lowering.  That refused too, the first
-reading's refusal is said.  `rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners`
+past the planes a run is cut at), and gated as any lowering.  Past an end a face cuts the crease
+off at, the ball rolls on against each side's smooth surface as the field's `a.smooth` reads it,
+crossing a seam onward onto the face beyond wherever its contact does (the kernel's "Past a cut end,
+a smooth crease's ball rolls on against the faces its contacts go on into"): Benchy's band, its ramp
+cut off by a carrier's cylinder at 2–4° a millimetre short of its knuckle into the bow, the field
+reading the knuckle past the cut and the ramp's plane run on reading 0.1 off it.  That refused too,
+the first reading's refusal is said.  `rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners`
 and `a_slanted_blocks_half_rim_rounded_to_its_cut_is_steiners` (each to Steiner's formula for the
 opening, 1e-7), `round_lowering::a_root_across_a_tangent_seam_is_rolled` (the boss off the seam,
 `bullnose_root_at`'s quadrature to 1e-6) and

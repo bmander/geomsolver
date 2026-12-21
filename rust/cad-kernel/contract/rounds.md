@@ -321,8 +321,9 @@ in the solver's suite `round_onto_round::a_ball_between_drafted_walls_rolls_on_i
 rolled along the whole smooth crease as one canal** (`fillet::smooth`, #1065's item 2), its strips
 cut by each seam from the crease's vertex to where the contact crosses it. The crease ends where its
 two sides turn tangent to one another (the canal closes on a point there); **or where a face meets
-it at an angle** (#1154 item 2a): the ball rolls on past that vertex as far as `roll` carries a run
-on (`4 r` over the sine the cut meets the run at), the canal is capped in its section there, the
+it at an angle** (#1154 item 2a): the ball rolls on past that vertex until its whole section lies
+past the cut, as `roll` carries a run on, and no farther than `4 r` over the sine the cut meets the
+run at (the rule below); the canal is capped in its section there, the
 crease carried on to the cap along the two faces' meeting, and the piece cut off by what `end_at`
 says cuts the run off, a plane's half-space or a curved face's solid (`trimmed`), its trims the
 run's; **or it closes round a loop** (#1154 item 2b): the ball rolls from the middle of the loop's
@@ -348,6 +349,44 @@ side goes on tangent too is refused. The gate is a block slanted along an axis l
 whose axes lean: its top rim round, from either run, and its half's from its mirror plane back to
 it, as a rim and as a pocket's floor, each to Steiner's formula for its opening (1e-8 round, 1e-7
 cut off; refused before, its contact crossing the seams 0.52 off the vertices' sections).
+
+## Past a cut end, a smooth crease's ball rolls on against the faces its contacts go on into
+
+**Gate:** `rolled_on_seams::past_a_cut_end_the_ball_rolls_on_against_the_faces_its_contact_goes_on_into`,
+`rolled_on_seams::past_a_cut_end_the_ball_rolls_on_until_its_section_lies_past_the_cut`.
+
+**The ball rolled on past an end a face cuts a smooth crease off at stands against each side's
+smooth surface**, as the field reads a round (`a.smooth`, `std.rounds.Run`): where a contact crosses
+a tangent seam of its face into a face of neither side, of nothing that ends the run and not walked
+into already (`smooth::roll_on`'s `onward`, the seam's curve run on past its edge), the ball goes on
+against that face, and on across that face's seams in turn, as far as it rolls on — not against the
+end face's own surface run on into the air (#1154 item 2c).  Each such stretch is a stretch of the
+canal, its switch a seam in the side's faces in turn as a crease vertex's is; the crease carried on
+to the cap is in pieces, each on the meeting of the two faces the ball then touches (each sheet run
+on past its edge as the end's is), meeting a seam onward where that seam's curve crosses the other
+side's surface; each face gone on into is a strip of its own between the seam, the contact, the
+crease carried on and, last, the cap.  So where a face cuts a crease off at a few degrees, the ball
+rolling on dozens of radii past it — Benchy's band, its ramp cut off by a carrier's cylinder 1.2 mm
+short of the knuckle rounding it into the bow — takes off what the field takes there, the round's
+taken part standing within the cut as far as the cut leaves it.  The gate: a convex profile, a foot
+rounded into a ramp rounded into a bow, swept and cut by a leaning plane whose crease with it is one
+smooth crease; a plane meeting that crease at 4° cuts it off short of the ramp's seam.  Over points
+about the end and on past it, the rounded body holds a point just where it stands within the ball's
+radius of a centre within both sides (280 of 1754 read otherwise before, the ball on the ramp's plane
+run on).
+
+**It rolls on until its whole section — its centre, its arc and the corner across it — lies past
+the cut by a tenth of its radius**, as `roll` carries a run on, and stops there: no farther than `4 r`
+over the sine the cut meets the crease at, where a section never comes wholly past it (a carrier's
+cylinder the crease runs along within the ball's reach).  `4 r` over the sine alone overshoots
+where the crease turns back across the cut, or the cut curves back across it: Benchy's band, its
+upper crease skimming the port carrier's cylinder, left it 2.9 mm on and was back within it 11.6 on,
+the cap on its surface (the cut refused, a cell kept on one side of the canal and dropped on the
+other); and the canal rolled on into the run the crease starts beyond takes that run's round off
+with it.  The second gate: the profile with its ramp 40 long, cut at 4° 30 short of the knuckle,
+its crease turned back into the cut's side 5 into the bow — the ball stops 23 on, before the
+knuckle, and of the bow's run nothing is taken (109 of 1733 points read otherwise before, the canal
+rolled 57 on to a cap 20 into the bow).
 
 ## A ring rolled round a loop on one periodic face is seamed along the face's own line through the crease
 
