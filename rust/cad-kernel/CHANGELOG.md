@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `fit::on_nets` is read once of a B-rep and kept in it (forgotten when the
+  B-rep is changed in place, empty in a clone): a body rounded run by run
+  asked it of every run, each time measuring its family walls' areas. The
+  Boolean asks whether what it was handed is the solid itself, not whether
+  it came back borrowed. `fit::on_nets` is public.
 - A face family's wall whose edge is a line, or a spline over its whole
   span, is written to STEP on its own net: the edge's knots and poles
   along it, each piece's quintic in Bernstein form across, exact where it

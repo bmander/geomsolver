@@ -1011,7 +1011,10 @@ fn gated(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<supe
         return Ok(found);
     }
     drop(cache);
-    let built: std::collections::BTreeMap<_, _> = stratum.iter().map(|b| (0, b.brep().0.clone())).collect();
+    // (the stratum on its nets, as every rolled piece reads it: read once of the body, which every
+    // region of it gates against, and not again of each region's copy, `brep::fit::on_nets`)
+    let built: std::collections::BTreeMap<_, _> =
+        stratum.iter().map(|b| (0, crate::brep::fit::on_nets(b.brep().0).into_owned())).collect();
     let brep = crate::brep::recipe::node(&crate::brep::recipe::Node::Lowered(lowered), &built)?;
     let mesh = super::agreement::gate_mesh(&brep)?;
     let built = Rc::new(Gated { key, stratum, brep, mesh, mm });

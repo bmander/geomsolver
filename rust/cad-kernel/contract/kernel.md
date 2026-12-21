@@ -131,7 +131,8 @@ other's, so two pieces of work counted apart are counted apart on any thread.
 ## Nothing is kept beside what it is read of: no `static` and no `thread_local!` outside `util`
 
 **Gate:** `context::no_static_and_no_thread_local_outside_util`,
-`arrangement::two_booleans_share_nothing_on_two_threads_or_in_either_order`.
+`arrangement::two_booleans_share_nothing_on_two_threads_or_in_either_order`,
+`family_rounds::a_familys_nets_are_read_once_and_kept_in_it`.
 
 What an operation keeps is a field of it (an arrangement's joins are its `Complex`'s, the feet it
 inverted its tolerant pool's), and what is read once of a curve or a sheet — a spline's span index,
@@ -140,7 +141,11 @@ or slid curve's size — is kept in the thing (`util::kept`), read the first tim
 dropped with it (#1082).  A kept slot is no part of what the thing is: a clone starts empty, every
 slot equals every other, and none prints; a thing is built through its constructors (`BSpline::of`,
 `Net::of`, `Blend::of`, `Turned::of`, `Slid::of`, `Trochoid::of`, and the `with_*` that make a
-changed one), and one changed in place while it is built forgets what it kept (`forget`).  So two
+changed one), and one changed in place while it is built forgets what it kept (`forget`).  A
+`Brep` keeps its edges' uses and its boundary put on its nets (`fit::on_nets`: each face on an
+affine image or a family's own net put on that net, which a body rounded run by run asks of every
+run, and its family walls' areas measured each time cost a Benchy minutes), and forgets both when
+it is changed in place (an editor taken of it, its faces renamed, its tolerances measured).  So two
 Booleans, on two threads or one after the other in either order, are the same bits, sharing nothing.
 Only `util`, the numerical ground, holds a `static` or a thread-local: the context, the meter, the
 warm starts and the parallel map's marks of its own workers.

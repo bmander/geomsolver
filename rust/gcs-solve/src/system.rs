@@ -294,6 +294,10 @@ pub struct BlockOrder {
     pub level: Vec<usize>,
     pub over_rows: Vec<usize>,
     pub over_cols: Vec<usize>,
+    /// The over part in a block-triangular order of its own (`graph::over_blocks`): each block's
+    /// rows (of the full residual vector) and its free columns, ascending — as many rows as
+    /// columns, or more.
+    pub over_order: Vec<(Vec<usize>, Vec<usize>)>,
     pub under_rows: Vec<usize>,
     pub under_cols: Vec<usize>,
 }
@@ -1745,6 +1749,12 @@ impl System {
             order.blocks.push(SolveBlock { rows: full, cols, instances });
         }
         order.over_rows = dm.over_rows.iter().map(|&r| hard[r]).collect();
+        order.over_order = crate::graph::over_blocks(&adj, &dm).rows.iter().map(|rows| {
+            let mut cols: Vec<usize> =
+                rows.iter().filter(|&&r| dm.mate_row[r] >= 0).map(|&r| dm.mate_row[r] as usize).collect();
+            cols.sort_unstable();
+            (rows.iter().map(|&r| hard[r]).collect(), cols)
+        }).collect();
         order.under_rows = dm.under_rows.iter().map(|&r| hard[r]).collect();
         order.over_cols = dm.over_cols;
         order.under_cols = dm.under_cols;

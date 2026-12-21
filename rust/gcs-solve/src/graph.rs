@@ -260,6 +260,34 @@ pub fn under_blocks(adj: &[Vec<usize>], dm: &Dm) -> (Vec<usize>, Blt) {
     (free, blocks_of(adj, &dm.under_rows, &dm.mate_col))
 }
 
+/// **The over-determined part in a block-triangular order of its own**: each of the part's columns
+/// is matched to one of its rows, and those rows make a square system with the columns, in
+/// strongly connected blocks in a solve order (`blocks`), as the well part's do; each other row of
+/// the part (a redundant one, which reads only the part's columns) joins the block whose columns
+/// are the last it reads.  So the part is block lower-triangular, each diagonal block as many rows
+/// as columns or more: where each is of full column rank, the part is (a null vector's share of
+/// each block is nought in turn), and its rank is read a block at a time (`follow::Jacobian`), not
+/// of the whole part at once.  Each block's rows, ascending.
+pub fn over_blocks(adj: &[Vec<usize>], dm: &Dm) -> Blt {
+    let matched: Vec<usize> = dm.over_rows.iter().copied().filter(|&r| dm.mate_row[r] >= 0).collect();
+    let mut blt = blocks_of(adj, &matched, &dm.mate_col);
+    let mut block_of = vec![usize::MAX; dm.mate_col.len()];
+    for (k, rows) in blt.rows.iter().enumerate() {
+        for &r in rows {
+            block_of[dm.mate_row[r] as usize] = k;
+        }
+    }
+    for &r in dm.over_rows.iter().filter(|&&r| dm.mate_row[r] < 0) {
+        if let Some(k) = adj[r].iter().map(|&c| block_of[c]).filter(|&k| k != usize::MAX).max() {
+            blt.rows[k].push(r);
+        }
+    }
+    for rows in &mut blt.rows {
+        rows.sort_unstable();
+    }
+    blt
+}
+
 /// `rows`, each matched to a column (`mate_col`), sorted into the strongly connected blocks of
 /// the square system they make with the columns matched to them, in a solve order (`blocks`).  A
 /// column matched to no row of `rows` is read, never solved for.

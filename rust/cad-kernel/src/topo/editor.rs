@@ -43,7 +43,7 @@ impl Editor {
 
     /// Open an existing [`Brep`] for editing.
     pub fn from_brep(mut b: Brep) -> Editor {
-        b.invalidate_uses();
+        b.forget();
         let mut use_counts = vec![(0u32,0u32);b.edges.len()];
         for c in b.faces.iter().flat_map(|f| f.loops.iter().flatten()) {
             let u = &mut use_counts[c.edge.index()];
@@ -693,6 +693,6 @@ impl Editor {
     pub(crate) fn from_dump(vertices: Vec<(V,f64)>,edges: Vec<(EdgeCurve,[f64;2],[u32;2],f64)>,faces: Vec<Face>) -> Brep {
         let vertices = vertices.into_iter().map(|(p,tol)| Vertex {p,tol}).collect();
         let edges = edges.into_iter().map(|(curve,t,v,tol)| Edge {curve,t,v:v.map(VertexId),tol}).collect();
-        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history:Vec::new(),uses:std::sync::OnceLock::new()}
+        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history:Vec::new(),uses:std::sync::OnceLock::new(),nets:std::sync::OnceLock::new()}
     }
 }

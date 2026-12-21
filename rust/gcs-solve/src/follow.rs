@@ -975,9 +975,12 @@ impl Jacobian {
         let j = sys.conditioned_sparse(&z);
         let tol = crate::linalg::Tol::Abs(crate::system::RANK_TOL);
         // an over part (#850) is a first block of more rows than columns: of full rank where its
-        // columns are, and with no orientation of its own
+        // columns are, and with no orientation of its own — read a block at a time where each of
+        // its own blocks is (`BlockOrder::over_order`), and else as one dense block
         if let Some(b) = order.over_block(sys) {
-            if crate::linalg::rrqr_with(&j.dense(&b.rows, &b.cols), tol).0 < b.cols.len() {
+            let ranked = order.over_order.iter()
+                .all(|(rows, cols)| crate::linalg::rrqr_with(&j.dense(rows, cols), tol).0 == cols.len());
+            if !ranked && crate::linalg::rrqr_with(&j.dense(&b.rows, &b.cols), tol).0 < b.cols.len() {
                 return Jacobian { held: false, sign: 0 };
             }
         }

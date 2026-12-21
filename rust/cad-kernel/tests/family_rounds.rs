@@ -120,3 +120,27 @@ fn a_family_rounded_on_its_walls_is_its_nets_rounded() {
     assert!((given-vn).abs() <= 1e-9*vn,"the edges rounded as given: {given} against {vn}");
 }
 
+
+/// **A solid's nets are read once and kept in it** (`fit::on_nets`, `util::kept`'s way): asked
+/// again, the family on its nets is the one read the first time, the same solid; a clone, made to
+/// be changed, starts without it and reads its own, the same faces on the same nets; and a solid
+/// changed in place (its faces renamed) forgets what it kept.
+#[test]
+fn a_familys_nets_are_read_once_and_kept_in_it() {
+    use cad_kernel::fit::on_nets;
+    let mut b = family();
+    let first = on_nets(&b);
+    assert!(!std::ptr::eq(&*first,&b),"the family is put on its nets");
+    let kept: *const Brep = &*first;
+    assert!(std::ptr::eq(&*on_nets(&b),kept),"asked again, the nets read the first time");
+    let clone = b.clone();
+    let again = on_nets(&clone);
+    assert!(!std::ptr::eq(&*again,kept),"a clone reads its own");
+    let kinds = |x: &Brep| x.faces().iter().map(|f| format!("{:?}",std::mem::discriminant(&f.surface))).collect::<Vec<_>>();
+    assert_eq!(kinds(&again),kinds(&first));
+    assert_eq!(volume(&again).to_bits(),volume(&first).to_bits());
+    drop(first);
+    b.rename_faces(|_,o| o.face = format!("{}'",o.face));
+    let renamed = on_nets(&b);
+    assert!(renamed.faces().iter().all(|f| f.name.face.ends_with('\'')),"changed in place, it reads them again");
+}

@@ -107,3 +107,51 @@ fn a_familys_walls_are_rounded_by_their_edges_names() {
     assert!(got < gcs_core::brep::props::volume(b) - hull.mm.powi(3), "the rounds take something: {got}");
     assert!((got - want).abs() <= 1e-9 * want, "the part {got} against the hull rounded by the kernel {want}");
 }
+
+/// **A drawing's over part is read a block at a time** (`graph::over_blocks`): the boat's
+/// waterlines say each plane's frame more than once, so the drawing's order has an over part, and
+/// every station of a march along `v` reads its rank (`follow::Jacobian`).  Its columns in the
+/// blocks of its matched rows' own order, each redundant row in the block of the last columns it
+/// reads, it is block lower-triangular, covered once, each block as many rows as columns or more
+/// and of full column rank where the boat stands (the matched rows alone may not be: a Benchy's
+/// had a block of 63 short of rank, which the rows restating it filled), and none of half the
+/// part — so read
+/// without the dense factor of the whole part, which every station of a Benchy's march once paid
+/// (2050 rows by 1884: 0.7 s a station, a minute a march; its widest block 75 columns).
+#[test]
+fn a_drawings_over_part_is_read_a_block_at_a_time() {
+    let sk = solved(&elaborate(&parse(BOAT).0));
+    let mut sys = gcs_core::system::System::new(&sk);
+    let order = sys.block_order();
+    let (rows, cols) = (&order.over_rows, &order.over_cols);
+    assert!(cols.len() > 100 && rows.len() > cols.len(), "an over part of {} rows by {}", rows.len(), cols.len());
+    let z = sys.z0(&sk);
+    let j = sys.conditioned_sparse(&z);
+    let tol = gcs_core::linalg::Tol::Abs(gcs_core::system::RANK_TOL);
+    // each over row and column in exactly one block
+    let mut block_of = std::collections::BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for (k, (rs, cs)) in order.over_order.iter().enumerate() {
+        for &c in cs {
+            assert!(block_of.insert(c, k).is_none(), "column {c} in two blocks");
+        }
+        for &r in rs {
+            assert!(seen.insert(r), "row {r} in two blocks");
+        }
+        assert!(rs.len() >= cs.len(), "block {k}: {} rows by {}", rs.len(), cs.len());
+        assert!(2 * cs.len() < cols.len(), "block {k} of {} columns of {}: the part is not cut", cs.len(), cols.len());
+        assert_eq!(gcs_core::linalg::rrqr_with(&j.dense(rs, cs), tol).0, cs.len(), "block {k} short of rank");
+    }
+    assert_eq!(seen, rows.iter().copied().collect());
+    assert_eq!(block_of.keys().copied().collect::<Vec<_>>(), *cols);
+    // a block's rows read earlier blocks' columns and its own, never a later block's
+    for (k, (rs, _)) in order.over_order.iter().enumerate() {
+        for &r in rs {
+            for (c, _) in j.row(r) {
+                if let Some(&b) = block_of.get(&c) {
+                    assert!(b <= k, "block {k} reads block {b}'s column {c}");
+                }
+            }
+        }
+    }
+}

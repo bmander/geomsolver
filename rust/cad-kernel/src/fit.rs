@@ -561,8 +561,14 @@ pub(crate) fn stretch_poles(n: &super::nurbs::Net,at: Option<[[f64;2];2]>) -> us
 /// is.  So is a face family's wall whose net is its own (`fit::family_own`: over a line or a whole
 /// spline), which has no offset of its own read either — and a ball rolls on it as on a sheet
 /// (`fillet`).  A net only fitted to its face (a blend's, any other family wall's, or an image of
-/// either) is no exact chart and is left as it is.
-pub(crate) fn on_nets(b: &Brep) -> Cow<'_,Brep> {
+/// either) is no exact chart and is left as it is.  Read once of `b` and kept in it.
+pub fn on_nets(b: &Brep) -> Cow<'_,Brep> {
+    // (read once of the boundary and kept in it: a body rounded run by run asks it of each)
+    Cow::Borrowed(b.on_nets_kept(|| match put_on_nets(b) { Cow::Owned(o) => Some(o),Cow::Borrowed(_) => None }).unwrap_or(b))
+}
+
+/// `on_nets`, read.
+fn put_on_nets(b: &Brep) -> Cow<'_,Brep> {
     let charted = |s: &Surface| match s {
         Surface::Affine(_) => true,
         Surface::Defined(_,d) => d.of::<crate::family::Sheet>().is_some(),

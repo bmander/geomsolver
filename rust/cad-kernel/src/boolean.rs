@@ -599,7 +599,9 @@ fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol
     // a face family's wall beside a sheet is put on its own exact net (`fit::beside_sheets`): a
     // round rolled on the wall has its side there, and the two are one surface only so charted
     let (charted,operand) = super::fit::beside_sheets(solid,operand);
-    let (solid,known) = match &charted { std::borrow::Cow::Owned(s) => (s,None),_ => (solid,known) };
+    // (what is known of the faces is the solid's as it came: none of one put on its nets, which
+    // `on_nets` may hand back borrowed, kept in the solid)
+    let (solid,known) = if std::ptr::eq(&*charted,solid) { (solid,known) } else { (&*charted,None) };
     let operand = &*operand;
     with_projection_retry(solid,operand,|| checked_combination(solid,known,operand,op,tol))
 }
