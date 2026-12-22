@@ -114,3 +114,32 @@ fn counts_are_the_contexts() {
     one.clone().run(|| cad_kernel::props::area(&b,&b.faces()[0]));
     assert!(one.counts().reads() > before,"a clone counts apart from its original");
 }
+
+/// **A Boolean refused is written to be made again**, with the meetings its operands give, where the
+/// context says a failed build is written, and read back is refused in the same words; one that is
+/// made writes nothing, nor does one under a context that names nowhere.
+#[test]
+fn a_refused_boolean_is_written_to_be_made_again() {
+    use cad_kernel::boolean::Op;
+    use cad_kernel::build::{block,face,Profile,ProfileEdge};
+    use cad_kernel::swept::dump::{load_boolean,refusals};
+    let dir = std::env::temp_dir().join(format!("cad-kernel-refused-{}",std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let b = block([0.;3],[2.,2.,2.]).unwrap();
+    // a face alone, which bounds nothing: no solid is left of a block cut by it
+    let corners = [[1.,-1.,1.],[3.,-1.,1.],[3.,3.,1.],[1.,3.,1.]];
+    let open = face(&Profile {origin:corners[0],normal:[0.,0.,1.],names:Vec::new(),
+        loops:vec![(0..4).map(|i| ProfileEdge::Line {a:corners[i],b:corners[(i+1)%4]}).collect()]}).unwrap();
+    let cut = |c: cad_kernel::Context,x: &cad_kernel::Brep| refusals(c).run(|| cad_kernel::boolean::combined(&b,x,Op::Cut,0.));
+    let to = || cad_kernel::Context::new().dumping_to(&dir);
+    assert!(cut(to(),&block([1.;3],[3.;3]).unwrap()).is_ok());
+    assert!(cut(cad_kernel::Context::new(),&open).is_err());
+    assert!(!dir.exists(),"something written with nothing refused, or nowhere named");
+    let why = cut(to(),&open).unwrap_err().to_string();
+    let r = load_boolean(&dir.join("boolean-000")).unwrap();
+    assert_eq!(r.operands[0].faces().len(),6);
+    assert_eq!(r.operands[1].faces().len(),1);
+    assert!(why.contains(&r.why) || r.why.contains(&why),"written {:?}, refused {why:?}",r.why);
+    assert_eq!(r.replay().unwrap_err().to_string(),r.why);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -177,7 +177,17 @@ pub struct Context {
     certify: Option<bool>,
     unaligned: bool,
     dump: Option<Arc<Path>>,
+    refused: Option<Watch>,
     counts: Arc<Counts>,
+}
+
+/// What a refused operation is handed to (`Context::watching`): the layers below the one that writes
+/// it hand it over as itself, for that one to know by its type.
+#[derive(Clone)]
+struct Watch(Arc<dyn Fn(&dyn std::any::Any)+Send+Sync+std::panic::RefUnwindSafe+std::panic::UnwindSafe>);
+
+impl std::fmt::Debug for Watch {
+    fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("Watch") }
 }
 
 impl Context {
@@ -220,6 +230,12 @@ impl Context {
     pub fn dumping_to(mut self,dir: impl Into<PathBuf>) -> Context { self.dump = Some(Arc::from(dir.into())); self }
     /// Where a failed build's arrangement is written, if anywhere.
     pub fn dump(&self) -> Option<&Path> { self.dump.as_deref() }
+    /// `self`, each operation refused under it handed to `watch`, on the thread that ran it
+    /// (`swept::dump::refusals` writes a Boolean's operands).
+    pub(crate) fn watching(mut self,watch: impl Fn(&dyn std::any::Any)+Send+Sync+std::panic::RefUnwindSafe+std::panic::UnwindSafe+'static) -> Context {
+        self.refused = Some(Watch(Arc::new(watch)));
+        self
+    }
     /// The work counted under it.
     pub fn counts(&self) -> &Counts { &self.counts }
     /// **`f` under `self`**, on this thread and every worker `util::par` starts inside it, the
@@ -273,3 +289,9 @@ pub(crate) fn align_sweep_rows() -> bool { with(|c| !c.unaligned) }
 
 /// `n` more of `c` counted under this thread's context.
 pub(crate) fn count(c: Count,n: u64) { with(|x| x.counts.add(c,n)) }
+
+/// An operation refused, `what` it was made only where this thread's context watches for one
+/// (`Context::watching`).
+pub(crate) fn refused<T: 'static>(what: impl FnOnce() -> T) {
+    if let Some(Watch(watch)) = with(|x| x.refused.clone()) { watch(&what()) }
+}

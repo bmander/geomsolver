@@ -13,7 +13,11 @@ const AGREES: f64 = 2e-5;
 fn stage(name: &str) -> f64 {
     let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/benchy/benchy.sv")).unwrap();
     let (e, sk) = read_solved(&doc);
-    let s = sk.exact_solid(solid_named(&e, name)).unwrap_or_else(|e| panic!("`{name}` is refused: {e}"));
+    // under `SOLVENT_SWEEP_DUMP=<dir>`, each Boolean refused on the way written there, to be made
+    // again alone (`cad-kernel`'s example `boolean_replay`)
+    let context = gcs_core::brep::Context::from_vars(|k| std::env::var_os(k));
+    let s = gcs_core::brep::swept::dump::refusals(context).run(|| sk.exact_solid(solid_named(&e, name)))
+        .unwrap_or_else(|e| panic!("`{name}` is refused: {e}"));
     s.brep.check(1e-6).unwrap_or_else(|e| panic!("`{name}` does not hold: {e}"));
     gcs_core::brep::props::volume(&s.brep) / s.mm.powi(3)
 }

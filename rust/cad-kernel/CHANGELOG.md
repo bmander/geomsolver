@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A refused Boolean's operands, the meetings they give among them, are
+  written where `Context::dumping_to` says a failed build is, and made
+  again alone by the example `boolean_replay`.
 - A face family's wall over a B-spline is read on the poles its span
   holds, to the same bits, and the grid a foot is sought from is kept in
   the wall: a wall of 172 poles made a spline of them all at each point.

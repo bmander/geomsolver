@@ -603,7 +603,25 @@ fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol
     // `on_nets` may hand back borrowed, kept in the solid)
     let (solid,known) = if std::ptr::eq(&*charted,solid) { (solid,known) } else { (&*charted,None) };
     let operand = &*operand;
-    with_projection_retry(solid,operand,|| checked_combination(solid,known,operand,op,tol))
+    let made = with_projection_retry(solid,operand,|| checked_combination(solid,known,operand,op,tol));
+    if let Err(why) = &made {
+        if why.kind != crate::Kind::Stopped {
+            crate::util::context::refused(|| Refused {operands:[solid.clone(),operand.clone()],op,tol:tol.length(),why:why.to_string()});
+        }
+    }
+    made
+}
+
+/// **A Boolean refused, as it was asked** (`Context::watching`): its operands, the meetings each
+/// gives with it, the operation, its tolerance and why.
+#[derive(Clone,Debug)]
+pub struct Refused { pub operands: [Brep;2],pub op: Op,pub tol: f64,pub why: String }
+
+impl Refused {
+    /// The Boolean made again of the same operands to the same tolerance.
+    pub fn replay(&self) -> Result<Brep,KernelError> {
+        Ok(crate::util::warm::fresh(|| combined_at(&self.operands[0],None,&self.operands[1],self.op,Tol::new(self.tol)))?.0)
+    }
 }
 
 // A locally certified step says nothing about a complete arrangement.

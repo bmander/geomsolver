@@ -15,7 +15,7 @@
 //! by its two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
 //! surfaces with another's parameters) is refused by name.
 use crate::KernelError;
-use crate::{topo::Given,boolean::arrangement_reached};
+use crate::{topo::Given,boolean::{arrangement_reached,Op,Refused}};
 use crate::complex::Complex;
 use crate::geom::{Carry,Curve,Frame,Surface,V};
 use crate::blend::Blend;
@@ -428,6 +428,56 @@ pub fn dump(dir: &std::path::Path,domain: &Brep,reach: Option<&Brep>,candidates:
     for (k,c) in candidates.iter().enumerate() { std::fs::write(dir.join(format!("candidate-{k}.json")),written(out,c)?).map_err(io)? }
     let meta = object([("tol",tol.into()),("candidates",candidates.len().into()),("given",givens(out,given)?),("why",why.into())]);
     std::fs::write(dir.join("arrangement.json"),meta.dump(Some(2))).map_err(io)
+}
+
+/// **`context`, each Boolean refused under it written where it says a failed build is**
+/// (`Context::dump`; as it came where it says none): one directory each, `boolean-<k>` in the order
+/// they were refused, for `load_boolean`. A lowering tries more ways than one, so a build that ends
+/// well may refuse some; the last is the build's own refusal.
+pub fn refusals(context: crate::util::context::Context) -> crate::util::context::Context {
+    let Some(dir) = context.dump().map(std::path::Path::to_path_buf) else { return context };
+    context.watching(move |what| {
+        let Some(r) = what.downcast_ref::<Refused>() else { return };
+        // (the first name not taken: two threads refusing at once take two)
+        let mut k = 0;
+        let made = std::fs::create_dir_all(&dir).and_then(|()| loop {
+            let at = dir.join(format!("boolean-{k:03}"));
+            match std::fs::create_dir(&at) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => k += 1,
+                made => break made.map(|()| at),
+            }
+        });
+        let wrote = made.map_err(|e| KernelError::failed(e.to_string())).and_then(|at| dump_boolean(&at,r));
+        if let Err(e) = wrote { eprintln!("a refused Boolean's operands not written: {e}") }
+    })
+}
+
+/// **A refused Boolean written into `dir`**: `a.json` and `b.json` its operands, and `boolean.json`
+/// the operation, the tolerance, the meetings each operand gives, exactly, and why.
+fn dump_boolean(dir: &std::path::Path,r: &Refused) -> Result<(),KernelError> {
+    let io = |e: std::io::Error| KernelError::failed(format!("sweep dump: {e}"));
+    let out = &mut Written::default();
+    for (b,name) in r.operands.iter().zip(["a","b"]) { std::fs::write(dir.join(format!("{name}.json")),written(out,b)?).map_err(io)? }
+    let op = match r.op { Op::Union => "union",Op::Cut => "cut",Op::Common => "common" };
+    let given = r.operands.iter().map(|b| givens(out,b.given())).collect::<Result<Vec<_>,_>>()?;
+    let meta = object([("op",op.into()),("tol",r.tol.into()),("given",Json::Arr(given)),("why",r.why.as_str().into())]);
+    std::fs::write(dir.join("boolean.json"),meta.dump(Some(2))).map_err(io)
+}
+
+/// The Boolean `refusals` wrote into `dir`: `Refused::replay` makes it again.
+pub fn load_boolean(dir: &std::path::Path) -> Result<Refused,KernelError> {
+    let text = |name: &str| std::fs::read_to_string(dir.join(name)).map_err(|e| KernelError::failed(format!("sweep dump: {}: {e}",dir.join(name).display())));
+    let r = &mut Read::default();
+    let [a,b] = [read_in(r,&text("a.json")?)?,read_in(r,&text("b.json")?)?];
+    let meta = parse(&text("boolean.json")?)?;
+    let op = match field(&meta,"op")?.as_str() {
+        "union" => Op::Union,"cut" => Op::Cut,"common" => Op::Common,
+        _ => return Err(KernelError::failed("sweep dump: a Boolean of no operation it knows")),
+    };
+    let given = field(&meta,"given")?.arr().iter().map(|g| rgivens(r,g)).collect::<Result<Vec<_>,_>>()?;
+    let mut given = given.into_iter();
+    let operands = [a,b].map(|b| { let mut e = b.edit(); e.set_given(given.next().unwrap_or_default()); e.finish() });
+    Ok(Refused {operands,op,tol:field(&meta,"tol")?.as_f64(),why:field(&meta,"why")?.as_str().to_string()})
 }
 
 /// The arrangement `dump` wrote into `dir`.
