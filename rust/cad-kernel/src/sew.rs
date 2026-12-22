@@ -126,7 +126,7 @@ fn poles(b: &mut Editor,tol: Tol) {
 }
 
 /// The point halfway along edge `e`'s stretch: where an error says it is.
-fn middle(b: &Brep,e: usize) -> V { let e = &b.edges()[e]; e.point(0.5*(e.t[0]+e.t[1]),b.vertices()) }
+pub(crate) fn middle(b: &Brep,e: usize) -> V { let e = &b.edges()[e]; e.point(0.5*(e.t[0]+e.t[1]),b.vertices()) }
 
 /// **`merge_vertices` row by row** (`sewn_open`): a vertex where `across` holds of its parameters
 /// on a face — on a row a sheet is sewn along — merged only with vertices on the same row, and one

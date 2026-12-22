@@ -81,7 +81,13 @@ fn a_boxs_side_drafted() {
 fn a_boxs_four_sides_drafted_in_and_out() {
     let b = block([0.; 3], [20., 12., 10.]);
     drafts_to(&b, &sides(&b), &up(0., 5.), 2130.2419650444463, 1034.384515466381, 6);
-    drafts_to(&b, &sides(&b), &up(0., -5.), 2690.16941161036, 1216.6282895855456, 6);
+    let out = drafts_to(&b, &sides(&b), &up(0., -5.), 2690.16941161036, 1216.6282895855456, 6);
+    assert_eq!((out.vertices().len(), out.edges().len()), (8, 12));
+    // one side alone out: the edges it runs on to are each one edge still
+    let t = 10f64.to_radians().tan();
+    let out = drafted(&b, &through(&b, &[[20., 6., 5.]]), &up(0., -10.), tolerance(b.size())).unwrap();
+    close("one side out", volume(&out), 2400. + 600. * t);
+    assert_eq!((out.vertices().len(), out.edges().len()), (8, 12));
 }
 
 /// A box's sides drafted about its middle: below the neutral plane each leans out, above it in.

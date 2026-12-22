@@ -75,7 +75,6 @@ enum By { Face(usize),Edge(EdgeId),Corner(VertexId) }
 pub fn grown(b: &Brep,d: f64,join: Join) -> Result<Brep,KernelError> {
     positive(d,"a growth")?;
     let b: &Brep = &on_spheres(b);
-    let d = at_a_round(b,d,Side::Out);
     let all = vec![true;b.faces().len()];
     // **the tubes about curved creases united first**: a curved crease's tube holds the
     // whole of its edge's neighbourhood, so a sweep's end that stops all but at the edge — a bore's
@@ -130,35 +129,11 @@ fn in_a_tube(b: &Brep,fi: usize,tubed: &BTreeSet<EdgeId>,reach: f64) -> bool {
     own().filter(|&e| read(e)).any(|e| samples.iter().all(|&q| nearest_on(&b[e].curve,b[e].t,b[b[e].v[0]].p,q).1 <= reach))
 }
 
-/// **An offset all but as deep as a round is as deep as it**: the distance `d`, or, where a round
-/// that turns to `side` — a cylinder's, a sphere's or a torus's face running on smoothly into a
-/// face beside it — has a radius within `CLOSED` tolerances of `d`, that radius. The faces beside
-/// the round, moved `d`, would stop that far short of its axis or past it, a step narrower than the
-/// Booleans tell apart, where the round's own piece stops at the axis.
-fn at_a_round(b: &Brep,d: f64,side: Side) -> f64 {
-    let near = |r: f64| (r-d).abs() <= CLOSED*tolerance(b.size());
-    let radius = |fi: usize| match b.faces()[fi].surface {
-        Surface::Cylinder(_,r) | Surface::Sphere(_,r) | Surface::Torus(_,_,r)
-            if near(r) && b.faces()[fi].reversed == (side == Side::Out) => Some(r),
-        _ => None,
-    };
-    let round = |e: usize,u: &Vec<(usize,bool)>| {
-        let [(f,_),(g,_)] = u[..] else { return None };
-        let r = radius(f).or_else(|| radius(g))?;
-        let ed = &b.edges()[e];
-        let p = ed.point(0.5*(ed.t[0]+ed.t[1]),b.vertices());
-        let [m,n] = [b.faces()[f].outward(p)?,b.faces()[g].outward(p)?];
-        (f != g && norm(sub(m,n)) <= 1e-9).then_some(r)
-    };
-    uses(b).iter().enumerate().filter_map(|(e,u)| round(e,u)).min_by(|x,y| (x-d).abs().total_cmp(&(y-d).abs())).unwrap_or(d)
-}
-
 /// The solid `b` shrunk by `d` (> 0): every point of it at least `d` inside it (`Join::Round`),
 /// or with its faces moved in by `d` and extended until they meet (`Join::Sharp`).
 pub fn shrunk(b: &Brep,d: f64,join: Join) -> Result<Brep,KernelError> {
     positive(d,"a shrinking")?;
     let b: &Brep = &on_spheres(b);
-    let d = at_a_round(b,d,Side::In);
     let all = vec![true;b.faces().len()];
     let out = folded(b.clone(),pieces(b,&all,Side::In,d,join)?,Op::Cut)?;
     if out.faces().is_empty() { return Err(KernelError::failed(format!("the solid shrunk by {d} is nothing: no point of it is that far inside"))) }
@@ -608,10 +583,33 @@ fn pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<Vec<Pi
     Ok(owned_pieces(b,faces,side,d,join)?.into_iter().map(|(_,p)| p).collect())
 }
 
+/// **An offset all but as deep as a round is as deep as it**: the distance `d`, or, where a round
+/// that turns to `side` — a cylinder's, a sphere's or a torus's face that `faces` marks, running on
+/// smoothly into a face beside it — has a radius within `CLOSED` tolerances of `d`, that radius. The
+/// faces beside the round, moved `d`, would stop that far short of its axis or past it, a step
+/// narrower than the Booleans tell apart, where the round's own piece stops at the axis.
+fn at_a_round(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],side: Side,d: f64) -> f64 {
+    let near = CLOSED*tolerance(b.size());
+    let radius: Vec<Option<f64>> = b.faces().iter().zip(faces).map(|(f,&moved)| match f.surface {
+        Surface::Cylinder(_,r) | Surface::Sphere(_,r) | Surface::Torus(_,_,r)
+            if moved && (r-d).abs() <= near && f.reversed == (side == Side::Out) => Some(r),
+        _ => None,
+    }).collect();
+    let round = |(e,u): (usize,&Vec<(usize,bool)>)| {
+        let [(f,_),(g,_)] = u[..] else { return None };
+        let r = radius[f].or(radius[g])?;
+        let p = super::sew::middle(b,e);
+        let [m,n] = [b.faces()[f].outward(p)?,b.faces()[g].outward(p)?];
+        (f != g && norm(sub(m,n)) <= 1e-9).then_some(r)
+    };
+    uses.iter().enumerate().filter_map(round).min_by(|x,y| (x-d).abs().total_cmp(&(y-d).abs())).unwrap_or(d)
+}
+
 /// `pieces`, each with what it is made from.
 fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<Vec<(By,Piece)>,KernelError> {
-    let s = match side { Side::Out => [0.,d],Side::In => [-d,0.] };
     let uses = uses(b);
+    let d = at_a_round(b,&uses,faces,side,d);
+    let s = match side { Side::Out => [0.,d],Side::In => [-d,0.] };
     let mut out = Vec::new();
     for fi in (0..b.faces().len()).filter(|&f| faces[f]) {
         // inside, a wall's moved face runs on across a face left open until it meets it
@@ -1249,7 +1247,7 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Kern
         Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..) => match iso_box(b,f) {
             Some(bx) => revolved_sweep(b,f,bx,s,reach),
             None => match past_centre(f,s,CLOSED*tolerance(b.size())) {
-                Some((c,h)) if reach.cut_at_axis && !reach.opening => coned_sweep(b,fi,c,h).map(Some),
+                Some(outer) if reach.cut_at_axis && !reach.opening => coned_sweep(b,fi,outer).map(Some),
                 _ => carried("its boundary is not its own parameter lines"),
             },
         },
@@ -1655,38 +1653,37 @@ fn carried_sweep(b: &Brep,fi: usize,s: [f64;2]) -> Result<Brep,KernelError> {
 }
 
 /// Where a sphere's face swept over `s` along its normal passes the sphere's centre, or comes within
-/// `closed` of it: the centre, and the end of `s` on the face's own side of it.
-fn past_centre(f: &Face,s: [f64;2],closed: f64) -> Option<(V,f64)> {
-    let Surface::Sphere(fr,r) = f.surface else { return None };
-    let at = |h: f64| if f.reversed { r-h } else { r+h };
-    let [h,end] = if f.reversed { s } else { [s[1],s[0]] };
-    (at(end) <= closed && at(h) > closed).then_some((fr.o,h))
+/// `closed` of it: the radius of the sweep's other end, on the face's own side of it.
+fn past_centre(f: &Face,s: [f64;2],closed: f64) -> Option<f64> {
+    let Surface::Sphere(_,r) = f.surface else { return None };
+    let [a,z] = s.map(|h| if f.reversed { r-h } else { r+h });
+    (a.min(z) <= closed && a.max(z) > closed).then_some(a.max(z))
 }
 
 /// **A sphere's face swept to its centre** (`sweep`, a distance set's piece past it): the face moved
-/// to `h` along its normal, scaled about the centre `c`, and from each of its edges the wall every
-/// radius of it lies in, down to `c`. Where the edge is an arc of a great circle — a rounded corner's
+/// along its normal to the radius `outer`, scaled about the centre, and from each of its edges the
+/// wall every radius of it lies in, down to the centre. Where the edge is an arc of a great circle — a rounded corner's
 /// every one, each round ending square to its spine through the ball's centre — the wall is a plane's
 /// sector; round any other circle it would be a cone standing on its apex, which is refused.
-fn coned_sweep(b: &Brep,fi: usize,c: V,h: f64) -> Result<Brep,KernelError> {
+fn coned_sweep(b: &Brep,fi: usize,outer: f64) -> Result<Brep,KernelError> {
     let f = &b.faces()[fi];
     let Surface::Sphere(fr,r) = f.surface else { unreachable!("a sphere's face is swept to its centre") };
-    let moved = if f.reversed { r-h } else { r+h };
+    let c = fr.o;
     let mut sheet = sheet_of(b,&[fi])?;
-    if moved != r {
-        let mut ed = sheet.mapped(&Affine::stretch(&fr,[moved/r;3])?).edit();
-        ed.set_face_surface(FaceId(0),Surface::Sphere(fr,moved));
+    if outer != r {
+        let mut ed = sheet.mapped(&Affine::stretch(&fr,[outer/r;3])?).edit();
+        ed.set_face_surface(FaceId(0),Surface::Sphere(fr,outer));
         sheet = ed.finish();
     }
     let face = &sheet.faces()[0];
     let seams = face.seams();
-    let tol = tolerance(b.size()+moved);
+    let tol = tolerance(b.size()+outer);
     let mut solid = sheet.clone().edit();
     // a hollow face's normal looks at the centre, into the sweep
     if f.reversed { solid.flip_face(FaceId(0)); }
     let mut centre = None;
     let mut spokes: BTreeMap<VertexId,EdgeId> = BTreeMap::new();
-    for l in &face.loops { for used in l {
+    for used in face.loops.iter().flatten() {
         let e = &sheet[used.edge];
         let EdgeCurve::Curve(a) = &e.curve else { continue };
         if seams.contains(&used.edge) { continue }
@@ -1705,17 +1702,14 @@ fn coned_sweep(b: &Brep,fi: usize,c: V,h: f64) -> Result<Brep,KernelError> {
         let mut walls = vec![Coedge {edge:used.edge,reversed,pcurve:Pcurve::Inverse {a:uv(sheet[e.v[0]].p),b:uv(sheet[e.v[1]].p)}}];
         if from != to {
             let o = *centre.get_or_insert_with(|| solid.vertex(c));
-            let mut spoke = |solid: &mut crate::topo::Editor,v: VertexId| *spokes.entry(v).or_insert_with(|| {
-                let p = sheet[v].p;
-                solid.edge(EdgeCurve::Curve(Curve::Line {p,d:unit(sub(c,p))}),[0.,distance(p,c)],[v,o])
-            });
             for (v,back) in [(to,false),(from,true)] {
-                let edge = spoke(&mut solid,v);
-                walls.push(Coedge {edge,reversed:back,pcurve:Pcurve::Line {a:uv(sheet[v].p),b:[0.;2]}});
+                let p = sheet[v].p;
+                let edge = *spokes.entry(v).or_insert_with(|| solid.edge(EdgeCurve::Curve(Curve::Line {p,d:unit(sub(c,p))}),[0.,distance(p,c)],[v,o]));
+                walls.push(Coedge {edge,reversed:back,pcurve:Pcurve::Line {a:uv(p),b:[0.;2]}});
             }
         }
         solid.face(Face {surface:Surface::Plane(plane),reversed:false,loops:vec![walls],name:FaceOrigin::empty()});
-    } }
+    }
     let uses = solid.uses();
     if spokes.values().any(|&e| uses[e.index()].len() != 2) { return Err(KernelError::failed("its walls do not close at the centre of its sphere")) }
     let src = FaceId::new(fi);
@@ -1785,7 +1779,9 @@ fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],KernelError> {
         let least = (r+lo[1]*sa).min(r+hi[1]*sa);
         if !(least > tolerance(b.size())) { return Err(KernelError::failed("its face reaches its cone's apex, where it has no normal")) }
     }
-    let [Some(e0),Some(e1),Some(e2)] = [s[0],0.5*(s[0]+s[1]),s[1]].map(|h| base.normal_moved(h)) else {
+    // (a cylinder or a sphere is alike all over: it folds at its centre and nowhere short of it)
+    let closed = |m: &Surface| matches!(*m,Surface::Cylinder(_,r) | Surface::Sphere(_,r) if r <= CLOSED*tolerance(b.size()));
+    let [Some(e0),Some(e1),Some(e2)] = [s[0],0.5*(s[0]+s[1]),s[1]].map(|h| base.normal_moved(h).filter(|m| !closed(m))) else {
         return Err(KernelError::failed(format!("swept past the centre of its {}: no point stands that far off it",base.kind())))
     };
     let constant = matches!(base,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Sphere(..));
@@ -1813,8 +1809,6 @@ fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],KernelError> {
         let [g0,g1,g2] = [&e0,&e1,&e2].map(|p| { let (_,pu,pv) = p.d1([u,v]); dot(cross(pu,pv),n)/area });
         let (a2,a1) = (2.*(g0-2.*g1+g2),-3.*g0+4.*g1-g2);
         let least = if a2 > 0. && (0. ..1.).contains(&(-a1/(2.*a2))) { g0-a1*a1/(4.*a2) } else { g0.min(g2) };
-        // (alike all over a plane, a cylinder and a sphere, which fold at their centres and nowhere
-        // short of them)
         if !(least > if constant { 0. } else { 1e-6 }) {
             return Err(KernelError::failed(format!("its sweep over {s:?} folds where the {} curves tighter than that, at {q:?} (its area stretched by {least:.3e} there)",base.kind())))
         }

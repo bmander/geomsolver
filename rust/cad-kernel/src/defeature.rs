@@ -34,7 +34,7 @@ use super::geom::{Curve,Frame,Surface,Uv,V};
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
 use super::KernelError;
 use crate::util::fmath::Det;
-use crate::util::space::{add,cross,dot,norm,scale,sub,unit};
+use crate::util::space::{add,cross,dot,scale,segment_distance,sub,unit};
 use std::f64::consts::{FRAC_PI_2,TAU};
 
 /// **`solid` with `faces` deleted** (the module's account), to `tol`.
@@ -96,11 +96,11 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
         (0,g) => (0,host_of.get(&g).copied().unwrap_or(g)),
         (k,_) => (0,classes[k-1][0]),
     };
-    Ok(straightened(selected(&complex,&keep,&origin,tol,"faces deleted")?,tol))
+    selected(&complex,&keep,&origin,tol,"faces deleted")
 }
 
-/// **Edges run on are one edge**: a straight edge that ended at a deleted face and runs on past it
-/// is, in the selection, its old piece and a piece where its two faces run on meet, the same line
+/// **Edges run on are one edge**: a straight edge that ended at a deleted face, or at one drafted
+/// out, and runs on past it is, in the selection, its old piece and a piece where its two faces run on meet, the same line
 /// read twice and parted at a vertex no other edge reaches. The two are put on one line, end to end
 /// in its parameter, and joined (`boolean::rejoined`).
 fn straightened(b: Brep,tol: f64) -> Brep {
@@ -116,11 +116,8 @@ fn straightened(b: Brep,tol: f64) -> Brep {
         if x == y || !line(x) || !line(y) { return None }
         let far = |e: usize| { let w = b.edges()[e].v; b[if w[0].index() == v { w[1] } else { w[0] }].p };
         let (p,m,q) = (far(x),b.vertices()[v].p,far(y));
-        let d = unit(sub(q,p));
-        let along = dot(sub(m,p),d);
-        (norm(sub(sub(m,p),scale(d,along))) <= tol && along > 0. && dot(sub(q,m),d) > 0.).then_some((p,d,[x,y]))
+        (segment_distance(m,p,q) <= tol).then(|| (p,unit(sub(q,p)),[x,y]))
     };
-    let mut turned = vec![false;b.edges().len()];
     let mut laid: Vec<Option<(V,V)>> = vec![None;b.edges().len()];
     for v in 0..b.vertices().len() {
         let Some((p,d,pair)) = through(v) else { continue };
@@ -129,6 +126,7 @@ fn straightened(b: Brep,tol: f64) -> Brep {
         for e in pair { laid[e] = Some(on); }
     }
     if laid.iter().all(Option::is_none) { return b }
+    let mut turned = vec![false;b.edges().len()];
     let mut out = b.clone().edit();
     for (e,on) in laid.iter().enumerate() {
         let Some((p,d)) = *on else { continue };
@@ -142,11 +140,7 @@ fn straightened(b: Brep,tol: f64) -> Brep {
     }
     out.map_coedges(|_,_,_,c| if turned[c.edge.index()] {
         c.reversed = !c.reversed;
-        c.pcurve = match c.pcurve {
-            Pcurve::Line {a,b} => Pcurve::Line {a:b,b:a},
-            Pcurve::Inverse {a,b} => Pcurve::Inverse {a:b,b:a},
-            Pcurve::Curve(_) => unreachable!("an edge read by its own curve is not laid"),
-        };
+        c.pcurve = c.pcurve.turned().expect("an edge read by its own curve is not laid");
     });
     super::boolean::rejoined(out.finish())
 }
@@ -196,11 +190,11 @@ pub(crate) fn first(complex: &Complex,f: usize) -> (usize,usize) { (complex.orig
 
 /// **The cells `keep` keeps of `complex`, whole and checked**, each piece read as one of the face
 /// `origin` says (`boolean::selection_by`), so the edges between two pieces of one origin are
-/// healed out (`laid_between`); refused, saying `what` was done, where it does not check.
+/// healed out (`laid_between`), and a straight edge run on is one (`straightened`); refused, saying `what` was done, where it does not check.
 pub(crate) fn selected(complex: &Complex,keep: &[bool],origin: &dyn Fn(usize) -> (usize,usize),tol: f64,what: &str)
     -> Result<Brep,KernelError> {
     let laid = laid_between(complex,origin);
-    let out = selection_by(complex,&|c| keep[c],origin,&|e| laid[e])?;
+    let out = straightened(selection_by(complex,&|c| keep[c],origin,&|e| laid[e])?,tol);
     out.check(tol).map_err(|e| e.saying(|m| format!("{what}: {m}")))?;
     Ok(out)
 }

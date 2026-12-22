@@ -131,8 +131,7 @@ fn a_face_nothing_closes_over_is_refused() {
 #[test]
 fn a_corners_cut_deleted_leaves_whole_edges() {
     use cad_kernel::build::hull;
-    let b = hull(&[[6., 0., 0.], [0., 4., 0.], [0., 0., 2.], [20., 0., 0.], [0., 14., 0.], [0., 0., 10.],
-        [20., 14., 0.], [20., 0., 10.], [0., 14., 10.], [20., 14., 10.]]).unwrap();
+    let b = hull(&crate::rounds_together::CUT).unwrap();
     let out = deletes_to(&b, &through(&b, &[[2., 4. / 3., 2. / 3.]]), 2800., 1240., 6);
     assert_eq!((out.vertices().len(), out.edges().len()), (8, 12));
 }

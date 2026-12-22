@@ -15,6 +15,7 @@ use cad_kernel::topo::Brep;
 use std::f64::consts::{FRAC_1_SQRT_2,PI};
 use std::sync::Arc;
 use crate::brep::{block,mesh_volume,open_sides,poly,total_area};
+use crate::rounds_together::rounded_box;
 use cad_kernel::util::space::{cross,sub};
 
 fn close(what: &str,a: f64,b: f64) { assert!((a-b).abs() <= 1e-9*b.abs().max(1.),"{what}: {a} against {b} ({:e})",(a-b)/b); }
@@ -237,16 +238,12 @@ fn a_rounded_blocks_corners_are_swept_past_their_centres() {
     use cad_kernel::geom::tolerance;
     use cad_kernel::rounds::rounded;
     let (size,r) = ([10.,8.,6.],1.5);
-    let want = |d: f64| {
-        let [a,b,c] = size.map(|x: f64| x-2.*d.max(r));
-        let s = (r-d).max(0.);
-        (a*b*c+2.*(a*b+b*c+c*a)*s+PI*(a+b+c)*s*s+4.*PI*s*s*s/3.,2.*(a*b+b*c+c*a)+2.*PI*(a+b+c)*s+4.*PI*s*s)
-    };
+    let want = |d: f64| rounded_box(size[0]-2.*d,size[1]-2.*d,size[2]-2.*d,(r-d).max(0.));
     let solid = block([0.;3],size);
     let edges: Vec<usize> = (0..solid.edges().len()).collect();
     let round = rounded(&solid,&edges,r,tolerance(solid.size())).unwrap();
     let outer = block([-9.;3],[19.;3]);
-    let hollow = combined(&outer,&round,Op::Cut,0.).unwrap();
+    let around = combined(&outer,&round,Op::Cut,0.).unwrap();
     for d in [1.,1.499,1.5-1e-5,1.5-1e-6,1.5-1e-7,1.5-1e-8,1.5,1.5+1e-8,1.5+1e-7,1.5+1e-6,1.6,2.,2.9] {
         let (v,a) = want(d);
         let s = shrunk(&round,d,Join::Round).unwrap_or_else(|e| panic!("shrunk by {d}: {e}"));
@@ -256,11 +253,21 @@ fn a_rounded_blocks_corners_are_swept_past_their_centres() {
         assert!((volume(&s)-v).abs() <= bar*v,"the block shrunk by {d}: {} against {v}",volume(&s));
         assert!((total_area(&s)-a).abs() <= 1e-6*a,"shrunk by {d}: area {} against {a}",total_area(&s));
         if d >= r { assert_eq!(s.faces().len(),6,"shrunk by {d}"); }
-        let g = grown(&hollow,d,Join::Round).unwrap_or_else(|e| panic!("the hollow grown by {d}: {e}"));
+        let g = grown(&around,d,Join::Round).unwrap_or_else(|e| panic!("the hollow grown by {d}: {e}"));
         g.check(1e-7).unwrap();
-        let w = 28f64;
-        let grown = w*w*w+6.*w*w*d+3.*PI*w*d*d+4.*PI*d*d*d/3.-v;
+        let grown = steiner_box(28.,28.,28.,d)-v;
         assert!((volume(&g)-grown).abs() <= bar*grown,"the hollow block grown by {d}: {} against {grown}",volume(&g));
+    }
+    // a wall as thick as the round to a hair
+    let v0 = volume(&round);
+    for t in [r-1e-7,r,r+1e-7] {
+        let near = |what: &str,b: Result<Brep,cad_kernel::KernelError>,v: f64| {
+            let b = b.unwrap_or_else(|e| panic!("{what} at {t}: {e}"));
+            b.check(1e-7).unwrap();
+            assert!((volume(&b)-v).abs() <= 5e-7*v,"{what} at {t}: {} against {v}",volume(&b));
+        };
+        near("the hollow",hollow(&round,&[],t,Join::Round),want(r).0);
+        near("the shell",shelled(&round,&[],t,Side::In,Join::Round),v0-want(r).0);
     }
 }
 

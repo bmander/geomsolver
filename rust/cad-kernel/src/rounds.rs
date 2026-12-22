@@ -302,8 +302,8 @@ fn closed_by(out: &Brep,l: Vec<Coedge>,arcs: &[EdgeId],f: &Face) -> Result<Vec<C
 }
 
 /// `b` with `edges` (indices into `b.edges`) rounded to the radius `r`, to the tolerance `tol` (the
-/// module's rules). Where they cannot be rounded as they stand and a face lies between two of them,
-/// that face may be one the round swallows (`swallowed`).
+/// module's rules). Where they cannot be rounded as they stand, a face beside them the ball cannot
+/// stand on (`narrow_face`) may be one the round swallows (`swallowed`).
 pub fn rounded(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Result<Brep,KernelError> {
     rounded_as_given(b,edges,r,tol).or_else(|why| match narrow_face(b,edges,r,tol) {
         None => Err(why),
@@ -320,8 +320,7 @@ fn narrow_face(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Option<(usize,BTreeM
     let chosen: BTreeSet<usize> = edges.iter().copied().filter(|&e| e < b.edges().len()).collect();
     let points = |e: usize| { let ed = &b.edges()[e]; (0..=16).map(|k| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*k as f64/16.,b.vertices()))
         .collect::<Vec<V>>() };
-    let near = |e: usize,g: usize| { let (p,q) = (points(e),points(g));
-        p.iter().any(|&x| q.iter().any(|&y| distance(x,y) < 2.*r)) };
+    let near = |p: &[V],q: &[V]| p.iter().any(|&x| q.iter().any(|&y| distance(x,y) < 2.*r));
     // the faces across each chosen edge of each face
     let mut across: Vec<BTreeMap<usize,usize>> = vec![BTreeMap::new();b.faces().len()];
     for &e in &chosen {
@@ -331,10 +330,12 @@ fn narrow_face(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Option<(usize,BTreeM
         } }
     }
     let read: Vec<Option<bool>> = across.iter().enumerate().map(|(f,beside)| stood_on(b,f,beside,r,tol)).collect();
-    let narrow = |f: &usize| read[*f].is_none()
-        && across[*f].iter().any(|(&e,&g)| across[*f].iter().any(|(&h,&k)| k != g && near(e,h)));
+    let narrow = |f: &usize| read[*f].is_none() && {
+        let sides: Vec<(usize,Vec<V>)> = across[*f].iter().map(|(&e,&g)| (g,points(e))).collect();
+        sides.iter().enumerate().any(|(i,(g,p))| sides[i+1..].iter().any(|(k,q)| k != g && near(p,q)))
+    };
     let f = read.iter().position(|&held| held == Some(false)).or_else(|| (0..across.len()).find(narrow))?;
-    Some((f,std::mem::take(&mut across[f])))
+    Some((f,across.swap_remove(f)))
 }
 
 /// Whether a ball of radius `r` that keeps clear of the faces across face `f`'s chosen edges
@@ -372,40 +373,38 @@ fn stood_on(b: &Brep,f: usize,beside: &BTreeMap<usize,usize>,r: f64,tol: f64) ->
 /// round, or cut off by a triangle it does not reach, a taper's top narrower than the ball — is not
 /// touched by a ball of radius `r` at all, or at one point: the ball rolls between the faces beside
 /// it as they would meet without `F`, and passes clear of it. So `F` is deleted
-/// (`defeature::deleted`, those faces run on until they meet), the edges where they meet and no edge
-/// left sharp runs rounded in place of `F`'s, with the rest of `edges`, and the answer kept only
+/// (`defeature::deleted`, those faces run on until they meet), the edges where they meet, but any an
+/// edge left sharp runs on along, rounded in place of `F`'s with the rest of `edges`, and the answer kept only
 /// where `F` is gone from it: every point read along `F`'s edges stands clear of the rounded
 /// solid's boundary, all on one side of it (out of it past a convex round, in it under a concave
 /// one).
 fn swallowed(b: &Brep,edges: &[usize],f: usize,beside: &BTreeMap<usize,usize>,r: f64,tol: f64) -> Result<Brep,KernelError> {
     use super::query::{Located,Place};
+    use super::sew::middle;
     let name = &b.faces()[f].name;
     let solid = super::defeature::deleted(b,&[f],tol).map_err(|e| e.saying(|e| format!("`{name}` is not deleted: {e}")))?;
-    let middle = |s: &Brep,e: usize| { let ed = &s.edges()[e]; ed.point(0.5*(ed.t[0]+ed.t[1]),s.vertices()) };
     // every other chosen edge, as it stands on the solid `F` is deleted from
     let located = Located::new(&solid,tol);
+    // how far edge `g` of it passes from `at`, where through it
+    let through = |g: usize,at: V| (located.edge_gap(g as u32,at) <= tol).then(|| located.nearest(g as u32,at).1).filter(|&d| d <= tol);
     let mut kept: Vec<usize> = Vec::new();
     for &e in edges.iter().filter(|e| !beside.contains_key(e)) {
         let at = middle(b,e);
-        let near = (0..solid.edges().len() as u32).filter(|&g| located.edge_gap(g,at) <= tol)
-            .map(|g| (located.nearest(g,at).1,g as usize)).min_by(|x,y| x.0.total_cmp(&y.0));
-        match near {
-            Some((d,g)) if d <= tol => kept.push(g),
-            _ => return Err(KernelError::failed(format!("the edge through {at:?} is not on the solid `{name}` is deleted from"))),
+        match (0..solid.edges().len()).filter_map(|g| Some((through(g,at)?,g))).min_by(|x,y| x.0.total_cmp(&y.0)) {
+            Some((_,g)) => kept.push(g),
+            None => return Err(KernelError::failed(format!("the edge through {at:?} is not on the solid `{name}` is deleted from"))),
         }
     }
     // the edges where the faces beside `F` meet now, each on two of their surfaces
     let surfaces: Vec<&Surface> = beside.values().collect::<BTreeSet<_>>().into_iter().map(|&g| &b.faces()[g].surface).collect();
     let bar = 1e3*tol;
     // an edge left sharp may run on along one of them, which then stays sharp whole
-    let sharp: BTreeSet<usize> = (0..b.edges().len()).filter(|e| !edges.contains(e)).flat_map(|e| {
-        let at = middle(b,e);
-        (0..solid.edges().len() as u32).filter(|&g| located.edge_gap(g,at) <= tol && located.nearest(g,at).1 <= tol).map(|g| g as usize).collect::<Vec<_>>()
-    }).collect();
-    let met: Vec<usize> = (0..solid.edges().len()).filter(|e| !sharp.contains(e)).filter(|&e| {
+    let sharp: Vec<V> = (0..b.edges().len()).filter(|e| !edges.contains(e)).map(|e| middle(b,e)).collect();
+    let met: Vec<usize> = (0..solid.edges().len()).filter(|&e| {
         let at = middle(&solid,e);
         surfaces.iter().filter(|s| s.implicit(at).abs() <= bar).count() >= 2
             && !(0..b.edges().len()).any(|g| distance(middle(b,g),at) <= bar)
+            && !sharp.iter().any(|&p| through(e,p).is_some())
     }).collect();
     if met.is_empty() { return Err(KernelError::failed(format!("the faces beside `{name}` do not meet once it is deleted"))) }
     kept.extend(met);
@@ -941,12 +940,9 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: 
     out.map_coedges(|_,_,_,c| {
         let Some(&(e,flip)) = flipped.get(&c.edge) else { return };
         if flip {
+            let Some(turned) = c.pcurve.turned() else { bad_pcurve = true; return };
             c.reversed = !c.reversed;
-            c.pcurve = match c.pcurve {
-                Pcurve::Line {a,b} => Pcurve::Line {a:b,b:a},
-                Pcurve::Inverse {a,b} => Pcurve::Inverse {a:b,b:a},
-                Pcurve::Curve(_) => { bad_pcurve = true; return }
-            };
+            c.pcurve = turned;
         }
         c.edge = e;
     });

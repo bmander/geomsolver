@@ -28,7 +28,7 @@ fn close(what: &str,got: f64,want: f64) {
 }
 
 /// A box `a × b × c` with every edge rounded to `r`: its volume and area by Steiner's formula.
-fn rounded_box(a: f64,b: f64,c: f64,r: f64) -> (f64,f64) {
+pub(crate) fn rounded_box(a: f64,b: f64,c: f64,r: f64) -> (f64,f64) {
     let [x,y,z] = [a-2.*r,b-2.*r,c-2.*r];
     let s = 2.*(x*y+y*z+z*x);
     let m = PI*(x+y+z);
@@ -555,7 +555,7 @@ fn a_flat_thinner_than_the_ball_is_swallowed_by_its_round() {
 
 /// The box from the origin to (20, 14, 10), its corner at the origin cut off by the plane
 /// `x/6 + y/4 + z/2 = 1`: its corners, the cut's three first.
-const CUT: [V;10] = [[6.,0.,0.],[0.,4.,0.],[0.,0.,2.],[20.,0.,0.],[0.,14.,0.],[0.,0.,10.],[20.,14.,0.],[20.,0.,10.],[0.,14.,10.],
+pub(crate) const CUT: [V;10] = [[6.,0.,0.],[0.,4.,0.],[0.,0.,2.],[20.,0.,0.],[0.,14.,0.],[0.,0.,10.],[20.,14.,0.],[20.,0.,10.],[0.,14.,10.],
     [20.,14.,10.]];
 
 /// **A corner's cut the ball does not reach is swallowed** (brep-bench's

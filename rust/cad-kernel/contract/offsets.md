@@ -36,7 +36,8 @@ hole's rim and the disc closing it are each a loop of that one edge, both go (`h
 (`defeature::straightened`): its old piece and the piece where its two faces run on meet are one
 line read twice, put on one line and joined (`boolean::rejoined`), so a box's corner cut, deleted,
 is a box of twelve edges and eight corners, each corner of three
-(`defeature::a_corners_cut_deleted_leaves_whole_edges`).
+(`defeature::a_corners_cut_deleted_leaves_whole_edges`), and so is one with a side drafted out
+(`brep_draft::a_boxs_four_sides_drafted_in_and_out`).
 `tests/defeature.rs` (a convex round and a concave one, a hole, a boss, a ball's flat, an L-block's
 step, a notch parting a side, a whole cone's foot round, a box's top refused) is the gate, and brep-bench's 47 delete cases its
 corpus.
@@ -349,8 +350,8 @@ to a part in 10⁸ left a shaft about the axis a tolerance wide, or a section a 
 revolution's profile crosses its axis").
 
 **An offset all but as deep as a round is as deep as it** (`offset::at_a_round`): a solid shrunk, or
-a hollow grown, by the radius of a round to within that of it is offset by the radius itself, every
-face alike. The round's piece stops at its axis, and the faces it runs on into, moved a hair less or
+a hollow grown, or hollowed to a wall, by the radius of a round to within that of it is offset by the
+radius itself, every face alike. The round's piece stops at its axis, and the faces it runs on into, moved a hair less or
 more, would stand a step off it that the Booleans refuse ("a plane's pieces do not close"): a block
 rounded to 1.5 and shrunk by 1.5 ± 1e-7. A bore, which runs on into no face, keeps its distance
 (`brep_offset::a_rounded_blocks_corners_are_swept_past_their_centres`).
