@@ -124,3 +124,15 @@ fn a_face_nothing_closes_over_is_refused() {
     let e = deleted(&b, &through(&b, &[[5., 5., 10.]]), tolerance(b.size())).unwrap_err();
     assert!(e.msg.contains("closes no gap"), "{e}");
 }
+
+/// **Edges a deleted face had shortened are whole again**: a box's corner cut off aslant, the cut
+/// deleted, is the box — each of the three edges it had shortened one edge to the corner, not its
+/// old piece and the piece run on, so eight vertices of three edges each.
+#[test]
+fn a_corners_cut_deleted_leaves_whole_edges() {
+    use cad_kernel::build::hull;
+    let b = hull(&[[6., 0., 0.], [0., 4., 0.], [0., 0., 2.], [20., 0., 0.], [0., 14., 0.], [0., 0., 10.],
+        [20., 14., 0.], [20., 0., 10.], [0., 14., 10.], [20., 14., 10.]]).unwrap();
+    let out = deletes_to(&b, &through(&b, &[[2., 4. / 3., 2. / 3.]]), 2800., 1240., 6);
+    assert_eq!((out.vertices().len(), out.edges().len()), (8, 12));
+}

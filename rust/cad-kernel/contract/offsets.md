@@ -32,6 +32,11 @@ faces on its exact surface as one (`boolean::selection_by`, the complex left as 
 selection's healing joins a face to its run-on piece (a top over a round's corner, a side over a
 notch's mouth, a cone over a groove) and the result has the faces it had before the feature; where a
 hole's rim and the disc closing it are each a loop of that one edge, both go (`heal`).
+**A straight edge that ran up to a deleted face and runs on past it is one edge**
+(`defeature::straightened`): its old piece and the piece where its two faces run on meet are one
+line read twice, put on one line and joined (`boolean::rejoined`), so a box's corner cut, deleted,
+is a box of twelve edges and eight corners, each corner of three
+(`defeature::a_corners_cut_deleted_leaves_whole_edges`).
 `tests/defeature.rs` (a convex round and a concave one, a hole, a boss, a ball's flat, an L-block's
 step, a notch parting a side, a whole cone's foot round, a box's top refused) is the gate, and brep-bench's 47 delete cases its
 corpus.
@@ -264,7 +269,8 @@ its concave creases and corners.
 
 ## A round swept past its radius stops at its centre
 
-**Gate:** `brep_offset::rounds_offset_past_their_radius_in_one_step`.
+**Gate:** `brep_offset::rounds_offset_past_their_radius_in_one_step`,
+`brep_offset::a_rounded_blocks_corners_are_swept_past_their_centres`.
 
 **A round swept past its radius stops at its centre**: past the centre of its section's circle (a
 torus's tube, a sphere's) the moved face turns inside out, and a point there is no nearer the face
@@ -274,6 +280,17 @@ grown past its radius, a convex round shrunk past it, in one step
 (`brep_offset::rounds_offset_past_their_radius_in_one_step`); a sweep in its own right (a sheet
 thickened) past it is still refused.  A crease's tube as wide as its circle is a horn torus, its
 section's arc closed on the axis as a sphere's meridian is (a plate grown by its hole's radius).
+
+**A ball's patch between arcs of great circles is swept to its centre as the cone over it**
+(`offset::coned_sweep`): a corner where three rounds meet is bounded by their end circles, whose
+planes pass through the ball's centre, not by its sphere's own parameter lines, so its piece is the
+patch and a plane's sector from each arc down to the centre
+(`brep_offset::a_rounded_blocks_corners_are_swept_past_their_centres`: a block rounded all over,
+shrunk past its rounds, and a hollow so rounded, grown). A patch that would keep a ball narrower than
+`CLOSED` tolerances is swept to the centre, as any feature that narrow is closed; short of that the
+patch moved is a sphere of what radius is left, however little, since a sphere folds at its centre
+and nowhere before it. A patch bounded by any other circle is refused past the centre: its wall
+there would be a cone standing on its apex.
 
 ## The tubes about curved creases are united first, then the sweeps, then the straight creases' tubes and the corners' balls
 
@@ -310,7 +327,8 @@ domain); any other face is kept.
 
 ## A feature an offset would build narrower than CLOSED tolerances is closed
 
-**Gate:** `bored_block_grown::a_bore_grown_by_about_its_radius_is_measured_either_side_of_the_horn`.
+**Gate:** `bored_block_grown::a_bore_grown_by_about_its_radius_is_measured_either_side_of_the_horn`,
+`brep_offset::a_rounded_blocks_corners_are_swept_past_their_centres`.
 
 **A feature an offset would build narrower than `CLOSED` tolerances is closed**
 (`offset::CLOSED`, twice the `ON_CURVE` reach within which the Booleans take a point to be on a
@@ -329,6 +347,13 @@ edge — into the middle of that face. And **a straight meridian's section with 
 of the axis has the corner on it** (`offset::revolved_sweep`): a bore's wall swept by its radius
 to a part in 10⁸ left a shaft about the axis a tolerance wide, or a section a hair past it ("a
 revolution's profile crosses its axis").
+
+**An offset all but as deep as a round is as deep as it** (`offset::at_a_round`): a solid shrunk, or
+a hollow grown, by the radius of a round to within that of it is offset by the radius itself, every
+face alike. The round's piece stops at its axis, and the faces it runs on into, moved a hair less or
+more, would stand a step off it that the Booleans refuse ("a plane's pieces do not close"): a block
+rounded to 1.5 and shrunk by 1.5 ± 1e-7. A bore, which runs on into no face, keeps its distance
+(`brep_offset::a_rounded_blocks_corners_are_swept_past_their_centres`).
 
 ## Nothing is classified by shape: where moved faces meet, the union decides
 

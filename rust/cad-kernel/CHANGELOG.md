@@ -8,6 +8,20 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `rounds::rounded`: a face the ball cannot stand on is found exactly
+  between planes, and swallowed: a box's corner cut off aslant, every
+  edge rounded to or past what the cut holds, is the rounded box; a
+  taper's top narrower than the ball is rounded away, its sides' rounds
+  meeting along a ridge. The first face with two rounded edges at a
+  corner was taken for it, and both were refused. An edge left sharp
+  that runs on where a face is swallowed is no longer rounded with it.
+- `offset::shrunk` and `grown`: a rounded corner's patch of sphere is
+  swept to its ball's centre, and to any radius short of it, so a block
+  rounded on every edge is shrunk past its rounds in one step, and a
+  hollow so rounded grown shut to a sharp one. Both were refused.
+- `defeature::deleted`: a straight edge run on past a deleted face is
+  one edge, where it was two parted at a vertex of no other edge.
+
 ## [0.42.1] - 2026-12-19
 
 - Two surfaces touching along an edge and crossing beside it past a

@@ -226,6 +226,44 @@ fn rounds_offset_past_their_radius_in_one_step() {
     close("the plate grown",volume(&g),v0-4.*PI*(d*rho*rho/2.-rho/2.*d*d*(rho/d).asin()+d*d*d/3.));
 }
 
+/// **A rounded corner swept past its ball's centre stops there** (`offset::coned_sweep`,
+/// brep-bench's offset/rounded-block-shrunk): a corner's patch of ball lies between three rounds'
+/// arcs, no lines of its sphere's own parameters, so its piece is the patch's cone from the centre.
+/// A block with every edge rounded to 1.5, shrunk by less than that, a hair less, as much, a hair
+/// more and past it, is its core grown by what is left of the round, or the core shrunk by the
+/// rest, sharp; and a hollow so rounded, in a block grown by as much, closes on the same solids.
+#[test]
+fn a_rounded_blocks_corners_are_swept_past_their_centres() {
+    use cad_kernel::geom::tolerance;
+    use cad_kernel::rounds::rounded;
+    let (size,r) = ([10.,8.,6.],1.5);
+    let want = |d: f64| {
+        let [a,b,c] = size.map(|x: f64| x-2.*d.max(r));
+        let s = (r-d).max(0.);
+        (a*b*c+2.*(a*b+b*c+c*a)*s+PI*(a+b+c)*s*s+4.*PI*s*s*s/3.,2.*(a*b+b*c+c*a)+2.*PI*(a+b+c)*s+4.*PI*s*s)
+    };
+    let solid = block([0.;3],size);
+    let edges: Vec<usize> = (0..solid.edges().len()).collect();
+    let round = rounded(&solid,&edges,r,tolerance(solid.size())).unwrap();
+    let outer = block([-9.;3],[19.;3]);
+    let hollow = combined(&outer,&round,Op::Cut,0.).unwrap();
+    for d in [1.,1.499,1.5-1e-5,1.5-1e-6,1.5-1e-7,1.5-1e-8,1.5,1.5+1e-8,1.5+1e-7,1.5+1e-6,1.6,2.,2.9] {
+        let (v,a) = want(d);
+        let s = shrunk(&round,d,Join::Round).unwrap_or_else(|e| panic!("shrunk by {d}: {e}"));
+        s.check(1e-7).unwrap();
+        // (a distance within a hair of the round's radius is taken to be it)
+        let bar = if (d-r).abs() < 1e-6 { 5e-7 } else { 1e-9 };
+        assert!((volume(&s)-v).abs() <= bar*v,"the block shrunk by {d}: {} against {v}",volume(&s));
+        assert!((total_area(&s)-a).abs() <= 1e-6*a,"shrunk by {d}: area {} against {a}",total_area(&s));
+        if d >= r { assert_eq!(s.faces().len(),6,"shrunk by {d}"); }
+        let g = grown(&hollow,d,Join::Round).unwrap_or_else(|e| panic!("the hollow grown by {d}: {e}"));
+        g.check(1e-7).unwrap();
+        let w = 28f64;
+        let grown = w*w*w+6.*w*w*d+3.*PI*w*d*d+4.*PI*d*d*d/3.-v;
+        assert!((volume(&g)-grown).abs() <= bar*grown,"the hollow block grown by {d}: {} against {grown}",volume(&g));
+    }
+}
+
 /// The ellipse x²/25 + y²/9 ≤ 1, a closed rational spline, swept up 10: its side, the spline
 /// swept along a line (`Surface::Extrusion`), has no offset in closed form, but its normal stands
 /// square to the sweep and alike all along each line of it, so its sweep is the face family of

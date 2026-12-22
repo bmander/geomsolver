@@ -34,7 +34,7 @@ use super::geom::{Curve,Frame,Surface,Uv,V};
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
 use super::KernelError;
 use crate::util::fmath::Det;
-use crate::util::space::{add,cross,dot,scale,sub};
+use crate::util::space::{add,cross,dot,norm,scale,sub,unit};
 use std::f64::consts::{FRAC_PI_2,TAU};
 
 /// **`solid` with `faces` deleted** (the module's account), to `tol`.
@@ -96,7 +96,59 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
         (0,g) => (0,host_of.get(&g).copied().unwrap_or(g)),
         (k,_) => (0,classes[k-1][0]),
     };
-    selected(&complex,&keep,&origin,tol,"faces deleted")
+    Ok(straightened(selected(&complex,&keep,&origin,tol,"faces deleted")?,tol))
+}
+
+/// **Edges run on are one edge**: a straight edge that ended at a deleted face and runs on past it
+/// is, in the selection, its old piece and a piece where its two faces run on meet, the same line
+/// read twice and parted at a vertex no other edge reaches. The two are put on one line, end to end
+/// in its parameter, and joined (`boolean::rejoined`).
+fn straightened(b: Brep,tol: f64) -> Brep {
+    let mut ends: Vec<Vec<usize>> = vec![Vec::new();b.vertices().len()];
+    for (i,e) in b.edges().iter().enumerate() { for v in e.v { ends[v.index()].push(i) } }
+    // (an edge a face reads by a curve of its own parameters, as a file may hand over, is left as it is)
+    let mut own: Vec<bool> = vec![false;b.edges().len()];
+    for c in b.faces().iter().flat_map(|f| f.loops.iter().flatten()) { own[c.edge.index()] |= matches!(c.pcurve,Pcurve::Curve(_)); }
+    let line = |e: usize| !own[e] && matches!(b.edges()[e].curve,EdgeCurve::Curve(Curve::Line {..}));
+    // the line through a vertex two pieces of one line meet at, each piece's far end either side of it
+    let through = |v: usize| -> Option<(V,V,[usize;2])> {
+        let [x,y] = ends[v][..] else { return None };
+        if x == y || !line(x) || !line(y) { return None }
+        let far = |e: usize| { let w = b.edges()[e].v; b[if w[0].index() == v { w[1] } else { w[0] }].p };
+        let (p,m,q) = (far(x),b.vertices()[v].p,far(y));
+        let d = unit(sub(q,p));
+        let along = dot(sub(m,p),d);
+        (norm(sub(sub(m,p),scale(d,along))) <= tol && along > 0. && dot(sub(q,m),d) > 0.).then_some((p,d,[x,y]))
+    };
+    let mut turned = vec![false;b.edges().len()];
+    let mut laid: Vec<Option<(V,V)>> = vec![None;b.edges().len()];
+    for v in 0..b.vertices().len() {
+        let Some((p,d,pair)) = through(v) else { continue };
+        // a chain of pieces lies on the line its first two are given
+        let on = pair.iter().find_map(|&e| laid[e]).unwrap_or((p,d));
+        for e in pair { laid[e] = Some(on); }
+    }
+    if laid.iter().all(Option::is_none) { return b }
+    let mut out = b.clone().edit();
+    for (e,on) in laid.iter().enumerate() {
+        let Some((p,d)) = *on else { continue };
+        let v = b.edges()[e].v;
+        let t = v.map(|w| dot(sub(b[w].p,p),d));
+        turned[e] = t[0] > t[1];
+        let (t,v) = if turned[e] { ([t[1],t[0]],[v[1],v[0]]) } else { (t,v) };
+        let curve = EdgeCurve::Curve(Curve::Line {p,d});
+        out.replace_edge(EdgeId::new(e),curve,t,v);
+        out.carry_edge_tol(EdgeId::new(e),&b.edges()[e]);
+    }
+    out.map_coedges(|_,_,_,c| if turned[c.edge.index()] {
+        c.reversed = !c.reversed;
+        c.pcurve = match c.pcurve {
+            Pcurve::Line {a,b} => Pcurve::Line {a:b,b:a},
+            Pcurve::Inverse {a,b} => Pcurve::Inverse {a:b,b:a},
+            Pcurve::Curve(_) => unreachable!("an edge read by its own curve is not laid"),
+        };
+    });
+    super::boolean::rejoined(out.finish())
 }
 
 /// **Faces of `solid` in classes, one for each surface they lie on**: one surface by the rule a
