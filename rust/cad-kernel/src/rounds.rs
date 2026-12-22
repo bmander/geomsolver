@@ -373,11 +373,11 @@ fn stood_on(b: &Brep,f: usize,beside: &BTreeMap<usize,usize>,r: f64,tol: f64) ->
 /// round, or cut off by a triangle it does not reach, a taper's top narrower than the ball — is not
 /// touched by a ball of radius `r` at all, or at one point: the ball rolls between the faces beside
 /// it as they would meet without `F`, and passes clear of it. So `F` is deleted
-/// (`defeature::deleted`, those faces run on until they meet), the edges where they meet, but any an
-/// edge left sharp runs on along, rounded in place of `F`'s with the rest of `edges`, and the answer kept only
-/// where `F` is gone from it: every point read along `F`'s edges stands clear of the rounded
-/// solid's boundary, all on one side of it (out of it past a convex round, in it under a concave
-/// one).
+/// (`defeature::deleted`, those faces run on until they meet), the edges where they meet, but any
+/// an edge left sharp runs on along, rounded in place of `F`'s with the rest of `edges`, and the
+/// answer kept only where `F` is gone from it: every point read along `F`'s edges stands clear of
+/// the rounded solid's boundary, all on one side of it (out of it past a convex round, in it under
+/// a concave one).
 fn swallowed(b: &Brep,edges: &[usize],f: usize,beside: &BTreeMap<usize,usize>,r: f64,tol: f64) -> Result<Brep,KernelError> {
     use super::query::{Located,Place};
     use super::sew::middle;

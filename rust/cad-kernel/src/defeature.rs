@@ -100,9 +100,9 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
 }
 
 /// **Edges run on are one edge**: a straight edge that ended at a deleted face, or at one drafted
-/// out, and runs on past it is, in the selection, its old piece and a piece where its two faces run on meet, the same line
-/// read twice and parted at a vertex no other edge reaches. The two are put on one line, end to end
-/// in its parameter, and joined (`boolean::rejoined`).
+/// out, and runs on past it is, in the selection, its old piece and a piece where its two faces run
+/// on meet, the same line read twice and parted at a vertex no other edge reaches. The two are put
+/// on one line, end to end in its parameter, and joined (`boolean::rejoined`).
 fn straightened(b: Brep,tol: f64) -> Brep {
     let mut ends: Vec<Vec<usize>> = vec![Vec::new();b.vertices().len()];
     for (i,e) in b.edges().iter().enumerate() { for v in e.v { ends[v.index()].push(i) } }
@@ -190,7 +190,8 @@ pub(crate) fn first(complex: &Complex,f: usize) -> (usize,usize) { (complex.orig
 
 /// **The cells `keep` keeps of `complex`, whole and checked**, each piece read as one of the face
 /// `origin` says (`boolean::selection_by`), so the edges between two pieces of one origin are
-/// healed out (`laid_between`), and a straight edge run on is one (`straightened`); refused, saying `what` was done, where it does not check.
+/// healed out (`laid_between`), and a straight edge run on is one (`straightened`);
+/// refused, saying `what` was done, where it does not check.
 pub(crate) fn selected(complex: &Complex,keep: &[bool],origin: &dyn Fn(usize) -> (usize,usize),tol: f64,what: &str)
     -> Result<Brep,KernelError> {
     let laid = laid_between(complex,origin);

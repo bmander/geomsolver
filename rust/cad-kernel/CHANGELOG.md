@@ -18,9 +18,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - `offset::shrunk` and `grown`: a rounded corner's patch of sphere is
   swept to its ball's centre, and to any radius short of it, so a block
   rounded on every edge is shrunk past its rounds in one step, and a
-  hollow so rounded grown shut to a sharp one. Both were refused.
-- `defeature::deleted`: a straight edge run on past a deleted face is
-  one edge, where it was two parted at a vertex of no other edge.
+  hollow so rounded grown shut to a sharp one. Both were refused. So
+  were `hollow` and `shelled` with a wall as thick as the round.
+- `defeature::deleted` and `draft::drafted`: a straight edge run on past
+  a deleted face, or out to a drafted one, is one edge, where it was
+  two parted at a vertex of no other edge.
 
 ## [0.42.1] - 2026-12-19
 

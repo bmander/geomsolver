@@ -1660,11 +1660,12 @@ fn past_centre(f: &Face,s: [f64;2],closed: f64) -> Option<f64> {
     (a.min(z) <= closed && a.max(z) > closed).then_some(a.max(z))
 }
 
-/// **A sphere's face swept to its centre** (`sweep`, a distance set's piece past it): the face moved
-/// along its normal to the radius `outer`, scaled about the centre, and from each of its edges the
-/// wall every radius of it lies in, down to the centre. Where the edge is an arc of a great circle — a rounded corner's
-/// every one, each round ending square to its spine through the ball's centre — the wall is a plane's
-/// sector; round any other circle it would be a cone standing on its apex, which is refused.
+/// **A sphere's face swept to its centre** (`sweep`, a distance set's piece past it): the face
+/// moved along its normal to the radius `outer`, scaled about the centre, and from each of its
+/// edges the wall every radius of it lies in, down to the centre. Where the edge is an arc of a
+/// great circle — a rounded corner's every one, each round ending square to its spine through the
+/// ball's centre — the wall is a plane's sector; round any other circle it would be a cone standing
+/// on its apex, which is refused.
 fn coned_sweep(b: &Brep,fi: usize,outer: f64) -> Result<Brep,KernelError> {
     let f = &b.faces()[fi];
     let Surface::Sphere(fr,r) = f.surface else { unreachable!("a sphere's face is swept to its centre") };

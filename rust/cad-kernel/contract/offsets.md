@@ -349,12 +349,13 @@ of the axis has the corner on it** (`offset::revolved_sweep`): a bore's wall swe
 to a part in 10⁸ left a shaft about the axis a tolerance wide, or a section a hair past it ("a
 revolution's profile crosses its axis").
 
-**An offset all but as deep as a round is as deep as it** (`offset::at_a_round`): a solid shrunk, or
-a hollow grown, or hollowed to a wall, by the radius of a round to within that of it is offset by the
-radius itself, every face alike. The round's piece stops at its axis, and the faces it runs on into, moved a hair less or
-more, would stand a step off it that the Booleans refuse ("a plane's pieces do not close"): a block
-rounded to 1.5 and shrunk by 1.5 ± 1e-7. A bore, which runs on into no face, keeps its distance
-(`brep_offset::a_rounded_blocks_corners_are_swept_past_their_centres`).
+**An offset all but as deep as a round is as deep as it** (`offset::at_a_round`): a solid shrunk or
+hollowed, or a hollow grown, by the radius of a round to within that of it is offset by the radius
+itself, every face alike. The round's piece stops at its axis, and the faces it runs on into, moved
+a hair less or more, would stand a step off it that the Booleans refuse ("a plane's pieces do not
+close"): a block rounded to 1.5 and shrunk by 1.5 ± 1e-7. A bore, which runs on into no face, keeps
+its distance (`brep_offset::a_rounded_blocks_corners_are_swept_past_their_centres`).
+
 
 ## Nothing is classified by shape: where moved faces meet, the union decides
 
