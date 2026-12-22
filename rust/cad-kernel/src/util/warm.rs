@@ -16,10 +16,10 @@ pub(crate) enum Kind { Net = 0,Blend = 1,Wall = 2 }
 /// How many starts a kind keeps, the newest first.
 const KEPT: usize = 4;
 
-/// A kind's starts: each surface's address and its last foot.
-type Starts = [(usize,[f64;2]);KEPT];
+/// A kind's starts: each surface's address, its last foot, and the point it is the foot of.
+type Starts = [(usize,[f64;2],[f64;3]);KEPT];
 
-const NONE: Starts = [(0,[0.;2]);KEPT];
+const NONE: Starts = [(0,[0.;2],[f64::NAN;3]);KEPT];
 
 thread_local! {
     /// Each kind's starts, a cell a kind, so a search reads and writes only its own.
@@ -31,11 +31,19 @@ pub(crate) fn get(k: Kind,key: usize) -> Option<[f64;2]> {
     STARTS.with(|s| s[k as usize].get().iter().find(|f| f.0 == key).map(|f| f.1))
 }
 
-/// `uv` kept as the start for the surface at `key` of kind `k`, the oldest of its kind dropped.
-pub(crate) fn put(k: Kind,key: usize,uv: [f64;2]) {
+/// The foot kept for the surface at `key` of kind `k` where it is that of `p` itself, bit for bit:
+/// the same search asked twice (a side and its gradient, one point read by several conditions).
+pub(crate) fn found(k: Kind,key: usize,p: [f64;3]) -> Option<[f64;2]> {
+    let same = |q: [f64;3]| (0..3).all(|i| q[i].to_bits() == p[i].to_bits());
+    STARTS.with(|s| s[k as usize].get().iter().find(|f| f.0 == key).filter(|f| same(f.2)).map(|f| f.1))
+}
+
+/// `uv` kept as the start for the surface at `key` of kind `k`, the foot of `p`, the oldest of its
+/// kind dropped.
+pub(crate) fn put(k: Kind,key: usize,uv: [f64;2],p: [f64;3]) {
     STARTS.with(|s| {
         let cell = &s[k as usize];
-        let mut next = [(key,uv);KEPT];
+        let mut next = [(key,uv,p);KEPT];
         let mut i = 1;
         for f in cell.get() { if f.0 != key && i < KEPT { next[i] = f; i += 1; } }
         cell.set(next);

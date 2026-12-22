@@ -227,6 +227,28 @@ fn a_ray_against_a_many_turn_sheet_uses_its_axial_span() {
     }
 }
 
+/// **A plane a hair off a cylinder's axis meets it in two lines, not in an ellipse no vertex may
+/// stand on** (`ssi`'s `plane_cylinder`): leaning a few 1e-12, over the kernel's bar for parallel,
+/// the ellipse is 1e13 long and its points are read to no nearer than millimetres (the 3DBenchy's
+/// rim cut along its sheer's cylinder, a vertex laid 6e13 off).  The lines stand on both surfaces
+/// over a part of any size; leaning a thousandth, it is the ellipse still.
+#[test]
+fn a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines() {
+    use cad_kernel::ssi::{intersect,Ssi};
+    let cylinder = Surface::Cylinder(Frame::about([0.;3],[0.,0.,1.]),80.);
+    let leaning = |lean: f64| Surface::Plane(Frame::about([48.,0.,0.],unit([1.,0.,lean])));
+    for lean in [0.,1.3e-12,-6e-12,2e-11] {
+        let Ssi::Curves(curves) = intersect(&leaning(lean),&cylinder,1e-7) else { panic!("leaning {lean:e}: no closed form") };
+        assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["line","line"],"leaning {lean:e}");
+        for c in &curves { for k in -10..=10 {
+            let x = c.point(100.*k as f64);
+            assert!(cylinder.implicit(x).abs() <= 1e-7 && leaning(lean).implicit(x).abs() <= 1e-7,"leaning {lean:e}: {x:?}");
+        } }
+    }
+    let Ssi::Curves(curves) = intersect(&leaning(1e-3),&cylinder,1e-7) else { panic!("no closed form") };
+    assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["ellipse"]);
+}
+
 /// **A screwed line's sheet meets what keeps the screw in helices** (`ssi`'s screwed meetings,
 /// #735): a cylinder about the axis where the line passes it, twice, or once where the line passes
 /// at the cylinder's radius (the sheet touching it along the foot's helix, at any tolerance); a

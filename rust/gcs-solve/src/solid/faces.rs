@@ -90,8 +90,8 @@ fn target_reads_body(t: &Target, body: usize) -> bool {
 /// native host apply them in.
 pub fn stratum(sk: &Sketch, body: usize, on: impl IntoIterator<Item = u32>, cut: impl IntoIterator<Item = u32>)
     -> [Vec<u32>; 4] {
-    let readers = readers_of(sk, body);
-    let late = |o: &u32| readers.contains(&(*o as usize));
+    // each term asked, rather than every solid of the drawing gathered into a set first
+    let late = |o: &u32| reads_faces_of(sk, *o as usize, body);
     let (on_late, on): (Vec<u32>, Vec<u32>) = on.into_iter().partition(late);
     let (cut_late, cut): (Vec<u32>, Vec<u32>) = cut.into_iter().partition(late);
     [on, cut, on_late, cut_late]

@@ -69,7 +69,13 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
         let Some(ids) = at.iter().map(one).collect::<Option<Vec<usize>>>() else {
             return Err(unbuilt("a corner where two pieces of one face meet"));
         };
-        let (corner, toward) = corner_at(body, &ids, vertex, f.within, r)?;
+        let along = f.pairs().iter().map(|&[i, j]| {
+            let own = body.edges_between(&[ids[i]], &[ids[j]]);
+            let es = body.runs(&body.edges_between(&groups[i], &groups[j])).into_iter()
+                .find(|run| own.iter().any(|e| run.contains(e))).unwrap_or(own);
+            ([i, j], es)
+        }).collect();
+        let (corner, toward) = corner_at(body, &ids, vertex, f.within, r, along)?;
         corners.push((corner, toward, ids));
     }
     if corners.is_empty() {
@@ -77,7 +83,7 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
     }
     // three planes: every run within each edge's ends, so the region is their union and nothing
     // cuts them
-    let planar = |c: &Corner| c.faces.iter().all(|s| matches!(s, Surf::Plane { .. }));
+    let planar = |c: &Corner| c.faces.is_some_and(|s| s.iter().all(|s| matches!(s, Surf::Plane { .. })));
     if let [(corner, toward, ids)] = &corners[..] {
         if !planar(corner) {
             pieces.extend(corners.into_iter().map(|(c, ..)| Piece::Corner(c)));
@@ -288,13 +294,15 @@ fn reached(body: &crate::solid::faces::BodyFaces, own: &[usize], chain: &[usize]
 /// on the three signed distances. The cell is the ball's normal cone cut by the faces, so the
 /// vertex stands in that cone, back from the centre along each face's normal: `c − v = Σ μᵢ tᵢ`,
 /// every `μᵢ > 0` (a corner whose shrunk body loses the vertex's face there — a sliver of a face
-/// between two nearly alike — is no ball's cell).
-fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, within: bool, r: f64)
-    -> Result<(Corner, [V; 3]), String> {
-    let faces: Vec<Surf> = ids.iter().map(|&fi| Surf::of(body, fi)
-        .ok_or_else(|| "a corner where a face neither a plane, a cylinder, a cone nor a sphere meets two others".to_string()))
-        .collect::<Result<_, _>>().map_err(|e| unbuilt(&e))?;
-    let faces = [faces[0], faces[1], faces[2]];
+/// between two nearly alike — is no ball's cell). A face no closed form is of (a sheet) leaves the
+/// corner's faces to be read off the body where it is built. `along`: for each pair of the faces,
+/// the edges of the run between them.
+fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, within: bool, r: f64,
+    along: Vec<([usize; 2], Vec<u32>)>) -> Result<(Corner, [V; 3]), String> {
+    let faces = match ids.iter().map(|&fi| Surf::of(body, fi)).collect::<Option<Vec<Surf>>>().as_deref() {
+        Some(&[a, b, c]) => Some([a, b, c]),
+        _ => None,
+    };
     let tangents: [V; 3] = std::array::from_fn(|i| toward(body.normal(ids[i], vertex), within));
     if dot(tangents[0], cross(tangents[1], tangents[2])).abs() <= 1e-9 {
         return Err(unbuilt("a corner whose faces share a direction"));
@@ -312,7 +320,11 @@ fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, wi
     if crate::brep::ssi::solve3(columns, sub(centre, vertex)).iter().any(|&m| !(m > 1e-9)) {
         return Err(unbuilt("a corner whose ball stands beyond one of its faces' edges"));
     }
-    Ok((Corner { vertex, centre, r, faces }, toward))
+    // (the ball's centre stands `r` from each face along its gradient there)
+    let touch = |i: usize| sub(centre, scale(toward[i], r));
+    let sections = along.into_iter()
+        .map(|([i, j], es)| (es.into_iter().map(|e| body.middle(e)).collect(), [touch(i), touch(j)])).collect();
+    Ok((Corner { vertex, centre, r, faces, sections }, toward))
 }
 
 /// The run along the edges where the faces `ga` (a reference's) meet the faces `gb`: a piece per
@@ -340,12 +352,14 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
         // for whole, a ball rolled against the sheet the face is run on past its edge, which is
         // the face going on tangent where that face is its run-on (a family's wall going on
         // straight from its spline's end): the gate is the judge
-        if let Some((c, (p, seams))) = chained(spilt.map(Ok))? {
-            let beyond = runs.iter().map(|run| traced_beyond(body, run, [ga, gb], c, p, seams, within, section)).collect();
-            match beyond {
-                Err(_) if whole && matches!(section, Section::Round(_)) => {}
-                beyond => return beyond,
-            }
+        let beyond = chained(spilt.map(Ok)).and_then(|c| c.map(|(c, (p, seams))| {
+            runs.iter().map(|run| traced_beyond(body, run, [ga, gb], c, p, seams, within, section)).collect()
+        }).transpose());
+        match beyond {
+            Ok(None) => {}
+            Err(_) if whole && matches!(section, Section::Round(_)) => {}
+            Ok(Some(pieces)) => return Ok(pieces),
+            Err(why) => return Err(why),
         }
         let traced = runs.into_iter();
         // a piece for each run of them (two generators of a half cone: two runs): a ball rolled

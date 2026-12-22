@@ -872,6 +872,7 @@ impl Sheet {
         // (a layered wall's last foot trusted only where it settles on `p` itself, its search from
         // the nearest four of the grid; any other's where it settles near `p`, from the nearest one)
         let (on,starts) = if self.layered { (crate::util::fmath::HALF_READ*self.size,4) } else { (NEAR*self.size,1) };
+        if let Some(uv) = warmed.then(|| crate::util::warm::found(crate::util::warm::Kind::Wall,key,p)).flatten() { return uv }
         let last = if warmed { crate::util::warm::get(crate::util::warm::Kind::Wall,key) } else { None };
         let warm = last.map(|f| self.settled(p,f));
         // (a warm foot held at the domain's bound — on a rim, or on a rail beside a fold, where the
@@ -895,7 +896,7 @@ impl Sheet {
                 match warm { Some(w) if w.1 < found.1 => w,_ => found }
             }
         };
-        if warmed { crate::util::warm::put(crate::util::warm::Kind::Wall,key,uv) }
+        if warmed { crate::util::warm::put(crate::util::warm::Kind::Wall,key,uv,p) }
         uv
     }
     /// Whether `uv` stands inside the wall's domain, held at none of its bounds (a ring's interval and

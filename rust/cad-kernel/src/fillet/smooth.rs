@@ -995,15 +995,16 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             name:["a","b"][o.k].into()});
     }
     out.measure_tolerances();
-    // what the Booleans after it know of its canal: its contact with each analytic face's surface,
-    // the stretch of the contact on that face
+    // what the Booleans after it know of its canal: its contact with each face's surface, the
+    // stretch of the contact on that face, where it lies on a sheet all along too (`lies_on`)
     let canal = out.faces().iter().map(|f| &f.surface).find(|s| matches!(s,Surface::BSpline(_,n) if **n == net)).cloned();
     if let Some(canal) = canal {
         for k in 0..2 {
             for (i,&f) in faces_in_turn[k].iter().enumerate() {
                 let s = &b.faces()[f].surface;
-                if !analytic(s) { continue }
-                let curves = on_face[k][i].iter().map(|&(_,span)| Curve::BSpline(Arc::new(contacts[k].segment(span)))).collect();
+                let on: Vec<BSpline> = on_face[k][i].iter().map(|&(_,span)| contacts[k].segment(span)).collect();
+                if !analytic(s) && !on.iter().all(|c| super::lies_on(c,s,tol)) { continue }
+                let curves = on.into_iter().map(|c| Curve::BSpline(Arc::new(c))).collect();
                 out.give(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],curves,touches:Vec::new()});
             }
         }
@@ -1053,8 +1054,9 @@ pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
     let misaligned = m.stops.iter().any(|&v| {
         let p = b.vertices()[v as usize].p;
         let n = [0,1].map(|k| scale(toward(k,p),-1.));
-        // (a crease coming to nothing, its two sides tangent there, goes on across nothing)
-        if tangent(n[0],n[1]) { return false }
+        // (a crease coming to nothing, its two sides tangent there: its spine ends, and only the
+        // canal along the whole crease ends with it)
+        if tangent(n[0],n[1]) { return true }
         let c = onto.project(across(p,n,r));
         let e = [toward(0,c),toward(1,c)];
         others_at(b,&m.by,&sides,v).into_iter().any(|f| {
@@ -1107,14 +1109,17 @@ const SHALLOW_CUT: f64 = 0.5;
 
 /// **The ball rolled along the whole smooth crease of the run of `b` nearest `at`** (`rolls_on`'s
 /// whole crease): round its loop, or on past its ends to where a face cuts it off, one canal
-/// (`roll_on`) — and so a run cut off at both its ends going on across no seam (`rolls_cut`).
-pub(crate) fn roll_whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
+/// (`roll_on`) — and so a run cut off at both its ends going on across no seam (`rolls_cut`) —
+/// rolled once of a boundary whatever run of it asks (`Brep::kept_of`).
+pub(crate) fn roll_whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<std::sync::Arc<Rolled>,KernelError> {
+    let own = b;
     let b = &*crate::fit::on_nets(b);
     let m = meeting(b,at,tol)?;
     let crease = carried(b,&m,r,tol).filter(Crease::whole)
         .or_else(|| crease(b,&m,tol,true).ok().filter(|c| c.cut == [true,true]))
         .ok_or_else(|| KernelError::failed(format!("the fillet of {} rolls along no whole smooth crease",m.names)))?;
-    roll_on(b,&m,crease,r,tol)
+    let edges: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
+    own.kept_of(format!("whole {edges:?} {r:?} {tol:?}"),|| roll_on(b,&m,crease,r,tol))
 }
 
 /// `piece` less what each of `trims` cuts off (`trimmed`) within each cube `near` (its centre and

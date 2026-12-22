@@ -1081,8 +1081,8 @@ starboard_part := solid(std.solids.Prism(starboard_half, from: 0mm, to: 40mm))
 starboard_well common starboard_part
 port_part := solid(std.solids.Prism(port_half, from: 0mm, to: 40mm))
 port_well common port_part
-well := solid(starboard_part)
-port_part union well
+basin := solid(starboard_part)
+port_part union basin
 
 // the deck seen from the side: the floor, the ramp and the foredeck, their ridge
 // rounded, and what is above it; and what
@@ -1138,8 +1138,9 @@ in std.front {
   aft_of := face(inside, above_aft, behind, under_aft)
 }
 over := solid(std.solids.Prism(over_deck, from: -20mm, to: 20mm))
-over common well
+over common basin
 stern_solid := solid(std.solids.Prism(aft_of, from: -20mm, to: 20mm))
+well := solid(basin)
 stern_solid cut well
 
 // the wheelhouse seen from the side, from inside the hull to the roof's top: its back wall leaning
@@ -1623,30 +1624,36 @@ under_s common ring_s
 ring_p := solid(hawse_p.ring)
 under_p common ring_p
 
-// the well with the hawse pipes' bores already open in it, as its rounds find it: the foot of its
-// walls, of the transom's inside and of the ramp, and the rims along the ramp, the ridge and the
-// foredeck, rounded to 1; then the transom's sides, down to the floor's rounds, to 0.6
+// the well with the hawse pipes' bores already open in it, as its rounds find it: the transom's
+// foot, and the rims where the basin's walls meet what is under them (the floor, the ramp, the ridge
+// and the foredeck), rounded to 1; then what stands up from them, rounded to 0.6: the bow, and each
+// of the transom's sides, on down between the two rounds to a point on the floor (the walls lean, so
+// the foot's round starts higher up the transom than the rims' up the side: between the two heights
+// the crease is the foot's with the side)
 bored := solid(well)
 hawse_s.bore union bored
 hawse_p.bore union bored
-bored.well.over.floor round(r: 1mm) bored.well.stern_solid
-bored.well.over.floor round(r: 1mm) bored.well.over.well_ramp
-bored.well.over.floor round(r: 1mm) bored.well.starboard_part
-bored.well.over.floor round(r: 1mm) bored.well.port_part
-bored.well.over.well_ramp round(r: 1mm) bored.well.starboard_part
-bored.well.over.well_ramp round(r: 1mm) bored.well.port_part
-bored.well.over.ridge round(r: 1mm) bored.well.starboard_part
-bored.well.over.ridge round(r: 1mm) bored.well.port_part
-bored.well.over.foredeck round(r: 1mm) bored.well.starboard_part
-bored.well.over.foredeck round(r: 1mm) bored.well.port_part
+foot := bored.well.basin.over.floor round(r: 1mm) bored.well.stern_solid
+rims := bored.well.basin.over round(r: 1mm) bored.well.basin
 sided := solid(bored)
-sided.bored.well.stern_solid.inside round(r: 0.6mm) sided.bored.well.starboard_part.starboard_well.side_s
-sided.bored.well.stern_solid.inside round(r: 0.6mm) sided.bored.well.port_part.port_well.side_p
+sided.bored.well.stern_solid.inside round(r: 0.6mm) sided.bored.well.basin.starboard_part.starboard_well.side_s
+sided.bored.well.stern_solid.inside round(r: 0.6mm) sided.bored.well.basin.port_part.port_well.side_p
+sided.bored.well.basin.starboard_part.starboard_well.side_s round(r: 0.6mm) sided.bored.well.basin.port_part.port_well.side_p
+sided.bored.foot round(r: 0.6mm) sided.bored.well.basin.starboard_part.starboard_well.side_s
+sided.bored.foot round(r: 0.6mm) sided.bored.well.basin.port_part.port_well.side_p
+sided.bored.foot round(r: 0.6mm) sided.bored.rims
 
 // the deck: the hull under the band and the band, the well cut out
 decked := solid(under)
 band union decked
 sided cut decked
+
+// the gunwale's outer rim, where the hull comes up under the band, one crease round the boat
+rimmed := solid(decked)
+rimmed.decked.band.side_prism round(r: 0.2mm) rimmed.decked.under
+// the gunwale's inner rim, one crease round the well
+gunwaled := solid(rimmed)
+gunwaled.rimmed.decked.band.side_prism round(r: 0.2mm) gunwaled.rimmed.decked.sided
 
 // the lettering: the shapes engraved 0.3 deep in the keel, the words engraved 0.025 deep in the back
 // wall from the room, and the plaque on the transom, its outside faired, the name cut through it
@@ -1711,11 +1718,14 @@ plaque := solid(faced)
 name.text cut plaque
 
 // the boat: what stands on it, what is cut from that, and the wheel and the plaque set on it
-fitted := solid(decked)
+fitted := solid(gunwaled)
 fittings union fitted
 ring_s union fitted
 ring_p union fitted
-opened := solid(fitted)
+// the rod holder's foot, one crease round it where it stands on the deck and leans on the transom
+footed := solid(fitted)
+footed.fitted.fittings.rod_holder round(r: 0.2mm) footed.fitted.gunwaled
+opened := solid(footed)
 openings cut opened
 hawse_s.bore cut opened
 hawse_p.bore cut opened

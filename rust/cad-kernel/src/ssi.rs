@@ -3137,7 +3137,11 @@ fn plane_quadric(pl: &Frame,rf: &Frame,c: &Curve,tol: Tol) -> Option<Vec<Curve>>
 /// both.
 fn plane_cylinder(n: V,h: f64,c: &Frame,r: f64,tol: Tol) -> Vec<Curve> {
     let cos = dot(n,c.z);
-    if cos.abs() <= part::PARALLEL {
+    // (or so near it that the ellipse is longer than any vertex may stand (`part::FARTHEST`): its
+    // parameter read a point of it to no nearer than millimetres, and its start, laid where no edge
+    // crossed it, was a vertex 6e13 off, #3DBenchy's rim cut at 1.3e-12 of its sheer's axis. The
+    // lines stand off it by that slope over the part, thousandths of the tolerance)
+    if cos.abs() <= part::PARALLEL || r/cos.abs() > part::FARTHEST {
         let dist = h-dot(n,c.o);
         let foot = add(c.o,scale(n,dist));
         let w = unit(cross(c.z,n));

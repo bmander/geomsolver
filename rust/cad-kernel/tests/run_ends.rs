@@ -167,3 +167,30 @@ fn an_inside_edge_ending_on_a_sheet_is_its_closed_form() {
     let (before,after) = (volume(&body),volume(&filled));
     assert!(((after-before)-added).abs() <= 1e-9*before,"added {} against {added}",after-before);
 }
+
+/// **A lowered region's chain that comes back across itself is a union there, not glued twice over**
+/// (`recipe`'s `crosses`): seven square bars end to end, each glued to the last at their shared
+/// section, round three corners, the last of them running through the first — a boat's well, its rims
+/// crossing at the stem with no corner's ball between them.  The first and the last overlap in one
+/// cube, held once.
+#[test]
+fn a_chain_of_runs_crossing_itself_is_their_union() {
+    use cad_kernel::build::block;
+    use cad_kernel::recipe::{node,Lowered,Node,Run};
+    let spans = [([0.,0.],[10.,1.]),([10.,0.],[11.,1.]),([10.,1.],[11.,10.]),([10.,10.],[11.,11.]),
+                 ([4.,10.],[10.,11.]),([3.,10.],[4.,11.]),([3.,-5.],[4.,10.])];
+    let built = spans.iter().enumerate()
+        .map(|(i,(a,b))| (i as i64,block([a[0],a[1],0.],[b[0],b[1],1.]).unwrap())).collect();
+    let chain = |n: usize| {
+        let pieces = (0..n as i64).map(|i| Run {node:Node::unmoved(i),within:Vec::new(),kept:Vec::new()}).collect();
+        let joins: Vec<[usize;2]> = (1..n).map(|i| [i-1,i]).collect();
+        let gaps = vec![0.;joins.len()];
+        let solid = node(&Node::Lowered(Lowered {pieces,corners:Vec::new(),rolled:Vec::new(),joins,gaps,stratum:None,
+            beyond:Vec::new()}),&built).unwrap();
+        solid.check(tolerance(solid.size())).unwrap();
+        volume(&solid)
+    };
+    // short of the crossing, the bars end to end; and round to it, less the one cube two hold
+    assert!((chain(6)-28.).abs() < 1e-9,"{}",chain(6));
+    assert!((chain(7)-42.).abs() < 1e-9,"{}",chain(7));
+}

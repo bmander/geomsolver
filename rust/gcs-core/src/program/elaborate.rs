@@ -82,14 +82,16 @@ struct Flat<'a> {
 /// elements that are none, for another pass.
 /// `crossed`: points a bound carried across in a pass before, by key, and the numbers that pass
 /// gave them, written over their seeds (`elaborate`).  `pose`: where a pass before solved, by
-/// key, where the faces a block runs over are read (`at_solve::at_solve`): empty, at the seeds.
+/// key, where the faces a block runs over are read (`at_solve::stands`, `at_solve::at_solve`):
+/// empty, at the seeds; none, not worked out yet, so a pass that would read one reads none and
+/// says so (`SourceMap::unfaced`).
 pub(super) fn elaborate_in(
     p: &Program,
     refused: &BTreeSet<String>,
     crossed: &BTreeMap<String, Vec<f64>>,
     named: &Named,
     faces_settled: bool,
-    pose: &super::Stood,
+    pose: Option<&super::Stood>,
     placing: &views::PlaceMemo,
     carried: &std::cell::RefCell<crate::model::Caches>,
 ) -> Result<Elaborated, Again> {
@@ -939,7 +941,7 @@ fn solids_and_surfaces(
     flat: &Flat<'_>,
     named: &Named,
     settled: bool,
-    pose: &super::Stood,
+    pose: Option<&super::Stood>,
     generated: &BTreeSet<StmtId>,
     held: &BTreeSet<StmtId>,
 ) -> Result<(), Again> {
@@ -954,6 +956,16 @@ fn solids_and_surfaces(
     // the faces of the solids a block runs over, named for the next pass (#183 F4)
     // (named again too where its rounds have come to stand in other layers, #879: which faces
     // meet is read in the layer a round stands in)
+    // (nothing read before the drawing is solved: the bodies built to name their faces stand where
+    // the drawing stands them, so what is built of them is built once, `at_solve::stands`)
+    let Some(pose) = pose else {
+        let unnamed = flat.expansion.face_repeats.iter()
+            .any(|abs| res.of.get(abs).is_some_and(|e| e.kind == EntKind::Solid));
+        map.unfaced = unnamed || !flat.expansion.directions_wanted.is_empty();
+        surfaces::surfaces(sk, res, map, body, skip, diags);
+        envelopes::envelopes(sk, res, map, body, generated, held, diags);
+        return Ok(());
+    };
     // each read held still (#994): a body's stratum and each solid's key worked out once
     let read: &crate::model::Sketch = sk;
     let holding = read.caches.held.open();

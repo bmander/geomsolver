@@ -258,6 +258,21 @@ keys): the plan builds a node written twice once, a sweep's door is asked once b
 a body's stratum is known by its terms' identities (`StratumKey`, `Strata::of`, `Offered`;
 docs/contract/rounds.md) — `solid_graph::a_nodes_identity_is_what_it_is_made_of`.
 
+## What a boundary keeps of itself its copies share, and a change parts them
+
+**Gate:** `family_rounds::a_familys_nets_are_read_once_and_kept_in_it`.
+
+**A boundary keeps what is read of the whole of it once** (`Brep::on_nets_kept`, the boundary on its
+nets; `Brep::kept_of`, whatever is made of it alone by all that is asked of it: the ball rolled along
+a whole smooth crease by its edges, the radius and the tolerance, a run's finished piece), and a copy,
+being the same boundary, shares it: a rim over fourteen walls is fourteen runs, each its stretch of
+one roll, and the gate of the region a run is of reads the piece the body built of it takes. A
+refusal is not kept. **Whatever changes a boundary parts it from its copies first** (`unshare`: the
+editor as it opens and as it finishes, `forget`, a renaming, a pole closed), and what is made by
+changing a copy starts from one that shares nothing (`apart`: moved, reflected, mapped) — a boat
+moved a hundred up and read on the nets of the boat it was a copy of would be rounded where it no
+longer stood.
+
 ## A program writes the solid graph, lowered to a recipe and built by its plan
 
 **Gate:** `solid_graph::the_rust_frontend_writes_the_same_graph`.

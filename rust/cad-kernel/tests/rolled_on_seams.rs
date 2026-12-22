@@ -496,3 +496,51 @@ fn rolled_past_a_cut(Past {ramp: ramp_length,cut: cut_at,bow_to,on: span,untouch
     assert!(wrong.is_empty(),"{} of {checked} points read otherwise than the ball's centres say, the first {:?}",wrong.len(),
         &wrong[..wrong.len().min(8)]);
 }
+
+/// **A crease that comes to nothing where its sides' rounds turn tangent is rolled its whole length**
+/// (`smooth::carried`): a block's two bottom edges rounded 1, and the upright edge between them 0.6,
+/// on down between the two rounds to the point where both lie in the bottom, asked for between the
+/// rounds.  The seams of the two stand at one height, so the ball's contacts cross them in the
+/// vertex's own section; the run was taken for one with no smooth crease to roll along, and
+/// refused at the point it comes to.  What the ball takes is what opening the block by it takes, apart from the
+/// kernel: every point farther than 0.6 from the block's inner body, which is convex, integrated on
+/// a grid.
+#[test]
+fn a_crease_coming_to_nothing_between_two_rounds_is_rolled_its_whole_length() {
+    let (big,r) = (1.,0.6);
+    let mut b = named(block([0.;3],[20.,20.,10.]).unwrap());
+    let sharp = b.clone();
+    for at in [[10.,0.,0.],[0.,10.,0.]] {
+        let piece = cad_kernel::fillet::roll(&sharp,at,big,tolerance(sharp.size())).unwrap().piece;
+        b = combined(&b,&piece,Op::Cut,0.).unwrap();
+    }
+    let want_upright = (1.-PI/4.)*r*r*(10.-big);
+    // how far a wall stands in at a height above the bottom, the block's own and its inner body's
+    let own = |z: f64| big-(big*big-(big-z).powi(2)).max(0.).sqrt();
+    let inner = |z: f64| big-((big-r).powi(2)-(big-z).max(0.).powi(2)).max(0.).sqrt();
+    let away = |p: [f64;3]| {
+        let far = |z: f64| { let w = inner(z); ((w-p[0]).max(0.).powi(2)+(w-p[1]).max(0.).powi(2)+(z-p[2]).powi(2)).sqrt() };
+        let (mut lo,mut hi) = (r,big+r);
+        for _ in 0..40 { let (a,b) = (lo+(hi-lo)/3.,hi-(hi-lo)/3.); if far(a) < far(b) { hi = b } else { lo = a } }
+        far(0.5*(lo+hi))
+    };
+    let n = 96;
+    let h = 1./n as f64;
+    let at = |k: usize| (k as f64+0.5)*h;
+    let mut curved = 0.;
+    for k in 0..n {
+        let w = own(at(k));
+        for i in 0..n { for j in 0..n {
+            // (a cell of the slice, from the corner in to where neither contact reaches)
+            let side = r;
+            let p = [w+side*at(i),w+side*at(j),at(k)];
+            if away(p) > r { curved += side*side*h*h*h }
+        } }
+    }
+    let piece = cad_kernel::fillet::roll(&b,[own(0.3),own(0.3),0.3],r,tolerance(b.size())).unwrap().piece;
+    let took = volume(&piece);
+    assert!((took-want_upright-curved).abs() < 0.01*curved,"it takes {took}, the opening {}",want_upright+curved);
+    let rounded = combined(&b,&piece,Op::Cut,0.).unwrap();
+    rounded.check(1e-6).unwrap();
+    assert!((volume(&b)-volume(&rounded)-took).abs() < 1e-9*volume(&b));
+}

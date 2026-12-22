@@ -38,6 +38,9 @@ fn reads_where(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, 
 enum Poses {
     /// In the world, with every other number: `reads`, the key every other cache keeps.
     World,
+    /// In the world, what is built remembering no entity by its index (`MemoKey::boundary`): each
+    /// entity numbered where the walk first meets it, by its kind and index here.
+    Boundary(std::collections::BTreeMap<(u32, u32), usize>),
     /// Relative to the plane `to`, with `rigid` false once anything read stands in the world
     /// itself, and `reach` the largest number a pose was worked from: a `ShapeKey`'s.  `by` is
     /// the placement the solid in hand is read under (#697): each plane it reads is read where
@@ -55,11 +58,23 @@ impl Poses {
         }
     }
 
+    /// Whether poses are written where they stand in the world.
+    fn in_world(&self) -> bool { !matches!(self, Poses::Relative { .. }) }
+
+    /// Entity `i` of kind `k` as the key says it: its index in the drawing, or how many entities
+    /// the walk met before it — the same wherever the drawing puts others before it.
+    fn id(&mut self, k: EntKind, i: usize) -> f64 {
+        match self {
+            Poses::Boundary(met) => { let n = met.len(); *met.entry((k as u32, i as u32)).or_insert(n) as f64 }
+            _ => i as f64,
+        }
+    }
+
     /// Plane `b`'s pose into `v`: in the world, or relative to the reference where the
     /// placements above it put it.
     fn plane(&mut self, b: &Basis, v: &mut Vec<f64>) {
         match self {
-            Poses::World => {
+            Poses::World | Poses::Boundary(_) => {
                 v.extend(b.u);
                 v.extend(b.v);
                 v.extend(b.o);
@@ -76,7 +91,7 @@ impl Poses {
     /// wherever a solid moved with its reference is placed.
     fn placed(&mut self, pose: Motion, v: &mut Vec<f64>) {
         match self {
-            Poses::World => v.extend(frame_of(pose).into_iter().flatten()),
+            Poses::World | Poses::Boundary(_) => v.extend(frame_of(pose).into_iter().flatten()),
             Poses::Relative { to, reach, by, .. } => {
                 let [o, x, y, z] = frame_of(pose.then(*by));
                 local(to, reach, &[x, y, z], o, v);
@@ -165,7 +180,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
     // and, for a shape key, where the placements above each put it (#697): read under two, it is
     // not one that moves with either
     let mut placed_by = match poses {
-        Poses::World => Vec::new(),
+        Poses::World | Poses::Boundary(_) => Vec::new(),
         Poses::Relative { .. } => vec![None; sk.solids.len()],
     };
     // each solid with the placement it is read under
@@ -182,7 +197,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
         poses.under(by);
         // what its operands are read under: a placement's, its own pose after the one above
         let mut under = by;
-        v.push(s as f64);
+        v.push(poses.id(EntKind::Solid, s as usize));
         name_read(&sol.name, &mut v);
         match &sol.def {
             SolidDef::Swept { source, motion, roll: Roll::Stated(r) } => {
@@ -209,7 +224,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
             // stood elsewhere is moved, not built again
             SolidDef::Placed { source, motion, at } => {
                 v.extend([5.,*source as f64,*motion as f64]);
-                if matches!(poses, Poses::World) { v.push(at.value); }
+                if poses.in_world() { v.push(at.value); }
                 match super::document::placement(sk,*motion,at.value) {
                     Ok(pose) => {
                         poses.placed(pose, &mut v);
@@ -323,6 +338,12 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     }
                 }
             }
+            // a family's boundary is its stepping's, which is the same one exactly while what it
+            // reads of the drawing is (`family::stepping`): told by identity, as a stratum is
+            SolidDef::Family { .. } if matches!(poses, Poses::Boundary(_)) => {
+                v.push(9.0);
+                v.extend(sk.caches.held.family(s as usize, || super::family::boundary_reads(sk, s as usize)));
+            }
             // a family reads what its stations are solved over: every parameter of the drawing
             // and every number a constraint states, since a dimension of the station's reads
             // the running number and so stands at none of the values it now holds
@@ -386,7 +407,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                 }
             }
             SolidDef::Revolve { face, axis, sweep, sense } => {
-                v.extend([1.0, axis.kind as u8 as f64, axis.i() as f64]);
+                v.extend([1.0, axis.kind as u8 as f64, poses.id(axis.kind, axis.i())]);
                 v.push(sweep.value);
                 v.push(if *sense == Sense::Cw { -1.0 } else { 1.0 });
                 face_reads(sk, *face, &mut v, poses);
@@ -404,11 +425,12 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
             SolidDef::Body { stock, on, through, bound } => {
                 // a stratum's terms are the body's but those taken out (`taken`, #994): the same
                 // key as the body's where it was drawn without them, as an earlier pass drew it
-                let kept = |list: &[u32]| -> Vec<f64> {
-                    list.iter().filter(|&&o| !(taken && skip(o as usize))).map(|&i| i as f64)
-                        .collect()
+                let mut kept = |list: &[u32]| -> Vec<f64> {
+                    list.iter().filter(|&&o| !(taken && skip(o as usize)))
+                        .map(|&i| poses.id(EntKind::Solid, i as usize)).collect()
                 };
-                v.extend([2.0, *stock as f64]);
+                v.push(2.0);
+                v.extend(kept(&[*stock]));
                 for list in [on, through, bound] {
                     let kept = kept(list);
                     v.push(kept.len() as f64);
@@ -431,19 +453,21 @@ pub struct MemoKey {
     /// by identity first: what every region of a body rounded all over asks of that body.
     pub(super) reads: std::sync::Arc<Vec<f64>>,
     pub(super) strata: Vec<std::sync::Arc<super::faces::BodyFaces>>,
+    /// Whether it says nothing of where the drawing numbers what it reads (`boundary`).
+    pub(super) anywhere: bool,
 }
 
 impl PartialEq for MemoKey {
     fn eq(&self, o: &MemoKey) -> bool {
-        (std::sync::Arc::ptr_eq(&self.reads, &o.reads) || self.reads == o.reads)
-            && self.strata.len() == o.strata.len()
+        (std::sync::Arc::ptr_eq(&self.reads, &o.reads) || one_drawing(&self.reads, &o.reads))
+            && self.anywhere == o.anywhere && self.strata.len() == o.strata.len()
             && self.strata.iter().zip(&o.strata).all(|(a, b)| std::sync::Arc::ptr_eq(a, b))
     }
 }
 
 impl MemoKey {
     fn read(reads: Vec<f64>, strata: Vec<std::sync::Arc<super::faces::BodyFaces>>) -> MemoKey {
-        MemoKey { reads: std::sync::Arc::new(reads), strata }
+        MemoKey { reads: std::sync::Arc::new(reads), strata, anywhere: false }
     }
 
     /// Everything solid `si` reads (`reads`): walked once a reading held still (`Held::open`).
@@ -458,6 +482,20 @@ impl MemoKey {
         sk.caches.held.key(si, unit, || MemoKey::read(reads(sk, si, unit), Vec::new()))
     }
 
+    /// Everything solid `si` reads, for what is made of its boundary alone (`Caches::exact`,
+    /// `Caches::faces`) and names no entity by its index: the drawing with other things drawn
+    /// before these, or points nothing states anything of beside them, is the same boundary.
+    pub fn boundary(sk: &Sketch, si: usize) -> MemoKey {
+        sk.caches.held.boundary(si, || MemoKey::made(sk, si, &|_| false, false))
+    }
+
+    /// `boundary`, with the solids `skip` says left out as `reads_where` leaves them.
+    fn made(sk: &Sketch, si: usize, skip: &dyn Fn(usize) -> bool, taken: bool) -> MemoKey {
+        let mut poses = Poses::Boundary(Default::default());
+        let reads = reads_from(sk, si, 0.0, skip, taken, &mut poses, Motion::identity());
+        MemoKey { anywhere: true, ..MemoKey::read(reads, Vec::new()) }
+    }
+
     /// What solid `si` reads of its own (`reads_own`), and the strata it reads.
     pub fn own(sk: &Sketch, si: usize, strata: Vec<std::sync::Arc<super::faces::BodyFaces>>) -> MemoKey {
         MemoKey::read(reads_own(sk, si, 0.0), strata)
@@ -469,7 +507,7 @@ impl MemoKey {
     /// body read where it was drawn without them, as an earlier pass of the elaboration drew it
     /// before the rounds over its faces were expanded (#994).
     pub fn except(sk: &Sketch, si: usize, skip: &dyn Fn(usize) -> bool) -> MemoKey {
-        MemoKey::read(reads_where(sk, si, 0.0, skip, true), Vec::new())
+        MemoKey::made(sk, si, skip, true)
     }
 
     /// This key and `more`'s as one: what a construction made of several solids reads.
@@ -555,6 +593,15 @@ pub fn same_reads(a: &[f64], b: &[f64]) -> bool {
     a.len() == b.len() && near(a, b, reach)
 }
 
+/// Whether two keys are one drawing's: every number the same within `NEAR` of the larger of the
+/// two, or of one — of the numbers alone, a key holding some that are no length (a digest, a
+/// number not read) by which nothing else in it is to be measured.  A solve of the same statements
+/// begun again leaves a coordinate a rounding away (the drawing solved to name a body's faces, and
+/// solved again with its rounds made), which is no other body.
+fn one_drawing(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len() && near(a, b, 1.0)
+}
+
 /// Whether two lists of numbers are one within `NEAR` of the larger of each pair, or of `reach`.
 fn near(a: &[f64], b: &[f64], reach: f64) -> bool {
     a.iter().zip(b)
@@ -595,9 +642,13 @@ impl<V> Memo<V> {
 }
 
 impl<V: Clone> Memo<V> {
-    /// What is remembered for solid `i`, where it was built against `key`.
+    /// What is remembered for solid `i`, where it was built against `key`: under another index
+    /// too, where the key says nothing of where the drawing numbers it (`MemoKey::boundary`) — a
+    /// pass that draws more solids before it moves its index.
     pub fn get(&self, i: usize, key: &MemoKey) -> Option<V> {
-        self.0.borrow().get(&i).filter(|(old, _)| old == key).map(|(_, v)| v.clone())
+        let held = self.0.borrow();
+        let others = held.values().filter(|_| key.anywhere);
+        held.get(&i).into_iter().chain(others).find(|(old, _)| old == key).map(|(_, v)| v.clone())
     }
 
     /// Remember `value` for solid `i`, built against `key`.
@@ -674,18 +725,18 @@ fn entity_reads(sk: &Sketch, e: EntRef, v: &mut Vec<f64>, poses: &mut Poses) -> 
 }
 
 fn face_reads(sk: &Sketch, fi: u32, v: &mut Vec<f64>, poses: &mut Poses) {
-    v.push(fi as f64);
+    v.push(poses.id(EntKind::Face, fi as usize));
     let Some(f) = sk.faces.get(fi as usize) else { return };
-    v.extend([f.plane.map_or(-1.0, |p| p as f64), f.holes.len() as f64]);
+    v.extend([f.plane.map_or(-1.0, |p| poses.id(EntKind::Frame, p as usize)), f.holes.len() as f64]);
     for (edges, edge_names) in f.boundaries() {
         v.push(edge_names.len() as f64);
         for name in edge_names { name_read(name, v); }
         v.push(edges.len() as f64);
         for e in edges {
-            v.extend([e.kind as u32 as f64, e.i() as f64]);
+            v.extend([e.kind as u32 as f64, poses.id(e.kind, e.i())]);
             // Closure depends on point identity, even when points share coordinates/parameters.
             let ends = crate::model::edge_ends(sk, *e);
-            v.extend(ends.map_or([-1.0; 2], |(a, b)| [a as f64, b as f64]));
+            v.extend(ends.map_or([-1.0; 2], |(a, b)| [a, b].map(|p| poses.id(EntKind::Point, p as usize))));
             let params = sk.entity_params(*e);
             v.push(params.len() as f64);
             v.extend(params.iter().map(|&p| sk.params[p as usize].value));
@@ -711,7 +762,7 @@ fn face_reads(sk: &Sketch, fi: u32, v: &mut Vec<f64>, poses: &mut Poses) {
     }
     // the page stands still, so a face of none reads no pose in the world: relative to the
     // reference, it is one more plane that moves
-    if f.plane.is_some_and(|p| (p as usize) < sk.frames.len()) || !matches!(poses, Poses::World) {
+    if f.plane.is_some_and(|p| (p as usize) < sk.frames.len()) || !poses.in_world() {
         poses.plane(&face_basis(sk, f), v);
     }
 }

@@ -310,6 +310,19 @@ overlapping takes — and exported with no sliver; the field holding the high en
 the corner's groove ran; a corner on a floor in pieces of one name built; one statement of either
 word refused at the vertex; an edge not built said by its faces).
 
+**A round of its own name is rounded into another by their names**: `foot := a round(r: 1mm) b` and
+`rims := a round(r: 1mm) c`, then `foot round(r: 0.6mm) rims`, is the crease between the two, the
+ball rolled along the whole of it to the point where both turn tangent into `a`
+(`brep::fillet`'s `carried`), going on from the upright edge between `b` and `c` where that is
+rounded alike by a statement of its own. All the faces
+one statement makes are of one name, and a word pairs faces of two, so `rims round rims` pairs none.
+Where the walls lean unequally the two rounds leave them at two heights, and between those the crease
+is one round's with the other's wall: a pair to be named too (`foot round c`), or it is left sharp.
+Where a flat's construction across a seam (`traced_beyond`) is refused, by its faces or by its
+building, a round asked for whole is tried as the ball's (`piece::run`), the gate its judge.
+Gate: `round_onto_round::a_round_goes_on_down_between_two_rounds_to_a_point`; on sheets, the slow
+`benchy::the_gunwales_rims_are_the_references`.
+
 **Against the smooth surface** ([0.149], #422): `F.smooth` (`Member::Smooth`, `FaceRef::smooth`, read
 with `surface`) is the faces named and every face going on from them tangent across a seam
 (`BodyFaces::smooth`: an edge two faces bound whose outward normals are one at its middle), a side

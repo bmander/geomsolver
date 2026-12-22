@@ -522,7 +522,8 @@ fn offset_foot(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> Uv {
         let uv = on(net_inverse(n,p));
         if beyond(uv) { on(net_search(n,p,false)) } else { uv }
     });
-    put(Kind::Net,key,uv);
+    // (a start for the next search, and no answer to one of the sheet's own: the foot of no point)
+    put(Kind::Net,key,uv,[f64::NAN;3]);
     uv
 }
 
@@ -824,6 +825,7 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
     let key = n as *const _ as usize;
     let size = net_size(net);
     let near = NEAR*size;
+    if let Some(uv) = warmed.then(|| crate::util::warm::found(crate::util::warm::Kind::Net,key,p)).flatten() { return uv }
     let start = if warmed { crate::util::warm::get(crate::util::warm::Kind::Net,key) } else { None };
     // The spans whose boxes stand nearest (each boxed by its Bézier points, `nurbs::net_index`),
     // found best first by their boxes alone: the surface lies in its spans' boxes, so no foot is
@@ -862,11 +864,15 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         let nearest = nearest.into_inner();
         let least = nearest[0].0;
         if let Some((_,uv,false)) = warm.filter(|&(d,..)| d <= least+near) { return Some(uv) }
-        nearest.iter().filter(|c| c.1 != usize::MAX).filter_map(|&(_,i)| {
+        // (the nearest span first, and none whose box is no nearer than a foot found)
+        let mut best = warm.map(|(d,uv,_)| (d,uv));
+        for &(g,i) in nearest.iter().filter(|c| c.1 != usize::MAX) {
+            if best.is_some_and(|(d,_)| d <= g) { break }
             let [su,sv] = index.spans[i];
-            newton([0.5*(su[0]+su[1]),0.5*(sv[0]+sv[1])]).map(foot)
-        }).chain(warm.map(|(d,uv,_)| (d,uv)))
-            .min_by(|a,b| a.0.total_cmp(&b.0)).filter(|&(d,_)| d <= least+near).map(|(_,uv)| uv)
+            let Some(found) = newton([0.5*(su[0]+su[1]),0.5*(sv[0]+sv[1])]).map(foot) else { continue };
+            if best.is_none_or(|b| found.0 < b.0) { best = Some(found) }
+        }
+        best.filter(|&(d,_)| d <= least+near).map(|(_,uv)| uv)
     };
     // (a rational sheet indexed as any other, its spans boxed in homogeneous coordinates)
     let uv = indexed().unwrap_or_else(|| {
@@ -924,7 +930,7 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         match best { Some((_,uv)) => uv,None => net_grid_inverse(n,p) }
     });
     // this sheet's foot first, the rest after it, the oldest dropped
-    if warmed { crate::util::warm::put(crate::util::warm::Kind::Net,key,uv); }
+    if warmed { crate::util::warm::put(crate::util::warm::Kind::Net,key,uv,p); }
     uv
 }
 
@@ -2011,6 +2017,11 @@ impl Traced {
     pub(crate) fn carried(a: Surface,b: Surface,pts: Vec<V>,from: &Traced) -> Traced {
         let at = (pts.len() == from.pts.len() && pts.len() >= 2).then(|| Arc::new(from.read().at.clone()));
         Traced {a,b,pts,closed:from.closed,carried:at,read:std::sync::OnceLock::new(),feet:Feet::default(),sags:std::sync::OnceLock::new()}
+    }
+    /// The meeting of `a` and `b` through `pts` with its parameters at them, `at` (`carried_at`): a
+    /// carried trace as it was written.
+    pub(crate) fn placed(a: Surface,b: Surface,pts: Vec<V>,closed: bool,at: Vec<f64>) -> Traced {
+        Traced {carried:Some(Arc::new(at)),..Traced::new(a,b,pts,closed)}
     }
     /// The parameters at its points a trace was carried with (`Traced::carried`), none where it laid
     /// its own.

@@ -348,7 +348,13 @@ pub struct Corner {
     pub vertex: V,
     pub centre: V,
     pub r: f64,
-    pub faces: [Surf; 3],
+    /// The three faces' surfaces in closed form; none where one is not (a sheet: a boat's side at
+    /// its deck's ramp's foot), the corner then read off the body where the recipe builds it
+    /// (`brep::fillet::corner_at`), as the runs rolled along that face are.
+    pub faces: Option<[Surf; 3]>,
+    /// Each of its three sections, one of the runs between two of the faces: the middles of the
+    /// edges that run is along, and where the ball touches the two.
+    pub sections: Vec<(Vec<V>, [V; 2])>,
 }
 
 /// A section turned about an axis (model units): a run round a circle, or a stretch of one, where
@@ -1019,10 +1025,10 @@ fn gated(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<supe
         return Ok(found);
     }
     drop(cache);
-    // (the stratum on its nets, as every rolled piece reads it: read once of the body, which every
-    // region of it gates against, and not again of each region's copy, `brep::fit::on_nets`)
+    // (a copy of the body, which keeps with it what every region of it gates against reads once:
+    // the body on its nets, the balls rolled along its creases, `Brep::kept_of`)
     let built: std::collections::BTreeMap<_, _> =
-        stratum.iter().map(|b| (0, crate::brep::fit::on_nets(b.brep().0).into_owned())).collect();
+        stratum.iter().map(|b| (0, b.brep().0.clone())).collect();
     let brep = crate::brep::recipe::node(&crate::brep::recipe::Node::Lowered(lowered), &built)?;
     let mesh = super::agreement::gate_mesh(&brep)?;
     let built = Rc::new(Gated { key, stratum, brep, mesh, mm });
@@ -1056,7 +1062,7 @@ crate::choice!(Across<Surf> { Flat { legs, split }, Round { radius } });
 crate::choice!(Seam { Circle(a, b, r), Line(a, b) });
 crate::record!(Run { origin, along, edge, span, strokes, within, kept, flush });
 crate::record!(Kept { face, inside });
-crate::record!(Corner { vertex, centre, r, faces });
+crate::record!(Corner { vertex, centre, r, faces, sections });
 crate::record!(Ring { section, axis_origin, axis, angle, beyond });
 crate::record!(Beyond { face, toward, chain, wall, sides, seam, section, ends, run, seamed });
 crate::record!(Rolled { at, r, flat, ends, kept, wedge, beyond, cuts, beside, stands, whole });

@@ -52,14 +52,19 @@ pub(crate) fn cap_zoom<V>(cache: &mut BTreeMap<(usize, (u8, u64)), V>, i: usize)
 /// (`faces::cached`) is worked out once for the reading and handed back by identity to every
 /// later asker, rather than walked again by each: a body rounded all over is asked both by every
 /// region of every edge and corner, each walk as long as the body.  Forgotten when the outermost
-/// reading ends, and never copied: a clone (one a reading changes to read a stratum, `without`)
-/// starts with nothing held, and is held still by none.
+/// reading ends, and never copied by a clone, which starts with nothing held and is held still by
+/// none; the copy a reading makes to read a stratum (`faces::without`) is held for as long as it
+/// lives, with what no body's terms are read by (`Held::beneath`).
 #[derive(Debug, Default)]
 pub struct Held {
     /// How many readings are open, one within another.
     depth: std::cell::Cell<usize>,
     /// Each solid's key, by solid and the bits of the unit it was read at.
     keys: RefCell<BTreeMap<(usize, u64), crate::solid::MemoKey>>,
+    /// Each solid's key as a boundary (`MemoKey::boundary`), by solid.
+    boundaries: RefCell<BTreeMap<usize, crate::solid::MemoKey>>,
+    /// What each face family's boundary reads (`family::boundary_reads`), by solid.
+    families: RefCell<BTreeMap<usize, Vec<f64>>>,
     /// Each body's stratum (`faces::cached`), by body.
     strata: RefCell<BTreeMap<usize, Result<std::sync::Arc<crate::solid::faces::BodyFaces>,
                                             String>>>,
@@ -80,6 +85,8 @@ impl Drop for Holding<'_> {
         self.0.depth.set(depth);
         if depth == 0 {
             self.0.keys.borrow_mut().clear();
+            self.0.boundaries.borrow_mut().clear();
+            self.0.families.borrow_mut().clear();
             self.0.strata.borrow_mut().clear();
         }
     }
@@ -92,6 +99,16 @@ impl Held {
     pub fn open(&self) -> Holding<'_> {
         self.depth.set(self.depth.get() + 1);
         Holding(self)
+    }
+
+    /// **What a stratum's copy of the drawing holds** (`Caches::shared`): where the drawing is held
+    /// still, the copy is too, made and read and dropped inside that reading; and it changes the
+    /// bodies' terms alone, which no family's station reads, so what each family reads is the
+    /// drawing's. Keyed again in every stratum, a drawing's one hull was written out whole for
+    /// each of them, a second a time.
+    fn beneath(&self) -> Held {
+        let families = if self.holding() { self.families.clone() } else { Default::default() };
+        Held { depth: std::cell::Cell::new(self.holding() as usize), families, ..Held::default() }
     }
 
     /// Whether a reading is open.
@@ -118,6 +135,17 @@ impl Held {
     pub(crate) fn key(&self, si: usize, unit: f64, walk: impl FnOnce() -> crate::solid::MemoKey)
         -> crate::solid::MemoKey {
         self.of(&self.keys, (si, unit.to_bits()), walk)
+    }
+
+    /// Solid `si`'s key as a boundary: the one held, else `walk`'s.
+    pub(crate) fn boundary(&self, si: usize, walk: impl FnOnce() -> crate::solid::MemoKey)
+        -> crate::solid::MemoKey {
+        self.of(&self.boundaries, si, walk)
+    }
+
+    /// What family `si`'s boundary reads: what is held, else `walk`'s.
+    pub(crate) fn family(&self, si: usize, walk: impl FnOnce() -> Vec<f64>) -> Vec<f64> {
+        self.of(&self.families, si, walk)
     }
 
     /// Body `body`'s stratum: the one held, else `read`'s.
@@ -355,7 +383,7 @@ impl Caches {
             generated: self.generated.clone(),
             tracks: self.tracks.clone(),
             objects_side: self.objects_side.clone(),
-            held: Held::default(),
+            held: self.held.beneath(),
         }
     }
 

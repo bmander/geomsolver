@@ -26,6 +26,12 @@ fn lettered(doc: &str) -> (gcs_core::program::Elaborated, gcs_core::model::Sketc
 
 /// The solid `name` of the document, built exactly: its volume in mm³.
 fn stage(name: &str) -> f64 {
+    let s = built(name);
+    gcs_core::brep::props::volume(&s.brep) / s.mm.powi(3)
+}
+
+/// The solid `name` of the document, built exactly and checked.
+fn built(name: &str) -> std::rc::Rc<gcs_core::solid::Exact> {
     let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/benchy/benchy.sv")).unwrap();
     let (e, sk) = lettered(&doc);
     // under `SOLVENT_SWEEP_DUMP=<dir>`, each Boolean refused on the way written there, to be made
@@ -34,7 +40,7 @@ fn stage(name: &str) -> f64 {
     let s = gcs_core::brep::swept::dump::refusals(context).run(|| sk.exact_solid(solid_named(&e, name)))
         .unwrap_or_else(|e| panic!("`{name}` is refused: {e}"));
     s.brep.check(1e-6).unwrap_or_else(|e| panic!("`{name}` does not hold: {e}"));
-    gcs_core::brep::props::volume(&s.brep) / s.mm.powi(3)
+    s
 }
 
 fn held(name: &str, want: f64) {
@@ -52,21 +58,56 @@ fn the_bands_rounded_rims_are_the_references() {
     held("band", 2726.185810693);
 }
 
-/// **The well's rounds**: the foot of its walls, of the transom's inside and of the ramp, the rims
-/// along the ramp, the ridge and the foredeck, rounded to 1 with the hawse pipes' bores open in the
-/// well; then the transom's sides to 0.6, down onto the floor's rounds — and the well so rounded cut
-/// from the hull and the band.
+/// **The well's rounds and the gunwale's rims**: the well's rims and its transom's foot rounded to 1
+/// with the hawse pipes' bores open in it, then its bow and its transom's sides to 0.6, on down
+/// between those rounds to a point on the floor, and the well so rounded cut from the hull and the
+/// band; then the outer rim where the hull comes up under the band, one crease round the boat, and
+/// the inner rim, one crease round the well over its walls and the transom.  (The reference rounds
+/// its well's bow after the well is cut, so no stage before this one is the reference's.)
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about four minutes: the well's rounds and the band's")]
-fn the_wells_rounds_are_built() {
-    held("decked", 11188.607482815);
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about four minutes: every rim of the gunwale")]
+fn the_gunwales_rims_are_the_references() {
+    held("gunwaled", 11188.737527589);
 }
 
-/// **The whole boat**, every part of it on and every opening and letter cut: the reference's volume,
-/// its gunwale's rims, the well's bow and the rod holder's foot, 0.3 mm³ together, not rounded yet.
+/// **The rod holder's foot**: once the house and the fittings stand on the deck, the crease round it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about five minutes: every round but the cuts")]
+fn the_rod_holders_foot_is_the_references() {
+    held("footed", 22148.675824672);
+}
+
+/// **The whole boat is brep-bench's** (`integration/benchy`), every part of it on, every opening and
+/// letter cut and every edge rounded: its volume, its area, its centroid (against the radius of
+/// gyration) and its inertia about it (against the largest term), each within the case's 2e-5.
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about six minutes: every round and the whole boat")]
-fn the_whole_boat_is_built() {
-    let got = stage("boat");
-    assert!((got / 15550.999869574227 - 1.).abs() < 3e-5, "the boat is {got}");
+fn the_whole_boat_is_the_references() {
+    use gcs_core::brep::props::{area, moments};
+    const VOLUME: f64 = 15550.999869574227;
+    const AREA: f64 = 9432.403647291821;
+    const CENTROID: [f64; 3] = [1.3799708802954305, -0.0005574275340702653, 13.523699983833676];
+    const INERTIA: [[f64; 3]; 3] = [[2584031.6565697175, 74.95663379742419, -620367.5396081291],
+        [74.95663379742419, 4730170.961831303, -122.42253597895335],
+        [-620367.5396081291, -122.42253597895335, 3412891.862734881]];
+    let s = built("boat");
+    let (b, mm) = (&s.brep, s.mm);
+    let a = b.faces().iter().map(|f| area(b, f)).sum::<f64>() / mm.powi(2);
+    // the moments about the reference's centroid, moved to the boat's own
+    let c = std::array::from_fn(|k| (CENTROID[k] - s.origin[k]) * mm);
+    let m = moments(b, c, mm, [true; 10]);
+    let off: [f64; 3] = std::array::from_fn(|k| m[k + 1] / m[0]);
+    let second = |i: usize, j: usize| m[[[4, 7, 8], [7, 5, 9], [8, 9, 6]][i][j]] - m[0] * off[i] * off[j];
+    let volume = m[0] / mm.powi(3);
+    let inertia = |i: usize, j: usize| {
+        let trace = if i == j { (0..3).map(|k| second(k, k)).sum() } else { 0.0 };
+        (trace - second(i, j)) / mm.powi(3)
+    };
+    let gyration = ((0..3).map(|k| INERTIA[k][k]).sum::<f64>() / 2.0 / VOLUME).sqrt();
+    let stray = off.iter().map(|x| x * x).sum::<f64>().sqrt() / gyration;
+    let turned = (0..9).map(|n| (inertia(n / 3, n % 3) - INERTIA[n / 3][n % 3]).abs())
+        .fold(0.0, f64::max) / INERTIA[1][1];
+    let short = [("volume", (volume / VOLUME - 1.0).abs()), ("area", (a / AREA - 1.0).abs()),
+                 ("centroid", stray), ("inertia", turned)];
+    assert!(short.iter().all(|(_, off)| *off <= AGREES), "off the reference: {short:?}");
 }

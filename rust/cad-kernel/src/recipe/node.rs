@@ -233,7 +233,8 @@ pub struct Lowered { pub pieces: Vec<Run>,pub corners: Vec<Corner>,pub rolled: V
 #[derive(Clone,Debug)]
 pub struct Run { pub node: Node,pub within: Vec<(V,V)>,pub kept: Vec<(Surface,bool)> }
 
-/// A corner's ball: of `radius` about `centre`, its patch at `vertex` between three faces.
+/// A corner's ball: of `radius` about `centre`, its patch at `vertex` between three faces — none
+/// given where one is a sheet no closed form is of: read off the stratum there (`fillet::corner_at`).
 #[derive(Clone,Debug)]
 pub struct Corner { pub vertex: V,pub centre: V,pub radius: f64,pub faces: Vec<Surface> }
 

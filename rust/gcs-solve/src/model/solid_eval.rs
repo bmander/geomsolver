@@ -350,7 +350,7 @@ impl Sketch {
     /// host's build supplied (`supply_exact_solid`), and until one is the refusal says who builds
     /// it, never a build begun on the thread that draws.
     fn own_exact(&self, i: usize) -> Result<std::rc::Rc<crate::solid::Exact>, String> {
-        let key = crate::solid::MemoKey::of(self, i);
+        let key = crate::solid::MemoKey::boundary(self, i);
         let build = || crate::progress::during(|| crate::progress::Work::build(self, i), || {
             if !crate::solid::cad::contains_sweep(self, i) {
                 return crate::solid::build_exact(self, i).map(std::rc::Rc::new);
@@ -368,12 +368,12 @@ impl Sketch {
     /// the drawing as it stands now: its evaluation then reads the B-rep, as a static solid's does
     /// (`EvaluatedSolid::from_brep`), until the drawing changes.
     pub fn supply_exact_solid(&self, i: usize, exact: crate::solid::Exact) {
-        self.caches.exact.put(i, crate::solid::MemoKey::of(self, i), Ok(std::rc::Rc::new(exact)));
+        self.caches.exact.put(i, crate::solid::MemoKey::boundary(self, i), Ok(std::rc::Rc::new(exact)));
     }
 
     /// The exact B-rep supplied for swept solid `i` against the drawing as it stands, if any.
     pub fn supplied_exact_solid(&self, i: usize) -> Option<std::rc::Rc<crate::solid::Exact>> {
-        self.caches.exact.get(i, &crate::solid::MemoKey::of(self, i)).and_then(Result::ok)
+        self.caches.exact.get(i, &crate::solid::MemoKey::boundary(self, i)).and_then(Result::ok)
     }
 
     /// **What a host meshing swept solids elsewhere has to mesh** (`FieldMeshing::Deferred`): the

@@ -390,7 +390,11 @@ stratum and each listed face's patches): a plane by its normal, a cylinder, an e
 revolved line along the axis by that line, a cone, a sphere, a torus and a revolved circle along
 nothing, a fitted surface, a blend, a family's wall and an affine image unread (E103, naming the
 kind, as for a round's face the stratum has not, a body cut by a sweep, a name that is no face and
-a direction not drawn). The direction is read off the drawing where the faces are named, only
+a direction not drawn). **Faces are named where the drawing solves, from the start**: the pass that
+first meets a block over a solid's faces, or a direction asked of one, reads none and says so
+(`SourceMap::unfaced`); its drawing is solved (`at_solve::stands`) and the next pass names the faces
+there, so a body built to name its faces is the drawing's own and not one more at the seeds — at the
+seeds still where that pass refused anything or the solve does not settle. The direction is read off the drawing where the faces are named, only
 once a walk has asked for it (`Expansion::directions_wanted`, read by `program::at_solve::direction`
 — an axis or a line by `analysis::direction`, a frame's `u`, `v` and `normal` or `n` off its basis
 — and carried in `Again::Faces` with the faces, one `flatten::Named`, a pass more), so `std.z` in a

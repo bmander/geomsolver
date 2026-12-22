@@ -310,8 +310,13 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   **Exact exports**. Reuse a validated round or chamfer only when its terms,
   measured inputs and the recipe, origin and inputs of the body it reads match.
   Persist static parts under the kernel's solved recipe
-  identity. Recheck the loaded boundary. Mirrored parts and continuous sweeps take
-  their regular paths. Always write current names, colours and placements and
+  identity, and where the store keeps exact parts each body built on the way too
+  (`Incremental::body`, told as `Made::BodyReused`), with what each placed or
+  reflected operand is of (`Incremental::identity`), so an edit builds the bodies it
+  changes and those standing on them. A face family's march and the walls read of it are
+  kept so too (`Incremental::kept`), by the digest of all its stepping reads
+  (`family::stepping_key`): gate `held_still::another_run_reads_back_the_march_of_a_family`. Recheck the loaded boundary. Mirrored parts
+  and continuous sweeps take their regular paths. Always write current names, colours and placements and
   verify STEP. `--progress` counts reused and rebuilt parts once per definition.
   `gcs-cli/tests/incremental.rs` compares fresh processes with clean outputs and
   exercises the standalone files. The slow tier includes the 13 rounded pads.

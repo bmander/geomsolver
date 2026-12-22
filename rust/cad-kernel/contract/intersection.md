@@ -437,6 +437,18 @@ The gate reads every point of each face of the once-cut thread inside its box, e
 section at the second plane where the thread's definition puts it, and both hands' twice-cut
 threads one volume.
 
+## Whoever asks of a face often reads how far it is tile by tile
+
+**Gate:** `family_rounds::a_face_is_no_nearer_than_its_tiles_boxes_say`.
+
+**A face is no nearer than the nearest of its tiles' boxes** (`Located::patch_gap`): eight a side
+over the parameters its loops reach, each its surface's enclosure (`enclose`) grown by the loosest
+of its edges and the tolerance, read the first time the face is asked of, never less than its one
+box says (`face_gap`); a plane's box is taken as it is, and so is the box of a face no enclosure
+bounds. A wall bending half way round a hull fills a box the size of the hull, and every point of
+the deck was within the box of nearly every wall of it: a field reading the faces near a point read
+the feet of thirty of them, where two were near.
+
 ## Two circles in one plane meet as far apart as they stand
 
 **Gate:** `brep_lobes::two_circles_overlapping_a_few_tolerances_cross_twice`; in the solver's suite
@@ -450,6 +462,16 @@ cylinders through the circles meet in, a third vertex on the edge
 once cut its chords short by more than a narrow strip beside it is wide, and read the strip at the
 hole next to it (a turned rim's chamfer from 32 out,
 `round_lowering::a_wide_turned_rim_is_chamfered_and_rounded_exactly`).
+
+## A plane a hair off a cylinder's axis meets it in two lines
+
+**Gate:** `meeting::a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines`.
+
+**A plane parallel to a cylinder's axis, or leaning so little that their ellipse is longer than any
+vertex may stand (`part::FARTHEST`), meets it in two lines** (`ssi`'s `plane_cylinder`), as far off
+the ellipse over a part as that lean is, thousandths of the tolerance. Over the bar for parallel by a
+third, the 3DBenchy's rim cut along its sheer's cylinder was an ellipse 6e13 long, a point of it
+read to no nearer than millimetres, and a vertex laid at its start.
 
 ## A line meets a cylinder or a sphere in closed form
 

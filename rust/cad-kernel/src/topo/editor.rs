@@ -679,20 +679,20 @@ impl Editor {
     /// boundaries. A solid is finished by `finish_checked`, or certified on the counts kept here
     /// (`certify_single_shell`, the kernel's `query::certify_shells`), which leave an open or
     /// non-manifold boundary uncertified.
-    pub fn finish(self) -> Brep { self.b }
+    pub fn finish(mut self) -> Brep { self.b.unshare(); self.b }
 
     /// Validate all topological and geometric invariants at `tol` and return the finished solid
     /// [`Brep`]: the use counts kept here first (`check_topology`), then the geometry (`check`).
     pub fn finish_checked(self,tol: f64) -> Result<Brep,KernelError> {
         self.check_topology()?;
         self.b.check(tol)?;
-        Ok(self.b)
+        Ok(self.finish())
     }
 
     /// Internal deserialization hook for exact bit-for-bit debug dump replay (`swept::dump`).
     pub(crate) fn from_dump(vertices: Vec<(V,f64)>,edges: Vec<(EdgeCurve,[f64;2],[u32;2],f64)>,faces: Vec<Face>) -> Brep {
         let vertices = vertices.into_iter().map(|(p,tol)| Vertex {p,tol}).collect();
         let edges = edges.into_iter().map(|(curve,t,v,tol)| Edge {curve,t,v:v.map(VertexId),tol}).collect();
-        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history:Vec::new(),uses:std::sync::OnceLock::new(),nets:std::sync::OnceLock::new()}
+        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history:Vec::new(),uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Default::default()}
     }
 }

@@ -8,6 +8,29 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The round of a smooth crease gives the Booleans its contact with each
+  sheet it runs along, as it did with each plane and quadric: a rim round
+  a hull's walls was refused.
+- `Located::patch_gap`: how far a face is at least, read tile by tile: a
+  wall bending round a hull is within no box of the size of the hull.
+- A copy of a boundary shares what is kept of it (its nets, the balls
+  rolled along its creases) until either is changed, and a ball is rolled
+  along a whole smooth crease once however many runs of it are asked.
+- A boundary written (`swept::dump::write`) keeps the meetings it gives,
+  that its shell is certified, and the parameters of a trace carried from
+  another, which was refused.
+- A plane leaning a few 1e-12 off a cylinder's axis meets it in two
+  lines, not in an ellipse 1e13 long.
+- A crease between two rounds that comes to nothing where they turn
+  tangent is rolled its whole length: it was refused at that point.
+- A lowered chain whose runs cross with no corner's ball between them is
+  unioned where they cross, not glued twice over what they share.
+- A corner's ball on a sheet no closed form is of is read off the body
+  the runs are rolled along (`recipe::Corner` with no `faces`).
+- A point's foot on a net or a family's wall asked again bit for bit is
+  the one found, with no search.
+- `recipe::plan::reads` lists what a lowered region reads: its pieces'
+  nodes and the terms of the body it rolls a ball against.
 - A run's stretch of a whole smooth crease (`recipe::Whole`) is cut
   about its own ends where a cut's plane, run on, passes through the run
   elsewhere: a boss's root over a tangent seam, each side's run nearly

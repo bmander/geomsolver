@@ -358,8 +358,20 @@ fn glued_node(pieces: &[Node],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<
 fn lowered_node(n: &Lowered,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64,
                 strata: &mut Strata) -> Built {
     let mut pieces = n.pieces.iter().map(|piece| lowered_run(piece,built,built_names,floor)).collect::<Result<Vec<_>,_>>()?;
+    let stratum = match &n.stratum {
+        Some(s) if !n.rolled.is_empty() || n.corners.iter().any(|c| c.faces.is_empty()) => Some(written(s,built,built_names,floor,strata)?),
+        _ => None,
+    };
+    let stratum = || stratum.as_ref().map(|s| &s.solid).ok_or_else(|| KernelError::failed("recipe: no `stratum`"));
     for c in &n.corners {
         let (vertex,centre,radius) = (c.vertex,c.centre,c.radius);
+        // (a face no closed form is of: the corner read off the body the runs are rolled along)
+        if c.faces.is_empty() {
+            let b = stratum()?;
+            let corner = || super::fillet::corner_at(b,vertex,radius,tolerance_over(b.size(),floor));
+            pieces.push((*b.kept_of(format!("{c:?}|{floor:?}"),|| corner().map(|c| c.piece).map_err(|e| e.saying(|e| format!("a corner: {e}"))))?).clone());
+            continue;
+        }
         let [a,b,s] = &c.faces[..] else { return Err(KernelError::failed("recipe: a corner stands between three faces")) };
         let tol = tolerance_over(1.+radius+crate::util::space::norm(vertex),floor);
         pieces.push(super::fillet::corner_among(vertex,centre,radius,[a,b,s],tol).map_err(|e| e.saying(|e| format!("a corner: {e}")))?);
@@ -368,8 +380,7 @@ fn lowered_node(n: &Lowered,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i6
     // but the late ones make it (the stratum), each piece the material it adds or takes
     let first_rolled = pieces.len();
     if !n.rolled.is_empty() {
-        let stratum = written(n.stratum.as_ref().ok_or_else(|| KernelError::failed("recipe: no `stratum`"))?,built,built_names,floor,strata)?;
-        let stratum = &stratum.solid;
+        let stratum = stratum()?;
         let tol = tolerance_over(stratum.size(),floor);
         for k in &n.rolled {
             pieces.push(rolled_run(k,stratum,tol,floor)?);
@@ -398,8 +409,14 @@ fn lowered_node(n: &Lowered,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i6
 
 /// One rolled run of a `lowered` node: the ball rolled along it against the `stratum`, or a
 /// chamfer's flat cut along it instead (#218's 6), cut at the section of each corner standing at
-/// an end of its run, which takes the rest (#218's 7).
+/// an end of its run, which takes the rest (#218's 7). Made once of a stratum (`Brep::kept_of`):
+/// the gate of the region the run is of and the body it is a term of ask the same piece.
 fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
+    stratum.kept_of(format!("{k:?}|{tol:?}|{floor:?}"),|| run_rolled(k,stratum,tol,floor)).map(|p| (*p).clone())
+}
+
+/// `rolled_run`'s piece, made.
+fn run_rolled(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
     let mut piece = match k.flat {
         Some((legs,on)) => super::fillet::flat_along(stratum,k.at,legs,Some(on),tol).map_err(|e| e.saying(|e| format!("a flat along a run: {e}")))?,
         None if k.beside => super::fillet::roll_beside(stratum,k.at,k.radius,tol)
@@ -409,7 +426,7 @@ fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
             Some(w) => {
                 let rolled = super::fillet::roll_whole(stratum,k.at,k.radius,tol)
                     .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease: {e}")))?;
-                stretch(rolled,k.at,k.radius,w,floor)?
+                stretch(&rolled,k.at,k.radius,w,floor)?
             }
             None => super::fillet::roll_across(stratum,k.at,k.radius,tol,&k.wedge)
                 .map_err(|e| e.saying(|e| format!("a rolled round: {e}")))?.piece,
@@ -448,9 +465,9 @@ fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
 /// cuts off at a few degrees leaves its round standing within the cut millimetres on, and the run
 /// cut off there is the run that round is the field's (Benchy's band, the knuckle's run a few
 /// hundredths long before a carrier's cylinder cuts it off, the sliver of its round 3 mm on).
-fn stretch(rolled: super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole,floor: f64) -> Built {
-    let slices = sliced(&rolled,on,radius,w);
-    let mut piece = rolled.piece;
+fn stretch(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole,floor: f64) -> Built {
+    let slices = sliced(rolled,on,radius,w);
+    let mut piece = rolled.piece.clone();
     if let Some(&(a,..)) = w.cuts.first() {
         let grow = 2.*rolled.reach+radius;
         let [mut lo,mut hi] = w.within;
@@ -543,7 +560,8 @@ fn lowered_run(piece: &Run,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64
 /// A lowered region's pieces, those `joins` names glued at their shared sections into chains, each
 /// walked from its first piece breadth first at the tolerance of its pieces (looser at a rolled
 /// piece's, those from `first_rolled` on, and at a seam's whose two sections stand `gaps` apart),
-/// and the chains set beside one another (`beside`).
+/// and the chains set beside one another (`beside`).  A piece that crosses one its chain holds is
+/// not glued to it: it starts a chain of its own, and the two are unioned (`crosses`).
 fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,floor: f64) -> Built {
     if joins.iter().flatten().any(|&k| k >= pieces.len()) { return Err(KernelError::failed("recipe: a join names no piece")) }
     if gaps.len() != joins.len() { return Err(KernelError::failed("recipe: a join's gap is not given")) }
@@ -559,12 +577,14 @@ fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,
         if done[first] { continue }
         done[first] = true;
         let mut chain = pieces[first].clone();
+        let mut held = vec![first];
         let mut measured = false;
         let mut queue = std::collections::VecDeque::from([first]);
         while let Some(i) = queue.pop_front() {
             for &(k,gap) in &next[i] {
-                if done[k] { continue }
+                if done[k] || crosses(pieces,&next,&held,k,floor) { continue }
                 done[k] = true;
+                held.push(k);
                 // a rolled piece's cap is cut from its fitted canal: its edges are the cell's
                 // to within the canal's fit (`fillet::roll`'s bar, a ten-millionth of the
                 // boundary), and the shared edges are measured once the chain is whole; so at a
@@ -584,6 +604,24 @@ fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,
         solid = Some(match solid { None => chain,Some(s) => beside(&s,&chain,floor)? });
     }
     solid.ok_or_else(|| KernelError::failed("recipe: a lowered region of no pieces"))
+}
+
+/// **Whether piece `k` crosses one of those a chain has `held`** — other than one it is joined to,
+/// or one joined to the same piece it is (the runs of one corner, each in its own section of it):
+/// glued on, the chain would lie twice over what the two share, no solid. A chain going round comes
+/// back to itself so where two of its runs end across one another with no corner between them (a
+/// boat's well: its floor's crease and its two sides' rims, a ball's corner each side of the ramp's
+/// foot, and the rims crossing at the stem).
+fn crosses(pieces: &[Brep],next: &[Vec<(usize,f64)>],held: &[usize],k: usize,floor: f64) -> bool {
+    let joined = |i: usize,j: usize| next[i].iter().any(|n| n.0 == j);
+    let (lo,hi) = pieces[k].bounds();
+    held.iter().filter(|&&i| !joined(i,k) && !next[k].iter().any(|&(m,_)| joined(m,i))).any(|&i| {
+        let (a,b) = pieces[i].bounds();
+        if (0..3).any(|x| a[x] > hi[x] || lo[x] > b[x]) { return false }
+        let size = pieces[i].size().max(pieces[k].size());
+        combined(&pieces[i],&pieces[k],Op::Common,floor)
+            .is_ok_and(|c| !c.faces().is_empty() && super::props::volume(&c) > 1e-9*size.dpowi(3))
+    })
 }
 
 /// Two chains of a lowered region unioned, or — where they only touch, along a line their ends

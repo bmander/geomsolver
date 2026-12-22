@@ -364,18 +364,18 @@ impl Blend {
         // at a second a meeting on a tapered thread's flank)
         if self.held_apart() {
             if let Some(uv) = last().map(|f| self.newton(p,f)).filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach()) {
-                crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv);
+                crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv,p);
                 return uv
             }
         }
         if let Some(uv) = self.carried_uv(p) {
-            if warmed && self.held_apart() { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
+            if warmed && self.held_apart() { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv,p) }
             return uv
         }
         let warm = last().map(|f| self.newton(p,f))
             .filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach());
         let uv = warm.or_else(|| self.from_level(p)).unwrap_or_else(|| self.searched(p));
-        if warmed { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
+        if warmed { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv,p) }
         uv
     }
     /// **Whether the patch is a line's carried so it comes back near itself nowhere**: its section

@@ -124,7 +124,8 @@ cubics both ways, the arc fitted and every stretch doubled from 64, was 257 × 6
 ## A round's piece gives the Booleans its contacts
 
 **Gate:** `brep::a_rounds_piece_gives_its_canals_contacts`,
-`family_rounds::a_rounds_piece_gives_its_contact_with_a_sheet`.
+`family_rounds::a_rounds_piece_gives_its_contact_with_a_sheet`,
+`family_rounds::a_smooth_creases_piece_gives_its_contact_with_a_sheet`.
 
 **A round's piece gives the Booleans its contacts** (`fillet::canal_given`, `Brep::given`): the
 canal touches each face it rounds along its contact and meets that face's surface nowhere else — the
@@ -135,7 +136,9 @@ on it all along, read at the contact's knots and thrice between (`lies_on`): a s
 carried on past the domain of is left there by its contact, and is read as any meeting is. A well's
 transom, splines and lines swept straight, against the round of its side was searched for places the
 two touch a hundredth of a millimetre at a time, minutes on end or not at all by the last digits of
-its walls. Every arrangement lays its operands' given
+its walls. A canal rolled along a smooth crease (`smooth::roll_on`) gives its contact with each
+face it runs along the same way, a stretch of the contact a face, a sheet's as a plane's: a
+gunwale's rim round a hull's sheets was refused for the one it had not given. Every arrangement lays its operands' given
 meetings with no search (`arrange_phases`), and its result, a trim's and a split's cells hand them
 on while a face of theirs still lies on the canal (`boolean::given_on`), as `glued` and `Brep::join`
 do, and `Brep::moved` and `Brep::reflected` carry them with the faces (an affine image's are
@@ -439,6 +442,27 @@ a slab under a well whose floor rounds up into a wall leaning back, bowed toward
 rounded over into the top, and a post leaning with the wall half in it: its foot's piece adds
 itself to the slab whole, and its strip on the post is seamed by one line along the post's axis, on
 the post.
+
+## A crease that comes to nothing is rolled its whole length
+
+**Gate:** `rolled_on_seams::a_crease_coming_to_nothing_between_two_rounds_is_rolled_its_whole_length`.
+
+**A run ending where its two sides turn tangent is one canal along the whole smooth crease**
+(`smooth::carried`), whether or not its ball's contacts cross the seams on the way in the vertices'
+own sections: its spine ends there, and only the canal along the crease ends with it. An upright
+edge between two edges' rounds, rounded less than they are, goes on down between them to the point
+where both lie in the floor (the 3DBenchy's well at its transom's corners); held to the opening by
+the ball, integrated apart from the kernel.
+
+## A lowered chain that crosses itself is unioned there
+
+**Gate:** `run_ends::a_chain_of_runs_crossing_itself_is_their_union`.
+
+**A piece is glued to its chain only where it crosses no piece the chain holds** (`recipe`'s
+`crosses`: other than one it is joined to, or one joined to the same piece); one that does starts a
+chain of its own, unioned with the first. A chain is glued at shared sections alone, so one coming
+back through itself lay twice over what the two share, no solid: the rims of a boat's well, a
+corner's ball each side of its ramp's foot and none where they cross at the stem.
 
 ## A side's pieces of one surface are one face to a crease rolled across seams
 

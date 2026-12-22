@@ -12,8 +12,8 @@
 //! quadrics, the torus, a surface of revolution, a swept sheet (`Blend`), an affine image, a
 //! B-spline, a face family's wall and the rails and rims along it (#942 F5), a chain of curves, a
 //! lifted trochoid (a tapered thread's corner), a screwed line's sheet cut by a plane, and a trace
-//! by its two surfaces and its points (#880 K1); a kind none of them is (a trace carried onto its
-//! surfaces with another's parameters) is refused by name.
+//! by its two surfaces and its points (#880 K1), with its parameters at them where it was carried
+//! from another; any other kind is refused by name.
 use crate::KernelError;
 use crate::{topo::Given,boolean::{arrangement_reached,Op,Refused}};
 use crate::complex::Complex;
@@ -209,10 +209,14 @@ fn curve(out: &mut Written,c: &Curve) -> Result<Json,KernelError> {
             object([("kind","chain".into()),("pieces",Json::Arr(c.pieces.iter().map(|(x,span)| Ok(object([("curve",curve(out,x)?),("span",reals(span))])))
                 .collect::<Result<Vec<_>,KernelError>>()?))]),
         // a trace by its two surfaces and its points, which are all it is (#880 K1: a built solid
-        // kept whole, to be judged again apart from its build) — but for one carried onto them with
-        // another's parameters, which are not written
-        Curve::Traced(t) if t.carried_at().is_none() => object([("kind","traced".into()),("a",surface(out,&t.a)?),("b",surface(out,&t.b)?),
-            ("pts",Json::Arr(t.pts.iter().map(|&p| v3(p)).collect())),("closed",t.closed.into())]),
+        // kept whole, to be judged again apart from its build) — and, for one carried onto them
+        // with another's parameters, those
+        Curve::Traced(t) => {
+            let mut o = object([("kind","traced".into()),("a",surface(out,&t.a)?),("b",surface(out,&t.b)?),
+                ("pts",Json::Arr(t.pts.iter().map(|&p| v3(p)).collect())),("closed",t.closed.into())]);
+            if let Some(at) = t.carried_at() { o.set("at",reals(at)) }
+            o
+        }
         other => return Err(KernelError::failed(format!("sweep dump: a {} curve is not written",other.kind()))),
     })
 }
@@ -256,8 +260,15 @@ fn rcurve(r: &mut Read,j: &Json) -> Result<Curve,KernelError> {
             .collect::<Result<Vec<_>,KernelError>>()?)?,
         "rail" => crate::family::Rail::curve(rshared(r,field(j,"sheet")?)?,num(j,"u")?),
         "rim" => crate::family::Rim::curve(rshared(r,field(j,"sheet")?)?,num(j,"s")?),
-        "traced" => Curve::Traced(Arc::new(crate::geom::Traced::new(rsurface(r,field(j,"a")?)?,rsurface(r,field(j,"b")?)?,
-            field(j,"pts")?.arr().iter().map(rv3).collect(),field(j,"closed")?.as_bool()))),
+        "traced" => {
+            let (a,b,closed) = (rsurface(r,field(j,"a")?)?,rsurface(r,field(j,"b")?)?,field(j,"closed")?.as_bool());
+            let pts: Vec<V> = field(j,"pts")?.arr().iter().map(rv3).collect();
+            Curve::Traced(Arc::new(match j.get("at").map(rreals) {
+                Some(at) if at.len() == pts.len() => crate::geom::Traced::placed(a,b,pts,closed,at),
+                Some(at) => return Err(KernelError::failed(format!("sweep dump: a trace of {} points and {} parameters",pts.len(),at.len()))),
+                None => crate::geom::Traced::new(a,b,pts,closed),
+            }))
+        }
         k => return Err(KernelError::failed(format!("sweep dump: a curve of kind `{k}`"))),
     })
 }
@@ -331,7 +342,8 @@ fn rpcurve(r: &mut Read,j: &Json) -> Result<Pcurve,KernelError> {
 }
 
 /// **A B-rep written whole**: every vertex, edge and use as it is, each curve and surface by its
-/// exact parameters (`read` gives it back bit for bit).
+/// exact parameters, the meetings of its surfaces known by construction (`Brep::given`) and that
+/// its one shell is certified, where it is (`read` gives it back bit for bit).
 pub fn write(b: &Brep) -> Result<String,KernelError> { written(&mut Written::default(),b) }
 
 /// `write`, its walls numbered with the rest of the dump `w` is.
@@ -349,7 +361,10 @@ fn written(out: &mut Written,b: &Brep) -> Result<String,KernelError> {
         }).collect::<Result<Vec<_>,_>>()?;
         Ok(object([("surface",surface(out,&f.surface)?),("reversed",f.reversed.into()),("solid",f.name.solid.clone().into()),("name",f.name.face.clone().into()),("loops",Json::Arr(loops))]))
     }).collect::<Result<Vec<_>,_>>()?;
-    Ok(object([("vertices",vertices),("edges",Json::Arr(edges)),("faces",Json::Arr(faces))]).dump(None))
+    let mut o = object([("vertices",vertices),("edges",Json::Arr(edges)),("faces",Json::Arr(faces))]);
+    if !b.given().is_empty() { o.set("given",givens(out,b.given())?) }
+    if !b.shells().is_empty() { o.set("certified",true.into()) }
+    Ok(o.dump(None))
 }
 
 /// The B-rep `write` wrote.
@@ -376,7 +391,14 @@ fn read_in(r: &mut Read,text: &str) -> Result<Brep,KernelError> {
         };
         Ok(Face {surface:rsurface(r,field(f,"surface")?)?,reversed:field(f,"reversed")?.as_bool(),loops,name})
     }).collect::<Result<Vec<_>,_>>()?;
-    Ok(crate::topo::Editor::from_dump(vertices,edges,faces))
+    let mut b = crate::topo::Editor::from_dump(vertices,edges,faces);
+    if let Some(g) = j.get("given") {
+        let given = rgivens(r,g)?;
+        let mut e = b.edit();
+        e.set_given(given);
+        b = e.finish();
+    }
+    Ok(if j.get("certified").is_some_and(Json::as_bool) { crate::query::certify_shells(b) } else { b })
 }
 
 /// What an arrangement was given: its domain, the reach its candidates were met within where they

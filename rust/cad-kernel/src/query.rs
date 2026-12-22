@@ -2895,6 +2895,8 @@ pub struct Located<'a> {
     drawn: Vec<std::sync::OnceLock<(Outline,[Uv;2])>>,
     /// Each face's box in space (`face_box`).
     space: Vec<([f64;3],[f64;3])>,
+    /// Each face's boxes tile by tile (`patch_gap`), read the first time it is asked for.
+    tiles: Vec<std::sync::OnceLock<Vec<([f64;3],[f64;3])>>>,
     /// Each face's seams (`Face::seams`), which bound nothing.
     seams: Vec<std::collections::BTreeSet<EdgeId>>,
     /// Each edge's box in space (`edge_box`).
@@ -2967,9 +2969,9 @@ impl<'a> Located<'a> {
     pub fn owned(b: Brep,tol: f64) -> Located<'static> { Located::owned_within(b,Tol::new(tol)) }
     /// `owned` of a tolerance made (`Tol`): what the layer calls, its own in hand.
     pub(crate) fn owned_within(b: Brep,tol: Tol) -> Located<'static> {
-        let (tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut,indexed) = { let l = Located::within(&b,tol);
-            (l.tol,l.coarse,l.drawn,l.space,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut,l.indexed) };
-        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut,indexed}
+        let (tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed) = { let l = Located::within(&b,tol);
+            (l.tol,l.coarse,l.drawn,l.space,l.tiles,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut,l.indexed) };
+        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed}
     }
     pub fn new(b: &'a Brep,tol: f64) -> Located<'a> { Located::within(b,Tol::new(tol)) }
     /// `new` of a tolerance made (`Tol`): what the layer calls, its own in hand.
@@ -2984,10 +2986,11 @@ impl<'a> Located<'a> {
         let space: Vec<([f64;3],[f64;3])> = (0..b.faces().len()).map(|fi| known(fi).unwrap_or_else(|| face_box(b,fi))).collect();
         let mut whole = super::geom::EMPTY;
         for &bx in &space { super::geom::widen(&mut whole,bx) }
+        let tiles = b.faces().iter().map(|_| std::sync::OnceLock::new()).collect();
         let seams = b.faces().iter().map(Face::seams).collect();
         let edge_space = (0..b.edges().len()).map(|e| edge_box(b,e,size)).collect();
         let (grown,cut) = ((0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect());
-        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut,indexed:std::sync::OnceLock::new()}
+        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed:std::sync::OnceLock::new()}
     }
 
     fn outline(&self,fi: usize,bar: f64) -> Outline {
@@ -3156,6 +3159,39 @@ impl<'a> Located<'a> {
 
     /// How far face `fi`'s box is from `p`: no point of the face or its edges is nearer.
     pub fn face_gap(&self,fi: usize,p: V) -> f64 { gap(self.space[fi],p) }
+
+    /// **How far face `fi` is from `p` at least, read tile by tile**: `face_gap`, or where `p` is
+    /// nearer another tile of the face's surface than that (`TILES` a side over the parameters its
+    /// loops reach, each boxed by its enclosure), the nearest tile's box. A wall bending half way
+    /// round a hull fills a box the size of the hull, and a point across the deck from it is within
+    /// that box; no tile of it is near. For whoever asks of a face often: the tiles are read once.
+    pub fn patch_gap(&self,fi: usize,p: V) -> f64 {
+        let whole = self.face_gap(fi,p);
+        let tiles = self.tiles[fi].get_or_init(|| self.tiled(fi));
+        if tiles.is_empty() { return whole }
+        tiles.iter().map(|&t| gap(t,p)).fold(f64::INFINITY,f64::min).max(whole)
+    }
+
+    /// Face `fi`'s tiles (`patch_gap`), each grown by what its edges and its reading may stand off
+    /// its surface; none for a plane's (as near its box as any tile), and none where an enclosure
+    /// does not bound one.
+    fn tiled(&self,fi: usize) -> Vec<([f64;3],[f64;3])> {
+        /// The tiles a side: one is an eighth of the face's length, of the order of its width.
+        const TILES: usize = 8;
+        let f = &self.b.faces()[fi];
+        if f.loops.is_empty() || matches!(f.surface,Surface::Plane(_)) { return Vec::new() }
+        let range = self.b.parameter_range(f);
+        let pad = f.loops.iter().flatten().map(|c| self.b[c.edge].tol()).fold(self.tol.length(),f64::max);
+        let cell = |k: usize,i: usize| { let [lo,hi] = range[k]; let at = |j: usize| lo+(hi-lo)*j as f64/TILES as f64; [at(i),at(i+1)] };
+        let mut out = Vec::with_capacity(TILES*TILES);
+        for i in 0..TILES { for j in 0..TILES {
+            let at = crate::enclose::Enclosed::enclose(&f.surface,[cell(0,i),cell(1,j)]).at;
+            let [Some(x),Some(y),Some(z)] = at.map(|x| x.bounds()) else { return Vec::new() };
+            let b = [x,y,z];
+            out.push((b.map(|[lo,_]| lo-pad),b.map(|[_,hi]| hi+pad)));
+        } }
+        out
+    }
 
     /// The faces' boxes in a tree, grown by twice `Tol::both` (past what any reading of them grows
     /// them by, so the tree's slabs, read in another order of rounding, leave out none it would

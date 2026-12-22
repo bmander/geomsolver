@@ -123,6 +123,51 @@ pub struct Stepping {
     walls: std::cell::OnceCell<Result<Rc<Walls>, String>>,
     /// Where its station stands solved at home, and everything else its stepping reads (`home`).
     home: Option<(String, Vec<f64>)>,
+    /// A number of its own, by which what is built of it is remembered (`boundary_reads`).
+    id: u64,
+    /// The digest of what its stepping reads (`stepping_key`), by which a store keeps it and its
+    /// walls for another run (`Incremental::kept`).
+    reads: u64,
+}
+
+crate::record!(Station { s, basis, page, world, x });
+
+/// A family stepped, as a store keeps it: one that integrates a rate has none, its flows shared
+/// with the walls run after it.
+impl crate::archive::Wire for Family {
+    fn put(&self, out: &mut Vec<u8>) -> Option<()> {
+        if self.flows.iter().any(|f| f.0.is_some()) { return None }
+        self.stations.put(out)?;
+        self.steps.put(out)?;
+        self.names.put(out)?;
+        self.cw.put(out)?;
+        self.forward.put(out)?;
+        (self.tol, self.flows.len()).put(out)
+    }
+    fn get(r: &mut crate::archive::Reader<'_>) -> Option<Self> {
+        let (stations, steps, names, cw, forward) = r.read()?;
+        let (tol, flows) = r.read::<(f64, usize)>()?;
+        Some(Family { stations, steps, names, cw, forward, tol, flows: vec![Default::default(); flows] })
+    }
+}
+
+fn next_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// **What family `si`'s boundary reads** (`MemoKey::boundary`): its stepping at `REPORT_UNIT`, by
+/// its own number — one stepping is remembered for every drawing its stations read alike, however
+/// the rest of each stands (`stepping`) — and the carry its statements say, or why it is not
+/// stepped.  Every number of the drawing was read instead, so a point added anywhere, a round's
+/// own, built again every body made of a family.
+pub(super) fn boundary_reads(sk: &Sketch, si: usize) -> Vec<f64> {
+    let halves = |x: u64| [(x >> 32) as f64, (x & 0xffff_ffff) as f64];
+    let said = |s: String| halves(crate::archive::digest_bytes(s.as_bytes()));
+    match stepping(sk, si, REPORT_UNIT) {
+        Ok(s) => [vec![0.0], halves(s.id).into(), said(format!("{:?}", stated_carry(sk, si))).into()].concat(),
+        Err(why) => [vec![1.0], said(why).into()].concat(),
+    }
 }
 
 /// **Each face family stepped, against what its stepping reads** (`stepping`).  Shared, copied
@@ -200,8 +245,9 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
         sk.caches.stepping.0.borrow_mut().insert(slot, (key, s.clone()));
         return Ok(s);
     }
-    let family = march(def, unit, parts).map(Rc::new);
-    let s = Rc::new(Stepping { family, walls: Default::default(), home });
+    let reads = crate::archive::digest_bytes(key.as_bytes());
+    let family = super::Incremental::kept(sk, "march", reads, || march(def, unit, parts)).map(Rc::new);
+    let s = Rc::new(Stepping { family, walls: Default::default(), home, id: next_id(), reads });
     sk.caches.stepping.0.borrow_mut().insert(slot, (key, s.clone()));
     Ok(s)
 }
@@ -1565,7 +1611,9 @@ fn pieces(sk: &mut Sketch, rd: &Reading, runs: &Runs, start: Node, to: f64, tol:
 pub(crate) fn walls(sk: &Sketch, si: usize) -> Result<Walls, String> {
     let stepping = stepping(sk, si, REPORT_UNIT)?;
     let fam = stepping.family.clone()?;
-    let walls = stepping.walls.get_or_init(|| stepped_walls(sk, si, &fam).map(Rc::new)).clone()?;
+    let walls = stepping.walls.get_or_init(|| {
+        super::Incremental::kept(sk, "walls", stepping.reads, || stepped_walls(sk, si, &fam)).map(Rc::new)
+    }).clone()?;
     Ok(Walls { carry: stated_carry(sk, si), ..(*walls).clone() })
 }
 

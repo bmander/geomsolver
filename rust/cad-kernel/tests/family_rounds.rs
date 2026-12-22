@@ -122,9 +122,10 @@ fn a_family_rounded_on_its_walls_is_its_nets_rounded() {
 
 
 /// **A solid's nets are read once and kept in it** (`fit::on_nets`, `util::kept`'s way): asked
-/// again, the family on its nets is the one read the first time, the same solid; a clone, made to
-/// be changed, starts without it and reads its own, the same faces on the same nets; and a solid
-/// changed in place (its faces renamed) forgets what it kept.
+/// again, the family on its nets is the one read the first time, the same solid, and so is its
+/// copy's, a copy being the same boundary; a solid changed in place (its faces renamed) forgets what
+/// it kept, and its copy does not; and one moved, reflected or stretched is another boundary, on its
+/// own nets where it stands.
 #[test]
 fn a_familys_nets_are_read_once_and_kept_in_it() {
     use cad_kernel::fit::on_nets;
@@ -133,16 +134,29 @@ fn a_familys_nets_are_read_once_and_kept_in_it() {
     assert!(!std::ptr::eq(&*first,&b),"the family is put on its nets");
     let kept: *const Brep = &*first;
     assert!(std::ptr::eq(&*on_nets(&b),kept),"asked again, the nets read the first time");
-    let clone = b.clone();
-    let again = on_nets(&clone);
-    assert!(!std::ptr::eq(&*again,kept),"a clone reads its own");
-    let kinds = |x: &Brep| x.faces().iter().map(|f| format!("{:?}",std::mem::discriminant(&f.surface))).collect::<Vec<_>>();
-    assert_eq!(kinds(&again),kinds(&first));
-    assert_eq!(volume(&again).to_bits(),volume(&first).to_bits());
+    let copy = b.clone();
+    assert!(std::ptr::eq(&*on_nets(&copy),kept),"a copy's are its");
     drop(first);
     b.rename_faces(|_,o| o.face = format!("{}'",o.face));
     let renamed = on_nets(&b);
     assert!(renamed.faces().iter().all(|f| f.name.face.ends_with('\'')),"changed in place, it reads them again");
+    assert!(std::ptr::eq(&*on_nets(&copy),kept),"and its copy keeps what it had");
+    // (each asked after the copy it is made of has read its nets)
+    use cad_kernel::affine::Affine;
+    use cad_kernel::geom::Rigid;
+    let t = [0.,0.,100.];
+    let up = Rigid {t,..Rigid::identity()};
+    let twice = Affine {m:[[1.,0.,0.],[0.,1.,0.],[0.,0.,2.]],t};
+    // (a family's walls are not reflected: a bowed prism's are)
+    let over = Rigid {r:[[1.,0.,0.],[0.,1.,0.],[0.,0.,-1.]],t};
+    let bowed = bowed();
+    on_nets(&bowed);
+    for (what,other) in [("moved",copy.moved(&up)),("stretched",copy.mapped(&twice)),("reflected",bowed.reflected(&over).unwrap())] {
+        let ((lo,hi),(want_lo,want_hi)) = (on_nets(&other).bounds(),other.bounds());
+        for k in 0..3 {
+            assert!((lo[k]-want_lo[k]).abs() < 1e-6 && (hi[k]-want_hi[k]).abs() < 1e-6,"{what}: on its nets {lo:?} to {hi:?}, itself {want_lo:?} to {want_hi:?}");
+        }
+    }
 }
 
 /// **A wall read past its patch is its own net run on along its tangents**: past the stem, a point
@@ -206,4 +220,114 @@ fn a_rounds_piece_gives_its_contact_with_a_sheet() {
     }
     let rounded = combined(&b,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.).unwrap();
     assert!(volume(&rounded) < volume(&b));
+}
+
+/// `bowed`'s bow, bending out and back from `(20, 0)` to `(50, −6)`.
+fn bow() -> BSpline {
+    BSpline::new(3,vec![0.,0.,0.,0.,0.5,1.,1.,1.,1.],
+        vec![[20.,0.,0.],[26.,0.,0.],[35.,-3.,0.],[44.,-6.,0.],[50.,-6.,0.]]).unwrap()
+}
+
+/// A bowed wall going on tangent into a flat one, under one top: its outline from the flat wall
+/// along a spline that leaves it level, cut off square at both ends.
+fn bowed() -> Brep {
+    use cad_kernel::build::prism;
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let outline = vec![line([0.,0.,0.],[20.,0.,0.]),ProfileEdge::Spline(Arc::new(bow())),line([50.,-6.,0.],[60.,-6.,0.]),
+        line([60.,-6.,0.],[60.,25.,0.]),line([60.,25.,0.],[0.,25.,0.]),line([0.,25.,0.],[0.,0.,0.])];
+    let names = vec![["flat","bowed","on","end","back","start"].map(String::from).to_vec()];
+    prism(&Profile {names,origin:[0.;3],normal:[0.,0.,1.],loops:vec![outline]},0.,15.).unwrap()
+}
+
+/// **A smooth crease's piece knows its contact with each sheet it runs along** (`smooth::roll_on`):
+/// the rim of two flat walls and a bowed one between, tangent to both, one canal.  It gives its contact with the
+/// top, with each flat wall and with the bowed one, a spline swept straight, each on both surfaces to
+/// the canal's fit: a gunwale's rim round a hull's sheets was refused where a Boolean looked for the
+/// one it had not been given.
+#[test]
+fn a_smooth_creases_piece_gives_its_contact_with_a_sheet() {
+    // (its top rising along it, one in five: the ball's contact with a wall crosses the walls' seams
+    // in other sections than the crease's, so the crease is one canal)
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let under = cad_kernel::build::prism(&Profile {names:vec![["foot","fore","top","aft"].map(String::from).to_vec()],origin:[0.;3],normal:[0.,-1.,0.],
+        loops:vec![vec![line([-5.,0.,-5.],[65.,0.,-5.]),line([65.,0.,-5.],[65.,0.,14.]),line([65.,0.,14.],[-5.,0.,0.]),line([-5.,0.,0.],[-5.,0.,-5.])]]},-30.,10.).unwrap();
+    let b = combined(&bowed(),&under,Op::Common,0.).unwrap();
+    let tol = tolerance(b.size());
+    let round = roll(&b,[10.,0.,3.],2.,tol).unwrap();
+    let given = round.piece.given();
+    let mut kinds: Vec<&str> = given.iter().map(|g| g.surfaces[1].kind()).collect();
+    kinds.sort_unstable();
+    assert_eq!(kinds,["extrusion","plane","plane","plane"]);
+    for g in given { for c in &g.curves { for i in 0..=64 {
+        let [t0,t1] = cad_kernel::geom::curve_domain(c).expect("a contact runs between two ends");
+        let p = c.point(t0+(t1-t0)*i as f64/64.);
+        for s in &g.surfaces { assert!(s.implicit(p).abs() <= tol,"a contact {:e} off the {}",s.implicit(p),s.kind()) }
+    } } }
+    let rounded = combined(&b,&round.piece,Op::Cut,0.).unwrap();
+    rounded.check(1e-6).unwrap();
+    // each length of the rim loses the corner beyond the ball, of the angle its faces stand at there:
+    // `r² (cot θ/2 − (π − θ)/2)`, the rim climbing one in five over the bow's own way
+    let took = volume(&b)-volume(&rounded);
+    let taken = |[x,y]: [f64;2]| {
+        let (way,rise) = (x.hypot(y),0.2*x);
+        let turned = (-0.2*y/way/1.04f64.sqrt()).acos();
+        4.*((0.5*(std::f64::consts::PI-turned)).tan().recip()-0.5*turned)*way.hypot(rise)
+    };
+    let along = bow();
+    let at = |i: usize| along.point(i as f64/256.);
+    let rim = taken([30.,0.])+(0..256).map(|i| { let (p,q) = (at(i),at(i+1)); taken([q[0]-p[0],q[1]-p[1]]) }).sum::<f64>();
+    assert!((took/rim-1.).abs() < 0.01,"the rim took {took}, its sections {rim}");
+}
+
+/// **A boundary written is read back with what is known of it** (`swept::dump`): a round's piece,
+/// the meetings it gives with it, and a solid whose shell is certified; and a trace carried onto its
+/// surfaces with another's parameters (two pipes crossing, moved) keeps them, so its edges run as
+/// they did.
+#[test]
+fn a_boundary_is_read_back_with_its_meetings_its_shell_and_its_traces_parameters() {
+    use cad_kernel::build::{disc,prism};
+    use cad_kernel::swept::dump::{read,write};
+    let pipe = |o: V,n: V,r: f64| prism(&disc(o,cad_kernel::util::space::unit(n),r),-20.,20.).unwrap();
+    let b = bowed();
+    let piece = roll(&b,[10.,0.,15.],2.,tolerance(b.size())).unwrap().piece;
+    let pipes = combined(&pipe([0.;3],[0.,0.,1.],5.),&pipe([0.,1.,0.],[1.,0.,0.2],3.),Op::Union,0.).unwrap();
+    let rounded = combined(&b,&piece,Op::Cut,0.).unwrap();
+    assert!(!rounded.shells().is_empty() && !piece.given().is_empty());
+    for x in [&piece,&rounded,&pipes,&pipes.moved(&cad_kernel::geom::Rigid {t:[1.,2.,3.],..cad_kernel::geom::Rigid::identity()})] {
+        let text = write(x).unwrap();
+        let back = read(&text).unwrap();
+        assert_eq!(write(&back).unwrap(),text);
+        assert_eq!(back.given(),x.given());
+        assert_eq!(back.shells().len(),x.shells().len());
+        assert_eq!(volume(&back).to_bits(),volume(x).to_bits());
+    }
+}
+
+/// **A face is no nearer than its tiles' boxes say** (`Located::patch_gap`), and they say more than
+/// its one box: about the boat, every face stands as far from a point as the nearest tile's box or
+/// farther, read against samples of the face; and a point within the port side's box, across the
+/// boat from it, is millimetres from every tile of it.
+#[test]
+fn a_face_is_no_nearer_than_its_tiles_boxes_say() {
+    use cad_kernel::query::Located;
+    let b = family();
+    let l = Located::new(&b,tolerance(b.size()));
+    let (lo,hi) = b.bounds();
+    let mut within = 0;
+    for fi in 0..b.faces().len() {
+        let [low,high] = l.parameter_box(fi);
+        let at: Vec<V> = (0..=24).flat_map(|i| (0..=24).map(move |j| [i,j]))
+            .map(|ij| std::array::from_fn(|k| low[k]+(high[k]-low[k])*ij[k] as f64/24.))
+            .filter(|&uv| l.holds_parameters(fi,uv)).map(|uv| b.faces()[fi].surface.point(uv)).collect();
+        assert!(!at.is_empty());
+        for n in 0..7usize.pow(3) {
+            let p: V = std::array::from_fn(|k| { let i = n/7usize.pow(k as u32)%7; lo[k]+(hi[k]-lo[k])*(i as f64/3.-0.5) });
+            let gap = l.patch_gap(fi,p);
+            let least = at.iter().map(|&q| distance(p,q)).fold(f64::INFINITY,f64::min);
+            assert!(gap <= least,"face {fi} {least} from {p:?}, its tiles {gap}");
+            assert!(gap >= l.face_gap(fi,p));
+            within += (l.face_gap(fi,p) == 0. && gap > 1.) as usize;
+        }
+    }
+    assert!(within > 0,"no point in a face's box is told from the face");
 }

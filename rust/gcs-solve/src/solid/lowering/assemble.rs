@@ -389,10 +389,8 @@ pub fn assemble<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> Assembly {
             if !k.ends.iter().any(|&v| near(v, c.vertex)) {
                 continue;
             }
-            let on: Vec<&Surf> = c.faces.iter().filter(|f| f.side(k.at).abs() <= 1e-7 * size).collect();
-            let &[fa, fb] = &on[..] else { continue };
-            let touch = |f: &Surf| { let mut q = c.centre; for _ in 0..8 { q = sub(q, scale(f.gradient(q), f.side(q))); } q };
-            let Some(n) = normalised(cross(sub(touch(fa), c.centre), sub(touch(fb), c.centre))) else { continue };
+            let Some((_, [a, b])) = c.sections.iter().find(|(along, _)| along.iter().any(|&p| near(p, k.at))) else { continue };
+            let Some(n) = normalised(cross(sub(*a, c.centre), sub(*b, c.centre))) else { continue };
             let away = if dot(n, sub(c.vertex, c.centre)) > 0.0 { scale(n, -1.0) } else { n };
             // (only near the corner: a run round a hole comes back past the section's plane)
             k.cuts.push((c.centre, away, distance(c.vertex, c.centre) + 2.0 * c.r));
@@ -754,7 +752,7 @@ impl Assembly {
         }
         let corners = self.corners.iter().map(|c| recipe::Corner {
             vertex: w.point(c.vertex), centre: w.point(c.centre), radius: w.length(c.r),
-            faces: c.faces.iter().map(|f| f.surface(w)).collect(),
+            faces: c.faces.iter().flatten().map(|f| f.surface(w)).collect(),
         }).collect();
         let rolled = self.rolled.iter().map(|k| recipe::Rolled {
             at: w.point(k.at), radius: w.length(k.r),

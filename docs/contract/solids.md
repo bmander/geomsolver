@@ -146,13 +146,24 @@ placement carries inside the blank; CLI test readers zero the offset.
   reads can change, so each solid's key (`MemoKey::at`, shared by `Arc` and compared by identity
   first) and each body's stratum (`faces::cached`) is worked out once for the reading, not once
   for every region of a body rounded all over, whose every key walks the body; readings nest,
-  the outermost forgets what it held, and a clone holds nothing.  An evaluation, a build, a
+  the outermost forgets what it held, and a clone holds nothing — but the copy a stratum is read
+  from, made and dropped inside the reading, is held for as long as it lives, with what the
+  drawing's families read (`Held::beneath`): a boat's one hull was written out whole for every
+  stratum, a second a time.  **What is made of a boundary alone is keyed as a boundary**
+  (`MemoKey::boundary`, a stratum's `except` too): every entity is numbered as the walk meets it,
+  not by its index, and found under any index (`Memo::get`), so what a pass draws before a solid
+  moves nothing; two keys are one within the solve's step (`one_drawing`), a drawing solved again
+  leaving a coordinate a rounding away; and a face family is told by the stepping it reads
+  (`family::boundary_reads`), not by every number of the drawing.  **A build makes only what its
+  root is made of** (`exact::nodes`): walked down from it, stopping at each body made already —
+  a deck with thirty rounds on it, rounded once more, rolled the thirty again.  An evaluation, a build, a
   validation and a refusal open one, as do the loops over every solid (`solid_diagnostics`, the
   diagnosis's refusals, the elaboration's reading of the faces it names, `at_solve`'s readings).
   **What is the body's alone is read with the body**: whether each edge is a seam
   (`BodyFaces::seams`) and each face's smooth chain (`chains`), read once as the boundary is
   located, so a walk across seams (`smooth`, `across_seams`, `pieces`, `with_caps`) is
-  as long as the chain it walks and `chains_apart` groups by chain — every region over a body
+  as long as the chain it walks and `chains_apart` groups by chain; each edge's convexity
+  (`convex`) is read the first time it is asked, a ray through the solid each — every region over a body
   rounded all over walked it again, the normals of every edge read each time, and the field
   read the chains at every region (the diagnosis of the 204-face plate grew as the cube of its
   faces).  A swept body supplied to a report asks what is wanted before whether it is swept

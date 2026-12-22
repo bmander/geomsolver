@@ -13,7 +13,7 @@ use crate::common::{at_path, parse, solid_named, solved};
 use gcs_core::program::elaborate;
 use gcs_core::solid::ApproximationPolicy::Report;
 
-const BOAT: &str = "unit mm
+pub const BOAT: &str = "unit mm
 use std
 use std.rounds (round)
 

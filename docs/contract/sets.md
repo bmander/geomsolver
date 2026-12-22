@@ -605,7 +605,16 @@ as a degenerate edge, which its patch's distance and the body's signed distance 
 (`Located::nearest`), so neither needs a word of its own for it.  Gates:
 `grown::a_cone_grown_about_its_tip_is_built_exactly`,
 `grown::a_cylinder_cut_aslant_grown_past_its_curvature_is_built_exactly` (brep-bench's
-offset/cone-grown and offset/slant-cut-cylinder-grown-by-four). **A set stated as another's terms and more, measured less that one** (`d(p, E) − d(p,
+offset/cone-grown and offset/slant-cut-cylinder-grown-by-four). **Where some condition is not
+convex, steps that swing back across the point they would settle on are taken in part**
+(`conditions::nearest`'s `pace`): from the fourth on, a step turning back on the last and longer
+than half of it halves what is taken of each after, to an eighth at the least. The steps' fixed
+point is the same. Between two rounds of 1 a ball of 0.6 has its centres on offsets of radius 0.4;
+from a point farther from them than that, each step onto their tangent planes swung as far past the
+centre as the last, and the point kept was up to 0.38 mm farther than the nearest, so the ball
+read as leaving out what it covers (the 3DBenchy's well, refused at its transom's corners, whose
+chain a reflex corner keeps from bulging one way). Gate:
+`round_onto_round::the_field_reads_the_nearest_centre_between_two_rounds`. **A set stated as another's terms and more, measured less that one** (`d(p, E) − d(p,
 M)`, `E` within `M`: `std.rounds`' `rolled` within `centres`, [rounds.md](rounds.md); #994,
 `region::general`'s `measured`) is read as written, `d(p, E)` the distance to the nearer `p` of
 two points of `E` found: its point nearest `p` sought from `M`'s point nearest `p`

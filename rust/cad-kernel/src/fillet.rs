@@ -4291,6 +4291,8 @@ pub fn corner(vertex: V,centre: V,r: f64,toward: [V;3],tol: f64) -> Result<Brep,
 /// meet in the sections alone. Refused where the vertex has other than three edges or faces, where
 /// its edges turn both ways, and where no ball touches the three.
 pub fn corner_at(b: &Brep,at: V,r: f64,tol: f64) -> Result<Corner,KernelError> {
+    // (a family's walls read by their nets, as a ball rolled along them reads them)
+    let b = &*crate::fit::on_nets(b);
     let v = (0..b.vertices().len()).min_by(|&i,&j| distance(b.vertices()[i].p,at).total_cmp(&distance(b.vertices()[j].p,at)))
         .ok_or_else(|| KernelError::failed("a corner of a body with no vertex"))?;
     let vertex = b.vertices()[v].p;
