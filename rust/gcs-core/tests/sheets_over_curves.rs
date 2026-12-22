@@ -255,3 +255,35 @@ side := spline(w0.c, w3.c) knots [0, 0, 1, 1]
         .unwrap_or_else(|| panic!("no E103: {:?}", e.diags));
     assert!(d.message.contains("is ruled") && d.message.contains("no knots"), "{}", d.message);
 }
+
+/// **A row of a sheet named as something is already named is said, and nothing of it made**: the
+/// points a curve read off a sheet brings with it stand before the curve's own name, and counted as
+/// though they would be made they put every plane drawn after them a point's index off.
+#[test]
+fn a_row_named_twice_is_said_and_makes_nothing() {
+    let doc = "unit mm
+use std
+in std.top {
+  k0 := point
+  k1 := point
+  k2 := point
+  k3 := point
+  m0 := point
+  m1 := point
+  m2 := point
+  m3 := point
+  a := spline(k0, k1, k2, k3)
+  b := spline(m0, m1, m2, m3)
+}
+s := spline(a, b)
+param t: Scalar over (0, 1)
+in std.top {
+  a := s at t
+}
+";
+    let (p, errors, _) = gcs_core::library::parse_linked(doc);
+    assert!(errors.is_empty(), "{errors:?}");
+    let e = gcs_core::program::elaborate(&p);
+    let said: Vec<&str> = e.diags.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(said, ["`a` is declared twice; the first is at line 12"]);
+}

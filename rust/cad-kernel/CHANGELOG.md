@@ -21,6 +21,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A root an edge meets a face at flatly is left at a crossing found
   beside the edge there, not moved onto another of the edge's cuts: two
   rounds crossing 1.6e-5 from the corner their walls make were refused.
+- A corner of one operand standing on an edge of the other, its own edges
+  each touching one of the two faces there, is where that edge is cut: a
+  crossing read 1.8e-5 beside it was kept too, and the Boolean refused.
 - A meeting traced again from a seed a shallow angle leaves off it is
   dropped where it lies on the curve already found.
 - `fillet::rolls_cut`: a run a face cuts off at both its ends is one

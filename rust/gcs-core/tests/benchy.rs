@@ -4,15 +4,30 @@
 //! it, read off the kernel at that stage.  A stage is a solid of the document, so a wrong one is
 //! found where it is wrong and not in the boat's total.
 
-use crate::common::{read_solved, solid_named};
+use crate::common::solid_named;
 
 /// The part of the volume a stage may stand off the reference's: brep-bench's for the whole boat.
 const AGREES: f64 = 2e-5;
 
+/// The document solved, its lettering read from the module beside it.
+fn lettered(doc: &str) -> (gcs_core::program::Elaborated, gcs_core::model::Sketch) {
+    let (mut p, errors) = gcs_core::syntax::parse(doc);
+    assert!(errors.is_empty(), "{errors:?}");
+    let linked = gcs_core::modules::link(&mut p, &mut |name: &str| match name {
+        "letters" => Some(include_str!("../../examples/benchy/letters.sv").to_string()),
+        _ => gcs_core::library::resolve(name),
+    });
+    assert!(linked.is_empty(), "{linked:?}");
+    let e = gcs_core::program::elaborate(&p);
+    assert!(e.ok(), "{:?}", e.diags);
+    let sk = crate::common::solved(&e);
+    (e, sk)
+}
+
 /// The solid `name` of the document, built exactly: its volume in mm³.
 fn stage(name: &str) -> f64 {
     let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/benchy/benchy.sv")).unwrap();
-    let (e, sk) = read_solved(&doc);
+    let (e, sk) = lettered(&doc);
     // under `SOLVENT_SWEEP_DUMP=<dir>`, each Boolean refused on the way written there, to be made
     // again alone (`cad-kernel`'s example `boolean_replay`)
     let context = gcs_core::brep::Context::from_vars(|k| std::env::var_os(k));
@@ -35,4 +50,13 @@ fn held(name: &str, want: f64) {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about three minutes: the band's rims, a region at a time")]
 fn the_bands_rounded_rims_are_the_references() {
     held("band", 2726.185810693);
+}
+
+/// **The whole boat**, every part of it on and every opening and letter cut: its volume to a part
+/// in a thousand, the reference's well, house, eaves and cargo box being rounded and these not yet.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about four minutes: the band's rims and the whole boat")]
+fn the_whole_boat_is_built() {
+    let got = stage("boat");
+    assert!((got / 15550.999869574227 - 1.).abs() < 1e-3, "the boat is {got}");
 }

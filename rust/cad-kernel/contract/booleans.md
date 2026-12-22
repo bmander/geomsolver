@@ -319,6 +319,14 @@ that crossing 2.7e-4 off, and the rim's own crossing of the circle is the root (
 brep-bench's `swept/tumbling-torus`, refused by 0.7.0;
 `swept_rings::the_tumbling_torus_as_the_bench_spells_it_is_built_closed`).
 
+A point found on both faces the edge bounds is one found beside it: a corner of the other operand
+standing on the edge, whose own edges each touch one of the two. And a flat root stays where it is
+only where it lies on every curve given between those faces and the surface it was found on, not on
+one: a round touching both faces, its two contacts ending at that corner, was crossed by the edge
+1.8e-5 along one of them, and the two vertices left a face no width between them (the 3DBenchy's
+band; no small case of it is known, so it is held by geomsolver's own slow tier,
+`benchy::the_bands_rounded_rims_are_the_references`).
+
 ## The arrangement splits any number of solids' faces by all the others at once into the faces of one complex
 
 **Gate:** `arrangement::three_blocks_arranged_at_once_are_their_booleans_in_turn`,

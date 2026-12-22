@@ -347,6 +347,15 @@ fn names(cx: &mut Elab<'_>, body: &[&Statement]) -> BTreeSet<StmtId> {
         }).collect(),
         false => BTreeMap::new(),
     };
+    // the statements that declare again what one before them declared: none of what such a one makes
+    // is counted, the points a curve read off a sheet brings with it standing before the curve's own
+    // name, as phase 2 makes none of it
+    let mut said: BTreeSet<&str> = BTreeSet::new();
+    let again: BTreeSet<StmtId> = body.iter().filter_map(|st| match &st.kind {
+        StmtKind::Decl(d) => (!said.insert(&d.name.key().text)).then_some(st.id),
+        StmtKind::Chain(c) => (!said.insert(&c.name.key().text)).then_some(st.id),
+        _ => None,
+    }).collect();
     for st in body {
         let (name, kind, round) = match &st.kind {
             StmtKind::Decl(d) => (&d.name, d.kind, d.round.as_deref()),
@@ -414,6 +423,10 @@ fn names(cx: &mut Elab<'_>, body: &[&Statement]) -> BTreeSet<StmtId> {
             ));
             skip.insert(st.id);
             continue; // the second, so every later reference still resolves to the first
+        }
+        if again.contains(&st.id) {
+            skip.insert(st.id);
+            continue;
         }
         res.declared_at.insert(key.clone(), name.span());
         if let StmtKind::Chain(c) = &st.kind {

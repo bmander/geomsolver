@@ -7,6 +7,7 @@ unit mm
 use std
 use std.rounds (round)
 use std.solids (cut, union, common)
+use letters
 
 // a waterline sketch at height `z`: its port poles from the transom to the stem, and their mirror
 // images about the centreline
@@ -944,3 +945,749 @@ band.plan_prism round(r: 0.2mm) band.side_prism
 band.carrier_s.cylinder_s round(r: 0.2mm) band.side_prism
 band.carrier_p.cylinder_p round(r: 0.2mm) band.side_prism
 band.support.bow_support round(r: 0.2mm) band.side_prism
+
+// the deck well's walls, faired from seven waterlines as the hull is: each a level sketch, the
+// starboard wall's control curve from aft of the transom's inside to past the stem, where it crosses
+// the centreline, and its mirror image
+component WellLine(z: Length, x0: Length, y0: Length, x1: Length, y1: Length, x2: Length, y2: Length, x3: Length, y3: Length, x4: Length, y4: Length, x5: Length, y5: Length, x6: Length, y6: Length, x7: Length, y7: Length, x8: Length, y8: Length, x9: Length, y9: Length, x10: Length, y10: Length, x11: Length, y11: Length, x12: Length, y12: Length, x13: Length, y13: Length, x14: Length, y14: Length, x15: Length, y15: Length) {
+  n := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+  n.u parallel(sense: same) std.x
+  n.v parallel(sense: same) std.y
+  fix(origin == (0mm, 0mm, z)) n
+  in n {
+    c0 := point
+    c1 := point
+    fix((0mm, 0mm)) c0
+    fix((10mm, 0mm)) c1
+    construction centre := line(c0, c1)
+    k0 := point
+    fix((x0, y0)) k0
+    k1 := point
+    fix((x1, y1)) k1
+    k2 := point
+    fix((x2, y2)) k2
+    k3 := point
+    fix((x3, y3)) k3
+    k4 := point
+    fix((x4, y4)) k4
+    k5 := point
+    fix((x5, y5)) k5
+    k6 := point
+    fix((x6, y6)) k6
+    k7 := point
+    fix((x7, y7)) k7
+    k8 := point
+    fix((x8, y8)) k8
+    k9 := point
+    fix((x9, y9)) k9
+    k10 := point
+    fix((x10, y10)) k10
+    k11 := point
+    fix((x11, y11)) k11
+    k12 := point
+    fix((x12, y12)) k12
+    k13 := point
+    fix((x13, y13)) k13
+    k14 := point
+    fix((x14, y14)) k14
+    k15 := point
+    fix((x15, y15)) k15
+    m0 := point
+    k0 symmetry(centre) m0
+    m1 := point
+    k1 symmetry(centre) m1
+    m2 := point
+    k2 symmetry(centre) m2
+    m3 := point
+    k3 symmetry(centre) m3
+    m4 := point
+    k4 symmetry(centre) m4
+    m5 := point
+    k5 symmetry(centre) m5
+    m6 := point
+    k6 symmetry(centre) m6
+    m7 := point
+    k7 symmetry(centre) m7
+    m8 := point
+    k8 symmetry(centre) m8
+    m9 := point
+    k9 symmetry(centre) m9
+    m10 := point
+    k10 symmetry(centre) m10
+    m11 := point
+    k11 symmetry(centre) m11
+    m12 := point
+    k12 symmetry(centre) m12
+    m13 := point
+    k13 symmetry(centre) m13
+    m14 := point
+    k14 symmetry(centre) m14
+    m15 := point
+    k15 symmetry(centre) m15
+    starboard := spline(k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14, k15) knots [0, 0, 0, 0, 0.2222540337, 0.2222540337, 0.2222540337, 0.4976158943, 0.4976158943, 0.5123086888, 0.5709837537, 0.6444757542, 0.7173750772, 0.7777459663, 0.7777459663, 0.7777459663, 1, 1, 1, 1]
+    port := spline(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15) knots [0, 0, 0, 0, 0.2222540337, 0.2222540337, 0.2222540337, 0.4976158943, 0.4976158943, 0.5123086888, 0.5709837537, 0.6444757542, 0.7173750772, 0.7777459663, 0.7777459663, 0.7777459663, 1, 1, 1, 1]
+  }
+}
+well0 := WellLine(z: 8mm, x0: -28.065881mm, y0: -8.129568mm, x1: -27.318291mm, y1: -8.20675mm, x2: -26.574543mm, y2: -8.283551mm, x3: -25.823188mm, y3: -8.361mm, x4: -17.737275mm, y4: -9.196051mm, x5: -9.826174mm, y5: -10.002186mm, x6: -0.943734mm, y6: -10.934797mm, x7: 1.150961mm, y7: -11.095459mm, x8: 5.509203mm, y8: -10.82164mm, x9: 11.438844mm, y9: -8.789262mm, x10: 16.578707mm, y10: -5.072026mm, x11: 19.069745mm, y11: -1.87968mm, x12: 20.00547mm, y12: -0.337127mm, x13: 20.131794mm, y13: -0.124304mm, x14: 20.26159mm, y14: 0.088442mm, x15: 20.389679mm, y15: 0.301235mm)
+well1 := WellLine(z: 8.7666666667mm, x0: -28.394466mm, y0: -8.427794mm, x1: -27.646185mm, y1: -8.50685mm, x2: -26.905055mm, y2: -8.58536mm, x3: -26.150768mm, y3: -8.664931mm, x4: -18.129148mm, y4: -9.51361mm, x5: -10.232173mm, y5: -10.335019mm, x6: -1.096339mm, y6: -11.314312mm, x7: 1.05731mm, y7: -11.498253mm, x8: 5.645621mm, y8: -11.24279mm, x9: 11.851835mm, y9: -9.138408mm, x10: 17.137606mm, y10: -5.245946mm, x11: 19.753388mm, y11: -1.93142mm, x12: 20.707532mm, y12: -0.350421mm, x13: 20.844515mm, y13: -0.131921mm, x14: 20.967993mm, y14: 0.075293mm, x15: 21.098163mm, y15: 0.288149mm)
+well2 := WellLine(z: 10.7666666667mm, x0: -28.909497mm, y0: -9.218099mm, x1: -28.16392mm, y1: -9.301195mm, x2: -27.419408mm, y2: -9.384106mm, x3: -26.672696mm, y3: -9.466948mm, x4: -18.327163mm, y4: -10.395668mm, x5: -10.524729mm, y5: -11.270117mm, x6: -0.773714mm, y6: -12.347593mm, x7: 1.599352mm, y7: -12.516855mm, x8: 6.248101mm, y8: -12.21957mm, x9: 12.872205mm, y9: -10.057707mm, x10: 18.855003mm, y10: -5.781884mm, x11: 21.64458mm, y11: -2.202842mm, x12: 22.725707mm, y12: -0.410223mm, x13: 22.836995mm, y13: -0.21526mm, x14: 22.974447mm, y14: 0.009293mm, x15: 23.098929mm, y15: 0.219059mm)
+well3 := WellLine(z: 13.8mm, x0: -29.43049mm, y0: -10.030242mm, x1: -28.684528mm, y1: -10.10976mm, x2: -27.941051mm, y2: -10.188089mm, x3: -27.192821mm, y3: -10.270695mm, x4: -18.512454mm, y4: -11.192444mm, x5: -10.373582mm, y5: -12.078232mm, x6: -0.176045mm, y6: -13.158864mm, x7: 2.182693mm, y7: -13.34859mm, x8: 7.289397mm, y8: -13.100732mm, x9: 14.514319mm, y9: -10.705996mm, x10: 20.703547mm, y10: -6.15482mm, x11: 23.796448mm, y11: -2.236926mm, x12: 24.911393mm, y12: -0.39899mm, x13: 25.056289mm, y13: -0.170444mm, x14: 25.176602mm, y14: 0.031039mm, x15: 25.309085mm, y15: 0.246021mm)
+well4 := WellLine(z: 20.0333333333mm, x0: -29.65444mm, y0: -11.162445mm, x1: -28.905766mm, y1: -11.225541mm, x2: -28.162062mm, y2: -11.288383mm, x3: -27.408151mm, y3: -11.349356mm, x4: -17.760742mm, y4: -12.162743mm, x5: -8.34467mm, y5: -12.939952mm, x6: 2.502121mm, y6: -13.829249mm, x7: 5.056263mm, y7: -13.993727mm, x8: 10.478265mm, y8: -13.469826mm, x9: 17.556757mm, y9: -10.876149mm, x10: 23.831236mm, y10: -6.269352mm, x11: 26.897599mm, y11: -2.31302mm, x12: 28.081254mm, y12: -0.333236mm, x13: 28.184064mm, y13: -0.153975mm, x14: 28.327476mm, y14: 0.083828mm, x15: 28.450781mm, y15: 0.292555mm)
+well5 := WellLine(z: 25.0333333333mm, x0: -29.55892mm, y0: -11.536684mm, x1: -28.809441mm, y1: -11.578394mm, x2: -28.06229mm, y2: -11.621206mm, x3: -27.310636mm, y3: -11.66303mm, x4: -17.513179mm, y4: -12.220903mm, x5: -7.951488mm, y5: -12.743984mm, x6: 2.781085mm, y6: -13.346391mm, x7: 5.329545mm, y7: -13.368967mm, x8: 10.54822mm, y8: -12.89672mm, x9: 17.720618mm, y9: -10.38035mm, x10: 23.975041mm, y10: -5.836862mm, x11: 27.146112mm, y11: -2.026879mm, x12: 28.344743mm, y12: -0.195936mm, x13: 28.513823mm, y13: 0.061891mm, x14: 28.628752mm, y14: 0.236477mm, x15: 28.770277mm, y15: 0.452135mm)
+well6 := WellLine(z: 29mm, x0: -29.626424mm, y0: -11.926383mm, x1: -28.876368mm, y1: -11.954772mm, x2: -28.129561mm, y2: -11.982759mm, x3: -27.376201mm, y3: -12.010893mm, x4: -17.63762mm, y4: -12.374161mm, x5: -8.130063mm, y5: -12.724134mm, x6: 2.616513mm, y6: -13.109582mm, x7: 5.167891mm, y7: -13.144626mm, x8: 10.475662mm, y8: -12.577009mm, x9: 17.558496mm, y9: -9.907961mm, x10: 23.927147mm, y10: -5.581975mm, x11: 27.202266mm, y11: -1.886987mm, x12: 28.487197mm, y12: -0.097319mm, x13: 28.629282mm, y13: 0.099434mm, x14: 28.776853mm, y14: 0.307125mm, x15: 28.921669mm, y15: 0.509416mm)
+well_starboard := spline(well0.starboard, well1.starboard, well2.starboard, well3.starboard, well4.starboard, well5.starboard, well6.starboard) knots [0, 0, 0, 0, 0.1095238095, 0.2857142857, 0.4333333333, 1, 1, 1, 1]
+well_port := spline(well0.port, well1.port, well2.port, well3.port, well4.port, well5.port, well6.port) knots [0, 0, 0, 0, 0.1095238095, 0.2857142857, 0.4333333333, 1, 1, 1, 1]
+
+// the well's level at h: each side's region, from its wall to a line past the centreline
+construction well_axis := line(well0.n.origin, well6.n.origin)
+param h: Scalar over (0, 1)
+wl := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+wl.u parallel(sense: same) std.x
+wl.v parallel(sense: same) std.y
+wl.origin coincident(t == h) well_axis
+in wl {
+  side_s := well_starboard at h
+  side_p := well_port at h
+  sa := point hint((-29, 2))
+  sn := point hint((25, 2))
+  pa := point hint((-29, -2))
+  pn := point hint((25, -2))
+  fix(y == 2mm) sa
+  fix(y == 2mm) sn
+  fix(y == -2mm) pa
+  fix(y == -2mm) pn
+  vertical (a_nose := line(side_s.k15, sn))
+  vertical (a_aft := line(sa, side_s.k0))
+  vertical (b_nose := line(side_p.k15, pn))
+  vertical (b_aft := line(pa, side_p.k0))
+  a_past := line(sn, sa)
+  b_past := line(pn, pa)
+  a_side := face(side_s, a_nose, a_past, a_aft)
+  b_side := face(side_p, b_nose, b_past, b_aft)
+}
+starboard_well := solid({ p | some h: p in a_side at h })
+port_well := solid({ p | some h: p in b_side at h })
+
+// each side cut off at the centreline: the two walls cross at the stem
+in std.top {
+  h0 := point
+  h1 := point
+  h2 := point
+  h3 := point
+  h4 := point
+  h5 := point
+  fix((-40mm, 0mm)) h0
+  fix((40mm, 0mm)) h1
+  fix((40mm, -40mm)) h2
+  fix((-40mm, -40mm)) h3
+  fix((40mm, 40mm)) h4
+  fix((-40mm, 40mm)) h5
+  starboard_half := face(h0, h3, h2, h1, -> close)
+  port_half := face(h0, h1, h4, h5, -> close)
+}
+starboard_part := solid(std.solids.Prism(starboard_half, from: 0mm, to: 40mm))
+starboard_well common starboard_part
+port_part := solid(std.solids.Prism(port_half, from: 0mm, to: 40mm))
+port_well common port_part
+well := solid(starboard_part)
+port_part union well
+
+// the deck seen from the side: the floor, the ramp and the foredeck, their ridge
+// rounded, and what is above it; and what
+// is aft of the transom's inside, its section run on straight each way
+in std.front {
+  d0 := point
+  d1 := point
+  d2 := point
+  d3 := point
+  d4 := point
+  d5 := point
+  fix((-40mm, 8.5mm)) d0
+  fix((6mm, 8.5mm)) d1
+  fix((10.239089mm, 14.5mm)) d2
+  fix((40mm, 23.423498mm)) d3
+  fix((40mm, 60mm)) d4
+  fix((-40mm, 60mm)) d5
+  (floor := line(d0, d1)) -> (well_ramp := line(d1, d2)) -> (ridge := round(r: 1mm)) -> (foredeck := line(d2, d3)) ->
+    (dfore := line(d3, d4)) -> (dtop := line(d4, d5)) -> (daft := line(d5, d0))
+  over_deck := face(floor, well_ramp, ridge, foredeck, dfore, dtop, daft)
+  t0 := point
+  fix((-25.411115mm, 5mm)) t0
+  t1 := point
+  fix((-25.84161mm, 6.40217mm)) t1
+  t2 := point
+  fix((-26.272105mm, 7.80434mm)) t2
+  t3 := point
+  fix((-26.7026mm, 9.20651mm)) t3
+  t4 := point
+  fix((-26.8341mm, 9.63482mm)) t4
+  t5 := point
+  fix((-26.9536mm, 10.0611mm)) t5
+  t6 := point
+  fix((-27.0673mm, 10.5155mm)) t6
+  t7 := point
+  fix((-27.0748mm, 10.5456mm)) t7
+  t8 := point
+  fix((-27.0822mm, 10.5757mm)) t8
+  t9 := point
+  fix((-29.493494mm, 20.3838mm)) t9
+  t10 := point
+  fix((-31.904787mm, 30.1919mm)) t10
+  t11 := point
+  fix((-34.316081mm, 40mm)) t11
+  inside := spline(t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11) knots [-1, -1, -1, -1, 0, 0, 0, 0.934, 0.934, 1, 1, 1, 2, 2, 2, 2]
+  t12 := point
+  t13 := point
+  fix((-40mm, 40mm)) t12
+  fix((-40mm, 5mm)) t13
+  above_aft := line(t11, t12)
+  behind := line(t12, t13)
+  under_aft := line(t13, t0)
+  aft_of := face(inside, above_aft, behind, under_aft)
+}
+over := solid(std.solids.Prism(over_deck, from: -20mm, to: 20mm))
+over common well
+stern_solid := solid(std.solids.Prism(aft_of, from: -20mm, to: 20mm))
+stern_solid cut well
+
+// the deck: the hull under the band and the band, the well cut out
+decked := solid(under)
+band union decked
+well cut decked
+
+// the wheelhouse seen from the side, from inside the hull to the roof's top: its back wall leaning
+// 1.5, its front 4.5, the roof 5.5 off level; and its room, each wall 2 in, over the console that
+// stands in it up to 20.5
+in std.front {
+  e0 := point hint((-7, 8))
+  e1 := point hint((11, 8))
+  e2 := point hint((13.4, 40.3))
+  e3 := point hint((-7.8, 38.2))
+  hfloor := line(e0, e1)
+  hfront := line(e1, e2)
+  hroof := line(e2, e3)
+  hback := line(e0, e3)
+  fix(y == 8mm) e0
+  fix(y == 8mm) e1
+  std.z angle(1.5deg) hback
+  std.z angle(4.5deg) hfront
+  std.x angle(174.5deg) hroof
+  std.front.origin distance(6.7751mm) hback
+  std.front.origin distance(10.299188mm) hfront
+  std.front.origin distance(38.797439mm) hroof
+  house_side := face(hfloor, hfront, hroof, hback)
+  i0 := point hint((-5, 8.5))
+  i1 := point hint((6.5, 8.5))
+  i2 := point hint((7.4, 20.5))
+  i3 := point hint((9.9, 20.5))
+  i4 := point hint((11.2, 36.6))
+  i5 := point hint((-5.7, 36.6))
+  sole := line(i0, i1)
+  console := line(i1, i2)
+  shelf := line(i2, i3)
+  ifront := line(i3, i4)
+  ceiling := line(i4, i5)
+  iback := line(i0, i5)
+  fix(y == 8.5mm) i0
+  fix(y == 8.5mm) i1
+  fix(y == 20.5mm) i2
+  fix(y == 20.5mm) i3
+  fix(y == 36.6136507mm) i4
+  fix(y == 36.6136507mm) i5
+  iback parallel hback
+  iback distance(2mm) hback
+  ifront parallel hfront
+  ifront distance(2mm) hfront
+  console parallel hfront
+  std.front.origin distance(5.806895mm) console
+  room_side := face(sole, console, shelf, ifront, ceiling, iback)
+}
+// a side of the wheelhouse: the plane of its wall, u forward (aft on the port side) and v up it,
+// its origin the centre of the door's arch; narrowing forward 1 in 18 and leaning out 1.5; what of
+// the house and of its room is within it, the doorway through it, its jambs tangent to its arch,
+// and the frame standing 0.3 proud round it
+component Side(s: Scalar) {
+  w := plane(u: hint(dir: (s, -0.0555, 0)), v: hint(dir: (0, -s * 0.026, 1)))
+  w.u perpendicular std.z
+  std.x angle(90deg - s * (90deg + 3.17983deg), about: std.z) w.u
+  w.u perpendicular w.v
+  std.z angle(1.5deg) w.v
+  fix(origin == (2.0594075mm, -s * 8.0000565mm, 27.4411386mm)) w
+  in w {
+    b0 := point
+    b1 := point
+    b2 := point
+    b3 := point
+    fix((-40mm, -40mm)) b0
+    fix((40mm, -40mm)) b1
+    fix((40mm, 40mm)) b2
+    fix((-40mm, 40mm)) b3
+    all := face(b0, b1, b2, b3, -> close)
+    c := point
+    fix((0mm, 0mm)) c
+    j0 := point hint((s * -4.03, -19.03))
+    j1 := point hint((s * 2.99, -19.03))
+    j2 := point hint((s * 4.49, -0.36))
+    j3 := point hint((s * -4.5, -0.11))
+    fix((s * -4.03028mm, -19.02619mm)) j0
+    fix((s * 2.98769mm, -19.02619mm)) j1
+    arch := circle(center: c) hint(r: 4.5)
+    radius(4.5mm) arch
+    sill := line(j0, j1)
+    fore := line(j1, j2)
+    head := line(j2, j3)
+    aft := line(j3, j0)
+    j2 coincident arch
+    j3 coincident arch
+    construction jr := line(c, j2)
+    construction ja := line(c, j3)
+    jr perpendicular fore
+    ja perpendicular aft
+    jambs := face(sill, fore, head, aft)
+    f0 := point hint((s * -5.52, -19.44))
+    f1 := point hint((s * 4.46, -19.44))
+    f2 := point hint((s * 5.98, -0.48))
+    f3 := point hint((s * -6, -0.15))
+    fix((s * -5.52049mm, -19.43995mm)) f0
+    fix((s * 4.4593mm, -19.43995mm)) f1
+    round_arch := circle(center: c) hint(r: 6)
+    radius(6mm) round_arch
+    ffoot := line(f0, f1)
+    ffore := line(f1, f2)
+    fhead := line(f2, f3)
+    faft := line(f3, f0)
+    f2 coincident round_arch
+    f3 coincident round_arch
+    construction fr := line(c, f2)
+    construction fa := line(c, f3)
+    fr perpendicular ffore
+    fa perpendicular faft
+    trim := face(ffoot, ffore, fhead, faft)
+  }
+  in std.top {
+    t0 := point
+    t1 := point
+    t2 := point
+    t3 := point
+    fix((-40mm, -40mm)) t0
+    fix((40mm, -40mm)) t1
+    fix((40mm, 40mm)) t2
+    fix((-40mm, 40mm)) t3
+    over_all := face(t0, t1, t2, t3, -> close)
+  }
+  within := solid(std.solids.Prism(all, from: -40mm, to: 0mm))
+  inside := solid(std.solids.Prism(all, from: -40mm, to: -2mm))
+  frame := solid(std.solids.Prism(trim, from: -1.1525mm, to: 0.3mm))
+  frame_head := solid(std.solids.Prism(face(round_arch), from: -1.1525mm, to: 0.3mm))
+  frame_head union frame
+  door := solid(std.solids.Prism(jambs, from: -6mm, to: 1mm))
+  door_head := solid(std.solids.Prism(face(arch), from: -6mm, to: 1mm))
+  door_head union door
+  over_sole := solid(std.solids.Prism(over_all, from: 8.5mm, to: 60mm))
+  over_sole common door
+}
+starboard_side := Side(s: 1)
+port_side := Side(s: -1)
+house := solid(std.solids.Prism(house_side, from: -20mm, to: 20mm))
+starboard_side.within common house
+port_side.within common house
+room := solid(std.solids.Prism(room_side, from: -20mm, to: 20mm))
+starboard_side.inside common room
+port_side.inside common room
+// the roof: a slab 3 thick between the roof's top and its underside, in outline narrowing aft, its
+// corners rounded to 1.4
+roof_p := plane(u: hint(dir: (0.9954, 0, 0.0958)), v: hint(dir: (0, 1, 0)))
+roof_p.v parallel(sense: same) std.y
+std.x angle(-5.5deg, about: std.y) roof_p.u
+fix(origin == (-3.43103217mm, 0mm, 35.63261385mm)) roof_p
+in roof_p {
+  r0 := point
+  r1 := point
+  r2 := point
+  r3 := point
+  fix((-5.288448mm, -8.60578286mm)) r0
+  fix((17.710106mm, -9.93540623mm)) r1
+  fix((17.710106mm, 9.93540623mm)) r2
+  fix((-5.288448mm, 8.60578286mm)) r3
+  eaves := (eave_s := line(r0, r1)) -> round(r: 1.4mm) -> (eave_f := line(r1, r2)) -> round(r: 1.4mm) ->
+    (eave_p := line(r2, r3)) -> round(r: 1.4mm) -> (eave_a := line(r3, r0)) -> round(r: 1.4mm) -> close
+}
+roof_slab := solid(std.solids.Prism(eaves, from: 0mm, to: 3.000021mm))
+wheelhouse := solid(house)
+roof_slab union wheelhouse
+
+// the windows: the front one's frame a plate on the wall, 0.3 proud, and its opening straight
+// through; the back one round, its frame a ring proud as much, square to the back wall
+component Window(half: Length, low: Length, high: Length) {
+  p0 := point
+  p1 := point
+  p2 := point
+  p3 := point
+  fix((-half, low)) p0
+  fix((half, low)) p1
+  fix((half, high)) p2
+  fix((-half, high)) p3
+  outline := (l0 := line(p0, p1)) -> round(r: 0.5mm) -> (l1 := line(p1, p2)) -> round(r: 0.5mm) ->
+    (l2 := line(p2, p3)) -> round(r: 0.5mm) -> (l3 := line(p3, p0)) -> round(r: 0.5mm) -> close
+}
+front_p := plane(u: hint(dir: (0, 1, 0)), v: hint(dir: (0.0785, 0, 0.9969)))
+front_p.u parallel(sense: same) std.y
+std.z angle(4.5deg, about: std.y) front_p.v
+fix(origin == (10.03092mm, 0mm, 0mm)) front_p
+in front_p { fw := Window(half: 6.75mm, low: 23.2343mm, high: 35.7642mm) }
+front_frame := solid(std.solids.Prism(fw.outline, from: 0mm, to: 0.59919mm))
+glass_p := plane(u: hint(dir: (0, 1, 0)), v: hint(dir: (0, 0, 1)))
+glass_p.u parallel(sense: same) std.y
+glass_p.v parallel(sense: same) std.z
+fix(origin == (9mm, 0mm, 0mm)) glass_p
+in glass_p { fo := Window(half: 5.25mm, low: 24.6109335mm, high: 34.1116481mm) }
+front_window := solid(std.solids.Prism(fo.outline, from: 0mm, to: 7mm))
+back_p := plane(u: hint(dir: (0, 1, 0)), v: hint(dir: (-0.026, 0, 0.9997)))
+back_p.u parallel(sense: same) std.y
+std.z angle(-1.5deg, about: std.y) back_p.v
+fix(origin == (-7.7906516mm, 0mm, 27.2333024mm)) back_p
+in back_p {
+  bwc := point
+  fix((0mm, 0mm)) bwc
+  bw_ring := circle(center: bwc) hint(r: 6)
+  bw_hole := circle(center: bwc) hint(r: 4.5)
+  radius(6mm) bw_ring
+  radius(4.5mm) bw_hole
+}
+back_frame := solid(std.solids.Prism(face(bw_ring), from: 0mm, to: 1mm))
+back_window := solid(std.solids.Prism(face(bw_hole), from: -10.7mm, to: 9.3mm))
+
+// the chimney, tapering 2 from 2.75 up to its cap, the cap's rims rounded to 0.3, the lower on into
+// the flank by as much again; and its bore
+in std.front {
+  ch0 := point
+  ch1 := point
+  ch2 := point hint((-0.97, 44.72))
+  ch3 := point hint((-0.73, 45.01))
+  ch4 := point hint((-0.5, 45.3))
+  ch5 := point hint((-0.5, 48))
+  ch6 := point
+  cc := point hint((-0.67, 44.71))
+  cr := point
+  fix((-4mm, 37mm)) ch0
+  fix((-1.25mm, 37mm)) ch1
+  fix((-4mm, 48mm)) ch6
+  fix((-0.8mm, 45.3mm)) cr
+  chimney_axis := line(ch0, ch6)
+  fix(x == -0.5mm) ch4
+  fix(x == -0.5mm) ch5
+  fix(y == 48mm) ch5
+  chimney_side := (ch_foot := line(ch0, ch1)) -> (flank := line(ch1, ch2)) ->
+    (ch_in := arc(center: cc, start: ch2, end: ch3, sense: cw)) ->
+    (ch_rim := arc(center: cr, start: ch3, end: ch4)) -> (ch_cap := line(ch4, ch5)) ->
+    round(r: 0.3mm) -> (ch_top := line(ch5, ch6)) -> (ch_mid := line(ch6, ch0)) -> close
+  radius(0.3mm) ch_in
+  radius(0.3mm) ch_rim
+  std.z angle(2deg) flank
+  flank tangent(at: p2) ch_in
+  construction ch_centres := line(cc, cr)
+  ch3 midpoint ch_centres
+}
+chimney := solid(std.solids.Revolution(chimney_side, about: chimney_axis))
+in std.top {
+  bore_c := point
+  fix((-4mm, 0mm)) bore_c
+  flue := circle(center: bore_c) hint(r: 1.5)
+  radius(1.5mm) flue
+  bh0 := point
+  bh1 := point
+  bh2 := point
+  bh3 := point
+  fix((-15.9978mm, -3.9978mm)) bh0
+  fix((-8.9948mm, -3.9978mm)) bh1
+  fix((-8.9948mm, 3.9978mm)) bh2
+  fix((-15.9978mm, 3.9978mm)) bh3
+  hold_plan := face(bh0, bh1, bh2, bh3, -> close)
+}
+flue_bore := solid(std.solids.Prism(face(flue), from: 37mm, to: 49mm))
+
+// the cargo box: its walls leaning out 5 up to the knuckle at 13.773 and upright above; and its hold
+knuckle_p := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+knuckle_p.u parallel(sense: same) std.x
+knuckle_p.v parallel(sense: same) std.y
+fix(origin == (0mm, 0mm, 13.773mm)) knuckle_p
+in knuckle_p {
+  bx0 := point
+  bx1 := point
+  bx2 := point
+  bx3 := point
+  fix((-17.9984mm, -5.9984mm)) bx0
+  fix((-6.3mm, -5.9984mm)) bx1
+  fix((-6.3mm, 5.9984mm)) bx2
+  fix((-17.9984mm, 5.9984mm)) bx3
+  box_plan := face(bx0, bx1, bx2, bx3, -> close)
+}
+box := solid(std.solids.Drafted(box_plan, from: -5.773mm, to: 0mm, draft: 5deg))
+coaming := solid(std.solids.Prism(box_plan, from: 0mm, to: 1.727mm))
+coaming union box
+hold := solid(std.solids.Prism(hold_plan, from: 6.5mm, to: 16mm))
+
+// the rod holder, leaning 16.29 down aft along the transom, and its bore, the same axis
+rod_p := plane(u: hint(dir: (0, 1, 0)), v: hint(dir: (0.96, 0, 0.28)))
+rod_p.u parallel(sense: same) std.y
+std.x angle(-16.286937deg, about: std.y) rod_p.v
+fix(origin == (-27.134241mm, 0mm, 12.4748358mm)) rod_p
+in rod_p {
+  rodc := point
+  fix((0mm, 0mm)) rodc
+  rod_out := circle(center: rodc) hint(r: 1.75)
+  rod_in := circle(center: rodc) hint(r: 1)
+  radius(1.75mm) rod_out
+  radius(1mm) rod_in
+}
+rod_holder := solid(std.solids.Prism(face(rod_out), from: 0mm, to: 8mm))
+rod_bore := solid(std.solids.Prism(face(rod_in), from: -2mm, to: 8mm))
+
+// the drain through the transom, and the wheel on the console's face: a disc 1.5 thick, a ring sunk
+// 0.5 in it round its boss
+in std.side {
+  dc := point
+  fix((0mm, 1.6mm)) dc
+  drain_rim := circle(center: dc) hint(r: 1)
+  radius(1mm) drain_rim
+}
+drain := solid(std.solids.Prism(face(drain_rim), from: -26.5mm, to: -20mm))
+wheel_p := plane(u: hint(dir: (0, 1, 0)), v: hint(dir: (0.0785, 0, 0.9969)))
+wheel_p.u parallel(sense: same) std.y
+std.z angle(4.5deg, about: std.y) wheel_p.v
+fix(origin == (6.6220836mm, 0mm, 19.6889206mm)) wheel_p
+in wheel_p {
+  hub := point
+  fix((0mm, 0mm)) hub
+  tyre := circle(center: hub) hint(r: 5)
+  dish := circle(center: hub) hint(r: 3.5)
+  boss := circle(center: hub) hint(r: 1.25)
+  radius(5mm) tyre
+  radius(3.5mm) dish
+  radius(1.25mm) boss
+}
+wheel := solid(std.solids.Prism(face(tyre), from: 0mm, to: 1.5mm))
+sunk := solid(std.solids.Prism(face(dish, holes: boss), from: -1mm, to: 0.5mm))
+sunk cut wheel
+
+// everything standing on the boat, and everything cut from it
+fittings := solid(wheelhouse)
+starboard_side.frame union fittings
+port_side.frame union fittings
+front_frame union fittings
+back_frame union fittings
+chimney union fittings
+box union fittings
+rod_holder union fittings
+openings := solid(room)
+starboard_side.door union openings
+port_side.door union openings
+front_window union openings
+back_window union openings
+flue_bore union openings
+hold union openings
+rod_bore union openings
+drain union openings
+
+// a hawse pipe, starboard at `s` 1 and port at -1: its bore, and the ring round its mouth, a post
+// drafted 5 into the hull whose face stands 0.3 off the hull, faired from four level lines
+component Hawse(s: Scalar) {
+  r_p := plane(u: hint(dir: (s * 0.684, 0.729, 0)), v: hint(dir: (-0.09, s * 0.085, -0.992)))
+  r_p.u perpendicular std.z
+  r_p.u perpendicular r_p.v
+  std.x angle(90deg - s * 43.173638deg, about: std.z) r_p.u
+  std.z angle(172.834259deg) r_p.v
+  fix(origin == (26.46119mm, s * -6.76787mm, 20.49926mm)) r_p
+  in r_p {
+    rc := point
+    fix((0mm, 0mm)) rc
+    foot := circle(center: rc) hint(r: 2.85)
+    radius(2.850489mm) foot
+  }
+  b_p := plane(u: hint(dir: (-s * 0.703, -0.711, 0)), v: hint(dir: (-0.079, s * 0.078, -0.994)))
+  b_p.u perpendicular std.z
+  b_p.u perpendicular b_p.v
+  std.x angle(-90deg - s * 44.645115deg, about: std.z) b_p.u
+  std.z angle(173.649179deg) b_p.v
+  fix(origin == (20.6648035mm, -s * 1.084281mm, 21.4208481mm)) b_p
+  in b_p {
+    bc := point
+    fix((0mm, 0mm)) bc
+    pipe := circle(center: bc) hint(r: 2)
+    radius(2mm) pipe
+  }
+  bore := solid(std.solids.Prism(face(pipe), from: 0mm, to: 12mm))
+  n0 := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+  n0.u parallel(sense: same) std.x
+  n0.v parallel(sense: same) std.y
+  fix(origin == (0mm, 0mm, 17.6mm)) n0
+  in n0 {
+    p00 := point
+    fix((23.20813mm, s * -8.240848mm)) p00
+    p01 := point
+    fix((24.85877mm, s * -6.772814mm)) p01
+    p02 := point
+    fix((26.319323mm, s * -5.126441mm)) p02
+    p03 := point
+    fix((27.610903mm, s * -3.321538mm)) p03
+    q0 := spline(p00, p01, p02, p03)
+  }
+  n1 := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+  n1.u parallel(sense: same) std.x
+  n1.v parallel(sense: same) std.y
+  fix(origin == (0mm, 0mm, 19.6mm)) n1
+  in n1 {
+    p10 := point
+    fix((23.533383mm, s * -8.546mm)) p10
+    p11 := point
+    fix((25.198822mm, s * -7.09185mm)) p11
+    p12 := point
+    fix((26.694514mm, s * -5.478444mm)) p12
+    p13 := point
+    fix((28.0098mm, s * -3.695782mm)) p13
+    q1 := spline(p10, p11, p12, p13)
+  }
+  n2 := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+  n2.u parallel(sense: same) std.x
+  n2.v parallel(sense: same) std.y
+  fix(origin == (0mm, 0mm, 21.6mm)) n2
+  in n2 {
+    p20 := point
+    fix((23.64981mm, s * -8.655231mm)) p20
+    p21 := point
+    fix((25.34601mm, s * -7.229941mm)) p21
+    p22 := point
+    fix((26.859212mm, s * -5.632964mm)) p22
+    p23 := point
+    fix((28.206962mm, s * -3.880759mm)) p23
+    q2 := spline(p20, p21, p22, p23)
+  }
+  n3 := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+  n3.u parallel(sense: same) std.x
+  n3.v parallel(sense: same) std.y
+  fix(origin == (0mm, 0mm, 23.6mm)) n3
+  in n3 {
+    p30 := point
+    fix((23.660655mm, s * -8.665405mm)) p30
+    p31 := point
+    fix((25.374179mm, s * -7.256369mm)) p31
+    p32 := point
+    fix((26.916563mm, s * -5.68677mm)) p32
+    p33 := point
+    fix((28.287401mm, s * -3.956226mm)) p33
+    q3 := spline(p30, p31, p32, p33)
+  }
+  face_net := spline(q0, q1, q2, q3)
+  ring := solid(std.solids.Drafted(face(foot), from: 0mm, to: 1.8mm, draft: 5deg))
+}
+hawse_s := Hawse(s: 1)
+hawse_p := Hawse(s: -1)
+construction ring_axis := line(hawse_s.n0.origin, hawse_s.n3.origin)
+param rl: Scalar over (0, 1)
+ring_l := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+ring_l.u parallel(sense: same) std.x
+ring_l.v parallel(sense: same) std.y
+ring_l.origin coincident(t == rl) ring_axis
+in ring_l {
+  rs := hawse_s.face_net at rl
+  rp := hawse_p.face_net at rl
+  rs0 := point
+  rs1 := point
+  rp0 := point
+  rp1 := point
+  fix((20.56mm, -5.76mm)) rs0
+  fix((25.08mm, -0.95mm)) rs1
+  fix((20.56mm, 5.76mm)) rp0
+  fix((25.08mm, 0.95mm)) rp1
+  rs_a := line(rs.k3, rs1)
+  rs_b := line(rs1, rs0)
+  rs_c := line(rs0, rs.k0)
+  rp_a := line(rp.k3, rp1)
+  rp_b := line(rp1, rp0)
+  rp_c := line(rp0, rp.k0)
+  behind_s := face(rs, rs_a, rs_b, rs_c)
+  behind_p := face(rp, rp_a, rp_b, rp_c)
+}
+under_s := solid({ p | some rl: p in behind_s at rl })
+under_p := solid({ p | some rl: p in behind_p at rl })
+ring_s := solid(hawse_s.ring)
+under_s common ring_s
+ring_p := solid(hawse_p.ring)
+under_p common ring_p
+
+// the lettering: the shapes engraved 0.3 deep in the keel, the words engraved 0.025 deep in the back
+// wall from the room, and the plaque on the transom, its outside faired, the name cut through it
+in std.top { keel_text := letters.Keel(from: -1mm, to: 0.3mm) }
+words_p := plane(u: hint(dir: (0, 1, 0)), v: hint(dir: (-0.026, 0, 0.9997)))
+words_p.u parallel(sense: same) std.y
+std.z angle(-1.5deg, about: std.y) words_p.v
+fix(origin == (-4.798926381mm, 0mm, -0.12566431mm)) words_p
+in words_p { words := letters.Wall(from: 0mm, to: 0.125474203mm) }
+name_p := plane(u: hint(dir: (0, 1, 0)), v: hint(dir: (-0.383, 0, 0.923)))
+name_p.u parallel(sense: same) std.y
+std.z angle(-22.529063965deg, about: std.y) name_p.v
+fix(origin == (-22.168447032mm, 0mm, -9.195648768mm)) name_p
+in name_p { name := letters.Name(from: 0mm, to: 1.5mm) }
+in std.front {
+  pl0 := point
+  fix((-27.456850782mm, 5.153238035mm)) pl0
+  pl1 := point
+  fix((-27.844209427mm, 6.08894729mm)) pl1
+  pl2 := point
+  fix((-28.201640811mm, 7.027728854mm)) pl2
+  pl3 := point
+  fix((-28.512856971mm, 7.97104214mm)) pl3
+  pl4 := point
+  fix((-28.380808782mm, 4.770744096mm)) pl4
+  pl5 := point
+  fix((-29.462508753mm, 7.657734795mm)) pl5
+  pl6 := point
+  fix((-27.943065902mm, 8.159026547mm)) pl6
+  pl7 := point
+  fix((-26.902475981mm, 5.382734399mm)) pl7
+  pl8 := point
+  fix((-28.826164316mm, 8.920693922mm)) pl8
+  pl9 := point
+  fix((-27.074356842mm, 4.229280035mm)) pl9
+  pl10 := point
+  fix((-25.977208969mm, 9.860615957mm)) pl10
+  pl11 := point
+  fix((-24.302482841mm, 5.376761853mm)) pl11
+  pl_out := line(pl4, pl5)
+  pl_top := line(pl5, pl6)
+  pl_in := line(pl6, pl7)
+  pl_low := line(pl7, pl4)
+  slate_side := face(pl_out, pl_top, pl_in, pl_low)
+  pl_face := spline(pl0, pl1, pl2, pl3)
+  pl_up := line(pl3, pl8)
+  pl_a := line(pl8, pl10)
+  pl_b := line(pl10, pl11)
+  pl_c := line(pl11, pl9)
+  pl_down := line(pl9, pl0)
+  under_plaque := face(pl_face, pl_up, pl_a, pl_b, pl_c, pl_down)
+}
+slate := solid(std.solids.Prism(slate_side, from: -7mm, to: 7mm))
+slate.pl_low round(r: 0.5mm) slate.near
+slate.pl_low round(r: 0.5mm) slate.far
+slate.pl_top round(r: 0.5mm) slate.near
+slate.pl_top round(r: 0.5mm) slate.far
+plaque_in := solid(std.solids.Prism(under_plaque, from: -8mm, to: 8mm))
+faced := solid(slate)
+plaque_in common faced
+plaque := solid(faced)
+name.text cut plaque
+
+// the boat: what stands on it, what is cut from that, and the wheel and the plaque set on it
+fitted := solid(decked)
+fittings union fitted
+ring_s union fitted
+ring_p union fitted
+opened := solid(fitted)
+openings cut opened
+hawse_s.bore cut opened
+hawse_p.bore cut opened
+keel_text.text cut opened
+words.text cut opened
+boat := solid(opened)
+wheel union boat
+plaque union boat

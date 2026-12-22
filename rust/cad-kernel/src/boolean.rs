@@ -769,8 +769,9 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol) -> Res
                             };
                             let round: Vec<String> = c.radial[e].iter().map(|u| format!("{}{}:{:?}",["A","B"][c.origins[u.face][0].operand],
                                 c.origins[u.face][0].face,member[u.face].map(value))).collect();
-                            eprintln!("brep: edge {e} ({} uses, met {}) joins {} (face {}, kept {}) to {} (face {}, kept {}), middle {mid:?}; round it {}",
-                                c.radial[e].len(),c.met[e],name(x),x/2,side(x),name(y),y/2,side(y),round.join(" "));
+                            let ends = c.b.edges()[e].v.map(|v| c.b.vertices()[v.index()].p);
+                            eprintln!("brep: edge {e} ({} uses, met {}) joins {} (face {}, kept {}) to {} (face {}, kept {}), from {:?} by {mid:?} to {:?}; round it {}",
+                                c.radial[e].len(),c.met[e],name(x),x/2,side(x),name(y),y/2,side(y),ends[0],ends[1],round.join(" "));
                         }
                         // (each face a join names, read on a grid of its parameters: how many of its
                         // points lie in the other operand and how many out, and one of each)
@@ -2034,7 +2035,6 @@ impl<'a> Arrangement<'a> {
         let mut gone = std::collections::BTreeSet::new();
         for l in loose {
             let beside = &crossings.beside[l.edge];
-            if self.cuts[l.edge].len() < 2 && beside.is_empty() { continue }
             // (a root at a crossing found beside the edge is that crossing, wherever else along the
             // stretch another stands: a round's contact on a wall, crossed there by another round's
             // trimmed edge 1.6e-5 from where the contact ends at the next wall, #1154)
@@ -2057,9 +2057,17 @@ impl<'a> Arrangement<'a> {
                 }
             };
             let (lo,hi) = (reach(-1.),reach(1.));
-            // the edge's own cuts, then the crossings found beside it, each where it stands on the
-            // edge's stretch
-            let found_beside = beside.iter().filter(|&&w| !self.cuts[l.edge].iter().any(|&(_,u)| u == w))
+            let bounding: Vec<usize> = (0..solids[l.side].faces().len())
+                .filter(|&h| solids[l.side].faces()[h].loops.iter().flatten().any(|u| u.edge.index() == l.index)).collect();
+            // the edge's own cuts, then the crossings found beside it and the points found on both
+            // faces it bounds (a corner of the other operand on the edge, each of whose edges
+            // touches one of them), each where it stands on the edge's stretch
+            let on_both: Vec<u32> = match bounding[..] {
+                [f,g] => crossings.on_face[l.side][f].iter().copied()
+                    .filter(|v| crossings.on_face[l.side][g].contains(v) && !beside.contains(v)).collect(),
+                _ => Vec::new(),
+            };
+            let found_beside = beside.iter().chain(&on_both).filter(|&&w| !self.cuts[l.edge].iter().any(|&(_,u)| u == w))
                 .filter_map(|&w| super::tolerant::on_stretch(c,e.t,self.pool.pts[w as usize],tol.max(e.tol())).map(|t| (t,w)));
             let exact = self.cuts[l.edge].iter().copied().chain(found_beside)
                 .filter(|&(t,w)| w != l.vertex && !rooted.contains(&(l.edge,w)) && t >= lo && t <= hi)
@@ -2072,11 +2080,17 @@ impl<'a> Arrangement<'a> {
             // 1.6e-4 along it, off the path; a ball's short edge lying flat against a cylinder that
             // touches the ball round a great circle, its crossing of that circle moved to its far
             // end, a millimetre off)
+            // It is that crossing where it lies on every such curve its faces have with the surface:
+            // beside a touch it stands on one of them for micrometres past the crossing (a round's
+            // contacts with a carrier and the plan's arc, on the edge those two meet in: a root
+            // 1.8e-5 along the one from the corner both end at)
             let q = self.pool.pts[l.vertex as usize];
-            let bounding: Vec<usize> = (0..solids[l.side].faces().len())
-                .filter(|&h| solids[l.side].faces()[h].loops.iter().flatten().any(|u| u.edge.index() == l.index)).collect();
-            let on_given = bounding.into_iter().any(|h| { let k = self.surface_index(l.side,h);
-                self.shared.exact_curves(k,j).iter().any(|g| distance(g.point(g.inverse(q)),q) <= tol.on_curve()) });
+            let known: Vec<bool> = bounding.iter().filter_map(|&h| {
+                let k = self.surface_index(l.side,h);
+                let curves = self.shared.exact_curves(k,j);
+                (!curves.is_empty()).then(|| curves.iter().any(|g| distance(g.point(g.inverse(q)),q) <= tol.on_curve()))
+            }).collect();
+            let on_given = !known.is_empty() && known.iter().all(|&on| on);
             if on_given { continue }
             self.say.flat_root(self.pool.pts[l.vertex as usize],self.pool.pts[w as usize]);
             self.cuts[l.edge].retain(|&(_,u)| u != l.vertex);
