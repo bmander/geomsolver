@@ -34,7 +34,7 @@ use super::geom::{Curve,Frame,Surface,Uv,V};
 use super::topo::{reverse_loop,Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
 use super::KernelError;
 use crate::util::fmath::Det;
-use crate::util::space::{add,cross,dot,scale,sub};
+use crate::util::space::{add,cross,dot,scale,segment_distance,sub,unit};
 use std::f64::consts::{FRAC_PI_2,TAU};
 
 /// **`solid` with `faces` deleted** (the module's account), to `tol`.
@@ -99,6 +99,52 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
     selected(&complex,&keep,&origin,tol,"faces deleted")
 }
 
+/// **Edges run on are one edge**: a straight edge that ended at a deleted face, or at one drafted
+/// out, and runs on past it is, in the selection, its old piece and a piece where its two faces run
+/// on meet, the same line read twice and parted at a vertex no other edge reaches. The two are put
+/// on one line, end to end in its parameter, and joined (`boolean::rejoined`).
+fn straightened(b: Brep,tol: f64) -> Brep {
+    let mut ends: Vec<Vec<usize>> = vec![Vec::new();b.vertices().len()];
+    for (i,e) in b.edges().iter().enumerate() { for v in e.v { ends[v.index()].push(i) } }
+    // (an edge a face reads by a curve of its own parameters, as a file may hand over, is left as it is)
+    let mut own: Vec<bool> = vec![false;b.edges().len()];
+    for c in b.faces().iter().flat_map(|f| f.loops.iter().flatten()) { own[c.edge.index()] |= matches!(c.pcurve,Pcurve::Curve(_)); }
+    let line = |e: usize| !own[e] && matches!(b.edges()[e].curve,EdgeCurve::Curve(Curve::Line {..}));
+    // the line through a vertex two pieces of one line meet at, each piece's far end either side of it
+    let through = |v: usize| -> Option<(V,V,[usize;2])> {
+        let [x,y] = ends[v][..] else { return None };
+        if x == y || !line(x) || !line(y) { return None }
+        let far = |e: usize| { let w = b.edges()[e].v; b[if w[0].index() == v { w[1] } else { w[0] }].p };
+        let (p,m,q) = (far(x),b.vertices()[v].p,far(y));
+        (segment_distance(m,p,q) <= tol).then(|| (p,unit(sub(q,p)),[x,y]))
+    };
+    let mut laid: Vec<Option<(V,V)>> = vec![None;b.edges().len()];
+    for v in 0..b.vertices().len() {
+        let Some((p,d,pair)) = through(v) else { continue };
+        // a chain of pieces lies on the line its first two are given
+        let on = pair.iter().find_map(|&e| laid[e]).unwrap_or((p,d));
+        for e in pair { laid[e] = Some(on); }
+    }
+    if laid.iter().all(Option::is_none) { return b }
+    let mut turned = vec![false;b.edges().len()];
+    let mut out = b.clone().edit();
+    for (e,on) in laid.iter().enumerate() {
+        let Some((p,d)) = *on else { continue };
+        let v = b.edges()[e].v;
+        let t = v.map(|w| dot(sub(b[w].p,p),d));
+        turned[e] = t[0] > t[1];
+        let (t,v) = if turned[e] { ([t[1],t[0]],[v[1],v[0]]) } else { (t,v) };
+        let curve = EdgeCurve::Curve(Curve::Line {p,d});
+        out.replace_edge(EdgeId::new(e),curve,t,v);
+        out.carry_edge_tol(EdgeId::new(e),&b.edges()[e]);
+    }
+    out.map_coedges(|_,_,_,c| if turned[c.edge.index()] {
+        c.reversed = !c.reversed;
+        c.pcurve = c.pcurve.turned().expect("an edge read by its own curve is not laid");
+    });
+    super::boolean::rejoined(out.finish())
+}
+
 /// **Faces of `solid` in classes, one for each surface they lie on**: one surface by the rule a
 /// Boolean's faces are (`fillet::one_surface`), and facing one way.
 pub(crate) fn surface_classes(solid: &Brep,set: &BTreeSet<usize>,tol: f64) -> Vec<Vec<usize>> {
@@ -144,11 +190,12 @@ pub(crate) fn first(complex: &Complex,f: usize) -> (usize,usize) { (complex.orig
 
 /// **The cells `keep` keeps of `complex`, whole and checked**, each piece read as one of the face
 /// `origin` says (`boolean::selection_by`), so the edges between two pieces of one origin are
-/// healed out (`laid_between`); refused, saying `what` was done, where it does not check.
+/// healed out (`laid_between`), and a straight edge run on is one (`straightened`);
+/// refused, saying `what` was done, where it does not check.
 pub(crate) fn selected(complex: &Complex,keep: &[bool],origin: &dyn Fn(usize) -> (usize,usize),tol: f64,what: &str)
     -> Result<Brep,KernelError> {
     let laid = laid_between(complex,origin);
-    let out = selection_by(complex,&|c| keep[c],origin,&|e| laid[e])?;
+    let out = straightened(selection_by(complex,&|c| keep[c],origin,&|e| laid[e])?,tol);
     out.check(tol).map_err(|e| e.saying(|m| format!("{what}: {m}")))?;
     Ok(out)
 }

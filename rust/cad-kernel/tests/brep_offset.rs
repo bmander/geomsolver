@@ -15,6 +15,7 @@ use cad_kernel::topo::Brep;
 use std::f64::consts::{FRAC_1_SQRT_2,PI};
 use std::sync::Arc;
 use crate::brep::{block,mesh_volume,open_sides,poly,total_area};
+use crate::rounds_together::rounded_box;
 use cad_kernel::util::space::{cross,sub};
 
 fn close(what: &str,a: f64,b: f64) { assert!((a-b).abs() <= 1e-9*b.abs().max(1.),"{what}: {a} against {b} ({:e})",(a-b)/b); }
@@ -224,6 +225,50 @@ fn rounds_offset_past_their_radius_in_one_step() {
     let (a,c,rho) = (20f64,4f64,3f64);
     let v0 = a*a*c+2.*(a*a+2.*a*c)*d+PI*(2.*a+c)*d*d+4.*PI*d*d*d/3.;
     close("the plate grown",volume(&g),v0-4.*PI*(d*rho*rho/2.-rho/2.*d*d*(rho/d).asin()+d*d*d/3.));
+}
+
+/// **A rounded corner swept past its ball's centre stops there** (`offset::coned_sweep`,
+/// brep-bench's offset/rounded-block-shrunk): a corner's patch of ball lies between three rounds'
+/// arcs, no lines of its sphere's own parameters, so its piece is the patch's cone from the centre.
+/// A block with every edge rounded to 1.5, shrunk by less than that, a hair less, as much, a hair
+/// more and past it, is its core grown by what is left of the round, or the core shrunk by the
+/// rest, sharp; and a hollow so rounded, in a block grown by as much, closes on the same solids.
+#[test]
+fn a_rounded_blocks_corners_are_swept_past_their_centres() {
+    use cad_kernel::geom::tolerance;
+    use cad_kernel::rounds::rounded;
+    let (size,r) = ([10.,8.,6.],1.5);
+    let want = |d: f64| rounded_box(size[0]-2.*d,size[1]-2.*d,size[2]-2.*d,(r-d).max(0.));
+    let solid = block([0.;3],size);
+    let edges: Vec<usize> = (0..solid.edges().len()).collect();
+    let round = rounded(&solid,&edges,r,tolerance(solid.size())).unwrap();
+    let outer = block([-9.;3],[19.;3]);
+    let around = combined(&outer,&round,Op::Cut,0.).unwrap();
+    for d in [1.,1.499,1.5-1e-5,1.5-1e-6,1.5-1e-7,1.5-1e-8,1.5,1.5+1e-8,1.5+1e-7,1.5+1e-6,1.6,2.,2.9] {
+        let (v,a) = want(d);
+        let s = shrunk(&round,d,Join::Round).unwrap_or_else(|e| panic!("shrunk by {d}: {e}"));
+        s.check(1e-7).unwrap();
+        // (a distance within a hair of the round's radius is taken to be it)
+        let bar = if (d-r).abs() < 1e-6 { 5e-7 } else { 1e-9 };
+        assert!((volume(&s)-v).abs() <= bar*v,"the block shrunk by {d}: {} against {v}",volume(&s));
+        assert!((total_area(&s)-a).abs() <= 1e-6*a,"shrunk by {d}: area {} against {a}",total_area(&s));
+        if d >= r { assert_eq!(s.faces().len(),6,"shrunk by {d}"); }
+        let g = grown(&around,d,Join::Round).unwrap_or_else(|e| panic!("the hollow grown by {d}: {e}"));
+        g.check(1e-7).unwrap();
+        let grown = steiner_box(28.,28.,28.,d)-v;
+        assert!((volume(&g)-grown).abs() <= bar*grown,"the hollow block grown by {d}: {} against {grown}",volume(&g));
+    }
+    // a wall as thick as the round to a hair
+    let v0 = volume(&round);
+    for t in [r-1e-7,r,r+1e-7] {
+        let near = |what: &str,b: Result<Brep,cad_kernel::KernelError>,v: f64| {
+            let b = b.unwrap_or_else(|e| panic!("{what} at {t}: {e}"));
+            b.check(1e-7).unwrap();
+            assert!((volume(&b)-v).abs() <= 5e-7*v,"{what} at {t}: {} against {v}",volume(&b));
+        };
+        near("the hollow",hollow(&round,&[],t,Join::Round),want(r).0);
+        near("the shell",shelled(&round,&[],t,Side::In,Join::Round),v0-want(r).0);
+    }
 }
 
 /// The ellipse x²/25 + y²/9 ≤ 1, a closed rational spline, swept up 10: its side, the spline
@@ -745,6 +790,57 @@ fn a_wall_runs_on_to_its_opening() {
     let cap = kept(&sphere([0.,0.,0.],[0.,0.,1.],5.).unwrap(),[0.,0.,4.5],[0.,0.,-1.],0.).unwrap();
     let flat = faces_through(&cap,&[[0.5,0.5,4.5]]);
     close("sealed",volume(&shelled(&cap,&flat,1.,Side::In,Join::Round).unwrap()),641.*PI/8.);
+}
+
+/// **A wall that turns runs on only to meet itself** (`offset::open_sides`): a tank's inner cylinder
+/// runs on under its open flat, which it never reaches, from one side of it to the other; a round
+/// between an open face and a kept one stops at its edge, and what is within the wall of it past
+/// there is the tube about the edge (`offset::rims`), where carried on round it stood a pipe in
+/// the cavity: a block with every edge rounded, open at its top; one rounded edge, open on either
+/// side of it; a slot's two flats, its ends the rounds; and the round meeting the open face at a
+/// slant as smoothly.
+#[test]
+fn a_round_beside_an_opening_is_not_carried_round() {
+    use cad_kernel::geom::tolerance;
+    use cad_kernel::rounds::rounded;
+    let opened = |b: &Brep,on: &[V],t: f64| {
+        let open = faces_through(b,on);
+        assert_eq!(open.len(),on.len());
+        let h = hollow(b,&open,t,Join::Round).unwrap_or_else(|e| panic!("open at {on:?} by {t}: {e}"));
+        h.check(1e-7).unwrap();
+        let s = shelled(b,&open,t,Side::In,Join::Round).unwrap();
+        s.check(1e-7).unwrap();
+        close("the shell and its hollow",volume(&s)+volume(&h),volume(b));
+        volume(&h)
+    };
+    let line = |a: [f64;2],b: [f64;2]| ProfileEdge::Line {a:[a[0],a[1],0.],b:[b[0],b[1],0.]};
+    let arc = |c: [f64;2],r: f64,a: f64,z: f64| ProfileEdge::Arc {frame:Frame::new([c[0],c[1],0.],[0.,0.,1.],[1.,0.,0.]),r,span:Some([a,z])};
+    let raised = |edges| prism(&Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![edges],names:Vec::new()},0.,8.).unwrap();
+    // every edge rounded to `r`: the core, and over it to the top a slab `t` deep whose sides run
+    // in by the quarter circles about the opening's edges
+    let (b,r) = (block([0.;3],[10.,8.,6.]),1.5);
+    let round = rounded(&b,&(0..b.edges().len()).collect::<Vec<_>>(),r,tolerance(b.size())).unwrap();
+    for t in [0.5,1.,r-1e-7,r] {
+        let v = rounded_box(10.-2.*t,8.-2.*t,6.-2.*t,(r-t).max(0.)).0+35.*t-6.*PI*t*t+8.*t*t*t/3.;
+        let got = opened(&round,&[[5.,4.,6.]],t);
+        assert!((got-v).abs() <= if (r-t).abs() < 1e-6 && t != r { 5e-7 } else { 1e-9 }*v,"open at its top by {t}: {got} against {v}");
+    }
+    let one = raised(vec![line([0.,0.],[10.,0.]),line([10.,0.],[10.,6.]),line([10.,6.],[3.,6.]),arc([3.,3.],3.,PI/2.,PI),line([0.,3.],[0.,0.])]);
+    close("one round, open above it",opened(&one,&[[6.,6.,4.]],1.),6.*(34.+0.75*PI));
+    close("one round, open beside it",opened(&one,&[[0.,1.,4.]],1.),6.*(30.+0.75*PI));
+    let slot = raised(vec![line([-4.,-3.],[4.,-3.]),arc([4.,0.],3.,-PI/2.,PI/2.),line([4.,3.],[-4.,3.]),arc([-4.,0.],3.,PI/2.,1.5*PI)]);
+    close("a slot, its flats open",opened(&slot,&[[0.,3.,4.],[0.,-3.,4.]],1.),6.*(48.+3.*PI));
+    // the round turned short of the top by `lean`, against its limit: nearer it, as the lean closes
+    let slant = |lean: f64| {
+        let (x,y) = (3.*lean.sin(),3.*lean.cos());
+        opened(&raised(vec![line([-9.,-4.],[3.,-4.]),line([3.,-4.],[3.,0.]),arc([0.,0.],3.,0.,PI/2.-lean),line([x,y],[-9.,y]),line([-9.,y],[-9.,-4.])]),&[[-3.,y,4.]],1.)
+    };
+    let smooth = slant(0.);
+    for lean in [1e-3,1e-2] { assert!((slant(lean)-smooth).abs() <= 20.*lean,"at a slant of {lean}: {} against {smooth}",slant(lean)); }
+    // a tank's flat, above its inner cylinder
+    let a = 0.9f64.acos();
+    let tank = raised(vec![arc([0.,0.],5.,PI/2.+a,2.5*PI-a),line([5.*a.sin(),4.5],[-5.*a.sin(),4.5])]);
+    close("a tank sealed under its flat",opened(&tank,&[[0.,4.5,4.]],1.),6.*16.*PI);
 }
 
 /// Sheets lifted off solids, thickened: an open box out of its cube with rounded and sharp

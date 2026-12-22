@@ -1295,7 +1295,7 @@ pub(crate) fn selection_by(complex: &Complex,keep: &dyn Fn(usize) -> bool,origin
 /// both are and the two lie on one line, one curve where both are that curve, else the curve
 /// inverted from the first's start to the second's end. Nothing is moved: every point of the edge
 /// is a point of one of its pieces.
-fn rejoined(mut b: Brep) -> Brep {
+pub(crate) fn rejoined(mut b: Brep) -> Brep {
     // the place in a loop of the use walked after `k`'s along its edge's curve
     let after = |lp: &[Coedge],k: usize| if lp[k].reversed { (k+lp.len()-1)%lp.len() } else { (k+1)%lp.len() };
     // pass by pass, every two pieces joinable at once that share no piece with another two (a chain

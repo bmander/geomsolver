@@ -302,70 +302,109 @@ fn closed_by(out: &Brep,l: Vec<Coedge>,arcs: &[EdgeId],f: &Face) -> Result<Vec<C
 }
 
 /// `b` with `edges` (indices into `b.edges`) rounded to the radius `r`, to the tolerance `tol` (the
-/// module's rules). Where they cannot be rounded as they stand and a face lies between two of them,
-/// that face may be one the round swallows (`swallowed`).
+/// module's rules). Where they cannot be rounded as they stand, a face beside them the ball cannot
+/// stand on (`narrow_face`) may be one the round swallows (`swallowed`).
 pub fn rounded(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Result<Brep,KernelError> {
-    rounded_as_given(b,edges,r,tol).or_else(|why| match narrow_face(b,edges,r) {
+    rounded_as_given(b,edges,r,tol).or_else(|why| match narrow_face(b,edges,r,tol) {
         None => Err(why),
         Some((f,beside)) => swallowed(b,edges,f,&beside,r,tol).map_err(|not| not.saying(|not| format!("{why}; nor is it swallowed: {not}"))),
     })
 }
 
-/// A face two of `edges` bound, between it and two other faces, narrower than a ball of radius
-/// `r`: those two edges stand nearer each other than `2r` somewhere (read at 17 points of each). The
-/// face, and the face across each of its chosen edges.
-fn narrow_face(b: &Brep,edges: &[usize],r: f64) -> Option<(usize,BTreeMap<usize,usize>)> {
+/// A face the ball of radius `r` cannot stand on, the edges beside it rounded: the face, and the
+/// face across each of its chosen edges. Where the face says so exactly (`stood_on`), the first the
+/// ball stands on nowhere; else the first of the rest two of whose chosen edges, shared with two
+/// other faces, stand nearer each other than `2r` somewhere (read at 17 points of each).
+fn narrow_face(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Option<(usize,BTreeMap<usize,usize>)> {
     let uses = b.uses();
     let chosen: BTreeSet<usize> = edges.iter().copied().filter(|&e| e < b.edges().len()).collect();
     let points = |e: usize| { let ed = &b.edges()[e]; (0..=16).map(|k| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*k as f64/16.,b.vertices()))
         .collect::<Vec<V>>() };
-    let near = |e: usize,g: usize| { let (p,q) = (points(e),points(g));
-        p.iter().any(|&x| q.iter().any(|&y| distance(x,y) < 2.*r)) };
-    (0..b.faces().len()).find_map(|f| {
-        // the faces across each chosen edge of `f`
-        let across: BTreeMap<usize,usize> = chosen.iter().filter_map(|&e| match uses[e][..] {
-            [x,y] if x.face.index() == f && y.face.index() != f => Some((e,y.face.index())),
-            [x,y] if y.face.index() == f && x.face.index() != f => Some((e,x.face.index())),
-            _ => None,
-        }).collect();
-        let narrow = across.iter().any(|(&e,&g)| across.iter().any(|(&h,&k)| k != g && near(e,h)));
-        narrow.then_some((f,across))
-    })
+    let near = |p: &[V],q: &[V]| p.iter().any(|&x| q.iter().any(|&y| distance(x,y) < 2.*r));
+    // the faces across each chosen edge of each face
+    let mut across: Vec<BTreeMap<usize,usize>> = vec![BTreeMap::new();b.faces().len()];
+    for &e in &chosen {
+        if let [x,y] = uses[e][..] { if x.face != y.face {
+            across[x.face.index()].insert(e,y.face.index());
+            across[y.face.index()].insert(e,x.face.index());
+        } }
+    }
+    let read: Vec<Option<bool>> = across.iter().enumerate().map(|(f,beside)| stood_on(b,f,beside,r,tol)).collect();
+    let narrow = |f: &usize| read[*f].is_none() && {
+        let sides: Vec<(usize,Vec<V>)> = across[*f].iter().map(|(&e,&g)| (g,points(e))).collect();
+        sides.iter().enumerate().any(|(i,(g,p))| sides[i+1..].iter().any(|(k,q)| k != g && near(p,q)))
+    };
+    let f = read.iter().position(|&held| held == Some(false)).or_else(|| (0..across.len()).find(narrow))?;
+    Some((f,across.swap_remove(f)))
 }
 
-/// **A face the round swallows**: a face `F` two of `edges` bound, between it and two other faces
-/// `G` and `H`, narrower than the ball (`narrow_face`; `beside` the face across each of its chosen
-/// edges) — a corner broken by a flat thinner than the round — is not touched by a ball of radius
-/// `r` at all: the ball rolls between `G` and `H` as they would meet without `F`, and passes clear
-/// of it. So `F` is deleted (`defeature::deleted`, `G` and `H` run on until they meet), the edge
-/// where they meet rounded in place of `F`'s, with the rest of `edges`, and the answer kept only
-/// where `F` is gone from it: every point read along `F`'s edges stands clear of the rounded
-/// solid's boundary, all on one side of it (out of it past a convex round, in it under a concave
-/// one).
+/// Whether a ball of radius `r` that keeps clear of the faces across face `f`'s chosen edges
+/// (`beside`) stands on `f` anywhere, where that is read exactly: `f` a plane's convex polygon, each
+/// of those faces a plane. A ball touching two planes whose normals stand `φ` apart touches each `r
+/// tan(φ/2)` from the line they meet in, so it stands on what those bands along the chosen edges
+/// leave of the polygon — more than a point of it.
+fn stood_on(b: &Brep,f: usize,beside: &BTreeMap<usize,usize>,r: f64,tol: f64) -> Option<bool> {
+    let normal = |g: usize| match b.faces()[g].surface {
+        Surface::Plane(fr) => Some(if b.faces()[g].reversed { scale(fr.z,-1.) } else { fr.z }),
+        _ => None,
+    };
+    let n = normal(f)?;
+    let [ref walk] = b.faces()[f].loops[..] else { return None };
+    // each side, walked with the face on its left: where it starts, the way into the face, and how
+    // far in the ball touches it
+    let sides: Vec<(V,V,f64)> = walk.iter().map(|c| {
+        let ed = &b[c.edge];
+        if !matches!(ed.curve,EdgeCurve::Curve(Curve::Line {..})) { return None }
+        let [p,q] = b.ends(c).map(|v| b[v].p);
+        let band = match beside.get(&c.edge.index()) {
+            None => 0.,
+            Some(&g) => { let m = normal(g)?; r*norm(sub(m,n))/norm(add(m,n)) }
+        };
+        Some((p,unit(cross(n,sub(q,p))),band))
+    }).collect::<Option<_>>()?;
+    let polygon: Vec<V> = sides.iter().map(|s| s.0).collect();
+    if !sides.iter().all(|&(p,into,_)| polygon.iter().all(|&q| dot(sub(q,p),into) >= -tol)) { return None }
+    let left = sides.iter().fold(polygon,|left,&(p,into,band)| super::offset::clipped(&left,&|q| dot(sub(q,p),into)-band));
+    Some(left.iter().any(|&q| distance(q,left[0]) > tol))
+}
+
+/// **A face the round swallows**: a face `F` of `b` the ball cannot stand on (`narrow_face`;
+/// `beside` the face across each of its chosen edges) — a corner broken by a flat thinner than the
+/// round, or cut off by a triangle it does not reach, a taper's top narrower than the ball — is not
+/// touched by a ball of radius `r` at all, or at one point: the ball rolls between the faces beside
+/// it as they would meet without `F`, and passes clear of it. So `F` is deleted
+/// (`defeature::deleted`, those faces run on until they meet), the edges where they meet, but any
+/// an edge left sharp runs on along, rounded in place of `F`'s with the rest of `edges`, and the
+/// answer kept only where `F` is gone from it: every point read along `F`'s edges stands clear of
+/// the rounded solid's boundary, all on one side of it (out of it past a convex round, in it under
+/// a concave one).
 fn swallowed(b: &Brep,edges: &[usize],f: usize,beside: &BTreeMap<usize,usize>,r: f64,tol: f64) -> Result<Brep,KernelError> {
     use super::query::{Located,Place};
+    use super::sew::middle;
     let name = &b.faces()[f].name;
     let solid = super::defeature::deleted(b,&[f],tol).map_err(|e| e.saying(|e| format!("`{name}` is not deleted: {e}")))?;
-    let middle = |s: &Brep,e: usize| { let ed = &s.edges()[e]; ed.point(0.5*(ed.t[0]+ed.t[1]),s.vertices()) };
     // every other chosen edge, as it stands on the solid `F` is deleted from
     let located = Located::new(&solid,tol);
+    // how far edge `g` of it passes from `at`, where through it
+    let through = |g: usize,at: V| (located.edge_gap(g as u32,at) <= tol).then(|| located.nearest(g as u32,at).1).filter(|&d| d <= tol);
     let mut kept: Vec<usize> = Vec::new();
     for &e in edges.iter().filter(|e| !beside.contains_key(e)) {
         let at = middle(b,e);
-        let near = (0..solid.edges().len() as u32).filter(|&g| located.edge_gap(g,at) <= tol)
-            .map(|g| (located.nearest(g,at).1,g as usize)).min_by(|x,y| x.0.total_cmp(&y.0));
-        match near {
-            Some((d,g)) if d <= tol => kept.push(g),
-            _ => return Err(KernelError::failed(format!("the edge through {at:?} is not on the solid `{name}` is deleted from"))),
+        match (0..solid.edges().len()).filter_map(|g| Some((through(g,at)?,g))).min_by(|x,y| x.0.total_cmp(&y.0)) {
+            Some((_,g)) => kept.push(g),
+            None => return Err(KernelError::failed(format!("the edge through {at:?} is not on the solid `{name}` is deleted from"))),
         }
     }
     // the edges where the faces beside `F` meet now, each on two of their surfaces
     let surfaces: Vec<&Surface> = beside.values().collect::<BTreeSet<_>>().into_iter().map(|&g| &b.faces()[g].surface).collect();
     let bar = 1e3*tol;
+    // an edge left sharp may run on along one of them, which then stays sharp whole
+    let sharp: Vec<V> = (0..b.edges().len()).filter(|e| !edges.contains(e)).map(|e| middle(b,e)).collect();
     let met: Vec<usize> = (0..solid.edges().len()).filter(|&e| {
         let at = middle(&solid,e);
         surfaces.iter().filter(|s| s.implicit(at).abs() <= bar).count() >= 2
             && !(0..b.edges().len()).any(|g| distance(middle(b,g),at) <= bar)
+            && !sharp.iter().any(|&p| through(e,p).is_some())
     }).collect();
     if met.is_empty() { return Err(KernelError::failed(format!("the faces beside `{name}` do not meet once it is deleted"))) }
     kept.extend(met);
@@ -901,12 +940,9 @@ fn surgery(b: &Brep,edges: &[usize],at: &BTreeMap<VertexId,Vec<usize>>,reached: 
     out.map_coedges(|_,_,_,c| {
         let Some(&(e,flip)) = flipped.get(&c.edge) else { return };
         if flip {
+            let Some(turned) = c.pcurve.turned() else { bad_pcurve = true; return };
             c.reversed = !c.reversed;
-            c.pcurve = match c.pcurve {
-                Pcurve::Line {a,b} => Pcurve::Line {a:b,b:a},
-                Pcurve::Inverse {a,b} => Pcurve::Inverse {a:b,b:a},
-                Pcurve::Curve(_) => { bad_pcurve = true; return }
-            };
+            c.pcurve = turned;
         }
         c.edge = e;
     });

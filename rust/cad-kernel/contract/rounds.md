@@ -253,16 +253,29 @@ name (`rounds_together::a_plate_rounded_to_half_its_thickness_loses_its_sides`).
 
 ## A face too narrow to hold the ball is swallowed by the round across it
 
-**Gate:** `rounds_together::a_flat_thinner_than_the_ball_is_swallowed_by_its_round`.
+**Gate:** `rounds_together::a_flat_thinner_than_the_ball_is_swallowed_by_its_round`,
+`rounds_together::a_corners_cut_the_ball_does_not_reach_is_swallowed`,
+`rounds_together::a_tapers_top_narrower_than_the_ball_is_swallowed`,
+`rounds_together::an_edge_left_sharp_is_not_rounded_where_a_face_is_swallowed`.
 
 **A face the round swallows** (`rounds::swallowed`, fillet/round-swallowing-a-tiny-face): where the
-edges cannot be rounded as they stand and a face lies between two of them that stand nearer each
-other than the ball is wide (`rounds::narrow_face`), the face is deleted (`defeature::deleted`), the
-edge where the faces beside it now meet rounded in place of its two, and the answer kept only where
-every point read along the face's edges stands clear of the result's boundary, all on one side — a
-corner broken by a flat 0.0001 wide, rounded 1, is the corner rounded
-(`rounds_together::a_flat_thinner_than_the_ball_is_swallowed_by_its_round`; a flat wide enough to
-hold the ball keeps its rounds and itself).
+edges cannot be rounded as they stand and a face beside them is one the ball cannot stand on
+(`rounds::narrow_face`), the face is deleted (`defeature::deleted`), the edges where the faces
+beside it now meet rounded in place of its own, and the answer kept only where every point read
+along the face's edges stands clear of the result's boundary, all on one side — a corner broken by a
+flat 0.0001 wide, rounded 1, is the corner rounded (a flat wide enough to hold the ball keeps its
+rounds and itself).
+
+**Which face that is, is read exactly between planes** (`rounds::stood_on`): a ball of radius `r`
+touching two planes whose normals stand `φ` apart touches each `r tan(φ/2)` from the line they meet
+in, so on a convex polygon it stands on what those bands along the rounded edges leave, and a face
+they leave no more than a point of is swallowed: a box's corner cut off by a triangle, rounded past
+what the triangle holds, or until it is the point the corner's ball touches; a taper's top narrower
+than the ball, its sides' rounds then meeting along a ridge the solid has no edge at. Any other face
+is one where two of its rounded edges stand nearer each other than the ball is wide, and only where
+no face is read exactly to hold none: two rounded edges sharing a corner always do, so read so, the
+first face of a block rounded all over was the one deleted. **An edge left sharp stays sharp**: one
+the deleted face had shortened runs on, and is no edge to round for that.
 
 ## Faces cut from one sheet are one side to the ball, which rolls on the offset of their nets joined
 
