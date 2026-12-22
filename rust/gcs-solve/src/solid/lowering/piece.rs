@@ -343,7 +343,7 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
         if let Some((c, (p, seams))) = chained(spilt.map(Ok))? {
             let beyond = runs.iter().map(|run| traced_beyond(body, run, [ga, gb], c, p, seams, within, section)).collect();
             match beyond {
-                Err(_) if whole && matches!(section, Section::Round(_)) && body.plane(p).is_none() => {}
+                Err(_) if whole && matches!(section, Section::Round(_)) => {}
                 beyond => return beyond,
             }
         }
@@ -389,10 +389,13 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
     // a straight run whose ball goes on across a seam at an end, its contact crossing it in another
     // section than the vertex's (#1065's item 2): the smooth crease's piece, cut at its ends, as a
     // traced run of the crease is (`rolled_on`)
-    if !runs.is_empty() {
-        if let Some(on) = runs.iter().map(|run| rolled_on(body, run, section, whole)).collect::<Option<Vec<_>>>() {
-            return Ok(on.into_iter().map(Piece::Rolled).collect());
-        }
+    let on = (!runs.is_empty()).then(|| runs.iter().map(|run| rolled_on(body, run, section, whole))
+        .collect::<Option<Vec<_>>>()).flatten();
+    // (one closing round a loop, not asked for whole, is held to what each edge's own piece is: a
+    // ball no edge of it holds — wider than a corner's arc — is refused by that corner)
+    let looped = !whole && on.iter().flatten().any(|k| k.whole.is_some());
+    if let (Some(on), false) = (&on, looped) {
+        return Ok(on.iter().cloned().map(Piece::Rolled).collect());
     }
     let all: Vec<usize> = ga.iter().chain(gb).copied().collect();
     // (every edge carried: no face beyond an end face is read, so no reach is given)
@@ -419,6 +422,12 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
         }
         built.push(made);
     }
+    if let (Some(on), true) = (on, looped) {
+        for made in built {
+            made?;
+        }
+        return Ok(on.into_iter().map(Piece::Rolled).collect());
+    }
     // pieces of one line a curved face cuts across, which some of the section's lines pass by: one
     // run over them, kept outside it
     for (group, span, inner) in across_cuts(body, &edges, &built, &ends) {
@@ -442,6 +451,18 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
             let span = body.segment(edge).expect("a straight edge");
             built[k] = run_piece(body, span, fa, fb, within, section, &ends, &[], spill, true).map(|p| vec![p]);
         }
+    }
+    // a face narrower than the ball's touch, going on tangent into another beside the run (a roof's
+    // underside between its rim and the eaves' round): asked for whole, the kernel's ball rolled
+    // along each run, on onto the face beyond (`brep::fillet::roll`'s `overrun`), its ends the
+    // sections the next run starts in — and so a straight run cut off by a free-form wall, which
+    // the kernel's is by the wall itself
+    let free = ends.iter().any(|(by, ..)| matches!(by, EndBy::Face(c) if Surf::of(body, *c).is_none()));
+    if let (true, Section::Round(r)) =
+        (whole && (free || all.iter().any(|f| spill.contains_key(f))) && built.iter().any(Result::is_err), section) {
+        return Ok(runs.iter().map(|run| Piece::Rolled(Rolled { at: body.middle(run[0]), r, flat: None,
+            ends: body.run_ends(run).into_iter().map(|(v, ..)| v).collect(), cuts: Vec::new(), kept: Vec::new(),
+            wedge: Vec::new(), beyond: None, beside: None, stands: false, whole: None })).collect());
     }
     let mut pieces = Vec::new();
     for b in built {
@@ -494,13 +515,17 @@ fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Sectio
             beside: None, stands: false, whole: Some(Whole { within: [lo, hi], cuts: Vec::new() }) });
     }
     let (ends_at, along) = crate::brep::fillet::rolls_on(b, body.q(at), r * mm, body.tolerance() * mm)?;
+    // (a crease a face cuts off is rolled whole only where asked. One closing round a loop always:
+    // each run's own piece would end in the section at its vertex, where the ball's contact has not
+    // reached the seam yet, and the next's start in another — the 3DBenchy's eaves, round walls
+    // whose corners lean, 1.5e-4 apart, which the union of the two refused)
+    if along && !whole && !ends_at.is_empty() {
+        return None;
+    }
     let (lo, hi) = body.bounds();
     let reach = distance(lo, hi);
     let cuts: Vec<(V, V, f64)> =
         run_ends.iter().filter(|&&(_, _, vid)| !ends_at.contains(&vid)).map(|&(v, d, _)| (v, d, reach)).collect();
-    if along && !whole {
-        return None;
-    }
     if !along {
         return Some(Rolled { at, r, flat: None, ends, cuts, kept: Vec::new(), wedge: Vec::new(), beyond: None,
             beside: None, stands: false, whole: None });

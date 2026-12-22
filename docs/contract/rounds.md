@@ -602,7 +602,12 @@ contacts on each analytic side and its touch with each face it closes against at
 off a tangent seam) is the region's second reading: its own pieces first, as above, and only
 where those are refused — by the lowering or by the gate — the region lowered again with each run
 along such a crease its stretch of it (`piece::build`'s `whole`, `Rolled::whole`, the recipe's
-`Whole` built by `fillet::roll_whole`): what of the one canal lies within the box its run's edges
+`Whole` built by `fillet::roll_whole`) — **but a crease closing round a loop is read so at once**,
+where each edge's own piece stands (a ball wider than a corner's arc is still refused by that
+corner): two runs' own pieces end in the sections at the vertex they share, each a hair from the
+other's where the contact has not reached the seam yet, and pass their gates apart while the body's
+union of them is refused (the 3DBenchy's eaves, round walls whose corners lean, 1.5e-4 apart).  The
+stretch is what of the one canal lies within the box its run's edges
 stand in, grown by the piece's reach — at the crease's cut end on to the canal's cap, the round a
 shallow cut leaves standing past the vertex being the run's — cut square at its ends but the
 crease's (a loop comes back past the planes a run is cut at), and gated as any lowering.  Past an
@@ -612,7 +617,13 @@ a smooth crease's ball rolls on against the faces its contacts go on into"): Ben
 cut off by a carrier's cylinder at 2–4° a millimetre short of its knuckle into the bow, the field
 reading the knuckle past the cut and the ramp's plane run on reading 0.1 off it.  So too a run a face
 cuts off at both its ends, going on across no seam (the kernel's `fillet::rolls_cut`): a wall meeting
-it at a few degrees, the run is the whole of its canal, carried on past each end.  **Two stretches of
+it at a few degrees, the run is the whole of its canal, carried on past each end.  **Asked for
+whole, a run whose own piece is refused is the kernel's rolled ball** where a face of it goes on
+tangent into another nearer the edge than the ball touches it (a roof's underside between its rim
+and the eaves' round: the ball goes on over the round, `brep::fillet::overrun`), or where a
+free-form wall cuts it off.  **Stretches that are all of their crease are its one piece, uncut**
+(`assemble::creases`): cut at each run's end and glued again, the round is a face a run, and a ball
+rolled beside it that crosses from one to the next rolls on no one face.  **Two stretches of
 one whole crease meeting at a cut are glued there, not unioned** (`lowering::assemble`): cut from one
 canal at one plane, their contact with a face both lie on crosses it a hair from the section, a
 sliver to a union.  **A foot on a patch's rim that is no foot** — the surface's parameters ending

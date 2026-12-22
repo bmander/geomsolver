@@ -329,6 +329,24 @@ pub struct Ata {
     factor: Factor,
 }
 
+/// `of` in the order of `key` (each less than `n`), equal ones as they came: a counting sort.
+fn counted<T: Copy + Default>(of: &[T], n: usize, key: impl Fn(&T) -> i32) -> Vec<T> {
+    let mut at = vec![0usize; n + 1];
+    for t in of {
+        at[key(t) as usize + 1] += 1;
+    }
+    for k in 0..n {
+        at[k + 1] += at[k];
+    }
+    let mut out = vec![T::default(); of.len()];
+    for t in of {
+        let slot = &mut at[key(t) as usize];
+        out[*slot] = *t;
+        *slot += 1;
+    }
+    out
+}
+
 impl Ata {
     pub fn new(n_rows: usize, n_cols: usize, indptr: &[i32], indices: &[i32]) -> Ata {
         let n = n_cols;
@@ -341,7 +359,11 @@ impl Ata {
                 }
             }
         }
-        tr.sort_by_key(|t| (t.0, t.1));
+        // by column, then row, each entry's products in the order met: counted out by row and then
+        // by column, which is a stable sort with nothing compared (the products of wide rows are
+        // many, and a march compiles its system at every station)
+        let mut tr = counted(&tr, n, |t| t.1);
+        tr = counted(&tr, n, |t| t.0);
         let nt = tr.len();
         let mut ta = vec![0i32; nt];
         let mut tb = vec![0i32; nt];

@@ -409,7 +409,7 @@ fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
             Some(w) => {
                 let rolled = super::fillet::roll_whole(stratum,k.at,k.radius,tol)
                     .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease: {e}")))?;
-                stretch(rolled,k.radius,w,floor)?
+                stretch(rolled,k.at,k.radius,w,floor)?
             }
             None => super::fillet::roll_across(stratum,k.at,k.radius,tol,&k.wedge)
                 .map_err(|e| e.saying(|e| format!("a rolled round: {e}")))?.piece,
@@ -448,7 +448,8 @@ fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
 /// cuts off at a few degrees leaves its round standing within the cut millimetres on, and the run
 /// cut off there is the run that round is the field's (Benchy's band, the knuckle's run a few
 /// hundredths long before a carrier's cylinder cuts it off, the sliver of its round 3 mm on).
-fn stretch(rolled: super::fillet::Rolled,radius: f64,w: &Whole,floor: f64) -> Built {
+fn stretch(rolled: super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole,floor: f64) -> Built {
+    let slices = sliced(&rolled,on,radius,w);
     let mut piece = rolled.piece;
     if let Some(&(a,..)) = w.cuts.first() {
         let grow = 2.*rolled.reach+radius;
@@ -470,11 +471,55 @@ fn stretch(rolled: super::fillet::Rolled,radius: f64,w: &Whole,floor: f64) -> Bu
         piece = super::boolean::combined(&piece,&block,super::boolean::Op::Common,floor)
             .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease kept to its run: {e}")))?;
     }
-    for &(at,normal,reach) in &w.cuts {
+    for (&(at,normal,reach),&slices) in w.cuts.iter().zip(&slices) {
+        let reach = if slices { reach.min(2.*rolled.reach+radius) } else { reach };
         piece = cut_before(&piece,at,normal,reach,floor)
             .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease cut at its run's end: {e}")))?;
     }
+    // (cut about its end alone, the crease's other stretch is left past the cut: of the parts, the
+    // one the run's own crease runs along)
+    if slices.contains(&true) {
+        let parts = piece.connected_shells();
+        let off = |part: &[super::topo::FaceId]| {
+            let of = piece.sub(part);
+            let l = super::query::Located::new(&of,super::geom::tolerance(of.size()));
+            (0..of.edges().len()).map(|e| l.edge_gap(e as u32,on)).fold(f64::INFINITY,f64::min)
+        };
+        if let (true,Some((_,part))) = (parts.len() > 1,parts.iter().map(|p| (off(p),p)).min_by(|a,b| a.0.total_cmp(&b.0))) {
+            piece = piece.sub(part);
+        }
+    }
     Ok(piece)
+}
+
+/// **Which of `w`'s cuts, each a plane without end, cross the run's stretch somewhere but at the
+/// cut's own end**, read along the spine from where it passes `on` to the cut either way: a run
+/// most of the way round a loop, the plane square to it at one end passing through it beside the
+/// other (a boss's root on a plate, its two faces' runs each half the circle and a hair apart).
+fn sliced(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole) -> Vec<bool> {
+    use crate::util::space::{distance,dot,sub};
+    const STATIONS: usize = 512;
+    let spine = super::geom::Curve::BSpline(std::sync::Arc::new(rolled.spine.clone()));
+    let [d0,d1] = rolled.spine.domain();
+    let index = |p| (((spine.inverse(p)-d0)/(d1-d0)*STATIONS as f64).round() as usize)%STATIONS;
+    let round = distance(spine.point(d0),spine.point(d1)) <= 1e-6*(1.+radius);
+    let ends: Vec<usize> = w.cuts.iter().map(|c| index(c.0)).collect();
+    let from = index(on);
+    let mut run = vec![from];
+    for step in [1,STATIONS-1] {
+        let mut i = from;
+        for _ in 0..STATIONS {
+            if ends.contains(&i) { break }
+            let next = (i+step)%STATIONS;
+            // (an open crease's spine ends: no step from its last station to its first, nor back)
+            if !round && (i.min(next),i.max(next)) == (0,STATIONS-1) { break }
+            i = next;
+            run.push(i);
+        }
+    }
+    let at: Vec<_> = run.into_iter().map(|i| spine.point(d0+(d1-d0)*i as f64/STATIONS as f64)).collect();
+    let near = 2.*rolled.reach+radius;
+    w.cuts.iter().map(|&(o,keep,_)| at.iter().any(|&p| distance(p,o) > near && dot(sub(p,o),keep) < 0.)).collect()
 }
 
 /// One run of a `lowered` node, a prism or a revolution, cut off where its edge ends: at a slant

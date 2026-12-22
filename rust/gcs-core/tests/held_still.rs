@@ -83,13 +83,14 @@ fn every_region_of_a_body_rounded_all_over_is_lowered_once_a_run() {
     // the report all read the one lowering (they made the pockets' four times, #994)
     let again: Vec<_> = lowered.iter().filter(|(_, &n)| n > 1).collect();
     assert!(again.is_empty(), "lowered again: {again:?}");
-    // and each body is built once for each state of the drawing it is in: `whole` once (its
-    // stratum and the body are one build where nothing else reads them), and `all` once in the
-    // first pass (the plate with its pockets sharp), once with the pockets' rounds (the stratum
-    // its own rounds read, the same in the next pass and where the drawing solves) and once with
-    // its rounds — never again for an asker that reads the same (#994)
+    // and each body is built once for each state of the drawing it is in: `whole` in the first
+    // pass (its pockets sharp, `all`'s stock), once as the stratum its pockets' rounds read and
+    // once with them, going on from it — read from there by every build of `all` after — and `all`
+    // once in the first pass (the plate with its pockets sharp), once with the pockets' rounds
+    // (the stratum its own rounds read, the same in the next pass and where the drawing solves)
+    // and once with its rounds — never again for an asker that reads the same (#994)
     let built = tally.of(Made::Built, |s| s == "whole" || s == "all");
-    assert_eq!(built.get("whole"), Some(&1), "{built:?}");
+    assert_eq!(built.get("whole"), Some(&3), "{built:?}");
     assert_eq!(built.get("all"), Some(&3), "{built:?}");
 }
 

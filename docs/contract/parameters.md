@@ -227,7 +227,9 @@ where a rule came from.
     **A station solves only what the parameter reaches** (`follow::Still`, #498): the blocks of
     the drawing's block-triangular order at home that no reader's row is in, that read no unknown
     of a block that is, and that hold there and are of full rank, are set aside for every station
-    solve — their statements carried (`Constraint::carried`, no row), their unknowns held, both
+    solve (the order's over part, where the parameter reaches it, a block of it at a time,
+    `BlockOrder::over_blocks`, a statement in two of them set aside whole or not at all) — their
+    statements carried (`Constraint::carried`, no row), their unknowns held, both
     given back after — so what the parameter does not move keeps its numbers to the bit at every
     station and every instant stood, rather than being settled again to the solve's precision
     (the V-twin's plate and its pistons' own numbers: `rigid_solids.rs`,

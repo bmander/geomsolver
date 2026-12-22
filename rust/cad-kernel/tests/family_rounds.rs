@@ -167,3 +167,43 @@ fn a_wall_read_past_its_patch_is_its_net_run_on() {
         }
     }
 }
+
+/// **A round's piece knows its contact with a sheet too** (`fillet::canal_given`), where the
+/// contact lies on the sheet all along: a prism one of whose walls stands on a spline, that wall cut
+/// off by a leaning plane, the ball rolled up the edge between them.  The piece gives each contact as
+/// the canal's whole meeting with its side, on both to the canal's fit, so no Boolean after it
+/// searches the wall against a canal it touches all along: a well's transom, so swept, was searched
+/// a hundredth of a millimetre at a time.
+#[test]
+fn a_rounds_piece_gives_its_contact_with_a_sheet() {
+    use cad_kernel::build::prism;
+    use cad_kernel::geom::Rigid;
+    let wall = BSpline::new(3,vec![0.,0.,0.,0.,0.5,1.,1.,1.,1.],
+        vec![[0.,0.,0.],[8.,-2.,0.],[20.,1.,0.],[32.,-2.,0.],[40.,0.,0.]]).unwrap();
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let outline = vec![ProfileEdge::Spline(Arc::new(wall)),line([40.,0.,0.],[40.,20.,0.]),line([40.,20.,0.],[0.,20.,0.]),line([0.,20.,0.],[0.,0.,0.])];
+    let body = prism(&Profile {names:vec![["bowed","end","back","start"].map(String::from).to_vec()],origin:[0.;3],normal:[0.,0.,1.],loops:vec![outline]},0.,15.).unwrap();
+    // what stands past a plane through (25, 0, 0), leaning a tenth of a radian
+    let (s,c) = 0.1f64.sin_cos();
+    let past = prism(&Profile {names:Vec::new(),origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![line([0.,-50.,0.],[60.,-50.,0.]),
+        line([60.,-50.,0.],[60.,50.,0.]),line([60.,50.,0.],[0.,50.,0.]),line([0.,50.,0.],[0.,-50.,0.])]]},-30.,30.).unwrap()
+        .moved(&Rigid {r:[[c,0.,s],[0.,1.,0.],[-s,0.,c]],t:[25.,0.,0.]});
+    let b = combined(&body,&past,Op::Cut,0.).unwrap();
+    let tol = tolerance(b.size());
+    let edge = b.edges().iter().map(|e| e.point(0.5*(e.t[0]+e.t[1]),b.vertices()))
+        .find(|p| (p[2]-7.5).abs() < 1. && p[0] > 20. && p[1] < 5.).expect("the edge up the bowed wall");
+    let round = roll(&b,edge,2.,tol).unwrap();
+    let given = round.piece.given();
+    let mut kinds: Vec<&str> = given.iter().map(|g| g.surfaces[1].kind()).collect();
+    kinds.sort_unstable();
+    assert_eq!(kinds,["extrusion","plane"]);
+    for g in given {
+        let [c] = &g.curves[..] else { panic!("{} curves",g.curves.len()) };
+        for i in 0..=64 {
+            let p = c.point(i as f64/64.);
+            for s in &g.surfaces { assert!(s.implicit(p).abs() <= tol,"a contact {:e} off the {}",s.implicit(p),s.kind()) }
+        }
+    }
+    let rounded = combined(&b,&round.piece,if round.concave { Op::Union } else { Op::Cut },0.).unwrap();
+    assert!(volume(&rounded) < volume(&b));
+}

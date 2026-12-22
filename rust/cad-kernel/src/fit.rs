@@ -595,15 +595,45 @@ fn on_net(b: &Brep,uses: &[Vec<crate::topo::EdgeUse>],fi: usize,net: &OnNet) -> 
 /// **`face`, `b`'s face `old` put on another surface, its sense set and its area held**: its sense
 /// its outward normal's at a point inside it (`at` that point's parameters on the new surface,
 /// from its own), and its area on the new surface, its edges `on`'s, its area on its own
-/// (`recharted`, `on_net`). `None` where it has no outward normal there, or the areas differ.
+/// (`recharted`, `on_net`). Its area is not read where its boundary runs in the new parameters
+/// just where its own does (`runs_alike`): one region of one chart. `None` where it has no outward
+/// normal there, or the areas differ.
 pub(crate) fn sensed(b: &Brep,on: &Brep,old: &Face,mut face: Face,at: impl Fn(Uv) -> Uv) -> Option<Face> {
     let (_,[lo,hi]) = samples(b,old);
     let mid = [(lo[0]+hi[0])/2.,(lo[1]+hi[1])/2.];
     let out = old.outward(old.surface.point(mid))?;
     let n = face.surface.normal(at(mid))?;
     face.reversed = dot(n,out) < 0.;
+    if runs_alike(b,on,old,&face,&at) { return Some(face) }
     let (want,got) = (crate::props::area(b,old),crate::props::area(on,&face));
     ((want-got).abs() <= part::PART*want.max(f64::MIN_POSITIVE)).then_some(face)
+}
+
+/// How near two readings of one boundary run, as a part of its reach in the face's parameters.
+const ALIKE: f64 = 1e-6;
+
+/// **Whether `face`'s boundary runs, in its own parameters, just where `old`'s does carried there
+/// by `at`** (`sensed`): each use read at sixteenths of its edge.  A chart carried exactly onto its
+/// net, its uses' feet found again there, then bounds the region it did, with no area to compare —
+/// a family wall's, read off a sheet stepped a level at a time, was five seconds a wall, and read
+/// again of every copy of the solid.  A foot gone to another branch of the chart is a part of its
+/// whole reach off.
+fn runs_alike(b: &Brep,on: &Brep,old: &Face,face: &Face,at: &impl Fn(Uv) -> Uv) -> bool {
+    let run = |b: &Brep,f: &Face| -> Vec<Uv> {
+        f.loops.iter().flatten().flat_map(|c| {
+            let e = &b[c.edge];
+            (0..=16).map(|k| c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*k as f64/16.,e,&f.surface,b.vertices())).collect::<Vec<_>>()
+        }).collect()
+    };
+    let (was,now) = (run(b,old),run(on,face));
+    let reach: Uv = std::array::from_fn(|k| {
+        let (lo,hi) = now.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(lo,hi),q| (lo.min(q[k]),hi.max(q[k])));
+        hi-lo
+    });
+    was.len() == now.len() && was.iter().zip(&now).all(|(&p,q)| {
+        let p = at(p);
+        (0..2).all(|k| (p[k]-q[k]).abs() <= ALIKE*reach[k])
+    })
 }
 
 /// Each use of an edge on face `f`, sampled in the face's parameters at nine points along it, and

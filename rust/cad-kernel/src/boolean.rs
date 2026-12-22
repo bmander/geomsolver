@@ -2067,9 +2067,17 @@ impl<'a> Arrangement<'a> {
                     .filter(|v| crossings.on_face[l.side][g].contains(v) && !beside.contains(v)).collect(),
                 _ => Vec::new(),
             };
+            // (and an end of its own, where a face of its own solid on that very surface has it for a
+            // corner: the edge meets the surface there, whatever root the search read beside it)
+            let own_ends: Vec<(f64,u32)> = e.v.iter().zip(e.t).filter_map(|(v,t)| {
+                let v = *v;
+                let holds = |f: &Face| f.loops.iter().flatten().any(|u| solids[l.side].edges()[u.edge.index()].v.contains(&v));
+                solids[l.side].faces().iter().enumerate().any(|(g,f)| self.surface_index(l.side,g) == j && holds(f))
+                    .then(|| (t,self.pool.at(solids[l.side].vertices()[v.index()].p)))
+            }).collect();
             let found_beside = beside.iter().chain(&on_both).filter(|&&w| !self.cuts[l.edge].iter().any(|&(_,u)| u == w))
                 .filter_map(|&w| super::tolerant::on_stretch(c,e.t,self.pool.pts[w as usize],tol.max(e.tol())).map(|t| (t,w)));
-            let exact = self.cuts[l.edge].iter().copied().chain(found_beside)
+            let exact = self.cuts[l.edge].iter().copied().chain(found_beside).chain(own_ends)
                 .filter(|&(t,w)| w != l.vertex && !rooted.contains(&(l.edge,w)) && t >= lo && t <= hi)
                 .min_by(|x,y| (x.0-l.t).abs().total_cmp(&(y.0-l.t).abs()));
             let Some((at,w)) = exact else { continue };

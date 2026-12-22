@@ -225,7 +225,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   `Caches::placed` as a `Placement`: the representative's evaluation by identity and the motion.
   `exact_solid` places the representative's B-rep likewise (`Exact::placed`, `Caches::placed_exact`),
   and a recipe reaching a solid of a binding several share takes its B-rep from `exact_solid`,
-  moved into its place (`exact::build`, `Sketch::shared`), so a union of a ring's instances builds
+  moved into its place (`exact::build`, `Sketch::shared`) — and so any body a recipe reaches, shared
+  or not, so that bodies built one of another (a hull, its well cut, what stands on it united) are
+  each built once, their rounds rolled once — so a union of a ring's instances builds
   one — its faces named in their two halves again (`Exact::halved`, as the export's mirrored
   blank takes one too), so the body's
   faces read by their routes (`joint[1].pad.cd`), and a round over a closed instance's faces in a
@@ -828,7 +830,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   written out whole and what the leg reads besides, never where the drawing numbers its
   entities, nor the family's own index, which moves as a pass draws more solids before it — so a drawing moved where the stations do not reach, as an elaboration's next pass
   draws it, steps the family and its exact walls (`family::walls`, read once of a stepping) again
-  nowhere; gate `family_rounds::a_family_is_stepped_again_only_where_its_stations_move`): the
+  nowhere — nor does the drawing solved, where the station stands, solved at home, where it stood
+  stepped before (`family::home`, to 1e-9: every station goes on from that one; a chain's later
+  legs and a station stating a rate are read as they are drawn).  Each station after the first
+  solves only what the running number reaches (`follow::Still`, [parameters.md](parameters.md));
+  gate `family_rounds::a_family_is_stepped_again_only_where_its_stations_move`): the
   station's part
   (`graft::Part::around_all` from the face, every primitive, plane pose, lift and outer free
   variable not the station's held fixed — a plane's origin is no wall while its plane moves, and

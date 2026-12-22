@@ -160,7 +160,8 @@ fn a_drawings_over_part_is_read_a_block_at_a_time() {
 /// parts of the drawing, not every number of it — so a drawing moved where the stations do not
 /// reach steps it again nowhere, and one moved where they do steps it again.  Keyed on every
 /// number of the drawing, an elaboration's next pass, which draws the document again with more
-/// of its blocks run over faces, stepped Benchy's hull again at each.
+/// of its blocks run over faces, stepped Benchy's hull again at each.  And one stepped before the
+/// drawing was solved is the one solved: every station goes on from the one at home, solved.
 #[test]
 fn a_family_is_stepped_again_only_where_its_stations_move() {
     let doc = format!("{BOAT}spare := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 0, 1)))
@@ -196,6 +197,20 @@ in spare {{
     other.exact_solid(there).expect("the hull is built");
     let again = other.caches.stepping.of(there);
     assert!(again.len() == 1 && std::rc::Rc::ptr_eq(&again[0], &first[0]), "stepped again at another index");
+    // the station drawn a hair and more off where it solves, as it is before the drawing is solved:
+    // it stands, solved at home, where this one does
+    let mut seeds = sk.clone();
+    for e in seeds.stations() {
+        for p in seeds.own_params(e) {
+            if !seeds.params[p as usize].fixed {
+                seeds.params[p as usize].value += 0.01;
+            }
+        }
+    }
+    assert!(gcs_core::solid::reads(&seeds, hull, 0.0) != gcs_core::solid::reads(&sk, hull, 0.0));
+    seeds.exact_solid(hull).expect("the hull is built");
+    let again = seeds.caches.stepping.of(hull);
+    assert!(again.iter().all(|s| std::rc::Rc::ptr_eq(s, &first[0])), "stepped again from its seeds");
     // a waterline's corner moved: the stations move, and the family is stepped again
     let k1 = at_path(&e, "w1.k1");
     let mut moved = sk.clone();

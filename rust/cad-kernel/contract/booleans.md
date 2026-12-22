@@ -313,7 +313,10 @@ quadratic sheet leaning 2e-4 under a plane at its rim, the wedge under it a cell
 
 The crossing a flat root goes onto is one of its edge's own cuts, or one found beside the edge
 (`Crossings::beside`): where an edge of the other operand lying along a face the edge bounds crosses
-it. A circle of a torus at a sweep's end pose meets the fitted sheet that touches the torus along
+it — or an end of the edge itself, where a face of its own solid on that very surface has the end for
+a corner: the edge meets the surface there, whatever flat root the search read a hair along it (the
+3DBenchy's well, its transom's edge running into the floor both operands stand on; held by
+geomsolver's slow tier, `benchy::the_wells_rounds_are_built`, no small case of it known). A circle of a torus at a sweep's end pose meets the fitted sheet that touches the torus along
 its rim flatly; the fit crosses the circle within the tolerance of the touch, a proved search finds
 that crossing 2.7e-4 off, and the rim's own crossing of the circle is the root (#880 R1,
 brep-bench's `swept/tumbling-torus`, refused by 0.7.0;

@@ -100,9 +100,9 @@ fn no_piece_of_a_region_is_a_diagnostic() {
 /// block made is said by its path (`#71.0.#7.1.taken.round` is `taken[1].round`), an issue's
 /// number is left alone; a name two rounds' pieces both go by places neither, so a refusal of one
 /// of them names it by its key (`Sketch::solid_said`), which places it; and the bullnose's root
-/// round, its boss stood over the bullnose off the seam and the ball crossing the seam off its
-/// section, refused in an export after another round over the slab, is said at the root round in
-/// its own words, no key left in them.
+/// chamfered, its boss stood over the bullnose off the seam and the flat crossing the seam off its
+/// section, refused in an export after another chamfer over the slab, is said at the root's own
+/// statement in its own words, no key left in them.
 #[test]
 fn a_refusal_is_said_at_its_round_by_the_names_the_document_reads() {
     use gcs_core::vocab::public_words;
@@ -112,8 +112,9 @@ fn a_refusal_is_said_at_its_round_by_the_names_the_document_reads() {
     assert_eq!(public_words(no_key), no_key);
     let src = include_str!("../../examples/rounds/bullnose.sv")
         .replace("fix((0, 0)) q", "fix((0, 2)) q")
+        .replace("use std.rounds (round)", "use std.rounds (chamfer)")
         .replace("part.boss round(r: 1mm) part.slab",
-                 "part.slab.cd round(r: 1mm) part.slab\npart.boss round(r: 1mm) part.slab");
+                 "part.slab.cd chamfer(d: 1mm) part.slab\npart.boss chamfer(d: 1mm) part.slab");
     let mut e = crate::common::build(&src);
     solve(&mut e.sketch, SolveOpts::default());
     let sk = &e.sketch;
@@ -136,14 +137,14 @@ fn a_refusal_is_said_at_its_round_by_the_names_the_document_reads() {
     assert!(program::refusal_site(sk, &e.map, &e.program, &by_name).is_none(), "{by_name}");
     let by_key = format!("`{}`: refused", sk.solid_said(shared));
     let (span, _) = program::refusal_site(sk, &e.map, &e.program, &by_key).expect("placed");
-    assert!(line(span).contains(" round(r: 1mm) "), "{}", line(span));
-    // the export's refusal, at the root round, in its own words
+    assert!(line(span).contains(" chamfer(d: 1mm) "), "{}", line(span));
+    // the export's refusal, at the root's chamfer, in its own words
     use gcs_core::brep::{export, sweep::Say};
     let say = Say { stage: &|_: &str| {}, mark: &|_| {} };
     let part = e.map.ent_named("part").unwrap().i();
     let why = export::exact(sk, part, None, None, &say).err().expect("refused").message;
     let (span, _, from) = program::refusal_cause(sk, &e.map, &e.program, &why).expect("placed");
-    assert_eq!(line(span), "part.boss round(r: 1mm) part.slab", "{why}");
+    assert_eq!(line(span), "part.boss chamfer(d: 1mm) part.slab", "{why}");
     let words = public_words(&why[from..]);
     assert!(!words.contains('#') && words.contains("crosses their seam"), "{words}");
 }

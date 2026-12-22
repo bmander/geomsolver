@@ -949,7 +949,7 @@ band.support.bow_support round(r: 0.2mm) band.side_prism
 // the deck well's walls, faired from seven waterlines as the hull is: each a level sketch, the
 // starboard wall's control curve from aft of the transom's inside to past the stem, where it crosses
 // the centreline, and its mirror image
-component WellLine(z: Length, x0: Length, y0: Length, x1: Length, y1: Length, x2: Length, y2: Length, x3: Length, y3: Length, x4: Length, y4: Length, x5: Length, y5: Length, x6: Length, y6: Length, x7: Length, y7: Length, x8: Length, y8: Length, x9: Length, y9: Length, x10: Length, y10: Length, x11: Length, y11: Length, x12: Length, y12: Length, x13: Length, y13: Length, x14: Length, y14: Length, x15: Length, y15: Length) {
+component WellLine(z: Length, x0: Length, y0: Length, x1: Length, y1: Length, x2: Length, y2: Length, x3: Length, y3: Length, x4: Length, y4: Length, x5: Length, y5: Length, x6: Length, y6: Length, x7: Length, y7: Length, x8: Length, y8: Length, x9: Length, y9: Length, x10: Length, y10: Length, x11: Length, y11: Length, x12: Length, y12: Length, x13: Length, y13: Length) {
   n := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
   n.u parallel(sense: same) std.x
   n.v parallel(sense: same) std.y
@@ -988,10 +988,6 @@ component WellLine(z: Length, x0: Length, y0: Length, x1: Length, y1: Length, x2
     fix((x12, y12)) k12
     k13 := point
     fix((x13, y13)) k13
-    k14 := point
-    fix((x14, y14)) k14
-    k15 := point
-    fix((x15, y15)) k15
     m0 := point
     k0 symmetry(centre) m0
     m1 := point
@@ -1020,21 +1016,17 @@ component WellLine(z: Length, x0: Length, y0: Length, x1: Length, y1: Length, x2
     k12 symmetry(centre) m12
     m13 := point
     k13 symmetry(centre) m13
-    m14 := point
-    k14 symmetry(centre) m14
-    m15 := point
-    k15 symmetry(centre) m15
-    starboard := spline(k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14, k15) knots [0, 0, 0, 0, 0.2222540337, 0.2222540337, 0.2222540337, 0.4976158943, 0.4976158943, 0.5123086888, 0.5709837537, 0.6444757542, 0.7173750772, 0.7777459663, 0.7777459663, 0.7777459663, 1, 1, 1, 1]
-    port := spline(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15) knots [0, 0, 0, 0, 0.2222540337, 0.2222540337, 0.2222540337, 0.4976158943, 0.4976158943, 0.5123086888, 0.5709837537, 0.6444757542, 0.7173750772, 0.7777459663, 0.7777459663, 0.7777459663, 1, 1, 1, 1]
+    starboard := spline(k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13) knots [0, 0, 0, 0, 0.0845292864, 0.0845292864, 0.5328761091, 0.5328761091, 0.5567990581, 0.6523343616, 0.7719947417, 0.8906901188, 0.9889865794, 0.9889865794, 1, 1, 1, 1]
+    port := spline(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13) knots [0, 0, 0, 0, 0.0845292864, 0.0845292864, 0.5328761091, 0.5328761091, 0.5567990581, 0.6523343616, 0.7719947417, 0.8906901188, 0.9889865794, 0.9889865794, 1, 1, 1, 1]
   }
 }
-well0 := WellLine(z: 8mm, x0: -28.065881mm, y0: -8.129568mm, x1: -27.318291mm, y1: -8.20675mm, x2: -26.574543mm, y2: -8.283551mm, x3: -25.823188mm, y3: -8.361mm, x4: -17.737275mm, y4: -9.196051mm, x5: -9.826174mm, y5: -10.002186mm, x6: -0.943734mm, y6: -10.934797mm, x7: 1.150961mm, y7: -11.095459mm, x8: 5.509203mm, y8: -10.82164mm, x9: 11.438844mm, y9: -8.789262mm, x10: 16.578707mm, y10: -5.072026mm, x11: 19.069745mm, y11: -1.87968mm, x12: 20.00547mm, y12: -0.337127mm, x13: 20.131794mm, y13: -0.124304mm, x14: 20.26159mm, y14: 0.088442mm, x15: 20.389679mm, y15: 0.301235mm)
-well1 := WellLine(z: 8.7666666667mm, x0: -28.394466mm, y0: -8.427794mm, x1: -27.646185mm, y1: -8.50685mm, x2: -26.905055mm, y2: -8.58536mm, x3: -26.150768mm, y3: -8.664931mm, x4: -18.129148mm, y4: -9.51361mm, x5: -10.232173mm, y5: -10.335019mm, x6: -1.096339mm, y6: -11.314312mm, x7: 1.05731mm, y7: -11.498253mm, x8: 5.645621mm, y8: -11.24279mm, x9: 11.851835mm, y9: -9.138408mm, x10: 17.137606mm, y10: -5.245946mm, x11: 19.753388mm, y11: -1.93142mm, x12: 20.707532mm, y12: -0.350421mm, x13: 20.844515mm, y13: -0.131921mm, x14: 20.967993mm, y14: 0.075293mm, x15: 21.098163mm, y15: 0.288149mm)
-well2 := WellLine(z: 10.7666666667mm, x0: -28.909497mm, y0: -9.218099mm, x1: -28.16392mm, y1: -9.301195mm, x2: -27.419408mm, y2: -9.384106mm, x3: -26.672696mm, y3: -9.466948mm, x4: -18.327163mm, y4: -10.395668mm, x5: -10.524729mm, y5: -11.270117mm, x6: -0.773714mm, y6: -12.347593mm, x7: 1.599352mm, y7: -12.516855mm, x8: 6.248101mm, y8: -12.21957mm, x9: 12.872205mm, y9: -10.057707mm, x10: 18.855003mm, y10: -5.781884mm, x11: 21.64458mm, y11: -2.202842mm, x12: 22.725707mm, y12: -0.410223mm, x13: 22.836995mm, y13: -0.21526mm, x14: 22.974447mm, y14: 0.009293mm, x15: 23.098929mm, y15: 0.219059mm)
-well3 := WellLine(z: 13.8mm, x0: -29.43049mm, y0: -10.030242mm, x1: -28.684528mm, y1: -10.10976mm, x2: -27.941051mm, y2: -10.188089mm, x3: -27.192821mm, y3: -10.270695mm, x4: -18.512454mm, y4: -11.192444mm, x5: -10.373582mm, y5: -12.078232mm, x6: -0.176045mm, y6: -13.158864mm, x7: 2.182693mm, y7: -13.34859mm, x8: 7.289397mm, y8: -13.100732mm, x9: 14.514319mm, y9: -10.705996mm, x10: 20.703547mm, y10: -6.15482mm, x11: 23.796448mm, y11: -2.236926mm, x12: 24.911393mm, y12: -0.39899mm, x13: 25.056289mm, y13: -0.170444mm, x14: 25.176602mm, y14: 0.031039mm, x15: 25.309085mm, y15: 0.246021mm)
-well4 := WellLine(z: 20.0333333333mm, x0: -29.65444mm, y0: -11.162445mm, x1: -28.905766mm, y1: -11.225541mm, x2: -28.162062mm, y2: -11.288383mm, x3: -27.408151mm, y3: -11.349356mm, x4: -17.760742mm, y4: -12.162743mm, x5: -8.34467mm, y5: -12.939952mm, x6: 2.502121mm, y6: -13.829249mm, x7: 5.056263mm, y7: -13.993727mm, x8: 10.478265mm, y8: -13.469826mm, x9: 17.556757mm, y9: -10.876149mm, x10: 23.831236mm, y10: -6.269352mm, x11: 26.897599mm, y11: -2.31302mm, x12: 28.081254mm, y12: -0.333236mm, x13: 28.184064mm, y13: -0.153975mm, x14: 28.327476mm, y14: 0.083828mm, x15: 28.450781mm, y15: 0.292555mm)
-well5 := WellLine(z: 25.0333333333mm, x0: -29.55892mm, y0: -11.536684mm, x1: -28.809441mm, y1: -11.578394mm, x2: -28.06229mm, y2: -11.621206mm, x3: -27.310636mm, y3: -11.66303mm, x4: -17.513179mm, y4: -12.220903mm, x5: -7.951488mm, y5: -12.743984mm, x6: 2.781085mm, y6: -13.346391mm, x7: 5.329545mm, y7: -13.368967mm, x8: 10.54822mm, y8: -12.89672mm, x9: 17.720618mm, y9: -10.38035mm, x10: 23.975041mm, y10: -5.836862mm, x11: 27.146112mm, y11: -2.026879mm, x12: 28.344743mm, y12: -0.195936mm, x13: 28.513823mm, y13: 0.061891mm, x14: 28.628752mm, y14: 0.236477mm, x15: 28.770277mm, y15: 0.452135mm)
-well6 := WellLine(z: 29mm, x0: -29.626424mm, y0: -11.926383mm, x1: -28.876368mm, y1: -11.954772mm, x2: -28.129561mm, y2: -11.982759mm, x3: -27.376201mm, y3: -12.010893mm, x4: -17.63762mm, y4: -12.374161mm, x5: -8.130063mm, y5: -12.724134mm, x6: 2.616513mm, y6: -13.109582mm, x7: 5.167891mm, y7: -13.144626mm, x8: 10.475662mm, y8: -12.577009mm, x9: 17.558496mm, y9: -9.907961mm, x10: 23.927147mm, y10: -5.581975mm, x11: 27.202266mm, y11: -1.886987mm, x12: 28.487197mm, y12: -0.097319mm, x13: 28.629282mm, y13: 0.099434mm, x14: 28.776853mm, y14: 0.307125mm, x15: 28.921669mm, y15: 0.509416mm)
+well0 := WellLine(z: 8mm, x0: -31.038209mm, y0: -7.822608mm, x1: -29.419771mm, y1: -7.989951mm, x2: -27.417474mm, y2: -8.196414mm, x3: -17.666049mm, y3: -9.203375mm, x4: -9.862226mm, y4: -9.998481mm, x5: -0.942737mm, y5: -10.934892mm, x6: 1.150662mm, y6: -11.095368mm, x7: 5.509035mm, y7: -10.821799mm, x8: 11.438565mm, y8: -8.789112mm, x9: 16.579488mm, y9: -5.071226mm, x10: 19.068394mm, y10: -1.881789mm, x11: 20.112923mm, y11: -0.159619mm, x12: 20.276243mm, y12: 0.115899mm, x13: 20.389172mm, y13: 0.300294mm)
+well1 := WellLine(z: 8.7666666667mm, x0: -31.339586mm, y0: -8.116137mm, x1: -29.796582mm, y1: -8.27961mm, x2: -27.727977mm, y2: -8.498196mm, x3: -18.048006mm, y3: -9.521981mm, x4: -10.300144mm, y4: -10.327961mm, x5: -1.096273mm, y5: -11.314328mm, x6: 1.058262mm, y6: -11.498325mm, x7: 5.646195mm, y7: -11.24249mm, x8: 11.851125mm, y8: -9.138885mm, x9: 17.138674mm, y9: -5.244837mm, x10: 19.751693mm, y10: -1.933614mm, x11: 20.817902mm, y11: -0.168476mm, x12: 20.988671mm, y12: 0.103709mm, x13: 21.097477mm, y13: 0.287184mm)
+well2 := WellLine(z: 10.7666666667mm, x0: -31.878148mm, y0: -8.887919mm, x1: -30.234466mm, y1: -9.070589mm, x2: -28.301251mm, y2: -9.285803mm, x3: -18.25811mm, y3: -10.40354mm, x4: -10.578199mm, y4: -11.263935mm, x5: -0.771162mm, y5: -12.347871mm, x6: 1.602924mm, y6: -12.516718mm, x7: 6.247727mm, y7: -12.219278mm, x8: 12.872251mm, y8: -10.058203mm, x9: 18.855046mm, y9: -5.78128mm, x10: 21.64475mm, y10: -2.203123mm, x11: 22.84596mm, y11: -0.209803mm, x12: 22.967453mm, y12: 0.005006mm, x13: 23.099133mm, y13: 0.219194mm)
+well3 := WellLine(z: 13.8mm, x0: -32.405671mm, y0: -9.711966mm, x1: -30.723943mm, y1: -9.890931mm, x2: -28.862143mm, y2: -10.092079mm, x3: -18.481326mm, y3: -11.196094mm, x4: -10.385803mm, y4: -12.077246mm, x5: -0.175639mm, y5: -13.158892mm, x6: 2.181971mm, y6: -13.348561mm, x7: 7.289097mm, y7: -13.100887mm, x8: 14.514584mm, y8: -10.705854mm, x9: 20.703471mm, y9: -6.154821mm, x10: 23.795907mm, y10: -2.237605mm, x11: 25.038303mm, y11: -0.19068mm, x12: 25.190621mm, y12: 0.046807mm, x13: 25.308645mm, y13: 0.245501mm)
+well4 := WellLine(z: 20.0333333333mm, x0: -32.64889mm, y0: -10.911442mm, x1: -30.865438mm, y1: -11.06214mm, x2: -29.206759mm, y2: -11.198901mm, x3: -17.779381mm, y3: -12.160992mm, x4: -8.338528mm, y4: -12.940086mm, x5: 2.501871mm, y5: -13.829232mm, x6: 5.056941mm, y6: -13.993745mm, x7: 10.478056mm, y7: -13.469729mm, x8: 17.556176mm, y8: -10.876553mm, x9: 23.831836mm, y9: -6.268961mm, x10: 26.897996mm, y10: -2.312282mm, x11: 28.21107mm, y11: -0.115473mm, x12: 28.306411mm, y12: 0.053786mm, x13: 28.451426mm, y13: 0.29349mm)
+well5 := WellLine(z: 25.0333333333mm, x0: -32.561629mm, y0: -11.366358mm, x1: -30.757527mm, y1: -11.469934mm, x2: -29.127669mm, y2: -11.560162mm, x3: -17.545605mm, y3: -12.217789mm, x4: -7.932546mm, y4: -12.746012mm, x5: 2.780504mm, y5: -13.34637mm, x6: 5.329725mm, y6: -13.36885mm, x7: 10.548136mm, y7: -12.896828mm, x8: 17.720836mm, y8: -10.380174mm, x9: 23.974814mm, y9: -5.837045mm, x10: 27.146227mm, y10: -2.026904mm, x11: 28.481562mm, y11: 0.013013mm, x12: 28.653966mm, y12: 0.274686mm, x13: 28.76963mm, y13: 0.451157mm)
+well6 := WellLine(z: 29mm, x0: -32.629358mm, y0: -11.812956mm, x1: -30.832652mm, y1: -11.88084mm, x2: -29.186674mm, y2: -11.9433mm, x3: -17.663586mm, y3: -12.373451mm, x4: -8.117253mm, y4: -12.724384mm, x5: 2.616058mm, y5: -13.10956mm, x6: 5.168476mm, y6: -13.144675mm, x7: 10.475152mm, y7: -12.577031mm, x8: 17.558821mm, y8: -9.907939mm, x9: 23.926924mm, y9: -5.581967mm, x10: 27.202273mm, y10: -1.887118mm, x11: 28.631076mm, y11: 0.103045mm, x12: 28.775441mm, y12: 0.304309mm, x13: 28.921699mm, y13: 0.509459mm)
 well_starboard := spline(well0.starboard, well1.starboard, well2.starboard, well3.starboard, well4.starboard, well5.starboard, well6.starboard) knots [0, 0, 0, 0, 0.1095238095, 0.2857142857, 0.4333333333, 1, 1, 1, 1]
 well_port := spline(well0.port, well1.port, well2.port, well3.port, well4.port, well5.port, well6.port) knots [0, 0, 0, 0, 0.1095238095, 0.2857142857, 0.4333333333, 1, 1, 1, 1]
 
@@ -1056,9 +1048,9 @@ in wl {
   fix(y == 2mm) sn
   fix(y == -2mm) pa
   fix(y == -2mm) pn
-  vertical (a_nose := line(side_s.k15, sn))
+  vertical (a_nose := line(side_s.k13, sn))
   vertical (a_aft := line(sa, side_s.k0))
-  vertical (b_nose := line(side_p.k15, pn))
+  vertical (b_nose := line(side_p.k13, pn))
   vertical (b_aft := line(pa, side_p.k0))
   a_past := line(sn, sa)
   b_past := line(pn, pa)
@@ -1149,11 +1141,6 @@ over := solid(std.solids.Prism(over_deck, from: -20mm, to: 20mm))
 over common well
 stern_solid := solid(std.solids.Prism(aft_of, from: -20mm, to: 20mm))
 stern_solid cut well
-
-// the deck: the hull under the band and the band, the well cut out
-decked := solid(under)
-band union decked
-well cut decked
 
 // the wheelhouse seen from the side, from inside the hull to the roof's top: its back wall leaning
 // 1.5, its front 4.5, the roof 5.5 off level; and its room, each wall 2 in, over the console that
@@ -1291,6 +1278,11 @@ port_side := Side(s: -1)
 house := solid(std.solids.Prism(house_side, from: -20mm, to: 20mm))
 starboard_side.within common house
 port_side.within common house
+// its upright corners, rounded to 0.5
+house.hback round(r: 0.5mm) house.starboard_side.within
+house.hback round(r: 0.5mm) house.port_side.within
+house.hfront round(r: 0.5mm) house.starboard_side.within
+house.hfront round(r: 0.5mm) house.port_side.within
 room := solid(std.solids.Prism(room_side, from: -20mm, to: 20mm))
 starboard_side.inside common room
 port_side.inside common room
@@ -1313,8 +1305,14 @@ in roof_p {
     (eave_p := line(r2, r3)) -> round(r: 1.4mm) -> (eave_a := line(r3, r0)) -> round(r: 1.4mm) -> close
 }
 roof_slab := solid(std.solids.Prism(eaves, from: 0mm, to: 3.000021mm))
+roof_slab.near round(r: 0.4mm) roof_slab
 wheelhouse := solid(house)
 roof_slab union wheelhouse
+// the eaves, where the walls meet the roof's underside, rounded to 0.75, and then the underside's
+// rim to 0.4
+wheelhouse.house round(r: 0.75mm) wheelhouse.roof_slab.far
+roofed := solid(wheelhouse)
+roofed.wheelhouse.roof_slab.far round(r: 0.4mm) roofed.wheelhouse.roof_slab
 
 // the windows: the front one's frame a plate on the wall, 0.3 proud, and its opening straight
 // through; the back one round, its frame a ring proud as much, square to the back wall
@@ -1420,11 +1418,20 @@ in knuckle_p {
   fix((-6.3mm, -5.9984mm)) bx1
   fix((-6.3mm, 5.9984mm)) bx2
   fix((-17.9984mm, 5.9984mm)) bx3
-  box_plan := face(bx0, bx1, bx2, bx3, -> close)
+  box_stbd := line(bx0, bx1)
+  box_fore := line(bx1, bx2)
+  box_port := line(bx2, bx3)
+  box_aft := line(bx3, bx0)
+  box_plan := face(box_stbd, box_fore, box_port, box_aft)
 }
 box := solid(std.solids.Drafted(box_plan, from: -5.773mm, to: 0mm, draft: 5deg))
 coaming := solid(std.solids.Prism(box_plan, from: 0mm, to: 1.727mm))
 coaming union box
+// its back corners, rounded to 1.285
+box.box_aft round(r: 1.285mm) box.box_stbd
+box.box_aft round(r: 1.285mm) box.box_port
+box.coaming.box_aft round(r: 1.285mm) box.coaming.box_stbd
+box.coaming.box_aft round(r: 1.285mm) box.coaming.box_port
 hold := solid(std.solids.Prism(hold_plan, from: 6.5mm, to: 16mm))
 
 // the rod holder, leaning 16.29 down aft along the transom, and its bore, the same axis
@@ -1441,6 +1448,7 @@ in rod_p {
   radius(1mm) rod_in
 }
 rod_holder := solid(std.solids.Prism(face(rod_out), from: 0mm, to: 8mm))
+rod_holder.far round(r: 0.1mm) rod_holder
 rod_bore := solid(std.solids.Prism(face(rod_in), from: -2mm, to: 8mm))
 
 // the drain through the transom, and the wheel on the console's face: a disc 1.5 thick, a ring sunk
@@ -1471,7 +1479,7 @@ sunk := solid(std.solids.Prism(face(dish, holes: boss), from: -1mm, to: 0.5mm))
 sunk cut wheel
 
 // everything standing on the boat, and everything cut from it
-fittings := solid(wheelhouse)
+fittings := solid(roofed)
 starboard_side.frame union fittings
 port_side.frame union fittings
 front_frame union fittings
@@ -1614,6 +1622,31 @@ ring_s := solid(hawse_s.ring)
 under_s common ring_s
 ring_p := solid(hawse_p.ring)
 under_p common ring_p
+
+// the well with the hawse pipes' bores already open in it, as its rounds find it: the foot of its
+// walls, of the transom's inside and of the ramp, and the rims along the ramp, the ridge and the
+// foredeck, rounded to 1; then the transom's sides, down to the floor's rounds, to 0.6
+bored := solid(well)
+hawse_s.bore union bored
+hawse_p.bore union bored
+bored.well.over.floor round(r: 1mm) bored.well.stern_solid
+bored.well.over.floor round(r: 1mm) bored.well.over.well_ramp
+bored.well.over.floor round(r: 1mm) bored.well.starboard_part
+bored.well.over.floor round(r: 1mm) bored.well.port_part
+bored.well.over.well_ramp round(r: 1mm) bored.well.starboard_part
+bored.well.over.well_ramp round(r: 1mm) bored.well.port_part
+bored.well.over.ridge round(r: 1mm) bored.well.starboard_part
+bored.well.over.ridge round(r: 1mm) bored.well.port_part
+bored.well.over.foredeck round(r: 1mm) bored.well.starboard_part
+bored.well.over.foredeck round(r: 1mm) bored.well.port_part
+sided := solid(bored)
+sided.bored.well.stern_solid.inside round(r: 0.6mm) sided.bored.well.starboard_part.starboard_well.side_s
+sided.bored.well.stern_solid.inside round(r: 0.6mm) sided.bored.well.port_part.port_well.side_p
+
+// the deck: the hull under the band and the band, the well cut out
+decked := solid(under)
+band union decked
+sided cut decked
 
 // the lettering: the shapes engraved 0.3 deep in the keel, the words engraved 0.025 deep in the back
 // wall from the room, and the plaque on the transom, its outside faired, the name cut through it

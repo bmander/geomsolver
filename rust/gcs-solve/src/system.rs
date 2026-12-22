@@ -317,6 +317,19 @@ impl BlockOrder {
         Some(SolveBlock { rows: self.over_rows.clone(), cols: self.over_cols.clone(), instances })
     }
 
+    /// The over part a block at a time (`over_order`), in its solve order: each block's rows and
+    /// columns, and the instances those rows are of — a redundant statement's may fall in more
+    /// than one.
+    pub(crate) fn over_blocks(&self, sys: &System) -> Vec<SolveBlock> {
+        self.over_order.iter().map(|(rows, cols)| {
+            let mut instances: Vec<(usize, usize)> =
+                rows.iter().map(|&r| sys.instance_of(r)).collect();
+            instances.sort_unstable();
+            instances.dedup();
+            SolveBlock { rows: rows.clone(), cols: cols.clone(), instances }
+        }).collect()
+    }
+
     /// The longest chain of blocks, each reading the one before it.
     pub fn depth(&self) -> usize {
         self.level.iter().copied().max().unwrap_or(0)

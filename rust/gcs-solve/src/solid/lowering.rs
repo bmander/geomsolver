@@ -913,13 +913,21 @@ fn gate(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<super
             if place(add(e, scale(w, inside))) != Place::In || place(add(e, scale(w, outside))) != Place::Out {
                 continue;
             }
-            // (to a thousandth of the step past it: the probe stands beyond the crossing either way)
-            for _ in 0..48 {
-                if outside - inside <= 1e-3 * offset {
-                    break;
-                }
-                let mid = 0.5 * (inside + outside);
-                if place(add(e, scale(w, mid))) == Place::Out { outside = mid } else { inside = mid }
+            // (one ray from the point in, the last it crosses before the point out, where it reads
+            // the boundary; else halved to a thousandth of the step past it: the probe stands beyond
+            // the crossing either way)
+            let from = add(e, scale(w, inside));
+            let (at, to) = if mm.is_some() { (body.q(from), body.q(add(e, scale(w, outside)))) } else { (from, add(e, scale(w, outside))) };
+            let reach = norm(sub(to, at));
+            match located.last_crossed(at, scale(sub(to, at), 1.0 / reach), reach) {
+                Some(t) => outside = inside + (outside - inside) * t / reach,
+                None => for _ in 0..48 {
+                    if outside - inside <= 1e-3 * offset {
+                        break;
+                    }
+                    let mid = 0.5 * (inside + outside);
+                    if place(add(e, scale(w, mid))) == Place::Out { outside = mid } else { inside = mid }
+                },
             }
             let q = add(e, scale(w, outside + offset));
             if field.side(q) < -0.25 * offset {

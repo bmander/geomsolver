@@ -1476,13 +1476,16 @@ fn a_root_across_a_tangent_seam_is_rolled() {
     let sharp = props::volume(&exported(&solved(&src.replace(round, "")), "part"));
     near_quadrature(props::volume(&exported(&e, "part")), sharp + crate::common::rounds::bullnose_root(4.0, 10.0, 1.0));
     agrees_with_field(&e, "part", 0.01);
-    // (scratch) off the seam
-    let off = solved(&src.replace("fix((0, 0)) q", "fix((0, -1)) q"));
-    let sharp_off = props::volume(&exported(&solved(&src.replace("fix((0, 0)) q", "fix((0, -1)) q").replace(round, "")), "part"));
-    let got = props::volume(&exported(&off, "part"));
-    let want = sharp_off + crate::common::rounds::bullnose_root_at(4.0, 10.0, 1.0, -1.0);
-    eprintln!("OFF got {got:.10} want {want:.10} diff {:.3e}", got - want);
-    agrees_with_field(&off, "part", 0.01);
+    // off the seam either way, a boss on the land and over the bullnose: each of its two faces' runs
+    // nearly half its circle, the plane square to one end of it passing through it beside the other
+    for at in [-1.0, 2.0] {
+        let src = src.replace("fix((0, 0)) q", &format!("fix((0, {at})) q"));
+        let off = solved(&src);
+        let sharp = props::volume(&exported(&solved(&src.replace(round, "")), "part"));
+        near_quadrature(props::volume(&exported(&off, "part")),
+            sharp + crate::common::rounds::bullnose_root_at(4.0, 10.0, 1.0, at));
+        agrees_with_field(&off, "part", 0.01);
+    }
 }
 
 /// A mixed vertex the stratum leaves to the kernel: `runout.sv`'s lug rounded all over. The boss's

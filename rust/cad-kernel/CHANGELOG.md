@@ -8,6 +8,22 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A run's stretch of a whole smooth crease (`recipe::Whole`) is cut
+  about its own ends where a cut's plane, run on, passes through the run
+  elsewhere: a boss's root over a tangent seam, each side's run nearly
+  half the circle, lost the round beside its other end.
+- A round's piece gives the Booleans its contact with a sheet too, where
+  the contact lies on the sheet all along: the search for places a canal
+  touches the sheet it rolls on ran for minutes.
+- A traced meeting one smooth cubic is left off is fitted piece by piece
+  between the knots where either surface's curvature jumps.
+- A flat root beside its edge's own end is that end, where a face of the
+  edge's solid on the surface met has it for a corner.
+- A face put on its own net is not measured where its boundary runs in
+  the net's parameters just where it did (five seconds a wall of a hull),
+  and a ray reads a rational net of many spans span by span.
+- `query::Located::last_crossed`: where a ray last crosses a solid's
+  boundary within a reach, in one reading.
 - A refused Boolean's operands, the meetings they give among them, are
   written where `Context::dumping_to` says a failed build is, and made
   again alone by the example `boolean_replay`.

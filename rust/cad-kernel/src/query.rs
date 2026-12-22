@@ -1573,9 +1573,11 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
     // parameters — a fitted sheet of thousands of spans read whole encloses loosely and halves
     // deep, where the few a ray passes are each read in a handful of steps
     if let (Surface::BSpline(_,net),&Curve::Line {p,d}) = (surface,curve) {
-        // Large rational sheets also need the span index. Keep the
-        // single-box path for small rational patches (e.g. conics).
-        if net.weights.is_none() || net.poles.len()*net.poles[0].len() > 256 {
+        // A rational net is read so too once it has spans to choose among, whatever its poles come
+        // to: a round's canal is three poles across and thirty to eighty along, and read whole was
+        // halved down to its spans for every point asked of the solid. The single box is for a
+        // small patch (a conic's few spans).
+        if net.weights.is_none() || net_index(net).spans.len() > PATCH {
             // each span the line meets read whole, the line's stretch narrowed to the span's box,
             // so a crossing is read in the span holding it and never on the face of a box of the
             // search's own making. The box is grown by its own size (a flat span's is as thin as
@@ -1635,6 +1637,9 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
         (found,_) => Ok((Meets::At(found?),proved)),
     }
 }
+
+/// The most spans of a rational net read as one box (`general`): a full turn's four each way.
+const PATCH: usize = 16;
 
 /// How many times `reached` halves a curve's stretch at most.
 const CURVE_DEEPEST: usize = 6;
@@ -3468,37 +3473,53 @@ impl<'a> Located<'a> {
             [-0.6412,-0.5123,0.5712],[0.1234,-0.4321,-0.8934]];
         let mut ways = DIRECTIONS.map(|d| { let d = scale(d,1./norm(d)); (line_in_box(p,d,[0.,f64::INFINITY],(lo,hi)).map_or(0.,|s| s[1]),d) });
         ways.sort_by(|a,b| a.0.total_cmp(&b.0));
-        'dirs: for (exit,d) in ways {
-            let reach = exit+self.tol.length()+part::PART*self.size;
-            let ray = Curve::Line {p,d};
-            let mut crossings = 0;
-            // the faces whose boxes a line from `p` along `d` meets within `[0, reach]`, in their
-            // order (every face, where the solid has too few to index)
-            let crossed: Vec<usize> = match self.index() {
-                Some(tree) => { let mut found = Vec::new(); tree.query_ray(p,d,0.,reach,|fi| found.push(fi)); found.sort_unstable(); found }
-                None => (0..self.space.len()).collect(),
-            };
-            for fi in crossed {
-                // (a face whose box the ray misses is crossed nowhere: its surface is not cut for it)
-                let (lo,hi) = self.space[fi];
-                if line_in_box(p,d,[0.,reach],(lo.map(|x| x-self.tol.both()),hi.map(|x| x+self.tol.both()))).is_none() { continue }
-                match within(&ray,[0.,reach],self.read_surface(fi),Tol::new(self.tol.root()),self.space[fi],self.tol.length(),None) {
-                    // lying along a face, or a reading not proved (#814 P3): another direction
-                    Meets::Along | Meets::Refused(_) => continue 'dirs,
-                    Meets::At(roots) => for (t,touch) in roots {
-                        if t <= self.tol.length() { continue }
-                        let q = add(p,scale(d,t));
-                        match self.face_place(fi,q) {
-                            Place::Out => {}
-                            Place::On => continue 'dirs,
-                            Place::In => { if touch { continue 'dirs } crossings += 1; }
-                        }
-                    },
-                }
+        for (exit,d) in ways {
+            if let Some(at) = self.crossed(p,d,exit+self.tol.length()+part::PART*self.size) {
+                return if at.len()%2 == 1 { Place::In } else { Place::Out }
             }
-            return if crossings%2 == 1 { Place::In } else { Place::Out }
         }
         Place::On
+    }
+
+    /// **How far along `d` (a unit direction) from `p` the solid's boundary is last crossed**,
+    /// within `reach`: from there to `reach` the ray is on one side of it.  One ray read, where
+    /// halving a stretch between a point in and a point out reads a ray at every step. `None` where
+    /// it is crossed nowhere there, or where the ray grazes an edge or a face or a reading of it is
+    /// refused.
+    pub fn last_crossed(&self,p: V,d: V,reach: f64) -> Option<f64> {
+        self.crossed(p,d,reach)?.into_iter().max_by(f64::total_cmp)
+    }
+
+    /// Where a ray from `p` along the unit direction `d` crosses the solid's faces within `reach`,
+    /// past the tolerance, in no order; `None` where it lies along or touches a face, meets one's
+    /// edge, or a reading of it is not proved.
+    fn crossed(&self,p: V,d: V,reach: f64) -> Option<Vec<f64>> {
+        let ray = Curve::Line {p,d};
+        let mut out = Vec::new();
+        // the faces whose boxes a line from `p` along `d` meets within `[0, reach]`, in their
+        // order (every face, where the solid has too few to index)
+        let crossed: Vec<usize> = match self.index() {
+            Some(tree) => { let mut found = Vec::new(); tree.query_ray(p,d,0.,reach,|fi| found.push(fi)); found.sort_unstable(); found }
+            None => (0..self.space.len()).collect(),
+        };
+        for fi in crossed {
+            // (a face whose box the ray misses is crossed nowhere: its surface is not cut for it)
+            let (lo,hi) = self.space[fi];
+            if line_in_box(p,d,[0.,reach],(lo.map(|x| x-self.tol.both()),hi.map(|x| x+self.tol.both()))).is_none() { continue }
+            match within(&ray,[0.,reach],self.read_surface(fi),Tol::new(self.tol.root()),self.space[fi],self.tol.length(),None) {
+                // lying along a face, or a reading not proved (#814 P3): another direction
+                Meets::Along | Meets::Refused(_) => return None,
+                Meets::At(roots) => for (t,touch) in roots {
+                    if t <= self.tol.length() { continue }
+                    match self.face_place(fi,add(p,scale(d,t))) {
+                        Place::Out => {}
+                        Place::On => return None,
+                        Place::In => { if touch { return None } out.push(t); }
+                    }
+                },
+            }
+        }
+        Some(out)
     }
 }
 

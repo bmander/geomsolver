@@ -123,14 +123,19 @@ cubics both ways, the arc fitted and every stretch doubled from 64, was 257 × 6
 
 ## A round's piece gives the Booleans its contacts
 
-**Gate:** `brep::a_rounds_piece_gives_its_canals_contacts`.
+**Gate:** `brep::a_rounds_piece_gives_its_canals_contacts`,
+`family_rounds::a_rounds_piece_gives_its_contact_with_a_sheet`.
 
 **A round's piece gives the Booleans its contacts** (`fillet::canal_given`, `Brep::given`): the
 canal touches each face it rounds along its contact and meets that face's surface nowhere else — the
 ball lies on one side of the surface where it touches it, every section an arc of the ball — so the
 piece carries each contact as the canal's whole meeting with the face's surface (a
-`topo::Given`), where that surface is analytic or a drafted curve's side (a sheet's is read on
-past its domain where the run is carried on, and its contact leaves it there). Every arrangement lays its operands' given
+`topo::Given`), where that surface is analytic or a drafted curve's side, or where the contact lies
+on it all along, read at the contact's knots and thrice between (`lies_on`): a sheet the run is
+carried on past the domain of is left there by its contact, and is read as any meeting is. A well's
+transom, splines and lines swept straight, against the round of its side was searched for places the
+two touch a hundredth of a millimetre at a time, minutes on end or not at all by the last digits of
+its walls. Every arrangement lays its operands' given
 meetings with no search (`arrange_phases`), and its result, a trim's and a split's cells hand them
 on while a face of theirs still lies on the canal (`boolean::given_on`), as `glued` and `Brep::join`
 do, and `Brep::moved` and `Brep::reflected` carry them with the faces (an affine image's are
@@ -344,7 +349,13 @@ there) — cut by that face's whole solid, the canal was cut away wherever else 
 and a lowering that asks for it — where the run's own construction is refused, the caller's to
 judge — has the one canal kept within the box its run's edges stand in, grown by the piece's reach
 (`2 reach + r`), and cut square at the run's ends but the crease's: a loop comes back past the
-planes a run is cut at, and the box keeps its other stretches out.  **At an end of the run a face
+planes a run is cut at, and the box keeps its other stretches out. **A cut whose plane, run on,
+passes through the run somewhere but at its end is made about that end alone** (`recipe::sliced`,
+read along the spine between the cuts), as far as the piece reaches, and of the parts left the one
+its crease runs along is the run's: a boss's root half on a plate's land and half on its bullnose,
+each face's run nearly half the circle, the plane square to one end passed through it beside the
+other and took that end with it (in the solver's suite
+`round_lowering::a_root_across_a_tangent_seam_is_rolled`).  **At an end of the run a face
 cuts the crease off at, the box takes in the canal on past the vertex to its cap** (the spine from
 the vertex away from the run's other end): a crease cut off at a few degrees leaves its round
 standing within the cut tens of radii on, and that round is the run's (gate

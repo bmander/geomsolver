@@ -166,9 +166,11 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
         let bound = |i: usize| sk.solids[i].binding.as_ref();
         let own = bound(id as usize).zip(bound(si)).is_some_and(|(a, b)| a.at == b.at);
         let mirrored = bound(id as usize).is_some_and(|b| b.mirror.is_some());
-        // and where only some are asked for (`operands`), a body among them is its own build,
-        // remembered (`Sketch::exact_solid`): what reads a term of a body reads it once
-        let body = only.is_some() && matches!(n.node, crate::brep::recipe::Node::Body(_));
+        // and a body among them is its own build, remembered (`Sketch::exact_solid`): what reads a
+        // body reads it once, however many are built of it one on the next — a boat's hull, its
+        // well cut, what stands on it united, its rooms opened, each a body of the last, made
+        // every one before it again, its rounds rolled again with it
+        let body = matches!(n.node, crate::brep::recipe::Node::Body(_));
         let leaf = if id as usize == si {
             None
         } else if own {

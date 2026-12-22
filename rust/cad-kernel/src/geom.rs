@@ -1932,6 +1932,19 @@ impl Surface {
             _ => vec![],
         }
     }
+    /// **Where parameter `k` crosses a line the surface's curvature may jump across**: a net's
+    /// knots, or a swept curve's, of multiplicity its degree less one or more
+    /// (`nurbs::curvature_seams`). None read for any other surface.
+    pub(crate) fn curvature_seams(&self,k: usize) -> Vec<f64> {
+        match (self,k) {
+            (Surface::Extrusion(_,c) | Surface::Tube(_,c,_),0) | (Surface::Revolution(_,c),1) => match &**c {
+                Curve::BSpline(s) if !s.periodic => super::nurbs::curvature_seams(&s.knots,s.degree),
+                _ => Vec::new(),
+            },
+            (Surface::BSpline(_,n),k) => n.curvature_seams(k),
+            _ => Vec::new(),
+        }
+    }
     /// Whether the surface is one of revolution about its frame's `z` axis — every one but a swept
     /// curve's extrusion, a loft face, an affine image (an ellipsoid of revolution too) and the
     /// plane, which is one about its normal through any point.

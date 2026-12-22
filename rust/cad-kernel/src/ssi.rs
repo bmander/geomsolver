@@ -3857,21 +3857,27 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
         let mut through: Vec<(f64,V)> = Vec::new();
         for &p in &projected {
             if through.iter().any(|&(_,q)| distance(q,p) <= tol.length()) { continue }
-            let x = c.inverse(p);
-            if distance(c.point(x),p) > tol.on_curve() { continue }
-            // where along the trace, closely: a seed placed a little past its neighbour in the
-            // trace's order doubles the fit back on itself there
-            let (mut a,mut b) = ((x-1.).max(0.),(x+1.).min((t.pts.len()-1) as f64));
-            let d = |x: f64| distance(t.at(x),p);
-            for _ in 0..40 {
-                let (m1,m2) = (a+(b-a)*0.382,a+(b-a)*0.618);
-                if d(m1) < d(m2) { b = m2 } else { a = m1 }
-            }
-            through.push(((a+b)/2.,p));
+            let Some(x) = placed_on(&c,t,p,tol) else { continue };
+            through.push((x,p));
         }
         curves.push(fitted(t,Tol::new(tol.fit()),&through).unwrap_or(c));
     }
     Ok(curves)
+}
+
+/// Where along the trace `t` (`c`, the curve it is) the point `p` stands, closely: a seed placed a
+/// little past its neighbour in the trace's order doubles a fit back on itself there. None off it.
+fn placed_on(c: &Curve,t: &super::geom::Traced,p: V,tol: Tol) -> Option<f64> {
+    use crate::util::space::distance;
+    let x = c.inverse(p);
+    if distance(c.point(x),p) > tol.on_curve() { return None }
+    let (mut a,mut b) = ((x-1.).max(0.),(x+1.).min((t.pts.len()-1) as f64));
+    let d = |x: f64| distance(t.at(x),p);
+    for _ in 0..40 {
+        let (m1,m2) = (a+(b-a)*0.382,a+(b-a)*0.618);
+        if d(m1) < d(m2) { b = m2 } else { a = m1 }
+    }
+    Some((a+b)/2.)
 }
 
 /// The first step of the path `pts[..upto]` that passes within `near` of `x`, its steps read 32 at
@@ -4308,6 +4314,69 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
     Ok(None)
 }
 
+/// **An open traced curve as a cubic B-spline** (`fitted_smooth`), and where one smooth cubic is
+/// left off the surfaces between its points, **the curve fitted piece by piece between the lines
+/// it crosses where either surface's curvature jumps** (`Surface::curvature_seams`): the meeting
+/// turns its curvature at once there, which no cubic of two continuous derivatives follows but by
+/// halving without end, as a canal's fit is broken at its contact's such crossings
+/// (`fillet::knot_crossings`). The pieces join at the crossing's own point, a knot of the degree's
+/// multiplicity (`BSpline::joined`). A well's transom of splines and lines met by its side wall was
+/// left 7.7e-6 off the transom over two fifths of its length, at a tolerance of 5.6e-8. The fit
+/// with fewer gaps off is the answer.
+fn fitted(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option<Curve> {
+    let whole = fitted_smooth(t,tol,through);
+    if matches!(whole,Some((_,0))) || t.closed || t.pts.len() < 2 { return whole.map(|w| w.0) }
+    let pieces = pieces_between_seams(t,tol,through);
+    match (whole,pieces) {
+        (Some(w),Some(p)) => Some(if p.1 < w.1 { p.0 } else { w.0 }),
+        (w,p) => w.or(p).map(|c| c.0),
+    }
+}
+
+/// `t` fitted between its crossings of its surfaces' curvature seams (`fitted`), and how many gaps
+/// of the pieces are off the surfaces; none where it crosses none, or a piece has no fit.
+fn pieces_between_seams(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option<(Curve,usize)> {
+    let lines: Vec<(&Surface,usize,f64)> = [&t.a,&t.b].into_iter()
+        .flat_map(|s| (0..2).flat_map(move |k| s.curvature_seams(k).into_iter().map(move |x| (s,k,x)))).collect();
+    if lines.is_empty() { return None }
+    let last = t.pts.len()-1;
+    let sides = |p: V| -> Vec<bool> { lines.iter().map(|&(s,k,x)| s.inverse(p)[k] > x).collect() };
+    let at = |x: f64| t.at(t.parameter_at_index(x));
+    // where the trace crosses each, by the index of its points, halved to a point of its own
+    let mut cuts: Vec<f64> = Vec::new();
+    let mut before = sides(t.pts[0]);
+    for i in 1..=last {
+        let after = sides(t.pts[i]);
+        for j in (0..lines.len()).filter(|&j| before[j] != after[j]) {
+            let (mut a,mut b) = ((i-1) as f64,i as f64);
+            while b-a > part::PARAM_SLACK { let m = 0.5*(a+b); if sides(at(m))[j] == before[j] { a = m } else { b = m } }
+            cuts.push(0.5*(a+b));
+        }
+        before = after;
+    }
+    // (one within an eighth of a step of an end, or of another, is there: `fitted_smooth`'s finest gap)
+    cuts.sort_by(f64::total_cmp);
+    cuts.retain(|&x| x > 0.125 && x < last as f64-0.125);
+    cuts.dedup_by(|x,y| *x-*y < 0.125);
+    if cuts.is_empty() { return None }
+    let ends: Vec<(f64,V)> = std::iter::once((0.,t.pts[0])).chain(cuts.into_iter().map(|x| (x,at(x)))).chain([(last as f64,t.pts[last])]).collect();
+    let (mut joined,mut off): (Option<super::nurbs::BSpline>,usize) = (None,0);
+    for w in ends.windows(2) {
+        let ((a,p),(b,q)) = (w[0],w[1]);
+        let inner = (0..=last).filter(|&i| i as f64 > a+0.125 && (i as f64) < b-0.125).map(|i| t.pts[i]);
+        let piece = super::geom::Traced::new(t.a.clone(),t.b.clone(),std::iter::once(p).chain(inner).chain([q]).collect(),false);
+        let c = Curve::Traced(std::sync::Arc::new(piece.clone()));
+        let on: Vec<(f64,V)> = through.iter().filter(|&&(x,_)| { let i = t.index_at(x); i >= a && i <= b })
+            .filter_map(|&(_,v)| placed_on(&c,&piece,v,tol).map(|x| (x,v))).collect();
+        let (Curve::BSpline(s),missed) = fitted_smooth(&piece,tol,&on)? else { return None };
+        off += missed;
+        // (a piece of few points is of a lower degree: the same curve as a cubic)
+        let s = if s.degree < 3 { s.elevated(3-s.degree).ok()? } else { (*s).clone() };
+        joined = Some(match joined { None => s,Some(j) => j.joined(&s,tol.length())? });
+    }
+    Some((Curve::BSpline(std::sync::Arc::new(joined?)),off))
+}
+
 /// An open traced curve as a cubic B-spline through its points (on both surfaces already) by chord
 /// length — its own parameter has a kink at every point, which its derivative, a difference of two
 /// projections, reads through the surfaces' noise — each gap's middle projected and the curve
@@ -4315,8 +4384,8 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
 /// `4 tol` (the trace's own) from either surface between its points; `None` where no refinement
 /// comes within both. Its derivative is then its own exactly: what an integral along it and a
 /// face's curve in its parameters need. Each refinement projects one point a gap, never the whole
-/// curve again.
-fn fitted(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option<Curve> {
+/// curve again. Returned with how many of its gaps are left off the surfaces.
+fn fitted_smooth(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option<(Curve,usize)> {
     if t.closed || t.pts.len() < 2 { return None }
     // Interpolated from every eighth traced point to begin with, a gap between two interpolated
     // points split at its middle where the fit misses the traced curve there by more than `tol`:
@@ -4426,7 +4495,7 @@ fn fitted(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option<Curve>
             eprintln!("brep: fit of a {} × {} trace, round {round}: {} of {} points, {missed} gaps \
                 missed{}",t.a.kind(),t.b.kind(),at.len(),t.pts.len(),if near { " off the surfaces" } else { "" });
         }
-        if missed == 0 { return Some(fit) }
+        if missed == 0 { return Some((fit,0)) }
         if near {
             if missed >= fewest { break }
             (best,fewest) = (Some(fit),missed);
@@ -4450,7 +4519,7 @@ fn fitted(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option<Curve>
         }
         at = next;
     }
-    best
+    best.map(|fit| (fit,fewest))
 }
 
 /// The parameter of the point of `c` nearest `p`, by Newton from `t`.

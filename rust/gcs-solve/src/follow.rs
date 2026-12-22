@@ -82,7 +82,7 @@ const PROBE: f64 = 1e-4;
 /// Where in its interval a row is asked whether it reads the parameter (`Still::of`), as a
 /// fraction of it: the golden section, irrational, so no law periodic in the interval reads there
 /// what it reads at its start.
-const ELSEWHERE: f64 = 0.618_033_988_749_894_8;
+pub(crate) const ELSEWHERE: f64 = 0.618_033_988_749_894_8;
 
 /// The most stations a march keeps before it is refused: a step kept only at the finest, all the
 /// way, would be ten million.
@@ -767,14 +767,14 @@ pub(crate) struct Still {
     /// solve, judged where it ends.
     implied: Vec<u32>,
     /// The statements a station found reading otherwise (`aside`): rows reading the parameter.
-    missed: std::cell::RefCell<BTreeSet<u32>>,
+    pub(crate) missed: std::cell::RefCell<BTreeSet<u32>>,
 }
 
 impl Still {
     /// What the parameter held in `held` and read by the statements `reading` does not reach in
     /// `sk`, at home — nor where it is held at `elsewhere`, where a row reading it some way no
     /// text says reads otherwise — with the statements `implied` left out.
-    fn of(sk: &Sketch, held: u32, reading: &[u32], elsewhere: f64, implied: &[u32]) -> Still {
+    pub(crate) fn of(sk: &Sketch, held: u32, reading: &[u32], elsewhere: f64, implied: &[u32]) -> Still {
         let only = Still { implied: implied.to_vec(), ..Still::default() };
         let mut left = None;
         let sk: &Sketch = match implied {
@@ -790,10 +790,12 @@ impl Still {
         let under = !order.under_rows.is_empty() || !order.under_cols.is_empty();
         // an over part (#850) is a part like a block, solved first and read by those after: one
         // whose rows hold and whose columns they place, that nothing reaches, is set aside as a
-        // block is — and what is left is square
-        let over = order.over_block(&sys);
-        let parts: Vec<&crate::system::SolveBlock> = over.iter().chain(&order.blocks).collect();
-        if under || parts.len() < 2 {
+        // block is — and what is left is square.  One the parameter does reach is read a block at a
+        // time (`BlockOrder::over_blocks`): a well drawn whole, its waterlines' poles placed and
+        // mirrored with a row or two to spare, was one block of a thousand unknowns, solved again
+        // at every level for the four that move
+        let whole = order.over_block(&sys);
+        if under || usize::from(whole.is_some()) + order.blocks.len() < 2 {
             return only;
         }
         let z = sys.z0(sk);
@@ -814,25 +816,40 @@ impl Still {
                 || read(sk, c, &spans.0) != read(&there, d, &spans.1))
             .map(|(c, _)| c.id)
             .collect();
+        let reaches = |b: &crate::system::SolveBlock| {
+            let tol = crate::linalg::Tol::Abs(crate::system::RANK_TOL);
+            b.instances.iter().any(|i| reads_t.contains(&cid(i)))
+                || b.rows.iter().any(|&row| !(sys.judged(row, r[row]) < acceptance))
+                || crate::linalg::rrqr_with(&j.dense(&b.rows, &b.cols), tol).0 < b.cols.len()
+        };
+        let over = match whole {
+            Some(b) if reaches(&b) => order.over_blocks(&sys),
+            whole => whole.into_iter().collect(),
+        };
+        let parts: Vec<&crate::system::SolveBlock> = over.iter().chain(&order.blocks).collect();
         let mut block = vec![usize::MAX; sys.n_free];
         for (k, b) in parts.iter().enumerate() {
             for &c in &b.cols {
                 block[c] = k;
             }
         }
-        let mut reached: Vec<bool> = parts.iter().map(|b| {
-            let tol = crate::linalg::Tol::Abs(crate::system::RANK_TOL);
-            b.instances.iter().any(|i| reads_t.contains(&cid(i)))
-                || b.rows.iter().any(|&row| !(sys.judged(row, r[row]) < acceptance))
-                || crate::linalg::rrqr_with(&j.dense(&b.rows, &b.cols), tol).0 < b.cols.len()
-        }).collect();
+        // the blocks of the over part one statement's rows fall in: set aside whole or not at all
+        let mut stated: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+        for (k, b) in over.iter().enumerate() {
+            for &i in &b.instances {
+                stated.entry(i).or_default().push(k);
+            }
+        }
+        let mut reached: Vec<bool> = parts.iter().map(|b| reaches(b)).collect();
         // and every block reading an unknown of one reached, until there is none
         let mut more = true;
         while more {
             more = false;
             for (k, b) in parts.iter().enumerate() {
-                if !reached[k] && b.rows.iter()
-                    .any(|&row| j.row(row).any(|(c, _)| block[c] != k && reached[block[c]])) {
+                let shared = k < over.len()
+                    && b.instances.iter().any(|i| stated[i].iter().any(|&o| reached[o]));
+                if !reached[k] && (shared || b.rows.iter()
+                    .any(|&row| j.row(row).any(|(c, _)| block[c] != k && reached[block[c]]))) {
                     (reached[k], more) = (true, true);
                 }
             }

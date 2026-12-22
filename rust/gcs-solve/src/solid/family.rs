@@ -121,6 +121,8 @@ pub struct Stepping {
     /// (`stated_carry`, read of the drawing outside the station's part): asked of the stepping at
     /// `REPORT_UNIT` alone.
     walls: std::cell::OnceCell<Result<Rc<Walls>, String>>,
+    /// Where its station stands solved at home, and everything else its stepping reads (`home`).
+    home: Option<(String, Vec<f64>)>,
 }
 
 /// **Each face family stepped, against what its stepping reads** (`stepping`).  Shared, copied
@@ -171,7 +173,7 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
         return Err("a face family needs a finite interval running forward".into());
     }
     let tol = crate::curve::flatness(unit);
-    let parts: Vec<LegPart> =
+    let mut parts: Vec<LegPart> =
         def.legs().iter().map(|l| leg_part(sk, station, l, tol)).collect::<Result<_, _>>()?;
     let key = stepping_key(def, unit, &parts);
     let slot = (si, unit.to_bits());
@@ -185,10 +187,50 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
         sk.caches.stepping.0.borrow_mut().insert(slot, (key, s.clone()));
         return Ok(s);
     }
+    // the drawing before it was solved, and solved: the station starts elsewhere, and stands at
+    // home where it stood
+    let home = home(def, unit, &mut parts);
+    let known = home.as_ref().and_then(|(reads, x)| {
+        sk.caches.stepping.0.borrow().values().map(|(_, s)| s).find(|s| {
+            s.home.as_ref().is_some_and(|(r, y)| r == reads && x.len() == y.len()
+                && x.iter().zip(y).all(|(a, b)| (a - b).abs() <= HOME * (1.0 + a.abs())))
+        }).cloned()
+    });
+    if let Some(s) = known {
+        sk.caches.stepping.0.borrow_mut().insert(slot, (key, s.clone()));
+        return Ok(s);
+    }
     let family = march(def, unit, parts).map(Rc::new);
-    let s = Rc::new(Stepping { family, walls: Default::default() });
+    let s = Rc::new(Stepping { family, walls: Default::default(), home });
     sk.caches.stepping.0.borrow_mut().insert(slot, (key, s.clone()));
     Ok(s)
+}
+
+/// How near two solves of one station leave each number, as a fraction of it (a unit more).
+const HOME: f64 = 1e-9;
+
+/// **Where the family's station stands solved at home**, and what its stepping reads but where
+/// the station starts (`stepping_key`, the part's own unknowns left out): every station of the
+/// march is solved on from the one at home, so two drawings alike in the rest whose stations
+/// stand together there step alike, to a solve's rounding.  An elaboration steps a family of a
+/// drawing not solved yet, and what is built after steps it of the same drawing solved.  `None`
+/// for a chain, whose later legs start where they are drawn too, for a station that states a
+/// rate, and where the station does not solve.
+fn home(def: &SolidDef, unit: f64, parts: &mut [LegPart]) -> Option<(String, Vec<f64>)> {
+    if parts.len() != 1 || parts[0].rd.rated.is_some() {
+        return None;
+    }
+    let LegPart { part, rd, .. } = &mut parts[0];
+    let ps = &mut part.sketch;
+    let came = ps.get_x();
+    let first = rd.first(ps, came[rd.held as usize], false, false);
+    let x: Vec<f64> = ps.params.iter().filter(|p| !p.fixed).map(|p| p.value).collect();
+    for p in ps.params.iter_mut().filter(|p| !p.fixed) {
+        p.value = 0.0;
+    }
+    let reads = first.is_ok().then(|| stepping_key(def, unit, parts));
+    put(&mut parts[0].part.sketch, &came);
+    reads.map(|r| (r, x))
 }
 
 /// What family `def`'s stepping at `unit` reads, `parts` its legs' parts: each part's drawing
@@ -277,6 +319,9 @@ fn part_of(sk: &Sketch, face: u32, station: &[EntRef], prefix: &str) -> (Part, V
         .chain(f.boundaries().flat_map(|(edges, _)| edges.iter().copied()))
         .chain(read.map(|(e, _)| e))
         .collect();
+    // (how what it is made of is drawn, construction or not, moves no station: left out, so no key
+    // reads it)
+    held.roles.clear();
     (Part::around_all(&held, &seeds), outer)
 }
 
@@ -412,6 +457,13 @@ struct Reading {
     /// Where the face rides on a frame along a path (#398 C), what carries it: the frame's
     /// motion, read off the drawing, the frame in the part, and its chart as the drawing has it.
     along: Option<Along>,
+    /// The running number's name, and where in the interval a row is asked whether it reads it.
+    running: (String, f64),
+    /// What the running number does not reach (`follow::Still`), read once a station has solved:
+    /// each station after solves the rest alone.  A deck well's waterline is four numbers moving
+    /// over the thirteen hundred that place its walls' poles, solved with them each station over.
+    /// Beside it, the statements known to read the number.
+    still: std::cell::RefCell<Option<(Vec<u32>, crate::follow::Still)>>,
 }
 
 /// **A face drawn in a frame along a path** (#398 C): at each station it stands where the frame
@@ -532,7 +584,25 @@ impl Reading {
     /// Solve the station at `s`, warm from wherever the part stands: the compiled system, or why
     /// it does not solve.
     fn solve(&self, sk: &mut Sketch, s: f64) -> Result<crate::system::System, String> {
-        crate::follow::settle(sk, self.held, s, &self.outer, &Default::default())
+        use crate::follow::{self, Still};
+        let known = self.still.borrow_mut().take();
+        let none = Still::default();
+        let sys = follow::settle(sk, self.held, s, &self.outer,
+                                 known.as_ref().map_or(&none, |(_, still)| still));
+        // a row found reading the running number after all is a reader from here on
+        let missed = known.as_ref().map(|(_, still)| still.missed.take()).unwrap_or_default();
+        *self.still.borrow_mut() = match known {
+            Some(k) if missed.is_empty() => Some(k),
+            k if sys.is_ok() => {
+                let (name, elsewhere) = &self.running;
+                let mut readers = k.map_or_else(|| follow::readers(sk, name), |(r, _)| r);
+                readers.extend(missed);
+                let still = Still::of(sk, self.held, &readers, *elsewhere, &[]);
+                Some((readers, still))
+            }
+            _ => None,
+        };
+        sys
     }
 
     /// Whether the station `sys` solved is regular: of full column rank, no freedom left and no
@@ -800,7 +870,10 @@ fn leg_part(sk: &Sketch, station: &[EntRef], leg: &Leg, tol: f64) -> Result<LegP
         None => None,
     };
     let rd = Reading { face: pf, held, loops, outer, tol, span: leg.to - leg.from, rated,
-                       flow: Default::default(), along };
+                       flow: Default::default(), along,
+                       running: (leg.held.to_string(), leg.from
+                                 + (leg.to - leg.from) * crate::follow::ELSEWHERE),
+                       still: Default::default() };
     Ok(LegPart { part, rd, names })
 }
 

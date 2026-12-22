@@ -114,6 +114,18 @@ them arrives by a march, refused at the point, never built without it.
 `saddle_level::`): within the march's slack, `16 tol`, of it — a march landing past a patch's edge,
 the edge's crossing its end; any other end (a touch, a vertex) is kept beside a seed near it.
 
+## A trace one smooth cubic is left off is fitted piece by piece between its surfaces' curvature seams
+
+**Gate:** `brep::a_trace_across_a_curvature_jump_is_fitted_in_pieces`.
+
+**A trace one smooth cubic is left off is fitted piece by piece between the lines it crosses where
+either surface's curvature jumps** (`ssi::fitted`, `Surface::curvature_seams`): a net's knots, or a
+swept curve's, of multiplicity its degree less one or more. The meeting turns its curvature at once
+there, which no cubic of two continuous derivatives follows but by halving without end; the pieces
+join at the crossing's own point, a knot of the degree's multiplicity. Of the two, the fit with fewer
+gaps off the surfaces is the curve. A well's transom of splines and lines met by its side wall was
+left 7.7e-6 off the transom over two fifths of its length, at a tolerance of 5.6e-8.
+
 ## A near-contact the unseen search cannot resolve off either face is clear, not refused
 
 **Gate:** in the solver's suite `countersink::a_face_is_clear_only_off_it_and_away_from_its_edges`,
@@ -691,7 +703,9 @@ any search's boxes from #814 until both
 (`enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`, its roots held to ones
 found apart from the kernel; the pinion's sheet is laid on fewer rows since #904 A4,
 `brep_export::the_pinion_as_written_is_built_by_sectors`); a line is read span by span, clipped to
-each span's box grown by its size (`net_index`); any other curve over the whole net, and only where
+each span's box grown by its size (`net_index`), against a rational net too once it has more than
+sixteen spans, whatever its poles come to (a round's canal, three poles across and eighty along, was
+read whole for every point asked of the solid); any other curve over the whole net, and only where
 that reads past any search's boxes (`GaveUp::Most`) over the hull of the spans its pieces reach
 (`query::reached`: halved about a span across, a piece reaching no span's box dropped), and where
 that hull reads past them too, piece by piece over the hull of the spans each reaches, and a piece

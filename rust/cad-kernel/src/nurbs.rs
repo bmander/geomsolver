@@ -1469,6 +1469,11 @@ impl Net {
         let (j0,j1) = (span(self.dv,&self.vknots,nv,v0.min(v1))-self.dv,span(self.dv,&self.vknots,nv,v0.max(v1)));
         self.poles[i0..=i1].iter().flat_map(move |row| row[j0..=j1].iter().copied())
     }
+    /// **The knots inside the domain across which the sheet's curvature may jump**, along `u` (`k` 0)
+    /// or `v` (1): `curvature_seams` of its knots that way.
+    pub(crate) fn curvature_seams(&self,k: usize) -> Vec<f64> {
+        if k == 0 { curvature_seams(&self.uknots,self.du) } else { curvature_seams(&self.vknots,self.dv) }
+    }
     /// **The knots inside the domain at which the sheet is no more than continuous**, along `u`
     /// (`k` 0) or `v` (1): each one `degree` times or more, where the sheet's derivative across them
     /// may jump (a net fitted patch by patch, its knots each the degree's multiplicity), distinct
@@ -1487,6 +1492,19 @@ impl Net {
         out.dedup();
         out
     }
+}
+
+/// The distinct knots strictly inside a clamped domain of multiplicity at least the degree less
+/// one: where a spline has less than two continuous derivatives. None below degree two.
+pub(crate) fn curvature_seams(knots: &[f64],d: usize) -> Vec<f64> {
+    if d < 2 { return Vec::new() }
+    let (lo,hi) = (knots[d],knots[knots.len()-1-d]);
+    let mut out: Vec<f64> = Vec::new();
+    for &k in &knots[d+1..knots.len()-1-d] {
+        if k <= lo || k >= hi || out.last() == Some(&k) { continue }
+        if knots.iter().filter(|&&x| x == k).count()+1 >= d { out.push(k); }
+    }
+    out
 }
 
 /// The surface of degree `du` × `dv` through `f` on a uniform `nu` × `nv` grid of `[0, 1]²`,
@@ -1626,8 +1644,7 @@ impl BSpline {
     pub(crate) fn joined(&self,next: &BSpline,tol: f64) -> Option<BSpline> {
         let d = self.degree;
         if next.degree != d || self.weights.is_some() || next.weights.is_some() { return None }
-        let clamped = |k: &[f64]| k.len() > 2*d+2 && clamped(k,d);
-        if !clamped(&self.knots) || !clamped(&next.knots) { return None }
+        if !clamped(&self.knots,d) || !clamped(&next.knots,d) { return None }
         if crate::util::space::distance(*self.poles.last()?,next.poles[0]) > tol { return None }
         let shift = self.knots[self.knots.len()-1]-next.knots[0];
         let mut knots = self.knots[..self.knots.len()-1].to_vec();

@@ -52,11 +52,21 @@ fn the_bands_rounded_rims_are_the_references() {
     held("band", 2726.185810693);
 }
 
-/// **The whole boat**, every part of it on and every opening and letter cut: its volume to a part
-/// in a thousand, the reference's well, house, eaves and cargo box being rounded and these not yet.
+/// **The well's rounds**: the foot of its walls, of the transom's inside and of the ramp, the rims
+/// along the ramp, the ridge and the foredeck, rounded to 1 with the hawse pipes' bores open in the
+/// well; then the transom's sides to 0.6, down onto the floor's rounds — and the well so rounded cut
+/// from the hull and the band.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about four minutes: the band's rims and the whole boat")]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about four minutes: the well's rounds and the band's")]
+fn the_wells_rounds_are_built() {
+    held("decked", 11188.607482815);
+}
+
+/// **The whole boat**, every part of it on and every opening and letter cut: the reference's volume,
+/// its gunwale's rims, the well's bow and the rod holder's foot, 0.3 mm³ together, not rounded yet.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about six minutes: every round and the whole boat")]
 fn the_whole_boat_is_built() {
     let got = stage("boat");
-    assert!((got / 15550.999869574227 - 1.).abs() < 1e-3, "the boat is {got}");
+    assert!((got / 15550.999869574227 - 1.).abs() < 3e-5, "the boat is {got}");
 }
