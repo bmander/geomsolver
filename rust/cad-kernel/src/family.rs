@@ -582,6 +582,9 @@ pub struct Sheet {
     pub(crate) line_starts: crate::util::kept::Kept<Vec<[(V,V);5]>>,
     /// The two end rails' starting points for nearest-point searches.
     pub(crate) rail_starts: [crate::util::kept::Kept<Vec<(f64,V)>>;2],
+    /// A spline's or a round's points at each piece's ends and quarters, `u` in sixteenths: where
+    /// a foot's search starts (`searched`), the wall's alone.
+    pub(crate) grid_starts: crate::util::kept::Kept<Vec<[[V;17];5]>>,
     /// Per piece, each number's coefficients in the piece's own variable, enclosed (`coefficients`).
     pub(crate) coefficients: crate::util::kept::Kept<Vec<Vec<[crate::util::interval::Iv;6]>>>,
     /// Its exact net run on past its edges (`own_net`, `geom::run_on_net`): what it reads
@@ -623,6 +626,14 @@ impl std::ops::Deref for Numbers {
 /// Three numbers of `n` from `i`.
 pub(crate) fn v3(n: &[f64],i: usize) -> V { [n[i],n[i+1],n[i+2]] }
 
+/// Number `q` of the six nodes weighed by `w`, summed in the nodes' order as `Numbers::combined`
+/// sums it: one number of an edge at a station, the others left unread.
+fn weighed(w: &[f64;6],nodes: &[Vec<f64>],q: usize) -> f64 {
+    let mut x = w[0]*nodes[0][q];
+    for i in 1..6 { x += w[i]*nodes[i][q]; }
+    x
+}
+
 impl Sheet {
     pub fn new(run: Run,stations: Arc<Stations>,nodes: Vec<Vec<f64>>,closed: bool) -> Result<Sheet,KernelError> {
         let len = nodes.first().map_or(0,Vec::len);
@@ -637,7 +648,7 @@ impl Sheet {
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
             return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
         }
-        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed())
+        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed())
     }
     /// The sheet with its pieces' boxes read off its numbers, and its size off them.
     fn boxed(mut self) -> Sheet {
@@ -706,6 +717,25 @@ impl Sheet {
     }
     /// The edge's numbers at `s`.
     pub(crate) fn numbers(&self,s: f64) -> Numbers { let [n,_] = self.read(s,false); n }
+    /// **A spline edge's curve at a station, read on the poles its span holds** (`nurbs::ders_of`):
+    /// piece `j`'s numbers weighed by `w` (`Stations::weights`: the station's, or its rates'), each
+    /// summed as `Numbers::combined` sums it, the curve read at `t` of its own parameter up to its
+    /// derivative `n`. The edge's every number worked out and a spline made of them for each point —
+    /// 172 poles for the Benchy's bow wall, of which a point reads four — was most of a foot's
+    /// search on such a wall, and that most of a round's field read beside it.
+    fn spline_ders(&self,j: usize,w: &[f64;6],t: f64,n: usize) -> [V;3] {
+        let Run::Spline {degree,knots,weights} = &self.run else { unreachable!("a spline's") };
+        let nodes = &self.nodes[6*j..6*j+6];
+        let count = (nodes[0].len()-2)/3;
+        let t = t.clamp(knots[*degree],knots[count]);
+        crate::nurbs::ders_of(*degree,knots,count,weights.as_deref(),t,n,|i| std::array::from_fn(|c| weighed(w,nodes,3*i+c)))
+    }
+    /// A spline edge's span `[t₀, t₁]` of its own parameter, piece `j`'s weighed by `w`.
+    fn spline_span(&self,j: usize,w: &[f64;6]) -> [f64;2] {
+        let nodes = &self.nodes[6*j..6*j+6];
+        let len = nodes[0].len();
+        [weighed(w,nodes,len-2),weighed(w,nodes,len-1)]
+    }
     /// The edge with numbers `n` at the fraction `u` of its run: the point, `∂/∂u` and `∂²/∂u²`.
     pub(crate) fn at(&self,n: &[f64],u: f64) -> (V,V,V) { self.run.at(n,u) }
     /// The contact seed and fraction across. The fold solver polishes it
@@ -745,7 +775,7 @@ impl Sheet {
     /// The wall over the pieces `js` alone, read over `stations` (`Stations::band`'s of them).
     pub(crate) fn band(&self,stations: Arc<Stations>,js: std::ops::Range<usize>) -> Sheet {
         let nodes = self.nodes[6*js.start..6*js.end].to_vec();
-        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed()
+        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed()
     }
     /// `∂S/∂s` at `(u, s)` as piece `j` reads it: at a joint, from either side of it.
     pub(crate) fn rate_in(&self,j: usize,[u,s]: Uv) -> V {
@@ -778,6 +808,15 @@ impl Sheet {
             let da = v3(&dn,0);
             return (add(a,scale(d,u)),d,add(da,scale(sub(v3(&dn,3),da),u)))
         }
+        if matches!(self.run,Run::Spline {..}) {
+            let s = self.within(s);
+            let j = self.stations.piece(s);
+            let w = self.stations.weights(j,s);
+            let ([t0,t1],[d0,d1]) = (self.spline_span(j,&w[0]),self.spline_span(j,&w[1]));
+            let t = t0+u*(t1-t0);
+            let [x,d,_] = self.spline_ders(j,&w[0],t,2);
+            return (x,scale(d,t1-t0),add(self.spline_ders(j,&w[1],t,0)[0],scale(d,d0+u*(d1-d0))))
+        }
         let [n,dn] = self.read(s,true);
         let (x,xu) = self.run.at1(&n,u);
         (x,xu,self.rate(&n,&dn,u))
@@ -792,7 +831,17 @@ impl Sheet {
         (x,d,scale(sub(self.d1([u,hi]).2,self.d1([u,lo]).2),1./(hi-lo)))
     }
     /// A rim: the edge at station `s`, `C`, `C'` and `C''` in `u`.
-    pub(crate) fn rim(&self,u: f64,s: f64) -> (V,V,V) { self.at(&self.numbers(s),u) }
+    pub(crate) fn rim(&self,u: f64,s: f64) -> (V,V,V) {
+        if matches!(self.run,Run::Spline {..}) {
+            let s = self.within(s);
+            let j = self.stations.piece(s);
+            let w = self.stations.weights_to(j,s,false);
+            let [t0,t1] = self.spline_span(j,&w[0]);
+            let [x,d,dd] = self.spline_ders(j,&w[0],t0+u*(t1-t0),2);
+            return (x,scale(d,t1-t0),scale(dd,(t1-t0)*(t1-t0)))
+        }
+        self.at(&self.numbers(s),u)
+    }
     /// The point of the wall nearest `p`: Gauss–Newton from the last foot this thread found on it
     /// where that settles near `p` (a mesh asks of one corner after the next) — within a thousandth
     /// of the wall's own size, a layered wall's on `p` itself (`HALF_READ` of that size);
@@ -874,6 +923,12 @@ impl Sheet {
                 (a,sub(v3(&n,3),a))
             })).collect()
         }));
+        // (a spline's or a round's grid is the wall's alone, read once and kept: each foot sought
+        // cold read every point of it again, 85 a piece, most of a field's reading beside a wall
+        // of many poles — the Benchy's band, its rims' rounds gated against the bow's wall)
+        let grid = matches!(self.run,Run::Spline {..} | Run::Round).then(|| self.grid_starts.get(|| {
+            self.stations.spans.iter().map(|&sp| std::array::from_fn(|k| std::array::from_fn(|i| self.rim(i as f64/16.,station(sp,k)).0))).collect()
+        }));
         for (bound,j) in order {
             if bound > worst(&best).min(within) { break }
             let sp = self.stations.spans[j];
@@ -895,6 +950,8 @@ impl Sheet {
                         let u = i as f64/16.;
                         consider(u,add(a,scale(d,u)));
                     }
+                } else if let Some(grid) = grid {
+                    for i in 0..=16 { consider(i as f64/16.,grid[j][k][i]); }
                 } else {
                     let n = &self.numbers(s);
                     for i in 0..=16 {

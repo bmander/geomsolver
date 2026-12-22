@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A face family's wall over a B-spline is read on the poles its span
+  holds, to the same bits, and the grid a foot is sought from is kept in
+  the wall: a wall of 172 poles made a spline of them all at each point.
 - A curve or a sheet cut a rounding off a knot is cut at that knot: it
   was left a span of no length at its end, where the search for a
   point's foot stood still, and a Boolean missed an edge ending on a

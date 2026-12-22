@@ -1062,3 +1062,16 @@ by once put on its net (`fit::on_nets`), and the plane an arc's wall goes on int
 polynomials carried on bend away from both. Within a millionth of the wall's size of its edge the
 wall's own reading holds, so a point of the edge stands on one surface whichever side it is read
 from; a wall with no such net is read as before.
+
+## A spline wall is read on the poles its span holds, and its foot sought from a grid it keeps
+
+**Gate:** `family_nets::a_wall_over_spline_rails_is_written_as_their_tensor_product`,
+`family_rounds::a_wall_read_past_its_patch_is_its_net_run_on`.
+
+**A face family's wall over a B-spline is read on the poles its span holds** (`Sheet::spline_ders`,
+`nurbs::ders_of`): each pole is a polynomial of the station, and a point of the wall reads the
+`degree + 1` its span reaches, not every one, summed in the order the whole edge's are, so the point
+is the same to the bit. **The grid a foot is sought from is the wall's alone**, read once and kept in
+it (`Sheet::grid_starts`), a spline's and a round's as a line's rulings are. A wall of 172 poles made
+a spline of them all for each of the 85 points a piece's search starts from, and that was more than
+half of what Benchy's band took to build.

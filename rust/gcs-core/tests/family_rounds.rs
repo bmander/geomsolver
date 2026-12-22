@@ -188,6 +188,14 @@ in spare {{
     moved.exact_solid(hull).expect("the hull is built");
     let again = moved.caches.stepping.of(hull);
     assert!(again.len() == 1 && std::rc::Rc::ptr_eq(&again[0], &first[0]), "stepped again");
+    // the same family at another index, where a pass that draws more solids before it puts it: the
+    // one stepped, whatever its number
+    let mut other = sk.clone();
+    let there = other.solids.len();
+    other.solids.push(other.solids[hull].clone());
+    other.exact_solid(there).expect("the hull is built");
+    let again = other.caches.stepping.of(there);
+    assert!(again.len() == 1 && std::rc::Rc::ptr_eq(&again[0], &first[0]), "stepped again at another index");
     // a waterline's corner moved: the stations move, and the family is stepped again
     let k1 = at_path(&e, "w1.k1");
     let mut moved = sk.clone();

@@ -101,6 +101,36 @@ fn quotient(a: [V;3],w: [f64;3]) -> [V;3] {
     [c0,c1,c2]
 }
 
+/// **`C` and its derivatives up to order `n` (at most 2; nought past it) at `t`, of the B-spline of
+/// degree `p` over `knots` whose `count` poles `pole` gives**, `t` on its domain: each pole read as it
+/// is reached, the `p + 1` its span holds and no other. A curve's own (`BSpline::ders`), and one
+/// whose poles are yet to be worked out — a face family's wall at a station, each pole a
+/// polynomial of the station (`family::Sheet`), of which a point of the wall needs `p + 1`.
+#[inline]
+pub(crate) fn ders_of(p: usize,knots: &[f64],count: usize,weights: Option<&[f64]>,t: f64,n: usize,pole: impl Fn(usize) -> V) -> [V;3] {
+    with_basis(p,knots,count,t,n,|s,ders| {
+        if let Some(w) = weights {
+            let (mut out,mut ws) = ([[0.;3];3],[0.;3]);
+            for (k,row) in ders.iter().enumerate().take(n.min(p)+1) {
+                for (j,&b) in row.iter().enumerate().take(p+1) {
+                    let (q,bw) = (pole(s-p+j),b*w[s-p+j]);
+                    for c in 0..3 { out[k][c] += bw*q[c]; }
+                    ws[k] += bw;
+                }
+            }
+            return quotient(out,ws)
+        }
+        let mut out = [[0.;3];3];
+        for (k,row) in ders.iter().enumerate().take(n.min(p)+1) {
+            for (j,&b) in row.iter().enumerate().take(p+1) {
+                let q = pole(s-p+j);
+                for c in 0..3 { out[k][c] += b*q[c]; }
+            }
+        }
+        out
+    })
+}
+
 impl BSpline {
     /// A curve from its parts, refused unless its knots are non-decreasing and one more than its
     /// poles and degree.
@@ -280,28 +310,7 @@ impl BSpline {
     /// `C` and its derivatives up to order `n` (at most 2; zero past it) at `t`, read on the domain
     /// (`wrapped`).
     fn ders(&self,t: f64,n: usize) -> [V;3] {
-        let p = self.degree;
-        with_basis(p,&self.knots,self.poles.len(),self.wrapped(t),n,|s,ders| {
-            if let Some(w) = &self.weights {
-                let (mut out,mut ws) = ([[0.;3];3],[0.;3]);
-                for (k,row) in ders.iter().enumerate().take(n.min(p)+1) {
-                    for (j,&b) in row.iter().enumerate().take(p+1) {
-                        let (q,bw) = (self.poles[s-p+j],b*w[s-p+j]);
-                        for c in 0..3 { out[k][c] += bw*q[c]; }
-                        ws[k] += bw;
-                    }
-                }
-                return quotient(out,ws)
-            }
-            let mut out = [[0.;3];3];
-            for (k,row) in ders.iter().enumerate().take(n.min(p)+1) {
-                for (j,&b) in row.iter().enumerate().take(p+1) {
-                    let q = self.poles[s-p+j];
-                    for c in 0..3 { out[k][c] += b*q[c]; }
-                }
-            }
-            out
-        })
+        ders_of(self.degree,&self.knots,self.poles.len(),self.weights.as_deref(),self.wrapped(t),n,|i| self.poles[i])
     }
     pub fn point(&self,t: f64) -> V { self.ders(t,0)[0] }
     /// The curve's point at `t` in homogeneous coordinates (read on the domain, `wrapped`):

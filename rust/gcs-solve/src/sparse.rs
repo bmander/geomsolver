@@ -156,6 +156,12 @@ fn ldl_symbolic(
     (lp, parent, lnz)
 }
 
+/// How many times A's own entries a factor under the banded order may hold before minimum degree is
+/// asked too (`Factor::new`): a truss, a chain, a ring stays under it, its order and so its every
+/// step what it was. A drawing whose points all stand in one plane that moves does not — a hull's
+/// level, 751 unknowns, filled 108,000 entries of 21,000 and was all but dense, 16 ms a step.
+const FILLS: usize = 3;
+
 /// The LDLᵀ of a symmetric pattern: its order, its elimination tree and room for the factor's
 /// numbers, refilled by `numeric` for each new set of values on the same pattern.  `Ata` is its
 /// user.
@@ -182,8 +188,22 @@ impl Factor {
     fn new(a: &Sym) -> Factor {
         let n = a.n;
         let dense = dense_columns(n, &a.ap);
-        let (perm, iperm) = order(n, &a.ap, &a.ai, &dense);
-        let (lp, parent, lnz) = ldl_symbolic(n, &a.ap, &a.ai, &perm, &iperm);
+        let (mut perm, mut iperm) = order(n, &a.ap, &a.ai, &dense);
+        let (mut lp, mut parent, mut lnz) = ldl_symbolic(n, &a.ap, &a.ai, &perm, &iperm);
+        // a banded order that fills: minimum degree, where that at least halves the factor
+        if lp[n] as usize > FILLS * a.ai.len() {
+            let (ap, ai): (Vec<usize>, Vec<usize>) =
+                (a.ap.iter().map(|&p| p as usize).collect(), a.ai.iter().map(|&i| i as usize).collect());
+            let least: Vec<i32> = crate::amd::order(n, &ap, &ai).into_iter().map(|i| i as i32).collect();
+            let mut at = vec![0i32; n];
+            for (k, &i) in least.iter().enumerate() {
+                at[i as usize] = k as i32;
+            }
+            let (lp2, parent2, lnz2) = ldl_symbolic(n, &a.ap, &a.ai, &least, &at);
+            if 2 * lp2[n] <= lp[n] {
+                (perm, iperm, lp, parent, lnz) = (least, at, lp2, parent2, lnz2);
+            }
+        }
         let lnz_total = lp[n] as usize;
         Factor {
             dense: dense.iter().filter(|&&d| d).count(),

@@ -175,8 +175,15 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
         def.legs().iter().map(|l| leg_part(sk, station, l, tol)).collect::<Result<_, _>>()?;
     let key = stepping_key(def, unit, &parts);
     let slot = (si, unit.to_bits());
-    if let Some((_, s)) = sk.caches.stepping.0.borrow().get(&slot).filter(|(k, _)| *k == key) {
-        return Ok(s.clone());
+    // its own slot's first, then any other's: a pass that draws more solids before it moves its
+    // index, and the key says nothing of where the drawing numbers it
+    let known = {
+        let kept = sk.caches.stepping.0.borrow();
+        kept.get(&slot).into_iter().chain(kept.values()).find(|(k, _)| *k == key).map(|(_, s)| s.clone())
+    };
+    if let Some(s) = known {
+        sk.caches.stepping.0.borrow_mut().insert(slot, (key, s.clone()));
+        return Ok(s);
     }
     let family = march(def, unit, parts).map(Rc::new);
     let s = Rc::new(Stepping { family, walls: Default::default() });

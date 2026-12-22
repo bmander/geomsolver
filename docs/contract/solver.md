@@ -119,6 +119,13 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   stands, and nothing in the library has one.  `tests/many_instances.rs` is the gate: the factor
   of the plates with the margin free within 2× the fixed plates', at 100 and 200, and no case of
   the library with a dense column.
+- **A band order that fills is given up for minimum degree** (`sparse::Factor::new`, `FILLS`). Where
+  the factor under RCM holds more than three times A's own entries, `amd::order`'s is counted too and
+  taken where it at least halves it; any other drawing keeps RCM's order, and so its every step to
+  the bit. A face family's level, all its points in one plane that moves, was such a drawing:
+  Benchy's hull, 751 unknowns, filled 108,000 entries of 21,000 and took 16 ms a step at each of 133
+  stations, three times an elaboration. Gate:
+  `many_instances::a_band_order_that_fills_is_given_up_for_minimum_degree`.
 - **A mesh's system is factored by supernodal Cholesky** (#510, P1; `cholesky.rs`, `amd.rs`).
   `Ata`'s band order fills a tetrahedral mesh like `n^{5/3}`; `Cholesky` orders a symmetric
   positive definite `Symmetric` (its lower triangle by column; an assembly's upper entries are

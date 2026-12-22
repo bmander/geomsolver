@@ -826,7 +826,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   `MemoKey::at`, which reads every parameter and every constraint's number, and beneath it in
   `Caches::stepping` against what the stepping reads, `family::stepping_key`: each leg's part
   written out whole and what the leg reads besides, never where the drawing numbers its
-  entities — so a drawing moved where the stations do not reach, as an elaboration's next pass
+  entities, nor the family's own index, which moves as a pass draws more solids before it — so a drawing moved where the stations do not reach, as an elaboration's next pass
   draws it, steps the family and its exact walls (`family::walls`, read once of a stepping) again
   nowhere; gate `family_rounds::a_family_is_stepped_again_only_where_its_stations_move`): the
   station's part
