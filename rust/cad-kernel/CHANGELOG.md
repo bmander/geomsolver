@@ -20,6 +20,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   rounded on every edge is shrunk past its rounds in one step, and a
   hollow so rounded grown shut to a sharp one. Both were refused. So
   were `hollow` and `shelled` with a wall as thick as the round.
+- `offset::shelled` and `hollow`: a round beside an open face stops at
+  its edge, the wall past there the tube about it, where its moved face
+  was carried round to a whole pipe standing in the cavity: a block with
+  every edge rounded, open at its top, was built with too thick a wall
+  and no refusal. So was any cylinder or torus with an opening on one
+  side of its turn, and a flat face beside an open round lacked the
+  tube.
 - `defeature::deleted` and `draft::drafted`: a straight edge run on past
   a deleted face, or out to a drafted one, is one edge, where it was
   two parted at a vertex of no other edge.

@@ -380,7 +380,8 @@ parallelepiped the moved planes and the faces' own bound; anything else refused 
 **Gate:** `brep_offset::a_box_shelled_open_at_its_top_inward_outward_and_sharp`,
 `brep_offset::an_l_shelled_outward_open_at_its_step_keeps_the_walls_past_its_plane`,
 `brep_offset::a_shell_meeting_its_opening_aslant_is_cut_off_rounded_and_refused_sharp`,
-`brep_offset::a_wall_runs_on_to_its_opening`.
+`brep_offset::a_wall_runs_on_to_its_opening`,
+`brep_offset::a_round_beside_an_opening_is_not_carried_round`.
 
 **A shell** (`offset::shelled`) is the wall within `t` of the faces not left open — inside, the
 solid in common with the pieces of those faces; outside, the pieces less the solid, **each piece
@@ -398,10 +399,17 @@ to be carried on to the plane, is refused, as is a wall aslant across it, never 
 not be.  Inside, a moved wall runs on across a face left open until it meets it (a curved face's
 sweep carried across that side of its box of parameters to the end of its surface's range,
 `Reach::across`), which the solid then trims: in a ball's cap the cavity is the inner ball whether
-the opening reaches it or not.  Inside and rounded, **what lies past a kept wall's edge is the
+the opening reaches it or not.  **A wall that turns runs on only to meet itself**
+(`offset::open_sides`): a cylinder about its axis, or a torus round its tube, only where both sides
+of its face border an opening (a tank's inner cylinder, whole under its open flat), and no turning
+face where it leaves smoothly for the open one, turning back into the solid.  A round between an open
+top and a kept side, carried round, stood a whole pipe in the cavity (a 10 × 8 × 6 block with every
+edge rounded to 1.5, open at its top by 0.5: 260.02 for 311.43); it stops at its edge, and past
+there the wall is its rim's.  Inside and rounded, **what lies past a kept wall's edge is the
 wall's too** (`offset::rims`): where a kept face meets an open one at a convex edge whose outward
 normals lean over each other (a wall leaning in over its opening, a boss's side standing on an open
-top), the wall within `t` of that edge is the tube about it, and the ball at each end of such a tube
+top), or at one they run on smoothly across (a round's edge on an open top; not a cylinder's or a
+cone's end, which runs straight on), the wall within `t` of that edge is the tube about it, and the ball at each end of such a tube
 where no corner joined it, its poles along the vertex's normals' mean turned in — the open faces'
 own sweeps never reaching there (brep-bench's shell/plinth-open-at-its-top, `3248 − 8/3 + 62π/3`).
 

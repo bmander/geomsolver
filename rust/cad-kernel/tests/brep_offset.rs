@@ -792,6 +792,57 @@ fn a_wall_runs_on_to_its_opening() {
     close("sealed",volume(&shelled(&cap,&flat,1.,Side::In,Join::Round).unwrap()),641.*PI/8.);
 }
 
+/// **A wall that turns runs on only to meet itself** (`offset::open_sides`): a tank's inner cylinder
+/// runs on under its open flat, which it never reaches, from one side of it to the other; a round
+/// between an open face and a kept one stops at its edge, and what is within the wall of it past
+/// there is the tube about the edge (`offset::rims`), where carried on round it stood a pipe in
+/// the cavity: a block with every edge rounded, open at its top; one rounded edge, open on either
+/// side of it; a slot's two flats, its ends the rounds; and the round meeting the open face at a
+/// slant as smoothly.
+#[test]
+fn a_round_beside_an_opening_is_not_carried_round() {
+    use cad_kernel::geom::tolerance;
+    use cad_kernel::rounds::rounded;
+    let opened = |b: &Brep,on: &[V],t: f64| {
+        let open = faces_through(b,on);
+        assert_eq!(open.len(),on.len());
+        let h = hollow(b,&open,t,Join::Round).unwrap_or_else(|e| panic!("open at {on:?} by {t}: {e}"));
+        h.check(1e-7).unwrap();
+        let s = shelled(b,&open,t,Side::In,Join::Round).unwrap();
+        s.check(1e-7).unwrap();
+        close("the shell and its hollow",volume(&s)+volume(&h),volume(b));
+        volume(&h)
+    };
+    let line = |a: [f64;2],b: [f64;2]| ProfileEdge::Line {a:[a[0],a[1],0.],b:[b[0],b[1],0.]};
+    let arc = |c: [f64;2],r: f64,a: f64,z: f64| ProfileEdge::Arc {frame:Frame::new([c[0],c[1],0.],[0.,0.,1.],[1.,0.,0.]),r,span:Some([a,z])};
+    let raised = |edges| prism(&Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![edges],names:Vec::new()},0.,8.).unwrap();
+    // every edge rounded to `r`: the core, and over it to the top a slab `t` deep whose sides run
+    // in by the quarter circles about the opening's edges
+    let (b,r) = (block([0.;3],[10.,8.,6.]),1.5);
+    let round = rounded(&b,&(0..b.edges().len()).collect::<Vec<_>>(),r,tolerance(b.size())).unwrap();
+    for t in [0.5,1.,r-1e-7,r] {
+        let v = rounded_box(10.-2.*t,8.-2.*t,6.-2.*t,(r-t).max(0.)).0+35.*t-6.*PI*t*t+8.*t*t*t/3.;
+        let got = opened(&round,&[[5.,4.,6.]],t);
+        assert!((got-v).abs() <= if (r-t).abs() < 1e-6 && t != r { 5e-7 } else { 1e-9 }*v,"open at its top by {t}: {got} against {v}");
+    }
+    let one = raised(vec![line([0.,0.],[10.,0.]),line([10.,0.],[10.,6.]),line([10.,6.],[3.,6.]),arc([3.,3.],3.,PI/2.,PI),line([0.,3.],[0.,0.])]);
+    close("one round, open above it",opened(&one,&[[6.,6.,4.]],1.),6.*(34.+0.75*PI));
+    close("one round, open beside it",opened(&one,&[[0.,1.,4.]],1.),6.*(30.+0.75*PI));
+    let slot = raised(vec![line([-4.,-3.],[4.,-3.]),arc([4.,0.],3.,-PI/2.,PI/2.),line([4.,3.],[-4.,3.]),arc([-4.,0.],3.,PI/2.,1.5*PI)]);
+    close("a slot, its flats open",opened(&slot,&[[0.,3.,4.],[0.,-3.,4.]],1.),6.*(48.+3.*PI));
+    // the round turned short of the top by `lean`, against its limit: nearer it, as the lean closes
+    let slant = |lean: f64| {
+        let (x,y) = (3.*lean.sin(),3.*lean.cos());
+        opened(&raised(vec![line([-9.,-4.],[3.,-4.]),line([3.,-4.],[3.,0.]),arc([0.,0.],3.,0.,PI/2.-lean),line([x,y],[-9.,y]),line([-9.,y],[-9.,-4.])]),&[[-3.,y,4.]],1.)
+    };
+    let smooth = slant(0.);
+    for lean in [1e-3,1e-2] { assert!((slant(lean)-smooth).abs() <= 20.*lean,"at a slant of {lean}: {} against {smooth}",slant(lean)); }
+    // a tank's flat, above its inner cylinder
+    let a = 0.9f64.acos();
+    let tank = raised(vec![arc([0.,0.],5.,PI/2.+a,2.5*PI-a),line([5.*a.sin(),4.5],[-5.*a.sin(),4.5])]);
+    close("a tank sealed under its flat",opened(&tank,&[[0.,4.5,4.]],1.),6.*16.*PI);
+}
+
 /// Sheets lifted off solids, thickened: an open box out of its cube with rounded and sharp
 /// edges, and a bend thickened past its own radius, whose moved bend turns inside out.
 #[test]
