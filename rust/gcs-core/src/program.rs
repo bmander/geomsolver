@@ -321,6 +321,7 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
                     crate::modules::localize(p, &mut faults);
                     e.diags.extend(faults);
                 }
+                e.sketch.caches = std::mem::take(&mut e.sketch.caches).settled();
                 return e;
             }
             Err(Again::Refused(more)) => refused.extend(more),

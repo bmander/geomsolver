@@ -48,7 +48,17 @@ impl Measure {
 
 /// A one-Lipschitz signed measure read by a closure (`solid::measured`).
 #[derive(Clone)]
-pub struct Signed(pub Arc<dyn Fn(P3) -> f64 + Send + Sync>);
+pub struct Signed(pub Arc<dyn Fn(P3) -> f64 + Send + Sync>, Option<Under>);
+
+/// The measure at a point as far as whether it is under a number is asked: itself, or where it is
+/// under the number any value from it up to there.
+type Under = Arc<dyn Fn(P3, f64) -> f64 + Send + Sync>;
+
+impl Signed {
+    pub fn new(f: Arc<dyn Fn(P3) -> f64 + Send + Sync>) -> Signed { Signed(f, None) }
+    /// The measure read by a search that may stop where it is known to be under a number (`Under`).
+    pub fn stopped(f: Arc<dyn Fn(P3) -> f64 + Send + Sync>, under: Under) -> Signed { Signed(f, Some(under)) }
+}
 
 impl std::fmt::Debug for Signed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Signed") }
@@ -85,6 +95,16 @@ impl Term {
             Measure::Signed(f) => (f.0)(p) - v,
         }
     }
+    /// The term at `p`, or where that is past `past` any number past it that is no more: what a
+    /// search says of it stopped as soon as it is outside.
+    fn value_past(&self, p: P3, past: f64) -> f64 {
+        match (&self.measure, self.cmp) {
+            (Measure::Signed(Signed(_, Some(under))), Cmp::Ge) => {
+                self.grow + self.lo - under(p, self.grow + self.lo - past)
+            }
+            _ => self.value(p),
+        }
+    }
     /// The term at `p`: negative where it holds.
     pub fn value(&self, p: P3) -> f64 {
         match self.cmp {
@@ -117,7 +137,7 @@ impl RegionField {
     }
     /// The region that holds nowhere.
     pub fn empty() -> Self {
-        let never = Term { measure: Measure::Signed(Signed(Arc::new(|_| 1e30))), cmp: Cmp::Le, lo: 0.0,
+        let never = Term { measure: Measure::Signed(Signed::new(Arc::new(|_| 1e30))), cmp: Cmp::Le, lo: 0.0,
                            hi: None, grow: 0.0 };
         Self { empty: true, terms: vec![never], support: None, size: 1.0 }
     }
@@ -125,6 +145,30 @@ impl RegionField {
     /// The box the region lies within (`polytope_box`), where one is known.
     pub fn support(&self) -> Option<[[f64; 2]; 3]> { self.support }
     pub fn value(&self, p: P3) -> f64 { self.value_piece(p).0 }
+    /// **A number with the field's sign at `p`**: its value within, and outside the first term found
+    /// to put it there, the rest unread — the closed forms first, then the searches (`searched`).  A
+    /// point outside a region is mostly outside a face's side, and what a round reads after it, how
+    /// far a face's offsets are, is a search over the whole chain.
+    pub fn sign(&self, p: P3) -> f64 { self.settled(p, 0.0).0 }
+    /// The field at `p` enclosed as far as its sign asks (`sign`, `bounds`' rounding allowance): a
+    /// point one term puts outside, however far outside the rest put it.
+    pub fn side_bounds(&self, p: P3) -> [f64; 2] {
+        let slack = 1e-12 * self.size;
+        let (v, whole) = self.settled(p, slack);
+        [v - slack, if whole { v + slack } else { f64::INFINITY }]
+    }
+    /// The field at `p`, every term read, or the first of them past `past`, no farther than it is.
+    fn settled(&self, p: P3, past: f64) -> (f64, bool) {
+        let mut best = f64::NEG_INFINITY;
+        for searched in [false, true] {
+            for t in self.terms.iter().filter(|t| matches!(t.measure, Measure::Signed(_)) == searched) {
+                let v = t.value_past(p, past);
+                if v > past { return (v, false); }
+                if v > best { best = v; }
+            }
+        }
+        (best, true)
+    }
     /// The value and the term that decides it.
     pub fn value_piece(&self, p: P3) -> (f64, usize) {
         let mut best = (f64::NEG_INFINITY, 0);

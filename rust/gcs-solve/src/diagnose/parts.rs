@@ -17,7 +17,7 @@
 //! making up an earlier one's deficiency (two tangencies of one belt) as a freedom it is not.
 //! Dependencies among rows are the same reading of the transpose, the parts taken backwards.
 
-use crate::linalg::{null_full_row_rank, rrqr_with, svd, Mat, Svd, Tol};
+use crate::linalg::{null_by_qr, rrqr_with, svd, Mat, Svd, Tol};
 use crate::system::{SparseConditioned, RANK_TOL};
 
 /// One part: its rows (of the full residual vector) and its free columns.
@@ -37,9 +37,9 @@ struct Factored {
 impl Factored {
     /// `a` factored; `solves` says whether a minimum-norm solve will be asked of it, which needs
     /// the SVD with its left singular vectors.  A part asked only for its null space is read by
-    /// a pivoted QR where one says enough — of full column rank, it has none; wide and of full
-    /// row rank (a drawing's under part), its null space is in a QR of its transpose — a few
-    /// times cheaper than the SVD.
+    /// a pivoted QR where one says enough — of full column rank, it has none; else its null space
+    /// is in a QR of its transpose, where that says the rank plainly (`null_by_qr`) — a few times
+    /// cheaper than the SVD.
     fn of(a: &Mat, solves: bool) -> Factored {
         // columns no row reads are free, each one (the SVD of no rows says nothing useful)
         if a.rows == 0 {
@@ -52,10 +52,10 @@ impl Factored {
                 return Factored { rank, null: Vec::new(), svd: None };
             }
         }
-        if !solves && a.rows < a.cols && a.rows > 0 {
-            if let Some(n) = null_full_row_rank(a, Tol::Abs(RANK_TOL)) {
+        if !solves {
+            if let Some(n) = null_by_qr(a, Tol::Abs(RANK_TOL)) {
                 let null = (0..n.cols).map(|k| n.col(k)).collect();
-                return Factored { rank: a.rows, null, svd: None };
+                return Factored { rank: a.cols - n.cols, null, svd: None };
             }
         }
         let d = svd(a, solves);
@@ -196,6 +196,22 @@ pub(super) fn right_null(j: &SparseConditioned, parts: &[Part]) -> Vec<Vec<f64>>
 /// residual vector's rows.
 pub(super) fn left_null(j: &SparseConditioned, parts: &[Part]) -> Vec<Vec<f64>> {
     null_by_parts(&j.transpose(), parts.iter().rev().map(|p| (&p.cols[..], &p.rows[..])))
+}
+
+/// **The dependencies among the kept rows alone**, of those among all of them (`left`, each a unit
+/// vector square to the others): the combinations of `left` that put nothing on a row `drop`
+/// takes, so no row is factored again.  Each is zero on those rows, exactly.
+pub(super) fn left_null_without(left: &[Vec<f64>], drop: &[usize]) -> Vec<Vec<f64>> {
+    let (Some(first), false) = (left.first(), drop.is_empty()) else {
+        return left.to_vec();
+    };
+    let on: Vec<f64> = drop.iter().flat_map(|&r| left.iter().map(move |v| v[r])).collect();
+    let all = Mat::from_vec(left.len(), first.len(), left.concat());
+    Factored::of(&Mat::from_vec(drop.len(), left.len(), on), false).null.iter().map(|c| {
+        let mut v = all.mul_t_vec(c);
+        drop.iter().for_each(|&r| v[r] = 0.0);
+        normalized(v)
+    }).collect()
 }
 
 /// **The parts `rows` of `j` fall into, in an order where a part's rows read only its own columns

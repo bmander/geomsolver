@@ -86,9 +86,30 @@ impl Conds {
                 return q;
             }
         }
-        let q = nearest(&self.cs, p, p);
+        let q = nearest(&self.cs, p, p, 0.0);
         LAST.set(Some((self.id, at, q)));
         q
+    }
+
+    /// The nearest point, or any point keeping every condition less than `under` from `p`, where the
+    /// steps stand on one before they settle: not remembered, being no answer but to this.
+    fn nearer(&self, p: V, under: f64) -> Option<V> {
+        match LAST.get() {
+            Some((id, from, q)) if id == self.id && from == p.map(f64::to_bits) => q,
+            _ => {
+                let q = nearest(&self.cs, p, p, under);
+                if q.is_none_or(|q| norm(sub(p, q)) >= under) {
+                    LAST.set(Some((self.id, p.map(f64::to_bits), q)));
+                }
+                q
+            }
+        }
+    }
+
+    /// Whether `x` keeps every condition, as `nearest` holds the point it ends on to them.
+    fn keeps(&self, x: V) -> bool {
+        let bar = 1e-7 * (1.0 + norm(x));
+        self.cs.iter().all(|c| { let v = (c.f)(x).0; (if c.eq { v.abs() } else { v }) <= bar })
     }
 }
 
@@ -315,16 +336,37 @@ impl SetDistance {
         }
     }
 
+    /// The distance from the set, or, where that is under `under`, any distance from it up to there: a
+    /// point of the set found that near settles that the nearest is no farther, and which it is is
+    /// not sought.
+    pub fn distance_under(&self, p: V, under: f64) -> f64 {
+        match self {
+            SetDistance::Conditions(cs) => cs.nearer(p, under).map_or(f64::INFINITY, |q| norm(sub(p, q))),
+            SetDistance::Nearest(each) => {
+                let mut d = f64::INFINITY;
+                for s in each {
+                    d = d.min(s.distance_under(p, under));
+                    if d < under { break; }
+                }
+                d
+            }
+            _ => self.distance(p),
+        }
+    }
+
     /// The distance from the set, its nearest point sought from `start` where it is read as
     /// conditions (`nearest`'s steps linearised there first): a set within another, from the
     /// other's point nearest `p` (`std.rounds`' `rolled` within `centres`, #994).  Of two points of
     /// the set found, the nearer `p`: that one, and the set's point nearest `start` — each a point
     /// of the set, so no nearer than the set's nearest, and the second found where steps toward a
     /// far `p` do not settle (a set of no inside, a ball's centre where it closes onto a point).
+    /// Where `start` is of the set, it is the set's nearest too, being the nearest of a set that
+    /// holds it, and nothing is sought: a ball rolled along an edge, all along it.
     pub fn distance_from(&self, p: V, start: V) -> f64 {
         match self {
+            SetDistance::Conditions(cs) if cs.keeps(start) => norm(sub(p, start)),
             SetDistance::Conditions(cs) => {
-                let found = [nearest(&cs.cs, p, start), cs.nearest(start)];
+                let found = [nearest(&cs.cs, p, start, 0.0), cs.nearest(start)];
                 found.into_iter().flatten().map(|q| norm(sub(p, q))).fold(f64::INFINITY, f64::min)
             }
             SetDistance::Nearest(each) => {
@@ -633,7 +675,10 @@ fn closed_onto(r: &Reading, d: f64) -> Option<Vec<Cond>> {
 /// fixed point is the same, and they reach it (Benchy's well, a ball of 0.6 between two rounds of
 /// 1: a centre 0.48 from the point, on offsets of radius 0.4, two points alternated between for
 /// good, and the nearest centre kept was one farther off).
-fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
+///
+/// `under` more than nothing, only whether a point is that near is asked: the steps stop at the
+/// first point they stand on that keeps every condition and is less than `under` from `p`.
+fn nearest(cs: &[Cond], p: V, start: V, under: f64) -> Option<V> {
     let tol = 1e-12 * (1.0 + norm(p));
     let kept = 1e-9 * (1.0 + norm(p));
     let bar = 1e-7 * (1.0 + norm(p));
@@ -672,6 +717,9 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
         }
         if k > 0 && off <= bar {
             let d = norm(sub(x, p));
+            if d < under {
+                return Some(x);
+            }
             if kept_at.is_none_or(|(e, _)| d < e) {
                 kept_at = Some((d, x));
             }

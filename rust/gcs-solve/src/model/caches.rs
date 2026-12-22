@@ -338,6 +338,20 @@ impl Caches {
             generated: Default::default(),
             objects_side: Default::default(),
             held: Held::default(),
+            // what these remember is asked by key alone, so no solid that takes another's index in
+            // the next pass takes what was built for it
+            exact: self.exact.carried(),
+            faces: self.faces.carried(),
+            stepping: self.stepping.carried(),
+            ..self
+        }
+    }
+
+    /// These, once an elaboration ends: of what only its passes before the last remembered, the
+    /// latest of each solid (`Memo::settled`).
+    pub fn settled(self) -> Caches {
+        Caches {
+            exact: self.exact.settled(), faces: self.faces.settled(), stepping: self.stepping.settled(),
             ..self
         }
     }

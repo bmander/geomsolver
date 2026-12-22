@@ -139,7 +139,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   elaboration starts from the one before's solids (`Caches::carried`, handed over: every
   per-solid memo — the
   rest is keyed by curve or name and read afresh), so a pass drawing the document again to run a
-  block over the faces the one before built builds none of what it built alike; and the reading
+  block over the faces the one before built builds none of what it built alike — each entry kept
+  by its key beside the index it was made at, for what a pass adds moves every index after it, till
+  the elaboration ends and each solid's latest is all that is left (`Memo::carried`,
+  `Caches::settled`; `held_still::a_body_an_earlier_pass_built_is_found_after_another_takes_its_index`);
+  and the reading
   where the drawing solves (`at_solve`) leaves the drawing what it made there.  **A reading held
   still** (`let _holding = sk.caches.held.open();`, `Caches::held`): while a reader holds the
   sketch shared nothing a key
@@ -154,10 +158,14 @@ placement carries inside the blank; CLI test readers zero the offset.
   not by its index, and found under any index (`Memo::get`), so what a pass draws before a solid
   moves nothing; two keys are one within the solve's step (`one_drawing`), a drawing solved again
   leaving a coordinate a rounding away; and a face family is told by the stepping it reads
-  (`family::boundary_reads`), not by every number of the drawing.  **A build makes only what its
+  (`family::boundary_reads`), not by every number of the drawing.  **A stepping stands where the
+  station starts otherwise and its solutions are the same** (`Stepping::stands`): one started where
+  it stood, its turns — which way a triangle goes round, which a pass states of a start it has
+  solved — each kept at every station the march solved
+  (`held_still::a_family_is_not_stepped_again_for_a_turn_its_stations_keep`).  **A build makes only what its
   root is made of** (`exact::nodes`): walked down from it, stopping at each body made already —
   a deck with thirty rounds on it, rounded once more, rolled the thirty again.  An evaluation, a build, a
-  validation and a refusal open one, as do the loops over every solid (`solid_diagnostics`, the
+  recipe's walk, an export, a validation and a refusal open one, as do the loops over every solid (`solid_diagnostics`, the
   diagnosis's refusals, the elaboration's reading of the faces it names, `at_solve`'s readings).
   **What is the body's alone is read with the body**: whether each edge is a seam
   (`BodyFaces::seams`) and each face's smooth chain (`chains`), read once as the boundary is
@@ -238,7 +246,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   and a recipe reaching a solid of a binding several share takes its B-rep from `exact_solid`,
   moved into its place (`exact::build`, `Sketch::shared`) — and so any body a recipe reaches, shared
   or not, so that bodies built one of another (a hull, its well cut, what stands on it united) are
-  each built once, their rounds rolled once — so a union of a ring's instances builds
+  each built once, their rounds rolled once — and the export of a body that stands on others is the
+  one the drawing holds (`export::static_part`;
+  `held_still::an_export_builds_no_body_the_drawing_has`), where one that stands on none is built
+  from its recipe where it stands, its numbers the drawing's —
+  so a union of a ring's instances builds
   one — its faces named in their two halves again (`Exact::halved`, as the export's mirrored
   blank takes one too), so the body's
   faces read by their routes (`joint[1].pad.cd`), and a round over a closed instance's faces in a

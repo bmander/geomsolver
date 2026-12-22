@@ -122,12 +122,49 @@ pub struct Stepping {
     /// `REPORT_UNIT` alone.
     walls: std::cell::OnceCell<Result<Rc<Walls>, String>>,
     /// Where its station stands solved at home, and everything else its stepping reads (`home`).
-    home: Option<(String, Vec<f64>)>,
+    home: Option<Home>,
     /// A number of its own, by which what is built of it is remembered (`boundary_reads`).
     id: u64,
     /// The digest of what its stepping reads (`stepping_key`), by which a store keeps it and its
     /// walls for another run (`Incremental::kept`).
     reads: u64,
+}
+
+/// Where a family's station stands solved at home (`home`).
+#[derive(Debug)]
+struct Home {
+    /// What its stepping reads, but where the station starts and which way its triangles turn.
+    reads: String,
+    /// The station's own unknowns there.
+    x: Vec<f64>,
+    /// The root choices its part of the drawing states (`Sketch::orientations`, and those recorded
+    /// beside them, `branches`).
+    turns: std::collections::BTreeMap<String, i32>,
+}
+
+impl Stepping {
+    /// Whether this is the stepping of a drawing whose station stands at `now`, `part` its part:
+    /// alike in all it reads, standing where this one stood, and every way either says a triangle
+    /// turns kept at each station of this one's — the solves of a march hold the drawing to those
+    /// (`solve::orientations_hold`), so one that keeps them all unasked is the one they make.  An
+    /// elaboration states them as its last pass ends, after the passes that name faces.
+    fn stands(&self, now: &Home, part: &Sketch) -> bool {
+        let Some(was) = &self.home else { return false };
+        if was.reads != now.reads || was.x.len() != now.x.len()
+            || !was.x.iter().zip(&now.x).all(|(a, b)| (a - b).abs() <= HOME * (1.0 + a.abs())) {
+            return false;
+        }
+        if was.turns == now.turns { return true }
+        if was.turns.iter().any(|(k, v)| now.turns.get(k).is_some_and(|w| w != v)) { return false }
+        let Ok(family) = &self.family else { return false };
+        let mut at = part.clone();
+        at.orientations = was.turns.iter().chain(&now.turns).map(|(k, v)| (k.clone(), *v)).collect();
+        // (a station filled in, or read as a limit, is none a solve stood at)
+        family.stations.iter().filter(|st| !st.x.is_empty()).all(|st| {
+            put(&mut at, &st.x);
+            st.x.len() == at.params.len() && crate::solve::orientations_hold(&at)
+        })
+    }
 }
 
 crate::record!(Station { s, basis, page, world, x });
@@ -173,14 +210,14 @@ pub(super) fn boundary_reads(sk: &Sketch, si: usize) -> Vec<f64> {
 /// **Each face family stepped, against what its stepping reads** (`stepping`).  Shared, copied
 /// and forgotten as a `Memo` is.
 #[derive(Debug, Default)]
-pub struct Steppings(Rc<std::cell::RefCell<Remembered>>);
+pub struct Steppings(Rc<std::cell::RefCell<Remembered>>, Rc<Vec<(String, Rc<Stepping>)>>);
 
 /// What `Steppings` holds: by solid and the bits of the unit, the key and the stepping.
 type Remembered = std::collections::BTreeMap<(usize, u64), (String, Rc<Stepping>)>;
 
 impl Clone for Steppings {
     fn clone(&self) -> Steppings {
-        Steppings(Rc::new(self.0.as_ref().clone()))
+        Steppings(Rc::new(self.0.as_ref().clone()), self.1.clone())
     }
 }
 
@@ -198,7 +235,21 @@ impl Steppings {
     /// These steppings themselves, for a drawing changed only in what some solids read
     /// (`Caches::shared`).
     pub(crate) fn shared(&self) -> Steppings {
-        Steppings(self.0.clone())
+        Steppings(self.0.clone(), self.1.clone())
+    }
+
+    /// What the next pass of an elaboration starts from, and what is left once it ends
+    /// (`Memo::carried`, `Memo::settled`).
+    pub(crate) fn carried(self) -> Steppings {
+        let held = self.0.borrow();
+        let mut before: Vec<(String, Rc<Stepping>)> = held.values().cloned().collect();
+        before.extend(self.1.iter().filter(|(k, _)| !held.values().any(|(now, _)| now == k)).cloned());
+        drop(held);
+        Steppings(self.0, Rc::new(before))
+    }
+
+    pub(crate) fn settled(self) -> Steppings {
+        Steppings(self.0, Default::default())
     }
 }
 
@@ -226,7 +277,8 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
     // index, and the key says nothing of where the drawing numbers it
     let known = {
         let kept = sk.caches.stepping.0.borrow();
-        kept.get(&slot).into_iter().chain(kept.values()).find(|(k, _)| *k == key).map(|(_, s)| s.clone())
+        kept.get(&slot).into_iter().chain(kept.values()).chain(sk.caches.stepping.1.iter())
+            .find(|(k, _)| *k == key).map(|(_, s)| s.clone())
     };
     if let Some(s) = known {
         sk.caches.stepping.0.borrow_mut().insert(slot, (key, s.clone()));
@@ -235,11 +287,9 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
     // the drawing before it was solved, and solved: the station starts elsewhere, and stands at
     // home where it stood
     let home = home(def, unit, &mut parts);
-    let known = home.as_ref().and_then(|(reads, x)| {
-        sk.caches.stepping.0.borrow().values().map(|(_, s)| s).find(|s| {
-            s.home.as_ref().is_some_and(|(r, y)| r == reads && x.len() == y.len()
-                && x.iter().zip(y).all(|(a, b)| (a - b).abs() <= HOME * (1.0 + a.abs())))
-        }).cloned()
+    let known = home.as_ref().and_then(|now| {
+        sk.caches.stepping.0.borrow().values().chain(sk.caches.stepping.1.iter()).map(|(_, s)| s)
+            .find(|s| s.stands(now, &parts[0].part.sketch)).cloned()
     });
     if let Some(s) = known {
         sk.caches.stepping.0.borrow_mut().insert(slot, (key, s.clone()));
@@ -256,13 +306,14 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
 const HOME: f64 = 1e-9;
 
 /// **Where the family's station stands solved at home**, and what its stepping reads but where
-/// the station starts (`stepping_key`, the part's own unknowns left out): every station of the
+/// the station starts (`stepping_key`, the part's own unknowns and their scales left out) and the ways its triangles
+/// are stated to turn, kept beside it (`Stepping::stands`): every station of the
 /// march is solved on from the one at home, so two drawings alike in the rest whose stations
 /// stand together there step alike, to a solve's rounding.  An elaboration steps a family of a
 /// drawing not solved yet, and what is built after steps it of the same drawing solved.  `None`
 /// for a chain, whose later legs start where they are drawn too, for a station that states a
 /// rate, and where the station does not solve.
-fn home(def: &SolidDef, unit: f64, parts: &mut [LegPart]) -> Option<(String, Vec<f64>)> {
+fn home(def: &SolidDef, unit: f64, parts: &mut [LegPart]) -> Option<Home> {
     if parts.len() != 1 || parts[0].rd.rated.is_some() {
         return None;
     }
@@ -274,9 +325,19 @@ fn home(def: &SolidDef, unit: f64, parts: &mut [LegPart]) -> Option<(String, Vec
     for p in ps.params.iter_mut().filter(|p| !p.fixed) {
         p.value = 0.0;
     }
+    // (and what its unknowns are scaled by: a direction's scale is the size of what was drawn where
+    // it was drawn, the start's again, and moves no solution)
+    let scales: Vec<f64> = ps.params.iter_mut().map(|p| std::mem::replace(&mut p.scale, 1.0)).collect();
+    let stated = [std::mem::take(&mut ps.orientations), std::mem::take(&mut ps.branches)];
     let reads = first.is_ok().then(|| stepping_key(def, unit, parts));
-    put(&mut parts[0].part.sketch, &came);
-    reads.map(|r| (r, x))
+    let ps = &mut parts[0].part.sketch;
+    let turns = stated.iter().rev().flatten().map(|(k, v)| (k.clone(), *v)).collect();
+    [ps.orientations, ps.branches] = stated;
+    for (p, scale) in ps.params.iter_mut().zip(scales) {
+        p.scale = scale;
+    }
+    put(ps, &came);
+    reads.map(|reads| Home { reads, x, turns })
 }
 
 /// What family `def`'s stepping at `unit` reads, `parts` its legs' parts: each part's drawing

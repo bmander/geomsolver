@@ -386,7 +386,9 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   matched to them, so a chain of parts each turning on the one before is a block per link, not
   one under-determined lump the cube of all of them — the planes a chain of a hundred and sixty
   seated parts places, 47 s to 0.6 s) — each factored alone (pivoted QR where it is only asked
-  for a null space, `linalg::null_full_row_rank` for a wide one, SVD otherwise), each part first
+  for a null space, `linalg::null_by_qr` of its transpose wherever what the QR holds past its
+  rank is all together under the tolerance, short of full row rank as well as of it; SVD
+  otherwise, and where it is not), each part first
   cut into the pieces its own structure falls into (`pieces`: the connected components of its
   rows over its own columns, over which it is block-diagonal, #851 — an under part of every
   plane a pass of `views::place` leaves turning is many small pieces, not one matrix the cube of

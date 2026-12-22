@@ -244,3 +244,79 @@ fn another_run_reads_back_the_march_of_a_family() {
     let (more, march, walls) = saved(&longer);
     assert!(more > first && march > 0 && walls > 0, "stepped again: {more}, {march}, {walls}");
 }
+
+/// **What a pass of the elaboration built, the next finds, whatever takes its index**
+/// (`Memo::carried`): a pass that draws more solids before one moves its index on, and another
+/// solid takes the index it was built under; that one built, the first is still found, once.
+#[test]
+fn a_body_an_earlier_pass_built_is_found_after_another_takes_its_index() {
+    let slab = |name: &str, x: i32| format!(
+        "in std.top {{\n  a{name} := point\n  b{name} := point\n  c{name} := point\n  fix(({x}, 0)) a{name}\n  \
+         fix(({}, 0)) b{name}\n  fix(({x}, 9)) c{name}\n}}\ns{name} := solid(std.solids.Prism(\
+         face(a{name}, b{name}, c{name}, -> close), from: 0mm, to: 10mm))\n{name} := solid(s{name})\n", x + 14);
+    let doc = |of: &[(&str, i32)]| {
+        let text = of.iter().map(|&(n, x)| slab(n, x)).collect::<String>();
+        let (e, d) = read(&format!("unit mm\nuse std\nuse std.solids\n{text}"));
+        assert!(e.ok(), "{d:?}");
+        e.sketch
+    };
+    let tally = Rc::new(Tally::default());
+    progress::listen(tally.clone(), || {
+        let mut before = doc(&[("first", 0)]);
+        let mut after = doc(&[("other", 30), ("first", 0)]);
+        let at = |sk: &Sketch, name: &str| sk.solid_called(name).unwrap();
+        assert_eq!(at(&before, "first"), at(&after, "other"), "the one takes the other's index");
+        let built = before.exact_solid(at(&before, "first")).unwrap();
+        after.caches = std::mem::take(&mut before.caches).carried();
+        after.exact_solid(at(&after, "other")).unwrap();
+        assert!(Rc::ptr_eq(&built, &after.exact_solid(at(&after, "first")).unwrap()));
+        // and once the elaboration ends, for whoever builds on it
+        after.caches = std::mem::take(&mut after.caches).settled();
+        assert!(Rc::ptr_eq(&built, &after.exact_solid(at(&after, "first")).unwrap()));
+    });
+    let built = tally.of(Made::Built, |_| true);
+    assert_eq!(built, BTreeMap::from([("first".to_string(), 1), ("other".to_string(), 1)]));
+}
+
+/// **A family is stepped once though its station states which way a triangle turns**
+/// (`Stepping::stands`): that is said to the drawing only as an elaboration's last pass ends, after
+/// the passes that name its walls built the bodies it is of, and every station solved without it
+/// keeps it: `kept`, which no round is of, is built once.
+#[test]
+fn a_family_is_not_stepped_again_for_a_turn_its_stations_keep() {
+    let boat = crate::family_rounds::BOAT
+        .replacen("  transom := line(b.k0, a.k0)\n  f := face(a, b, transom)\n",
+                  "  tip := point\n  tip distance(9mm) a.k0\n  tip distance(9mm) b.k0\n  \
+                   ccw(a.k0, b.k0, tip)\n  down := line(b.k0, tip)\n  up := line(tip, a.k0)\n  \
+                   f := face(a, b, down, up)\n", 1)
+        .replacen("part := solid(hull)", "kept := solid(hull)\npart := solid(kept)", 1)
+        .replace("part.hull", "part.kept.hull")
+        .replacen("use std\n", "use std\nuse std.solids\n", 1);
+    let tally = Rc::new(Tally::default());
+    progress::listen(tally.clone(), || {
+        let (e, d) = read(&boat);
+        assert!(e.ok(), "{d:?}");
+        assert!(!e.sketch.orientations.is_empty(), "the station's turn is stated");
+        assert!(e.sketch.exact_solid(e.sketch.solid_called("part").unwrap()).is_ok());
+    });
+    assert_eq!(tally.of(Made::Built, |s| s == "kept"), BTreeMap::from([("kept".to_string(), 1)]));
+}
+
+/// **An export reads the body the drawing has built** (`brep::export`): given another in its place,
+/// that is what is exported, where a build from its recipe would be the drawing's own.
+#[test]
+fn an_export_builds_no_body_the_drawing_has() {
+    use gcs_core::brep::{export, props, sweep};
+    let (e, d) = read(&pocketed(1));
+    assert!(e.ok(), "{d:?}");
+    let sk = &e.sketch;
+    let at = |name: &str| sk.solid_called(name).unwrap();
+    let volume = |name: &str| {
+        let say = sweep::Say { stage: &|_| {}, mark: &|_| {} };
+        props::volume(&export::exact(sk, at(name), None, None, &say).unwrap().solid)
+    };
+    let (all, whole) = (volume("all"), volume("whole"));
+    assert!(all < whole - 1.0, "{all} of {whole}");
+    sk.supply_exact_solid(at("all"), (*sk.exact_solid(at("whole")).unwrap()).clone());
+    assert_eq!(volume("all"), whole);
+}

@@ -379,7 +379,6 @@ pub fn rank_and_null(sys: &mut System, z: &[f64]) -> (usize, Mat) {
 fn numeric_by_parts(
     sk: &Sketch, sys: &mut System, row_c: &[u32], z: &[f64], dependencies: bool,
 ) -> ByParts {
-    use parts::Part;
     let j = sys.conditioned_sparse(z);
     let hard = sys.hard_rows();
     let all = parts::order(&j, &hard);
@@ -389,10 +388,7 @@ fn numeric_by_parts(
         of_row[r] = c;
     }
     let relation = |r: &usize| sk.constraint(of_row[*r]).is_some_and(states_no_number);
-    let rel: Vec<Part> = all.iter().map(|p| Part {
-        rows: p.rows.iter().copied().filter(relation).collect(),
-        cols: p.cols.clone(),
-    }).collect();
+    let numbered: Vec<usize> = hard.iter().copied().filter(|r| !relation(r)).collect();
     let null = parts::right_null(&j, &all);
     // vectors as the columns of a matrix
     let as_cols = |vs: &[Vec<f64>], n: usize| Mat::from_vec(vs.len(), n, vs.concat()).transpose();
@@ -416,10 +412,6 @@ fn numeric_by_parts(
     }
     let rows = hard.len();
     let all_rows = if rank < rows { parts::left_null(&j, &all) } else { Vec::new() };
-    let rel_rows = match all_rows.is_empty() {
-        true => Vec::new(),
-        false => parts::left_null(&j, &rel),
-    };
     let (m, ids) = reached(&all_rows);
     let removable_all = removable_constraints(sk, &m, &ids, RTOL);
     // the parts' reading is a basis and not an orthonormal one, which `said_twice` reads
@@ -428,7 +420,9 @@ fn numeric_by_parts(
         .filter(|&(_, n)| n > 0.0)
         .map(|(v, n)| v.iter().map(|x| x / n).collect())
         .collect();
-    let (w, _) = reached(&crate::linalg::orthonormalize(&unit, 1e-10));
+    let unit = crate::linalg::orthonormalize(&unit, 1e-10);
+    let rel_rows = parts::left_null_without(&unit, &numbered);
+    let (w, _) = reached(&unit);
     let twice = said_twice(&w, &ids, &removable_all, RTOL);
     let dependent = Removable { all: removable_all, rel: removable(&rel_rows), twice };
     ByParts { rank, null: null_cols, dependent: Some(dependent) }

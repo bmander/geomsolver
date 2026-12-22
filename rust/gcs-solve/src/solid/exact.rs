@@ -29,9 +29,11 @@ pub struct Exact {
 impl Exact {
     /// Its B-rep moved by `by`, each face's origin set to its two halves (`named`): what a build
     /// that names faces by their halves takes as an operand built already (#760: a shared leaf's
-    /// joined names read as no primitive's, and a round over them as none).
+    /// joined names read as no primitive's, and a round over them as none).  Moved nowhere, it is
+    /// itself, to the bit.
     pub(crate) fn halved(&self, by: &geom::Rigid) -> Brep {
-        let mut brep = self.brep.moved(by);
+        let still = *by == geom::Rigid::identity();
+        let mut brep = if still { self.brep.clone() } else { self.brep.moved(by) };
         brep.rename_faces(|i, name| {
             let (of, face) = &self.named[i.index()];
             *name = FaceOrigin::under(of.as_str(), face.as_str());

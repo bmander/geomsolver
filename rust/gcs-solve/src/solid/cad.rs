@@ -198,6 +198,9 @@ fn recipe_with(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>)
 /// `recipe_with`, the root's late sets left out where `terms` (`recipe_of_terms`).
 fn recipe_walk(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>,terms: bool)
     -> Result<StaticRecipe,String> {
+    // (every solid under the root read, each by its key: held still, what a face family reads is
+    // written out once, not at every region of every body it is a wall of)
+    let _holding = sk.caches.held.open();
     super::validate(sk,root)?;
     let scale = millimetres(sk);
     let w = Writer {scale,about};
@@ -348,14 +351,21 @@ impl<'a> Walk<'a> {
         };
         let (on,through) = (&early(on),&early(through));
         // each term read (a round's region lowered and checked against its field, the long part
-        // of a body rounded all over) said on the build's gauge as it is reached (#994)
-        let (total,reached) = (on.len()+through.len(),std::cell::Cell::new(0));
-        let nowhere = |o: &u32| {
-            reached.set(reached.get()+1);
-            crate::progress::gauge(|| format!("now at term {} of {total} of `{}`",reached.get(),
-                sk.solid_name(i)));
-            self.nowhere(o)
-        };
+        // of a body rounded all over) said on the build's gauge as it is reached (#994); what they
+        // are checked by built together, as many as are remembered
+        let all: Vec<u32> = on.iter().chain(through).copied().collect();
+        let mut none = BTreeSet::new();
+        for (k,few) in all.chunks(super::lowering::GATED).enumerate() {
+            let said = |n: usize| crate::progress::gauge(|| format!("now at term {} of {} of `{}`",
+                k*super::lowering::GATED+n+1,all.len(),sk.solid_name(i)));
+            said(0);
+            super::lowering::ahead(sk,few);
+            for (n,o) in few.iter().enumerate() {
+                said(n);
+                if self.nowhere(o) { none.insert(*o); }
+            }
+        }
+        let nowhere = |o: &u32| none.contains(o);
         let mut cut: Vec<u32> = through.iter().copied().filter(|o| !nowhere(o)).collect();
         // The static remainder of a body: its swept cuts are listed, not built.
         let mut swept = Vec::new();

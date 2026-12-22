@@ -53,6 +53,8 @@ pub struct MaterialEvaluator {
 
 impl MaterialEvaluator {
     pub fn support_bounds(&self) -> Result<Option<V>,Error> { self.field.support_bounds() }
+    /// The field evaluated.
+    pub fn field(&self) -> &MaterialField { &self.field }
     pub fn cached_poses(&self) -> usize { self.sweeps.values().map(SweepEvaluator::cached_poses).sum() }
     pub fn clear_cache(&mut self) { self.sweeps.values_mut().for_each(SweepEvaluator::clear_cache); }
 

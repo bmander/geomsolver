@@ -163,31 +163,43 @@ impl Incremental {
     pub(super) fn round(&self, sk: &Sketch, i: usize, key: MemoKey,
         build: impl FnOnce() -> Result<Rc<Vec<Piece>>, String>) -> Result<Rc<Vec<Piece>>, String> {
         let SolidDef::Region { terms, .. } = &sk.solids[i].def else { return build() };
-        if let Some((_, _, pieces)) = self.rounds.borrow().get(&i)
-            .filter(|(was, read, _)| was == terms && *read == key) {
-            made(Made::RoundReused, || sk.solid_name(i));
-            return Ok(pieces.clone());
+        if let Some(pieces) = self.round_kept(sk, i, &key) {
+            return Ok(pieces);
         }
-        let entry = self.store.as_ref().filter(|s| s.exact_parts())
-            .and_then(|store| Some((store, self.region_key(terms, &key)?)));
-        let hit = entry.and_then(|(store, id)| {
-            let bytes = store.load("round", id)?;
-            let mut reader = Reader::new(&bytes);
-            let pieces = reader.read::<Vec<Piece>>()?;
-            reader.done().then(|| Rc::new(pieces))
-        });
-        let pieces = if let Some(pieces) = hit {
-            made(Made::RoundReused, || sk.solid_name(i));
-            pieces
-        } else {
-            let pieces = build()?;
-            if let Some((store, id)) = entry {
-                let mut bytes = Vec::new();
-                if pieces.put(&mut bytes).is_some() { store.save("round", id, bytes); }
-            }
-            pieces
-        };
+        let entry = self.round_entry(terms, &key);
+        let pieces = build()?;
+        if let Some((store, id)) = entry {
+            let mut bytes = Vec::new();
+            if pieces.put(&mut bytes).is_some() { store.save("round", id, bytes); }
+        }
         self.rounds.borrow_mut().insert(i, (terms.clone(), key, pieces.clone()));
         Ok(pieces)
+    }
+
+    /// Where a region's pieces are kept on the disk, where they are.
+    fn round_entry(&self, terms: &Vec<RegionTerm>, key: &MemoKey) -> Option<(&Rc<dyn Store>, u64)> {
+        let store = self.store.as_ref().filter(|s| s.exact_parts())?;
+        Some((store, self.region_key(terms, key)?))
+    }
+
+    /// Region `i`'s pieces as they were kept, here or on the disk, against `key`; `None` where they
+    /// are to be built.
+    pub(super) fn round_kept(&self, sk: &Sketch, i: usize, key: &MemoKey) -> Option<Rc<Vec<Piece>>> {
+        let SolidDef::Region { terms, .. } = &sk.solids[i].def else { return None };
+        let here = self.rounds.borrow().get(&i)
+            .filter(|(was, read, _)| was == terms && read == key).map(|(_, _, pieces)| pieces.clone());
+        let pieces = match here {
+            Some(pieces) => pieces,
+            None => {
+                let (store, id) = self.round_entry(terms, key)?;
+                let bytes = store.load("round", id)?;
+                let mut reader = Reader::new(&bytes);
+                let pieces = Rc::new(reader.read::<Vec<Piece>>().filter(|_| reader.done())?);
+                self.rounds.borrow_mut().insert(i, (terms.clone(), key.clone(), pieces.clone()));
+                pieces
+            }
+        };
+        made(Made::RoundReused, || sk.solid_name(i));
+        Some(pieces)
     }
 }

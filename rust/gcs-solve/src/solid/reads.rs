@@ -510,6 +510,13 @@ impl MemoKey {
         MemoKey::made(sk, si, skip, true)
     }
 
+    /// The name of the solid it is of, as the walk writes it (`name_read`): past the unit and the
+    /// solid's number, its length and its letters.
+    fn of_solid(&self) -> Vec<u64> {
+        let long = self.reads.get(2).map_or(0, |n| *n as usize);
+        self.reads.iter().skip(3).take(long).map(|b| b.to_bits()).collect()
+    }
+
     /// This key and `more`'s as one: what a construction made of several solids reads.
     pub fn and(mut self, more: MemoKey) -> MemoKey {
         std::sync::Arc::make_mut(&mut self.reads).extend(more.reads.iter());
@@ -614,17 +621,23 @@ fn near(a: &[f64], b: &[f64], reach: f64) -> bool {
 /// A clone copies what is remembered (`Clone`), and remembers apart; a drawing changed only in
 /// what some solids read shares it instead (`shared`, #994), each entry being read only where
 /// its key holds.
+///
+/// **And what the passes of an elaboration before this one remembered, by key alone** (`carried`):
+/// a pass that draws more solids before one moves its index, and another takes the index it was
+/// remembered under, so what was built for it is looked up where no index takes it; until the
+/// elaboration ends, and the latest of each solid after it (`settled`).
 #[derive(Debug)]
 #[allow(clippy::type_complexity)]
-pub struct Memo<V>(std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<usize, (MemoKey, V)>>>);
+pub struct Memo<V>(std::rc::Rc<std::cell::RefCell<std::collections::BTreeMap<usize, (MemoKey, V)>>>,
+                   std::rc::Rc<Vec<(MemoKey, V)>>);
 
 impl<V> Default for Memo<V> {
-    fn default() -> Memo<V> { Memo(Default::default()) }
+    fn default() -> Memo<V> { Memo(Default::default(), Default::default()) }
 }
 
 impl<V: Clone> Clone for Memo<V> {
     fn clone(&self) -> Memo<V> {
-        Memo(std::rc::Rc::new(self.0.as_ref().clone()))
+        Memo(std::rc::Rc::new(self.0.as_ref().clone()), self.1.clone())
     }
 }
 
@@ -637,17 +650,39 @@ impl<V> Memo<V> {
     /// This memo itself, for a drawing changed only in what some solids read to remember into
     /// (`Caches::shared`, #994): what either works out is the other's wherever its key holds.
     pub(crate) fn shared(&self) -> Memo<V> {
-        Memo(self.0.clone())
+        Memo(self.0.clone(), self.1.clone())
     }
+
 }
 
 impl<V: Clone> Memo<V> {
+    /// What the next pass of an elaboration starts from: this, and each entry whose key says
+    /// nothing of where the drawing numbers it kept by that key, whatever takes its index there.
+    pub(crate) fn carried(self) -> Memo<V> {
+        let held = self.0.borrow();
+        let mut before: Vec<(MemoKey, V)> = held.values().filter(|(k, _)| k.anywhere).cloned().collect();
+        before.extend(self.1.iter().filter(|(k, _)| !held.values().any(|(now, _)| now == k)).cloned());
+        drop(held);
+        Memo(self.0, std::rc::Rc::new(before))
+    }
+
+    /// What is left once an elaboration ends: of what its passes before the last remembered, the
+    /// latest of each solid the last did not ask for, by its name — a body only an earlier pass
+    /// read the faces of is one an export builds on.
+    pub(crate) fn settled(self) -> Memo<V> {
+        let held = self.0.borrow();
+        let mut named: std::collections::BTreeSet<Vec<u64>> = held.values().map(|(k, _)| k.of_solid()).collect();
+        let before = self.1.iter().filter(|(k, _)| named.insert(k.of_solid())).cloned().collect();
+        drop(held);
+        Memo(self.0, std::rc::Rc::new(before))
+    }
+
     /// What is remembered for solid `i`, where it was built against `key`: under another index
     /// too, where the key says nothing of where the drawing numbers it (`MemoKey::boundary`) — a
     /// pass that draws more solids before it moves its index.
     pub fn get(&self, i: usize, key: &MemoKey) -> Option<V> {
         let held = self.0.borrow();
-        let others = held.values().filter(|_| key.anywhere);
+        let others = held.values().chain(self.1.iter()).filter(|_| key.anywhere);
         held.get(&i).into_iter().chain(others).find(|(old, _)| old == key).map(|(_, v)| v.clone())
     }
 
@@ -660,6 +695,8 @@ impl<V: Clone> Memo<V> {
     /// memo is not borrowed while `build` runs, so it may ask this memo of other solids.
     pub fn get_or(&self, i: usize, key: MemoKey, build: impl FnOnce() -> V) -> V {
         if let Some(v) = self.get(i, &key) {
+            // (found under another index, it is this solid's from here on)
+            if key.anywhere { self.put(i, key, v.clone()); }
             return v;
         }
         let v = build();

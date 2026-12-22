@@ -266,6 +266,7 @@ mod region_blank;
 mod region_exact;
 mod region_faces;
 mod region_general;
+mod region_signs;
 mod region_solids;
 mod regions;
 mod regular;

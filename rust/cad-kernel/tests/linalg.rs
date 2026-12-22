@@ -13,7 +13,8 @@
 //! evidence; a property holding is the contract.
 
 use cad_kernel::util::linalg::{
-    dot, lu_solve, min_norm_lstsq, min_norm_solve, rank_and_nullspace, rank_rrqr, rrqr, svd, Mat,
+    dot, lu_solve, min_norm_lstsq, min_norm_solve, null_by_qr, rank_and_nullspace, rank_rrqr, rrqr, svd,
+    Mat, Tol,
 };
 use cad_kernel::util::rng::Rng;
 
@@ -170,6 +171,31 @@ fn rank_and_nullspace_spans_the_kernel() {
             assert!(close(v, if i == j { 1.0 } else { 0.0 }, 1e-9), "NᵀN at ({i},{j}): {v}");
         }
     }
+}
+
+/// The null space read off a pivoted QR is the kernel the SVD reads, wide, square and tall, of full
+/// row rank or short of it by rows others say; and where the rank is not plain it says nothing.
+#[test]
+fn null_by_qr_spans_the_kernel_or_says_nothing() {
+    for (seed, m, n, rank) in [(7, 4, 9, 4), (8, 12, 20, 9), (9, 10, 10, 7), (10, 15, 8, 5), (11, 3, 3, 3)] {
+        let (l, r) = (rand(seed, m, rank), rand(seed + 100, rank, n));
+        let data = (0..m).flat_map(|i| r.mul_t_vec(l.row(i))).collect();
+        let a = Mat::from_vec(m, n, data);
+        let null = null_by_qr(&a, Tol::Abs(1e-9)).expect("a plain rank");
+        assert_eq!((null.rows, null.cols), (n, n - rank), "{m}×{n} of rank {rank}");
+        assert_eq!(rank_and_nullspace(&a, RCOND).rank, rank);
+        for i in 0..null.cols {
+            assert_vec_close(&a.mul_vec(&null.col(i)), &vec![0.0; m], 1e-9, "A N");
+            for j in 0..null.cols {
+                let v = dot(&null.col(i), &null.col(j));
+                assert!(close(v, if i == j { 1.0 } else { 0.0 }, 1e-9), "NᵀN at ({i},{j}): {v}");
+            }
+        }
+    }
+    // forty rows each a little under the cut, and past it all together
+    let small = |i: usize, j: usize| if i != j { 0.0 } else if i == 0 { 1.0 } else { 0.9e-9 };
+    let a = Mat::from_vec(41, 41, (0..41 * 41).map(|k| small(k / 41, k % 41)).collect());
+    assert!(null_by_qr(&a, Tol::Abs(1e-9)).is_none(), "a rank the pivots do not say plainly");
 }
 
 #[test]

@@ -655,7 +655,13 @@ exact distance, to 1e-7) and, slow, `a_drafted_crosss_inside_corners_run_on_into
 (brep-bench's document: twelve faces, one canal a corner). **The gate**: the
 pieces' B-rep held to the region's own field (`agreement`, by area; empty only where the field
 reads empty), and holding what the field reads just inside each edge (`beside_edges`: a probe of
-the boundary built sees nothing of a piece never built), before anything reads them. Memoised against the region's own terms (`solid::reads::reads_own`)
+the boundary built sees nothing of a piece never built), before anything reads them. **What a
+probe asks is a side, and no more is read than settles it** (`RegionField::side_bounds`,
+`tests/region_signs.rs`): the terms in closed form first, then those read by a search, up to the
+first that puts the point outside; and the search for a ball's nearest centre stops at any centre
+found nearer than its radius (`SetDistance::distance_under`), which one is nearest changing nothing.
+A body's constructions are built together, one to a core, as many as are remembered
+(`lowering::ahead`): each reads nothing but its own node and the body it is on.  Memoised against the region's own terms (`solid::reads::reads_own`)
 and the stratum's `Arc` (`Caches::lowering`; a key over `solid::reads` walks every round of
 the body), asked once a recipe. The gate's construction — the pieces' B-rep and its mesh — is
 remembered against the recipe node up to the order it lists things in (`lowering::gated`,

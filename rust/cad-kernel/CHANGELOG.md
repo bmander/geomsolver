@@ -123,6 +123,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   by the face's whole solid, taking the canal away wherever else it
   passed outside: the stern of Benchy's band outside a carrier's
   cylinder).
+- `linalg::null_by_qr` reads a null space by a QR short of full row rank
+  too, where its rank is plain; it was `null_full_row_rank`.
 
 ## [0.42.1] - 2026-12-19
 

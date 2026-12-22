@@ -309,15 +309,25 @@ fn reflect(m: usize, n: usize, p: usize, a: &[f64], t: f64, b: &mut [f64], nrhs:
     if t == 0.0 {
         return;
     }
-    for j in 0..nrhs {
-        let mut w = b[p * nrhs + j];
-        for i in p + 1..m {
-            w += a[i * n + p] * b[i * nrhs + j];
+    // `w = t·vᵀB`, then `B -= v·w`, row by row (`qrp`): every sum and update in the order a walk
+    // down each column would take
+    let (above, below) = b.split_at_mut((p + 1) * nrhs);
+    let top = &mut above[p * nrhs..];
+    let mut w = top.to_vec();
+    for (i, row) in below.chunks_exact(nrhs.max(1)).enumerate().take(m - p - 1) {
+        let v = a[(p + 1 + i) * n + p];
+        for (wj, &x) in w.iter_mut().zip(row) {
+            *wj += v * x;
         }
-        w *= t;
-        b[p * nrhs + j] -= w;
-        for i in p + 1..m {
-            b[i * nrhs + j] -= w * a[i * n + p];
+    }
+    for (wj, x) in w.iter_mut().zip(top) {
+        *wj *= t;
+        *x -= *wj;
+    }
+    for (i, row) in below.chunks_exact_mut(nrhs.max(1)).enumerate().take(m - p - 1) {
+        let v = a[(p + 1 + i) * n + p];
+        for (&wj, x) in w.iter().zip(row) {
+            *x -= wj * v;
         }
     }
 }
@@ -410,30 +420,31 @@ pub fn rrqr_with(a: &Mat, tol: Tol) -> (usize, Vec<i32>) {
     (rank, piv)
 }
 
-/// The null space of a matrix of full row rank, from a pivoted QR of its transpose: `Aᵀ = Q R`,
-/// and `Q`'s columns past the rank span what `A` sends to zero — one per column, `n − m` of them.
-/// `None` where `A` is short of full row rank by `tol`, for an SVD to read instead.  Several times
-/// cheaper than the SVD on a wide matrix, which is the case it is for (a drawing's under part).
-pub fn null_full_row_rank(a: &Mat, tol: Tol) -> Option<Mat> {
+/// The null space of `a` from a pivoted QR of its transpose: `Aᵀ P = Q R`, and `Q`'s columns past
+/// the rank span what `A` sends to zero — one per column, `n − r` of them.  The rank `r` is the
+/// diagonal's of `R` past `tol`, and stands where what `R` holds past it is no larger than `tol`
+/// all together: no singular value past the `r`th is larger then, and `A` sends each of those
+/// columns that near zero.  `None` where it holds more, for an SVD to read the rank instead.
+/// Several times cheaper than the SVD, whether `A` is of full row rank (a drawing's under part) or
+/// short of it by rows that say what others do.
+pub fn null_by_qr(a: &Mat, tol: Tol) -> Option<Mat> {
     let (m, n) = (a.rows, a.cols);
-    if m > n {
-        return None;
-    }
-    if m == 0 {
+    if m == 0 || n == 0 {
         return Some(Mat::identity(n));
     }
     let mut w = a.transpose().data;
-    let (tau, _, rank) = qrp(n, m, &mut w, tol);
-    if rank < m {
+    let (tau, _, r) = qrp(n, m, &mut w, tol);
+    let past = (r..m.min(n)).flat_map(|i| &w[i * m + i..(i + 1) * m]).map(|x| x * x).sum::<f64>().sqrt();
+    if past > tol.cut(w[0].abs()) {
         return None;
     }
     // Q's columns past the rank: Q applied to those unit vectors, and only to those
-    let k = n - m;
+    let k = n - r;
     let mut q = Mat::zeros(n, k);
     for j in 0..k {
-        q.data[(m + j) * k + j] = 1.0;
+        q.data[(r + j) * k + j] = 1.0;
     }
-    apply_q(n, m, m, &w, &tau, &mut q.data, k);
+    apply_q(n, m, r, &w, &tau, &mut q.data, k);
     Some(q)
 }
 
