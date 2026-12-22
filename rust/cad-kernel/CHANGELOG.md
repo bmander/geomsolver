@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.42.2] - 2026-12-22
+
 - `rounds::rounded`: a face the ball cannot stand on is found exactly
   between planes, and swallowed: a box's corner cut off aslant, every
   edge rounded to or past what the cut holds, is the rounded box; a
