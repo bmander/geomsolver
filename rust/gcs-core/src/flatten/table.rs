@@ -188,7 +188,11 @@ impl Table for Vals {
         out
     }
 
+    /// By its own name, or as a member of what did not (`rotor.w` of a call not made, #317).
     fn failed(&self, name: &str) -> bool {
-        self.frames().any(|t| t.failed.contains(name))
+        let heads = name.match_indices('.').map(|(i, _)| &name[..i]);
+        let names: Vec<&str> = heads.chain([name]).collect();
+        self.frames().filter(|t| !t.failed.is_empty())
+            .any(|t| names.iter().any(|n| t.failed.contains(*n)))
     }
 }

@@ -386,9 +386,7 @@ pub(crate) fn equal_length(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
 }
 
 pub(crate) fn point_on_line(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
-    let (dx, dy) = (v[4] - v[2], v[5] - v[3]);
-    let (wx, wy) = (v[0] - v[2], v[1] - v[3]);
-    r[0] = dx * wy - dy * wx;
+    r[0] = point_line_gap(v);
 }
 
 pub(crate) fn point_on_circle(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
@@ -417,8 +415,9 @@ pub(crate) fn symmetric(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
     let (dx, dy) = (v[6] - v[4], v[7] - v[5]);
     let mx = v[0] + v[2] - v[4] * 2.0;
     let my = v[1] + v[3] - v[5] * 2.0;
-    r[0] = dx * my - dy * mx;
-    r[1] = (v[2] - v[0]) * dx + (v[3] - v[1]) * dy;
+    let l = Jet::line_len(dx, dy);
+    r[0] = (dx * my - dy * mx) / l;
+    r[1] = ((v[2] - v[0]) * dx + (v[3] - v[1]) * dy) / l;
 }
 
 pub(crate) fn parallel_distance(v: &[Jet], k: &[f64], r: &mut [Jet]) {

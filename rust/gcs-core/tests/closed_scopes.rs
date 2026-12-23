@@ -531,3 +531,74 @@ o := Outer()
         assert_eq!(spans, vec![(at, at + arg.len())], "{src}: {:?}", e.diags);
     }
 }
+
+/// A group's (or a set's) argument that is none is said once, at the argument, and nothing in the
+/// callee is: its body, which reads every number of the group, is not walked, and what reads the
+/// instance says nothing more (#317).
+#[test]
+fn a_group_argument_that_is_no_group_is_said_at_the_argument_alone() {
+    let part = "unit mm\nuse std\nuse std.solids (cut)\n\
+component Rot(dims: group) {
+  w := dims.r * 2
+  in std.front {
+    c := circle(center: std.origin) hint(r: 5)
+    radius(dims.r) c
+    repeat dims.n as i { p := point hint((i * 1mm, 0)) }
+    q := point hint((dims.r, 0))
+    std.origin distance(dims.r, along: right) q
+    when dims.r > 3mm { z := point }
+    body := solid(std.solids.Prism(face(c), from: 0, to: dims.r))
+  }
+}
+component Outer(d: group) {
+  inner := Rot(dims: d)
+}
+pt := point hint((1, 1))
+good := Rot(dims: {r: 4mm, n: 3})
+";
+    // what reads the instance: its members, its numbers, a seed over them, its solid, and a group
+    // of it another call is given
+    let readers = "\
+v := a.w + 2mm
+b := Rot(dims: a.k)
+in std.front {
+  l := line(std.origin, a.q)
+  length(a.w) l
+  length(v) l
+  m := point hint((a.w, 1mm))
+  m distance(2mm) a.p[1]
+  sub := solid(a.body)
+}
+a.body cut good.body
+";
+    let once = |call: &str, more: &str, code: program::Code, at: &str, says: &str| {
+        let src = format!("{part}a := {call}\n{more}");
+        let e = build(&src);
+        assert_eq!(e.diags.len(), 1, "{call}: {:#?}", e.diags);
+        let d = &e.diags[0];
+        let from = part.len() + "a := ".len();
+        let lo = from + call.find(at).unwrap();
+        // the argument, its label with it where the whole of it is what is wrong
+        assert_eq!((d.code, d.span.hi as usize), (code, lo + at.len()), "{d:?}");
+        assert!(d.message.contains(says), "{call}: {}", d.message);
+        assert!(!d.message.contains('#'), "an internal name: {}", d.message);
+    };
+    use program::Code::{E101, E103};
+    once("Rot(dims: nosuch)", readers, E101, "nosuch", "no such entity: `nosuch`");
+    once("Rot(dims: pt)", readers, E103, "pt", "wants a group");
+    once("Rot(dims: 5mm)", readers, E103, "5mm", "wants a group");
+    once("Outer(d: nosuch)", "", E101, "nosuch", "no such entity: `nosuch`");
+    once("Rot(dims: {r: nosuch, n: 3})", readers, E103, "nosuch", "`a.dims.r` names no value");
+    // what else a body holds is said: only the call its argument leaves nothing to is unmade
+    let src = "unit mm\nuse std\ncomponent In(g: group) {\n  p := point\n}\ncomponent Out() {\n  \
+               a := In(nosuch)\n  l := line(gone, a.p)\n}\no := Out()\n";
+    let e = build(src);
+    let mut said: Vec<_> = e.diags.iter().map(|d| d.span.lo as usize).collect();
+    said.sort();
+    assert_eq!(said, [src.find("nosuch").unwrap(), src.find("gone").unwrap()], "{:?}", e.diags);
+    // and a set
+    let src = "unit mm\nuse std\ncomponent In(S: set) {\n  q := point\n  q in S\n}\nb := In(nosuch)\n";
+    let e = build(src);
+    let said: Vec<_> = e.diags.iter().map(|d| (d.code, d.span.lo as usize)).collect();
+    assert_eq!(said, vec![(E101, src.find("nosuch").unwrap())], "{:?}", e.diags);
+}

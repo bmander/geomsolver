@@ -141,6 +141,10 @@ sketch construction(m.linkage) at (60mm, 100mm)
 sketch top(m) from m.std.top at (80mm, 90mm)
 ```
 
+A sheet's and a view's names are the drawing's own, so any word may be one, those Solvent keeps for
+itself among them: `view ring(m.body)`, `sheet section`, `dimensions in face` (#316). A model's
+alias opens the paths into it, and is a name as a document's are: `model ring from …` is refused.
+
 A solid view names an explicit solid, including an intermediate or cutter when desired.
 It does not turn a component into a body. **A view of a scope holding objects** — the model by its
 alias (`view side(m) from right`), a component's instance (`view bent(m.bent_c) from right`), a
