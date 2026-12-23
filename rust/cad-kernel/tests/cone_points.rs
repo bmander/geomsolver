@@ -8,7 +8,7 @@
 //! (#1172): a march ends at a lemon's tip as at a cone's apex, and two double cones at one point are
 //! apart where, and only where, the closed form lays no generator they cross along.
 use cad_kernel::boolean::{combined,Op};
-use cad_kernel::build::{block,cone,revolve,sphere};
+use cad_kernel::build::{block,cone,disc,prism,revolve,sphere};
 use cad_kernel::geom::{curve_domain,Curve,Frame,Rigid,Surface,V};
 use cad_kernel::props::volume;
 use cad_kernel::query::{curve_surface,Meets};
@@ -153,6 +153,217 @@ fn two_cones_tangent_along_a_generator_both_faces_end_on() {
             cut_whole(&a,&b,&what,1e-10);
         }
     }
+}
+
+/// The same two sectors read with no closed form for the pair (`Recognised::AlongAGenerator`
+/// bypassed), by the general road every other two surfaces tangent along a line take: a touch read
+/// on the line has no branch a few degrees off it (`ssi::touch`), so nothing is marched along it.
+#[test]
+fn two_cones_tangent_along_a_generator_by_the_general_road() {
+    use cad_kernel::ssi::{bypassing,Recognised};
+    bypassing(&[Recognised::AlongAGenerator],two_cones_tangent_along_a_generator_both_faces_end_on)
+}
+
+/// A whole round tangent along the line `x` in the frame `(x, h)` of the plane its axis and that
+/// line lie in.
+trait Along {
+    /// The side of the line it is on, along `h`.
+    fn side(&self) -> f64;
+    /// The solid, its line through `o` along `g`, `n` the way `h` runs.
+    fn solid(&self,o: V,g: V,n: V) -> Brep;
+    fn whole(&self) -> f64;
+    /// Its section by the plane of the axes, convex.
+    fn section(&self) -> Vec<[f64;2]>;
+    /// The square of its half-width at `(x, h)`, square to that plane.
+    fn width2(&self,p: [f64;2]) -> f64;
+    /// The volume of it standing over the polygon `poly` of that plane: twice its half-width,
+    /// integrated.
+    fn over(&self,poly: &[[f64;2]]) -> f64;
+}
+
+/// The integral of `f` from `a` to `b` by Gauss and Legendre.
+fn gauss(a: f64,b: f64,f: impl Fn(f64) -> f64) -> f64 {
+    const NODES: [(f64,f64);5] = [(0.,0.568888888888888889),(0.538469310105683091,0.478628670499366468),(-0.538469310105683091,0.478628670499366468),
+        (0.906179845938663993,0.236926885056189088),(-0.906179845938663993,0.236926885056189088)];
+    let panels = 64;
+    let w = (b-a)/panels as f64;
+    (0..panels).map(|k| NODES.iter().map(|&(z,weight)| 0.5*w*weight*f(a+w*(k as f64+0.5*(1.+z)))).sum::<f64>()).sum()
+}
+
+/// A cylinder along the line from `x = s`, `length` long, of radius `r`, on the side `side` of it.
+struct Rod { s: f64,length: f64,side: f64,r: f64 }
+
+impl Along for Rod {
+    fn side(&self) -> f64 { self.side }
+    fn solid(&self,o: V,g: V,n: V) -> Brep {
+        prism(&disc(add(o,add(scale(g,self.s),scale(n,self.side*self.r))),g,self.r),0.,self.length).unwrap()
+    }
+    fn whole(&self) -> f64 { PI*self.r*self.r*self.length }
+    fn section(&self) -> Vec<[f64;2]> {
+        let (a,b,h) = (self.s,self.s+self.length,2.*self.r*self.side);
+        vec![[a,0.],[b,0.],[b,h],[a,h]]
+    }
+    fn width2(&self,p: [f64;2]) -> f64 { 2.*self.r*self.side*p[1]-p[1]*p[1] }
+    /// By its edges, `∮ 2 x √(r² − (h − r)²) dh`, in `ψ` where `h = r + r sin ψ`.
+    fn over(&self,poly: &[[f64;2]]) -> f64 {
+        let r = self.r;
+        (0..poly.len()).map(|i| {
+            let (a,b) = (poly[i],poly[(i+1)%poly.len()]);
+            if (b[1]-a[1]).abs() <= 1e-12 { return 0. }
+            let psi = |p: [f64;2]| (p[1]*self.side/r-1.).clamp(-1.,1.).asin();
+            gauss(psi(a),psi(b),|t| {
+                let h = self.side*(r+r*t.sin());
+                2.*(a[0]+(h-a[1])*(b[0]-a[0])/(b[1]-a[1]))*(r*t.cos()).powi(2)
+            })
+        }).sum::<f64>().abs()
+    }
+}
+
+/// A cone with its apex at `x = s`, opening the way `dir` along the line on the side `side` of it,
+/// of half-angle `alpha`, `height` high.
+struct Tip { s: f64,dir: f64,side: f64,alpha: f64,height: f64 }
+
+impl Tip {
+    fn axis(&self) -> [f64;2] { [self.dir*self.alpha.cos(),self.side*self.alpha.sin()] }
+}
+
+impl Along for Tip {
+    fn side(&self) -> f64 { self.side }
+    fn solid(&self,o: V,g: V,n: V) -> Brep {
+        let [x,h] = self.axis();
+        cone(add(o,scale(g,self.s)),add(scale(g,x),scale(n,h)),0.,self.height*self.alpha.tan(),self.height).unwrap()
+    }
+    fn whole(&self) -> f64 { PI/3.*(self.height*self.alpha.tan()).powi(2)*self.height }
+    /// The apex and the rim's two points there.
+    fn section(&self) -> Vec<[f64;2]> {
+        let ([x,h],r) = (self.axis(),self.height*self.alpha.tan());
+        let (cx,ch) = (self.s+self.height*x,self.height*h);
+        vec![[self.s,0.],[cx-r*h,ch+r*x],[cx+r*h,ch-r*x]]
+    }
+    /// `ρ² tan²α` less the square of the way off its axis.
+    fn width2(&self,p: [f64;2]) -> f64 {
+        let ([x,h],q) = (self.axis(),[p[0]-self.s,p[1]]);
+        ((q[0]*x+q[1]*h)*self.alpha.tan()).powi(2)-(q[1]*x-q[0]*h).powi(2)
+    }
+    /// From the apex, at `θ` off the axis, the half-width is `r √(cos²θ tan²α − sin²θ)`, so each edge of
+    /// the polygon, `R(θ)` off the apex, takes `⅔ ∫ R³ √(cos²θ tan²α − sin²θ) dθ`, smooth in `ψ`
+    /// where `tan θ = tan α sin ψ`.
+    fn over(&self,poly: &[[f64;2]]) -> f64 {
+        let ([x,h],t) = (self.axis(),self.alpha.tan());
+        let local = |p: [f64;2]| { let q = [p[0]-self.s,p[1]]; [q[0]*x+q[1]*h,q[1]*x-q[0]*h] };
+        (0..poly.len()).map(|i| {
+            let (a,b) = (local(poly[i]),local(poly[(i+1)%poly.len()]));
+            let turn = a[0]*b[1]-a[1]*b[0];
+            // an edge along a generator, or at the apex, sweeps nothing
+            if turn.abs() <= 1e-12 { return 0. }
+            let psi = |p: [f64;2]| (p[1]/(p[0]*t)).clamp(-1.,1.).asin();
+            gauss(psi(a),psi(b),|p| {
+                let theta = (t*p.sin()).atan();
+                let far = turn/((b[1]-a[1])*theta.cos()-(b[0]-a[0])*theta.sin());
+                2./3.*far.powi(3)*theta.cos()*t*p.cos()*theta.cos().powi(2)*t*p.cos()
+            })
+        }).sum::<f64>().abs()
+    }
+}
+
+/// The part of the convex `poly` where `f`, linear, is no less than nothing.
+fn clipped(poly: &[[f64;2]],f: &dyn Fn([f64;2]) -> f64) -> Vec<[f64;2]> {
+    let mut out = Vec::new();
+    for i in 0..poly.len() {
+        let (a,b) = (poly[i],poly[(i+1)%poly.len()]);
+        let (fa,fb) = (f(a),f(b));
+        if fa >= 0. { out.push(a) }
+        if (fa < 0.) != (fb < 0.) { let t = fa/(fa-fb); out.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]) }
+    }
+    out
+}
+
+/// The volume two such rounds share, by quadrature: over the part of their sections both cover, the
+/// narrower of the two, which changes over across one line there (their half-widths' squares differ
+/// by `h` times a linear function, the plane of the conic they cross in).
+fn shared(a: &dyn Along,b: &dyn Along) -> f64 {
+    let mut both = a.section();
+    let other = b.section();
+    let turn = |p: [f64;2],q: [f64;2],r: [f64;2]| (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+    let sense = turn(other[0],other[1],other[2]).signum();
+    for i in 0..other.len() { both = clipped(&both,&|p| sense*turn(other[i],other[(i+1)%other.len()],p)); }
+    if both.len() < 3 { return 0. }
+    // the linear function, read off its values a unit off the line
+    let g = |x: f64,h: f64| (a.width2([x,h])-b.width2([x,h]))/h;
+    let (at,dx,dh) = (g(0.,1.),g(1.,1.)-g(0.,1.),g(0.,2.)-g(0.,1.));
+    let wider = |p: [f64;2]| (at+dx*p[0]+dh*(p[1]-1.))*a.side();
+    let over = |c: &dyn Along,poly: Vec<[f64;2]>| if poly.len() < 3 { 0. } else { c.over(&poly) };
+    over(b,clipped(&both,&wider))+over(a,clipped(&both,&|p| -wider(p)))
+}
+
+/// Every Boolean of the two is valid and against the quadrature (`shared`), at several placings.
+fn combined_along(what: &str,a: &dyn Along,b: &dyn Along) {
+    let both = shared(a,b);
+    for k in 0..3 {
+        let (g,o) = placed(k);
+        let n = unit(cross(g,[0.3,0.5,0.8]));
+        let (sa,sb) = (a.solid(o,g,n),b.solid(o,g,n));
+        let (va,vb) = (a.whole(),b.whole());
+        for (x,y,op,name,want) in [(&sa,&sb,Op::Common,"common",both),(&sa,&sb,Op::Union,"union",va+vb-both),
+            (&sa,&sb,Op::Cut,"the first cut",va-both),(&sb,&sa,Op::Cut,"the second cut",vb-both)] {
+            let made = match combined(x,y,op,0.) {
+                Ok(made) => made,
+                // (nothing left may be refused as nothing, never as a meeting not read)
+                Err(e) if want.abs() <= 1e-9*va && !e.msg.contains("not built yet") => continue,
+                Err(e) => panic!("{what}, placing {k}, {name}: {e}"),
+            };
+            made.check(1e-8).unwrap_or_else(|m| panic!("{what}, placing {k}, {name}: {m}"));
+            let v = volume(&made);
+            assert!((v-want).abs() <= 1e-9*va.max(vb),"{what}, placing {k}, {name}: {v} against {want}");
+        }
+    }
+}
+
+fn tip(s: f64,dir: f64,side: f64,degrees: f64,height: f64) -> Tip { Tip {s,dir,side,alpha:degrees.to_radians(),height} }
+
+/// **Two whole cones tangent along a generator that is no edge of either** (#1170) meet in that line
+/// twice over and a conic (`ssi::along_a_generator`), an ellipse, a parabola or a hyperbola as their
+/// half-angles say: here either side of their shared tangent plane or one within the other, touching
+/// along the line alone, the conic no part of either's boundary.
+#[test]
+fn two_whole_cones_tangent_along_a_generator() {
+    for (what,a,b) in [
+        ("either side, end to end",tip(0.,1.,1.,60.,4.),tip(10.,-1.,-1.,60.,4.)),
+        ("either side, of two half-angles",tip(0.,1.,1.,30.,7.),tip(10.,-1.,-1.,45.,6.)),
+        ("either side, alike",tip(0.,1.,1.,30.,8.),tip(3.,1.,-1.,40.,6.)),
+        ("a Meissner body's corner",tip(0.,1.,1.,60.,10.),tip(10.,1.,-1.,60.,5.)),
+        ("one within the other",tip(0.,1.,1.,35.,9.),tip(3.,1.,1.,20.,5.)),
+    ] { combined_along(what,&a,&b) }
+}
+
+/// **And on one side of their shared tangent plane** they cross in the conic through the line, from
+/// either end of it or alike.
+#[test]
+fn two_whole_cones_tangent_along_a_generator_crossing() {
+    for (what,a,b) in [
+        ("in an ellipse",tip(0.,1.,1.,30.,8.),tip(10.,-1.,1.,30.,8.)),
+        ("in an ellipse, of two half-angles",tip(0.,1.,1.,30.,8.),tip(10.,-1.,1.,20.,8.)),
+        ("in an ellipse, alike",tip(0.,1.,1.,20.,9.),tip(3.,1.,1.,35.,5.)),
+        ("in a parabola",tip(0.,1.,1.,30.,7.),tip(10.,-1.,1.,60.,4.)),
+        ("in a hyperbola",tip(0.,1.,1.,60.,4.),tip(10.,-1.,1.,60.,4.)),
+        ("in a hyperbola, of two half-angles",tip(0.,1.,1.,50.,5.),tip(10.,-1.,1.,65.,3.5)),
+    ] { combined_along(what,&a,&b) }
+}
+
+/// **A cone lying along a cylinder's side** (#1170) meets it in the line it lies along, twice over,
+/// and an ellipse through it (`ssi::along_a_generator`): against its side from without, within it,
+/// and crossing it, the cone past the cylinder's far side and the cylinder's ends within the cone.
+#[test]
+fn a_cone_lying_along_a_cylinder() {
+    let rod = |s: f64,length: f64,side: f64,r: f64| Rod {s,length,side,r};
+    for (what,a,b) in [
+        ("against its side",tip(0.,1.,1.,30.,7.),rod(1.,9.,-1.,2.)),
+        ("against its side, past the apex",tip(0.,1.,1.,55.,4.),rod(-3.,8.,-1.,1.5)),
+        ("within it",tip(0.,1.,1.,20.,6.),rod(-1.,9.,1.,3.)),
+        ("crossing it",tip(0.,1.,1.,30.,7.),rod(-1.,10.,1.,2.)),
+        ("crossing it, its ends within the cone",tip(0.,1.,1.,30.,9.),rod(4.,3.,1.,1.5)),
+        ("crossing it, turned about",tip(10.,-1.,1.,40.,6.),rod(0.,12.,1.,1.5)),
+    ] { combined_along(what,&a,&b) }
 }
 
 /// **A line along a generator of a cone is read by its sheets**: along the cone's other sheet, past

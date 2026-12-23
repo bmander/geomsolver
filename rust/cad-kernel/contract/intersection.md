@@ -1348,22 +1348,46 @@ other half-branches were traced along the edge, and the pieces did not close
 (`swept_contacts::a_contact_carried_back_through_its_start_pose_is_arranged_with_it`, the leaning
 torus's carried contact re-entering the start pose it touches along its rim).
 
-## A touch's half-branch along an edge the two touch along is no start
+## A touch along a line has no half-branch to march
 
-**Gate:** `cone_points::two_cones_tangent_along_a_generator_both_faces_end_on`.
+**Gate:** `cone_points::two_cones_tangent_along_a_generator_by_the_general_road`.
 
-**A touch's half-branch along an edge the two touch along is no start** (`ssi::queue_branches`,
-`boolean`'s `runs_along`): a touch on such an edge, within its spread, whose half-branch runs within
-the turn a touch's branch is matched to a march by (`dot > 0.9`) of the edge's tangent there — into
-the stretch only, at its ends — is a meeting known, and no march leaves along it. Two cones tangent
-along a generator both faces' edges lie on — the cone a grown Meissner body's rounded edge's tip
-sweeps, beside the wedge of a sharp edge from the same corner — were read with a touch on the
-generator whose half-branch along it was marched, along the touch, and refused as nearly touching.
-Where the two are tangent along a line their touch's quadratic is singular along it, and the branch
-read leaves it by a few degrees (6° at a Meissner body of side 412), so the branch is read by its way,
-not by a point out along it, which stood off the line by more than a touch spreads. **Not yet**: two
-whole cones tangent along a shared generator that is no edge of either (their meeting the line twice
-over and a conic, a hyperbola where it is open) are still traced and refused as nearly touching.
+**A touch along a line has no half-branch to march** (`ssi::touch`, `touch_along`): where the two
+are tangent along a line, a touch's quadratic is singular along it, and the branches read off it are
+the rounding of its least eigenvalue, leaving the line by a few degrees (6° at a Meissner body of side
+412). So where the quadratic is near enough singular for its branches to lean on one another, its
+near-null way is read by the touch itself: the two surfaces' gradients at a point a short way along
+it, settled across it, still parallel, the two are tangent along a curve there and the touch gives
+none (`None`) — whether or not that curve is an edge of either, where a list of the edges the two
+touch along was asked before. The step the quadratic is differenced by is of the size of the
+surfaces' curvature *at the point*, a cone's its radius of curvature there, not at its frame's
+origin, and never below what rounding allows: by a step a cone's frame at its apex set, the
+quadratic was noise. Two cones tangent along a generator both faces' edges lie on — the cone a grown
+Meissner body's rounded edge's tip sweeps, beside the wedge of a sharp edge from the same corner —
+were read with a touch on the generator whose half-branch along it was marched, along the touch, and
+refused as nearly touching. **Not yet**: two surfaces tangent along a line that is no edge of
+either, and whose pair has no closed form (below, and the parallel rounds'), are no longer marched
+along the line, but the line itself and what else they meet in are found by their ridges alone, and
+are still refused as nearly touching at some placings.
+
+## A cone and a cone or a cylinder tangent along a generator meet in that line and a conic
+
+**Gate:** `cone_points::two_whole_cones_tangent_along_a_generator`,
+`cone_points::two_whole_cones_tangent_along_a_generator_crossing`,
+`cone_points::a_cone_lying_along_a_cylinder`,
+`cone_points::two_cones_tangent_along_a_generator_both_faces_end_on`.
+
+**A cone and a cone or a cylinder tangent along a generator meet in that line, twice over, and a
+conic** (`ssi::along_a_generator`, #1170): with `x` along the line, `h` along their shared tangent
+plane's normal and `y` square to both, each is `2 (t x + c) h + (t² − 1) h² = y²` (`t = ± tan α` and
+`c = − t s` a cone's of half-angle `α` with its apex at `s`, `t = 0` and `c = ± r` a cylinder's), so
+their difference is `h` times a plane: the tangent plane, holding the line, and one crossing it at
+`x₀ = (c₂ − c₁) / (t₁ − t₂)`, holding the conic `y² + (1 + t₁ t₂) h² = 2 (t₁ x₀ + c₁) h` — an
+ellipse, a parabola or a hyperbola as `1 + t₁ t₂` is above, at or below nothing, touching the line at
+`x₀`. An ellipse is written exactly, an open conic as rational quadratic arcs, and only where it is
+on the nappe each cone is. Neither the line nor the conic can be marched through `x₀`, where the two
+part as the square of the way along it: whole cones so were refused as nearly touching, whichever
+side of the tangent plane they were on.
 
 ## A plane through a quadric's asymptotic cone is tangent where its constant at the centre is rounding
 

@@ -59,7 +59,7 @@ const ANGLE_HAIR: f64 = 1e-6;
 /// How many roundings of a conic's coefficients its misfit is read as at least.
 const ROUNDINGS: f64 = 1e3;
 
-/// Two surfaces' derivatives are differenced over this part of their finer feature
+/// Two surfaces' derivatives are differenced over this part of their finer feature at the point
 /// (`difference_step`), the feature read as no larger than `part::FEATURE_MOST` and the step as no
 /// less than `DIFFERENCE_LEAST`.
 const DIFFERENCE_PART: f64 = 1e-4;
@@ -750,6 +750,141 @@ fn cones_at_one_apex((c,r,half): (&Frame,f64,f64),(k,s,kalf): (&Frame,f64,f64),t
     generators(c,half,scale(add(p,q),0.5),k.z,&[cb,-cb],true)
 }
 
+/// **A cone and a cone or a cylinder tangent along a generator they share meet in that line, twice
+/// over, and a conic** (#1170): the line in both, their axes in the one plane through it, so the two
+/// have one tangent plane all along it. With `x` along the line, `h` along that plane's normal and
+/// `y` square to both, a cone of half-angle `α` with its apex at `x = s` is `2 t (x − s) h +
+/// (t² − 1) h² = y²`, `t = ± tan α` as its axis leans to `h` along `x`, and a cylinder of radius `r`
+/// `± 2 r h − h² = y²`: either is `2 (t x + c) h + (t² − 1) h² = y²`. The difference of two is `h`
+/// times the plane `2 (t₁ − t₂) x + 2 (c₁ − c₂) + (t₁² − t₂²) h = 0`: the tangent plane, which holds
+/// the line, and one crossing the line at `x₀ = (c₂ − c₁) / (t₁ − t₂)`, which holds the rest of the
+/// meeting, `y² + k h² = K h` with `k = 1 + t₁ t₂` and `K = 2 (t₁ x₀ + c₁)` — an ellipse where
+/// `k > 0`, a hyperbola where `k < 0`, through the line at `x₀`, where the two curve alike and touch
+/// closer than second order. Each branch is kept where it is on the nappe each surface is. Two whose
+/// axes are parallel (`t₁ = t₂`) meet in the line alone (`parallel_touch`).
+///
+/// Traced, the line had no way to march along and the conic none through `x₀`, where the two part
+/// as the square of the way along it. None where two apices are within `tol` of one another
+/// (`cones_at_one_apex`), or the two are not tangent so.
+fn along_a_generator((c,r,half): (&Frame,f64,f64),other: &Surface,tol: Tol) -> Option<Vec<Curve>> {
+    // a cone's apex, its axis the way its surface opens from there, and its half-angle
+    let opened = |f: &Frame,r: f64,half: f64| (half.dcos() > part::PARALLEL).then_some(())
+        .and_then(|()| Some((finite_apex(f,r,half)?,scale(unit(f.z),half.signum()),half.abs())));
+    let (p,axis,alpha) = opened(c,r,half)?;
+    let cone = match other { Surface::Cone(f,r,half) => Some(opened(f,*r,*half)?),_ => None };
+    if cone.is_some_and(|(q,..)| distance(p,q) <= tol.length()) { return None }
+    // the other's axis, and what a line of it stands off that by; a point of the axis
+    let (o,theirs,beta) = cone.unwrap_or_else(|| { let f = other.frame(); (f.o,unit(f.z),0.) });
+    let square = cross(axis,theirs);
+    if norm(square) <= part::PARALLEL { return None }
+    let phi = norm(square).datan2(dot(axis,theirs));
+    let square = unit(square);
+    let e = cross(square,axis);
+    // of the cone's two generators in the plane its axis and the other's way span, the one the other
+    // holds, tangent there to the plane square to that one: a second cone's through its apex, a
+    // cylinder's its radius off its axis, the way of that plane's normal
+    [alpha,-alpha].into_iter().find_map(|theta| {
+        if [beta,-beta].iter().all(|b| (theta-phi-b).dsin().abs() > part::ALIGNED) { return None }
+        let (sn,cs) = theta.dsin_cos();
+        let g = add(scale(axis,cs),scale(e,sn));
+        let n = cross(square,g);
+        let off = { let v = sub(o,p); sub(v,scale(g,dot(v,g))) };
+        // `(t, c)` of a cone whose apex is `s` along the line
+        let of_cone = |axis: V,half: f64,s: f64| {
+            let t = if (dot(axis,n) < 0.) == (dot(axis,g) < 0.) { half.dtan() } else { -half.dtan() };
+            (t,-t*s)
+        };
+        let (ta,ca) = of_cone(axis,alpha,0.);
+        let (tb,cb) = match (cone,other) {
+            (Some(_),_) if norm(off) <= tol.length() => of_cone(theirs,beta,dot(sub(o,p),g)),
+            (None,&Surface::Cylinder(_,r)) => {
+                let rise = r.copysign(dot(off,n));
+                if distance(off,scale(n,rise)) > tol.length() { return None }
+                (0.,rise)
+            }
+            _ => return None,
+        };
+        let mut out = vec![Curve::Line {p,d:g}];
+        let x0 = (cb-ca)/(ta-tb);
+        // (the two axes parallel but for rounding: the conic is past any part)
+        if x0.abs() <= part::FARTHEST {
+            let conic = Conic {o:add(p,scale(g,x0)),h:sub(n,scale(g,0.5*(ta+tb))),y:square,k:1.+ta*tb,big:2.*(ta*x0+ca)};
+            out.extend(conic.curves(&|x| dot(sub(x,p),axis) > 0. && cone.is_none_or(|(q,axis,_)| dot(sub(x,q),axis) > 0.))?);
+        }
+        Some(out)
+    })
+}
+
+/// How far from its vertex an open conic of two rounds is written (absolute, mm: `Conic`): past any
+/// part's faces.
+const CONIC_REACH: f64 = 1e6;
+
+/// **A conic through the point `o`**, tangent there to `y`: the points `o + h h⃗ + y y⃗` with
+/// `y² + k h² = K h` (`big` is `K`; `y⃗` a unit square to `h⃗`). Read from the point, not the centre,
+/// which runs off to nowhere as the conic passes through a parabola (`k = 0`).
+struct Conic { o: V,h: V,y: V,k: f64,big: f64 }
+
+impl Conic {
+    /// Its curves, each branch only where `keep` holds of its vertex: an ellipse whole, where it is
+    /// no longer than `CONIC_REACH`, else each branch out to there, exact arcs
+    /// (`arcs`). The branch through `o` is `(h, y) = K (s², s) / (1 + k s²)`; a hyperbola's other,
+    /// `s` past `1 / √−k`, is read by `1 / s`: `−K (1, s) / (−k − s²)`, its vertex at `h = K / k`.
+    fn curves(&self,keep: &dyn Fn(V) -> bool) -> Option<Vec<Curve>> {
+        let &Conic {o,h,y,k,big} = self;
+        let (long,size) = (norm(h),big.abs());
+        let mut out = Vec::new();
+        if keep(o) {
+            if k > 0. && size*long <= CONIC_REACH*k {
+                let centre = add(o,scale(h,0.5*big/k));
+                out.push(Curve::Ellipse(Frame::new(centre,cross(h,y),h),0.5*size*long/k,0.5*size/k.sqrt()));
+            } else {
+                // `s` where the branch has come a height `z`: `s² = z / (|K| − k z)`
+                let s = |z: f64| (z/(size-k*z)).sqrt();
+                out.push(self.arcs(&s,size,&|a,b| [big*a*b,0.5*big*(a+b),1.+k*a*b])?);
+            }
+        }
+        let other = add(o,scale(h,big/k));
+        if k < 0. && size*long <= -CONIC_REACH*k && keep(other) {
+            // (from its own vertex: `s² = k² z / (|K| − k z)`)
+            let s = |z: f64| -k*(z/(size-k*z)).sqrt();
+            out.push(self.arcs(&s,size/-k,&|a,b| [-big,-0.5*big*(a+b),-k-a*b])?);
+        }
+        Some(out)
+    }
+    /// A branch as one rational quadratic B-spline, cut where it has come `size / 4` from its vertex
+    /// along `h⃗`, and each four times the last out to `CONIC_REACH`: `s` its parameter there (the
+    /// branch even about `s = 0`), `form` the polar form of its homogeneous `[h, y, 1]`. Each
+    /// stretch is written with ends of weight one, over a stretch of parameter that has the curve
+    /// run on at one rate where two join.
+    fn arcs(&self,s: &dyn Fn(f64) -> f64,size: f64,form: &dyn Fn(f64,f64) -> [f64;3]) -> Option<Curve> {
+        let reach = CONIC_REACH/norm(self.h);
+        let mut cuts = vec![0.];
+        let mut z = (0.25*size).min(reach);
+        loop {
+            cuts.push(s(z));
+            if z >= reach { break }
+            z = (4.*z).min(reach);
+        }
+        let cuts: Vec<f64> = cuts[1..].iter().rev().map(|x| -x).chain(cuts.iter().copied()).collect();
+        let at = |[h,y,w]: [f64;3]| add(self.o,add(scale(self.h,h/w),scale(self.y,y/w)));
+        let (mut poles,mut weights,mut knots) = (vec![at(form(cuts[0],cuts[0]))],vec![1.],vec![0.;3]);
+        // the rate the last stretch ended at
+        let mut rate = None;
+        for (i,c) in cuts.windows(2).enumerate() {
+            let (fa,fm,fb) = (form(c[0],c[0]),form(c[0],c[1]),form(c[1],c[1]));
+            let (a,m,b) = (at(fa),at(fm),at(fb));
+            let wm = fm[2]/(fa[2]*fb[2]).sqrt();
+            let span = rate.map_or(1.,|r| 2.*wm*distance(a,m)/r);
+            rate = Some(2.*wm*distance(m,b)/span);
+            poles.extend([m,b]);
+            weights.extend([wm,1.]);
+            let t = knots[knots.len()-1]+span;
+            knots.extend(vec![t;if i+2 == cuts.len() { 3 } else { 2 }]);
+        }
+        Some(Curve::BSpline(std::sync::Arc::new(super::nurbs::BSpline::rational(2,knots,poles,weights).ok()?)))
+    }
+}
+
 /// The generators from `p` (the apex) of the cone about `c` of half-angle `half` whose ways
 /// `d(u) = sin α (cos u x + sin u y) + cos α z` read each of `targets` against `m`: `d·m = t`, that is
 /// `A + R cos(u − φ) = t`, two generators a target or none. A target that is a double root (the
@@ -877,6 +1012,9 @@ pub enum Recognised {
     Coaxial,
     /// Two cones about one apex: the generators they share (`cones_at_one_apex`).
     ConesAtOneApex,
+    /// Two cones, or a cone and a cylinder, tangent along a generator they share: that line and a
+    /// conic (`along_a_generator`).
+    AlongAGenerator,
     /// A leaning round face at a pose of a turn against the surface its own contact turns into
     /// (#780 C3, `own_contact`).
     OwnContact,
@@ -1058,6 +1196,10 @@ const FORMS: &[Form] = &[
     Form(CONE,CONE,Way::One,Recognised::ConesAtOneApex,|x,y,p| {
         let (Surface::Cone(c,r,half),Surface::Cone(k,s,kalf)) = (x,y) else { return None };
         cones_at_one_apex((c,*r,*half),(k,*s,*kalf),p.tol).map(Ssi::Curves)
+    }),
+    Form(CONE,ROUND,Way::Both,Recognised::AlongAGenerator,|x,y,p| {
+        let Surface::Cone(c,r,half) = x else { return None };
+        along_a_generator((c,*r,*half),y,p.tol).map(Ssi::Curves)
     }),
     Form(ROUND,REVOLUTION,Way::Both,Recognised::OwnContact,|x,y,p| {
         let Surface::Revolution(_,c) = y else { return None };
@@ -3246,13 +3388,54 @@ pub(crate) const STEP_STRAIGHT: f64 = 0.9995;
 /// its null directions. A touch: those directions (each either way; none for a definite `Q`), and
 /// the radius within which the two stand nearer parallel than a trace can follow (`SHALLOW`), and
 /// for a definite `Q` its least bend, signed as `b`'s distance grows (nought for an indefinite one).
-/// `None` where `Q` is too near singular to say (the two touch along a curve, or closer than
-/// second order).
+/// `None` where `Q` is singular: the two touch along a curve through `p` (`touch_along`), or closer
+/// than second order.
 #[derive(Clone,Debug)]
 pub(crate) struct Touch { pub at: V,pub branches: Vec<V>,pub radius: f64,pub bend: f64 }
 
-/// The step two surfaces' derivatives are differenced over, near their finer feature.
-fn difference_step(a: &Surface,b: &Surface) -> f64 { DIFFERENCE_PART*a.feature().min(b.feature()).min(part::FEATURE_MOST).max(DIFFERENCE_LEAST) }
+/// The step two surfaces' derivatives are differenced over at `p`, a part of their finer feature
+/// there: a cone's its radius of curvature at `p`, not at its frame's origin — nought where that is
+/// the apex, whose differences were rounding alone, and many times too long nearer the apex than
+/// the origin is.
+fn difference_step(a: &Surface,b: &Surface,p: V) -> f64 {
+    let feature = |s: &Surface| match *s {
+        Surface::Cone(f,_,half) => { let c = sub(p,f.o); norm(sub(c,scale(f.z,dot(c,f.z))))/half.dcos().abs().max(part::LENGTH_NOUGHT) }
+        _ => s.feature(),
+    };
+    (DIFFERENCE_PART*feature(a).min(feature(b)).min(part::FEATURE_MOST)).max(DIFFERENCE_LEAST)
+}
+
+/// **Whether two surfaces touching at `p` touch along a curve through it** (#1170): their unit
+/// normals' difference, whose rate along the way `e` of `p`'s tangent plane `touch` read as `least`
+/// and along `w`, square to it, as `most`, grows by no more than a quarter of `least` out along `e`
+/// both ways, `PROBE` steps of the differences — each point brought back across, along `w`, to where
+/// the difference has nothing of `w` in it, as the curve bends or `e` leans off it. There `least` is
+/// what the differences left of nought, and the null directions it gave `Q`, a few degrees either
+/// side of `e`, no branches of the meeting: a march along one runs along the touch. Between two
+/// surfaces that part to second order along `e` the rate read out along it is `least` and what the
+/// next order adds to it one way, and takes from it the other.
+fn touch_along(a: &Surface,b: &Surface,p: V,[e,w]: [V;2],[least,most]: [f64;2],h: f64) -> bool {
+    let agree = if dot(a.gradient(p),b.gradient(p)) < 0. { -1. } else { 1. };
+    let apart = |q: V| sub(unit(b.gradient(q)),scale(unit(a.gradient(q)),agree));
+    let here = apart(p);
+    let r = PROBE*h;
+    [r,-r].into_iter().all(|r| {
+        let (mut across,mut rate) = (0.,f64::INFINITY);
+        for _ in 0..PROBE_SETTLES {
+            let q = add(p,add(scale(e,r),scale(w,across)));
+            let n = sub(apart(a.point(a.inverse(q))),here);
+            rate = (dot(n,e)/r).abs();
+            across -= dot(n,w)/most;
+        }
+        rate <= 0.25*least.abs()
+    })
+}
+
+/// How many steps of the differences out `touch_along` probes.
+const PROBE: f64 = 100.;
+
+/// How many times `touch_along` brings a probe back across.
+const PROBE_SETTLES: usize = 3;
 
 pub(crate) fn touch(a: &Surface,b: &Surface,p: V) -> Option<Touch> {
     let (na,nb) = (unit(a.gradient(p)),unit(b.gradient(p)));
@@ -3260,7 +3443,7 @@ pub(crate) fn touch(a: &Surface,b: &Surface,p: V) -> Option<Touch> {
     let f = Frame::about(p,na);
     let (e1,e2) = (f.x,f.y);
     // each surface's second derivatives along the shared plane, by its exact gradient either side
-    let h = difference_step(a,b);
+    let h = difference_step(a,b,p);
     let hessian = |s: &Surface,t: V| scale(sub(s.gradient(add(p,scale(t,h))),s.gradient(sub(p,scale(t,h)))),0.5/h);
     let (ha1,ha2,hb1,hb2) = (hessian(a,e1),hessian(a,e2),hessian(b,e1),hessian(b,e2));
     let q11 = dot(e1,hb1)-agree*dot(e1,ha1);
@@ -3269,6 +3452,15 @@ pub(crate) fn touch(a: &Surface,b: &Surface,p: V) -> Option<Touch> {
     let (mean,dev) = (0.5*(q11+q22),(0.25*(q11-q22)*(q11-q22)+q12*q12).sqrt());
     let (big,least) = (mean.abs()+dev,(mean.abs()-dev).abs());
     if !(least > part::FINE*big && big > 0.) { return None }
+    // (asked where a branch would run the way of the least curvature, as near as a march is matched
+    // to a branch: `tan² = least / big` between the two)
+    if least < (1./(BRANCH_LEAN*BRANCH_LEAN)-1.)*big {
+        // the principal ways of `Q`, the greater of `mean ± dev` along the first
+        let (sn,cs) = (0.5*(2.*q12).datan2(q11-q22)).dsin_cos();
+        let (first,second) = (add(scale(e1,cs),scale(e2,sn)),add(scale(e1,-sn),scale(e2,cs)));
+        let (ways,rates) = if mean < 0. { ([first,second],[mean+dev,mean-dev]) } else { ([second,first],[mean-dev,mean+dev]) };
+        if touch_along(a,b,p,ways,rates,h) { return None }
+    }
     let radius = 2.*SHALLOW/least;
     let definite = q11*q22-q12*q12 > 0.;
     let bend = if definite { mean.signum()*least } else { 0. };
@@ -3344,8 +3536,8 @@ pub(crate) fn alone_over(a: &Surface,b: &Surface,t: &Touch) -> bool {
 /// to nothing, each step a dozen feet on two sheets).
 pub(crate) fn touch_near(a: &Surface,b: &Surface,p: V,tol: Tol) -> Option<V> {
     let on_a = |q: V| a.point(a.inverse(q));
-    let h = difference_step(a,b);
     let mut x = on_a(p);
+    let h = difference_step(a,b,x);
     let mut last = f64::INFINITY;
     for _ in 0..TOUCH_STEPS {
         let f = Frame::about(x,a.gradient(x));
@@ -3426,17 +3618,20 @@ pub(crate) fn trace_within(a: &Surface,b: &Surface,seeds: &[V],lo: V,hi: V,tol: 
 /// `trace`, ending where it comes `beside` a known meeting.
 pub(crate) fn trace_beside(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn FnMut(V) -> bool,lo: V,hi: V,tol: Tol)
     -> Result<Vec<Curve>,Shallow> {
-    trace_landing(a,b,seeds,beside,&mut |_| None,&mut |_,_| false,lo,hi,tol)
+    trace_landing(a,b,seeds,&mut Known {beside,land:&mut |_| None},lo,hi,tol)
 }
 
-/// `trace_beside`, a march that ends beside a known meeting carried on to it where `land` says how:
-/// given the last point it landed, the points of the meeting from there to where it joins the
-/// known one (#880 Q1b: a branch arriving at a touch along an edge, where the two
-/// surfaces part too slowly for a step to land, joins the edge where they pass through each other).
-/// No touch's half-branch is marched that `along` says runs along such an edge (`queue_branches`).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn FnMut(V) -> bool,
-    land: &mut dyn FnMut(V) -> Option<Vec<V>>,along: &mut dyn FnMut(V,V) -> bool,lo: V,hi: V,tol: Tol) -> Result<Vec<Curve>,Shallow> {
+/// **What a trace is told of the meetings known already**: whether a point is beside one, where a
+/// seed traces nothing and a march ends, and how a march ended there is carried on to it — given the
+/// last point it landed, the points of the meeting from there to where it joins the known one (#880
+/// Q1b: a branch arriving at a touch along an edge, where the two surfaces part too slowly for a step
+/// to land, joins the edge where they pass through each other); `None` where it is not.
+pub(crate) struct Known<'k> { pub beside: &'k mut dyn FnMut(V) -> bool,pub land: &'k mut dyn FnMut(V) -> Option<Vec<V>> }
+
+/// `trace_beside`, a march that ends beside a known meeting carried on to it where `known.land` says
+/// how.
+pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Known,lo: V,hi: V,tol: Tol) -> Result<Vec<Curve>,Shallow> {
+    let Known {beside,land} = known;
     use super::geom::Traced;
     let tangent = |p: V| -> Option<V> {
         let t = cross(a.gradient(p),b.gradient(p));
@@ -3497,7 +3692,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn
     let mut k = 0;
     loop {
         // every seed traced: each touch's half-branches no curve arrived along, once
-        if k == projected.len() { queue_branches(&mut starts,&touches,&traced_so_far,along,tol) }
+        if k == projected.len() { queue_branches(&mut starts,&touches,&traced_so_far,tol) }
         let Some(&(p0,leaving)) = starts.get(k) else { break };
         k += 1;
         if leaving.is_none() && traced_so_far.iter().any(|c| crate::util::space::distance(c.point(c.inverse(p0)),p0) <= tol.on_curve()) { continue }
@@ -3978,18 +4173,12 @@ fn drop_crowding(pts: &mut Vec<V>,end: V,reach: f64,tol: Tol) {
 }
 
 /// Once every seed is traced: from each touch where two surfaces' meeting has branches crossing,
-/// each half-branch no traced curve arrives along, queued as a start leaving that way. **Nor one
-/// running along a stretch the two are known to touch along** (`along`, the touch on it and the
-/// branch along its tangent there): two cones tangent along a generator both faces' edges lie on
-/// (the tip's cone of a lemon at a corner of the grown Meissner body beside an edge's wedge), a
-/// touch read on the generator had a half-branch along it, and its march, along the touch, was
-/// refused as nearly touching. (Where the two are tangent along a line their touch's quadratic is
-/// singular along it, and the branch read there leaves it by a few degrees: read by a point out
-/// along the branch, it stood off the line by more than a touch spreads.)
-fn queue_branches(starts: &mut Vec<(V,Option<V>)>,touches: &[Touch],traced: &[Curve],along: &mut dyn FnMut(V,V) -> bool,tol: Tol) {
+/// each half-branch no traced curve arrives along, queued as a start leaving that way. (Where the two
+/// touch along a line through the point, `touch` reads none: a branch read a few degrees off the
+/// line was marched along the touch, and refused as nearly touching, #1170.)
+fn queue_branches(starts: &mut Vec<(V,Option<V>)>,touches: &[Touch],traced: &[Curve],tol: Tol) {
     for t in touches {
         for &d in &t.branches {
-            if along(t.at,d) { continue }
             // a curve arrives along it where a point of the curve stands out that way from the touch
             let probe = add(t.at,scale(d,t.radius.max(tol.clear())));
             let arrived = traced.iter().any(|c| {

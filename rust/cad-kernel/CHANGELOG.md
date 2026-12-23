@@ -146,6 +146,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A Boolean proves its pairs of nets apart, and reads the crossings of an
   edge lying along a face, on every core; a net's point alone is read
   with no rates (`Net::point`), to the same bits.
+- A cone and a cone or a cylinder tangent along a generator meet in
+  that line and a conic, in closed form (`ssi::Recognised::
+  AlongAGenerator`): whole cones so, the line no edge of either, were
+  refused as nearly touching.
+- A touch along a line is read as one by the touch itself, by the
+  gradients a short way along it, whether or not the line is an edge.
 
 ## [0.42.2] - 2026-12-22
 

@@ -2962,15 +2962,15 @@ impl<'a> Arrangement<'a> {
         let (surfaces,stretches,spread) = (touches.surfaces,touches.stretches,touches.spread.max(tol.on_curve()));
         let beside = &mut |p: V| touches.beside(p) || super::meeting::on_a_branch(sa,sb,ridged,p,tol);
         let land = &mut |p: V| landing(surfaces,stretches,spread,tol,p);
-        let along = &mut |p: V,d: V| runs_along(stretches,spread,p,d);
+        let met = &mut super::ssi::Known {beside,land};
         let mut traced = known.to_vec();
         traced.extend(branches);
         if past {
             // read from its ridges and marched in both surfaces' parameters (#778, #942 F1): each seed
             // left traced alone
-            super::meeting::traced_alone(&seeds,&mut traced,&mut |p| super::ssi::trace_landing(sa,sb,&[p],beside,land,along,lo,hi,tol),tol);
+            super::meeting::traced_alone(&seeds,&mut traced,&mut |p| super::ssi::trace_landing(sa,sb,&[p],met,lo,hi,tol),tol);
         } else {
-            traced.extend(super::ssi::trace_landing(sa,sb,&seeds,beside,land,along,lo,hi,tol)?);
+            traced.extend(super::ssi::trace_landing(sa,sb,&seeds,met,lo,hi,tol)?);
         }
         // a closed curve inside both faces crosses no edge and has no seed
         // (both analytic, the smaller face's surface walked; a section carried, whose derivatives
@@ -3009,14 +3009,14 @@ impl<'a> Arrangement<'a> {
                 located[k].face_clear(fs[k],foot,r+distance(foot,p)+tol.length())
             });
             // the edges they touch along are meetings already known, over their own stretch
-            while let Some(p) = super::ssi::unseen_beside(mine,domain,theirs,&traced,&stretches,beside,clear,lo,hi,tol)? {
+            while let Some(p) = super::ssi::unseen_beside(mine,domain,theirs,&traced,&stretches,met.beside,clear,lo,hi,tol)? {
                 self.say.unseen(faces,surfaces,p);
                 found += 1;
                 if found > LOOPS {
                     return Err(KernelError::failed(format!("a {} and a {} meet in more than {LOOPS} curves no edge crosses, not built yet",
                         sa.kind(),sb.kind())).into())
                 }
-                let more = match super::ssi::trace_landing(sa,sb,&[p],beside,land,along,lo,hi,tol) {
+                let more = match super::ssi::trace_landing(sa,sb,&[p],met,lo,hi,tol) {
                     // past a refusal, one refused again stands where the branches read it
                     Err(_) if past => break,
                     other => other?,
@@ -3961,24 +3961,6 @@ fn foot(c: &Curve,span: [f64;2],p: V) -> (f64,f64,f64) {
     if let Some(period) = c.period() { t = around(t,span[0],period); }
     let s = t.clamp(span[0],span[1]);
     (t,s,distance(c.point(s),p))
-}
-
-/// **Whether a march from `p` along `d` runs along an edge the two touch along**: `p` within
-/// `spread` of one over its stretch, and `d` within the turn a touch's branch is matched to a march
-/// by (`ssi::BRANCH_LEAN`) of the edge's tangent there, either way along it — but at an end of the
-/// stretch only into it (`ssi::queue_branches`).
-fn runs_along(stretches: &[(&Curve,[f64;2])],spread: f64,p: V,d: V) -> bool {
-    use crate::util::space::{dot,normalised};
-    use super::ssi::BRANCH_LEAN;
-    let Some(d) = normalised(d) else { return false };
-    stretches.iter().any(|&(c,span)| {
-        let (t,s,gap) = foot(c,span,p);
-        if !(gap <= spread) { return false }
-        let Some(k) = normalised(c.tangent(s)) else { return false };
-        let lean = dot(k,d);
-        // (past an end the stretch is none of the edge's: only a way back into it runs along it)
-        if t <= span[0] { lean > BRANCH_LEAN } else if t >= span[1] { lean < -BRANCH_LEAN } else { lean.abs() > BRANCH_LEAN }
-    })
 }
 
 /// **Where a branch stopped beside a touch along an edge joins it** (#880 Q1b): along the edge the
