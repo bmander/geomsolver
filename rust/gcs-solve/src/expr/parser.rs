@@ -217,6 +217,17 @@ fn tokenize(text: &str, units: Units) -> Result<Vec<(Tok, usize)>, String> {
             i += 1;
             continue;
         }
+        // a text written over several lines keeps the comments between them
+        if c == '/' && matches!(chars.get(i + 1), Some('/' | '*')) {
+            let line = chars[i + 1] == '/';
+            i += 2;
+            while i < chars.len() && !(line && chars[i] == '\n')
+                && !(!line && chars[i] == '*' && chars.get(i + 1) == Some(&'/')) {
+                i += 1;
+            }
+            i += if line { 0 } else { 2 };
+            continue;
+        }
         if number_at(&chars, i) {
             out.push((number(&chars, &mut i, units)?, at));
             continue;
