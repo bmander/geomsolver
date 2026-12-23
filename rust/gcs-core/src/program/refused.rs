@@ -146,7 +146,9 @@ impl<'a> Causes<'a> {
     fn new(sk: &'a Sketch) -> Causes<'a> {
         // every solid but a body, refused where it is not built (`solid::refusal`: a sweep whose
         // field cannot be read too, #588): a body's refusal is its operands'
+        // (none by a build that evaluates no solids: `solids` says that once)
         let mut refused: BTreeMap<usize, String> = sk.solids.iter().enumerate()
+            .filter(|_| crate::solid::EVALUATES)
             .filter(|(_, s)| !matches!(s.def, SolidDef::Body { .. }))
             .filter_map(|(i, _)| Some((i, crate::solid::refusal(sk, i).err()?)))
             .collect();
@@ -494,5 +496,12 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
         out.push(d);
     }
     out.extend(bearing);
+    // a build that evaluates no solids checked none of them: said once, at the first drawn, rather
+    // than passed over
+    if !crate::solid::EVALUATES && !sk.solids.is_empty() {
+        let (span, stmt) = place.site(map.site_of(EntRef::solid(0)));
+        out.push(Diag::new(Code::N080, span, stmt, format!(
+            "not built, nor any other solid here: {}", crate::solid::UNEVALUATED)));
+    }
     out
 }

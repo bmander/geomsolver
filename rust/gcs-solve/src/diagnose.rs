@@ -697,7 +697,13 @@ fn standing_warnings(sk: &Sketch, refusals: bool) -> Vec<String> {
     // once, not once for each region of a body rounded all over
     let _holding = sk.caches.held.open();
     let mut warnings: Vec<String> = crate::model::overruns(sk);
-    if refusals {
+    if refusals && !crate::solid::EVALUATES {
+        // said once: of this build, not of any one solid
+        if !sk.solids.is_empty() {
+            warnings.push(format!("{}, so none of the drawing's is checked",
+                                  crate::solid::UNEVALUATED));
+        }
+    } else if refusals {
         for (i, s) in sk.solids.iter().enumerate() {
             if !matches!(s.def, crate::model::SolidDef::Body { .. }) {
                 if let Err(message) = crate::solid::validate(sk, i) { warnings.push(message); }

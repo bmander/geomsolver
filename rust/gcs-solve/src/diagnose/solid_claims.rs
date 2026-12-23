@@ -154,6 +154,9 @@ impl SolidVerdict {
 /// a placement's build is its source's, moved (#904 A11: a gear train stood at each sample meshed
 /// both gears' fields, minutes a pose, where their builds are made once).
 fn geometry(sk: &Sketch, c: &SolidClaim) -> Result<clear::GeometricEvidence, String> {
+    if !crate::solid::EVALUATES {
+        return Err(crate::solid::UNEVALUATED.into());
+    }
     supply(sk, c);
     clear::evaluate(sk, &c.requirement, c.a as usize, c.b as usize, crate::solid::REPORT_UNIT)
         .into_evidence()
@@ -205,6 +208,9 @@ enum Poses {
 fn poses_of(sk: &Sketch, c: &SolidClaim) -> Poses {
     use crate::model::SolidDef;
     let Some(sw) = &c.over else { return Poses::Current };
+    if !crate::solid::EVALUATES {
+        return Poses::Failing(crate::solid::UNEVALUATED.into());
+    }
     let Some(m) = sw.motion() else {
         return if sw.is_declared() { stood(sk, c, sw.name()) } else { Poses::Solved };
     };

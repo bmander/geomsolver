@@ -259,6 +259,9 @@ impl Steppings {
 /// again: an elaboration's passes, each drawing the document again with more of its blocks run
 /// over faces, stepped Benchy's hull four times, four seconds each, where it was drawn alike.
 fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
+    if !super::EVALUATES {
+        return Err(super::UNEVALUATED.into());
+    }
     let def = &sk.solids[si].def;
     let SolidDef::Family { station, over, .. } = def else {
         return Err("not a face family".into());

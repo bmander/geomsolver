@@ -26,6 +26,14 @@ build/solventc rust/examples/truss.sv      # parse, solve, diagnose
 make wasm && cd web && npm install && npm run build && npm run serve   # http://localhost:8123/
 ```
 
+To solve constraints from a Rust program, depend on the core without its solids, which leaves the
+B-rep kernel out of what you link
+([a whole program](rust/gcs-core/examples/solve_only.rs)):
+
+```toml
+gcs-core = { git = "https://github.com/bmander/geomsolver", default-features = false }
+```
+
 `make test` runs the Rust and web suites; `make test-changed` the part of them a change can reach.
 CI runs the whole on every push and the slow tier every night ([docs/testing.md](docs/testing.md)).
 

@@ -12,10 +12,10 @@ use gcs_core::examples;
 use gcs_core::model::{EntKind, Field};
 
 /// What the drawing is made of: points, lines, circles, arcs.
-type Shape = (usize, usize, usize, usize);
+pub(crate) type Shape = (usize, usize, usize, usize);
 
 /// (key, entities, dof, status)
-const DOCS: &[(&str, Shape, i64, State)] = &[
+pub(crate) const DOCS: &[(&str, Shape, i64, State)] = &[
     ("impossible_triangle", (8, 1, 0, 0), 0, State::Conflict),
     ("altitudes", (12, 6, 0, 0), 3, State::Under),
     ("parallels", (11, 4, 0, 0), 1, State::Under),
@@ -87,6 +87,7 @@ const DOCS: &[(&str, Shape, i64, State)] = &[
 ];
 
 #[test]
+#[cfg_attr(not(feature = "solids"), ignore = "it evaluates solids")]
 fn every_document_case_is_its_document() {
     for &(key, shape, dof, status) in DOCS {
         let src = examples::source(key).unwrap_or_else(|| panic!("{key} has no source"));

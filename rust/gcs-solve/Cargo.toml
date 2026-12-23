@@ -11,6 +11,13 @@ description = "Geometric constraint solver without the language: model, kernels,
 # The B-rep kernel and the numerical ground both stand on, re-exported as `brep` and by name.
 cad-kernel = { path = "../cad-kernel" }
 
+[features]
+default = ["solids"]
+# The evaluator of solids: their exact boundaries, fields, faces, measures and claims.  Without it
+# (`default-features = false`) the crate is the constraint solver alone, and links less than half
+# the code: a solid is still drawn, and refused by name where one is evaluated (`solid::EVALUATES`).
+solids = []
+
 [lib]
 name = "gcs_solve"
 path = "src/lib.rs"

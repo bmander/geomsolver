@@ -1106,7 +1106,7 @@ pub fn supply_exact_of(sk: &Sketch,i: usize) {
 /// its volume 0 (#618), where only a file of it is refused as empty (`exact`, #617).
 fn supply_each(sk: &Sketch,solids: impl Iterator<Item=usize>) {
     // a sketch that leaves meshing to its host has its surfaces supplied by it
-    if sk.field_meshing.get() != crate::solid::FieldMeshing::Now { return }
+    if !crate::solid::EVALUATES || sk.field_meshing.get() != crate::solid::FieldMeshing::Now { return }
     for i in solids { supply_one(sk,i) }
 }
 

@@ -10,6 +10,8 @@
 #             the case library, the ABI's panic boundary) and the documentation tests
 #   core      the core's suite dealt into shards by scripts/test-shard.sh from the times in
 #             rust/test-times.tsv: run, not built, so a shard spends its minutes testing
+#   solver    the core with its `solids` feature off, as a program that only solves constraints
+#             imports it: its tests, and that it links no B-rep kernel (scripts/solver-size.sh)
 #   web       both release artefacts, as `make release` builds them, then the web suite against
 #             the wasm
 #
@@ -107,6 +109,19 @@ jobs:
           chmod +x suite/core
           scripts/test-shard.sh ${{ matrix.shard }} ${{ strategy.job-total }} \
               --binary suite/core rust/gcs-core
+
+  solver:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: The solver without solids
+        run: |
+          cargo test --manifest-path rust/Cargo.toml -p gcs-core --no-default-features \
+              --test unevaluated
+      - name: It links no B-rep kernel
+        run: scripts/solver-size.sh
 
   web:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork

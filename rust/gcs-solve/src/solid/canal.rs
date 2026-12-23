@@ -96,6 +96,9 @@ fn outcome(sk: &Sketch, swept: usize) -> Option<Result<Rc<Canal>, Why>> {
     if !matches!(sk.solids.get(swept)?.def, SolidDef::Swept { .. }) {
         return None;
     }
+    if !super::EVALUATES {
+        return Some(Err(Why::Failed(super::UNEVALUATED.into())));
+    }
     sk.caches.canal.get_or(swept, super::MemoKey::of(sk, swept), || read(sk, swept).map(|c| {
         let c = c?;
         gate(sk, swept, &c)?;

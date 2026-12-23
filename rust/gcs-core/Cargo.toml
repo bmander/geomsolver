@@ -9,7 +9,7 @@ autotests = false
 
 [dependencies]
 # The solver, which knows no Solvent (#409, step 7).  Its modules are re-exported by name.
-gcs-solve = { path = "../gcs-solve" }
+gcs-solve = { path = "../gcs-solve", default-features = false }
 
 # Nor does the engine have any outside the workspace.  Its *tests* have one reference
 # implementation: there is no LAPACK/BLAS here — the sparse LDLᵀ, the Cholesky factors and the
@@ -37,7 +37,16 @@ test = false
 name = "core"
 path = "tests/main.rs"
 
+# The solver without its evaluator of solids, run with `--no-default-features`; empty otherwise.
+[[test]]
+name = "unevaluated"
+path = "tests/unevaluated/main.rs"
+
 [features]
+default = ["solids"]
+# The evaluator of solids, the solver's feature of the same name.  Without it Solvent is parsed,
+# elaborated, solved and diagnosed, and a solid is refused by name where one is evaluated.
+solids = ["gcs-solve/solids"]
 # The slow tier: tests of ten seconds or more, run by `make test-slow`.
 slow = []
 # The CalculiX oracle of #510's verification corpus, run by `make test-ccx` with `ccx` and `gmsh`

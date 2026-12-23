@@ -474,9 +474,26 @@ fn in_facet(f: &Facet, x: [f64; 3]) -> Hit {
     Hit::In
 }
 
+/// **Whether this build evaluates solids** (the `solids` feature, on by default): builds them
+/// exactly and by their fields, reads their faces, measures and judges them.  A build without it is
+/// the constraint solver alone — a solid is still drawn, its definition checked as it is written,
+/// a prism's integrals taken and a frame analysed, for none of those reads a boundary — and each way
+/// into the evaluator refuses with `UNEVALUATED`.  A constant, so what lies past a refusal is
+/// checked by every build and linked by none that leaves it out (`tests/unevaluated.rs`,
+/// `scripts/solver-size.sh`).
+pub const EVALUATES: bool = cfg!(feature = "solids");
+
+/// What a build that evaluates no solids says where one is asked for.
+pub const UNEVALUATED: &str =
+    "this build of the solver evaluates no solids (its `solids` feature is off)";
+
 /// Validate solved geometry, not the hint that existed before the constraint solve.
 /// Exporters and diagnostics share this check, including every operand of a body.
+#[inline]
 pub fn validate(sk: &Sketch, si: usize) -> Result<(), String> {
+    if !EVALUATES {
+        return Err(UNEVALUATED.into());
+    }
     let _holding = sk.caches.held.open();
     validate_at(sk, si, REPORT_UNIT).map(|_| ())
 }
@@ -500,7 +517,7 @@ pub fn refusal(sk: &Sketch, si: usize) -> Result<(), String> {
 /// validated by the sketch awaiting it — validating a sweep finds its roll, a march along its
 /// motion that is the host's work.
 pub(crate) fn has_sweep(sk: &Sketch, si: usize) -> bool {
-    if sk.awaits_supply(si) {
+    if !EVALUATES || sk.awaits_supply(si) {
         return false;
     }
     let _holding = sk.caches.held.open();
@@ -696,7 +713,12 @@ fn validate_at(sk: &Sketch, si: usize, unit: f64) -> Result<std::collections::BT
     Ok(seen)
 }
 
+/// The faces the drawing's loads bear on that their bodies have not, each with why: none where this
+/// build evaluates no solids, which says so once instead (`diagnose`, `program::refused`).
 pub fn bearing_errors(sk: &Sketch) -> Vec<(&crate::model::SolidBearing, String)> {
+    if !EVALUATES {
+        return Vec::new();
+    }
     sk.solid_bearings.iter().filter_map(|b| {
         let exists = sk.evaluated_solid(b.solid as usize, ApproximationPolicy::Report)
             .is_ok_and(|s| s.surviving_faces().contains(&b.path));

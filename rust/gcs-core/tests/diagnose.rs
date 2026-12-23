@@ -849,6 +849,7 @@ fn reading_only_what_moves_moves_what_the_whole_diagnosis_moves() {
 /// does not — a page, whose pool's workers validate each object they build — and nothing else the
 /// diagnosis says changes.
 #[test]
+#[cfg_attr(not(feature = "solids"), ignore = "it evaluates solids")]
 fn a_refused_solid_is_said_among_the_warnings_unless_the_host_says_it() {
     let src = "\
 use std

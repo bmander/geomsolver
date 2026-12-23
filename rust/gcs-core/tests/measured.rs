@@ -198,6 +198,7 @@ fn the_librarys_weighed_cantilever_holds_what_it_drives() {
 /// leg, `2 V / (t a)` — each leaving no freedom, every row held and every claim beside it kept,
 /// the scenarios' and the drawing's alike.
 #[test]
+#[cfg_attr(not(feature = "solids"), ignore = "it evaluates solids")]
 fn the_librarys_measures_hold_their_closed_forms() {
     let pi = std::f64::consts::PI;
     let cases: [(&str, &str, f64, f64); 3] = [
@@ -321,6 +322,7 @@ shaft := solid(std.solids.Revolution(section, about: std.z)) of steel
 /// by Pappus, within 1e-4 — the mesh's quadratic approximation of its curved faces — leaving no
 /// freedom; and its mass claimed beside it is kept and refuted on its sides.
 #[test]
+#[cfg_attr(not(feature = "solids"), ignore = "it evaluates solids")]
 fn a_volume_sizes_a_turned_shafts_radius() {
     use std::f64::consts::PI;
     // the round's corner: the square of its radius beside the neck less the quarter disc, turned
