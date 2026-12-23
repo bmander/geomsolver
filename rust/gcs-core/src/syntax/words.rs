@@ -407,13 +407,17 @@ pub(super) fn opens_link(w: &str, next: Option<&str>) -> bool {
     (EntKind::parse(n).is_some() || prefix_word(n)) && prefix_word(w)
 }
 
+/// A word: a letter or `_`, then letters, digits and `_`, whatever the grammar keeps it for.
+pub fn is_word(s: &str) -> bool {
+    let mut cs = s.chars();
+    matches!(cs.next(), Some(c) if ident_start(c)) && cs.all(ident_char)
+}
+
 /// A valid identifier that is not reserved by the grammar — no element keyword, trailing clause
 /// or joint, and none of the words a statement is shaped by.  Used by source edits that
 /// introduce names.  `at` stays reserved so the retired seed spelling gets its diagnostic.
 pub fn is_name(s: &str) -> bool {
-    let mut cs = s.chars();
-    matches!(cs.next(), Some(c) if ident_start(c))
-        && cs.all(ident_char)
+    is_word(s)
         && EntKind::parse(s).is_none()
         && !trails_decl(s)
         && !ENERGY_WORDS.contains(&s)

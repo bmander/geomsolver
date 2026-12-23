@@ -923,8 +923,12 @@ before ports 0.9 s to 0.4 s.
   argument (`check_aliases`; `unseen` names the component that cannot see it and the formal it
   was for, #253), and not where the callee reads the formal: a relation reading it is not
   stated, and a declaration's reference to it is `Expansion::quiet`, which the elaborator's E101
-  there yields to. `module_params` exports values to importing root bodies, and they
-  are constants of the importing file's definitions ([0.160]). `tests/seeds.rs` and `tests/closed_scopes.rs` are the gates.
+  there yields to.  **A group's or a set's argument that is none is said there alone** (#317): the
+  body reads every number of it (`dims.r`), so its call is not made — `expand_faces` walks the
+  document again with the formals found void (`Checks::void`), the instance's body not walked,
+  its numbers `Vals::fail`ed and its name among what a refusal leaves unmade, so what reads it is
+  quiet too.  A document with no such argument is walked once.
+  `module_params` exports values to importing root bodies, and they are constants of the importing file's definitions ([0.160]). `tests/seeds.rs` and `tests/closed_scopes.rs` are the gates.
 - **Elaboration is linear in the instances** (#403).  The root's numbers in force hold every
   instance's by name (`P0.w`), and every statement emitted carries the table of its body, so
   `Scope::vals` is shared (`Rc`) and never copied per statement; what a closed body may not
