@@ -1584,7 +1584,8 @@ magnitude, its side such a choice. `spiral_bevel/hypoid.sv` seeds nothing.
 **Standard datums.** `use std` gives the axes `std.x` (right), `std.y` (away from the front's
 viewer), `std.z` (up) and `std.back` (−x), four planes at the world origin — `std.front` (u along
 x, v along z: where a 2D drawing goes), `std.top` (x, y), `std.side` (y, z, seen from +x) and
-`std.up` (u up, v left) — and `std.origin`, a point in `std.front` fixed at its origin. Passing a
+`std.up` (u up, v left) — and `std.origin`, a point in `std.front` fixed at its origin. Drawing in
+another view, relate to that view's own: `std.top.origin`, `std.side.origin`. Passing a
 plane as an argument does not imply `in`.
 
 **Points in space.** A point no `in` reaches has three coordinates, seeded `hint((x, y, z))` and
