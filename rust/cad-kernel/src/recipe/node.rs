@@ -233,7 +233,8 @@ pub struct Lowered { pub pieces: Vec<Run>,pub corners: Vec<Corner>,pub rolled: V
 #[derive(Clone,Debug)]
 pub struct Run { pub node: Node,pub within: Vec<(V,V)>,pub kept: Vec<(Surface,bool)> }
 
-/// A corner's ball: of `radius` about `centre`, its patch at `vertex` between three faces.
+/// A corner's ball: of `radius` about `centre`, its patch at `vertex` between three faces — none
+/// given where one is a sheet no closed form is of: read off the stratum there (`fillet::corner_at`).
 #[derive(Clone,Debug)]
 pub struct Corner { pub vertex: V,pub centre: V,pub radius: f64,pub faces: Vec<Surface> }
 
@@ -244,10 +245,20 @@ pub struct Corner { pub vertex: V,pub centre: V,pub radius: f64,pub faces: Vec<S
 /// rolled with the stretch between the planes of `wedge` cut away (each a point and its normal
 /// into the stretch), a piece beyond taking it; or (`beside`) where the ball stands still,
 /// the part of its piece past that end of its run, a run going on from there holding it
-/// (`fillet::roll_beside`, #962).
+/// (`fillet::roll_beside`, #962); or (`whole`) the run's stretch of the whole smooth crease its
+/// ball rolls along (#1154 item 2).
 #[derive(Clone,Debug)]
 pub struct Rolled { pub at: V,pub radius: f64,pub flat: Option<([f64;2],V)>,pub cuts: Vec<(V,V,f64)>,
-    pub kept: Vec<(Surface,bool)>,pub wedge: Vec<(V,V)>,pub beside: bool }
+    pub kept: Vec<(Surface,bool)>,pub wedge: Vec<(V,V)>,pub beside: bool,pub whole: Option<Whole> }
+
+/// **A run's stretch of the whole smooth crease its ball rolls along** (#1154 item 2): round its
+/// loop, or on to where a face cuts it off (`fillet::rolls_on`), the ball rolled along all of it
+/// in one piece, and of that piece what lies `within` the box its run's edges stand in, grown by
+/// the piece's reach and the ball (no other stretch of a loop coming back past its planes), cut
+/// at `cuts` (a point, the section's normal toward the run, its reach) where the run ends but the
+/// crease goes on; the node's own `cuts` after (a corner's cell at an end taking the rest).
+#[derive(Clone,Debug)]
+pub struct Whole { pub within: [V;2],pub cuts: Vec<(V,V,f64)> }
 
 /// The identity, row-major 3x4: a `placed` node's matrix leaving its source where it stands.
 pub(crate) const UNMOVED: [f64;12] = [1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,1.,0.];

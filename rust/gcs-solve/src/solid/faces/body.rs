@@ -81,8 +81,11 @@ pub struct BodyFaces {
     /// lowering table builds ends on a face of the body, its end on that face's surface.
     caps: Vec<bool>,
     /// Each edge's material angle at its middle, where it bounds two faces: under a half turn
-    /// where the material is the faces' sides' common part (convex).
-    convex: Vec<Option<bool>>,
+    /// where the material is the faces' sides' common part (convex).  Read the first time an edge
+    /// is asked of: each costs a ray through the solid.
+    convex: Vec<std::sync::OnceLock<Option<bool>>>,
+    /// The boundary's size (`Brep::size`), read once.
+    size: f64,
     /// Each face's edges, once each.
     edges: Vec<Vec<u32>>,
     /// The faces each edge bounds.
@@ -117,15 +120,15 @@ pub struct BodyFaces {
 impl BodyFaces {
     /// Solid `body`'s faces, as made by the terms that do not read them.
     pub fn read(sk: &Sketch, body: usize) -> Result<BodyFaces, String> {
-        Self::stratum_of(sk, body, |from, offer| Self::built(from, body, false, offer))
+        Self::stratum_of(sk, body, |from| Self::built(from, body, false))
     }
 
     /// Key and build the stratum from the same drawing with the readers removed.
     pub(super) fn stratum_of<T>(sk: &Sketch, body: usize,
-        read: impl FnOnce(&Sketch, bool) -> Result<T, String>) -> Result<T, String> {
+        read: impl FnOnce(&Sketch) -> Result<T, String>) -> Result<T, String> {
         let readers = readers_of(sk, body);
-        if readers.is_empty() { return read(sk, false) }
-        read(&without(sk, &readers)?, true)
+        if readers.is_empty() { return read(sk) }
+        read(&without(sk, &readers)?)
     }
 
     /// Solid `body`'s faces as the drawing finishes it, the terms that read them made too (its
@@ -136,15 +139,16 @@ impl BodyFaces {
         if readers_of(sk, body).is_empty() {
             return cached(sk, body);
         }
-        let key = crate::solid::MemoKey::of(sk, body);
-        let build = || BodyFaces::built(sk, body, true, false).map(std::sync::Arc::new);
+        let key = crate::solid::MemoKey::boundary(sk, body);
+        let build = || BodyFaces::built(sk, body, true).map(std::sync::Arc::new);
         sk.caches.whole.get_or(body, key, build)
     }
 
     /// Solid `body`'s faces in `from`, every term of it made: its B-rep `from`'s remembered one
-    /// where `remembered`, else built for this reading alone (a stratum's) — its written terms
-    /// offered to the body's own build where `offer` (a stratum its rounds read, #996).
-    pub(super) fn built(from: &Sketch, body: usize, remembered: bool, offer: bool) -> Result<BodyFaces, String> {
+    /// where `remembered`, else built for this reading (a stratum's) — its written terms offered to
+    /// the body's own build (#996), whether or not a round reads them yet: the reading that names a
+    /// body's faces comes before the rounds over them, and is the stratum those are then built on.
+    pub(super) fn built(from: &Sketch, body: usize, remembered: bool) -> Result<BodyFaces, String> {
         let name = from.solids.get(body).ok_or("no such solid")?.name.clone();
         // each face named by its document path (`pocket.near`), as `solid::exact` names them —
         // a swept body's by its blank's primitives and the cutter's faces its cuts left (#212)
@@ -154,7 +158,7 @@ impl BodyFaces {
         } else if remembered {
             from.exact_preimage(body).map(|e| ((*e).clone(), None))
         } else {
-            crate::solid::exact::build_stratum(from, body, offer)
+            crate::solid::exact::build_stratum(from, body, true)
         }.map_err(|e| format!("`{name}`'s faces: {e}"))?;
         let primitives = crate::solid::document::operand_primitives(from, body);
         let paths = ex.named.iter().map(|(of, face)| {
@@ -186,7 +190,8 @@ impl BodyFaces {
     /// An exact boundary's faces, each named by its path beside it (none: a boundary read whole,
     /// `field::BuiltField`).
     pub fn of(ex: crate::solid::Exact, paths: Vec<FacePath>) -> BodyFaces {
-        let tol = 1e-9 * ex.brep.size().max(1.0);
+        let size = ex.brep.size();
+        let tol = 1e-9 * size.max(1.0);
         let (mm, origin) = (ex.mm, ex.origin);
         let loc = Located::owned(ex.brep, tol);
         let edges: Vec<Vec<u32>> = loc.b.faces().iter().map(|f| {
@@ -215,11 +220,11 @@ impl BodyFaces {
         }
         let shells = joined.labels();
         let caps = vec![false; loc.b.faces().len()];
-        let mut faces = BodyFaces { loc, mm, origin, paths, caps, convex: Vec::new(), edges, bounding,
+        let mut faces = BodyFaces { loc, mm, origin, paths, caps, convex: Vec::new(), size, edges, bounding,
             reach, shells, seams: Vec::new(), chains: Vec::new(), surfaces: Default::default(),
             named: Default::default(), stratum: None, id: next_id() };
         faces.seamed();
-        faces.convex = (0..faces.loc.b.edges().len()).map(|e| faces.edge_convex(e as u32)).collect();
+        faces.convex = vec![std::sync::OnceLock::new(); faces.loc.b.edges().len()];
         faces
     }
 
@@ -573,8 +578,21 @@ impl BodyFaces {
             }
         }
         let f = &self.loc.b.faces()[fi];
-        let foot = f.surface.point(f.surface.inverse(q));
-        let read = (foot, self.loc.face_place(fi, foot));
+        let uv = f.surface.inverse(q);
+        let foot = f.surface.point(uv);
+        let mut place = self.loc.face_place(fi, foot);
+        // a foot on the patch's rim that is no foot — its surface's parameters ending there, the
+        // point off the normal (a spline wall's foot held at its end, the point past the seam it
+        // ends at): past the patch, as a foot run on past the rim would be
+        if place == Place::On {
+            let (_, su, sv) = f.surface.d1(uv);
+            let off = sub(q, foot);
+            let along = |t: V| { let n = norm(t); if n > 0.0 { dot(off, t).abs() / n } else { 0.0 } };
+            if along(su).max(along(sv)) > 10.0 * self.loc.tol.length() {
+                place = Place::Out;
+            }
+        }
+        let read = (foot, place);
         FEET.with_borrow_mut(|feet| feet[slot] = Some((self.id, fi, at, read)));
         read
     }
@@ -602,8 +620,8 @@ impl BodyFaces {
 
     /// **Of `faces`, the one whose patch is nearest `p`, and that distance** (model units): what
     /// reading every face's `patch_distance` in order chooses — the least, the first of `faces`
-    /// among equals — read only where a face's box comes within the best so far
-    /// (`Located::face_gap`, less the boundary's tolerance: no point of the face or its edges is
+    /// among equals — read only where a face's boxes come within the best so far
+    /// (`Located::patch_gap`, less the boundary's tolerance: no point of the face or its edges is
     /// nearer).  A smooth chain's or a named group's nearest face is asked at every step of every
     /// query of a field that reads the body's faces (#996).  `None` where `faces` is empty.
     pub fn nearest_patch(&self, faces: &[usize], p: V) -> Option<(f64, usize)> {
@@ -613,7 +631,7 @@ impl BodyFaces {
     /// `nearest_patch`, with the nearest face's foot and its place (`patch_reading`).
     fn nearest_patch_read(&self, faces: &[usize], p: V) -> Option<(f64, usize, (V, Place))> {
         let q = self.q(p);
-        let gap = |k: usize| (self.loc.face_gap(faces[k], q) - self.loc.tol.length()) / self.mm;
+        let gap = |k: usize| (self.loc.patch_gap(faces[k], q) - self.loc.tol.length()) / self.mm;
         let boxed = q.iter().all(|x| x.is_finite());
         let read = |k: usize| {
             let (d, foot, place) = self.patch_reading(faces[k], p);
@@ -628,9 +646,9 @@ impl BodyFaces {
         self.nearest_patch(faces, p).map(|(d, _)| d).filter(|d| !d.is_nan()).unwrap_or(f64::INFINITY)
     }
 
-    /// How far `p` is from face `fi`'s box in space (`Located::face_box`, which holds its patch;
-    /// model units): no farther than the patch, and nothing where `p` is within the box.
-    pub fn patch_gap(&self, fi: usize, p: V) -> f64 { self.loc.face_gap(fi, self.q(p)) / self.mm }
+    /// How far `p` is from face `fi` at least, read tile by tile (`Located::patch_gap`, whose boxes
+    /// hold its patch; model units): no farther than the patch, and nothing within one of them.
+    pub fn patch_gap(&self, fi: usize, p: V) -> f64 { self.loc.patch_gap(fi, self.q(p)) / self.mm }
 
     /// Where `p`'s foot on face `fi`'s surface lies off the face: the edge of the face nearest it
     /// (`None` where it lies on the face).
@@ -701,7 +719,7 @@ impl BodyFaces {
         if across < TANGENT {
             return None;
         }
-        let step = 1e-5 * self.loc.b.size().max(1.0);
+        let step = 1e-5 * self.size.max(1.0);
         let y = add(x, scale(sub(nb, na), step / across));
         match self.loc.solid_place(y) {
             Place::In => Some(false),
@@ -711,13 +729,15 @@ impl BodyFaces {
     }
 
     /// Whether edge `e` is convex, where it is a corner.
-    pub fn convex(&self, e: u32) -> Option<bool> { self.convex.get(e as usize).copied().flatten() }
+    pub fn convex(&self, e: u32) -> Option<bool> {
+        *self.convex.get(e as usize)?.get_or_init(|| self.edge_convex(e))
+    }
 
     /// The material's angle at the point of edges `es` nearest `p` (radians), or `None` where
     /// there is no edge or it is no corner.
     pub fn angle(&self, es: &[u32], p: V) -> Option<f64> {
         let (e, x, _) = self.nearest_edge(es, p)?;
-        let convex = self.convex[e as usize]?;
+        let convex = self.convex(e)?;
         let [fa, fb] = *self.faces_of(e) else { return None };
         let turn = dot(self.outward(fa, x), self.outward(fb, x)).clamp(-1.0, 1.0).dacos();
         Some(if convex { PI - turn } else { PI + turn })
@@ -730,7 +750,8 @@ impl BodyFaces {
         if let Some((d, g)) = self.past_apex(fi, q) {
             return (d / self.mm, g);
         }
-        let (s, g) = (f.surface.implicit(q) / self.mm, f.surface.gradient(q));
+        let (s, g) = f.surface.side(q);
+        let s = s / self.mm;
         if f.reversed { (-s, scale(g, -1.0)) } else { (s, g) }
     }
 

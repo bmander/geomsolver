@@ -83,14 +83,13 @@ fn every_region_of_a_body_rounded_all_over_is_lowered_once_a_run() {
     // the report all read the one lowering (they made the pockets' four times, #994)
     let again: Vec<_> = lowered.iter().filter(|(_, &n)| n > 1).collect();
     assert!(again.is_empty(), "lowered again: {again:?}");
-    // and each body is built once for each state of the drawing it is in: `whole` once (its
-    // stratum and the body are one build where nothing else reads them), and `all` once in the
-    // first pass (the plate with its pockets sharp), once with the pockets' rounds (the stratum
-    // its own rounds read, the same in the next pass and where the drawing solves) and once with
-    // its rounds — never again for an asker that reads the same (#994)
+    // and each body is built once for each state of the drawing it is in: as the stratum its own
+    // rounds read — `whole` with its pockets sharp, `all` as `whole`'s rounds leave it, the faces of
+    // `all` named only once those are made (`stands_on`) — and once with them, never again for an
+    // asker that reads the same (#994)
     let built = tally.of(Made::Built, |s| s == "whole" || s == "all");
-    assert_eq!(built.get("whole"), Some(&1), "{built:?}");
-    assert_eq!(built.get("all"), Some(&3), "{built:?}");
+    assert_eq!(built.get("whole"), Some(&2), "{built:?}");
+    assert_eq!(built.get("all"), Some(&2), "{built:?}");
 }
 
 /// Two plates, `one` and `two`, each with a pocket, each rounded all over.
@@ -135,4 +134,227 @@ fn an_edit_lowers_again_only_the_regions_that_read_what_it_moved() {
     assert!(lowered.keys().all(|s| s.starts_with("r2")), "the first plate's again: {lowered:?}");
     let built = tally.of(Made::Built, |_| true);
     assert!(!built.contains_key("one") && built.contains_key("two"), "{built:?}");
+}
+
+/// What was built, kept by kind and identity, as a folder beside the document keeps it, and the
+/// kinds saved, one a save.
+#[derive(Debug, Default)]
+struct Shelf(RefCell<BTreeMap<(String, u64), Vec<u8>>>, RefCell<Vec<String>>);
+
+impl gcs_core::solid::Store for Shelf {
+    fn exact_parts(&self) -> bool {
+        true
+    }
+    fn load(&self, kind: &str, id: u64) -> Option<Vec<u8>> {
+        self.0.borrow().get(&(kind.to_string(), id)).cloned()
+    }
+    fn save(&self, kind: &str, id: u64, bytes: Vec<u8>) {
+        self.1.borrow_mut().push(kind.to_string());
+        self.0.borrow_mut().insert((kind.to_string(), id), bytes);
+    }
+}
+
+/// **Another run reads back every body the first built** (`Incremental::body`): the same solid, to
+/// the bit, no region of it lowered again; and an edit to one plate of two builds that plate and
+/// reads the other.
+#[test]
+fn another_run_reads_back_the_bodies_an_edit_leaves_alone() {
+    let shelf = Rc::new(Shelf::default());
+    let run = |src: &str| {
+        let (p, errors) = gcs_core::syntax::parse(src);
+        assert!(errors.is_empty(), "{errors:?}");
+        let mut p = p;
+        let linked = gcs_core::modules::link(&mut p, &mut |n: &str| gcs_core::library::resolve(n));
+        assert!(linked.is_empty(), "{linked:?}");
+        let mut kept = gcs_core::solid::Incremental::default();
+        kept.store = Some(shelf.clone());
+        let tally = Rc::new(Tally::default());
+        let volumes = progress::listen(tally.clone(), || {
+            let mut e = gcs_core::program::elaborate_with(&p, Some(Rc::new(kept)));
+            assert!(e.ok(), "{:?}", e.diags);
+            assert!(solve(&mut e.sketch, SolveOpts::default()).settled());
+            ["one", "two"].map(|name| {
+                let s = e.sketch.exact_solid(e.sketch.solid_called(name).unwrap()).unwrap();
+                gcs_core::brep::props::volume(&s.brep)
+            })
+        });
+        (Rc::try_unwrap(tally).ok().unwrap(), volumes)
+    };
+    let src = two_plates();
+    let (first, made) = run(&src);
+    let of = |t: &Tally, what: Made, name: &str| t.of(what, |s| s == name).values().sum::<usize>();
+    for name in ["one", "two"] {
+        assert!(of(&first, Made::Built, name) > 0);
+    }
+    let (second, back) = run(&src);
+    assert_eq!(back.map(f64::to_bits), made.map(f64::to_bits));
+    assert!(second.of(Made::Lowered, |_| true).is_empty(), "{:?}", second.0);
+    for name in ["one", "two"] {
+        assert!(of(&second, Made::BodyReused, name) > 0, "{name}: {:?}", second.0);
+    }
+    // the second plate cut deeper: its slab's top a millimetre lower
+    let edited = src.replacen("slab2 := solid(std.solids.Prism(face(a2, b2, c2, d2, -> close), \
+                               from: 0mm, to: 10mm))",
+                              "slab2 := solid(std.solids.Prism(face(a2, b2, c2, d2, -> close), \
+                               from: 0mm, to: 9mm))", 1);
+    assert_ne!(edited, src);
+    let (third, after) = run(&edited);
+    assert_eq!(after[0].to_bits(), made[0].to_bits());
+    assert!(after[1] < made[1]);
+    let lowered = third.of(Made::Lowered, |_| true);
+    assert!(!lowered.is_empty() && lowered.keys().all(|s| s.starts_with("r2")), "{lowered:?}");
+}
+
+/// **Another run steps no family the first stepped** (`Incremental::kept`): the march along a face
+/// family's parameter and the walls read of it are kept beside the bodies, by the digest of all the
+/// stepping reads, and read back they are the same: the rounds rolled on them are the first run's to
+/// the bit, though every body made of them is thrown away.  The stem moved, and it is stepped again.
+#[test]
+fn another_run_reads_back_the_march_of_a_family() {
+    let shelf = Rc::new(Shelf::default());
+    let run = |src: &str| {
+        let (mut p, errors) = gcs_core::syntax::parse(src);
+        assert!(errors.is_empty(), "{errors:?}");
+        let linked = gcs_core::modules::link(&mut p, &mut |n: &str| gcs_core::library::resolve(n));
+        assert!(linked.is_empty(), "{linked:?}");
+        let mut kept = gcs_core::solid::Incremental::default();
+        kept.store = Some(shelf.clone());
+        let mut e = gcs_core::program::elaborate_with(&p, Some(Rc::new(kept)));
+        assert!(e.ok(), "{:?}", e.diags);
+        assert!(solve(&mut e.sketch, SolveOpts::default()).settled());
+        let s = e.sketch.exact_solid(e.sketch.solid_called("part").unwrap()).unwrap();
+        gcs_core::brep::props::volume(&s.brep)
+    };
+    // how many marches and walls are saved by a run
+    let saved = |src: &str| {
+        shelf.1.borrow_mut().clear();
+        let volume = run(src);
+        let of = |kind: &str| shelf.1.borrow().iter().filter(|k| *k == kind).count();
+        (volume, of("march"), of("walls"))
+    };
+    let (first, march, walls) = saved(crate::family_rounds::BOAT);
+    assert!(march > 0 && walls > 0, "{:?}", shelf.1.borrow());
+    shelf.0.borrow_mut().retain(|(kind, _), _| kind == "march" || kind == "walls");
+    let (again, march, walls) = saved(crate::family_rounds::BOAT);
+    assert_eq!((again.to_bits(), march, walls), (first.to_bits(), 0, 0), "read back, none made");
+    let longer = crate::family_rounds::BOAT.replacen("b: 30mm", "b: 31mm", 1);
+    assert_ne!(longer, crate::family_rounds::BOAT);
+    let (more, march, walls) = saved(&longer);
+    assert!(more > first && march > 0 && walls > 0, "stepped again: {more}, {march}, {walls}");
+}
+
+/// **What a pass of the elaboration built, the next finds, whatever takes its index**
+/// (`Memo::carried`): a pass that draws more solids before one moves its index on, and another
+/// solid takes the index it was built under; that one built, the first is still found, once.
+#[test]
+fn a_body_an_earlier_pass_built_is_found_after_another_takes_its_index() {
+    let slab = |name: &str, x: i32| format!(
+        "in std.top {{\n  a{name} := point\n  b{name} := point\n  c{name} := point\n  fix(({x}, 0)) a{name}\n  \
+         fix(({}, 0)) b{name}\n  fix(({x}, 9)) c{name}\n}}\ns{name} := solid(std.solids.Prism(\
+         face(a{name}, b{name}, c{name}, -> close), from: 0mm, to: 10mm))\n{name} := solid(s{name})\n", x + 14);
+    let doc = |of: &[(&str, i32)]| {
+        let text = of.iter().map(|&(n, x)| slab(n, x)).collect::<String>();
+        let (e, d) = read(&format!("unit mm\nuse std\nuse std.solids\n{text}"));
+        assert!(e.ok(), "{d:?}");
+        e.sketch
+    };
+    let tally = Rc::new(Tally::default());
+    progress::listen(tally.clone(), || {
+        let mut before = doc(&[("first", 0)]);
+        let mut after = doc(&[("other", 30), ("first", 0)]);
+        let at = |sk: &Sketch, name: &str| sk.solid_called(name).unwrap();
+        assert_eq!(at(&before, "first"), at(&after, "other"), "the one takes the other's index");
+        let built = before.exact_solid(at(&before, "first")).unwrap();
+        after.caches = std::mem::take(&mut before.caches).carried();
+        after.exact_solid(at(&after, "other")).unwrap();
+        assert!(Rc::ptr_eq(&built, &after.exact_solid(at(&after, "first")).unwrap()));
+        // and once the elaboration ends, for whoever builds on it
+        after.caches = std::mem::take(&mut after.caches).settled(&after.solids);
+        assert!(Rc::ptr_eq(&built, &after.exact_solid(at(&after, "first")).unwrap()));
+    });
+    let built = tally.of(Made::Built, |_| true);
+    assert_eq!(built, BTreeMap::from([("first".to_string(), 1), ("other".to_string(), 1)]));
+}
+
+/// **A family is stepped once though its station states which way a triangle turns**
+/// (`Stepping::stands`): that is said to the drawing only as an elaboration's last pass ends, after
+/// the passes that name its walls built the bodies it is of, and every station solved without it
+/// keeps it: `kept`, which no round is of, is built once.
+#[test]
+fn a_family_is_not_stepped_again_for_a_turn_its_stations_keep() {
+    let boat = crate::family_rounds::BOAT
+        .replacen("  transom := line(b.k0, a.k0)\n  f := face(a, b, transom)\n",
+                  "  tip := point\n  tip distance(9mm) a.k0\n  tip distance(9mm) b.k0\n  \
+                   ccw(a.k0, b.k0, tip)\n  down := line(b.k0, tip)\n  up := line(tip, a.k0)\n  \
+                   f := face(a, b, down, up)\n", 1)
+        .replacen("part := solid(hull)", "kept := solid(hull)\npart := solid(kept)", 1)
+        .replace("part.hull", "part.kept.hull")
+        .replacen("use std\n", "use std\nuse std.solids\n", 1);
+    let tally = Rc::new(Tally::default());
+    progress::listen(tally.clone(), || {
+        let (e, d) = read(&boat);
+        assert!(e.ok(), "{d:?}");
+        assert!(!e.sketch.orientations.is_empty(), "the station's turn is stated");
+        assert!(e.sketch.exact_solid(e.sketch.solid_called("part").unwrap()).is_ok());
+    });
+    assert_eq!(tally.of(Made::Built, |s| s == "kept"), BTreeMap::from([("kept".to_string(), 1)]));
+}
+
+/// **A body is built sharp and round once each, whatever it stands on**: the passes name their faces
+/// from the bottom up, so `mid`, standing on `low`, is read by the pass that has made `low`'s rounds,
+/// and `top` by the one that has made `mid`'s, none built first without the rounds beneath it. A
+/// rounded one is built sharp, for its rounds to read, and round; no more.
+#[test]
+fn a_body_is_built_sharp_and_round_once_each_whatever_it_stands_on() {
+    let text = rounds::pocketed(1, "p := round(r: 0.5mm) whole.pk0\nlow := solid(whole)\nrl := round(r: 0.5mm) low\n\
+        mid := solid(low)\nrm := round(r: 0.1mm) mid.low.rl\ntop := solid(mid)\n");
+    let tally = Rc::new(Tally::default());
+    progress::listen(tally.clone(), || {
+        let (e, d) = read(&text);
+        assert!(e.ok(), "{d:?}");
+        volume(&e.sketch, "top");
+    });
+    let built = tally.of(Made::Built, |s| ["whole", "low", "mid", "top"].contains(&s));
+    let want = [("whole", 2), ("low", 2), ("mid", 2), ("top", 1)].map(|(s, n)| (s.to_string(), n));
+    assert_eq!(built, BTreeMap::from(want));
+}
+
+/// **A round is lowered once though a later pass draws others before it** (`MemoKey::lowered`): the
+/// pass that names the faces of `low`, which stands on `whole`'s rounds, draws `rl`'s regions before
+/// `p`'s, written after it, and every region of `p` takes another index; what was lowered over the
+/// same stratum under the old one is found.
+#[test]
+fn a_round_is_lowered_once_though_a_later_pass_draws_others_before_it() {
+    let text = rounds::pocketed(1, "low := solid(whole)\nrl := round(r: 0.5mm) low\n\
+        p := round(r: 0.5mm) whole.pk0\n");
+    let tally = Rc::new(Tally::default());
+    progress::listen(tally.clone(), || {
+        let (e, d) = read(&text);
+        assert!(e.ok(), "{d:?}");
+        let of = |s: &str| e.sketch.solids.iter().position(|b| b.name.starts_with(s)).unwrap();
+        assert!(of("rl") < of("p#"), "`rl`'s regions are drawn before `p`'s");
+        volume(&e.sketch, "low");
+    });
+    let lowered = tally.of(Made::Lowered, |_| true);
+    assert!(["p#", "rl"].iter().all(|r| lowered.keys().any(|s| s.starts_with(r))), "{lowered:?}");
+    assert!(lowered.values().all(|&n| n == 1), "{lowered:?}");
+}
+
+/// **An export reads the body the drawing has built** (`brep::export`): given another in its place,
+/// that is what is exported, where a build from its recipe would be the drawing's own.
+#[test]
+fn an_export_builds_no_body_the_drawing_has() {
+    use gcs_core::brep::{export, props, sweep};
+    let (e, d) = read(&pocketed(1));
+    assert!(e.ok(), "{d:?}");
+    let sk = &e.sketch;
+    let at = |name: &str| sk.solid_called(name).unwrap();
+    let volume = |name: &str| {
+        let say = sweep::Say { stage: &|_| {}, mark: &|_| {} };
+        props::volume(&export::exact(sk, at(name), None, None, &say).unwrap().solid)
+    };
+    let (all, whole) = (volume("all"), volume("whole"));
+    assert!(all < whole - 1.0, "{all} of {whole}");
+    sk.supply_exact_solid(at("all"), (*sk.exact_solid(at("whole")).unwrap()).clone());
+    assert_eq!(volume("all"), whole);
 }

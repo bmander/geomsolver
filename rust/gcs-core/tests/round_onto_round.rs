@@ -280,14 +280,16 @@ fn a_round_onto_a_round_not_built_yet_is_refused_saying_why() {
 /// **The convex twin**: a boss across an edge rounded convex (`taken`), whose face's offset away
 /// from the material never closes — an ordinary ball rolled against a cylinder, its canal fitted,
 /// glued to the ring on the top and the runs down the end.  Built where the boss's axis meets the
-/// round's, each ball's contact on the seams at the stretch's ends; off it refused, as a rolled
-/// run whose contact crosses a seam in another section is.
+/// round's, each ball's contact on the seams at the stretch's ends; off it, where a rolled run's
+/// contact crosses a seam in another section, the root is its whole crease's, the ball rolled on
+/// from the boss's foot round to it again in one piece (#1154 item 2), the field's point by point.
 #[test]
 fn a_round_boss_across_a_convex_round_is_rolled() {
     let b = exported(&solved(&convex(58.0, 6.0, 2.0, "round(r: 2mm)")), "part");
     assert_eq!(kinds(&b).get("bspline"), Some(&2), "{:?}", kinds(&b));
-    let why = refused(&convex(60.0, 6.0, 2.0, "round(r: 2mm)"));
-    assert!(why.contains("runs on smoothly into `frame.top`, but its contact crosses their seam"), "{why}");
+    let e = solved(&convex(60.0, 6.0, 2.0, "round(r: 2mm)"));
+    assert_eq!(kinds(&exported(&e, "part")).get("bspline"), Some(&2));
+    crate::common::rounds::field_is_the_kernels(&e, "part", [51.0, -29.0, 0.0], [69.0, -11.0, 14.0], 0.05, 2000);
 }
 
 /// `rounds/onto_round.sv`, the case in the library: the issue's 2 against a boss of 6; and its
@@ -477,4 +479,119 @@ fn a_drafted_crosss_inside_corners_run_on_into_its_rounds() {
     let (cut, _) = CROSS.rsplit_once("part.wide round").unwrap();
     let fill = (props::volume(&part) - props::volume(&exported(&solved(cut), "part"))) / 4.0;
     assert!((459.4..459.7).contains(&fill), "each corner's fill {fill}");
+}
+
+/// A block 40 × 20 × 10, its `near` face's edges with two sides rounded 1, each a round of its own
+/// name, and the upright edge between those sides rounded 0.6, on between the two rounds.
+const CORNERED: &str = "unit mm\nuse std\nuse std.solids\nuse std.rounds (round)\nin std.top {\n  p0 := point\n  \
+    p1 := point\n  p2 := point\n  p3 := point\n  fix((0, 0)) p0\n  fix((40, 0)) p1\n  fix((40, 20)) p2\n  \
+    fix((0, 20)) p3\n  s := line(p0, p1)\n  e := line(p1, p2)\n  n := line(p2, p3)\n  w := line(p3, p0)\n  \
+    foot := face(s, e, n, w)\n}\n\
+    block := solid(std.solids.Prism(foot, from: 0mm, to: 10mm))\n\
+    aft := block.near round(r: 1mm) block.w\nrims := block.near round(r: 1mm) block.s\n\
+    part := solid(block)\n\
+    part.block.s round(r: 0.6mm) part.block.w\npart.block.aft round(r: 0.6mm) part.block.rims\n";
+
+/// **Two rounds are rounded into one another by their names** (`foot round(r) rims`): an upright edge's
+/// round goes on along the crease between the rounds of a block's top edges to the point where
+/// both turn tangent into the top, the 3DBenchy's well at its transom's corners.  Out of the
+/// block: the two rounds of 1, `(1 − π/4)(40 + 20)` less what both take at their corner,
+/// `∫ (1 − √(1 − h²))² = 5/3 − π/2`, and what the ball of 0.6 takes, which the kernel's own test
+/// holds to the opening (`rolled_on_seams`).
+#[test]
+fn a_round_goes_on_down_between_two_rounds_to_a_point() {
+    use gcs_core::brep::{fillet::roll, geom::tolerance};
+    let e = solved(CORNERED);
+    let part = |name: &str| e.sketch.exact_solid(ent(&e, name).i()).unwrap();
+    let (block, whole) = (part("block"), part("part"));
+    whole.brep.check(1e-6).unwrap();
+    let rounds = (1.0 - PI / 4.0) * 60.0 - (5.0 / 3.0 - PI / 2.0);
+    close(props::volume(&block.brep), 8000.0 - rounds);
+    // (asked for between the two rounds, where both stand `1 − √(1 − 0.7²)` in, 0.3 below the top)
+    let own = 1.0 - (1.0f64 - 0.49).sqrt();
+    let at = std::array::from_fn(|k| [own, own, 9.7][k] - block.origin[k]);
+    let ball = roll(&block.brep, at, 0.6, tolerance(block.brep.size())).unwrap().piece;
+    let left = props::volume(&whole.brep);
+    let want = 8000.0 - rounds - props::volume(&ball);
+    assert!((left - want).abs() < 1e-6, "{left} against {want}");
+}
+
+/// Two walls leaning `a` in x and `b` in y over 20, meeting over a base at the origin: the base's
+/// edges with both rounded 1, each a round of its own name, and those two rounded into one another
+/// 0.6.  Its base steps down 25 along, the reflex corner filled 2, so the smooth chain of the base,
+/// its rounds and the walls bulges no one way (`BodyFaces::bulging`), as a boat's well's does.
+fn leaning(a: f64, b: f64) -> String {
+    let outline = |plane: &str, n: &str, points: &[[f64; 2]], names: &[&str]| {
+        let mut s = format!("in std.{plane} {{\n");
+        for (k, [x, y]) in points.iter().enumerate() {
+            s += &format!("  {n}{k} := point\n  fix(({x}, {y})) {n}{k}\n");
+        }
+        let lines: Vec<String> = names.iter().enumerate()
+            .map(|(k, name)| format!("({name} := line({n}{k}, {n}{}))", (k + 1) % names.len())).collect();
+        s + &format!("  {} -> close\n  {n}_section := face({})\n}}\n", lines.join(" -> "), names.join(", "))
+    };
+    let along = outline("front", "p", &[[0.0, 0.0], [25.0, 0.0], [25.0, -10.0], [40.0, -10.0], [40.0, 20.0], [a, 20.0]],
+        &["base", "step", "low", "end", "top", "aft"]);
+    let across = outline("side", "q", &[[-b / 2.0, -10.0], [40.0, -10.0], [40.0, 20.0], [b, 20.0]],
+        &["under", "far_side", "over", "side"]);
+    format!("unit mm\nuse std\nuse std.solids (common)\nuse std.rounds (round)\n{along}{across}\
+        long := solid(std.solids.Prism(p_section, from: -40mm, to: 40mm))\nblock := solid(long)\n\
+        across := solid(std.solids.Prism(q_section, from: -50mm, to: 50mm))\nacross common block\n\
+        foot := block.long.base round(r: 1mm) block.long.aft\nrims := block.long.base round(r: 1mm) block.across.side\n\
+        block.long.base round(r: 2mm) block.long.step\n\
+        part := solid(block)\npart.block.foot round(r: 0.6mm) part.block.rims\n")
+}
+
+/// **The field finds the ball's nearest centre where the steps to it swing** (`conditions::nearest`):
+/// between two rounds of 1 a ball of 0.6 has its centre on offsets of radius 0.4, and from a point
+/// farther than that from it each step onto their tangent planes swings past the centre as far as
+/// the last, two points in turn for good; the nearest kept was then farther off, and the round read
+/// where the ball reaches — a fifth of these points, by up to 0.38 mm, and the 3DBenchy's well
+/// refused.  Where the ball just reaches a point the region says no less than 0.6 less the distance
+/// to its nearest centre, found apart from the solver: the centres are common to two convex sets,
+/// each a wedge of two planes 1 in, grown 0.4, and the nearest is Dykstra's projections in turn.
+#[test]
+fn the_field_reads_the_nearest_centre_between_two_rounds() {
+    use gcs_core::space::{dot, sub, unit};
+    type P = [f64; 3];
+    let (big, r) = (1.0, 0.6);
+    // onto the wedge of the planes through the origin of normals `m` and `n`, `big` in, grown `big − r`
+    let onto = |c: P, m: P, n: P| -> P {
+        let (s, t, g) = (dot(m, c) + big, dot(n, c) + big, dot(m, n));
+        let (x, y) = ((s - g * t) / (1.0 - g * g), (t - g * s) / (1.0 - g * g));
+        let (x, y) = if x > 0.0 && y > 0.0 { (x, y) } else if s > t { (s.max(0.0), 0.0) } else { (0.0, t.max(0.0)) };
+        let q = sub(c, add(scale(m, x), scale(n, y)));
+        let d = dist(q, c);
+        if d <= big - r { c } else { add(q, scale(sub(c, q), (big - r) / d)) }
+    };
+    for (a, b) in [(-5.0, -3.0), (5.0, -5.0), (-5.0, 3.0)] {
+        let e = solved(&leaning(a, b));
+        let region = e.sketch.solids.iter().rposition(|s| s.name.ends_with(".taken")).unwrap();
+        let field = gcs_core::solid::MaterialField::read(&e.sketch, region, 1e-10).unwrap();
+        let (base, aft, side) = ([0.0, 0.0, -1.0], unit([-20.0, 0.0, a]), unit([0.0, -20.0, b]));
+        let nearest = |p: P| {
+            let (mut x, mut u, mut v) = (p, [0.0; 3], [0.0; 3]);
+            for _ in 0..4000 {
+                let from = add(x, u);
+                let y = onto(from, base, aft);
+                u = sub(from, y);
+                let from = add(y, v);
+                x = onto(from, base, side);
+                v = sub(from, x);
+            }
+            dist(x, p)
+        };
+        let mut read = 0;
+        for k in 0..512 {
+            let at = |m: usize| 0.15 * (k / 8usize.pow(m as u32) % 8) as f64;
+            let p = scale(add(scale(aft, at(0)), add(scale(side, at(1)), scale(base, at(2)))), -1.0);
+            let far = nearest(p);
+            if (0.42..0.595).contains(&far) {
+                let says = field.side(p);
+                assert!(says > r - far - 1e-6, "leaning {a}, {b} at {p:?}: {says}, the nearest centre {far} off");
+                read += 1;
+            }
+        }
+        assert!(read > 50, "{read} points read");
+    }
 }

@@ -375,6 +375,9 @@ impl Agreement {
 /// disagrees, its centroid.
 fn probe(vertices: &[V],t: &[u32;3],material: &mut MaterialEvaluator,options: &Options) -> Result<Probed,String> {
     probe_with(vertices,t,options,&mut |point,stop,tolerance| {
+        // (which side of nothing a region stands on, its terms read no further than settles it)
+        let side = matches!(stop,Stop::Outside(band) if band == Interval::ZERO);
+        if let Some(bounds) = side.then(|| material.field().side_bounds(point)).flatten() { return Ok(bounds); }
         let bounds = material.query(point.map(|x| Interval::point(x).unwrap()),stop,
             minimum::Options {value_tolerance:tolerance,max_evaluations:options.max_evaluations},None)
             .map_err(|e| format!("{e:?}"))?;

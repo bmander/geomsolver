@@ -9,8 +9,8 @@
 //
 // The plate is drawn on the side plane and stands 40 wide across it. Orbit (right-drag) to see
 // the root. Move the boss off the seam (fix `q` at (0, -1)) and the ball touches the seam in a
-// different section than its edge crosses it, so no one section joins the two pieces: the export
-// is refused, and the refusal says why.
+// different section than its edge crosses it, so no one section joins the two pieces: the ball is
+// rolled the whole way round the boss in one piece instead.
 unit mm
 use std
 use std.solids (union)

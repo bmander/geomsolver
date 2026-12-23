@@ -19,7 +19,8 @@ use crate::tolerant::Tol;
 
 mod overrun;
 mod smooth;
-pub use smooth::rolls_on;
+pub use smooth::{rolls_cut,rolls_on};
+pub(crate) use smooth::{roll_whole,whole_key};
 
 const TAU: f64 = std::f64::consts::TAU;
 /// Faces nearer parallel than this (radians, either way) meet at no edge a ball can round.
@@ -385,13 +386,25 @@ fn analytic(s: &Surface) -> bool {
 /// arc of that ball. So every Boolean the piece goes through lays the contact as the two's
 /// meeting with no search for it, where a march along a tangency so exact finds the two nearly
 /// touching all along and refuses it as ill-conditioned. Given where the face's surface is
-/// analytic, the contact lying on it all along the run carried on past its ends; a sheet's is read
-/// on past its domain there, where its contact leaves it.
-fn canal_given(piece: &Brep,net: &Net,contacts: &[BSpline;2],surfaces: &[Surface;2]) -> Vec<super::topo::Given> {
+/// analytic, the contact lying on it all along the run carried on past its ends, and on a sheet
+/// where the contact lies on it all along as well (`lies_on`): one the run carries on past the
+/// sheet's domain leaves it there, and is read as any meeting is. A well's transom, splines and
+/// lines swept straight, against the round of its side was searched for places the two touch at
+/// steps of a hundredth of a millimetre, minutes on end, or not, by the last digits of its walls.
+fn canal_given(piece: &Brep,net: &Net,contacts: &[BSpline;2],surfaces: &[Surface;2],tol: f64) -> Vec<super::topo::Given> {
     let Some(canal) = piece.faces().iter().map(|f| &f.surface)
         .find(|s| matches!(s,Surface::BSpline(_,n) if **n == *net)) else { return Vec::new() };
-    (0..2).filter(|&k| analytic(&surfaces[k])).map(|k| super::topo::Given {surfaces:[canal.clone(),surfaces[k].clone()],
+    (0..2).filter(|&k| analytic(&surfaces[k]) || lies_on(&contacts[k],&surfaces[k],tol)).map(|k| super::topo::Given {surfaces:[canal.clone(),surfaces[k].clone()],
         curves:vec![Curve::BSpline(Arc::new(contacts[k].clone()))],touches:Vec::new()}).collect()
+}
+
+/// Whether the curve `c` lies on the surface `s` within `tol`, read at its knots and three times
+/// between every two.
+fn lies_on(c: &BSpline,s: &Surface,tol: f64) -> bool {
+    let mut knots = c.knots.clone();
+    knots.dedup();
+    knots.windows(2).flat_map(|w| [0.,0.25,0.5,0.75,1.].map(|f| w[0]+(w[1]-w[0])*f))
+        .all(|t| { let p = c.point(t); distance(s.point(s.inverse(p)),p) <= tol })
 }
 
 /// What part of its tolerance a canal is fitted within (`canal_fitted`), as springrep fits its
@@ -468,7 +481,10 @@ fn canal_piece(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,halves: bool) -> Opt
 /// The ball of radius `r` rolled along the edge of `b` nearest `at`, the faces either side of it
 /// meeting on a closed loop; `tol` the boundary's tolerance, and the bar the canal and the spine
 /// are fitted within. `Err` says why it cannot be rolled exactly.
-pub fn roll(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> { turning(b,at,r,tol) }
+pub fn roll(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
+    // a face with no offset of its own read but an exact net, rolled on as that net (`on_nets`)
+    turning(&crate::fit::on_nets(b),at,r,tol)
+}
 
 /// Faces turning less than this (radians) at a crease across a run's end are one wall to the ball:
 /// the run turns at the crease and goes on (`turning`). Ended there instead, the run would roll on
@@ -786,7 +802,7 @@ fn joined_runs(runs: &[(Rolled,[Vec<usize>;2])],order: &[usize],pivots: &[Pivot]
 /// `wedge` (each a point and a normal, the wedge what stands on every normal's side): the stretch
 /// of the run a piece beyond that seam's normal surface takes, cut away from this one (#422).
 pub(crate) fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Result<Rolled,KernelError> {
-    roll_part(b,at,r,tol,wedge,false,None)
+    roll_part(&crate::fit::on_nets(b),at,r,tol,wedge,false,None)
 }
 
 /// **What a standing ball rounds beside the run it stands over** (#962): where the ball between
@@ -796,7 +812,7 @@ pub(crate) fn roll_across(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)]) -> Res
 /// to this run's edge at `vertex`, which the run's own region holds (its crease runs on to there).
 /// `Err` where the ball does not stand still, or its section there passes the vertex.
 pub(crate) fn roll_beside(b: &Brep,at: V,r: f64,tol: f64) -> Result<Brep,KernelError> {
-    Ok(roll_part(b,at,r,tol,&[],true,None)?.piece)
+    Ok(roll_part(&crate::fit::on_nets(b),at,r,tol,&[],true,None)?.piece)
 }
 
 /// **A ball whose radius varies along the edge** (brep-bench's `fillet/variable-radius-*`): the
@@ -949,7 +965,7 @@ pub fn roll_varying_creased(b: &Brep,at: V,radius: &dyn Fn(V) -> f64,creases: &[
     let piece = open_run(b,&m.chain,&net,net_err,strips,&frame_at,&r_at,&|u| tangent_at(t_of(u)),&trims,reversed,m.concave,
         tol,&[])?;
     found()?;
-    let given = canal_given(&piece,&net,&contacts,&surfaces);
+    let given = canal_given(&piece,&net,&contacts,&surfaces,tol);
     let mut ed = piece.edit();
     ed.give_all(&given);
     let piece = ed.finish();
@@ -1404,7 +1420,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     };
     // (no contact given on a side whose contact runs onto another face: it leaves the side's
     // surface there)
-    let given: Vec<_> = canal_given(&piece,&net,&contacts,&own).into_iter()
+    let given: Vec<_> = canal_given(&piece,&net,&contacts,&own,tol).into_iter()
         .filter(|g| !over.iter().any(|o| g.surfaces[1] == own[o.k]))
         .chain(overrun::given(&piece,&net,&contacts,&over)).collect();
     let mut ed = piece.edit();
@@ -1440,18 +1456,7 @@ fn edge_crossings(own: &Surface,on: &Surface,contact: &dyn Fn(f64) -> V) -> Vec<
 /// (`canal_fitted`'s breaks), as between the edges of a sheet run on. None for any other surface.
 fn knot_crossings(on: &Surface,contact: &dyn Fn(f64) -> V) -> Vec<f64> {
     let Surface::BSpline(_,n) = on else { return Vec::new() };
-    // each way's seams: a knot inside the domain of multiplicity at least its degree less one
-    let seams = |knots: &[f64],d: usize| -> Vec<f64> {
-        if d < 2 { return Vec::new() }
-        let (lo,hi) = (knots[d],knots[knots.len()-1-d]);
-        let mut out: Vec<f64> = Vec::new();
-        for &k in &knots[d+1..knots.len()-1-d] {
-            if k <= lo || k >= hi || out.last() == Some(&k) { continue }
-            if knots.iter().filter(|&&x| x == k).count()+1 >= d { out.push(k); }
-        }
-        out
-    };
-    let lines = [seams(&n.uknots,n.du),seams(&n.vknots,n.dv)];
+    let lines = [0,1].map(|k| n.curvature_seams(k));
     if lines.iter().all(Vec::is_empty) { return Vec::new() }
     // which side of each seam the contact's foot stands at `u`
     let sides = |u: f64| -> Vec<bool> {
@@ -2857,6 +2862,7 @@ impl<'a> Band<'a> {
 /// the face inside the loop. Between two planes the flat is a plane, and about one axis
 /// (`coaxial`) it is the section's triangle turned: both exact, no net fitted.
 pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Result<Brep,KernelError> {
+    let b = &*crate::fit::on_nets(b);
     let Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,theta,parting,sides,surfaces,concave,names,..} = meeting(b,at,tol)?;
     // (a flat between faces turning less than `MIN_TURN` is not built: its legs' offsets meet no
     // better than a ball's centre does, `flat_enough`, and none is asked for)
@@ -3213,9 +3219,10 @@ fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize
 
 /// What face `f` of `b`, through `p`, cuts a run off by where the run leaves `p` along `leaving`:
 /// its plane's half-space, or the solid its curved surface bounds (the surfaces `cuts_off` lists),
-/// the run kept on its side — or, for a face no closed form bounds, where the run is convex
-/// (`concave` false), the plane past it (`past_face`) — or the run is refused, naming why (`names`
-/// the run's two faces).
+/// the run kept on its side; for a face no closed form bounds, the sheet itself where its net runs
+/// on past its edges (`Surface::sheet_net`), and otherwise, where the run is convex (`concave`
+/// false), the plane past it (`past_face`) — or the run is refused, naming why (`names` the run's
+/// two faces).
 #[allow(clippy::too_many_arguments)]
 fn cut_by(b: &Brep,f: usize,p: V,leaving: V,concave: bool,reach: f64,tol: f64,names: &str) -> Result<Cut,KernelError> {
     let face = &b.faces()[f];
@@ -3226,11 +3233,12 @@ fn cut_by(b: &Brep,f: usize,p: V,leaving: V,concave: bool,reach: f64,tol: f64,na
     Ok(match face.surface {
         Surface::Plane(fr) => Cut::Plane {o:p,keep:if dot(leaving,fr.z) > 0. { fr.z } else { scale(fr.z,-1.) }},
         _ if cuts_off(&face.surface) => Cut::Solid {surface:face.surface.clone(),inside:s < 0.},
-        _ if !concave => past_face(&face.surface,p,leaving,reach,tol),
-        // (a concave run's piece is added, so it may not run past the face: cut off by the sheet
-        // itself, which its net reaches past the piece either way)
+        // (cut off by the sheet itself, which its net reaches past the piece either way: a concave
+        // run's piece is added, so it may not run past the face, and a convex one's is where the
+        // round's own set ends)
         _ if face.surface.sheet_net().is_some() => Cut::Sheet {surface:face.surface.clone(),
             keep:if dot(leaving,sheet_normal(&face.surface,p)) > 0. { 1. } else { -1. }},
+        _ if !concave => past_face(&face.surface,p,leaving,reach,tol),
         _ => return Err(KernelError::failed(format!("the fillet of {names} runs out onto `{}` ({}), which cuts nothing off yet",face.name,
             face.surface.kind()))),
     })
@@ -4283,6 +4291,8 @@ pub fn corner(vertex: V,centre: V,r: f64,toward: [V;3],tol: f64) -> Result<Brep,
 /// meet in the sections alone. Refused where the vertex has other than three edges or faces, where
 /// its edges turn both ways, and where no ball touches the three.
 pub fn corner_at(b: &Brep,at: V,r: f64,tol: f64) -> Result<Corner,KernelError> {
+    // (a family's walls read by their nets, as a ball rolled along them reads them)
+    let b = &*crate::fit::on_nets(b);
     let v = (0..b.vertices().len()).min_by(|&i,&j| distance(b.vertices()[i].p,at).total_cmp(&distance(b.vertices()[j].p,at)))
         .ok_or_else(|| KernelError::failed("a corner of a body with no vertex"))?;
     let vertex = b.vertices()[v].p;

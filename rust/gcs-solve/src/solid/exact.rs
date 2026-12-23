@@ -29,9 +29,11 @@ pub struct Exact {
 impl Exact {
     /// Its B-rep moved by `by`, each face's origin set to its two halves (`named`): what a build
     /// that names faces by their halves takes as an operand built already (#760: a shared leaf's
-    /// joined names read as no primitive's, and a round over them as none).
+    /// joined names read as no primitive's, and a round over them as none).  Moved nowhere, it is
+    /// itself, to the bit.
     pub(crate) fn halved(&self, by: &geom::Rigid) -> Brep {
-        let mut brep = self.brep.moved(by);
+        let still = *by == geom::Rigid::identity();
+        let mut brep = if still { self.brep.clone() } else { self.brep.moved(by) };
         brep.rename_faces(|i, name| {
             let (of, face) = &self.named[i.index()];
             *name = FaceOrigin::under(of.as_str(), face.as_str());
@@ -87,7 +89,7 @@ pub(crate) fn build(sk: &Sketch, si: usize) -> Result<Exact, String> {
 
 /// `build`, and — where `offer` and its root is a body — that body's written terms as it built
 /// them, offered (`recipe::Offered`): the stratum the body's rounds read, which its own build then
-/// goes on from (#996).  Only the reading of a body with rounds offers one.
+/// goes on from (#996).  Only the reading of a body's faces offers one.
 pub(crate) fn build_stratum(sk: &Sketch, si: usize, offer: bool)
     -> Result<(Exact, Option<crate::brep::recipe::Offered>), String> {
     let _holding = sk.caches.held.open();
@@ -95,9 +97,20 @@ pub(crate) fn build_stratum(sk: &Sketch, si: usize, offer: bool)
     let mm = cad::millimetres(sk);
     let origin = frame_origin(sk, si, REPORT_UNIT);
     let recipe = cad::recipe_about(sk, si, origin.map(|x| x * mm))?;
-    let (mut built, leading, stratum) = nodes(sk, si, &recipe, origin, None, offer)?;
-    let brep = built.remove(&recipe.root).ok_or("recipe: no root")?;
-    Ok((named(brep, mm, origin, leading), stratum))
+    let mut stratum = None;
+    let mut build = || {
+        let (mut built, leading, offered) = nodes(sk, si, &recipe, origin, None, offer)?;
+        stratum = offered;
+        let brep = built.remove(&recipe.root).ok_or("recipe: no root")?;
+        Ok(named(brep, mm, origin, leading))
+    };
+    // (one read back offers no stratum: the body's own build, where it too is not read back, makes
+    // the terms again)
+    let ex = match &sk.caches.incremental {
+        Some(cache) => cache.body(sk, si, &recipe, mm, origin, build)?,
+        None => build()?,
+    };
+    Ok((ex, stratum))
 }
 
 /// **Solid `si`'s written terms, built where it is** (#961): the nodes its root body's stock,
@@ -133,6 +146,18 @@ pub(crate) fn operands(sk: &Sketch, si: usize) -> Result<(Recipe, BTreeMap<i64, 
     Ok((recipe, built))
 }
 
+/// The least tolerance (mm) a solid built about `origin` (model units, each `mm` millimetres)
+/// is built to: the rounding of coordinates read where it stands, before the shift — a few units in
+/// the last place of the largest.  What gates a round of it builds to the same (`lowering::Making`),
+/// so the piece it was held to is the piece the body takes.
+pub(crate) fn floor(origin: [f64; 3], mm: f64) -> f64 {
+    16.0 * f64::EPSILON * origin.iter().fold(0.0f64, |m, x| m.max(x.abs())) * mm
+}
+
+/// How many bodies one on the next are made each asking for the one below it (`nodes`): 512 empty
+/// ones so asked overflowed a test's stack of two megabytes.
+const DEEP: usize = 32;
+
 /// `recipe`'s nodes built about `origin` (model units) for solid `si` — those of `only` where it
 /// says (the root then not among them), else every one — the faces whose facets lead, and the
 /// root body's written terms offered (`recipe::Offered`), where `offer` and the root is a body.
@@ -142,9 +167,7 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
     -> Result<(BTreeMap<i64, Brep>, BTreeSet<String>, Option<crate::brep::recipe::Offered>), String> {
     use crate::brep::recipe::{self as recipe_, Node};
     let mm = cad::millimetres(sk);
-    // the rounding of coordinates read where the solid stands, before the shift: a few units in
-    // the last place of the largest
-    let floor = 16.0 * f64::EPSILON * origin.iter().fold(0.0f64, |m, x| m.max(x.abs())) * mm;
+    let floor = floor(origin, mm);
     let mut built = BTreeMap::new();
     let mut leading = BTreeSet::new();
     // each node as what a body built of it says calls it
@@ -152,31 +175,68 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
     // a body's written terms built once, however many of its rounds roll against them (#996), each
     // known by the identities of the nodes it is made of (#1068 G5)
     let mut strata = recipe_::Strata::of(recipe);
+    // an operand of one binding with others is its representative's B-rep, built once and placed
+    // (#566), moved into this one's place; its faces are named already.  One of this solid's own
+    // instance is read where this one is built, its preimage (#578); a mirrored one of another
+    // instance is read as it is published, reflected.  And a body among them is its own build,
+    // remembered (`Sketch::exact_solid`): what reads a body reads it once, however many are built
+    // of it one on the next — a boat's hull, its well cut, what stands on it united, its rooms
+    // opened, each a body of the last, made every one before it again, its rounds rolled again
+    // with it
+    let bound = |i: usize| sk.solids[i].binding.as_ref();
+    let made = |n: &recipe_::Named| {
+        let i = n.id as usize;
+        let body = matches!(n.node, Node::Body(_));
+        let own = bound(i).zip(bound(si)).is_some_and(|(a, b)| a.at == b.at);
+        let mirrored = bound(i).is_some_and(|b| b.mirror.is_some());
+        let leaf = if i == si {
+            None
+        } else if own {
+            (sk.shared(i) || body).then(|| sk.exact_preimage(i))
+        } else {
+            (sk.shared(i) || mirrored || body).then(|| sk.exact_solid(i))
+        };
+        leaf.and_then(Result::ok)
+    };
+    // a body asks the one it stands on, which asks the next: where they stand deeper than the stack
+    // is to be spent on, every `DEEP`th is made first, from the lowest up, and each stops at the
+    // one below it made already
+    let mut depth: BTreeMap<i64, usize> = BTreeMap::new();
+    for n in &recipe.nodes {
+        let under = recipe_::plan::reads(&n.node).into_iter().flatten().filter_map(|m| depth.get(&m)).max();
+        let d = under.copied().unwrap_or(0) + matches!(n.node, Node::Body(_)) as usize;
+        depth.insert(n.id, d);
+        if d > 0 && d % DEEP == 0 && matches!(n.node, Node::Body(_)) {
+            made(n);
+        }
+    }
+    // **only what the root is built of is built**: walked down from it, stopping at each node made
+    // already, so what such a node was itself made of is not made again to be read by nothing — a
+    // deck with thirty rounds rolled on it, rounded once more, rolled the thirty again
+    let of: BTreeMap<i64, &recipe_::Named> = recipe.nodes.iter().map(|n| (n.id, n)).collect();
+    let mut leaves = BTreeMap::new();
+    let mut wanted: BTreeSet<i64> = only.map_or_else(|| BTreeSet::from([recipe.root]), |w| w.iter().copied().collect());
+    let mut pending: Vec<i64> = wanted.iter().copied().collect();
+    while let Some(id) = pending.pop() {
+        let Some(n) = of.get(&id) else { continue };
+        if let Some(x) = made(n) {
+            leaves.insert(id, x);
+            continue;
+        }
+        match recipe_::plan::reads(&n.node) {
+            Some(more) => pending.extend(more.into_iter().filter(|m| wanted.insert(*m))),
+            // (a node whose reading no walk lists: every node)
+            None => pending.extend(of.keys().copied().filter(|m| wanted.insert(*m))),
+        }
+    }
     // the root body, where the root is one, to offer its stratum once it is built
     let mut root: Option<&recipe_::Body> = None;
     for n in &recipe.nodes {
         let id = n.id;
-        if only.is_some_and(|w| !w.contains(&id) || id == recipe.root) {
+        if !wanted.contains(&id) || only.is_some() && id == recipe.root {
             continue;
         }
-        // an operand of one binding with others is its representative's B-rep, built once and
-        // placed (#566), moved into this one's place; its faces are named already.  One of this
-        // solid's own instance is read where this one is built, its preimage (#578); a mirrored
-        // one of another instance is read as it is published, reflected
-        let bound = |i: usize| sk.solids[i].binding.as_ref();
-        let own = bound(id as usize).zip(bound(si)).is_some_and(|(a, b)| a.at == b.at);
-        let mirrored = bound(id as usize).is_some_and(|b| b.mirror.is_some());
-        // and where only some are asked for (`operands`), a body among them is its own build,
-        // remembered (`Sketch::exact_solid`): what reads a term of a body reads it once
-        let body = only.is_some() && matches!(n.node, crate::brep::recipe::Node::Body(_));
-        let leaf = if id as usize == si {
-            None
-        } else if own {
-            (sk.shared(id as usize) || body).then(|| sk.exact_preimage(id as usize))
-        } else {
-            (sk.shared(id as usize) || mirrored || body).then(|| sk.exact_solid(id as usize))
-        };
-        if let Some(Ok(x)) = leaf {
+        if let Some(x) = leaves.get(&id) {
             let t = std::array::from_fn(|k| (x.origin[k] - origin[k]) * mm);
             built.insert(id, x.halved(&geom::Rigid { t, ..geom::Rigid::identity() }));
             leading.extend(x.leading.iter().cloned());

@@ -1132,6 +1132,38 @@ fn a_trace_is_fitted_through_one_seed_a_place() {
     }
 }
 
+/// **A trace is fitted piece by piece between the lines its surfaces' curvature jumps across**
+/// (`ssi::fitted`), where one smooth cubic is left off them: a wall swept straight along a straight
+/// stretch going on, one tangent, into a parabola of radius a half, met by a bowed sheet.  The
+/// meeting's curvature jumps where it crosses the join, and a cubic of two continuous derivatives
+/// follows that only by halving without end — a well's transom's was left 7.7e-6 off over two
+/// fifths of its length.  Fitted, it stands on both surfaces between its points, a knot of it on the
+/// join (to the last bits, where a halving stands within the last halving of it).
+#[test]
+fn a_trace_across_a_curvature_jump_is_fitted_in_pieces() {
+    use cad_kernel::geom::{Curve,Surface};
+    use std::sync::Arc;
+    // y = 0 up to x = 2, then y = (x − 2)², its knot at the join of multiplicity three
+    let profile = cad_kernel::nurbs::BSpline::new(3,vec![0.,0.,0.,0.,2.,2.,2.,5.,5.,5.,5.],
+        vec![[0.,0.,0.],[2./3.,0.,0.],[4./3.,0.,0.],[2.,0.,0.],[3.,0.,0.],[4.,3.,0.],[5.,9.,0.]]).unwrap();
+    let wall = Surface::Extrusion(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(Curve::BSpline(Arc::new(profile))));
+    let f = |u: f64,v: f64| [30.*u-1.,30.*v-2.,1.+(2.*u).sin()+v*v+u*v];
+    let (net,_) = cad_kernel::nurbs::fit_net(&f,3,3,16,16,1e-11).unwrap();
+    let sheet = Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net.clone()));
+    let tol = 1e-8;
+    let curves = cad_kernel::ssi::trace(&wall,&sheet,&[net.point(1./30.,2./30.)],[-1.,-2.,-10.],[31.,28.,10.],tol).unwrap();
+    assert_eq!(curves.len(),1);
+    let Curve::BSpline(b) = &curves[0] else { panic!("a fit, not a {}",curves[0].kind()) };
+    let mut worst = 0f64;
+    for w in b.knots.windows(2).filter(|w| w[1] > w[0]) { for k in 0..=16 {
+        let p = b.point(w[0]+(w[1]-w[0])*k as f64/16.);
+        worst = worst.max(wall.implicit(p).abs()).max(sheet.implicit(p).abs());
+    } }
+    let join = b.knots.iter().map(|&t| (b.point(t)[0]-2.).abs()).fold(f64::INFINITY,f64::min);
+    assert!(worst <= 4.*tol,"the fit is {worst:e} off a surface");
+    assert!(join <= 1e-10,"no knot stands on the join: {join:e}");
+}
+
 /// **A trace keeps a sharp turn at its end** (#684 E): a sheet whose ridge turns at a radius of
 /// 0.009 mm, cut by a plane in a V 3 mm long whose apex (of radius 0.003 mm, turning 143°) stands
 /// 0.03 mm from where it leaves the sheet's edge, while the march's step `h0`, read off the sheet's
@@ -1320,6 +1352,34 @@ fn a_curve_segmented_is_the_same_curve() {
                 }
             }
             assert!(cut.poles.len() <= b.poles.len()+3);
+        }
+    }
+}
+
+/// **A curve cut a rounding off a knot is cut at that knot**: put in beside it, the cut would close
+/// a span of no length at the curve's end, its poles one point and its rate there none, where the
+/// search for a point's foot stands still. Cut a few units in the last place either side of a knot,
+/// at either end, the curve leaves its ends at the rate it had there, and a point of it a little way
+/// in is found.
+#[test]
+fn a_curve_cut_a_rounding_off_a_knot_is_cut_there() {
+    use cad_kernel::nurbs::{distinct,BSpline};
+    let poles: Vec<V> = (0..7).map(|i| { let x = i as f64; [x+0.3*x.sin(),-0.2*x*x,(2.*x).cos()] }).collect();
+    let b = BSpline::new(3,vec![0.,0.,0.,0.,0.3,0.45,0.7,1.,1.,1.,1.],poles).unwrap();
+    let beside = |x: f64,n: i64| f64::from_bits((x.to_bits() as i64+n) as u64);
+    for n in [-3,-1,1,3] {
+        for d in [[beside(0.3,n),1.],[0.,beside(0.7,n)],[beside(0.3,n),beside(0.7,-n)]] {
+            let cut = b.segment(d);
+            assert_eq!(cut.domain(),d);
+            let ks = distinct(&cut.knots);
+            assert!(ks.windows(2).all(|w| w[1].0-w[0].0 > 1e-9),"{d:?} leaves a span of no length: {ks:?}");
+            for (t,step) in [(d[0],1e-3),(d[1],-1e-3)] {
+                let (rate,want) = (cut.d1(t).1,b.d1(t).1);
+                assert!((0..3).all(|c| (rate[c]-want[c]).abs() <= 1e-9),"{d:?} at {t}: the rate {rate:?}, not {want:?}");
+                let p = b.point(t+step);
+                let foot = cad_kernel::geom::Curve::BSpline(std::sync::Arc::new(cut.clone())).inverse(p);
+                assert!((foot-t-step).abs() <= 1e-9,"{d:?}: the point at {} read at {foot}",t+step);
+            }
         }
     }
 }

@@ -28,6 +28,8 @@ pub struct Blend {
 pub(crate) struct BlendKept {
     pub(crate) reach: crate::util::kept::Kept<f64>,samples: crate::util::kept::Kept<Vec<(f64,V)>>,
     grid: crate::util::kept::Kept<(Vec<(V,V)>,Vec<V>)>,
+    /// The number a thread's last feet on it are kept by (`util::warm`).
+    own: crate::util::warm::Own,
 }
 
 /// The divisions of each way of the grid a cold search starts from (`Blend::searched`).
@@ -340,7 +342,7 @@ impl Blend {
     /// `inverse`, from the last foot this thread found and keeping its own where `warmed`, from no
     /// foot found before and keeping none otherwise (`inverse_cold`).
     fn inverse_from(&self,p: V,warmed: bool) -> Uv {
-        let key = self as *const Blend as usize;
+        let key = crate::util::warm::key(&self.kept.own);
         let last = || if warmed { crate::util::warm::get(crate::util::warm::Kind::Blend,key) } else { None };
         // a build past its budget searches no further (#780 R3): the last foot found, or the patch's
         // middle, stands for it, and the build is refused by its budget whatever it makes of it
@@ -364,18 +366,18 @@ impl Blend {
         // at a second a meeting on a tapered thread's flank)
         if self.held_apart() {
             if let Some(uv) = last().map(|f| self.newton(p,f)).filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach()) {
-                crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv);
+                crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv,p);
                 return uv
             }
         }
         if let Some(uv) = self.carried_uv(p) {
-            if warmed && self.held_apart() { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
+            if warmed && self.held_apart() { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv,p) }
             return uv
         }
         let warm = last().map(|f| self.newton(p,f))
             .filter(|&uv| crate::util::space::distance(self.d1(uv).0,p) <= NEAR*self.reach());
         let uv = warm.or_else(|| self.from_level(p)).unwrap_or_else(|| self.searched(p));
-        if warmed { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv) }
+        if warmed { crate::util::warm::put(crate::util::warm::Kind::Blend,key,uv,p) }
         uv
     }
     /// **Whether the patch is a line's carried so it comes back near itself nowhere**: its section

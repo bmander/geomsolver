@@ -283,6 +283,8 @@ pub enum Made {
     RoundReused,
     /// A solid's exact B-rep built (`solid::exact::build`), whoever asked.
     Built,
+    /// A solid's exact B-rep another run built of the same recipe, read back (`Incremental::body`).
+    BodyReused,
     /// A region of the lowering table built and gated against its field (`lowering::lowered`):
     /// the dear part of a round, a region for each edge and corner of a body rounded all over.
     Lowered,

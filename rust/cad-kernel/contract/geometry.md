@@ -46,7 +46,7 @@ likewise (`query::curve_surface`); two images are one where their preimages are,
 forms agree (`ssi::same`). A map reversing space walks every loop the other way round, and a face's
 sense follows its normal's image (`M⁻ᵀ`, by the sign of `det M` and of its parameters' map). An
 image is not of revolution and has no offset in closed form (an offset puts its face on its exact
-net, whose offset is read exactly: `offset::on_nets`). STEP has no image of a surface: each wrapped
+net, whose offset is read exactly: `fit::on_nets`). STEP has no image of a surface: each wrapped
 face is written as its preimage's exact net over the parameters it reaches, poles mapped
 (`step::face_net`, the net a sheet, a loft's face and a family's wall are written as too: one turn
 of a rational circle by a sphere's or a torus's meridian, a cylinder's or a cone's generator, a
@@ -1039,3 +1039,39 @@ crease and back at three distances, from either side's warm foot, reads the shee
 offset's distance to 1e-10 of the closed form, the gradient within the fan the way from the
 crease. The second's square holds the foot of a point past an edge 1e-14 inside it, and a point a
 millionth to 0.2 past each edge, on the plane and off it, reads the plane's distance and normal.
+
+## A curve or a sheet cut a rounding off a knot is cut at that knot
+
+**Gate:** `brep::a_curve_cut_a_rounding_off_a_knot_is_cut_there`.
+
+**A curve or a sheet cut a rounding off a knot is cut at that knot** (`nurbs::segment`): a knot
+within `part::ROUNDED` of the stretch's end, as a part of the knots' span, is taken to be that end.
+The end put in beside it closed a span of no length, its poles one point and the curve's rate there
+none, and the search for a foot, started at the end, never left it: a round's contact cut where its
+canal's strips join, 3e-17 off the knot there, did not hold a point 9e-3 along it, and the edge
+ending at that point was not read there ("a plane's pieces do not close").
+
+## A face family's wall is read past its patch on its own net run on
+
+**Gate:** `family_rounds::a_wall_read_past_its_patch_is_its_net_run_on`; in the solver's suite
+`benchy::the_bands_rounded_rims_are_the_references`.
+
+**A face family's wall is read past its patch on its own net run on along its tangents**
+(`family::Sheet::side`, `family::own_net`, `geom::run_on_net`): that is the continuation it is cut
+by once put on its net (`fit::on_nets`), and the plane an arc's wall goes on into. Its own
+polynomials carried on bend away from both. Within a millionth of the wall's size of its edge the
+wall's own reading holds, so a point of the edge stands on one surface whichever side it is read
+from; a wall with no such net is read as before.
+
+## A spline wall is read on the poles its span holds, and its foot sought from a grid it keeps
+
+**Gate:** `family_nets::a_wall_over_spline_rails_is_written_as_their_tensor_product`,
+`family_rounds::a_wall_read_past_its_patch_is_its_net_run_on`.
+
+**A face family's wall over a B-spline is read on the poles its span holds** (`Sheet::spline_ders`,
+`nurbs::ders_of`): each pole is a polynomial of the station, and a point of the wall reads the
+`degree + 1` its span reaches, not every one, summed in the order the whole edge's are, so the point
+is the same to the bit. **The grid a foot is sought from is the wall's alone**, read once and kept in
+it (`Sheet::grid_starts`), a spline's and a round's as a line's rulings are. A wall of 172 poles made
+a spline of them all for each of the 85 points a piece's search starts from, and that was more than
+half of what Benchy's band took to build.

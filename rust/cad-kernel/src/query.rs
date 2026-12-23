@@ -178,13 +178,16 @@ pub fn curve_curve(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Opti
     // points of a line through `p` along the unit `d` at distance `r` from `o`, in the plane
     // through `o` square to `z` the line lies in
     let line_circle = |p: V,d: V,o: V,z: V,r: f64| -> Vec<V> {
+        // (in the plane where it stands within the tolerance of it all across the circle, however it
+        // leans: by a rounding, it pierces the plane anywhere along it)
         let along = dot(d,z);
-        if along.abs() > part::PARALLEL {
+        let foot = add(p,scale(d,dot(sub(o,p),d)));
+        let across = dot(sub(foot,o),z).abs()+along.abs()*r;
+        if along.abs() > part::PARALLEL && across > tol.length() {
             let q = add(p,scale(d,dot(sub(o,p),z)/along));
             return if (distance(q,o)-r).abs() <= tol.length() { vec![q] } else { Vec::new() };
         }
-        if dot(sub(p,o),z).abs() > tol.length() { return Vec::new(); }
-        let foot = add(p,scale(d,dot(sub(o,p),d)));
+        if across > tol.length() { return Vec::new(); }
         match chord(distance(foot,o),r,Touch::Gap(tol.length())) {
             Chord::Miss => Vec::new(),
             Chord::Touch => vec![foot],
@@ -215,8 +218,11 @@ pub fn curve_curve(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Opti
         (&Curve::Line {p,d},&Curve::Circle(f,r)) | (&Curve::Circle(f,r),&Curve::Line {p,d}) => line_circle(p,d,f.o,f.z,r),
         (&Curve::Circle(f1,r1),&Curve::Circle(f2,r2)) => {
             let n = cross(f1.z,f2.z);
-            if norm(n) <= part::PARALLEL {
-                if dot(sub(f2.o,f1.o),f1.z).abs() > tol.length() { return Some(Vec::new()); }
+            // (one plane too where the second stands within the tolerance of the first's all round,
+            // as a line does: two planes a rounding apart in lean share a line anywhere)
+            let apart = dot(sub(f2.o,f1.o),f1.z).abs();
+            if norm(n) <= part::PARALLEL || apart+norm(n)*r2.abs() <= tol.length() {
+                if apart > tol.length() { return Some(Vec::new()); }
                 // coplanar: where the two circles meet, judged by how far apart they stand
                 // (`plane2::circles`), not by how far the chord they share stands inside the first
                 // — a lens of two circles crossing at a shallow angle, its chord within the
@@ -1573,9 +1579,11 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
     // parameters — a fitted sheet of thousands of spans read whole encloses loosely and halves
     // deep, where the few a ray passes are each read in a handful of steps
     if let (Surface::BSpline(_,net),&Curve::Line {p,d}) = (surface,curve) {
-        // Large rational sheets also need the span index. Keep the
-        // single-box path for small rational patches (e.g. conics).
-        if net.weights.is_none() || net.poles.len()*net.poles[0].len() > 256 {
+        // A rational net is read so too once it has spans to choose among, whatever its poles come
+        // to: a round's canal is three poles across and thirty to eighty along, and read whole was
+        // halved down to its spans for every point asked of the solid. The single box is for a
+        // small patch (a conic's few spans).
+        if net.weights.is_none() || net_index(net).spans.len() > PATCH {
             // each span the line meets read whole, the line's stretch narrowed to the span's box,
             // so a crossing is read in the span holding it and never on the face of a box of the
             // search's own making. The box is grown by its own size (a flat span's is as thin as
@@ -1635,6 +1643,9 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
         (found,_) => Ok((Meets::At(found?),proved)),
     }
 }
+
+/// The most spans of a rational net read as one box (`general`): a full turn's four each way.
+const PATCH: usize = 16;
 
 /// How many times `reached` halves a curve's stretch at most.
 const CURVE_DEEPEST: usize = 6;
@@ -2888,16 +2899,19 @@ pub struct Located<'a> {
     /// drawn the first time the face is asked about, so a Boolean of a large solid with a small one
     /// draws the faces near the small one, not every face (#589).
     drawn: Vec<std::sync::OnceLock<(Outline,[Uv;2])>>,
-    /// Each face's box in space (`face_box`).
-    space: Vec<([f64;3],[f64;3])>,
+    /// Each face's box in space (`face_box`), read the first time it is asked for: what reads one
+    /// face or two of a large solid (a meeting to be rounded) boxes no other.
+    space: Vec<std::sync::OnceLock<([f64;3],[f64;3])>>,
+    /// Each face's boxes tile by tile (`patch_gap`), read the first time it is asked for.
+    tiles: Vec<std::sync::OnceLock<Vec<([f64;3],[f64;3])>>>,
     /// Each face's seams (`Face::seams`), which bound nothing.
     seams: Vec<std::collections::BTreeSet<EdgeId>>,
-    /// Each edge's box in space (`edge_box`).
-    edge_space: Vec<([f64;3],[f64;3])>,
+    /// Each edge's box in space (`edge_box`), read as a face's is.
+    edge_space: Vec<std::sync::OnceLock<([f64;3],[f64;3])>>,
     /// The solid's size (`Brep::size`), read once.
     size: f64,
-    /// The box its faces' boxes fill: past it no face stands.
-    whole: ([f64;3],[f64;3]),
+    /// The box its faces' boxes fill: past it no face stands. Read the first time it is asked for.
+    whole: std::sync::OnceLock<([f64;3],[f64;3])>,
     /// Each face's parameter box, grown (`grown_parameters`), and each sheet's face's surface cut
     /// down to it (`read_surface`), each read the first time it is asked for; no cut where the face
     /// is no sheet's or the box is the whole net.
@@ -2962,9 +2976,9 @@ impl<'a> Located<'a> {
     pub fn owned(b: Brep,tol: f64) -> Located<'static> { Located::owned_within(b,Tol::new(tol)) }
     /// `owned` of a tolerance made (`Tol`): what the layer calls, its own in hand.
     pub(crate) fn owned_within(b: Brep,tol: Tol) -> Located<'static> {
-        let (tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut,indexed) = { let l = Located::within(&b,tol);
-            (l.tol,l.coarse,l.drawn,l.space,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut,l.indexed) };
-        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut,indexed}
+        let (tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed) = { let l = Located::within(&b,tol);
+            (l.tol,l.coarse,l.drawn,l.space,l.tiles,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut,l.indexed) };
+        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed}
     }
     pub fn new(b: &'a Brep,tol: f64) -> Located<'a> { Located::within(b,Tol::new(tol)) }
     /// `new` of a tolerance made (`Tol`): what the layer calls, its own in hand.
@@ -2976,13 +2990,13 @@ impl<'a> Located<'a> {
         let size = b.size();
         let coarse = (COARSE*size).max(tol.on_curve());
         let drawn = (0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect();
-        let space: Vec<([f64;3],[f64;3])> = (0..b.faces().len()).map(|fi| known(fi).unwrap_or_else(|| face_box(b,fi))).collect();
-        let mut whole = super::geom::EMPTY;
-        for &bx in &space { super::geom::widen(&mut whole,bx) }
+        let space = (0..b.faces().len()).map(|fi| known(fi).map_or_else(std::sync::OnceLock::new,std::sync::OnceLock::from)).collect();
+        let tiles = b.faces().iter().map(|_| std::sync::OnceLock::new()).collect();
         let seams = b.faces().iter().map(Face::seams).collect();
-        let edge_space = (0..b.edges().len()).map(|e| edge_box(b,e,size)).collect();
+        let edge_space = (0..b.edges().len()).map(|_| std::sync::OnceLock::new()).collect();
         let (grown,cut) = ((0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect());
-        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,seams,edge_space,size,whole,grown,cut,indexed:std::sync::OnceLock::new()}
+        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole:std::sync::OnceLock::new(),grown,cut,
+            indexed:std::sync::OnceLock::new()}
     }
 
     fn outline(&self,fi: usize,bar: f64) -> Outline {
@@ -3123,7 +3137,19 @@ impl<'a> Located<'a> {
     }
 
     /// Face `fi`'s box in space (`face_box`).
-    pub fn face_box(&self,fi: usize) -> ([f64;3],[f64;3]) { self.space[fi] }
+    pub fn face_box(&self,fi: usize) -> ([f64;3],[f64;3]) { *self.space[fi].get_or_init(|| face_box(&self.b,fi)) }
+
+    /// Edge `e`'s box in space (`edge_box`).
+    fn edge_box(&self,e: usize) -> ([f64;3],[f64;3]) { *self.edge_space[e].get_or_init(|| edge_box(&self.b,e,self.size)) }
+
+    /// The box the faces' boxes fill.
+    fn whole(&self) -> ([f64;3],[f64;3]) {
+        *self.whole.get_or_init(|| {
+            let mut whole = super::geom::EMPTY;
+            for fi in 0..self.space.len() { super::geom::widen(&mut whole,self.face_box(fi)) }
+            whole
+        })
+    }
 
     /// **Face `fi`'s box in its surface's parameters**: its loops' outline's, on the branch of its
     /// periods they are drawn on (`uv`).
@@ -3138,7 +3164,7 @@ impl<'a> Located<'a> {
 
     /// How far edge `e`'s box is from `p`: no point of the edge is nearer.
     pub fn edge_gap(&self,e: u32,p: V) -> f64 {
-        let g = gap(self.edge_space[e as usize],p);
+        let g = gap(self.edge_box(e as usize),p);
         // a long spline's spans boxed each (its stretch lies within its whole curve's), less the
         // edge's tolerance and the hair its box is grown by
         let edge = &self.b.edges()[e as usize];
@@ -3150,14 +3176,47 @@ impl<'a> Located<'a> {
     }
 
     /// How far face `fi`'s box is from `p`: no point of the face or its edges is nearer.
-    pub fn face_gap(&self,fi: usize,p: V) -> f64 { gap(self.space[fi],p) }
+    pub fn face_gap(&self,fi: usize,p: V) -> f64 { gap(self.face_box(fi),p) }
+
+    /// **How far face `fi` is from `p` at least, read tile by tile**: `face_gap`, or where `p` is
+    /// nearer another tile of the face's surface than that (`TILES` a side over the parameters its
+    /// loops reach, each boxed by its enclosure), the nearest tile's box. A wall bending half way
+    /// round a hull fills a box the size of the hull, and a point across the deck from it is within
+    /// that box; no tile of it is near. For whoever asks of a face often: the tiles are read once.
+    pub fn patch_gap(&self,fi: usize,p: V) -> f64 {
+        let whole = self.face_gap(fi,p);
+        let tiles = self.tiles[fi].get_or_init(|| self.tiled(fi));
+        if tiles.is_empty() { return whole }
+        tiles.iter().map(|&t| gap(t,p)).fold(f64::INFINITY,f64::min).max(whole)
+    }
+
+    /// Face `fi`'s tiles (`patch_gap`), each grown by what its edges and its reading may stand off
+    /// its surface; none for a plane's (as near its box as any tile), and none where an enclosure
+    /// does not bound one.
+    fn tiled(&self,fi: usize) -> Vec<([f64;3],[f64;3])> {
+        /// The tiles a side: one is an eighth of the face's length, of the order of its width.
+        const TILES: usize = 8;
+        let f = &self.b.faces()[fi];
+        if f.loops.is_empty() || matches!(f.surface,Surface::Plane(_)) { return Vec::new() }
+        let range = self.b.parameter_range(f);
+        let pad = f.loops.iter().flatten().map(|c| self.b[c.edge].tol()).fold(self.tol.length(),f64::max);
+        let cell = |k: usize,i: usize| { let [lo,hi] = range[k]; let at = |j: usize| lo+(hi-lo)*j as f64/TILES as f64; [at(i),at(i+1)] };
+        let mut out = Vec::with_capacity(TILES*TILES);
+        for i in 0..TILES { for j in 0..TILES {
+            let at = crate::enclose::Enclosed::enclose(&f.surface,[cell(0,i),cell(1,j)]).at;
+            let [Some(x),Some(y),Some(z)] = at.map(|x| x.bounds()) else { return Vec::new() };
+            let b = [x,y,z];
+            out.push((b.map(|[lo,_]| lo-pad),b.map(|[_,hi]| hi+pad)));
+        } }
+        out
+    }
 
     /// The faces' boxes in a tree, grown by twice `Tol::both` (past what any reading of them grows
     /// them by, so the tree's slabs, read in another order of rounding, leave out none it would
     /// keep): none where the solid has too few faces to index.
     fn index(&self) -> Option<&crate::util::bvh::Bvh<3>> {
         self.indexed.get_or_init(|| (self.space.len() > INDEXED).then(|| { let grow = 2.*self.tol.both();
-            crate::util::bvh::Bvh::new(self.space.iter().map(|&(lo,hi)| crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)})) }))
+            crate::util::bvh::Bvh::new((0..self.space.len()).map(|fi| self.face_box(fi)).map(|(lo,hi)| crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)})) }))
             .as_ref()
     }
 
@@ -3361,7 +3420,7 @@ impl<'a> Located<'a> {
         let mut seen: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
         for fi in only.map_or(0..self.b.faces().len(),|i| i..i+1) {
             let f = &self.b.faces()[fi];
-            if gap(self.space[fi],p) > reach { continue }
+            if gap(self.face_box(fi),p) > reach { continue }
             let warm = feet.as_deref().and_then(|w| w.faces[fi]).and_then(|h| f.surface.foot_from(p,h)).filter(|&uv| {
                 // (a foot stands square to the surface, `p` off it along its normal alone, or on
                 // the rim of a patch's domain with `p` beyond it: the patch's nearest point there)
@@ -3400,7 +3459,7 @@ impl<'a> Located<'a> {
                 if !seen.insert(ei) { continue }
                 // (an edge whose box stands beyond the reach, or beyond the nearest found, is
                 // not read)
-                let g = gap(self.edge_space[ei],p);
+                let g = gap(self.edge_box(ei),p);
                 if g > reach || best.as_ref().is_some_and(|b| g >= b.0) { continue }
                 let e = &self.b.edges()[ei];
                 let warm = match (&e.curve,feet.as_deref().and_then(|w| w.edges[ei])) {
@@ -3452,7 +3511,7 @@ impl<'a> Located<'a> {
             let f = &self.b.faces()[fi];
             // (a face whose box stands farther than the tolerance holds no point on it: its
             // surface's distance not asked, which a fitted sheet reads by searching its poles)
-            let (lo,hi) = self.space[fi];
+            let (lo,hi) = self.face_box(fi);
             if (0..3).any(|k| p[k] < lo[k]-self.tol.length() || p[k] > hi[k]+self.tol.length()) { continue }
             // a net's: where no span's box (its Bézier points', `net_index`) stands within it
             if !near_net(&f.surface,p,self.tol) { continue }
@@ -3462,43 +3521,59 @@ impl<'a> Located<'a> {
         // point within it need reach only out of it. The ways out tried shortest first: from a hub
         // inside a gear's ring, a ray along the axis leaves by its own faces, where one across it
         // read every tooth's sheet
-        if gap(self.whole,p) > self.tol.length() { return Place::Out }
-        let (lo,hi) = (self.whole.0.map(|x| x-self.tol.length()),self.whole.1.map(|x| x+self.tol.length()));
+        if gap(self.whole(),p) > self.tol.length() { return Place::Out }
+        let (lo,hi) = { let (lo,hi) = self.whole(); (lo.map(|x| x-self.tol.length()),hi.map(|x| x+self.tol.length())) };
         const DIRECTIONS: [V;5] = [[0.5773,0.6124,0.5402],[-0.3172,0.8123,-0.4893],[0.7071,-0.3162,0.6325],
             [-0.6412,-0.5123,0.5712],[0.1234,-0.4321,-0.8934]];
         let mut ways = DIRECTIONS.map(|d| { let d = scale(d,1./norm(d)); (line_in_box(p,d,[0.,f64::INFINITY],(lo,hi)).map_or(0.,|s| s[1]),d) });
         ways.sort_by(|a,b| a.0.total_cmp(&b.0));
-        'dirs: for (exit,d) in ways {
-            let reach = exit+self.tol.length()+part::PART*self.size;
-            let ray = Curve::Line {p,d};
-            let mut crossings = 0;
-            // the faces whose boxes a line from `p` along `d` meets within `[0, reach]`, in their
-            // order (every face, where the solid has too few to index)
-            let crossed: Vec<usize> = match self.index() {
-                Some(tree) => { let mut found = Vec::new(); tree.query_ray(p,d,0.,reach,|fi| found.push(fi)); found.sort_unstable(); found }
-                None => (0..self.space.len()).collect(),
-            };
-            for fi in crossed {
-                // (a face whose box the ray misses is crossed nowhere: its surface is not cut for it)
-                let (lo,hi) = self.space[fi];
-                if line_in_box(p,d,[0.,reach],(lo.map(|x| x-self.tol.both()),hi.map(|x| x+self.tol.both()))).is_none() { continue }
-                match within(&ray,[0.,reach],self.read_surface(fi),Tol::new(self.tol.root()),self.space[fi],self.tol.length(),None) {
-                    // lying along a face, or a reading not proved (#814 P3): another direction
-                    Meets::Along | Meets::Refused(_) => continue 'dirs,
-                    Meets::At(roots) => for (t,touch) in roots {
-                        if t <= self.tol.length() { continue }
-                        let q = add(p,scale(d,t));
-                        match self.face_place(fi,q) {
-                            Place::Out => {}
-                            Place::On => continue 'dirs,
-                            Place::In => { if touch { continue 'dirs } crossings += 1; }
-                        }
-                    },
-                }
+        for (exit,d) in ways {
+            if let Some(at) = self.crossed(p,d,exit+self.tol.length()+part::PART*self.size) {
+                return if at.len()%2 == 1 { Place::In } else { Place::Out }
             }
-            return if crossings%2 == 1 { Place::In } else { Place::Out }
         }
         Place::On
+    }
+
+    /// **How far along `d` (a unit direction) from `p` the solid's boundary is last crossed**,
+    /// within `reach`: from there to `reach` the ray is on one side of it.  One ray read, where
+    /// halving a stretch between a point in and a point out reads a ray at every step. `None` where
+    /// it is crossed nowhere there, or where the ray grazes an edge or a face or a reading of it is
+    /// refused.
+    pub fn last_crossed(&self,p: V,d: V,reach: f64) -> Option<f64> {
+        self.crossed(p,d,reach)?.into_iter().max_by(f64::total_cmp)
+    }
+
+    /// Where a ray from `p` along the unit direction `d` crosses the solid's faces within `reach`,
+    /// past the tolerance, in no order; `None` where it lies along or touches a face, meets one's
+    /// edge, or a reading of it is not proved.
+    fn crossed(&self,p: V,d: V,reach: f64) -> Option<Vec<f64>> {
+        let ray = Curve::Line {p,d};
+        let mut out = Vec::new();
+        // the faces whose boxes a line from `p` along `d` meets within `[0, reach]`, in their
+        // order (every face, where the solid has too few to index)
+        let crossed: Vec<usize> = match self.index() {
+            Some(tree) => { let mut found = Vec::new(); tree.query_ray(p,d,0.,reach,|fi| found.push(fi)); found.sort_unstable(); found }
+            None => (0..self.space.len()).collect(),
+        };
+        for fi in crossed {
+            // (a face whose box the ray misses is crossed nowhere: its surface is not cut for it)
+            let (lo,hi) = self.face_box(fi);
+            if line_in_box(p,d,[0.,reach],(lo.map(|x| x-self.tol.both()),hi.map(|x| x+self.tol.both()))).is_none() { continue }
+            match within(&ray,[0.,reach],self.read_surface(fi),Tol::new(self.tol.root()),self.face_box(fi),self.tol.length(),None) {
+                // lying along a face, or a reading not proved (#814 P3): another direction
+                Meets::Along | Meets::Refused(_) => return None,
+                Meets::At(roots) => for (t,touch) in roots {
+                    if t <= self.tol.length() { continue }
+                    match self.face_place(fi,add(p,scale(d,t))) {
+                        Place::Out => {}
+                        Place::On => return None,
+                        Place::In => { if touch { return None } out.push(t); }
+                    }
+                },
+            }
+        }
+        Some(out)
     }
 }
 

@@ -205,7 +205,7 @@ the net that drew it (`a_spline_ball_grown_is_a_ball`).
 
 **Gate:** `brep_offset::an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset`.
 
-**A face on an affine image is put on the image's exact net** (`offset::on_nets`, before the
+**A face on an affine image is put on the image's exact net** (`fit::on_nets`, before the
 spheres): an image's offset has no closed form and keeps no parameters of its own, but the net a
 file writes it as (`step::face_net`, a ball stretched one turn of a rational circle by a rational
 meridian) is a sheet, whose offset is read exactly over its own parameters (`Surface::Offset`, its
@@ -220,6 +220,25 @@ net's, so its pcurves are lines again and the seam carried along the normal has 
 and hollowed to Steiner's polynomials, alone and as a box's cavity
 (`brep_offset::an_ellipsoid_is_grown_shrunk_and_hollowed_on_its_exact_offset`, brep-bench's
 spheroids).
+
+## A face family's wall over a line or a whole spline is put on its own net, where a ball rolls and beside a sheet
+
+**Gate:** `family_rounds::a_family_rounded_on_its_walls_is_its_nets_rounded`, and in the solver's
+suite `family_rounds::a_familys_walls_are_rounded_by_their_edges_names`.
+
+**A face family's wall over a line or a whole spline is put on its own net** (`fit::on_nets`,
+`fit::family_own_net`), as a face on an affine image is: the wall keeps no offset of its own read,
+but it is its own net exactly (`family::own_net`, the net STEP writes it on, fit 0), so its face
+keeps its edges, each use inverted onto the net and the face held to its area, and a ball rolls on
+the net's exact offset.  Every entry that rolls a ball (`fillet::roll`, `roll_across`,
+`roll_beside`, `flat_along`, `smooth::rolls_on`, `rounded`) reads the solid so; and a Boolean puts
+an operand's family walls on their nets wherever the other operand has a B-spline face
+(`fit::beside_sheets`), so the round's piece, rolled on the net, and the wall it rounds are one
+surface (`ssi::same_within`) and every edge of one on the other is along it by its class.  A boat
+lofted as a family — two sides over cubic rails through four waterlines, a transom between their
+corners — rounded at its stem and a corner of its transom is the same boat sewn from the B-spline
+sheets over those nets and rounded so, to 1e-9; before, the ball was refused as having no offset
+read on the family, and then its piece as touching the family along no face of either.
 
 ## A crease along a curve no closed form carries a tube along is the ball carried along it
 

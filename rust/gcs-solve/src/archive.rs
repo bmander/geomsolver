@@ -211,6 +211,47 @@ impl Wire for crate::model::Given {
     }
 }
 
+crate::record!(crate::brep::recipe::FamilyWall { name, run, closed, nodes });
+
+/// A face family's walls, but for a carry its statements say, read of the drawing each time.
+impl Wire for crate::brep::recipe::Family {
+    fn put(&self, out: &mut Vec<u8>) -> Option<()> {
+        if self.carry.is_some() { return None }
+        self.spans.put(out)?;
+        self.at.put(out)?;
+        self.vanish.put(out)?;
+        self.loops.put(out)
+    }
+    fn get(r: &mut Reader<'_>) -> Option<Self> {
+        Some(Self { spans: r.read()?, at: r.read()?, vanish: r.read()?, loops: r.read()?, carry: None })
+    }
+}
+
+/// An edge's kind: a tool's curve or contact, posed, has no form here.
+impl Wire for crate::brep::family::Run {
+    fn put(&self, out: &mut Vec<u8>) -> Option<()> {
+        match self {
+            Self::Line => 0u8.put(out),
+            Self::Round => 1u8.put(out),
+            Self::Spline { degree, knots, weights } => {
+                2u8.put(out)?;
+                degree.put(out)?;
+                knots.put(out)?;
+                weights.put(out)
+            }
+            Self::Carried(_) | Self::Contact(_) => None,
+        }
+    }
+    fn get(r: &mut Reader<'_>) -> Option<Self> {
+        match r.read::<u8>()? {
+            0 => Some(Self::Line),
+            1 => Some(Self::Round),
+            2 => Some(Self::Spline { degree: r.read()?, knots: r.read()?, weights: r.read()? }),
+            _ => None,
+        }
+    }
+}
+
 impl Wire for Arc<[String]> {
     fn put(&self, out: &mut Vec<u8>) -> Option<()> { self.to_vec().put(out) }
     fn get(r: &mut Reader<'_>) -> Option<Self> { Some(r.read::<Vec<String>>()?.into()) }

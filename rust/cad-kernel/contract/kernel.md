@@ -106,12 +106,24 @@ in no layer.
 
 ## A search's warm start is forgotten at every arrangement and parallel item: a split is the same on any thread
 
-**Gate:** `arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`.
+**Gate:** `arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`,
+`family_rounds::a_kept_roll_is_the_same_whatever_its_thread_was_asked_before`,
+`creased_sheets::a_sheet_made_where_one_was_dropped_answers_with_its_own_foot`.
 
 A search's warm start (`util::warm`: a sheet's, a blend's, a wall's last foot) is forgotten at every
 arrangement and every parallel item and kept as it was across narration, so a split is the same bits
 run under a context that says `Say::Booleans` and one that does not, and on any thread
 (`arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`).
+
+What a boundary keeps of itself (`Brep::kept_of`, its nets) is made from no warm start either, and
+leaves its thread's as they were: whichever of its readers asks first makes it, on whichever thread,
+and every other takes it (`family_rounds::a_kept_roll_is_the_same_whatever_its_thread_was_asked_before`;
+the 3DBenchy's file differed run to run in the last digits of 24 000 of its lines).
+
+A start is kept by the surface's own number (`warm::Own`), never by its address: a sheet made where
+one was dropped answered the same point with the dropped one's foot
+(`creased_sheets::a_sheet_made_where_one_was_dropped_answers_with_its_own_foot`), and which sheets
+those were was the allocator's to choose, so one run in six wrote another file.
 
 ## What a caller sets is one context passed in, and the kernel reads no environment
 
@@ -131,7 +143,8 @@ other's, so two pieces of work counted apart are counted apart on any thread.
 ## Nothing is kept beside what it is read of: no `static` and no `thread_local!` outside `util`
 
 **Gate:** `context::no_static_and_no_thread_local_outside_util`,
-`arrangement::two_booleans_share_nothing_on_two_threads_or_in_either_order`.
+`arrangement::two_booleans_share_nothing_on_two_threads_or_in_either_order`,
+`family_rounds::a_familys_nets_are_read_once_and_kept_in_it`.
 
 What an operation keeps is a field of it (an arrangement's joins are its `Complex`'s, the feet it
 inverted its tolerant pool's), and what is read once of a curve or a sheet — a spline's span index,
@@ -140,7 +153,11 @@ or slid curve's size — is kept in the thing (`util::kept`), read the first tim
 dropped with it (#1082).  A kept slot is no part of what the thing is: a clone starts empty, every
 slot equals every other, and none prints; a thing is built through its constructors (`BSpline::of`,
 `Net::of`, `Blend::of`, `Turned::of`, `Slid::of`, `Trochoid::of`, and the `with_*` that make a
-changed one), and one changed in place while it is built forgets what it kept (`forget`).  So two
+changed one), and one changed in place while it is built forgets what it kept (`forget`).  A
+`Brep` keeps its edges' uses and its boundary put on its nets (`fit::on_nets`: each face on an
+affine image or a family's own net put on that net, which a body rounded run by run asks of every
+run, and its family walls' areas measured each time cost a Benchy minutes), and forgets both when
+it is changed in place (an editor taken of it, its faces renamed, its tolerances measured).  So two
 Booleans, on two threads or one after the other in either order, are the same bits, sharing nothing.
 Only `util`, the numerical ground, holds a `static` or a thread-local: the context, the meter, the
 warm starts and the parallel map's marks of its own workers.
@@ -252,6 +269,21 @@ text, every node it reads renamed by that node's identity, `Node::relabeled`, Si
 keys): the plan builds a node written twice once, a sweep's door is asked once by its identity, and
 a body's stratum is known by its terms' identities (`StratumKey`, `Strata::of`, `Offered`;
 docs/contract/rounds.md) — `solid_graph::a_nodes_identity_is_what_it_is_made_of`.
+
+## What a boundary keeps of itself its copies share, and a change parts them
+
+**Gate:** `family_rounds::a_familys_nets_are_read_once_and_kept_in_it`.
+
+**A boundary keeps what is read of the whole of it once** (`Brep::on_nets_kept`, the boundary on its
+nets; `Brep::kept_of`, whatever is made of it alone by all that is asked of it: the ball rolled along
+a whole smooth crease by its edges, the radius and the tolerance, a run's finished piece), and a copy,
+being the same boundary, shares it: a rim over fourteen walls is fourteen runs, each its stretch of
+one roll, and the gate of the region a run is of reads the piece the body built of it takes. A
+refusal is not kept. **Whatever changes a boundary parts it from its copies first** (`unshare`: the
+editor as it opens and as it finishes, `forget`, a renaming, a pole closed), and what is made by
+changing a copy starts from one that shares nothing (`apart`: moved, reflected, mapped) — a boat
+moved a hundred up and read on the nets of the boat it was a copy of would be rounded where it no
+longer stood.
 
 ## A program writes the solid graph, lowered to a recipe and built by its plan
 

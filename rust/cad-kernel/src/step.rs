@@ -18,7 +18,7 @@ use crate::util::space::{add,distance,dot,norm,scale};
 use std::fmt::Write;
 // a face's net and the fits of a loft, a tube and a family wall are the fit's (#1079), named here as
 // they always were
-pub use super::fit::{blend_net,face_net,tube_net,OnNet,EXACT,FIT};
+pub use super::fit::{blend_net,face_net,family_net,tube_net,OnNet,EXACT,FIT};
 pub(crate) use super::fit::{stretch,stretch_box,stretch_poles};
 
 /// A real as STEP writes one: shortest round-trip digits, a decimal point, `E` for the exponent.

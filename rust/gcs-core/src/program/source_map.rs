@@ -51,6 +51,10 @@ pub struct SourceMap {
     /// its names do and which of the program's components it is — what a reader asking what one
     /// instance made, and of which definition, reads (`boundary`).
     pub instances: Vec<Instanced>,
+    /// Whether the pass read no solid's faces though a block runs over some, the drawing not
+    /// solved yet (`program::at_solve::stands`): not the document's elaboration, but what its next
+    /// pass stands on.
+    pub(crate) unfaced: bool,
     /// Every pair of faces a `when … meets …` read apart where the drawing is seeded (#625), to
     /// be read again where it is solved (`program::meets`).
     pub(crate) apart: Vec<crate::flatten::Apart>,
@@ -425,5 +429,5 @@ crate::record!(Instanced { path, prefix, comp, drawn });
 crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, of_entity, of_constraint, names, writable, by_name, made, drawn,
-    twin_of, image_of, held_within, instances, apart, pruned, unmade, along, unread, unbuilt, holds, chosen,
+    twin_of, image_of, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, holds, chosen,
     unseeded, joined });

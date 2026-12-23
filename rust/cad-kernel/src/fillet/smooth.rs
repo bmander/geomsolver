@@ -63,21 +63,22 @@ fn tangent_at(b: &Brep,f: usize,g: usize,p: V) -> bool {
 /// Or, at an end, to where a face meets it at an angle and cuts it off there (`cut`, #1154 item
 /// 2a); or on round a loop that closes back onto the run asked (`closed`, #1154 item 2b: no ends,
 /// walked from the least of its edges, so every run of it rolls the one canal). Refused where the
-/// crease branches or goes on across no seam.
+/// crease branches or goes on across no seam — but, `bare`, a crease cut off at both its ends
+/// (`rolls_cut`).
 pub(super) struct Crease { links: Vec<Link>,ends: [u32;2],cut: [bool;2],closed: bool,changes: [Vec<Change>;2],side_faces: [Vec<usize>;2],
     alike: [Vec<usize>;2] }
 
 impl Crease {
     /// Whether the crease is cut off by a face at an end or closes round a loop (#1154 item 2):
-    /// built by `roll` alone, and there only where `roll_on` builds it — a run it refuses is left
-    /// to the run's own construction, as before.
+    /// built by `roll` and by the lowering's runs (`roll_whole`), and by `roll` only where `roll_on`
+    /// builds it — a run it refuses is left to the run's own construction, as before.
     pub(super) fn whole(&self) -> bool { self.closed || self.cut.iter().any(|&c| c) }
 }
 
 /// The vertex link `l` is walked to (`last`) or from.
 fn end_of(b: &Brep,l: &Link,last: bool) -> u32 { let v = b.edges()[l.edge].v; if l.back == last { v[0].raw() } else { v[1].raw() } }
 
-fn crease(b: &Brep,m: &Meeting,tol: f64) -> Result<Crease,KernelError> {
+fn crease(b: &Brep,m: &Meeting,tol: f64,bare: bool) -> Result<Crease,KernelError> {
     let names = &m.names;
     if m.stops.len() != 2 {
         return Err(KernelError::failed(format!("the fillet of {names} runs on across a seam round a loop that closes, which is not built yet")))
@@ -215,16 +216,7 @@ fn crease(b: &Brep,m: &Meeting,tol: f64) -> Result<Crease,KernelError> {
         fs
     };
     let side_faces = [faces_of(0),faces_of(1)];
-    // (a side's face changing only across a seam: one face of a side the crease leaves and comes
-    // back to is no strip of one face)
-    for k in 0..2 {
-        // (round a loop, a side coming back at its end onto the face it started on)
-        let fs = &side_faces[k][..side_faces[k].len()-usize::from(closed && side_faces[k].len() > 1)];
-        if (1..fs.len()).any(|i| fs[..i].contains(&fs[i])) {
-            return Err(KernelError::failed(format!("the fillet of {names} goes on across a seam back onto a face it left")))
-        }
-    }
-    if side_faces.iter().all(|fs| fs.len() == 1) {
+    if side_faces.iter().all(|fs| fs.len() == 1) && !(bare && cut[0] && cut[1]) {
         return Err(KernelError::failed(format!("the fillet of {names} goes on across no seam")))
     }
     Ok(Crease {links,ends,cut,closed,changes,side_faces,alike})
@@ -244,7 +236,12 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         if !b.faces()[f].surface.has_parallel() {
             return Err(KernelError::failed(format!("`{}` ({}) has no offset read yet, so no ball rolls on it",b.faces()[f].name,b.faces()[f].surface.kind())))
         }
-        match b.faces()[f].surface.parallel(side(f)*r,tol) {
+        // (a sheet's ball rolls on past its patch over the sheet as it is read there, run on along
+        // its tangents, `geom::run_on_net`, as its strip and its caps are: carried on by its own
+        // polynomials, its offset bends away from them)
+        let own = &b.faces()[f].surface;
+        let read = match own { Surface::BSpline(frame,n) => crate::geom::run_on_kept(n).map(|n| Surface::BSpline(*frame,n)),_ => None };
+        match read.as_ref().unwrap_or(own).parallel(side(f)*r,tol) {
             Some(Offset::Surface(s)) => Ok(s),
             _ => Err(KernelError::failed(format!("the ball of {names} of radius {r} closes `{}`'s offset onto a curve or a point: a ball \
                 standing still is not rolled on across a seam",b.faces()[f].name))),
@@ -285,11 +282,12 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let middle = if closed { Some(middle()?) } else { None };
     let (c_start,c_end) = match middle { Some((c,_)) => (c,c), None => (centre_over(0),centre_over(1)) };
     // **where a face cuts the crease off, what cuts the run off there** (`end_at`, as `roll` cuts
-    // one off), and how far past it the ball rolls on before its section is cut off whole: `4 r`
-    // over the sine the cut meets the run at, as `roll` reads it
+    // one off), and the most the ball rolls on past it, its section cut off whole sooner (`walk`):
+    // `4 r` over the sine the cut meets the run at
     let mut trims: Vec<Trim> = Vec::new();
     let mut ending: Vec<usize> = Vec::new();
     let mut beyond = [0.;2];
+    let mut outward = [[0.;3];2];
     for j in 0..2 {
         if !cut[j] { continue }
         let (l,_,o,ways) = &framed[j];
@@ -302,8 +300,12 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         let e = [toward(&o[0],l.faces[0],c),toward(&o[1],l.faces[1],c)];
         let along = unit(cross(e[0],e[1]));
         beyond[j] = trim.cuts.iter().map(|x| x.beyond(trim.o,along,r)).fold(0.,f64::max);
+        // (the way off the crease there: away from its other end)
+        let other = b.vertices()[ends[1-j] as usize].p;
+        outward[j] = if dot(along,sub(b.vertices()[ends[j] as usize].p,other)) >= 0. { along } else { scale(along,-1.) };
         trims.push(trim);
     }
+    let ran_on = beyond;
     // the crease's way at its start, into the run
     let crease_way = |l: &Link,at_end: bool| -> Result<V,KernelError> {
         let ed = &b.edges()[l.edge];
@@ -314,6 +316,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let size = b.size();
     // **each seam's side**: from the seam toward the face going on, square to it in the faces'
     // common tangent plane, read off the crease's way across it at its vertex
+    #[derive(Clone)]
     struct Seam { curve: Curve,sign: f64,from: usize }
     let seams: [Vec<Seam>;2] = {
         let mut out: [Vec<Seam>;2] = [Vec::new(),Vec::new()];
@@ -344,18 +347,13 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         let w = unit(cross(s.curve.tangent(t),b.faces()[s.from].outward_gradient(at)));
         s.sign*dot(sub(q,at),w)
     };
-    // **the ball's stretches**: from the start, on each pair's offsets' meeting, to where a contact
-    // crosses its side's next seam, or to the end
-    let mut stretches: Vec<Stretch> = Vec::new();
-    let mut at_face = [0usize,0usize];
-    let (mut c,mut way) = (c_start,match middle { Some((_,way)) => way, None => crease_way(&links[0],false)? });
     let step = r/16.;
-    let most = (64.*size/step) as usize;
-    loop {
-        let faces = [side_faces[0][at_face[0]],side_faces[1][at_face[1]]];
+    // **the meeting of a pair's offsets through `c`**, the one going on along `way` there: the
+    // offsets, their meeting, its curve, the curve's parameter at `c` and the way along it
+    let meeting_at = |faces: [usize;2],c: V,way: V|
+        -> Result<(Surface,Surface,super::super::geom::Traced,Curve,f64,f64),KernelError> {
         let (oa,ob) = (offset(faces[0])?,offset(faces[1])?);
         let onto = super::super::geom::Traced::new(oa.clone(),ob.clone(),Vec::new(),false);
-        // the offsets' meeting through `c`, the one going on along `way` there
         let curves = match super::super::ssi::intersect(&oa,&ob,tol) {
             super::super::ssi::Ssi::Curves(cs) => cs,
             super::super::ssi::Ssi::Same => return Err(KernelError::failed(format!("{names} lie on one surface"))),
@@ -372,14 +370,8 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             }
         };
         let near = |cv: &Curve| { let t = cv.inverse(c); (distance(cv.point(t),c),t) };
-        // (`length` along the curve from `t` the way `dir` goes, in steps of `step`)
-        let on = |cv: &Curve,t: f64,dir: f64,length: f64| {
-            let (mut t,mut walked) = (t,0.);
-            while walked < length { t += dir*step/norm(cv.tangent(t)).max(1e-300); walked += step }
-            t
-        };
         let bar = 1e-6*(1.+norm(c));
-        let (curve,t0,dir) = curves.into_iter().filter_map(|cv| {
+        let (curve,t,dir) = curves.into_iter().filter_map(|cv| {
             let (off,t) = near(&cv);
             if off > bar.max(1e3*tol) { return None }
             let d = cv.tangent(t);
@@ -388,10 +380,171 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         }).max_by(|x,y| x.2.abs().total_cmp(&y.2.abs()))
             .map(|(cv,t,along)| (cv,t,if along < 0. { -1. } else { 1. }))
             .ok_or_else(|| KernelError::failed(format!("the ball of {names} rolls off its offsets' meeting")))?;
-        // (a start a face cuts off rolled from `beyond` before it)
-        let t0 = if stretches.is_empty() && cut[0] { on(&curve,t0,-dir,beyond[0]) } else { t0 };
+        Ok((oa,ob,onto,curve,t,dir))
+    };
+    let contacts_on = |oa: &Surface,ob: &Surface,faces: [usize;2],c: V| -> [V;2] {
+        [add(c,scale(toward(oa,faces[0],c),r)),add(c,scale(toward(ob,faces[1],c),r))]
+    };
+    let guide_of = |curve: &Curve,t: [f64;2]| -> Result<Option<BSpline>,KernelError> {
+        Ok(match curve {
+            Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..) => None,
+            _ => Some(smooth_guide(curve,t[0],t[1]-t[0]).ok_or_else(|| KernelError::failed("the spine could not be read smoothly"))?),
+        })
+    };
+    // **past a cut end, each side's seams onward** (#1154 item 2c): the ball rolled on past the
+    // vertex stands against each side's smooth surface as the field reads it (`a.smooth`), so where
+    // a contact crosses a seam of its face into a face going on from it tangent — the band's ramp
+    // into the knuckle rounding it into the bow, past the carrier that cuts its crease off at a few
+    // degrees — it rolls on against that face.  Each tangent seam of side `k`'s face `f` off the
+    // crease into a face of neither the side's pieces of one surface nor the other side, of nothing
+    // ending the run and not walked into already — a face the side goes on into elsewhere along the
+    // crease is one too, across the very seam it does (a band's upper crease reaching its knuckle at
+    // one end, cut off short of it at the other, the seam one edge across the band) — with the face
+    // it goes on into; its side read so that `inside`, a point of `f`, stands short of it (a seam
+    // behind the end, the crease's own, the contact rolling away from it never crosses)
+    let onward = |k: usize,f: usize,inside: V,walked: &[usize]| -> Vec<(Seam,usize)> {
+        let mut out: Vec<(Seam,usize)> = Vec::new();
+        for co in b.faces()[f].loops.iter().flatten() {
+            let e = co.edge.index();
+            if chain.contains(&e) { continue }
+            let [x,y] = m.uses[e].as_slice() else { continue };
+            let g = if x.0 == f { y.0 } else { x.0 };
+            if g == f || alike[k].contains(&g) || sides_all[1-k].contains(&g) || ending.contains(&g) || walked.contains(&g)
+                || out.iter().any(|(_,h)| *h == g) { continue }
+            let EdgeCurve::Curve(curve) = &b.edges()[e].curve else { continue };
+            if !super::overrun::seam(b,e,f,g) { continue }
+            let t = curve.inverse(inside);
+            let at = curve.point(t);
+            let w = unit(cross(curve.tangent(t),b.faces()[f].outward_gradient(at)));
+            let d = dot(sub(inside,at),w);
+            if d.abs() <= 1e-9*(1.+norm(inside)) { continue }
+            out.push((Seam {curve:curve.clone(),sign:if d > 0. { -1. } else { 1. },from:f},g));
+        }
+        out
+    };
+    // **rolled on past a cut end until its whole section lies beyond the cut** (its centre, arc and
+    // corner, as `roll` reads a run's), at most `length`: a carrier the crease skims at a few
+    // degrees may curve back across the rolled-on canal, which `4 r` over the sine overshoots into
+    // and ends on.  From `t` along `curve` the way `dir` goes, in steps of `step`, to where the
+    // section is past `trim`, or a contact (`contacts`) first crosses one of each side's seams
+    // onward: where it stops, how far it rolled, the side and the seam crossed, and whether past
+    let walk = |curve: &Curve,t: f64,dir: f64,length: f64,contacts: &dyn Fn(V) -> [V;2],ahead: &[Vec<(Seam,usize)>;2],
+        trim: &Trim| -> (f64,f64,Option<(usize,usize)>,bool) {
+        let cut_off = |c: V| {
+            let x = contacts(c);
+            let e = [0,1].map(|k| unit(sub(x[k],c)));
+            let corner = across(c,e,r);
+            trim.past((0..=8).map(|i| add(c,scale(slerp(e[0],e[1],i as f64/8.),r))).chain([c,corner]),0.1*r)
+        };
+        let (mut t,mut walked) = (t,0.);
+        while walked < length {
+            if cut_off(curve.point(t)) { return (t,walked,None,true) }
+            let t1 = t+dir*step/norm(curve.tangent(t)).max(1e-300);
+            let mut first: Option<(f64,usize,usize)> = None;
+            for k in 0..2 {
+                for (i,(s,_)) in ahead[k].iter().enumerate() {
+                    let g = |x: f64| past(s,contacts(curve.point(x))[k]);
+                    let (g0,g1) = (g(t),g(t1));
+                    if !(g0 <= 0. && g1 > 0.) { continue }
+                    let root = crate::util::roots::bracketed_root(|x| Some(g(x)),t,g0,t1,g1,1e-15*(1.+t.abs()));
+                    // (where the contact crosses the seam itself, not its line run on far off: a face
+                    // with a seam at either end, the far one's plane cut across the near end's roll)
+                    let x = contacts(curve.point(root))[k];
+                    if distance(x,s.curve.point(s.curve.inverse(x))) > r { continue }
+                    if first.is_none_or(|f| (root-f.0)*dir < 0.) { first = Some((root,k,i)) }
+                }
+            }
+            if let Some((root,k,i)) = first { return (root,walked+step*(root-t)/(t1-t),Some((k,i)),false) }
+            t = t1;
+            walked += step;
+        }
+        (t,walked,None,false)
+    };
+    // **on across the seams onward**, from where a contact crossed one (side `k`, seam `i` of
+    // `ahead`) at the ball over `c`, rolling the way `way`, `left` still to roll: each stretch, in
+    // the order rolled, and each switch — the side, its seam (its side read from the face it leaves
+    // into the face it enters), the face entered and the contact where it crossed
+    let cascade = |mut cur: [usize;2],mut c: V,mut way: V,mut left: f64,mut hit: (usize,usize),mut ahead: [Vec<(Seam,usize)>;2],
+        trim: &Trim| -> Result<(Vec<Stretch>,Vec<(usize,Seam,usize,V)>),KernelError> {
+        let (mut out,mut switched): (Vec<Stretch>,Vec<(usize,Seam,usize,V)>) = (Vec::new(),Vec::new());
+        let mut walked: [Vec<usize>;2] = [vec![cur[0]],vec![cur[1]]];
+        loop {
+            let (k,i) = hit;
+            let (seam,g) = ahead[k].swap_remove(i);
+            cur[k] = g;
+            walked[k].push(g);
+            let (oa,ob,onto,curve,t,dir) = meeting_at(cur,c,way)?;
+            let contacts = |x: V| contacts_on(&oa,&ob,cur,x);
+            let at = contacts(c)[k];
+            switched.push((k,seam,g,at));
+            ahead[k] = onward(k,g,at,&walked[k]);
+            let (t_x,rolled,next,_) = walk(&curve,t,dir,left,&contacts,&ahead,trim);
+            out.push(Stretch {faces:cur,onto,curve:curve.clone(),t:[t,t_x],guide:guide_of(&curve,[t,t_x])?});
+            left -= rolled;
+            match next {
+                Some(h) if left > 0. => {
+                    hit = h;
+                    c = curve.point(t_x);
+                    way = scale(unit(curve.tangent(t_x)),dir);
+                }
+                _ => break,
+            }
+        }
+        Ok((out,switched))
+    };
+    // **the ball's stretches**: from the start, on each pair's offsets' meeting, to where a contact
+    // crosses its side's next seam, or to the end — and past a cut end, on across the seams onward
+    // (rolled back from a cut start first, the stretches before it turned to run forward)
+    let mut stretches: Vec<Stretch> = Vec::new();
+    let mut before: Vec<(usize,Seam,usize,V)> = Vec::new();
+    let mut after: Vec<(usize,Seam,usize,V)> = Vec::new();
+    let mut start_at: Option<V> = None;
+    let mut start_rolled = beyond[0];
+    // (the trim at end `j`: `trims` holds the cut ends' alone)
+    let trim_at = |j: usize| &trims[(0..j).filter(|&i| cut[i]).count()];
+    if cut[0] && !closed {
+        let faces = links[0].faces;
+        let way = scale(crease_way(&links[0],false)?,-1.);
+        let (oa,ob,_,curve,t,dir) = meeting_at(faces,c_start,way)?;
+        let contacts = |x: V| contacts_on(&oa,&ob,faces,x);
+        let p = b.vertices()[ends[0] as usize].p;
+        let ahead = [0,1].map(|k| onward(k,faces[k],p,&[]));
+        let (t_x,rolled,hit,_) = walk(&curve,t,dir,beyond[0],&contacts,&ahead,&trims[0]);
+        start_rolled = rolled;
+        if let Some(h) = hit {
+            let x = curve.point(t_x);
+            start_at = Some(x);
+            let (mut back,switched) = cascade(faces,x,scale(unit(curve.tangent(t_x)),dir),beyond[0]-rolled,h,ahead,&trims[0])?;
+            back.reverse();
+            for s in &mut back {
+                s.t.swap(0,1);
+                s.guide = guide_of(&s.curve,s.t)?;
+            }
+            stretches = back;
+            before = switched;
+        }
+    }
+    let rolled_back = stretches.len();
+    let mut at_face = [0usize,0usize];
+    let (mut c,mut way) = (c_start,match middle { Some((_,way)) => way, None => crease_way(&links[0],false)? });
+    let most = (64.*size/step) as usize;
+    let mut onward_end: Option<((usize,usize),[Vec<(Seam,usize)>;2],f64)> = None;
+    loop {
+        let faces = [side_faces[0][at_face[0]],side_faces[1][at_face[1]]];
+        let (oa,ob,onto,curve,t0,dir) = meeting_at(faces,c,way)?;
+        // (`length` along the curve from `t` the way `dir` goes, in steps of `step`)
+        let on = |cv: &Curve,t: f64,dir: f64,length: f64| {
+            let (mut t,mut walked) = (t,0.);
+            while walked < length { t += dir*step/norm(cv.tangent(t)).max(1e-300); walked += step }
+            t
+        };
+        // (a start a face cuts off rolled from `beyond` before it, or from where a contact rolled
+        // back crossed a seam onward)
+        let t0 = if stretches.len() == rolled_back && cut[0] {
+            match start_at { Some(x) => curve.inverse(x), None => on(&curve,t0,-dir,start_rolled) }
+        } else { t0 };
         let centre = |t: f64| curve.point(t);
-        let contacts = |c: V| [add(c,scale(toward(&oa,faces[0],c),r)),add(c,scale(toward(&ob,faces[1],c),r))];
+        let contacts = |c: V| contacts_on(&oa,&ob,faces,c);
         // what ends this stretch between `t` and `t'`: a contact crossing its next seam, the end
         let last_pair = (0..2).all(|k| at_face[k]+1 == side_faces[k].len());
         // (on a closed curve, the end's parameter the first one reached going `dir` from `t0`)
@@ -412,8 +565,16 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
                     if distance(centre(te),c_end) > 1e3*tol.max(1e-9*(1.+norm(c_end))) {
                         return Err(KernelError::failed(format!("the ball of {names} misses the end of its run")))
                     }
-                    // (an end a face cuts off rolled on `beyond` past it)
-                    found = Some((if cut[1] { on(&curve,te,dir,beyond[1]) } else { te },[false,false]));
+                    // (an end a face cuts off rolled on `beyond` past it, to where a contact crosses
+                    // a seam onward)
+                    let t_on = if cut[1] {
+                        let p = b.vertices()[ends[1] as usize].p;
+                        let ahead = [0,1].map(|k| onward(k,faces[k],p,&[]));
+                        let (t_x,rolled,hit,_) = walk(&curve,te,dir,beyond[1],&contacts,&ahead,trim_at(1));
+                        if let Some(h) = hit { onward_end = Some((h,ahead,beyond[1]-rolled)) }
+                        t_x
+                    } else { te };
+                    found = Some((t_on,[false,false]));
                     break;
                 }
             }
@@ -441,15 +602,37 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         let Some((t_out,switch)) = found else {
             return Err(KernelError::failed(format!("the ball of {names} rolls on and never reaches its run's end")))
         };
-        let guide = match &curve {
-            Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..) => None,
-            _ => Some(smooth_guide(&curve,t0,t_out-t0).ok_or_else(|| KernelError::failed("the spine could not be read smoothly"))?),
-        };
+        let guide = guide_of(&curve,[t0,t_out])?;
         stretches.push(Stretch {faces,onto,curve:curve.clone(),t:[t0,t_out],guide});
-        if !switch.iter().any(|&s| s) { break }
+        if !switch.iter().any(|&s| s) {
+            if let Some((hit,ahead,left)) = onward_end.take() {
+                let (more,switched) = cascade(faces,curve.point(t_out),scale(unit(curve.tangent(t_out)),dir),left,hit,ahead,trim_at(1))?;
+                stretches.extend(more);
+                after = switched;
+            }
+            break
+        }
         c = curve.point(t_out);
         way = scale(unit(curve.tangent(t_out)),dir);
         for k in 0..2 { if switch[k] { at_face[k] += 1 } }
+    }
+    // **each side's faces in turn and the seams between them**: the crease's own, and before and
+    // after them those a contact crossed onward past a cut end — each seam with the crease's vertex
+    // it starts at, none for one onward (it starts where the crease carried on meets it, `onward_v`)
+    let mut faces_in_turn: [Vec<usize>;2] = side_faces.clone();
+    let mut seams_in_turn: [Vec<Seam>;2] = seams.clone();
+    let mut starts_at: [Vec<Option<u32>>;2] = [0,1].map(|k| changes[k].iter().map(|c| Some(c.vertex)).collect());
+    let mut rolled_before = [0usize;2];
+    for (k,seam,g,_) in &before {
+        faces_in_turn[*k].insert(0,*g);
+        seams_in_turn[*k].insert(0,Seam {curve:seam.curve.clone(),sign:-seam.sign,from:*g});
+        starts_at[*k].insert(0,None);
+        rolled_before[*k] += 1;
+    }
+    for (k,seam,g,_) in &after {
+        faces_in_turn[*k].push(*g);
+        seams_in_turn[*k].push(seam.clone());
+        starts_at[*k].push(None);
     }
     // **the run's parameter**: each stretch over a share of `[0, 1]` as long as it is
     let lengths: Vec<f64> = stretches.iter()
@@ -475,7 +658,9 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     // ball on the face beyond's offset and the other side's face's in its stretch, each stretch of
     // it within one of the crease's
     // (tangent seams alone: no lip is rolled against beside a smooth crease)
-    let beside: Vec<_> = super::overrun::seams_beside(b,&m.uses,&sides_all,&chain,&ending).into_iter()
+    // (a face gone on into onward is a side's, no seam beside it)
+    let sides_beside: [Vec<usize>;2] = [0,1].map(|k| sides_all[k].iter().chain(&faces_in_turn[k]).copied().collect());
+    let beside: Vec<_> = super::overrun::seams_beside(b,&m.uses,&sides_beside,&chain,&ending).into_iter()
         .filter(|x| x.tangent).collect();
     let over = if beside.is_empty() { Vec::new() } else { super::overrun::overruns(b,&beside,&on_faces,r,tol,[false;2],false).0 };
     let meets: Vec<(usize,super::super::geom::Traced)> = over.iter().map(|o| {
@@ -533,10 +718,15 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let mut starts: [[VertexId;2];2];
     let mut across_ends: [EdgeId;2];
     let mut cap_curves: [[Option<usize>;2];2] = [[None;2];2];
-    let mut run_on: [Option<usize>;2] = [None;2];
+    // (at a cut end, the crease carried on: each piece of it, with the index of the face in turn it
+    // lies on on each side)
+    let mut run_on: Vec<(usize,[usize;2])> = Vec::new();
     // (at a cut end, each face's surface as the ball rolls on past the vertex: a sheet run on along
-    // its tangents past its edge as far as the cap reaches, `run_on_past`, as `roll` rolls a run on)
-    let mut end_surfaces: [Option<[Surface;2]>;2] = [None,None];
+    // its tangents past its edge as far as the cap reaches, `run_on_past`, as `roll` rolls a run on —
+    // by each side and its face's index in turn)
+    let mut carried_on: std::collections::BTreeMap<(usize,usize),Surface> = std::collections::BTreeMap::new();
+    // (where the crease carried on meets each seam onward: by its side and its index in turn)
+    let mut onward_v: std::collections::BTreeMap<(usize,usize),VertexId> = std::collections::BTreeMap::new();
     if closed {
         let v = [0,1].map(|k| out.vertex(net.point(u0,[v0,v1][k])));
         starts = [v,v];
@@ -556,14 +746,54 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             starts[j] = cv;
             let arc = out.edge(EdgeCurve::Curve(super::row(&net,[0,last_u][j])),[v0,v1],cv);
             across_ends[j] = arc;
-            // the two faces at this end, their meeting carried on past the vertex
-            let l = if j == 0 { links[0] } else { *links.last().unwrap() };
+            // the two faces at this end, their meeting carried on past the vertex — and past each
+            // seam onward a contact crossed, the meeting of the faces gone on into
             let vertex = b.vertices()[ends[j] as usize].p;
             let pts: Vec<V> = (0..=8).flat_map(|i| [0,1].map(|k| net.point(end+(at_u(0.5)-end)*i as f64/64.,[v0,v1][k]))).chain([vertex]).collect();
             let (c,e) = frame_at([0.,1.][j]);
             let reach: Vec<V> = pts.iter().copied().chain([across(c,e,r)]).collect();
-            let surfaces = l.faces.map(|f| { let s = &b.faces()[f].surface; super::run_on_past(s,&reach).unwrap_or_else(|| reframed(s,&pts)) });
-            end_surfaces[j] = Some(surfaces.clone());
+            let carry = |f: usize| { let s = &b.faces()[f].surface; match s {
+                Surface::Extrusion(..) => super::carried_on(s,&reach),
+                _ => super::run_on_past(s,&reach).unwrap_or_else(|| reframed(s,&pts)),
+            } };
+            let mut at: [usize;2] = [0,1].map(|k| if j == 0 { rolled_before[k] } else { rolled_before[k]+side_faces[k].len()-1 });
+            let mut surfaces = [0,1].map(|k| carry(faces_in_turn[k][at[k]]));
+            for k in 0..2 { carried_on.entry((k,at[k])).or_insert_with(|| surfaces[k].clone()); }
+            let (mut from_v,mut from_p) = (copied[&ends[j]],vertex);
+            for (k,seam,g,x) in [&before,&after][j] {
+                let k = *k;
+                // where the crease carried on meets the seam: the point of the seam's curve, nearest
+                // where the contact crossed it, on the other side's surface
+                let o = &surfaces[1-k];
+                let t_x = seam.curve.inverse(*x);
+                // (within `4 r` of it, or as far again as the contact stands off the other side's
+                // surface: where the two faces meet shallow, the crease runs `r` over the tangent of
+                // half their angle off the contact — 1.2 at a round of 0.2 on a bow's wall meeting a
+                // side's plane at 19°)
+                let speed = norm(seam.curve.tangent(t_x)).max(1e-300);
+                let f = |t: f64| o.implicit(seam.curve.point(t));
+                let span = (4.*r).max(4.*f(t_x).abs())/speed;
+                const N: usize = 64;
+                let root = (1..=N).find_map(|i| [-1.,1.].into_iter().find_map(|w: f64| {
+                    let (a,z) = (t_x+w*span*(i-1) as f64/N as f64,t_x+w*span*i as f64/N as f64);
+                    let (fa,fz) = (f(a),f(z));
+                    (fa*fz <= 0.).then(|| crate::util::roots::bracketed_root(|t| Some(f(t)),a,fa,z,fz,1e-15*(1.+t_x.abs())))
+                })).ok_or_else(|| KernelError::failed(format!("the crease of {names} carried on past its end meets no seam its contact \
+                    crosses onward")))?;
+                let p = seam.curve.point(root);
+                let pv = out.vertex(p);
+                let meeting = super::super::geom::Traced::new(surfaces[0].clone(),surfaces[1].clone(),Vec::new(),false);
+                let (curve,err) = super::fitted(&meeting,from_p,p,&|s| crate::util::space::lerp(from_p,p,s),tol)?;
+                worst = worst.max(err);
+                let piece = out.edge(EdgeCurve::Curve(curve),[0.,1.],[from_v,pv]).index();
+                run.push(piece);
+                run_on.push((piece,at));
+                onward_v.insert((k,if j == 0 { at[k]-1 } else { at[k] }),pv);
+                at[k] = if j == 0 { at[k]-1 } else { at[k]+1 };
+                surfaces[k] = carry(*g);
+                carried_on.entry((k,at[k])).or_insert_with(|| surfaces[k].clone());
+                (from_v,from_p) = (pv,p);
+            }
             let meeting = super::super::geom::Traced::new(surfaces[0].clone(),surfaces[1].clone(),Vec::new(),false);
             // the section at the end: through the ball's centre, square to its arc's plane, its normal
             // away from the run
@@ -573,11 +803,11 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             let n = if dot(n,inward) > 0. { scale(n,-1.) } else { n };
             let k_end = super::crossing_plane(&meeting,c,n,across(c,e,r));
             let k_v = out.vertex(k_end);
-            let (curve,err) = super::fitted(&meeting,k_end,vertex,&|s| crate::util::space::lerp(k_end,vertex,s),tol)?;
+            let (curve,err) = super::fitted(&meeting,k_end,from_p,&|s| crate::util::space::lerp(k_end,from_p,s),tol)?;
             worst = worst.max(err);
-            let ext = out.edge(EdgeCurve::Curve(curve),[0.,1.],[k_v,copied[&ends[j]]]).index();
+            let ext = out.edge(EdgeCurve::Curve(curve),[0.,1.],[k_v,from_v]).index();
             run.push(ext);
-            run_on[j] = Some(ext);
+            run_on.push((ext,at));
             let cap_plane = Surface::Plane(Frame::about(c,n));
             let mut cap = vec![arc.index()];
             for k in 0..2 {
@@ -600,6 +830,9 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         }
         out
     };
+    if (0..2).any(|k| switches[k].len() != seams_in_turn[k].len()) {
+        return Err(KernelError::failed(format!("the ball of {names} changes face other than where its seams are")))
+    }
     let mut seam_edges: [Vec<Option<usize>>;2] = [Vec::new(),Vec::new()];
     let mut contact_edges: [Vec<(EdgeId,[f64;2])>;2] = [Vec::new(),Vec::new()];
     // each face's pieces of the contact (in order along it), and the seams beside the crease its
@@ -663,20 +896,20 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             // contact the canal touches the face along, which its fit leaves a hair off (7e-7 on
             // #3DBenchy's well, the contact on the wall running on past the seam that much, a sliver
             // the Boolean refused)
-            let on = |u: f64| past(&seams[k][i],net.point(at_u(u),[v0,v1][k]));
+            let on = |u: f64| past(&seams_in_turn[k][i],net.point(at_u(u),[v0,v1][k]));
             let reach = 1e-4;
             let u = match (on(u-reach),on(u+reach)) {
                 (a,z) if a*z < 0. => crate::util::roots::bracketed_root(|x| Some(on(x)),u-reach,a,u+reach,z,1e-15),
                 _ => u,
             };
             let x = net.point(at_u(u),[v0,v1][k]);
-            let change = &changes[k][i];
-            let v = copied[&change.vertex];
-            let vp = b.vertices()[change.vertex as usize].p;
+            // (the crease's vertex the seam starts at, or where the crease carried on meets one onward)
+            let v = match starts_at[k][i] { Some(vertex) => copied[&vertex], None => onward_v[&(k,i)] };
+            let vp = out.vertices()[v.index()].p;
             // the contact crossing the seam at the crease's vertex itself: no seam between them
             let (xv,seam) = if distance(x,vp) <= 1e3*tol.max(1e-12*(1.+norm(vp))) { (v,None) } else {
                 let xv = out.vertex(x);
-                let curve = &seams[k][i].curve;
+                let curve = &seams_in_turn[k][i].curve;
                 let (tv,tx) = (curve.inverse(vp),curve.inverse(x));
                 let e = if tv <= tx { out.edge(EdgeCurve::Curve(curve.clone()),[tv,tx],[v,xv]) }
                     else { out.edge(EdgeCurve::Curve(curve.clone()),[tx,tv],[xv,v]) };
@@ -705,36 +938,49 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             super::strip(&mut out,&walk,&crease,&surface,b.faces()[f].reversed != concave,["a","b"][k])?;
             continue
         }
-        for (i,&f) in side_faces[k].iter().enumerate() {
+        // each link's stretch of the side: the faces the side has crossed into before it (a face
+        // the side comes back to is a strip of its own each time), round a loop the last stretch
+        // the first's where the side comes back onto the face it started on
+        // (each face in turn: those gone on into onward before the crease's own first)
+        let n = faces_in_turn[k].len();
+        let mut stretch = rolled_before[k];
+        let visits: Vec<usize> = links.iter().enumerate().map(|(j,l)| {
+            if j > 0 && l.faces[k] != links[j-1].faces[k] { stretch += 1 }
+            if closed && n > 1 && stretch+1 == n { 0 } else { stretch }
+        }).collect();
+        for (i,&f) in faces_in_turn[k].iter().enumerate() {
             // (round a loop, the face it started on and comes back to is one strip, built at the
             // start)
-            let back = closed && i > 0 && side_faces[k][0] == f;
+            let back = closed && i > 0 && i+1 == n;
             if back { continue }
-            // the crease's edges on this face, its seams at either end, its stretch of the contact
-            let mut es: Vec<usize> = links.iter().zip(&run).filter(|(l,_)| l.faces[k] == f).map(|(_,&e)| e).collect();
+            // the crease's edges on this stretch, its seams at either end, its stretch of the contact
+            let mut es: Vec<usize> = links.iter().zip(&run).zip(&visits).filter(|(_,&s)| s == i).map(|((_,&e),_)| e).collect();
             if i > 0 { es.extend(seam_edges[k][i-1]) }
             if i < seam_edges[k].len() { es.extend(seam_edges[k][i]) }
             es.extend(on_face[k][i].iter().map(|&(e,_)| e.index()));
             es.extend(seams_crossed[k][i].iter().copied());
             if closed && i == 0 {
-                let n = side_faces[k].len();
                 es.extend(seam_edges[k][n-2]);
                 es.extend(on_face[k][n-1].iter().map(|&(e,_)| e.index()));
                 es.extend(seams_crossed[k][n-1].iter().copied());
             }
             // (at an end a face cuts off, the crease carried on and the cap's curve)
-            for (j,last) in [(0,i == 0),(1,i+1 == side_faces[k].len())] {
-                if !last { continue }
-                es.extend(run_on[j]);
-                es.extend(cap_curves[j][k]);
+            es.extend(run_on.iter().filter(|(_,at)| at[k] == i).map(|&(e,_)| e));
+            for (j,last) in [(0,i == 0),(1,i+1 == n)] {
+                if last { es.extend(cap_curves[j][k]) }
             }
             let (edges,vertices) = (out.edges(),out.vertices());
             let pts: Vec<V> = es.iter().flat_map(|&e| { let ed = &edges[e];
                 (0..8).map(move |j| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*j as f64/8.,vertices)) }).collect();
-            // (a face the crease is carried on past a cut end on: the surface it was carried on)
-            let carried = [(0,i == 0),(1,i+1 == side_faces[k].len())].into_iter()
-                .find_map(|(j,last)| if last { end_surfaces[j].as_ref().map(|s| s[k].clone()) } else { None });
-            let surface = carried.unwrap_or_else(|| reframed(&b.faces()[f].surface,&pts));
+            // (a face the crease is carried on past a cut end on: the surface it was carried on —
+            // a sheet's run on past every edge its strip reaches, the contact running on past both
+            // of a crease's ends on its one face)
+            let carried = carried_on.get(&(k,i)).cloned();
+            let own = &b.faces()[f].surface;
+            let surface = match own {
+                Surface::BSpline(..) => super::run_on_past(own,&pts),
+                _ => None,
+            }.or(carried).unwrap_or_else(|| reframed(own,&pts));
             let reversed = b.faces()[f].reversed != concave;
             let l = closed_loop(out.as_brep(),&es,&surface)?;
             out.face(Face {surface,reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],
@@ -749,15 +995,16 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
             name:["a","b"][o.k].into()});
     }
     out.measure_tolerances();
-    // what the Booleans after it know of its canal: its contact with each analytic face's surface,
-    // the stretch of the contact on that face
+    // what the Booleans after it know of its canal: its contact with each face's surface, the
+    // stretch of the contact on that face, where it lies on a sheet all along too (`lies_on`)
     let canal = out.faces().iter().map(|f| &f.surface).find(|s| matches!(s,Surface::BSpline(_,n) if **n == net)).cloned();
     if let Some(canal) = canal {
         for k in 0..2 {
-            for (i,&f) in side_faces[k].iter().enumerate() {
+            for (i,&f) in faces_in_turn[k].iter().enumerate() {
                 let s = &b.faces()[f].surface;
-                if !analytic(s) { continue }
-                let curves = on_face[k][i].iter().map(|&(_,span)| Curve::BSpline(Arc::new(contacts[k].segment(span)))).collect();
+                let on: Vec<BSpline> = on_face[k][i].iter().map(|&(_,span)| contacts[k].segment(span)).collect();
+                if !analytic(s) && !on.iter().all(|c| super::lies_on(c,s,tol)) { continue }
+                let curves = on.into_iter().map(|c| Curve::BSpline(Arc::new(c))).collect();
                 out.give(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],curves,touches:Vec::new()});
             }
         }
@@ -777,7 +1024,19 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
         }
     }
     let piece = out.finish_checked(10.*tol.max(worst))?;
-    let piece = super::trimmed(piece,&trims)?;
+    // **cut off about each end alone**: the crease runs on far from an end, and the face that cuts
+    // it off there may bound the body about it alone (a carrier's cylinder the band's stern stands
+    // out of, an aft block holding it there), so what an end's cuts take is taken within a cube
+    // about its vertex, as far as the ball rolls on past it and its section reaches
+    // (a cube about the vertex; an end cut off by a sheet, one reaching on past it as far as the
+    // ball rolls on and back over the crease only as far as its section reaches: the sheet run on
+    // past its face meets the other end's run on, which is not this end's to cut)
+    let near: Vec<(V,f64)> = (0..2).filter(|&j| cut[j]).zip(&trims).map(|(j,t)| {
+        if t.cuts.iter().any(|c| matches!(c,Cut::Sheet {..})) {
+            (add(t.o,scale(outward[j],0.5*ran_on[j])),0.5*ran_on[j]+2.*(reach+r))
+        } else { (t.o,ran_on[j]+2.*(reach+r)) }
+    }).collect();
+    let piece = trimmed_near(piece,&trims,&near)?;
     Ok(Rolled {piece,chain,spine,contacts,concave,r,reach,trims})
 }
 
@@ -795,8 +1054,9 @@ pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
     let misaligned = m.stops.iter().any(|&v| {
         let p = b.vertices()[v as usize].p;
         let n = [0,1].map(|k| scale(toward(k,p),-1.));
-        // (a crease coming to nothing, its two sides tangent there, goes on across nothing)
-        if tangent(n[0],n[1]) { return false }
+        // (a crease coming to nothing, its two sides tangent there: its spine ends, and only the
+        // canal along the whole crease ends with it)
+        if tangent(n[0],n[1]) { return true }
         let c = onto.project(across(p,n,r));
         let e = [toward(0,c),toward(1,c)];
         others_at(b,&m.by,&sides,v).into_iter().any(|f| {
@@ -805,16 +1065,105 @@ pub(super) fn carried(b: &Brep,m: &Meeting,r: f64,tol: f64) -> Option<Crease> {
                 && seam_aligned(b,&m.uses,&m.sides_faces[k],f,v,add(c,scale(e[k],r)),tol,&m.names).is_err())
         })
     });
-    if misaligned { crease(b,m,tol).ok() } else { None }
+    if misaligned { crease(b,m,tol,false).ok() } else { None }
 }
 
-/// **The two vertices where the smooth crease the ball along the run of `b` nearest `at` goes on
-/// along comes to nothing** (`carried`), where it goes on across a seam; `None` where it does not,
-/// and where the crease is cut off by a face or closes round a loop (`Crease::whole`: `roll` builds
-/// those, the lowering not yet). The lowering asks it of a run before it builds one piece of its
-/// own (`Rolled`), so that each run of a smooth crease is that crease's one piece, cut at its own
-/// ends but these.
-pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> Option<[u32;2]> {
+/// **Where the ball along the run of `b` nearest `at` goes on across a seam** (`carried`): the
+/// smooth crease it rolls along, its ends — the two vertices where it comes to nothing or a face
+/// cuts it off (none round a loop) — and whether it is whole, cut off by a face at an end or
+/// closing round a loop (`Crease::whole`); `None` where it does not go on. The lowering asks it of
+/// a run before it builds one piece of its own (`Rolled`), so that each run of a smooth crease is
+/// a stretch of that crease's one piece, cut at its own ends but these: rolled as `roll_across`
+/// rolls it, or along the whole crease (`roll_whole`).
+pub fn rolls_on(b: &Brep,at: V,r: f64,tol: f64) -> Option<(Vec<u32>,bool)> {
+    let b = &*crate::fit::on_nets(b);
     let m = meeting(b,at,tol).ok()?;
-    carried(b,&m,r,tol).filter(|c| !c.whole()).map(|c| c.ends)
+    let crease = carried(b,&m,r,tol)?;
+    Some((if crease.closed { Vec::new() } else { crease.ends.to_vec() },crease.whole()))
+}
+
+/// **A run cut off by a face at both its ends, going on across no seam** (`rolls_on`'s other
+/// whole crease): the run of `b` nearest `at` is a crease of its own, its two vertices where faces
+/// cut it off, and rolled along whole (`roll_whole`) it is that one canal carried on past each end
+/// and cut off about it alone, as a smooth crease cut off at an end is. Asked where a face meets it
+/// at a shallow crease (`SHALLOW_CUT`), along which the ball rolls on round its spine's whole loop
+/// before its section clears the cut: the lowering asks it of a run whose own construction is
+/// refused, and one cut off squarely has nothing more to be built by.
+pub fn rolls_cut(b: &Brep,at: V,tol: f64) -> bool {
+    let b = &*crate::fit::on_nets(b);
+    let Ok(m) = meeting(b,at,tol) else { return false };
+    let Ok(c) = crease(b,&m,tol,true) else { return false };
+    let sides: Vec<usize> = c.side_faces.iter().chain(&c.alike).flatten().copied().collect();
+    c.cut == [true,true] && [(c.links.first(),false),(c.links.last(),true)].into_iter().any(|(l,last)| {
+        let Some(EdgeCurve::Curve(curve)) = l.map(|l| &b.edges()[l.edge].curve) else { return false };
+        let v = c.ends[usize::from(last)];
+        let p = b.vertices()[v as usize].p;
+        let way = unit(curve.tangent(curve.inverse(p)));
+        super::others_at(b,&m.by,&sides,v).into_iter().any(|f| dot(unit(b.faces()[f].surface.gradient(p)),way).abs() < SHALLOW_CUT)
+    })
+}
+
+/// The sine under which a face cuts a run off at a shallow crease (`rolls_cut`): the ball rolls on
+/// past it eight radii and more (`4 r` over the sine).
+const SHALLOW_CUT: f64 = 0.5;
+
+/// **The ball rolled along the whole smooth crease of the run of `b` nearest `at`** (`rolls_on`'s
+/// whole crease): round its loop, or on past its ends to where a face cuts it off, one canal
+/// (`roll_on`) — and so a run cut off at both its ends going on across no seam (`rolls_cut`) —
+/// rolled once of a boundary whatever run of it asks (`Brep::kept_of`).
+pub(crate) fn roll_whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<std::sync::Arc<Rolled>,KernelError> {
+    let own = b;
+    let b = &*crate::fit::on_nets(b);
+    let (m,crease,key) = whole(b,at,r,tol)?;
+    own.kept_of(key,|| roll_on(b,&m,crease,r,tol))
+}
+
+/// The whole smooth crease of the run of `b` nearest `at` (`roll_whole`), its meeting there, and
+/// what its roll is kept by.
+fn whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<(Meeting<'_>,Crease,String),KernelError> {
+    let m = meeting(b,at,tol)?;
+    let crease = carried(b,&m,r,tol).filter(Crease::whole)
+        .or_else(|| crease(b,&m,tol,true).ok().filter(|c| c.cut == [true,true]))
+        .ok_or_else(|| KernelError::failed(format!("the fillet of {} rolls along no whole smooth crease",m.names)))?;
+    let edges: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
+    let key = format!("whole {edges:?} {r:?} {tol:?}");
+    Ok((m,crease,key))
+}
+
+/// What `roll_whole` keeps the roll of the run nearest `at` by: runs of one crease have one.
+pub(crate) fn whole_key(b: &Brep,at: V,r: f64,tol: f64) -> Option<String> {
+    whole(&crate::fit::on_nets(b),at,r,tol).ok().map(|(_,_,key)| key)
+}
+
+/// `piece` less what each of `trims` cuts off (`trimmed`) within each cube `near` (its centre and
+/// half side: about the trim's vertex, or reaching on past it), and nothing of it farther off.
+/// What a trim cuts off within its cube is the cube on the far side of each of its cuts, each cut
+/// straight from the cube (the cube less what the trim keeps of it would be a difference of two
+/// solids flush over five faces); a section's, kept only within its reach, is the cube less what
+/// the trim keeps of it.
+fn trimmed_near(mut piece: Brep,trims: &[Trim],near: &[(V,f64)]) -> Result<Brep,KernelError> {
+    use crate::boolean::{combined,Op};
+    let said = |m: KernelError| m.saying(|m| format!("a fillet's run cannot be cut off where it ends: {m}"));
+    let far = |c: &Cut| match c {
+        Cut::Plane {o,keep} => Some(Cut::Plane {o:*o,keep:keep.map(|x| -x)}),
+        Cut::Solid {surface,inside} => Some(Cut::Solid {surface:surface.clone(),inside:!inside}),
+        Cut::Sheet {surface,keep} => Some(Cut::Sheet {surface:surface.clone(),keep:-keep}),
+        Cut::Section {..} => None,
+    };
+    for (t,&(o,h)) in trims.iter().zip(near) {
+        let cube = crate::build::block(o.map(|x| x-h),o.map(|x| x+h))?;
+        let aways: Vec<Brep> = match t.cuts.iter().map(far).collect::<Option<Vec<Cut>>>() {
+            Some(fars) => fars.into_iter().map(|c| super::trimmed(cube.clone(),&[Trim {vertex:t.vertex,o:t.o,cuts:vec![c]}]))
+                .collect::<Result<_,_>>()?,
+            None => {
+                let kept = super::trimmed(cube.clone(),std::slice::from_ref(t))?;
+                vec![combined(&cube,&kept,Op::Cut,0.).map_err(said)?]
+            }
+        };
+        for away in aways {
+            if away.faces().is_empty() { continue }
+            piece = combined(&piece,&away,Op::Cut,0.).map_err(said)?;
+        }
+    }
+    Ok(piece)
 }

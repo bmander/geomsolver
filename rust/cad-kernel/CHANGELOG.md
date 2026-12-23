@@ -8,6 +8,139 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The round of a smooth crease gives the Booleans its contact with each
+  sheet it runs along, as it did with each plane and quadric: a rim round
+  a hull's walls was refused.
+- `Located::patch_gap`: how far a face is at least, read tile by tile: a
+  wall bending round a hull is within no box of the size of the hull.
+- A copy of a boundary shares what is kept of it (its nets, the balls
+  rolled along its creases) until either is changed, and a ball is rolled
+  along a whole smooth crease once however many runs of it are asked.
+- A boundary written (`swept::dump::write`) keeps the meetings it gives,
+  that its shell is certified, and the parameters of a trace carried from
+  another, which was refused.
+- A plane leaning a few 1e-12 off a cylinder's axis meets it in two
+  lines, not in an ellipse 1e13 long.
+- A crease between two rounds that comes to nothing where they turn
+  tangent is rolled its whole length: it was refused at that point.
+- A lowered chain whose runs cross with no corner's ball between them is
+  unioned where they cross, not glued twice over what they share.
+- A corner's ball on a sheet no closed form is of is read off the body
+  the runs are rolled along (`recipe::Corner` with no `faces`).
+- A point's foot on a net or a family's wall asked again bit for bit is
+  the one found, with no search.
+- `recipe::plan::reads` lists what a lowered region reads: its pieces'
+  nodes and the terms of the body it rolls a ball against.
+- A run's stretch of a whole smooth crease (`recipe::Whole`) is cut
+  about its own ends where a cut's plane, run on, passes through the run
+  elsewhere: a boss's root over a tangent seam, each side's run nearly
+  half the circle, lost the round beside its other end.
+- A round's piece gives the Booleans its contact with a sheet too, where
+  the contact lies on the sheet all along: the search for places a canal
+  touches the sheet it rolls on ran for minutes.
+- A traced meeting one smooth cubic is left off is fitted piece by piece
+  between the knots where either surface's curvature jumps.
+- A flat root beside its edge's own end is that end, where a face of the
+  edge's solid on the surface met has it for a corner.
+- A face put on its own net is not measured where its boundary runs in
+  the net's parameters just where it did (five seconds a wall of a hull),
+  and a ray reads a rational net of many spans span by span.
+- `query::Located::last_crossed`: where a ray last crosses a solid's
+  boundary within a reach, in one reading.
+- A refused Boolean's operands, the meetings they give among them, are
+  written where `Context::dumping_to` says a failed build is, and made
+  again alone by the example `boolean_replay`.
+- A face family's wall over a B-spline is read on the poles its span
+  holds, to the same bits, and the grid a foot is sought from is kept in
+  the wall: a wall of 172 poles made a spline of them all at each point.
+- A curve or a sheet cut a rounding off a knot is cut at that knot: it
+  was left a span of no length at its end, where the search for a
+  point's foot stood still, and a Boolean missed an edge ending on a
+  round's contact ("a plane's pieces do not close").
+- A root an edge meets a face at flatly is left at a crossing found
+  beside the edge there, not moved onto another of the edge's cuts: two
+  rounds crossing 1.6e-5 from the corner their walls make were refused.
+- A corner of one operand standing on an edge of the other, its own edges
+  each touching one of the two faces there, is where that edge is cut: a
+  crossing read 1.8e-5 beside it was kept too, and the Boolean refused.
+- A meeting traced again from a seed a shallow angle leaves off it is
+  dropped where it lies on the curve already found.
+- `fillet::rolls_cut`: a run a face cuts off at both its ends is one
+  canal carried on past each and cut off about it, where the run's own
+  construction is refused (a face meeting it at a few degrees).
+- A round's run ending on a spline wall or a sheet is cut off by that
+  sheet, where a convex one was cut off by a plane past it.
+- A ball rolls past a sheet's patch on the sheet run on along its
+  tangents, and a face family's wall is read past its patch on its own
+  net run on so, as each is cut there.
+- A smooth crease cut off by a face at an end rolls its ball on past the
+  end against each side's smooth surface: where a contact crosses a
+  tangent seam of its face into another, the ball goes on against that
+  face, each such stretch a strip of its own and the crease carried on in
+  pieces to the cap. A band's ramp cut off by a cylinder at a few degrees,
+  1.2 short of its knuckle into the bow, was rounded with the ball on the
+  ramp's plane run on past the knuckle.
+- Rolled on past a cut end, a smooth crease's ball stops where its whole
+  section lies past the cut, as a plain run's does, no farther than `4 r`
+  over the sine: rolled that far always, it overshot a crease turning back
+  across the cut, taking the next run's round off, or ended on a carrier's
+  cylinder curving back across it, the cut refused.
+- A recipe's run along a whole smooth crease (`Whole`) that ends where a
+  face cuts the crease off keeps the canal on past the vertex to its cap:
+  its box, grown by the piece's reach alone, left out the round a cut at a
+  few degrees leaves standing tens of radii on.
+- `fit::on_nets` is read once of a B-rep and kept in it (forgotten when the
+  B-rep is changed in place, empty in a clone): a body rounded run by run
+  asked it of every run, each time measuring its family walls' areas. The
+  Boolean asks whether what it was handed is the solid itself, not whether
+  it came back borrowed. `fit::on_nets` is public.
+- A face family's wall whose edge is a line, or a spline over its whole
+  span, is written to STEP on its own net: the edge's knots and poles
+  along it, each piece's quintic in Bernstein form across, exact where it
+  was fitted. A hull lofted through waterline splines was refused, its
+  net fitted no nearer than 3e-6 mm across the rails' knots.
+  `step::family_net` is public.
+- A face family's wall over a line or a whole spline is rounded: a ball
+  rolls on it as on its own net (exactly the wall), and a Boolean puts
+  the wall on that net beside an operand with a B-spline face, so the
+  round's piece and the wall are one surface. A boat lofted as a family
+  was refused at `roll` (no offset read on the family) and then at the
+  cut (the piece touching the family along no face of either); rounded
+  at its stem and transom's corner it is now the boat sewn from those
+  nets rounded so, to 1e-9.
+- A recipe's rolled node can be `whole` (`recipe::Whole`): the ball
+  rolled along the whole smooth crease of its run — cut off by a face at
+  an end, or closing round a loop — and of that one canal the run's
+  stretch, kept within the box its edges stand in and cut at the
+  `Whole`'s cuts. `fillet::rolls_on` now answers the crease's ends and
+  whether it is whole (it answered nothing for such a crease). A slanted
+  block's rim rounded in Solvent was refused, every run's ball reaching
+  past its seams.
+- A ball rolled on across seams along a smooth crease whose side comes
+  back onto a face it left builds a strip of that face for each stretch
+  (it was refused as going back onto a face it left), and what cuts the
+  crease off at an end is cut within a cube about that end (it was cut
+  by the face's whole solid, taking the canal away wherever else it
+  passed outside: the stern of Benchy's band outside a carrier's
+  cylinder).
+- `linalg::null_by_qr` reads a null space by a QR short of full row rank
+  too, where its rank is plain; it was `null_full_row_rank`.
+- What a boundary keeps of itself is made from no search's warm start: a
+  solid with rounds sharing one smooth crease is the same bits on any run.
+- A line or a circle leaning a rounding (1e-11) off a circle's plane
+  crosses the circle as one in the plane: the two were read as crossing
+  nowhere, or beside their touch, and a union there was refused.
+- A sheet, a swept section's patch or a family's wall made where another
+  was dropped answers with its own foot: the last feet a thread found were
+  kept by address, so it could be given the dropped one's.
+- `Located` boxes each face and edge the first time it is asked of it:
+  a round's meeting on a large body boxed every face to read two.
+- `recipe::creases_rolled` rolls the whole creases several lowered regions
+  are stretches of, each once, before they are built together.
+- A Boolean proves its pairs of nets apart, and reads the crossings of an
+  edge lying along a face, on every core; a net's point alone is read
+  with no rates (`Net::point`), to the same bits.
+
 ## [0.42.2] - 2026-12-22
 
 - `rounds::rounded`: a face the ball cannot stand on is found exactly

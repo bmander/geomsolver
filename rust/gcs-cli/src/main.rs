@@ -420,7 +420,7 @@ const ONCE: [&str; 12] = ["--compile", "--compiled", "--cache-dir",
 fn main() -> ExitCode {
     // the kernel reads no environment (#1082): what it narrates and how it plans are this
     // process's, read here and handed it
-    let _ = gcs_core::brep::Context::from_vars(|k| std::env::var_os(k)).set_default();
+    let _ = gcs_core::brep::swept::dump::refusals(gcs_core::brep::Context::from_vars(|k| std::env::var_os(k))).set_default();
     let args: Vec<_> = std::env::args().skip(1).collect();
     use std::io::IsTerminal;
     ExitCode::from(run(&args, std::io::stderr().is_terminal()))

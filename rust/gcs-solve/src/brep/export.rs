@@ -45,6 +45,7 @@ impl Exact {
 /// generating-sweep class first (`admission` where the host made it, else here). A body built with
 /// no face is refused as empty (`emptied`), however it was built, so no file is written of it.
 pub fn exact(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,tolerance: Option<Tolerance>,say: &Say) -> Result<Exact,ExportRefusal> {
+    let _holding = sk.caches.held.open();
     let built = build(sk,body,admitted,tolerance,say)?;
     if built.solid.faces().is_empty() {
         return Err(match &built.emptied { Some(why) => empty(&sk.solid_name(body),why),None => emptied(sk,body) })
@@ -81,7 +82,7 @@ fn build(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,toleran
         let built = match held {
             Some(e) => e,
             None => {
-                let e = std::rc::Rc::new(own(sk,rep,if rep == body { admitted } else { None },false,tolerance,say)?);
+                let e = std::rc::Rc::new(own(sk,rep,if rep == body { admitted } else { None },tolerance,say)?);
                 sk.caches.swept_exact.put(rep,key,(tol,e.clone()));
                 e
             }
@@ -99,12 +100,12 @@ fn build(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,toleran
         (say.stage)(&format!("`{}` is `{}` placed: one build of their binding",sk.solid_name(body),sk.solid_name(rep)));
         return Ok(placed)
     }
-    own(sk,body,admitted,mirrored,tolerance,say)
+    own(sk,body,admitted,tolerance,say)
 }
 
 /// Solid `body` built as its own: from swept material (`compose`), with swept cuts of its own, or
-/// from its recipe (as published, where it reads a `mirrored` solid).
-fn own(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,mirrored: bool,tolerance: Option<Tolerance>,say: &Say)
+/// as static material (`static_part`).
+fn own(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,tolerance: Option<Tolerance>,say: &Say)
     -> Result<Exact,ExportRefusal> {
     if !cad::swept_operands(sk,body).is_empty() { return compose(sk,body,tolerance,say) }
     // a sweep under a driven joint is its joint's over the law's reach (#684 L), and a cut of a
@@ -114,7 +115,7 @@ fn own(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,mirrored:
     if let Some(lowered) = crate::solid::lowered(sk,body) {
         (say.stage)(&format!("`{}` cuts a sweep read as the sweeps it is: under a driven joint the joint's over the law's \
             reach, of a union each member's",sk.solid_name(body)));
-        return Ok(Exact {swept:true,..own(&lowered,body,admitted,mirrored,tolerance,say)?})
+        return Ok(Exact {swept:true,..own(&lowered,body,admitted,tolerance,say)?})
     }
     let recipe = cad::recipe_static(sk,body).at(Stage::Blank)?;
     if !recipe.sweeps.is_empty() {
@@ -135,18 +136,22 @@ fn own(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,mirrored:
             }
         })
     }
-    static_part(sk,body,mirrored,&recipe.recipe,say)
+    static_part(sk,body,say)
 }
 
-fn static_part(sk: &Sketch,body: usize,mirrored: bool,recipe: &super::recipe::Recipe,say: &Say)
-    -> Result<Exact,ExportRefusal> {
+/// Static solid `body`.  One that stands on other bodies as the drawing holds it
+/// (`Sketch::exact_solid`), moved to the world's origin: what a claim, a `when` or a round over its
+/// faces built already is what is written, and each body it stands on is its own build, made once.
+/// One that stands on none from its recipe, where it stands, its numbers the drawing's.  A mirrored
+/// one as it is published, whatever it is.
+fn static_part(sk: &Sketch,body: usize,say: &Say) -> Result<Exact,ExportRefusal> {
     let started = crate::clock::Instant::now();
-    let solid = match mirrored {
-        true => {
-            let x = sk.exact_solid(body).at(Stage::Blank)?;
-            x.halved(&super::geom::Rigid {t:x.origin.map(|k| k*x.mm),..super::geom::Rigid::identity()})
-        }
-        false => super::recipe::build(recipe).at(Stage::Blank)?,
+    let built = on_bodies(sk,body) || mirrored_within(sk,body);
+    let solid = if built {
+        let x = sk.exact_solid(body).at(Stage::Blank)?;
+        x.halved(&super::geom::Rigid {t:x.origin.map(|k| k*x.mm),..super::geom::Rigid::identity()})
+    } else {
+        super::recipe::build(&cad::recipe_static(sk,body).at(Stage::Blank)?.recipe).at(Stage::Blank)?
     };
     let tol = 1e-9*solid.size().max(1.);
     solid.check(10.*tol).map_err(|e| ExportRefusal::at(Stage::Blank,format!("the built boundary is invalid: {e}")))?;
@@ -235,6 +240,12 @@ fn mixed_vertex(sk: &Sketch,body: usize,ends: [[f64;3];2]) -> Option<String> {
     Some(format!("at [{:.4}, {:.4}, {:.4}] edges of both turns meet where {listed} do ({}), and a round or a chamfer of \
         each, read off the body as its other terms leave it, takes or fills it before the others: their material touches \
         along that line, and no manifold file describes it. {write}",at[0]*mm,at[1]*mm,at[2]*mm,said.join("; ")))
+}
+
+/// Whether solid `body` reaches another body among its operands.
+fn on_bodies(sk: &Sketch,body: usize) -> bool {
+    sk.solids[body].operands().into_iter().map(|o| o as usize)
+        .any(|o| matches!(sk.solids[o].def,crate::model::SolidDef::Body {..}) || on_bodies(sk,o))
 }
 
 /// Whether solid `body` is a mirrored instance's, or reaches one among its operands (#578).
@@ -391,7 +402,7 @@ fn part(sk: &Sketch, i: usize, tolerance: Option<Tolerance>, say: &Say)
             return Ok(x);
         }
         made(Made::Rebuilt, name);
-        let x = static_part(sk, i, false, &r, say)?;
+        let x = static_part(sk, i, say)?;
         if x.solid.faces().is_empty() { return Err(emptied(sk, i)) }
         cache.save_part(id, &x);
         cache.parts.borrow_mut().insert(i, (id, x.clone()));

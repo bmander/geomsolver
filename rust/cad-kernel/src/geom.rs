@@ -507,7 +507,7 @@ fn straight(n: &super::nurbs::Net,k: usize) -> bool {
 /// of their meeting stepped onto a second branch, #1161.)
 fn offset_foot(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> Uv {
     use crate::util::warm::{get,put,Kind};
-    let key = &**n as *const _ as usize;
+    let key = crate::util::warm::key(&n.kept().own);
     let near = NEAR*net_size(n);
     // (how far `p` stands off the sheet at `uv`, and along its normal there)
     let off = |uv: Uv| {
@@ -522,7 +522,8 @@ fn offset_foot(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> Uv {
         let uv = on(net_inverse(n,p));
         if beyond(uv) { on(net_search(n,p,false)) } else { uv }
     });
-    put(Kind::Net,key,uv);
+    // (a start for the next search, and no answer to one of the sheet's own: the foot of no point)
+    put(Kind::Net,key,uv,[f64::NAN;3]);
     uv
 }
 
@@ -779,6 +780,37 @@ fn nearer_beside(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> {
 /// nearest of a grid across its knot spans.
 fn net_inverse(net: &std::sync::Arc<super::nurbs::Net>,p: V) -> Uv { net_search(net,p,true) }
 
+/// **A B-spline sheet run on past each edge along its tangents** as far as its poles are wide
+/// (`Net::run_on`): the continuation it is cut by (`sheet_net`) and a ball rolls on past its patch
+/// over (`fillet::smooth`). `None` for a rational sheet or one not clamped.
+pub(crate) fn run_on_net(n: &super::nurbs::Net) -> Option<super::nurbs::Net> {
+    let reach = diagonal(hull(n.poles.iter().flatten().copied())).max(f64::MIN_POSITIVE);
+    let mut net = n.clone();
+    for k in 0..2 {
+        for high in [false,true] {
+            // (the sheet's rate across the edge, at the edge's middle)
+            let [[u0,u1],[v0,v1]] = net.domain();
+            let [u,v] = match (k,high) { (0,h) => [if h { u1 } else { u0 },0.5*(v0+v1)],(_,h) => [0.5*(u0+u1),if h { v1 } else { v0 }] };
+            let (_,su,sv) = net.d1(u,v);
+            let rate = norm(if k == 0 { su } else { sv });
+            if !(rate > 0.) { return None }
+            net = net.run_on(k,high,reach/rate)?;
+        }
+    }
+    Some(net)
+}
+
+/// **The signed distance from `p` to the sheet `n`, already run on past its edges** (`run_on_net`),
+/// and its gradient: a face family's wall read past its patch (`family::Sheet::side`).
+pub(crate) fn run_on_side(n: &std::sync::Arc<super::nurbs::Net>,p: V) -> (f64,V) {
+    patch_side(p,net_inverse(n,p),n.domain(),&|[u,v]| n.d1(u,v))
+}
+
+/// `run_on_net` of `n`, kept in it (`util::kept`): one net for every ball rolled on the sheet.
+pub(crate) fn run_on_kept(n: &super::nurbs::Net) -> Option<std::sync::Arc<super::nurbs::Net>> {
+    n.kept().run_on.get(|| run_on_net(n).map(std::sync::Arc::new)).clone()
+}
+
 /// `net_inverse`, from the thread's last foot on the sheet and keeping this one (`warmed`), or
 /// **cold: a function of the point alone**. A warm start is kept where its foot stands within a
 /// thousandth of the sheet's size (`NEAR`) of the nearest span's box — the nearest to that, and no
@@ -790,9 +822,10 @@ fn net_inverse(net: &std::sync::Arc<super::nurbs::Net>,p: V) -> Uv { net_search(
 /// the next's start, a loop broken in parameters where the file's is whole).
 fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
     let n: &super::nurbs::Net = net;
-    let key = n as *const _ as usize;
+    let key = crate::util::warm::key(&n.kept().own);
     let size = net_size(net);
     let near = NEAR*size;
+    if let Some(uv) = warmed.then(|| crate::util::warm::found(crate::util::warm::Kind::Net,key,p)).flatten() { return uv }
     let start = if warmed { crate::util::warm::get(crate::util::warm::Kind::Net,key) } else { None };
     // The spans whose boxes stand nearest (each boxed by its Bézier points, `nurbs::net_index`),
     // found best first by their boxes alone: the surface lies in its spans' boxes, so no foot is
@@ -831,11 +864,15 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         let nearest = nearest.into_inner();
         let least = nearest[0].0;
         if let Some((_,uv,false)) = warm.filter(|&(d,..)| d <= least+near) { return Some(uv) }
-        nearest.iter().filter(|c| c.1 != usize::MAX).filter_map(|&(_,i)| {
+        // (the nearest span first, and none whose box is no nearer than a foot found)
+        let mut best = warm.map(|(d,uv,_)| (d,uv));
+        for &(g,i) in nearest.iter().filter(|c| c.1 != usize::MAX) {
+            if best.is_some_and(|(d,_)| d <= g) { break }
             let [su,sv] = index.spans[i];
-            newton([0.5*(su[0]+su[1]),0.5*(sv[0]+sv[1])]).map(foot)
-        }).chain(warm.map(|(d,uv,_)| (d,uv)))
-            .min_by(|a,b| a.0.total_cmp(&b.0)).filter(|&(d,_)| d <= least+near).map(|(_,uv)| uv)
+            let Some(found) = newton([0.5*(su[0]+su[1]),0.5*(sv[0]+sv[1])]).map(foot) else { continue };
+            if best.is_none_or(|b| found.0 < b.0) { best = Some(found) }
+        }
+        best.filter(|&(d,_)| d <= least+near).map(|(_,uv)| uv)
     };
     // (a rational sheet indexed as any other, its spans boxed in homogeneous coordinates)
     let uv = indexed().unwrap_or_else(|| {
@@ -893,7 +930,7 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         match best { Some((_,uv)) => uv,None => net_grid_inverse(n,p) }
     });
     // this sheet's foot first, the rest after it, the oldest dropped
-    if warmed { crate::util::warm::put(crate::util::warm::Kind::Net,key,uv); }
+    if warmed { crate::util::warm::put(crate::util::warm::Kind::Net,key,uv,p); }
     uv
 }
 
@@ -1265,7 +1302,7 @@ impl Surface {
                 | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
-    pub fn point(&self,uv: Uv) -> V { self.d1(uv).0 }
+    pub fn point(&self,uv: Uv) -> V { match self { Surface::BSpline(_,n) => n.point(uv[0],uv[1]),_ => self.d1(uv).0 } }
     /// `S_u × S_v` (not unit; zero at a pole or apex).
     pub(crate) fn normal_raw(&self,uv: Uv) -> V { let (_,su,sv) = self.d1(uv); cross(su,sv) }
     /// The unit normal, where it is defined.
@@ -1604,22 +1641,7 @@ impl Surface {
     pub(crate) fn sheet_net(&self) -> Option<super::nurbs::Net> {
         match self {
             Surface::Extrusion(..) => self.swept_net(),
-            Surface::BSpline(_,n) => {
-                let reach = diagonal(hull(n.poles.iter().flatten().copied())).max(f64::MIN_POSITIVE);
-                let mut net = (**n).clone();
-                for k in 0..2 {
-                    for high in [false,true] {
-                        // (the sheet's rate across the edge, at the edge's middle)
-                        let [[u0,u1],[v0,v1]] = net.domain();
-                        let [u,v] = match (k,high) { (0,h) => [if h { u1 } else { u0 },0.5*(v0+v1)],(_,h) => [0.5*(u0+u1),if h { v1 } else { v0 }] };
-                        let (_,su,sv) = net.d1(u,v);
-                        let rate = norm(if k == 0 { su } else { sv });
-                        if !(rate > 0.) { return None }
-                        net = net.run_on(k,high,reach/rate)?;
-                    }
-                }
-                Some(net)
-            }
+            Surface::BSpline(_,n) => run_on_net(n),
             _ => None,
         }
     }
@@ -1916,6 +1938,19 @@ impl Surface {
             _ => vec![],
         }
     }
+    /// **Where parameter `k` crosses a line the surface's curvature may jump across**: a net's
+    /// knots, or a swept curve's, of multiplicity its degree less one or more
+    /// (`nurbs::curvature_seams`). None read for any other surface.
+    pub(crate) fn curvature_seams(&self,k: usize) -> Vec<f64> {
+        match (self,k) {
+            (Surface::Extrusion(_,c) | Surface::Tube(_,c,_),0) | (Surface::Revolution(_,c),1) => match &**c {
+                Curve::BSpline(s) if !s.periodic => super::nurbs::curvature_seams(&s.knots,s.degree),
+                _ => Vec::new(),
+            },
+            (Surface::BSpline(_,n),k) => n.curvature_seams(k),
+            _ => Vec::new(),
+        }
+    }
     /// Whether the surface is one of revolution about its frame's `z` axis — every one but a swept
     /// curve's extrusion, a loft face, an affine image (an ellipsoid of revolution too) and the
     /// plane, which is one about its normal through any point.
@@ -1982,6 +2017,11 @@ impl Traced {
     pub(crate) fn carried(a: Surface,b: Surface,pts: Vec<V>,from: &Traced) -> Traced {
         let at = (pts.len() == from.pts.len() && pts.len() >= 2).then(|| Arc::new(from.read().at.clone()));
         Traced {a,b,pts,closed:from.closed,carried:at,read:std::sync::OnceLock::new(),feet:Feet::default(),sags:std::sync::OnceLock::new()}
+    }
+    /// The meeting of `a` and `b` through `pts` with its parameters at them, `at` (`carried_at`): a
+    /// carried trace as it was written.
+    pub(crate) fn placed(a: Surface,b: Surface,pts: Vec<V>,closed: bool,at: Vec<f64>) -> Traced {
+        Traced {carried:Some(Arc::new(at)),..Traced::new(a,b,pts,closed)}
     }
     /// The parameters at its points a trace was carried with (`Traced::carried`), none where it laid
     /// its own.

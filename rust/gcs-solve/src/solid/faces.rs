@@ -90,8 +90,8 @@ fn target_reads_body(t: &Target, body: usize) -> bool {
 /// native host apply them in.
 pub fn stratum(sk: &Sketch, body: usize, on: impl IntoIterator<Item = u32>, cut: impl IntoIterator<Item = u32>)
     -> [Vec<u32>; 4] {
-    let readers = readers_of(sk, body);
-    let late = |o: &u32| readers.contains(&(*o as usize));
+    // each term asked, rather than every solid of the drawing gathered into a set first
+    let late = |o: &u32| reads_faces_of(sk, *o as usize, body);
     let (on_late, on): (Vec<u32>, Vec<u32>) = on.into_iter().partition(late);
     let (cut_late, cut): (Vec<u32>, Vec<u32>) = cut.into_iter().partition(late);
     [on, cut, on_late, cut_late]
@@ -319,8 +319,8 @@ pub fn cached(sk: &Sketch, body: usize) -> Result<std::sync::Arc<BodyFaces>, Str
         // solid of the drawing gathered into a set first: a body rounded all over is asked this
         // by each of its rounds
         let key = super::MemoKey::except(sk, body, &|s| reads_faces_of(sk, s, body));
-        sk.caches.faces.get_or(body, key, || BodyFaces::stratum_of(sk, body, |from, offer| {
-            let build = || BodyFaces::built(from, body, false, offer).map(std::sync::Arc::new);
+        sk.caches.faces.get_or(body, key, || BodyFaces::stratum_of(sk, body, |from| {
+            let build = || BodyFaces::built(from, body, false).map(std::sync::Arc::new);
             match &sk.caches.incremental {
                 Some(cache) => cache.faces(from, body, build),
                 None => build(),

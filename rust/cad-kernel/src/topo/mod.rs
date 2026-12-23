@@ -529,7 +529,24 @@ pub struct Brep {
     lumps: Vec<Lump>,
     history: Vec<FaceSource>,
     uses: std::sync::OnceLock<Vec<Vec<EdgeUse>>>,
+    /// The same boundary with each face on an affine image or a family's own net put on that net
+    /// (`fit::on_nets`), read once and kept as `uses` is (none where it is this one), every copy's too.
+    nets: std::sync::Arc<std::sync::OnceLock<Option<Box<Brep>>>>,
+    /// The balls rolled along its creases, every copy's too.
+    rolls: Rolls,
 }
+
+/// **What was made of a boundary once and kept** (`Brep::kept_of`), by all that was asked: the ball
+/// rolled along a whole smooth crease (`fillet::roll_whole`: a rim over fourteen walls is fourteen
+/// runs, each its stretch of the one roll), each run's finished piece (`recipe::rolled_run`: its
+/// gate reads the piece the body built of it takes), a corner's.  Shared by the boundary's copies,
+/// being the same boundary, until one is changed (`Brep::forget`); two threads making one at once
+/// make it alike.
+#[derive(Clone,Default)]
+struct Rolls(std::sync::Arc<std::sync::Mutex<Vec<(String,Kept)>>>);
+
+/// One thing kept, whatever a layer above made it.
+type Kept = std::sync::Arc<dyn std::any::Any+Send+Sync>;
 
 impl Clone for Brep {
     fn clone(&self) -> Brep {
@@ -542,6 +559,8 @@ impl Clone for Brep {
             lumps:self.lumps.clone(),
             history:self.history.clone(),
             uses:std::sync::OnceLock::new(),
+            nets:self.nets.clone(),
+            rolls:self.rolls.clone(),
         }
     }
 }
@@ -618,9 +637,36 @@ impl Brep {
     /// The faces' connected components by shared edges, numbered in order of their first faces.
     pub fn connected_shells(&self) -> Vec<Vec<FaceId>> { shell::connected_shells(self) }
     /// Drop cached per-edge adjacency (called by [`Editor`] whenever edges or loops change).
-    pub(super) fn invalidate_uses(&mut self) { self.uses.take(); }
+    pub(super) fn invalidate_uses(&mut self) { self.uses.take(); self.rolls = Rolls::default(); }
+    /// Forgets what was kept of this boundary (`uses`, `nets`, `rolls`): it is being changed in
+    /// place.
+    pub(super) fn forget(&mut self) { self.uses.take(); self.unshare(); }
+    /// A copy to be changed in place: it shares nothing kept of this boundary, being another.
+    fn apart(&self) -> Brep { let mut b = self.clone(); b.unshare(); b }
+    /// Parts it from what its copies keep of the boundary they share with it (`nets`, `rolls`): it
+    /// is being changed, its adjacency not.
+    pub(super) fn unshare(&mut self) { self.nets = Default::default(); self.rolls = Rolls::default(); }
+    /// What is `asked` of this boundary (`Rolls`), made the first time it is asked; a refusal is not
+    /// kept, and says who asked. Made from no warm start (`warm::fresh`): whichever thread asks
+    /// first, after whatever it was asked before, makes the same to the last bit, and is left as one
+    /// that finds it made.
+    pub(crate) fn kept_of<T: std::any::Any+Send+Sync>(&self,asked: String,make: impl FnOnce() -> Result<T,KernelError>)
+        -> Result<std::sync::Arc<T>,KernelError> {
+        let held = || self.rolls.0.lock().unwrap_or_else(|e| e.into_inner());
+        let found = held().iter().find(|(k,_)| *k == asked).map(|(_,kept)| kept.clone());
+        if let Some(Ok(kept)) = found.map(|k| k.downcast::<T>()) { return Ok(kept) }
+        let made = std::sync::Arc::new(crate::util::warm::fresh(make)?);
+        held().push((asked,made.clone()));
+        Ok(made)
+    }
+    /// This boundary on its nets (`fit::on_nets`), `read` the first time it is asked: `None` where
+    /// it is this one.
+    pub(crate) fn on_nets_kept(&self,read: impl FnOnce() -> Option<Brep>) -> Option<&Brep> {
+        self.nets.get_or_init(|| crate::util::warm::fresh(read).map(Box::new)).as_deref()
+    }
     /// Update each face's origin in place without altering topology or geometry.
     pub fn rename_faces(&mut self,mut f: impl FnMut(FaceId,&mut FaceOrigin)) {
+        self.unshare();
         for (i,face) in self.faces.iter_mut().enumerate() { f(FaceId::new(i),&mut face.name); }
     }
     /// A boundary holding only the faces listed in `faces` (in that order), compacted to the edges
@@ -642,7 +688,7 @@ impl Brep {
         let history = if self.history.len() == self.faces.len() {
             faces.iter().map(|&f| self.history[f.index()].clone()).collect()
         } else { Vec::new() };
-        Brep {vertices,edges,faces:kept_faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history,uses:std::sync::OnceLock::new()}
+        Brep {vertices,edges,faces:kept_faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history,uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Rolls::default()}
     }
     /// A boundary holding only the faces matching `keep`, compacted to the edges and vertices they
     /// use (keeping any known meetings).
@@ -708,6 +754,7 @@ impl Brep {
     /// Attach verified shells and lumps in place without dropping cached adjacency (crate-internal;
     /// callers outside the crate use [`Editor::set_shells`]).
     pub(crate) fn set_certified_shells(&mut self,shells: Vec<Shell>,lumps: Vec<Lump>) {
+        self.unshare();
         // (what the kernel computed: one that does not hold is left uncertified, never recorded)
         if shell::verify_shells(self,&shells,&lumps).is_err() { debug_assert!(false,"shells computed inconsistently"); return }
         self.shells = shells;
@@ -716,6 +763,7 @@ impl Brep {
     /// Close loops passing through surface poles (internal; callers use [`Editor::close_poles`]).
     /// Returns true if any non-poleless face was visited and may have changed.
     pub(super) fn close_poles_inner(&mut self) -> bool {
+        self.unshare();
         let mut touched = false;
         for fi in 0..self.faces.len() {
             if poleless(&self.faces[fi].surface) { continue }
@@ -834,7 +882,7 @@ impl Brep {
     }
     /// Every geometric position moved by `m`.
     pub fn moved(&self,m: &Rigid) -> Brep {
-        let mut b = self.clone();
+        let mut b = self.apart();
         for v in &mut b.vertices { v.p = m.point(v.p); }
         for e in &mut b.edges { if let EdgeCurve::Curve(c) = &mut e.curve { *c = c.moved(m); } }
         for f in &mut b.faces { f.surface = f.surface.moved(m); }
@@ -854,7 +902,7 @@ impl Brep {
     /// surface of revolution's `u` running the other way turns back — follows, its pcurves'
     /// `u` negated where it runs so. Every edge is still used once each way.
     pub fn reflected(&self,m: &Rigid) -> Result<Brep,KernelError> {
-        let mut b = self.clone();
+        let mut b = self.apart();
         for v in &mut b.vertices { v.p = m.point(v.p); }
         for e in &mut b.edges { if let EdgeCurve::Curve(c) = &mut e.curve { *c = c.reflected(m)?; } }
         for f in &mut b.faces {
@@ -918,7 +966,7 @@ impl Brep {
     /// The parameters a face's loops (one or more) reach: read at 17 points along each use and
     /// widened by the largest step between two of them, so a range read off an inverted pcurve is
     /// not short.
-    fn parameter_range(&self,f: &Face) -> [[f64;2];2] {
+    pub(crate) fn parameter_range(&self,f: &Face) -> [[f64;2];2] {
         const N: usize = 16;
         let (mut lo,mut hi,mut step) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2],[0f64;2]);
         for c in f.loops.iter().flatten() {
@@ -969,7 +1017,7 @@ impl Brep {
         let (vertices,vertex_at) = kept(std::mem::take(&mut self.vertices),&held);
         let edges = edges.into_iter().map(|e| Edge {v:e.v.map(|v| VertexId(vertex_at[v.index()])),..e}).collect();
         for c in self.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = EdgeId(edge_at[c.edge.index()]); }
-        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps,history:self.history,uses:std::sync::OnceLock::new()}
+        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps,history:self.history,uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Rolls::default()}
     }
 
     /// **Every place `check` would refuse at `tol` by its measures, and by how much** (#942): each
@@ -1159,6 +1207,7 @@ impl Brep {
     /// own. Its ends are then pinches (`pinches`). How many edges it split, or `Err` where four
     /// uses pair no way a solid can (faces meeting tangent there, or material on both sides of one).
     pub(crate) fn unpinched(&mut self) -> Result<usize,KernelError> {
+        self.unshare();
         let uses = self.uses().to_vec();
         let mut split = 0;
         for e in 0..self.edges.len() {
@@ -1377,6 +1426,7 @@ impl Brep {
     /// gap of 1.1e-5 where its pcurve stood 1.5e-5 off between two of them (#1013), and a piece of
     /// it in a Boolean's result failed `check`.
     pub(super) fn measure_tolerances_inner(&mut self) {
+        self.unshare();
         // (each face's uses read apart, on every core where the faces are many: the largest gap is
         // the same whichever order they are read in — a pattern's thirty copies read each copy's
         // own, its pcurves no exact turn of the first's: shared, a helical gear's stood 4e-8 off)
@@ -1488,7 +1538,7 @@ impl Brep {
     /// map) points the other way. Every edge is still used once each way, and tolerances grow by
     /// the greatest stretch.
     pub fn mapped(&self,a: &Affine) -> Brep {
-        let mut b = self.clone();
+        let mut b = self.apart();
         // (what was known of its surfaces' meetings left behind: an image is searched for)
         b.given.clear();
         let grow = a.stretches()[2];

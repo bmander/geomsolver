@@ -86,9 +86,30 @@ impl Conds {
                 return q;
             }
         }
-        let q = nearest(&self.cs, p, p);
+        let q = nearest(&self.cs, p, p, 0.0);
         LAST.set(Some((self.id, at, q)));
         q
+    }
+
+    /// The nearest point, or any point keeping every condition less than `under` from `p`, where the
+    /// steps stand on one before they settle: not remembered, being no answer but to this.
+    fn nearer(&self, p: V, under: f64) -> Option<V> {
+        match LAST.get() {
+            Some((id, from, q)) if id == self.id && from == p.map(f64::to_bits) => q,
+            _ => {
+                let q = nearest(&self.cs, p, p, under);
+                if q.is_none_or(|q| norm(sub(p, q)) >= under) {
+                    LAST.set(Some((self.id, p.map(f64::to_bits), q)));
+                }
+                q
+            }
+        }
+    }
+
+    /// Whether `x` keeps every condition, as `nearest` holds the point it ends on to them.
+    fn keeps(&self, x: V) -> bool {
+        let bar = 1e-7 * (1.0 + norm(x));
+        self.cs.iter().all(|c| { let v = (c.f)(x).0; (if c.eq { v.abs() } else { v }) <= bar })
     }
 }
 
@@ -170,12 +191,14 @@ fn faces_apart(r: &Reading, c: f64, beyond: bool, d: f64) -> Vec<Fv> {
             .flat_map(|&e| r.body.faces_of(e).to_vec()).filter(|&h| h != fi && chain.contains(&h))
             .collect();
         Arc::new(move |x| {
-            // far from its patch and from every face it goes on into, by their boxes (`SEEN` times
-            // `d`), nothing: where the set's point is, a face holding it back is within `d` (#994),
-            // so a chain grown with a body is read only where the point is
+            // far from its patch, by its boxes (`SEEN` times `d`), nothing: where the set's point is,
+            // a face holding it back is within `d` (#994), so a chain grown with a body is read only
+            // where the point is
             let nothing = (c * d, [0.0; 3]);
             let far = |h: usize| body.patch_gap(h, x) > SEEN * d;
-            if far(fi) && beside.iter().all(|&h| far(h)) {
+            // (and where only its own is far, it speaks past a seam alone, of a next face bulging
+            // toward the ball and nearer than `d`)
+            if far(fi) && !beside.iter().any(|&h| toward.contains(&h) && body.patch_gap(h, x) < d) {
                 return nothing;
             }
             let (past, (s, g)) = body.carried_past(fi, x);
@@ -313,16 +336,37 @@ impl SetDistance {
         }
     }
 
+    /// The distance from the set, or, where that is under `under`, any distance from it up to there: a
+    /// point of the set found that near settles that the nearest is no farther, and which it is is
+    /// not sought.
+    pub fn distance_under(&self, p: V, under: f64) -> f64 {
+        match self {
+            SetDistance::Conditions(cs) => cs.nearer(p, under).map_or(f64::INFINITY, |q| norm(sub(p, q))),
+            SetDistance::Nearest(each) => {
+                let mut d = f64::INFINITY;
+                for s in each {
+                    d = d.min(s.distance_under(p, under));
+                    if d < under { break; }
+                }
+                d
+            }
+            _ => self.distance(p),
+        }
+    }
+
     /// The distance from the set, its nearest point sought from `start` where it is read as
     /// conditions (`nearest`'s steps linearised there first): a set within another, from the
     /// other's point nearest `p` (`std.rounds`' `rolled` within `centres`, #994).  Of two points of
     /// the set found, the nearer `p`: that one, and the set's point nearest `start` — each a point
     /// of the set, so no nearer than the set's nearest, and the second found where steps toward a
     /// far `p` do not settle (a set of no inside, a ball's centre where it closes onto a point).
+    /// Where `start` is of the set, it is the set's nearest too, being the nearest of a set that
+    /// holds it, and nothing is sought: a ball rolled along an edge, all along it.
     pub fn distance_from(&self, p: V, start: V) -> f64 {
         match self {
+            SetDistance::Conditions(cs) if cs.keeps(start) => norm(sub(p, start)),
             SetDistance::Conditions(cs) => {
-                let found = [nearest(&cs.cs, p, start), cs.nearest(start)];
+                let found = [nearest(&cs.cs, p, start, 0.0), cs.nearest(start)];
                 found.into_iter().flatten().map(|q| norm(sub(p, q))).fold(f64::INFINITY, f64::min)
             }
             SetDistance::Nearest(each) => {
@@ -625,8 +669,16 @@ fn closed_onto(r: &Reading, d: f64) -> Option<Vec<Cond>> {
 /// curved tighter than the point is far meets a plane (brep-bench's
 /// offset/slant-cut-cylinder-grown-by-four: a point 4 from the edge where a cylinder of radius 3
 /// meets a slanted plane, each step onto the cylinder's tangent plane at the last one turning it
-/// farther round the ellipse).
-fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
+/// farther round the ellipse).  Where some condition is not convex there are no such cuts, and
+/// steps that swing back and forth across the point they would settle on — onto a surface curved
+/// tighter than the point is far, each as long as the last — are taken in part (`pace`): the steps'
+/// fixed point is the same, and they reach it (Benchy's well, a ball of 0.6 between two rounds of
+/// 1: a centre 0.48 from the point, on offsets of radius 0.4, two points alternated between for
+/// good, and the nearest centre kept was one farther off).
+///
+/// `under` more than nothing, only whether a point is that near is asked: the steps stop at the
+/// first point they stand on that keeps every condition and is less than `under` from `p`.
+fn nearest(cs: &[Cond], p: V, start: V, under: f64) -> Option<V> {
     let tol = 1e-12 * (1.0 + norm(p));
     let kept = 1e-9 * (1.0 + norm(p));
     let bar = 1e-7 * (1.0 + norm(p));
@@ -636,6 +688,8 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
     // the nearest point stood on keeping every condition, and how far
     let mut kept_at: Option<(f64, V)> = None;
     let (mut last, mut halved) = (start, 0);
+    // how much of each step is taken, and the last step whole
+    let (mut pace, mut stride) = (1.0, [0.0; 3]);
     let mut cuts: std::collections::VecDeque<(V, f64, bool)> = std::collections::VecDeque::new();
     for k in 0..80 {
         rows.clear();
@@ -663,6 +717,9 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
         }
         if k > 0 && off <= bar {
             let d = norm(sub(x, p));
+            if d < under {
+                return Some(x);
+            }
             if kept_at.is_none_or(|(e, _)| d < e) {
                 kept_at = Some((d, x));
             }
@@ -680,7 +737,14 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
         };
         let step = norm(sub(y, x));
         last = x;
-        x = y;
+        // (a step turning back on the last and no shorter than half of it: the steps swing across
+        // the point they would settle on, and half as much of each is taken from there on)
+        let way = sub(y, x);
+        if !convex && k + 1 >= UNSETTLED && dot(way, stride) < 0.0 && step > 0.5 * norm(stride) {
+            pace = f64::max(0.5 * pace, SLOWEST);
+        }
+        stride = way;
+        x = if step <= tol || pace == 1.0 { y } else { add(x, scale(way, pace)) };
         if step <= tol {
             break;
         }
@@ -697,6 +761,9 @@ fn nearest(cs: &[Cond], p: V, start: V) -> Option<V> {
 /// cuts are kept (the latest).
 const UNSETTLED: usize = 4;
 const CUTS: usize = 24;
+
+/// The least part of a step `nearest` takes.
+const SLOWEST: f64 = 0.125;
 
 /// The nearest point to `p` of `{y : a·y ≤ b}` (`= b` where marked), at most three rows active:
 /// each choice of active rows solved exactly, the one keeping every row with non-negative

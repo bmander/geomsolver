@@ -348,7 +348,13 @@ pub struct Corner {
     pub vertex: V,
     pub centre: V,
     pub r: f64,
-    pub faces: [Surf; 3],
+    /// The three faces' surfaces in closed form; none where one is not (a sheet: a boat's side at
+    /// its deck's ramp's foot), the corner then read off the body where the recipe builds it
+    /// (`brep::fillet::corner_at`), as the runs rolled along that face are.
+    pub faces: Option<[Surf; 3]>,
+    /// Each of its three sections, one of the runs between two of the faces: the middles of the
+    /// edges that run is along, and where the ball touches the two.
+    pub sections: Vec<(Vec<V>, [V; 2])>,
 }
 
 /// A section turned about an axis (model units): a run round a circle, or a stretch of one, where
@@ -481,6 +487,20 @@ pub struct Rolled {
     /// at an end: there the dome is carried past and cut off (`brep::fillet::dome_cut`), its section
     /// at the other end the next run's only in part, and the two are unioned (#994).
     pub stands: bool,
+    /// Where its ball rolls along a whole smooth crease — round a loop, or on to where a face cuts
+    /// it off (`brep::fillet::rolls_on`) — the run is its stretch of that crease's one piece, built
+    /// where the region's own construction is refused (#1154 item 2, `lowered`).
+    pub whole: Option<Whole>,
+}
+
+/// **A run's stretch of a whole smooth crease** (model units; the recipe's `Whole` in its own,
+/// #1154 item 2): the crease's one piece kept about the box its run's edges stand in (`within`)
+/// and cut at `cuts` (a point, the section's normal toward the run, its reach) where the run ends
+/// but the crease goes on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Whole {
+    pub within: [V; 2],
+    pub cuts: Vec<(V, V, f64)>,
 }
 
 
@@ -517,7 +537,7 @@ impl Section {
 
 /// Region solid `solid`'s lowering, its pieces (none where it holds nowhere): `None` where no
 /// entry recognises it (it stays the field's), else what it is built as or why the entry that
-/// recognised it refuses it. Remembered against its own terms (`reads::reads_own`) and the
+/// recognised it refuses it. Remembered against its own terms (`MemoKey::lowered`) and the
 /// stratum it reads, `faces::cached`'s (`Caches::lowering`): a body rounded all over has
 /// hundreds of regions, each reading one body, and a key over the body's every term would walk
 /// them all for each.
@@ -526,19 +546,39 @@ pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, Strin
         Ok(on) => on,
         Err(e) => return Some(Err(e)),
     };
-    let key = super::MemoKey::own(sk, solid, vec![body.clone()]);
+    let key = super::MemoKey::lowered(sk, solid, body.clone());
+    // its own pieces, and where those are refused, its runs along a whole smooth crease each its
+    // stretch of the crease's one piece (#1154 item 2) — that refused too, the own refusal said
     let build = || {
         crate::progress::made(crate::progress::Made::Lowered, || sk.solids[solid].name.clone());
         let spill = seams_beside(&body, &faces, section);
-        piece::build(&body, &faces, section, &spill, sk.units)
-    }.and_then(|pieces| {
-        gate(sk, solid, &pieces, &body, || beside_edges(&body, &faces, section))?;
-        Ok(Rc::new(pieces))
-    });
+        let gated = |pieces: Rc<Vec<Piece>>| {
+            gate(sk, solid, &pieces, &body, || beside_edges(&body, &faces, section))?;
+            Ok(pieces)
+        };
+        let pieces = |whole| pieces_of(sk, solid, &key, whole)
+            .unwrap_or_else(|| piece::build(&body, &faces, section, &spill, sk.units, whole).map(Rc::new));
+        let own = pieces(false);
+        let first = own.clone().and_then(gated);
+        let Err(why) = first else { return first };
+        match pieces(true) {
+            Ok(whole) if own.as_ref().is_ok_and(|own| *own != whole) || own.is_err() => gated(whole).map_err(|_| why),
+            _ => Err(why),
+        }
+    };
     Some(sk.caches.lowering.get_or(solid, key.clone(), || match &sk.caches.incremental {
-        Some(cache) => cache.round(sk, solid, key, build),
+        Some(cache) => cache.round(sk, solid, key.clone(), build),
         None => build(),
     }))
+}
+
+/// A region's pieces as they were last read off its body (`Caches::pieces`): the region, its own terms
+/// and that body, whether its runs are stretches of whole creases, and the pieces or why not.
+pub(crate) type ReadOff = (usize, super::MemoKey, bool, Result<Rc<Vec<Piece>>, String>);
+
+/// The pieces of region `solid` where `ahead` read them (`Caches::pieces`).
+fn pieces_of(sk: &Sketch, solid: usize, key: &super::MemoKey, whole: bool) -> Option<Result<Rc<Vec<Piece>>, String>> {
+    sk.caches.pieces.borrow().iter().find(|(o, k, w, _)| *o == solid && *w == whole && k == key).map(|k| k.3.clone())
 }
 
 /// The faces region `solid` is recognised by, the section it is built of, and the body those faces
@@ -869,7 +909,7 @@ fn gate(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<super
     }
     let field = super::MaterialField::read(sk, solid, super::cad::AXIS_TOLERANCE)?;
     let built = gated(sk, solid, pieces, body)?;
-    let (b, mm) = (&built.brep, built.mm);
+    let ((b, mesh), mm) = (built.made.as_ref().map_err(Clone::clone)?, built.mm);
     // no piece left out: what the field reads of the region just inside each edge, the pieces
     // hold (a probe of the boundary built sees nothing of a piece never built)
     let located = crate::brep::query::Located::new(b, 1e-9 * b.size().max(f64::MIN_POSITIVE));
@@ -879,46 +919,56 @@ fn gate(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<super
     let offset = 2e-3 * b.size().max(f64::MIN_POSITIVE) / mm.unwrap_or(1.0);
     let leaves_out = |p: V| format!("its exact construction leaves out what the field reads beside its edge at \
         [{:.6}, {:.6}, {:.6}]", p[0], p[1], p[2]);
-    for (e, ways, size) in beside() {
+    // (each edge's points read on every core, and what the first of them says said)
+    let found = crate::par::map(&beside(), |&(e, ref ways, size)| -> Result<(), String> {
         let p = add(e, scale(ways[0], 0.1 * size));
         if field.side(p) < -1e-6 * (1.0 + norm(p)) && place(p) == Place::Out {
             return Err(leaves_out(p));
         }
         // where the pieces' boundary crosses each way across, and a step past it: no material there
-        for &w in &ways {
+        for &w in ways {
             let (mut inside, mut outside) = (0.02 * size, 4.0 * size);
             if place(add(e, scale(w, inside))) != Place::In || place(add(e, scale(w, outside))) != Place::Out {
                 continue;
             }
-            // (to a thousandth of the step past it: the probe stands beyond the crossing either way)
-            for _ in 0..48 {
-                if outside - inside <= 1e-3 * offset {
-                    break;
-                }
-                let mid = 0.5 * (inside + outside);
-                if place(add(e, scale(w, mid))) == Place::Out { outside = mid } else { inside = mid }
+            // (one ray from the point in, the last it crosses before the point out, where it reads
+            // the boundary; else halved to a thousandth of the step past it: the probe stands beyond
+            // the crossing either way)
+            let from = add(e, scale(w, inside));
+            let (at, to) = if mm.is_some() { (body.q(from), body.q(add(e, scale(w, outside)))) } else { (from, add(e, scale(w, outside))) };
+            let reach = norm(sub(to, at));
+            match located.last_crossed(at, scale(sub(to, at), 1.0 / reach), reach) {
+                Some(t) => outside = inside + (outside - inside) * t / reach,
+                None => for _ in 0..48 {
+                    if outside - inside <= 1e-3 * offset {
+                        break;
+                    }
+                    let mid = 0.5 * (inside + outside);
+                    if place(add(e, scale(w, mid))) == Place::Out { outside = mid } else { inside = mid }
+                },
             }
             let q = add(e, scale(w, outside + offset));
             if field.side(q) < -0.25 * offset {
                 return Err(leaves_out(q));
             }
         }
-    }
+        Ok(())
+    });
+    found.into_iter().collect::<Result<(), String>>()?;
     let back = |p: V| body.back(p);
     let back = mm.map(|mm| (&back as &dyn Fn(V) -> V, mm));
-    super::agreement::gate_meshed(&field, b, &built.mesh, back, "its exact construction disagrees with the field")
+    super::agreement::gate_meshed(&field, b, mesh, back, "its exact construction disagrees with the field")
 }
 
 /// **A gate's construction** (`gated`): the pieces' boundary — in model units, or a rolled one
 /// rolled against the stratum in millimetres (`mm` of them a model unit) — and its mesh as the
-/// gate probes it, with what it was built from: the node's text up to its order (`canonical`)
+/// gate probes it, or why the kernel refuses it, with what it was built from: the node's text up to its order (`canonical`)
 /// and the stratum a rolled one rolls against.
 #[derive(Debug)]
 pub(crate) struct Gated {
     key: String,
     stratum: Option<std::sync::Arc<super::faces::BodyFaces>>,
-    brep: crate::brep::topo::Brep,
-    mesh: crate::brep::mesh::Mesh,
+    made: Result<(crate::brep::topo::Brep, crate::brep::mesh::Mesh), String>,
     mm: Option<f64>,
 }
 
@@ -951,7 +1001,11 @@ fn canonical(node: &crate::brep::recipe::Lowered) -> String {
 /// corner of nine faces, met among nine distinct constructions.  `std.rounds`' words state each edge
 /// and corner once (#415); this is for the words that do not — a document's own written without
 /// `symmetric`, a round over faces drawn `in` a plane or riding a frame.
-const GATED: usize = 16;
+const GATED: usize = 32;
+
+/// How many constructions are built together (`ahead`): half of what is kept, so that those made as
+/// they are asked beside them (a refused run's whole crease) leave each there to be found.
+pub(crate) const TOGETHER: usize = GATED / 2;
 
 /// The pieces' boundary and its mesh, remembered against the recipe node they are built from up
 /// to its order (`canonical`; and the stratum a rolled one rolls against, by identity), the
@@ -961,8 +1015,25 @@ const GATED: usize = 16;
 /// field.
 fn gated(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<super::faces::BodyFaces>)
     -> Result<Rc<Gated>, String> {
+    let making = making(sk, solid, pieces, body)?;
+    match making.found(sk) {
+        Some(found) => Ok(found),
+        None => Ok(remember(sk, making.make())),
+    }
+}
+
+/// A gate's construction (`Gated`) not yet made: what it is known by, and the node it is built from.
+struct Making {
+    key: String,
+    stratum: Option<std::sync::Arc<super::faces::BodyFaces>>,
+    node: crate::brep::recipe::Node,
+    mm: Option<f64>,
+}
+
+/// The construction `pieces` of region `solid` over `body` are gated by, its node written.
+fn making(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<super::faces::BodyFaces>)
+    -> Result<Making, String> {
     use crate::brep::recipe::Writer;
-    use std::sync::Arc;
     let rolled = pieces.iter().any(|p| matches!(p, Piece::Rolled(_)));
     // the pieces' boundary in model units; a rolled one in the stratum's own frame (millimetres
     // about its origin), as the recipe builds it — the lowered node, rolled against the stratum
@@ -979,25 +1050,122 @@ fn gated(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<supe
         lowered.stratum = Some(crate::brep::recipe::Body { stock: 0, ..Default::default() });
     }
     let key = canonical(&lowered);
-    let stratum = rolled.then(|| body.clone());
-    let at = |s: &Option<Arc<super::faces::BodyFaces>>| s.as_ref().map(Arc::as_ptr);
-    let mut cache = sk.caches.gated.borrow_mut();
-    if let Some(k) = cache.iter().position(|g| g.key == key && at(&g.stratum) == at(&stratum)) {
+    Ok(Making { key, stratum: rolled.then(|| body.clone()), node: crate::brep::recipe::Node::Lowered(lowered), mm })
+}
+
+impl Making {
+    /// Whether `other` builds the same construction.
+    fn same(&self, key: &str, stratum: &Option<std::sync::Arc<super::faces::BodyFaces>>) -> bool {
+        let at = |s: &Option<std::sync::Arc<super::faces::BodyFaces>>| s.as_ref().map(std::sync::Arc::as_ptr);
+        self.key == key && at(&self.stratum) == at(stratum)
+    }
+
+    /// The construction where it is remembered, then the latest asked.
+    fn found(&self, sk: &Sketch) -> Option<Rc<Gated>> {
+        let mut cache = sk.caches.gated.borrow_mut();
+        let k = cache.iter().position(|g| self.same(&g.key, &g.stratum))?;
         let found = cache.remove(k);
         cache.push(found.clone());
-        return Ok(found);
+        Some(found)
     }
-    drop(cache);
-    let built: std::collections::BTreeMap<_, _> = stratum.iter().map(|b| (0, b.brep().0.clone())).collect();
-    let brep = crate::brep::recipe::node(&crate::brep::recipe::Node::Lowered(lowered), &built)?;
-    let mesh = super::agreement::gate_mesh(&brep)?;
-    let built = Rc::new(Gated { key, stratum, brep, mesh, mm });
+
+    /// What it is built to: the body's own floor, where it is rolled against one.
+    fn floor(&self) -> f64 {
+        self.stratum.as_ref().map_or(0.0, |b| { let (_, mm, origin) = b.brep(); super::exact::floor(origin, mm) })
+    }
+
+    /// It built and meshed: of the drawing it reads nothing but what it holds.
+    fn make(&self) -> Gated {
+        // (a copy of the body, which keeps with it what every region of it gates against reads once:
+        // the body on its nets, the balls rolled along its creases, `Brep::kept_of`)
+        let built: std::collections::BTreeMap<_, _> =
+            self.stratum.iter().map(|b| (0, b.brep().0.clone())).collect();
+        let made = crate::brep::recipe::node_named(&self.node, &built, &Default::default(), self.floor())
+            .map_err(String::from)
+            .and_then(|brep| super::agreement::gate_mesh(&brep).map(|mesh| (brep, mesh)));
+        Gated { key: self.key.clone(), stratum: self.stratum.clone(), made, mm: self.mm }
+    }
+}
+
+/// `built` remembered, the oldest forgotten where there are `GATED` of them.
+fn remember(sk: &Sketch, built: Gated) -> Rc<Gated> {
+    let built = Rc::new(built);
     let mut cache = sk.caches.gated.borrow_mut();
     if cache.len() >= GATED {
         cache.remove(0);
     }
     cache.push(built.clone());
-    Ok(built)
+    built
+}
+
+/// **The constructions regions `of` are gated by, built together, one to a core**: each made from
+/// its own node and the body it is on, so none waits for another; then, where a region's own pieces
+/// are refused, its runs' whole creases, as `lowered` tries them.  The pieces themselves are read off
+/// the body so too, and kept for `lowered` to find (`pieces_of`).  What is asked of each finds it
+/// remembered, so no more than `TOGETHER` at a time; one already lowered, or that this makes
+/// nothing of, is left to be asked.
+pub(crate) fn ahead(sk: &Sketch, of: &[u32]) {
+    let mut open = Vec::new();
+    for &o in of.iter().take(TOGETHER) {
+        let o = o as usize;
+        let general = matches!(super::region::form(sk, o), Ok(super::region::Form::General(_)));
+        if !general || super::carried::built(sk, o).is_some() {
+            continue;
+        }
+        let Some(Ok((faces, section, body))) = on_body(sk, o) else { continue };
+        let key = super::MemoKey::lowered(sk, o, body.clone());
+        if sk.caches.lowering.get(o, &key).is_some() {
+            continue;
+        }
+        match sk.caches.incremental.as_ref().and_then(|c| c.round_kept(sk, o, &key)) {
+            Some(kept) => sk.caches.lowering.put(o, key, Ok(kept)),
+            None => {
+                let spill = seams_beside(&body, &faces, section);
+                open.push((o, key, faces, section, body, spill));
+            }
+        }
+    }
+    for whole in [false, true] {
+        let mut makings: Vec<Making> = Vec::new();
+        let units = sk.units;
+        let read = crate::par::map(&open, |(_, _, faces, section, body, spill)|
+            piece::build(body, faces, *section, spill, units, whole));
+        let mut read = read.into_iter();
+        open.retain(|(o, key, _, _, body, _)| {
+            let pieces = read.next().expect("as many as are open").map(Rc::new);
+            {
+                let mut kept = sk.caches.pieces.borrow_mut();
+                if kept.len() >= GATED {
+                    drop(kept.remove(0));
+                }
+                kept.push((*o, key.clone(), whole, pieces.clone()));
+            }
+            let Ok(pieces) = pieces else { return true };
+            if pieces.is_empty() {
+                return false;
+            }
+            let Ok(m) = making(sk, *o, &pieces, body) else { return true };
+            match m.found(sk) {
+                Some(g) => return g.made.is_err(),
+                None if !makings.iter().any(|n| n.same(&m.key, &m.stratum)) => makings.push(m),
+                None => {}
+            }
+            true
+        });
+        // (the creases first, each once: runs of one, built together, would each roll it)
+        for (k, m) in makings.iter().enumerate() {
+            let Some(b) = &m.stratum else { continue };
+            let on = |n: &Making| n.stratum.as_ref().is_some_and(|x| std::sync::Arc::ptr_eq(x, b));
+            if makings[..k].iter().any(on) {
+                continue;
+            }
+            let nodes: Vec<_> = makings[k..].iter().filter(|n| on(n)).map(|n| &n.node).collect();
+            crate::brep::recipe::creases_rolled(&nodes, b.brep().0, m.floor());
+        }
+        for built in crate::par::map(&makings, Making::make) {
+            remember(sk, built);
+        }
+    }
 }
 
 // Portable, already validated lowerings. The stroke label is a closed vocabulary.
@@ -1022,7 +1190,8 @@ crate::choice!(Across<Surf> { Flat { legs, split }, Round { radius } });
 crate::choice!(Seam { Circle(a, b, r), Line(a, b) });
 crate::record!(Run { origin, along, edge, span, strokes, within, kept, flush });
 crate::record!(Kept { face, inside });
-crate::record!(Corner { vertex, centre, r, faces });
+crate::record!(Corner { vertex, centre, r, faces, sections });
 crate::record!(Ring { section, axis_origin, axis, angle, beyond });
 crate::record!(Beyond { face, toward, chain, wall, sides, seam, section, ends, run, seamed });
-crate::record!(Rolled { at, r, flat, ends, kept, wedge, beyond, cuts, beside, stands });
+crate::record!(Rolled { at, r, flat, ends, kept, wedge, beyond, cuts, beside, stands, whole });
+crate::record!(Whole { within, cuts });

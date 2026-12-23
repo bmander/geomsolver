@@ -46,6 +46,9 @@ pub(super) enum Read {
     Frame,
     Solid,
     Point,
+    /// A sheet's curve at the instant (`sheets`), made after the readings are settled: no way
+    /// written out for it.
+    Sheet,
 }
 
 impl Read {

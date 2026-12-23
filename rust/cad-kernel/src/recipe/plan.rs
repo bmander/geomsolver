@@ -676,7 +676,8 @@ fn routes(recipe: &Recipe) -> BTreeMap<i64,(String,BTreeMap<String,String>)> {
 }
 
 /// The nodes node `n` reads as it is built, where this walk knows them; `None` where it reads nodes
-/// no field lists (a lowered region's pieces may read any).
+/// no field lists. A lowered region reads what its pieces do and the terms of the stratum it rolls
+/// a ball against.
 pub fn reads(n: &Node) -> Option<Vec<i64>> {
     let all = |pieces: &mut dyn Iterator<Item = &Node>| -> Option<Vec<i64>> {
         let mut out = Vec::new();
@@ -695,7 +696,11 @@ pub fn reads(n: &Node) -> Option<Vec<i64>> {
         Node::Glued(pieces) => all(&mut pieces.iter())?,
         Node::Swept(s) => vec![s.tool],
         Node::Offset {body,..} => reads(body)?,
-        Node::Lowered(_) => return None,
+        Node::Lowered(l) => {
+            let mut out = all(&mut l.pieces.iter().map(|p| &p.node))?;
+            out.extend(l.stratum.iter().flat_map(|b| std::iter::once(&b.stock).chain(b.sets().into_iter().flat_map(|(_,l)| l)).copied()));
+            out
+        }
     })
 }
 

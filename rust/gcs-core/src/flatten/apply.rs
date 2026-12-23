@@ -203,7 +203,7 @@ impl<'a> Walk<'a> {
         // what the body declares (by its key under the use's prefix, read by its last name): under
         // a claim it is made all the same, and the `coincident`
         // that places it is how it is made — stated, never claimed (#365)
-        let made: std::collections::BTreeSet<String> = self.out[from..].iter()
+        let made: std::collections::BTreeSet<String> = self.out.iter().skip(from)
             .filter_map(|(st, _, _)| match &st.kind {
                 StmtKind::Decl(d) => Some(d.name.key().text.clone()),
                 _ => None,

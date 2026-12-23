@@ -272,7 +272,9 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
     // apart at the seeds meets once the drawing is solved, or a block over faces read along a
     // direction comes out the other way there (#763), every solid's faces and the directions are
     // named again, read where that solve put each entity (`at_solve::at_solve`) — once
-    let mut pose = Stood::new();
+    // — and from the start where the drawing solves without them: a body built to name its faces is
+    // then the drawing's own (`at_solve::stands`)
+    let (mut pose, mut again) = (None::<Stood>, false);
     // each pass places the planes of a fresh drawing of the same document: from the same input,
     // once (`views::PlaceMemo`)
     let placing = views::PlaceMemo::default();
@@ -282,8 +284,8 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
     caches.incremental = incremental;
     let carried = std::cell::RefCell::new(caches);
     loop {
-        match elaborate_in(p, &refused, &crossed, &named, renamed >= FACE_PASSES, &pose, &placing,
-                           &carried) {
+        match elaborate_in(p, &refused, &crossed, &named, renamed >= FACE_PASSES, pose.as_ref(),
+                           &placing, &carried) {
             Ok(mut e) => {
                 // a part mated by what it made starts solved alone and placed whole (#904 A5),
                 // before its seeds are read against its bounds or the drawing solved for its faces
@@ -296,9 +298,14 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
                         continue;
                     }
                 }
-                if pose.is_empty() {
-                    pose = at_solve::at_solve(&mut e);
-                    if !pose.is_empty() {
+                if e.map.unfaced {
+                    pose = Some(at_solve::stands(&e));
+                    continue;
+                }
+                if !again {
+                    let stood = at_solve::at_solve(&mut e);
+                    if !stood.is_empty() {
+                        (pose, again) = (Some(stood), true);
                         // named again from nothing there, so with every pass the first naming had
                         // (#879): a count carried over left the faces half named, a round over
                         // another's faces naming none
@@ -314,6 +321,7 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
                     crate::modules::localize(p, &mut faults);
                     e.diags.extend(faults);
                 }
+                e.sketch.caches = std::mem::take(&mut e.sketch.caches).settled(&e.sketch.solids);
                 return e;
             }
             Err(Again::Refused(more)) => refused.extend(more),

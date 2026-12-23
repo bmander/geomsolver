@@ -64,7 +64,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
     };
     // a gate, or a term read by a closure: negative where it holds
     let signed = |f: std::sync::Arc<dyn Fn(V) -> f64 + Send + Sync>| {
-        Term { measure: Measure::Signed(Signed(f)), cmp: Cmp::Le, lo: 0.0, hi: None, grow: 0.0 }
+        Term { measure: Measure::Signed(Signed::new(f)), cmp: Cmp::Le, lo: 0.0, hi: None, grow: 0.0 }
     };
     // each set measured from, read once across the terms: one distance, and the nearest point it
     // remembers (`conditions::Conds`), for every term measuring from the same set (`std.rounds`'
@@ -165,7 +165,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                     }
                 }
                 reads_faces = true;
-                Measure::Signed(Signed(std::sync::Arc::new(move |p| r.side(p))))
+                Measure::Signed(Signed::new(std::sync::Arc::new(move |p| r.side(p))))
             }
             RegionShape::Angle { ref a, ref b } => {
                 // the material's angle is at an edge, two faces of one body meeting (#961)
@@ -221,7 +221,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                     let (x, y) = b.view_coords(p);
                     region.value([x, y])
                 };
-                Measure::Signed(Signed(std::sync::Arc::new(at)))
+                Measure::Signed(Signed::new(std::sync::Arc::new(at)))
             }
             // a face's patch swept by a screw or a slide (#846): its path crosses the section's
             // plane once, or once a turn (`carried::Reading`)
@@ -231,7 +231,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                 if within {
                     planes.append(&mut r.planes);
                 }
-                Measure::Signed(Signed(std::sync::Arc::new(move |p| r.value(p))))
+                Measure::Signed(Signed::new(std::sync::Arc::new(move |p| r.value(p))))
             }
             // a face's patch swept by a turn about a line in its plane (#737): within its meridian
             // in the section's half-plane turned through the roll, read on each side of the line
@@ -276,7 +276,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                     }
                     best
                 };
-                Measure::Signed(Signed(std::sync::Arc::new(at)))
+                Measure::Signed(Signed::new(std::sync::Arc::new(at)))
             }
             // the join of sets ([0.212]): the hull of what each is the hull of, every plane of it
             // a support plane of the region
@@ -285,7 +285,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                 if within {
                     planes.extend(hull.planes.iter().map(|&(n, d)| (n, d + lo)));
                 }
-                Measure::Signed(Signed(std::sync::Arc::new(move |p| hull.value(p))))
+                Measure::Signed(Signed::new(std::sync::Arc::new(move |p| hull.value(p))))
             }
             // outside a set (#737 P3): where its terms do not all hold, the negated field of the
             // set taken together — so within the union of what each of them turned holds, the box
@@ -318,7 +318,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                         }
                     }
                 }
-                Measure::Signed(Signed(std::sync::Arc::new(move |p| -f.value(p))))
+                Measure::Signed(Signed::new(std::sync::Arc::new(move |p| -f.value(p))))
             }
             ref shape => {
                 let m = measure_of(sk, shape)?.ok_or("a region bounds distances, angles and planes")?;
@@ -511,11 +511,17 @@ fn measured(sk: &Sketch, of: &[(crate::model::Target, f64)], sets: &[Option<Resu
         };
         reads.push((d, c / n));
     }
-    Ok(Measure::Signed(Signed(std::sync::Arc::new(move |p| {
-        let v: f64 = reads.iter().map(|(m, c)| c * m(p)).sum();
-        // a distance from a set that holds nowhere is past every number: what it bounds fails
-        if v.is_nan() { GATE } else { v.clamp(-GATE, GATE) }
-    }))))
+    // a distance from a set that holds nowhere is past every number: what it bounds fails
+    let bounded = |v: f64| if v.is_nan() { GATE } else { v.clamp(-GATE, GATE) };
+    let sum = std::sync::Arc::new(move |p| bounded(reads.iter().map(|(m, c)| c * m(p)).sum()));
+    // one set's distance alone, its search stopped at a point of it near enough (`distance_under`)
+    Ok(Measure::Signed(match (of, sets) {
+        ([(_, c)], [Some(Ok(set))]) if *c > 0.0 => {
+            let set = set.clone();
+            Signed::stopped(sum, std::sync::Arc::new(move |p, until| bounded(set.distance_under(p, until))))
+        }
+        _ => Signed::new(sum),
+    }))
 }
 
 /// Whether a sum of measurements can hold nowhere: it bounds from above a distance from a set

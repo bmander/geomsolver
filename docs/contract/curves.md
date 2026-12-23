@@ -444,7 +444,9 @@ curve has its Jacobian in the profile's columns against central differences; and
 - **A spline over points in space is a curve traced in space** (#363 S3, [0.126]): route (b) of
   the issue, a representation and never a meaning.  `entities::splines_in_space` (in `holds`,
   once every membership is in, before E060 is asked) makes a spline with a control point no plane
-  reaches a `TracedE` over the control points (`args`), its body one row of
+  reaches, or with control points drawn in more than one plane (**[0.234]**: a rail up through
+  waterlines, `space_paths::a_spline_over_points_drawn_in_planes_of_their_own_is_traced_in_space`),
+  a `TracedE` over the control points (`args`), its body one row of
   `traced::RowKind::Spline` — `X − Σ Rᵢ(u)·Pᵢ`, columns `[u, P₀ … Pₙ₋₁, X]`, constants the knots
   then the weights (`spline_shape` checks them as any encoding is read), its Newton rows
   (`spline_res`/`_jac`) and its jets (`spline_jets`: each basis function the cubic of the jet's
@@ -481,6 +483,31 @@ curve has its Jacobian in the profile's columns against central differences; and
   given as the tangent of a spline in a plane states one row more than it needs (a line in space
   parallel to it), consistent and harmless.  `tests/sections.rs` holds the control points to those
   the conditions themselves give (`C'' = 0`; `C' ∥ T`, `C'' · T = 0`), solved apart.
+- **A spline over curves is a sheet** ([0.235], `flatten::sheets`): a spline whose items name
+  splines is set aside (`Walk::sheet_aside`, `Aside::sheets`: one item a spline walked or a
+  `through:` fit pending, or one named by nothing yet, so the sheet may be written before its
+  curves — a spline over points named later is walked once every name is known, as it was) and
+  made after the fits (`expand_sheets`): every item a spline of one basis, or E103 at the item; a
+  rail `side.rj`, the sheet's declaration over the items' `j`-th control points, construction;
+  the sheet recorded (`Walk::sheets`: its count of control points, the items' knots and weights,
+  each rail's column).  A reading `sec := side at v` is set aside as any reading and settled as
+  `Read::Sheet` when its source is a sheet (`read_of`), every way written out dropped; it is then
+  made (`sheet_read`): a point `sec.kj` drawn where the reading is, seeded at the first item's
+  control point, `coincident(t == v)` the rail, and the spline over them — but a column read
+  already at that roll, prefix and plane is that point (`Walk::sheet_points`), so curves over
+  shared control points meet.  Its curve at a plane's roll is planar when its items lie in
+  parallel planes; the plane's equations then repeat what the rails say (said twice, consistent).
+  Gate: `tests/sheets_over_curves.rs` — the curve at 0.4 is the tensor product (Bernstein's basis)
+  to 1e-9; a loft over the sheet is the loft over its rails written by hand to 1e-12 and the same
+  written before its curves; the lens of two sheets sharing their ends is twice the half each
+  bounds with a chord; curves of other numbers of control points refused.
+- **A sheet over two curves is ruled** ([0.237], `flatten::sheets`): its rails are lines, each the
+  declaration's `line` from one item's `j`-th control point to the other's (construction), so the
+  curve at `v` has each control point `(1 − v) P₀ⱼ + v P₁ⱼ` and a family over it is a loft between
+  two sections; a spline is cubic, so two items could make no rail else.  Knots or weights written
+  on it are E103.  Gate: `sheets_over_curves::a_sheet_over_two_curves_is_ruled` (the curve at 0.3,
+  and the loft over it is the loft over the lines written by hand),
+  `sheets_over_curves::a_ruled_sheet_with_knots_is_refused`.
 - A control polygon is edited three ways.  *Inserting* is `curve::insert_control` (Boehm's knot
   insertion: C(t) unchanged, every contact keeps parameter and place; `DEGREE - 1` neighbours
   move, keeping identity).  *Deleting* shortens the curve: `Sketch::min_children` is the general

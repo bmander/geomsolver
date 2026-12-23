@@ -34,6 +34,15 @@ and one cut or fill of each (`flatten::same`, [language.md](language.md)): `roun
 regions, not 52 (240, not 1152, before the words paired only faces that meet).
 `tests/symmetric.rs` holds the count and the block rounded and chamfered all over to the words
 written without `symmetric`.
+**A face family's walls are faces** ([0.236], `solid::family::wall_names`): `face_paths` lists a
+family's walls as `exact`'s names have them — each leg's edge under the station's instance where
+the face is an instance's (`duct.sec.ab`), and under the face's own scope where it is drawn in the
+document (`hull.a`) — and its caps, so a round names them and is not W116.  The kernel rolls the
+ball on the wall's own exact net and cuts the piece from the family on it (`fit::on_nets`,
+`fit::beside_sheets`; the kernel's [offsets.md](../../rust/cad-kernel/contract/offsets.md)), so
+a hull lofted as a family and rounded at its stem is its exact B-rep given to `brep::rounded` at
+that edge (`family_rounds::a_familys_walls_are_rounded_by_their_edges_names`).
+
 **Only faces that meet** (#625, [0.187]): the words pair `a` and `b` only where `a meets b`, and
 round a corner only of three that each meet the other two ([language.md](language.md)), so a body
 whose faces are many — every operand's listed, eaten or not — makes copies for its edges and
@@ -132,6 +141,11 @@ the faces again while a pass's solids give them otherwise (`elaborate`, at most 
 times): a round over another's faces runs once that one is made, a round over an operand's
 rounds' faces included. `rounds/composed.sv`, `tests/composed_rounds.rs` are the gate (the
 chamfer's two edges rounded, the closed form's volume and the hand's intermediate's to 1e-9).
+**From the bottom up**: a body standing on one a pass names for the first time (`stands_on`) waits
+for the next, which makes that one with its rounds and names both, the one again and the other over
+it; so each body's pairs are
+read off the body it is of as that body ends, and no body is built without its rounds to be asked
+(`held_still::a_body_is_built_sharp_and_round_once_each_whatever_it_stands_on`).
 
 **A round over a round** (#879, [0.210]). **A face a round made is listed by the name the body's
 boundary has for it**: a region the table recognises leaves a `round` or a `flat`
@@ -300,6 +314,19 @@ form to 1e-9 — Pappus, the vertex parts read off three closed forms, or a quad
 overlapping takes — and exported with no sliver; the field holding the high end's material where
 the corner's groove ran; a corner on a floor in pieces of one name built; one statement of either
 word refused at the vertex; an edge not built said by its faces).
+
+**A round of its own name is rounded into another by their names**: `foot := a round(r: 1mm) b` and
+`rims := a round(r: 1mm) c`, then `foot round(r: 0.6mm) rims`, is the crease between the two, the
+ball rolled along the whole of it to the point where both turn tangent into `a`
+(`brep::fillet`'s `carried`), going on from the upright edge between `b` and `c` where that is
+rounded alike by a statement of its own. All the faces
+one statement makes are of one name, and a word pairs faces of two, so `rims round rims` pairs none.
+Where the walls lean unequally the two rounds leave them at two heights, and between those the crease
+is one round's with the other's wall: a pair to be named too (`foot round c`), or it is left sharp.
+Where a flat's construction across a seam (`traced_beyond`) is refused, by its faces or by its
+building, a round asked for whole is tried as the ball's (`piece::run`), the gate its judge.
+Gate: `round_onto_round::a_round_goes_on_down_between_two_rounds_to_a_point`; on sheets, the slow
+`benchy::the_gunwales_rims_are_the_references`.
 
 **Against the smooth surface** ([0.149], #422): `F.smooth` (`Member::Smooth`, `FaceRef::smooth`, read
 with `surface`) is the faces named and every face going on from them tangent across a seam
@@ -564,7 +591,7 @@ and cut off there (`fillet::end_at`'s `Cut`s: the plane, a curved end's solid, o
 goes on tangent across a seam into another piece's — the section
 that piece ends at, refused where the ball crosses the seam elsewhere, `seam_aligned`:
 `bullnose.sv` — but where both faces go on tangent across their seams, the ball rolled on across
-them, below); one per run of the region (`BodyFaces::runs`), winding round both faces or not,
+them, and where its crease closes or a face cuts it off, the crease rolled whole, below); one per run of the region (`BodyFaces::runs`), winding round both faces or not,
 cut short at a corner's section (the plane of the ball's arc) and glued there (`frustum.sv`); a
 flat the same with a line for the arc, `fillet::flat_along` (`crotch.sv`); `Beyond` (#422: a ring's
 or a traced run's section past a seam's normal surface, against the chain's next face, glued to the
@@ -588,16 +615,69 @@ each region of the crease (the walls', the top rounds', the bottom rounds' — `
 per pair of faces) rolls the one canal, cut square to its run where its crease goes on
 (`Rolled::cuts`), and the regions' pieces meet on one surface. The Booleans are given the canal's
 contacts on each analytic side and its touch with each face it closes against at an end
-(`topo::Given`). An end the crease does not come to nothing at (a face cutting it off) is
-refused as not built yet. `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`
+(`topo::Given`). **A crease cut off by a face at an end, or closing round a loop** (#1154 item
+2: a block slanted along a leaning axis, its rim going on across every corner; a boss's root
+off a tangent seam) is the region's second reading: its own pieces first, as above, and only
+where those are refused — by the lowering or by the gate — the region lowered again with each run
+along such a crease its stretch of it (`piece::build`'s `whole`, `Rolled::whole`, the recipe's
+`Whole` built by `fillet::roll_whole`) — **but a crease closing round a loop is read so at once**,
+where each edge's own piece stands (a ball wider than a corner's arc is still refused by that
+corner): two runs' own pieces end in the sections at the vertex they share, each a hair from the
+other's where the contact has not reached the seam yet, and pass their gates apart while the body's
+union of them is refused (the 3DBenchy's eaves, round walls whose corners lean, 1.5e-4 apart).  The
+stretch is what of the one canal lies within the box its run's edges
+stand in, grown by the piece's reach — at the crease's cut end on to the canal's cap, the round a
+shallow cut leaves standing past the vertex being the run's — cut square at its ends but the
+crease's (a loop comes back past the planes a run is cut at), and gated as any lowering.  Past an
+end a face cuts the crease off at, the ball rolls on against each side's smooth surface as the field's `a.smooth` reads it,
+crossing a seam onward onto the face beyond wherever its contact does (the kernel's "Past a cut end,
+a smooth crease's ball rolls on against the faces its contacts go on into"): Benchy's band, its ramp
+cut off by a carrier's cylinder at 2–4° a millimetre short of its knuckle into the bow, the field
+reading the knuckle past the cut and the ramp's plane run on reading 0.1 off it.  So too a run a face
+cuts off at both its ends, going on across no seam (the kernel's `fillet::rolls_cut`): a wall meeting
+it at a few degrees, the run is the whole of its canal, carried on past each end.  **Asked for
+whole, a run whose own piece is refused is the kernel's rolled ball** where a face of it goes on
+tangent into another nearer the edge than the ball touches it (a roof's underside between its rim
+and the eaves' round: the ball goes on over the round, `brep::fillet::overrun`), or where a
+free-form wall cuts it off.  **Stretches that are all of their crease are its one piece, uncut**
+(`assemble::creases`): cut at each run's end and glued again, the round is a face a run, and a ball
+rolled beside it that crosses from one to the next rolls on no one face.  **Two stretches of
+one whole crease meeting at a cut are glued there, not unioned** (`lowering::assemble`): cut from one
+canal at one plane, their contact with a face both lie on crosses it a hair from the section, a
+sliver to a union.  **A foot on a patch's rim that is no foot** — the surface's parameters ending
+there, the point off the normal by ten tolerances — is past the patch, as a foot run on past the rim
+would be (`BodyFaces`' reading of a point beside a face).  The gate of all three is the whole band,
+its four walls' rims rounded against the section in four statements, its volume brep-bench's:
+`benchy::the_bands_rounded_rims_are_the_references`.  That refused too,
+the first reading's refusal is said.  `rolled_on_seams::a_slanted_blocks_rim_rounded_round_its_loop_is_steiners`
+and `a_slanted_blocks_half_rim_rounded_to_its_cut_is_steiners` (each to Steiner's formula for the
+opening, 1e-7), `round_lowering::a_root_across_a_tangent_seam_is_rolled` (the boss off the seam,
+`bullnose_root_at`'s quadrature to 1e-6) and
+`round_onto_round::a_round_boss_across_a_convex_round_is_rolled` (off the round's axis, the field
+the kernel's point by point). `round_onto_round::a_ball_between_drafted_walls_rolls_on_into_their_rounds`
 (the kernel's: each canal `r` along its normal from a centre `r` from the cross, by the cores'
 exact distance, to 1e-7) and, slow, `a_drafted_crosss_inside_corners_run_on_into_its_rounds`
 (brep-bench's document: twelve faces, one canal a corner). **The gate**: the
 pieces' B-rep held to the region's own field (`agreement`, by area; empty only where the field
 reads empty), and holding what the field reads just inside each edge (`beside_edges`: a probe of
-the boundary built sees nothing of a piece never built), before anything reads them. Memoised against the region's own terms (`solid::reads::reads_own`)
-and the stratum's `Arc` (`Caches::lowering`; a key over `solid::reads` walks every round of
-the body), asked once a recipe. The gate's construction — the pieces' B-rep and its mesh — is
+the boundary built sees nothing of a piece never built), before anything reads them. **What a
+probe asks is a side, and no more is read than settles it** (`RegionField::side_bounds`,
+`tests/region_signs.rs`): the terms in closed form first, then those read by a search, up to the
+first that puts the point outside; and the search for a ball's nearest centre stops at any centre
+found nearer than its radius (`SetDistance::distance_under`), which one is nearest changing nothing.
+A body's constructions are built together, one to a core, as many as are remembered
+(`lowering::ahead`): each reads nothing but its own node and the body it is on; those refused are then
+built along their whole creases together, as each asked alone would be, and a refusal is remembered
+as a construction is (`Gated::made`).  Their pieces are read off the body so too, each kept for the
+region's own lowering to find (`Caches::pieces`), and the whole creases their runs are stretches of
+are rolled first, each once (`recipe::creases_rolled`: built at once, runs of one would each roll it).
+**It is built to the floor the body is** (`exact::floor`, the rounding of coordinates where the body
+stands), so the piece a region is held to is the piece its body takes, found and not rolled again.  Memoised against the region's own terms and the stratum's `Arc`
+(`Caches::lowering`; a key over `solid::reads` walks every round of the body), asked once a
+recipe: by what the terms say and the numbers they read, each entity told by how many were met
+before it and not by its index (`MemoKey::lowered`), so a pass of the elaboration that draws
+another round's regions before these lowers none of them again
+(`held_still::a_round_is_lowered_once_though_a_later_pass_draws_others_before_it`). The gate's construction — the pieces' B-rep and its mesh — is
 remembered against the recipe node up to the order it lists things in (`lowering::gated`,
 `canonical`; a rolled one's stratum by identity; `Caches::gated`, the latest few): `std.rounds`' words
 state each edge and corner once (#415), but a word that does not — a document's own written
@@ -1656,7 +1736,8 @@ each round's `"lowered"` node, whose rolled runs roll against them.  Within one 
 keeps them by what they are made of (`recipe::Strata`, `StratumKey`: the identities of the terms'
 nodes, each set apart, and the floor; `Node::built_among`) — only a body with late terms, a lowered
 node's stratum or one a build is asked to offer; any other body is built straight into its own
-B-rep; across builds, the stratum the reading of a body with rounds made is offered
+B-rep; across builds, the stratum the reading of a body's faces made is offered, whether or not a round
+reads it yet (the reading that names them comes before the rounds over them)
 (`exact::build_stratum(…, offer)`, `recipe::Offered`, kept on its `faces::cached` reading) and taken
 by a build only where it is made of the same nodes (`recipe::known_stratum`: the two keys equal).
 **A node's identity is what it is made of** (#1068 G5, `recipe::identities`): a digest of its name

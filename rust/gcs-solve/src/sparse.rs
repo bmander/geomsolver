@@ -156,6 +156,12 @@ fn ldl_symbolic(
     (lp, parent, lnz)
 }
 
+/// How many times A's own entries a factor under the banded order may hold before minimum degree is
+/// asked too (`Factor::new`): a truss, a chain, a ring stays under it, its order and so its every
+/// step what it was. A drawing whose points all stand in one plane that moves does not — a hull's
+/// level, 751 unknowns, filled 108,000 entries of 21,000 and was all but dense, 16 ms a step.
+const FILLS: usize = 3;
+
 /// The LDLᵀ of a symmetric pattern: its order, its elimination tree and room for the factor's
 /// numbers, refilled by `numeric` for each new set of values on the same pattern.  `Ata` is its
 /// user.
@@ -182,8 +188,22 @@ impl Factor {
     fn new(a: &Sym) -> Factor {
         let n = a.n;
         let dense = dense_columns(n, &a.ap);
-        let (perm, iperm) = order(n, &a.ap, &a.ai, &dense);
-        let (lp, parent, lnz) = ldl_symbolic(n, &a.ap, &a.ai, &perm, &iperm);
+        let (mut perm, mut iperm) = order(n, &a.ap, &a.ai, &dense);
+        let (mut lp, mut parent, mut lnz) = ldl_symbolic(n, &a.ap, &a.ai, &perm, &iperm);
+        // a banded order that fills: minimum degree, where that at least halves the factor
+        if lp[n] as usize > FILLS * a.ai.len() {
+            let (ap, ai): (Vec<usize>, Vec<usize>) =
+                (a.ap.iter().map(|&p| p as usize).collect(), a.ai.iter().map(|&i| i as usize).collect());
+            let least: Vec<i32> = crate::amd::order(n, &ap, &ai).into_iter().map(|i| i as i32).collect();
+            let mut at = vec![0i32; n];
+            for (k, &i) in least.iter().enumerate() {
+                at[i as usize] = k as i32;
+            }
+            let (lp2, parent2, lnz2) = ldl_symbolic(n, &a.ap, &a.ai, &least, &at);
+            if 2 * lp2[n] <= lp[n] {
+                (perm, iperm, lp, parent, lnz) = (least, at, lp2, parent2, lnz2);
+            }
+        }
         let lnz_total = lp[n] as usize;
         Factor {
             dense: dense.iter().filter(|&&d| d).count(),
@@ -309,6 +329,24 @@ pub struct Ata {
     factor: Factor,
 }
 
+/// `of` in the order of `key` (each less than `n`), equal ones as they came: a counting sort.
+fn counted<T: Copy + Default>(of: &[T], n: usize, key: impl Fn(&T) -> i32) -> Vec<T> {
+    let mut at = vec![0usize; n + 1];
+    for t in of {
+        at[key(t) as usize + 1] += 1;
+    }
+    for k in 0..n {
+        at[k + 1] += at[k];
+    }
+    let mut out = vec![T::default(); of.len()];
+    for t in of {
+        let slot = &mut at[key(t) as usize];
+        out[*slot] = *t;
+        *slot += 1;
+    }
+    out
+}
+
 impl Ata {
     pub fn new(n_rows: usize, n_cols: usize, indptr: &[i32], indices: &[i32]) -> Ata {
         let n = n_cols;
@@ -321,7 +359,11 @@ impl Ata {
                 }
             }
         }
-        tr.sort_by_key(|t| (t.0, t.1));
+        // by column, then row, each entry's products in the order met: counted out by row and then
+        // by column, which is a stable sort with nothing compared (the products of wide rows are
+        // many, and a march compiles its system at every station)
+        let mut tr = counted(&tr, n, |t| t.1);
+        tr = counted(&tr, n, |t| t.0);
         let nt = tr.len();
         let mut ta = vec![0i32; nt];
         let mut tb = vec![0i32; nt];

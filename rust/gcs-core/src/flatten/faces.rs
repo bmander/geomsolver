@@ -166,7 +166,7 @@ impl Walk<'_> {
                 .filter(|(_, rest)| rest.is_empty())
                 .map(|(a, _)| a)
         };
-        for (st, _, sc) in &self.out {
+        for (st, _, sc) in self.out.iter() {
             match &st.kind {
                 StmtKind::Decl(d) => {
                     let key = d.name.key().text.clone();

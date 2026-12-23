@@ -7,7 +7,7 @@ use crate::fmath::Det;
 use super::chain::Next;
 use crate::solid::faces::EndBy;
 use super::recognise::Faces;
-use super::{Across, Beyond, Corner, Kept, Piece, Ring, Rolled, Run, Seam, Section, Spill, Stroke, Surf, V};
+use super::{Across, Beyond, Corner, Kept, Piece, Ring, Rolled, Run, Seam, Section, Spill, Stroke, Surf, V, Whole};
 use crate::space::{add, cross, distance, dot, norm, normalised, scale, sub};
 
 /// What a run ends on, as `BodyFaces::end_faces` reads it.
@@ -31,9 +31,10 @@ pub(super) fn spilled(why: &str) -> String {
 pub(super) fn toward(n: V, within: bool) -> V { if within { scale(n, -1.0) } else { n } }
 
 /// The region's faces read off its body (the stratum), and the pieces it is (none: it holds
-/// nowhere).
+/// nowhere) — with `whole`, a run along a whole smooth crease its stretch of the crease's one
+/// piece (`rolled_on`).
 pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: Section, spill: &Spill,
-    units: crate::units::Units) -> Result<Vec<Piece>, String> {
+    units: crate::units::Units, whole: bool) -> Result<Vec<Piece>, String> {
     // each reference's faces: one, or a face another operand split in pieces (a plate's top a rod
     // is sunk along); one a boolean ate, or none of that name, holds nowhere
     let mut groups = Vec::new();
@@ -47,7 +48,7 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
     let mut pieces = Vec::new();
     let chains = Chains::default();
     for &[i, j] in f.pairs() {
-        let ps = run(body, &groups[i], &groups[j], f.within, section, spill, units, &chains)?;
+        let ps = run(body, &groups[i], &groups[j], f.within, section, spill, units, &chains, whole)?;
         if f.faces.len() == 2 {
             stands_within(body, f, [&groups[i], &groups[j]], section, &ps, spill, units)?;
         }
@@ -68,7 +69,13 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
         let Some(ids) = at.iter().map(one).collect::<Option<Vec<usize>>>() else {
             return Err(unbuilt("a corner where two pieces of one face meet"));
         };
-        let (corner, toward) = corner_at(body, &ids, vertex, f.within, r)?;
+        let along = f.pairs().iter().map(|&[i, j]| {
+            let own = body.edges_between(&[ids[i]], &[ids[j]]);
+            let es = body.runs(&body.edges_between(&groups[i], &groups[j])).into_iter()
+                .find(|run| own.iter().any(|e| run.contains(e))).unwrap_or(own);
+            ([i, j], es)
+        }).collect();
+        let (corner, toward) = corner_at(body, &ids, vertex, f.within, r, along)?;
         corners.push((corner, toward, ids));
     }
     if corners.is_empty() {
@@ -76,7 +83,7 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
     }
     // three planes: every run within each edge's ends, so the region is their union and nothing
     // cuts them
-    let planar = |c: &Corner| c.faces.iter().all(|s| matches!(s, Surf::Plane { .. }));
+    let planar = |c: &Corner| c.faces.is_some_and(|s| s.iter().all(|s| matches!(s, Surf::Plane { .. })));
     if let [(corner, toward, ids)] = &corners[..] {
         if !planar(corner) {
             pieces.extend(corners.into_iter().map(|(c, ..)| Piece::Corner(c)));
@@ -287,13 +294,15 @@ fn reached(body: &crate::solid::faces::BodyFaces, own: &[usize], chain: &[usize]
 /// on the three signed distances. The cell is the ball's normal cone cut by the faces, so the
 /// vertex stands in that cone, back from the centre along each face's normal: `c − v = Σ μᵢ tᵢ`,
 /// every `μᵢ > 0` (a corner whose shrunk body loses the vertex's face there — a sliver of a face
-/// between two nearly alike — is no ball's cell).
-fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, within: bool, r: f64)
-    -> Result<(Corner, [V; 3]), String> {
-    let faces: Vec<Surf> = ids.iter().map(|&fi| Surf::of(body, fi)
-        .ok_or_else(|| "a corner where a face neither a plane, a cylinder, a cone nor a sphere meets two others".to_string()))
-        .collect::<Result<_, _>>().map_err(|e| unbuilt(&e))?;
-    let faces = [faces[0], faces[1], faces[2]];
+/// between two nearly alike — is no ball's cell). A face no closed form is of (a sheet) leaves the
+/// corner's faces to be read off the body where it is built. `along`: for each pair of the faces,
+/// the edges of the run between them.
+fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, within: bool, r: f64,
+    along: Vec<([usize; 2], Vec<u32>)>) -> Result<(Corner, [V; 3]), String> {
+    let faces = match ids.iter().map(|&fi| Surf::of(body, fi)).collect::<Option<Vec<Surf>>>().as_deref() {
+        Some(&[a, b, c]) => Some([a, b, c]),
+        _ => None,
+    };
     let tangents: [V; 3] = std::array::from_fn(|i| toward(body.normal(ids[i], vertex), within));
     if dot(tangents[0], cross(tangents[1], tangents[2])).abs() <= 1e-9 {
         return Err(unbuilt("a corner whose faces share a direction"));
@@ -311,7 +320,11 @@ fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, wi
     if crate::brep::ssi::solve3(columns, sub(centre, vertex)).iter().any(|&m| !(m > 1e-9)) {
         return Err(unbuilt("a corner whose ball stands beyond one of its faces' edges"));
     }
-    Ok((Corner { vertex, centre, r, faces }, toward))
+    // (the ball's centre stands `r` from each face along its gradient there)
+    let touch = |i: usize| sub(centre, scale(toward[i], r));
+    let sections = along.into_iter()
+        .map(|([i, j], es)| (es.into_iter().map(|e| body.middle(e)).collect(), [touch(i), touch(j)])).collect();
+    Ok((Corner { vertex, centre, r, faces, sections }, toward))
 }
 
 /// The run along the edges where the faces `ga` (a reference's) meet the faces `gb`: a piece per
@@ -319,7 +332,7 @@ fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, wi
 /// meet in none — and all within where the run of them ends, as the field reads it.
 #[allow(clippy::too_many_arguments)]
 fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within: bool, section: Section, spill: &Spill,
-    units: crate::units::Units, chains: &Chains) -> Result<Vec<Piece>, String> {
+    units: crate::units::Units, chains: &Chains, whole: bool) -> Result<Vec<Piece>, String> {
     let edges = body.edges_between(ga, gb);
     // an edge's two faces, `ga`'s first; none where it is not between two
     let ordered = |e: u32| match *body.faces_of(e) {
@@ -334,17 +347,26 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
         body.runs(&edges).into_iter().filter(|run| body.convex(run[0]) == Some(within)).collect();
     if edges.iter().any(|&e| !body.carried(e)) {
         let spilt = [ga, gb].map(|g| g.iter().find_map(|f| spill.get(f).map(|seams| (*f, seams))));
-        let traced = runs.into_iter();
         // a flat whose face goes on across a seam (#422): cut along the run short of the seam's
-        // normal surface, the piece beyond it taking the rest
-        if let Some((c, (p, seams))) = chained(spilt.map(Ok))? {
-            return traced.map(|run| traced_beyond(body, &run, [ga, gb], c, p, seams, within, section)).collect();
+        // normal surface, the piece beyond it taking the rest — and where that is refused, asked
+        // for whole, a ball rolled against the sheet the face is run on past its edge, which is
+        // the face going on tangent where that face is its run-on (a family's wall going on
+        // straight from its spline's end): the gate is the judge
+        let beyond = chained(spilt.map(Ok)).and_then(|c| c.map(|(c, (p, seams))| {
+            runs.iter().map(|run| traced_beyond(body, run, [ga, gb], c, p, seams, within, section)).collect()
+        }).transpose());
+        match beyond {
+            Ok(None) => {}
+            Err(_) if whole && matches!(section, Section::Round(_)) => {}
+            Ok(Some(pieces)) => return Ok(pieces),
+            Err(why) => return Err(why),
         }
+        let traced = runs.into_iter();
         // a piece for each run of them (two generators of a half cone: two runs): a ball rolled
         // along it, or a flat cut along it — its legs told apart by a point beside face `a`'s
         return traced.map(|run| {
             // (a ball going on across a seam: the smooth crease's piece, cut at this run's ends)
-            if let Some(k) = rolled_on(body, &run, section) {
+            if let Some(k) = rolled_on(body, &run, section, whole) {
                 return Ok(Piece::Rolled(k));
             }
             let e = run[0];
@@ -363,7 +385,7 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
                     let crossed = run_ends.iter().any(|&(_, _, v)| body.cut_across(&run, v));
                     let stands = ga.iter().chain(gb).any(tight) && !crossed;
                     Rolled { at, r, flat: None, ends, cuts: Vec::new(), kept: Vec::new(), wedge: Vec::new(),
-                        beyond: None, beside: None, stands }
+                        beyond: None, beside: None, stands, whole: None }
                 }
                 Section::Flat { la, lb } => {
                     let Some((fa, fb)) = ordered(e) else {
@@ -373,7 +395,7 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
                     let t = toward(body.normal(fb, at), within);
                     let w = normalised(sub(t, scale(na, dot(t, na)))).ok_or("faces meeting tangent")?;
                     Rolled { at, r: 0.0, flat: Some(([la, lb], add(at, scale(w, 0.5 * la)))), ends, cuts: Vec::new(),
-                        kept: Vec::new(), wedge: Vec::new(), beyond: None, beside: None, stands: false }
+                        kept: Vec::new(), wedge: Vec::new(), beyond: None, beside: None, stands: false, whole: None }
                 }
             }))
         }).collect();
@@ -381,10 +403,13 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
     // a straight run whose ball goes on across a seam at an end, its contact crossing it in another
     // section than the vertex's (#1065's item 2): the smooth crease's piece, cut at its ends, as a
     // traced run of the crease is (`rolled_on`)
-    if !runs.is_empty() {
-        if let Some(on) = runs.iter().map(|run| rolled_on(body, run, section)).collect::<Option<Vec<_>>>() {
-            return Ok(on.into_iter().map(Piece::Rolled).collect());
-        }
+    let on = (!runs.is_empty()).then(|| runs.iter().map(|run| rolled_on(body, run, section, whole))
+        .collect::<Option<Vec<_>>>()).flatten();
+    // (one closing round a loop, not asked for whole, is held to what each edge's own piece is: a
+    // ball no edge of it holds — wider than a corner's arc — is refused by that corner)
+    let looped = !whole && on.iter().flatten().any(|k| k.whole.is_some());
+    if let (Some(on), false) = (&on, looped) {
+        return Ok(on.iter().cloned().map(Piece::Rolled).collect());
     }
     let all: Vec<usize> = ga.iter().chain(gb).copied().collect();
     // (every edge carried: no face beyond an end face is read, so no reach is given)
@@ -411,6 +436,12 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
         }
         built.push(made);
     }
+    if let (Some(on), true) = (on, looped) {
+        for made in built {
+            made?;
+        }
+        return Ok(on.into_iter().map(Piece::Rolled).collect());
+    }
     // pieces of one line a curved face cuts across, which some of the section's lines pass by: one
     // run over them, kept outside it
     for (group, span, inner) in across_cuts(body, &edges, &built, &ends) {
@@ -435,6 +466,18 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
             built[k] = run_piece(body, span, fa, fb, within, section, &ends, &[], spill, true).map(|p| vec![p]);
         }
     }
+    // a face narrower than the ball's touch, going on tangent into another beside the run (a roof's
+    // underside between its rim and the eaves' round): asked for whole, the kernel's ball rolled
+    // along each run, on onto the face beyond (`brep::fillet::roll`'s `overrun`), its ends the
+    // sections the next run starts in — and so a straight run cut off by a free-form wall, which
+    // the kernel's is by the wall itself
+    let free = ends.iter().any(|(by, ..)| matches!(by, EndBy::Face(c) if Surf::of(body, *c).is_none()));
+    if let (true, Section::Round(r)) =
+        (whole && (free || all.iter().any(|f| spill.contains_key(f))) && built.iter().any(Result::is_err), section) {
+        return Ok(runs.iter().map(|run| Piece::Rolled(Rolled { at: body.middle(run[0]), r, flat: None,
+            ends: body.run_ends(run).into_iter().map(|(v, ..)| v).collect(), cuts: Vec::new(), kept: Vec::new(),
+            wedge: Vec::new(), beyond: None, beside: None, stands: false, whole: None })).collect());
+    }
     let mut pieces = Vec::new();
     for b in built {
         pieces.extend(b?);
@@ -451,26 +494,63 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
 /// plane where the field's run ends (a straight run's square end, a traced run's nearest point of
 /// its meeting leaving its edge), so the runs' pieces meet on it.  Where the crease comes to
 /// nothing, the two vertices the kernel answers (a cross's inside corner between its bars' rounds
-/// of their top edges, at the top face), nothing is cut.  `None` for any other run, and a flat's.
-fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Section)
+/// of their top edges, at the top face), nothing is cut.  Where a face cuts the crease off at an
+/// end, or it closes round a loop (#1154 item 2: a slanted block's rim, across every corner), the
+/// ball may roll along the whole crease (`brep::fillet::roll`'s), and the run's stretch is what
+/// of that piece lies about the box its edges stand in, cut at its ends but the crease's (a loop
+/// comes back past the planes a run is cut at, and the box keeps its other stretches out): a
+/// `Whole`, asked for (`whole`) where the region's own construction is refused (`lowered`).  So
+/// too, asked for, a run cut off by faces at both its ends that goes on across no seam
+/// (`brep::fillet::rolls_cut`): a face meeting it at a shallow crease, the ball rolls on along
+/// that face's cut for many radii, round the whole loop of its spine before its section clears it
+/// (Benchy's band at its port bow: a round of 2 on the sheer's knuckle against the carrier's
+/// cylinder, cut off by the bow's wall at 4°), and carried on past each end as a cut crease's
+/// canal is, the run is the whole of it.  `None` for any other run, a whole crease's not asked
+/// for, and a flat's.
+fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Section, whole: bool)
     -> Option<Rolled> {
     let Section::Round(r) = section else { return None };
     // (only where a face goes on tangent from a side at an end can the ball go on across a seam:
     // the most of runs are read without asking the kernel)
     let run_ends = body.run_ends(run);
-    if !run_ends.iter().any(|&(_, _, vid)| body.goes_on_at(run, vid)) {
-        return None;
-    }
     let (b, mm, _) = body.brep();
     let at = body.middle(run[0]);
-    let nothing = crate::brep::fillet::rolls_on(b, body.q(at), r * mm, body.tolerance() * mm)?;
+    let ends = run_ends.iter().map(|&(v, ..)| v).collect();
+    if !run_ends.iter().any(|&(_, _, vid)| body.goes_on_at(run, vid)) {
+        // (a run cut off by faces at both its ends, going on across no seam: rolled whole where
+        // asked, carried on past each end as a cut crease is, its run the whole of it)
+        if !(whole && crate::brep::fillet::rolls_cut(b, body.q(at), body.tolerance() * mm)) {
+            return None;
+        }
+        let points: Vec<V> = run.iter().flat_map(|&e| (0..=8).map(move |k| body.along(e, k as f64 / 8.0))).collect();
+        let lo = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
+        let hi = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
+        return Some(Rolled { at, r, flat: None, ends, cuts: Vec::new(), kept: Vec::new(), wedge: Vec::new(), beyond: None,
+            beside: None, stands: false, whole: Some(Whole { within: [lo, hi], cuts: Vec::new() }) });
+    }
+    let (ends_at, along) = crate::brep::fillet::rolls_on(b, body.q(at), r * mm, body.tolerance() * mm)?;
+    // (a crease a face cuts off is rolled whole only where asked. One closing round a loop always:
+    // each run's own piece would end in the section at its vertex, where the ball's contact has not
+    // reached the seam yet, and the next's start in another — the 3DBenchy's eaves, round walls
+    // whose corners lean, 1.5e-4 apart, which the union of the two refused)
+    if along && !whole && !ends_at.is_empty() {
+        return None;
+    }
     let (lo, hi) = body.bounds();
     let reach = distance(lo, hi);
-    let cuts = run_ends.iter().filter(|&&(_, _, vid)| !nothing.contains(&vid))
-        .map(|&(v, d, _)| (v, d, reach)).collect();
-    let ends = run_ends.iter().map(|&(v, ..)| v).collect();
-    Some(Rolled { at, r, flat: None, ends, cuts, kept: Vec::new(), wedge: Vec::new(), beyond: None,
-        beside: None, stands: false })
+    let cuts: Vec<(V, V, f64)> =
+        run_ends.iter().filter(|&&(_, _, vid)| !ends_at.contains(&vid)).map(|&(v, d, _)| (v, d, reach)).collect();
+    if !along {
+        return Some(Rolled { at, r, flat: None, ends, cuts, kept: Vec::new(), wedge: Vec::new(), beyond: None,
+            beside: None, stands: false, whole: None });
+    }
+    // a crease round a loop, or cut off by a face: the whole crease's one piece, kept about the box
+    // the run's edges stand in (a loop comes back past the planes it is cut at)
+    let points: Vec<V> = run.iter().flat_map(|&e| (0..=8).map(move |k| body.along(e, k as f64 / 8.0))).collect();
+    let lo = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
+    let hi = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
+    Some(Rolled { at, r, flat: None, ends, cuts: Vec::new(), kept: Vec::new(), wedge: Vec::new(), beyond: None,
+        beside: None, stands: false, whole: Some(Whole { within: [lo, hi], cuts }) })
 }
 
 /// **A ball no larger than each face holds** (#994), for a run carried along a straight edge or a
@@ -1106,7 +1186,7 @@ fn stops_short(body: &crate::solid::faces::BodyFaces, faces: [usize; 2], within:
             // (its `ends` where this run now ends: on its edge, the section's corner there)
             return Some((stop, Piece::Rolled(super::Rolled { at: body.middle(e), r, flat: None,
                 ends: vec![crease_at(stop)], cuts: Vec::new(), kept: Vec::new(), wedge: Vec::new(),
-                beyond: None, beside: Some(vertex), stands: false })));
+                beyond: None, beside: Some(vertex), stands: false, whole: None })));
         }
     }
     None
@@ -1339,7 +1419,7 @@ fn traced_beyond(body: &crate::solid::faces::BodyFaces, run: &[u32], faces: [&[u
                 Ok((centres[k], if dot(d, sub(centres[1 - k], centres[k])) < 0.0 { scale(d, -1.0) } else { d }))
             }).collect::<Result<_, String>>()?;
             Rolled { at, r, flat: None, ends: ends_of, cuts: Vec::new(), kept: Vec::new(), wedge, beyond: None,
-                beside: None, stands: false }
+                beside: None, stands: false, whole: None }
         }
         Section::Flat { la, lb } => {
             let of = |k: usize| body.faces_of(e).iter().copied().find(|f| faces[k].contains(f))
@@ -1350,7 +1430,7 @@ fn traced_beyond(body: &crate::solid::faces::BodyFaces, run: &[u32], faces: [&[u
             let wa = normalised(sub(t, scale(na, dot(t, na)))).ok_or("faces meeting tangent")?;
             Rolled { at, r: 0.0, flat: Some(([la, lb], add(at, scale(wa, 0.5 * la)))), ends: ends_of,
                 cuts: Vec::new(), kept: vec![Kept { face: split, inside: true }], wedge: Vec::new(), beyond: None,
-                beside: None, stands: false }
+                beside: None, stands: false, whole: None }
         }
     };
     Ok(Piece::Rolled(Rolled { beyond: Some(beyond), ..own }))

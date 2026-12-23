@@ -4,6 +4,38 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.237] A sheet over two curves is ruled.** `wall := spline(top, bottom)`, two splines of one
+basis, is the ruled surface between them: its rails `wall.r0` … are lines from one curve's control
+points to the other's, and `wall at w` is the curve between at `w` — so a face family over it is a
+loft between two sections, as #3DBenchy's band is at its bow.  Through 0.236 a sheet's rails were
+cubics, and two items were E103, a curve needing more than three control points.
+
+**[0.236] A family's walls are rounded.** A face family over a face drawn in the document, `hull
+:= solid({ p | some v: p in f at v })`, names each wall by the edge of `f` it is swept from, under
+the solid (`hull.a`, `hull.transom`), and the words of `std.rounds` reach them: `part.hull.a
+round(r: 2mm) part.hull.b` rounds a hull's stem, the ball rolled on the wall's own exact net.
+Through 0.235 the round was W116, its path naming no face, and the kernel had no offset of a
+family's wall to roll on; Benchy's hull rounded at its stem and transom's corners is now the
+kernel's own rounding of it, 38884.290371 mm³.
+
+**[0.235] A spline over curves is a sheet.** `side := spline(keel, w1, w2, sheer) knots [...]`,
+each item a spline of one basis (as many control points, the same knots and weights), is the
+tensor-product surface over them — its rails `side.r0` … `side.rn` the splines up through the
+items' control points — and `sec := side at v` is its curve at `v`, its control points held on
+the rails there.  A face family sweeps it: `in lv { a := port at v … f := face(a, b, transom) }`,
+`solid({ p | some v: p in f at v })`.  Curves read at one roll off rails over the same control
+points share their point there, so two sides meeting at a stem close a face.  Through 0.234 a
+spline's items were points, and a curve among them was refused; a loft through waterlines wrote
+each rail and each control point of its section by hand (#3DBenchy's hull: 447 lines, 101 now).
+
+**[0.234] A spline over points drawn in planes of their own is a curve in space.** `r :=
+spline(w0.k3, w1.k3, w2.k3, w3.k3)`, each control point drawn in a plane of its own — a rail run
+up through waterlines, each sketched in its plane at its height — is the curve `Σ Rᵢ(u)·Pᵢ` over
+the points' places in space, as a spline over a point standing in space has been since 0.126: a
+`path`, its contacts a curve in space's.  Through 0.233 it was a spline of no one plane, and
+every contact on it was E062, "no meaning in space"; a rail was drawn over points in space held
+coincident with the sketches' (`p := point`, `p coincident w0.k3`).
+
 **[0.233] A line touches a circle in space.** `l tangent k`, a line and a circle or an arc not
 drawn in one plane — a circle in space, or one drawn in another view — is the tangency in space:
 the line in the round's plane, both its ends, and the centre a radius from it, three equations

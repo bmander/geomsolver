@@ -5,6 +5,7 @@
 //! write circles, fillets and blends as. Without weights nothing here divides, so a polynomial
 //! spline reads the same bits it always did. Positive weights keep a span within its poles' hull,
 //! so every bound read off the poles holds for both.
+use crate::util::part;
 use crate::KernelError;
 use super::geom::{around,Frame,V};
 
@@ -98,6 +99,36 @@ fn quotient(a: [V;3],w: [f64;3]) -> [V;3] {
     let c1: V = std::array::from_fn(|c| (a[1][c]-w[1]*c0[c])/w[0]);
     let c2: V = std::array::from_fn(|c| (a[2][c]-2.*w[1]*c1[c]-w[2]*c0[c])/w[0]);
     [c0,c1,c2]
+}
+
+/// **`C` and its derivatives up to order `n` (at most 2; nought past it) at `t`, of the B-spline of
+/// degree `p` over `knots` whose `count` poles `pole` gives**, `t` on its domain: each pole read as it
+/// is reached, the `p + 1` its span holds and no other. A curve's own (`BSpline::ders`), and one
+/// whose poles are yet to be worked out — a face family's wall at a station, each pole a
+/// polynomial of the station (`family::Sheet`), of which a point of the wall needs `p + 1`.
+#[inline]
+pub(crate) fn ders_of(p: usize,knots: &[f64],count: usize,weights: Option<&[f64]>,t: f64,n: usize,pole: impl Fn(usize) -> V) -> [V;3] {
+    with_basis(p,knots,count,t,n,|s,ders| {
+        if let Some(w) = weights {
+            let (mut out,mut ws) = ([[0.;3];3],[0.;3]);
+            for (k,row) in ders.iter().enumerate().take(n.min(p)+1) {
+                for (j,&b) in row.iter().enumerate().take(p+1) {
+                    let (q,bw) = (pole(s-p+j),b*w[s-p+j]);
+                    for c in 0..3 { out[k][c] += bw*q[c]; }
+                    ws[k] += bw;
+                }
+            }
+            return quotient(out,ws)
+        }
+        let mut out = [[0.;3];3];
+        for (k,row) in ders.iter().enumerate().take(n.min(p)+1) {
+            for (j,&b) in row.iter().enumerate().take(p+1) {
+                let q = pole(s-p+j);
+                for c in 0..3 { out[k][c] += b*q[c]; }
+            }
+        }
+        out
+    })
 }
 
 impl BSpline {
@@ -279,28 +310,7 @@ impl BSpline {
     /// `C` and its derivatives up to order `n` (at most 2; zero past it) at `t`, read on the domain
     /// (`wrapped`).
     fn ders(&self,t: f64,n: usize) -> [V;3] {
-        let p = self.degree;
-        with_basis(p,&self.knots,self.poles.len(),self.wrapped(t),n,|s,ders| {
-            if let Some(w) = &self.weights {
-                let (mut out,mut ws) = ([[0.;3];3],[0.;3]);
-                for (k,row) in ders.iter().enumerate().take(n.min(p)+1) {
-                    for (j,&b) in row.iter().enumerate().take(p+1) {
-                        let (q,bw) = (self.poles[s-p+j],b*w[s-p+j]);
-                        for c in 0..3 { out[k][c] += bw*q[c]; }
-                        ws[k] += bw;
-                    }
-                }
-                return quotient(out,ws)
-            }
-            let mut out = [[0.;3];3];
-            for (k,row) in ders.iter().enumerate().take(n.min(p)+1) {
-                for (j,&b) in row.iter().enumerate().take(p+1) {
-                    let q = self.poles[s-p+j];
-                    for c in 0..3 { out[k][c] += b*q[c]; }
-                }
-            }
-            out
-        })
+        ders_of(self.degree,&self.knots,self.poles.len(),self.weights.as_deref(),self.wrapped(t),n,|i| self.poles[i])
     }
     pub fn point(&self,t: f64) -> V { self.ders(t,0)[0] }
     /// The curve's point at `t` in homogeneous coordinates (read on the domain, `wrapped`):
@@ -991,6 +1001,11 @@ fn insert<const N: usize>(knots: &mut Vec<f64>,poles: &mut Vec<Vec<[f64;N]>>,p: 
 /// until the curve passes through a pole there, and the poles and knots between kept, clamped.
 fn segment<const N: usize>(knots: &[f64],poles: &[Vec<[f64;N]>],p: usize,a: f64,b: f64) -> (Vec<f64>,Vec<Vec<[f64;N]>>) {
     let (mut k,mut q) = (knots.to_vec(),poles.to_vec());
+    // (a knot a rounding off an end is that end: put in beside it, the end would close a span of no
+    // length, its poles one point and the curve's rate there none, where a foot searched from it
+    // never leaves — a round's contact cut where its canal's strips join, 3e-17 off the knot there)
+    let hair = part::ROUNDED*(k[k.len()-1]-k[0]).abs().max(a.abs()).max(b.abs());
+    if b-a > 2.*hair { for x in &mut k { for t in [a,b] { if (*x-t).abs() <= hair { *x = t } } } }
     for t in [a,b] {
         while k.iter().filter(|&&x| x == t).count() < p { insert(&mut k,&mut q,p,t); }
     }
@@ -1052,8 +1067,8 @@ pub struct Net {
 }
 
 /// **What is read once of a net and kept in it** (`util::kept`, #1082): its spans' index
-/// (`NetIndex`), the tree of its poles, its size, coarse parameter tiles, recent wide enclosures
-/// and the knots it may crease at.
+/// (`NetIndex`), the tree of its poles, its size, coarse parameter tiles, recent wide enclosures,
+/// the knots it may crease at and its run on.
 #[derive(Clone,Debug,Default,PartialEq)]
 pub(crate) struct NetKept {
     pub(crate) tiles: crate::util::kept::Kept<Option<Box<crate::enclose::tiles::Tile>>>,
@@ -1064,6 +1079,11 @@ pub(crate) struct NetKept {
     /// Its knots within the domain of multiplicity at least the degree, along `u` and `v`: where it
     /// may crease (`geom::creased`), read at each step of a foot's search.
     pub(crate) joints: [crate::util::kept::Kept<Vec<f64>>;2],
+    /// It run on past each edge along its tangents (`geom::run_on_net`): the sheet a ball rolls on
+    /// past its patch.
+    pub(crate) run_on: crate::util::kept::Kept<Option<std::sync::Arc<Net>>>,
+    /// The number a thread's last feet on it are kept by (`util::warm`).
+    pub(crate) own: crate::util::warm::Own,
 }
 
 impl Net {
@@ -1157,21 +1177,8 @@ impl Net {
     pub(crate) fn d1_by(&self,u: &Basis,v: &Basis) -> (V,V,V) {
         self.d1_of(u.span,[&u.n[0],&u.n[1]],v.span,[&v.n[0],&v.n[1]])
     }
-    /// Position only from two saved bases on a polynomial net. Use
-    /// d1_of's summation order so the grading decisions stay identical.
-    pub(crate) fn point_by(&self,u: &Basis,v: &Basis) -> V {
-        debug_assert!(self.weights.is_none());
-        let mut out = [0.;3];
-        for i in 0..=self.du {
-            let row = &self.poles[u.span-self.du+i];
-            for j in 0..=self.dv {
-                let q = row[v.span-self.dv+j];
-                let n = u.n[0][i]*v.n[0][j];
-                for c in 0..3 { out[c] += n*q[c]; }
-            }
-        }
-        out
-    }
+    /// `point` read off the two ways' bases (`basis`).
+    pub(crate) fn point_by(&self,u: &Basis,v: &Basis) -> V { self.point_of(u.span,&u.n[0],v.span,&v.n[0]) }
     /// `S_u` and `S_v` read off the two ways' bases of a polynomial net, `d1_by`'s to the bit, the
     /// point unread.
     pub(crate) fn rates_by(&self,u: &Basis,v: &Basis) -> (V,V) {
@@ -1206,17 +1213,45 @@ impl Net {
                 std::array::from_fn(|c| (a[2][c]-ws[2]*s[c])/ws[0]))
         }
         let mut out = [[0.;3];3];
+        let bv = bv.map(|b| &b[..=self.dv]);
         for i in 0..=self.du {
-            let row = &self.poles[su-self.du+i];
-            for j in 0..=self.dv {
-                let q = row[sv-self.dv+j];
-                let (n,nu_,nv_) = (bu[0][i]*bv[0][j],bu[1][i]*bv[0][j],bu[0][i]*bv[1][j]);
+            let row = &self.poles[su-self.du+i][sv-self.dv..=sv];
+            let [a0,a1] = [bu[0][i],bu[1][i]];
+            for ((q,&b0),&b1) in row.iter().zip(bv[0]).zip(bv[1]) {
+                let (n,nu_,nv_) = (a0*b0,a1*b0,a0*b1);
                 for c in 0..3 { out[0][c] += n*q[c]; out[1][c] += nu_*q[c]; out[2][c] += nv_*q[c]; }
             }
         }
         (out[0],out[1],out[2])
     }
-    pub fn point(&self,u: f64,v: f64) -> V { self.d1(u,v).0 }
+    /// `d1`'s point, to the bit, the rates unread.
+    pub fn point(&self,u: f64,v: f64) -> V {
+        let [[u0,u1],[v0,v1]] = self.domain();
+        let (nu,nv) = (self.poles.len(),self.poles[0].len());
+        with_basis(self.du,&self.uknots,nu,u.clamp(u0,u1),0,|su,bu|
+        with_basis(self.dv,&self.vknots,nv,v.clamp(v0,v1),0,|sv,bv| self.point_of(su,bu[0],sv,bv[0])))
+    }
+    /// `point` from the spans holding `(u, v)` and the functions there: its sums in `d1_of`'s order.
+    #[inline(always)]
+    fn point_of(&self,su: usize,bu: &[f64],sv: usize,bv: &[f64]) -> V {
+        let (bu,bv) = (&bu[..=self.du],&bv[..=self.dv]);
+        let (mut a,mut ws) = ([0.;3],0.);
+        for (i,&nu_) in bu.iter().enumerate() {
+            let row = &self.poles[su-self.du+i][sv-self.dv..=sv];
+            match &self.weights {
+                Some(w) => for ((q,&wq),&nv_) in row.iter().zip(&w[su-self.du+i][sv-self.dv..=sv]).zip(bv) {
+                    let n = nu_*nv_*wq;
+                    for c in 0..3 { a[c] += n*q[c]; }
+                    ws += n;
+                },
+                None => for (q,&nv_) in row.iter().zip(bv) {
+                    let n = nu_*nv_;
+                    for c in 0..3 { a[c] += n*q[c]; }
+                },
+            }
+        }
+        if self.weights.is_some() { a.map(|x| x/ws) } else { a }
+    }
     /// The curve along `u` through the `j`th column of poles: the iso line at the `v` that column
     /// stands for where it is an end of a clamped net.
     pub fn column(&self,j: usize) -> BSpline {
@@ -1250,9 +1285,9 @@ impl Net {
         let rel = |q: V| match o { Some(o) => [q[0]-o[0],q[1]-o[1],q[2]-o[2]],None => q };
         let mut d = with_basis(self.du,&self.uknots,nu,u,2,|su,bu|
         with_basis(self.dv,&self.vknots,nv,v,2,|sv,bv| {
-            // (u order, v order) of each output
-            const ORDERS: [(usize,usize);6] = [(0,0),(1,0),(0,1),(2,0),(1,1),(0,2)];
             if let Some(w) = &self.weights {
+                // (u order, v order) of each output
+                const ORDERS: [(usize,usize);6] = [(0,0),(1,0),(0,1),(2,0),(1,1),(0,2)];
                 let (mut a,mut ws) = ([[0.;3];6],[0.;6]);
                 for i in 0..=self.du {
                     let (row,wrow) = (&self.poles[su-self.du+i],&w[su-self.du+i]);
@@ -1275,15 +1310,16 @@ impl Net {
                 let svv = at(&|c| (a[5][c]-2.*ws[2]*sv_[c]-ws[5]*s[c])/ws[0]);
                 return [s,su_,sv_,suu,suv,svv]
             }
+            // (each way's three orders at a pole read once, the bounds checked by the row)
             let mut out = [[0.;3];6];
+            let bv = bv.map(|b| &b[..=self.dv]);
             for i in 0..=self.du {
-                let row = &self.poles[su-self.du+i];
-                for j in 0..=self.dv {
-                    let q = rel(row[sv-self.dv+j]);
-                    for (k,&(a,b)) in ORDERS.iter().enumerate() {
-                        let n = bu[a][i]*bv[b][j];
-                        for c in 0..3 { out[k][c] += n*q[c]; }
-                    }
+                let row = &self.poles[su-self.du+i][sv-self.dv..=sv];
+                let [a0,a1,a2] = [bu[0][i],bu[1][i],bu[2][i]];
+                for (((q,&b0),&b1),&b2) in row.iter().zip(bv[0]).zip(bv[1]).zip(bv[2]) {
+                    let q = rel(*q);
+                    let n = [a0*b0,a1*b0,a0*b1,a2*b0,a1*b1,a0*b2];
+                    for (o,n) in out.iter_mut().zip(n) { for c in 0..3 { o[c] += n*q[c]; } }
                 }
             }
             out
@@ -1451,6 +1487,11 @@ impl Net {
         let (j0,j1) = (span(self.dv,&self.vknots,nv,v0.min(v1))-self.dv,span(self.dv,&self.vknots,nv,v0.max(v1)));
         self.poles[i0..=i1].iter().flat_map(move |row| row[j0..=j1].iter().copied())
     }
+    /// **The knots inside the domain across which the sheet's curvature may jump**, along `u` (`k` 0)
+    /// or `v` (1): `curvature_seams` of its knots that way.
+    pub(crate) fn curvature_seams(&self,k: usize) -> Vec<f64> {
+        if k == 0 { curvature_seams(&self.uknots,self.du) } else { curvature_seams(&self.vknots,self.dv) }
+    }
     /// **The knots inside the domain at which the sheet is no more than continuous**, along `u`
     /// (`k` 0) or `v` (1): each one `degree` times or more, where the sheet's derivative across them
     /// may jump (a net fitted patch by patch, its knots each the degree's multiplicity), distinct
@@ -1469,6 +1510,19 @@ impl Net {
         out.dedup();
         out
     }
+}
+
+/// The distinct knots strictly inside a clamped domain of multiplicity at least the degree less
+/// one: where a spline has less than two continuous derivatives. None below degree two.
+pub(crate) fn curvature_seams(knots: &[f64],d: usize) -> Vec<f64> {
+    if d < 2 { return Vec::new() }
+    let (lo,hi) = (knots[d],knots[knots.len()-1-d]);
+    let mut out: Vec<f64> = Vec::new();
+    for &k in &knots[d+1..knots.len()-1-d] {
+        if k <= lo || k >= hi || out.last() == Some(&k) { continue }
+        if knots.iter().filter(|&&x| x == k).count()+1 >= d { out.push(k); }
+    }
+    out
 }
 
 /// The surface of degree `du` × `dv` through `f` on a uniform `nu` × `nv` grid of `[0, 1]²`,
@@ -1608,8 +1662,7 @@ impl BSpline {
     pub(crate) fn joined(&self,next: &BSpline,tol: f64) -> Option<BSpline> {
         let d = self.degree;
         if next.degree != d || self.weights.is_some() || next.weights.is_some() { return None }
-        let clamped = |k: &[f64]| k.len() > 2*d+2 && clamped(k,d);
-        if !clamped(&self.knots) || !clamped(&next.knots) { return None }
+        if !clamped(&self.knots,d) || !clamped(&next.knots,d) { return None }
         if crate::util::space::distance(*self.poles.last()?,next.poles[0]) > tol { return None }
         let shift = self.knots[self.knots.len()-1]-next.knots[0];
         let mut knots = self.knots[..self.knots.len()-1].to_vec();

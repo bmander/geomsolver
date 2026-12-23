@@ -445,6 +445,42 @@ length(10mm) tl"));
     }
 }
 
+/// **A spline over points drawn in planes of their own is a curve traced in space**: the cubic of
+/// `a_spline_over_points_in_space_is_its_bernstein_form`, each control point drawn in a horizontal
+/// plane at its height — a rail run up through waterlines — is the same traced curve over the
+/// points' lifts, where it was a spline of no one plane and every contact on it refused (E062).
+#[test]
+fn a_spline_over_points_drawn_in_planes_of_their_own_is_traced_in_space() {
+    let mut src = String::new();
+    for (k, [x, y, z]) in CUBIC_CTRL.iter().enumerate() {
+        src += &format!("
+n{k} := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
+n{k}.u parallel(sense: same) xl
+n{k}.v parallel(sense: same) yl
+fix(origin == (0mm, 0mm, {z}mm)) n{k}
+in n{k} {{
+  k{k} := point hint(({x}, {y}))
+  fix(({x}mm, {y}mm)) k{k}
+}}");
+    }
+    let e = with(&format!("{src}
+cubic := spline(k0, k1, k2, k3)
+m1 := point hint((5, 5, 1))
+m1 coincident(t == 0.25) cubic"));
+    let k = e.map.ent_named("cubic").unwrap();
+    assert_eq!(k.kind, gcs_core::model::EntKind::Traced);
+    let at = e.sketch.world_point(e.map.ent_named("m1").unwrap().i());
+    let want = bezier(&CUBIC_CTRL, 0.25)[0];
+    assert!(sub(at, want).iter().all(|d| d.abs() <= 1e-9), "{at:?} against {want:?}");
+    use gcs_core::traced::{reading, Need};
+    for t in [0.0, 0.3, 0.8, 1.0] {
+        let r = reading(&e.sketch, k.i(), [t, 0.0], Need::Tangent).expect("a reading");
+        let [x, d1, _] = bezier(&CUBIC_CTRL, t);
+        assert!(sub(r.position, x).iter().chain(sub(r.d[0], d1).iter()).all(|d| d.abs() <= 1e-11),
+                "at {t}: {r:?}");
+    }
+}
+
 /// **A spline in space is drawn in the box** (#363 S3): a curve traced in space stands in no view,
 /// so the scene in space carries it as an axis is carried — a polyline from its first control
 /// point to its last, every vertex on Bernstein's curve, no chord straying from it by more than

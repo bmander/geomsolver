@@ -18,6 +18,23 @@ use crate::solid::faces::{face_paths, Layered, Layers};
 use crate::syntax::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// **Where the drawing of `e` solves before any block over a solid's faces is made** (its pass read
+/// none, `SourceMap::unfaced`): every entity's own numbers there, by its key, for the bodies those
+/// blocks run over to be read where the drawing stands them from the start.  A round adds no row,
+/// so the drawing it is made in solves to the same numbers, and the bodies built to name its faces
+/// are the drawing's own; read at the seeds, each was built twice, once where no one asked for it.
+/// Empty — the seeds — where that pass refused anything or the solve does not settle.
+pub(super) fn stands(e: &Elaborated) -> Stood {
+    if !e.ok() {
+        return Stood::new();
+    }
+    let mut sk = e.sketch.clone();
+    if !crate::solve::solve(&mut sk, crate::solve::SolveOpts::default()).settled() {
+        return Stood::new();
+    }
+    e.map.keys().map(|(k, x)| (k.clone(), own_values(&sk, x))).collect()
+}
+
 /// Where the drawing of `e` solves, where a pair of faces `meets` read apart where it is seeded
 /// meets there, a block over faces read along a direction comes out the other way (#761, #763),
 /// or a body a block read along a direction was not built where it is seeded (#948): every

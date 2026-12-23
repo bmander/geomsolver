@@ -83,6 +83,7 @@ pub use document::{applied_to,built_on,evaluation_operands,region_unknowns,opera
                    operands_reached,route_past,step_between,step_labels,step_through,uses,Use};
 use document::{frame_origin,resolve_at};
 mod field;
+pub use field::region as region_field;
 pub use field::{PlanarField,RevolvedField,ExtrudedField,SpatialField,SweptField,SweepEvaluator,SweepError,CHORD_SLACK};
 pub use field::{MaterialField,MaterialEvaluator,MaterialBounds,MaterialSweepQuery,SIDE_EVALUATIONS};
 pub use field::{Millimetres,MillimetreEvaluator};
@@ -94,6 +95,7 @@ pub use field::BoundaryComponent;
 mod raycast;
 mod section;
 pub(crate) mod family;
+pub use family::{Stepping, Steppings};
 pub mod sheet;
 pub mod enclosed;
 pub mod rated;

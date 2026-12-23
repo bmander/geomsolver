@@ -313,11 +313,22 @@ quadratic sheet leaning 2e-4 under a plane at its rim, the wedge under it a cell
 
 The crossing a flat root goes onto is one of its edge's own cuts, or one found beside the edge
 (`Crossings::beside`): where an edge of the other operand lying along a face the edge bounds crosses
-it. A circle of a torus at a sweep's end pose meets the fitted sheet that touches the torus along
+it — or an end of the edge itself, where a face of its own solid on that very surface has the end for
+a corner: the edge meets the surface there, whatever flat root the search read a hair along it (the
+3DBenchy's well, its transom's edge running into the floor both operands stand on; held by
+geomsolver's slow tier, `benchy::the_wells_rounds_are_built`, no small case of it known). A circle of a torus at a sweep's end pose meets the fitted sheet that touches the torus along
 its rim flatly; the fit crosses the circle within the tolerance of the touch, a proved search finds
 that crossing 2.7e-4 off, and the rim's own crossing of the circle is the root (#880 R1,
 brep-bench's `swept/tumbling-torus`, refused by 0.7.0;
 `swept_rings::the_tumbling_torus_as_the_bench_spells_it_is_built_closed`).
+
+A point found on both faces the edge bounds is one found beside it: a corner of the other operand
+standing on the edge, whose own edges each touch one of the two. And a flat root stays where it is
+only where it lies on every curve given between those faces and the surface it was found on, not on
+one: a round touching both faces, its two contacts ending at that corner, was crossed by the edge
+1.8e-5 along one of them, and the two vertices left a face no width between them (the 3DBenchy's
+band; no small case of it is known, so it is held by geomsolver's own slow tier,
+`benchy::the_bands_rounded_rims_are_the_references`).
 
 ## The arrangement splits any number of solids' faces by all the others at once into the faces of one complex
 
@@ -500,7 +511,10 @@ arrangement is the same however they were shared out. Under a meter they are rea
 the meter stops them is it put back where it stood (`Meter::mark`, `restore`) and the pairs traced as
 they are laid, one after another — `util::par::map_in_order`'s rule — so a build its budget refuses
 stops where it always does. Read in order under every meter, the spiroid's plug, built through
-`sweeps::cut_from`, traced on one core: 33 s of its trim's Boolean, 9 on four.
+`sweeps::cut_from`, traced on one core: 33 s of its trim's Boolean, 9 on four. So are the proofs
+that two nets lie apart (`separated_nets`), one for every two nets, and the crossings of an edge
+lying along a face with the face's own edges (`crossings_within`, `query::enclosed_within`): each
+reads its two alone, and they are laid in the order they were.
 
 ## An edge is read against a known meeting by one rule
 
@@ -940,3 +954,15 @@ a hole, the face was refused ("a sphere has a hole in no piece"), a slab on a ba
 the seam's meridian, a vane's side through a crowned disc's axis, a fill over a crown's top
 (`a_cut_through_a_pole_along_the_seams_meridian_parts_the_sphere`, to its closed form to 1e-9;
 `sphere_rounds`).
+
+## A trace lying on one its meeting already has is that one
+
+**Gate:** in the solver's suite `benchy::the_bands_rounded_rims_are_the_references`.
+
+**A trace lying on one its meeting already has is that one** (`Arrangement::meetings`): two
+surfaces' meeting is traced once for every pair of faces on them, from the seeds no curve known
+passes. Where the two meet at a shallow angle a vertex stands the tolerance over that angle's sine
+off the curve, so its seed is traced again. A trace every one of whose points stands within that
+reach (`Tol::on_meeting`) of a curve the meeting has is dropped. Kept, the copies ended at one point
+where the sheet's edge stopped them, and that end, read as branches meeting there (`ends_met`), was a
+vertex beside the faces' corner.

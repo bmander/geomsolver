@@ -202,9 +202,16 @@ where a rule came from.
     block-triangular matrix is singular exactly where a diagonal block is, and its determinant is
     theirs times the order's sign, which every station shares (each compiles the same structure),
     so the rank and the orientation cost a few small factorisations — the V-twin's march, 924
-    unknowns, went from 166 s to one. A block wider than `ORIENTED` (512) has no sign read; a
-    drawing whose order is not square (an over or an under part), or a block short of rank, is
-    read whole by the dense rank, which also counts what `not_held` says.
+    unknowns, went from 166 s to one. A block wider than `ORIENTED` (512) has no sign read. **An
+    over part** (#850), the first block of more rows than columns, has no orientation of its own
+    and is of full rank where its columns are: it is read a block at a time in its own
+    lower-triangular order (`graph::over_blocks`, `BlockOrder::over_order`) — the matched rows'
+    blocks, each redundant row joined to the block of the last of the columns it reads, so a
+    block's columns are of full rank where its rows are — and whole by the dense rank only where
+    one of those blocks is short. Benchy's over part, 2050 rows by 1884 columns, was factored
+    dense at every station, 0.7 s each; read so, the drawing's solve went from 162 s to 31 (gate `family_rounds::a_drawings_over_part_is_read_a_block_at_a_time`). An under part, or a
+    square block short of rank, is read whole by the dense rank, which also counts what `not_held`
+    says.
     Otherwise the step is halved; kept easily (`EASY`) it grows by `GROW` up to `COARSEST` (1/128)
     of the interval. **A singular instant** is where no step is kept at `FINEST` (1e-7) of the
     interval — the solve fails or the orientation flips — or a kept station is short of rank;
@@ -220,7 +227,9 @@ where a rule came from.
     **A station solves only what the parameter reaches** (`follow::Still`, #498): the blocks of
     the drawing's block-triangular order at home that no reader's row is in, that read no unknown
     of a block that is, and that hold there and are of full rank, are set aside for every station
-    solve — their statements carried (`Constraint::carried`, no row), their unknowns held, both
+    solve (the order's over part, where the parameter reaches it, a block of it at a time,
+    `BlockOrder::over_blocks`, a statement in two of them set aside whole or not at all) — their
+    statements carried (`Constraint::carried`, no row), their unknowns held, both
     given back after — so what the parameter does not move keeps its numbers to the bit at every
     station and every instant stood, rather than being settled again to the solve's precision
     (the V-twin's plate and its pistons' own numbers: `rigid_solids.rs`,

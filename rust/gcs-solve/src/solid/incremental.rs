@@ -45,20 +45,92 @@ impl Incremental {
         }
     }
 
+    /// **What solid `i`'s exact B-rep is made of**: `recipe`'s identity of its root, and for each
+    /// operand placed from another solid of its binding or reflected (`Sketch::bound`), which
+    /// `exact::nodes` reads built rather than from the recipe, that solid's own and where it is
+    /// carried. None for a sweep, built by another route altogether.
+    pub(super) fn identity(sk: &Sketch, i: usize, recipe: &recipe::Recipe) -> Option<u64> {
+        if super::cad::contains_sweep(sk, i) { return None }
+        let mut bytes = Vec::new();
+        recipe::identities(recipe).get(&recipe.root)?.put(&mut bytes)?;
+        for n in &recipe.nodes {
+            let j = n.id as usize;
+            if j == i || !(sk.shared(j) || sk.mirror_of(j).is_some()) { continue }
+            for b in sk.bound(j).into_iter().flat_map(|b| b.tried(j)) {
+                let mm = super::cad::millimetres(sk);
+                let origin = super::frame_origin(sk, b.rep, super::REPORT_UNIT);
+                let of = super::cad::recipe_about(sk, b.rep, origin.map(|x| x * mm)).ok()?;
+                recipe::identities(&of).get(&of.root)?.put(&mut bytes)?;
+                origin.put(&mut bytes)?;
+                format!("{:?} {:?} {} {}", b.raw, b.mirror, b.from, b.to).put(&mut bytes)?;
+            }
+        }
+        Some(crate::archive::digest_bytes(&bytes))
+    }
+
+    /// **Solid `i`'s exact B-rep another run made of the same recipe** (`identity`, `origin`),
+    /// read back, else `build`ed and kept: a body is built once however many documents or edits
+    /// read it, so what an edit costs is the bodies it changes. The boundary read back is checked
+    /// as a part's is (`read_part`); one no file writes is built by each run.
+    pub(super) fn body(&self, sk: &Sketch, i: usize, recipe: &recipe::Recipe, mm: f64, origin: [f64; 3],
+        build: impl FnOnce() -> Result<super::exact::Exact, String>) -> Result<super::exact::Exact, String> {
+        let entry = self.store.as_ref().filter(|s| s.exact_parts())
+            .and_then(|store| {
+                let mut bytes = Vec::new();
+                (Self::identity(sk, i, recipe)?, mm, origin).put(&mut bytes)?;
+                Some((store, crate::archive::digest_bytes(&bytes)))
+            });
+        let Some((store, id)) = entry else { return build() };
+        let read = || {
+            let bytes = store.load("body", id)?;
+            let mut reader = Reader::new(&bytes);
+            let (text, leading, named) = reader.read::<(String, Vec<String>, Vec<(String, String)>)>()?;
+            if !reader.done() { return None }
+            let brep = crate::brep::swept::dump::read(&text).ok()?;
+            brep.check(1e-8 * brep.size().max(1.)).ok()?;
+            Some(super::exact::Exact { brep, mm, origin, leading: leading.into_iter().collect(), named })
+        };
+        if let Some(x) = read() {
+            made(Made::BodyReused, || sk.solid_name(i));
+            return Ok(x);
+        }
+        let x = build()?;
+        if let Ok(text) = crate::brep::swept::dump::write(&x.brep) {
+            let mut bytes = Vec::new();
+            let leading: Vec<String> = x.leading.iter().cloned().collect();
+            if (text, leading, x.named.clone()).put(&mut bytes).is_some() { store.save("body", id, bytes); }
+        }
+        Ok(x)
+    }
+
+    /// **What `sk`'s store keeps of `kind` under `id`, else what `make` makes, kept**: `id` the
+    /// digest of everything `make` reads.  A refusal is made again each time, and so is what has
+    /// no form in a file (`Wire`).
+    pub(super) fn kept<T: Wire>(sk: &Sketch, kind: &str, id: u64, make: impl FnOnce() -> Result<T, String>)
+        -> Result<T, String> {
+        let Some(store) = sk.caches.incremental.as_ref().and_then(|i| i.store.as_ref())
+            .filter(|s| s.exact_parts()) else { return make() };
+        let read = || {
+            let bytes = store.load(kind, id)?;
+            let mut reader = Reader::new(&bytes);
+            let item = reader.read::<T>()?;
+            reader.done().then_some(item)
+        };
+        if let Some(item) = read() { return Ok(item) }
+        let item = make()?;
+        let mut bytes = Vec::new();
+        if item.put(&mut bytes).is_some() { store.save(kind, id, bytes); }
+        Ok(item)
+    }
+
     /// A stratum read during elaboration. Compare the actual recipe as well as its inputs
-    /// (in drawing units). Shared or reflected operands can be built from a different instance
-    /// by exact::nodes, and a swept solid by another route altogether. Leave those to the sketch.
+    /// (in drawing units), with what its placed and reflected operands are of (`identity`).
     pub(super) fn faces(&self, sk: &Sketch, i: usize, build: impl FnOnce() -> Result<Arc<BodyFaces>, String>)
         -> Result<Arc<BodyFaces>, String> {
-        if super::cad::contains_sweep(sk, i) { return build() }
         let mm = super::cad::millimetres(sk);
         let origin = super::frame_origin(sk, i, super::REPORT_UNIT);
         let Ok(r) = super::cad::recipe_about(sk, i, origin.map(|x| x * mm)) else { return build() };
-        if r.nodes.iter().any(|n| {
-            let j = n.id as usize;
-            sk.shared(j) || sk.mirror_of(j).is_some()
-        }) { return build() }
-        let Some(&id) = recipe::identities(&r).get(&r.root) else { return build() };
+        let Some(id) = Self::identity(sk, i, &r) else { return build() };
         let key = MemoKey::at(sk, i, mm);
         if let Some((_, _, _, faces)) = self.faces.borrow().get(&i)
             .filter(|(was, at, read, _)| *was == id && *at == origin && *read == key) {
@@ -91,31 +163,43 @@ impl Incremental {
     pub(super) fn round(&self, sk: &Sketch, i: usize, key: MemoKey,
         build: impl FnOnce() -> Result<Rc<Vec<Piece>>, String>) -> Result<Rc<Vec<Piece>>, String> {
         let SolidDef::Region { terms, .. } = &sk.solids[i].def else { return build() };
-        if let Some((_, _, pieces)) = self.rounds.borrow().get(&i)
-            .filter(|(was, read, _)| was == terms && *read == key) {
-            made(Made::RoundReused, || sk.solid_name(i));
-            return Ok(pieces.clone());
+        if let Some(pieces) = self.round_kept(sk, i, &key) {
+            return Ok(pieces);
         }
-        let entry = self.store.as_ref().filter(|s| s.exact_parts())
-            .and_then(|store| Some((store, self.region_key(terms, &key)?)));
-        let hit = entry.and_then(|(store, id)| {
-            let bytes = store.load("round", id)?;
-            let mut reader = Reader::new(&bytes);
-            let pieces = reader.read::<Vec<Piece>>()?;
-            reader.done().then(|| Rc::new(pieces))
-        });
-        let pieces = if let Some(pieces) = hit {
-            made(Made::RoundReused, || sk.solid_name(i));
-            pieces
-        } else {
-            let pieces = build()?;
-            if let Some((store, id)) = entry {
-                let mut bytes = Vec::new();
-                if pieces.put(&mut bytes).is_some() { store.save("round", id, bytes); }
-            }
-            pieces
-        };
+        let entry = self.round_entry(terms, &key);
+        let pieces = build()?;
+        if let Some((store, id)) = entry {
+            let mut bytes = Vec::new();
+            if pieces.put(&mut bytes).is_some() { store.save("round", id, bytes); }
+        }
         self.rounds.borrow_mut().insert(i, (terms.clone(), key, pieces.clone()));
         Ok(pieces)
+    }
+
+    /// Where a region's pieces are kept on the disk, where they are.
+    fn round_entry(&self, terms: &Vec<RegionTerm>, key: &MemoKey) -> Option<(&Rc<dyn Store>, u64)> {
+        let store = self.store.as_ref().filter(|s| s.exact_parts())?;
+        Some((store, self.region_key(terms, key)?))
+    }
+
+    /// Region `i`'s pieces as they were kept, here or on the disk, against `key`; `None` where they
+    /// are to be built.
+    pub(super) fn round_kept(&self, sk: &Sketch, i: usize, key: &MemoKey) -> Option<Rc<Vec<Piece>>> {
+        let SolidDef::Region { terms, .. } = &sk.solids[i].def else { return None };
+        let here = self.rounds.borrow().get(&i)
+            .filter(|(was, read, _)| was == terms && read == key).map(|(_, _, pieces)| pieces.clone());
+        let pieces = match here {
+            Some(pieces) => pieces,
+            None => {
+                let (store, id) = self.round_entry(terms, key)?;
+                let bytes = store.load("round", id)?;
+                let mut reader = Reader::new(&bytes);
+                let pieces = Rc::new(reader.read::<Vec<Piece>>().filter(|_| reader.done())?);
+                self.rounds.borrow_mut().insert(i, (terms.clone(), key.clone(), pieces.clone()));
+                pieces
+            }
+        };
+        made(Made::RoundReused, || sk.solid_name(i));
+        Some(pieces)
     }
 }

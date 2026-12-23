@@ -6,7 +6,7 @@ use crate::fmath::Det;
 use crate::brep::recipe::Writer;
 use crate::brep::geom::{Frame, Surface};
 use crate::brep::recipe;
-use super::{Across, Beyond, Corner, Kept, Piece, Ring, Rolled, Run, Seam, Stroke, Surf, V};
+use super::{Across, Beyond, Corner, Kept, Piece, Ring, Rolled, Run, Seam, Stroke, Surf, Whole, V};
 use crate::solid::faces::TANGENT;
 use crate::space::{add, cross, distance, dot, norm, normalised, scale, sub};
 
@@ -208,6 +208,51 @@ enum Partner {
     Run(usize),
 }
 
+/// **Stretches that are all of their crease are its one piece** (#1154 item 2): `pieces`, those
+/// `Rolled` along one whole smooth crease whose every cut is another's, facing it, taken together
+/// as the crease's piece uncut — cut at each run's end and glued again there, its round is a face a
+/// run, and a ball rolled beside it (a roof's rim over its eaves) that crosses from one to the next
+/// rolls on no one face (`brep::fillet::overrun`). One stretch missing, each stands as it is.
+fn creases<'a>(pieces: &[&'a Piece], size: f64) -> Vec<std::borrow::Cow<'a, Piece>> {
+    use std::borrow::Cow;
+    let stretch = |i: usize| match pieces[i] {
+        Piece::Rolled(k) => k.whole.as_ref().filter(|w| !w.cuts.is_empty()).map(|w| (k, w)),
+        _ => None,
+    };
+    let near = |x: f64| x.abs() <= 1e-9 * size;
+    // the stretches facing `i`'s cut `c`
+    let facing = |i: usize, c: usize| -> Vec<usize> {
+        let Some((k, w)) = stretch(i) else { return Vec::new() };
+        let (p, d, _) = w.cuts[c];
+        (0..pieces.len()).filter(|&j| j != i && stretch(j).is_some_and(|(l, v)| near(k.r - l.r)
+            && v.cuts.iter().any(|&(q, e, _)| near(distance(p, q)) && dot(d, e) < 0.0))).collect()
+    };
+    let mut out: Vec<Option<Cow<'a, Piece>>> = pieces.iter().map(|&p| Some(Cow::Borrowed(p))).collect();
+    let mut seen = vec![false; pieces.len()];
+    for i in 0..pieces.len() {
+        if seen[i] || stretch(i).is_none() { continue }
+        let (mut group, mut next, mut all) = (Vec::new(), vec![i], true);
+        seen[i] = true;
+        while let Some(j) = next.pop() {
+            group.push(j);
+            for c in 0..stretch(j).map_or(0, |(_, w)| w.cuts.len()) {
+                let on = facing(j, c);
+                all &= !on.is_empty();
+                for k in on {
+                    if !std::mem::replace(&mut seen[k], true) { next.push(k); }
+                }
+            }
+        }
+        if !all { continue }
+        let (k, first) = stretch(i).expect("a stretch");
+        let within = group.iter().filter_map(|&j| stretch(j)).fold(first.within, |[lo, hi], (_, w)| [
+            std::array::from_fn(|a| lo[a].min(w.within[0][a])), std::array::from_fn(|a| hi[a].max(w.within[1][a]))]);
+        for &j in &group { out[j] = None; }
+        out[i] = Some(Cow::Owned(Piece::Rolled(Rolled { whole: Some(Whole { within, cuts: Vec::new() }), ..k.clone() })));
+    }
+    out.into_iter().flatten().collect()
+}
+
 /// The union of `pieces` as one construction (`Assembly`).
 pub fn assemble<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> Assembly {
     let pieces: Vec<&Piece> = pieces.into_iter().collect();
@@ -221,11 +266,12 @@ pub fn assemble<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> Assembly {
             .max(norm(beyond.ends[0]).max(norm(beyond.ends[1])) + beyond.section.size()),
     }).fold(1.0, f64::max);
     let near = |p: V, q: V| distance(p, q) <= 1e-9 * size;
+    let whole = creases(&pieces, size);
     let mut out = Assembly::default();
     // each piece beyond a seam's normal surface goes with the piece that holds it: kept with it,
     // joined to it, and dropped with it where another region named the same edge
     let mut partners: Vec<Option<Partner>> = Vec::new();
-    for p in pieces {
+    for p in whole.iter().map(|p| &**p) {
         match p {
             Piece::Run(r) if !out.runs.iter().any(|q| q.same(r, size)) => out.runs.push(r.clone()),
             Piece::Ring(g) if !out.rings.iter().any(|h| h.section.same(&g.section, size)
@@ -343,10 +389,8 @@ pub fn assemble<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> Assembly {
             if !k.ends.iter().any(|&v| near(v, c.vertex)) {
                 continue;
             }
-            let on: Vec<&Surf> = c.faces.iter().filter(|f| f.side(k.at).abs() <= 1e-7 * size).collect();
-            let &[fa, fb] = &on[..] else { continue };
-            let touch = |f: &Surf| { let mut q = c.centre; for _ in 0..8 { q = sub(q, scale(f.gradient(q), f.side(q))); } q };
-            let Some(n) = normalised(cross(sub(touch(fa), c.centre), sub(touch(fb), c.centre))) else { continue };
+            let Some((_, [a, b])) = c.sections.iter().find(|(along, _)| along.iter().any(|&p| near(p, k.at))) else { continue };
+            let Some(n) = normalised(cross(sub(*a, c.centre), sub(*b, c.centre))) else { continue };
             let away = if dot(n, sub(c.vertex, c.centre)) > 0.0 { scale(n, -1.0) } else { n };
             // (only near the corner: a run round a hole comes back past the section's plane)
             k.cuts.push((c.centre, away, distance(c.vertex, c.centre) + 2.0 * c.r));
@@ -398,6 +442,18 @@ pub fn assemble<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> Assembly {
         }
     }
     out.joins.extend(standing);
+    // stretches of one whole smooth crease (#1154 item 2), each its run's of the crease's one piece
+    // cut at the seam where the next run starts: glued there, the two cut from one canal at one
+    // plane — unioned, the canal's contact with a face both strips lie on, fitted to a tolerance,
+    // crosses that face's surface a hair from the section, and the union reads a sliver there
+    fn ended(k: &Rolled) -> &[(V, V, f64)] { k.whole.as_ref().map_or(&[], |w| &w.cuts[..]) }
+    for i in 0..out.rolled.len() {
+        for j in i + 1..out.rolled.len() {
+            if ended(&out.rolled[i]).iter().any(|&(p, d, _)| ended(&out.rolled[j]).iter().any(|&(q, e, _)| near(p, q) && dot(d, e) < 0.0)) {
+                out.joins.push([rolled_from + i, rolled_from + j]);
+            }
+        }
+    }
     // each stretch of a ring by where its turn starts and ends, and its section's hull there
     let hulls: Vec<Option<([V; 2], [Vec<V>; 2])>> = out.rings.iter().map(|g| g.stretch().then(|| {
         ([g.section.origin, g.end().0], ring_ends(g, g.section.section_hull()))
@@ -696,7 +752,7 @@ impl Assembly {
         }
         let corners = self.corners.iter().map(|c| recipe::Corner {
             vertex: w.point(c.vertex), centre: w.point(c.centre), radius: w.length(c.r),
-            faces: c.faces.iter().map(|f| f.surface(w)).collect(),
+            faces: c.faces.iter().flatten().map(|f| f.surface(w)).collect(),
         }).collect();
         let rolled = self.rolled.iter().map(|k| recipe::Rolled {
             at: w.point(k.at), radius: w.length(k.r),
@@ -705,6 +761,10 @@ impl Assembly {
             kept: k.kept.iter().map(|kept| (kept.face.surface(w), kept.inside)).collect(),
             wedge: k.wedge.iter().map(|&(at, n)| (w.point(at), n)).collect(),
             beside: k.beside.is_some(),
+            whole: k.whole.as_ref().map(|whole| recipe::Whole {
+                within: whole.within.map(|p| w.point(p)),
+                cuts: whole.cuts.iter().map(|&(at, n, reach)| (w.point(at), n, w.length(reach))).collect(),
+            }),
         }).collect();
         let beyond = self.beyond.iter().map(|b| spill::Beyond {
             face: b.face.surface(w), toward: b.toward, chain: b.chain.surface(w), wall: b.wall.surface(w),

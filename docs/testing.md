@@ -123,6 +123,15 @@ reduced to the smallest Boolean of its candidates and kept as a fast test before
    a test of `boolean::arrangement_within` or `boolean::selected`, and see it fail.
 3. Fix the kernel against that test; then run the sweep's gate.
 
+**Any other Boolean refused** — a round's piece, a body's cut, a lowered region's union — is written
+under the same variable, a directory each (`boolean-000`, …, in the order refused; a lowering tries
+more ways than one, so a build that ends well may refuse some, and the last is the build's own), with
+the meetings its operands give. `cargo run --profile test -p cad-kernel --example boolean_replay --
+<dir>/boolean-000` makes it again alone, and with a point after the directory lists what each operand
+holds near it. A drawing of minutes is debugged so in a second: the Benchy's band, three minutes a
+try, gave its last four faults a try or two each once its Booleans were made again alone
+(`swept::dump::refusals`, `load_boolean`; `gcs-core`'s `benchy` tests run under it).
+
 A sweep refused in its **trim** (the general road, a ring cut at its births: `swept::trim`) is
 written the same way, with what membership reads it by — the tool, the trajectory, the roll, the
 bar and how the trim reads — and its candidates' face families, rails and rims (#942 F5):

@@ -1888,9 +1888,14 @@ pub fn kept_by_sheet(piece: &Brep,surface: &Surface,keep: f64,floor: f64) -> Res
         for k in 0..2 { reach[k] = [reach[k][0].min(uv[k]),reach[k][1].max(uv[k])]; }
     }
     let domain = net.domain();
+    // (a foot on the patch's own edge stands for one past it, which the run on reaches: the whole
+    // run on that way)
+    let own = super::query::domain(surface);
     let span = |k: usize| {
         let w = 0.25*(reach[k][1]-reach[k][0]);
-        [(reach[k][0]-w).max(domain[k][0]),(reach[k][1]+w).min(domain[k][1])]
+        let edge = |i: usize| own.is_some_and(|d| (reach[k][i]-d[k][i]).abs() <= 1e-9*(1.+d[k][i].abs()));
+        [if edge(0) { domain[k][0] } else { (reach[k][0]-w).max(domain[k][0]) },
+            if edge(1) { domain[k][1] } else { (reach[k][1]+w).min(domain[k][1]) }]
     };
     let mut sheet = super::sheet(net.segment(span(0),span(1)))?;
     if let Surface::Extrusion(..) = surface {

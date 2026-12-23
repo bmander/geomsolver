@@ -255,3 +255,35 @@ fn no_case_in_the_library_has_a_dense_column() {
         assert_eq!(factored(&sk).0, 0);
     }
 }
+
+/// **A band order that fills is given up for minimum degree**: 40 hubs of 15 leaves each, two leaves
+/// of every hub shared with the next and every hub read by one of three middles, none of them dense
+/// (`sparse::dense_limit`). A breadth-first search spreads each hub's leaves over one level beside
+/// every other's, and the factor of that order was close to dense, as a hull's level was, its points
+/// all in one plane that moves; a star's leaves eliminated first fill nothing.
+#[test]
+fn a_band_order_that_fills_is_given_up_for_minimum_degree() {
+    let (hubs, leaves) = (40usize, 15usize);
+    let n = 3 + hubs + hubs * leaves;
+    let hub = |h: usize| 3 + h % hubs;
+    let leaf = |h: usize, k: usize| 3 + hubs + (h % hubs) * leaves + k;
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    for h in 0..hubs {
+        rows.push(vec![h % 3, hub(h)]);
+        for k in 0..leaves {
+            rows.push(vec![hub(h), leaf(h, k)]);
+        }
+        for k in 0..2 {
+            rows.push(vec![leaf(h, k), hub(h + 7)]);
+        }
+    }
+    let (mut indptr, mut indices) = (vec![0i32], Vec::new());
+    for r in &mut rows {
+        r.sort_unstable();
+        indices.extend(r.iter().map(|&c| c as i32));
+        indptr.push(indices.len() as i32);
+    }
+    let ata = Ata::new(rows.len(), n, &indptr, &indices);
+    assert_eq!(ata.dense, 0);
+    assert!(ata.factor_nnz() <= 2 * ata.nnz, "{} entries of {}", ata.factor_nnz(), ata.nnz);
+}

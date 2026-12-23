@@ -52,14 +52,21 @@ pub(crate) fn cap_zoom<V>(cache: &mut BTreeMap<(usize, (u8, u64)), V>, i: usize)
 /// (`faces::cached`) is worked out once for the reading and handed back by identity to every
 /// later asker, rather than walked again by each: a body rounded all over is asked both by every
 /// region of every edge and corner, each walk as long as the body.  Forgotten when the outermost
-/// reading ends, and never copied: a clone (one a reading changes to read a stratum, `without`)
-/// starts with nothing held, and is held still by none.
+/// reading ends, and never copied by a clone, which starts with nothing held and is held still by
+/// none; the copy a reading makes to read a stratum (`faces::without`) is held for as long as it
+/// lives, with what no body's terms are read by (`Held::beneath`).
 #[derive(Debug, Default)]
 pub struct Held {
     /// How many readings are open, one within another.
     depth: std::cell::Cell<usize>,
     /// Each solid's key, by solid and the bits of the unit it was read at.
     keys: RefCell<BTreeMap<(usize, u64), crate::solid::MemoKey>>,
+    /// Each solid's key as a boundary (`MemoKey::boundary`), by solid.
+    boundaries: RefCell<BTreeMap<usize, crate::solid::MemoKey>>,
+    /// Each region's key as it is lowered (`MemoKey::lowered`), by solid.
+    lowerings: RefCell<BTreeMap<usize, crate::solid::MemoKey>>,
+    /// What each face family's boundary reads (`family::boundary_reads`), by solid.
+    families: RefCell<BTreeMap<usize, Vec<f64>>>,
     /// Each body's stratum (`faces::cached`), by body.
     strata: RefCell<BTreeMap<usize, Result<std::sync::Arc<crate::solid::faces::BodyFaces>,
                                             String>>>,
@@ -80,6 +87,9 @@ impl Drop for Holding<'_> {
         self.0.depth.set(depth);
         if depth == 0 {
             self.0.keys.borrow_mut().clear();
+            self.0.boundaries.borrow_mut().clear();
+            self.0.lowerings.borrow_mut().clear();
+            self.0.families.borrow_mut().clear();
             self.0.strata.borrow_mut().clear();
         }
     }
@@ -92,6 +102,16 @@ impl Held {
     pub fn open(&self) -> Holding<'_> {
         self.depth.set(self.depth.get() + 1);
         Holding(self)
+    }
+
+    /// **What a stratum's copy of the drawing holds** (`Caches::shared`): where the drawing is held
+    /// still, the copy is too, made and read and dropped inside that reading; and it changes the
+    /// bodies' terms alone, which no family's station reads, so what each family reads is the
+    /// drawing's. Keyed again in every stratum, a drawing's one hull was written out whole for
+    /// each of them, a second a time.
+    fn beneath(&self) -> Held {
+        let families = if self.holding() { self.families.clone() } else { Default::default() };
+        Held { depth: std::cell::Cell::new(self.holding() as usize), families, ..Held::default() }
     }
 
     /// Whether a reading is open.
@@ -118,6 +138,23 @@ impl Held {
     pub(crate) fn key(&self, si: usize, unit: f64, walk: impl FnOnce() -> crate::solid::MemoKey)
         -> crate::solid::MemoKey {
         self.of(&self.keys, (si, unit.to_bits()), walk)
+    }
+
+    /// Solid `si`'s key as a boundary: the one held, else `walk`'s.
+    pub(crate) fn boundary(&self, si: usize, walk: impl FnOnce() -> crate::solid::MemoKey)
+        -> crate::solid::MemoKey {
+        self.of(&self.boundaries, si, walk)
+    }
+
+    /// Region `si`'s key as it is lowered, over the stratum held: the one held, else `walk`'s.
+    pub(crate) fn lowering(&self, si: usize, walk: impl FnOnce() -> crate::solid::MemoKey)
+        -> crate::solid::MemoKey {
+        self.of(&self.lowerings, si, walk)
+    }
+
+    /// What family `si`'s boundary reads: what is held, else `walk`'s.
+    pub(crate) fn family(&self, si: usize, walk: impl FnOnce() -> Vec<f64>) -> Vec<f64> {
+        self.of(&self.families, si, walk)
     }
 
     /// Body `body`'s stratum: the one held, else `read`'s.
@@ -202,6 +239,10 @@ pub struct Caches {
     /// A few, oldest asked forgotten
     /// first: a mesh fine enough to gate by is large.
     pub(crate) gated: RefCell<Vec<Rc<crate::solid::lowering::Gated>>>,
+    /// The pieces last read off a body for a region, each against the region's own terms and that
+    /// body (`solid::lowering::pieces_of`), as many as are gated together: read for a batch of
+    /// regions on every core (`lowering::ahead`), then asked by each region's own lowering.
+    pub(crate) pieces: RefCell<Vec<crate::solid::lowering::ReadOff>>,
     /// Each region solid in general position built as the common of its terms
     /// (`solid::bounded::built`, #238), against `solid::reads`: the sweep test, the recipe and
     /// the exact boundary each ask it, and its gate reads the field.
@@ -246,6 +287,11 @@ pub struct Caches {
     /// unit it was stepped at: validation and the evaluation each ask it, and it is a solve a
     /// station.
     pub(crate) family: Memo<Result<Rc<crate::solid::family::Family>, String>>,
+    /// Each face family stepped and its walls, against what the stepping reads
+    /// (`solid::family::stepping`): its stations' parts, not every number of the drawing — so a
+    /// family the drawing moved elsewhere around, as the elaboration's next pass draws it, is
+    /// not stepped again.
+    pub stepping: crate::solid::Steppings,
     /// Each developable panel's band faceted (`solid::sheet::band`, #645), against `solid::reads`
     /// at the unit it was faceted at.
     pub(crate) sheet: Memo<Result<Rc<crate::solid::sheet::Band>, String>>,
@@ -305,6 +351,22 @@ impl Caches {
             generated: Default::default(),
             objects_side: Default::default(),
             held: Held::default(),
+            // what these remember is asked by key alone, so no solid that takes another's index in
+            // the next pass takes what was built for it
+            exact: self.exact.carried(),
+            faces: self.faces.carried(),
+            stepping: self.stepping.carried(),
+            lowering: self.lowering.carried(),
+            ..self
+        }
+    }
+
+    /// These, once an elaboration ends: of what only its passes before the last remembered, the
+    /// latest of each of the `solids` it ended with (`Memo::settled`).
+    pub fn settled(self, solids: &[super::SolidE]) -> Caches {
+        Caches {
+            exact: self.exact.settled(solids), faces: self.faces.settled(solids),
+            stepping: self.stepping.settled(), lowering: self.lowering.settled(solids),
             ..self
         }
     }
@@ -330,6 +392,7 @@ impl Caches {
             general: self.general.shared(),
             lowering: self.lowering.shared(),
             gated: self.gated.clone(),
+            pieces: self.pieces.clone(),
             bounded: self.bounded.shared(),
             carried: self.carried.shared(),
             grown: self.grown.shared(),
@@ -342,6 +405,7 @@ impl Caches {
             whole: self.whole.shared(),
             built: self.built.shared(),
             family: self.family.shared(),
+            stepping: self.stepping.shared(),
             sheet: self.sheet.shared(),
             shell: self.shell.shared(),
             followed: self.followed.clone(),
@@ -349,7 +413,7 @@ impl Caches {
             generated: self.generated.clone(),
             tracks: self.tracks.clone(),
             objects_side: self.objects_side.clone(),
-            held: Held::default(),
+            held: self.held.beneath(),
         }
     }
 
@@ -366,6 +430,7 @@ impl Caches {
         self.general.clear();
         self.lowering.clear();
         self.gated.borrow_mut().clear();
+        self.pieces.borrow_mut().clear();
         self.bounded.clear();
         self.carried.clear();
         self.grown.clear();
@@ -378,6 +443,7 @@ impl Caches {
         self.whole.clear();
         self.built.clear();
         self.family.clear();
+        self.stepping.clear();
         self.sheet.clear();
         self.shell.clear();
         self.followed.borrow_mut().clear();

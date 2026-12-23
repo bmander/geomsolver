@@ -139,20 +139,41 @@ placement carries inside the blank; CLI test readers zero the offset.
   elaboration starts from the one before's solids (`Caches::carried`, handed over: every
   per-solid memo — the
   rest is keyed by curve or name and read afresh), so a pass drawing the document again to run a
-  block over the faces the one before built builds none of what it built alike; and the reading
+  block over the faces the one before built builds none of what it built alike — each entry kept
+  by its key beside the index it was made at, for what a pass adds moves every index after it, till
+  the elaboration ends and each solid's latest is all that is left (`Memo::carried`,
+  `Caches::settled`; `held_still::a_body_an_earlier_pass_built_is_found_after_another_takes_its_index`)
+  — of a solid whose own index holds it still, that one; of one the last pass moved and did not
+  ask for, the one kept by key, since the solid that has its old index is built over it there;
+  and the reading
   where the drawing solves (`at_solve`) leaves the drawing what it made there.  **A reading held
   still** (`let _holding = sk.caches.held.open();`, `Caches::held`): while a reader holds the
   sketch shared nothing a key
   reads can change, so each solid's key (`MemoKey::at`, shared by `Arc` and compared by identity
   first) and each body's stratum (`faces::cached`) is worked out once for the reading, not once
   for every region of a body rounded all over, whose every key walks the body; readings nest,
-  the outermost forgets what it held, and a clone holds nothing.  An evaluation, a build, a
-  validation and a refusal open one, as do the loops over every solid (`solid_diagnostics`, the
+  the outermost forgets what it held, and a clone holds nothing — but the copy a stratum is read
+  from, made and dropped inside the reading, is held for as long as it lives, with what the
+  drawing's families read (`Held::beneath`): a boat's one hull was written out whole for every
+  stratum, a second a time.  **What is made of a boundary alone is keyed as a boundary**
+  (`MemoKey::boundary`, a stratum's `except` too): every entity is numbered as the walk meets it,
+  not by its index, and found under any index (`Memo::get`), so what a pass draws before a solid
+  moves nothing; two keys are one within the solve's step (`one_drawing`), a drawing solved again
+  leaving a coordinate a rounding away; and a face family is told by the stepping it reads
+  (`family::boundary_reads`), not by every number of the drawing.  **A stepping stands where the
+  station starts otherwise and its solutions are the same** (`Stepping::stands`): one started where
+  it stood, its turns — which way a triangle goes round, which a pass states of a start it has
+  solved — each kept at every station the march solved
+  (`held_still::a_family_is_not_stepped_again_for_a_turn_its_stations_keep`).  **A build makes only what its
+  root is made of** (`exact::nodes`): walked down from it, stopping at each body made already —
+  a deck with thirty rounds on it, rounded once more, rolled the thirty again.  An evaluation, a build, a
+  recipe's walk, an export, a validation and a refusal open one, as do the loops over every solid (`solid_diagnostics`, the
   diagnosis's refusals, the elaboration's reading of the faces it names, `at_solve`'s readings).
   **What is the body's alone is read with the body**: whether each edge is a seam
   (`BodyFaces::seams`) and each face's smooth chain (`chains`), read once as the boundary is
   located, so a walk across seams (`smooth`, `across_seams`, `pieces`, `with_caps`) is
-  as long as the chain it walks and `chains_apart` groups by chain — every region over a body
+  as long as the chain it walks and `chains_apart` groups by chain; each edge's convexity
+  (`convex`) is read the first time it is asked, a ray through the solid each — every region over a body
   rounded all over walked it again, the normals of every edge read each time, and the field
   read the chains at every region (the diagnosis of the 204-face plate grew as the cube of its
   faces).  A swept body supplied to a report asks what is wanted before whether it is swept
@@ -225,7 +246,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   `Caches::placed` as a `Placement`: the representative's evaluation by identity and the motion.
   `exact_solid` places the representative's B-rep likewise (`Exact::placed`, `Caches::placed_exact`),
   and a recipe reaching a solid of a binding several share takes its B-rep from `exact_solid`,
-  moved into its place (`exact::build`, `Sketch::shared`), so a union of a ring's instances builds
+  moved into its place (`exact::build`, `Sketch::shared`) — and so any body a recipe reaches, shared
+  or not, so that bodies built one of another (a hull, its well cut, what stands on it united) are
+  each built once, their rounds rolled once — and the export of a body that stands on others is the
+  one the drawing holds (`export::static_part`;
+  `held_still::an_export_builds_no_body_the_drawing_has`), where one that stands on none is built
+  from its recipe where it stands, its numbers the drawing's —
+  so a union of a ring's instances builds
   one — its faces named in their two halves again (`Exact::halved`, as the export's mirrored
   blank takes one too), so the body's
   faces read by their routes (`joint[1].pad.cd`), and a round over a closed instance's faces in a
@@ -823,7 +850,17 @@ placement carries inside the blank; CLI test readers zero the offset.
   `drawn()`, the panes, the pane picks and `callout::layout` leave out.  **The drawn station is
   solved with the drawing at the middle**, so the document's DOF and diagnosis are its too.
   **Evaluation re-solves it** (`family::built`, memoised in `Caches::family` against
-  `MemoKey::at`, which reads every parameter and every constraint's number): the station's part
+  `MemoKey::at`, which reads every parameter and every constraint's number, and beneath it in
+  `Caches::stepping` against what the stepping reads, `family::stepping_key`: each leg's part
+  written out whole and what the leg reads besides, never where the drawing numbers its
+  entities, nor the family's own index, which moves as a pass draws more solids before it — so a drawing moved where the stations do not reach, as an elaboration's next pass
+  draws it, steps the family and its exact walls (`family::walls`, read once of a stepping) again
+  nowhere — nor does the drawing solved, where the station stands, solved at home, where it stood
+  stepped before (`family::home`, to 1e-9: every station goes on from that one; a chain's later
+  legs and a station stating a rate are read as they are drawn).  Each station after the first
+  solves only what the running number reaches (`follow::Still`, [parameters.md](parameters.md));
+  gate `family_rounds::a_family_is_stepped_again_only_where_its_stations_move`): the
+  station's part
   (`graft::Part::around_all` from the face, every primitive, plane pose, lift and outer free
   variable not the station's held fixed — a plane's origin is no wall while its plane moves, and
   a plane held along drawn lines keeps its intrinsic rows across `graft`), then a run from the

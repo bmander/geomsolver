@@ -114,6 +114,18 @@ them arrives by a march, refused at the point, never built without it.
 `saddle_level::`): within the march's slack, `16 tol`, of it — a march landing past a patch's edge,
 the edge's crossing its end; any other end (a touch, a vertex) is kept beside a seed near it.
 
+## A trace one smooth cubic is left off is fitted piece by piece between its surfaces' curvature seams
+
+**Gate:** `brep::a_trace_across_a_curvature_jump_is_fitted_in_pieces`.
+
+**A trace one smooth cubic is left off is fitted piece by piece between the lines it crosses where
+either surface's curvature jumps** (`ssi::fitted`, `Surface::curvature_seams`): a net's knots, or a
+swept curve's, of multiplicity its degree less one or more. The meeting turns its curvature at once
+there, which no cubic of two continuous derivatives follows but by halving without end; the pieces
+join at the crossing's own point, a knot of the degree's multiplicity. Of the two, the fit with fewer
+gaps off the surfaces is the curve. A well's transom of splines and lines met by its side wall was
+left 7.7e-6 off the transom over two fifths of its length, at a tolerance of 5.6e-8.
+
 ## A near-contact the unseen search cannot resolve off either face is clear, not refused
 
 **Gate:** in the solver's suite `countersink::a_face_is_clear_only_off_it_and_away_from_its_edges`,
@@ -425,6 +437,18 @@ The gate reads every point of each face of the once-cut thread inside its box, e
 section at the second plane where the thread's definition puts it, and both hands' twice-cut
 threads one volume.
 
+## Whoever asks of a face often reads how far it is tile by tile
+
+**Gate:** `family_rounds::a_face_is_no_nearer_than_its_tiles_boxes_say`.
+
+**A face is no nearer than the nearest of its tiles' boxes** (`Located::patch_gap`): eight a side
+over the parameters its loops reach, each its surface's enclosure (`enclose`) grown by the loosest
+of its edges and the tolerance, read the first time the face is asked of, never less than its one
+box says (`face_gap`); a plane's box is taken as it is, and so is the box of a face no enclosure
+bounds. A wall bending half way round a hull fills a box the size of the hull, and every point of
+the deck was within the box of nearly every wall of it: a field reading the faces near a point read
+the feet of thirty of them, where two were near.
+
 ## Two circles in one plane meet as far apart as they stand
 
 **Gate:** `brep_lobes::two_circles_overlapping_a_few_tolerances_cross_twice`; in the solver's suite
@@ -439,6 +463,16 @@ once cut its chords short by more than a narrow strip beside it is wide, and rea
 hole next to it (a turned rim's chamfer from 32 out,
 `round_lowering::a_wide_turned_rim_is_chamfered_and_rounded_exactly`).
 
+## A plane a hair off a cylinder's axis meets it in two lines
+
+**Gate:** `meeting::a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines`.
+
+**A plane parallel to a cylinder's axis, or leaning so little that their ellipse is longer than any
+vertex may stand (`part::FARTHEST`), meets it in two lines** (`ssi`'s `plane_cylinder`), as far off
+the ellipse over a part as that lean is, thousandths of the tolerance. Over the bar for parallel by a
+third, the 3DBenchy's rim cut along its sheer's cylinder was an ellipse 6e13 long, a point of it
+read to no nearer than millimetres, and a vertex laid at its start.
+
 ## A line meets a cylinder or a sphere in closed form
 
 **Gate:** `brep::a_line_meets_a_cylinder_in_closed_form`,
@@ -447,6 +481,18 @@ hole next to it (a turned rim's chamfer from 32 out,
 A line meets a cylinder or a sphere in closed form (`query::line_cylinder`, `line_sphere`, one
 chord, `line_chord`): one touch exactly at the foot where it is tangent, in one evaluation where a
 sampled search takes thousands.
+
+## A line or a circle leaning a rounding off a circle's plane is in it
+
+**Gate:** `tangent_ends::a_line_leaning_a_rounding_off_a_circles_plane_crosses_it_as_one_in_the_plane`.
+
+**A line that stands within the tolerance of a circle's plane all across the circle crosses it as a
+line in the plane does** (`query::curve_curve`), and a circle within it of another's all round as one
+in its plane, however little or much each leans. Read by where the two planes, or the line and the
+plane, cross — which a lean of a rounding puts anywhere — a chord's two crossings were none and a
+tangent's touch stood wherever that point fell within the tolerance of the circle: 7e-5 from the
+vertex a corner's ball leaves tangent to the face it rolls on, two cut planes 2e-11 apart, and the
+sliver between was refused as two faces coinciding along an edge (the 3DBenchy's well).
 
 ## A line along a generator of a cone is read by its sheets
 
@@ -691,7 +737,9 @@ any search's boxes from #814 until both
 (`enclosures::a_spline_edge_hugging_a_fine_net_is_found_where_it_crosses`, its roots held to ones
 found apart from the kernel; the pinion's sheet is laid on fewer rows since #904 A4,
 `brep_export::the_pinion_as_written_is_built_by_sectors`); a line is read span by span, clipped to
-each span's box grown by its size (`net_index`); any other curve over the whole net, and only where
+each span's box grown by its size (`net_index`), against a rational net too once it has more than
+sixteen spans, whatever its poles come to (a round's canal, three poles across and eighty along, was
+read whole for every point asked of the solid); any other curve over the whole net, and only where
 that reads past any search's boxes (`GaveUp::Most`) over the hull of the spans its pieces reach
 (`query::reached`: halved about a span across, a piece reaching no span's box dropped), and where
 that hull reads past them too, piece by piece over the hull of the spans each reaches, and a piece
@@ -1009,6 +1057,12 @@ held to its volume integrated from the patch alone, section by section along x, 
 each from its centre 1 under the patch on the plane y = 1, to 1e-7 (it agrees to 1.2e-8), in 0.3 s:
 `sheet_rounds::the_bezier_dome_block_rounded_along_one_top_edge`, with
 `a_sheet_carried_on_is_the_same_sheet` and `splines_lying_in_a_face_cross_where_they_cross`.
+
+**A flat root at a crossing found beside its edge is that crossing** (#1154), and is taken to no
+other along the stretch: a round's contact on a carrier, touched along it by the round's canal, is
+crossed there by another round's trimmed edge 1.6e-5 from where the contact ends at the next wall,
+and moved onto that end it left the carrier's face cut on one side only ("two of its cells joined
+round an edge"; gate, in the solver's suite, `benchy::the_bands_rounded_rims_are_the_references`).
 
 ## A line or a conic crosses a traced curve of two algebraic surfaces where it meets both
 

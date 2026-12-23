@@ -16,6 +16,8 @@
 //! that cannot converge we satisfy the incidence-type constraints alone from a perturbed start.
 //! The rank test is relative, and pivoted QR is cross-checked against the SVD.
 
+use crate::follow::Aside;
+use crate::graph::{bipartite_components, BipComponents};
 use crate::linalg::{absmax, min_norm_lstsq, norm, null_tail, orthonormalize, rrqr, svd, Mat};
 use crate::model::Sketch;
 use crate::newton::Method;
@@ -218,9 +220,12 @@ pub fn shaky_warning(n: usize) -> String {
 ///
 /// `rehome` is off: a re-homing solve rebuilds `sys` from the *stepped* pose, and the caller is
 /// holding a null space whose rows are this system's columns.
+///
+/// **Only what the motion can reach is solved**, `reach`'s own system (`Reach`).
 fn blocked_at_second_order(
     sk: &mut Sketch,
     sys: &mut System,
+    reach: &mut Reach,
     x0: &[f64],
     z0: &[f64],
     v: &[f64],
@@ -228,11 +233,44 @@ fn blocked_at_second_order(
     let h = SCREEN_STEP * sys.extent.max(1.0);
     let z: Vec<f64> = z0.iter().zip(v).map(|(a, b)| a + h * b).collect();
     sk.set_x(&sys.full_x(&z));
-    let res = sys.solve(sk, SolveOpts { max_iter: 40, rehome: false, ..SolveOpts::default() });
+    reach.rest.set(sk);
+    let opts = SolveOpts { max_iter: 40, rehome: false, ..SolveOpts::default() };
+    let res = reach.sys.solve(sk, opts);
+    reach.rest.give_back(sk);
     let zs = sys.z0(sk);
     let moved = zs.iter().zip(z0).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt();
     sk.set_x(x0);
     res.success && moved < 0.5 * h
+}
+
+/// **What a motion can reach, compiled alone where the drawing stands**: the connected `pieces` of
+/// the statements it moves something of, the `rest` set aside — no row is shared between them, so
+/// the settle of these is the whole's.  A drawing of thousands of unknowns with a handful of views
+/// left turning asks one solve a view, each of that view alone; the motions of one piece share it.
+struct Reach {
+    pieces: BTreeSet<usize>,
+    rest: Aside,
+    sys: System,
+}
+
+impl Reach {
+    /// `of` numbers each hard row and each free column of `sys` by its piece, and `row_c` says
+    /// whose each row is.
+    fn new(sk: &mut Sketch, sys: &System, of: &BipComponents, row_c: &[u32], pieces: BTreeSet<usize>)
+        -> Reach {
+        let beyond = |k: &usize| !pieces.contains(k);
+        let ids: BTreeSet<u32> =
+            row_c.iter().zip(&of.comp_row).filter(|(_, k)| beyond(k)).map(|(&c, _)| c).collect();
+        let rest = Aside {
+            rows: (0..sk.constraints.len()).filter(|&i| ids.contains(&sk.constraints[i].id)).collect(),
+            params: sys.free.iter().zip(&of.comp_col).filter(|(_, k)| beyond(k))
+                .map(|(&p, _)| p as usize).collect(),
+        };
+        rest.set(sk);
+        let sys = System::new(sk);
+        rest.give_back(sk);
+        Reach { pieces, rest, sys }
+    }
 }
 
 /// Settle-test the suspect columns of a null-space basis and drop the blocked ones: the
@@ -254,9 +292,12 @@ fn blocked_at_second_order(
 /// A candidate cannot be recognised any more cheaply than by trying it: at a solution reached
 /// exactly, a double root's singular value is as small as a real freedom's, so there is nothing
 /// in the spectrum to sort on.
+///
+/// `adj` and `row_c` are `sys.structure()`, which every caller has matched.
 pub fn screen(
     sk: &mut Sketch,
     sys: &mut System,
+    (adj, row_c): (&[Vec<usize>], &[u32]),
     z0: &[f64],
     null: Mat,
     cap: usize,
@@ -266,11 +307,20 @@ pub fn screen(
     }
     let x0 = sk.get_x();
     let mut blocked: Vec<usize> = Vec::new();
+    let piece = bipartite_components(adj, sys.n_free);
+    let mut last: Option<Reach> = None;
     for j in 0..null.cols.min(SCREEN_MAX) {
         if blocked.len() == cap {
             break;
         }
-        if blocked_at_second_order(sk, sys, &x0, z0, &null.col(j)) {
+        let v = null.col(j);
+        let pieces: BTreeSet<usize> =
+            piece.comp_col.iter().zip(&v).filter(|(_, x)| **x != 0.0).map(|(&k, _)| k).collect();
+        let reach = match last.take() {
+            Some(r) if r.pieces == pieces => r,
+            _ => Reach::new(sk, sys, &piece, row_c, pieces),
+        };
+        if blocked_at_second_order(sk, sys, last.insert(reach), &x0, z0, &v) {
             blocked.push(j);
         }
     }
@@ -393,7 +443,7 @@ pub fn analyze_with(
     } else {
         0
     };
-    let (null, blocked) = screen(sk, sys, &z, null, deficit);
+    let (null, blocked) = screen(sk, sys, (&adj, &row_c), &z, null, deficit);
     if blocked > 0 {
         warnings.push(shaky_warning(blocked));
     }

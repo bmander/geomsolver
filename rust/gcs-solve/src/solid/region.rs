@@ -43,7 +43,7 @@ fn folded(sk: &Sketch, solid: usize) -> Result<Rc<Meridian>, Refusal> {
 /// reading point by point answers (its terms share no axis): that reading, or why it is none.
 /// `None` where the meridian reads it or refuses it outright.  Remembered against what it reads
 /// (`Caches::general`): its own terms and the strata of the bodies whose faces it reads
-/// (`faces::cached`'s), as `lowering::lowered` keys its own — a key over the bodies' every term
+/// (`faces::cached`'s) — a key over the bodies' every term
 /// walks each other round of them, for each (#197).
 pub(crate) fn in_general_position(sk: &Sketch, solid: usize)
     -> Option<Result<crate::solid::field::RegionField, String>> {

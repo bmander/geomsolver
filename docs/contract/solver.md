@@ -119,6 +119,13 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   stands, and nothing in the library has one.  `tests/many_instances.rs` is the gate: the factor
   of the plates with the margin free within 2× the fixed plates', at 100 and 200, and no case of
   the library with a dense column.
+- **A band order that fills is given up for minimum degree** (`sparse::Factor::new`, `FILLS`). Where
+  the factor under RCM holds more than three times A's own entries, `amd::order`'s is counted too and
+  taken where it at least halves it; any other drawing keeps RCM's order, and so its every step to
+  the bit. A face family's level, all its points in one plane that moves, was such a drawing:
+  Benchy's hull, 751 unknowns, filled 108,000 entries of 21,000 and took 16 ms a step at each of 133
+  stations, three times an elaboration. Gate:
+  `many_instances::a_band_order_that_fills_is_given_up_for_minimum_degree`.
 - **A mesh's system is factored by supernodal Cholesky** (#510, P1; `cholesky.rs`, `amd.rs`).
   `Ata`'s band order fills a tetrahedral mesh like `n^{5/3}`; `Cholesky` orders a symmetric
   positive definite `Symmetric` (its lower triangle by column; an assembly's upper entries are
@@ -221,7 +228,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   documents of `rust/examples/` that elaborate, three tangency-free ones reach it (`altitudes`,
   `square`, `polygon_chain`, at most eight settles, 0.5 ms to 1.7 ms); a grid of a hundred
   rectangles each with its fourth right angle stated (800 columns, read by parts) diagnoses in
-  0.4 s either way.
+  0.4 s either way.  **Each is settled on what its motion can reach**
+  (`witness::Reach`): the connected pieces of the statements the null direction moves, every other
+  statement and unknown set aside (`follow::Aside`), for no row is shared with one — a drawing of thousands
+  of unknowns with seven views left to turn was solved whole seven times
+  (`half_turn::a_double_root_beside_parts_it_does_not_reach`).
   A double root's singular value is as small as a real freedom's, so a candidate is recognised
   only by trying it.
   **The tangent at a point of any path** (#251): `g tangent(at: m) l`, the parser reading `at:`
@@ -379,7 +390,9 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   matched to them, so a chain of parts each turning on the one before is a block per link, not
   one under-determined lump the cube of all of them — the planes a chain of a hundred and sixty
   seated parts places, 47 s to 0.6 s) — each factored alone (pivoted QR where it is only asked
-  for a null space, `linalg::null_full_row_rank` for a wide one, SVD otherwise), each part first
+  for a null space, `linalg::null_by_qr` of its transpose wherever what the QR holds past its
+  rank is all together under the tolerance, short of full row rank as well as of it; SVD
+  otherwise, and where it is not), each part first
   cut into the pieces its own structure falls into (`pieces`: the connected components of its
   rows over its own columns, over which it is block-diagonal, #851 — an under part of every
   plane a pass of `views::place` leaves turning is many small pieces, not one matrix the cube of

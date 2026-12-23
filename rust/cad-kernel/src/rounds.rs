@@ -305,6 +305,9 @@ fn closed_by(out: &Brep,l: Vec<Coedge>,arcs: &[EdgeId],f: &Face) -> Result<Vec<C
 /// module's rules). Where they cannot be rounded as they stand, a face beside them the ball cannot
 /// stand on (`narrow_face`) may be one the round swallows (`swallowed`).
 pub fn rounded(b: &Brep,edges: &[usize],r: f64,tol: f64) -> Result<Brep,KernelError> {
+    // a face family's wall on its own exact net, as the balls roll on it (`fit::on_nets`): the
+    // rounds' sides and the solid's faces one surface
+    let b = &*super::fit::on_nets(b);
     rounded_as_given(b,edges,r,tol).or_else(|why| match narrow_face(b,edges,r,tol) {
         None => Err(why),
         Some((f,beside)) => swallowed(b,edges,f,&beside,r,tol).map_err(|not| not.saying(|not| format!("{why}; nor is it swallowed: {not}"))),

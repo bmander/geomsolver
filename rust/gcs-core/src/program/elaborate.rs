@@ -82,14 +82,16 @@ struct Flat<'a> {
 /// elements that are none, for another pass.
 /// `crossed`: points a bound carried across in a pass before, by key, and the numbers that pass
 /// gave them, written over their seeds (`elaborate`).  `pose`: where a pass before solved, by
-/// key, where the faces a block runs over are read (`at_solve::at_solve`): empty, at the seeds.
+/// key, where the faces a block runs over are read (`at_solve::stands`, `at_solve::at_solve`):
+/// empty, at the seeds; none, not worked out yet, so a pass that would read one reads none and
+/// says so (`SourceMap::unfaced`).
 pub(super) fn elaborate_in(
     p: &Program,
     refused: &BTreeSet<String>,
     crossed: &BTreeMap<String, Vec<f64>>,
     named: &Named,
     faces_settled: bool,
-    pose: &super::Stood,
+    pose: Option<&super::Stood>,
     placing: &views::PlaceMemo,
     carried: &std::cell::RefCell<crate::model::Caches>,
 ) -> Result<Elaborated, Again> {
@@ -347,6 +349,15 @@ fn names(cx: &mut Elab<'_>, body: &[&Statement]) -> BTreeSet<StmtId> {
         }).collect(),
         false => BTreeMap::new(),
     };
+    // the statements that declare again what one before them declared: none of what such a one makes
+    // is counted, the points a curve read off a sheet brings with it standing before the curve's own
+    // name, as phase 2 makes none of it
+    let mut said: BTreeSet<&str> = BTreeSet::new();
+    let again: BTreeSet<StmtId> = body.iter().filter_map(|st| match &st.kind {
+        StmtKind::Decl(d) => (!said.insert(&d.name.key().text)).then_some(st.id),
+        StmtKind::Chain(c) => (!said.insert(&c.name.key().text)).then_some(st.id),
+        _ => None,
+    }).collect();
     for st in body {
         let (name, kind, round) = match &st.kind {
             StmtKind::Decl(d) => (&d.name, d.kind, d.round.as_deref()),
@@ -414,6 +425,10 @@ fn names(cx: &mut Elab<'_>, body: &[&Statement]) -> BTreeSet<StmtId> {
             ));
             skip.insert(st.id);
             continue; // the second, so every later reference still resolves to the first
+        }
+        if again.contains(&st.id) {
+            skip.insert(st.id);
+            continue;
         }
         res.declared_at.insert(key.clone(), name.span());
         if let StmtKind::Chain(c) = &st.kind {
@@ -926,7 +941,7 @@ fn solids_and_surfaces(
     flat: &Flat<'_>,
     named: &Named,
     settled: bool,
-    pose: &super::Stood,
+    pose: Option<&super::Stood>,
     generated: &BTreeSet<StmtId>,
     held: &BTreeSet<StmtId>,
 ) -> Result<(), Again> {
@@ -941,10 +956,20 @@ fn solids_and_surfaces(
     // the faces of the solids a block runs over, named for the next pass (#183 F4)
     // (named again too where its rounds have come to stand in other layers, #879: which faces
     // meet is read in the layer a round stands in)
+    // (nothing read before the drawing is solved: the bodies built to name their faces stand where
+    // the drawing stands them, so what is built of them is built once, `at_solve::stands`)
+    let Some(pose) = pose else {
+        let unnamed = flat.expansion.face_repeats.iter()
+            .any(|abs| res.of.get(abs).is_some_and(|e| e.kind == EntKind::Solid));
+        map.unfaced = unnamed || !flat.expansion.directions_wanted.is_empty();
+        surfaces::surfaces(sk, res, map, body, skip, diags);
+        envelopes::envelopes(sk, res, map, body, generated, held, diags);
+        return Ok(());
+    };
     // each read held still (#994): a body's stratum and each solid's key worked out once
     let read: &crate::model::Sketch = sk;
     let holding = read.caches.held.open();
-    let unnamed: Vec<(String, Vec<_>, crate::solid::faces::Layers)> = flat.expansion
+    let mut unnamed: Vec<(String, Vec<_>, crate::solid::faces::Layers)> = flat.expansion
         .face_repeats.iter()
         .filter(|abs| !(settled && named.faces.contains_key(*abs)))
         .filter_map(|abs| {
@@ -956,6 +981,12 @@ fn solids_and_surfaces(
             .is_some_and(|l| &l.paths == now && l.layers.same_uses(layers)))
         .collect();
     drop(holding);
+    // (from the bottom up: a body standing on one first named here is as that one's rounds, made of
+    // the faces it is given now, leave it — read by the pass that makes them, once, and not built
+    // here without them; one standing on a body named again has its rounds beneath it already)
+    let first: BTreeSet<usize> = unnamed.iter().filter(|(abs, ..)| !named.faces.contains_key(abs))
+        .filter_map(|(abs, ..)| res.of.get(abs)).map(|e| e.i()).collect();
+    unnamed.retain(|(abs, ..)| !res.of.get(abs).is_some_and(|e| stands_on(read, e.i(), &first)));
     // and each direction a `when` held a face against and was not given (#763), or was before
     // the faces were cleared to be named at another pose: read with them
     let wanted: BTreeSet<&String> = flat.expansion.directions_wanted.iter().chain(&named.asked)
@@ -987,6 +1018,21 @@ fn solids_and_surfaces(
     surfaces::surfaces(sk, res, map, body, skip, diags);
     envelopes::envelopes(sk, res, map, body, generated, held, diags);
     Ok(())
+}
+
+/// Whether solid `i` reaches one of `these` among its operands, however far down: another body,
+/// not a layer of its own (a body of its name).
+fn stands_on(sk: &crate::model::Sketch, i: usize, these: &BTreeSet<usize>) -> bool {
+    let (mut pending, mut seen) = (vec![i], BTreeSet::new());
+    while let Some(j) = pending.pop() {
+        if j != i && these.contains(&j) && sk.solids[j].name != sk.solids[i].name {
+            return true;
+        }
+        if seen.insert(j) {
+            pending.extend(sk.solids[j].operands().into_iter().map(|o| o as usize));
+        }
+    }
+    false
 }
 
 /// **Phase 4: every expression against the whole document, once** (per-statement evaluation

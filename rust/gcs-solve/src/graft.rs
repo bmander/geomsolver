@@ -77,8 +77,8 @@ impl Renumbering {
     }
 
     /// (source, destination) for every entity the walk made, in the order it made them: points,
-    /// lines, circles, arcs, splines, axes, planes, curves, faces, motions, solids, surfaces,
-    /// envelopes, traced bodies and meshings, each kind in source order.
+    /// lines, circles, arcs, splines, axes, planes, curves, faces, motions, traced bodies, solids,
+    /// surfaces, envelopes and meshings, each kind in source order.
     pub fn pairs(&self) -> &[(EntRef, EntRef)] {
         &self.made
     }
@@ -262,10 +262,12 @@ impl<'a> Walk<'a> {
         self.faces();
         self.motions();
         self.joints();
+        // traced bodies before the solids: a face family's section may be one's edge (a sheet's row
+        // at the number it runs over)
+        self.traced();
         self.solids();
         self.surfaces();
         self.envelopes();
-        self.traced();
         self.meshings();
         // every entity is renumbered: what names one reads the whole table from here
         self.roles();

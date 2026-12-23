@@ -138,6 +138,18 @@ impl SpatialField {
         }
     }
 
+    /// A number with `value(p)`'s sign, a region's terms read no further than settles it
+    /// (`RegionField::sign`).
+    pub fn sign(&self,p: [f64;3]) -> f64 {
+        match self.node.as_ref() { Node::Region(source) => source.sign(p),_ => self.value(p) }
+    }
+
+    /// The field at a point enclosed as far as its sign asks (`RegionField::side_bounds`), where it
+    /// is a region alone.
+    pub fn side_bounds(&self,p: [f64;3]) -> Option<[f64;2]> {
+        match self.node.as_ref() { Node::Region(source) => Some(source.side_bounds(p)),_ => None }
+    }
+
     /// Whether `value(p) < t`, its Booleans' second operands read only where their first leaves it
     /// open and a prism's loop's nearest edge sought only within the level: what a point's being
     /// inside asks.

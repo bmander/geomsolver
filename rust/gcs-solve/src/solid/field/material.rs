@@ -229,6 +229,13 @@ impl MaterialField {
         }
     }
 
+    /// The field at a point enclosed as far as its sign asks, where it is a region alone
+    /// (`RegionField::side_bounds`).
+    pub fn side_bounds(&self,p: [f64;3]) -> Option<[f64;2]> {
+        let plan = self.plan();
+        match &plan.op(plan.root()).kind { Kind::Static(source) => source.side_bounds(p),_ => None }
+    }
+
     /// The field's sign at a point, every sweep searched (`Query::sign`).
     pub fn side(&self,p: [f64;3]) -> f64 { self.query(p,&mut Query::sign()).value }
 
@@ -243,7 +250,7 @@ impl MaterialField {
         match &plan.op(i).kind {
             Kind::Static(source) => match Self::cached(source,p,q) {
                 Some((value,_)) => value,
-                None => source.value(p),
+                None => source.sign(p),
             },
             Kind::Swept(source) => source.query(p,q,f64::INFINITY,&mut None,0).value,
             Kind::Transformed {source,pose} => Self::sign(plan,*source,pose.inverse_point_mid(p),q),

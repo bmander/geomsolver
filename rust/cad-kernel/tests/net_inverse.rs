@@ -227,3 +227,34 @@ fn a_points_distance_from_an_offset_is_read_on_the_offsets_side() {
         assert!(off.abs() <= 1e-9, "the point {p:?} on the offset read {off:e} off it");
     }
 }
+
+/// **A sheet's point is `d1`'s and `d2`'s, to the bit** (`Net::point`, which reads no rate): each
+/// way of any degree, in a clamped Bézier span or among many, weighted or not, inside the domain, on
+/// a knot, at its corners and past its edge, where each reads the edge's.
+#[test]
+fn a_nets_point_is_its_rates_own_to_the_bit() {
+    let mut rng = cad_kernel::util::rng::Rng::new(7);
+    let mut draw = || rng.next();
+    let knots = |p: usize,spans: usize| -> Vec<f64> {
+        let mut k = vec![0.;p+1];
+        k.extend((1..spans).map(|i| i as f64/spans as f64));
+        k.extend(vec![1.;p+1]);
+        k
+    };
+    for (du,dv,spans) in [(1,1,1),(3,3,1),(3,2,7),(2,3,4),(3,5,3),(7,1,2),(11,3,2)] {
+        for weighted in [false,true] {
+            let (nu,nv) = (du+spans,dv+spans);
+            let poles: Vec<Vec<[f64;3]>> = (0..nu).map(|i| (0..nv).map(|j|
+                [40.*i as f64/nu as f64+draw(),30.*j as f64/nv as f64+draw(),5.*draw()]).collect()).collect();
+            let weights = weighted.then(|| (0..nu).map(|_| (0..nv).map(|_| 0.5+draw()).collect()).collect());
+            let net = Net::of(du,dv,knots(du,spans),knots(dv,spans),poles,weights);
+            let mut at = vec![[0.,0.],[1.,1.],[0.,1.],[1./spans as f64,0.3],[-0.2,0.4],[0.6,1.7]];
+            at.extend((0..40).map(|_| [draw(),draw()]));
+            for [u,v] in at {
+                let point = net.point(u,v).map(f64::to_bits);
+                assert_eq!(point,net.d1(u,v).0.map(f64::to_bits),"degrees {du}, {dv} at {u}, {v}");
+                assert_eq!(point,net.d2(u,v)[0].map(f64::to_bits),"degrees {du}, {dv} at {u}, {v}");
+            }
+        }
+    }
+}

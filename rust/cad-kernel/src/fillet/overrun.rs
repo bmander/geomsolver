@@ -40,7 +40,7 @@ pub(super) struct Beside { pub k: usize,pub f: usize,pub edges: Vec<usize>,pub g
 
 /// The two faces' outward normals along `e` one, read at its middle and both ends: a seam where
 /// a face goes on tangent into another.
-fn seam(b: &Brep,e: usize,f: usize,g: usize) -> bool {
+pub(super) fn seam(b: &Brep,e: usize,f: usize,g: usize) -> bool {
     let ed = &b.edges()[e];
     [0.,0.5,1.].iter().all(|&s| {
         let p = ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*s,b.vertices());
