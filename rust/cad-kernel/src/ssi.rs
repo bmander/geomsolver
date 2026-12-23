@@ -699,6 +699,10 @@ pub fn cone_apex_of(s: &Surface) -> Option<(Frame,f64,V)> {
     finite_apex(&f,r,half).map(|apex| (f,half,apex))
 }
 
+/// A point where a surface is a double cone (`tips_of`): the frame of its tangent cone there, `z`
+/// along the axis, its half-angle and the point.
+type Tip = (Frame,f64,V);
+
 /// **A surface's points where it is a double cone**, each with the frame of its tangent cone there
 /// (`z` along the axis), its half-angle and the point: a cone's apex (`cone_apex_of`), and a spindle
 /// torus's two poles, where its lemon and its outer sheet meet on the axis (`r > |R|`, at `z =
@@ -706,7 +710,7 @@ pub fn cone_apex_of(s: &Surface) -> Option<(Frame,f64,V)> {
 /// circle's tangent there) — the tips of a lemon, at the corners of the Meissner bodies. None of a
 /// torus whose poles are nearly one (a horn's, `r` within a part of `|R|`) or that is nearly a
 /// ball about its centre (`R` within a part of `r`), whose tangent cone there is no cone.
-fn tips_of(s: &Surface) -> Vec<(Frame,f64,V)> {
+fn tips_of(s: &Surface) -> Vec<Tip> {
     match *s {
         Surface::Cone(..) => cone_apex_of(s).into_iter().collect(),
         Surface::Torus(f,big,r) => {
@@ -888,21 +892,26 @@ impl Conic {
 /// vanishes (`m` along the axis: every generator alike).
 fn generators(c: &Frame,half: f64,p: V,m: V,targets: &[f64],touch: bool) -> Option<Vec<Curve>> {
     let (sa,ca) = half.dsin_cos();
+    let roots = generator_roots(c,half,m,targets)?;
+    if !touch && roots.iter().any(|&(_,double)| double) { return None }
+    Some(roots.into_iter().map(|(u,_)| { let (su,cu) = u.dsin_cos(); Curve::Line {p,d:c.dir([sa*cu,sa*su,ca])} }).collect())
+}
+
+/// The angles `u` about the cone's axis of the generators `generators` lays, each with whether it is
+/// a double root: a generator the cone touches along, where at any other it crosses.
+fn generator_roots(c: &Frame,half: f64,m: V,targets: &[f64]) -> Option<Vec<(f64,bool)>> {
     let (a0,big_r,phi) = lean(c,half,m);
     if !(big_r > part::LENGTH_NOUGHT) { return None }
     let mut out = Vec::new();
-    let mut line = |u: f64| { let (su,cu) = u.dsin_cos(); out.push(Curve::Line {p,d:c.dir([sa*cu,sa*su,ca])}) };
     for &target in targets {
         let x = (target-a0)/big_r;
         if (x.abs()-1.).abs() <= part::ALIGNED {
-            if !touch { return None }
-            line(if x > 0. { phi } else { phi+std::f64::consts::PI });
+            out.push((if x > 0. { phi } else { phi+std::f64::consts::PI },true));
             continue
         }
         if x.abs() > 1. { continue }
         let w = x.dacos();
-        line(phi-w);
-        line(phi+w);
+        out.extend([(phi-w,false),(phi+w,false)]);
     }
     Some(out)
 }
@@ -923,15 +932,15 @@ fn plane_through_apex(pl: &Frame,c: &Frame,r: f64,half: f64,tol: Tol) -> Option<
     generators(c,half,apex,n,&[0.],false).filter(|g| !g.is_empty())
 }
 
-/// The apex of either of `a` and `b` that is a cone's, where the other holds it (`trace_landing`'s
-/// march ends there: `apex_ahead`).
-fn apices_held(a: &Surface,b: &Surface,tol: Tol) -> Vec<V> {
-    [(a,b),(b,a)].into_iter()
-        .filter_map(|(c,o)| cone_apex_of(c).map(|x| x.2).filter(|&x| o.implicit(x).abs() <= tol.flat()))
+/// The points where either of `a` and `b` is a double cone (`tips`, each surface's `tips_of`) that the
+/// other holds (`trace_landing`'s march ends there: `apex_ahead`).
+fn apices_held(a: &Surface,b: &Surface,tips: &[Vec<Tip>;2],tol: Tol) -> Vec<V> {
+    [(&tips[0],b),(&tips[1],a)].into_iter()
+        .flat_map(|(of,o)| of.iter().map(|x| x.2).filter(|&x| o.implicit(x).abs() <= tol.flat()))
         .collect()
 }
 
-/// **A march's next step reaches a cone's apex the other surface holds** (`trace_landing`): of
+/// **A march's next step reaches a double cone's apex the other surface holds** (`trace_landing`): of
 /// `apices` (`apices_held`), the one within the step `h` ahead of `p` along `t`, the march's way.
 fn apex_ahead(apices: &[V],p: V,t: V,h: f64,tol: Tol) -> Option<V> {
     // (past the march's own point, within a step, and ahead along it: a branch through the apex
@@ -964,31 +973,30 @@ fn apex_ahead(apices: &[V],p: V,t: V,h: f64,tol: Tol) -> Option<V> {
 /// the gradients there, which are no normals, and was refused as nearly touching. Two sheets
 /// touching along a generator that part only at second order are read as apart here: what crosses
 /// there arrives by a march along it, refused at the point as ill-conditioned, never built without
-/// it. Two cones with one apex are read before this (`cones_at_one_apex`).
-fn apex_alone(a: &Surface,b: &Surface,p: V,tol: Tol) -> bool {
-    [(a,b),(b,a)].into_iter().any(|(c,o)| tips_of(c).into_iter().any(|(f,half,apex)| {
-        if distance(apex,p) > tol.flat() || o.implicit(apex).abs() > tol.flat() { return false }
-        let mut theirs = tips_of(o).into_iter().filter(|&(_,_,q)| distance(q,apex) <= tol.flat()).peekable();
-        if theirs.peek().is_some() { return theirs.all(|(g,kalf,_)| cones_apart((&f,half),(&g,kalf))) }
-        let g = o.gradient(apex);
+/// it. Two cones with one apex are read before this (`cones_at_one_apex`). `tips` is each surface's
+/// `tips_of`, read once by whoever asks of many points.
+fn apex_alone(a: &Surface,b: &Surface,tips: &[Vec<Tip>;2],p: V,tol: Tol) -> bool {
+    [(&tips[0],&tips[1],b),(&tips[1],&tips[0],a)].into_iter().any(|(of,others,o)| of.iter().any(|(f,half,apex)| {
+        if distance(*apex,p) > tol.flat() || o.implicit(*apex).abs() > tol.flat() { return false }
+        let mut theirs = others.iter().filter(|x| distance(x.2,*apex) <= tol.flat()).peekable();
+        if theirs.peek().is_some() { return theirs.all(|(g,kalf,_)| cones_apart((f,*half),(g,*kalf))) }
+        let g = o.gradient(*apex);
         if !(norm(g) > 0.) { return false }
-        let (a0,big_r,_) = lean(&f,half,unit(g));
+        let (a0,big_r,_) = lean(f,*half,unit(g));
         a0.abs()-big_r > SHALLOW
     }))
 }
 
 /// Whether the double cones about the axes of `f` and `g` of half-angles `half` and `kalf`, with one
-/// apex, share no generator but where two sheets touch: each pair of sheets, their axes `φ` apart
-/// (`θ` or `π − θ`), clear of `(|α − β|, α + β)` by `SHALLOW` within it. Not where the two are
-/// nearly one cone (axes along one line, half-angles alike), which meet along every generator.
-fn cones_apart((f,half): (&Frame,f64),(g,kalf): (&Frame,f64)) -> bool {
-    let (alpha,beta) = (half.abs(),kalf.abs());
-    let theta = dot(unit(f.z),unit(g.z)).clamp(-1.,1.).dacos();
-    let (low,high) = ((alpha-beta).abs(),alpha+beta);
-    [theta,std::f64::consts::PI-theta].into_iter().all(|phi| {
-        if phi <= SHALLOW && low <= SHALLOW { return false }
-        !(phi > low+SHALLOW && phi < high-SHALLOW)
-    })
+/// apex, share no generator but where two sheets touch: every root `cones_at_one_apex` lays a
+/// generator at a double one. Two about one line share none but where their half-angles are alike,
+/// one cone, which meet along every generator.
+pub fn cones_apart((f,half): (&Frame,f64),(g,kalf): (&Frame,f64)) -> bool {
+    let cb = kalf.dcos();
+    match generator_roots(f,half,unit(g.z),&[cb,-cb]) {
+        Some(roots) => roots.iter().all(|&(_,double)| double),
+        None => (half.abs()-kalf.abs()).abs() > part::ALIGNED,
+    }
 }
 
 /// **The name a row of the pair forms is bypassed by** (#810, #1083): each closed form `intersect`
@@ -3679,7 +3687,8 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     // the seeds, then each touch's half-branches: a start, and the sense its march leaves in (none:
     // both ways from a seed)
     let mut starts: Vec<(V,Option<V>)> = projected.iter().map(|&p| (p,None)).collect();
-    let apices = apices_held(a,b,tol);
+    let tips = [tips_of(a),tips_of(b)];
+    let apices = apices_held(a,b,&tips,tol);
     let mut k = 0;
     loop {
         // every seed traced: each touch's half-branches no curve arrived along, once
@@ -3688,7 +3697,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
         k += 1;
         if leaving.is_none() && traced_so_far.iter().any(|c| crate::util::space::distance(c.point(c.inverse(p0)),p0) <= tol.on_curve()) { continue }
         // a cone's apex the other touches there alone: nothing to trace from it
-        if leaving.is_none() && apex_alone(a,b,p0,tol) { continue }
+        if leaving.is_none() && apex_alone(a,b,&tips,p0,tol) { continue }
         if leaving.is_none() && tangent(p0).is_none() {
             if beside(p0) { continue }
             match touch_at(p0) {
@@ -3798,11 +3807,11 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                         probe.project(add(p,scale(t,h)))
                     }
                 };
-                // **a march arriving at a cone's apex the other surface holds ends there**: the cone
-                // is singular at its apex and the meeting crosses itself there, a branch from either
-                // nappe running on through it, so a step across it lands on whichever branch the
-                // projection takes — the cylinder along whose wall a cone stands from rim to rim,
-                // its apex on the top rim, had its march up one branch come back down the other, the
+                // **a march arriving at a cone's apex the other surface holds ends there** (a spindle
+                // torus's pole is one, its lemon's tip): the cone is singular at its apex and the
+                // meeting crosses itself there, a branch from either nappe running on through it, so a
+                // step across it lands on whichever branch the projection takes — the cylinder along
+                // whose wall a cone stands from rim to rim, its apex on the top rim, had its march up one branch come back down the other, the
                 // curve fitted through that hook and inverted onto the cone's far side at the apex
                 // — and where the march began at that apex, it went round a loop from the apex back
                 // to it, which is the meeting whole, the other way round it the same loop (a cone
@@ -4437,8 +4446,9 @@ pub(crate) fn unseen_beside(a: &Surface,domain: [[f64;2];2],b: &Surface,known: &
         for j in 0..=n { let p = c.point(t0+(t1-t0)*j as f64/n as f64); grid.insert(p,along.len() as u32); along.push(p); }
     }
     // a cone's apex the other touches there alone is a meeting known, a point (`apex_alone`)
-    for (_,_,apex) in [a,b].into_iter().flat_map(tips_of) {
-        if apex_alone(a,b,apex,tol) { grid.insert(apex,along.len() as u32); along.push(apex); }
+    let tips = [tips_of(a),tips_of(b)];
+    for &(_,_,apex) in tips.iter().flatten() {
+        if apex_alone(a,b,&tips,apex,tol) { grid.insert(apex,along.len() as u32); along.push(apex); }
     }
     let near_known = |p: V,within: f64| {
         let mut hit = false;
