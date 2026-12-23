@@ -1,4 +1,4 @@
-//! **A flank regular within its blank** (#345 S3): `flank regular(by: tool) within blank`, the
+//! **A flank regular within its blank** (#345 S3): `flank regular(by: tool) blank`, the
 //! generated flank's worst point over the part of it the tool cuts in the blank, and a number held
 //! of how far that point is from a fold.
 //!

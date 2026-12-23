@@ -354,9 +354,9 @@ fn at_no_offset_the_pinions_two_flanks_tie() {
             Err(e) => panic!("{e}"),
         }
     }
-    let tie = "pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) within pair.margins.gear";
+    let tie = "pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) pair.margins.gear";
     assert!(text.contains(tie),"the document ties the gear's outer flank");
-    let text = text.replace(tie,"pair.margins.pinion_outer regular(pair.least, by: pair.margins.pinion_cut) within pair.margins.pinion")
+    let text = text.replace(tie,"pair.margins.pinion_outer regular(pair.least, by: pair.margins.pinion_cut) pair.margins.pinion")
         .replace("pressure_shift: hint(10deg)","pressure_shift: hint(0deg)");
     let (shift,least) = balanced(&fixtures::gear::read(&text),"24/48 E0",["pinion_inner","pinion_outer"]);
     assert!((shift+1.195399).abs() < 1e-4 && (least-0.423065).abs() < 1e-5,"{shift}° {least}");

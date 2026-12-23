@@ -124,7 +124,7 @@ component MeshingPair(pinion_teeth: Int, gear_teeth: Int, mean_module: Length, s
   start := point hint(at: mean.T)
   start coincident(t == -7.5deg, lag == lag) contact
   // no undercut: the pinion's convex flank does not fold where the gear's tooth cuts it
-  pinion_flank regular(by: gear_tooth.crown) within pinion_blank.material
+  pinion_flank regular(by: gear_tooth.crown) pinion_blank.material
 
   // -- the gear, cut to the ease ----------------------------------------------------------------
   // The gear's concave blade, curved and set off the face mill's to cut the eased flank, half the

@@ -135,8 +135,8 @@ fn the_hypoid_pair_balanced_by_its_caller_is_mated_by_its_axes() {
 pair := HypoidPair(pinion_teeth: 24, gear_teeth: 48, mean_module: 2mm, shaft_angle: 90deg,
   offset: 25mm, spiral_angle: 25deg, backlash: 0.05mm, tip_relief: 0.2mm, end_relief: 0.2mm,
   pressure_shift: hint(10deg), cutter_radius: {cutter}mm, least: hint(0.5))
-pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) within pair.margins.pinion
-pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) within pair.margins.gear
+pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) pair.margins.pinion
+pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) pair.margins.gear
 ");
     let mut e = fixtures::unsolved_in_examples(&format!("{HEAD}{pair}{MATE}"));
     assert!(off(&e) < 1e-6, "the seeds stand {} off", off(&e));

@@ -41,10 +41,8 @@ What the words are (all in `std`):
   the rotation-minimising frame of a station `n`, integrated along the running number.
 - **Laws** — a section drawn once is carried whole by the map taking its frame to the
   station's (`sec := prof mapped(o -> st.n.origin, x -> tw.t) in st.n`, #357), the law in where
-  its second point stands — `Twisted(n, twist:, reach:, s:)`'s point `t`, turned `twist · s` —
-  and a section written as coordinates in the station's plane is scaled by
-  `p scaled(du:, dv:, scale:, s:) P` and `scaled_radius(r:, scale:, s:) k`. Any other law is
-  another fraction of `s`.
+  its second point stands — `Twisted(n, twist:, reach:, s:)`'s point `t`, turned `twist · s`,
+  `reach` running with `s` scaling it. Any other law is another fraction of `s`.
 - **Sections from faces drawn apart** — `Ruled(a, b, s:)`, `Apex(a, tip, s:)`, and a profile held
   to rails, `Similar(prof, from, to, n, a, b)` and `Affine(prof, from, to, third, n, a, b, c)`,
   each one `prof mapped(…) in n`.

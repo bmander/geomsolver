@@ -4,6 +4,16 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.245] Two spellings fewer.**
+
+- *`flank regular(by: tool) blank`* is written as every infix word is.  Through 0.244 the word took a
+  connective of its own, `regular(…) within blank`, which no other word had; it is refused, naming
+  this one.
+- *`std.stations.scaled` and `scaled_radius` are retired.*  They scaled a section written as
+  coordinates; a section drawn once and carried by `mapped` ([0.117]) scales whole, its arcs with it.
+- `cycle a in SOLID` is refused saying why: a solid's faces stand in no order.  Through 0.244 it was
+  "an open chain".
+
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
 lettering; 824 and 1,126 now, the same boat):

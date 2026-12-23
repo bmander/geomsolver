@@ -220,8 +220,8 @@ and blanks they are read by (`pair.margins`); the document ties the two that bin
 one unknown, `pair.least`:
 
 ```
-pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) within pair.margins.pinion
-pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) within pair.margins.gear
+pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) pair.margins.pinion
+pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) pair.margins.gear
 ```
 
 As configured: 8.8549°, the least margin 0.6767 on the pinion's inner-cut flank and the gear's
@@ -303,7 +303,7 @@ The designer states:
   (`rate(Q over t) parallel path`: Q's rate along the phase);
 - `lag`, −0.03°, how far the pinion stands behind the ratio at the start of the phase, half a
   pinion pitch before the pair is drawn;
-- no undercut: `pinion_flank regular(by: gear_tooth.crown) within pinion_blank.material`.
+- no undercut: `pinion_flank regular(by: gear_tooth.crown) pinion_blank.material`.
 
 The ease's two curvatures are unknown, seeded and found: κₚ = −0.018005 and κₗ = −0.0028544 a
 millimetre (negative: away from the mill's axis, into the gear's tooth). The meshing is read in the
