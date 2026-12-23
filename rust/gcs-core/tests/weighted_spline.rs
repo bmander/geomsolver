@@ -198,7 +198,8 @@ fn weights_that_are_no_weights_are_refused_where_written() {
 }
 
 /// `nurbs.sv`, the case: the weighted bead's claim a theorem and the polynomial one's violated,
-/// the dome exactly a hemisphere, and its STEP rational.
+/// the dome exactly a hemisphere, its weighted quarter read as the arc it is (#718) and its STEP a
+/// sphere's.
 #[test]
 fn the_case_proves_its_circle_and_turns_a_hemisphere() {
     let (prog, perr, lerr) = gcs_core::library::parse_linked(gcs_core::examples::source("nurbs").unwrap());
@@ -222,9 +223,9 @@ fn the_case_proves_its_circle_and_turns_a_hemisphere() {
     b.check(1e-9).unwrap();
     let v = gcs_core::brep::props::volume(&b);
     let whole = 2.0 / 3.0 * PI * R.powi(3);
-    assert!((v - whole).abs() <= 1e-9 * whole, "{v} against {whole}");
+    assert!((v - whole).abs() <= 1e-12 * whole, "{v} against {whole}");
     let text = gcs_core::brep::step::write(&b, "dome", 1e-4, gcs_core::brep::step::Fit::Exact).unwrap();
-    assert!(text.contains("RATIONAL_B_SPLINE_CURVE"));
+    assert!(text.contains("SPHERICAL_SURFACE") && !text.contains("RATIONAL_B_SPLINE"));
     gcs_core::brep::step_check::verify(&text, &gcs_core::brep::step_check::Solid::of(&b)).unwrap();
 }
 
