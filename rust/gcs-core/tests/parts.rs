@@ -7,7 +7,7 @@
 use gcs_core::program::Elaborated;
 use gcs_core::space::{dot, norm, sub};
 
-use crate::common::{at, read};
+use crate::common::{at, ent, read};
 
 /// `src` parsed and linked, and elaborated whatever it says.
 fn elaborated(src: &str) -> Elaborated {
@@ -417,6 +417,51 @@ v := Sensed(o, q)
         .collect();
     assert_eq!(said, [("W207".to_string(), "Apex".to_string()),
                       ("W207".to_string(), "Unsensed".to_string())]);
+}
+
+/// **The library's rectangle states its root** (#630): its corners run counter-clockwise from the
+/// lower left, so `--lint` names neither it nor the component that draws one, whose author could
+/// not state it from outside.  One a seed has the wrong way round is solved to the same corners.
+#[test]
+fn a_centered_rectangle_states_which_corner_is_which() {
+    let e = read("\
+unit mm
+use std
+use std.shapes
+component Board(c: point) {
+  in c.plane {
+    outline := std.shapes.CenteredRectangle(c, w: 4mm, h: 2mm)
+  }
+}
+in std.top {
+  c := point
+  fix((10mm, 5mm)) c
+  r := std.shapes.CenteredRectangle(c, w: 4mm, h: 2mm)
+  s := Board(c)
+}
+");
+    for turned in [false, true] {
+        let mut sk = e.sketch.clone();
+        if turned {
+            for (p, q) in [("r.a", "r.c"), ("r.b", "r.d")] {
+                let of = |n: &str| sk.point_params(ent(&e, n).i());
+                for (a, c) in of(p).into_iter().zip(of(q)) {
+                    let was = sk.params[a as usize].value;
+                    sk.params[a as usize].value = sk.params[c as usize].value;
+                    sk.params[c as usize].value = was;
+                }
+            }
+        }
+        assert!(gcs_core::solve::solve(&mut sk, Default::default()).success);
+        for (name, want) in [("r.a", (8.0, 4.0)), ("r.b", (12.0, 4.0)), ("r.c", (12.0, 6.0)),
+                             ("r.d", (8.0, 6.0))] {
+            let p = sk.point_xy(ent(&e, name).i());
+            assert!((p.0 - want.0).abs() < 1e-9 && (p.1 - want.1).abs() < 1e-9, "{name} {p:?}");
+        }
+        let said: Vec<String> = gcs_core::parts::roots(&e, &sk).iter().map(|d| d.message.clone())
+            .collect();
+        assert!(said.is_empty(), "{said:#?}");
+    }
 }
 
 /// **The engine states every root its parts take** (#503): `--lint` names none of its parts, and

@@ -358,3 +358,32 @@ fn an_export_builds_no_body_the_drawing_has() {
     sk.supply_exact_solid(at("all"), (*sk.exact_solid(at("whole")).unwrap()).clone());
     assert_eq!(volume("all"), whole);
 }
+
+/// **A shared operand is held sound once a reading** (#534): each of a pattern's copies leads back
+/// through its placement to the one tool, and each tooth space's to the sweep, its rack's tooth and
+/// the blank it cuts; read once for the drawing, not once for each copy.  The refusals of every
+/// solid are read, and each solid's own soundness once.
+#[test]
+fn a_shared_operand_is_validated_once_however_many_solids_lead_to_it() {
+    for (case, tool, copies) in [
+        ("../examples/solid_indexed_pattern.sv", "tool", 6),
+        // its sweep rolled through the blank it cuts
+        ("../examples/generation/gauged_gear.sv", "space", 20),
+    ] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(case);
+        let (e, d) = read(&std::fs::read_to_string(path).unwrap());
+        assert!(e.ok(), "{case}: {d:?}");
+        let mut sk = e.sketch.clone();
+        assert!(solve(&mut sk, SolveOpts::default()).settled(), "{case}");
+        let shared = sk.solid_called(tool).unwrap() as u32;
+        let led = sk.solids.iter().filter(|s| s.operands().contains(&shared)).count();
+        assert!(led >= copies, "{case}: {led} solids are placed from `{tool}`");
+        let tally = Rc::new(Tally::default());
+        progress::listen(tally.clone(), || {
+            assert!(gcs_core::program::solid_diagnostics(&sk, &e.map, &e.program).is_empty(), "{case}");
+        });
+        let read = tally.of(Made::Validated, |_| true);
+        assert!(read.contains_key(tool), "{case}: {read:?}");
+        assert!(read.values().all(|&n| n == 1), "{case}: {read:?}");
+    }
+}

@@ -26,7 +26,9 @@ pub fn parse(text: &str) -> Result<Document> {
         let span = p.span();
         match p.word()?.as_str() {
             "model" => {
-                let name = p.name()?;
+                let at = p.span();
+                let name = p.word()?;
+                p.model_name(&name, at)?;
                 if !names.insert(name.clone()) { return p.fail("model alias declared twice"); }
                 p.want("from")?;
                 let path = p.string()?;
@@ -88,13 +90,28 @@ impl P<'_> {
         if t.quoted { return self.fail("expected a word, found a string") }
         let s = t.text.clone(); self.i += 1; Ok(s)
     }
+    /// A sheet's or a view's name: the drawing's own, any word, since where one stands nothing else
+    /// may (`view ring(…)`, `in face`) and no model reads it (#316).
     fn name(&mut self) -> Result<String> {
         let span = self.span();
         let s = self.word()?;
-        if !crate::syntax::is_name(&s) {
+        if !crate::syntax::is_word(&s) {
             return Err(Error { span, message: format!("`{s}` is not a name") });
         }
         Ok(s)
+    }
+    /// A name of Solvent's: a model's alias, which its paths open with, or a name a model binds.
+    fn model_name(&self, s: &str, span: Span) -> Result<()> {
+        if crate::syntax::is_name(s) {
+            return Ok(());
+        }
+        let message = if crate::syntax::is_word(s) {
+            format!("`{s}` is reserved in Solvent, and names no model nor anything in one: \
+                     rename it, as `{s}_1`")
+        } else {
+            format!("`{s}` is not a name")
+        };
+        Err(Error { span, message })
     }
     fn string(&mut self) -> Result<String> {
         let Some(t) = self.tokens.get(self.i) else { return self.fail("expected a quoted string") };
@@ -122,9 +139,7 @@ impl P<'_> {
             None if self.eat("=") => (word, None),
             None => return self.fail(expected),
         };
-        if !crate::syntax::is_name(&name) {
-            return Err(Error { span, message: format!("`{name}` is not a name") });
-        }
+        self.model_name(&name, span)?;
         Ok((name, glued, span))
     }
     /// `g_wf = 2in` of a model's `with` (#940): a name the model binds and the value's text, as

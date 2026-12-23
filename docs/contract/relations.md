@@ -11,7 +11,10 @@ came from.
   at `distance(0)`), both sides are solutions, and the seed picks.  `side: left|right` pins one, and
   then the *signed* kernel runs with the word's sign. `CKind::side_words` is the one table of words
   and signs (`left`: +1 of a line, −1 along the page).  A negative magnitude is E040 **by value**,
-  so `p distance(-hw) axis` is refused; where a sign is arithmetic, use a signed datum ordinate. The
+  so `p distance(-hw) axis` is refused, and **a station is held to it too** (#630,
+  `follow::negative`): a magnitude read off a running number that comes to less than nothing there
+  (a side of `20mm * (1 - s)` past `s = 1`) refuses the station, where its row would square the sign
+  away (`tests/face_family.rs`).  Where a sign is arithmetic, use a signed datum ordinate. The
   run, the rise and the directed angle keep their signs and gain `along: right|left|up|down` and
   `sense: cw|ccw`.  `io::dimension_text` draws the number the statement **makes**.  A component
   takes a side as `Ty::Side` — a word in `Scope::sides`, never a ±1 in `vals`.  `cgraph`'s PL edge
