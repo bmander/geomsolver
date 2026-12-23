@@ -253,7 +253,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   `held_still::an_export_builds_no_body_the_drawing_has`), where one that stands on none is built
   from its recipe where it stands, its numbers the drawing's —
   so a union of a ring's instances builds
-  one — its faces named in their two halves again (`Exact::halved`, as the export's mirrored
+  one; but a body's rounds and chamfers are the recipe's own node, never the region's own build,
+  since the first stands there for every one no name was given (`cad::Walk::lump`), and its own
+  build is its own pieces alone (#904 A16: a blank placed twice lost its second chamfer;
+  `bindings::a_body_two_instances_share_keeps_every_one_of_its_rounds`) — its faces named in their two halves again (`Exact::halved`, as the export's mirrored
   blank takes one too), so the body's
   faces read by their routes (`joint[1].pad.cd`), and a round over a closed instance's faces in a
   frame rounds them (#760: through it they read as their keys, `#41.1.joint.pad.cd`, which no path
