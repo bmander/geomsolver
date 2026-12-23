@@ -176,7 +176,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   (`convex`) is read the first time it is asked, a ray through the solid each — every region over a body
   rounded all over walked it again, the normals of every edge read each time, and the field
   read the chains at every region (the diagnosis of the 204-face plate grew as the cube of its
-  faces).  A swept body supplied to a report asks what is wanted before whether it is swept
+  faces).
+  **Each solid is held sound once a reading** (`Held::sound`, #534): what it says of itself — its
+  face simple, its ordinates apart, its roll found — is read once, whichever of the solids built on
+  it asks, so a pattern's N copies cost N and the tool and the blank they lead back to, not N times
+  those (`held_still::a_shared_operand_is_validated_once_however_many_solids_lead_to_it`).
+  A swept body supplied to a report asks what is wanted before whether it is swept
   (`brep::export::supply_exact_where`): the second validates the solid, which for every region
   of a body rounded all over lowered and gated it, each under a reading of its own.  What was
   made is told to whoever listens (`progress::Made`: a body built, a region lowered), so

@@ -1666,7 +1666,7 @@ impl<'a> Walk<'a> {
         self.faces_of_copies(&alias);
         self.drawn_incidences(&alias);
         let failed = self.check_aliases(&alias);
-        self.check_bindings(&alias);
+        self.check_bindings(&alias, &failed);
         // what each instance was given, now that the aliases its arguments made are absolute
         for info in self.instances.iter_mut() {
             for (formal, actual) in info.ents.iter_mut() {
@@ -1853,6 +1853,8 @@ impl<'a> Walk<'a> {
         materials: &BTreeSet<String>,
     ) -> BTreeSet<String> {
         let mut unmade = self.standard.given.refused_paths();
+        // and what a call not made would have made is not there to read either (#317)
+        unmade.extend(self.void_instances());
         if unmade.is_empty() {
             return unmade;
         }
@@ -1902,7 +1904,10 @@ impl<'a> Walk<'a> {
     fn check_aliases(&mut self, alias: &BTreeMap<String, String>) -> BTreeSet<String> {
         // an operand a use wrote that names nothing is said there, once, and not again at every
         // place in the body that reads it (#103)
-        let mut failed: BTreeSet<String> = BTreeSet::new();
+        let mut failed: BTreeSet<String> = self.void_instances();
+        // a group's or a set's argument, and the formal it is given for
+        let groups: BTreeMap<String, String> = self.checks.groups.iter()
+            .map(|(k, ..)| (k.clone(), k.trim_end_matches(keys::GIVEN).to_string())).collect();
         for (key, r, sc) in self.aliases.clone() {
             let raw = self.look(alias).raw(&r, &sc);
             // read past what an interface declares (§8.1 [0.84]), as the argument is written
@@ -1912,6 +1917,11 @@ impl<'a> Walk<'a> {
                     if let Some(member) = self.look(alias).private(&r, &sc, &target) {
                         self.once(Code::E101, r.span, format!("`{}` names private member `{member}`", ref_text(&r)));
                     }
+                }
+                // a member of what is not there, which was said of it (#317)
+                None if read_through(&r, &sc, &failed) => {
+                    self.checks.voided.extend(groups.get(&key).cloned());
+                    failed.insert(key);
                 }
                 // a member an interface asks for that its call did not give: said at the call
                 // (`conform`), and not again where the body reads it
@@ -1925,7 +1935,9 @@ impl<'a> Walk<'a> {
                 }
                 // a call's entity argument naming nothing is said at the argument, where the
                 // fault is, and not at every place in the callee that reads its formal (#253)
-                None if self.words.arguments.contains(&key) => {
+                // — and a group's likewise (#317), its call not made at all
+                None if self.words.arguments.contains(&key) || groups.contains_key(&key) => {
+                    self.checks.voided.extend(groups.get(&key).cloned());
                     let (code, why) = match self.unseen(&key, &r, &sc, alias) {
                         Some(why) => (Code::E101, why),
                         None => self.look(alias).missing(&r, &sc),
@@ -1937,6 +1949,11 @@ impl<'a> Walk<'a> {
             }
         }
         failed
+    }
+
+    /// The instances not made, each by its absolute name (`Checks::void`).
+    fn void_instances(&self) -> BTreeSet<String> {
+        self.checks.void.iter().filter_map(|k| Some(k.rsplit_once('.')?.0.to_string())).collect()
     }
 
     /// Why a call's argument `r`, bound under `key`, names nothing where it is written, when that
@@ -1965,24 +1982,35 @@ impl<'a> Walk<'a> {
     /// What each binding asked of what its alias reaches (`Checks`): a group member naming
     /// something, a group or a set formal given one, an interface's members, and a path
     /// formal's kind left for the elaborator (#251).
-    fn check_bindings(&mut self, alias: &BTreeMap<String, String>) {
+    fn check_bindings(&mut self, alias: &BTreeMap<String, String>, failed: &BTreeSet<String>) {
         for (key, span) in self.checks.group_fields.clone() {
-            if !alias.contains_key(&key) {
-                self.err(Code::E103, span, format!("group member `{key}` names no value or geometry"));
+            if alias.contains_key(&key) || failed.contains(&key) {
+                continue;
             }
+            // one written where a formal takes it is a member of the formal, and leaves its call
+            // unmade as a group that names nothing does (#317)
+            let (written, formal) = keys::as_given(&key);
+            self.checks.voided.extend(formal.map(str::to_string));
+            self.once(Code::E103, span, format!("group member `{written}` names no value or geometry"));
         }
         // a group formal takes a group or an instance, a set formal a set — a named one or a set
         // family's instance, which is both (`s.r` of a sphere) — so a set handed where members
         // are read is said at the call, not as a missing member far from it (#191)
         for (key, span, ty) in self.checks.groups.clone() {
+            // one that names nothing is said already
+            if failed.contains(&key) {
+                continue;
+            }
             let target = alias.get(&key);
             if ty == crate::syntax::Ty::Set {
                 if !target.is_some_and(|t| self.sets.made.contains_key(t)) {
-                    self.err(Code::E103, span, format!("`{key}` wants a set"));
+                    self.once(Code::E103, span, format!("`{key}` wants a set"));
+                    self.checks.voided.insert(key.trim_end_matches(keys::GIVEN).to_string());
                 }
             } else if !target.is_some_and(|t| self.group_names.contains(t)) {
                 let key = key.trim_end_matches(keys::GIVEN);
-                self.err(Code::E103, span, format!("`{key}` wants a group or layout instance"));
+                self.once(Code::E103, span, format!("`{key}` wants a group or layout instance"));
+                self.checks.voided.insert(key.to_string());
             }
         }
         // what each interface asks of the group or instance its formal was given (§8.1 [0.84]),

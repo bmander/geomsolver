@@ -245,8 +245,9 @@ fn the_station_is_never_drawn() {
 
 /// **Only an end may lose rank**: the pyramid run past its apex, `s` over (0, 1.5), meets the
 /// section shrunk to nothing inside the interval, which is refused where it happens — as the rank
-/// lost there where a station stands at it, or as the section turned over between the stations
-/// either side of it where none does (past its apex the square is drawn inside out).
+/// lost there where a station stands at it, or as the side whose length `size * (1 - s)` comes to
+/// less than nothing at the first station past it, which a magnitude never is (#630: its row
+/// squares the sign away, and the square would open out again into an hourglass).
 #[test]
 fn a_station_that_loses_rank_inside_is_refused_there() {
     let e = family(&PYRAMID.replace("param s: Scalar over (0, 1)", "param s: Scalar over (0, 1.5)"));
@@ -254,16 +255,8 @@ fn a_station_that_loses_rank_inside_is_refused_there() {
     let number = |t: &str| t.split(|c: char| !(c.is_ascii_digit() || c == '.')).next()
         .and_then(|n| n.parse::<f64>().ok());
     let there = |w: &str| m.split(w).nth(1).and_then(number);
-    match (m.contains("not held"), m.contains("turns over")) {
-        (true, _) => {
-            assert!(there("the station at ").is_some_and(|s| (s - 1.0).abs() < 1e-3), "{m}")
-        }
-        (_, true) => {
-            let (a, b) = (there("between the stations at ").unwrap(), there(" and ").unwrap());
-            assert!(a < 1.0 && 1.0 < b && b - a < 0.2, "{m}");
-        }
-        _ => panic!("{m}"),
-    }
+    assert!(m.contains("not held") || m.contains("a magnitude is never negative"), "{m}");
+    assert!(there("the station at ").is_some_and(|s| (s - 1.0).abs() < 1e-3), "{m}");
 }
 
 /// **The swept volume may not cross itself**: the elbow's 18 mm section bent on a radius of 8
