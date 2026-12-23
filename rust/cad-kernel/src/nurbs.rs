@@ -1177,21 +1177,8 @@ impl Net {
     pub(crate) fn d1_by(&self,u: &Basis,v: &Basis) -> (V,V,V) {
         self.d1_of(u.span,[&u.n[0],&u.n[1]],v.span,[&v.n[0],&v.n[1]])
     }
-    /// Position only from two saved bases on a polynomial net. Use
-    /// d1_of's summation order so the grading decisions stay identical.
-    pub(crate) fn point_by(&self,u: &Basis,v: &Basis) -> V {
-        debug_assert!(self.weights.is_none());
-        let mut out = [0.;3];
-        for i in 0..=self.du {
-            let row = &self.poles[u.span-self.du+i];
-            for j in 0..=self.dv {
-                let q = row[v.span-self.dv+j];
-                let n = u.n[0][i]*v.n[0][j];
-                for c in 0..3 { out[c] += n*q[c]; }
-            }
-        }
-        out
-    }
+    /// `point` read off the two ways' bases (`basis`).
+    pub(crate) fn point_by(&self,u: &Basis,v: &Basis) -> V { self.point_of(u.span,&u.n[0],v.span,&v.n[0]) }
     /// `S_u` and `S_v` read off the two ways' bases of a polynomial net, `d1_by`'s to the bit, the
     /// point unread.
     pub(crate) fn rates_by(&self,u: &Basis,v: &Basis) -> (V,V) {
@@ -1237,30 +1224,33 @@ impl Net {
         }
         (out[0],out[1],out[2])
     }
-    /// `d1`'s point, to the bit, the rates unread: its sums in `d1_of`'s order.
+    /// `d1`'s point, to the bit, the rates unread.
     pub fn point(&self,u: f64,v: f64) -> V {
         let [[u0,u1],[v0,v1]] = self.domain();
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
         with_basis(self.du,&self.uknots,nu,u.clamp(u0,u1),0,|su,bu|
-        with_basis(self.dv,&self.vknots,nv,v.clamp(v0,v1),0,|sv,bv| {
-            let (bu,bv) = (&bu[0][..=self.du],&bv[0][..=self.dv]);
-            let (mut a,mut ws) = ([0.;3],0.);
-            for (i,&nu_) in bu.iter().enumerate() {
-                let row = &self.poles[su-self.du+i][sv-self.dv..=sv];
-                match &self.weights {
-                    Some(w) => for ((q,&wq),&nv_) in row.iter().zip(&w[su-self.du+i][sv-self.dv..=sv]).zip(bv) {
-                        let n = nu_*nv_*wq;
-                        for c in 0..3 { a[c] += n*q[c]; }
-                        ws += n;
-                    },
-                    None => for (q,&nv_) in row.iter().zip(bv) {
-                        let n = nu_*nv_;
-                        for c in 0..3 { a[c] += n*q[c]; }
-                    },
-                }
+        with_basis(self.dv,&self.vknots,nv,v.clamp(v0,v1),0,|sv,bv| self.point_of(su,bu[0],sv,bv[0])))
+    }
+    /// `point` from the spans holding `(u, v)` and the functions there: its sums in `d1_of`'s order.
+    #[inline(always)]
+    fn point_of(&self,su: usize,bu: &[f64],sv: usize,bv: &[f64]) -> V {
+        let (bu,bv) = (&bu[..=self.du],&bv[..=self.dv]);
+        let (mut a,mut ws) = ([0.;3],0.);
+        for (i,&nu_) in bu.iter().enumerate() {
+            let row = &self.poles[su-self.du+i][sv-self.dv..=sv];
+            match &self.weights {
+                Some(w) => for ((q,&wq),&nv_) in row.iter().zip(&w[su-self.du+i][sv-self.dv..=sv]).zip(bv) {
+                    let n = nu_*nv_*wq;
+                    for c in 0..3 { a[c] += n*q[c]; }
+                    ws += n;
+                },
+                None => for (q,&nv_) in row.iter().zip(bv) {
+                    let n = nu_*nv_;
+                    for c in 0..3 { a[c] += n*q[c]; }
+                },
             }
-            if self.weights.is_some() { a.map(|x| x/ws) } else { a }
-        }))
+        }
+        if self.weights.is_some() { a.map(|x| x/ws) } else { a }
     }
     /// The curve along `u` through the `j`th column of poles: the iso line at the `v` that column
     /// stands for where it is an end of a clamped net.
@@ -1295,9 +1285,9 @@ impl Net {
         let rel = |q: V| match o { Some(o) => [q[0]-o[0],q[1]-o[1],q[2]-o[2]],None => q };
         let mut d = with_basis(self.du,&self.uknots,nu,u,2,|su,bu|
         with_basis(self.dv,&self.vknots,nv,v,2,|sv,bv| {
-            // (u order, v order) of each output
-            const ORDERS: [(usize,usize);6] = [(0,0),(1,0),(0,1),(2,0),(1,1),(0,2)];
             if let Some(w) = &self.weights {
+                // (u order, v order) of each output
+                const ORDERS: [(usize,usize);6] = [(0,0),(1,0),(0,1),(2,0),(1,1),(0,2)];
                 let (mut a,mut ws) = ([[0.;3];6],[0.;6]);
                 for i in 0..=self.du {
                     let (row,wrow) = (&self.poles[su-self.du+i],&w[su-self.du+i]);

@@ -182,7 +182,7 @@ fn whole(
                 return Numeric::default();
             }
             let (rank, null, blocked) =
-                screened(sk, sys, &z, rn.null(), rn.rank, m.dm.rank, warnings);
+                screened(sk, sys, &z, rn.null(), rn.rank, m, warnings);
             (rank, blocked, m.params(&movable_columns(&null, RTOL)))
         }
     };
@@ -229,7 +229,7 @@ fn by_parts(
 ) -> Numeric {
     let z = sys.z0(sk);
     let p = numeric_by_parts(sk, sys, &m.row_c, &z, gate.dependencies);
-    let (rank, null, shaky) = screened(sk, sys, &z, p.null, p.rank, m.dm.rank, warnings);
+    let (rank, null, shaky) = screened(sk, sys, &z, p.null, p.rank, m, warnings);
     let dependencies = p.dependent.filter(|_| rank < m.n_rows()).map(|d| Dependencies {
         twice: d.twice,
         ..Dependencies::of(sk, d.all, d.rel)
@@ -311,10 +311,10 @@ fn screened(
     z: &[f64],
     null: Mat,
     rank: usize,
-    structural: usize,
+    m: &Matched,
     warnings: &mut Vec<String>,
 ) -> (usize, Mat, usize) {
-    let (null, blocked) = screen(sk, sys, z, null, structural.saturating_sub(rank));
+    let (null, blocked) = screen(sk, sys, (&m.adj, &m.row_c), z, null, m.dm.rank.saturating_sub(rank));
     if blocked > 0 {
         warnings.push(shaky_warning(blocked));
     }
@@ -357,7 +357,7 @@ pub fn parts_null_spaces(sk: &Sketch) -> (SparseConditioned, usize, Vec<Vec<f64>
     let j = sys.conditioned_sparse(&z);
     let hard = sys.hard_rows();
     let all = parts::order(&j, &hard);
-    let (null, left) = (parts::right_null(&j, &all), parts::left_null(&j, &all));
+    let (null, left) = parts::null_spaces(&j, &all);
     (j, hard.len(), null, left)
 }
 
@@ -389,13 +389,13 @@ fn numeric_by_parts(
     }
     let relation = |r: &usize| sk.constraint(of_row[*r]).is_some_and(states_no_number);
     let numbered: Vec<usize> = hard.iter().copied().filter(|r| !relation(r)).collect();
-    // (more rows than columns have a dependency whatever the rank: the two null spaces, each a
-    // reading of the Jacobian alone, are read side by side)
-    let both = dependencies && hard.len() > sys.n_free;
-    let mut spaces = crate::par::map(if both { &[false, true][..] } else { &[false][..] },
-        |&left| if left { parts::left_null(&j, &all) } else { parts::right_null(&j, &all) });
-    let left = if both { spaces.pop() } else { None };
-    let null = spaces.pop().unwrap_or_default();
+    // (more rows than columns have a dependency whatever the rank)
+    let (null, left) = if dependencies && hard.len() > sys.n_free {
+        let (null, left) = parts::null_spaces(&j, &all);
+        (null, Some(left))
+    } else {
+        (parts::right_null(&j, &all), None)
+    };
     // vectors as the columns of a matrix
     let as_cols = |vs: &[Vec<f64>], n: usize| Mat::from_vec(vs.len(), n, vs.concat()).transpose();
     // the rows a left null space reaches, and the constraints it may name
@@ -417,11 +417,9 @@ fn numeric_by_parts(
         return ByParts { rank, null: null_cols, dependent: None };
     }
     let rows = hard.len();
-    let all_rows = match left {
-        Some(left) => left,
-        None if rank < rows => parts::left_null(&j, &all),
-        None => Vec::new(),
-    };
+    let all_rows = left.unwrap_or_else(|| {
+        if rank < rows { parts::left_null(&j, &all) } else { Vec::new() }
+    });
     let (m, ids) = reached(&all_rows);
     let removable_all = removable_constraints(sk, &m, &ids, RTOL);
     // the parts' reading is a basis and not an orthonormal one, which `said_twice` reads

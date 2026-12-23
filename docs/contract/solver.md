@@ -229,8 +229,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `square`, `polygon_chain`, at most eight settles, 0.5 ms to 1.7 ms); a grid of a hundred
   rectangles each with its fourth right angle stated (800 columns, read by parts) diagnoses in
   0.4 s either way.  **Each is settled on what its motion can reach**
-  (`blocked_at_second_order`): the connected pieces of the statements the null direction moves,
-  every other unknown held where it stands, for no row is shared with one — a drawing of thousands
+  (`witness::Reach`): the connected pieces of the statements the null direction moves, every other
+  statement and unknown set aside (`follow::Aside`), for no row is shared with one — a drawing of thousands
   of unknowns with seven views left to turn was solved whole seven times
   (`half_turn::a_double_root_beside_parts_it_does_not_reach`).
   A double root's singular value is as small as a real freedom's, so a candidate is recognised

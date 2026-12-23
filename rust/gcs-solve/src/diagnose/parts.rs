@@ -198,6 +198,13 @@ pub(super) fn left_null(j: &SparseConditioned, parts: &[Part]) -> Vec<Vec<f64>> 
     null_by_parts(&j.transpose(), parts.iter().rev().map(|p| (&p.cols[..], &p.rows[..])))
 }
 
+/// `right_null` and `left_null`, each a reading of the Jacobian alone, read side by side.
+pub(super) fn null_spaces(j: &SparseConditioned, parts: &[Part]) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
+    let read = [right_null, left_null];
+    let mut spaces = crate::par::map(&read, |null| null(j, parts)).into_iter();
+    (spaces.next().unwrap_or_default(), spaces.next().unwrap_or_default())
+}
+
 /// **The dependencies among the kept rows alone**, of those among all of them (`left`, each a unit
 /// vector square to the others): the combinations of `left` that put nothing on a row `drop`
 /// takes, so no row is factored again.  Each is zero on those rows, exactly.

@@ -16,7 +16,7 @@ pub fn reads(sk: &Sketch, si: usize, unit: f64) -> Vec<f64> {
 }
 
 /// What solid `si` reads of its own, following no other solid it names: a region's terms read
-/// apart from the body whose faces they read (`lowering::lowered`, which keys that body apart).
+/// apart from the body whose faces they read (`MemoKey::own`, which keys that body apart).
 pub fn reads_own(sk: &Sketch, si: usize, unit: f64) -> Vec<f64> {
     reads_where(sk, si, unit, &|_| true, false)
 }
@@ -370,15 +370,15 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     }));
                 }
             }
-            // a body a file gives (#993 stage 2): the digest of its file, in two halves that are
-            // each a whole number an f64 holds exactly (raw bits could be a NaN, never equal), and
-            // the document's unit — every other solid's numbers are the document's own, so a
+            // a body a file gives (#993 stage 2): the digest of its file (`halves`), and the
+            // document's unit — every other solid's numbers are the document's own, so a
             // drawing in other units reads other numbers, but the file's are millimetres
             // whatever the document's unit, and its display is in the document's
             SolidDef::Given(g) => {
                 poses.world();
-                v.extend([16.0, (g.digest() >> 32) as f64, (g.digest() & 0xffff_ffff) as f64,
-                          sk.units.mm_per()]);
+                v.push(16.0);
+                v.extend(halves(g.digest()));
+                v.push(sk.units.mm_per());
             }
             SolidDef::Prism { face, from, to, draft } => {
                 v.push(0.0);
@@ -453,7 +453,8 @@ pub struct MemoKey {
     /// by identity first: what every region of a body rounded all over asks of that body.
     pub(super) reads: std::sync::Arc<Vec<f64>>,
     pub(super) strata: Vec<std::sync::Arc<super::faces::BodyFaces>>,
-    /// Whether it says nothing of where the drawing numbers what it reads (`boundary`).
+    /// Whether it says nothing of where the drawing numbers what it reads (`boundary`,
+    /// `lowered`).
     pub(super) anywhere: bool,
 }
 
@@ -508,15 +509,17 @@ impl MemoKey {
     /// numbers every solid after it anew, and what was lowered over the same stratum before it is
     /// what this pass would lower.
     pub fn lowered(sk: &Sketch, si: usize, body: std::sync::Arc<super::faces::BodyFaces>) -> MemoKey {
+        sk.caches.held.lowering(si, || MemoKey::terms(sk, si, body))
+    }
+
+    fn terms(sk: &Sketch, si: usize, body: std::sync::Arc<super::faces::BodyFaces>) -> MemoKey {
         let mut poses = Poses::Boundary(Default::default());
         let mut reads = reads_from(sk, si, 0.0, &|_| true, false, &mut poses, Motion::identity());
         if let Some(SolidDef::Region { terms, .. }) = sk.solids.get(si).map(|s| &s.def) {
             let poses = std::cell::RefCell::new(poses);
             let met = |e: EntRef| Some(EntRef::new(e.kind, poses.borrow_mut().id(e.kind, e.i()) as usize));
             let said: Vec<_> = terms.iter().map(|t| (t.shape.remapped(&met), &t.name)).collect();
-            let digest = crate::archive::digest_bytes(format!("{said:?}").as_bytes());
-            // (in two halves, each a whole number an f64 holds, as a given body's)
-            reads.extend([(digest >> 32) as f64, (digest & 0xffff_ffff) as f64]);
+            reads.extend(digest_read(&format!("{said:?}")));
         }
         MemoKey { anywhere: true, ..MemoKey::read(reads, vec![body]) }
     }
@@ -532,14 +535,9 @@ impl MemoKey {
 
     /// The name of the solid it is of, as the walk writes it (`name_read`): past the unit and the
     /// solid's number, its length and its letters.
-    fn of_solid(&self) -> Vec<u64> {
+    fn of_solid(&self) -> Vec<u8> {
         let long = self.reads.get(2).map_or(0, |n| *n as usize);
-        self.reads.iter().skip(3).take(long).map(|b| b.to_bits()).collect()
-    }
-
-    /// Whether it is of the solid called `name`.
-    fn is_of(&self, name: &str) -> bool {
-        self.of_solid().iter().copied().eq(name.bytes().map(|b| f64::from(b).to_bits()))
+        self.reads.iter().skip(3).take(long).map(|&b| b as u8).collect()
     }
 
     /// This key and `more`'s as one: what a construction made of several solids reads.
@@ -697,18 +695,17 @@ impl<V: Clone> Memo<V> {
     /// one still under the index it had there is lost to the solid that has it now, once that is
     /// built.
     pub(crate) fn settled(self, solids: &[crate::model::SolidE]) -> Memo<V> {
-        let held = self.0.borrow();
-        let (own, moved): (Vec<_>, Vec<_>) = held.iter()
-            .partition(|(&i, (k, _))| solids.get(i).is_some_and(|s| k.is_of(&s.name)));
-        let mut named: std::collections::BTreeSet<Vec<u64>> = own.iter().map(|(_, (k, _))| k.of_solid()).collect();
-        let before = moved.into_iter().map(|(_, e)| e).filter(|(k, _)| k.anywhere).chain(self.1.iter())
-            .filter(|(k, _)| named.insert(k.of_solid())).cloned().collect();
-        drop(held);
-        Memo(self.0, std::rc::Rc::new(before))
+        let mut named: std::collections::BTreeSet<Vec<u8>> = self.0.borrow().iter()
+            .map(|(&i, (k, _))| (i, k.of_solid()))
+            .filter(|(i, name)| solids.get(*i).is_some_and(|s| s.name.as_bytes() == &name[..]))
+            .map(|(_, name)| name).collect();
+        let Memo(held, before) = self.carried();
+        let before = before.iter().filter(|(k, _)| named.insert(k.of_solid())).cloned().collect();
+        Memo(held, std::rc::Rc::new(before))
     }
 
     /// What is remembered for solid `i`, where it was built against `key`: under another index
-    /// too, where the key says nothing of where the drawing numbers it (`MemoKey::boundary`) — a
+    /// too, where the key says nothing of where the drawing numbers it (`MemoKey::anywhere`) — a
     /// pass that draws more solids before it moves its index.
     pub fn get(&self, i: usize, key: &MemoKey) -> Option<V> {
         let held = self.0.borrow();
@@ -733,6 +730,17 @@ impl<V: Clone> Memo<V> {
         self.put(i, key, v.clone());
         v
     }
+}
+
+/// A digest as a key holds it: in two halves, each a whole number an f64 holds exactly (raw bits
+/// could be a NaN, never equal).
+pub(super) fn halves(digest: u64) -> [f64; 2] {
+    [(digest >> 32) as f64, (digest & 0xffff_ffff) as f64]
+}
+
+/// What `said` says, as a key holds it.
+pub(super) fn digest_read(said: &str) -> [f64; 2] {
+    halves(crate::archive::digest_bytes(said.as_bytes()))
 }
 
 fn name_read(name: &str, v: &mut Vec<f64>) {

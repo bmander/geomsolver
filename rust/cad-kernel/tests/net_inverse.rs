@@ -233,8 +233,8 @@ fn a_points_distance_from_an_offset_is_read_on_the_offsets_side() {
 /// a knot, at its corners and past its edge, where each reads the edge's.
 #[test]
 fn a_nets_point_is_its_rates_own_to_the_bit() {
-    let mut bits = 7u64;
-    let mut draw = || { bits = bits.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (bits >> 11) as f64/(1u64 << 53) as f64 };
+    let mut rng = cad_kernel::util::rng::Rng::new(7);
+    let mut draw = || rng.next();
     let knots = |p: usize,spans: usize| -> Vec<f64> {
         let mut k = vec![0.;p+1];
         k.extend((1..spans).map(|i| i as f64/spans as f64));

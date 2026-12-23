@@ -199,11 +199,10 @@ fn next_id() -> u64 {
 /// stepped.  Every number of the drawing was read instead, so a point added anywhere, a round's
 /// own, built again every body made of a family.
 pub(super) fn boundary_reads(sk: &Sketch, si: usize) -> Vec<f64> {
-    let halves = |x: u64| [(x >> 32) as f64, (x & 0xffff_ffff) as f64];
-    let said = |s: String| halves(crate::archive::digest_bytes(s.as_bytes()));
+    use super::reads::{digest_read, halves};
     match stepping(sk, si, REPORT_UNIT) {
-        Ok(s) => [vec![0.0], halves(s.id).into(), said(format!("{:?}", stated_carry(sk, si))).into()].concat(),
-        Err(why) => [vec![1.0], said(why).into()].concat(),
+        Ok(s) => [vec![0.0], halves(s.id).into(), digest_read(&format!("{:?}", stated_carry(sk, si))).into()].concat(),
+        Err(why) => [vec![1.0], digest_read(&why).into()].concat(),
     }
 }
 

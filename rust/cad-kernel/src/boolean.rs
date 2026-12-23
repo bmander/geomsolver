@@ -1946,8 +1946,9 @@ impl<'a> Arrangement<'a> {
             for ((ck,sk),(n,t)) in by { eprintln!("time: arrange:   {ck} against {sk}: {n} in {t:.2} s") }
         }
         // where an edge lying in a face's surface crosses the face's own edges, each read on a core
-        // of its own: of the two curves alone, and laid in order below
-        let along: Vec<(usize,EdgeId)> = asked.iter().zip(&read).enumerate().filter(|(_,(_,r))| matches!(r.0,Meets::Along))
+        // of its own: of the two curves alone, and laid in order below, up to the first refused
+        let along: Vec<(usize,EdgeId)> = asked.iter().zip(&read).enumerate()
+            .take_while(|(_,(_,r))| !matches!(r.0,Meets::Refused(_))).filter(|(_,(_,r))| matches!(r.0,Meets::Along))
             .flat_map(|(k,(&(_,other,_,fi,..),_))| {
                 let edges: std::collections::BTreeSet<EdgeId> = self.solids[other].faces()[fi].loops.iter().flatten().map(|g| g.edge).collect();
                 edges.into_iter().map(move |g| (k,g))
@@ -1962,8 +1963,7 @@ impl<'a> Arrangement<'a> {
             Ok(crossings_within(&solids[other].faces()[fi].surface,c,e.t,gc,ge.t,tol)?
                 .or_else(|| super::query::enclosed_within(c,e.t,gc,ge.t,tol)).unwrap_or_default())
         });
-        let mut crossed = along.iter().map(|&(_,g)| g).zip(crossed);
-        let mut at = along.iter().map(|&(k,_)| k).peekable();
+        let mut crossed = along.into_iter().zip(crossed).peekable();
         for (k,(&(s,other,i,fi,e,c,_),(meets,took))) in asked.iter().zip(read).enumerate() {
             let theirs = self.solids[other];
             let f = &theirs.faces()[fi];
@@ -1975,9 +1975,8 @@ impl<'a> Arrangement<'a> {
                 // fillet's contact circle laid on a cylinder across the cylinder's seam)
                 Meets::Along => {
                     found.along_face[other][fi].push(we);
-                    while at.next_if_eq(&k).is_some() {
-                        let Some((g,crossed)) = crossed.next() else { break };
-                        for (t,q) in crossed? {
+                    while let Some(((_,g),roots)) = crossed.next_if(|((at,_),_)| *at == k) {
+                        for (t,q) in roots? {
                             self.say.along_crosses(s,i,c,fi,g.raw(),q);
                             let v = self.pool.at(q);
                             self.cuts[we].push((t,v));
@@ -2128,29 +2127,26 @@ impl<'a> Arrangement<'a> {
         let mut found = Meetings {ssi_edges:Vec::new(),same_pairs:Vec::new(),along_edges:Vec::new(),given_along:Vec::new()};
         let sides: Vec<Side> = self.solids.all().collect();
         // every two faces of two operands whose boxes meet, the lower operand first
-        let mut pairs: Vec<Two> = Vec::new();
+        let mut pairs: Vec<(Two,Option<usize>)> = Vec::new();
         // two nets proved apart or not (`separated_nets`), once for every two faces on them and each
         // on a core of its own: the proof reads the nets alone (only looked up, so the addresses
         // order nothing)
         let mut asked: BTreeMap<[*const super::nurbs::Net;2],usize> = BTreeMap::new();
         let mut nets: Vec<[&super::nurbs::Net;2]> = Vec::new();
-        let mut proof: Vec<Option<usize>> = Vec::new();
         for (k,&sa) in sides.iter().enumerate() { for &sb in &sides[k+1..] {
             for fa in 0..self.solids[sa].faces().len() { for fb in 0..self.solids[sb].faces().len() {
                 if !overlap(&self.boxes[sa][fa],&self.boxes[sb][fb],self.pad) || !self.met(sa,fa,sb,fb) { continue }
-                if let (Surface::BSpline(_,a),Surface::BSpline(_,b)) = (&self.solids[sa].faces()[fa].surface,&self.solids[sb].faces()[fb].surface) {
-                    let next = nets.len();
-                    let k = *asked.entry([std::sync::Arc::as_ptr(a),std::sync::Arc::as_ptr(b)]).or_insert(next);
-                    if k == next { nets.push([&**a,&**b]) }
-                    proof.push(Some(k));
-                } else { proof.push(None) }
-                pairs.push(Two {s:[sa,sb],f:[fa,fb]})
+                let proof = match (&self.solids[sa].faces()[fa].surface,&self.solids[sb].faces()[fb].surface) {
+                    (Surface::BSpline(_,a),Surface::BSpline(_,b)) => Some(*asked.entry([std::sync::Arc::as_ptr(a),std::sync::Arc::as_ptr(b)])
+                        .or_insert_with(|| { nets.push([&**a,&**b]); nets.len()-1 })),
+                    _ => None,
+                };
+                pairs.push((Two {s:[sa,sb],f:[fa,fb]},proof))
             } }
         } }
         let pad = self.pad;
         let apart = crate::util::par::map_in_order(&nets,|[a,b]| separated_nets(a,b,pad));
-        let mut proof = proof.into_iter();
-        pairs.retain(|_| !proof.next().flatten().is_some_and(|k| apart[k]));
+        let pairs: Vec<Two> = pairs.into_iter().filter(|(_,p)| !p.is_some_and(|k| apart[k])).map(|(two,_)| two).collect();
         // each face's surface's index, and the box the faces on each surface fill: where a meeting of
         // two surfaces with no closed form is traced, once for every two faces on them
         let mut filled: BTreeMap<usize,Box3> = BTreeMap::new();

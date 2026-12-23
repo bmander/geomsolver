@@ -886,13 +886,9 @@ impl Still {
                 .filter(|&p| sk.params.get(p).is_some_and(|q| !q.fixed))
                 .collect();
         }
-        for &i in &rows {
-            sk.constraints[i].carried = true;
-        }
-        for &p in &params {
-            sk.params[p].fixed = true;
-        }
-        Aside { rows, params }
+        let aside = Aside { rows, params };
+        aside.set(sk);
+        aside
     }
 
     /// Whether a statement set aside reads otherwise in `sk` than it read at home: one that does
@@ -939,20 +935,32 @@ fn read(sk: &Sketch, c: &Constraint, spans: &BTreeMap<u32, usize>) -> Vec<f64> {
     v
 }
 
-/// What `Still::aside` changed: the statements it carried and the unknowns it held, by index.
+/// **A part of a drawing set aside while the rest is solved** (`Still::aside`, and the pieces a
+/// motion does not reach, `witness::screen`): the statements carried, which compile no row, and the
+/// unknowns held, by index — those that were neither.
 #[derive(Default)]
-struct Aside {
-    rows: Vec<usize>,
-    params: Vec<usize>,
+pub(crate) struct Aside {
+    pub(crate) rows: Vec<usize>,
+    pub(crate) params: Vec<usize>,
 }
 
 impl Aside {
+    /// Set it aside in `sk`.
+    pub(crate) fn set(&self, sk: &mut Sketch) {
+        for &i in &self.rows {
+            sk.constraints[i].carried = true;
+        }
+        for &p in &self.params {
+            sk.params[p].fixed = true;
+        }
+    }
+
     /// Give `sk` back what was set aside: its statements' rows and its unknowns' freedom.
-    fn give_back(self, sk: &mut Sketch) {
-        for i in self.rows {
+    pub(crate) fn give_back(&self, sk: &mut Sketch) {
+        for &i in &self.rows {
             sk.constraints[i].carried = false;
         }
-        for p in self.params {
+        for &p in &self.params {
             sk.params[p].fixed = false;
         }
     }

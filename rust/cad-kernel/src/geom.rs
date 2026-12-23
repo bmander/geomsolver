@@ -1302,7 +1302,7 @@ impl Surface {
                 | Surface::Affine(..) | Surface::Offset(..) | Surface::Tube(..) => unreachable!(),
         }
     }
-    pub fn point(&self,uv: Uv) -> V { self.d1(uv).0 }
+    pub fn point(&self,uv: Uv) -> V { match self { Surface::BSpline(_,n) => n.point(uv[0],uv[1]),_ => self.d1(uv).0 } }
     /// `S_u × S_v` (not unit; zero at a pole or apex).
     pub(crate) fn normal_raw(&self,uv: Uv) -> V { let (_,su,sv) = self.d1(uv); cross(su,sv) }
     /// The unit normal, where it is defined.

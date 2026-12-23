@@ -63,6 +63,8 @@ pub struct Held {
     keys: RefCell<BTreeMap<(usize, u64), crate::solid::MemoKey>>,
     /// Each solid's key as a boundary (`MemoKey::boundary`), by solid.
     boundaries: RefCell<BTreeMap<usize, crate::solid::MemoKey>>,
+    /// Each region's key as it is lowered (`MemoKey::lowered`), by solid.
+    lowerings: RefCell<BTreeMap<usize, crate::solid::MemoKey>>,
     /// What each face family's boundary reads (`family::boundary_reads`), by solid.
     families: RefCell<BTreeMap<usize, Vec<f64>>>,
     /// Each body's stratum (`faces::cached`), by body.
@@ -86,6 +88,7 @@ impl Drop for Holding<'_> {
         if depth == 0 {
             self.0.keys.borrow_mut().clear();
             self.0.boundaries.borrow_mut().clear();
+            self.0.lowerings.borrow_mut().clear();
             self.0.families.borrow_mut().clear();
             self.0.strata.borrow_mut().clear();
         }
@@ -141,6 +144,12 @@ impl Held {
     pub(crate) fn boundary(&self, si: usize, walk: impl FnOnce() -> crate::solid::MemoKey)
         -> crate::solid::MemoKey {
         self.of(&self.boundaries, si, walk)
+    }
+
+    /// Region `si`'s key as it is lowered, over the stratum held: the one held, else `walk`'s.
+    pub(crate) fn lowering(&self, si: usize, walk: impl FnOnce() -> crate::solid::MemoKey)
+        -> crate::solid::MemoKey {
+        self.of(&self.lowerings, si, walk)
     }
 
     /// What family `si`'s boundary reads: what is held, else `walk`'s.
