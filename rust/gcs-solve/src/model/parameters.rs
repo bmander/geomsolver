@@ -96,7 +96,9 @@ impl Sketch {
             return;
         }
         let mut lengths: Vec<u32> = Vec::new();
-        for e in self.primitives() {
+        // a curve is no primitive (it is its definition's), and a free one's length is its own (#132)
+        let curves = (0..self.curves.len()).map(|i| EntRef::new(EntKind::Curve, i));
+        for e in self.primitives().into_iter().chain(curves) {
             lengths.extend(self.own_length_params(e));
         }
         // a free variable a *length* dimension reads is a length itself, and it is the same
