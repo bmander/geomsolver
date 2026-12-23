@@ -107,7 +107,8 @@ in no layer.
 ## A search's warm start is forgotten at every arrangement and parallel item: a split is the same on any thread
 
 **Gate:** `arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`,
-`family_rounds::a_kept_roll_is_the_same_whatever_its_thread_was_asked_before`.
+`family_rounds::a_kept_roll_is_the_same_whatever_its_thread_was_asked_before`,
+`creased_sheets::a_sheet_made_where_one_was_dropped_answers_with_its_own_foot`.
 
 A search's warm start (`util::warm`: a sheet's, a blend's, a wall's last foot) is forgotten at every
 arrangement and every parallel item and kept as it was across narration, so a split is the same bits
@@ -118,6 +119,11 @@ What a boundary keeps of itself (`Brep::kept_of`, its nets) is made from no warm
 leaves its thread's as they were: whichever of its readers asks first makes it, on whichever thread,
 and every other takes it (`family_rounds::a_kept_roll_is_the_same_whatever_its_thread_was_asked_before`;
 the 3DBenchy's file differed run to run in the last digits of 24 000 of its lines).
+
+A start is kept by the surface's own number (`warm::Own`), never by its address: a sheet made where
+one was dropped answered the same point with the dropped one's foot
+(`creased_sheets::a_sheet_made_where_one_was_dropped_answers_with_its_own_foot`), and which sheets
+those were was the allocator's to choose, so one run in six wrote another file.
 
 ## What a caller sets is one context passed in, and the kernel reads no environment
 

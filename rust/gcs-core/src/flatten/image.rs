@@ -242,6 +242,6 @@ impl Walk<'_> {
         self.body(&body, &p.scope, &mut vals, &p.path, p.depth + 1);
         let made = std::mem::replace(&mut self.out, outer);
         self.aside.held = 0;
-        self.out.splice(at_out..at_out, made);
+        self.out.splice(at_out, made);
     }
 }

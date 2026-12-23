@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // Expansion state stays here; each private module owns one phase of the walk.
 mod values;
+mod emitted;
 mod expand;
 mod bindings;
 mod resolve;
@@ -824,7 +825,7 @@ struct Walk<'a> {
     /// What the document's numbers are in — carried through the walk because every expression
     /// worked out here is worked out in them.
     units: Units,
-    out: Vec<(Stmt, Vec<PathStep>, Scope)>,
+    out: emitted::Emitted,
     /// Every absolute name a declaration will make.  Collected as the walk goes and used to
     /// resolve references afterwards, so forward reference works — which spec P2 requires, since
     /// a body is a set and a set has no "before".
@@ -1267,7 +1268,7 @@ impl<'a> Walk<'a> {
             private_names: BTreeMap::new(),
             prog,
             units,
-            out: Vec::new(),
+            out: Default::default(),
             names: if !files.is_empty() {
                 declared(standard.unwrap()).map(|(n, _)| format!("std.{n}")).collect()
             } else { BTreeSet::new() }.into_iter().chain(given_names.iter().cloned()).collect(),

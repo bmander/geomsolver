@@ -130,6 +130,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A line or a circle leaning a rounding (1e-11) off a circle's plane
   crosses the circle as one in the plane: the two were read as crossing
   nowhere, or beside their touch, and a union there was refused.
+- A sheet, a swept section's patch or a family's wall made where another
+  was dropped answers with its own foot: the last feet a thread found were
+  kept by address, so it could be given the dropped one's.
+- `Located` boxes each face and edge the first time it is asked of it:
+  a round's meeting on a large body boxed every face to read two.
+- `recipe::creases_rolled` rolls the whole creases several lowered regions
+  are stretches of, each once, before they are built together.
 
 ## [0.42.1] - 2026-12-19
 

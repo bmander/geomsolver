@@ -1597,7 +1597,7 @@ impl<'a> Walk<'a> {
         self.copies(&b, &p.st, &p.scope, &p.path, p.depth, n, &edges, None, skip);
         let made = std::mem::replace(&mut self.out, outer);
         self.aside.held = 0;
-        self.out.splice(at..at, made);
+        self.out.splice(at, made);
     }
 
     /// **A face of a block's copies** (#243 L8): `face(e)`, `e` declared in a `cycle` or a
@@ -1688,7 +1688,7 @@ impl<'a> Walk<'a> {
         let materials: BTreeSet<String> = self.materials.keys().cloned().collect();
         let unmade = self.unmade_by_refusal(&out, &alias, &sets, &solids, &failed, &materials);
         let hit = std::cell::Cell::new(false);
-        for (mut st, path, sc) in out {
+        for (mut st, path, sc) in out.into_held().map(|b| *b) {
             // a refused relation is not emitted; a declaration is (a plane whose fold misspells
             // a name), so the error is the one said and not every reference to it after
             if !matches!(st.kind, StmtKind::Decl(_))
@@ -1834,7 +1834,7 @@ impl<'a> Walk<'a> {
     #[allow(clippy::too_many_arguments)]
     fn unmade_by_refusal(
         &self,
-        out: &[(Stmt, Vec<PathStep>, Scope)],
+        out: &super::emitted::Emitted,
         alias: &BTreeMap<String, String>,
         sets: &BTreeSet<String>,
         solids: &BTreeSet<String>,
@@ -1850,7 +1850,7 @@ impl<'a> Walk<'a> {
         let (normals, charts, joints, quiet) = Default::default();
         loop {
             let mut more = BTreeSet::new();
-            for (st, _, sc) in out {
+            for (st, _, sc) in out.iter() {
                 let own = match &st.kind {
                     StmtKind::Decl(d) => Some(d.name.key().text.clone()),
                     _ => None,

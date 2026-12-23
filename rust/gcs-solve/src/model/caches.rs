@@ -230,6 +230,10 @@ pub struct Caches {
     /// A few, oldest asked forgotten
     /// first: a mesh fine enough to gate by is large.
     pub(crate) gated: RefCell<Vec<Rc<crate::solid::lowering::Gated>>>,
+    /// The pieces last read off a body for a region, each against the region's own terms and that
+    /// body (`solid::lowering::pieces_of`), as many as are gated together: read for a batch of
+    /// regions on every core (`lowering::ahead`), then asked by each region's own lowering.
+    pub(crate) pieces: RefCell<Vec<crate::solid::lowering::ReadOff>>,
     /// Each region solid in general position built as the common of its terms
     /// (`solid::bounded::built`, #238), against `solid::reads`: the sweep test, the recipe and
     /// the exact boundary each ask it, and its gate reads the field.
@@ -377,6 +381,7 @@ impl Caches {
             general: self.general.shared(),
             lowering: self.lowering.shared(),
             gated: self.gated.clone(),
+            pieces: self.pieces.clone(),
             bounded: self.bounded.shared(),
             carried: self.carried.shared(),
             grown: self.grown.shared(),
@@ -414,6 +419,7 @@ impl Caches {
         self.general.clear();
         self.lowering.clear();
         self.gated.borrow_mut().clear();
+        self.pieces.borrow_mut().clear();
         self.bounded.clear();
         self.carried.clear();
         self.grown.clear();

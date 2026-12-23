@@ -1114,12 +1114,25 @@ const SHALLOW_CUT: f64 = 0.5;
 pub(crate) fn roll_whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<std::sync::Arc<Rolled>,KernelError> {
     let own = b;
     let b = &*crate::fit::on_nets(b);
+    let (m,crease,key) = whole(b,at,r,tol)?;
+    own.kept_of(key,|| roll_on(b,&m,crease,r,tol))
+}
+
+/// The whole smooth crease of the run of `b` nearest `at` (`roll_whole`), its meeting there, and
+/// what its roll is kept by.
+fn whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<(Meeting<'_>,Crease,String),KernelError> {
     let m = meeting(b,at,tol)?;
     let crease = carried(b,&m,r,tol).filter(Crease::whole)
         .or_else(|| crease(b,&m,tol,true).ok().filter(|c| c.cut == [true,true]))
         .ok_or_else(|| KernelError::failed(format!("the fillet of {} rolls along no whole smooth crease",m.names)))?;
     let edges: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
-    own.kept_of(format!("whole {edges:?} {r:?} {tol:?}"),|| roll_on(b,&m,crease,r,tol))
+    let key = format!("whole {edges:?} {r:?} {tol:?}");
+    Ok((m,crease,key))
+}
+
+/// What `roll_whole` keeps the roll of the run nearest `at` by: runs of one crease have one.
+pub(crate) fn whole_key(b: &Brep,at: V,r: f64,tol: f64) -> Option<String> {
+    whole(&crate::fit::on_nets(b),at,r,tol).ok().map(|(_,_,key)| key)
 }
 
 /// `piece` less what each of `trims` cuts off (`trimmed`) within each cube `near` (its centre and

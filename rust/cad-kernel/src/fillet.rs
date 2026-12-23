@@ -20,7 +20,7 @@ use crate::tolerant::Tol;
 mod overrun;
 mod smooth;
 pub use smooth::{rolls_cut,rolls_on};
-pub(crate) use smooth::roll_whole;
+pub(crate) use smooth::{roll_whole,whole_key};
 
 const TAU: f64 = std::f64::consts::TAU;
 /// Faces nearer parallel than this (radians, either way) meet at no edge a ball can round.

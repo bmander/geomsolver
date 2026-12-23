@@ -89,7 +89,7 @@ pub(crate) fn build(sk: &Sketch, si: usize) -> Result<Exact, String> {
 
 /// `build`, and — where `offer` and its root is a body — that body's written terms as it built
 /// them, offered (`recipe::Offered`): the stratum the body's rounds read, which its own build then
-/// goes on from (#996).  Only the reading of a body with rounds offers one.
+/// goes on from (#996).  Only the reading of a body's faces offers one.
 pub(crate) fn build_stratum(sk: &Sketch, si: usize, offer: bool)
     -> Result<(Exact, Option<crate::brep::recipe::Offered>), String> {
     let _holding = sk.caches.held.open();
@@ -146,6 +146,14 @@ pub(crate) fn operands(sk: &Sketch, si: usize) -> Result<(Recipe, BTreeMap<i64, 
     Ok((recipe, built))
 }
 
+/// The least tolerance (mm) a solid built about `origin` (model units, each `mm` millimetres)
+/// is built to: the rounding of coordinates read where it stands, before the shift — a few units in
+/// the last place of the largest.  What gates a round of it builds to the same (`lowering::Making`),
+/// so the piece it was held to is the piece the body takes.
+pub(crate) fn floor(origin: [f64; 3], mm: f64) -> f64 {
+    16.0 * f64::EPSILON * origin.iter().fold(0.0f64, |m, x| m.max(x.abs())) * mm
+}
+
 /// How many bodies one on the next are made each asking for the one below it (`nodes`): 512 empty
 /// ones so asked overflowed a test's stack of two megabytes.
 const DEEP: usize = 32;
@@ -159,9 +167,7 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
     -> Result<(BTreeMap<i64, Brep>, BTreeSet<String>, Option<crate::brep::recipe::Offered>), String> {
     use crate::brep::recipe::{self as recipe_, Node};
     let mm = cad::millimetres(sk);
-    // the rounding of coordinates read where the solid stands, before the shift: a few units in
-    // the last place of the largest
-    let floor = 16.0 * f64::EPSILON * origin.iter().fold(0.0f64, |m, x| m.max(x.abs())) * mm;
+    let floor = floor(origin, mm);
     let mut built = BTreeMap::new();
     let mut leading = BTreeSet::new();
     // each node as what a body built of it says calls it

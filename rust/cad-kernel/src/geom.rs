@@ -507,7 +507,7 @@ fn straight(n: &super::nurbs::Net,k: usize) -> bool {
 /// of their meeting stepped onto a second branch, #1161.)
 fn offset_foot(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> Uv {
     use crate::util::warm::{get,put,Kind};
-    let key = &**n as *const _ as usize;
+    let key = crate::util::warm::key(&n.kept().own);
     let near = NEAR*net_size(n);
     // (how far `p` stands off the sheet at `uv`, and along its normal there)
     let off = |uv: Uv| {
@@ -822,7 +822,7 @@ pub(crate) fn run_on_kept(n: &super::nurbs::Net) -> Option<std::sync::Arc<super:
 /// the next's start, a loop broken in parameters where the file's is whole).
 fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
     let n: &super::nurbs::Net = net;
-    let key = n as *const _ as usize;
+    let key = crate::util::warm::key(&n.kept().own);
     let size = net_size(net);
     let near = NEAR*size;
     if let Some(uv) = warmed.then(|| crate::util::warm::found(crate::util::warm::Kind::Net,key,p)).flatten() { return uv }

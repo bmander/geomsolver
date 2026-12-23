@@ -981,11 +981,12 @@ fn solids_and_surfaces(
             .is_some_and(|l| &l.paths == now && l.layers.same_uses(layers)))
         .collect();
     drop(holding);
-    // (from the bottom up: a body standing on one named here is as that one's rounds, made of
+    // (from the bottom up: a body standing on one first named here is as that one's rounds, made of
     // the faces it is given now, leave it — read by the pass that makes them, once, and not built
-    // here without them)
-    let named_now: BTreeSet<usize> = unnamed.iter().filter_map(|(abs, ..)| res.of.get(abs)).map(|e| e.i()).collect();
-    unnamed.retain(|(abs, ..)| !res.of.get(abs).is_some_and(|e| stands_on(read, e.i(), &named_now)));
+    // here without them; one standing on a body named again has its rounds beneath it already)
+    let first: BTreeSet<usize> = unnamed.iter().filter(|(abs, ..)| !named.faces.contains_key(abs))
+        .filter_map(|(abs, ..)| res.of.get(abs)).map(|e| e.i()).collect();
+    unnamed.retain(|(abs, ..)| !res.of.get(abs).is_some_and(|e| stands_on(read, e.i(), &first)));
     // and each direction a `when` held a face against and was not given (#763), or was before
     // the faces were cleared to be named at another pose: read with them
     let wanted: BTreeSet<&String> = flat.expansion.directions_wanted.iter().chain(&named.asked)

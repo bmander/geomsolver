@@ -590,6 +590,8 @@ pub struct Sheet {
     /// Its exact net run on past its edges (`own_net`, `geom::run_on_net`): what it reads
     /// past its patch (`side`).
     pub(crate) run_on: crate::util::kept::Kept<Option<Arc<crate::nurbs::Net>>>,
+    /// The number a thread's last feet on it are kept by (`util::warm`).
+    pub(crate) own: crate::util::warm::Own,
 }
 
 
@@ -648,7 +650,7 @@ impl Sheet {
         if !ok || nodes.len() != 6*stations.spans.len() || nodes.iter().any(|n| n.len() != len || n.iter().any(|x| !x.is_finite())) {
             return Err(KernelError::failed(format!("a face family's {} wall has numbers of the wrong count",run.kind())))
         }
-        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed())
+        Ok(Sheet {run,stations,nodes,closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed())
     }
     /// The sheet with its pieces' boxes read off its numbers, and its size off them.
     fn boxed(mut self) -> Sheet {
@@ -775,7 +777,7 @@ impl Sheet {
     /// The wall over the pieces `js` alone, read over `stations` (`Stations::band`'s of them).
     pub(crate) fn band(&self,stations: Arc<Stations>,js: std::ops::Range<usize>) -> Sheet {
         let nodes = self.nodes[6*js.start..6*js.end].to_vec();
-        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed()
+        Sheet {run:self.run.clone(),stations,nodes,closed:self.closed,boxes:Vec::new(),size:0.,ring:false,layered:false,line_starts:Default::default(),own:Default::default(),rail_starts:Default::default(),grid_starts:Default::default(),coefficients:Default::default(),run_on:Default::default()}.boxed()
     }
     /// `∂S/∂s` at `(u, s)` as piece `j` reads it: at a joint, from either side of it.
     pub(crate) fn rate_in(&self,j: usize,[u,s]: Uv) -> V {
@@ -868,7 +870,7 @@ impl Sheet {
     /// `inverse`, from the last foot this thread found and keeping its own where `warmed`, from no
     /// foot found before and keeping none otherwise (`inverse_cold`).
     fn inverse_from(&self,p: V,warmed: bool) -> Uv {
-        let key = self as *const Sheet as usize;
+        let key = crate::util::warm::key(&self.own);
         // (a layered wall's last foot trusted only where it settles on `p` itself, its search from
         // the nearest four of the grid; any other's where it settles near `p`, from the nearest one)
         let (on,starts) = if self.layered { (crate::util::fmath::HALF_READ*self.size,4) } else { (NEAR*self.size,1) };

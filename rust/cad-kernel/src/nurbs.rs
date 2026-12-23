@@ -1082,6 +1082,8 @@ pub(crate) struct NetKept {
     /// It run on past each edge along its tangents (`geom::run_on_net`): the sheet a ball rolls on
     /// past its patch.
     pub(crate) run_on: crate::util::kept::Kept<Option<std::sync::Arc<Net>>>,
+    /// The number a thread's last feet on it are kept by (`util::warm`).
+    pub(crate) own: crate::util::warm::Own,
 }
 
 impl Net {

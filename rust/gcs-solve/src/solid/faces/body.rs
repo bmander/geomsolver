@@ -120,15 +120,15 @@ pub struct BodyFaces {
 impl BodyFaces {
     /// Solid `body`'s faces, as made by the terms that do not read them.
     pub fn read(sk: &Sketch, body: usize) -> Result<BodyFaces, String> {
-        Self::stratum_of(sk, body, |from, offer| Self::built(from, body, false, offer))
+        Self::stratum_of(sk, body, |from| Self::built(from, body, false))
     }
 
     /// Key and build the stratum from the same drawing with the readers removed.
     pub(super) fn stratum_of<T>(sk: &Sketch, body: usize,
-        read: impl FnOnce(&Sketch, bool) -> Result<T, String>) -> Result<T, String> {
+        read: impl FnOnce(&Sketch) -> Result<T, String>) -> Result<T, String> {
         let readers = readers_of(sk, body);
-        if readers.is_empty() { return read(sk, false) }
-        read(&without(sk, &readers)?, true)
+        if readers.is_empty() { return read(sk) }
+        read(&without(sk, &readers)?)
     }
 
     /// Solid `body`'s faces as the drawing finishes it, the terms that read them made too (its
@@ -140,14 +140,15 @@ impl BodyFaces {
             return cached(sk, body);
         }
         let key = crate::solid::MemoKey::boundary(sk, body);
-        let build = || BodyFaces::built(sk, body, true, false).map(std::sync::Arc::new);
+        let build = || BodyFaces::built(sk, body, true).map(std::sync::Arc::new);
         sk.caches.whole.get_or(body, key, build)
     }
 
     /// Solid `body`'s faces in `from`, every term of it made: its B-rep `from`'s remembered one
-    /// where `remembered`, else built for this reading alone (a stratum's) — its written terms
-    /// offered to the body's own build where `offer` (a stratum its rounds read, #996).
-    pub(super) fn built(from: &Sketch, body: usize, remembered: bool, offer: bool) -> Result<BodyFaces, String> {
+    /// where `remembered`, else built for this reading (a stratum's) — its written terms offered to
+    /// the body's own build (#996), whether or not a round reads them yet: the reading that names a
+    /// body's faces comes before the rounds over them, and is the stratum those are then built on.
+    pub(super) fn built(from: &Sketch, body: usize, remembered: bool) -> Result<BodyFaces, String> {
         let name = from.solids.get(body).ok_or("no such solid")?.name.clone();
         // each face named by its document path (`pocket.near`), as `solid::exact` names them —
         // a swept body's by its blank's primitives and the cutter's faces its cuts left (#212)
@@ -157,7 +158,7 @@ impl BodyFaces {
         } else if remembered {
             from.exact_preimage(body).map(|e| ((*e).clone(), None))
         } else {
-            crate::solid::exact::build_stratum(from, body, offer)
+            crate::solid::exact::build_stratum(from, body, true)
         }.map_err(|e| format!("`{name}`'s faces: {e}"))?;
         let primitives = crate::solid::document::operand_primitives(from, body);
         let paths = ex.named.iter().map(|(of, face)| {

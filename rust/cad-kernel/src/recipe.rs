@@ -407,6 +407,20 @@ fn lowered_node(n: &Lowered,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i6
     chained(&pieces,&n.joins,&n.gaps,first_rolled,floor)
 }
 
+/// **The whole creases `nodes`' runs are stretches of rolled along `stratum`, each once**, together,
+/// one to a core, and kept in it (`Brep::kept_of`) for the runs to find: built at once, runs of one
+/// crease would each roll it.  A crease refused is left to the run that asks it to say.
+pub fn creases_rolled(nodes: &[&Node],stratum: &Brep,floor: f64) {
+    let tol = tolerance_over(stratum.size(),floor);
+    let runs: Vec<&Rolled> = nodes.iter().filter_map(|n| if let Node::Lowered(l) = n { Some(&l.rolled) } else { None })
+        .flatten().filter(|k| k.whole.is_some() && k.flat.is_none() && !k.beside).collect();
+    let keys = crate::util::par::map(&runs,|k| super::fillet::whole_key(stratum,k.at,k.radius,tol));
+    let mut seen = std::collections::BTreeSet::new();
+    let each: Vec<&Rolled> = runs.into_iter().zip(keys).filter(|(_,k)| k.as_ref().is_some_and(|k| seen.insert(k.clone())))
+        .map(|(r,_)| r).collect();
+    crate::util::par::map(&each,|k| drop(super::fillet::roll_whole(stratum,k.at,k.radius,tol)));
+}
+
 /// One rolled run of a `lowered` node: the ball rolled along it against the `stratum`, or a
 /// chamfer's flat cut along it instead (#218's 6), cut at the section of each corner standing at
 /// an end of its run, which takes the rest (#218's 7). Made once of a stratum (`Brep::kept_of`):

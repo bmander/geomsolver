@@ -409,35 +409,42 @@ impl<'a> Walk<'a> {
             }
             let alias = self.alias_table();
             let out = std::mem::take(&mut self.out);
-            let mut next = Vec::with_capacity(out.len());
+            let mut next = super::emitted::Emitted::default();
             let mut any = false;
             // some points of sets ([0.212]): each binder a point the set's is read with
             let refused = self.register_binders(&out, &alias);
-            let mut rest = out.into_iter();
-            while let Some((st, path, sc)) = rest.next() {
-                let Some((st, sc)) = self.binding(st, sc, &alias, &refused) else {
+            let mut rest = out.into_held();
+            while let Some(mut one) = rest.next() {
+                // what uses a set is a relation or a measurement: any other statement is as it was
+                if !matches!(one.0.kind, StmtKind::Relation(_) | StmtKind::Measured(_)) {
+                    next.push_held(one);
+                    continue;
+                }
+                let (st, path, sc) = &mut *one;
+                if !self.binding(st, sc, &alias, &refused) {
                     any = true;
                     continue;
-                };
+                }
                 // the notation of sets, read against what its operand is (#783)
-                let Some(st) = self.notation(st, &sc, &alias) else {
+                if !self.notation(st, sc, &alias) {
                     any = true;
                     continue;
-                };
+                }
+                let (st, path, sc) = (&*st, path.as_slice(), &*sc);
                 // a set measured from, or where one ends (#183 F2, F7): a point of its own
-                if let Some(made) = self.measured_sets(&st, &path, &sc, &alias) {
+                if let Some(made) = self.measured_sets(st, path, sc, &alias) {
                     any = true;
                     next.extend(made);
                     continue;
                 }
                 // outside a set no bound of its own turns round (#737): a point of its own
-                if let Some(made) = self.complement(&st, &path, &sc, &alias) {
+                if let Some(made) = self.complement(st, path, sc, &alias) {
                     any = true;
                     next.extend(made);
                     continue;
                 }
-                let Some((rel, found)) = self.set_use(&st, &sc, &alias) else {
-                    next.push((st, path, sc));
+                let Some((rel, found)) = self.set_use(st, sc, &alias) else {
+                    next.push_held(one);
                     continue;
                 };
                 any = true;
@@ -465,7 +472,7 @@ impl<'a> Walk<'a> {
                     continue;
                 }
                 self.aside.held = next.len() + rest.len();
-                let su = self.set_use_of(&st, rel, &path, &sc, found);
+                let su = self.set_use_of(st, rel, path, sc, found);
                 // one set touched at a point: by a plane, the one thing that can be
                 let touch = !pair && su.w.word.text == "tangent" && !su.w.args.is_empty();
                 if pair {
@@ -506,23 +513,23 @@ impl<'a> Walk<'a> {
     ///   `side:` on a distance from a set with an inside, but for a sheet's (#645), which has two
     ///   sides and no inside (`expand_reach`).
     ///
-    /// `None` where the statement is refused.
-    fn notation(&mut self, mut st: Stmt, sc: &Scope, alias: &BTreeMap<String, String>)
-        -> Option<Stmt> {
+    /// Whether it stands: not where it is refused.
+    fn notation(&mut self, st: &mut Stmt, sc: &Scope, alias: &BTreeMap<String, String>)
+        -> bool {
         use crate::syntax::OpArg;
-        let StmtKind::Relation(r) = &mut st.kind else { return Some(st) };
-        let Some(w) = r.form.written_mut() else { return Some(st) };
+        let StmtKind::Relation(r) = &mut st.kind else { return true };
+        let Some(w) = r.form.written_mut() else { return true };
         if !matches!(w.word.text.as_str(), "inside" | "outside" | "coincident" | "distance")
             || w.ops.len() != 2
         {
-            return Some(st);
+            return true;
         }
         let word = w.word.text.clone();
         let set = w.ops.iter().enumerate().find_map(|(k, o)| {
             let (abs, rest) = self.look(alias).raw(o, sc)?;
             (rest.is_empty() && self.sets.made.contains_key(&abs)).then_some((k, abs))
         });
-        let Some((k, abs)) = set else { return Some(st) };
+        let Some((k, abs)) = set else { return true };
         let region = self.sets.made[&abs].shape.region;
         let name = public_path(&abs);
         let at = w.word.span;
@@ -532,7 +539,7 @@ impl<'a> Walk<'a> {
             "inside" | "outside" if w.lowered.any() && k == 1 && !region && w.args.is_empty() => {
                 if word == "outside" {
                     self.once(Code::E040, at, no_inside);
-                    return None;
+                    return false;
                 }
                 w.word.text = "coincident".to_string();
             }
@@ -544,7 +551,7 @@ impl<'a> Walk<'a> {
                 let OpArg::Bound { cmp, .. } = &w.args[0] else { unreachable!("a bound") };
                 if *cmp != crate::syntax::Cmp::Le {
                     self.once(Code::E040, at, no_inside);
-                    return None;
+                    return false;
                 }
                 w.args.clear();
             }
@@ -552,7 +559,7 @@ impl<'a> Walk<'a> {
                 let m = format!("`coincident` against a set is retired (#783): a point in `{name}` \
                     is `p in {name}`, and on a region's surface `p in boundary({name})`");
                 self.once(Code::E040, at, m);
-                return None;
+                return false;
             }
             "distance" if w.sel("side").is_none() && w.sel("along").is_none() => {
                 if !region {
@@ -560,13 +567,13 @@ impl<'a> Walk<'a> {
                         either side: measure from the region it bounds (`p distance(d) R`) or \
                         from what is not in that (`p distance(d) {{ q | q not in R }}`)");
                     self.once(Code::E040, at, m);
-                    return None;
+                    return false;
                 }
                 outside_side(w);
             }
             _ => {}
         }
-        Some(st)
+        true
     }
 
     /// A `distance` from a region with no `side:` said, written in the notation of sets (#783):
@@ -593,10 +600,10 @@ impl<'a> Walk<'a> {
     /// before the relation binding it.  The set's own point must be one a solid reads: a drawn
     /// point's `some` is refused, since no row says which point of the set it would be; the
     /// relation refused is returned, to be dropped where it stands.
-    fn register_binders(&mut self, out: &[(Stmt, Vec<PathStep>, Scope)],
+    fn register_binders(&mut self, out: &super::emitted::Emitted,
                         alias: &BTreeMap<String, String>) -> BTreeSet<(u32, String)> {
         let mut refused = BTreeSet::new();
-        for (st, _, sc) in out {
+        for (st, _, sc) in out.iter() {
             let StmtKind::Relation(r) = &st.kind else { continue };
             let Some(w) = r.form.written().filter(|w| w.binds()) else { continue };
             let owner = w.ops.first().and_then(|p| self.look(alias).raw(p, sc))
@@ -635,29 +642,30 @@ impl<'a> Walk<'a> {
     /// A statement read as some points of sets bind it ([0.212]): a relation that binds them, its
     /// binders put aside (`register_binders` read them), and a binder's membership of its set, each
     /// applied held — its point's equalities stated as bounds at their numbers, as a set measured
-    /// from is (#192), since each is read at a point no row places.  `None` for one refused.
-    fn binding(&self, mut st: Stmt, mut sc: Scope, alias: &BTreeMap<String, String>,
-               refused: &BTreeSet<(u32, String)>) -> Option<(Stmt, Scope)> {
+    /// from is (#192), since each is read at a point no row places.  Whether it stands: not one
+    /// refused.
+    fn binding(&self, st: &mut Stmt, sc: &mut Scope, alias: &BTreeMap<String, String>,
+               refused: &BTreeSet<(u32, String)>) -> bool {
         // a document binding no point pays nothing here
         if self.sets.binders.is_empty() && refused.is_empty() {
-            return Some((st, sc));
+            return true;
         }
-        let StmtKind::Relation(r) = &mut st.kind else { return Some((st, sc)) };
-        let Some(w) = r.form.written_mut() else { return Some((st, sc)) };
+        let StmtKind::Relation(r) = &mut st.kind else { return true };
+        let Some(w) = r.form.written_mut() else { return true };
         if w.binds() {
             if refused.contains(&(st.id.0, sc.prefix().to_string())) {
-                return None;
+                return false;
             }
             w.args.retain(|a| !matches!(a, crate::syntax::OpArg::Some { .. }));
             sc.pred.held = true;
-            return Some((st, sc));
+            return true;
         }
-        let bound = w.ops.first().and_then(|p| self.look(alias).raw(p, &sc))
+        let bound = w.ops.first().and_then(|p| self.look(alias).raw(p, sc))
             .is_some_and(|(p, rest)| rest.is_empty() && self.sets.binders.contains_key(&p));
         if bound {
             sc.pred.held = true;
         }
-        Some((st, sc))
+        true
     }
 
     /// **Outside a set** (#737 P3): `p outside S` where `S`'s body is several statements, an

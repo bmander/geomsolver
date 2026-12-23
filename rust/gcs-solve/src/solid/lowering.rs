@@ -552,22 +552,33 @@ pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, Strin
     let build = || {
         crate::progress::made(crate::progress::Made::Lowered, || sk.solids[solid].name.clone());
         let spill = seams_beside(&body, &faces, section);
-        let gated = |pieces: Vec<Piece>| {
+        let gated = |pieces: Rc<Vec<Piece>>| {
             gate(sk, solid, &pieces, &body, || beside_edges(&body, &faces, section))?;
-            Ok(Rc::new(pieces))
+            Ok(pieces)
         };
-        let own = piece::build(&body, &faces, section, &spill, sk.units, false);
+        let pieces = |whole| pieces_of(sk, solid, &key, whole)
+            .unwrap_or_else(|| piece::build(&body, &faces, section, &spill, sk.units, whole).map(Rc::new));
+        let own = pieces(false);
         let first = own.clone().and_then(gated);
         let Err(why) = first else { return first };
-        match piece::build(&body, &faces, section, &spill, sk.units, true) {
+        match pieces(true) {
             Ok(whole) if own.as_ref().is_ok_and(|own| *own != whole) || own.is_err() => gated(whole).map_err(|_| why),
             _ => Err(why),
         }
     };
     Some(sk.caches.lowering.get_or(solid, key.clone(), || match &sk.caches.incremental {
-        Some(cache) => cache.round(sk, solid, key, build),
+        Some(cache) => cache.round(sk, solid, key.clone(), build),
         None => build(),
     }))
+}
+
+/// A region's pieces as they were last read off its body (`Caches::pieces`): the region, its own terms
+/// and that body, whether its runs are stretches of whole creases, and the pieces or why not.
+pub(crate) type ReadOff = (usize, super::MemoKey, bool, Result<Rc<Vec<Piece>>, String>);
+
+/// The pieces of region `solid` where `ahead` read them (`Caches::pieces`).
+fn pieces_of(sk: &Sketch, solid: usize, key: &super::MemoKey, whole: bool) -> Option<Result<Rc<Vec<Piece>>, String>> {
+    sk.caches.pieces.borrow().iter().find(|(o, k, w, _)| *o == solid && *w == whole && k == key).map(|k| k.3.clone())
 }
 
 /// The faces region `solid` is recognised by, the section it is built of, and the body those faces
@@ -1058,13 +1069,19 @@ impl Making {
         Some(found)
     }
 
+    /// What it is built to: the body's own floor, where it is rolled against one.
+    fn floor(&self) -> f64 {
+        self.stratum.as_ref().map_or(0.0, |b| { let (_, mm, origin) = b.brep(); super::exact::floor(origin, mm) })
+    }
+
     /// It built and meshed: of the drawing it reads nothing but what it holds.
     fn make(&self) -> Gated {
         // (a copy of the body, which keeps with it what every region of it gates against reads once:
         // the body on its nets, the balls rolled along its creases, `Brep::kept_of`)
         let built: std::collections::BTreeMap<_, _> =
             self.stratum.iter().map(|b| (0, b.brep().0.clone())).collect();
-        let made = crate::brep::recipe::node(&self.node, &built).map_err(String::from)
+        let made = crate::brep::recipe::node_named(&self.node, &built, &Default::default(), self.floor())
+            .map_err(String::from)
             .and_then(|brep| super::agreement::gate_mesh(&brep).map(|mesh| (brep, mesh)));
         Gated { key: self.key.clone(), stratum: self.stratum.clone(), made, mm: self.mm }
     }
@@ -1083,7 +1100,8 @@ fn remember(sk: &Sketch, built: Gated) -> Rc<Gated> {
 
 /// **The constructions regions `of` are gated by, built together, one to a core**: each made from
 /// its own node and the body it is on, so none waits for another; then, where a region's own pieces
-/// are refused, its runs' whole creases, as `lowered` tries them.  What is asked of each finds it
+/// are refused, its runs' whole creases, as `lowered` tries them.  The pieces themselves are read off
+/// the body so too, and kept for `lowered` to find (`pieces_of`).  What is asked of each finds it
 /// remembered, so no more than `TOGETHER` at a time; one already lowered, or that this makes
 /// nothing of, is left to be asked.
 pub(crate) fn ahead(sk: &Sketch, of: &[u32]) {
@@ -1103,14 +1121,26 @@ pub(crate) fn ahead(sk: &Sketch, of: &[u32]) {
             Some(kept) => sk.caches.lowering.put(o, key, Ok(kept)),
             None => {
                 let spill = seams_beside(&body, &faces, section);
-                open.push((o, faces, section, body, spill));
+                open.push((o, key, faces, section, body, spill));
             }
         }
     }
     for whole in [false, true] {
         let mut makings: Vec<Making> = Vec::new();
-        open.retain(|(o, faces, section, body, spill)| {
-            let Ok(pieces) = piece::build(body, faces, *section, spill, sk.units, whole) else { return true };
+        let units = sk.units;
+        let read = crate::par::map(&open, |(_, _, faces, section, body, spill)|
+            piece::build(body, faces, *section, spill, units, whole));
+        let mut read = read.into_iter();
+        open.retain(|(o, key, _, _, body, _)| {
+            let pieces = read.next().expect("as many as are open").map(Rc::new);
+            {
+                let mut kept = sk.caches.pieces.borrow_mut();
+                if kept.len() >= GATED {
+                    drop(kept.remove(0));
+                }
+                kept.push((*o, key.clone(), whole, pieces.clone()));
+            }
+            let Ok(pieces) = pieces else { return true };
             if pieces.is_empty() {
                 return false;
             }
@@ -1122,6 +1152,16 @@ pub(crate) fn ahead(sk: &Sketch, of: &[u32]) {
             }
             true
         });
+        // (the creases first, each once: runs of one, built together, would each roll it)
+        for (k, m) in makings.iter().enumerate() {
+            let Some(b) = &m.stratum else { continue };
+            let on = |n: &Making| n.stratum.as_ref().is_some_and(|x| std::sync::Arc::ptr_eq(x, b));
+            if makings[..k].iter().any(on) {
+                continue;
+            }
+            let nodes: Vec<_> = makings[k..].iter().filter(|n| on(n)).map(|n| &n.node).collect();
+            crate::brep::recipe::creases_rolled(&nodes, b.brep().0, m.floor());
+        }
         for built in crate::par::map(&makings, Making::make) {
             remember(sk, built);
         }

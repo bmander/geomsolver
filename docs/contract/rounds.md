@@ -141,8 +141,9 @@ the faces again while a pass's solids give them otherwise (`elaborate`, at most 
 times): a round over another's faces runs once that one is made, a round over an operand's
 rounds' faces included. `rounds/composed.sv`, `tests/composed_rounds.rs` are the gate (the
 chamfer's two edges rounded, the closed form's volume and the hand's intermediate's to 1e-9).
-**From the bottom up**: of the bodies a pass has yet to name, one standing on another of them
-(`stands_on`) waits for a later pass, which makes that one with its rounds; so each body's pairs are
+**From the bottom up**: a body standing on one a pass names for the first time (`stands_on`) waits
+for the next, which makes that one with its rounds and names both, the one again and the other over
+it; so each body's pairs are
 read off the body it is of as that body ends, and no body is built without its rounds to be asked
 (`held_still::a_body_is_built_sharp_and_round_once_each_whatever_it_stands_on`).
 
@@ -667,7 +668,11 @@ found nearer than its radius (`SetDistance::distance_under`), which one is neare
 A body's constructions are built together, one to a core, as many as are remembered
 (`lowering::ahead`): each reads nothing but its own node and the body it is on; those refused are then
 built along their whole creases together, as each asked alone would be, and a refusal is remembered
-as a construction is (`Gated::made`).  Memoised against the region's own terms (`solid::reads::reads_own`)
+as a construction is (`Gated::made`).  Their pieces are read off the body so too, each kept for the
+region's own lowering to find (`Caches::pieces`), and the whole creases their runs are stretches of
+are rolled first, each once (`recipe::creases_rolled`: built at once, runs of one would each roll it).
+**It is built to the floor the body is** (`exact::floor`, the rounding of coordinates where the body
+stands), so the piece a region is held to is the piece its body takes, found and not rolled again.  Memoised against the region's own terms (`solid::reads::reads_own`)
 and the stratum's `Arc` (`Caches::lowering`; a key over `solid::reads` walks every round of
 the body), asked once a recipe. The gate's construction — the pieces' B-rep and its mesh — is
 remembered against the recipe node up to the order it lists things in (`lowering::gated`,
@@ -1728,7 +1733,8 @@ each round's `"lowered"` node, whose rolled runs roll against them.  Within one 
 keeps them by what they are made of (`recipe::Strata`, `StratumKey`: the identities of the terms'
 nodes, each set apart, and the floor; `Node::built_among`) — only a body with late terms, a lowered
 node's stratum or one a build is asked to offer; any other body is built straight into its own
-B-rep; across builds, the stratum the reading of a body with rounds made is offered
+B-rep; across builds, the stratum the reading of a body's faces made is offered, whether or not a round
+reads it yet (the reading that names them comes before the rounds over them)
 (`exact::build_stratum(…, offer)`, `recipe::Offered`, kept on its `faces::cached` reading) and taken
 by a build only where it is made of the same nodes (`recipe::known_stratum`: the two keys equal).
 **A node's identity is what it is made of** (#1068 G5, `recipe::identities`): a digest of its name

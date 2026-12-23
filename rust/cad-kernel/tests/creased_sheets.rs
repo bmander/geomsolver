@@ -152,3 +152,22 @@ fn a_foot_held_on_a_crease_is_weighed_against_the_sheet_beyond() {
         assert!(norm(sub(s.point(uv), p)) < 1e-12, "from {before:?}: {uv:?}, {:e} off", norm(sub(s.point(uv), p)));
     }
 }
+
+/// **A sheet's foot is its own, though it stands where another sheet stood**: a thread keeps its
+/// last feet by the sheet they are on, and a sheet made after one is dropped is commonly given the
+/// same place in memory. Each of these is a bent sheet set along `x` from the last, asked the foot
+/// of one point and dropped; kept by its address, the second answered with the first's parameters.
+#[test]
+fn a_sheet_made_where_one_was_dropped_answers_with_its_own_foot() {
+    let p = [0.4, 0.5, 0.3];
+    for k in 0..32 {
+        let along = 0.01 * k as f64;
+        let pole = |i: usize, j: usize| [along + 0.5 * i as f64, j as f64, 0.1 * (i % 2) as f64];
+        let net = Net::of(2, 1, vec![0., 0., 0., 1., 1., 1.], vec![0., 0., 1., 1.],
+            (0..3).map(|i| (0..2).map(|j| pole(i, j)).collect()).collect(), None);
+        let s = Surface::BSpline(Frame::WORLD, Arc::new(net));
+        let (x, along_u, _) = s.d1(s.inverse(p));
+        let off = cad_kernel::util::space::dot(sub(p, x), along_u);
+        assert!(off.abs() < 1e-6, "sheet {k}: the point it answers with stands {off:e} along it from the foot");
+    }
+}

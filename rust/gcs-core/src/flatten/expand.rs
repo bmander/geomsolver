@@ -331,7 +331,7 @@ impl<'a> Walk<'a> {
             Some((k, way)) => read[k] == Some(way),
             None => true,
         });
-        for (_, _, sc) in &mut self.out {
+        for (_, _, sc) in self.out.iter_mut() {
             sc.reading = None;
         }
         // each reading of a sheet, its curve there (`sheets`)
@@ -360,7 +360,7 @@ impl<'a> Walk<'a> {
         if self.sheets.contains_key(abs) {
             return Some(super::carried::Read::Sheet);
         }
-        for (st, _, sc) in &self.out {
+        for (st, _, sc) in self.out.iter() {
             let StmtKind::Decl(d) = &st.kind else { continue };
             if d.name.key().text != abs {
                 continue;
@@ -1458,7 +1458,7 @@ impl<'a> Walk<'a> {
             // a word's relations are claimed as the statement is
             let from = self.out.len();
             if self.apply_word(inner, rel, path, scope, depth) {
-                for (made, _, _) in self.out.drain(from..).collect::<Vec<_>>() {
+                for (made, _, _) in self.out.take_from(from).into_held().map(|b| *b) {
                     match made.kind {
                         StmtKind::Relation(_) => body.push(made),
                         _ => self.once(Code::E103, inner.span, "a word in a swept claim \

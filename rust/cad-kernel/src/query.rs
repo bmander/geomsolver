@@ -2899,18 +2899,19 @@ pub struct Located<'a> {
     /// drawn the first time the face is asked about, so a Boolean of a large solid with a small one
     /// draws the faces near the small one, not every face (#589).
     drawn: Vec<std::sync::OnceLock<(Outline,[Uv;2])>>,
-    /// Each face's box in space (`face_box`).
-    space: Vec<([f64;3],[f64;3])>,
+    /// Each face's box in space (`face_box`), read the first time it is asked for: what reads one
+    /// face or two of a large solid (a meeting to be rounded) boxes no other.
+    space: Vec<std::sync::OnceLock<([f64;3],[f64;3])>>,
     /// Each face's boxes tile by tile (`patch_gap`), read the first time it is asked for.
     tiles: Vec<std::sync::OnceLock<Vec<([f64;3],[f64;3])>>>,
     /// Each face's seams (`Face::seams`), which bound nothing.
     seams: Vec<std::collections::BTreeSet<EdgeId>>,
-    /// Each edge's box in space (`edge_box`).
-    edge_space: Vec<([f64;3],[f64;3])>,
+    /// Each edge's box in space (`edge_box`), read as a face's is.
+    edge_space: Vec<std::sync::OnceLock<([f64;3],[f64;3])>>,
     /// The solid's size (`Brep::size`), read once.
     size: f64,
-    /// The box its faces' boxes fill: past it no face stands.
-    whole: ([f64;3],[f64;3]),
+    /// The box its faces' boxes fill: past it no face stands. Read the first time it is asked for.
+    whole: std::sync::OnceLock<([f64;3],[f64;3])>,
     /// Each face's parameter box, grown (`grown_parameters`), and each sheet's face's surface cut
     /// down to it (`read_surface`), each read the first time it is asked for; no cut where the face
     /// is no sheet's or the box is the whole net.
@@ -2989,14 +2990,13 @@ impl<'a> Located<'a> {
         let size = b.size();
         let coarse = (COARSE*size).max(tol.on_curve());
         let drawn = (0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect();
-        let space: Vec<([f64;3],[f64;3])> = (0..b.faces().len()).map(|fi| known(fi).unwrap_or_else(|| face_box(b,fi))).collect();
-        let mut whole = super::geom::EMPTY;
-        for &bx in &space { super::geom::widen(&mut whole,bx) }
+        let space = (0..b.faces().len()).map(|fi| known(fi).map_or_else(std::sync::OnceLock::new,std::sync::OnceLock::from)).collect();
         let tiles = b.faces().iter().map(|_| std::sync::OnceLock::new()).collect();
         let seams = b.faces().iter().map(Face::seams).collect();
-        let edge_space = (0..b.edges().len()).map(|e| edge_box(b,e,size)).collect();
+        let edge_space = (0..b.edges().len()).map(|_| std::sync::OnceLock::new()).collect();
         let (grown,cut) = ((0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect());
-        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed:std::sync::OnceLock::new()}
+        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole:std::sync::OnceLock::new(),grown,cut,
+            indexed:std::sync::OnceLock::new()}
     }
 
     fn outline(&self,fi: usize,bar: f64) -> Outline {
@@ -3137,7 +3137,19 @@ impl<'a> Located<'a> {
     }
 
     /// Face `fi`'s box in space (`face_box`).
-    pub fn face_box(&self,fi: usize) -> ([f64;3],[f64;3]) { self.space[fi] }
+    pub fn face_box(&self,fi: usize) -> ([f64;3],[f64;3]) { *self.space[fi].get_or_init(|| face_box(&self.b,fi)) }
+
+    /// Edge `e`'s box in space (`edge_box`).
+    fn edge_box(&self,e: usize) -> ([f64;3],[f64;3]) { *self.edge_space[e].get_or_init(|| edge_box(&self.b,e,self.size)) }
+
+    /// The box the faces' boxes fill.
+    fn whole(&self) -> ([f64;3],[f64;3]) {
+        *self.whole.get_or_init(|| {
+            let mut whole = super::geom::EMPTY;
+            for fi in 0..self.space.len() { super::geom::widen(&mut whole,self.face_box(fi)) }
+            whole
+        })
+    }
 
     /// **Face `fi`'s box in its surface's parameters**: its loops' outline's, on the branch of its
     /// periods they are drawn on (`uv`).
@@ -3152,7 +3164,7 @@ impl<'a> Located<'a> {
 
     /// How far edge `e`'s box is from `p`: no point of the edge is nearer.
     pub fn edge_gap(&self,e: u32,p: V) -> f64 {
-        let g = gap(self.edge_space[e as usize],p);
+        let g = gap(self.edge_box(e as usize),p);
         // a long spline's spans boxed each (its stretch lies within its whole curve's), less the
         // edge's tolerance and the hair its box is grown by
         let edge = &self.b.edges()[e as usize];
@@ -3164,7 +3176,7 @@ impl<'a> Located<'a> {
     }
 
     /// How far face `fi`'s box is from `p`: no point of the face or its edges is nearer.
-    pub fn face_gap(&self,fi: usize,p: V) -> f64 { gap(self.space[fi],p) }
+    pub fn face_gap(&self,fi: usize,p: V) -> f64 { gap(self.face_box(fi),p) }
 
     /// **How far face `fi` is from `p` at least, read tile by tile**: `face_gap`, or where `p` is
     /// nearer another tile of the face's surface than that (`TILES` a side over the parameters its
@@ -3204,7 +3216,7 @@ impl<'a> Located<'a> {
     /// keep): none where the solid has too few faces to index.
     fn index(&self) -> Option<&crate::util::bvh::Bvh<3>> {
         self.indexed.get_or_init(|| (self.space.len() > INDEXED).then(|| { let grow = 2.*self.tol.both();
-            crate::util::bvh::Bvh::new(self.space.iter().map(|&(lo,hi)| crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)})) }))
+            crate::util::bvh::Bvh::new((0..self.space.len()).map(|fi| self.face_box(fi)).map(|(lo,hi)| crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)})) }))
             .as_ref()
     }
 
@@ -3408,7 +3420,7 @@ impl<'a> Located<'a> {
         let mut seen: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
         for fi in only.map_or(0..self.b.faces().len(),|i| i..i+1) {
             let f = &self.b.faces()[fi];
-            if gap(self.space[fi],p) > reach { continue }
+            if gap(self.face_box(fi),p) > reach { continue }
             let warm = feet.as_deref().and_then(|w| w.faces[fi]).and_then(|h| f.surface.foot_from(p,h)).filter(|&uv| {
                 // (a foot stands square to the surface, `p` off it along its normal alone, or on
                 // the rim of a patch's domain with `p` beyond it: the patch's nearest point there)
@@ -3447,7 +3459,7 @@ impl<'a> Located<'a> {
                 if !seen.insert(ei) { continue }
                 // (an edge whose box stands beyond the reach, or beyond the nearest found, is
                 // not read)
-                let g = gap(self.edge_space[ei],p);
+                let g = gap(self.edge_box(ei),p);
                 if g > reach || best.as_ref().is_some_and(|b| g >= b.0) { continue }
                 let e = &self.b.edges()[ei];
                 let warm = match (&e.curve,feet.as_deref().and_then(|w| w.edges[ei])) {
@@ -3499,7 +3511,7 @@ impl<'a> Located<'a> {
             let f = &self.b.faces()[fi];
             // (a face whose box stands farther than the tolerance holds no point on it: its
             // surface's distance not asked, which a fitted sheet reads by searching its poles)
-            let (lo,hi) = self.space[fi];
+            let (lo,hi) = self.face_box(fi);
             if (0..3).any(|k| p[k] < lo[k]-self.tol.length() || p[k] > hi[k]+self.tol.length()) { continue }
             // a net's: where no span's box (its Bézier points', `net_index`) stands within it
             if !near_net(&f.surface,p,self.tol) { continue }
@@ -3509,8 +3521,8 @@ impl<'a> Located<'a> {
         // point within it need reach only out of it. The ways out tried shortest first: from a hub
         // inside a gear's ring, a ray along the axis leaves by its own faces, where one across it
         // read every tooth's sheet
-        if gap(self.whole,p) > self.tol.length() { return Place::Out }
-        let (lo,hi) = (self.whole.0.map(|x| x-self.tol.length()),self.whole.1.map(|x| x+self.tol.length()));
+        if gap(self.whole(),p) > self.tol.length() { return Place::Out }
+        let (lo,hi) = { let (lo,hi) = self.whole(); (lo.map(|x| x-self.tol.length()),hi.map(|x| x+self.tol.length())) };
         const DIRECTIONS: [V;5] = [[0.5773,0.6124,0.5402],[-0.3172,0.8123,-0.4893],[0.7071,-0.3162,0.6325],
             [-0.6412,-0.5123,0.5712],[0.1234,-0.4321,-0.8934]];
         let mut ways = DIRECTIONS.map(|d| { let d = scale(d,1./norm(d)); (line_in_box(p,d,[0.,f64::INFINITY],(lo,hi)).map_or(0.,|s| s[1]),d) });
@@ -3546,9 +3558,9 @@ impl<'a> Located<'a> {
         };
         for fi in crossed {
             // (a face whose box the ray misses is crossed nowhere: its surface is not cut for it)
-            let (lo,hi) = self.space[fi];
+            let (lo,hi) = self.face_box(fi);
             if line_in_box(p,d,[0.,reach],(lo.map(|x| x-self.tol.both()),hi.map(|x| x+self.tol.both()))).is_none() { continue }
-            match within(&ray,[0.,reach],self.read_surface(fi),Tol::new(self.tol.root()),self.space[fi],self.tol.length(),None) {
+            match within(&ray,[0.,reach],self.read_surface(fi),Tol::new(self.tol.root()),self.face_box(fi),self.tol.length(),None) {
                 // lying along a face, or a reading not proved (#814 P3): another direction
                 Meets::Along | Meets::Refused(_) => return None,
                 Meets::At(roots) => for (t,touch) in roots {
