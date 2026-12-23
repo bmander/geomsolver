@@ -561,7 +561,9 @@ classed *locally determined, branch not chosen* — its scattered starts came to
 stated `ccw`/`cw` and its bounds admit (a bound sited under the instance is among the rows `split`
 keeps, read by `bounds_hold` on each probe's root, as the orientations are by `orientation`).  A
 `sense:` needs no reading: its row's only root is the one it states (#535), so a probe turned the
-other way finds none, and an axis a plane holds along a drawn line is sensed so by its row.  Not in `DRIFT`, which reads text alone;
+other way finds none, and an axis a plane holds along a drawn line is sensed so by its row.
+`std.shapes.CenteredRectangle` states its corners' order by two bounds (#630), since no author
+drawing one could state it from outside.  Not in `DRIFT`, which reads text alone;
 `parts::roots` is its gate's.  The classifier ranks an instance as the diagnosis ranks a drawing
 (#1056, `boundary::rank_of`): whole up to `NUMERIC_MAX` free columns and part by part past it
 (`diagnose::rank_and_null`), so the instance that seats two hundred others is two hundred small
