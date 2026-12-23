@@ -73,6 +73,8 @@ pub fn highlight(src: &str) -> Vec<(Tint, Span)> {
                         Some(n) if NAMING.contains(&n) => Some(Tint::Def),
                         Some("measure") if w == "distance" => Some(Tint::Relation),
                         Some("size") if matches!(w, "A4" | "A3" | "Letter") => Some(Tint::Type),
+                        // `dimensions in section`: a view, by whatever word it is named (#316)
+                        Some("in") => None,
                         // `from isometric`, and not `from m.std.top`, a reference
                         Some("from") if !w.contains('.') => Some(Tint::Type),
                         _ if WORDS.contains(&w) => Some(Tint::Word),
