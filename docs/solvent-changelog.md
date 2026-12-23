@@ -4,6 +4,16 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.246] A prism's extent along an axis** (#310). `std.solids.Between(sec, along: std.y, from:
+10mm, to: 30mm)` is the prism whose material stands at y from 10 to 30 mm, whichever way the
+normal of `sec`'s plane runs: `std.front`'s runs against y, and through 0.238 the same prism was
+written with both numbers negated and swapped, `Prism(sec, from: -30mm, to: -10mm)`. It is a set of
+the language's own words, and the same set written by hand, from any held point, is recognised as
+the prism too: through 0.238 it was read by the field, with no exact export. And an ordinate from a
+set's own point along an axis, `p distance(<= 30mm, along: std.y) std.origin`, is measured from the
+other point it names: through 0.238 it was measured from the place `p` was seeded at, and the
+solid stood wrong by that much with nothing said.
+
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
 lettering; 824 and 1,126 now, the same boat):
