@@ -1664,6 +1664,7 @@ impl<'a> Walk<'a> {
         self.settle_readings();
         let alias = self.alias_table();
         self.faces_of_copies(&alias);
+        self.threads(&alias);
         self.drawn_incidences(&alias);
         let failed = self.check_aliases(&alias);
         self.check_bindings(&alias, &failed);

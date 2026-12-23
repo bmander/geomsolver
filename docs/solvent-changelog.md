@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.253] A corner between elements declared apart.** `l1 -> l2`, both named, threads the two as a
+chain declaring them would: `l1 := line`, `l2 := line`, `l1 -> l2` is `(l1 := line) -> (l2 :=
+line)`, three points and one of them shared, wherever in the body the declarations stand.  Chains of
+names follow (`a -> b -> c -> close`), and a word at the corner is stated there (`l1 -> tangent k`).
+Through 0.252 it was refused, "neither names the point where they meet" (#35).
+
 **[0.251] A chain enters an arc at its end like any other** (#528). Where a chain comes in by an
 arc's written end, `(l1 := line(a, b)) -> tangent (k := arc(center: c, start: d, end: b)) ->`, each
 word of its joints holds at the end the chain meets there, a line beside it that names no point is
