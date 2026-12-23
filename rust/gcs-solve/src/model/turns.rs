@@ -51,6 +51,10 @@ pub struct Mirror {
     /// only in what the body draws.  Both are held, so nothing is derived, and one image (an image
     /// datum's origin) may stand for several.
     pub datum: bool,
+    /// Whether the representative is drawn too: a frame's datum, whose image is only what the
+    /// images are drawn in, and what `starboard := port mirrored(front)` is the image of
+    /// ([0.238]).  A mirrored instance's preimage is not.
+    pub beside: bool,
 }
 
 impl Turn {
@@ -65,8 +69,8 @@ impl Turn {
 impl Mirror {
     /// A mirrored instance's image, where the image and its representative both came (#578).
     pub fn remapped(&self, map: &Remap) -> Option<Mirror> {
-        let Mirror { copy, rep, negated, datum } = *self;
-        Some(Mirror { copy: map(copy)?, rep: map(rep)?, negated, datum })
+        let Mirror { copy, rep, negated, datum, beside } = *self;
+        Some(Mirror { copy: map(copy)?, rep: map(rep)?, negated, datum, beside })
     }
 }
 
@@ -143,7 +147,7 @@ impl Sketch {
         let d = self.axes[of].d.map(|p| -self.params[p as usize].value);
         let a = self.axis(d, name);
         let (copy, rep) = (EntRef::new(EntKind::Axis, a), EntRef::new(EntKind::Axis, of));
-        self.mirror(Mirror { copy, rep, negated: 0b111, datum: false });
+        self.mirror(Mirror { copy, rep, negated: 0b111, datum: false, beside: true });
         a
     }
 
@@ -152,14 +156,39 @@ impl Sketch {
     /// derived, its origin drawn in it at `(0, 0)`, and no row: what a point of a mirrored body's
     /// drawn in one of its frame's datums is drawn in, imaged.
     pub fn image_plane(&mut self, u: usize, v: usize, at: usize, name: &str) -> usize {
+        self.reflected_plane([u, v], at, 0, true, name)
+    }
+
+    /// The image of plane `at` whose axes' images are `[u, v]`: its place `at`'s, `negated` where
+    /// it is reflected — `at` drawn too where `beside` says, else only its image.
+    pub fn reflected_plane(&mut self, [u, v]: [usize; 2], at: usize, negated: u8, beside: bool,
+                           name: &str) -> usize {
         let o = self.frames[at].chart.as_ref()
             .map_or([0.0; 3], |c| c.o.map(|q| self.params[q as usize].value));
         let op = self.plane_place(o, name);
         let origin = self.point(0.0, 0.0, true, &format!("{name}.origin"));
         let pi = self.chart_plane(u, v, op, origin);
-        self.mirror(Mirror { copy: EntRef::frame(pi), rep: EntRef::frame(at), negated: 0,
-                             datum: false });
+        self.mirror(Mirror { copy: EntRef::frame(pi), rep: EntRef::frame(at), negated,
+                             datum: false, beside });
         pi
+    }
+
+    /// **Axis `of` reflected in the world** ([0.238]): its direction and its place with the
+    /// mirrored number of each negated, `m` the world's axis square to the mirror.
+    pub fn reflected_axis(&mut self, of: usize, m: usize, beside: bool, name: &str) -> usize {
+        let AxisE { d, a, placed, ref class } = self.axes[of];
+        let class = class.clone();
+        let mut dir = d.map(|p| self.params[p as usize].value);
+        dir[m] = -dir[m];
+        let k = self.axis(dir, name);
+        self.axes[k].placed = placed;
+        self.axes[k].class = class;
+        for (p, q) in self.axes[k].a.into_iter().zip(a) {
+            self.params[p as usize].fixed = self.params[q as usize].fixed;
+        }
+        let (copy, rep) = (EntRef::new(EntKind::Axis, k), EntRef::new(EntKind::Axis, of));
+        self.mirror(Mirror { copy, rep, negated: 1 << m | 1 << (m + 3), datum: false, beside });
+        k
     }
 
     /// The image `e` is, if it is one.
@@ -173,7 +202,10 @@ impl Sketch {
     pub fn images(&self) -> Images {
         let mut out = Images::default();
         for m in &self.mirrors {
-            match m.datum || matches!(m.copy.kind, EntKind::Axis | EntKind::Frame) {
+            let datum = matches!(m.copy.kind, EntKind::Axis | EntKind::Frame);
+            match m.datum || m.beside {
+                // drawn itself, wherever it is read: its image is another figure
+                true if !m.datum && !datum => {}
                 true => out.datums.entry(m.rep).or_default().push(m.copy),
                 false => {
                     out.of.insert(m.rep, m.copy);
@@ -224,21 +256,18 @@ impl Sketch {
         let mut out = std::collections::BTreeSet::new();
         for m in &self.mirrors {
             // an image datum's representative is the frame's own, which is drawn, as is a datum's
-            // the body draws over
-            match m.copy.kind {
-                EntKind::Axis => {
-                    out.insert(m.copy);
-                }
-                EntKind::Frame => {
-                    out.insert(m.copy);
-                    if let Some(c) = &self.frames[m.copy.i()].chart {
-                        out.insert(EntRef::point(c.origin as usize));
-                    }
-                }
-                _ if m.datum => {}
-                _ => {
-                    out.insert(m.rep);
-                }
+            // the body draws over; what a body made is drawn as its image, and what an image is
+            // named beside is drawn with it
+            let hidden = match m.beside {
+                true if matches!(m.copy.kind, EntKind::Axis | EntKind::Frame) => m.copy,
+                true => continue,
+                false if m.datum => continue,
+                false => m.rep,
+            };
+            out.insert(hidden);
+            if let Some(c) = (hidden.kind == EntKind::Frame)
+                .then(|| self.frames[hidden.i()].chart.as_ref()).flatten() {
+                out.insert(EntRef::point(c.origin as usize));
             }
         }
         out
@@ -424,5 +453,5 @@ impl Sketch {
 
 // Object file schema.
 crate::record!(Derivation { param, terms });
-crate::record!(Mirror { copy, rep, negated, datum });
+crate::record!(Mirror { copy, rep, negated, datum, beside });
 crate::record!(Turn { copy, rep, about, k, n });

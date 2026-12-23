@@ -1600,12 +1600,36 @@ impl<'a> Walk<'a> {
         self.out.splice(at, made);
     }
 
+    /// **What a name stands for where a block made it**: `e`, declared in a `cycle` or a `repeat`
+    /// beside where it is read, is `e[0]`, `e[1]`, … in order, as many as the block made — and
+    /// `a.s`, a member of the instances `a` it made, is `a[0].s`, `a[1].s`, … ([0.238]).  `None`
+    /// for a name that is found as it stands, or that no block made.
+    pub(super) fn copies_of(&self, alias: &BTreeMap<String, String>, r: &Ref, sc: &Scope)
+        -> Option<Vec<Ref>> {
+        let look = self.look(alias);
+        // what is left past an instance is none of what it makes, and none of its copies' either
+        let made = |c: &Ref| look.raw(c, sc)
+            .is_some_and(|(abs, rest)| rest.is_empty() || !self.group_names.contains(&abs));
+        if r.path.iter().any(|g| !matches!(g, Seg::Field(_))) || made(r) {
+            return None;
+        }
+        // the index past the whole name first, then past each name it is a member of
+        (0..=r.path.len()).rev().find_map(|at| {
+            let copy = |k: usize| {
+                let mut c = r.clone();
+                c.path.insert(at, Seg::Index(k.to_string()));
+                c
+            };
+            let copies: Vec<Ref> = (0..MAX_FLAT).map(copy).take_while(made).collect();
+            (!copies.is_empty()).then_some(copies)
+        })
+    }
+
     /// **A face of a block's copies** (#243 L8): `face(e)`, `e` declared in a `cycle` or a
     /// `repeat` beside the face, is the face of `e[0]`, `e[1]`, … in order, as many as the block
     /// made — the count is the block's, never written, so a face over a walk of any length is one
-    /// statement.  A name the face's scope finds as it stands is itself.
+    /// statement (`copies_of`).  A name the face's scope finds as it stands is itself.
     fn faces_of_copies(&mut self, alias: &BTreeMap<String, String>) {
-        let look = self.look(alias);
         let mut made: Vec<(usize, usize, Vec<Kid>)> = Vec::new();
         for (i, (st, _, sc)) in self.out.iter().enumerate() {
             let StmtKind::Decl(d) = &st.kind else { continue };
@@ -1614,21 +1638,8 @@ impl<'a> Walk<'a> {
             }
             for (j, kid) in d.children.first().into_iter().flatten().enumerate() {
                 let Kid::Ref(r) = kid else { continue };
-                if r.path.iter().any(|g| !matches!(g, Seg::Field(_))) || look.raw(r, sc).is_some() {
-                    continue;
-                }
-                let copy = |k: usize| {
-                    let mut c = r.clone();
-                    c.path.push(Seg::Index(k.to_string()));
-                    c
-                };
-                let copies: Vec<Kid> = (0..MAX_FLAT)
-                    .map(copy)
-                    .take_while(|c| look.raw(c, sc).is_some())
-                    .map(Kid::Ref)
-                    .collect();
-                if !copies.is_empty() {
-                    made.push((i, j, copies));
+                if let Some(copies) = self.copies_of(alias, r, sc) {
+                    made.push((i, j, copies.into_iter().map(Kid::Ref).collect()));
                 }
             }
         }

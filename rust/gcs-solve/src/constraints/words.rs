@@ -626,8 +626,8 @@ pub fn retired_prefix(word: &str, on: EntKind) -> Option<&'static str> {
 /// Every word the language writes a **constraint** with (spec §9.1) — the gauges and the
 /// orientation predicates among them, read by the one relation parser and settled by the one
 /// table (`gauge_op`), so a class, a placement and the chain's lookahead treat them as any
-/// other word.  None of the three is a prefix word a chain can open a link with: `prefix_op`
-/// declines them, so `fix(x == 0) point p -> …` is no chain.
+/// other word.  `prefix_op` declines all three, and of them only `fix` stands before a
+/// declaration (`a := fix((0, 0)) point`), which the grammar's `prefix_word` admits by name.
 pub const OPERATORS: [&str; 26] = [
     "distance", "tangent", "equal", "curvature", "horizontal", "vertical", "level", "angle",
     "radius", "length", "coincident", "midpoint", "parallel", "perpendicular", "symmetry", "project",

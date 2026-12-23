@@ -550,6 +550,48 @@ impl<'a> P<'a> {
         }))
     }
 
+    /// `mirrored(front)` (#578), the word here: one of the datum planes, by its word.
+    fn mirrored(&mut self) -> Option<crate::syntax::Mirrored> {
+        let lo = self.here().lo as usize;
+        self.i += 1;
+        if !self.want_p('(') {
+            return None;
+        }
+        let plane = self.ident()?;
+        if !crate::syntax::Mirrored::PLANES.contains(&plane.text.as_str()) {
+            self.fail("what is mirrored names a datum plane: `mirrored(front)`, `mirrored(top)` or \
+                       `mirrored(side)`");
+            return None;
+        }
+        if !self.want_p(')') {
+            return None;
+        }
+        Some(crate::syntax::Mirrored { plane, span: Span::new(lo, self.prev_hi()) })
+    }
+
+    /// `b := a mirrored(front)` ([0.238]): the image of `a`, a point, a line, a spline or a sheet
+    /// the body has, in the datum plane named — the declaration of its kind the flattener makes,
+    /// once it knows what `a` is (`flatten::reflected`).
+    fn mirrored_thing(&mut self, name: Name) -> Option<Decl> {
+        let source = self.refr()?;
+        let mut word = Name { text: crate::syntax::MIRRORED.into(), span: self.here() };
+        let m = self.mirrored()?;
+        word.span = m.span;
+        let args = vec![OpArg::Ent(Ref::dotted(&m.plane.text, m.plane.span))];
+        let at = self.prev_hi();
+        let (class, class_span) = self.class_clause(at);
+        self.end_of_stmt();
+        Some(Decl {
+            kind: EntKind::Frame,
+            seed: vec![0.0; 3],
+            seed_text: vec![None; 3],
+            class,
+            class_span,
+            carried: Some(crate::syntax::CarriedFrame { source, word, args }),
+            ..Decl::point(DeclName::Written(name), [0.0; 2], None)
+        })
+    }
+
     /// `Tooth(base, a0: 30) in top class phantom` — the call and its trailers, the name already
     /// read (or minted, for a bare call).
     fn instance(&mut self, name: Name, lo: usize) -> Option<Instance> {
@@ -564,20 +606,7 @@ impl<'a> P<'a> {
             if mirror.is_none() && self.peek_word("mirrored")
                 && self.t.get(self.i + 1).map(|(t, _)| t) == Some(&Tok::P('('))
             {
-                // `mirrored(front)` (#578): one of the body's own datum planes, by its word
-                let mlo = self.here().lo as usize;
-                self.i += 2;
-                let plane = self.ident()?;
-                if !crate::syntax::Mirrored::PLANES.contains(&plane.text.as_str()) {
-                    self.fail("a mirrored instance names one of its body's own datum planes: \
-                               `mirrored(front)`, `mirrored(top)` or `mirrored(side)`");
-                    return None;
-                }
-                if !self.want_p(')') {
-                    return None;
-                }
-                let span = Span::new(mlo, self.prev_hi());
-                mirror = Some(crate::syntax::Mirrored { plane, span });
+                mirror = Some(self.mirrored()?);
             } else if membership.plane().is_none() && self.peek_word("in") {
                 let plo = self.here().lo as usize;
                 self.i += 1;
@@ -1060,6 +1089,12 @@ impl<'a> P<'a> {
                 && self.past_ref(self.i).is_some_and(|j| self.word_at(j) == Some("in")) =>
             {
                 StmtKind::Decl(self.drawn_in(name)?)
+            }
+            // `b := a mirrored(front)` — a named thing's image ([0.238])
+            Some(_) if self.past_ref(self.i)
+                .is_some_and(|j| self.word_at(j) == Some(crate::syntax::MIRRORED)) =>
+            {
+                StmtKind::Decl(self.mirrored_thing(name)?)
             }
             // `carried(at: τ)` is retired (#391 S2) for the reading at an instant
             Some(_)

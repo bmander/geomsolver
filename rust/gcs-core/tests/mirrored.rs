@@ -436,9 +436,13 @@ fn what_a_reflection_cannot_be_made_of_is_refused() {
     refused(&doc(PLATE, "in std.front {\n  o := point\n  fix((50, 0)) o\n  ring 3 about o {\n    \
         m := Plate(w: 3mm, d: 2mm, h: 1mm) mirrored(front)\n  }\n}\n"), "E112", "in a `ring`",
         "mirrored(front)");
-    // a body declaring a plane, whose image is no linear function of its numbers
-    refused(&doc("component Tab() {\n  ax := axis\n  fix(dir == (1, 0, 0)) ax\n}\n",
-                 "left := Tab() mirrored(side)\n"), "E112", "declares", "ax := axis");
+    // a body declaring an axis where it stands in a frame of its own: its numbers are the world's
+    refused(&doc("component Tab() {\n  ax := axis\n  fix(dir == (1, 0, 0)) ax\n  \
+                  in std.front { a := fix((1, 2)) point }\n}\n",
+                 "left := Tab() mirrored(side)\nseat := point\nfix((10, 20, 30)) seat\n\
+                  left.std.origin coincident seat\nleft.std.x parallel std.x\n\
+                  left.std.y parallel std.y\n"),
+            "E112", "stands in a frame", "ax := axis");
     // a plane the mirror is not one of the body's datums by
     let (_, errs, _) = gcs_core::library::parse_linked(
         &doc(PLATE, "left := Plate(w: 3mm, d: 2mm, h: 1mm) mirrored(back)\n"));
@@ -457,4 +461,156 @@ fn a_document_that_says_mirrored_prints_it_back() {
     assert_eq!(printed, "left := Plate(w: 30mm, d: 20mm, h: 5mm) mirrored(front)");
 }
 
+/// A boss on a plane of its own, at a heading and a lean, and a sheet over two curves in space.
+const BOSS: &str = "
+use std.place (faces)
+component Boss(head: Angle, lean: Angle) {
+  lift := fix(origin == (5mm, 12mm, 4mm)) plane
+  lift faces(turn: head, lean: lean) std.top
+  in lift {
+    o := fix((1mm, 2mm)) point
+    rim := radius(2mm) circle(center: o)
+    f := face(rim)
+  }
+  body := solid(std.solids.Prism(f, from: 0mm, to: 3mm))
+}
+";
 
+#[test]
+fn a_mirrored_component_may_declare_a_plane_of_its_own() {
+    for (word, k) in [("side", 0), ("front", 1), ("top", 2)] {
+        let e = read(&format!("unit mm\nuse std\nuse std.solids\n{BOSS}
+a := Boss(head: 30deg, lean: 20deg)
+b := Boss(head: 30deg, lean: 20deg) mirrored({word})\n"));
+        let sk = crate::common::solved(&e);
+        // what is drawn in the plane is its preimage's reflection, the numbers its own
+        let (p, q) = (e.map.ent_named("a.o").unwrap(), image(&e, "b.o"));
+        let (mut w, v) = (sk.world_point(p.i()), sk.world_point(q.i()));
+        w[k] = -w[k];
+        assert!((0..3).all(|i| (w[i] - v[i]).abs() < 1e-9), "{word}: {w:?} against {v:?}");
+        let xy = |p: EntRef| sk.point_params(p.i()).map(|x| sk.params[x as usize].value);
+        assert_eq!(xy(p), xy(q));
+        // and so is its solid, a valid one
+        let (x, y) = (sk.exact_solid(solid(&e, "a.body")).unwrap(),
+                      sk.exact_solid(solid(&e, "b.body")).unwrap());
+        assert_eq!(reflected(corners(&x), k), corners(&y), "{word}");
+        y.brep.check(1e-9 * y.brep.size()).unwrap();
+        assert!(props::volume(&y.brep) > 0.0);
+    }
+}
+
+/// **A named thing's image** ([0.238]): a point in space, a point and a line drawn in a plane
+/// square to the mirror, and one in a plane that leans on it, each where its reflection is.
+#[test]
+fn a_point_and_a_line_are_mirrored_by_name() {
+    let (e, sk) = solved("unit mm
+use std
+use std.place (faces)
+p := fix((1mm, 2mm, 3mm)) point
+p_ := p mirrored(front)
+on := fix((1mm, 0mm, 3mm)) point
+on_ := on mirrored(front)
+read := line(on_, p)
+in std.top {
+  a := fix((4mm, 5mm)) point
+  b := fix((9mm, 0mm)) point
+  l := line(a, b)
+}
+l_ := l mirrored(front)
+lean := fix(origin == (5mm, 12mm, 4mm)) plane
+lean faces(turn: 30deg, lean: 20deg) std.top
+in lean { c := fix((1mm, 2mm)) point }
+c_ := c mirrored(front)
+");
+    let w = |n: &str| sk.world_point(crate::common::at_path(&e, n).i());
+    for n in ["p", "c"] {
+        let (a, b) = (w(n), w(&format!("{n}_")));
+        assert!((a[0] - b[0]).abs() < 1e-9 && (a[1] + b[1]).abs() < 1e-9
+                    && (a[2] - b[2]).abs() < 1e-9, "{n}: {a:?} against {b:?}");
+    }
+    let line = |n: &str| sk.lines[e.map.ent_named(n).unwrap().i()].clone();
+    // a point held on the mirror is its own image: the two names are one point
+    assert_eq!(line("read").p1, e.map.ent_named("on").unwrap().idx);
+    let (l, m) = (line("l"), line("l_"));
+    assert_eq!(l.p2, m.p2, "the end on the mirror is shared");
+    let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(m.p1 as usize));
+    assert!((a[1] + b[1]).abs() < 1e-9 && (a[0] - b[0]).abs() < 1e-9, "{a:?} against {b:?}");
+    // an image has no unknowns of its own
+    assert_eq!(crate::common::dof(&mut sk.clone()), 0);
+}
+
+/// An image follows what it is of: drag the point, and its reflection goes with it.
+#[test]
+fn an_image_takes_no_freedom_and_adds_none() {
+    let free = read("unit mm\nuse std\nin std.front { p := point hint((3, 4)) }\n");
+    let both = read("unit mm\nuse std\nin std.front { p := point hint((3, 4)) }\n\
+                     q := p mirrored(side)\n");
+    assert_eq!(crate::common::freedoms(&free.sketch), crate::common::freedoms(&both.sketch));
+    assert_eq!(both.sketch.world_point(both.map.ent_named("q").unwrap().i()), [-3.0, 0.0, 4.0]);
+}
+
+#[test]
+fn what_is_not_mirrored_by_name_is_refused() {
+    let doc = |body: &str| format!("unit mm\nuse std\nin std.front {{\n  o := fix((3mm, 4mm)) \
+        point\n  c := radius(2mm) circle(center: o)\n}}\n{body}\n");
+    refused(&doc("d := c mirrored(side)"), "E112", "circle", "c");
+    refused(&doc("d := nope mirrored(side)"), "E101", "nope", "nope");
+}
+
+#[test]
+fn a_named_image_prints_back() {
+    let e = read("unit mm\nuse std\nin std.front { p := fix((3mm, 4mm)) point }\n\
+                  q := p mirrored(side)\n");
+    let st = e.program.root().body.last().unwrap();
+    let mut printed = String::new();
+    gcs_core::syntax::write_stmt_to(&mut printed, &st.kind).unwrap();
+    assert_eq!(printed, "q := p mirrored(side)");
+    // a picture read back holds the image as it was
+    let back = gcs_core::io::from_json(&gcs_core::io::to_json(&e.sketch)).unwrap();
+    assert_eq!(back.mirrors, e.sketch.mirrors);
+}
+
+/// **A round where a body meets a mirrored solid is rolled at its image**: the box kept within a
+/// wall and within its mirror reaches as far each way, and an upright corner rounds the same
+/// against either.
+#[test]
+fn a_round_meets_a_mirrored_solid_where_its_image_is() {
+    let src = |rounds: &str| format!("unit mm\nuse std\nuse std.solids (common)\n\
+        use std.rounds (round)
+component Wall() {{
+  in std.top {{
+    repeat q in [(-40mm, -8mm), (40mm, -8mm), (40mm, 40mm), (-40mm, 40mm)] {{
+      p := fix(q) point
+    }}
+    f := face(p, -> close)
+  }}
+  within := solid(std.solids.Prism(f, from: -40mm, to: 40mm))
+}}
+s := Wall()
+m := Wall() mirrored(front)
+in std.front {{
+  repeat q in [(-10mm, -5mm), (10mm, -5mm), (10mm, 5mm), (-10mm, 5mm)] {{ c := fix(q) point }}
+  l := line(c[0], c[3])
+  h := face(c[0], c[1], c[2], l)
+}}
+box := solid(std.solids.Prism(h, from: -20mm, to: 20mm))
+s.within common box
+m.within common box
+{rounds}");
+    let volume = |rounds: &str| {
+        let (e, sk) = solved(&src(rounds));
+        assert!(!e.diags.iter().any(|d| d.code.as_str() == "W120"), "{:?}", e.diags);
+        let x = sk.exact_solid(solid(&e, "box")).unwrap();
+        x.brep.check(1e-9 * x.brep.size()).unwrap();
+        let (lo, hi) = x.brep.bounds();
+        assert!((lo[1] / x.mm + x.origin[1] + 8.0).abs() < 1e-9
+                    && (hi[1] / x.mm + x.origin[1] - 8.0).abs() < 1e-9, "{lo:?} {hi:?}");
+        props::volume(&x.brep) / x.mm.powi(3)
+    };
+    let (square, one, other) = (volume(""), volume("box.l round(r: 2mm) box.s.within\n"),
+                                volume("box.l round(r: 2mm) box.m.within\n"));
+    // a corner of 2 off an edge 10 long
+    let corner = (4.0 - std::f64::consts::PI) * 10.0;
+    assert!((square - 3200.0).abs() < 1e-6, "{square}");
+    assert!((square - one - corner).abs() < 1e-6 && (one - other).abs() < 1e-9, "{one} {other}");
+}

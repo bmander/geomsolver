@@ -32,6 +32,12 @@ fn read_class(v: &Json) -> Classes {
     Classes::default()
 }
 
+/// Whether an image of this kind stands beside what it is of unless the document says otherwise:
+/// a datum's does, the figure of a mirrored body does not (`model::Mirror::beside`).
+fn stands_beside(kind: EntKind) -> bool {
+    matches!(kind, EntKind::Axis | EntKind::Frame)
+}
+
 fn ref_json(e: EntRef) -> Json {
     Json::Arr(vec![Json::Str(e.kind.as_str().to_string()), Json::Int(e.idx as i64)])
 }
@@ -407,6 +413,9 @@ pub fn to_json(sk: &Sketch) -> Json {
         ]);
         if m.datum {
             o.set("datum", Json::Bool(true));
+        }
+        if m.beside != stands_beside(m.copy.kind) {
+            o.set("beside", Json::Bool(m.beside));
         }
         o
     }).collect();
@@ -914,7 +923,8 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
             return Err("an image is an entity of its representative's kind and numbers".into());
         }
         let datum = item.get("datum").is_some_and(Json::as_bool);
-        sk.mirror(crate::model::Mirror { copy, rep, negated: negated as u8, datum });
+        let beside = item.get("beside").map_or(stands_beside(copy.kind), Json::as_bool);
+        sk.mirror(crate::model::Mirror { copy, rep, negated: negated as u8, datum, beside });
     }
     // an image is of no image, and is its image once
     let derived: Vec<&crate::model::Mirror> = sk.mirrors.iter().filter(|m| !m.datum).collect();

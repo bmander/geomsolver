@@ -1,4292 +1,1045 @@
-// #3DBenchy's lettering: each glyph's outline as its font draws it, from its corner at (x, y) in the
-// plane it is set in — what is engraved in the keel, what is engraved in the wheelhouse's back wall,
-// and the name on the transom
+// #3DBenchy's lettering: each glyph's outline as its font draws it, from its corner at (x, y) in
+// the plane it is set in — what is engraved in the keel, what is engraved in the wheelhouse's back
+// wall, and the name on the transom.  An outline is walked through its points and curves in order,
+// straight wherever two of them do not meet
 unit mm
 use std
 use std.solids (union)
 
 component K0(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.8106mm, y + 6.0985mm)) p0
-  p1 := point
-  fix((x + 1.0609mm, y + 6.1729mm)) p1
-  p2 := point
-  fix((x + 1.5671mm, y + 6.2224mm)) p2
-  p3 := point
-  fix((x + 2.3468mm, y + 6.153mm)) p3
-  p4 := point
-  fix((x + 3.0296mm, y + 5.7548mm)) p4
-  p5 := point
-  fix((x + 3.4672mm, y + 5.1058mm)) p5
-  p6 := point
-  fix((x + 3.6428mm, y + 4.3317mm)) p6
-  p7 := point
-  fix((x + 3.4242mm, y + 3.5864mm)) p7
-  p8 := point
-  fix((x + 3.1864mm, y + 2.8468mm)) p8
-  p9 := point
-  fix((x + 1.9283mm, y + 2.7045mm)) p9
-  p10 := point
-  fix((x + 3.2233mm, y + 2.3898mm)) p10
-  p11 := point
-  fix((x + 3.3319mm, y + 1.6182mm)) p11
-  p12 := point
-  fix((x + 3.3626mm, y + 0.8289mm)) p12
-  p13 := point
-  fix((x + 2.8148mm, y + 0.2064mm)) p13
-  p14 := point
-  fix((x + 2.0588mm, y + 0.0062mm)) p14
-  p15 := point
-  fix((x + 1.2788mm, y + 0mm)) p15
-  p16 := point
-  fix((x + 0.5499mm, y + 0.1754mm)) p16
-  p17 := point
-  fix((x + 0.0747mm, y + 0.556mm)) p17
-  p18 := point
-  fix((x + 0.0682mm, y + 0.7981mm)) p18
-  p19 := point
-  fix((x + 0.0618mm, y + 1.0402mm)) p19
-  p20 := point
-  fix((x + 0.511mm, y + 1.6281mm)) p20
-  p21 := point
-  fix((x + 1.1412mm, y + 0.9094mm)) p21
-  p22 := point
-  fix((x + 2.0125mm, y + 0.8605mm)) p22
-  p23 := point
-  fix((x + 2.3506mm, y + 1.6789mm)) p23
-  p24 := point
-  fix((x + 1.7217mm, y + 2.3465mm)) p24
-  p25 := point
-  fix((x + 0.832mm, y + 2.2068mm)) p25
-  p26 := point
-  fix((x + 0.6146mm, y + 3.2934mm)) p26
-  p27 := point
-  fix((x + 1.5463mm, y + 3.2656mm)) p27
-  p28 := point
-  fix((x + 2.2106mm, y + 3.6507mm)) p28
-  p29 := point
-  fix((x + 2.6054mm, y + 4.371mm)) p29
-  p30 := point
-  fix((x + 2.326mm, y + 5.161mm)) p30
-  p31 := point
-  fix((x + 1.453mm, y + 5.458mm)) p31
-  p32 := point
-  fix((x + 0.9486mm, y + 4.7446mm)) p32
-  p33 := point
-  fix((x + 0mm, y + 4.8525mm)) p33
-  p34 := point
-  fix((x + 0.0655mm, y + 5.7761mm)) p34
-  p35 := point
-  fix((x + 0.5604mm, y + 6.0241mm)) p35
-  e0_0 := spline(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  e0_1 := spline(p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34, p35, p0) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  outline := face(e0_0, e0_1)
+  repeat q in [
+    (0.8106mm, 6.0985mm), (1.0609mm, 6.1729mm), (1.5671mm, 6.2224mm), (2.3468mm, 6.153mm),
+    (3.0296mm, 5.7548mm), (3.4672mm, 5.1058mm), (3.6428mm, 4.3317mm), (3.4242mm, 3.5864mm),
+    (3.1864mm, 2.8468mm), (1.9283mm, 2.7045mm), (3.2233mm, 2.3898mm), (3.3319mm, 1.6182mm),
+    (3.3626mm, 0.8289mm), (2.8148mm, 0.2064mm), (2.0588mm, 0.0062mm), (1.2788mm, 0mm),
+    (0.5499mm, 0.1754mm), (0.0747mm, 0.556mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat q in [
+    (0.0682mm, 0.7981mm), (0.0618mm, 1.0402mm), (0.511mm, 1.6281mm), (1.1412mm, 0.9094mm),
+    (2.0125mm, 0.8605mm), (2.3506mm, 1.6789mm), (1.7217mm, 2.3465mm), (0.832mm, 2.2068mm),
+    (0.6146mm, 3.2934mm), (1.5463mm, 3.2656mm), (2.2106mm, 3.6507mm), (2.6054mm, 4.371mm),
+    (2.326mm, 5.161mm), (1.453mm, 5.458mm), (0.9486mm, 4.7446mm), (0mm, 4.8525mm),
+    (0.0655mm, 5.7761mm), (0.5604mm, 6.0241mm)
+  ] {
+    n := fix((x + q.x, y + q.y)) point
+  }
+  c0 := spline(p, n[0])
+  c1 := spline(n, p[0])
+  outline := face(c0, c1)
 }
 component K1(x: Length, y: Length) {
-  p0 := point
-  fix((x + 1.9215mm, y + 4.4861mm)) p0
-  p1 := point
-  fix((x + 1.9138mm, y + 4.7177mm)) p1
-  p2 := point
-  fix((x + 1.6054mm, y + 5.1735mm)) p2
-  p3 := point
-  fix((x + 1.4365mm, y + 5.9188mm)) p3
-  p4 := point
-  fix((x + 0.9035mm, y + 6.4134mm)) p4
-  p5 := point
-  fix((x + 0mm, y + 6.4346mm)) p5
-  p6 := point
-  fix((x + 0.2868mm, y + 7.4719mm)) p6
-  p7 := point
-  fix((x + 1.1582mm, y + 7.332mm)) p7
-  p8 := point
-  fix((x + 1.8164mm, y + 7.0168mm)) p8
-  p9 := point
-  fix((x + 2.1828mm, y + 6.3278mm)) p9
-  p10 := point
-  fix((x + 2.4495mm, y + 5.6382mm)) p10
-  p11 := point
-  fix((x + 2.7222mm, y + 4.9402mm)) p11
-  p12 := point
-  fix((x + 2.9727mm, y + 4.237mm)) p12
-  p13 := point
-  fix((x + 3.2229mm, y + 3.5324mm)) p13
-  p14 := point
-  fix((x + 3.4685mm, y + 2.8283mm)) p14
-  p15 := point
-  fix((x + 3.7329mm, y + 2.1235mm)) p15
-  p16 := point
-  fix((x + 3.9268mm, y + 1.4212mm)) p16
-  p17 := point
-  fix((x + 4.2316mm, y + 0.9468mm)) p17
-  p18 := point
-  fix((x + 4.1983mm, y + 0.7099mm)) p18
-  p19 := point
-  fix((x + 4.1649mm, y + 0.4731mm)) p19
-  p20 := point
-  fix((x + 3.7269mm, y + 0mm)) p20
-  p21 := point
-  fix((x + 3.2082mm, y + 0.7004mm)) p21
-  p22 := point
-  fix((x + 3.0321mm, y + 1.4287mm)) p22
-  p23 := point
-  fix((x + 2.7567mm, y + 2.0402mm)) p23
-  p24 := point
-  fix((x + 2.5361mm, y + 3.0913mm)) p24
-  p25 := point
-  fix((x + 2.1955mm, y + 2.5004mm)) p25
-  p26 := point
-  fix((x + 1.9615mm, y + 1.7641mm)) p26
-  p27 := point
-  fix((x + 1.6443mm, y + 1.1103mm)) p27
-  p28 := point
-  fix((x + 1.5531mm, y + 0.2717mm)) p28
-  p29 := point
-  fix((x + 0.5481mm, y + 0.1352mm)) p29
-  p30 := point
-  fix((x + 0.5763mm, y + 1.0318mm)) p30
-  p31 := point
-  fix((x + 0.9048mm, y + 1.6776mm)) p31
-  p32 := point
-  fix((x + 1.1493mm, y + 2.3905mm)) p32
-  p33 := point
-  fix((x + 1.4292mm, y + 3.086mm)) p33
-  p34 := point
-  fix((x + 1.6518mm, y + 3.7839mm)) p34
-  p35 := point
-  fix((x + 1.9293mm, y + 4.2545mm)) p35
-  e0_0 := spline(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  e0_1 := spline(p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34, p35, p0) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  outline := face(e0_0, e0_1)
+  repeat q in [
+    (1.9215mm, 4.4861mm), (1.9138mm, 4.7177mm), (1.6054mm, 5.1735mm), (1.4365mm, 5.9188mm),
+    (0.9035mm, 6.4134mm), (0mm, 6.4346mm), (0.2868mm, 7.4719mm), (1.1582mm, 7.332mm),
+    (1.8164mm, 7.0168mm), (2.1828mm, 6.3278mm), (2.4495mm, 5.6382mm), (2.7222mm, 4.9402mm),
+    (2.9727mm, 4.237mm), (3.2229mm, 3.5324mm), (3.4685mm, 2.8283mm), (3.7329mm, 2.1235mm),
+    (3.9268mm, 1.4212mm), (4.2316mm, 0.9468mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat q in [
+    (4.1983mm, 0.7099mm), (4.1649mm, 0.4731mm), (3.7269mm, 0mm), (3.2082mm, 0.7004mm),
+    (3.0321mm, 1.4287mm), (2.7567mm, 2.0402mm), (2.5361mm, 3.0913mm), (2.1955mm, 2.5004mm),
+    (1.9615mm, 1.7641mm), (1.6443mm, 1.1103mm), (1.5531mm, 0.2717mm), (0.5481mm, 0.1352mm),
+    (0.5763mm, 1.0318mm), (0.9048mm, 1.6776mm), (1.1493mm, 2.3905mm), (1.4292mm, 3.086mm),
+    (1.6518mm, 3.7839mm), (1.9293mm, 4.2545mm)
+  ] {
+    n := fix((x + q.x, y + q.y)) point
+  }
+  c0 := spline(p, n[0])
+  c1 := spline(n, p[0])
+  outline := face(c0, c1)
 }
 component K2(x: Length, y: Length) {
-  p0 := point
-  fix((x + 1.9727mm, y + 1.0171mm)) p0
-  p1 := point
-  fix((x + 2.0361mm, y + 1.1mm)) p1
-  p2 := point
-  fix((x + 1.6708mm, y + 1.5467mm)) p2
-  p3 := point
-  fix((x + 1.364mm, y + 2mm)) p3
-  p4 := point
-  fix((x + 0.9904mm, y + 2.5103mm)) p4
-  p5 := point
-  fix((x + 0.6432mm, y + 3.0097mm)) p5
-  p6 := point
-  fix((x + 0.2571mm, y + 3.4959mm)) p6
-  p7 := point
-  fix((x + 0mm, y + 4.0456mm)) p7
-  p8 := point
-  fix((x + 0.241mm, y + 4.7296mm)) p8
-  p9 := point
-  fix((x + 0.9459mm, y + 4.6069mm)) p9
-  p10 := point
-  fix((x + 1.5347mm, y + 4.6405mm)) p10
-  p11 := point
-  fix((x + 2.1598mm, y + 4.6285mm)) p11
-  p12 := point
-  fix((x + 2.7556mm, y + 4.6428mm)) p12
-  p13 := point
-  fix((x + 3.4322mm, y + 4.5976mm)) p13
-  p14 := point
-  fix((x + 3.4747mm, y + 3.759mm)) p14
-  p15 := point
-  fix((x + 2.815mm, y + 3.6286mm)) p15
-  p16 := point
-  fix((x + 2.2676mm, y + 3.6302mm)) p16
-  p17 := point
-  fix((x + 1.7106mm, y + 3.7128mm)) p17
-  p18 := point
-  fix((x + 1.6054mm, y + 3.6506mm)) p18
-  p19 := point
-  fix((x + 1.5002mm, y + 3.5884mm)) p19
-  p20 := point
-  fix((x + 1.6365mm, y + 3.2572mm)) p20
-  p21 := point
-  fix((x + 2.0302mm, y + 2.7538mm)) p21
-  p22 := point
-  fix((x + 2.374mm, y + 2.2522mm)) p22
-  p23 := point
-  fix((x + 2.7282mm, y + 1.7499mm)) p23
-  p24 := point
-  fix((x + 3.0907mm, y + 1.2488mm)) p24
-  p25 := point
-  fix((x + 3.4094mm, y + 0.7436mm)) p25
-  p26 := point
-  fix((x + 3.2815mm, y + 0mm)) p26
-  p27 := point
-  fix((x + 2.5762mm, y + 0.0444mm)) p27
-  p28 := point
-  fix((x + 1.9873mm, y + 0.031mm)) p28
-  p29 := point
-  fix((x + 1.3631mm, y + 0.0402mm)) p29
-  p30 := point
-  fix((x + 0.7637mm, y + 0.0169mm)) p30
-  p31 := point
-  fix((x + 0.1005mm, y + 0.1009mm)) p31
-  p32 := point
-  fix((x + 0.0889mm, y + 0.9435mm)) p32
-  p33 := point
-  fix((x + 0.7718mm, y + 1.0274mm)) p33
-  p34 := point
-  fix((x + 1.2902mm, y + 1.0497mm)) p34
-  p35 := point
-  fix((x + 1.9093mm, y + 0.9343mm)) p35
-  e0_0 := spline(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  e0_1 := spline(p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34, p35, p0) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  outline := face(e0_0, e0_1)
+  repeat q in [
+    (1.9727mm, 1.0171mm), (2.0361mm, 1.1mm), (1.6708mm, 1.5467mm), (1.364mm, 2mm),
+    (0.9904mm, 2.5103mm), (0.6432mm, 3.0097mm), (0.2571mm, 3.4959mm), (0mm, 4.0456mm),
+    (0.241mm, 4.7296mm), (0.9459mm, 4.6069mm), (1.5347mm, 4.6405mm), (2.1598mm, 4.6285mm),
+    (2.7556mm, 4.6428mm), (3.4322mm, 4.5976mm), (3.4747mm, 3.759mm), (2.815mm, 3.6286mm),
+    (2.2676mm, 3.6302mm), (1.7106mm, 3.7128mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat q in [
+    (1.6054mm, 3.6506mm), (1.5002mm, 3.5884mm), (1.6365mm, 3.2572mm), (2.0302mm, 2.7538mm),
+    (2.374mm, 2.2522mm), (2.7282mm, 1.7499mm), (3.0907mm, 1.2488mm), (3.4094mm, 0.7436mm),
+    (3.2815mm, 0mm), (2.5762mm, 0.0444mm), (1.9873mm, 0.031mm), (1.3631mm, 0.0402mm),
+    (0.7637mm, 0.0169mm), (0.1005mm, 0.1009mm), (0.0889mm, 0.9435mm), (0.7718mm, 1.0274mm),
+    (1.2902mm, 1.0497mm), (1.9093mm, 0.9343mm)
+  ] {
+    n := fix((x + q.x, y + q.y)) point
+  }
+  c0 := spline(p, n[0])
+  c1 := spline(n, p[0])
+  outline := face(c0, c1)
 }
 component K3(x: Length, y: Length) {
-  p0 := point
-  fix((x + 3.3563mm, y + 4.8771mm)) p0
-  p1 := point
-  fix((x + 3.2415mm, y + 5.0689mm)) p1
-  p2 := point
-  fix((x + 2.7654mm, y + 5.247mm)) p2
-  p3 := point
-  fix((x + 2.0526mm, y + 5.2023mm)) p3
-  p4 := point
-  fix((x + 1.4207mm, y + 4.8295mm)) p4
-  p5 := point
-  fix((x + 1.1008mm, y + 4.1789mm)) p5
-  p6 := point
-  fix((x + 1.0013mm, y + 3.4779mm)) p6
-  p7 := point
-  fix((x + 1.0011mm, y + 2.7714mm)) p7
-  p8 := point
-  fix((x + 1.0962mm, y + 2.0703mm)) p8
-  p9 := point
-  fix((x + 1.412mm, y + 1.416mm)) p9
-  p10 := point
-  fix((x + 2.0233mm, y + 1.0323mm)) p10
-  p11 := point
-  fix((x + 2.7851mm, y + 0.9736mm)) p11
-  p12 := point
-  fix((x + 3.3165mm, y + 1.4047mm)) p12
-  p13 := point
-  fix((x + 4.0026mm, y + 1.6915mm)) p13
-  p14 := point
-  fix((x + 4.4541mm, y + 0.9836mm)) p14
-  p15 := point
-  fix((x + 3.896mm, y + 0.378mm)) p15
-  p16 := point
-  fix((x + 3.2794mm, y + 0.0732mm)) p16
-  p17 := point
-  fix((x + 2.5632mm, y + 0mm)) p17
-  p18 := point
-  fix((x + 1.8587mm, y + 0.0669mm)) p18
-  p19 := point
-  fix((x + 1.199mm, y + 0.3418mm)) p19
-  p20 := point
-  fix((x + 0.6568mm, y + 0.8065mm)) p20
-  p21 := point
-  fix((x + 0.2806mm, y + 1.4115mm)) p21
-  p22 := point
-  fix((x + 0.0788mm, y + 2.0921mm)) p22
-  p23 := point
-  fix((x + 0mm, y + 2.7944mm)) p23
-  p24 := point
-  fix((x + 0.0033mm, y + 3.5007mm)) p24
-  p25 := point
-  fix((x + 0.0909mm, y + 4.2019mm)) p25
-  p26 := point
-  fix((x + 0.305mm, y + 4.8794mm)) p26
-  p27 := point
-  fix((x + 0.6995mm, y + 5.4728mm)) p27
-  p28 := point
-  fix((x + 1.2546mm, y + 5.922mm)) p28
-  p29 := point
-  fix((x + 1.9214mm, y + 6.1776mm)) p29
-  p30 := point
-  fix((x + 2.6289mm, y + 6.2281mm)) p30
-  p31 := point
-  fix((x + 3.3359mm, y + 6.1416mm)) p31
-  p32 := point
-  fix((x + 3.9717mm, y + 5.8073mm)) p32
-  p33 := point
-  fix((x + 4.2463mm, y + 5.3959mm)) p33
-  p34 := point
-  fix((x + 4.3113mm, y + 5.1724mm)) p34
-  p35 := point
-  fix((x + 4.3405mm, y + 4.7335mm)) p35
-  p36 := point
-  fix((x + 3.5973mm, y + 4.5039mm)) p36
-  e0_0 := spline(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 32, 32, 32]
-  e0_1 := spline(p34, p35, p36, p0) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  outline := face(e0_0, e0_1)
+  repeat q in [
+    (3.3563mm, 4.8771mm), (3.2415mm, 5.0689mm), (2.7654mm, 5.247mm), (2.0526mm, 5.2023mm),
+    (1.4207mm, 4.8295mm), (1.1008mm, 4.1789mm), (1.0013mm, 3.4779mm), (1.0011mm, 2.7714mm),
+    (1.0962mm, 2.0703mm), (1.412mm, 1.416mm), (2.0233mm, 1.0323mm), (2.7851mm, 0.9736mm),
+    (3.3165mm, 1.4047mm), (4.0026mm, 1.6915mm), (4.4541mm, 0.9836mm), (3.896mm, 0.378mm),
+    (3.2794mm, 0.0732mm), (2.5632mm, 0mm), (1.8587mm, 0.0669mm), (1.199mm, 0.3418mm),
+    (0.6568mm, 0.8065mm), (0.2806mm, 1.4115mm), (0.0788mm, 2.0921mm), (0mm, 2.7944mm),
+    (0.0033mm, 3.5007mm), (0.0909mm, 4.2019mm), (0.305mm, 4.8794mm), (0.6995mm, 5.4728mm),
+    (1.2546mm, 5.922mm), (1.9214mm, 6.1776mm), (2.6289mm, 6.2281mm), (3.3359mm, 6.1416mm),
+    (3.9717mm, 5.8073mm), (4.2463mm, 5.3959mm), (4.3113mm, 5.1724mm), (4.3405mm, 4.7335mm),
+    (3.5973mm, 4.5039mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  w0 := spline(p[34], p[35], p[36], p[0])
+  l0 := spline(
+    p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13], p[14],
+    p[15], p[16], p[17], p[18], p[19], p[20], p[21], p[22], p[23], p[24], p[25], p[26], p[27],
+    p[28], p[29], p[30], p[31], p[32], p[33], p[34]
+  )
+  outline := face(l0, w0)
 }
 component K4(x: Length, y: Length) {
-  p0 := point
-  fix((x + 1.6029mm, y + 3.3853mm)) p0
-  p1 := point
-  fix((x + 1.7055mm, y + 3.3702mm)) p1
-  p2 := point
-  fix((x + 1.9248mm, y + 3.8659mm)) p2
-  p3 := point
-  fix((x + 2.195mm, y + 4.2932mm)) p3
-  p4 := point
-  fix((x + 2.4898mm, y + 4.8635mm)) p4
-  p5 := point
-  fix((x + 3.2229mm, y + 4.7191mm)) p5
-  p6 := point
-  fix((x + 3.2388mm, y + 4.057mm)) p6
-  p7 := point
-  fix((x + 2.8695mm, y + 3.5947mm)) p7
-  p8 := point
-  fix((x + 2.6326mm, y + 3.0795mm)) p8
-  p9 := point
-  fix((x + 2.2448mm, y + 2.5799mm)) p9
-  p10 := point
-  fix((x + 2.3284mm, y + 2.0705mm)) p10
-  p11 := point
-  fix((x + 2.6815mm, y + 1.5724mm)) p11
-  p12 := point
-  fix((x + 2.9481mm, y + 1.0847mm)) p12
-  p13 := point
-  fix((x + 3.2915mm, y + 0.5444mm)) p13
-  p14 := point
-  fix((x + 2.7824mm, y + 0mm)) p14
-  p15 := point
-  fix((x + 2.2643mm, y + 0.4136mm)) p15
-  p16 := point
-  fix((x + 2.0288mm, y + 0.8533mm)) p16
-  p17 := point
-  fix((x + 1.8312mm, y + 1.4005mm)) p17
-  p18 := point
-  fix((x + 1.7259mm, y + 1.4156mm)) p18
-  p19 := point
-  fix((x + 1.6206mm, y + 1.4308mm)) p19
-  p20 := point
-  fix((x + 1.3972mm, y + 0.9444mm)) p20
-  p21 := point
-  fix((x + 1.1587mm, y + 0.4849mm)) p21
-  p22 := point
-  fix((x + 0.7399mm, y + 0.0313mm)) p22
-  p23 := point
-  fix((x + 0.0784mm, y + 0.346mm)) p23
-  p24 := point
-  fix((x + 0.2662mm, y + 0.9713mm)) p24
-  p25 := point
-  fix((x + 0.588mm, y + 1.4427mm)) p25
-  p26 := point
-  fix((x + 0.8232mm, y + 1.9517mm)) p26
-  p27 := point
-  fix((x + 1.2708mm, y + 2.4638mm)) p27
-  p28 := point
-  fix((x + 0.7768mm, y + 2.9562mm)) p28
-  p29 := point
-  fix((x + 0.5417mm, y + 3.4634mm)) p29
-  p30 := point
-  fix((x + 0.2128mm, y + 3.9311mm)) p30
-  p31 := point
-  fix((x + 0mm, y + 4.5421mm)) p31
-  p32 := point
-  fix((x + 0.6631mm, y + 4.9067mm)) p32
-  p33 := point
-  fix((x + 1.0365mm, y + 4.3607mm)) p33
-  p34 := point
-  fix((x + 1.3088mm, y + 3.9564mm)) p34
-  p35 := point
-  fix((x + 1.5002mm, y + 3.4004mm)) p35
-  e0_0 := spline(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  e0_1 := spline(p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34, p35, p0) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  outline := face(e0_0, e0_1)
+  repeat q in [
+    (1.6029mm, 3.3853mm), (1.7055mm, 3.3702mm), (1.9248mm, 3.8659mm), (2.195mm, 4.2932mm),
+    (2.4898mm, 4.8635mm), (3.2229mm, 4.7191mm), (3.2388mm, 4.057mm), (2.8695mm, 3.5947mm),
+    (2.6326mm, 3.0795mm), (2.2448mm, 2.5799mm), (2.3284mm, 2.0705mm), (2.6815mm, 1.5724mm),
+    (2.9481mm, 1.0847mm), (3.2915mm, 0.5444mm), (2.7824mm, 0mm), (2.2643mm, 0.4136mm),
+    (2.0288mm, 0.8533mm), (1.8312mm, 1.4005mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat q in [
+    (1.7259mm, 1.4156mm), (1.6206mm, 1.4308mm), (1.3972mm, 0.9444mm), (1.1587mm, 0.4849mm),
+    (0.7399mm, 0.0313mm), (0.0784mm, 0.346mm), (0.2662mm, 0.9713mm), (0.588mm, 1.4427mm),
+    (0.8232mm, 1.9517mm), (1.2708mm, 2.4638mm), (0.7768mm, 2.9562mm), (0.5417mm, 3.4634mm),
+    (0.2128mm, 3.9311mm), (0mm, 4.5421mm), (0.6631mm, 4.9067mm), (1.0365mm, 4.3607mm),
+    (1.3088mm, 3.9564mm), (1.5002mm, 3.4004mm)
+  ] {
+    n := fix((x + q.x, y + q.y)) point
+  }
+  c0 := spline(p, n[0])
+  c1 := spline(n, p[0])
+  outline := face(c0, c1)
 }
 component K5(x: Length, y: Length) {
-  p0 := point
-  fix((x + 3.6324mm, y + 5.362mm)) p0
-  p1 := point
-  fix((x + 3.7792mm, y + 5.2399mm)) p1
-  p2 := point
-  fix((x + 4.0402mm, y + 4.957mm)) p2
-  p3 := point
-  fix((x + 4.3139mm, y + 4.4498mm)) p3
-  p4 := point
-  fix((x + 4.4796mm, y + 3.8993mm)) p4
-  p5 := point
-  fix((x + 4.557mm, y + 3.3307mm)) p5
-  p6 := point
-  fix((x + 4.5666mm, y + 2.7574mm)) p6
-  p7 := point
-  fix((x + 4.5171mm, y + 2.186mm)) p7
-  p8 := point
-  fix((x + 4.3855mm, y + 1.6267mm)) p8
-  p9 := point
-  fix((x + 4.1494mm, y + 1.1015mm)) p9
-  p10 := point
-  fix((x + 3.8011mm, y + 0.6421mm)) p10
-  p11 := point
-  fix((x + 3.3357mm, y + 0.294mm)) p11
-  p12 := point
-  fix((x + 2.7817mm, y + 0.1277mm)) p12
-  p13 := point
-  fix((x + 2.2132mm, y + 0.0569mm)) p13
-  p14 := point
-  fix((x + 1.6396mm, y + 0.0416mm)) p14
-  p15 := point
-  fix((x + 1.0698mm, y + 0.0606mm)) p15
-  p16 := point
-  fix((x + 0.4872mm, y + 0mm)) p16
-  p17 := point
-  fix((x + 0.1305mm, y + 0.1491mm)) p17
-  p18 := point
-  fix((x + 0.0652mm, y + 0.2973mm)) p18
-  p19 := point
-  fix((x + 0mm, y + 0.4456mm)) p19
-  p20 := point
-  fix((x + 0.0955mm, y + 0.8897mm)) p20
-  p21 := point
-  fix((x + 0.0571mm, y + 1.4372mm)) p21
-  p22 := point
-  fix((x + 0.0674mm, y + 2.0165mm)) p22
-  p23 := point
-  fix((x + 0.0647mm, y + 2.5872mm)) p23
-  p24 := point
-  fix((x + 0.0652mm, y + 3.1603mm)) p24
-  p25 := point
-  fix((x + 0.0661mm, y + 3.7326mm)) p25
-  p26 := point
-  fix((x + 0.062mm, y + 4.3058mm)) p26
-  p27 := point
-  fix((x + 0.0775mm, y + 4.8763mm)) p27
-  p28 := point
-  fix((x + 0.0196mm, y + 5.4567mm)) p28
-  p29 := point
-  fix((x + 0.2355mm, y + 6.0001mm)) p29
-  p30 := point
-  fix((x + 0.9037mm, y + 5.8511mm)) p30
-  p31 := point
-  fix((x + 1.4505mm, y + 5.8882mm)) p31
-  p32 := point
-  fix((x + 2.0304mm, y + 5.8844mm)) p32
-  p33 := point
-  fix((x + 2.5991mm, y + 5.833mm)) p33
-  p34 := point
-  fix((x + 3.1593mm, y + 5.6896mm)) p34
-  p35 := point
-  fix((x + 3.4856mm, y + 5.4841mm)) p35
-  e0_0 := spline(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  e0_1 := spline(p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34, p35, p0) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  p36 := point
-  fix((x + 3.0983mm, y + 1.3891mm)) p36
-  p37 := point
-  fix((x + 3.1798mm, y + 1.4719mm)) p37
-  p38 := point
-  fix((x + 3.3112mm, y + 1.6675mm)) p38
-  p39 := point
-  fix((x + 3.4427mm, y + 1.9921mm)) p39
-  p40 := point
-  fix((x + 3.5208mm, y + 2.3336mm)) p40
-  p41 := point
-  fix((x + 3.5577mm, y + 2.6813mm)) p41
-  p42 := point
-  fix((x + 3.5631mm, y + 3.0309mm)) p42
-  p43 := point
-  fix((x + 3.5427mm, y + 3.3799mm)) p43
-  p44 := point
-  fix((x + 3.4862mm, y + 3.7252mm)) p44
-  p45 := point
-  fix((x + 3.3838mm, y + 4.0602mm)) p45
-  p46 := point
-  fix((x + 3.2209mm, y + 4.3715mm)) p46
-  p47 := point
-  fix((x + 2.981mm, y + 4.6316mm)) p47
-  p48 := point
-  fix((x + 2.6661mm, y + 4.7943mm)) p48
-  p49 := point
-  fix((x + 2.3202mm, y + 4.8527mm)) p49
-  p50 := point
-  fix((x + 1.9701mm, y + 4.8875mm)) p50
-  p51 := point
-  fix((x + 1.6289mm, y + 4.8652mm)) p51
-  p52 := point
-  fix((x + 1.2482mm, y + 4.9396mm)) p52
-  p53 := point
-  fix((x + 1.0946mm, y + 4.7415mm)) p53
-  p54 := point
-  fix((x + 1.0664mm, y + 4.6314mm)) p54
-  p55 := point
-  fix((x + 1.0383mm, y + 4.5214mm)) p55
-  p56 := point
-  fix((x + 1.0793mm, y + 4.2792mm)) p56
-  p57 := point
-  fix((x + 1.0627mm, y + 3.9336mm)) p57
-  p58 := point
-  fix((x + 1.067mm, y + 3.5833mm)) p58
-  p59 := point
-  fix((x + 1.0657mm, y + 3.2343mm)) p59
-  p60 := point
-  fix((x + 1.0659mm, y + 2.885mm)) p60
-  p61 := point
-  fix((x + 1.0655mm, y + 2.5354mm)) p61
-  p62 := point
-  fix((x + 1.066mm, y + 2.1873mm)) p62
-  p63 := point
-  fix((x + 1.0638mm, y + 1.8335mm)) p63
-  p64 := point
-  fix((x + 1.0712mm, y + 1.501mm)) p64
-  p65 := point
-  fix((x + 1.043mm, y + 1.089mm)) p65
-  p66 := point
-  fix((x + 1.441mm, y + 1.0366mm)) p66
-  p67 := point
-  fix((x + 1.7772mm, y + 1.0485mm)) p67
-  p68 := point
-  fix((x + 2.1302mm, y + 1.0576mm)) p68
-  p69 := point
-  fix((x + 2.4756mm, y + 1.0987mm)) p69
-  p70 := point
-  fix((x + 2.8219mm, y + 1.1705mm)) p70
-  p71 := point
-  fix((x + 3.0167mm, y + 1.3062mm)) p71
-  e1_0 := spline(p36, p37, p38, p39, p40, p41, p42, p43, p44, p45, p46, p47, p48, p49, p50, p51, p52, p53, p54) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  e1_1 := spline(p54, p55, p56, p57, p58, p59, p60, p61, p62, p63, p64, p65, p66, p67, p68, p69, p70, p71, p36) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  hole1 := face(e1_0, e1_1)
-  outline := face(e0_0, e0_1, holes: hole1)
+  repeat q in [
+    (3.6324mm, 5.362mm), (3.7792mm, 5.2399mm), (4.0402mm, 4.957mm), (4.3139mm, 4.4498mm),
+    (4.4796mm, 3.8993mm), (4.557mm, 3.3307mm), (4.5666mm, 2.7574mm), (4.5171mm, 2.186mm),
+    (4.3855mm, 1.6267mm), (4.1494mm, 1.1015mm), (3.8011mm, 0.6421mm), (3.3357mm, 0.294mm),
+    (2.7817mm, 0.1277mm), (2.2132mm, 0.0569mm), (1.6396mm, 0.0416mm), (1.0698mm, 0.0606mm),
+    (0.4872mm, 0mm), (0.1305mm, 0.1491mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat q in [
+    (0.0652mm, 0.2973mm), (0mm, 0.4456mm), (0.0955mm, 0.8897mm), (0.0571mm, 1.4372mm),
+    (0.0674mm, 2.0165mm), (0.0647mm, 2.5872mm), (0.0652mm, 3.1603mm), (0.0661mm, 3.7326mm),
+    (0.062mm, 4.3058mm), (0.0775mm, 4.8763mm), (0.0196mm, 5.4567mm), (0.2355mm, 6.0001mm),
+    (0.9037mm, 5.8511mm), (1.4505mm, 5.8882mm), (2.0304mm, 5.8844mm), (2.5991mm, 5.833mm),
+    (3.1593mm, 5.6896mm), (3.4856mm, 5.4841mm)
+  ] {
+    n := fix((x + q.x, y + q.y)) point
+  }
+  repeat q in [
+    (3.0983mm, 1.3891mm), (3.1798mm, 1.4719mm), (3.3112mm, 1.6675mm), (3.4427mm, 1.9921mm),
+    (3.5208mm, 2.3336mm), (3.5577mm, 2.6813mm), (3.5631mm, 3.0309mm), (3.5427mm, 3.3799mm),
+    (3.4862mm, 3.7252mm), (3.3838mm, 4.0602mm), (3.2209mm, 4.3715mm), (2.981mm, 4.6316mm),
+    (2.6661mm, 4.7943mm), (2.3202mm, 4.8527mm), (1.9701mm, 4.8875mm), (1.6289mm, 4.8652mm),
+    (1.2482mm, 4.9396mm), (1.0946mm, 4.7415mm)
+  ] {
+    r := fix((x + q.x, y + q.y)) point
+  }
+  repeat q in [
+    (1.0664mm, 4.6314mm), (1.0383mm, 4.5214mm), (1.0793mm, 4.2792mm), (1.0627mm, 3.9336mm),
+    (1.067mm, 3.5833mm), (1.0657mm, 3.2343mm), (1.0659mm, 2.885mm), (1.0655mm, 2.5354mm),
+    (1.066mm, 2.1873mm), (1.0638mm, 1.8335mm), (1.0712mm, 1.501mm), (1.043mm, 1.089mm),
+    (1.441mm, 1.0366mm), (1.7772mm, 1.0485mm), (2.1302mm, 1.0576mm), (2.4756mm, 1.0987mm),
+    (2.8219mm, 1.1705mm), (3.0167mm, 1.3062mm)
+  ] {
+    s := fix((x + q.x, y + q.y)) point
+  }
+  c0 := spline(p, n[0])
+  c1 := spline(n, p[0])
+  c2 := spline(r, s[0])
+  c3 := spline(s, r[0])
+  hole1 := face(c2, c3)
+  outline := face(c0, c1, holes: hole1)
 }
 component K6(x: Length, y: Length) {
-  p0 := point
-  fix((x + 2.6182mm, y + 5.9519mm)) p0
-  p1 := point
-  fix((x + 2.8063mm, y + 5.8867mm)) p1
-  p2 := point
-  fix((x + 2.9858mm, y + 5.5356mm)) p2
-  p3 := point
-  fix((x + 2.9136mm, y + 4.8781mm)) p3
-  p4 := point
-  fix((x + 2.933mm, y + 4.2559mm)) p4
-  p5 := point
-  fix((x + 2.9276mm, y + 3.6233mm)) p5
-  p6 := point
-  fix((x + 2.93mm, y + 2.9968mm)) p6
-  p7 := point
-  fix((x + 2.9257mm, y + 2.3567mm)) p7
-  p8 := point
-  fix((x + 2.9404mm, y + 1.7647mm)) p8
-  p9 := point
-  fix((x + 2.886mm, y + 0.9937mm)) p9
-  p10 := point
-  fix((x + 3.6756mm, y + 1.0842mm)) p10
-  p11 := point
-  fix((x + 4.2636mm, y + 1.0858mm)) p11
-  p12 := point
-  fix((x + 4.9009mm, y + 0.9887mm)) p12
-  p13 := point
-  fix((x + 4.8636mm, y + 0.0637mm)) p13
-  p14 := point
-  fix((x + 4.1356mm, y + 0.1324mm)) p14
-  p15 := point
-  fix((x + 3.5322mm, y + 0.1142mm)) p15
-  p16 := point
-  fix((x + 2.8949mm, y + 0.1184mm)) p16
-  p17 := point
-  fix((x + 2.4774mm, y + 0.1194mm)) p17
-  p18 := point
-  fix((x + 2.2669mm, y + 0.1179mm)) p18
-  p19 := point
-  fix((x + 2.0565mm, y + 0.1165mm)) p19
-  p20 := point
-  fix((x + 1.6322mm, y + 0.1095mm)) p20
-  p21 := point
-  fix((x + 1.0254mm, y + 0.1495mm)) p21
-  p22 := point
-  fix((x + 0.3099mm, y + 0mm)) p22
-  p23 := point
-  fix((x + 0mm, y + 0.5582mm)) p23
-  p24 := point
-  fix((x + 0.2581mm, y + 1.2006mm)) p24
-  p25 := point
-  fix((x + 0.9756mm, y + 1.0544mm)) p25
-  p26 := point
-  fix((x + 1.6263mm, y + 0.9979mm)) p26
-  p27 := point
-  fix((x + 2.0849mm, y + 1.3701mm)) p27
-  p28 := point
-  fix((x + 1.962mm, y + 2.069mm)) p28
-  p29 := point
-  fix((x + 1.9951mm, y + 2.6801mm)) p29
-  p30 := point
-  fix((x + 1.9854mm, y + 3.3155mm)) p30
-  p31 := point
-  fix((x + 1.991mm, y + 3.9417mm)) p31
-  p32 := point
-  fix((x + 1.9785mm, y + 4.5804mm)) p32
-  p33 := point
-  fix((x + 2.023mm, y + 5.1783mm)) p33
-  p34 := point
-  fix((x + 1.8573mm, y + 5.9271mm)) p34
-  p35 := point
-  fix((x + 2.4301mm, y + 6.0172mm)) p35
-  e0_0 := spline(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16, p17, p18) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  e0_1 := spline(p18, p19, p20, p21, p22, p23, p24, p25, p26, p27, p28, p29, p30, p31, p32, p33, p34, p35, p0) knots [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 16, 16, 16]
-  outline := face(e0_0, e0_1)
+  repeat q in [
+    (2.6182mm, 5.9519mm), (2.8063mm, 5.8867mm), (2.9858mm, 5.5356mm), (2.9136mm, 4.8781mm),
+    (2.933mm, 4.2559mm), (2.9276mm, 3.6233mm), (2.93mm, 2.9968mm), (2.9257mm, 2.3567mm),
+    (2.9404mm, 1.7647mm), (2.886mm, 0.9937mm), (3.6756mm, 1.0842mm), (4.2636mm, 1.0858mm),
+    (4.9009mm, 0.9887mm), (4.8636mm, 0.0637mm), (4.1356mm, 0.1324mm), (3.5322mm, 0.1142mm),
+    (2.8949mm, 0.1184mm), (2.4774mm, 0.1194mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat q in [
+    (2.2669mm, 0.1179mm), (2.0565mm, 0.1165mm), (1.6322mm, 0.1095mm), (1.0254mm, 0.1495mm),
+    (0.3099mm, 0mm), (0mm, 0.5582mm), (0.2581mm, 1.2006mm), (0.9756mm, 1.0544mm),
+    (1.6263mm, 0.9979mm), (2.0849mm, 1.3701mm), (1.962mm, 2.069mm), (1.9951mm, 2.6801mm),
+    (1.9854mm, 3.3155mm), (1.991mm, 3.9417mm), (1.9785mm, 4.5804mm), (2.023mm, 5.1783mm),
+    (1.8573mm, 5.9271mm), (2.4301mm, 6.0172mm)
+  ] {
+    n := fix((x + q.x, y + q.y)) point
+  }
+  c0 := spline(p, n[0])
+  c1 := spline(n, p[0])
+  outline := face(c0, c1)
 }
 component W0(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.0642mm, y + 0.1891mm)) p0
-  p1 := point
-  fix((x + 0.3405mm, y + 0.1891mm)) p1
-  p2 := point
-  fix((x + 0.3405mm, y + 0.2234mm)) p2
-  p3 := point
-  fix((x + 0.3405mm, y + 0.27787mm)) p3
-  p4 := point
-  fix((x + 0.3268mm, y + 0.3199mm)) p4
-  p5 := point
-  fix((x + 0.272mm, y + 0.3791mm)) p5
-  p6 := point
-  fix((x + 0.233mm, y + 0.3939mm)) p6
-  p7 := point
-  fix((x + 0.1824mm, y + 0.3939mm)) p7
-  p8 := point
-  fix((x + 0.12773mm, y + 0.3939mm)) p8
-  p9 := point
-  fix((x + 0.08367mm, y + 0.3759mm)) p9
-  p10 := point
-  fix((x + 0.01673mm, y + 0.3039mm)) p10
-  p11 := point
-  fix((x + 0mm, y + 0.25523mm)) p11
-  p12 := point
-  fix((x + 0mm, y + 0.1939mm)) p12
-  p13 := point
-  fix((x + 0mm, y + 0.13197mm)) p13
-  p14 := point
-  fix((x + 0.01747mm, y + 0.08417mm)) p14
-  p15 := point
-  fix((x + 0.08733mm, y + 0.01683mm)) p15
-  p16 := point
-  fix((x + 0.13593mm, y + 0mm)) p16
-  p17 := point
-  fix((x + 0.1982mm, y + 0mm)) p17
-  p18 := point
-  fix((x + 0.2226mm, y + 0mm)) p18
-  p19 := point
-  fix((x + 0.24587mm, y + 0.00302mm)) p19
-  p20 := point
-  fix((x + 0.29013mm, y + 0.01508mm)) p20
-  p21 := point
-  fix((x + 0.31183mm, y + 0.02257mm)) p21
-  p22 := point
-  fix((x + 0.3331mm, y + 0.0315mm)) p22
-  p23 := point
-  fix((x + 0.3331mm, y + 0.1002mm)) p23
-  p24 := point
-  fix((x + 0.3298mm, y + 0.1002mm)) p24
-  p25 := point
-  fix((x + 0.3188mm, y + 0.09027mm)) p25
-  p26 := point
-  fix((x + 0.30038mm, y + 0.08015mm)) p26
-  p27 := point
-  fix((x + 0.24872mm, y + 0.05955mm)) p27
-  p28 := point
-  fix((x + 0.22303mm, y + 0.0544mm)) p28
-  p29 := point
-  fix((x + 0.1975mm, y + 0.0544mm)) p29
-  p30 := point
-  fix((x + 0.17823mm, y + 0.0544mm)) p30
-  p31 := point
-  fix((x + 0.1606mm, y + 0.05708mm)) p31
-  p32 := point
-  fix((x + 0.1286mm, y + 0.06782mm)) p32
-  p33 := point
-  fix((x + 0.11477mm, y + 0.07587mm)) p33
-  p34 := point
-  fix((x + 0.1031mm, y + 0.0866mm)) p34
-  p35 := point
-  fix((x + 0.09103mm, y + 0.0976mm)) p35
-  p36 := point
-  fix((x + 0.08153mm, y + 0.11167mm)) p36
-  p37 := point
-  fix((x + 0.06767mm, y + 0.14593mm)) p37
-  p38 := point
-  fix((x + 0.0642mm, y + 0.16603mm)) p38
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := spline(p2, p3, p4, p5, p6, p7) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p7, p8, p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := spline(p12, p13, p14, p15, p16, p17) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_5 := spline(p17, p18, p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_6 := line(p22, p23)
-  e0_7 := line(p23, p24)
-  e0_8 := spline(p24, p25, p26, p27, p28, p29) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_9 := spline(p29, p30, p31, p32, p33, p34) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_10 := spline(p34, p35, p36, p37, p38, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  p39 := point
-  fix((x + 0.2791mm, y + 0.2378mm)) p39
-  p40 := point
-  fix((x + 0.0642mm, y + 0.2378mm)) p40
-  p41 := point
-  fix((x + 0.06687mm, y + 0.26747mm)) p41
-  p42 := point
-  fix((x + 0.07822mm, y + 0.29232mm)) p42
-  p43 := point
-  fix((x + 0.11828mm, y + 0.33238mm)) p43
-  p44 := point
-  fix((x + 0.1452mm, y + 0.3424mm)) p44
-  p45 := point
-  fix((x + 0.179mm, y + 0.3424mm)) p45
-  p46 := point
-  fix((x + 0.2126mm, y + 0.3424mm)) p46
-  p47 := point
-  fix((x + 0.23762mm, y + 0.33328mm)) p47
-  p48 := point
-  fix((x + 0.27048mm, y + 0.29682mm)) p48
-  p49 := point
-  fix((x + 0.27883mm, y + 0.27107mm)) p49
-  e1_0 := line(p39, p40)
-  e1_1 := spline(p40, p41, p42, p43, p44, p45) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_2 := spline(p45, p46, p47, p48, p49, p39) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  hole1 := face(e1_0, e1_1, e1_2)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, holes: hole1)
+  repeat q in [
+    (0.0642mm, 0.1891mm), (0.3405mm, 0.1891mm), (0.3405mm, 0.2234mm), (0.3405mm, 0.27787mm),
+    (0.3268mm, 0.3199mm), (0.272mm, 0.3791mm), (0.233mm, 0.3939mm), (0.1824mm, 0.3939mm),
+    (0.12773mm, 0.3939mm), (0.08367mm, 0.3759mm), (0.01673mm, 0.3039mm), (0mm, 0.25523mm),
+    (0mm, 0.1939mm), (0mm, 0.13197mm), (0.01747mm, 0.08417mm), (0.08733mm, 0.01683mm),
+    (0.13593mm, 0mm), (0.1982mm, 0mm), (0.2226mm, 0mm), (0.24587mm, 0.00302mm),
+    (0.29013mm, 0.01508mm), (0.31183mm, 0.02257mm), (0.3331mm, 0.0315mm), (0.3331mm, 0.1002mm),
+    (0.3298mm, 0.1002mm), (0.3188mm, 0.09027mm), (0.30038mm, 0.08015mm), (0.24872mm, 0.05955mm),
+    (0.22303mm, 0.0544mm), (0.1975mm, 0.0544mm), (0.17823mm, 0.0544mm), (0.1606mm, 0.05708mm),
+    (0.1286mm, 0.06782mm), (0.11477mm, 0.07587mm), (0.1031mm, 0.0866mm), (0.09103mm, 0.0976mm),
+    (0.08153mm, 0.11167mm), (0.06767mm, 0.14593mm), (0.0642mm, 0.16603mm), (0.2791mm, 0.2378mm),
+    (0.0642mm, 0.2378mm), (0.06687mm, 0.26747mm), (0.07822mm, 0.29232mm), (0.11828mm, 0.33238mm),
+    (0.1452mm, 0.3424mm), (0.179mm, 0.3424mm), (0.2126mm, 0.3424mm), (0.23762mm, 0.33328mm),
+    (0.27048mm, 0.29682mm), (0.27883mm, 0.27107mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [2, 7, 12, 17, 24, 29, 40] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[34], p[35], p[36], p[37], p[38], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  w1 := spline(p[45], p[46], p[47], p[48], p[49], p[39]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  hole1 := face(p[39], p[40], c[6], w1)
+  outline := face(
+    p[0], p[1], p[2], c[0], c[1], c[2], c[3], p[23], p[24], c[4], c[5], w0, holes: hole1
+  )
 }
 component W1(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.05mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.1417mm, y + 0.1261mm)) p1
-  p2 := point
-  fix((x + 0.0601mm, y + 0.1261mm)) p2
-  p3 := point
-  fix((x + 0mm, y + 0mm)) p3
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := line(p3, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3)
+  repeat q in [(0.05mm, 0mm), (0.1417mm, 0.1261mm), (0.0601mm, 0.1261mm), (0mm, 0mm)] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  outline := face(p[0], p[1], p[2], p[3], -> close)
 }
 component W2(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2307mm, y + 0.3065mm)) p0
-  p1 := point
-  fix((x + 0.2341mm, y + 0.3065mm)) p1
-  p2 := point
-  fix((x + 0.2341mm, y + 0.3713mm)) p2
-  p3 := point
-  fix((x + 0.22423mm, y + 0.37283mm)) p3
-  p4 := point
-  fix((x + 0.21683mm, y + 0.37388mm)) p4
-  p5 := point
-  fix((x + 0.20697mm, y + 0.37502mm)) p5
-  p6 := point
-  fix((x + 0.19903mm, y + 0.3753mm)) p6
-  p7 := point
-  fix((x + 0.1881mm, y + 0.3753mm)) p7
-  p8 := point
-  fix((x + 0.16817mm, y + 0.3753mm)) p8
-  p9 := point
-  fix((x + 0.14863mm, y + 0.3711mm)) p9
-  p10 := point
-  fix((x + 0.11037mm, y + 0.3543mm)) p10
-  p11 := point
-  fix((x + 0.08827mm, y + 0.34003mm)) p11
-  p12 := point
-  fix((x + 0.0632mm, y + 0.3199mm)) p12
-  p13 := point
-  fix((x + 0.0632mm, y + 0.3753mm)) p13
-  p14 := point
-  fix((x + 0mm, y + 0.3753mm)) p14
-  p15 := point
-  fix((x + 0mm, y + 0mm)) p15
-  p16 := point
-  fix((x + 0.0632mm, y + 0mm)) p16
-  p17 := point
-  fix((x + 0.0632mm, y + 0.266mm)) p17
-  p18 := point
-  fix((x + 0.07993mm, y + 0.2796mm)) p18
-  p19 := point
-  fix((x + 0.09737mm, y + 0.29072mm)) p19
-  p20 := point
-  fix((x + 0.13363mm, y + 0.30798mm)) p20
-  p21 := point
-  fix((x + 0.15247mm, y + 0.3123mm)) p21
-  p22 := point
-  fix((x + 0.172mm, y + 0.3123mm)) p22
-  p23 := point
-  fix((x + 0.18407mm, y + 0.3123mm)) p23
-  p24 := point
-  fix((x + 0.19452mm, y + 0.31185mm)) p24
-  p25 := point
-  fix((x + 0.21218mm, y + 0.31005mm)) p25
-  p26 := point
-  fix((x + 0.2213mm, y + 0.30857mm)) p26
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := spline(p2, p3, p4, p5, p6, p7) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p7, p8, p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := line(p12, p13)
-  e0_5 := line(p13, p14)
-  e0_6 := line(p14, p15)
-  e0_7 := line(p15, p16)
-  e0_8 := line(p16, p17)
-  e0_9 := spline(p17, p18, p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_10 := spline(p22, p23, p24, p25, p26, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10)
+  repeat q in [
+    (0.2307mm, 0.3065mm), (0.2341mm, 0.3065mm), (0.2341mm, 0.3713mm), (0.22423mm, 0.37283mm),
+    (0.21683mm, 0.37388mm), (0.20697mm, 0.37502mm), (0.19903mm, 0.3753mm), (0.1881mm, 0.3753mm),
+    (0.16817mm, 0.3753mm), (0.14863mm, 0.3711mm), (0.11037mm, 0.3543mm), (0.08827mm, 0.34003mm),
+    (0.0632mm, 0.3199mm), (0.0632mm, 0.3753mm), (0mm, 0.3753mm), (0mm, 0mm), (0.0632mm, 0mm),
+    (0.0632mm, 0.266mm), (0.07993mm, 0.2796mm), (0.09737mm, 0.29072mm), (0.13363mm, 0.30798mm),
+    (0.15247mm, 0.3123mm), (0.172mm, 0.3123mm), (0.18407mm, 0.3123mm), (0.19452mm, 0.31185mm),
+    (0.21218mm, 0.31005mm), (0.2213mm, 0.30857mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [2, 7, 17] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[22], p[23], p[24], p[25], p[26], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  outline := face(p[0], p[1], p[2], c[0], c[1], p[13], p[14], p[15], p[16], p[17], c[2], w0)
 }
 component W3(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.1733mm, y + 0.3954mm)) p0
-  p1 := point
-  fix((x + 0.12023mm, y + 0.3954mm)) p1
-  p2 := point
-  fix((x + 0.07808mm, y + 0.37768mm)) p2
-  p3 := point
-  fix((x + 0.01562mm, y + 0.30682mm)) p3
-  p4 := point
-  fix((x + 0mm, y + 0.25858mm)) p4
-  p5 := point
-  fix((x + 0mm, y + 0.13652mm)) p5
-  p6 := point
-  fix((x + 0.01562mm, y + 0.08833mm)) p6
-  p7 := point
-  fix((x + 0.07808mm, y + 0.01767mm)) p7
-  p8 := point
-  fix((x + 0.12023mm, y + 0mm)) p8
-  p9 := point
-  fix((x + 0.1733mm, y + 0mm)) p9
-  p10 := point
-  fix((x + 0.2259mm, y + 0mm)) p10
-  p11 := point
-  fix((x + 0.26787mm, y + 0.01767mm)) p11
-  p12 := point
-  fix((x + 0.33053mm, y + 0.08833mm)) p12
-  p13 := point
-  fix((x + 0.3462mm, y + 0.13652mm)) p13
-  p14 := point
-  fix((x + 0.3462mm, y + 0.25858mm)) p14
-  p15 := point
-  fix((x + 0.33053mm, y + 0.30682mm)) p15
-  p16 := point
-  fix((x + 0.26787mm, y + 0.37768mm)) p16
-  p17 := point
-  fix((x + 0.2259mm, y + 0.3954mm)) p17
-  e0_0 := spline(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9) knots [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4]
-  e0_1 := spline(p9, p10, p11, p12, p13, p14, p15, p16, p17, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4]
-  p18 := point
-  fix((x + 0.2811mm, y + 0.1976mm)) p18
-  p19 := point
-  fix((x + 0.2811mm, y + 0.1502mm)) p19
-  p20 := point
-  fix((x + 0.27152mm, y + 0.1145mm)) p20
-  p21 := point
-  fix((x + 0.23318mm, y + 0.0665mm)) p21
-  p22 := point
-  fix((x + 0.20683mm, y + 0.0545mm)) p22
-  p23 := point
-  fix((x + 0.1733mm, y + 0.0545mm)) p23
-  p24 := point
-  fix((x + 0.13923mm, y + 0.0545mm)) p24
-  p25 := point
-  fix((x + 0.11268mm, y + 0.06662mm)) p25
-  p26 := point
-  fix((x + 0.07462mm, y + 0.11508mm)) p26
-  p27 := point
-  fix((x + 0.0651mm, y + 0.15067mm)) p27
-  p28 := point
-  fix((x + 0.0651mm, y + 0.1976mm)) p28
-  p29 := point
-  fix((x + 0.0651mm, y + 0.24607mm)) p29
-  p30 := point
-  fix((x + 0.07457mm, y + 0.28208mm)) p30
-  p31 := point
-  fix((x + 0.11243mm, y + 0.32922mm)) p31
-  p32 := point
-  fix((x + 0.13903mm, y + 0.341mm)) p32
-  p33 := point
-  fix((x + 0.1733mm, y + 0.341mm)) p33
-  p34 := point
-  fix((x + 0.2071mm, y + 0.341mm)) p34
-  p35 := point
-  fix((x + 0.23352mm, y + 0.32922mm)) p35
-  p36 := point
-  fix((x + 0.27158mm, y + 0.28208mm)) p36
-  p37 := point
-  fix((x + 0.2811mm, y + 0.24607mm)) p37
-  e1_0 := spline(p18, p19, p20, p21, p22, p23) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_1 := spline(p23, p24, p25, p26, p27, p28) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_2 := spline(p28, p29, p30, p31, p32, p33) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_3 := spline(p33, p34, p35, p36, p37, p18) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  hole1 := face(e1_0, e1_1, e1_2, e1_3)
-  outline := face(e0_0, e0_1, holes: hole1)
+  repeat q in [
+    (0.1733mm, 0.3954mm), (0.12023mm, 0.3954mm), (0.07808mm, 0.37768mm), (0.01562mm, 0.30682mm),
+    (0mm, 0.25858mm), (0mm, 0.13652mm), (0.01562mm, 0.08833mm), (0.07808mm, 0.01767mm),
+    (0.12023mm, 0mm), (0.1733mm, 0mm), (0.2259mm, 0mm), (0.26787mm, 0.01767mm),
+    (0.33053mm, 0.08833mm), (0.3462mm, 0.13652mm), (0.3462mm, 0.25858mm), (0.33053mm, 0.30682mm),
+    (0.26787mm, 0.37768mm), (0.2259mm, 0.3954mm), (0.2811mm, 0.1976mm), (0.2811mm, 0.1502mm),
+    (0.27152mm, 0.1145mm), (0.23318mm, 0.0665mm), (0.20683mm, 0.0545mm), (0.1733mm, 0.0545mm),
+    (0.13923mm, 0.0545mm), (0.11268mm, 0.06662mm), (0.07462mm, 0.11508mm), (0.0651mm, 0.15067mm),
+    (0.0651mm, 0.1976mm), (0.0651mm, 0.24607mm), (0.07457mm, 0.28208mm), (0.11243mm, 0.32922mm),
+    (0.13903mm, 0.341mm), (0.1733mm, 0.341mm), (0.2071mm, 0.341mm), (0.23352mm, 0.32922mm),
+    (0.27158mm, 0.28208mm), (0.2811mm, 0.24607mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [18, 23, 28] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[33], p[34], p[35], p[36], p[37], p[18]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  l0 := spline(
+    p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]
+  ) knots [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4]
+  l1 := spline(
+    p[9], p[10], p[11], p[12], p[13], p[14], p[15], p[16], p[17], p[0]
+  ) knots [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4]
+  hole1 := face(c[0], c[1], c[2], w0)
+  outline := face(l0, l1, holes: hole1)
 }
 component W4(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2992mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.3815mm, y + 0mm)) p1
-  p2 := point
-  fix((x + 0.3815mm, y + 0.5mm)) p2
-  p3 := point
-  fix((x + 0.3194mm, y + 0.5mm)) p3
-  p4 := point
-  fix((x + 0.3194mm, y + 0.0916mm)) p4
-  p5 := point
-  fix((x + 0.1031mm, y + 0.5mm)) p5
-  p6 := point
-  fix((x + 0mm, y + 0.5mm)) p6
-  p7 := point
-  fix((x + 0mm, y + 0mm)) p7
-  p8 := point
-  fix((x + 0.0622mm, y + 0mm)) p8
-  p9 := point
-  fix((x + 0.0622mm, y + 0.4472mm)) p9
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := line(p3, p4)
-  e0_4 := line(p4, p5)
-  e0_5 := line(p5, p6)
-  e0_6 := line(p6, p7)
-  e0_7 := line(p7, p8)
-  e0_8 := line(p8, p9)
-  e0_9 := line(p9, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9)
+  repeat q in [
+    (0.2992mm, 0mm), (0.3815mm, 0mm), (0.3815mm, 0.5mm), (0.3194mm, 0.5mm), (0.3194mm, 0.0916mm),
+    (0.1031mm, 0.5mm), (0mm, 0.5mm), (0mm, 0mm), (0.0622mm, 0mm), (0.0622mm, 0.4472mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  outline := face(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], -> close)
 }
 component W5(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.0631mm, y + 0mm)) p1
-  p2 := point
-  fix((x + 0.0631mm, y + 0.5229mm)) p2
-  p3 := point
-  fix((x + 0mm, y + 0.5229mm)) p3
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := line(p3, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3)
+  repeat q in [(0mm, 0mm), (0.0631mm, 0mm), (0.0631mm, 0.5229mm), (0mm, 0.5229mm)] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  outline := face(p[0], p[1], p[2], p[3], -> close)
 }
 component W6(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2559mm, y + 0.01mm)) p0
-  p1 := point
-  fix((x + 0.3187mm, y + 0.01mm)) p1
-  p2 := point
-  fix((x + 0.3187mm, y + 0.2653mm)) p2
-  p3 := point
-  fix((x + 0.3187mm, y + 0.28957mm)) p3
-  p4 := point
-  fix((x + 0.315mm, y + 0.3099mm)) p4
-  p5 := point
-  fix((x + 0.3002mm, y + 0.3427mm)) p5
-  p6 := point
-  fix((x + 0.28947mm, y + 0.35607mm)) p6
-  p7 := point
-  fix((x + 0.2754mm, y + 0.3664mm)) p7
-  p8 := point
-  fix((x + 0.26107mm, y + 0.37693mm)) p8
-  p9 := point
-  fix((x + 0.2441mm, y + 0.3844mm)) p9
-  p10 := point
-  fix((x + 0.2049mm, y + 0.3932mm)) p10
-  p11 := point
-  fix((x + 0.1819mm, y + 0.3954mm)) p11
-  p12 := point
-  fix((x + 0.1555mm, y + 0.3954mm)) p12
-  p13 := point
-  fix((x + 0.1329mm, y + 0.3954mm)) p13
-  p14 := point
-  fix((x + 0.10995mm, y + 0.39337mm)) p14
-  p15 := point
-  fix((x + 0.06335mm, y + 0.38523mm)) p15
-  p16 := point
-  fix((x + 0.04557mm, y + 0.38153mm)) p16
-  p17 := point
-  fix((x + 0.0333mm, y + 0.3782mm)) p17
-  p18 := point
-  fix((x + 0.0333mm, y + 0.3137mm)) p18
-  p19 := point
-  fix((x + 0.0366mm, y + 0.3137mm)) p19
-  p20 := point
-  fix((x + 0.05833mm, y + 0.32257mm)) p20
-  p21 := point
-  fix((x + 0.07938mm, y + 0.32932mm)) p21
-  p22 := point
-  fix((x + 0.12012mm, y + 0.33858mm)) p22
-  p23 := point
-  fix((x + 0.13857mm, y + 0.3409mm)) p23
-  p24 := point
-  fix((x + 0.1551mm, y + 0.3409mm)) p24
-  p25 := point
-  fix((x + 0.16877mm, y + 0.3409mm)) p25
-  p26 := point
-  fix((x + 0.18187mm, y + 0.34mm)) p26
-  p27 := point
-  fix((x + 0.20693mm, y + 0.3364mm)) p27
-  p28 := point
-  fix((x + 0.2177mm, y + 0.3329mm)) p28
-  p29 := point
-  fix((x + 0.2267mm, y + 0.3277mm)) p29
-  p30 := point
-  fix((x + 0.2361mm, y + 0.32223mm)) p30
-  p31 := point
-  fix((x + 0.24332mm, y + 0.31473mm)) p31
-  p32 := point
-  fix((x + 0.25338mm, y + 0.29567mm)) p32
-  p33 := point
-  fix((x + 0.2559mm, y + 0.28363mm)) p33
-  p34 := point
-  fix((x + 0.2559mm, y + 0.2691mm)) p34
-  p35 := point
-  fix((x + 0.2559mm, y + 0.2593mm)) p35
-  p36 := point
-  fix((x + 0.21917mm, y + 0.2575mm)) p36
-  p37 := point
-  fix((x + 0.1848mm, y + 0.2548mm)) p37
-  p38 := point
-  fix((x + 0.1208mm, y + 0.2476mm)) p38
-  p39 := point
-  fix((x + 0.09337mm, y + 0.24073mm)) p39
-  p40 := point
-  fix((x + 0.0705mm, y + 0.2306mm)) p40
-  p41 := point
-  fix((x + 0.0479mm, y + 0.22047mm)) p41
-  p42 := point
-  fix((x + 0.0305mm, y + 0.20658mm)) p42
-  p43 := point
-  fix((x + 0.0061mm, y + 0.17132mm)) p43
-  p44 := point
-  fix((x + 0mm, y + 0.14823mm)) p44
-  p45 := point
-  fix((x + 0mm, y + 0.1197mm)) p45
-  p46 := point
-  fix((x + 0mm, y + 0.08483mm)) p46
-  p47 := point
-  fix((x + 0.01175mm, y + 0.05617mm)) p47
-  p48 := point
-  fix((x + 0.05875mm, y + 0.01123mm)) p48
-  p49 := point
-  fix((x + 0.0874mm, y + 0mm)) p49
-  p50 := point
-  fix((x + 0.1212mm, y + 0mm)) p50
-  p51 := point
-  fix((x + 0.1396mm, y + 0mm)) p51
-  p52 := point
-  fix((x + 0.15562mm, y + 0.00173mm)) p52
-  p53 := point
-  fix((x + 0.18288mm, y + 0.00867mm)) p53
-  p54 := point
-  fix((x + 0.19497mm, y + 0.013mm)) p54
-  p55 := point
-  fix((x + 0.2055mm, y + 0.0182mm)) p55
-  p56 := point
-  fix((x + 0.21443mm, y + 0.02227mm)) p56
-  p57 := point
-  fix((x + 0.22367mm, y + 0.02772mm)) p57
-  p58 := point
-  fix((x + 0.24273mm, y + 0.04138mm)) p58
-  p59 := point
-  fix((x + 0.2503mm, y + 0.04673mm)) p59
-  p60 := point
-  fix((x + 0.2559mm, y + 0.0506mm)) p60
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := spline(p2, p3, p4, p5, p6, p7) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p7, p8, p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := spline(p12, p13, p14, p15, p16, p17) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_5 := line(p17, p18)
-  e0_6 := line(p18, p19)
-  e0_7 := spline(p19, p20, p21, p22, p23, p24) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_8 := spline(p24, p25, p26, p27, p28, p29) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_9 := spline(p29, p30, p31, p32, p33, p34) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_10 := line(p34, p35)
-  e0_11 := spline(p35, p36, p37, p38, p39, p40) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := spline(p40, p41, p42, p43, p44, p45) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_13 := spline(p45, p46, p47, p48, p49, p50) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_14 := spline(p50, p51, p52, p53, p54, p55) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_15 := spline(p55, p56, p57, p58, p59, p60) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_16 := line(p60, p0)
-  p61 := point
-  fix((x + 0.2559mm, y + 0.2077mm)) p61
-  p62 := point
-  fix((x + 0.2559mm, y + 0.1029mm)) p62
-  p63 := point
-  fix((x + 0.24023mm, y + 0.09077mm)) p63
-  p64 := point
-  fix((x + 0.22322mm, y + 0.08037mm)) p64
-  p65 := point
-  fix((x + 0.18648mm, y + 0.06303mm)) p65
-  p66 := point
-  fix((x + 0.16623mm, y + 0.0587mm)) p66
-  p67 := point
-  fix((x + 0.1441mm, y + 0.0587mm)) p67
-  p68 := point
-  fix((x + 0.11743mm, y + 0.0587mm)) p68
-  p69 := point
-  fix((x + 0.09762mm, y + 0.06415mm)) p69
-  p70 := point
-  fix((x + 0.07168mm, y + 0.08595mm)) p70
-  p71 := point
-  fix((x + 0.0652mm, y + 0.1022mm)) p71
-  p72 := point
-  fix((x + 0.0652mm, y + 0.1238mm)) p72
-  p73 := point
-  fix((x + 0.0652mm, y + 0.14287mm)) p73
-  p74 := point
-  fix((x + 0.07078mm, y + 0.15785mm)) p74
-  p75 := point
-  fix((x + 0.09312mm, y + 0.17965mm)) p75
-  p76 := point
-  fix((x + 0.10777mm, y + 0.1877mm)) p76
-  p77 := point
-  fix((x + 0.1259mm, y + 0.1929mm)) p77
-  p78 := point
-  fix((x + 0.14117mm, y + 0.19717mm)) p78
-  p79 := point
-  fix((x + 0.16183mm, y + 0.20042mm)) p79
-  p80 := point
-  fix((x + 0.21397mm, y + 0.20488mm)) p80
-  p81 := point
-  fix((x + 0.23663mm, y + 0.20657mm)) p81
-  e1_0 := line(p61, p62)
-  e1_1 := spline(p62, p63, p64, p65, p66, p67) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_2 := spline(p67, p68, p69, p70, p71, p72) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_3 := spline(p72, p73, p74, p75, p76, p77) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_4 := spline(p77, p78, p79, p80, p81, p61) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  hole1 := face(e1_0, e1_1, e1_2, e1_3, e1_4)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, holes: hole1)
+  repeat q in [
+    (0.2559mm, 0.01mm), (0.3187mm, 0.01mm), (0.3187mm, 0.2653mm), (0.3187mm, 0.28957mm),
+    (0.315mm, 0.3099mm), (0.3002mm, 0.3427mm), (0.28947mm, 0.35607mm), (0.2754mm, 0.3664mm),
+    (0.26107mm, 0.37693mm), (0.2441mm, 0.3844mm), (0.2049mm, 0.3932mm), (0.1819mm, 0.3954mm),
+    (0.1555mm, 0.3954mm), (0.1329mm, 0.3954mm), (0.10995mm, 0.39337mm), (0.06335mm, 0.38523mm),
+    (0.04557mm, 0.38153mm), (0.0333mm, 0.3782mm), (0.0333mm, 0.3137mm), (0.0366mm, 0.3137mm),
+    (0.05833mm, 0.32257mm), (0.07938mm, 0.32932mm), (0.12012mm, 0.33858mm), (0.13857mm, 0.3409mm),
+    (0.1551mm, 0.3409mm), (0.16877mm, 0.3409mm), (0.18187mm, 0.34mm), (0.20693mm, 0.3364mm),
+    (0.2177mm, 0.3329mm), (0.2267mm, 0.3277mm), (0.2361mm, 0.32223mm), (0.24332mm, 0.31473mm),
+    (0.25338mm, 0.29567mm), (0.2559mm, 0.28363mm), (0.2559mm, 0.2691mm), (0.2559mm, 0.2593mm),
+    (0.21917mm, 0.2575mm), (0.1848mm, 0.2548mm), (0.1208mm, 0.2476mm), (0.09337mm, 0.24073mm),
+    (0.0705mm, 0.2306mm), (0.0479mm, 0.22047mm), (0.0305mm, 0.20658mm), (0.0061mm, 0.17132mm),
+    (0mm, 0.14823mm), (0mm, 0.1197mm), (0mm, 0.08483mm), (0.01175mm, 0.05617mm),
+    (0.05875mm, 0.01123mm), (0.0874mm, 0mm), (0.1212mm, 0mm), (0.1396mm, 0mm),
+    (0.15562mm, 0.00173mm), (0.18288mm, 0.00867mm), (0.19497mm, 0.013mm), (0.2055mm, 0.0182mm),
+    (0.21443mm, 0.02227mm), (0.22367mm, 0.02772mm), (0.24273mm, 0.04138mm), (0.2503mm, 0.04673mm),
+    (0.2559mm, 0.0506mm), (0.2559mm, 0.2077mm), (0.2559mm, 0.1029mm), (0.24023mm, 0.09077mm),
+    (0.22322mm, 0.08037mm), (0.18648mm, 0.06303mm), (0.16623mm, 0.0587mm), (0.1441mm, 0.0587mm),
+    (0.11743mm, 0.0587mm), (0.09762mm, 0.06415mm), (0.07168mm, 0.08595mm), (0.0652mm, 0.1022mm),
+    (0.0652mm, 0.1238mm), (0.0652mm, 0.14287mm), (0.07078mm, 0.15785mm), (0.09312mm, 0.17965mm),
+    (0.10777mm, 0.1877mm), (0.1259mm, 0.1929mm), (0.14117mm, 0.19717mm), (0.16183mm, 0.20042mm),
+    (0.21397mm, 0.20488mm), (0.23663mm, 0.20657mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [2, 7, 12, 19, 24, 29, 35, 40, 45, 50, 55, 62, 67, 72] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[77], p[78], p[79], p[80], p[81], p[61]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  hole1 := face(p[61], p[62], c[11], c[12], c[13], w0)
+  outline := face(
+    p[0], p[1], p[2], c[0], c[1], c[2], p[18], p[19], c[3], c[4], c[5], p[35], c[6], c[7], c[8],
+    c[9], c[10], p[0], holes: hole1
+  )
 }
 component W7(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2931mm, y + 0.1174mm)) p0
-  p1 := point
-  fix((x + 0.2931mm, y + 0.1448mm)) p1
-  p2 := point
-  fix((x + 0.28517mm, y + 0.1668mm)) p2
-  p3 := point
-  fix((x + 0.2693mm, y + 0.1834mm)) p3
-  p4 := point
-  fix((x + 0.25337mm, y + 0.19973mm)) p4
-  p5 := point
-  fix((x + 0.23073mm, y + 0.21127mm)) p5
-  p6 := point
-  fix((x + 0.2014mm, y + 0.218mm)) p6
-  p7 := point
-  fix((x + 0.1918mm, y + 0.22027mm)) p7
-  p8 := point
-  fix((x + 0.17978mm, y + 0.22275mm)) p8
-  p9 := point
-  fix((x + 0.15092mm, y + 0.22815mm)) p9
-  p10 := point
-  fix((x + 0.13787mm, y + 0.23083mm)) p10
-  p11 := point
-  fix((x + 0.1262mm, y + 0.2335mm)) p11
-  p12 := point
-  fix((x + 0.1052mm, y + 0.23843mm)) p12
-  p13 := point
-  fix((x + 0.09mm, y + 0.24483mm)) p13
-  p14 := point
-  fix((x + 0.0806mm, y + 0.2527mm)) p14
-  p15 := point
-  fix((x + 0.07093mm, y + 0.26057mm)) p15
-  p16 := point
-  fix((x + 0.0661mm, y + 0.27223mm)) p16
-  p17 := point
-  fix((x + 0.0661mm, y + 0.2877mm)) p17
-  p18 := point
-  fix((x + 0.0661mm, y + 0.30537mm)) p18
-  p19 := point
-  fix((x + 0.07405mm, y + 0.31867mm)) p19
-  p20 := point
-  fix((x + 0.10585mm, y + 0.33653mm)) p20
-  p21 := point
-  fix((x + 0.12533mm, y + 0.341mm)) p21
-  p22 := point
-  fix((x + 0.1484mm, y + 0.341mm)) p22
-  p23 := point
-  fix((x + 0.17053mm, y + 0.341mm)) p23
-  p24 := point
-  fix((x + 0.19313mm, y + 0.33685mm)) p24
-  p25 := point
-  fix((x + 0.23927mm, y + 0.32025mm)) p25
-  p26 := point
-  fix((x + 0.25887mm, y + 0.31007mm)) p26
-  p27 := point
-  fix((x + 0.275mm, y + 0.298mm)) p27
-  p28 := point
-  fix((x + 0.2783mm, y + 0.298mm)) p28
-  p29 := point
-  fix((x + 0.2783mm, y + 0.3657mm)) p29
-  p30 := point
-  fix((x + 0.2631mm, y + 0.37357mm)) p30
-  p31 := point
-  fix((x + 0.24403mm, y + 0.38025mm)) p31
-  p32 := point
-  fix((x + 0.19817mm, y + 0.39125mm)) p32
-  p33 := point
-  fix((x + 0.1755mm, y + 0.394mm)) p33
-  p34 := point
-  fix((x + 0.1531mm, y + 0.394mm)) p34
-  p35 := point
-  fix((x + 0.12917mm, y + 0.394mm)) p35
-  p36 := point
-  fix((x + 0.10752mm, y + 0.39092mm)) p36
-  p37 := point
-  fix((x + 0.06878mm, y + 0.37858mm)) p37
-  p38 := point
-  fix((x + 0.05283mm, y + 0.37023mm)) p38
-  p39 := point
-  fix((x + 0.0403mm, y + 0.3597mm)) p39
-  p40 := point
-  fix((x + 0.0273mm, y + 0.3489mm)) p40
-  p41 := point
-  fix((x + 0.0176mm, y + 0.33667mm)) p41
-  p42 := point
-  fix((x + 0.0048mm, y + 0.30933mm)) p42
-  p43 := point
-  fix((x + 0.0016mm, y + 0.29477mm)) p43
-  p44 := point
-  fix((x + 0.0016mm, y + 0.2793mm)) p44
-  p45 := point
-  fix((x + 0.0016mm, y + 0.25463mm)) p45
-  p46 := point
-  fix((x + 0.00848mm, y + 0.23382mm)) p46
-  p47 := point
-  fix((x + 0.03602mm, y + 0.19988mm)) p47
-  p48 := point
-  fix((x + 0.05937mm, y + 0.18703mm)) p48
-  p49 := point
-  fix((x + 0.0923mm, y + 0.1783mm)) p49
-  p50 := point
-  fix((x + 0.10417mm, y + 0.17517mm)) p50
-  p51 := point
-  fix((x + 0.11732mm, y + 0.17225mm)) p51
-  p52 := point
-  fix((x + 0.14618mm, y + 0.16685mm)) p52
-  p53 := point
-  fix((x + 0.1579mm, y + 0.1645mm)) p53
-  p54 := point
-  fix((x + 0.1669mm, y + 0.1625mm)) p54
-  p55 := point
-  fix((x + 0.19103mm, y + 0.1571mm)) p55
-  p56 := point
-  fix((x + 0.20735mm, y + 0.1506mm)) p56
-  p57 := point
-  fix((x + 0.22435mm, y + 0.1354mm)) p57
-  p58 := point
-  fix((x + 0.2286mm, y + 0.1242mm)) p58
-  p59 := point
-  fix((x + 0.2286mm, y + 0.1094mm)) p59
-  p60 := point
-  fix((x + 0.2286mm, y + 0.08993mm)) p60
-  p61 := point
-  fix((x + 0.22077mm, y + 0.07567mm)) p61
-  p62 := point
-  fix((x + 0.18943mm, y + 0.05753mm)) p62
-  p63 := point
-  fix((x + 0.16773mm, y + 0.053mm)) p63
-  p64 := point
-  fix((x + 0.14mm, y + 0.053mm)) p64
-  p65 := point
-  fix((x + 0.1176mm, y + 0.053mm)) p65
-  p66 := point
-  fix((x + 0.0942mm, y + 0.0574mm)) p66
-  p67 := point
-  fix((x + 0.0454mm, y + 0.075mm)) p67
-  p68 := point
-  fix((x + 0.02323mm, y + 0.08683mm)) p68
-  p69 := point
-  fix((x + 0.0033mm, y + 0.1017mm)) p69
-  p70 := point
-  fix((x + 0mm, y + 0.1017mm)) p70
-  p71 := point
-  fix((x + 0mm, y + 0.0313mm)) p71
-  p72 := point
-  fix((x + 0.01567mm, y + 0.02357mm)) p72
-  p73 := point
-  fix((x + 0.03508mm, y + 0.01642mm)) p73
-  p74 := point
-  fix((x + 0.08142mm, y + 0.00328mm)) p74
-  p75 := point
-  fix((x + 0.10687mm, y + 0mm)) p75
-  p76 := point
-  fix((x + 0.1346mm, y + 0mm)) p76
-  p77 := point
-  fix((x + 0.18367mm, y + 0mm)) p77
-  p78 := point
-  fix((x + 0.22235mm, y + 0.01098mm)) p78
-  p79 := point
-  fix((x + 0.27895mm, y + 0.05492mm)) p79
-  p80 := point
-  fix((x + 0.2931mm, y + 0.08307mm)) p80
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := spline(p3, p4, p5, p6) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_2 := spline(p6, p7, p8, p9, p10, p11) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p11, p12, p13, p14) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_4 := spline(p14, p15, p16, p17) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_5 := spline(p17, p18, p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_6 := spline(p22, p23, p24, p25, p26, p27) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_7 := line(p27, p28)
-  e0_8 := line(p28, p29)
-  e0_9 := spline(p29, p30, p31, p32, p33, p34) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_10 := spline(p34, p35, p36, p37, p38, p39) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_11 := spline(p39, p40, p41, p42, p43, p44) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := spline(p44, p45, p46, p47, p48, p49) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_13 := spline(p49, p50, p51, p52, p53, p54) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_14 := spline(p54, p55, p56, p57, p58, p59) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_15 := spline(p59, p60, p61, p62, p63, p64) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_16 := spline(p64, p65, p66, p67, p68, p69) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_17 := line(p69, p70)
-  e0_18 := line(p70, p71)
-  e0_19 := spline(p71, p72, p73, p74, p75, p76) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_20 := spline(p76, p77, p78, p79, p80, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, e0_17, e0_18, e0_19, e0_20)
+  repeat q in [
+    (0.2931mm, 0.1174mm), (0.2931mm, 0.1448mm), (0.28517mm, 0.1668mm), (0.2693mm, 0.1834mm),
+    (0.25337mm, 0.19973mm), (0.23073mm, 0.21127mm), (0.2014mm, 0.218mm), (0.1918mm, 0.22027mm),
+    (0.17978mm, 0.22275mm), (0.15092mm, 0.22815mm), (0.13787mm, 0.23083mm), (0.1262mm, 0.2335mm),
+    (0.1052mm, 0.23843mm), (0.09mm, 0.24483mm), (0.0806mm, 0.2527mm), (0.07093mm, 0.26057mm),
+    (0.0661mm, 0.27223mm), (0.0661mm, 0.2877mm), (0.0661mm, 0.30537mm), (0.07405mm, 0.31867mm),
+    (0.10585mm, 0.33653mm), (0.12533mm, 0.341mm), (0.1484mm, 0.341mm), (0.17053mm, 0.341mm),
+    (0.19313mm, 0.33685mm), (0.23927mm, 0.32025mm), (0.25887mm, 0.31007mm), (0.275mm, 0.298mm),
+    (0.2783mm, 0.298mm), (0.2783mm, 0.3657mm), (0.2631mm, 0.37357mm), (0.24403mm, 0.38025mm),
+    (0.19817mm, 0.39125mm), (0.1755mm, 0.394mm), (0.1531mm, 0.394mm), (0.12917mm, 0.394mm),
+    (0.10752mm, 0.39092mm), (0.06878mm, 0.37858mm), (0.05283mm, 0.37023mm), (0.0403mm, 0.3597mm),
+    (0.0273mm, 0.3489mm), (0.0176mm, 0.33667mm), (0.0048mm, 0.30933mm), (0.0016mm, 0.29477mm),
+    (0.0016mm, 0.2793mm), (0.0016mm, 0.25463mm), (0.00848mm, 0.23382mm), (0.03602mm, 0.19988mm),
+    (0.05937mm, 0.18703mm), (0.0923mm, 0.1783mm), (0.10417mm, 0.17517mm), (0.11732mm, 0.17225mm),
+    (0.14618mm, 0.16685mm), (0.1579mm, 0.1645mm), (0.1669mm, 0.1625mm), (0.19103mm, 0.1571mm),
+    (0.20735mm, 0.1506mm), (0.22435mm, 0.1354mm), (0.2286mm, 0.1242mm), (0.2286mm, 0.1094mm),
+    (0.2286mm, 0.08993mm), (0.22077mm, 0.07567mm), (0.18943mm, 0.05753mm), (0.16773mm, 0.053mm),
+    (0.14mm, 0.053mm), (0.1176mm, 0.053mm), (0.0942mm, 0.0574mm), (0.0454mm, 0.075mm),
+    (0.02323mm, 0.08683mm), (0.0033mm, 0.1017mm), (0mm, 0.1017mm), (0mm, 0.0313mm),
+    (0.01567mm, 0.02357mm), (0.03508mm, 0.01642mm), (0.08142mm, 0.00328mm), (0.10687mm, 0mm),
+    (0.1346mm, 0mm), (0.18367mm, 0mm), (0.22235mm, 0.01098mm), (0.27895mm, 0.05492mm),
+    (0.2931mm, 0.08307mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 3, 11, 14] { c := spline(p[i], p[i + 1], p[i + 2], p[i + 3]) }
+  repeat i in [6, 17, 22, 29, 34, 39, 44, 49, 54, 59, 64, 71] {
+    d := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[76], p[77], p[78], p[79], p[80], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  outline := face(
+    c[0], c[1], d[0], c[2], c[3], d[1], d[2], p[28], p[29], d[3], d[4], d[5], d[6], d[7], d[8],
+    d[9], d[10], p[70], p[71], d[11], w0
+  )
 }
 component W8(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.0711mm, y + 0mm)) p1
-  p2 := point
-  fix((x + 0.0711mm, y + 0.0659mm)) p2
-  p3 := point
-  fix((x + 0mm, y + 0.0659mm)) p3
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := line(p3, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3)
+  repeat q in [(0mm, 0mm), (0.0711mm, 0mm), (0.0711mm, 0.0659mm), (0mm, 0.0659mm)] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  outline := face(p[0], p[1], p[2], p[3], -> close)
 }
 component W9(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.0631mm, y + 0mm)) p1
-  p2 := point
-  fix((x + 0.0631mm, y + 0.3753mm)) p2
-  p3 := point
-  fix((x + 0mm, y + 0.3753mm)) p3
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := line(p3, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3)
+  repeat q in [(0mm, 0mm), (0.0631mm, 0mm), (0.0631mm, 0.3753mm), (0mm, 0.3753mm)] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  outline := face(p[0], p[1], p[2], p[3], -> close)
 }
 component W10(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2505mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.3136mm, y + 0mm)) p1
-  p2 := point
-  fix((x + 0.3136mm, y + 0.2433mm)) p2
-  p3 := point
-  fix((x + 0.3136mm, y + 0.28923mm)) p3
-  p4 := point
-  fix((x + 0.30297mm, y + 0.32438mm)) p4
-  p5 := point
-  fix((x + 0.26043mm, y + 0.37312mm)) p5
-  p6 := point
-  fix((x + 0.22953mm, y + 0.3853mm)) p6
-  p7 := point
-  fix((x + 0.189mm, y + 0.3853mm)) p7
-  p8 := point
-  fix((x + 0.16687mm, y + 0.3853mm)) p8
-  p9 := point
-  fix((x + 0.14528mm, y + 0.38072mm)) p9
-  p10 := point
-  fix((x + 0.10322mm, y + 0.36238mm)) p10
-  p11 := point
-  fix((x + 0.08283mm, y + 0.34963mm)) p11
-  p12 := point
-  fix((x + 0.0631mm, y + 0.3333mm)) p12
-  p13 := point
-  fix((x + 0.0631mm, y + 0.3753mm)) p13
-  p14 := point
-  fix((x + 0mm, y + 0.3753mm)) p14
-  p15 := point
-  fix((x + 0mm, y + 0mm)) p15
-  p16 := point
-  fix((x + 0.0631mm, y + 0mm)) p16
-  p17 := point
-  fix((x + 0.0631mm, y + 0.2799mm)) p17
-  p18 := point
-  fix((x + 0.08037mm, y + 0.2931mm)) p18
-  p19 := point
-  fix((x + 0.0984mm, y + 0.30395mm)) p19
-  p20 := point
-  fix((x + 0.136mm, y + 0.32095mm)) p20
-  p21 := point
-  fix((x + 0.154mm, y + 0.3252mm)) p21
-  p22 := point
-  fix((x + 0.1712mm, y + 0.3252mm)) p22
-  p23 := point
-  fix((x + 0.188mm, y + 0.3252mm)) p23
-  p24 := point
-  fix((x + 0.20167mm, y + 0.3229mm)) p24
-  p25 := point
-  fix((x + 0.22273mm, y + 0.3137mm)) p25
-  p26 := point
-  fix((x + 0.2308mm, y + 0.3067mm)) p26
-  p27 := point
-  fix((x + 0.2364mm, y + 0.2973mm)) p27
-  p28 := point
-  fix((x + 0.24173mm, y + 0.28883mm)) p28
-  p29 := point
-  fix((x + 0.24542mm, y + 0.27705mm)) p29
-  p30 := point
-  fix((x + 0.24948mm, y + 0.24685mm)) p30
-  p31 := point
-  fix((x + 0.2505mm, y + 0.23067mm)) p31
-  p32 := point
-  fix((x + 0.2505mm, y + 0.2134mm)) p32
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := spline(p2, p3, p4, p5, p6, p7) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p7, p8, p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := line(p12, p13)
-  e0_5 := line(p13, p14)
-  e0_6 := line(p14, p15)
-  e0_7 := line(p15, p16)
-  e0_8 := line(p16, p17)
-  e0_9 := spline(p17, p18, p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_10 := spline(p22, p23, p24, p25, p26, p27) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_11 := spline(p27, p28, p29, p30, p31, p32) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := line(p32, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12)
+  repeat q in [
+    (0.2505mm, 0mm), (0.3136mm, 0mm), (0.3136mm, 0.2433mm), (0.3136mm, 0.28923mm),
+    (0.30297mm, 0.32438mm), (0.26043mm, 0.37312mm), (0.22953mm, 0.3853mm), (0.189mm, 0.3853mm),
+    (0.16687mm, 0.3853mm), (0.14528mm, 0.38072mm), (0.10322mm, 0.36238mm), (0.08283mm, 0.34963mm),
+    (0.0631mm, 0.3333mm), (0.0631mm, 0.3753mm), (0mm, 0.3753mm), (0mm, 0mm), (0.0631mm, 0mm),
+    (0.0631mm, 0.2799mm), (0.08037mm, 0.2931mm), (0.0984mm, 0.30395mm), (0.136mm, 0.32095mm),
+    (0.154mm, 0.3252mm), (0.1712mm, 0.3252mm), (0.188mm, 0.3252mm), (0.20167mm, 0.3229mm),
+    (0.22273mm, 0.3137mm), (0.2308mm, 0.3067mm), (0.2364mm, 0.2973mm), (0.24173mm, 0.28883mm),
+    (0.24542mm, 0.27705mm), (0.24948mm, 0.24685mm), (0.2505mm, 0.23067mm), (0.2505mm, 0.2134mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [2, 7, 17, 22, 27] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  outline := face(
+    p[0], p[1], p[2], c[0], c[1], p[13], p[14], p[15], p[16], p[17], c[2], c[3], c[4], -> close
+  )
 }
 component W11(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2143mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.366mm, y + 0.3754mm)) p1
-  p2 := point
-  fix((x + 0.2999mm, y + 0.3754mm)) p2
-  p3 := point
-  fix((x + 0.1847mm, y + 0.0766mm)) p3
-  p4 := point
-  fix((x + 0.0685mm, y + 0.3754mm)) p4
-  p5 := point
-  fix((x + 0mm, y + 0.3754mm)) p5
-  p6 := point
-  fix((x + 0.1508mm, y + 0mm)) p6
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := line(p3, p4)
-  e0_4 := line(p4, p5)
-  e0_5 := line(p5, p6)
-  e0_6 := line(p6, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6)
+  repeat q in [
+    (0.2143mm, 0mm), (0.366mm, 0.3754mm), (0.2999mm, 0.3754mm), (0.1847mm, 0.0766mm),
+    (0.0685mm, 0.3754mm), (0mm, 0.3754mm), (0.1508mm, 0mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  outline := face(p[0], p[1], p[2], p[3], p[4], p[5], p[6], -> close)
 }
 component W12(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.4224mm, y + 0.2494mm)) p0
-  p1 := point
-  fix((x + 0.4224mm, y + 0.298mm)) p1
-  p2 := point
-  fix((x + 0.4129mm, y + 0.33998mm)) p2
-  p3 := point
-  fix((x + 0.3749mm, y + 0.41072mm)) p3
-  p4 := point
-  fix((x + 0.34837mm, y + 0.43903mm)) p4
-  p5 := point
-  fix((x + 0.3143mm, y + 0.4603mm)) p5
-  p6 := point
-  fix((x + 0.29437mm, y + 0.47263mm)) p6
-  p7 := point
-  fix((x + 0.27002mm, y + 0.48233mm)) p7
-  p8 := point
-  fix((x + 0.21248mm, y + 0.49647mm)) p8
-  p9 := point
-  fix((x + 0.1737mm, y + 0.5mm)) p9
-  p10 := point
-  fix((x + 0.1249mm, y + 0.5mm)) p10
-  p11 := point
-  fix((x + 0mm, y + 0.5mm)) p11
-  p12 := point
-  fix((x + 0mm, y + 0mm)) p12
-  p13 := point
-  fix((x + 0.1263mm, y + 0mm)) p13
-  p14 := point
-  fix((x + 0.17217mm, y + 0mm)) p14
-  p15 := point
-  fix((x + 0.20915mm, y + 0.00313mm)) p15
-  p16 := point
-  fix((x + 0.26535mm, y + 0.01567mm)) p16
-  p17 := point
-  fix((x + 0.2908mm, y + 0.02583mm)) p17
-  p18 := point
-  fix((x + 0.3136mm, y + 0.0399mm)) p18
-  p19 := point
-  fix((x + 0.34653mm, y + 0.0603mm)) p19
-  p20 := point
-  fix((x + 0.3729mm, y + 0.08897mm)) p20
-  p21 := point
-  fix((x + 0.4125mm, y + 0.16283mm)) p21
-  p22 := point
-  fix((x + 0.4224mm, y + 0.204mm)) p22
-  e0_0 := spline(p0, p1, p2, p3, p4, p5) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_1 := spline(p5, p6, p7, p8, p9, p10) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_2 := line(p10, p11)
-  e0_3 := line(p11, p12)
-  e0_4 := line(p12, p13)
-  e0_5 := spline(p13, p14, p15, p16, p17, p18) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_6 := spline(p18, p19, p20, p21, p22, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  p23 := point
-  fix((x + 0.3529mm, y + 0.2504mm)) p23
-  p24 := point
-  fix((x + 0.3529mm, y + 0.21153mm)) p24
-  p25 := point
-  fix((x + 0.3467mm, y + 0.17913mm)) p25
-  p26 := point
-  fix((x + 0.3219mm, y + 0.12727mm)) p26
-  p27 := point
-  fix((x + 0.30327mm, y + 0.10637mm)) p27
-  p28 := point
-  fix((x + 0.2784mm, y + 0.0905mm)) p28
-  p29 := point
-  fix((x + 0.25847mm, y + 0.0777mm)) p29
-  p30 := point
-  fix((x + 0.23658mm, y + 0.06897mm)) p30
-  p31 := point
-  fix((x + 0.18892mm, y + 0.05963mm)) p31
-  p32 := point
-  fix((x + 0.161mm, y + 0.0573mm)) p32
-  p33 := point
-  fix((x + 0.129mm, y + 0.0573mm)) p33
-  p34 := point
-  fix((x + 0.0665mm, y + 0.0573mm)) p34
-  p35 := point
-  fix((x + 0.0665mm, y + 0.4426mm)) p35
-  p36 := point
-  fix((x + 0.129mm, y + 0.4426mm)) p36
-  p37 := point
-  fix((x + 0.15987mm, y + 0.4426mm)) p37
-  p38 := point
-  fix((x + 0.18638mm, y + 0.44043mm)) p38
-  p39 := point
-  fix((x + 0.23072mm, y + 0.43177mm)) p39
-  p40 := point
-  fix((x + 0.25163mm, y + 0.424mm)) p40
-  p41 := point
-  fix((x + 0.2713mm, y + 0.4128mm)) p41
-  p42 := point
-  fix((x + 0.29843mm, y + 0.3974mm)) p42
-  p43 := point
-  fix((x + 0.31882mm, y + 0.37628mm)) p43
-  p44 := point
-  fix((x + 0.34608mm, y + 0.32262mm)) p44
-  p45 := point
-  fix((x + 0.3529mm, y + 0.2896mm)) p45
-  e1_0 := spline(p23, p24, p25, p26, p27, p28) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_1 := spline(p28, p29, p30, p31, p32, p33) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_2 := line(p33, p34)
-  e1_3 := line(p34, p35)
-  e1_4 := line(p35, p36)
-  e1_5 := spline(p36, p37, p38, p39, p40, p41) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_6 := spline(p41, p42, p43, p44, p45, p23) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  hole1 := face(e1_0, e1_1, e1_2, e1_3, e1_4, e1_5, e1_6)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, holes: hole1)
+  repeat q in [
+    (0.4224mm, 0.2494mm), (0.4224mm, 0.298mm), (0.4129mm, 0.33998mm), (0.3749mm, 0.41072mm),
+    (0.34837mm, 0.43903mm), (0.3143mm, 0.4603mm), (0.29437mm, 0.47263mm), (0.27002mm, 0.48233mm),
+    (0.21248mm, 0.49647mm), (0.1737mm, 0.5mm), (0.1249mm, 0.5mm), (0mm, 0.5mm), (0mm, 0mm),
+    (0.1263mm, 0mm), (0.17217mm, 0mm), (0.20915mm, 0.00313mm), (0.26535mm, 0.01567mm),
+    (0.2908mm, 0.02583mm), (0.3136mm, 0.0399mm), (0.34653mm, 0.0603mm), (0.3729mm, 0.08897mm),
+    (0.4125mm, 0.16283mm), (0.4224mm, 0.204mm), (0.3529mm, 0.2504mm), (0.3529mm, 0.21153mm),
+    (0.3467mm, 0.17913mm), (0.3219mm, 0.12727mm), (0.30327mm, 0.10637mm), (0.2784mm, 0.0905mm),
+    (0.25847mm, 0.0777mm), (0.23658mm, 0.06897mm), (0.18892mm, 0.05963mm), (0.161mm, 0.0573mm),
+    (0.129mm, 0.0573mm), (0.0665mm, 0.0573mm), (0.0665mm, 0.4426mm), (0.129mm, 0.4426mm),
+    (0.15987mm, 0.4426mm), (0.18638mm, 0.44043mm), (0.23072mm, 0.43177mm), (0.25163mm, 0.424mm),
+    (0.2713mm, 0.4128mm), (0.29843mm, 0.3974mm), (0.31882mm, 0.37628mm), (0.34608mm, 0.32262mm),
+    (0.3529mm, 0.2896mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 5, 13, 23, 28, 36] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[18], p[19], p[20], p[21], p[22], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  w1 := spline(p[41], p[42], p[43], p[44], p[45], p[23]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  hole1 := face(c[3], c[4], p[34], p[35], p[36], c[5], w1)
+  outline := face(c[0], c[1], p[11], p[12], p[13], c[2], w0, holes: hole1)
 }
 component W13(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.147mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.366mm, y + 0.5143mm)) p1
-  p2 := point
-  fix((x + 0.2998mm, y + 0.5143mm)) p2
-  p3 := point
-  fix((x + 0.1836mm, y + 0.2363mm)) p3
-  p4 := point
-  fix((x + 0.0685mm, y + 0.5143mm)) p4
-  p5 := point
-  fix((x + 0mm, y + 0.5143mm)) p5
-  p6 := point
-  fix((x + 0.1494mm, y + 0.1567mm)) p6
-  p7 := point
-  fix((x + 0.0795mm, y + 0mm)) p7
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := line(p3, p4)
-  e0_4 := line(p4, p5)
-  e0_5 := line(p5, p6)
-  e0_6 := line(p6, p7)
-  e0_7 := line(p7, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7)
+  repeat q in [
+    (0.147mm, 0mm), (0.366mm, 0.5143mm), (0.2998mm, 0.5143mm), (0.1836mm, 0.2363mm),
+    (0.0685mm, 0.5143mm), (0mm, 0.5143mm), (0.1494mm, 0.1567mm), (0.0795mm, 0mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  outline := face(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], -> close)
 }
 component W14(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.3838mm, y + 0.211mm)) p0
-  p1 := point
-  fix((x + 0.3838mm, y + 0.51mm)) p1
-  p2 := point
-  fix((x + 0.3173mm, y + 0.51mm)) p2
-  p3 := point
-  fix((x + 0.3173mm, y + 0.2062mm)) p3
-  p4 := point
-  fix((x + 0.3173mm, y + 0.1818mm)) p4
-  p5 := point
-  fix((x + 0.31545mm, y + 0.16138mm)) p5
-  p6 := point
-  fix((x + 0.30805mm, y + 0.12852mm)) p6
-  p7 := point
-  fix((x + 0.30183mm, y + 0.11393mm)) p7
-  p8 := point
-  fix((x + 0.2931mm, y + 0.1012mm)) p8
-  p9 := point
-  fix((x + 0.28303mm, y + 0.08647mm)) p9
-  p10 := point
-  fix((x + 0.26962mm, y + 0.07547mm)) p10
-  p11 := point
-  fix((x + 0.23608mm, y + 0.06093mm)) p11
-  p12 := point
-  fix((x + 0.2157mm, y + 0.0573mm)) p12
-  p13 := point
-  fix((x + 0.1917mm, y + 0.0573mm)) p13
-  p14 := point
-  fix((x + 0.16797mm, y + 0.0573mm)) p14
-  p15 := point
-  fix((x + 0.14765mm, y + 0.06098mm)) p15
-  p16 := point
-  fix((x + 0.11385mm, y + 0.07572mm)) p16
-  p17 := point
-  fix((x + 0.1005mm, y + 0.08667mm)) p17
-  p18 := point
-  fix((x + 0.0907mm, y + 0.1012mm)) p18
-  p19 := point
-  fix((x + 0.08197mm, y + 0.11393mm)) p19
-  p20 := point
-  fix((x + 0.07575mm, y + 0.12813mm)) p20
-  p21 := point
-  fix((x + 0.06835mm, y + 0.15947mm)) p21
-  p22 := point
-  fix((x + 0.0665mm, y + 0.1808mm)) p22
-  p23 := point
-  fix((x + 0.0665mm, y + 0.2078mm)) p23
-  p24 := point
-  fix((x + 0.0665mm, y + 0.51mm)) p24
-  p25 := point
-  fix((x + 0mm, y + 0.51mm)) p25
-  p26 := point
-  fix((x + 0mm, y + 0.211mm)) p26
-  p27 := point
-  fix((x + 0mm, y + 0.1732mm)) p27
-  p28 := point
-  fix((x + 0.00397mm, y + 0.14133mm)) p28
-  p29 := point
-  fix((x + 0.01983mm, y + 0.08947mm)) p29
-  p30 := point
-  fix((x + 0.03287mm, y + 0.0673mm)) p30
-  p31 := point
-  fix((x + 0.051mm, y + 0.0489mm)) p31
-  p32 := point
-  fix((x + 0.06693mm, y + 0.03283mm)) p32
-  p33 := point
-  fix((x + 0.08653mm, y + 0.02067mm)) p33
-  p34 := point
-  fix((x + 0.13307mm, y + 0.00413mm)) p34
-  p35 := point
-  fix((x + 0.16037mm, y + 0mm)) p35
-  p36 := point
-  fix((x + 0.1917mm, y + 0mm)) p36
-  p37 := point
-  fix((x + 0.22237mm, y + 0mm)) p37
-  p38 := point
-  fix((x + 0.24923mm, y + 0.0039mm)) p38
-  p39 := point
-  fix((x + 0.29537mm, y + 0.0195mm)) p39
-  p40 := point
-  fix((x + 0.31553mm, y + 0.0319mm)) p40
-  p41 := point
-  fix((x + 0.3328mm, y + 0.0489mm)) p41
-  p42 := point
-  fix((x + 0.35093mm, y + 0.06683mm)) p42
-  p43 := point
-  fix((x + 0.36397mm, y + 0.08928mm)) p43
-  p44 := point
-  fix((x + 0.37983mm, y + 0.14322mm)) p44
-  p45 := point
-  fix((x + 0.3838mm, y + 0.1748mm)) p45
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := spline(p3, p4, p5, p6, p7, p8) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := spline(p8, p9, p10, p11, p12, p13) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_5 := spline(p13, p14, p15, p16, p17, p18) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_6 := spline(p18, p19, p20, p21, p22, p23) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_7 := line(p23, p24)
-  e0_8 := line(p24, p25)
-  e0_9 := line(p25, p26)
-  e0_10 := spline(p26, p27, p28, p29, p30, p31) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_11 := spline(p31, p32, p33, p34, p35, p36) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := spline(p36, p37, p38, p39, p40, p41) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_13 := spline(p41, p42, p43, p44, p45, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13)
+  repeat q in [
+    (0.3838mm, 0.211mm), (0.3838mm, 0.51mm), (0.3173mm, 0.51mm), (0.3173mm, 0.2062mm),
+    (0.3173mm, 0.1818mm), (0.31545mm, 0.16138mm), (0.30805mm, 0.12852mm), (0.30183mm, 0.11393mm),
+    (0.2931mm, 0.1012mm), (0.28303mm, 0.08647mm), (0.26962mm, 0.07547mm), (0.23608mm, 0.06093mm),
+    (0.2157mm, 0.0573mm), (0.1917mm, 0.0573mm), (0.16797mm, 0.0573mm), (0.14765mm, 0.06098mm),
+    (0.11385mm, 0.07572mm), (0.1005mm, 0.08667mm), (0.0907mm, 0.1012mm), (0.08197mm, 0.11393mm),
+    (0.07575mm, 0.12813mm), (0.06835mm, 0.15947mm), (0.0665mm, 0.1808mm), (0.0665mm, 0.2078mm),
+    (0.0665mm, 0.51mm), (0mm, 0.51mm), (0mm, 0.211mm), (0mm, 0.1732mm), (0.00397mm, 0.14133mm),
+    (0.01983mm, 0.08947mm), (0.03287mm, 0.0673mm), (0.051mm, 0.0489mm), (0.06693mm, 0.03283mm),
+    (0.08653mm, 0.02067mm), (0.13307mm, 0.00413mm), (0.16037mm, 0mm), (0.1917mm, 0mm),
+    (0.22237mm, 0mm), (0.24923mm, 0.0039mm), (0.29537mm, 0.0195mm), (0.31553mm, 0.0319mm),
+    (0.3328mm, 0.0489mm), (0.35093mm, 0.06683mm), (0.36397mm, 0.08928mm), (0.37983mm, 0.14322mm),
+    (0.3838mm, 0.1748mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [3, 8, 13, 18, 26, 31, 36] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[41], p[42], p[43], p[44], p[45], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  outline := face(
+    p[0], p[1], p[2], p[3], c[0], c[1], c[2], c[3], p[24], p[25], p[26], c[4], c[5], c[6], w0
+  )
 }
 component W15(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.33mm, y + 0.2006mm)) p0
-  p1 := point
-  fix((x + 0.33mm, y + 0.26253mm)) p1
-  p2 := point
-  fix((x + 0.31718mm, y + 0.31048mm)) p2
-  p3 := point
-  fix((x + 0.26592mm, y + 0.37842mm)) p3
-  p4 := point
-  fix((x + 0.23097mm, y + 0.3954mm)) p4
-  p5 := point
-  fix((x + 0.1867mm, y + 0.3954mm)) p5
-  p6 := point
-  fix((x + 0.16183mm, y + 0.3954mm)) p6
-  p7 := point
-  fix((x + 0.13943mm, y + 0.39077mm)) p7
-  p8 := point
-  fix((x + 0.09957mm, y + 0.37223mm)) p8
-  p9 := point
-  fix((x + 0.08077mm, y + 0.36033mm)) p9
-  p10 := point
-  fix((x + 0.0631mm, y + 0.3458mm)) p10
-  p11 := point
-  fix((x + 0.0631mm, y + 0.533mm)) p11
-  p12 := point
-  fix((x + 0mm, y + 0.533mm)) p12
-  p13 := point
-  fix((x + 0mm, y + 0.0101mm)) p13
-  p14 := point
-  fix((x + 0.0591mm, y + 0.0101mm)) p14
-  p15 := point
-  fix((x + 0.0631mm, y + 0.0279mm)) p15
-  p16 := point
-  fix((x + 0.07857mm, y + 0.01937mm)) p16
-  p17 := point
-  fix((x + 0.09423mm, y + 0.01258mm)) p17
-  p18 := point
-  fix((x + 0.12597mm, y + 0.00252mm)) p18
-  p19 := point
-  fix((x + 0.14453mm, y + 0mm)) p19
-  p20 := point
-  fix((x + 0.1658mm, y + 0mm)) p20
-  p21 := point
-  fix((x + 0.18867mm, y + 0mm)) p21
-  p22 := point
-  fix((x + 0.20962mm, y + 0.00442mm)) p22
-  p23 := point
-  fix((x + 0.24768mm, y + 0.02208mm)) p23
-  p24 := point
-  fix((x + 0.26513mm, y + 0.03533mm)) p24
-  p25 := point
-  fix((x + 0.281mm, y + 0.053mm)) p25
-  p26 := point
-  fix((x + 0.296mm, y + 0.07mm)) p26
-  p27 := point
-  fix((x + 0.30792mm, y + 0.09102mm)) p27
-  p28 := point
-  fix((x + 0.32558mm, y + 0.14108mm)) p28
-  p29 := point
-  fix((x + 0.33mm, y + 0.16927mm)) p29
-  e0_0 := spline(p0, p1, p2, p3, p4, p5) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_1 := spline(p5, p6, p7, p8, p9, p10) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_2 := line(p10, p11)
-  e0_3 := line(p11, p12)
-  e0_4 := line(p12, p13)
-  e0_5 := line(p13, p14)
-  e0_6 := line(p14, p15)
-  e0_7 := spline(p15, p16, p17, p18, p19, p20) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_8 := spline(p20, p21, p22, p23, p24, p25) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_9 := spline(p25, p26, p27, p28, p29, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  p30 := point
-  fix((x + 0.2649mm, y + 0.1991mm)) p30
-  p31 := point
-  fix((x + 0.2649mm, y + 0.1503mm)) p31
-  p32 := point
-  fix((x + 0.255mm, y + 0.11447mm)) p32
-  p33 := point
-  fix((x + 0.2154mm, y + 0.06873mm)) p33
-  p34 := point
-  fix((x + 0.18803mm, y + 0.0573mm)) p34
-  p35 := point
-  fix((x + 0.1531mm, y + 0.0573mm)) p35
-  p36 := point
-  fix((x + 0.13677mm, y + 0.0573mm)) p36
-  p37 := point
-  fix((x + 0.12217mm, y + 0.05887mm)) p37
-  p38 := point
-  fix((x + 0.09643mm, y + 0.06513mm)) p38
-  p39 := point
-  fix((x + 0.08103mm, y + 0.0707mm)) p39
-  p40 := point
-  fix((x + 0.0631mm, y + 0.0787mm)) p40
-  p41 := point
-  fix((x + 0.0631mm, y + 0.2928mm)) p41
-  p42 := point
-  fix((x + 0.07923mm, y + 0.30527mm)) p42
-  p43 := point
-  fix((x + 0.0967mm, y + 0.31547mm)) p43
-  p44 := point
-  fix((x + 0.1343mm, y + 0.33133mm)) p44
-  p45 := point
-  fix((x + 0.15287mm, y + 0.3353mm)) p45
-  p46 := point
-  fix((x + 0.1712mm, y + 0.3353mm)) p46
-  p47 := point
-  fix((x + 0.20413mm, y + 0.3353mm)) p47
-  p48 := point
-  fix((x + 0.22798mm, y + 0.32375mm)) p48
-  p49 := point
-  fix((x + 0.25752mm, y + 0.27755mm)) p49
-  p50 := point
-  fix((x + 0.2649mm, y + 0.2437mm)) p50
-  e1_0 := spline(p30, p31, p32, p33, p34, p35) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_1 := spline(p35, p36, p37, p38, p39, p40) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_2 := line(p40, p41)
-  e1_3 := spline(p41, p42, p43, p44, p45, p46) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_4 := spline(p46, p47, p48, p49, p50, p30) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  hole1 := face(e1_0, e1_1, e1_2, e1_3, e1_4)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, holes: hole1)
+  repeat q in [
+    (0.33mm, 0.2006mm), (0.33mm, 0.26253mm), (0.31718mm, 0.31048mm), (0.26592mm, 0.37842mm),
+    (0.23097mm, 0.3954mm), (0.1867mm, 0.3954mm), (0.16183mm, 0.3954mm), (0.13943mm, 0.39077mm),
+    (0.09957mm, 0.37223mm), (0.08077mm, 0.36033mm), (0.0631mm, 0.3458mm), (0.0631mm, 0.533mm),
+    (0mm, 0.533mm), (0mm, 0.0101mm), (0.0591mm, 0.0101mm), (0.0631mm, 0.0279mm),
+    (0.07857mm, 0.01937mm), (0.09423mm, 0.01258mm), (0.12597mm, 0.00252mm), (0.14453mm, 0mm),
+    (0.1658mm, 0mm), (0.18867mm, 0mm), (0.20962mm, 0.00442mm), (0.24768mm, 0.02208mm),
+    (0.26513mm, 0.03533mm), (0.281mm, 0.053mm), (0.296mm, 0.07mm), (0.30792mm, 0.09102mm),
+    (0.32558mm, 0.14108mm), (0.33mm, 0.16927mm), (0.2649mm, 0.1991mm), (0.2649mm, 0.1503mm),
+    (0.255mm, 0.11447mm), (0.2154mm, 0.06873mm), (0.18803mm, 0.0573mm), (0.1531mm, 0.0573mm),
+    (0.13677mm, 0.0573mm), (0.12217mm, 0.05887mm), (0.09643mm, 0.06513mm), (0.08103mm, 0.0707mm),
+    (0.0631mm, 0.0787mm), (0.0631mm, 0.2928mm), (0.07923mm, 0.30527mm), (0.0967mm, 0.31547mm),
+    (0.1343mm, 0.33133mm), (0.15287mm, 0.3353mm), (0.1712mm, 0.3353mm), (0.20413mm, 0.3353mm),
+    (0.22798mm, 0.32375mm), (0.25752mm, 0.27755mm), (0.2649mm, 0.2437mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 5, 15, 20, 30, 35, 41] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[25], p[26], p[27], p[28], p[29], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  w1 := spline(p[46], p[47], p[48], p[49], p[50], p[30]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  hole1 := face(c[4], c[5], p[41], c[6], w1)
+  outline := face(c[0], c[1], p[11], p[12], p[13], p[14], p[15], c[2], c[3], w0, holes: hole1)
 }
 component W16(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.3458mm, y + 0.2603mm)) p0
-  p1 := point
-  fix((x + 0.3458mm, y + 0.3473mm)) p1
-  p2 := point
-  fix((x + 0.33198mm, y + 0.41233mm)) p2
-  p3 := point
-  fix((x + 0.27672mm, y + 0.49847mm)) p3
-  p4 := point
-  fix((x + 0.2329mm, y + 0.52mm)) p4
-  p5 := point
-  fix((x + 0.1729mm, y + 0.52mm)) p5
-  p6 := point
-  fix((x + 0.11357mm, y + 0.52mm)) p6
-  p7 := point
-  fix((x + 0.06992mm, y + 0.49882mm)) p7
-  p8 := point
-  fix((x + 0.01398mm, y + 0.41408mm)) p8
-  p9 := point
-  fix((x + 0mm, y + 0.3485mm)) p9
-  p10 := point
-  fix((x + 0mm, y + 0.2597mm)) p10
-  p11 := point
-  fix((x + 0mm, y + 0.17157mm)) p11
-  p12 := point
-  fix((x + 0.01382mm, y + 0.10625mm)) p12
-  p13 := point
-  fix((x + 0.06908mm, y + 0.02125mm)) p13
-  p14 := point
-  fix((x + 0.1129mm, y + 0mm)) p14
-  p15 := point
-  fix((x + 0.1729mm, y + 0mm)) p15
-  p16 := point
-  fix((x + 0.23197mm, y + 0mm)) p16
-  p17 := point
-  fix((x + 0.27555mm, y + 0.02097mm)) p17
-  p18 := point
-  fix((x + 0.33175mm, y + 0.10483mm)) p18
-  p19 := point
-  fix((x + 0.3458mm, y + 0.17063mm)) p19
-  e0_0 := spline(p0, p1, p2, p3, p4, p5) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_1 := spline(p5, p6, p7, p8, p9, p10) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_2 := spline(p10, p11, p12, p13, p14, p15) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p15, p16, p17, p18, p19, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  p20 := point
-  fix((x + 0.2575mm, y + 0.1084mm)) p20
-  p21 := point
-  fix((x + 0.2499mm, y + 0.09073mm)) p21
-  p22 := point
-  fix((x + 0.23915mm, y + 0.07755mm)) p22
-  p23 := point
-  fix((x + 0.21135mm, y + 0.06015mm)) p23
-  p24 := point
-  fix((x + 0.1939mm, y + 0.0558mm)) p24
-  p25 := point
-  fix((x + 0.1729mm, y + 0.0558mm)) p25
-  p26 := point
-  fix((x + 0.1505mm, y + 0.0558mm)) p26
-  p27 := point
-  fix((x + 0.13253mm, y + 0.06038mm)) p27
-  p28 := point
-  fix((x + 0.10547mm, y + 0.07872mm)) p28
-  p29 := point
-  fix((x + 0.095mm, y + 0.092mm)) p29
-  p30 := point
-  fix((x + 0.0876mm, y + 0.1094mm)) p30
-  p31 := point
-  fix((x + 0.07953mm, y + 0.12793mm)) p31
-  p32 := point
-  fix((x + 0.07427mm, y + 0.14892mm)) p32
-  p33 := point
-  fix((x + 0.06933mm, y + 0.19578mm)) p33
-  p34 := point
-  fix((x + 0.0681mm, y + 0.2249mm)) p34
-  p35 := point
-  fix((x + 0.0681mm, y + 0.2597mm)) p35
-  p36 := point
-  fix((x + 0.0681mm, y + 0.29137mm)) p36
-  p37 := point
-  fix((x + 0.0695mm, y + 0.32047mm)) p37
-  p38 := point
-  fix((x + 0.0751mm, y + 0.37353mm)) p38
-  p39 := point
-  fix((x + 0.0803mm, y + 0.39507mm)) p39
-  p40 := point
-  fix((x + 0.0879mm, y + 0.4116mm)) p40
-  p41 := point
-  fix((x + 0.09597mm, y + 0.4292mm)) p41
-  p42 := point
-  fix((x + 0.10688mm, y + 0.44235mm)) p42
-  p43 := point
-  fix((x + 0.13442mm, y + 0.45975mm)) p43
-  p44 := point
-  fix((x + 0.15183mm, y + 0.4641mm)) p44
-  p45 := point
-  fix((x + 0.1729mm, y + 0.4641mm)) p45
-  p46 := point
-  fix((x + 0.19417mm, y + 0.4641mm)) p46
-  p47 := point
-  fix((x + 0.21157mm, y + 0.45975mm)) p47
-  p48 := point
-  fix((x + 0.23863mm, y + 0.44235mm)) p48
-  p49 := point
-  fix((x + 0.24933mm, y + 0.42943mm)) p49
-  p50 := point
-  fix((x + 0.2572mm, y + 0.4123mm)) p50
-  p51 := point
-  fix((x + 0.26527mm, y + 0.3949mm)) p51
-  p52 := point
-  fix((x + 0.27068mm, y + 0.3737mm)) p52
-  p53 := point
-  fix((x + 0.27622mm, y + 0.3237mm)) p53
-  p54 := point
-  fix((x + 0.2776mm, y + 0.29423mm)) p54
-  p55 := point
-  fix((x + 0.2776mm, y + 0.2603mm)) p55
-  p56 := point
-  fix((x + 0.2776mm, y + 0.22597mm)) p56
-  p57 := point
-  fix((x + 0.27622mm, y + 0.19658mm)) p57
-  p58 := point
-  fix((x + 0.27068mm, y + 0.14772mm)) p58
-  p59 := point
-  fix((x + 0.26537mm, y + 0.12647mm)) p59
-  e1_0 := spline(p20, p21, p22, p23, p24, p25) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_1 := spline(p25, p26, p27, p28, p29, p30) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_2 := spline(p30, p31, p32, p33, p34, p35) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_3 := spline(p35, p36, p37, p38, p39, p40) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_4 := spline(p40, p41, p42, p43, p44, p45) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_5 := spline(p45, p46, p47, p48, p49, p50) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_6 := spline(p50, p51, p52, p53, p54, p55) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_7 := spline(p55, p56, p57, p58, p59, p20) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  hole1 := face(e1_0, e1_1, e1_2, e1_3, e1_4, e1_5, e1_6, e1_7)
-  outline := face(e0_0, e0_1, e0_2, e0_3, holes: hole1)
+  repeat q in [
+    (0.3458mm, 0.2603mm), (0.3458mm, 0.3473mm), (0.33198mm, 0.41233mm), (0.27672mm, 0.49847mm),
+    (0.2329mm, 0.52mm), (0.1729mm, 0.52mm), (0.11357mm, 0.52mm), (0.06992mm, 0.49882mm),
+    (0.01398mm, 0.41408mm), (0mm, 0.3485mm), (0mm, 0.2597mm), (0mm, 0.17157mm),
+    (0.01382mm, 0.10625mm), (0.06908mm, 0.02125mm), (0.1129mm, 0mm), (0.1729mm, 0mm),
+    (0.23197mm, 0mm), (0.27555mm, 0.02097mm), (0.33175mm, 0.10483mm), (0.3458mm, 0.17063mm),
+    (0.2575mm, 0.1084mm), (0.2499mm, 0.09073mm), (0.23915mm, 0.07755mm), (0.21135mm, 0.06015mm),
+    (0.1939mm, 0.0558mm), (0.1729mm, 0.0558mm), (0.1505mm, 0.0558mm), (0.13253mm, 0.06038mm),
+    (0.10547mm, 0.07872mm), (0.095mm, 0.092mm), (0.0876mm, 0.1094mm), (0.07953mm, 0.12793mm),
+    (0.07427mm, 0.14892mm), (0.06933mm, 0.19578mm), (0.0681mm, 0.2249mm), (0.0681mm, 0.2597mm),
+    (0.0681mm, 0.29137mm), (0.0695mm, 0.32047mm), (0.0751mm, 0.37353mm), (0.0803mm, 0.39507mm),
+    (0.0879mm, 0.4116mm), (0.09597mm, 0.4292mm), (0.10688mm, 0.44235mm), (0.13442mm, 0.45975mm),
+    (0.15183mm, 0.4641mm), (0.1729mm, 0.4641mm), (0.19417mm, 0.4641mm), (0.21157mm, 0.45975mm),
+    (0.23863mm, 0.44235mm), (0.24933mm, 0.42943mm), (0.2572mm, 0.4123mm), (0.26527mm, 0.3949mm),
+    (0.27068mm, 0.3737mm), (0.27622mm, 0.3237mm), (0.2776mm, 0.29423mm), (0.2776mm, 0.2603mm),
+    (0.2776mm, 0.22597mm), (0.27622mm, 0.19658mm), (0.27068mm, 0.14772mm), (0.26537mm, 0.12647mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 5, 10, 20, 25, 30, 35, 40, 45, 50] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[15], p[16], p[17], p[18], p[19], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  w1 := spline(p[55], p[56], p[57], p[58], p[59], p[20]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  hole1 := face(c[3], c[4], c[5], c[6], c[7], c[8], c[9], w1)
+  outline := face(c[0], c[1], c[2], w0, holes: hole1)
 }
 component W17(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.0802mm, y + 0mm)) p1
-  p2 := point
-  fix((x + 0.0802mm, y + 0.096mm)) p2
-  p3 := point
-  fix((x + 0mm, y + 0.096mm)) p3
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := line(p3, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3)
+  repeat q in [(0mm, 0mm), (0.0802mm, 0mm), (0.0802mm, 0.096mm), (0mm, 0.096mm)] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  outline := face(p[0], p[1], p[2], p[3], -> close)
 }
 component W18(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.2707mm, y + 0mm)) p1
-  p2 := point
-  fix((x + 0.2707mm, y + 0.0516mm)) p2
-  p3 := point
-  fix((x + 0.1686mm, y + 0.0516mm)) p3
-  p4 := point
-  fix((x + 0.1686mm, y + 0.5mm)) p4
-  p5 := point
-  fix((x + 0.1165mm, y + 0.5mm)) p5
-  p6 := point
-  fix((x + 0.11563mm, y + 0.4854mm)) p6
-  p7 := point
-  fix((x + 0.11223mm, y + 0.47377mm)) p7
-  p8 := point
-  fix((x + 0.10037mm, y + 0.45643mm)) p8
-  p9 := point
-  fix((x + 0.09227mm, y + 0.44927mm)) p9
-  p10 := point
-  fix((x + 0.082mm, y + 0.4436mm)) p10
-  p11 := point
-  fix((x + 0.07367mm, y + 0.43913mm)) p11
-  p12 := point
-  fix((x + 0.06145mm, y + 0.43572mm)) p12
-  p13 := point
-  fix((x + 0.02925mm, y + 0.43098mm)) p13
-  p14 := point
-  fix((x + 0.01413mm, y + 0.4298mm)) p14
-  p15 := point
-  fix((x + 0mm, y + 0.4298mm)) p15
-  p16 := point
-  fix((x + 0mm, y + 0.3839mm)) p16
-  p17 := point
-  fix((x + 0.1041mm, y + 0.3839mm)) p17
-  p18 := point
-  fix((x + 0.1041mm, y + 0.0516mm)) p18
-  p19 := point
-  fix((x + 0mm, y + 0.0516mm)) p19
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := line(p2, p3)
-  e0_3 := line(p3, p4)
-  e0_4 := line(p4, p5)
-  e0_5 := spline(p5, p6, p7, p8, p9, p10) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_6 := spline(p10, p11, p12, p13, p14, p15) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_7 := line(p15, p16)
-  e0_8 := line(p16, p17)
-  e0_9 := line(p17, p18)
-  e0_10 := line(p18, p19)
-  e0_11 := line(p19, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11)
+  repeat q in [
+    (0mm, 0mm), (0.2707mm, 0mm), (0.2707mm, 0.0516mm), (0.1686mm, 0.0516mm), (0.1686mm, 0.5mm),
+    (0.1165mm, 0.5mm), (0.11563mm, 0.4854mm), (0.11223mm, 0.47377mm), (0.10037mm, 0.45643mm),
+    (0.09227mm, 0.44927mm), (0.082mm, 0.4436mm), (0.07367mm, 0.43913mm), (0.06145mm, 0.43572mm),
+    (0.02925mm, 0.43098mm), (0.01413mm, 0.4298mm), (0mm, 0.4298mm), (0mm, 0.3839mm),
+    (0.1041mm, 0.3839mm), (0.1041mm, 0.0516mm), (0mm, 0.0516mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [5, 10] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  outline := face(
+    p[0], p[1], p[2], p[3], p[4], p[5], c[0], c[1], p[16], p[17], p[18], p[19], -> close
+  )
 }
 component W19(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2505mm, y + 0mm)) p0
-  p1 := point
-  fix((x + 0.3136mm, y + 0mm)) p1
-  p2 := point
-  fix((x + 0.3136mm, y + 0.2433mm)) p2
-  p3 := point
-  fix((x + 0.3136mm, y + 0.28923mm)) p3
-  p4 := point
-  fix((x + 0.30297mm, y + 0.32438mm)) p4
-  p5 := point
-  fix((x + 0.26043mm, y + 0.37312mm)) p5
-  p6 := point
-  fix((x + 0.22953mm, y + 0.3853mm)) p6
-  p7 := point
-  fix((x + 0.189mm, y + 0.3853mm)) p7
-  p8 := point
-  fix((x + 0.16687mm, y + 0.3853mm)) p8
-  p9 := point
-  fix((x + 0.14528mm, y + 0.38072mm)) p9
-  p10 := point
-  fix((x + 0.10322mm, y + 0.36238mm)) p10
-  p11 := point
-  fix((x + 0.08283mm, y + 0.34963mm)) p11
-  p12 := point
-  fix((x + 0.0631mm, y + 0.3333mm)) p12
-  p13 := point
-  fix((x + 0.0631mm, y + 0.5229mm)) p13
-  p14 := point
-  fix((x + 0mm, y + 0.5229mm)) p14
-  p15 := point
-  fix((x + 0mm, y + 0mm)) p15
-  p16 := point
-  fix((x + 0.0631mm, y + 0mm)) p16
-  p17 := point
-  fix((x + 0.0631mm, y + 0.2799mm)) p17
-  p18 := point
-  fix((x + 0.08037mm, y + 0.2931mm)) p18
-  p19 := point
-  fix((x + 0.0984mm, y + 0.30395mm)) p19
-  p20 := point
-  fix((x + 0.136mm, y + 0.32095mm)) p20
-  p21 := point
-  fix((x + 0.154mm, y + 0.3252mm)) p21
-  p22 := point
-  fix((x + 0.1712mm, y + 0.3252mm)) p22
-  p23 := point
-  fix((x + 0.188mm, y + 0.3252mm)) p23
-  p24 := point
-  fix((x + 0.20167mm, y + 0.3229mm)) p24
-  p25 := point
-  fix((x + 0.22273mm, y + 0.3137mm)) p25
-  p26 := point
-  fix((x + 0.2308mm, y + 0.3067mm)) p26
-  p27 := point
-  fix((x + 0.2364mm, y + 0.2973mm)) p27
-  p28 := point
-  fix((x + 0.24173mm, y + 0.28883mm)) p28
-  p29 := point
-  fix((x + 0.24542mm, y + 0.27705mm)) p29
-  p30 := point
-  fix((x + 0.24948mm, y + 0.24685mm)) p30
-  p31 := point
-  fix((x + 0.2505mm, y + 0.23067mm)) p31
-  p32 := point
-  fix((x + 0.2505mm, y + 0.2134mm)) p32
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := spline(p2, p3, p4, p5, p6, p7) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p7, p8, p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := line(p12, p13)
-  e0_5 := line(p13, p14)
-  e0_6 := line(p14, p15)
-  e0_7 := line(p15, p16)
-  e0_8 := line(p16, p17)
-  e0_9 := spline(p17, p18, p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_10 := spline(p22, p23, p24, p25, p26, p27) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_11 := spline(p27, p28, p29, p30, p31, p32) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := line(p32, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12)
+  repeat q in [
+    (0.2505mm, 0mm), (0.3136mm, 0mm), (0.3136mm, 0.2433mm), (0.3136mm, 0.28923mm),
+    (0.30297mm, 0.32438mm), (0.26043mm, 0.37312mm), (0.22953mm, 0.3853mm), (0.189mm, 0.3853mm),
+    (0.16687mm, 0.3853mm), (0.14528mm, 0.38072mm), (0.10322mm, 0.36238mm), (0.08283mm, 0.34963mm),
+    (0.0631mm, 0.3333mm), (0.0631mm, 0.5229mm), (0mm, 0.5229mm), (0mm, 0mm), (0.0631mm, 0mm),
+    (0.0631mm, 0.2799mm), (0.08037mm, 0.2931mm), (0.0984mm, 0.30395mm), (0.136mm, 0.32095mm),
+    (0.154mm, 0.3252mm), (0.1712mm, 0.3252mm), (0.188mm, 0.3252mm), (0.20167mm, 0.3229mm),
+    (0.22273mm, 0.3137mm), (0.2308mm, 0.3067mm), (0.2364mm, 0.2973mm), (0.24173mm, 0.28883mm),
+    (0.24542mm, 0.27705mm), (0.24948mm, 0.24685mm), (0.2505mm, 0.23067mm), (0.2505mm, 0.2134mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [2, 7, 17, 22, 27] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  outline := face(
+    p[0], p[1], p[2], c[0], c[1], p[13], p[14], p[15], p[16], p[17], c[2], c[3], c[4], -> close
+  )
 }
 component W20(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.3042mm, y + 0.0319mm)) p0
-  p1 := point
-  fix((x + 0.3042mm, y + 0.1017mm)) p1
-  p2 := point
-  fix((x + 0.3008mm, y + 0.1017mm)) p2
-  p3 := point
-  fix((x + 0.29613mm, y + 0.09783mm)) p3
-  p4 := point
-  fix((x + 0.28977mm, y + 0.09323mm)) p4
-  p5 := point
-  fix((x + 0.27363mm, y + 0.08257mm)) p5
-  p6 := point
-  fix((x + 0.265mm, y + 0.07753mm)) p6
-  p7 := point
-  fix((x + 0.2558mm, y + 0.0728mm)) p7
-  p8 := point
-  fix((x + 0.24533mm, y + 0.06733mm)) p8
-  p9 := point
-  fix((x + 0.23348mm, y + 0.0629mm)) p9
-  p10 := point
-  fix((x + 0.20702mm, y + 0.0561mm)) p10
-  p11 := point
-  fix((x + 0.19403mm, y + 0.0544mm)) p11
-  p12 := point
-  fix((x + 0.1813mm, y + 0.0544mm)) p12
-  p13 := point
-  fix((x + 0.14457mm, y + 0.0544mm)) p13
-  p14 := point
-  fix((x + 0.11607mm, y + 0.06665mm)) p14
-  p15 := point
-  fix((x + 0.07553mm, y + 0.11565mm)) p15
-  p16 := point
-  fix((x + 0.0654mm, y + 0.1507mm)) p16
-  p17 := point
-  fix((x + 0.0654mm, y + 0.1963mm)) p17
-  p18 := point
-  fix((x + 0.0654mm, y + 0.24323mm)) p18
-  p19 := point
-  fix((x + 0.07577mm, y + 0.27883mm)) p19
-  p20 := point
-  fix((x + 0.11723mm, y + 0.32737mm)) p20
-  p21 := point
-  fix((x + 0.1455mm, y + 0.3395mm)) p21
-  p22 := point
-  fix((x + 0.1813mm, y + 0.3395mm)) p22
-  p23 := point
-  fix((x + 0.20077mm, y + 0.3395mm)) p23
-  p24 := point
-  fix((x + 0.22075mm, y + 0.33542mm)) p24
-  p25 := point
-  fix((x + 0.26175mm, y + 0.31908mm)) p25
-  p26 := point
-  fix((x + 0.2816mm, y + 0.3074mm)) p26
-  p27 := point
-  fix((x + 0.3008mm, y + 0.2922mm)) p27
-  p28 := point
-  fix((x + 0.3042mm, y + 0.2922mm)) p28
-  p29 := point
-  fix((x + 0.3042mm, y + 0.3626mm)) p29
-  p30 := point
-  fix((x + 0.28693mm, y + 0.37133mm)) p30
-  p31 := point
-  fix((x + 0.26795mm, y + 0.37873mm)) p31
-  p32 := point
-  fix((x + 0.22655mm, y + 0.39087mm)) p32
-  p33 := point
-  fix((x + 0.20547mm, y + 0.3939mm)) p33
-  p34 := point
-  fix((x + 0.184mm, y + 0.3939mm)) p34
-  p35 := point
-  fix((x + 0.12867mm, y + 0.3939mm)) p35
-  p36 := point
-  fix((x + 0.08417mm, y + 0.37637mm)) p36
-  p37 := point
-  fix((x + 0.01683mm, y + 0.30623mm)) p37
-  p38 := point
-  fix((x + 0mm, y + 0.2579mm)) p38
-  p39 := point
-  fix((x + 0mm, y + 0.1963mm)) p39
-  p40 := point
-  fix((x + 0mm, y + 0.16323mm)) p40
-  p41 := point
-  fix((x + 0.00447mm, y + 0.13433mm)) p41
-  p42 := point
-  fix((x + 0.02233mm, y + 0.08487mm)) p42
-  p43 := point
-  fix((x + 0.03497mm, y + 0.0644mm)) p43
-  p44 := point
-  fix((x + 0.0513mm, y + 0.0482mm)) p44
-  p45 := point
-  fix((x + 0.06743mm, y + 0.032mm)) p45
-  p46 := point
-  fix((x + 0.0868mm, y + 0.01992mm)) p46
-  p47 := point
-  fix((x + 0.132mm, y + 0.00398mm)) p47
-  p48 := point
-  fix((x + 0.15687mm, y + 0mm)) p48
-  p49 := point
-  fix((x + 0.184mm, y + 0mm)) p49
-  p50 := point
-  fix((x + 0.20527mm, y + 0mm)) p50
-  p51 := point
-  fix((x + 0.22535mm, y + 0.0028mm)) p51
-  p52 := point
-  fix((x + 0.26315mm, y + 0.014mm)) p52
-  p53 := point
-  fix((x + 0.28313mm, y + 0.02183mm)) p53
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := spline(p2, p3, p4, p5, p6, p7) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p7, p8, p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := spline(p12, p13, p14, p15, p16, p17) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_5 := spline(p17, p18, p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_6 := spline(p22, p23, p24, p25, p26, p27) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_7 := line(p27, p28)
-  e0_8 := line(p28, p29)
-  e0_9 := spline(p29, p30, p31, p32, p33, p34) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_10 := spline(p34, p35, p36, p37, p38, p39) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_11 := spline(p39, p40, p41, p42, p43, p44) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := spline(p44, p45, p46, p47, p48, p49) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_13 := spline(p49, p50, p51, p52, p53, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13)
+  repeat q in [
+    (0.3042mm, 0.0319mm), (0.3042mm, 0.1017mm), (0.3008mm, 0.1017mm), (0.29613mm, 0.09783mm),
+    (0.28977mm, 0.09323mm), (0.27363mm, 0.08257mm), (0.265mm, 0.07753mm), (0.2558mm, 0.0728mm),
+    (0.24533mm, 0.06733mm), (0.23348mm, 0.0629mm), (0.20702mm, 0.0561mm), (0.19403mm, 0.0544mm),
+    (0.1813mm, 0.0544mm), (0.14457mm, 0.0544mm), (0.11607mm, 0.06665mm), (0.07553mm, 0.11565mm),
+    (0.0654mm, 0.1507mm), (0.0654mm, 0.1963mm), (0.0654mm, 0.24323mm), (0.07577mm, 0.27883mm),
+    (0.11723mm, 0.32737mm), (0.1455mm, 0.3395mm), (0.1813mm, 0.3395mm), (0.20077mm, 0.3395mm),
+    (0.22075mm, 0.33542mm), (0.26175mm, 0.31908mm), (0.2816mm, 0.3074mm), (0.3008mm, 0.2922mm),
+    (0.3042mm, 0.2922mm), (0.3042mm, 0.3626mm), (0.28693mm, 0.37133mm), (0.26795mm, 0.37873mm),
+    (0.22655mm, 0.39087mm), (0.20547mm, 0.3939mm), (0.184mm, 0.3939mm), (0.12867mm, 0.3939mm),
+    (0.08417mm, 0.37637mm), (0.01683mm, 0.30623mm), (0mm, 0.2579mm), (0mm, 0.1963mm),
+    (0mm, 0.16323mm), (0.00447mm, 0.13433mm), (0.02233mm, 0.08487mm), (0.03497mm, 0.0644mm),
+    (0.0513mm, 0.0482mm), (0.06743mm, 0.032mm), (0.0868mm, 0.01992mm), (0.132mm, 0.00398mm),
+    (0.15687mm, 0mm), (0.184mm, 0mm), (0.20527mm, 0mm), (0.22535mm, 0.0028mm), (0.26315mm, 0.014mm),
+    (0.28313mm, 0.02183mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [2, 7, 12, 17, 22, 29, 34, 39, 44] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[49], p[50], p[51], p[52], p[53], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  outline := face(
+    p[0], p[1], p[2], c[0], c[1], c[2], c[3], c[4], p[28], p[29], c[5], c[6], c[7], c[8], w0
+  )
 }
 component W21(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.4147mm, y + 0.0453mm)) p0
-  p1 := point
-  fix((x + 0.4147mm, y + 0.1232mm)) p1
-  p2 := point
-  fix((x + 0.41mm, y + 0.1232mm)) p2
-  p3 := point
-  fix((x + 0.3856mm, y + 0.1012mm)) p3
-  p4 := point
-  fix((x + 0.3594mm, y + 0.08472mm)) p4
-  p5 := point
-  fix((x + 0.3034mm, y + 0.06278mm)) p5
-  p6 := point
-  fix((x + 0.2734mm, y + 0.0573mm)) p6
-  p7 := point
-  fix((x + 0.2414mm, y + 0.0573mm)) p7
-  p8 := point
-  fix((x + 0.21813mm, y + 0.0573mm)) p8
-  p9 := point
-  fix((x + 0.19603mm, y + 0.06128mm)) p9
-  p10 := point
-  fix((x + 0.15417mm, y + 0.07722mm)) p10
-  p11 := point
-  fix((x + 0.13587mm, y + 0.0895mm)) p11
-  p12 := point
-  fix((x + 0.1202mm, y + 0.1061mm)) p12
-  p13 := point
-  fix((x + 0.1052mm, y + 0.1221mm)) p13
-  p14 := point
-  fix((x + 0.09293mm, y + 0.14278mm)) p14
-  p15 := point
-  fix((x + 0.07387mm, y + 0.19352mm)) p15
-  p16 := point
-  fix((x + 0.0691mm, y + 0.22383mm)) p16
-  p17 := point
-  fix((x + 0.0691mm, y + 0.2591mm)) p17
-  p18 := point
-  fix((x + 0.0691mm, y + 0.29283mm)) p18
-  p19 := point
-  fix((x + 0.07342mm, y + 0.32257mm)) p19
-  p20 := point
-  fix((x + 0.09068mm, y + 0.37403mm)) p20
-  p21 := point
-  fix((x + 0.10273mm, y + 0.39533mm)) p21
-  p22 := point
-  fix((x + 0.1182mm, y + 0.4122mm)) p22
-  p23 := point
-  fix((x + 0.13407mm, y + 0.42947mm)) p23
-  p24 := point
-  fix((x + 0.15213mm, y + 0.4422mm)) p24
-  p25 := point
-  fix((x + 0.19267mm, y + 0.4586mm)) p25
-  p26 := point
-  fix((x + 0.21543mm, y + 0.4627mm)) p26
-  p27 := point
-  fix((x + 0.2407mm, y + 0.4627mm)) p27
-  p28 := point
-  fix((x + 0.27163mm, y + 0.4627mm)) p28
-  p29 := point
-  fix((x + 0.30063mm, y + 0.45747mm)) p29
-  p30 := point
-  fix((x + 0.35477mm, y + 0.43653mm)) p30
-  p31 := point
-  fix((x + 0.38207mm, y + 0.4198mm)) p31
-  p32 := point
-  fix((x + 0.4096mm, y + 0.3968mm)) p32
-  p33 := point
-  fix((x + 0.4147mm, y + 0.3968mm)) p33
-  p34 := point
-  fix((x + 0.4147mm, y + 0.4759mm)) p34
-  p35 := point
-  fix((x + 0.38197mm, y + 0.4923mm)) p35
-  p36 := point
-  fix((x + 0.35223mm, y + 0.50375mm)) p36
-  p37 := point
-  fix((x + 0.29877mm, y + 0.51675mm)) p37
-  p38 := point
-  fix((x + 0.27197mm, y + 0.52mm)) p38
-  p39 := point
-  fix((x + 0.2451mm, y + 0.52mm)) p39
-  p40 := point
-  fix((x + 0.20837mm, y + 0.52mm)) p40
-  p41 := point
-  fix((x + 0.17495mm, y + 0.51427mm)) p41
-  p42 := point
-  fix((x + 0.11475mm, y + 0.49133mm)) p42
-  p43 := point
-  fix((x + 0.08907mm, y + 0.47473mm)) p43
-  p44 := point
-  fix((x + 0.0678mm, y + 0.453mm)) p44
-  p45 := point
-  fix((x + 0.04587mm, y + 0.43047mm)) p45
-  p46 := point
-  fix((x + 0.02908mm, y + 0.40292mm)) p46
-  p47 := point
-  fix((x + 0.00582mm, y + 0.33778mm)) p47
-  p48 := point
-  fix((x + 0mm, y + 0.30083mm)) p48
-  p49 := point
-  fix((x + 0mm, y + 0.2595mm)) p49
-  p50 := point
-  fix((x + 0mm, y + 0.2159mm)) p50
-  p51 := point
-  fix((x + 0.00603mm, y + 0.17763mm)) p51
-  p52 := point
-  fix((x + 0.03017mm, y + 0.11177mm)) p52
-  p53 := point
-  fix((x + 0.04697mm, y + 0.08463mm)) p53
-  p54 := point
-  fix((x + 0.0685mm, y + 0.0633mm)) p54
-  p55 := point
-  fix((x + 0.09043mm, y + 0.0415mm)) p55
-  p56 := point
-  fix((x + 0.11623mm, y + 0.0255mm)) p56
-  p57 := point
-  fix((x + 0.17557mm, y + 0.0051mm)) p57
-  p58 := point
-  fix((x + 0.20853mm, y + 0mm)) p58
-  p59 := point
-  fix((x + 0.2448mm, y + 0mm)) p59
-  p60 := point
-  fix((x + 0.264mm, y + 0mm)) p60
-  p61 := point
-  fix((x + 0.2816mm, y + 0.0015mm)) p61
-  p62 := point
-  fix((x + 0.3136mm, y + 0.0075mm)) p62
-  p63 := point
-  fix((x + 0.32843mm, y + 0.01113mm)) p63
-  p64 := point
-  fix((x + 0.3421mm, y + 0.0154mm)) p64
-  p65 := point
-  fix((x + 0.35823mm, y + 0.02053mm)) p65
-  p66 := point
-  fix((x + 0.37128mm, y + 0.02545mm)) p66
-  p67 := point
-  fix((x + 0.39122mm, y + 0.03485mm)) p67
-  p68 := point
-  fix((x + 0.40237mm, y + 0.0399mm)) p68
-  e0_0 := line(p0, p1)
-  e0_1 := line(p1, p2)
-  e0_2 := spline(p2, p3, p4, p5, p6, p7) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p7, p8, p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := spline(p12, p13, p14, p15, p16, p17) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_5 := spline(p17, p18, p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_6 := spline(p22, p23, p24, p25, p26, p27) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_7 := spline(p27, p28, p29, p30, p31, p32) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_8 := line(p32, p33)
-  e0_9 := line(p33, p34)
-  e0_10 := spline(p34, p35, p36, p37, p38, p39) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_11 := spline(p39, p40, p41, p42, p43, p44) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := spline(p44, p45, p46, p47, p48, p49) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_13 := spline(p49, p50, p51, p52, p53, p54) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_14 := spline(p54, p55, p56, p57, p58, p59) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_15 := spline(p59, p60, p61, p62, p63, p64) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_16 := spline(p64, p65, p66, p67, p68, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16)
+  repeat q in [
+    (0.4147mm, 0.0453mm), (0.4147mm, 0.1232mm), (0.41mm, 0.1232mm), (0.3856mm, 0.1012mm),
+    (0.3594mm, 0.08472mm), (0.3034mm, 0.06278mm), (0.2734mm, 0.0573mm), (0.2414mm, 0.0573mm),
+    (0.21813mm, 0.0573mm), (0.19603mm, 0.06128mm), (0.15417mm, 0.07722mm), (0.13587mm, 0.0895mm),
+    (0.1202mm, 0.1061mm), (0.1052mm, 0.1221mm), (0.09293mm, 0.14278mm), (0.07387mm, 0.19352mm),
+    (0.0691mm, 0.22383mm), (0.0691mm, 0.2591mm), (0.0691mm, 0.29283mm), (0.07342mm, 0.32257mm),
+    (0.09068mm, 0.37403mm), (0.10273mm, 0.39533mm), (0.1182mm, 0.4122mm), (0.13407mm, 0.42947mm),
+    (0.15213mm, 0.4422mm), (0.19267mm, 0.4586mm), (0.21543mm, 0.4627mm), (0.2407mm, 0.4627mm),
+    (0.27163mm, 0.4627mm), (0.30063mm, 0.45747mm), (0.35477mm, 0.43653mm), (0.38207mm, 0.4198mm),
+    (0.4096mm, 0.3968mm), (0.4147mm, 0.3968mm), (0.4147mm, 0.4759mm), (0.38197mm, 0.4923mm),
+    (0.35223mm, 0.50375mm), (0.29877mm, 0.51675mm), (0.27197mm, 0.52mm), (0.2451mm, 0.52mm),
+    (0.20837mm, 0.52mm), (0.17495mm, 0.51427mm), (0.11475mm, 0.49133mm), (0.08907mm, 0.47473mm),
+    (0.0678mm, 0.453mm), (0.04587mm, 0.43047mm), (0.02908mm, 0.40292mm), (0.00582mm, 0.33778mm),
+    (0mm, 0.30083mm), (0mm, 0.2595mm), (0mm, 0.2159mm), (0.00603mm, 0.17763mm),
+    (0.03017mm, 0.11177mm), (0.04697mm, 0.08463mm), (0.0685mm, 0.0633mm), (0.09043mm, 0.0415mm),
+    (0.11623mm, 0.0255mm), (0.17557mm, 0.0051mm), (0.20853mm, 0mm), (0.2448mm, 0mm), (0.264mm, 0mm),
+    (0.2816mm, 0.0015mm), (0.3136mm, 0.0075mm), (0.32843mm, 0.01113mm), (0.3421mm, 0.0154mm),
+    (0.35823mm, 0.02053mm), (0.37128mm, 0.02545mm), (0.39122mm, 0.03485mm), (0.40237mm, 0.0399mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [2, 7, 12, 17, 22, 27, 34, 39, 44, 49, 54, 59] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[64], p[65], p[66], p[67], p[68], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  outline := face(
+    p[0], p[1], p[2], c[0], c[1], c[2], c[3], c[4], c[5], p[33], p[34], c[6], c[7], c[8], c[9],
+    c[10], c[11], w0
+  )
 }
 component W22(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.3771mm, y + 0.1539mm)) p0
-  p1 := point
-  fix((x + 0.3771mm, y + 0.18863mm)) p1
-  p2 := point
-  fix((x + 0.36737mm, y + 0.21737mm)) p2
-  p3 := point
-  fix((x + 0.32843mm, y + 0.26283mm)) p3
-  p4 := point
-  fix((x + 0.3018mm, y + 0.2777mm)) p4
-  p5 := point
-  fix((x + 0.268mm, y + 0.2847mm)) p5
-  p6 := point
-  fix((x + 0.268mm, y + 0.2874mm)) p6
-  p7 := point
-  fix((x + 0.28813mm, y + 0.29767mm)) p7
-  p8 := point
-  fix((x + 0.30425mm, y + 0.31112mm)) p8
-  p9 := point
-  fix((x + 0.32845mm, y + 0.34438mm)) p9
-  p10 := point
-  fix((x + 0.3345mm, y + 0.36453mm)) p10
-  p11 := point
-  fix((x + 0.3345mm, y + 0.3882mm)) p11
-  p12 := point
-  fix((x + 0.3345mm, y + 0.40913mm)) p12
-  p13 := point
-  fix((x + 0.33035mm, y + 0.42713mm)) p13
-  p14 := point
-  fix((x + 0.31375mm, y + 0.45727mm)) p14
-  p15 := point
-  fix((x + 0.30043mm, y + 0.4696mm)) p15
-  p16 := point
-  fix((x + 0.2821mm, y + 0.4792mm)) p16
-  p17 := point
-  fix((x + 0.26557mm, y + 0.48767mm)) p17
-  p18 := point
-  fix((x + 0.24823mm, y + 0.49325mm)) p18
-  p19 := point
-  fix((x + 0.21197mm, y + 0.49865mm)) p19
-  p20 := point
-  fix((x + 0.18463mm, y + 0.5mm)) p20
-  p21 := point
-  fix((x + 0.1481mm, y + 0.5mm)) p21
-  p22 := point
-  fix((x + 0mm, y + 0.5mm)) p22
-  p23 := point
-  fix((x + 0mm, y + 0mm)) p23
-  p24 := point
-  fix((x + 0.1773mm, y + 0mm)) p24
-  p25 := point
-  fix((x + 0.21203mm, y + 0mm)) p25
-  p26 := point
-  fix((x + 0.24065mm, y + 0.00313mm)) p26
-  p27 := point
-  fix((x + 0.28565mm, y + 0.01567mm)) p27
-  p28 := point
-  fix((x + 0.3063mm, y + 0.0262mm)) p28
-  p29 := point
-  fix((x + 0.3251mm, y + 0.041mm)) p29
-  p30 := point
-  fix((x + 0.34097mm, y + 0.05333mm)) p30
-  p31 := point
-  fix((x + 0.3536mm, y + 0.06902mm)) p31
-  p32 := point
-  fix((x + 0.3724mm, y + 0.10708mm)) p32
-  p33 := point
-  fix((x + 0.3771mm, y + 0.12903mm)) p33
-  e0_0 := spline(p0, p1, p2, p3, p4, p5) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_1 := line(p5, p6)
-  e0_2 := spline(p6, p7, p8, p9, p10, p11) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p11, p12, p13, p14, p15, p16) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := spline(p16, p17, p18, p19, p20, p21) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_5 := line(p21, p22)
-  e0_6 := line(p22, p23)
-  e0_7 := line(p23, p24)
-  e0_8 := spline(p24, p25, p26, p27, p28, p29) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_9 := spline(p29, p30, p31, p32, p33, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  p34 := point
-  fix((x + 0.308mm, y + 0.151mm)) p34
-  p35 := point
-  fix((x + 0.308mm, y + 0.1334mm)) p35
-  p36 := point
-  fix((x + 0.30508mm, y + 0.11905mm)) p36
-  p37 := point
-  fix((x + 0.29342mm, y + 0.09685mm)) p37
-  p38 := point
-  fix((x + 0.28423mm, y + 0.08697mm)) p38
-  p39 := point
-  fix((x + 0.2717mm, y + 0.0783mm)) p39
-  p40 := point
-  fix((x + 0.25983mm, y + 0.0703mm)) p40
-  p41 := point
-  fix((x + 0.24462mm, y + 0.0648mm)) p41
-  p42 := point
-  fix((x + 0.20748mm, y + 0.0588mm)) p42
-  p43 := point
-  fix((x + 0.18363mm, y + 0.0573mm)) p43
-  p44 := point
-  fix((x + 0.1545mm, y + 0.0573mm)) p44
-  p45 := point
-  fix((x + 0.0665mm, y + 0.0573mm)) p45
-  p46 := point
-  fix((x + 0.0665mm, y + 0.2421mm)) p46
-  p47 := point
-  fix((x + 0.171mm, y + 0.2421mm)) p47
-  p48 := point
-  fix((x + 0.19293mm, y + 0.2421mm)) p48
-  p49 := point
-  fix((x + 0.21157mm, y + 0.24127mm)) p49
-  p50 := point
-  fix((x + 0.24223mm, y + 0.23793mm)) p50
-  p51 := point
-  fix((x + 0.25527mm, y + 0.2343mm)) p51
-  p52 := point
-  fix((x + 0.266mm, y + 0.2287mm)) p52
-  p53 := point
-  fix((x + 0.28187mm, y + 0.2205mm)) p53
-  p54 := point
-  fix((x + 0.29283mm, y + 0.2105mm)) p54
-  p55 := point
-  fix((x + 0.30497mm, y + 0.1869mm)) p55
-  p56 := point
-  fix((x + 0.308mm, y + 0.171mm)) p56
-  e1_0 := spline(p34, p35, p36, p37, p38, p39) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_1 := spline(p39, p40, p41, p42, p43, p44) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_2 := line(p44, p45)
-  e1_3 := line(p45, p46)
-  e1_4 := line(p46, p47)
-  e1_5 := spline(p47, p48, p49, p50, p51, p52) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_6 := spline(p52, p53, p54, p55, p56, p34) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  p57 := point
-  fix((x + 0.2653mm, y + 0.379mm)) p57
-  p58 := point
-  fix((x + 0.2653mm, y + 0.3646mm)) p58
-  p59 := point
-  fix((x + 0.26312mm, y + 0.35212mm)) p59
-  p60 := point
-  fix((x + 0.25438mm, y + 0.33098mm)) p60
-  p61 := point
-  fix((x + 0.24695mm, y + 0.32237mm)) p61
-  p62 := point
-  fix((x + 0.22595mm, y + 0.30903mm)) p62
-  p63 := point
-  fix((x + 0.21453mm, y + 0.30465mm)) p63
-  p64 := point
-  fix((x + 0.18987mm, y + 0.30045mm)) p64
-  p65 := point
-  fix((x + 0.1733mm, y + 0.2994mm)) p65
-  p66 := point
-  fix((x + 0.1525mm, y + 0.2994mm)) p66
-  p67 := point
-  fix((x + 0.0665mm, y + 0.2994mm)) p67
-  p68 := point
-  fix((x + 0.0665mm, y + 0.4426mm)) p68
-  p69 := point
-  fix((x + 0.1458mm, y + 0.4426mm)) p69
-  p70 := point
-  fix((x + 0.16793mm, y + 0.4426mm)) p70
-  p71 := point
-  fix((x + 0.1865mm, y + 0.44188mm)) p71
-  p72 := point
-  fix((x + 0.2165mm, y + 0.43902mm)) p72
-  p73 := point
-  fix((x + 0.22927mm, y + 0.4353mm)) p73
-  p74 := point
-  fix((x + 0.2398mm, y + 0.4293mm)) p74
-  p75 := point
-  fix((x + 0.24873mm, y + 0.42423mm)) p75
-  p76 := point
-  fix((x + 0.25522mm, y + 0.41758mm)) p76
-  p77 := point
-  fix((x + 0.26328mm, y + 0.40112mm)) p77
-  p78 := point
-  fix((x + 0.2653mm, y + 0.391mm)) p78
-  e2_0 := spline(p57, p58, p59, p60, p61, p62, p63, p64, p65, p66) knots [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4]
-  e2_1 := line(p66, p67)
-  e2_2 := line(p67, p68)
-  e2_3 := line(p68, p69)
-  e2_4 := spline(p69, p70, p71, p72, p73, p74) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e2_5 := spline(p74, p75, p76, p77, p78, p57) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  hole1 := face(e1_0, e1_1, e1_2, e1_3, e1_4, e1_5, e1_6)
-  hole2 := face(e2_0, e2_1, e2_2, e2_3, e2_4, e2_5)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, holes: hole1, hole2)
+  repeat q in [
+    (0.3771mm, 0.1539mm), (0.3771mm, 0.18863mm), (0.36737mm, 0.21737mm), (0.32843mm, 0.26283mm),
+    (0.3018mm, 0.2777mm), (0.268mm, 0.2847mm), (0.268mm, 0.2874mm), (0.28813mm, 0.29767mm),
+    (0.30425mm, 0.31112mm), (0.32845mm, 0.34438mm), (0.3345mm, 0.36453mm), (0.3345mm, 0.3882mm),
+    (0.3345mm, 0.40913mm), (0.33035mm, 0.42713mm), (0.31375mm, 0.45727mm), (0.30043mm, 0.4696mm),
+    (0.2821mm, 0.4792mm), (0.26557mm, 0.48767mm), (0.24823mm, 0.49325mm), (0.21197mm, 0.49865mm),
+    (0.18463mm, 0.5mm), (0.1481mm, 0.5mm), (0mm, 0.5mm), (0mm, 0mm), (0.1773mm, 0mm),
+    (0.21203mm, 0mm), (0.24065mm, 0.00313mm), (0.28565mm, 0.01567mm), (0.3063mm, 0.0262mm),
+    (0.3251mm, 0.041mm), (0.34097mm, 0.05333mm), (0.3536mm, 0.06902mm), (0.3724mm, 0.10708mm),
+    (0.3771mm, 0.12903mm), (0.308mm, 0.151mm), (0.308mm, 0.1334mm), (0.30508mm, 0.11905mm),
+    (0.29342mm, 0.09685mm), (0.28423mm, 0.08697mm), (0.2717mm, 0.0783mm), (0.25983mm, 0.0703mm),
+    (0.24462mm, 0.0648mm), (0.20748mm, 0.0588mm), (0.18363mm, 0.0573mm), (0.1545mm, 0.0573mm),
+    (0.0665mm, 0.0573mm), (0.0665mm, 0.2421mm), (0.171mm, 0.2421mm), (0.19293mm, 0.2421mm),
+    (0.21157mm, 0.24127mm), (0.24223mm, 0.23793mm), (0.25527mm, 0.2343mm), (0.266mm, 0.2287mm),
+    (0.28187mm, 0.2205mm), (0.29283mm, 0.2105mm), (0.30497mm, 0.1869mm), (0.308mm, 0.171mm),
+    (0.2653mm, 0.379mm), (0.2653mm, 0.3646mm), (0.26312mm, 0.35212mm), (0.25438mm, 0.33098mm),
+    (0.24695mm, 0.32237mm), (0.22595mm, 0.30903mm), (0.21453mm, 0.30465mm), (0.18987mm, 0.30045mm),
+    (0.1733mm, 0.2994mm), (0.1525mm, 0.2994mm), (0.0665mm, 0.2994mm), (0.0665mm, 0.4426mm),
+    (0.1458mm, 0.4426mm), (0.16793mm, 0.4426mm), (0.1865mm, 0.44188mm), (0.2165mm, 0.43902mm),
+    (0.22927mm, 0.4353mm), (0.2398mm, 0.4293mm), (0.24873mm, 0.42423mm), (0.25522mm, 0.41758mm),
+    (0.26328mm, 0.40112mm), (0.2653mm, 0.391mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 6, 11, 16, 24, 34, 39, 47, 69] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[29], p[30], p[31], p[32], p[33], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  w1 := spline(p[52], p[53], p[54], p[55], p[56], p[34]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  w2 := spline(p[74], p[75], p[76], p[77], p[78], p[57]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  l0 := spline(
+    p[57], p[58], p[59], p[60], p[61], p[62], p[63], p[64], p[65], p[66]
+  ) knots [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4]
+  hole1 := face(c[5], c[6], p[45], p[46], p[47], c[7], w1)
+  hole2 := face(l0, p[67], p[68], p[69], c[8], w2)
+  outline := face(c[0], p[6], c[1], c[2], c[3], p[22], p[23], p[24], c[4], w0, holes: hole1, hole2)
 }
 component W23(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2925mm, y + 0.251mm)) p0
-  p1 := point
-  fix((x + 0.28283mm, y + 0.25953mm)) p1
-  p2 := point
-  fix((x + 0.27107mm, y + 0.26665mm)) p2
-  p3 := point
-  fix((x + 0.24333mm, y + 0.27805mm)) p3
-  p4 := point
-  fix((x + 0.23103mm, y + 0.2818mm)) p4
-  p5 := point
-  fix((x + 0.2203mm, y + 0.2836mm)) p5
-  p6 := point
-  fix((x + 0.2203mm, y + 0.2883mm)) p6
-  p7 := point
-  fix((x + 0.24697mm, y + 0.29363mm)) p7
-  p8 := point
-  fix((x + 0.27008mm, y + 0.30663mm)) p8
-  p9 := point
-  fix((x + 0.30922mm, y + 0.34797mm)) p9
-  p10 := point
-  fix((x + 0.319mm, y + 0.37213mm)) p10
-  p11 := point
-  fix((x + 0.319mm, y + 0.3998mm)) p11
-  p12 := point
-  fix((x + 0.319mm, y + 0.42013mm)) p12
-  p13 := point
-  fix((x + 0.31487mm, y + 0.4379mm)) p13
-  p14 := point
-  fix((x + 0.29833mm, y + 0.4683mm)) p14
-  p15 := point
-  fix((x + 0.28613mm, y + 0.48123mm)) p15
-  p16 := point
-  fix((x + 0.27mm, y + 0.4919mm)) p16
-  p17 := point
-  fix((x + 0.255mm, y + 0.50177mm)) p17
-  p18 := point
-  fix((x + 0.23822mm, y + 0.50893mm)) p18
-  p19 := point
-  fix((x + 0.20108mm, y + 0.51787mm)) p19
-  p20 := point
-  fix((x + 0.1796mm, y + 0.5201mm)) p20
-  p21 := point
-  fix((x + 0.1552mm, y + 0.5201mm)) p21
-  p22 := point
-  fix((x + 0.13033mm, y + 0.5201mm)) p22
-  p23 := point
-  fix((x + 0.10463mm, y + 0.5168mm)) p23
-  p24 := point
-  fix((x + 0.05157mm, y + 0.5036mm)) p24
-  p25 := point
-  fix((x + 0.03037mm, y + 0.49637mm)) p25
-  p26 := point
-  fix((x + 0.0145mm, y + 0.4885mm)) p26
-  p27 := point
-  fix((x + 0.0145mm, y + 0.4184mm)) p27
-  p28 := point
-  fix((x + 0.0178mm, y + 0.4184mm)) p28
-  p29 := point
-  fix((x + 0.03907mm, y + 0.43247mm)) p29
-  p30 := point
-  fix((x + 0.06168mm, y + 0.44338mm)) p30
-  p31 := point
-  fix((x + 0.10962mm, y + 0.45892mm)) p31
-  p32 := point
-  fix((x + 0.13223mm, y + 0.4628mm)) p32
-  p33 := point
-  fix((x + 0.1535mm, y + 0.4628mm)) p33
-  p34 := point
-  fix((x + 0.16737mm, y + 0.4628mm)) p34
-  p35 := point
-  fix((x + 0.17978mm, y + 0.46168mm)) p35
-  p36 := point
-  fix((x + 0.20172mm, y + 0.45722mm)) p36
-  p37 := point
-  fix((x + 0.212mm, y + 0.45317mm)) p37
-  p38 := point
-  fix((x + 0.2216mm, y + 0.4473mm)) p38
-  p39 := point
-  fix((x + 0.2308mm, y + 0.4415mm)) p39
-  p40 := point
-  fix((x + 0.23797mm, y + 0.43405mm)) p40
-  p41 := point
-  fix((x + 0.24823mm, y + 0.41585mm)) p41
-  p42 := point
-  fix((x + 0.2508mm, y + 0.40527mm)) p42
-  p43 := point
-  fix((x + 0.2508mm, y + 0.3932mm)) p43
-  p44 := point
-  fix((x + 0.2508mm, y + 0.36587mm)) p44
-  p45 := point
-  fix((x + 0.24068mm, y + 0.34508mm)) p45
-  p46 := point
-  fix((x + 0.20022mm, y + 0.31662mm)) p46
-  p47 := point
-  fix((x + 0.17307mm, y + 0.3095mm)) p47
-  p48 := point
-  fix((x + 0.139mm, y + 0.3095mm)) p48
-  p49 := point
-  fix((x + 0.1155mm, y + 0.3095mm)) p49
-  p50 := point
-  fix((x + 0.1155mm, y + 0.2536mm)) p50
-  p51 := point
-  fix((x + 0.1457mm, y + 0.2536mm)) p51
-  p52 := point
-  fix((x + 0.1623mm, y + 0.2536mm)) p52
-  p53 := point
-  fix((x + 0.17777mm, y + 0.25232mm)) p53
-  p54 := point
-  fix((x + 0.20643mm, y + 0.24718mm)) p54
-  p55 := point
-  fix((x + 0.21863mm, y + 0.2424mm)) p55
-  p56 := point
-  fix((x + 0.2287mm, y + 0.2354mm)) p56
-  p57 := point
-  fix((x + 0.23877mm, y + 0.22867mm)) p57
-  p58 := point
-  fix((x + 0.24665mm, y + 0.21942mm)) p58
-  p59 := point
-  fix((x + 0.25805mm, y + 0.19588mm)) p59
-  p60 := point
-  fix((x + 0.2609mm, y + 0.181mm)) p60
-  p61 := point
-  fix((x + 0.2609mm, y + 0.163mm)) p61
-  p62 := point
-  fix((x + 0.2609mm, y + 0.14487mm)) p62
-  p63 := point
-  fix((x + 0.25838mm, y + 0.12985mm)) p63
-  p64 := point
-  fix((x + 0.24832mm, y + 0.10605mm)) p64
-  p65 := point
-  fix((x + 0.24067mm, y + 0.09517mm)) p65
-  p66 := point
-  fix((x + 0.2304mm, y + 0.0853mm)) p66
-  p67 := point
-  fix((x + 0.22053mm, y + 0.0761mm)) p67
-  p68 := point
-  fix((x + 0.20765mm, y + 0.06913mm)) p68
-  p69 := point
-  fix((x + 0.17585mm, y + 0.05967mm)) p69
-  p70 := point
-  fix((x + 0.16087mm, y + 0.0573mm)) p70
-  p71 := point
-  fix((x + 0.1468mm, y + 0.0573mm)) p71
-  p72 := point
-  fix((x + 0.1228mm, y + 0.0573mm)) p72
-  p73 := point
-  fix((x + 0.09793mm, y + 0.06152mm)) p73
-  p74 := point
-  fix((x + 0.04647mm, y + 0.07838mm)) p74
-  p75 := point
-  fix((x + 0.0241mm, y + 0.08897mm)) p75
-  p76 := point
-  fix((x + 0.0051mm, y + 0.1017mm)) p76
-  p77 := point
-  fix((x + 0mm, y + 0.1017mm)) p77
-  p78 := point
-  fix((x + 0mm, y + 0.0316mm)) p78
-  p79 := point
-  fix((x + 0.01727mm, y + 0.02373mm)) p79
-  p80 := point
-  fix((x + 0.03933mm, y + 0.0165mm)) p80
-  p81 := point
-  fix((x + 0.09307mm, y + 0.0033mm)) p81
-  p82 := point
-  fix((x + 0.12037mm, y + 0mm)) p82
-  p83 := point
-  fix((x + 0.1481mm, y + 0mm)) p83
-  p84 := point
-  fix((x + 0.17517mm, y + 0mm)) p84
-  p85 := point
-  fix((x + 0.20007mm, y + 0.00375mm)) p85
-  p86 := point
-  fix((x + 0.24553mm, y + 0.01875mm)) p86
-  p87 := point
-  fix((x + 0.2653mm, y + 0.03033mm)) p87
-  p88 := point
-  fix((x + 0.2821mm, y + 0.046mm)) p88
-  p89 := point
-  fix((x + 0.2971mm, y + 0.06007mm)) p89
-  p90 := point
-  fix((x + 0.30873mm, y + 0.07662mm)) p90
-  p91 := point
-  fix((x + 0.32527mm, y + 0.11468mm)) p91
-  p92 := point
-  fix((x + 0.3294mm, y + 0.1356mm)) p92
-  p93 := point
-  fix((x + 0.3294mm, y + 0.1584mm)) p93
-  p94 := point
-  fix((x + 0.3294mm, y + 0.18147mm)) p94
-  p95 := point
-  fix((x + 0.32593mm, y + 0.20027mm)) p95
-  p96 := point
-  fix((x + 0.31207mm, y + 0.22933mm)) p96
-  p97 := point
-  fix((x + 0.30323mm, y + 0.2414mm)) p97
-  e0_0 := spline(p0, p1, p2, p3, p4, p5) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_1 := line(p5, p6)
-  e0_2 := spline(p6, p7, p8, p9, p10, p11) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_3 := spline(p11, p12, p13, p14, p15, p16) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := spline(p16, p17, p18, p19, p20, p21) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_5 := spline(p21, p22, p23, p24, p25, p26) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_6 := line(p26, p27)
-  e0_7 := line(p27, p28)
-  e0_8 := spline(p28, p29, p30, p31, p32, p33) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_9 := spline(p33, p34, p35, p36, p37, p38) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_10 := spline(p38, p39, p40, p41, p42, p43) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_11 := spline(p43, p44, p45, p46, p47, p48) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := line(p48, p49)
-  e0_13 := line(p49, p50)
-  e0_14 := line(p50, p51)
-  e0_15 := spline(p51, p52, p53, p54, p55, p56) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_16 := spline(p56, p57, p58, p59, p60, p61) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_17 := spline(p61, p62, p63, p64, p65, p66) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_18 := spline(p66, p67, p68, p69, p70, p71) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_19 := spline(p71, p72, p73, p74, p75, p76) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_20 := line(p76, p77)
-  e0_21 := line(p77, p78)
-  e0_22 := spline(p78, p79, p80, p81, p82, p83) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_23 := spline(p83, p84, p85, p86, p87, p88) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_24 := spline(p88, p89, p90, p91, p92, p93) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_25 := spline(p93, p94, p95, p96, p97, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, e0_17, e0_18, e0_19, e0_20, e0_21, e0_22, e0_23, e0_24, e0_25)
+  repeat q in [
+    (0.2925mm, 0.251mm), (0.28283mm, 0.25953mm), (0.27107mm, 0.26665mm), (0.24333mm, 0.27805mm),
+    (0.23103mm, 0.2818mm), (0.2203mm, 0.2836mm), (0.2203mm, 0.2883mm), (0.24697mm, 0.29363mm),
+    (0.27008mm, 0.30663mm), (0.30922mm, 0.34797mm), (0.319mm, 0.37213mm), (0.319mm, 0.3998mm),
+    (0.319mm, 0.42013mm), (0.31487mm, 0.4379mm), (0.29833mm, 0.4683mm), (0.28613mm, 0.48123mm),
+    (0.27mm, 0.4919mm), (0.255mm, 0.50177mm), (0.23822mm, 0.50893mm), (0.20108mm, 0.51787mm),
+    (0.1796mm, 0.5201mm), (0.1552mm, 0.5201mm), (0.13033mm, 0.5201mm), (0.10463mm, 0.5168mm),
+    (0.05157mm, 0.5036mm), (0.03037mm, 0.49637mm), (0.0145mm, 0.4885mm), (0.0145mm, 0.4184mm),
+    (0.0178mm, 0.4184mm), (0.03907mm, 0.43247mm), (0.06168mm, 0.44338mm), (0.10962mm, 0.45892mm),
+    (0.13223mm, 0.4628mm), (0.1535mm, 0.4628mm), (0.16737mm, 0.4628mm), (0.17978mm, 0.46168mm),
+    (0.20172mm, 0.45722mm), (0.212mm, 0.45317mm), (0.2216mm, 0.4473mm), (0.2308mm, 0.4415mm),
+    (0.23797mm, 0.43405mm), (0.24823mm, 0.41585mm), (0.2508mm, 0.40527mm), (0.2508mm, 0.3932mm),
+    (0.2508mm, 0.36587mm), (0.24068mm, 0.34508mm), (0.20022mm, 0.31662mm), (0.17307mm, 0.3095mm),
+    (0.139mm, 0.3095mm), (0.1155mm, 0.3095mm), (0.1155mm, 0.2536mm), (0.1457mm, 0.2536mm),
+    (0.1623mm, 0.2536mm), (0.17777mm, 0.25232mm), (0.20643mm, 0.24718mm), (0.21863mm, 0.2424mm),
+    (0.2287mm, 0.2354mm), (0.23877mm, 0.22867mm), (0.24665mm, 0.21942mm), (0.25805mm, 0.19588mm),
+    (0.2609mm, 0.181mm), (0.2609mm, 0.163mm), (0.2609mm, 0.14487mm), (0.25838mm, 0.12985mm),
+    (0.24832mm, 0.10605mm), (0.24067mm, 0.09517mm), (0.2304mm, 0.0853mm), (0.22053mm, 0.0761mm),
+    (0.20765mm, 0.06913mm), (0.17585mm, 0.05967mm), (0.16087mm, 0.0573mm), (0.1468mm, 0.0573mm),
+    (0.1228mm, 0.0573mm), (0.09793mm, 0.06152mm), (0.04647mm, 0.07838mm), (0.0241mm, 0.08897mm),
+    (0.0051mm, 0.1017mm), (0mm, 0.1017mm), (0mm, 0.0316mm), (0.01727mm, 0.02373mm),
+    (0.03933mm, 0.0165mm), (0.09307mm, 0.0033mm), (0.12037mm, 0mm), (0.1481mm, 0mm),
+    (0.17517mm, 0mm), (0.20007mm, 0.00375mm), (0.24553mm, 0.01875mm), (0.2653mm, 0.03033mm),
+    (0.2821mm, 0.046mm), (0.2971mm, 0.06007mm), (0.30873mm, 0.07662mm), (0.32527mm, 0.11468mm),
+    (0.3294mm, 0.1356mm), (0.3294mm, 0.1584mm), (0.3294mm, 0.18147mm), (0.32593mm, 0.20027mm),
+    (0.31207mm, 0.22933mm), (0.30323mm, 0.2414mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 6, 11, 16, 21, 28, 33, 38, 43, 51, 56, 61, 66, 71, 78, 83, 88] {
+    c := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[93], p[94], p[95], p[96], p[97], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  outline := face(
+    c[0], p[6], c[1], c[2], c[3], c[4], p[27], p[28], c[5], c[6], c[7], c[8], p[49], p[50], p[51],
+    c[9], c[10], c[11], c[12], c[13], p[77], p[78], c[14], c[15], c[16], w0
+  )
 }
 component S0(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.0308mm, y + 0.6505mm)) p0
-  p1 := point
-  fix((x + 0.04447mm, y + 0.6241mm)) p1
-  p2 := point
-  fix((x + 0.08253mm, y + 0.6109mm)) p2
-  p3 := point
-  fix((x + 0.145mm, y + 0.6109mm)) p3
-  p4 := point
-  fix((x + 0.7853mm, y + 0.6109mm)) p4
-  p5 := point
-  fix((x + 0.7848mm, y + 0.5084mm)) p5
-  p6 := point
-  fix((x + 0.7842mm, y + 0.3892mm)) p6
-  p7 := point
-  fix((x + 0.76777mm, y + 0.31057mm)) p7
-  p8 := point
-  fix((x + 0.7355mm, y + 0.2725mm)) p8
-  p9 := point
-  fix((x + 0.7023mm, y + 0.2305mm)) p9
-  p10 := point
-  fix((x + 0.62953mm, y + 0.20937mm)) p10
-  p11 := point
-  fix((x + 0.5172mm, y + 0.2091mm)) p11
-  p12 := point
-  fix((x + 0.1113mm, y + 0.2081mm)) p12
-  p13 := point
-  fix((x + 0.0879mm, y + 0.20803mm)) p13
-  p14 := point
-  fix((x + 0.06837mm, y + 0.20313mm)) p14
-  p15 := point
-  fix((x + 0.0527mm, y + 0.1934mm)) p15
-  p16 := point
-  fix((x + 0.01757mm, y + 0.17287mm)) p16
-  p17 := point
-  fix((x + 0mm, y + 0.14307mm)) p17
-  p18 := point
-  fix((x + 0mm, y + 0.06493mm)) p18
-  p19 := point
-  fix((x + 0.01757mm, y + 0.03513mm)) p19
-  p20 := point
-  fix((x + 0.0527mm, y + 0.0146mm)) p20
-  p21 := point
-  fix((x + 0.06837mm, y + 0.00487mm)) p21
-  p22 := point
-  fix((x + 0.0879mm, y + 0mm)) p22
-  p23 := point
-  fix((x + 0.1113mm, y + 0mm)) p23
-  p24 := point
-  fix((x + 0.5216mm, y + 0.001mm)) p24
-  p25 := point
-  fix((x + 0.6408mm, y + 0.00127mm)) p25
-  p26 := point
-  fix((x + 0.7326mm, y + 0.0156mm)) p26
-  p27 := point
-  fix((x + 0.797mm, y + 0.044mm)) p27
-  p28 := point
-  fix((x + 0.88987mm, y + 0.085mm)) p28
-  p29 := point
-  fix((x + 0.9482mm, y + 0.1626mm)) p29
-  p30 := point
-  fix((x + 0.972mm, y + 0.2768mm)) p30
-  p31 := point
-  fix((x + 0.98627mm, y + 0.3452mm)) p31
-  p32 := point
-  fix((x + 0.9934mm, y + 0.40873mm)) p32
-  p33 := point
-  fix((x + 0.9934mm, y + 0.4674mm)) p33
-  p34 := point
-  fix((x + 0.9934mm, y + 0.9069mm)) p34
-  p35 := point
-  fix((x + 0.9934mm, y + 1.0075mm)) p35
-  p36 := point
-  fix((x + 0.97023mm, y + 1.09823mm)) p36
-  p37 := point
-  fix((x + 0.9239mm, y + 1.1791mm)) p37
-  p38 := point
-  fix((x + 0.87843mm, y + 1.25843mm)) p38
-  p39 := point
-  fix((x + 0.8171mm, y + 1.32007mm)) p39
-  p40 := point
-  fix((x + 0.7399mm, y + 1.364mm)) p40
-  p41 := point
-  fix((x + 0.66763mm, y + 1.40507mm)) p41
-  p42 := point
-  fix((x + 0.58853mm, y + 1.4256mm)) p42
-  p43 := point
-  fix((x + 0.5026mm, y + 1.4256mm)) p43
-  p44 := point
-  fix((x + 0.3746mm, y + 1.4256mm)) p44
-  p45 := point
-  fix((x + 0.26417mm, y + 1.38317mm)) p45
-  p46 := point
-  fix((x + 0.1713mm, y + 1.2983mm)) p46
-  p47 := point
-  fix((x + 0.06103mm, y + 1.19757mm)) p47
-  p48 := point
-  fix((x + 0.0059mm, y + 1.04853mm)) p48
-  p49 := point
-  fix((x + 0.0059mm, y + 0.8512mm)) p49
-  p50 := point
-  fix((x + 0.0059mm, y + 0.74673mm)) p50
-  p51 := point
-  fix((x + 0.0142mm, y + 0.67983mm)) p51
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := line(p3, p4)
-  e0_2 := line(p4, p5)
-  e0_3 := spline(p5, p6, p7, p8) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_4 := spline(p8, p9, p10, p11) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_5 := line(p11, p12)
-  e0_6 := spline(p12, p13, p14, p15) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_7 := spline(p15, p16, p17, p18, p19, p20) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_8 := spline(p20, p21, p22, p23) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_9 := line(p23, p24)
-  e0_10 := spline(p24, p25, p26, p27) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_11 := spline(p27, p28, p29, p30) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_12 := spline(p30, p31, p32, p33) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_13 := line(p33, p34)
-  e0_14 := spline(p34, p35, p36, p37) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_15 := spline(p37, p38, p39, p40) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_16 := spline(p40, p41, p42, p43) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_17 := spline(p43, p44, p45, p46) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_18 := spline(p46, p47, p48, p49) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_19 := spline(p49, p50, p51, p0) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  p52 := point
-  fix((x + 0.2154mm, y + 0.819mm)) p52
-  p53 := point
-  fix((x + 0.2154mm, y + 0.89127mm)) p53
-  p54 := point
-  fix((x + 0.21907mm, y + 0.9467mm)) p54
-  p55 := point
-  fix((x + 0.23373mm, y + 1.0239mm)) p55
-  p56 := point
-  fix((x + 0.24813mm, y + 1.06177mm)) p56
-  p57 := point
-  fix((x + 0.2696mm, y + 1.0989mm)) p57
-  p58 := point
-  fix((x + 0.31553mm, y + 1.17797mm)) p58
-  p59 := point
-  fix((x + 0.39123mm, y + 1.2175mm)) p59
-  p60 := point
-  fix((x + 0.4967mm, y + 1.2175mm)) p60
-  p61 := point
-  fix((x + 0.64123mm, y + 1.2175mm)) p61
-  p62 := point
-  fix((x + 0.73257mm, y + 1.1467mm)) p62
-  p63 := point
-  fix((x + 0.7707mm, y + 1.0051mm)) p63
-  p64 := point
-  fix((x + 0.78043mm, y + 0.96897mm)) p64
-  p65 := point
-  fix((x + 0.7853mm, y + 0.90693mm)) p65
-  p66 := point
-  fix((x + 0.7853mm, y + 0.819mm)) p66
-  e1_0 := spline(p52, p53, p54, p55, p56, p57) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e1_1 := spline(p57, p58, p59, p60) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e1_2 := spline(p60, p61, p62, p63) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e1_3 := spline(p63, p64, p65, p66) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e1_4 := line(p66, p52)
-  hole1 := face(e1_0, e1_1, e1_2, e1_3, e1_4)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, e0_17, e0_18, e0_19, holes: hole1)
+  repeat q in [
+    (0.0308mm, 0.6505mm), (0.04447mm, 0.6241mm), (0.08253mm, 0.6109mm), (0.145mm, 0.6109mm),
+    (0.7853mm, 0.6109mm), (0.7848mm, 0.5084mm), (0.7842mm, 0.3892mm), (0.76777mm, 0.31057mm),
+    (0.7355mm, 0.2725mm), (0.7023mm, 0.2305mm), (0.62953mm, 0.20937mm), (0.5172mm, 0.2091mm),
+    (0.1113mm, 0.2081mm), (0.0879mm, 0.20803mm), (0.06837mm, 0.20313mm), (0.0527mm, 0.1934mm),
+    (0.01757mm, 0.17287mm), (0mm, 0.14307mm), (0mm, 0.06493mm), (0.01757mm, 0.03513mm),
+    (0.0527mm, 0.0146mm), (0.06837mm, 0.00487mm), (0.0879mm, 0mm), (0.1113mm, 0mm),
+    (0.5216mm, 0.001mm), (0.6408mm, 0.00127mm), (0.7326mm, 0.0156mm), (0.797mm, 0.044mm),
+    (0.88987mm, 0.085mm), (0.9482mm, 0.1626mm), (0.972mm, 0.2768mm), (0.98627mm, 0.3452mm),
+    (0.9934mm, 0.40873mm), (0.9934mm, 0.4674mm), (0.9934mm, 0.9069mm), (0.9934mm, 1.0075mm),
+    (0.97023mm, 1.09823mm), (0.9239mm, 1.1791mm), (0.87843mm, 1.25843mm), (0.8171mm, 1.32007mm),
+    (0.7399mm, 1.364mm), (0.66763mm, 1.40507mm), (0.58853mm, 1.4256mm), (0.5026mm, 1.4256mm),
+    (0.3746mm, 1.4256mm), (0.26417mm, 1.38317mm), (0.1713mm, 1.2983mm), (0.06103mm, 1.19757mm),
+    (0.0059mm, 1.04853mm), (0.0059mm, 0.8512mm), (0.0059mm, 0.74673mm), (0.0142mm, 0.67983mm),
+    (0.2154mm, 0.819mm), (0.2154mm, 0.89127mm), (0.21907mm, 0.9467mm), (0.23373mm, 1.0239mm),
+    (0.24813mm, 1.06177mm), (0.2696mm, 1.0989mm), (0.31553mm, 1.17797mm), (0.39123mm, 1.2175mm),
+    (0.4967mm, 1.2175mm), (0.64123mm, 1.2175mm), (0.73257mm, 1.1467mm), (0.7707mm, 1.0051mm),
+    (0.78043mm, 0.96897mm), (0.7853mm, 0.90693mm), (0.7853mm, 0.819mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 5, 8, 12, 20, 24, 27, 30, 34, 37, 40, 43, 46, 57, 60, 63] {
+    c := spline(p[i], p[i + 1], p[i + 2], p[i + 3])
+  }
+  repeat i in [15, 52] {
+    d := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[49], p[50], p[51], p[0])
+  hole1 := face(p[52], d[1], c[13], c[14], c[15], -> close)
+  outline := face(
+    c[0], p[4], p[5], c[1], c[2], p[12], c[3], d[0], c[4], p[24], c[5], c[6], c[7], p[34], c[8],
+    c[9], c[10], c[11], c[12], w0, holes: hole1
+  )
 }
 component S1(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.8158mm, y + 0.9611mm)) p0
-  p1 := point
-  fix((x + 0.816mm, y + 1.26883mm)) p1
-  p2 := point
-  fix((x + 0.6691mm, y + 1.423mm)) p2
-  p3 := point
-  fix((x + 0.3751mm, y + 1.4236mm)) p3
-  p4 := point
-  fix((x + 0.1114mm, y + 1.4241mm)) p4
-  p5 := point
-  fix((x + 0.08307mm, y + 1.4241mm)) p5
-  p6 := point
-  fix((x + 0.0562mm, y + 1.41337mm)) p6
-  p7 := point
-  fix((x + 0.0308mm, y + 1.3919mm)) p7
-  p8 := point
-  fix((x + 0.01027mm, y + 1.37337mm)) p8
-  p9 := point
-  fix((x + 0mm, y + 1.34993mm)) p9
-  p10 := point
-  fix((x + 0mm, y + 1.29327mm)) p10
-  p11 := point
-  fix((x + 0.01223mm, y + 1.26837mm)) p11
-  p12 := point
-  fix((x + 0.0367mm, y + 1.2469mm)) p12
-  p13 := point
-  fix((x + 0.0601mm, y + 1.22637mm)) p13
-  p14 := point
-  fix((x + 0.08547mm, y + 1.2161mm)) p14
-  p15 := point
-  fix((x + 0.1128mm, y + 1.2161mm)) p15
-  p16 := point
-  fix((x + 0.359mm, y + 1.2161mm)) p16
-  p17 := point
-  fix((x + 0.44493mm, y + 1.2161mm)) p17
-  p18 := point
-  fix((x + 0.50697mm, y + 1.199mm)) p18
-  p19 := point
-  fix((x + 0.5451mm, y + 1.1648mm)) p19
-  p20 := point
-  fix((x + 0.57243mm, y + 1.14133mm)) p20
-  p21 := point
-  fix((x + 0.59007mm, y + 1.10813mm)) p21
-  p22 := point
-  fix((x + 0.598mm, y + 1.0652mm)) p22
-  p23 := point
-  fix((x + 0.60373mm, y + 1.03393mm)) p23
-  p24 := point
-  fix((x + 0.6066mm, y + 0.99483mm)) p24
-  p25 := point
-  fix((x + 0.6066mm, y + 0.9479mm)) p25
-  p26 := point
-  fix((x + 0.6066mm, y + 0.4761mm)) p26
-  p27 := point
-  fix((x + 0.6066mm, y + 0.41557mm)) p27
-  p28 := point
-  fix((x + 0.60197mm, y + 0.36918mm)) p28
-  p29 := point
-  fix((x + 0.58343mm, y + 0.30472mm)) p29
-  p30 := point
-  fix((x + 0.56763mm, y + 0.27873mm)) p30
-  p31 := point
-  fix((x + 0.5453mm, y + 0.259mm)) p31
-  p32 := point
-  fix((x + 0.50703mm, y + 0.225mm)) p32
-  p33 := point
-  fix((x + 0.44493mm, y + 0.208mm)) p33
-  p34 := point
-  fix((x + 0.359mm, y + 0.208mm)) p34
-  p35 := point
-  fix((x + 0.107mm, y + 0.208mm)) p35
-  p36 := point
-  fix((x + 0.07867mm, y + 0.208mm)) p36
-  p37 := point
-  fix((x + 0.05373mm, y + 0.19727mm)) p37
-  p38 := point
-  fix((x + 0.0322mm, y + 0.1758mm)) p38
-  p39 := point
-  fix((x + 0.01073mm, y + 0.15627mm)) p39
-  p40 := point
-  fix((x + 0mm, y + 0.13137mm)) p40
-  p41 := point
-  fix((x + 0mm, y + 0.1011mm)) p41
-  p42 := point
-  fix((x + 0mm, y + 0.0669mm)) p42
-  p43 := point
-  fix((x + 0.01467mm, y + 0.04003mm)) p43
-  p44 := point
-  fix((x + 0.044mm, y + 0.0205mm)) p44
-  p45 := point
-  fix((x + 0.06447mm, y + 0.00683mm)) p45
-  p46 := point
-  fix((x + 0.09377mm, y + 0mm)) p46
-  p47 := point
-  fix((x + 0.1319mm, y + 0mm)) p47
-  p48 := point
-  fix((x + 0.3751mm, y + 0.0005mm)) p48
-  p49 := point
-  fix((x + 0.6691mm, y + 0.0011mm)) p49
-  p50 := point
-  fix((x + 0.81587mm, y + 0.15527mm)) p50
-  p51 := point
-  fix((x + 0.8154mm, y + 0.463mm)) p51
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := line(p3, p4)
-  e0_2 := spline(p4, p5, p6, p7) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_3 := spline(p7, p8, p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_4 := spline(p12, p13, p14, p15) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_5 := line(p15, p16)
-  e0_6 := spline(p16, p17, p18, p19) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_7 := spline(p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_8 := spline(p22, p23, p24, p25) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_9 := line(p25, p26)
-  e0_10 := spline(p26, p27, p28, p29, p30, p31) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_11 := spline(p31, p32, p33, p34) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_12 := line(p34, p35)
-  e0_13 := spline(p35, p36, p37, p38) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_14 := spline(p38, p39, p40, p41) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_15 := spline(p41, p42, p43, p44) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_16 := spline(p44, p45, p46, p47) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_17 := line(p47, p48)
-  e0_18 := spline(p48, p49, p50, p51) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_19 := line(p51, p0)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, e0_17, e0_18, e0_19)
+  repeat q in [
+    (0.8158mm, 0.9611mm), (0.816mm, 1.26883mm), (0.6691mm, 1.423mm), (0.3751mm, 1.4236mm),
+    (0.1114mm, 1.4241mm), (0.08307mm, 1.4241mm), (0.0562mm, 1.41337mm), (0.0308mm, 1.3919mm),
+    (0.01027mm, 1.37337mm), (0mm, 1.34993mm), (0mm, 1.29327mm), (0.01223mm, 1.26837mm),
+    (0.0367mm, 1.2469mm), (0.0601mm, 1.22637mm), (0.08547mm, 1.2161mm), (0.1128mm, 1.2161mm),
+    (0.359mm, 1.2161mm), (0.44493mm, 1.2161mm), (0.50697mm, 1.199mm), (0.5451mm, 1.1648mm),
+    (0.57243mm, 1.14133mm), (0.59007mm, 1.10813mm), (0.598mm, 1.0652mm), (0.60373mm, 1.03393mm),
+    (0.6066mm, 0.99483mm), (0.6066mm, 0.9479mm), (0.6066mm, 0.4761mm), (0.6066mm, 0.41557mm),
+    (0.60197mm, 0.36918mm), (0.58343mm, 0.30472mm), (0.56763mm, 0.27873mm), (0.5453mm, 0.259mm),
+    (0.50703mm, 0.225mm), (0.44493mm, 0.208mm), (0.359mm, 0.208mm), (0.107mm, 0.208mm),
+    (0.07867mm, 0.208mm), (0.05373mm, 0.19727mm), (0.0322mm, 0.1758mm), (0.01073mm, 0.15627mm),
+    (0mm, 0.13137mm), (0mm, 0.1011mm), (0mm, 0.0669mm), (0.01467mm, 0.04003mm), (0.044mm, 0.0205mm),
+    (0.06447mm, 0.00683mm), (0.09377mm, 0mm), (0.1319mm, 0mm), (0.3751mm, 0.0005mm),
+    (0.6691mm, 0.0011mm), (0.81587mm, 0.15527mm), (0.8154mm, 0.463mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 4, 12, 16, 19, 22, 31, 35, 38, 41, 44, 48] {
+    c := spline(p[i], p[i + 1], p[i + 2], p[i + 3])
+  }
+  repeat i in [7, 26] {
+    d := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  outline := face(
+    p[0], c[0], p[4], c[1], d[0], c[2], p[16], c[3], c[4], c[5], p[26], d[1], c[6], p[35], c[7],
+    c[8], c[9], c[10], p[48], c[11], -> close
+  )
 }
 component S2(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.7737mm, y + 0.2637mm)) p0
-  p1 := point
-  fix((x + 0.76977mm, y + 0.27343mm)) p1
-  p2 := point
-  fix((x + 0.75937mm, y + 0.30367mm)) p2
-  p3 := point
-  fix((x + 0.7425mm, y + 0.3544mm)) p3
-  p4 := point
-  fix((x + 0.6066mm, y + 0.7633mm)) p4
-  p5 := point
-  fix((x + 1.0022mm, y + 1.8798mm)) p5
-  p6 := point
-  fix((x + 1.00713mm, y + 1.89447mm)) p6
-  p7 := point
-  fix((x + 1.0096mm, y + 1.90813mm)) p7
-  p8 := point
-  fix((x + 1.0096mm, y + 1.9208mm)) p8
-  p9 := point
-  fix((x + 1.0096mm, y + 1.9462mm)) p9
-  p10 := point
-  fix((x + 1.0003mm, y + 1.96963mm)) p10
-  p11 := point
-  fix((x + 0.9817mm, y + 1.9911mm)) p11
-  p12 := point
-  fix((x + 0.96217mm, y + 2.01363mm)) p12
-  p13 := point
-  fix((x + 0.93677mm, y + 2.0249mm)) p13
-  p14 := point
-  fix((x + 0.9055mm, y + 2.0249mm)) p14
-  p15 := point
-  fix((x + 0.8557mm, y + 2.0249mm)) p15
-  p16 := point
-  fix((x + 0.8222mm, y + 1.99943mm)) p16
-  p17 := point
-  fix((x + 0.805mm, y + 1.9485mm)) p17
-  p18 := point
-  fix((x + 0.4982mm, y + 1.0402mm)) p18
-  p19 := point
-  fix((x + 0.2053mm, y + 1.9473mm)) p19
-  p20 := point
-  fix((x + 0.18857mm, y + 1.99903mm)) p20
-  p21 := point
-  fix((x + 0.15483mm, y + 2.0249mm)) p21
-  p22 := point
-  fix((x + 0.1041mm, y + 2.0249mm)) p22
-  p23 := point
-  fix((x + 0.07377mm, y + 2.0249mm)) p23
-  p24 := point
-  fix((x + 0.04837mm, y + 2.01363mm)) p24
-  p25 := point
-  fix((x + 0.0279mm, y + 1.9911mm)) p25
-  p26 := point
-  fix((x + 0.0093mm, y + 1.97063mm)) p26
-  p27 := point
-  fix((x + 0mm, y + 1.9472mm)) p27
-  p28 := point
-  fix((x + 0mm, y + 1.9208mm)) p28
-  p29 := point
-  fix((x + 0mm, y + 1.90913mm)) p29
-  p30 := point
-  fix((x + 0.00293mm, y + 1.89547mm)) p30
-  p31 := point
-  fix((x + 0.0088mm, y + 1.8798mm)) p31
-  p32 := point
-  fix((x + 0.538mm, y + 0.3238mm)) p32
-  p33 := point
-  fix((x + 0.57987mm, y + 0.20067mm)) p33
-  p34 := point
-  fix((x + 0.6242mm, y + 0.11663mm)) p34
-  p35 := point
-  fix((x + 0.671mm, y + 0.0717mm)) p35
-  p36 := point
-  fix((x + 0.72087mm, y + 0.0239mm)) p36
-  p37 := point
-  fix((x + 0.78537mm, y + 0mm)) p37
-  p38 := point
-  fix((x + 0.8645mm, y + 0mm)) p38
-  p39 := point
-  fix((x + 0.96123mm, y + 0mm)) p39
-  p40 := point
-  fix((x + 1.0096mm, y + 0.0332mm)) p40
-  p41 := point
-  fix((x + 1.0096mm, y + 0.0996mm)) p41
-  p42 := point
-  fix((x + 1.0096mm, y + 0.12887mm)) p42
-  p43 := point
-  fix((x + 0.99593mm, y + 0.1533mm)) p43
-  p44 := point
-  fix((x + 0.9686mm, y + 0.1729mm)) p44
-  p45 := point
-  fix((x + 0.9578mm, y + 0.1807mm)) p45
-  p46 := point
-  fix((x + 0.91873mm, y + 0.19203mm)) p46
-  p47 := point
-  fix((x + 0.8514mm, y + 0.2069mm)) p47
-  p48 := point
-  fix((x + 0.81713mm, y + 0.2145mm)) p48
-  p49 := point
-  fix((x + 0.79123mm, y + 0.23343mm)) p49
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := line(p3, p4)
-  e0_2 := line(p4, p5)
-  e0_3 := spline(p5, p6, p7, p8) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_4 := spline(p8, p9, p10, p11) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_5 := spline(p11, p12, p13, p14) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_6 := spline(p14, p15, p16, p17) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_7 := line(p17, p18)
-  e0_8 := line(p18, p19)
-  e0_9 := spline(p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_10 := spline(p22, p23, p24, p25) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_11 := spline(p25, p26, p27, p28) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_12 := spline(p28, p29, p30, p31) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_13 := line(p31, p32)
-  e0_14 := spline(p32, p33, p34, p35) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_15 := spline(p35, p36, p37, p38) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_16 := spline(p38, p39, p40, p41) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_17 := spline(p41, p42, p43, p44) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_18 := spline(p44, p45, p46, p47) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_19 := spline(p47, p48, p49, p0) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, e0_17, e0_18, e0_19)
+  repeat q in [
+    (0.7737mm, 0.2637mm), (0.76977mm, 0.27343mm), (0.75937mm, 0.30367mm), (0.7425mm, 0.3544mm),
+    (0.6066mm, 0.7633mm), (1.0022mm, 1.8798mm), (1.00713mm, 1.89447mm), (1.0096mm, 1.90813mm),
+    (1.0096mm, 1.9208mm), (1.0096mm, 1.9462mm), (1.0003mm, 1.96963mm), (0.9817mm, 1.9911mm),
+    (0.96217mm, 2.01363mm), (0.93677mm, 2.0249mm), (0.9055mm, 2.0249mm), (0.8557mm, 2.0249mm),
+    (0.8222mm, 1.99943mm), (0.805mm, 1.9485mm), (0.4982mm, 1.0402mm), (0.2053mm, 1.9473mm),
+    (0.18857mm, 1.99903mm), (0.15483mm, 2.0249mm), (0.1041mm, 2.0249mm), (0.07377mm, 2.0249mm),
+    (0.04837mm, 2.01363mm), (0.0279mm, 1.9911mm), (0.0093mm, 1.97063mm), (0mm, 1.9472mm),
+    (0mm, 1.9208mm), (0mm, 1.90913mm), (0.00293mm, 1.89547mm), (0.0088mm, 1.8798mm),
+    (0.538mm, 0.3238mm), (0.57987mm, 0.20067mm), (0.6242mm, 0.11663mm), (0.671mm, 0.0717mm),
+    (0.72087mm, 0.0239mm), (0.78537mm, 0mm), (0.8645mm, 0mm), (0.96123mm, 0mm),
+    (1.0096mm, 0.0332mm), (1.0096mm, 0.0996mm), (1.0096mm, 0.12887mm), (0.99593mm, 0.1533mm),
+    (0.9686mm, 0.1729mm), (0.9578mm, 0.1807mm), (0.91873mm, 0.19203mm), (0.8514mm, 0.2069mm),
+    (0.81713mm, 0.2145mm), (0.79123mm, 0.23343mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 5, 8, 11, 14, 19, 22, 25, 28, 32, 35, 38, 41, 44] {
+    c := spline(p[i], p[i + 1], p[i + 2], p[i + 3])
+  }
+  w0 := spline(p[47], p[48], p[49], p[0])
+  outline := face(
+    c[0], p[4], p[5], c[1], c[2], c[3], c[4], p[18], p[19], c[5], c[6], c[7], c[8], p[32], c[9],
+    c[10], c[11], c[12], c[13], w0
+  )
 }
 component S3(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2758mm, y + 1.16mm)) p0
-  p1 := point
-  fix((x + 0.31953mm, y + 1.1984mm)) p1
-  p2 := point
-  fix((x + 0.39317mm, y + 1.2176mm)) p2
-  p3 := point
-  fix((x + 0.4967mm, y + 1.2176mm)) p3
-  p4 := point
-  fix((x + 0.8059mm, y + 1.2176mm)) p4
-  p5 := point
-  fix((x + 0.8059mm, y + 0.1113mm)) p5
-  p6 := point
-  fix((x + 0.8059mm, y + 0.0879mm)) p6
-  p7 := point
-  fix((x + 0.81077mm, y + 0.06837mm)) p7
-  p8 := point
-  fix((x + 0.8205mm, y + 0.0527mm)) p8
-  p9 := point
-  fix((x + 0.84103mm, y + 0.01757mm)) p9
-  p10 := point
-  fix((x + 0.87083mm, y + 0mm)) p10
-  p11 := point
-  fix((x + 0.94897mm, y + 0mm)) p11
-  p12 := point
-  fix((x + 0.97877mm, y + 0.01757mm)) p12
-  p13 := point
-  fix((x + 0.9993mm, y + 0.0527mm)) p13
-  p14 := point
-  fix((x + 1.00903mm, y + 0.06837mm)) p14
-  p15 := point
-  fix((x + 1.0139mm, y + 0.0879mm)) p15
-  p16 := point
-  fix((x + 1.0139mm, y + 0.1113mm)) p16
-  p17 := point
-  fix((x + 1.0139mm, y + 1.2762mm)) p17
-  p18 := point
-  fix((x + 1.0139mm, y + 1.32993mm)) p18
-  p19 := point
-  fix((x + 1.0047mm, y + 1.36663mm)) p19
-  p20 := point
-  fix((x + 0.9863mm, y + 1.3863mm)) p20
-  p21 := point
-  fix((x + 0.9627mm, y + 1.41157mm)) p21
-  p22 := point
-  fix((x + 0.91133mm, y + 1.4243mm)) p22
-  p23 := point
-  fix((x + 0.8322mm, y + 1.4245mm)) p23
-  p24 := point
-  fix((x + 0.4484mm, y + 1.4243mm)) p24
-  p25 := point
-  fix((x + 0.27647mm, y + 1.42423mm)) p25
-  p26 := point
-  fix((x + 0.1543mm, y + 1.37637mm)) p26
-  p27 := point
-  fix((x + 0.0819mm, y + 1.2807mm)) p27
-  p28 := point
-  fix((x + 0.02923mm, y + 1.21123mm)) p28
-  p29 := point
-  fix((x + 0.00267mm, y + 1.08713mm)) p29
-  p30 := point
-  fix((x + 0.0022mm, y + 0.9084mm)) p30
-  p31 := point
-  fix((x + 0.0001mm, y + 0.1113mm)) p31
-  p32 := point
-  fix((x + 0.00003mm, y + 0.0879mm)) p32
-  p33 := point
-  fix((x + 0.0049mm, y + 0.06837mm)) p33
-  p34 := point
-  fix((x + 0.0147mm, y + 0.0527mm)) p34
-  p35 := point
-  fix((x + 0.03517mm, y + 0.01757mm)) p35
-  p36 := point
-  fix((x + 0.06495mm, y + 0mm)) p36
-  p37 := point
-  fix((x + 0.14315mm, y + 0mm)) p37
-  p38 := point
-  fix((x + 0.17293mm, y + 0.01757mm)) p38
-  p39 := point
-  fix((x + 0.1934mm, y + 0.0527mm)) p39
-  p40 := point
-  fix((x + 0.2032mm, y + 0.06837mm)) p40
-  p41 := point
-  fix((x + 0.2081mm, y + 0.0879mm)) p41
-  p42 := point
-  fix((x + 0.2081mm, y + 0.1113mm)) p42
-  p43 := point
-  fix((x + 0.2092mm, y + 0.8923mm)) p43
-  p44 := point
-  fix((x + 0.2094mm, y + 1.03197mm)) p44
-  p45 := point
-  fix((x + 0.2316mm, y + 1.1212mm)) p45
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := line(p3, p4)
-  e0_2 := line(p4, p5)
-  e0_3 := spline(p5, p6, p7, p8) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_4 := spline(p8, p9, p10, p11, p12, p13) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_5 := spline(p13, p14, p15, p16) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_6 := line(p16, p17)
-  e0_7 := spline(p17, p18, p19, p20) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_8 := spline(p20, p21, p22, p23) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_9 := line(p23, p24)
-  e0_10 := spline(p24, p25, p26, p27) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_11 := spline(p27, p28, p29, p30) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_12 := line(p30, p31)
-  e0_13 := spline(p31, p32, p33, p34) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_14 := spline(p34, p35, p36, p37, p38, p39) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_15 := spline(p39, p40, p41, p42) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_16 := line(p42, p43)
-  e0_17 := spline(p43, p44, p45, p0) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, e0_17)
+  repeat q in [
+    (0.2758mm, 1.16mm), (0.31953mm, 1.1984mm), (0.39317mm, 1.2176mm), (0.4967mm, 1.2176mm),
+    (0.8059mm, 1.2176mm), (0.8059mm, 0.1113mm), (0.8059mm, 0.0879mm), (0.81077mm, 0.06837mm),
+    (0.8205mm, 0.0527mm), (0.84103mm, 0.01757mm), (0.87083mm, 0mm), (0.94897mm, 0mm),
+    (0.97877mm, 0.01757mm), (0.9993mm, 0.0527mm), (1.00903mm, 0.06837mm), (1.0139mm, 0.0879mm),
+    (1.0139mm, 0.1113mm), (1.0139mm, 1.2762mm), (1.0139mm, 1.32993mm), (1.0047mm, 1.36663mm),
+    (0.9863mm, 1.3863mm), (0.9627mm, 1.41157mm), (0.91133mm, 1.4243mm), (0.8322mm, 1.4245mm),
+    (0.4484mm, 1.4243mm), (0.27647mm, 1.42423mm), (0.1543mm, 1.37637mm), (0.0819mm, 1.2807mm),
+    (0.02923mm, 1.21123mm), (0.00267mm, 1.08713mm), (0.0022mm, 0.9084mm), (0.0001mm, 0.1113mm),
+    (0.00003mm, 0.0879mm), (0.0049mm, 0.06837mm), (0.0147mm, 0.0527mm), (0.03517mm, 0.01757mm),
+    (0.06495mm, 0mm), (0.14315mm, 0mm), (0.17293mm, 0.01757mm), (0.1934mm, 0.0527mm),
+    (0.2032mm, 0.06837mm), (0.2081mm, 0.0879mm), (0.2081mm, 0.1113mm), (0.2092mm, 0.8923mm),
+    (0.2094mm, 1.03197mm), (0.2316mm, 1.1212mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 5, 13, 17, 20, 24, 27, 31, 39] { c := spline(p[i], p[i + 1], p[i + 2], p[i + 3]) }
+  repeat i in [8, 34] {
+    d := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[43], p[44], p[45], p[0])
+  outline := face(
+    c[0], p[4], p[5], c[1], d[0], c[2], p[17], c[3], c[4], p[24], c[5], c[6], p[31], c[7], d[1],
+    c[8], p[43], w0
+  )
 }
 component S4(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.8205mm, y + 1.9502mm)) p0
-  p1 := point
-  fix((x + 0.81077mm, y + 1.93453mm)) p1
-  p2 := point
-  fix((x + 0.8059mm, y + 1.915mm)) p2
-  p3 := point
-  fix((x + 0.8059mm, y + 1.8916mm)) p3
-  p4 := point
-  fix((x + 0.8059mm, y + 1.4256mm)) p4
-  p5 := point
-  fix((x + 0.4469mm, y + 1.4246mm)) p5
-  p6 := point
-  fix((x + 0.35117mm, y + 1.42433mm)) p6
-  p7 := point
-  fix((x + 0.278mm, y + 1.41227mm)) p7
-  p8 := point
-  fix((x + 0.2274mm, y + 1.3884mm)) p8
-  p9 := point
-  fix((x + 0.12853mm, y + 1.34193mm)) p9
-  p10 := point
-  fix((x + 0.06353mm, y + 1.2708mm)) p10
-  p11 := point
-  fix((x + 0.0324mm, y + 1.175mm)) p11
-  p12 := point
-  fix((x + 0.0118mm, y + 1.11153mm)) p12
-  p13 := point
-  fix((x + 0.0014mm, y + 1.02267mm)) p13
-  p14 := point
-  fix((x + 0.0012mm, y + 0.9084mm)) p14
-  p15 := point
-  fix((x + 0.0001mm, y + 0.1113mm)) p15
-  p16 := point
-  fix((x + 0.00003mm, y + 0.0879mm)) p16
-  p17 := point
-  fix((x + 0.0049mm, y + 0.06837mm)) p17
-  p18 := point
-  fix((x + 0.0147mm, y + 0.0527mm)) p18
-  p19 := point
-  fix((x + 0.03517mm, y + 0.01757mm)) p19
-  p20 := point
-  fix((x + 0.06495mm, y + 0mm)) p20
-  p21 := point
-  fix((x + 0.14315mm, y + 0mm)) p21
-  p22 := point
-  fix((x + 0.17293mm, y + 0.01757mm)) p22
-  p23 := point
-  fix((x + 0.1934mm, y + 0.0527mm)) p23
-  p24 := point
-  fix((x + 0.2032mm, y + 0.06837mm)) p24
-  p25 := point
-  fix((x + 0.2081mm, y + 0.0879mm)) p25
-  p26 := point
-  fix((x + 0.2081mm, y + 0.1113mm)) p26
-  p27 := point
-  fix((x + 0.2081mm, y + 0.8923mm)) p27
-  p28 := point
-  fix((x + 0.2081mm, y + 0.96557mm)) p28
-  p29 := point
-  fix((x + 0.212mm, y + 1.02075mm)) p29
-  p30 := point
-  fix((x + 0.2276mm, y + 1.09495mm)) p30
-  p31 := point
-  fix((x + 0.2413mm, y + 1.12473mm)) p31
-  p32 := point
-  fix((x + 0.2609mm, y + 1.1472mm)) p32
-  p33 := point
-  fix((x + 0.3009mm, y + 1.19313mm)) p33
-  p34 := point
-  fix((x + 0.3795mm, y + 1.21627mm)) p34
-  p35 := point
-  fix((x + 0.4967mm, y + 1.2166mm)) p35
-  p36 := point
-  fix((x + 0.8059mm, y + 1.2176mm)) p36
-  p37 := point
-  fix((x + 0.8059mm, y + 0.1113mm)) p37
-  p38 := point
-  fix((x + 0.8059mm, y + 0.0879mm)) p38
-  p39 := point
-  fix((x + 0.81077mm, y + 0.06837mm)) p39
-  p40 := point
-  fix((x + 0.8205mm, y + 0.0527mm)) p40
-  p41 := point
-  fix((x + 0.84103mm, y + 0.01757mm)) p41
-  p42 := point
-  fix((x + 0.87083mm, y + 0mm)) p42
-  p43 := point
-  fix((x + 0.94897mm, y + 0mm)) p43
-  p44 := point
-  fix((x + 0.97877mm, y + 0.01757mm)) p44
-  p45 := point
-  fix((x + 0.9993mm, y + 0.0527mm)) p45
-  p46 := point
-  fix((x + 1.00903mm, y + 0.06837mm)) p46
-  p47 := point
-  fix((x + 1.0139mm, y + 0.085mm)) p47
-  p48 := point
-  fix((x + 1.0139mm, y + 0.1026mm)) p48
-  p49 := point
-  fix((x + 1.0139mm, y + 1.8916mm)) p49
-  p50 := point
-  fix((x + 1.0139mm, y + 1.915mm)) p50
-  p51 := point
-  fix((x + 1.00903mm, y + 1.93453mm)) p51
-  p52 := point
-  fix((x + 0.9993mm, y + 1.9502mm)) p52
-  p53 := point
-  fix((x + 0.97877mm, y + 1.98533mm)) p53
-  p54 := point
-  fix((x + 0.94897mm, y + 2.0029mm)) p54
-  p55 := point
-  fix((x + 0.87083mm, y + 2.0029mm)) p55
-  p56 := point
-  fix((x + 0.84103mm, y + 1.98533mm)) p56
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := line(p3, p4)
-  e0_2 := line(p4, p5)
-  e0_3 := spline(p5, p6, p7, p8) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_4 := spline(p8, p9, p10, p11) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_5 := spline(p11, p12, p13, p14) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_6 := line(p14, p15)
-  e0_7 := spline(p15, p16, p17, p18) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_8 := spline(p18, p19, p20, p21, p22, p23) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_9 := spline(p23, p24, p25, p26) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_10 := line(p26, p27)
-  e0_11 := spline(p27, p28, p29, p30, p31, p32) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := spline(p32, p33, p34, p35) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_13 := line(p35, p36)
-  e0_14 := line(p36, p37)
-  e0_15 := spline(p37, p38, p39, p40) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_16 := spline(p40, p41, p42, p43, p44, p45) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_17 := spline(p45, p46, p47, p48) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_18 := line(p48, p49)
-  e0_19 := spline(p49, p50, p51, p52) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_20 := spline(p52, p53, p54, p55, p56, p0) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, e0_17, e0_18, e0_19, e0_20)
+  repeat q in [
+    (0.8205mm, 1.9502mm), (0.81077mm, 1.93453mm), (0.8059mm, 1.915mm), (0.8059mm, 1.8916mm),
+    (0.8059mm, 1.4256mm), (0.4469mm, 1.4246mm), (0.35117mm, 1.42433mm), (0.278mm, 1.41227mm),
+    (0.2274mm, 1.3884mm), (0.12853mm, 1.34193mm), (0.06353mm, 1.2708mm), (0.0324mm, 1.175mm),
+    (0.0118mm, 1.11153mm), (0.0014mm, 1.02267mm), (0.0012mm, 0.9084mm), (0.0001mm, 0.1113mm),
+    (0.00003mm, 0.0879mm), (0.0049mm, 0.06837mm), (0.0147mm, 0.0527mm), (0.03517mm, 0.01757mm),
+    (0.06495mm, 0mm), (0.14315mm, 0mm), (0.17293mm, 0.01757mm), (0.1934mm, 0.0527mm),
+    (0.2032mm, 0.06837mm), (0.2081mm, 0.0879mm), (0.2081mm, 0.1113mm), (0.2081mm, 0.8923mm),
+    (0.2081mm, 0.96557mm), (0.212mm, 1.02075mm), (0.2276mm, 1.09495mm), (0.2413mm, 1.12473mm),
+    (0.2609mm, 1.1472mm), (0.3009mm, 1.19313mm), (0.3795mm, 1.21627mm), (0.4967mm, 1.2166mm),
+    (0.8059mm, 1.2176mm), (0.8059mm, 0.1113mm), (0.8059mm, 0.0879mm), (0.81077mm, 0.06837mm),
+    (0.8205mm, 0.0527mm), (0.84103mm, 0.01757mm), (0.87083mm, 0mm), (0.94897mm, 0mm),
+    (0.97877mm, 0.01757mm), (0.9993mm, 0.0527mm), (1.00903mm, 0.06837mm), (1.0139mm, 0.085mm),
+    (1.0139mm, 0.1026mm), (1.0139mm, 1.8916mm), (1.0139mm, 1.915mm), (1.00903mm, 1.93453mm),
+    (0.9993mm, 1.9502mm), (0.97877mm, 1.98533mm), (0.94897mm, 2.0029mm), (0.87083mm, 2.0029mm),
+    (0.84103mm, 1.98533mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 5, 8, 11, 15, 23, 32, 37, 45, 49] {
+    c := spline(p[i], p[i + 1], p[i + 2], p[i + 3])
+  }
+  repeat i in [18, 27, 40] {
+    d := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[52], p[53], p[54], p[55], p[56], p[0]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  outline := face(
+    c[0], p[4], p[5], c[1], c[2], c[3], p[15], c[4], d[0], c[5], p[27], d[1], c[6], p[36], p[37],
+    c[7], d[2], c[8], p[49], c[9], w0
+  )
 }
 component S5(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2462mm, y + 1.0989mm)) p0
-  p1 := point
-  fix((x + 0.2218mm, y + 1.1311mm)) p1
-  p2 := point
-  fix((x + 0.2014mm, y + 1.16mm)) p2
-  p3 := point
-  fix((x + 0.185mm, y + 1.1856mm)) p3
-  p4 := point
-  fix((x + 0.12613mm, y + 1.27727mm)) p4
-  p5 := point
-  fix((x + 0.0967mm, y + 1.37927mm)) p5
-  p6 := point
-  fix((x + 0.0967mm, y + 1.4916mm)) p6
-  p7 := point
-  fix((x + 0.0967mm, y + 1.5746mm)) p7
-  p8 := point
-  fix((x + 0.1148mm, y + 1.65273mm)) p8
-  p9 := point
-  fix((x + 0.151mm, y + 1.726mm)) p9
-  p10 := point
-  fix((x + 0.19787mm, y + 1.82073mm)) p10
-  p11 := point
-  fix((x + 0.2634mm, y + 1.8914mm)) p11
-  p12 := point
-  fix((x + 0.3476mm, y + 1.938mm)) p12
-  p13 := point
-  fix((x + 0.39233mm, y + 1.96273mm)) p13
-  p14 := point
-  fix((x + 0.4396mm, y + 1.9795mm)) p14
-  p15 := point
-  fix((x + 0.5392mm, y + 1.9971mm)) p15
-  p16 := point
-  fix((x + 0.61003mm, y + 2.0015mm)) p16
-  p17 := point
-  fix((x + 0.7019mm, y + 2.0015mm)) p17
-  p18 := point
-  fix((x + 1.0828mm, y + 2.0015mm)) p18
-  p19 := point
-  fix((x + 1.12287mm, y + 2.00243mm)) p19
-  p20 := point
-  fix((x + 1.15413mm, y + 1.99363mm)) p20
-  p21 := point
-  fix((x + 1.1766mm, y + 1.9751mm)) p21
-  p22 := point
-  fix((x + 1.201mm, y + 1.9507mm)) p22
-  p23 := point
-  fix((x + 1.21223mm, y + 1.917mm)) p23
-  p24 := point
-  fix((x + 1.2103mm, y + 1.874mm)) p24
-  p25 := point
-  fix((x + 1.2103mm, y + 0.1289mm)) p25
-  p26 := point
-  fix((x + 1.2113mm, y + 0.09183mm)) p26
-  p27 := point
-  fix((x + 1.203mm, y + 0.06107mm)) p27
-  p28 := point
-  fix((x + 1.1854mm, y + 0.0366mm)) p28
-  p29 := point
-  fix((x + 1.16193mm, y + 0.0122mm)) p29
-  p30 := point
-  fix((x + 1.12773mm, y + 0.0005mm)) p30
-  p31 := point
-  fix((x + 1.0828mm, y + 0.0015mm)) p31
-  p32 := point
-  fix((x + 0.7165mm, y + 0.0015mm)) p32
-  p33 := point
-  fix((x + 0.46643mm, y + 0.0015mm)) p33
-  p34 := point
-  fix((x + 0.28237mm, y + 0.06307mm)) p34
-  p35 := point
-  fix((x + 0.1643mm, y + 0.1862mm)) p35
-  p36 := point
-  fix((x + 0.05477mm, y + 0.3004mm)) p36
-  p37 := point
-  fix((x + 0mm, y + 0.43663mm)) p37
-  p38 := point
-  fix((x + 0mm, y + 0.5949mm)) p38
-  p39 := point
-  fix((x + 0mm, y + 0.78243mm)) p39
-  p40 := point
-  fix((x + 0.08207mm, y + 0.95043mm)) p40
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := spline(p3, p4, p5, p6) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_2 := spline(p6, p7, p8, p9) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_3 := spline(p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_4 := spline(p12, p13, p14, p15, p16, p17) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_5 := line(p17, p18)
-  e0_6 := spline(p18, p19, p20, p21) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_7 := spline(p21, p22, p23, p24) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_8 := line(p24, p25)
-  e0_9 := spline(p25, p26, p27, p28) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_10 := spline(p28, p29, p30, p31) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_11 := line(p31, p32)
-  e0_12 := spline(p32, p33, p34, p35) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_13 := spline(p35, p36, p37, p38) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_14 := spline(p38, p39, p40, p0) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  p41 := point
-  fix((x + 0.3048mm, y + 1.4857mm)) p41
-  p42 := point
-  fix((x + 0.3048mm, y + 1.38997mm)) p42
-  p43 := point
-  fix((x + 0.34583mm, y + 1.29327mm)) p43
-  p44 := point
-  fix((x + 0.4279mm, y + 1.1956mm)) p44
-  p45 := point
-  fix((x + 1.0022mm, y + 1.1956mm)) p45
-  p46 := point
-  fix((x + 1.0022mm, y + 1.7934mm)) p46
-  p47 := point
-  fix((x + 0.6784mm, y + 1.7934mm)) p47
-  p48 := point
-  fix((x + 0.57587mm, y + 1.7934mm)) p48
-  p49 := point
-  fix((x + 0.49567mm, y + 1.7745mm)) p49
-  p50 := point
-  fix((x + 0.4378mm, y + 1.7367mm)) p50
-  p51 := point
-  fix((x + 0.397mm, y + 1.71003mm)) p51
-  p52 := point
-  fix((x + 0.36463mm, y + 1.67423mm)) p52
-  p53 := point
-  fix((x + 0.31677mm, y + 1.58437mm)) p53
-  p54 := point
-  fix((x + 0.3048mm, y + 1.5365mm)) p54
-  e1_0 := spline(p41, p42, p43, p44) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e1_1 := line(p44, p45)
-  e1_2 := line(p45, p46)
-  e1_3 := line(p46, p47)
-  e1_4 := spline(p47, p48, p49, p50) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e1_5 := spline(p50, p51, p52, p53, p54, p41) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  p55 := point
-  fix((x + 0.3937mm, y + 0.2732mm)) p55
-  p56 := point
-  fix((x + 0.46337mm, y + 0.23073mm)) p56
-  p57 := point
-  fix((x + 0.5529mm, y + 0.2095mm)) p57
-  p58 := point
-  fix((x + 0.6623mm, y + 0.2095mm)) p58
-  p59 := point
-  fix((x + 1.0022mm, y + 0.2095mm)) p59
-  p60 := point
-  fix((x + 1.0022mm, y + 0.9875mm)) p60
-  p61 := point
-  fix((x + 0.4308mm, y + 0.9875mm)) p61
-  p62 := point
-  fix((x + 0.3888mm, y + 0.9543mm)) p62
-  p63 := point
-  fix((x + 0.35467mm, y + 0.92203mm)) p63
-  p64 := point
-  fix((x + 0.3284mm, y + 0.8907mm)) p64
-  p65 := point
-  fix((x + 0.2482mm, y + 0.79503mm)) p65
-  p66 := point
-  fix((x + 0.2081mm, y + 0.69837mm)) p66
-  p67 := point
-  fix((x + 0.2081mm, y + 0.6007mm)) p67
-  p68 := point
-  fix((x + 0.2081mm, y + 0.5353mm)) p68
-  p69 := point
-  fix((x + 0.2275mm, y + 0.47027mm)) p69
-  p70 := point
-  fix((x + 0.2663mm, y + 0.4056mm)) p70
-  p71 := point
-  fix((x + 0.30077mm, y + 0.34813mm)) p71
-  p72 := point
-  fix((x + 0.34323mm, y + 0.304mm)) p72
-  e2_0 := spline(p55, p56, p57, p58) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e2_1 := line(p58, p59)
-  e2_2 := line(p59, p60)
-  e2_3 := line(p60, p61)
-  e2_4 := spline(p61, p62, p63, p64) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e2_5 := spline(p64, p65, p66, p67) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e2_6 := spline(p67, p68, p69, p70) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e2_7 := spline(p70, p71, p72, p55) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  hole1 := face(e1_0, e1_1, e1_2, e1_3, e1_4, e1_5)
-  hole2 := face(e2_0, e2_1, e2_2, e2_3, e2_4, e2_5, e2_6, e2_7)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, holes: hole1, hole2)
+  repeat q in [
+    (0.2462mm, 1.0989mm), (0.2218mm, 1.1311mm), (0.2014mm, 1.16mm), (0.185mm, 1.1856mm),
+    (0.12613mm, 1.27727mm), (0.0967mm, 1.37927mm), (0.0967mm, 1.4916mm), (0.0967mm, 1.5746mm),
+    (0.1148mm, 1.65273mm), (0.151mm, 1.726mm), (0.19787mm, 1.82073mm), (0.2634mm, 1.8914mm),
+    (0.3476mm, 1.938mm), (0.39233mm, 1.96273mm), (0.4396mm, 1.9795mm), (0.5392mm, 1.9971mm),
+    (0.61003mm, 2.0015mm), (0.7019mm, 2.0015mm), (1.0828mm, 2.0015mm), (1.12287mm, 2.00243mm),
+    (1.15413mm, 1.99363mm), (1.1766mm, 1.9751mm), (1.201mm, 1.9507mm), (1.21223mm, 1.917mm),
+    (1.2103mm, 1.874mm), (1.2103mm, 0.1289mm), (1.2113mm, 0.09183mm), (1.203mm, 0.06107mm),
+    (1.1854mm, 0.0366mm), (1.16193mm, 0.0122mm), (1.12773mm, 0.0005mm), (1.0828mm, 0.0015mm),
+    (0.7165mm, 0.0015mm), (0.46643mm, 0.0015mm), (0.28237mm, 0.06307mm), (0.1643mm, 0.1862mm),
+    (0.05477mm, 0.3004mm), (0mm, 0.43663mm), (0mm, 0.5949mm), (0mm, 0.78243mm),
+    (0.08207mm, 0.95043mm), (0.3048mm, 1.4857mm), (0.3048mm, 1.38997mm), (0.34583mm, 1.29327mm),
+    (0.4279mm, 1.1956mm), (1.0022mm, 1.1956mm), (1.0022mm, 1.7934mm), (0.6784mm, 1.7934mm),
+    (0.57587mm, 1.7934mm), (0.49567mm, 1.7745mm), (0.4378mm, 1.7367mm), (0.397mm, 1.71003mm),
+    (0.36463mm, 1.67423mm), (0.31677mm, 1.58437mm), (0.3048mm, 1.5365mm), (0.3937mm, 0.2732mm),
+    (0.46337mm, 0.23073mm), (0.5529mm, 0.2095mm), (0.6623mm, 0.2095mm), (1.0022mm, 0.2095mm),
+    (1.0022mm, 0.9875mm), (0.4308mm, 0.9875mm), (0.3888mm, 0.9543mm), (0.35467mm, 0.92203mm),
+    (0.3284mm, 0.8907mm), (0.2482mm, 0.79503mm), (0.2081mm, 0.69837mm), (0.2081mm, 0.6007mm),
+    (0.2081mm, 0.5353mm), (0.2275mm, 0.47027mm), (0.2663mm, 0.4056mm), (0.30077mm, 0.34813mm),
+    (0.34323mm, 0.304mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 3, 6, 9, 18, 21, 25, 28, 32, 35, 41, 47, 55, 61, 64, 67] {
+    c := spline(p[i], p[i + 1], p[i + 2], p[i + 3])
+  }
+  w0 := spline(p[12], p[13], p[14], p[15], p[16], p[17]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  w1 := spline(p[38], p[39], p[40], p[0])
+  w2 := spline(p[50], p[51], p[52], p[53], p[54], p[41]) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  w3 := spline(p[70], p[71], p[72], p[55])
+  hole1 := face(c[10], p[45], p[46], p[47], c[11], w2)
+  hole2 := face(c[12], p[59], p[60], p[61], c[13], c[14], c[15], w3)
+  outline := face(
+    c[0], c[1], c[2], c[3], w0, p[18], c[4], c[5], p[25], c[6], c[7], p[32], c[8], c[9], w1,
+    holes: hole1, hole2
+  )
 }
 component S6(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.2066mm, y + 1.0989mm)) p0
-  p1 := point
-  fix((x + 0.07373mm, y + 1.20143mm)) p1
-  p2 := point
-  fix((x + 0.0073mm, y + 1.33377mm)) p2
-  p3 := point
-  fix((x + 0.0073mm, y + 1.4959mm)) p3
-  p4 := point
-  fix((x + 0.0073mm, y + 1.5799mm)) p4
-  p5 := point
-  fix((x + 0.0271mm, y + 1.65963mm)) p5
-  p6 := point
-  fix((x + 0.0667mm, y + 1.7351mm)) p6
-  p7 := point
-  fix((x + 0.10917mm, y + 1.81597mm)) p7
-  p8 := point
-  fix((x + 0.1656mm, y + 1.87783mm)) p8
-  p9 := point
-  fix((x + 0.236mm, y + 1.9207mm)) p9
-  p10 := point
-  fix((x + 0.32287mm, y + 1.97357mm)) p10
-  p11 := point
-  fix((x + 0.44737mm, y + 2mm)) p11
-  p12 := point
-  fix((x + 0.6095mm, y + 2mm)) p12
-  p13 := point
-  fix((x + 0.9172mm, y + 2mm)) p13
-  p14 := point
-  fix((x + 0.94067mm, y + 2mm)) p14
-  p15 := point
-  fix((x + 0.9602mm, y + 1.9951mm)) p15
-  p16 := point
-  fix((x + 0.9758mm, y + 1.9853mm)) p16
-  p17 := point
-  fix((x + 1.011mm, y + 1.96477mm)) p17
-  p18 := point
-  fix((x + 1.0286mm, y + 1.93497mm)) p18
-  p19 := point
-  fix((x + 1.0286mm, y + 1.85683mm)) p19
-  p20 := point
-  fix((x + 1.011mm, y + 1.82707mm)) p20
-  p21 := point
-  fix((x + 0.9758mm, y + 1.8066mm)) p21
-  p22 := point
-  fix((x + 0.96113mm, y + 1.7968mm)) p22
-  p23 := point
-  fix((x + 0.9416mm, y + 1.7919mm)) p23
-  p24 := point
-  fix((x + 0.9172mm, y + 1.7919mm)) p24
-  p25 := point
-  fix((x + 0.5978mm, y + 1.7919mm)) p25
-  p26 := point
-  fix((x + 0.506mm, y + 1.7919mm)) p26
-  p27 := point
-  fix((x + 0.42687mm, y + 1.7778mm)) p27
-  p28 := point
-  fix((x + 0.3604mm, y + 1.7496mm)) p28
-  p29 := point
-  fix((x + 0.31647mm, y + 1.73093mm)) p29
-  p30 := point
-  fix((x + 0.28132mm, y + 1.69913mm)) p30
-  p31 := point
-  fix((x + 0.22858mm, y + 1.60927mm)) p31
-  p32 := point
-  fix((x + 0.2154mm, y + 1.55847mm)) p32
-  p33 := point
-  fix((x + 0.2154mm, y + 1.5018mm)) p33
-  p34 := point
-  fix((x + 0.2154mm, y + 1.38947mm)) p34
-  p35 := point
-  fix((x + 0.2632mm, y + 1.30487mm)) p35
-  p36 := point
-  fix((x + 0.3588mm, y + 1.248mm)) p36
-  p37 := point
-  fix((x + 0.41753mm, y + 1.21307mm)) p37
-  p38 := point
-  fix((x + 0.4884mm, y + 1.1956mm)) p38
-  p39 := point
-  fix((x + 0.5714mm, y + 1.1956mm)) p39
-  p40 := point
-  fix((x + 0.7033mm, y + 1.1956mm)) p40
-  p41 := point
-  fix((x + 0.7267mm, y + 1.1956mm)) p41
-  p42 := point
-  fix((x + 0.74623mm, y + 1.1907mm)) p42
-  p43 := point
-  fix((x + 0.7619mm, y + 1.1809mm)) p43
-  p44 := point
-  fix((x + 0.79703mm, y + 1.16037mm)) p44
-  p45 := point
-  fix((x + 0.8146mm, y + 1.13057mm)) p45
-  p46 := point
-  fix((x + 0.8146mm, y + 1.05243mm)) p46
-  p47 := point
-  fix((x + 0.79703mm, y + 1.02267mm)) p47
-  p48 := point
-  fix((x + 0.7619mm, y + 1.0022mm)) p48
-  p49 := point
-  fix((x + 0.74723mm, y + 0.9924mm)) p49
-  p50 := point
-  fix((x + 0.7277mm, y + 0.9875mm)) p50
-  p51 := point
-  fix((x + 0.7033mm, y + 0.9875mm)) p51
-  p52 := point
-  fix((x + 0.5699mm, y + 0.9875mm)) p52
-  p53 := point
-  fix((x + 0.32863mm, y + 0.9875mm)) p53
-  p54 := point
-  fix((x + 0.208mm, y + 0.85953mm)) p54
-  p55 := point
-  fix((x + 0.208mm, y + 0.6036mm)) p55
-  p56 := point
-  fix((x + 0.208mm, y + 0.5196mm)) p56
-  p57 := point
-  fix((x + 0.22383mm, y + 0.44203mm)) p57
-  p58 := point
-  fix((x + 0.2555mm, y + 0.3709mm)) p58
-  p59 := point
-  fix((x + 0.27957mm, y + 0.31703mm)) p59
-  p60 := point
-  fix((x + 0.31453mm, y + 0.2769mm)) p60
-  p61 := point
-  fix((x + 0.3604mm, y + 0.2505mm)) p61
-  p62 := point
-  fix((x + 0.4122mm, y + 0.22217mm)) p62
-  p63 := point
-  fix((x + 0.4928mm, y + 0.208mm)) p63
-  p64 := point
-  fix((x + 0.6022mm, y + 0.208mm)) p64
-  p65 := point
-  fix((x + 0.9172mm, y + 0.208mm)) p65
-  p66 := point
-  fix((x + 0.94067mm, y + 0.208mm)) p66
-  p67 := point
-  fix((x + 0.9602mm, y + 0.20313mm)) p67
-  p68 := point
-  fix((x + 0.9758mm, y + 0.1934mm)) p68
-  p69 := point
-  fix((x + 1.011mm, y + 0.17287mm)) p69
-  p70 := point
-  fix((x + 1.0286mm, y + 0.14307mm)) p70
-  p71 := point
-  fix((x + 1.0286mm, y + 0.06493mm)) p71
-  p72 := point
-  fix((x + 1.011mm, y + 0.03513mm)) p72
-  p73 := point
-  fix((x + 0.9758mm, y + 0.0146mm)) p73
-  p74 := point
-  fix((x + 0.9602mm, y + 0.00487mm)) p74
-  p75 := point
-  fix((x + 0.94067mm, y + 0mm)) p75
-  p76 := point
-  fix((x + 0.9172mm, y + 0mm)) p76
-  p77 := point
-  fix((x + 0.5494mm, y + 0mm)) p77
-  p78 := point
-  fix((x + 0.3824mm, y + 0mm)) p78
-  p79 := point
-  fix((x + 0.25487mm, y + 0.04487mm)) p79
-  p80 := point
-  fix((x + 0.1668mm, y + 0.1346mm)) p80
-  p81 := point
-  fix((x + 0.0556mm, y + 0.248mm)) p81
-  p82 := point
-  fix((x + 0mm, y + 0.41167mm)) p82
-  p83 := point
-  fix((x + 0mm, y + 0.6256mm)) p83
-  p84 := point
-  fix((x + 0mm, y + 0.84733mm)) p84
-  p85 := point
-  fix((x + 0.06887mm, y + 1.0051mm)) p85
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := spline(p3, p4, p5, p6) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_2 := spline(p6, p7, p8, p9) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_3 := spline(p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_4 := line(p12, p13)
-  e0_5 := spline(p13, p14, p15, p16) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_6 := spline(p16, p17, p18, p19, p20, p21) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_7 := spline(p21, p22, p23, p24) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_8 := line(p24, p25)
-  e0_9 := spline(p25, p26, p27, p28) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_10 := spline(p28, p29, p30, p31, p32, p33) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_11 := spline(p33, p34, p35, p36) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_12 := spline(p36, p37, p38, p39) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_13 := line(p39, p40)
-  e0_14 := spline(p40, p41, p42, p43) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_15 := spline(p43, p44, p45, p46, p47, p48) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_16 := spline(p48, p49, p50, p51) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_17 := line(p51, p52)
-  e0_18 := spline(p52, p53, p54, p55) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_19 := spline(p55, p56, p57, p58) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_20 := spline(p58, p59, p60, p61) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_21 := spline(p61, p62, p63, p64) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_22 := line(p64, p65)
-  e0_23 := spline(p65, p66, p67, p68) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_24 := spline(p68, p69, p70, p71, p72, p73) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_25 := spline(p73, p74, p75, p76) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_26 := line(p76, p77)
-  e0_27 := spline(p77, p78, p79, p80) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_28 := spline(p80, p81, p82, p83) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_29 := spline(p83, p84, p85, p0) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, e0_17, e0_18, e0_19, e0_20, e0_21, e0_22, e0_23, e0_24, e0_25, e0_26, e0_27, e0_28, e0_29)
+  repeat q in [
+    (0.2066mm, 1.0989mm), (0.07373mm, 1.20143mm), (0.0073mm, 1.33377mm), (0.0073mm, 1.4959mm),
+    (0.0073mm, 1.5799mm), (0.0271mm, 1.65963mm), (0.0667mm, 1.7351mm), (0.10917mm, 1.81597mm),
+    (0.1656mm, 1.87783mm), (0.236mm, 1.9207mm), (0.32287mm, 1.97357mm), (0.44737mm, 2mm),
+    (0.6095mm, 2mm), (0.9172mm, 2mm), (0.94067mm, 2mm), (0.9602mm, 1.9951mm), (0.9758mm, 1.9853mm),
+    (1.011mm, 1.96477mm), (1.0286mm, 1.93497mm), (1.0286mm, 1.85683mm), (1.011mm, 1.82707mm),
+    (0.9758mm, 1.8066mm), (0.96113mm, 1.7968mm), (0.9416mm, 1.7919mm), (0.9172mm, 1.7919mm),
+    (0.5978mm, 1.7919mm), (0.506mm, 1.7919mm), (0.42687mm, 1.7778mm), (0.3604mm, 1.7496mm),
+    (0.31647mm, 1.73093mm), (0.28132mm, 1.69913mm), (0.22858mm, 1.60927mm), (0.2154mm, 1.55847mm),
+    (0.2154mm, 1.5018mm), (0.2154mm, 1.38947mm), (0.2632mm, 1.30487mm), (0.3588mm, 1.248mm),
+    (0.41753mm, 1.21307mm), (0.4884mm, 1.1956mm), (0.5714mm, 1.1956mm), (0.7033mm, 1.1956mm),
+    (0.7267mm, 1.1956mm), (0.74623mm, 1.1907mm), (0.7619mm, 1.1809mm), (0.79703mm, 1.16037mm),
+    (0.8146mm, 1.13057mm), (0.8146mm, 1.05243mm), (0.79703mm, 1.02267mm), (0.7619mm, 1.0022mm),
+    (0.74723mm, 0.9924mm), (0.7277mm, 0.9875mm), (0.7033mm, 0.9875mm), (0.5699mm, 0.9875mm),
+    (0.32863mm, 0.9875mm), (0.208mm, 0.85953mm), (0.208mm, 0.6036mm), (0.208mm, 0.5196mm),
+    (0.22383mm, 0.44203mm), (0.2555mm, 0.3709mm), (0.27957mm, 0.31703mm), (0.31453mm, 0.2769mm),
+    (0.3604mm, 0.2505mm), (0.4122mm, 0.22217mm), (0.4928mm, 0.208mm), (0.6022mm, 0.208mm),
+    (0.9172mm, 0.208mm), (0.94067mm, 0.208mm), (0.9602mm, 0.20313mm), (0.9758mm, 0.1934mm),
+    (1.011mm, 0.17287mm), (1.0286mm, 0.14307mm), (1.0286mm, 0.06493mm), (1.011mm, 0.03513mm),
+    (0.9758mm, 0.0146mm), (0.9602mm, 0.00487mm), (0.94067mm, 0mm), (0.9172mm, 0mm), (0.5494mm, 0mm),
+    (0.3824mm, 0mm), (0.25487mm, 0.04487mm), (0.1668mm, 0.1346mm), (0.0556mm, 0.248mm),
+    (0mm, 0.41167mm), (0mm, 0.6256mm), (0mm, 0.84733mm), (0.06887mm, 1.0051mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 3, 6, 9, 13, 21, 25, 33, 36, 40, 48, 52, 55, 58, 61, 65, 73, 77, 80] {
+    c := spline(p[i], p[i + 1], p[i + 2], p[i + 3])
+  }
+  repeat i in [16, 28, 43, 68] {
+    d := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  w0 := spline(p[83], p[84], p[85], p[0])
+  outline := face(
+    c[0], c[1], c[2], c[3], p[13], c[4], d[0], c[5], p[25], c[6], d[1], c[7], c[8], p[40], c[9],
+    d[2], c[10], p[52], c[11], c[12], c[13], c[14], p[65], c[15], d[3], c[16], p[77], c[17], c[18],
+    w0
+  )
 }
 component S7(x: Length, y: Length) {
-  p0 := point
-  fix((x + 0.652mm, y + 0.1289mm)) p0
-  p1 := point
-  fix((x + 0.65393mm, y + 0.1211mm)) p1
-  p2 := point
-  fix((x + 0.6549mm, y + 0.1133mm)) p2
-  p3 := point
-  fix((x + 0.6549mm, y + 0.1055mm)) p3
-  p4 := point
-  fix((x + 0.6549mm, y + 0.0713mm)) p4
-  p5 := point
-  fix((x + 0.6422mm, y + 0.04397mm)) p5
-  p6 := point
-  fix((x + 0.6168mm, y + 0.0235mm)) p6
-  p7 := point
-  fix((x + 0.59727mm, y + 0.00783mm)) p7
-  p8 := point
-  fix((x + 0.57577mm, y + 0mm)) p8
-  p9 := point
-  fix((x + 0.5523mm, y + 0mm)) p9
-  p10 := point
-  fix((x + 0.4937mm, y + 0mm)) p10
-  p11 := point
-  fix((x + 0.45897mm, y + 0.03083mm)) p11
-  p12 := point
-  fix((x + 0.4481mm, y + 0.0925mm)) p12
-  p13 := point
-  fix((x + 0.3824mm, y + 0.4645mm)) p13
-  p14 := point
-  fix((x + 0.1904mm, y + 0.4645mm)) p14
-  p15 := point
-  fix((x + 0.167mm, y + 0.4645mm)) p15
-  p16 := point
-  fix((x + 0.14747mm, y + 0.46937mm)) p16
-  p17 := point
-  fix((x + 0.1318mm, y + 0.4791mm)) p17
-  p18 := point
-  fix((x + 0.09667mm, y + 0.49963mm)) p18
-  p19 := point
-  fix((x + 0.0791mm, y + 0.52943mm)) p19
-  p20 := point
-  fix((x + 0.0791mm, y + 0.60757mm)) p20
-  p21 := point
-  fix((x + 0.09667mm, y + 0.63737mm)) p21
-  p22 := point
-  fix((x + 0.1318mm, y + 0.6579mm)) p22
-  p23 := point
-  fix((x + 0.14747mm, y + 0.66763mm)) p23
-  p24 := point
-  fix((x + 0.167mm, y + 0.6725mm)) p24
-  p25 := point
-  fix((x + 0.1904mm, y + 0.6725mm)) p25
-  p26 := point
-  fix((x + 0.3458mm, y + 0.6725mm)) p26
-  p27 := point
-  fix((x + 0.2974mm, y + 0.9451mm)) p27
-  p28 := point
-  fix((x + 0.1099mm, y + 0.9451mm)) p28
-  p29 := point
-  fix((x + 0.08643mm, y + 0.9451mm)) p29
-  p30 := point
-  fix((x + 0.06687mm, y + 0.94997mm)) p30
-  p31 := point
-  fix((x + 0.0512mm, y + 0.9597mm)) p31
-  p32 := point
-  fix((x + 0.01707mm, y + 0.98023mm)) p32
-  p33 := point
-  fix((x + 0mm, y + 1.01003mm)) p33
-  p34 := point
-  fix((x + 0mm, y + 1.08817mm)) p34
-  p35 := point
-  fix((x + 0.0171mm, y + 1.1179mm)) p35
-  p36 := point
-  fix((x + 0.0513mm, y + 1.1383mm)) p36
-  p37 := point
-  fix((x + 0.0679mm, y + 1.14817mm)) p37
-  p38 := point
-  fix((x + 0.08743mm, y + 1.1531mm)) p38
-  p39 := point
-  fix((x + 0.1099mm, y + 1.1531mm)) p39
-  p40 := point
-  fix((x + 0.2608mm, y + 1.1531mm)) p40
-  p41 := point
-  fix((x + 0.2122mm, y + 1.4271mm)) p41
-  p42 := point
-  fix((x + 0.20647mm, y + 1.45937mm)) p42
-  p43 := point
-  fix((x + 0.2036mm, y + 1.49013mm)) p43
-  p44 := point
-  fix((x + 0.2036mm, y + 1.5194mm)) p44
-  p45 := point
-  fix((x + 0.2036mm, y + 1.5536mm)) p45
-  p46 := point
-  fix((x + 0.21443mm, y + 1.5794mm)) p46
-  p47 := point
-  fix((x + 0.2361mm, y + 1.5968mm)) p47
-  p48 := point
-  fix((x + 0.2545mm, y + 1.6116mm)) p48
-  p49 := point
-  fix((x + 0.2764mm, y + 1.619mm)) p49
-  p50 := point
-  fix((x + 0.3018mm, y + 1.619mm)) p50
-  p51 := point
-  fix((x + 0.3604mm, y + 1.619mm)) p51
-  p52 := point
-  fix((x + 0.39513mm, y + 1.58827mm)) p52
-  p53 := point
-  fix((x + 0.406mm, y + 1.5268mm)) p53
-  p54 := point
-  fix((x + 0.4718mm, y + 1.1531mm)) p54
-  p55 := point
-  fix((x + 0.7208mm, y + 1.1531mm)) p55
-  p56 := point
-  fix((x + 0.6723mm, y + 1.4271mm)) p56
-  p57 := point
-  fix((x + 0.66657mm, y + 1.45937mm)) p57
-  p58 := point
-  fix((x + 0.6637mm, y + 1.49013mm)) p58
-  p59 := point
-  fix((x + 0.6637mm, y + 1.5194mm)) p59
-  p60 := point
-  fix((x + 0.6637mm, y + 1.5536mm)) p60
-  p61 := point
-  fix((x + 0.6745mm, y + 1.5794mm)) p61
-  p62 := point
-  fix((x + 0.6961mm, y + 1.5968mm)) p62
-  p63 := point
-  fix((x + 0.71457mm, y + 1.6116mm)) p63
-  p64 := point
-  fix((x + 0.7365mm, y + 1.619mm)) p64
-  p65 := point
-  fix((x + 0.7619mm, y + 1.619mm)) p65
-  p66 := point
-  fix((x + 0.8205mm, y + 1.619mm)) p66
-  p67 := point
-  fix((x + 0.8552mm, y + 1.58827mm)) p67
-  p68 := point
-  fix((x + 0.866mm, y + 1.5268mm)) p68
-  p69 := point
-  fix((x + 0.9318mm, y + 1.1531mm)) p69
-  p70 := point
-  fix((x + 1.1296mm, y + 1.1531mm)) p70
-  p71 := point
-  fix((x + 1.15307mm, y + 1.1531mm)) p71
-  p72 := point
-  fix((x + 1.1726mm, y + 1.14823mm)) p72
-  p73 := point
-  fix((x + 1.1882mm, y + 1.1385mm)) p73
-  p74 := point
-  fix((x + 1.2234mm, y + 1.11797mm)) p74
-  p75 := point
-  fix((x + 1.241mm, y + 1.08817mm)) p75
-  p76 := point
-  fix((x + 1.241mm, y + 1.01003mm)) p76
-  p77 := point
-  fix((x + 1.2234mm, y + 0.98023mm)) p77
-  p78 := point
-  fix((x + 1.1882mm, y + 0.9597mm)) p78
-  p79 := point
-  fix((x + 1.1726mm, y + 0.94997mm)) p79
-  p80 := point
-  fix((x + 1.15307mm, y + 0.9451mm)) p80
-  p81 := point
-  fix((x + 1.1296mm, y + 0.9451mm)) p81
-  p82 := point
-  fix((x + 0.9685mm, y + 0.9451mm)) p82
-  p83 := point
-  fix((x + 1.0168mm, y + 0.6725mm)) p83
-  p84 := point
-  fix((x + 1.2102mm, y + 0.6725mm)) p84
-  p85 := point
-  fix((x + 1.23367mm, y + 0.6725mm)) p85
-  p86 := point
-  fix((x + 1.2532mm, y + 0.66763mm)) p86
-  p87 := point
-  fix((x + 1.2688mm, y + 0.6579mm)) p87
-  p88 := point
-  fix((x + 1.304mm, y + 0.63737mm)) p88
-  p89 := point
-  fix((x + 1.3216mm, y + 0.60757mm)) p89
-  p90 := point
-  fix((x + 1.3216mm, y + 0.52943mm)) p90
-  p91 := point
-  fix((x + 1.304mm, y + 0.49963mm)) p91
-  p92 := point
-  fix((x + 1.2688mm, y + 0.4791mm)) p92
-  p93 := point
-  fix((x + 1.2532mm, y + 0.46937mm)) p93
-  p94 := point
-  fix((x + 1.23367mm, y + 0.4645mm)) p94
-  p95 := point
-  fix((x + 1.2102mm, y + 0.4645mm)) p95
-  p96 := point
-  fix((x + 1.0534mm, y + 0.4645mm)) p96
-  p97 := point
-  fix((x + 1.1121mm, y + 0.1289mm)) p97
-  p98 := point
-  fix((x + 1.11403mm, y + 0.1211mm)) p98
-  p99 := point
-  fix((x + 1.115mm, y + 0.1133mm)) p99
-  p100 := point
-  fix((x + 1.115mm, y + 0.1055mm)) p100
-  p101 := point
-  fix((x + 1.115mm, y + 0.0723mm)) p101
-  p102 := point
-  fix((x + 1.1023mm, y + 0.04493mm)) p102
-  p103 := point
-  fix((x + 1.0769mm, y + 0.0234mm)) p103
-  p104 := point
-  fix((x + 1.05737mm, y + 0.0078mm)) p104
-  p105 := point
-  fix((x + 1.03587mm, y + 0mm)) p105
-  p106 := point
-  fix((x + 1.0124mm, y + 0mm)) p106
-  p107 := point
-  fix((x + 0.9538mm, y + 0mm)) p107
-  p108 := point
-  fix((x + 0.91907mm, y + 0.03083mm)) p108
-  p109 := point
-  fix((x + 0.9082mm, y + 0.0925mm)) p109
-  p110 := point
-  fix((x + 0.8425mm, y + 0.4645mm)) p110
-  p111 := point
-  fix((x + 0.5934mm, y + 0.4645mm)) p111
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := spline(p3, p4, p5, p6) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_2 := spline(p6, p7, p8, p9) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_3 := spline(p9, p10, p11, p12) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_4 := line(p12, p13)
-  e0_5 := line(p13, p14)
-  e0_6 := spline(p14, p15, p16, p17) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_7 := spline(p17, p18, p19, p20, p21, p22) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_8 := spline(p22, p23, p24, p25) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_9 := line(p25, p26)
-  e0_10 := line(p26, p27)
-  e0_11 := line(p27, p28)
-  e0_12 := spline(p28, p29, p30, p31) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_13 := spline(p31, p32, p33, p34, p35, p36) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_14 := spline(p36, p37, p38, p39) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_15 := line(p39, p40)
-  e0_16 := line(p40, p41)
-  e0_17 := spline(p41, p42, p43, p44) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_18 := spline(p44, p45, p46, p47) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_19 := spline(p47, p48, p49, p50) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_20 := spline(p50, p51, p52, p53) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_21 := line(p53, p54)
-  e0_22 := line(p54, p55)
-  e0_23 := line(p55, p56)
-  e0_24 := spline(p56, p57, p58, p59) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_25 := spline(p59, p60, p61, p62) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_26 := spline(p62, p63, p64, p65) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_27 := spline(p65, p66, p67, p68) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_28 := line(p68, p69)
-  e0_29 := line(p69, p70)
-  e0_30 := spline(p70, p71, p72, p73) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_31 := spline(p73, p74, p75, p76, p77, p78) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_32 := spline(p78, p79, p80, p81) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_33 := line(p81, p82)
-  e0_34 := line(p82, p83)
-  e0_35 := line(p83, p84)
-  e0_36 := spline(p84, p85, p86, p87) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_37 := spline(p87, p88, p89, p90, p91, p92) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_38 := spline(p92, p93, p94, p95) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_39 := line(p95, p96)
-  e0_40 := line(p96, p97)
-  e0_41 := spline(p97, p98, p99, p100) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_42 := spline(p100, p101, p102, p103) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_43 := spline(p103, p104, p105, p106) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_44 := spline(p106, p107, p108, p109) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_45 := line(p109, p110)
-  e0_46 := line(p110, p111)
-  e0_47 := line(p111, p0)
-  p112 := point
-  fix((x + 0.5567mm, y + 0.6725mm)) p112
-  p113 := point
-  fix((x + 0.8058mm, y + 0.6725mm)) p113
-  p114 := point
-  fix((x + 0.7575mm, y + 0.9451mm)) p114
-  p115 := point
-  fix((x + 0.5084mm, y + 0.9451mm)) p115
-  e1_0 := line(p112, p113)
-  e1_1 := line(p113, p114)
-  e1_2 := line(p114, p115)
-  e1_3 := line(p115, p112)
-  hole1 := face(e1_0, e1_1, e1_2, e1_3)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, e0_14, e0_15, e0_16, e0_17, e0_18, e0_19, e0_20, e0_21, e0_22, e0_23, e0_24, e0_25, e0_26, e0_27, e0_28, e0_29, e0_30, e0_31, e0_32, e0_33, e0_34, e0_35, e0_36, e0_37, e0_38, e0_39, e0_40, e0_41, e0_42, e0_43, e0_44, e0_45, e0_46, e0_47, holes: hole1)
+  repeat q in [
+    (0.652mm, 0.1289mm), (0.65393mm, 0.1211mm), (0.6549mm, 0.1133mm), (0.6549mm, 0.1055mm),
+    (0.6549mm, 0.0713mm), (0.6422mm, 0.04397mm), (0.6168mm, 0.0235mm), (0.59727mm, 0.00783mm),
+    (0.57577mm, 0mm), (0.5523mm, 0mm), (0.4937mm, 0mm), (0.45897mm, 0.03083mm),
+    (0.4481mm, 0.0925mm), (0.3824mm, 0.4645mm), (0.1904mm, 0.4645mm), (0.167mm, 0.4645mm),
+    (0.14747mm, 0.46937mm), (0.1318mm, 0.4791mm), (0.09667mm, 0.49963mm), (0.0791mm, 0.52943mm),
+    (0.0791mm, 0.60757mm), (0.09667mm, 0.63737mm), (0.1318mm, 0.6579mm), (0.14747mm, 0.66763mm),
+    (0.167mm, 0.6725mm), (0.1904mm, 0.6725mm), (0.3458mm, 0.6725mm), (0.2974mm, 0.9451mm),
+    (0.1099mm, 0.9451mm), (0.08643mm, 0.9451mm), (0.06687mm, 0.94997mm), (0.0512mm, 0.9597mm),
+    (0.01707mm, 0.98023mm), (0mm, 1.01003mm), (0mm, 1.08817mm), (0.0171mm, 1.1179mm),
+    (0.0513mm, 1.1383mm), (0.0679mm, 1.14817mm), (0.08743mm, 1.1531mm), (0.1099mm, 1.1531mm),
+    (0.2608mm, 1.1531mm), (0.2122mm, 1.4271mm), (0.20647mm, 1.45937mm), (0.2036mm, 1.49013mm),
+    (0.2036mm, 1.5194mm), (0.2036mm, 1.5536mm), (0.21443mm, 1.5794mm), (0.2361mm, 1.5968mm),
+    (0.2545mm, 1.6116mm), (0.2764mm, 1.619mm), (0.3018mm, 1.619mm), (0.3604mm, 1.619mm),
+    (0.39513mm, 1.58827mm), (0.406mm, 1.5268mm), (0.4718mm, 1.1531mm), (0.7208mm, 1.1531mm),
+    (0.6723mm, 1.4271mm), (0.66657mm, 1.45937mm), (0.6637mm, 1.49013mm), (0.6637mm, 1.5194mm),
+    (0.6637mm, 1.5536mm), (0.6745mm, 1.5794mm), (0.6961mm, 1.5968mm), (0.71457mm, 1.6116mm),
+    (0.7365mm, 1.619mm), (0.7619mm, 1.619mm), (0.8205mm, 1.619mm), (0.8552mm, 1.58827mm),
+    (0.866mm, 1.5268mm), (0.9318mm, 1.1531mm), (1.1296mm, 1.1531mm), (1.15307mm, 1.1531mm),
+    (1.1726mm, 1.14823mm), (1.1882mm, 1.1385mm), (1.2234mm, 1.11797mm), (1.241mm, 1.08817mm),
+    (1.241mm, 1.01003mm), (1.2234mm, 0.98023mm), (1.1882mm, 0.9597mm), (1.1726mm, 0.94997mm),
+    (1.15307mm, 0.9451mm), (1.1296mm, 0.9451mm), (0.9685mm, 0.9451mm), (1.0168mm, 0.6725mm),
+    (1.2102mm, 0.6725mm), (1.23367mm, 0.6725mm), (1.2532mm, 0.66763mm), (1.2688mm, 0.6579mm),
+    (1.304mm, 0.63737mm), (1.3216mm, 0.60757mm), (1.3216mm, 0.52943mm), (1.304mm, 0.49963mm),
+    (1.2688mm, 0.4791mm), (1.2532mm, 0.46937mm), (1.23367mm, 0.4645mm), (1.2102mm, 0.4645mm),
+    (1.0534mm, 0.4645mm), (1.1121mm, 0.1289mm), (1.11403mm, 0.1211mm), (1.115mm, 0.1133mm),
+    (1.115mm, 0.1055mm), (1.115mm, 0.0723mm), (1.1023mm, 0.04493mm), (1.0769mm, 0.0234mm),
+    (1.05737mm, 0.0078mm), (1.03587mm, 0mm), (1.0124mm, 0mm), (0.9538mm, 0mm),
+    (0.91907mm, 0.03083mm), (0.9082mm, 0.0925mm), (0.8425mm, 0.4645mm), (0.5934mm, 0.4645mm),
+    (0.5567mm, 0.6725mm), (0.8058mm, 0.6725mm), (0.7575mm, 0.9451mm), (0.5084mm, 0.9451mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [
+    0, 3, 6, 9, 14, 22, 28, 36, 41, 44, 47, 50, 56, 59, 62, 65, 70, 78, 84, 92, 97, 100, 103, 106
+  ] {
+    c := spline(p[i], p[i + 1], p[i + 2], p[i + 3])
+  }
+  repeat i in [17, 31, 73, 87] {
+    d := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  hole1 := face(p[112], p[113], p[114], p[115], -> close)
+  outline := face(
+    p[0], c[0], c[1], c[2], c[3], p[13], p[14], c[4], d[0], c[5], p[26], p[27], p[28], c[6], d[1],
+    c[7], p[40], p[41], c[8], c[9], c[10], c[11], p[54], p[55], p[56], c[12], c[13], c[14], c[15],
+    p[69], p[70], c[16], d[2], c[17], p[82], p[83], p[84], c[18], d[3], c[19], p[96], p[97], c[20],
+    c[21], c[22], c[23], p[110], p[111], p[0], holes: hole1
+  )
 }
 component S8(x: Length, y: Length) {
-  p0 := point
-  fix((x + 1.0886mm, y + 2.0015mm)) p0
-  p1 := point
-  fix((x + 1.12867mm, y + 2.00243mm)) p1
-  p2 := point
-  fix((x + 1.15993mm, y + 1.99363mm)) p2
-  p3 := point
-  fix((x + 1.1824mm, y + 1.9751mm)) p3
-  p4 := point
-  fix((x + 1.2068mm, y + 1.9507mm)) p4
-  p5 := point
-  fix((x + 1.21803mm, y + 1.917mm)) p5
-  p6 := point
-  fix((x + 1.2161mm, y + 1.874mm)) p6
-  p7 := point
-  fix((x + 1.2161mm, y + 0.1289mm)) p7
-  p8 := point
-  fix((x + 1.21703mm, y + 0.09183mm)) p8
-  p9 := point
-  fix((x + 1.20873mm, y + 0.06107mm)) p9
-  p10 := point
-  fix((x + 1.1912mm, y + 0.0366mm)) p10
-  p11 := point
-  fix((x + 1.16773mm, y + 0.0122mm)) p11
-  p12 := point
-  fix((x + 1.13353mm, y + 0.0005mm)) p12
-  p13 := point
-  fix((x + 1.0886mm, y + 0.0015mm)) p13
-  p14 := point
-  fix((x + 0.5626mm, y + 0.0015mm)) p14
-  p15 := point
-  fix((x + 0.4688mm, y + 0.0015mm)) p15
-  p16 := point
-  fix((x + 0.3975mm, y + 0.00733mm)) p16
-  p17 := point
-  fix((x + 0.3487mm, y + 0.019mm)) p17
-  p18 := point
-  fix((x + 0.2549mm, y + 0.03953mm)) p18
-  p19 := point
-  fix((x + 0.1778mm, y + 0.08113mm)) p19
-  p20 := point
-  fix((x + 0.1174mm, y + 0.1438mm)) p20
-  p21 := point
-  fix((x + 0.07427mm, y + 0.1886mm)) p21
-  p22 := point
-  fix((x + 0.04392mm, y + 0.24005mm)) p22
-  p23 := point
-  fix((x + 0.00878mm, y + 0.35625mm)) p23
-  p24 := point
-  fix((x + 0mm, y + 0.43367mm)) p24
-  p25 := point
-  fix((x + 0mm, y + 0.5304mm)) p25
-  p26 := point
-  fix((x + 0mm, y + 1.4725mm)) p26
-  p27 := point
-  fix((x + 0mm, y + 1.57117mm)) p27
-  p28 := point
-  fix((x + 0.00927mm, y + 1.6503mm)) p28
-  p29 := point
-  fix((x + 0.0278mm, y + 1.7099mm)) p29
-  p30 := point
-  fix((x + 0.04247mm, y + 1.76163mm)) p30
-  p31 := point
-  fix((x + 0.0708mm, y + 1.80997mm)) p31
-  p32 := point
-  fix((x + 0.1548mm, y + 1.89983mm)) p32
-  p33 := point
-  fix((x + 0.20317mm, y + 1.93347mm)) p33
-  p34 := point
-  fix((x + 0.2579mm, y + 1.9558mm)) p34
-  p35 := point
-  fix((x + 0.33017mm, y + 1.98527mm)) p35
-  p36 := point
-  fix((x + 0.43173mm, y + 2.00013mm)) p36
-  p37 := point
-  fix((x + 0.5626mm, y + 2.0004mm)) p37
-  e0_0 := spline(p0, p1, p2, p3) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_1 := spline(p3, p4, p5, p6) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_2 := line(p6, p7)
-  e0_3 := spline(p7, p8, p9, p10) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_4 := spline(p10, p11, p12, p13) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_5 := line(p13, p14)
-  e0_6 := spline(p14, p15, p16, p17) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_7 := spline(p17, p18, p19, p20) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_8 := spline(p20, p21, p22, p23, p24, p25) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_9 := line(p25, p26)
-  e0_10 := spline(p26, p27, p28, p29) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_11 := spline(p29, p30, p31, p32, p33, p34) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
-  e0_12 := spline(p34, p35, p36, p37) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e0_13 := line(p37, p0)
-  p38 := point
-  fix((x + 1.008mm, y + 0.2095mm)) p38
-  p39 := point
-  fix((x + 1.008mm, y + 1.7934mm)) p39
-  p40 := point
-  fix((x + 0.5216mm, y + 1.7934mm)) p40
-  p41 := point
-  fix((x + 0.42193mm, y + 1.7934mm)) p41
-  p42 := point
-  fix((x + 0.3469mm, y + 1.77023mm)) p42
-  p43 := point
-  fix((x + 0.2965mm, y + 1.7239mm)) p43
-  p44 := point
-  fix((x + 0.2385mm, y + 1.67057mm)) p44
-  p45 := point
-  fix((x + 0.20947mm, y + 1.57603mm)) p45
-  p46 := point
-  fix((x + 0.2094mm, y + 1.4403mm)) p46
-  p47 := point
-  fix((x + 0.2092mm, y + 0.5626mm)) p47
-  p48 := point
-  fix((x + 0.2094mm, y + 0.4376mm)) p48
-  p49 := point
-  fix((x + 0.23293mm, y + 0.34823mm)) p49
-  p50 := point
-  fix((x + 0.2798mm, y + 0.2945mm)) p50
-  p51 := point
-  fix((x + 0.33253mm, y + 0.23783mm)) p51
-  p52 := point
-  fix((x + 0.41313mm, y + 0.2095mm)) p52
-  p53 := point
-  fix((x + 0.5216mm, y + 0.2095mm)) p53
-  e1_0 := line(p38, p39)
-  e1_1 := line(p39, p40)
-  e1_2 := spline(p40, p41, p42, p43) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e1_3 := spline(p43, p44, p45, p46) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e1_4 := line(p46, p47)
-  e1_5 := spline(p47, p48, p49, p50) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e1_6 := spline(p50, p51, p52, p53) knots [0, 0, 0, 0, 1, 1, 1, 1]
-  e1_7 := line(p53, p38)
-  hole1 := face(e1_0, e1_1, e1_2, e1_3, e1_4, e1_5, e1_6, e1_7)
-  outline := face(e0_0, e0_1, e0_2, e0_3, e0_4, e0_5, e0_6, e0_7, e0_8, e0_9, e0_10, e0_11, e0_12, e0_13, holes: hole1)
+  repeat q in [
+    (1.0886mm, 2.0015mm), (1.12867mm, 2.00243mm), (1.15993mm, 1.99363mm), (1.1824mm, 1.9751mm),
+    (1.2068mm, 1.9507mm), (1.21803mm, 1.917mm), (1.2161mm, 1.874mm), (1.2161mm, 0.1289mm),
+    (1.21703mm, 0.09183mm), (1.20873mm, 0.06107mm), (1.1912mm, 0.0366mm), (1.16773mm, 0.0122mm),
+    (1.13353mm, 0.0005mm), (1.0886mm, 0.0015mm), (0.5626mm, 0.0015mm), (0.4688mm, 0.0015mm),
+    (0.3975mm, 0.00733mm), (0.3487mm, 0.019mm), (0.2549mm, 0.03953mm), (0.1778mm, 0.08113mm),
+    (0.1174mm, 0.1438mm), (0.07427mm, 0.1886mm), (0.04392mm, 0.24005mm), (0.00878mm, 0.35625mm),
+    (0mm, 0.43367mm), (0mm, 0.5304mm), (0mm, 1.4725mm), (0mm, 1.57117mm), (0.00927mm, 1.6503mm),
+    (0.0278mm, 1.7099mm), (0.04247mm, 1.76163mm), (0.0708mm, 1.80997mm), (0.1548mm, 1.89983mm),
+    (0.20317mm, 1.93347mm), (0.2579mm, 1.9558mm), (0.33017mm, 1.98527mm), (0.43173mm, 2.00013mm),
+    (0.5626mm, 2.0004mm), (1.008mm, 0.2095mm), (1.008mm, 1.7934mm), (0.5216mm, 1.7934mm),
+    (0.42193mm, 1.7934mm), (0.3469mm, 1.77023mm), (0.2965mm, 1.7239mm), (0.2385mm, 1.67057mm),
+    (0.20947mm, 1.57603mm), (0.2094mm, 1.4403mm), (0.2092mm, 0.5626mm), (0.2094mm, 0.4376mm),
+    (0.23293mm, 0.34823mm), (0.2798mm, 0.2945mm), (0.33253mm, 0.23783mm), (0.41313mm, 0.2095mm),
+    (0.5216mm, 0.2095mm)
+  ] {
+    p := fix((x + q.x, y + q.y)) point
+  }
+  repeat i in [0, 3, 7, 10, 14, 17, 26, 34, 40, 43, 47, 50] {
+    c := spline(p[i], p[i + 1], p[i + 2], p[i + 3])
+  }
+  repeat i in [20, 29] {
+    d := spline(
+      p[i], p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5]
+    ) knots [0, 0, 0, 0, 1, 1, 2, 2, 2, 2]
+  }
+  hole1 := face(p[38], p[39], p[40], c[8], c[9], p[47], c[10], c[11], -> close)
+  outline := face(
+    p[0], c[0], c[1], p[7], c[2], c[3], p[14], c[4], c[5], d[0], p[26], c[6], d[1], c[7], p[0],
+    holes: hole1
+  )
 }
 
 // what is engraved in the keel, seen from above
@@ -4298,26 +1051,14 @@ component Keel(from: Length, to: Length) {
   g4 := K4(x: -0.6916mm, y: -1.6762mm)
   g5 := K5(x: -8.1151mm, y: -3mm)
   g6 := K6(x: -18.8737mm, y: -3.0706mm)
-  c := point
-  fix((-2.40748mm, 2.36443mm)) c
-  dot := circle(center: c) hint(r: 1)
-  radius(1mm) dot
-  s0 := solid(std.solids.Prism(g0.outline, from: from, to: to))
-  s1 := solid(std.solids.Prism(g1.outline, from: from, to: to))
-  s2 := solid(std.solids.Prism(g2.outline, from: from, to: to))
-  s3 := solid(std.solids.Prism(g3.outline, from: from, to: to))
-  s4 := solid(std.solids.Prism(g4.outline, from: from, to: to))
-  s5 := solid(std.solids.Prism(g5.outline, from: from, to: to))
-  s6 := solid(std.solids.Prism(g6.outline, from: from, to: to))
-  s7 := solid(std.solids.Prism(face(dot), from: from, to: to))
-  text := solid(s0)
-  s1 union text
-  s2 union text
-  s3 union text
-  s4 union text
-  s5 union text
-  s6 union text
-  s7 union text
+  c := fix((-2.40748mm, 2.36443mm)) point
+  dot := radius(1mm) circle(center: c)
+  spot := face(dot)
+  text := solid(std.solids.Prism(g0.outline, from: from, to: to))
+  repeat f in [g1.outline, g2.outline, g3.outline, g4.outline, g5.outline, g6.outline, spot] {
+    s := solid(std.solids.Prism(f, from: from, to: to))
+    s union text
+  }
 }
 
 // what is engraved in the wheelhouse's back wall, seen from the room
@@ -4361,84 +1102,18 @@ component Wall(from: Length, to: Length) {
   g36 := W21(x: -3.2292mm, y: 34.6355mm)
   g37 := W22(x: -3.5787mm, y: 35.5537mm)
   g38 := W23(x: -4.5568mm, y: 35.5436mm)
-  s0 := solid(std.solids.Prism(g0.outline, from: from, to: to))
-  s1 := solid(std.solids.Prism(g1.outline, from: from, to: to))
-  s2 := solid(std.solids.Prism(g2.outline, from: from, to: to))
-  s3 := solid(std.solids.Prism(g3.outline, from: from, to: to))
-  s4 := solid(std.solids.Prism(g4.outline, from: from, to: to))
-  s5 := solid(std.solids.Prism(g5.outline, from: from, to: to))
-  s6 := solid(std.solids.Prism(g6.outline, from: from, to: to))
-  s7 := solid(std.solids.Prism(g7.outline, from: from, to: to))
-  s8 := solid(std.solids.Prism(g8.outline, from: from, to: to))
-  s9 := solid(std.solids.Prism(g9.outline, from: from, to: to))
-  s10 := solid(std.solids.Prism(g10.outline, from: from, to: to))
-  s11 := solid(std.solids.Prism(g11.outline, from: from, to: to))
-  s12 := solid(std.solids.Prism(g12.outline, from: from, to: to))
-  s13 := solid(std.solids.Prism(g13.outline, from: from, to: to))
-  s14 := solid(std.solids.Prism(g14.outline, from: from, to: to))
-  s15 := solid(std.solids.Prism(g15.outline, from: from, to: to))
-  s16 := solid(std.solids.Prism(g16.outline, from: from, to: to))
-  s17 := solid(std.solids.Prism(g17.outline, from: from, to: to))
-  s18 := solid(std.solids.Prism(g18.outline, from: from, to: to))
-  s19 := solid(std.solids.Prism(g19.outline, from: from, to: to))
-  s20 := solid(std.solids.Prism(g20.outline, from: from, to: to))
-  s21 := solid(std.solids.Prism(g21.outline, from: from, to: to))
-  s22 := solid(std.solids.Prism(g22.outline, from: from, to: to))
-  s23 := solid(std.solids.Prism(g23.outline, from: from, to: to))
-  s24 := solid(std.solids.Prism(g24.outline, from: from, to: to))
-  s25 := solid(std.solids.Prism(g25.outline, from: from, to: to))
-  s26 := solid(std.solids.Prism(g26.outline, from: from, to: to))
-  s27 := solid(std.solids.Prism(g27.outline, from: from, to: to))
-  s28 := solid(std.solids.Prism(g28.outline, from: from, to: to))
-  s29 := solid(std.solids.Prism(g29.outline, from: from, to: to))
-  s30 := solid(std.solids.Prism(g30.outline, from: from, to: to))
-  s31 := solid(std.solids.Prism(g31.outline, from: from, to: to))
-  s32 := solid(std.solids.Prism(g32.outline, from: from, to: to))
-  s33 := solid(std.solids.Prism(g33.outline, from: from, to: to))
-  s34 := solid(std.solids.Prism(g34.outline, from: from, to: to))
-  s35 := solid(std.solids.Prism(g35.outline, from: from, to: to))
-  s36 := solid(std.solids.Prism(g36.outline, from: from, to: to))
-  s37 := solid(std.solids.Prism(g37.outline, from: from, to: to))
-  s38 := solid(std.solids.Prism(g38.outline, from: from, to: to))
-  text := solid(s0)
-  s1 union text
-  s2 union text
-  s3 union text
-  s4 union text
-  s5 union text
-  s6 union text
-  s7 union text
-  s8 union text
-  s9 union text
-  s10 union text
-  s11 union text
-  s12 union text
-  s13 union text
-  s14 union text
-  s15 union text
-  s16 union text
-  s17 union text
-  s18 union text
-  s19 union text
-  s20 union text
-  s21 union text
-  s22 union text
-  s23 union text
-  s24 union text
-  s25 union text
-  s26 union text
-  s27 union text
-  s28 union text
-  s29 union text
-  s30 union text
-  s31 union text
-  s32 union text
-  s33 union text
-  s34 union text
-  s35 union text
-  s36 union text
-  s37 union text
-  s38 union text
+  text := solid(std.solids.Prism(g0.outline, from: from, to: to))
+  repeat f in [
+    g1.outline, g2.outline, g3.outline, g4.outline, g5.outline, g6.outline, g7.outline, g8.outline,
+    g9.outline, g10.outline, g11.outline, g12.outline, g13.outline, g14.outline, g15.outline,
+    g16.outline, g17.outline, g18.outline, g19.outline, g20.outline, g21.outline, g22.outline,
+    g23.outline, g24.outline, g25.outline, g26.outline, g27.outline, g28.outline, g29.outline,
+    g30.outline, g31.outline, g32.outline, g33.outline, g34.outline, g35.outline, g36.outline,
+    g37.outline, g38.outline
+  ] {
+    s := solid(std.solids.Prism(f, from: from, to: to))
+    s union text
+  }
 }
 
 // the name on the transom, seen from astern
@@ -4452,22 +1127,11 @@ component Name(from: Length, to: Length) {
   g6 := S6(x: 3.4139mm, y: 16.0531mm)
   g7 := S7(x: 4.6726mm, y: 16.2062mm)
   g8 := S8(x: 1.7304mm, y: 16.0516mm)
-  s0 := solid(std.solids.Prism(g0.outline, from: from, to: to))
-  s1 := solid(std.solids.Prism(g1.outline, from: from, to: to))
-  s2 := solid(std.solids.Prism(g2.outline, from: from, to: to))
-  s3 := solid(std.solids.Prism(g3.outline, from: from, to: to))
-  s4 := solid(std.solids.Prism(g4.outline, from: from, to: to))
-  s5 := solid(std.solids.Prism(g5.outline, from: from, to: to))
-  s6 := solid(std.solids.Prism(g6.outline, from: from, to: to))
-  s7 := solid(std.solids.Prism(g7.outline, from: from, to: to))
-  s8 := solid(std.solids.Prism(g8.outline, from: from, to: to))
-  text := solid(s0)
-  s1 union text
-  s2 union text
-  s3 union text
-  s4 union text
-  s5 union text
-  s6 union text
-  s7 union text
-  s8 union text
+  text := solid(std.solids.Prism(g0.outline, from: from, to: to))
+  repeat f in [
+    g1.outline, g2.outline, g3.outline, g4.outline, g5.outline, g6.outline, g7.outline, g8.outline
+  ] {
+    s := solid(std.solids.Prism(f, from: from, to: to))
+    s union text
+  }
 }

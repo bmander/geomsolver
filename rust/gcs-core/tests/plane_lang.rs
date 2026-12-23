@@ -675,3 +675,45 @@ fn a_planes_place_survives_json_and_the_graft() {
     assert_eq!(copied.frames.len(), 1);
     assert_eq!(copied.basis(0), b);
 }
+
+/// **How a plane lies from another** ([0.238], `std.place`): `aligned`, `leans(by:)` and
+/// `faces(turn:, lean:)` each hold it wholly, right handed, from a plane drawn nowhere — `u`
+/// turned about the other's `v`, then `v` leaned about that `u`.
+#[test]
+fn a_plane_lies_from_another() {
+    let rot = |k: [f64; 3], deg: f64, v: [f64; 3]| -> [f64; 3] {
+        let (s, c) = deg.to_radians().sin_cos();
+        let d = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+        let x = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+        std::array::from_fn(|i| v[i] * c + x[i] * s + k[i] * d * (1.0 - c))
+    };
+    let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let datums = [("front", x, z), ("top", x, y), ("side", y, z)];
+    for (name, u, v) in datums {
+        for (turn, lean) in [(0.0, 0.0), (0.0, 4.5), (0.0, -16.2), (46.8, 172.8), (-173.0, 1.5),
+                             (90.0, 90.0), (133.0, -61.0)] {
+            let mut words = vec![format!("faces(turn: {turn}deg, lean: {lean}deg)")];
+            if turn == 0.0 {
+                words.push(format!("leans(by: {lean}deg)"));
+            }
+            if turn == 0.0 && lean == 0.0 {
+                words.push("aligned".to_string());
+            }
+            for w in words {
+                let e = read(&format!("unit mm\nuse std\nuse std.place (aligned, leans, faces)\n\
+                    p := fix(origin == (1mm, 2mm, 3mm)) plane\np {w} std.{name}\n"));
+                let sk = crate::common::solved(&e);
+                assert_eq!(crate::common::dof(&mut sk.clone()), 0, "{w} std.{name}");
+                let f = &sk.frames[at(&e, "p")];
+                let dir = |k: u32| crate::common::unit(crate::common::dir(&sk, k as usize));
+                let (pu, pv) = (dir(f.u), dir(f.v));
+                let u1 = rot(v, turn, u);
+                let v1 = rot(u1, lean, v);
+                for i in 0..3 {
+                    assert!((pu[i] - u1[i]).abs() < 1e-9 && (pv[i] - v1[i]).abs() < 1e-9,
+                            "{w} std.{name}: {pu:?} {pv:?} against {u1:?} {v1:?}");
+                }
+            }
+        }
+    }
+}

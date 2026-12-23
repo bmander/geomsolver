@@ -73,6 +73,28 @@ P square(up) l := {
   P.u perpendicular up
 }
 
+// How a plane lies from another ([0.238]), its place left to say — `fix(origin == (0mm, 0mm,
+// 4mm))`, a point it stands on: `P aligned Q`, its axes along `Q`'s, a level or a wall moved over;
+// `P leans(by: 4.5deg) Q`, that turned about its own `u`, right handed, a raked window; and `P
+// faces(turn: 30deg, lean: 4.5deg) Q`, turned about `Q`'s `v` first, its `u` square to that, and
+// leaned about its own `u` after — a wall at any heading.  `leans` is `faces` with no turn, and
+// `aligned` either with nothing.
+P aligned Q := {
+  P.u parallel(sense: same) Q.u
+  P.v parallel(sense: same) Q.v
+}
+P leans(by) Q := {
+  P.u parallel(sense: same) Q.u
+  P.v perpendicular P.u
+  Q.v angle(by, about: Q.u) P.v
+}
+P faces(turn, lean) Q := {
+  P.u perpendicular Q.v
+  Q.u angle(turn, about: Q.v) P.u
+  P.v perpendicular P.u
+  Q.v angle(lean, about: P.u) P.v
+}
+
 // A part seated (#595): an instance drawn about its own origin, placed by a mate on its frame
 // said once — its origin on `p`, its z running along `up` and its x turned `turn` from `east`
 // about `up`, right handed: `gear seats(turn: 15deg, up: std.z, east: std.x) hub`.  The mate of

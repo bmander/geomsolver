@@ -108,8 +108,9 @@ pub enum Code {
     E111,
     /// a mirrored instance the reflection cannot be made of (#578): one that is not closed — an
     /// entity it is given would, reflected, no longer touch the body — one in a `ring` or in
-    /// another mirrored body, or a body declaring a plane, an axis, a frame or a motion, whose
-    /// numbers are the world's and whose image is no linear function of them
+    /// another mirrored body, or a body declaring a frame or a motion, or in a frame of its own a
+    /// plane or an axis, whose numbers are the world's and whose image is no linear function of
+    /// them; or a named thing mirrored (`a mirrored(front)`) that has no image by name
     E112,
     /// an expression that would not compute — the last number stands
     W110,

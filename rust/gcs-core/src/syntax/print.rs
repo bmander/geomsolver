@@ -500,6 +500,12 @@ fn write_decl(out: &mut String, d: &Decl) {
     // a reading at an instant is its source and the instant, as written (#391 S2)
     if let Some(c) = &d.carried {
         write_ref(out, &c.source);
+        // a named thing's image, by the datum plane it is mirrored in ([0.238])
+        if let (super::MIRRORED, Some(OpArg::Ent(plane))) = (c.word.text.as_str(), c.args.first()) {
+            out.push_str(&format!(" mirrored({})", super::ref_text(plane)));
+            write_class(out, d);
+            return;
+        }
         out.push_str(&match frame_drawn_in(&c.args) {
             // and one drawn in a jointed frame, at the frame's value (#391 S3)
             Some(f) => format!(" at {}", super::ref_text(f)),

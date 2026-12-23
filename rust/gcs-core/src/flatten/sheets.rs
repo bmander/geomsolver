@@ -40,6 +40,41 @@ pub(super) struct Sheet {
     pub(super) prefix: String,
 }
 
+impl Sheet {
+    /// The absolute name declared.
+    fn name(&self) -> String {
+        format!("{}{}", self.prefix, self.d.name.key().text)
+    }
+}
+
+/// What is made once every curve is known: a spline set aside, and what is mirrored by name.
+enum Curves {
+    Spline(Sheet),
+    Image(super::reflected::Reflection),
+}
+
+impl Curves {
+    /// The absolute name declared.
+    fn name(&self) -> String {
+        match self {
+            Curves::Spline(s) => s.name(),
+            Curves::Image(m) => m.name(),
+        }
+    }
+
+    /// What it is made over, each with the scope it is read in.
+    fn reads(&self) -> impl Iterator<Item = (&Ref, &Scope)> {
+        let (kids, source, sc) = match self {
+            Curves::Spline(s) => (&s.d.children[0][..], None, &s.scope),
+            Curves::Image(m) => (&[][..], Some(m.source()), &m.scope),
+        };
+        kids.iter().filter_map(|k| match k {
+            Kid::Ref(r) => Some(r),
+            _ => None,
+        }).chain(source).map(move |r| (r, sc))
+    }
+}
+
 /// A reading at an instant whose source may be a sheet (`side at v`), kept until the readings
 /// are settled: its declaration, where it was met, and its reading's index.
 pub(super) struct SheetRead {
@@ -88,7 +123,7 @@ fn infix(word: &str, ops: [Ref; 2], args: Vec<OpArg>, at: Span) -> Relation {
 
 impl Walk<'_> {
     /// The absolute name `r` reads in `scope`, where it names a declaration in full.
-    fn named_in_full(&self, alias: &BTreeMap<String, String>, r: &Ref, scope: &Scope)
+    pub(super) fn named_in_full(&self, alias: &BTreeMap<String, String>, r: &Ref, scope: &Scope)
         -> Option<String> {
         let (t, rest) = self.look(alias).find(r, scope)?;
         Some(std::iter::once(t).chain(rest).collect::<Vec<_>>().join("."))
@@ -113,6 +148,10 @@ impl Walk<'_> {
         match self.named_in_full(alias, r, scope) {
             None => Item::Unknown,
             Some(abs) if self.spline_names.contains(&abs) || self.fit_named(&abs) => Item::Curve,
+            // one set aside itself, a spline over what was not named yet or an image, is told
+            // when it is made
+            Some(abs) if self.aside.sheets.iter().any(|s| s.name() == abs)
+                || self.aside.reflections.iter().any(|m| m.name() == abs) => Item::Unknown,
             Some(abs) if self.names.contains(&abs) => Item::Other,
             // a member of an instance not walked yet
             Some(_) => Item::Unknown,
@@ -159,8 +198,38 @@ impl Walk<'_> {
     /// Every spline set aside, now that its items are named: a sheet made, or the spline walked.
     pub(super) fn expand_sheets(&mut self) {
         self.aside.sheets_settling = true;
-        for s in std::mem::take(&mut self.aside.sheets) {
-            self.sheet(s);
+        let mut left: Vec<Curves> = std::mem::take(&mut self.aside.sheets).into_iter()
+            .map(Curves::Spline)
+            .chain(std::mem::take(&mut self.aside.reflections).into_iter().map(Curves::Image))
+            .collect();
+        while !left.is_empty() {
+            let alias = self.alias_table();
+            // a spline over a block's copies reads them one by one ([0.238])
+            for c in &mut left {
+                let Curves::Spline(s) = c else { continue };
+                let kids = &mut s.d.children[0];
+                *kids = std::mem::take(kids).into_iter().flat_map(|k| match &k {
+                    Kid::Ref(r) => match self.copies_of(&alias, r, &s.scope) {
+                        Some(copies) => copies.into_iter().map(Kid::Ref).collect(),
+                        None => vec![k],
+                    },
+                    _ => vec![k],
+                }).collect();
+            }
+            // one over curves set aside with it waits for those, whichever is written first; a
+            // round in which all wait is one of curves over themselves, each refused as made
+            let waiting: BTreeSet<String> = left.iter().map(Curves::name).collect();
+            let waits = |c: &Curves| c.reads().any(|(r, sc)|
+                self.named_in_full(&alias, r, sc).is_some_and(|n| waiting.contains(&n)));
+            let (later, now): (Vec<Curves>, Vec<Curves>) = left.into_iter().partition(waits);
+            let (later, now) = if now.is_empty() { (now, later) } else { (later, now) };
+            left = later;
+            for c in now {
+                match c {
+                    Curves::Spline(s) => self.sheet(s),
+                    Curves::Image(m) => self.reflect(m),
+                }
+            }
         }
         self.aside.sheets_settling = false;
     }

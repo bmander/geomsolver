@@ -236,14 +236,35 @@ outermost mirrored instance a solid is under, else the innermost closed one).  *
 what a reflection cannot be made of: a mirrored call that is not closed (`bind_closed`: at the
 first argument that is no number, an entity it would no longer touch reflected, else at the
 trailer), one in a `ring` or in another mirrored body (`walk_instance`), and a body declaring a
-plane, an axis, a frame, a curve or a motion, or drawing a point where its image is no linear
-function of its numbers (`mirrors::images`).  Every document that does not say `mirrored`
-elaborates to the same solve.  `tests/mirrored.rs` is the gate
+frame, a curve or a motion, or drawing a point where its image is no linear function of its numbers
+(`mirrors::images`).  **What a body declares in space** ([0.238]) is reflected where the instance
+stands in the world (`Bound::frame` none; `mirrors::World`): a plane and an axis at rest as their
+origins and directions with one number of each negated (`model::turns::reflected_plane`,
+`reflected_axis`), a curve traced over points in space as the curve over their images; in a frame of
+its own, whose numbers they are not, a plane or an axis is refused.  **What it made is stamped
+before a body's faces are read** (`bound::stamp`, in `solids_and_surfaces` and again last in
+`finish`), and a memo of a solid reading a mirrored operand says so (`reads_from`): a round's
+reading of the body and the body itself take the same image.  Every document that does not say
+`mirrored` elaborates to the same solve.  `tests/mirrored.rs` is the gate
 (`an_images_planar_entities_hold_its_preimages_numbers`, `a_relation_outside_reads_the_image`,
 `a_mirrored_instance_placed_by_mates_is_held_wholly`, `what_a_reflection_cannot_be_made_of_is_refused`,
 `a_document_that_says_mirrored_prints_it_back`,
 `a_mirrored_bodys_dimension_is_laid_out_in_its_images_view`,
-`a_body_of_nothing_but_calls_is_mirrored_wholly`).
+`a_body_of_nothing_but_calls_is_mirrored_wholly`,
+`a_mirrored_component_may_declare_a_plane_of_its_own`,
+`a_round_meets_a_mirrored_solid_where_its_image_is`).
+
+**A named thing mirrored** ([0.238]): `b := a mirrored(front)`, a point, a line, a spline or a sheet
+(`Decl::carried` with the word `syntax::MIRRORED`), is set aside as the walk meets it and written
+out once every name is known (`flatten::reflected`): the declaration of its kind over its points'
+images, a sheet's over its rails' points', each image a point of the document given its
+representative's numbers by `program::mirrors::reflected` (`Mirror::beside`: what it is the image of
+is drawn too), so it adds no unknown and no row.  A point's image is made once, and a point a `fix`
+holds at nothing across the mirror is its own.  E112 for any other kind, in a plane's block, and in
+a body whose datums are not the world's.  Gates: `mirrored::a_point_and_a_line_are_mirrored_by_name`,
+`mirrored::an_image_takes_no_freedom_and_adds_none`,
+`mirrored::what_is_not_mirrored_by_name_is_refused`,
+`sheets_over_curves::a_mirrored_sheet_shares_the_points_held_on_the_mirror`.
 
 **`claim { … }`, a claim with witnesses of its own (§9.7, [0.151], #460):** hoisted as an `in` body
 is (`parser::statements::witnessed`), the block minting a statement id of its own; `stamp_witness`
@@ -1201,7 +1222,11 @@ before ports 0.9 s to 0.4 s.
   copies**: a face's item naming nothing as it stands, whose copies `e[0]`, `e[1]`, … exist, is
   spliced into them in order (`flatten::resolve::faces_of_copies`, before references resolve),
   and each such edge names its swept face `side[k]` (`program::solids::faces::boundary_name`
-  spells a copy's public path).  `tests/correspondence.rs` is the gate.  **A face carried
+  spells a copy's public path).  `tests/correspondence.rs` is the gate.  **So wherever a list of
+  names stands** ([0.238], `Walk::copies_of`): a spline's control points, a sheet's curves
+  (`flatten::sheets`), and past a block's instances, `spline(a.s)` for `a[0].s`, …
+  (`sheets_over_curves::a_sheet_over_a_blocks_copies_is_the_sheet_written_out`,
+  `sheets_over_curves::a_spline_over_an_instances_copies`).  **A face carried
   whole** (`sec := prof mapped(…) in n`, #357) is such a block that makes no copies
   (`Block::image`): see `solids.md`.  **A frame carried** (`n := base at τ`, #366,
   [0.138]) is a declaration of kind `Frame` the parser marks (`Decl::carried`,
@@ -1219,6 +1244,10 @@ before ports 0.9 s to 0.4 s.
   in place (`Block::items`) is worked out there.  Either is expanded where it stands, never set
   aside: copy `k` binds the item's numbers under the copy's name for it (`h`, `h.x`) as it binds
   its index, and an item with members is a group by that name (`#<id>.<k>.h`), handed on whole.
+  **A vector held by its name** ([0.238], `lists::whole_vector`): `fix(q) p`, `q` a name whose
+  members in force are `x`, `y`[, `z`] and nothing else, is `fix((q.x, q.y)) p`, and `p := fix(q)
+  point` is the declaration held (`syntax::words::prefix_word` admits `fix`).  Gate:
+  `lists::a_whole_item_is_a_place`.
   **A list written in place may name what is drawn** (#882, [0.211]): where its first item is a
   name no value in force answers to (`lists::is_value`), every item is a name
   (`lists::Items::Names`) and copy `k`'s name is an alias to item `k` read in the block's scope

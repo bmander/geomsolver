@@ -314,3 +314,27 @@ in std.top {
     near(&copies(&e, "q"), &[(2.0, 3.0), (7.0, 1.0), (4.0, 6.0)]);
     near(&copies(&e, "r"), &[(4.0, 6.0), (2.0, 3.0)]);
 }
+
+/// A list's item is a whole place ([0.238]): `fix(q) p`, two numbers in a plane and three in
+/// space, before the point it declares as after it — the item's own numbers by place.
+#[test]
+fn a_whole_item_is_a_place() {
+    let e = solved("unit mm
+use std
+in std.top {
+  repeat q in [(1mm, 2mm), (3mm, 4mm)] { a := fix(q) point }
+  b := point
+  at0 := (5mm, 6mm)
+  fix(at0) b
+}
+repeat q in [(1mm, 2mm, 3mm), (4mm, 5mm, 6mm)] { s := fix(q) point }
+");
+    near(&copies(&e, "a"), &[(1.0, 2.0), (3.0, 4.0)]);
+    assert_eq!(at(&e, "b"), (5.0, 6.0));
+    let s = |k: usize| {
+        let n = e.map.names.values().flatten()
+            .find(|n| n.starts_with('#') && n.ends_with(&format!(".{k}.s"))).unwrap();
+        e.sketch.world_point(e.map.ent_named(n).unwrap().i())
+    };
+    assert_eq!([s(0), s(1)], [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]);
+}

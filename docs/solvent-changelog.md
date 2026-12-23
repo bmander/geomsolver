@@ -4,6 +4,29 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
+out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
+lettering; 824 and 1,126 now, the same boat):
+
+- *A point is declared where it is held*: `p := fix((0mm, 0mm)) point`, `fix` standing before a
+  declaration as `radius(2mm) circle(…)` does; and `fix(q) p` holds a point at a vector by its name,
+  a list's item among them, so `repeat q in [(0mm, 0mm), (4mm, 1mm)] { p := fix(q) point }` is a row
+  of points.  Through 0.237 the first was a syntax error, and a vector was held number by number,
+  `fix((q.x, q.y)) p`.
+- *A block's copies stand wherever a list of names does*: `spline(p)` over `p[0]`, `p[1]`, …, a
+  sheet over a block's curves, and a member of a block's instances, `spline(a.s)`.  Through 0.237
+  only a face's walk took them ([0.113]).
+- *A named thing is mirrored*: `starboard := port mirrored(front)`, the image of a point, a line, a
+  spline or a sheet in one of the world's datum planes, a point held on the mirror its own image.
+  And a component mirrored where it stands in the world may declare planes, axes and splines over
+  points in space, sheets among them, reflected with it.  Through 0.237 the word followed a
+  component's call alone, and a body with a plane of its own was E112 wherever it stood.
+- *How a plane lies from another*, in `std.place`: `P aligned Q`, `P leans(by: 4.5deg) Q`, `P
+  faces(turn: 30deg, lean: 4.5deg) Q`, each placing `P`'s axes with no `hint`.
+
+And a body rounded where it meets what a mirrored instance made is rounded at the image: through
+0.237 the round, and with it the body, read that solid unmirrored.
+
 **[0.237] A sheet over two curves is ruled.** `wall := spline(top, bottom)`, two splines of one
 basis, is the ruled surface between them: its rails `wall.r0` … are lines from one curve's control
 points to the other's, and `wall at w` is the curve between at `w` — so a face family over it is a

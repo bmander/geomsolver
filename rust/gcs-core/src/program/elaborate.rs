@@ -640,6 +640,7 @@ fn holds(
     deferred: &[Deferred],
     crossed: &BTreeMap<String, Vec<f64>>,
 ) -> BTreeSet<u32> {
+    super::mirrors::drawn_as(&mut cx.sk, &cx.res, &flat.expansion.reflected);
     entities::places(&mut cx.sk, deferred, &mut cx.diags);
     // a point a bound carried across in a pass before stands where it was carried, whatever its
     // own seed says — before anything is placed through it or seeded from it (§9.6, `elaborate`)
@@ -665,6 +666,8 @@ fn holds(
     // its free axes with it
     cx.diags.extend(views::origins_on_axes(&mut cx.sk, &cx.map));
     views::stand_axes(&mut cx.sk);
+    // the images of what is mirrored by name, before a curve over them is asked where it is drawn
+    super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected, &mut cx.diags);
     entities::splines_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
     entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, &back, &mut cx.diags);
@@ -950,6 +953,9 @@ fn solids_and_surfaces(
     let Elab { doc, sk, res, map, diags, probes, .. } = cx;
     let (body, skip) = (&flat.body, &flat.skip);
     solids(doc, sk, res, map, body, skip, probes, diags);
+    // each stamped with its binding (#566) before a body's faces are read: a round meets what a
+    // mirrored instance made where its image is (#578)
+    super::bound::stamp(sk, res, &flat.expansion.instances, &flat.expansion.rings);
     super::solids::carry_legs(sk);
     // faces of two solids a `when` asked whether they meet (#961), said where the bodies are known
     super::solids::across(sk, res, &flat.expansion.across, diags);
@@ -1170,7 +1176,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
     // are then bound: one a section reads that nothing binds is said
     super::scenarios::drive(&mut cx.sk, &mut cx.map, &flat.body, &mut scenarios, &mut cx.diags);
     super::beams::sized(&cx.sk, &flat.body, &mut cx.diags);
-    // each solid a closed instance made, stamped with its binding (#566)
+    // each solid a closed instance made, stamped with its binding (#566), any made since included
     super::bound::stamp(&mut cx.sk, &cx.res, &flat.expansion.instances, &flat.expansion.rings);
     // a claim over measurements names geometry that has the measure it asks (#940)
     let claimed = super::claimed::checked(&cx.sk, &cx.map, &flat.expansion.measured_claims);
