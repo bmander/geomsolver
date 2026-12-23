@@ -20,6 +20,7 @@ mod angle_about;
 mod angle_and_arc_words;
 mod anonymous;
 mod applied;
+mod arc_from_its_end;
 mod axis;
 mod axis_sense;
 mod ball_paths;
