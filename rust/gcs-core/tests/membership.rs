@@ -65,17 +65,42 @@ fn a_line_on_a_plane_is_drawn_in_it() {
     assert!(kinds(&e).is_empty());
 }
 
-/// The first plane a statement puts a point standing in space on is the one it is drawn in;
-/// another is a row in space.  A point a declaration draws in a view is drawn in the other plane
-/// too (§6.7 [0.74], `tests/two_planes.rs`): a twin, and no row.
+/// **The order of two planes says nothing** (P2, #141): a point standing in space that two
+/// statements put on two planes is drawn in neither, each a row, and the drawing is one drawing
+/// whichever is written first.  So of a line whose end is put on another plane: the statement
+/// that cannot draw all of it draws none.  A point a declaration draws in a view is drawn in the
+/// other plane too (§6.7 [0.74], `tests/two_planes.rs`): a twin, and no row.
 #[test]
-fn the_first_plane_draws_and_another_is_a_row() {
-    let e = read(&format!("{SIDE}p := point\np coincident side\np coincident std.top\n"));
-    assert_eq!(plane_of(&e, "p"), Some(ent(&e, "side").i()));
-    assert_eq!(kinds(&e), vec![CKind::PointOnPlane]);
-    let sk = solved(&e);
-    assert!(off_side(&sk, &e, "p") < 1e-9);
-    assert!(sk.world_point(ent(&e, "p").i())[2].abs() < 1e-9);
+fn the_order_of_two_planes_says_nothing() {
+    let both = |decl: &str, a: &str, b: &str| {
+        let docs = [(a, b), (b, a)].map(|(a, b)| read(&format!("{SIDE}{decl}\n{a}\n{b}\n")));
+        // one drawing: every point in one plane or none, over the same rows
+        let drawn = docs.each_ref().map(|e| {
+            let mut rows = kinds(e);
+            rows.sort();
+            let planes: Vec<_> = (0..e.sketch.points.len()).map(|p| e.sketch.plane_of(p)).collect();
+            (rows, planes, e.sketch.params.len())
+        });
+        assert_eq!(drawn[0], drawn[1], "{a}; {b}");
+        docs
+    };
+    for e in both("p := point", "p coincident side", "p coincident std.top") {
+        assert_eq!(plane_of(&e, "p"), None);
+        assert_eq!(kinds(&e), vec![CKind::PointOnPlane; 2]);
+        let sk = solved(&e);
+        assert!(off_side(&sk, &e, "p") < 1e-9);
+        assert!(sk.world_point(ent(&e, "p").i())[2].abs() < 1e-9);
+    }
+    let line = "l := line";
+    for e in both(line, "l coincident side", "l.p1 coincident std.top") {
+        assert_eq!((plane_of(&e, "l.p1"), plane_of(&e, "l.p2")), (None, None));
+    }
+    // and one plane said twice of a point, of it and of its line, is said once
+    let line = "l := line(hint((0, 0)), hint((20, 10)))";
+    for e in both(line, "l coincident side", "l.p1 coincident side") {
+        assert_eq!(plane_of(&e, "l.p1"), Some(ent(&e, "side").i()));
+        assert!(kinds(&e).is_empty());
+    }
     let e = read(&format!("{SIDE}b := point hint((5, 5)) in std.front\nb coincident side\n"));
     assert!(kinds(&e).is_empty());
     assert_eq!(e.sketch.twins.get(&ent(&e, "b").i()).map(Vec::len), Some(1));

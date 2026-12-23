@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.252] Two planes, in either order.** A point standing in space that statements put on two
+planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
+relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane
+and the other was a row, so swapping two lines changed which plane `q` was drawn in, which words
+could be said of it and which callouts showed (#141).  A document that read `q` in a view declares
+it there, `q := point in P`, or in both, `in P, G`.  And a point on a curve drawn in a plane is
+drawn there however its statements are ordered; one also put on another plane, that plane's
+statement first, was refused.
+
 **[0.251] A chain enters an arc at its end like any other** (#528). Where a chain comes in by an
 arc's written end, `(l1 := line(a, b)) -> tangent (k := arc(center: c, start: d, end: b)) ->`, each
 word of its joints holds at the end the chain meets there, a line beside it that names no point is
