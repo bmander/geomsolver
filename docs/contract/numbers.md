@@ -158,7 +158,10 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   third of its length in edits (`nearest`).  A definition that did not work out is said once,
   where it is defined: its frame of `Vals` records it (`Table::failed`), and a text reading it —
   a dimension, a claim, a `when`, a call's argument, a seed, a parameter's interval, another
-  value — is refused in words marked `values::UNWORKED`, which `Walk::diagnostic` does not say.  A
+  value — is refused in words marked `values::UNWORKED`, which `Walk::diagnostic` does not say; a
+  statement naming it where an entity stands is quiet too (`Checks::unworked`, #318).  One written
+  as a name alone waits until every name is known (`names_as_values`): naming what is drawn
+  (`O := std.origin`), it says what that is, and that `:=` gives it no second name.  A
   dotted name read in a body is made absolute under `Scope::instance_prefix`.  `t == s` over an
   unknown is `Arg::Tie` seeded by the declaration (a `hint(t:)` beside it is E040 in `assemble`).
   `commit_seeds` writes each declared unknown's solved value into its `hint(…)`
