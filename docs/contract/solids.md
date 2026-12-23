@@ -848,7 +848,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   **held** (`flatten::Held`): a text affine in it carries it as any unknown's, its coefficient
   written with the dimension the two differ by (`of_vals_in`: `(-12mm * #f12.s + 24mm)`), a text
   that is not is kept and written in where it is read, as a trace keeps one; a pin `t == s` ties
-  to it, a seed reads it at the middle.  The elaborator holds each (`Sketch::hold`): a **fixed**
+  to it, a seed reads it at the middle, whether the seed names it or reads a formal kept as text
+  over it (#388, `seed_texts`; gate
+  `face_family::a_section_seeds_itself_off_a_law_of_the_running_number`).  The elaborator holds each (`Sketch::hold`): a **fixed**
   parameter, which `expr::evaluate` reads as a number (no free variable, any arithmetic), which a
   contact pinned to it owns (`Sketch::add`), and which `owned_arg`/`graft` carry by name.
   `SolidDef::Family { face, station, over }`, `over` its running number as a parameter axis
