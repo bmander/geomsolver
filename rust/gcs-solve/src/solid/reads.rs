@@ -501,6 +501,26 @@ impl MemoKey {
         MemoKey::read(reads_own(sk, si, 0.0), strata)
     }
 
+    /// **What region `si` reads to be lowered over the stratum `body`** (`Caches::lowering`), saying
+    /// nothing of where the drawing numbers it, as `boundary`: its own numbers (`reads_own`), and
+    /// its terms as they are written — the faces each names, by their paths — each entity in them
+    /// told by how many the walk met before it.  A pass of the elaboration that draws a round more
+    /// numbers every solid after it anew, and what was lowered over the same stratum before it is
+    /// what this pass would lower.
+    pub fn lowered(sk: &Sketch, si: usize, body: std::sync::Arc<super::faces::BodyFaces>) -> MemoKey {
+        let mut poses = Poses::Boundary(Default::default());
+        let mut reads = reads_from(sk, si, 0.0, &|_| true, false, &mut poses, Motion::identity());
+        if let Some(SolidDef::Region { terms, .. }) = sk.solids.get(si).map(|s| &s.def) {
+            let poses = std::cell::RefCell::new(poses);
+            let met = |e: EntRef| Some(EntRef::new(e.kind, poses.borrow_mut().id(e.kind, e.i()) as usize));
+            let said: Vec<_> = terms.iter().map(|t| (t.shape.remapped(&met), &t.name)).collect();
+            let digest = crate::archive::digest_bytes(format!("{said:?}").as_bytes());
+            // (in two halves, each a whole number an f64 holds, as a given body's)
+            reads.extend([(digest >> 32) as f64, (digest & 0xffff_ffff) as f64]);
+        }
+        MemoKey { anywhere: true, ..MemoKey::read(reads, vec![body]) }
+    }
+
     /// What solid `si` reads but the solids `skip` says and what only they reach (`reads_where`),
     /// asked of each it reaches, those taken out of every body's terms too: what a stratum reads
     /// (`faces::cached`), the drawing with them taken out (`faces::without`) — so a stratum is the
@@ -515,6 +535,11 @@ impl MemoKey {
     fn of_solid(&self) -> Vec<u64> {
         let long = self.reads.get(2).map_or(0, |n| *n as usize);
         self.reads.iter().skip(3).take(long).map(|b| b.to_bits()).collect()
+    }
+
+    /// Whether it is of the solid called `name`.
+    fn is_of(&self, name: &str) -> bool {
+        self.of_solid().iter().copied().eq(name.bytes().map(|b| f64::from(b).to_bits()))
     }
 
     /// This key and `more`'s as one: what a construction made of several solids reads.
@@ -667,12 +692,17 @@ impl<V: Clone> Memo<V> {
     }
 
     /// What is left once an elaboration ends: of what its passes before the last remembered, the
-    /// latest of each solid the last did not ask for, by its name — a body only an earlier pass
-    /// read the faces of is one an export builds on.
-    pub(crate) fn settled(self) -> Memo<V> {
+    /// latest of each solid that does not stand under its own index in the drawing it ended with,
+    /// by its name — a body only an earlier pass read the faces of is one an export builds on, and
+    /// one still under the index it had there is lost to the solid that has it now, once that is
+    /// built.
+    pub(crate) fn settled(self, solids: &[crate::model::SolidE]) -> Memo<V> {
         let held = self.0.borrow();
-        let mut named: std::collections::BTreeSet<Vec<u64>> = held.values().map(|(k, _)| k.of_solid()).collect();
-        let before = self.1.iter().filter(|(k, _)| named.insert(k.of_solid())).cloned().collect();
+        let (own, moved): (Vec<_>, Vec<_>) = held.iter()
+            .partition(|(&i, (k, _))| solids.get(i).is_some_and(|s| k.is_of(&s.name)));
+        let mut named: std::collections::BTreeSet<Vec<u64>> = own.iter().map(|(_, (k, _))| k.of_solid()).collect();
+        let before = moved.into_iter().map(|(_, e)| e).filter(|(k, _)| k.anywhere).chain(self.1.iter())
+            .filter(|(k, _)| named.insert(k.of_solid())).cloned().collect();
         drop(held);
         Memo(self.0, std::rc::Rc::new(before))
     }

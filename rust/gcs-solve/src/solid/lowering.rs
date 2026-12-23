@@ -537,7 +537,7 @@ impl Section {
 
 /// Region solid `solid`'s lowering, its pieces (none where it holds nowhere): `None` where no
 /// entry recognises it (it stays the field's), else what it is built as or why the entry that
-/// recognised it refuses it. Remembered against its own terms (`reads::reads_own`) and the
+/// recognised it refuses it. Remembered against its own terms (`MemoKey::lowered`) and the
 /// stratum it reads, `faces::cached`'s (`Caches::lowering`): a body rounded all over has
 /// hundreds of regions, each reading one body, and a key over the body's every term would walk
 /// them all for each.
@@ -546,7 +546,7 @@ pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, Strin
         Ok(on) => on,
         Err(e) => return Some(Err(e)),
     };
-    let key = super::MemoKey::own(sk, solid, vec![body.clone()]);
+    let key = super::MemoKey::lowered(sk, solid, body.clone());
     // its own pieces, and where those are refused, its runs along a whole smooth crease each its
     // stretch of the crease's one piece (#1154 item 2) — that refused too, the own refusal said
     let build = || {
@@ -1113,7 +1113,7 @@ pub(crate) fn ahead(sk: &Sketch, of: &[u32]) {
             continue;
         }
         let Some(Ok((faces, section, body))) = on_body(sk, o) else { continue };
-        let key = super::MemoKey::own(sk, o, vec![body.clone()]);
+        let key = super::MemoKey::lowered(sk, o, body.clone());
         if sk.caches.lowering.get(o, &key).is_some() {
             continue;
         }

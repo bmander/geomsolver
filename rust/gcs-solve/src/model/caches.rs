@@ -347,15 +347,17 @@ impl Caches {
             exact: self.exact.carried(),
             faces: self.faces.carried(),
             stepping: self.stepping.carried(),
+            lowering: self.lowering.carried(),
             ..self
         }
     }
 
     /// These, once an elaboration ends: of what only its passes before the last remembered, the
-    /// latest of each solid (`Memo::settled`).
-    pub fn settled(self) -> Caches {
+    /// latest of each of the `solids` it ended with (`Memo::settled`).
+    pub fn settled(self, solids: &[super::SolidE]) -> Caches {
         Caches {
-            exact: self.exact.settled(), faces: self.faces.settled(), stepping: self.stepping.settled(),
+            exact: self.exact.settled(solids), faces: self.faces.settled(solids),
+            stepping: self.stepping.settled(), lowering: self.lowering.settled(solids),
             ..self
         }
     }

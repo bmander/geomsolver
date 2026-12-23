@@ -269,7 +269,7 @@ fn a_body_an_earlier_pass_built_is_found_after_another_takes_its_index() {
         after.exact_solid(at(&after, "other")).unwrap();
         assert!(Rc::ptr_eq(&built, &after.exact_solid(at(&after, "first")).unwrap()));
         // and once the elaboration ends, for whoever builds on it
-        after.caches = std::mem::take(&mut after.caches).settled();
+        after.caches = std::mem::take(&mut after.caches).settled(&after.solids);
         assert!(Rc::ptr_eq(&built, &after.exact_solid(at(&after, "first")).unwrap()));
     });
     let built = tally.of(Made::Built, |_| true);
@@ -317,6 +317,27 @@ fn a_body_is_built_sharp_and_round_once_each_whatever_it_stands_on() {
     let built = tally.of(Made::Built, |s| ["whole", "low", "mid", "top"].contains(&s));
     let want = [("whole", 2), ("low", 2), ("mid", 2), ("top", 1)].map(|(s, n)| (s.to_string(), n));
     assert_eq!(built, BTreeMap::from(want));
+}
+
+/// **A round is lowered once though a later pass draws others before it** (`MemoKey::lowered`): the
+/// pass that names the faces of `low`, which stands on `whole`'s rounds, draws `rl`'s regions before
+/// `p`'s, written after it, and every region of `p` takes another index; what was lowered over the
+/// same stratum under the old one is found.
+#[test]
+fn a_round_is_lowered_once_though_a_later_pass_draws_others_before_it() {
+    let text = rounds::pocketed(1, "low := solid(whole)\nrl := round(r: 0.5mm) low\n\
+        p := round(r: 0.5mm) whole.pk0\n");
+    let tally = Rc::new(Tally::default());
+    progress::listen(tally.clone(), || {
+        let (e, d) = read(&text);
+        assert!(e.ok(), "{d:?}");
+        let of = |s: &str| e.sketch.solids.iter().position(|b| b.name.starts_with(s)).unwrap();
+        assert!(of("rl") < of("p#"), "`rl`'s regions are drawn before `p`'s");
+        volume(&e.sketch, "low");
+    });
+    let lowered = tally.of(Made::Lowered, |_| true);
+    assert!(["p#", "rl"].iter().all(|r| lowered.keys().any(|s| s.starts_with(r))), "{lowered:?}");
+    assert!(lowered.values().all(|&n| n == 1), "{lowered:?}");
 }
 
 /// **An export reads the body the drawing has built** (`brep::export`): given another in its place,

@@ -211,6 +211,22 @@ fn an_end_held_by_a_coordinate() {
     assert!(near(at(&el, &sk, "e"), (10.0, 0.0), 1e-9), "the other root\n{src}");
 }
 
+/// **A motion is settled on what it can reach, and what it cannot is left as it was** (`witness`'s
+/// `blocked_at_second_order`): the double root beside parts it shares no statement with — a point
+/// free to go anywhere, a bar free to turn about a pin — is found blocked, their three motions are
+/// not, and nothing held while they were tried stays held.
+#[test]
+fn a_double_root_beside_parts_it_does_not_reach() {
+    let src = "use std\nin std.front {\n  c := point\n  s := point\n  e := point hint((-10, 0))\n  \
+               fix((0, 0)) c\n  fix((10, 0)) s\n  fix(x == -10mm) e\n  \
+               k := arc(center: c, start: s, end: e)\n  q := point hint((40, 7))\n  \
+               o := point\n  fix((60, 0)) o\n  t := point hint((60, 5))\n  t distance(5mm) o\n}\n";
+    let (el, sk, d) = read_diagnosed(src);
+    assert_eq!((d.dof, d.shaky), (3, 1), "{}", gcs_core::diagnose::summary(&d));
+    let held = |sk: &gcs_core::model::Sketch| sk.params.iter().map(|p| p.fixed).collect::<Vec<_>>();
+    assert_eq!(held(&sk), held(&el.sketch));
+}
+
 /// The screen asks for no tangency, and still eats no real freedom: a rectangle's fourth
 /// right angle is a theorem, and its four genuine motions — two of place, width and height —
 /// all settle where they step.

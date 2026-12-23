@@ -137,6 +137,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   a round's meeting on a large body boxed every face to read two.
 - `recipe::creases_rolled` rolls the whole creases several lowered regions
   are stretches of, each once, before they are built together.
+- A Boolean proves its pairs of nets apart, and reads the crossings of an
+  edge lying along a face, on every core; a net's point alone is read
+  with no rates (`Net::point`), to the same bits.
 
 ## [0.42.1] - 2026-12-19
 

@@ -389,7 +389,13 @@ fn numeric_by_parts(
     }
     let relation = |r: &usize| sk.constraint(of_row[*r]).is_some_and(states_no_number);
     let numbered: Vec<usize> = hard.iter().copied().filter(|r| !relation(r)).collect();
-    let null = parts::right_null(&j, &all);
+    // (more rows than columns have a dependency whatever the rank: the two null spaces, each a
+    // reading of the Jacobian alone, are read side by side)
+    let both = dependencies && hard.len() > sys.n_free;
+    let mut spaces = crate::par::map(if both { &[false, true][..] } else { &[false][..] },
+        |&left| if left { parts::left_null(&j, &all) } else { parts::right_null(&j, &all) });
+    let left = if both { spaces.pop() } else { None };
+    let null = spaces.pop().unwrap_or_default();
     // vectors as the columns of a matrix
     let as_cols = |vs: &[Vec<f64>], n: usize| Mat::from_vec(vs.len(), n, vs.concat()).transpose();
     // the rows a left null space reaches, and the constraints it may name
@@ -411,7 +417,11 @@ fn numeric_by_parts(
         return ByParts { rank, null: null_cols, dependent: None };
     }
     let rows = hard.len();
-    let all_rows = if rank < rows { parts::left_null(&j, &all) } else { Vec::new() };
+    let all_rows = match left {
+        Some(left) => left,
+        None if rank < rows => parts::left_null(&j, &all),
+        None => Vec::new(),
+    };
     let (m, ids) = reached(&all_rows);
     let removable_all = removable_constraints(sk, &m, &ids, RTOL);
     // the parts' reading is a basis and not an orthonormal one, which `said_twice` reads

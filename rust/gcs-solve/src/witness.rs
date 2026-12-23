@@ -218,17 +218,35 @@ pub fn shaky_warning(n: usize) -> String {
 ///
 /// `rehome` is off: a re-homing solve rebuilds `sys` from the *stepped* pose, and the caller is
 /// holding a null space whose rows are this system's columns.
+///
+/// **Only what the motion can reach is solved**: `piece` numbers each free column by the connected
+/// piece of the statements it is in, and the pieces `v` moves nothing of stand at their solution
+/// with no row shared with those it does — held where they are, the settle of the rest is the
+/// whole's.  A drawing of thousands of unknowns with a handful of views left turning asks one
+/// solve a view, each of that view alone.
 fn blocked_at_second_order(
     sk: &mut Sketch,
     sys: &mut System,
     x0: &[f64],
     z0: &[f64],
     v: &[f64],
+    piece: &[usize],
 ) -> bool {
     let h = SCREEN_STEP * sys.extent.max(1.0);
     let z: Vec<f64> = z0.iter().zip(v).map(|(a, b)| a + h * b).collect();
     sk.set_x(&sys.full_x(&z));
-    let res = sys.solve(sk, SolveOpts { max_iter: 40, rehome: false, ..SolveOpts::default() });
+    let opts = SolveOpts { max_iter: 40, rehome: false, ..SolveOpts::default() };
+    let moved: BTreeSet<usize> = piece.iter().zip(v).filter(|(_, x)| **x != 0.0).map(|(&k, _)| k).collect();
+    let still: Vec<usize> = (0..piece.len()).filter(|&c| !moved.contains(&piece[c]))
+        .map(|c| sys.free[c] as usize).collect();
+    let res = if still.is_empty() {
+        sys.solve(sk, opts)
+    } else {
+        for &p in &still { sk.params[p].fixed = true; }
+        let res = System::new(sk).solve(sk, opts);
+        for &p in &still { sk.params[p].fixed = false; }
+        res
+    };
     let zs = sys.z0(sk);
     let moved = zs.iter().zip(z0).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt();
     sk.set_x(x0);
@@ -266,11 +284,13 @@ pub fn screen(
     }
     let x0 = sk.get_x();
     let mut blocked: Vec<usize> = Vec::new();
+    let (adj, _) = sys.structure();
+    let piece = crate::graph::bipartite_components(&adj, sys.n_free).comp_col;
     for j in 0..null.cols.min(SCREEN_MAX) {
         if blocked.len() == cap {
             break;
         }
-        if blocked_at_second_order(sk, sys, &x0, z0, &null.col(j)) {
+        if blocked_at_second_order(sk, sys, &x0, z0, &null.col(j), &piece) {
             blocked.push(j);
         }
     }

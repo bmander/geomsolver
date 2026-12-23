@@ -511,7 +511,10 @@ arrangement is the same however they were shared out. Under a meter they are rea
 the meter stops them is it put back where it stood (`Meter::mark`, `restore`) and the pairs traced as
 they are laid, one after another — `util::par::map_in_order`'s rule — so a build its budget refuses
 stops where it always does. Read in order under every meter, the spiroid's plug, built through
-`sweeps::cut_from`, traced on one core: 33 s of its trim's Boolean, 9 on four.
+`sweeps::cut_from`, traced on one core: 33 s of its trim's Boolean, 9 on four. So are the proofs
+that two nets lie apart (`separated_nets`), one for every two nets, and the crossings of an edge
+lying along a face with the face's own edges (`crossings_within`, `query::enclosed_within`): each
+reads its two alone, and they are laid in the order they were.
 
 ## An edge is read against a known meeting by one rule
 

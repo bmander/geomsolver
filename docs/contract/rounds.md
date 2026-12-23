@@ -672,9 +672,12 @@ as a construction is (`Gated::made`).  Their pieces are read off the body so too
 region's own lowering to find (`Caches::pieces`), and the whole creases their runs are stretches of
 are rolled first, each once (`recipe::creases_rolled`: built at once, runs of one would each roll it).
 **It is built to the floor the body is** (`exact::floor`, the rounding of coordinates where the body
-stands), so the piece a region is held to is the piece its body takes, found and not rolled again.  Memoised against the region's own terms (`solid::reads::reads_own`)
-and the stratum's `Arc` (`Caches::lowering`; a key over `solid::reads` walks every round of
-the body), asked once a recipe. The gate's construction — the pieces' B-rep and its mesh — is
+stands), so the piece a region is held to is the piece its body takes, found and not rolled again.  Memoised against the region's own terms and the stratum's `Arc`
+(`Caches::lowering`; a key over `solid::reads` walks every round of the body), asked once a
+recipe: by what the terms say and the numbers they read, each entity told by how many were met
+before it and not by its index (`MemoKey::lowered`), so a pass of the elaboration that draws
+another round's regions before these lowers none of them again
+(`held_still::a_round_is_lowered_once_though_a_later_pass_draws_others_before_it`). The gate's construction — the pieces' B-rep and its mesh — is
 remembered against the recipe node up to the order it lists things in (`lowering::gated`,
 `canonical`; a rolled one's stratum by identity; `Caches::gated`, the latest few): `std.rounds`' words
 state each edge and corner once (#415), but a word that does not — a document's own written

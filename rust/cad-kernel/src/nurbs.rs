@@ -1226,17 +1226,42 @@ impl Net {
                 std::array::from_fn(|c| (a[2][c]-ws[2]*s[c])/ws[0]))
         }
         let mut out = [[0.;3];3];
+        let bv = bv.map(|b| &b[..=self.dv]);
         for i in 0..=self.du {
-            let row = &self.poles[su-self.du+i];
-            for j in 0..=self.dv {
-                let q = row[sv-self.dv+j];
-                let (n,nu_,nv_) = (bu[0][i]*bv[0][j],bu[1][i]*bv[0][j],bu[0][i]*bv[1][j]);
+            let row = &self.poles[su-self.du+i][sv-self.dv..=sv];
+            let [a0,a1] = [bu[0][i],bu[1][i]];
+            for ((q,&b0),&b1) in row.iter().zip(bv[0]).zip(bv[1]) {
+                let (n,nu_,nv_) = (a0*b0,a1*b0,a0*b1);
                 for c in 0..3 { out[0][c] += n*q[c]; out[1][c] += nu_*q[c]; out[2][c] += nv_*q[c]; }
             }
         }
         (out[0],out[1],out[2])
     }
-    pub fn point(&self,u: f64,v: f64) -> V { self.d1(u,v).0 }
+    /// `d1`'s point, to the bit, the rates unread: its sums in `d1_of`'s order.
+    pub fn point(&self,u: f64,v: f64) -> V {
+        let [[u0,u1],[v0,v1]] = self.domain();
+        let (nu,nv) = (self.poles.len(),self.poles[0].len());
+        with_basis(self.du,&self.uknots,nu,u.clamp(u0,u1),0,|su,bu|
+        with_basis(self.dv,&self.vknots,nv,v.clamp(v0,v1),0,|sv,bv| {
+            let (bu,bv) = (&bu[0][..=self.du],&bv[0][..=self.dv]);
+            let (mut a,mut ws) = ([0.;3],0.);
+            for (i,&nu_) in bu.iter().enumerate() {
+                let row = &self.poles[su-self.du+i][sv-self.dv..=sv];
+                match &self.weights {
+                    Some(w) => for ((q,&wq),&nv_) in row.iter().zip(&w[su-self.du+i][sv-self.dv..=sv]).zip(bv) {
+                        let n = nu_*nv_*wq;
+                        for c in 0..3 { a[c] += n*q[c]; }
+                        ws += n;
+                    },
+                    None => for (q,&nv_) in row.iter().zip(bv) {
+                        let n = nu_*nv_;
+                        for c in 0..3 { a[c] += n*q[c]; }
+                    },
+                }
+            }
+            if self.weights.is_some() { a.map(|x| x/ws) } else { a }
+        }))
+    }
     /// The curve along `u` through the `j`th column of poles: the iso line at the `v` that column
     /// stands for where it is an end of a clamped net.
     pub fn column(&self,j: usize) -> BSpline {
@@ -1295,15 +1320,16 @@ impl Net {
                 let svv = at(&|c| (a[5][c]-2.*ws[2]*sv_[c]-ws[5]*s[c])/ws[0]);
                 return [s,su_,sv_,suu,suv,svv]
             }
+            // (each way's three orders at a pole read once, the bounds checked by the row)
             let mut out = [[0.;3];6];
+            let bv = bv.map(|b| &b[..=self.dv]);
             for i in 0..=self.du {
-                let row = &self.poles[su-self.du+i];
-                for j in 0..=self.dv {
-                    let q = rel(row[sv-self.dv+j]);
-                    for (k,&(a,b)) in ORDERS.iter().enumerate() {
-                        let n = bu[a][i]*bv[b][j];
-                        for c in 0..3 { out[k][c] += n*q[c]; }
-                    }
+                let row = &self.poles[su-self.du+i][sv-self.dv..=sv];
+                let [a0,a1,a2] = [bu[0][i],bu[1][i],bu[2][i]];
+                for (((q,&b0),&b1),&b2) in row.iter().zip(bv[0]).zip(bv[1]).zip(bv[2]) {
+                    let q = rel(*q);
+                    let n = [a0*b0,a1*b0,a0*b1,a2*b0,a1*b1,a0*b2];
+                    for (o,n) in out.iter_mut().zip(n) { for c in 0..3 { o[c] += n*q[c]; } }
                 }
             }
             out
