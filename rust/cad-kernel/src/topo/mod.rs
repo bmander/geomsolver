@@ -94,6 +94,15 @@ pub enum Pcurve {
 }
 
 impl Pcurve {
+    /// The same reading with its edge's ends taken the other way round; none for a curve of its own,
+    /// read at the edge's parameter itself.
+    pub(crate) fn turned(&self) -> Option<Pcurve> {
+        match *self {
+            Pcurve::Line {a,b} => Some(Pcurve::Line {a:b,b:a}),
+            Pcurve::Inverse {a,b} => Some(Pcurve::Inverse {a:b,b:a}),
+            Pcurve::Curve(_) => None,
+        }
+    }
     /// Whether the edge's image in the face's parameters is a straight segment, each point of it
     /// an affine function of the edge's parameter: a line given so, or a line in space inverted
     /// onto a plane. A loop of such is the polygon of its corners (#589).

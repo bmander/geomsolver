@@ -7,7 +7,7 @@
 use crate::brep::{block,poly,simpson,total_area};
 use crate::common::rounds::{composite,gauss_legendre,kinds,mitred,root_ring,square_run};
 use cad_kernel::boolean::{combined,Op};
-use cad_kernel::build::{drafted,prism,Profile};
+use cad_kernel::build::{drafted,hull,prism,Profile};
 use cad_kernel::geom::{tolerance,Rigid,V};
 use cad_kernel::util::space::{add,dot,scale,sub};
 use cad_kernel::props::volume;
@@ -28,7 +28,7 @@ fn close(what: &str,got: f64,want: f64) {
 }
 
 /// A box `a × b × c` with every edge rounded to `r`: its volume and area by Steiner's formula.
-fn rounded_box(a: f64,b: f64,c: f64,r: f64) -> (f64,f64) {
+pub(crate) fn rounded_box(a: f64,b: f64,c: f64,r: f64) -> (f64,f64) {
     let [x,y,z] = [a-2.*r,b-2.*r,c-2.*r];
     let s = 2.*(x*y+y*z+z*x);
     let m = PI*(x+y+z);
@@ -551,6 +551,71 @@ fn a_flat_thinner_than_the_ball_is_swallowed_by_its_round() {
     let kept = broken(3.);
     assert!(kept.faces().iter().any(|f| f.name == "flat"));
     assert_eq!(kinds(&kept).get("cylinder"),Some(&2));
+}
+
+/// The box from the origin to (20, 14, 10), its corner at the origin cut off by the plane
+/// `x/6 + y/4 + z/2 = 1`: its corners, the cut's three first.
+pub(crate) const CUT: [V;10] = [[6.,0.,0.],[0.,4.,0.],[0.,0.,2.],[20.,0.,0.],[0.,14.,0.],[0.,0.,10.],[20.,14.,0.],[20.,0.,10.],[0.,14.,10.],
+    [20.,14.,10.]];
+
+/// **A corner's cut the ball does not reach is swallowed** (brep-bench's
+/// fillet/corner-cut-block-every-edge-rounded-past-its-cut and -to-its-cut): a box's corner cut off
+/// aslant, all fifteen edges rounded to `r`. Shrunk by `r` the cut's triangle is `1 − r/3` of its
+/// size: at 2 it is there still, a plane among seven; at 3 a point, the corner's ball touching the
+/// cut there; past 3 nowhere. From 3 on the solid is the box rounded all over, each edge the cut
+/// had shortened whole again.
+#[test]
+fn a_corners_cut_the_ball_does_not_reach_is_swallowed() {
+    let b = hull(&CUT).unwrap();
+    let kept = rounded(&b,&all(&b),2.,tolerance(b.size())).unwrap();
+    assert_eq!(kinds(&kept).get("plane"),Some(&7));
+    for r in [3.,3.5,4.,4.9] {
+        let out = rounded(&b,&all(&b),r,tolerance(b.size())).unwrap_or_else(|e| panic!("{r}: {e}"));
+        out.check(1e-9).unwrap();
+        assert_eq!(kinds(&out),BTreeMap::from([("cylinder",12),("plane",6),("sphere",8)]),"{r}");
+        let (v,a) = rounded_box(20.,14.,10.,r);
+        close("the block's volume",volume(&out),v);
+        close("the block's area",total_area(&out),a);
+    }
+}
+
+/// **An edge left sharp stays sharp where a face beside it is swallowed**: of the same block only
+/// the cut's three edges are rounded, past what the cut holds. With the cut gone nothing is left to
+/// round but the box's own edges, run on to their corner, which were not asked for: refused.
+#[test]
+fn an_edge_left_sharp_is_not_rounded_where_a_face_is_swallowed() {
+    let b = hull(&CUT).unwrap();
+    let cut = edges_where(&b,|p| (p[0]/6.+p[1]/4.+p[2]/2.-1.).abs() < 1e-9);
+    assert_eq!(cut.len(),3);
+    let why = rounded(&b,&cut,4.,tolerance(b.size())).unwrap_err().to_string();
+    assert!(why.contains("do not meet once it is deleted"),"{why}");
+}
+
+/// **A taper's top narrower than the ball is swallowed, its sides' rounds meeting along a ridge**
+/// (brep-bench's fillet/tapered-block-every-edge-rounded-past-its-top): the block on the rectangle
+/// 24 × 16, 20 tall, its sides leaning in 15°, all twelve edges rounded to 4. No ball of 4 inside
+/// touches the top: shrunk, the block is a hip roof with a ridge 8 long, an edge it does not have
+/// itself. By Steiner's formula over that roof.
+#[test]
+fn a_tapers_top_narrower_than_the_ball_is_swallowed() {
+    let (r,tilt) = (4f64,15f64.to_radians());
+    let k = 20.*tilt.tan();
+    let corners: Vec<V> = [(0.,12.,8.),(20.,12.-k,8.-k)].iter().flat_map(|&(z,a,b)| [[-a,-b,z],[a,-b,z],[a,b,z],[-a,b,z]]).collect();
+    let b = hull(&corners).unwrap();
+    let out = rounded(&b,&all(&b),r,tolerance(b.size())).unwrap();
+    out.check(1e-9).unwrap();
+    // the base, four sides, a base edge and a hip for each and the ridge, and six corners
+    assert_eq!(kinds(&out),BTreeMap::from([("cylinder",9),("plane",5),("sphere",6)]));
+    let t = tilt.tan();
+    let (p,q) = (12.-r/tilt.cos(),8.-r/tilt.cos());
+    let (at,top) = ([p-r*t,q-r*t],q/t);
+    let solid = |z: f64| 4.*(p*q*z-(p+q)*t*z*z/2.+t*t*z*z*z/3.);
+    let side = |z: f64| (p+q)*z-t*z*z;
+    let v = solid(top)-solid(r);
+    let s = 4.*at[0]*at[1]+4./tilt.cos()*(side(top)-side(r));
+    let m = 0.5*(7.*PI/12.*4.*(at[0]+at[1])+4.*at[1]*(2.+1./(t*t)).sqrt()*tilt.sin().powi(2).acos()+5.*PI/6.*8.);
+    close("the block's volume",volume(&out),v+s*r+m*r*r+4.*PI*r*r*r/3.);
+    close("the block's area",total_area(&out),s+2.*m*r+4.*PI*r*r);
 }
 
 /// A half cylinder of radius `big` about x, `length` long, lying on its flat (`z = 0`): its two
