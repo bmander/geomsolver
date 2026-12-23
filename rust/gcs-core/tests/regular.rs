@@ -186,8 +186,7 @@ fn regular_prints_back_and_refuses_what_it_cannot_read() {
     assert!(e.ok(), "{:?}", e.errors().map(|d| &d.message).collect::<Vec<_>>());
     let c = e.sketch.constraints.iter().find(|c| c.kind == CKind::RegularWithin).unwrap();
     let described = gcs_core::io::describe(c);
-    let said_so = described.contains("regular(>= 0.25, by: ") && described.contains(") pinion_blank");
-    assert!(said_so, "{described}");
+    assert_eq!(described, "E0 regular(>= 0.25, by: B2) B1");
 
     let refused = |stmt: &str, want: &str| {
         let e = elaborated(&pair(12.5, stmt, false));
