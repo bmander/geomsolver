@@ -144,6 +144,8 @@ macro_rules! undrawn {
             | CKind::PlaneTangentRound
             | CKind::PlaneSupportsCorner
             | CKind::LineFraction
+            | CKind::PointOnTurnedLine
+            | CKind::PointOnTurnedRound
             | CKind::DevelopedLength
             // a contact with an envelope in space states no number (#283)
             | CKind::PointOnEnvelope

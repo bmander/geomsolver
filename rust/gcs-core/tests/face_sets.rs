@@ -118,7 +118,11 @@ fn a_face_with_no_carrier_is_refused_where_it_is_named() {
     refused(&src("t := solid(std.solids.Through(f0))\nm in boundary(t.near.side)"), "E040",
             "known only once", "boundary(t.near.side)");
     refused(&src("r0 := solid(std.solids.Revolution(f0, about: da))\nm in boundary(r0.end.side)"), "E040",
-            "only a prism's faces", "boundary(r0.end.side)");
+            "an end of a turn", "boundary(r0.end.side)");
+    refused(&src("r0 := solid(std.solids.Revolution(f0, about: da))\nm in boundary(r0.da.side)"), "E040",
+            "sweeps nothing", "boundary(r0.da.side)");
+    refused(&src("r0 := solid(std.solids.Revolution(f0, about: da))\nm in boundary(r0.top.side)"), "E040",
+            "a side for each edge", "boundary(r0.top.side)");
     refused(&src("body := solid(b0)\nm in boundary(body.near.side)"), "E040", "is a body",
             "boundary(body.near.side)");
 }
@@ -155,4 +159,108 @@ fn a_face_written_in_place_is_a_set_too() {
     assert!(solve(&mut e.sketch, SolveOpts::default()).success);
     assert!((at(&e, "m")[1] - 20.0).abs() < 1e-9);
     assert!((at(&e, "q")[2] - 30.0).abs() < 1e-9);
+}
+
+/// How far `q` stands from the z axis, and how far up it.
+fn out_and_up(q: [f64; 3]) -> (f64, f64) {
+    (q[0].hypot(q[1]), q[2])
+}
+
+/// **A revolution's face is a set** (#373): the dimpled ring's torus, through the body the ring is
+/// a part of.  A point on it keeps two freedoms, off the front plane, and stands on it still where
+/// the ring and its tube are other sizes.
+#[test]
+fn a_point_on_a_rings_torus_follows_the_ring_and_its_tube() {
+    let ring = include_str!("../../examples/solid_dimpled_ring.sv");
+    let freedoms = |src: &str| {
+        let mut e = read(src);
+        assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+        let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+        assert!(d.implied.is_empty() && d.over.is_empty(), "{:?} {:?}", d.implied, d.over);
+        (d.dof, e)
+    };
+    let (alone, _) = freedoms(ring);
+    let put = format!("{ring}\nq := point hint((25mm, -25mm, 12mm))\n\
+                       q in boundary(part.ring.section.side)\n");
+    for (r, tube) in [(30., 10.), (42., 7.)] {
+        let src = put.replace("ring_r := 30mm", &format!("ring_r := {r}mm"))
+            .replace("tube_r := 10mm", &format!("tube_r := {tube}mm"));
+        let (dof, e) = freedoms(&src);
+        assert_eq!(dof, alone + 2, "a point on a surface has two freedoms");
+        let q = at(&e, "q");
+        let (out, up) = out_and_up(q);
+        assert!(((out - r).hypot(up) - tube).abs() < 1e-8, "{q:?} on a ring of {r} and {tube}");
+        assert!(q[1] < -1.0, "off the page: {q:?}");
+    }
+}
+
+/// What a straight edge turns into: a cylinder where it runs along the axis, a plane where it is
+/// square to it, and a cone between, its tip on the axis — each read to its closed form, each
+/// carried past the edge's ends, and the profile's own unknowns moved by the point.
+#[test]
+fn a_straight_edge_turned_is_a_cylinder_a_plane_or_a_cone() {
+    // a cup's half section: out 40 along the bottom, up 30, and back to the axis at 50
+    let cup = "unit mm\nuse std\nuse std.solids (cut)\nin std.front {\n  a := point\n  b := point hint((40, 0))\n  \
+        c := point hint((40, 30))\n  d := point hint((0, 50))\n  ab := line(a, b)\n  bc := line(b, c)\n  \
+        cd := line(c, d)\n  da := line(d, a)\n}\nfix((0, 0)) a\nfix((40, 0)) b\nfix((40, 30)) c\n\
+        fix((0, 50)) d\nr0 := solid(std.solids.Revolution(face(ab, bc, cd, da), about: da))\n";
+    let stand = |edge: &str, seed: &str| {
+        let mut e = read(&format!("{cup}q := point hint({seed})\nq in boundary(r0.{edge}.side)\n"));
+        assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+        let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+        assert_eq!((d.dof, d.over.len()), (2, 0));
+        out_and_up(at(&e, "q"))
+    };
+    assert!((stand("bc", "(20, 25, 70)").0 - 40.).abs() < 1e-9);
+    assert!(stand("ab", "(50, 25, 7)").1.abs() < 1e-9);
+    let (out, up) = stand("cd", "(10, 18, 30)");
+    assert!((up - (50. - 0.5 * out)).abs() < 1e-8, "{out} out, {up} up");
+
+    // the tip free along the axis, and a point held that the cone is to pass through
+    let free = cup.replace("fix((0, 50)) d\n", "vertical da\n");
+    let mut e = read(&format!("{free}q := point hint((12, 16, 60))\nfix((12, 16, 60)) q\n\
+                               q in boundary(r0.cd.side)\n"));
+    assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+    // out 20 at 60, out 40 at 30: the tip at 90
+    assert!((at(&e, "d")[2] - 90.).abs() < 1e-8, "{:?}", at(&e, "d"));
+}
+
+/// A half disc turned about its diameter is a ball: the arc's face is the sphere, the centre on
+/// the axis — and the axis an `axis` as well as a line, the relation written by hand.
+#[test]
+fn an_arc_turned_about_its_diameter_is_a_sphere() {
+    let ball = "unit mm\nuse std\nuse std.solids (cut)\nin std.front {\n  o := point\n  s := point hint((0, -8))\n  \
+        t := point hint((0, 8))\n  up := line(t, s)\n  rim := arc(center: o, start: s, end: t) hint(r: 8)\n}\n\
+        fix((0, 0)) o\nfix((0, -8)) s\nfix((0, 8)) t\n";
+    let on = |tail: &str| {
+        let mut e = read(&format!("{ball}q := point hint((3, 4, 5))\n{tail}\n"));
+        assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+        let q = at(&e, "q");
+        assert!((dot(q, q).sqrt() - 8.).abs() < 1e-8, "{tail}: {q:?}");
+    };
+    on("b0 := solid(std.solids.Revolution(face(rim, up), about: up))\nq in boundary(b0.rim.side)");
+    on("q coincident(about: up) rim");
+    on("q coincident(about: std.z) rim");
+}
+
+/// A plane touches a turned face as it touches a flat one (#373): its origin on the torus and its
+/// normal the torus's there — through the middle of the tube — with the four freedoms a plane on
+/// any face keeps.
+#[test]
+fn a_plane_touches_a_rings_torus() {
+    let ring = include_str!("../../examples/solid_dimpled_ring.sv");
+    let mut alone = read(ring);
+    assert!(solve(&mut alone.sketch, SolveOpts::default()).success);
+    let was = diagnose(&mut alone.sketch, DiagnoseOptions::default()).dof;
+    let mut e = read(&format!("{ring}\nv1 := plane(u: hint(dir: (1, 0.2, 0)), v: hint(dir: (0, 1, 0.3))) \
+        hint(origin: (30, 12, 7))\nv1.origin in boundary(ring.section.side)\n\
+        v1 tangent(at: v1.origin) boundary(ring.section.side)\n"));
+    assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+    assert_eq!(diagnose(&mut e.sketch, DiagnoseOptions::default()).dof, was + 4);
+    let (o, n) = (at(&e, "v1.origin"), e.sketch.basis(ent(&e, "v1").i()).normal());
+    let (out, up) = out_and_up(o);
+    assert!(((out - 30.).hypot(up) - 10.).abs() < 1e-8, "{o:?}");
+    let middle = [30. * o[0] / out, 30. * o[1] / out, 0.];
+    let arm = [0, 1, 2].map(|k| (o[k] - middle[k]) / 10.);
+    assert!((dot(arm, n).abs() - 1.).abs() < 1e-9, "{arm:?} {n:?}");
 }

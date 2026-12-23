@@ -161,9 +161,12 @@ pub enum K {
     TangentCirclesAt,
     // a line in space touching a round at no point named: in its plane, a radius from its centre
     TangentLineCircle3,
+    // a point on the surface a straight or a round edge makes turned about an axis (#373)
+    PointOnTurnedLine,
+    PointOnTurnedRound,
 }
 
-pub const N_KERNELS: usize = 108;
+pub const N_KERNELS: usize = 110;
 
 #[derive(Clone, Copy)]
 pub struct Kernel {
@@ -3452,6 +3455,43 @@ fn line_fraction_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
     [r - free_num(v[9], k)]
 }
 
+/// How far a point stands out from the axis through `a` along the unit `u`, as a vector square to
+/// it, and how far along it.
+fn about_axis<T: Num>(p: V3<T>, a: V3<T>, u: V3<T>) -> (V3<T>, T) {
+    let x = vsub(p, a);
+    let h = vdot(x, u);
+    ([0, 1, 2].map(|k| x[k] - h * u[k]), h)
+}
+
+/// Columns of `point_on_turned_line`: (P, A, D₀, D₁, Q₁, Q₂) — the point, a place on the axis and
+/// two points its direction runs between, the edge's ends (#373).  With ρ a point's distance from
+/// the axis and h how far along it, `((ρ − ρ₁)(h₂ − h₁) − (h − h₁)(ρ₂ − ρ₁)) / L`: how far the
+/// point stands off the line the edge is, read in the half plane through the axis and the point —
+/// a cone, a cylinder where the edge runs along the axis, a plane where it is square to it.  The
+/// ends' ρ is read along the direction the edge stands out in, so an end on the axis (a cone's
+/// tip) moves as any other does.  Degree 1.
+fn point_on_turned_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+    let u = vunit(vsub(vec3(v, 9), vec3(v, 6)));
+    let a = vec3(v, 3);
+    let (p, h) = about_axis(vec3(v, 0), a, u);
+    let ((q1, h1), (q2, h2)) = (about_axis(vec3(v, 12), a, u), about_axis(vec3(v, 15), a, u));
+    let out = vunit([0, 1, 2].map(|k| q1[k] + q2[k]));
+    let (r, r1, r2) = (vlen(p, 0.0), vdot(q1, out), vdot(q2, out));
+    let l = vlen(vsub(vec3(v, 15), vec3(v, 12)), MIN_LINE_LEN);
+    [((r - r1) * (h2 - h1) - (h - h1) * (r2 - r1)) / l]
+}
+
+/// Columns of `point_on_turned_round`: (P, A, D₀, D₁, C, r) — the point, the axis as
+/// `point_on_turned_line` reads it, the round's centre and its radius (#373).
+/// `√((ρ − ρ_c)² + (h − h_c)²) − r`: a torus, a sphere where the centre is on the axis.  Degree 1.
+fn point_on_turned_round_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+    let u = vunit(vsub(vec3(v, 9), vec3(v, 6)));
+    let a = vec3(v, 3);
+    let ((p, h), (c, hc)) = (about_axis(vec3(v, 0), a, u), about_axis(vec3(v, 12), a, u));
+    let (x, y) = (vlen(p, 0.0) - vlen(c, 0.0), h - hc);
+    [(x * x + y * y).sqrt() - v[15]]
+}
+
 /// Columns of `axis_parallel_plane`: (d, du, dv).  `d̂·n̂`: square to the plane's normal.  Degree 0.
 fn axis_parallel_plane_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
     let (_, _, n) = frame(vec3(v, 3), vec3(v, 6));
@@ -3968,6 +4008,8 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("symmetric_axis", symmetric_axis_rows, n_res: 3, n_par: 12, degree: 1, n_const: 0),
     num_kernel!("tangent_circles_at", tangent_circles_at_rows, n_res: 1, n_par: 6, degree: 1, n_const: 0),
     num_kernel!("tangent_line_circle3", tangent_line_circle3_rows, n_res: 3, n_par: 16, degree: 1, n_const: 1),
+    num_kernel!("point_on_turned_line", point_on_turned_line_rows, n_res: 1, n_par: 18, degree: 1, n_const: 0),
+    num_kernel!("point_on_turned_round", point_on_turned_round_rows, n_res: 1, n_par: 16, degree: 1, n_const: 0),
 ];
 
 /// One row of a kernel: residual and Jacobian for a single constraint's local values.  The

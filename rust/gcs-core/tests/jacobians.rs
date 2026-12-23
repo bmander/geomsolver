@@ -419,6 +419,12 @@ fn all_constraints(seed: u32) -> Sketch {
         // where a point stands along a line, a fraction of its run: a contact's interval (#645)
         Constraint::new(CKind::LineFraction, vec![e(qe), e(me1), Arg::Num(0.4)]),
         Constraint::new(CKind::LineFraction, vec![e(s3), e(me2), Arg::Num(0.7)]),
+        // a point on what an edge makes turned about an axis (#373): a line, a circle and an arc,
+        // about an axis and about a drawn line
+        Constraint::new(CKind::PointOnTurnedLine, vec![e(qe), e(me1), e(axis_a)]),
+        Constraint::new(CKind::PointOnTurnedLine, vec![e(s3), e(me2), e(fold_line)]),
+        Constraint::new(CKind::PointOnTurnedRound, vec![e(qe), e(EntRef::circle(kc)), e(axis_b)]),
+        Constraint::new(CKind::PointOnTurnedRound, vec![e(pe), e(ka), e(me2)]),
         // a development's home ruling as long as its panel's (#645), over a laid rail of the
         // panel between two circles from a point of the first
         Constraint::new(CKind::DevelopedLength, vec![e(developed)]),

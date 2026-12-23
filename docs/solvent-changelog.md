@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
+surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
+torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
+the axis. The relation is `q coincident(about: ax) section`, a point against an edge turned about a
+line or an axis, and may be written with no solid. A plane touches the face as it touches a flat one,
+`v1 tangent(at: v1.origin) boundary(ring.section.side)`. Through 0.265 a revolution's faces were
+E040, "only a prism's faces are sets yet". A partial turn's ends still are.
+
 **[0.251] A chain enters an arc at its end like any other** (#528). Where a chain comes in by an
 arc's written end, `(l1 := line(a, b)) -> tangent (k := arc(center: c, start: d, end: b)) ->`, each
 word of its joints holds at the end the chain meets there, a line beside it that names no point is
