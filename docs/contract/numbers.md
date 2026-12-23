@@ -27,7 +27,13 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   expression** (`io::dimension_text`), a `param` included: the flattener settles `distance(w)` to
   `100`, so the spelling is read back at the argument's span into `Constraint::written`
   (`program::relations::written`), presentation only, dropped by any write of a number — at the
-  root and in a same-file component body (`design.module`).  A module's body and a block copy draw
+  root and in a same-file component body (`design.module`).  **A component's number that is one of
+  its formals alone is the call's** (#143, `Program::calling`): drawn as the root's call writes the
+  argument (`Ring(o, r: w)` draws `R w`), whatever file the component is in and whatever kind it
+  is (a set family too), as the number where the call leaves it to its default; and
+  `edit::set_dimension` writes the argument there, or the line the name it reads is defined on.
+  A formula over the formals, a nested instance and a block's copy are refused with the cause
+  (`tests/edit.rs`, `a_dimension_given_through_an_argument_is_the_arguments`).  A module's body and a block copy draw
   the number; `program::relations::repeated` marks later copies drawing the same label
   (`Constraint::repeated`), left out of the full layout, drawn when requested by id.
   `expr::set_dimension` is the one write path for text (a bare number becomes `Arg::Num`, angle
