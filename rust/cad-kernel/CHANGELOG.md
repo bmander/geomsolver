@@ -125,6 +125,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   cylinder).
 - `linalg::null_by_qr` reads a null space by a QR short of full row rank
   too, where its rank is plain; it was `null_full_row_rank`.
+- What a boundary keeps of itself is made from no search's warm start: a
+  solid with rounds sharing one smooth crease is the same bits on any run.
+- A line or a circle leaning a rounding (1e-11) off a circle's plane
+  crosses the circle as one in the plane: the two were read as crossing
+  nowhere, or beside their touch, and a union there was refused.
 
 ## [0.42.1] - 2026-12-19
 

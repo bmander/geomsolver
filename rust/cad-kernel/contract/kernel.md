@@ -106,12 +106,18 @@ in no layer.
 
 ## A search's warm start is forgotten at every arrangement and parallel item: a split is the same on any thread
 
-**Gate:** `arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`.
+**Gate:** `arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`,
+`family_rounds::a_kept_roll_is_the_same_whatever_its_thread_was_asked_before`.
 
 A search's warm start (`util::warm`: a sheet's, a blend's, a wall's last foot) is forgotten at every
 arrangement and every parallel item and kept as it was across narration, so a split is the same bits
 run under a context that says `Say::Booleans` and one that does not, and on any thread
 (`arrangement::a_split_is_the_same_narrated_or_not_on_any_thread`).
+
+What a boundary keeps of itself (`Brep::kept_of`, its nets) is made from no warm start either, and
+leaves its thread's as they were: whichever of its readers asks first makes it, on whichever thread,
+and every other takes it (`family_rounds::a_kept_roll_is_the_same_whatever_its_thread_was_asked_before`;
+the 3DBenchy's file differed run to run in the last digits of 24 000 of its lines).
 
 ## What a caller sets is one context passed in, and the kernel reads no environment
 

@@ -352,12 +352,12 @@ impl<'a> Walk<'a> {
         let (on,through) = (&early(on),&early(through));
         // each term read (a round's region lowered and checked against its field, the long part
         // of a body rounded all over) said on the build's gauge as it is reached (#994); what they
-        // are checked by built together, as many as are remembered
+        // are checked by built together, `TOGETHER` at a time
         let all: Vec<u32> = on.iter().chain(through).copied().collect();
         let mut none = BTreeSet::new();
-        for (k,few) in all.chunks(super::lowering::GATED).enumerate() {
+        for (k,few) in all.chunks(super::lowering::TOGETHER).enumerate() {
             let said = |n: usize| crate::progress::gauge(|| format!("now at term {} of {} of `{}`",
-                k*super::lowering::GATED+n+1,all.len(),sk.solid_name(i)));
+                k*super::lowering::TOGETHER+n+1,all.len(),sk.solid_name(i)));
             said(0);
             super::lowering::ahead(sk,few);
             for (n,o) in few.iter().enumerate() {

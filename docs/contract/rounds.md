@@ -141,6 +141,10 @@ the faces again while a pass's solids give them otherwise (`elaborate`, at most 
 times): a round over another's faces runs once that one is made, a round over an operand's
 rounds' faces included. `rounds/composed.sv`, `tests/composed_rounds.rs` are the gate (the
 chamfer's two edges rounded, the closed form's volume and the hand's intermediate's to 1e-9).
+**From the bottom up**: of the bodies a pass has yet to name, one standing on another of them
+(`stands_on`) waits for a later pass, which makes that one with its rounds; so each body's pairs are
+read off the body it is of as that body ends, and no body is built without its rounds to be asked
+(`held_still::a_body_is_built_sharp_and_round_once_each_whatever_it_stands_on`).
 
 **A round over a round** (#879, [0.210]). **A face a round made is listed by the name the body's
 boundary has for it**: a region the table recognises leaves a `round` or a `flat`
@@ -661,7 +665,9 @@ probe asks is a side, and no more is read than settles it** (`RegionField::side_
 first that puts the point outside; and the search for a ball's nearest centre stops at any centre
 found nearer than its radius (`SetDistance::distance_under`), which one is nearest changing nothing.
 A body's constructions are built together, one to a core, as many as are remembered
-(`lowering::ahead`): each reads nothing but its own node and the body it is on.  Memoised against the region's own terms (`solid::reads::reads_own`)
+(`lowering::ahead`): each reads nothing but its own node and the body it is on; those refused are then
+built along their whole creases together, as each asked alone would be, and a refusal is remembered
+as a construction is (`Gated::made`).  Memoised against the region's own terms (`solid::reads::reads_own`)
 and the stratum's `Arc` (`Caches::lowering`; a key over `solid::reads` walks every round of
 the body), asked once a recipe. The gate's construction — the pieces' B-rep and its mesh — is
 remembered against the recipe node up to the order it lists things in (`lowering::gated`,

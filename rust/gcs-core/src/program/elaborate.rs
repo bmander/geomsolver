@@ -969,7 +969,7 @@ fn solids_and_surfaces(
     // each read held still (#994): a body's stratum and each solid's key worked out once
     let read: &crate::model::Sketch = sk;
     let holding = read.caches.held.open();
-    let unnamed: Vec<(String, Vec<_>, crate::solid::faces::Layers)> = flat.expansion
+    let mut unnamed: Vec<(String, Vec<_>, crate::solid::faces::Layers)> = flat.expansion
         .face_repeats.iter()
         .filter(|abs| !(settled && named.faces.contains_key(*abs)))
         .filter_map(|abs| {
@@ -981,6 +981,11 @@ fn solids_and_surfaces(
             .is_some_and(|l| &l.paths == now && l.layers.same_uses(layers)))
         .collect();
     drop(holding);
+    // (from the bottom up: a body standing on one named here is as that one's rounds, made of
+    // the faces it is given now, leave it — read by the pass that makes them, once, and not built
+    // here without them)
+    let named_now: BTreeSet<usize> = unnamed.iter().filter_map(|(abs, ..)| res.of.get(abs)).map(|e| e.i()).collect();
+    unnamed.retain(|(abs, ..)| !res.of.get(abs).is_some_and(|e| stands_on(read, e.i(), &named_now)));
     // and each direction a `when` held a face against and was not given (#763), or was before
     // the faces were cleared to be named at another pose: read with them
     let wanted: BTreeSet<&String> = flat.expansion.directions_wanted.iter().chain(&named.asked)
@@ -1012,6 +1017,21 @@ fn solids_and_surfaces(
     surfaces::surfaces(sk, res, map, body, skip, diags);
     envelopes::envelopes(sk, res, map, body, generated, held, diags);
     Ok(())
+}
+
+/// Whether solid `i` reaches one of `these` among its operands, however far down: another body,
+/// not a layer of its own (a body of its name).
+fn stands_on(sk: &crate::model::Sketch, i: usize, these: &BTreeSet<usize>) -> bool {
+    let (mut pending, mut seen) = (vec![i], BTreeSet::new());
+    while let Some(j) = pending.pop() {
+        if j != i && these.contains(&j) && sk.solids[j].name != sk.solids[i].name {
+            return true;
+        }
+        if seen.insert(j) {
+            pending.extend(sk.solids[j].operands().into_iter().map(|o| o as usize));
+        }
+    }
+    false
 }
 
 /// **Phase 4: every expression against the whole document, once** (per-statement evaluation

@@ -482,6 +482,18 @@ A line meets a cylinder or a sphere in closed form (`query::line_cylinder`, `lin
 chord, `line_chord`): one touch exactly at the foot where it is tangent, in one evaluation where a
 sampled search takes thousands.
 
+## A line or a circle leaning a rounding off a circle's plane is in it
+
+**Gate:** `tangent_ends::a_line_leaning_a_rounding_off_a_circles_plane_crosses_it_as_one_in_the_plane`.
+
+**A line that stands within the tolerance of a circle's plane all across the circle crosses it as a
+line in the plane does** (`query::curve_curve`), and a circle within it of another's all round as one
+in its plane, however little or much each leans. Read by where the two planes, or the line and the
+plane, cross — which a lean of a rounding puts anywhere — a chord's two crossings were none and a
+tangent's touch stood wherever that point fell within the tolerance of the circle: 7e-5 from the
+vertex a corner's ball leaves tangent to the face it rolls on, two cut planes 2e-11 apart, and the
+sliver between was refused as two faces coinciding along an edge (the 3DBenchy's well).
+
 ## A line along a generator of a cone is read by its sheets
 
 **Gate:** `cone_points::a_line_along_a_cones_generator_is_read_by_its_sheets`.

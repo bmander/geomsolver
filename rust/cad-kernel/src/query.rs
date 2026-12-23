@@ -178,13 +178,16 @@ pub fn curve_curve(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Opti
     // points of a line through `p` along the unit `d` at distance `r` from `o`, in the plane
     // through `o` square to `z` the line lies in
     let line_circle = |p: V,d: V,o: V,z: V,r: f64| -> Vec<V> {
+        // (in the plane where it stands within the tolerance of it all across the circle, however it
+        // leans: by a rounding, it pierces the plane anywhere along it)
         let along = dot(d,z);
-        if along.abs() > part::PARALLEL {
+        let foot = add(p,scale(d,dot(sub(o,p),d)));
+        let across = dot(sub(foot,o),z).abs()+along.abs()*r;
+        if along.abs() > part::PARALLEL && across > tol.length() {
             let q = add(p,scale(d,dot(sub(o,p),z)/along));
             return if (distance(q,o)-r).abs() <= tol.length() { vec![q] } else { Vec::new() };
         }
-        if dot(sub(p,o),z).abs() > tol.length() { return Vec::new(); }
-        let foot = add(p,scale(d,dot(sub(o,p),d)));
+        if across > tol.length() { return Vec::new(); }
         match chord(distance(foot,o),r,Touch::Gap(tol.length())) {
             Chord::Miss => Vec::new(),
             Chord::Touch => vec![foot],
@@ -215,8 +218,11 @@ pub fn curve_curve(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],tol: f64) -> Opti
         (&Curve::Line {p,d},&Curve::Circle(f,r)) | (&Curve::Circle(f,r),&Curve::Line {p,d}) => line_circle(p,d,f.o,f.z,r),
         (&Curve::Circle(f1,r1),&Curve::Circle(f2,r2)) => {
             let n = cross(f1.z,f2.z);
-            if norm(n) <= part::PARALLEL {
-                if dot(sub(f2.o,f1.o),f1.z).abs() > tol.length() { return Some(Vec::new()); }
+            // (one plane too where the second stands within the tolerance of the first's all round,
+            // as a line does: two planes a rounding apart in lean share a line anywhere)
+            let apart = dot(sub(f2.o,f1.o),f1.z).abs();
+            if norm(n) <= part::PARALLEL || apart+norm(n)*r2.abs() <= tol.length() {
+                if apart > tol.length() { return Some(Vec::new()); }
                 // coplanar: where the two circles meet, judged by how far apart they stand
                 // (`plane2::circles`), not by how far the chord they share stands inside the first
                 // — a lens of two circles crossing at a shallow angle, its chord within the

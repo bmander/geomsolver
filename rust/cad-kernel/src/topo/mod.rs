@@ -638,20 +638,22 @@ impl Brep {
     /// is being changed, its adjacency not.
     pub(super) fn unshare(&mut self) { self.nets = Default::default(); self.rolls = Rolls::default(); }
     /// What is `asked` of this boundary (`Rolls`), made the first time it is asked; a refusal is not
-    /// kept, and says who asked.
+    /// kept, and says who asked. Made from no warm start (`warm::fresh`): whichever thread asks
+    /// first, after whatever it was asked before, makes the same to the last bit, and is left as one
+    /// that finds it made.
     pub(crate) fn kept_of<T: std::any::Any+Send+Sync>(&self,asked: String,make: impl FnOnce() -> Result<T,KernelError>)
         -> Result<std::sync::Arc<T>,KernelError> {
         let held = || self.rolls.0.lock().unwrap_or_else(|e| e.into_inner());
         let found = held().iter().find(|(k,_)| *k == asked).map(|(_,kept)| kept.clone());
         if let Some(Ok(kept)) = found.map(|k| k.downcast::<T>()) { return Ok(kept) }
-        let made = std::sync::Arc::new(make()?);
+        let made = std::sync::Arc::new(crate::util::warm::fresh(make)?);
         held().push((asked,made.clone()));
         Ok(made)
     }
     /// This boundary on its nets (`fit::on_nets`), `read` the first time it is asked: `None` where
     /// it is this one.
     pub(crate) fn on_nets_kept(&self,read: impl FnOnce() -> Option<Brep>) -> Option<&Brep> {
-        self.nets.get_or_init(|| read().map(Box::new)).as_deref()
+        self.nets.get_or_init(|| crate::util::warm::fresh(read).map(Box::new)).as_deref()
     }
     /// Update each face's origin in place without altering topology or geometry.
     pub fn rename_faces(&mut self,mut f: impl FnMut(FaceId,&mut FaceOrigin)) {

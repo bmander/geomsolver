@@ -239,6 +239,55 @@ fn bowed() -> Brep {
     prism(&Profile {names,origin:[0.;3],normal:[0.,0.,1.],loops:vec![outline]},0.,15.).unwrap()
 }
 
+/// `bowed` under a top rising along it, one in five: the ball's contact with a wall crosses the
+/// walls' seams in other sections than the crease's, so the rim's crease is one canal.
+fn risen() -> Brep {
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let under = cad_kernel::build::prism(&Profile {names:vec![["foot","fore","top","aft"].map(String::from).to_vec()],origin:[0.;3],normal:[0.,-1.,0.],
+        loops:vec![vec![line([-5.,0.,-5.],[65.,0.,-5.]),line([65.,0.,-5.],[65.,0.,14.]),line([65.,0.,14.],[-5.,0.,0.]),line([-5.,0.,0.],[-5.,0.,-5.])]]},-30.,10.).unwrap();
+    combined(&bowed(),&under,Op::Common,0.).unwrap()
+}
+
+/// **What a boundary keeps of itself is the same whatever its thread was asked before**
+/// (`Brep::kept_of`, `util::warm`): the ball rolled whole along the rim of `sewn`'s port side, a
+/// sheet, which every run of that rim shares and the first asked rolls. On a thread that has just
+/// searched the sheets — its last feet the next search's starts — and on a fresh one it is the same
+/// to the last bit. Rolled from the starts its thread kept, a boat's STEP differed from run to run
+/// in the last digits of 24 000 of its lines, as its threads came free.
+#[test]
+fn a_kept_roll_is_the_same_whatever_its_thread_was_asked_before() {
+    use cad_kernel::recipe::{node,Body,Lowered,Node,Rolled,Whole};
+    let b = sewn();
+    let at = BSpline::new(3,CUBIC.to_vec(),poles(3,1.).to_vec()).unwrap().point(0.5);
+    let run = Node::Lowered(Lowered {pieces:Vec::new(),corners:Vec::new(),
+        rolled:vec![Rolled {at,radius:0.5,flat:None,cuts:Vec::new(),kept:Vec::new(),wedge:Vec::new(),beside:false,
+            whole:Some(Whole {within:[[-100.;3],[100.;3]],cuts:Vec::new()})}],
+        joins:Vec::new(),gaps:Vec::new(),stratum:Some(Body {stock:0,..Body::default()}),beyond:Vec::new()});
+    let made = |feet: &[V]| -> Vec<[u64;3]> {
+        // (a boundary with nothing kept of it, its sheets the same ones)
+        let mut own = b.clone();
+        own.rename_faces(|_,_| ());
+        std::thread::scope(|s| s.spawn(|| {
+            for f in own.faces() { for &p in feet { f.surface.inverse(p); } }
+            let piece = node(&run,&std::iter::once((0,own.clone())).collect()).unwrap_or_else(|e| panic!("{e}"));
+            let nets = piece.faces().iter().filter_map(|f| if let cad_kernel::geom::Surface::BSpline(_,n) = &f.surface { Some(n.clone()) } else { None });
+            nets.flat_map(|n| n.poles.iter().flatten().map(|p| p.map(f64::to_bits)).collect::<Vec<_>>())
+                .chain(piece.vertices().iter().map(|v| v.p.map(f64::to_bits))).collect()
+        }).join().unwrap())
+    };
+    let cold = made(&[]);
+    assert!(!cold.is_empty());
+    // (feet on the rim, down the wall from it, and off it: from one 0.5 under the stem's the roll was
+    // another)
+    let rim = BSpline::new(3,CUBIC.to_vec(),poles(3,1.).to_vec()).unwrap();
+    for t in [0.,0.5,1.] {
+        let q = rim.point(t);
+        for foot in [[q[0],q[1],q[2]],[q[0],q[1],q[2]-0.5],[q[0],q[1]-0.5,q[2]-0.5]] {
+            assert!(made(&[foot]) == cold,"after {foot:?}");
+        }
+    }
+}
+
 /// **A smooth crease's piece knows its contact with each sheet it runs along** (`smooth::roll_on`):
 /// the rim of two flat walls and a bowed one between, tangent to both, one canal.  It gives its contact with the
 /// top, with each flat wall and with the bowed one, a spline swept straight, each on both surfaces to
@@ -246,12 +295,7 @@ fn bowed() -> Brep {
 /// one it had not been given.
 #[test]
 fn a_smooth_creases_piece_gives_its_contact_with_a_sheet() {
-    // (its top rising along it, one in five: the ball's contact with a wall crosses the walls' seams
-    // in other sections than the crease's, so the crease is one canal)
-    let line = |a: V,b: V| ProfileEdge::Line {a,b};
-    let under = cad_kernel::build::prism(&Profile {names:vec![["foot","fore","top","aft"].map(String::from).to_vec()],origin:[0.;3],normal:[0.,-1.,0.],
-        loops:vec![vec![line([-5.,0.,-5.],[65.,0.,-5.]),line([65.,0.,-5.],[65.,0.,14.]),line([65.,0.,14.],[-5.,0.,0.]),line([-5.,0.,0.],[-5.,0.,-5.])]]},-30.,10.).unwrap();
-    let b = combined(&bowed(),&under,Op::Common,0.).unwrap();
+    let b = risen();
     let tol = tolerance(b.size());
     let round = roll(&b,[10.,0.,3.],2.,tol).unwrap();
     let given = round.piece.given();

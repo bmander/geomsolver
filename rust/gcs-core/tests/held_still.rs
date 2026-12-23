@@ -83,15 +83,13 @@ fn every_region_of_a_body_rounded_all_over_is_lowered_once_a_run() {
     // the report all read the one lowering (they made the pockets' four times, #994)
     let again: Vec<_> = lowered.iter().filter(|(_, &n)| n > 1).collect();
     assert!(again.is_empty(), "lowered again: {again:?}");
-    // and each body is built once for each state of the drawing it is in: `whole` in the first
-    // pass (its pockets sharp, `all`'s stock), once as the stratum its pockets' rounds read and
-    // once with them, going on from it — read from there by every build of `all` after — and `all`
-    // once in the first pass (the plate with its pockets sharp), once with the pockets' rounds
-    // (the stratum its own rounds read, the same in the next pass and where the drawing solves)
-    // and once with its rounds — never again for an asker that reads the same (#994)
+    // and each body is built once for each state of the drawing it is in: as the stratum its own
+    // rounds read — `whole` with its pockets sharp, `all` as `whole`'s rounds leave it, the faces of
+    // `all` named only once those are made (`stands_on`) — and once with them, never again for an
+    // asker that reads the same (#994)
     let built = tally.of(Made::Built, |s| s == "whole" || s == "all");
-    assert_eq!(built.get("whole"), Some(&3), "{built:?}");
-    assert_eq!(built.get("all"), Some(&3), "{built:?}");
+    assert_eq!(built.get("whole"), Some(&2), "{built:?}");
+    assert_eq!(built.get("all"), Some(&2), "{built:?}");
 }
 
 /// Two plates, `one` and `two`, each with a pocket, each rounded all over.
@@ -300,6 +298,25 @@ fn a_family_is_not_stepped_again_for_a_turn_its_stations_keep() {
         assert!(e.sketch.exact_solid(e.sketch.solid_called("part").unwrap()).is_ok());
     });
     assert_eq!(tally.of(Made::Built, |s| s == "kept"), BTreeMap::from([("kept".to_string(), 1)]));
+}
+
+/// **A body is built sharp and round once each, whatever it stands on**: the passes name their faces
+/// from the bottom up, so `mid`, standing on `low`, is read by the pass that has made `low`'s rounds,
+/// and `top` by the one that has made `mid`'s, none built first without the rounds beneath it. A
+/// rounded one is built sharp, for its rounds to read, and round; no more.
+#[test]
+fn a_body_is_built_sharp_and_round_once_each_whatever_it_stands_on() {
+    let text = rounds::pocketed(1, "p := round(r: 0.5mm) whole.pk0\nlow := solid(whole)\nrl := round(r: 0.5mm) low\n\
+        mid := solid(low)\nrm := round(r: 0.1mm) mid.low.rl\ntop := solid(mid)\n");
+    let tally = Rc::new(Tally::default());
+    progress::listen(tally.clone(), || {
+        let (e, d) = read(&text);
+        assert!(e.ok(), "{d:?}");
+        volume(&e.sketch, "top");
+    });
+    let built = tally.of(Made::Built, |s| ["whole", "low", "mid", "top"].contains(&s));
+    let want = [("whole", 2), ("low", 2), ("mid", 2), ("top", 1)].map(|(s, n)| (s.to_string(), n));
+    assert_eq!(built, BTreeMap::from(want));
 }
 
 /// **An export reads the body the drawing has built** (`brep::export`): given another in its place,
