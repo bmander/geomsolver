@@ -167,8 +167,8 @@ fn elaborated(text: &str) -> Elaborated {
     gcs_core::program::elaborate(&p)
 }
 
-/// It prints as written — the number first, the tool by its key, `within` before the blank — and
-/// reads back the same; one with no `within`, of a source that is no face of the tool, or within a
+/// It prints as written — the number first, the tool by its key, the blank after it — and reads
+/// back the same; one with the retired `within`, of a source that is no face of the tool, or within a
 /// solid that is no region, is refused saying why.
 #[test]
 fn regular_prints_back_and_refuses_what_it_cannot_read() {
@@ -189,9 +189,6 @@ fn regular_prints_back_and_refuses_what_it_cannot_read() {
     let said_so = described.contains("regular(>= 0.25, by: ") && described.contains(") pinion_blank");
     assert!(said_so, "{described}");
 
-    let (_, errs) = gcs_core::syntax::parse(&pair(12.5, &said.replace(" within ", " "), false));
-    let want = "reads its second operand after `within`";
-    assert!(errs.iter().any(|e| format!("{e:?}").contains(want)), "{errs:?}");
     let refused = |stmt: &str, want: &str| {
         let e = elaborated(&pair(12.5, stmt, false));
         assert!(e.errors().any(|d| d.message.contains(want)),

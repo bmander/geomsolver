@@ -19,6 +19,7 @@ use crate::common::parsed::determined;
 const LAWS: &str = "unit mm
 use std
 use std.place (coords)
+use std.stations
 
 component Square(g: path, up: axis, sq: face, po: point, px: point, half: Length, twist: Angle,
                  scale: Scalar, s: Scalar) {
@@ -189,7 +190,8 @@ fn a_nonlinear_scale_is_its_quadrature() {
     let e = with("
 param s: Scalar over (0, 1)
 swell := solid({ p | some s: p in Disc(straight, std.z, r: 10mm, scale: 1.3).f at s })",
-        &[("scale: scale, s: s) k", "scale: scale, s: sin(180 * s)) k")]);
+        &[("radius(r * (1 + (scale - 1) * s)) k",
+           "radius(r * (1 + (scale - 1) * sin(180 * s))) k")]);
     near(exact(&e, "swell"), 4000.0 * PI * (1.0 + 1.2 / PI + 0.045), 1e-9, "a sine swell");
 
     let e = with("
