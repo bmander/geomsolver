@@ -87,18 +87,27 @@ apex is no normal; marched from there, a trace left both surfaces and came back 
 
 **Gate:** `cone_points::a_lemons_tip_on_a_block_touches_it_there_alone`,
 `cone_points::two_lemons_tip_to_tip_at_a_meissner_corner_touch_there_alone`,
-`cone_points::two_lemons_tip_to_tip_apart_touch_there_alone`.
+`cone_points::two_lemons_tip_to_tip_apart_touch_there_alone`,
+`cone_points::two_lemons_tip_to_tip_crossing_have_their_common_part`,
+`cone_points::two_cones_are_apart_where_they_cross_along_no_generator`.
 
-**A spindle torus's pole is read as a cone's apex** (`ssi::tips_of`, read by `apex_alone` and by the
-search for unseen meetings): where `r > |R|` its lemon and its outer sheet meet on the axis at `z =
+**A spindle torus's pole is read as a cone's apex** (`ssi::tips_of`, read by `apex_alone`, by
+`apices_held`, where a march ends, and by the search for unseen meetings, each surface's once a
+trace): where `r > |R|` its lemon and its outer sheet meet on the axis at `z =
 ±√(r² − R²)`, each leaving at `β` to it, `tan β = √(r² − R²) / |R|` — the double cone of half-angle
 `β` about the axis, as a cone is at its apex. A lemon's tip on a plane that leaves its tangent cone to
 one side is the point they meet in alone: the search for loops no edge crosses found the tip of a
 Meissner body's lemon on the plane of its neighbour's wedge, 35° off the lemon's axis, and could
 trace nothing from it ("in a curve that could not be traced"). **Two surfaces each a double cone at
 one point meet there alone where no sheet of the one's tangent cone crosses a sheet of the other's**
-(`ssi::cones_apart`): each pair of sheets' axes `φ` apart clear of `(|α − β|, α + β)` by `SHALLOW`
-within it, so their tangent cones share no generator but where two sheets touch. Two lemons of a
+(`ssi::cones_apart`): every root of `A + R cos(u − φ) = ±cos β` a double one, by the one reading
+(`generator_roots`) and the one bar (`ALIGNED`) `cones_at_one_apex` lays two cones' generators by, so
+their tangent cones share no generator but where two sheets touch (#1172). Read apart by the angle
+between the axes instead, with a degree's slack (`SHALLOW`), lemons crossing at the tip near a touch
+had their common part lost: two of 30° about axes 58° apart shared nothing, one of 20° and one of 40°
+about axes 20.5° apart the whole of the second. The bar is a closed form's, so tips laid a touch but
+for more than about 1e-9 of an angle are read as crossing, and refused as nearly touching where the
+march from them is ill-conditioned. Two lemons of a
 Meissner body tip to tip at a corner (30° each, about edges 60° apart, touching along the generator
 between them) were marched from the tip along a tangent read off gradients that are no normals
 there, and refused as nearly touching at one placing in six; an axis and its half-angles alike
@@ -1566,7 +1575,8 @@ quadrature's 153.3096352426 to 1e-9.
 
 **Gate:** `pinch_points::a_cone_along_a_rods_wall`,
 `pinch_points::a_cone_inside_a_rod_its_apex_on_the_wall`,
-`pinch_points::a_cone_apex_on_a_torus_top_circle`.
+`pinch_points::a_cone_apex_on_a_torus_top_circle`,
+`cone_points::a_march_along_a_lemon_ends_at_its_tips`, `cone_points::a_lemon_along_a_rods_wall`.
 
 **A march arriving at a cone's apex the other surface holds ends there** (`ssi::apex_ahead`, in
 `trace_landing`; brep-bench's singular/cone-along-a-cylinders-wall-*): the cone is singular at its
@@ -1581,6 +1591,13 @@ march that stalls drops the points that stood where the one before them did: one
 where the cone has no gradient, stood seven steps there, and the curve ending on them had no way
 there, its pcurve on the cone run backwards. Each Boolean is the quadrature's 120.4389549151182 to
 1e-9 at four bearings of the cone round the rod.
+
+**A spindle torus's pole ends a march as an apex does** (#1172: `ssi::apices_held` reads `tips_of`). A
+march along a lemon into its tip stepped across it onto the arc on the axis's other side: with a
+plane through the axis it stopped 5e-7 short, went round both arcs as one curve, or hooked back in a
+fit that ran off the surfaces altogether, and a lemon with its axis on a rod's wall was refused at
+five of nine stands. Each march is now the meridian's arc from tip to tip, to 1e-8, and each Boolean the lens's
+quadrature to 1e-9.
 
 So too from the apex (the cone's seam crosses the other surface there, so the apex is a seed): a
 march from it that comes back to it has gone round a loop, the meeting whole, and the other way round

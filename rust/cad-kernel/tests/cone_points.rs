@@ -4,17 +4,21 @@
 //! Each found by brep-bench's Meissner cases built at other sizes, turns and placings: the
 //! lemons' tips on each other and on the planes of their wedges, the tip cones about one apex,
 //! and the tip cones and the edges' wedges tangent along a generator, each refused as nearly
-//! touching or untraced at one placing in six or so and built at the rest.
+//! touching or untraced at one placing in six or so and built at the rest. And each read one way
+//! (#1172): a march ends at a lemon's tip as at a cone's apex, and two double cones at one point are
+//! apart where, and only where, the closed form lays no generator they cross along.
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{block,cone,revolve,sphere};
-use cad_kernel::geom::{Curve,Frame,Rigid,Surface,V};
+use cad_kernel::geom::{curve_domain,Curve,Frame,Rigid,Surface,V};
 use cad_kernel::props::volume;
 use cad_kernel::query::{curve_surface,Meets};
+use cad_kernel::ssi::{cones_apart,intersect,trace,Ssi};
 use cad_kernel::topo::Brep;
-use cad_kernel::util::space::{add,cross,distance,dot,scale,sub,unit};
+use cad_kernel::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use cad_kernel::{Profile,ProfileEdge};
 use std::f64::consts::{PI,TAU};
-use crate::common::{cut_whole,touching,united};
+use crate::brep::rod;
+use crate::common::{cut_whole,simpson,touching,united};
 
 /// `v` turned by `angle` about `axis`.
 fn turned(v: V,axis: V,angle: f64) -> V { Rigid::turn([0.;3],axis,angle).vector(v) }
@@ -176,5 +180,155 @@ fn a_line_along_a_cones_generator_is_read_by_its_sheets() {
     for (t,want,holds) in cases {
         let met = curve_surface(&line,t,&cone,1e-9);
         assert!(holds(&met),"{t:?}: {met:?}, not {want}");
+    }
+}
+
+/// **A march along a lemon ends at its tips**: the meeting of a lemon with a plane through its axis,
+/// marched from a point of it a third of the way up (`trace`, past the closed form `intersect` reads
+/// it by), is the meridian's arc from tip to tip, its ends the tips themselves, of tips from 10° to
+/// 75° at three placings and six turns of the plane. Read without the tips, the march stepped across
+/// one onto the arc on the axis's other side: it stopped 5e-7 short of a narrow tip, went round both
+/// arcs as one closed curve through a wide one, and between them hooked back in a curve whose fit
+/// ran as far as 1e11 off.
+#[test]
+fn a_march_along_a_lemon_ends_at_its_tips() {
+    let h = 5.;
+    for beta in [10f64,30.,35.26,60.,75.] {
+        let beta = beta.to_radians();
+        let (big,r) = (h/beta.tan(),h/beta.sin());
+        for k in 0..3 {
+            let (a,o) = placed(k);
+            let f = Frame::about(o,a);
+            let lemon = Surface::Torus(f,-big,r);
+            for j in 0..6 {
+                let what = format!("tip {:.0}°, placing {k}, turn {j}",beta.to_degrees());
+                let u = j as f64*TAU/6.+0.05;
+                let w = add(scale(f.x,u.cos()),scale(f.y,u.sin()));
+                let normal = unit(cross(a,w));
+                // the arc's centre, across the axis from it
+                let centre = sub(o,scale(w,big));
+                let seed = add(add(centre,scale(w,(r*r-1.5*1.5).sqrt())),scale(a,1.5));
+                let met = trace(&lemon,&Surface::Plane(Frame::about(o,normal)),&[seed],sub(o,[8.;3]),add(o,[8.;3]),1e-8)
+                    .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                assert_eq!(met.len(),1,"{what}");
+                let [t0,t1] = curve_domain(&met[0]).unwrap();
+                let ends = [met[0].point(t0),met[0].point(t1)];
+                for tip in [add(o,scale(a,h)),sub(o,scale(a,h))] {
+                    assert!(ends.iter().any(|&e| distance(e,tip) <= 1e-12),"{what}: ends {ends:?}, not {tip:?}");
+                }
+                for i in 0..=500 {
+                    let p = met[0].point(t0+(t1-t0)*i as f64/500.);
+                    let off = (distance(p,centre)-r).abs().max(dot(sub(p,o),normal).abs()).max(-dot(sub(p,o),w));
+                    assert!(off <= 1e-8,"{what}: {off:e} off the arc at {p:?}");
+                }
+            }
+        }
+    }
+}
+
+/// **A lemon along a rod's wall**: a lemon of 30° tips 10 long with its axis on the wall of a rod of
+/// radius 4, so its meeting with the wall runs through both tips — both within the rod's height, and
+/// the upper on the rod's top rim with the lower under its floor — at three bearings from
+/// the rod's seam, as `pinch_points::a_cone_along_a_rods_wall` stands a cone. The common part is the
+/// lens of the two circles at each height. Marched past a tip, five of the nine were refused ("a shell of the
+/// arrangement is kept on one side of a cylinder and dropped on another").
+#[test]
+fn a_lemon_along_a_rods_wall() {
+    let (h,wide,beta) = (5.,4.,PI/6.);
+    let (big,r) = (h/beta.tan(),h/beta.sin());
+    let across = |z: f64| {
+        let rho = (r*r-z*z).sqrt()-big;
+        if rho > 1e-9 { crate::common::lens(rho,wide,wide) } else { 0. }
+    };
+    for (z0,z1) in [(-8f64,8f64),(0.,5.),(-3.,5.)] {
+        let rod = rod([0.;3],wide,[z0,z1]);
+        let want = simpson(&across,z0.max(-h),z1.min(h),1e-11);
+        for t in [0f64,0.7,3.6] {
+            let foot = [wide*t.cos(),wide*t.sin(),0.];
+            let lemon = lemon(add(foot,[0.,0.,-h]),add(foot,[0.,0.,h]),[1.,0.2,0.],beta);
+            let (vr,vl) = (volume(&rod),volume(&lemon));
+            for (op,v) in [(Op::Common,want),(Op::Cut,vr-want),(Op::Union,vr+vl-want)] {
+                let what = format!("the rod from {z0} to {z1}, the lemon at {t}, {op:?}");
+                let got = combined(&rod,&lemon,op,0.).unwrap_or_else(|m| panic!("{what}: {m}"));
+                got.check(1e-7).unwrap_or_else(|m| panic!("{what}: {m}"));
+                assert!((volume(&got)-v).abs() <= 1e-9*v,"{what}: {} against {v}",volume(&got));
+            }
+        }
+    }
+}
+
+/// **Two double cones are apart where the closed form lays no generator they cross along, and only
+/// there** (`cones_apart` against `cones_at_one_apex`, asked through `intersect`): pairs of
+/// half-angles, their axes turned through `|α − β|` and `α + β`, where sheets touch, and through the
+/// same angles of the one's other sheet, by nothing and by 1e-6 to 0.1 either side. Two cones cross
+/// strictly between the two angles and nowhere else; a generator is one they cross along where their
+/// normals part on it, and one they touch along at the angles themselves.
+#[test]
+fn two_cones_are_apart_where_they_cross_along_no_generator() {
+    let (mut apart,mut crossing,mut touching) = (0,0,0);
+    for (alpha,beta) in [(30f64,30f64),(20.,40.),(40.,20.),(35.26,60.),(50.,55.),(10.,75.)] {
+        let (alpha,beta) = (alpha.to_radians(),beta.to_radians());
+        let (low,high) = ((alpha-beta).abs(),alpha+beta);
+        // (the lesser angle between the axes' lines, about which the other sheets are `π −` it)
+        let line = |t: f64| t.min(PI-t);
+        for at in [low,high,PI-low,PI-high] {
+            for off in [0.,1e-6,1e-4,1e-3,0.01,0.1] {
+                for theta in [at-off,at+off] {
+                    // axes along one line are the meridians' reading, no lines of this one's
+                    if line(theta) < 1e-9 { continue }
+                    let k = (apart+crossing)%4;
+                    let (a,o) = placed(k);
+                    let b = turned(a,cross(a,[0.3,0.5,0.8]),theta);
+                    let (f,g) = (Frame::about(o,a),Frame::about(o,b));
+                    let (x,y) = (Surface::Cone(f,0.,alpha),Surface::Cone(g,0.,beta));
+                    let what = format!("{:.2}° and {:.2}°, axes {theta} apart ({off:e} off {at})",alpha.to_degrees(),beta.to_degrees());
+                    let Ssi::Curves(lines) = intersect(&x,&y,1e-9) else { panic!("{what}: no closed form") };
+                    let crossed = lines.iter().filter(|c| {
+                        let Curve::Line {p,d} = c else { panic!("{what}: {c:?}") };
+                        // each cone's normal on the generator, off its axis by the generator's lean
+                        let normal = |axis: V| { let d = unit(*d); unit(sub(axis,scale(d,dot(axis,d)))) };
+                        assert!(distance(*p,o) <= 1e-9,"{what}: a line from {p:?}");
+                        // (parallel to rounding where they touch; two cones all but one, their axes
+                        // 1e-6 apart, cross at no more than that)
+                        norm(cross(normal(a),normal(b))) > 1e-7
+                    }).count();
+                    let cross_there = [theta,PI-theta].iter().any(|&t| t > low+1e-9 && t < high-1e-9);
+                    assert_eq!(crossed > 0,cross_there,"{what}: {crossed} of {} crossed",lines.len());
+                    assert_eq!(cones_apart((&f,alpha),(&g,beta)),!cross_there,"{what}");
+                    assert_eq!(cones_apart((&g,beta),(&f,alpha)),!cross_there,"{what}, the other way round");
+                    if cross_there { crossing += 1 } else { apart += 1 }
+                    touching += usize::from(lines.len() > crossed);
+                }
+            }
+        }
+    }
+    assert!(apart > 50 && crossing > 50 && touching > 20,"{apart} apart, {crossing} crossing, {touching} touching");
+    // about one line: one cone where the half-angles are alike, and else apart
+    let (a,o) = placed(1);
+    let (f,g) = (Frame::about(o,a),Frame::about(o,scale(a,-1.)));
+    for other in [&f,&g] {
+        assert!(!cones_apart((&f,0.5),(other,0.5)));
+        assert!(cones_apart((&f,0.5),(other,0.6)));
+    }
+}
+
+/// **Two lemons tip to tip whose sheets cross there meet along the crossing**: the one's tip partly in
+/// the other's, about axes nearer than their half-angles' sum — by 2°, where a crossing within a
+/// degree of a touch was once read as one, and by more — and at and past the least angle they cross
+/// at. The common part is `∫ min(ρ₁, ρ₂)³ / 3` over the directions from the tip, `ρ = 2r sin(β − ψ)`
+/// a lemon's reach at `ψ` to its axis, by quadrature to 1e-14. Read as apart, the lemons 58° apart
+/// had no common part, and those 20.5° apart the whole of the second.
+#[test]
+fn two_lemons_tip_to_tip_crossing_have_their_common_part() {
+    for (alpha,beta,apart,want) in [(30.,30.,58.,9.8733404418e-6),(20.,40.,40.,0.235077019692193),
+        (20.,40.,22.,3.34321700788765),(20.,40.,20.,4.06798622734333)] {
+        for k in [0,3] {
+            let (one,two) = tip_to_tip(k,alpha,beta,apart);
+            let what = format!("{alpha}° and {beta}° tips {apart}° apart, placing {k}");
+            let both = combined(&one,&two,Op::Common,0.).unwrap_or_else(|m| panic!("{what}: {m}"));
+            both.check(1e-7).unwrap_or_else(|m| panic!("{what}: {m}"));
+            let v = volume(&both);
+            assert!((v-want).abs() <= 1e-9*want.max(10.),"{what}: {v} against {want}");
+        }
     }
 }

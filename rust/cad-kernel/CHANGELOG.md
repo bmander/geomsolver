@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
+  cone's apex: a lemon with its axis on a rod's wall was refused.
+- Two lemons tip to tip whose sheets cross within a degree of a touch are
+  read as crossing: they were read as touching there alone, and their
+  common part lost. Tips off a touch by more than about 1e-9 of an angle
+  may be refused as nearly touching, where they were read as a touch.
 - The round of a smooth crease gives the Booleans its contact with each
   sheet it runs along, as it did with each plane and quadric: a rim round
   a hull's walls was refused.
