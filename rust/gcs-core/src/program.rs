@@ -32,6 +32,7 @@ mod claimed;
 mod at_solve;
 mod mated;
 mod beams;
+mod bends;
 mod bound;
 mod mirrors;
 mod source_map;
