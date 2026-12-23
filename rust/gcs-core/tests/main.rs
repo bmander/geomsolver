@@ -208,6 +208,7 @@ mod mesh;
 mod millimetres;
 mod minimize;
 mod mixed_vertices;
+mod mobile_linkages;
 mod modules;
 mod module_search;
 mod motions;

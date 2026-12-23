@@ -64,6 +64,7 @@ pub struct Component {
 pub mod analysis;
 mod parts;
 mod claims;
+mod mobile;
 mod numeric;
 mod solid_claims;
 mod witnessed;
@@ -105,6 +106,10 @@ pub struct Diagnosis {
     /// only where no numeric rank was computed: at DOF 0 that block is every row touching the
     /// cluster, and would name a determined figure's one dimension for a closure theorem.
     pub over: Vec<u32>,
+    /// **The dimensions that make the drawing move** (#67, `mobile`): dependent where the drawing
+    /// stands as a surplus is, but by the numbers they have, so changing one locks the drawing and
+    /// contradicts nothing.  None is a surplus, and none is in `over`.
+    pub moving: Vec<u32>,
     /// Constraints wholly implied by a dependency among pure relations — a theorem (the altitudes
     /// concur) rather than a surplus.  Consistent on every solution, nothing to fix; each could be
     /// deleted without changing the sketch, but none has to be.
@@ -265,6 +270,12 @@ pub fn summary(d: &Diagnosis) -> String {
             d.geometric_dependency
         ));
     }
+    if !d.moving.is_empty() {
+        parts.push(format!(
+            "it moves by the numbers {} constraint(s) state — change one and it locks",
+            d.moving.len()
+        ));
+    }
     if d.shaky > 0 {
         parts.push(format!(
             "{} motion(s) blocked at second order (a double root) — not DOF",
@@ -419,6 +430,18 @@ pub fn movable(sk: &mut Sketch, numeric_max: usize) -> Vec<u32> {
     numeric.movable.unwrap_or_else(|| m.params(&m.dm.under_cols))
 }
 
+/// **Whether the drawing has a freedom its count does not** (#67): its rows' rank at the pose
+/// below their matching's, which is what every reading made of the constraint graph alone (a
+/// plan's rigid bodies) misses.  Not asked past `NUMERIC_MAX` free parameters.
+pub(crate) fn moves_uncounted(sk: &mut Sketch) -> bool {
+    let mut sys = System::new(sk);
+    if sys.n_free > NUMERIC_MAX {
+        return false;
+    }
+    let z = sys.z0(sk);
+    sys.conditioned(&z).rank_rrqr(RANK_TOL) < Matched::of(&sys).dm.rank
+}
+
 /// Structural (and optionally numeric) diagnosis of a sketch at its current configuration.
 pub fn diagnose(sk: &mut Sketch, opts: DiagnoseOptions) -> Diagnosis {
     let mut sys = System::new(sk);
@@ -473,6 +496,16 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         violated.contains(c) || conflicts.as_ref().is_some_and(|s| s.contains(c))
     };
     let expected = red.file(contested, |c| touches_axis(sk, c));
+    // a dimension whose change locks the drawing is what makes it move, and no surplus (#67)
+    let hidden = numeric.rank.map_or(0, |r| m.dm.rank.saturating_sub(r));
+    let small = m.n_cols <= NUMERIC_MAX;
+    let moving = match numeric.rank {
+        Some(rank) if small && violated.is_empty() && opts.settled => {
+            mobile::makes_it_move(sk, &red.over, hidden, m.n_cols as i64 - rank as i64)
+        }
+        _ => Vec::new(),
+    };
+    red.leave_out(&moving);
 
     // -- pebble game on the point-distance graph --
     let (clusters, redundant) = distance_rigidity(sk);
@@ -506,6 +539,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         geometric_dependency: numeric.rank.map(|nr| m.dm.rank.saturating_sub(nr)).unwrap_or(0),
         shaky: numeric.shaky,
         over: red.over,
+        moving,
         implied: red.implied,
         said_twice,
         n_said_twice,
@@ -616,6 +650,12 @@ impl Redundancy {
                 self.add_over(c);
             }
         }
+    }
+
+    /// Take the constraints `ids` out of `over`.
+    fn leave_out(&mut self, ids: &[u32]) {
+        self.over.retain(|c| !ids.contains(c));
+        self.in_over.retain(|c| !ids.contains(c));
     }
 
     /// File what the readings after the numeric one found, and give back what is `expected`.

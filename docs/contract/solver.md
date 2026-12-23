@@ -235,6 +235,21 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`half_turn::a_double_root_beside_parts_it_does_not_reach`).
   A double root's singular value is as small as a real freedom's, so a candidate is recognised
   only by trying it.
+  **A linkage may move by its numbers** (#67, `diagnose/mobile.rs`): three equal parallel cranks on
+  one coupler count to nothing free and move, their rows dependent at every pose of the motion
+  because of what the dimensions measure.  The Jacobian reads that as it reads a surplus, a
+  dependency with a dimension in it, so the drawing is asked: at a solution, where the numbers see
+  fewer rows than the matching past what the settle test blocked, each constraint `over` with a
+  number of its own has it changed by a hundredth, either way, and the drawing is solved again.  A
+  solution there with fewer freedoms is a linkage that **locks**, and the constraint is
+  `Diagnosis::moving` (`moves by` in the CLI, `moving` in the JSON), not `over`: `over` is a
+  dimension whose change is the next conflict.  A relation has no number to change, and goes with
+  the dimensions beside it only where every one of them is `moving`. At most `mobile::TRIED`
+  dimensions are tried, of a drawing of at most `NUMERIC_MAX` unknowns, past which all stay `over`.
+  A drag's plan has such a linkage one rigid body and holds it still, so a frame it holds short is
+  asked once whether the rows' rank is below their matching's (`diagnose::moves_uncounted`), and
+  where it is the numeric drag takes over. `tests/mobile_linkages.rs` is the gate
+  (`coupling_rods.sv`).
   **The tangent at a point of any path** (#251): `g tangent(at: m) l`, the parser reading `at:`
   as a point unless it is `start`/`end`/`p1`/`p2` — of a spline or a curve the contact's **rate**
   there held along the line, `CKind::Rate` (#365, the one kernel every rate of a contact runs,
