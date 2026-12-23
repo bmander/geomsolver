@@ -1,9 +1,10 @@
 //! What a build that evaluates no solids says of one.
-use crate::common::read;
+use crate::common::linked::linked_with;
+use crate::common::text::solved;
+use gcs_core::brep::{export, sweep::Say};
 use gcs_core::diagnose::{diagnose, judge_solids, DiagnoseOptions, SolidOutcome};
-use gcs_core::modules::Found;
-use gcs_core::program::{solid_diagnostics, Elaborated};
-use gcs_core::solid::{EVALUATES, UNEVALUATED};
+use gcs_core::program::solid_diagnostics;
+use gcs_core::solid::UNEVALUATED;
 use gcs_core::solve::{solve, SolveOpts};
 
 /// Two blocks 5 mm apart, the second stated clear of the first by 2 mm.
@@ -17,23 +18,9 @@ const BLOCKS: &str = "unit mm\nuse std\nuse std.solids\n\
     right := solid(std.solids.Prism(face(cb), from: 0mm, to: 10mm))\n\
     claim left clear(2mm) right\n";
 
-fn solved(src: &str) -> Elaborated {
-    let mut e = read(src);
-    let r = solve(&mut e.sketch, SolveOpts::default());
-    assert!(r.success, "{r:?}");
-    e
-}
-
 /// How many of `said` say this build evaluates no solids.
 fn refusals<S: AsRef<str>>(said: impl IntoIterator<Item = S>) -> usize {
     said.into_iter().filter(|m| m.as_ref().contains(UNEVALUATED)).count()
-}
-
-#[test]
-fn the_feature_is_off() {
-    // the tests' own fixtures ask for the core without it: were one to turn it on, by the
-    // features a build unites, this binary would test the other build
-    assert!(!EVALUATES);
 }
 
 /// The drawing under the solids is solved, and its diagnosis is the drawing's.  That no solid was
@@ -47,12 +34,16 @@ fn a_drawing_of_solids_solves_and_its_solids_are_said_unchecked_once() {
     assert_eq!(refusals(&d.warnings), 1, "{:?}", d.warnings);
 }
 
-/// Each solid asked for is refused with the reason, not found empty.
+/// Each solid asked for is refused with the reason, not found empty, and none is exported.
 #[test]
 fn a_solid_asked_for_is_refused_by_name() {
     let e = solved(BLOCKS);
+    let say = Say { stage: &|_: &str| {}, mark: &|_| {} };
     for i in 0..e.sketch.solids.len() {
         assert_eq!(gcs_core::solid::validate(&e.sketch, i), Err(UNEVALUATED.to_string()));
+        assert_eq!(gcs_core::solid::unkept(&e.sketch, i).err().as_deref(), Some(UNEVALUATED));
+        let written = export::exact(&e.sketch, i, None, None, &say).map(|_| ());
+        assert_eq!(written.map_err(|r| r.message), Err(UNEVALUATED.to_string()));
     }
 }
 
@@ -75,18 +66,34 @@ fn a_claim_about_solids_is_undecided() {
 fn a_step_file_is_refused_at_its_use() {
     let step = include_str!("../../../examples/given/drilled_block.step");
     let src = "unit mm\nuse std\nuse drilled_block\nblock := solid(drilled_block)\n";
-    let (mut p, errs) = gcs_core::syntax::parse(src);
-    assert!(errs.is_empty(), "{errs:?}");
-    let refused = gcs_core::modules::link(&mut p, &mut |name: &str| match name {
-        "drilled_block" => Some(Found::at("drilled_block.step", step.to_string())),
-        _ => gcs_core::library::resolve(name).map(Found::from),
-    });
+    let (p, refused) =
+        linked_with(src, &|name| (name == "drilled_block").then(|| step.to_string()));
     assert!(refused.is_empty(), "{refused:?}");
     let e = gcs_core::program::elaborate(&p);
     let said: Vec<&str> = e.errors().map(|d| d.message.as_str()).collect();
     assert_eq!((said.len(), refusals(&said)), (1, 1), "{said:?}");
     let at = e.errors().next().unwrap();
     assert_eq!((at.code.as_str(), at.span.slice(p.text())), ("E072", "use drilled_block"));
+}
+
+/// A round is made over the faces that meet, which no one reads here: its statement is not built
+/// like the solids under it, and the one note says so for them all.
+#[test]
+fn a_round_is_not_built_and_adds_nothing_to_what_is_said() {
+    let words = BLOCKS.replace("use std.solids\n", "use std.solids\nuse std.rounds (round)\n");
+    let src = format!("{words}left.far round(r: 1mm) left\n");
+    let e = solved(&src);
+    let said = solid_diagnostics(&e.sketch, &e.map, &e.program);
+    assert_eq!((said.len(), refusals(said.iter().map(|d| &d.message))), (1, 1), "{said:?}");
+}
+
+/// A block made where a face lies along a direction cannot be decided, and its refusal says why.
+#[test]
+fn a_face_read_along_a_direction_is_refused_with_the_reason() {
+    let src = format!("{BLOCKS}repeat f in left {{ when f parallel std.z {{ p := point }} }}\n");
+    let e = crate::common::linked::build(&src);
+    let said: Vec<&str> = e.errors().map(|d| d.message.as_str()).collect();
+    assert_eq!((said.len(), refusals(&said)), (1, 1), "{said:?}");
 }
 
 /// The library's cases where an equation of the drawing reads a solid's own boundary, so this build

@@ -25,9 +25,14 @@ fn main() {
     let r = solve(&mut e.sketch, SolveOpts::default());
     let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
     println!("solved: {}, {} degrees of freedom left", r.success, d.dof);
+    // what a front end says of the solids once the drawing solves: here, that none is checked
+    for said in gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &program) {
+        println!("{}", said.message);
+    }
     for i in 0..e.sketch.points.len() {
         // a name the document gave: the library's own points are left out
-        if let Some(name) = e.map.name_of(EntRef::point(i)).filter(|n| !n.starts_with("std.")) {
+        let name = e.map.name_of(EntRef::point(i));
+        if let Some(name) = name.filter(|n| !gcs_core::modules::is_std(n)) {
             let (x, y) = e.sketch.point_xy(i);
             println!("{name} ({x:.6}, {y:.6})");
         }

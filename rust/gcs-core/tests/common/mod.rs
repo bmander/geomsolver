@@ -535,11 +535,5 @@ pub fn view_of(sk: &Sketch, plane: usize) -> View {
 
 /// The upright block between the corners `lo` and `hi`, built by the kernel.
 pub fn block(lo: [f64; 3], hi: [f64; 3]) -> gcs_core::brep::topo::Brep {
-    use gcs_core::brep::build::{prism, Profile, ProfileEdge};
-    let at = |x: f64, y: f64| [x, y, 0.0];
-    let c = [at(lo[0], lo[1]), at(hi[0], lo[1]), at(hi[0], hi[1]), at(lo[0], hi[1])];
-    let sides = (0..4).map(|i| ProfileEdge::Line { a: c[i], b: c[(i + 1) % 4] }).collect();
-    let base = Profile { names: vec![], origin: [0.0; 3], normal: [0.0, 0.0, 1.0],
-                         loops: vec![sides] };
-    prism(&base, lo[2], hi[2]).unwrap()
+    gcs_core::brep::build::block(lo, hi).unwrap()
 }

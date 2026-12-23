@@ -474,13 +474,9 @@ fn in_facet(f: &Facet, x: [f64; 3]) -> Hit {
     Hit::In
 }
 
-/// **Whether this build evaluates solids** (the `solids` feature, on by default): builds them
-/// exactly and by their fields, reads their faces, measures and judges them.  A build without it is
-/// the constraint solver alone — a solid is still drawn, its definition checked as it is written,
-/// a prism's integrals taken and a frame analysed, for none of those reads a boundary — and each way
-/// into the evaluator refuses with `UNEVALUATED`.  A constant, so what lies past a refusal is
-/// checked by every build and linked by none that leaves it out (`tests/unevaluated.rs`,
-/// `scripts/solver-size.sh`).
+/// **Whether this build evaluates solids** (the `solids` feature, on by default).  Without it each
+/// way into the evaluator refuses with `UNEVALUATED`: what that leaves out, and why the guard is a
+/// constant, is docs/contract/architecture.md's.
 pub const EVALUATES: bool = cfg!(feature = "solids");
 
 /// What a build that evaluates no solids says where one is asked for.

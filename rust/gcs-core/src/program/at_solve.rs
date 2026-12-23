@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// are the drawing's own; read at the seeds, each was built twice, once where no one asked for it.
 /// Empty — the seeds — where that pass refused anything or the solve does not settle.
 pub(super) fn stands(e: &Elaborated) -> Stood {
-    if !e.ok() {
+    if !crate::solid::EVALUATES || !e.ok() {
         return Stood::new();
     }
     let mut sk = e.sketch.clone();
@@ -43,6 +43,10 @@ pub(super) fn stands(e: &Elaborated) -> Stood {
 /// does not settle — a pose it stopped at is no answer to read faces at (#571) — or where every
 /// condition comes out there as it did: the elaboration stands as it is.
 pub(super) fn at_solve(e: &mut Elaborated) -> Stood {
+    // a build that evaluates no solids reads no face there either
+    if !crate::solid::EVALUATES {
+        return Stood::new();
+    }
     // a solid a `when` could not read where the drawing is seeded is read again where it solves,
     // though that pass refused the block (#948), where such refusals are all it refused
     let unread = !e.map.unread.is_empty()

@@ -332,9 +332,6 @@ pub(crate) fn about_origin(sk: &Sketch, si: usize, world: &Brep) -> Exact {
 /// bars), about the origin, each face named as `build` names a static solid's (#212): the blank's
 /// by its primitive, a cut's by the placement that cuts it and the cutter's face that made it.
 pub(crate) fn swept(sk: &Sketch, si: usize) -> Result<Exact, String> {
-    if !super::EVALUATES {
-        return Err(super::UNEVALUATED.into());
-    }
     let mm = cad::millimetres(sk);
     if let Some(x) = sk.supplied_exact_solid(si).filter(|x| !x.named.is_empty()) {
         return Ok((*x).clone());

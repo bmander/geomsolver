@@ -152,11 +152,7 @@ impl BodyFaces {
     /// where `remembered`, else built for this reading (a stratum's) — its written terms offered to
     /// the body's own build (#996), whether or not a round reads them yet: the reading that names a
     /// body's faces comes before the rounds over them, and is the stratum those are then built on.
-    #[inline]
     pub(super) fn built(from: &Sketch, body: usize, remembered: bool) -> Result<BodyFaces, String> {
-        if !crate::solid::EVALUATES {
-            return Err(crate::solid::UNEVALUATED.into());
-        }
         let name = from.solids.get(body).ok_or("no such solid")?.name.clone();
         // each face named by its document path (`pocket.near`), as `solid::exact` names them —
         // a swept body's by its blank's primitives and the cutter's faces its cuts left (#212)

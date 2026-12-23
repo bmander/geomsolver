@@ -182,7 +182,11 @@ impl<'a> Reader<'a> {
 /// body with no cut and no common, and one with swept material, whose boundary is the field's.
 /// Refused where its terms are not built exactly (the body's own refusal is said where it is
 /// built): then nothing is known.
+#[inline]
 pub fn unkept(sk: &Sketch, body: usize) -> Result<Vec<Unkept>, String> {
+    if !super::EVALUATES {
+        return Err(super::UNEVALUATED.into());
+    }
     let SolidDef::Body { on, through, bound, .. } = &sk.solids[body].def else {
         return Ok(Vec::new());
     };

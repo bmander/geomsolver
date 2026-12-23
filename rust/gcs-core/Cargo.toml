@@ -46,7 +46,9 @@ path = "tests/unevaluated/main.rs"
 default = ["solids"]
 # The evaluator of solids, the solver's feature of the same name.  Without it Solvent is parsed,
 # elaborated, solved and diagnosed, and a solid is refused by name where one is evaluated.
-solids = ["gcs-solve/solids"]
+# By `default` and not `solids`: the CLI and the ABI take the solver's defaults through a workspace
+# build, and under two sets of features cargo compiles the solver, and all above it, twice.
+solids = ["gcs-solve/default"]
 # The slow tier: tests of ten seconds or more, run by `make test-slow`.
 slow = []
 # The CalculiX oracle of #510's verification corpus, run by `make test-ccx` with `ccx` and `gmsh`

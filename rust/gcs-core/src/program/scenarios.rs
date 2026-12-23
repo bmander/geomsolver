@@ -259,8 +259,10 @@ pub(super) fn drive(
 /// so the rows are made — and their meshes moved by the solve — from there.  Natively alone: the
 /// page's core drives no filled body (`bodies::DRIVES_FILLED`).
 fn stand(sk: &mut Sketch, scenarios: &[Stated]) {
-    // the page's core drives no filled body, so it has none to stand for
-    let wanted = crate::bodies::DRIVES_FILLED && scenarios.iter().any(|s| s.scenario.requirements.iter().any(|r| {
+    // the page's core drives no filled body, nor a build that evaluates no solids: neither has one
+    // to stand for
+    let wanted = crate::solid::EVALUATES && crate::bodies::DRIVES_FILLED
+        && scenarios.iter().any(|s| s.scenario.requirements.iter().any(|r| {
         r.grade() == Grade::Driving && r.output == Output::Deflection && r.along.is_some()
             && matches!(&r.of, Applied::Ent(p) if p.kind == EntKind::Point)
             && !drives(sk, &s.scenario, r)

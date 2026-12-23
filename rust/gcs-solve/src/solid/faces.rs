@@ -183,9 +183,6 @@ impl ListedFaces {
         if body >= sk.solids.len() {
             return Err(Unread::Unbuilt(format!("solid {body} is not drawn")));
         }
-        if !super::EVALUATES {
-            return Err(Unread::Unbuilt(super::UNEVALUATED.into()));
-        }
         if super::cad::contains_sweep(sk, body) {
             return Err(Unread::Field);
         }

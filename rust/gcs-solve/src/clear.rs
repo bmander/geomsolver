@@ -369,9 +369,6 @@ fn measure_pair(
     one: bool,
 ) -> Result<GeometricEvidence, String> {
     use crate::model::SolidRequirement as R;
-    if !solid::EVALUATES {
-        return Err(solid::UNEVALUATED.into());
-    }
     let pa = a.boundary();
     let ca = a.classifier();
     let (cb, pb) = a.relative(b, pose);

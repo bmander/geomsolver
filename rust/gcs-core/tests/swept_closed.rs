@@ -8,7 +8,8 @@
 //! an L-shaped prism's sweep is its two blocks' sweeps united (`sweep(A ∪ B) = sweep(A) ∪
 //! sweep(B)`), each built alone; and every built solid's points agree with membership at seeded
 //! points. Sampled where it samples.
-use crate::brep::{block,simpson};
+use crate::brep::simpson;
+use crate::common::block;
 use gcs_core::brep::boolean::{Op,combined};
 use gcs_core::brep::props::volume;
 use gcs_core::brep::swept::closed::closed;
