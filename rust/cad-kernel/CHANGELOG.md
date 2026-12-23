@@ -12,6 +12,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
   has its outline drawn once to each fineness, not once a point.
+- A blank turned about an axis with a seam given all but along it is read
+  in one half-plane: a gear turned about x was refused, its profile's
+  edge of no length.
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are
