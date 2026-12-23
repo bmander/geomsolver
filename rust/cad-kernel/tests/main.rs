@@ -158,6 +158,7 @@ mod touch_curves;
 mod touch_lunes;
 mod touched_crossings;
 mod traced_meeting;
+mod traced_touches;
 mod trajectories;
 mod tubes;
 mod varying_rounds;

@@ -2942,8 +2942,9 @@ impl<'a> Arrangement<'a> {
         };
         self.say.seeded(started.elapsed().as_secs_f64());
         // (only where both faces may be: a seed beyond their shared box traces nothing on them)
-        seeds.extend(interior.into_iter().filter(|p| (0..3).all(|k| p[k] >= lo[k]-pad && p[k] <= hi[k]+pad))
-            .filter(|&p| !touches.touching(p) && !on_known(p)));
+        let interior: Vec<V> = interior.into_iter().filter(|p| (0..3).all(|k| p[k] >= lo[k]-pad && p[k] <= hi[k]+pad))
+            .filter(|&p| !touches.touching(p) && !on_known(p)).collect();
+        seeds.extend(&interior);
         self.say.tracing(faces,surfaces,&seeds);
         let started = crate::util::clock::Instant::now();
         // beside a ridge's branch, or one marched in both surfaces' parameters, is beside a known meeting
@@ -2962,7 +2963,7 @@ impl<'a> Arrangement<'a> {
         let (surfaces,stretches,spread) = (touches.surfaces,touches.stretches,touches.spread.max(tol.on_curve()));
         let beside = &mut |p: V| touches.beside(p) || super::meeting::on_a_branch(sa,sb,ridged,p,tol);
         let land = &mut |p: V| landing(surfaces,stretches,spread,tol,p);
-        let met = &mut super::ssi::Known {beside,land};
+        let met = &mut super::ssi::Known {beside,land,interior:&interior};
         let mut traced = known.to_vec();
         traced.extend(branches);
         if past {
@@ -3016,6 +3017,7 @@ impl<'a> Arrangement<'a> {
                     return Err(KernelError::failed(format!("a {} and a {} meet in more than {LOOPS} curves no edge crosses, not built yet",
                         sa.kind(),sb.kind())).into())
                 }
+                let met = &mut super::ssi::Known {beside:&mut *met.beside,land:&mut *met.land,interior:&[p]};
                 let more = match super::ssi::trace_landing(sa,sb,&[p],met,lo,hi,tol) {
                     // past a refusal, one refused again stands where the branches read it
                     Err(_) if past => break,
