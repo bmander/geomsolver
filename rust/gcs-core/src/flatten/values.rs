@@ -1526,6 +1526,11 @@ impl<'a> Walk<'a> {
                     continue; // the cause is already reported, at the definition it reads
                 }
                 if let Some(c) = &d.call {
+                    // of a call not made, which is said there (#317)
+                    if self.is_void(&c.inst, prefix) {
+                        vals.fail(d.name.clone());
+                        continue;
+                    }
                     match self.instance_value(&c.inst, &c.member, vals, scope) {
                         Ok(a) => vals.insert(d.name.clone(), a),
                         // a curve's compile reads what it can, and its readers say the rest

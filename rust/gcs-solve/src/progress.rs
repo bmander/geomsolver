@@ -288,6 +288,9 @@ pub enum Made {
     /// A region of the lowering table built and gated against its field (`lowering::lowered`):
     /// the dear part of a round, a region for each edge and corner of a body rounded all over.
     Lowered,
+    /// A solid's own soundness read (`solid::validate`, #534): its face tessellated and held
+    /// simple, its roll found — once for a reading held still, however many solids lead to it.
+    Validated,
 }
 
 /// What an assembly build made and what it used again (#1126). The same events tell a

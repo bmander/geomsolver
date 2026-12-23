@@ -60,6 +60,7 @@ mod clockwise_arc;
 mod closed_characteristics;
 mod closed_class;
 mod closed_scopes;
+mod collapsed_mirror;
 mod collapsed_side;
 mod collapsed_space;
 mod collapsed_tangent;

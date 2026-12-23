@@ -452,6 +452,41 @@ fn an_arc_in_a_face_is_walked_the_way_the_arc_goes() {
     }
 }
 
+/// **A loop is simple where no two of its sides meet but at a shared corner**, however the reader
+/// finds the pairs (#534): stars of random radii, simple, and the same with two corners exchanged,
+/// each judged as every pair of sides judges it.
+#[test]
+fn a_loop_is_simple_as_every_pair_of_its_sides_says() {
+    let mut rng = gcs_core::rng::Rng::new(534);
+    let (mut simple, mut crossed) = (0, 0);
+    for round in 0..200 {
+        let n = 5 + round % 40;
+        let mut pts: Vec<(f64, f64)> = (0..n).map(|k| {
+            let (r, t) = (rng.uniform(5.0, 20.0), std::f64::consts::TAU * k as f64 / n as f64);
+            (r * t.cos(), r * t.sin())
+        }).collect();
+        if round % 2 == 1 {
+            let k = rng.uniform(0.0, n as f64 - 2.0) as usize;
+            pts.swap(k, k + 2);
+        }
+        let turn = |a: (f64, f64), b: (f64, f64), c: (f64, f64)|
+            (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+        let meet = |i: usize, j: usize| {
+            let (a, b, c, d) = (pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n]);
+            turn(a, b, c) * turn(a, b, d) < 0.0 && turn(c, d, a) * turn(c, d, b) < 0.0
+        };
+        let want = !(0..n).any(|i| (i + 2..n).any(|j| (j + 1) % n != i && meet(i, j)));
+
+        let mut sk = Sketch::new();
+        let at: Vec<_> = pts.iter().map(|p| sk.point(p.0, p.1, false, "")).collect();
+        let edges = (0..n).map(|i| EntRef::line(sk.line(at[i], at[(i + 1) % n]))).collect();
+        let f = sk.face(edges, (0..n).map(|i| format!("e{i}")).collect(), "loop");
+        assert_eq!(solid::face_poly(&sk, f, UNIT).is_some(), want, "round {round}: {pts:?}");
+        if want { simple += 1 } else { crossed += 1 }
+    }
+    assert!(simple > 60 && crossed > 60, "{simple} simple, {crossed} crossed");
+}
+
 /// Directed edges with no partner — a mesh a printer's validator refuses.
 pub(super) fn unpaired(m: &mesh::Mesh) -> usize {
     let mut edges = std::collections::BTreeMap::new();

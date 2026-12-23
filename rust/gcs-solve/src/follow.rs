@@ -663,6 +663,9 @@ pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[String], still
             return Err(format!("`{}` does not work out there: {e}", item.text));
         }
     }
+    if let Some(why) = negative(sk) {
+        return Err(why);
+    }
     // after the texts are worked out, which free and hold the unknowns they read
     for n in outer {
         if let Some(&p) = sk.free_vars.get(n) {
@@ -680,6 +683,25 @@ pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[String], still
         return Err("a statement implied where the drawing starts does not hold".into());
     }
     Ok(sys)
+}
+
+/// **A magnitude is never negative at a station either** (#630): one whose number, worked out where
+/// the running number stands, comes to less than nothing — a side of `20mm * (1 - s)` past
+/// `s = 1` — is refused there, as one written negative is (E040).  Its row squares the sign away,
+/// so the solve would draw the positive, and a section past its apex would open out again.
+fn negative(sk: &Sketch) -> Option<String> {
+    let tol = crate::solve::SolveOpts::default().acceptance_tol;
+    sk.constraints.iter()
+        .filter(|c| c.kind.magnitude() && c.states_rows() && c.free.is_none())
+        .find_map(|c| {
+            let v = c.args.get(c.kind.dimension_slot()?)?.num();
+            (v < -tol).then(|| {
+                let what = crate::model::article(&crate::vocab::snake(c.kind.name()));
+                let v = crate::expr::reading(crate::constraints::SpecKind::Length, v);
+                format!("asks for {what} of {v}{}, and a magnitude is never negative",
+                        sk.units.name())
+            })
+        })
 }
 
 /// **The statements the rest of `sk` implies** (#591), by id, ascending: rows of the over part
