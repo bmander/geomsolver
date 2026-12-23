@@ -466,6 +466,14 @@ nothing declares is E101**, so a misspelling is never a degree of freedom. `para
 top of a document (or its `preview`); a component's unknowns are the formals a call leaves unbound
 (1.8). To equate two angles, prefer `l1 angle(l3, l4) l2`.
 
+**Quantities.** A figure of a design table is typed by what it is: `component Shaft(t: Torque)`,
+`param supply: Voltage := 48V`. The words are `Mass`, `Time`, `Current`, `Frequency`,
+`AngularSpeed`, `Speed`, `Force`, `Torque`, `Energy`, `Power`, `Voltage`, `Resistance`, `Pressure`,
+`Density`, `Flux`, `FluxDensity`, `Area` and `Volume`. A power given for a torque is E103 at the
+call; a torque and an energy are one dimension, so either is taken for the other. Write the unit
+(`t: 28Nm`): a bare number is in the document's own units, where a torque is kg·mm²/s². A quantity
+is given and never an unknown (E040), and it reaches a relation over its unit, `t / 1Nm`.
+
 **Parameters that run.** `param t: Angle over (0deg, 360deg)` declares a number that runs over an
 interval: neither a value nor an unknown, so it has no `:=` and no `hint(…)`, and it says what it is
 (`Length`, `Angle` or `Scalar`). Its ends are numbers of that type and increase (E103 otherwise). It
@@ -909,7 +917,8 @@ t0 := Rung(l0, r0, len: 50)
 ```
 
 - **Formals** are an entity kind (`point`, `line`, `circle`, `arc`, `plane`, …), a number type
-  (`Length`, `Angle`, `Int`, `Scalar`, `Side`), a `group` or an interface (below), a `set`
+  (`Length`, `Angle`, `Int`, `Scalar`, `Side`, or a quantity: `Torque`, `Force`, `Power`,
+  `Pressure`, `Mass`, `Area`, …, 1.6), a `group` or an interface (below), a `set`
   (1.13), or a `path`: a line,
   an arc, a circle, a spline or a curve, whose words are settled by what the call gives it
   (`m coincident g`, `g tangent(at: m) l`); given anything else, E103 at the argument.  A face

@@ -143,7 +143,7 @@ pub fn to_program(sk: &Sketch) -> Program {
 /// (`Sketch::parameters`, #391 S1).
 fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
     let free = sk.free_vars.iter().filter(|(_, &p)| !sk.params[p as usize].fixed).map(|(n, &p)| {
-        (n, p, sk.free_dimensions.get(n).map_or(Ty::Scalar, |&d| Ty::of_dim(d)))
+        (n, p, sk.free_dimensions.get(n).and_then(|&d| Ty::of_dim(d)).unwrap_or(Ty::Scalar))
     });
     let shared = sk.shared.iter().map(|(n, s)| (n, s.param, Ty::Scalar));
     free.chain(shared)
@@ -164,7 +164,7 @@ fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
             text: String::new(),
             span: Span::default(),
             input: Some(Input {
-                ty: Some(Ty::of_dim(r.dim)),
+                ty: Some(Ty::of_dim(r.dim).unwrap_or(Ty::Scalar)),
                 seed: None,
                 over: Some(crate::syntax::Over {
                     from: (num(r.from), Span::default()),
