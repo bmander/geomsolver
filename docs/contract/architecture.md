@@ -108,6 +108,30 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   resolves it.  `sheet`, `set_sheet`, `style_of` and `style_named` are the trait
   `style::Presented`, implemented for `Sketch` in `style.rs`: a crate adds no method to
   another's type, so a caller imports the trait.  The sketch stays the one document a handle names, so the ABI is unchanged.
+* **the solver without its evaluator** (`solid::EVALUATES`): a program that solves constraints and
+  evaluates no solid takes `gcs-core`, or `gcs-solve` under it, with `default-features = false`,
+  which turns the `solids` feature off.  The feature is on by default, so the ABI, the CLI, the app
+  and the suites are the whole engine.  **The solids stay the solver's** (#409, step 6): this is
+  one crate built two ways and no second boundary, since the evaluator's memos live among the
+  model's own.
+  * *What it leaves out* is whatever reads a body's exact boundary: building, meshing and
+    exporting a solid, its faces, measures and claims, a field, a driven filled body, and a body
+    given by a STEP file; and a scenario on a solid, or a deflection of one that drives, which
+    find their supports and loads on its faces.  What reads none stays: constraints, frames,
+    motions, a beam frame's analysis, and an integral over a prism, which is read off its face.
+  * *It refuses, and never passes over.*  Each way into the evaluator answers
+    `solid::UNEVALUATED`: a claim about solids is undecided, a `use` of a STEP file is refused where
+    it stands, an equation that drives the drawing by a solid's boundary is refused as one the solve
+    cannot read, and a drawing with solids is told once (N080, and once in the diagnosis) that none
+    of them was checked.
+  * *The guard is a constant, not a `#[cfg]`*: `if !EVALUATES { return … }` at the way in, so every
+    build checks the code behind it, and the linker drops what no call reaches.  A new way into the
+    evaluator needs the guard.  A wrapper whose callers go on into the kernel with its answer is
+    `#[inline]`, or their code is kept for an answer that never comes.
+  * *Gates*: `gcs-core/tests/unevaluated` (the solver's own tests again, and the refusals) and
+    `scripts/solver-size.sh`, which fails where the kernel is linked again.  Both need
+    `--no-default-features`, and CI's `solver` job runs them.  It is compiled whole either way: the
+    feature makes what is linked smaller, and the build little faster.
 * **ABI** (`rust/gcs-ffi/`): one flat C ABI over the core, built twice — a self-contained
   `wasm32-unknown-unknown` module and a native `cdylib`, where the *panic boundary* is checked
   (`gcs-ffi/tests/panic_boundary.rs`): `guard`'s `catch_unwind` only catches on native (wasm

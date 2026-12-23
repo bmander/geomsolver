@@ -92,6 +92,9 @@ pub(crate) fn build(sk: &Sketch, si: usize) -> Result<Exact, String> {
 /// goes on from (#996).  Only the reading of a body's faces offers one.
 pub(crate) fn build_stratum(sk: &Sketch, si: usize, offer: bool)
     -> Result<(Exact, Option<crate::brep::recipe::Offered>), String> {
+    if !super::EVALUATES {
+        return Err(super::UNEVALUATED.into());
+    }
     let _holding = sk.caches.held.open();
     crate::progress::made(crate::progress::Made::Built, || sk.solids[si].name.clone());
     let mm = cad::millimetres(sk);

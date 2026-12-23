@@ -44,7 +44,9 @@ impl Exact {
 /// Solid `body` of the sketch built by this kernel. A body with swept cuts is admitted to the
 /// generating-sweep class first (`admission` where the host made it, else here). A body built with
 /// no face is refused as empty (`emptied`), however it was built, so no file is written of it.
+#[inline]
 pub fn exact(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,tolerance: Option<Tolerance>,say: &Say) -> Result<Exact,ExportRefusal> {
+    if !crate::solid::EVALUATES { return Err(ExportRefusal::at(Stage::Blank,crate::solid::UNEVALUATED)) }
     let _holding = sk.caches.held.open();
     let built = build(sk,body,admitted,tolerance,say)?;
     if built.solid.faces().is_empty() {
@@ -383,6 +385,7 @@ pub fn step(exact: &Exact,name: &str,tolerance: Option<Tolerance>,say: &Say) -> 
 /// sliver checks, STEP fitting and verification are always the current export's.
 fn part(sk: &Sketch, i: usize, tolerance: Option<Tolerance>, say: &Say)
     -> Result<Exact, ExportRefusal> {
+    if !crate::solid::EVALUATES { return Err(ExportRefusal::at(Stage::Blank,crate::solid::UNEVALUATED)) }
     use crate::progress::{made, Made};
     let name = || sk.solid_name(i);
     if let Some(cache) = sk.caches.incremental.as_ref()
@@ -887,6 +890,7 @@ struct Build {
 impl Builder {
     /// The build of solid `body` of `sk` (a copy of the sketch is kept), or why it has none.
     pub fn new(sk: &Sketch,body: usize) -> Result<Builder,ExportRefusal> {
+        if !crate::solid::EVALUATES { return Err(ExportRefusal::at(Stage::Blank,crate::solid::UNEVALUATED)) }
         if body >= sk.solids.len() { return Err(ExportRefusal::at(Stage::Blank,"no such solid in this drawing")) }
         let mut build = Build::new(sk,body,false)?;
         build.reads = crate::solid::reads(sk,body,0.);
@@ -1106,7 +1110,7 @@ pub fn supply_exact_of(sk: &Sketch,i: usize) {
 /// its volume 0 (#618), where only a file of it is refused as empty (`exact`, #617).
 fn supply_each(sk: &Sketch,solids: impl Iterator<Item=usize>) {
     // a sketch that leaves meshing to its host has its surfaces supplied by it
-    if sk.field_meshing.get() != crate::solid::FieldMeshing::Now { return }
+    if !crate::solid::EVALUATES || sk.field_meshing.get() != crate::solid::FieldMeshing::Now { return }
     for i in solids { supply_one(sk,i) }
 }
 

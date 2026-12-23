@@ -290,6 +290,9 @@ impl EvaluatedSolid {
         si: usize,
         policy: ApproximationPolicy,
     ) -> Result<Self, String> {
+        if !crate::solid::EVALUATES {
+            return Err(crate::solid::UNEVALUATED.into());
+        }
         // read only where it is used: an object on its way or refused reads no primitive's box
         let unit = || match policy {
             ApproximationPolicy::Report => Ok(REPORT_UNIT),

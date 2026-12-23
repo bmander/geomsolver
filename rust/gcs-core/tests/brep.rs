@@ -1,6 +1,7 @@
 //! The Rust B-rep kernel's primitives (docs/rust-kernel-plan.md, rung 1), held to arithmetic:
 //! every prism and revolution a valid closed boundary, and its volume — read off its loops by
 //! Green's theorem, nothing meshed — the closed form to rounding.
+use crate::common::block;
 use gcs_core::brep::build::{prism,revolve,Profile,ProfileEdge};
 use gcs_core::brep::geom::{Frame,Rigid,V};
 use gcs_core::brep::props::volume;
@@ -21,10 +22,6 @@ const XZ: V = [0.,1.,0.];
 
 fn scale3(a: V,s: f64) -> V { [a[0]*s,a[1]*s,a[2]*s] }
 
-pub(crate) fn block(lo: V,hi: V) -> gcs_core::brep::topo::Brep {
-    let p = Profile {names:vec![],origin:[0.,0.,0.],normal:XY,loops:vec![poly(&[[lo[0],lo[1],0.],[hi[0],lo[1],0.],[hi[0],hi[1],0.],[lo[0],hi[1],0.]])]};
-    prism(&p,lo[2],hi[2]).unwrap()
-}
 /// An upright rod of radius `r` about `(c[0], c[1])`, over the heights `z`.
 pub(crate) fn rod(c: V,r: f64,z: [f64;2]) -> gcs_core::brep::topo::Brep {
     prism(&Profile {names:vec![],origin:[0.,0.,0.],normal:XY,loops:vec![vec![arc([c[0],c[1],0.],r,XY,[1.,0.,0.],None)]]},z[0],z[1]).unwrap()

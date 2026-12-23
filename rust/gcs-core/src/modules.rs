@@ -419,6 +419,9 @@ fn given(found: &Found) -> Arc<Given> {
 /// The one solid a STEP text gives, or why none: the kernel's refusal as it says it, or how many
 /// solids it gives where it gives several — one given body is one solid.
 fn read(text: &str, digest: u64) -> Result<Arc<Body>, String> {
+    if !crate::solid::EVALUATES {
+        return Err(crate::solid::UNEVALUATED.into());
+    }
     let mut reading = crate::brep::step_read::reading(text).map_err(|r| r.to_string())?;
     match reading.solids.len() {
         1 => Ok(Arc::new(Body::new(reading.solids.pop().expect("one solid").brep, digest))),

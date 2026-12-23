@@ -382,6 +382,16 @@ fn face_said(sk: &Sketch, map: &SourceMap, fi: usize, fault: &crate::solid::Face
 /// swept from a face that has a fault of its own (`solid::face_fault`) follows from the face: the
 /// fault is said once at the face, and the solid's statement says it is not built.
 pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag> {
+    // a build that evaluates no solids checked none of them: said once, at the first drawn, rather
+    // than passed over
+    if !crate::solid::EVALUATES {
+        if sk.solids.is_empty() {
+            return Vec::new();
+        }
+        let (span, stmt) = place.site(map.site_of(EntRef::solid(0)));
+        return vec![Diag::new(Code::N080, span, stmt, format!(
+            "not built, nor any other solid here: {}", crate::solid::UNEVALUATED))];
+    }
     let causes = Causes::new(sk);
     // each root swept from a face with a fault (a prism, a prism through everything, a
     // revolution: `Solid::face`), by the face (#962), each face's fault read once

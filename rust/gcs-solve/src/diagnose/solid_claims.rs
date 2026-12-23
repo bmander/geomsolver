@@ -340,11 +340,32 @@ impl ClaimJudge {
     /// judged.
     pub fn step(&mut self, sk: &Sketch) -> bool {
         let Some(c) = sk.solid_claims.get(self.claim) else { return true };
+        let pose = self.pose(sk, c);
+        self.poses.push(pose);
+        if self.poses.len() >= pose_count(c) {
+            self.verdicts.push(SolidVerdict {
+                stmt: c.stmt,
+                text: describe_solid_claim(sk, c),
+                sweep: c.over.clone(),
+                poses: std::mem::take(&mut self.poses),
+            });
+            self.reading = None;
+            self.claim += 1;
+        }
+        self.done(sk)
+    }
+
+    /// Claim `c`, the one in hand, at its next pose: undecided where this build evaluates no
+    /// solids.
+    fn pose(&mut self, sk: &Sketch, c: &SolidClaim) -> SolidPose {
         let k = self.poses.len();
-        let reading = self.reading.get_or_insert_with(|| poses_of(sk, c));
         let sample = |k: usize| c.over.as_ref()
             .map(|sw| sw.sample(k, SWEEP_STEPS).expect("inclusive nonzero sweep intervals"));
-        let pose = match reading {
+        if !crate::solid::EVALUATES {
+            let evaluation = Err(crate::solid::UNEVALUATED.into());
+            return SolidPose { parameter: sample(k), evaluation };
+        }
+        match self.reading.get_or_insert_with(|| poses_of(sk, c)) {
             Poses::Current => SolidPose {
                 parameter: None,
                 evaluation: self.current_pose.clone().and_then(|()| geometry(sk, c)),
@@ -381,19 +402,7 @@ impl ClaimJudge {
                 sampled_pose(sk, c, c.over.as_ref().expect("a sweep"), t)
             }
             Poses::Failing(e) => SolidPose { parameter: sample(k), evaluation: Err(e.clone()) },
-        };
-        self.poses.push(pose);
-        if self.poses.len() >= pose_count(c) {
-            self.verdicts.push(SolidVerdict {
-                stmt: c.stmt,
-                text: describe_solid_claim(sk, c),
-                sweep: c.over.clone(),
-                poses: std::mem::take(&mut self.poses),
-            });
-            self.reading = None;
-            self.claim += 1;
         }
-        self.done(sk)
     }
 
     /// Judge the rest of the claim in hand: whether every claim is now judged.

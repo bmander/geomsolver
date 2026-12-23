@@ -615,7 +615,7 @@ fn kernel_tray(outline: &[[f64; 2]], corners: &[f64]) -> (gcs_core::brep::topo::
     let up = [0.0, 0.0, 1.0];
     let pocket = prism(&Profile { origin: [0.0, 0.0, floor], normal: up, loops: vec![edges], names: vec![] }, 0.0, 11.0)
         .unwrap();
-    let plate = crate::brep::block([-60.0, -40.0, 0.0], [60.0, 40.0, 20.0]);
+    let plate = crate::common::block([-60.0, -40.0, 0.0], [60.0, 40.0, 20.0]);
     let mut b = combined(&plate, &pocket, Op::Cut, 0.0).unwrap();
     b.rename_faces(|i, n| *n = format!("face {i}").into());
     (b, rim)

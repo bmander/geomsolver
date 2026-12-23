@@ -8,7 +8,9 @@ description = "Test fixtures shared by the core's and the CLI's suites: document
 # A dev-dependency of gcs-core and gcs-cli only, so nothing here links into the cdylib, the
 # wasm or `solventc`.
 [dependencies]
-gcs-core = { path = "../gcs-core" }
+# Without its default features: a fixture asks for no more of the core than the suite it is linked
+# into does, or the build with `solids` off (`gcs-core/tests/unevaluated`) would have them on.
+gcs-core = { path = "../gcs-core", default-features = false }
 
 [lib]
 path = "src/lib.rs"

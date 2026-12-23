@@ -135,7 +135,11 @@ impl BodyFaces {
     /// rounds): what an analysis reads (#510 P7), where `read` is what those terms read.  A body
     /// nothing reads the faces of is the stratum `cached` already holds; any other is remembered
     /// in `Caches::whole`, its B-rep the drawing's own (`Sketch::exact_solid`).
+    #[inline]
     pub fn whole(sk: &Sketch, body: usize) -> Result<std::sync::Arc<BodyFaces>, String> {
+        if !crate::solid::EVALUATES {
+            return Err(crate::solid::UNEVALUATED.into());
+        }
         if readers_of(sk, body).is_empty() {
             return cached(sk, body);
         }

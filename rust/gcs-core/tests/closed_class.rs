@@ -162,7 +162,7 @@ fn a_leaning_bar_turned_wholly_through_a_ring_sector_bores_its_shadow() {
     let e = fixtures::read(&crate::prism_twists::turned_bar(lean,[[10.,-0.5],[11.,-0.5],[11.,0.5],[10.,0.5]],0.6,0.));
     let Class::Closed(found) = class(&e,"part") else { panic!("the closed class") };
     assert!(found.screw().unwrap().is_turn(),"a turn");
-    let bar = crate::brep::block([10.,-0.5,-0.6],[11.,0.5,0.6]).moved(&Rigid::turn([0.;3],[1.,0.,0.],-f64::to_radians(lean)));
+    let bar = crate::common::block([10.,-0.5,-0.6],[11.,0.5,0.6]).moved(&Rigid::turn([0.;3],[1.,0.,0.],-f64::to_radians(lean)));
     let whole = crate::swept_closed::revolved_volume(&bar);
     let ring = std::f64::consts::PI/3.*(144.-64.);
     near(exported(&e,"part"),ring-whole/6.,1e-9);
@@ -297,7 +297,7 @@ fn the_fast_path_and_the_one_arrangement_agree_where_both_build() {
     assert!(matches!(class(&e,"part"),Class::Subtraction(_)),"the planar subtraction class's");
     let fast = exported(&e,"part");
     let drum = gcs_core::brep::build::prism(&gcs_core::brep::build::disc([6.,0.,-5.],[1.,0.,0.],2.),0.,8.).unwrap();
-    let plate = crate::brep::block([0.,-5.,0.],[20.,5.,4.]);
+    let plate = crate::common::block([0.,-5.,0.],[20.,5.,4.]);
     let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:0.,advance:16.*std::f64::consts::TAU});
     let cut = gcs_core::brep::graph::cut_from(&plate,&drum,&path,[0.,1.],0.002,1e-6).unwrap();
     let arranged = gcs_core::brep::props::volume(&cut);
@@ -361,7 +361,7 @@ fn a_fitted_sheet_lying_in_a_candidates_plane_is_one_surface_with_it() {
     let aside = Surface::Plane(Frame::new([6.+1e-5,0.,0.],[1.,0.,0.],[0.,1.,0.]));
     assert!(!gcs_core::brep::ssi::same(&plate.faces()[lying[0]].surface,&aside,1e-6));
     // the reduced Boolean: the plate and the block whose face holds the bar's end face's plane
-    let block = crate::brep::block([-42.,-48.,-49.],[6.,48.,47.]);
+    let block = crate::common::block([-42.,-48.,-49.],[6.,48.,47.]);
     let complex = gcs_core::brep::boolean::arrangement_within(&plate,&[&block],1e-6).unwrap();
     let volumes = crate::complex::volumes(&complex);
     assert_eq!(volumes.len(),2,"{volumes:?}");

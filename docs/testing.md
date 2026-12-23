@@ -68,6 +68,17 @@ Every machine computes the same split, and the parts cover the binary exactly on
 prints a part).  The libtest runner is used and not one that runs each test in a process of its
 own, for the same fixtures.
 
+**The solver without solids is a job of its own**, `solver`: `gcs-core` with
+`--no-default-features` ([architecture.md](contract/architecture.md)), the suite
+`tests/unevaluated` and then `scripts/solver-size.sh`, which measures what a program that only
+solves constraints links.  It is a second build of both crates, so `make test-changed` leaves it to
+CI; run the two by hand after adding a way into the evaluator of solids:
+
+```
+cargo test --manifest-path rust/Cargo.toml -p gcs-core --no-default-features --test unevaluated
+scripts/solver-size.sh
+```
+
 **The kernel's suite is a job of its own**, `kernel`: `cargo test -p cad-kernel`, its suite and
 its documentation tests on one machine, which compiles the kernel and its tests' one reference and
 nothing of the solver, so the job is also the proof that the crate's tests stand alone.  It also

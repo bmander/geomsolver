@@ -289,7 +289,7 @@ fn a_tool_no_convex_revolution_under_any_motion_is_refused_by_name() {
 fn a_box_along_a_spline_frame_is_its_sections_planar_sweep() {
     let e = example("path.sv");
     let (_,path,roll) = sweep(&e,"groove");
-    let tool = crate::brep::block([0.;3],[1.,2.,3.]);
+    let tool = crate::common::block([0.;3],[1.,2.,3.]);
     let built = closed(&tool,&path,roll,0.002,1e-6).unwrap_or_else(|u| panic!("{u:?}"));
     built.check(gcs_core::brep::geom::tolerance(built.size())).unwrap();
     agrees_over(&built,&tool,&path,roll);

@@ -532,3 +532,8 @@ pub fn view_of(sk: &Sketch, plane: usize) -> View {
     let axis = |i: u32| EntRef::new(gcs_core::model::EntKind::Axis, i as usize);
     View { plane, u: axis(pl.u), v: axis(pl.v), origin: EntRef::point(pl.origin as usize) }
 }
+
+/// The upright block between the corners `lo` and `hi`, built by the kernel.
+pub fn block(lo: [f64; 3], hi: [f64; 3]) -> gcs_core::brep::topo::Brep {
+    gcs_core::brep::build::block(lo, hi).unwrap()
+}

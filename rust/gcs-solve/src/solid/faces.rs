@@ -292,7 +292,11 @@ pub struct Layered {
 impl Layered {
     /// The faces `listed` of solid `body` read in each of its `layers`, or why its boundary is
     /// not read (`Unread`, the first layer's that is not).
+    #[inline]
     pub fn read(sk: &Sketch, layers: &Layers, listed: &[FacePath]) -> Result<Layered, Unread> {
+        if !super::EVALUATES {
+            return Err(Unread::Unbuilt(super::UNEVALUATED.into()));
+        }
         let layers = (0..layers.bodies.len()).map(|k| {
             layers.read(sk, listed, k).map(|l| (Meets::of(&l), Lays::of(&l)))
         }).collect::<Result<Vec<_>, _>>()?;
@@ -311,7 +315,11 @@ impl Layered {
 
 /// `BodyFaces::read`, remembered against what it reads (`Caches::faces`): the stratum, so
 /// a round's own numbers do not build its body again.
+#[inline]
 pub fn cached(sk: &Sketch, body: usize) -> Result<std::sync::Arc<BodyFaces>, String> {
+    if !super::EVALUATES {
+        return Err(super::UNEVALUATED.into());
+    }
     // where the drawing is held still the stratum is read once for the reading (#994), its key
     // walked once rather than by every region of every edge and corner over the body
     sk.caches.held.stratum(body, || {

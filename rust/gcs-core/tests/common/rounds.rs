@@ -827,7 +827,7 @@ pub fn volume(e: &gcs_core::program::Elaborated, name: &str) -> f64 {
 /// The volume of `b` within the box `lo`–`hi`: `b` kept in common with the box, exactly.
 pub fn volume_within(b: &gcs_core::brep::topo::Brep, lo: V, hi: V) -> f64 {
     use gcs_core::brep::boolean::{combined, Op};
-    let boxed = combined(b, &crate::brep::block(lo, hi), Op::Common, 0.0)
+    let boxed = combined(b, &super::block(lo, hi), Op::Common, 0.0)
         .unwrap_or_else(|why| panic!("kept in a box: {why:?}"));
     gcs_core::brep::props::volume(&boxed)
 }

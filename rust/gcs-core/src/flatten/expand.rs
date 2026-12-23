@@ -2543,6 +2543,9 @@ impl super::values::Names for Asked<'_, '_> {
         };
         let layered = match &listed.read {
             Ok(layered) => layered,
+            Err(_) if !crate::solid::EVALUATES => {
+                return Some(Err(crate::solid::UNEVALUATED.into()));
+            }
             // a boundary the seeds do not build may be built where the drawing solves: read
             // again there, and said only if it is not built there either (#948)
             Err(_) => {
