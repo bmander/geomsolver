@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.261] A face drawn is measured** (#312). `integral(EXPR over p in f)` is over a face drawn in a
+plane as over a solid's, so `std.measures`' words claim one with no solid made of it: `claim
+area(>= 80mm^2) slot`, `claim 2 * 7 * 2.51mm^2 / integral(1 over p in slot) <= 0.45` for how full a
+slot is wound, `claim moment(i: I, about: axis) f`, `claim g centroid f`. It is read off its edges,
+holes and all, exactly, where the drawing stands, so it is claimed and drives nothing yet, and its
+body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
+faces were (E040, "`slot` is a face").
+
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
 lettering; 824 and 1,126 now, the same boat):

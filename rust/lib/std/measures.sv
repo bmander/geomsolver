@@ -1,6 +1,6 @@
 // `std.measures`: what a body is made of, and where (§6.25) — each word an equation of integrals
-// over a solid, a face of one, a beam, a line a beam is drawn on or an instance's bodies, by the
-// set's own measure (a volume, an area, a member's section along its length).  Stated, each holds
+// over a solid, a face of one, a face drawn (claimed only), a beam, a line a beam is drawn on or
+// an instance's bodies, by the set's own measure (a volume, an area, a member's section along its length).  Stated, each holds
 // its equation; claimed, it is judged on the solved drawing; given a bound (`claim mass(<= 2kg)
 // arm`), its equation is that bound.  A number a word states may read an unknown the drawing
 // declares, which its row then determines: `mass(M) boat` sizes nothing and says what it weighs.
@@ -16,7 +16,7 @@ mass(m) B := {
   integral(density(p) over p in B) == m
 }
 
-// A face's area: `area(L * B) hull.water`.
+// A face's area: `area(L * B) hull.water`, `claim area(>= 80mm^2) slot`.
 area(a) F := {
   integral(1 over p in F) == a
 }
