@@ -515,8 +515,11 @@ impl Constraint {
             CKind::SplineTangentLine | CKind::CurveTangentLine | CKind::PointOnLine3 => &[1],
             // a rate held along, across or square to a line (#365), over the line's unit
             CKind::Rate => &[1],
-            // two points level along a line: `(q − p)·t̂`
-            CKind::Level => &[2],
+            // a point on a line, across its unit (#495)
+            CKind::PointOnLine => &[1],
+            // two points level along a line: `(q − p)·t̂`; a pair mirrored in one, across its
+            // unit and along it (#495)
+            CKind::Level | CKind::Symmetric => &[2],
             CKind::Coincident
             | CKind::Distance
             | CKind::Midpoint
@@ -536,7 +539,6 @@ impl Constraint {
             // a distance from a line is nil from one of no length, so the row is its number
             | CKind::ParallelDistance
             | CKind::EqualLength
-            | CKind::PointOnLine
             | CKind::PointLineDistance
             | CKind::PointOnCircle
             | CKind::Radius
@@ -547,7 +549,6 @@ impl Constraint {
             | CKind::TangentCircleCircle
             // two rounds' radii, no line among them (#962)
             | CKind::TangentCirclesAt
-            | CKind::Symmetric
             | CKind::PointOnSpline
             | CKind::SplineCurvature
             | CKind::PointAlongLine
