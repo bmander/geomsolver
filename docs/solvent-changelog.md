@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.257] A contact's place tied to an unknown.** `q coincident(t == s + 120deg) path` stands 120
+further along the path than `p coincident(t == s) path`: a pin may be a number times a declared
+unknown plus a number, `t == 2 * s - 30deg`, the place worked out from the unknown and no equation
+added.  Through 0.256 a pin over an unknown was the bare name, and anything else E103 (#75).
+
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
 lettering; 824 and 1,126 now, the same boat):

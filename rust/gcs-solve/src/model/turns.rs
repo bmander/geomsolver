@@ -83,11 +83,29 @@ pub struct Images {
     pub datums: std::collections::BTreeMap<EntRef, Vec<EntRef>>,
 }
 
-/// A derived parameter: its value is `Σ w·x[base]`, over parameters that are not derived.
+/// A derived parameter: its value is `Σ w·x[base] + plus`, over parameters that are not derived.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Derivation {
     pub param: u32,
     pub terms: Vec<(u32, f64)>,
+    pub plus: f64,
+}
+
+/// **A contact's place tied to an unknown** (`t == s + 120`, #75): `m` times the shared unknown
+/// `of`, plus `c`.  Not an equation beside the contact's: the place is worked out, as a ring's
+/// copy is, so the drawing counts one unknown for however many places are tied to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tie {
+    pub param: u32,
+    pub of: u32,
+    pub m: f64,
+    pub c: f64,
+}
+
+impl Tie {
+    fn derivation(&self) -> Derivation {
+        Derivation { param: self.param, terms: vec![(self.of, self.m)], plus: self.c }
+    }
 }
 
 impl Derivation {
@@ -98,7 +116,7 @@ impl Derivation {
         for &(b, w) in &self.terms {
             v += w * x[b as usize];
         }
-        v
+        v + self.plus
     }
 }
 
@@ -321,10 +339,12 @@ impl Sketch {
                             out.push(Derivation {
                                 param: p.x,
                                 terms: vec![(q.x, c), (q.y, -s), (o.x, 1.0 - c), (o.y, s)],
+                                plus: 0.0,
                             });
                             out.push(Derivation {
                                 param: p.y,
                                 terms: vec![(q.x, s), (q.y, c), (o.x, -s), (o.y, 1.0 - c)],
+                                plus: 0.0,
                             });
                         }
                         EntKind::Axis => {
@@ -341,7 +361,7 @@ impl Sketch {
                                     let w = if i == j { 1.0 - r[i][j] } else { -r[i][j] };
                                     terms.push((a[j], w));
                                 }
-                                out.push(Derivation { param: copy[i], terms });
+                                out.push(Derivation { param: copy[i], terms, plus: 0.0 });
                             }
                         }
                         _ => {}
@@ -350,10 +370,13 @@ impl Sketch {
                 EntKind::Circle | EntKind::Arc => out.push(Derivation {
                     param: self.round_radius(t.copy) as u32,
                     terms: vec![(self.round_radius(t.rep) as u32, 1.0)],
+                    plus: 0.0,
                 }),
                 _ => {}
             }
         }
+        // a contact's place tied to an unknown (#75), which nothing derives
+        out.extend(self.ties.iter().map(Tie::derivation));
         // with no image and nothing carried rigidly, no base is derived
         if self.mirrors.is_empty() && self.rigid.is_empty() {
             return out;
@@ -366,7 +389,7 @@ impl Sketch {
             }
             for (k, (c, r)) in copy.into_iter().zip(rep).enumerate() {
                 let w = if m.negated >> k & 1 == 1 { -1.0 } else { 1.0 };
-                out.push(Derivation { param: c, terms: vec![(r, w)] });
+                out.push(Derivation { param: c, terms: vec![(r, w)], plus: 0.0 });
             }
         }
         // a number a frame carries rigidly while it is placed (#904 A5)
@@ -399,10 +422,22 @@ impl Sketch {
         out
     }
 
+    /// Whether no parameter is worked out from another.
+    fn derives_nothing(&self) -> bool {
+        self.turns.is_empty() && self.mirrors.is_empty() && self.rigid.is_empty()
+            && self.ties.is_empty()
+    }
+
+    /// The unknown the place `p` is worked out from, and the `(m, c)` it is worked out by: `p`
+    /// itself, 1 and 0, where it is tied to none.
+    pub fn tied_to(&self, p: u32) -> (u32, f64, f64) {
+        self.ties.iter().find(|t| t.param == p).map_or((p, 1.0, 0.0), |t| (t.of, t.m, t.c))
+    }
+
     /// Whether each parameter is derived, by index — empty for a sketch with no ring, no image
     /// and nothing carried rigidly, which every reader takes as "none is".
     pub fn derived_mask(&self) -> Vec<bool> {
-        if self.turns.is_empty() && self.mirrors.is_empty() && self.rigid.is_empty() {
+        if self.derives_nothing() {
             return Vec::new();
         }
         let mut m = vec![false; self.params.len()];
@@ -415,7 +450,7 @@ impl Sketch {
     /// Write every derived parameter's value from its bases — after anything writes the
     /// parameter vector (`set_x`), and after a build.
     pub fn settle_turns(&mut self) {
-        if self.turns.is_empty() && self.mirrors.is_empty() && self.rigid.is_empty() {
+        if self.derives_nothing() {
             return;
         }
         for d in self.derived() {
@@ -430,7 +465,7 @@ impl Sketch {
         for &(b, w) in &d.terms {
             v += w * self.params[b as usize].value;
         }
-        self.params[d.param as usize].value = v;
+        self.params[d.param as usize].value = v + d.plus;
     }
 
     /// The turn of a turned curve's view, about its centre's place in that view: worked out once
@@ -452,6 +487,7 @@ impl Sketch {
 }
 
 // Object file schema.
-crate::record!(Derivation { param, terms });
+crate::record!(Derivation { param, terms, plus });
+crate::record!(Tie { param, of, m, c });
 crate::record!(Mirror { copy, rep, negated, datum, beside });
 crate::record!(Turn { copy, rep, about, k, n });

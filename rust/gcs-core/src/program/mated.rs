@@ -226,7 +226,7 @@ fn carry(sk: &mut Sketch, part: &Mated) -> Option<()> {
         for i in 0..3 {
             let mut terms = if point { vec![(c.o[i], 1.0)] } else { Vec::new() };
             terms.extend((0..3).map(|j| (e[j][i], k[j])));
-            rigid.push(Derivation { param: qs[i], terms });
+            rigid.push(Derivation { param: qs[i], terms, plus: 0.0 });
         }
         made.extend(qs);
     };

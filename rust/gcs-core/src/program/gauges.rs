@@ -141,7 +141,7 @@ pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st
                 // a `fix` holds a number, and an unknown is not one — but a joint's number left
                 // unstated is its frame's to say, once, naming the joint (`program::motions`)
                 let joint = e.kind == EntKind::Frame && matches!(field, "ratio" | "advance");
-                if let (Arg::Tie { .. }, true) = (a, joint) {
+                if matches!(a, Arg::Tie { m, c, .. } if joint && (*m, *c) == (1.0, 0.0)) {
                     continue;
                 }
                 if let Arg::Tie { span, .. } = a {

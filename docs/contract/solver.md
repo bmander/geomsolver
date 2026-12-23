@@ -82,6 +82,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise, and
   for a name a dimension also reads: `Fault::Place`). `remove` retires it with its last owner;
   `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
+  **A place tied to it by a number is derived, never a row** (#75): `t == s + 120deg` (`Arg::Tie`'s
+  `m`, `c`; the JSON's `times`, `plus`) owns a `Param` of its own that `Sketch::ties` works out
+  from the unknown, folded into its column as a ring's copy is (`Sketch::derived`), so any number
+  of places tied to one unknown are one freedom. A tied contact off its curve's end moves the
+  unknown back (`curve::clamp_contacts`); the unknown lives while a contact owns it or a tie reads
+  it. A joint's `ratio`/`advance` takes the bare name alone.
   **A point at a fraction of a line's run or an arc's turn** (#248, 0.82): `m coincident(t == 0.25)
   g` is `PointAlongLine` / `PointAlongArc` (twins in space `PointAlongLine3` / `PointAlongArc3`,
   `reading::in_space` carrying the place), chosen in `infix_op` only where `t` is written (a pin or
