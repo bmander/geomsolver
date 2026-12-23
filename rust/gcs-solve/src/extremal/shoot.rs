@@ -60,6 +60,23 @@ impl Ends {
         ([l[0], l[1]], [(l[2] - l[0]) / n, (l[3] - l[1]) / n], n)
     }
 
+    /// How far apart the ends are, and the direction from the first to the last.
+    fn chord(&self) -> (f64, f64) {
+        let (x, y) = (self.b[0] - self.a[0], self.b[1] - self.a[1]);
+        (x.dhypot(y), y.datan2(x))
+    }
+
+    /// Whether the length is the chord's (`TAUT`), with no line touched on the way.
+    fn taut(&self) -> bool {
+        let (c, _) = self.chord();
+        self.lines.is_empty() && c > 0.0 && (self.len - c).abs() <= TAUT * c
+    }
+
+    /// `u` of the way along the segment between the ends.
+    fn along(&self, u: f64) -> [f64; 2] {
+        std::array::from_fn(|i| self.a[i] + u * (self.b[i] - self.a[i]))
+    }
+
     /// A length to measure positions against.
     fn scale(&self) -> f64 {
         self.len.abs().max((self.b[0] - self.a[0]).dhypot(self.b[1] - self.a[1])).max(1e-9)
@@ -253,6 +270,9 @@ pub struct Shape {
     pub sigmas: Vec<f64>,
     pub pieces: Vec<Piece>,
     pub dq: Vec<f64>,
+    /// The straight segment between its ends, the only curve of its length (`taut`): no
+    /// unknowns and no pieces, and nothing is solved.
+    pub taut: bool,
 }
 
 /// Each piece's direction where it starts — where the next solve's start from.
@@ -596,6 +616,7 @@ fn shape(pb: &Problem, q: Vec<f64>, e: Eval) -> Option<Shape> {
         sigmas: e.sigmas,
         pieces: e.pieces,
         dq,
+        taut: false,
     })
 }
 
@@ -611,6 +632,11 @@ fn settle(pb: &Problem, q: Vec<f64>, thetas: &[f64], most: usize) -> Option<(Sha
 /// rope is two strands and a tight bend), and from it Newton may find another stationary curve
 /// (one with a loop); walked out, the curve stays on the branch it started on.
 pub fn solve(lag: &Lagrangian, ends: &Ends, stops: &[Stop], prev: Option<&Shape>) -> Option<Shape> {
+    if stops.is_empty() && ends.taut() {
+        return Some(taut(ends));
+    }
+    // a taut curve is no start for another: it has no costate to carry
+    let prev = prev.filter(|p| !p.taut);
     if let Some((p, stops)) = prev.and_then(|p| Some((p, paired(&p.stops, stops)?))) {
         if p.ends == *ends && p.stops == stops {
             return Some(p.clone());
@@ -629,6 +655,29 @@ pub fn solve(lag: &Lagrangian, ends: &Ends, stops: &[Stop], prev: Option<&Shape>
     }
     let easy = cold(lag, &Ends { len: short, ..ends.clone() })?;
     walk(lag, &easy, ends, &[])
+}
+
+/// How near its chord a curve's length is the chord itself, relative to it: what a solve leaves
+/// of the rows that place its ends and hold its length.  Longer by this, a curve strays from the
+/// chord by a hundred-thousandth of it, borne by a tension a hundred thousand times what
+/// presses it; shorter, there is none.
+const TAUT: f64 = 1e-9;
+
+/// **A taut curve** (#133): as long as its chord, so the segment between its ends — the only
+/// curve of that length, whatever its energy.  It is no extremal of the energy's: what would hold
+/// it straight against the energy is an unbounded costate along it, so it has none, and the
+/// segment is stated rather than solved for.
+fn taut(ends: &Ends) -> Shape {
+    Shape {
+        ends: ends.clone(),
+        stops: Vec::new(),
+        q: Vec::new(),
+        places: vec![0.0, ends.len],
+        sigmas: Vec::new(),
+        pieces: Vec::new(),
+        dq: Vec::new(),
+        taut: true,
+    }
 }
 
 /// `stops` in the order `before` had them along the curve, each paired with the nearest of the
@@ -982,6 +1031,9 @@ fn locate(sh: &Shape, u: f64) -> (f64, usize, usize) {
 }
 
 pub fn at(lag: &Lagrangian, sh: &Shape, u: f64, deriv: bool) -> Option<At> {
+    if sh.taut {
+        return Some(at_taut(lag, &sh.ends, u, deriv));
+    }
     let len = sh.ends.len;
     let (s, j, m) = locate(sh, u);
     let piece = &sh.pieces[j * SEGMENTS + m];
@@ -1018,8 +1070,32 @@ pub fn at(lag: &Lagrangian, sh: &Shape, u: f64, deriv: bool) -> Option<At> {
     Some(At { z: node.z, theta: p.theta, dz, stride, f, point: p })
 }
 
+/// A taut curve at `u`: on the segment, moving as its ends do and with no costate — the tension
+/// holding it straight, and so `H` and `H_θθ`, unbounded.
+fn at_taut(lag: &Lagrangian, ends: &Ends, u: f64, deriv: bool) -> At {
+    let (chord, theta) = ends.chord();
+    let c = ends.along(u);
+    let d = Flow::new(lag, theta).partials(theta, c[0], c[1], false);
+    let point = flow::Point { theta, d, htt: f64::INFINITY, h: f64::INFINITY };
+    let f = point.flow();
+    let stride = 1 + ends.width();
+    let mut dz = vec![0.0; 4 * stride];
+    if deriv {
+        for i in 0..2 {
+            let row = &mut dz[i * stride..(i + 1) * stride];
+            row[0] = f[i] * chord;
+            row[1 + i] = 1.0 - u;
+            row[3 + i] = u;
+        }
+    }
+    At { z: [c[0], c[1], 0.0, 0.0], theta, dz, stride, f, point }
+}
+
 /// Where the shape is at `u`, alone — one step from the node before it, no sensitivities.
 pub fn position(lag: &Lagrangian, sh: &Shape, u: f64) -> Option<[f64; 2]> {
+    if sh.taut {
+        return Some(sh.ends.along(u));
+    }
     let (s, j, m) = locate(sh, u);
     let n = within(lag, &sh.pieces[j * SEGMENTS + m], s, sh.ends.scale(), false)?;
     Some([n.z[0], n.z[1]])
