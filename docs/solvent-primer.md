@@ -237,7 +237,9 @@ What else is tried, and what the report says of it:
 A point *is* its place, so it is seeded and held whole by a vector — `hint((3, 4))`,
 `fix((0, 0)) p` — or by one of `x`, `y`, `z`; an axis has the vectors `dir` and `origin`, a plane
 `origin`, read by member as `dir.x`, `origin.z`: `fix(dir == (0, 0, 1)) t`,
-`fix(origin == (0, 0, 12)) back`. A vector held whole is as long as what it holds, so
+`fix(origin == (0, 0, 12)) back`. A vector may be given by its name, `at := (3mm, 4mm)` and
+`fix(at) p`, and a point declared where it is held: `p := fix((3mm, 4mm)) point`. A vector held
+whole is as long as what it holds, so
 `fix((0, 0)) p` cannot leave a point in space's height free unsaid (E105; `fix(x == 0, y == 0) p`
 says so). A number is held once: two `fix`es at different values, or `ccw` and `cw` of one
 triangle, are E031 at both. `o := (10mm, 20mm)` names a vector, read as `o.x` and `o.y`.
@@ -279,9 +281,8 @@ space); `sec := side at v` is the curve of the sheet at `v`, drawn where it is w
 level plane that a face family sweeps:
 
     param v: Scalar over (0, 1)
-    lv := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0)))
-    lv.u parallel(sense: same) std.x
-    lv.v parallel(sense: same) std.y
+    lv := plane
+    lv aligned std.top                    // use std.place (aligned)
     lv.origin coincident(t == v) port.r0
     in lv {
       a := port at v
@@ -847,6 +848,26 @@ in std.top {
 }
 ```
 
+Where the item is a vector and the place is the plane's own coordinates, the point is held at it
+whole — `repeat q in uno_holes { c := fix(q) point }` — and the row of points then stands by its
+name wherever a list of names does, so a curve's or a face's points are written once, as places:
+
+```
+unit mm
+use std
+
+in std.front {
+  repeat q in [(0mm, 0mm), (10mm, 0mm), (12mm, 8mm), (6mm, 12mm), (0mm, 8mm)] {
+    p := fix(q) point
+  }
+  crown := spline(p)              // over p[0] … p[4], in order
+  f := face(crown, -> close)
+}
+```
+
+A block's curves make a sheet the same way (`side := spline(waterline)`), and its instances' members
+too (`spline(a.s)` for `a[0].s`, `a[1].s`, …). One copy is `p[2]`, one worked out `p[i + 1]`.
+
 Refused: an item that is no value (E103, at the item), a group of labelled members run over as a
 list (E103), a body declaration named as the item (E001), a labelled item or a `hint` in a list (a
 syntax error). A `ring` runs over no list.
@@ -1100,8 +1121,22 @@ body's solid reflected (every frame stays right-handed), and the drawing shows t
 dimensions. A left and a right of one binding are one figure, evaluated once. Write the trailer on
 the call's last line. A mirrored instance must be closed (an entity it was given would, reflected,
 no longer touch it), and is refused **E112** in a `ring`, in another mirrored body, or where its body
-declares a plane, an axis, a frame or a curve — draw in the frame's own datums. `mapped(…, mirror:
-true)` (1.5) still mirrors one profile within a drawing, a loft's handed section.
+declares a frame or a motion. A plane or an axis of its own, and a sheet, are reflected with it where
+it stands in the world (0.238); placed by mates in a frame of its own it may declare neither — draw
+in the frame's own datums. `mapped(…, mirror: true)` (1.5) still mirrors one profile within a
+drawing, a loft's handed section.
+
+**A named thing mirrored** (0.238). One point, line, spline or sheet needs no component:
+`starboard := port mirrored(front)` is its image in the world's datum plane, over the images of its
+points, with no unknown and no row of its own; both are drawn. A point `fix` holds on the mirror is
+its own image, so a hull's two sides share their stem and a level's face closes there:
+
+```
+port := spline(waterline)                 // a sheet over a block's curves
+starboard := port mirrored(front)
+```
+
+Anything else named (a circle, a face, a solid) is E112, as it is written in a plane's block.
 
 ### 1.9 Modules, relation words and previews
 
@@ -1121,7 +1156,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | module | holds |
 |---|---|
 | `std` | the datums `std.front`, `std.top`, `std.side`, `std.up`, `std.x`/`y`/`z`/`back`, `std.origin` (1.12), and `std.Turned` |
-| `std.place` | words: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `seats`, `raised` |
+| `std.place` | words: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces`, `seats`, `raised` |
 | `std.shapes` | `CenteredRectangle`, `Ellipse`, `Polygon`, `Hex`; the word `hangs` (1.10) |
 | `std.sets` | `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset` (1.13); the word `on_sphere` |
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
@@ -1213,10 +1248,16 @@ p on_u(d: 20) P                  // on P's u axis, 20 out; on_v
 a skew(theta: 90deg, e: 20mm) b  // two lines crossed: the angle and the common perpendicular
 a turned(theta: 180deg) b        // a the length of b, turned from it
 n square(up: std.z) g            // plane n square to line g, its v along up (up square to g)
+n aligned m                      // plane n's axes along plane m's: a level, a wall moved over
+n leans(by: 4.5deg) m            // m turned about its own u, right handed: a raked window
+n faces(turn: 30deg, lean: 4.5deg) m   // m turned about its v, then leaned about its own u
 g seats(turn: 15deg, up: std.z, east: std.x) p   // instance g mated on p (1.12)
 q raised(d: 12mm, along: std.z) p                // q 12 up from p, on the axis through it
 hangs(L: 150mm) rope             // a hanging rope's length and energy (1.10)
 ```
+
+`aligned`, `leans` and `faces` say how a plane lies and leave its place to say: `lift := fix(origin
+== (5mm, 0mm, 4mm)) plane` and `lift leans(by: 4.5deg) std.side` hold it wholly, with no `hint`.
 
 **Previews.** A component file may end with one `preview { … }` holding sample datums, values and
 an instance. Opening the file (directly or via a `.svd`) adds those statements; `use` omits the

@@ -290,7 +290,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   (`Exact::placed` reflects it, `Brep::reflected`); `exact_preimage` is the B-rep where the preimage
   stands, which the solid's own evaluation, its built field and its faces read, and a recipe of one
   of the instance's solids takes an operand of its own instance shared with others as that; a
-  mirrored operand of another instance is taken as it is published (`exact::build`).  The
+  mirrored operand of another instance is taken as it is published (`exact::build`), and the memo
+  of a body reading one says it is reflected (`reads::reads_from`), so a face of the body a round
+  read before the instance was stamped is not taken for one read after
+  (`mirrored::a_round_meets_a_mirrored_solid_where_its_image_is`).  The
   placement's rotation is improper (`EvaluatedSolid::improper`): the shape is shared and its own
   outputs are unchanged, and every world output written as polygons or triangles turns its winding
   so a face still faces out — `world_boundary`, `oriented_mesh` (STL, glTF, `world_mesh`, and the

@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.237 — December 2026**
+**Specification, Draft 0.238 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -863,7 +863,7 @@ A minted run is an ordinary line of the drawing carrying the class **`.closure`*
 
 Three restrictions keep the shorthand from swallowing a mistake. An interior gap between two **edges** is still E080: a point in a list can mean nothing else, while two edges that do not meet are edges listed out of order. And **an edge MUST meet at least one of its neighbours**, since that is what says which way it is walked — `bad := face(a, bc, d, -> close)` has two readings and states neither, and is E080 naming the edge — **[0.219]** unless both its neighbours are the one point, where the two readings are one loop walked either way: `sector := face(rim, o, -> close)`, an arc and its centre, is the pie slice, a run minted from each of the arc's ends to the corner. A straight loop with fewer than three corners is E080 for the same reason a prism swept nowhere is. A single item is a loop only as a circle, or as an edge with two ends closed by `-> close`, which mints its chord **[0.28]**.
 
-**A face of a block's copies [0.113].** An item of a face's walk that names a declaration of a `repeat` or a `cycle` beside it, read bare (`face(side)`, `side` declared in the block), stands for its copies in order, `side[0]`, `side[1]`, …, as many as the block made: a loop drawn by a block is a face without its count written twice, and a block whose count is a walk's (§12.8) makes a face of that many edges. Each such edge names the face swept from it by its copy, `side[2]`. A name the face's scope finds as it stands is itself.
+**A face of a block's copies [0.113].** An item of a face's walk that names a declaration of a `repeat` or a `cycle` beside it, read bare (`face(side)`, `side` declared in the block), stands for its copies in order, `side[0]`, `side[1]`, …, as many as the block made: a loop drawn by a block is a face without its count written twice, and a block whose count is a walk's (§12.8) makes a face of that many edges. Each such edge names the face swept from it by its copy, `side[2]`. A name the face's scope finds as it stands is itself. **[0.238]** So it is wherever a list of names stands: a spline's control points and a sheet's curves (`spline(p)`, `spline(waterline)`), and a member of a block's instances, `spline(a.s)` for `a[0].s`, `a[1].s`, ….
 
 **A face carried whole [0.118].** `sec := prof mapped(from -> a, to -> b) in n` is the face `prof` carried into the plane `n` by a map, its pairs written as a point's are (§9.2): its loop walked as a block walks it (§12.8), each corner carried as a point is and each edge rebuilt between the images, in `n`. The image keeps the source's names under its own: a face of corners is `face(sec.k0, sec.k1, …, -> close)`, so the faces swept from it are named `close0`, … as the source's are; a face of edges names each image edge as its source (`sec.ab`, swept as `ab`). A line is carried to a line. Under the similarity of two pairs an arc is carried to an arc about its centre's image and a circle to a circle, its radius scaled by `|b − a| / |to − from|`; under the affine map of three pairs a circle would be an ellipse, and an arc or a circle there is **E080** naming it, as is a spline or a curve. An edge's image runs from the image of its start — a line's `p1`, an arc's `start` — the walk's own reading. **The mirror**, `mirror: true`, reverses the turn, so the image is walked the other way round and an arc runs from its end's image: it winds as its source does, and a handed pair is one profile and its image. Three pairs whose targets stand in the opposite turn reflect too, and their image winds as the targets do. A face of holes is not carried yet (**E080**).
 
@@ -2776,14 +2776,27 @@ The image is linear in the preimage's numbers, with weights ±1, wherever the fr
 mirrored instance placed by mates is held as its preimage would be. A mirrored instance MUST be
 closed: one given an entity, a group carrying one or an unknown is **E112**, since what it was
 given would, reflected, no longer touch it. In this draft **E112** also refuses a mirrored instance
-declared in a `ring` or in another mirrored body, and a body that declares a plane, an axis, a
-frame, a curve or a motion, whose numbers are the world's and whose image is no linear function of
-them. A document that writes no `mirrored` elaborates as before. *Non-normative:* the reference
+declared in a `ring` or in another mirrored body, and a body that declares a frame, a curve or a
+motion, or — where the instance stands in a frame of its own — a plane or an axis, whose numbers
+are the world's and whose image is then no linear function of them. **[0.238]** Where the instance
+stands in the world, a plane and an axis at rest that its body declares are reflected with it, their
+origins and directions with the reversed number negated, and so is a spline over points in space or
+a sheet, over their images. A document that writes no `mirrored` elaborates as before. *Non-normative:* the reference
 implementation derives the image's numbers from the preimage's, owning no column, draws the image
 and not the preimage, and evaluates a mirrored instance's solids as the binding's — a left and a
 right of one binding are one evaluation — reflected by an improper rigid motion: the B-rep's faces'
 senses turned and its loops walked the other way round, each surface placed right-handed again, the
 mesh's winding turned where it is written.
+
+**[0.238] A named thing mirrored.** `NAME := REF mirrored(P)`, `REF` a point, a line, a spline or a
+sheet (§6) the body has and `P` as above, declares its image in the world's datum plane `P`: a line
+between its ends' images, a spline over its control points' images with its knots and weights, a
+sheet whose rails are its rails' images — so `NAME at v` is the image of `REF at v`. The image's numbers are its source's with the reversed one negated, so it adds no unknown and no
+equation; both are drawn. A point's image is one point however many things are read over it, and a
+point a `fix` holds on the mirror is its own image, so a sheet and its image share the points they
+meet at. It is **E112** of anything else (a circle, a face, a solid; an instance is mirrored where it
+is called), in a plane's `in` block, and in a body that stands in a frame of its own or is itself
+mirrored, whose datums are not the world's.
 
 ## 9. Constraints
 
@@ -3454,6 +3467,8 @@ An item of a list of values that is not a value is **E103** at the item, and so 
 
 **[0.211]** A list may instead **name what is drawn** — faces, edges, points, whatever its names stand for: `repeat e in [box.near, box.far] { … }`, or the list defined (`ends := [box.near, box.far]`, a group member as any list is) and walked by its name, makes a copy per name, in order, with `e` that copy's name for it, as a walk over a solid's faces or a chain's edges names its own (§12.8). So the four rounds of a plate's ends to two of its sides are `repeat e in [box.near, box.far] { repeat f in [box.bc, box.da] { e round(r: 2mm) f } }`, not every face walked and kept by a `when`. A list's items are all values or all names: an item that is not the first's kind is **E103** at the item, saying so, and a name that names nothing is **E101** at the item. A defined list's member naming nothing is **E103** as a group member's is (§8.1); a `cycle` over a list of names closes as over any list. *Through 0.210 each name written in place was read as a number, and was E103 as one no number in scope gives; a list of names defined was walked as nothing a block runs over.*
 
+**[0.238]** A vector is held by its name as it is written out: `fix(q) p`, `q` an item of a list or any vector named, is `fix((q.x, q.y)) p`, and `p := fix(q) point` declares the point and holds it (§13). So a row of points is `repeat q in [(0mm, 0mm), (4mm, 1mm), …] { p := fix(q) point }`, and `spline(p)` or `face(p, -> close)` beside it runs over the row (§6.8).
+
 ---
 
 ## 13. Gauge fixing
@@ -3703,7 +3718,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 
 | module | what it holds |
 |---|---|
-| `std.place` | where points, lines and planes stand: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `seats`, `raised` |
+| `std.place` | where points, lines and planes stand: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces` **[0.238]**, `seats`, `raised` |
 | `std.shapes` | figures drawn in a plane: `CenteredRectangle`, `Ellipse`, `Polygon`, `Hex`; and `hangs` |
 | `std.sets` | surfaces as sets (§6.21): `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset`; and `on_sphere` |
 | `std.rounds` | rounds and chamfers (§6.9): `round`, `chamfer`, `Run`, `Fill`, `Corner`, `CornerFill`, `Flat`, `FlatFill`, `Rounded`, `Chamfered`, `Grown`, `shell` |
@@ -3845,7 +3860,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E108 | a part whose rows leave one of its own unknowns free, so that a parent would have to place it from outside (§8.2) **[0.162]** |
 | E109 | a part stating a fact about what it is given rather than about what it makes: a row of none of its own unknowns, or past what they take (§8.2) **[0.162]** |
 | E111 | an instance's datums read from outside (`b.std.z`, §8) where its definition's body, and those of the definitions it calls, read no standard datum: it is placed by its arguments, so a relation on its frame would place nothing **[0.171]** |
-| E112 | a mirrored instance (`mirrored(front)`, §8.2) the reflection cannot be made of: one that is not closed — given an entity, a group carrying one or an unknown, which reflected would no longer touch its body — and, in this draft, one in a `ring` or in another mirrored body, or one whose body declares a plane, an axis, a frame, a curve or a motion **[0.178]** |
+| E112 | a mirrored instance (`mirrored(front)`, §8.2) the reflection cannot be made of: one that is not closed — given an entity, a group carrying one or an unknown, which reflected would no longer touch its body — and, in this draft, one in a `ring` or in another mirrored body, or one whose body declares a frame, a curve or a motion, or a plane or an axis where it stands in a frame of its own **[0.178]**, **[0.238]**; or a named thing (`a mirrored(front)`) that has no image by name, or is mirrored where the datums are not the world's **[0.238]** |
 
 **[0.18]** The reference implementation raises all four (**[0.42]** E083 is gone, with `against`). A negative sweep and a picture asked of the wrong kind are **E040** by the rules those codes already state (a magnitude written with a sign, §9.2 **[0.17]**; a kind mismatch, §14.1), and an unresolved name in any of these statements is **E101**, so no new code is spent on either.
 
@@ -4060,6 +4075,7 @@ unit_decl      = "unit" IDENT ;                                           (* §3
 (* §5 [0.29]: a name is defined by `NAME := VALUE` and in no other way, and what stands after
    `:=` says what the name is.  An element or an instance may also be written with no name. *)
 definition     = { role } [ IDENT ":=" ] ( chain | instance )
+               | IDENT ":=" ref "mirrored" "(" ( "front" | "top" | "side" ) ")"   (* §8.2 [0.238] *)
                | IDENT ":=" ( expr | group | vector | list | curve | set_lit | material | beam ) ;
                  (* a value, a group, a vector, a list (§12.10 [0.193]), a curve, a set (§6.21
                     [0.49]), a material, a frame's members *)
@@ -4189,8 +4205,10 @@ op_arg         = expr                                      (* the number it stat
 (* §4.3: a number inside `hint(…)` seeds; `==` inside an argument list pins.  The two are the
    whole of the seed/constraint classification, and they are told apart by the clause alone. *)
 
-gauge          = "fix" "(" pin { "," pin } ")" ref ;       (* §13 [0.34] *)
-pin            = vector                                    (* the point itself [0.45] *)
+gauge          = "fix" "(" pin { "," pin } ")" ref ;       (* §13 [0.34]; before an element it
+                                                             holds what it declares [0.238] *)
+pin            = vector | ref                              (* the point itself [0.45]; a vector
+                                                             named [0.238] *)
                | member_key "==" ( expr | vector ) ;       (* `x`, `r`, `half`, `dir`, `origin`,
                                                              `dir.x`, … [0.45] *)
                  (* the entity's own fields: `z` [0.42]; an axis's place `px`, `py`, `pz` [0.43] *)

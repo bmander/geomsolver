@@ -11,12 +11,21 @@
 //! `b.std.D` names from outside (`flatten::keys::image_datum`).  The preimage goes by its own
 //! names and is not drawn; an image goes by its preimage's.  Its solids are the body's
 //! evaluation reflected (`model::Binding::mirror`), and no row is added or taken away.
+//!
+//! What the body declares in space goes with it where the instance stands in the world ([0.238],
+//! `World`): a plane or an axis of its own is reflected as three numbers and three, one of each
+//! negated, and a curve traced over points in space runs over their images.  In a frame of its own
+//! those numbers are the world's still, so there they are refused.
+//!
+//! And **a named thing's image** ([0.238]), `starboard := port mirrored(front)`: the points the
+//! flattener made for it (`flatten::reflected`) given their representatives' numbers (`reflected`),
+//! both drawn.
 
 use super::resolve::Resolver;
 use super::rings::called;
 use super::source_map::{public_path, SourceMap};
 use super::{Code, Diag};
-use crate::flatten::InstanceInfo;
+use crate::flatten::{InstanceInfo, Reflected};
 use crate::model::{EntKind, EntRef, Mirror, Sketch};
 use std::collections::BTreeMap;
 
@@ -30,6 +39,141 @@ const PLANES: [(&str, [(usize, bool); 2]); 5] = [
     ("behind", [(1, false), (2, true)]),
     ("up", [(2, true), (0, false)]),
 ];
+
+/// The world's axes datum plane `name`'s `u` and `v` run along, 0 `x`, 1 `y`, 2 `z`.
+pub(crate) fn datum_basis(name: &str) -> Option<[usize; 2]> {
+    PLANES.iter().find(|(n, _)| *n == name).map(|(_, b)| b.map(|(k, _)| k))
+}
+
+/// **The world reflected** ([0.238]): the images of axes and planes standing in it, across the
+/// plane square to its axis `m` through its origin — each made once.
+struct World {
+    m: usize,
+    /// Whether what is reflected is drawn beside its image (`Mirror::beside`).
+    beside: bool,
+    axes: BTreeMap<usize, usize>,
+    planes: BTreeMap<usize, usize>,
+}
+
+impl World {
+    fn new(m: usize, beside: bool) -> World {
+        World { m, beside, axes: BTreeMap::new(), planes: BTreeMap::new() }
+    }
+
+    /// Whether number `p` is held at nothing.
+    fn nothing(sk: &Sketch, p: u32) -> bool {
+        let p = &sk.params[p as usize];
+        p.fixed && p.value == 0.0
+    }
+
+    /// Axis `of`'s image: itself where it is held along the mirror and in it.
+    fn axis(&mut self, sk: &mut Sketch, of: usize) -> usize {
+        if let Some(&k) = self.axes.get(&of) {
+            return k;
+        }
+        let a = &sk.axes[of];
+        let along = Self::nothing(sk, a.d[self.m]) && Self::nothing(sk, a.a[self.m]);
+        let k = match along {
+            true => of,
+            false => sk.reflected_axis(of, self.m, self.beside, &format!("axis{of}#image")),
+        };
+        self.axes.insert(of, k);
+        k
+    }
+
+    /// Plane `of`'s image, over its axes' images: itself where both are their own and it is held
+    /// in the mirror.
+    fn plane(&mut self, sk: &mut Sketch, of: usize) -> usize {
+        if let Some(&p) = self.planes.get(&of) {
+            return p;
+        }
+        let c = &sk.frames[of];
+        let (u, v, o) = (c.u as usize, c.v as usize, c.o[self.m]);
+        let uv = [self.axis(sk, u), self.axis(sk, v)];
+        let p = match uv == [u, v] && Self::nothing(sk, o) {
+            true => of,
+            false => {
+                let name = format!("plane{of}#image");
+                sk.reflected_plane(uv, of, 1 << self.m, self.beside, &name)
+            }
+        };
+        self.planes.insert(of, p);
+        p
+    }
+
+    /// Which of a point's two numbers in plane `of` the reflection negates, where the plane is
+    /// square to the mirror and stands across it, so the image is drawn in it too: `Some(None)`
+    /// where neither is, the plane its own image.
+    fn within(&self, sk: &Sketch, of: usize) -> Option<Option<usize>> {
+        let c = &sk.frames[of];
+        if !Self::nothing(sk, c.o[self.m]) {
+            return None;
+        }
+        let across = |k: u32| {
+            let a = &sk.axes[k as usize];
+            let square = (0..3).filter(|&i| i != self.m).all(|i| Self::nothing(sk, a.d[i]));
+            match (Self::nothing(sk, a.d[self.m]), square) {
+                (true, _) => Some(false),
+                (_, true) => Some(true),
+                _ => None,
+            }
+        };
+        match (across(c.u)?, across(c.v)?) {
+            (false, false) => Some(None),
+            (true, false) => Some(Some(0)),
+            (false, true) => Some(Some(1)),
+            (true, true) => None,
+        }
+    }
+}
+
+/// Before any point is given a place: each image point drawn in a plane is drawn in one, its
+/// representative's, for now (`reflected` says which once the planes are held).
+pub(super) fn drawn_as(sk: &mut Sketch, res: &Resolver, images: &[Reflected]) {
+    for m in images {
+        let (Some(&c), Some(&r)) = (res.of.get(&m.copy), res.of.get(&m.rep)) else { continue };
+        if c.kind == EntKind::Point && r.kind == EntKind::Point {
+            sk.points[c.i()].plane = sk.points[r.i()].plane;
+        }
+    }
+}
+
+/// **Each image point `b := a mirrored(D)` made** ([0.238]), once the holds are in and before a
+/// curve asks which plane it is drawn in: its representative's numbers, the mirrored one negated —
+/// three in space, two in a plane, in that plane where it is its own image and in its image else.
+pub(super) fn reflected(sk: &mut Sketch, res: &Resolver, images: &[Reflected],
+                        diags: &mut Vec<Diag>) {
+    let mut worlds: BTreeMap<u8, World> = BTreeMap::new();
+    for m in images {
+        let (Some(&copy), Some(&rep)) = (res.of.get(&m.copy), res.of.get(&m.rep)) else { continue };
+        if copy.kind != EntKind::Point || rep.kind != EntKind::Point {
+            continue;
+        }
+        let axis = m.axis as usize;
+        let world = worlds.entry(m.axis).or_insert_with(|| World::new(axis, true));
+        let r = sk.points[rep.i()].clone();
+        let negated = match (r.plane, r.chart, r.z) {
+            (Some(p), _, _) => match world.within(sk, p as usize) {
+                Some(across) => across.map_or(0, |k| 1 << k),
+                None => {
+                    let image = world.plane(sk, p as usize);
+                    sk.points[copy.i()].plane = Some(image as u32);
+                    0
+                }
+            },
+            (None, None, Some(_)) => 1 << axis,
+            _ => {
+                refuse(diags, m.span, format!("`{}` is drawn in a frame, whose numbers are not the \
+                    world's: mirror what draws it, `C(…) mirrored(front)`", public_path(&m.rep)));
+                continue;
+            }
+        };
+        sk.mirror(Mirror { copy, rep, negated, datum: false, beside: true });
+    }
+    if !images.is_empty() {
+        sk.settle_turns();
+    }
+}
 
 /// Each standard datum axis by the frame's axis it runs along, and which way.
 const AXES: [(&str, (usize, bool)); 4] = [("x", (0, true)), ("y", (1, true)), ("z", (2, true)),
@@ -209,15 +353,33 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
         };
         // recorded, so what the body draws over it is drawn over the image (`Sketch::images`)
         let copy = EntRef::point(copy);
-        sk.mirror(Mirror { copy, rep: p, negated: 0, datum: true });
+        sk.mirror(Mirror { copy, rep: p, negated: 0, datum: true, beside: true });
         image.insert(p, copy);
     }
-    let order = [EntKind::Point, EntKind::Line, EntKind::Circle, EntKind::Arc, EntKind::Spline];
+    let order = [EntKind::Axis, EntKind::Frame, EntKind::Point, EntKind::Line, EntKind::Circle,
+                 EntKind::Arc, EntKind::Spline, EntKind::Traced];
+    // what it declares in space is reflected as the world is, where it stands in the world
+    let mut world = World::new(at.axis, false);
+    let in_world = at.frame.is_none();
+    let standing = |sk: &Sketch, e: EntRef| match e.kind {
+        EntKind::Axis => in_world,
+        EntKind::Frame => in_world && {
+            let f = &sk.frames[e.i()];
+            f.planar() && f.joint.is_none() && f.rides.is_empty()
+        },
+        EntKind::Traced => sk.spline_traced.values().any(|&t| t == e.idx),
+        _ => true,
+    };
     let span = |map: &SourceMap, e| map.site_of(e).map_or(crate::syntax::Span::default(), |s| s.span);
-    for e in made.keys().copied().filter(|e| !order.contains(&e.kind)) {
+    let left: Vec<EntRef> = made.keys().copied()
+        .filter(|&e| !order.contains(&e.kind) || !standing(sk, e)).collect();
+    for e in left.iter().copied() {
         let why = match e.kind {
-            EntKind::Frame | EntKind::Axis => "whose numbers are the world's, so its image is no \
-                linear function of them: declare it outside, or draw in the frame's own datums",
+            EntKind::Frame | EntKind::Axis if in_world => "which moves: only a plane or an axis at \
+                rest is reflected",
+            EntKind::Frame | EntKind::Axis => "whose numbers are the world's where the body stands \
+                in a frame, so its image is no linear function of them: declare it outside, or \
+                draw in the frame's own datums",
             EntKind::Curve => "and a curve is not reflected yet: draw it as a spline over points",
             EntKind::Motion | EntKind::Surface | EntKind::Envelope | EntKind::Meshing
                 | EntKind::Traced => "which is not reflected yet",
@@ -228,9 +390,40 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
                                             at.name, called(map, e)));
     }
     for kind in order {
-        for &e in made.keys().filter(|e| e.kind == kind) {
+        for &e in made.keys().filter(|e| e.kind == kind && !left.contains(e)) {
             let made = match kind {
-                EntKind::Point => point(sk, at, e.i()),
+                EntKind::Axis => {
+                    let k = world.axis(sk, e.i());
+                    image.insert(e, EntRef::new(EntKind::Axis, k));
+                    continue;
+                }
+                EntKind::Frame => {
+                    let k = world.plane(sk, e.i());
+                    image.insert(e, EntRef::frame(k));
+                    // its origin is the image's
+                    let origin = |p: usize| EntRef::point(sk.frames[p].origin as usize);
+                    image.insert(origin(e.i()), origin(k));
+                    continue;
+                }
+                EntKind::Point if image.contains_key(&e) => continue,
+                EntKind::Point => point(sk, at, &world, e.i()),
+                EntKind::Traced => {
+                    let of = sk.spline_traced.iter().find(|(_, &t)| t == e.idx).map(|(&s, _)| s);
+                    let s = sk.splines[of.expect("a spline in space") as usize].clone();
+                    let ctrl: Option<Vec<usize>> = s.ctrl.iter()
+                        .map(|&p| image.get(&EntRef::point(p as usize)).map(|q| q.i())).collect();
+                    match ctrl.and_then(|c| sk.spline(&c)) {
+                        Some(i) => {
+                            sk.splines[i].knots = s.knots;
+                            sk.splines[i].weights = s.weights;
+                            sk.splines[i].class = s.class;
+                            let name = format!("{}#image", sk.traced[e.i()].name);
+                            super::entities::traced_spline(sk, i, name)
+                                .ok_or("no curve in space runs over its image".to_string())
+                        }
+                        None => Err("its control points have no image".to_string()),
+                    }
+                }
                 EntKind::Line => {
                     let l = sk.lines[e.i()].clone();
                     let end = |p: u32| image.get(&EntRef::point(p as usize));
@@ -295,8 +488,8 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
             };
             // a point's numbers were derived as it was made; a round's radius, here, and a line
             // or a spline, which owns none, recorded so its preimage is drawn as it
-            if kind != EntKind::Point {
-                sk.mirror(Mirror { copy, rep: e, negated: 0, datum: false });
+            if !matches!(kind, EntKind::Point | EntKind::Traced) {
+                sk.mirror(Mirror { copy, rep: e, negated: 0, datum: false, beside: false });
             }
             image.insert(e, copy);
         }
@@ -315,18 +508,23 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
 /// Point `q`'s image, or why it has none: in its plane's image, where that plane is one of the
 /// frame's datums; in the frame itself, its three numbers there; in space, where the frame is
 /// the world's.
-fn point(sk: &mut Sketch, at: &mut Mirroring<'_>, q: usize) -> Result<EntRef, String> {
+/// Or in the image of a plane the body declared, where that has one.
+fn point(sk: &mut Sketch, at: &mut Mirroring<'_>, world: &World, q: usize)
+    -> Result<EntRef, String> {
     let rep = sk.points[q].clone();
     let (x, y) = sk.point_xy(q);
     let value = |p: u32| sk.params[p as usize].value;
     let label = format!("{}#image", sk.point_label(q));
     let (p, negated) = match (rep.plane, rep.chart, rep.z) {
         (Some(plane), _, _) => {
-            let Some(&d) = at.datums.get(&(plane as usize)) else {
-                return Err("is drawn in a plane that is none of the datums of the frame it stands \
-                    in, which a mirrored body draws in".to_string());
+            let image = match (at.datums.get(&(plane as usize)), world.planes.get(&(plane as usize)))
+            {
+                (Some(&d), _) => at.plane(sk, d),
+                (None, Some(&p)) => p,
+                (None, None) => return Err("is drawn in a plane that is none of the datums of the \
+                    frame it stands in, nor one the body declares in the world, which a mirrored \
+                    body draws in".to_string()),
             };
-            let image = at.plane(sk, d);
             let p = sk.point(x, y, false, &label);
             sk.points[p].plane = Some(image as u32);
             (p, 0)
@@ -342,6 +540,7 @@ fn point(sk: &mut Sketch, at: &mut Mirroring<'_>, q: usize) -> Result<EntRef, St
         _ => return Err("stands where its image is no linear function of its numbers: draw it in \
                          the frame's datums, or in the frame".to_string()),
     };
-    sk.mirror(Mirror { copy: EntRef::point(p), rep: EntRef::point(q), negated, datum: false });
+    sk.mirror(Mirror { copy: EntRef::point(p), rep: EntRef::point(q), negated, datum: false,
+                       beside: false });
     Ok(EntRef::point(p))
 }

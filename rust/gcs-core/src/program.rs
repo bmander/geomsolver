@@ -15,6 +15,7 @@ mod planes;
 mod views;
 mod reading;
 pub(crate) use reading::as_drawn;
+pub(crate) use mirrors::datum_basis;
 mod regions;
 mod relations;
 mod resolve;

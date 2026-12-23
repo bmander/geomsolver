@@ -169,6 +169,11 @@ impl<'a> Walk<'a> {
             }
             match &st.kind {
                 StmtKind::Chain(chain) => self.walk_chain(chain, st, scope, path, &prefix),
+                // a named thing mirrored ([0.238])
+                StmtKind::Decl(d) if d.carried.as_ref()
+                    .is_some_and(|c| c.word.text == crate::syntax::MIRRORED) => {
+                    self.reflection_aside(d, st, scope, path, &prefix)
+                }
                 // a reading at an instant, every way it may be written out (#391 S2)
                 StmtKind::Decl(d) if d.carried.is_some() => {
                     self.walk_reading_at(d, st, scope, vals, path, depth, &prefix)
@@ -1499,6 +1504,11 @@ impl<'a> Walk<'a> {
         self.held.on_leg = self.leg_named(&r2, scope);
         if let Some(w) = r2.form.written_mut() {
             let fix = w.word.text == "fix";
+            if fix {
+                for a in w.args.iter_mut() {
+                    super::lists::whole_vector(a, vals);
+                }
+            }
             for a in w.args.iter_mut() {
                 match a {
                     crate::syntax::OpArg::Slot { key, arg } => {

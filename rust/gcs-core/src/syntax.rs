@@ -1138,6 +1138,10 @@ pub struct CarriedFrame {
 /// `Sweep::Placed::at` is the word itself, its instant the frame's value.
 pub const DRAWN_IN: &str = "in";
 
+/// The word a named thing is mirrored by, `b := a mirrored(front)` ([0.238]): a `CarriedFrame`
+/// whose one argument is the datum plane named.
+pub const MIRRORED: &str = "mirrored";
+
 /// What a spline through a chain's corners names (`Decl::through`): the chain, and the lines (or
 /// axes) its tangents at its first and last corner run along, where they are written.
 #[derive(Clone, Debug)]

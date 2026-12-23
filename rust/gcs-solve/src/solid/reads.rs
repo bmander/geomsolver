@@ -199,6 +199,12 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
         let mut under = by;
         v.push(poses.id(EntKind::Solid, s as usize));
         name_read(&sol.name, &mut v);
+        // an operand a mirrored instance made is read reflected (#578), by the axis its image
+        // reverses: the same numbers unmirrored are another body
+        let mirror = sol.binding.as_ref().and_then(|b| b.mirror);
+        if let Some(axis) = mirror.filter(|_| s as usize != si) {
+            v.extend([9., f64::from(axis)]);
+        }
         match &sol.def {
             SolidDef::Swept { source, motion, roll: Roll::Stated(r) } => {
                 poses.world();

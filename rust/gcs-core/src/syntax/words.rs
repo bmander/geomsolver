@@ -151,12 +151,14 @@ pub fn equal_kind(left: EntKind, right: EntKind) -> Option<CKind> {
 }
 
 /// Whether a word may stand *before* its one operand — `horizontal`, `vertical`, `radius`,
-/// `length` (spec §9.1).  Derived from the operator table by asking it, so a word given a
+/// `length` (spec §9.1), and `fix`, which holds what it stands before (`a := fix((0, 0)) point`,
+/// [0.238]).  Derived from the operator table by asking it, so a word given a
 /// prefix reading later joins the grammar with nothing here to edit; a retired prefix spelling
 /// (`distance` on a line) is still read, to be refused with the word it became.
 pub(super) fn prefix_word(w: &str) -> bool {
     use crate::constraints::{prefix_op, retired_prefix, step_word};
     step_word(w)
+        || w == "fix"
         || [EntKind::Line, EntKind::Circle, EntKind::Arc]
             .iter()
             .any(|&k| prefix_op(w, k).is_some() || retired_prefix(w, k).is_some())

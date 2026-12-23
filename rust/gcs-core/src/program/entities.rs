@@ -716,6 +716,37 @@ pub(super) fn places(sk: &mut Sketch, deferred: &[Deferred], diags: &mut Vec<Dia
     }
 }
 
+/// Spline `i` over points in space as the curve traced over them, called `name` (see
+/// `splines_in_space`): its control points' lifts the body's columns.
+pub(super) fn traced_spline(sk: &mut Sketch, i: usize, name: String) -> Option<EntRef> {
+    let s = &sk.splines[i];
+    let n = s.ctrl.len();
+    let consts = [s.knots.clone(), s.weights.clone().unwrap_or_else(|| vec![1.0; n])].concat();
+    // the variable table: the parameter, the control points' lifts, then the point
+    let n_outer = 1 + 3 * n;
+    let vars: Vec<String> = (0..n_outer).map(|k| format!("#v{k}")).collect();
+    let zero = crate::tape::Tape::compile_wide(
+        &crate::expr::Ast::Num(0.0, crate::units::Dim::SCALAR), &vars)
+        .expect("a number always compiles");
+    let row = crate::traced::Row { kind: crate::traced::RowKind::Spline,
+        cols: (0..n_outer as u32 + 3).collect(), consts };
+    let seeds = vec![zero.clone(), zero.clone(), zero];
+    let body = crate::traced::Body::new(1, n_outer, 3 * n, 3, 0, Vec::new(), seeds, vec![row],
+                                        Default::default()).ok()?;
+    let (lo, hi) = curve::domain(sk, i);
+    let t = crate::model::TracedE {
+        body, args: s.ctrl.iter().map(|&p| EntRef::point(p as usize)).collect(),
+        values: Vec::new(),
+        over: vec![crate::model::Running::new("t", crate::units::Dim::SCALAR, lo, hi)],
+        home: [0.5 * (lo + hi), 0.0],
+        name, class: s.class.clone(),
+    };
+    let traced = EntRef::new(EntKind::Traced, sk.traced.len());
+    sk.traced.push(t);
+    sk.spline_traced.insert(i as u32, traced.i() as u32);
+    Some(traced)
+}
+
 /// **A spline over points in space is a curve traced in space** (#363 S3): `k := spline(a, b, c,
 /// d)` with a control point no plane reaches, or with control points drawn in planes of their own
 /// (a rail run up through waterlines each drawn at its height), is the body `X = Σ Rᵢ(u)·Pᵢ` over
@@ -733,33 +764,9 @@ pub(super) fn splines_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut su
         if sk.spline_traced.contains_key(&(i as u32)) || one_plane {
             continue;
         }
-        let n = s.ctrl.len();
-        let consts = [s.knots.clone(), s.weights.clone().unwrap_or_else(|| vec![1.0; n])].concat();
-        // the variable table: the parameter, the control points' lifts, then the point
-        let n_outer = 1 + 3 * n;
-        let vars: Vec<String> = (0..n_outer).map(|k| format!("#v{k}")).collect();
-        let zero = crate::tape::Tape::compile_wide(
-            &crate::expr::Ast::Num(0.0, crate::units::Dim::SCALAR), &vars)
-            .expect("a number always compiles");
-        let row = crate::traced::Row { kind: crate::traced::RowKind::Spline,
-            cols: (0..n_outer as u32 + 3).collect(), consts };
-        let seeds = vec![zero.clone(), zero.clone(), zero];
-        let Ok(body) = crate::traced::Body::new(1, n_outer, 3 * n, 3, 0, Vec::new(), seeds,
-                                                vec![row], Default::default())
-        else { continue };
-        let (lo, hi) = curve::domain(sk, i);
         let e = EntRef::spline(i);
         let name = map.name_of(e).cloned().unwrap_or_else(|| entity_name(e));
-        let t = crate::model::TracedE {
-            body, args: s.ctrl.iter().map(|&p| EntRef::point(p as usize)).collect(),
-            values: Vec::new(),
-            over: vec![crate::model::Running::new("t", crate::units::Dim::SCALAR, lo, hi)],
-            home: [0.5 * (lo + hi), 0.0],
-            name, class: s.class.clone(),
-        };
-        let traced = EntRef::new(EntKind::Traced, sk.traced.len());
-        sk.traced.push(t);
-        sk.spline_traced.insert(i as u32, traced.i() as u32);
+        let Some(traced) = traced_spline(sk, i, name) else { continue };
         for x in res.of.values_mut().filter(|x| **x == e) {
             *x = traced;
         }

@@ -287,3 +287,133 @@ in std.top {
     let said: Vec<&str> = e.diags.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(said, ["`a` is declared twice; the first is at line 12"]);
 }
+
+/// The waterlines as rows of a list ([0.238]): each row's points `c`, its spline `w` over them,
+/// and the sheet over the rows' splines.
+const ROWS: &str = "unit mm
+use std
+
+param v: Scalar over (0, 1)
+
+repeat row in [{z: 0mm, k: 1}, {z: 10mm, k: 1.2}, {z: 20mm, k: 1.4}, {z: 30mm, k: 1.3}] {
+  repeat q in [(0mm, 5mm), (10mm, 8mm), (20mm, 6mm), (30mm, 0mm)] {
+    c := fix((q.x, row.k * q.y, row.z)) point
+  }
+  w := spline(c)
+}
+side := spline(w)
+";
+
+/// **A block's copies stand wherever a list of names does** ([0.238]): `spline(c)` over a row's
+/// points and `spline(w)` over the rows is the net written out by name, bit for bit.
+#[test]
+fn a_sheet_over_a_blocks_copies_is_the_sheet_written_out() {
+    let rows = determined(&format!("{ROWS}{LEVEL}{HALF}"));
+    let mut by_name = String::from("unit mm\nuse std\n\nparam v: Scalar over (0, 1)\n");
+    for (i, k) in [1.0, 1.2, 1.4, 1.3].iter().enumerate() {
+        for (j, (x, y)) in [(0, 5.0), (10, 8.0), (20, 6.0), (30, 0.0)].iter().enumerate() {
+            by_name += &format!("c{i}{j} := fix(({x}mm, {k} * {y}mm, {}mm)) point\n", 10 * i);
+        }
+        by_name += &format!("w{i} := spline(c{i}0, c{i}1, c{i}2, c{i}3)\n");
+    }
+    let named = determined(&format!("{by_name}side := spline(w0, w1, w2, w3)\n{LEVEL}{HALF}"));
+    let (a, b) = (volume(&rows, "hull"), volume(&named, "hull"));
+    assert!(a > 1000.0, "{a}");
+    assert_eq!(a, b);
+}
+
+/// **The copies an instance made are its own**: `spline(d.c)` is over them, and a member it does
+/// not have is refused (E101).
+#[test]
+fn a_spline_over_an_instances_copies() {
+    let doc = |member: &str| format!("unit mm\nuse std\ncomponent Dots(k: Scalar) {{
+  repeat q in [(0mm, 5mm), (10mm, 8mm), (20mm, 6mm), (30mm, 0mm)] {{
+    c := fix((q.x, k * q.y, 0mm)) point
+  }}
+}}
+d := Dots(k: 2)
+s := spline(d.{member})\n");
+    let e = determined(&doc("c"));
+    let s = e.map.ent_named("s").unwrap();
+    assert_eq!(s.kind, gcs_core::model::EntKind::Traced);
+    assert_eq!(e.sketch.traced[s.i()].args.len(), 4);
+    let e = build(&doc("nope"));
+    assert!(e.errors().any(|d| d.code == Code::E101 && d.message.contains("`d`")),
+            "{:?}", e.diags);
+    assert!(e.errors().all(|d| !d.message.contains('#')), "{:?}", e.diags);
+}
+
+/// `side`'s image across the front plane, and the hull the two close.
+const SHELL: &str = "
+other := side mirrored(front)
+in lv {
+  a := side at v
+  b := other at v
+  aft := line(a.k0, b.k0)
+  f := face(a, b, aft)
+}
+hull := solid({ p | some v: p in f at v })
+";
+
+/// **A sheet mirrored by name shares the points held on the mirror** ([0.238]): the stem's, at
+/// `y = 0`, are their own images, so the two sides close there with no seam; the hull is twice
+/// the half the centre plane closes, and its box is its own reflection.
+#[test]
+fn a_mirrored_sheet_shares_the_points_held_on_the_mirror() {
+    let e = determined(&format!("{ROWS}{LEVEL}{SHELL}"));
+    let stem = LEVEL.replace("side.r0", "side.r3");
+    let half = determined(&format!("{ROWS}{stem}
+in lv {{
+  sec := side at v
+  o := fix((-30mm, 0mm)) point
+  up := line(sec.k0, o)
+  shut := line(o, sec.k3)
+  f := face(sec, shut, up)
+}}
+hull := solid({{ p | some v: p in f at v }})
+"));
+    let (l, h) = (volume(&e, "hull"), volume(&half, "hull"));
+    assert!((l - 2.0 * h).abs() <= 1e-9 * l, "{l} against twice {h}");
+    for j in 0..3 {
+        let (p, q) = (at(&e, &format!("a.k{j}")), at(&e, &format!("b.k{j}")));
+        assert!((p[0] - q[0]).abs() < 1e-9 && (p[1] + q[1]).abs() < 1e-9
+                    && (p[2] - q[2]).abs() < 1e-9, "k{j}: {p:?} and {q:?}");
+    }
+    // the stem is one point, `a`'s, and not two that agree
+    assert!(e.map.ent_named("a.k3").is_some() && e.map.ent_named("b.k3").is_none());
+}
+
+/// A sheet mirrored before what it is over is the same sheet.
+#[test]
+fn a_mirrored_sheet_may_be_written_first() {
+    let (first, rest) = ROWS.split_once("repeat row").unwrap();
+    let shell = SHELL.replace("other := side mirrored(front)\n", "");
+    let early = determined(&format!("{first}other := side mirrored(front)\nrepeat row{rest}\
+                                     {LEVEL}{shell}"));
+    let late = determined(&format!("{ROWS}{LEVEL}{SHELL}"));
+    assert_eq!(volume(&early, "hull"), volume(&late, "hull"));
+}
+
+/// A sheet's items may be curves over a block's copies, declared one by one, and an image of one:
+/// each waits for what it is over, in whatever order they are written.
+#[test]
+fn a_sheet_over_named_curves_over_copies() {
+    let e = determined("unit mm\nuse std
+in std.top {
+  repeat q in [(0mm, 1mm), (1mm, 5mm), (5mm, 6mm), (9mm, 1mm)] { a := fix(q) point }
+  low := spline(a)
+}
+repeat q in [(0mm, 1mm, 5mm), (1mm, 5mm, 5mm), (5mm, 6mm, 5mm), (9mm, 1mm, 5mm)] {
+  b := fix(q) point
+}
+high := spline(b)
+wall := spline(low, high)
+image := low mirrored(front)
+over := spline(image, low)
+");
+    for n in ["wall", "over"] {
+        for j in 0..4 {
+            assert!(e.map.ent_named(&format!("{n}.r{j}")).is_some(), "{n}.r{j}");
+        }
+    }
+}

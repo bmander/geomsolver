@@ -486,7 +486,8 @@ curve has its Jacobian in the profile's columns against central differences; and
 - **A spline over curves is a sheet** ([0.235], `flatten::sheets`): a spline whose items name
   splines is set aside (`Walk::sheet_aside`, `Aside::sheets`: one item a spline walked or a
   `through:` fit pending, or one named by nothing yet, so the sheet may be written before its
-  curves — a spline over points named later is walked once every name is known, as it was) and
+  curves — a spline over points named later is walked once every name is known, as it was; a name a
+  block's copies go by is those copies, in order, [0.238]) and
   made after the fits (`expand_sheets`): every item a spline of one basis, or E103 at the item; a
   rail `side.rj`, the sheet's declaration over the items' `j`-th control points, construction;
   the sheet recorded (`Walk::sheets`: its count of control points, the items' knots and weights,
@@ -497,6 +498,7 @@ curve has its Jacobian in the profile's columns against central differences; and
   already at that roll, prefix and plane is that point (`Walk::sheet_points`), so curves over
   shared control points meet.  Its curve at a plane's roll is planar when its items lie in
   parallel planes; the plane's equations then repeat what the rails say (said twice, consistent).
+  A sheet is mirrored by name (`port mirrored(front)`, [0.238], [language.md](language.md)).
   Gate: `tests/sheets_over_curves.rs` — the curve at 0.4 is the tensor product (Bernstein's basis)
   to 1e-9; a loft over the sheet is the loft over its rails written by hand to 1e-12 and the same
   written before its curves; the lens of two sheets sharing their ends is twice the half each

@@ -17,7 +17,7 @@
 use super::table::{Table, Vals};
 use super::Walk;
 use crate::expr::Aff;
-use crate::syntax::{ref_text, Block, EdgesOf, InstArg, InstVal, Name, Ref, Seg, Span};
+use crate::syntax::{ref_text, Arg, Block, EdgesOf, InstArg, InstVal, Name, OpArg, Ref, Seg, Span};
 use crate::units::Units;
 use std::collections::BTreeMap;
 
@@ -54,6 +54,21 @@ impl Walk<'_> {
         let over = plain_over(b)?;
         named(&plain(&over.chain)?, vals).map(|l| Ok((&over.var, Items::Values(l))))
     }
+}
+
+/// **A place given whole** ([0.238]): `fix(q) p`, `q` a vector among the numbers in force — a
+/// list's item, a group's member — is `fix((q.x, q.y)) p`, and three numbers' the place in space.
+/// Anything else is left as it was, `fix_spelling`'s to refuse.
+pub(super) fn whole_vector(a: &mut OpArg, vals: &Vals) {
+    let OpArg::Dim(text, span) = a else { return };
+    let name = text.trim();
+    let members: Vec<String> = vals.under(&format!("{name}.")).into_keys().collect();
+    let axes = ["x", "y", "z"].map(|c| format!("{name}.{c}"));
+    if !(members.len() == 2 || members.len() == 3) || members[..] != axes[..members.len()] {
+        return;
+    }
+    let part = |text: String| Arg::SeedExpr { text, pinned: true, span: *span };
+    *a = OpArg::Vector { key: None, parts: members.into_iter().map(part).collect(), span: *span };
 }
 
 /// A reference that is a name and its fields, with no index: what a list may be named by.

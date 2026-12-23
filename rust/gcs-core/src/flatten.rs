@@ -40,6 +40,7 @@ mod keys;
 mod steps;
 mod through;
 mod sheets;
+mod reflected;
 mod image;
 mod carried;
 mod valued;
@@ -54,6 +55,7 @@ pub(crate) mod said;
 
 pub use faces::{FaceAxis, FacePlane};
 pub use bound::Bound;
+pub use reflected::Reflected;
 
 pub(crate) use words::{faults as word_faults, file_number_names};
 pub(crate) use interfaces::check as interface_faults;
@@ -408,6 +410,8 @@ pub struct Expansion {
     /// hidden twin's absolute key, and what the source calls it, `std.top in carrier` — the name
     /// a diagnostic gives it (#823).
     pub carried_planes: BTreeMap<String, String>,
+    /// Every image point `b := a mirrored(D)` made ([0.238]) — see `Reflected`.
+    pub reflected: Vec<Reflected>,
     /// What every reference reading a member `normal` reads it of, absolute (`P.normal` gives
     /// `P`): the planes among them mint their normal as they are built
     /// (`Sketch::plane_normal`), and the rest are said to have none where they are read.
@@ -934,6 +938,10 @@ struct Walk<'a> {
     sets: SetState<'a>,
     /// Every point drawn in further planes and each of its twins — see `Expansion::twins`.
     twins: Vec<(String, String)>,
+    /// See `Expansion::reflected`, and each image point made by what it is the image of and the
+    /// axis it is reflected along.
+    reflected: Vec<Reflected>,
+    reflected_points: BTreeMap<(String, u8), String>,
     /// See `Expansion::carried_planes`.
     carried_planes: BTreeMap<String, String>,
     /// See `Expansion::normals`.
@@ -994,6 +1002,8 @@ struct Aside {
     fits: Vec<through::Fit>,
     /// The splines whose items may be curves, waiting for every curve — see `sheets::Sheet`.
     sheets: Vec<sheets::Sheet>,
+    /// What is mirrored by name, waiting for what it names — see `reflected::Reflection`.
+    reflections: Vec<reflected::Reflection>,
     /// Set while those are made, so a spline walked then is walked, never set aside again.
     sheets_settling: bool,
     /// The readings at an instant whose source may be a sheet — see `sheets::SheetRead`.
@@ -1330,6 +1340,8 @@ impl<'a> Walk<'a> {
             rails_seen: Default::default(),
             twins: Vec::new(),
             carried_planes: BTreeMap::new(),
+            reflected: Vec::new(),
+            reflected_points: BTreeMap::new(),
             normals: BTreeSet::new(),
             charts: BTreeSet::new(),
             joints: BTreeSet::new(),
@@ -1498,6 +1510,7 @@ impl<'a> Walk<'a> {
             lowered,
             twins: self.twins,
             carried_planes: self.carried_planes,
+            reflected: self.reflected,
             normals: self.normals,
             charts: self.charts,
             joints: self.joints,
