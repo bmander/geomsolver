@@ -1021,7 +1021,7 @@ fn asked_by(n: &str, asked: &dyn Fn(&str) -> bool) -> bool {
 /// names of whose evaluation is refused, what refuses it, said under that name — where
 /// `positions_where` reads no measure of it, so a reader asking for `part.volume` is told why
 /// there is none rather than that nothing is named there.  Led by where in `p` the statement at
-/// the root of the refusal is (`program::refusal_site`: a round, not the body it left unbuilt),
+/// the root of the refusal is (`program::refusal_site`: a round its words name, else the body they are of),
 /// and in the document's names, never a key (#387).
 pub fn solids_refused_where(sk: &Sketch, map: &crate::program::SourceMap, p: &crate::syntax::Program,
                             asked: &dyn Fn(&str) -> bool) -> Vec<String> {

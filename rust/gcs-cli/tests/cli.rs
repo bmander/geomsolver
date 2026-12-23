@@ -2306,13 +2306,13 @@ repeat 2 as i {
     let said = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(),Some(1),"{said}");
     for i in 0..2 {
-        assert!(said.contains(&format!("  where part: `part[{i}]` is not built: 34:3: ")),"{i}: {said}");
+        assert!(said.contains(&format!("  where part: `part[{i}]` is not built: 33:3: ")),"{i}: {said}");
     }
     assert!(!said.contains("names nothing there") && !said.contains('#'),"{said}");
     let json = run(&[path,"--no-check","--json","--where","part[1].volume"]);
     let why = String::from_utf8_lossy(&json.stderr);
     assert_eq!(json.status.code(),Some(1),"{why}");
-    assert!(why.contains("solventc: --where part[1].volume: `part[1]` is not built: 34:3: "),"{why}");
+    assert!(why.contains("solventc: --where part[1].volume: `part[1]` is not built: 33:3: "),"{why}");
     let out = run(&[path,"--no-check","--where","disc[1].volume"]);
     let said = String::from_utf8_lossy(&out.stdout);
     assert_eq!(out.status.code(),Some(0),"{said}");
