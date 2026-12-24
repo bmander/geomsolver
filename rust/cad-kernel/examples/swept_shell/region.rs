@@ -340,6 +340,14 @@ impl Region<'_> {
     /// Controls of a coarse fit, to rank charts by what they need.
     #[allow(dead_code)]
     pub fn trial(&self, tol: f64, cap: usize) -> Option<usize> {
+        // The fibres of either way alone tell the knots that way.
+        if let Some([(p, a), (q, b)]) = self.grid(16).and_then(|mut g| self.knots(&mut g, &[3, 5], 0.5 * tol, (cap / 4).min(60))) {
+            let n = [(p, a, 0), (q, b, 1)].map(|(p, a, k)| Basis::new(p, &a, &self.creases[k]).len());
+            return (n[0] * n[1] <= cap).then_some(n[0] * n[1]);
+        }
+        if cap < 240 {
+            return None;
+        }
         self.fit(tol, cap).map(|(f, _)| f.active.iter().filter(|x| **x).count())
     }
 
@@ -362,8 +370,11 @@ impl Region<'_> {
         let mut grid = self.grid(16)?;
         let mut points: Vec<([f64; 2], V)> = self.loops.iter().flatten().map(|s| (s.ab, s.world)).collect();
         let d = self.domain();
-        let (degrees, mut breaks) = match self.knots(&mut grid, &[3, 5], 0.5 * tol, 60) {
+        // No more spans one way than leave room for four controls the other.
+        let most = (cap / 4).min(60);
+        let (degrees, mut breaks) = match self.knots(&mut grid, &[3, 5], 0.5 * tol, most) {
             Some([(p, a), (q, b)]) => ([p, q], [a, b]),
+            None if most < 60 => return None,
             None => ([3, 3], [0, 1].map(|k| {
                 let mut x = vec![d[k][0]];
                 x.extend(self.creases[k].iter().copied().filter(|&c| c > d[k][0] && c < d[k][1]));
@@ -373,12 +384,12 @@ impl Region<'_> {
         };
         for round in 0..24 {
             let xs = [0, 1].map(|k| self.lines(&breaks[k], degrees[k], &self.creases[k]));
-            grid = self.fill(xs, Some(&grid))?;
             let bases = [0, 1].map(|k| Basis::new(degrees[k], &breaks[k], &self.creases[k]));
             if bases[0].len() * bases[1].len() > cap {
                 say!("  net too large {}x{} {:.2?}", bases[0].len(), bases[1].len(), breaks);
                 return None;
             }
+            grid = self.fill(xs, Some(&grid))?;
             let values: Vec<_> = grid.nodes.iter().map(|n| n.map(|n| n.world)).collect();
             let data = Data { xs: [&grid.xs[0], &grid.xs[1]], grid: &values, scattered: &points, weight: 1. };
             let fit = tensor::fit(bases, &data);

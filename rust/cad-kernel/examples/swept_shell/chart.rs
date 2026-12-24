@@ -44,9 +44,10 @@ impl Map for Chart<'_> {
                 return None;
             }
             let step = g / pivot;
-            if step.abs() < 1e-8 {
+            if step.abs() < 1e-6 {
                 let slope = [0, 1].map(|k| [-dot(grad, self.back[k]) / pivot, 0., 0.]);
-                // Newton's last step is below rounding of the exchange.
+                // The last step is taken along the tangents. What that
+                // leaves out is its square, below rounding of the exchange.
                 let mut p = world;
                 for k in 0..3 {
                     p = sub(p, scale(tangents[k], step * self.back[2][k] / self.size[k]));
@@ -279,7 +280,7 @@ impl Map for View<'_> {
             let [p, q] = self.plane(world);
             let step = scale(add(add(scale(back[0], -g), scale(back[1], a - p)), scale(back[2], b - q)), 1. / det);
             let l = norm(step);
-            if l < 1e-8 || g.abs().max((a - p).hypot(b - q)) < 1e-11 {
+            if l < 1e-6 || g.abs().max((a - p).hypot(b - q)) < 1e-11 {
                 return Some((add(world, add(scale(self.axes[0], a - p), scale(self.axes[1], b - q))), y, [scale(back[1], 1. / det), scale(back[2], 1. / det)]));
             }
             if !(l < 1e3) {

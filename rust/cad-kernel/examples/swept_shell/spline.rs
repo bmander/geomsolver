@@ -74,6 +74,23 @@ impl Rows {
     }
 }
 
+/// A sum of products over eight lanes, in one order on every machine.
+#[inline]
+fn inner(a: &[f64], b: &[f64]) -> f64 {
+    let mut lanes = [0.; 8];
+    let (x, y) = (a.chunks_exact(8), b.chunks_exact(8));
+    let mut rest = 0.;
+    for (p, q) in x.remainder().iter().zip(y.remainder()) {
+        rest += p * q;
+    }
+    for (p, q) in x.zip(y) {
+        for k in 0..8 {
+            lanes[k] += p[k] * q[k];
+        }
+    }
+    lanes.iter().sum::<f64>() + rest
+}
+
 /// Symmetric positive definite band matrix, lower rows: a[i][w-1-(i-j)].
 pub struct Band {
     pub n: usize,
@@ -110,17 +127,19 @@ impl Band {
         let w = self.w;
         for i in 0..self.n {
             let start = (i + 1).saturating_sub(w);
-            for j in start..=i {
-                let mut s = self.a[i * w + w - 1 + j - i];
-                for k in start.max((j + 1).saturating_sub(w))..j {
-                    s -= self.a[i * w + w - 1 + k - i] * self.a[j * w + w - 1 + k - j];
-                }
-                self.a[i * w + w - 1 + j - i] = if i == j {
-                    s.max(1e-300).sqrt()
-                } else {
-                    s / self.a[j * w + w - 1]
-                };
+            let (done, rest) = self.a.split_at_mut(i * w);
+            let row = &mut rest[..w];
+            // Column j stands at j + w - 1 - i of this row and at
+            // k + w - 1 - j of row j.
+            for j in start..i {
+                let other = &done[j * w..(j + 1) * w];
+                let from = start.max((j + 1).saturating_sub(w));
+                let at = w - 1 + from - i;
+                let s = row[w - 1 + j - i] - inner(&row[at..at + j - from], &other[w - 1 + from - j..w - 1]);
+                row[w - 1 + j - i] = s / other[w - 1];
             }
+            let own = &row[w - 1 + start - i..w - 1];
+            row[w - 1] = (row[w - 1] - inner(own, own)).max(1e-300).sqrt();
         }
         self
     }
@@ -185,23 +204,32 @@ pub fn residuals(f: &Fibres, basis: &Basis, breaks: &[f64]) -> (Vec<f64>, Vec<us
     for &s in &home {
         count[s] += 1;
     }
+    // Fibres that lack the same samples share a factor.
+    let mut kept: Option<(Vec<bool>, Band)> = None;
     for k in 0..f.count {
-        let mut band = Band::new(n, basis.degree + 1);
         let mut rhs = vec![0.; 3 * n];
         let vals: Vec<_> = (0..f.xs.len()).map(|i| (f.at)(k, i)).collect();
         let Some(origin) = vals.iter().flatten().next().copied() else { continue };
         for (i, v) in vals.iter().enumerate() {
             let Some(v) = v else { continue };
             let (first, row) = rows.row(i);
-            band.add_row(first, row, 1.);
             for (j, &b) in row.iter().enumerate() {
                 for c in 0..3 {
                     rhs[3 * (first + j) + c] += b * (v[c] - origin[c]);
                 }
             }
         }
-        band.smooth(1e-11);
-        let band = band.factor();
+        let mask: Vec<bool> = vals.iter().map(|v| v.is_some()).collect();
+        if kept.as_ref().is_none_or(|(m, _)| *m != mask) {
+            let mut band = Band::new(n, basis.degree + 1);
+            for i in (0..mask.len()).filter(|&i| mask[i]) {
+                let (first, row) = rows.row(i);
+                band.add_row(first, row, 1.);
+            }
+            band.smooth(1e-11);
+            kept = Some((mask, band.factor()));
+        }
+        let band = &kept.as_ref().unwrap().1;
         band.solve(&mut rhs, 3);
         for (i, v) in vals.iter().enumerate() {
             let Some(v) = v else { continue };

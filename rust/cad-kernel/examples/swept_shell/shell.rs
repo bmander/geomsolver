@@ -459,7 +459,10 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
         .collect();
     let mut best: Option<(usize, usize)> = None;
     for (k, r) in regions.iter().enumerate() {
-        if let Some(n) = r.trial(10. * tol, best.map_or(2500, |b| b.0)) {
+        let clock = std::time::Instant::now();
+        let got = r.trial(10. * tol, best.map_or(2500, |b| b.0));
+        say!("TRIAL {k} of {} margin {:.3} gives {got:?} in {:.4} best {best:?}", regions.len(), charts[k].0, clock.elapsed().as_secs_f64());
+        if let Some(n) = got {
             if best.is_none_or(|b| n < b.0) {
                 best = Some((n, k));
             }
