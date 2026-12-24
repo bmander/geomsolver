@@ -733,9 +733,27 @@ struct Held {
     /// Each face family's running formal, by its instance's absolute key (#398 B): the one the
     /// call gives the parameter it runs over, or the one named as it.
     formals: BTreeMap<String, String>,
+    /// Each face family's call, by its instance's absolute key: what draws one more station of it
+    /// (`Walk::station`), for a point on what an edge sweeps and for a cap.
+    calls: BTreeMap<String, FamilyCall>,
     /// The leg whose link the relation being settled names, where it names it: a pin to `s`
     /// there is the leg's running number (`settle_relation`).
     on_leg: Option<(String, f64)>,
+}
+
+/// A face family's call as `walk_family` read it (#243): the instance with the running formal
+/// taken off, the formal, the interval it runs over, and where the call stands.
+#[derive(Clone)]
+struct FamilyCall {
+    instance: crate::syntax::Instance,
+    swept: String,
+    dim: crate::units::Dim,
+    ends: (f64, f64),
+    st: Stmt,
+    scope: Scope,
+    vals: Vals,
+    path: Vec<PathStep>,
+    depth: usize,
 }
 
 /// An entity a call gave where a kind (or any `path`) is asked for: the absolute name of what it

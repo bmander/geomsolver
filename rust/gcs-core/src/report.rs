@@ -2047,10 +2047,19 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
     for p in v.poses().iter().filter(|p| failed_here.is_none() && p.holds().is_none()) {
         let reason = match p.evaluation() {
             Err(reason) => reason.to_string(),
-            Ok(e) => match e.predicate() {
-                crate::clear::Predicate::Unresolved(reason) => reason.clone(),
-                _ => "requested spacing is within geometric uncertainty".into(),
-            },
+            Ok(e) => {
+                let reason = match e.predicate() {
+                    crate::clear::Predicate::Unresolved(reason) => reason.as_str(),
+                    _ => "requested spacing is within geometric uncertainty",
+                };
+                // and what reading it again finer came to (#904 A17)
+                match e.finer() {
+                    Some(Ok(to)) => format!("{reason}, read finer near the closest approach to \
+                        within {} of the surfaces", crate::syntax::num(to)),
+                    Some(Err(why)) => format!("{reason}, and not read finer: {why}"),
+                    None => reason.to_string(),
+                }
+            }
         };
         let at = p
             .parameter()
@@ -2361,6 +2370,12 @@ fn solid_pose_json(p: &crate::diagnose::SolidPose) -> Json {
             }
             o.set("requiredPredicate", required);
             o.set("nearest", e.nearest().map_or(Json::Null, nearest_json));
+            // only where the faceting left it undecided: how near the surfaces it was read, or why not
+            match e.finer() {
+                Some(Ok(to)) => o.set("readFinerTo", to.into()),
+                Some(Err(why)) => o.set("notReadFiner", why.into()),
+                None => {}
+            }
         }
     }
     o

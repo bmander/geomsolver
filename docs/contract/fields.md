@@ -22,8 +22,12 @@ solve's own tolerance (`solid::same_reads`, `NEAR`), so an object's last build, 
 drawing, is filed under its new key where a solve settling the drawing again moved nothing it
 reads, and asked of no worker.  `app/object-builds.ts` hands the jobs, swept first, to a pool of
 `min(hardwareConcurrency − 1, 4)` workers (`app/build-work.ts` in `app/mesh-worker.ts`, a core each,
-keeping its document between jobs and reading again only for a structural edit or other modules),
-each stepping `brep::export::Builder` to the end; the build crosses as one buffer
+keeping its document between jobs and reading again only for a structural edit or other modules;
+the number is measured in [build-performance.md](../build-performance.md)), each stepping `brep::export::Builder` to the end.  **The jobs are dealt ahead**, each to the worker
+with the fewest in hand, up to `AHEAD` of them: a worker goes from one job to the next without the
+page, whose thread a solve, a drawing or a timeline's march holds for seconds, and one left idle is
+given the last job of the longest hand (`object-builds.test.ts`, "a worker has its next jobs in
+hand, …", "a worker that dies loses the job it was at, …").  The build crosses as one buffer
 (`Display::bytes`) and is supplied (`Sketch::supply_object`, `from_exact_surface`).  **An object a
 host builds is never validated by the sketch that awaits it** (`Sketch::awaits_supply`): the host
 validated it and says a refusal in its own words, and validating a sweep finds its roll
