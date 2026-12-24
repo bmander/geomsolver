@@ -8,26 +8,27 @@ macro_rules! say {
     ($($x:tt)*) => { if std::env::var_os("SHELL_DEBUG").is_some() { eprintln!($($x)*) } };
 }
 
-/// A surface over a plane chart. The third coordinate is the value
-/// eliminated by an implicit equation. Explicit maps ignore it.
+/// A surface over a plane chart. Its state is what an implicit equation
+/// leaves to be found: the eliminated coordinate of a linear chart, or all
+/// three scaled source coordinates of a world view.
 pub trait Map: Sync {
-    /// World point, eliminated coordinate and its two partials,
-    /// continued from a nearby value.
-    fn at(&self, ab: [f64; 2], seed: f64) -> Option<(V, f64, [f64; 2])>;
+    /// World point, state and its two partials, continued from a nearby
+    /// state.
+    fn at(&self, ab: [f64; 2], seed: V) -> Option<(V, V, [V; 2])>;
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Station {
     pub ab: [f64; 2],
-    pub r: f64,
+    pub r: V,
     pub world: V,
 }
 
 #[derive(Clone, Copy)]
 struct Node {
     world: V,
-    r: f64,
-    slope: [f64; 2],
+    r: V,
+    slope: [V; 2],
 }
 
 pub struct Region<'a> {
@@ -119,13 +120,14 @@ impl Region<'_> {
                 let f = i as f64 / parts as f64;
                 let q = [0, 1].map(|k| from[k] + (to[k] - from[k]) * f);
                 let step = [q[0] - p[0], q[1] - p[1]];
-                let change = n.slope[0] * step[0] + n.slope[1] * step[1];
-                let Some((world, r, slope)) = self.map.at(q, n.r + change) else {
+                let along = |s: [V; 2]| -> V { std::array::from_fn(|k| s[0][k] * step[0] + s[1][k] * step[1]) };
+                let change = along(n.slope);
+                let Some((world, r, slope)) = self.map.at(q, std::array::from_fn(|k| n.r[k] + change[k])) else {
                     parts *= 4;
                     continue 'retry;
                 };
-                let next = slope[0] * step[0] + slope[1] * step[1];
-                let miss = (r - n.r - 0.5 * (change + next)).abs();
+                let next = along(slope);
+                let miss = dist(r, std::array::from_fn(|k| n.r[k] + 0.5 * (change[k] + next[k])));
                 let length = step[0].hypot(step[1]);
                 if miss > 0.25 * length && parts < 64 {
                     parts *= 4;
@@ -204,7 +206,7 @@ impl Region<'_> {
             }
             tries[id] += 1;
             let Some((world, r, slope)) = self.map.at(s.ab, s.r) else { continue };
-            if (r - s.r).abs() > 1e-3 {
+            if dist(r, s.r) > 1e-3 {
                 continue;
             }
             nodes[id] = self.walk(s.ab, Node { world, r, slope }, [xs[0][id / nb], xs[1][id % nb]]);

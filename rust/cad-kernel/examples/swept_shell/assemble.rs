@@ -7,7 +7,7 @@ use super::{piece::*, refine, widen};
 use super::shell::{align, creases, Leaf, Sheet};
 use super::source::Source;
 use super::spline::{Band, Basis, Rows};
-use super::tensor::firm;
+use super::tensor::{firm, least};
 use cad_kernel::{
     geom::{Curve, Frame, Surface},
     nurbs::{BSpline, Net},
@@ -233,7 +233,8 @@ pub fn brep(
                     }
                     for w in cut.windows(2) {
                         let at = |s: usize| if u.reversed { u.hi - s } else { s - u.lo };
-                        let points = run[at(w[0])..=at(w[1])].iter().map(|x| leaf.plane(add(*x, move_))).collect();
+                        let step = |i: usize| if u.reversed { w[0] - i } else { w[0] + i };
+                        let points = run[at(w[0])..=at(w[1])].iter().enumerate().map(|(i, x)| leaf.plane(add(*x, move_), lines[a][step(i)].point)).collect();
                         parts.push(((a, w[0].min(w[1]), w[0].max(w[1])), u.reversed, points, u.side));
                     }
                 }
@@ -264,16 +265,14 @@ pub fn brep(
             if hi - lo < 2 {
                 continue;
             }
-            let least: Vec<f64> = (0..line.len())
+            let rate: Vec<f64> = (0..line.len())
                 .map(|j| {
                     sides.iter().fold(f64::MAX, |m, s| {
-                        let [p, q] = faces[s.face].0.tangents(s.chart[j]);
-                        let (e, f, g) = (dot(p, p), dot(p, q), dot(q, q));
-                        m.min((0.5 * (e + g) - (0.25 * (e - g) * (e - g) + f * f).sqrt()).max(0.).sqrt())
+                        m.min(least(faces[s.face].0.tangents(s.chart[j])))
                     })
                 })
                 .collect();
-            let most = least.iter().fold(0., |a: f64, b| a.max(*b));
+            let most = rate.iter().fold(0., |a: f64, b| a.max(*b));
             let mut s = vec![0.];
             for j in 1..line.len() {
                 let chart = sides.iter().map(|s| (s.chart[j][0] - s.chart[j - 1][0]).hypot(s.chart[j][1] - s.chart[j - 1][1])).fold(0., f64::max);
@@ -282,8 +281,8 @@ pub fn brep(
             let mut open = vec![(0, line.len() - 1)];
             while let Some((i, k)) = open.pop() {
                 let length = s[k] - s[i];
-                let m = (i..=k).min_by(|&x, &y| least[x].total_cmp(&least[y])).unwrap();
-                if k - i < 12 || least[m] > 0.1 * most || length < 40. * (least[m] / most + 1e-3) {
+                let m = (i..=k).min_by(|&x, &y| rate[x].total_cmp(&rate[y])).unwrap();
+                if k - i < 12 || rate[m] > 0.1 * most || length < 40. * (rate[m] / most + 1e-3) {
                     continue;
                 }
                 // A quarter of the way from the worst station to the far end.
@@ -324,7 +323,7 @@ pub fn brep(
             line = refine::arc(src, &line, 0.2 * tol, 6).0;
             for (chart, s) in charts.iter_mut().zip(s) {
                 let leaf = faces[s.face].0;
-                let at = |z: &Seam| leaf.plane(z.sides[s.side].args);
+                let at = |z: &Seam| leaf.plane(z.sides[s.side].args, z.point);
                 let (from, first, last) = (at(&line[0]), chart[0], chart[chart.len() - 1]);
                 *chart = line.iter().map(|z| [0, 1].map(|k| first[k] + at(z)[k] - from[k])).collect();
                 *chart.last_mut().unwrap() = last;

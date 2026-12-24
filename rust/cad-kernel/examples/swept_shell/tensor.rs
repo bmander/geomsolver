@@ -45,11 +45,14 @@ impl Fit {
 /// How many times nearer than elsewhere a sheet is held where its least
 /// rate is small. A point 'e' off the sheet has its place there off by 'e'
 /// over that rate.
-pub fn firm([p, q]: [V; 2]) -> f64 {
+pub fn firm(t: [V; 2]) -> f64 {
+    (0.3 / least(t)).clamp(1., FIRMEST)
+}
+/// The smaller singular value of a sheet's two tangents.
+pub fn least([p, q]: [V; 2]) -> f64 {
     let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     let (e, f, g) = (dot(p, p), dot(p, q), dot(q, q));
-    let least = (0.5 * (e + g) - (0.25 * (e - g) * (e - g) + f * f).sqrt()).max(0.).sqrt();
-    (0.3 / least).clamp(1., FIRMEST)
+    (0.5 * (e + g) - (0.25 * (e - g) * (e - g) + f * f).sqrt()).max(0.).sqrt()
 }
 pub const FIRMEST: f64 = 30.;
 
@@ -113,12 +116,26 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
         }
     });
     let top = (0..n).map(|i| m.a[i * width + width - 1]).fold(0., f64::max);
-    let l = 1e-9 * top.max(1e-300);
+    let l = std::env::var("BEND").map_or(1e-7, |x| x.parse().unwrap()) * top.max(1e-300);
     for i in 0..n {
-        m.a[i * width + width - 1] += l * 1e-3;
+        m.a[i * width + width - 1] += 1e-12 * top.max(1e-300);
     }
-    let mut bend = |i: usize, s: usize| {
-        let (idx, val) = ([i, i + s, i + 2 * s], [1., -2., 1.]);
+    // Second differences of the controls over their own abscissae, which
+    // are nothing on a straight continuation.
+    let turns = [outer, inner].map(|k| {
+        let b = &bases[k];
+        let x: Vec<f64> = (0..b.len()).map(|i| b.knots[i + 1..=i + b.degree].iter().sum::<f64>() / b.degree as f64).collect();
+        x.windows(3)
+            .map(|x| {
+                let (h, l) = (x[1] - x[0], x[2] - x[1]);
+                // Of rates rather than of places where the spans are thin.
+                let s = 2. * h.min(l) / (h + l) * (1. + (0.3 / h.min(l)).min(100.));
+                [s * l / (h.max(l)), -s * (h + l) / h.max(l), s * h / h.max(l)]
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut bend = |i: usize, s: usize, val: [f64; 3]| {
+        let idx = [i, i + s, i + 2 * s];
         for (k, &r) in idx.iter().enumerate() {
             for (j, &c) in idx[..=k].iter().enumerate() {
                 m.a[r * width + width - 1 + c - r] += l * val[k] * val[j];
@@ -128,10 +145,10 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
     for i in 0..no {
         for j in 0..ni {
             if j + 2 < ni {
-                bend(i * ni + j, 1);
+                bend(i * ni + j, 1, turns[1][j]);
             }
             if i + 2 < no {
-                bend(i * ni + j, ni);
+                bend(i * ni + j, ni, turns[0][i]);
             }
         }
     }

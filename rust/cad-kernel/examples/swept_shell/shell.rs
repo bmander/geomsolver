@@ -1,9 +1,9 @@
 //! Fit every bounding region, dividing the ones no single chart holds.
-use super::chart::{self, Chart};
+use super::chart::{self, Chart, View};
 use super::piece::*;
 use super::region::{Region, Station};
 use super::source::Source;
-use super::tensor::Fit;
+use super::tensor::{self, Fit};
 use cad_kernel::{
     geom::{Curve, Rigid, Surface},
     swept::degree::{Generator, Seam},
@@ -26,10 +26,16 @@ pub struct Leaf {
     pub size: V,
     pub origin: V,
     pub rows: [V; 3],
+    /// The axes of the plane it is seen on, where its chart is a view.
+    pub view: Option<[V; 2]>,
 }
 
 impl Leaf {
-    pub fn plane(&self, x: V) -> [f64; 2] {
+    /// The chart point of source arguments at a world point.
+    pub fn plane(&self, x: V, world: V) -> [f64; 2] {
+        if let Some(axes) = self.view {
+            return axes.map(|a| dot(a, world));
+        }
         let y = [0, 1, 2].map(|k| (x[k] - self.origin[k]) * self.size[k]);
         [dot(self.rows[0], y), dot(self.rows[1], y)]
     }
@@ -95,7 +101,7 @@ fn cap(m: &Material, piece: &Piece, loops: &[Vec<V>]) -> Option<Leaf> {
     let r = [0, 1, 2].map(|i| [x[0][i], x[1][i], x[2][i]]);
     let sheet = Sheet::Moved(own.moved(&Rigid { r, t: at.point([0.; 3]) }));
     let size = m.size(&loops.concat());
-    Some(Leaf { piece: piece.clone(), sheet, error: 0., size, origin, rows: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] })
+    Some(Leaf { piece: piece.clone(), sheet, error: 0., size, origin, rows: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], view: None })
 }
 
 macro_rules! say {
@@ -327,24 +333,68 @@ pub fn pieces(src: &Source, traced: &[Vec<Seam>], generator: Generator, rings: V
     group(&m, &arcs, rings, &holes)
 }
 
-fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> Option<Leaf> {
+/// How a region is tried.
+enum Trial {
+    Leaf(Leaf),
+    /// Its sheet folds at a trim and no view of it is simple.
+    Folds,
+    Fails,
+}
+
+fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> Trial {
     if twice(&piece.rings) {
-        return None;
+        return Trial::Fails;
     }
     let flat: Vec<Vec<At>> = piece.rings.iter().map(|r| m.flatten(arcs, r)).collect();
     if flat.iter().any(|f| winds(m, f).is_some()) {
-        return None;
+        return Trial::Fails;
     }
     let mut loops: Vec<Vec<V>> = flat.iter().map(|r| r.iter().map(|a| a.args).collect()).collect();
     align(m, &mut loops);
     if let Some(leaf) = cap(m, piece, &loops) {
-        return Some(leaf);
+        return Trial::Leaf(leaf);
     }
+    // Where the sheet folds its arguments say little of its place. It is
+    // seen from outside instead.
+    let size = m.size(&loops.concat());
+    let least = loops.iter().flatten().map(|&x| rate(m, size, x)).fold(f64::MAX, f64::min);
+    if least < 0.05 {
+        let stations: Vec<(V, V)> = loops.iter().flatten().copied().zip(flat.iter().flatten().map(|a| a.normal)).collect();
+        let view = View::best(m, &stations);
+        say!("  least rate {least:.1e}, view margin {:?}", view.as_ref().map(|v| v.0));
+        if let Some((_, v)) = view.filter(|v| v.0 > 0.2) {
+            let at = |(&x, a): (&V, &At)| Station { ab: v.plane(a.world), r: v.state(x), world: a.world };
+            let loops = loops.iter().zip(&flat).map(|(l, f)| l.iter().zip(f).map(at).collect()).collect();
+            let r = Region { map: &v, loops, creases: [vec![], vec![]] };
+            if let Some((fit, error)) = r.fit(tol, 700) {
+                say!("  viewed {}x{}", fit.bases[0].len(), fit.bases[1].len());
+                return Trial::Leaf(Leaf {
+                    piece: piece.clone(),
+                    sheet: Sheet::Fitted(fit),
+                    error,
+                    size,
+                    origin: [0.; 3],
+                    rows: [[0.; 3]; 3],
+                    view: Some([v.axes[0], v.axes[1]]),
+                });
+            }
+            say!("  no view fits, {} stations at {:.3?}", stations.len(), flat[0][0].world);
+        }
+        if least < 0.01 && depth > DEPTH - 3 {
+            return Trial::Folds;
+        }
+    }
+    charted(m, piece, &flat, &loops, tol, depth).map_or(Trial::Fails, Trial::Leaf)
+}
+
+/// A leaf in the linear chart of the source's arguments that needs the
+/// fewest controls.
+fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol: f64, depth: usize) -> Option<Leaf> {
     let broken = creases(m);
     // A grazing projection needs many controls. Divide instead, while
     // divisions remain.
     let least: f64 = std::env::var("MARGIN").map_or(0.05, |x| x.parse().unwrap());
-    let mut charts = chart::candidates(m, &loops);
+    let mut charts = chart::candidates(m, loops);
     if depth > 2 {
         charts.retain(|c| c.0 >= least);
     }
@@ -353,11 +403,11 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
         .map(|(_, c)| {
             let loops = loops
                 .iter()
-                .zip(&flat)
+                .zip(flat)
                 .map(|(l, f)| {
                     let at = |(&x, a): (&V, &At)| {
                         let [a0, b, r] = c.plane(x);
-                        Station { ab: [a0, b], r, world: a.world }
+                        Station { ab: [a0, b], r: [r, 0., 0.], world: a.world }
                     };
                     l.iter().zip(f).map(at).collect()
                 })
@@ -395,7 +445,29 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
     };
     say!("  leaf {}x{}", fit.bases[0].len(), fit.bases[1].len());
     let c: &Chart = &charts[k].1;
-    Some(Leaf { piece: piece.clone(), sheet: Sheet::Fitted(fit), error, size: c.size, origin: c.origin, rows: c.rows })
+    Some(Leaf { piece: piece.clone(), sheet: Sheet::Fitted(fit), error, size: c.size, origin: c.origin, rows: c.rows, view: None })
+}
+
+/// Whether a part has next to no area for its length.
+fn thin(m: &Material, arcs: &Arcs, size: V, piece: &Piece) -> bool {
+    let (mut twice, mut round) = ([0.; 3], 0.);
+    for r in &piece.rings {
+        let x: Vec<V> = m.flatten(arcs, r).iter().map(|a| [0, 1, 2].map(|k| a.args[k] * size[k])).collect();
+        for i in 0..x.len() {
+            let (p, q) = (sub(x[i], x[0]), sub(x[(i + 1) % x.len()], x[0]));
+            twice = add(twice, cross(p, q));
+            round += distance(p, q);
+        }
+    }
+    norm(twice) < 1e-3 * round
+}
+
+/// The least rate of the bounding sheet by its own scaled arguments.
+fn rate(m: &Material, size: V, x: V) -> f64 {
+    let Some((_, t, _, grad)) = m.jet(x) else { return 1. };
+    let Some(n) = normalised([0, 1, 2].map(|k| grad[k] / size[k])) else { return 0. };
+    let (a, b) = across(n);
+    tensor::least([a, b].map(|e| (0..3).fold([0.; 3], |v, k| add(v, scale(t[k], e[k] / size[k])))))
 }
 
 fn ring_start(rings: &[Ring], used: usize) -> usize {
@@ -411,9 +483,25 @@ fn ring_start(rings: &[Ring], used: usize) -> usize {
 
 /// Fit a region, dividing until every part has one chart.
 pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize) -> Result<Vec<Leaf>, String> {
-    if let Some(leaf) = attempt(m, arcs, &piece, tol, depth) {
-        return Ok(vec![leaf]);
+    let folds = match attempt(m, arcs, &piece, tol, depth) {
+        Trial::Leaf(leaf) => return Ok(vec![leaf]),
+        Trial::Folds => true,
+        Trial::Fails => false,
+    };
+    let base = arcs.cuts.len();
+    match divide(m, arcs, &piece, tol, depth, folds) {
+        Err(_) if folds => {
+            arcs.cuts.truncate(base);
+            solve(m, arcs, piece, tol, DEPTH - 3)
+        }
+        r => r,
     }
+}
+
+/// How often a region may be divided.
+pub const DEPTH: usize = 9;
+
+fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, folded: bool) -> Result<Vec<Leaf>, String> {
     let name = format!("{:?}", piece.generator);
     for r in &piece.rings {
         let f = m.flatten(arcs, r);
@@ -462,6 +550,9 @@ pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize
         .iter()
         .map(|&x| m.jet(x).and_then(|j| normalised([0, 1, 2].map(|k| j.3[k] / size[k]))).unwrap_or_default())
         .collect();
+    // The stations where the sheet folds.
+    let bent: Vec<bool> = args.iter().map(|&x| folded && rate(m, size, x) < 0.1).collect();
+    let all = bent.iter().filter(|b| **b).count() as f64;
     let q = std::f64::consts::FRAC_1_SQRT_2;
     let normals = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [q, 0., q], [q, 0., -q], [0., q, q], [0., q, -q], [q, q, 0.], [q, -q, 0.]];
     // Rank levels by how well one projection holds each side of the
@@ -518,7 +609,8 @@ pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize
             }
         }
     }
-    for (axis, n, c, f) in levels {
+    for (axis, way, c, f) in levels {
+        let n = way;
         let h: Vec<f64> = args.iter().map(|x| (0..3).map(|k| n[k] * x[k] * size[k]).sum()).collect();
         {
             let pick = |up: bool| -> Vec<V> {
@@ -543,6 +635,25 @@ pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize
                     matches!((at(p[0]), at(p[1])), (Some(a), Some(b)) if a != b)
                 })
                 .count();
+            if folded {
+                // Parted from the rest, and seen along one direction.
+                let mut bad = 0.;
+                let mut seen: f64 = 0.4;
+                for up in [false, true] {
+                    let side = || (0..h.len()).filter(|&i| (h[i] > c) == up);
+                    let n = side().count() as f64;
+                    let k = side().filter(|&i| bent[i]).count() as f64;
+                    bad += 2. * k * (n - k) / n;
+                    if k > 0. {
+                        let w: Vec<V> = side().filter_map(|i| normalised(flat[i].normal)).step_by((n as usize / 160).max(1)).collect();
+                        seen = seen.min(chart::margin(&w));
+                    }
+                }
+                let n = h.len() as f64;
+                let gain = 1. - bad / (2. * all * (n - all) / n).max(1e-9);
+                order.push((gain + seen, axis, way, c, f));
+                continue;
+            }
             order.push((10. * apart as f64 + x.min(y) + 0.1 * x.max(y) + 0.1 * f.min(1. - f), axis, n, c, f));
         }
     }
@@ -562,7 +673,7 @@ pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize
             let Some(parts) = group(m, arcs, rings, &holes) else { continue };
             parts
         };
-        if parts.len() < 2 {
+        if parts.len() < 2 || parts.iter().any(|p| thin(m, arcs, size, p)) {
             continue;
         }
         found = Some((score, axis, f, parts));

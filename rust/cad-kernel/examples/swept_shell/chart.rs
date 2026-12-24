@@ -31,7 +31,7 @@ impl Chart<'_> {
 }
 
 impl Map for Chart<'_> {
-    fn at(&self, [a, b]: [f64; 2], mut r: f64) -> Option<(V, f64, [f64; 2])> {
+    fn at(&self, [a, b]: [f64; 2], [mut r, ..]: V) -> Option<(V, V, [V; 2])> {
         for _ in 0..12 {
             let x = self.lift([a, b, r]);
             if !(x[2] > -0.05 && x[2] < 1.05) {
@@ -45,13 +45,13 @@ impl Map for Chart<'_> {
             }
             let step = g / pivot;
             if step.abs() < 1e-8 {
-                let slope = [0, 1].map(|k| -dot(grad, self.back[k]) / pivot);
+                let slope = [0, 1].map(|k| [-dot(grad, self.back[k]) / pivot, 0., 0.]);
                 // Newton's last step is below rounding of the exchange.
-                                let mut p = world;
+                let mut p = world;
                 for k in 0..3 {
                     p = sub(p, scale(tangents[k], step * self.back[2][k] / self.size[k]));
                 }
-                return Some((p, r - step, slope));
+                return Some((p, [r - step, 0., 0.], slope));
             }
             if !(step.abs() < 1e3) {
                 return None;
@@ -198,4 +198,75 @@ pub fn candidates<'a>(material: &'a Material<'a>, loops: &[Vec<V>]) -> Vec<(f64,
         push(m, add(scale(x, c.cos()), scale(y, c.sin())), e, false);
     }
     out
+}
+
+/// The bounding sheet seen along a world direction. Its rates cannot fail
+/// where the sheet's own arguments fold, since it is a graph over the plane
+/// up to the fold. The state is the scaled source coordinates.
+pub struct View<'a> {
+    pub material: &'a Material<'a>,
+    pub size: V,
+    /// Two axes of the plane and the direction seen along.
+    pub axes: [V; 3],
+    /// The side of the fold it shows.
+    hand: f64,
+}
+
+impl<'a> View<'a> {
+    pub fn plane(&self, world: V) -> [f64; 2] {
+        [dot(self.axes[0], world), dot(self.axes[1], world)]
+    }
+    pub fn state(&self, x: V) -> V {
+        [0, 1, 2].map(|k| x[k] * self.size[k])
+    }
+    /// The rows of the equations g = 0 and of the two plane coordinates.
+    fn rows(&self, x: V) -> Option<(V, f64, [V; 3])> {
+        let (world, t, g, grad) = self.material.jet(x)?;
+        let grad = [0, 1, 2].map(|k| grad[k] / self.size[k]);
+        let l = norm(grad);
+        let row = |e: V| [0, 1, 2].map(|k| dot(e, t[k]) / self.size[k]);
+        Some((world, g / l, [scale(grad, 1. / l), row(self.axes[0]), row(self.axes[1])]))
+    }
+    /// The view that keeps furthest from the sheet's edge-on directions,
+    /// with the least cosine it has at these stations.
+    pub fn best(material: &'a Material<'a>, stations: &[(V, V)]) -> Option<(f64, View<'a>)> {
+        let args: Vec<V> = stations.iter().map(|s| s.0).collect();
+        let normals: Vec<V> = stations.iter().filter_map(|s| normalised(s.1)).collect();
+        let (margin, e) = direction(&normals, None).filter(|b| b.0 > 0.)?;
+        let (x, y) = across(e);
+        let mut view = View { material, size: material.size(&args), axes: [x, y, e], hand: 1. };
+        let hands: Vec<f64> = args.iter().filter_map(|&x| view.rows(x)).map(|(_, _, m)| dot(m[0], cross(m[1], m[2]))).collect();
+        view.hand = hands.iter().sum::<f64>().signum();
+        // It must not see both sides of a fold.
+        let most = hands.iter().fold(0., |m: f64, h| m.max(h.abs()));
+        hands.iter().all(|h| h * view.hand > -1e-3 * most).then_some((margin, view))
+    }
+}
+
+impl Map for View<'_> {
+    fn at(&self, [a, b]: [f64; 2], mut y: V) -> Option<(V, V, [V; 2])> {
+        for _ in 0..20 {
+            let x = [0, 1, 2].map(|k| y[k] / self.size[k]);
+            if !(x[2] > -0.05 && x[2] < 1.05) {
+                return None;
+            }
+            let (world, g, m) = self.rows(x)?;
+            let back = [cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1])];
+            let det = dot(m[0], back[0]);
+            if !(det * self.hand > 0.) {
+                return None;
+            }
+            let [p, q] = self.plane(world);
+            let step = scale(add(add(scale(back[0], -g), scale(back[1], a - p)), scale(back[2], b - q)), 1. / det);
+            let l = norm(step);
+            if l < 1e-8 || g.abs().max((a - p).hypot(b - q)) < 1e-11 {
+                return Some((add(world, add(scale(self.axes[0], a - p), scale(self.axes[1], b - q))), y, [scale(back[1], 1. / det), scale(back[2], 1. / det)]));
+            }
+            if !(l < 1e3) {
+                return None;
+            }
+            y = add(y, step);
+        }
+        None
+    }
 }
