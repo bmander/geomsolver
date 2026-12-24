@@ -93,6 +93,15 @@ diagnosed, and the report says where it stands.
                         --step-assembly writes them), how many, and the box it is cut from —
                         its length, width and thickness in the document's unit, square to its
                         own faces however it stands — with the objects that are it (#940)
+    --interference      every pair of the solids shown read for shared material, no claim
+                        written: how deep each two overlap and where, deepest first.  Two that
+                        touch (a journal in its shell, a head on its gasket) do not overlap: a
+                        pair the faceting cannot tell is decided by the exact solids.  A finding,
+                        like a claim refuted, not a failure of the document
+    --over NAME[=A..B]  with --interference, the same check as the declared parameter NAME
+                        runs over its interval, or from A to B of it (t=680deg..760deg):
+                        sampled as a claim over it is, each pair at its worst sample, with the
+                        solids that do not build and the instants not reached
     --components        what each component is against the contract for a reusable solve
                         boundary (#452), read through its first instance: asserts only, leaves
                         freedoms, locally determined, branch chosen, and whether it reads the
@@ -205,6 +214,26 @@ exports, drawings and the app are in docs/usage.md there.
 /// which say what a document is.
 const MISUSE: u8 = 64;
 
+/// What `--over` names: a parameter the drawing declares, over its interval or, `t=A..B`, a stretch
+/// of it, its ends read as an instant of it is (`follow::instant`).
+fn stretch(sk: &gcs_core::model::Sketch, said: &str) -> Result<gcs_core::model::Running, String> {
+    let (name, ends) = match said.split_once('=') {
+        Some((name, ends)) => (name.trim(), Some(ends)),
+        None => (said.trim(), None),
+    };
+    let whole = sk.parameters.get(name)
+        .ok_or_else(|| format!("`{name}` is no parameter the drawing declares"))?;
+    let Some(ends) = ends else { return Ok(whole.clone()) };
+    let (a, b) = ends.split_once("..").ok_or("a stretch is written NAME=A..B")?;
+    let end = |text: &str| gcs_core::follow::instant(sk, name, text);
+    let (a, b) = (end(a)?, end(b)?);
+    if !(whole.from <= a && a < b && b <= whole.to) {
+        let read = |v: f64| gcs_core::follow::reading(whole, v, sk.units);
+        return Err(format!("a stretch runs forward within ({}, {})", read(whole.from), read(whole.to)));
+    }
+    Ok(gcs_core::model::Running::new(name, whole.dim, a, b))
+}
+
 /// Refuse a command line: what was wrong, the synopsis and where the options are, never the whole
 /// of `USAGE`, which would push the one line that matters off the screen.
 fn misuse(why: impl std::fmt::Display) -> u8 {
@@ -281,6 +310,10 @@ struct Opts {
     components: bool,
     /// `--parts`: each part, how many, and the box it is cut from (#940).
     parts: bool,
+    /// `--interference`: every pair of the solids shown read for shared material (#539).
+    interference: bool,
+    /// `--over NAME[=A..B]`: that check run over a declared parameter, or a stretch of it (#540).
+    over: Option<String>,
 }
 
 impl Default for Opts {
@@ -310,6 +343,8 @@ impl Default for Opts {
             timings: false,
             components: false,
             parts: false,
+            interference: false,
+            over: None,
         }
     }
 }
@@ -592,6 +627,11 @@ fn run(argv: &[String], terminal: bool) -> u8 {
             "--timings" => opts.timings = true,
             "--components" => opts.components = true,
             "--parts" => opts.parts = true,
+            "--interference" => opts.interference = true,
+            "--over" => match args.next() {
+                Some(v) => opts.over = Some(v.clone()),
+                None => return misuse("--over needs the name of a declared parameter"),
+            },
             "--allow-unsolved" => opts.allow_unsolved = true,
             "-h" | "--help" => {
                 print!("{USAGE}");
@@ -661,6 +701,9 @@ fn run(argv: &[String], terminal: bool) -> u8 {
     if opts.tolerance.is_some() && opts.measure.is_empty() && !native {
         return misuse("--tolerance holds a native export (or a measurement) to it; give --step, \
             --step-assembly, --stl by the kernel's export, or --measure");
+    }
+    if opts.over.is_some() && !opts.interference {
+        return misuse("--over runs --interference over a declared parameter; give both");
     }
     if !opts.set.is_empty() && paths.len() != 1 {
         return misuse("--set gives a value of one document, so it takes one");
@@ -891,7 +934,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     if opts.lint {
         e.diags.extend(gcs_core::program::drift(&prog));
     }
-    if opts.timings {
+    if opts.timings || opts.interference {
         *places = where_written(&prog, &e);
     }
     // Nothing is said in `--json` mode, so nothing is worked out either: the collapse below is
@@ -1050,6 +1093,11 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let views = gcs_core::diagnose::view_freedoms(&sk, d);
             if !views.is_empty() {
                 println!("  free views: {}", views.join(", "));
+                // a plane is over any two directions: where nothing holds its own square, that
+                // is the row to write (#1056)
+                for p in gcs_core::diagnose::leaning_views(&sk, d) {
+                    println!("  {}", gcs_core::diagnose::leaning_said(&p));
+                }
             }
             // each declared parameter: what reads it, and how far the drawing runs over it (#391)
             for p in d.parameters.iter().filter(|p| !p.readers.is_empty()) {
@@ -1067,6 +1115,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 }
             }
             report_set(&sk, &e.map, "over", &d.over);
+            // the numbers that make a linkage move: change one and it locks (#67)
+            report_set(&sk, &e.map, "moves by", &d.moving);
             report_set(&sk, &e.map, "implied", &d.implied);
             // a row said twice across statements none of which can go whole (#850)
             report_set(&sk, &e.map, "said twice among", &d.said_twice);
@@ -1171,6 +1221,40 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             code = 1;
         }
         _ => {}
+    }
+    // every pair of the solids shown (#539), where the solve landed or over a parameter (#540)
+    let mut interference = None;
+    if opts.interference && solved {
+        let site = |i: usize| places.get(&progress::At::Solid(i)).map(|&lo| {
+            let (line, col) = line_col(&s.text, lo);
+            format!("{}:{line}:{col}", s.name)
+        });
+        let shown = gcs_core::overview::shown_objects(&sk);
+        let (lines, json) = match &opts.over {
+            None => {
+                let found = gcs_core::clear::interference(&sk, &shown);
+                (report::interference_text(&sk, &found, &site), report::interference_json(&sk, &found))
+            }
+            Some(over) => {
+                let found = stretch(&sk, over)
+                    .and_then(|over| gcs_core::clear::interference_over(&sk, &over, &shown));
+                match found {
+                    Ok(found) => (report::interference_over_text(&sk, &found, &site),
+                                  report::interference_over_json(&sk, &found)),
+                    Err(why) => {
+                        eprintln!("solventc: --over {over}: {why}");
+                        code = 1;
+                        (vec![], Json::Null)
+                    }
+                }
+            }
+        };
+        if !opts.json {
+            for line in lines {
+                println!("  {line}");
+            }
+        }
+        interference = Some(json);
     }
     // each export in its turn, then the pictures, of one solved sketch and its memo, so a solid
     // two of them read is built once (#592).  The pictures read a copy of it given what each
@@ -1281,7 +1365,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                         // drawn from its field or its facets is in the picture, and said against it
                         // as not built, the run not failed: an export of it is refused (#762)
                         let unbuilt = drawn.unbuilt.iter().filter(|u| !said.contains(u));
-                        for why in drawn.missing.iter().chain(unbuilt).chain(&drawn.slivers) {
+                        for why in drawn.missing.iter().chain(unbuilt).chain(&drawn.slivers)
+                            .chain(&drawn.empty) {
                             eprintln!("solventc: {path}: {why}");
                         }
                         if !drawn.missing.is_empty() { code = 1; }
@@ -1333,6 +1418,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                                    components.unwrap_or(Json::Null), &opts.wanted);
             if let Some(Ok(parts)) = &cut {
                 doc.set("cutList", gcs_core::stock::json(&sk, parts));
+            }
+            if let Some(found) = interference.take() {
+                doc.set("interference", found);
             }
             // the claims `solidClaims` leaves out, so an empty list is not read as none stated
             if opts.no_check && d.is_some() && !sk.solid_claims.is_empty() {
@@ -1533,7 +1621,8 @@ const SHOW: usize = 8;
 fn report_set(sk: &Sketch, map: &gcs_core::program::SourceMap, what: &str, ids: &[u32]) {
     for id in ids.iter().take(SHOW) {
         if let Some(c) = sk.constraint(*id) {
-            println!("  {what}: {}", io::describe_with(c, &|e| map.name_of(e).cloned()));
+            let name = |e| map.name_of(e).cloned();
+            println!("  {what}: {}", io::describe_among(sk, c, ids, &name));
         }
     }
     if ids.len() > SHOW {

@@ -250,14 +250,15 @@ fn a_closed_foot_is_rounded_by_its_edge() {
     held(&b,&asked,ellipse_perimeter(60.,40.)+TAU*out(),5.,1.);
 }
 
-/// **A drafted circle through the same path** — the circle as its rational spline, its side a
-/// blend of parallels — filleted to its plate is the solid the cone's torus fill is, to 1e-9.
+/// **A drafted circle through the same path** — the circle as its rational spline, raised to a
+/// quartic, which is not read as its circle (#718), its side a blend of parallels — filleted to its plate is the solid the cone's torus fill is, to 1e-9.
 #[test]
 fn a_drafted_circles_fill_is_the_cones_torus() {
     let (radius,r) = (40.,5.);
     let at = [radius+out(),0.,0.];
     let p = TAU*(radius+out());
-    let spline = padded(ellipse(radius,radius,true));
+    let ProfileEdge::Spline(circle) = ellipse(radius,radius,true) else { unreachable!() };
+    let spline = padded(ProfileEdge::Spline(std::sync::Arc::new(circle.elevated(2).unwrap())));
     let cone = padded(ProfileEdge::Arc {frame:frame(),r:radius,span:None});
     assert!(spline.faces().iter().any(|f| f.surface.kind() == "blend") && cone.faces().iter().any(|f| f.surface.kind() == "cone"));
     let ruled = rounded_at(&spline,at,r,p);

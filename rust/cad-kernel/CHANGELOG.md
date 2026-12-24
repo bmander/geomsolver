@@ -8,9 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
-- A solid standing on a face whose neighbours are tangent to it only to the
-  rounding of what they are drawn through (a boss on a lobe of a blended
-  outline kept to five decimals) is combined: it was refused.
+- A hypoid gear's tooth space is cut again, and faster: a foot on a face
+  family's wall is no longer left at a corner of its domain while the wall
+  comes nearer along an edge, and a face read at many points near its edges
+  has its outline drawn once to each fineness, not once a point.
+- A blank turned about an axis with a seam given all but along it is read
+  in one half-plane: a gear turned about x was refused, its profile's
+  edge of no length.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
@@ -50,6 +54,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A round's piece gives the Booleans its contact with a sheet too, where
   the contact lies on the sheet all along: the search for places a canal
   touches the sheet it rolls on ran for minutes.
+- A solid standing on a face whose neighbours are tangent to it only to the
+  rounding of what they are drawn through (a boss on a lobe of a blended
+  outline kept to five decimals) is combined: it was refused.
 - A traced meeting one smooth cubic is left off is fitted piece by piece
   between the knots where either surface's curvature jumps.
 - A flat root beside its edge's own end is that end, where a face of the
