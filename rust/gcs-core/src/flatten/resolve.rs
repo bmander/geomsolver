@@ -2160,7 +2160,7 @@ impl<'a> Walk<'a> {
                         format!(
                             "`{name}` is a number of the geometry, which only a traced body's \
                              dimension reads (§6.5); here state the relation (`equal`, `radius`) \
-                             or pass a number"
+                             or pass a number{}", super::values::bearing_read(&name)
                         ),
                     );
                 }
