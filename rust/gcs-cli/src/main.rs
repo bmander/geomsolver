@@ -2074,17 +2074,40 @@ fn load_beside(path: &str, from: &str) -> gcs_core::drawing::Loaded {
 
 /// The module `name` a document at `source` `use`s: the first of `modules::search_paths` that is
 /// a file — `NAME.sv`, `NAME.step`, `NAME.stp` beside the document, then in each of its
-/// ancestors, never the document itself — else the module library compiled in.  The core opens
-/// no file; this is where one is opened for it, and where it was found is said with its text.
+/// ancestors up to the root, never the document itself — else the module library compiled in.  The
+/// core opens no file; this is where one is opened for it, and where it was found is said with its
+/// text.
 fn beside(name: &str, source: &str) -> Option<gcs_core::modules::Found> {
-    let dir = std::path::Path::new(source).parent().map(|d| d.to_path_buf()).unwrap_or_default();
-    match gcs_core::modules::search_paths(name, source).iter()
-        .map(|rel| dir.join(rel)).find(|p| p.is_file()) {
+    let (dir, path) = whereabouts(source);
+    let own = |p: &std::path::Path| canonical(p).is_some_and(|c| c == path);
+    match gcs_core::modules::search_paths(name, &path).iter()
+        .map(|rel| dir.join(rel)).find(|p| p.is_file() && !own(p)) {
         // one that is there and does not read is said and resolves nothing (E070 at the `use`),
         // rather than a farther file or the library's copy standing in for it
         Some(p) => read_file(&p).map(|t| gcs_core::modules::Found::at(&p.to_string_lossy(), t)),
         None => gcs_core::library::resolve(name).map(Into::into),
     }
+}
+
+/// Where the document typed as `source` is: the directory its modules are looked for from, and its
+/// canonical path, which says how many ancestors that has.  **The spelling decides neither**
+/// (#1391): `child.sv` names no ancestor and has them all the same, and a link to a document is the
+/// document it links to, as a drawing's `model` is (`load_beside`).  The directory is left as it
+/// was typed where that is the document's own, so a path under it is said as the author wrote it.
+/// A document that is not there (a compiled model's, moved without its source) is placed by the
+/// directory it would be in.
+fn whereabouts(source: &str) -> (std::path::PathBuf, String) {
+    let typed = std::path::Path::new(source);
+    let dir = typed.parent().unwrap_or(std::path::Path::new(""));
+    let here = if dir.as_os_str().is_empty() { std::path::Path::new(".") } else { dir };
+    let here = here.canonicalize().unwrap_or_else(|_| here.to_path_buf());
+    let file = typed.canonicalize()
+        .unwrap_or_else(|_| here.join(typed.file_name().unwrap_or_default()));
+    let dir = match file.parent() {
+        Some(p) if p != here => p.to_path_buf(),
+        _ => dir.to_path_buf(),
+    };
+    (dir, file.to_string_lossy().into_owned())
 }
 
 /// A file a document reads (a module, a drawing's model or style), as `modules::decode` reads

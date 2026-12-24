@@ -19,7 +19,8 @@ is its component's `preview` block (the plate's in `vtwin/components/frame.sv`);
 has a top-level `.sv`. Each of the engine's part files (`engine/*.sv` but its table) previews its
 part about the world's origin as `engine.sv` places it, solid included (`tests/engine.rs`).
 Source edits add geometry inside the preview, reusable definitions outside.
-Hosts look for modules beside the model, then its ancestors, then the library.
+Hosts look for modules beside the model, then its ancestors, then the library, however the
+model's path is spelled (architecture.md, **CLI**).
 `web/tools/copy-examples.js` packages sources for static hosts; live files override them.
 
 **Nothing is imported bare unless the `use` names it (Solvent §14.4, [0.30], [0.48], #94):** a
