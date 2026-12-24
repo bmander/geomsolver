@@ -208,8 +208,8 @@ impl Dim {
             return (value, self.spelt(units.name()));
         }
         let si = units.to_si(value, self);
-        match SI.iter().find(|&&(_, d)| d == self) {
-            Some((unit, _)) => (si, unit.to_string()),
+        match si_unit(self) {
+            Some(unit) => (si, unit.to_string()),
             None => (si, self.spelt("m")),
         }
     }
@@ -317,32 +317,90 @@ impl Dim {
             return "Scalar".to_string();
         }
         let name = parts.join("·");
-        match SI.iter().find(|&&(_, d)| d == self) {
-            Some((unit, _)) => format!("{name} ({unit})"),
+        match si_unit(self) {
+            Some(unit) => format!("{name} ({unit})"),
             None => name,
         }
     }
 }
 
-/// The SI units a dimension is named by in a diagnostic, where it is one of theirs.  A newton-
-/// metre and a joule are one dimension, and a torque is what a machine's table means by it.
-const SI: &[(&str, Dim)] = &[
-    ("kg", Dim::MASS),
-    ("s", Dim::TIME),
-    ("A", Dim::CURRENT),
-    ("Hz", Dim::of(0, 0, 0, -1, 0)),
-    ("deg/s", Dim::of(0, 1, 0, -1, 0)),
-    ("m/s", Dim::of(1, 0, 0, -1, 0)),
-    ("N", Dim::of(1, 0, 1, -2, 0)),
-    ("N·m", Dim::of(2, 0, 1, -2, 0)),
-    ("W", Dim::of(2, 0, 1, -3, 0)),
-    ("V", Dim::of(2, 0, 1, -3, -1)),
-    ("ohm", Dim::of(2, 0, 1, -3, -2)),
-    ("Pa", Dim::PRESSURE),
-    ("kg/m^3", Dim::DENSITY),
-    ("Wb", Dim::of(2, 0, 1, -2, -1)),
-    ("T", Dim::of(0, 0, 1, -2, -1)),
+/// **A named quantity** ([0.244], #323): the word a number's type is written as, the dimension it
+/// is, and the SI unit a value of that dimension is read in.  One table of the three, so a type
+/// and the unit a diagnostic names cannot drift apart: `Torque` is what is checked and `N·m` how
+/// it is said.
+///
+/// What is checked is the *dimension*, never the kind: a torque and an energy are one dimension,
+/// so either stands where the other is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Quantity(u8);
+
+const QUANTITIES: &[(&str, Dim, Option<&str>)] = &[
+    ("Mass", Dim::MASS, Some("kg")),
+    ("Time", Dim::TIME, Some("s")),
+    ("Current", Dim::CURRENT, Some("A")),
+    ("Frequency", Dim::of(0, 0, 0, -1, 0), Some("Hz")),
+    ("AngularSpeed", Dim::of(0, 1, 0, -1, 0), Some("deg/s")),
+    ("Speed", Dim::of(1, 0, 0, -1, 0), Some("m/s")),
+    ("Force", Dim::of(1, 0, 1, -2, 0), Some("N")),
+    // a newton-metre and a joule are one dimension, and a torque is what a machine's table means
+    // by it: a dimension is named by the first row that is it
+    ("Torque", Dim::of(2, 0, 1, -2, 0), Some("N·m")),
+    ("Energy", Dim::of(2, 0, 1, -2, 0), Some("J")),
+    ("Power", Dim::of(2, 0, 1, -3, 0), Some("W")),
+    ("Voltage", Dim::of(2, 0, 1, -3, -1), Some("V")),
+    ("Resistance", Dim::of(2, 0, 1, -3, -2), Some("ohm")),
+    ("Pressure", Dim::PRESSURE, Some("Pa")),
+    ("Density", Dim::DENSITY, Some("kg/m^3")),
+    ("Flux", Dim::of(2, 0, 1, -2, -1), Some("Wb")),
+    ("FluxDensity", Dim::of(0, 0, 1, -2, -1), Some("T")),
+    // read in the document's own unit, as a length is
+    ("Area", Dim::of(2, 0, 0, 0, 0), None),
+    ("Volume", Dim::of(3, 0, 0, 0, 0), None),
 ];
+
+impl Quantity {
+    /// Every quantity, in the table's order.
+    pub fn all() -> impl Iterator<Item = Quantity> {
+        (0..QUANTITIES.len() as u8).map(Quantity)
+    }
+
+    /// The quantity a type word names.
+    pub fn parse(word: &str) -> Option<Quantity> {
+        Quantity::all().find(|q| q.word() == word)
+    }
+
+    /// The quantity a dimension is named by, the first row that is it.
+    pub fn of_dim(d: Dim) -> Option<Quantity> {
+        Quantity::all().find(|q| q.dim() == d)
+    }
+
+    fn row(self) -> &'static (&'static str, Dim, Option<&'static str>) {
+        &QUANTITIES[self.0 as usize]
+    }
+
+    pub fn word(self) -> &'static str {
+        self.row().0
+    }
+
+    pub fn dim(self) -> Dim {
+        self.row().1
+    }
+}
+
+/// Written as its word, and read back only where the table has it.
+impl crate::archive::Wire for Quantity {
+    fn put(&self, out: &mut Vec<u8>) -> Option<()> {
+        self.word().to_string().put(out)
+    }
+    fn get(r: &mut crate::archive::Reader<'_>) -> Option<Self> {
+        Quantity::parse(&r.read::<String>()?)
+    }
+}
+
+/// The SI unit a dimension is named by in a diagnostic, where one is of it.
+fn si_unit(d: Dim) -> Option<&'static str> {
+    Quantity::of_dim(d)?.row().2
+}
 
 /// A unit a literal may name.
 ///
