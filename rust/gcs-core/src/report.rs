@@ -1656,6 +1656,10 @@ pub fn registry_json() -> Json {
             ("degree", (crate::curve::DEGREE as i64).into()),
             ("minCtrl", (crate::curve::MIN_CTRL as i64).into()),
         ])),
+        // the kinds the workspace draws and their bits (#678), in the order a menu lists them
+        ("shown", Json::Arr(crate::model::Kinds::NAMED.iter()
+            .map(|&(name, k)| object([("name", name.into()), ("bit", (k.bits() as i64).into())]))
+            .collect())),
     ])
 }
 

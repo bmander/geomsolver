@@ -34,6 +34,14 @@ impl Kinds {
     pub const NONE: Kinds = Kinds(0);
     pub const ALL: Kinds = Kinds((1 << 7) - 1);
 
+    /// Every kind by the word a front end calls it, in the order one lists them: published in
+    /// `report::registry_json`, which a binding's own table is held to.
+    pub const NAMED: [(&'static str, Kinds); 7] = [
+        ("objects", Kinds::OBJECTS), ("planes", Kinds::PLANES), ("axes", Kinds::AXES),
+        ("sketches", Kinds::SKETCHES), ("points", Kinds::POINTS), ("fixed", Kinds::FIXED),
+        ("dimensions", Kinds::DIMENSIONS),
+    ];
+
     pub const fn bits(self) -> u32 {
         self.0
     }
