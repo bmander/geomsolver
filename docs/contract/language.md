@@ -678,7 +678,9 @@ gives an instance's own frame `Sketch::square_chart` — `Chart::square`, which 
 an instance rigidly (a frame need not be orthogonal, and no other chart is square), its row a
 `Perpendicular3` of its `u` and `v` (`Owner::Frame`) — so it has six freedoms, and names it after
 the instance (`Sketch::plane_names`), so `diagnose::view_freedoms` says `cyl.attitude` and
-`cyl.origin`. A rebuild (`graft`, a `Part`) and the JSON copy the field and derive the row from it
+`cyl.origin`. A drawn plane is over any two directions and is held square by a row: where a motion
+the rows allow changes `u · v`, `solventc` names the missing one, `P.v perpendicular P.u`
+(`diagnose::leaning_views`, #1056, `spatial_lang::a_plane_whose_axes_nothing_holds_square_is_said_to_lean`). A rebuild (`graft`, a `Part`) and the JSON copy the field and derive the row from it
 (`Sketch::derive_all`, #831): a face family's station that reaches a seated instance through the point it is seated on
 (its stations the whole drawing, swept over a declared parameter) holds it as the drawing does,
 and does not leave its frame a shear (#817,

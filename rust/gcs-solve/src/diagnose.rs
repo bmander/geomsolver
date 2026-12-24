@@ -230,6 +230,46 @@ pub fn view_freedoms(sk: &Sketch, d: &Diagnosis) -> Vec<String> {
     out
 }
 
+/// **The planes whose axes nothing holds square** (#1056), of those `view_freedoms` says an
+/// attitude of: a plane is over any two directions, `P.u` and `P.v`, and a word that turns one of
+/// them leaves the other the lean.  Read off the motions the drawing's rows allow where it stands
+/// — one that changes `u · v` — so a plane free only to turn, square as it goes, is none of them,
+/// and neither is one whose axes some other row holds at an angle.  By name, in `sk`'s order.
+pub fn leaning_views(sk: &Sketch, d: &Diagnosis) -> Vec<String> {
+    let free: BTreeSet<String> = view_freedoms(sk, d).into_iter().collect();
+    let views: Vec<(String, [[u32; 3]; 2])> = sk.frames.iter().enumerate()
+        .filter_map(|(i, f)| Some((sk.plane_name(i), f.chart.as_ref()?)))
+        .filter(|(name, _)| free.contains(&format!("{name}.attitude")))
+        .map(|(name, p)| (name, [p.u, p.v].map(|r| sk.axes[r as usize].d)))
+        .collect();
+    if views.is_empty() {
+        return Vec::new();
+    }
+    let mut sys = System::new(sk);
+    let z = sys.z0(sk);
+    let (_, null) = rank_and_null(&mut sys, &z);
+    let value = |q: u32| sk.params[q as usize].value;
+    // how far a motion moves a number, in the number's own unit
+    let moved = |q: u32, k: usize| usize::try_from(sys.col_of[q as usize])
+        .map_or(0.0, |c| null.at(c, k) / sys.col_scale[c]);
+    let leans = |[u, v]: &[[u32; 3]; 2], k: usize| -> f64 {
+        (0..3).map(|i| value(u[i]) * moved(v[i], k) + value(v[i]) * moved(u[i], k)).sum()
+    };
+    views.into_iter()
+        .filter(|(_, axes)| (0..null.cols).any(|k| leans(axes, k).abs() > LEANS))
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The change of `u · v` under a unit motion past which a plane's axes lean (`leaning_views`):
+/// far over what rounding leaves a motion that keeps them square.
+const LEANS: f64 = 1e-7;
+
+/// What a report says of the plane `p` of `leaning_views`: the row that holds its axes square.
+pub fn leaning_said(p: &str) -> String {
+    format!("{p}.u and {p}.v are free to lean out of square: `{p}.v perpendicular {p}.u` holds them")
+}
+
 pub fn summary(d: &Diagnosis) -> String {
     let mut parts = vec![
         format!(

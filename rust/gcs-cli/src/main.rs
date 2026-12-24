@@ -1093,6 +1093,11 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let views = gcs_core::diagnose::view_freedoms(&sk, d);
             if !views.is_empty() {
                 println!("  free views: {}", views.join(", "));
+                // a plane is over any two directions: where nothing holds its own square, that
+                // is the row to write (#1056)
+                for p in gcs_core::diagnose::leaning_views(&sk, d) {
+                    println!("  {}", gcs_core::diagnose::leaning_said(&p));
+                }
             }
             // each declared parameter: what reads it, and how far the drawing runs over it (#391)
             for p in d.parameters.iter().filter(|p| !p.readers.is_empty()) {
