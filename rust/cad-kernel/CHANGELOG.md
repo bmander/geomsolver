@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A solid with a vertex standing off its curve by the gap its edge records is
+  still valid once moved: the gap, read again after its coordinates rounded,
+  was refused where it came out a rounding more.
+- Two rounds that meet beside a curve they touch along are refused in half the
+  time or less: where a branch crosses the touch is sought once a point, not
+  once each way from it, and a union refused before it read its operation is
+  not made again as a common. No result changes.
 - `step::write_coloured`: one solid's STEP file in a colour, styled as a
   coloured part of an assembly is; with no colour, `write_stating`'s file.
 - A meeting many edges are read against is sampled once in an arrangement,
@@ -26,7 +33,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A round along a crease that closes on itself is built where the ball touches
   other faces than the crease runs along (a pin's foot beside a housing's
   corner), and one whose ball runs off the body there is refused. Both were
-  built up to 4% off in volume, with nothing said.
+  built up to 4% off in volume, with nothing said. A convex rim whose ball
+  passes over a hole in its side is still built, as the rim rounded and then
+  bored.
 - A lowered region's two runs either side of one shorter than they are deep are
   unioned where they cross, not glued twice over.
 - A traced meeting's end is not moved to a point a search laid beside it: a
@@ -45,9 +54,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
+- A tapered worm cuts a face gear at more numbers than one worm's: a
+  contact that runs over the worm's end within the ring is followed on over
+  the corner of its tooth, a stretch of its edge is read against the ring all
+  along, and a wall begun where a fold enters it begins there to the
+  rounding. Tapers of 2.5 and 6.5 degrees, a ring of 42 to 50 and a thread
+  angle of 25 were each refused. So were teeth cut to points, neighbouring
+  spaces running into one another: they are cut a sector at a time.
 - A generating sweep's fold (row E3) is read in closed form at each
   contact, not by differences of its neighbours' contacts: the same
   admissions, and a contact whose neighbour could not be read is asked too.
+- A constant twist's fold (row S3) and the folds a contact's stretches are
+  cut clear of are read in closed form too, at the point, not off the
+  polyline either side of it.
 - A groove tangent to a clipped pocket's round end, or coaxial with it, is
   cut at nearly every rounding of its drawing: a plane or a parallel
   cylinder within eight tolerances of tangent to a wall touches it, as the
@@ -233,6 +252,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- Whether a surface's contact folds over a stretch of a motion can be
+  proved: no fold, a contact past one, or undecided
+  (`swept::envelope::unfolded::folds`).
 - A point's foot on a spline curve beside a corner of it is on the arm it is
   nearest: it was read down one arm alone.
 - A meeting that turns a corner on a creased B-spline sheet, a plane cutting

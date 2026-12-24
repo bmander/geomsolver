@@ -738,14 +738,14 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     // and its sides stand in the material between it and its neighbours
     if let Some(sector) = sector_of(&thread,&rack,&runs,reach,&inside)? {
         if crate::debug() { eprintln!("generated: one copy within {sector:?}") }
-        return Ok(Some(Generated {candidates:chains,sector:Some((sector,rack.copies)),given:Vec::new()}))
+        return Ok(Some(Generated {candidates:chains,sector:Some((sector,rack.copies)),given:Vec::new(),across:None}))
     }
     let mut out = Vec::new();
     for c in 0..rack.copies {
         let r = rack.copy(c)?;
         out.extend(chains.iter().map(|b| b.moved(&r)));
     }
-    Ok(Some(Generated {candidates:out,sector:None,given:Vec::new()}))
+    Ok(Some(Generated {candidates:out,sector:None,given:Vec::new(),across:None}))
 }
 
 /// **Where a face ending the run is cut off, slice by slice** (as cadrs's links run between their
@@ -825,7 +825,14 @@ const RANGED: usize = 64;
 /// walls of a few neighbouring copies for a latent plug, with the ring they are trimmed within
 /// (`Reach::Turned`, `closed::plug_cut`) — and what of their meetings is known (`given`; the rack's
 /// road knows none).
-pub struct Generated { pub candidates: Vec<Brep>,pub sector: Option<(Reach,usize)>,pub given: Vec<crate::topo::Given> }
+pub struct Generated { pub candidates: Vec<Brep>,pub sector: Option<(Reach,usize)>,pub given: Vec<crate::topo::Given>,
+    /// What a latent plug falls back on, where its copies overlap (`Across`).
+    pub across: Option<Across> }
+
+/// **A sector the copies run across** (#1104): the walls of every copy that comes into it, what is
+/// known of their meetings, and the sector, a pitch wide (`Reach::Sector`) — what is trimmed within
+/// it is the whole sweep's part there however the copies overlap, no one of them alone in it.
+pub struct Across { pub candidates: Vec<Brep>,pub given: Vec<crate::topo::Given>,pub within: Reach }
 
 /// How finely the copy's sheets are read for the turns they take: along the turn, and across each
 /// element.
