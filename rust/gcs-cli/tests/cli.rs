@@ -2089,6 +2089,47 @@ fn a_picture_of_an_empty_solid_says_what_emptied_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **`--build` builds every body and says which are empty** (#1056): a check builds none, so a
+/// body its own statements leave no material passes it and is met by the export.  Asked, the run
+/// names the statement that emptied each, a cutter's too — the plate it would have cut is there and
+/// uncut — and fails; a document whose bodies are sound says so and does not.
+#[test]
+fn building_every_body_names_the_empty_ones() {
+    let dir = std::env::temp_dir().join(format!("solventc-all-built-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("apart.sv");
+    let written = |rest: &str| std::fs::write(&source,format!("unit mm\nuse std\nuse std.solids (common, cut)\n\
+        in std.top {{\n  a := point\n  fix((0, 0)) a\n  b := point\n  fix((50, 0)) b\n  \
+        c := circle(center: a) hint(r: 5)\n  radius(5mm) c\n  d := circle(center: b) hint(r: 5)\n  \
+        radius(5mm) d\n}}\np := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n\
+        q := solid(std.solids.Prism(face(d), from: 0mm, to: 5mm))\n{rest}")).unwrap();
+    let path = source.to_str().unwrap();
+    written("body := solid(p)\nq common body\n\
+        plate := solid(std.solids.Prism(face(c), from: 10mm, to: 15mm))\n\
+        tool := solid(p)\nq common tool\ntool cut plate\n");
+    let out = run(&[path]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(0) && !said.contains("empty"),"a check builds nothing: {said}");
+    let out = run(&[path,"--build"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(),Some(1),"{said}");
+    assert!(said.contains("build: 3 solids: 2 empty"),"{said}");
+    for (at,why) in [(16,"`body`"),(19,"`tool`")] {
+        let word = why.trim_matches('`');
+        let line = format!("{why} ({path}:{at}:1) is empty: `q common {word}` leaves no material");
+        assert!(said.contains(&line),"{line}: {said}");
+    }
+    let out = run(&[path,"--build","--json"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(1) && said.contains("\"build\"")
+        && said.contains("`q common body` leaves no material"),"{said}");
+    written("body := solid(p)\n");
+    let out = run(&[path,"--build"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(0) && said.contains("build: 2 solids: each holds material"),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A picture of a solid not built says so** (#762): a bracket whose round the lowering refuses
 /// (`refused_post(false)`) is drawn from its field — the picture written, the run not failed —
 /// and said against the picture as not built, in the words an export refuses it with; so a quick

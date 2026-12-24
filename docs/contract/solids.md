@@ -498,7 +498,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   undecided and says why, and a solid that does not build is said unchecked: neither is counted
   clear.  It is a report and no verdict of the document, so the exit code is unmoved.
   `interference.rs`'s `a_pair_that_shares_material_is_found_and_one_that_touches_is_not`,
-  `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.
+  `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.  An assembly in the
+  library shares none, gated by `the_vtwin_shares_no_material_between_its_parts` and, in the slow
+  tier, `the_vtwin_shares_no_material_round_its_whole_turn` and
+  `the_engine_shares_no_material_between_its_parts`.
   **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
