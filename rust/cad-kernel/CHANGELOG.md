@@ -205,6 +205,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- A march along two surfaces' meeting reads a sheet's detail finer than its
+  step at the sheet's knots: two touches within a step between places the
+  surfaces meet level at were run through as one curve.
+- A touch sought along a saddle's branch is no longer read where the two
+  surfaces cross, short of it.
 
 ## [0.42.2] - 2026-12-22
 

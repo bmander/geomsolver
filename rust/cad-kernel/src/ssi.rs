@@ -3555,7 +3555,11 @@ pub(crate) fn alone_over(a: &Surface,b: &Surface,t: &Touch) -> bool {
 /// only to the slope's rounding over `λ`, and a step bound of a fraction of `tol` is not one every
 /// touch reaches. What the touch is for is the height `b` stands over `a` there, which a step `δ`
 /// along the slope `g` changes by `½ |g · δ|`: settled once that is a thousandth of `tol`, or the
-/// step itself is. The slope is read from both exact gradients, not from `b`'s signed distance by
+/// step itself is. **The height says so only where the two stand nearly parallel** (`SHALLOW`,
+/// #717): along a branch of a saddle the step is square to the slope however far the touch is, and
+/// a second step longer than half the first settled where the two cross at twenty-six degrees. (Two
+/// sheets touching all but along a curve settle by it with a slope of a thousandth left, and steps
+/// that no longer shrink.) The slope is read from both exact gradients, not from `b`'s signed distance by
 /// differences, whose rounding it would carry over the step.
 ///
 /// **But not while it still converges**: along a branch of the meeting through the touch the height
@@ -3612,7 +3616,7 @@ fn touch_sought(a: &Surface,b: &Surface,p: V,tol: Tol) -> Result<Option<V>,Oscul
         x = on_a(add(x,add(scale(f.x,ds),scale(f.y,dt))));
         let (step,rise) = (ds.dhypot(dt),0.5*(g[0]*ds+g[1]*dt).abs());
         if !step.is_finite() { return Ok(None) }
-        if step <= tol.root() || (rise <= tol.root() && step > 0.5*last && crawled == 0) {
+        if step <= tol.root() || (rise <= tol.root() && sine <= SHALLOW && step > 0.5*last && crawled == 0) {
             return Ok((b.implicit(x).abs() <= tol.on_curve()).then_some(x))
         }
         last = step;
@@ -3694,6 +3698,41 @@ pub(crate) fn trace_beside(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn 
     trace_landing(a,b,seeds,&mut Known {beside,land:&mut |_,_,_| None,interior:&[]},lo,hi,tol)
 }
 
+/// **Whether a march's step from `p` to `q`, going the way `t`, passes over spans of a sheet's net in
+/// which the two surfaces come near parallel** (#717): a net's shape between two knots says nothing of
+/// it past them, so a dip a few spans wide is seen from neither end of a step across them all. Where
+/// a step passes two of a net's knots or more, the way `∇a × ∇b` faces is read at each knot between
+/// and in the middle of each span, along the straight line in its parameters; turned about there, or
+/// fallen to under half what it is at the step's ends, a shorter step is wanted. **The step a march
+/// leaves a touch by** (`leaving`) starts where the two are parallel, with no rate read yet to say
+/// where they would be again, so it is read whatever it passes, a net's one span at its middle; so
+/// is one from a touch found ahead back to where the march stands (`nearer`).
+fn detail_passed(a: &Surface,b: &Surface,p: V,q: V,t: V,leaving: bool) -> bool {
+    [(a,b),(b,a)].into_iter().any(|(s,o)| {
+        let Surface::BSpline(_,n) = s else { return false };
+        // (a net with no more than one knot within has no two to pass)
+        let d = n.domain();
+        if !leaving && (0..2).all(|k| n.breaks(k,d[k]).len() < 2) { return false }
+        let [x,y] = crate::util::warm::kept(|| [s.inverse(p),s.inverse(q)]);
+        let mut at: Vec<f64> = (0..2).flat_map(|k| n.breaks(k,[x[k],y[k]]).into_iter().map(move |c| (c-x[k])/(y[k]-x[k]))).collect();
+        at.sort_by(f64::total_cmp);
+        at.dedup_by(|x,y| (*x-*y).abs() < part::PARAM_SLACK);
+        if at.len() < 2 && !leaving { return false }
+        let way = |f: f64| {
+            let uv = std::array::from_fn(|k| x[k]+f*(y[k]-x[k]));
+            let on = s.point(uv);
+            s.normal(uv).zip(crate::util::space::normalised(crate::util::warm::kept(|| o.gradient(on)))).map(|(m,n)| dot(cross(m,n),t))
+        };
+        let (Some(first),Some(last)) = (way(0.),way(1.)) else { return false };
+        let least = 0.5*first.abs().min(last.abs());
+        // (the way it faces read from the end it is longer at: a march leaving a touch starts at nought)
+        let facing = if first.abs() > last.abs() { first } else { last }.signum();
+        let spans: Vec<f64> = if leaving { [&[0.],&at[..],&[1.]].concat() } else { at.clone() };
+        let middles: Vec<f64> = spans.windows(2).map(|w| 0.5*(w[0]+w[1])).collect();
+        at.into_iter().chain(middles).any(|f| way(f).is_some_and(|w| w*facing < least))
+    })
+}
+
 /// **What a trace is told of the meetings known already**: whether a point is beside one, where a
 /// seed traces nothing and a march ends, and how a march ended there is carried on to it — given the
 /// last point it landed, the points of the meeting from there to where it joins the known one (#880
@@ -3760,6 +3799,9 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     };
     // whether a touch has a branch the way `t` a march runs
     let aligned = |u: &Touch,t: V| u.branches.iter().any(|&d| dot(d,t) > BRANCH_LEAN);
+    // whether a touch found ahead of `p` has another nearer than it (#717): the search settles on
+    // whichever of the two it falls to, and the march ended at the farther would run through the other
+    let nearer = |p: V,t: V,u: &Touch| detail_passed(a,b,u.at,p,t,true);
     let mut touches: Vec<Touch> = Vec::new();
     // the seeds, then each touch's half-branches: a start, and the sense its march leaves in (none:
     // both ways from a seed)
@@ -3853,11 +3895,19 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
             // a march from a touch steps out along its branch before it reads the meeting's tangent
             if leaving.is_some() {
                 let mut r = h0;
-                let first = loop {
+                let mut first = loop {
                     let q = probe.project(add(p0,scale(t,r)));
                     if tangent(q).is_some() || r > 64.*h0 || !lands(q) || !inside(q,h0) { break q }
                     r *= 2.;
                 };
+                // (and no farther than a sheet's detail lets it see: a second touch nearer than that
+                // step was passed over, #717; as far as it has a tangent to march by)
+                while r > h0*SHORTEST && lands(first) && inside(first,h0) && detail_passed(a,b,p0,first,t,true) {
+                    r /= 2.;
+                    let q = probe.project(add(p0,scale(t,r)));
+                    if tangent(q).is_none() || !lands(q) { break }
+                    first = q;
+                }
                 // **a half-branch that leaves the faces while the two still touch along it**
                 // (#1161): traced only as far as the faces, off a patch (a sheet run on past its
                 // edge) or out of the box — the piece up to the patch's edge, where the edge is that
@@ -4017,6 +4067,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                     if beside(q) && !crossed { pts.push(q); break }
                     // into a point where the two touch, along one of its branches: ending there
                     let Some(touched) = touched else { return Err(shallow(q)) };
+                    if h > h0*SHORTEST && nearer(p,t,&touched) { h /= 2.; continue }
                     end_at_touch(&mut pts,&mut touches,touched,h0,tol);
                     break
                 };
@@ -4036,6 +4087,9 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                 let tq = if dot(tq,t) < 0. { scale(tq,-1.) } else { tq };
                 let cosine = dot(tq,t);
                 if (longer && turned) || (cosine < STEP_TURN && h > h0*SHORTEST) { h /= 2.; continue }
+                // **nor over a sheet's detail finer than itself** (#717, `detail_passed`): two touches
+                // within a step whose ends the surfaces meet level at leave no trace at either
+                if step.is_none() && !turned && h > h0*SHORTEST && detail_passed(a,b,p,q,t,false) { h /= 2.; continue }
                 // **a step across a touch** (two vaults' groins crossing at their crown, where the
                 // two are tangent): `∇a × ∇b` turned about between its ends, so it vanished between
                 // them, where it shrinks to nothing; a touch there along this march's branch ends the
@@ -4046,6 +4100,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                     let (sp,sq) = (sine(p),sine(q));
                     let middle = add(p,scale(sub(q,p),sp/(sp+sq)));
                     let crossed = touch_at(middle).filter(|u| distance(u.at,middle) <= h && aligned(u,t));
+                    if h > h0*SHORTEST && crossed.as_ref().is_some_and(|u| nearer(p,t,u)) { h /= 2.; continue }
                     if let Some(touched) = crossed { end_at_touch(&mut pts,&mut touches,touched,h0,tol); break }
                     // **turned, and no touch read there** (#717): a touch of a higher order, or along
                     // a curve. Shorter, a step lands where the two stand nearly parallel and is read
