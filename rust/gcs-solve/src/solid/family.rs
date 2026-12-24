@@ -380,6 +380,8 @@ fn part_of(sk: &Sketch, face: u32, station: &[EntRef], prefix: &str) -> (Part, V
     // what the station is made of moves with it, though something outside it shares it — a
     // closing edge another face of the instance made itself, over the station's own corners
     let own: BTreeSet<u32> = station.iter().flat_map(|&e| sk.entity_params(e)).collect();
+    // where no one says an axis stands, holding it would say so
+    let idle = sk.idle_places();
     let mut held = sk.clone();
     // a copy made to solve reads none of what the drawing remembers
     held.caches = Default::default();
@@ -406,7 +408,7 @@ fn part_of(sk: &Sketch, face: u32, station: &[EntRef], prefix: &str) -> (Part, V
                 ps.extend(sk.axes[ax as usize].d);
             }
         }
-        for p in ps {
+        for p in ps.into_iter().filter(|p| !idle.contains(p)) {
             held.params[p as usize].fixed = true;
         }
     }

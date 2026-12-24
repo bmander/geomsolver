@@ -137,7 +137,8 @@ pub(super) fn motions(sk: &mut Sketch, res: &mut Resolver, map: &SourceMap, body
                 continue;
             }
             let ax = sk.axes[joint.axis as usize].clone();
-            for q in ax.a.into_iter().chain(ax.d) {
+            let a = ax.a.into_iter().filter(|_| sk.axis_placed(joint.axis as usize));
+            for q in a.collect::<Vec<_>>().into_iter().chain(ax.d) {
                 sk.params[q as usize].fixed = true;
             }
             sk.motions.push(MotionE { def: MotionDef::Guided { guide, frame: f as u32,

@@ -81,7 +81,7 @@ fn instances<'e>(e: &'e Elaborated, sk: &Sketch) -> Option<(World, Vec<Read<'e>>
         let comp = &prog.components[inst.comp];
         let s = split(&e.map, sk, &world, inst);
         let rows: BTreeSet<u32> = s.kept.iter().copied()
-            .filter(|id| by_id.get(id).is_some_and(|c| c.acts()))
+            .filter(|id| by_id.get(id).is_some_and(|c| c.acts() && c.rows_in(sk) > 0))
             .collect();
         let formals: BTreeSet<String> =
             comp.formals.iter().map(|f| format!("{}{}", inst.prefix, f.name.text)).collect();
