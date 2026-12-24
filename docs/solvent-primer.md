@@ -3755,7 +3755,9 @@ named, of its word: a point drawn `in P, Q` and set `right_of` one on both is le
 (`--where t0`), a plane's (`--where std.side`), a solid's measurements (`--where body`), or one
 number (`--where body.volume`); a line or an arc says its length in space too (`--where post`
 gives `post.length`, #940), and a copy of a repeated block is named as a reference writes it,
-`c0[1].x`, never by the statement it was made by. Under `--json` they are a `positions` table; with no `--where` it
+`c0[1].x`, never by the statement it was made by. A name that is another's is read through: a
+group's member naming geometry (`--where arm.ends.foot`, of `ends := {foot: a}`), a group every
+member it has, a formal what the call gave it. Under `--json` they are a `positions` table; with no `--where` it
 holds every number of the drawing but no solid's measurements, which build the solid and are read
 only under a name given. It is quicker than a
 `claim` for testing a position. A value the document names is read the same way, in its unit:

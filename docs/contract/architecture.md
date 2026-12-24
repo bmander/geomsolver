@@ -248,6 +248,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   repeated block's key (`#53.0.c0.x`) by `public_path` (`c0[0].x`), keeping the key only where two
   copies come to one path, and a line or an arc adds its `length` in space; `--where c0` reaches
   `c0[0]` (`a_report_names_copies_by_their_index_and_lines_by_their_length`).
+  **A name that is another's is read through** (#904 B9): `SourceMap::called` keeps the flattener's
+  aliases (a group's member naming geometry or a group, a formal and what it was given), and
+  `SourceMap::read_through` says what a name asked is, so `--where arm.ends.foot` prints the point
+  the group calls `foot`, by the name asked; an instance asked lists its own names alone, never
+  its formals, and the unasked table none of them (`where_reads_a_groups_members`).
   **A cut list is the core's** (#940): `--parts` prints `stock::text` of `stock::cut_list`, each
   part by binding (then alike by name, box and volume), its box `stock::oriented`'s — the
   smallest square to pairs of its largest flat faces' normals or its own axes — published as
