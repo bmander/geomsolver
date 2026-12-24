@@ -229,9 +229,10 @@ const CARRIED: [f64;5] = [0.25,0.5,1.,2.,4.];
 
 /// A native export's stated tolerance: how far the written surface may lie from the exact one,
 /// in native millimetres (a physical length, whatever unit the document is written in), and
-/// every bar that follows from it. Without one an export keeps its gross bars (a fit within
+/// every bar that follows from it. A build held to none keeps its gross bars (a fit within
 /// 0.25 mm and 20°, the mesher's 0.01 mm deflection, the field probed 0.1 mm off), which separate
-/// a fit that follows its contacts from one that does not and are no fabrication claim.
+/// a fit that follows its contacts from one that does not and are no fabrication claim: what a
+/// drawing is read at, and not what is written of it.
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Tolerance { pub millimetres: f64 }
 

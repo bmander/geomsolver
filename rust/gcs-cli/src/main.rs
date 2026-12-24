@@ -171,7 +171,9 @@ diagnosed, and the report says where it stands.
                         surface (default 0.01mm; a bare number is in the document's unit, and
                         mm, um, cm, m, in and thou name their own); a swept body's sheets are
                         refined into it, the STL meshed within it, and --measure judges by it.
-                        Without it the native export keeps its gross bars (no fabrication claim)
+                        Without it a body with swept cuts is held to 0.01mm all the same, its
+                        STEP's curves as near as the kernel fits them; the surfaces of any other
+                        are exact, and its STL is meshed within 0.01mm
     --measure PATH      measure an exported STEP or STL against the solid's exact surface: the
                         solid this run wrote it from, else the one --solid gives before every
                         output (repeatable; STEP requires a native OCCT build)

@@ -134,7 +134,7 @@ views. Open them from `File ▸ Open examples…`, or render a sheet with
 ```sh
 build/solventc rust/examples/solid_flange.sv --solid flange --stl flange.stl
 build/solventc rust/examples/solid_flange.sv --solid flange --step flange.step --stl flange.stl
-build/solventc part.sv --step part.step --tolerance 0.01mm   # within a stated fabrication bar
+build/solventc part.sv --step part.step --tolerance 0.01mm   # within a stated fabrication bar (swept cuts are held to 0.01mm unasked)
 build/solventc part.sv --gltf part.glb                       # every face a named node
 build/solventc bot.sv --step-assembly bot.step               # every part, as one STEP assembly
 ```

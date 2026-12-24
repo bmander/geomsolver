@@ -5901,6 +5901,17 @@ grazing meeting nearer in space by the angle's sine — so a coarser tolerance w
 Without it the file states the gross 1e-4 mm and its curves are held to `step::Fit::Exact`, 1e-9
 mm: a document exported with no tolerance asked reads as exactly as the kernel builds
 it (brep.md, "A traced intersection is written as a cubic").
+**A file of a body with swept cuts is held to 10 µm where no tolerance is stated** (#699,
+`brep::export::held_to`): its sheets are fitted, and at the gross bars one could stand 0.25 mm off
+its surface with nothing said. `Tolerance::FABRICATION` is the number and `held_to` the one place it is
+chosen, for the terminal, the page and an assembly's parts alike (`exported`); a stated tolerance wins,
+finer or coarser. The STL is meshed within what its solid was held to (`Exact::held`). It is no
+licence for the STEP's fitted curves, which stay `Fit::Exact`. A static body's surfaces are exact: it
+is held to none, its files as they were. A build that writes no file, a claim's or a picture's, keeps
+the gross bars (`export::exact` given none).
+(`native_sweeps::a_file_of_a_swept_body_is_held_to_ten_micrometres_unasked`,
+`native_sweeps::the_pinion_written_unasked_is_within_ten_micrometres`: 16.9 µm off its crown's inner
+round at the gross bars, where it now measures within 10.)
 **An empty body is refused as one** (#617): a body built with no face is what the document drew,
 not a limit of the encoding, so `brep::export::exact` refuses it, whatever path built it, saying
 which solid is empty and which statement emptied it (`` `shared` is empty: `b common shared` leaves

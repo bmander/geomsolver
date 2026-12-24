@@ -253,8 +253,7 @@ fn a_swept_export_is_refined_into_its_tolerance() {
         assert_eq!(measured.status.code(),Some(0),"{stdout}{}",String::from_utf8_lossy(&measured.stderr));
         assert!(stdout.contains("tolerance 0.100 µm: every exact face within it"),"{stdout}");
     }
-    // Without a tolerance the same sheet passes the gross bars as it is (fitted by centripetal
-    // parameters there, 4.7e-5 mm off).
+    // With none stated the file is held to 10 µm (#699), which the same sheet passes as it is.
     let gross = run(&[&doc("swept_torus.sv"),"--step",step,"--no-diagnose"]);
     let stderr = String::from_utf8_lossy(&gross.stderr);
     assert_eq!(gross.status.code(),Some(0),"{stderr}");
