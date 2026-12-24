@@ -4207,7 +4207,12 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     }
     // each fitted through the seeds on it, exactly: they are where the faces' boundaries cross, the
     // vertices its edges will end at (a fit within `tol` of the traced points may pass farther from
-    // a vertex between them, where a swept surface's curve runs on into its tangent). **One seed a
+    // a vertex between them, where a swept surface's curve runs on into its tangent), or a search's
+    // inside a face, on the meeting as they are. **One of those is no vertex, and takes no end's
+    // place** (`Known::interior`, #1279): within the reach an end gives way to a vertex at
+    // (`fitted_smooth`), it is left out. A branch ended at a touch 13 tolerances from a grid seed
+    // gave way to it, and stopped short of the point its fellows end at.
+    // **One seed a
     // place**: a seed within `tol` of one taken is that vertex again (a crossing seeded once more
     // by another face's edge, 4e-14 off it): placed along the trace only to the search's width below
     // (1e-8 of a step), two such were placed apart and interpolated a hair apart in space, and the
@@ -4245,7 +4250,9 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     for c in distinct(traced_so_far,tol) {
         let Curve::Traced(t) = &c else { unreachable!() };
         let mut through: Vec<(f64,V)> = Vec::new();
+        let ends = [t.pts[0],t.pts[t.pts.len()-1]];
         for &p in &projected {
+            if ends.iter().any(|&e| distance(e,p) <= tol.flat()) && !vertices.contains(&p) { continue }
             if through.iter().any(|&(_,q)| distance(q,p) <= tol.length()) { continue }
             let Some(x) = placed_on(&c,t,p,tol) else { continue };
             through.push((x,p));
@@ -4844,11 +4851,11 @@ fn fitted_smooth(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option
     let mut along = vec![0.];
     for l in &lengths { along.push(along.last().unwrap()+l); }
     let length_at = |x: f64| { let i = (x.floor() as usize).min(last.saturating_sub(1)); along[i]+(x-i as f64)*lengths.get(i).copied().unwrap_or(0.) };
-    // **an end gives way only to a seed at its own place** (brep-bench's
+    // **an end gives way only to a vertex at its own place** (brep-bench's
     // singular/saddle-drum-cut-level-through-its-saddle): a march landing past a patch's edge ends
     // within its own slack (`16 tol` of the trace, read here to a quarter of that) past the edge's
-    // crossing, the seed a hair inside its last step that takes its place; an end anywhere else is
-    // where the curve ends — a touch its branches leave, a vertex — and is kept beside a seed near
+    // crossing, the vertex a hair inside its last step that takes its place; an end anywhere else is
+    // where the curve ends — a touch its branches leave, a vertex — and is kept beside one near
     // it. Given up to a grid seed a quarter of a step inside it, two branches of a saddle's
     // meeting with its tangent plane ended 0.013 short of the saddle, held there by no vertex, and
     // the face's cut through it did not close.

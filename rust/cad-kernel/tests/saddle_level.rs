@@ -10,12 +10,19 @@
 //! `R` under the saddle, at and below the plane, is `10 π R² − R⁴/32`: the plane's disc less, over
 //! the two quarters where `xy < 0`, the saddle's fall `∫ xy/8` (each quarter's `∫ xy dA` is
 //! `R⁴/8`).
+//!
+//! An end a quarter of a step or sixteen tolerances from a grid seed still gave way to it, so a block
+//! under `z = 0` met the saddle `z = x y + c x²` at a tolerance of `1e-4` in a branch stopped `1.3e-3`
+//! short of the touch (#1279). A seed a search laid inside a face is no vertex: no end gives way to it.
 use cad_kernel::boolean::{combined,Op};
-use cad_kernel::build::{disc,kept,lofted,prism};
-use cad_kernel::nurbs::Net;
+use cad_kernel::build::{block,disc,face,kept,lofted,prism,sheet,Profile,ProfileEdge};
+use cad_kernel::geom::{tolerance,V};
+use cad_kernel::nurbs::{BSpline,Net};
 use cad_kernel::props::volume;
+use cad_kernel::sew::sewn;
 use cad_kernel::topo::Brep;
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 const HALF: f64 = 10.;
 
@@ -51,6 +58,56 @@ fn a_saddle_drum_cut_level_through_its_saddle() {
             out.check(1e-8).unwrap_or_else(|m| panic!("radius {r}: {m}"));
             let v = volume(&out);
             assert!((v-want).abs() <= 1e-9*want,"radius {r}: {v} against {want} ({:.1e})",(v-want)/want);
+        }
+    }
+}
+
+/// The solid over `[-1, 1]²`, slid by `d` in plan, from `z = −3` up to the saddle `z = x y + c x²`,
+/// its top one biquadratic B-spline sheet.
+fn under_saddle(c: f64,d: [f64;2]) -> Brep {
+    let knots = vec![0.,0.,0.,1.,1.,1.];
+    // (the poles of `x²` over [-1, 1] are 1, −1, 1; those of `x y` are the products of the poles')
+    let poles: Vec<Vec<V>> = [(-1.,1.),(0.,-1.),(1.,1.)]
+        .map(|(x,xx)| [-1.,0.,1.].map(|y| [x+d[0],y+d[1],x*y+c*xx]).to_vec()).to_vec();
+    let top = Net::of(2,2,knots.clone(),knots.clone(),poles.clone(),None);
+    let floor = |p: V| [p[0],p[1],-3.];
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let wall = |row: Vec<V>,normal: V| {
+        let (p,q) = (row[0],row[2]);
+        let top = ProfileEdge::Spline(Arc::new(BSpline::new(2,knots.clone(),row).unwrap()));
+        face(&Profile {names:vec![],origin:floor(p),normal,loops:vec![vec![line(floor(p),floor(q)),line(floor(q),q),top,line(p,floor(p))]]}).unwrap()
+    };
+    let along = |j: usize| poles.iter().map(|r| r[j]).collect::<Vec<V>>();
+    let c = [poles[0][0],poles[0][2],poles[2][2],poles[2][0]].map(floor);
+    let faces = [sheet(top).unwrap(),wall(along(0),[0.,-1.,0.]),wall(along(2),[0.,1.,0.]),
+        wall(poles[0].clone(),[-1.,0.,0.]),wall(poles[2].clone(),[1.,0.,0.]),
+        face(&Profile {names:vec![],origin:c[0],normal:[0.,0.,-1.],loops:vec![(0..4).map(|i| line(c[i],c[(i+1)%4])).collect()]}).unwrap()];
+    sewn(&faces,tolerance(4.)).unwrap()
+}
+
+/// **A block whose top touches a saddle at its pass combines with the solid under it** (#1279): the
+/// plane `z = 0` meets `z = x (y + c x)` in the two lines `x = 0` and `y = −c x`, crossing where the
+/// two surfaces are tangent. In common they hold `8 + ∫ min(x (y + c x), 0) =
+/// 8 − ∫₀¹ x (1 − c x)² dx = 8 − (1/2 − 2c/3 + c²/4)`, for `c ≤ 1`: at every tolerance, wherever it stands.
+#[test]
+fn a_block_touching_a_saddle_at_its_pass_combines_with_it() {
+    let level = block([-1.5,-1.5,-2.],[1.6,1.7,0.]).unwrap();
+    for c in [0.,0.1,0.3,1.] {
+        let common = 8.-(0.5-2.*c/3.+c*c/4.);
+        for d in [[0.,0.],[0.1,0.],[0.,0.3],[0.37,0.21]] {
+            let saddle = under_saddle(c,d);
+            // (`∫ 3 + x y + c x² = 12 + 4c/3` under the saddle)
+            let (a,b) = (volume(&level),volume(&saddle));
+            assert!((b-12.-4.*c/3.).abs() < 1e-9,"the solid under the saddle: {b}");
+            for tol in [1e-6,1e-5,5e-5,1e-4,2e-4,1e-3] {
+                for (op,want) in [(Op::Common,common),(Op::Union,a+b-common)] {
+                    let of = format!("{op:?}, c {c}, slid {d:?}, at {tol:e}");
+                    let r = combined(&level,&saddle,op,tol).unwrap_or_else(|e| panic!("{of}: {e}"));
+                    r.check(tol).unwrap_or_else(|e| panic!("{of}: {e}"));
+                    let v = volume(&r);
+                    assert!((v-want).abs() < 1e-7,"{of}: {v}, not {want}");
+                }
+            }
         }
     }
 }
