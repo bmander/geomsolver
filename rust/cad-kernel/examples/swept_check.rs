@@ -23,6 +23,13 @@
 //! minimum of the samples. A dip between two samples is missed by at most the way the carried
 //! point goes in half a step, which is printed. phi errs upwards by that, never below the truth.
 //!
+//! Found of the shell built at e42a7f57: within 4e-4 mm wherever sampled but on face 1641,
+//! `Face(780)`, the stern. There the shell runs flat over some thirty dimples left between the
+//! passes of the lettering, up to 5e-3 mm deep (one at [194.2330, 107.8119, 84.4610]).
+//!
+//! A sliver, a fold or a wavy edge can mislead this checker too: an outlier is read again by a
+//! plain scan and by the kernel's query, and is no finding until they agree.
+//!
 //! Nothing of `src/swept` is used but the reader of the JSON. The pose is written here again and
 //! compared with `Trajectory`. The signed distance is this file's: a triangle tree gives a coarse
 //! value and seeds, Newton feet on the exact surfaces and edge curves the fine one. The kernel
