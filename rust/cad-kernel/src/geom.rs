@@ -2574,7 +2574,7 @@ fn run_on(c: &Curve,t: f64) -> (V,V) {
     c.d1(t)
 }
 
-pub(crate) fn second(surface: &Surface,uv: Uv) -> (V,V,V) {
+pub fn second(surface: &Surface,uv: Uv) -> (V,V,V) {
     if let Surface::BSpline(_,n) = surface { let [_,_,_,suu,suv,svv] = n.d2(uv[0],uv[1]); return (suu,suv,svv) }
     let at = |k: usize,s: f64| { let mut q = uv; q[k] += s; let (_,a,b) = surface.d1(q); (a,b) };
     // along `k`: the rates of `(S_u, S_v)`, by a central difference, or a one-sided one on `uv`'s

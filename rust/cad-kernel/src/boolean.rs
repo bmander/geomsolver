@@ -599,6 +599,21 @@ pub fn combined(solid: &Brep,operand: &Brep,op: Op,floor: f64) -> Result<Brep,su
     Ok(combined_known(solid,None,operand,op,floor)?.0)
 }
 
+/// **`solid` unioned with `operand`, or why not and whether nothing of either lies in the other**: the
+/// common of the two read only where the union was refused, and only where it may end otherwise.
+/// What parts the two into cells reads no operation (`boolean_known`), so a union refused before one
+/// was read is a common refused as it was, not made again (#948: two of a lug's rounds searched for
+/// one meeting twice over, eight seconds each, both refused).
+pub fn unioned_or_apart(solid: &Brep,operand: &Brep,floor: f64,apart: impl Fn(&Brep) -> bool)
+    -> Result<Brep,(KernelError,bool)> {
+    let read = std::cell::Cell::new(false);
+    let tol = Tol::of_size(solid.size().max(operand.size()),floor);
+    combined_reading(solid,None,operand,Op::Union,tol,&read).map(|(u,_)| u).map_err(|why| {
+        let apart = read.get() && combined(solid,operand,Op::Common,floor).is_ok_and(|c| apart(&c));
+        (why,apart)
+    })
+}
+
 /// **What a Boolean knows of the faces it hands on** (#589), beside its result's faces: each one's
 /// box in space where it is a face of an operand carried whole (`Arranged::clear`: nothing of the
 /// other met it), and whether it was checked whole as a face of a result before (`Brep::check`).
@@ -639,6 +654,12 @@ pub fn combined_written(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op
 /// build's work to, #996: a body's written terms combined once, not once more for each round that
 /// reads them).
 fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol) -> Result<(Brep,Known),super::KernelError> {
+    combined_reading(solid,known,operand,op,tol,&std::cell::Cell::new(false))
+}
+
+/// `combined_at`, `read` set once any try at it reads the operation (`boolean_known`).
+fn combined_reading(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol,read: &std::cell::Cell<bool>)
+    -> Result<(Brep,Known),super::KernelError> {
     crate::util::context::count(crate::util::context::Count::Combined,1);
     // a face family's wall beside a sheet is put on its own exact net (`fit::beside_sheets`): a
     // round rolled on the wall has its side there, and the two are one surface only so charted
@@ -647,7 +668,7 @@ fn combined_at(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol
     // `on_nets` may hand back borrowed, kept in the solid)
     let (solid,known) = if std::ptr::eq(&*charted,solid) { (solid,known) } else { (&*charted,None) };
     let operand = &*operand;
-    let made = with_projection_retry(solid,operand,|| checked_combination(solid,known,operand,op,tol));
+    let made = with_projection_retry(solid,operand,|| checked_combination(solid,known,operand,op,tol,read));
     if let Err(why) = &made {
         if why.kind != crate::Kind::Stopped {
             crate::util::context::refused(|| Refused {operands:[solid.clone(),operand.clone()],op,tol:tol.length(),why:why.to_string()});
@@ -683,8 +704,9 @@ fn with_projection_retry<T>(a: &Brep,b: &Brep,build: impl Fn() -> Result<T,Kerne
     first
 }
 
-fn checked_combination(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol) -> Result<(Brep,Known),KernelError> {
-    let (mut out,mut known) = boolean_known(solid,known,operand,op,tol)?;
+fn checked_combination(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,tol: Tol,read: &std::cell::Cell<bool>)
+    -> Result<(Brep,Known),KernelError> {
+    let (mut out,mut known) = boolean_known(solid,known,operand,op,tol,read)?;
     // material touching itself along a line (two rounds of separate statements meeting where the
     // body they each read leaves them so, #218): each such edge held twice, a solid's boundary
     // pinched there
@@ -700,12 +722,14 @@ fn checked_combination(solid: &Brep,known: Option<&Known>,operand: &Brep,op: Op,
 
 /// `a` combined with `b` by `op`, to `tol` (a length).
 pub fn boolean(a: &Brep,b: &Brep,op: Op,tol: f64) -> Result<Brep,KernelError> {
-    with_projection_retry(a,b,|| Ok(boolean_known(a,None,b,op,Tol::new(tol))?.0))
+    with_projection_retry(a,b,|| Ok(boolean_known(a,None,b,op,Tol::new(tol),&std::cell::Cell::new(false))?.0))
 }
 
 /// `boolean`, `a`'s faces known as `known` says, and what the result's are (`Known`): the boxes
-/// of those carried whole, and which of them were checked (`a`'s that were).
-fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol) -> Result<(Brep,Known),KernelError> {
+/// of those carried whole, and which of them were checked (`a`'s that were). `read` is set where the
+/// operation is first read: whatever is refused before is refused of any other alike.
+fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &std::cell::Cell<bool>)
+    -> Result<(Brep,Known),KernelError> {
     // touches laid as edges, so the complex is split along them as any arrangement is, and every
     // meeting's edge taken back out of the result where a face is kept on both sides of it (`heal`)
     let Arranged {solids,located,pool,out,met,pieces,clear,surfaces,given,osculating} = arrange(&[a,b],known,&[],tol)
@@ -791,6 +815,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol) -> Res
     }).collect();
     let c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol).map_err(|e| blamed(e,&osculating).during("arrangement"))?;
     let mut keep: Vec<Option<bool>> = vec![None;c.shells.len()];
+    read.set(true);
     for f in 0..n {
         for k in 0..2 {
             let v = value(member[f][k]);
@@ -3160,7 +3185,14 @@ impl<'a> Arrangement<'a> {
             .map(|br| br.curve.clone()).collect();
         let (surfaces,stretches,spread) = (touches.surfaces,touches.stretches,touches.spread.max(tol.on_curve()));
         let beside = &mut |p: V| touches.beside(p) || super::meeting::on_a_branch(sa,sb,ridged,p,tol);
-        let land = &mut |p: V,t: V,near: bool| arriving(surfaces,stretches,tol,p,t)
+        // (a seed is followed one way and then the other, and the crossing is its point's alone)
+        let mut last: Option<(V,Option<Crossing>)> = None;
+        let mut crossing = |p: V| {
+            crate::util::context::count(crate::util::context::Count::Arrivals,1);
+            match last { Some((q,x)) if q.map(f64::to_bits) == p.map(f64::to_bits) => x,
+                _ => { let x = crossing_near(surfaces,stretches,tol,p); last = Some((p,x)); x } }
+        };
+        let land = &mut |p: V,t: V,near: bool| crossing(p).and_then(|x| arriving(surfaces,x,tol,p,t))
             .or_else(|| if near { landing(surfaces,stretches,spread,tol,p) } else { None });
         let met = &mut super::ssi::Known {beside,land,interior:&interior};
         let mut traced = known.to_vec();
@@ -4171,6 +4203,48 @@ fn foot(c: &Curve,span: [f64;2],p: V) -> (f64,f64,f64) {
     (t,s,distance(c.point(s),p))
 }
 
+/// Where a branch crosses a curve `c` the two surfaces touch along (`arriving`), sought from a point
+/// `gap` off it: its span, the point's foot `s0` on it and the crossing, parameters of it; the
+/// nearer feature of the two at the point, and the curve's speed at the foot.
+#[derive(Clone,Copy)]
+struct Crossing<'a> { c: &'a Curve,span: [f64;2],s0: f64,gap: f64,feature: f64,speed: f64,crossing: f64 }
+
+/// A point of `c` at `s`, `sa`'s normal there and the way across the curve in its tangent plane.
+fn across_touch(sa: &Surface,c: &Curve,s: f64) -> Option<(V,V,V)> {
+    use crate::util::space::{cross,normalised};
+    let q = c.point(s);
+    let n = normalised(sa.gradient(q))?;
+    Some((q,n,normalised(cross(n,c.tangent(s)))?))
+}
+
+/// **The crossing `arriving` follows a branch down to**, nearest `p`'s foot on the stretch nearest
+/// it: a root along that alone, whichever way the branch is then followed from `p`, so sought once
+/// for both (#948). `None` where the stretch has none, or stands within the tolerance or beyond the
+/// surfaces' features.
+fn crossing_near<'a>(surfaces: [&Surface;2],stretches: &[(&'a Curve,[f64;2])],tol: Tol,p: V) -> Option<Crossing<'a>> {
+    use crate::util::space::{dot,normalised};
+    let (sa,sb) = (surfaces[0],surfaces[1]);
+    let (c,span,s0,gap) = stretches.iter().map(|&(c,span)| { let (_,s,gap) = foot(c,span,p); (c,span,s,gap) })
+        .min_by(|x,y| x.3.total_cmp(&y.3))?;
+    let feature = sa.feature_at(p).min(sb.feature_at(p)).min(part::FEATURE_MOST);
+    if !(gap > tol.length()) || !(gap <= feature) { return None }
+    crate::util::context::count(crate::util::context::Count::Crossings,1);
+    let parting = |s: f64| -> Option<f64> {
+        let (q,n,w) = across_touch(sa,c,s)?;
+        let m = normalised(sb.gradient(q))?;
+        let agree = if dot(n,m) < 0. { -1. } else { 1. };
+        Some(sa.bend(q,w,n)?-agree*sb.bend(q,w,m)?)
+    };
+    let speed = norm(c.tangent(s0)).max(part::NOUGHT);
+    let mut reach = gap/speed;
+    let crossing = loop {
+        if let Some(x) = root_near(&parting,s0,reach,span) { break x }
+        if s0-reach <= span[0] && s0+reach >= span[1] { return None }
+        reach *= 2.;
+    };
+    Some(Crossing {c,span,s0,gap,feature,speed,crossing})
+}
+
 /// **A branch crossing a curve the two surfaces touch along, followed to where it crosses it**
 /// (#1183). A distance `d` across such a curve one surface stands `d² (c(s) + O(d))` from the other,
 /// `c(s)` half the difference of their normal curvatures across it, so their meeting's other branch
@@ -4184,32 +4258,11 @@ fn foot(c: &Curve,span: [f64;2],p: V) -> (f64,f64,f64) {
 /// farther at a time than an eighth of `p`'s gap nor than half what is left, to where rounding,
 /// `ε / d²`, would place it worse than the chord to the crossing does (`d⁴ = ε`); its points, then
 /// the crossing. `None` where there is no such crossing ahead, or the branch does not run to it.
-fn arriving(surfaces: [&Surface;2],stretches: &[(&Curve,[f64;2])],tol: Tol,p: V,t: V) -> Option<Vec<V>> {
-    use crate::util::space::{add,cross,dot,normalised,sub};
+fn arriving(surfaces: [&Surface;2],x: Crossing,tol: Tol,p: V,t: V) -> Option<Vec<V>> {
+    use crate::util::space::{add,dot,sub};
     let (sa,sb) = (surfaces[0],surfaces[1]);
-    let (c,span,s0,gap) = stretches.iter().map(|&(c,span)| { let (_,s,gap) = foot(c,span,p); (c,span,s,gap) })
-        .min_by(|x,y| x.3.total_cmp(&y.3))?;
-    let feature = sa.feature_at(p).min(sb.feature_at(p)).min(part::FEATURE_MOST);
-    if !(gap > tol.length()) || !(gap <= feature) { return None }
-    // the way across the curve in `a`'s tangent plane
-    let across = |s: f64| -> Option<(V,V,V)> {
-        let q = c.point(s);
-        let n = normalised(sa.gradient(q))?;
-        Some((q,n,normalised(cross(n,c.tangent(s)))?))
-    };
-    let parting = |s: f64| -> Option<f64> {
-        let (q,n,w) = across(s)?;
-        let m = normalised(sb.gradient(q))?;
-        let agree = if dot(n,m) < 0. { -1. } else { 1. };
-        Some(sa.bend(q,w,n)?-agree*sb.bend(q,w,m)?)
-    };
-    let speed = norm(c.tangent(s0)).max(part::NOUGHT);
-    let mut reach = gap/speed;
-    let crossing = loop {
-        if let Some(x) = root_near(&parting,s0,reach,span) { break x }
-        if s0-reach <= span[0] && s0+reach >= span[1] { return None }
-        reach *= 2.;
-    };
+    let Crossing {c,span,s0,gap,feature,speed,crossing} = x;
+    let across = |s: f64| across_touch(sa,c,s);
     let junction = c.point(crossing);
     if !(dot(sub(junction,p),t) > 0.) { return None }
     let side = { let (q,_,w) = across(s0)?; if dot(sub(p,q),w) < 0. { -1. } else { 1. } };
