@@ -298,7 +298,7 @@ const MIME: Record<string, string> = {
   stl: 'model/stl',
 };
 
-/** Download a string as a file — the document as JSON, the source as `.sv`, the drawing
+/** Download a string as a file — a source as `.sv`, the drawing
  *  as SVG. */
 export function download(name: string, data: string | Uint8Array): void {
   // bytes as readily as text: a `.glb` and a `.stl` are binary, and a Blob takes either
@@ -327,7 +327,7 @@ function pickFile(accept: string): Promise<File | null> {
 }
 
 /** Ask for a local file and return its text (null if the user cancels). */
-export function openFile(accept = '.json'): Promise<string | null> {
+export function openFile(accept: string): Promise<string | null> {
   return pickFile(accept).then((f) => (f ? f.text().catch(() => null) : null));
 }
 

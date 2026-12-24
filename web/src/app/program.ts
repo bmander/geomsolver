@@ -25,6 +25,7 @@ import { highlight as drawingHighlight, type DrawingBundle } from '../core/drawi
 import { drawingActive, pickDrawingFolder, renderDrawing, showDrawing } from './drawing.js';
 import { currentConstraint, pdiags, ped, ppanel, ppanelState, psplit, view } from './shell.js';
 import { download, toast } from './ui.js';
+import { savedFile } from './files.js';
 import { loaded, loading, painted } from './loading.js';
 import { GIVEN, ProjectExplorer, givenFile, projectFile, sourceFile } from './project-explorer.js';
 
@@ -240,11 +241,15 @@ export async function openDrawing(): Promise<boolean> {
   return false;
 }
 
-/** Save the selected source, including a draft that has not compiled yet. */
-export function saveProjectFile(): boolean {
-  if (!project) return false;
-  download(activeFile.split('/').pop()!, typed ? ptext.value : project.files[activeFile]);
-  return true;
+/** Save the source shown, including a draft that has not compiled yet: a project's selected file,
+ *  or the drawing's own where there is no project. */
+export function saveFile(): void {
+  if (project) {
+    download(activeFile.split('/').pop()!, typed ? ptext.value : project.files[activeFile]);
+  } else {
+    // an import browsed beside the drawing is read, never typed in, and is not what is saved
+    download(...savedFile(view, typed && !activeFile ? ptext.value : undefined));
+  }
 }
 function activateProjectFile(name: string, compiled?: Uint8Array): boolean {
   if (!project || !(name in project.files)) return false;

@@ -25,6 +25,7 @@ import type { Hit, SolidPick } from '../app/view.js';
 import { eyeFrame, lookOf, pickEdgeSeen, roundSize, solidEdges } from '../core/workspace.js';
 import { overview3 } from '../core/overview.js';
 import type { SolidEdge } from '../core/workspace.js';
+import { importedJson, openedFile, savedFile } from '../app/files.js';
 import { contains, corners, toImage, toWorld } from '../app/underlay.js';
 import type { Bitmap } from '../app/underlay.js';
 import { initCore } from '../core/wasm.js';
@@ -979,6 +980,36 @@ test('a gesture is a source edit, and leaves everything else written', () => {
   assert.equal(again.sketch.lines.length, view.sketch.lines.length);
   assert.equal(again.sketch.userConstraints().length, view.sketch.userConstraints().length);
   again.dispose();
+});
+
+test('Save writes the document as written, and Open reads it back (#6)', () => {
+  // a drawing whose shape is a curve family's instance: the JSON of the sketch it comes to holds
+  // no family, and reads back as nothing
+  const text = examples.source('gear');
+  const view = docView(text);
+  const [name, saved] = savedFile(view);
+  assert.equal(name, 'sketch.sv');
+  assert.equal(saved, text, 'the source, its comments and components with it');
+  const [curves, rows] = [view.sketch.curves.length, view.sketch.userConstraints().length];
+  assert.ok(curves > 0);
+  const other = docView('use std\n');
+  assert.ok(openedFile(other, saved));
+  assert.equal(other.source, text);
+  assert.deepEqual([other.sketch.curves.length, other.sketch.userConstraints().length],
+                   [curves, rows]);
+  // a draft that does not elaborate yet is saved as it stands
+  assert.deepEqual(savedFile(view, 'use std\na := '), ['sketch.sv', 'use std\na := ']);
+});
+
+test('a sketch saved as JSON is imported as the program it is written as (#6)', () => {
+  const json = io.dumps(pinnedApex());
+  const view = docView('use std\n');
+  importedJson(view, json);
+  assert.equal(view.sketch.userConstraints().length, 2);
+  assert.match(view.source, /distance\(6\.4\)/);
+  const before = view.source;
+  assert.throws(() => importedJson(view, 'a := point'));
+  assert.equal(view.source, before, 'what is no sketch leaves the drawing');
 });
 
 test('a drag writes its seeds back, once, and nothing else', () => {
