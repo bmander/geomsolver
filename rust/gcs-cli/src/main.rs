@@ -1223,6 +1223,11 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 // shown, and converted by nothing: it is already in the units of the drawing
                 println!("  {n} = {}", expr::reading(SpecKind::Scalar, v));
             }
+            // a body a file gives has no face a path names: each by what it is (#993 stage 3)
+            for (n, faces) in faces_wanted(&sk, &e.map, std::slice::from_ref(q)) {
+                println!("  {n}: {} face{} the file gives", faces.len(), if faces.len() == 1 { "" } else { "s" });
+                for f in &faces { println!("    {}", report::face_text(f)); }
+            }
             // and a number the document names, in the unit it reads in (#596)
             for (n, v) in values {
                 println!("  {}", report::value_text(sk.units, n, v));
@@ -1458,6 +1463,11 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let mut doc = doc_json(s, &[], Some(&r), d.as_ref().map(|d| (&sk, d)), &e, &unbuilt,
                                    positions.unwrap_or(Json::Null),
                                    components.unwrap_or(Json::Null), &opts.wanted);
+            // each given body's faces, asked for by its name (#993 stage 3)
+            let faces = faces_wanted(&sk, &e.map, &opts.wanted);
+            if !faces.is_empty() {
+                doc.set("givenFaces", report::given_faces_json(&faces));
+            }
             if let Some(Ok(parts)) = &cut {
                 doc.set("cutList", gcs_core::stock::json(&sk, parts));
             }
@@ -1642,13 +1652,22 @@ fn check_drawing(s: &Source, opts: &Opts) -> (u8, Option<Json>) {
                         println!("  {alias}: {}", report::rebound_text(b));
                     }
                 }
+                for w in &compiled.warnings { say(s, w.span.lo, "warning", w.code, &w.message); }
             }
             (0, opts.json.then(|| {
                 let set = compiled.rebound.iter().filter(|(_, r)| !r.is_empty())
                     .map(|(alias, r)| (alias.clone(), report::rebound_json(r)));
+                let warnings = compiled.warnings.iter().map(|w| {
+                    let (line, column) = line_col(&s.text, w.span.lo);
+                    json::object([("code", Json::Str(w.code.into())),
+                        ("severity", Json::Str("warning".into())),
+                        ("line", Json::Int(line as i64)), ("column", Json::Int(column as i64)),
+                        ("message", Json::Str(w.message.clone()))])
+                });
                 json::object([("file", Json::Str(s.name.clone())),
                     ("drawing", Json::Bool(true)), ("ok", Json::Bool(true)),
-                    ("set", Json::Obj(set.collect()))])
+                    ("set", Json::Obj(set.collect())),
+                    ("diagnostics", Json::Arr(warnings.collect()))])
             }))
         }
         Err(e) => {
@@ -1721,6 +1740,14 @@ fn wanted(
     let own = all.iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).cloned();
     let rows: std::collections::BTreeMap<String, f64> = named.chain(own).collect();
     rows.into_iter().collect()
+}
+
+/// The faces a file gave of each solid `names` asks for whole (`report::given_faces`): by its name
+/// or one it stands under, never by one of its measures.
+fn faces_wanted(sk: &Sketch, map: &gcs_core::program::SourceMap, names: &[String])
+    -> Vec<(String, Vec<report::FaceRead>)> {
+    let through: Vec<String> = names.iter().flat_map(|q| map.read_through(q)).map(|(_, to)| to).collect();
+    report::given_faces(sk, map, &|n| names.iter().chain(&through).any(|q| under(n, q)))
 }
 
 /// **The solids `--where q` asks for that are not built, each with why**, in the core's words

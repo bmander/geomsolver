@@ -1035,6 +1035,15 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     let mut chain: Vec<(X,V)> = halves.get(1).map_or(Vec::new(),|h| h.iter().rev().cloned().collect());
     chain.extend(halves[0].iter().skip(if halves.len() > 1 { 1 } else { 0 }).cloned());
     if chain.len() < 2 { return None }
+    laid_through(chain,&|x| settle(x).map(|(y,p,_)| (y,p)),tol)
+}
+
+/// **A curve through a march's points**, each its parameters and its place, `settle` giving the
+/// meeting's own point from parameters near it (`parametric`; a branch marched from the corner it is
+/// born at, `swept::general::born`): the cubic through them by chord length, refined where it strays
+/// from the meeting by more than a quarter of `tol`, and where no cubic follows it a polyline.
+pub(crate) fn laid_through<const N: usize>(mut chain: Vec<([f64;N],V)>,settle: &dyn Fn([f64;N]) -> Option<([f64;N],V)>,tol: Tol)
+    -> Option<Curve> {
     // the cubic, refined where it strays from the meeting halfway between two of its points, for as
     // long as each round brings its worst stray down to a quarter or less, within the points a
     // branch may have (a cubic that follows the meeting strays as the cube of its spacing, an
@@ -1051,11 +1060,11 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             if crate::debug() { eprintln!("brep: marched {} points, not interpolated",xs.len()) }
             return None
         };
-        let mut more: Vec<(usize,(X,V))> = Vec::new();
+        let mut more: Vec<(usize,([f64;N],V))> = Vec::new();
         let mut worst = 0f64;
         for i in 0..chain.len()-1 {
-            let mid: X = std::array::from_fn(|k| 0.5*(chain[i].0[k]+chain[i+1].0[k]));
-            let Some((y,q,_)) = settle(mid) else { continue };
+            let mid: [f64;N] = std::array::from_fn(|k| 0.5*(chain[i].0[k]+chain[i+1].0[k]));
+            let Some((y,q)) = settle(mid) else { continue };
             // (its distance to the cubic's nearest point between the two, by golden sections)
             let gap = |t: f64| distance(curve.point(t),q);
             let (mut l,mut r) = (params[i],params[i+1]);
@@ -1076,7 +1085,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     // (where no cubic follows it — about a pinch the meeting turns within a few points — a
     // polyline through the meeting's points, each chord halved until its middle stands within a
     // quarter of `tol` of the meeting's own point there)
-    let mut fine: Vec<(X,V)> = vec![chain[0]];
+    let mut fine: Vec<([f64;N],V)> = vec![chain[0]];
     for w in chain.windows(2) {
         let mut todo = vec![(w[0],w[1],0)];
         while let Some((p,q,depth)) = todo.pop() {
@@ -1087,8 +1096,8 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             // At the depth limit the original chord is kept either
             // way. Its midpoint can cost 60 Newton steps at a pinch.
             if depth < 24 {
-                let mid: X = std::array::from_fn(|k| 0.5*(p.0[k]+q.0[k]));
-                if let Some((y,x,_)) = settle(mid) {
+                let mid: [f64;N] = std::array::from_fn(|k| 0.5*(p.0[k]+q.0[k]));
+                if let Some((y,x)) = settle(mid) {
                     if distance(scale(add(p.1,q.1),0.5),x) > tol.fit() {
                         let m = (y,x);
                         todo.push((m,q,depth+1));

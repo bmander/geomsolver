@@ -258,3 +258,36 @@ fn a_nets_point_is_its_rates_own_to_the_bit() {
         }
     }
 }
+
+/// **A foot on a sheet's continuation is a foot, or none is given** (`geom::continued_foot`):
+/// Newton's method from a start across a tight bend can go round without settling, and where it
+/// stood when its steps ran out was given as the foot. A ball's centre on the offset of #3DBenchy's
+/// well's wall, sought from a foot at the wall's top, was given one past the wall's bottom edge from
+/// which it stood 0.6023 off, 0.6014 of it along the normal; that was within the slack a thread's
+/// last foot is believed by, so the centre was moved 0.024 along the crease, and the round's spine
+/// folded back on itself. A wall bending into its floor, its offset past its bend's own radius and
+/// short of it: from every start up the wall, each foot given has the point along the normal there.
+#[test]
+fn a_foot_on_a_sheets_continuation_is_one_or_none() {
+    let dot = |a: V, b: V| a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+    let along = |a: V, b: V| dot(a, b).abs()/norm(b);
+    for (size, d) in [(0.7, 0.6), (0.5, 0.4), (0.7, 0.4), (0.7, -0.6)] {
+        let row = |x: f64, y: f64| vec![[x, y, size], [x, y, 0.], [x, y+size, 0.]];
+        let n = Arc::new(Net::of(3, 2, vec![0., 0., 0., 0., 1., 1., 1., 1.], vec![0., 0., 0., 1., 1., 1.],
+            vec![row(0., 0.), row(1., 0.2), row(2., 0.2), row(3., 0.)], None));
+        n.check().unwrap();
+        let s = Surface::Offset(Frame::WORLD, n, d);
+        let mut given = 0;
+        for i in 1..10 { for j in 0..=40 { for k in 0..=20 {
+            let (u, at, from) = (0.1*i as f64, 0.025*j as f64, 0.05*k as f64);
+            let p = s.point([u, at]);
+            let Some(foot) = s.foot_from(p, [u, from]) else { continue };
+            given += 1;
+            let (o, ou, ov) = s.d1(foot);
+            let e = [p[0]-o[0], p[1]-o[1], p[2]-o[2]];
+            let aside = along(e, ou).max(along(e, ov));
+            assert!(aside <= 1e-6, "size {size}, {d} off: {p:?} from {from} was given {foot:?}, {aside:e} aside of it");
+        } } }
+        assert!(given > 7000, "size {size}, {d} off: {given} feet of 7749");
+    }
+}

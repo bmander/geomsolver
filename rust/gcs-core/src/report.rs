@@ -21,6 +21,9 @@ use crate::model::{EntKind, EntRef, Sketch};
 use crate::solve::SolveResult;
 use crate::witness::WitnessReport;
 
+mod faces;
+pub use faces::{face_text, given_faces, given_faces_json, FaceRead};
+
 fn ids(v: &[u32]) -> Json {
     Json::Arr(v.iter().map(|&x| Json::Int(x as i64)).collect())
 }
@@ -2047,10 +2050,19 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
     for p in v.poses().iter().filter(|p| failed_here.is_none() && p.holds().is_none()) {
         let reason = match p.evaluation() {
             Err(reason) => reason.to_string(),
-            Ok(e) => match e.predicate() {
-                crate::clear::Predicate::Unresolved(reason) => reason.clone(),
-                _ => "requested spacing is within geometric uncertainty".into(),
-            },
+            Ok(e) => {
+                let reason = match e.predicate() {
+                    crate::clear::Predicate::Unresolved(reason) => reason.as_str(),
+                    _ => "requested spacing is within geometric uncertainty",
+                };
+                // and what reading it again finer came to (#904 A17)
+                match e.finer() {
+                    Some(Ok(to)) => format!("{reason}, read finer near the closest approach to \
+                        within {} of the surfaces", crate::syntax::num(to)),
+                    Some(Err(why)) => format!("{reason}, and not read finer: {why}"),
+                    None => reason.to_string(),
+                }
+            }
         };
         let at = p
             .parameter()
@@ -2182,17 +2194,43 @@ pub fn interference_text(sk: &crate::model::Sketch, found: &crate::clear::Interf
     let mut lines = vec![format!("interference: {}", interference_head(found.solids.len(),
         found.pairs(), found.near, found.overlapping.len(), found.undecided.len(),
         found.unbuilt.len()))];
-    for m in &found.overlapping {
-        lines.push(format!("  {} {}{}", meeting_pair(sk, m, site), meeting_depth(sk, m),
-            meeting_place(m)));
-    }
-    for (m, why) in &found.undecided {
-        lines.push(format!("  {} may overlap: {why}{}", meeting_pair(sk, m, site), meeting_place(m)));
-    }
-    for (i, why) in &found.unbuilt {
-        lines.push(format!("  `{}` not checked: {why}", sk.solid_name(*i)));
-    }
+    lines.extend(interference_rows(sk, found, site).into_iter().map(Row::text));
     lines
+}
+
+/// One finding of a check of every pair: what is said of it, where its two solids meet, the
+/// solids it is about, and the parameter's value it is said at.
+struct Row<'a> {
+    said: String,
+    meeting: Option<&'a crate::clear::Meeting>,
+    solids: Vec<usize>,
+    at: Option<f64>,
+    /// `shared`, `undecided`, `unchecked` or `missed`.
+    kind: &'static str,
+}
+
+impl Row<'_> {
+    /// As the report lists it, where the pair meets on a line of its own.
+    fn text(self) -> String {
+        format!("  {}{}", self.said, self.meeting.map_or(String::new(), meeting_place))
+    }
+}
+
+fn interference_rows<'a>(sk: &crate::model::Sketch, found: &'a crate::clear::Interference,
+                         site: Site) -> Vec<Row<'a>> {
+    let pair = |m: &'a crate::clear::Meeting, kind, said: String| Row {
+        said: format!("{} {said}", meeting_pair(sk, m, site)), meeting: Some(m),
+        solids: vec![m.a, m.b], at: None, kind,
+    };
+    let mut rows: Vec<Row> = found.overlapping.iter()
+        .map(|m| pair(m, "shared", meeting_depth(sk, m))).collect();
+    rows.extend(found.undecided.iter()
+        .map(|(m, why)| pair(m, "undecided", format!("may overlap: {why}"))));
+    rows.extend(found.unbuilt.iter().map(|(i, why)| Row {
+        said: format!("`{}` not checked: {why}", sk.solid_name(*i)), meeting: None,
+        solids: vec![*i], at: None, kind: "unchecked",
+    }));
+    rows
 }
 
 /// **What the same check found over a declared parameter** (`clear::interference_over`, #540),
@@ -2202,34 +2240,75 @@ pub fn interference_over_text(sk: &crate::model::Sketch, found: &crate::clear::S
     -> Vec<String> {
     let over = &found.over;
     let value = |v: f64| crate::follow::reading(over, v, sk.units);
-    let at = |v: f64| format!("at {} = {}", over.name, value(v));
+    let mut lines = vec![format!("interference over {} in ({}, {}), sampled at {}: {}", over.name,
+        value(over.from), value(over.to), found.samples, interference_head(found.solids.len(),
+            found.pairs(), found.near, found.overlapping.len(), found.undecided.len(), 0))];
+    lines.extend(interference_over_rows(sk, found, site).into_iter().map(Row::text));
+    lines
+}
+
+fn interference_over_rows<'a>(sk: &crate::model::Sketch, found: &'a crate::clear::Swept,
+                              site: Site) -> Vec<Row<'a>> {
+    let over = &found.over;
+    let at = |v: f64| format!("at {} = {}", over.name, crate::follow::reading(over, v, sk.units));
     let more = |n: usize| match n {
         0 | 1 => String::new(),
         n => format!(" and {} more", counted(n - 1, "sample")),
     };
-    let mut lines = vec![format!("interference over {} in ({}, {}), sampled at {}: {}", over.name,
-        value(over.from), value(over.to), found.samples, interference_head(found.solids.len(),
-            found.pairs(), found.near, found.overlapping.len(), found.undecided.len(), 0))];
-    for w in &found.overlapping {
+    let pair = |w: &'a crate::clear::Worst, kind, said: String| Row {
+        said: format!("{} {said}", meeting_pair(sk, &w.meeting, site)), meeting: Some(&w.meeting),
+        solids: vec![w.meeting.a, w.meeting.b], at: Some(w.at), kind,
+    };
+    let mut rows: Vec<Row> = found.overlapping.iter().map(|w| {
         let of = match w.samples {
             1 => "the one sample they do".to_string(),
             n => format!("the deepest of {n} samples"),
         };
-        lines.push(format!("  {} {} {}, {of}{}", meeting_pair(sk, &w.meeting, site),
-            meeting_depth(sk, &w.meeting), at(w.at), meeting_place(&w.meeting)));
-    }
-    for (w, why) in &found.undecided {
-        lines.push(format!("  {} may overlap {}{}: {why}{}", meeting_pair(sk, &w.meeting, site),
-            at(w.at), more(w.samples), meeting_place(&w.meeting)));
-    }
-    for f in &found.unbuilt {
-        lines.push(format!("  `{}` not checked {}{}: {}", sk.solid_name(f.solid), at(f.at),
-            more(f.samples), f.why));
-    }
+        pair(w, "shared", format!("{} {}, {of}", meeting_depth(sk, &w.meeting), at(w.at)))
+    }).collect();
+    rows.extend(found.undecided.iter().map(|(w, why)|
+        pair(w, "undecided", format!("may overlap {}{}: {why}", at(w.at), more(w.samples)))));
+    rows.extend(found.unbuilt.iter().map(|f| Row {
+        said: format!("`{}` not checked {}{}: {}", sk.solid_name(f.solid), at(f.at),
+            more(f.samples), f.why),
+        meeting: None, solids: vec![f.solid], at: Some(f.at), kind: "unchecked",
+    }));
     if let Some((t, why)) = found.missed.first() {
-        lines.push(format!("  nothing checked {}{}: {why}", at(*t), more(found.missed.len())));
+        rows.push(Row {
+            said: format!("nothing checked {}{}: {why}", at(*t), more(found.missed.len())),
+            meeting: None, solids: vec![], at: Some(*t), kind: "missed",
+        });
     }
-    lines
+    rows
+}
+
+/// **What a check of every pair has found, as a page lists it** (#539, #540): the report's own
+/// first line (`head`), then a row a finding in its order — what is said of it, its `kind`
+/// (`shared`, `undecided`, `unchecked`, `missed`), the solids it is about by index, the
+/// parameter's value it is said at (`at`, null where the drawing stands), and the pair's
+/// `depth` and `nearest` as `interference_json` gives them.  `clear` is whether every pair was
+/// checked and none shares material.
+pub fn checked_json(sk: &crate::model::Sketch, found: &crate::clear::Checked) -> Json {
+    use crate::clear::Checked;
+    let nowhere = |_: usize| None;
+    let (head, clear, rows) = match found {
+        Checked::Here(f) => (interference_text(sk, f, &nowhere).swap_remove(0), f.clear(),
+                             interference_rows(sk, f, &nowhere)),
+        Checked::Over(f) => (interference_over_text(sk, f, &nowhere).swap_remove(0), f.clear(),
+                             interference_over_rows(sk, f, &nowhere)),
+    };
+    object([
+        ("head", head.as_str().into()),
+        ("clear", clear.into()),
+        ("rows", Json::Arr(rows.into_iter().map(|r| object([
+            ("kind", r.kind.into()),
+            ("said", r.said.as_str().into()),
+            ("solids", Json::Arr(r.solids.iter().map(|&i| Json::Int(i as i64)).collect())),
+            ("at", r.at.map_or(Json::Null, Json::Num)),
+            ("depth", r.meeting.map_or(Json::Null, |m| Json::Num(m.depth))),
+            ("nearest", r.meeting.and_then(|m| m.nearest.as_ref()).map_or(Json::Null, nearest_json)),
+        ])).collect())),
+    ])
 }
 
 fn meeting_json(sk: &crate::model::Sketch, m: &crate::clear::Meeting) -> Json {
@@ -2361,6 +2440,12 @@ fn solid_pose_json(p: &crate::diagnose::SolidPose) -> Json {
             }
             o.set("requiredPredicate", required);
             o.set("nearest", e.nearest().map_or(Json::Null, nearest_json));
+            // only where the faceting left it undecided: how near the surfaces it was read, or why not
+            match e.finer() {
+                Some(Ok(to)) => o.set("readFinerTo", to.into()),
+                Some(Err(why)) => o.set("notReadFiner", why.into()),
+                None => {}
+            }
         }
     }
     o

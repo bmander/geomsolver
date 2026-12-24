@@ -534,7 +534,7 @@ fn analyse(
     // the numbers it left unbound, read as inputs; a count among them is no input at all
     for f in comp.formals.iter().filter(|f| f.ty.number()) {
         let key = format!("{}{}", inst.prefix, f.name.text);
-        let Some(&p) = sk.free_vars.get(&key) else { continue };
+        let Some(p) = sk.unknown_named(&key) else { continue };
         if !inputs.contains(&p) && !own.contains(&p) {
             continue;
         }
@@ -639,7 +639,7 @@ fn probe() -> SolveOpts {
 pub(crate) fn reduced(sk: &Sketch, kept: &BTreeSet<u32>, fixed: impl Fn(u32, bool) -> bool)
     -> Sketch {
     let mut out = sk.clone();
-    out.constraints.retain(|c| kept.contains(&c.id));
+    out.keep_rows(|c| kept.contains(&c.id));
     out.solid_claims.clear();
     for (i, p) in out.params.iter_mut().enumerate() {
         p.fixed = fixed(i as u32, p.fixed);

@@ -203,8 +203,15 @@ impl Node {
 }
 
 /// An `offset` node's body `b` grown or hollowed by the kernel's own offsets, the joins round
-/// (`offset::Join::Round`: the distance set's), each face named as the node says.
+/// (`offset::Join::Round`: the distance set's), each face named as the node says. Made once of a
+/// body (`Brep::kept_of`): the solid it is, the gate that solid is held to and each body built on
+/// it ask the same.
 fn offset_node(b: &Brep,by: &Offset,names: &Names) -> Built {
+    b.kept_of(format!("offset|{by:?}|{names:?}"),|| offset_made(b,by,names)).map(|p| (*p).clone())
+}
+
+/// `offset_node`'s body, made.
+fn offset_made(b: &Brep,by: &Offset,names: &Names) -> Built {
     use super::offset::{grown,hollow,Join};
     let mut out = match by {
         Offset::Grown {d} => grown(b,*d,Join::Round)?,
@@ -647,11 +654,9 @@ fn crosses(pieces: &[Brep],next: &[Vec<(usize,f64)>],held: &[usize],k: usize,fir
 /// the walls they end on) — side by side as two shells: their union is no manifold there, but
 /// nothing of either lies in the other, so a body taking each takes both.
 fn beside(a: &Brep,b: &Brep,floor: f64) -> Built {
-    let union = match combined(a,b,Op::Union,floor) { Ok(u) => return Ok(u),Err(e) => e };
     let size = a.size().max(b.size());
-    let apart = combined(a,b,Op::Common,floor)
-        .is_ok_and(|c| c.faces().is_empty() || super::props::volume(&c).abs() <= 1e-9*size.dpowi(3));
-    if apart { Ok(a.joined(b)) } else { Err(union) }
+    let nothing = |c: &Brep| c.faces().is_empty() || super::props::volume(c).abs() <= 1e-9*size.dpowi(3);
+    super::boolean::unioned_or_apart(a,b,floor,nothing).or_else(|(union,apart)| if apart { Ok(a.joined(b)) } else { Err(union) })
 }
 
 /// A body: the stock, plus everything on it, minus everything that cuts it, within everything that

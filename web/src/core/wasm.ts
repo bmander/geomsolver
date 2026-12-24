@@ -108,6 +108,11 @@ export interface Abi {
                             unit: number): number;
   gcs_elab_remove(h: number, sk: number, p: number, n: number): number;
   gcs_elab_make_component(h: number, sk: number, p: number, n: number): number;
+  gcs_elab_copy(h: number, sk: number, p: number, n: number): number;
+  gcs_clip_json(c: number): number;
+  gcs_clip_sketch(c: number): number;
+  gcs_elab_paste(h: number, sk: number, clip: number, p: number, n: number,
+                 dx: number, dy: number): number;
   gcs_elab_set_dimension(h: number, cid: number, ap: number, an: number,
                          tp: number, tn: number): number;
   gcs_sketch_counts(h: number, out: number): void;
@@ -150,6 +155,7 @@ export interface Abi {
   gcs_sketch_bounds(h: number, drawn: number, out: number): void;
   gcs_sketch_nearest_point(h: number, x: number, y: number, outDist: number): number;
   gcs_sketch_pick(h: number, x: number, y: number, tol: number, out: number): number;
+  gcs_sketch_free_indices(h: number, out: number): number;
   gcs_sketch_n_residuals(h: number): number;
   gcs_sketch_set_constraints(h: number, p: number, n: number): void;
 
@@ -256,6 +262,11 @@ export interface Abi {
   gcs_claim_judge_progress(j: number): number;
   gcs_claim_judge_verdicts_json(j: number): number;
   gcs_claim_judge_free(j: number): void;
+  gcs_interference_new(h: number, ask: number, len: number): number;
+  gcs_interference_step(c: number): number;
+  gcs_interference_progress(c: number): number;
+  gcs_interference_found_json(c: number): number;
+  gcs_interference_free(c: number): void;
   gcs_solid_glb(h: number, idx: number, unit: number): number;
   gcs_solid_objects_json(h: number): number;
   gcs_solid_unbuilt_json(h: number): number;
