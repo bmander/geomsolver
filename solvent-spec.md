@@ -661,8 +661,11 @@ round), said of a point standing in space, **draws the point in `P`**: it is `p 
 said as a relation, and the two are one statement with the same rows — the point has `P`'s two
 coordinates, and every relation over it reads as one of `P`'s points' (`p distance(25) a`, with
 `a` drawn in `P`, is `P`'s own distance). `l coincident P` draws each end of `l` not yet in `P`
-there. A point standing in space is drawn in the first plane a statement puts it on; put on a
-second, it is held there by a row in space. **[0.74]** A point its declaration draws in a plane —
+there. **[0.252]** A point standing in space that statements put on **two** planes is drawn in
+neither: each statement holds it by a row in space, whichever is written first (P2), and `in P, G`
+is what draws it in both. One on a curve drawn in a plane is drawn in that plane, whatever others
+it is put on. *Through 0.251 the first statement drew it and the others were rows, so swapping two
+lines changed which plane its relations were read in.* **[0.74]** A point its declaration draws in a plane —
 its own `in`, or an `in` block around it — said on another, `p coincident P`, is **drawn there
 too**, as `in P, G` draws it (below): `gear.M coincident q` draws the point another component
 declares in a plane only this one knows, and what is drawn in `q` reads it there. The other way
