@@ -172,3 +172,42 @@ fn a_thread_hobbing_its_wheel_is_admitted_by_its_structure() {
     assert_eq!((r.row,r.asked),(dispatch::Row::Tool,dispatch::Asked::Generating));
     assert!(matches!(&r.seen,dispatch::Seen::Words(m) if m.contains("`thread` is read by its boundary")),"{:?}",r.seen);
 }
+
+/// **A round's end is no concave corner** (#904): a rack's tooth with its tip's corners rounded,
+/// the rounds tangent to the tip and to the flanks, reads at each smooth joint as a convex corner
+/// whose fan is empty, so a planar cut's sheet carries straight on over it; the sharp corners at
+/// its root are convex, and a notch's are not.  Read as concave, a rounded rack cut nothing.
+#[test]
+fn a_smooth_joint_of_a_profile_is_a_convex_corner_with_no_fan() {
+    use cad_kernel::geom::Frame;
+    use cad_kernel::swept::admission::Lone;
+    use cad_kernel::swept::tool::Tool;
+    use std::f64::consts::PI;
+    let convex = |edges: Vec<ProfileEdge>| {
+        let origin = match edges[0] { ProfileEdge::Line {a,..} => a,_ => unreachable!() };
+        let bar = prism(&Profile {origin,normal:[0.,0.,1.],loops:vec![edges],names:Vec::new()},-1.,1.).unwrap();
+        let tool = Tool::read(&bar,1.).unwrap();
+        let lone = Lone::read(&bar,&tool,1.).expect("one prism");
+        let loops = lone.cutter().profile(0.).unwrap();
+        assert_eq!(loops.len(),1);
+        loops[0].convex()
+    };
+    // the tooth: 4 wide at the root, its flanks at 30° to its middle, the tip's corners rounded 0.2
+    let (r,lean) = (0.2,30f64.to_radians());
+    let half = |x: f64| 2.-(x-10.)*lean.tan();
+    // each round's centre stands `r` in from the tip and from the flank
+    let (cx,cy) = (11.-r,half(11.-r)-r/lean.cos());
+    let (on_flank,on_tip) = ([cx+r*lean.sin(),cy+r*lean.cos(),0.],[11.,cy,0.]);
+    let down = |p: V| [p[0],-p[1],p[2]];
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    // (the arc about `c` a sixth of a turn on from the bearing `from`, the flank's normal to the tip's)
+    let arc = |c: V,from: f64| ProfileEdge::Arc {frame:Frame::new(c,[0.,0.,1.],[from.cos(),from.sin(),0.]),r,span:Some([0.,PI/3.])};
+    let (root,centre) = ([10.,2.,0.],[cx,cy,0.]);
+    let tooth = convex(vec![line(root,down(root)),line(down(root),down(on_flank)),arc(down(centre),-PI/3.),
+        line(down(on_tip),on_tip),arc(centre,0.),line(on_flank,root)]);
+    assert_eq!(tooth,vec![true;6]);
+    // a step cut in a square: one corner of its six turns the other way
+    let step = [[10.,0.,0.],[12.,0.,0.],[12.,1.,0.],[11.,1.,0.],[11.,2.,0.],[10.,2.,0.]];
+    let stepped = convex((0..6).map(|k| line(step[k],step[(k+1)%6])).collect());
+    assert_eq!(stepped.iter().filter(|&&c| !c).count(),1,"{stepped:?}");
+}
