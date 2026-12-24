@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A round along a crease that closes on itself is built where the ball touches
+  other faces than the crease runs along (a pin's foot beside a housing's
+  corner), and one whose ball runs off the body there is refused. Both were
+  built up to 4% off in volume, with nothing said.
+- A lowered region's two runs either side of one shorter than they are deep are
+  unioned where they cross, not glued twice over.
 - A traced meeting's end is not moved to a point a search laid beside it: a
   block touching a saddle at its pass was refused at a tolerance of 1e-4.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
