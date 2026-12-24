@@ -31,7 +31,7 @@ pub(super) fn debug_faces(session: &Session,what: &str,solid: c_int) {
 /// the order of `distinct`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn construct(session: &Session,sk: &Sketch,body: usize,recipe: &cad::StaticRecipe,blank: c_int,
-    meridian: Option<super::super::Meridian>,field: &Millimetres<SpatialField>,distinct: &[usize],sheets: &[Fitted])
+    meridian: Option<super::super::Meridian>,field: &Millimetres<MaterialField>,distinct: &[usize],sheets: &[Fitted])
     -> Result<(Patterned,Union),String> {
     let started = std::time::Instant::now();
     let scale = field.scale();

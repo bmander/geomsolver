@@ -18,7 +18,7 @@ use crate::model::Sketch;
 use crate::solid::admission::Admission;
 use crate::solid::cad::{self,StaticRecipe};
 use crate::solid::export::{AtStage,ExportRefusal,Stage,Tolerance};
-use crate::solid::{Millimetres,SpatialField};
+use crate::solid::{MaterialField,Millimetres};
 
 /// How the pipeline speaks: a line of progress, and the stage just passed.
 pub struct Say<'a> { pub stage: &'a (dyn Fn(&str)+Sync),pub mark: &'a (dyn Fn(Stage)+Sync) }
@@ -88,7 +88,7 @@ const PATTERN_MATCH: f64 = 1e-6;
 /// What every stage of a swept body's build reads: the static remainder's analytic field (asked in
 /// mm, its scale what the motions are read by) and the box it lies in (model units), the distinct
 /// sweeps, their cuts and the class each was admitted to, and the blank (mm).
-pub struct Prepared { field: Millimetres<SpatialField>,bounds: Option<([f64;3],[f64;3])>,distinct: Vec<usize>,
+pub struct Prepared { field: Millimetres<MaterialField>,bounds: Option<([f64;3],[f64;3])>,distinct: Vec<usize>,
     cuts: Vec<sheet::SweptCut>,classes: Vec<crate::solid::admission::Class>,blank: crate::brep::topo::Brep }
 
 impl Prepared {
