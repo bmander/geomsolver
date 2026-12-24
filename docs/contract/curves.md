@@ -634,8 +634,14 @@ curve has its Jacobian in the profile's columns against central differences; and
   (`point_line_distance`); an **orientation predicate** — `ccw(a, b, x)`, no residual, enforced
   only at the **anchor** by reflect-and-resolve, with deterministic restarts (fixed-seed
   `rng::Rng`, scaled by the entity formals' coordinates and *nothing else*) when there is no
-  pose; and a **seed**.  Continuity carries the branch elsewhere — one warm-started march, and a
-  body with predicates never trusts a direct solve *from the seeds* at the target.  A carried
+  pose; and a **seed**. **The home is a place every predicate can be read** (#9): an answer with two
+  of its three points together satisfies the rows and is the collapsed block, never the home
+  (`locus::settle`, `Home::Lost`), so the next start is tried; one collinear with its points apart
+  is kept only where no start does better. A body's point with no seed starts where a drawing's
+  does, apart from every other (`entities::scatter`): started together, two points the rows treat
+  alike never part. `trace::an_unseeded_cell_never_folds_flat`. Continuity carries the branch
+  elsewhere — one warm-started march, and a body with predicates never trusts a direct solve *from
+  the seeds* at the target. A carried
   branch is **kept**: each contact's pose is remembered and the next evaluation *resumes*,
   trusted only as far as `locus::continues` checks it against the tangent `∂C/∂(u, θ)`
   predicted; a failure falls back to the anchor and full march.  A pose is addressed by *where
