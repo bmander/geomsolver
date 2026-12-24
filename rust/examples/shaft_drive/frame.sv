@@ -99,6 +99,8 @@ component Frame(bb: point, axle: point) {
   seat_stay_r := Tube(stay_r.p, drop_r.p, od: stay_od, id: stay_id, past_a: 0mm, past_b: -stay_short)
   chainstay_l := Tube(cs_foot.p, drop_l.p, od: ns_stay_od, id: ns_stay_id, past_a: 0mm,
     past_b: -stay_short)
+  // that chainstay as a bar, which what stands about the shell is held clear of
+  chainstay := {bar: chainstay_l.plug}
 
   // the non-drive dropout: a plate about the axle, `dropout_t` thick, inboard of its face, that the
   // stays end on, short of the axle

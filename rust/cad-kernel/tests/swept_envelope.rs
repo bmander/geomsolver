@@ -238,3 +238,74 @@ fn global_trim_separates_the_inner_and_outer_walls_of_a_turning_block() {
     assert_eq!(checked,2);
     assert!(GlobalTrim::new(&tool,[0.,f64::NAN]).is_err());
 }
+
+/// `F″` at every contact of `surface` (its normal outward) over a grid of `n` a way and the roll read
+/// `n` times: where `n · v` changes sign along `v` between two of the grid's, the contact found
+/// between, and the least of `F″` there.
+fn least_second_rate(surface: &Surface,path: &Trajectory,domain: [[f64;2];2],roll: [f64;2],n: usize) -> f64 {
+    use cad_kernel::swept::smooth::second_rate;
+    use cad_kernel::trajectory::Twist;
+    use cad_kernel::util::space::cross;
+    let along = |[a,b]: [f64;2],i: usize| a+(b-a)*i as f64/n as f64;
+    let mut least = f64::INFINITY;
+    for k in 0..=n {
+        let t = along(roll,k);
+        let at = |t: f64| Twist::body(path.at(t).unwrap());
+        let h = 1e-5;
+        let (w,x,y) = (at(t),at(t+h),at(t-h));
+        let dw = Twist {omega:scale(sub(x.omega,y.omega),0.5/h),v0:scale(sub(x.v0,y.v0),0.5/h)};
+        let g = |uv: [f64;2]| { let (p,a,b) = surface.d1(uv); dot(cross(a,b),w.velocity(p)) };
+        for i in 0..=n { for j in 0..n {
+            let (u,mut lo,mut hi) = (along(domain[0],i),along(domain[1],j),along(domain[1],j+1));
+            let below = g([u,lo]) < 0.;
+            if below == (g([u,hi]) < 0.) { continue }
+            for _ in 0..50 { let m = 0.5*(lo+hi); if (g([u,m]) < 0.) == below { lo = m } else { hi = m } }
+            least = least.min(second_rate(surface,[u,0.5*(lo+hi)],&w,&dw).unwrap().0);
+        } }
+    }
+    least
+}
+
+/// **No fold is proved, and a fold is shown** (#1119 §2, `unfolded::folds`): a ring slid along a line
+/// leaning from its axis, its sheet folding past the lean where its hole's near side turns under —
+/// and a ring turned about a line it stands off, seen from another turn. At each the answer is the
+/// least `F″` over a dense reading of the contact: no fold where that is above nought, and where it
+/// is less a contact whose `F″` is, read again there. Asked with one box it answers neither.
+#[test]
+fn a_sweep_is_proved_to_have_no_fold_or_shown_one() {
+    use cad_kernel::swept::envelope::unfolded::{folds,Folds};
+    let ring = Surface::Torus(Frame::WORLD,3.,1.);
+    let whole = [[0.,TAU],[0.,TAU]];
+    let slide = |lean: f64| Trajectory::Twist(Screw {origin:[0.;3],axis:[lean.sin(),0.,lean.cos()],ratio:0.,advance:TAU});
+    let turn = |origin,axis,ratio| Box::new(Trajectory::Twist(Screw {origin,axis,ratio,advance:0.}));
+    let seen = |off: f64| Trajectory::Relative {source:turn([off,0.,0.],[0.,1.,0.],1.),observer:turn([0.,20.,0.],[0.,0.6,0.8],0.3)};
+    let (mut none,mut past) = (0,0);
+    let cases: Vec<(String,Trajectory)> = [5f64,20.,35.,45.,60.,80.].map(|d| (format!("slid at {d}°"),slide(d.to_radians()))).into_iter()
+        .chain([30.,12.,2.].map(|off| (format!("turned {off} off"),seen(off)))).collect();
+    for (name,path) in cases {
+        let least = least_second_rate(&ring,&path,whole,[0.,0.5],60);
+        assert!(least.abs() > 1e-3,"{name}: the premise, {least} too near a fold's birth to say");
+        let found = folds(&ring,&path,whole,[0.,0.5],false,200_000).unwrap();
+        eprintln!("{name}: the least {least:.4}, {}",match &found { Folds::None => "no fold".into(),Folds::Past {uvt,rate} => format!("past a fold at {uvt:?}, {rate:.4}"),Folds::Undecided(left) => format!("{} boxes undecided",left.len()) });
+        match found {
+            Folds::None => { assert!(least > 0.,"{name}: proved of no fold, and `F″` is {least}"); none += 1 }
+            Folds::Past {uvt:[u,v,t],rate} => {
+                assert!(least < 0. && rate < 0.,"{name}: shown a fold, and `F″` is {least} at the least");
+                let w = cad_kernel::trajectory::Twist::body(path.at(t).unwrap());
+                let (p,a,b) = ring.d1([u,v]);
+                assert!(dot(cad_kernel::util::space::cross(a,b),w.velocity(p)).abs() <= 1e-9*norm(a)*norm(b)*norm(w.velocity(p)),"{name}: no contact there");
+                past += 1
+            }
+            Folds::Undecided(left) => panic!("{name}: {} boxes undecided, the first {:?}",left.len(),left[0]),
+        }
+        // (the tool on the ring's other side, all the space but it: its contact is past a fold
+        // wherever the ring's is short of one)
+        assert!(matches!(folds(&ring,&path,whole,[0.,0.5],true,200_000).unwrap(),Folds::Past {rate,..} if rate < 0.),"{name}: turned inside out");
+        assert!(matches!(folds(&ring,&path,whole,[0.,0.5],false,1).unwrap(),Folds::Undecided(_) | Folds::Past {..}),"{name}: proved by one box");
+    }
+    assert!(none >= 3 && past >= 3,"{none} proved of no fold, {past} shown one");
+    // a plane sliding in itself: `n · v` and `F″` nought all over it, never said to have no fold
+    let flat = Surface::Plane(Frame::WORLD);
+    let still = Trajectory::Twist(Screw {origin:[0.;3],axis:[1.,0.,0.],ratio:0.,advance:TAU});
+    assert!(matches!(folds(&flat,&still,[[-1.,1.],[-1.,1.]],[0.,1.],false,64).unwrap(),Folds::Undecided(_)));
+}

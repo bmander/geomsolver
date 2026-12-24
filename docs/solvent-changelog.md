@@ -6,10 +6,22 @@ keep the spellings of their day.
 
 **[0.274] A claim certified.** A claim that holds is a *theorem* by a test in floating point: within
 the solve's tolerance, adding no rank. Now `solventc` also says how far out it can be, proved:
-`claim theorem: claim P1 distance(50) P2 — certified to 3.5e-15`. The drawing's equations are enclosed by
-interval arithmetic about the solved pose, so the claim is out by no more at a pose where they hold
-exactly. A claim resting on a spline, a trace or an analysis, or on equations that depend on one
-another, says *theorem* as before. `--json` lists them as `claimsCertified`. No verdict changes.
+`claim theorem: claim P1 distance(50) P2 — certified to 3.5e-15`. The drawing's equations are
+enclosed by interval arithmetic about the solved pose, so the claim is out by no more at a pose
+where they hold exactly. A claim resting on a spline, a trace or an analysis, or on equations that
+depend on one another, says *theorem* as before. `--json` lists them as `claimsCertified`. No
+verdict changes.
+
+**[0.270] A point on a loft's face** (#243, #737). `q in boundary(body.sec.bc.side)` holds a point to
+what the section's edge `bc` sweeps as a face family runs: it stands on that edge at a station of its
+own, whose number the solve finds, so two freedoms are left it, and it follows the section, the guide
+and the law. The caps `boundary(body.start.side)` and `boundary(body.end.side)` are planes to sketch
+on. A plane touching a side, a claim of one and a family over a chain are still E040, as every face of
+a family was. A side of any solid is found through a chain or a hole's loop (`plate.bore.loop.ab`),
+where through 0.266 it "names no face". And a place shared along a curve is a number like another:
+with `m coincident(t == s) g`, `radius(24mm - 12mm * s) c` reads the same `s`, where it was E040; one
+declared another kind of number than a place there is still is. A component whose formal is only such
+a place may be called with it left out, which was E108.
 
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
@@ -34,6 +46,11 @@ slot is wound, `claim moment(i: I, about: axis) f`, `claim g centroid f`. It is 
 holes and all, exactly, where the drawing stands, so it is claimed and drives nothing yet, and its
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
+
+**[0.259] A trace that traces nothing says so.** Where a `trace`'s body is had nowhere at the
+parameter it starts from — no place of its points was found that meets its relations, or only one
+turned against a `ccw` or `cw` it states — that is **W121** at the trace, read where the drawing is
+solved. Through 0.258 the curve was drawn from the solve's last guess and nothing was said (#46).
 
 **[0.258] A swept claim reads what the drawing measures.** `claim over t { distance(toe, ground) <=
 2mm }` is judged at every sample of `t` and reports the one it fails by most at (`refuted at t = 90

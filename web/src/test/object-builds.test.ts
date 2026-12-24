@@ -171,12 +171,12 @@ test('an opening builds every object in the pool, none on the page\'s thread, an
     assert.equal(view.box3d.stats.cut, 0, 'no object built on the page\'s thread');
     for (const o of objects(view.sketch)) assert.throws(() => mesh(view.sketch, o.index, 0), /still being built/);
     assert.deepEqual(created, [], 'no field meshed');
-    // one worker of one: one job in hand, the rest waiting
-    assert.equal(held.builds.length, 1);
+    // one worker of one: dealt every job, at the first, the rest waiting
+    assert.deepEqual(held.builds.map((b) => b.job.key), jobs.map((j) => j.key));
     assert.deepEqual(view.builds.rows.map((r) => r.state), ['building', ...jobs.slice(1).map(() => 'waiting')]);
     // the swept one refused (as the kernel says), the static one built: drawn, and no field meshed
     held.reply({ id: held.builds[0].id, key: held.builds[0].job.key, refused: '`part`: outside the generating class (at admission)' });
-    await until(() => held.builds.length === 2);
+    assert.equal(view.builds.rows[1].state, 'building', 'at the next, with nothing asked of the page');
     const second = held.builds[1];
     held.reply({ id: second.id, key: second.job.key, display: built(view.source, second.job.solid), ms: 3 });
     await until(() => view.builds.rows.every((r) => r.state === 'built' || r.state === 'refused'));
@@ -258,18 +258,18 @@ test('the build bar says how many are left while the page takes input, and goes 
   assert.equal(drops.length, 1);
   bar = barOf(view.builds.rows);
   assert.equal(bar.left, 2);
-  // the builds arrive, a stage said on the way
-  const first = held.builds[held.builds.length - 1];
+  // the builds arrive, a stage said on the way: the block the edit left alone carries on, and the
+  // edited one's is dealt after it
+  assert.equal(held.builds.length, 3);
+  const [, first, last] = held.builds;
   held.reply({ id: first.id, key: first.job.key, progress: { doing: 'meshing the exact surface', done: 1, total: 2, said: null } });
   bar = barOf(view.builds.rows);
   assert.match(bar.text, /meshing the exact surface/);
   assert.ok(bar.fraction > 0 && bar.fraction < 1);
   held.reply({ id: first.id, key: first.job.key, display: built(view.source, first.job.solid), ms: 1 });
-  await until(() => held.builds.length === 3);
   bar = barOf(view.builds.rows);
   assert.equal(bar.left, 1);
   assert.match(bar.text, /^building 2 of 2/);
-  const last = held.builds[2];
   held.reply({ id: last.id, key: last.job.key, refused: 'the built boundary is invalid (at blank)' });
   bar = barOf(view.builds.rows);
   assert.equal(bar.left, 0);
@@ -278,6 +278,55 @@ test('the build bar says how many are left while the page takes input, and goes 
   assert.equal(barOf(view.builds.rows, false).shown, false, 'seen, the bar goes');
   await tick(10);
   assert.equal(told.at(-1)?.filter((r) => r.state === 'refused').length, 1, 'the rows told, once a frame');
+  view.builds.dispose();
+  view.doc.dispose();
+});
+
+/** `n` blocks of different lengths, each its own job. */
+const blocks = (n: number): string => 'unit mm\nuse std\nuse std.solids\n'
+  + Array.from({ length: n }, (_, k) => block(10 + k, `b${k}`)).join('');
+
+test('a worker has its next jobs in hand, and works through them while the page is held', async () => {
+  const view = docView(blocks(6));
+  const made: Held[] = [];
+  view.usePool(() => { const h = new Held(); made.push(h); return h; }, null, 2);
+  view.readBehind();
+  // every job is out before anything is heard back: the page is asked nothing between two of them
+  const keys = view.builds.rows.map((r) => r.key);
+  assert.equal(keys.length, 6);
+  assert.deepEqual(made.map((h) => h.builds.map((b) => keys.indexOf(b.job.key))), [[0, 2, 4], [1, 3, 5]]);
+  assert.deepEqual(view.builds.rows.map((r) => r.state),
+                   ['building', 'building', 'waiting', 'waiting', 'waiting', 'waiting']);
+  const done = (h: Held, k: number): void => {
+    const b = h.builds[k];
+    h.reply({ id: b.id, key: b.job.key, display: built(view.source, b.job.solid), ms: 1 });
+  };
+  // the first worker through its hand takes the last of the other's
+  const [a, b] = made;
+  for (const k of [0, 1, 2]) done(a, k);
+  assert.deepEqual(b.asked.filter((q) => q.kind === 'drop').map((q) => q.id), [b.builds[2].id]);
+  assert.equal(a.builds.length, 4);
+  assert.equal(a.builds[3].job.key, keys[5]);
+  // the other had built it before the word came: its build is taken, and the first let off
+  done(b, 0);
+  done(b, 1);
+  done(b, 2);
+  assert.ok(a.asked.some((q) => q.kind === 'drop' && q.id === a.builds[3].id));
+  assert.ok(view.builds.rows.every((r) => r.state === 'built'), JSON.stringify(view.builds.rows));
+  view.builds.dispose();
+  view.doc.dispose();
+});
+
+test('a worker that dies loses the job it was at, and the rest of its hand is built by another', async () => {
+  const view = docView(blocks(3));
+  const made: Held[] = [];
+  view.usePool(() => { const h = new Held(); made.push(h); return h; }, null, 1);
+  view.readBehind();
+  assert.equal(made[0].builds.length, 3);
+  made[0].onerror!({ message: 'out of memory' } as ErrorEvent);
+  assert.deepEqual(view.builds.rows.map((r) => r.state), ['refused', 'building', 'waiting']);
+  assert.equal(made.length, 2);
+  assert.deepEqual(made[1].builds.map((b) => b.job.key), view.builds.rows.slice(1).map((r) => r.key));
   view.builds.dispose();
   view.doc.dispose();
 });
