@@ -540,7 +540,9 @@ judged over the compiled structure of those rows (`System::structure`,
 - **E108** at the definition's name: an own column the matching leaves unmatched, named by its
   entity or its free variable;
 - **E109** at the row's site: a row of no own column or unbound formal, or one of the
-  over-determined block, worded by whether it reads either.  Said in the names the body reads
+  over-determined block, worded by whether it reads either.  A block's rows are one fault, since
+  any of them may be the one too many (#1056): said once, at the last statement written among them,
+  naming the others (`parts::a_row_too_many_is_said_once_and_the_others_named`).  Said in the names the body reads
   (`normal.origin`, a frame's datum as `std.origin`), and, where the language built rows of a
   declaration among them, beside it (“beside what `normal`'s declaration builds”).  A row the
   language built (an axis's unit row, a plane's `PlaneAxis`, a lift) is named by the declaration
