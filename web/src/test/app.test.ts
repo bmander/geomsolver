@@ -25,6 +25,7 @@ import type { Hit, SolidPick } from '../app/view.js';
 import { eyeFrame, lookOf, pickEdgeSeen, roundSize, solidEdges } from '../core/workspace.js';
 import { overview3 } from '../core/overview.js';
 import type { SolidEdge } from '../core/workspace.js';
+import { importedJson, openedFile, savedFile } from '../app/files.js';
 import { contains, corners, toImage, toWorld } from '../app/underlay.js';
 import type { Bitmap } from '../app/underlay.js';
 import { initCore } from '../core/wasm.js';
@@ -981,6 +982,36 @@ test('a gesture is a source edit, and leaves everything else written', () => {
   again.dispose();
 });
 
+test('Save writes the document as written, and Open reads it back (#6)', () => {
+  // a drawing whose shape is a curve family's instance: the JSON of the sketch it comes to holds
+  // no family, and reads back as nothing
+  const text = examples.source('gear');
+  const view = docView(text);
+  const [name, saved] = savedFile(view);
+  assert.equal(name, 'sketch.sv');
+  assert.equal(saved, text, 'the source, its comments and components with it');
+  const [curves, rows] = [view.sketch.curves.length, view.sketch.userConstraints().length];
+  assert.ok(curves > 0);
+  const other = docView('use std\n');
+  assert.ok(openedFile(other, saved));
+  assert.equal(other.source, text);
+  assert.deepEqual([other.sketch.curves.length, other.sketch.userConstraints().length],
+                   [curves, rows]);
+  // a draft that does not elaborate yet is saved as it stands
+  assert.deepEqual(savedFile(view, 'use std\na := '), ['sketch.sv', 'use std\na := ']);
+});
+
+test('a sketch saved as JSON is imported as the program it is written as (#6)', () => {
+  const json = io.dumps(pinnedApex());
+  const view = docView('use std\n');
+  importedJson(view, json);
+  assert.equal(view.sketch.userConstraints().length, 2);
+  assert.match(view.source, /distance\(6\.4\)/);
+  const before = view.source;
+  assert.throws(() => importedJson(view, 'a := point'));
+  assert.equal(view.source, before, 'what is no sketch leaves the drawing');
+});
+
 test('a drag writes its seeds back, once, and nothing else', () => {
   const view = docView(ANNOTATED.replace('a distance(100) b\n', ''));
   const cv = canvasOf(view);
@@ -1804,6 +1835,21 @@ test('held to a face, what is drawn is held to the plane lying on it, or one wri
   assert.equal(view.source, before);
   assert.equal(view.heldPlane, null);
   assert.equal(view.heldTo, null);
+});
+
+test('a point put on a face stands on it, selected, and is one step to undo', () => {
+  const view = docView(BLOCK);
+  const index = view.doc.solids().find((s) => s.name === 'block')!.index;
+  const before = view.source;
+  view.pointOnFace({ name: 'block', index, face: 'block.far', at: [10, 5, -4.7] });
+  assert.ok(view.source.includes('p0 in boundary(block.far.side)'), view.source);
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+  assert.deepEqual(view.selected, [pointNamed(view, 'p0')]);
+  view.undo();
+  assert.equal(view.source, before);
+  // a face that is no set is said, and nothing written
+  view.pointOnFace({ name: 'block', index, face: 'block.nowhere', at: [0, 0, 0] });
+  assert.equal(view.source, before);
 });
 
 test('a spline over points in space is written, and read again as a curve in space', () => {

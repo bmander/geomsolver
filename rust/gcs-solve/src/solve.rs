@@ -29,7 +29,8 @@ use crate::system::{Stop, System};
 pub const BOUND_BROKEN: i32 = 5;
 
 /// A `SolveResult::status` of its own: every row holds, and a line one of them reads only by its
-/// direction (a tangency, `parallel`, a point on it, …) has no length (#479, `collapsed`).
+/// direction (a tangency, `parallel`, a point on it, …) has no length (#479, `collapsed`), or the
+/// curve one is tangent to has none at the contact (#70, a cusp).
 pub const COLLAPSED: i32 = 6;
 
 /// A `SolveResult::status` of its own: every row holds, and an orientation the document states
@@ -72,6 +73,8 @@ fn reads_pose(sk: &Sketch) -> bool {
 /// at one a millionth of a millionth long it does (#1056), which is no direction either.  A document solve ending there is a
 /// failed solve, recovered as any is (`RECOVERIES`, whose solve is never kept collapsed), else
 /// fails (`COLLAPSED`), never reported solved.
+///
+/// A tangency at a cusp is the same hole on the curve's side (#70, `at_cusps`), and is listed.
 pub fn collapsed(sk: &Sketch) -> Vec<u32> {
     let floor = COLLAPSE_TOL * sk.extent();
     let short = |l: usize| {
@@ -79,9 +82,44 @@ pub fn collapsed(sk: &Sketch) -> Vec<u32> {
         !(crate::space::distance(sk.world_point(ln.p1 as usize), sk.world_point(ln.p2 as usize))
             > floor)
     };
+    let cusps = at_cusps(sk);
     sk.constraints.iter().filter(|c| c.acts())
-        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(short))
+        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(short)
+            || cusps.contains(&c.id))
         .map(|c| c.id)
+        .collect()
+}
+
+/// **A tangency at a cusp is no tangency** (#70): every acting tangency of a curve and a line, by
+/// id, whose contact stands where the curve stops, `C′(t) = 0` — an involute's start on its base
+/// circle, where the profile a rack cuts turns back.  The row reads `C′` across the line, so there
+/// it holds for every line through the point.  A speed is nil where, held over the curve's whole
+/// interval, it would run less than `COLLAPSE_TOL` of the extent.
+fn at_cusps(sk: &Sketch) -> Vec<u32> {
+    use crate::constraints::{Arg, CKind};
+    let floor = COLLAPSE_TOL * sk.extent();
+    let slow = |c: &crate::constraints::Constraint| {
+        let Some(Arg::Ent(e)) = c.args.first() else { return false };
+        let (from, to) = match c.kind {
+            CKind::CurveTangentLine => sk.curve_domain(e.i()),
+            CKind::SplineTangentLine => {
+                let knots = &sk.splines[e.i()].knots;
+                (knots.first().copied().unwrap_or(0.0), knots.last().copied().unwrap_or(1.0))
+            }
+            _ => return false,
+        };
+        // the row's second component is `C′ × d̂` for the line's unit `d̂`, its ends the last four
+        // columns: read against a line along each axis, it is each component of `C′`
+        let mut v = c.local_values(sk);
+        let ends = v.len() - 4;
+        let mut across = |d: [f64; 2]| {
+            v[ends..].copy_from_slice(&[0.0, 0.0, d[0], d[1]]);
+            c.residual(sk, &v)[1]
+        };
+        let speed = across([1.0, 0.0]).hypot(across([0.0, 1.0]));
+        speed * (to - from).abs() <= floor
+    };
+    sk.constraints.iter().filter(|c| c.acts() && c.along.is_none() && slow(c)).map(|c| c.id)
         .collect()
 }
 
@@ -91,7 +129,11 @@ fn unless_collapsed(sk: &Sketch, mut res: SolveResult) -> SolveResult {
     if res.success && !collapsed(sk).is_empty() {
         res.success = false;
         res.status = COLLAPSED;
-        res.message = newton::status_message(COLLAPSED).to_string();
+        res.message = if at_cusps(sk).is_empty() {
+            newton::status_message(COLLAPSED).to_string()
+        } else {
+            "a tangency stands at a cusp of its curve, where the curve has no direction".to_string()
+        };
     }
     res
 }

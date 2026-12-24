@@ -540,7 +540,9 @@ judged over the compiled structure of those rows (`System::structure`,
 - **E108** at the definition's name: an own column the matching leaves unmatched, named by its
   entity or its free variable;
 - **E109** at the row's site: a row of no own column or unbound formal, or one of the
-  over-determined block, worded by whether it reads either.  Said in the names the body reads
+  over-determined block, worded by whether it reads either.  A block's rows are one fault, since
+  any of them may be the one too many (#1056): said once, at the last statement written among them,
+  naming the others (`parts::a_row_too_many_is_said_once_and_the_others_named`).  Said in the names the body reads
   (`normal.origin`, a frame's datum as `std.origin`), and, where the language built rows of a
   declaration among them, beside it (“beside what `normal`'s declaration builds”).  A row the
   language built (an axis's unit row, a plane's `PlaneAxis`, a lift) is named by the declaration
@@ -678,7 +680,9 @@ gives an instance's own frame `Sketch::square_chart` — `Chart::square`, which 
 an instance rigidly (a frame need not be orthogonal, and no other chart is square), its row a
 `Perpendicular3` of its `u` and `v` (`Owner::Frame`) — so it has six freedoms, and names it after
 the instance (`Sketch::plane_names`), so `diagnose::view_freedoms` says `cyl.attitude` and
-`cyl.origin`. A rebuild (`graft`, a `Part`) and the JSON copy the field and derive the row from it
+`cyl.origin`. A drawn plane is over any two directions and is held square by a row: where a motion
+the rows allow changes `u · v`, `solventc` names the missing one, `P.v perpendicular P.u`
+(`diagnose::leaning_views`, #1056, `spatial_lang::a_plane_whose_axes_nothing_holds_square_is_said_to_lean`). A rebuild (`graft`, a `Part`) and the JSON copy the field and derive the row from it
 (`Sketch::derive_all`, #831): a face family's station that reaches a seated instance through the point it is seated on
 (its stations the whole drawing, swept over a declared parameter) holds it as the drawing does,
 and does not leave its frame a shear (#817,
@@ -739,9 +743,13 @@ them into constants (no unknown, `Aff::free` none) and the rest. Every instance'
 call's numbers over the constants of its component's file (`walk_instance`), and every word's
 closure its parameters over its word's file's (`flatten/words.rs`), so a formal hides a constant;
 the rest join `Outside::unknowns`, out of reach with their own E103 (`values::out_of_reach`: "an
-unknown of the drawing, and a definition reads only constants"). A word's definition is judged as
+unknown of the drawing, and a definition reads only constants"). **A curve's body reads them too**
+(#46): a `trace`'s, an in-place call's and a computed curve's are walked by `expand_component` over
+the `FileNumbers` of the file the component is written in (`InstanceInfo::document`, so a leg
+traced off a drawn instance and one written in place alike). A word's definition is judged as
 written against its file's numbers by name (`flatten::file_number_names`, `faults`). The gates are
 `tests/closed_scopes.rs` (`a_definition_reads_the_constants_of_its_file`, `a_formal_hides_a_constant`,
+`a_traced_body_reads_the_constants_of_its_file`, `a_traced_body_reads_no_unknown_of_its_file`,
 `a_definition_reads_no_unknown_no_instance_number_and_no_preview_value`) and `tests/modules.rs`
 (`a_definition_reads_the_constants_of_the_modules_its_file_uses`,
 `a_definition_reads_no_number_of_its_caller`). A component scope holds only its formals and
