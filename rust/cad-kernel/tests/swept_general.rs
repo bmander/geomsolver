@@ -1599,15 +1599,20 @@ fn membership_settles_a_hair_outside_where_the_tool_passes_close_by() {
 /// and its face's wall given their crossings, carried on to the corners they are born at — trimmed
 /// within the blank's reach about the gear's axis, and cut from the blank: held to the volume and
 /// area cadrs builds, within 7e-10 and 2e-9 (11792.246457828824 and 5510.2842692069335), at a
-/// hundred-millionth.
+/// hundred-millionth. The trim within the reach is the only one (#1041): refused, the cut fell back
+/// to the sweep whole and then to the closed solid, three arrangements for one.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, 70 s: the hypoid's tooth space cut from its blank")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, 40 s: the hypoid's tooth space cut from its blank")]
 fn the_hypoid_gears_tooth_space_is_cut_by_its_pinion() {
     let (tooth,path) = hypoid_tooth();
     let blank = hypoid_blank();
     let tol = tolerance_of(&blank);
     let roll = [-70f64.to_radians(),70f64.to_radians()];
-    let cut = cad_kernel::graph::cut_from(&blank,&tooth,&path,roll,0.01,tol).unwrap_or_else(|u| panic!("{u:?}"));
+    // (a refused trim is written where this names, and the road goes on to the whole's)
+    let refused = std::env::temp_dir().join(format!("hypoid-trims-refused-{}",std::process::id()));
+    let cut = cad_kernel::Context::from_vars(|k| (k == "SOLVENT_SWEEP_DUMP").then(|| refused.clone().into()))
+        .run(|| cad_kernel::graph::cut_from(&blank,&tooth,&path,roll,0.01,tol)).unwrap_or_else(|u| panic!("{u:?}"));
+    assert!(!refused.exists(),"a trim refused on the way to the cut, written to {}",refused.display());
     cut.check(tol).unwrap();
     let v = cad_kernel::props::volume(&cut);
     let a: f64 = cut.faces().iter().map(|f| cad_kernel::props::area(&cut,f)).sum();
@@ -1679,7 +1684,7 @@ fn a_face_sliding_in_its_own_plane_is_found_at_its_instant() {
 fn a_dumped_trim_replayed() {
     let dir = std::env::var("SOLVENT_REPLAY").expect("SOLVENT_REPLAY names a dumped trim's directory");
     let t = cad_kernel::swept::dump::load_trim(std::path::Path::new(&dir)).unwrap();
-    match t.replay() {
+    match cad_kernel::Context::from_vars(|k| std::env::var_os(k)).run(|| t.replay()) {
         Ok((b,report)) => println!("built: {} faces, volume {}; {report:?}",b.faces().len(),cad_kernel::props::volume(&b)),
         Err(why) => println!("refused: {why:?}"),
     }

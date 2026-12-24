@@ -11,6 +11,35 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A solid with a vertex standing off its curve by the gap its edge records is
   still valid once moved: the gap, read again after its coordinates rounded,
   was refused where it came out a rounding more.
+- Two rounds that meet beside a curve they touch along are refused in half the
+  time or less: where a branch crosses the touch is sought once a point, not
+  once each way from it, and a union refused before it read its operation is
+  not made again as a common. No result changes.
+- `step::write_coloured`: one solid's STEP file in a colour, styled as a
+  coloured part of an assembly is; with no colour, `write_stating`'s file.
+- A meeting many edges are read against is sampled once in an arrangement,
+  not once an edge, and a ruled wall's point and rates are read quicker: a
+  hypoid gear's tooth space is cut in about an eighth less time, the same
+  solid to the last digit.
+- A meeting that comes to a sheet's fold ends at the vertex an edge has
+  there, not up to a step short of it: a hypoid gear's tooth space is cut
+  in one arrangement again, not three.
+- An edge on a face that comes to a fold of its sheet is written to STEP with
+  its pcurves in both its faces: OCCT read a member swept by a tumbling torus
+  0.1% too large, taking the sheet's other leaf for its edges.
+- A round along a concave crease that runs on across seams is refused where a
+  face of its side ends under the ball between the crease's ends (a pocket in
+  the wall beside a boss's foot). It was built as if the face were whole.
+- A round along a crease that closes on itself is built where the ball touches
+  other faces than the crease runs along (a pin's foot beside a housing's
+  corner), and one whose ball runs off the body there is refused. Both were
+  built up to 4% off in volume, with nothing said. A convex rim whose ball
+  passes over a hole in its side is still built, as the rim rounded and then
+  bored.
+- A lowered region's two runs either side of one shorter than they are deep are
+  unioned where they cross, not glued twice over.
+- A traced meeting's end is not moved to a point a search laid beside it: a
+  block touching a saddle at its pass was refused at a tolerance of 1e-4.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
@@ -28,6 +57,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A generating sweep's fold (row E3) is read in closed form at each
   contact, not by differences of its neighbours' contacts: the same
   admissions, and a contact whose neighbour could not be read is asked too.
+- A groove tangent to a clipped pocket's round end, or coaxial with it, is
+  cut at nearly every rounding of its drawing: a plane or a parallel
+  cylinder within eight tolerances of tangent to a wall touches it, as the
+  wall's rim reads it, and an edge off its own face by its tolerance is
+  read off it as far where faces meet and where edges are one.
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are
@@ -208,6 +242,18 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- A point's foot on a spline curve beside a corner of it is on the arm it is
+  nearest: it was read down one arm alone.
+- A meeting that turns a corner on a creased B-spline sheet, a plane cutting
+  a vee across a roof's ridge, ends its arms in one point there: each ran
+  past the ridge on its own, and the cut was refused.
+- Two cylinders of one radius whose axes cross meet in their two ellipses at
+  any lean: under a degree they were refused as nearly touching.
+- A march along two surfaces' meeting reads a sheet's detail finer than its
+  step at the sheet's knots: two touches within a step between places the
+  surfaces meet level at were run through as one curve.
+- A touch sought along a saddle's branch is no longer read where the two
+  surfaces cross, short of it.
 
 ## [0.42.2] - 2026-12-22
 

@@ -615,6 +615,19 @@ turn spent most of its arrangement on — its rails, rims and fans read against 
 each a contact solved anew at every point the search asked: 377 of 470 core-seconds, 122 of 264
 with this rule.
 
+## A known meeting is sampled once for all the edges read against it
+
+**Gate:** `arrangement::a_given_meeting_is_sampled_once_for_all_the_edges_read_against_it`.
+
+**A curve of a known meeting is sampled once in an arrangement** (#1041, `meeting::Chorded`,
+`Samplings`): its points, its longest chord, the hierarchy of its chords' boxes and each chord's sag
+are the curve's and its stretch's alone, so they are kept with the face it was given with and handed
+to every edge read against it; an edge's own samples serve every curve it is read against. A line is
+sampled for each edge, its stretch the edge's shadow on it. What is read off the samples does not
+change with who sampled them. (Every rim of a swept strip is read against the same few meetings: a
+hypoid gear's trim reads 7,300 rims against family sheets, and sampling the meetings again for each
+was half of what a rim cost.)
+
 ## An end of an edge on a known meeting is read there by construction
 
 **Gate:**
@@ -656,13 +669,39 @@ pass a hair apart. That contact is a double root, which the surfaces alone place
 they stay within the tolerance of each other over, while the joint's edge, which both faces end on,
 places it. So where another operand has a face on either surface, `Arrangement::seamed` settles their
 meeting on the edge's own curve before any phase asks (`Shared::settle`): what their closed form
-finds beside the edge, the two nowhere standing `Tol::pad` apart between, is that edge, and a
+finds beside the edge, the two nowhere past `ON_CURVE` tolerances apart between, is that edge, and a
 crossing past such a lens is another and stays. An edge drawn in the plane of a face it lies along
 crosses the joint's other arc there too (`on_settled`). Every phase then reads one line, bit for bit
 (#976, and #711 of a touch along an edge). Found by each phase for itself and matched by distance, it
 was laid a second time a few micrometres from the joint, and the two faces round it had no order: a
-boss on a lobe of a blended outline, refused at five decimals and built at seven. A touch no operand
-has an edge at (a plane grazing the middle of a round wall) is not placed by this.
+boss on a lobe of a blended outline, refused at five decimals and built at seven.
+
+**So too where a straight edge bounds one of the two surfaces alone** and lies on the other, another
+operand's: a groove's side, tangent to a pocket's end, touches the pocket's wall at the groove's own
+corner on it, not six micrometres along where the plane and the cylinder come nearest. **And an edge
+crossing a face's surface beside such an edge crosses it there** (`on_settled`): the pocket's rim
+meets the groove's side where the plate's top cuts that side, a line crossing the rim's circle at the
+corner and again 22 micrometres on, and a second vertex laid there left both walls standing on an edge
+too short to order them round (`grazed_walls::`, below). A touch no operand has an edge at (a plane
+grazing the middle of a round wall) is not placed by this: the surfaces' closed form places it
+(intersection.md, "A wall touches a plane or another wall at the reach an edge lies on it at"). Of a
+circle it does not hold: a torus of a tube 4 mm round stands within that reach of the plane it lies on
+over a micrometre either side of the circle they touch in, wider than a pinhole's own circle is
+(`bored_block_grown::a_bore_small_or_shallow_beside_its_growth_is_measured`).
+
+## An edge off its own face is read off it as far everywhere
+
+**Gate:** `grazed_walls::the_four_drawings_of_the_issue_are_cut`,
+`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`.
+
+**An edge known to lie off its own faces by more than the tolerance (its own, `Edge::tol`) carries
+that reach into each rule that asks where it is** (#976, and #711's "a crossing is on the meeting by
+construction"): where it crosses another operand's face, that face's meetings with its own faces pass
+through the crossing out to it (`points_on`, `Crossings::off`), and a meeting laid between the same
+two vertices is that edge out to it (`tolerant::same_edge`). A pocket clipped by a plane through its
+own drawn corner has that corner's edge 1.39e-6 off the plane and says so; cut from its plate, read to
+1.3e-7, the corner was found on the plate's top, no meeting of the clip's face passed within eight
+tolerances of it, and the face went uncut.
 
 ## A touch run reaching an edge's own end is that end
 

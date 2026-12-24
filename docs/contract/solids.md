@@ -652,7 +652,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   differ while there are colours to go round).  `solventc --step-assembly` writes them, the
   drawing `--drawing PATH` names or the `.svd` beside the model with its stem (`bot.svd` beside
   `bot.sv`), and `--png` shades in them (`part_colours.rs`; the corpus case
-  `examples/plates/`, `a_step_assembly_is_written_in_the_drawings_colours`).
+  `examples/plates/`, `a_step_assembly_is_written_in_the_drawings_colours`).  **One part's STEP
+  takes the drawing's colour and never the palette's** (#668): `solventc --step` writes the `fill`
+  the drawing states for the solid (`export::step_coloured`, by `step::write_coloured`, the same
+  presentation, read back by `step_check::colours`) and no presentation at all where it states
+  none, since one part has no other to be told from and a palette's colour is one nobody chose
+  (the same test, and `one_solids_step_states_only_the_colour_it_is_given`).  `--kernel occt`
+  writes none.
 - **A mesh is welded, and grouped by face** (`mesh.rs`).
   **Welding** is a T-junction fix and not a vertex merge: `weld` puts the vertices lying on an
   edge's interior into it.  A hash **cell** is sized to the object (`scale / 128`) while the

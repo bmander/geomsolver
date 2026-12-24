@@ -1039,11 +1039,14 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // on across in another section than the crease's vertex, the run is the whole smooth crease;
     // one cut off by a face or closing round a loop (#1154 item 2) for `roll` alone (`turns`), and
     // where `roll_on` refuses it, the run's own construction as before
+    // (a face it found too short for the ball is what the run going on over a seam is refused by)
+    let mut too_large: Option<KernelError> = None;
     if wedge.is_empty() {
         if let Some(crease) = smooth::carried(b,&m,r,tol) {
             if !crease.whole() { return smooth::roll_on(b,&m,crease,r,tol) }
             if turns.is_some() {
-                if let Ok(rolled) = smooth::roll_on(b,&m,crease,r,tol) { return Ok(rolled) }
+                match smooth::roll_on(b,&m,crease,r,tol) { Ok(rolled) => return Ok(rolled),
+                    Err(why) => too_large = (!why.about.is_empty()).then_some(why) }
             }
         }
     }
@@ -1089,6 +1092,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
         // must stand on the seam too, or no one section joins this run to the next
         let section = |k: usize,f: usize,leaving: V| -> Result<Cut,KernelError> {
             ball_section(b,&uses,&sides_faces[k],f,v,(c,[toward(0,c),toward(1,c)],r),k,leaving,tol,&names())
+                .map_err(|e| too_large.clone().unwrap_or(e))
         };
         // (where the run turns at a shallow crease and goes on, `turning`'s, it is cut off at the
         // mitre there, the next run's piece taking on from it)
@@ -4048,8 +4052,8 @@ fn strip(out: &mut Editor,walk: &[usize],edge_of: &[usize],s: &Surface,reversed:
 }
 
 /// A closed walk of edges on a surface: its uses, in order, the turn its parameters make over the
-/// walk (whole periods where it winds) and the area it sweeps in them.
-struct Loop { coedges: Vec<Coedge>,turn: Uv,area: f64 }
+/// walk (whole periods where it winds), the area it sweeps in them and the points it was read at.
+struct Loop { coedges: Vec<Coedge>,turn: Uv,area: f64,pts: Vec<Uv> }
 
 /// The edges `es` (of `b`) walked as one closed loop on `s`, each use's pcurve the edge inverted
 /// onto `s` continuously from the last.
@@ -4094,7 +4098,7 @@ fn closed_loop(b: &Brep,es: &[usize],s: &Surface) -> Result<Loop,KernelError> {
     let turn = { let s0 = start.unwrap(); let e = prev.unwrap(); [e[0]-s0[0],e[1]-s0[1]] };
     let n = pts.len();
     let area = (0..n).map(|i| { let (p,q) = (pts[i],pts[(i+1)%n]); p[0]*q[1]-q[0]*p[1] }).sum::<f64>()/2.;
-    Ok(Loop {coedges,turn,area})
+    Ok(Loop {coedges,turn,area,pts})
 }
 
 /// A face's loop the right way round for its side: counter-clockwise in its parameters as built,
@@ -4119,10 +4123,10 @@ fn seamed(out: &mut Editor,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Resul
     };
     // (a loop walked from its `i`th use, those before it moved to its end a turn on)
     let from = |l: Loop,i: usize| -> Loop {
-        let Loop {mut coedges,turn,area} = l;
+        let Loop {mut coedges,turn,area,pts} = l;
         let moved: Vec<Coedge> = coedges.drain(..i).map(|c| shift(c,turn)).collect();
         coedges.extend(moved);
-        Loop {coedges,turn,area}
+        Loop {coedges,turn,area,pts}
     };
     let us = |l: &Loop| -> Vec<f64> { l.coedges.iter().map(|c| start_of(c).0[0]).collect() };
     let (ue,uc) = (us(&edges),us(&contact));
