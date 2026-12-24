@@ -5728,13 +5728,21 @@ closed path or a fitted one. So placements alike but for a tube on one side are 
 a sweep whose sheet the tube's bore opens into is asked its rows where the bore has been taken.
 Gate: `union_tools::a_balls_tube_beside_another_sweep_is_cut_with_it`,
 `a_balls_tube_on_one_side_parts_placements_alike_without_it` and
-`a_balls_fitted_tube_is_cut_beside_a_generating_sweep`. Not distributed: a union within an intersection or a cut
-(read from its B-rep whole, #721 F1b: the generating rows refuse its concave corner at T2, the
-constant twist crosses it where both faces' points meet it, creased there, #721 F1d,
-`union_tools::a_union_within_an_intersection_is_the_constant_twists`, and the closed class reads
-such a tool by its B-rep where it takes its faces; members falling to the closed
-class and another each built by its road, where the union is distributed,
-`union_tools::a_member_its_class_refuses_is_the_closed_classs`); a union of prisms under a motion
+`a_balls_fitted_tube_is_cut_beside_a_generating_sweep`. **A union within an intersection or a cut** (#699 A)
+distributes first: `(A ∪ B) ∩ C` is `(A ∩ C) ∪ (B ∩ C)` and `(A ∪ B) − C` is `(A − C) ∪ (B − C)`, each
+member minted as the body cut and bounded as the drawing cuts and bounds the union, under its name
+(`distributed::Tree::Within`; a union that bounds a body parts it alike, a member nothing is left of
+sweeps nothing). It is read whole by its B-rep first, and by its members only where the class it is
+asked whole refuses it and every member's sweep is admitted (`distributed::parts`, remembered in
+`Caches::parts`): a member alone shows the corners its fellows cover, so it may be refused where the
+whole is not, and where neither is admitted the refusal is the whole's, in the drawing's own names.
+Gate: `union_tools::a_union_within_an_intersection_or_a_cut_is_swept_by_its_members` (two rolled tori
+trimmed and bored by a drum, whose crease T2 refuses whole, against the long form and the field) and
+`a_member_a_bound_empties_is_left_out`; read whole,
+`union_tools::a_union_within_an_intersection_is_the_constant_twists`, the constant twist crossing
+the concave corner where both faces' points meet it, creased there (#721 F1d). Members falling to the
+closed class and another are each built by its road, where the union is distributed
+(`union_tools::a_member_its_class_refuses_is_the_closed_classs`). Not distributed: a union of prisms under a motion
 keeping their plane, which `planar_subtraction::asks` reads whole; and a union that is one solid
 under a constant twist, swept whole as its set (`distributed::whole`, #721 F1d). The native path refuses a distributed cut by name.
 `tests/union_tools.rs` and `solid_sweeps_examples.rs` (`union.sv`) are the gate: the beads' groove
