@@ -222,6 +222,12 @@ pub fn room(c: &Cond, rooms: &mut dyn Iterator<Item = f64>) -> f64 {
     }
 }
 
+/// `decide_in` **where the drawing solves** (#1056): a `when` over measurements, `when
+/// length(wall) > 96in`, each what `measure` says it comes to (`Cmp::stands`).
+pub fn decide_measured(c: &Cond, env: &dyn Env, measure: Measurer) -> Result<bool, ExprError> {
+    decide_with(c, env, Some(measure), Cmp::stands)
+}
+
 /// `decide_in`, each comparison of two numbers decided by `holds`.
 fn decide_by(c: &Cond, env: &dyn Env, holds: fn(Cmp, f64, f64) -> bool)
     -> Result<bool, ExprError>

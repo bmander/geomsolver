@@ -161,3 +161,58 @@ fn what_is_no_count_is_refused() {
             "{count}: {said:?}");
     }
 }
+
+/// A point `brace` made in a `when COND` beside the wall.
+fn braced(cond: &str) -> String {
+    wall(&format!("  when {cond} {{\n    brace := point hint((40, 30))\n    \
+        a level(right) brace\n    a distance(30in, along: up) brace\n  }}\n"))
+}
+
+/// **A `when` may measure the drawing too**: decided where it solves and not where it is seeded,
+/// a length within the solve's tolerance of the number it is held against being that number.
+#[test]
+fn a_when_is_decided_where_the_drawing_solves() {
+    for (cond, made) in [
+        ("length(wall) > 80in", true), // 70in where it is seeded
+        ("length(wall) < 80in", false),
+        ("length(wall) > 96in", false),
+        ("length(wall) >= 96in", true),
+        ("length(wall) == 96in", true),
+        ("not length(wall) == 96in", false),
+        ("length(wall) > 80in and 1 == 2", false),
+        ("length(wall) / 16in > 5.5 or 1 == 2", true),
+    ] {
+        let e = determined(&braced(cond));
+        assert_eq!(e.map.ent_named("brace").is_some(), made, "{cond}");
+    }
+}
+
+/// A `when` its own block turns is refused, naming how it came out; what it cannot compare or
+/// name is said at the block, once.
+#[test]
+fn a_when_its_own_block_turns_is_refused() {
+    let src = wall("  p := point hint((1, 50))\n  a level(right) p\n  top := line(a, p)\n  \
+        when length(top) < 60in { a distance(80in, along: up) p }\n");
+    let said = refused(&src);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("E107 `length(top) < 60in` holds where the drawing solves without \
+        its block and does not hold with it"), "{said:?}");
+    for (cond, code, words) in [
+        ("length(wall) > 96", "E103", "cannot be compared"),
+        ("length(wal) > 96in", "E101", "`wal` names no geometry here"),
+        ("length(wall) > long", "E101", "`long` is not a number here"),
+    ] {
+        let said = refused(&braced(cond));
+        assert!(said.len() == 1 && said[0].starts_with(code) && said[0].contains(words),
+            "{cond}: {said:?}");
+    }
+}
+
+/// A `when` in a repeated copy measures what stands around it, and one may hold a count.
+#[test]
+fn a_when_and_a_count_stand_in_each_other() {
+    let src = wall("  when length(wall) > 80in {\n    repeat ceil(length(wall) / 16in) as i {\n      \
+        when length(wall) - 16in * i > 40in {\n        g := point hint((1, i))\n        \
+        a level(right) g\n        a distance(1in * i, along: up) g\n      }\n    }\n  }\n");
+    assert_eq!(copies(&src, "g"), 4, "at 96, 80, 64 and 48in left");
+}

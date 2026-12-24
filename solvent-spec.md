@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.289 — December 2026**
+**Specification, Draft 0.290 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3468,7 +3468,7 @@ The body is made **once** where `COND` holds and **not at all** where it does no
 
 **A `when` repeats nothing, so it has no index and no copy.** What its body declares is named as if written beside the block — `p_in`, and in a component `t.tip` — never with a copy's index, and is reached from outside by that name; where the condition does not hold, nothing of the body is made, and a name only it declares is undefined (**E101**). The numbers a body defines are its own. A statement inside it is one statement as any is (§12.7), reached once or not at all, so a solve writes its seeds back as at the top level (§4.3). An index binder (`as i`) and a body ending mid-joint (§6.6), which threads onto a next copy there is none of, are syntax errors.
 
-A condition that reads a name nothing in scope gives a number is **E101**; one that reads an unknown of the drawing — an input with no value, a formal no call binds, a value over either — is **E040**: the block is made before there is a solve to give it a number. A measurement of the solved drawing is **E107** (§6.14).
+A condition that reads a name nothing in scope gives a number is **E101**; one that reads an unknown of the drawing — an input with no value, a formal no call binds, a value over either — is **E040**: the block is made before there is a solve to give it a number. **[0.290]** A condition over numbers MAY measure the drawing (§6.14), `when length(wall) > 96in { ... }`: it is decided where the drawing solves without the block, as a measured count is read (§12), two numbers within the solve's tolerance of each other being one, and it MUST be decided so where the drawing solves with the block as made (**E107**). One that also asks of faces MUST NOT measure (**E107**).
 
 ```
 when design.tip_relief > 0mm {

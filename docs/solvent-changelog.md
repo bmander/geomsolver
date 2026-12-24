@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.290] A `when` that measures the drawing.** `when length(wall) > 96in { … }` makes its block
+where the condition holds once the drawing is solved: a splice where a rafter is longer than a board.
+It is read as a measured count is (0.289): solved without the block, decided, and refused (E107)
+where the block itself turns it. 96in measured off a solve is 96in, never more. A condition that also
+asks of faces (`a meets b`) may not measure. Through 0.289 a measurement in a `when` was E107
+(#1056).
+
 **[0.289] A count that measures the drawing.** `repeat ceil(length(rafter) / 7in) as i { … }` makes
 as many copies as the rafter has spacings, where the drawing solves: siding courses up a slope, studs
 along a wall whose length nothing states. A `cycle`'s count and a `ring`'s may measure too. The

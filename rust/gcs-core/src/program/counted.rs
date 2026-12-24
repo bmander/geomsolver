@@ -1,11 +1,11 @@
 //! **Counts that measure the solved drawing** (#1056): `repeat ceil(length(rafter) / 7in) as i
-//! { … }`.  The drawing is solved without the block's copies, the count read there and the document
+//! { … }`, and a `when length(wall) > 96in { … }`, counted one or none.  The drawing is solved without the block's copies, the count read there and the document
 //! elaborated again with that many (`program::elaborate`, `flatten::Counted`) — then read once more
 //! where that drawing solves, since a count its own copies change is no count of anything.
 
 use super::{claimed, Code, Diag, Elaborated};
 use crate::expr::{self, Aff};
-use crate::flatten::{Count, Counted};
+use crate::flatten::{Count, Counted, Head};
 use crate::model::Sketch;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,7 +39,12 @@ fn count(sk: &Sketch, e: &Elaborated, c: &Counted) -> Count {
         Ok(Aff::of_dim(value, dim))
     };
     let said = |code, m: String| (code, format!("`{}`: {m}", c.text));
-    let v = expr::eval_measured(&c.count, &c.env, &measure)
+    let count = match &c.head {
+        Head::Count(count) => count,
+        Head::When(cond) => return expr::decide_measured(cond, &c.env, &measure)
+            .map(usize::from).map_err(|e| said(Code::E101, e.message)),
+    };
+    let v = expr::eval_measured(count, &c.env, &measure)
         .map_err(|e| said(Code::E101, e.message))?
         .number().unwrap_or(f64::NAN);
     expr::whole(v).filter(|&n| n >= 0.0).map(|n| n as usize)
@@ -98,6 +103,13 @@ pub(super) fn read_again(e: &Elaborated, counts: &mut BTreeMap<String, Count>, r
     }
     let mut said = BTreeSet::new();
     Again::Refused(turned.into_iter().filter(|(c, ..)| said.insert(c.span)).map(|(c, made, now)| {
+        if let Head::When(_) = c.head {
+            let holds = |n| if n == 0 { "does not hold" } else { "holds" };
+            return Diag::new(Code::E107, c.span, None, format!(
+                "`{}` {} where the drawing solves without its block and {} with it: a `when` that \
+                 depends on its own block decides nothing — measure what the block does not move",
+                c.text, holds(made), holds(now)));
+        }
         Diag::new(Code::E107, c.span, None, format!(
             "`{}` is {made} where the drawing solves without its copies and {now} with them: a \
              count that depends on its own copies counts nothing — measure what the copies do not \

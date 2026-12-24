@@ -713,8 +713,9 @@ pub struct MeasuredClaim {
     pub over: Option<crate::model::Sweep>,
 }
 
-/// **A block whose count measures the solved drawing** (#1056): `repeat ceil(length(rafter) /
-/// 7in) as i { … }`, or a `cycle` or a `ring` headed so.  What it measures is where the solve puts
+/// **A block whose head measures the solved drawing** (#1056): `repeat ceil(length(rafter) /
+/// 7in) as i { … }`, or a `cycle` or a `ring` headed so, and `when length(wall) > 96in { … }`,
+/// whose count is one or none.  What it measures is where the solve puts
 /// the geometry, so the elaborator solves the drawing, reads the count and expands the document
 /// again with it (`Named::counts`), until which it makes no copy.
 #[derive(Clone, Debug)]
@@ -726,11 +727,18 @@ pub struct Counted {
     pub span: Span,
     /// The scopes its measurements' names are read in, the innermost first.
     pub prefixes: Vec<String>,
-    pub count: crate::expr::Ast,
+    pub head: Head,
     /// The numbers it reads by the names it reads them by, worked out where it stands.
     pub env: BTreeMap<String, crate::expr::Aff>,
     /// How many copies were made, where the elaborator had read it.
     pub made: Option<usize>,
+}
+
+/// What a block that measures is headed by.
+#[derive(Clone, Debug)]
+pub enum Head {
+    Count(crate::expr::Ast),
+    When(crate::expr::Cond),
 }
 
 /// What a count that measures came to: how many copies, or why it comes to no count.

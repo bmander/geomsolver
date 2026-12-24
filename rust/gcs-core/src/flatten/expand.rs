@@ -1163,6 +1163,22 @@ impl<'a> Walk<'a> {
         // made once in this scope, or not at all (#210): no copy, no prefix, so what
         // it declares is named as if written beside it, and the numbers it defines
         // are its own
+        if b.kind == BlockKind::When && self.sym.is_none()
+            && crate::expr::parse_condition_in(&b.count, self.units)
+                .is_ok_and(|c| !c.measures().is_empty() && !c.names_geometry())
+        {
+            // one that measures the solved drawing (#1056) is what the elaborator read of it:
+            // none yet, not made
+            match self.measured_count(b, vals, scope) {
+                Ok(0) => {}
+                Ok(_) => {
+                    let mut sub = Vals::over(scope.vals.clone());
+                    self.body(&b.body, scope, &mut sub, path, depth + 1);
+                }
+                Err((code, m)) => self.once(code, b.head, m),
+            }
+            return;
+        }
         if b.kind == BlockKind::When {
             let names = Asked::new(self, scope);
             let truth = super::values::decided(&b.count, vals, scope, self.units, &names);
@@ -1335,20 +1351,22 @@ impl<'a> Walk<'a> {
         self.copies(b, st, scope, path, depth, n, &edges, items, &[]);
     }
 
-    /// **How many copies a block whose count measures the solved drawing makes** (#1056): what the
+    /// **How many copies a block whose head measures the solved drawing makes** (#1056), a `when`
+    /// one or none: what the
     /// elaborator read (`Named::counts`), or none until it has, the block recorded for it to read
     /// (`Counted`).
     fn measured_count(&mut self, b: &Block, vals: &Vals, scope: &Scope) -> super::Count {
         let key = format!("{}@{}", scope.prefix(), b.span.lo);
         let made = self.counts.get(&key).cloned().transpose()?;
-        let (count, env) = super::values::measured_count(&b.count, vals, scope, self.units)?;
+        let when = b.kind == BlockKind::When;
+        let (head, env) = super::values::measured_head(&b.count, when, vals, scope, self.units)?;
         if !self.counted.iter().any(|c| c.key == key) {
             self.counted.push(super::Counted {
                 key,
                 text: b.count.clone(),
-                span: b.span,
+                span: if when { b.head } else { b.span },
                 prefixes: scope.prefixes.iter().rev().cloned().collect(),
-                count,
+                head,
                 env,
                 made,
             });

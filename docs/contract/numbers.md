@@ -160,6 +160,11 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   are until the document is next elaborated.  **A whole number read off a solve is one**
   (`expr::whole`, 10⁻⁶ relative): the count, and the argument of `floor` and `ceil` in any text read
   after the solve.  `tests/counted.rs` is the gate.
+- **A `when` over measurements is a count of one or none** (#1056, [0.290]): the same record
+  (`flatten::Head::When`), read by the same two steps and refused (E107) where its own block turns
+  it.  It is decided by `Cmp::stands`: two sides within the solve's tolerance are one number, so
+  `length(wall) > 96in` does not hold of a wall drawn 96in long.  A condition that asks of faces
+  as well is the walk's (`values::decided`), where a measurement is E107.
 - **A measurement's names are read as the statement's are**: in the scope it stands in and each
   around it, a formal the geometry its call gave (`claimed::named`, `SourceMap::read_through`).
 - **A swept claim's measurements are judged at its samples** (#74, [0.258]).  In a `claim over`'s

@@ -575,7 +575,7 @@ c distance(1' 6 3/16") d            // one literal: spaces separate the parts, a
 
 **Measurements of the solved drawing** — `length(l)`, `radius(c)`, `distance(a, b)`,
 `angle(l1, l2)` (0–180°) — are **E107** in a number: the number is needed before there is a solve.
-A block's count is the exception (1.7, 0.289).
+A block's count and a `when`'s condition are the exceptions (1.7, 0.289, 0.290).
 A frame's ratio is stated from the document's own numbers (`ratio: -wheel_pitch / pinion_pitch`,
 1.15), not measured off the drawing.
 
@@ -724,6 +724,9 @@ chain (`repeat e in posts { repeat ceil(length(e) / 7in) … }`).
 a `cycle` wraps, closing the loop with no `close`; a `repeat` leaves its last joint unstated, so
 `repeat N { line -> angle(a) }` is an open polyline. `cycle 4 { (s := line) -> perpendicular equal
 }` is a square but for size and pose (2.7).
+
+**A `when` may measure the drawing too** (0.290): `when length(rafter) > 144in { … }` is decided once
+the drawing is solved without the block, and is E107 where the block itself turns it.
 
 **A block made or not.** `when COND { … }` makes its body once where the condition holds and not
 at all where it does not, decided over the numbers in scope before the solve: comparisons (`<`,
