@@ -691,6 +691,13 @@ impl<'v> Lowering<'v> {
                 let (sx, sy) = match &d.seed_at {
                     Some(a) => at_seed(&self.sk, &self.scope, &self.slot, self.vars, &self.seeds,
                                        self.n_outer, a, st.span)?,
+                    // unseeded, it starts apart from every other, as the drawing's do: started
+                    // together, two points the body's rows treat alike stay together, for
+                    // Newton keeps the symmetry it is given (#9)
+                    None if d.unseeded => {
+                        let (x, y) = super::entities::scatter(self.sk.points.len());
+                        (self.constant(x), self.constant(y))
+                    }
                     None => (seed_tape(self, 0)?, seed_tape(self, 1)?),
                 };
                 // a scratch sketch nobody's DOF dialog reads, so the key is a fine label here

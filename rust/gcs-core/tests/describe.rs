@@ -190,7 +190,8 @@ w := 100
     gcs_core::expr::set_dimension(&mut sk, id, "d", "60").unwrap();
     assert_eq!(io::dimension_text(sk.constraint(id).unwrap()).unwrap(), "60");
     // a component written in this file draws its formula over its formals, which is true of
-    // every instance
+    // every instance — but a formal alone as each call writes it (#143), its name saying nothing
+    // there
     let e = read(
         "\
 use std
@@ -203,12 +204,13 @@ component Bar(a: point, b: point, len: Length, d: group) {
          o := point hint((0, 0))
          p := point hint((40, 0))
          dims := {w: 80}
+         w := 40
          one := Bar(o, p, len: 40, d: dims)
-         two := Bar(o, p, len: 40, d: dims)
+         two := Bar(o, p, len: w, d: dims)
          }
 ",
     );
-    assert_eq!(dims(&e.sketch), ["len", "d.w / 2", "40", "len", "d.w / 2", "40"]);
+    assert_eq!(dims(&e.sketch), ["40", "d.w / 2", "40", "w", "d.w / 2", "40"]);
     // a block's copies share one label and one callout, so they keep the number they came to
     let e = read(
         "\
@@ -224,7 +226,8 @@ component Bar(a: point, b: point, len: Length) {
 ",
     );
     assert_eq!(dims(&e.sketch), ["40mm"]);
-    // a module's body is a text the document is not: its number is drawn.  And a formal named
+    // a module's body is a text the document is not: its number is drawn, one that is a formal
+    // alone as the call writes it.  And a formal named
     // like a used module keeps its name, since a closed body reads no module's number
     let (mut prog, errs) = gcs_core::syntax::parse(
         "\
@@ -251,7 +254,7 @@ use parts
     let e = gcs_core::program::elaborate(&prog);
     let other = crate::common::other_errors(&e);
     assert!(other.is_empty(), "{:?}", other.iter().map(|d| &d.message).collect::<Vec<_>>());
-    assert_eq!(dims(&e.sketch), ["40mm", "parts.w / 2"]);
+    assert_eq!(dims(&e.sketch), ["40", "parts.w / 2"]);
 }
 
 #[test]
@@ -282,6 +285,7 @@ use std
                l := line(a, b)
                m := line(a, b)
                l angle(turn) m
+               l angle(turn * 2) m
              }\n"
                 .to_string()
         })
@@ -291,7 +295,8 @@ use std
     let e = gcs_core::program::elaborate(&prog);
     let other = crate::common::other_errors(&e);
     assert!(other.is_empty(), "{:?}", other.iter().map(|d| &d.message).collect::<Vec<_>>());
-    assert_eq!(dims(&e.sketch), ["13.3333mm", "4.44444mm", "1' 6 3/16\"", "2.5mm", "33.3333deg"]);
+    assert_eq!(dims(&e.sketch), ["40mm / 3", "4.44444mm", "1' 6 3/16\"", "2.5mm",
+                                 "100deg / 3", "66.6667deg"], "a formal alone is the call's text");
     let list: Vec<String> = e.sketch.user_constraints().iter().map(|c| io::describe(c)).collect();
     assert!(list[0].contains("distance(13.3333mm)"), "{}", list[0]);
 }
