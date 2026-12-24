@@ -183,6 +183,39 @@ x := Apex(o, q)
         "{over:?}");
 }
 
+/// **A row too many is one fault** (#1056): a square closed twice over is refused once, at the
+/// last statement written among those that place it, the others named as what may be dropped
+/// instead — where each of the eight was an error of its own.  Two blocks with nothing of their
+/// own between them are two.
+#[test]
+fn a_row_too_many_is_said_once_and_the_others_named() {
+    let square = |k: &str| format!("\
+    a{k} := point hint((0, 0))
+    a{k} coincident std.origin
+    b{k} := point hint((1, 0))
+    a{k} distance(1mm, along: right) b{k}
+    b{k} level(up) a{k}
+    c{k} := point hint((1, 1))
+    b{k} distance(1mm, along: up) c{k}
+    c{k} level(right) b{k}
+    e{k} := point hint((0, 1))
+    e{k} level(up) c{k}
+    e{k} level(right) a{k}
+    a{k} distance(1mm, along: up) e{k}
+");
+    let src = |body: &str| format!("unit mm\nuse std\ncomponent Sq() {{\n  in std.front {{\n{body}  }}\n}}\n\
+        s := Sq()\nt := Sq()\n");
+    let one = errors(&src(&square("")));
+    assert_eq!(one.len(), 1, "{one:?}");
+    let (code, shown, message) = &one[0];
+    assert_eq!((code.as_str(), shown.as_str()), ("E109", "a distance(1mm, along: up) e"), "{message}");
+    assert!(message.contains("may be any that place the same: `a coincident std.origin`, ")
+        && message.ends_with("`e level(up) c` and 1 more"), "{message}");
+    let two = errors(&src(&(square("") + &square("2"))));
+    let at: Vec<&str> = two.iter().map(|(_, shown, _)| shown.as_str()).collect();
+    assert_eq!(at, ["a distance(1mm, along: up) e", "a2 distance(1mm, along: up) e2"], "{two:?}");
+}
+
 /// **A parent's statement over a part's output is the parent's** (IO2): it is no row of the
 /// part, so a part placed from outside is still refused for what it leaves free — while a part
 /// whose outputs a parent relates further is accepted.
