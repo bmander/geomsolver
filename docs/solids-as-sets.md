@@ -100,8 +100,9 @@ document of the corpus writes such a set by hand, so #744 leaves the comparison 
 - **Two syntax-level recognisers remain** (#744's interim step): `flatten/said.rs`, which reads a
   set's statements and trees, and the parser's `swept_set`, which rewrites a set saying what a body
   occupies under a motion (`inside(under: …, over …)`) or a face over a running parameter
-  (`coincident(over s)`) into a `sweep(…)` before anything is parsed. Moving the latter into
-  `said` mints a set statement for each such solid, renumbering the statement ids the report
+  (`coincident(over s)`) into a `sweep(…)` before anything is parsed. `said` reads the first of
+  those two as well, where the set has a name of its own or is a family's body; a face family is
+  read in place only. Taking `swept_set` out of the parser mints a set statement for each such solid, renumbering the statement ids the report
   prints in hidden keys, so it waits on a corpus comparison of its own.
 
 - **Sketching on the faces of a revolution, a face family or a motion's sweep**, and on a drafted
