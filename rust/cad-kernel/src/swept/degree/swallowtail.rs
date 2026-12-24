@@ -346,4 +346,44 @@ mod tests {
             }
         }
     }
+
+    // A trace of the arc's crossing with itself can stop closer to its
+    // pinch than one more station needs. The pinch then takes its end.
+    #[test]
+    fn a_trace_that_stops_at_its_pinch_ends_there() {
+        let (tool, path) = plate();
+        let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+        let mid: f64 = 0.5 * (std::f64::consts::FRAC_PI_2 - TURN);
+        let own = env.edges.iter().position(|&e| {
+            let EdgeCurve::Curve(c) = &tool.edge(e).curve else { return false };
+            let q = c.point(mid);
+            norm(sub(q, [R * mid.sin(), R * (1. - mid.cos()), 0.])) < 1e-9
+        });
+        let trace = [0.0055, 0.004, 0.0002].map(|turn: f64| {
+            let s = R * turn.sin() / V;
+            let p = [0., R * (1. - turn.cos()), Q * s * s];
+            let sides = [s, -s].map(|s| witness(&env, &path, p, own.unwrap(), 0.5 + s));
+            env.intersect(sides, p).unwrap().unwrap()
+        });
+        for last in [true, false] {
+            let mut q = trace.to_vec();
+            if !last {
+                q.reverse();
+            }
+            let sign = dot(sub(q[2].point, q[0].point), q[1].tangent).signum();
+            for s in &mut q {
+                s.tangent = scale(s.tangent, sign);
+            }
+            let mut paths = vec![q];
+            let far = EndUse { arc: 0, last: !last, side: 0 };
+            let sectors = vec![end_seam(&paths, far).sides[0]];
+            let start = Junction { point: trace[0].point, sectors, gap: 0. };
+            let net = Network::assemble(&paths, vec![(start, vec![far])]).unwrap();
+            let net = env.finish_pinches(&mut paths, net);
+            assert_eq!(net.vertices.len(), 2);
+            let end = if last { paths[0].last() } else { paths[0].first() };
+            assert!(norm(end.unwrap().point) < 1e-9);
+            assert_eq!(paths[0].len(), 3);
+        }
+    }
 }
