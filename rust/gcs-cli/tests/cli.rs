@@ -908,6 +908,60 @@ fn the_objects_are_written_as_one_step_assembly() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// **`--flat DIR`** (#1393): each flat part a DXF file in a directory made for it, said with its
+/// count and in `--json`; a part that is not flat is named with the reason and fails the run, the
+/// flat ones written still; `--solid` narrows it; OCCT, two documents and a directory that is a
+/// file are refused.
+#[test]
+fn flat_parts_are_written_and_the_rest_refused() {
+    let dir = std::env::temp_dir().join(format!("solventc-flat-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = dir.join("plates.sv");
+    std::fs::write(&model,PLATES).unwrap();
+    let model = model.to_str().unwrap();
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let listed = |name: &str| {
+        let mut f: Vec<String> = std::fs::read_dir(dir.join(name)).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        f.sort();
+        f
+    };
+    let err = |o: &Output| String::from_utf8_lossy(&o.stderr).into_owned();
+    // two directories down, neither there, and a second output of the same run narrowed
+    let (all,one) = (path("cut/all"),path("cut/one"));
+    let r = run(&[model,"--no-diagnose","--flat",&all,"--flat",&one,"--solid","two"]);
+    assert_eq!(r.status.code(),Some(0),"{}",err(&r));
+    let said = String::from_utf8_lossy(&r.stdout).into_owned();
+    assert!(said.contains("2 files, 3 objects (length × width × thickness, mm)"),"{said}");
+    assert!(said.contains("2 × body: 29 × 19 × 5 — one.body.dxf — one.body, two.body"),"{said}");
+    assert_eq!(listed("cut/all"),["one.body.dxf","three.body.dxf"]);
+    assert_eq!(listed("cut/one"),["body.dxf"]);
+    let text = std::fs::read_to_string(dir.join("cut/one/body.dxf")).unwrap();
+    assert!(text.contains("$INSUNITS\n70\n4\n") && text.contains("\nLWPOLYLINE\n"));
+    assert_eq!(text,std::fs::read_to_string(dir.join("cut/all/one.body.dxf")).unwrap());
+    // a drafted part beside them
+    let drafted = dir.join("drafted.sv");
+    std::fs::write(&drafted,PLATES.replace("  }\n}\nin (f","    lid := \
+        solid(std.solids.Drafted(face(ab, bc, ce, ea), from: 0mm, to: h, draft: 5deg))\n  }\n}\nin (f")).unwrap();
+    let r = run(&[drafted.to_str().unwrap(),"--no-diagnose","--json","--flat",&path("some")]);
+    assert_eq!(r.status.code(),Some(1),"{}",err(&r));
+    assert!(err(&r).contains("no flat part") && err(&r).contains("leans 5° from square"),"{}",err(&r));
+    assert_eq!(listed("some"),["one.body.dxf","three.body.dxf"]);
+    let json = String::from_utf8_lossy(&r.stdout).into_owned();
+    assert!(json.contains("\"flat\"") && json.contains("\"file\"") && json.contains("\"refused\""),"{json}");
+    // refused outright, nothing made
+    let r = run(&[model,"--no-diagnose","--flat",&path("none"),"--solid","nobody"]);
+    assert_eq!(r.status.code(),Some(1));
+    assert!(err(&r).contains("no object called `nobody`"),"{}",err(&r));
+    assert_eq!(run(&[model,"--no-diagnose","--flat",&path("none"),"--kernel","occt"]).status.code(),Some(1));
+    assert_eq!(run(&[model,model,"--flat",&path("none")]).status.code(),Some(64));
+    assert!(!dir.join("none").exists());
+    let r = run(&[model,"--no-diagnose","--flat",model]);
+    assert_eq!(r.status.code(),Some(1),"a file where the directory would be");
+    assert_eq!(std::fs::read_to_string(model).unwrap(),PLATES);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// **A part's colour, the drawing's** (#677): the plates of `examples/plates/` written as one
 /// STEP assembly take the colours `plates.svd` beside the model gives them — the part `one` and
 /// `two` place orange, the third blue — read back from the file part by part; written from a

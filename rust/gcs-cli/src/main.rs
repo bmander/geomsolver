@@ -122,6 +122,13 @@ diagnosed, and the report says where it stands.
                         each, the objects of one binding one part placed where each instance
                         stands, a sub-assembly each step of their names; --solid narrows it to
                         the objects under a name
+    --flat DIR          write each part cut from sheet as its exact flat outline, for a laser, a
+                        waterjet or a router: a DXF file a part, named and counted as --parts
+                        does, in the document's unit, outer contours on layer OUTER and holes on
+                        INNER.  A flat part is two parallel plane faces with every other face
+                        square to them; any other is named with the reason, and the run fails.
+                        DIR is made if it is not there; --solid narrows it to the objects under
+                        a name
     --kernel NAME       rust (default) or occt: which kernel builds a solid's STEP and STL (rust,
                         the core's own B-rep, a swept body of the generating class included;
                         occt, where the build has it, kept as the oracle)
@@ -198,6 +205,7 @@ Examples:
                                               two solids, each built once
     solventc bot.sv --step-assembly bot.step
                                               every part, as one assembly for a CAD system
+    solventc kit.sv --flat out                each flat part's outline, as DXF, in out/
     solventc part.sv --png top.png --view top --png iso.png --view isometric
                                               two pictures, the solids built once
     solventc part.sv --png cut.png --section front
@@ -384,6 +392,8 @@ enum Writes {
     Export { stl: Option<String>, step: Option<String> },
     /// `--step-assembly PATH` — the objects as one STEP product structure, a part each.
     Assembly(String),
+    /// `--flat DIR` — the parts cut from sheet, each its flat outline as a DXF file in DIR (#1393).
+    Flat(String),
     /// `--gltf PATH` — the object as a viewer opens it, every face named.
     Gltf(String),
     /// `--png PATH` — the objects as the workspace shows them, drawn without a page (#541), from
@@ -406,7 +416,7 @@ impl Output {
     fn paths(&self) -> Vec<&str> {
         match &self.writes {
             Writes::Export { stl, step } => stl.iter().chain(step).map(String::as_str).collect(),
-            Writes::Assembly(p) | Writes::Gltf(p) | Writes::Png(p) => vec![p.as_str()],
+            Writes::Assembly(p) | Writes::Flat(p) | Writes::Gltf(p) | Writes::Png(p) => vec![p.as_str()],
         }
     }
 }
@@ -542,6 +552,10 @@ fn run(argv: &[String], terminal: bool) -> u8 {
             "--step-assembly" => match args.next() {
                 Some(p) => opts.outputs.push(Output::new(Writes::Assembly(p))),
                 None => return misuse("--step-assembly needs a path"),
+            },
+            "--flat" => match args.next() {
+                Some(p) => opts.outputs.push(Output::new(Writes::Flat(p))),
+                None => return misuse("--flat needs a directory"),
             },
             "--gltf" => match args.next() {
                 Some(p) => opts.outputs.push(Output::new(Writes::Gltf(p))),
@@ -709,10 +723,11 @@ fn run(argv: &[String], terminal: bool) -> u8 {
         let flag = match o.writes {
             Writes::Export { .. } => "--stl or --step",
             Writes::Assembly(_) => "--step-assembly",
+            Writes::Flat(_) => "--flat",
             Writes::Gltf(_) => "--gltf",
             Writes::Png(_) => "--png",
         };
-        return misuse(format!("{flag} writes one file, so it takes one document"));
+        return misuse(format!("{flag} writes the solids of one document, so it takes one"));
     }
     let native = opts.outputs.iter().any(|o| match &o.writes {
         Writes::Export { stl, step } =>
@@ -1337,10 +1352,18 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             code = 1;
         }
     }
+    let mut cuts: Vec<Json> = Vec::new();
     for o in &opts.outputs {
         let solid = opts.solid(&o.own);
         match &o.writes {
             Writes::Export { .. } | Writes::Assembly(_) => {}
+            Writes::Flat(dir) => match flat(&sk, opts, dir, solid, solved) {
+                Ok((cut, whole)) => {
+                    if !whole { code = 1; }
+                    cuts.push(gcs_core::flat::json(&sk, &cut));
+                }
+                Err(message) => { eprintln!("solventc: {message}"); code = 1; }
+            },
             Writes::Gltf(path) => {
                 // a named solid, or **every object the document has** — glTF holds a scene, so
                 // unlike an STL it need not be told which one part of an assembly to be
@@ -1467,6 +1490,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             }
             if let Some(Ok(parts)) = &cut {
                 doc.set("cutList", gcs_core::stock::json(&sk, parts));
+            }
+            if !cuts.is_empty() {
+                doc.set("flat", Json::Arr(std::mem::take(&mut cuts)));
             }
             if let Some(found) = built.take() {
                 doc.set("build", found);
@@ -2032,6 +2058,48 @@ fn assembly(sk: &Sketch, e: &mut Elaborated, s: &Source, opts: &Opts, path: &str
             fail(e, refusal.to_string())
         }
     }
+}
+
+/// `--flat DIR` (`gcs_core::flat`): the objects under `solid`, else every object, that are cut from
+/// sheet, each part's outline a file in `dir`, all of them written or none; what was found, and
+/// whether every part was one.  Each part that is not is said, in the core's words.
+fn flat(sk: &Sketch, opts: &Opts, dir: &str, solid: Option<&str>, solved: bool)
+    -> Result<(gcs_core::flat::Cut, bool), String> {
+    if !solved {
+        return Err(format!("{dir}: a flat outline requires a solved model"));
+    }
+    if !cad::rust_kernel() {
+        return Err("--flat reads the core's kernel's solids; --kernel occt writes one solid (--step)".into());
+    }
+    let objects: Vec<usize> = gcs_core::overview::objects(sk).into_iter()
+        .filter(|&i| solid.is_none_or(|n| solid_under(sk, i, n))).collect();
+    if objects.is_empty() {
+        return Err(match solid {
+            Some(n) => format!("no object called `{n}`, or under it, to write"),
+            None => "this document has no solid to write".into(),
+        });
+    }
+    let cut = gcs_core::flat::read(sk, &objects)?;
+    for r in &cut.refused {
+        eprintln!("solventc: {dir}: {}", r.said());
+    }
+    if !cut.parts.is_empty() {
+        std::fs::create_dir_all(dir).map_err(|err| format!("{dir}: {err}"))?;
+        let mut staged = cad::output::Staged::new();
+        for p in &cut.parts {
+            let text = p.dxf(sk).map_err(|why| format!("{dir}: `{}`: {why}", p.name))?;
+            let path = std::path::Path::new(dir).join(&p.file);
+            staged.write(&path.to_string_lossy(), "dxf", text.as_bytes())?;
+        }
+        staged.commit()?;
+        if !opts.json {
+            for line in gcs_core::flat::text(sk, &cut, dir) {
+                println!("  {line}");
+            }
+        }
+    }
+    let whole = cut.refused.is_empty();
+    Ok((cut, whole))
 }
 
 /// **Each object's colour** (#677): the drawing's `fill` where `--drawing` names a `.svd`, or
