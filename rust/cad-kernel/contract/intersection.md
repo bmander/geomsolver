@@ -115,13 +115,18 @@ there, and refused as nearly touching at one placing in six; an axis and its hal
 the two lemons' outer sheets, which no face of a lemon holds — are read as apart too: a meeting along
 them arrives by a march, refused at the point, never built without it.
 
-## A trace's end gives way in its fit only to a seed at its own place
+## A trace's end gives way in its fit only to a vertex at its own place
 
-**Gate:** `saddle_level::a_saddle_drum_cut_level_through_its_saddle`.
+**Gate:** `saddle_level::a_saddle_drum_cut_level_through_its_saddle`,
+`saddle_level::a_block_touching_a_saddle_at_its_pass_combines_with_it`.
 
-**A trace's end gives way in its fit only to a seed at its own place** (`ssi::fitted`,
+**A trace's end gives way in its fit only to a vertex at its own place** (`ssi::fitted`,
 `saddle_level::`): within the march's slack, `16 tol`, of it — a march landing past a patch's edge,
-the edge's crossing its end; any other end (a touch, a vertex) is kept beside a seed near it.
+the edge's crossing its end; any other end (a touch, a vertex) is kept beside one near it. **A
+seed a search laid inside a face is no vertex** (`ssi::Known::interior`, #1279) and takes no end's
+place, however near: within that slack of an end the fit leaves it out. A saddle's tangent plane
+meets it in four branches from the touch; at a tolerance of `1e-4` a grid seed stood 13 tolerances
+from it, one branch gave up its end to that seed, and the cells either side were joined past the end.
 
 ## A trace one smooth cubic is left off is fitted piece by piece between its surfaces' curvature seams
 
