@@ -165,17 +165,20 @@ impl Swept {
 /// **Every pair of `solids` that share material as the declared parameter `over` runs** (#540), at
 /// the samples a claim over it is judged at, or why the drawing is not followed along it.  A pair
 /// whose two stand to each other as they did at the last sample is not measured again: most of an
-/// assembly stands still, and a piston carries its rings with it.
-pub fn interference_over(sk: &Sketch, over: &Running, solids: &[usize]) -> Result<Swept, String> {
+/// assembly stands still, and a piston carries its rings with it.  `first` is told of each pair
+/// that shares material at the first sample it is found to (#1371), as it is found: a sweep of an
+/// assembly is minutes, and one cut short has then said what it had found.
+pub fn interference_over(sk: &Sketch, over: &Running, solids: &[usize],
+                         first: &mut dyn FnMut(&Worst)) -> Result<Swept, String> {
     if !solid::EVALUATES {
         return Err(solid::UNEVALUATED.to_string());
     }
     crate::follow::followed(sk, &over.name).as_ref().as_ref().map_err(|e| e.clone())?;
     Ok(crate::progress::during(|| crate::progress::Work::interfere(solids.len()),
-        || run(sk, over, solids)))
+        || run(sk, over, solids, first)))
 }
 
-fn run(sk: &Sketch, over: &Running, solids: &[usize]) -> Swept {
+fn run(sk: &Sketch, over: &Running, solids: &[usize], first: &mut dyn FnMut(&Worst)) -> Swept {
     use crate::diagnose::SWEEP_STEPS;
     // built and evaluated where the drawing stands, so each sample moves them (#412)
     read(sk, solids);
@@ -218,6 +221,9 @@ fn run(sk: &Sketch, over: &Running, solids: &[usize]) -> Swept {
                     let w = overlapping.entry(pair_of)
                         .or_insert_with(|| Worst { meeting: m.clone(), at: t, samples: 0 });
                     worse(w, m, t);
+                    if w.samples == 1 {
+                        first(w);
+                    }
                 }
                 Found::Undecided(m, why) => {
                     let (w, _) = undecided.entry(pair_of).or_insert_with(

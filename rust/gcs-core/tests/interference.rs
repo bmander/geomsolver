@@ -135,7 +135,7 @@ fn a_pair_is_kept_at_its_worst_as_a_parameter_runs() {
     let rest = interference(&sk, &solids);
     assert!(rest.overlapping.iter().all(|m| sk.solids[m.b].name != "post"), "{rest:?}");
 
-    let found = interference_over(&sk, &over, &solids).expect("followed");
+    let found = interference_over(&sk, &over, &solids, &mut |_| {}).expect("followed");
     assert_eq!((found.samples, found.pairs()), (37, 3));
     assert!(found.missed.is_empty() && found.unbuilt.is_empty(), "{found:?}");
     assert!(found.undecided.is_empty(), "{found:?}");
@@ -153,7 +153,8 @@ fn a_pair_is_kept_at_its_worst_as_a_parameter_runs() {
     assert_eq!(found.overlapping.len(), 2, "the peg clears the post: {found:?}");
 
     // a stretch of the interval that ends before they meet
-    let clear = interference_over(&sk, &Running::new("t", over.dim, 0., 20.), &solids).unwrap();
+    let clear = interference_over(&sk, &Running::new("t", over.dim, 0., 20.), &solids,
+        &mut |_| {}).unwrap();
     assert_eq!(clear.overlapping.len(), 1, "the peg in the arm alone: {clear:?}");
 
     let lines = gcs_core::report::interference_over_text(&sk, &found, &|_| None);
@@ -162,6 +163,120 @@ fn a_pair_is_kept_at_its_worst_as_a_parameter_runs() {
     assert!(lines[1].contains("deep") && lines[1].contains(" at t = 4"), "{lines:?}");
     let json = gcs_core::report::interference_over_json(&sk, &found);
     assert_eq!(json.get("overlapping").expect("the pairs").arr().len(), 2);
+}
+
+/// A web in a frame the parameter turns (#1371): a slab with an eye, an arm twisted off it by a
+/// screw (a region carried over an interval) united with it, on a pin that touches it all round its
+/// eye and past a post one of its corners comes to.  All of the web's planes turn and its
+/// shape is the same throughout.
+const TWISTED: &str = "\
+unit mm
+use std
+use std.solids (union)
+use std.motion (screws)
+use std.place (coords, seats)
+use std.shapes
+param t: Angle over (0deg, 90deg)
+component Web() {
+  in std.top {
+    m := std.shapes.CenteredRectangle(std.top.origin, w: 24mm, h: 16mm)
+    eye := radius(4mm) circle(center: std.top.origin)
+  }
+  in std.side {
+    j := point hint((-4, 0))
+    j coords(du: -4mm, dv: 0mm) std.side
+    k := point hint((4, 0))
+    k coords(du: 4mm, dv: 0mm) std.side
+    l := point hint((4, 2))
+    l coords(du: 4mm, dv: 2mm) std.side
+    n := point hint((-4, 2))
+    n coords(du: -4mm, dv: 2mm) std.side
+    edge := line(j, k) -> line(k, l) -> line(l, n) -> line(n, j) -> close
+    section := face(edge)
+  }
+  turning := frame
+  turning screws(-240mm) std.x
+  arm := solid({ p | some r in (-16deg, -9deg): p in section at(under: turning) r })
+  body := solid(std.solids.Prism(face(m.loop, holes: eye), from: 0mm, to: 2mm))
+  arm union body
+}
+in std.top {
+  hub := point
+  hub coincident std.top.origin
+  d := point hint((10, 0))
+  east := line(hub, d)
+  length(10mm) east
+  east angle(t) std.x
+  pc := point hint((4, 15.5))
+  pc coords(du: 4mm, dv: 15.5mm) std.top
+  rim := radius(3mm) circle(center: pc)
+  bush := radius(4mm) circle(center: hub)
+}
+web := Web()
+web seats(turn: 0deg, up: std.z, east: east) hub
+post := solid(std.solids.Prism(face(rim), from: 1mm, to: 5mm))
+pin := solid(std.solids.Prism(face(bush), from: -5mm, to: 6mm))
+";
+
+/// How many times each solid's exact B-rep was built.
+#[derive(Default)]
+struct Built(std::cell::RefCell<std::collections::BTreeMap<String, usize>>);
+
+impl gcs_core::progress::Listener for Built {
+    fn begin(&self, _: &gcs_core::progress::Work) {}
+    fn end(&self, _: &gcs_core::progress::Work, _: f64, _: f64) {}
+    fn made(&self, what: gcs_core::progress::Made, subject: &str) {
+        if what == gcs_core::progress::Made::Built {
+            *self.0.borrow_mut().entry(subject.to_string()).or_default() += 1;
+        }
+    }
+}
+
+/// **A solid the parameter only moves is built once for the whole sweep** (#1371), whatever it is
+/// made of and whichever reading asks: the web, whose arm is a region, by its evaluation, and by
+/// its exact B-rep where it touches the pin.  And what is found is what a check with nothing
+/// remembered finds where the parameter stands there, each pair said once, when first found.
+#[test]
+fn a_solid_a_parameter_only_moves_is_built_once_for_the_sweep() {
+    let e = solved(TWISTED);
+    let sk = e.sketch;
+    let over = sk.parameters["t"].clone();
+    let solids = ["web.body", "post", "pin"].map(|n| sk.solids.iter()
+        .position(|s| s.name == n).unwrap_or_else(|| panic!("no solid `{n}`"))).to_vec();
+    let (built, mut first) = (std::rc::Rc::new(Built::default()), Vec::new());
+    let found = gcs_core::progress::listen(built.clone(), || {
+        sk.caches.clear();
+        interference_over(&sk, &over, &solids, &mut |w| first.push(w.clone())).expect("followed")
+    });
+    assert_eq!(*built.0.borrow(), ["web.body", "post", "pin"].map(|n| (n.to_string(), 1)).into());
+    assert!(found.missed.is_empty() && found.unbuilt.is_empty() && found.undecided.is_empty(),
+        "{found:?}");
+    // the pin touches the web's eye at every sample, and the corner alone meets the post
+    assert_eq!(found.overlapping.len(), 1, "{found:?}");
+    let w = &found.overlapping[0];
+    assert_eq!([w.meeting.a, w.meeting.b], [solids[1].min(solids[0]), solids[1].max(solids[0])]);
+
+    // said once, at the first sample they share material, before the last
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].at < w.at && first[0].samples == 1, "{first:?}");
+    let line = gcs_core::report::interference_first_text(&sk, &over, &first[0], &|_| None);
+    assert!(line.starts_with("interference over t: `") && line.contains(" and `")
+        && line.contains(" deep") && line.contains(" at t = ") && !line.contains('\n'), "{line}");
+
+    // and where nothing is remembered the same is found: at the first, at the worst, before both
+    for (t, deep) in [(first[0].at, Some(&first[0].meeting)), (w.at, Some(&w.meeting)),
+                      (first[0].at - 2.5, None)] {
+        let mut there = sk.clone();
+        gcs_core::follow::stand(&mut there, "t", t).expect("stood");
+        there.caches.clear();
+        let fresh = interference(&there, &solids);
+        assert!(fresh.undecided.is_empty() && fresh.unbuilt.is_empty(), "at {t}: {fresh:?}");
+        assert_eq!(fresh.overlapping.len(), usize::from(deep.is_some()), "at {t}: {fresh:?}");
+        if let Some(m) = deep {
+            let n = &fresh.overlapping[0];
+            assert!((m.depth - n.depth).abs() <= m.within + n.within + 1e-9, "at {t}: {m:?} {n:?}");
+        }
+    }
 }
 
 /// **The library's V-twin is a machine whose parts fit** (#539): the disc, both cylinders and both
@@ -197,7 +312,8 @@ fn the_vtwin_shares_no_material_between_its_parts() {
 fn the_vtwin_shares_no_material_round_its_whole_turn() {
     let e = solved(gcs_core::examples::source("vtwin").unwrap());
     let sk = &e.sketch;
-    let found = interference_over(sk, &sk.parameters["t"].clone(), &shown_objects(sk)).expect("followed");
+    let found = interference_over(sk, &sk.parameters["t"].clone(), &shown_objects(sk),
+        &mut |_| {}).expect("followed");
     assert_eq!((found.samples, found.pairs()), (37, 21));
     assert!(found.clear(), "{found:?}");
 }

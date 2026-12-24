@@ -208,16 +208,28 @@ placement carries inside the blank; CLI test readers zero the offset.
   the parameter does not reach to the bit, `follow::Still`) are one solid moved rigidly:
   `Sketch::evaluated_solid` hands back the same `Shape` (`Rc`'d: boundary, mesh, edges,
   classifier) under the placement `solid::Rigid::between` the two reference poses makes, never
-  building it again; the same pose within that tolerance is the evaluation itself.  **A solid
-  reading anything in the world itself has its pose in its shape** (`Poses::world`): a region's
-  points, a face family's stations, a body swept under a motion, a revolution about an axis in
-  space or a line in another plane, a face's point in space or another plane, any curve —
+  building it again; the same pose within that tolerance is the evaluation itself.  **What a solid
+  reads of points, lines, axes, planes and motions about them is read relative to that plane too**
+  (#1371) — a region's terms, a face carried up a screw, a generating sweep's motion, a
+  revolution's axis in space — so a part made of any of them, drawn in a component whose frame a
+  parameter moves, is built once and moved, where it was built again at every sample of a sweep (a
+  fan's web, its arms carried up a screw, 5 s a time); a solid of no face is read relative to the
+  first plane its regions are drawn in (`reads::reference`).  Its exact B-rep, asked where two
+  solids touch, is likewise its build moved (`Caches::exact_moved`, `Sketch::own_exact`; from where
+  it was built, so no move adds to another), and whether it is the field's is asked of a shape once
+  (`Caches::swept_moved`).  `rigid_solids.rs`'s
+  `a_solid_of_regions_drawn_in_a_moving_frame_is_moved_and_not_built_again` and
+  `a_swept_cut_and_a_revolution_drawn_in_a_moving_frame_are_moved_and_not_built_again`,
+  `interference.rs`'s `a_solid_a_parameter_only_moves_is_built_once_for_the_sweep`.
+  **A solid reading anything else in the world has its pose in its shape** (`Poses::world`): a
+  face family's stations, a motion read off a march or along a path, a panel's rails, a given
+  body, a face's point in space or another plane, any curve —
   conservative, so such a solid is reused only where it stands where it stood.  **But a placement
   carries its source whatever the source reads**: a placed solid's source is read relative to the
-  reference where the placement puts it, and one that reads the world itself (a hobbed gear's
-  sweep, a bevel member's region) is keyed as it is stated, in the world, beside the placement's
+  reference where the placement puts it, and one that reads the world itself (a gear cut
+  out of traced curves, a face family) is keyed as it is stated, in the world, beside the placement's
   pose relative to the reference — the same source at the same relative pose being that solid
-  moved.  A solid of no face is read relative to the page carried by the placements it is
+  moved.  A solid of no face or plane is read relative to the page carried by the placements it is
   (`reads::placing`).  So a gear placed at a frame a parameter turns is built once and moved at
   each instant (`a_placed_solid_whose_source_stands_in_the_world_is_moved_where_stood`; the shaft
   drive's bevel pair, rolled over a claim's 37 samples, was built 37 times, 29 minutes where it
@@ -506,7 +518,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
   shares material at.  It is sampling and says so.  A pair whose two stand to each other as at the
-  last sample is not measured again.  A solid that does not build at a sample and an instant the
+  last sample is not measured again.  Each pair is told to the caller as it is first found to share
+  material (#1371, `interference_over`'s `first`, worded by `report::interference_first_text`),
+  which `solventc` says on stderr with the rest of what it says as a run goes (`--progress`, or a
+  terminal), so a sweep cut short has said what it had found; the report and the JSON are
+  unchanged.  A solid that does not build at a sample and an instant the
   march does not reach are said, never read as clear.  `interference.rs`'s
   `a_pair_is_kept_at_its_worst_as_a_parameter_runs`, `cli.rs`'s
   `interference_is_followed_over_a_declared_parameter`.

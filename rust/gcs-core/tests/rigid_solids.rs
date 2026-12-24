@@ -311,3 +311,153 @@ fn a_claim_over_a_parameter_measures_the_placed_solid_where_each_sample_stands_i
     }
     assert_eq!(v.worst(), Some(0.0), "nearest where the cam faces the peg");
 }
+
+/// A part in a frame that `t` turns and carries along, made of regions: a ball and a cylinder
+/// about its own points and line, a half-space's cut, a drawn face between two ordinates and a
+/// face carried up a screw — `keep` with no face of its own, and `post` with one, its edges
+/// rounded — beside `odd`, whose ball stays where it stands while its cylinder turns.
+const REGIONS: &str = "unit mm\nuse std\nuse std.sets\nuse std.solids (cut, union)\n\
+    use std.motion (screws)\nuse std.place (coords, seats)\nuse std.shapes\n\
+    param t: Angle over (0deg, 90deg)\n\
+    component Part() {\n  in std.top {\n    a := point hint((3, 1))\n    a coords(du: 3mm, dv: 1mm) std.top\n    \
+    b := point hint((9, 1))\n    b coords(du: 9mm, dv: 1mm) std.top\n    \
+    construction ab := line(a, b)\n    \
+    m := std.shapes.CenteredRectangle(std.top.origin, w: 8mm, h: 6mm)\n  }\n  \
+    bead := solid({q | q distance(<= 2mm) a})\n  \
+    rod := solid({q | q in std.sets.Cylinder(ab, r: 1mm)\n    a distance(in: (0mm, 6mm), along: ab) q})\n  \
+    post := solid(std.solids.Prism(face(m.loop), from: -4mm, to: 0mm))\n  \
+    rod union post\n}\n\
+    in std.top {\n  hub := point\n  hub coincident std.top.origin\n  d := point hint((10, 0))\n  \
+    east := line(hub, d)\n  length(10mm) east\n  east angle(t) std.x\n  \
+    s := point hint((20, 0))\n  s coords(du: 20mm, dv: 0mm) std.top\n}\n\
+    part := Part()\npart seats(turn: 0deg, up: std.z, east: east) d\n\
+    odd := solid({q | q distance(<= 12mm) s\n  q distance(<= 12mm) d})\n";
+
+/// **A region is read relative to the solid's own plane** (#1371): what its terms measure from —
+/// points, lines, planes, faces — turned and carried together is one shape moved, whether the
+/// solid has a face of its own or not, and where a fresh evaluation stands it; one whose terms
+/// move apart is another shape, built again.
+#[test]
+fn a_solid_of_regions_drawn_in_a_moving_frame_is_moved_and_not_built_again() {
+    let e = crate::common::read(REGIONS);
+    let mut sk = e.sketch.clone();
+    assert!(solve::solve(&mut sk, Default::default()).success);
+    let at = |sk: &Sketch, i: usize| sk.evaluated_solid(i, ApproximationPolicy::Mesh).unwrap();
+    let parts = ["part.bead", "part.rod", "part.post"].map(|n| (n, named(&e, n)));
+    let home = parts.map(|(_, i)| at(&sk, i));
+    let odd = named(&e, "odd");
+    let mut was = at(&sk, odd);
+    for t in [20.0, 55.0, 90.0] {
+        follow::stand(&mut sk, "t", t).expect("stood");
+        for ((name, i), home) in parts.iter().zip(&home) {
+            let now = at(&sk, *i);
+            assert!(now.same_shape(home), "`{name}` at {t}: built again");
+            agrees(&format!("`{name}` at {t}"), &now, &fresh(&sk, *i));
+        }
+        let now = at(&sk, odd);
+        assert!(!now.same_shape(&was), "the lens at {t} is a new shape");
+        assert!((now.volume() - fresh(&sk, odd).volume()).abs() <= 1e-9 * now.volume());
+        was = now;
+    }
+}
+
+/// A gear blank cut by a rack rolling on it, and a ring turned about an axis of its frame, which
+/// its profile's plane holds and no line of the drawing is, in a frame that `t` turns and carries
+/// along (`rack_cut.rs`'s space, one of them).
+const TURNED: &str = "\
+unit mm
+use std
+use std.solids (cut)
+use std.place (coords, seats)
+param t: Angle over (0deg, 90deg)
+component Gear() {
+  in std.top {
+    o := point
+    o coincident std.top.origin
+    c := radius(22mm) circle(center: o)
+    s0 := point hint((20, 0))
+    s0 coords(du: 20mm, dv: 0mm) std.top
+    s1 := point hint((20, 10))
+    s1 coords(du: 20mm, dv: 10mm) std.top
+    slide := line(s0, s1)
+    t0 := point hint((18, -0.84))
+    t0 coords(du: 18mm, dv: -0.842856mm) std.top
+    t1 := point hint((18, 0.84))
+    t1 coords(du: 18mm, dv: 0.842856mm) std.top
+    t2 := point hint((24, 3.03))
+    t2 coords(du: 24mm, dv: 3.026666mm) std.top
+    t3 := point hint((24, -3.03))
+    t3 coords(du: 24mm, dv: -3.026666mm) std.top
+    a := point hint((2, 3))
+    a coords(du: 2mm, dv: 3mm) std.top
+    b := point hint((6, 3))
+    b coords(du: 6mm, dv: 3mm) std.top
+    d := point hint((6, 5))
+    d coords(du: 6mm, dv: 5mm) std.top
+  }
+  tooth := face(t0, t1, t2, t3, -> close)
+  construction rack_tooth := solid(std.solids.Prism(tooth, from: -8mm, to: 2mm))
+  turn := frame
+  o coincident turn.axis; turn.axis parallel(sense: same) std.top.normal; fix(ratio == 1, advance == 0mm) turn
+  rack := frame
+  slide coincident(sense: same) rack.axis; fix(ratio == 0, advance == 2 * pi * 20mm) rack
+  construction space := solid({ p | some t in (-60deg, 60deg): p in rack_tooth at(under: rack, seen_from: turn) t })
+  body := solid(std.solids.Prism(face(c), from: -6mm, to: 0mm))
+  space cut body
+  ring := solid(std.solids.Revolution(face(a, b, d, -> close), about: std.x))
+}
+in std.top {
+  hub := point
+  hub coincident std.top.origin
+  e := point hint((10, 0))
+  east := line(hub, e)
+  length(10mm) east
+  east angle(t) std.x
+}
+gear := Gear()
+gear seats(turn: 0deg, up: std.z, east: east) e
+";
+
+/// **A sweep's motion and a revolution's axis are read relative to the solid's plane too** (#1371):
+/// a body cut by a generating sweep drawn with it, and one turned about an axis in space, carried
+/// together are moved — and so is the exact B-rep of each, which stands where a fresh build does.
+#[test]
+fn a_swept_cut_and_a_revolution_drawn_in_a_moving_frame_are_moved_and_not_built_again() {
+    let e = crate::common::read(TURNED);
+    let mut sk = e.sketch.clone();
+    assert!(solve::solve(&mut sk, Default::default()).success);
+    let parts = ["gear.body", "gear.ring"].map(|n| (n, named(&e, n)));
+    let exact = |sk: &Sketch, i: usize| {
+        gcs_core::brep::export::supply_exact_of(sk, i);
+        sk.supplied_exact_solid(i).map_or_else(|| sk.exact_solid(i), Ok)
+            .unwrap_or_else(|why| panic!("{}: {why}", sk.solid_name(i)))
+    };
+    let home = parts.map(|(_, i)| {
+        exact(&sk, i);
+        sk.evaluated_solid(i, ApproximationPolicy::Mesh).unwrap()
+    });
+    for t in [35.0, 90.0] {
+        follow::stand(&mut sk, "t", t).expect("stood");
+        for ((name, i), home) in parts.iter().zip(&home) {
+            let now = sk.evaluated_solid(*i, ApproximationPolicy::Mesh).unwrap();
+            assert!(now.same_shape(home), "`{name}` at {t}: built again");
+            let anew = sk.clone();
+            anew.caches.clear();
+            let (x, y) = (exact(&sk, *i), exact(&anew, *i));
+            agrees(&format!("`{name}` at {t}"), &now,
+                   &anew.evaluated_solid(*i, ApproximationPolicy::Mesh).unwrap());
+            // each B-rep's points where the other's are, in the world
+            let stands = |x: &gcs_core::solid::Exact| {
+                let (lo, hi) = x.brep.vertices().iter().fold(([f64::INFINITY; 3], [-f64::INFINITY; 3]),
+                    |(lo, hi), v| (std::array::from_fn(|k| lo[k].min(v.p[k] + x.origin[k] * x.mm)),
+                                   std::array::from_fn(|k| hi[k].max(v.p[k] + x.origin[k] * x.mm))));
+                [lo, hi]
+            };
+            for (p, q) in stands(&x).iter().zip(stands(&y)) {
+                assert!(norm(sub(*p, q)) < 1e-6, "`{name}` at {t}: {p:?} != {q:?}");
+            }
+            let (v, w) = (gcs_core::brep::props::volume(&x.brep), gcs_core::brep::props::volume(&y.brep));
+            assert!((v - w).abs() < 1e-6 * w, "`{name}` at {t}: {v} != {w}");
+        }
+    }
+}
