@@ -72,3 +72,56 @@ fn a_side_seeded_as_a_point_is_not_solved() {
     let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
     assert_eq!(d.collapsed.len(), 2, "{d:?}");
 }
+
+/// A line `n` from a point held at the front view's origin to `q`, seeded on it: `stated` places
+/// `q`, and the rows after read `n` by its direction.
+fn seeded_short(stated: &str, after: &str) -> Elaborated {
+    let src = format!("unit mm\nuse std\nin std.front {{\n  p := point\n  fix((0, 0)) p\n  \
+        q := point hint(at: p)\n  {stated}\n  n := line(p, q)\n}}\n{after}\n");
+    let e = crate::common::linked::build(&src);
+    assert!(e.errors().next().is_none(), "{:?}", e.diags);
+    e
+}
+
+/// **Two points seeded in one place are a line the solve has still to stretch** (#1056): a point
+/// `hint(at: p)` set off `p` by a level and a distance was refused with "no length in space"
+/// (E061), read off its seed.  The rows place it, so the solve is asked, and the lines that start
+/// with no direction are given one where it fails (`System::parted`).
+#[test]
+fn a_line_seeded_at_one_point_is_stretched_by_its_rows() {
+    let set_off = "q level(right) p\n  p distance(5mm, along: up) q";
+    for after in ["t := axis hint(dir: (1, 0, 0))\nt parallel n",
+                  "t := axis hint(dir: (1, 0, 0))\nt parallel(sense: same) n",
+                  "t := axis hint(dir: (1, 0, 0))\nt angle(30deg) n",
+                  "t := axis hint(dir: (1, 0, 0))\nt perpendicular n"] {
+        let mut e = seeded_short(set_off, after);
+        let r = solve(&mut e.sketch, SolveOpts::default());
+        assert!(r.success, "{after}: {r:?}");
+        let n = e.sketch.line_length(ent(&e, "n").i());
+        assert!((n - 5.0).abs() < 1e-6, "{after}: {n}");
+        let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+        assert!(d.collapsed.is_empty(), "{after}: {d:?}");
+    }
+}
+
+/// **A line the rows hold at one point is no direction**, sensed or not: the solve ends there
+/// failed and the relation named, never "solved" at a line a millionth of a millionth long.
+#[test]
+fn a_line_its_rows_hold_at_one_point_is_never_solved() {
+    for word in ["parallel", "parallel(sense: same)"] {
+        let mut e = seeded_short("q coincident p",
+                                 &format!("t := axis hint(dir: (0, 0, 1))\nt {word} n"));
+        let r = solve(&mut e.sketch, SolveOpts::default());
+        assert!(!r.success, "{word}: {r:?}");
+    }
+}
+
+/// And one held there, both its ends `fix`ed at one place, is refused where it is written.
+#[test]
+fn a_line_held_at_one_point_is_refused() {
+    let src = "unit mm\nuse std\nin std.front {\n  p := point\n  fix((0, 0)) p\n  q := point\n  \
+        fix((0, 0)) q\n  n := line(p, q)\n}\nt := axis hint(dir: (0, 0, 1))\n\
+        t parallel(sense: same) n\n";
+    let e = crate::common::linked::build(src);
+    assert!(e.errors().any(|d| d.message.contains("has no length in space")), "{:?}", e.diags);
+}
