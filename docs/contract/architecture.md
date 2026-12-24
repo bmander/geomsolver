@@ -203,6 +203,10 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   culprit is `io::describe_with` (`SourceMap` names, never `P0`; the app uses `gcs_elab_describe`; a set of rows holding
   some of a defined word's and not all names the row, `io::describe_among`, #529),
   `--json` is `report::*_json`.
+  **A reader that has gone stops nothing** (#1056): every line goes through `streams.rs`'s
+  `println!` and `eprintln!`, which drop what a closed pipe refuses, so under `solventc … | head`
+  the files asked for are written and the exit code is the run's; any other failure to write
+  panics, as std's (`cli::a_closed_pipe_is_no_panic`).
   **Where a name landed is part of the report**: `report::positions` zips `EntKind::scalar_names`
   against `Sketch::entity_params` (`hinge.x`, `base.r`); `--where NAME` filters it (a name and
   everything under it), `--json` publishes it, narrowed by the same flag.  **What a body
@@ -244,6 +248,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   repeated block's key (`#53.0.c0.x`) by `public_path` (`c0[0].x`), keeping the key only where two
   copies come to one path, and a line or an arc adds its `length` in space; `--where c0` reaches
   `c0[0]` (`a_report_names_copies_by_their_index_and_lines_by_their_length`).
+  **A name that is another's is read through** (#904 B9): `SourceMap::called` keeps the flattener's
+  aliases (a group's member naming geometry or a group, a formal and what it was given), and
+  `SourceMap::read_through` says what a name asked is, so `--where arm.ends.foot` prints the point
+  the group calls `foot`, by the name asked; an instance asked lists its own names alone, never
+  its formals, and the unasked table none of them (`where_reads_a_groups_members`).
   **A cut list is the core's** (#940): `--parts` prints `stock::text` of `stock::cut_list`, each
   part by binding (then alike by name, box and volume), its box `stock::oriented`'s — the
   smallest square to pairs of its largest flat faces' normals or its own axes — published as
@@ -263,7 +272,7 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `--stl` writes binary STL through `gcs_core::mesh` (`--solid` says which).
   **A run's outputs are a list, and each solid is built once for all of them** (#592): every
   `--stl`/`--step` pair, `--step-assembly`, `--gltf` and `--png` is an output of its own (`Writes`), and a
-  qualifier (`--solid`; `--view`, `--size`, `--hide` for a picture) belongs to the last output
+  qualifier (`--solid`; `--view`, `--size`, `--hide`, `--zoom` for a picture) belongs to the last output
   before it that it qualifies, or, given before every output, to each output told none of its
   own (`Opts::qualified`).  A `--measure` reads the solid the run wrote its file from.  An option
   that takes one value (`ONCE`), a qualifier given twice to one output, two outputs to one file
@@ -276,7 +285,9 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   solid but the memo's stands about the solid's origin, its surfaces drawn from there and its
   faces named apart, and an export's file never depends on what else the run asks.  A picture
   given the export's build is the picture drawn alone, byte for byte
-  (`several_outputs_of_one_run_build_each_solid_once`).  `--output` writes SVG
+  (`several_outputs_of_one_run_build_each_solid_once`).  A picture is fitted to what it draws, or to
+  the objects `--zoom` names, everything else drawn still as far as it comes into it (#904 C12,
+  `a_png_keeps_what_is_nearest_the_eye`).  `--output` writes SVG
   through `gcs_core::svg`, as `File ▸ Export SVG` does; it **chooses a `unit`** from the page width
   (`--width`) and every constant size follows.  The *camera* is never consulted.
   **`--png` draws what the workspace shows, headless** (#541, `gcs-cli/src/picture.rs`): the
@@ -402,6 +413,10 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   by their own time after the report, each at its statement — a module's solid at the document's
   instance of it (`Program::document_stmt`) — so a run that spends its time anywhere says where
   (`tests/progress.rs`, `cli.rs`'s `a_run_says_its_stages_and_their_times`).
+  **Every claim is answered**: the report says each claim over the drawing's geometry under its
+  verdict — `claim theorem`, `claim refuted`, `claim independent` — the one that holds as well as
+  the one that does not (#904 B10, `a_claim_that_holds_is_said`), as one over values, over
+  measurements or about solids is said either way.
   **`--no-check` judges no claim about solids** (`DiagnoseOptions::solid_claims` false, as the
   page's diagnosis leaves them to its worker): no solid is built for one, and where their
   verdicts would be the report says how many were left, in the core's words

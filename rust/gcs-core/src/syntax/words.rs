@@ -407,6 +407,140 @@ pub(super) fn opens_link(w: &str, next: Option<&str>) -> bool {
     (EntKind::parse(n).is_some() || prefix_word(n)) && prefix_word(w)
 }
 
+/// **An element keyword standing as a name** at `i` ([0.239], #107).  A keyword declares where it
+/// says what it makes — `line(a, b)`, `line hint(…)`, a definition's value, a statement or a
+/// prefix's whole operand (`horizontal line`) — and where a chain's `->` threads it, `line -> arc`.
+/// Bare anywhere a relation wants an operand it is a name, resolved or refused as any is, and
+/// never an element nobody wrote: `p distance(r) axis` is about the formal `axis`.  So it is
+/// before a `.` or an `[`, and after a prefix word where the definition around it has a formal so
+/// called (`radius(5mm) circle`).  The parser and the colouring both ask it.
+pub(super) fn keyword_names(toks: &[(Tok, Span)], i: usize) -> bool {
+    let at = |k: usize| toks.get(k).map(|(t, _)| t);
+    if word_at(toks, i).is_none_or(|w| EntKind::parse(w).is_none()) {
+        return false;
+    }
+    match at(i + 1) {
+        Some(Tok::P('.' | '[')) => return true,
+        Some(Tok::P('(' | ':') | Tok::Define | Tok::Arrow) => return false,
+        _ => {}
+    }
+    // the joint after it, its words read past to where a marker would thread it: the first a
+    // joint's whatever it stands before, `line distance(3mm) line`
+    let mut j = i + 1;
+    while word_at(toks, j).is_some_and(|w| joint_word(w)
+        && (j == i + 1 || !opens_link(w, link_word(toks, past_args(toks, j)))))
+    {
+        j = past_args(toks, j);
+    }
+    let (after, threaded) = (j > i + 1, at(j) == Some(&Tok::Arrow));
+    let (before, prefixed) = match words_before(toks, i) {
+        Before::Declares => return false,
+        Before::Joint => (true, false),
+        Before::Prefix => (false, true),
+        Before::Nothing => (false, false),
+    };
+    if threaded || !(before || after || prefixed) {
+        return false;
+    }
+    let trailed = !after && word_at(toks, i + 1).is_some_and(|w| TRAILERS.contains(&w));
+    match prefixed || trailed {
+        true => is_formal(toks, i),
+        false => true,
+    }
+}
+
+/// What the words standing before a link state (`keyword_names`).
+enum Before {
+    Nothing,
+    /// A prefix word: opening a statement, `horizontal line`, or past a joint's own word,
+    /// `a equal horizontal line`.
+    Prefix,
+    /// A relation to the operand before them, with no `->` in it.
+    Joint,
+    /// A joint a `->` threads, or a definition's `:=`, whose value it is.
+    Declares,
+}
+
+/// The run of words and their parentheses read back from the link at `i`, past the line breaks a
+/// joint word may be followed by, to the operand, the marker or the statement's start before it.
+fn words_before(toks: &[(Tok, Span)], i: usize) -> Before {
+    let mut j = i;
+    // the words read, and whether the nearest may be a prefix
+    let (mut words, mut prefix) = (0, false);
+    loop {
+        // back past the breaks between a joint's word and what it is continued onto
+        let mut k = j;
+        while k > 0 && toks[k - 1].0 == Tok::Nl {
+            k -= 1;
+        }
+        let broken = k < j;
+        let Some(last) = k.checked_sub(1) else { break };
+        let word = match toks[last].0 {
+            Tok::Arrow | Tok::Define => return Before::Declares,
+            // a word's own parentheses, back to the word
+            Tok::P(')') => {
+                let mut depth = 0usize;
+                let open = (0..=last).rev().find(|&m| {
+                    match toks[m].0 {
+                        Tok::P(')') => depth += 1,
+                        Tok::P('(') => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                });
+                open.and_then(|m| m.checked_sub(1))
+            }
+            _ => Some(last),
+        };
+        match word.filter(|&m| word_at(toks, m).is_some_and(|w| joint_word(w) || prefix_word(w))
+            // `level` ending a line as the operand it names, which no line continues
+            && !(broken && named_at_line_end(toks, m)))
+        {
+            Some(m) => {
+                j = m;
+                words += 1;
+                prefix |= words == 1 && word_at(toks, m).is_some_and(prefix_word);
+            }
+            None if words > 1 && prefix => return Before::Prefix,
+            // an operand before the words, on their own line
+            None if j < i && !broken
+                && matches!(toks[last].0, Tok::Ident(_) | Tok::P(')' | ']')) => return Before::Joint,
+            None => break,
+        }
+    }
+    if j < i { Before::Prefix } else { Before::Nothing }
+}
+
+/// Whether the word at `i` is the name of a formal of the definition it stands in, `NAME:` in the
+/// header before the outermost brace open there.
+fn is_formal(toks: &[(Tok, Span)], i: usize) -> bool {
+    let (mut depth, mut header) = (0usize, 0usize);
+    // where the header of the braces open here starts, and the brace
+    let mut open = None;
+    for (k, (t, _)) in toks[..i].iter().enumerate() {
+        match t {
+            Tok::P('(' | '[') => depth += 1,
+            Tok::P('{') => {
+                if open.is_none() && depth == 0 {
+                    open = Some((k, header));
+                }
+                depth += 1;
+            }
+            Tok::P(')' | ']' | '}') => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && *t == Tok::P('}') {
+                    (open, header) = (None, k + 1);
+                }
+            }
+            Tok::Nl if depth == 0 => header = k + 1,
+            _ => {}
+        }
+    }
+    open.is_some_and(|(brace, from)| (from..brace).any(|k| {
+        word_at(toks, k) == word_at(toks, i) && toks[k + 1].0 == Tok::P(':')
+    }))
+}
+
 /// A word: a letter or `_`, then letters, digits and `_`, whatever the grammar keeps it for.
 pub fn is_word(s: &str) -> bool {
     let mut cs = s.chars();

@@ -43,9 +43,11 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   renumbered into the destination and every reference follows, and a constraint comes along
   exactly when all its entities did.  `without` keeps what is not deleted, `copy` keeps the
   selection (so a clipboard is an ordinary sketch document), `paste` grafts one sketch onto
-  another at an offset, and a drag's `Part` is the same walk.  JSON is now the *export* format,
-  derived rather than canonical; `io::dumps` is still what the Rust tests and the benchmarks
-  compare against.
+  another at an offset, and a drag's `Part` is the same walk.  **The document's file is its source**
+  (#6; `web/src/app/files.ts`): Save writes `view.source` as `sketch.sv` (a draft as typed, a
+  project's file under its name), Open reads a `.sv`, and the JSON of a sketch — which holds no
+  comment, component or curve family — is only imported, never written by the app.  `io::dumps` is
+  still what the Rust tests and the benchmarks compare against.
   - **The walk's answer is a `Renumbering`**: each source entity to the one it became, each
     stated constraint to its copy, and what was made in the order it was made.  `rebuild` (a
     sketch of its own: the source's unit, presentation and root choices) and `graft_onto` (added
@@ -396,7 +398,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   (above).  A face is held by the plane already lying on it (`Document.facePlane`: a prism's cap
   on its profile's plane is that plane), else by one written touching it (`sketchOnFace`, one
   undoable edit), so what is drawn follows the face (`app.test.ts`, "held to a plane, what is
-  drawn is drawn in it …", "held to a face, …").
+  drawn is drawn in it …", "held to a face, …").  **Point here**, on a face in the same menu
+  (#373), puts one point where the click met it and holds it to the face, flat or turned
+  (`Document.pointOnFace`, `edit::point_on_face`: `p0 in boundary(part.ring.section.side)`), one
+  undoable edit, the point selected; a face that is no set yet is refused in the elaborator's words
+  (`edit_datums.rs`'s `a_point_put_on_a_face_is_held_to_it`; `app.test.ts`, "a point put on a
+  face …").
   Extrude and Revolve take the
   region on the nearest plane under the pointer that has one (`planesAt`, `solids::regionAt`),
   else on the page.  A plane dropped with nothing selected, and a section turned on, are set off
@@ -868,7 +875,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   (`hidden.selectionRow`).  The tree is rebuilt only when the outline's shape changes (spans
   aside, which every splice moves), never on a drag, and a row's children are made when it is
   first opened.  Gates: `tests/outline.rs` and `web/src/test/outline.test.ts`.
-- **What the workspace shows, by kind** (#678; `model::Kinds`, `Sketch::set_kinds`, FFI
+- **What the workspace shows, by kind** (#678; `model::Kinds`, whose words and bits
+  the registry publishes as `shown` and the page's `KIND_BIT` is held to,
+  `the_registry_publishes_every_kind_and_its_bit`, `shown.test.ts`; `Sketch::set_kinds`, FFI
   `gcs_sketch_set_shown_kinds`; `SketchView.kinds`, View ▸ Show in `main.ts`): beside the rows the
   outline hides, the **kinds** — objects `⇧O` (the whole object, where `⇧⌘B` is only its surfaces),
   planes `⇧P` (a pane and its frame), axes `⇧A`, sketches `⇧S` (lines, circles, arcs, curves,

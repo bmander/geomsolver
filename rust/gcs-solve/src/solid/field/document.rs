@@ -186,14 +186,16 @@ fn extruded(sk: &Sketch,face: usize,range: [f64;2],draft: f64) -> Result<Extrude
 
 /// The ordinates a prism through everything (#737) spans along its section's normal: across the
 /// supports of the material of every body it is applied to, each read from where that use puts the
-/// section (`document::through_span`).  Refused where a source has no bounded support, or nothing
-/// is applied to.
-fn through_range(sk: &Sketch,tool: usize,basis: &Basis,
+/// section (`document::through_span`).  A source that holds `nowhere` — what a round fills at an
+/// edge it only cuts — spans nothing, as the exact recipe's walk leaves it out (#904 B7).
+/// Refused where any other has no bounded support, or nothing is applied to.
+fn through_range(sk: &Sketch,tool: usize,basis: &Basis,nowhere: &dyn Fn(u32) -> bool,
                  support: &dyn Fn(u32) -> Result<Option<V>,crate::interval::Error>)
     -> Result<[f64;2],String> {
     let bounds = |body: u32| -> Result<crate::solid::Box3,String> {
         let mut corners = Vec::new();
         for o in crate::solid::document::material_sources(sk,body)? {
+            if nowhere(o) { continue; }
             let b = support(o).map_err(|e| format!("material field: {e:?}"))?
                 .ok_or("a through extent needs every material source bounded")?;
             corners.extend([b.map(|x| x.bounds()[0]),b.map(|x| x.bounds()[1])]);
@@ -277,7 +279,9 @@ fn read(sk: &Sketch,solid: usize,axis_tolerance: f64,left_out: &std::collections
                     [from.value,to.value],draft.as_ref().map_or(0.,|d| d.value))?.into()),
                 SolidDef::Through {face} => {
                     let (basis,_) = face_loops(sk,*face as usize)?;
-                    let range = through_range(sk,i,&basis,&|o| get(o).support_bounds())?;
+                    // (one `left_out` is material still, whose extent the profile spans)
+                    let nowhere = |o: u32| empty.contains(&(o as usize)) && !left_out.contains(&(o as usize));
+                    let range = through_range(sk,i,&basis,&nowhere,&|o| get(o).support_bounds())?;
                     Snapshot::Static(extruded(sk,*face as usize,range,0.)?.into())
                 }
                 SolidDef::Placed {source,motion,at} => get(*source)
@@ -356,6 +360,15 @@ impl SpatialField {
 }
 
 impl MaterialField {
+    /// The solid of `terms`, each put on, cut from or met with what the terms before it make: a
+    /// static field, read as one, where every term is static, and swept only where one is swept (a
+    /// ball's tube, which is static material to every sweep beside it: `admission::static_remainder`).
+    pub(crate) fn of_terms(sk: &Sketch,stock: usize,terms: &[(usize,BodyWord)],axis_tolerance: f64) -> Result<Self,String> {
+        let one = |i: usize| read(sk,i,axis_tolerance,&Default::default());
+        let mut body = one(stock)?;
+        for &(i,word) in terms { body = body.combine(one(i)?,word).map_err(|e| format!("{e:?}"))?; }
+        Ok(body.material())
+    }
     /// Read ordinary static solids, continuous motion sweeps and their placed or
     /// Boolean combinations. Swept sources must themselves be static. This owns
     /// one solved snapshot; no query rereads source parameters or samples a mesh.

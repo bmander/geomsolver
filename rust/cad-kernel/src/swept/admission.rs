@@ -109,33 +109,31 @@ impl Reads {
 
 /// What one sample of a tool face says of itself alone, for the fine pass: its point, the rate of its
 /// contact condition, and — where its roots could be found — each root, whether it is in the blank,
-/// and for one that is, the generated surface's area factor there (`area_factor`).
-struct Sampled { s: SurfacePoint,rate: Option<NormalVelocity>,roots: Option<Vec<(TimedContact,bool,Option<f64>)>> }
+/// and for one that is, the generated surface's area factor there and its way (`area_factor`).
+struct Sampled { s: SurfacePoint,rate: Option<NormalVelocity>,roots: Option<Vec<(TimedContact,bool,Option<(f64,f64)>)>> }
 
-/// E3's area factor at a contact `t` of the tool point at (u, v) of face `patch`: the generated
-/// surface's oriented area factor on the same branch, by central differences, against the tool
-/// surface's own. None where a neighbouring root or point cannot be read, or the tool's own area
-/// vanishes.
-fn area_factor(surface: &ToolSurface,patch: usize,
-    roots: &(dyn Fn(usize,f64,f64) -> Result<Vec<TimedContact>,PointContactError>+Sync),t: &TimedContact,u: f64,v: f64) -> Option<f64> {
-    let h = 1e-5;
-    let (ua,ub) = ((u-h).max(0.),(u+h).min(1.));
-    // round a revolution `v` comes back; along a prism it stops at the caps
-    let wrap = |vv: f64| if surface.periodic() { vv.rem_euclid(1.) } else { vv };
-    let (va,vb) = if surface.periodic() { (v-h,v+h) } else { ((v-h).max(0.),(v+h).min(1.)) };
-    let near = |uu: f64,vv: f64| -> Option<V> {
-        roots(patch,uu,wrap(vv)).ok()?.into_iter()
-            .filter(|x| x.root.branch == t.root.branch)
-            .min_by(|a,b| (a.root.time-t.root.time).abs().total_cmp(&(b.root.time-t.root.time).abs()))
-            .map(|x| x.contact.position)
-    };
-    let (Some(fa),Some(fb),Some(ga),Some(gb)) = (near(ua,v),near(ub,v),near(u,va),near(u,vb)) else { return None };
-    let at = |uu: f64,vv: f64| surface.at(uu,wrap(vv)).map(|s| s.position).ok();
-    let (Some(sa),Some(sb),Some(ta),Some(tb)) = (at(ua,v),at(ub,v),at(u,va),at(u,vb)) else { return None };
-    let (du,dv) = (ub-ua,vb-va);
-    let area = norm(cross(sub(sb,sa).map(|x| x/du),sub(tb,ta).map(|x| x/dv)));
-    if area == 0. { return None; }
-    Some(dot(cross(sub(fb,fa).map(|x| x/du),sub(gb,ga).map(|x| x/dv)),t.contact.normal)/area)
+/// **E3's reading of a contact at the tool point `(u, v)` of face `surface`, at the roll `time`**
+/// (#1119): the generated surface's oriented area factor there on the contact's own branch, against
+/// the tool surface's, and which way that factor times the contact condition's rate `f_t` runs.
+///
+/// The contact's time moves over the tool's chart by `t_u = −f_u/f_t`, `t_v = −f_v/f_t`, and the
+/// tool point's velocity in the face's own rates is `l S_u + m S_v`, so the generated surface's
+/// `Σ_u × Σ_v` is `(1 − (l f_u + m f_v)/f_t) S_u × S_v`: the factor is `−F″/f_t`, `F″` the second
+/// rate by the roll of the fixed point's distance from the tool (`smooth::second_rate_of`), and the
+/// product `−F″`, which stays finite where two contact times merge. Closed forms: nothing is read
+/// beside the point. None where the tool's normal is not defined.
+///
+/// (Public for the tests.)
+#[doc(hidden)]
+pub fn area_factor(surface: &ToolSurface,path: &Trajectory,time: f64,u: f64,v: f64) -> Option<(f64,f64)> {
+    let s = surface.at(u,v).ok()?;
+    let m = pose_at(path,time).ok()?;
+    let w = crate::trajectory::Twist::body(m);
+    let rate = super::generating::Form::of(path).ok()?.velocity_rate(&m,w.omega,s.position);
+    let second = surface.second(u,v,&s)?;
+    let bent = super::smooth::second_rate_of([s.du,s.dv],|| second,w.velocity(s.position),rate,w.omega)?;
+    let n = crate::util::space::unit(cross(s.du,s.dv));
+    Some((-bent/dot(n,rate),-bent))
 }
 
 /// The coarse pass's `j`-th of `n` stations of `v` over a face: round a revolution `n` steps of a
@@ -703,7 +701,7 @@ pub(crate) fn check(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),options: &S
                 let rate = c.normal_velocity(s);
                 let roots = roots(patch,u,v).ok().map(|list| list.into_iter().map(|t| {
                     let within = inside(t.contact.position);
-                    let factor = if within { area_factor(surface,patch,&roots,&t,u,v) } else { None };
+                    let factor = if within { area_factor(surface,c.path,t.root.time,u,v) } else { None };
                     (t,within,factor)
                 }).collect());
                 Some(Sampled {s,rate,roots})
@@ -772,7 +770,7 @@ pub(crate) fn check(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),options: &S
                 let Some(list) = list else { near_double_roots += 1; continue };
                 // every root read, as a pass over them reads them
                 for (t,within,_) in &list { own.borrow_mut().push(t.contact.position,*within); }
-                let found: Vec<&(TimedContact,bool,Option<f64>)> = list.iter().filter(|x| x.1).collect();
+                let found: Vec<&(TimedContact,bool,Option<(f64,f64)>)> = list.iter().filter(|x| x.1).collect();
                 if found.len() > 1 {
                     return Err((Row::Single,format!("a tool point touches the blank at roll {:.4} and again at {:.4}",
                         found[0].0.root.time,found[1].0.root.time),Some(found[1].0.contact.position)));
@@ -788,7 +786,7 @@ pub(crate) fn check(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),options: &S
                     // (`area_factor`), against the tool surface's own. The face it is generated
                     // by is named: which of a crown's flanks undercuts its member is what a
                     // designer changes (#904 A2).
-                    let Some(factor) = factor else { continue };
+                    let Some((factor,way)) = factor else { continue };
                     if factor.abs() < options.least_factor {
                         let said = undercut(c,patch,inside,options).map_or_else(
                             || format!("the surface `{}` generates has an area factor of {factor:.3e}, a fold",
@@ -796,10 +794,7 @@ pub(crate) fn check(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),options: &S
                         return Err((Row::Fold,said,Some(t.contact.position)));
                     }
                     least = least.min(factor.abs());
-                    let e = 1e-6;
-                    let Some(g) = &rate else { continue };
-                    let (Ok(g0),Ok(g1)) = (g.at(t.root.time-e),g.at(t.root.time+e)) else { continue };
-                    let side = usize::from(factor*(g1-g0) < 0.);
+                    let side = usize::from(way < 0.);
                     let entry = signs.entry((patch,t.root.branch)).or_insert(([0,0],[None,None]));
                     entry.0[side] += 1;
                     if entry.1[side].is_none() { entry.1[side] = Some(t.contact.position); }

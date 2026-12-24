@@ -188,7 +188,7 @@ of over its own box, the lowest operand's first.
 ## A class takes the index of a surface given the arrangement that a face of it is the same as, in any frame
 
 **Gate:** `arrangement::a_face_takes_the_index_of_a_surface_given_it_is_the_same_as_in_any_frame`,
-`swept_rings::the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands`,
+`swept_rings::the_tumbling_torus_comes_to_one_solid_wherever_its_start_poses_seam_stands`,
 `swept_rings::the_full_turn_is_built_wherever_its_end_poses_seams_stand`.
 
 **A class takes the index of a surface given the arrangement (`give`) that one of its faces'
@@ -198,7 +198,7 @@ found from a face on it however either is written — and only an index no other
 never one read the same over a region alone, which would join what the classes parted.
 `arrangement::a_face_takes_the_index_of_a_surface_given_it_is_the_same_as_in_any_frame` (a torus's
 meeting with a plane given on the torus with its seam turned, laid as given) and
-`swept_rings::the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands` and
+`swept_rings::the_tumbling_torus_comes_to_one_solid_wherever_its_start_poses_seam_stands` and
 `the_full_turn_is_built_wherever_its_end_poses_seams_stand` are the gates.
 
 ## An arrangement's tolerance is one value passed in, and every reach of it is named

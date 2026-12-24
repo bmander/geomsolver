@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { callouts } from '../core/callout.js';
+import { REGISTRY } from '../core/constraints.js';
 import { KIND_BIT, Line, Plane, Point, fromWire } from '../core/model.js';
 import type { Primitive, ShownKind } from '../core/model.js';
 import type { Row } from '../core/outline.js';
@@ -25,6 +26,10 @@ import { dblclickAt, docView, row, seenAt } from './views.js';
 (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame ??= () => {};
 
 await initCore();
+
+test('the kinds the page turns off are the core\'s, bit for bit and in its order', () => {
+  assert.deepEqual(Object.entries(KIND_BIT), REGISTRY().shown.map((k) => [k.name, k.bit]));
+});
 
 /** A line and a circle on the front, a fixed point and a free one, a dimension, an axis standing
  *  up beside them and a disc made of the circle — the core's gate (`tests/workspace.rs`). */
