@@ -300,23 +300,26 @@ fn worm_on(degrees: f64) -> Brep {
 /// smooth road and its latent plug through `sweeps::cut_from`): the ring between radii 40 and 52
 /// whose face is a cone falling 1.4 across it, cut by the worm turning 30 times as the gear turns
 /// once, built and judged — its 30 tooth spaces, 185 faces — with the worm screwed from its section
-/// at three turns, a radian and more apart, each face of it parted every half turn from there, so
+/// at four turns, a radian and more apart, each face of it parted every half turn from there, so
 /// its pieces of contact, their walls and the crossings between them are fitted differently: the
 /// same solid, each volume within 1e-10 of the first's, and within 1e-7 of cadrs's
 /// (19123.820876361762, brep-bench's `swept/spiroid-face-gear-hobbed-by-its-worm`, which no third
 /// kernel has built). The first was refused before a crossing's end was read along the way it runs
 /// (`general::ended_at_corners`), its march 1.3e-5 short of its walls' shared corner; the third
 /// before a stretch of the crest's edge was walked by its length (`Smooth::arc`), the vertex
-/// between two half turns of the edge passing along it across the roll.
+/// between two half turns of the edge passing along it across the roll; the fourth before a wall's
+/// two sides leaving its corner along one another were one vertex at two places of its outline
+/// (`boolean::nodes_apart`, #1104), 9.5e-5 apart in its parameters.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 170 s: the spiroid hobbed whole three times")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about 160 s: the spiroid hobbed whole four times")]
 fn the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted() {
     use cad_kernel::build::revolve;
     let quad = polygon(&[[40.,0.,-9.],[52.,0.,-9.],[52.,0.,-1.7],[40.,0.,-0.3]]);
     let ring = revolve(&quad,[0.;3],[0.,0.,1.],TAU).unwrap();
     let tol = cad_kernel::geom::tolerance(ring.size());
     let mut volumes = Vec::new();
-    for (s0,s1) in [(-3.5,55.5),(-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.),(-TAU/2.-FRAC_PI_2-2.9,52.+TAU/2.+FRAC_PI_2+1.)] {
+    for (s0,s1) in [(-3.5,55.5),(-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.),(-TAU/2.-FRAC_PI_2-2.9,52.+TAU/2.+FRAC_PI_2+1.),
+        (-TAU/2.-FRAC_PI_2-5.4,52.+TAU/2.+FRAC_PI_2+1.)] {
         let cut = cad_kernel::sweeps::cut_from(&ring,&crate::tapered::spiroid_worm(s0,s1,true),&path(),[0.,60.*std::f64::consts::PI],0.01,tol)
             .unwrap_or_else(|e| panic!("the worm screwed from {s0}: {e:?}"));
         assert_eq!(cut.faces().len(),185,"the worm screwed from {s0}");

@@ -4807,6 +4807,41 @@ fn fine_area(cycle: &[Half],f: &Face,out: &[WEdge],pool: &Pool) -> f64 {
 /// as much as a step along an arc turns its chord, a ten-thousandth of the arc's angle.
 const TANGENT_TIE: f64 = 1e-3;
 
+/// **The nodes of a face's halves where its own outline passes a vertex twice within a node's
+/// width** (#1104): two sides of a sheet leaving a corner along one another, a crossing of either
+/// within the tolerance of both, is one vertex on each, the corner between them — and one node of
+/// `NODE`, where the outline pinches off its own corner and two ways in have one way on. Each arrival
+/// of the outline (the halves walked one way alone) at a node is joined to its nearest departure
+/// there, each such pair a node of its own, and a cut's end is at the nearest of them. `ends` the
+/// halves' nodes, read anew; none where the outline passes no node twice.
+fn nodes_apart(halves: &[Half],nodes: &[(u32,Uv)],ends: &[(usize,usize)]) -> Option<Vec<(usize,usize)>> {
+    let mut uses: BTreeMap<u32,usize> = BTreeMap::new();
+    for h in halves { *uses.entry(h.edge).or_default() += 1; }
+    let outline: Vec<usize> = (0..halves.len()).filter(|&i| uses[&halves[i].edge] == 1).collect();
+    let off = |p: Uv,q: Uv| (p[0]-q[0]).dhypot(p[1]-q[1]);
+    let mut apart = ends.to_vec();
+    let mut next = nodes.len();
+    for n in 0..nodes.len() {
+        let mut into: Vec<usize> = outline.iter().copied().filter(|&i| ends[i].1 == n).collect();
+        let mut from: Vec<usize> = outline.iter().copied().filter(|&i| ends[i].0 == n).collect();
+        if into.len() < 2 || into.len() != from.len() { continue }
+        let mut places: Vec<(usize,Uv)> = Vec::new();
+        while let Some((_,x,y)) = (0..into.len()).flat_map(|x| (0..from.len()).map(move |y| (x,y)))
+            .map(|(x,y)| (off(halves[into[x]].to,halves[from[y]].from),x,y)).min_by(|a,b| a.0.total_cmp(&b.0)) {
+            let (i,j) = (into.swap_remove(x),from.swap_remove(y));
+            let id = if places.is_empty() { n } else { next += 1; next-1 };
+            (apart[i].1,apart[j].0) = (id,id);
+            places.push((id,halves[i].to));
+        }
+        let nearest = |p: Uv| places.iter().min_by(|a,b| off(a.1,p).total_cmp(&off(b.1,p))).map_or(n,|x| x.0);
+        for (i,h) in halves.iter().enumerate().filter(|(i,_)| !outline.contains(i)) {
+            if ends[i].0 == n { apart[i].0 = nearest(h.from); }
+            if ends[i].1 == n { apart[i].1 = nearest(h.to); }
+        }
+    }
+    (next > nodes.len()).then_some(apart)
+}
+
 /// The face split into pieces by its halves: each piece its outer cycle and its holes.
 fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -> Result<Vec<Vec<Vec<Half>>>,KernelError> {
     // (an edge all within the tolerance of one point bounds nothing: a piece of a
@@ -4952,14 +4987,15 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
         if !pruned { break }
     }
     let spurs = dead;
-    let walk = |dead: &[bool],forced: bool| -> Result<Vec<Vec<usize>>,KernelError> {
-        let mut outgoing: Vec<Vec<usize>> = vec![Vec::new();nodes.len()];
+    let walk = |ends: &[(usize,usize)],dead: &[bool],forced: bool| -> Result<Vec<Vec<usize>>,KernelError> {
+        let count = ends.iter().map(|e| e.0.max(e.1)+1).max().unwrap_or(0);
+        let mut outgoing: Vec<Vec<usize>> = vec![Vec::new();count];
         for (i,&(s,_)) in ends.iter().enumerate() { if !dead[i] { outgoing[s].push(i); } }
         // At a two-in/two-out junction one interior cut has a
         // reverse use. It cannot return along itself, so its other
         // exit is reserved. The boundary must continue onto the cut,
         // even when their tangent directions are indistinguishable.
-        let mut incoming = vec![0usize;nodes.len()];
+        let mut incoming = vec![0usize;count];
         for (i,&(_,t)) in ends.iter().enumerate() { if !dead[i] { incoming[t] += 1; } }
         let mut seen = dead.to_vec();
         let mut cycles: Vec<Vec<usize>> = Vec::new();
@@ -5054,15 +5090,24 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
     };
     // Only revisit a failed walk on a sheet. Keep ordinary angular
     // ordering (including seam handling) whenever it closes.
-    let trace = |forced| match walk(&vec![false;halves.len()],forced) {
+    let trace = |forced| match walk(&ends,&vec![false;halves.len()],forced) {
         Err(_) if spurs.contains(&true) => {
             if super::debug() { eprintln!("pieces: the walk read again without its spurs") }
-            walk(&spurs,forced)
+            walk(&ends,&spurs,forced)
         }
         r => r,
     };
     let cycles = match trace(false) {
-        Err(_) if f.surface.sheet() => trace(true)?,
+        Err(_) if f.surface.sheet() => match trace(true) {
+            Err(e) => match nodes_apart(halves,&nodes,&ends) {
+                Some(apart) => {
+                    if super::debug() { eprintln!("pieces: the walk read again, its outline's corners within a node of each other apart") }
+                    walk(&apart,&vec![false;halves.len()],false).map_err(|_| e)?
+                }
+                None => return Err(e),
+            },
+            r => r?,
+        },
         r => r?,
     };
     // outer cycles turn counter-clockwise (the material on their left), holes clockwise

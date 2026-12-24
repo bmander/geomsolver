@@ -158,6 +158,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Faces left in one plane by thousands of tools are read for one surface
   once each, not each against every other, and cones and tori are swept
   by a key as planes, cylinders and spheres are.
+- A sheet whose two sides leave a corner along one another, crossed within
+  the tolerance of both, is split: "a bspline's pieces do not close". The
+  spiroid's worm parted at one turn of its phase was refused for it.
 
 ## [0.42.2] - 2026-12-22
 
