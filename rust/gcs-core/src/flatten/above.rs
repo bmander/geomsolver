@@ -71,7 +71,10 @@ impl<'a, 'b> Over<'_, 'a, 'b> {
                 StmtKind::Chain(c) => {
                     found.extend(c.links.iter().filter_map(|r| self.at.get(r.root.text.as_str())));
                 }
-                StmtKind::Set(set) => self.named(&set.lit, &mut found),
+                StmtKind::Set(set) => {
+                    self.named(&set.lit, &mut found);
+                    self.family(&set.lit, &mut found);
+                }
                 _ => {}
             }
         }
@@ -91,8 +94,17 @@ impl<'a, 'b> Over<'_, 'a, 'b> {
                 }
             }
             StmtKind::Instance(inst) => self.given(inst, found),
+            StmtKind::Set(set) => self.family(&set.lit, found),
             StmtKind::Block(b) => b.body.iter().for_each(|st| self.reads(st, found)),
             _ => {}
+        }
+    }
+
+    /// What a set that says a face family (`{ p | some s: p in Ring(axis, rims).f at s }`, #744) is
+    /// walked over: what the station's call is given.
+    fn family(&self, lit: &SetLit, found: &mut Vec<usize>) {
+        if let Some((spec, _)) = super::said::family(lit) {
+            self.given(&spec.instance, found);
         }
     }
 
