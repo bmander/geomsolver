@@ -7,7 +7,7 @@
 use gcs_core::program::Elaborated;
 use gcs_core::space::{dot, norm, sub};
 
-use crate::common::{at, read};
+use crate::common::{at, ent, read};
 
 /// `src` parsed and linked, and elaborated whatever it says.
 fn elaborated(src: &str) -> Elaborated {
@@ -419,6 +419,51 @@ v := Sensed(o, q)
                       ("W207".to_string(), "Unsensed".to_string())]);
 }
 
+/// **The library's rectangle states its root** (#630): its corners run counter-clockwise from the
+/// lower left, so `--lint` names neither it nor the component that draws one, whose author could
+/// not state it from outside.  One a seed has the wrong way round is solved to the same corners.
+#[test]
+fn a_centered_rectangle_states_which_corner_is_which() {
+    let e = read("\
+unit mm
+use std
+use std.shapes
+component Board(c: point) {
+  in c.plane {
+    outline := std.shapes.CenteredRectangle(c, w: 4mm, h: 2mm)
+  }
+}
+in std.top {
+  c := point
+  fix((10mm, 5mm)) c
+  r := std.shapes.CenteredRectangle(c, w: 4mm, h: 2mm)
+  s := Board(c)
+}
+");
+    for turned in [false, true] {
+        let mut sk = e.sketch.clone();
+        if turned {
+            for (p, q) in [("r.a", "r.c"), ("r.b", "r.d")] {
+                let of = |n: &str| sk.point_params(ent(&e, n).i());
+                for (a, c) in of(p).into_iter().zip(of(q)) {
+                    let was = sk.params[a as usize].value;
+                    sk.params[a as usize].value = sk.params[c as usize].value;
+                    sk.params[c as usize].value = was;
+                }
+            }
+        }
+        assert!(gcs_core::solve::solve(&mut sk, Default::default()).success);
+        for (name, want) in [("r.a", (8.0, 4.0)), ("r.b", (12.0, 4.0)), ("r.c", (12.0, 6.0)),
+                             ("r.d", (8.0, 6.0))] {
+            let p = sk.point_xy(ent(&e, name).i());
+            assert!((p.0 - want.0).abs() < 1e-9 && (p.1 - want.1).abs() < 1e-9, "{name} {p:?}");
+        }
+        let said: Vec<String> = gcs_core::parts::roots(&e, &sk).iter().map(|d| d.message.clone())
+            .collect();
+        assert!(said.is_empty(), "{said:#?}");
+    }
+}
+
 /// **The engine states every root its parts take** (#503): `--lint` names none of its parts, and
 /// each choice it states holds through the turn — at the dead centres of both revolutions of the
 /// cycle, where the pins stand in line with the bores, and between them.
@@ -558,7 +603,8 @@ fn a_body_placing_the_frame_it_stands_in_is_refused_at_the_row() {
 
 /// **A point a definition draws in two plane formals is its own** (#529): the twin's ties are the
 /// definition's rows, so one ordinate along their common line places it — and the run with a
-/// level beside it says one thing twice there, which is refused.
+/// level beside it says one thing twice there, which is refused.  At the root the level is implied, and
+/// it is the row named, not the run that places the point.
 #[test]
 fn a_point_drawn_in_two_plane_formals_is_placed_by_its_own_rows() {
     let twin = |placed: &str| format!("\
@@ -579,6 +625,30 @@ w := Twin(std.side, std.top)
     assert!((at(&e, "w.q")[1] - 30.0).abs() < 1e-9, "{:?}", at(&e, "w.q"));
     let twice = errors(&twin("q right_of(d: 30mm) s.origin"));
     assert!(twice.iter().all(|(code, _, _)| code == "E109") && !twice.is_empty(), "{twice:?}");
+
+    let mut e = read("\
+unit mm
+use std
+use std.place (right_of)
+q := point in std.side, std.top
+in std.side {
+  q right_of(d: 30mm) std.side.origin
+}
+");
+    assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    let name = |x| e.map.name_of(x).cloned();
+    let said = |ids: &[u32]| -> Vec<String> {
+        ids.iter().map(|&id| gcs_core::io::describe_among(
+            &e.sketch, e.sketch.constraint(id).unwrap(), ids, &name)).collect()
+    };
+    assert_eq!((d.dof, d.implied.len()), (0, 1), "{d:?}");
+    assert_eq!(said(&d.implied), ["std.side.origin level(up) q, of q right_of(d: 30mm) \
+                                  std.side.origin"]);
+    // both of the word's rows named, it is the word that is said
+    let whole: Vec<u32> = e.sketch.user_constraints().iter().filter(|c| c.word.is_some())
+        .map(|c| c.id).collect();
+    assert_eq!(said(&whole), ["q right_of(d: 30mm) std.side.origin"; 2]);
 }
 
 /// A section in a plane leaned about `std.y` (#819): the plane over a construction line from

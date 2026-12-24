@@ -238,6 +238,10 @@ pub fn to_json(sk: &Sketch) -> Json {
             if sk.arc_reversed(i) {
                 o.set("reversed", true.into());
             }
+            // walked from its end by a chain (#363 S4, #528)
+            if sk.walked_back.contains(&(i as u32)) {
+                o.set("walked_back", true.into());
+            }
             // drawn in the plane through points in space (#363 S6), only where it is
             if let Some(r) = round {
                 o.set("round", round_json(r));
@@ -605,6 +609,9 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
         sk.arcs[ai].class = read_class(a);
         if a.get("reversed").is_some_and(|v| v.as_bool()) {
             sk.reversed.insert(ai as u32);
+        }
+        if a.get("walked_back").is_some_and(|v| v.as_bool()) {
+            sk.walked_back.insert(ai as u32);
         }
     }
     for s in d.get("splines").unwrap_or(&empty).arr() {
@@ -1189,6 +1196,26 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
     // solved for — so it says so wherever a constraint is read out, in the word the document
     // spells it with.
     format!("{claim}{text}")
+}
+
+/// `describe_with`, of one of a set of rows (`ids`) something is said of: a defined word may state
+/// several (`b right_of(d) a` a distance and a level, §9.9), and where the set holds some of them
+/// and not all, the row itself is named, of the word it stands in — `a level(v) b, of b
+/// right_of(d) a` — so what is said of the level is not said of the distance beside it (#529).
+pub fn describe_among(
+    sk: &Sketch,
+    c: &Constraint,
+    ids: &[u32],
+    name: &dyn Fn(EntRef) -> Option<String>,
+) -> String {
+    let whole = describe_with(c, name);
+    let beside = |o: &&Constraint| o.word == c.word && o.claim == c.claim && !ids.contains(&o.id);
+    if c.word.is_none() || !sk.user_constraints().iter().any(|o| beside(&o)) {
+        return whole;
+    }
+    let mut row = c.clone();
+    row.word = None;
+    format!("{}, of {whole}", describe_with(&row, name))
 }
 
 /// One stored argument, as the syntax that would have written it — the bridge `describe` crosses

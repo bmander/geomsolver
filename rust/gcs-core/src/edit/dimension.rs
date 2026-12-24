@@ -9,13 +9,16 @@ use super::*;
 /// `Kind::Numeric` when the text is a plain number and was one before: the topology cannot have
 /// moved, so a compiled plan survives.  A text that names anything is `Structural`, because the
 /// name may be an unknown, and that *is* a column.  A number typed over a dimension that reads a
-/// `param` (`distance(w)`) is written into the param's own line.
+/// `param` (`distance(w)`) is written into the param's own line, and one over a component's
+/// dimension that is a formal of it (`radius(r) k`) where the call gives the formal (#143).
 pub fn set_dimension(e: &Elaborated, prog: &Program, cid: u32, attr: &str, text: &str) -> Edit {
     let Some(site) = e.map.of_constraint.get(&cid) else {
         return Edit::none(prog, Some("no such constraint".into()));
     };
-    if !site.path.0.is_empty() || !in_root(prog, site.stmt) {
-        return Edit::none(prog, Some("that dimension is written inside a component".into()));
+    let inside = "that dimension is written inside a component";
+    let at_root = site.path.0.is_empty() && in_root(prog, site.stmt);
+    if !at_root && !matches!(site.path.0[..], [crate::ir::PathStep::Instance(_)]) {
+        return Edit::none(prog, Some(inside.into()));
     }
     let Some(st) = prog.stmt(site.stmt) else { return Edit::none(prog, None) };
     // the number a statement states is the unlabelled thing in its operator's parentheses
@@ -48,9 +51,22 @@ pub fn set_dimension(e: &Elaborated, prog: &Program, cid: u32, attr: &str, text:
             .map(|at| (at, at.slice(prog.text()).to_string())),
         _ => None,
     };
-    let Some((span, was)) = dim else {
+    let Some((mut span, mut was)) = dim else {
         return Edit::none(prog, Some("that argument is not a dimension".into()));
     };
+    // a body's number is the component's, and the instance's only where it is a formal: then it
+    // is the call's argument, one call's whatever others the component has
+    if !at_root {
+        let Some((inst, formal)) = prog.calling(&site.path.0, &was) else {
+            return Edit::none(prog, Some(format!("{inside}, as `{}`", was.trim())));
+        };
+        let Some(at) = inst.given(&formal.name.text) else {
+            return Edit::none(prog, Some(format!(
+                "that dimension is `{}`, which the call of `{}` does not give",
+                formal.name.text, inst.component.text)));
+        };
+        (span, was) = (at, at.slice(prog.text()).to_string());
+    }
     let was = was.as_str();
     // a dimension that reads a `param` (`distance(w)`) is edited where the number is: a plain
     // number typed over it is the param's new value, and every dimension reading it follows
@@ -64,7 +80,8 @@ pub fn set_dimension(e: &Elaborated, prog: &Program, cid: u32, attr: &str, text:
             return Edit::spliced(prog, vec![value], Kind::Structural);
         }
     }
-    let plain = crate::expr::literal(text).is_some() && crate::expr::literal(was).is_some();
+    // a call's argument may be read for more than this number (a count, a `when`)
+    let plain = at_root && crate::expr::literal(text).is_some() && crate::expr::literal(was).is_some();
     let number = Splice { at: span, with: text.trim().to_string() };
     Edit::spliced(prog, vec![number], if plain { Kind::Numeric } else { Kind::Structural })
 }

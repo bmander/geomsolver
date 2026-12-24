@@ -214,10 +214,14 @@ never reads a twin (`relations::constrain`): it relates two planes, each operand
 
 **Membership is one rule (§6.7, §6.21, 0.54, #105):** a plane is a set and `in` membership of
 it. `q coincident P` (or `l coincident P`, its ends) of a point standing in space is lowered to
-`PointE.plane` (`planes::incidences`, after `memberships`, in statement order; the statement
+`PointE.plane` (`planes::incidences`, after `memberships`; the statement
 then states nothing, `drawn` in `program.rs`), the rows `in P` makes. Kept in space, a row:
 a point with a `Deferred::Height` seed, held by a `fix`, a dual's point (`along.point`), a
-ring's, or claimed. **A point on a curve drawn in a plane is in it** (#249): `m coincident g` (pins
+ring's, or claimed. **Statement order says nothing** (P2, [0.252], #141): every such statement is
+gathered before one draws a point, a point two of them put on two planes is drawn in neither and
+each stays its row, and one on a curve drawn in a plane is drawn there whatever planes it is put
+on, before or after (`tests/membership.rs`, `the_order_of_two_planes_says_nothing`;
+`tests/curve_membership.rs`, `a_curve_draws_its_point_whatever_plane_it_is_also_on`). **A point on a curve drawn in a plane is in it** (#249): `m coincident g` (pins
 allowed), `g` a spline or a traced curve (`planes::drawn_plane`, not an extrusion) drawn in `P`, draws a
 point in space in `P`, and `g tangent l` (either way round, `at:` too, #251) a line's free ends —
 as does a line touching an arc or a circle at a point of it (`TangentCircleAt`, #243 L4:
@@ -311,7 +315,11 @@ round: the line's ends' hidden points, two rows across `P`'s normal as `AxisPerp
   points' views by membership (a point in space is its own view) and where they differ maps the 2D kind
   to its twin in space (`Distance3`, `PointLine3`, `LineLine3`, `Angle3`, `PointOnLine3`,
   `EqualLength3`, …) or refuses (E062; E040 for `side:`/`sense:`).  Radii, ordinates (their
-  form is the operands') and `project` are view-free, but a page word across views is E062;
+  form is the operands') and `project` are view-free, but a page word across views is E062 —
+  adding, where one of its points is another view's origin (`std.origin`, drawn in the front one),
+  which origin is the view's at hand, `std.top.origin` (#1056, `reading::origin_of_another`, E109's
+  over a coincidence too;
+  `refusals::a_refusal_over_another_views_origin_names_this_views`);
   `coincident` to a plane is spatial from `infix_op`.  `tests/cross_view_audit.rs` asserts the corpus's
   cross-membership relations keep their 2D kinds.
 

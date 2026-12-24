@@ -176,6 +176,13 @@ pub(super) fn literal(formal: &str) -> String {
     format!("{formal}#group")
 }
 
+/// A member of a group as it is said (`x.d.r` of `x.d#group.r`), and the formal the group is
+/// written for, where it is one written in place (`literal`).
+pub(super) fn as_given(member: &str) -> (String, Option<&str>) {
+    let marker = literal("");
+    (member.replace(&marker, ""), member.split_once(marker.as_str()).map(|(formal, _)| formal))
+}
+
 /// What an interface-typed formal was given, whole (§8.1 [0.84]): `{formal}#given`, judged once
 /// every name is known.
 pub(super) const GIVEN: &str = "#given";

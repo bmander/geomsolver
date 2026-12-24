@@ -86,6 +86,10 @@ impl<'a> Walk<'a> {
                 self.names.insert(name.clone());
                 if inst.annotations.private { self.private_names.insert(name.clone(), scope.owner.clone()); }
                 self.group_names.insert(name);
+                // what a call that is not made would have given is said at the call (#317)
+                if self.is_void(inst, &prefix) {
+                    vals.fail(inst.name.text.clone());
+                }
             }
         }
         // the root's numbers are the file's: the params of every module the file `use`s come
@@ -557,10 +561,11 @@ impl<'a> Walk<'a> {
         if let Some((_, said_abs, _)) = &set {
             let said = self.said.get(said_abs).cloned()
                 .or_else(|| self.said_by_hand(said_abs, scope))
-                .filter(|(s, _)| !self.off_its_face(s, vals));
-            if let Some((sweep, face)) = said {
+                .filter(|s| !self.off_its_face(&s.sweep, vals));
+            if let Some(super::said::Said { sweep, of, seen_from }) = said {
                 d2.sweep = Some(sweep);
-                d2.children = vec![vec![Kid::Ref(face)]];
+                d2.children = vec![vec![Kid::Ref(of)]];
+                d2.seen_from = seen_from;
                 set = None;
             }
         }
@@ -961,6 +966,10 @@ impl<'a> Walk<'a> {
         else {
             return ControlFlow::Continue(());
         };
+        // given no group where it takes one: said at the argument, and nothing of it made (#317)
+        if self.is_void(inst, scope.prefix()) {
+            return ControlFlow::Continue(());
+        }
         // a mirrored call (#578): what it makes, read from outside, is its image — but for one in
         // a ring, or in another mirrored body, whose turn or reflection an image is not composed
         // with yet
@@ -1648,9 +1657,13 @@ impl<'a> Walk<'a> {
         // An unbound numeric formal is a solver unknown, but a hint still needs a
         // starting value. Read it only in hints — where the unknown's own seed says it starts
         // (`lean: hint(20deg)`), else at zero; constraints keep the symbolic value. Traced
-        // components retain their parameterized seeds.
+        // components retain their parameterized seeds.  A face family's running number is read
+        // where its station is drawn, and so is a formal kept as text over one (`r: 10mm - 5mm *
+        // s^2`, `Held::texts`), whose scope may hold no unknown of its own (#388).
         let (seeded, home);
-        let vals: &dyn Table = if self.sym.is_none() && vals.any_unknown() {
+        let vals: &dyn Table = if self.sym.is_none()
+            && (vals.any_unknown() || !self.held.names.is_empty())
+        {
             seeded = Seeded { vals, unknowns: &self.unknowns, held: &self.held.names };
             &seeded
         } else {
@@ -1663,6 +1676,15 @@ impl<'a> Walk<'a> {
             &home
         } else {
             vals
+        };
+        // a text a later reader works out, the numbers in force written in: a kept text first, and
+        // then the running number that one reads
+        let written = |t: &str| {
+            let t = self.subst_sym(t, vals, scope);
+            match self.sym {
+                Some(_) => t,
+                None => super::values::substitute_in(&t, vals, self.units, &self.held.names),
+            }
         };
         let mut faults = Vec::new();
         // a rational spline's weights: numbers over this scope's values, dimensionless
@@ -1697,22 +1719,14 @@ impl<'a> Walk<'a> {
             // how far a direction read off geometry is turned: a number over the parameters in
             // scope, read by the build as a place's `turn:` is
             if let Some((b, _)) = ks.dir.as_mut().and_then(|d| d.turn.as_mut()) {
-                *b = if self.sym.is_some() {
-                    self.subst_sym(b, vals, scope)
-                } else {
-                    super::values::substitute_in(b, vals, self.units, &self.held.names)
-                };
+                *b = written(b);
             }
         }
         for (b, _) in d.seed_at.iter_mut().flat_map(|a| a.texts_mut()) {
             // a place's numbers are texts over the parameters in scope, read later — by the
             // trace compile off its variable table, or by the build off the geometry's seeds —
             // so the numbers in force are written in and the rest is left for that reader
-            *b = if self.sym.is_some() {
-                self.subst_sym(b, vals, scope)
-            } else {
-                super::values::substitute_in(b, vals, self.units, &self.held.names)
-            };
+            *b = written(b);
         }
         faults
     }
@@ -1740,6 +1754,10 @@ impl<'a> Walk<'a> {
                 *keep = Some(t);
                 Ok(None)
             }
+            // a number that did not work out, said where it is: the seed starts where one
+            // unwritten does, and nothing more is said (#317)
+            Err(_) if expr::parse_in(&t, self.units)
+                .is_ok_and(|p| p.body.deps().iter().any(|n| vals.failed(n))) => Ok(None),
             // the numbers in force written in, so what the build reads is geometry and nothing
             // of this scope's
             Err(_) if reads_geometry(&t, self.units) => {
@@ -2134,10 +2152,10 @@ impl Walk<'_> {
 
     /// **The sweep a set written by hand says** (#744), where the solid naming it stands in the
     /// scope the set was written in: its names read as what they name there — a face, a line, an
-    /// axis, by what declared them — and its numbers as written, so it is read as a family's
-    /// instance is (`said`).  A family's instance is read where it is bound, in its own scope,
-    /// never here.
-    fn said_by_hand(&self, abs: &str, sc: &Scope) -> Option<(crate::syntax::Sweep, Ref)> {
+    /// axis, a solid, by what declared them, or of a kind not known yet — and its numbers as
+    /// written, so it is read as a family's instance is (`said`).  A family's instance is read
+    /// where it is bound, in its own scope, never here.
+    fn said_by_hand(&self, abs: &str, sc: &Scope) -> Option<super::said::Said> {
         use crate::model::EntKind;
         let site = self.sets.made.get(abs)?;
         if site.scope().prefix() != sc.prefix() {
@@ -2151,21 +2169,22 @@ impl Walk<'_> {
             if !rest.is_empty() {
                 return None;
             }
-            self.out.iter().rev().find_map(|(st, _, _)| match &st.kind {
+            let mut kinds = self.out.iter().filter_map(|(st, _, _)| match &st.kind {
                 StmtKind::Decl(d) if d.name.key().text == key => Some(d.kind),
                 StmtKind::Chain(c) if c.closed && c.name.key().text == key => Some(EntKind::Face),
                 _ => None,
-            })
+            });
+            // (`n := base at τ` is held as each thing it may be till its base is told)
+            let kind = kinds.next()?;
+            kinds.all(|k| k == kind).then_some(kind)
         };
         let kind = |name: &str| -> Option<super::said::Bound> {
             let cached = known.borrow().get(name).copied();
-            let kind = cached.unwrap_or_else(|| {
+            Some(super::said::Bound::Own(cached.unwrap_or_else(|| {
                 let k = declared(name);
                 known.borrow_mut().insert(name.to_string(), k);
                 k
-            })?;
-            matches!(kind, EntKind::Face | EntKind::Line | EntKind::Axis)
-                .then_some(super::said::Bound::Own(kind))
+            })))
         };
         super::said::said(site.lit(), &kind)
     }

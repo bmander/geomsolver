@@ -837,9 +837,9 @@ struct Walk<'a> {
     /// Those of them a solid's declaration makes: a reference past one may name one copy's faces
     /// (`flange.drill[1]`, `Lookup::face_of_copy`).
     solid_names: BTreeSet<String>,
-    /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and the face
+    /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and what
     /// it sweeps as the set's scope names it.
-    said: BTreeMap<String, (crate::syntax::Sweep, Ref)>,
+    said: BTreeMap<String, said::Said>,
     /// A formal bound to an actual: one name for what another names.  Resolved transitively,
     /// after the walk.
     aliases: Vec<(String, Ref, Scope)>,
@@ -967,6 +967,12 @@ struct Checks {
     /// A group or set formal's alias key, where it was given, and which of the two it wants:
     /// checked against what the alias reaches once every name is known (`resolve`).
     groups: Vec<(String, Span, crate::syntax::Ty)>,
+    /// The group and set formals (`rotor.dims`) an earlier walk found given no group or set, each
+    /// said at its argument: the call's body is not walked, and what reads the instance is quiet
+    /// (#317, `expand_faces`).
+    void: BTreeSet<String>,
+    /// Those this walk finds.
+    voided: BTreeSet<String>,
     /// A `path` formal's alias key, where it was given and the formal's name: resolved with the
     /// rest (`resolve`) into `Expansion::kinds`.
     paths: Vec<(String, Span, String)>,
@@ -988,6 +994,13 @@ struct Checks {
     /// `Walk::station_text`): its geometry's, set aside where the number is written, and the
     /// unknowns it is affine in.  A text they are written into is settled with them as they are.
     settled: BTreeSet<String>,
+    /// Every definition that did not work out, by absolute name: what is wrong with it is said where
+    /// it is written, so a statement naming it says nothing more (`check_aliases`).
+    unworked: BTreeSet<String>,
+    /// Those written as a name alone (`O := std.origin`), with the reference, the scope it is read
+    /// in and what is to be said: judged once every name is known, since only then can a name for
+    /// a point be told from one for nothing (`names_as_values`).
+    named: Vec<(String, Ref, Scope, Diag)>,
     /// Where a statement read a name nothing declares (E101): the statement is not emitted, so
     /// the name never reaches the expression graph to become an unknown of its own making.
     refused: Vec<Span>,
@@ -1197,7 +1210,30 @@ pub fn expand_faces(
     unlowered: &BTreeSet<String>,
     named: &Named,
 ) -> Expansion {
-    let mut w = Walk::new(prog, units, None);
+    // a call whose group or set argument is none is said at the argument, and its body, which
+    // reads nothing else, is not walked (#317): which arguments are none is known only once every
+    // name is, so the walk that finds one is made again knowing it — and again where what is not
+    // made leaves another call an argument that names nothing
+    let mut void = BTreeSet::new();
+    loop {
+        let mut w = Walk::new(prog, units, None);
+        w.checks.void = void.clone();
+        let (expansion, found) = expand_root(w, prog, unlowered, named);
+        let known = void.len();
+        void.extend(found);
+        if void.len() == known {
+            return expansion;
+        }
+    }
+}
+
+/// The walk `w` of a program's root, and the arguments it found to be no group (`Checks::voided`).
+fn expand_root<'a>(
+    mut w: Walk<'a>,
+    prog: &'a Program,
+    unlowered: &'a BTreeSet<String>,
+    named: &Named,
+) -> (Expansion, BTreeSet<String>) {
     w.sets.unlowered = unlowered;
     w.faces.given = named.faces.clone();
     w.faces.index = named.faces.iter().map(|(solid, listed)| {
@@ -1208,11 +1244,11 @@ pub fn expand_faces(
     // A definitions-only file has nothing to expand. In particular, imported parameters must
     // not be evaluated in a unit system that only an eventual instantiating model will supply.
     if root.body.is_empty() {
-        return w.finish();
+        return w.finish_found();
     }
     let scope = Scope { prefixes: vec![String::new()], ..Scope::default() };
     w.body(&root.body, &scope, &mut Vals::default(), &[], 0);
-    w.finish()
+    w.finish_found()
 }
 
 /// Expand one component **over its formals** — the form a curve is compiled from (§6.5).
@@ -1456,7 +1492,12 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn finish(mut self) -> Expansion {
+    fn finish(self) -> Expansion {
+        self.finish_found().0
+    }
+
+    /// `finish`, and the arguments found to be no group or set where one is taken.
+    fn finish_found(mut self) -> (Expansion, BTreeSet<String>) {
         self.expand_pending();
         self.expand_fits();
         self.expand_sheets();
@@ -1494,7 +1535,8 @@ impl<'a> Walk<'a> {
             aliases = resolved;
         }
         let unmade = self.unmade();
-        Expansion {
+        let voided = std::mem::take(&mut self.checks.voided);
+        (Expansion {
             private_names: self.private_names,
             flat,
             diagnostics: self.diagnostics,
@@ -1537,7 +1579,7 @@ impl<'a> Walk<'a> {
             unbuilt: self.faces.unbuilt,
             across: self.faces.across,
             overflowed: self.overflowed,
-        }
+        }, voided)
     }
 }
 

@@ -200,7 +200,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `drawing::Loaded` (none there, a text, or why one there does not read), the drawing's error
   names the module and why — rather than a farther file or the library's copy standing in for it
   (`a_module_file_is_read_lossily_if_an_exchange_file_and_said_if_it_does_not_read`). It **invents no wording**: a per-document line is `diagnose::summary`, a
-  culprit is `io::describe_with` (`SourceMap` names, never `P0`; the app uses `gcs_elab_describe`),
+  culprit is `io::describe_with` (`SourceMap` names, never `P0`; the app uses `gcs_elab_describe`; a set of rows holding
+  some of a defined word's and not all names the row, `io::describe_among`, #529),
   `--json` is `report::*_json`.
   **Where a name landed is part of the report**: `report::positions` zips `EntKind::scalar_names`
   against `Sketch::entity_params` (`hinge.x`, `base.r`); `--where NAME` filters it (a name and
@@ -209,7 +210,15 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   faces, a panel's rulings, a development's lengths are a build each, so `--json` unasked
   publishes the drawing's numbers and no body's, as the text report builds none unasked; a
   `--where` reaching a body builds it in either (`positions_where`'s `asked`), and the JSON costs
-  what the text costs (`the_json_report_builds_no_solid_the_text_report_does_not`).
+  what the text costs (`the_json_report_builds_no_solid_the_text_report_does_not`).  **A measure
+  asked of a solid that is not built is no success** (#387): where neither its build nor a stand-in
+  measures a solid `--where` asks for — the one it names a measure of, or one under the name —
+  `report::solids_refused_where` says why, never "names nothing there", led by where the statement
+  that refused it is written (`` `part[0]` is not built: 34:3: … ``), and the
+  run exits 1 (2 where it did not solve), with `--json` too, whose refusals go to stderr.  A
+  measure read off a stand-in is there, said so, and exits as it did.  A repeated block's solid is
+  asked for by its key or as a reference writes it (`asked_by`: `part`, `part[0].volume`)
+  (`cli::a_measure_of_a_solid_not_built_exits_non_zero_and_says_where`).
   **And so is what a value came to** (#596): `Elaborated::values` is read by the same rule, each line
   `report::value_text` (`torque = 0.0864 N·m`), published as `values` (`report::values_json`);
   each claim over values is `report::value_claim_text`, said under the outcome line and published
@@ -298,6 +307,12 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   generating.md, #836) — is said against the picture as its export says it against a file, the
   exit unchanged (`a_sliver_is_said_against_each_file_and_picture`).  The PNG writer is the CLI's (`png.rs`, fixed-code
   deflate); it computes no geometry, and `tests/cli.rs` reads its pictures back.
+  **A `.svd` drawing's `--png` is its sheet** (#319, `gcs-cli/src/paper.rs`): the SVG the core
+  writes of it, rasterised, never a second layout, so the picture and `--output` are one sheet.  It
+  reads the elements the core's writer writes and refuses any other by name, so a new element in
+  the writer is given to it in the same change (`the_librarys_sheets_are_pictured`).  It has
+  `--size` and no other of a picture's words: a sheet lays out its own views
+  (`a_drawings_sheet_is_a_png`).
   **`--section PLANE` cuts what a picture draws** (`EvaluatedSolid::section`, solids.md): a view's
   word through the world origin, its normal toward that view's eye (`front` takes away what is
   nearer a front view's eye), or a model plane by its path, both read by the core

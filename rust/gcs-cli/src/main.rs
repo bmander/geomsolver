@@ -19,6 +19,7 @@
 use std::process::ExitCode;
 mod cad;
 mod objects;
+mod paper;
 mod picture;
 mod png;
 mod watch;
@@ -92,6 +93,11 @@ diagnosed, and the report says where it stands.
                         --step-assembly writes them), how many, and the box it is cut from —
                         its length, width and thickness in the document's unit, square to its
                         own faces however it stands — with the objects that are it (#940)
+    --interference      every pair of the solids shown read for shared material, no claim
+                        written: how deep each two overlap and where, deepest first.  Two that
+                        touch (a journal in its shell, a head on its gasket) do not overlap: a
+                        pair the faceting cannot tell is decided by the exact solids.  A finding,
+                        like a claim refuted, not a failure of the document
     --components        what each component is against the contract for a reusable solve
                         boundary (#452), read through its first instance: asserts only, leaves
                         freedoms, locally determined, branch chosen, and whether it reads the
@@ -126,7 +132,8 @@ diagnosed, and the report says where it stands.
                         builds it; one drawn from its field or its facets, not built (a round
                         or a shell the kernel refuses), is said, with why; --solid draws one
                         solid or one instance's objects.  Repeatable, each with its own --view,
-                        --size and --hide
+                        --size and --hide.  Of a .svd drawing it is the sheet, as --output's SVG
+                        lays it out, on white at --size
     --view VIEW         the eye --png draws from: home (default, as the workspace opens), a view
                         a sheet names (front, back, right, left, top, bottom, isometric), or
                         az,el in degrees
@@ -184,6 +191,7 @@ Examples:
     solventc part.sv --png cut.png --section front
                                               the front half taken away, the cut hatched
     solventc bot.sv --png cut.png --view front --section 'y=-12.5mm±5mm'
+    solventc part.svd --sheet a --png a.png   a drawing's sheet as a picture
                                               a slab 10mm thick, seen from the front
     solventc drawing.svd --sheet front -o front.svg
                                               one sheet of a drawing, as SVG
@@ -278,6 +286,8 @@ struct Opts {
     components: bool,
     /// `--parts`: each part, how many, and the box it is cut from (#940).
     parts: bool,
+    /// `--interference`: every pair of the solids shown read for shared material (#539).
+    interference: bool,
 }
 
 impl Default for Opts {
@@ -307,6 +317,7 @@ impl Default for Opts {
             timings: false,
             components: false,
             parts: false,
+            interference: false,
         }
     }
 }
@@ -322,6 +333,9 @@ struct Qualifiers {
     /// `--section`: the plane as written, read against the document it cuts.
     section: Option<String>,
 }
+
+/// A picture's longer side in pixels where `--size` says none.
+const PICTURE_SIZE: usize = 1200;
 
 /// What one output writes.
 enum Writes {
@@ -586,6 +600,7 @@ fn run(argv: &[String], terminal: bool) -> u8 {
             "--timings" => opts.timings = true,
             "--components" => opts.components = true,
             "--parts" => opts.parts = true,
+            "--interference" => opts.interference = true,
             "--allow-unsolved" => opts.allow_unsolved = true,
             "-h" | "--help" => {
                 print!("{USAGE}");
@@ -885,7 +900,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     if opts.lint {
         e.diags.extend(gcs_core::program::drift(&prog));
     }
-    if opts.timings {
+    if opts.timings || opts.interference {
         *places = where_written(&prog, &e);
     }
     // Nothing is said in `--json` mode, so nothing is worked out either: the collapse below is
@@ -1000,6 +1015,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     // read at the solved pose, before anything below builds or exports
     let components = opts.components.then(|| gcs_core::boundary::classify(&e, &sk));
 
+    // whether a solid `--where` asked for is not built (#387)
+    let mut unmeasured = false;
     if !opts.json {
         headline(s, r.outcome());
         if !solved {
@@ -1059,6 +1076,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 }
             }
             report_set(&sk, &e.map, "over", &d.over);
+            // the numbers that make a linkage move: change one and it locks (#67)
+            report_set(&sk, &e.map, "moves by", &d.moving);
             report_set(&sk, &e.map, "implied", &d.implied);
             // a row said twice across statements none of which can go whole (#850)
             report_set(&sk, &e.map, "said twice among", &d.said_twice);
@@ -1121,18 +1140,18 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 println!("    {}:{line}:{col}: note[{}]: {}", s.name, d.code.as_str(), d.message);
             }
         }
+        // (the JSON's are read with its positions, below)
         for q in &opts.wanted {
             let rows = wanted(&sk, &e.map, std::slice::from_ref(q));
             let values = values_wanted(&e, std::slice::from_ref(q));
-            if rows.is_empty() && values.is_empty() {
-                // a solid asked about whose build is refused: its refusal, in the core's words
-                let refused = report::solids_refused_where(&sk, &e.map, &|n| under(n, q) || under(q, n));
-                if refused.is_empty() {
-                    println!("  where {q}: the source names nothing there");
-                }
-                for why in refused {
-                    println!("  where {q}: {why}");
-                }
+            let unanswered = rows.is_empty() && values.is_empty();
+            let refused = refused_where(&sk, &e, q, unanswered);
+            if unanswered && refused.is_empty() {
+                println!("  where {q}: the source names nothing there");
+            }
+            unmeasured |= !refused.is_empty();
+            for why in refused {
+                println!("  where {q}: {why}");
             }
             for (n, v) in rows {
                 // a position is one of an entity's own numbers, which is `SpecKind::Scalar`
@@ -1165,6 +1184,19 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             code = 1;
         }
         _ => {}
+    }
+    // every pair of the solids shown (#539), where the solve landed
+    let interference = (opts.interference && solved).then(|| {
+        gcs_core::clear::interference(&sk, &gcs_core::overview::shown_objects(&sk))
+    });
+    if let Some(found) = interference.as_ref().filter(|_| !opts.json) {
+        let site = |i: usize| places.get(&progress::At::Solid(i)).map(|&lo| {
+            let (line, col) = line_col(&s.text, lo);
+            format!("{}:{line}:{col}", s.name)
+        });
+        for line in report::interference_text(&sk, found, &site) {
+            println!("  {line}");
+        }
     }
     // each export in its turn, then the pictures, of one solved sketch and its memo, so a solid
     // two of them read is built once (#592).  The pictures read a copy of it given what each
@@ -1253,7 +1285,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 };
                 let ask = picture::Ask {
                     eye,
-                    size: own.size.or(run.size).unwrap_or(1200),
+                    size: own.size.or(run.size).unwrap_or(PICTURE_SIZE),
                     solid,
                     hide,
                     section,
@@ -1302,13 +1334,21 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
         }
     }
     let positions = opts.json.then(|| {
-        Json::Obj(
-            wanted(&sk, &e.map, &opts.wanted)
-                .into_iter()
-                .map(|(n, v)| (n, Json::Num(v)))
-                .collect(),
-        )
+        let rows = wanted(&sk, &e.map, &opts.wanted);
+        for q in &opts.wanted {
+            let unanswered = values_wanted(&e, std::slice::from_ref(q)).is_empty()
+                && !rows.iter().any(|(n, _)| under(n, q));
+            for why in refused_where(&sk, &e, q, unanswered) {
+                eprintln!("solventc: --where {q}: {why}");
+                unmeasured = true;
+            }
+        }
+        Json::Obj(rows.into_iter().map(|(n, v)| (n, Json::Num(v))).collect())
     });
+    // a measure asked for and not there is no success (#387)
+    if unmeasured {
+        code = code.max(1);
+    }
     (
         code,
         opts.json.then(|| {
@@ -1319,6 +1359,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                                    components.unwrap_or(Json::Null), &opts.wanted);
             if let Some(Ok(parts)) = &cut {
                 doc.set("cutList", gcs_core::stock::json(&sk, parts));
+            }
+            if let Some(found) = &interference {
+                doc.set("interference", report::interference_json(&sk, found));
             }
             // the claims `solidClaims` leaves out, so an empty list is not read as none stated
             if opts.no_check && d.is_some() && !sk.solid_claims.is_empty() {
@@ -1447,16 +1490,38 @@ fn export(sk: &Sketch, e: &mut Elaborated, s: &Source, opts: &Opts, o: &Output, 
     ok
 }
 
+/// What a run asks of a drawing that only a model answers: a file of its solids, or a picture's
+/// words for an eye on them.  A sheet's views are the drawing's own, so its picture has a size
+/// and nothing else to say.
+fn not_a_sheets(opts: &Opts) -> Option<String> {
+    let solids = opts.outputs.iter().any(|o| !matches!(o.writes, Writes::Png(_)));
+    if solids || opts.outputs.is_empty() && opts.run.solid.is_some() {
+        return Some("STL/STEP/glTF export selects geometry from a .sv model, not a .svd drawing".into());
+    }
+    let told = |q: &Qualifiers| [("--solid", q.solid.is_some()), ("--view", q.view.is_some()),
+                                 ("--hide", q.hide.is_some()), ("--section", q.section.is_some())];
+    opts.outputs.iter().map(|o| &o.own).chain([&opts.run]).flat_map(told).find(|(_, given)| *given)
+        .map(|(flag, _)| format!("`{flag}` says how a .sv model is pictured; a .svd drawing's sheet \
+            lays out its own views"))
+}
+
 fn check_drawing(s: &Source, opts: &Opts) -> (u8, Option<Json>) {
-    let result = if !opts.outputs.is_empty() || opts.run.solid.is_some() {
-        Err(gcs_core::drawing::Error { span: Default::default(),
-            message: "STL/STEP/glTF/PNG export selects geometry from a .sv model, not a .svd drawing".into() })
-    } else {
-        gcs_core::drawing::compile_with(&s.text, &s.name, opts.sheet.as_deref(), &opts.set,
-                                        &mut load_beside)
+    let result = match not_a_sheets(opts) {
+        Some(message) => Err(gcs_core::drawing::Error { span: Default::default(), message }),
+        None => gcs_core::drawing::compile_with(&s.text, &s.name, opts.sheet.as_deref(), &opts.set,
+                                                &mut load_beside),
     };
     match result {
         Ok(compiled) => {
+            for o in &opts.outputs {
+                let Writes::Png(path) = &o.writes else { continue };
+                let size = o.own.size.or(opts.run.size).unwrap_or(PICTURE_SIZE);
+                let written = paper::render(&compiled.svg, size)
+                    .and_then(|p| cad::output::write(path, &png::encode(p.width, p.height, &p.rgb)));
+                if let Err(e) = written {
+                    eprintln!("solventc: {path}: {e}"); return (1, None);
+                }
+            }
             if let Some(path) = &opts.output {
                 if let Err(e) = std::fs::write(path, compiled.svg) {
                     eprintln!("solventc: {path}: {e}"); return (1, None);
@@ -1497,7 +1562,8 @@ const SHOW: usize = 8;
 fn report_set(sk: &Sketch, map: &gcs_core::program::SourceMap, what: &str, ids: &[u32]) {
     for id in ids.iter().take(SHOW) {
         if let Some(c) = sk.constraint(*id) {
-            println!("  {what}: {}", io::describe_with(c, &|e| map.name_of(e).cloned()));
+            let name = |e| map.name_of(e).cloned();
+            println!("  {what}: {}", io::describe_among(sk, c, ids, &name));
         }
     }
     if ids.len() > SHOW {
@@ -1520,7 +1586,7 @@ fn wanted(
     // builds, as a drawing reads it.  Never for the whole table `--json` gives unasked: the text
     // report builds nothing unasked, so the JSON costs what it costs, and `--where` asks in both
     let asked = |n: &str| names.iter().any(|q| under(n, q) || under(q, n));
-    gcs_core::brep::export::supply_exact_where(sk, &|i| asked(&sk.solids[i].name));
+    gcs_core::brep::export::supply_exact_where(sk, &|i| asked(&sk.solids[i].name) || asked(&sk.solid_name(i)));
     // a body measured from its material field or its facet term, its exact build refused, is said
     // so (#996): first where its field is to be meshed, which can take the run's time, and after
     // where its facets are read — never a measure given as the build's that is not
@@ -1529,18 +1595,25 @@ fn wanted(
     let said = say_ahead(sk, &measured, "--where");
     let all = report::positions_where(sk, map, &asked);
     for &i in &measured {
-        match sk.built_solid(i, gcs_core::solid::ApproximationPolicy::Report) {
-            Some(Ok(solid)) => say_drawn_from(sk, i, &solid, "--where", &said),
-            // a stand-in that could not be made either measures nothing: why, rather than a name
-            // the source seems not to hold (#996)
-            Some(Err(why)) if sk.field_meshed_ahead(i).is_some() => eprintln!("solventc: --where: {why}"),
-            _ => {}
+        // (one whose stand-in could not be made either measures nothing: `refused_where` says why)
+        if let Some(Ok(solid)) = sk.built_solid(i, gcs_core::solid::ApproximationPolicy::Report) {
+            say_drawn_from(sk, i, &solid, "--where", &said);
         }
     }
     if names.is_empty() {
         return all;
     }
     all.into_iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).collect()
+}
+
+/// **The solids `--where q` asks for that are not built, each with why**, in the core's words
+/// (`report::solids_refused_where`), and what makes the run exit 1 (#387): the measure asked for is
+/// not there.  Those under `q` whatever else is (`--where part` of an instance with points of its
+/// own and a solid refused); and, where nothing else answers `q` (`unanswered`), the one it is a
+/// measure of (`part.volume`).
+fn refused_where(sk: &Sketch, e: &Elaborated, q: &str, unanswered: bool) -> Vec<String> {
+    report::solids_refused_where(sk, &e.map, &e.program,
+                                 &|n| under(n, q) || (unanswered && under(q, n)))
 }
 
 /// The numbers the document names (#596) a reader asked for, by the rule `wanted` reads

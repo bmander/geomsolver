@@ -67,6 +67,10 @@ pub struct Held {
     lowerings: RefCell<BTreeMap<usize, crate::solid::MemoKey>>,
     /// What each face family's boundary reads (`family::boundary_reads`), by solid.
     families: RefCell<BTreeMap<usize, Vec<f64>>>,
+    /// Whether each solid can be built as far as it says itself (`solid::validate`, #534), by
+    /// solid and the bits of the unit it was read at: the solids it is built on, or why not.
+    #[allow(clippy::type_complexity)]
+    sound: RefCell<BTreeMap<(usize, u64), Result<Rc<Vec<u32>>, String>>>,
     /// Each body's stratum (`faces::cached`), by body.
     strata: RefCell<BTreeMap<usize, Result<std::sync::Arc<crate::solid::faces::BodyFaces>,
                                             String>>>,
@@ -90,6 +94,7 @@ impl Drop for Holding<'_> {
             self.0.boundaries.borrow_mut().clear();
             self.0.lowerings.borrow_mut().clear();
             self.0.families.borrow_mut().clear();
+            self.0.sound.borrow_mut().clear();
             self.0.strata.borrow_mut().clear();
         }
     }
@@ -155,6 +160,12 @@ impl Held {
     /// What family `si`'s boundary reads: what is held, else `walk`'s.
     pub(crate) fn family(&self, si: usize, walk: impl FnOnce() -> Vec<f64>) -> Vec<f64> {
         self.of(&self.families, si, walk)
+    }
+
+    /// What solid `si`'s own soundness at `unit` came to: what is held, else `read`'s.
+    pub(crate) fn sound(&self, si: usize, unit: f64, read: impl FnOnce() -> Result<Vec<u32>, String>)
+        -> Result<Rc<Vec<u32>>, String> {
+        self.of(&self.sound, (si, unit.to_bits()), || read().map(Rc::new))
     }
 
     /// Body `body`'s stratum: the one held, else `read`'s.

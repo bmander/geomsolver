@@ -36,6 +36,8 @@ pub enum Kind {
     Facets,
     /// A claim about solids judged, at every pose it is asked at.
     Claim,
+    /// Every pair of an assembly's solids read for shared material (`clear::interference`, #539).
+    Interfere,
     /// A drawing followed along a declared parameter (`follow::followed`).
     Follow,
     /// The planes placed from the statements about them, before the drawing is solved (#851).
@@ -173,6 +175,11 @@ impl Work {
         Work::of(Kind::Claim, text, Some(At::Stmt(stmt)))
     }
 
+    /// Every pair of `n` solids read for shared material.
+    pub fn interfere(n: usize) -> Work {
+        Work::of(Kind::Interfere, format!("{n} solids for interference"), None)
+    }
+
     /// The drawing followed along its declared parameter `name`.
     pub fn follow(name: &str) -> Work {
         Work::of(Kind::Follow, name, None)
@@ -229,6 +236,7 @@ impl Work {
             Kind::Field => ("meshed", "meshing"),
             Kind::Facets => ("faceted", "faceting"),
             Kind::Claim => ("judged", "judging"),
+            Kind::Interfere => ("checked", "checking"),
             Kind::Follow => ("followed", "following"),
             Kind::Place => ("placed", "placing"),
             Kind::Check => ("checked", "checking"),
@@ -288,6 +296,9 @@ pub enum Made {
     /// A region of the lowering table built and gated against its field (`lowering::lowered`):
     /// the dear part of a round, a region for each edge and corner of a body rounded all over.
     Lowered,
+    /// A solid's own soundness read (`solid::validate`, #534): its face tessellated and held
+    /// simple, its roll found — once for a reading held still, however many solids lead to it.
+    Validated,
 }
 
 /// What an assembly build made and what it used again (#1126). The same events tell a

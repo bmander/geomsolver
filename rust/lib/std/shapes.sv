@@ -2,7 +2,10 @@
 // polygon and a hexagon by its flats — and the shape a rope hangs in.
 
 // An axis-aligned rectangle about a supplied center. The public loop is a face boundary;
-// the diagonal only constrains the center and stays private construction geometry.
+// the diagonal only constrains the center and stays private construction geometry.  The corners
+// run counter-clockwise from the lower left: `b` lies along the plane's `u` from `a` and `c` along
+// its `v` from `b`, stated, since the rows alone hold as well with the corners relabelled by any
+// of the rectangle's reflections.
 component CenteredRectangle(center: point, w: Length, h: Length) {
   a := point hint((center.x - w / 2, center.y - h / 2))
   b := point hint((center.x + w / 2, center.y - h / 2))
@@ -12,6 +15,8 @@ component CenteredRectangle(center: point, w: Length, h: Length) {
          horizontal (cd := line(c, d)) -> vertical (da := line(d, a)) -> close
   length(w) ab
   length(h) bc
+  a distance(>= 0mm, along: u) b
+  b distance(>= 0mm, along: v) c
   private construction diagonal := line(a, c)
   center midpoint diagonal
 }

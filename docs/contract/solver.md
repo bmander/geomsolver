@@ -235,6 +235,21 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`half_turn::a_double_root_beside_parts_it_does_not_reach`).
   A double root's singular value is as small as a real freedom's, so a candidate is recognised
   only by trying it.
+  **A linkage may move by its numbers** (#67, `diagnose/mobile.rs`): three equal parallel cranks on
+  one coupler count to nothing free and move, their rows dependent at every pose of the motion
+  because of what the dimensions measure.  The Jacobian reads that as it reads a surplus, a
+  dependency with a dimension in it, so the drawing is asked: at a solution, where the numbers see
+  fewer rows than the matching past what the settle test blocked, each constraint `over` with a
+  number of its own has it changed by a hundredth, either way, and the drawing is solved again.  A
+  solution there with fewer freedoms is a linkage that **locks**, and the constraint is
+  `Diagnosis::moving` (`moves by` in the CLI, `moving` in the JSON), not `over`: `over` is a
+  dimension whose change is the next conflict.  A relation has no number to change, and goes with
+  the dimensions beside it only where every one of them is `moving`. At most `mobile::TRIED`
+  dimensions are tried, of a drawing of at most `NUMERIC_MAX` unknowns, past which all stay `over`.
+  A drag's plan has such a linkage one rigid body and holds it still, so a frame it holds short is
+  asked once whether the rows' rank is below their matching's (`diagnose::moves_uncounted`), and
+  where it is the numeric drag takes over. `tests/mobile_linkages.rs` is the gate
+  (`coupling_rods.sv`).
   **The tangent at a point of any path** (#251): `g tangent(at: m) l`, the parser reading `at:`
   as a point unless it is `start`/`end`/`p1`/`p2` — of a spline or a curve the contact's **rate**
   there held along the line, `CKind::Rate` (#365, the one kernel every rate of a contact runs,
@@ -276,20 +291,20 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   so every such row holds there), so the lines a row reads by direction are named
   (`Constraint::direction_lines`, #496: the three tangencies' line, both of `Parallel`'s and an
   unsensed `Perpendicular`'s, a spline's or a curve's tangent line, a rate's line, a `Level`'s
-  along a line, and in space both of `Perpendicular3`'s and an unsensed `Parallel3`'s (a sensed
-  one reads a nil line at a half turn, #535), `PointOnLine3`'s, `TangentCircleAt3`'s and
-  `LinePerpendicularPlane`'s — an exhaustive match over `CKind`, so a new kind says, and
-  `every_row_read_by_direction_is_declared` holds it to the kernels: every line slot of every row
-  of the Jacobian corpus is declared exactly when shrinking that line toward either end leaves the
-  residual where it was and its collapse puts it at nil whatever else) and `solve::collapsed`
-  lists every acting row with one no longer, in space, than `COLLAPSE_TOL` (the solve's own
-  relative tolerance) of the extent.  A document solve ending
-  there is a failed solve (`solve::unless_collapsed`), recovered as any is (`RECOVERIES` and
+  along a line, a `PointOnLine`'s, a `Symmetric`'s mirror, and in space both of `Perpendicular3`'s
+  and an unsensed `Parallel3`'s (a sensed one reads a nil line at a half turn, #535),
+  `PointOnLine3`'s, `TangentCircleAt3`'s and `LinePerpendicularPlane`'s — an exhaustive match over
+  `CKind`, so a new kind says, and `every_row_read_by_direction_is_declared` holds it to the
+  kernels: every line slot of every row of the Jacobian corpus is declared exactly when shrinking
+  that line toward either end leaves the residual where it was and its collapse puts it at nil
+  whatever else) and `solve::collapsed` lists every acting row with one no longer, in space, than
+  `COLLAPSE_TOL` (the solve's own relative tolerance) of the extent. A document solve ending there
+  is a failed solve (`solve::unless_collapsed`), recovered as any is (`RECOVERIES` and
   `System::at_own_sizes`; a recovery's solve that ends collapsed is never kept), else fails, status
-  `COLLAPSED`, never reported solved; the plan
-  solver falls back to the numeric solve where its root collapses one and keeps no `COLLAPSED`
-  result; `Diagnosis::collapsed` names them (report `collapsed`, the CLI's `degenerate`).  A drag
-  (`retry` off) is not judged.  `tests/collapsed_side.rs`, `tests/collapsed_tangent.rs` and
+  `COLLAPSED`, never reported solved; the plan solver falls back to the numeric solve where its root
+  collapses one and keeps no `COLLAPSED` result; `Diagnosis::collapsed` names them (report
+  `collapsed`, the CLI's `degenerate`).  A drag (`retry` off) is not judged.
+  `tests/collapsed_side.rs`, `tests/collapsed_tangent.rs`, `tests/collapsed_mirror.rs` and
   `tests/collapsed_space.rs` are the gates.
 - `Horizontal`/`Vertical` level a line; a `Level` along a view's own axis levels a *pair of
   points* with the same line kernels, and `cgraph` gives it a `virtual_line` in the ground

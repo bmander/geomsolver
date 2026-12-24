@@ -28,8 +28,9 @@ pub(super) fn validate_chain(
     for r in &c.links {
         let e = res.entity(sk, r).filter(|e| e.i() < sk.count(e.kind));
         // a round at a right turn is drawn from its end, and walked from its start as written
-        // (#576), as is an arc said to turn clockwise (#573, #952)
-        let back = |e: EntRef| e.kind == EntKind::Arc && (sk.arc_reversed(e.i())
+        // (#576), as is an arc said to turn clockwise (#573, #952), and one the chain walks from
+        // its end is drawn as written (#528)
+        let back = |e: EntRef| e.kind == EntKind::Arc && (sk.arc_runs_back(e.i())
             || sk.rounds.iter().any(|k| k.arc as usize == e.i() && k.turn < 0));
         let pair = e.filter(|e| matches!(e.kind, EntKind::Line | EntKind::Arc))
             .and_then(|e| crate::model::edge_ends(sk, e).map(|(s, t)| match back(e) {
