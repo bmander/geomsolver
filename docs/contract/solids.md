@@ -481,6 +481,17 @@ placement carries inside the blank; CLI test readers zero the offset.
   its points where the motion stands them (`GeometricEvidence::moved`).  The text says it under a
   claim refuted or undecided, the JSON (`nearest`) always.  `solid_claim.rs`'s
   `a_refuted_claim_names_the_faces_and_where`, `a_refuted_sweep_says_where_at_its_counterexample`.
+  **Every pair of an assembly is checked without a claim** (#539, `clear/assembly.rs`):
+  `solventc --interference` reads each pair of the solids shown where the drawing stands, those
+  whose boxes meet measured as `a clear(0mm) b` is.  **Contact is not interference**: a pair the
+  faceting cannot decide — a journal in its shell, whose facets cross — is decided by the volume
+  of the kernel's exact common, a film no thicker than `clear::CONTACT` of the larger solid's size
+  being what a solve leaves between two faces it put together.  So is the depth of an overlap
+  whose measure is mostly the faceting's uncertainty.  What neither reading decides is
+  undecided and says why, and a solid that does not build is said unchecked: neither is counted
+  clear.  It is a report and no verdict of the document, so the exit code is unmoved.
+  `interference.rs`'s `a_pair_that_shares_material_is_found_and_one_that_touches_is_not`,
+  `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.
   **A swept operand is measured from its exact B-rep** where this kernel builds one, at every
   pose a claim reads (#615; #904 A11 for the last three): one pose, a roll moving an operand
   rigidly, a copy re-placed along a roll, the drawing stood at an instant of a declared parameter

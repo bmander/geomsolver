@@ -174,6 +174,7 @@ mod hypoid_machine;
 mod hypoid_mill_sheet;
 mod instance_numbers;
 mod interfaces;
+mod interference;
 mod interior;
 mod iterative;
 mod io;
