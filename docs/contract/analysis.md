@@ -713,7 +713,7 @@ unless a rule names another.
   **Held to** (`a_stress_at_a_point_is_a_component_of_the_planes`, `…_of_the_solids`): a pulled
   sheet and a pulled bar read `σ`, nothing across and `σ/2` at 45° to 1e-9, in plane strain `νσ`
   across; a turned rod's inner point, no node of its mesh, within 1e-2; LE1's 92.7 MPa and LE10's
-  −5.38 MPa within 1%, and by CalculiX within 0.2%.
+  −5.38 MPa within 1%, and by CalculiX within 0.4%.
 
 - **An edge drawn off its prism's plane is itself** (#510, [0.296]; `Region::standing`,
   `bodies::On::Edge`): an edge a scenario names, parallel to the plane the face is drawn in and off
@@ -1383,7 +1383,12 @@ unless a rule names another.
   **Held to** closed forms: a stress and the same stress turned, one way, in pure shear and pressed
   alike from every side (`each_criterion_is_its_closed_form`); a bar, a sheet and a frame's member
   pulled, pushed and sheared or bent (`a_bars_safety_is_its_materials_criterion`,
-  `a_sheets_safety_…`, `beams::what_has_no_answer_says_why`).
+  `a_sheets_safety_…`, `beams::what_has_no_answer_says_why`). **And to CalculiX** within 1%
+  (`calculix_agrees_with_every_criterion`, `make test-ccx`): a bar and Kirsch's plate pulled and
+  pushed, and Lamé's cylinder, by each word. Pushed, Kirsch's plate fails by `mohr` at the hole's
+  pole, where the stress is a third of the peak, so an error of the peak's size counts three times:
+  it reads 4.06 at a reading's own size, 4.00 at half of it and 3.98 at a quarter, and the 0.02
+  estimated beside the first is under its error.
 
 - **A material is held in SI** (`Units::to_si`): pascals, and kilograms per cubic metre.  The
   same text states the same material in any document unit, inch or millimetre
@@ -1842,7 +1847,10 @@ unless a rule names another.
     It drops a point held across the thickness (the solid reading's), refuses any other hold
     across it, and refuses a solid whose caps are not square to y (`swept_across_y`).
   - A deflection at a point is interpolated by the shape functions of the element that holds
-    it. A factor of safety is the yield over the greatest nodal von Mises stress. A mode and a
+    it. A factor of safety is the material's criterion's at the nodes (`factor`), its principal
+    stresses by the characteristic cubic and not the core's rotations. A plane deck's stresses are
+    read with nothing across (`flatten`): CalculiX thickens a plane element into a solid one and
+    leaves a stress across it at a node, 1.5% of the peak beside Kirsch's hole at any mesh. A mode and a
     buckling factor are read from the `.dat`. A mass is the B-rep's volume times the density.
 
   The cases are independent and run side by side, one thread and one directory each. Every

@@ -9,7 +9,7 @@
 //!
 //! Gated on `--features gcs-core/ccx` (`make test-ccx`), with `ccx` and `gmsh` on the path.
 use super::*;
-use gcs_core::model::{EntKind, EntRef, Hold, Scenario, Sketch};
+use gcs_core::model::{Criterion, EntKind, EntRef, Hold, Scenario, Sketch};
 use gcs_core::space::{cross, distance, dot, lerp, norm, sub, unit};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -649,6 +649,51 @@ fn mises(s: &BTreeMap<usize, Vec<f64>>) -> f64 {
     }).fold(0.0, f64::max)
 }
 
+/// A plane deck's stresses as plane stress has them.  CalculiX thickens a CPS6 into a solid element
+/// whose stress across is nothing on the whole and not at a node: beside Kirsch's hole it leaves
+/// 1.5% of the peak there however fine the mesh, and the in-plane stresses above their own by
+/// `ν/(1 − ν)` of it — Hooke's law at the same strain in the plane, with nothing across.
+fn flatten(s: &mut BTreeMap<usize, Vec<f64>>, nu: f64) {
+    for v in s.values_mut() {
+        let over = nu / (1.0 - nu) * v[2];
+        (v[0], v[1], v[2]) = (v[0] - over, v[1] - over, 0.0);
+    }
+}
+
+/// The least and the greatest principal stress of a node's `(xx, yy, zz, xy, yz, zx)`: the roots
+/// of the characteristic cubic by its cosine, and not the core's rotations.
+fn extremes(v: &[f64]) -> (f64, f64) {
+    let [xx, yy, zz, xy, yz, zx] = [v[0], v[1], v[2], v[3], v[4], v[5]];
+    let mean = (xx + yy + zz) / 3.0;
+    let [a, b, c] = [xx - mean, yy - mean, zz - mean];
+    let j2 = 0.5 * (a * a + b * b + c * c) + xy * xy + yz * yz + zx * zx;
+    if j2 == 0.0 {
+        return (mean, mean);
+    }
+    let j3 = a * b * c + 2.0 * xy * yz * zx - a * yz * yz - b * zx * zx - c * xy * xy;
+    let angle = (1.5 * 3f64.sqrt() * j3 / j2.powf(1.5)).clamp(-1.0, 1.0).acos() / 3.0;
+    let r = 2.0 * (j2 / 3.0).sqrt();
+    (mean + r * (angle + 2.0 * PI / 3.0).cos(), mean + r * angle.cos())
+}
+
+/// The factor of safety CalculiX's stresses give, by the material's own criterion (§6.9).
+fn factor(m: &Material, s: &BTreeMap<usize, Vec<f64>>) -> f64 {
+    let get = |p: Property| m.get(p).unwrap();
+    match m.fails {
+        Criterion::VonMises => get(Property::Yield) / mises(s),
+        Criterion::Tresca => {
+            let shear = s.values().map(|v| extremes(v)).map(|(lo, hi)| hi - lo);
+            get(Property::Yield) / shear.fold(0.0, f64::max)
+        }
+        Criterion::Mohr => {
+            let (t, c) = (get(Property::Tension), get(Property::Compression));
+            let spent = s.values().map(|v| extremes(v))
+                .map(|(lo, hi)| hi.max(0.0) / t + (-lo).max(0.0) / c);
+            1.0 / spent.fold(0.0, f64::max)
+        }
+    }
+}
+
 /// A fresh directory for a case's files.
 fn scratch(case: &Case) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gcs-ccx-{}-{}", std::process::id(), case.name));
@@ -712,7 +757,12 @@ fn judge(case: &Case, e: &Elaborated) -> Vec<(Bracket, f64)> {
             let file =
                 |ext: &str| std::fs::read_to_string(dir.join(format!("{job}.{ext}"))).unwrap();
             match k {
-                Kind::Static => answered.fields = frd(&file("frd")),
+                Kind::Static => {
+                    answered.fields = frd(&file("frd"));
+                    if let (true, Some(s)) = (m.plane, answered.fields.get_mut("STRESS")) {
+                        flatten(s, material.get(Property::Nu).unwrap());
+                    }
+                }
                 Kind::Frequency => {
                     answered.modes = table(&file("dat"), "E I G E N V A L U E   O U T P U T", 5)
                 }
@@ -730,9 +780,7 @@ fn judge(case: &Case, e: &Elaborated) -> Vec<(Bracket, f64)> {
                     let along = b.along.map(|d| direction(sk, d));
                     doc(along.map_or(norm(u), |d| dot(u, d)), Dim::LENGTH)
                 }
-                Output::Safety => {
-                    material.get(Property::Yield).unwrap() / mises(&answered.fields["STRESS"])
-                }
+                Output::Safety => factor(material, &answered.fields["STRESS"]),
                 Output::Mode => answered.modes[b.count.unwrap() as usize - 1][3],
                 Output::Buckling => answered.buckling[0][1],
                 Output::Compliance => panic!("no case claims a compliance yet"),
@@ -796,4 +844,116 @@ fn calculix_keeps_every_claim() {
         }
     }
     assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// **CalculiX agrees with every criterion a material may fail by** (#510, [0.297]).  Three of the
+/// corpus's solids, their material failing by each word in turn: the bar, pulled and pushed along
+/// itself, whose stress is one number; Kirsch's plate, a stress concentration, pulled and pushed;
+/// and Lamé's cylinder, squeezed at its bore while its hoop is pulled.  The factor the core reads
+/// is CalculiX's within 1%, on a mesh that is not the core's, and the bar's and the cylinder's are
+/// their closed forms within 1%.  Pushed, Kirsch's plate fails by Mohr at the hole's pole, pulled
+/// at once the push, and not where the push is three times over: an error of the peak's size is
+/// three times as much of it, so the plate is read at half a reading's size, where it has
+/// converged (at a reading's own it is 4.06, 1.7% over).
+#[test]
+#[cfg_attr(not(feature = "ccx"),
+           ignore = "the CalculiX oracle: `make test-ccx`, with ccx and gmsh")]
+fn calculix_agrees_with_every_criterion() {
+    const Y: f64 = 250.0;
+    const T: f64 = 200.0;
+    const C: f64 = 700.0;
+    let words = [("vonmises", "yield: 250MPa, fails: vonmises"),
+                 ("tresca", "yield: 250MPa, fails: tresca"),
+                 ("mohr", "tension: 200MPa, compression: 700MPa, fails: mohr")];
+    // a document's scenarios written as a pull's and a push's, `scenario` the pull's
+    let both = |src: &str, pull: &str, away: &str, toward: &str| {
+        let head = &src[..src.find("\nscenario ").unwrap()];
+        let push = pull.replace("scenario pull", "scenario push").replace(away, toward);
+        format!("{head}\n{pull}{push}")
+    };
+    let by = |name: &str| CASES.iter().find(|c| c.name == name).unwrap();
+    let bar = both(&by("cantilever").src.replace("L := 1000mm", "L := 200mm"), "\
+scenario pull {
+  pinned beam.root along: std.x
+  pinned a along: std.z
+  pinned a along: std.y
+  pinned e along: std.y
+  pressure beam.tip -50MPa
+  claim safety(beam) >= 0.1
+}
+", "-50MPa", "50MPa");
+    let plate = both(by("kirsch").src, "\
+scenario pull {
+  plane stress plate
+  pinned plate.cut_x along: std.z
+  pinned plate.cut_y along: std.x
+  pinned m along: std.y
+  pressure plate.pulled -sigma
+  claim safety(plate) >= 0.1
+}
+", "-sigma", "sigma");
+    let lame = by("lame").src;
+    let tube = format!("{}\nscenario inflate {{\n  pinned tube.cut_x along: std.z\n  \
+                        pinned tube.cut_y along: std.x\n  pinned m along: std.y\n  \
+                        pressure tube.bore 60MPa\n  claim safety(tube) >= 0.1\n}}\n",
+                       &lame[..lame.find("\nscenario ").unwrap()]);
+    // the closed forms, by scenario and criterion: σ along the bar; at the bore −p, 5p/3 and 0
+    let (s, p) = (50.0, 60.0);
+    let (hoop, mises) = (5.0 * p / 3.0, p * (49.0f64 / 9.0).sqrt());
+    let exact = move |shape: &str, scenario: &str, word: &str| match (shape, scenario, word) {
+        ("cantilever", "pull", "mohr") => Some(T / s),
+        ("cantilever", "push", "mohr") => Some(C / s),
+        ("cantilever", ..) => Some(Y / s),
+        ("lame", _, "vonmises") => Some(Y / mises),
+        ("lame", _, "tresca") => Some(Y / (hoop + p)),
+        ("lame", ..) => Some(1.0 / (hoop / T + p / C)),
+        _ => None,
+    };
+    let shapes = [("cantilever", bar), ("kirsch", plate), ("lame", tube)];
+    let reports: Vec<(String, bool)> = std::thread::scope(|scope| {
+        let mut running = Vec::new();
+        for (shape, src) in &shapes {
+            for (word, states) in words {
+                running.push(scope.spawn(move || {
+                    let of = by(shape);
+                    // its own name, so its own directory beside the corpus's
+                    let name: &'static str = Box::leak(format!("{shape}_{word}").into_boxed_str());
+                    let src = src.replace("yield: 250MPa", states);
+                    let case = Case { name, src: Box::leak(src.into_boxed_str()),
+                                      solid: of.solid, reading: of.reading, answers: of.answers,
+                                      mesh: of.mesh };
+                    let e = read(&case);
+                    let core = |scenario: &str, size: f64| {
+                        let sc = &e.scenarios.iter().find(|s| s.scenario.name == scenario)
+                            .unwrap().scenario;
+                        let read = match of.reading {
+                            Reading::Plane => gcs_core::prisms::read_at(&e.sketch, sc, size),
+                            _ => gcs_core::bodies::read_at(&e.sketch, sc, size),
+                        };
+                        assert!(read.words.is_empty(), "{name}: {:?}", read.words);
+                        read.answers[0].clone().unwrap().unwrap()
+                    };
+                    let size = if of.reading == Reading::Plane { 0.5 } else { 1.0 };
+                    judge(&case, &e).into_iter().map(|(b, theirs)| {
+                        let ours = core(&b.scenario, size);
+                        let near = |v: f64, w: f64| (v - w).abs() <= 1e-2 * w;
+                        let closed = exact(shape, &b.scenario, word);
+                        let kept = near(ours, theirs)
+                            && closed.is_none_or(|w| near(ours, w) && near(theirs, w));
+                        (format!("{shape:<10} {:<7} {word:<8} core {ours:.4} calculix \
+                                  {theirs:.4} ({:+.2}%) closed {closed:.4?}, at a reading's size \
+                                  {:.4}", b.scenario, 100.0 * (ours / theirs - 1.0),
+                                 core(&b.scenario, 1.0)), kept)
+                    }).collect::<Vec<_>>()
+                }));
+            }
+        }
+        running.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    for (line, _) in &reports {
+        eprintln!("{line}");
+    }
+    let broken: Vec<&str> =
+        reports.iter().filter(|r| !r.1).map(|r| r.0.as_str()).collect();
+    assert!(reports.len() == 15 && broken.is_empty(), "{}", broken.join("\n"));
 }
