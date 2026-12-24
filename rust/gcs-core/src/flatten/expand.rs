@@ -224,8 +224,7 @@ impl<'a> Walk<'a> {
                                                m.rhs.text()));
                     }
                     for text in m2.lhs.numbers_mut().into_iter().chain(m2.rhs.numbers_mut()) {
-                        let held = &self.held.names;
-                        *text = super::values::substitute_in(text, vals, self.units, held);
+                        *text = super::values::substitute_in(text, vals, self.units, self.known());
                     }
                     self.emit(StmtKind::Measured(m2), st, scope, path);
                 }
@@ -234,8 +233,7 @@ impl<'a> Walk<'a> {
                 StmtKind::Scenario(sc) => {
                     let mut sc2 = sc.clone();
                     for text in sc2.numbers_mut() {
-                        let held = &self.held.names;
-                        *text = super::values::substitute_in(text, vals, self.units, held);
+                        *text = super::values::substitute_in(text, vals, self.units, self.known());
                     }
                     self.emit(StmtKind::Scenario(sc2), st, scope, path);
                 }
@@ -245,8 +243,7 @@ impl<'a> Walk<'a> {
                 StmtKind::Beam(b) => {
                     let mut b2 = b.clone();
                     for text in b2.numbers_mut() {
-                        let held = &self.held.names;
-                        *text = super::values::substitute_in(text, vals, self.units, held);
+                        *text = super::values::substitute_in(text, vals, self.units, self.known());
                     }
                     let abs = format!("{prefix}{}", b.name.text);
                     self.names.insert(abs.clone());
@@ -485,13 +482,12 @@ impl<'a> Walk<'a> {
         }
         if let Some(c) = d2.curve.as_mut() {
             // a point traced over a declared parameter with no interval of its own runs over the
-            // parameter's (#391 S4); a component sees none
+            // parameter's (#391 S4), the one its body declares
             if c.domain.0.is_empty() {
                 let swept = &c.swept.text;
-                let Some(p) = self.parameters.get(swept).filter(|_| scope.prefix().is_empty())
-                else {
-                    self.err(Code::E103, c.swept.span, format!("`{swept}` is no parameter the \
-                        document declares: a curve says the interval its formal runs over, `in (a, \
+                let Some(p) = self.parameter(swept, scope).cloned() else {
+                    self.err(Code::E103, c.swept.span, format!("`{swept}` is no parameter \
+                        declared here: a curve says the interval its formal runs over, `in (a, \
                         b)`, or runs over a declared `param {swept}: … over (a, b)`"));
                     return;
                 };
@@ -533,7 +529,7 @@ impl<'a> Walk<'a> {
                 return;
             }
             // the declared parameter's interval (#398 B), which `walk_family` read
-            if let Some(r) = self.parameters.get(&f.swept.text) {
+            if let Some(r) = self.parameter(&f.swept.text, scope) {
                 f.domain = (crate::syntax::num(r.from), crate::syntax::num(r.to));
             }
             let instances: Vec<String> = if legs.is_empty() {
@@ -627,14 +623,15 @@ impl<'a> Walk<'a> {
     /// `in (a, b)`, names a `param t: Angle over (a, b)` of the document, and its ends are that
     /// declaration's — the roll is an angle, so a parameter of another type is refused (a sweep's
     /// by the elaborator, since a face of the drawing swept over one is a face family, #398 B), as
-    /// is a name the document declares no parameter by (a component's body sees none).
+    /// is a name no parameter is declared by where it stands (`parameter`).  What is read of the
+    /// parameter after is by its absolute name, written in.
     fn declared_interval(&mut self, d: &mut Decl, scope: &Scope) {
         let (over, from, to, swept) = match (&mut d.sweep, &mut d.angular_span) {
             (Some(crate::syntax::Sweep::Swept { over, from, to, .. }), _) => {
-                (&*over, from, to, true)
+                (over, from, to, true)
             }
             (_, Some(crate::syntax::AngularSpan { over: Some(over), from, to, .. })) => {
-                (&*over, from, to, false)
+                (over, from, to, false)
             }
             _ => return,
         };
@@ -644,7 +641,7 @@ impl<'a> Walk<'a> {
         let name = over.name.clone();
         let refused = format!("a reading over the roll states its interval, `over {0} in (a, \
                                b)`, or runs over a `param {0}: Angle over (a, b)`", name.text);
-        let Some((dim, ends)) = self.declared_ends(&name, scope, &refused) else { return };
+        let Some((dim, ends, abs)) = self.declared_ends(&name, scope, &refused) else { return };
         // a face of the drawing may be swept over a parameter of any kind (#398 B), a face
         // family: the elaborator, which knows what the tool is, refuses a solid swept so
         if dim != crate::units::Dim::ANGLE && !swept {
@@ -654,25 +651,24 @@ impl<'a> Walk<'a> {
             return;
         }
         (*from, *to) = ends;
+        over.name.text = abs;
     }
 
-    /// **A declared parameter's interval as written** (#391 S2): its kind and its two ends as a
-    /// dimension's text at `name`, for a reading or a claim that leaves them out — or refused
-    /// (E103, saying `otherwise`) where the document declares no such parameter, or `scope` is a
-    /// component's body, which sees none.
+    /// **A declared parameter's interval as written** (#391 S2): its kind, its two ends as a
+    /// dimension's text at `name`, for a reading or a claim that leaves them out, and its absolute
+    /// name — or refused (E103, saying `otherwise`) where no such parameter is declared in the
+    /// body `scope` is (`parameter`).
     fn declared_ends(&mut self, name: &Name, scope: &Scope, otherwise: &str)
-        -> Option<(crate::units::Dim, (crate::syntax::Arg, crate::syntax::Arg))> {
-        let declared = (scope.module.is_none() && scope.prefix().is_empty())
-            .then(|| self.parameters.get(&name.text)).flatten();
-        let Some(running) = declared else {
-            let m = format!("`{}` names no parameter the document declares: {otherwise}",
+        -> Option<(crate::units::Dim, (crate::syntax::Arg, crate::syntax::Arg), String)> {
+        let Some(running) = self.parameter(&name.text, scope) else {
+            let m = format!("`{}` names no parameter declared here: {otherwise}",
                             name.text);
             self.err(Code::E103, name.span, m);
             return None;
         };
         let end = |v: f64| crate::syntax::Arg::Dim {
             text: running.dim.number_text(v, self.units), span: name.span };
-        Some((running.dim, (end(running.from), end(running.to))))
+        Some((running.dim, (end(running.from), end(running.to)), running.name.clone()))
     }
 
     /// **A face family's station** (#243 L1): the instance written in place, drawn under a key
@@ -765,19 +761,55 @@ impl<'a> Walk<'a> {
         }
         let held = format!("{}{}.{swept}", scope.prefix(), inst.name.text);
         self.held.names.insert(held, (formal.ty.dim(), 0.5 * (a + b)));
+        let call = FamilyCall { instance: inst.clone(), swept, dim: formal.ty.dim(), ends: (a, b),
+                                st: st.clone(), scope: scope.clone(), vals: vals.clone(),
+                                path: path.to_vec(), depth };
+        self.held.calls.insert(format!("{}{}", scope.prefix(), inst.name.text), call);
         self.walk_instance(&inst, st, scope, vals, path, depth)
     }
 
+    /// **One more station of a face family**, drawn under the name `name` beside the one it holds
+    /// (#243): the call as written with its running formal given the number `at`, or where that is
+    /// `None` left free — the drawing's own unknown, begun at the middle of the interval.  An
+    /// ordinary instance, so its rows are the component's; its absolute name, or the first thing
+    /// refused in it, since what a family solves station by station — a law not linear in its
+    /// number, a rate along it — a drawing's one solve does not read.
+    pub(super) fn station(&mut self, call: &FamilyCall, name: &str, at: Option<f64>)
+        -> Result<String, String> {
+        use crate::syntax::{InstArg, InstVal};
+        let FamilyCall { st, scope, vals, path, .. } = call;
+        let mut inst = call.instance.clone();
+        inst.name.text = name.to_string();
+        let span = inst.name.span;
+        let text = |v: f64| call.dim.number_text(v, self.units);
+        let value = match at {
+            Some(v) => InstVal::Expr(text(v)),
+            None => InstVal::Hint(text(0.5 * (call.ends.0 + call.ends.1)), span),
+        };
+        let label = Some(Name { text: call.swept.clone(), span });
+        inst.args.push(InstArg { label, value, span });
+        let (said, made) = (self.diagnostics.len(), self.out.len());
+        let _ = self.walk_instance(&inst, st, scope, vals, path, call.depth);
+        match self.diagnostics.iter().skip(said).position(|d| d.severity() == crate::program::Severity::Error) {
+            Some(k) => {
+                let m = self.diagnostics[said + k].message.clone();
+                self.diagnostics.truncate(said);
+                drop(self.out.take_from(made));
+                Err(m)
+            }
+            None => Ok(format!("{}{name}", scope.prefix())),
+        }
+    }
+
     /// **The parameter a face family runs over** (#398 B): `over s` names a `param s: … over (a,
-    /// b)` the document declares — a component's body sees none, so a family stands where its
-    /// parameter is declared.  Said and `None` where it names none.
+    /// b)` declared in the body the family stands in (`parameter`).  Said and `None` where it
+    /// names none.
     pub(super) fn family_parameter(&mut self, f: &crate::syntax::FamilySpec, scope: &Scope)
         -> Option<crate::model::Running> {
         let name = &f.swept;
-        let declared = (scope.module.is_none() && scope.prefix().is_empty())
-            .then(|| self.parameters.get(&name.text).cloned()).flatten();
+        let declared = self.parameter(&name.text, scope).cloned();
         if declared.is_none() {
-            let m = format!("`{0}` names no parameter the document declares: a face family runs \
+            let m = format!("`{0}` names no parameter declared here: a face family runs \
                              over one, `param {0}: Scalar over (a, b)`, and stands where it is \
                              declared", name.text);
             self.err(Code::E103, name.span, m);
@@ -1457,6 +1489,10 @@ impl<'a> Walk<'a> {
         depth: usize,
     ) {
         let mut c2 = c.clone();
+        // over a stretch of a declared parameter, the one the body it stands in declares
+        if let Some(p) = self.parameter(&crate::syntax::ref_text(&c.formal), scope) {
+            c2.formal = Ref::dotted(&p.name, c.formal.span);
+        }
         // over a declared parameter's whole interval (#633): its ends written in, as a reading
         // over it has them (`declared_interval`)
         if c.declared {
@@ -1464,7 +1500,7 @@ impl<'a> Walk<'a> {
             let refused = format!("a swept claim states its interval, `claim over {0} in (a, b) \
                                    {{ … }}`, or runs over a `param {0}: Angle over (a, b)`",
                                   name.text);
-            let Some((_, ends)) = self.declared_ends(&name, scope, &refused) else { return };
+            let Some((_, ends, _)) = self.declared_ends(&name, scope, &refused) else { return };
             (c2.from, c2.to) = ends;
         }
         for a in [&mut c2.from, &mut c2.to] { self.settle_arg(a, vals, scope); }
@@ -1692,7 +1728,7 @@ impl<'a> Walk<'a> {
             let t = self.subst_sym(t, vals, scope);
             match self.sym {
                 Some(_) => t,
-                None => super::values::substitute_in(&t, vals, self.units, &self.held.names),
+                None => super::values::substitute_in(&t, vals, self.units, self.known()),
             }
         };
         let mut faults = Vec::new();
@@ -1770,7 +1806,7 @@ impl<'a> Walk<'a> {
             // the numbers in force written in, so what the build reads is geometry and nothing
             // of this scope's
             Err(_) if reads_geometry(&t, self.units) => {
-                *keep = Some(super::values::substitute_in(&t, vals, self.units, &self.held.names));
+                *keep = Some(super::values::substitute_in(&t, vals, self.units, self.known()));
                 Ok(None)
             }
             Err(e) => Err(format!("`{t}`: {e}")),

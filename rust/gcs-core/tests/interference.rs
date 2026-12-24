@@ -328,3 +328,88 @@ fn the_engine_shares_no_material_between_its_parts() {
     assert_eq!((found.solids.len(), found.pairs()), (77, 2926));
     assert!(found.clear(), "{:?} {found:?}", overlaps(&e.sketch, &found));
 }
+
+/// **The crank clears the engine's oil pan round the whole cycle** (#539): the counterweights swing
+/// under the shaft, where the pan's step up at the front stands, and at rest none is near it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier: the crank and the pan at 37 samples of a cycle")]
+fn the_engines_crank_clears_its_pan_round_the_cycle() {
+    let e = solved(gcs_core::examples::source("engine").unwrap());
+    let sk = &e.sketch;
+    let named: Vec<usize> = shown_objects(sk).into_iter()
+        .filter(|&i| ["crank.shaft", "block.pan"].contains(&sk.solid_name(i).as_str())).collect();
+    assert_eq!(named.len(), 2);
+    let found = interference_over(sk, &sk.parameters["t"].clone(), &named,
+        &mut |_| {}).expect("followed");
+    assert_eq!((found.samples, found.pairs()), (37, 1));
+    assert!(found.clear(), "{found:?}");
+}
+
+/// **The check runs a step at a time** (#539): a page's worker steps it between looks at its
+/// messages, saying where it stands, and what it comes to is what the check run whole does.
+#[test]
+fn a_check_is_a_solid_or_a_pair_a_step_and_says_where_it_stands() {
+    use gcs_core::clear::{Checked, Checking};
+    let src = format!("{HEAD}{}{}{}{}", block("a", 0.), block("b", 8.), block("c", 18.), block("d", 60.));
+    let sk = solved(&src).sketch;
+    let mut checking = Checking::new(&shown_objects(&sk));
+    let (mut said, mut last) = (vec![], -1.);
+    while !checking.done() {
+        let p = checking.progress(&sk);
+        assert!(p.fraction >= last && p.fraction < 1., "{p:?} after {last}");
+        last = p.fraction;
+        said.push(p.doing);
+        checking.step(&sk);
+    }
+    assert_eq!(said, ["building `a`, solid 1 of 4", "building `b`, solid 2 of 4",
+                      "building `c`, solid 3 of 4", "building `d`, solid 4 of 4",
+                      "pair 1 of 2: `a` and `b`", "pair 2 of 2: `b` and `c`"]);
+    assert_eq!(checking.progress(&sk).fraction, 1.);
+    let found = checking.found();
+    let Checked::Here(here) = &found else { panic!("where the drawing stands") };
+    assert_eq!(format!("{here:?}"), format!("{:?}", check(&sk)));
+
+    // as a page lists it: the report's own words, the solids by index, and where they meet
+    let json = gcs_core::report::checked_json(&sk, &found);
+    let head = json.get("head").unwrap().as_str().to_string();
+    assert_eq!(head, "interference: 4 solids, 6 pairs (2 near): 1 sharing material");
+    assert!(!json.get("clear").unwrap().as_bool());
+    let rows = json.get("rows").unwrap().arr();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.get("kind").unwrap().as_str(), "shared");
+    assert!(row.get("said").unwrap().as_str().starts_with("`a` and `b` overlap 2mm deep"));
+    let solids: Vec<&str> = row.get("solids").unwrap().arr().iter()
+        .map(|i| sk.solids[i.as_i64() as usize].name.as_str()).collect();
+    assert_eq!(solids, ["a", "b"]);
+}
+
+/// And over a parameter, each pair kept at its worst so far: what a page is told between samples.
+#[test]
+fn a_check_over_a_parameter_says_its_sample_and_what_it_has_found_so_far() {
+    use gcs_core::clear::{Checked, Checking};
+    let sk = solved(SWUNG).sketch;
+    let (over, solids) = (sk.parameters["t"].clone(), swung(&sk));
+    let mut checking = Checking::over(&sk, &over, &solids).unwrap();
+    let (mut last, mut early) = (-1., None);
+    while !checking.done() {
+        let p = checking.progress(&sk);
+        assert!(p.fraction >= last && p.fraction < 1., "{p:?} after {last}");
+        last = p.fraction;
+        if early.is_none() && p.doing.starts_with("t = 25deg (sample 11 of 37), pair") {
+            early = Some(checking.found());
+        }
+        checking.step(&sk);
+    }
+    let count = |c: &Checked| match c { Checked::Over(s) => s.overlapping.len(), _ => panic!() };
+    assert_eq!(count(&early.expect("a sample said")), 1, "the peg in the arm, the post not reached");
+    let found = checking.found();
+    assert_eq!(count(&found), 2);
+    let Checked::Over(swept) = &found else { panic!() };
+    assert_eq!(format!("{swept:?}"),
+               format!("{:?}", interference_over(&sk, &over, &solids, &mut |_| {}).unwrap()));
+    let json = gcs_core::report::checked_json(&sk, &found);
+    let at: Vec<f64> = json.get("rows").unwrap().arr().iter()
+        .map(|r| r.get("at").unwrap().as_f64()).collect();
+    assert!((42.5..=47.5).contains(&at[0]), "{at:?}");
+}

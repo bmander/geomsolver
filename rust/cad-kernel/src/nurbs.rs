@@ -1587,8 +1587,8 @@ pub(crate) fn curvature_seams(knots: &[f64],d: usize) -> Vec<f64> {
 }
 
 /// The surface of degree `du` × `dv` through `f` on a uniform `nu` × `nv` grid of `[0, 1]²`,
-/// the samples doubled in whichever direction a sample halfway between two grid points strays
-/// from it by more than `tol`, at most 1024 × 512 — the fit and the error it measured.
+/// the samples doubled in whichever direction a sample between two grid points (halfway, and where
+/// that holds beside it, `BESIDE`) strays from it by more than `tol`, at most 1024 × 512 — the fit and the error it measured.
 pub fn fit_net(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: usize,nv: usize,tol: f64) -> Option<(Net,f64)> {
     fit_net_each(f,du,dv,nu,nv,tol).map(|(net,eu,ev)| (net,eu.max(ev)))
 }
@@ -1609,8 +1609,16 @@ fn doubled(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,mut nu: usize,mut nv: us
     loop {
         let tu: Vec<f64> = (0..=nu).map(|i| i as f64/nu as f64).collect();
         let tv: Vec<f64> = (0..=nv).map(|j| j as f64/nv as f64).collect();
-        let (net,across,ev) = net_through(f,du,dv,&tu,&tv)?;
-        let eu = across.iter().copied().fold(0.,f64::max);
+        let (net,mut across,mut ev) = net_through(f,du,dv,&tu,&tv)?;
+        let mut eu = across.iter().copied().fold(0.,f64::max);
+        // (a way whose middles hold is measured beside them before it is kept, `BESIDE`)
+        for w in BESIDE {
+            if eu <= tol {
+                for (a,b) in across.iter_mut().zip(misses_across(&net,f,&tu,&tv,w)) { *a = a.max(b); }
+                eu = across.iter().copied().fold(0.,f64::max);
+            }
+            if ev <= tol { ev = ev.max(misses_along(&net,f,&tu,&tv,w)); }
+        }
         let (grow_u,grow_v) = (eu > tol && nu < 1024,ev > tol && nv < 512);
         if !grow_u && !grow_v { return Some(Doubled {net,tu,tv,across,ev}) }
         if grow_u { nu *= 2; }
@@ -1640,12 +1648,12 @@ pub(crate) fn fit_net_refined(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: u
 /// The net through `f` at the sites `tu` × `tv`: each row along `u` the curve of degree `du` through
 /// its sites, then each column of their poles along `v` (`net_of_rows`); and how far it misses
 /// between each two of `tu` (the worst along each stretch) and between each two rows
-/// (`net_misses`).
+/// (`misses_across`, `misses_along`).
 fn net_through(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,tu: &[f64],tv: &[f64]) -> Option<(Net,Vec<f64>,f64)> {
     let rows: Vec<BSpline> = tv.iter().map(|&v| interpolate(&tu.iter().map(|&u| f(u,v)).collect::<Vec<_>>(),tu,du))
         .collect::<Option<_>>()?;
     let net = net_of_rows(&rows,tv,dv)?;
-    let (across,ev) = net_misses(&net,f,tu,tv);
+    let (across,ev) = (misses_across(&net,f,tu,tv,0.5),misses_along(&net,f,tu,tv,0.5));
     Some((net,across,ev))
 }
 
@@ -1657,13 +1665,18 @@ pub(crate) fn net_of_rows(rows: &[BSpline],tv: &[f64],dv: usize) -> Option<Net> 
     Some(Net::of(rows[0].degree,cols[0].degree,rows[0].knots.clone(),cols[0].knots.clone(),cols.into_iter().map(|c| c.poles).collect(),None))
 }
 
-/// How far `net` misses `f`: midway between each two of `us` along every row `tv` (the worst
-/// between each two), and midway between each two rows at every one of `us`.
-fn net_misses(net: &Net,f: &dyn Fn(f64,f64) -> V,us: &[f64],tv: &[f64]) -> (Vec<f64>,f64) {
-    let off = |u: f64,v: f64| crate::util::space::distance(net.point(u,v),f(u,v));
-    let across = us.windows(2).map(|w| tv.iter().map(|&v| off((w[0]+w[1])/2.,v)).fold(0.,f64::max)).collect();
-    let along = tv.windows(2).flat_map(|w| us.iter().map(move |&u| (u,(w[0]+w[1])/2.))).map(|(u,v)| off(u,v)).fold(0.,f64::max);
-    (across,along)
+/// How far `net` misses `f` the fraction `w` of the way between each two of `us`, along every row
+/// `tv` (the worst between each two).
+fn misses_across(net: &Net,f: &dyn Fn(f64,f64) -> V,us: &[f64],tv: &[f64],w: f64) -> Vec<f64> {
+    us.windows(2).map(|p| { let u = p[0]+(p[1]-p[0])*w;
+        tv.iter().map(|&v| crate::util::space::distance(net.point(u,v),f(u,v))).fold(0.,f64::max) }).collect()
+}
+
+/// How far `net` misses `f` the fraction `w` of the way between each two rows `tv`, at every one
+/// of `us`: the worst.
+fn misses_along(net: &Net,f: &dyn Fn(f64,f64) -> V,us: &[f64],tv: &[f64],w: f64) -> f64 {
+    tv.windows(2).map(|p| { let v = p[0]+(p[1]-p[0])*w;
+        us.iter().map(|&u| crate::util::space::distance(net.point(u,v),f(u,v))).fold(0.,f64::max) }).fold(0.,f64::max)
 }
 
 /// **Sites halved only where the fit misses**: `fit` reads the sites over `[0, 1]` (`start` spans
@@ -1703,12 +1716,38 @@ pub(crate) fn refined_after<T>(mut ts: Vec<f64>,first: (T,Vec<f64>),most: usize,
     }
 }
 
-/// The curve of degree `d` through `f` on a uniform grid of `[0, 1]`, refined as `fit_net` is.
+/// **Where in each span a fit is measured beside its middle**, `φ⁻²` and `φ⁻⁴` of the golden
+/// section `φ`. A fit through even sites is blind to whole turns: what it follows may wind any
+/// number of turns more a span than the fit does and stand on it at every site, and at every
+/// middle where that number is even, at every quarter where it is a multiple of four. At a
+/// fraction `w` of the span the two part by `w` of that number of turns, so no fraction of small
+/// terms will do; `φ⁻²` times a whole number `k` is no nearer a whole number than `1 / 3k`.
+pub(crate) const BESIDE: [f64;2] = [0.381966011250105,0.145898033750315];
+
+/// **Whether a fit whose middles hold has lost whole turns** (`tube::faces::fit_graded`,
+/// `swept::fit`, `swept::touched`, which halve only the spans that miss): beside a middle it misses
+/// by `miss`, past `bar`, and past `WOUND` times the most it misses by at any middle that way,
+/// `middle`. An interpolant that follows its samples is off by one smooth error over a span, about
+/// as large beside the middle as at it; one that has lost turns stands on what it follows at every
+/// middle and off it beside them, by the size of what it winds round, however small that is.
+/// What is left as it was misses by `WOUND` bars at most, being within `WOUND` of its middles'.
+pub(crate) fn wound(miss: f64,middle: f64,bar: f64) -> bool { miss > bar && miss > WOUND*middle }
+
+/// How many times its middles' miss a fit's miss beside them is where it has lost turns (`wound`).
+const WOUND: f64 = 8.;
+
+/// The curve of degree `d` through `f` on a uniform grid of `[0, 1]`, refined as `fit_net` is, and
+/// the most it was measured to miss by. **A span's middle alone does not say a fit holds**: a helix
+/// winding a whole number of turns between the middles comes back to one angle at every site and at
+/// every middle, and the line through them missed by nothing. So a fit whose middles hold is
+/// measured beside them as well (`BESIDE`) before it is kept.
 pub fn fit_curve(f: &dyn Fn(f64) -> V,d: usize,mut n: usize,tol: f64) -> Option<(BSpline,f64)> {
     loop {
         let t: Vec<f64> = (0..=n).map(|i| i as f64/n as f64).collect();
         let s = interpolate(&t.iter().map(|&t| f(t)).collect::<Vec<_>>(),&t,d)?;
-        let err = (0..n).map(|i| { let m = (t[i]+t[i+1])/2.; crate::util::space::distance(s.point(m),f(m)) }).fold(0.,f64::max);
+        let at = |w: f64| (0..n).map(|i| { let m = t[i]+(t[i+1]-t[i])*w; crate::util::space::distance(s.point(m),f(m)) }).fold(0.,f64::max);
+        let mut err = at(0.5);
+        if err <= tol { for w in BESIDE { err = err.max(at(w)); } }
         if err <= tol || n >= 4096 { return Some((s,err)) }
         n *= 2;
     }

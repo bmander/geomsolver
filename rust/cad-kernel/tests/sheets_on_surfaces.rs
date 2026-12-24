@@ -59,6 +59,23 @@ fn flat_nets_in_one_plane_are_one_surface() {
     assert!(!same(&a,&sheet_of(bent),TOL));
 }
 
+/// Two offsets of one sheet as far off it are one surface, one of them off the sheet run on; another
+/// distance off, the other way off, or off another sheet they are not.
+#[test]
+fn offsets_of_one_sheet_are_one_surface() {
+    let mut bent = flat(&[0.,4.,10.],&[0.,3.,10.],4.);
+    bent.poles[1][1][2] += 3.;
+    let off = |n: &Net,d: f64| Surface::Offset(Frame::about([0.;3],[0.,0.,1.]),Arc::new(n.clone()),d);
+    let on = bent.run_on(0,true,2.).unwrap();
+    assert!(same(&off(&bent,-2.),&off(&bent,-2.),TOL));
+    assert!(same(&off(&bent,-2.),&off(&on,-2.),TOL) && same(&off(&on,-2.),&off(&bent,-2.),TOL));
+    assert!(!same(&off(&bent,-2.),&off(&bent,-2.+5.*TOL),TOL));
+    assert!(!same(&off(&bent,-2.),&off(&bent,2.),TOL));
+    let mut other = bent.clone();
+    other.poles[1][1][2] += 1e-3;
+    assert!(!same(&off(&bent,-2.),&off(&other,-2.),TOL));
+}
+
 #[test]
 fn a_net_on_a_cylinder_or_a_ball_is_that_surface() {
     let (c,r) = ([1.,-2.,3.],2.5);

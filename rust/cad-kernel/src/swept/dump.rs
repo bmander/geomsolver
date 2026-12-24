@@ -273,6 +273,14 @@ fn rcurve(r: &mut Read,j: &Json) -> Result<Curve,KernelError> {
     })
 }
 
+/// A sheet's net, by its degrees, knots, poles and weights.
+fn net(n: &Net) -> Vec<(&'static str,Json)> {
+    let mut o = vec![("du",n.du.into()),("dv",n.dv.into()),("uknots",reals(&n.uknots)),("vknots",reals(&n.vknots)),
+        ("poles",Json::Arr(n.poles.iter().map(|r| Json::Arr(r.iter().map(|&p| v3(p)).collect())).collect()))];
+    if let Some(w) = &n.weights { o.push(("weights",Json::Arr(w.iter().map(|r| reals(r)).collect()))) }
+    o
+}
+
 /// A surface written by its exact parameters.
 fn surface(out: &mut Written,s: &Surface) -> Result<Json,KernelError> {
     let with = |kind: &str,f: &Frame,more: Vec<(&str,Json)>| { let mut o = object([("kind",kind.into()),("frame",frame(f))]); for (k,v) in more { o.set(k,v) } o };
@@ -285,15 +293,10 @@ fn surface(out: &mut Written,s: &Surface) -> Result<Json,KernelError> {
         Surface::Extrusion(f,c) => with("extrusion",f,vec![("curve",curve(out,c)?)]),
         Surface::Revolution(f,c) => with("revolution",f,vec![("curve",curve(out,c)?)]),
         Surface::Defined(f,d) if let Some(b) = d.of::<crate::blend::Blend>() => with("blend",f,vec![("blend",blend(out,b)?)]),
-        Surface::BSpline(f,n) => {
-            let mut o = with("bspline",f,vec![("du",n.du.into()),("dv",n.dv.into()),("uknots",reals(&n.uknots)),("vknots",reals(&n.vknots)),
-                ("poles",Json::Arr(n.poles.iter().map(|r| Json::Arr(r.iter().map(|&p| v3(p)).collect())).collect()))]);
-            if let Some(w) = &n.weights { o.set("weights",Json::Arr(w.iter().map(|r| reals(r)).collect())) }
-            o
-        }
+        Surface::BSpline(f,n) => with("bspline",f,net(n)),
+        Surface::Offset(f,n,d) => { let mut m = net(n); m.push(("by",(*d).into())); with("offset",f,m) }
         Surface::Affine(m) => object([("kind","affine".into()),("map",affine(&m.map)),("of",surface(out,&m.of)?)]),
         Surface::Defined(f,d) if let Some(w) = d.shared::<crate::family::Sheet>() => with("family",f,vec![("sheet",shared(out,&w)?)]),
-        Surface::Offset(..) => return Err(KernelError::failed("sweep dump: an offset read by its signed distance is no face's surface")),
         Surface::Tube(f,c,r) => with("tube",f,vec![("curve",curve(out,c)?),("r",(*r).into())]),
         Surface::Defined(_,d) => return Err(KernelError::failed(format!("sweep dump: a {} surface is not written",d.kind()))),
     })
@@ -313,12 +316,12 @@ fn rsurface(r: &mut Read,j: &Json) -> Result<Surface,KernelError> {
         "revolution" => Surface::Revolution(f,Arc::new(rcurve(r,field(j,"curve")?)?)),
         "blend" => Surface::Defined(f,crate::geom::DefinedSurface::new(rblend(r,field(j,"blend")?)?)),
         "family" => Surface::Defined(f,crate::geom::DefinedSurface::of_shared(rshared(r,field(j,"sheet")?)?)),
-        "bspline" => {
+        k @ ("bspline" | "offset") => {
             let poles: Vec<Vec<V>> = field(j,"poles")?.arr().iter().map(|r| r.arr().iter().map(rv3).collect()).collect();
             let weights = j.get("weights").map(|w| w.arr().iter().map(rreals).collect());
             let net = Net::of(field(j,"du")?.as_i64() as usize,field(j,"dv")?.as_i64() as usize,rreals(field(j,"uknots")?),rreals(field(j,"vknots")?),poles,weights);
             net.check()?;
-            Surface::BSpline(f,Arc::new(net))
+            if k == "offset" { Surface::Offset(f,Arc::new(net),num(j,"by")?) } else { Surface::BSpline(f,Arc::new(net)) }
         }
         k => return Err(KernelError::failed(format!("sweep dump: a surface of kind `{k}`"))),
     })

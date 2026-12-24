@@ -1,7 +1,7 @@
 //! A station's contact curve and the sheet of them (`brep::swept::trace`), on the torus rolled
 //! about a skew axis through a post: the admitted small fixture, whose sections are circles a
 //! test can sample exactly, so the tracer is checked without a kernel and in seconds.
-use fixtures::{tools::{skew_post,torus},motions::{Observer,cradle_roll}};
+use fixtures::{tools::{post,skew_post,torus},motions::{Observer,cradle_roll}};
 use gcs_core::brep::swept::trace::{Band,Extent,Rows,Sample,Station,Tracer,TraceError,Withheld,STEP_TIME};
 use gcs_core::solid::SweepContacts;
 use std::f64::consts::{PI,TAU};
@@ -169,4 +169,105 @@ fn a_refined_sheet_reads_its_new_nodes_where_the_coarse_one_withheld_them() {
         assert_eq!(coarse.points[i*columns+j],fine.points[fi*fine.columns+fj]);
     } }
     assert!(fine.chart_fault(&inside).unwrap().is_none());
+}
+
+/// What the ring of `torus(2.)`, rolled over ±75 degrees about the skew axes at `ratio` (`cradle_roll`),
+/// leaves of a post about x = `x`: points of it, each of an equal share, and how many it was read at.
+/// By the ring carried back over the roll in closed form, apart from every construction.
+fn left(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64) -> (Vec<V>,usize) {
+    let poses: Vec<[f64;4]> = (0..=1000).map(|k| {
+        let t = (-75.+150.*k as f64/1000.).to_radians();
+        [t.cos(),t.sin(),(-ratio*t).cos(),(-ratio*t).sin()]
+    }).collect();
+    let swept = |p: &V| poses.iter().any(|&[c,s,ca,sa]| {
+        let (y,z) = (p[1]-0.5,p[2]-0.5);
+        let (y,z) = (y*c-z*s+0.5,y*s+z*c+0.5);
+        let (x,y) = ((p[0]-2.)*ca-y*sa+2.,(p[0]-2.)*sa+y*ca);
+        ((x-3.).hypot(y)-1.).hypot(z-2.) < 0.5
+    });
+    // (cells of one volume each: even in the radius squared, the angle and the height)
+    let (n,m,l) = (16,24,(60.*(top-lo)) as usize);
+    let at = |i: usize,of: usize| (i as f64+0.5)/of as f64;
+    let kept = (0..n*m*l).map(|k| {
+        let (r,w) = (r*at(k%n,n).sqrt(),TAU*at(k/n%m,m));
+        [x+r*w.cos(),r*w.sin(),lo+(top-lo)*at(k/n/m,l)]
+    }).filter(|p| !swept(p)).collect();
+    (kept,n*m*l)
+}
+
+/// The volume the post is exported at once the rolled ring is cut from it, or why it is refused.
+fn cut(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64) -> Result<f64,String> {
+    let source = format!("{}{}construction removal := solid({{ p | some t in (-75deg, 75deg): p in tool at(under: spin, seen_from: observer) t }})\n{}",
+        torus(2.),cradle_roll(ratio,Observer::Skew),post(x,r,lo,top));
+    let e = fixtures::read(&source);
+    let say = gcs_core::brep::sweep::Say {stage:&|_| {},mark:&|_| {}};
+    gcs_core::brep::export::exact(&e.sketch,fixtures::solid(&e,"part"),None,None,&say)
+        .map(|x| gcs_core::brep::props::volume(&x.solid)).map_err(|r| r.message)
+}
+
+/// **An envelope passing the blank twice is not cut by one sheet** (#699). The torus rolled past a
+/// post of radius 0.15 about x = 4.3 cuts it through; where the post runs on to 2.5 it leaves a
+/// second piece above the cut, under the contacts of a patch a third of a turn round the tube from
+/// the groove's. The sheet laid over the groove alone parts nothing there, and the body was exported
+/// without that piece: it is refused, naming a contact beside it. The post ending at 2 holds the
+/// groove's contacts only, and is cut to what the sweep leaves of it.
+///
+/// Two more second patches, thin strips across which a contact's time runs through the whole roll: the
+/// grid's cells there are in contact within the roll at no corner, and the posts were exported 7% and
+/// 1.5% short, held to any tolerance.
+#[test]
+fn a_second_patch_of_contacts_is_refused_rather_than_left_out() {
+    for (x,r,span,ratio,second) in [(4.3,0.15,[0.5,2.],0.25,false),(4.3,0.15,[0.5,2.5],0.25,true),
+        (4.19,0.18,[0.5,2.65],0.11,true),(4.12,0.25,[0.5,2.55],0.19,true)] {
+        let (kept,of) = left(x,r,span,ratio);
+        assert_eq!(kept.iter().any(|p| p[2] > 2.2),second,"what is left above the cut");
+        match cut(x,r,span,ratio) {
+            Ok(built) => {
+                assert!(!second,"exported at {built}, without its second piece");
+                let held = PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64;
+                assert!((built-held).abs() < 5e-3*held,"{built} against {held}");
+            }
+            Err(why) => assert!(second && why.contains("reach the blank at") && why.contains("two patches"),"{why}"),
+        }
+    }
+}
+
+/// How the first `count` posts of a fixed random family under the rolled ring come out: built and right,
+/// refused, and built wrong, each of these said. Right is within 0.4% of the post's own volume of what
+/// the ring leaves of it (`left`).
+fn family(count: usize) -> (usize,usize,Vec<String>) {
+    let mut draw = gcs_core::rng::Rng::new(699);
+    let posts: Vec<_> = (0..count).map(|_| {
+        let r = draw.uniform(0.03,0.3);
+        let x = draw.uniform(3.7,4.6);
+        (x,r,[draw.uniform(0.2,1.2),draw.uniform(1.8,2.7)],draw.uniform(0.1,0.45))
+    }).collect();
+    let outcomes = gcs_core::par::map(&posts,|&(x,r,span,ratio)| cut(x,r,span,ratio).ok().map(|built| {
+        let (whole,(kept,of)) = (PI*r*r*(span[1]-span[0]),left(x,r,span,ratio));
+        let held = whole*kept.len() as f64/of as f64;
+        ((built-held).abs() >= 4e-3*whole).then(|| format!("x {x} r {r} z {span:?} ratio {ratio}: {built} against {held}"))
+    }));
+    let refused = outcomes.iter().filter(|o| o.is_none()).count();
+    let wrong: Vec<String> = outcomes.into_iter().flatten().flatten().collect();
+    (count-refused-wrong.len(),refused,wrong)
+}
+
+/// **Every post the ring is cut from is cut to what the ring leaves of it, or refused** (#699): a fixed
+/// random family of them, each held to the closed form.
+#[test]
+fn a_family_of_posts_is_cut_right_or_refused() {
+    let (built,refused,wrong) = family(60);
+    eprintln!("{built} built, {refused} refused");
+    assert!(wrong.is_empty(),"{wrong:#?}");
+    assert!(built >= 20,"{built} built");
+}
+
+/// The same of a family seven times as large, 15 of which were built wrong where no contact beside the
+/// sheet was looked for, and 3 where the corners' contacts were not followed past the roll.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about a minute: 420 posts cut and read in closed form")]
+fn a_large_family_of_posts_is_cut_right_or_refused() {
+    let (built,refused,wrong) = family(420);
+    eprintln!("{built} built, {refused} refused, {} wrong: {wrong:#?}",wrong.len());
+    assert!(wrong.is_empty(),"{wrong:#?}");
 }

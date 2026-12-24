@@ -1817,11 +1817,13 @@ impl<'a> Walk<'a> {
             if let StmtKind::Decl(Decl { curve: Some(c), .. }) = &mut st.kind {
                 if let (CurveTarget::Drawn(r), true) = (&c.target, clean) {
                     let abs = ref_text(r);
+                    let running = self.parameter(&c.swept.text, &sc).map(|p| p.name.clone());
                     match self.owner_of(&abs, &c.swept.text) {
                         Some(of) => c.of = Some(of),
                         // a point of the drawing itself, followed along a declared parameter
-                        // (#391 S4): no instance
-                        None if self.parameters.contains_key(&c.swept.text) => {
+                        // (#391 S4), the one its body declares: no instance
+                        None if let Some(running) = running => {
+                            c.swept.text = running;
                             c.of = Some(crate::syntax::CurveOf { instance: String::new(),
                                                                  point: abs });
                         }
@@ -2134,9 +2136,7 @@ impl<'a> Walk<'a> {
             // a face family's station reads the geometry it was given as a traced body does
             // (#243 L1): held as that geometry stands at each station, never an unknown — but
             // not its own, which its solve moves
-            let station = self.held.names.keys()
-                .map(|h| crate::model::station_prefix(h))
-                .find(|p| sc.instance_prefix().starts_with(p.as_str()));
+            let station = self.in_station(&sc);
             match self.look(alias).raw(&r, &sc) {
                 Some((abs, rest)) if !rest.is_empty() && !self.group_names.contains(&abs)
                     && station.is_some() =>
@@ -2160,7 +2160,7 @@ impl<'a> Walk<'a> {
                         format!(
                             "`{name}` is a number of the geometry, which only a traced body's \
                              dimension reads (§6.5); here state the relation (`equal`, `radius`) \
-                             or pass a number"
+                             or pass a number{}", super::values::bearing_read(&name)
                         ),
                     );
                 }

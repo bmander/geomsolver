@@ -145,7 +145,10 @@ fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
     let free = sk.free_vars.iter().filter(|(_, &p)| !sk.params[p as usize].fixed).map(|(n, &p)| {
         (n, p, sk.free_dimensions.get(n).and_then(|&d| Ty::of_dim(d)).unwrap_or(Ty::Scalar))
     });
-    let shared = sk.shared.iter().map(|(n, s)| (n, s.param, Ty::Scalar));
+    // a place the dimensions read too is declared once, the kind of number they read it as
+    let shared = sk.shared.iter()
+        .filter(|(n, s)| sk.free_vars.get(*n) != Some(&s.param) || sk.params[s.param as usize].fixed)
+        .map(|(n, s)| (n, s.param, Ty::Scalar));
     free.chain(shared)
         .map(|(name, p, ty)| {
             StmtKind::Param(ParamDecl {
@@ -160,7 +163,7 @@ fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
             })
         })
         .chain(sk.parameters.values().map(|r| StmtKind::Param(ParamDecl {
-            name: Name::new(r.name.clone()),
+            name: Name::new(names.get(&r.name).unwrap_or(&r.name)),
             text: String::new(),
             span: Span::default(),
             input: Some(Input {
@@ -194,13 +197,14 @@ fn materials(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
     }).collect()
 }
 
-/// What a lifted program calls each unknown and each material whose name no program can declare
-/// — an instance's (`pc.half`, `#c3.u`, `p.steel`): every character a name cannot hold written
-/// `_` (`pc_half`), apart from every other's.  A name a program can declare keeps itself and is
-/// not in the map.
+/// What a lifted program calls each unknown, each running parameter and each material whose name
+/// no program can declare — an instance's (`pc.half`, `#c3.u`, `p.steel`): every character a name
+/// cannot hold written `_` (`pc_half`), apart from every other's.  A name a program can declare
+/// keeps itself and is not in the map.
 fn declarable(sk: &Sketch) -> BTreeMap<String, String> {
     let all: Vec<&String> =
-        sk.free_vars.keys().chain(sk.shared.keys()).chain(sk.materials.keys()).collect();
+        sk.free_vars.keys().chain(sk.shared.keys()).chain(sk.parameters.keys())
+            .chain(sk.materials.keys()).collect();
     let mut taken: BTreeSet<String> =
         all.iter().filter(|n| is_name(n)).map(|n| n.to_string()).collect();
     let mut out = BTreeMap::new();
