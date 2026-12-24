@@ -208,6 +208,21 @@ impl Step {
             None => (T::cst(ratio), T::cst(advance)),
         }
     }
+
+    /// The line it turns about or slides along, over the motion's columns `m`: a point of it and
+    /// its unit direction.  `None` of a relative, which has none of its own.
+    pub(crate) fn axis<T: Num>(&self, m: &[T]) -> Option<([T; 3], [T; 3])> {
+        match *self {
+            Step::Rotation { at, dir, .. } | Step::Translation { at, dir, .. } => {
+                let a = col3(m, at);
+                Some((a, unit(if dir { col3(m, at + 3) } else { vsub(col3(m, at + 3), a) })))
+            }
+            Step::Turn { at, .. } => {
+                Some((col3(m, at), unit(cross(col3(m, at + 3), col3(m, at + 6)))))
+            }
+            Step::Relative { .. } => None,
+        }
+    }
 }
 
 /// Steps read back off `encode_steps`' constants: `None` where they are not steps, or a relative
@@ -722,16 +737,7 @@ fn poses<T: Num>(steps: &[Step], laws: &[Driven], m: &[T], t: H2<T>) -> Option<V
         let next = match *s {
             Step::Rotation { .. } | Step::Turn { .. } => {
                 let (ratio, advance) = s.numbers(m);
-                let (a, d) = match *s {
-                    Step::Rotation { at, dir, .. } => {
-                        let a = col3(m, at);
-                        (a, unit(if dir { col3(m, at + 3) } else { vsub(col3(m, at + 3), a) }))
-                    }
-                    Step::Turn { at, .. } => {
-                        (col3(m, at), unit(cross(col3(m, at + 3), col3(m, at + 6))))
-                    }
-                    _ => unreachable!(),
-                };
+                let (a, d) = s.axis(m).expect("a turn is about an axis");
                 let theta = t.scale(ratio);
                 let (st, ct) = theta.sin_cos();
                 let one_c = H2::cst(T::cst(1.0)) - ct;
@@ -747,10 +753,9 @@ fn poses<T: Num>(steps: &[Step], laws: &[Driven], m: &[T], t: H2<T>) -> Option<V
                 let p = vadd(vsub(al, ra), vscale(lift(d), screw));
                 Pose { r, p }
             }
-            Step::Translation { at, dir, .. } => {
+            Step::Translation { .. } => {
                 let (_, advance) = s.numbers(m);
-                let a = col3(m, at);
-                let d = unit(if dir { col3(m, at + 3) } else { vsub(col3(m, at + 3), a) });
+                let (_, d) = s.axis(m).expect("a slide is along an axis");
                 let one = H2::cst(T::cst(1.0));
                 let o = H2::cst(zero());
                 let r = [[one, o, o], [o, one, o], [o, o, one]];

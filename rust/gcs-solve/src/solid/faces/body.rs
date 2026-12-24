@@ -105,6 +105,8 @@ pub struct BodyFaces {
     chains: Vec<usize>,
     /// Each face's surface (`same_surface`), as the first face on it: read once, when first asked.
     surfaces: std::sync::OnceLock<Vec<usize>>,
+    /// Each face's surface's pieces and the edges round them all (`patch_rim`), read once each.
+    rims: Vec<std::sync::OnceLock<(Vec<usize>, Vec<u32>)>>,
     /// The faces each path read so far names, caps taken in (`faces`): a face's reading is
     /// asked by every round over it, and a top with the caps of a plate's pockets is a walk over
     /// every one of their edges (#994).
@@ -226,8 +228,10 @@ impl BodyFaces {
         let caps = vec![false; loc.b.faces().len()];
         let mut faces = BodyFaces { loc, mm, origin, paths, caps, convex: Vec::new(), size, edges, bounding,
             reach, shells, seams: Vec::new(), chains: Vec::new(), surfaces: Default::default(),
+            rims: Vec::new(),
             named: Default::default(), stratum: None, id: next_id() };
         faces.seamed();
+        faces.rims = vec![std::sync::OnceLock::new(); faces.loc.b.faces().len()];
         faces.convex = vec![std::sync::OnceLock::new(); faces.loc.b.edges().len()];
         faces
     }
@@ -768,7 +772,8 @@ impl BodyFaces {
     /// with that side inside it), this is the signed distance from the convex solid its patch and
     /// those planes bound on that side — so past a seam where it goes on tangent into a face like
     /// it, the next face's own side, and over a smooth chain of them their sides together say the
-    /// chain's (`Reading::bulging`).
+    /// chain's (`Reading::bulging`).  Its patch is its surface's in the pieces it lies in
+    /// (`patch_rim`, #952): a cylinder left in two pieces is carried on past the two together.
     pub fn carried_side_grad(&self, fi: usize, p: V) -> (f64, V) {
         // a plane's tangent planes are itself
         if matches!(self.loc.b.faces()[fi].surface, crate::brep::geom::Surface::Plane(_)) {
@@ -783,7 +788,8 @@ impl BodyFaces {
     /// side where `p`'s foot on it lies on the face.
     pub fn carried_past(&self, fi: usize, p: V) -> (Option<(u32, f64, V)>, (f64, V)) {
         let q = self.q(p);
-        if self.foot_of(fi, q).1 != Place::Out {
+        if self.foot_of(fi, q).1 != Place::Out
+            || self.patch_rim(fi).0.iter().any(|&g| g != fi && self.foot_of(g, q).1 != Place::Out) {
             return (None, self.side_grad(fi, p));
         }
         let (nearest, seam) = self.nearest_and_seam(fi, q);
@@ -807,13 +813,14 @@ impl BodyFaces {
         (Some((e, d, at)), self.tangent_side(fi, at, p))
     }
 
-    /// **Of face `fi`'s edges, the nearest `q` (millimetres) and the nearest seam** (`seam`), each
-    /// as `nearest_of_edges` reads it of those edges — the least, the first among equals, each
-    /// edge read where its box comes within the best so far of either — in one pass (#994).
+    /// **Of the edges round face `fi`'s patch (`patch_rim`), the nearest `q` (millimetres) and the
+    /// nearest seam** (`seam`), each as `nearest_of_edges` reads it of those edges — the least, the
+    /// first among equals, each edge read where its box comes within the best so far of either — in
+    /// one pass (#994).
     #[allow(clippy::type_complexity)]
     fn nearest_and_seam(&self, fi: usize, q: V)
         -> (Option<(u32, (f64, f64))>, Option<(u32, (f64, f64))>) {
-        let es = &self.edges[fi];
+        let es = &self.patch_rim(fi).1;
         let mut order: Vec<(f64, usize)> = (0..es.len()).map(|k| {
             // (a point no box orders: every edge read, as the scan reads them)
             let gap = if q.iter().all(|x| x.is_finite()) {
@@ -1262,6 +1269,29 @@ impl BodyFaces {
     /// the union of its operands left it, each named by its own operand's.  `fi` first.
     pub fn pieces(&self, fi: usize) -> Vec<usize> {
         self.across_seams(&[fi], |g| self.same_surface(g, fi)).into_iter().map(|(g, _)| g).collect()
+    }
+
+    /// **The pieces of face `fi`'s surface (`pieces`), and the edges round them all** (#952): the
+    /// edges of any of them but those between two, where the one surface goes on and its patch does
+    /// not end — a lug's side, a cylinder in two pieces either side of its own seam, ends where it
+    /// runs on tangent into a plate's side, and there alone is a seam its side is carried on past.
+    /// Read piece by piece, the piece the plate's side does not touch was carried on past its far
+    /// end, by the cylinder itself, and the plate's own points stood outside the lug.
+    fn patch_rim(&self, fi: usize) -> &(Vec<usize>, Vec<u32>) {
+        self.rims[fi].get_or_init(|| {
+            let pieces = self.pieces(fi);
+            if let [_] = pieces[..] {
+                return (pieces, self.edges[fi].clone());
+            }
+            let between = |e: u32| matches!(self.faces_of(e), [x, y] if x != y && pieces.contains(x) && pieces.contains(y));
+            let mut rim: Vec<u32> = Vec::new();
+            for &e in pieces.iter().flat_map(|&g| &self.edges[g]) {
+                if !between(e) && !rim.contains(&e) {
+                    rim.push(e);
+                }
+            }
+            (pieces, rim)
+        })
     }
 
     /// Face `fi`'s cylinder, where it lies on one: a point of its axis, the axis's unit direction

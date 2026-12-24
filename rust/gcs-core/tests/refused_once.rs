@@ -70,6 +70,51 @@ fn an_unbuildable_operand_is_said_once_and_each_round_on_it_once() {
     }
 }
 
+/// **…and so is a round of a body others are built on** (#387): a round too large for the wall it
+/// rolls on, refused only as the body it rounds is built, is said once at its own statement, by
+/// the faces it is where they meet; and each round of the body that one is unioned into says it is
+/// not built, pointing back — where every one of them said it, and the round that failed nothing.
+#[test]
+fn a_round_refused_in_a_body_unioned_later_is_said_at_that_round() {
+    let src = "\
+unit mm
+use std
+use std.solids (union)
+use std.rounds (round)
+in std.top {
+  a := point
+  b := point
+  c := point
+  d := point
+  fix((0, 0)) a
+  fix((10, 0)) b
+  fix((10, 10)) c
+  fix((0, 10)) d
+  outline := (ab := line(a, b)) -> (bc := line(b, c)) -> (cd := line(c, d)) -> (da := line(d, a)) -> close
+}
+ear := solid(std.solids.Prism(face(outline), from: 0mm, to: 5mm))
+base := solid(std.solids.Prism(face(outline), from: -5mm, to: 0mm))
+cradle := solid()
+ear union cradle
+cradle.ear.ab round(r: 8mm) cradle.ear.far
+keeper := solid()
+cradle union keeper
+base union keeper
+keeper.base.ab round(r: 1mm) keeper.base.bc
+keeper.base.bc round(r: 1mm) keeper.base.cd
+";
+    let (diags, lines) = said(src);
+    assert_eq!(lines, [20, 24, 25], "{diags:#?}");
+    let root = &diags[0];
+    assert_eq!(root.code, Code::E080, "{root:?}");
+    assert!(root.message.starts_with("`taken[0]` (where `cradle.ear.ab` and `cradle.ear.far` meet): its \
+        ball, of radius 8mm, is larger than "), "{root:?}");
+    for d in &diags[1..] {
+        assert_eq!((d.code, d.cause), (Code::N080, Some(root.span)), "{d:?}");
+        assert!(d.message.starts_with("not built: it is built on ") && d.message.contains("(20:1)"), "{d:?}");
+    }
+}
+
 /// **…and so is a round straight over the operand** (#962): rounded where it is written, the slot
 /// is a body and its prism a stock split off it under its name, so the prism's own refusal
 /// (`` `slot`: … ``) named the body built on it, the body's rounds built on the body, and nothing
@@ -108,6 +153,8 @@ fn a_refusal_is_said_at_its_round_by_the_names_the_document_reads() {
     use gcs_core::vocab::public_words;
     assert_eq!(public_words("`#71.0.#7.1.taken.round` with `b1.post.rim` (#218): #3.0.cut"),
                "`taken[1].round` with `b1.post.rim` (#218): cut[0]");
+    // a key inside a path is a copy's too, and a message is published through the same words
+    assert_eq!(public_words("`p.#7.1.peg` and `#7.1.peg.far`"), "`p.peg[1]` and `peg[1].far`");
     let no_key = "a key `#12` is none, nor is #4's";
     assert_eq!(public_words(no_key), no_key);
     let src = include_str!("../../examples/rounds/bullnose.sv")
