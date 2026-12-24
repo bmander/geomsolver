@@ -186,6 +186,9 @@ struct Shape {
     ray_indices: OnceCell<Vec<RayIndex>>,
     /// Where its faces meet, read off its mesh (`mesh::face_edges`).
     face_edges: OnceCell<Vec<mesh::FaceEdge>>,
+    /// The edges its exact B-rep inks (`inked_edges`), in its own coordinates; none for a solid
+    /// that is no exact build's, whose edges are read off its mesh.
+    inked: Option<std::rc::Rc<mesh::Inked>>,
     /// Its mesh as a renderer draws it (`mesh::drawn`): names nothing, so shared by a rename.
     drawn: OnceCell<std::rc::Rc<mesh::Drawn>>,
     /// Why it is not the solid's exact build, where it is not (`EvaluatedSolid::unbuilt`, #762).
@@ -260,6 +263,7 @@ impl Shape {
             corner_normals: self.corner_normals.clone(),
             exact: self.exact.as_ref().map(|(x, of)| (std::rc::Rc::new(x.renamed(re)), of.clone())),
             unbuilt: self.unbuilt.clone(),
+            inked: self.inked.clone(),
             edges: kept(self.edges.get().map(|e| e.iter()
                 .map(|e| Edge { path: re.name(&e.path), ..e.clone() }).collect())),
             mesh: kept(self.mesh.get().map(|m| mesh::Mesh {
@@ -435,6 +439,7 @@ impl EvaluatedSolid {
             surface: Surface::Csg,
             corner_normals: Vec::new(),
             exact: None,
+            inked: None,
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
@@ -520,8 +525,10 @@ impl EvaluatedSolid {
             })
             .collect();
         // the B-rep stands about the solid's origin already
-        let BrepFacets { facets, corner_normals, brep_faces, bbox } =
+        let BrepFacets { facets, corner_normals, brep_faces, bbox, mesh } =
             brep_facets(b, mm, unit, &index, [0.0; 3]).map_err(|e| format!("`{name}`: {e}"))?;
+        let inked = inked_edges(&crate::brep::export::edges_of(b, &mesh), &index,
+            |v| mesh.pts[v as usize].map(|x| x / mm));
         // (one with faces that mesh to nothing is a failure, not an empty solid)
         if facets.is_empty() && !b.faces().is_empty() {
             return Err(format!("`{name}`: the exact solid meshed to nothing"));
@@ -558,6 +565,7 @@ impl EvaluatedSolid {
             surface: Surface::Brep { volume, stale: false },
             corner_normals,
             exact: Some((exact.clone(), brep_faces)),
+            inked: Some(std::rc::Rc::new(inked)),
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
@@ -622,6 +630,7 @@ impl EvaluatedSolid {
             surface: Surface::Field { provisional: surface.provisional },
             corner_normals: Vec::new(),
             exact: None,
+            inked: None,
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
@@ -676,6 +685,9 @@ impl EvaluatedSolid {
                 None => { faces.push(path); faces.len() - 1 }
             }
         }).collect();
+        // (faces it does not name are each its own: none is another's piece)
+        let own: Vec<usize> = if exact.names.is_empty() { (0..index.len()).collect() } else { index.clone() };
+        let inked = inked_edges(&exact.edges, &own, |v| local(surface.vertices[v as usize]));
         let mut facets = Vec::with_capacity(kept.len());
         let mut corner_normals = Vec::with_capacity(kept.len());
         let mut bbox = Box3::empty();
@@ -720,6 +732,7 @@ impl EvaluatedSolid {
             surface: Surface::Brep { volume: exact.volume, stale },
             corner_normals,
             exact: None,
+            inked: Some(std::rc::Rc::new(inked)),
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
@@ -964,22 +977,26 @@ impl EvaluatedSolid {
         }
     }
     /// **The edges a view draws, looking along `-eye`** (the solid's own coordinates): every
-    /// corner, and a smooth seam only where the surface turns away from the eye across it — or,
-    /// on an exact solid, the silhouettes traced on its surfaces in place of its mesh's seams.
-    /// `more` (a section's edges) is judged by the same rule.  The one rule a drawing's views and
-    /// `solventc --png` both draw by.
+    /// corner, and its outline there (`outline`).  `more` (a section's edges) is judged by the same
+    /// rule.  The one rule a drawing's views draw by.
     pub fn drawn_edges(&self, eye: [f64; 3], more: &[Edge]) -> Vec<Edge> {
-        let traced = self.silhouettes(eye);
-        let seen = |e: &&Edge| {
-            if !e.smooth { return true; }
+        let mut drawn: Vec<Edge> =
+            self.edges().iter().chain(more).filter(|e| !e.smooth).cloned().collect();
+        drawn.extend(self.outline(eye, more));
+        drawn
+    }
+    /// Where the solid's round faces turn away from an eye looking along `-eye`: on an exact solid
+    /// the silhouettes traced on its surfaces (`silhouettes`), in place of its mesh's seams, else
+    /// each smooth seam, of its own and of `more`, the surface turns away from the eye across.
+    /// What `solventc --png` inks beside the edges the workspace does (`drawn`).
+    pub fn outline(&self, eye: [f64; 3], more: &[Edge]) -> Vec<Edge> {
+        if let Some(traced) = self.silhouettes(eye) { return traced; }
+        self.edges().iter().chain(more).filter(|e| {
             let (a, b) = (plane::dot(e.na, eye), plane::dot(e.nb, eye));
             // a silhouette is where the sign changes; a seam whose two facets both face the eye
             // (or both face away) is the tessellation and is not drawn
-            traced.is_none() && a * b <= 0.0 && (a.abs() >= 1e-12 || b.abs() >= 1e-12)
-        };
-        let mut drawn: Vec<Edge> = self.edges().iter().chain(more).filter(seen).cloned().collect();
-        drawn.extend(traced.into_iter().flatten());
-        drawn
+            e.smooth && a * b <= 0.0 && (a.abs() >= 1e-12 || b.abs() >= 1e-12)
+        }).cloned().collect()
     }
     /// A view's silhouettes on an exact solid's curved faces, looking along `-eye` (`None` for any
     /// other solid, whose smooth seams are its silhouettes): where the surface's own outward normal
@@ -1027,7 +1044,8 @@ impl EvaluatedSolid {
     }
     /// Its mesh as a renderer draws it (`mesh::drawn`), in its own coordinates.
     pub fn drawn(&self) -> &mesh::Drawn {
-        self.shape.drawn.get_or_init(|| std::rc::Rc::new(mesh::drawn(self.mesh())))
+        self.shape.drawn.get_or_init(|| std::rc::Rc::new(
+            mesh::drawn(self.mesh(), self.shape.inked.as_deref().cloned())))
     }
     pub fn mesh(&self) -> &mesh::Mesh {
         // a field's surface came indexed, its corners shared exactly: nothing for a weld to do
@@ -1258,6 +1276,23 @@ pub(crate) struct BrepFacets {
     pub corner_normals: Vec<Option<[[f64; 3]; 3]>>,
     pub brep_faces: Vec<u32>,
     pub bbox: Box3,
+    /// The mesh the facets are of, in millimetres.
+    pub mesh: crate::brep::mesh::Mesh,
+}
+
+/// **The edges a viewer inks on an exact solid** (#668): its B-rep's own (`edges`), sharp and
+/// tangent as their faces' normals say, each point placed by `at`.  Two faces under one name
+/// (`index`, a name's number by face) are one face a Boolean or a seam split, and where they run
+/// tangent into each other the part has no edge.
+fn inked_edges(edges: &[super::ExactEdge], index: &[usize], at: impl Fn(u32) -> [f64; 3]) -> mesh::Inked {
+    let (mut sharp, mut tangent) = (Vec::new(), Vec::new());
+    for e in edges {
+        let [a, b] = e.faces.map(|f| index[f as usize]);
+        if e.smooth && a == b { continue; }
+        let segs = e.points.windows(2).map(|w| [at(w[0]), at(w[1])]);
+        if e.smooth { tangent.extend(segs) } else { sharp.extend(segs) }
+    }
+    (sharp, tangent)
 }
 
 pub(crate) fn brep_facets(b: &crate::brep::topo::Brep, mm: f64, unit: f64, index: &[usize],
@@ -1290,7 +1325,7 @@ pub(crate) fn brep_facets(b: &crate::brep::topo::Brep, mm: f64, unit: f64, index
         brep_faces.push(fi);
         facets.push(Facet { pts: vec![a, b3, c], n, face: index[fi as usize], smooth });
     }
-    Ok(BrepFacets { facets, corner_normals, brep_faces, bbox })
+    Ok(BrepFacets { facets, corner_normals, brep_faces, bbox, mesh: m })
 }
 
 thread_local! {

@@ -749,16 +749,20 @@ pub struct Drawn {
     /// The group (face) each vertex is of: an index into the mesh's `groups`.
     pub face: Vec<u32>,
     pub triangles: Vec<[u32; 3]>,
-    /// The edges always drawn: where two faces meet turning by more than `EDGE_TURN`, where a
-    /// flat face's facets do, and where the surface ends.
+    /// The edges always drawn: where the solid has a corner, and where a surface ends.
     pub sharp: Vec<[[f64; 3]; 2]>,
     /// Where two faces meet tangent — a round's run-out into the flat it rounds, an obround's
     /// side into its end: an edge of the part, which a viewer draws lighter or leaves out.
     pub tangent: Vec<[[f64; 3]; 2]>,
 }
 
-/// `m` as a renderer draws it (`Drawn`).
-pub fn drawn(m: &Mesh) -> Drawn {
+/// The edges a viewer inks, as `Drawn` holds them: the sharp, and the tangent.
+pub type Inked = (Vec<[[f64; 3]; 2]>, Vec<[[f64; 3]; 2]>);
+
+/// `m` as a renderer draws it (`Drawn`), inked along `edges`: its B-rep's, for a mesh of one (which
+/// the mesh cannot say: a coarse mesh of a round turns as far at the round's run-out as at a
+/// crease, and one of a shallow crease no farther than a round's), or read off the mesh (`inked`).
+pub fn drawn(m: &Mesh, edges: Option<Inked>) -> Drawn {
     let mut d = Drawn::default();
     // a vertex by its face, its position to the bit — the weld made shared corners the same
     // numbers — and its normal to a billionth: a flat face's pieces each carry the plane's normal
@@ -780,14 +784,16 @@ pub fn drawn(m: &Mesh) -> Drawn {
             d.triangles.push(tri);
         }
     }
-    (d.sharp, d.tangent) = inked(m);
+    (d.sharp, d.tangent) = edges.unwrap_or_else(|| inked(m));
     d
 }
 
-/// The edges a viewer inks, sharp and tangent (`Drawn`): every triangle side found with its
+/// The edges a viewer inks on a mesh that is no exact B-rep's: every triangle side found with its
 /// partners as `face_edges` finds them (`sides`), and judged by its own two facets, so a pair of
-/// faces meeting tangent along one stretch and at a corner along another is drawn as each.
-fn inked(m: &Mesh) -> (Vec<[[f64; 3]; 2]>, Vec<[[f64; 3]; 2]>) {
+/// faces meeting tangent along one stretch and at a corner along another is drawn as each — sharp
+/// where they turn by more than `EDGE_TURN`, where a flat face's facets do, and where the surface
+/// ends.
+fn inked(m: &Mesh) -> Inked {
     let turned = EDGE_TURN.cos();
     let (mut sharp, mut tangent) = (Vec::new(), Vec::new());
     for found in sides(m).chunk_by(|x, y| x.key == y.key) {
