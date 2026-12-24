@@ -785,6 +785,10 @@ fn resolve_alternatives(
     net
 }
 
+/// Whether loops of trims thinner than the grid are looked for. They are
+/// found, and some of what they lead to is not closed yet.
+const LEAVES: bool = false;
+
 // Recover branches missed by the longer initial steps. Predictions
 // only seed continuation. Every station is solved and clipped again.
 fn recover(
@@ -801,7 +805,8 @@ fn recover(
         k
     };
     let r = cfg.reach;
-    let mut pass = 0;
+    let (mut pass, mut limit) = (0, 5);
+    let (mut idle, mut looked) = (false, false);
     let mut cache = BTreeMap::new();
     let mut attempted = BTreeSet::new();
     let mut alternatives = Vec::new();
@@ -818,10 +823,21 @@ fn recover(
             closed.iter().map(|w| w.uses.len()).sum::<usize>(),
             net.wires.len() - closed.len()
         );
-        if pass == 5 || net.wires.len() == closed.len() {
-            return Ok(resolve_alternatives(env, paths, net, alternatives, r));
+        // What the lines and the ends lead to is followed. A loop between
+        // the lines has no such end, and is looked for once on its own.
+        let mut left = vec![];
+        if idle || pass == limit || net.wires.len() == closed.len() {
+            if LEAVES && region.is_none() && !looked {
+                left = timed("leaves", || env.leaves(paths));
+                say!("{} contacts leave a face unfollowed", left.len());
+            }
+            if left.is_empty() {
+                return Ok(resolve_alternatives(env, paths, net, alternatives, r));
+            }
+            (looked, idle, limit) = (true, false, pass + 5);
         }
         let mut starts = timed("departures", || env.departures(paths, &net, r));
+        starts.extend(left);
         if pass == 0 {
             starts.extend(env.cap_seeds(paths));
         }
@@ -944,9 +960,7 @@ fn recover(
             added += 1
         }
         say!("{} proposed {added} added pass {pass}", starts.len());
-        if added == 0 {
-            return Ok(resolve_alternatives(env, paths, net, alternatives, r));
-        }
+        idle = added == 0;
         pass += 1;
     }
 }

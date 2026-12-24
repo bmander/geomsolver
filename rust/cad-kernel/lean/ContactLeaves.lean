@@ -1,0 +1,40 @@
+import Std
+
+/- Rules of `swept/degree/leaves.rs`, which finds where a contact leaves
+   its face. Whether a sampled sign was read right is an input. -/
+namespace ContactLeaves
+open Lean.Grind
+variable {R : Type} [Field R] [LE R] [LT R] [Std.IsLinearOrder R]
+  [Std.LawfulOrderLT R] [OrderedRing R]
+
+-- Two stations s apart both see the contact on its face. Between them it
+-- follows a circle of radius r, whose sagitta over the chord is h with
+-- (s/2)² = h (2r - h). Whatever was missed there is no deeper than that:
+-- 8 r h is at most s² + 4h².
+theorem missed (s r h : R) (chord : s*s = 4*(h*(2*r-h))) :
+    8*(r*h) = s*s + 4*(h*h) := by
+  grind
+
+-- The predicted time of the zero of h between two cells, where its signs
+-- differ, is between them.
+theorem between (s t g h : R) (order : s ≤ t) (left : 0 ≤ g) (right : 0 ≤ -h)
+    (pivot : (g-h)*x = g*(t-s)) (pos : 0 < g-h) : 0 ≤ x ∧ x ≤ t-s := by
+  constructor
+  · apply Classical.byContradiction
+    intro no
+    have := OrderedRing.mul_pos pos (show 0 < -x by grind)
+    have := OrderedRing.mul_nonneg left (show 0 ≤ t-s by grind)
+    grind
+  · apply Classical.byContradiction
+    intro no
+    have := OrderedRing.mul_pos pos (show 0 < x-(t-s) by grind)
+    have := OrderedRing.mul_nonneg right (show 0 ≤ t-s by grind)
+    grind
+
+-- p is at distance a from a centre that is at least d inside the source.
+-- Every point outside is at least d from the centre, so it is not p, and
+-- p has room d-a around it. Rigid poses keep all three distances.
+theorem covered (a d out gap : R) (near : a < d) (clear : d ≤ out)
+    (triangle : out ≤ a+gap) : 0 < gap ∧ d-a ≤ gap := by
+  constructor <;> grind
+end ContactLeaves

@@ -54,6 +54,8 @@ mod join;
 #[path = "degree/junction.rs"]
 mod junction;
 pub use junction::Junction;
+#[path = "degree/leaves.rs"]
+mod leaves;
 #[path = "degree/links.rs"]
 mod links;
 #[path = "degree/network.rs"]
