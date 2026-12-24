@@ -837,9 +837,9 @@ struct Walk<'a> {
     /// Those of them a solid's declaration makes: a reference past one may name one copy's faces
     /// (`flange.drill[1]`, `Lookup::face_of_copy`).
     solid_names: BTreeSet<String>,
-    /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and the face
+    /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and what
     /// it sweeps as the set's scope names it.
-    said: BTreeMap<String, (crate::syntax::Sweep, Ref)>,
+    said: BTreeMap<String, said::Said>,
     /// A formal bound to an actual: one name for what another names.  Resolved transitively,
     /// after the walk.
     aliases: Vec<(String, Ref, Scope)>,

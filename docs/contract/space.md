@@ -315,7 +315,11 @@ round: the line's ends' hidden points, two rows across `P`'s normal as `AxisPerp
   points' views by membership (a point in space is its own view) and where they differ maps the 2D kind
   to its twin in space (`Distance3`, `PointLine3`, `LineLine3`, `Angle3`, `PointOnLine3`,
   `EqualLength3`, …) or refuses (E062; E040 for `side:`/`sense:`).  Radii, ordinates (their
-  form is the operands') and `project` are view-free, but a page word across views is E062;
+  form is the operands') and `project` are view-free, but a page word across views is E062 —
+  adding, where one of its points is another view's origin (`std.origin`, drawn in the front one),
+  which origin is the view's at hand, `std.top.origin` (#1056, `reading::origin_of_another`, E109's
+  over a coincidence too;
+  `refusals::a_refusal_over_another_views_origin_names_this_views`);
   `coincident` to a plane is spatial from `infix_op`.  `tests/cross_view_audit.rs` asserts the corpus's
   cross-membership relations keep their 2D kinds.
 

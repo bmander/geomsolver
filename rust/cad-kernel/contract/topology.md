@@ -90,6 +90,29 @@ asks of a closed sheet), **a foot on a sheet so closed taken round it** (`contin
 onto its end spans' polynomials: a warm start carried once round the loop ran off the sheet's end, a
 chamfer's leg read 2e-7 off its face.
 
+## A profile's spline that is a circle's arc is that arc
+
+**Gate:** `circular_arcs::a_groin_vault_of_rational_arcs_is_two_cylinders`,
+`circular_arcs::an_arc_turned_or_drafted_is_the_ball_the_torus_or_the_cone`,
+`circular_arcs::a_spline_round_a_circle_is_the_whole_circle`,
+`circular_arcs::an_arc_past_a_half_turn_is_turned_through_whole`,
+`circular_arcs::a_spline_near_a_circle_is_a_spline`; in the solver's suite
+`brep_export::a_groin_vault_is_built_exactly`.
+
+**A rational quadratic or cubic whose poles and weights are a circle's is swept as the circle's arc**
+(#718, `Profile::recognised`, `BSpline::circular_arc`), by a prism, a draft, a revolution and a plane
+face: its side is a cylinder, a cone, a ball or a torus, met in closed form, where a sheet of the
+spline is traced and fitted (the groin vault came to 3e-11 of its volume). The edge is the arc by its
+angle, under the same name. **Exact is the poles' to say, never a sample's**: over each knot span
+`W² (|C − c|² − r²)` is a polynomial whose Bernstein coefficients bound it, and put the curve within
+1e-12 of its reach of the circle; a spline farther off stays the spline it is, and so does one of
+degree four or more, which can turn back on its circle. **A loft or a screw reads its sections as
+drawn** (`ruled`): it joins the points of one section to the other's by their parameters, so the
+arc by its angle would be another surface.
+
+**Not yet**: a sheet's net, or a file's extrusion or revolution of such a spline, is not read as the
+surface it is, but where `ssi::same` finds it lying on one.
+
 ## A profile's loop that is one spline closing at a corner is halved into two edges
 
 **Gate:** `spline_bands::a_band_shrunk_is_its_operands_shrunk_and_met`.

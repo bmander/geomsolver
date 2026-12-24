@@ -200,7 +200,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `drawing::Loaded` (none there, a text, or why one there does not read), the drawing's error
   names the module and why — rather than a farther file or the library's copy standing in for it
   (`a_module_file_is_read_lossily_if_an_exchange_file_and_said_if_it_does_not_read`). It **invents no wording**: a per-document line is `diagnose::summary`, a
-  culprit is `io::describe_with` (`SourceMap` names, never `P0`; the app uses `gcs_elab_describe`),
+  culprit is `io::describe_with` (`SourceMap` names, never `P0`; the app uses `gcs_elab_describe`; a set of rows holding
+  some of a defined word's and not all names the row, `io::describe_among`, #529),
   `--json` is `report::*_json`.
   **Where a name landed is part of the report**: `report::positions` zips `EntKind::scalar_names`
   against `Sketch::entity_params` (`hinge.x`, `base.r`); `--where NAME` filters it (a name and

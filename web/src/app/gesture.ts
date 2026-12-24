@@ -108,8 +108,8 @@ function bindPointer(v: SketchView, touch: TouchNavigation): void {
   });
 }
 
-/** A double-click: a dimension's number edited, a handle put on a curve, or a closed part
- *  opened. */
+/** A double-click: a dimension's number edited, a handle put on a curve, a closed part opened,
+ *  or a solid sized again. */
 function onDoubleClick(v: SketchView, e: MouseEvent): void {
   // double-click a dimension, type a new number
   const sp = local(v, e);
@@ -134,6 +134,8 @@ function onDoubleClick(v: SketchView, e: MouseEvent): void {
   const face = hit && !(hit instanceof Plane) ? null : v.solidAt(...sp);
   const part = face && partToOpen(v, face.index);
   if (part) v.openPart(part);
+  // on any other solid, its thickness or its turn, opened to be sized again (#162 F6)
+  else if (face) v.sizeAgain(face);
 }
 
 /** The wheel.  A pinch on a trackpad comes as a wheel with ctrl held, in small steps; two
@@ -344,12 +346,13 @@ function primaryTaken(v: SketchView, e: PointerEvent, sp: [number, number]): boo
     return true;
   }
   // the handle of an extrusion, a revolution or an offset plane being sized: taking hold of it
-  // sizes it, and a press anywhere else is done with an offset plane's
+  // sizes it, and a press anywhere else is done with an offset plane's and with a solid's opened
+  // again, no tool being down
   if (onExtentArrow(v, sp)) {
     v.gesture = extentGesture(v);
     return true;
   }
-  if (v.liveExtent?.kind === 'offset') v.endExtent();
+  if (v.liveExtent && (v.liveExtent.kind === 'offset' || v.tool === 'select')) v.endExtent();
   // ⌘-click (Ctrl off a Mac): everything under the pointer, to choose among
   if ((e.metaKey || e.ctrlKey) && picksAs(v.tool)) {
     e.preventDefault();

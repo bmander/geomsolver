@@ -484,3 +484,61 @@ fn one_membership_of_a_solid_is_its_body() {
     assert!(sa == sb && la.get(80..) == lb.get(80..), "the bored spellings' exports alike");
     assert!((volume(&e, "cut_set") - (72_000.0 - PI * 25.0 * 30.0)).abs() < 1e-6 * 72_000.0);
 }
+
+/// **What a body occupies under a motion is one solid however its set comes** (#744): written in
+/// place in `solid(…)`, under a name of its own, on lines of its own, or as a family's body given
+/// the solid and the frame — over an interval, over a declared parameter, over the whole roll, and
+/// seen from another frame.  Under a name it was refused, its statement read as a region's (E080).
+#[test]
+fn a_swept_set_is_the_same_solid_named() {
+    let body = format!("{RING}still := frame\nparam s: Angle over (0deg, 40deg)\n\
+        tool := solid(std.solids.Prism(sec, from: -2mm, to: 0mm))\n");
+    // (cut from a body: what bounds a whole roll)
+    let swept = |doc: &str| {
+        let e = solved(&format!("{body}blank := solid(std.solids.Revolution(sec, about: ax))\n{doc}\
+            swung cut blank\n"));
+        match def(&e, "swung") {
+            x @ SolidDef::Swept { source, .. } if *source as usize == ent(&e, "tool").i() => format!("{x:?}"),
+            other => panic!("{doc}: {other:?}"),
+        }
+    };
+    let turned = |binder: &str, at: &str| {
+        let t = &binder[..1];
+        let set = |of: &str, at: &str| format!("some {binder}: p in {of} at({at}) {t}");
+        let in_place = swept(&format!("swung := solid({{ p | {} }})\n", set("tool", at)));
+        let of_tool = set("tool", at);
+        assert_eq!(in_place, swept(&format!("w := {{ p | {of_tool} }}\nswung := solid(w)\n")), "{of_tool}");
+        assert_eq!(in_place, swept(&format!("w := {{ p |\n  {of_tool}\n}}\nswung := solid(w)\n")), "{of_tool}");
+        in_place
+    };
+    let quarter = turned("t in (0deg, 90deg)", "under: turn");
+    turned("t in (-30deg, 2 * 20deg)", "under: turn, seen_from: still");
+    turned("t", "under: turn");
+    turned("s", "under: turn");
+    let family = "component Swing(b: solid, m: frame, to: Angle) := { p |\n  \
+        some t in (0deg, to): p in b at(under: m) t\n}\n";
+    for call in ["swung := solid(Swing(tool, turn, to: 90deg))\n",
+                 "w := Swing(tool, turn, to: 90deg)\nswung := solid(w)\n"] {
+        assert_eq!(quarter, swept(&format!("{family}{call}")), "{call}");
+    }
+}
+
+/// The same of the library's documents (#744), each naming what an inline body does not: a tool
+/// placed at a roll, a frame that is an instance's member, a whole roll seen from a frame and
+/// under none.
+#[test]
+fn a_documents_swept_set_is_the_same_solid_named() {
+    for (name, solid, text) in [
+        ("next_tooth", "space", include_str!("../../examples/solid_sweeps/next_tooth.sv")),
+        ("path", "groove", include_str!("../../examples/solid_sweeps/path.sv")),
+        ("rack_cut_gear", "space", include_str!("../../examples/generation/rack_cut_gear.sv")),
+    ] {
+        let at = format!("construction {solid} := solid(");
+        let (before, rest) = text.split_once(&at).expect(name);
+        let (set, after) = rest.split_once(")\n").expect(name);
+        let (head, indent) = before.rsplit_once('\n').expect(name);
+        let named = format!("{head}\n{indent}w := {set}\n{indent}{at}w)\n{after}");
+        assert_eq!(format!("{:?}", def(&solved(text), solid)),
+                   format!("{:?}", def(&solved(&named), solid)), "{name}");
+    }
+}
