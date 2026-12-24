@@ -330,9 +330,8 @@ pub(crate) fn stepped_punch(lean: f64) -> String {
 /// (`Step::Concave`) and walks the rest from the blank's other roots (`Characteristic::others`),
 /// each sheet with its edge at the corner in the blank (`Characteristic::concave`), the two split
 /// from the blank at once on one arrangement (`Fitted::parted`) and each trimmed against the other
-/// where they cross, the cells judged by the body's field. Built at 0.001 mm, the plate keeps what the
-/// closed class cuts from it on one arrangement by the tool's set alone (`graph::cut_from`), to 1e-6
-/// (6e-7; 7e-6 at the 0.01 mm default, the fit's).
+/// where they cross, the cells judged by the body's field. The plate keeps what the closed class
+/// cuts from it on one arrangement by the tool's set alone (`graph::cut_from`), to 1e-6.
 #[test]
 fn a_characteristic_parted_at_a_concave_corner_cuts_as_its_swept_set() {
     use gcs_core::brep::{graph,props};
@@ -343,7 +342,7 @@ fn a_characteristic_parted_at_a_concave_corner_cuts_as_its_swept_set() {
     let Class::ConstantTwist(found) = &s.class else { panic!("the constant twist's") };
     assert!(found.others.len() == 1 && found.concave.contains(&true) && found.others[0].concave.contains(&true),
         "two stretches, each ending at the concave corner");
-    let built = crate::turns_and_slides::exported_at(&e,"plate",0.001);
+    let built = crate::turns_and_slides::exported_at(&e,"plate",0.01);
     // the closed class's cut of the same set, from the blank on one arrangement
     let sk = &e.sketch;
     let (plate,slot) = (fixtures::solid(&e,"plate"),fixtures::solid(&e,"slot"));

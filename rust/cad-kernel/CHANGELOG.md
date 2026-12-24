@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
+  apart either side of a corner's fan: the volumes of turned bars, wheels and
+  cutters stand within 1e-6 of their closed forms at the default tolerance,
+  where they were 4e-6 to 1.5e-5 off.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
