@@ -541,7 +541,12 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
             cx.map.record(st, super::source_map::Made::Con(id));
         }
     }
-    region_or_row(cx, &r, st, c, term_name)
+    let sought = c.kind == CKind::PointOnSpline && left_out[2];
+    let done = region_or_row(cx, &r, st, c, term_name);
+    if sought {
+        cx.sought.extend(done);
+    }
+    done
 }
 
 /// **A point a frame carries** (#383): `X coincident(under: f, seen_from: g, t == τ) x` is the
@@ -582,7 +587,7 @@ fn carried_motion(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<Option<R
     }
     // the instant is the frame's value
     let value = drawn_in.and_then(|_| super::motions::value_of(&cx.sk, &cx.res, under_ref));
-    let sole = super::motions::sole(&cx.sk);
+    let sole = super::motions::sole(&cx.sk, &cx.map, st);
     let m = match super::motions::reading(&mut cx.sk, &cx.res, under_ref, seen_ref.as_ref(),
                                           sole.as_deref()) {
         Ok(m) => m,
@@ -840,7 +845,7 @@ fn outside_term(probes: &super::regions::Probes, point: EntRef, of: EntRef)
 /// over the roll, the region's term (`RegionShape::Swept`).  `under:` names a frame, or a line it
 /// turns about (`motions::reading`).  The term, or why not and where — at `under:` where the
 /// reading is refused, else the statement.
-fn swept_term(cx: &mut Elab<'_>, s: &Swept)
+fn swept_term(cx: &mut Elab<'_>, s: &Swept, st: &Stmt)
     -> Result<(usize, crate::model::RegionTerm), (Option<Span>, String)> {
     let Swept { point: p, face: x, under, seen, key, ends, patch } = s;
     // a body, or a face's material side, swept: no patch, whatever the operand names
@@ -874,7 +879,7 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept)
         return Err((None, format!("`({}, {})` is no interval of angles stated: a roll's ends are \
                                    numbers no unknown reads", lo.0, hi.0)));
     };
-    let sole = super::motions::sole(&cx.sk);
+    let sole = super::motions::sole(&cx.sk, &cx.map, st);
     let m = super::motions::reading(&mut cx.sk, &cx.res, under, seen.as_ref(), sole.as_deref())
         .map_err(|message| (Some(under.span), message))?;
     let shape = crate::model::RegionShape::Swept { motion: m as u32, roll: [a, b],
@@ -889,7 +894,7 @@ fn face_or_ends(cx: &mut Elab<'_>, r: &Relation, st: &Stmt, shape: &Shape) -> bo
     let Some(w) = r.form.written() else { return false };
     let probes = &cx.probes;
     let term = match shape {
-        Shape::Swept(s) => swept_term(cx, s),
+        Shape::Swept(s) => swept_term(cx, s, st),
         Shape::Outside { point, of } => {
             let Some(t) = outside_term(probes, *point, *of) else { return false };
             Ok(t)

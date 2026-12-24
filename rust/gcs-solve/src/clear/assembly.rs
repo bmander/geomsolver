@@ -536,7 +536,7 @@ fn evaluated(sk: &Sketch, i: usize) -> Result<Rc<EvaluatedSolid>, String> {
 }
 
 /// The larger of two solids' sizes: the diagonals of their boxes.
-fn size(a: &EvaluatedSolid, b: &EvaluatedSolid) -> f64 {
+pub(super) fn size(a: &EvaluatedSolid, b: &EvaluatedSolid) -> f64 {
     let diagonal = |e: &EvaluatedSolid| {
         let x = e.bounds();
         crate::plane::norm(std::array::from_fn(|k| x.hi[k] - x.lo[k]))

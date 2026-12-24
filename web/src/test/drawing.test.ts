@@ -47,3 +47,14 @@ test('a drawing renders only the dimensions it explicitly requests', () => {
   assert.ok(one.includes('>width</text>'), one);
   assert.equal(render('dimensions in v').match(/<text /g)?.length, 2);
 });
+
+test('a sheet is drawn with what the core tells of a view running off it', () => {
+  const at = (place: string) => drawing.renderSheet('model m from "part.sv" '
+    + `sheet s { size (100mm,80mm) sketch v(m) at ${place} }`, 'part.svd', { 'part.sv': model });
+  assert.deepEqual(at('(20mm,40mm)').warnings, []);
+  const off = at('(90mm,40mm)');
+  assert.ok(off.svg.startsWith('<svg'));
+  assert.equal(off.warnings.length, 1);
+  assert.equal(off.warnings[0].code, 'D002');
+  assert.match(off.warnings[0].message, /`v` runs off sheet `s`, reaching 10 mm past its right edge/);
+});

@@ -218,6 +218,7 @@ mod module_search;
 mod motions;
 mod names;
 mod native_sweeps;
+mod nominal_clearance;
 mod notation;
 mod numeric_parts;
 mod object_builder;

@@ -834,11 +834,10 @@ export class Sketch {
   }
 
   freeIndices(): Int32Array {
-    const out: number[] = [];
-    this.params.forEach((p, i) => {
-      if (!p.fixed) out.push(i);
+    return withBuf(Math.max(this.counts()[0], 1), 4, (b) => {
+      const n = core().gcs_sketch_free_indices(this.handle, b.ptr);
+      return b.i32.slice(0, Math.max(n, 0));
     });
-    return Int32Array.from(out);
   }
 
   nResiduals(): number {

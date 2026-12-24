@@ -5,7 +5,7 @@
 #[allow(unused_imports)]
 use crate::fmath::Det;
 use super::{Code, Diag, SourceMap};
-use crate::constraints::CKind;
+use crate::constraints::{CKind, Constraint};
 use crate::model::{EntKind, EntRef, Sketch};
 use std::collections::BTreeSet;
 
@@ -163,11 +163,12 @@ pub(crate) fn instance_frames(sk: &mut Sketch, res: &super::resolve::Resolver) {
 /// with it and needs no `hint` saying where it is.  An axis whose place a `fix` holds stays.
 pub(crate) fn stand_axes(sk: &mut Sketch) {
     let mut stood = vec![false; sk.axes.len()];
+    let placed = sk.placed_axes();
     for p in sk.charted() {
         let pl = &sk.frames[p];
         let o = pl.o.map(|q| sk.params[q as usize].value);
         for r in [pl.u as usize, pl.v as usize] {
-            let free = sk.axes[r].placed && !sk.axes[r].a.iter().any(|&q| sk.params[q as usize].fixed);
+            let free = placed[r] && !sk.axes[r].a.iter().any(|&q| sk.params[q as usize].fixed);
             if free && !std::mem::replace(&mut stood[r], true) {
                 sk.stand_axis_through(r, o);
             }
@@ -182,38 +183,37 @@ pub(crate) fn stand_axes(sk: &mut Sketch) {
 /// and said once, at the later plane's declaration — where the document holds it (`Placing`,
 /// #904 A13): a plane a definition of a module declares at the instance that drew it, and a
 /// frame's own datum (`std.front` read in an instance's body) at its frame's, named as the
-/// document reads it (`crank.std.front`), never inside `std`.
+/// document reads it (`crank.std.front`), never inside `std`.  A relation that places an
+/// instance (`Seats`) is none: a mate is read in space however its planes come out, and has no
+/// form in the plane to write instead (#1374).
 pub(crate) fn coplanar(sk: &Sketch, map: &SourceMap, place: &super::refused::Placing)
     -> Vec<Diag> {
-    use std::collections::BTreeSet;
+    use std::collections::BTreeMap;
     // the planes each relation reads drawn points of — a plane's own origin is where the plane
     // stands, not drawing in it
-    let mut pairs: BTreeSet<(usize, usize)> = BTreeSet::new();
+    let mut pairs: BTreeMap<(usize, usize), Vec<&Constraint>> = BTreeMap::new();
     for c in sk.constraints.iter().filter(|c| c.acts() && !c.is_intrinsic()) {
-        let mut planes: BTreeSet<usize> = BTreeSet::new();
-        for e in c.entities() {
-            let mut pts = Vec::new();
-            points(sk, e, &mut pts, 0);
-            planes.extend(pts.iter().filter(|&&p| sk.plane_of_origin(p).is_none())
-                .filter_map(|&p| sk.plane_of(p)));
-        }
+        let planes: BTreeSet<usize> =
+            c.entities().into_iter().flat_map(|e| drawn_in(sk, e)).collect();
         for &i in &planes {
             for &j in planes.range(i + 1..) {
-                pairs.insert((i, j));
+                pairs.entry((i, j)).or_default().push(c);
             }
         }
     }
     let mut out = Vec::new();
     let mut said: BTreeSet<usize> = BTreeSet::new();
     let tol = ON_PLANE * sk.extent().max(1.0);
-    let lying: Vec<(usize, usize)> = pairs.into_iter()
-        .filter(|&(i, j)| sk.basis(i).coplanar(&sk.basis(j), tol))
-        .collect();
-    if lying.is_empty() {
+    pairs.retain(|&(i, j), _| sk.basis(i).coplanar(&sk.basis(j), tol));
+    if pairs.is_empty() {
         return out;
     }
+    let seats = Seats::read(sk, map);
+    let lying = pairs.into_iter()
+        .filter(|(_, by)| by.iter().any(|c| !seats.placed_by(c)))
+        .map(|(pair, _)| pair);
     // each frame's own datum (#542), by the frame it is of and its name in `FrameDatums`
-    let datums: std::collections::BTreeMap<usize, (usize, &str)> = map.keys()
+    let datums: BTreeMap<usize, (usize, &str)> = map.keys()
         .filter(|(_, e)| e.kind == EntKind::Frame)
         .filter_map(|(k, e)| {
             let (frame, datum) = crate::flatten::frame_datum(k)?;
@@ -243,6 +243,70 @@ pub(crate) fn coplanar(sk: &Sketch, map: &SourceMap, place: &super::refused::Pla
         out.push(Diag::within(Code::W113, span, stmt, message));
     }
     out
+}
+
+/// The planes the points entity `e` stands on are drawn in, a plane's own origin apart.
+fn drawn_in(sk: &Sketch, e: EntRef) -> BTreeSet<usize> {
+    let mut pts = Vec::new();
+    points(sk, e, &mut pts, 0);
+    pts.into_iter().filter(|&p| sk.plane_of_origin(p).is_none())
+        .filter_map(|p| sk.plane_of(p)).collect()
+}
+
+/// **What an instance's own frame is mated by** (#1374): the `std.origin` of each instance read
+/// as a frame (`Chart::square`) and its axes, by the frame each is of.  Told by what they are,
+/// never by the word a mate is said with, so `seats` and its three relations written out are read
+/// alike.
+struct Seats<'a> {
+    sk: &'a Sketch,
+    of: std::collections::BTreeMap<EntRef, usize>,
+}
+
+impl<'a> Seats<'a> {
+    fn read(sk: &'a Sketch, map: &SourceMap) -> Seats<'a> {
+        let mut of = std::collections::BTreeMap::new();
+        let square = |p: usize| Some(stands_at(sk, p)).filter(|&f| sk.frames[f].square);
+        for p in sk.charted() {
+            let (Some(f), pl) = (square(p), &sk.frames[p]) else { continue };
+            for a in [Some(pl.u), Some(pl.v), pl.normal].into_iter().flatten() {
+                of.insert(EntRef::new(EntKind::Axis, a as usize), f);
+            }
+        }
+        for (k, e) in map.keys().filter(|(_, e)| e.kind == EntKind::Point) {
+            let origin = crate::flatten::frame_datum(k).is_some_and(|(_, d)| d == "origin");
+            if let Some(f) = sk.plane_of(e.i()).filter(|_| origin).and_then(square) {
+                of.insert(e, f);
+            }
+        }
+        Seats { sk, of }
+    }
+
+    /// Whether `c` places an instance: one of the two things it relates is the instance's own
+    /// `std.origin` or axis, and the other is drawn outside the instance.  A line or a circle
+    /// drawn over `std.origin` is the instance's drawing, not its frame.
+    fn placed_by(&self, c: &Constraint) -> bool {
+        let of = c.entities();
+        let [a, b, ..] = of[..] else { return false };
+        let places = |datum: EntRef, other: EntRef| self.of.get(&datum).is_some_and(|&f| {
+            self.of.get(&other) != Some(&f)
+                && drawn_in(self.sk, other).into_iter().all(|p| !self.carried(p, f))
+        });
+        places(a, b) || places(b, a)
+    }
+
+    /// Whether plane `p` is frame `f`'s: a datum of it, or declared in what stands in it.
+    fn carried(&self, p: usize, f: usize) -> bool {
+        let g = stands_at(self.sk, p);
+        g == f || self.sk.frames[g].rides.contains(&(f as u32))
+    }
+}
+
+/// The frame plane `p` is a datum of (#542), or itself where it stands at a place of its own.
+fn stands_at(sk: &Sketch, p: usize) -> usize {
+    match sk.frames[p].place {
+        crate::model::Place::Of(f) => f as usize,
+        crate::model::Place::Own => p,
+    }
 }
 
 /// The points an entity stands on, its axes and planes apart.
@@ -555,6 +619,7 @@ fn own_frame(sk: &Sketch, p: usize) -> Option<usize> {
 /// statements leave no freedom.
 fn solve_taken(sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, placed: &mut Placed) {
     let mut part = sk.clone();
+    let stands = sk.placed_axes();
     let mut free: BTreeSet<u32> = BTreeSet::new();
     let mut read: BTreeSet<usize> = BTreeSet::new();
     for r in reads.iter().filter(|r| taken.contains(&r.id)) {
@@ -565,7 +630,7 @@ fn solve_taken(sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, placed: 
             }
             // where an axis stands follows what is solved here whatever placed its direction
             // (a line it is held along, say): a plane's axes pass through its origin
-            if sk.axes[k].placed {
+            if stands[k] {
                 free.extend(sk.axes[k].a);
             }
         }
@@ -586,7 +651,7 @@ fn solve_taken(sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, placed: 
     // an axis's own rows go with its own numbers: its unit row with a direction solved here,
     // its foot row with a place
     let any_free = |ps: &[u32; 3]| ps.iter().any(|q| free.contains(q));
-    part.constraints.retain(|c| {
+    part.keep_rows(|c| {
         taken.contains(&c.id)
             || match c.kind {
                 CKind::Lift | CKind::ChartLift => read.contains(&c.args[0].ent().i()),

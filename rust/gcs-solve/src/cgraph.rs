@@ -410,10 +410,15 @@ pub fn build(sk: &Sketch) -> ConstraintGraph {
         g.known_radius.get(&(sk.round_radius(e) as u32)).copied()
     };
 
+    let placed = sk.placed_axes();
     for c in &sk.constraints {
         // A claim is skipped outright — not even `unsupported`, which would hand it to the
         // numeric residual and have the plan enforce a statement that promised to add nothing.
         if !c.states_rows() {
+            continue;
+        }
+        // nor is the foot of an axis whose place nothing says, which compiles no row
+        if c.kind == CKind::AxisFoot && !placed[c.args[0].ent().i()] {
             continue;
         }
         // A dimension written in terms of a free variable states no length: it states a

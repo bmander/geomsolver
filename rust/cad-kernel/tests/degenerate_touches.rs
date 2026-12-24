@@ -118,6 +118,31 @@ fn two_touches_within_a_step_part_the_meeting() {
     }
 }
 
+/// **Two touches, or a tangent one, between two places the surfaces meet level at** (#717): the one
+/// seed is where the curve along `y = 0` enters the sheet, and no other march meets the dip, a
+/// twentieth of the sheet wide down to a five-hundredth of it, which the march's step passes whole:
+/// its knots say it is there. The seven curves are traced from the one, the two touches found in
+/// turn; and a dip that only comes to nought is refused as the touch of a higher order it is.
+#[test]
+fn a_dip_a_step_passes_over_is_seen_from_its_knots() {
+    for e in [0.05,0.02,0.01,0.004] {
+        for middle in [-0.1,-0.5] {
+            let g = Step {e,left:0.5,middle,right:0.5};
+            let x = g.root();
+            for curves in traced(g,0.,&[[-1.,0.,0.]]) {
+                let curves = curves.unwrap_or_else(|s| panic!("e {e}, to {middle}: {s}"));
+                let all: Vec<V> = curves.iter().flat_map(ends).collect();
+                let at = |p: V| all.iter().filter(|q| distance(**q,p) <= 1e-7).count();
+                assert_eq!((curves.len(),at([x,0.,0.]),at([-x,0.,0.])),(7,4,4),"e {e}, to {middle}: {all:?}");
+            }
+        }
+        for refused in traced(Step {e,left:0.5,middle:0.,right:0.5},0.3,&[[-1.,0.,0.]]) {
+            let Err(s) = refused else { panic!("e {e}: {} curves",refused.unwrap().len()) };
+            assert!(s.osculating && distance(s.at,[0.;3]) < e,"e {e}: {s}");
+        }
+    }
+}
+
 /// **A march ended at a touch stays there**: from one seed, the curve along `y = 0` ends at the
 /// first of two touches, not carried on to the second, within its reach and the way it was going.
 #[test]
