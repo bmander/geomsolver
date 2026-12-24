@@ -1,0 +1,133 @@
+//! **What the Open CASCADE route's swept cuts were tested on, built by this kernel** (#699 F): each
+//! fixture of `gcs-cli`'s generating harness and its native tests is built here, its boundary lying on
+//! an independent reading of the cut, or refused by name at the stage named here.  The bevel pair's
+//! tooth spaces are held to the volumes recorded of that route by
+//! `gear_crowns::the_regions_cut_the_recorded_tooth_spaces`, and its whole members here.
+use crate::common::{built, saying, text::solved};
+use fixtures::{gear, motions::{cradle_roll, Observer}, tools::{indexed_ring, lens, post, ring_lens, sphere, torus}};
+use gcs_core::brep::{export, mesh, props};
+use gcs_core::program::Elaborated;
+use gcs_core::solid::export::Stage;
+use gcs_core::space::{cross, norm, sub};
+
+type V = [f64; 3];
+
+/// `blank` less `tool` swept over a roll of `roll` degrees either way under `motion`.
+fn cut(tool: String, motion: String, roll: f64, blank: String) -> String {
+    format!("{tool}{motion}construction removal := solid({{ p | some t in (-{roll}deg, {roll}deg): \
+             p in tool at(under: spin, seen_from: observer) t }})\n{blank}")
+}
+
+fn turned(p: V, a: f64, axes: [usize; 2], about: [f64; 2]) -> V {
+    let (s, c) = a.sin_cos();
+    let (x, y) = (p[axes[0]] - about[0], p[axes[1]] - about[1]);
+    let mut q = p;
+    q[axes[0]] = about[0] + c * x - s * y;
+    q[axes[1]] = about[1] + s * x + c * y;
+    q
+}
+
+/// How far `p` stands outside the post, and how far inside the tool's sweep, read by the tool standing
+/// at every step of the roll: nothing of either kernel is in it.  The cut is where neither is positive.
+fn outside(p: V, tool: fn(V) -> f64, observer: Observer, roll: f64, post: [f64; 4]) -> [f64; 2] {
+    let half = roll.to_radians();
+    let n = (2. * half / 2e-4).ceil() as usize;
+    let near = (0..=n).map(|k| {
+        let t = -half + 2. * half * k as f64 / n as f64;
+        let seen = match observer {
+            Observer::Parallel => turned(p, t, [0, 1], [0., 0.]),
+            Observer::Crossed => turned(p, t, [1, 2], [0., 0.]),
+            Observer::Skew => turned(p, t, [1, 2], [0.5, 0.5]),
+        };
+        tool(turned(seen, -0.25 * t, [0, 1], [2., 0.]))
+    }).fold(f64::INFINITY, f64::min);
+    let [x, r, low, high] = post;
+    [((p[0] - x).hypot(p[1]) - r).max(low - p[2]).max(p[2] - high), -near]
+}
+
+/// **Each fixture the native route exported is built on the cut's own boundary**: every facet's middle
+/// lies on it to the mesh's sag, material behind it and none before.
+#[test]
+fn the_native_fixtures_are_built_on_their_cuts() {
+    fn torus_at(q: V) -> f64 { ((q[0] - 3.).hypot(q[1]) - 1.).hypot(q[2] - 2.) - 0.5 }
+    fn sphere_at(q: V) -> f64 { (q[0] - 3.).hypot(q[1]).hypot(q[2] - 2.) - 1. }
+    fn ball_at_none(q: V) -> f64 { (q[0] - 3.).hypot(q[1]).hypot(q[2]) - 1. }
+    fn ring_lens_at(q: V) -> f64 {
+        let r = (q[0] - 3.).hypot(q[1]) - 1.;
+        (r.hypot(q[2] - 1.8) - 0.5).max(r.hypot(q[2] - 2.2) - 0.5)
+    }
+    let cases: [(&str, String, fn(V) -> f64, Observer, f64, [f64; 4]); 5] = [
+        ("a torus through a post", torus(2.), torus_at, Observer::Skew, 75., [4., 0.4, 0.5, 2.]),
+        ("a sphere through a post", sphere(2.), sphere_at, Observer::Skew, 90., [3.5, 0.4, 1., 2.]),
+        ("a ring lens through a post", ring_lens(2.), ring_lens_at, Observer::Skew, 75., [4., 0.4, 0.5, 2.]),
+        // these two the native route refused, for the points of the ball in contact at every time
+        ("a sphere, the axes meeting", sphere(2.), sphere_at, Observer::Crossed, 60., [3., 0.5, -2., 2.]),
+        ("a sphere, the axes parallel", sphere(0.), ball_at_none, Observer::Parallel, 60., [3., 0.4, -2., 2.]),
+    ];
+    for (name, tool, at, observer, roll, p) in cases {
+        let e = solved(&cut(tool, cradle_roll(0.25, observer), roll, post(p[0], p[1], p[2], p[3])));
+        let (exact, _) = built(&e, "part");
+        let m = mesh::mesh(&exact.solid, 1e-3, 0.2).unwrap();
+        let flat = m.triangles();
+        let facets: Vec<[V; 3]> = flat.chunks_exact(9)
+            .map(|t| std::array::from_fn(|i| std::array::from_fn(|k| t[3 * i + k]))).collect();
+        let (mut worst, mut sided) = (0f64, 0);
+        for [a, b, c] in facets.iter().step_by(facets.len().div_ceil(400)) {
+            let n = cross(sub(*b, *a), sub(*c, *a));
+            if norm(n) < 1e-9 { continue }
+            let mid = |d: f64| -> V { std::array::from_fn(|k| (a[k] + b[k] + c[k]) / 3. + d * n[k] / norm(n)) };
+            let read = |d: f64| { let [o, i] = outside(mid(d), at, observer, roll, p); o.max(i) };
+            worst = worst.max(read(0.).abs());
+            // at an edge of the cut a step behind a facet may leave by the other face
+            if outside(mid(0.), at, observer, roll, p).iter().all(|&x| x > -0.02) { continue }
+            sided += 1;
+            assert!(read(-4e-3) < 0. && read(4e-3) > 0., "{name}: the facet at {:?} is on the wrong side", mid(0.));
+        }
+        eprintln!("{name}: {:.6} mm³, {} faces, {} facets within {worst:.2e} mm, {sided} read either side", props::volume(&exact.solid),
+                  exact.solid.faces().len(), facets.len());
+        assert!(worst < 2e-3 && sided > 100, "{name}: {worst}, {sided} read either side");
+    }
+}
+
+/// Solid `body` refused, at this stage and in these words.
+fn refused(name: &str, e: &Elaborated, body: &str, stage: Stage, words: &str) {
+    let (made, _) = saying(|say| export::exact(&e.sketch, fixtures::solid(e, body), None, None, say));
+    let r = made.err().unwrap_or_else(|| panic!("{name}: built"));
+    eprintln!("{name}: {:?}: {}", r.stage, r.message);
+    assert!(r.stage == stage && r.message.contains(words), "{name}: {r:?}");
+}
+
+/// **What this kernel does not build of them it refuses by name**, at the stage that met it.
+#[test]
+fn the_native_refusals_are_refused_by_name() {
+    let roll = |ratio, o| cradle_roll(ratio, o);
+    let skew = || roll(0.25, Observer::Skew);
+    let part = |name: &str, src: String, stage, words: &str| refused(name, &solved(&src), "part", stage, words);
+    part("a torus grazing the post's top", cut(torus(2.), skew(), 75., post(4., 0.4, 0.5, 2.5)), Stage::Admission, "E3");
+    part("a torus coming back past its roll", cut(torus(2.), skew(), 75., post(4., 0.4, -2., 2.)), Stage::Sheet, "past the declared roll");
+    part("a lens with its poles", cut(lens(2., 0.4, false), skew(), 60., post(3.5, 0.4, 1., 2.5)), Stage::Sheet, "station");
+    part("a lens about two axes", cut(lens(2., 0., true), skew(), 60., post(3.5, 0.4, 1., 2.5)), Stage::Sheet, "station");
+    part("a torus, the axes meeting", cut(torus(2.), roll(0.25, Observer::Crossed), 60., post(4., 0.4, -2., 2.)), Stage::Admission, "M2");
+    let ring = cut(sphere(2.), roll(2.5, Observer::Parallel), 35., indexed_ring(6, 3.5, 4.2, 1.7, 2.3));
+    part("a ball whose path turns inside its radius", ring, Stage::Admission, "B1");
+    let pinion = |offset| gear::read(&gear::one_space(&gear::design(&gear::source(), offset, 0., 35.)));
+    refused("a pinion 17.5 mm off", &pinion(17.5), "pair.pinion.body", Stage::Admission, "E3");
+    refused("a pinion 30 mm off", &pinion(30.), "pair.pinion.body", Stage::Admission, "E2");
+    let long = gear::read(&gear::roll(&gear::bevel(&gear::source()), "gear", 35.));
+    refused("a gear rolled past its blank", &long, "pair.gear.body", Stage::Admission, "E1");
+}
+
+/// **The bevel pair whole measures what the native route's did**, 9141.979353 and 20284.109756 mm³
+/// (`gcs-cli`'s `native_surfaces::gear_cells`), and the hypoid 25 mm off is built with it.
+#[test]
+fn the_members_whole_measure_what_the_native_route_built() {
+    let bevel = gear::read(&gear::bevel(&gear::source()));
+    for (member, want) in [("pinion", 9141.979353), ("gear", 20284.109756)] {
+        let (exact, _) = built(&bevel, &format!("pair.{member}.body"));
+        let v = props::volume(&exact.solid);
+        eprintln!("{member}: {v:.6} mm³ in {} faces, the native route's {want}", exact.solid.faces().len());
+        assert!((v - want).abs() < 2e-4 * want, "{member}: {v} against {want}");
+    }
+    let hypoid = gear::read(&gear::one_space(&gear::design(&gear::source(), 25., 12.5, 25.)));
+    for member in ["pinion", "gear"] { built(&hypoid, &format!("pair.{member}.body")); }
+}
