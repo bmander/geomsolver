@@ -804,9 +804,9 @@ fn hypoid_blank() -> cad_kernel::topo::Brep {
 /// faces — its sheet's normal `S_u × S_s` keeps one side of the face's middle's over a grid of each
 /// face's parameters (read whole, past its fold, the wall doubled back over itself and a meeting
 /// traced on it ran 3.8e-2 off both walls) — and some crossing beside a path is given, each lying on
-/// both its walls to what a patch is read to, a thousand tolerances (traced on past where a wall
-/// ends, over its sheet carried on, one ran 1.5e-2 off it at the roll's end). How near the
-/// crossings lie, and the corners they are carried on to, the gear's cut holds against cadrs's
+/// both
+/// its walls within `ON_CURVE` tolerances (traced, cut and carried on by hand, they were held to a
+/// thousand: #1039). How near the crossings lie the gear's cut holds against cadrs's
 /// (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`).
 #[test]
 fn a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given() {
@@ -831,11 +831,19 @@ fn a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given() {
     let mut crossings = 0;
     for g in &given { for c in g.curves.iter().filter(|c| matches!(c,cad_kernel::geom::Curve::BSpline(..))) {
         let [lo,hi] = cad_kernel::geom::curve_domain(c).unwrap();
-        for k in 0..=64 {
-            let p = c.point(lo+(hi-lo)*k as f64/64.);
-            for s in &g.surfaces {
-                let off = distance(s.point(s.inverse(p)),p);
-                assert!(off <= 1.01e3*tol,"a crossing given {off:e} off a {}, at {p:?} ({k} of 64)",s.kind());
+        // (a wall and the tool posed at the roll's end meet in a trace held to what a patch is read to)
+        let swept = g.surfaces.iter().all(|s| s.defined::<cad_kernel::family::Sheet>().is_some());
+        for s in &g.surfaces {
+            // (the nearer of the wall's own foot and one walked along the curve: beside a wall's fold
+            // the inverse may stop on its other layer, 8.1e-7 off a point 1e-10 off this one)
+            let mut walked: Option<[f64;2]> = None;
+            for k in (0..=64).rev() {
+                let p = c.point(lo+(hi-lo)*k as f64/64.);
+                let own = s.inverse(p);
+                let feet = [Some(own),walked.and_then(|w| s.foot_from(p,w))];
+                let (foot,off) = feet.into_iter().flatten().map(|uv| (uv,distance(s.point(uv),p))).min_by(|a,b| a.1.total_cmp(&b.1)).unwrap();
+                walked = Some(foot);
+                assert!(off <= if swept { cad_kernel::tolerant::ON_CURVE } else { 1.01e3 }*tol,"a crossing given {off:e} off a {}, at {p:?} ({k} of 64)",s.kind());
             }
         }
         crossings += 1;
@@ -1071,7 +1079,7 @@ fn strays(what: &str,reads: &[Read],gap: f64,within: f64,tol: f64,out: bool) -> 
 /// **Where the crossings given beside the hypoid's corners stray** (#1038): of the general road's
 /// candidates over `roll`, each crossing given an edge's fan and the wall of a face of it whose
 /// nearer end stands within a hundredth of the tool's size of a corner of `HYPOID_CORNERS` (the
-/// reach `general::completed` carries a branch on to its corner from) read by `read_crossing`
+/// reach a traced branch was once carried on to its corner from) read by `read_crossing`
 /// within that reach: how many were read, and each wall a reading stands farther off than
 /// `ON_CURVE` tolerances — and, of a crossing ending on the corner (within `ON_CURVE` tolerances of
 /// it), where a reading stands farther out of the fan's faces than `FLAT` tolerances.
@@ -1121,8 +1129,7 @@ fn chains_from_corner(roll: [f64;2],q: [f64;3]) -> Vec<(Vec<String>,Vec<String>,
     }).collect()
 }
 
-/// **The toe's crossing ends on the rail it cannot be told from, within the fan's face** (#1038,
-/// `general::ended_on_rail`): over −27° to −19° of the hypoid's roll — the toe edge's fan's face
+/// **The toe's crossing is one curve from its corner, within the fan's face** (#1038, #1039): over −27° to −19° of the hypoid's roll — the toe edge's fan's face
 /// over −24.5° to −20.9°, the toe corner its flank's fold passes its toe edge at — a chain of the
 /// crossings the toe edge's fan and the flank's wall are given runs from that corner out past a
 /// hundredth of the tool's size (0.197), every piece within `ON_CURVE` tolerances (7.0e-7) of each
@@ -1131,99 +1138,22 @@ fn chains_from_corner(roll: [f64;2],q: [f64;3]) -> Vec<(Vec<String>,Vec<String>,
 /// the global inverse may take the other layer and Newton stall). Toward the corner the walls meet
 /// ever more shallowly and the trace may fall either side of the fan's rail; run out across it,
 /// the fan's face is not parted and the trim refuses
-/// (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`). Ended on the flank's fold rail where it
-/// leaves the fan (1.5e-2 out), by a chord (1.3e-5), and run on to the corner along the rail, the
-/// three pieces lie in the face. (Before: the trace stopped 1.8e-5 short and was carried on to the
-/// corner 6.1e-6 out of the fan's face. Over this roll two more chains reach the corner: branches
-/// the march traced from a seed beside the stretch's end, 8.8e-5 off both walls, each carried on
-/// to the corner — `an_edges_fan_and_its_faces_wall_…`, not given over the whole roll.)
+/// (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`). Marched outward from the corner on the
+/// motion itself (#1039, `general::born`), the crossing is one curve and lies in the face. (Before:
+/// the trace stopped 1.8e-5 short and was carried on to the corner 6.1e-6 out of the fan's face; then
+/// ended on the flank's fold rail 1.5e-2 out and run on along it.)
 #[test]
-fn the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from() {
+fn the_toes_crossing_is_told_from_the_rails_beside_it() {
     let chains = chains_from_corner([-27f64.to_radians(),-19f64.to_radians()],HYPOID_CORNERS[0]);
     let said = chains.iter().map(|(p,s,r)| format!("{}{}\n  {}",p.join("\n then "),if *r { "" } else { ", short" },s.join("\n  "))).collect::<Vec<_>>().join("\n");
     assert!(chains.iter().any(|(_,s,r)| *r && s.is_empty()),"no chain from the toe's corner lies on both walls within the fan's face:\n{said}");
 }
 
-/// **The toe's crossing ends on its rail whichever side of it the trace falls** (#1038,
-/// `general::ended_on_rail_of`): the toe's crossing as given over −27° to −19° — the chain from its
-/// corner of `the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from`, its branch, chord and the
-/// rail's stretch — laid as one polyline and moved across the walls' meeting by `f` of the reach a
-/// point within `ON_CURVE` tolerances of both may stray by there (`ON_CURVE tol / sine`, along the
-/// two normals' difference; no farther than `|f|/100` of its distance from the corner, where the
-/// sine goes to nought), for `f` from −3/4 to 3/4: each so moved stands within the tolerance of
-/// both walls, a trace either side of the fan's rail and of the flank's fold rail (2.3e-4 across
-/// beside `P`, the first trace 2.8e-5 across), and is ended on the rail; each piece it is given as
-/// stands within `ON_CURVE` tolerances of both walls and no farther than `FLAT` tolerances out of
-/// either wall's faces, within a hundredth of the tool's size of the corner. (Now: moved by a
-/// quarter of its reach outward it is ended, by a chord 1.9e-2 long; moved otherwise, no point of
-/// it out from the rail stands in both walls' faces with a chord to `P` on both walls, and it is
-/// left to `completed`'s march: the rule holds where it is taken, but is not taken whichever side
-/// the trace falls.)
-#[test]
-#[ignore = "red: #1038, the toe's crossing moved within its reach is ended on its rail at one of six offsets"]
-fn the_toes_crossing_ends_on_its_rail_whichever_side_it_falls() {
-    use cad_kernel::geom::Curve;
-    use cad_kernel::util::space::{add,cross,distance,dot,norm,normalised,scale,sub};
-    use std::sync::Arc;
-    let (tooth,path) = hypoid_tooth();
-    let tol = tolerance_of(&hypoid_blank());
-    let q = HYPOID_CORNERS[0];
-    let within = 1e-2*tooth.size();
-    let (on,flat) = (cad_kernel::tolerant::ON_CURVE*tol,cad_kernel::tolerant::FLAT*tol);
-    let (candidates,given) = cad_kernel::swept::general::candidates(&tooth,&path,[-27f64.to_radians(),-19f64.to_radians()],tol).unwrap_or_else(|u| panic!("{u:?}"));
-    let crossings = fan_crossings(&candidates,&given);
-    // the chain from the corner, its first piece the longest ending there: the rail's stretch
-    let start = (0..crossings.len()).filter(|&k| ends(crossings[k].1).iter().any(|&p| distance(p,q) <= on))
-        .max_by(|&x,&y| { let l = |k: usize| { let [a,b] = ends(crossings[k].1); distance(a,b) }; l(x).total_cmp(&l(y)) }).expect("no crossing ends on the toe's corner");
-    let (_,_,walls,cands) = &crossings[start];
-    let (chain,_) = chain_from(&crossings,start,q,on,within);
-    assert!(chain.len() >= 2,"the toe's crossing is not chained from its corner: {chain:?}");
-    // its points from the far end to the corner, each with both walls' feet (`read_crossing`)
-    let mut pts: Vec<([f64;3],[[f64;2];2])> = Vec::new();
-    for &k in chain.iter().rev() {
-        for r in read_crossing(crossings[k].1,walls,*cands,q,64,tol,false) {
-            if pts.last().is_none_or(|p| distance(p.0,r.point) > 1e-3*tol) { pts.push((r.point,r.foot)) }
-        }
-    }
-    let normal = |i: usize,uv: [f64;2]| { let (_,du,dv) = walls[i].d1(uv); normalised(cross(du,dv)).unwrap() };
-    let mut failures = Vec::new();
-    for f in [-0.75,-0.5,-0.25,0.25,0.5,0.75] {
-        let moved: Vec<[f64;3]> = pts.iter().map(|&(x,feet)| {
-            let (na,nb) = (normal(0,feet[0]),normal(1,feet[1]));
-            let na = if dot(na,nb) < 0. { scale(na,-1.) } else { na };
-            let sine = norm(cross(na,nb));
-            let Some(d) = normalised(sub(na,nb)) else { return x };
-            add(x,scale(d,(f*on/sine.max(1e-300)).abs().min(0.01*f.abs()*distance(x,q))*f.signum()))
-        }).collect();
-        let mut params = vec![0.];
-        for w in moved.windows(2) { params.push(params.last().unwrap()+distance(w[0],w[1]).max(1e-300)) }
-        let c = Curve::BSpline(Arc::new(cad_kernel::nurbs::interpolate(&moved,&params,1).unwrap()));
-        let ([a,b],[sa,sb]) = ([cands[0].unwrap(),cands[1].unwrap()],[&walls[0],&walls[1]]);
-        let Some((kept,end)) = cad_kernel::swept::general::ended_on_rail_of(&c,[sa,sb],[a,b],q,tooth.size(),tol) else {
-            failures.push(format!("moved by {f} of its reach: not ended on the rail"));
-            continue
-        };
-        for piece in std::iter::once(&kept).chain(&end) {
-            let [p0,p1] = ends(piece);
-            let gap = distance(p0,q).min(distance(p1,q));
-            let (off,off_at,out,out_at) = worst(&read_crossing(piece,walls,*cands,q,64,tol,false),gap,within);
-            for i in 0..2 {
-                if off[i] > on { failures.push(format!("moved by {f}: a piece from {p0:?} to {p1:?} stands {:.2e} off wall {i} {:.2e} along it",off[i],off_at[i])) }
-                if out[i] > flat { failures.push(format!("moved by {f}: a piece from {p0:?} to {p1:?} stands {:.2e} out of wall {i}'s faces {:.2e} along it",out[i],out_at[i])) }
-            }
-        }
-    }
-    assert!(failures.is_empty(),"{}",failures.join("\n"));
-}
-
 /// **Every crossing an edge's fan and its face's wall are given beside a corner lies on both, within
 /// the fan's face** (#1038): the fast test's reading (`strays_beside_corners`) over −30° to −15°,
-/// nothing left out. (Now: two branches traced from a seed on the next stretch's rail 2.3e-2 from
-/// the toe corner stand 4.4e-6 and 8.5e-6 off both walls 4.9e-2 along it — a stretch's end beside
-/// the corner, not the corner's crossing; over the whole roll,
-/// `the_hypoids_crossings_beside_its_corners_lie_on_both_within_the_fans_face`, none is given.)
+/// nothing left out. (Before #1039 two branches traced from a seed on the next stretch's rail 2.3e-2
+/// from the toe corner stood 4.4e-6 and 8.5e-6 off both walls 4.9e-2 along it, and this was red.)
 #[test]
-#[ignore = "red: branches the march traces from a seed beside a stretch's end, 8.5e-6 off their walls"]
 fn an_edges_fan_and_its_faces_wall_are_given_crossings_beside_the_corner_on_both_within_the_fans_face() {
     let (read,strays) = strays_beside_corners([-30f64.to_radians(),-15f64.to_radians()]);
     assert!(read > 0,"no crossing given beside a corner");
@@ -1233,8 +1163,7 @@ fn an_edges_fan_and_its_faces_wall_are_given_crossings_beside_the_corner_on_both
 /// **The hypoid's crossings beside its corners lie on both their walls, within the fan's face, over
 /// its whole roll** (#1038): `strays_beside_corners` over −70° to 70°, the roll the tooth space is
 /// cut over (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`), nothing left out, its candidates
-/// made in 9.5 s: the toe's crossing ended on the flank's fold rail 1.5e-2 from its corner, the
-/// heel's 1.1e-2 from its own. (Before, the toe's, traced to 5.7e-8 of its corner, ran 2.8e-5 out of
+/// made in 9.5 s: each marched from its corner. (Before, the toe's, traced to 5.7e-8 of its corner, ran 2.8e-5 out of
 /// the toe edge's fan's face across its rail 4.2e-3 behind that end; the heel's, carried on to its
 /// corner, 8.5e-6 out.)
 #[test]
@@ -1802,6 +1731,117 @@ fn cubes_on_benchys_cubic() {
             assert!((-1e-5..=500./8192.).contains(&gap),"{h} {:?} {gap}",vertex.p);
         }
     }
+}
+
+/// The four-armed star of #585 (arms 8 wide out to 30, 10 thick), the blank it cuts and its motion:
+/// turning about `z`, seen from the blank turning at −4/6 of it about an axis 0.1 rad off `z` 50 away.
+fn tilted_star() -> (cad_kernel::topo::Brep,cad_kernel::topo::Brep,Trajectory) {
+    let mut p: Vec<[f64;3]> = Vec::new();
+    for (s,c) in [(0.,1.),(1.,0.),(0.,-1.),(-1.,0.)] {
+        p.extend([[4.,-4.],[30.,-4.],[30.,4.]].map(|[x,y]: [f64;2]| [x*c-y*s,x*s+y*c,-10.]));
+    }
+    let profile = cad_kernel::build::Profile {origin:p[0],normal:[0.,0.,1.],loops:vec![crate::brep::poly(&p)],names:vec![]};
+    let tool = cad_kernel::build::prism(&profile,0.,10.).unwrap();
+    let (sn,cs) = 0.1f64.sin_cos();
+    let (axis,at) = ([0.,sn,cs],[-50.,0.,-5.]);
+    let blank = cad_kernel::build::cone([at[0]-3.*axis[0],at[1]-3.*axis[1],at[2]-3.*axis[2]],axis,40.,40.,6.).unwrap();
+    let path = Trajectory::Relative {
+        source:Box::new(Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.})),
+        observer:Box::new(Trajectory::Twist(Screw {origin:at,axis,ratio:-4./6.,advance:0.})),
+    };
+    (tool,blank,path)
+}
+
+/// **A tilted star's cut over a sixth of a turn is built** (#1039, #585): an edge's fan and the wall of
+/// a face of it cross from the corner the face's fold passes the edge at, 7.8° into the roll, where the
+/// traced branch was three overlapping pieces, none reaching the corner, and the trim refused ("the
+/// boundary is open along a rail edge"). Held to membership: at 24³ places through the blank's box, a
+/// point in the blank stands in what is left just where no pose of the tool holds it, those a pose
+/// comes within 5e-3 of apart, no pose read standing nearer a point than that.
+#[test]
+fn a_tilted_stars_part_roll_is_cut_where_its_fold_passes_an_edge() {
+    use cad_kernel::swept::member::Solid;
+    let (star,blank,path) = tilted_star();
+    let roll = [0.,60f64.to_radians()];
+    let tol = tolerance_of(&blank);
+    let cut = cad_kernel::sweeps::cut_from(&blank,&star,&path,roll,0.01,tol).unwrap();
+    cut.check(tol).unwrap();
+    // (the star as its plane distances: within an arm's box, its nearest side, in every pose)
+    const POSES: usize = 40_000;
+    let poses: Vec<_> = (0..=POSES).map(|k| path.pose(roll[0]+(roll[1]-roll[0])*k as f64/POSES as f64).unwrap()).collect();
+    let depth = |p: [f64;3]| poses.iter().map(|q| {
+        let d = cad_kernel::util::space::sub(p,q.p);
+        let y: [f64;3] = std::array::from_fn(|k| (0..3).map(|i| q.r[i][k]*d[i]).sum());
+        let (x,w,z) = (y[0].abs().max(y[1].abs()),y[0].abs().min(y[1].abs()),5.-(y[2]+5.).abs());
+        z.min(30.-x).min(4.-w)
+    }).fold(f64::NEG_INFINITY,f64::max);
+    let (left,whole) = (Solid::new(&cut,0.002,1.).unwrap(),Solid::new(&blank,0.002,1.).unwrap());
+    let (lo,hi) = blank.bounds();
+    let (mut read,mut removed) = (0,0);
+    for i in 0..24usize.pow(3) {
+        let p: [f64;3] = std::array::from_fn(|k| lo[k]+(hi[k]-lo[k])*((i/24usize.pow(k as u32))%24) as f64/23.*0.998+0.001*(hi[k]-lo[k]));
+        if p[0] < -32. || whole.signed_distance(p) > -5e-3 { continue }
+        let d = depth(p);
+        if d.abs() < 5e-3 { continue }
+        read += 1;
+        if d > 0. { removed += 1 }
+        assert_eq!(left.signed_distance(p) > 0.,d > 0.,"{p:?}, {d:e} within the nearest pose");
+    }
+    assert!(read > 500 && removed > 100,"{read} places read, {removed} of them cut away");
+}
+
+/// **The crossing born at a corner is told only where the corner's rates tell it** (#1039): `F‴` is
+/// what parts the crossing from the path, and where it is nought with `F′` and `F″` the sweep is
+/// refused by name. The one point `x` of one turn seen from another a radian off it with all three nought at an instant for a
+/// face square to `y` — its height `d` at the pose `t` affine in `x`, each rate of it a difference of
+/// the eighth order — made a point of a block's top edge.
+#[test]
+fn a_corner_whose_rates_do_not_tell_its_crossing_is_refused_by_name() {
+    let now = 0.8;
+    let (sn,cs) = 1f64.sin_cos();
+    let path = Trajectory::Relative {
+        source:Box::new(Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.})),
+        observer:Box::new(Trajectory::Twist(Screw {origin:[-5.,0.,-1.],axis:[0.,sn,cs],ratio:-4./6.,advance:0.})),
+    };
+    // the height over the tool's `x` of the world's point it stands at now, `t` later
+    let start = path.pose(now).unwrap();
+    let height = |x: [f64;3],t: f64| {
+        let q = path.pose(now+t).unwrap();
+        let w: [f64;3] = std::array::from_fn(|i| (0..3).map(|k| start.r[i][k]*x[k]).sum::<f64>()+start.p[i]-q.p[i]);
+        (0..3).map(|i| q.r[i][1]*w[i]).sum::<f64>()
+    };
+    // its first, second and third rates at nought, to the eighth order
+    let rates = |x: [f64;3]| -> [f64;3] {
+        const H: f64 = 0.04;
+        let at = |k: i32| height(x,k as f64*H);
+        let (odd,even) = (|k: i32| at(k)-at(-k),|k: i32| at(k)+at(-k));
+        [(odd(1)*4./5.-odd(2)/5.+odd(3)*4./105.-odd(4)/280.)/H,
+         (at(0)*-205./72.+even(1)*8./5.-even(2)/5.+even(3)*8./315.-even(4)/560.)/(H*H),
+         (odd(1)*-1669./720.+odd(2)*4369./2520.-odd(3)*541./1120.+odd(4)*1261./15120.-odd(5)*41./6048.)/(H*H*H)]
+    };
+    let c = rates([0.;3]);
+    let mut m = [0.;9];
+    for k in 0..3 {
+        let mut e = [0.;3];
+        e[k] = 1.;
+        let r = rates(e);
+        for i in 0..3 { m[3*i+k] = r[i]-c[i] }
+    }
+    let mut x = c.map(|v| -v);
+    assert!(cad_kernel::util::linalg::lu_solve(3,&mut m,&mut x));
+    assert!(rates(x).iter().all(|r| r.abs() < 1e-8),"{:?}",rates(x));
+    let mut said = Vec::new();
+    for (up,out) in [(1.,1.),(1.,-1.),(-1.,1.),(-1.,-1.)] {
+        // (the point a third along the edge, the block below or above it and to either side)
+        let far = [x[0]+0.6,x[1]-0.8*out,x[2]-0.7*up];
+        let (a,b) = ([x[0]-0.3,x[1].min(far[1]),x[2].min(far[2])],[far[0],x[1].max(far[1]),x[2].max(far[2])]);
+        let block = crate::brep::block(a,b);
+        match cad_kernel::swept::general::candidates(&block,&path,[now-0.05,now+0.05],cad_kernel::geom::tolerance(block.size())) {
+            Ok(_) => said.push("built".to_string()),
+            Err(e) => said.push(format!("{e:?}")),
+        }
+    }
+    assert!(said.iter().all(|s| s.contains("is not told by its rates there")),"{said:#?}");
 }
 
 /// **A branch carried along a meeting two walls barely cross at stands on it** (`carried`): a plane

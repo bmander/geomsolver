@@ -1513,7 +1513,7 @@ pub(super) fn partials(s: &Surface,uv: Uv,su: V,sv: V) -> (V,V,V) {
 /// `Su × Sv`, not turned outward), and the size of the terms it is made of — `|ω| |v| + |ω|² |x| +
 /// |ω′| |x| + |v₀′|`, what reads it as nought within the rounding (`fold`). None where the normal
 /// is not defined.
-pub(crate) fn second_rate(s: &Surface,uv: Uv,w: &Twist,dw: &Twist) -> Option<(f64,f64)> {
+pub fn second_rate(s: &Surface,uv: Uv,w: &Twist,dw: &Twist) -> Option<(f64,f64)> {
     let (x,su,sv) = s.d1(uv);
     let v = w.velocity(x);
     let f = second_rate_of([su,sv],|| partials(s,uv,su,sv),v,dw.velocity(x),w.omega)?;
@@ -1537,9 +1537,28 @@ pub(crate) fn second_rate_of([su,sv]: [V;2],second: impl FnOnce() -> (V,V,V),v: 
     Some(-dot(n,curving)-dot(n,rate)+dot(n,crate::util::space::cross(omega,v)))
 }
 
+/// **The way a contact that stands still on the tool runs at a point of it** (#1119): the tangent of
+/// `n · v = 0` on the surface whose partials are `[Su, Sv]` and `(Suu, Suv, Svv)` there, the point's
+/// velocity `v` and the motion's `ω` (a constant twist's) — square to the rates of `n · v` along the
+/// partials, `g_u = n_u · v + n · (ω × Su)` and `g_v`. Its rate along `v` is `F″` (`second_rate_of`, its
+/// `rate` nought), so `T × v · n` is `−F″ |Su × Sv|`: nought, the velocity along the contact, exactly
+/// where the sheet folds. None where the normal is not defined.
+pub fn contact_tangent([su,sv]: [V;2],(suu,suv,svv): (V,V,V),v: V,omega: V) -> Option<V> {
+    use crate::util::space::cross;
+    let n = cross(su,sv);
+    let size = norm(n);
+    if !(size > 0.) { return None }
+    let n = scale(n,1./size);
+    let [a,b] = crate::geom::solved(su,sv,v);
+    // (`n_u · v = −n · (a Suu + b Suv)`, `v` in the tangent plane)
+    let rate = |s: V,x: V,y: V| dot(n,sub(cross(omega,s),crate::util::space::add(scale(x,a),scale(y,b))));
+    let (gu,gv) = (rate(su,suu,suv),rate(sv,suv,svv));
+    Some(sub(scale(sv,gu),scale(su,gv)))
+}
+
 /// How much of the terms `F″` is made of it is read as nought within (`Smooth::folding`): a curve
 /// whose fold stands at its root, at the instant the fold enters it, is folded at neither end.
-const FOLD_ROUNDING: f64 = 1e-12;
+pub const FOLD_ROUNDING: f64 = 1e-12;
 
 /// How much of a vertex's speed `n · v` there is read as nought within: a root passing over it, on
 /// it (`Smooth::passed`).
@@ -1977,7 +1996,7 @@ fn apart(whole: &Brep,tags: &[usize],touching: &[([usize;2],crate::geom::Curve)]
             let mut curves = along;
             let shared: Vec<V> = at.iter().map(|&v| whole[v].point()).collect();
             if reaches[a] && reaches[b] {
-                let beside = if touching.is_empty() { super::general::beside_rails(fa,sa,fb,sb,near,0.,tol) } else { super::general::beside_rails_either_way(fa,sa,fb,sb,near,tol) };
+                let beside = if touching.is_empty() { super::general::beside_rails(fa,sa,fb,sb,near,&[],tol) } else { super::general::beside_rails_either_way(fa,sa,fb,sb,near,tol) };
                 curves.extend(beside.into_iter()
                     .map(|c| super::general::ended_on_rails(c,fa,sa,fb,sb,near,tol))
                     .flat_map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,if touching.is_empty() { super::general::SHORT } else { tangency::SHORT },tol)));
