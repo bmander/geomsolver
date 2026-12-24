@@ -801,7 +801,17 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   level(M) e.p1 }` over a hidden axis `M` square to the edge, parallel to the plane.  `f0#plane`
   is a name the source cannot write, bound by the elaborator to the plane the face's edges are
   drawn in before the constraints (`planes::face_planes`, `Expansion::face_planes`, which seeds
-  `M` too).  Refused at the use (E040): a curved side, a through prism's caps, a non-prism.
+  `M` too).  **A revolution's side** (#373, [0.266]) is `{ p | p coincident(about: ax) e }`, the
+  edge turned about the solid's own `about:`: `PointOnTurnedLine` (a cone, a cylinder, a plane) and
+  `PointOnTurnedRound` (a torus, a sphere where the centre is on the axis), one row each in space,
+  the point's distance from the profile read in the half plane through it and the axis, so it is
+  a relation a person may write with no solid.  An edge's ends stand out along one direction, so a
+  cone's tip on the axis moves as any point does.  A plane touches one by the body's derivative, as
+  it touches any set.  Refused at the use (E040): a prism's curved side, a through prism's caps, a
+  partial turn's ends, a spline's sweep, the edge turned about, any other solid.
+  `face_sets.rs`'s `a_point_on_a_rings_torus_follows_the_ring_and_its_tube`,
+  `a_straight_edge_turned_is_a_cylinder_a_plane_or_a_cone`,
+  `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.
   **Sketching on a face** is `v1.origin coincident b0.near.surface` + `v1 tangent(at:
   v1.origin) b0.near.surface` (`at:` takes a path), written by `edit::sketch_on_face` seeded on the numeric twin
   `solid::carrier` where the eye's ray met it (`SolidHit::at`); `edit::face_plane` finds a plane
