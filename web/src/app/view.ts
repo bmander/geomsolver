@@ -413,6 +413,17 @@ export class SketchView {
     if (this.apply(e)) this.holdTo(e.names[0]);
   }
 
+  /** **A point on a face** of an object, flat or turned, where the click met it
+   *  (`Document.pointOnFace`, one undoable edit): held to the face, and selected. */
+  pointOnFace(pick: SolidPick): void {
+    if (!pick.at) return;
+    const e = this.doc.pointOnFace(pick.face, pick.at);
+    if (!this.apply(e)) return;
+    const made = this.doc.entity(e.names[0]);
+    if (made instanceof Point) this.selected = [made];
+    this.onStatus(`${e.names[0]} stands on ${pick.face}`);
+  }
+
   /** The standard plane the eye is most square to, where the document has it. */
   facingStd(): Plane | null {
     const pl = this.doc.entity(this.facingPlane());
@@ -546,6 +557,9 @@ export class SketchView {
   orbitMode = false;
   /** The extrusion being sized, if any — see `extrudeAt`. */
   liveExtent: LiveExtent | null = null;
+  /** A solid opened to be sized again (`extent.sizeAgain`) and nothing written yet: the size it
+   *  had.  The first size written takes an undo step of its own. */
+  extentOpened: LiveExtent | null = null;
   /** The closed region under the pointer while the Extrude tool is down: what a click there
    *  would extrude, washed on the drawing, or why it could not be. */
   hoverRegion: Region | { refused: string } | null = null;
@@ -1933,6 +1947,7 @@ export class SketchView {
   }
   commitExtent(text?: string): string | null { return extent.commitExtent(this, text); }
   endExtent(): void { extent.endExtent(this); }
+  sizeAgain(pick: SolidPick): void { extent.sizeAgain(this, pick); }
   /** **The planes the workspace can be sectioned by**, by name, for the section bar's chooser:
    *  the three standard ones first, whether or not the document has them yet, then every other
    *  plane the document names (`std.up` is the front plane turned, so it is not offered twice). */

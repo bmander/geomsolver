@@ -1138,6 +1138,18 @@ fn across_views(
             // a selector that says nothing there is said at its key, a word with no meaning there
             // at the statement
             let at = key.and_then(|k| r.written.and_then(|w| w.key_span(k)));
+            // a direction of the view at hand, over an origin that is another's
+            let ents: Vec<EntRef> = args.iter()
+                .filter_map(|a| match a { CArg::Ent(e) => Some(*e), _ => None }).collect();
+            let named = |e: EntRef| cx.map.name_of(e).map(|n| crate::vocab::public_path(n))
+                // a frame's own datum, bound under no name its body says
+                .or_else(|| cx.map.keys().filter(|(_, x)| *x == e)
+                    .find_map(|(k, _)| Some(format!("std.{}", crate::flatten::frame_datum(k)?.1))));
+            let meant = match key {
+                Some(_) => None,
+                None => super::reading::origin_of_another(&cx.sk, &ents, &named),
+            };
+            let message = message + &meant.unwrap_or_default();
             cx.diags.push(Diag::within(
                 if key.is_some() { Code::E040 } else { Code::E062 },
                 at.unwrap_or(st.span),

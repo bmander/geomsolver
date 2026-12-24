@@ -68,6 +68,44 @@ binaries gave these median times:
 The largest case was effectively unchanged in this sample; several smaller operations were
 slower and others faster. Recheck this balance when changing the compiler or the solver.
 
+## Opening an assembly in the page
+
+What the page takes to open the largest assembly in the library, `rust/examples/engine.sv` (391
+instances, 77 objects shown), beside what `solventc` takes to export it (#669): `npm run bench:open`,
+which `make bench` runs last. Medians of three runs on December 24, 2026, on a quiet 4-core cloud
+Linux box (Xeon, 2.1 GHz) in headless Chromium, which draws WebGL in software: compare these with
+each other and with later runs on the same machine, not with a desktop's GPU. The build held no
+precompiled examples (`npm run precompile`), so the page read the document from its source.
+
+| The page, from navigation | |
+| --- | ---: |
+| Reading done, modal put away | 3.58 s |
+| First object drawn | 12.8 s |
+| Every object drawn (77 of 77) | 21.8 s |
+
+| Its main thread | |
+| --- | ---: |
+| Longest task | 6.20 s |
+| Held in long tasks, in all (25 of them) | 19.0 s |
+| Total blocking time, past 50 ms each | 17.7 s |
+
+| Once settled | |
+| --- | ---: |
+| Draw calls | 173 |
+| Triangles | 199,946 |
+| Geometries | 171 |
+| Programs | 12 |
+| Peak heap of the page, V8 and its backing stores | 27.4 MB + 29.0 MB |
+| Peak heap of each of the 3 mesh workers | at most 5.7 MB + 1.5 MB |
+
+`solventc --no-check --step-assembly` exports the same document in 10.6 s, an 11.3 MB STEP file. The
+heaps are what Chromium reports for each thread's JavaScript; a worker's is too small to hold its
+wasm core's memory, so read them as the page's own.
+
+The builds are about 15 s of work spread over three workers, 11 s of it the three pulleys and the
+ring gear. Nothing is drawn until 9 s after the reading is done, and the main thread is held in long
+tasks for 19 of the 22 s to the last object.
+
 ## Reproduce
 
 Install the locked web dependencies with `npm --prefix web ci`. Keep `rust/target` and

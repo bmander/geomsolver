@@ -192,6 +192,23 @@ fn the_retired_spellings_are_refused_naming_their_replacements() {
         claim a inside b", "`claim every q in a: q in b`");
 }
 
+/// The primer writes no set in a retired spelling (#1056): it is what an author writes from, and
+/// `{ p | p outside { … } }`, a union before `or`, is refused.  What it shows instead is read.
+#[test]
+fn the_primer_writes_its_sets_in_the_words_that_parse() {
+    let primer = include_str!("../../../docs/solvent-primer.md");
+    let words: Vec<&str> = primer.split_whitespace().collect();
+    let old: Vec<String> = words.windows(3)
+        .filter(|w| w[0].trim_start_matches('`') == "|" && matches!(w[2], "inside" | "outside"))
+        .map(|w| w.join(" "))
+        .collect();
+    assert!(old.is_empty(), "{old:?}");
+    let two = "a := solid(std.sets.Ball(c, r: 2mm))\nb := solid(std.sets.Ball(c, r: 3mm))\n";
+    assert!(syntax(&format!("{HEAD}{two}body := solid({{ p | p in a or p in b }})\n")).is_empty());
+    retired(&format!("{two}body := solid({{ p | p outside {{ q | q not in a; q not in b }} }})"),
+            "`p not in S`");
+}
+
 #[test]
 fn what_the_operand_is_decides_the_rest() {
     let src = |s: &str| format!("{HEAD}{s}\n");
