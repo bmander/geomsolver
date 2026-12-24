@@ -121,6 +121,30 @@ fn a_family_rounded_on_its_walls_is_its_nets_rounded() {
 }
 
 
+/// **The two sides' rounds meet at the stem whatever their radius** (contract/booleans.md,
+/// `Arrangement::flat_roots`): each side rounded where it stands on the keel's plane, both rolled on
+/// the boat as it was, the port's piece cut and then the starboard's or the other way about, is one
+/// solid of one volume, and rounded larger it is smaller. Each piece's rim leaves the corner both
+/// end at along the other's side.
+#[test]
+fn the_rounds_of_a_boats_two_sides_meet_at_its_stem_at_any_radius() {
+    let b = sewn();
+    let rim = |y: f64| BSpline::new(3,CUBIC.to_vec(),poles(0,y).to_vec()).unwrap().point(0.5);
+    let mut last = volume(&b);
+    for r in [0.5,0.8,1.,1.1,1.2,1.3,1.5] {
+        let [p,s] = [1.,-1.].map(|y| roll(&b,rim(y),r,tolerance(b.size())).unwrap().piece);
+        let cut = |first: &Brep,then: &Brep| {
+            let out = combined(&b,first,Op::Cut,0.).and_then(|c| combined(&c,then,Op::Cut,0.)).unwrap_or_else(|e| panic!("at {r}: {e}"));
+            out.check(1e-7).unwrap();
+            volume(&out)
+        };
+        let (v,w) = (cut(&p,&s),cut(&s,&p));
+        assert!((v-w).abs() <= 1e-9*v,"at {r}: {v}, the other way about {w}");
+        assert!(v < last,"at {r}: {v}, and smaller rounds {last}");
+        last = v;
+    }
+}
+
 /// **A solid's nets are read once and kept in it** (`fit::on_nets`, `util::kept`'s way): asked
 /// again, the family on its nets is the one read the first time, the same solid, and so is its
 /// copy's, a copy being the same boundary; a solid changed in place (its faces renamed) forgets what

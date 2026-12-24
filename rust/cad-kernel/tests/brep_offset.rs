@@ -959,6 +959,11 @@ fn a_solid_of_sheets_is_shrunk_and_hollowed() {
     h.check(1e-7).unwrap();
     close("hollowed",volume(&h),lens_within(1.)*5.);
     close("its shell",volume(&combined(&b,&h,Op::Cut,0.).unwrap()),volume(&b)-lens_within(1.)*5.);
+    // written for a refused Boolean's replay (`swept::dump`) and read back, its offsets among it
+    let text = cad_kernel::swept::dump::write(&h).unwrap();
+    let back = cad_kernel::swept::dump::read(&text).unwrap();
+    assert_eq!(cad_kernel::swept::dump::write(&back).unwrap(),text);
+    assert_eq!(volume(&back).to_bits(),volume(&h).to_bits());
 }
 
 /// **A round that ends on a wall offset from a sheet is cut off at it** (`Surface::sheet_net`): the

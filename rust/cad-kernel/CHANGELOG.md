@@ -8,6 +8,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Two rounds whose rims end at one corner, each leaving it along the
+  other's wall, meet there at any radius: a root read a hair along one
+  rim was taken to the corner on that rim alone.
+- Two faces' pieces round the same edges, apart by less than those were
+  merged at, are one piece: a face lapping by a micrometre the line a
+  round leaves it along was refused.
+- A piece every point of which lies within the tolerance of a face it is
+  no part of is placed by the side of it it stands on.
+- A refused Boolean's operands are written (`swept::dump`) where a face
+  is a sheet's offset.
 - A solid walled by spline sheets that meet along sharp edges is shrunk,
   hollowed and shelled, each wall swept as a slab run on past its edges:
   a hull's inside was refused.

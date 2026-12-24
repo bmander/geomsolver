@@ -3552,6 +3552,23 @@ impl<'a> Located<'a> {
         Place::On
     }
 
+    /// **The side of the solid's boundary a point within the tolerance of it truly stands**, and how
+    /// far off: behind the faces it is `On` (`In`) or before them (`Out`), by the nearest, and none
+    /// where another of them says otherwise.  `solid_place` reads such a point as `On`, which is
+    /// what it is to every rule that joins; this says of a piece already cut apart from those faces
+    /// which side of them it is the piece of.
+    pub(crate) fn side_of_boundary(&self,p: V) -> Option<(Place,f64)> {
+        let mut read: Vec<(Place,f64)> = Vec::new();
+        for fi in self.faces_near(p) {
+            let s = &self.b.faces()[fi].surface;
+            if s.implicit(p).abs() > self.tol.length() || self.face_place(fi,p) == Place::Out { continue }
+            let off = dot(sub(p,s.point(s.inverse(p))),self.outward(fi,p)?);
+            read.push((if off < 0. { Place::In } else { Place::Out },off.abs()));
+        }
+        let &(place,off) = read.iter().min_by(|a,b| a.1.total_cmp(&b.1))?;
+        read.iter().all(|r| r.0 == place).then_some((place,off))
+    }
+
     /// **How far along `d` (a unit direction) from `p` the solid's boundary is last crossed**,
     /// within `reach`: from there to `reach` the ray is on one side of it.  One ray read, where
     /// halving a stretch between a point in and a point out reads a ray at every step. `None` where

@@ -135,7 +135,9 @@ component Astern(form: group, from: Length, to: Length) {
 
 well_foot := 1mm        // the round at the foot of the well's walls,
 well_corner := 0.6mm    // and up its corners
-rail_round := 0.2mm     // the round on the gunwale's rims
+// the round on the gunwale's rims: two of them share the ledge under it, no wider than the least of
+// `stations`' offs, so it is under half that
+rail_round := 0.2mm
 shell := 2mm            // the hull's sides and transom, inside the form
 deck := 8.5mm           // the well's floor above the keel
 ramp_foot := 6mm        // where the ramp leaves the floor, forward of midships
@@ -155,10 +157,10 @@ stations := {
   stern: {at: -25mm, off: 0.4597mm},
   quarter: {at: -25mm, off: 0.4143mm},
   beam: {at: 6.2686mm, off: 0.6354mm},
-  shoulder: {at: 9.8227mm, off: 0.4601mm},
   bow: {at: 22.275mm, off: 0.551mm},
   stem: 0.0645mm
 }
+takes_over := 0.2828mm  // the bow's wall takes over from the sides' this far aft of the brow
 
 drain_r := 1mm          // the drain, low in the transom, and how far in it runs
 drain_up := 1.6mm
@@ -285,16 +287,13 @@ component Hull() {
     // the stations its walls are set off the hull at, along its underside
     at_quarter := fix(x == stations.quarter.at) point hint((-25, 9))
     at_beam := fix(x == stations.beam.at) point hint((6.3, 13.56))
-    at_shoulder := fix(x == stations.shoulder.at) point hint((9.8, 19.5))
     at_bow := fix(x == stations.bow.at) point hint((22.3, 23.2))
     at_quarter coincident low_sweep
     at_beam coincident low_rise
-    at_shoulder coincident low_reach
     at_bow coincident low_reach
   }
   quarter := Abreast(form.port, at_quarter, s: hint(0.304))
   beamy := Abreast(form.port, at_beam, s: hint(0.457))
-  shoulder := Abreast(form.port, at_shoulder, s: hint(0.652))
   bow := Abreast(form.port, at_bow, s: hint(0.775))
 
   // the gunwale in plan: straight across the transom, each side hollow aft and full amidships
@@ -334,9 +333,11 @@ component Hull() {
     p_quarter coincident aft_p
     p_beam coincident mid_p
     p_beam level(u) full_p              // its widest
+    over_p := point hint((10.3, 15.3))  // where the bow's wall takes over
+    over_p coincident mid_p
   }
 
-  // and at the bow, in the plane of its underside: an arch from shoulder to shoulder round the stem
+  // and at the bow, in the plane of its underside: an arch from side to side round the stem
   arch := plane(v: hint(dir: std.y)) hint(origin: (10.6, 0, 19.7))
   arch.origin coincident low_brow
   arch.u parallel(sense: same) low_reach
@@ -345,11 +346,11 @@ component Hull() {
   stem coincident form.starboard.r11
   stem coincident arch
   in arch {
-    b_shoulder := point hint((-0.8, 15.4))
+    b_over := fix(x == -takes_over) point hint((-0.3, 15.3))
     b_bow := point hint((12.2, 9.9))
-    shoulder.skin distance(stations.shoulder.off, along: std.y) b_shoulder
     bow.skin distance(stations.bow.off, along: std.y) b_bow
-    shoulder.skin level(std.x) b_shoulder
+    over_p level(std.x) b_over
+    over_p level(std.y) b_over
     bow.skin level(std.x) b_bow
     nose := point hint((19, 0))
     nose level(v) arch
@@ -359,7 +360,7 @@ component Hull() {
     aft_c level(u) widest
     meet := point hint((20.75, 1.3))
     side_p := arc(center: aft_c, start: meet, end: widest)
-    b_shoulder coincident side_p
+    b_over coincident side_p
     b_bow coincident side_p
     construction lead := line(aft_c, nose)
     meet coincident lead
