@@ -12,6 +12,112 @@ use Generator::Edge;
 use SeamKind::{Boundary, Crossing};
 
 impl Envelope<'_> {
+    /// The contact of a face can reach a corner of its trim just before the
+    /// corner runs under another visit of an edge. Of the corner's path only
+    /// the short stretch between shows, where every sheet is tangent and no
+    /// line tells one from another. What proves it is that both of its ends
+    /// solve, and that a ball above it stays clear of the whole motion.
+    pub(super) fn corner_paths(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        mut net: Network,
+        reach: f64,
+    ) -> Network {
+        let near = neighbours(paths, reach);
+        for (i, near) in near.iter().enumerate() {
+            let free = |net: &Network, i: usize| net.ends[i / 2][i % 2].is_none();
+            let tips = |k: usize, kind: SeamKind| {
+                (free(&net, k) && paths[k / 2][0].kind == kind)
+                    .then(|| [EndUse::at(k, 0), EndUse::at(k, 1)])
+                    .into_iter()
+                    .flatten()
+            };
+            // The contact with one edge, and round the face with the other.
+            let first = tips(i, SeamKind::Tangent)
+                .find(|&u| matches!(end_seam(paths, u).sides[0].generator, Edge(_)));
+            let Some(u) = first else { continue };
+            let [a, face] = end_seam(paths, u).sides;
+            let mut found = near.iter().flat_map(|&j| tips(j, SeamKind::Tangent)).filter(|&v| {
+                let [f, b] = end_seam(paths, v).sides.map(|h| h.generator);
+                f == face.generator && matches!(b, Edge(_)) && b != a.generator
+            });
+            let (Some(v), None) = (found.next(), found.next()) else { continue };
+            drop(found);
+            let b = end_seam(paths, v).sides[1];
+            let mut found = near.iter().flat_map(|&j| tips(j, Crossing)).filter(|&w| {
+                end_seam(paths, w).sides.map(|h| h.generator) == [a.generator, b.generator]
+            });
+            let (Some(w), None) = (found.next(), found.next()) else { continue };
+            drop(found);
+            let Some((corner, link)) = self.corner_path(paths, [u, v, w], reach) else { continue };
+            let arc = EndUse::at(2 * paths.len(), 0);
+            let mut vertices = net.vertices.clone();
+            vertices.push((corner, vec![u, v, arc]));
+            paths.push(link);
+            // The far end has to be the corner that `swallowtails` closes.
+            let tail = [w, w.other()]
+                .into_iter()
+                .flat_map(|w| [arc.opposite(), arc.opposite().other()].map(|x| [x, w]))
+                .find_map(|uses| self.swallowtail(paths, uses, reach));
+            match Network::assemble(paths, vertices) {
+                Ok(next) if tail.is_some() => net = next,
+                _ => {
+                    paths.pop();
+                }
+            }
+        }
+        net
+    }
+
+    fn corner_path(
+        &self,
+        paths: &[Vec<Seam>],
+        [u, v, w]: [EndUse; 3],
+        reach: f64,
+    ) -> Option<(Junction, Vec<Seam>)> {
+        let [x, y, toward] = [u, v, w].map(|u| end_seam(paths, u));
+        let sides = [y.sides[1], x.sides[0]];
+        let start = Seam { kind: Boundary, sides, ..x };
+        let corner = self.junction(&[x, y, start], reach)?;
+        let sides = [corner.sectors[2], corner.sectors[0]];
+        let at = |p| self.untrimmed_boundary(sides, p).ok()?;
+        let a = Seam { point: corner.point, ..at(corner.point)? };
+        // The crossing ends beside the path. Go a part of the way to it.
+        let along = dot(sub(toward.point, a.point), a.tangent);
+        if along.abs() < 16. * self.source_threshold() || along.abs() > reach {
+            return None;
+        }
+        let b = at(add(a.point, scale(a.tangent, 0.25 * along)))?;
+        let tangent = normalised(sub(b.point, a.point))?;
+        let mid = at(scale(add(a.point, b.point), 0.5))?;
+        if ![mid, b].iter().all(|s| self.clear_above(s)) {
+            return None;
+        }
+        Some((corner, [a, mid, b].map(|s| Seam { tangent, ..s }).to_vec()))
+    }
+
+    // Whether nothing of the motion reaches further over a point than the
+    // source is known to.
+    fn clear_above(&self, s: &Seam) -> bool {
+        let e = self.source_threshold();
+        let Some(d) = normalised(add(s.sides[0].normal, s.sides[1].normal)) else {
+            return false;
+        };
+        let source =
+            self.theta_source.get_or_init(|| crate::query::Located::new(self.tool, e * 0.001));
+        [256., 64., 16.].into_iter().any(|k| {
+            let centre = add(s.point, scale(d, k * e));
+            crate::swept::member::Depth::default().clears(
+                source,
+                self.path,
+                self.span,
+                centre,
+                (k - 2.) * e,
+                s.sides[0].args[2],
+            )
+        })
+    }
+
     pub(super) fn swallowtails(
         &self,
         paths: &mut Vec<Vec<Seam>>,
@@ -58,8 +164,15 @@ impl Envelope<'_> {
             let count = paths.len();
             let arc = traced.unwrap_or_else(|| EndUse::at(2 * count, 0));
             let mut vertices = net.vertices.clone();
-            vertices.push((tail.corner, vec![u, v, arc]));
-            if traced.is_none() {
+            if traced.is_none() && tail.point {
+                // The two visits are one point, and the two traces meet in it.
+                let mut corner = tail.corner;
+                corner.sectors.truncate(2);
+                vertices.push((corner, vec![u, v]));
+            } else if traced.is_some() {
+                vertices.push((tail.corner, vec![u, v, arc]));
+            } else {
+                vertices.push((tail.corner, vec![u, v, arc]));
                 let Some((link, pinch)) = tail.link else { continue };
                 vertices.push((pinch, vec![arc.opposite()]));
                 paths.push(link);
@@ -94,7 +207,8 @@ impl Envelope<'_> {
         });
         covers.sort_by(|a, b| a.distance.abs().total_cmp(&b.distance.abs()));
         let corner = covers.into_iter().chain([b.sides[1]]).find_map(|cover| {
-            let b = Seam { sides: [b.sides[0], cover], point: a.point, ..b };
+            // The other edge meets it at the vertex too, whose place is known.
+            let b = Seam { sides: [a.sides[1], cover], point: a.point, ..b };
             let c = Seam { sides: [cover, own], ..b };
             self.junction(&[a, b, c], reach).filter(|j| apart(&j.sectors[2]))
         })?;
@@ -110,7 +224,12 @@ impl Envelope<'_> {
         let crossing = multi_visit::restore(crossing, v)?;
         let sides = [corner.sectors[2], corner.sectors[0]];
         let link = self.trace_pinch(sides, corner.point, 8. * reach);
-        Some(Tail { corner, link, crossing })
+        let start = Seam { kind: Crossing, sides, point: corner.point, ..b };
+        let point = link.is_none()
+            && self.pinch(start, 8. * reach).is_some_and(|end| {
+                norm(sub(end.point, corner.point)) < self.shortest_pinch(true)
+            });
+        Some(Tail { corner, link, point, crossing })
     }
 
     // Follow the crossing of two moving edges between two of its stations
@@ -214,6 +333,8 @@ struct Tail {
     corner: Junction,
     /// The edge's crossing with itself, from the corner to its pinch.
     link: Option<(Vec<Seam>, Junction)>,
+    /// Whether that crossing is too short to be an arc.
+    point: bool,
     /// The other crossing, brought to the corner.
     crossing: Vec<Seam>,
 }
