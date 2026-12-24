@@ -748,6 +748,12 @@ enum End {
 #[derive(Clone,Copy,Debug)]
 struct Moving { w: Twist,dw: Twist,at: Option<At>,side: f64 }
 
+/// **`F″` of plane face `f` of `tool` at `x`** as the general road reads it (`Tool::fold`), off a slide:
+/// what holds it to `smooth::second_rate`, the one function it is a closed form of (#1119).
+pub fn second_rate(tool: &Brep,f: usize,x: V,w: &Twist,dw: &Twist) -> Result<f64,Unbuilt> {
+    Ok(Tool::read(tool)?.fold(&Moving {w:*w,dw:*dw,at:None,side:0.},f,x))
+}
+
 /// Where a `Moving` stands at one of the tool's slides: its index and `ddw`.
 #[derive(Clone,Copy,Debug)]
 struct At { slide: usize,ddw: Twist }

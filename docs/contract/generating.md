@@ -302,7 +302,12 @@ closed form (#1119, `admission::area_factor`): the factor is `−F″/f_t` and t
 the second rate by the roll of the fixed point's distance from the tool, as the smooth road reads
 its folds (`smooth::second_rate_of`, from the face's exact second partials, `ToolSurface::second`),
 so nothing is read beside the point; gate
-`swept_folds::an_area_factor_is_the_second_rate_over_the_first`. A fold on a flat face under a
+`swept_folds::an_area_factor_is_the_second_rate_over_the_first`. **`F″` is the one reading of a fold**
+(#1119, `smooth::second_rate`): the constant twist's S3 and the contact road's folds are its sign
+and its roots, and the two roads that read it by a closed form of their own, a ring's bend
+(`rings::Ring::bend`) and a plane face's fold (`general::Tool::fold`), are held to it; gates
+`swept_folds::the_second_rate_is_the_distances_own_on_every_kind_of_surface` (against the distance
+itself, differenced) and `swept_folds::a_rings_bend_and_a_plane_faces_fold_are_the_second_rate`. A fold on a flat face under a
 rack's roll (a slide square to the turn's axis) whose contacts in the blank reach past `R sin² αₜ`
 inside the pitch line — R the slide's advance a radian over the turn's rate, αₜ the face normal's
 slant from the slide with its part along the axis dropped — is an undercut, and E3 says it so
@@ -1360,7 +1365,7 @@ sheet. The spline bar screwed through a rod (brep-bench) builds so in 2 s where 
 cylinder, its end pose's face pieces did not close at the section's seam, beside the rod, where the
 traced clip edges met the contact's rims. **A tool of revolution has its seams turned off its contact's folds** (`contacts::seated`,
 #880 T1e): turned about its own axis, the same solid, every face's seam turned with it. Where its
-contact folds (its image in the motion's invariants turning back) and a seam stands within a tenth
+contact folds (`contacts::piece_folds`) and a seam stands within a tenth
 of a radian of a fold, the tool is turned to put the seams in the middle of the widest gap between
 the folds' angles about the axis. A seam beside a fold put an edge of the tool's own through the
 cusp's meetings on the tool posed at an end of the roll, every corner of the pieces there a
@@ -1410,9 +1415,12 @@ kernel's, the bench's ring 5e-10 off and its ball 4e-10, the ball screwed tighte
 (`swept_contacts::the_fold_cases_hold_at_the_kernels_tolerance`,
 `swept_loci::the_tight_ball_holds_at_the_kernels_tolerance`), and the ring slid at 60° within 1e-9
 (`swept_slid::a_ring_slid_past_its_fold_is_swept_by_the_contacts_road`). **A stretch is cut
-clear of the folds** (`contacts::stretches`, #880 T1b): not within half its reach of where its
-image in the motion's invariants turns back, or barely moves against the piece — where the contact
-runs within a tenth of a radian of the flow. Drawn to the clearest point, a cut found the cusp,
+clear of the folds** (`contacts::stretches`, #880 T1b): not within half its reach of a fold, a
+root of `F″` along the piece (`contacts::piece_folds`, #1119; a sharp edge's, whose `F″` is unbounded,
+where its image in the motion's invariants turns back), nor of where the contact runs within a
+tenth of a radian of the flow, beside one: that tenth is a clearance and reads no fold — with the
+folds alone kept off, the ring pushed at 58° is refused, and at 60° bands of 0.08 to 0.11 build it
+right, 1.5e-4 out or not at all, as the trim beside the cusp closes. Drawn to the clearest point, a cut found the cusp,
 the swallowtail's tip, and the stretch ended on the fold's path, where the sheet's two rates run
 together: its meeting with an end pose was traced near the cusp on either leaf, and the pieces did
 not close (the ring slid at 60°, refused finer than 1e-6; pushed in at 60°, at every tolerance).
@@ -1422,7 +1430,7 @@ ten-thousandth (`boolean`'s `leave` and `arrive_back`; ways tied there are read 
 there a point beside the node stands in the parameters at the square root of its distance in
 space, and a curve leaving the cusp at an end pose read 0.26 radians for −2.3, its pieces open (the
 ring at 65°, its cut held clear, at 1e-5). **A swallowtail is cut at its double point**
-(`contacts::double_points`, `contacts::stretches`, #880 T1e): where a piece's image turns back
+(`contacts::double_points`, `contacts::stretches`, #880 T1e): where a piece folds
 twice, its outer leaves cross over one path, and a stretch holding both folds held both leaves of
 that crossing — one sheet crossing itself, which the trim, meeting each candidate only with others,
 never parts. Each double point is found exactly: seeded where two chords of the image cross with a
@@ -5161,7 +5169,10 @@ hundredth of a millimetre thick, is sampled as `query::interior` says below.
 **Screws, the constant-twist class (#64):** a sweep under a screw (`f screws(a) l`) is admitted by
 rows S1–S4 (`solid::constant_twist`, docs/generating-sweeps.md): the tool's characteristic (each
 ring's `A cos + B sin + C` roots under the screw's twist, fixed on the tool) walked through the blank,
-a coarse pass then `rows` across the reach; S3 is signed. Its sheet is exact, S(s, t) = M(t)·σ(s), rows
+a coarse pass then `rows` across the reach; S3 is read at each node from the piece it stands on,
+never from the nodes beside it (`Piece::edgewise`, #1119): on a face the sine between the contact's
+own tangent (`smooth::contact_tangent`) and the velocity, signed by `F″`, and along an edge the edge's
+own way, unsigned; gate `swept_partway::a_nodes_angle_to_the_motion_is_its_faces_own`. Its sheet is exact, S(s, t) = M(t)·σ(s), rows
 along its section square to the axis (`Characteristic::on_section`: the characteristic has corners
 where the profile's curvature jumps, the section does not), fitted by the shared `sheet::settle`
 (`brep::sweep::helical`). A body built from swept material (`drill := solid(fluted)`, `shank union
