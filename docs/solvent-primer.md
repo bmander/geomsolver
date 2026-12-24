@@ -375,7 +375,9 @@ whichever is written first (`l tangent g` is `g tangent l`).
 with `p coincident s hint(t: 0.4)`, pin one with `p coincident(t == 0.4) s`. Pinned to an unknown,
 contacts on one curve share it: with `param s: Angle hint(318)`, `path tangent(t == s) ground` and
 `path curvature(t == s) osc` make the circle osculate the path *where* it touches the ground (a
-`hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040).
+`hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040). A pin may be a
+number times the unknown plus a number: `q coincident(t == s + 120deg) path` is 120 further along than
+`p coincident(t == s) path`, wherever `s` comes to ([0.257]).
 
 **A point at a fraction of a line or an arc** writes the same `t`: `m coincident(t == 0.25)
 g` is a quarter of the way from `g.p1` to `g.p2`, and on an arc `t` is the fraction of its turn
@@ -3378,7 +3380,9 @@ the operand that runs in `envelope(tool over t in (a, b), …)`, what its bounda
 `meshing(f1, f2 over t in (a, b), …)`, the contact as the first flank's phase runs.  A set says
 the roll at which a point is where the tool stands by the quantifier (0.205): `solid({ p | some t
 in (-75deg, 75deg): p in tool at(under: turn) t })` is the points the tool occupies at some roll of
-the interval — the solid it sweeps (1.14). `over t` alone names a declared `param t: Angle over (a, b)` (1.6) and reads its interval.
+the interval — the solid it sweeps (1.14). The quantifier's `t` is a name nothing else in scope has,
+or a declared `param` (0.254). `over t` alone names a declared `param t: Angle over (a, b)` (1.6)
+and reads its interval.
 The same word is a face family's and a traced curve's: `solid({ p | some s: p in Station(g).f at s })` over a declared `s` (1.14), `trace(leg.toe over theta in (0, 360))` (1.10).
 
 **A frame's motion moves a solid**: `tool at(under: indexing) 90deg` is one copy at a constant angle

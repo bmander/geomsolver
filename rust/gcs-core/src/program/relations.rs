@@ -842,7 +842,15 @@ fn outside_term(probes: &super::regions::Probes, point: EntRef, of: EntRef)
 /// reading is refused, else the statement.
 fn swept_term(cx: &mut Elab<'_>, s: &Swept)
     -> Result<(usize, crate::model::RegionTerm), (Option<Span>, String)> {
-    let Swept { point: p, face: x, under, seen, key, ends } = s;
+    let Swept { point: p, face: x, under, seen, key, ends, patch } = s;
+    // a body, or a face's material side, swept: no patch, whatever the operand names
+    if !patch {
+        let t = &key.text;
+        return Err((Some(x.span), format!("what `{x}` occupies over an interval of a roll is a solid of its \
+            own here, a face's patch alone being swept among a set's other statements: name it, \
+            `s := solid({{ q | some {t} in (a, b): q in {x} at(under: m) {t} }})`, and read it, \
+            `p in s`", x = crate::syntax::ref_text(x))));
+    }
     let Some([lo, hi]) = ends else {
         return Err((None, format!("a face swept by a motion is swept over an interval of its \
             roll written in place: `over {} in (a, b)`", key.text)));
@@ -855,7 +863,7 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept)
     };
     let Some(face) = cx.res.entity(&cx.sk, x).filter(|e| e.kind == EntKind::Face) else {
         return Err((None, format!("`{}` is no face: a set over an interval of a roll is of a \
-            face's patch, `p coincident(under: m, t in (a, b)) sec`", x.root.text)));
+            face's patch, `some t in (a, b): p in sec at(under: m) t`", x.root.text)));
     };
     let roll = |t: &(String, Span)| -> Option<f64> {
         let arg = Arg::Dim { text: t.0.clone(), span: t.1 };
@@ -1555,6 +1563,8 @@ pub(in crate::program) struct Swept {
     seen: Option<Ref>,
     key: crate::syntax::Name,
     ends: Option<[(String, Span); 2]>,
+    /// the face's patch itself (`coincident`), or what is `inside` its operand
+    patch: bool,
 }
 
 impl Swept {
@@ -1571,7 +1581,7 @@ impl Swept {
             _ => None,
         })?;
         Some(Swept { point: point.clone(), face: face.clone(), under: named("under")?,
-                     seen: named("seen_from"), key, ends })
+                     seen: named("seen_from"), key, ends, patch: w.word.text == "coincident" })
     }
 }
 
@@ -1997,8 +2007,8 @@ pub(super) fn to_arg(sk: &Sketch, res: &Resolver, kind: SpecKind, a: &Arg) -> Re
             })?,
             pinned: *pinned,
         },
-        (SpecKind::Param, Arg::Tie { name, seed, .. }) => {
-            CArg::Shared { name: name.clone(), seed: *seed }
+        (SpecKind::Param, Arg::Tie { name, seed, m, c, .. }) => {
+            CArg::Shared { name: name.clone(), seed: *seed, m: *m, c: *c }
         }
         (k, other) => {
             return Err((Code::E040, format!("{} is wanted here, not {other:?}", k.a())))

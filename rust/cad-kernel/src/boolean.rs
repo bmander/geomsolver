@@ -12,7 +12,7 @@ use super::query::{crossings_within,ruled,Located,Meets,Outline,Place};
 use super::ssi::Ssi;
 use super::meeting::Met;
 use super::complex::{Complex,Origin};
-use super::topo::{give_all,leaving_pole,poleless,reverse_loop,same_surface,unwrap,Brep,Coedge,Edge,EdgeCurve,EdgeId,Editor,Face,FaceId,FaceSource,Given,Pcurve,VertexId};
+use super::topo::{give_all,leaving_pole,poleless,reverse_loop,same_surface,unwrap,Brep,Coedge,Edge,EdgeCurve,EdgeId,Editor,Face,FaceId,FaceSource,Given,Margin,Pcurve,VertexId};
 use crate::util::space::{distance,norm,scale};
 use std::collections::{BTreeMap,BTreeSet};
 
@@ -96,6 +96,14 @@ impl WEdge {
 /// its own: a face's loop leaves it out, and the result's `Brep::close_poles` lays one there.
 #[derive(Clone,Debug)]
 struct Half { edge: u32,along: bool,pcurve: Pcurve,from: Uv,to: Uv,pole: bool }
+
+/// A face's box with room about it, a thirty-second of its diagonal each way: what a meeting is
+/// traced through, so a trace runs on past the face and is cut at its boundary, not where the box,
+/// exact (`Brep::face_bounds`), ends on it (#63).
+fn roomy((lo,hi): Box3) -> Box3 {
+    let room = distance(lo,hi)/32.;
+    (lo.map(|x| x-room),hi.map(|x| x+room))
+}
 
 /// Whether two boxes meet, each grown by `pad`.
 pub fn overlap(a: &([f64;3],[f64;3]),b: &([f64;3],[f64;3]),pad: f64) -> bool {
@@ -188,11 +196,12 @@ impl Surfaces {
     }
 
     /// The faces of operand `o` (read by `located`) on one surface with operand `s`'s face `f`
-    /// that hold `p`, in their order: a face whose box stands farther than the tolerance holds no
-    /// point on it (as `solid_place` reads it), asked first and from the tree of `o`'s faces, so
-    /// that a piece is not read against every face of a solid of thousands for its surface.
+    /// that hold `p`, in their order: a face whose box stands farther than two surfaces that are one
+    /// may stand apart (`Tol::on_curve`) holds no point on it, asked first and from the tree of
+    /// `o`'s faces, so that a piece is not read against every face of a solid of thousands for its
+    /// surface.
     fn holding<'a>(&'a self,solids: &'a Sides<&Brep>,located: &'a Located,(s,f): (Side,usize),o: Side,p: V) -> impl Iterator<Item = usize> + 'a {
-        located.faces_near(p).into_iter().filter(move |&g| located.face_gap(g,p) <= self.tol.length()
+        located.faces_near(p).into_iter().filter(move |&g| located.face_gap(g,p) <= self.tol.on_curve()
             && self.one(solids,(s,f),(o,g)) && located.face_holds(g,p))
     }
 }
@@ -1622,8 +1631,10 @@ struct Arrangement<'a> {
     /// each solid's faces clear of the others (`Arranged::clear`)
     clear: Sides<Vec<bool>>,
     tol: Tol,
-    /// how far apart two boxes may stand and still be taken to meet
+    /// what a box a search is made over is padded by
     pad: f64,
+    /// how far apart two boxes may stand and still be taken to meet
+    near: f64,
     /// each pair of surfaces' meeting, found once and shared by every two faces on them (#735 A2),
     /// and each face's surface's index there, given the first time the face meets another
     shared: super::meeting::Shared,
@@ -1703,10 +1714,13 @@ impl<'a> Arrangement<'a> {
         let cuts = vec![Vec::new();edges.len()];
         let boxes = Sides::new(n,|s| (0..solids[s].faces().len()).map(|i| located[s].face_box(i)).collect::<Vec<_>>());
         let pad = tol.pad();
+        // (as far off a shallow meeting as a point of both its surfaces may stand: a face's box is no
+        // larger than the face, and two faces leaning a hair apart meet that far past what they share)
+        let near = tol.on_meeting(0.);
         // the box each solid's faces fill, and the faces of each clear of every other's (`Arranged::clear`)
         let reach = Sides::new(n,|s| boxes[s].iter().fold(super::geom::EMPTY,|mut r,b| { super::geom::widen(&mut r,*b); r }));
-        let clear = Sides::new(n,|s| boxes[s].iter().map(|bx| solids.all().all(|o| o == s || !overlap(bx,&reach[o],pad))).collect::<Vec<_>>());
-        Arrangement {solids,located,pool,edges,cuts,first_edge,boxes,reach,clear,tol,pad,
+        let clear = Sides::new(n,|s| boxes[s].iter().map(|bx| solids.all().all(|o| o == s || !overlap(bx,&reach[o],near))).collect::<Vec<_>>());
+        Arrangement {solids,located,pool,edges,cuts,first_edge,boxes,reach,clear,tol,pad,near,
             shared:Default::default(),surface_of:BTreeMap::new(),traced_on:Default::default(),refused:Default::default(),say:Narration::new(),meet:None}
     }
 
@@ -1926,9 +1940,10 @@ impl<'a> Arrangement<'a> {
         self.edges.len()-1
     }
 
-    /// The box two faces' boxes share, of two operands.
+    /// The box two faces' meeting is sought over, of two operands: what their boxes share, each with
+    /// room about it (`roomy`).
     fn shared(&self,faces: Two) -> Box3 {
-        let (a,b) = (self.boxes[faces.s[0]][faces.f[0]],self.boxes[faces.s[1]][faces.f[1]]);
+        let [a,b] = [0,1].map(|k| roomy(self.boxes[faces.s[k]][faces.f[k]]));
         (std::array::from_fn(|k| a.0[k].max(b.0[k])),std::array::from_fn(|k| a.1[k].min(b.1[k])))
     }
 
@@ -1973,7 +1988,7 @@ impl<'a> Arrangement<'a> {
                     std::cell::OnceCell::new(),
                 ));
                 let sag = speed*(e.t[1]-e.t[0])/32.;
-                if bounds.as_ref().is_some_and(|b| !overlap(b,&self.reach[other],pad+sag)) { continue }
+                if bounds.as_ref().is_some_and(|b| !overlap(b,&self.reach[other],self.near+sag)) { continue }
                 let ebox = samples.get_or_init(|| {
                     let mut bx = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
                     for j in 0..=32 {
@@ -1983,7 +1998,7 @@ impl<'a> Arrangement<'a> {
                     bx
                 });
                 for fi in 0..theirs.faces().len() {
-                    if !overlap(ebox,&self.boxes[other][fi],pad+sag) { continue }
+                    if !overlap(ebox,&self.boxes[other][fi],self.near+sag) { continue }
                     // (in a trim, an edge is met with a face only where a face it bounds is)
                     if !bounded[s][i].iter().any(|&h| self.met(s,h,other,fi)) { continue }
                     asked.push((s,other,i,fi,e,c,*speed));
@@ -1996,7 +2011,7 @@ impl<'a> Arrangement<'a> {
         // it. Where those meetings are known — given (#880 Q1b), or found in closed form (#962's 7)
         // — the edge is read against them by one rule (`known`, `on_known`).
         let known: Vec<Option<Met>> = asked.iter().map(|&(s,other,i,fi,_,c,_)| self.known(s,&bounded[s][i],other,fi,c)).collect();
-        let (solids,boxes,located) = (&self.solids,&self.boxes,&self.located);
+        let (solids,boxes,located,near) = (&self.solids,&self.boxes,&self.located,self.near);
         let bounded = &bounded;
         // Lazily build the support hulls only where the known meetings
         // still require a search. Each cache expires with this arrangement.
@@ -2013,7 +2028,7 @@ impl<'a> Arrangement<'a> {
             // its parameters is a crossing of the face, and a net running on past it, folded, can
             // leave the search nothing to contract, #1013)
             let edge = edges[s][i].get_or_init(|| ruled::Edge::new(c,e.t));
-            let search = |t| edge.within(t,located[other].read_surface(fi),tol,boxes[other][fi],pad);
+            let search = |t| edge.within(t,located[other].read_surface(fi),tol,boxes[other][fi],near);
             // Known curves can also be expensive to cross. Only skip
             // them for a gap from the entire original wall, before
             // restricting it to the face for the numerical search.
@@ -2244,7 +2259,7 @@ impl<'a> Arrangement<'a> {
         let mut nets: Vec<[&super::nurbs::Net;2]> = Vec::new();
         for (k,&sa) in sides.iter().enumerate() { for &sb in &sides[k+1..] {
             for fa in 0..self.solids[sa].faces().len() { for fb in 0..self.solids[sb].faces().len() {
-                if !overlap(&self.boxes[sa][fa],&self.boxes[sb][fb],self.pad) || !self.met(sa,fa,sb,fb) { continue }
+                if !overlap(&self.boxes[sa][fa],&self.boxes[sb][fb],self.near) || !self.met(sa,fa,sb,fb) { continue }
                 let proof = match (&self.solids[sa].faces()[fa].surface,&self.solids[sb].faces()[fb].surface) {
                     (Surface::BSpline(_,a),Surface::BSpline(_,b)) => Some(*asked.entry([std::sync::Arc::as_ptr(a),std::sync::Arc::as_ptr(b)])
                         .or_insert_with(|| { nets.push([&**a,&**b]); nets.len()-1 })),
@@ -2263,7 +2278,7 @@ impl<'a> Arrangement<'a> {
             for k in 0..2 {
                 let key = (faces.s[k],faces.f[k]);
                 let i = self.surface_index(key.0,key.1);
-                super::geom::widen(filled.entry(i).or_insert(super::geom::EMPTY),self.boxes[key.0][key.1]);
+                super::geom::widen(filled.entry(i).or_insert(super::geom::EMPTY),roomy(self.boxes[key.0][key.1]));
             }
         }
         // **the meetings traced of every two surfaces, read on every core** before the pairs are laid
@@ -2976,7 +2991,7 @@ impl<'a> Arrangement<'a> {
         let past_inputs = || {
             let ([oa,ob],[fa,fb]) = (faces.s,faces.f);
             let (a,b) = (self.solids[oa],self.solids[ob]);
-            let side = |s: &'a Brep,f: usize| (&s.faces()[f].surface,super::meeting::within_domain(&s.faces()[f].surface,parameters(s,f,true)));
+            let side = |s: &'a Brep,f: usize| (&s.faces()[f].surface,super::meeting::within_domain(&s.faces()[f].surface,s.parameters(&s.faces()[f],Margin::Whole)));
             let on = &crossings.on_face;
             ([side(a,fa),side(b,fb)],on[ob][fb].iter().chain(&on[oa][fa]).map(|&v| self.pool.pts[v as usize]).collect())
         };
@@ -3102,7 +3117,7 @@ impl<'a> Arrangement<'a> {
             let size = |bx: &Box3| distance(bx.0,bx.1);
             let walk_b = over_b && (!over_a || size(&self.boxes[ob][fb]) < size(&self.boxes[oa][fa]));
             let (sol,fi,mine,theirs) = if walk_b { (b,fb,sb,sa) } else { (a,fa,sa,sb) };
-            let mut domain = parameters(sol,fi,true);
+            let mut domain = sol.parameters(&sol.faces()[fi],Margin::Whole);
             // (a section carried is its patch alone, `u` and `v` each over `[0, 1]`: its sheet run on
             // past its ends meets a plane where no trace, which keeps to the patch, follows it — a
             // canal's end turned on past where it stops — and no face's reach answers it clear)
@@ -5663,8 +5678,8 @@ pub fn split(solid: &Brep,sheets: &Brep,tol: f64) -> Result<Vec<Brep>,KernelErro
     Ok(cells)
 }
 
-/// The box of parameters face `fi` of `b` reaches, sampled along its edges (`parameters`).
-pub fn face_parameters(b: &Brep,fi: usize) -> [[f64;2];2] { parameters(b,fi,false) }
+/// The box of parameters face `fi` of `b` reaches, as read along its edges (`Brep::parameters`).
+pub fn face_parameters(b: &Brep,fi: usize) -> [[f64;2];2] { b.parameters(&b.faces()[fi],Margin::None) }
 
 /// **Which of a sheet's parameters curve `c`'s own is** (#1013 T1, T3): `k` where `c`'s point at
 /// each `t` is the net's at its `k`th parameter `t` (and some value of the other), over a stretch of
@@ -5697,32 +5712,6 @@ fn iso_parameter(c: &super::nurbs::BSpline,surface: &Surface,tol: Tol) -> Option
             distance(at(w).0,p) <= tol.length()
         })
     })
-}
-
-/// The box of face `fi`'s parameters its loops reach, sampled along each edge. `whole`: grown
-/// to hold the face though a pcurve bulges between samples — by a sixteenth of each side, or to a
-/// whole period where that comes near one.
-pub(crate) fn parameters(b: &Brep,fi: usize,whole: bool) -> [[f64;2];2] {
-    let f = &b.faces()[fi];
-    let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
-    for c in f.loops.iter().flatten() {
-        let e = &b.edges()[c.edge.index()];
-        for j in 0..=16 {
-            let uv = c.pcurve.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/16.,e,&f.surface,b.vertices());
-            for k in 0..2 { lo[k] = lo[k].min(uv[k]); hi[k] = hi[k].max(uv[k]); }
-        }
-    }
-    if whole {
-        let periods = f.surface.periods();
-        for k in 0..2 {
-            let grow = (hi[k]-lo[k])/16.+part::PART*(1.+lo[k].abs().max(hi[k].abs()));
-            match periods[k] {
-                Some(p) if hi[k]-lo[k]+2.*grow >= p => hi[k] = lo[k]+p,
-                _ => { lo[k] -= grow; hi[k] += grow; }
-            }
-        }
-    }
-    [[lo[0],hi[0]],[lo[1],hi[1]]]
 }
 
 /// **Whether `p` stands off a bounded surface's patch**, on its continuation (`kept`'s reading): its
@@ -5831,7 +5820,7 @@ pub fn seed_segments(a: &crate::nurbs::Net,b: &crate::nurbs::Net,ticks: &[[f64;G
 fn grid_seeds(b: &Brep,fi: usize,other: &super::geom::Surface,(blo,bhi): (V,V),tol: Tol) -> Vec<V> {
     const N: usize = GRID;
     let f = &b.faces()[fi];
-    let ticks = parameters(b,fi,false).map(|[lo,hi]| std::array::from_fn(|i| lo+(hi-lo)*i as f64/N as f64));
+    let ticks = b.parameters(f,Margin::None).map(|[lo,hi]| std::array::from_fn(|i| lo+(hi-lo)*i as f64/N as f64));
     let at = |i: usize,j: usize| [ticks[0][i],ticks[1][j]];
     let edges = match (&f.surface,other) {
         (Surface::BSpline(_,a),Surface::BSpline(_,b)) => seed_segments(a,b,&ticks,(blo,bhi),tol.near()),

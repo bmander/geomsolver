@@ -848,7 +848,7 @@ impl Sketch {
                 c.args[i] = Arg::Param(h.param);
                 continue;
             }
-            if let Arg::Shared { name, seed } = &c.args[i] {
+            if let &Arg::Shared { ref name, seed, m, c: plus } = &c.args[i] {
                 // a shared unknown is allocated once, by the first contact naming it; a later one
                 // owns the same index, and one added after the last owner was removed revives it
                 // from its own seed, as a retired free variable is (`expr::free_param`)
@@ -856,14 +856,15 @@ impl Sketch {
                     Some(place) => {
                         let p = &mut self.params[place.param as usize];
                         if let (true, Some(v)) = (p.fixed, seed) {
-                            p.value = *v;
+                            p.value = v;
                         }
                         p.fixed = false;
                         place.param
                     }
                     None => {
                         let v = seed.unwrap_or_else(|| {
-                            crate::constraints::seed_param(self, c.kind, &c.args, i)
+                            let at = crate::constraints::seed_param(self, c.kind, &c.args, i);
+                            (at - plus) / m
                         });
                         let scale = crate::constraints::param_scale(self, c.kind, &c.args, i);
                         let p = self.param_scaled(v, false, &format!("~{name}"), scale) as u32;
@@ -874,6 +875,16 @@ impl Sketch {
                         }
                         p
                     }
+                };
+                // tied to it by a number, the place is a parameter of its own, derived from it
+                let p = if (m, plus) == (1.0, 0.0) {
+                    p
+                } else {
+                    let scale = crate::constraints::param_scale(self, c.kind, &c.args, i);
+                    let at = m * self.params[p as usize].value + plus;
+                    let param = self.param_scaled(at, false, &format!("c{id}.t"), scale) as u32;
+                    self.ties.push(super::Tie { param, of: p, m, c: plus });
+                    param
                 };
                 c.args[i] = Arg::Param(p);
                 continue;
@@ -962,8 +973,17 @@ impl Sketch {
         // a shared unknown stays free while another contact still owns it — one shared by name
         // (`t == s`) or a contact's place read by a tangent at its point (#251)
         for p in own {
-            if !self.constraints.iter().any(|c| c.owns(p)) {
-                self.params[p as usize].fixed = true;
+            if self.constraints.iter().any(|c| c.owns(p)) {
+                continue;
+            }
+            let (of, ..) = self.tied_to(p);
+            self.ties.retain(|t| t.param != p);
+            self.params[p as usize].fixed = true;
+            // and the unknown a tied place was worked out from, or this one, while a tie reads it
+            if !self.constraints.iter().any(|c| c.owns(of)) && !self.ties.iter().any(|t| t.of == of) {
+                self.params[of as usize].fixed = true;
+            } else if of == p {
+                self.params[p as usize].fixed = false;
             }
         }
         if let Some(d) = dual {
