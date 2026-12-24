@@ -188,7 +188,7 @@ of over its own box, the lowest operand's first.
 ## A class takes the index of a surface given the arrangement that a face of it is the same as, in any frame
 
 **Gate:** `arrangement::a_face_takes_the_index_of_a_surface_given_it_is_the_same_as_in_any_frame`,
-`swept_rings::the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands`,
+`swept_rings::the_tumbling_torus_comes_to_one_solid_wherever_its_start_poses_seam_stands`,
 `swept_rings::the_full_turn_is_built_wherever_its_end_poses_seams_stand`.
 
 **A class takes the index of a surface given the arrangement (`give`) that one of its faces'
@@ -198,7 +198,7 @@ found from a face on it however either is written — and only an index no other
 never one read the same over a region alone, which would join what the classes parted.
 `arrangement::a_face_takes_the_index_of_a_surface_given_it_is_the_same_as_in_any_frame` (a torus's
 meeting with a plane given on the torus with its seam turned, laid as given) and
-`swept_rings::the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands` and
+`swept_rings::the_tumbling_torus_comes_to_one_solid_wherever_its_start_poses_seam_stands` and
 `the_full_turn_is_built_wherever_its_end_poses_seams_stand` are the gates.
 
 ## An arrangement's tolerance is one value passed in, and every reach of it is named
@@ -472,26 +472,34 @@ bit. (Gated on the area factor below `geom::NEAR_FOLD` anywhere across the box i
 screwed four turns, its sheets leaning so without folding, was read by columns at every reading its
 trim made, its build eight times as long.)
 
-## A net's face with a use inverted beside the net's fold is still read by its table, one known read wrong
+## A net's face standing beside its fold is measured from the fold's line
 
-**Gate:** in the solver's suite `step_roundtrip::a_solid_read_is_written_again_within_a_minute`.
+**Gate:** `brep::a_nets_face_reaching_its_fold_is_measured_by_edges_off_it`,
+`brep::a_nets_face_reaching_two_folds_is_measured_from_a_line_through_both`; in the solver's suite
+`step_roundtrip::a_solid_read_is_written_again_within_a_minute` and
+`step_roundtrip::a_loop_across_a_closed_nets_closing_reads_back`.
 
-**A net's face a use of which is its edge inverted, beside the net's fold, is still read by its
-table, and one such face is known read wrong** (#880, open): a B-spline face (a file's: a folded
-sheet written as the net that fits it) whose use's curve in the parameters is its edge's points
-inverted onto the net (`Pcurve::Inverse`), where the net's area factor at a point of that use is
-below `geom::NEAR_FOLD`. An edge standing `e` off the net, as a file's does to its uncertainty,
-inverts `e / κ` off along the fold's way (`κ` the area factor), or past it at the square root of
-`e`, and the net's table reads that through `G`: `solid_sweeps/tight_ball.sv`'s folded face read
-back from its own file (no pcurve written, each inverted) is 2.4e-5 off its flux by its table, while
-by columns it agrees with its second trip's — the same face written again with one pcurve fitted, by
-its table or by columns — to 7e-10. The file is right; the measure reads it wrong, and
-`step_roundtrip::a_solid_read_is_written_again_within_a_minute` (slow tier) fails by it. Reading
-every such face by columns was tried and taken back: a solid the kernel builds has such uses too
-(brep-bench's `swept/tumbling-torus-crossed-intersection`, two swept nets' Boolean), and by columns
-its volume read 4.6179216 where its table reads 4.6165787293 and the bench's measurer, reading the
-solid's STEP apart from the kernel, 4.6165790500 — 2.9e-4 off, in 518 s for 68. Columns across a net
-that crosses itself are not the reading either; what is, is open.
+**A net's face standing beside its fold is measured from the fold's line** (#880): where a net's
+area factor at a point of a use the face's box is read from is below
+`geom::NEAR_FOLD`, `G` is gathered from the line of the point where it is least (`integrated`'s
+`from`), not from the face's middle. An edge standing `e` off the sheet, as a file's does to its
+uncertainty, inverts `e / κ` off along the fold's way (`κ` the area factor), or past it at the
+square root of `e`, and its rate is as ill; `G`, nought on that line and small beside it, weighs
+both by next to nothing. It is the same integral: the two `G`s differ by a function of the other
+parameter alone, which closes to nought round a loop, as a pole's does (`collapsed`). The net's
+table starts from a knot, so its `G` is read from the line as a difference. **A face reaching two
+folds has its line through both**: `u` a function of `v`, straight between the points beside a fold
+and level past them (the nearest a fold first, none within a sixteenth of the box of one taken),
+what it takes off still a function of `v` alone. Through one of them only it stood twice as far from
+the other, and a tumbling torus's volume read 1.3e-6 off where from its middles it read 4e-7 off;
+through both, 2e-8 (`swept_tumbles::the_trims_leaving_no_angle_free_is_built`). `solid_sweeps/
+tight_ball.sv`'s folded face read back from its own file, 7.6e-5 of its flux off gathered from its
+middle, agrees with the face built to 3e-8 of it. A net whose use reaches no such point is read from
+its middle, to the bit, and so is a swept sheet's face: its own edges lie on it, a fold it reaches
+is `by_columns`'s, and its rule, of a set order, reads twice as far from a line at the face's side
+(`solid_sweeps/helical_groove.sv`'s blend, 2.3e-5 of its area off so). (Reading every such face by columns was tried and taken back: brep-bench's
+`swept/tumbling-torus-crossed-intersection`, two swept nets' Boolean, read 2.9e-4 off its volume, in
+518 s for 68.) The cells' reading of a net's area starts from the knot nearest the line.
 
 ## A traced edge inverted onto its face is measured across planes
 

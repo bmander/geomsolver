@@ -714,6 +714,17 @@ pub(super) fn profile(sk: &Sketch,index: usize,w: &Writer) -> Result<Section,Str
     Ok(Section {loops,origin:w.plane_origin(p.basis.o.map(|v| v*scale),p.basis.normal()),normal:p.basis.normal()})
 }
 
+/// **Face `face` of the drawing alone, exactly**: the region of its plane its edges bound, holes and
+/// all, as a sheet of one planar face (`brep::build::face`) in millimetres, its edges the profile's
+/// a prism over it would be built from.  What measures it reads (`measured`, #312).
+pub(crate) fn face_brep(sk: &Sketch,face: usize) -> Result<crate::brep::Brep,String> {
+    let name = |why: String| if why.starts_with('`') { why } else { format!("`{}`: {why}",sk.faces[face].name) };
+    if let Some(fault) = super::profile::edge_of_no_length(sk,face) { return Err(name(fault.words(sk,face))) }
+    let section = profile(sk,face,&Writer::world(sk.units.mm_per())).map_err(name)?;
+    let p = crate::brep::build::Profile::of(&section).map_err(|e| name(String::from(e)))?;
+    crate::brep::build::face(&p).map_err(|e| name(String::from(e)))
+}
+
 /// A refusal of solid `i` in its words: `` `name`: why `` (`Sketch::solid_said`), its name not
 /// said again where `why` begins with the solid's key already — a region's refusal names its
 /// solid, and a chain reads `` `x`: x: `` (#948).

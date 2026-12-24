@@ -1638,6 +1638,52 @@ fn a_png_keeps_what_is_nearest_the_eye() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **`--png` inks the edges the workspace does** (#668): a round's run-out is the lighter tangent
+/// ink, where the picture drew it as a crease, and a crease is dark.  The block is looked at square
+/// on the face it is rounded all along, so the rectangle where the rounds leave that face stands
+/// clear of every other edge: light the whole way round.
+#[test]
+fn a_png_inks_a_rounds_run_out_lighter_than_a_crease() {
+    let dir = std::env::temp_dir().join(format!("solventc-png-tangent-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("rounded.sv");
+    std::fs::write(&source, "unit mm\nuse std\nuse std.solids\nuse std.rounds (round)\nin std.front {\n  \
+        a := point hint((0, 0))\n  b := point hint((40, 0))\n  c := point hint((40, 20))\n  d := point hint((0, 20))\n  \
+        fix((0, 0)) a\n  fix((40, 0)) b\n  fix((40, 20)) c\n  fix((0, 20)) d\n  l1 := line(a, b)\n  l2 := line(b, c)\n  \
+        l3 := line(c, d)\n  l4 := line(d, a)\n}\nblock := solid(std.solids.Prism(face(l1, l2, l3, l4), from: -10, to: 0))\n\
+        block.near round(r: 4mm) block\n").unwrap();
+    let png = dir.join("rounded.png");
+    let out = run(&[source.to_str().unwrap(), "--no-diagnose", "--size", "460", "--view", "front", "--png",
+                    png.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let (w, h, rgb) = read_png(&std::fs::read(&png).unwrap());
+    // the outline is 40 across where the picture stops being paper, so the run-out is 4 in from it
+    let row = |x: &usize| rgb[3 * (h / 2 * w + x)..][..3] != [250; 3];
+    let (left, right) = ((0..w).find(row).unwrap(), (0..w).rev().find(row).unwrap());
+    let per = (right - left) as f64 / 40.0;
+    let at = |x: f64, y: f64| [w as f64 / 2.0 + x * per, h as f64 / 2.0 + y * per];
+    let ink = |[x, y]: [f64; 2]| {
+        let k = 3 * (y as usize * w + x as usize);
+        [rgb[k], rgb[k + 1], rgb[k + 2]]
+    };
+    let found = |p: [f64; 2], c: [u8; 3]| (-2..=2).any(|dx| (-2..=2).any(|dy|
+        ink([p[0] + dx as f64, p[1] + dy as f64]) == c));
+    let (edge, tangent) = ([43, 47, 53], [143, 149, 157]);
+    for k in -6..=6 {
+        let t = k as f64 / 7.0;
+        for (what, p) in [("side", at(16.0, 6.0 * t)), ("top", at(16.0 * t, -6.0))] {
+            assert!(found(p, tangent) && !found(p, edge), "{what} {k}: the run-out is tangent");
+        }
+    }
+    // and where two of the rounds meet at a corner is a crease
+    for (x, y) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+        for d in [1.0, 2.0, 3.0] {
+            assert!(found(at(x * (16.0 + d), y * (6.0 + d)), edge), "({x}, {y}) + {d}: the crease is dark");
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A part file draws its `preview` (#541): the engine's head opened alone, about the world's
 /// origin, as the workspace opens it.
 #[test]
@@ -2043,6 +2089,47 @@ fn a_picture_of_an_empty_solid_says_what_emptied_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **`--build` builds every body and says which are empty** (#1056): a check builds none, so a
+/// body its own statements leave no material passes it and is met by the export.  Asked, the run
+/// names the statement that emptied each, a cutter's too — the plate it would have cut is there and
+/// uncut — and fails; a document whose bodies are sound says so and does not.
+#[test]
+fn building_every_body_names_the_empty_ones() {
+    let dir = std::env::temp_dir().join(format!("solventc-all-built-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("apart.sv");
+    let written = |rest: &str| std::fs::write(&source,format!("unit mm\nuse std\nuse std.solids (common, cut)\n\
+        in std.top {{\n  a := point\n  fix((0, 0)) a\n  b := point\n  fix((50, 0)) b\n  \
+        c := circle(center: a) hint(r: 5)\n  radius(5mm) c\n  d := circle(center: b) hint(r: 5)\n  \
+        radius(5mm) d\n}}\np := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n\
+        q := solid(std.solids.Prism(face(d), from: 0mm, to: 5mm))\n{rest}")).unwrap();
+    let path = source.to_str().unwrap();
+    written("body := solid(p)\nq common body\n\
+        plate := solid(std.solids.Prism(face(c), from: 10mm, to: 15mm))\n\
+        tool := solid(p)\nq common tool\ntool cut plate\n");
+    let out = run(&[path]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(0) && !said.contains("empty"),"a check builds nothing: {said}");
+    let out = run(&[path,"--build"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(),Some(1),"{said}");
+    assert!(said.contains("build: 3 solids: 2 empty"),"{said}");
+    for (at,why) in [(16,"`body`"),(19,"`tool`")] {
+        let word = why.trim_matches('`');
+        let line = format!("{why} ({path}:{at}:1) is empty: `q common {word}` leaves no material");
+        assert!(said.contains(&line),"{line}: {said}");
+    }
+    let out = run(&[path,"--build","--json"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(1) && said.contains("\"build\"")
+        && said.contains("`q common body` leaves no material"),"{said}");
+    written("body := solid(p)\n");
+    let out = run(&[path,"--build"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(0) && said.contains("build: 2 solids: each holds material"),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A picture of a solid not built says so** (#762): a bracket whose round the lowering refuses
 /// (`refused_post(false)`) is drawn from its field — the picture written, the run not failed —
 /// and said against the picture as not built, in the words an export refuses it with; so a quick
@@ -2371,12 +2458,18 @@ band := solid(std.solids.Prism(sg, from: -10mm, to: 10mm))
 part := solid(disc)
 band union part
 part.band.near round(r: 2mm) part.band
+given := {whole: part}
 ").unwrap();
     let out = run(&[source.to_str().unwrap(),"--where","part.volume"]);
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(!said.contains("names nothing there"),"{said}");
     assert!(said.contains("  where part.volume: `part` is not built: ") && said.contains("back over the section there"),
         "{said}");
+    // and asked by the member of a group that names it (#904 B9)
+    let out = run(&[source.to_str().unwrap(),"--where","given.whole.volume"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(!said.contains("names nothing there"),"{said}");
+    assert!(said.contains("  where given.whole.volume: `part` is not built: "),"{said}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -2698,6 +2791,40 @@ fn a_given_body_is_one_object_in_every_report() {
         assert!((span(|p| p.0) - w * px).abs() < 1e-3 && (span(|p| p.1) - h * px).abs() < 1e-3,
                 "{view}: {} × {}", span(|p| p.0) / px, span(|p| p.1) / px);
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// **`--where` reads a name that is another's** (#904 B9): a group's member naming geometry says
+/// where that geometry landed, by the name asked, and the group every member it names, through a
+/// group within it too, beside the numbers it carries.  An instance still says each point once, by
+/// its own name, and a name the source does not have is still said so.
+#[test]
+fn where_reads_a_groups_members() {
+    let dir = std::env::temp_dir().join(format!("solventc-where-group-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("arm.sv");
+    std::fs::write(&source, "unit mm\nuse std\ncomponent Arm(l: Length) {\n  in std.front {\n    \
+        a := point hint((1, 1))\n    b := point hint((9, 1))\n    ab := line(a, b)\n    \
+        horizontal ab\n    length(l) ab\n    fix((1mm, 1mm)) a\n  }\n  \
+        ends := {foot: a, tip: b, reach: l * 2}\n}\none := Arm(l: 9mm)\n\
+        top := {foot: one.ends.foot, arm: one.ends}\n").unwrap();
+    let said = |name: &str| {
+        let out = run(&[source.to_str().unwrap(), "--where", name]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().map(str::trim)
+            .filter(|l| l.contains(" = ") || l.starts_with("where ")).map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(said("one.ends.foot"), ["one.ends.foot.x = 1", "one.ends.foot.y = 1"]);
+    assert_eq!(said("one.ends"), ["one.ends.foot.x = 1", "one.ends.foot.y = 1",
+        "one.ends.tip.x = 10", "one.ends.tip.y = 1", "one.ends.reach = 18 mm"]);
+    // through a group a group names, and one number of it
+    assert_eq!(said("top.arm.tip.x"), ["top.arm.tip.x = 10"]);
+    assert_eq!(said("top.foot"), ["top.foot.x = 1", "top.foot.y = 1"]);
+    // the instance: each of its own by its own name, and its group's number
+    assert_eq!(said("one").iter().filter(|l| l.contains(".ends.")).collect::<Vec<_>>(),
+               ["one.ends.reach = 18 mm"]);
+    assert_eq!(said("one.ends.heel"), ["where one.ends.heel: the source names nothing there"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

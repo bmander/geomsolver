@@ -1347,6 +1347,11 @@ impl<'a> Walk<'a> {
         path: &[PathStep],
         depth: usize,
     ) {
+        // a corner between two named elements is threaded once every declaration is walked (#35)
+        if rel.form.written().is_some_and(|w| w.word.text == crate::syntax::MARKER) {
+            self.emit(StmtKind::Relation(rel.clone()), st, scope, path);
+            return;
+        }
         // a step is the ordinates and levels it is short for, stated where it stands (#330)
         if self.walk_step(rel, st, scope, vals, path) {
             return;
@@ -1465,6 +1470,10 @@ impl<'a> Walk<'a> {
         for a in [&mut c2.from, &mut c2.to] { self.settle_arg(a, vals, scope); }
         let mut body = Vec::with_capacity(c.body.len());
         for inner in &c.body {
+            if let StmtKind::ValueClaim(v) = &inner.kind {
+                c2.measured.extend(self.swept_measurement(v, vals, scope));
+                continue;
+            }
             let StmtKind::Relation(rel) = &inner.kind else {
                 body.push(inner.clone());
                 continue;

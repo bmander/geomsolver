@@ -9,7 +9,7 @@ use crate::{KernelError,Kind,Witness};
 use crate::util::fmath::Det;
 use super::geom::{curve_domain,Curve,Surface,Uv,V};
 use super::nurbs::{blossom,net_index};
-use super::topo::{nearest_on,unwrap,Brep,EdgeCurve,EdgeId,Face,FaceId,ShellId,VertexId};
+use super::topo::{nearest_on,unwrap,Brep,EdgeCurve,EdgeId,Face,FaceId,Margin,ShellId,VertexId};
 use super::plane2::{chord,Chord,Touch};
 use crate::util::isolate::GaveUp;
 use crate::util::interval::{Iv,Num};
@@ -2622,49 +2622,14 @@ impl crate::util::isolate::Formula for Helical {
     }
 }
 
-/// A face's box in space, from its edges and a grid across its parameters, grown by what the
-/// samples may miss between them (a quarter of the longest step bounds the bulge of an arc no more
-/// than a semicircle between two samples), and widened to the face's certified box
-/// (`Brep::face_bounds`) where samples more than a semicircle apart miss more.
+/// Face `fi`'s box in space, never smaller than it (`Brep::face_bounds`; #63: samples of its edges
+/// and a grid across its parameters boxed it here, padded by a quarter of their longest step, which
+/// bounds the bulge of an arc of a semicircle between two and guesses at any other curve's), and by
+/// the rounding of a point of it.
 pub(crate) fn face_box(b: &Brep,fi: usize) -> ([f64;3],[f64;3]) {
-    let f = &b.faces()[fi];
-    let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
-    let mut step: f64 = 0.;
-    let mut grow = |p: V,last: &mut Option<V>| {
-        for k in 0..3 { lo[k] = lo[k].min(p[k]); hi[k] = hi[k].max(p[k]); }
-        if let Some(q) = *last { step = step.max(distance(p,q)); }
-        *last = Some(p);
-    };
-    // (the parameters the loops reach, widened by the largest step between two of their samples, as
-    // `Brep::parameter_range` reads them: read here once, for `Brep::face_bounds`)
-    let (mut ulo,mut uhi,mut ustep) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2],[0f64;2]);
-    for l in &f.loops { for c in l {
-        let e = &b.edges()[c.edge.index()];
-        let (mut last,mut last_uv): (_,Option<[f64;2]>) = (None,None);
-        for j in 0..=16 {
-            let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/16.;
-            grow(e.point(t,b.vertices()),&mut last);
-            let uv = c.pcurve.at(t,e,&f.surface,b.vertices());
-            for k in 0..2 {
-                ulo[k] = ulo[k].min(uv[k]); uhi[k] = uhi[k].max(uv[k]);
-                if let Some(l) = last_uv { ustep[k] = ustep[k].max((uv[k]-l[k]).abs()); }
-            }
-            last_uv = Some(uv);
-        }
-    } }
-    for i in 0..=8 {
-        let (mut row,mut column) = (None,None);
-        for j in 0..=8 {
-            grow(f.surface.point([ulo[0]+(uhi[0]-ulo[0])*i as f64/8.,ulo[1]+(uhi[1]-ulo[1])*j as f64/8.]),&mut row);
-            grow(f.surface.point([ulo[0]+(uhi[0]-ulo[0])*j as f64/8.,ulo[1]+(uhi[1]-ulo[1])*i as f64/8.]),&mut column);
-        }
-    }
-    let pad = step/4.;
-    // (and the face's certified box, `Brep::face_bounds`: a face wound round an axis, its samples a
-    // turn apart, bulges past them by more than a quarter step)
-    let mut bx = (lo.map(|x| x-pad),hi.map(|x| x+pad));
-    super::geom::widen(&mut bx,b.face_bounds(f,|| std::array::from_fn(|k| [ulo[k]-ustep[k],uhi[k]+ustep[k]])));
-    bx
+    let (lo,hi) = b.face_bounds(&b.faces()[fi]);
+    let round = |x: f64| crate::util::part::PARALLEL*(1.+x.abs());
+    (lo.map(|x| x-round(x)),hi.map(|x| x+round(x)))
 }
 
 /// How far box `(lo, hi)` is from `p`: 0 inside it.
@@ -3097,16 +3062,16 @@ impl<'a> Located<'a> {
         std::iter::once(found).chain(grid).min_by(by).unwrap().0
     }
 
-    /// **Face `fi`'s parameter box, grown to hold it** (`boolean::parameters`, `whole`: by a
+    /// **Face `fi`'s parameter box, grown to hold it** (`Margin::Whole`: by a
     /// sixteenth each way, or to a whole period), within its surface's domain
     /// (`meeting::within_domain`), read once; a sheet's grown each way only while its net stays
     /// regular (`regular_growth`).
     pub(crate) fn grown_parameters(&self,fi: usize) -> [[f64;2];2] {
         *self.grown[fi].get_or_init(|| {
             let f = &self.b.faces()[fi];
-            let grown = super::meeting::within_domain(&f.surface,super::boolean::parameters(&self.b,fi,true));
+            let grown = super::meeting::within_domain(&f.surface,self.b.parameters(f,Margin::Whole));
             if !matches!(f.surface,Surface::BSpline(..)) { return grown }
-            regular_growth(&f.surface,super::boolean::parameters(&self.b,fi,false),grown)
+            regular_growth(&f.surface,self.b.parameters(f,Margin::None),grown)
         })
     }
 
@@ -3219,7 +3184,7 @@ impl<'a> Located<'a> {
         const TILES: usize = 8;
         let f = &self.b.faces()[fi];
         if f.loops.is_empty() || matches!(f.surface,Surface::Plane(_)) { return Vec::new() }
-        let range = self.b.parameter_range(f);
+        let range = self.b.parameters(f,Margin::Step);
         let pad = f.loops.iter().flatten().map(|c| self.b[c.edge].tol()).fold(self.tol.length(),f64::max);
         let cell = |k: usize,i: usize| { let [lo,hi] = range[k]; let at = |j: usize| lo+(hi-lo)*j as f64/TILES as f64; [at(i),at(i+1)] };
         let mut out = Vec::with_capacity(TILES*TILES);
@@ -3232,11 +3197,11 @@ impl<'a> Located<'a> {
         out
     }
 
-    /// The faces' boxes in a tree, grown by twice `Tol::both` (past what any reading of them grows
+    /// The faces' boxes in a tree, grown by twice `Tol::on_curve` (past what any reading of them grows
     /// them by, so the tree's slabs, read in another order of rounding, leave out none it would
     /// keep): none where the solid has too few faces to index.
     fn index(&self) -> Option<&crate::util::bvh::Bvh<3>> {
-        self.indexed.get_or_init(|| (self.space.len() > INDEXED).then(|| { let grow = 2.*self.tol.both();
+        self.indexed.get_or_init(|| (self.space.len() > INDEXED).then(|| { let grow = 2.*self.tol.on_curve();
             crate::util::bvh::Bvh::new((0..self.space.len()).map(|fi| self.face_box(fi)).map(|(lo,hi)| crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)})) }))
             .as_ref()
     }

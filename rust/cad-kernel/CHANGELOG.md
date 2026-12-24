@@ -15,6 +15,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A blank turned about an axis with a seam given all but along it is read
   in one half-plane: a gear turned about x was refused, its profile's
   edge of no length.
+- A branch of two walls' crossing carried on to its corner is solved to
+  their meeting where they barely cross, and left as it was traced where
+  they do not carry it: a tumbling prism's was laid through 94 million
+  points and asked for 38 GB.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
@@ -40,6 +44,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   runs along is built: a boss's foot beside a housing's rounded corner,
   under its rounded rim, was refused, or rolled on the wall's plane past
   its edge and 0.8% too large.
+- A round whose crease runs up a tangent seam to a corner of four faces
+  meeting tangent, and on along another of them, is built: a boss's foot in
+  line with the edge of a housing's wall was refused.
 - A copy of a boundary shares what is kept of it (its nets, the balls
   rolled along its creases) until either is changed, and a ball is rolled
   along a whole smooth crease once however many runs of it are asked.
@@ -56,6 +63,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the runs are rolled along (`recipe::Corner` with no `faces`).
 - A point's foot on a net or a family's wall asked again bit for bit is
   the one found, with no search.
+- A face's box is its edges' and its surface's enclosures and nothing
+  sampled, so a flat face is boxed exactly and pairs with no face it
+  comes nowhere near.
 - `recipe::plan::reads` lists what a lowered region reads: its pieces'
   nodes and the terms of the body it rolls a ball against.
 - A run's stretch of a whole smooth crease (`recipe::Whole`) is cut
@@ -65,6 +75,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A round's piece gives the Booleans its contact with a sheet too, where
   the contact lies on the sheet all along: the search for places a canal
   touches the sheet it rolls on ran for minutes.
+- A solid standing on a face whose neighbours are tangent to it only to the
+  rounding of what they are drawn through (a boss on a lobe of a blended
+  outline kept to five decimals) is combined: it was refused.
 - A traced meeting one smooth cubic is left off is fitted piece by piece
   between the knots where either surface's curvature jumps.
 - A flat root beside its edge's own end is that end, where a face of the
@@ -74,6 +87,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   and a ray reads a rational net of many spans span by span.
 - `query::Located::last_crossed`: where a ray last crosses a solid's
   boundary within a reach, in one reading.
+- A sheet whose two sides leave a corner along one another, crossed within
+  the tolerance of both, is split: "a bspline's pieces do not close". The
+  spiroid's worm parted at one turn of its phase was refused for it.
 - A refused Boolean's operands, the meetings they give among them, are
   written where `Context::dumping_to` says a failed build is, and made
   again alone by the example `boolean_replay`.
@@ -150,6 +166,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   by the face's whole solid, taking the canal away wherever else it
   passed outside: the stern of Benchy's band outside a carrier's
   cylinder).
+- A net's face reaching the net's fold is measured from
+  the fold's own line, where its edges' feet are ill read: a face of a file,
+  its edges 1e-7 off, was measured up to 1e-3 of its flux wrong.
 - `linalg::null_by_qr` reads a null space by a QR short of full row rank
   too, where its rank is plain; it was `null_full_row_rank`.
 - What a boundary keeps of itself is made from no search's warm start: a
@@ -179,6 +198,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A ball rolls on against a lip to the end that cuts the run off, and a face
   over that end the body goes on past (a boss over the end of a wall's foot)
   ends the run no more: a round there took a sliver of itself, in silence.
+- A trace running on past the end of one it otherwise lies on is kept:
+  two sheets touching inside both lost the branch that reached the touch,
+  and their union did not close.
+- A march whose tangent turns about at a sheet's crease goes on, where
+  the two surfaces stand well apart there; it was refused as a touch.
+- A thin part whose two faces draw the same diagonals, a lens thinner
+  than the bar, is meshed closed: sides of it were split on one side only.
 
 ## [0.42.2] - 2026-12-22
 

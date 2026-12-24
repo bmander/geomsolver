@@ -37,8 +37,16 @@ declared `:= frame` or a `frame` formal, as `n := x in f`; `when w not in A` is 
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
 every diagnosis lands on the source, and the relation read from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
-matches the word's start, its span widened over its parentheses). The retired spellings are
-refused there, naming their replacements: `inside` and `outside` as a relation's word (but `claim
+matches the word's start, its span widened over its parentheses). A quantifier's `under:` and
+`seen_from:` are references, and among a set's other statements only a face's patch is swept: a
+body or a face's side there is **E040** naming the solid of its own that says it
+(`program/relations.rs::swept_term`). **A quantifier's name is fresh**
+([0.254]): `some t …` and `some q in C: …` bind a name nothing in scope has, or `some t` ranges
+over a declared `param t`; any other is **E001** at the name (`notation::Names`, which reads the
+scopes from the tokens: the file, a component's or a word's body with its formals, a set's braces,
+a `repeat`'s block for what it binds; an `in P { … }` opens none, and in a definition's body
+a quantifier may hide a constant of the file, as a formal may). The retired spellings are refused
+there, once each, naming their replacements: `inside` and `outside` as a relation's word (but `claim
 a inside b` between solids), `.surface`, `over` in `coincident`'s parentheses, `n := x in f`, and
 in the condition reader `not w in A`. **What needs the operand's kind** is read once it is known.
 In the flattener, before a round of set uses (`sets::notation`): a lowered `in` against a set whose
@@ -186,7 +194,10 @@ R`; `constrain` takes every bound landing on a probe as a `RegionTerm` instead o
 `Angle3` from a line's start a cone, an `Ordinate` along a plane's `n` a half-space; numbers by
 `term_number`: stated, or affine in one unknown read when evaluated; an angle unknown read only
 as unsigned, a cone's half, is kept within a half turn by `expr::sync_free`), and `build_solid`
-moves them into the solid and holds the probe. `solid::region::meridian` folds the terms' (r, z)
+moves them into the solid and holds the probe. **A turn (`ccw`, `cw`) of a probe is no term**: it
+is **E040** where it is written (`gauges::apply_gauge`), never a root chosen of the probe, which
+built the solid without it (#109, `a_turn_in_a_solids_set_is_refused_and_never_dropped`).
+`solid::region::meridian` folds the terms' (r, z)
 regions in a box by `brep::planar::boolean` (coaxial, bounded, nonempty, else refused where
 evaluated; coaxial to the fold's own tolerance, 1e-7 of the region's size, a plane's tilt too —
 two lines a solve holds on one axis hold to its acceptance, not to the bit, #283), memoised

@@ -57,7 +57,7 @@ crate::record!(NamedChain { annotations, name, links, closed });
 crate::record!(StyleRule { name, style, props, span });
 crate::record!(Minimize { curve, maximize, terms, span });
 crate::record!(Integral { coef, point, tangent, body, body_span, span });
-crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, span });
+crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, measured, span });
 crate::record!(ValueClaim { text, span });
 crate::record!(DerivedDecl { name, solid, plane, at, dims, class, span });
 crate::record!(SolidRel { word, what, body, span });
@@ -128,7 +128,7 @@ crate::record!(Relation { form, place, place_span, claim, witness, class, class_
     initially, within, name });
 crate::choice!(RelationForm { Written(a0), Canonical { kind, args, bound } });
 crate::choice!(Arg { Ref(a0), Num(a0), Int(a0), Bool(a0), Word(a0), Dim { text, span }, Seed { value, pinned
-    }, SeedExpr { text, pinned, span }, Tie { name, seed, span } });
+    }, SeedExpr { text, pinned, span }, Tie { name, seed, m, c, span } });
 crate::record!(Ref { root, path, span });
 crate::choice!(Seg { Field(a0), Index(a0), Member(a0) });
 crate::choice!(Member { Ends, Surface, Body, Smooth });

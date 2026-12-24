@@ -169,7 +169,7 @@ fn every_static_object_builds_as_the_export_builds_it() {
 /// The documents whose swept objects a test of their own holds — below (`corpus(&[…], true)`), or
 /// an example's that builds it once for its volume and this (`builds_as_exported`): they hold the
 /// kinds of those objects for `the_corpus_holds_every_kind_the_library_builds`.
-const NAMED: [&str; 28] = ["solid_sweeps/vthread.sv","solid_sweeps/bar_end.sv","solid_sweeps/chased_point.sv",
+const NAMED: [&str; 29] = ["solid_sweeps/vthread.sv","solid_sweeps/bar_end.sv","solid_sweeps/chased_point.sv",
     "solid_sweeps/square_end.sv","solid_sweeps/capped_thread.sv","solid_sweeps/short_screw.sv",
     "solid_sweeps/next_tooth.sv","solid_sweeps/parted.sv","solid_sweeps/whole_turn.sv",
     "solid_sweeps/square_thread.sv","solid_sweeps/rocked.sv","solid_sweeps/flat_end.sv",
@@ -177,7 +177,7 @@ const NAMED: [&str; 28] = ["solid_sweeps/vthread.sv","solid_sweeps/bar_end.sv","
     "solid_sweeps/punch.sv","solid_sweeps/drill.sv","solid_sweeps/spoke.sv","solid_sweeps/plunge.sv",
     "solid_sweeps/stopped_turn.sv","solid_sweeps/stopped_punch.sv","solid_sweeps/stopped_drum.sv",
     "solid_sweeps/helical_groove.sv","solid_sweeps/stopped_bullnose.sv","solid_sweeps/ball_end_mill.sv",
-    "solid_sweeps/leaning_mill.sv","solid_sweeps/spline_mill.sv"];
+    "solid_sweeps/leaning_mill.sv","solid_sweeps/spline_mill.sv","solid_sweeps/worm_wheel.sv"];
 
 /// Where each of `NAMED` is held, its sweep built by the stepped builder as the export builds it:
 /// this file, or an example's own test that builds it once for both (`builds_as_exported`).
@@ -667,4 +667,55 @@ space cut piece
     assert!(doing.iter().any(|d| d.starts_with("admitting its sweeps")),"{doing:?}");
     let within = export::GROSS/sk.units.mm_per()*area(&d);
     assert!((d.faces.volume-kept).abs() <= within,"{} against {kept}, within {within}",d.faces.volume);
+}
+
+/// The edges object `i` is inked with (sharp, then tangent), drawn from its own exact build and
+/// from the display a worker hands the page: `[own, supplied]`, each `[sharp, tangent]` as the
+/// length of it all.
+fn inked(sk: &Sketch,i: usize) -> [[f64;2];2] {
+    let lengths = |sk: &Sketch| {
+        let solid = sk.evaluated_solid(i,ApproximationPolicy::Mesh).unwrap();
+        let d = solid.drawn();
+        [&d.sharp,&d.tangent].map(|s| s.iter().map(|[a,b]| gcs_core::space::distance(*a,*b)).sum::<f64>())
+    };
+    let own = lengths(sk);
+    let (d,_) = stepped(sk,i).unwrap();
+    let page = sk.clone();
+    page.supply_objects(true);
+    assert_eq!(page.object_jobs().len(),1);
+    assert!(page.supply_object(i,Display::read(&d.bytes()).unwrap()).unwrap());
+    [own,lengths(&page)]
+}
+
+/// **A round's run-out is inked as the tangent edge it is, however coarse the mesh** (#668): the
+/// box draws the B-rep's own edges.  A display's facets may turn most of a radian across a round,
+/// so an edge judged by the facets beside it was drawn as a crease.  Round the near face of the
+/// block with a 2 mm ball: it meets the face round a 36 by 16 rectangle and the sides round a 40
+/// by 20 one, both tangent, and nothing else is.
+#[test]
+fn a_rounds_run_out_is_inked_tangent_at_a_displays_facets() {
+    let sk = document(&format!("{BLOCK}block.near round(r: 2mm) block\n"));
+    let body = objects(&sk)[0];
+    for [sharp,tangent] in inked(&sk,body) {
+        assert!((tangent-(2.*(36.+16.)+2.*(40.+20.))).abs() < 1e-6,"tangent {tangent}");
+        // the far face's outline, what the rounds leave of the four corners, and the four quarter
+        // ellipses the rounds meet along (2 by 2√2), each longer than its chord
+        let straight = 2.*(40.+20.)+4.*8.;
+        assert!(sharp > straight+4.*12f64.sqrt() && sharp < straight+4.*4.,"sharp {sharp}");
+    }
+}
+
+/// **A shallow crease is a crease** (#668): a roof whose two slopes turn four degrees from one
+/// another has its ridge inked sharp, where the facets' bar for a turn read it as tangent.
+#[test]
+fn a_shallow_crease_is_inked_sharp() {
+    let sk = document("unit mm\nuse std\nuse std.solids\nin std.front {\n  a := point hint((0, 0))\n  b := point hint((40, 0))\n  \
+        c := point hint((40, 20))\n  p := point hint((20, 20.7))\n  d := point hint((0, 20))\n  fix((0, 0)) a\n  fix((40, 0)) b\n  \
+        fix((40, 20)) c\n  fix((20, 20.7)) p\n  fix((0, 20)) d\n  l1 := line(a, b)\n  l2 := line(b, c)\n  l3 := line(c, p)\n  \
+        l4 := line(p, d)\n  l5 := line(d, a)\n}\nroof := solid(std.solids.Prism(face(l1, l2, l3, l4, l5), from: -10, to: 0))\n");
+    let slope = 20f64.hypot(0.7);
+    for [sharp,tangent] in inked(&sk,objects(&sk)[0]) {
+        assert_eq!(tangent,0.);
+        assert!((sharp-(2.*(40.+20.+20.+2.*slope)+5.*10.)).abs() < 1e-6,"sharp {sharp}");
+    }
 }

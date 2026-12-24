@@ -207,10 +207,11 @@ fn crease(b: &Brep,m: &Meeting,tol: f64,bare: bool) -> Result<Crease,KernelError
             let (from,into) = (links[i].faces[k],links[j].faces[k]);
             if from == into { continue }
             let (x,y) = (own[i][k],own[j][k]);
-            let seam = (0..b.edges().len()).find(|&e| b.edges()[e].v.contains(&VertexId(v)) && m.by[e].contains(&x) && m.by[e].contains(&y))
+            let seams = seams_between(b,m,v,x,y,[links[i].edge,links[j].edge])
                 .ok_or_else(|| KernelError::failed(format!("the fillet of {names} goes on from `{}` into `{}` along no seam",
                     b.faces()[from].name,b.faces()[into].name)))?;
-            changes[k].push(Change {vertex:v,seam,into});
+            let last = seams.len()-1;
+            changes[k].extend(seams.into_iter().enumerate().map(|(n,(seam,g))| Change {vertex:v,seam,into:if n == last { into } else { g }}));
         }
     }
     let faces_of = |k: usize| -> Vec<usize> {
@@ -223,6 +224,29 @@ fn crease(b: &Brep,m: &Meeting,tol: f64,bare: bool) -> Result<Crease,KernelError
         return Err(KernelError::failed(format!("the fillet of {names} goes on across no seam")))
     }
     Ok(Crease {links,ends,cut,closed,changes,side_faces,alike})
+}
+
+/// **The seams face `x` goes on into face `y` across at vertex `v`**, each with the face past it: the
+/// one between them, or, where they meet at the vertex alone (a crease along a tangent seam up to the
+/// corner four faces of a side meet tangent at, and off it along the opposite face's edge, #948), each
+/// of those round the vertex from one to the other, off the crease's own edges there. None where the
+/// way round crosses an edge that is no tangent seam.
+fn seams_between(b: &Brep,m: &Meeting,v: u32,x: usize,y: usize,crease: [usize;2]) -> Option<Vec<(usize,usize)>> {
+    let at: Vec<usize> = (0..b.edges().len()).filter(|&e| b.edges()[e].v.contains(&VertexId(v))).collect();
+    if let Some(&e) = at.iter().find(|&&e| m.by[e].contains(&x) && m.by[e].contains(&y)) { return Some(vec![(e,y)]) }
+    let mut seams: Vec<(usize,usize)> = Vec::new();
+    let mut f = x;
+    while f != y {
+        let mut on = at.iter().filter_map(|&e| match m.by[e][..] {
+            [p,q] if p != q && (p == f || q == f) && !crease.contains(&e) && seams.iter().all(|s| s.0 != e) => Some((e,if p == f { q } else { p })),
+            _ => None,
+        });
+        let (Some((e,g)),None) = (on.next(),on.next()) else { return None };
+        if !super::overrun::seam(b,e,f,g) { return None }
+        seams.push((e,g));
+        f = g;
+    }
+    Some(seams)
 }
 
 /// The way of the crease along its link `l`, at the vertex it is walked to (`last`) or from.

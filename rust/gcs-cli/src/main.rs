@@ -95,6 +95,10 @@ diagnosed, and the report says where it stands.
                         --step-assembly writes them), how many, and the box it is cut from —
                         its length, width and thickness in the document's unit, square to its
                         own faces however it stands — with the objects that are it (#940)
+    --build             every body built and no file written: which hold no material, each with
+                        the statement that emptied it, and which do not build.  A check builds
+                        no solid, so says neither; a cutter that is empty is said too, as it
+                        cuts nothing.  The run fails where there is one
     --interference      every pair of the solids shown read for shared material, no claim
                         written: how deep each two overlap and where, deepest first.  Two that
                         touch (a journal in its shell, a head on its gasket) do not overlap: a
@@ -314,6 +318,8 @@ struct Opts {
     components: bool,
     /// `--parts`: each part, how many, and the box it is cut from (#940).
     parts: bool,
+    /// `--build`: every body built, and the empty ones said (#1056).
+    build: bool,
     /// `--interference`: every pair of the solids shown read for shared material (#539).
     interference: bool,
     /// `--over NAME[=A..B]`: that check run over a declared parameter, or a stretch of it (#540).
@@ -347,6 +353,7 @@ impl Default for Opts {
             timings: false,
             components: false,
             parts: false,
+            build: false,
             interference: false,
             over: None,
         }
@@ -641,6 +648,7 @@ fn run(argv: &[String], terminal: bool) -> u8 {
             "--timings" => opts.timings = true,
             "--components" => opts.components = true,
             "--parts" => opts.parts = true,
+            "--build" => opts.build = true,
             "--interference" => opts.interference = true,
             "--over" => match args.next() {
                 Some(v) => opts.over = Some(v.clone()),
@@ -949,7 +957,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     if opts.lint {
         e.diags.extend(gcs_core::program::drift(&prog));
     }
-    if opts.timings || opts.interference {
+    if opts.timings || opts.interference || opts.build {
         *places = where_written(&prog, &e);
     }
     // Nothing is said in `--json` mode, so nothing is worked out either: the collapse below is
@@ -1239,13 +1247,25 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
         }
         _ => {}
     }
+    let site = |i: usize| places.get(&progress::At::Solid(i)).map(|&lo| {
+        let (line, col) = line_col(&s.text, lo);
+        format!("{}:{line}:{col}", s.name)
+    });
+    // every body built and the empty ones said (#1056), where the solve landed
+    let mut built = None;
+    if opts.build && solved {
+        let found = gcs_core::brep::export::all_built(&sk, &gcs_core::overview::objects(&sk));
+        if !opts.json {
+            for line in report::all_built_text(&sk, &found, &site) {
+                println!("  {line}");
+            }
+        }
+        if !found.sound() { code = 1; }
+        built = Some(report::all_built_json(&sk, &found));
+    }
     // every pair of the solids shown (#539), where the solve landed or over a parameter (#540)
     let mut interference = None;
     if opts.interference && solved {
-        let site = |i: usize| places.get(&progress::At::Solid(i)).map(|&lo| {
-            let (line, col) = line_col(&s.text, lo);
-            format!("{}:{line}:{col}", s.name)
-        });
         let shown = gcs_core::overview::shown_objects(&sk);
         let (lines, json) = match &opts.over {
             None => {
@@ -1437,6 +1457,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                                    components.unwrap_or(Json::Null), &opts.wanted);
             if let Some(Ok(parts)) = &cut {
                 doc.set("cutList", gcs_core::stock::json(&sk, parts));
+            }
+            if let Some(found) = built.take() {
+                doc.set("build", found);
             }
             if let Some(found) = interference.take() {
                 doc.set("interference", found);
@@ -1664,7 +1687,10 @@ fn wanted(
     // reaches it, or it reaches a name asked: a swept solid from its exact surface where one
     // builds, as a drawing reads it.  Never for the whole table `--json` gives unasked: the text
     // report builds nothing unasked, so the JSON costs what it costs, and `--where` asks in both
-    let asked = |n: &str| names.iter().any(|q| under(n, q) || under(q, n));
+    // (and what a name asked is another's name for, #904 B9: a group's member, a formal)
+    let through: Vec<(String, String)> = names.iter().flat_map(|q| map.read_through(q)).collect();
+    let asked = |n: &str| names.iter().chain(through.iter().map(|(_, to)| to))
+        .any(|q| under(n, q) || under(q, n));
     gcs_core::brep::export::supply_exact_where(sk, &|i| asked(&sk.solids[i].name) || asked(&sk.solid_name(i)));
     // a body measured from its material field or its facet term, its exact build refused, is said
     // so (#996): first where its field is to be meshed, which can take the run's time, and after
@@ -1682,17 +1708,26 @@ fn wanted(
     if names.is_empty() {
         return all;
     }
-    all.into_iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).collect()
+    // its own numbers, then those of what it names, said by the name asked
+    let named = through.iter().flat_map(|(shown, to)| {
+        all.iter().filter(move |(n, _)| under(n, to))
+            .map(move |(n, v)| (format!("{shown}{}", &n[to.len()..]), *v))
+    });
+    let own = all.iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).cloned();
+    let rows: std::collections::BTreeMap<String, f64> = named.chain(own).collect();
+    rows.into_iter().collect()
 }
 
 /// **The solids `--where q` asks for that are not built, each with why**, in the core's words
 /// (`report::solids_refused_where`), and what makes the run exit 1 (#387): the measure asked for is
 /// not there.  Those under `q` whatever else is (`--where part` of an instance with points of its
 /// own and a solid refused); and, where nothing else answers `q` (`unanswered`), the one it is a
-/// measure of (`part.volume`).
+/// measure of (`part.volume`).  A name that is another's is asked as that one (#904 B9).
 fn refused_where(sk: &Sketch, e: &Elaborated, q: &str, unanswered: bool) -> Vec<String> {
-    report::solids_refused_where(sk, &e.map, &e.program,
-                                 &|n| under(n, q) || (unanswered && under(q, n)))
+    let through = e.map.read_through(q);
+    let asked = |n: &str| through.iter().map(|(_, to)| to.as_str()).chain([q])
+        .any(|q| under(n, q) || (unanswered && under(q, n)));
+    report::solids_refused_where(sk, &e.map, &e.program, &asked)
 }
 
 /// The numbers the document names (#596) a reader asked for, by the rule `wanted` reads

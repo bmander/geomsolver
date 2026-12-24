@@ -145,14 +145,11 @@ K minimizes E | K maximizes E           a free curve's energy                   
 [NAME :=] Component(ARGS) [in REF]      an instance                                  (1.8)
 component NAME(FORMALS) { statement* }  a definition: a function of its inputs         (1.8)
 a WORD(PARAMS) b := RELATION | { ... }  a relation word                              (1.9)
-repeat N [as i] { ... }                 N unrelated copies                           (1.7)
-cycle N [as i] { ... }                  N copies that close; `next`, `prev` in scope
-ring N about C { ... }                  N copies, each the first turned about C
-repeat e in CHAIN [as i] { ... }        a copy per link of a named chain (`cycle e in` closes)
-repeat e in FACE [as i] { ... }         a copy per edge of a face's walk          (1.7)
-cycle (a, b) in (W1, W2) { ... }        walks in step: link k of each in copy k   (1.7)
-repeat a in SOLID { ... }               a copy per face of a solid                   (1.14)
-repeat h in LIST [as i] { ... }         a copy per item of a list, `h` the item      (1.7)
+(repeat | cycle) HEAD [as i] { ... }    copies; a `cycle`'s close, `next` and `prev` in scope (1.7)
+                                        HEAD: N | a in SEQ | (a, b) in (SEQ, SEQ), in step
+                                        SEQ: a named chain, a face's walk, a list, a solid's
+                                        faces (1.14; `repeat` alone: they have no order)
+ring N about C [as i] { ... }           N copies, each the first turned about C
 when COND { ... }                       made once where COND holds, else not at all  (1.7)
 LHS <= RHS | LHS >= RHS                 in a set's body: a bound on measurements     (1.14)
 NAME := trace(INSTANCE.POINT over FORMAL in (A, B))   a curve                         (1.10)
@@ -378,7 +375,9 @@ whichever is written first (`l tangent g` is `g tangent l`).
 with `p coincident s hint(t: 0.4)`, pin one with `p coincident(t == 0.4) s`. Pinned to an unknown,
 contacts on one curve share it: with `param s: Angle hint(318)`, `path tangent(t == s) ground` and
 `path curvature(t == s) osc` make the circle osculate the path *where* it touches the ground (a
-`hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040).
+`hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040). A pin may be a
+number times the unknown plus a number: `q coincident(t == s + 120deg) path` is 120 further along than
+`p coincident(t == s) path`, wherever `s` comes to ([0.257]).
 
 **A point at a fraction of a line or an arc** writes the same `t`: `m coincident(t == 0.25)
 g` is a quarter of the way from `g.p1` to `g.p2`, and on an arc `t` is the fraction of its turn
@@ -443,7 +442,8 @@ solve: a condition reading an unknown is E103. Both sides agree in dimension (`i
 `w` a length, is E103: write `10mm`). In a traced curve's formula it may read only the
 document's numbers, not the component's formals — choose at the call, `Lobe(c, a: if(…))`.
 
-**Values.** `w := 60` is worked out while elaborating. A value may read others written anywhere in
+**Values.** `w := 60` is worked out while elaborating; a long one runs over several lines inside
+brackets, `eps := (a + b` then `- c) / d` (0.262). A value may read others written anywhere in
 its body or an enclosing one; one defined in terms of itself is E041. A dimension reads names and
 defines none: write `w := 60`, then `a distance(w) b`; its callout reads `w`, and typing over it
 edits `w`'s line.
@@ -602,12 +602,17 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
 - A word without a marker relates without welding: `(l1 := line(a, b)) perpendicular
   (l2 := line(c, d))` is two separate lines at a right angle.
-- At a corner with an element declared elsewhere, the declared side names the shared point:
-  `(t := line(p3, k.start)) -> tangent k`.
+- **Elements declared elsewhere meet the same way**: `l1 := line`, `l2 := line`, `l1 -> l2` is
+  `(l1 := line) -> (l2 := line)`, three points and one shared, wherever the declarations stand;
+  `a -> b -> c -> close` seals a loop of names and `l1 -> tangent k` is tangent at the corner. A
+  point either declaration names is the corner; two different ones are E040. A side declared in the
+  chain may still say where: `(t := line(p3, k.start)) -> tangent k`.
 - `-> close` seals the loop back to the first link. Links may be anonymous:
   `line -> tangent arc -> tangent line` is a whole contour with no names, and an anonymous link
   may stand in parentheses as a named one does, `(line(a, b)) -> round(r: 4mm) (line(b, c))`
   (0.219).
+- With no `->`, a bare element keyword is a name (0.239): `p distance(r) axis` relates `p` to the
+  formal `axis`, and is E101 where nothing is called so. Write `a equal line()` to declare one there.
 - `equal` is polymorphic (length or radius); `a equal b equal c` is two statements.
 - `profile := … -> close` names the traversal, which a solid can sweep (1.14); its edges keep
   their own names. Every joint in a named chain carries `->`.
@@ -824,8 +829,7 @@ in std.front {
 **Repetition over a chain.** `repeat e in CHAIN { … }` makes one copy per link of a named chain, in
 walk order, `e` that copy's edge — an operand, a field (`e.p1`), an argument. The chain may be open
 or closed and reached through an instance or group (`refs.pinion.profile`); `cycle e in CHAIN`
-closes and is refused on an open chain. A hole at every edge's midpoint, sized by index
-(`holes.sv`):
+closes and is refused on an open chain. A hole at every edge's midpoint, sized by index:
 
 ```
 unit mm
@@ -853,7 +857,8 @@ in std.front {
 }
 ```
 
-`solventc --where '#22.2.hole' holes.sv` (the block is statement 22; copy 2 is edge `cd`):
+Saved as `holes.sv`, `solventc --where '#22.2.hole' holes.sv` reads it (the block is statement 22;
+copy 2 is edge `cd`):
 
 ```
 holes.sv: solved
@@ -1554,6 +1559,13 @@ the measure (a point's length), is E101; an unknown read beside it is E040, as i
 values. In a component's body it is judged once per instance, by the instance's names
 (`length(short.post)`). A bound on a relation stays the solve's (`claim a distance(<= 96) b` is
 E040): a claim compares the measurement.
+
+Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
+an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at
+each — `claim over t: distance(toe, ground) <= 2mm — refuted at t = 90 deg, sampling 37 poses:
+distance(toe, ground) = 3.1 mm`, the sample it fails by most at (where it holds, the one with the
+least room). A sweep's body holds these and claims about solids; a relation there (`l parallel m`)
+is E040, as is a measurement over a frame's roll, which turns solids and no geometry.
 
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary
@@ -2365,13 +2377,9 @@ then `sec := prof mapped(o -> st.n.origin, x -> tw.t) in st.n` carries every cor
 `prof` into `st.n` by the similarity taking `o` and `x` (the section's frame, `reach` apart) to the
 origin and `tw.t`. A `reach` that runs with `s` scales it; the edges keep their names (`sec.ab`), an
 arc or a circle its radius scaled (two pairs only), and `mirror: true` gives a handed pair's other
-hand, wound as its source (`lofts/tapered.sv`, `hub_motor/motor/cover.sv`). For a section written
-as coordinates, `p scaled(du: 10, dv: 5, scale: 0.5, s: s) st.n` places a corner shrinking to half
-and `scaled_radius(r: 8mm, scale: 2, s: s) k` a radius (`use std.stations (scaled, scaled_radius)`);
-each runs its total linearly, and the word given another fraction runs another law (`s: 3 * s^2 - 2
-* s^3` eases it). A `when` cannot read `s` (it is made once); write a law in pieces with `min`,
-  `max`
-or `abs`.
+hand, wound as its source (`lofts/tapered.sv`, `hub_motor/motor/cover.sv`). `Twisted` runs its total
+linearly, and given another fraction runs another law (`s: 3 * s^2 - 2 * s^3` eases it). A `when`
+cannot read `s` (it is made once); write a law in pieces with `min`, `max` or `abs`.
 
 **A screw.** `std.stations.Helix(std.top, pitch: 4mm, turns: 3, s: s)` is `std.top` carried by the
 screw about its normal to `360deg · turns · s` — turned that much and lifted `pitch · turns · s`
@@ -3131,7 +3139,7 @@ scenario tip_load {
   panels held; a panel whose rails the solve moves is E040.
 - **An integral, written bare** (0.222): every word above is `std.measures`'s, an equation of
   integrals, and a document may write its own. `integral(EXPR over p in S)` integrates over a
-  solid, a face of one, a beam or an instance's bodies, its body reading the point only through
+  solid, a face of one, a face drawn (below), a beam or an instance's bodies, its body reading the point only through
   `distance(p, X)` (to a point, a line, an axis or a plane), `distance(g, p, along: std.x)` (the
   signed ordinate) and `density(p)`; either side of `==` is arithmetic over integrals, numbers and
   declared unknowns, and it drives as a measure word does (`claim` it to judge it, `<=`/`>=`
@@ -3143,6 +3151,10 @@ scenario tip_load {
 
   An unknown inside a body is refused (move it outside the integral). A word's number given as a
   bound, `claim mass(<= 2kg) arm`, turns its body's `== m` into `<= m`, for any word of a file.
+- **A face drawn in a plane** is measured with no solid made of it (0.261), claimed only and
+  exactly, off its edges: `claim area(>= 80mm^2) slot`, `claim moment(i: I, about: axis) slot`, and
+  how full a slot is wound, `claim 2 * 7 * 2.51mm^2 / integral(1 over p in slot) <= 0.45`. Stated,
+  or of a body past degree two in its point, it is E040.
 - `pinned` holds a joint's moves, `fixed` its turns too, so a beam pinned at both ends is free to
   twist about its own line — and `solventc` says so (`leaves `arm` free to turn about x …`).
 
@@ -3377,7 +3389,9 @@ the operand that runs in `envelope(tool over t in (a, b), …)`, what its bounda
 `meshing(f1, f2 over t in (a, b), …)`, the contact as the first flank's phase runs.  A set says
 the roll at which a point is where the tool stands by the quantifier (0.205): `solid({ p | some t
 in (-75deg, 75deg): p in tool at(under: turn) t })` is the points the tool occupies at some roll of
-the interval — the solid it sweeps (1.14). `over t` alone names a declared `param t: Angle over (a, b)` (1.6) and reads its interval.
+the interval — the solid it sweeps (1.14). The quantifier's `t` is a name nothing else in scope has,
+or a declared `param` (0.254). `over t` alone names a declared `param t: Angle over (a, b)` (1.6)
+and reads its interval.
 The same word is a face family's and a traced curve's: `solid({ p | some s: p in Station(g).f at s })` over a declared `s` (1.14), `trace(leg.toe over theta in (0, 360))` (1.10).
 
 **A frame's motion moves a solid**: `tool at(under: indexing) 90deg` is one copy at a constant angle
@@ -3691,9 +3705,9 @@ whose face the source is (`by:`), then the blank after `within`. Both are region
 ```
 pinion_flank := envelope(mill.inner_flank over t in (-60deg, 60deg), under: gear_turn,
                          seen_from: pinion_turn)
-pinion_flank regular(by: gear_tooth.crown) within pinion_blank.material   // no fold: >= 0
-pinion_flank regular(>= 0.3, by: gear_tooth.crown) within pinion_blank.material
-pinion_flank regular(0.3, by: gear_tooth.crown) within pinion_blank.material  // solves a setting
+pinion_flank regular(by: gear_tooth.crown) pinion_blank.material   // no fold: >= 0
+pinion_flank regular(>= 0.3, by: gear_tooth.crown) pinion_blank.material
+pinion_flank regular(0.3, by: gear_tooth.crown) pinion_blank.material  // solves a setting
 ```
 
 With no number, or a `>=`, it is a check the solve reports broken (`bound broken`) and does not
@@ -3755,7 +3769,9 @@ named, of its word: a point drawn `in P, Q` and set `right_of` one on both is le
 (`--where t0`), a plane's (`--where std.side`), a solid's measurements (`--where body`), or one
 number (`--where body.volume`); a line or an arc says its length in space too (`--where post`
 gives `post.length`, #940), and a copy of a repeated block is named as a reference writes it,
-`c0[1].x`, never by the statement it was made by. Under `--json` they are a `positions` table; with no `--where` it
+`c0[1].x`, never by the statement it was made by. A name that is another's is read through: a
+group's member naming geometry (`--where arm.ends.foot`, of `ends := {foot: a}`), a group every
+member it has, a formal what the call gave it. Under `--json` they are a `positions` table; with no `--where` it
 holds every number of the drawing but no solid's measurements, which build the solid and are read
 only under a name given. It is quicker than a
 `claim` for testing a position. A value the document names is read the same way, in its unit:

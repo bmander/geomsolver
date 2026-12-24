@@ -490,6 +490,83 @@ fn what_cannot_be_measured_says_why() {
                             && m.contains("`std.measures` defines `volume`")), "{errs:?}");
 }
 
+/// **A face drawn in a plane is measured by its own edges** (#312, [0.261]): a slot's area claimed,
+/// and what fills it, `2 · 7 · A_wire / area`, with no solid made of it — a triangle's area and its
+/// second moment about its base `b h³ / 12`, whichever way round its edges are walked; the area of a
+/// disc, and of the triangle less it; its centroid in space, the plane it is drawn in standing as
+/// it does; a prism's volume over its face's area, its depth; and a claim that fails, refuted.
+#[test]
+fn a_drawn_face_is_measured_by_its_edges() {
+    let claims = [
+        ("claim area(200mm^2) f", true),
+        ("claim area(200mm^2) back", true),
+        ("claim area(<= 199mm^2) f", false),
+        ("claim area(pi * 4 * 1mm^2) disc", true),
+        ("claim area(200mm^2 - pi * 4 * 1mm^2) holed", true),
+        ("claim moment(i: 40 * 10^3 / 12 * 1mm^4, about: a) f", true),
+        ("claim 2 * 7 * 2.51mm^2 / integral(1 over p in f) <= 0.45", true),
+        ("claim 2 * 7 * 2.51mm^2 / integral(1 over p in f) <= 0.1", false),
+        ("claim integral(1 over p in body) / integral(1 over p in f) == 5mm", true),
+    ];
+    let src = drawn_face(&claims.map(|(c, _)| c).join("\n"));
+    let (said, _) = read(&src);
+    assert_eq!(said.len(), claims.len(), "{said:#?}");
+    for ((claim, holds), said) in claims.iter().zip(&said) {
+        let want = if *holds { ": claimed, kept" } else { ": claimed, refuted" };
+        assert!(said.ends_with(want) && said.contains(" ± 0"), "{claim}: {said}");
+    }
+    // where it is, in space: the side plane's own axes, its origin moved
+    let (said, _) = read(&drawn_face("g := fix((7mm, 80mm / 3, 10mm / 3)) point\n\
+                                      claim g centroid f"));
+    assert_eq!(said.len(), 3, "{said:#?}");
+    assert!(said.iter().all(|s| s.ends_with("kept")), "{said:#?}");
+}
+
+/// What a drawn face's integral cannot say is refused where it is written (#312).
+#[test]
+fn what_a_drawn_face_cannot_be_asked_says_why() {
+    for (line, want) in [
+        ("area(200mm^2) f", "drives nothing yet: claim it"),
+        ("claim integral(distance(p, o) over p in f) <= 1mm^3", "of degree two or less"),
+        ("claim integral(density(p) over p in f) * 1mm <= 1kg", "a face weighs nothing"),
+    ] {
+        let errs = errors(&drawn_face(line));
+        assert!(errs.iter().any(|(c, m)| c == "E040" && m.contains(want)), "{line}: {errs:?}");
+    }
+}
+
+/// A right triangle 40 by 10 drawn in a plane 7 off the side plane, walked both ways round, a disc
+/// of radius 2 within it and the triangle less the disc, a prism over it 5 deep, and `lines`.
+fn drawn_face(lines: &str) -> String {
+    format!("\
+unit mm
+use std
+use std.solids
+use std.measures (mass, volume, area, moment, centroid, centerofmass)
+at := plane
+fix(origin == (7mm, 0mm, 0mm)) at
+fix(dir == (0, 1, 0)) at.u
+fix(dir == (0, 0, 1)) at.v
+in at {{
+  o := fix((0mm, 0mm)) point
+  k := fix((40mm, 0mm)) point
+  m := fix((40mm, 10mm)) point
+  q := fix((36mm, 3mm)) point
+  a := line(o, k)
+  b := line(k, m)
+  c := line(m, o)
+  h := circle(center: q)
+  radius(2mm) h
+  f := face(a, b, c)
+  back := face(c, b, a)
+  disc := face(h)
+  holed := face(a, b, c, holes: h)
+}}
+body := solid(std.solids.Prism(f, from: 0mm, to: 5mm))
+{lines}
+")
+}
+
 /// The words of `std.measures` the fixtures import.
 const WORDS: &str = "use std.measures (mass, volume, area, moment, centroid, centerofmass)\n";
 

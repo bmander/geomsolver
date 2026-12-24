@@ -163,3 +163,52 @@ fn a_pair_is_kept_at_its_worst_as_a_parameter_runs() {
     let json = gcs_core::report::interference_over_json(&sk, &found);
     assert_eq!(json.get("overlapping").expect("the pairs").arr().len(), 2);
 }
+
+/// **The library's V-twin is a machine whose parts fit** (#539): the disc, both cylinders and both
+/// pistons each stand at their own station along the shaft, in front of the plate, so no two of its
+/// solids share material and the two rods ride the pin side by side.
+#[test]
+fn the_vtwin_shares_no_material_between_its_parts() {
+    let e = solved(gcs_core::examples::source("vtwin").unwrap());
+    let found = check(&e.sketch);
+    assert_eq!(found.solids.len(), 7);
+    assert!(found.clear(), "{:?} {found:?}", overlaps(&e.sketch, &found));
+
+    // how far along the shaft each stands: the front plane looks along -y, the plate half its
+    // thickness (`tp`, 14) either side of it
+    let ahead = |name: &str| {
+        let i = e.map.ent_named(name).unwrap_or_else(|| panic!("no `{name}`")).i();
+        let b = e.sketch.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::Mesh)
+            .unwrap_or_else(|why| panic!("{name}: {why}")).world_bounds();
+        (-b.hi[1] - 7., -b.lo[1] - 7.)
+    };
+    // each cylinder on the plate's face, the disc its 1.4 clear of it
+    for (name, near) in [("bankL.cyl.body", 0.), ("bankR.cyl.body", 0.), ("crank.disc.body", 1.4)] {
+        assert!((ahead(name).0 - near).abs() < 1e-6, "{name}: {:?}", ahead(name));
+    }
+    // and bank R's rod a rod further out than bank L's: 6
+    let out = ahead("bankR.pis.body").1 - ahead("bankL.pis.body").1;
+    assert!((out - 6.).abs() < 0.05, "{out}");
+}
+
+/// The same all the way round the crank.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about a minute: every pair at each sample of a turn")]
+fn the_vtwin_shares_no_material_round_its_whole_turn() {
+    let e = solved(gcs_core::examples::source("vtwin").unwrap());
+    let sk = &e.sketch;
+    let found = interference_over(sk, &sk.parameters["t"].clone(), &shown_objects(sk)).expect("followed");
+    assert_eq!((found.samples, found.pairs()), (37, 21));
+    assert!(found.clear(), "{found:?}");
+}
+
+/// **And the four-cylinder engine's** (#539): the crankcase is arched clear of the throws and the
+/// rods' big ends, and every part placed on another touches it and no more.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about two minutes: 2926 pairs, 225 of them near")]
+fn the_engine_shares_no_material_between_its_parts() {
+    let e = solved(gcs_core::examples::source("engine").unwrap());
+    let found = check(&e.sketch);
+    assert_eq!((found.solids.len(), found.pairs()), (77, 2926));
+    assert!(found.clear(), "{:?} {found:?}", overlaps(&e.sketch, &found));
+}

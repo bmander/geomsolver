@@ -82,6 +82,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise, and
   for a name a dimension also reads: `Fault::Place`). `remove` retires it with its last owner;
   `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
+  **A place tied to it by a number is derived, never a row** (#75): `t == s + 120deg` (`Arg::Tie`'s
+  `m`, `c`; the JSON's `times`, `plus`) owns a `Param` of its own that `Sketch::ties` works out
+  from the unknown, folded into its column as a ring's copy is (`Sketch::derived`), so any number
+  of places tied to one unknown are one freedom. A tied contact off its curve's end moves the
+  unknown back (`curve::clamp_contacts`); the unknown lives while a contact owns it or a tie reads
+  it. A joint's `ratio`/`advance` takes the bare name alone.
   **A point at a fraction of a line's run or an arc's turn** (#248, 0.82): `m coincident(t == 0.25)
   g` is `PointAlongLine` / `PointAlongArc` (twins in space `PointAlongLine3` / `PointAlongArc3`,
   `reading::in_space` carrying the place), chosen in `infix_op` only where `t` is written (a pin or
@@ -244,12 +250,22 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   solution there with fewer freedoms is a linkage that **locks**, and the constraint is
   `Diagnosis::moving` (`moves by` in the CLI, `moving` in the JSON), not `over`: `over` is a
   dimension whose change is the next conflict.  A relation has no number to change, and goes with
-  the dimensions beside it only where every one of them is `moving`. At most `mobile::TRIED`
-  dimensions are tried, of a drawing of at most `NUMERIC_MAX` unknowns, past which all stay `over`.
+  the dimensions beside it only where every one of them is `moving`.  **It is asked near dead centre
+  too**: three cranks on one straight bar (`double_parallelogram.sv`) answer a crank changed only
+  where the cranks all but lie along the bar, so beside any other pose it reads as a conflict.  A
+  dimension nothing answers where the drawing stands is tried again from where the drawing's own
+  motion, followed both ways, takes its rows nearest dependent once more
+  (`mobile::toward_dead_centre`), and the reading is the same at every pose of the motion.  At most
+  `mobile::TRIED` dimensions are tried, of a drawing of at most `NUMERIC_MAX` unknowns, past which
+  all stay `over`.  **A linkage whose rows are more than its unknowns take is `over` and moves**:
+  Bennett's four bars on four hinges, Hoberman's ring and sphere (`bennett.sv`, `hoberman_ring.sv`,
+  `hoberman_sphere.sv`) have a surplus the matching itself counts, so any one dimension can go and
+  any one changed is a conflict, which is what `over` says; `dof` beside it is the motion, and the
+  `over` set the numbers the motion hangs on.  Such a dimension is not tried from dead centre.
   A drag's plan has such a linkage one rigid body and holds it still, so a frame it holds short is
   asked once whether the rows' rank is below their matching's (`diagnose::moves_uncounted`), and
   where it is the numeric drag takes over. `tests/mobile_linkages.rs` is the gate
-  (`coupling_rods.sv`).
+  (`coupling_rods.sv` and the four above).
   **The tangent at a point of any path** (#251): `g tangent(at: m) l`, the parser reading `at:`
   as a point unless it is `start`/`end`/`p1`/`p2` — of a spline or a curve the contact's **rate**
   there held along the line, `CKind::Rate` (#365, the one kernel every rate of a contact runs,
@@ -297,7 +313,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `CKind`, so a new kind says, and `every_row_read_by_direction_is_declared` holds it to the
   kernels: every line slot of every row of the Jacobian corpus is declared exactly when shrinking
   that line toward either end leaves the residual where it was and its collapse puts it at nil
-  whatever else) and `solve::collapsed` lists every acting row with one no longer, in space, than
+  whatever else) and `solve::collapsed` lists every acting row with one — or with a line it reads by
+  a direction it says the way of (`Constraint::sensed_lines`, #1056) — no longer, in space, than
   `COLLAPSE_TOL` (the solve's own relative tolerance) of the extent. A document solve ending there
   is a failed solve (`solve::unless_collapsed`), recovered as any is (`RECOVERIES` and
   `System::at_own_sizes`; a recovery's solve that ends collapsed is never kept), else fails, status
@@ -525,7 +542,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A chart is gauged where a failed solve ends** (`System::recharted`, `Sketch::charts_moved`):
   one chosen where an unseeded point started can lie in the tangent plane the solve ends at;
   changed, the system is compiled again and solved on, kept only where it succeeds. (A point on
-  a meshing needs no recovery of its own: it is seeded where its block comes up, below.) An angle's
+  a meshing needs no recovery of its own: it is seeded where its block comes up, below.)
+  **A line starts with a direction** (`System::parted`, #1056): a failed document solve that
+  started with a constrained line's two ends at one place (`hint(at: p)`, set off `p` by rows) is
+  started again with them apart. A line is refused as of no length (E061) only where both its ends
+  are held (`tests/collapsed_side.rs`).  An angle's
   bound is held to the relative tolerance itself, not the length one read as radians
   (`bound_reading`): an offset's side about a far apex is a turn of 1e-4.
   `Parallel3` frames across its second operand where that is held and the first not. **A skew
