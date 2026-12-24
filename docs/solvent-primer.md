@@ -3127,7 +3127,7 @@ scenario tip_load {
   panels held; a panel whose rails the solve moves is E040.
 - **An integral, written bare** (0.222): every word above is `std.measures`'s, an equation of
   integrals, and a document may write its own. `integral(EXPR over p in S)` integrates over a
-  solid, a face of one, a beam or an instance's bodies, its body reading the point only through
+  solid, a face of one, a face drawn (below), a beam or an instance's bodies, its body reading the point only through
   `distance(p, X)` (to a point, a line, an axis or a plane), `distance(g, p, along: std.x)` (the
   signed ordinate) and `density(p)`; either side of `==` is arithmetic over integrals, numbers and
   declared unknowns, and it drives as a measure word does (`claim` it to judge it, `<=`/`>=`
@@ -3139,6 +3139,10 @@ scenario tip_load {
 
   An unknown inside a body is refused (move it outside the integral). A word's number given as a
   bound, `claim mass(<= 2kg) arm`, turns its body's `== m` into `<= m`, for any word of a file.
+- **A face drawn in a plane** is measured with no solid made of it (0.261), claimed only and
+  exactly, off its edges: `claim area(>= 80mm^2) slot`, `claim moment(i: I, about: axis) slot`, and
+  how full a slot is wound, `claim 2 * 7 * 2.51mm^2 / integral(1 over p in slot) <= 0.45`. Stated,
+  or of a body past degree two in its point, it is E040.
 - `pinned` holds a joint's moves, `fixed` its turns too, so a beam pinned at both ends is free to
   twist about its own line — and `solventc` says so (`leaves `arm` free to turn about x …`).
 

@@ -100,6 +100,17 @@ pub fn face_poly(sk: &Sketch, fi: usize, unit: f64) -> Option<FacePoly> {
     loop_poly(sk, &f.edges, &f.edge_names, f.plane, unit)
 }
 
+/// **The box round face `fi`'s outer loop where it is drawn**, in the world: what a measure of it
+/// is worked about (`measured`, #312).
+pub fn face_reach(sk: &Sketch, fi: usize) -> Result<([f64; 3], [f64; 3]), String> {
+    let p = face_poly(sk, fi, super::REPORT_UNIT)
+        .ok_or_else(|| format!("`{}` bounds no region of its plane", sk.faces[fi].name))?;
+    Ok(p.pts.iter().map(|&(x, y)| p.basis.lift(x, y))
+        .fold(([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]), |(lo, hi), q| {
+            (std::array::from_fn(|k| lo[k].min(q[k])), std::array::from_fn(|k| hi[k].max(q[k])))
+        }))
+}
+
 pub(super) fn loop_poly(sk: &Sketch, edges: &[EntRef], edge_names: &[String], plane: Option<u32>, unit: f64) -> Option<FacePoly> {
     if edges.is_empty() {
         return None;
