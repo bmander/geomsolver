@@ -363,6 +363,22 @@ impl Program {
         Self::stmt_among(self.components.iter(), id)
     }
 
+    /// **The call a component's number comes through** (#143): for a dimension that is the bare
+    /// name `text` in the body of the instance `path` ends at, the document's own call of it and
+    /// the formal `text` names.  `None` where the body states anything else (a number, a formula
+    /// over its formals), and where no one call of the root gives it: an instance inside another,
+    /// or one of a block's copies.
+    pub(crate) fn calling<'a>(&'a self, path: &[crate::ir::PathStep], text: &str)
+        -> Option<(&'a crate::syntax::Instance, &'a crate::syntax::Formal)> {
+        let [crate::ir::PathStep::Instance(id)] = path else { return None };
+        let StmtKind::Instance(inst) = &self.root().body.iter().find(|s| s.id == *id)?.kind else {
+            return None;
+        };
+        let k = self.resolve_component(&inst.component.text, None).ok()?;
+        let formal = self.components[k].formals.iter().find(|f| f.name.text == text.trim())?;
+        Some((inst, formal))
+    }
+
     /// Statement `id` where the document itself wrote it: `None` for a module's, whose span
     /// indexes that module's text and not the document's.
     pub fn document_stmt(&self, id: StmtId) -> Option<&Stmt> {

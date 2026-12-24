@@ -9,8 +9,9 @@
 //!   terms summed into the curve's definition (`CurveBody::Extremal`), compiled once per text.
 //! - **What presses it**: a held point the curve is stated to pass (`peg coincident rope`, the
 //!   point held) is part of its problem — a peg, a corner there — and its row is absorbed (it
-//!   compiles none).  A held line the curve is stated to touch (`rope touches floor`, #149) is
-//!   part of it too — a slide, a corner on the line where the curve chooses, no force along the
+//!   compiles none).  Against a curve of held length, held is having no freedom left, by a `fix`
+//!   or by the dimensions placing it (`Sketch::placed`, #130).  A held line the curve is stated to
+//!   touch (`rope touches floor`, #149) is part of it too — a slide, a corner on the line where the curve chooses, no force along the
 //!   line.  A row reading the curve and geometry still free is the drawing's, read through the
 //!   curve's contract like any curve's: a free line tangent to a hanging rope moves onto it.  A
 //!   row whose every other operand is held and is neither is refused where the curve's length is
@@ -90,7 +91,8 @@ pub struct Energy {
     /// The energy's statements' constraints; the lowest carries the transversality row.
     pub members: Vec<u32>,
     pub maximize: bool,
-    /// The held points it passes: the rows that state each, and the point.
+    /// The held points it passes, by a `fix` or placed by the drawing: the rows that state each,
+    /// and the point.
     pub pegs: Vec<(u32, u32)>,
     /// The held lines it touches (`touches`, #149): the rows that state each, and the line.
     pub slides: Vec<(u32, u32)>,
@@ -152,6 +154,9 @@ impl Sketch {
         }
         // what reads each free curve: its length, a peg, the drawing — or a held row pressing it
         let mut pressing = Vec::new();
+        // the rows whose other geometry no `fix` holds whole, which the drawing may place: each
+        // with its curve and that geometry's columns
+        let mut open: Vec<(u32, usize, CKind, Vec<u32>)> = Vec::new();
         for c in &self.constraints {
             if !c.acts() || c.kind == CKind::Stationary {
                 continue;
@@ -168,10 +173,12 @@ impl Sketch {
             };
             let own = self.entity_params(e);
             let aux = c.aux_params();
-            let others_held = c
+            let others: Vec<u32> = c
                 .params_on(self, None)
-                .iter()
-                .all(|p| own.contains(p) || aux.contains(p) || self.params[*p as usize].fixed);
+                .into_iter()
+                .filter(|p| !own.contains(p) && !aux.contains(p) && !self.params[*p as usize].fixed)
+                .collect();
+            let others_held = others.is_empty();
             let en = energies.get_mut(&e.i()).expect("a free curve");
             match c.kind {
                 CKind::CurveLength if others_held => {
@@ -194,7 +201,26 @@ impl Sketch {
                     format!("a free curve touches at most {MAX_SLIDES} lines where it chooses"),
                 )),
                 _ if others_held => pressing.push((c.id, e.i())),
-                _ => {}
+                _ => open.push((c.id, e.i(), c.kind, others)),
+            }
+        }
+        // against a curve of held length, geometry the rest of the drawing leaves no freedom
+        // presses it as geometry a `fix` holds does (#130).  One whose length nothing states is
+        // left to what the drawing determines of it: a point placed on it sets the length
+        // (`lengths_held`)
+        open.retain(|(_, i, ..)| !energies[i].free_len);
+        if !open.is_empty() {
+            let placed = self.placed();
+            for (cid, i, kind, others) in open {
+                if !others.iter().all(|p| placed.contains(p)) {
+                    continue;
+                }
+                match (kind, &self.constraint(cid).expect("a row read above").args[0]) {
+                    (CKind::PointOnCurve, Arg::Ent(p)) => {
+                        energies.get_mut(&i).expect("a free curve").pegs.push((cid, p.idx))
+                    }
+                    _ => pressing.push((cid, i)),
+                }
             }
         }
         // a held line or circle against a curve of held length presses it into a corner; against
@@ -241,6 +267,55 @@ impl Sketch {
         self.variational = energies.into_values().collect();
         self.settle_free_lengths();
         faults
+    }
+
+    /// The parameters the drawing places without its free curves: those no motion its rows leave
+    /// moves, no row reading a free curve among them — a point pinned by its dimensions as one
+    /// pinned by a `fix`.  Asked where those rows put it, solved for by themselves: a seed may
+    /// stand where they are singular.  None where it cannot be asked (`NUMERIC_MAX`).
+    fn placed(&self) -> std::collections::BTreeSet<u32> {
+        let mut apart = self.clone();
+        let lengths: Vec<u32> = (0..self.curves.len())
+            .filter(|&i| self.curve_extremal(i))
+            .filter_map(|i| self.curves[i].length)
+            .collect();
+        apart.variational.clear();
+        apart.constraints.retain(|c| {
+            c.kind != CKind::Stationary && !c.params_on(self, None).iter().any(|p| lengths.contains(p))
+        });
+        // what those rows do not read is no question of theirs: a contact's place along a curve that
+        // had no shape when it was stated is no number yet
+        let mut read = vec![false; apart.params.len()];
+        for c in apart.constraints.iter().filter(|c| c.states_rows()) {
+            for p in c.params_on(&apart, None) {
+                read[p as usize] = true;
+            }
+        }
+        for d in apart.derived() {
+            if read[d.param as usize] {
+                d.terms.iter().for_each(|&(b, _)| read[b as usize] = true);
+            }
+        }
+        for (p, read) in apart.params.iter_mut().zip(&read) {
+            p.fixed |= !read;
+        }
+        crate::solve::solve(&mut apart, crate::solve::SolveOpts::default());
+        let mut sys = crate::system::System::new(&apart);
+        if sys.n_free > crate::diagnose::NUMERIC_MAX {
+            return Default::default();
+        }
+        let z = sys.z0(&apart);
+        let jac = sys.conditioned(&z);
+        if z.iter().chain(&jac.as_mat().data).any(|v| !v.is_finite()) {
+            return Default::default();
+        }
+        let still = still(jac.as_mat()).unwrap_or_default();
+        (0..self.params.len() as u32)
+            .filter(|&p| {
+                usize::try_from(sys.col_of[p as usize])
+                    .is_ok_and(|c| still.get(c).copied().unwrap_or(false))
+            })
+            .collect()
     }
 
     /// Whether each length no row holds is free: where the drawing determines it — a point placed
@@ -292,9 +367,6 @@ impl Sketch {
     /// where it cannot be asked (no shape at the pose, or past `NUMERIC_MAX` unknowns): every such
     /// length is then free, as it was.
     fn lengths_held(&self, curves: &[usize]) -> Option<Vec<bool>> {
-        use crate::system::RANK_TOL;
-        /// A null vector's component below this is no motion of the column.
-        const STILL: f64 = 1e-7;
         let mut sys = crate::system::System::new(self);
         let n = sys.n_free;
         if n > crate::diagnose::NUMERIC_MAX {
@@ -313,12 +385,6 @@ impl Sketch {
             .collect();
         let (adj, _) = sys.structure();
         let apart: Vec<usize> = (0..adj.len()).filter(|&r| !adj[r].iter().any(|c| lengths.contains(c))).collect();
-        // which columns no motion the rows of `m` leave moves
-        let still = |m: &crate::linalg::Mat| -> Option<Vec<bool>> {
-            let rn = crate::linalg::rank_and_nullspace_with(m, crate::linalg::Tol::Abs(RANK_TOL));
-            let null = rn.converged.then(|| rn.null())?;
-            Some((0..m.cols).map(|c| (0..null.cols).all(|k| null.data[c * null.cols + k].abs() <= STILL)).collect())
-        };
         let determined = still(jac.select_rows(&apart).as_mat())?;
         curves
             .iter()
@@ -452,10 +518,30 @@ impl Sketch {
         self.variational.iter().find(|e| e.curve == i && !e.members.is_empty())
     }
 
+    /// Whether a peg stands where the drawing places it rather than where a `fix` holds it: where
+    /// it is is a constant of its curve's problem, read off the pose.
+    pub fn pegs_placed(&self) -> bool {
+        let moves = |p: u32| {
+            self.entity_params(EntRef::new(EntKind::Point, p as usize))
+                .iter()
+                .any(|&q| !self.params[q as usize].fixed)
+        };
+        self.variational.iter().any(|e| e.pegs.iter().any(|&(_, p)| moves(p)))
+    }
+
     /// Whether constraint `cid` is a peg some free curve's problem has absorbed.
     pub fn is_peg(&self, cid: u32) -> bool {
         self.variational.iter().any(|e| e.pegs.iter().any(|&(c, _)| c == cid))
     }
+}
+
+/// Which columns no motion the rows of `m` leave moves.
+fn still(m: &crate::linalg::Mat) -> Option<Vec<bool>> {
+    /// A null vector's component below this is no motion of the column.
+    const STILL: f64 = 1e-7;
+    let rn = crate::linalg::rank_and_nullspace_with(m, crate::linalg::Tol::Abs(crate::system::RANK_TOL));
+    let null = rn.converged.then(|| rn.null())?;
+    Some((0..m.cols).map(|c| (0..null.cols).all(|k| null.data[c * null.cols + k].abs() <= STILL)).collect())
 }
 
 /* -- the length's stationarity ------------------------------------------------------------ */
