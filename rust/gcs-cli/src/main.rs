@@ -136,14 +136,16 @@ diagnosed, and the report says where it stands.
                         builds it; one drawn from its field or its facets, not built (a round
                         or a shell the kernel refuses), is said, with why; --solid draws one
                         solid or one instance's objects.  Repeatable, each with its own --view,
-                        --size and --hide.  Of a .svd drawing it is the sheet, as --output's SVG
-                        lays it out, on white at --size
+                        --size, --hide and --zoom.  Of a .svd drawing it is the sheet, as
+                        --output's SVG lays it out, on white at --size
     --view VIEW         the eye --png draws from: home (default, as the workspace opens), a view
                         a sheet names (front, back, right, left, top, bottom, isometric), or
                         az,el in degrees
     --size PX           the PNG's longer side in pixels (default 1200)
     --hide NAMES        objects --png leaves out, each a name and everything under it, comma
                         separated (repeatable): a cutaway
+    --zoom NAMES        objects --png is fitted to, named as --hide's are: the rest are still
+                        drawn, as much of each as comes into the picture
     --section PLANE     cut what --png draws by a plane, the side its normal points to taken
                         away and each cut face hatched: a view's word through the origin (front
                         takes away what is nearer a front view's eye; top, right, …), a model
@@ -171,10 +173,10 @@ diagnosed, and the report says where it stands.
     -h, --help          this
     -V, --version       the version of this build (a release says its tag)
 
---solid, --view, --size, --hide and --section qualify an output: given after one, the last before
-them that they qualify (--solid any output, the rest a --png); given before every output, each
-output told none of its own.  An option that takes one value is refused given twice, and so is an
-output given twice to one path.
+--solid, --view, --size, --hide, --zoom and --section qualify an output: given after one, the
+last before them that they qualify (--solid any output, the rest a --png); given before every
+output, each output told none of its own.  An option that takes one value is refused given twice,
+and so is an output given twice to one path.
 
 Examples:
     solventc part.sv                          check a document: solved, and how constrained
@@ -357,6 +359,8 @@ struct Qualifiers {
     view: Option<picture::Eye>,
     size: Option<usize>,
     hide: Option<Vec<String>>,
+    /// `--zoom`'s objects, what `--png` is fitted to.
+    zoom: Option<Vec<String>>,
     /// `--section`: the plane as written, read against the document it cuts.
     section: Option<String>,
 }
@@ -374,7 +378,7 @@ enum Writes {
     /// `--gltf PATH` — the object as a viewer opens it, every face named.
     Gltf(String),
     /// `--png PATH` — the objects as the workspace shows them, drawn without a page (#541), from
-    /// `--view`'s eye at `--size`, less `--hide`'s.
+    /// `--view`'s eye at `--size`, less `--hide`'s, fitted to `--zoom`'s.
     Png(String),
 }
 
@@ -561,6 +565,14 @@ fn run(argv: &[String], terminal: bool) -> u8 {
                 }
                 None => return misuse("--hide needs a name"),
             },
+            "--zoom" => match args.next() {
+                Some(n) => {
+                    let names = n.split(',').map(str::trim).filter(|n| !n.is_empty());
+                    opts.qualified(true).0.zoom.get_or_insert_with(Vec::new)
+                        .extend(names.map(String::from));
+                }
+                None => return misuse("--zoom needs a name"),
+            },
             "--section" => match args.next() {
                 Some(n) => {
                     if let Err(m) = cut_written(&n) { return misuse(m); }
@@ -726,7 +738,8 @@ fn run(argv: &[String], terminal: bool) -> u8 {
         return misuse("`--solid` says which solid an output writes, and none is given");
     }
     let qualified = [("--view", run.view.is_some()), ("--size", run.size.is_some()),
-                     ("--hide", run.hide.is_some()), ("--section", run.section.is_some())];
+                     ("--hide", run.hide.is_some()), ("--zoom", run.zoom.is_some()),
+                     ("--section", run.section.is_some())];
     for (flag, given) in qualified {
         if given && !opts.pictured() {
             return misuse(format!("`{flag}` qualifies a --png, and none is given"));
@@ -1336,6 +1349,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 // solve is still looked at, as its SVG is still written
                 let (own, run) = (&o.own, &opts.run);
                 let hide = own.hide.as_ref().or(run.hide.as_ref()).map_or(&[][..], Vec::as_slice);
+                let zoom = own.zoom.as_ref().or(run.zoom.as_ref()).map_or(&[][..], Vec::as_slice);
                 let eye = own.view.or(run.view).unwrap_or(picture::HOME);
                 let toward = gcs_core::overview::workspace::eye_frame(eye.az, eye.el)[2];
                 let section = match own.section.as_ref().or(run.section.as_ref())
@@ -1348,6 +1362,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                     size: own.size.or(run.size).unwrap_or(PICTURE_SIZE),
                     solid,
                     hide,
+                    zoom,
                     section,
                     colours: &colours,
                     tolerance: tolerance(&sk, opts).ok().flatten(),
@@ -1560,7 +1575,8 @@ fn not_a_sheets(opts: &Opts) -> Option<String> {
         return Some("STL/STEP/glTF export selects geometry from a .sv model, not a .svd drawing".into());
     }
     let told = |q: &Qualifiers| [("--solid", q.solid.is_some()), ("--view", q.view.is_some()),
-                                 ("--hide", q.hide.is_some()), ("--section", q.section.is_some())];
+                                 ("--hide", q.hide.is_some()), ("--zoom", q.zoom.is_some()),
+                                 ("--section", q.section.is_some())];
     opts.outputs.iter().map(|o| &o.own).chain([&opts.run]).flat_map(told).find(|(_, given)| *given)
         .map(|(flag, _)| format!("`{flag}` says how a .sv model is pictured; a .svd drawing's sheet \
             lays out its own views"))

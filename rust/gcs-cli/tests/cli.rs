@@ -1609,6 +1609,28 @@ fn a_png_keeps_what_is_nearest_the_eye() {
     assert_eq!(middle(&below), wide_below, "from below, the wide prism is nearest");
     assert_eq!(middle(&draw("cutaway", &["--view", "top", "--hide", "narrow"])), wide_above,
                "hidden, the narrow prism lets the wide one through, its colour its own");
+    // fitted to the narrow prism, the wide one is drawn past it to every corner (#904 C12): the
+    // corners are paper where the wide prism is what the picture is fitted to
+    let corners = |(w, h, rgb): &(usize, usize, Vec<u8>)| [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
+        .map(|(x, y)| { let k = 3 * (y * w + x); [rgb[k], rgb[k + 1], rgb[k + 2]] });
+    let zoomed = draw("zoomed", &["--view", "top", "--zoom", "narrow"]);
+    assert_eq!((zoomed.0, zoomed.1, middle(&zoomed)), (300, 300, narrow));
+    assert_eq!((corners(&zoomed), corners(&above)), ([wide_above; 4], [paper; 4]));
+    // what it is fitted to fills it as it does alone, and with both named it is the whole picture
+    let across = |p: &(usize, usize, Vec<u8>)| p.2[3 * p.0 * (p.1 / 2)..3 * p.0 * (p.1 / 2 + 1)]
+        .as_chunks::<3>().0.iter().filter(|c| **c == narrow).count();
+    assert_eq!(across(&zoomed), across(&draw("only", &["--view", "top", "--solid", "narrow"])));
+    assert_eq!(draw("both", &["--view", "top", "--zoom", "narrow,wide"]), above);
+    // a name to zoom to that names nothing the picture draws is refused, and nothing written
+    let none = dir.join("none.png");
+    for more in [&["--zoom", "nothing"][..], &["--hide", "narrow", "--zoom", "narrow"]] {
+        let mut args = vec![source.to_str().unwrap(), "--no-diagnose", "--png", none.to_str().unwrap()];
+        args.extend_from_slice(more);
+        let out = run(&args);
+        assert_eq!(out.status.code(), Some(1), "{more:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("no solid drawn is called"), "{more:?}");
+        assert!(!none.exists(), "{more:?}");
+    }
     // an edge is drawn round the wide prism's rim: dark ink across a row through the middle
     let (w, h, rgb) = &above;
     let row = &rgb[3 * w * (h / 2)..3 * w * (h / 2 + 1)];
@@ -1659,6 +1681,15 @@ fn a_png_is_refused_what_it_cannot_draw() {
                     "--hide", "nothing_here"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("no solid called `nothing_here` to hide"));
+    // nor a name to zoom to that names nothing, or nothing the picture draws
+    for more in [&["--zoom", "nothing_here"][..], &["--solid", "belt", "--zoom", "wheel"]] {
+        let mut args = vec!["--no-diagnose", "--png", png.to_str().unwrap()];
+        args.extend_from_slice(more);
+        let source = doc("solid_pulley.sv");
+        args.insert(0, &source);
+        let out = run(&args);
+        assert_eq!(out.status.code(), Some(1), "{more:?}");
+    }
     assert!(!png.exists(), "nothing is written");
     std::fs::remove_dir_all(dir).unwrap();
 }
