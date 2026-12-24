@@ -3760,7 +3760,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     };
     // whether a touch has a branch the way `t` a march runs
     let aligned = |u: &Touch,t: V| u.branches.iter().any(|&d| dot(d,t) > BRANCH_LEAN);
-    let mut touches: Vec<Touch> = Vec::new();
+    // **the corners the meeting turns on a sheet's crease** (#1280, `creased::corners`), known before
+    // any march and each a point its curves end at, as they do at a touch; one a face's edge crosses
+    // at held at that vertex
+    let mut corners = crate::creased::corners(a,b,lo,hi,tol);
+    for x in &mut corners {
+        if let Some(&s) = vertices.iter().find(|&&s| distance(s,x.at) <= tol.on_curve()) { x.at = s }
+    }
+    let mut touches: Vec<Touch> = corners.clone();
     // the seeds, then each touch's half-branches: a start, and the sense its march leaves in (none:
     // both ways from a seed)
     let mut starts: Vec<(V,Option<V>)> = projected.iter().map(|&p| (p,None)).collect();
@@ -3777,6 +3784,8 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
         let Some(&(p0,leaving)) = starts.get(k) else { break };
         k += 1;
         if leaving.is_none() && traced_so_far.iter().any(|c| crate::util::space::distance(c.point(c.inverse(p0)),p0) <= tol.on_curve()) { continue }
+        // a seed that is a corner, whose legs are traced from it once the rest are
+        if leaving.is_none() && crate::creased::is_corner(&corners,a,b,p0,sine(p0),tol) { continue }
         // a cone's apex the other touches there alone: nothing to trace from it
         if leaving.is_none() && apex_alone(a,b,&tips,p0,tol) { continue }
         // **a seed where the two stand all but tangent beside a touch known along a curve, on the
@@ -3852,7 +3861,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
             let mut h = h0;
             // a march from a touch steps out along its branch before it reads the meeting's tangent
             if leaving.is_some() {
-                let mut r = h0;
+                let mut r = crate::creased::first_step(&corners,p0,h0,tol);
                 let first = loop {
                     let q = probe.project(add(p0,scale(t,r)));
                     if tangent(q).is_some() || r > 64.*h0 || !lands(q) || !inside(q,h0) { break q }
@@ -3935,6 +3944,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                         probe.project(add(p,scale(t,h)))
                     }
                 };
+                // **one arriving at a corner on a sheet's crease ends there** (#1280): past it the other
+                // side's slope, and another leg of the meeting
+                if let Some(x) = crate::creased::ahead(&corners,p,t,h,pts.len() > 1,&|q| probe.project(q),tol) {
+                    drop_crowding(&mut pts,x,0.25*h0,tol);
+                    if distance(x,*pts.last().unwrap()) <= tol.length() && pts.len() > 1 { pts.pop(); }
+                    pts.push(x);
+                    break
+                }
                 // **a march arriving at a cone's apex the other surface holds ends there** (a spindle
                 // torus's pole is one, its lemon's tip): the cone is singular at its apex and the
                 // meeting crosses itself there, a branch from either nappe running on through it, so a

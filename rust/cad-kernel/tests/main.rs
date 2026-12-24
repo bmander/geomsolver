@@ -29,6 +29,7 @@ mod brep_lobes;
 mod brep_offset;
 mod chained_curves;
 mod coil_through_rod;
+mod crease_corners;
 mod creased_sheets;
 mod complex;
 mod cone_points;

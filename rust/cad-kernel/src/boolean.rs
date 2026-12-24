@@ -155,7 +155,8 @@ struct Arranged<'a> {
 
 /// **An arrangement that does not close beside a touch no road reads says so** (#717): the branches
 /// of a meeting through a touch of a higher order than the second, read past the march's refusal
-/// there, may be taken one for another, and what comes of it is an open face or two cells joined.
+/// there, may be taken one for another, and what comes of it is an open face, two cells joined, or
+/// faces round an edge with no order.
 /// The refusal is then that touch's, its surfaces and its point, not the open face's.
 fn blamed(e: KernelError,osculating: &Option<super::ssi::Shallow>) -> KernelError {
     match osculating { Some(s) => s.clone().into(),None => e }
@@ -788,7 +789,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol) -> Res
         [a] => FaceSource::From {operand:a.operand,face:FaceId::new(a.face)},
         [] => FaceSource::Primitive,
     }).collect();
-    let c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol).map_err(|e| e.during("arrangement"))?;
+    let c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol).map_err(|e| blamed(e,&osculating).during("arrangement"))?;
     let mut keep: Vec<Option<bool>> = vec![None;c.shells.len()];
     for f in 0..n {
         for k in 0..2 {

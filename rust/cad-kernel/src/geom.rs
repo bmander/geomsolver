@@ -616,7 +616,7 @@ fn net_moved(n: &super::nurbs::Net,m: &Rigid) -> super::nurbs::Net {
 /// multiplicity three followed by its pole row given again, the sheet 0.7° creased there) — a knot
 /// as smooth as that (a rational circle's quarter knots) is not one, its distance read as any other
 /// point's. `creased_at` gives the two sides' rates (`−` first) where the kink `uv[k]` creases.
-fn crease_knots(n: &super::nurbs::Net,k: usize) -> &[f64] { n.kept().joints[k].get(|| n.kinks(k)) }
+pub(crate) fn crease_knots(n: &super::nurbs::Net,k: usize) -> &[f64] { n.kept().joints[k].get(|| n.kinks(k)) }
 fn creased_at(n: &super::nurbs::Net,k: usize,uv: Uv) -> Option<[V;2]> {
     let d = n.domain();
     // (read on the continuation: a foot's search on an offset's sheet runs past its domain)

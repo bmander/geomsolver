@@ -205,6 +205,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- A point's foot on a spline curve beside a corner of it is on the arm it is
+  nearest: it was read down one arm alone.
+- A meeting that turns a corner on a creased B-spline sheet, a plane cutting
+  a vee across a roof's ridge, ends its arms in one point there: each ran
+  past the ridge on its own, and the cut was refused.
 
 ## [0.42.2] - 2026-12-22
 

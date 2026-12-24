@@ -357,7 +357,8 @@ steps running say so. Settled by height on the way — along a branch no step ri
 a thousandth of a sheet off, with the branches its form has there and not at the touch. The refusal
 says it (`Shallow::osculating`), and is still read past by the one fallback, which builds some of
 these. **Where the arrangement then does not close, the refusal is the touch's**, its surfaces and
-its point (`boolean::blamed`), not "a bspline's pieces do not close".
+its point (`boolean::blamed`), not "a bspline's pieces do not close", nor two faces that "coincide
+along" an edge laid beside it.
 
 **Not yet**: two touches, or a tangent one, all within one step between two places where the
 surfaces' angle is level (a sheet's detail under a hundredth of its size, which `Surface::feature`
@@ -1763,6 +1764,34 @@ march from the apex leaves it along two branches with a corner between them, eac
 joined, the fit through the corner bent round onto the other nappe, and the fit with no gap off was
 the one whose cut kept and dropped a shell of the cone (the same cone of base radius 3 stood below
 the rod's floor). Both are the quadrature's common part to 1e-9 at four bearings, every Boolean.
+
+## Where a meeting turns a corner on a sheet's crease, the corner is found once and every leg ends there
+
+**Gate:** `crease_corners::a_plane_cutting_a_vee_across_a_creased_sheets_ridge_combines_with_it`,
+`crease_corners::a_vee_across_a_shallow_ridge_combines_at_every_tolerance`,
+`crease_corners::a_drum_through_a_creased_sheets_ridge_turns_a_corner_at_each_side`,
+`crease_corners::two_ridges_crossing_are_one_corner_of_four_legs`,
+`crease_corners::a_plane_across_a_peak_of_two_ridges_turns_a_corner_on_each`.
+
+Across a knot where a B-spline sheet's tangent plane jumps, its meeting with another surface is
+continuous and no more: it leaves the crease on the far side its own way.  A march knows nothing of
+that.  Its step, projected from the one side's tangent, landed a few tenths of a micrometre past the
+ridge on the other slope, and each of a vee's two arms ended there, in no vertex they shared: a roof
+cut by a plane tilted along its ridge was refused, "two of its cells joined round an edge" (#1280).
+
+So the corners are found before anything is marched (`creased::corners`): the crease's own curve met
+with the other surface, whose root is the point both arms run to.  The legs there are read, not
+traced: along each side of each surface, the line the two tangent planes share, where it leads into
+both sides.  Two legs turning by no more than a march's step may (`STEP_TURN`) are one curve passing
+through, and no corner.  A corner is a touch in the march's sense from there on: a march arriving at
+it ends there, and each leg no march arrived along is traced from it.  A seed on both
+surfaces only by the tolerance is the corner's and starts no curve (`creased::is_corner`): one within
+`Tol::on_meeting` of it at the sine the surfaces meet at, or on the crease at the sine the crease
+crosses the other surface at.
+
+Where a crease lies along the other surface, or a leg runs along the crease or crosses at under
+`SHALLOW`, there is no corner read, and the meeting is marched as it was.  A sheet extruded or
+turned from a creased profile is not read for corners.
 
 ## A cylinder touching a torus round a meridian meets it there and crosses it beside the meridian
 
