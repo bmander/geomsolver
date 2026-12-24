@@ -468,7 +468,8 @@ contact; and on a side of several, a loop that lies within another on one face i
 It is walked so first where the ball stands on another face than the crease's own over the middle of
 one of its edges: rolled on the crease's own, the pin's foot was 1.7% too much with nothing said.
 **Whatever built it is held to the body** (`smooth::on_body`): nothing is cut off a loop, so its
-contacts lie on the body's faces all the way round, or the round is refused — a ball reaching below
+contacts lie on the body's faces all the way round (or, a convex one's, over a hole in them, below),
+or the round is refused — a ball reaching below
 the wall's foot, or a crease that touches a seam without crossing it, whose contact went on over the
 wall's surface run on past the seam (a hole's rim there 3% too small).
 
@@ -482,12 +483,17 @@ cuts it off to take, off the body's own end where a face meets the run at a shal
 
 **Such a crease convex and open, its round over a hole in its side is the edge rounded and then
 bored** (#948; Benchy's hawse holes through its well's rim): it takes material off, and over the hole
-there is none to take. **The other ways a round is built refuse the same hole**: a crease whose
-contact crosses no seam apart from it, a plain straight edge among them, by the ball having no wall
-to touch (`holds_ball`), and one that closes round a loop by its contacts leaving the body
-(`on_body`), which does not tell a hole from a wall that ended. The difference is known, and a
-refusal the side it errs on. Gate:
+there is none to take. **A crease whose contact crosses no seam apart from it refuses the same
+hole**, a plain straight edge among them, the ball having no wall to touch (`holds_ball`). The
+difference is known, and a refusal the side it errs on. Gate:
 `rolled_on_seams::an_open_convex_rim_rolled_over_a_hole_in_its_side_is_the_rim_rounded_and_then_bored`.
+
+**One that closes round a loop may leave the body over a hole alone** (`smooth::filled`, #948): a
+contact off the body's faces stands, in the open, inside a loop of a face of its side that runs the
+other way round than the face's outline, does not go round the surface, and falls into the material
+at every edge. A wall that ended (a slot cut on down through the foot), a boss's foot, a post
+standing in the hole and a surface run on past a seam are none of these, and are refused as before.
+Gate: `rolled_on_seams::a_closed_convex_rim_rolled_over_a_hole_in_its_side_is_the_rim_rounded_and_then_bored`.
 
 **Not built this way:** a crease that comes to nothing, or touches a seam without crossing it, a side in pieces of one surface, a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before.
