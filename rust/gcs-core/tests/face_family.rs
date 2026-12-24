@@ -519,3 +519,67 @@ fn a_section_seeds_itself_off_a_law_of_the_running_number() {
         near(volume(&family(&src), "body").unwrap(), want, 1e-9, law);
     }
 }
+
+/// **A family's material is read by its own boundary** (#243's field leaf): the signed distance from
+/// the shell it is built as, where every wall is a surface with a closed foot — a pyramid's to its
+/// nearest wall or its base, and outside to its apex, an edge or a wall.
+#[test]
+fn a_lofts_material_is_the_distance_from_its_walls() {
+    use gcs_core::solid::MaterialField;
+    let e = family(PYRAMID);
+    let field = MaterialField::read(&e.sketch, index(&e, "pyramid"), 1e-10).expect("a loft's field");
+    // the walls lean in 10 over 30, up the guide from the base in the front plane to the apex
+    let long = 10f64.hypot(30.0);
+    let wall = |x: f64, y: f64| (30.0 * (x - 10.0) + 10.0 * y) / long;
+    for ([x, y, z], want) in [
+        ([1.0, 2.0, 0.5], -2.0),
+        ([3.0, 12.0, 1.0], wall(3.0, 12.0)),
+        ([-1.0, 15.0, 2.0], wall(2.0, 15.0)),
+        ([9.0, 12.0, 0.0], wall(9.0, 12.0)),
+        ([0.0, 34.0, 0.0], 4.0),
+        ([2.0, -3.0, 1.0], 3.0),
+        ([13.0, -4.0, 0.0], 5.0),
+    ] {
+        let at = [x, y, z];
+        assert!((field.value(at) - want).abs() < 1e-9, "{at:?}: {} for {want}", field.value(at));
+    }
+}
+
+/// **A loft is a tool a motion carries** (#243): one whose section does not change is the prism it
+/// looks like, and what either occupies over a part of a turn is one solid.
+#[test]
+fn a_loft_carried_by_a_turn_sweeps_what_its_prism_does() {
+    let straight = PYRAMID.replace("size * (1 - s)", "size");
+    assert_ne!(straight, PYRAMID);
+    let e = family(&format!("{straight}\
+        use std.solids\nparam turned: Angle over (0deg, 40deg)\n\
+        in std.front {{\n  c := point hint((60mm, 0mm))\n  fix((60mm, 0mm)) c\n  \
+        cc := point hint((60mm, 5mm))\n  fix((60mm, 5mm)) cc\n  axle := line(c, cc)\n  \
+        m0 := point hint((0mm, 0mm))\n  fix((0mm, 0mm)) m0\n  \
+        sq := std.shapes.CenteredRectangle(m0, w: 20mm, h: 20mm)\n}}\n\
+        block := solid(std.solids.Prism(face(sq.loop), from: -30mm, to: 0mm))\n\
+        swung := solid({{ p | some turned: p in pyramid at(under: axle) turned }})\n\
+        same := solid({{ p | some turned: p in block at(under: axle) turned }})\n"));
+    let field = |name: &str| gcs_core::solid::MaterialField::read(&e.sketch, index(&e, name), 1e-10)
+        .unwrap_or_else(|m| panic!("{name}: {m}"));
+    let (swung, same) = (field("swung"), field("same"));
+    let (mut within, mut read) = (0, 0);
+    for k in 0..12 * 12 * 5 {
+        let at = [-19.0 + 7.3 * (k % 12) as f64, -58.0 + 9.7 * (k / 12 % 12) as f64,
+                  -11.0 + 5.3 * (k / 144) as f64];
+        let (a, b) = (swung.value(at), same.value(at));
+        assert_eq!(a < 0.0, b < 0.0, "{at:?}: {a} and {b}");
+        within += usize::from(a < 0.0);
+        read += 1;
+    }
+    assert!(within > 40 && within < read / 2, "{within} of {read} within");
+}
+
+/// A wall with no closed foot is no material field, and the refusal names what it lies on.
+#[test]
+fn a_twisted_lofts_material_is_refused_by_its_walls() {
+    let e = family(TWISTED);
+    let i = e.sketch.solids.iter().position(|s| matches!(s.def, SolidDef::Family { .. })).unwrap();
+    let m = gcs_core::solid::MaterialField::read(&e.sketch, i, 1e-10).unwrap_err();
+    assert!(m.contains("the face family has a face on a") && m.contains("no closed form"), "{m}");
+}
