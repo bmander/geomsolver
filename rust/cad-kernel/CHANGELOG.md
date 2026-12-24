@@ -54,9 +54,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
+- A tapered worm cuts a face gear at more numbers than one worm's: a
+  contact that runs over the worm's end within the ring is followed on over
+  the corner of its tooth, a stretch of its edge is read against the ring all
+  along, and a wall begun where a fold enters it begins there to the
+  rounding. Tapers of 2.5 and 6.5 degrees, a ring of 42 to 50 and a thread
+  angle of 25 were each refused. So were teeth cut to points, neighbouring
+  spaces running into one another: they are cut a sector at a time.
 - A generating sweep's fold (row E3) is read in closed form at each
   contact, not by differences of its neighbours' contacts: the same
   admissions, and a contact whose neighbour could not be read is asked too.
+- A constant twist's fold (row S3) and the folds a contact's stretches are
+  cut clear of are read in closed form too, at the point, not off the
+  polyline either side of it.
 - A groove tangent to a clipped pocket's round end, or coaxial with it, is
   cut at nearly every rounding of its drawing: a plane or a parallel
   cylinder within eight tolerances of tangent to a wall touches it, as the
@@ -242,6 +252,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- Whether a surface's contact folds over a stretch of a motion can be
+  proved: no fold, a contact past one, or undecided
+  (`swept::envelope::unfolded::folds`).
 - A point's foot on a spline curve beside a corner of it is on the arm it is
   nearest: it was read down one arm alone.
 - A meeting that turns a corner on a creased B-spline sheet, a plane cutting
