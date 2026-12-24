@@ -139,6 +139,7 @@ examples…**).
   [changelog](docs/solvent-changelog.md)) and [`gcs-solver-program.md`](gcs-solver-program.md)
   (the staged build program).
 - [Bibliography](docs/bibliography.md): the methods the core implements.
+- [Related work](docs/related-work.md): what came before, and what may be new.
 
 ## License
 

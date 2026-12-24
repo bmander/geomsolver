@@ -16,6 +16,13 @@ pub(super) fn typed(a: Aff, ty: Ty, name: &str) -> Result<Aff, String> {
     a.dim.require(ty.dim(), name).map(|()| a.as_dim(ty.dim()))
 }
 
+/// Why a number of quantity `q` with no value is refused ([0.244]): an unknown is a length, an
+/// angle or a plain number.
+pub(super) fn never_unknown(name: &str, q: crate::units::Quantity) -> String {
+    format!("`{name}` is of the type `{}`, which is given and never solved for: an unknown is a \
+             `Length`, an `Angle` or a `Scalar`", q.word())
+}
+
 /// One definition of a body — a `param` or a group's member — worked out with the rest.
 struct Def {
     name: String,
@@ -1909,6 +1916,10 @@ impl<'a> Walk<'a> {
         }
         let ty = match input.ty {
             Some(ty @ (Ty::Length | Ty::Angle | Ty::Scalar)) => ty,
+            Some(Ty::Quantity(q)) => {
+                self.err(Code::E040, pd.name.span, never_unknown(name, q));
+                return;
+            }
             Some(_) => {
                 let m = format!("`{name}` is an unknown, so a `Length`, an `Angle` or a `Scalar`");
                 self.err(Code::E040, pd.name.span, m);

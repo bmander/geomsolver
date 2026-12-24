@@ -64,6 +64,7 @@ pub struct Component {
 pub mod analysis;
 mod parts;
 mod claims;
+mod mobile;
 mod numeric;
 mod solid_claims;
 mod witnessed;
@@ -105,6 +106,10 @@ pub struct Diagnosis {
     /// only where no numeric rank was computed: at DOF 0 that block is every row touching the
     /// cluster, and would name a determined figure's one dimension for a closure theorem.
     pub over: Vec<u32>,
+    /// **The dimensions that make the drawing move** (#67, `mobile`): dependent where the drawing
+    /// stands as a surplus is, but by the numbers they have, so changing one locks the drawing and
+    /// contradicts nothing.  None is a surplus, and none is in `over`.
+    pub moving: Vec<u32>,
     /// Constraints wholly implied by a dependency among pure relations — a theorem (the altitudes
     /// concur) rather than a surplus.  Consistent on every solution, nothing to fix; each could be
     /// deleted without changing the sketch, but none has to be.
@@ -142,8 +147,8 @@ pub struct Diagnosis {
     /// by their records' keys (`Sketch::orientations`): which a solve reports as a failure.
     pub orientations_violated: Vec<String>,
     /// The tangencies at a contact, `parallel`s, `perpendicular`s, incidences and symmetries with a
-    /// line of no length (#479, #495, `solve::collapsed`): each holds whatever that line's
-    /// direction, so the figure is degenerate, which a solve reports as a failure.
+    /// line of no length (#479, #495, `solve::collapsed`), and the tangencies at a cusp of their
+    /// curve (#70): each holds whatever the direction, so the figure is degenerate, which a solve reports as a failure.
     pub collapsed: Vec<u32>,
     /// Each `minimizes`'s and `maximizes`'s verdict (#121), by its terms' constraints: minimum,
     /// maximum, saddle or degenerate, read off the reduced Hessian at the pose diagnosed — told,
@@ -225,6 +230,46 @@ pub fn view_freedoms(sk: &Sketch, d: &Diagnosis) -> Vec<String> {
     out
 }
 
+/// **The planes whose axes nothing holds square** (#1056), of those `view_freedoms` says an
+/// attitude of: a plane is over any two directions, `P.u` and `P.v`, and a word that turns one of
+/// them leaves the other the lean.  Read off the motions the drawing's rows allow where it stands
+/// — one that changes `u · v` — so a plane free only to turn, square as it goes, is none of them,
+/// and neither is one whose axes some other row holds at an angle.  By name, in `sk`'s order.
+pub fn leaning_views(sk: &Sketch, d: &Diagnosis) -> Vec<String> {
+    let free: BTreeSet<String> = view_freedoms(sk, d).into_iter().collect();
+    let views: Vec<(String, [[u32; 3]; 2])> = sk.frames.iter().enumerate()
+        .filter_map(|(i, f)| Some((sk.plane_name(i), f.chart.as_ref()?)))
+        .filter(|(name, _)| free.contains(&format!("{name}.attitude")))
+        .map(|(name, p)| (name, [p.u, p.v].map(|r| sk.axes[r as usize].d)))
+        .collect();
+    if views.is_empty() {
+        return Vec::new();
+    }
+    let mut sys = System::new(sk);
+    let z = sys.z0(sk);
+    let (_, null) = rank_and_null(&mut sys, &z);
+    let value = |q: u32| sk.params[q as usize].value;
+    // how far a motion moves a number, in the number's own unit
+    let moved = |q: u32, k: usize| usize::try_from(sys.col_of[q as usize])
+        .map_or(0.0, |c| null.at(c, k) / sys.col_scale[c]);
+    let leans = |[u, v]: &[[u32; 3]; 2], k: usize| -> f64 {
+        (0..3).map(|i| value(u[i]) * moved(v[i], k) + value(v[i]) * moved(u[i], k)).sum()
+    };
+    views.into_iter()
+        .filter(|(_, axes)| (0..null.cols).any(|k| leans(axes, k).abs() > LEANS))
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The change of `u · v` under a unit motion past which a plane's axes lean (`leaning_views`):
+/// far over what rounding leaves a motion that keeps them square.
+const LEANS: f64 = 1e-7;
+
+/// What a report says of the plane `p` of `leaning_views`: the row that holds its axes square.
+pub fn leaning_said(p: &str) -> String {
+    format!("{p}.u and {p}.v are free to lean out of square: `{p}.v perpendicular {p}.u` holds them")
+}
+
 pub fn summary(d: &Diagnosis) -> String {
     let mut parts = vec![
         format!(
@@ -263,6 +308,12 @@ pub fn summary(d: &Diagnosis) -> String {
             d.numeric_rank.unwrap_or(0),
             d.structural_rank,
             d.geometric_dependency
+        ));
+    }
+    if !d.moving.is_empty() {
+        parts.push(format!(
+            "it moves by the numbers {} constraint(s) state — change one and it locks",
+            d.moving.len()
         ));
     }
     if d.shaky > 0 {
@@ -419,6 +470,18 @@ pub fn movable(sk: &mut Sketch, numeric_max: usize) -> Vec<u32> {
     numeric.movable.unwrap_or_else(|| m.params(&m.dm.under_cols))
 }
 
+/// **Whether the drawing has a freedom its count does not** (#67): its rows' rank at the pose
+/// below their matching's, which is what every reading made of the constraint graph alone (a
+/// plan's rigid bodies) misses.  Not asked past `NUMERIC_MAX` free parameters.
+pub(crate) fn moves_uncounted(sk: &mut Sketch) -> bool {
+    let mut sys = System::new(sk);
+    if sys.n_free > NUMERIC_MAX {
+        return false;
+    }
+    let z = sys.z0(sk);
+    sys.conditioned(&z).rank_rrqr(RANK_TOL) < Matched::of(&sys).dm.rank
+}
+
 /// Structural (and optionally numeric) diagnosis of a sketch at its current configuration.
 pub fn diagnose(sk: &mut Sketch, opts: DiagnoseOptions) -> Diagnosis {
     let mut sys = System::new(sk);
@@ -473,6 +536,16 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         violated.contains(c) || conflicts.as_ref().is_some_and(|s| s.contains(c))
     };
     let expected = red.file(contested, |c| touches_axis(sk, c));
+    // a dimension whose change locks the drawing is what makes it move, and no surplus (#67)
+    let hidden = numeric.rank.map_or(0, |r| m.dm.rank.saturating_sub(r));
+    let small = m.n_cols <= NUMERIC_MAX;
+    let moving = match numeric.rank {
+        Some(rank) if small && violated.is_empty() && opts.settled => {
+            mobile::makes_it_move(sk, &red.over, hidden, m.n_cols as i64 - rank as i64)
+        }
+        _ => Vec::new(),
+    };
+    red.leave_out(&moving);
 
     // -- pebble game on the point-distance graph --
     let (clusters, redundant) = distance_rigidity(sk);
@@ -506,6 +579,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         geometric_dependency: numeric.rank.map(|nr| m.dm.rank.saturating_sub(nr)).unwrap_or(0),
         shaky: numeric.shaky,
         over: red.over,
+        moving,
         implied: red.implied,
         said_twice,
         n_said_twice,
@@ -616,6 +690,12 @@ impl Redundancy {
                 self.add_over(c);
             }
         }
+    }
+
+    /// Take the constraints `ids` out of `over`.
+    fn leave_out(&mut self, ids: &[u32]) {
+        self.over.retain(|c| !ids.contains(c));
+        self.in_over.retain(|c| !ids.contains(c));
     }
 
     /// File what the readings after the numeric one found, and give back what is `expected`.

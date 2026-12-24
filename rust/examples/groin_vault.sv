@@ -3,10 +3,10 @@
 // angles.  Each vault is a rational quadratic arc carried straight along its block: its control
 // points (−12, 10), (0, 26) and (12, 10), the middle one weighing 3/5, which makes it exactly the
 // arc of radius 15 about a point 1 above the floor, rising from the springing at 10 to its crown
-// at 16.  The arcs are drawn as splines, not circles: the vaults are surfaces swept from a
-// weighted spline, and the two meet in curves traced, not in closed form.  A spline here is a
-// cubic, so the quadratic is raised to one exactly: its inner points two thirds of the way from
-// each end towards the apex, weighted, (P₀ + 2w·P₁) / (1 + 2w), each weighing (1 + 2w) / 3.
+// at 16.  The arcs are drawn as splines, not circles, and read as the circles they are: the
+// vaults are cylinders, and the two meet in closed form, in ellipses.  A spline here is a cubic, so
+// the quadratic is raised to one exactly: its inner points two thirds of the way from each end
+// towards the apex, weighted, (P₀ + 2w·P₁) / (1 + 2w), each weighing (1 + 2w) / 3.
 //
 // Over every point of the square the common keeps the lower vault.  The two meet along the
 // square's diagonals in two arches, the groins, which cross at the crown, where the two vaults are

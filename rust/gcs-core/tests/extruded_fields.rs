@@ -239,6 +239,42 @@ fn through_bore_cut_agrees_with_the_faceted_kernel() {
     agrees_with_facets(&explicit,"body",&points,0.05);
 }
 
+/// **A bore through a drum one of whose rims is broken is read as a field** (#904 B7): what a
+/// chamfer fills at an edge it only cuts holds nowhere, so it spans none of the profile's extent,
+/// where it was refused as material with no bound ("a through extent needs every material source
+/// bounded") — which only a body read by its field met, as one a sweep cuts is.
+#[test]
+fn a_bore_through_a_chamfered_drum_reads_as_its_closed_form() {
+    const DRUM: &str = "\
+unit mm
+use std
+use std.solids (cut)
+use std.rounds (chamfer)
+in std.top {
+rim := circle(center: std.top.origin)
+radius(20) rim
+hole := circle(center: std.top.origin)
+radius(6) hole
+}
+drum := solid(std.solids.Prism(face(rim), from: -7mm, to: 7mm))
+drum.near chamfer(d: 3mm) drum.rim
+drum.far chamfer(d: 3mm) drum.rim
+body := solid(drum)
+bore := solid(std.solids.Through(face(hole)))
+bore cut body
+";
+    let e = read(DRUM);
+    let points = scatter([-20.,-20.,-7.],[20.,20.,7.],300);
+    // the drum, less its two broken rims, less the bore (the facets know no region, so no chamfer)
+    let closed_form = |p: [f64;3]| {
+        let r = p[0].hypot(p[1]);
+        (r-20.).max(p[2].abs()-7.).max((r+p[2].abs()-24.)/2f64.sqrt()).max(6.-r)
+    };
+    let body = field(&e,"body");
+    sign_agrees(&body,closed_form,&points);
+    lipschitz(&body,&points);
+}
+
 #[test]
 fn concave_l_section_reads_and_agrees_with_the_faceted_kernel() {
     let e = read(ELL);

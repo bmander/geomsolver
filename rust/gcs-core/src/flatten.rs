@@ -776,7 +776,13 @@ pub struct InstanceInfo {
     pub binding: Option<Bound>,
     /// Where the call is mirrored, `mirrored(front)` (#578).  `None` for any other.
     pub mirror: Option<Mirroring>,
+    /// The numbers of the document's file, which a curve's body reads as a drawn one's does.
+    pub(crate) document: FileNumbers,
 }
+
+/// What the definitions of a file read of its numbers (#461 PC1, `Walk::file_numbers`): its
+/// constants, and beside them the names of its numbers that are none.
+pub(crate) type FileNumbers = (std::rc::Rc<Vals>, std::rc::Rc<BTreeSet<String>>);
 
 /// **A mirrored call** (#578): the axis of the frame it stands in its image reverses
 /// (`syntax::Mirrored::axis`), where the trailer is written, and where the call gives what a
@@ -839,9 +845,9 @@ struct Walk<'a> {
     /// Those of them a solid's declaration makes: a reference past one may name one copy's faces
     /// (`flange.drill[1]`, `Lookup::face_of_copy`).
     solid_names: BTreeSet<String>,
-    /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and the face
+    /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and what
     /// it sweeps as the set's scope names it.
-    said: BTreeMap<String, (crate::syntax::Sweep, Ref)>,
+    said: BTreeMap<String, said::Said>,
     /// A formal bound to an actual: one name for what another names.  Resolved transitively,
     /// after the walk.
     aliases: Vec<(String, Ref, Scope)>,
@@ -873,7 +879,7 @@ struct Walk<'a> {
     /// The constants each file's definitions read (#461 PC1), by the file (`None` the
     /// document's), worked out once each, with the names of its numbers that are none: what
     /// `file_numbers` gives.
-    constants: BTreeMap<Option<usize>, (std::rc::Rc<Vals>, std::rc::Rc<BTreeSet<String>>)>,
+    constants: BTreeMap<Option<usize>, FileNumbers>,
     diagnostics: Vec<Diag>,
     /// Whether the walk has made `MAX_FLAT` statements, said once (`Expansion::overflowed`).
     overflowed: bool,
@@ -1260,16 +1266,21 @@ fn expand_root<'a>(
 /// numeric formals are variables too, so nothing that reads one is worked out — see `Sym`.  What
 /// comes out is the body as a flat list of statements under an empty prefix, exactly as a drawn
 /// instance's would come out under its own, with `param`s, nested instances and repetition all
-/// done here and not again by the compile.
-pub fn expand_component(prog: &Program, comp: &Component, units: Units) -> Expansion {
+/// done here and not again by the compile.  The constants of its file are its numbers here as on
+/// the sheet: `document` is the document's, as the walk that bound the instance worked them out.
+pub(crate) fn expand_component(prog: &Program, comp: &Component, units: Units,
+                               document: &FileNumbers) -> Expansion {
     let mut w = Walk::new(prog, units, Some(Sym::default()));
+    w.constants.insert(None, document.clone());
+    let (constants, unknowns) = w.file_numbers(comp.module);
     let scope = Scope {
         prefixes: vec![String::new()],
         closed: true,
         module: comp.module,
+        forbidden: Outside { unknowns, ..Outside::default() },
         ..Scope::default()
     };
-    let mut vals = Vals::default();
+    let mut vals = Vals::over(constants);
     for f in &comp.formals {
         match f.ty {
             Ty::Ent(_) | Ty::Path | Ty::Group | Ty::Set => {

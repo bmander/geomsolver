@@ -241,3 +241,11 @@ test('V-twin models resolve against their own directory without the compiled mod
     try { assert.ok(doc.ok, JSON.stringify(doc.diagnostics)); } finally { doc.dispose(); }
   } finally { modules.forget(); }
 });
+
+test('the opening benchmark opens an example the page has', async () => {
+  // the tool is no module of the app's, so its case is read off its text (#669)
+  const tool = await readFile(new URL('../../tools/open-bench.mjs', import.meta.url), 'utf8');
+  const said = /^const CASE = '([^']+)';$/m.exec(tool)?.[1];
+  assert.ok(said, 'open-bench.mjs names its case');
+  assert.ok(files[said], `${said} is an example`);
+});
