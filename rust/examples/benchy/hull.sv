@@ -135,8 +135,8 @@ component Astern(form: group, from: Length, to: Length) {
 
 well_foot := 1mm        // the round at the foot of the well's walls,
 well_corner := 0.6mm    // and up its corners
-// the round on the gunwale's rims: two of them share the ledge under it, no wider than the least of
-// `stations`' offs, so it is under half that
+// the round on the gunwale's rims: two of them share the ledge under it, so a larger one wants the
+// ledge wider where it is narrowest, `stations.waist`
 rail_round := 0.2mm
 shell := 2mm            // the hull's sides and transom, inside the form
 deck := 8.5mm           // the well's floor above the keel
@@ -156,10 +156,11 @@ sheer_r := 103.08mm     // and its sweep there
 stations := {
   stern: {at: -25mm, off: 0.4597mm},
   quarter: {at: -25mm, off: 0.4143mm},
-  beam: {at: 6.2686mm, off: 0.6354mm},
+  waist: {at: -5mm, off: 0.35891mm},       // where the ledge is narrowest
   bow: {at: 22.275mm, off: 0.551mm},
   stem: 0.0645mm
 }
+widest_at := 6.2686mm   // its widest, forward of midships
 takes_over := 0.2828mm  // the bow's wall takes over from the sides' this far aft of the brow
 
 drain_r := 1mm          // the drain, low in the transom, and how far in it runs
@@ -286,30 +287,30 @@ component Hull() {
 
     // the stations its walls are set off the hull at, along its underside
     at_quarter := fix(x == stations.quarter.at) point hint((-25, 9))
-    at_beam := fix(x == stations.beam.at) point hint((6.3, 13.56))
+    at_waist := fix(x == stations.waist.at) point hint((-5, 10.8))
     at_bow := fix(x == stations.bow.at) point hint((22.3, 23.2))
     at_quarter coincident low_sweep
-    at_beam coincident low_rise
+    at_waist coincident low_sweep
     at_bow coincident low_reach
   }
   quarter := Abreast(form.port, at_quarter, s: hint(0.304))
-  beamy := Abreast(form.port, at_beam, s: hint(0.457))
+  waist := Abreast(form.port, at_waist, s: hint(0.4))
   bow := Abreast(form.port, at_bow, s: hint(0.775))
 
   // the gunwale in plan: straight across the transom, each side hollow aft and full amidships
   in std.top {
     p_quarter := point hint((-25, 11.4))
-    p_beam := point hint((6, 15.5))
+    p_waist := point hint((-5, 14.2))
     quarter.skin distance(stations.quarter.off, along: std.y) p_quarter
-    beamy.skin distance(stations.beam.off, along: std.y) p_beam
     quarter.skin level(std.x) p_quarter
-    beamy.skin level(std.x) p_beam
+    waist.skin distance(stations.waist.off, along: std.y) p_waist
+    waist.skin level(std.x) p_waist
     stern_p := point hint((-29.2, 11))
     quarter.waterline.k0 distance(-stations.stern.off, along: std.x) stern_p
     turn_p := point hint((-1, 14.85))
     past_p := fix(y == 0mm) point hint((38, 0))
     hollow_p := point hint((-58, 331))
-    full_p := point hint((6.3, -25.5))
+    full_p := fix(x == widest_at) point hint((6.3, -25.5))
     stern_s := point hint((-29.2, -11))
     turn_s := point hint((-1, -14.85))
     hollow_s := point hint((-58, -331))
@@ -331,8 +332,7 @@ component Hull() {
     turn_p coincident turn
     turn_s coincident turning
     p_quarter coincident aft_p
-    p_beam coincident mid_p
-    p_beam level(u) full_p              // its widest
+    p_waist coincident aft_p
     over_p := point hint((10.3, 15.3))  // where the bow's wall takes over
     over_p coincident mid_p
   }

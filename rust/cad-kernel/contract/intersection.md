@@ -398,6 +398,18 @@ seed a face's edge gave is a vertex (`ssi::Known::interior`, #716): one a search
 a sheet's grid or the search for unseen meetings, holds no touch. A fitted vault's grid had one
 2.4e-4 along the other vault's crown line, and the crown, found to 1e-12, was moved there.
 
+**A curve that ends beside a known meeting, short of a vertex the two touch at, is carried on to
+it** (`trace_landing`'s `corners`): two rounds of a rim's two walls are each tangent to the ledge the
+rim stands on, so they touch where their feet cross, and the mitre between them ends there. The seed
+at that vertex stands beside the feet, a meeting known, so none is traced from it; and it was
+forgotten, so the mitre's march, ending beside the same feet, stopped 3e-3 short of the corner, cut
+neither round, and the union was refused ("a shell of the arrangement is kept on one side of a
+cylinder and dropped on another"). It is remembered as an end alone, its other branches the feet
+themselves, and only along a branch of its own. Two rounds rolled on one bar meet at the corner
+without it; it is held by the solver's slow tier, `benchy::the_hull_is_widened_by_one_number` and
+`benchy::the_sheer_is_raised_by_one_number` (the 3DBenchy's gunwale, the rims of its side and its
+bow over the round under its brow).
+
 ## Near a degenerate edge the face's parameters decide where a point is
 
 **Gate:** `swept_apex::behind_a_point_is_outside_the_tool`.

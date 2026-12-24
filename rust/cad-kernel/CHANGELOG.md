@@ -11,6 +11,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Two rounds whose rims end at one corner, each leaving it along the
   other's wall, meet there at any radius: a root read a hair along one
   rim was taken to the corner on that rim alone.
+- The mitre of two rounds tangent to one ledge ends at the corner where
+  their feet cross: it stopped short of it, and their union was refused.
 - Two faces' pieces round the same edges, apart by less than those were
   merged at, are one piece: a face lapping by a micrometre the line a
   round leaves it along was refused.

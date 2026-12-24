@@ -3775,6 +3775,9 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     // whether a touch has a branch the way `t` a march runs
     let aligned = |u: &Touch,t: V| u.branches.iter().any(|&d| dot(d,t) > BRANCH_LEAN);
     let mut touches: Vec<Touch> = Vec::new();
+    // the touches at vertices standing beside a known meeting: a curve ends at one, none is traced
+    // from it (its other branches run along that meeting)
+    let mut corners: Vec<Touch> = Vec::new();
     // the seeds, then each touch's half-branches: a start, and the sense its march leaves in (none:
     // both ways from a seed)
     let mut starts: Vec<(V,Option<V>)> = projected.iter().map(|&p| (p,None)).collect();
@@ -3794,7 +3797,11 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
         // a cone's apex the other touches there alone: nothing to trace from it
         if leaving.is_none() && apex_alone(a,b,&tips,p0,tol) { continue }
         if leaving.is_none() && tangent(p0).is_none() {
-            if beside(p0) { continue }
+            if beside(p0) {
+                // (a vertex the two touch at, beside a known meeting: where a curve ends, `corners`)
+                if vertices.contains(&p0) { corners.extend(touch_at(p0).filter(|u| !u.branches.is_empty())) }
+                continue
+            }
             match touch_at(p0) {
                 // where the two touch at that point alone (their meeting there no curve, `touch`'s
                 // `Q` definite): nothing to trace from it
@@ -4160,7 +4167,10 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     // the crossed tori's fourth branch stopped 4.8e-3 short of the touch its three others leave,
     // and the face's cut through it did not close. A touch this trace never met is left to the
     // meeting known beside it (a round's torus touching the plane its boss stands on, at the
-    // plane's edge: the march ends at its step)
+    // plane's edge: the march ends at its step) — but where a vertex stands at it (`corners`), the
+    // curve is carried on along the touch's own branch: two rounds of a rim's two walls, each tangent
+    // to the ledge the rim stands on, touch where their feet cross, and the mitre between them, 3e-3
+    // short of that corner beside the feet, cut neither round
     let traced_so_far: Vec<Curve> = traced_so_far.into_iter().flat_map(|c| parted_at(c,&touches,h0,tol)).map(|c| {
         let Curve::Traced(t) = &c else { return c };
         if t.closed || t.pts.len() < 2 { return c }
@@ -4170,12 +4180,16 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
             let n = pts.len();
             let (e,before) = if end == 0 { (pts[0],pts[1]) } else { (pts[n-1],pts[n-2]) };
             // (one ending at a touch already ends there, and not at the next touch on)
-            if touches.iter().any(|u| distance(u.at,e) <= tol.on_curve()) { continue }
+            if touches.iter().chain(&corners).any(|u| distance(u.at,e) <= tol.on_curve()) { continue }
             let out = sub(e,before);
-            let Some(u) = touches.iter().filter(|u| {
+            let ahead = |u: &&Touch| {
                 let d = distance(u.at,e);
                 d > tol.length() && d <= 2.*u.radius.max(h0) && dot(sub(u.at,e),out) > 0.7*d*norm(out)
-            }).min_by(|x,y| distance(x.at,e).total_cmp(&distance(y.at,e))) else { continue };
+            };
+            let Some(u) = touches.iter().filter(ahead).chain(corners.iter().filter(ahead).filter(|u| {
+                let way = sub(u.at,e);
+                u.branches.iter().any(|&d| dot(d,way).abs() > BRANCH_LEAN*norm(way))
+            })).min_by(|x,y| distance(x.at,e).total_cmp(&distance(y.at,e))) else { continue };
             if end == 0 { pts.insert(0,u.at) } else { pts.push(u.at) }
             moved = true;
         }

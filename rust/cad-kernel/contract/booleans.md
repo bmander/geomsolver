@@ -335,7 +335,7 @@ end at one corner, each leaving it along a face of the other's, find it at one v
 moved onto the corner. Moved off the one that minted it alone, the corner stood twice, a
 ten-thousandth apart, and the wall both run on did not close (the 3DBenchy's well, its foot rounded
 1.3 or 0.8 instead of 1; no small case of it is known, so it is held by the solver's slow tier,
-`benchy::a_round_of_the_hull_is_thickened_by_one_number`).
+`benchy::a_round_of_the_hull_is_changed_by_one_number`).
 
 ## Two pieces round the same edges, no farther apart than those were merged at, are one
 

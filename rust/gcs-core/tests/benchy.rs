@@ -223,7 +223,7 @@ const HULL: &str = "unit mm\nuse std\nuse hull\nvessel := hull.Hull()\n";
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about four minutes: the hull drawn and built three times")]
 fn the_hull_is_widened_by_one_number() {
     each_alone(HULL, &[
-        ("hull", "beam", "1.08", &["vessel.body", "vessel.basin", "vessel.gunwale", "vessel.open"], &[]),
+        ("hull", "beam", "1.04", &["vessel.body", "vessel.basin", "vessel.gunwale", "vessel.open"], &[]),
         ("hull", "shell", "2.4mm", &["vessel.body", "vessel.basin"], &["vessel.gunwale", "vessel.open"]),
     ]);
 }
@@ -238,13 +238,24 @@ fn the_deck_is_raised_by_one_number() {
     ]);
 }
 
-/// **The hull's rounds thickened, and its hawse pipes bored wider.**
+/// **The gunwale raised over the floor at its lowest, and over the foredeck.**
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about five minutes: the hull drawn and built three times")]
+fn the_sheer_is_raised_by_one_number() {
+    each_alone(HULL, &[
+        ("hull", "waist_rail", "2.5mm", &["vessel.body", "vessel.gunwale"], &["vessel.basin"]),
+        ("hull", "bow_rail", "7mm", &["vessel.body", "vessel.gunwale"], &["vessel.basin"]),
+    ]);
+}
+
+/// **The hull's rounds made larger or smaller, and its hawse pipes bored wider.**  The rims' two
+/// rounds fill the ledge under the gunwale, so theirs is made smaller.
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about five minutes: the hull drawn and built four times")]
-fn a_round_of_the_hull_is_thickened_by_one_number() {
+fn a_round_of_the_hull_is_changed_by_one_number() {
     each_alone(HULL, &[
         ("hull", "well_foot", "1.3mm", &["vessel.body", "vessel.basin"], &["vessel.gunwale", "vessel.open"]),
-        ("hull", "rail_round", "0.3mm", &["vessel.body", "vessel.gunwale"], &["vessel.basin", "vessel.open"]),
+        ("hull", "rail_round", "0.17mm", &["vessel.body", "vessel.gunwale"], &["vessel.basin", "vessel.open"]),
         ("hull", "hawse_r", "1.6mm", &["vessel.open"], &["vessel.body"]),
     ]);
 }
