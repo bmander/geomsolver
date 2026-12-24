@@ -129,9 +129,11 @@ fn an_extent_along_an_axis_is_the_prism_along_the_normal() {
 /// the set is no prism: it stays the region it says.
 #[test]
 fn an_extent_along_a_leaning_direction_stays_a_region() {
-    let e = solved(&format!("{RECT}lean := axis(origin: std.origin) hint(dir: (0, 1, 1))\n\
-        fix((0, 1, 1)) lean\n\
-        s := solid(std.solids.Between(sec, along: lean, from: 10mm, to: 30mm))\n"));
+    let e = solved(&format!("{RECT}l0 := point\nfix((0, 0, 0)) l0\nl1 := point\nfix((0, 1, 1)) l1\n\
+        lean := line(l0, l1)\n\
+        s := solid({{ p | some h: p in sec at(along: n) h\n\
+                       l0 distance(>= 10mm, along: lean) p\n\
+                       l0 distance(<= 30mm, along: lean) p }})\n"));
     assert!(matches!(def(&e, "s"), SolidDef::Region { .. }), "{:?}", def(&e, "s"));
 }
 

@@ -27,8 +27,9 @@ use crate::vocab::Cmp;
 /// The sweep a region's terms define, where an entry recognises them; `None` otherwise.  Every
 /// number recognised is stated: a term reading an unknown of the drawing stays the region's.
 pub fn recognised(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
-    through(terms).or_else(|| prism(sk, terms)).or_else(|| revolution(sk, terms))
-        .or_else(|| boolean(terms))
+    through(terms).or_else(|| prism(sk, terms))
+        .or_else(|| prism(sk, &along_the_normal(sk, terms)?))
+        .or_else(|| revolution(sk, terms)).or_else(|| boolean(terms))
 }
 
 /// **A prism through everything** (#737, #746): the points whose foot on a drawn face's plane is
@@ -198,19 +199,18 @@ fn revolution(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
 /// normal runs against y, bounds the same points as an ordinate of at most 52 along that normal —
 /// so it is written as that one, and a set saying a prism by a world's axis is recognised as the
 /// prism it is.  Only where nothing the two read can move: the axis, the point it is measured from
-/// and the section's plane all held, and the number stated.  Any other stays as written, the
-/// general set's.  A bound a set of its own states (`p in top`) keeps the name its face takes.
-pub fn along_the_normal(sk: &Sketch, terms: &mut [RegionTerm]) {
-    let Some((face, name)) = terms.iter().find_map(|t| match t.shape {
-        RegionShape::Section { face } if t.cmp == Cmp::Le => Some((face, t.name.clone())),
+/// and the section's plane all held, and the number stated.  Any other stays as written, and
+/// `None` where none is rewritten.
+fn along_the_normal(sk: &Sketch, terms: &[RegionTerm]) -> Option<Vec<RegionTerm>> {
+    let face = terms.iter().find_map(|t| match t.shape {
+        RegionShape::Section { face } if t.cmp == Cmp::Le => Some(face),
         _ => None,
-    }) else { return };
-    let Some((frame, origin)) = face_plane(sk, face) else { return };
-    if !sk.plane_fixed(frame) {
-        return;
-    }
+    })?;
+    let (frame, origin) = face_plane(sk, face).filter(|&(f, _)| sk.plane_fixed(f))?;
+    let mut out = terms.to_vec();
+    let mut any = false;
     let (n, at) = (sk.basis(frame).normal(), sk.world_point(origin as usize));
-    for t in terms.iter_mut().filter(|t| t.name == name) {
+    for t in &mut out {
         let RegionShape::Plane { along, from, sign } = t.shape else { continue };
         let from = from as usize;
         let held = sk.direction_held(along) && sk.point_held(from) && sk.points[from].chart.is_none()
@@ -236,7 +236,9 @@ pub fn along_the_normal(sk: &Sketch, terms: &mut [RegionTerm]) {
         t.hi = hi;
         t.cmp = cmp;
         t.shape = RegionShape::Plane { along: EntRef::frame(frame), from: origin, sign: 1.0 };
+        any = true;
     }
+    any.then_some(out)
 }
 
 /// **The rule's names written on a region's terms** (#765), for the region no entry here
@@ -244,8 +246,7 @@ pub fn along_the_normal(sk: &Sketch, terms: &mut [RegionTerm]) {
 /// one edge and no hole (a circle), and an ordinate along that face's plane `near` where it bounds
 /// the points from above and `far` from below — so every reader of the region's faces (its paths,
 /// the field, a meridian, the exact solid) names them as a prism's, as a countersink's cone is.
-/// Called once the ordinates are along the planes (`program::solids::build`'s `face_planes`,
-/// `along_the_normal`).
+/// Called once the ordinates are along the planes (`program::solids::build`'s `face_planes`).
 pub fn name_terms(sk: &Sketch, terms: &mut [RegionTerm]) {
     let face_of = |t: &RegionTerm| match &t.shape {
         RegionShape::Section { face } if t.cmp == Cmp::Le => Some(*face),
