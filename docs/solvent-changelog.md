@@ -12,12 +12,48 @@ line or an axis, and may be written with no solid. A plane touches the face as i
 `v1 tangent(at: v1.origin) boundary(ring.section.side)`. Through 0.265 a revolution's faces were
 E040, "only a prism's faces are sets yet". A partial turn's ends still are.
 
+**[0.262] A value ends where its statement does.** `eps := (a + b`, then `- c) / d` on the next
+line, is one value: a line's end inside brackets ends no statement, as it never did a claim's or a
+relation's. So does a value written on one line with its body, `component c() { w := 3mm }`, end
+at the `}`, and a comment inside an expression is no part of it, `(a // the bore` and its next line
+among them. Through 0.261 a value ran to the end of its source line: the first was E001 and E103,
+the second a body with no closing `}`. A placement after a value, `w := 3mm at (1, 2)`, which was
+read and dropped, is E103.
+
+**[0.261] A face drawn is measured** (#312). `integral(EXPR over p in f)` is over a face drawn in a
+plane as over a solid's, so `std.measures`' words claim one with no solid made of it: `claim
+area(>= 80mm^2) slot`, `claim 2 * 7 * 2.51mm^2 / integral(1 over p in slot) <= 0.45` for how full a
+slot is wound, `claim moment(i: I, about: axis) f`, `claim g centroid f`. It is read off its edges,
+holes and all, exactly, where the drawing stands, so it is claimed and drives nothing yet, and its
+body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
+faces were (E040, "`slot` is a face").
+
 **[0.258] A swept claim reads what the drawing measures.** `claim over t { distance(toe, ground) <=
 2mm }` is judged at every sample of `t` and reports the one it fails by most at (`refuted at t = 90
 deg, sampling 37 poses: distance(toe, ground) = 3.1 mm`), or where it holds the one with the least
 room; over an unknown the drawing is solved again at each sample. Any other statement in the body
 that is no claim about solids is E040. Through 0.257 such a comparison was judged nowhere and said
 nothing, as a relation written there was, and one with `claim` before it was E103 (#74).
+
+**[0.257] A contact's place tied to an unknown.** `q coincident(t == s + 120deg) path` stands 120
+further along the path than `p coincident(t == s) path`: a pin may be a number times a declared
+unknown plus a number, `t == 2 * s - 30deg`, the place worked out from the unknown and no equation
+added.  Through 0.256 a pin over an unknown was the bare name, and anything else E103 (#75).
+
+**[0.254] A quantifier's name is its own** (#783). `some t in (a, b): …` and `some q in C: …` take a
+name nothing in scope has, or `some t` ranges over a declared `param t`; one that a number, a
+formal, a drawn entity or the set's own point already has is refused at the name. Through 0.253
+the quantifier hid the other silently, so `t` was one thing in its line and another beside it.
+In a definition's body it may still hide a constant of the file, as a formal may. A swept
+membership keeps its `.side` and its `at(under: m)` where it is printed (both were dropped), a body
+swept among a set's other statements is refused naming the solid it is written as, and `p
+inside(5mm) S` is refused once, not twice.
+
+**[0.253] A corner between elements declared apart.** `l1 -> l2`, both named, threads the two as a
+chain declaring them would: `l1 := line`, `l2 := line`, `l1 -> l2` is `(l1 := line) -> (l2 :=
+line)`, three points and one of them shared, wherever in the body the declarations stand.  Chains of
+names follow (`a -> b -> c -> close`), and a word at the corner is stated there (`l1 -> tangent k`).
+Through 0.252 it was refused, "neither names the point where they meet" (#35).
 
 **[0.252] Two planes, in either order.** A point standing in space that statements put on two
 planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
@@ -50,6 +86,16 @@ set's own point along an axis, `p distance(<= 30mm, along: std.y) std.origin`, i
 other point it names: through 0.238 it was measured from the place `p` was seeded at, and the
 solid stood wrong by that much with nothing said.
 
+**[0.245] Two spellings fewer.**
+
+- *`flank regular(by: tool) blank`* is written as every infix word is.  Through 0.244 the word took a
+  connective of its own, `regular(…) within blank`, which no other word had; it is refused, naming
+  this one.
+- *`std.stations.scaled` and `scaled_radius` are retired.*  They scaled a section written as
+  coordinates; a section drawn once and carried by `mapped` ([0.117]) scales whole, its arcs with it.
+- `cycle a in SOLID` is refused saying why: a solid's faces stand in no order.  Through 0.244 it was
+  "an open chain".
+
 **[0.244] A formal says which quantity it is.** `component Shaft(t: Torque) { … }`: a formal, an
 interface's member and a `param` may be typed by a named quantity (`Mass`, `Force`, `Torque`,
 `Power`, `Voltage`, `Pressure`, `Flux`, `Area` and the rest of the spec's table, §3.3), checked as a
@@ -58,11 +104,26 @@ interface's member and a `param` may be typed by a named quantity (`Mass`, `Forc
 `group`, saying nowhere what was expected.  A quantity is given and never solved for (E040), and
 its words are types: an interface of one of these names takes another.
 
+**[0.241] A line seeded at one point is its rows' to stretch** (#1056). A relation over a line whose
+two ends start in one place (`a := point hint(at: p)`, set off `p` by a distance) is taken and
+solved, the ends started apart where the solve fails from there. Through 0.240 it was refused as
+having no length in space (E061), read off the seed; it is now where both ends are held at one place.
+And a line the rows hold at one point is never solved, whichever way a `sense:` says it runs.
+
 **[0.240] An envelope is a guide** (#243). `m coincident rim` and `rim tangent(at: m) l`, `rim` a
 planar envelope and `m` and `l`'s ends standing in space, draw them in the plane the envelope's tool
 is drawn in, as a spline or a traced curve does, so `std.stations.On(rim, …)` stands on one and a
 face family runs along it. Through 0.239 a point said to be on an envelope had to be declared in its
 plane: in space it was E062.
+
+**[0.239] An element keyword as an operand is a name.** `p distance(r) axis` relates `p` to what is
+called `axis` — a formal, `component Cylinder(axis: line, r: Length) := { p | p distance(r) axis }`
+— and where nothing is, it is E101 at the word, saying how one is declared.  Through 0.238 a bare
+keyword declared an element wherever it stood, so that body measured `p` to an axis nobody wrote
+(#107).  A bare keyword still declares as a statement of its own (`line`), as the whole operand of
+a prefix word (`horizontal line`, unless a formal of the definition around it is called so), and as
+a link a `->` threads (`line -> tangent arc`).  To declare an element inside a relation with no
+`->`, write its parentheses: `a equal line()`.
 
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its

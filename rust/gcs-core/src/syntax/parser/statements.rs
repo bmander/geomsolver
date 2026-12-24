@@ -730,25 +730,18 @@ impl<'a> P<'a> {
         false
     }
 
-    /// `w := m * N / 2` — the number after `:=`, through the line's end.
+    /// `w := m * N / 2` — the number after `:=`.
     fn param(&mut self, name: Name) -> Option<StmtKind> {
         let (text, span) = self.value_after_define()?;
         Some(StmtKind::Param(ParamDecl { name, text, span, input: None }))
     }
 
-    /// The expression after a `:=` just consumed, through the line's end or a trailing
-    /// `hint(…)`, which is left for the caller.
+    /// The expression after a `:=` just consumed, to where its statement ends: the line's end —
+    /// which one inside brackets is not — a body's `}`, or a trailing `hint(…)`, left for the
+    /// caller.
     fn value_after_define(&mut self) -> Option<(String, Span)> {
-        let after = self.t[self.i - 1].1.hi as usize;
-        let (text, span, _, end) = self.raw_dimension(after);
-        if text.is_empty() {
-            self.fail("a definition says what the name is: `name := expression`");
-            return None;
-        }
-        while self.i < self.t.len() && (self.t[self.i].1.lo as usize) < end {
-            self.i += 1;
-        }
-        Some((text, span))
+        let ends = |t: &Tok| *t == Tok::P('}') || matches!(t, Tok::Ident(w) if w == "hint");
+        self.raw_until(ends, "a definition says what the name is: `name := expression`")
     }
 
     /// **`param NAME[: Type] [:= EXPR] [hint(EXPR)]`** — one of the document's inputs (§6.3):

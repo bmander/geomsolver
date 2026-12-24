@@ -162,6 +162,11 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `inlbf`, `psi`, `ksi`, `psf`, `mph` and `kph` are rows of `units::UNITS` like any other, the
   pound 0.45359237 kg and a pound-force that under 9.80665 m/s², read back in SI
   (`the_imperial_units_are_their_si_definitions`).
+- **A value ends where its statement does** ([0.262], #904 B3): `statements.rs::value_after_define`
+  reads it with the parser's one bracket scanner (`raw_until`), never by lines of the source, so a
+  line's end inside brackets, a body's `}` and a trailing `hint(…)` mean to it what they mean to
+  every other expression.  The text keeps its line breaks and comments, and `expr`'s tokenizer
+  passes over both (`a_value_ends_where_its_statement_does`).
 - **A number is named one way, and an unknown is declared** (issue #77; Solvent §3.4, §5, §6.3,
   [0.41]).  `w := 60` is a value; `param w := 60` (`ParamDecl::input`, a modifier the parser reads
   in `statements.rs::input`) marks one of the document's **inputs**, the only lines

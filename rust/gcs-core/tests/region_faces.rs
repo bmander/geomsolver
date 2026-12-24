@@ -273,3 +273,15 @@ fn a_sketch_on_a_face_leaves_a_regions_reading_of_it() {
         assert!(field.side(past) > 0.0 && field.side(over) < 0.0, "{extra:?}");
     }
 }
+
+/// A `cycle` over a solid's faces is refused for what it is (#367): the faces stand in no order, so
+/// there is nothing to close, and `repeat` runs over them.
+#[test]
+fn a_cycle_over_a_solids_faces_has_no_order_to_close() {
+    let src = format!("{BLOCK}cycle a in block {{\n  a round(r: 1mm) block.near\n}}\n");
+    let e = gcs_core::program::elaborate(&crate::common::parse_legacy(&src).0);
+    let said: Vec<_> = e.errors().map(|d| d.message.clone()).collect();
+    assert!(said.iter().any(|m| m.contains("`block` is a solid, and its faces stand in no order")
+        && m.contains("`repeat a in block`")), "{said:?}");
+    assert!(said.iter().all(|m| !m.contains("open chain")), "{said:?}");
+}

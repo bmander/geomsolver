@@ -616,7 +616,10 @@ it. It stays as the fast path where #699 D says so.
    the touch, and the rim's crossing of the circle was a second vertex. A root met flatly now goes
    onto a crossing found beside its edge (`flat_roots`, brep.md's A3), and the bench's spelling
    builds 0.6.3's solid again (`the_tumbling_torus_as_the_bench_spells_it_is_built_closed`).
-   `the_tumbling_torus_is_built_closed` holds the build within 1e-4 until the pockets are mended. (The Monte
+   The judge has refused that solid since it reads a hair either side of each face (#1062), at one
+   pocket's point whatever the seams
+   (`the_tumbling_torus_comes_to_one_solid_wherever_its_start_poses_seam_stands`), and
+   `closed::ring` builds the sweep by the tube road, held within 1e-6 of the volume made apart. (The Monte
    Carlo of the definition this paragraph cited, 25.260 ± 0.005, was three of its deviations low;
    the 100 000 points read one by one met no pocket, each too thin.) The road is not yet a class the dispatch admits;
    `closed::ring` builds it alone, and `closed::ring_cut_from` cut from a blank (a ring pushed into a

@@ -2371,12 +2371,18 @@ band := solid(std.solids.Prism(sg, from: -10mm, to: 10mm))
 part := solid(disc)
 band union part
 part.band.near round(r: 2mm) part.band
+given := {whole: part}
 ").unwrap();
     let out = run(&[source.to_str().unwrap(),"--where","part.volume"]);
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(!said.contains("names nothing there"),"{said}");
     assert!(said.contains("  where part.volume: `part` is not built: ") && said.contains("back over the section there"),
         "{said}");
+    // and asked by the member of a group that names it (#904 B9)
+    let out = run(&[source.to_str().unwrap(),"--where","given.whole.volume"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(!said.contains("names nothing there"),"{said}");
+    assert!(said.contains("  where given.whole.volume: `part` is not built: "),"{said}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -2698,6 +2704,40 @@ fn a_given_body_is_one_object_in_every_report() {
         assert!((span(|p| p.0) - w * px).abs() < 1e-3 && (span(|p| p.1) - h * px).abs() < 1e-3,
                 "{view}: {} × {}", span(|p| p.0) / px, span(|p| p.1) / px);
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// **`--where` reads a name that is another's** (#904 B9): a group's member naming geometry says
+/// where that geometry landed, by the name asked, and the group every member it names, through a
+/// group within it too, beside the numbers it carries.  An instance still says each point once, by
+/// its own name, and a name the source does not have is still said so.
+#[test]
+fn where_reads_a_groups_members() {
+    let dir = std::env::temp_dir().join(format!("solventc-where-group-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("arm.sv");
+    std::fs::write(&source, "unit mm\nuse std\ncomponent Arm(l: Length) {\n  in std.front {\n    \
+        a := point hint((1, 1))\n    b := point hint((9, 1))\n    ab := line(a, b)\n    \
+        horizontal ab\n    length(l) ab\n    fix((1mm, 1mm)) a\n  }\n  \
+        ends := {foot: a, tip: b, reach: l * 2}\n}\none := Arm(l: 9mm)\n\
+        top := {foot: one.ends.foot, arm: one.ends}\n").unwrap();
+    let said = |name: &str| {
+        let out = run(&[source.to_str().unwrap(), "--where", name]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().map(str::trim)
+            .filter(|l| l.contains(" = ") || l.starts_with("where ")).map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(said("one.ends.foot"), ["one.ends.foot.x = 1", "one.ends.foot.y = 1"]);
+    assert_eq!(said("one.ends"), ["one.ends.foot.x = 1", "one.ends.foot.y = 1",
+        "one.ends.tip.x = 10", "one.ends.tip.y = 1", "one.ends.reach = 18 mm"]);
+    // through a group a group names, and one number of it
+    assert_eq!(said("top.arm.tip.x"), ["top.arm.tip.x = 10"]);
+    assert_eq!(said("top.foot"), ["top.foot.x = 1", "top.foot.y = 1"]);
+    // the instance: each of its own by its own name, and its group's number
+    assert_eq!(said("one").iter().filter(|l| l.contains(".ends.")).collect::<Vec<_>>(),
+               ["one.ends.reach = 18 mm"]);
+    assert_eq!(said("one.ends.heel"), ["where one.ends.heel: the source names nothing there"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

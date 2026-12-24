@@ -58,6 +58,8 @@ pub struct VolumeReport {
     pub bad_cells: usize,
     /// Slivers lying on the boundary taken out of the volume (`peel`).
     pub peeled: usize,
+    /// Vertices inside moved to better the cells about them (`settle`).
+    pub moved: usize,
     /// Boundary edges whose node is on the surface, on a feature curve, and left straight.
     pub curved: usize,
     pub on_curves: usize,
@@ -152,6 +154,68 @@ fn peel(r: &mut Refiner,inside: Vec<u32>,facets: &[([u32;3],u32,usize)],cells: &
     (kept,boundary,peeled)
 }
 
+/// The passes `settle` makes at most, and the steps of one vertex's search.
+const PASSES: usize = 4;
+const STEPS: usize = 40;
+
+/// **Cells refinement left bad, bettered by moving a corner inside** (#510): a cell whose
+/// refinement point lies in a protecting ball is left as it is, however flat — a sliver beside a
+/// feature, with a corner or more off the boundary, which no peel can take. The cells are kept and
+/// that corner moved to where the worst of the cells about it is least bad, by the criteria
+/// refinement itself reads (`Cells::badness`): each step the best of fourteen ways round it, the
+/// step halved where none is better, every cell about it kept the way it is turned and none that
+/// meets the criteria taken out of them — so the cells left bad are among those refinement left,
+/// and beside a ball. The boundary stays where it is. Worst cell first, until a pass betters none; how many vertices moved.
+fn settle(vertices: &mut [P],tets: &[[u32;4]],boundary: &[[u32;3]],cells: &Cells) -> usize {
+    let mut held = vec![false;vertices.len()];
+    for &v in boundary.iter().flatten() { held[v as usize] = true; }
+    let mut star: Vec<Vec<u32>> = vec![Vec::new();vertices.len()];
+    for (t,q) in tets.iter().enumerate() { for &v in q { if !held[v as usize] { star[v as usize].push(t as u32); } } }
+    let ways: Vec<P> = (0..27).map(|k| [k%3,k/3%3,k/9].map(|x| x as f64-1.))
+        .filter(|d| matches!(d.iter().filter(|x| **x != 0.).count(),1 | 3)).map(|d| { let l = norm(d); d.map(|x| x/l) }).collect();
+    let mut moved = std::collections::BTreeSet::new();
+    for _ in 0..PASSES {
+        // the worst of the cells about vertex `v`, it standing at `p`: infinite where one turns over
+        // or one that was fair where it stands is fair no more
+        let worst = |vertices: &[P],v: u32,p: P| -> f64 {
+            let mut worst = 0f64;
+            for &t in &star[v as usize] {
+                let q = tets[t as usize].map(|w| if w == v { p } else { vertices[w as usize] });
+                if !(tetra::volume6(q) > 0.) { return f64::INFINITY; }
+                let b = cells.badness(q).0;
+                if b > 1. && cells.badness(tets[t as usize].map(|w| vertices[w as usize])).0 <= 1. { return f64::INFINITY; }
+                worst = worst.max(b);
+            }
+            worst
+        };
+        let mut bad: Vec<(f64,usize)> = tets.iter().enumerate()
+            .map(|(t,q)| (cells.badness(q.map(|v| vertices[v as usize])).0,t)).filter(|b| b.0 > 1.).collect();
+        bad.sort_by(|a,b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let mut changed = false;
+        for (_,t) in bad {
+            let q = tets[t].map(|v| vertices[v as usize]);
+            if cells.badness(q).0 <= 1. { continue; }
+            // of its corners inside, the one whose cells come out best
+            let mut best: Option<(f64,u32,P)> = None;
+            for &v in tets[t].iter().filter(|&&v| !held[v as usize]) {
+                let (mut p,mut step) = (vertices[v as usize],tetra::shortest_edge(q)/4.);
+                let start = worst(vertices,v,p);
+                let mut now = start;
+                for _ in 0..STEPS {
+                    if now <= 1. { break; }
+                    let next = ways.iter().map(|d| { let x: P = std::array::from_fn(|k| p[k]+step*d[k]); (worst(vertices,v,x),x) })
+                        .min_by(|a,b| a.0.total_cmp(&b.0)).expect("fourteen ways");
+                    if next.0 < now { (now,p) = next; } else { step /= 2.; }
+                }
+                if now < start && best.is_none_or(|b| now < b.0) { best = Some((now,v,p)); }
+            }
+            if let Some((_,v,p)) = best { vertices[v as usize] = p; moved.insert(v); changed = true; }
+        }
+        if !changed { break; }
+    }
+    moved.len()
+}
+
 /// The volume the refiner holds, its boundary the restricted `facets` (`Refiner::extract`).
 pub(super) fn extract(r: &mut Refiner,facets: &[([u32;3],u32,usize)]) -> Result<Volume,String> {
     let cells = r.filling.as_ref().ok_or("no criteria for the cells")?.cells.clone();
@@ -178,8 +242,9 @@ pub(super) fn extract(r: &mut Refiner,facets: &[([u32;3],u32,usize)]) -> Result<
     }))).collect();
     let boundary: Vec<[u32;3]> = facets.iter().map(|f| f.map(|v| index[&v])).collect();
     let protected: Vec<bool> = ball.iter().map(Option::is_some).collect();
+    let moved = settle(&mut vertices,&tets,&boundary,&cells);
     let mut report = VolumeReport {surface:r.report.clone(),cells:r.filling.as_ref().map(|f| f.report.clone()).unwrap_or_default(),
-        least_dihedral:180.,least_jacobian:1.,peeled,..VolumeReport::default()};
+        least_dihedral:180.,least_jacobian:1.,peeled,moved,..VolumeReport::default()};
     for &q in &tets {
         let q = q.map(|v| vertices[v as usize]);
         if !(tetra::volume6(q) > 0.) { return Err("a cell is flat in floating point".into()); }

@@ -284,6 +284,7 @@ fn expand(
     cx.map.unread = std::mem::take(&mut expansion.unread);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
+    cx.map.called = expansion.aliases.clone();
     cx.map.instances = expansion.instances.iter().filter(|i| !i.drawn || !i.path.is_empty())
         .map(|i| super::Instanced { path: super::InstPath(i.path.clone()), prefix: i.prefix.clone(),
                                     comp: i.comp, drawn: i.drawn })

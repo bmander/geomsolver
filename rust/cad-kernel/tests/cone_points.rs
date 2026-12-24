@@ -366,6 +366,30 @@ fn a_cone_lying_along_a_cylinder() {
     ] { combined_along(what,&a,&b) }
 }
 
+/// **Two surfaces tangent along a line that is no edge of either, their pair read with no closed
+/// form** (#1183): the line by its ridge, from one cone's tip to the other's or on to a rim, and the
+/// conic marched down to where it crosses the line, where the two curve alike across it
+/// (`boolean::arriving`) — each case above with `Recognised::AlongAGenerator` bypassed. A ridge
+/// stepped by a cone's radius at its frame's origin, nought at the apex, ran out of steps half a unit
+/// on, or stopped a step short of a tip; and the march down the conic was refused at a degree, or
+/// ended 5e-5 beside the line.
+#[test]
+fn whole_cones_touching_along_a_generator_by_the_general_road() {
+    generally(two_whole_cones_tangent_along_a_generator)
+}
+
+/// As above, the pairs crossing in the conic.
+#[test]
+fn whole_cones_crossing_along_a_generator_by_the_general_road() {
+    generally(two_whole_cones_tangent_along_a_generator_crossing)
+}
+
+/// As above, a cone and a cylinder.
+#[test]
+fn a_cone_lying_along_a_cylinder_by_the_general_road() { generally(a_cone_lying_along_a_cylinder) }
+
+fn generally(of: fn()) { cad_kernel::ssi::bypassing(&[cad_kernel::ssi::Recognised::AlongAGenerator],of) }
+
 /// **A line along a generator of a cone is read by its sheets**: along the cone's other sheet, past
 /// its apex, it meets the cone nowhere (the wedge's edge a grown Meissner body's corner was cut
 /// with, refused once its search had read more boxes than any may, the quadratic of both sheets
@@ -540,6 +564,49 @@ fn two_lemons_tip_to_tip_crossing_have_their_common_part() {
             both.check(1e-7).unwrap_or_else(|m| panic!("{what}: {m}"));
             let v = volume(&both);
             assert!((v-want).abs() <= 1e-9*want.max(10.),"{what}: {v} against {want}");
+        }
+    }
+}
+
+/// A rod as `Rod`, its side an extruded spline: the circle's four rational quadratic arcs raised to
+/// quartics, a surface with no closed form.
+struct Extruded(Rod);
+
+impl Along for Extruded {
+    fn side(&self) -> f64 { self.0.side }
+    fn solid(&self,o: V,g: V,n: V) -> Brep {
+        let c = add(o,add(scale(g,self.0.s),scale(n,self.0.side*self.0.r)));
+        // (its seam off the line)
+        let x = unit(add(n,scale(cross(g,n),0.3)));
+        let y = cross(g,x);
+        let at = |a: f64,b: f64| add(c,add(scale(x,a*self.0.r),scale(y,b*self.0.r)));
+        let poles = [(1.,0.),(1.,1.),(0.,1.),(-1.,1.),(-1.,0.),(-1.,-1.),(0.,-1.),(1.,-1.),(1.,0.)].map(|(a,b)| at(a,b)).to_vec();
+        let w = 0.5f64.sqrt();
+        let round = cad_kernel::nurbs::BSpline::rational(2,vec![0.,0.,0.,1.,1.,2.,2.,3.,3.,4.,4.,4.],poles,vec![1.,w,1.,w,1.,w,1.,w,1.]).unwrap();
+        prism(&Profile {names:vec![],origin:c,normal:g,
+            loops:vec![vec![ProfileEdge::Spline(std::sync::Arc::new(round.elevated(2).unwrap()))]]},0.,self.0.length).unwrap()
+    }
+    fn whole(&self) -> f64 { self.0.whole() }
+    fn section(&self) -> Vec<[f64;2]> { self.0.section() }
+    fn width2(&self,p: [f64;2]) -> f64 { self.0.width2(p) }
+    fn over(&self,poly: &[[f64;2]]) -> f64 { self.0.over(poly) }
+}
+
+/// **A cone lying along a side that has no closed form with it** (#1183), within it and crossing it:
+/// the two united against the quadrature, at three placings.
+#[test]
+fn a_cone_lying_along_an_extruded_spline() {
+    for (what,a,b) in [
+        ("within it",tip(0.,1.,1.,20.,6.),Extruded(Rod {s:-1.,length:9.,side:1.,r:3.})),
+        ("crossing it",tip(0.,1.,1.,30.,7.),Extruded(Rod {s:-1.,length:10.,side:1.,r:2.})),
+    ] {
+        let want = a.whole()+b.whole()-shared(&a,&b);
+        for k in 0..3 {
+            let (g,o) = placed(k);
+            let n = unit(cross(g,[0.3,0.5,0.8]));
+            let made = combined(&a.solid(o,g,n),&b.solid(o,g,n),Op::Union,0.).unwrap_or_else(|e| panic!("{what}, placing {k}: {e}"));
+            made.check(1e-8).unwrap_or_else(|m| panic!("{what}, placing {k}: {m}"));
+            assert!((volume(&made)-want).abs() <= 1e-9*want,"{what}, placing {k}: {} against {want}",volume(&made));
         }
     }
 }

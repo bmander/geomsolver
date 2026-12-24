@@ -344,6 +344,10 @@ pub struct Stmt {
     pub chained: Chained,
 }
 
+/// The word of a corner between two named elements (#35), `l1 -> l2`: the marker itself, which no
+/// file can define.
+pub(crate) const MARKER: &str = "->";
+
 /// How a desugared statement belongs to its written chain. Editors use this to
 /// remove a relation without leaving an invalid joint or prefix.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1937,10 +1941,13 @@ pub enum Arg {
     /// **shared contact parameter**: every contact pinned to the same name owns the one unknown,
     /// as every dimension reading a free variable shares it (issue #70, part 2).  Made by the
     /// flattener from a `SeedExpr`, `name` absolute (`leg.s` inside an instance); `seed` is the
-    /// statement's own `hint(t: …)`, put beside it by `Written::assemble`.
+    /// statement's own `hint(t: …)`, put beside it by `Written::assemble`.  The slot is `m` times
+    /// the unknown plus `c`: `t == s + 120` is 1 and 120 (#75).
     Tie {
         name: String,
         seed: Option<f64>,
+        m: f64,
+        c: f64,
         span: Span,
     },
 }

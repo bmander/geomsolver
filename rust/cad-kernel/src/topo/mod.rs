@@ -596,6 +596,19 @@ impl std::ops::Index<ShellId> for Brep {
     #[inline] fn index(&self,id: ShellId) -> &Shell { &self.shells[id.index()] }
 }
 
+/// What a face's parameters, read at points of its loops, are widened by (`Brep::parameters`).
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum Margin {
+    /// Nothing: as read.
+    None,
+    /// The largest step between two of the points, so a range read off an inverted pcurve is not
+    /// short: what a surface is boxed over (`Brep::face_bounds`).
+    Step,
+    /// To hold the face though a pcurve bulges between points: a sixteenth of each side, or to a
+    /// whole period where that comes near one. What a meeting is sought over.
+    Whole,
+}
+
 impl Brep {
     /// Start building a new [`Brep`] with an [`Editor`].
     pub fn editor() -> Editor { Editor::new() }
@@ -930,7 +943,7 @@ impl Brep {
     /// spans and a tool is culled by, so a sample between a curve's extremes is never its edge.
     pub fn bounds(&self) -> Box3 {
         let mut b = self.edge_bounds();
-        for f in self.faces.iter().filter(|f| !f.loops.is_empty()) { widen(&mut b,f.surface.bounds_over(|| self.parameter_range(f))); }
+        for f in self.faces.iter().filter(|f| !f.loops.is_empty()) { widen(&mut b,f.surface.bounds_over(|| self.parameters(f,Margin::Step))); }
         b
     }
     /// A box about the boundary's vertices and edges (`bounds` less what a face's surface bulges
@@ -948,9 +961,7 @@ impl Brep {
     /// surface's `bounds_over` the parameters its loops reach — so a face wound round an axis many
     /// times, a thread's flank, is boxed whole, where samples a turn apart along its edges miss its
     /// sides (a ray from inside a thread read no crossing of a flank whose box stood short of it).
-    /// `range` gives those parameters as `parameter_range` reads them, read by a caller sampling its
-    /// loops already (`query::face_box`).
-    pub(crate) fn face_bounds(&self,f: &Face,range: impl FnOnce() -> [[f64;2];2]) -> Box3 {
+    pub(crate) fn face_bounds(&self,f: &Face) -> Box3 {
         let mut b = EMPTY;
         for c in f.loops.iter().flatten() {
             let e = &self.edges[c.edge.index()];
@@ -960,13 +971,12 @@ impl Brep {
                 widen(&mut b,(lo.map(|x| x-e.tol),hi.map(|x| x+e.tol)));
             }
         }
-        if !f.loops.is_empty() { widen(&mut b,f.surface.bounds_over(range)); }
+        if !f.loops.is_empty() { widen(&mut b,f.surface.bounds_over(|| self.parameters(f,Margin::Step))); }
         b
     }
-    /// The parameters a face's loops (one or more) reach: read at 17 points along each use and
-    /// widened by the largest step between two of them, so a range read off an inverted pcurve is
-    /// not short.
-    pub(crate) fn parameter_range(&self,f: &Face) -> [[f64;2];2] {
+    /// **The parameters a face's loops (one or more) reach** (#63): the one reading of them, at 17
+    /// points along each use, widened by `margin` for what a pcurve reaches between two of them.
+    pub(crate) fn parameters(&self,f: &Face,margin: Margin) -> [[f64;2];2] {
         const N: usize = 16;
         let (mut lo,mut hi,mut step) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2],[0f64;2]);
         for c in f.loops.iter().flatten() {
@@ -981,7 +991,21 @@ impl Brep {
                 last = Some(uv);
             }
         }
-        [[lo[0]-step[0],hi[0]+step[0]],[lo[1]-step[1],hi[1]+step[1]]]
+        match margin {
+            Margin::None => {}
+            Margin::Step => for k in 0..2 { lo[k] -= step[k]; hi[k] += step[k]; },
+            Margin::Whole => {
+                let periods = f.surface.periods();
+                for k in 0..2 {
+                    let grow = (hi[k]-lo[k])/16.+crate::util::part::PART*(1.+lo[k].abs().max(hi[k].abs()));
+                    match periods[k] {
+                        Some(p) if hi[k]-lo[k]+2.*grow >= p => hi[k] = lo[k]+p,
+                        _ => { lo[k] -= grow; hi[k] += grow; }
+                    }
+                }
+            }
+        }
+        [[lo[0],hi[0]],[lo[1],hi[1]]]
     }
     /// The diagonal of `bounds`, the scale tolerances are taken against.
     pub fn size(&self) -> f64 {
