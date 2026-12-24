@@ -75,7 +75,7 @@ pub(super) fn sheet_body(lit: &SetLit) -> Option<SheetBody> {
     for w in &relations {
         let on_ruling = w.word.text == "coincident" && w.ops.len() == 2
             && bare(&w.ops[0]) == Some(p)
-            && matches!(w.args.as_slice(), [OpArg::Within { key, lo, hi }]
+            && matches!(w.args.as_slice(), [OpArg::Within { key, lo, hi: Some(hi), .. }]
                 if key.text == "t" && lo.0.trim() == "0" && hi.0.trim() == "1");
         if on_ruling && m.is_none() {
             let [x, y] = decls.get(bare(&w.ops[1])?)?.1?;

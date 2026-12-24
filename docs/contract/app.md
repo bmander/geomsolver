@@ -832,6 +832,19 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `Scrub.live` back to zero; the triple rocker's timeline clamped at its limit; an edit at home
   followed only once idle or asked, and one at an instant stood back there; the V-twin scrubbed
   with nothing cut again in the box.
+- **The interference panel** (#539, #540; `app/interference-panel.ts`, `app/interference.ts`,
+  *Solution ▸ Check interference…*): every pair of the solids shown checked for shared material,
+  where the drawing stands — at the instant the timeline shows — or over a parameter it declares,
+  what `solventc --interference` reports.  Asked for and never run by itself: it builds every solid
+  exactly.  An `interference` job in its own instance of the mesh worker steps the core's check
+  (`InterferenceCheck`, `clear::Checking`, FFI `gcs_interference_*`), saying where it stands and
+  what it has found so far; Stop ends it at its next step and keeps that.  The rows are the core's
+  sentences (`report::checked_json`).  **A row clicked shows its finding**: the timeline at the
+  instant the pair is worst at, its solids selected, and a ball as wide as the material is deep
+  at the point it is deepest (`SketchView.mark`, drawn over the solids).  A check is of one text,
+  one pose, one instant and one set of solids shown (`InterferenceChecking.isOf`): once any has
+  changed its findings are dimmed as an earlier drawing's and a row shows nothing.
+  `web/src/test/interference.test.ts`.
 - **The model outline** (#435; `overview::outline`, FFI `gcs_elab_outline_json`,
   `Document.outline`, `core/outline.ts`; the pane `app/outline.ts`, its verbs `app/hidden.ts`):
   every instance the document makes and its members, as a tree — an *outline*, not a feature

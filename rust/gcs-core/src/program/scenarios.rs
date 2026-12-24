@@ -400,6 +400,12 @@ impl Reading<'_> {
     fn requirement(&self, r: &crate::syntax::RequirementText) -> Result<Requirement, Fault> {
         let word = r.output.word();
         let of = self.applied(&r.of, word)?;
+        if r.output.component() && !matches!(of, Applied::Ent(e) if e.kind == EntKind::Point) {
+            return Err((Code::E040, Some(r.of.span), format!(
+                "`{word}` is read at a point, and `{}` is none",
+                crate::syntax::ref_text(&r.of)
+            )));
+        }
         let along = r.along.as_ref().map(|d| self.direction(d)).transpose()?;
         let count = match &r.count {
             None => None,

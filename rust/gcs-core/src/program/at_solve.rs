@@ -12,7 +12,7 @@
 //! stands.  What still comes out otherwise where the drawing solves is said here, at the
 //! document's statement that made the block, rather than built wrong.
 use super::{own_values, public_path, Code, Diag, Elaborated, SourceMap, Stood};
-use crate::flatten::FaceRead;
+use crate::flatten::{Drawn, FaceRead};
 use crate::model::{EntKind, EntRef, Sketch};
 use crate::solid::faces::{face_paths, Layered, Layers};
 use crate::syntax::Span;
@@ -82,6 +82,7 @@ pub(super) fn read_again(sk: &Sketch, map: &SourceMap) -> Vec<Diag> {
         })).collect();
     let lays: BTreeSet<&str> = reads.filter_map(|r| match r {
         FaceRead::Along(a) => Some(a.solid.as_str()),
+        FaceRead::Through(t) => Some(t.solid.as_str()),
         _ => None,
     }).collect();
     let read: Read = meets.union(&lays).filter_map(|&solid| {
@@ -180,6 +181,47 @@ pub(super) fn unmade(sk: &Sketch, map: &SourceMap, said: &[Diag]) -> Vec<Diag> {
     out
 }
 
+/// **A point on no face** (#993, W122): each statement whose blocks over a solid's faces ask
+/// `p in a` of a drawn point (`flatten::ThroughRead`) and make nothing by it, the point being on
+/// none of the faces asked where the drawing stands in `sk`: said once at the statement, with how
+/// far the nearest of them is.  Never where a face it was asked of is not read, nor at a statement
+/// `said` already.
+pub(super) fn off_every_face(sk: &Sketch, map: &SourceMap, said: &[Diag]) -> Vec<Diag> {
+    let _holding = sk.caches.held.open();
+    let mut layered: BTreeMap<&str, Option<Layered>> = BTreeMap::new();
+    // the nearest of the faces each point was asked of, by statement and solid; `None` once one
+    // holds it, is not read, or its block is made without it (`p not in a`)
+    let mut near: BTreeMap<(Span, &str, &str), Option<f64>> = BTreeMap::new();
+    for w in &map.along {
+        for r in &w.reads {
+            let FaceRead::Through(t) = r else { continue };
+            let read = layered.entry(&t.solid).or_insert_with(|| {
+                let e = map.ent_named(&t.solid).filter(|e| e.kind == EntKind::Solid)?;
+                Layered::read(sk, &Layers::of(sk, e.i()), &face_paths(sk, e.i())).ok()
+            });
+            let off = (|| {
+                let Drawn::Point(p) = drawn(sk, |n| map.ent_named(n), &t.point)? else { return None };
+                let faces = read.as_ref()?.faces(t.layer);
+                if t.held || w.truth.value() || faces.through(&t.face, p)?.ok()? { return None }
+                faces.off(&t.face, p)?.ok()
+            })();
+            let best = near.entry((w.at, &t.solid, &t.point)).or_insert(Some(f64::INFINITY));
+            *best = best.zip(off).map(|(a, b)| a.min(b));
+        }
+    }
+    near.into_iter().filter(|((at, ..), _)| !said.iter().any(|d| d.span == *at))
+        .filter_map(|((at, solid, point), off)| {
+            let far = match off? {
+                d if d.is_finite() => format!(", the nearest {}{} away",
+                    crate::expr::reading(crate::constraints::SpecKind::Length, d), sk.units.name()),
+                _ => String::new(),
+            };
+            Some(Diag::new(Code::W122, at, None, format!(
+                "`{}` is on none of the faces of `{}` asked of it{far}, so nothing is made of a \
+                 face it is on", public_path(point), public_path(solid))))
+        }).collect()
+}
+
 /// Each solid's faces where the drawing is solved, by its absolute name, where its boundary says:
 /// which meet and how each lies, in each of its layers — a read is asked again in the layer it
 /// was read in (#879).
@@ -213,9 +255,13 @@ fn along(sk: &Sketch, map: &SourceMap, read: &Read) -> Vec<Diag> {
         FaceRead::Meets { solid, faces: [x, y], layer, held } => read.get(solid.as_str())
             .map_or(*held, |r| r.meets(*layer).meets(x, y)),
         FaceRead::Along(a) => (|| {
-            let d = direction(sk, |n| map.ent_named(n), &a.line)?;
+            let Drawn::Direction(d) = drawn(sk, |n| map.ent_named(n), &a.line)? else { return None };
             read.get(a.solid.as_str())?.lays(a.layer).holds(&a.face, a.along, d)?.ok()
         })().unwrap_or(a.held),
+        FaceRead::Through(t) => (|| {
+            let Drawn::Point(p) = drawn(sk, |n| map.ent_named(n), &t.point)? else { return None };
+            read.get(t.solid.as_str())?.faces(t.layer).through(&t.face, p)?.ok()
+        })().unwrap_or(t.held),
         FaceRead::Fixed(held) => *held,
     };
     let turned = map.along.iter().flat_map(|w| {
@@ -245,6 +291,13 @@ fn said(r: &FaceRead) -> Option<(&str, String)> {
             (a.solid.as_str(), format!(
                 "face `{}` is {seeded}`{} {}` where the drawing is seeded, but {solved}where it \
                  solves", a.face, a.along.word(), public_path(&a.line)
+            ))
+        }
+        FaceRead::Through(t) => {
+            let (seeded, solved) = if t.held { ("", "not ") } else { ("not ", "") };
+            (t.solid.as_str(), format!(
+                "`{}` is {seeded}on {} where the drawing is seeded, but {solved}where it solves",
+                public_path(&t.point), crate::vocab::face_quoted(&format!("{}.{}", t.solid, t.face))
             ))
         }
         FaceRead::Meets { solid, faces: [x, y], held, .. } => {
@@ -279,10 +332,19 @@ fn more(n: usize, noun: &str) -> String {
     }
 }
 
+/// **What `name` stands for to a `when` over faces** (#763, #993), where the drawing stands in
+/// `sk`, each entity by `of`: a point's place in space, else a direction (`direction`).
+pub(super) fn drawn(sk: &Sketch, of: impl Fn(&str) -> Option<EntRef>, name: &str) -> Option<Drawn> {
+    if let Some(e) = of(name).filter(|e| e.kind == EntKind::Point) {
+        return Some(Drawn::Point(sk.world_point(e.i())));
+    }
+    direction(sk, of, name).map(Drawn::Direction)
+}
+
 /// **The direction `name` stands for** (#763), where the drawing stands in `sk`, each entity by
 /// `of`: an axis's own, a line's from its first point to its second (`analysis::direction`), or a
 /// frame's `u`, `v` or `normal` (`n`) under the frame's name.
-pub(super) fn direction(sk: &Sketch, of: impl Fn(&str) -> Option<EntRef>, name: &str)
+fn direction(sk: &Sketch, of: impl Fn(&str) -> Option<EntRef>, name: &str)
     -> Option<[f64; 3]> {
     if let Some(e) = of(name) {
         return crate::diagnose::analysis::direction(sk, e).ok();
