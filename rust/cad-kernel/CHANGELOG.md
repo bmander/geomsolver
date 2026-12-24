@@ -252,6 +252,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   ordered round it by where they stand: a ball-end mill's pass beside another was refused.
 - An edge touching a surface is read against the face at the touch's foot on it: a cube cut by a ball a
   tolerance or a few off the one through its edges' middles was refused.
+- An edge ending where another edge touches a surface has for its tolerance how far the touch stands off:
+  a cube's sides cut by a torus touching its edges were built, and failed `Brep::check`.
 
 ## [0.42.2] - 2026-12-22
 

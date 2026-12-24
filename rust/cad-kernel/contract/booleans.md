@@ -291,6 +291,16 @@ axis within the reach of the lobe's).
 **Not yet**: a boss of the lobe's radius whose axis stands `1e-6` to `1e-5` off the lobe's is
 refused.
 
+## An edge ending at a touch carries how far the touch stands off its faces
+
+**Gate:** `brep::a_meeting_ending_at_a_touch_off_its_surface_says_how_far`.
+
+A meeting traced to where an edge touches one of its surfaces ends on that edge, off the surface by as
+far as the touch stands, up to the reach a touch is found within. **The edge laid there has that
+distance for its tolerance** (#711), measured at each end from its foot on each of the two faces it
+was laid between, where it is past the tolerance. Without it the solid was built with an edge off its
+face and nothing said, and failed `Brep::check`.
+
 ## An edge's touch of a surface is on the face where its foot there is
 
 **Gate:** `brep::a_cube_trimmed_by_nearly_its_midsphere_is_pinched_as_by_it`.

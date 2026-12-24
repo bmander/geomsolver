@@ -1596,6 +1596,25 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
             out[j as usize].witness = witness;
         }
     }
+    // (**and an edge ending at a touch lies on its faces as far off them as the touch stands** (#711):
+    // a meeting traced to where an edge touched one of its surfaces ends on the edge, off the
+    // surface by the touch's own distance, which nothing else measures)
+    if crossings.stands_off {
+        for i in 0..out.len() {
+            let (j,_) = rep[i];
+            if gone[i] { continue }
+            let EdgeCurve::Curve(c) = &out[j as usize].curve else { continue };
+            let ends = out[j as usize].t.map(|t| (t,c.point(t)));
+            let mut most = out[j as usize].gap.max(tol.length());
+            let mut witness = None;
+            for (t,p) in ends { for s in &between[i] {
+                let Some(foot) = foot_under(s,p,tol) else { continue };
+                let d = distance(foot,p);
+                if d > most && d <= tol.clear() { most = d; witness = Some((t,foot)); }
+            } }
+            if witness.is_some() { (out[j as usize].gap,out[j as usize].witness) = (most,witness); }
+        }
+    }
     let split = Split {pieces_of,out,rep,gone};
     crate::util::meter::go_on()?;
     // 5. each face split by what lies on it, traced in its parameters
@@ -1666,6 +1685,8 @@ struct Crossings {
     /// how far off its surface each face may have a crossing of another operand's face on an edge of
     /// its own: the edge's tolerance, where that is any (`points_on`)
     off: BTreeMap<(Side,usize,u32),f64>,
+    /// whether any touch on a face stands off its surface by more than the tolerance
+    stands_off: bool,
 }
 
 /// Phase 2's findings: every pair of faces.
@@ -2005,6 +2026,7 @@ impl<'a> Arrangement<'a> {
             loose: Vec::new(),
             beside: vec![Vec::new();self.edges.len()],
             off: BTreeMap::new(),
+            stands_off: false,
         };
         // the faces each edge bounds
         let bounded: Sides<Vec<Vec<usize>>> = Sides::new(n,|s| {
@@ -2195,6 +2217,7 @@ impl<'a> Arrangement<'a> {
                     let place = self.located[other].face_place(fi,foot.unwrap_or(q));
                     self.say.meets(s,i,c,fi,f,q,touch,place);
                     if place == Place::Out { continue }
+                    found.stands_off |= foot.is_some_and(|f| distance(f,q) > tol.length());
                     let fresh = self.pool.pts.len();
                     let v = self.pool.at(q);
                     self.cuts[we].push((t,v));

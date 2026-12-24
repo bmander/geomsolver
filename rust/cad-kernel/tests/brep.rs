@@ -991,10 +991,32 @@ fn a_cube_trimmed_by_nearly_its_midsphere_is_pinched_as_by_it() {
             for (i,turn) in turns.iter().enumerate() {
                 let (a,b) = (cube.moved(turn),ball([0.;3],5.*SQRT_2+k*tol).moved(turn));
                 let r = boolean(&a,&b,Op::Common,tol).unwrap_or_else(|e| panic!("{k} of {tol}, turn {i}: {e}"));
+                r.check(tol).unwrap_or_else(|e| panic!("{k} of {tol}, turn {i}: {e}"));
                 assert_eq!((r.faces().len(),r.edges().len(),r.vertices().len()),(14,24,12),"{k} of {tol}, turn {i}");
                 assert!((volume(&r)-PI*(1250.-2000.*SQRT_2/3.)).abs() < 1e-3,"{k} of {tol}, turn {i}: {}",volume(&r));
             }
         }
+    }
+}
+
+/// **An edge traced to a touch carries how far the touch stands off** (#711): a torus whose inner
+/// equator touches the four edges round a cube's top, its tube a few tolerances over or under. The
+/// sides' meetings with it end on those edges, off the torus by as much, and said nothing of it: the
+/// solid was built, and failed its own check.
+#[test]
+fn a_meeting_ending_at_a_touch_off_its_surface_says_how_far() {
+    use cad_kernel::boolean::{boolean,Op};
+    let cube = block([-5.;3],[5.;3]);
+    let tol = cad_kernel::geom::tolerance(cube.size());
+    let exact = PI*PI*2.*7.*4.;
+    for k in [-5.,-2.,-1.,0.,1.,5.] {
+        let ring = cad_kernel::build::torus([0.,0.,5.],[0.,0.,1.],7.,2.+k*tol).unwrap();
+        let [whole,shared] = [Op::Union,Op::Common].map(|op| {
+            let r = boolean(&cube,&ring,op,tol).unwrap_or_else(|e| panic!("{k}, {op:?}: {e}"));
+            r.check(tol).unwrap_or_else(|e| panic!("{k}, {op:?}: {e}"));
+            volume(&r)
+        });
+        assert!((whole+shared-1000.-exact).abs() < 1e-3,"{k}: {whole} and {shared}");
     }
 }
 
