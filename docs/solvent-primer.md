@@ -89,8 +89,8 @@ place needs no arithmetic:
 - `hint(at: P, (3, 4))`, `P` a plane, is in `P`'s own coordinates (1.12).
 
 A place drawn in another view is read in space and projected into the seeded point's view. A point
-in space is seeded `hint((x, y, z))`. Seeds settle in statement order, so one reading a seed written
-below reads its provisional start. A geometry read is a length: write `pin.x - 10mm`, not
+in space is seeded `hint((x, y, z))`. A seed may read one written
+below it (0.278). A geometry read is a length: write `pin.x - 10mm`, not
 `pin.x - 10`. A value may **not** read geometry, since a seed must never change what a document
 says. An unbound numeric formal (1.8) reads as 0 in a hint.
 
@@ -1703,8 +1703,7 @@ line, not an `axis` (a revolution's takes either, 1.14).
 plane `u × v`, up out × u, so `v` need not be square to `u`: it picks the plane and which side is
 up. `P.origin` (drawn in `P`, held at `(0, 0)`) lies on both axes, so where the axes stand the plane
 stands; `P.normal` is the axis along `u × v` through `P.origin`, read wherever an axis is (`l
-parallel P.normal`, `plane(u: P.normal, v: P.u)`) and adding no freedom — declare `P` before
-anything naming it; two held axes that do not meet are E067. A point drawn in a plane names it as
+parallel P.normal`, `plane(u: P.normal, v: P.u)`) and adding no freedom; two held axes that do not meet are E067. A point drawn in a plane names it as
 `p.plane` (`t perpendicular p.plane`); one standing in space has none (E040). A plane over a
 line stands on it, and over two lines sharing an end, at that end. **A slot left out mints a free
 axis**: `P := plane` is seven freedoms, `plane(u: std.x)` mints only `P.v`. A minted axis starts as the front's unless seeded,

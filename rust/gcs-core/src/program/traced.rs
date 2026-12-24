@@ -193,7 +193,9 @@ pub(super) fn build_traced(sk: &Sketch, res: &Resolver, d: &Decl, st: &Stmt, pro
         return Err((Code::E103, dg.span, dg.message.clone()));
     }
     let traced = ex.aliases.get(&of.point).cloned().unwrap_or_else(|| of.point.clone());
-    let body: Vec<&Stmt> = ex.flat.iter().collect();
+    // a declaration read by one written above it is lowered first (P2)
+    let flat = super::ordered::ordered(ex.flat, super::ordered::Needs::Traced);
+    let body: Vec<&Stmt> = flat.iter().collect();
     let mut low = Lowering::new(sk.units, &vars, formals);
     let angle = |name: &str| comp.formals.iter().any(|f| f.name.text == name && f.ty == Ty::Angle);
     low.swept = running[0].0.text.clone();

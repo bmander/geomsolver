@@ -921,8 +921,9 @@ before ports 0.9 s to 0.4 s.
   text over scope parameters; failing that, a text naming a dotted scalar is kept (`settle_seed`,
   `reads_geometry`) with every dotted name resolved to its absolute name in `Decl::seed_names`
   (`rescope_seeds`, via `lookup`; never rewritten into the text); `program::build` records each as a
-  `Deferred` and `settle_deferred` works them out after every kind is built, in statement order
-  (`seed_read`, `place_of`).  A read is a `Length` where the document names a unit, else a bare
+  `Deferred` and `settle_deferred` works them out after every kind is built, in statement order,
+  round after round until one moves nothing, so a seed may read one written below it ([0.278];
+  seeds in a circle keep the first round's) (`seed_read`, `place_of`).  A read is a `Length` where the document names a unit, else a bare
   number (`seed_eval`).  A `param` may not read geometry, and `commit_seeds` never writes an
   expression back, so P3 holds.  A sheet `hint(at: …)` bearing is `substitute`d over the scope's
   numbers, printed **with their unit** (`of_vals`: `(180deg)`, `(150mm)`).
@@ -1278,3 +1279,35 @@ before ports 0.9 s to 0.4 s.
   over `ends.0`, `ends.1`, … by absolute name, closed (a `cycle` runs over it).  A list's last
   item is a reference as the others are (`inst_arg` ends a bare one at `]`).
   `tests/lists.rs` is the gate.
+
+## The laws
+
+What the language promises of every document, whatever is in it (#61 §3).  Each is held over the
+documents of `rust/examples/` by `tests/guarantees.rs`, the heavy ones in the slow tier; a new
+document joins by being there.
+
+- **A document is a set of statements** (P2, [0.278]): with the statements of every body shuffled —
+  the document's, its components', its blocks', its sets' and its modules' — it says the same
+  diagnostics, holds the same entities and stated relations, starts at the same seeds, has the same
+  freedoms and surpluses, and solves to the same drawing.  Two passes read a body in an order of
+  their own: `flatten/above.rs` walks a statement after the sets, chains and paths it is walked
+  over, and `program/ordered.rs` puts a flat statement after what its build needs made
+  (`Needs::Drawing`), or, in a traced body, after everything it reads (`Needs::Traced`).  Both
+  leave a body that reads only what is above it as written.  **A new construct whose build looks
+  another statement up is given its arm there**; it never says "declare it first".  A list of rows
+  is not read by position: a development's `f` and `g` are told apart by what the rows say
+  (`development_body`), not by which is first.
+  *The exception*: where an unseeded point starts is its creation order's (`program::scatter`,
+  `SourceMap::unseeded`), and so may be the branch found from it.  The gate carries the starts
+  across before it compares solutions.
+- **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
+  the document states; the text it gives solves to where the drawing stood, committing it again
+  unmoved changes nothing past round-off, and the text of a statement more than one instance path
+  reaches is untouched.  So a point nothing seeds is recorded even at the origin (left bare it
+  would start scattered), and an argument list whose names a corner round took for its corner is
+  the author's still, never written over with a pose.  A driving deflection is solved to the
+  accuracy of the mesh laid out where the solve starts, so its document is held to the rest.
+  `tests/anonymous.rs`, `tests/seeds.rs`, `tests/make_component.rs` and `tests/open_joint.rs` hold
+  the cases.
+- **A hint states nothing** (P3): with every seed moved, a document states the same relations of
+  the same entities.  A hint chooses among solutions and never what they are.

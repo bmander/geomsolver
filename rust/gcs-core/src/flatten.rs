@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // Expansion state stays here; each private module owns one phase of the walk.
 mod values;
+mod above;
 mod emitted;
 mod expand;
 mod bindings;

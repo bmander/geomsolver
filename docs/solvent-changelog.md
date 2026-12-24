@@ -4,6 +4,17 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.278] Statements in any order.** A statement may stand above anything it reads, in the document,
+a component, a block or a traced body (P2, #61). Through 0.277 some were refused or misread unless
+what they read came first: a solid or an envelope of a set defined below it, a chain given to a face
+family, a traced or rated component whose points stood below the relations over them, a line drawn
+over the end another line mints, a face cut by a face below it, a plane square to another's own axes, `tangent(at: h)` above what
+puts `h` on the curve, and a seed reading a seed written below it. A point nothing seeds still starts
+where the implementation puts it, so a drawing with several solutions may come to another of them;
+seed the point to choose. And two repairs to a solve written back: a line written over its corners
+and rounded, `line(p, q) -> round(r: 5mm)`, keeps `p` and `q`, which were overwritten with a pose;
+and a point solved to the origin with no seed is given one.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

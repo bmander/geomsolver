@@ -159,7 +159,8 @@ pub struct DevelopmentBody {
 
 /// **What a component says, if it says a development** (`std.panels.Development`'s body, or one
 /// like it): a `set`, a `point` and a `Length` among its formals, and an isometry along rulings in
-/// its body — two rate rows equal to two others' and an angle row reading the first's rate.
+/// its body — two rate rows equal to two others' and an angle row reading one's rate, which is `f`,
+/// whichever of the two is written first.
 pub fn development_body(comp: &crate::syntax::Component) -> Option<DevelopmentBody> {
     if comp.set.is_some() {
         return None;
@@ -172,18 +173,23 @@ pub fn development_body(comp: &crate::syntax::Component) -> Option<DevelopmentBo
     let (set, home, layer) = (formal(Ty::Set)?, formal(Ty::Ent(crate::model::EntKind::Point))?,
                               formal(Ty::Length)?);
     let mut equal: Vec<String> = Vec::new();
-    let mut angled = false;
+    let mut angled = None;
     for w in comp.body.iter().filter_map(written_of) {
         match w.word.text.as_str() {
             "equal" if w.rates.len() == 2 && w.ops.len() == 2 => {
                 equal.push(bare(&w.ops[0])?.to_string());
             }
-            "angle" if w.rates.len() == 2 => angled = true,
+            "angle" if w.rates.len() == 2 => {
+                angled = w.rated_at(w.rates[0].op).and_then(Result::ok)
+                    .and_then(|i| bare(&w.ops[i])).map(str::to_string);
+            }
             _ => {}
         }
     }
-    let [f, g] = equal.as_slice() else { return None };
-    angled.then(|| DevelopmentBody { set, home, layer, f: f.clone(), g: g.clone() })
+    let [x, y] = equal.as_slice() else { return None };
+    let f = angled.filter(|f| [x, y].contains(&f))?;
+    let g = if f == *x { y.clone() } else { x.clone() };
+    Some(DevelopmentBody { set, home, layer, f, g })
 }
 
 /// A rail as the flattener resolved it: the path or the named chain's links by absolute name,
