@@ -359,7 +359,8 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
     let size = m.size(&loops.concat());
     let least = loops.iter().flatten().map(|&x| rate(m, size, x)).fold(f64::MAX, f64::min);
     if least < 0.05 {
-        let stations: Vec<(V, V)> = loops.iter().flatten().copied().zip(flat.iter().flatten().map(|a| a.normal)).collect();
+        // At the pinch itself the sheet has no normal.
+        let stations: Vec<(V, V)> = loops.iter().flatten().copied().zip(flat.iter().flatten().map(|a| a.normal)).filter(|s| rate(m, size, s.0) > PINCH).collect();
         let view = View::best(m, &stations);
         say!("  least rate {least:.1e}, view margin {:?}", view.as_ref().map(|v| v.0));
         if let Some((_, v)) = view.filter(|v| v.0 > 0.2) {
@@ -380,9 +381,10 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             }
             say!("  no view fits, {} stations at {:.3?}", stations.len(), flat[0][0].world);
         }
-        if least < 0.01 && depth > DEPTH - 3 {
+        if least < 0.01 && depth > DEPTH - FOLDS {
             return Trial::Folds;
         }
+        say!("  charted with its fold {least:.1e}: {:?} at {:.3?}, {} stations", piece.generator, flat[0][0].world, flat.concat().len());
     }
     charted(m, piece, &flat, &loops, tol, depth).map_or(Trial::Fails, Trial::Leaf)
 }
@@ -462,6 +464,9 @@ fn thin(m: &Material, arcs: &Arcs, size: V, piece: &Piece) -> bool {
     norm(twice) < 1e-3 * round
 }
 
+/// Below this rate a sheet has no normal to speak of.
+const PINCH: f64 = 1e-4;
+
 /// The least rate of the bounding sheet by its own scaled arguments.
 fn rate(m: &Material, size: V, x: V) -> f64 {
     let Some((_, t, _, grad)) = m.jet(x) else { return 1. };
@@ -492,14 +497,15 @@ pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize
     match divide(m, arcs, &piece, tol, depth, folds) {
         Err(_) if folds => {
             arcs.cuts.truncate(base);
-            solve(m, arcs, piece, tol, DEPTH - 3)
+            solve(m, arcs, piece, tol, DEPTH - FOLDS)
         }
         r => r,
     }
 }
 
-/// How often a region may be divided.
-pub const DEPTH: usize = 9;
+/// How often a region may be divided, and how often to part a fold.
+pub const DEPTH: usize = 10;
+const FOLDS: usize = 4;
 
 fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, folded: bool) -> Result<Vec<Leaf>, String> {
     let name = format!("{:?}", piece.generator);
@@ -551,7 +557,8 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         .map(|&x| m.jet(x).and_then(|j| normalised([0, 1, 2].map(|k| j.3[k] / size[k]))).unwrap_or_default())
         .collect();
     // The stations where the sheet folds.
-    let bent: Vec<bool> = args.iter().map(|&x| folded && rate(m, size, x) < 0.1).collect();
+    let rates: Vec<f64> = args.iter().map(|&x| if folded { rate(m, size, x) } else { 1. }).collect();
+    let bent: Vec<bool> = rates.iter().map(|r| *r < 0.1).collect();
     let all = bent.iter().filter(|b| **b).count() as f64;
     let q = std::f64::consts::FRAC_1_SQRT_2;
     let normals = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [q, 0., q], [q, 0., -q], [0., q, q], [0., q, -q], [q, q, 0.], [q, -q, 0.]];
@@ -580,6 +587,16 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         let (lo, hi) = h.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
         if hi - lo > 1e-6 {
             levels.extend((1..24).map(|i| i as f64 / 24. + 0.0037).map(|f| (axis, n, lo + f * (hi - lo), f)));
+        }
+    }
+    // About a pinch the sheet's normal turns half round. It is parted
+    // through the pinch itself.
+    if folded {
+        let worst = (0..args.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
+        for (axis, n) in normals.into_iter().enumerate() {
+            if wound.is_none_or(|(k, _)| k == axis) {
+                levels.push((axis, n, (0..3).map(|k| n[k] * args[worst][k] * size[k]).sum(), 0.5));
+            }
         }
     }
     // Where both uses of a stretch start at one point, a level through
@@ -645,13 +662,13 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
                     let k = side().filter(|&i| bent[i]).count() as f64;
                     bad += 2. * k * (n - k) / n;
                     if k > 0. {
-                        let w: Vec<V> = side().filter_map(|i| normalised(flat[i].normal)).step_by((n as usize / 160).max(1)).collect();
+                        let w: Vec<V> = side().filter(|&i| rates[i] > PINCH).filter_map(|i| normalised(flat[i].normal)).step_by((n as usize / 160).max(1)).collect();
                         seen = seen.min(chart::margin(&w));
                     }
                 }
                 let n = h.len() as f64;
                 let gain = 1. - bad / (2. * all * (n - all) / n).max(1e-9);
-                order.push((gain + seen, axis, way, c, f));
+                order.push((gain + 3. * seen, axis, way, c, f));
                 continue;
             }
             order.push((10. * apart as f64 + x.min(y) + 0.1 * x.max(y) + 0.1 * f.min(1. - f), axis, n, c, f));

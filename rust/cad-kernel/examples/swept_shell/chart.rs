@@ -113,6 +113,23 @@ fn direction(grads: &[V], axis: Option<V>) -> Option<(f64, V)> {
     (best.0 > 0. || axis.is_none()).then_some(best)
 }
 
+/// The direction in a plane along a side of the smallest rectangle about
+/// these points, over a fan of rotations.
+fn snug(points: &[V], x: V, y: V) -> V {
+    let at = |c: f64| add(scale(x, c.cos()), scale(y, c.sin()));
+    let area = |c: f64| {
+        [c, c + std::f64::consts::FRAC_PI_2]
+            .map(|c| {
+                let d = at(c);
+                let (lo, hi) = points.iter().map(|p| dot(*p, d)).fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
+                hi - lo
+            })
+            .iter()
+            .product::<f64>()
+    };
+    at((0..180).map(|i| i as f64 * std::f64::consts::PI / 360.).min_by(|a, b| area(*a).total_cmp(&area(*b))).unwrap())
+}
+
 /// The largest least alignment of one direction with all of these unit
 /// gradients. Negative where no projection carries them.
 pub fn margin(grads: &[V]) -> f64 {
@@ -182,20 +199,7 @@ pub fn candidates<'a>(material: &'a Material<'a>, loops: &[Vec<V>]) -> Vec<(f64,
     }
     if let Some((m, e)) = direction(&grads, None).filter(|b| b.0 > 0.) {
         let (x, y) = across(e);
-        // Smallest enclosing rectangle over a fan of rotations.
-        let area = |c: f64| {
-            let a = add(scale(x, c.cos()), scale(y, c.sin()));
-            let b = cross(e, a);
-            [a, b]
-                .map(|d| {
-                    let (lo, hi) = local.iter().map(|p| dot(*p, d)).fold((f64::MAX, f64::MIN), |(l, h), v| (l.min(v), h.max(v)));
-                    hi - lo
-                })
-                .iter()
-                .product::<f64>()
-        };
-        let c = (0..90).map(|i| i as f64 * std::f64::consts::PI / 180.).min_by(|a, b| area(*a).total_cmp(&area(*b))).unwrap();
-        push(m, add(scale(x, c.cos()), scale(y, c.sin())), e, false);
+        push(m, snug(&local, x, y), e, false);
     }
     out
 }
@@ -234,6 +238,9 @@ impl<'a> View<'a> {
         let normals: Vec<V> = stations.iter().filter_map(|s| normalised(s.1)).collect();
         let (margin, e) = direction(&normals, None).filter(|b| b.0 > 0.)?;
         let (x, y) = across(e);
+        let seen: Vec<V> = args.iter().filter_map(|&x| material.jet(x)).map(|j| j.0).collect();
+        let x = snug(&seen, x, y);
+        let y = cross(e, x);
         let mut view = View { material, size: material.size(&args), axes: [x, y, e], hand: 1. };
         let hands: Vec<f64> = args.iter().filter_map(|&x| view.rows(x)).map(|(_, _, m)| dot(m[0], cross(m[1], m[2]))).collect();
         view.hand = hands.iter().sum::<f64>().signum();
