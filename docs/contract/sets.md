@@ -558,7 +558,8 @@ tangent plane runs on through the pocket or the tab beyond it), which is nearer 
 past an edge reflex from the side the ball is on where the chain's own reading is of another face,
 its patch farther (`BodyFaces::nearest_face`: a lug standing proud of the plate whose side runs on
 tangent into it, past the edge it stands on the plate's top in, #952; a clevis's blend bowed in is
-still its chain's own reading there, and said): the material goes on past that edge, so the lug's cylinder run on down through the plate bounds none of it, and read as a
+still its chain's own reading there, and said), and the patch's own distance where that face is no
+farther: the material goes on past that edge, so the lug's cylinder run on down through the plate bounds none of it, and read as a
 condition it left no centre near the plate's far end, or none under the lug's rim a ball stands
 exactly its radius below (`rim_rounds::a_rim_beside_a_lug_standing_proud_is_the_balls_section_outside_the_lug`,
 `rim_rounds::a_ball_in_a_corner_its_radius_under_a_lugs_rim_is_built`); past
