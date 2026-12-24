@@ -227,27 +227,35 @@ pub(super) fn ended_on_rails(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surfac
 /// curve's wall is parted (`smooth`'s bands) — the trace, its walls meeting ever more shallowly,
 /// stops short of it (the spiroid's flank wall and its neighbour's, 1.1e-5 short: the crossing laid
 /// through one point, and neither wall parted by it), and the rail's own touch is past its end. An
-/// end is carried to a corner both walls share (`corners`) that lies on the branch run on past it:
-/// within its meeting's reach of the line its end runs along, ahead of it, and nearer than a
-/// sixty-fourth of the branch's own length. How short of the corner the trace stops is the march's
-/// last step, not the tolerance — the same thread cut at its ends a rounding apart stopped 1.0e-5 and
-/// 1.3e-5 short, the reach 1.2e-5 — and is no reading of where the branch goes.
-pub(super) fn ended_at_corners(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,corners: &[V],tol: f64) -> Curve {
-    let Some([t0,t1]) = crate::geom::curve_domain(&c) else { return c };
-    // each end, the way the branch runs on past it, and a sixty-fourth of its length
-    let ends: Vec<(V,V,f64)> = [(t0,t0+(t1-t0)/64.,-1.),(t1,t1-(t1-t0)/64.,1.)].iter().map(|&(t,inner,way)| {
-        let (p,d) = c.d1(t);
-        (p,scale(crate::util::space::normalised(d).unwrap_or([0.;3]),way),distance(p,c.point(inner)))
-    }).collect();
-    ended_on(c,a,b,tol,"at a corner both walls share",&|p: V| {
+/// end within its meeting's reach of a corner both walls share (`corners`) is the corner; one nearer
+/// it than a sixty-fourth of the branch's own length is marched on to it in both walls' parameters
+/// (`marched`), or, the walls turned from each other short of it by their fit, laid over one of them
+/// (`laid`), what carries it there a curve of its own. How short of the corner the trace stops is
+/// the march's last step, not the tolerance — the same thread cut at its ends a rounding apart
+/// stopped 1.0e-5 and 1.3e-5 short, the reach 1.2e-5 — and is no reading of where the branch goes;
+/// nor is the way the trace runs at its end: meeting at 0.03°, its last step falls either way (a
+/// worm tapered 3.5° stopped 0.114 short of the corner, its end's tangent toward it or, a wall
+/// 1e-13 off, straight back, #1104).
+pub(super) fn ended_at_corners(c: Curve,a: &Brep,sa: &Surface,b: &Brep,sb: &Surface,corners: &[V],tol: f64) -> Vec<Curve> {
+    let mut c = ended_on(c,a,b,tol,"at a corner both walls share",&|p: V| {
         let reach = reach(sa,sb,p,tol);
-        let &(_,ahead,within) = ends.iter().min_by(|x,y| distance(x.0,p).total_cmp(&distance(y.0,p)))?;
-        let on = |q: V| {
-            let w = sub(q,p);
-            distance(q,p) <= reach || (dot(w,ahead) > 0. && norm(w) <= within && norm(sub(w,scale(ahead,dot(w,ahead)))) <= reach)
-        };
-        corners.iter().copied().filter(|&q| on(q)).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p))).map(|q| (q,None))
-    })
+        corners.iter().copied().filter(|&q| distance(q,p) <= reach).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p))).map(|q| (q,None))
+    });
+    let mut more = Vec::new();
+    for &q in corners {
+        let Some([t0,t1]) = crate::geom::curve_domain(&c) else { break };
+        // the end nearer the corner, and a sixty-fourth of the branch's length there
+        let (p,within) = [(t0,t0+(t1-t0)/64.),(t1,t1-(t1-t0)/64.)].map(|(t,inner)| (c.point(t),distance(c.point(t),c.point(inner))))
+            .into_iter().min_by(|x,y| distance(x.0,q).total_cmp(&distance(y.0,q))).unwrap();
+        if distance(p,q) > within || distance(p,q) <= ON*tol { continue }
+        let boxes = [a,b].map(|w| parameters_of(&Located::new(w,tol)));
+        let (kept,end) = marched(c.clone(),[sa,sb],boxes,q,within,tol);
+        if let Some(end) = end { c = kept; more.push(end); continue }
+        let Some(end) = laid([sa,sb],p,q,tol) else { continue };
+        if crate::debug() { eprintln!("general: a branch laid {:.3e} on to the corner both walls share, {q:?}",distance(p,q)) }
+        more.push(end);
+    }
+    std::iter::once(c).chain(more).collect()
 }
 
 /// **A branch beside the path an edge's fan and its face's wall share, carried on to the corner it
@@ -276,46 +284,58 @@ fn completed(c: Curve,[sa,sb]: [&Surface;2],located: &[Located;2],boxes: [[[f64;
             more.extend(end);
             continue
         }
-        let Some([t0,t1]) = crate::geom::curve_domain(&c) else { break };
-        // where the branch passes nearest the corner: read at points along it, then by its inverse
-        let n = 512;
-        let tq = (0..=n).map(|k| t0+(t1-t0)*k as f64/n as f64).min_by(|x,y| distance(c.point(*x),q).total_cmp(&distance(c.point(*y),q))).unwrap();
-        let tq = { let t = c.inverse(q).clamp(t0,t1); if distance(c.point(t),q) < distance(c.point(tq),q) { t } else { tq } };
-        let gap = distance(c.point(tq),q);
-        if gap > REACHED*size { continue }
-        // (a branch passing the corner and running on beside the walls' path, where the two touch,
-        // cut there: what runs on is that path traced again — the hypoid's heel, its branch run
-        // 5e-4 of the roll past its corner along the path and laid over it, the strip beyond the
-        // corner left unparted)
-        let length = |a: f64,b: f64| (0..64).map(|k| distance(c.point(a+(b-a)*k as f64/64.),c.point(a+(b-a)*(k+1) as f64/64.))).sum::<f64>();
-        // the side kept: away from the corner, the longer
-        let inward = if tq <= t0 { 1. } else if tq >= t1 { -1. } else if length(t0,tq) >= length(tq,t1) { -1. } else { 1. };
-        // (and from there back along it to where the trace lies on both walls, to their
-        // fit: beside the corner the two walls meet ever more shallowly and the trace strays —
-        // the hypoid's toe, its branch passing its corner 9.9e-6 off the flank's wall — the rest
-        // carried on to the corner by the march, which holds to both)
-        let on_both = |t: f64| { let p = c.point(t); [sa,sb].iter().all(|s| distance(s.point(s.inverse(p)),p) <= crate::tolerant::ON_CURVE*tol) };
-        let far = if inward > 0. { t1 } else { t0 };
-        let Some(tc) = (0..=256).map(|k| tq+(far-tq)*k as f64/256.).find(|&t| on_both(t)) else { continue };
-        if tc != t0 && tc != t1 {
-            let keep = if inward > 0. { [tc,t1] } else { [t0,tc] };
-            match &c {
-                Curve::BSpline(b) => c = Curve::BSpline(Arc::new(b.segment(keep))),
-                _ => continue,
-            }
-        }
-        if distance(c.point(tc.clamp(t0,t1)),q) <= ON*tol { continue }
-        let Some([k0,k1]) = crate::geom::curve_domain(&c) else { break };
-        let p = [c.point(k0),c.point(k1)].into_iter().min_by(|x,y| distance(*x,q).total_cmp(&distance(*y,q))).unwrap();
-        match carried(sa,sb,boxes,p,q,tol) {
-            Some(m) => {
-                if crate::debug() { eprintln!("general: a branch carried {gap:.3e} on to the corner it is born at, {q:?}") }
-                more.push(m)
-            }
-            None => if crate::debug() { eprintln!("general: a branch {gap:.3e} short of the corner {q:?} not carried there") },
-        }
+        let (kept,end) = marched(c,[sa,sb],boxes,q,REACHED*size,tol);
+        c = kept;
+        more.extend(end);
     }
     std::iter::once(c).chain(more).collect()
+}
+
+/// `completed`'s march of the branch `c` on to the corner `q` it is born at, where it passes or stops
+/// within `within` of it: the branch, cut where it passes the corner or strays off either wall, and
+/// what carries it on to the corner, if anything does.
+fn marched(mut c: Curve,[sa,sb]: [&Surface;2],boxes: [[[f64;2];2];2],q: V,within: f64,tol: f64) -> (Curve,Option<Curve>) {
+    let Some([t0,t1]) = crate::geom::curve_domain(&c) else { return (c,None) };
+    // where the branch passes nearest the corner: read at points along it, then by its inverse
+    let n = 512;
+    let tq = (0..=n).map(|k| t0+(t1-t0)*k as f64/n as f64).min_by(|x,y| distance(c.point(*x),q).total_cmp(&distance(c.point(*y),q))).unwrap();
+    let tq = { let t = c.inverse(q).clamp(t0,t1); if distance(c.point(t),q) < distance(c.point(tq),q) { t } else { tq } };
+    let gap = distance(c.point(tq),q);
+    if gap > within { return (c,None) }
+    // (a branch passing the corner and running on beside the walls' path, where the two touch,
+    // cut there: what runs on is that path traced again — the hypoid's heel, its branch run
+    // 5e-4 of the roll past its corner along the path and laid over it, the strip beyond the
+    // corner left unparted)
+    let length = |a: f64,b: f64| (0..64).map(|k| distance(c.point(a+(b-a)*k as f64/64.),c.point(a+(b-a)*(k+1) as f64/64.))).sum::<f64>();
+    // the side kept: away from the corner, the longer
+    let inward = if tq <= t0 { 1. } else if tq >= t1 { -1. } else if length(t0,tq) >= length(tq,t1) { -1. } else { 1. };
+    // (and from there back along it to where the trace lies on both walls, to their
+    // fit: beside the corner the two walls meet ever more shallowly and the trace strays —
+    // the hypoid's toe, its branch passing its corner 9.9e-6 off the flank's wall — the rest
+    // carried on to the corner by the march, which holds to both)
+    let on_both = |t: f64| { let p = c.point(t); [sa,sb].iter().all(|s| distance(s.point(s.inverse(p)),p) <= crate::tolerant::ON_CURVE*tol) };
+    let far = if inward > 0. { t1 } else { t0 };
+    let Some(tc) = (0..=256).map(|k| tq+(far-tq)*k as f64/256.).find(|&t| on_both(t)) else { return (c,None) };
+    if tc != t0 && tc != t1 {
+        let keep = if inward > 0. { [tc,t1] } else { [t0,tc] };
+        match &c {
+            Curve::BSpline(b) => c = Curve::BSpline(Arc::new(b.segment(keep))),
+            _ => return (c,None),
+        }
+    }
+    if distance(c.point(tc.clamp(t0,t1)),q) <= ON*tol { return (c,None) }
+    let Some([k0,k1]) = crate::geom::curve_domain(&c) else { return (c,None) };
+    let p = [c.point(k0),c.point(k1)].into_iter().min_by(|x,y| distance(*x,q).total_cmp(&distance(*y,q))).unwrap();
+    match carried(sa,sb,boxes,p,q,tol) {
+        Some(m) => {
+            if crate::debug() { eprintln!("general: a branch carried {gap:.3e} on to the corner it is born at, {q:?}") }
+            (c,Some(m))
+        }
+        None => {
+            if crate::debug() { eprintln!("general: a branch {gap:.3e} short of the corner {q:?} not carried there") }
+            (c,None)
+        }
+    }
 }
 
 /// **A branch beside a rail it cannot be told from ends on the rail** (#1038): toward the corner it
@@ -544,6 +564,45 @@ fn nearest_along(c: &Curve,[t0,t1]: [f64;2],p: V) -> (f64,f64) {
     let t = 0.5*(lo+hi);
     let dt = d(t);
     if dt <= dk { (t,dt) } else { (at(k),dk) }
+}
+
+/// **A branch carried on to its corner over one wall, the other beside it** (`ended_at_corners`,
+/// #1104): where a branch is born the walls are tangent, and fitted walls, tangent to their fit
+/// alone, meet along a curve that turns back short of the corner — `carried`'s march finds no pair
+/// past it — while from there on to the corner they stand within the tolerance of each other, any
+/// curve between them there their meeting as the kernel reads one. So the branch is run on from `p`
+/// to `q` straight in one wall's parameters, each point midway between the walls, and taken only
+/// where every point stands on both: within `ON_CURVE` tolerances of each, or no farther off a wall
+/// than the corner, a vertex of its face, stands off it itself. None where neither wall carries it.
+fn laid([sa,sb]: [&Surface;2],p: V,q: V,tol: f64) -> Option<Curve> {
+    let off = |s: &Surface,x: V| distance(s.point(s.inverse(x)),x);
+    let bound = [sa,sb].map(|s| off(s,q).max(crate::tolerant::ON_CURVE*tol));
+    [(sa,sb),(sb,sa)].into_iter().find_map(|(own,other)| {
+        let (u0,u1) = (own.inverse(p),own.inverse(q));
+        let at = |f: f64| -> Option<V> {
+            if f <= 0. { return Some(p) }
+            if f >= 1. { return Some(q) }
+            let x = own.point([u0[0]+(u1[0]-u0[0])*f,u0[1]+(u1[1]-u0[1])*f]);
+            let x = scale(add(x,other.point(other.inverse(x))),0.5);
+            [sa,sb].iter().zip(bound).all(|(s,b)| off(s,x) <= b).then_some(x)
+        };
+        let mut pts: Vec<(f64,V)> = (0..=16).map(|k| { let f = k as f64/16.; at(f).map(|x| (f,x)) }).collect::<Option<_>>()?;
+        // (each chord halved until its middle stands within a quarter of the tolerance of the curve;
+        // the last, onto the corner, within what the corner stands off its walls)
+        for _ in 0..HALVED {
+            let mut finer = vec![pts[0]];
+            for w in pts.windows(2) {
+                let f = 0.5*(w[0].0+w[1].0);
+                let m = at(f)?;
+                let sag = if w[1].0 >= 1. { bound[0].max(bound[1]) } else { 0.25*tol };
+                if distance(scale(add(w[0].1,w[1].1),0.5),m) > sag { finer.push((f,m)) }
+                finer.push(w[1]);
+            }
+            if finer.len() == pts.len() { break }
+            pts = finer;
+        }
+        polyline(&pts.into_iter().map(|x| x.1).collect::<Vec<_>>(),false)
+    })
 }
 
 /// How far from the corner it is born at, of the tool's size, a branch's end is carried on to it

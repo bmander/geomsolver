@@ -1154,13 +1154,12 @@ fn the_toes_crossing_ends_on_the_rail_it_cannot_be_told_from() {
 /// both walls, a trace either side of the fan's rail and of the flank's fold rail (2.3e-4 across
 /// beside `P`, the first trace 2.8e-5 across), and is ended on the rail; each piece it is given as
 /// stands within `ON_CURVE` tolerances of both walls and no farther than `FLAT` tolerances out of
-/// either wall's faces, within a hundredth of the tool's size of the corner. (Now: moved by a
-/// quarter of its reach outward it is ended, by a chord 1.9e-2 long; moved otherwise, no point of
-/// it out from the rail stands in both walls' faces with a chord to `P` on both walls, and it is
-/// left to `completed`'s march: the rule holds where it is taken, but is not taken whichever side
+/// either wall's faces, within a hundredth of the tool's size of the corner. (Now: at none of the six
+/// is it ended there; no point of it out from the rail stands in both walls' faces with a chord to
+/// `P` on both walls, and it is left to `completed`'s march: the rule is not taken whichever side
 /// the trace falls.)
 #[test]
-#[ignore = "red: #1038, the toe's crossing moved within its reach is ended on its rail at one of six offsets"]
+#[ignore = "red: #1038, the toe's crossing moved within its reach is ended on its rail at none of six offsets"]
 fn the_toes_crossing_ends_on_its_rail_whichever_side_it_falls() {
     use cad_kernel::geom::Curve;
     use cad_kernel::util::space::{add,cross,distance,dot,norm,normalised,scale,sub};
