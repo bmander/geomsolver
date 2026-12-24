@@ -1308,8 +1308,9 @@ document joins by being there.
   follows their order, and with it where along the motion the search stops.
   *An open defect* (`REFUSED_IN_AN_ORDER`): the order of a body's operands is its statements', and
   the kernel refuses benchy's `band` with its bounds and rounds in one order (`a bspline's pieces
-  do not close`) and builds it in others.  A refused body has no faces that meet, so the rounds over what
-  is made of it make no copy, and nothing says so until the body is asked for.
+  do not close`) and builds it in others.  A refused body has no faces that
+  meet, so the rounds over what is made of it make no copy.  It is said: E080 at the body and N080
+  at each of those rounds, `solventc` failing, and in the page the boat is *not built*.
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path
