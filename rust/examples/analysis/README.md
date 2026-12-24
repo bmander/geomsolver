@@ -23,7 +23,7 @@ and the solids read in three dimensions since S3, each a prism stacked in quadra
   frequencies within 0.1% — over its face meshed in quadratic triangles, and keeps every claim.
 - **The solid cases' analysis** (`rust/gcs-core/tests/bodies.rs`, every `make test`) is the core's
   own as well: each answers its reference within 1% — the cantilever's sag −0.13%, Euler's
-  column +0.11%, Lamé's bore +0.003%, the plate's six modes within +0.28% — read in three
+  column +0.11%, Lamé's bore +0.003%, NAFEMS LE10's stress +0.30%, the plate's six modes within +0.28% — read in three
   dimensions over its face's mesh stacked through its depth, keeps every claim, and says beside
   each answer the error it estimates, which bounds the error where the reference is exact.
 - **The oracle** (`analysis_corpus/ccx.rs`, `make test-ccx`, with `ccx` and `gmsh` on the path)
@@ -41,7 +41,8 @@ Read them in this order:
 | `lame.sv` | Lamé's thick cylinder under internal pressure, ends open | the bore's `u(a)`, and von Mises `A √(1 + 3c⁴/a⁴)` at the bore; exact in three dimensions | solid | S3 |
 | `kirsch.sv` | Kirsch's plate with a hole, pulled | `Kt = 3`, Heywood's 3.008 for a plate 20 holes wide | plane stress | S2 |
 | `plate_modes.sv` | A simply supported square plate's first six modes | the flexural Rayleigh–Lamb root at `π √(m² + n²) / a`, exact in three dimensions under diaphragm supports; two repeated pairs | solid | S3 |
-| `nafems_le1.sv` | NAFEMS LE1, the elliptic membrane | σyy = 92.7 MPa at D, stated as a factor of safety | plane stress | S2 |
+| `nafems_le1.sv` | NAFEMS LE1, the elliptic membrane | σyy = 92.7 MPa at D, stated as a stress and as a factor of safety | plane stress | S2 |
+| `nafems_le10.sv` | NAFEMS LE10, the thick plate | σyy = −5.38 MPa at D, on the pressed face | solid | S3 |
 | `nafems_fv32.sv` | NAFEMS FV32, the cantilevered tapered membrane | 44.623, 130.03, 162.70, 246.05, 379.90, 391.44 Hz | plane stress | S2 |
 | `cantilever_frame.sv` | The cantilever as a beam on its neutral axis | `P L³ / 3EI` and the root's `P L / S`, exact; its first mode and mass as the solid's | frame | S0 |
 | `column_frame.sv` | Euler's column as a beam | `π² E I / 4L²`, a repeated pair | frame | S0 |
@@ -67,5 +68,5 @@ What the documents write:
   z the front's normal, so `Iz` bends it in the front and `Iy` across it.  A point drawn on a
   member where a load stands cuts it there.
 
-What is not here yet, and why (NAFEMS FV2's frame, NAFEMS LE10 and FV52), is recorded in the
+What is not here yet, and why (NAFEMS FV2's frame and FV52), is recorded in the
 contract: `docs/contract/analysis.md`, "What P8 leaves".
