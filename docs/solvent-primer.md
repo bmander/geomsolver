@@ -985,7 +985,8 @@ t0 := Rung(l0, r0, len: 50)
   modules the file `use`s (`engine.dims.L`, or `L` with `use engine.dims (L)`), with nothing passed
   at the call. A number a parent should be able to vary or solve for — a crank's angle, a ratio — is
   a formal; a number the part's design fixes is a constant. A `param` with no value is an unknown,
-  never a constant (E103 in a body). The same holds in a relation word's body.
+  never a constant (E103 in a body). The same holds in a relation word's body, and in a body a
+  `trace` runs.
 - **Everything an instance makes is public by dotted name** (`t0.e`, `five.s[0].p1`) unless
   declared `private`. `construction` marks purpose, independently: shown in the editor, hidden on
   sheets unless styled. A private entity may still be passed explicitly to another component.

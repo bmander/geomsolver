@@ -739,9 +739,13 @@ them into constants (no unknown, `Aff::free` none) and the rest. Every instance'
 call's numbers over the constants of its component's file (`walk_instance`), and every word's
 closure its parameters over its word's file's (`flatten/words.rs`), so a formal hides a constant;
 the rest join `Outside::unknowns`, out of reach with their own E103 (`values::out_of_reach`: "an
-unknown of the drawing, and a definition reads only constants"). A word's definition is judged as
+unknown of the drawing, and a definition reads only constants"). **A curve's body reads them too**
+(#46): a `trace`'s, an in-place call's and a computed curve's are walked by `expand_component` over
+the `FileNumbers` of the file the component is written in (`InstanceInfo::document`, so a leg
+traced off a drawn instance and one written in place alike). A word's definition is judged as
 written against its file's numbers by name (`flatten::file_number_names`, `faults`). The gates are
 `tests/closed_scopes.rs` (`a_definition_reads_the_constants_of_its_file`, `a_formal_hides_a_constant`,
+`a_traced_body_reads_the_constants_of_its_file`, `a_traced_body_reads_no_unknown_of_its_file`,
 `a_definition_reads_no_unknown_no_instance_number_and_no_preview_value`) and `tests/modules.rs`
 (`a_definition_reads_the_constants_of_the_modules_its_file_uses`,
 `a_definition_reads_no_number_of_its_caller`). A component scope holds only its formals and

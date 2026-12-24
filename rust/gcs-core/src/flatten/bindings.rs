@@ -119,7 +119,9 @@ impl<'a> Walk<'a> {
         }
         let (sub_vals, sides) = self.bind(comp, inst, scope, vals);
         let key = format!("{}{}.", scope.prefix(), inst.name.text);
+        let document = self.file_numbers(None);
         self.instances.push(InstanceInfo {
+            document,
             prefix: key.clone(),
             component: inst.component.text.clone(),
             comp: index,
@@ -548,8 +550,7 @@ impl<'a> Walk<'a> {
     /// would not have: so a definition means the same opened and used.  Read under every
     /// instance's call numbers and every word's parameters, which hide them.
     /// Beside them, the names of the file's numbers that are no constants.
-    pub(super) fn file_numbers(&mut self, module: Option<usize>)
-        -> (std::rc::Rc<Vals>, std::rc::Rc<BTreeSet<String>>) {
+    pub(super) fn file_numbers(&mut self, module: Option<usize>) -> super::FileNumbers {
         if let Some(t) = self.constants.get(&module) {
             return t.clone();
         }
