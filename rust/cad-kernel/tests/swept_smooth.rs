@@ -525,11 +525,11 @@ impl Spiroid {
 }
 
 /// **Spiroids off the nominal's numbers are hobbed as they are defined** (#1104), each refused
-/// before: a taper of 2.5°, a fold leaving its curve beside a corner of two walls; one of 6.5° and a
-/// worm set 5.5 high, a contact root over the worm's end within the
-/// reach, its piece lost there; the ring between radii 42 and 50 and a worm of its own taper,
-/// angle, offset, height and turn, their walls ended within the ring at a corner of a stretch the
-/// stations' points missed. Each a sound solid, its volume the build's own to 1e-8 and, as read by
+/// before: a taper of 2.5°, a wall begun 1.3e-5 of a radian off the instant its fold leaves, its
+/// face's loop open there; one of 6.5° and a worm set 5.5 high, a contact root over the worm's end
+/// within the reach, its piece lost there; the ring between radii 42 and 50 and a worm of its own
+/// taper, angle, offset, height and turn, their walls ended within the ring at a corner of a stretch
+/// the points read of it missed. Each a sound solid, its volume the build's own to 1e-8 and, read by
 /// the definition at 4000 points spread through the ring, no point of them on the other side of it
 /// from the definition but within a thousandth of the boundary.
 #[test]
