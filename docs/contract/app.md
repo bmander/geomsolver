@@ -43,9 +43,11 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   renumbered into the destination and every reference follows, and a constraint comes along
   exactly when all its entities did.  `without` keeps what is not deleted, `copy` keeps the
   selection (so a clipboard is an ordinary sketch document), `paste` grafts one sketch onto
-  another at an offset, and a drag's `Part` is the same walk.  JSON is now the *export* format,
-  derived rather than canonical; `io::dumps` is still what the Rust tests and the benchmarks
-  compare against.
+  another at an offset, and a drag's `Part` is the same walk.  **The document's file is its source**
+  (#6; `web/src/app/files.ts`): Save writes `view.source` as `sketch.sv` (a draft as typed, a
+  project's file under its name), Open reads a `.sv`, and the JSON of a sketch — which holds no
+  comment, component or curve family — is only imported, never written by the app.  `io::dumps` is
+  still what the Rust tests and the benchmarks compare against.
   - **The walk's answer is a `Renumbering`**: each source entity to the one it became, each
     stated constraint to its copy, and what was made in the order it was made.  `rebuild` (a
     sketch of its own: the source's unit, presentation and root choices) and `graft_onto` (added
