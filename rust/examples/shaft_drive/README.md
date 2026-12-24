@@ -206,7 +206,7 @@ It then judges eleven clearance claims on the built solids, each of which holds:
 | `hub clear(0.5mm) hub_pinion` | 10.54 mm |
 | `right_crank.body clear(2mm) frame`: the crank past the pinion's housing | 2.417 mm |
 | `left_crank.body clear(2mm) frame` | 19.71 mm |
-| `tubes.chainstay_l.plug clear(1mm) cup_flange`: the non-drive chainstay inboard of the bearing cup's flange | 1.207 mm |
+| `tubes.chainstay.bar clear(1mm) cup_flange`: the non-drive chainstay inboard of the bearing cup's flange | 1.207 mm |
 
 The claims earned their keep. Their first run refuted three of them, and each refutation named the
 two faces and the point:

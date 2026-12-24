@@ -349,7 +349,7 @@ claim hub clear(0.5mm) hub_pinion
 claim right_crank.body clear(2mm) frame
 claim left_crank.body clear(2mm) frame
 // The non-drive chainstay leaves the shell inboard of the bearing cup's flange.
-claim tubes.chainstay_l.plug clear(1mm) cup_flange
+claim tubes.chainstay.bar clear(1mm) cup_flange
 
 // -- the parts -------------------------------------------------------------------------------------
 // A crank arm as it is drawn face on, in its frame's front: a boss about the spindle and an eye
