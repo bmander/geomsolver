@@ -821,9 +821,17 @@ the component's file (the root's worked out so far, where the call is the root's
 component the root's), and the body's own numbers it reads in turn, which hide those
 constants.  A number that does not work out — one over an unknown not affine, one reading what
 the body cannot reach — is E103 where it is read, naming the component and why; the body says
-its own fault where it is walked.  It is recorded in `Expansion::values` by the instance's walk,
-not the reader's.  `tests/instance_numbers.rs` is the gate
+its own fault where it is walked.  **One read through a group the instance is handed on
+as** ([0.281], #1056) is a definition of the body writing the calls too: `Walk::handed_reads` asks
+of each call what its component's body reads past the group formal (`Walk::group_reads`: written,
+through a name for it, handed on to a component in turn, or asked for by the formal's interface),
+and each path that names a number of the instance (`offers`) is worked out for the argument, where
+it is said if it is not.  A number of the taker read from outside waits for those it reads so
+(`Walk::member_reads`) and no other, so `Post(w: g.lift)` beside `g := G(p)` is no cycle.  It is
+recorded in `Expansion::values` by the instance's walk, not the reader's.  `tests/instance_numbers.rs` is the gate
 (`a_number_a_body_defines_is_read_from_outside_it`,
+`an_instance_handed_on_as_a_group_carries_the_numbers_its_body_defines`,
+`a_number_worked_out_from_an_instance_handed_on_is_read_from_outside`,
 `what_a_call_reads_is_worked_out_before_its_numbers_are_read`,
 `a_path_reads_through_instances_nested_in_one`,
 `a_modules_component_is_read_from_the_document_that_calls_it`).

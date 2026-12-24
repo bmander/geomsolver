@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.281] An instance handed on carries the numbers its body defines** (#1056). A component given an
+instance as a `group` reads `post.top` through the formal, where `top := w + h` is `Post`'s own, as
+it already read the numbers `Post` was called with; it may hand the group on, name it, or be given
+it inside a group written in place, and an interface asking for `top: Length` is met by it. A
+number that does not work out is E103 at the argument. Through 0.280 only the caller could read
+`p.top`: through the group it was E103, "no such entity", and an interface asking for it "has no
+number `top`".
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

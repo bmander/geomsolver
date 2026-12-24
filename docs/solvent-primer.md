@@ -978,7 +978,8 @@ t0 := Rung(l0, r0, len: 50)
   `group`. So is every number its body defines: `shield.top` is `Shield`'s
   `top := u.pcb_t + …` worked out from what that call gave it, in a definition
   (`shield_z := uno_z + shield.top`), a dimension or another call, written anywhere in the body;
-  a path reaches through an instance the body writes (`st.base.top`). Write the formula once, in
+  a path reaches through an instance the body writes (`st.base.top`). Those travel with an instance
+  passed on too: `Rail(post)` reads `post.top`. Write the formula once, in
   the component, and read it: a copy outside is a second formula to drift.
 - **Scope is closed.** A body sees only its formals and its own declarations: geometry and the
   document's unknowns must be passed in. Component definitions and built-in functions remain
@@ -1062,7 +1063,8 @@ design := {
 ```
 
 Numeric members keep their units; geometry members alias and add no solver state. An instance may
-be passed as a group, exposing its geometry but not its local values. A group formal must be
+be passed as a group, exposing its geometry, the numbers its call gave it and those its body
+defines (0.281), and so may meet an interface that asks for one. A group formal must be
 supplied, and a missing member is an error. A traced component (1.10) needs fixed scalar or entity
 formals, so pass members individually there.
 

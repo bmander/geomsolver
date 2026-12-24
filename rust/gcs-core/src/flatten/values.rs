@@ -1153,7 +1153,80 @@ impl<'a> Walk<'a> {
                 });
             }
         }
+        self.handed_reads(body, &calls, pending, vals, scope, &mut defined, &mut out);
         out
+    }
+
+    /// **What is read through an instance handed on as a group** (#1056): `g := G(p)`, whose body
+    /// reads `post.top` of the group formal `post`, reads `p.top` of the body writing both calls,
+    /// so it is a definition of this body as one written here is (`instance_reads`), said at the
+    /// argument where it does not work out.  A number of `g` read from outside waits for those it
+    /// reads this way (`Walk::member_reads`).
+    #[allow(clippy::too_many_arguments)]
+    fn handed_reads(
+        &self,
+        body: &[Stmt],
+        calls: &BTreeMap<&str, &crate::syntax::Instance>,
+        pending: &[Def],
+        vals: &Vals,
+        scope: &Scope,
+        defined: &mut BTreeSet<String>,
+        out: &mut Vec<Def>,
+    ) {
+        let component = |inst: &crate::syntax::Instance| {
+            let k = self.prog.resolve_component(&inst.component.text, scope.module).ok()?;
+            Some(&self.prog.components[k])
+        };
+        // what each call is handed: the instance's member its body reads, by the formal's path
+        let mut through: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
+        for st in body {
+            let StmtKind::Instance(taker) = &st.kind else { continue };
+            let Some(taker_comp) = component(taker) else { continue };
+            for (place, r) in super::members::handed(taker_comp, taker) {
+                let path = crate::syntax::ref_text(r);
+                let (head, before) = path.split_once('.').map_or((path.as_str(), None),
+                                                                 |(h, t)| (h, Some(t)));
+                let Some(&inst) = calls.get(head) else { continue };
+                let Some(comp) = component(inst) else { continue };
+                for read in self.group_reads(taker_comp, &place, 0) {
+                    let full = before.map_or(read.clone(), |b| format!("{b}.{read}"));
+                    let parts: Vec<&str> = full.split('.').collect();
+                    let Some((n, named)) = super::members::offers(self.prog, comp, &parts, 0)
+                    else {
+                        continue;
+                    };
+                    // one a call gives is the instance's to carry, and over what runs
+                    // (`lift: r * cos(t)`) it has no one value: no mistake of the argument
+                    let named = named
+                        || super::members::is_given(self.prog, comp, &parts[..n], 0);
+                    let member = parts[..n].join(".");
+                    let name = format!("{head}.{member}");
+                    if n == parts.len() {
+                        through.entry(taker.name.text.as_str()).or_default()
+                            .insert(format!("{place}.{read}"), name.clone());
+                    }
+                    if vals.contains_key(&name) || !defined.insert(name.clone()) {
+                        continue;
+                    }
+                    let reads = self.call_reads(inst, comp, pending, scope);
+                    out.push(Def {
+                        name,
+                        text: String::new(),
+                        span: r.span,
+                        group_ref: false,
+                        ty: None,
+                        call: Some(Box::new(Call { inst: inst.clone(), member, reads, named })),
+                    });
+                }
+            }
+        }
+        for d in out.iter_mut() {
+            let Some(call) = d.call.as_mut() else { continue };
+            let Some(given) = through.get(call.inst.name.text.as_str()) else { continue };
+            let Some(comp) = component(&call.inst) else { continue };
+            call.reads.extend(self.member_reads(comp, &call.member, given.keys()).iter()
+                .map(|&k| given[k].clone()));
+        }
     }
 
     /// The definitions of a body an instance's number read from outside waits for: those its
