@@ -28,7 +28,7 @@ use crate::interior::{Drive, Edge, Failure, Laid, Mover, Node, Reads, State, Str
 use crate::kernels::{Dual, Num};
 use crate::model::{
     Applied, EntKind, EntRef, InPlane, LoadKind, LoadValue, Output, Property, Requirement,
-    Scenario, Sketch, SolidDef,
+    Scenario, Sketch, SolidDef, Strength,
 };
 use crate::plane::Basis;
 use crate::solid::faces::BodyFaces;
@@ -300,6 +300,13 @@ impl Region {
 pub(crate) fn property(sk: &Sketch, solid: usize, p: Property) -> Result<f64, String> {
     let s = &sk.solids[solid];
     crate::beams::made_of(sk, &s.name, s.material.as_deref(), "solid", p)
+}
+
+/// The strengths solid `solid`'s material is judged by, read back into the document's units, or
+/// the one it does not state.
+pub(crate) fn strength(sk: &Sketch, solid: usize) -> Result<Strength, String> {
+    let s = &sk.solids[solid];
+    crate::beams::strength_of(sk, &s.name, s.material.as_deref(), "solid")
 }
 
 /// What a line of the scenario names on the region: nodes, the sides they are on, or the whole.
@@ -936,14 +943,15 @@ fn answer(sk: &Sketch, a: &Analysed, r: &Requirement) -> Result<f64, String> {
             if let Some(edge) = analysis::reentrant_of(&body, p.region.solid, &r.of).first() {
                 return Err(edge.text());
             }
-            let yields = property(sk, p.region.solid, Property::Yield)?;
+            let strength = strength(sk, p.region.solid)?;
             let stresses = a.stresses();
             let t = p.s.tris[0];
-            let worst = nodes.iter().map(|&i| t.von_mises(stresses[i])).fold(0.0, f64::max);
-            if !(worst > 0.0) {
+            let least = nodes.iter().map(|&i| strength.factor(t.whole(stresses[i])))
+                .fold(f64::INFINITY, f64::min);
+            if least == f64::INFINITY {
                 return Err(format!("the loads stress `{name}` nowhere"));
             }
-            Ok(yields / worst)
+            Ok(least)
         }
     }
 }

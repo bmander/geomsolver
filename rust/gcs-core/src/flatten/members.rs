@@ -11,7 +11,7 @@
 //! where it is written.
 
 use super::*;
-use super::values::{is_reference, members_of, value_aff};
+use super::values::{is_reference, group_members, value_aff};
 use crate::syntax::{InstVal, Instance};
 use std::rc::Rc;
 
@@ -47,9 +47,7 @@ pub(super) fn defined(comp: &Component) -> BTreeMap<String, (String, Option<Ty>)
                 out.entry(pd.name.text.clone()).or_insert((pd.text.clone(), ty));
             }
             StmtKind::Group(g) => {
-                let mut members = Vec::new();
-                members_of(&g.name.text, &g.fields, &mut members);
-                for (name, _, field) in members {
+                for (name, _, field) in group_members(g) {
                     let text = match &field.value {
                         InstVal::Expr(t) => t.clone(),
                         InstVal::Ref(r) => crate::syntax::ref_text(r),

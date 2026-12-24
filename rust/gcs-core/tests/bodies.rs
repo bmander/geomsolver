@@ -156,6 +156,46 @@ fn a_stress_at_a_point_is_a_component_of_the_solids() {
     assert!((along - s).abs() <= 1e-2 * s && across.abs() <= 1e-2 * s, "{along}, {across}");
 }
 
+/// **A factor of safety is the material's criterion** (#510): a bar pulled, pushed and sheared
+/// (pulled along it and pushed across alike) reads each criterion's closed form to 1e-9, `safety`
+/// written the same.  Mohr's reads a push three and a half times as kindly as the pull von Mises
+/// judges alike.  A strength the material does not state is named, and the criterion reading it.
+#[test]
+fn a_bars_safety_is_its_materials_criterion() {
+    let (s, y, t, c) = (40.0f64, 250.0f64, 200.0f64, 700.0f64);
+    let read = |fails: &str, right: &str, top: Option<&str>| {
+        let extra = top.map_or(String::new(), |p| format!("  pressure plate.top {p}\n"))
+            + "  claim safety(plate) >= 0.1\n";
+        let src = bar(&extra)
+            .replace("yield: 250MPa", fails)
+            .replace("pinned o along: std.z", "pinned plate.low along: std.z")
+            .replace("plate.right -sigma", &format!("plate.right {right}"));
+        let (got, words) = answers(&crate::common::text::solved(&src));
+        assert!(words.is_empty(), "{words:?}");
+        got[0].3.clone()
+    };
+    let mohr = "tension: 200MPa, compression: 700MPa, fails: mohr";
+    let cases = [
+        ("yield: 250MPa", [y / s, y / s, y / (3f64.sqrt() * s)]),
+        ("yield: 250MPa, fails: vonmises", [y / s, y / s, y / (3f64.sqrt() * s)]),
+        ("yield: 250MPa, fails: tresca", [y / s, y / s, y / (2.0 * s)]),
+        (mohr, [t / s, c / s, 1.0 / (s / t + s / c)]),
+    ];
+    for (fails, want) in cases {
+        let loads = [("-sigma", None), ("sigma", None), ("-sigma", Some("sigma"))];
+        for ((right, top), want) in loads.into_iter().zip(want) {
+            let got = read(fails, right, top).unwrap();
+            assert!((got - want).abs() <= 1e-9 * want, "{fails} under {right}: {got}, {want}");
+        }
+    }
+    let why = read("yield: 250MPa, fails: mohr", "-sigma", None).unwrap_err();
+    assert!(why.contains("states no `tension`, and `mohr` reads it"), "{why}");
+    let why = read("tension: 200MPa, fails: mohr", "-sigma", None).unwrap_err();
+    assert!(why.contains("states no `compression`"), "{why}");
+    let why = read("tension: 200MPa, fails: tresca", "-sigma", None).unwrap_err();
+    assert!(why.contains("states no `yield`, and `tresca` reads it"), "{why}");
+}
+
 /// **An edge drawn off the plane its prism's face is drawn in is itself** (#510), not the wall it
 /// runs round: the pulled bar held along y by a line on its under side a quarter of its depth
 /// off the front narrows freely about that line, so its corner in the front moves `ν σ/E` of the

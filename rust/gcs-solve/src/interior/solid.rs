@@ -361,13 +361,6 @@ impl Tet10 {
         None
     }
 
-    /// **The von Mises stress** of `(σx, σy, σz, τyz, τxz, τxy)`.
-    pub fn von_mises(s: [f64; 6]) -> f64 {
-        let (dx, dy, dz) = (s[0] - s[1], s[1] - s[2], s[2] - s[0]);
-        (0.5 * (dx * dx + dy * dy + dz * dz) + 3.0 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]))
-            .sqrt()
-    }
-
     /// **Its geometric stiffness** under the stress its moves `u` make: `∫ ∇Nₐᵀ σ ∇N_b dV` along
     /// each axis alike, by the degree-five rule — what `eigen::buckling` reads beside the
     /// stiffness, a pull stiffening and a press softening.  `None` where it is turned over.

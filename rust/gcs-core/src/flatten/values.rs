@@ -491,6 +491,19 @@ pub(super) fn members_of<'a>(
     }
 }
 
+/// A group declaration's members (`members_of`): its values.  A material's `fails` is a word the
+/// language gives and no value, so it names nothing in scope and is none of them.
+pub(super) fn group_members(g: &crate::syntax::GroupDecl)
+    -> Vec<(String, &crate::syntax::Name, &crate::syntax::InstArg)>
+{
+    let mut out = Vec::new();
+    members_of(&g.name.text, &g.fields, &mut out);
+    if g.material.is_some() {
+        out.retain(|(_, label, _)| label.text != crate::model::FAILS);
+    }
+    out
+}
+
 /// A dimension's text with the names in scope written in (`sub`), folded.
 ///
 /// A text that comes out a plain number is replaced by it: the formula was about parameters the
@@ -1329,8 +1342,7 @@ impl<'a> Walk<'a> {
         let mut groups: BTreeSet<String> = BTreeSet::new();
         for st in body {
             let StmtKind::Group(g) = &st.kind else { continue };
-            let mut members = Vec::new();
-            members_of(&g.name.text, &g.fields, &mut members);
+            let members = group_members(g);
             groups.insert(g.name.text.clone());
             groups.extend(members.iter()
                 .filter(|(_, _, f)| matches!(f.value, crate::syntax::InstVal::Group(_)))
@@ -1362,8 +1374,7 @@ impl<'a> Walk<'a> {
                 self.names.insert(abs);
                 // a group written in place is the outer one's members under its own name, and
                 // a group in its own right: `dims.cyl` may be handed on as `dims` may
-                let mut members = Vec::new();
-                members_of(&g.name.text, &g.fields, &mut members);
+                let members = group_members(g);
                 for (name, label, field) in members {
                     if !here.insert(name.clone()) {
                         self.err(Code::E001, label.span, format!("`{name}` is declared twice"));
@@ -1867,15 +1878,32 @@ impl<'a> Walk<'a> {
     /// and in its range (`model::Property::read`), never an unknown of the drawing — stated under
     /// its absolute name, or refused there with what is wrong said where it is written.
     fn material(&mut self, g: &crate::syntax::GroupDecl, vals: &Vals, prefix: &str) {
-        use crate::model::{Material, Property};
+        use crate::model::{Criterion, Material, Property, FAILS};
         let abs = format!("{prefix}{}", g.name.text);
         if self.materials.contains_key(&abs) {
             return; // a body walked again (§6.21) declares nothing twice
         }
         // each field states one property or is said to be wrong, so every one stated is all
         let mut props = std::collections::BTreeMap::new();
+        let mut fails = None;
         for f in &g.fields {
             let Some(label) = &f.label else { continue }; // the parser said
+            if label.text == FAILS {
+                if fails.is_some() {
+                    self.err(Code::E001, label.span, format!("`{FAILS}` is given twice"));
+                    continue;
+                }
+                let read = match &f.value {
+                    crate::syntax::InstVal::Ref(r) => Criterion::named(&ref_text(r)),
+                    crate::syntax::InstVal::Expr(t) => Criterion::named(t.trim()),
+                    _ => Err(format!("`{FAILS}` is one word, `{}`", Criterion::Tresca.word())),
+                };
+                match read {
+                    Ok(c) => fails = Some(c),
+                    Err(m) => self.err(Code::E103, f.span, m),
+                }
+                continue;
+            }
             let p = match Property::named(&label.text) {
                 Ok(p) => p,
                 Err(m) => { self.err(Code::E103, label.span, m); continue; }
@@ -1901,9 +1929,9 @@ impl<'a> Walk<'a> {
                 Err(m) => self.err(Code::E103, f.span, m),
             }
         }
-        let material = if props.len() == g.fields.len() {
+        let material = if props.len() + fails.iter().len() == g.fields.len() {
             match Material::new(abs.clone(), props) {
-                Ok(m) => Some(m),
+                Ok(m) => Some(m.failing(fails.unwrap_or_default())),
                 Err(m) => {
                     self.err(Code::E103, g.name.span, m);
                     None

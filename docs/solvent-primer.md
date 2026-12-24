@@ -2724,6 +2724,18 @@ in std.top {
   a dimension: `E: 200000` is E103, because a bare pressure is in the document's units, which no
   one means. There is no single-word unit of density, so write `7850kg / 1m^3` or
   `2.7g / 1cm^3`.
+- **How it fails** (0.297) is a word, `fails:`, that a `safety` of anything made of it is judged by:
+  `vonmises` (what a material that does not say fails by) and `tresca` read `yield`; `mohr`
+  (Coulomb–Mohr) is for what breaks rather than yields, and reads `tension` and `compression`, both
+  positive. `safety` is written the same for all three:
+
+  ```
+  iron := material(E: 110GPa, nu: 0.26, tension: 200MPa, compression: 700MPa, fails: mohr)
+  ```
+
+  Judge cast iron, concrete or stone by `mohr`: von Mises counts a push as harshly as a pull. A
+  strength the criterion reads and the material does not state is no answer, and is named. Another
+  word is E103.
 - **`of`** follows a `solid(…)` declaration, as `in` and `hint` do. It names a material in scope.
   Naming anything else is E103. A material can be passed to a component as a `group` formal
   (`component Plate(m: group, …)`, then `of m`).
@@ -3089,7 +3101,8 @@ scenario tip_load {
 - **Joints** are where members' ends meet, or an end lies on another member; a point the scenario
   names on a member (a load's) cuts it there. Every joint is rigid.
 - **What is answered**: `deflection(p[, along: d])`, `mode(arm, n)`, `buckling(arm)`,
-  `compliance(arm)`, `safety(arm)` (yield over `|N|/A + |My|/Sy + |Mz|/Sz`). `load arm 2kN along:
+  `compliance(arm)`, `safety(arm)` (yield over `|N|/A + |My|/Sy + |Mz|/Sz`, or its
+  material's `fails:`). `load arm 2kN along:
   down` spreads a force along the beam; `accelerate arm (0m / 1s^2, 0m / 1s^2, -9.81m / 1s^2)` is
   its weight. A claim is judged, never solved for: `solventc` prints its value and `kept` or
   `refuted`.
@@ -3246,7 +3259,7 @@ scenario press {
   in any other solid the node nearest it.  A support holds along the world's axes, and `fixed`
   holds what `pinned` does.
 - **What is answered**: all six — `deflection`, `compliance`, `mode`, `buckling`, `safety`
-  (von Mises at the nodes) and `stress`; the material states `E` and `nu`.  Its mass is the drawing's
+  (by its material's `fails:`, von Mises unless it says) and `stress`; the material states `E` and `nu`.  Its mass is the drawing's
   (`claim mass(<= 2kg) shaft`), read over its own mesh.  A load that presses
   nothing buckles nothing, and a sharp inside edge leaves `safety` unanswered: round it.
 - **One component of stress at a point** (0.296): `claim stress(d, along: std.z) >= -90MPa` is the

@@ -982,14 +982,14 @@ fn answer(sk: &Sketch, a: &Analysed, r: &Requirement) -> Result<f64, String> {
             if let Some(edge) = analysis::reentrant_of(&body, f.solid, &r.of).first() {
                 return Err(edge.text());
             }
-            let yields = property(sk, f.solid, Property::Yield)?;
+            let strength = prisms::strength(sk, f.solid)?;
             let stresses = a.stresses()?;
-            let worst =
-                nodes.iter().map(|&i| Tet10::von_mises(stresses[i])).fold(0.0, f64::max);
-            if !(worst > 0.0) {
+            let least = nodes.iter().map(|&i| strength.factor(stresses[i]))
+                .fold(f64::INFINITY, f64::min);
+            if least == f64::INFINITY {
                 return Err(format!("the loads stress `{name}` nowhere"));
             }
-            Ok(yields / worst)
+            Ok(least)
         }
     }
 }

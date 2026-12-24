@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.297] How a material fails.** `iron := material(E: 110GPa, nu: 0.26, tension: 200MPa,
+compression: 700MPa, fails: mohr)` states the criterion a `safety` of what is made of it is read by:
+`vonmises`, which a material that does not say fails by and every material did through 0.296,
+`tresca`, both over the `yield`, or `mohr` (Coulomb and Mohr's) over two new properties, `tension`
+and `compression`. `safety` is written as it was. A strength the criterion reads and the material
+does not state is no answer, and is named; another word is E103.
+
 **[0.296] A component of stress at a point.** `claim stress(d, along: std.z) >= -90MPa` reads the
 normal stress a solid bears at the point `d` in a direction: a pressure, a tension positive, with its
 error beside it as every output's is. `along:` is always written, and the point is a point (E040).

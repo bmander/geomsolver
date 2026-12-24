@@ -241,11 +241,12 @@ unless a rule names another.
   - `mode(B, n)`: the frame's `n`th frequency, `√λₙ / 2π` of `eigen::lowest(K, M)`;
   - `buckling(B)`: the least factor on the loads, `eigen::buckling(K, K_G)`, `K_G` from each
     element's pull at its middle; none where nothing is pressed;
-  - `safety(B)`: the least yield over the greatest normal stress along the members `B` names,
+  - `safety(B)`: the least, over the members `B` names, of its material's factor at its greatest
+    tension and its greatest compression (its yield over the greater, but for `mohr`),
     `|N|/A + |My|/Sy + |Mz|/Sz` at the section's farthest fibres. Each is a quadratic along an
     element (its near end's actions less the spread load's, and the spread load), so the
-    greatest of their sizes is the greatest of the eight signed sums, each at an end or its
-    vertex (`stress`): exact. Euler–Bernoulli's: no shear, and the twist's is not read.
+    greatest of either side is the greatest of its four signed sums, each at an end or its
+    vertex (`stresses`): exact. Euler–Bernoulli's: no shear, and the twist's is not read.
 
   A requirement about no frame (a solid's) has no answer of this kind (`None`). **Every frame
   case of the corpus answers its reference** (`every_frame_case_answers_its_reference`): to 1e-9
@@ -1344,11 +1345,9 @@ unless a rule names another.
   - **Words for the answer**: which scenario's requirement governs, and what the ledger counts
     where a bound is slack and a number is left to the objective.
 
-- **The epic's last open decisions, decided** (#510), by the owner. The first is
-  decided and not yet built.
+- **The epic's last open decisions, decided** (#510), by the owner.
   - **A failure criterion is a property of the material**, not an argument to `safety`: how a
-    material fails is the material's. One that states none is read by von Mises, as every
-    material is today.
+    material fails is the material's. Built in [0.297] ("How a material fails", below).
   - **A load in a moving drawing**, at an instant of its motion or the worst over an interval, is
     deferred until a real design needs it. A scenario is read over the solved drawing as it stands.
   - **A component of stress at a point is a requirement's output**, `stress(p, along: d)`, built
@@ -1358,12 +1357,34 @@ unless a rule names another.
     `.svd`, where the epic first put it ([app.md](app.md), "The scenario chooser").
 
 - **A material is a model value** (#510 P3, §6.9 [0.165]): `model::Material`, a name and the
-  properties stated of it (`model::Property`: `E`, `nu`, `rho`, `yield`).  `Sketch::materials`
+  properties stated of it (`model::Property`: `E`, `nu`, `rho`, `yield`, `tension`, `compression`).
+  `Sketch::materials`
   holds the document's materials by absolute name (`steel`, `p.al` inside an instance), and
   `SolidE::material` names the one a solid is made of, `model::Beam::material` a beam's (S0).
   A frame's analysis reads a beam's (S0, below); nothing reads a solid's yet.  The solve, the
   diagnosis and every evaluated solid are unchanged by a material.  `tests/materials.rs` is
   the gate.
+- **How a material fails** (#510, [0.297], §6.9; `model::Criterion`, `Material::fails`): `vonmises`
+  where the document does not say, `tresca`, or `mohr`. `Criterion::strengths` reads the strengths a
+  criterion needs and `Strength::factor` is the factor of safety at a stress `(σx, σy, σz, τyz, τxz,
+  τxy)`: the one place a criterion is written, which the three readers' `safety` takes the least of
+  over the nodes or the fibres it names. Rules:
+  - **`fails:` is a word, not a member**: `flatten::values::group_members` leaves it out of a
+    material's values, so it names nothing in scope and is no number to read.
+  - **A strength not stated is no answer** (`beams::strength_of`), named beside the criterion where
+    the material writes one.
+  - **A plane reading's principal stresses are the solid's** (`Tri6::whole`): the stress across the
+    plane is one of the three, nothing in plane stress.
+  - **A frame's member is judged at its fibres**, the greatest tension and the greatest compression
+    apart (`beams::stresses`), since `mohr` reads each by its own strength.
+  - **The JSON and the report say it only where it is not von Mises'**, so a document that does not
+    write it is unchanged.
+
+  **Held to** closed forms: a stress and the same stress turned, one way, in pure shear and pressed
+  alike from every side (`each_criterion_is_its_closed_form`); a bar, a sheet and a frame's member
+  pulled, pushed and sheared or bent (`a_bars_safety_is_its_materials_criterion`,
+  `a_sheets_safety_…`, `beams::what_has_no_answer_says_why`).
+
 - **A material is held in SI** (`Units::to_si`): pascals, and kilograms per cubic metre.  The
   same text states the same material in any document unit, inch or millimetre
   (`a_material_is_the_same_in_any_unit`).  The stored value is the value worked out
@@ -1385,7 +1406,7 @@ unless a rule names another.
 
   **A bare number is refused, not read in the document's unit.**  In a millimetre document the
   unit of pressure is a kilogram per millimetre-second², which no one means by `200000`.
-  `Property::admits` holds the ranges: `E`, `rho` and `yield` are positive, and `nu` lies in
+  `Property::admits` holds the ranges: `E`, `rho` and the strengths are positive, and `nu` lies in
   (-1, 0.5).  The JSON reader holds the same ranges.
 - **`of` names a material** (`syntax::Decl::material`, a trailer of `solid(…)`, reserved like
   `in`).  The flattener resolves it and judges it in `flatten::resolve::rewrite`, where it
@@ -1403,7 +1424,7 @@ unless a rule names another.
   solid into a body, the body keeps the material and the sweep moved to its stock carries none.
   A body's layers below its top carry none either.
 - **A material is document state.**  `io::to_json` writes `materials`, but only when there is
-  one: `[{name, E?, nu?, rho?, yield?}]` in SI.  `io::from_json` reads it back through
+  one: `[{name, E?, nu?, rho?, yield?, tension?, compression?, fails?}]` in SI.  `io::from_json` reads it back through
   `io::material_from_json`, which refuses a property no material has and a value no property
   takes.  The JSON holds no solids, so a solid's `of` is the source's to carry.  A rebuild
   (`graft`) copies the materials, and a paste brings those the document lacks.  `to_program`

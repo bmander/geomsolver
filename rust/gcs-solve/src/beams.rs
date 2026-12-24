@@ -36,8 +36,8 @@ use crate::deformed::{self, Body, SAMPLES};
 use crate::interior::{self, Beam as Element, Drive, Failure, Reads, Sizing, Spread, State,
                       Structure};
 use crate::model::{
-    Applied, EntKind, EntRef, Hold, LoadKind, LoadValue, Output, Property, Requirement, Scenario,
-    SectionProp, Sketch,
+    Applied, Criterion, EntKind, EntRef, Hold, LoadKind, LoadValue, Output, Property, Requirement,
+    Scenario, SectionProp, Sketch, Strength,
 };
 use crate::solid::Box3;
 use crate::space::{distance, dot, lerp, norm, normalised, scale, sub};
@@ -345,6 +345,19 @@ pub(crate) fn made_of(sk: &Sketch, name: &str, material: Option<&str>, kind: &st
         format!("`{name}` is made of `{m}`, which states no `{}`", p.name())
     })?;
     Ok(sk.units.from_si(si, p.dim()))
+}
+
+/// **The strengths what `name` is made of is judged by** (`Criterion::strengths`), as `made_of`
+/// reads a property — one it does not state named beside the criterion that reads it, where the
+/// material states one.
+pub(crate) fn strength_of(sk: &Sketch, name: &str, material: Option<&str>, kind: &str)
+    -> Result<Strength, String>
+{
+    let fails = material.map(|m| sk.materials[m].fails).unwrap_or_default();
+    fails.strengths(|p| made_of(sk, name, material, kind, p)).map_err(|m| {
+        let states = material.is_some() && fails != Criterion::default();
+        if states { format!("{m}, and `{}` reads it", fails.word()) } else { m }
+    })
 }
 
 /// **Whether every direction a driving row reads is held** (#510 S1, S2): its own `along`, and
@@ -981,8 +994,7 @@ fn answer(sk: &Sketch, mesh: &Mesh, a: &Analysed, r: &Requirement) -> Result<f64
             if ms.is_empty() {
                 return Err("a factor of safety is of a beam or a member".into());
             }
-            let mut worst = 0.0f64;
-            let mut yields = f64::INFINITY;
+            let mut least = f64::INFINITY;
             for e in elements_of(&a.f.member, &ms) {
                 let beam = mesh.members[a.f.member[e]].beam;
                 let b = &sk.beams[beam];
@@ -993,18 +1005,21 @@ fn answer(sk: &Sketch, mesh: &Mesh, a: &Analysed, r: &Requirement) -> Result<f64
                     return Err(format!("a factor of safety reads `{}`'s section moduli, `Sy` \
                                         and `Sz`, and it states {states}", b.name));
                 };
-                yields = yields.min(property(sk, beam, Property::Yield)?);
+                let strength = strength_of(sk, &b.name, b.material.as_deref(), "beam")?;
                 let (r, q, h) = a.acting(e);
-                worst = worst.max(stress(&r, q, h, a.f.s.section(e, &a.f.x)[0], sy, sz));
+                let [pull, push] = stresses(&r, q, h, a.f.s.section(e, &a.f.x)[0], sy, sz);
+                for along in [pull, -push] {
+                    least = least.min(strength.factor([along, 0.0, 0.0, 0.0, 0.0, 0.0]));
+                }
             }
-            if !(worst > 0.0) {
+            if least == f64::INFINITY {
                 let what = match &r.of {
                     Applied::Beam(b) => format!("`{}`", sk.beams[*b].name),
                     _ => "it".to_string(),
                 };
                 return Err(format!("the loads stress {what} nowhere"));
             }
-            Ok(yields / worst)
+            Ok(least)
         }
     }
 }
@@ -1014,18 +1029,19 @@ fn dot_all(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-/// **The greatest normal stress along an element**, its near end's actions `r` (its own axes,
+/// **The greatest tension and the greatest compression along an element**, each no less than
+/// nothing, its near end's actions `r` (its own axes,
 /// the spread load taken out), `q` spread along it, its length `h`: the stretch and the two
-/// bendings at the section's farthest fibres, `|N|/A + |My|/Sy + |Mz|/Sz` — each a quadratic
+/// bendings at the section's farthest fibres, `±N/A + |My|/Sy + |Mz|/Sz` — each a quadratic
 /// along it (`N = −(r₀ + q₀s)`, `My = −r₄ − s r₂ − s²q₂/2`, `Mz = −r₅ + s r₁ + s²q₁/2`), so the
-/// greatest of the sum of their sizes is the greatest of the eight sums with signs, each at an
-/// end or its vertex.  Euler–Bernoulli's: no shear, and the twist's is not read.
-fn stress(r: &[f64; 12], q: V, h: f64, a: f64, sy: f64, sz: f64) -> f64 {
+/// greatest is the greatest of the four sums with the bendings' signs, each at an end or its
+/// vertex.  Euler–Bernoulli's: no shear, and the twist's is not read.
+fn stresses(r: &[f64; 12], q: V, h: f64, a: f64, sy: f64, sz: f64) -> [f64; 2] {
     // each as c0 + c1 s + c2 s²
     let n = [-r[0] / a, -q[0] / a, 0.0];
     let my = [-r[4] / sy, -r[2] / sy, -q[2] / (2.0 * sy)];
     let mz = [-r[5] / sz, r[1] / sz, q[1] / (2.0 * sz)];
-    let mut worst = 0.0f64;
+    let mut worst = [0.0f64; 2];
     for signs in 0..8 {
         let sgn = |k: u32| if signs >> k & 1 == 0 { 1.0 } else { -1.0 };
         let c: [f64; 3] = [0, 1, 2].map(|i| sgn(0) * n[i] + sgn(1) * my[i] + sgn(2) * mz[i]);
@@ -1037,7 +1053,8 @@ fn stress(r: &[f64; 12], q: V, h: f64, a: f64, sy: f64, sz: f64) -> f64 {
                 best = best.max(at(s));
             }
         }
-        worst = worst.max(best);
+        let way = signs & 1;
+        worst[way] = worst[way].max(best);
     }
     worst
 }

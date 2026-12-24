@@ -181,14 +181,20 @@ fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
 /// (`p.steel`) under the name `declarable` gave it (`p_steel`).  A lifted program has no solids,
 /// so nothing is made of one.
 fn materials(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
+    use crate::model::{Criterion, FAILS};
     use crate::syntax::{GroupDecl, InstArg, InstVal};
     sk.materials.values().map(|m| {
         let name = names.get(&m.name).unwrap_or(&m.name);
-        let fields = m.props.iter().map(|(p, &v)| InstArg {
-            label: Some(Name::new(p.name())),
-            value: InstVal::Expr(p.source(v)),
+        let field = |label: &str, text: String| InstArg {
+            label: Some(Name::new(label)),
+            value: InstVal::Expr(text),
             span: Span::default(),
-        }).collect();
+        };
+        let mut fields: Vec<InstArg> =
+            m.props.iter().map(|(p, &v)| field(p.name(), p.source(v))).collect();
+        if m.fails != Criterion::default() {
+            fields.push(field(FAILS, m.fails.word().into()));
+        }
         let material = Some(Span::default());
         StmtKind::Group(GroupDecl { name: Name::new(name), fields, material })
     }).collect()
