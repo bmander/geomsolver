@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A round along a crease that closes on itself is built where the ball touches
+  other faces than the crease runs along (a pin's foot beside a housing's
+  corner), and one whose ball runs off the body there is refused. Both were
+  built up to 4% off in volume, with nothing said.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges

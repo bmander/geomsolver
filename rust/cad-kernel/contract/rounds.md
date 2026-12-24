@@ -439,7 +439,9 @@ rolled 57 on to a cap 20 into the bow).
 
 **Gate:** `seams_apart::a_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
 `seams_apart::a_notch_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
-`seams_apart::a_foot_whose_crease_runs_up_a_housings_seam_is_rounded`.
+`seams_apart::a_foot_whose_crease_runs_up_a_housings_seam_is_rounded`,
+`seams_apart::a_closed_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
+`seams_apart::a_closed_foot_whose_ball_runs_off_the_body_is_refused`.
 
 **Where four faces of a side meet tangent at a point beside a crease, the crease may pass it on one
 side and the ball's contact on the other** (#948 item 4): a housing's wall, the round of its upright
@@ -457,8 +459,20 @@ run on past the cut.
 `roll_on` builds a crease this way where a face cuts it off at both ends: first where the ball
 stands on another face than the crease's own over an end — rolled on the crease's own there, the
 ball ran on a surface past its face's edge, and what it added was 0.8% too much with nothing said —
-and otherwise where the crease's own construction refuses it. **Not built this way:** a crease that
-closes or comes to nothing, a side in pieces of one surface, a contact crossing a seam past an end's
+and otherwise where the crease's own construction refuses it.
+
+**A crease that closes round a loop is walked from over the middle of its first edge back to there**
+(a pin square out of the wall, its foot's contact alone reaching round the corner): its canal is
+seamed where it starts, with no cap; a side of one face is a ring between the crease and the
+contact; and on a side of several, a loop that lies within another on one face is a hole in it.
+It is walked so first where the ball stands on another face than the crease's own over the middle of
+one of its edges: rolled on the crease's own, the pin's foot was 1.7% too much with nothing said.
+**Whatever built it is held to the body** (`smooth::on_body`): nothing is cut off a loop, so its
+contacts lie on the body's faces all the way round, or the round is refused — a ball reaching below
+the wall's foot, or a crease that touches a seam without crossing it, whose contact went on over the
+wall's surface run on past the seam (3% too much).
+
+**Not built this way:** a crease that comes to nothing, or touches a seam without crossing it, a side in pieces of one surface, a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before.
 
 **A crease may run up a seam itself to that point** (the boss's side in line with the wall's edge):

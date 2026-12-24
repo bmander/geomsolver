@@ -4048,8 +4048,8 @@ fn strip(out: &mut Editor,walk: &[usize],edge_of: &[usize],s: &Surface,reversed:
 }
 
 /// A closed walk of edges on a surface: its uses, in order, the turn its parameters make over the
-/// walk (whole periods where it winds) and the area it sweeps in them.
-struct Loop { coedges: Vec<Coedge>,turn: Uv,area: f64 }
+/// walk (whole periods where it winds), the area it sweeps in them and the points it was read at.
+struct Loop { coedges: Vec<Coedge>,turn: Uv,area: f64,pts: Vec<Uv> }
 
 /// The edges `es` (of `b`) walked as one closed loop on `s`, each use's pcurve the edge inverted
 /// onto `s` continuously from the last.
@@ -4094,7 +4094,7 @@ fn closed_loop(b: &Brep,es: &[usize],s: &Surface) -> Result<Loop,KernelError> {
     let turn = { let s0 = start.unwrap(); let e = prev.unwrap(); [e[0]-s0[0],e[1]-s0[1]] };
     let n = pts.len();
     let area = (0..n).map(|i| { let (p,q) = (pts[i],pts[(i+1)%n]); p[0]*q[1]-q[0]*p[1] }).sum::<f64>()/2.;
-    Ok(Loop {coedges,turn,area})
+    Ok(Loop {coedges,turn,area,pts})
 }
 
 /// A face's loop the right way round for its side: counter-clockwise in its parameters as built,
@@ -4119,10 +4119,10 @@ fn seamed(out: &mut Editor,loops: Vec<Loop>,s: &Surface,reversed: bool) -> Resul
     };
     // (a loop walked from its `i`th use, those before it moved to its end a turn on)
     let from = |l: Loop,i: usize| -> Loop {
-        let Loop {mut coedges,turn,area} = l;
+        let Loop {mut coedges,turn,area,pts} = l;
         let moved: Vec<Coedge> = coedges.drain(..i).map(|c| shift(c,turn)).collect();
         coedges.extend(moved);
-        Loop {coedges,turn,area}
+        Loop {coedges,turn,area,pts}
     };
     let us = |l: &Loop| -> Vec<f64> { l.coedges.iter().map(|c| start_of(c).0[0]).collect() };
     let (ue,uc) = (us(&edges),us(&contact));
