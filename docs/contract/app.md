@@ -12,7 +12,10 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   classes, and **the core says which — the front end never guesses**: `Structural`, `Numeric`
   (only numbers a solve may move, so a compiled plan survives), `None`.  Writeback is one
   lexical rule: *a seed is writable iff it is inside a `hint(…)` clause, is a literal and not an
-  expression, and is reached by exactly one instance path.*  `Decl::hint_span` carries where the
+  expression, and is reached by exactly one instance path.*  A literal with a unit is written
+  back in it (#135, `edit::seed_literal`: `100mm` moved is `50.8mm`, `1' 6"` in inches, in a
+  document of any unit), and one the solve did not move keeps its spelling (`3/16"`); an
+  unknown's `hint(…)` and a slot's alike.  `Decl::hint_span` carries where the
   clause *is* or — empty — where it *would go*; `commit_seeds` splices each seed in place when
   all have spans, else writes the whole clause there; a decl seeded by *place* is skipped.  A
   statement in one of the document's own components is written back when everything it made
