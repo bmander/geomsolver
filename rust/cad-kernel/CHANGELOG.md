@@ -27,6 +27,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   read as crossing: they were read as touching there alone, and their
   common part lost. Tips off a touch by more than about 1e-9 of an angle
   may be refused as nearly touching, where they were read as a touch.
+- A meeting marched from beside a touch goes on past it: its first step
+  could land behind its start, and the branch was called closed and
+  ended short. A half turn of a band in common with a rolled round was
+  refused, "kept on one side of a plane and dropped on another".
 - The round of a smooth crease gives the Booleans its contact with each
   sheet it runs along, as it did with each plane and quadric: a rim round
   a hull's walls was refused.
