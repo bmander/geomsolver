@@ -186,7 +186,8 @@ impl Bend {
                 let (cross, dot) = (a.0 * b.1 - a.1 * b.0, a.0 * b.0 + a.1 * b.1);
                 let by = (turn * cross).atan2(dot).rem_euclid(std::f64::consts::TAU);
                 // straight on, or, of a round, a half turn or more: no corner to round
-                let most = if self.turn.is_none() { std::f64::consts::PI } else { std::f64::consts::TAU };
+                let half = std::f64::consts::PI;
+                let most = if self.turn.is_none() { half } else { 2.0 * half };
                 if by < 1e-9 || by > most - 1e-9 {
                     continue;
                 }
