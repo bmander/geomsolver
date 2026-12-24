@@ -1067,6 +1067,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 }
             }
             report_set(&sk, &e.map, "over", &d.over);
+            // the numbers that make a linkage move: change one and it locks (#67)
+            report_set(&sk, &e.map, "moves by", &d.moving);
             report_set(&sk, &e.map, "implied", &d.implied);
             // a row said twice across statements none of which can go whole (#850)
             report_set(&sk, &e.map, "said twice among", &d.said_twice);
