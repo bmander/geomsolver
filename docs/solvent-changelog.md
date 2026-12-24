@@ -49,6 +49,16 @@ set's own point along an axis, `p distance(<= 30mm, along: std.y) std.origin`, i
 other point it names: through 0.238 it was measured from the place `p` was seeded at, and the
 solid stood wrong by that much with nothing said.
 
+**[0.245] Two spellings fewer.**
+
+- *`flank regular(by: tool) blank`* is written as every infix word is.  Through 0.244 the word took a
+  connective of its own, `regular(…) within blank`, which no other word had; it is refused, naming
+  this one.
+- *`std.stations.scaled` and `scaled_radius` are retired.*  They scaled a section written as
+  coordinates; a section drawn once and carried by `mapped` ([0.117]) scales whole, its arcs with it.
+- `cycle a in SOLID` is refused saying why: a solid's faces stand in no order.  Through 0.244 it was
+  "an open chain".
+
 **[0.244] A formal says which quantity it is.** `component Shaft(t: Torque) { … }`: a formal, an
 interface's member and a `param` may be typed by a named quantity (`Mass`, `Force`, `Torque`,
 `Power`, `Voltage`, `Pressure`, `Flux`, `Area` and the rest of the spec's table, §3.3), checked as a

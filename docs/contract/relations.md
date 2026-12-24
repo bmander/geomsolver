@@ -187,16 +187,14 @@ came from.
   drawn in a plane is `CarriedPointIn` (`reading::in_space`).  Both print the `at` after the
   operand, the frames on it (`print::instant_text`, `operator_text`).  What a frame that moves is
   ([frames.md](frames.md)).
-  **A solid is an operand, and a word may take a connective** (#345 S3, [0.115]): `flank
-  regular(>= m, by: tool) within blank` is `CKind::RegularWithin`, `(Envelope, Solid)`, slots
+  **A solid is an operand** (#345 S3, [0.115]): `flank regular(>= m, by: tool) blank` is `CKind::RegularWithin`, `(Envelope, Solid)`, slots
   `(flank: Envelope, blank: Solid, by: Solid, margin: Ratio)` — `SpecKind::Solid` the first solid
   slot (`kind_matches`, `is_entity`), `SpecKind::Ratio` the first number with no unit (a
   dimension, `Dim::SCALAR`, so `assemble` puts the bare number there and `bounded` prints its
-  bound; the bindings' `DIMENSION_KINDS` carry it).  `constraints::connective` says which word is
-  followed by which before its second operand (`regular` by `within`): the parser eats it after
-  the parentheses in a lone statement and in a chain's joint (`P::connective`, refused naming the
-  spelling), and both printers write it back (`write_written`, `operator_text`, which writes the
-  tool `by:` its key as `at:` is).  No number written is the bound `>= 0` (`constrain`).  It reads
+  bound; the bindings' `DIMENSION_KINDS` carry it).  It is written between its operands as
+  every infix word is ([0.245]); `within` before the blank, the spelling through 0.244, is refused naming this one
+  (`P::retired_within`), and the printer writes the tool `by:` its key as `at:` is
+  (`operator_text`).  No number written is the bound `>= 0` (`constrain`).  It reads
   region solids' terms, which exist once the solids are built and read unknowns bound once the
   expressions are: `constraints::reads_regions` defers such a statement, and the elaborator states
   it after `expressions` (`regions_read`), working out its number there (`expr::set_dimension`,

@@ -1225,9 +1225,9 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
   the section reading `s`, and any expression in it is a law (`twist * (3 * s^2 - 2 * s^3)`, `r *
   max(1 - s, 0.5)`). A word of the library takes numbers, not laws, so the standard library's take
   a total and run it linearly from the section as drawn at `s = 0`: `Twisted(n, twist:, s:)`, axes
-  `axes` in the plane `n` turned `twist · s` about its origin; `p scaled(du:, dv:, scale:, s:) P`,
-  `p` at `(du, dv)` in `P`'s frame scaled `1 + (scale − 1) · s` about its origin; and
-  `scaled_radius(r:, scale:, s:) k`, a round's radius scaled alike. Any other law is the word given
+  `axes` in the plane `n` turned `twist · s` about its origin; and
+  through 0.244 `scaled` and `scaled_radius`, a point and a radius of a section written as
+  coordinates, retired **[0.245]** for a section carried whole (below). Any other law is the word given
   another fraction (`s: 3 * s^2 - 2 * s^3`) or the section's own expression. No word takes a
   `law:`. **[0.118]** A section is drawn once and carried whole by the map taking its frame to the
   station's (§6.8): `Twisted(n, twist:, reach:, s:)` is the one point that turn needs, `t`, `reach`
@@ -2015,8 +2015,8 @@ from the member (`spiral_bevel/phillips.sv`).
 
 ```
 pinion_flank := envelope(gear_flank over t in (-60deg, 60deg), under: gear_turn, seen_from: pinion_turn)
-pinion_flank regular(by: gear_tooth) within pinion_blank          // no undercut
-pinion_flank regular(>= 0.3, by: gear_tooth) within pinion_blank  // and a margin from it
+pinion_flank regular(by: gear_tooth) pinion_blank          // no undercut
+pinion_flank regular(>= 0.3, by: gear_tooth) pinion_blank  // and a margin from it
 ```
 
 **[0.115]** A generated flank is **regular within its blank**. Where a tool point touches the flank
@@ -2024,7 +2024,7 @@ at the roll `t` that solves `g = 0`, the map from the tool point to the point it
 the tool's area by the **area factor** `A = (g_t − α g_u − β g_v) / g_t`, with `∂X/∂t = α ∂X/∂u +
 β ∂X/∂v` on the envelope. `A` is 1 where the two surfaces roll without sliding, nothing where the
 flank folds (undercut, the tool point's contact running back on itself), and below nothing past
-the fold. `flank regular(by: tool) within blank` reads its **least** value over the part of the
+the fold. `flank regular(by: tool) blank` reads its **least** value over the part of the
 flank the tool cuts in the blank: tool points on `tool`'s face whose contacts in the roll interval
 lie inside `blank`. The flank is a held envelope of a cone or a cylinder set that is a face of
 `tool`. `tool` and `blank` are region solids (`solid(R)`, §6.21), read by their terms as drawn:
@@ -2037,9 +2037,9 @@ nothing is steered across it (§9.6). `regular(m, …)`, the number stated outri
 one row that solves a number of the drawing the flank reads (a cutter's pressure angle) at
 which the margin binds. **[0.215]** The number may read an unknown (`regular(least, …)`, `least`
 a formal left out or an input with no value, §6.3): two flanks held to one unknown are held to
-each other, so the settings they read are found where neither is nearer its fold. `within` stands between the word and the blank; without it the statement
-does not parse. A flank of no set, a source that is no face of `tool`, a face grown off the
-source, a solid that is no region, or a term the solve cannot read (a blank's measured term) is
+each other, so the settings they read are found where neither is nearer its fold. **[0.245]**
+Through 0.244 `within` stood between the word and the blank; it is refused, naming this spelling. A
+flank of no set, a source that is no face of `tool`, a face grown off the source, a solid that is no region, or a term the solve cannot read (a blank's measured term) is
 **E061**, naming why.
 The envelope of the whole source is not enough. It runs past the tool's tip and folds there,
 inside the blank, whatever the design, so the tool says where the flank is cut.
@@ -2879,7 +2879,7 @@ What goes in the parentheses is a short list:
 | ~~`mass`, `volume`~~ **[0.175]**, ~~`area`, `moment`, `centroid`, `centerofmass`~~ **[0.221]** | — | **[0.222]** no words of the language's: `std.measures`'s, each an equation of integrals (§9.12), `use std.measures (mass)`; through 0.221 the language's own (§9.11) |
 | `length` | prefix | **[0.90]** a line: the distance between its own ends; **[0.27]** an arc: its length along itself; **[0.53]** a spline: its whole length; a free curve: its own. **[0.90]** `distance` relates two things and `length` measures one: so a word over `g: path` states `g`'s length whatever `g` is given, and `distance(d) l` on a line, the spelling through 0.89, is **E040** naming `length(d) l` |
 | `midpoint`, `parallel`, `perpendicular`, `symmetry` | infix | one each; **[0.42]** `parallel` and `perpendicular` also take an axis beside an axis or a line, in space, and (axis, plane) — along the plane, and square to it — either way round; **[0.153]** `perpendicular` takes (line, plane), either way round: the line, drawn in any view, along the plane's normal in space; **[0.43]** `parallel` takes (plane, plane): the two face alike, either way (two rows over their normals; neither's place nor its turn within itself); **[0.90]** `perpendicular` takes (envelope in space, line or axis) +`at: m`, the line along its normal at a point held on it (§6.15.3); **[0.173]** `parallel`, and `coincident` between a line and an axis or two axes, take `sense: same|opposite`, which way the second direction runs (§9.4); **[0.174]** `perpendicular` between two directions takes `sense: ccw|cw` with `about: a`, the quarter turn about axis `a` (§9.4); **[0.220]** `symmetry` takes an axis in its parentheses, `a symmetry(std.x) b`: the half turn about the axis's line, in space wherever the points are drawn, and it places the axis as `coincident` does |
-| `regular` | infix | **[0.115]** (envelope in space, solid) +`by:` a solid, written `flank regular(…, by: tool) within blank`: the flank's least area factor where the tool cuts it in the blank, a bound or an equation (§6.15.3) |
+| `regular` | infix | **[0.115]** (envelope in space, solid) +`by:` a solid, written `flank regular(…, by: tool) blank`: the flank's least area factor where the tool cuts it in the blank, a bound or an equation (§6.15.3) |
 | `project` | infix | (point, point), each `in` a plane — the two planes are read off the memberships and never written (§6.7) **[0.10]** |
 | `mapped` | infix | **[0.117]** (point, point), its **pairs** in the parentheses, each a point of the source, `->`, and where it goes: `q mapped(from -> a, to -> b, third -> c) p` holds `q` where the affine map taking `from`, `to` and `third` to `a`, `b` and `c` carries `p`, `q = a + i·(b − a) + j·(c − a)` with `p = from + i·(to − from) + j·(third − from)`. Two pairs are the similarity keeping the turn (`to` turned a quarter about `from` goes to `b` turned a quarter about `a`), `mirror: true` the one reversing it; three pairs say their turn by where their targets stand. Each side is read in its own plane — `q` and the targets in one, `p` and the sources in one, which may be another (**E062** where either is not) — so a point drawn in one view is carried into another. Three sources standing in a line, or two that are one, are **E061** naming them, where they are held; other than two or three pairs, and `mirror:` with three, are **E040**. **[0.118]** (circle, circle) under two pairs: the circle about the image of the other's centre, its radius scaled by `|b − a| / |to − from|`; under three pairs **E040** (an ellipse). A face carried whole is §6.8. No number: not a dimension |
 | `fix` | prefix | the gauge (§13): an entity, and its own numbers pinned whole or by member — `fix((0, 0)) p`, `fix(x == 0) p`, `fix(r == 25) c`, `fix(dir == (0, 0, 1)) t` **[0.34]** **[0.45]** |
@@ -3755,7 +3755,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 | `std.rounds` | rounds and chamfers (§6.9): `round`, `chamfer`, `Run`, `Fill`, `Corner`, `CornerFill`, `Flat`, `FlatFill`, `Rounded`, `Chamfered`, `Grown`, `shell` |
 | `std.panels` | developable panels: `Developable`, `Development` |
 | `std.solids` | **[0.199]** the solids a drawing makes of its faces, each a set (§6.9): `Prism`, `Drafted`, `Revolution`, `Through`; **[0.201]** `Countersink`; **[0.246]** `Between` |
-| `std.stations` | stations of a face family and frames along a path: `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`, `scaled`, `scaled_radius` |
+| `std.stations` | stations of a face family and frames along a path: `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted` |
 | `std.motion` | a frame's joint and its twist (§6.14): `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`, `Screw` |
 | `std.ports` | **[0.217]** how parts are joined: the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the mates `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
 | `std.bearings` | **[0.217]** deep-groove ball bearings (ISO 15) with their ports: `BearingSize`, the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`; a bearing held by a ring, `Held` |

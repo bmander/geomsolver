@@ -1554,6 +1554,16 @@ impl<'a> Walk<'a> {
         let named: Vec<(&Name, &Ref)> = over.walks().collect();
         for ((var, chain), (_, closed)) in named.iter().zip(&walks) {
             if b.kind.wraps() && !closed {
+                // a solid's faces are a set of names and no walk: nothing about them closes
+                let alias = self.alias_table();
+                let sc = self.pending_scope(&p);
+                if self.look(&alias).find(chain, &sc).is_some_and(|(abs, _)| self.solid_named(&abs)) {
+                    let (name, var) = (ref_text(chain), &var.text);
+                    self.err(Code::E103, chain.span, format!(
+                        "`{name}` is a solid, and its faces stand in no order, so none is another's \
+                         `next` and a `cycle` has nothing to close; write `repeat {var} in {name}`"));
+                    return;
+                }
                 self.err(
                     Code::E103,
                     chain.span,
