@@ -3366,7 +3366,14 @@ the walls of five neighbouring copies (`PLUGGED` either side) are trimmed within
 (`trim::Trim::plug`: the reach's own pieces held only where the sweep holds them at every point
 read), the shells their kept pieces close kept (`closed_shells`), one of them (`first_shell`) turned
 into the turn's `count` copies, and those cut from the blank at once and judged against the whole
-sweep's membership: a shell two copies, or less than one, is refused there. **A piece proved off the
+sweep's membership: a shell two copies, or less than one, is refused there. **Where the copies
+overlap within the ring no shell is one copy's** (#1104: a face gear's teeth cut to points, one
+space's flank crossing the next's, the plug's trim left with no closed shell): the sweep is cut from
+one sector of the blank instead, a pitch wide from the middle of a copy's turns, the walls of every
+copy that comes into it trimmed together (`generated::Across`, `closed::sector_cut`) and that
+patterned round — only where the turn keeps the blank, and the plug's refusal said where the sector
+does not build either; gate `swept_smooth::spiroids_off_the_nominal_are_hobbed_as_they_are_defined`
+(27 teeth, and an offset of 32). **A piece proved off the
 boundary at a point of it, nearer the boundary than a witness stands, is off it** (`trim::trim`'s
 `sided`): the proof (`Swept::beyond`, or inside an end pose) is sound at any bar, a hair's reading
 is not where another wall stands nearer than the hair (the spiroid's flank wall past its crossing

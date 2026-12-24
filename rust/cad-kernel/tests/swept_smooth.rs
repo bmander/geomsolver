@@ -460,9 +460,10 @@ fn the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted() {
 }
 
 /// A spiroid's face gear by its numbers (#1104's fuzz): the worm's taper and pressure angle in
-/// degrees and its height, the offset of the axes, the ring's radii, the turn its thread starts at.
+/// degrees and its height, the offset of the axes, the ring's radii, the turn its thread
+/// starts at, and how many turns of the worm the ring takes.
 #[derive(Clone,Copy,Debug)]
-struct Spiroid { taper: f64,alpha: f64,off: f64,h: f64,ring: [f64;2],phase: f64 }
+struct Spiroid { taper: f64,alpha: f64,off: f64,h: f64,ring: [f64;2],phase: f64,teeth: f64 }
 
 impl Spiroid {
     /// The ring's top at radius `rho`.
@@ -486,10 +487,10 @@ impl Spiroid {
         [cad_kernel::build::revolve(&ring,[0.;3],[0.,0.,1.],TAU).unwrap(),worm]
     }
 
-    /// The worm turning thirty times as the ring turns once.
+    /// The worm turning `teeth` times as the ring turns once.
     fn path(&self) -> Trajectory {
         let worm = Trajectory::Twist(Screw {origin:[0.,self.off,self.h],axis:[1.,0.,0.],ratio:1.,advance:0.});
-        let gear = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1./30.,advance:0.});
+        let gear = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1./self.teeth,advance:0.});
         Trajectory::Relative {source:Box::new(worm),observer:Box::new(gear)}
     }
 
@@ -501,11 +502,11 @@ impl Spiroid {
         const CAP: f64 = 0.5;
         let (tt,ta) = (self.taper.to_radians().tan(),self.alpha.to_radians().tan());
         let (rho,a) = (q[0].hypot(q[1]),q[1].atan2(q[0]));
-        let v = rho/30.;
+        let v = rho/self.teeth;
         let band = v*(1.+tt);
         let mut t = 0.;
-        while t <= 30.*TAU {
-            let (sin,cos) = (a+t/30.).sin_cos();
+        while t <= self.teeth*TAU {
+            let (sin,cos) = (a+t/self.teeth).sin_cos();
             let (x,dy,dz) = (rho*cos,rho*sin-self.off,q[2]-self.h);
             let r = dy.hypot(dz);
             let u = r-(6.+x*tt);
@@ -529,22 +530,26 @@ impl Spiroid {
 /// face's loop open there; one of 6.5°, a contact root over the worm's end
 /// within the reach, its piece lost there; the ring between radii 42 and 50 and a worm of its own
 /// taper, angle, offset, height and turn, their walls ended within the ring at a corner of a stretch
-/// the points read of it missed. Each a sound solid, its volume the build's own to 1e-8 and, read by
+/// the points read of it missed; and 27 teeth and an offset of 32, their teeth cut to points within
+/// the ring where one space runs into the next, no space's walls a shell of their own
+/// (`generated::Across`). Each a sound solid, its volume the build's own to 1e-8 and, read by
 /// the definition at 4000 points spread through the ring, no point of them on the other side of it
 /// from the definition but within a thousandth of the boundary.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, minutes: four spiroids hobbed whole")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, minutes: six spiroids hobbed whole")]
 fn spiroids_off_the_nominal_are_hobbed_as_they_are_defined() {
-    let nominal = Spiroid {taper:5.,alpha:20.,off:30.,h:6.,ring:[40.,52.],phase:0.};
+    let nominal = Spiroid {taper:5.,alpha:20.,off:30.,h:6.,ring:[40.,52.],phase:0.,teeth:30.};
     for (case,volume) in [
         (Spiroid {taper:2.5,..nominal},22891.1766872731),
         (Spiroid {taper:6.5,..nominal},16427.5300124808),
         (Spiroid {ring:[42.,50.],..nominal},12771.6070615062),
+        (Spiroid {teeth:27.,..nominal},17278.0543205161),
+        (Spiroid {off:32.,..nominal},18312.4719959750),
         (Spiroid {taper:4.387,alpha:20.133,off:31.968,h:6.785,phase:2.311,..nominal},21665.8249743665),
     ] {
         let [ring,worm] = case.solids();
         let tol = cad_kernel::geom::tolerance(ring.size());
-        let cut = cad_kernel::sweeps::cut_from(&ring,&worm,&case.path(),[0.,30.*TAU],0.01,tol).unwrap_or_else(|e| panic!("{case:?}: {e:?}"));
+        let cut = cad_kernel::sweeps::cut_from(&ring,&worm,&case.path(),[0.,case.teeth*TAU],0.01,tol).unwrap_or_else(|e| panic!("{case:?}: {e:?}"));
         cut.check(tol).unwrap_or_else(|e| panic!("{case:?}: {e}"));
         let built = cad_kernel::props::volume(&cut);
         assert!((built/volume-1.).abs() <= 1e-8,"{case:?}: {built}");
