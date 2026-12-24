@@ -702,6 +702,10 @@ pub fn nested(m: &Material, arcs: &Arcs, rings: Vec<Ring>) -> Vec<Piece> {
             f.iter().map(|x| axes.map(|k| x.args[k])).collect()
         })
         .collect();
+    let boxes: Vec<[[f64; 2]; 2]> = flat
+        .iter()
+        .map(|f| [0, 1].map(|k| f.iter().fold([f64::MAX, f64::MIN], |[a, b], p| [a.min(p[k]), b.max(p[k])])))
+        .collect();
     let mut inside: Vec<Vec<usize>> = vec![vec![]; rings.len()];
     for i in 0..rings.len() {
         for j in 0..rings.len() {
@@ -715,7 +719,8 @@ pub fn nested(m: &Material, arcs: &Arcs, rings: Vec<Ring>) -> Vec<Piece> {
             // Most stations decide, as rings may share a vertex.
             let hit = shifts(axes[0]).iter().any(|&a| {
                 shifts(axes[1]).iter().any(|&b| {
-                    let n = flat[i].iter().filter(|p| within([p[0] + a, p[1] + b], &flat[j])).count();
+                    let sees = |p: [f64; 2]| (0..2).all(|k| p[k] >= boxes[j][k][0] && p[k] <= boxes[j][k][1]) && within(p, &flat[j]);
+                    let n = flat[i].iter().filter(|p| sees([p[0] + a, p[1] + b])).count();
                     2 * n > flat[i].len()
                 })
             });

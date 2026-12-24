@@ -114,6 +114,7 @@ fn winding(m: &Material, flat: &[At]) -> f64 {
     let args: Vec<V> = flat.iter().map(|a| a.args).collect();
     let loops = [args];
     let charts = chart::candidates(m, &loops);
+    let jets: Vec<Option<(V, [V; 3], f64, V)>> = flat.iter().map(|a| m.jet(a.args)).collect();
     // A better chart weighs more.
     let mut sum = 0.;
     for (margin, c) in &charts {
@@ -121,8 +122,8 @@ fn winding(m: &Material, flat: &[At]) -> f64 {
         let n = p.len();
         let area: f64 = (0..n).map(|i| p[i][0] * p[(i + 1) % n][1] - p[i][1] * p[(i + 1) % n][0]).sum();
         let mut hand = 0;
-        for a in flat {
-            let Some((_, t, _, grad)) = m.jet(a.args) else { continue };
+        for (a, j) in flat.iter().zip(&jets) {
+            let Some((_, t, _, grad)) = *j else { continue };
             let grad = [0, 1, 2].map(|k| grad[k] / c.size[k]);
             let d = [0, 1].map(|k| {
                 let r = -dot(grad, c.back[k]) / dot(grad, c.back[2]);
@@ -544,7 +545,10 @@ fn ring_start(rings: &[Ring], used: usize) -> usize {
 
 /// Fit a region, dividing until every part has one chart.
 pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize) -> Result<Vec<Leaf>, String> {
-    let folds = match attempt(m, arcs, &piece, tol, depth) {
+    let clock = std::time::Instant::now();
+    let got = attempt(m, arcs, &piece, tol, depth);
+    say!("SPENT {} {:?} depth {depth} {:?}", match &got { Trial::Leaf(l) if l.view.is_some() => "view", Trial::Leaf(_) => "leaf", Trial::Folds(_) => "folds", Trial::Fails => "fails" }, clock.elapsed().as_secs_f64(), piece.generator);
+    let folds = match got {
         Trial::Leaf(leaf) => return Ok(vec![leaf]),
         Trial::Folds(seen) => Some(seen),
         Trial::Fails => None,

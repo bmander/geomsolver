@@ -63,17 +63,30 @@ impl Map for Chart<'_> {
 }
 
 /// Best worst-case alignment over directions orthogonal to 'axis'.
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
 fn direction(grads: &[V], axis: Option<V>) -> Option<(f64, V)> {
-    let margin = |d: V| {
+    // A direction is dropped at the first gradient that is no better than
+    // the best so far. Neighbours are alike, so they are read far apart.
+    let step = (1..).map(|i| grads.len() / 7 + i).find(|&s| gcd(s, grads.len()) == 1).unwrap_or(1);
+    let margin = |d: V, least: f64| {
         let mut m = f64::MAX;
-        for q in grads {
-            m = m.min(dot(*q, d));
+        let mut i = 0;
+        for _ in 0..grads.len() {
+            m = m.min(dot(grads[i], d));
+            if m <= least {
+                break;
+            }
+            i += step;
+            i %= grads.len();
         }
         m
     };
     let mut best = (f64::MIN, [0.; 3]);
     let consider = |d: V, best: &mut (f64, V)| {
-        let m = margin(d);
+        let m = margin(d, best.0);
         if m > best.0 {
             *best = (m, d)
         }
