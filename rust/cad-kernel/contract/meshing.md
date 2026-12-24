@@ -42,6 +42,14 @@ its own, mostly, where it was 27; with each point's place read once for every pa
 triangles, bit for bit, in a third less time), and a vertex a face's loops pass through twice at one
 place (a hole touching the outer loop, #597) is one corner of its triangulation.
 
+## Some of a solid's faces mesh as they do in the whole
+
+**Gate:** `mesh_sides::faces_meshed_alone_are_the_whole_meshs`.
+
+**`mesh_faces` meshes the faces it is told to**, each to the same bar as `mesh` would, sampling the
+edges those faces use and no others: what reads a solid finer where it is read closely (#904 A17).
+What it gives is open where a face was left out.
+
 ## A face's loops, as sampled, are simple polygons in its parameters
 
 **Gate:** `brep::a_face_thinner_than_its_chords_sag_still_meshes`,
