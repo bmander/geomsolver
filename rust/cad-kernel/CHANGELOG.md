@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A meeting many edges are read against is sampled once in an arrangement,
+  not once an edge, and a ruled wall's point and rates are read quicker: a
+  hypoid gear's tooth space is cut in about an eighth less time, the same
+  solid to the last digit.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
