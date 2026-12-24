@@ -20,6 +20,7 @@ extern "C" {
     fn solvent_cad_opened(cad: *mut c_void,id: c_int,r: f64) -> c_int;
     fn solvent_cad_loft(cad: *mut c_void,sections: c_int,segments: c_int,count: c_int,points: *const f64) -> c_int;
     fn solvent_cad_surface_grid(cad: *mut c_void,face: c_int,nu: c_int,nv: c_int,output: *mut f64) -> c_int;
+    fn solvent_cad_surface_points(cad: *mut c_void,face: c_int,nu: c_int,nv: c_int,output: *mut f64) -> c_int;
 }
 
 /// A point of a face: native millimetres, with the face's oriented unit normal.
@@ -89,7 +90,9 @@ impl Session {
         let mut worst: f64 = 0.;
         for f in self.faces(solid)? {
             if !general(self.face_kind(f)?) { continue }
-            for (p,_) in self.surface_grid(f,9,9)? {
+            let mut grid = vec![[0.;3];81];
+            self.result(unsafe { solvent_cad_surface_points(self.0,f,9,9,grid.as_mut_ptr().cast()) })?;
+            for p in grid {
                 let near = ours.faces().iter().map(|g| gcs_core::space::distance(g.surface.point(g.surface.inverse(p)),p))
                     .fold(f64::INFINITY,f64::min);
                 worst = worst.max(near);

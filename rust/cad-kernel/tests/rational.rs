@@ -211,6 +211,71 @@ fn a_rational_arcs_stretch_is_read_to_its_closed_form() {
     }
 }
 
+/// **A surface of revolution is read as its meridian turned** (#63): its pcurves run in the angle
+/// turned through, wherever round the turn the face stands. A band of a cone, its meridian a spline
+/// from radius 2 to 3 over a height of 1, turned `θ` from each of several angles, has the area
+/// `θ √2 · 5/2`. (Handed over as a rational net, whose own parameter is no angle, the same face
+/// read a different area at each.)
+#[test]
+fn a_surface_of_revolution_is_read_by_the_angle_it_is_turned() {
+    let turn = 0.4;
+    for from in [0.,0.3,1.1,2.9] {
+        let to = from+turn;
+        let at = |r: f64,z: f64,a: f64| format!("[{:?},{:?},{z:?}]",r*f64::cos(a),r*f64::sin(a));
+        let frame = |z: f64| format!("\"frame\":{{\"o\":[0,0,{z:?}],\"x\":[1,0,0],\"y\":[0,1,0],\"z\":[0,0,1]}}");
+        let spline = |a: f64| format!("{{\"kind\":\"bspline\",\"degree\":1,\"knots\":[0,0,1,1],\"poles\":[{},{}]}}",at(2.,0.,a),at(3.,1.,a));
+        let circle = |r: f64,z: f64| format!("{{\"kind\":\"circle\",{},\"r\":{r:?}}}",frame(z));
+        let line = |p: [f64;2],d: [f64;2]| format!("{{\"kind\":\"line\",\"p\":[{:?},{:?},0],\"d\":[{:?},{:?},0]}}",p[0],p[1],d[0],d[1]);
+        let used = |e: usize,reversed: bool,p: String| format!("{{\"edge\":{e},\"reversed\":{reversed},\"pcurve\":{p}}}");
+        let vertices: Vec<String> = [at(2.,0.,from),at(2.,0.,to),at(3.,1.,from),at(3.,1.,to)].iter().map(|p| format!("{{\"p\":{p},\"tol\":0}}")).collect();
+        let edge = |v: [usize;2],t: [f64;2],c: String| format!("{{\"v\":[{},{}],\"t\":[{:?},{:?}],\"tol\":0,\"curve\":{c}}}",v[0],v[1],t[0],t[1]);
+        let edges = [edge([0,1],[from,to],circle(2.,0.)),edge([2,3],[from,to],circle(3.,1.)),
+            edge([0,2],[0.,1.],spline(from)),edge([1,3],[0.,1.],spline(to))];
+        let uses = [used(0,false,line([0.,0.],[1.,0.])),used(3,false,line([to,0.],[0.,1.])),
+            used(1,true,line([0.,1.],[1.,0.])),used(2,true,line([from,0.],[0.,1.]))];
+        let text = format!("{{\"vertices\":[{}],\"edges\":[{}],\"faces\":[{{\"reversed\":false,\"surface\":{{\"kind\":\"revolution\",{},\"meridian\":{}}},\
+            \"loops\":[{{\"outer\":true,\"uses\":[{}]}}]}}]}}",vertices.join(","),edges.join(","),frame(0.),spline(0.),uses.join(","));
+        let b = cad_kernel::json::read(&text).unwrap_or_else(|e| panic!("from {from}: {e}"));
+        assert_eq!(b.faces()[0].surface.kind(),"revolution");
+        assert!(b.edges().iter().all(|e| e.tol() < 1e-12),"from {from}: every edge on its pcurves' images");
+        close(cad_kernel::props::area(&b,&b.faces()[0]),turn*2f64.sqrt()*2.5,1e-13);
+    }
+}
+
+/// **A pole's degenerate edge is read as the line it is in the face's parameters** (#63): a ball
+/// handed over as one face, its meridian from pole to pole and a degenerate edge at each, encloses
+/// `4/3 π r³` and has area `4 π r²`. (Kept as a curve of its own, the edge weighed nothing in the
+/// face's boundary, and the ball measured nought.)
+#[test]
+fn a_ball_handed_over_encloses_its_volume() {
+    let (r,q) = (2.,FRAC_PI_2);
+    let frame = "\"frame\":{\"o\":[0,0,0],\"x\":[1,0,0],\"y\":[0,1,0],\"z\":[0,0,1]}";
+    let line = |p: [f64;2],d: [f64;2]| format!("{{\"kind\":\"line\",\"p\":[{:?},{:?},0],\"d\":[{:?},{:?},0]}}",p[0],p[1],d[0],d[1]);
+    let used = |e: usize,reversed: bool,p: String| format!("{{\"edge\":{e},\"reversed\":{reversed},\"pcurve\":{p}}}");
+    let c = std::f64::consts::FRAC_1_SQRT_2;
+    let meridian = format!("{{\"kind\":\"bspline\",\"degree\":2,\"knots\":[{:?},{:?},{:?},0,0,{q:?},{q:?},{q:?}],\
+        \"poles\":[[0,0,-{r:?}],[{r:?},0,-{r:?}],[{r:?},0,0],[{r:?},0,{r:?}],[0,0,{r:?}]],\"weights\":[1,{c:?},1,{c:?},1]}}",-q,-q,-q);
+    let edges = format!("{{\"v\":[0,0],\"t\":[0,{TAU:?}],\"tol\":0,\"degenerate\":true}},\
+        {{\"v\":[0,1],\"t\":[{:?},{q:?}],\"tol\":0,\"curve\":{meridian}}},\
+        {{\"v\":[1,1],\"t\":[0,{TAU:?}],\"tol\":0,\"degenerate\":true}}",-q);
+    let uses = [used(0,false,line([0.,-q],[1.,0.])),used(1,false,line([TAU,0.],[0.,1.])),
+        used(2,true,line([0.,q],[1.,0.])),used(1,true,line([0.,0.],[0.,1.]))].join(",");
+    for (kind,surface) in [("sphere",format!("{{\"kind\":\"sphere\",{frame},\"r\":{r:?}}}")),
+            ("revolution",format!("{{\"kind\":\"revolution\",{frame},\"meridian\":{meridian}}}"))] {
+        // a sphere's `v` is its latitude, which the rational meridian's parameter is only at its ends
+        // and its middle: its seam is a circle there
+        let edges = if kind == "revolution" { edges.clone() } else {
+            edges.replace(&meridian,&format!("{{\"kind\":\"circle\",\"frame\":{{\"o\":[0,0,0],\"x\":[1,0,0],\"y\":[0,0,1],\"z\":[0,-1,0]}},\"r\":{r:?}}}"))
+        };
+        let text = format!("{{\"vertices\":[{{\"p\":[0,0,-{r:?}],\"tol\":0}},{{\"p\":[0,0,{r:?}],\"tol\":0}}],\"edges\":[{edges}],\
+            \"faces\":[{{\"reversed\":false,\"surface\":{surface},\"loops\":[{{\"outer\":true,\"uses\":[{uses}]}}]}}]}}");
+        let b = cad_kernel::json::read(&text).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        b.check(1e-9).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        close(cad_kernel::props::volume(&b),4./3.*PI*r*r*r,1e-12);
+        close(cad_kernel::props::area(&b,&b.faces()[0]),4.*PI*r*r,1e-12);
+    }
+}
+
 #[test]
 fn ray_crosses_a_long_weighted_quarter_cylinder_in_its_own_span() {
     use cad_kernel::{geom::{Curve,Surface},query::{curve_surface,Meets}};

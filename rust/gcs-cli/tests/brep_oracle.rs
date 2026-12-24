@@ -104,10 +104,23 @@ fn rebuilt(n: &Node,ours: &BTreeMap<i64,gcs_core::brep::topo::Brep>,k: f64) -> R
     Ok(volume(&b))
 }
 
+/// Whether solid `root` is a mirrored instance's, or reaches one among its operands (#578).
+fn mirrored_within(sk: &gcs_core::model::Sketch,root: usize) -> bool {
+    let (mut pending,mut seen) = (vec![root],std::collections::BTreeSet::new());
+    while let Some(i) = pending.pop() {
+        if !seen.insert(i) { continue }
+        if sk.solids[i].binding.as_ref().is_some_and(|b| b.mirror.is_some()) { return true }
+        pending.extend(sk.solids[i].operands().into_iter().map(|o| o as usize));
+    }
+    false
+}
+
 #[test]
 fn every_node_the_kernel_builds_is_occts() {
     let session = native::Session::new().unwrap();
     let (mut compared,mut skipped) = (0,BTreeMap::<String,usize>::new());
+    let mut mirrored = 0;
+    let mut unbuilt = BTreeMap::<&'static str,usize>::new();
     let mut worst: f64 = 0.;
     let mut failures: Vec<String> = Vec::new();
     let mut refused: Vec<String> = Vec::new();
@@ -120,6 +133,9 @@ fn every_node_the_kernel_builds_is_occts() {
         let mut sk = e.sketch.clone();
         gcs_core::solve::solve(&mut sk,gcs_core::solve::SolveOpts::default());
         for root in gcs_core::overview::objects(&sk) {
+            // a mirrored instance's solid is published as its body's reflection, never by its recipe,
+            // which writes the body where it stands unmirrored (`tests/mirror_oracle.rs` holds those)
+            if mirrored_within(&sk,root) { mirrored += 1; continue }
             let Ok(r) = gcs_core::solid::cad::recipe(&sk,root) else { continue };
             let root_id = r.root;
             let nodes = &r.nodes;
@@ -131,7 +147,9 @@ fn every_node_the_kernel_builds_is_occts() {
                 let b = match recipe::node_named(n,&ours,&names,0.) {
                     Ok(b) => b,
                     // a refusal by name is the kernel saying what it does not build yet
-                    Err(err) if err.to_string().contains("not built yet") => { refused.push(format!("{label}: {err}")); continue }
+                    Err(err) if err.msg.contains("not built yet") => { refused.push(format!("{label}: {err}")); continue }
+                    // (nor a user of one so refused)
+                    Err(err) if err.msg.contains("not built before") => { *skipped.entry("an operand refused".into()).or_default() += 1; continue }
                     Err(err) if matches!(n,Node::Body(_)) => { failures.push(format!("{label}: {err}")); continue }
                     Err(err) => { *skipped.entry(err.to_string()).or_default() += 1; continue }
                 };
@@ -148,7 +166,12 @@ fn every_node_the_kernel_builds_is_occts() {
                     Err(err) if err.contains("lowered round") => { eprintln!("{label}: {v:.9} mm³ (OCCT builds no lowered rounds)"); None }
                     // nor a ball's tube (`tests/canal.rs` holds those to Pappus)
                     Err(err) if err.contains("ball's tube") => { eprintln!("{label}: {v:.9} mm³ (OCCT builds no balls' tubes)"); None }
-                    Err(err) => panic!("{label}: OCCT: {err}"),
+                    // nor what its bridge refuses by name (a region, a carried face, a body grown, one a
+                    // file gives, a drafted prism): held to the faceted kernel, and counted
+                    Err(err) if err.contains("native CAD export does not build") || err.contains("unsupported CAD primitive") => {
+                        *unbuilt.entry(n.kind()).or_default() += 1; None
+                    }
+                    Err(err) => { failures.push(format!("{label}: OCCT: {err}")); None }
                 };
                 if let Some(theirs) = theirs {
                 let w = session.volume(theirs).unwrap();
@@ -207,14 +230,20 @@ fn every_node_the_kernel_builds_is_occts() {
                 if our_kinds != their_kinds {
                     let extra_planes = their_kinds.iter().filter(|&&k| k != 0).eq(our_kinds.iter().filter(|&&k| k != 0))
                         && their_kinds.iter().filter(|&&k| k == 0).count() > our_kinds.iter().filter(|&&k| k == 0).count();
-                    // or OCCT builds a general surface (a B-spline, a surface of revolution) for an
+                    // or OCCT builds a general surface (a B-spline, a surface of revolution or of extrusion) for an
                     // analytic one of ours, one for one, lying on our surfaces within the face
                     // tolerance OCCT declares (the drill's wheel's nose, a torus OCCT does not read as one)
                     let minus = |a: &[i32],b: &[i32]| { let mut rest = b.to_vec(); a.iter().filter(|k| {
                         match rest.iter().position(|j| j == *k) { Some(i) => { rest.remove(i); false } None => true }
                     }).copied().collect::<Vec<i32>>() };
                     let (extra,missing) = (minus(&their_kinds,&our_kinds),minus(&our_kinds,&their_kinds));
-                    let general = |k: &i32| *k == 6 || *k == 7;
+                    let general = |k: &i32| (6..=8).contains(k);
+                    // or OCCT splits a cylinder so, every one of its cylinders on one of ours
+                    let split = missing.is_empty() && extra.iter().all(|&k| k <= 1) && {
+                        let off = session.off_surfaces(theirs,&b,&|k| k == 1).unwrap();
+                        eprintln!("  (OCCT splits a cylinder: {extra:?} beyond ours, its cylinders on our surfaces within {off:.1e} mm)");
+                        off <= session.tolerances(theirs).unwrap()[0].max(1e-9)
+                    };
                     let stood_in = !extra.is_empty() && extra.len() == missing.len() && extra.iter().all(general)
                         && !missing.iter().any(general) && {
                         let face_tol = session.tolerances(theirs).unwrap()[0].max(1e-9);
@@ -223,7 +252,7 @@ fn every_node_the_kernel_builds_is_occts() {
                         off <= face_tol
                     };
                     if extra_planes { eprintln!("  (OCCT splits a plane along a line it only touches: {their_kinds:?} against our {our_kinds:?})"); }
-                    if !extra_planes && !stood_in {
+                    if !extra_planes && !stood_in && !split {
                         failures.push(format!("{label}: faces by kind {our_kinds:?} against OCCT's {their_kinds:?}"));
                         continue
                     }
@@ -284,7 +313,7 @@ fn every_node_the_kernel_builds_is_occts() {
             }
         }
     }
-    eprintln!("{compared} nodes compared, worst {worst:e}; {bodies} bodies written as STEP and checked (read back by OCCT in the slow tier), and meshed; not built: {skipped:?}");
+    eprintln!("{compared} nodes compared, worst {worst:e}; {bodies} bodies written as STEP and checked (read back by OCCT in the slow tier), and meshed; not built: {skipped:?}; not OCCT's: {unbuilt:?}; {mirrored} objects read a mirrored solid");
     for r in &refused { eprintln!("refused {r}"); }
     for f in &failures { eprintln!("FAILED {f}"); }
     assert!(compared > 100 || std::env::var_os("BREP_ORACLE_ONLY").is_some(),"{compared}");
@@ -293,26 +322,30 @@ fn every_node_the_kernel_builds_is_occts() {
 }
 
 /// Rational B-splines both ways through OCCT: solids turned from exact arcs (`nurbs::arc`), written
-/// by our STEP writer as surfaces of revolution over rational curves and read by OCCT as valid
+/// by our STEP writer as surfaces of revolution over rational curves (each arc drawn out into an
+/// ellipse's, for an arc's own turn is written as the sphere or the torus it is) and read by OCCT as valid
 /// solids of their closed-form volumes; then OCCT's reading handed back through its dump, where its
-/// faces arrive as rational nets, read by `brep::json` into a solid of the same volume. (Not a
-/// prism of a closed spline: OCCT reads one, rational or not, 3.6% over; nor the ball's dump, whose
-/// net with poles at both ends `brep::json` reads as volume 0, rational or not.)
+/// faces arrive as their rational meridians turned, read by `brep::json` into a solid of the same
+/// volume. (Not a prism of a closed spline: OCCT reads one, rational or not, 3.6% over.)
 #[test]
 fn rational_solids_go_through_occt_and_back() {
     use gcs_core::brep::build::{revolve,Profile,ProfileEdge};
-    use gcs_core::brep::geom::{Frame,Surface};
+    use gcs_core::brep::geom::{Curve,Frame,Surface};
     use gcs_core::brep::nurbs::arc;
     use std::f64::consts::{FRAC_PI_2,PI,TAU};
     let session = native::Session::new().unwrap();
-    let spline = |c| ProfileEdge::Spline(std::sync::Arc::new(c));
+    // (an arc drawn out by half along z: an ellipse's, whose turn no sphere or torus is)
+    let spline = |mut c: gcs_core::brep::nurbs::BSpline| {
+        for p in &mut c.poles { p[2] *= 1.5 }
+        ProfileEdge::Spline(std::sync::Arc::new(c))
+    };
     let xz = [0.,1.,0.];
     let solids = [
         ("ball",revolve(&Profile {names:vec![],origin:[0.;3],normal:xz,loops:vec![vec![spline(arc(&Frame::new([0.;3],xz,[1.,0.,0.]),2.,[-FRAC_PI_2,FRAC_PI_2])),
-            ProfileEdge::Line {a:[0.,0.,-2.],b:[0.,0.,2.]}]]},[0.;3],[0.,0.,1.],TAU).unwrap(),4./3.*PI*8.,false),
-        ("ring",revolve(&Profile {names:vec![],origin:[0.;3],normal:xz,loops:vec![vec![spline(arc(&Frame::new([3.,0.,1.],xz,[1.,0.,0.]),1.,[0.,TAU]))]]},[0.;3],[0.,0.,1.],TAU).unwrap(),TAU*3.*PI,true),
+            ProfileEdge::Line {a:[0.,0.,-3.],b:[0.,0.,3.]}]]},[0.;3],[0.,0.,1.],TAU).unwrap(),4./3.*PI*12.),
+        ("ring",revolve(&Profile {names:vec![],origin:[0.;3],normal:xz,loops:vec![vec![spline(arc(&Frame::new([3.,0.,1.],xz,[1.,0.,0.]),1.,[0.,TAU]))]]},[0.;3],[0.,0.,1.],TAU).unwrap(),TAU*3.*PI*1.5),
     ];
-    for (what,b,whole,back) in solids {
+    for (what,b,whole) in solids {
         let text = gcs_core::brep::step::write(&b,what,1e-5,gcs_core::brep::step::Fit::Exact).unwrap();
         assert!(text.contains("RATIONAL_B_SPLINE_CURVE"),"{what}: nothing rational written");
         let file = std::env::temp_dir().join(format!("solvent-rational-{what}-{}.step",std::process::id()));
@@ -324,9 +357,9 @@ fn rational_solids_go_through_occt_and_back() {
         let theirs = session.volume(read).unwrap();
         eprintln!("{what}: OCCT reads {theirs:.9} mm³ against {whole:.9}");
         assert!(((theirs-whole)/whole).abs() < 1e-6,"{what}: OCCT reads {theirs} against {whole}");
-        if !back { continue }
         let ours = gcs_core::brep::json::read(&session.brep_json(read).unwrap()).unwrap_or_else(|e| panic!("{what}: OCCT's dump not read: {e}"));
-        assert!(ours.faces().iter().any(|f| matches!(&f.surface,Surface::BSpline(_,n) if n.is_rational())),"{what}: OCCT's reading carries no rational net");
+        assert!(ours.faces().iter().any(|f| matches!(&f.surface,Surface::Revolution(_,m) if matches!(&**m,Curve::BSpline(c) if c.weights.is_some()))),
+            "{what}: OCCT's reading carries no rational meridian");
         ours.check(1e-7).unwrap_or_else(|e| panic!("{what}: OCCT's dump read invalid: {e}"));
         let v = gcs_core::brep::props::volume(&ours);
         eprintln!("{what}: its dump read as {v:.12} mm³ ({:e})",(v-whole)/whole);

@@ -41,18 +41,27 @@ times its area, ours rebuilt at tolerances ten times either way within 1e-9, `re
 surface OCCT builds for an analytic one of ours must lie on ours within its declared face
 tolerance); `tests/brep_census.rs` holds a census and `brep_body_debug`; `SOLVENT_BREP_DEBUG`
 narrates, `SOLVENT_BREP_TIME` times slow Boolean steps (read by `solventc` and the FFI into the
-kernel's `Context`, which the kernel reads in place of its environment). OCCT's volume of a STEP it reads (~1e-5) is
+kernel's `Context`, which the kernel reads in place of its environment). OCCT's volumes are read by
+its Gauss–Kronrod rule at 1e-11 (`backend/occt.cpp`'s `volume`): its other adaptive rule,
+`BRepGProp::VolumeProperties(shape, props, eps)`, is 5e-8 off a turned part's closed form at 1e-9 and
+says it is within 1e-15 (7.6.3, #63), so it judges nothing here. A mirrored instance's solid is
+`mirror_oracle.rs`'s, not the census's. OCCT's volume of a STEP it reads (~1e-5) is
 no gate on our accuracy. Rung 1 is done: every corpus solid with a recipe agrees with OCCT (volume
 1e-9, faces by kind) but for named refusals of self-touching designs (surfaces meeting under 1°,
 pinches).
 
 ## Phase 1: OCCT's solid is read into the kernel, which writes and meshes it by its own
 
-**Gate:** in the kernel's suite `brep::a_box_read_from_json_is_its_closed_form`.
+**Gate:** in the kernel's suite `brep::a_box_read_from_json_is_its_closed_form`,
+`rational::a_surface_of_revolution_is_read_by_the_angle_it_is_turned`,
+`rational::a_ball_handed_over_encloses_its_volume`.
 
 **Phase 1 (OCCT's shape, our files):** `SOLVENT_WRITER=rust` reads OCCT's solid into `brep`
 (`backend/dump.cpp` → `Session::brep_json` → `brep::json::read`; uses ordered by vertex and
 parameters since OCCT's wire explorer misreads a closed edge) and writes STEP/STL by ours.
+A surface of revolution is handed over as its meridian turned, never as a net converted from it,
+whose parameter is not the angle its pcurves run in; a pole's degenerate edge is read as the line it
+is in the face's parameters, which is what the measures weigh there.
 
 ## Phases 3-5: an admitted swept body is built by `brep::sweep` without OCCT, the same file native and wasm
 
