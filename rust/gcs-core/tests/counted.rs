@@ -68,6 +68,10 @@ fn a_whole_number_of_spacings_is_counted_whole() {
         assert_eq!(copies(&studs(head), "c"), 6, "{head}");
     }
     assert_eq!(copies(&studs("repeat floor(length(wall) / 16in) + 1"), "c"), 7);
+    // through a function of numbers, which is the expression it stands for
+    let pieces = format!("{}component pieces(l: Length, s: Length) := ceil(l / s)\n",
+        studs("repeat pieces(length(wall), 16in)"));
+    assert_eq!(copies(&pieces, "c"), 6);
     use gcs_core::expr::whole;
     assert_eq!([whole(6.0 + 1e-8), whole(6.0 - 1e-8), whole(5.94)], [Some(6.0), Some(6.0), None]);
 }

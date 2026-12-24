@@ -96,6 +96,9 @@ fn every_taylor_form_is_its_kernel() {
             (kn.res)(1, &v0, &k, &mut r0);
             let h = 1e-4;
             let (g0, gp, gm) = (rate(kid, &path, &k, 0.0), rate(kid, &path, &k, h), rate(kid, &path, &k, -h));
+            // the second coefficient against two steps' central differences, their error in h²
+            // taken out: a draw a bearing turns fast at is as near as any other
+            let (np, nm) = (rate(kid, &path, &k, h / 2.0), rate(kid, &path, &k, -h / 2.0));
             for t in 0..kn.n_res {
                 let scale = 1.0 + r0[t].abs() + g0[t].abs();
                 let close = |got: f64, want: f64, tol: f64, what: &str| {
@@ -107,7 +110,8 @@ fn every_taylor_form_is_its_kernel() {
                 };
                 close(r[t].0[0], r0[t], 1e-12, "the value");
                 close(r[t].0[1], g0[t], 1e-10, "the first coefficient");
-                close(r[t].0[2], (gp[t] - gm[t]) / (4.0 * h), 1e-6, "the second coefficient");
+                close(r[t].0[2], (8.0 * (np[t] - nm[t]) - (gp[t] - gm[t])) / (12.0 * h), 1e-6,
+                      "the second coefficient");
                 close(r[t].0[3], (gp[t] - 2.0 * g0[t] + gm[t]) / (6.0 * h * h), 1e-4, "the third");
             }
         }

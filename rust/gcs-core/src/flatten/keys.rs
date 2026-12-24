@@ -118,6 +118,16 @@ pub(super) fn face_plane(face: &str) -> String {
     format!("{face}{PLANE}")
 }
 
+/// What one use of a face family's side has of its own, the set and the station it reads (#243).
+pub(super) fn use_of(n: usize) -> String {
+    format!("_on{n}")
+}
+
+/// The station a face family's cap is drawn at, `start` or `end`, after its instance's name.
+pub(super) fn station(end: &str) -> String {
+    format!("_{end}")
+}
+
 /// A face of corners' straight run from its corner `k` to the next, as a block walking the face
 /// reads it (#243 L8): `{face}#run{k}`.
 pub(super) fn run(face: &str, k: usize) -> String {
