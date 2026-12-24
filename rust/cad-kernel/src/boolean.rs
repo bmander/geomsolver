@@ -97,13 +97,6 @@ impl WEdge {
 #[derive(Clone,Debug)]
 struct Half { edge: u32,along: bool,pcurve: Pcurve,from: Uv,to: Uv,pole: bool }
 
-/// Whether two surfaces stay within half the reach an edge along the one is an edge along the other at
-/// (`Tol::on_curve`, and `complex`'s `turned_back`) of one another all the way from `p` to `q`: what lies between is no more than their touch.
-fn touching_between(a: &super::geom::Surface,b: &super::geom::Surface,p: V,q: V,tol: Tol) -> bool {
-    (0..=8).all(|i| { let x = crate::util::space::lerp(p,q,i as f64/8.); let on = a.point(a.inverse(x));
-        distance(on,b.point(b.inverse(on))) <= tol.pad() })
-}
-
 /// Whether two boxes meet, each grown by `pad`.
 pub fn overlap(a: &([f64;3],[f64;3]),b: &([f64;3],[f64;3]),pad: f64) -> bool {
     (0..3).all(|k| a.0[k] <= b.1[k]+pad && b.0[k] <= a.1[k]+pad)
@@ -5577,6 +5570,13 @@ pub(crate) fn parameters(b: &Brep,fi: usize,whole: bool) -> [[f64;2];2] {
         }
     }
     [[lo[0],hi[0]],[lo[1],hi[1]]]
+}
+
+/// Whether two surfaces stay within half the reach an edge along the one is an edge along the other at
+/// (`Tol::on_curve`, and `complex`'s `turned_back`) of one another all the way from `p` to `q`: what lies between is no more than their touch.
+fn touching_between(a: &super::geom::Surface,b: &super::geom::Surface,p: V,q: V,tol: Tol) -> bool {
+    (0..=8).all(|i| { let x = crate::util::space::lerp(p,q,i as f64/8.); let on = a.point(a.inverse(x));
+        distance(on,b.point(b.inverse(on))) <= tol.pad() })
 }
 
 /// **Whether `p` stands off a bounded surface's patch**, on its continuation (`kept`'s reading): its
