@@ -67,6 +67,12 @@ interface's member and a `param` may be typed by a named quantity (`Mass`, `Forc
 `group`, saying nowhere what was expected.  A quantity is given and never solved for (E040), and
 its words are types: an interface of one of these names takes another.
 
+**[0.241] A line seeded at one point is its rows' to stretch** (#1056). A relation over a line whose
+two ends start in one place (`a := point hint(at: p)`, set off `p` by a distance) is taken and
+solved, the ends started apart where the solve fails from there. Through 0.240 it was refused as
+having no length in space (E061), read off the seed; it is now where both ends are held at one place.
+And a line the rows hold at one point is never solved, whichever way a `sense:` says it runs.
+
 **[0.240] An envelope is a guide** (#243). `m coincident rim` and `rim tangent(at: m) l`, `rim` a
 planar envelope and `m` and `l`'s ends standing in space, draw them in the plane the envelope's tool
 is drawn in, as a spline or a traced curve does, so `std.stations.On(rim, …)` stands on one and a
