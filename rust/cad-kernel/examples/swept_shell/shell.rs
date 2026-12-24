@@ -386,7 +386,11 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
         }
         say!("  charted with its fold {least:.1e}: {:?} at {:.3?}, {} stations", piece.generator, flat[0][0].world, flat.concat().len());
     }
-    charted(m, piece, &flat, &loops, tol, depth).map_or(Trial::Fails, Trial::Leaf)
+    match charted(m, piece, &flat, &loops, tol, depth) {
+        Some(leaf) => Trial::Leaf(leaf),
+        None if least < 0.05 => Trial::Folds,
+        None => Trial::Fails,
+    }
 }
 
 /// A leaf in the linear chart of the source's arguments that needs the
@@ -497,7 +501,11 @@ pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize
     match divide(m, arcs, &piece, tol, depth, folds) {
         Err(_) if folds => {
             arcs.cuts.truncate(base);
-            solve(m, arcs, piece, tol, DEPTH - FOLDS)
+            if depth > DEPTH - FOLDS {
+                solve(m, arcs, piece, tol, DEPTH - FOLDS)
+            } else {
+                divide(m, arcs, &piece, tol, depth, false)
+            }
         }
         r => r,
     }
