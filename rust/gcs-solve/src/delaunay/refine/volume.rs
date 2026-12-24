@@ -163,8 +163,9 @@ const STEPS: usize = 40;
 /// feature, with a corner or more off the boundary, which no peel can take. The cells are kept and
 /// that corner moved to where the worst of the cells about it is least bad, by the criteria
 /// refinement itself reads (`Cells::badness`): each step the best of fourteen ways round it, the
-/// step halved where none is better, every cell about it kept the way it is turned. The boundary
-/// stays where it is. Worst cell first, until a pass betters none; how many vertices moved.
+/// step halved where none is better, every cell about it kept the way it is turned and none that
+/// meets the criteria taken out of them — so the cells left bad are among those refinement left,
+/// and beside a ball. The boundary stays where it is. Worst cell first, until a pass betters none; how many vertices moved.
 fn settle(vertices: &mut [P],tets: &[[u32;4]],boundary: &[[u32;3]],cells: &Cells) -> usize {
     let mut held = vec![false;vertices.len()];
     for &v in boundary.iter().flatten() { held[v as usize] = true; }
@@ -175,12 +176,15 @@ fn settle(vertices: &mut [P],tets: &[[u32;4]],boundary: &[[u32;3]],cells: &Cells
     let mut moved = std::collections::BTreeSet::new();
     for _ in 0..PASSES {
         // the worst of the cells about vertex `v`, it standing at `p`: infinite where one turns over
+        // or one that was fair where it stands is fair no more
         let worst = |vertices: &[P],v: u32,p: P| -> f64 {
             let mut worst = 0f64;
             for &t in &star[v as usize] {
                 let q = tets[t as usize].map(|w| if w == v { p } else { vertices[w as usize] });
                 if !(tetra::volume6(q) > 0.) { return f64::INFINITY; }
-                worst = worst.max(cells.badness(q).0);
+                let b = cells.badness(q).0;
+                if b > 1. && cells.badness(tets[t as usize].map(|w| vertices[w as usize])).0 <= 1. { return f64::INFINITY; }
+                worst = worst.max(b);
             }
             worst
         };

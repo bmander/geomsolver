@@ -295,7 +295,7 @@ fn a_filling_refinement_steps_through_its_stages_and_is_deterministic() {
 /// **A flat cell refinement left beside a feature is settled by its corner inside** (#510;
 /// `refine/volume.rs`'s `settle`): a cube at two sizes, its edges' protecting balls holding
 /// refinement off the cells beside them, left cells of 7.8° and 5.0°.  With their corners inside
-/// moved, every cell keeps 10°, no vertex of the boundary has moved off the cube, and the cells
+/// moved, every cell keeps 11.9°, no cell away from a ball is bad, no vertex of the boundary has moved off the cube, and the cells
 /// fill it exactly.
 #[test]
 fn a_flat_cell_beside_a_feature_is_settled_by_its_corner_inside() {
@@ -305,7 +305,7 @@ fn a_flat_cell_beside_a_feature_is_settled_by_its_corner_inside() {
         let v = volume(&mut |p| side(p),[0.;3],1.,&edges,&criteria(size),&cells(size)).unwrap();
         eprintln!("cube at {size}: {} cells, {} vertices moved, least dihedral {}",v.tets.len(),v.report.moved,v.report.least_dihedral);
         assert!(v.report.moved > 0);
-        assert!(v.report.least_dihedral >= 10.,"at {size}: least dihedral {}",v.report.least_dihedral);
+        assert!(v.report.least_dihedral >= 11.9,"at {size}: least dihedral {}",v.report.least_dihedral);
         assert_eq!(conforming(&v),1);
         quadratic(&v);
         bad_only_at_balls(&v,&cells(size));
