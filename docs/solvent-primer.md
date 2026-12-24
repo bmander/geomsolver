@@ -3379,7 +3379,9 @@ the operand that runs in `envelope(tool over t in (a, b), …)`, what its bounda
 `meshing(f1, f2 over t in (a, b), …)`, the contact as the first flank's phase runs.  A set says
 the roll at which a point is where the tool stands by the quantifier (0.205): `solid({ p | some t
 in (-75deg, 75deg): p in tool at(under: turn) t })` is the points the tool occupies at some roll of
-the interval — the solid it sweeps (1.14). `over t` alone names a declared `param t: Angle over (a, b)` (1.6) and reads its interval.
+the interval — the solid it sweeps (1.14). The quantifier's `t` is a name nothing else in scope has,
+or a declared `param` (0.254). `over t` alone names a declared `param t: Angle over (a, b)` (1.6)
+and reads its interval.
 The same word is a face family's and a traced curve's: `solid({ p | some s: p in Station(g).f at s })` over a declared `s` (1.14), `trace(leg.toe over theta in (0, 360))` (1.10).
 
 **A frame's motion moves a solid**: `tool at(under: indexing) 90deg` is one copy at a constant angle

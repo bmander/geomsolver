@@ -25,6 +25,15 @@ further along the path than `p coincident(t == s) path`: a pin may be a number t
 unknown plus a number, `t == 2 * s - 30deg`, the place worked out from the unknown and no equation
 added.  Through 0.256 a pin over an unknown was the bare name, and anything else E103 (#75).
 
+**[0.254] A quantifier's name is its own** (#783). `some t in (a, b): …` and `some q in C: …` take a
+name nothing in scope has, or `some t` ranges over a declared `param t`; one that a number, a
+formal, a drawn entity or the set's own point already has is refused at the name. Through 0.253
+the quantifier hid the other silently, so `t` was one thing in its line and another beside it.
+In a definition's body it may still hide a constant of the file, as a formal may. A swept
+membership keeps its `.side` and its `at(under: m)` where it is printed (both were dropped), a body
+swept among a set's other statements is refused naming the solid it is written as, and `p
+inside(5mm) S` is refused once, not twice.
+
 **[0.253] A corner between elements declared apart.** `l1 -> l2`, both named, threads the two as a
 chain declaring them would: `l1 := line`, `l2 := line`, `l1 -> l2` is `(l1 := line) -> (l2 :=
 line)`, three points and one of them shared, wherever in the body the declarations stand.  Chains of

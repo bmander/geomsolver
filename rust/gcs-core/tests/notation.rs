@@ -109,6 +109,60 @@ fn a_quantifier_is_the_sweep_it_says() {
 }
 
 #[test]
+fn a_quantifier_hides_nothing_in_scope() {
+    let set = "b := { p | p distance(<= 2mm) e }\nf := frame\nf turns(1) ax\n";
+    let swept = |v: &str| format!("solid({{ p | some {v} in (0deg, 90deg): p in b at(under: f) {v} }})");
+    let refused = |src: String, name: &str| {
+        let said = syntax(&format!("{HEAD}{set}{src}\n"));
+        assert_eq!(said.len(), 1, "`{src}`: {said:?}");
+        assert!(said[0].contains(&format!("`{name}` is declared already")), "`{src}`: {said:?}");
+    };
+    let read = |src: String| {
+        let said = syntax(&format!("{HEAD}{set}{src}\n"));
+        assert!(said.is_empty(), "`{src}`: {said:?}");
+    };
+    // a number, wherever in the file it stands; what is swept; the set's own point
+    refused(format!("t := 5mm\ns := {}", swept("t")), "t");
+    refused(format!("s := {}\nin std.front {{\n  t := point\n}}", swept("t")), "t");
+    refused(format!("s := {}", swept("b")), "b");
+    refused(format!("s := {}", swept("p")), "p");
+    // a name of the component's body, and a formal of it or of a word
+    refused(format!("component K() {{\n  t := 5mm\n  s := {}\n}}", swept("t")), "t");
+    refused(format!("component K(t: Length) {{\n  s := {}\n}}", swept("t")), "t");
+    refused("x k(t) B := B and { p | some t: p in x at(under: f) t }".into(), "t");
+    // what a block's copies are counted by
+    refused(format!("repeat 3 as t {{\n  s := {}\n}}", swept("t")), "t");
+    // a point quantified over takes a name of its own too, `param` or not
+    refused("s := { p | some c in b: p distance(<= 1mm) c }".into(), "c");
+    refused("param t: Angle over (0deg, 30deg)\ns := { p | some t in b: p distance(<= 1mm) t }".into(), "t");
+    // a fresh name, twice over; a declared parameter; and in a definition's body a constant of the
+    // file hidden, as a formal hides it
+    read(format!("s := {}\nr := {}", swept("t"), swept("t")));
+    read(format!("param t: Angle over (0deg, 30deg)\ns := {}", swept("t")));
+    read(format!("t := 5mm\ncomponent K() {{\n  s := {}\n}}", swept("t")));
+    read(format!("component K(t: Length) {{\n  o := point\n}}\ns := {}", swept("t")));
+    read(format!("s := {}\nk := K(t: 5mm)\nm := k.t", swept("t")));
+}
+
+/// A body swept among a set's other statements is refused naming the solid that says it, which
+/// builds; and a face's side swept is never read as the face's patch.
+#[test]
+fn a_body_swept_in_a_larger_set_is_named_as_its_own_solid() {
+    let head = format!("{HEAD}o := point\nfix((0, 0, 0)) o\nz := point\nfix((0, 0, 3)) z\n\
+        up := line(o, z)\nf := frame\nf turns(1) up\nball := solid(std.sets.Ball(e, r: 2mm))\n\
+        in std.front {{\n  k := circle(center: e) hint(r: 3)\n  radius(3) k\n  sec := face(k)\n}}\n");
+    for (x, said) in [("ball", "ball"), ("sec.side", "sec")] {
+        refused(&format!("{head}s := solid({{ p |\n  \
+            some t in (0deg, 90deg): p in {x} at(under: f) t\n  p in std.sets.Ball(o, r: 30mm)\n}})\n"),
+            "E040", &format!("what `{said}` occupies over an interval of a roll is a solid of its own"),
+            &format!("{x} at(under: f) t"));
+    }
+    let e = solved(&format!("{head}w := solid({{ p | some t in (0deg, 90deg): p in ball at(under: f) t }})\n\
+        s := solid({{ p | p in w; p in std.sets.Ball(o, r: 30mm) }})\n"));
+    assert!(e.ok(), "{:?}", e.diags);
+}
+
+#[test]
 fn a_distance_from_what_is_not_in_a_set_is_its_inside_side() {
     let w = one("heel := std.sets.Ball(c, r: 10mm)\nk := point\nk distance(3mm) { q | q not in heel }");
     assert_eq!((w.word.text.as_str(), w.sel("side").as_deref(), w.lowered.any()), ("distance", Some("inside"), true));
@@ -126,6 +180,10 @@ fn the_retired_spellings_are_refused_naming_their_replacements() {
     retired("s := { p | some t in [0deg, 90deg]: p in std.sets.Ball(c, r: 1mm) at t }", "`(a, b)`");
     retired("s := { p | every t in (0deg, 90deg): p in std.sets.Ball(c, r: 1mm) }", "in a claim");
     retired("s := { p | p distance(<= 1mm) c or p distance(<= 1mm) e }", "membership");
+    // the retired word and the parentheses it never took are one refusal, not two
+    let said = syntax(&format!("{HEAD}ball := std.sets.Ball(c, r: 5mm)\nq := point\nq inside(5mm) ball\n"));
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("`p in S`") && said[0].contains("`p distance(<= d) S`"), "{said:?}");
     // one solid within another is what holds of every point of it (#783 P3), and the claim word
     // it was is refused naming that
     assert!(syntax(&format!("{HEAD}a := solid(std.sets.Ball(c, r: 2mm))\n\
@@ -210,4 +268,13 @@ fn the_notation_prints_as_it_was_read() {
         assert_eq!(out, twice, "`{statement}`");
         assert_eq!(out.trim(), statement);
     }
+    // a face's material side swept is still its side
+    let head = format!("{HEAD}f := frame\nf turns(1) ax\nb := solid({{ p | p distance(<= 2mm) e }})\n");
+    let swept = "s := { p | some t in (0deg, 90deg): p in b.far.side at(under: f) t }";
+    let (prog, errs) = parse(&format!("{head}{swept}\n"));
+    assert!(errs.is_empty(), "{errs:?}");
+    let mut out = String::new();
+    let StmtKind::Set(s) = &prog.root().body.last().unwrap().kind else { panic!("a set") };
+    write_stmt_to(&mut out, &s.lit.body[0].kind).unwrap();
+    assert_eq!(out.trim(), "some t in (0deg, 90deg): p in b.far.side at(under: f) t");
 }
