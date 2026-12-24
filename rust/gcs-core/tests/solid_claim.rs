@@ -681,28 +681,63 @@ fn shaft(r: &str, claim: &str) -> gcs_core::diagnose::SolidVerdict {
     v.remove(0)
 }
 
+/// Two bars of radius 8 crossed at right angles, their axes `apart`, and `claim` of them: a pair
+/// with no closed form, no line being both bars' axis.
+fn crossed(apart: &str, claim: &str) -> gcs_core::diagnose::SolidVerdict {
+    let src = format!("unit mm\nuse std\nuse std.solids\n\
+        in std.front {{\no := point\nfix((0, 0)) o\nlow := radius(8mm) circle(center: o)\n}}\n\
+        in std.side {{\np := point\nfix((0, {apart}mm)) p\nhigh := radius(8mm) circle(center: p)\n}}\n\
+        lower := solid(std.solids.Prism(face(low), from: -10mm, to: 10mm))\n\
+        upper := solid(std.solids.Prism(face(high), from: -10mm, to: 10mm))\nclaim {claim}\n");
+    let e = read(&src);
+    assert!(e.diags.is_empty(), "{:#?}", e.diags);
+    let mut v = verdicts(&e);
+    assert_eq!(v.len(), 1);
+    v.remove(0)
+}
+
 /// **A clearance the faceting leaves undecided is read again finer near the closest approach**
-/// (#904 A17): a shaft two tenths of a micron small in its bore, a third of what the facets
-/// stray, is found clear, short of a gap it does not leave, and one as much too wide is found to
-/// share material, each to its closed form.  A shaft as wide as its bore is neither however near
-/// the surfaces it is read, and its line says how near that was.
+/// (#904 A17): bars crossed two tenths of a micron apart, a third of what the facets stray, are
+/// found clear, and short of a gap they do not leave.  They have no closed form, so it is the finer
+/// reading that decides.
 #[test]
 fn a_clearance_below_the_faceting_is_read_finer_until_it_settles() {
     let text = gcs_core::report::solid_claim_text;
     let facets = 2.0 * gcs_core::clear::sagitta(gcs_core::solid::REPORT_UNIT);
-    let small = shaft("7.9998", "shaft clear(0.0001mm) collar");
     assert!(facets > 2.0 * 2e-4, "the facets decide it themselves: {facets}");
+    let small = crossed("16.0002", "upper clear(0.0001mm) lower");
+    assert_eq!(small.holds(), Some(true), "{}", text(&small));
+    let short = crossed("16.0002", "upper clear(0.0003mm) lower");
+    assert_eq!(short.holds(), Some(false), "{}", text(&short));
+    for v in [&small, &short] {
+        let found = v.poses()[0].evaluation().unwrap();
+        found.finer().expect("read finer").unwrap();
+        let i = v.measurement().unwrap().interval().unwrap();
+        assert!(i.lower() <= 2e-4 && 2e-4 <= i.upper(), "{}", text(v));
+        assert!(i.uncertainty() < facets / 3.0, "{}", text(v));
+    }
+}
+
+/// **A shaft in its bore is held to its closed form below the faceting too** (#1372), clear and
+/// short; one too wide is found to share material read finer.  A shaft as wide as its bore is neither however near the surfaces it is read, and
+/// its line says how near that was.
+#[test]
+fn a_shaft_in_its_bore_is_settled_below_the_faceting() {
+    let text = gcs_core::report::solid_claim_text;
+    let facets = 2.0 * gcs_core::clear::sagitta(gcs_core::solid::REPORT_UNIT);
+    let small = shaft("7.9998", "shaft clear(0.0001mm) collar");
     assert_eq!(small.holds(), Some(true), "{}", text(&small));
     let short = shaft("7.9998", "shaft clear(0.0003mm) collar");
     assert_eq!(short.holds(), Some(false), "{}", text(&short));
     for v in [&small, &short] {
         let i = v.measurement().unwrap().interval().unwrap();
-        assert!(i.lower() <= 2e-4 && 2e-4 <= i.upper(), "{}", text(v));
-        assert!(i.uncertainty() < facets / 3.0, "{}", text(v));
+        assert!((i.lower() - 2e-4).abs() < 1e-12 && (i.upper() - 2e-4).abs() < 1e-12,
+                "{}", text(v));
     }
     let wide = shaft("8.0002", "shaft clear(0mm) collar");
     assert_eq!(wide.holds(), Some(false), "{}", text(&wide));
     assert!(wide.measured().unwrap() < 0.0, "{}", text(&wide));
+    wide.poses()[0].evaluation().unwrap().finer().expect("read finer").unwrap();
 
     let touching = shaft("8", "shaft clear(0mm) collar");
     assert_eq!(touching.holds(), None, "{}", text(&touching));
