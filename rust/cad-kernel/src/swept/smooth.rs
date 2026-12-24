@@ -1731,20 +1731,35 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     }
     let pitch = TAU/per.copies as f64;
     if let Some(sector) = reach.sector_holding(x_axis,&turns,pitch) {
-        return Ok(Some(super::generated::Generated {candidates,sector:Some((sector,per.copies)),given}))
+        return Ok(Some(super::generated::Generated {candidates,sector:Some((sector,per.copies)),given,across:None}))
     }
     // **else a latent plug** (`closed::plug_cut`): one copy's runs may bound parts of two of the
     // sweep's copies within the reach (a tooth space's flank swept a period before the other), so
     // the walls of the copies either side are given with it, and the shells they close within the
     // reach are the sweep's parts the plug is made of
-    let (mut out,mut met) = (Vec::new(),Vec::new());
-    for c in -(PLUGGED as i64)..=PLUGGED as i64 {
-        let g = crate::geom::Rigid::turn(per.o,per.z,per.step*c as f64);
-        out.extend(candidates.iter().map(|b| b.moved(&g)));
-        met.extend(given.iter().map(|x| crate::topo::Given {surfaces:x.surfaces.each_ref().map(|s| s.moved(&g)),
-            curves:x.curves.iter().map(|c| c.moved(&g)).collect(),touches:x.touches.iter().map(|&p| g.point(p)).collect()}));
-    }
-    Ok(Some(super::generated::Generated {candidates:out,sector:Some((*reach,per.copies)),given:met}))
+    let copies = |c: std::ops::RangeInclusive<i64>| {
+        let (mut out,mut met) = (Vec::new(),Vec::new());
+        for c in c {
+            let g = crate::geom::Rigid::turn(per.o,per.z,per.step*c as f64);
+            out.extend(candidates.iter().map(|b| b.moved(&g)));
+            met.extend(given.iter().map(|x| crate::topo::Given {surfaces:x.surfaces.each_ref().map(|s| s.moved(&g)),
+                curves:x.curves.iter().map(|c| c.moved(&g)).collect(),touches:x.touches.iter().map(|&p| g.point(p)).collect()}));
+        }
+        (out,met)
+    };
+    // **and where the copies overlap in the reach, no one of them a plug**, the walls of every copy
+    // that comes into one sector, a pitch from the middle of this one's turns (`generated::Across`)
+    let across = match (*reach,super::trim::spread(&turns)) {
+        (Reach::Turned {o,z,inner,r,span,lean},Some((first,lo,hi))) => {
+            let aside = ((hi-lo)/pitch).ceil() as i64+1;
+            let n = per.copies as i64;
+            let (candidates,given) = copies(if 2*aside+1 >= n { 0..=n-1 } else { -aside..=aside });
+            Some(super::generated::Across {candidates,given,within:Reach::Sector {o,z,x:x_axis,inner,r,span,lean,from:first+0.5*(lo+hi),pitch}})
+        }
+        _ => None,
+    };
+    let (out,met) = copies(-(PLUGGED as i64)..=PLUGGED as i64);
+    Ok(Some(super::generated::Generated {candidates:out,sector:Some((*reach,per.copies)),given:met,across}))
 }
 
 /// Radius and height are invariant under every observer turn. A
