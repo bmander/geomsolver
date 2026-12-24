@@ -1468,9 +1468,11 @@ component Bore(c: point, z1: point, k: curve, d: Length, u: Angle) {
 }
 ```
 
-Read only there, and only as `p coincident(t == …) k`. A fold — a node's area `|x_d × x_u|` gone
-to a hundredth of its home's — is refused where it happens, which is a roller's undercut when the
-front is a cam's pitch curve marched from its profile (`rates/pitch.sv`, `rates/bore.sv`).
+Read only there, and only as `p coincident(t == …) k`. The second interval is sampled on 32 pieces,
+or 64 or 128 where the march wants them, never a number you write; one 128 do not hold is refused,
+and `solventc` says how many it took (0.288). A fold — a node's area `|x_d × x_u|` gone to a
+hundredth of its home's — is refused where it happens, which is a roller's undercut when the front
+is a cam's pitch curve marched from its profile (`rates/pitch.sv`, `rates/bore.sv`).
 
 **The ellipse** is `std.shapes.Ellipse(c: point, a: Length, b: Length, tilt: Angle, u: Angle)`: `e
 := trace(std.shapes.Ellipse(c, a: 40, b: 25, tilt: 0deg).p over u in (0deg, 360deg))` is the rim.

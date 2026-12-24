@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.288] A marched surface takes as many pieces as hold it** (#379). A body over two formals that
+states a rate is marched on 32 pieces of its second formal, doubled to 64 or 128 until the march
+agrees with the same march on twice as many, and `solventc` says how many: `bore: a surface traced
+in space, marched on 64 pieces from its home at 0 across (0, 3)`. One that 128 do not hold is
+refused, its count named, and nothing reads it. Through 0.266 it was 32 whatever the length, so a
+front over a whole turn stood twenty times further from its curve than half of it.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
