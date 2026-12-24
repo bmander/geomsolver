@@ -45,6 +45,7 @@ mod brep_census;
 mod brep_coincident;
 mod brep_export;
 mod brep_offset;
+mod cable;
 mod callout;
 mod cams;
 mod canal;

@@ -25,27 +25,31 @@
 //! - **Its directions**, of a curve whose energy reads its curvature (#136, `extremal/bend.rs`): two
 //!   more numbers of its own (`CurveE::turns`), each held where the drawing determines it, by
 //!   the same question as its length, else where the energy is stationary in it — no moment.
+//! - **In space** (#138): a curve between points no one plane holds is read as a curve traced in
+//!   space (`Sketch::hung`), its shape `extremal::space`'s over its ends' lifts and its length.  What
+//!   reads it is a traced curve's contact; its length is settled as any other's.
 //! - **The verdict**: minimum, maximum, saddle or degenerate (`extremal::verdict`), or none found.
 
 #[allow(unused_imports)]
 use crate::fmath::Det;
 use crate::constraints::{Arg, CKind, Constraint};
 use crate::expr::Ast;
-use crate::extremal::{bend, Ends};
+use crate::extremal::{bend, space, Ends};
 use crate::kernels::Kernel;
 use crate::model::{EntKind, EntRef, Sketch};
 use std::collections::BTreeMap;
 
 /// What an integrand may read: the point, the unit tangent there, and the signed curvature,
-/// positive where the curve turns counter-clockwise.
-pub const BOUND: [&str; 5] = ["p.x", "p.y", "t.x", "t.y", CURVATURE];
+/// positive where the curve turns counter-clockwise — and of a curve in space each one's `z` (#138).
+pub const BOUND: [&str; 7] = ["p.x", "p.y", "t.x", "t.y", CURVATURE, "p.z", "t.z"];
 /// The curvature, under the name an integrand is stated in (#136).
 pub const CURVATURE: &str = "kappa";
 
 /// `text` over `p.x`, `p.y`, `t.x`, `t.y` (`flatten::values::settle_integrand`) checked: it
 /// compiles, and the power of length it carries (`power`), none under zero.
-pub fn integrand(text: &str, units: crate::units::Units) -> Result<u32, String> {
-    crate::extremal::Lagrangian::compile(&[(1.0, text)], false, units)?;
+/// `space`: over a curve in space, which alone has a `z` and has no signed curvature.
+pub fn integrand(text: &str, units: crate::units::Units, space: bool) -> Result<u32, String> {
+    crate::extremal::Lagrangian::over(&[(1.0, text)], false, units, space)?;
     Ok(power(&crate::expr::parse_in(text, units)?.body)?.round().max(0.0) as u32)
 }
 
@@ -60,7 +64,8 @@ fn power(body: &Ast) -> Result<f64, String> {
     let env: BTreeMap<String, crate::expr::Aff> = BOUND
         .iter()
         .zip([length(1.3), length(0.7), crate::expr::Aff::num(0.6), crate::expr::Aff::num(0.8),
-              crate::expr::Aff::of_dim(0.9, crate::units::Dim::SCALAR.div(crate::units::Dim::LENGTH))])
+              crate::expr::Aff::of_dim(0.9, crate::units::Dim::SCALAR.div(crate::units::Dim::LENGTH)),
+              length(0.4), crate::expr::Aff::num(0.5)])
         .map(|(k, v)| (k.to_string(), v))
         .collect();
     let a = crate::expr::eval(body, &env).map_err(String::from)?;
@@ -87,9 +92,10 @@ pub const MAX_SLIDES: usize = (crate::tape::MAX_VARS - 6) / 4;
 /// and the unit it was compiled in, since a length in its text (`(1in)^2`) is a number of that: one
 /// a paste brings from a document in another is no definition of this one's (#132).
 fn key_of(terms: &[(f64, String)], maximize: bool, pegs: usize, slides: usize,
-          units: crate::units::Units) -> String {
+          units: crate::units::Units, space: bool) -> String {
     let t: Vec<String> = terms.iter().map(|(c, s)| format!("{c}*({s})")).collect();
     let way = if maximize { "max" } else { "min" };
+    let way = if space { format!("{way}3") } else { way.to_string() };
     format!("extremal:{way}:{pegs}:{slides}:{}:{}", units.name(), t.join("+"))
 }
 
@@ -128,6 +134,8 @@ pub struct Energy {
     pub bends: bool,
     pub free_turns: [bool; 2],
     pub power: f64,
+    /// Its curve stands in space (#138): the traced curve it is read as (`Sketch::hung`).
+    pub hung: Option<u32>,
 }
 
 impl Energy {
@@ -156,7 +164,10 @@ impl Sketch {
             .collect();
         let mut faults = Vec::new();
         let mut energies: BTreeMap<usize, Energy> =
-            free.iter().map(|&i| (i, Energy { curve: i, free_len: true, ..Energy::default() })).collect();
+            free.iter().map(|&i| {
+                let hung = self.hung(i).map(|t| t as u32);
+                (i, Energy { curve: i, free_len: true, hung, ..Energy::default() })
+            }).collect();
         let mut terms: BTreeMap<usize, Vec<(f64, String)>> = BTreeMap::new();
         for c in &self.constraints {
             if c.kind != CKind::Stationary || c.claim {
@@ -190,6 +201,7 @@ impl Sketch {
             }
             let Some(e) = c.args.iter().find_map(|a| match a {
                 Arg::Ent(e) if e.kind == EntKind::Curve && energies.contains_key(&e.i()) => Some(*e),
+                Arg::Ent(e) => self.hung_curve(*e).map(|i| EntRef::new(EntKind::Curve, i)),
                 _ => None,
             }) else {
                 if c.kind == CKind::CurveTouchesLine {
@@ -209,10 +221,10 @@ impl Sketch {
             let en = energies.get_mut(&e.i()).expect("a free curve");
             // the direction a curve that bends is held in at an end is its own number's to take
             let at_end = c.tangent_at().is_some_and(|(_, at, on)| self.free_curve_end(on, at).is_some());
-            if en.bends && at_end {
+            if (en.bends || en.hung.is_some()) && at_end {
                 continue;
             }
-            if en.bends && !matches!(c.kind, CKind::CurveLength) {
+            if (en.bends || en.hung.is_some()) && !matches!(c.kind, CKind::CurveLength) {
                 match (c.kind, others_held) {
                     (CKind::CurveTouchesLine, _) => bent.push((c.id, None)),
                     (_, true) => bent.push((c.id, Some(e.i()))),
@@ -257,8 +269,8 @@ impl Sketch {
                 if !others.iter().all(|p| placed.contains(p)) {
                     continue;
                 }
-                if energies[&i].bends {
-                    bent.push((cid, None));
+                if energies[&i].bends || energies[&i].hung.is_some() {
+                    bent.push((cid, Some(i)));
                     continue;
                 }
                 match (kind, &self.constraint(cid).expect("a row read above").args[0]) {
@@ -269,10 +281,12 @@ impl Sketch {
                 }
             }
         }
-        faults.extend(bent.into_iter().map(|(cid, _)| (cid,
-            "a curve whose energy reads its curvature is held at its two ends alone: held geometry \
-             it passes or touches between them would press it there, and nothing states that force"
-                .to_string())));
+        faults.extend(bent.into_iter().map(|(cid, i)| (cid, match i.and_then(|i| energies[&i].hung) {
+            Some(_) => "a free curve in space whose length is held is held at its two ends alone: held \
+                geometry it passes between them would press it there, and nothing states that force",
+            None => "a curve whose energy reads its curvature is held at its two ends alone: held geometry \
+             it passes or touches between them would press it there, and nothing states that force",
+        }.to_string())));
         // a held line or circle against a curve of held length presses it into a corner; against
         // one whose length nothing holds, it is what may set the length (`own_held`)
         for (cid, i) in pressing {
@@ -289,7 +303,8 @@ impl Sketch {
         // each curve's definition, compiled once per energy as written
         for (&i, en) in &energies {
             let ts = terms.get(&i).cloned().unwrap_or_default();
-            let key = key_of(&ts, en.maximize, en.pegs.len(), en.slides.len(), self.units);
+            let key = key_of(&ts, en.maximize, en.pegs.len(), en.slides.len(), self.units,
+                             en.hung.is_some());
             let def = match self.curve_defs.iter().position(|d| d.name == key) {
                 Some(d) => d,
                 None => {
@@ -297,13 +312,17 @@ impl Sketch {
                         None
                     } else {
                         let refs: Vec<(f64, &str)> = ts.iter().map(|(c, s)| (*c, s.as_str())).collect();
-                        crate::extremal::Lagrangian::compile(&refs, en.maximize, self.units).ok()
+                        crate::extremal::Lagrangian::over(&refs, en.maximize, self.units,
+                                                           en.hung.is_some()).ok()
                     };
                     self.curve_defs.push(crate::model::extremal_def(key, lag, en.pegs.len(), en.slides.len()));
                     self.curve_defs.len() - 1
                 }
             };
             self.curves[i].def = def as u32;
+            if let Some(t) = en.hung {
+                self.traced[t as usize].body = crate::traced::Body::hung(self.extremal_lagrangian(i));
+            }
             self.curves[i].pegs = en.pegs.iter().map(|&(_, p)| p).collect();
             self.curves[i].slides = en.slides.iter().map(|&(_, l)| l).collect();
             let bends = self.extremal_lagrangian(i).is_some_and(|l| l.bends());
@@ -526,6 +545,11 @@ impl Sketch {
 
     /// The path a free curve must at least cover: from its start through its pegs to its end.
     fn chord_through(&self, i: usize) -> Option<f64> {
+        if self.hung(i).is_some() {
+            let o = self.hung_columns(i);
+            let d = crate::space::distance([o[0], o[1], o[2]], [o[3], o[4], o[5]]);
+            return (d > 0.0).then_some(d);
+        }
         let v = self.curve_vars(i, 0.0);
         let mut path = vec![(v[1], v[2])];
         path.extend(self.curves[i].pegs.iter().map(|&p| self.point_xy(p as usize)));
@@ -636,6 +660,23 @@ impl Sketch {
                 (self.curve_extremal(e.i()) && !self.params[t as usize].value.is_finite()).then_some((j, t))
             })
             .collect();
+        // and along one in space, whose contacts hold two numbers of place (#138)
+        let hung: Vec<(usize, usize, u32)> = self.constraints.iter().enumerate()
+            .filter_map(|(j, c)| {
+                let (tr, first) = c.kind.contact_on(crate::constraints::SpecKind::Traced)?;
+                self.hung_curve(c.args[tr].ent())?;
+                Some((j, first, c))
+            })
+            .flat_map(|(j, first, c)| (first..first + 2).filter_map(move |s| match c.args.get(s) {
+                Some(Arg::Param(p)) => Some((j, s, *p)),
+                _ => None,
+            }))
+            .filter(|&(.., p)| !self.params[p as usize].value.is_finite())
+            .collect();
+        for (j, slot, p) in hung {
+            let c = &self.constraints[j];
+            self.params[p as usize].value = crate::constraints::seed_param(self, c.kind, &c.args, slot);
+        }
         for (j, t) in reseed {
             let c = &self.constraints[j];
             let (_, slot) = c.kind.contact_on(crate::constraints::SpecKind::Curve).expect("a curve contact");
@@ -671,8 +712,14 @@ impl Sketch {
         let k = self.extremal_consts(i)?;
         let at = self.extremal_ends(i);
         let chord = self.chord_through(i)?;
+        let hung = self.hung(i).map(|_| (self.hung_columns(i), self.hung_consts(i).unwrap_or_default()));
         let free = self.energy_of(i).map_or([false; 2], |e| e.free_turns);
         let h_at = |len: f64| -> Option<f64> {
+            if let Some((mut o, k)) = hung.clone() {
+                o[space::OUTER - 1] = len;
+                let (lag, s) = space::shape_for(&k, &o)?;
+                return Some(space::at(&lag, &o, &s, 1.0, false)?.h).filter(|h| h.is_finite());
+            }
             let ends = crate::extremal::Ends { len, ..at.clone() };
             if let (Some(own), Some(lag)) = (ends.turns, self.extremal_lagrangian(i)) {
                 let arc = bend::least(lag, &ends);
@@ -759,6 +806,9 @@ pub fn columns(sk: &Sketch, cid: u32) -> Vec<u32> {
 /// power of length its integrand carries (`extremal::chosen`).
 pub fn pack(sk: &Sketch, cid: u32) -> Vec<f64> {
     let Some(i) = sk.constraint(cid).map(|c| c.args[0].ent().i()) else { return Vec::new() };
+    if sk.hung(i).is_some() {
+        return sk.hung_consts(i).unwrap_or_default();
+    }
     let mut k = sk.extremal_consts(i).unwrap_or_default();
     if let Some(e) = sk.energy_of(i).filter(|e| e.bends) {
         let head = e.choices().map(|c| if c { 1.0 } else { 0.0 });
@@ -771,6 +821,11 @@ pub fn pack(sk: &Sketch, cid: u32) -> Vec<f64> {
 pub fn kernel(sk: &Sketch, cid: u32) -> Kernel {
     let curve = sk.constraint(cid).map(|c| c.args[0].ent().i());
     let degree = curve.and_then(|i| sk.energy_of(i)).map_or(1, |e| e.degree);
+    if let Some(k) = curve.filter(|&i| sk.hung(i).is_some()).and_then(|i| sk.hung_consts(i)) {
+        return Kernel { name: "transversal3", n_res: 1, n_par: space::OUTER, n_const: k.len(), degree,
+                        res: space::transversal_res, jac: space::transversal_jac, const_jac: None,
+                        form: None };
+    }
     let n_const = match curve.map(|i| &sk.curve_defs[sk.curves[i].def as usize].body) {
         Some(crate::model::CurveBody::Extremal(x)) => x.n_const(),
         _ => 0,
@@ -843,9 +898,12 @@ pub fn extrema(sk: &Sketch) -> Vec<(u32, Extremum)> {
         if e.members.is_empty() {
             continue;
         }
-        let v = match sk.curve_shape(e.curve) {
-            Some((lag, sh)) => crate::extremal::verdict(&lag, &sh, e.free_len, e.free_turns),
-            None => Extremum::Unsolved,
+        let v = match (e.hung, sk.curve_shape(e.curve)) {
+            (Some(_), _) => sk.hung_shape(e.curve).map_or(Extremum::Unsolved, |(lag, o, s)| {
+                space::verdict(&lag, &o, &s, e.free_len)
+            }),
+            (_, Some((lag, sh))) => crate::extremal::verdict(&lag, &sh, e.free_len, e.free_turns),
+            _ => Extremum::Unsolved,
         };
         // the Lagrangian is negated for a `maximizes`, so its minimum is the energy's maximum
         let v = if e.maximize { v.turned() } else { v };
@@ -864,4 +922,4 @@ pub fn asked(sk: &Sketch, cid: u32) -> Extremum {
 
 // Object file schema.
 crate::record!(Energy { curve, members, maximize, pegs, slides, held, free_len, stationary, unsettled, stated,
-    degree, bends, free_turns, power });
+    degree, bends, free_turns, power, hung });

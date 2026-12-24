@@ -675,6 +675,7 @@ fn holds(
     // the images of what is mirrored by name, before a curve over them is asked where it is drawn
     super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected, &mut cx.diags);
     entities::splines_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
+    entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
     entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, &back, &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);

@@ -100,6 +100,22 @@ The verdict takes conjugate points of `det ∂(x, y, θ)/∂(λ, m)` and the Hes
 and length. Gate `tests/elastica.rs`: Euler's closed form in elliptic functions pinned and clamped,
 the half sine of a small deflection, the rectangular elastica of no stated length, `strip.sv`.
 
+**A free curve in space (§9.10, 0.276, #138, `extremal/space.rs`):** one whose ends no one plane
+holds (`Sketch::curve_view` `None` with an end off the page). The `CurveE` still owns its length and
+its energy; `program::entities::ropes_in_space` draws beside it a `TracedE` whose one argument is the
+curve and whose body is `traced::Body::hung`, its Lagrangian, and the name moves to that
+(`SourceMap::read_as` leads back). So a contact, a rate and the drawing are a traced curve's, through
+`traced::read`, and nothing about them is written twice; `Sketch::hung`/`hung_curve` go from one to the
+other. The state is `(x, y, z, λ)` in the drawing's coordinates, the direction on the sphere the
+minimiser of `H = f(p, t) + λ·t` there; the columns are `[a, b, L]`, seven. The shooting is
+`extremal/six.rs`, one engine for the six-wide laws (`trait Law`), which the curvature's
+`extremal/bend.rs` is written on as well. A free length's row is `H = 0`; a length the drawing
+determines (`own_held`) is held, as in a plane. Its contacts are seeded once it has a shape. Refused by
+name: held geometry on one of held length, `touches`, `kappa`, a face's edge, a path; and `p.z` of a
+curve in a plane. Gate `tests/cable.rs`: the catenary in the upright plane through its posts, a wire in
+a uniform field a helix, every derivative against differences, a tangent at an end, a copy, a component's
+own, the refusals; `cable.sv`.
+
 **The integrator (#339 D1, `ode.rs`):** one Gragg–Bulirsch–Stoer over a state of any width, for
 everything the core integrates along a formal. The caller supplies the rate and its Jacobian
 (`ode::Rate`: `rate(u, y, f, jac)`; nothing is differenced) and, for a rate that solves a condition

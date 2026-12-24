@@ -357,6 +357,17 @@ pub struct Body {
 
 const HEADER: usize = 16;
 
+/// What heads the encoding of a free curve in space, where any other body's formals are counted.
+const HUNG: f64 = -1.0;
+
+/// How many formals an encoding runs over, and how many columns it has past the place.
+fn widths(flat: &[f64]) -> Option<(usize, usize)> {
+    if flat.first() == Some(&HUNG) {
+        return Some((1, crate::extremal::space::OUTER));
+    }
+    view(flat).map(|v| (v.nf, v.n_theta))
+}
+
 /// What a body that states a rate adds (#339 D2, D4): the rows that read a rate, those that hold
 /// at its home alone (`initially { … }`), the interval its curve runs over, which its march
 /// reaches, and over two formals the sampled formal's interval, what a rate along each is per
@@ -457,6 +468,21 @@ impl Body {
         Ok(Body { flat: f })
     }
 
+    /// **A free curve in space** (#138): its energy's Lagrangian, `None` until one is stated, read
+    /// by `extremal::space` over its ends' lifts and its length.
+    pub fn hung(lag: Option<&crate::extremal::Lagrangian>) -> Body {
+        let mut flat = vec![HUNG];
+        if let Some(l) = lag {
+            l.write(&mut flat);
+        }
+        Body { flat }
+    }
+
+    /// Whether the body is a free curve's in space.
+    pub fn is_hung(&self) -> bool {
+        self.flat.first() == Some(&HUNG)
+    }
+
     /// Whether the body states a rate (#339 D2).
     pub fn states_rate(&self) -> bool {
         view(&self.flat).is_some_and(|v| !v.rates.is_empty())
@@ -464,12 +490,12 @@ impl Body {
 
     /// How many formals it runs over.
     pub fn n_formals(&self) -> usize {
-        view(&self.flat).map_or(0, |v| v.nf)
+        widths(&self.flat).map_or(0, |w| w.0)
     }
 
     /// How many coordinates of geometry it is written over (its columns past the place).
     pub fn n_theta(&self) -> usize {
-        view(&self.flat).map_or(0, |v| v.n_theta)
+        widths(&self.flat).map_or(0, |w| w.1)
     }
 }
 
@@ -617,8 +643,8 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
             }
             RowKind::Traced => {
                 let (_, _, inner) = parts(consts)?;
-                let iv = view(inner)?;
-                if iv.nf != 1 || n_cols != Contact::Point.lead() + PLACE + iv.n_theta {
+                let (nf, n_theta) = widths(inner)?;
+                if nf != 1 || n_cols != Contact::Point.lead() + PLACE + n_theta {
                     return None;
                 }
             }
@@ -928,6 +954,9 @@ impl Series<'_, '_> {
 /// `need` asks for, and with `grad` its derivative in every column of the place and `θ`.  `home`
 /// is where a march starts.  `None` where the body cannot be solved there.
 pub fn read(flat: &[f64], outer: &[f64], home: &[f64], need: Need, grad: bool) -> Option<Read> {
+    if flat.first() == Some(&HUNG) {
+        return hung_read(&flat[1..], outer, need, grad);
+    }
     let v = view(flat)?;
     if outer.len() != v.n_outer || home.len() < v.nf {
         return None;
@@ -987,6 +1016,41 @@ pub fn read(flat: &[f64], outer: &[f64], home: &[f64], need: Need, grad: bool) -
                         gc[1 + MAX_FORMALS + a * MAX_FORMALS + b] = ser.mixed(&[a, b, k])?;
                     }
                 }
+            }
+        }
+        Some(g)
+    } else {
+        None
+    };
+    Some(Read { frame, grad })
+}
+
+/// A free curve in space read at `outer[0]` of its length (#138): the shape its ends and its
+/// length come to, its derivatives in them exact, a second derivative's by difference.
+fn hung_read(k: &[f64], outer: &[f64], need: Need, grad: bool) -> Option<Read> {
+    use crate::extremal::space;
+    let o: [f64; space::OUTER] = outer.get(1..)?.try_into().ok()?;
+    let (lag, shape) = space::shape_for(k, &o)?;
+    let at = space::at(&lag, &o, &shape, outer[0], grad)?;
+    let zero = [0.0; 3];
+    let mut frame =
+        Frame { x: at.c[0], d: [zero; MAX_FORMALS], dd: [[zero; MAX_FORMALS]; MAX_FORMALS] };
+    frame.d[0] = at.c[1];
+    frame.dd[0][0] = at.c[2];
+    let grad = if grad {
+        let mut g = vec![[zero; SLOTS]; PLACE + space::OUTER];
+        let second = if need >= Need::Curvature {
+            Some(space::bending(&lag, &o, &shape, outer[0])?)
+        } else {
+            None
+        };
+        // the place's second column moves nothing
+        for c in 0..=space::OUTER {
+            let gc = &mut g[if c == 0 { 0 } else { PLACE + c - 1 }];
+            gc[0] = std::array::from_fn(|i| at.g[0][i][c]);
+            gc[1] = std::array::from_fn(|i| at.g[1][i][c]);
+            if let Some(s) = &second {
+                gc[1 + MAX_FORMALS] = s[c];
             }
         }
         Some(g)
@@ -1165,16 +1229,16 @@ pub(crate) fn frame(cols: &[f64], k: &[f64], slot: usize, second: bool, grad: bo
     -> Option<crate::contact_rate::Read> {
     use crate::contact_rate::Read as Rated;
     let (values, home, flat) = parts(k)?;
-    let v = view(flat)?;
-    if cols.len() != PLACE + v.n_theta || slot >= v.nf {
+    let (nf, n_theta) = widths(flat)?;
+    if cols.len() != PLACE + n_theta || slot >= nf {
         return None;
     }
-    let mut outer = cols[..v.nf].to_vec();
+    let mut outer = cols[..nf].to_vec();
     outer.extend_from_slice(&cols[PLACE..]);
     outer.extend_from_slice(values);
     let need = if second { Need::Curvature } else { Need::Tangent };
     let r = read(flat, &outer, &home, need, grad)?;
-    let surface = v.nf == 2;
+    let surface = nf == 2;
     let derive = |f: Frame<f64>| derived(&f, slot, surface, second);
     if !grad {
         return Some(Rated::value(derive(r.frame)));
@@ -1220,12 +1284,12 @@ fn outer_of(c: Contact, cols: &[f64], values: &[f64], nf: usize) -> Vec<f64> {
 /// describe one or the body cannot be solved there.
 fn residual(c: Contact, cols: &[f64], k: &[f64], out: &mut [f64]) -> Option<()> {
     let (values, home, flat) = parts(k)?;
-    let v = view(flat)?;
-    if cols.len() != c.lead() + PLACE + v.n_theta || out.len() != c.rows()
+    let (nf, n_theta) = widths(flat)?;
+    if cols.len() != c.lead() + PLACE + n_theta || out.len() != c.rows()
         || c != Contact::Point {
         return None;
     }
-    let outer = outer_of(c, cols, values, v.nf);
+    let outer = outer_of(c, cols, values, nf);
     let r = read(flat, &outer, &home, Need::Point, false)?;
     rows(c, &cols[..c.lead()], &r.frame, out);
     out.iter().all(|x| x.is_finite()).then_some(())
@@ -1236,13 +1300,13 @@ fn residual(c: Contact, cols: &[f64], k: &[f64], out: &mut [f64]) -> Option<()> 
 fn jacobian(c: Contact, cols: &[f64], k: &[f64], j: &mut [f64]) -> Option<()> {
     const P: usize = held::PASS;
     let (values, home, flat) = parts(k)?;
-    let v = view(flat)?;
+    let (nf, n_theta) = widths(flat)?;
     let w = cols.len();
-    if w != c.lead() + PLACE + v.n_theta || j.len() != c.rows() * w
+    if w != c.lead() + PLACE + n_theta || j.len() != c.rows() * w
         || c != Contact::Point {
         return None;
     }
-    let outer = outer_of(c, cols, values, v.nf);
+    let outer = outer_of(c, cols, values, nf);
     let r = read(flat, &outer, &home, Need::Point, true)?;
     let mut lead = vec![Dual::<P>::cst(0.0); c.lead()];
     let mut out = vec![Dual::<P>::cst(0.0); c.rows()];
@@ -1299,16 +1363,16 @@ pub struct Reading {
 /// The body over a contact's constants `k` (`consts`), at `place` and over `theta`.
 pub fn at(k: &[f64], theta: &[f64], place: [f64; 2], need: Need) -> Option<Reading> {
     let (values, home, flat) = parts(k)?;
-    let v = view(flat)?;
-    if theta.len() != v.n_theta {
+    let (nf, n_theta) = widths(flat)?;
+    if theta.len() != n_theta {
         return None;
     }
-    let mut outer = place[..v.nf].to_vec();
+    let mut outer = place[..nf].to_vec();
     outer.extend_from_slice(theta);
     outer.extend_from_slice(values);
     let r = read(flat, &outer, &home, need, false)?;
     let f = r.frame;
-    let normal = (v.nf == 2 && need >= Need::Tangent).then(|| {
+    let normal = (nf == 2 && need >= Need::Tangent).then(|| {
         let n = crate::space::cross(f.d[0], f.d[1]);
         let l = crate::space::norm(n);
         if l > 0.0 { n.map(|x| x / l) } else { n }
@@ -1340,7 +1404,7 @@ thread_local! {
 
 fn nearest_of(k: &[f64], theta: &[f64], p: [f64; 3], domain: [[f64; 2]; 2]) -> Option<[f64; 2]> {
     let (_, _, flat) = parts(k)?;
-    let nf = view(flat)?.nf;
+    let nf = widths(flat)?.0;
     let grid = |i: usize, n: usize| -> Vec<f64> {
         if i >= nf {
             return vec![0.0];
@@ -1420,6 +1484,8 @@ pub fn lifted(sk: &Sketch, t: &TracedE) -> Vec<usize> {
         // a spline's control points, and what a curve traced in space reads (#376)
         EntKind::Spline => sk.splines[e.i()].ctrl.iter().map(|&p| p as usize).collect(),
         EntKind::Traced => sk.traced.get(e.i()).map(|t| lifted(sk, t)).unwrap_or_default(),
+        // a free curve in space runs between its two ends (#138)
+        EntKind::Curve if t.body.is_hung() => sk.curves[e.i()].args.iter().map(|p| p.i()).collect(),
         _ => Vec::new(),
     }).collect()
 }
@@ -1459,6 +1525,7 @@ pub fn theta(sk: &Sketch, t: &TracedE) -> Vec<f64> {
         EntKind::Spline => {
             sk.splines[e.i()].ctrl.iter().flat_map(|&p| sk.lifted(p as usize)).collect()
         }
+        EntKind::Curve if t.body.is_hung() => sk.hung_columns(e.i()).to_vec(),
         EntKind::Curve => {
             sk.entity_params(*e).into_iter().map(|q| sk.params[q as usize].value).collect()
         }

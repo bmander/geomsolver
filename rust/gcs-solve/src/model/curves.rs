@@ -379,6 +379,43 @@ impl Sketch {
         matches!(self.curve_defs[self.curves[i].def as usize].body, CurveBody::Extremal(_))
     }
 
+    /// The curve traced in space free curve `i` is read as, where its ends stand in space and in no
+    /// one plane (#138): its body its energy (`traced::Body::hung`), its one argument the curve.
+    pub fn hung(&self, i: usize) -> Option<usize> {
+        let of = EntRef::new(EntKind::Curve, i);
+        self.traced.iter().position(|t| t.body.is_hung() && t.args == [of])
+    }
+
+    /// The free curve traced curve `e` reads, where it is one in space.
+    pub fn hung_curve(&self, e: EntRef) -> Option<usize> {
+        let t = (e.kind == EntKind::Traced).then(|| self.traced.get(e.i())).flatten()?;
+        t.body.is_hung().then(|| t.args[0].i())
+    }
+
+    /// The columns of free curve `i` in space as the drawing stands: its ends and its length.
+    pub fn hung_columns(&self, i: usize) -> [f64; crate::extremal::space::OUTER] {
+        let c = &self.curves[i];
+        let [a, b] = [0, 1].map(|k| self.lifted(c.args[k].i()));
+        let len = c.length.map_or(f64::NAN, |l| self.params[l as usize].value);
+        [a[0], a[1], a[2], b[0], b[1], b[2], len]
+    }
+
+    /// The problem of free curve `i` in space, as its contacts' constants carry it.
+    pub fn hung_consts(&self, i: usize) -> Option<Vec<f64>> {
+        let mut k = Vec::new();
+        self.extremal_lagrangian(i)?.write(&mut k);
+        Some(k)
+    }
+
+    /// The shape of free curve `i` in space where its ends and its length are now, with its
+    /// Lagrangian and the columns it was read at.
+    pub fn hung_shape(&self, i: usize) -> Option<(crate::extremal::Lagrangian,
+        [f64; crate::extremal::space::OUTER], crate::extremal::space::Hung)> {
+        let o = self.hung_columns(i);
+        let (lag, s) = crate::extremal::space::shape_for(&self.hung_consts(i)?, &o)?;
+        Some((lag, o, s))
+    }
+
     /// A free curve's energy's Lagrangian, once one is stated.
     pub fn extremal_lagrangian(&self, i: usize) -> Option<&crate::extremal::Lagrangian> {
         match &self.curve_defs[self.curves[i].def as usize].body {
@@ -412,6 +449,10 @@ impl Sketch {
     pub fn curve_shape(&self, i: usize) -> Option<(crate::extremal::Lagrangian, crate::extremal::Shape)> {
         if let Some(t) = self.curves[i].trim {
             return self.curve_shape(t.of as usize);
+        }
+        // one in space has its shape there (`extremal::space`)
+        if self.extremal_lagrangian(i)?.spatial() {
+            return None;
         }
         let k = self.extremal_consts(i)?;
         crate::extremal::shape_for(&k, &self.extremal_ends(i))
@@ -483,6 +524,10 @@ impl Sketch {
     /// is — `None` on the page.
     pub fn curve_view(&self, i: usize) -> Option<usize> {
         let e = *self.curves[i].args.first()?;
+        // a free curve is drawn where both its ends are: between two planes it is in space (#138)
+        if let ([a, b], true) = (&self.curves[i].args[..], self.curve_extremal(i)) {
+            return self.plane_of(a.i()).filter(|_| self.plane_of(a.i()) == self.plane_of(b.i()));
+        }
         let p = match e.kind {
             EntKind::Point => e.i(),
             EntKind::Line => self.lines[e.i()].p1 as usize,

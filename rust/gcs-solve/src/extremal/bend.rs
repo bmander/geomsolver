@@ -18,15 +18,53 @@
 use crate::fmath::Det;
 use super::flow::Lagrangian;
 use super::shoot::{arc, Ends, SEGMENTS};
+use super::six::{self, Law, COLD, N, W};
 use crate::{ode, tape};
 
-/// The state's width: the point, the direction, the force and the moment.
-const N: usize = 6;
+pub use super::six::OUTER;
 const NN: usize = N * N;
-/// The outer columns: `a`, `b`, the length, the two directions.
-pub const OUTER: usize = 7;
-/// The unknowns: the force and the moment where the curve starts, and each later piece's state.
-const Q: usize = 3 + N * (SEGMENTS - 1);
+
+/// The strip's problem: its state the point, the direction, the force and the moment, its outer
+/// columns `a`, `b`, the length and the two directions.
+pub struct Bend;
+
+/// A solved strip.
+pub type Bent = six::Shot<f64>;
+
+impl Law for Bend {
+    type Branch = f64;
+    type Flow<'a> = Flow<'a>;
+    const FROM: [usize; 3] = [0, 1, 5];
+    const TO: [usize; 3] = [2, 3, 6];
+    const LEN: usize = 4;
+
+    fn flow(lag: &Lagrangian, kappa: f64) -> Flow<'_> {
+        Flow::new(lag, kappa)
+    }
+
+    fn point(flow: &mut Flow<'_>, z: &[f64]) -> Option<six::Point> {
+        let p = flow.at(z, false)?;
+        Some(six::Point { f: p.flow(), h: p.h, hz: p.h_z() })
+    }
+
+    fn scales(z: &[f64], len: f64, h: f64) -> [f64; N] {
+        let force = z[3].dhypot(z[4]).max(z[5].abs() / len).max(h.abs()).max(1e-300);
+        [len, len, 1.0, force, force, force * len]
+    }
+}
+
+fn turns(e: &Ends) -> [f64; 2] {
+    e.turns.unwrap_or_default()
+}
+
+fn outer(e: &Ends) -> [f64; OUTER] {
+    let t = turns(e);
+    [e.a[0], e.a[1], e.b[0], e.b[1], e.len, t[0], t[1]]
+}
+
+fn walk(lag: &Lagrangian, e0: &Ends, b0: &Bent, e1: &Ends) -> Option<Bent> {
+    six::walk::<Bend>(lag, &outer(e0), b0, &outer(e1))
+}
 
 /// The integrand's derivatives in `[κ, θ, x, y]`, to the second order.
 #[derive(Clone, Copy, Debug, Default)]
@@ -168,216 +206,6 @@ impl ode::Rate for Flow<'_> {
     }
 }
 
-/* -- the boundary-value problem ----------------------------------------------------------- */
-
-#[derive(Clone, Copy, Debug)]
-pub struct Node {
-    pub s: f64,
-    pub z: [f64; N],
-    pub kappa: f64,
-    /// The sensitivity to the piece's start, row-major.
-    pub phi: [f64; NN],
-}
-
-/// A solved shape: the unknowns, each piece's nodes, and the unknowns' derivative in the outer
-/// columns (`Q × OUTER`, row-major).
-#[derive(Clone, Debug)]
-pub struct Bent {
-    q: Vec<f64>,
-    pub pieces: Vec<Vec<Node>>,
-    dq: Vec<f64>,
-}
-
-const IDENTITY: [f64; NN] = {
-    let mut m = [0.0; NN];
-    let mut i = 0;
-    while i < N {
-        m[i * (N + 1)] = 1.0;
-        i += 1;
-    }
-    m
-};
-
-fn node(s: f64, y: &[f64], kappa: f64, sens: bool) -> Node {
-    let mut phi = IDENTITY;
-    if sens {
-        phi.copy_from_slice(&y[N..N + NN]);
-    }
-    Node { s, z: std::array::from_fn(|i| y[i]), kappa, phi }
-}
-
-/// What each of the state's numbers is measured against, for a curve `len` long.
-fn scales(z: &[f64], len: f64, h: f64) -> [f64; N] {
-    let force = z[3].dhypot(z[4]).max(z[5].abs() / len).max(h.abs()).max(1e-300);
-    [len, len, 1.0, force, force, force * len]
-}
-
-fn integrate(
-    lag: &Lagrangian, s0: f64, z0: &[f64; N], kappa: f64, len: f64, scale: f64,
-) -> Option<Vec<Node>> {
-    let mut flow = Flow::new(lag, kappa);
-    let h = flow.at(z0, false)?.h;
-    let y = [z0.as_slice(), &IDENTITY].concat();
-    let set = ode::Settings::default();
-    let path = ode::march(&mut flow, s0, &y, N, len, &scales(z0, scale, h), &set).ok()?;
-    Some(path.nodes.iter().map(|n| node(n.u, &n.y, n.branch, true)).collect())
-}
-
-/// The state at `s` within a piece: one step from the node before it.
-fn within(lag: &Lagrangian, piece: &[Node], s: f64, scale: f64, sens: bool) -> Option<Node> {
-    let n = piece[piece.partition_point(|n| n.s <= s).saturating_sub(1)];
-    let h = s - n.s;
-    if h <= 0.0 {
-        return Some(n);
-    }
-    let mut flow = Flow::new(lag, n.kappa);
-    let m = if sens { N } else { 0 };
-    let y = [n.z.as_slice(), &n.phi].concat();
-    let mut out = vec![0.0; N * (1 + m)];
-    let mut w = ode::Work::new(N, m, &ode::Settings::default());
-    let hh = flow.at(&n.z, false)?.h;
-    ode::step(&mut flow, &mut w, n.s, &y[..N * (1 + m)], h, &scales(&n.z, scale, hh), &mut out)?;
-    let kappa = flow.at(&out[..N], false)?.kappa;
-    Some(node(s, &out, kappa, sens))
-}
-
-fn turns(e: &Ends) -> [f64; 2] {
-    e.turns.unwrap_or_default()
-}
-
-/// The rows at one set of unknowns, what each is measured against, and their Jacobians.
-struct Eval {
-    r: Vec<f64>,
-    w: Vec<f64>,
-    jq: Vec<f64>,
-    jo: Vec<f64>,
-    pieces: Vec<Vec<Node>>,
-}
-
-/// Piece `m`'s starting state; where it sits in the unknowns, and which outer columns it is.
-fn start(q: &[f64], e: &Ends, m: usize) -> ([f64; N], [Slot; N]) {
-    if m == 0 {
-        let at = [Slot::O(0), Slot::O(1), Slot::O(5), Slot::Q(0), Slot::Q(1), Slot::Q(2)];
-        return ([e.a[0], e.a[1], turns(e)[0], q[0], q[1], q[2]], at);
-    }
-    let n = 3 + N * (m - 1);
-    (std::array::from_fn(|c| q[n + c]), std::array::from_fn(|c| Slot::Q(n + c)))
-}
-
-#[derive(Clone, Copy)]
-enum Slot {
-    Q(usize),
-    O(usize),
-}
-
-fn eval(lag: &Lagrangian, e: &Ends, q: &[f64], kappas: &[f64]) -> Option<Eval> {
-    let h = e.len / SEGMENTS as f64;
-    let scale = e.scale();
-    let mut out = Eval { r: Vec::with_capacity(Q), w: Vec::with_capacity(Q), jq: vec![0.0; Q * Q],
-                         jo: vec![0.0; Q * OUTER], pieces: Vec::with_capacity(SEGMENTS) };
-    for m in 0..SEGMENTS {
-        let (z0, at) = start(q, e, m);
-        let piece = integrate(lag, h * m as f64, &z0, kappas[m], h, scale)?;
-        let end = *piece.last()?;
-        let p = Flow::new(lag, end.kappa).at(&end.z, false)?;
-        let f = p.flow();
-        let last = m + 1 == SEGMENTS;
-        let (next, next_at) = if last {
-            ([e.b[0], e.b[1], turns(e)[1], 0.0, 0.0, 0.0],
-             [Slot::O(2), Slot::O(3), Slot::O(6), Slot::O(0), Slot::O(0), Slot::O(0)])
-        } else {
-            start(q, e, m + 1)
-        };
-        let w = scales(&end.z, scale, p.h);
-        for c in 0..if last { 3 } else { N } {
-            let row = out.r.len();
-            out.r.push(end.z[c] - next[c]);
-            out.w.push(w[c]);
-            let mut put = |s: Slot, v: f64| match s {
-                Slot::Q(i) => out.jq[row * Q + i] += v,
-                Slot::O(i) => out.jo[row * OUTER + i] += v,
-            };
-            for (cc, &s) in at.iter().enumerate() {
-                put(s, end.phi[c * N + cc]);
-            }
-            put(next_at[c], -1.0);
-            // the piece's length is the curve's
-            put(Slot::O(4), f[c] / SEGMENTS as f64);
-        }
-        out.pieces.push(piece);
-    }
-    Some(out)
-}
-
-const DONE: f64 = 1e-12;
-const GOOD: f64 = 1e-9;
-/// From the arc, damped as far as it takes; along a walk, whole steps or a shorter walk.
-const COLD: (usize, f64) = (40, 1e-6);
-const WARM: (usize, f64) = (8, 0.5);
-
-fn norm(e: &Eval) -> f64 {
-    e.r.iter().zip(&e.w).map(|(r, w)| (r / w).abs()).fold(0.0, f64::max)
-}
-
-fn merit(e: &Eval) -> f64 {
-    e.r.iter().zip(&e.w).map(|(r, w)| (r / w) * (r / w)).sum()
-}
-
-fn kappas(pieces: &[Vec<Node>]) -> Vec<f64> {
-    pieces.iter().map(|p| p[0].kappa).collect()
-}
-
-/// Newton from `q` in at most `most` steps, each damped by halving no further than `least`, and
-/// the shape it comes to.
-fn settle(
-    lag: &Lagrangian, ends: &Ends, mut q: Vec<f64>, from: &[f64], (most, least): (usize, f64),
-) -> Option<Bent> {
-    let mut e = eval(lag, ends, &q, from)?;
-    let mut piv = Vec::new();
-    for _ in 0..most {
-        if norm(&e) <= DONE {
-            break;
-        }
-        let m0 = merit(&e);
-        let mut a = e.jq.clone();
-        if !crate::linalg::lu_factor(Q, &mut a, &mut piv) {
-            return None;
-        }
-        let mut dq: Vec<f64> = e.r.iter().map(|v| -v).collect();
-        crate::linalg::lu_apply(Q, &a, &piv, &mut dq);
-        let from = kappas(&e.pieces);
-        let mut t = 1.0;
-        let mut next = None;
-        while t >= least {
-            let trial: Vec<f64> = q.iter().zip(&dq).map(|(a, b)| a + t * b).collect();
-            let less = |et: &Eval| merit(et) < m0 * (1.0 - 0.5 * t);
-            if let Some(et) = eval(lag, ends, &trial, &from).filter(less) {
-                next = Some((trial, et));
-                break;
-            }
-            t *= 0.5;
-        }
-        let Some((trial, et)) = next else { break };
-        (q, e) = (trial, et);
-    }
-    if !(norm(&e) <= GOOD) {
-        return None;
-    }
-    let mut a = e.jq;
-    if !crate::linalg::lu_factor(Q, &mut a, &mut piv) {
-        return None;
-    }
-    let mut dq = vec![0.0; Q * OUTER];
-    for c in 0..OUTER {
-        let mut col: Vec<f64> = (0..Q).map(|r| -e.jo[r * OUTER + c]).collect();
-        crate::linalg::lu_apply(Q, &a, &piv, &mut col);
-        for (r, v) in col.into_iter().enumerate() {
-            dq[r * OUTER + c] = v;
-        }
-    }
-    Some(Bent { q, pieces: e.pieces, dq })
-}
-
 /// The shape of a curve between `ends` in their directions: walked from `prev` where there is
 /// one, else from the arc.
 pub fn solve(lag: &Lagrangian, ends: &Ends, prev: Option<(&Ends, &Bent)>) -> Option<Bent> {
@@ -434,7 +262,7 @@ fn seeded(lag: &Lagrangian, ends: &Ends) -> Option<(Ends, Bent)> {
         q.extend([z[0], z[1], z[2], x[0] - fp[0], x[1] - fp[1],
                   x[2] + x[0] * run[1] - x[1] * run[2] - run[0]]);
     }
-    let b = settle(lag, &from, q, &[k; SEGMENTS], COLD)?;
+    let b = six::settle::<Bend>(lag, &outer(&from), q, &[k; SEGMENTS], COLD)?;
     Some((from, b))
 }
 
@@ -465,37 +293,6 @@ pub fn least(lag: &Lagrangian, ends: &Ends) -> [f64; 2] {
     directions(ends, if r < l - 1e-9 * l.abs() { -1.0 } else { 1.0 })
 }
 
-/// From one shape to another's ends along the straight path between their columns, each step
-/// predicted along the shape's derivative and corrected, halved where a correction fails.
-fn walk(lag: &Lagrangian, e0: &Ends, b0: &Bent, e1: &Ends) -> Option<Bent> {
-    let (o0, o1) = (e0.outer(), e1.outer());
-    let (mut at, mut cur) = (o0.clone(), b0.clone());
-    if o0 == o1 {
-        return Some(cur);
-    }
-    let (mut done, mut step) = (0.0f64, 1.0f64);
-    while done < 1.0 {
-        if step < 1.0 / 256.0 {
-            return None;
-        }
-        let f = if done + step >= 1.0 { 1.0 } else { done + step };
-        let o: Vec<f64> = if f == 1.0 { o1.clone() } else {
-            o0.iter().zip(&o1).map(|(a, b)| a + f * (b - a)).collect()
-        };
-        let q: Vec<f64> = (0..Q)
-            .map(|r| cur.q[r] + (0..OUTER).map(|c| cur.dq[r * OUTER + c] * (o[c] - at[c])).sum::<f64>())
-            .collect();
-        match settle(lag, &Ends::bent(&o), q, &kappas(&cur.pieces), WARM) {
-            Some(b) => {
-                (cur, at, done) = (b, o, f);
-                step *= 1.5;
-            }
-            None => step *= 0.5,
-        }
-    }
-    Some(cur)
-}
-
 /// The directions in which the ends the drawing leaves free to turn (`free`) carry no moment, and
 /// the shape there: Newton on the moments from the directions `ends` has, the others kept.
 pub fn relaxed(lag: &Lagrangian, ends: &Ends, free: [bool; 2]) -> Option<(Ends, Bent)> {
@@ -509,7 +306,7 @@ pub fn relaxed(lag: &Lagrangian, ends: &Ends, free: [bool; 2]) -> Option<(Ends, 
         let end = at(lag, e, b, 1.0, true)?;
         let start = at(lag, e, b, 0.0, true)?;
         let g = |a: &At| std::array::from_fn(|c| a.dz[5 * (1 + OUTER) + 6 + c]);
-        let w = scales(&start.z, e.scale(), start.point.h)[5];
+        let w = Bend::scales(&start.z, e.scale(), start.point.h)[5];
         Some(([start.z[5], end.z[5]], [g(&start), g(&end)], w))
     };
     let (mut m, mut j, w) = moments(&e, &b)?;
@@ -553,7 +350,7 @@ pub fn relaxed(lag: &Lagrangian, ends: &Ends, free: [bool; 2]) -> Option<(Ends, 
 /* -- reading a shape ---------------------------------------------------------------------- */
 
 /// The state at `u` in [0, 1], and — where asked — its derivative over `[u, a, b, L, θ_a, θ_b]`
-/// (`N × (1 + OUTER)`, row-major).
+/// (`N × W`, row-major).
 pub struct At {
     pub z: [f64; N],
     pub dz: Vec<f64>,
@@ -562,88 +359,16 @@ pub struct At {
 }
 
 pub fn at(lag: &Lagrangian, e: &Ends, b: &Bent, u: f64, deriv: bool) -> Option<At> {
-    let s = (u * e.len).clamp(0.0, e.len);
-    let h = e.len / SEGMENTS as f64;
-    let m = ((s / h).floor() as usize).min(SEGMENTS - 1);
-    let n = within(lag, &b.pieces[m], s, e.scale(), deriv)?;
-    let point = Flow::new(lag, n.kappa).at(&n.z, deriv)?;
-    let f = point.flow();
-    const W: usize = 1 + OUTER;
-    let mut dz = vec![0.0; if deriv { N * W } else { 0 }];
-    if deriv {
-        let (_, slots) = start(&b.q, e, m);
-        for i in 0..N {
-            let row = &mut dz[i * W..(i + 1) * W];
-            row[0] = f[i] * e.len;
-            // `s = uL` moves with the length, and so does where the piece starts
-            row[5] += f[i] * (u - m as f64 / SEGMENTS as f64);
-            for (c, &slot) in slots.iter().enumerate() {
-                let w = n.phi[i * N + c];
-                match slot {
-                    Slot::O(o) => row[1 + o] += w,
-                    Slot::Q(r) => (0..OUTER).for_each(|o| row[1 + o] += w * b.dq[r * OUTER + o]),
-                }
-            }
-        }
-    }
-    Some(At { z: n.z, dz, f, point })
+    let r = six::at::<Bend>(lag, &outer(e), b, u, deriv)?;
+    let point = Flow::new(lag, r.branch).at(&r.z, deriv)?;
+    Some(At { z: r.z, dz: r.dz, f: r.point.f, point })
 }
 
 /* -- the second order --------------------------------------------------------------------- */
 
-/// Points conjugate to the curve's start before its end, its ends held in place and direction:
-/// sign changes of `det ∂(x, y, θ)/∂(λ, m)` along it.  `None` where its end is itself conjugate.
+/// Points conjugate to the strip's start before its end (`six::conjugate`).
 pub fn conjugate(lag: &Lagrangian, e: &Ends, b: &Bent) -> Option<usize> {
-    let mut start = IDENTITY;
-    let (mut last, mut changes, mut end) = (0.0f64, 0usize, 0.0f64);
-    for piece in &b.pieces {
-        let mut total = start;
-        for w in piece.windows(2) {
-            for q in 1..=4 {
-                let n = if q == 4 { w[1] } else {
-                    within(lag, piece, w[0].s + (w[1].s - w[0].s) * q as f64 / 4.0, e.scale(), true)?
-                };
-                total = std::array::from_fn(|ij| {
-                    (0..N).map(|k| n.phi[ij / N * N + k] * start[k * N + ij % N]).sum()
-                });
-                let d = turned(&total);
-                if d.abs() > 1e-10 {
-                    if last != 0.0 && d.signum() != last.signum() {
-                        changes += 1;
-                    }
-                    last = d;
-                }
-                end = d;
-            }
-        }
-        start = total;
-    }
-    (end.abs() > 1e-10).then_some(changes)
-}
-
-/// The determinant of the state's point and direction over the starting costate, each row and
-/// then each column measured against its own size, so what is left is how near they are to
-/// dependent.
-fn turned(m: &[f64; NN]) -> f64 {
-    let mut a: [[f64; 3]; 3] = std::array::from_fn(|i| std::array::from_fn(|j| m[i * N + 3 + j]));
-    let norm = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
-    for _ in 0..3 {
-        for j in 0..3 {
-            let n = norm([a[0][j], a[1][j], a[2][j]]);
-            if n == 0.0 {
-                return 0.0;
-            }
-            a.iter_mut().for_each(|r| r[j] /= n);
-        }
-        for r in &mut a {
-            let n = norm(*r);
-            if n == 0.0 {
-                return 0.0;
-            }
-            r.iter_mut().for_each(|x| *x /= n);
-        }
-    }
-    crate::space::dot(a[0], crate::space::cross(a[1], a[2]))
+    six::conjugate::<Bend>(lag, e.len, b)
 }
 
 /// The energy's Hessian in what the drawing leaves the curve to choose — the directions of its
@@ -651,7 +376,6 @@ fn turned(m: &[f64; NN]) -> f64 {
 /// `m(0)` and `−m(L)`, and `H`, whose derivatives the shape carries.
 pub fn choices(lag: &Lagrangian, e: &Ends, b: &Bent, free: [bool; 2], free_len: bool) -> Option<Vec<f64>> {
     let (s, t) = (at(lag, e, b, 0.0, true)?, at(lag, e, b, 1.0, true)?);
-    const W: usize = 1 + OUTER;
     let hz = t.point.h_z();
     // each choice's column, what a unit of it is worth in length, and the gradient's row in it
     let len = e.len;

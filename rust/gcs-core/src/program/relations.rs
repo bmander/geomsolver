@@ -148,6 +148,10 @@ pub(crate) fn settle(
                      the curve"
                 )));
             }
+            if word == "touches" && traced_line {
+                return Err((w.word.span, "`touches` holds a free curve drawn in a plane at a \
+                    corner on a line: a free curve in space takes none yet".to_string()));
+            }
             // a circle under an affine map is an ellipse (#357): carried by two pairs only
             if word == "mapped" && pairs == 3 && a == EntKind::Circle && b == EntKind::Circle {
                 return Err((w.word.span, "under a map of three pairs a circle is an ellipse, \
@@ -432,8 +436,13 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     } else {
         super::reading::Reader::Drawn
     };
+    let measured = r.form.written().is_some_and(|w| w.word.text == "length");
     let r = match r
-        .resolve(&|r| cx.res.entity(&cx.sk, r).map(|e| e.kind))
+        .resolve(&|o| cx.res.entity(&cx.sk, o).map(|e| match cx.sk.hung_curve(e) {
+            // a free curve in space is measured as the curve it is (#138)
+            Some(_) if measured => EntKind::Curve,
+            _ => e.kind,
+        }))
     {
         Ok(r) => r,
         Err(why) => {
@@ -1957,6 +1966,10 @@ pub(super) fn ent_arg(
 ) -> Result<CArg, (Code, String)> {
     let e = found.ok_or_else(|| (Code::E101, format!("no such entity: `{}`", r.root.text)))?;
     let e = follow(sk, e, &r.path).map_err(|m| (Code::E040, m))?;
+    let e = match (kind, sk.hung_curve(e)) {
+        (SpecKind::Curve, Some(i)) => EntRef::new(EntKind::Curve, i),
+        _ => e,
+    };
     if !crate::constraints::kind_matches(kind, e.kind) {
         return Err((
             Code::E040,

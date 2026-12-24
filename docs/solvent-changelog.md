@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.276] A free curve in space** (#138). `rope := curve(a, b)` between points no one plane holds is a
+curve in space, and `rope minimizes integral(p.z over p)` hangs it between two posts: its integrand
+reads the point and the tangent in the drawing's own coordinates, `p.x p.y p.z` and `t.x t.y t.z`, and
+the curve finds the plane it hangs in, or lies in none. Points are held to it and lines tangent to it as
+to a curve traced in space. A curve drawn in a plane reads no `z`, and one in space no `kappa` (E103).
+Held geometry pressed against one of held length, and `touches` over one, are E040. Through 0.275 ends
+in space were E060.
+
 **[0.275] An energy reads the curvature** (#136). `strip minimizes integral(kappa^2 over (p, t,
 kappa))` is a springy strip bent between its ends, Euler's elastica: a third name in `over` is the
 curve's signed curvature. Such a curve also has the direction it points in at each end, held where

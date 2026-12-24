@@ -1489,7 +1489,8 @@ rope minimizes integral(p.y over p)   // ...and it hangs: its height along it le
 `k minimizes E` says the curve `k` makes `E` stationary. `integral(EXPR over p)` integrates `EXPR`
 along `k` by arc length, `p` the point running along it; `over (p, t)` also names the unit tangent
 `t`, and `over (p, t, kappa)` the curvature too (0.275), signed, positive turning counter-clockwise.
-`EXPR` reads `p.x`, `p.y`, `t.x`, `t.y`, `kappa` and numbers in scope (E101 otherwise). An energy is a
+`EXPR` reads `p.x`, `p.y`, `t.x`, `t.y`, `kappa` and numbers in scope (E101 otherwise; `z` too of a
+curve in space, below). An energy is a
 sum of such terms times numbers; `maximizes` turns the sign; statements over one curve add up.
 The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
 
@@ -1510,6 +1511,12 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
 - **The verdict**: minimum, maximum or saddle (Legendre's and Jacobi's conditions). The CLI prints
   `minimum: rope minimizes integral(p.y over p)` (or `unsolved`: a rope too short to reach), and the
   app washes the statement. A rope exactly as long as its chord is the straight segment, `degenerate`.
+- **In space** (0.276): between points no one plane holds (`fix((0, 0, 5)) a`, or ends drawn in two
+  planes) a free curve is in space, and its energy reads `p.x`, `p.y`, `p.z`, `t.x`, `t.y`, `t.z` in the
+  drawing's own coordinates: `cable minimizes integral(p.z over p)` hangs it between two posts
+  (`cable.sv`). `m coincident cable` and `cable tangent(at: m) l` hold a point and a line to it, `at:` an
+  end too; a placed point sets the length of one with none stated. It takes no peg and no `touches` (E040)
+  and reads no `kappa` (E103); it is no edge of a face and no path for a frame yet.
 - **A bent strip** (0.275) is `strip minimizes integral(kappa^2 over (p, t, kappa))` with its length
   stated: the elastica (`strip.sv`). A curve whose energy reads its curvature also has the direction
   it points in at each end. `strip tangent(at: a) wall` clamps the end at `a` along a line; an end

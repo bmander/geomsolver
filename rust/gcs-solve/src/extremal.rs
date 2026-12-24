@@ -15,6 +15,8 @@
 //! derivatives in the shape `locus::Val`/`Frame` carry, memoised per contact.
 
 pub mod bend;
+mod six;
+pub mod space;
 pub mod flow;
 pub mod shoot;
 

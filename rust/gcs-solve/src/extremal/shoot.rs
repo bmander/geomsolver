@@ -682,7 +682,7 @@ pub fn solve(lag: &Lagrangian, ends: &Ends, stops: &[Stop], prev: Option<&Shape>
 /// of the rows that place its ends and hold its length.  Longer by this, a curve strays from the
 /// chord by a hundred-thousandth of it, borne by a tension a hundred thousand times what
 /// presses it; shorter, there is none.
-const TAUT: f64 = 1e-9;
+pub const TAUT: f64 = 1e-9;
 
 /// **A taut curve** (#133): as long as its chord, so the segment between its ends — the only
 /// curve of that length, whatever its energy.  It is no extremal of the energy's: what would hold

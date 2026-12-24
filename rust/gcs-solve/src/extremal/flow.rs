@@ -22,7 +22,7 @@ use crate::units::Dim;
 /// The integrand, at a unit tangent `t = (cos θ, sin θ)`, as three tapes over `(θ, x, y)` — the
 /// `k`th variable first in the `k`th, so a tape's series differentiates in it and the gradient of
 /// its first order is the Hessian's `k`th row (`tape::Series`) — or, where it reads the curvature,
-/// four over `(κ, θ, x, y)` (`bend`).  Its terms are summed, each times
+/// four over `(κ, θ, x, y)` (`bend`), or, in space, six over the direction and the point (`space`).  Its terms are summed, each times
 /// its coefficient, and signed so that it is always the least that is sought: a `maximizes`
 /// negates it.
 #[derive(Clone, Debug)]
@@ -35,13 +35,30 @@ const ORDER: [&[&str]; 3] = [&["th", "x", "y"], &["x", "th", "y"], &["y", "th", 
 const BENDS: [&[&str]; 4] = [&["k", "th", "x", "y"], &["th", "k", "x", "y"], &["x", "k", "th", "y"],
                              &["y", "k", "th", "x"]];
 
+/// The same for a curve in space: over `(t, p)`, the direction three numbers of their own.
+const SPACE: [&[&str]; 6] = [
+    &["tx", "ty", "tz", "x", "y", "z"], &["ty", "tx", "tz", "x", "y", "z"],
+    &["tz", "tx", "ty", "x", "y", "z"], &["x", "tx", "ty", "tz", "y", "z"],
+    &["y", "tx", "ty", "tz", "x", "z"], &["z", "tx", "ty", "tz", "x", "y"],
+];
+
 impl Lagrangian {
     /// `Σ coef · text` over `p.x`, `p.y`, `t.x`, `t.y` (each `flatten::values::settle_integrand`
     /// settled), negated where `maximize`.
     pub fn compile(terms: &[(f64, &str)], maximize: bool, units: crate::units::Units) -> Result<Lagrangian, String> {
+        Lagrangian::over(terms, maximize, units, false)
+    }
+
+    /// `compile`, of a curve in space where `space`: over `p.z` and `t.z` besides.
+    pub fn over(terms: &[(f64, &str)], maximize: bool, units: crate::units::Units, space: bool)
+        -> Result<Lagrangian, String> {
         let deg = Ast::Num(180.0 / std::f64::consts::PI, Dim::SCALAR);
         let angle = Ast::Bin(Op::Mul, Box::new(Ast::Var("th".into())), Box::new(deg));
         let rewrite = |v: &str| match v {
+            "p.z" => Some(Ast::Var("z".into())),
+            "t.x" if space => Some(Ast::Var("tx".into())),
+            "t.y" if space => Some(Ast::Var("ty".into())),
+            "t.z" => Some(Ast::Var("tz".into())),
             "p.x" => Some(Ast::Var("x".into())),
             "p.y" => Some(Ast::Var("y".into())),
             crate::variational::CURVATURE => Some(Ast::Var("k".into())),
@@ -65,13 +82,27 @@ impl Lagrangian {
             let vars: Vec<String> = order.iter().map(|v| v.to_string()).collect();
             Ok(Tape::compile(&f, &vars)?.flat)
         };
-        let orders: &[&[&str]] = if f.deps().contains("k") { &BENDS } else { &ORDER };
+        let reads = f.deps();
+        let orders: &[&[&str]] = match (space, reads.contains("k")) {
+            (true, true) => return Err("a curve in space has no signed curvature to read".into()),
+            (true, false) => &SPACE,
+            (_, true) => &BENDS,
+            _ => &ORDER,
+        };
+        if !space && (reads.contains("z") || reads.contains("tz")) {
+            return Err("a curve drawn in a plane has that plane's two coordinates, and no `z`".into());
+        }
         Ok(Lagrangian { tapes: orders.iter().map(tape).collect::<Result<_, _>>()? })
     }
 
     /// Whether it reads the curvature, so its curve has a direction of its own at each end.
     pub fn bends(&self) -> bool {
         self.tapes.len() == BENDS.len()
+    }
+
+    /// Whether it is over a curve in space (`space`).
+    pub fn spatial(&self) -> bool {
+        self.tapes.len() == SPACE.len()
     }
 
     /// The flat encoding a kernel's constants carry: how many tapes, each one's length, then them.

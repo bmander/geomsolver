@@ -355,6 +355,13 @@ impl Sketch {
             EntKind::Curve => {
                 let cv = &self.curves[e.i()];
                 let mut v = Vec::new();
+                // a free curve in space reads its ends where they stand there (#138)
+                if cv.length.is_some() && self.hung(e.i()).is_some() {
+                    v.extend(cv.args.iter().filter_map(|p| self.lift_of(p.i()))
+                        .flat_map(|k| self.lifts[k].x));
+                    v.extend(cv.length);
+                    return v;
+                }
                 // a point followed along a parameter names the point it traces, which is the
                 // drawing's to place and no column of the curve (#398 A)
                 if !self.curve_followed(e.i()) {

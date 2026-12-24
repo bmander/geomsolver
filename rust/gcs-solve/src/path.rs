@@ -108,6 +108,10 @@ impl Path {
                     return Ok(spline(sk, s as usize));
                 }
                 let t = sk.traced.get(g.i()).ok_or("no such traced curve")?;
+                if t.body.is_hung() {
+                    return Err("a free curve is no path yet: its shape is its energy's, settled \
+                                once every relation is stated".into());
+                }
                 if t.over.len() != 1 {
                     return Err("a surface is no path: a path is a curve".into());
                 }

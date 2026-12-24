@@ -37,7 +37,9 @@ pub fn seed_param(sk: &Sketch, kind: CKind, args: &[Arg], i: usize) -> f64 {
     if let Some((tr, first)) = kind.contact_on(SpecKind::Traced) {
         let at = if kind == CKind::PointOnTraced { 0 } else { 2 };
         let (Some(Arg::Ent(e)), Some(Arg::Ent(p))) = (args.get(tr), args.get(at)) else { return 0.0 };
-        return crate::traced::place_of(sk, e.i(), sk.lifted(p.i())).map_or(0.0, |x| x[i - first]);
+                // a free curve in space has no place to start until its energy gives it a shape (#138)
+        let none = if sk.hung_curve(*e).is_some() { f64::NAN } else { 0.0 };
+        return crate::traced::place_of(sk, e.i(), sk.lifted(p.i())).map_or(none, |x| x[i - first]);
     }
     // a rate's slot is the contact's, which hands it its own (`Sketch::add`): until then it
     // starts where that contact's stands (#365)

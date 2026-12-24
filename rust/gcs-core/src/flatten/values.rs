@@ -620,9 +620,9 @@ pub(crate) fn settle_integrand(
             return None;
         };
         Some(match field {
-            "x" | "y" => Ok(format!("{canon}.{field}")),
+            "x" | "y" | "z" => Ok(format!("{canon}.{field}")),
             _ => Err(format!(
-                "`{w}`: {} has an `x` and a `y` and nothing else",
+                "`{w}`: {} has an `x` and a `y`, in space a `z`, and nothing else",
                 if canon == "p" { "the point running along the curve" } else { "its tangent" }
             )),
         })
