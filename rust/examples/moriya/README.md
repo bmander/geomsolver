@@ -23,8 +23,8 @@ Each part file ends with a `preview { … }`: opened on its own, it draws a part
 
 The crank's angle is a parameter, `param t: Angle over (0deg, 360deg)`: two relations read it, one a
 crank, and every other holds at every `t`. The timeline turns the engine, and
-`solventc moriya.sv --interference --over t` checks every pair of parts round the turn (some
-minutes: there are 53 solids).
+`solventc moriya.sv --interference --over t` checks every pair of its 53 solids round the
+turn, which takes several minutes.
 
 ## The numbers
 

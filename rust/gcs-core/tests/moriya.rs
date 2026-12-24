@@ -70,17 +70,33 @@ fn the_pistons_are_a_quarter_turn_apart() {
     }
 }
 
-/// At eight places round the turn, no two parts share material.
-#[test]
-fn nothing_meets_as_it_turns() {
+/// No two of the solids `kept` names share material, the engine stood at each of `places`.
+fn apart_at(places: impl Iterator<Item = f64>, kept: impl Fn(&str) -> bool) {
     let mut e = moriya();
-    let shown = shown_objects(&e.sketch);
-    for k in 0..8 {
-        let t = 45.0 * k as f64;
+    let mut shown = shown_objects(&e.sketch);
+    shown.retain(|&i| kept(&e.sketch.solids[i].name));
+    assert!(shown.len() > 5, "{}", shown.len());
+    for t in places {
         stand(&mut e.sketch, "t", t).expect("reached");
         let found = interference(&e.sketch, &shown);
         assert!(found.clear(), "at {t}: {found:?}");
     }
+}
+
+/// The running parts clear each other and the stands with the displacer at the top of its stroke,
+/// and with the power piston at the top of its own.
+#[test]
+fn the_running_parts_clear_each_other() {
+    let running = ["shaft.", "power_crank.", "d_conrod.", "displacer.", "p_conrod.", "piston.",
+                   "front_stand.", "rear_stand."];
+    apart_at([0.0, 90.0].into_iter(), |name| running.iter().any(|r| name.starts_with(r)));
+}
+
+/// At eight places round the turn, no two parts of the whole engine share material.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, over a minute: eight instants")]
+fn nothing_meets_as_it_turns() {
+    apart_at((0..8).map(|k| 45.0 * k as f64), |_| true);
 }
 
 #[test]
