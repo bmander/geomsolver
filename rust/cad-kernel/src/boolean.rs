@@ -4779,10 +4779,14 @@ impl Arrangement<'_> {
         let mut of: Vec<Vec<&Surface>> = vec![Vec::new();self.edges.len()];
         for s in self.solids.all() {
             for f in self.solids[s].faces() {
-                for c in f.loops.iter().flatten() { of[self.first_edge[s]+c.edge.index()].push(&f.surface); }
+                for c in f.loops.iter().flatten() {
+                    of[self.first_edge[s]+c.edge.index()].push(&f.surface);
+                }
             }
         }
-        for &(we,two) in &meetings.ssi_edges { of[we] = (0..2).map(|k| &self.solids[two.s[k]].faces()[two.f[k]].surface).collect(); }
+        for &(we,two) in &meetings.ssi_edges {
+            of[we] = (0..2).map(|k| &self.solids[two.s[k]].faces()[two.f[k]].surface).collect();
+        }
         let mut between = vec![Vec::new();n];
         for (we,pieces) in pieces_of.iter().enumerate() { for &(p,_) in pieces { between[p as usize].clone_from(&of[we]); } }
         between

@@ -706,8 +706,8 @@ than
 so does each of two fits of it. A curve off either face by more than `tol` is another edge, however near:
 the strip between the two is a sliver the faces tell. Under `SHALLOW` nothing is added, since near
 tangent, standing on both faces is not standing on their meeting. The edge kept records how far the
-other stood from it, as any merged edge does. (Benchy's `band` held the meeting of its bow with a cylinder, crossing at 5°, as two
-fits 8.3 tolerances apart along the cylinder, each under one off both faces. They were laid as two
+other stood from it, as any merged edge does. (Benchy's `band` held the meeting of its bow with a
+cylinder, crossing at 5°, as two fits 8.3 tolerances apart along the cylinder, each under one off both faces. They were laid as two
 edges, and the cut was refused in one order of its statements and not in another, #1350.)
 
 ## A touch run reaching an edge's own end is that end
