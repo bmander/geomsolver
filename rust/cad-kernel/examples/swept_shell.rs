@@ -39,7 +39,23 @@ fn main() -> Result<(), String> {
 /// What a check finds, and the widest gaps between edges and faces.
 fn report(body: &Brep) {
     eprintln!("check {:?}", body.check(1e-3));
-    let mut gaps: Vec<f64> = body.edges().iter().map(|e| e.tol()).collect();
-    gaps.sort_by(|a, b| b.total_cmp(a));
-    eprintln!("edge gaps {}", gaps.iter().take(4).map(|g| format!("{g:.1e}")).collect::<Vec<_>>().join(" "));
+    let mut edges: Vec<usize> = (0..body.edges().len()).collect();
+    edges.sort_by(|&a, &b| body.edges()[b].tol().total_cmp(&body.edges()[a].tol()));
+    for &i in &edges[..edges.len().min(4)] {
+        let e = &body.edges()[i];
+        eprintln!("edge {i} stands off by {:.1e}", e.tol());
+        for f in body.faces() {
+            for c in f.loops.iter().flatten().filter(|c| c.edge.index() == i) {
+                let at = |k: usize| e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 400.;
+                let gap = |k: usize| {
+                    let p = e.point(at(k), body.vertices());
+                    let [u, v] = c.pcurve.at(at(k), e, &f.surface, body.vertices());
+                    let q = f.surface.point([u, v]);
+                    (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>().sqrt()
+                };
+                let k = (0..=400).max_by(|&a, &b| gap(a).total_cmp(&gap(b))).unwrap();
+                eprintln!("  {} by {:.1e} at {:.5?}, {k} of 400", f.name, gap(k), e.point(at(k), body.vertices()));
+            }
+        }
+    }
 }

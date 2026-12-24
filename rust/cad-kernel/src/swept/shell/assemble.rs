@@ -322,7 +322,17 @@ pub fn brep(
         // Cuts may leave a stretch too few stations for a cubic.
         let mut line = lines[a][lo..=hi].to_vec();
         let mut charts = [0, 1].map(|k| s.get(k).map_or(vec![[0.; 2]; line.len()], |s| s.chart.clone()));
-        if line.len() < 6 {
+        // A cut follows its level only to where it meets a trim. Turning
+        // hard there, its last stations can be far apart.
+        let cut = line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args);
+        let strays = |i: usize| {
+            s.iter().zip(&charts).any(|(s, c)| {
+                let mid = |k: usize| 0.5 * (c[i][k] + c[i + 1][k]);
+                let chord = scale(add(line[i].point, line[i + 1].point), 0.5);
+                distance(faces[s.face].0.point([mid(0), mid(1)]), chord) > 0.5 * tol
+            })
+        };
+        if line.len() < 6 || cut && (0..line.len() - 1).any(strays) {
             line = refine::arc(src, &line, 0.2 * tol, 6).0;
             for (chart, s) in charts.iter_mut().zip(s) {
                 let leaf = faces[s.face].0;
