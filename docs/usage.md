@@ -251,7 +251,11 @@ build/solventc bot.sv --png cut.png --view front --section "y=-12.47mm±5mm" --h
 In the app, View ▸ Section (`⇧X`) cuts the workspace by the standard plane the eye faces; its bar chooses
 another plane, slides the cut along the plane's normal and flips the side kept.
 
-`--solid`, `--view`, `--size`, `--hide` and `--section` qualify the output before them: `--solid` the last
+`--zoom NAMES` fits a picture to the objects named, each a name and everything under it, and still
+draws the rest, as much of each as comes into it: a gearbox close up in the frame round it, where
+`--hide` leaves objects out.
+
+`--solid`, `--view`, `--size`, `--hide`, `--zoom` and `--section` qualify the output before them: `--solid` the last
 output, the rest the last `--png`. Given before every output, they apply to each output that is
 not told its own. An `--stl` and a `--step` with no `--solid` between them are one solid's. An
 option that takes one value is refused when it is given twice, and so are two outputs to one file.
