@@ -5572,13 +5572,6 @@ pub(crate) fn parameters(b: &Brep,fi: usize,whole: bool) -> [[f64;2];2] {
     [[lo[0],hi[0]],[lo[1],hi[1]]]
 }
 
-/// Whether two surfaces stay within half the reach an edge along the one is an edge along the other at
-/// (`Tol::on_curve`, and `complex`'s `turned_back`) of one another all the way from `p` to `q`: what lies between is no more than their touch.
-fn touching_between(a: &super::geom::Surface,b: &super::geom::Surface,p: V,q: V,tol: Tol) -> bool {
-    (0..=8).all(|i| { let x = crate::util::space::lerp(p,q,i as f64/8.); let on = a.point(a.inverse(x));
-        distance(on,b.point(b.inverse(on))) <= tol.pad() })
-}
-
 /// **Whether `p` stands off a bounded surface's patch**, on its continuation (`kept`'s reading): its
 /// foot on the patch farther than what a patch is read to, a thousand tolerances; planes, quadrics
 /// and tori run on without end, and stand off none. A sheet's or a loft's distance along the normal
@@ -5586,6 +5579,14 @@ fn touching_between(a: &super::geom::Surface,b: &super::geom::Surface,p: V,q: V,
 /// along a spline's two tubes, a seed laid 1.0 off the other's patch was traced from and refused as
 /// the two meeting at 0.19° (#942 T1d-ring).
 fn off_patch(s: &super::geom::Surface,p: V,tol: Tol) -> bool { s.bounded() && distance(s.point(s.inverse(p)),p) > tol.near() }
+
+/// Whether two surfaces stay within half the reach an edge along the one is an edge along the
+/// other at (`Tol::on_curve`, and `complex`'s `turned_back`) of one another all the way from `p` to
+/// `q`: what lies between is no more than their touch.
+fn touching_between(a: &super::geom::Surface,b: &super::geom::Surface,p: V,q: V,tol: Tol) -> bool {
+    (0..=8).all(|i| { let x = crate::util::space::lerp(p,q,i as f64/8.); let on = a.point(a.inverse(x));
+        distance(on,b.point(b.inverse(on))) <= tol.pad() })
+}
 
 /// Raw seeds only. All face-specific exclusions, edge seeds and tracing
 /// are applied anew. An arrangement fixes the tolerance. Surface classes
