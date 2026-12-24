@@ -139,6 +139,14 @@ impl Env for BTreeMap<String, Aff> {
     }
 }
 
+/// **The whole number `v` is where it was read off a solved drawing**, or `None`: one within
+/// the solve's tolerance of it, relative as that is.  A wall drawn 96in long measures
+/// 96.00000001in, and is six spacings of 16in, never seven.
+pub fn whole(v: f64) -> Option<f64> {
+    let n = v.round();
+    ((v - n).abs() <= 1e-6 * v.abs().max(1.0)).then_some(n)
+}
+
 /// `eval` over any `Env`.
 pub fn eval_in(ast: &Ast, env: &dyn Env) -> Result<Aff, ExprError> {
     ev(ast, env, None)
@@ -212,6 +220,12 @@ pub fn room(c: &Cond, rooms: &mut dyn Iterator<Item = f64>) -> f64 {
         Cond::Not(a) => -room(a, rooms),
         _ => rooms.next().unwrap_or(0.0),
     }
+}
+
+/// `decide_in` **where the drawing solves** (#1056): a `when` over measurements, `when
+/// length(wall) > 96in`, each what `measure` says it comes to (`Cmp::stands`).
+pub fn decide_measured(c: &Cond, env: &dyn Env, measure: Measurer) -> Result<bool, ExprError> {
+    decide_with(c, env, Some(measure), Cmp::stands)
 }
 
 /// `decide_in`, each comparison of two numbers decided by `holds`.
@@ -383,6 +397,10 @@ fn ev(
                 let v = ev(a, env, ms)?;
                 dims.push(v.dim);
                 match v.number() {
+                    // a whole number read off a solve stands within its tolerance of one
+                    Some(n) if ms.is_some() && matches!(name.as_str(), "floor" | "ceil") => {
+                        vals.push(whole(n).unwrap_or(n))
+                    }
                     Some(n) => vals.push(n),
                     None => return Err(not_affine(v.free.as_deref().unwrap_or("")).into()),
                 }

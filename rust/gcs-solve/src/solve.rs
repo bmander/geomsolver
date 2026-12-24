@@ -379,6 +379,10 @@ impl System {
         let steers = opts.document()
             && (sk.constraints.iter().any(|c| c.bound.is_some()) || !sk.orientations.is_empty());
         let start = if opts.document() { sk.get_x() } else { Vec::new() };
+        // a surface refused where the drawing stood is asked again, not refused for good (#379)
+        if opts.document() && sk.unrefused() {
+            *self = System::new(sk);
+        }
         let mut res = self.solve_unsteered(sk, opts);
         if opts.document() {
             res = unless_collapsed(sk, res);
@@ -419,12 +423,30 @@ impl System {
                 break;
             }
         }
+        res = self.resampled(sk, opts, res);
         self.stopped_from = (opts.document() && !res.success).then(|| start.clone());
         // what the recoveries leave is judged already; a steer moves it again.  The lines are
         // named where it is reported (`Diagnosis::collapsed`), not here
         if steers && res.success {
             let steered = self.steer(sk, opts, start, res);
             res = unless_collapsed(sk, steered);
+            res = self.resampled(sk, opts, res);
+        }
+        res
+    }
+
+    /// **A marched surface is sampled finely enough where the solve holds** (#379): the count of
+    /// pieces is fixed while a solve runs, so what its rows read does not jump, and is checked
+    /// where a document solve ends (`Sketch::resample`, `lines::settle`).  Where a surface wants
+    /// more the drawing is compiled again and solved on from there, until the count stands.  One
+    /// the most pieces do not hold is read no more, so a drawing with a contact on it does not
+    /// solve: never put back on the coarse surface, which is no answer.
+    fn resampled(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult)
+        -> SolveResult {
+        while opts.document() && res.success && sk.resample() {
+            *self = System::new(sk);
+            let solved = self.solve_unsteered(sk, opts);
+            res = unless_collapsed(sk, solved);
         }
         res
     }

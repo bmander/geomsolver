@@ -54,6 +54,7 @@ pub use gauge::{eval_sides, quadratic, Domain, Gauge, Part};
 pub use hull::{Axis, Direction, Frame, Hull, Place, Profile, Read, Sheet};
 pub use moved::{Edge, Moved, Node, Stack};
 pub use plane::{Laid, Tri6};
+pub(crate) use solid::shape as tet_shape;
 pub use solid::{Borne, Tet10};
 pub use row::{forget, kernel, reach_of, reading};
 

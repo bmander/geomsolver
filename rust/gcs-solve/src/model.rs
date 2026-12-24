@@ -65,7 +65,7 @@ pub use duals::{Dual, Move, Moves, Toward};
 pub use rates::{RateRow, RateWord};
 pub use caches::Caches;
 pub use running::Running;
-pub use material::{Material, Property};
+pub use material::{principal, von_mises, Criterion, Material, Property, Strength, FAILS};
 pub use shown::Kinds;
 pub use rounds::{fitting, overruns, rounded, Round, Rounded, RoundSide};
 pub use beam::{Beam, Over, Section, SectionProp};
