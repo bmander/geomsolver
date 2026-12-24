@@ -240,7 +240,7 @@ fn a_curve_written_in_the_language_draws() {
     let src = "\
 use std
 component Involute(c: circle, phase: Angle, u: Angle) {
-  p := point(x: c.center.x + c.r * (cos(u + phase) + u * pi / 180 * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u * pi / 180 * cos(u + phase)))
+  p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 
 in std.front {
