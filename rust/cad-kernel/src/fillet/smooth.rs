@@ -429,10 +429,11 @@ fn on_body(b: &Brep,m: &Meeting,x: Rolled,tol: f64) -> Result<Rolled,KernelError
 /// a pocket in the wall under a boss's foot, its contact carried on over the wall's plane as if it
 /// were whole. Refused as `holds_ball` refuses it of a run no seam crosses. Read between the
 /// crease's two `ends` alone (its vertices; none round a loop), by where along the ball's spine an
-/// edge's point stands, and no edge of a face the crease ends at: past them the ball rolls on for what cuts it off to take, off the body's own
-/// end where a face meets the run at a shallow crease. A convex edge's round takes material off, and over
-/// a hole in the side there is none to take: it is what rounding the edge first and boring after
-/// leaves (Benchy's hawse holes through its well's rim), and is let stand.
+/// edge's point stands, and no edge of a face the crease ends at: past them the ball rolls on for what
+/// cuts it off to take, off the body's own end where a face meets the run at a shallow crease. A convex
+/// edge's round takes material off, and over a hole in the side there is none to take: it is what
+/// rounding the edge first and boring after leaves (Benchy's hawse holes through its well's rim), and
+/// is let stand.
 fn over_no_edge(b: &Brep,m: &Meeting,chain: &[usize],ends: &[u32],x: Rolled,tol: f64) -> Result<Rolled,KernelError> {
     if !x.concave { return Ok(x) }
     let bar = 10.*tol.max(1e-7*b.size());

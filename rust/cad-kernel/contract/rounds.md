@@ -477,10 +477,17 @@ side's faces, no tangent seam, that runs into the strip between the crease and a
 ending under the ball, and refused as such, whichever construction built the piece — a pocket in the
 wall beside a boss's foot was rolled over as if the wall were whole. Read between the
 crease's two ends alone, and of no edge of a face it ends at: past them the ball rolls on for what
-cuts it off to take, off the body's own end where a face meets the run at a shallow crease. **A convex
-edge's round over a hole in its side is let stand**: it takes material off, and is what rounding the
-edge first and boring after leaves (Benchy's hawse holes through its well's rim). Gate:
+cuts it off to take, off the body's own end where a face meets the run at a shallow crease. Gate:
 `seams_apart::a_pocket_under_the_ball_between_its_creases_ends_is_refused`.
+
+**Such a crease convex and open, its round over a hole in its side is the edge rounded and then
+bored** (#948; Benchy's hawse holes through its well's rim): it takes material off, and over the hole
+there is none to take. **The other ways a round is built refuse the same hole**: a crease whose
+contact crosses no seam apart from it, a plain straight edge among them, by the ball having no wall
+to touch (`holds_ball`), and one that closes round a loop by its contacts leaving the body
+(`on_body`), which does not tell a hole from a wall that ended. The difference is known, and a
+refusal the side it errs on. Gate:
+`rolled_on_seams::an_open_convex_rim_rolled_over_a_hole_in_its_side_is_the_rim_rounded_and_then_bored`.
 
 **Not built this way:** a crease that comes to nothing, or touches a seam without crossing it, a side in pieces of one surface, a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before.
