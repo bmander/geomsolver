@@ -2376,6 +2376,43 @@ part.band.near round(r: 2mm) part.band
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A reader that has gone stops nothing** (#1056): `solventc … | head -1` closes the pipe while
+/// the report is still being written.  The run ends as it would have, its files written and its
+/// exit code its own, with no panic — the report's pipe closed, and the messages' too.
+#[test]
+fn a_closed_pipe_is_no_panic() {
+    use std::io::Read;
+    use std::process::Stdio;
+    let dir = std::env::temp_dir().join(format!("solventc-closed-pipe-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("peg.sv");
+    std::fs::write(&source,"unit mm\nuse std\nuse std.solids\nin std.top {\n  o := point\n  \
+        fix((0, 0)) o\n  c := circle(center: o) hint(r: 5)\n  radius(5mm) c\n}\n\
+        peg := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n").unwrap();
+    for json in [false, true] {
+        let stl = dir.join(format!("peg-{json}.stl"));
+        let mut run = Command::new(env!("CARGO_BIN_EXE_solventc"));
+        run.args([source.to_str().unwrap(),"--where","peg","--stl",stl.to_str().unwrap()]);
+        if json { run.arg("--json"); }
+        // the reader gone before a word is written
+        let mut child = run.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        drop(child.stdout.take());
+        let mut said = String::new();
+        child.stderr.take().unwrap().read_to_string(&mut said).unwrap();
+        assert_eq!(child.wait().unwrap().code(),Some(0),"{said}");
+        assert!(!said.contains("panicked"),"{said}");
+        assert!(std::fs::metadata(&stl).unwrap().len() > 84,"the file is written all the same");
+    }
+    // and a refusal's exit is its own, with nobody reading why
+    std::fs::write(&source,"unit mm\nnope nope nope\n").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_solventc")).arg(source.to_str().unwrap())
+        .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    drop(child.stdout.take());
+    drop(child.stderr.take());
+    assert_eq!(child.wait().unwrap().code(),Some(1));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A measure asked of a solid that is not built is no success** (#387): `--where` says why, led by
 /// where the round that refused it is written, and the run exits 1, as JSON too.  A repeated
 /// block's solids are asked for as a reference writes them, all of them by the block's name, and
