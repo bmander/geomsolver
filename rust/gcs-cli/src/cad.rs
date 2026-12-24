@@ -172,9 +172,10 @@ pub(crate) fn read_back(session: &native::Session,b: &gcs_core::brep::topo::Brep
 /// leaves them all as they were. OCCT builds static solids alone, as the oracle: a body with swept
 /// cuts is the core's kernel's, and is refused here by name (#699 F). The core's kernel gives what it
 /// built to `seen`, the sketch the run's pictures read (#592).
-pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,tolerance: Option<Tolerance>,seen: Option<&Sketch>)
+pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,colour: Option<[f64;3]>,tolerance: Option<Tolerance>,
+    seen: Option<&Sketch>)
     -> Result<(),ExportRefusal> {
-    if rust_kernel() { return brep::export(sk,body,step,stl,tolerance,seen) }
+    if rust_kernel() { return brep::export(sk,body,step,stl,colour,tolerance,seen) }
     if body.swept() {
         return Err(ExportRefusal::at(Stage::Admission,format!("`{}` has swept cuts, which only the core's kernel builds: export \
             it with `--kernel rust`",sk.solids[body.index].name)))
@@ -183,8 +184,8 @@ pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,toler
     {
         use progress::stage;
         use gcs_core::solid::export::AtStage;
-        // OCCT builds no B-rep of the core's to give the pictures
-        let _ = seen;
+        // OCCT builds no B-rep of the core's to give the pictures, and writes no colour
+        let _ = (seen,colour);
         progress::start();
         let recipe = body.recipe.as_ref().map_err(Clone::clone).at(Stage::Blank)?;
         let session = native::Session::new().at(Stage::Blank)?;

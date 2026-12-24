@@ -979,6 +979,15 @@ fn apices_held(a: &Surface,b: &Surface,tips: &[Vec<Tip>;2],tol: Tol) -> Vec<V> {
         .collect()
 }
 
+/// The nearest vertex of `seeds` ahead of a march stopped at `p`, heading along `t`: within a step
+/// `h` of it, and not where it stands.
+fn vertex_ahead(seeds: &[V],p: V,t: V,h: f64,tol: Tol) -> Option<V> {
+    seeds.iter().copied().filter(|&s| {
+        let d = distance(s,p);
+        d > tol.length() && d <= h+tol.flat() && dot(sub(s,p),t) > 0.7*d
+    }).min_by(|x,y| distance(*x,p).total_cmp(&distance(*y,p)))
+}
+
 /// **A march's next step reaches a double cone's apex the other surface holds** (`trace_landing`): of
 /// `apices` (`apices_held`), the one within the step `h` ahead of `p` along `t`, the march's way.
 fn apex_ahead(apices: &[V],p: V,t: V,h: f64,tol: Tol) -> Option<V> {
@@ -3989,6 +3998,10 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                 if (a.sheet() || b.sheet()) && distance(p,q) > 1.5*h+tol.flat() {
                     if h > h0*SHORTEST { h /= 2.; continue }
                     if super::debug() { eprintln!("brep:   a step jumped off a sheet at {p:?} to {q:?}, h {h:.1e}") }
+                    if let Some(x) = vertex_ahead(&edge_seeds,p,t,h0,tol) {
+                        drop_crowding(&mut pts,x,0.25*h0,tol);
+                        pts.push(x);
+                    }
                     break
                 }
                 let there = across(q);
@@ -4015,6 +4028,16 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                     let touched = touch_at(q).filter(|u| aligned(u,t));
                     let crossed = touched.as_ref().is_some_and(|u| dot(sub(q,u.at),t) > 0.);
                     if beside(q) && !crossed { pts.push(q); break }
+                    // **onto a vertex on a sheet's fold** (#1041): the sheet has no normal there to
+                    // read a tangent by, and the two, standing farther apart a step before than two
+                    // parallel within it may (`STEP_TURN`, as below), do not touch there
+                    let fold = [a,b].iter().any(|s| s.sheet()) && sine_here > (1.-STEP_TURN*STEP_TURN).sqrt();
+                    let vertex = edge_seeds.iter().copied().find(|&s| distance(s,q) <= tol.length());
+                    if let (None,true,Some(x)) = (&touched,fold,vertex) {
+                        drop_crowding(&mut pts,x,0.25*h0,tol);
+                        pts.push(x);
+                        break
+                    }
                     // into a point where the two touch, along one of its branches: ending there
                     let Some(touched) = touched else { return Err(shallow(q)) };
                     end_at_touch(&mut pts,&mut touches,touched,h0,tol);
@@ -4026,10 +4049,21 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                 // parameters' rates parallel; past it the meeting runs on the net's other layer,
                 // which no face on one layer holds. Carried on, the crossed tori's meeting beside a
                 // fold of B's sheet turned back along itself, looped and was fitted through its loop
-                // 7e-4 off both sheets. It ends at its last point before the fold
+                // 7e-4 off both sheets. It ends at its last point before the fold — **or at the
+                // vertex an edge crosses there** (#1041): where a crossing seeded from lies a step
+                // ahead, the fold is the sheet's own edge (a sweep's cuspidal rail), and the march
+                // comes on to it by shorter steps and ends at it. Ended up to a step short, it left
+                // the vertex to a stub of its own, and the hypoid gear's trim, its fan's wall open
+                // along the blank's cylinder, was refused and made twice over
                 if [a,b].iter().any(|s| s.sheet() && dot(s.gradient(p),s.gradient(q)) < 0.) {
                     if longer { h *= 0.5; continue }
+                    let vertex = vertex_ahead(&edge_seeds,p,t,h0,tol);
+                    if vertex.is_some_and(|x| distance(x,p) > 0.25*h0) && h > h0*SHORTEST { h /= 2.; continue }
                     if super::debug() { eprintln!("brep:   a march crossed a sheet's fold after {} points at {p:?}",pts.len()) }
+                    if let Some(x) = vertex {
+                        drop_crowding(&mut pts,x,0.25*h0,tol);
+                        pts.push(x);
+                    }
                     break
                 }
                 let turned = (dot(tq,t) > 0.) != facing;
@@ -4173,7 +4207,12 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     }
     // each fitted through the seeds on it, exactly: they are where the faces' boundaries cross, the
     // vertices its edges will end at (a fit within `tol` of the traced points may pass farther from
-    // a vertex between them, where a swept surface's curve runs on into its tangent). **One seed a
+    // a vertex between them, where a swept surface's curve runs on into its tangent), or a search's
+    // inside a face, on the meeting as they are. **One of those is no vertex, and takes no end's
+    // place** (`Known::interior`, #1279): within the reach an end gives way to a vertex at
+    // (`fitted_smooth`), it is left out. A branch ended at a touch 13 tolerances from a grid seed
+    // gave way to it, and stopped short of the point its fellows end at.
+    // **One seed a
     // place**: a seed within `tol` of one taken is that vertex again (a crossing seeded once more
     // by another face's edge, 4e-14 off it): placed along the trace only to the search's width below
     // (1e-8 of a step), two such were placed apart and interpolated a hair apart in space, and the
@@ -4211,7 +4250,9 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     for c in distinct(traced_so_far,tol) {
         let Curve::Traced(t) = &c else { unreachable!() };
         let mut through: Vec<(f64,V)> = Vec::new();
+        let ends = [t.pts[0],t.pts[t.pts.len()-1]];
         for &p in &projected {
+            if ends.iter().any(|&e| distance(e,p) <= tol.flat()) && !vertices.contains(&p) { continue }
             if through.iter().any(|&(_,q)| distance(q,p) <= tol.length()) { continue }
             let Some(x) = placed_on(&c,t,p,tol) else { continue };
             through.push((x,p));
@@ -4810,11 +4851,11 @@ fn fitted_smooth(t: &super::geom::Traced,tol: Tol,through: &[(f64,V)]) -> Option
     let mut along = vec![0.];
     for l in &lengths { along.push(along.last().unwrap()+l); }
     let length_at = |x: f64| { let i = (x.floor() as usize).min(last.saturating_sub(1)); along[i]+(x-i as f64)*lengths.get(i).copied().unwrap_or(0.) };
-    // **an end gives way only to a seed at its own place** (brep-bench's
+    // **an end gives way only to a vertex at its own place** (brep-bench's
     // singular/saddle-drum-cut-level-through-its-saddle): a march landing past a patch's edge ends
     // within its own slack (`16 tol` of the trace, read here to a quarter of that) past the edge's
-    // crossing, the seed a hair inside its last step that takes its place; an end anywhere else is
-    // where the curve ends — a touch its branches leave, a vertex — and is kept beside a seed near
+    // crossing, the vertex a hair inside its last step that takes its place; an end anywhere else is
+    // where the curve ends — a touch its branches leave, a vertex — and is kept beside one near
     // it. Given up to a grid seed a quarter of a step inside it, two branches of a saddle's
     // meeting with its tangent plane ended 0.013 short of the saddle, held there by no vertex, and
     // the face's cut through it did not close.
