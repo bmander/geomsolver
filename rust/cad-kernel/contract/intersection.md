@@ -1002,6 +1002,21 @@ closed form's two lines and its circle to 1e-9
 (`meeting::two_surfaces_crossing_at_a_fiftieth_of_a_degree_are_met_in_their_closed_form`). A point
 is on such a branch within `8 tol / sin θ` (`on_a_branch`, A3's reach).
 
+## A step marched in both surfaces' parameters lands ahead of where it set out while any shorter one does
+
+**Gate:** `ctc_booleans::either_half_of_a_band_in_common_with_a_rolled_round_is_built`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`.
+
+**A step of `parametric` that lands behind the point it left is shortened, down to the shortest, and
+taken as it was only where none lands ahead** (#1065's fourth item): beside a touch the two surfaces
+are all but parallel, and Newton slides along them about as far as the step was long, back as well
+as on. Taken at once, the march walked back over it to its first point and was called closed there,
+the branch left 3e-4 short of the touch: NIST CTC-05's band in common with the hub's rolled round
+lost its cut where both are tangent to the hub, on one side of the bar and not on the other, and the
+half turn there was refused ("a shell of the arrangement is kept on one side of a plane and dropped
+on another"). A shorter step lands ahead, and the march goes by the touch. Where the two touch along
+a whole curve (a ball at a pipe's end) none may, and the march is what it was.
+
 ## A meeting's analysis is done once, and the march and what follows its refusal go through one fallback
 
 **Gate:** `ctc_booleans::two_sectors_in_common_with_a_rolled_round_at_once_are_the_two_apart`,

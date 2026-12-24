@@ -239,6 +239,21 @@ impl MaterialField {
     /// The field's sign at a point, every sweep searched (`Query::sign`).
     pub fn side(&self,p: [f64;3]) -> f64 { self.query(p,&mut Query::sign()).value }
 
+    /// The field at a point in plain floating point (`SpatialField::value`, and a sweep's least
+    /// reading over its roll): never an interval claim.
+    pub fn value(&self,p: [f64;3]) -> f64 {
+        match self.as_static() { Some(source) => source.value(p),None => self.reading(p).value }
+    }
+    /// Whether `value(p) < t`, static material read no further than settles it
+    /// (`SpatialField::below`).
+    pub fn is_below(&self,p: [f64;3],t: f64) -> bool {
+        match self.as_static() { Some(source) => source.below(p,t),None => self.value(p) < t }
+    }
+    /// The static field this is, where no term of it is swept.
+    fn as_static(&self) -> Option<&SpatialField> {
+        match self.node.as_ref() { Node::Static(source) => Some(source),_ => None }
+    }
+
     /// The field's value, gradient and deciding operand at a point, to tolerances scaled to it
     /// (`Query::at`).
     pub fn reading(&self,p: [f64;3]) -> Reading { self.query(p,&mut Query::at(p)) }
