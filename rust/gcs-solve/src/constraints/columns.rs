@@ -196,10 +196,11 @@ impl Constraint {
                 vec![if matches!(self.args[6], Arg::Bool(true)) { -1.0 } else { 1.0 }]
             }
             CKind::ArcLength | CKind::CurveLength => vec![self.args[1].num()],
-            // where the fraction is read from: 1 for an arc said to turn clockwise and drawn from
-            // its end (#573), whose `t` still runs from the start written
+            // where the fraction is read from: 1 for an arc that runs against the way it is drawn
+            // — said to turn clockwise, whose `t` runs from the start written (#573), or walked
+            // from its end by a chain, whose family runs it from there (#528)
             CKind::PointAlongArc | CKind::PointAlongArc3 => {
-                vec![if sk.arc_reversed(self.args[1].ent().i()) { 1.0 } else { 0.0 }]
+                vec![if sk.arc_runs_back(self.args[1].ent().i()) { 1.0 } else { 0.0 }]
             }
             CKind::AnnularDistance => vec![self.args[2].num()],
             // the fraction a contact's interval bounds (#645)

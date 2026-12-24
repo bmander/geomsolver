@@ -430,7 +430,8 @@ fn same_curve(c: &Curve,d: &Curve,tol: Tol,seen: &dyn Fn(V) -> V) -> bool {
 /// one (`affine::Quadric::same`).
 pub fn same(a: &Surface,b: &Surface,tol: f64) -> bool { same_within(a,b,Tol::new(tol)) }
 
-/// `same` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+/// `same` of a tolerance made (`Tol`): what the layer calls, its own in hand. Its arms for a plane,
+/// a cylinder, a sphere, a cone and a torus have their necessary condition in `same_key`.
 pub(crate) fn same_within(a: &Surface,b: &Surface,tol: Tol) -> bool {
     if let Some(met) = pulled_back(a,b,tol,false) { return matches!(met,Ssi::Same) }
     if let Some(c) = sheet_cylinder(a,tol) { return same_within(&c,b,tol) }
@@ -478,6 +479,37 @@ pub(crate) fn same_within(a: &Surface,b: &Surface,tol: Tol) -> bool {
         _ => false,
     }
 }
+
+/// **What two surfaces `same_within` holds the same agree in**: a point the surface fixes whatever
+/// frame it is written in, and how far from the origin what the point is read from stands (`far`,
+/// which `same_window` turns by `part::PARALLEL`).
+#[derive(Clone,Copy,Debug)]
+pub struct SameKey { pub at: V,pub far: f64 }
+
+/// **A surface's key** (#1171), beside the predicate it is a necessary condition of: two surfaces of
+/// one kind that `same_within` holds the same have their keys' points within `same_window` of each
+/// other — a plane's the foot of the origin on it, a cylinder's the foot of the origin on its axis,
+/// a sphere's and a torus's the centre, a cone's the apex. So a sweep of the keys misses no pair
+/// (`boolean::classed_pairs`). None for a kind with no such point (or a cone with no finite apex):
+/// it is compared with every surface of its kind. **An arm of `same_within` loosened, or one added
+/// for a kind keyed here, is answered for here**, and
+/// `same_surface::two_surfaces_the_same_have_their_keys_in_one_window` holds the two together.
+pub fn same_key(s: &Surface) -> Option<SameKey> {
+    let key = match *s {
+        Surface::Plane(f) => { let z = unit(f.z); SameKey {at:scale(z,dot(f.o,z)),far:norm(f.o)} }
+        Surface::Cylinder(f,_) => { let z = unit(f.z); SameKey {at:sub(f.o,scale(z,dot(f.o,z))),far:norm(f.o)} }
+        Surface::Sphere(f,_) | Surface::Torus(f,..) => SameKey {at:f.o,far:0.},
+        // (read by `same_within` as here, bit for bit: nothing turns it)
+        Surface::Cone(f,r,half) => SameKey {at:cone_apex(&f,r,half),far:0.},
+        _ => return None,
+    };
+    key.at.iter().all(|x| x.is_finite()).then_some(key)
+}
+
+/// How far apart the keys of two surfaces `same_within` holds the same may stand, neither read
+/// from farther from the origin than `far`: the tolerance twice over, and what a turn of
+/// `part::PARALLEL` (ten times over) moves a point that far out by.
+pub fn same_window(tol: Tol,far: f64) -> f64 { 2.*tol.length()+10.*part::PARALLEL*(2.*far+1.) }
 
 /// **Two surfaces are one over a region** (#961): `same` held over the box `region` alone — the
 /// part of space faces on both may share — where `same` holds them over all of space. Two planes,
