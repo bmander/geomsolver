@@ -201,15 +201,19 @@ fn through_is_a_roll_of_its_own() {
 /// Printed as written, and read back to the same roll.
 #[test]
 fn a_roll_through_prints_as_written() {
-    let src = balls("(3, 0, 0)", "under: turn");
-    let (p, errors) = syntax::parse(&src);
+    // the flat form writes a call where it is held in place, and no instance of a name of its own
+    let mut src = balls("(3, 0, 0)", "under: turn");
+    for (name, centre) in [("lump", "tool_c"), ("stock", "blank_c")] {
+        let ball = format!("std.sets.Sphere({centre}, r: 1mm)");
+        src = src.replace(&format!("{name} := {ball}\n"), "")
+            .replace(&format!("solid({name})"), &format!("solid({ball})"));
+    }
+    let (mut p, errors) = syntax::parse(&src);
     assert!(errors.is_empty(), "{errors:?}");
-    let stmt = p.root().body.iter()
-        .find(|st| src[st.span.lo as usize..st.span.hi as usize].starts_with("construction removal")).unwrap();
-    let mut printed = String::new();
-    syntax::write_stmt_to(&mut printed, &stmt.kind).unwrap();
-    assert!(printed.contains("solid({ p | some t: p in tool at(under: turn) t })"), "{printed}");
-    let e = read(&src.replace(&src[stmt.span.lo as usize..stmt.span.hi as usize], &printed));
+    let printed = syntax::render_flat(&mut p).unwrap().to_string();
+    assert!(printed.contains(
+        "construction removal := solid({ p | some t: p in tool at(under: turn) t })"), "{printed}");
+    let e = read(&printed);
     let removal = crate::common::ent(&e, "removal").i();
     assert!(matches!(e.sketch.solids[removal].def, SolidDef::Swept { roll: Roll::Through, .. }));
 }

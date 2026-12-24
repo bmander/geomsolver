@@ -16,6 +16,8 @@
 //! | the two ordinates, `x := { q \| q outside F }`, `y := { q \| q inside F }`, `distance(p, x) - distance(p, y) >= tan(θ) * distance(p, F)` | `Sweep::Prism { …, draft: θ }` |
 //! | `p coincident(under: l, over t in (a, b)) F`, `l` a line | `Sweep::Revolve { axis: l, from: a, to: b }`, unless both ends evaluate and neither is nothing |
 //! | `p in T at(under: m) t` for `some t in (a, b)`, `T` a solid — `p inside(under: m, over t in (a, b)) T` | `Sweep::Swept { motion: m, from: a, to: b }`, or `Sweep::Rolled` over no interval |
+//! | `p coincident(over s) F`, `F` a face of the drawing, `s` a declared parameter | `Sweep::Swept { motion: None, over: s }` |
+//! | `p coincident(over s) I(…).f`, `I(…)` a call written in place | `Sweep::Family` (`family`) |
 //! | `p inside F` alone | `Sweep::Through`, naming no body: bounded by every body it is cut from |
 use crate::syntax::{Arg, Cmp, Component, InstVal, Instance, Measuring, OpArg, Ref, SetLit,
                     Span, StmtKind, Sweep, Written};
@@ -194,9 +196,9 @@ pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option
 
 /// **What a body occupies under a motion** (#744): the set of one statement, `p in T at(under: m) t`
 /// for some `t` of an interval, a declared parameter's or the whole roll — read into its relation as
-/// `p inside(under: m, over t in (a, b)) T`, `T` a solid.  Written in place in `solid(…)` the parser
-/// reads it so (`P::swept_ahead`); under a name of its own, or as a family's body, it is the same
-/// set, and is the same sweep.
+/// `p inside(under: m, over t in (a, b)) T`, `T` a solid.  In place in `solid(…)`,
+/// under a name of its own, or as a family's body, it is the same set, and is the same sweep.  Or
+/// `p coincident(over s) F`, a face of the drawing as the declared parameter `s` runs (#398 B).
 fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
          number: &dyn Fn(&str, Span) -> Option<Arg>) -> Option<Said> {
     use crate::model::EntKind;
@@ -205,7 +207,13 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
     let StmtKind::Relation(r) = &st.kind else { return None };
     let w = r.form.written()?;
     let [p, tool] = w.ops.as_slice() else { return None };
-    if w.word.text != "inside" || p.root.text != lit.bound.text || !p.path.is_empty() {
+    // a body under a motion, or a face of the drawing as a declared parameter runs (#398)
+    let reads = match w.word.text.as_str() {
+        "inside" => true,
+        "coincident" => matches!(w.args.as_slice(), [OpArg::Over { ends: None, .. }]),
+        _ => false,
+    };
+    if !reads || p.root.text != lit.bound.text || !p.path.is_empty() {
         return None;
     }
     // what a name is, and of what kind where that is known: what the call gives it, with the
@@ -219,9 +227,12 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
         read.path.extend(r.path.iter().cloned());
         Some((read, kind.filter(|_| r.path.is_empty())))
     };
-    // a solid, or what is told apart later (a placed solid, an instance's member) as it is
-    // where the set is written in place
-    let (of, None | Some(EntKind::Solid)) = entity(tool)? else { return None };
+    // a face carried by a motion is a region's (`solid/carried.rs`); a line or a point is the
+    // builder's to refuse in its words (`program::solids`), with what is told apart later
+    let (of, kind) = entity(tool)?;
+    if w.word.text == "inside" && kind == Some(EntKind::Face) {
+        return None;
+    }
     let (mut motion, mut seen_from, mut over) = (None, None, None);
     for a in &w.args {
         let twice = match a {
@@ -242,8 +253,6 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
             return None;
         }
     }
-    // (seen from a frame and under none, it moves with the world in that frame)
-    motion.as_ref().or(seen_from.as_ref())?;
     let sweep = match over {
         // no interval: the whole roll, bounded by the bodies the solid is cut from (#746)
         None => Sweep::Rolled { motion },
@@ -256,6 +265,36 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
         }
     };
     Some(Said { sweep, of, seen_from })
+}
+
+/// **A face family** (#744): the set of `p coincident(over s) Station(…).f`, what the face `f` of
+/// the station written in place occupies at some value of the declared parameter `s` — its body the
+/// call, a statement of its own, and the relation reading it — and whether it says an interval of
+/// its own.  Its key is the reader's to give.
+pub(crate) fn family(lit: &SetLit) -> Option<(crate::syntax::FamilySpec, bool)> {
+    use crate::syntax::Seg;
+    let [call, on] = lit.body.as_slice() else { return None };
+    let (StmtKind::Instance(inst), StmtKind::Relation(r)) = (&call.kind, &on.kind) else {
+        return None;
+    };
+    let w = r.form.written()?;
+    let ([p, of], [OpArg::Over { key, ends }]) = (w.ops.as_slice(), w.args.as_slice()) else {
+        return None;
+    };
+    if w.word.text != "coincident" || p.root.text != lit.bound.text || !p.path.is_empty()
+        || of.root.text != inst.name.text {
+        return None;
+    }
+    let (Seg::Field(root), path) = of.path.split_first()? else { return None };
+    let spec = crate::syntax::FamilySpec {
+        instance: inst.clone(),
+        face: Ref { root: root.clone(), path: path.to_vec(), span: of.span },
+        swept: key.clone(),
+        domain: (String::new(), String::new()),
+        held: None,
+        legs: Vec::new(),
+    };
+    Some((spec, ends.is_some()))
 }
 
 /// The draft a lean states, `distance(p, x) - distance(p, y) >= tan(θ) * distance(p, F)` over `x

@@ -77,6 +77,9 @@ pub struct SourceMap {
     /// Every `when` that could not read a solid's faces where the drawing is seeded (#948), by
     /// where its E103 is said, to be read again where it is solved (`program::at_solve`).
     pub(crate) unread: std::collections::BTreeSet<crate::syntax::Span>,
+    /// The blocks whose count measures the solved drawing (`flatten::Counted`, #1056): read by the
+    /// elaboration alone.
+    pub(crate) counted: Vec<crate::flatten::Counted>,
     /// Every statement whose `when a meets b` read a solid not built where the drawing stands
     /// (#994): not built, as built on that body (`program::refused::solids`).
     pub(crate) unbuilt: Vec<crate::flatten::Unbuilt>,
@@ -474,4 +477,4 @@ crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
     twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, holds, chosen,
-    unseeded, joined });
+    unseeded, joined; counted });

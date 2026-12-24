@@ -615,6 +615,18 @@ impl Sketch {
             .collect()
     }
 
+    /// Why curve `i`'s traced body has no home where the drawing stands (#46, `locus::homeless`):
+    /// `None` where it has one, and for every other curve.
+    pub fn curve_homeless(&self, i: usize) -> Option<crate::locus::Homeless> {
+        let CurveBody::Trace(l) = &self.curve_defs[self.curves[i].def as usize].body else {
+            return None;
+        };
+        let (home, pose) = (self.curve_home(i), self.curve_pose(i));
+        let anchor = crate::locus::Anchor { u: home, pose: pose.as_deref() };
+        MODEL_LOCUS.with(|s| crate::locus::homeless(&l.flat, &self.curve_vars(i, home), anchor,
+                                                    &mut s.borrow_mut()))
+    }
+
     /// The curve as a polyline, for measuring and for drawing.  Uniform in the parameter: a
     /// user-written curve has no basis to refine against, so evenly is the only honest default,
     /// and `CURVE_STEPS` is chosen fine enough that a pick test does not lie.  A trace family is

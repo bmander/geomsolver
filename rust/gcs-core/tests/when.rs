@@ -118,8 +118,8 @@ fn a_solve_writes_back_inside_a_when() {
 
 /// **Refused, each with its code**: a condition across dimensions (E103), one reading an unknown
 /// of the drawing — a declared one, or a formal no call binds — (E040), one reading a name
-/// nothing declares (E101), a measurement of the solved drawing (E107), and a number that is no
-/// comparison.  None makes its block.
+/// nothing declares (E101), and a number that is no comparison.  None makes its block.  (One over a
+/// measurement of the solved drawing is decided there: `tests/counted.rs`.)
 #[test]
 fn a_condition_is_decided_before_the_solve_or_refused() {
     let refused = |src: &str, code: &str, words: &str| {
@@ -142,7 +142,7 @@ fn a_condition_is_decided_before_the_solve_or_refused() {
     refused(&block("relief > 0mm and 1 > 1deg"), "E103", "cannot be compared");
     refused(&block("s > 0mm"), "E040", "`s` is an unknown of the drawing");
     refused(&block("nothing > 0mm"), "E101", "`nothing` is not a number here");
-    refused(&block("length(l) > 0mm"), "E107", "measures the solved drawing");
+    refused(&block("length(l) > 0"), "E103", "cannot be compared");
     refused(&block("relief"), "E103", "expected a comparison");
     // a component's formal left unbound is the instance's unknown
     let doc = "unit mm\nuse std\n\

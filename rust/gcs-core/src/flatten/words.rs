@@ -64,7 +64,9 @@ pub(super) fn texts_mut(w: &mut Written) -> Vec<(&mut String, &mut Span)> {
             OpArg::Bound { hi, grow, .. } => {
                 out.extend(hi.iter_mut().chain(grow.iter_mut()).map(|(t, s)| (t, s)))
             }
-            OpArg::Within { lo, hi, .. } => out.extend([lo, hi].map(|(t, s)| (t, s))),
+            OpArg::Within { lo, hi, .. } => {
+                out.extend(std::iter::once(lo).chain(hi).map(|(t, s)| (t, s)))
+            }
             OpArg::Over { ends, .. } => out.extend(ends.iter_mut().flatten().map(|(t, s)| (t, s))),
             OpArg::Named(_, v) | OpArg::Slot { arg: v, .. } => out.extend(arg(v)),
             OpArg::Vector { parts, .. } => out.extend(parts.iter_mut().filter_map(arg)),
@@ -194,6 +196,8 @@ pub(crate) fn file_number_names(p: &crate::syntax::Program, file: Option<usize>)
         out.extend(numbers(&p.modules[k].root.body).into_iter().map(|n| format!("{}.{n}", u.name)));
         out.extend(u.names.iter().map(|n| n.text.clone()));
     }
+    // and those a function called in it reads (#825)
+    out.extend(p.written.aliases(file).map(|(name, ..)| name.to_string()));
     out
 }
 
@@ -204,7 +208,7 @@ pub(super) fn previewed(p: &crate::syntax::Program, st: &crate::syntax::Stmt) ->
 }
 
 /// Whether `name` is one of `numbers` or a member of one, a group (`dims.L` of `dims`).
-pub(super) fn among(numbers: &BTreeSet<String>, name: &str) -> bool {
+pub(crate) fn among(numbers: &BTreeSet<String>, name: &str) -> bool {
     numbers.contains(name)
         || name.match_indices('.').any(|(at, _)| numbers.contains(&name[..at]))
 }

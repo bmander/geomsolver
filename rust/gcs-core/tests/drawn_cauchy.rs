@@ -66,7 +66,7 @@ fn the_bore_read_off_the_apex_path_is_the_carried_apexs() {
     for d in [0.0, 1.0, 2.0, 3.0] {
         let (mut apart, mut off) = (0.0f64, 0.0f64);
         for k in 0..=72 {
-            let u = 2.5 * k as f64;
+            let u = 5.0 * k as f64;
             let x = at(&sb, bore, d, u);
             apart = apart.max(far(x, at(&sh, written, d, u)));
             off = off.max(far(x, housing(d, u)));
@@ -87,10 +87,12 @@ fn the_bore_read_off_the_apex_path_is_the_carried_apexs() {
         assert!((x - y).abs() < within && x < 15.0, "{pieces} pieces: {x} against {y}");
     }
     assert_eq!(gcs_core::report::traced_text(&sb, bore),
-               "bore: a surface traced in space, marched from its home at 0 across (0, 3)");
+               "bore: a surface traced in space, marched on 64 pieces \
+                from its home at 0 across (0, 3)");
     let said = gcs_core::report::traced_text(&sb, past);
-    assert!(said.starts_with("past: a surface traced in space, marched from its home at 0, \
-        refused at 13.7") && said.ends_with(": it folds there, near 90 along its second formal"),
+    assert!(said.starts_with("past: a surface traced in space, marched on 128 pieces \
+        from its home at 0, \
+        refused at 14.37") && said.ends_with(": it folds there, near 90 along its second formal"),
             "{said}");
 }
 
@@ -116,7 +118,8 @@ fn a_pitch_curve_is_marched_from_its_profile() {
         assert!(worst < tol, "at {d}: {worst:.1e}");
     }
     assert_eq!(gcs_core::report::traced_text(&sk, i),
-               "pitch: a surface traced in space, marched from its home at 0 across (0, 6)");
+               "pitch: a surface traced in space, marched on 32 pieces \
+                from its home at 0 across (0, 6)");
 }
 
 /// The three-lobed cam `pitch.sv` draws, r = 30 + 6 cos 3u, moved `d` out along its normal.
@@ -155,9 +158,11 @@ fn the_undercut_is_the_fold() {
         last = x;
     }
     assert_eq!(gcs_core::report::traced_text(&sk, follows),
-               "follows: a surface traced in space, marched from its home at 0 across (0, 15)");
+               "follows: a surface traced in space, marched on 32 pieces \
+                from its home at 0 across (0, 15)");
     let said = gcs_core::report::traced_text(&sk, undercut);
-    assert!(said.starts_with("undercut: a surface traced in space, marched from its home at 0, \
+    assert!(said.starts_with("undercut: a surface traced in space, marched on 32 pieces \
+        from its home at 0, \
         refused at 18.") && said.ends_with(": it folds there, near 60 along its second formal"),
             "{said}");
 }

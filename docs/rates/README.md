@@ -500,8 +500,24 @@ D0's [`offset_front.sv`](d0/offset_front.sv) is kept as D0 proposed it, its head
   drawn curve (`p coincident(t == u) k` in `initially`).~~ Landed in #376, below.
 - `fisheye.sv`'s and `projectile.sv`'s wavefronts, the eikonal marched: a speed that reads the
   front's own point. The fish-eye's landed with #378 (below).
-- The bore drawn whole, and any front over a whole turn of a long curve: a pieces count per
-  document, or pieces doubled until `lines::check` holds.
+- ~~The bore drawn whole, and any front over a whole turn of a long curve: a pieces count per
+  document, or pieces doubled until `lines::check` holds.~~ Landed in #379: doubled until it holds,
+  below.
+
+## As many pieces as hold the march (#379, 2026-12-24)
+
+**Landed:** `lines::settle`. A march is held at eight stations along its road to 2e-7 of the front's
+size of the same march on twice the pieces, the front's own focusing taken out, on 32, 64 or 128
+pieces, and refused past that. The greatest distance to the march on twice the pieces:
+
+| front | 32 | 64 | 128 | marched on |
+|---|---|---|---|---|
+| `housing.sv`'s bore, half, at d = 3 | 9e-6 | 4e-7 | | 32 |
+| the same, whole | 1e-4 | 9e-6 | 4e-7 | 64 |
+| `front.sv` at d = 15, 0.04 of its area left | 7e-4 | 2e-5 | 2e-5 | 64 |
+| `housing.sv`'s `past` at d = 12, 0.2 of its area left | 1e-3 | 2e-4 | 5e-6 | 128, refused at 14.37 |
+
+`front.sv`'s row is why the focusing is taken out: past 64 pieces its error is no longer theirs.
 
 ## A point a motion carries, in a rate body (#377, 2026-10-16)
 

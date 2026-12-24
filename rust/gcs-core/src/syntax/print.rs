@@ -27,11 +27,10 @@ impl std::fmt::Display for PrintError {
 
 impl std::error::Error for PrintError {}
 
-/// **What a statement holds in place, printed in it** (#737, #745): a family's call or a face
-/// written in place is a statement of its own under a key the source cannot write, and says which
+/// **What a statement holds in place, printed in it** (#737, #745): a family's call, a face or a
+/// set written in place is a statement of its own under a key the source cannot write, and says which
 /// statement's text holds it (`Chained::InPlace`, set by the parser's hoist).  Printed, each is its
-/// text again where its host reads its key (`filled`), and nowhere of its own.  A set literal
-/// written in place stays a statement of its own, which the flat subset refuses.
+/// text again where its host reads its key (`filled`), and nowhere of its own.
 ///
 /// By host: each statement it holds, the key it is read by, and its text as it stands.
 type Held = BTreeMap<StmtId, Vec<(StmtId, String, String)>>;
@@ -49,6 +48,10 @@ fn in_place(body: &[super::Stmt]) -> Held {
             StmtKind::Instance(i) => {
                 write_instance_call(&mut text, i);
                 i.name.text.clone()
+            }
+            StmtKind::Set(s) => {
+                write_set(&mut text, &s.lit);
+                s.name.text.clone()
             }
             _ => continue,
         };
@@ -79,6 +82,24 @@ fn filled(text: &str, of: StmtId, held: &Held, out: &mut String,
     out.push_str(&text[from..]);
 }
 
+/// `{ p | … }`: a set as it is written, each statement of its body on a line where it has several,
+/// and what each holds in place written in it.  Its body is printable (`printable`).
+fn write_set(out: &mut String, lit: &super::SetLit) {
+    let held = in_place(&lit.body);
+    let own: Vec<String> = lit.body.iter()
+        .filter(|st| !matches!(st.chained, super::Chained::InPlace(_)))
+        .map(|st| {
+            let (mut text, mut whole) = (String::new(), String::new());
+            write_stmt(&mut text, &st.kind);
+            filled(&text, st.id, &held, &mut whole, &mut Vec::new());
+            whole
+        }).collect();
+    match own.as_slice() {
+        [one] => out.push_str(&format!("{{ {} | {one} }}", lit.bound.text)),
+        many => out.push_str(&format!("{{ {} |\n  {}\n}}", lit.bound.text, many.join("\n  "))),
+    }
+}
+
 /// Export the flat subset and update component and statement spans.
 /// This is canonical export, not source formatting; use `Program::text` to retain source.
 /// Unsupported structure leaves the program unchanged.  A statement held in place in another's
@@ -106,8 +127,11 @@ pub fn render_flat(p: &mut Program) -> Result<&str, PrintError> {
     for c in p.components.iter().filter(|c| own(c)) {
         let held = in_place(&c.body);
         let folded: BTreeSet<StmtId> = held.values().flatten().map(|h| h.0).collect();
-        for st in c.body.iter().filter(|st| !folded.contains(&st.id)) {
+        for st in &c.body {
             printable(&st.kind)?;
+            if folded.contains(&st.id) {
+                continue;
+            }
             if matches!(st.kind, StmtKind::Instance(_)) {
                 return Err(PrintError { construct: "component instances" });
             }
@@ -244,7 +268,13 @@ fn printable(k: &StmtKind) -> Result<(), PrintError> {
         StmtKind::Block(b) if b.image.is_some() => Ok(()),
         StmtKind::Block(_) => Err(PrintError { construct: "repeat and cycle blocks" }),
         StmtKind::ClaimOver(_) => Err(PrintError { construct: "claim-over bodies" }),
-        StmtKind::Set(_) => Err(PrintError { construct: "set literals" }),
+        // a set is as printable as its body, where a call stands in place or is an instance's
+        StmtKind::Set(s) => s.lit.body.iter().try_for_each(|st| match &st.kind {
+            StmtKind::Instance(_) if st.chained == super::Chained::No => {
+                Err(PrintError { construct: "component instances" })
+            }
+            k => printable(k),
+        }),
         _ => Ok(()),
     }
 }
@@ -390,7 +420,11 @@ fn write_stmt(out: &mut String, k: &StmtKind) {
             out.push_str(&format!("({}) in ", parts.join(", ")));
             write_ref(out, &img.plane);
         }
-        StmtKind::Block(_) | StmtKind::ClaimOver(_) | StmtKind::Chain(_) | StmtKind::Set(_) => {
+        StmtKind::Set(s) => {
+            out.push_str(&format!("{} := ", s.name.text));
+            write_set(out, &s.lit);
+        }
+        StmtKind::Block(_) | StmtKind::ClaimOver(_) | StmtKind::Chain(_) => {
             unreachable!("validated before printing")
         }
     }
@@ -1118,8 +1152,8 @@ pub(crate) fn written_parts(args: &[OpArg], pairs: bool) -> (Vec<String>, Vec<St
             OpArg::Dim(t, _) => parts.insert(0, t.clone()),
             // a binder is the quantifier's, written before the relation (`write_written`)
             OpArg::Some { .. } => {}
-            OpArg::Within { key, lo, hi } => {
-                parts.push(format!("{} in ({}, {})", key.text, lo.0, hi.0))
+            OpArg::Within { key, cmp, lo, hi } => {
+                parts.push(place_text(&key.text, *cmp, &lo.0, hi.as_ref().map(|h| h.0.as_str())))
             }
             OpArg::Over { key, ends } => parts.push(match ends {
                 Some([lo, hi]) => format!("over {} in ({}, {})", key.text, lo.0, hi.0),
@@ -1149,6 +1183,14 @@ pub(crate) fn written_parts(args: &[OpArg], pairs: bool) -> (Vec<String>, Vec<St
     (parts, hints)
 }
 
+/// A contact's place bounded, as written (#645): `t in (a, b)`, `t >= a`, `t <= a`.
+fn place_text(key: &str, cmp: super::Cmp, lo: &str, hi: Option<&str>) -> String {
+    match (cmp, hi) {
+        (super::Cmp::In, Some(hi)) => format!("{key} in ({lo}, {hi})"),
+        _ => format!("{key} {} {lo}", cmp.text()),
+    }
+}
+
 /// A bound as written (§9.6): `>= d`, `<= d`, `in: (d, hi)`.
 fn bound_text(cmp: super::Cmp, lo: &str, hi: Option<&str>) -> String {
     match (cmp, hi) {
@@ -1168,7 +1210,11 @@ pub fn bounded(
     let Some((cmp, hi)) = bound else { return args };
     let at = kind.spec().iter().position(|(_, k)| k.is_dimension());
     if let Some(a) = at.and_then(|i| args.get_mut(i)).and_then(|a| a.as_mut()) {
-        let text = bound_text(cmp, &dim_text(a), hi.map(dim_text).as_deref());
+        let (lo, hi) = (dim_text(a), hi.map(dim_text));
+        let text = match kind.places() {
+            true => place_text("t", cmp, &lo, hi.as_deref()),
+            false => bound_text(cmp, &lo, hi.as_deref()),
+        };
         *a = Arg::Dim { text, span: Span::default() };
     }
     args
