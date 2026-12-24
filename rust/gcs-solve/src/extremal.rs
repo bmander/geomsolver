@@ -14,6 +14,7 @@
 //! `CurveCurvature`), over the columns `[u, a, b, L]`; this module gives them `C` and its
 //! derivatives in the shape `locus::Val`/`Frame` carry, memoised per contact.
 
+pub mod bend;
 pub mod flow;
 pub mod shoot;
 
@@ -41,7 +42,7 @@ pub fn write(lag: &Lagrangian, pegs: &[[f64; 2]], slides: usize, out: &mut Vec<f
 
 /// How many numbers `write` writes.
 pub fn width(lag: &Lagrangian, pegs: usize) -> usize {
-    3 + lag.tapes.iter().map(Vec::len).sum::<usize>() + 2 + 2 * pegs
+    1 + lag.tapes.iter().map(|t| 1 + t.len()).sum::<usize>() + 2 + 2 * pegs
 }
 
 /// What `write` wrote: the Lagrangian and the stops, pegs first, then each slide.
@@ -54,18 +55,21 @@ pub fn read(k: &[f64]) -> Option<(Lagrangian, Vec<Stop>)> {
     Some((lag, stops))
 }
 
-/// How many lines the problem `k` touches — how many of its columns past the length there are,
-/// four a line.
-fn slides_in(k: &[f64]) -> Option<usize> {
-    let (_, rest) = Lagrangian::read(k)?;
+/// Whether the problem `k`'s curve bends, its directions two columns past the length, and how many
+/// lines it touches, four columns each.
+fn slides_in(k: &[f64]) -> Option<(bool, usize)> {
+    let (lag, rest) = Lagrangian::read(k)?;
     let n = *rest.first()? as usize;
-    Some(*rest.get(1 + 2 * n)? as usize)
+    Some((lag.bends(), *rest.get(1 + 2 * n)? as usize))
 }
 
 /// The ends a contact's columns (`a`, `b`, the length, the lines' points) come to, where there are
 /// enough of them.
 fn ends_in(k: &[f64], theta: &[f64]) -> Option<Ends> {
-    let s = slides_in(k)?;
+    let (bends, s) = slides_in(k)?;
+    if bends {
+        return (theta.len() >= bend::OUTER).then(|| Ends::bent(theta));
+    }
     (theta.len() >= 5 + 4 * s).then(|| Ends::of(theta, s))
 }
 
@@ -128,6 +132,9 @@ struct Read {
 }
 
 fn read_at(lag: &Lagrangian, sh: &Shape, u: f64, deriv: bool) -> Option<Read> {
+    if let Some(b) = &sh.bent {
+        return read_bent(lag, &sh.ends, b, u, deriv).map(|r| r.0);
+    }
     let at = shoot::at(lag, sh, u, deriv)?;
     let len = sh.ends.len;
     let (sn, cs) = at.theta.dsin_cos();
@@ -162,9 +169,45 @@ fn read_at(lag: &Lagrangian, sh: &Shape, u: f64, deriv: bool) -> Option<Read> {
     Some(Read { c: [[at.z[0], at.z[1]], [len * cs, len * sn], [-k2 * sn, k2 * cs]], g, n })
 }
 
+/// `read_at` of a curve that bends, its curvature part of its problem: and `C'''` and the
+/// gradient of `C''` with them, exact.
+fn read_bent(lag: &Lagrangian, ends: &Ends, b: &bend::Bent, u: f64, deriv: bool)
+    -> Option<(Read, [f64; 2], [[f64; MAX_VARS]; 2])> {
+    let at = bend::at(lag, ends, b, u, true)?;
+    let len = ends.len;
+    let (sn, cs) = at.z[2].dsin_cos();
+    let (k, kz) = (at.point.kappa, at.point.kappa_z());
+    let k1: f64 = (0..6).map(|i| kz[i] * at.f[i]).sum();
+    let n = 1 + bend::OUTER;
+    let mut g = [[[0.0f64; MAX_VARS]; 2]; 2];
+    let mut g2 = [[0.0f64; MAX_VARS]; 2];
+    if deriv {
+        for j in 0..n {
+            let dth = at.dz[2 * n + j];
+            let dk: f64 = (0..6).map(|i| kz[i] * at.dz[i * n + j]).sum();
+            let dl = if j == 5 { 1.0 } else { 0.0 };
+            g[0][0][j] = at.dz[j];
+            g[0][1][j] = at.dz[n + j];
+            g[1][0][j] = -len * sn * dth + dl * cs;
+            g[1][1][j] = len * cs * dth + dl * sn;
+            // `C'' = L²κ n`, `n = (−sin θ, cos θ)`
+            let (dw, w) = (2.0 * len * dl * k + len * len * dk, len * len * k * dth);
+            g2[0][j] = -dw * sn - w * cs;
+            g2[1][j] = dw * cs - w * sn;
+        }
+    }
+    let (k2, k3) = (len * len * k, len * len * len);
+    let c = [[at.z[0], at.z[1]], [len * cs, len * sn], [-k2 * sn, k2 * cs]];
+    let d3 = [k3 * (-k1 * sn - k * k * cs), k3 * (k1 * cs - k * k * sn)];
+    Some((Read { c, g, n }, d3, g2))
+}
+
 /// `C'''` at `u`, by a central difference of `C''` in the parameter (the integrand's third
 /// derivatives are not to be had), one-sided at the ends.
 fn third(lag: &Lagrangian, sh: &Shape, u: f64) -> Option<[f64; 2]> {
+    if let Some(b) = &sh.bent {
+        return Some(read_bent(lag, &sh.ends, b, u, false)?.1);
+    }
     const DU: f64 = 1e-5;
     let (lo, hi) = ((u - DU).max(0.0), (u + DU).min(1.0));
     let a = read_at(lag, sh, lo, false)?.c[2];
@@ -231,6 +274,10 @@ pub fn kernel_frame(k: &[f64], u: f64, theta: &[f64], need: u8) -> Frame {
         for row in &mut d2 {
             row[..r.n].fill(0.0);
         }
+    } else if let Some(b) = sh.bent.as_ref().filter(|_| need >= 3) {
+        if let Some((_, _, g2)) = read_bent(&lag, &sh.ends, b, u, true) {
+            d2 = g2;
+        }
     } else if need >= 3 {
         d2[0][0] = val.d3[0];
         d2[1][0] = val.d3[1];
@@ -287,6 +334,75 @@ pub fn transversal_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     }
 }
 
+/// **The rows of a curve that bends, in what the drawing leaves it to choose**
+/// (`variational::Choice`): the moment at its start, the moment at its end, `H` there — the
+/// energy's rate in each direction and in the length, zero where the energy is stationary in it.
+/// Over `[a, b, L, θ_a, θ_b]`; the constants the choices, the power of length `n` the integrand
+/// carries, then the problem.  Each is written without its dimension — a moment times `L^−(n+1)`,
+/// `H` times `L^−n` — so a row says the same of a small curve and a large one.  A taut curve is
+/// straight whatever its energy, so its directions are its chord's.
+pub fn chosen(ki: &[f64], v: &[f64], grad: bool) -> Option<(Vec<f64>, Vec<[f64; bend::OUTER]>)> {
+    let (head, k) = ki.split_at_checked(4)?;
+    let (choices, power) = (&head[..3], head[3]);
+    let ends = ends_in(k, v)?;
+    let (lag, sh) = shape_for(k, &ends)?;
+    const W: usize = 1 + bend::OUTER;
+    let mut out = (Vec::new(), Vec::new());
+    let Some(b) = &sh.bent else {
+        let (c, th) = ends.chord();
+        let d = [(ends.b[0] - ends.a[0]) / (c * c), (ends.b[1] - ends.a[1]) / (c * c)];
+        for (i, _) in choices.iter().enumerate().filter(|(_, &c)| c != 0.0) {
+            let turns = ends.turns?;
+            let mut g = [d[1], -d[0], -d[1], d[0], 0.0, 0.0, 0.0];
+            *g.get_mut(5 + i)? = 1.0;
+            out.0.push((turns.get(i)? - th).dsin());
+            out.1.push(g);
+        }
+        return Some(out);
+    };
+    let (s, e) = (bend::at(&lag, &ends, b, 0.0, grad)?, bend::at(&lag, &ends, b, 1.0, grad)?);
+    let hz = e.point.h_z();
+    let col = |a: &bend::At, r: usize, c: usize| if grad { a.dz[r * W + 1 + c] } else { 0.0 };
+    for (i, _) in choices.iter().enumerate().filter(|(_, &c)| c != 0.0) {
+        let n = if i == 2 { power } else { power + 1.0 };
+        let w = ends.len.dpowf(-n);
+        let v = [s.z[5], e.z[5], e.point.h][i] * w;
+        let mut g: [f64; bend::OUTER] = std::array::from_fn(|c| w * match i {
+            0 => col(&s, 5, c),
+            1 => col(&e, 5, c),
+            _ => (0..6).map(|q| hz[q] * col(&e, q, c)).sum(),
+        });
+        g[4] -= n * v / ends.len;
+        out.0.push(v);
+        out.1.push(g);
+    }
+    Some(out)
+}
+
+/// Its residual and its gradient, as a kernel of `R` rows reads them.
+pub fn chosen_res<const R: usize>(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
+    let nk = k.len() / n.max(1);
+    let w = bend::OUTER;
+    for i in 0..n {
+        let rows = chosen(&k[nk * i..nk * (i + 1)], &v[w * i..w * (i + 1)], false);
+        for t in 0..R {
+            r[R * i + t] = rows.as_ref().and_then(|x| x.0.get(t).copied()).unwrap_or(f64::NAN);
+        }
+    }
+}
+
+pub fn chosen_jac<const R: usize>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
+    let nk = k.len() / n.max(1);
+    let w = bend::OUTER;
+    for i in 0..n {
+        let rows = chosen(&k[nk * i..nk * (i + 1)], &v[w * i..w * (i + 1)], true);
+        for t in 0..R {
+            let g = rows.as_ref().and_then(|x| x.1.get(t).copied()).unwrap_or([f64::NAN; bend::OUTER]);
+            j[(R * i + t) * w..(R * i + t + 1) * w].copy_from_slice(&g);
+        }
+    }
+}
+
 /// The curve over `[a, b]` of its parameter at `n + 1` even steps, for drawing and picking —
 /// positions alone.
 pub fn points(lag: &Lagrangian, sh: &Shape, a: f64, b: f64, n: usize) -> Vec<(f64, f64)> {
@@ -317,9 +433,25 @@ pub fn points(lag: &Lagrangian, sh: &Shape, a: f64, b: f64, n: usize) -> Vec<(f6
 /// The Morse index is the conjugate points counted and the places' negative directions; a
 /// minimum has none and Legendre's sign positive, a maximum none of the opposite.  A taut curve
 /// has no neighbour of its length to be less or more than: degenerate (#133).
-pub fn verdict(lag: &Lagrangian, sh: &Shape, free_len: bool) -> Extremum {
+pub fn verdict(lag: &Lagrangian, sh: &Shape, free_len: bool, free_turns: [bool; 2]) -> Extremum {
     if sh.taut {
         return Extremum::Degenerate;
+    }
+    if let Some(b) = &sh.bent {
+        // Legendre's condition holds wherever the shape was found (`bend::Flow::at`); its ends
+        // held in place and direction, then let turn, and its length let go
+        let eigs = bend::choices(lag, &sh.ends, b, free_turns, free_len);
+        let (Some(index), Some(eigs)) = (bend::conjugate(lag, &sh.ends, b), eigs) else {
+            return Extremum::Degenerate;
+        };
+        let scale = eigs.iter().fold(1e-300f64, |a, e| a.max(e.abs()));
+        return if eigs.iter().any(|e| e.abs() <= 1e-7 * scale) {
+            Extremum::Degenerate
+        } else if index + eigs.iter().filter(|e| **e < 0.0).count() == 0 {
+            Extremum::Minimum
+        } else {
+            Extremum::Saddle
+        };
     }
     let legendre = legendre(lag, sh);
     let Some(sign) = legendre else { return Extremum::Degenerate };

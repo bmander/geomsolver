@@ -514,13 +514,15 @@ pub struct Minimize {
     pub span: Span,
 }
 
-/// `c * integral(EXPR over p)` or `… over (p, t)`: `EXPR` read at the point `p` running along
-/// the statement's curve (and `t`, its unit tangent there), weighted by arc length.
+/// `c * integral(EXPR over p)`, `… over (p, t)` or `… over (p, t, kappa)`: `EXPR` read at the point
+/// `p` running along the statement's curve (and `t`, its unit tangent there, and `kappa`, its
+/// curvature), weighted by arc length.
 #[derive(Clone, Debug)]
 pub struct Integral {
     pub coef: f64,
     pub point: Name,
     pub tangent: Option<Name>,
+    pub curvature: Option<Name>,
     pub body: String,
     pub body_span: Span,
     pub span: Span,

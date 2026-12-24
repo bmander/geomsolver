@@ -118,6 +118,7 @@ fn build_free_curve(sk: &mut Sketch, res: &Resolver, d: &Decl, st: &Stmt, diags:
         trim: None,
         extrusion: false,
         length: Some(length),
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     });

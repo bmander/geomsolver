@@ -1488,7 +1488,8 @@ rope minimizes integral(p.y over p)   // ...and it hangs: its height along it le
 
 `k minimizes E` says the curve `k` makes `E` stationary. `integral(EXPR over p)` integrates `EXPR`
 along `k` by arc length, `p` the point running along it; `over (p, t)` also names the unit tangent
-`t`. `EXPR` reads `p.x`, `p.y`, `t.x`, `t.y` and numbers in scope (E101 otherwise). An energy is a
+`t`, and `over (p, t, kappa)` the curvature too (0.275), signed, positive turning counter-clockwise.
+`EXPR` reads `p.x`, `p.y`, `t.x`, `t.y`, `kappa` and numbers in scope (E101 otherwise). An energy is a
 sum of such terms times numbers; `maximizes` turns the sign; statements over one curve add up.
 The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
 
@@ -1509,6 +1510,13 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
 - **The verdict**: minimum, maximum or saddle (Legendre's and Jacobi's conditions). The CLI prints
   `minimum: rope minimizes integral(p.y over p)` (or `unsolved`: a rope too short to reach), and the
   app washes the statement. A rope exactly as long as its chord is the straight segment, `degenerate`.
+- **A bent strip** (0.275) is `strip minimizes integral(kappa^2 over (p, t, kappa))` with its length
+  stated: the elastica (`strip.sv`). A curve whose energy reads its curvature also has the direction
+  it points in at each end. `strip tangent(at: a) wall` clamps the end at `a` along a line; an end
+  nothing holds turns until it carries no moment. It bows to the left of the way from `a` to `b`, or
+  to the side a point hinted on it stands (`m := point hint((30, -20))`, `m coincident strip`);
+  where both ends are clamped, `curve(b, a)` bows it the other way. A clamp is the only thing that
+  may hold it: a peg or a held line pressed against it between its ends, and `touches`, are E040.
 - **Area** is `integral((p.x * t.y - p.y * t.x) / 2 over (p, t))`: between `k` and its chord,
   positive counter-clockwise (2.18). A speed (`projectile.sv`), a weight `10mm / p.y`
   (`hyperbolic.sv`) or a refractive index (`fisheye.sv`) are energies too.

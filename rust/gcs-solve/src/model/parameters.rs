@@ -370,6 +370,7 @@ impl Sketch {
                 }
                 // and a free curve's length, its own, then the points of the lines it touches
                 v.extend(cv.length);
+                v.extend(cv.turns.into_iter().flatten());
                 for &l in &cv.slides {
                     let ln = &self.lines[l as usize];
                     v.extend(self.point_params(ln.p1 as usize));

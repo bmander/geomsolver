@@ -596,7 +596,7 @@ fn of_vals_in<'a, T: Table + ?Sized>(
 
 /// An integrand settled (#121): the scope's numbers written in, and the point and tangent it is
 /// read at renamed `p` and `t` whatever the document called them — so what reaches the sketch is
-/// text over `p.x`, `p.y`, `t.x`, `t.y` and nothing else.  A name it reads that is none of those
+/// text over `p.x`, `p.y`, `t.x`, `t.y`, `kappa` and nothing else.  A name it reads that is none of those
 /// and no number in scope is refused here, naming it: an energy is over its curve's shape, and an
 /// unknown inside one would be a second thing to minimise over.
 pub(crate) fn settle_integrand(
@@ -606,6 +606,12 @@ pub(crate) fn settle_integrand(
 ) -> Result<String, String> {
     let bound = |w: &str| -> Option<Result<String, String>> {
         let (root, field) = w.split_once('.').unwrap_or((w, ""));
+        if t.curvature.as_ref().is_some_and(|n| n.text == root) {
+            return Some(match field {
+                "" => Ok(crate::variational::CURVATURE.to_string()),
+                _ => Err(format!("`{w}`: the curvature is a number, and has no part")),
+            });
+        }
         let canon = if root == t.point.text {
             "p"
         } else if t.tangent.as_ref().is_some_and(|n| n.text == root) {
@@ -621,6 +627,16 @@ pub(crate) fn settle_integrand(
             )),
         })
     };
+    let no_number = |d: &str| {
+        let more = |n: &Option<crate::syntax::Name>, what: &str| {
+            n.as_ref().map_or(String::new(), |n| format!(", its {what} `{}`", n.text))
+        };
+        format!(
+            "`{d}` is no number in scope: an integrand reads the point `{}` it runs along{}{} and \
+             numbers",
+            t.point.text, more(&t.tangent, "tangent"), more(&t.curvature, "curvature"),
+        )
+    };
     let fault = std::cell::RefCell::new(None);
     let number = of_vals(vals, units);
     let text = substitute_with(&t.body, |w| match bound(w) {
@@ -629,7 +645,13 @@ pub(crate) fn settle_integrand(
             fault.borrow_mut().get_or_insert(e);
             None
         }
-        None => number(w),
+        None => number(w).or_else(|| {
+            // the name it is stated in, of something this integral does not name
+            if crate::variational::BOUND.contains(&w) {
+                fault.borrow_mut().get_or_insert_with(|| no_number(w));
+            }
+            None
+        }),
     });
     if let Some(e) = fault.into_inner() {
         return Err(e);
@@ -641,12 +663,7 @@ pub(crate) fn settle_integrand(
             .to_string());
     }
     if let Some(d) = parsed.body.deps().iter().find(|d| !crate::variational::BOUND.contains(&d.as_str())) {
-        return Err(format!(
-            "`{d}` is no number in scope: an integrand reads the point `{}` it runs along{} and \
-             numbers",
-            t.point.text,
-            t.tangent.as_ref().map_or(String::new(), |n| format!(", its tangent `{}`", n.text)),
-        ));
+        return Err(no_number(d));
     }
     Ok(text)
 }

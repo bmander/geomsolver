@@ -371,9 +371,10 @@ fn write_stmt(out: &mut String, k: &StmtKind) {
                     -1.0 => out.push('-'),
                     _ => out.push_str(&format!("{} * ", super::num(c))),
                 }
-                let over = match &t.tangent {
-                    Some(tn) => format!("({}, {})", t.point.text, tn.text),
-                    None => t.point.text.clone(),
+                let over = match (&t.tangent, &t.curvature) {
+                    (Some(tn), Some(k)) => format!("({}, {}, {})", t.point.text, tn.text, k.text),
+                    (Some(tn), None) => format!("({}, {})", t.point.text, tn.text),
+                    _ => t.point.text.clone(),
                 };
                 out.push_str(&format!("integral({} over {over})", t.body));
             }

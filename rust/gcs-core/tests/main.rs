@@ -121,6 +121,7 @@ mod every_example;
 mod examples_sv;
 mod export_contracts;
 mod expr;
+mod elastica;
 mod extremal;
 mod extrude;
 mod face_edits;

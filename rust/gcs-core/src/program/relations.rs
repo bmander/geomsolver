@@ -1494,6 +1494,8 @@ pub(super) fn tangents_at(sk: &Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
         let held = sk.holding(at, on).is_some_and(|h| {
             h.len() >= place.len() && h.iter().zip(&place).all(|(&a, &b)| Some(a) == b)
         });
+        // a free curve's own ends are on it with no contact to say so
+        let held = held || sk.free_curve_end(on, at).is_some();
         let Some(site) = map.site_of_constraint(c.id).filter(|_| !held) else { continue };
         let name = |e: EntRef| {
             let written = |n: &String| format!("`{}`", super::source_map::public_path(n));

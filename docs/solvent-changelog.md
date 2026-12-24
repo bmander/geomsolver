@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.275] An energy reads the curvature** (#136). `strip minimizes integral(kappa^2 over (p, t,
+kappa))` is a springy strip bent between its ends, Euler's elastica: a third name in `over` is the
+curve's signed curvature. Such a curve also has the direction it points in at each end, held where
+the drawing holds it (`strip tangent(at: a) wall`, the ends of a free curve being on it) and
+otherwise free to turn, carrying no moment. Geometry pressing it between its ends is E040. Through
+0.274 an integrand read the point and the tangent alone, a third name was E001, and `tangent(at: a)`
+at a free curve's own end was refused for want of a contact. A canonical name the integral did not
+bind (`p.y` in `integral(p.y over q)`) is E101; it was read as the point.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

@@ -139,6 +139,7 @@ impl Extremal {
 /// A free curve's definition under `name` (`variational::key_of`): over its two ends, swept in
 /// `u` from 0 to 1, its columns the ends, its length and each touched line's two points.
 pub fn extremal_def(name: String, lag: Option<crate::extremal::Lagrangian>, pegs: usize, slides: usize) -> CurveDef {
+    let turns: &[&str] = if lag.as_ref().is_some_and(|l| l.bends()) { &["a.turn", "b.turn"] } else { &[] };
     CurveDef {
         name,
         component: String::new(),
@@ -149,8 +150,9 @@ pub fn extremal_def(name: String, lag: Option<crate::extremal::Lagrangian>, pegs
         param: "u".into(),
         turns: false,
         vars: ["u", "a.x", "a.y", "b.x", "b.y", "length"]
-            .map(String::from)
-            .into_iter()
+            .iter()
+            .chain(turns)
+            .map(|v| v.to_string())
             .chain((0..slides).flat_map(|k| ["p1.x", "p1.y", "p2.x", "p2.y"].map(|c| format!("line{k}.{c}"))))
             .collect(),
         body: CurveBody::Extremal(Extremal { lag, pegs, slides }),
@@ -195,6 +197,10 @@ pub struct CurveE {
     /// A free curve's length (`curve(a, b)`, #144): the one number it owns, a column of its
     /// contacts after its ends.  `None` for every other curve.
     pub length: Option<u32>,
+    /// The directions a free curve leaves its start in and comes to its end in, radians, where its
+    /// energy reads its curvature (#136): its own numbers too, after its length, allocated by
+    /// `Sketch::settle_variational` once it does.
+    pub turns: Option<[u32; 2]>,
     /// The held points a free curve passes — its pegs, in its problem — as
     /// `Sketch::settle_variational` last read them.
     pub pegs: Vec<u32>,
@@ -249,7 +255,7 @@ impl CurveE {
     /// energy's, settled again where it lands (`settle_variational`); its definition and its
     /// length are its sketch's own numbering, and left for the caller to give it.
     pub fn remapped(&self, map: &Remap) -> Option<CurveE> {
-        let CurveE { def, args, unknowns, values, over, home, pose, class, trim, extrusion, length,
+        let CurveE { def, args, unknowns, values, over, home, pose, class, trim, extrusion, length, turns,
                      pegs: _, slides: _ } = self;
         let kept: Vec<_> = pose.iter().filter_map(|&(e, j)| map(e).map(|r| (r, j))).collect();
         Some(CurveE {
@@ -267,6 +273,7 @@ impl CurveE {
             },
             extrusion: *extrusion,
             length: *length,
+            turns: *turns,
             pegs: Vec::new(),
             slides: Vec::new(),
         })
@@ -392,7 +399,11 @@ impl Sketch {
 
     /// A free curve's ends as its problem reads them, from its columns now.
     pub fn extremal_ends(&self, i: usize) -> crate::extremal::Ends {
-        crate::extremal::Ends::of(&self.curve_vars(i, 0.0)[1..], self.curves[i].slides.len())
+        let v = self.curve_vars(i, 0.0);
+        match self.curves[i].turns {
+            Some(_) => crate::extremal::Ends::bent(&v[1..]),
+            None => crate::extremal::Ends::of(&v[1..], self.curves[i].slides.len()),
+        }
     }
 
     /// A free curve's shape where its ends and length are now, through its pegs — the one solve
@@ -774,7 +785,7 @@ crate::choice!(CurveBody { Exprs { x, y }, Trace(a0), Envelope(a0), Extremal(a0)
     });
 crate::record!(CurveDef { name, component, port, formals, columns, values, param, turns, vars, body, pose_of,
     home });
-crate::record!(CurveE { def, args, unknowns, values, over, home, pose, class, trim, extrusion, length, pegs,
+crate::record!(CurveE { def, args, unknowns, values, over, home, pose, class, trim, extrusion, length, turns, pegs,
     slides });
 crate::record!(Extremal { lag, pegs, slides });
 crate::choice!(Home { At(a0), Free(a0) });

@@ -184,7 +184,7 @@ pub fn jansen() -> Sketch {
 pub fn example(name: &str) -> Option<Sketch> {
     Some(match name {
         "solid_flange" | "solid_pulley" | "solid_elbow" | "solid_tray" | "solid_loft" | "nurbs"
-        | "catenary" | "dido" | "sag" | "ring" | "fisheye" | "projectile" | "hyperbolic"
+        | "catenary" | "strip" | "dido" | "sag" | "ring" | "fisheye" | "projectile" | "hyperbolic"
         | "sized_cantilever" | "reach_cantilever" | "shelf_bracket" | "portal_frame"
         | "weighed_cantilever" | "lightened_web" | "mass_budget_frame" | "sized_gusset"
         | "box_barge" | "sized_plate" | "tuning_fork" | "rounded_bracket" | "pressure_pipe"
@@ -288,7 +288,7 @@ pub fn bracket() -> Sketch {
 }
 
 /// The case library shown in the app: (label, key, one-line description).
-pub const CASES: [(&str, &str, &str); 83] = [
+pub const CASES: [(&str, &str, &str); 84] = [
     ("Mounting flange · solids", "solid_flange", "One stepped radial section turned about its axis, then a circular pattern of through holes; editable dimensions and three solid views."),
     ("V-belt pulley · solids", "solid_pulley", "A full revolution of a stepped section, with a revolved V-groove cutter and a shaft bore."),
     ("Hollow duct elbow · solids", "solid_elbow", "One hollow square section carried round a constrained circular arc; edit the guide angle, bend radius, or wall thickness."),
@@ -320,6 +320,7 @@ pub const CASES: [(&str, &str, &str); 83] = [
     ("Curve and follower", "spline_follower", "a cubic B-spline with a face held tangent to it and a point riding on it — drag a control point and the contact slides along the curve, across knots and all"),
     ("Rational spline · exact circle", "nurbs", "four control points weighted `[1, w, w, 1]` draw a quarter circle exactly: a bead riding it is proved to stay at the radius, where the same points unweighted bulge to 30.53 and the claim is refuted; the weighted quarter turned is a hemisphere of ⅔πr³ to the last digit, written to STEP as a rational curve"),
     ("Hanging rope · catenary from its principle", "catenary", "a free curve `curve(a, b)` 150 long between two points, and `rope minimizes integral(p.y over p)`: the shape whose height integrated along it is least among every shape that long — the catenary, though nothing says so, and the report calls it a minimum.  Drag `b` and the rope hangs again"),
+    ("Bent strip · Euler's elastica", "strip", "a springy strip 100 long clamped level at one end and pinned at the other, and `strip minimizes integral(kappa^2 over (p, t, kappa))`: the shape whose curvature squared along it is least — the elastica, which only elliptic functions write down.  The pinned end turns until it carries no moment.  Drag `b` and the strip bends again"),
     ("Dido's problem · most area for its length", "dido", "a strip 130 long on a shore 100 wide, and `strip maximizes` the area the two enclose, written as a line integral of the point and its tangent along the strip: the arc of a circle, reported a maximum"),
     ("Span and sag · a rope's length found", "sag", "a rope hung from two points with no length stated, and its lowest point placed half way across and 30 below them: the point is on the rope, so the drawing determines how long it is, and the solve finds the length a catenary needs to sag that far.  Edit the span or the sag and the rope hangs again"),
     ("A ring on a rod · a corner where the rope chooses", "ring", "a rope 160 long threaded through a ring that slides on a sloping rod below it: `rope touches rod` holds the rope to the rod somewhere, with nothing along the rod holding it, so the rope bends there in a corner, two catenaries, and the ring slides to where the rope's pull along the rod balances — the rope leaving the rod at the angle it met it.  Drag `b` or either end of the rod and the ring slides"),
@@ -458,6 +459,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "house" => Some(include_str!("../../examples/house.sv")),
         "pyramid" => Some(include_str!("../../examples/pyramid.sv")),
         "catenary" => Some(include_str!("../../examples/catenary.sv")),
+        "strip" => Some(include_str!("../../examples/strip.sv")),
         "dido" => Some(include_str!("../../examples/dido.sv")),
         "sized_cantilever" => Some(include_str!("../../examples/sized_cantilever.sv")),
         "reach_cantilever" => Some(include_str!("../../examples/reach_cantilever.sv")),
