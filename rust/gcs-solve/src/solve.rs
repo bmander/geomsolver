@@ -28,8 +28,8 @@ use crate::system::{Stop, System};
 /// A `SolveResult::status` of its own: every row holds, and a bound does not (§9.6).
 pub const BOUND_BROKEN: i32 = 5;
 
-/// A `SolveResult::status` of its own: every row holds, and a line a tangency, `parallel` or
-/// `perpendicular` reads only by its direction has no length (#479, `collapsed`).
+/// A `SolveResult::status` of its own: every row holds, and a line one of them reads only by its
+/// direction (a tangency, `parallel`, a point on it, …) has no length (#479, `collapsed`).
 pub const COLLAPSED: i32 = 6;
 
 /// A `SolveResult::status` of its own: every row holds, and an orientation the document states
@@ -60,7 +60,8 @@ fn reads_pose(sk: &Sketch) -> bool {
 }
 
 /// **A tangency at a contact is no tangency along a line of no length** (#479), **nor is a
-/// `parallel` or a `perpendicular`**, in a view or in space (#496): every acting constraint, by
+/// `parallel` or a `perpendicular`**, in a view or in space (#496), **nor does such a line hold a
+/// point or mirror a pair** (#495): every acting constraint, by
 /// id, whose row reads a line only by its direction (`Constraint::direction_lines`) where that
 /// line is shorter, in space, than `COLLAPSE_TOL` of the extent.  The rows read the line's unit
 /// direction, so a shrinking line is no nearer their root; but a line of no length has no

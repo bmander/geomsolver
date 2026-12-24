@@ -269,10 +269,26 @@ impl Sketch {
         self.reversed.contains(&(i as u32))
     }
 
-    /// Whether arc `i` is drawn from the end it was written with: walked so by a chain
-    /// (`walked_back`) or said to turn clockwise (`arc_reversed`).
+    /// Whether a chain walks arc `i` from its end as written, and the arc is drawn over points
+    /// of its own, in space, from there (`walked_back`).
+    pub fn arc_turned_back(&self, i: usize) -> bool {
+        self.walked_back.contains(&(i as u32)) && self.arcs[i].round.is_some()
+    }
+
+    /// Whether arc `i` is drawn from the end it was written with: walked so in space by a chain
+    /// (`arc_turned_back`) or said to turn clockwise (`arc_reversed`).
     pub fn drawn_from_end(&self, i: usize) -> bool {
-        self.walked_back.contains(&(i as u32)) || self.arc_reversed(i)
+        self.arc_turned_back(i) || self.arc_reversed(i)
+    }
+
+    /// **Whether arc `i` runs against the way it is drawn** (#528): from its drawn end to its drawn
+    /// start.  One said to turn clockwise does, drawn from its end; and in a plane one a chain
+    /// walks from its end runs the other way from what it says — the counter-clockwise arc
+    /// clockwise from its end, the clockwise one counter-clockwise from its own.  In space such an
+    /// arc is drawn from there, and runs as it is drawn.
+    pub fn arc_runs_back(&self, i: usize) -> bool {
+        let walked = self.walked_back.contains(&(i as u32)) && self.arcs[i].round.is_none();
+        self.arc_reversed(i) != walked
     }
 
     /// Params of any primitive, in the model's canonical order.

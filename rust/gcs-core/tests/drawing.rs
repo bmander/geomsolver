@@ -553,3 +553,36 @@ fn a_sketchs_dimensions_are_narrowed_to_a_scope() {
     assert_eq!(count(&compile("").unwrap()), 0);
     assert!(compile("dimensions m.nope in v").is_err());
 }
+
+/// A sheet's and a view's names are the drawing's own: a word Solvent keeps for itself names one,
+/// where it is declared and wherever it is read; a model's alias opens paths into the model, and is
+/// told that such a word is reserved, which "not a name" did not say (#316).
+#[test]
+fn a_reserved_word_names_a_view_or_a_sheet_and_no_model() {
+    let e = solved();
+    let models = BTreeMap::from([("m".into(), drawing::Model { sketch: &e.sketch, names: &e.map })]);
+    for w in ["ring", "face", "outside", "section", "view", "point", "in", "at", "scale", "sheet"] {
+        let text = format!("sheet {w} {{ view {w}(m.body) at (50mm, 50mm) scale 1 dimensions in {w} \
+            style .visible in {w} {{ width: 2 }} sketch b(m) at (90mm, 50mm) \
+            dimension m.r in b }}");
+        let doc = drawing::parse(&text).unwrap_or_else(|e| panic!("{w}: {}", e.message));
+        assert_eq!((doc.sheets[0].name.as_str(), doc.sheets[0].views[0].name.as_str()), (w, w));
+        assert!(doc.sheets[0].views[0].dimensions, "{w}");
+        assert!(drawing::render(&doc, &models, Some(w)).is_ok(), "{w}");
+        // and it is coloured as the name it is: defined twice, no word of the grammar where read
+        let tints = |at: usize| drawing::highlight(&text).into_iter()
+            .find(|(_, s)| s.lo as usize == at).map(|(t, _)| t);
+        assert_eq!(tints("sheet ".len()), Some(gcs_core::syntax::Tint::Def), "{w}");
+        assert_eq!(tints(text.find("dimensions in ").unwrap() + "dimensions in ".len()), None, "{w}");
+    }
+    for (text, w) in [
+        ("model ring from \"a.sv\"", "ring"),
+        ("model m from \"a.sv\" with face = 2in", "face"),
+        ("model m from \"a.sv\" at line = 2", "line"),
+    ] {
+        let e = drawing::parse(text).unwrap_err();
+        assert!(e.message.contains(&format!("`{w}` is reserved in Solvent")), "{}", e.message);
+        assert_eq!(e.span.lo as usize, text.find(w).unwrap());
+    }
+    assert!(drawing::parse("sheet 2a { }").unwrap_err().message.contains("not a name"));
+}

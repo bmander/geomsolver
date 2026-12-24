@@ -1007,7 +1007,7 @@ fn arguments(
         let given = r.args.get(i).and_then(|a| a.as_ref());
         let Some(a) = given else {
             left_out[i] = true;
-            args.push(ckind.default_arg(i));
+            args.push(written_end(sk, ckind, i, &args, ckind.default_arg(i)));
             continue;
         };
         // a selector's value has no span of its own, so a complaint about one is shown at the key
@@ -1024,7 +1024,7 @@ fn arguments(
             (_, _, Arg::Dim { .. }) if ckind.roll_slot() == Some(i) => &SpecKind::Angle,
             _ => kind,
         };
-        match to_arg(sk, res, *kind, a) {
+        match to_arg(sk, res, *kind, a).map(|v| written_end(sk, ckind, i, &args, v)) {
             Ok(v) => {
                 // the word is one of the kind's own, or it is a typo: unchecked, anything that
                 // was not `start` silently meant `end` (issue #48, item 4)
@@ -1864,6 +1864,24 @@ pub(super) fn repeated(
         if let Some(c) = sk.constraint_mut(id) {
             c.repeated = true;
         }
+    }
+}
+
+/// `v`, the argument in slot `i`, with an arc's end named as the model draws the arc: `at: start`
+/// is the point the arc was *written* starting at, as `k.start` is (`resolve::follow`), and an arc
+/// in space a named chain walks from its end is drawn from there (`Sketch::walked_back`), so its
+/// `start` is the model's `end` (#528).  One said to turn clockwise keeps the word as written, which
+/// `Constraint::contact_point` reads.
+fn written_end(sk: &Sketch, ckind: CKind, i: usize, args: &[CArg], v: CArg) -> CArg {
+    if ckind != CKind::TangentArcLine || i != 2 {
+        return v;
+    }
+    let CArg::Str(w) = &v else { return v };
+    let walked = args.first().is_some_and(|a| sk.arc_turned_back(a.ent().i()));
+    match w.as_str() {
+        "start" if walked => CArg::Str("end".into()),
+        "end" if walked => CArg::Str("start".into()),
+        _ => v,
     }
 }
 

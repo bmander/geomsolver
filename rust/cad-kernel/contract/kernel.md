@@ -239,6 +239,17 @@ going no further); an operand with nothing of it where the step reads it changes
 common leaves nothing. Faces are named by their nodes as `build` names them (`FaceOrigin`, routes) or,
 for a graph a program wrote, left as the kernel built them (`Plan::unnamed`).
 
+## A meridian asked for towards its own line is read in the line's own half-plane
+
+**Gate:** `planar::a_meridian_towards_its_own_line_is_read_in_the_lines_half_plane`, in the solver's
+suite `rack_cut::a_blank_turned_about_any_axis_is_cut`.
+
+**A meridian asked for towards its own line is read in the line's own half-plane** (#527,
+`Recipe::meridian`): the seam a caller names is its part across the line, and one within a
+thousandth of a radian of the line has none but rounding, which normalised is not square to the
+line. The half-plane is then one the line gives (`space::across`), so a revolution about any line,
+the world's x among them, reads one well-defined region.
+
 ## A sweep is a node of the recipe, and asked whole it is its door's solid
 
 **Gate:** `solid_graph::a_swept_node_asked_whole_is_its_doors_solid`,
