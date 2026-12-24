@@ -3080,7 +3080,8 @@ impl<'a> Arrangement<'a> {
             .map(|br| br.curve.clone()).collect();
         let (surfaces,stretches,spread) = (touches.surfaces,touches.stretches,touches.spread.max(tol.on_curve()));
         let beside = &mut |p: V| touches.beside(p) || super::meeting::on_a_branch(sa,sb,ridged,p,tol);
-        let land = &mut |p: V| landing(surfaces,stretches,spread,tol,p);
+        let land = &mut |p: V,t: V,near: bool| arriving(surfaces,stretches,tol,p,t)
+            .or_else(|| if near { landing(surfaces,stretches,spread,tol,p) } else { None });
         let met = &mut super::ssi::Known {beside,land,interior:&interior};
         let mut traced = known.to_vec();
         traced.extend(branches);
@@ -4081,6 +4082,74 @@ fn foot(c: &Curve,span: [f64;2],p: V) -> (f64,f64,f64) {
     if let Some(period) = c.period() { t = around(t,span[0],period); }
     let s = t.clamp(span[0],span[1]);
     (t,s,distance(c.point(s),p))
+}
+
+/// **A branch crossing a curve the two surfaces touch along, followed to where it crosses it**
+/// (#1183). A distance `d` across such a curve one surface stands `d² (c(s) + O(d))` from the other,
+/// `c(s)` half the difference of their normal curvatures across it, so their meeting's other branch
+/// crosses it exactly where `c` is nought: a root along the curve alone, read from the surfaces'
+/// curvatures (`Surface::bend`) as well as they are known, where the point itself is degenerate to
+/// the third order and nothing read about it settles. Two cones tangent along a generator cross
+/// again in a conic through that line, and the march down it was refused at a degree, a third of a
+/// radius off the line, or ended at a touch read 5e-5 beside it.
+///
+/// From `p`, heading along `t`, the branch is followed down `d` as `landing` follows it, no
+/// farther at a time than an eighth of `p`'s gap nor than half what is left, to where rounding,
+/// `ε / d²`, would place it worse than the chord to the crossing does (`d⁴ = ε`); its points, then
+/// the crossing. `None` where there is no such crossing ahead, or the branch does not run to it.
+fn arriving(surfaces: [&Surface;2],stretches: &[(&Curve,[f64;2])],tol: Tol,p: V,t: V) -> Option<Vec<V>> {
+    use crate::util::space::{add,cross,dot,normalised,sub};
+    let (sa,sb) = (surfaces[0],surfaces[1]);
+    let (c,span,s0,gap) = stretches.iter().map(|&(c,span)| { let (_,s,gap) = foot(c,span,p); (c,span,s,gap) })
+        .min_by(|x,y| x.3.total_cmp(&y.3))?;
+    let feature = sa.feature_at(p).min(sb.feature_at(p)).min(part::FEATURE_MOST);
+    if !(gap > tol.length()) || !(gap <= feature) { return None }
+    // the way across the curve in `a`'s tangent plane
+    let across = |s: f64| -> Option<(V,V,V)> {
+        let q = c.point(s);
+        let n = normalised(sa.gradient(q))?;
+        Some((q,n,normalised(cross(n,c.tangent(s)))?))
+    };
+    let parting = |s: f64| -> Option<f64> {
+        let (q,n,w) = across(s)?;
+        let m = normalised(sb.gradient(q))?;
+        let agree = if dot(n,m) < 0. { -1. } else { 1. };
+        Some(sa.bend(q,w,n)?-agree*sb.bend(q,w,m)?)
+    };
+    let speed = norm(c.tangent(s0)).max(part::NOUGHT);
+    let mut reach = gap/speed;
+    let crossing = loop {
+        if let Some(x) = root_near(&parting,s0,reach,span) { break x }
+        if s0-reach <= span[0] && s0+reach >= span[1] { return None }
+        reach *= 2.;
+    };
+    let junction = c.point(crossing);
+    if !(dot(sub(junction,p),t) > 0.) { return None }
+    let side = { let (q,_,w) = across(s0)?; if dot(sub(p,q),w) < 0. { -1. } else { 1. } };
+    let at = |s: f64,d: f64| -> Option<V> { let (q,_,w) = across(s)?; Some(sa.point(sa.inverse(add(q,scale(w,side*d))))) };
+    let least = (f64::EPSILON.sqrt().sqrt()*feature).max(tol.length());
+    let mut out = Vec::new();
+    // (`s` at the last two levels, and the way it runs with `d` between them)
+    let (mut s,mut d,mut rate) = (s0,gap,(s0-crossing)/gap);
+    while 0.5*d > least {
+        let dn = (0.5*d).max(d-gap/8.);
+        let f = |x: f64| at(x,dn).map(|q| sb.implicit(q));
+        let guess = s-rate*(d-dn);
+        let mut reach = 0.25*(d-dn)/speed;
+        let x = loop {
+            if let Some(x) = root_near(&f,guess,reach,span) { break x }
+            if reach*speed > 2.*(d-dn)+(s-guess).abs()*speed { return None }
+            reach *= 2.;
+        };
+        out.push(at(x,dn)?);
+        rate = (s-x)/(d-dn);
+        (s,d) = (x,dn);
+    }
+    // (the branch runs on to that crossing, and not past it to another)
+    if !((s-rate*d-crossing).abs()*speed <= d) { return None }
+    if super::debug() { eprintln!("brep:   from {p:?}, {gap:.2e} off a touch, a branch crosses it at {junction:?}") }
+    out.push(junction);
+    Some(out)
 }
 
 /// **Where a branch stopped beside a touch along an edge joins it** (#880 Q1b): along the edge the
