@@ -1529,7 +1529,9 @@ refused as nearly touching.
   curvatures' difference, so the crossing is a root of `c` along the touch alone, read from the
   curvatures. About the point itself nothing settles: it is degenerate to the third order. A march
   the shallows stop beside a known touch, at a degree and as far as a radius off, is followed down to
-  that crossing; before, it was refused there, or ended at a touch read 5e-5 beside the line.
+  that crossing; before, it was refused there, or ended at a touch read 5e-5 beside the line. The
+  crossing is its point's alone, so it is sought once for the two ways a seed is followed
+  (`boolean::crossing_near`, #948; `cone_points::a_crossing_of_a_touch_is_sought_once_a_point`).
 - **A seed standing in those shallows** is followed down to the crossing one way and walked out the
   other (`ssi::trace_landing`).
 - **Once a ridge gives a touch along a curve, the march is asked again** with it known

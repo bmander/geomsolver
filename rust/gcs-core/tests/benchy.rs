@@ -58,6 +58,25 @@ fn the_bands_rounded_rims_are_the_references() {
     held("band", 2726.185810693);
 }
 
+/// **The band with two of its four rims rounded is exported** (#948): the plan's and the bow's, the
+/// carriers' left sharp.  Where the two rounds meet on the band's side they are tangent to each other,
+/// so their crossing's end stands 1e-5 off the vertex there, as its edge's tolerance says; moved to
+/// where it is written, the solid holds that gap still, and was refused for reading it 9e-16 more.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 40 s: two of the band's rims")]
+fn the_band_with_two_of_its_rims_rounded_is_exported() {
+    let doc = include_str!("../../examples/benchy/benchy.sv");
+    let last = "band.support.bow_support round(r: 0.2mm) band.side_prism\n";
+    let (band, _) = doc.split_once(last).expect("the band's last rim");
+    let two: String = band.split_inclusive('\n').filter(|l| !l.starts_with("band.carrier_")).chain([last]).collect();
+    assert_eq!(two.matches("round(r: 0.2mm) band.side_prism").count(), 2);
+    let (mut e, sk) = lettered(&two);
+    e.sketch = sk;
+    let volume = gcs_core::brep::props::volume(&crate::common::rounds::exported(&e, "band"));
+    // (the carriers' rims, 0.012 mm³ more taken, are the reference's 2726.185810693)
+    assert!((volume - 2726.19799).abs() <= 1e-4, "{volume}");
+}
+
 /// **The well's rounds and the gunwale's rims**: the well's rims and its transom's foot rounded to 1
 /// with the hawse pipes' bores open in it, then its bow and its transom's sides to 0.6, on down
 /// between those rounds to a point on the floor, and the well so rounded cut from the hull and the

@@ -88,22 +88,41 @@ fn a_smooth_tools_contact_comes_back_a_turn_along_after_a_period() {
     let carried = lives.next.iter().filter(|x| x.is_some()).count();
     assert!(carried*2 >= lives.next.len(),"{carried} of {} pieces carried a period on",lives.next.len());
     let first = &lives.ahead.states[0];
-    let mut middle = 0;
+    let (mut middle,mut whole) = (0,0);
     for (p,q) in lives.next.iter().enumerate() {
         let Some(q) = *q else { continue };
         let kind = |p: usize| match &first.pieces[p] { Held::Curve {group,..} => (0,*group),Held::Stretch {chain,..} => (1,*chain) };
         assert_eq!(kind(p),kind(q),"a piece carried onto another kind");
         // (a stretch of an end's edge from tip to tip is its own, the end standing still on the worm;
-        // any other's roots a turn along their chains, two of their half-turn edges)
+        // any other's roots a turn along their chains, two of their half-turn edges — a piece coming
+        // from the worm's end, where its root stands on the end's own edge or it ends at the chain's
+        // tip, comes that far short of a turn from that tip, two edges and the one the end cuts
+        // short at the most, and no root of it is anywhere else)
         let ties = |p: usize| -> Vec<Tie> { match &first.pieces[p] { Held::Curve {ends,..} => ends.map(Tie::Root).to_vec(),Held::Stretch {ends,..} => ends.to_vec() } };
-        let roots = |p: usize| -> Vec<f64> { ties(p).into_iter().filter_map(|t| match t { Tie::Root(k) => Some(first.roots[k].x),_ => None }).collect() };
-        if roots(p).is_empty() { assert_eq!(p,q,"a stretch from tip to tip carried onto another"); continue }
-        // (a piece carried onto one held from the other end, its roots in the other order)
-        let mut to = roots(q);
+        let tip = |t: &Tie| matches!(t,Tie::Tip {..});
+        if ties(p).iter().all(tip) { assert_eq!(p,q,"a stretch from tip to tip carried onto another"); continue }
+        // (a piece carried onto one held from the other end, its ends in the other order)
+        let mut to = ties(q);
         if lives.turned[p] { to.reverse() }
-        for (a,b) in roots(p).into_iter().zip(to) {
-            let along = (a-b).abs();
-            assert!((along-2.).abs() < 0.5,"piece {p}'s root carried {along} edges along its chain, to piece {q}'s");
+        // how far a root stands from the nearer end of its chain
+        let short = |k: usize| { let r = &first.roots[k]; r.x.min(read.chains[r.chain].edges.len() as f64-r.x) };
+        for (a,b) in ties(p).into_iter().zip(to) {
+            match (a,b) {
+                (Tie::Root(a),Tie::Root(b)) if first.roots[a].chain == first.roots[b].chain => {
+                    let along = (first.roots[a].x-first.roots[b].x).abs();
+                    assert!((along-2.).abs() < 0.5,"piece {p}'s root carried {along} edges along its chain, to piece {q}'s");
+                    whole += 1;
+                }
+                (Tie::Root(k),Tie::Tip {..}) | (Tie::Tip {..},Tie::Root(k)) => {
+                    assert!(short(k) < 3.,"piece {p}'s end at a tip carried onto piece {q}'s root {} edges from it",short(k));
+                }
+                (Tie::Root(a),Tie::Root(b)) => {
+                    // (over a vertex of the worm onto its group's next edge: both beside it)
+                    assert_eq!(first.roots[a].group,first.roots[b].group,"piece {p}'s root carried onto another group's");
+                    assert!(short(a).min(short(b)) < 1. && short(a).max(short(b)) < 3.,"piece {p}'s root {} and piece {q}'s {} from their vertex",short(a),short(b));
+                }
+                (a,b) => assert_eq!(a,b,"piece {p}'s end at a tip carried onto another tip"),
+            }
         }
         if lives.before[p].is_some() && lives.next[q].is_some() {
             middle += 1;
@@ -112,6 +131,7 @@ fn a_smooth_tools_contact_comes_back_a_turn_along_after_a_period() {
         }
     }
     assert!(middle > 30,"{middle} pieces in the middle");
+    assert!(whole > 60,"{whole} ends carried a turn along their chains");
 }
 
 /// **A life runs on through a period's end in the order it was held, walked back where the period
@@ -210,13 +230,14 @@ fn a_root_is_sought_no_farther_than_half_way_to_its_neighbours() {
 
 /// **A sweep the smooth road read with its blank and refused is refused by what it read, not by
 /// what its tool is** (`recipe::plan`'s arrangement declining, the node's own road then refusing
-/// without a blank): the spiroid's worm on an eighth more taper, cut from its ring through
+/// without a blank): the spiroid's worm on 8° of taper, cut from its ring through
 /// `sweeps::cut_from`, never `Curved` or `Folded` — before, every refusal on the road read so,
 /// at the tool's first curved face, whatever the road had read.
 #[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, about a minute: two roads refusing a spiroid's worm")]
 fn a_sweep_the_smooth_road_refused_is_refused_by_what_it_read() {
     use cad_kernel::build::revolve;
-    let worm = worm_on(6.5);
+    let worm = worm_on(8.);
     let ring = revolve(&polygon(&[[40.,0.,-9.],[52.,0.,-9.],[52.,0.,-1.7],[40.,0.,-0.3]]),[0.;3],[0.,0.,1.],TAU).unwrap();
     let tol = cad_kernel::geom::tolerance(ring.size());
     match cad_kernel::sweeps::cut_from(&ring,&worm,&path(),[0.,60.*std::f64::consts::PI],0.01,tol) {
@@ -227,11 +248,11 @@ fn a_sweep_the_smooth_road_refused_is_refused_by_what_it_read() {
 
 /// **A fold is followed to where it leaves its contact curve** (#1119, `Smooth::clipped`): the
 /// spiroid's worm on half its taper, a flank's curve folded from its first end, its fold running
-/// off its other as the roll comes to 3.46908. At instants from a hundredth to a millionth of a
+/// off its other as the roll comes to 3.4690675. At instants from a hundredth to a millionth of a
 /// radian short of it the curve is clipped at its fold: the point on the contact, on the group's own
-/// faces, `F″` nought there within a billionth of its terms (what the road reads as nought: from
-/// some 1.2e-5 short the root has left and the curve stands shrunk to the end it left at), each no
-/// farther from that end than the one before, and no held point past its fold. The fold was sought
+/// faces, `F″` nought there within a billionth of its terms, each no farther from that end than the
+/// one before, and no held point past its fold (`F″` read as nought to a billionth of its terms, the
+/// fold stood at that end from here to 1.3e-5 of a radian past it, #1104). The fold was sought
 /// by the fraction of the way between the curve's ends, met twice beside an end, and lost from a
 /// fraction of 0.994 on ("the fold of a contact curve not followed").
 #[test]
@@ -241,7 +262,7 @@ fn a_fold_is_followed_to_where_it_leaves_its_curve() {
     let tool = worm_on(2.5);
     let read = Smooth::read(&tool,TOL).unwrap();
     let path = path();
-    let leaves = 3.4690802743367;
+    let leaves = 3.4690675462;
     let twist = |s: f64| Twist::body(path.at(s).unwrap());
     // (the twist's rate by a sixth-order difference: to the rounding, where `F″` is read near nought)
     let rate = |s: f64| {
@@ -281,6 +302,115 @@ fn a_fold_is_followed_to_where_it_leaves_its_curve() {
     let leaving: Vec<&Vec<f64>> = left.iter().filter(|x| x.last().is_some_and(|&x| x < 1e-5)).collect();
     let [leaving] = leaving[..] else { panic!("{left:?}") };
     assert!(leaving.len() == shorts.len() && leaving[0] > 1e-4 && leaving.windows(2).all(|x| x[1] <= x[0]),"{leaving:?}");
+}
+
+/// **A root goes over the tool's vertex onto its group's next edge** (`Smooth::advance`, #1104): over
+/// a period of the spiroid's worm's turn a flank's contact, one curve on the flank, comes with its
+/// end along the crest's edge to the worm's end face and goes on along the edge that face cuts the
+/// flank by. At every step a held root is on another chain than the one before it is the same
+/// group's, at the same corner of the tool — as near it as a root moves in a step — and `n · v` is
+/// nought at it; the curve it ends goes on, and no stretch of the chain it left still ends at it.
+/// A root run off its chain's end was lost before, its curve and its stretch with it.
+#[test]
+fn a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge() {
+    let tool = thread();
+    let read = Smooth::read(&tool,TOL).unwrap();
+    let lives = Lives::read(&read,&path(),1.,TAU,24).unwrap();
+    let mut passed = 0;
+    for period in [&lives.ahead,&lives.behind] {
+        for j in 1..period.states.len() {
+            let (a,b) = (&period.states[j-1],&period.states[j]);
+            let w = Twist::body(path().at(period.at[j]).unwrap());
+            for (k,(r,q)) in a.roots.iter().zip(&b.roots).enumerate() {
+                if r.chain == q.chain { continue }
+                assert_eq!(r.group,q.group,"a root handed to another group");
+                assert!(read.chains[q.chain].groups.contains(&q.group));
+                let end = |x: f64,c: usize| x.min(read.chains[c].edges.len() as f64-x);
+                assert!(end(r.x,r.chain) <= 0.5 && end(q.x,q.chain) <= 0.5,"root {k} from {r:?} to {q:?}");
+                assert!(distance(read.chain_at(r.chain,r.x),read.chain_at(q.chain,q.x)) <= 0.1*tool.size(),"root {k} from {r:?} to {q:?}");
+                let (g,v) = (read.chain_g(q.chain,q.group,q.x,&w).unwrap(),w.velocity(read.chain_at(q.chain,q.x)));
+                assert!(g.abs() <= 1e-9*cad_kernel::util::space::norm(v),"root {k}: n · v {g:e}");
+                for (p,piece) in b.pieces.iter().enumerate().filter(|x| b.alive[x.0]) {
+                    let Held::Stretch {chain,ends} = piece else { continue };
+                    assert!(*chain == q.chain || !ends.contains(&Tie::Root(k)),"stretch {p} of chain {chain} ended at a root of chain {}",q.chain);
+                }
+                if b.pieces.iter().zip(&b.alive).any(|(x,&on)| on && matches!(x,Held::Curve {ends,..} if ends.contains(&k))) { passed += 1 }
+            }
+        }
+    }
+    assert!(passed >= 4,"{passed} curves carried over a vertex");
+}
+
+/// **A piece is followed through the very instant its root stands on a vertex of the tool**
+/// (`Smooth::passed`, #1104): each step of the period a root goes over a vertex in is halved to the
+/// roll's rounding on the chain the root is read on, and the piece it ends read at every instant
+/// halved to, the last with the root on the vertex to the rounding, where `n · v` changes sign on
+/// neither chain. A band of a run's walls ends at that instant, and the root was lost there (the
+/// ring from radius 38: "a root of the contact lost between two stations").
+#[test]
+fn a_piece_is_followed_through_the_instant_its_root_is_on_a_vertex() {
+    use cad_kernel::swept::smooth::Followed;
+    let tool = thread();
+    let read = Smooth::read(&tool,TOL).unwrap();
+    let path = path();
+    let lives = Lives::read(&read,&path,1.,TAU,24).unwrap();
+    let mut passed = 0;
+    for period in [&lives.ahead,&lives.behind] {
+        for j in 1..period.states.len() {
+            let (a,b) = (&period.states[j-1],&period.states[j]);
+            for (q,piece) in a.pieces.iter().enumerate().filter(|x| a.alive[x.0] && b.alive[x.0]) {
+                let Held::Curve {ends,..} = piece else { continue };
+                for (e,&k) in ends.iter().enumerate() {
+                    if a.roots[k].chain == b.roots[k].chain { continue }
+                    // (followed from the nearer station, as a wall's rows are)
+                    let near = |s: f64| if (s-period.at[j-1]).abs() <= (period.at[j]-s).abs() { a } else { b };
+                    let chain = |s: f64| match read.followed(near(s),q,&Twist::body(path.at(s).unwrap())) {
+                        Ok(Followed::Curve {on,..}) => on[e].0,
+                        other => panic!("piece {q} at {s}, its root {k} between {:?} and {:?}: {other:?}",a.roots[k],b.roots[k]),
+                    };
+                    let (mut x,mut y) = (period.at[j-1],period.at[j]);
+                    let from = chain(x);
+                    assert_ne!(from,chain(y));
+                    loop {
+                        let m = 0.5*(x+y);
+                        if m == x || m == y { break }
+                        if chain(m) == from { x = m } else { y = m }
+                    }
+                    passed += 1;
+                }
+            }
+        }
+    }
+    assert!(passed >= 4,"{passed} roots over a vertex");
+}
+
+/// **A piece with any point within the reach is read as reaching it** (`Smooth::reaching`, #1104):
+/// at every other station of a period, each piece read against the ring between radii 42 and 50 at
+/// a thousand points of it, one of them within: the piece is near the ring. A stretch was read at
+/// nine points, two and a half millimetres apart and more, and a corner of one within the ring
+/// between two of them ended its run's walls there, open within the blank.
+#[test]
+fn a_piece_with_any_point_within_the_reach_is_read_as_reaching_it() {
+    use cad_kernel::swept::trim::Reach;
+    let tool = thread();
+    let read = Smooth::read(&tool,TOL).unwrap();
+    let path = path();
+    let lives = Lives::read(&read,&path,1.,TAU,24).unwrap();
+    // (the ring thinned to slices, so a piece stands within one by a corner of it as often)
+    let slices: Vec<Reach> = (0..16).map(|i| Reach::Turned {o:[0.;3],z:[0.,0.,1.],inner:42.+0.5*i as f64,r:42.5+0.5*i as f64,span:[-9.,-0.3],lean:[0.;2]}).collect();
+    let mut within = 0;
+    for j in (0..STATIONS).step_by(2) {
+        let (state,pose) = (&lives.ahead.states[j],path.pose(lives.ahead.at[j]).unwrap());
+        for q in (0..state.pieces.len()).filter(|&q| state.alive[q]) {
+            let points: Vec<(f64,f64)> = read.piece_points(state,q,1000).iter().map(|&x| pose.point(x)).map(|x| (x[2],x[0].hypot(x[1]))).collect();
+            for reach in &slices {
+                if !points.iter().any(|&(z,r)| reach.holds(z,r) == Some(true)) { continue }
+                within += 1;
+                assert!(read.reaching(state,q,&pose,reach).is_some(),"piece {q} at station {j}, a point of it within the ring, read as not near it");
+            }
+        }
+    }
+    assert!(within > 200,"{within} readings of pieces within");
 }
 
 /// The spiroid's worm (`tapered::spiroid_worm`, its section turned a radian past half a turn before
@@ -327,4 +457,114 @@ fn the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted() {
     }
     assert!(volumes.iter().all(|v| (v-volumes[0]).abs() <= 1e-10*volumes[0]),"{volumes:?}");
     assert!((volumes[0]/19123.820876361762-1.).abs() <= 1e-7,"{volumes:?}");
+}
+
+/// A spiroid's face gear by its numbers (#1104's fuzz): the worm's taper and pressure angle in
+/// degrees and its height, the offset of the axes, the ring's radii, the turn its thread
+/// starts at, and how many turns of the worm the ring takes.
+#[derive(Clone,Copy,Debug)]
+struct Spiroid { taper: f64,alpha: f64,off: f64,h: f64,ring: [f64;2],phase: f64,teeth: f64 }
+
+impl Spiroid {
+    /// The ring's top at radius `rho`.
+    fn top(&self,rho: f64) -> f64 { -0.3-1.4*(rho-self.ring[0])/(self.ring[1]-self.ring[0]) }
+
+    /// The ring and the worm, screwed past both its ends and cut off at them.
+    fn solids(&self) -> [Brep;2] {
+        let (tt,ta) = (self.taper.to_radians().tan(),self.alpha.to_radians().tan());
+        let (s0,s1) = (-TAU/2.-FRAC_PI_2-1.-self.phase,52.+TAU/2.+FRAC_PI_2+1.);
+        let at = [0.,self.off,self.h];
+        let corner = |u: f64,side: f64| {
+            let x = s0+side*(FRAC_PI_2-u*ta);
+            let r = 6.+x*tt+u;
+            [x,self.off+r*f64::cos(s0),self.h+r*f64::sin(s0)]
+        };
+        let section = polygon(&[corner(-2.5,-1.),corner(2.5,-1.),corner(2.5,1.),corner(-2.5,1.)]);
+        let worm = tapered(&section,at,[1.,0.,0.],s1-s0,s1-s0,self.taper.to_radians()).unwrap();
+        let worm = kept(&kept(&worm,[0.;3],[1.,0.,0.],0.).unwrap(),[52.,0.,0.],[-1.,0.,0.],0.).unwrap();
+        let [ri,ro] = self.ring;
+        let ring = polygon(&[[ri,0.,-9.],[ro,0.,-9.],[ro,0.,self.top(ro)],[ri,0.,self.top(ri)]]);
+        [cad_kernel::build::revolve(&ring,[0.;3],[0.,0.,1.],TAU).unwrap(),worm]
+    }
+
+    /// The worm turning `teeth` times as the ring turns once.
+    fn path(&self) -> Trajectory {
+        let worm = Trajectory::Twist(Screw {origin:[0.,self.off,self.h],axis:[1.,0.,0.],ratio:1.,advance:0.});
+        let gear = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1./self.teeth,advance:0.});
+        Trajectory::Relative {source:Box::new(worm),observer:Box::new(gear)}
+    }
+
+    /// **The definition**: whether some turn of the worm holds the ring's point `q` in its thread —
+    /// between the worm's ends, within 2.5 of the pitch cone, and within the rack's trapezoid of the
+    /// thread's middle. The turn is stepped by the worst of the three's violation over a bound on
+    /// its rate, so no turn that holds it is stepped over.
+    fn removes(&self,q: V) -> bool {
+        const CAP: f64 = 0.5;
+        let (tt,ta) = (self.taper.to_radians().tan(),self.alpha.to_radians().tan());
+        let (rho,a) = (q[0].hypot(q[1]),q[1].atan2(q[0]));
+        let v = rho/self.teeth;
+        let band = v*(1.+tt);
+        let mut t = 0.;
+        while t <= self.teeth*TAU {
+            let (sin,cos) = (a+t/self.teeth).sin_cos();
+            let (x,dy,dz) = (rho*cos,rho*sin-self.off,q[2]-self.h);
+            let r = dy.hypot(dz);
+            let u = r-(6.+x*tt);
+            let (mut e,mut rate) = (-x,v);
+            for (f,k) in [(x-52.,v),(u-2.5,band),(-2.5-u,band)] { if f > e { (e,rate) = (f,k) } }
+            if e <= 0. {
+                let mut xi = (x-dz.atan2(dy)+t).rem_euclid(TAU);
+                if xi >= TAU/2. { xi -= TAU }
+                e = xi.abs()-(FRAC_PI_2-u*ta);
+                if e <= 0. { return true }
+                rate = 1.+v+v/(r-v*CAP).max(1e-3)+ta*band;
+            }
+            t += (e/rate).min(CAP).max(1e-12);
+        }
+        false
+    }
+}
+
+/// **Spiroids off the nominal's numbers are hobbed as they are defined** (#1104), each refused
+/// before: a taper of 2.5°, a wall begun 1.3e-5 of a radian off the instant its fold leaves, its
+/// face's loop open there; one of 6.5°, a contact root over the worm's end
+/// within the reach, its piece lost there; the ring between radii 42 and 50 and a worm of its own
+/// taper, angle, offset, height and turn, their walls ended within the ring at a corner of a stretch
+/// the points read of it missed; and 27 teeth and an offset of 32, their teeth cut to points within
+/// the ring where one space runs into the next, no space's walls a shell of their own
+/// (`generated::Across`). Each a sound solid, its volume the build's own to 1e-8 and, read by
+/// the definition at 4000 points spread through the ring, no point of them on the other side of it
+/// from the definition but within a thousandth of the boundary.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, minutes: six spiroids hobbed whole")]
+fn spiroids_off_the_nominal_are_hobbed_as_they_are_defined() {
+    let nominal = Spiroid {taper:5.,alpha:20.,off:30.,h:6.,ring:[40.,52.],phase:0.,teeth:30.};
+    for (case,volume) in [
+        (Spiroid {taper:2.5,..nominal},22891.1766872731),
+        (Spiroid {taper:6.5,..nominal},16427.5300124808),
+        (Spiroid {ring:[42.,50.],..nominal},12771.6070615062),
+        (Spiroid {teeth:27.,..nominal},17278.0543205161),
+        (Spiroid {off:32.,..nominal},18312.4719959750),
+        (Spiroid {taper:4.387,alpha:20.133,off:31.968,h:6.785,phase:2.311,..nominal},21665.8249743665),
+    ] {
+        let [ring,worm] = case.solids();
+        let tol = cad_kernel::geom::tolerance(ring.size());
+        let cut = cad_kernel::sweeps::cut_from(&ring,&worm,&case.path(),[0.,case.teeth*TAU],0.01,tol).unwrap_or_else(|e| panic!("{case:?}: {e:?}"));
+        cut.check(tol).unwrap_or_else(|e| panic!("{case:?}: {e}"));
+        let built = cad_kernel::props::volume(&cut);
+        assert!((built/volume-1.).abs() <= 1e-8,"{case:?}: {built}");
+        let located = cad_kernel::query::Located::new(&cut,tol);
+        let kept = |q: V| q[2] <= case.top(q[0].hypot(q[1])) && !case.removes(q);
+        // (the points a lattice's of three irrational steps)
+        let [ri,ro] = case.ring;
+        for i in 1..=4000 {
+            let f = |step: f64| (i as f64*step).fract();
+            let (rho,a) = ((ri*ri+f(0.8191725133961645)*(ro*ro-ri*ri)).sqrt(),TAU*f(0.6710436067037893));
+            let q = [rho*a.cos(),rho*a.sin(),-9.+8.7*f(0.5497004779019703)];
+            let is = kept(q);
+            if (located.solid_place(q) == cad_kernel::query::Place::In) == is { continue }
+            let beside = (0..3).any(|k| [-1e-3,1e-3].iter().any(|&d| { let mut x = q; x[k] += d; kept(x) != is }));
+            assert!(beside,"{case:?}: {q:?} {} by the definition",if is { "kept" } else { "removed" });
+        }
+    }
 }

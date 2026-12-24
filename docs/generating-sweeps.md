@@ -65,7 +65,7 @@ sweep is asked T1, T2, M1, E0 and E1 as above, then (`solid::constant_twist`):
 | --- | --- | --- | --- |
 | S1 | The characteristic is regular through the reach and a margin past it: no ring is about to lose its two roots (a double point, where the curve turns back on the ring), none is stationary, and the walk never jumps at a concave corner. | The sheet is one regular curve carried along; at a convex corner it runs round the corner's fan (below), and where both faces meet the corner at one point it is creased there (#684 V, below). | The face or the corner, and the ring. |
 | S2 | At most one characteristic point of a ring reaches the blank, and every point that does lies on one stretch. | One sheet per placement, one point per station. | The second point. |
-| S3 | The characteristic never runs along the screw's velocity: `(c′ × v)·n` keeps one sign and stays above `least_factor`. | A zero is a fold of the sheet. Signed, so a fold passed between two samples is seen by the sign it turned. | The face and the factor. |
+| S3 | The characteristic never runs along the screw's velocity: `(c′ × v)·n` keeps one sign and stays above `least_factor`. | A zero is a fold of the sheet. Read at each node in closed form and signed by `F″` (#1119), so a node past a fold is refused by itself. | The face and the factor. |
 | S4 | The section square to the axis (each characteristic point carried along its path to one height) does not cross itself. | The sheet is the same at every height, turned and raised, so it meets itself exactly where its section does. | The two points. |
 
 The walk samples `rows` rings along every face, then samples the stretch it found `rows` times
