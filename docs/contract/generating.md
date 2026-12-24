@@ -297,7 +297,12 @@ checked. A rack is in the class (#61): a prism tool with its caps clear of the b
 roll, `NormalVelocity::Affine`), sectioned along its extrusion (`brep::sweep::cutter`, a station a
 distance), flat caps joined across sector sides (`brep::pattern`, `Kept::Flat`); a blank reaching
 its axis is built whole. `tests/rack_cut.rs`, `examples/generation/rack_cut_gear.sv`. A fold is
-the sign of the area factor times the contact condition's rate. A fold on a flat face under a
+the sign of the area factor times the contact condition's rate `f_t`, and both are read off one
+closed form (#1119, `admission::area_factor`): the factor is `−F″/f_t` and the product `−F″`, `F″`
+the second rate by the roll of the fixed point's distance from the tool, as the smooth road reads
+its folds (`smooth::second_rate_of`, from the face's exact second partials, `ToolSurface::second`),
+so nothing is read beside the point; gate
+`swept_folds::an_area_factor_is_the_second_rate_over_the_first`. A fold on a flat face under a
 rack's roll (a slide square to the turn's axis) whose contacts in the blank reach past `R sin² αₜ`
 inside the pitch line — R the slide's advance a radian over the turn's rate, αₜ the face normal's
 slant from the slide with its part along the axis dropped — is an undercut, and E3 says it so

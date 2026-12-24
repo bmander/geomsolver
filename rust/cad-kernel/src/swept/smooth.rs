@@ -1302,18 +1302,26 @@ pub(super) fn partials(s: &Surface,uv: Uv,su: V,sv: V) -> (V,V,V) {
 /// is not defined.
 pub(crate) fn second_rate(s: &Surface,uv: Uv,w: &Twist,dw: &Twist) -> Option<(f64,f64)> {
     let (x,su,sv) = s.d1(uv);
+    let v = w.velocity(x);
+    let f = second_rate_of([su,sv],|| partials(s,uv,su,sv),v,dw.velocity(x),w.omega)?;
+    let terms = norm(w.omega)*norm(v)+norm(w.omega).powi(2)*norm(x)+norm(dw.omega)*norm(x)+norm(dw.v0);
+    Some((f,terms))
+}
+
+/// **`F″` of the rates it is made of** (#1119): a surface's partials `[Su, Sv]` and `(Suu, Suv,
+/// Svv)` at a point where the tool touches, the point's velocity `v` on the tool, that velocity's
+/// own rate by the roll with the point held, `ω′ × x + v₀′`, and `ω` — for whatever holds a surface
+/// by its partials (`second_rate`'s B-rep surfaces, `admission`'s tool faces). None where the
+/// normal is not defined.
+pub(crate) fn second_rate_of([su,sv]: [V;2],second: impl FnOnce() -> (V,V,V),v: V,rate: V,omega: V) -> Option<f64> {
     let n = crate::util::space::cross(su,sv);
     let size = norm(n);
     if !(size > 0.) { return None }
     let n = scale(n,1./size);
-    let v = w.velocity(x);
-    let (suu,suv,svv) = partials(s,uv,su,sv);
+    let (suu,suv,svv) = second();
     let [a,b] = crate::geom::solved(su,sv,v);
     let curving = crate::util::space::add(crate::util::space::add(scale(suu,a*a),scale(suv,2.*a*b)),scale(svv,b*b));
-    let f = -dot(n,curving)-dot(n,crate::util::space::add(dw.v0,crate::util::space::cross(dw.omega,x)))
-        +dot(n,crate::util::space::cross(w.omega,v));
-    let terms = norm(w.omega)*norm(v)+norm(w.omega).powi(2)*norm(x)+norm(dw.omega)*norm(x)+norm(dw.v0);
-    Some((f,terms))
+    Some(-dot(n,curving)-dot(n,rate)+dot(n,crate::util::space::cross(omega,v)))
 }
 
 /// How much of the terms `F″` is made of it is read as nought within (`Smooth::folding`): a curve

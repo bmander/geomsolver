@@ -106,6 +106,21 @@ impl ToolSurface {
     pub fn at(&self,u: f64,v: f64) -> Result<SurfacePoint,Error> {
         match self { ToolSurface::Revolved(s) => s.at(u,v),ToolSurface::Extruded(s) => s.at(u,v),ToolSurface::Cap(s) => s.at(u,v) }
     }
+    /// Its second partials `(Suu, Suv, Svv)` at `(u, v)`, `s` the point there (`at`), in closed form:
+    /// what `F″` reads its curvature by (`smooth::second_rate_of`, #1119).
+    pub(crate) fn second(&self,u: f64,v: f64,s: &SurfacePoint) -> Option<(V,V,V)> {
+        match self {
+            ToolSurface::Revolved(r) => r.second(u,v,s),
+            ToolSurface::Cap(_) => Some(([0.;3],[0.;3],[0.;3])),
+            ToolSurface::Extruded(e) => {
+                let near = e.edge.second(u);
+                Some(match e.side {
+                    Side::Straight(_) => (near,[0.;3],[0.;3]),
+                    Side::Leaning(far) => (lerp(near,far.second(u),v),sub(far.at(u).1,e.edge.at(u).1),[0.;3]),
+                })
+            }
+        }
+    }
     pub fn name(&self) -> &str {
         match self { ToolSurface::Revolved(s) => &s.name,ToolSurface::Extruded(s) => &s.name,ToolSurface::Cap(s) => &s.name }
     }
@@ -178,6 +193,17 @@ impl Edge {
         let (sn,cs) = start.dsin_cos();
         let turn = sweep.signum();
         Edge::Round {center,a:vector(r*cs,r*sn),b:vector(-turn*r*sn,turn*r*cs),sweep:sweep.abs()}
+    }
+
+    /// Its second derivative in `u`.
+    fn second(&self,u: f64) -> V {
+        match *self {
+            Edge::Line {..} => [0.;3],
+            Edge::Round {a,b,sweep,..} => {
+                let (sn,cs) = (u*sweep).dsin_cos();
+                scale(add(scale(a,cs),scale(b,sn)),-sweep*sweep)
+            }
+        }
     }
 
     /// The edge's point at fraction `u` of it, and its derivative in `u`.
