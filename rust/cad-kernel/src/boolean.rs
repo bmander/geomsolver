@@ -17,6 +17,8 @@ use crate::util::space::{distance,norm,scale};
 use std::collections::{BTreeMap,BTreeSet};
 
 const TAU: f64 = std::f64::consts::TAU;
+/// How many of a solid's faces are boxed on every core from (`par::over`).
+const MANY: usize = 32;
 
 /// What a Boolean keeps.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -1683,7 +1685,10 @@ impl<'a> Arrangement<'a> {
             }
         }
         let cuts = vec![Vec::new();edges.len()];
-        let boxes = Sides::new(n,|s| (0..solids[s].faces().len()).map(|i| located[s].face_box(i)).collect::<Vec<_>>());
+        let boxes = Sides::new(n,|s| {
+            let faces: Vec<usize> = (0..solids[s].faces().len()).collect();
+            crate::util::par::over(MANY,&faces,|&i| located[s].face_box(i))
+        });
         let pad = tol.pad();
         // the box each solid's faces fill, and the faces of each clear of every other's (`Arranged::clear`)
         let reach = Sides::new(n,|s| boxes[s].iter().fold(super::geom::EMPTY,|mut r,b| { super::geom::widen(&mut r,*b); r }));
@@ -1728,13 +1733,15 @@ impl<'a> Arrangement<'a> {
     /// that face.
     fn classed(&mut self) {
         let reach = self.tol.on_curve();
-        let mut faces: Vec<(Side,usize,Box3)> = Vec::new();
+        let mut faces: Vec<(Side,usize)> = Vec::new();
         for s in self.solids.all() {
             for fi in 0..self.solids[s].faces().len() {
                 if self.clear[s][fi] || self.solids[s].faces()[fi].loops.is_empty() { continue }
-                faces.push((s,fi,super::flush::face_box(self.solids[s],&self.solids[s].faces()[fi])));
+                faces.push((s,fi));
             }
         }
+        let faces: Vec<(Side,usize,Box3)> = crate::util::par::over(MANY,&faces,|&(s,fi)|
+            (s,fi,super::flush::face_box(self.solids[s],&self.solids[s].faces()[fi])));
         let surface = |k: usize| &self.solids[faces[k].0].faces()[faces[k].1].surface;
         // each class rooted at its lowest face, the lower root kept where two are joined (so the
         // classes are the same whichever order the pairs are read in)
