@@ -97,15 +97,19 @@ pub struct Component {
     /// (`symmetric((a, la), (b, lb))`).  Empty for a family that says no such thing, and for every
     /// other component.  What the elaborator does with it is `flatten::same`.
     pub symmetric: Vec<Vec<Name>>,
+    /// `component inv(a: Angle) := tan(a) * 1rad - a` — **a function of numbers** (#825): its
+    /// expression, and where it stands.  No instance of it is made: a call is a number, and means
+    /// what writing the expression out where it stands would mean (`crate::numbers`).
+    pub number: Option<(String, Span)>,
 }
 
 impl Component {
-    /// **A braced definition** (#562): named, and no family of sets — a function of its
+    /// **A braced definition** (#562): named, no family of sets and no function of numbers — a function of its
     /// arguments and of the frame its instance stands in, which the elaborator holds every one to
     /// (`parts::check`): its own unknowns determined by its own rows, its inputs held, and no row
     /// about its operands alone.  Solved flat as any component is.
     pub fn braced(&self) -> bool {
-        self.name.is_some() && self.set.is_none()
+        self.name.is_some() && self.set.is_none() && self.number.is_none()
     }
 }
 
@@ -538,6 +542,9 @@ pub struct ClaimOver {
     /// flattener writes into `from` and `to` (#633).
     pub declared: bool,
     pub body: Vec<Stmt>,
+    /// The claims over measurements in the body, by their places in
+    /// `Expansion::measured_claims`: the flattener's, which takes them out of `body`.
+    pub measured: Vec<u32>,
     pub span: Span,
 }
 
@@ -625,6 +632,11 @@ impl Instance {
     /// reads (#143) — what a dimension reading the formal is drawn and edited at.
     pub fn given(&self, formal: &str) -> Option<Span> {
         self.args.iter().find_map(|a| match (&a.label, &a.value) {
+            // a call of a function written out (#825): longer than what the source holds, which
+            // is what stands past the label
+            (Some(l), InstVal::Expr(t)) if l.text == formal && t.contains(crate::expr::AS) => {
+                Some(Span::new(l.span.hi as usize + 1, a.span.hi as usize))
+            }
             (Some(l), InstVal::Expr(t)) if l.text == formal => {
                 Some(Span::new(a.span.hi as usize - t.len(), a.span.hi as usize))
             }

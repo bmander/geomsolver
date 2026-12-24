@@ -106,9 +106,16 @@ pub fn to_program(sk: &Sketch) -> Program {
         .collect();
     // a set's derivative row (§6.21) is one no flat statement spells: a flat program keeps the
     // contact and the set's rows at it, and says nothing of the tangency
-    let stated = sk.user_constraints().into_iter()
-        .filter(|c| c.along.is_none() && !c.kind.of_source());
-    for c in stated.chain(along.iter()) {
+    let stated: Vec<&Constraint> = sk.user_constraints().into_iter()
+        .filter(|c| c.along.is_none() && !c.kind.of_source()).collect();
+    // a contact whose place is bounded is one statement with its bound, `p coincident(t in (0,
+    // 1)) k`, which says both (#109)
+    let said = |i: usize| stated.get(i + 1).is_some_and(|b| b.kind.places()
+        && stated[i].kind.operator().is_some_and(|(w, _)| w == "coincident")
+        && !stated[i].kind.places() && stated[i].entities() == b.entities()
+        && stated[i].free.is_none());
+    let whole = (0..stated.len()).filter(|&i| !said(i)).map(|i| stated[i]);
+    for c in whole.chain(along.iter()) {
         p.push(StmtKind::Relation(renamed(lift_relation(sk, c), &names)));
     }
     // every held number is said, with what it is held at; a plane's origin is not, since the
@@ -145,7 +152,10 @@ fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
     let free = sk.free_vars.iter().filter(|(_, &p)| !sk.params[p as usize].fixed).map(|(n, &p)| {
         (n, p, sk.free_dimensions.get(n).and_then(|&d| Ty::of_dim(d)).unwrap_or(Ty::Scalar))
     });
-    let shared = sk.shared.iter().map(|(n, s)| (n, s.param, Ty::Scalar));
+    // a place the dimensions read too is declared once, the kind of number they read it as
+    let shared = sk.shared.iter()
+        .filter(|(n, s)| sk.free_vars.get(*n) != Some(&s.param) || sk.params[s.param as usize].fixed)
+        .map(|(n, s)| (n, s.param, Ty::Scalar));
     free.chain(shared)
         .map(|(name, p, ty)| {
             StmtKind::Param(ParamDecl {
@@ -542,6 +552,31 @@ pub(crate) fn lift_relation(sk: &Sketch, c: &Constraint) -> Relation {
     // a claim's block is kept by its index (#460), which the printer refuses rather than write
     // the block's statements loose, where they would restrict the drawing
     let witness = c.witness.map(crate::syntax::StmtId);
+    // a contact's place bounded is written as the contact over its interval (#645, #109)
+    if let (true, Some(b), Some(i)) = (c.kind.places(), c.bound, c.kind.dimension_slot()) {
+        let end = |a: Option<Arg>| (a.map_or(String::new(), |a| crate::syntax::sel_text(&a)),
+                                    Span::default());
+        let ops = args.iter().filter_map(|a| match a {
+            Some(Arg::Ref(r)) => Some(r.clone()),
+            _ => None,
+        }).collect();
+        let hi = b.hi.map(|h| end(lift_arg(sk, c.kind.dimension_kind(), &CArg::Num(h))));
+        // and a curve's place where it stands, as the contact's own statement says it
+        let place = c.kind.param_slots().first().and_then(|&(k, t)| Some(crate::syntax::OpArg::Slot {
+            key: crate::syntax::Name::new(t), arg: args[k].clone()? }));
+        let within = crate::syntax::OpArg::Within {
+            key: crate::syntax::Name::new("t"), cmp: b.cmp, lo: end(args[i].clone()), hi };
+        let form = crate::syntax::RelationForm::Written(crate::syntax::Written {
+            word: crate::syntax::Name::new("coincident"),
+            fixity: crate::constraints::Fixity::Infix,
+            ops,
+            args: std::iter::once(within).chain(place).collect(),
+            span: Span::default(),
+            rates: Vec::new(),
+            lowered: crate::syntax::Lowered::No,
+        });
+        return Relation { claim: c.claim, witness, ..Relation::of(form) };
+    }
     let mut rel = Relation { claim: c.claim, witness, ..built(c.kind, args) };
     // a bound is said as one (§9.6), its interval's high end in the document's units
     let form = &mut rel.form;

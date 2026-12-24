@@ -1032,7 +1032,7 @@ before ports 0.9 s to 0.4 s.
   (`std`: `std.StandardDatums`, `std.FrameDatums`, `std.Turned`), in the Makefile's `RUST_SRC`,
   and **the rest of it is modules under `std`** ([0.195]), `rust/lib/std/*.sv`, each linked by its
   own `use` and nothing more: `std.place` (the placement words), `std.shapes`, `std.sets`,
-  `std.rounds`, `std.panels`, `std.stations`, `std.motion` and ([0.199]) `std.solids`.  No name
+  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids` and ([0.283]) `std.gears`.  No name
   is defined in two of them, and `library::home(under, name)` says which module under a path
   defines a name, by what a `use` may import (`program::defines`), over the library linked once
   and kept — read only to word a refusal: `std.Sphere` (`resolve_named`), `use std (horizontal)`
