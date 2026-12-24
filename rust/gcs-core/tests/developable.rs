@@ -608,7 +608,7 @@ in up {{
   fix((0mm, 0mm)) d
   fix((30mm, 0mm)) e
   fix((0mm, 30mm)) g
-  bow := arc(center: d, from: e, to: g)
+  bow := arc(center: d, start: e, end: g)
   ring := circle(center: d)
   radius(30mm) ring
 }}
