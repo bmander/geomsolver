@@ -1313,6 +1313,8 @@ pub(crate) struct Shared {
     /// each pair found to meet in no curve but rest on one another at a point alone
     /// (`ssi::meeting_resting`), in either order: that point (#994)
     rests: std::collections::BTreeMap<(usize,usize),V>,
+    /// the edges each pair's meeting is settled on (#976, `settle`), in either order
+    settled: std::collections::BTreeMap<(usize,usize),Vec<Curve>>,
     /// each index given a class of faces at once (`class`): two of one kind are apart by
     /// construction, read by no region (#994)
     classed: std::collections::BTreeSet<usize>,
@@ -1421,6 +1423,19 @@ impl Shared {
         self.given.entry((i.min(j),i.max(j))).or_default().extend(curves.iter().cloned());
         self.touches.entry((i.min(j),i.max(j))).or_default().extend(touches.iter().copied())
     }
+    /// Surface `i`: the first of its index.
+    pub(crate) fn surface(&self,i: usize) -> &Surface { &self.surfaces[i] }
+    /// **Surfaces `i` and `j`'s meeting settled on `edge`**, an operand's own edge they touch along,
+    /// and `curves` (#976, `boolean`'s `Arrangement::seamed`): given from here on, in either order,
+    /// whatever was found of it.
+    pub(crate) fn settle(&mut self,i: usize,j: usize,edge: Curve,mut curves: Vec<Curve>) {
+        self.settled.entry((i.min(j),i.max(j))).or_default().push(edge.clone());
+        curves.push(edge);
+        self.was_given.insert((i.min(j),i.max(j)));
+        for key in [(i,j),(j,i)] { self.meetings.insert(key,Ssi::Curves(curves.clone())); }
+    }
+    /// The edges surfaces `i` and `j`'s meeting is settled on (`settle`), in either order.
+    pub(crate) fn settled(&self,i: usize,j: usize) -> &[Curve] { self.settled.get(&(i.min(j),i.max(j))).map_or(&[],|v| &v[..]) }
     /// The points surfaces `i` and `j` are given to touch at beside their curves (#942 F3), in
     /// either order: none where none were given.
     pub(crate) fn given_touches(&self,i: usize,j: usize) -> Vec<V> { self.touches.get(&(i.min(j),i.max(j))).cloned().unwrap_or_default() }

@@ -1519,6 +1519,8 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     for g in &given { arr.shared.give(&g.surfaces[0],&g.surfaces[1],&g.curves,&g.touches,tol); }
     // 0. every face that may meet another operand's given its surface's index at once (#994)
     arr.classed();
+    // the meetings an operand's own edge places, where its two surfaces touch along it (#976)
+    arr.seamed();
     // 1. every edge against every face of the other solid: where it crosses, a vertex on both
     let mut crossings = arr.crossings()?;
     // a root met flatly that is a crossing found besides is that crossing (`flat_roots`)
@@ -1779,6 +1781,71 @@ impl<'a> Arrangement<'a> {
         }
     }
 
+    /// **An operand's own edge is its two faces' surfaces' meeting where they touch along it**
+    /// (#976, #711): a lobe's arc drawn to end on a blend's through points rounded to five decimals
+    /// is tangent to it but for that rounding — the two cylinders cross at the joint at 1e-6 rad and
+    /// again micrometres on, a lens thinner than the tolerance between, or pass a hair apart. That
+    /// contact is a double root, placed by the surfaces alone only to the band over which they stay
+    /// within the tolerance of each other; the edge, which both faces end on, places it. So where
+    /// another operand has a face on either surface (a boss on the lobe's own circle), what their
+    /// closed form finds in that band beside the edge is the edge's own curve, once, for every phase
+    /// that asks: nothing is left a second line beside it, a face either side. A crossing past the
+    /// band, the two parted between it and the edge (`touching_between`), is another, and stays.
+    fn seamed(&mut self) {
+        use super::geom::Curve;
+        let tol = self.tol;
+        let mut on: Vec<BTreeSet<Side>> = Vec::new();
+        for (&(s,_),&i) in &self.surface_of {
+            if on.len() <= i { on.resize(i+1,BTreeSet::new()); }
+            on[i].insert(s);
+        }
+        for s in self.solids.all() {
+            let solid: &'a Brep = self.solids[s];
+            let mut sides: Vec<Vec<usize>> = vec![Vec::new();solid.edges().len()];
+            for (fi,f) in solid.faces().iter().enumerate() {
+                let Some(&i) = self.surface_of.get(&(s,fi)) else { continue };
+                for co in f.loops.iter().flatten() { if !sides[co.edge.index()].contains(&i) { sides[co.edge.index()].push(i) } }
+            }
+            for (e,sides) in solid.edges().iter().zip(&sides) {
+                let (&[i,j],EdgeCurve::Curve(c)) = (&sides[..],&e.curve) else { continue };
+                if !matches!(c,Curve::Line {..} | Curve::Circle(..)) || self.shared.given(i,j) { continue }
+                if ![i,j].iter().any(|&i| on[i].iter().any(|&o| o != s)) { continue }
+                let (a,b) = (self.shared.surface(i).clone(),self.shared.surface(j).clone());
+                let at: Vec<V> = (0..=4).map(|k| c.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/4.)).collect();
+                let touching = |p: &V| norm(crate::util::space::cross(a.gradient(*p),b.gradient(*p))) < super::ssi::SHALLOW;
+                if !at.iter().all(touching) { continue }
+                let Ssi::Curves(found) = self.shared.meeting(i,j,tol) else { continue };
+                // which of the curves found are the edge: each point of it nowhere parted from
+                // that curve
+                let is_edge = |k: &Curve| k.kind() == c.kind()
+                    && at.iter().all(|&p| touching_between(&a,&b,p,k.point(k.inverse(p)),tol));
+                let (beside,kept): (Vec<Curve>,Vec<Curve>) = found.into_iter().partition(is_edge);
+                if matches!(&beside[..],[k] if at.iter().all(|&p| distance(k.point(k.inverse(p)),p) <= tol.length())) { continue }
+                if super::debug() { eprintln!("brep: an edge of {} near {:?} is the meeting of the two surfaces touching along it, for {} found",s.name(),at[2],beside.len()) }
+                self.shared.settle(i,j,c.clone(),kept);
+            }
+        }
+    }
+
+    /// **Where two edges cross at `root` (the first's parameter there, and the point) beside an edge
+    /// a face of each touches the other's along** (`seamed`): on that edge — the boss's rim on the
+    /// lobe's own circle, drawn in the plate's bottom, crosses the blend's arc at the joint and
+    /// not again micrometres on — and else where they were found to.
+    fn on_settled(&mut self,(c,mine,s): (&super::geom::Curve,&[usize],Side),(gc,theirs,other): (&super::geom::Curve,&[usize],Side),root: (f64,V)) -> (f64,V) {
+        let reach = self.tol.on_curve();
+        for &h in mine { for &g in theirs {
+            let (i,j) = (self.surface_index(s,h),self.surface_index(other,g));
+            for k in self.shared.settled(i,j) {
+                let q = k.point(k.inverse(root.1));
+                let t = c.inverse(q);
+                if distance(c.point(t),q) > reach || distance(gc.point(gc.inverse(q)),q) > reach { continue }
+                if !touching_between(self.shared.surface(i),self.shared.surface(j),root.1,q,self.tol) { continue }
+                return (c.period().map_or(t,|p| super::geom::around(t,root.0-0.5*p,p)),q)
+            }
+        } }
+        root
+    }
+
     /// **What an edge bounding operand `s`'s faces `bounds` is known to meet operand `other`'s face
     /// `fi`'s surface on** (#990): an edge lies in each of its own faces' surfaces, so it meets
     /// that surface only where one of those does. All along it where one of its faces lies on that
@@ -2014,9 +2081,13 @@ impl<'a> Arrangement<'a> {
                 Meets::Along => {
                     found.along_face[other][fi].push(we);
                     while let Some(((_,g),roots)) = crossed.next_if(|((at,_),_)| *at == k) {
-                        for (t,q) in roots? {
-                            self.say.along_crosses(s,i,c,fi,g.raw(),q);
+                        let EdgeCurve::Curve(gc) = &theirs[g].curve else { continue };
+                        let mut last = None;
+                        for root in roots? {
+                            let (t,q) = self.on_settled((c,&bounded[s][i],s),(gc,&bounded[other][g.index()],other),root);
                             let v = self.pool.at(q);
+                            if last.replace(v) == Some(v) { continue }
+                            self.say.along_crosses(s,i,c,fi,g.raw(),q);
                             self.cuts[we].push((t,v));
                             let wg = self.working(other,g.index());
                             if !found.beside[wg].contains(&v) { found.beside[wg].push(v); }
@@ -5592,6 +5663,14 @@ pub(crate) fn parameters(b: &Brep,fi: usize,whole: bool) -> [[f64;2];2] {
 /// along a spline's two tubes, a seed laid 1.0 off the other's patch was traced from and refused as
 /// the two meeting at 0.19° (#942 T1d-ring).
 fn off_patch(s: &super::geom::Surface,p: V,tol: Tol) -> bool { s.bounded() && distance(s.point(s.inverse(p)),p) > tol.near() }
+
+/// Whether two surfaces stay within half the reach an edge along the one is an edge along the
+/// other at (`Tol::on_curve`, and `complex`'s `turned_back`) of one another all the way from `p` to
+/// `q`: what lies between is no more than their touch.
+fn touching_between(a: &super::geom::Surface,b: &super::geom::Surface,p: V,q: V,tol: Tol) -> bool {
+    (0..=8).all(|i| { let x = crate::util::space::lerp(p,q,i as f64/8.); let on = a.point(a.inverse(x));
+        distance(on,b.point(b.inverse(on))) <= tol.pad() })
+}
 
 /// Raw seeds only. All face-specific exclusions, edge seeds and tracing
 /// are applied anew. An arrangement fixes the tolerance. Surface classes

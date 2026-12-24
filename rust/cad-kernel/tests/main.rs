@@ -82,6 +82,7 @@ mod rounds_together;
 mod run_ends;
 mod shallow_ends;
 mod tangent_ends;
+mod tangent_rounded;
 mod flat_stretches;
 mod net_ends;
 mod knot_seams;

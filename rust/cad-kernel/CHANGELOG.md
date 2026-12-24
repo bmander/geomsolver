@@ -65,6 +65,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A round's piece gives the Booleans its contact with a sheet too, where
   the contact lies on the sheet all along: the search for places a canal
   touches the sheet it rolls on ran for minutes.
+- A solid standing on a face whose neighbours are tangent to it only to the
+  rounding of what they are drawn through (a boss on a lobe of a blended
+  outline kept to five decimals) is combined: it was refused.
 - A traced meeting one smooth cubic is left off is fitted piece by piece
   between the knots where either surface's curvature jumps.
 - A flat root beside its edge's own end is that end, where a face of the

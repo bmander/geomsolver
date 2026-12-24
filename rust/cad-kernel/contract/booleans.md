@@ -298,9 +298,10 @@ refused.
 `swept_rings::the_tumbling_torus_is_built_at_every_spelling_of_its_motion`.
 
 **Two ways in that a step in turns the other way round are one way where they stood apart by no more
-than the tolerance** (#942, `complex::turned_back`): `g` apart at the edge and `h` the other way a
+than that reach** (#942, `complex::turned_back`): `g` apart at the edge and `h` the other way a
 step `s` in, their curvatures `2 (g − h) / s` apart across it bring them back across one another
-having stood apart in the edge's order by `g² s / 4 (g − h)` at most, and within a tolerance that
+having stood apart in the edge's order by `g² s / 4 (g − h)` at most, and within `ON_CURVE`
+tolerances, the reach an edge along the one is an edge along the other at (#976), that
 order is none the complex holds — they are ordered as a run of tangent ways, a step in, however far
 apart they leave the edge.
 `arrangement::a_sheet_tangent_to_a_face_at_the_tolerance_is_ordered_round_its_rim_by_a_step_in` (a
@@ -644,6 +645,24 @@ for 37 s of the cores' time, and is now read with no search
 (`arrangement::an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends`, a drum's rim
 along a quarter given as its meeting with a cone flaring from it, cut at the quarter's ends to the
 rounding).
+
+## Where two surfaces touch along an operand's own edge, that edge is their meeting there
+
+**Gate:** `tangent_rounded::a_boss_on_a_lobe_its_blends_miss_being_tangent_to_builds`.
+
+Two arcs drawn through points kept to five decimals are tangent but for that rounding: they cross at
+their joint at a microradian and again micrometres on, a lens thinner than the tolerance between, or
+pass a hair apart. That contact is a double root, which the surfaces alone place only to the band
+they stay within the tolerance of each other over, while the joint's edge, which both faces end on,
+places it. So where another operand has a face on either surface, `Arrangement::seamed` settles their
+meeting on the edge's own curve before any phase asks (`Shared::settle`): what their closed form
+finds beside the edge, the two nowhere standing `Tol::pad` apart between, is that edge, and a
+crossing past such a lens is another and stays. An edge drawn in the plane of a face it lies along
+crosses the joint's other arc there too (`on_settled`). Every phase then reads one line, bit for bit
+(#976, and #711 of a touch along an edge). Found by each phase for itself and matched by distance, it
+was laid a second time a few micrometres from the joint, and the two faces round it had no order: a
+boss on a lobe of a blended outline, refused at five decimals and built at seven. A touch no operand
+has an edge at (a plane grazing the middle of a round wall) is not placed by this.
 
 ## A touch run reaching an edge's own end is that end
 
