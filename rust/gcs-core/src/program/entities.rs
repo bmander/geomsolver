@@ -1367,7 +1367,7 @@ fn seed_eval(
 /// stands, and a ring's turned copy (§12.3) is its representative's place turned, never its own
 /// seed — so each write turns the copies over what it moved at once, and a seed read later in
 /// statement order reads a copy where the solve will put it (#225).
-struct Seeds<'h> {
+pub(super) struct Seeds<'h> {
     held: &'h BTreeSet<u32>,
     derived: Vec<crate::model::Derivation>,
     /// The derivations over each base parameter, by index into `derived`.
@@ -1389,7 +1389,7 @@ impl<'h> Seeds<'h> {
         Seeds { held, derived, over, copies }
     }
 
-    fn write(&self, sk: &mut Sketch, p: u32, v: f64) {
+    pub(super) fn write(&self, sk: &mut Sketch, p: u32, v: f64) {
         if sk.params[p as usize].fixed || self.held.contains(&p) || self.copies.contains(&p) {
             return;
         }
@@ -1407,8 +1407,11 @@ impl<'h> Seeds<'h> {
 /// in a `hint`.  Twice round, so a closed walk whose first corner its last step places starts
 /// there.  Only a step in the view the line is drawn in is walked: one measured in a frame of its
 /// own is read in space, and its corner left where it was minted.
-pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet<u32>) {
-    use crate::constraints::{step_word, Arg, CKind, OrdinateForm as F};
+/// It goes on through an arc touching the runs either side of it, a corner round's (`rounds`)
+/// among them (`super::bends`, #338).
+pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet<u32>,
+                         rounds: &BTreeSet<usize>) {
+    use crate::constraints::{step_word, Arg};
     let steps: Vec<usize> = (0..sk.constraints.len())
         .filter(|&i| {
             let c = &sk.constraints[i];
@@ -1426,6 +1429,7 @@ pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet
         })
         .collect();
     let seeds = Seeds::new(sk, held);
+    let bends = super::bends::bends(sk, &steps, &scattered, rounds);
     for _ in 0..2 {
         for &i in &steps {
             let c = &sk.constraints[i];
@@ -1436,36 +1440,12 @@ pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet
             if !scattered.contains(&q) {
                 continue;
             }
-            let form = match c.kind.form_slot().and_then(|k| c.args.get(k)) {
-                Some(Arg::Int(f)) => F::from_int(*f),
-                _ => continue,
-            };
-            let at = sk.point_xy(p);
-            // a number the flattener left naming something reads an unknown, which has no place
-            // to start from yet: walked at its provisional zero, the line would start collapsed
-            // onto its own start, a stationary point of every direction read off it
-            let unknown = |t: &str| {
-                crate::expr::parse_in(t, sk.units).map_or(true, |p| !p.body.deps().is_empty())
-            };
-            // an ordinate's number, read only of an ordinate: a level's slot there is its word
-            let number = || match c.args.get(3) {
-                Some(Arg::Expr(x)) if unknown(&x.text) => None,
-                a => a.map(|a| a.value(sk)),
-            };
-            let (axis, value) = match (c.kind, form) {
-                (CKind::Ordinate, F::PageU) => (0, number().map(|d| at.0 + d)),
-                (CKind::Ordinate, F::PageV) => (1, number().map(|d| at.1 + d)),
-                (CKind::Ordinate, F::CoordU) => (0, number()),
-                (CKind::Ordinate, F::CoordV) => (1, number()),
-                (CKind::Level, F::PageU | F::CoordU) => (0, Some(at.0)),
-                (CKind::Level, F::PageV | F::CoordV) => (1, Some(at.1)),
-                _ => continue,
-            };
-            let (Some(v), Some(&param)) =
-                (value, sk.entity_params(EntRef::point(q)).get(axis))
-            else {
-                continue;
-            };
+            // an arc the walk turns through carries it to the arc's end (#338)
+            if let Some(bend) = bends.get(&p) {
+                bend.place(sk, &seeds, &scattered);
+            }
+            let Some((axis, v)) = super::bends::station(sk, &sk.constraints[i]) else { continue };
+            let Some(&param) = sk.entity_params(EntRef::point(q)).get(axis) else { continue };
             seeds.write(sk, param, v);
         }
     }

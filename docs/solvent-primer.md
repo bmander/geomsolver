@@ -685,7 +685,10 @@ in std.front {
 ```
 
 That is twelve rows for six corners, DOF 0, with no point declared and no `hint` written: **a
-corner a step places starts where the walk puts it**, so its seed follows its numbers. A step
+corner a step places starts where the walk puts it**, so its seed follows its numbers. The walk
+goes on through a fillet — `-> round(r: 5mm) step(u: 60mm) (cd := line)`, or `-> tangent ->
+radius(5mm) (f := arc(sense: cw)) -> tangent -> step(…) …` for a right turn — the runs either side
+ending where it touches them. A step
 `from:` another frame, or over an unknown, leaves its corner where it was minted. A prefix word
 goes outside a named link, `step(u: s) (ab := line)`. Refused: no ordinate (E040), `u` with `du`
 (E040), an unlabelled number (E004), no frame (E040). `rust/examples/solid_flange.sv` and the hub
