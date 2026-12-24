@@ -48,10 +48,10 @@ component HexPrism(o: point, af: Length, from: Length, to: Length) {
     horizontal ref
     length(af) ref
     o distance(>= 0in, along: u) ref.p2
-    hex := std.shapes.Hex(o, ref, af: af, phase: 0deg)
+    hex := std.shapes.Polygon(o, ref, n: 6, r: af / sqrt(3), phase: 0deg)
   }
-  body := solid(std.solids.Prism(face(hex.p.v[0], hex.p.v[1], hex.p.v[2], hex.p.v[3], hex.p.v[4],
-                                      hex.p.v[5], -> close), from: from, to: to))
+  body := solid(std.solids.Prism(face(hex.v[0], hex.v[1], hex.v[2], hex.v[3], hex.v[4], hex.v[5],
+                                      -> close), from: from, to: to))
 }
 
 // The two holes of a flange, `pitch` apart across `o`.
