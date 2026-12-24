@@ -1113,14 +1113,28 @@ fn at_taut(lag: &Lagrangian, ends: &Ends, u: f64, deriv: bool) -> At {
     At { z: [c[0], c[1], 0.0, 0.0], theta, dz, stride, f, point }
 }
 
+/// The point at `u` and the direction there, of a curve of either kind.
+pub fn heading(lag: &Lagrangian, sh: &Shape, u: f64) -> Option<([f64; 2], f64)> {
+    let (z, theta) = match &sh.bent {
+        Some(b) if !sh.taut => {
+            let z = super::bend::at(lag, &sh.ends, b, u, false)?.z;
+            ([z[0], z[1]], z[2])
+        }
+        _ => {
+            let at = at(lag, sh, u, false)?;
+            ([at.z[0], at.z[1]], at.theta)
+        }
+    };
+    Some((z, theta))
+}
+
 /// Where the shape is at `u`, alone — one step from the node before it, no sensitivities.
 pub fn position(lag: &Lagrangian, sh: &Shape, u: f64) -> Option<[f64; 2]> {
     if sh.taut {
         return Some(sh.ends.along(u));
     }
-    if let Some(b) = &sh.bent {
-        let z = super::bend::at(lag, &sh.ends, b, u, false)?.z;
-        return Some([z[0], z[1]]);
+    if sh.bent.is_some() {
+        return heading(lag, sh, u).map(|(p, _)| p);
     }
     let (s, j, m) = locate(sh, u);
     let n = within(lag, &sh.pieces[j * SEGMENTS + m], s, sh.ends.scale(), false)?;
