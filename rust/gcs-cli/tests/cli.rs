@@ -921,6 +921,14 @@ fn a_step_assembly_is_written_in_the_drawings_colours() {
     assert_eq!(palette.len(),2);
     assert_ne!(palette["one.body"],palette["three.body"]);
     assert!(gcs_core::colours::PALETTE.iter().any(|&c| near(palette["one.body"],c)));
+    // one part alone (#668): the colour the drawing states, and none where it states none
+    let result = run(&[model.to_str().unwrap(),"--no-diagnose","--solid","three.body","--step",&file("one.step")]);
+    assert_eq!(result.status.code(),Some(0),"{}",String::from_utf8_lossy(&result.stderr));
+    let one = colours(&file("one.step"));
+    assert!(one.len() == 1 && one.values().all(|&c| near(c,[0x4f,0x7c,0xac])),"{one:?}");
+    let result = run(&[alone.to_str().unwrap(),"--no-diagnose","--solid","three.body","--step",&file("plain.step")]);
+    assert_eq!(result.status.code(),Some(0),"{}",String::from_utf8_lossy(&result.stderr));
+    assert!(colours(&file("plain.step")).is_empty(),"no palette's colour where one part is written");
     // a drawing that does not read
     let bad = dir.join("bad.svd");
     std::fs::write(&bad,"model m from \"plates.sv\"\nstyle m.one { fill: orange }\n").unwrap();
