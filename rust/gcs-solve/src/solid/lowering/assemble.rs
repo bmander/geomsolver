@@ -510,6 +510,10 @@ pub fn assemble<'a>(pieces: impl IntoIterator<Item = &'a Piece>) -> Assembly {
 /// a run goes on along the other's face until its whole section has crossed it: past a turn of a
 /// degree, a hundred times its width, its round all but on the other's all the way and inside the
 /// other's piece, the two caps where that one ends one plane, a tongue of a face between them.
+/// Nor is a run cut at a corner whose section there does not stand whole: a side shorter than its
+/// two mitres (a block 5 wide rounded 3 all round its top, the rounds of its long sides meeting in
+/// a ridge) has the planes of the two cross within its section, so neither cap is the neighbour's.
+/// Both its corners are left unioned.
 fn mitred(runs: &mut [Run], corners: &[Corner], size: f64, joins: &mut Vec<[usize; 2]>) {
     let near = |p: V, q: V| distance(p, q) <= 1e-9 * size;
     let end = |r: &Run, k: usize| add(r.origin, scale(r.along, if k == 0 { 0.0 } else { r.edge }));
@@ -521,8 +525,8 @@ fn mitred(runs: &mut [Run], corners: &[Corner], size: f64, joins: &mut Vec<[usiz
         let w = sub(middle, r.origin);
         sub(w, scale(r.along, dot(w, r.along)))
     };
-    // each run's end cut by the half-space `m·x <= m·v` it is kept in
-    let mut cuts: Vec<(usize, usize, V, V)> = Vec::new();
+    // each pair of runs mitred, each run's end cut by the half-space `m·x <= m·v` it is kept in
+    let mut pairs: Vec<[(usize, usize, V, V); 2]> = Vec::new();
     for i in 0..runs.len() {
         for j in i + 1..runs.len() {
             let (a, b) = (&runs[i], &runs[j]);
@@ -581,13 +585,20 @@ fn mitred(runs: &mut [Run], corners: &[Corner], size: f64, joins: &mut Vec<[usiz
                     continue;
                 }
                 // `a` on the side `ua` is, `b` on the other
-                cuts.push((i, ka, ma, v));
-                cuts.push((j, kb, mb, v));
-                joins.push([i, j]);
+                pairs.push([(i, ka, ma, v), (j, kb, mb, v)]);
             }
         }
     }
-    for (i, k, m, v) in cuts {
+    // (a run whose section in the plane of one of its mitres the other cuts)
+    let cuts: Vec<(usize, usize, V, V)> = pairs.iter().flatten().copied().collect();
+    let short: Vec<usize> = cuts.iter().filter(|&&(i, k, m, v)| {
+        let cap = carried(&runs[i], m, v);
+        cuts.iter().any(|&(j, l, n, w)| (j, l) != (i, k) && j == i
+            && cap.iter().any(|&p| dot(n, sub(p, w)) > 1e-9 * size))
+    }).map(|c| c.0).collect();
+    pairs.retain(|pair| !pair.iter().any(|c| short.contains(&c.0)));
+    joins.extend(pairs.iter().map(|&[(i, ..), (j, ..)]| [i, j]));
+    for (i, k, m, v) in pairs.into_iter().flatten() {
         let r = &mut runs[i];
         r.release(v, size);
         // carried as far as the plane, its whole section past it there
