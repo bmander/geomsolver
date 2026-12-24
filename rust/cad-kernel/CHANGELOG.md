@@ -222,6 +222,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   surfaces meet level at were run through as one curve.
 - A touch sought along a saddle's branch is no longer read where the two
   surfaces cross, short of it.
+- An edge two solids share where its faces cross at a shallow angle, held by each as its own fit, is
+  one edge as far as those faces can tell: past eight tolerances along them it was laid twice, and
+  the Boolean refused.
 
 ## [0.42.2] - 2026-12-22
 

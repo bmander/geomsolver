@@ -690,6 +690,26 @@ own drawn corner has that corner's edge 1.39e-6 off the plane and says so; cut f
 1.3e-7, the corner was found on the plate's top, no meeting of the clip's face passed within eight
 tolerances of it, and the face went uncut.
 
+## Two fits of one shallow meeting are one edge as far as its faces can tell them apart
+
+**Gate:** `shallow_edges::a_shared_ridge_of_a_shallow_bend_is_one_edge_where_its_faces_cannot_tell`,
+`shallow_edges::a_gap_its_faces_can_tell_is_not_closed_over`.
+
+Two pieces between the same two vertices are one edge where the middle of one stands off the other by
+no more than `ON_CURVE` tolerances (`same_edge`). Past that they are one where the middle of either
+stands within the tolerance `tol` of **both faces the other lies between**, and off the other by no more
+than
+
+    min(2 tol / sin θ, CLEAR tol),   θ the angle those two faces cross at there, sin θ ≥ SHALLOW
+
+(`lean_apart`): a point within `tol` of both faces stands off their meeting by up to `tol / sin θ`, and
+so does each of two fits of it. A curve off either face by more than `tol` is another edge, however near:
+the strip between the two is a sliver the faces tell. Under `SHALLOW` nothing is added, since near
+tangent, standing on both faces is not standing on their meeting. The edge kept records how far the
+other stood from it, as any merged edge does. (Benchy's `band` held the meeting of its bow with a cylinder, crossing at 5°, as two
+fits 8.3 tolerances apart along the cylinder, each under one off both faces. They were laid as two
+edges, and the cut was refused in one order of its statements and not in another, #1350.)
+
 ## A touch run reaching an edge's own end is that end
 
 **Gate:** none yet.

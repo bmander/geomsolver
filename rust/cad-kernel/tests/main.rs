@@ -82,6 +82,7 @@ mod rolled_on_seams;
 mod roots;
 mod rounds_together;
 mod run_ends;
+mod shallow_edges;
 mod shallow_ends;
 mod tangent_ends;
 mod tangent_rounded;
