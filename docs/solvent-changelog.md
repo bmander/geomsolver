@@ -4,11 +4,49 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.267] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
+**[0.273] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
 bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and
 `hex.p.e[i]`, which `--lint` reported as W204, is `hex.v[i]` and `hex.e[i]`, and `hex.p` is E101. A
 `Polygon`'s outline is the `face` of its edges, `face(poly.e)`, whatever its count.
+
+**[0.272] A part stood by two of its axes.** `std.place` gains `g stands(z, y) p`: `g`'s origin on
+`p`, its z along `z` and its y along `y`, so a crank whose bore is its own y is `shaft stands(z:
+throw, y: std.y) centre`. Through 0.271 it was `seats` with `turn: -90deg`, a number no design has,
+and `0deg` there solved a quarter turn round (#1370). By z and x it is `seats(turn: 0deg, up: …,
+east: …)`, as it was. The language gains no form, and every solved position is unchanged.
+
+**[0.271] Parts that own what they are drawn over.** #3DBenchy was one drawing of 900 lines, every
+part placed by world coordinates; it is a hull, a cabin and its fittings now, each a module drawn on
+its own frame and placed by what it stands on, and a number changed in one moves what it is of.
+What a component could not say, it can:
+
+- *A component declares the number its body runs over*: `param v: Scalar over (0, 1)` among its own
+  statements, each instance's own (`hull.v`), so a loft stands in the part it makes.  Through 0.270
+  it was a syntax error, and a face family stood in the document alone.
+- *A sheet is read at a number that is found*: `water := skin at s`, `s` an unknown, the curve
+  starting at the sheet where `s`'s seed is and a contact with it on the span it is on.  Before,
+  two rails of a sheet read at one unknown were E040, and the curve started at the first item.
+- *A body shrunk names its faces by the ones they line* (`std.rounds.Grown(b, d: -2mm)`), so a round
+  is written between them, and one walled by splines is built: a hull's inside.
+- *A block on one line may end in a reading*, `in lv { sec := side at v }`: the number ran on
+  through the brace.
+- A part placed by two of its axes inside a component, and a sheet's curve drawn in a component's
+  plane, are no longer said to be stated twice (E109, which was wrong).
+
+And a drawing whose parts are tied only by the frames they stand in is solved a part at a time where
+it does not come out at once: each part an assembly gained made the others harder to reach.
+
+**[0.270] A point on a loft's face** (#243, #737). `q in boundary(body.sec.bc.side)` holds a point to
+what the section's edge `bc` sweeps as a face family runs: it stands on that edge at a station of its
+own, whose number the solve finds, so two freedoms are left it, and it follows the section, the guide
+and the law. The caps `boundary(body.start.side)` and `boundary(body.end.side)` are planes to sketch
+on. A plane touching a side, a claim of one and a family over a chain are still E040, as every face of
+a family was. A side of any solid is found through a chain or a hole's loop (`plate.bore.loop.ab`),
+where through 0.266 it "names no face". And a place shared along a curve is a number like another:
+with `m coincident(t == s) g`, `radius(24mm - 12mm * s) c` reads the same `s`, where it was E040; one
+declared another kind of number than a place there is still is. A component whose formal is only such
+a place may be called with it left out, which was E108.
 
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
@@ -33,6 +71,11 @@ slot is wound, `claim moment(i: I, about: axis) f`, `claim g centroid f`. It is 
 holes and all, exactly, where the drawing stands, so it is claimed and drives nothing yet, and its
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
+
+**[0.259] A trace that traces nothing says so.** Where a `trace`'s body is had nowhere at the
+parameter it starts from — no place of its points was found that meets its relations, or only one
+turned against a `ccw` or `cw` it states — that is **W121** at the trace, read where the drawing is
+solved. Through 0.258 the curve was drawn from the solve's last guess and nothing was said (#46).
 
 **[0.258] A swept claim reads what the drawing measures.** `claim over t { distance(toe, ground) <=
 2mm }` is judged at every sample of `t` and reports the one it fails by most at (`refuted at t = 90

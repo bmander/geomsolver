@@ -127,7 +127,9 @@ statements a plane square to a line takes (#250), and `aligned`, `leans(by)` and
 lean)` lay a plane from another ([0.238]): its axes along, turned about their `u`, or turned about
 their `v` and then leaned, all three held with no seed (`plane_lang::a_plane_lies_from_another`).
 `g seats(turn, up, east) p` is the three relations
-of a mate on an instance's frame (#595, [language.md](language.md)), and `q raised(d, along) p`
+of a mate on an instance's frame (#595, [language.md](language.md)), `g stands(z, y) p` the mate by
+where its z and its y lie, with no turn (#1370; by z and x it is `seats` at `0deg`;
+`frame_datums::a_part_stands_by_where_its_z_and_its_y_lie`), and `q raised(d, along) p`
 a point `d` along a direction from another, on the axis through it — held by an axis, not a line
 from `p` to `q`, so its direction stands at any `d`. Components have no
 implicit frame; `instance := Part(f) in view` supplies membership. Aliases keep subentity paths
@@ -221,7 +223,11 @@ it. `q coincident P` (or `l coincident P`, its ends) of a point standing in spac
 `PointE.plane` (`planes::incidences`, after `memberships`; the statement
 then states nothing, `drawn` in `program.rs`), the rows `in P` makes. Kept in space, a row:
 a point with a `Deferred::Height` seed, held by a `fix`, a dual's point (`along.point`), a
-ring's, or claimed. **Statement order says nothing** (P2, [0.252], #141): every such statement is
+ring's, or claimed; and a mirror image (`star := port mirrored(side)`), which stands where its
+original puts it and which no statement can draw (#141, `a_mirror_image_on_a_plane_is_a_row`). A
+statement that drew a point states nothing more, so **a point one drew is drawn there still once
+everything has its place**: `elaborate` asserts it of `SourceMap::drawn` after `holds`, so a new
+thing that places a point and is not in the list fails on the first document to use both. **Statement order says nothing** (P2, [0.252], #141): every such statement is
 gathered before one draws a point, a point two of them put on two planes is drawn in neither and
 each stays its row, and one on a curve drawn in a plane is drawn there whatever planes it is put
 on, before or after (`tests/membership.rs`, `the_order_of_two_planes_says_nothing`;

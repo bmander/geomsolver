@@ -18,6 +18,7 @@ use std::sync::Arc;
 use crate::tolerant::Tol;
 
 mod overrun;
+mod past;
 mod smooth;
 pub use smooth::{rolls_cut,rolls_on};
 pub(crate) use smooth::{roll_whole,whole_key};
@@ -427,7 +428,8 @@ fn section_through(frame_at: &dyn Fn(f64) -> (V,[V;2]),o: V) -> Option<f64> {
 /// its arcs two spans across where `halves` or a site turns past 120°.
 fn canal_piece(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,halves: bool) -> Option<Piece> {
     const ACROSS: [f64;5] = [0.,0.25,0.5,0.75,1.];
-    const ALONG: [f64;3] = [0.25,0.5,0.75];
+    // (one of them in step with no number of turns, `BESIDE`)
+    const ALONG: [f64;4] = [0.25,super::nurbs::BESIDE[0],0.5,0.75];
     // how far `p`, read at `u` on the net, stands off the canal; `rate` the centre's way along
     let off = |p: V,u: f64,rate: V| -> f64 {
         let (c,e,r) = ball(u);
@@ -3184,7 +3186,8 @@ fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize
     // its parting plane (#245), where the run turns and the canal each side would meet the other's
     // in a mitre
     let along = |g: usize| goes_on(b,g,p,m);
-    let side_named = |g: usize| sides_faces.iter().flatten().any(|&s| b.faces()[s].name == b.faces()[g].name);
+    // (a body's faces may have no names: two of those are not one face's pieces for it)
+    let side_named = |g: usize| !b.faces()[g].name.is_empty() && sides_faces.iter().flatten().any(|&s| b.faces()[s].name == b.faces()[g].name);
     let turning: Vec<usize> = faces.iter().copied().filter(|&g| !along(g)).collect();
     if !turning.is_empty() && turning.iter().all(|&g| side_named(g)) {
         return Err(KernelError::failed(format!("the fillet of {} turns where each face's pieces meet (as a drafted side's do at its parting \

@@ -69,7 +69,7 @@ through the words it uses in turn, a cycle ending it), so the instance stands in
 `d.std.D` written would make it, and the application reads the alias as an instance's datum
 (`Lookup::instance_datum`); E111 for an instance whose body reads none is said at the use's word
 (`Walk::resolve`), and `WordUse` names the instance as written beside the sets (`sets`), so the
-culprit reads `d seats(…) b`. `std.place.seats` and `std.place.raised` are the words;
+culprit reads `d seats(…) b`. `std.place.seats`, `stands` and `raised` are the words;
 `tests/frame_datums.rs` (`a_relation_word_over_an_instance_reads_its_frame_and_places_it`) is the
 gate. A point standing in space is E040 at the operand, or at the use where the operand is a word's
 body's — a relation that cannot settle says first why an operand whose name is found names nothing
@@ -549,6 +549,14 @@ judged over the compiled structure of those rows (`System::structure`,
   that built what it places, at that declaration, only where no written statement is among them
   — a lift only where nothing else built is — and a plane's says to build it over axes of its own
   held to what they run along (#819).
+
+  **Two rows of the language's own are counted only where the statements leave open what they
+  find** ([0.271], `parts::stands_over`): a placed instance's frame held square (`Chart::square`),
+  which `part.std.top aligned std.top` states already, and the third row of a control point of a
+  sheet's curve drawn in a plane (`rail := skin at v`), which says that the curve lies there.
+  Each was a false E109, the first on every part placed by two of its axes inside a component.
+  Gates: `parts::a_part_placed_by_two_axes_in_a_component_states_nothing_twice`,
+  `sheets_over_curves::a_component_draws_a_sheets_curve_in_a_plane_of_its_own`.
 
 Each fault is said once a definition and statement (`said`, keyed by the statement and not its
 text, which differs by instance), against the first instance it is found in.  **Innermost first**

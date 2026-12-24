@@ -420,13 +420,12 @@ fn write_value(
             ));
         }
     }
-    // one name is one unknown: a place contacts share along a curve (`t == s`) is not a number a
-    // dimension can be written in, and two unknowns under one name would be told apart nowhere
-    if sk.shared.contains_key(&name) {
-        return Err(ExprError::new(
-            Fault::Place,
-            format!("`{name}` is a place along a curve (`t == {name}`), not a number of the drawing"),
-        ));
+    // one name is one unknown: a place contacts share along a curve (`t == s`) is a number a
+    // dimension reads like any other (`free_param` gives it the place's own), where the two are
+    // one kind of number
+    if let Some(place) = sk.shared.get(&name) {
+        crate::constraints::place_reads(sk, &name, place.along)
+            .map_err(|said| ExprError::new(Fault::Place, said))?;
     }
     // a form that does not actually move with the variable states nothing about it, and there
     // would be no way back from the dimension to a value for it
@@ -507,7 +506,8 @@ pub fn bind_free(sk: &mut Sketch, name: &str, seed: f64) -> u32 {
 }
 
 /// Return a free parameter and whether it needs seeding (new or retired).
-/// Active parameters retain their solver values across reevaluation.
+/// Active parameters retain their solver values across reevaluation.  A place contacts share
+/// under the name (`t == s`) is that parameter, standing where the contacts put it.
 fn free_param(sk: &mut Sketch, name: &str, seed: f64) -> (u32, bool) {
     if let Some(&p) = sk.free_vars.get(name) {
         let retired = sk.params[p as usize].fixed;
@@ -517,21 +517,32 @@ fn free_param(sk: &mut Sketch, name: &str, seed: f64) -> (u32, bool) {
         }
         return (p, retired);
     }
+    if let Some(place) = sk.shared.get(name) {
+        let p = place.param;
+        let retired = std::mem::replace(&mut sk.params[p as usize].fixed, false);
+        if retired {
+            sk.params[p as usize].value = seed;
+        }
+        sk.free_vars.insert(name.to_string(), p);
+        return (p, retired);
+    }
     let p = sk.param(seed, false, &format!("${name}")) as u32;
     sk.free_vars.insert(name.to_string(), p);
     (p, true)
 }
 
 /// Fix unread free parameters and update scales for active ones. Keep retired
-/// names and slots for reuse; only a rebuild reclaims their indices.
+/// names and slots for reuse; only a rebuild reclaims their indices.  A place a contact still
+/// owns is neither: it moves with the contact, on the contact's scale.
 fn retire_free(sk: &mut Sketch, bound: &BTreeMap<String, f64>) {
     let gone: Vec<u32> =
-        sk.free_vars.iter().filter(|(n, _)| !bound.contains_key(*n)).map(|(_, &p)| p).collect();
+        sk.free_vars.iter().filter(|(n, &p)| !bound.contains_key(*n) && !sk.places(p))
+            .map(|(_, &p)| p).collect();
     for p in gone {
         sk.params[p as usize].fixed = true;
     }
     for (name, &reach) in bound {
-        if let Some(&p) = sk.free_vars.get(name) {
+        if let Some(&p) = sk.free_vars.get(name).filter(|&&p| !sk.places(p)) {
             sk.params[p as usize].scale =
                 if reach.is_finite() && reach > 0.0 { reach } else { 1.0 };
         }
