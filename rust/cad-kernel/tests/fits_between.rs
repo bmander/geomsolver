@@ -73,3 +73,25 @@ fn a_coil_of_whole_turns_reads_back_from_its_file() {
     }
     assert!(wrong.is_empty(),"{}",wrong.join("\n"));
 }
+
+/// **A ring's sheet** (`tube::faces::sheet_net`), its ring carried up a screw: read along the roll
+/// at sixteen spans first, so 32 turns stand at one angle at every sample and every middle.
+#[test]
+fn a_wound_rings_sheet_is_fitted_between_its_samples() {
+    use cad_kernel::build::torus;
+    use cad_kernel::swept::rings::Ring;
+    use cad_kernel::swept::tube::{faces::sheet_net,Tube};
+    use cad_kernel::trajectory::{Screw,Trajectory};
+    let tool = torus([10.,0.,0.],[0.,0.6,0.8],2.,0.5).unwrap();
+    let ring = Ring::read(&tool).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:8.});
+    for turns in [16.,31.99,32.] {
+        let roll = [0.,TAU*turns];
+        let tube = Tube::new(&ring,&path,roll).unwrap();
+        let net = sheet_net(&tube,1.,(0.,TAU),1e-2,&[]).unwrap();
+        let off = (0..997).map(|k| { let v = (k as f64+0.5)/997.;
+            distance(net.point(0.3,v),tube.point(1.,TAU*0.3,roll[1]*v).unwrap().x) }).fold(0.,f64::max);
+        eprintln!("{turns} turns: {off:e} off on {} × {} poles",net.poles.len(),net.poles[0].len());
+        assert!(off <= 1.1e-2,"{turns} turns: {off:e} off on {} × {} poles",net.poles.len(),net.poles[0].len());
+    }
+}

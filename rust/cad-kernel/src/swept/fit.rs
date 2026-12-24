@@ -28,8 +28,8 @@ pub(crate) trait Chart: Sync {
 /// within `tol`: each element's rows across it interpolated at every site of the grid, through its
 /// exact points (its rails the corners' points, shared with its neighbours), then their poles along
 /// it (`nurbs::net_of_rows`). Each element's sites across it, and the run's sites along it, start
-/// as few as the degree takes and are halved only where a point between two of them misses
-/// (`refined`): a sheet bends harder in some places than others — a flank over the turn hardest at
+/// as few as the degree takes and are halved only where a point between two of them misses, halfway
+/// or, where every middle holds, beside it (`refined`): a sheet bends harder in some places than others — a flank over the turn hardest at
 /// the window's ends, where its miss at the middle of a span stood five orders of magnitude over
 /// the miss at the window's middle, so a grid doubled all over to fit its ends (64 × 256, 108 MB
 /// of STEP) carried eight times the poles one halved where it misses does (27 × 72). Each two
@@ -87,6 +87,37 @@ pub(crate) fn fitted<C: Chart>(run: &[impl std::fmt::Debug],chart: &C,tol: f64) 
             along = refined(&along,&missed_along);
             if along.len() > 1025 { return Err(unfitted("a sheet not fitted along within the tolerance")) }
             grown = true;
+        }
+        if grown { continue }
+        // **a run whose middles hold is measured beside them before it is kept** (`nurbs::BESIDE`):
+        // sites and middles alike stand on a sheet that winds whole turns more a span than its fit
+        for w in crate::nurbs::BESIDE {
+            let between: Vec<f64> = along.windows(2).map(|s| s[0]+w*(s[1]-s[0])).collect();
+            let beside: Vec<C::Row> = crate::util::par::map(&between,|&s| chart.row(s)).into_iter().collect::<Result<_,_>>()?;
+            for (e,net) in nets.iter().enumerate() {
+                let tu = &across[e];
+                let miss = |u: f64,s: f64,row: &C::Row| -> Result<bool,Unbuilt> { Ok(distance(net.point(u,s),chart.point(row,e,u)?) > tol) };
+                for (j,m) in crate::util::par::indices(between.len(),|j| -> Result<bool,Unbuilt> {
+                    for &u in tu { if miss(u,between[j],&beside[j])? { return Ok(true) } }
+                    Ok(false)
+                }).into_iter().enumerate() { missed_along[j] |= m? }
+                let missed: Vec<bool> = crate::util::par::indices(tu.len()-1,|i| -> Result<bool,Unbuilt> {
+                    let u = tu[i]+w*(tu[i+1]-tu[i]);
+                    for (j,&s) in along.iter().enumerate() { if miss(u,s,rows[2*j])? { return Ok(true) } }
+                    Ok(false)
+                }).into_iter().collect::<Result<_,_>>()?;
+                if missed.iter().any(|&m| m) {
+                    across[e] = refined(tu,&missed);
+                    if across[e].len() > 513 { return Err(unfitted("a sheet not fitted across within the tolerance")) }
+                    grown = true;
+                }
+            }
+            if missed_along.iter().any(|&m| m) {
+                along = refined(&along,&missed_along);
+                if along.len() > 1025 { return Err(unfitted("a sheet not fitted along within the tolerance")) }
+                grown = true;
+            }
+            if grown { break }
         }
         if grown { continue }
         // each shared rail one curve, the edge row of both its nets

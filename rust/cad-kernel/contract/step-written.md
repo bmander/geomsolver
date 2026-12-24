@@ -56,14 +56,18 @@ thousandth of `step::FIT`, 1e-9 mm), whatever the stated uncertainty (1e-4 mm).
 
 **Gate:** `fits_between::a_coil_of_whole_turns_reads_back_from_its_file`,
 `fits_between::a_helix_is_fitted_between_its_samples`,
-`fits_between::a_wound_wall_is_fitted_between_its_samples`.
+`fits_between::a_wound_wall_is_fitted_between_its_samples`,
+`fits_between::a_wound_rings_sheet_is_fitted_between_its_samples`.
 
 **A fit through even samples is measured beside the middles of its spans as well as at them**
 (`nurbs::BESIDE`, `fit_curve`, `fit_net`; #904), at fractions of the golden section, which no number
 of turns a span brings round to the sample's own angle. Measured at the middles alone, a helix of
 sixteen turns read at eight spans' ends and middles stood at one angle at all of them, and the file
 carried each edge of the thread as a straight line of nine poles said to miss by nothing; a wall so
-wound was 19 mm off its net, said to miss by 1e-9. A rail no cubic of 4096 spans holds within
+wound was 19 mm off its net, said to miss by 1e-9. **So are the fits that halve only where they
+miss** (a ring's sheet, `tube::faces::fit_graded`; a run's, `swept::fit`; a touched ring's,
+`swept::touched`), once every middle holds: a ring carried up 32 turns of a screw was 19 mm off its
+sheet. A rail no cubic of 4096 spans holds within
 `step::FIT`, a helix of some thirty turns and more, is written as the quintic that does
 (`step::smooth`).
 

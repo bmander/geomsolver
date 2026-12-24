@@ -145,8 +145,8 @@ const DEGREE: usize = 5;
 
 /// **A closed form fitted over a rectangle** of parameters: interpolated at the nodes `us` × `vs`
 /// (`DEGREE` each way, rows along `v` then their poles along `u`), read again halfway between nodes
-/// and each stretch whose middle stands off the closed form by more than `fit` halved, until none
-/// does. `column(v, us)` gives the points at one `v` — the instant the expensive part of a point.
+/// and each stretch whose middle stands off the closed form by more than `fit` halved, or a place
+/// beside it where every middle holds, until none does. `column(v, us)` gives the points at one `v` — the instant the expensive part of a point.
 /// Several closed forms sharing one `vs` (a leaf and the strip it meets, their seams one curve)
 /// are fitted together, a stretch of `v` halved where any needs it.
 fn fitted(columns: &[&dyn Fn(f64,&[f64]) -> Result<Vec<V>,Unbuilt>],us: &mut [Vec<f64>],vs: &mut Vec<f64>,fit: f64)
@@ -195,6 +195,21 @@ fn fitted(columns: &[&dyn Fn(f64,&[f64]) -> Result<Vec<V>,Unbuilt>],us: &mut [Ve
         if crate::debug() {
             eprintln!("touched: fitted at {} × {:?}; split {} of v, {:?} of u",vs.len(),us.iter().map(|u| u.len()).collect::<Vec<_>>(),
                 split_v.iter().filter(|&&s| s).count(),splits_u.iter().map(|s| s.iter().filter(|&&x| x).count()).collect::<Vec<_>>());
+        }
+        // (closed forms whose middles hold are measured beside them before they are kept, `nurbs::BESIDE`)
+        for w in crate::nurbs::BESIDE {
+            if split_v.iter().any(|&s| s) || splits_u.iter().flatten().any(|&s| s) { break }
+            let beside = |x: &[f64]| -> Vec<f64> { x.windows(2).map(|p| p[0]+w*(p[1]-p[0])).collect() };
+            for (k,column) in columns.iter().enumerate() {
+                let u = &us[k];
+                for (j,&v) in beside(vs).iter().enumerate() {
+                    split_v[j] |= column(v,u)?.iter().zip(u).any(|(&x,&u)| distance(nets[k].point(u,v),x) > fit);
+                }
+                let between = beside(u);
+                for &v in vs.iter() {
+                    for (i,(&x,&u)) in column(v,&between)?.iter().zip(&between).enumerate() { splits_u[k][i] |= distance(nets[k].point(u,v),x) > fit }
+                }
+            }
         }
         if !split_v.iter().any(|&s| s) && splits_u.iter().all(|s| !s.iter().any(|&x| x)) { return Ok(nets) }
         let halved = |x: &[f64],s: &[bool]| -> Vec<f64> {
