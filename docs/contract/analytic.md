@@ -94,10 +94,12 @@ evaluator: the first flank turned with the motion's observer at the phase `φ`, 
 `φ + δ` (`held::frames` at two rolls), each flank `held::local` over its own constants (a formed one
 `Layout::read_any`, no step, its pose the identity); rows the two points' offset, the pinion's
 normal against two directions square to the gear's (each times the lever, the contact's distance
-from the motion's first axis point, so a length), and each flank's own row — its meshing equation,
-or a formed flank's roll times the lever — seven at a phase, three more for `PointOnMeshing`'s point
-(lead its lift; columns `[lead, φ, δ, place₁, place₂, flank₁, flank₂, motion]`, constants
-`[lead, n₁, n₂, steps, flank₁, flank₂, steps]`; `KernelKey::Meshing`, exact by `Dual`). Its
+from the line the motion's first turn is about, so a length, and the same wherever along the axis
+its points are drawn: `Mesh::lever`, #303, `meshing::the_rows_do_not_read_where_an_axis_is_drawn`),
+and each flank's own row — its meshing equation, or a formed flank's roll times the lever — seven at
+a phase, three more for `PointOnMeshing`'s point (lead its lift; columns `[lead, φ, δ, place₁,
+place₂, flank₁, flank₂, motion]`, constants `[lead, n₁, n₂, steps, flank₁, flank₂, steps]`;
+`KernelKey::Meshing`, exact by `Dual`). Its
 Jacobian is taken **a block at a time** (#302): each flank's `local` against its own place and
 columns, the two poses against the phase, the lag and the mesh's axes (`Mesh::flank_cols`,
 `pose_cols`, no column in two), each differentiated over its own columns only, then the rows over

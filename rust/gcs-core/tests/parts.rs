@@ -603,7 +603,8 @@ fn a_body_placing_the_frame_it_stands_in_is_refused_at_the_row() {
 
 /// **A point a definition draws in two plane formals is its own** (#529): the twin's ties are the
 /// definition's rows, so one ordinate along their common line places it — and the run with a
-/// level beside it says one thing twice there, which is refused.
+/// level beside it says one thing twice there, which is refused.  At the root the level is implied, and
+/// it is the row named, not the run that places the point.
 #[test]
 fn a_point_drawn_in_two_plane_formals_is_placed_by_its_own_rows() {
     let twin = |placed: &str| format!("\
@@ -624,6 +625,30 @@ w := Twin(std.side, std.top)
     assert!((at(&e, "w.q")[1] - 30.0).abs() < 1e-9, "{:?}", at(&e, "w.q"));
     let twice = errors(&twin("q right_of(d: 30mm) s.origin"));
     assert!(twice.iter().all(|(code, _, _)| code == "E109") && !twice.is_empty(), "{twice:?}");
+
+    let mut e = read("\
+unit mm
+use std
+use std.place (right_of)
+q := point in std.side, std.top
+in std.side {
+  q right_of(d: 30mm) std.side.origin
+}
+");
+    assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    let name = |x| e.map.name_of(x).cloned();
+    let said = |ids: &[u32]| -> Vec<String> {
+        ids.iter().map(|&id| gcs_core::io::describe_among(
+            &e.sketch, e.sketch.constraint(id).unwrap(), ids, &name)).collect()
+    };
+    assert_eq!((d.dof, d.implied.len()), (0, 1), "{d:?}");
+    assert_eq!(said(&d.implied), ["std.side.origin level(up) q, of q right_of(d: 30mm) \
+                                  std.side.origin"]);
+    // both of the word's rows named, it is the word that is said
+    let whole: Vec<u32> = e.sketch.user_constraints().iter().filter(|c| c.word.is_some())
+        .map(|c| c.id).collect();
+    assert_eq!(said(&whole), ["q right_of(d: 30mm) std.side.origin"; 2]);
 }
 
 /// A section in a plane leaned about `std.y` (#819): the plane over a construction line from

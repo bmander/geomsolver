@@ -327,6 +327,39 @@ was refused with a shell kept on one side and dropped on the other. **And a touc
 march from another touch is left along its own other branches** too: the touches are queued as they
 are met, once each, until none is left, not once when the seeds run out.
 
+## A march steps no farther than to where the two would be parallel, and never runs through a touch it cannot read
+
+**Gate:** `degenerate_touches::branches_tangent_at_a_touch_are_refused_not_run_through`,
+`degenerate_touches::two_touches_within_a_step_part_the_meeting`,
+`degenerate_touches::a_curve_ending_at_a_touch_is_not_carried_on_to_the_next`,
+`degenerate_touches::a_block_under_the_sheet_cut_level_is_right_or_refused_for_the_touch`.
+
+**A step is no longer than the way to where the sine the two meet at would vanish** (#717,
+`ssi::trace_landing`), at the rate it falls along the march: by the last step, and by a difference
+at the point where that shows it falling. A step past that place may have run across a touch whose
+branches are tangent there, where `∇a × ∇b` comes to nothing and does not turn, or across two, where
+it turns twice; one as long arrives at the first and is read there. Where `∇a × ∇b` has turned and no
+touch is found, the step is halved down to the least, and the meeting then refused as shallow: it
+was carried on through as one curve, met by the others at no vertex. (Beside a double
+cone's tip a gradient turns about with no touch, and the march goes on:
+`cone_points::a_lemon_along_a_rods_wall`.) **A traced curve that still
+runs through a touch another march found is parted there** (`parted_at`), and one that ends at a
+touch is not carried on to the next touch along (the rule for a march stopped short of one took it
+there, over the first).
+
+**A touch of a higher order than the second is read as none** (`touch_near`): towards one Newton
+goes a part of the way a step for ever, the slope falling to `(1 − 1/m)^m` of itself, and four such
+steps running say so. Settled by height on the way — along a branch no step rises — a touch was read
+a thousandth of a sheet off, with the branches its form has there and not at the touch. The refusal
+says it (`Shallow::osculating`), and is still read past by the one fallback, which builds some of
+these. **Where the arrangement then does not close, the refusal is the touch's**, its surfaces and
+its point (`boolean::blamed`), not "a bspline's pieces do not close".
+
+**Not yet**: two touches, or a tangent one, all within one step between two places where the
+surfaces' angle is level (a sheet's detail under a hundredth of its size, which `Surface::feature`
+does not see) are run through where no other march meets them. And tangent branches are refused, not
+traced.
+
 ## A touch's half-branch that leaves the faces while the two still touch along it is traced to their edge
 
 **Gate:** `touch_branches::a_touchs_half_branches_into_a_sheets_run_on_trace_nothing`,

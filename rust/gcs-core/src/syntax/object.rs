@@ -45,7 +45,7 @@ crate::record!(WordDef { word, fixity, operands, types, params, body, span, modu
 crate::record!(Worded { word, ops, args, sets, through, span });
 crate::record!(Formal { name, ty, span, interface, within, default, frame });
 crate::record!(Interface { name, members, span, module });
-crate::choice!(Ty { Int, Scalar, Length, Angle, Side, Group, Set, Path, Ent(a0) });
+crate::choice!(Ty { Int, Scalar, Length, Angle, Quantity(a0), Side, Group, Set, Path, Ent(a0) });
 crate::record!(Stmt { id, kind, span, chained });
 crate::choice!(Chained { No, Link, InPlace(a0), Prefix, Joint, Infix, Stuck, Member { of, fall, out_of },
     Close });

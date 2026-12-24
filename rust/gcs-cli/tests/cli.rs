@@ -2598,3 +2598,30 @@ fn a_given_body_is_one_object_in_every_report() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Every pair of an assembly checked with no claim written (#539): the pairs that share material,
+/// each solid at its statement, as text and as data, and the exit code the document's own.
+#[test]
+fn an_assemblys_interference_is_reported_and_leaves_the_exit_code() {
+    let dir = std::env::temp_dir().join(format!("solventc-interference-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("pressed.sv");
+    std::fs::write(&file, "unit mm\nuse std\nuse std.solids (cut)\nin std.front {\n  o := point\n  \
+        fix((0, 0)) o\n  rim := radius(20mm) circle(center: o)\n  eye := radius(8mm) circle(center: o)\n  \
+        journal := radius(8.005mm) circle(center: o)\n}\n\
+        collar := solid(std.solids.Prism(face(rim, holes: eye), from: -10mm, to: 0))\n\
+        shaft := solid(std.solids.Prism(face(journal), from: -20mm, to: 10mm))\n").unwrap();
+    let path = file.to_str().unwrap();
+    let said = run(&[path, "--interference"]);
+    let text = String::from_utf8_lossy(&said.stdout);
+    assert_eq!(said.status.code(), Some(0), "{text}");
+    assert!(text.contains("interference: 2 solids, 1 pair (1 near): 1 sharing material"), "{text}");
+    assert!(text.contains("pressed.sv:11:1) and `shaft`"), "{text}");
+    let json = run(&[path, "--interference", "--json"]);
+    let json = String::from_utf8_lossy(&json.stdout);
+    assert!(json.contains("\"interference\"") && json.contains("\"overlapping\""), "{json}");
+    let plain = run(&[path]);
+    assert!(!String::from_utf8_lossy(&plain.stdout).contains("interference: "), "only where asked");
+    std::fs::remove_dir_all(dir).unwrap();
+}

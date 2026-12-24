@@ -498,7 +498,9 @@ fn guards_are_renumbered_into_the_part_or_dropped() {
 /// `fmath`'s too (`circle_path`: the platform's `sin`/`cos` made the hash glibc's or macOS's), and
 /// when `parallel`, `perpendicular` and a tangency at a contact came to read the lines' unit
 /// directions (#479): the fillet rectangle's frames, every one stopped on its cap before, settle,
-/// the truss's are the bits they were and the gear's within `1e-11`.
+/// the truss's are the bits they were and the gear's within `1e-11`; and when a traced body's
+/// unseeded points came to start apart (#9): every status is what it was, and the gear's numbers
+/// within `1e-15`.
 #[test]
 fn pull_polish_frames_are_the_bits_they_were() {
     // FNV-1a over 64-bit words
@@ -531,7 +533,7 @@ fn pull_polish_frames_are_the_bits_they_were() {
     }
     println!("pull/polish hash {h:#018x}");
     // gear_trace's teeth are a ring since #96: one tooth's unknowns, the rest its turns
-    assert_eq!(h, 0xe50bc34a55760d2d);
+    assert_eq!(h, 0xe8c65fb03f1b9b55);
 }
 
 /// Where the eye at bearing `az` and elevation `el` sees a place in space, and the way it looks.

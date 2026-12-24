@@ -762,3 +762,89 @@ fn a_unit_is_only_a_suffix() {
     assert!(position(&when("torque > 30Nm"), "z.x").is_none());
     says(&when("torque > 20"), "cannot be compared");
 }
+
+/// **A number says which quantity it is** (#323, [0.244]): a formal typed `Torque` takes a torque,
+/// and a power handed to it is refused at the call in the words a `Length` is, whether or not the
+/// body does arithmetic on it.
+#[test]
+fn a_formal_is_typed_by_its_quantity() {
+    let src = |unit: &str, given: &str| format!("{unit}use std\n{DUTY}
+component Shaft(t: Torque, tau: Pressure = 40MPa) {{
+  in std.front {{
+    a := point hint((0, 0))
+    b := point hint((60, 0))
+    fix((0, 0)) a
+    a level(v) b
+    a distance(t / 1Nm) b
+  }}
+}}
+s := Shaft({given})
+");
+    let omega = 255.0 * 2.0 * std::f64::consts::PI / 60.0;
+    for unit in ["", "unit in\n"] {
+        let sk = read(&src(unit, "t: torque")).expect("a torque where one is asked for");
+        let d = sk.user_constraints().iter()
+            .find(|c| c.kind == gcs_core::constraints::CKind::Distance).map(|c| c.args[2].num())
+            .expect("the distance");
+        assert!((d - 745.7 / omega).abs() < 1e-9, "{unit:?}: {d}");
+        // one dimension, two names: an energy is a torque to the checker
+        assert!(read(&src(unit, "t: 3J")).is_ok());
+        says(&src(unit, "t: power"), "`t` is Length^2·Mass·Time^-2 (N·m), and this is \
+            Length^2·Mass·Time^-3 (W)");
+        says(&src(unit, "t: torque, tau: 3N"), "`tau` is Length^-1·Mass·Time^-2 (Pa)");
+        says(&src(unit, "t: 60mm"), "`t` is Length^2·Mass·Time^-2 (N·m), and this is Length");
+    }
+    // an input is typed so too, and an interface's member
+    assert!(read("param v: Voltage := 48V\n").is_ok());
+    says("param v: Voltage := 48W\n", "`v` is Length^2·Mass·Time^-3·Current^-1 (V)");
+    let duty = |t: &str| format!("interface Duty {{ t: Torque, n: AngularSpeed }}
+component Read(d: Duty) {{
+  x := d.t * d.n
+}}
+duty := {{ t: {t}, n: 255rpm }}
+r := Read(duty)
+");
+    assert!(read(&duty("28Nm")).is_ok());
+    says(&duty("28W"), "(N·m), and this is Length^2·Mass·Time^-3 (W)");
+}
+
+/// A quantity is given and never solved for: left out of a call, seeded there or written as an
+/// input with no value, it is refused by name, once.
+#[test]
+fn a_quantity_is_no_unknown() {
+    let part = "component Shaft(t: Torque) {\n  x := t / 1Nm\n}\n";
+    for src in [format!("{part}s := Shaft()\n"), format!("{part}s := Shaft(t: hint(3Nm))\n"),
+                "param t: Torque\n".to_string(), "param t: Torque hint(3Nm)\n".to_string()] {
+        let (prog, errs) = parse(&src);
+        assert!(errs.is_empty(), "{src}: {errs:?}");
+        let e = elaborate(&prog);
+        let said: Vec<_> = e.errors().map(|d| (format!("{:?}", d.code), d.message.clone())).collect();
+        assert_eq!(said.len(), 1, "{src}: {said:?}");
+        assert_eq!(said[0].0, "E040", "{src}");
+        assert!(said[0].1.contains("`t` is of the type `Torque`, which is given"), "{said:?}");
+    }
+}
+
+/// **One table** of a type's word, its dimension and the unit it is read in: each word reads back
+/// as itself, and each unit named beside a dimension is a unit the literal table agrees is of it.
+#[test]
+fn a_quantitys_word_and_unit_are_one_row() {
+    use gcs_core::syntax::Ty;
+    use gcs_core::units::{unit, Quantity};
+    for q in Quantity::all() {
+        assert_eq!(Ty::parse(q.word()), Some(Ty::Quantity(q)));
+        assert_eq!(Ty::Quantity(q).word(), Some(q.word()));
+        // a dimension two words share is named by the first, so its dimension reads back
+        assert_eq!(Ty::of_dim(q.dim()).map(Ty::dim), Some(q.dim()), "{}", q.word());
+        let name = q.dim().name();
+        let Some(u) = name.split_once(" (").map(|(_, u)| u.trim_end_matches(')')) else {
+            assert!(q.dim().is_length_power(), "{name} names no unit");
+            continue;
+        };
+        if let Some(u) = unit(u) {
+            assert_eq!(u.dim, q.dim(), "{}", q.word());
+        }
+    }
+    assert_eq!(Quantity::parse("Torque").map(|q| q.dim()), Quantity::parse("Energy").map(|q| q.dim()));
+    assert_eq!(Ty::of_dim(Dim::LENGTH.div(Dim::ANGLE)), None);
+}
