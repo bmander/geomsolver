@@ -291,6 +291,21 @@ axis within the reach of the lobe's).
 **Not yet**: a boss of the lobe's radius whose axis stands `1e-6` to `1e-5` off the lobe's is
 refused.
 
+## Two exact faces no way apart round an edge are ordered by where they stand
+
+**Gate:** `raster_moves::two_passes_cut_move_by_move_are_the_path_cut_at_once`.
+
+A run of tangent ways round an edge is ordered by each way a step in, read from its own face's foot at
+the edge, deeper until every two are told apart. **Where two still agree as deep as they are read, and
+every face of the run is exact, they are ordered by where they stand there**, read from the edge
+itself. Beside a curve two surfaces touch along they run on side by side, no way apart and off each
+other by less than the tolerance: a ball and the cylinder of its radius about its centre, 1.3e-3
+along the axis from the circle they touch in, stand 3e-7 apart (`s² / 2r`), and the ball is inside.
+Their ways differ by rounding and by how far apart their feet are, and gave the other order (#931: a
+ball-end mill's second pass, where one slide meets the next, "kept on one side of a plane and dropped
+on another"). An approximate face's place is known no better than its fit, so a run with one in it
+keeps the order of its ways.
+
 ## Two ways in that a step in turns the other way round are one way where they stood apart within the tolerance
 
 **Gate:**

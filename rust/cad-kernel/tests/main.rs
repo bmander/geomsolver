@@ -75,6 +75,7 @@ mod par;
 mod patch_layers;
 mod pinch_points;
 mod planar;
+mod raster_moves;
 mod rational;
 mod resting_touches;
 mod rim_rounds;

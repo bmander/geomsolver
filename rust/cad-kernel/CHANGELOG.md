@@ -222,6 +222,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   surfaces meet level at were run through as one curve.
 - A touch sought along a saddle's branch is no longer read where the two
   surfaces cross, short of it.
+- Faces of exact surfaces running side by side from an edge, a ball inside the cylinder it touches, are
+  ordered round it by where they stand: a ball-end mill's pass beside another was refused.
 
 ## [0.42.2] - 2026-12-22
 
