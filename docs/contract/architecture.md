@@ -292,9 +292,9 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   (`--width`) and every constant size follows.  The *camera* is never consulted.
   **`--png` draws what the workspace shows, headless** (#541, `gcs-cli/src/picture.rs`): the
   objects of `overview::shown_objects`, each the mesh the box cuts it to
-  (`ApproximationPolicy::Mesh`) where its placement stands it, and the edges a drawing's view of
-  it draws (`EvaluatedSolid::drawn_edges`, the one rule both use: every corner, and its
-  silhouettes), from the box's eye (`eye_frame`; `home` is `view.ts`'s three-quarter view, and a
+  (`ApproximationPolicy::Mesh`) where its placement stands it, and the edges the box inks over it
+  (`EvaluatedSolid::drawn`: its B-rep's own, sharp dark and tangent lighter, #668) with its
+  silhouettes (`EvaluatedSolid::outline`, a drawing's view's own), from the box's eye (`eye_frame`; `home` is `view.ts`'s three-quarter view, and a
   named view is a sheet's, `drawing::named_view`).  A part file is its `preview`, so it draws that.  A
   **depth buffer** at two samples a pixel, never a painter's sort, each instance one colour by
   the order the document's objects come in (so a cutaway keeps it).  A swept object is drawn
@@ -309,7 +309,12 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   picture's (#1056): it is said against it, naming the statement that emptied it as an export of it
   does (`brep::export::empty_drawn`), the exit unchanged, and refuses the picture, in those words
   and not a section's, only where nothing else is drawn
-  (`a_picture_of_an_empty_solid_says_what_emptied_it`).  An object drawn from its field or its facet
+  (`a_picture_of_an_empty_solid_says_what_emptied_it`).  **A check builds no solid, and `--build`
+  builds them all** (#1056, `brep::export::all_built`): the objects as a picture evaluates them,
+  and each static body they are made of read for its emptiness alone, since a cutter with no
+  material leaves its part uncut and says nothing.  The empty ones are named with the statement
+  that emptied each, and an object with no exact build with why; the exit is 1 where there is
+  either (`building_every_body_names_the_empty_ones`).  An object drawn from its field or its facet
   term, not its exact build — a round its gate refuses, a shell whose cavity no construction
   builds — is in the picture and said against it as not built, in the core's words
   (`EvaluatedSolid::unbuilt`, `report::unbuilt_text`, solids.md; #762), the exit unchanged —
