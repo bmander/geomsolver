@@ -101,6 +101,7 @@ export interface Abi {
   gcs_workspace_offset_at(h: number, az: number, el: number, id: number,
                           x: number, y: number): number;
   gcs_elab_sketch_on_face(h: number, s: number, solid: number, p: number, n: number): number;
+  gcs_elab_point_on_face(h: number, p: number, n: number): number;
   gcs_elab_face_plane_json(h: number, s: number, solid: number, p: number, n: number): number;
   gcs_elab_add_rounds(h: number, s: number, solid: number, p: number, n: number): number;
   gcs_elab_region_seen_json(h: number, s: number, az: number, el: number, x: number, y: number,

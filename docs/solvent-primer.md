@@ -2750,7 +2750,8 @@ sweeps, with two freedoms left, and it follows the ring's sizes. A straight edge
 cylinder or a flat; a circle or an arc a torus, or a sphere where its centre is on the axis. The
 relation it stands for is `q coincident(about: spindle) section`, which may be written with no solid
 drawn: `about:` a line or an axis in the edge's plane. A plane touches one as it touches a flat face,
-by the same two statements.
+by the same two statements. In the workspace, right-click a face, flat or turned, and choose Point
+here: it writes the point and its `in`.
 
 Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
 caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
