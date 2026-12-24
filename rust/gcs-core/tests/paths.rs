@@ -230,3 +230,40 @@ body := solid({ p | some s: p in Tube(ring, std.z).f at s })
     let said = refused(&other);
     assert!(said.iter().any(|m| m.contains("runs over a chain")), "{said:?}");
 }
+
+/// **An envelope is a guide** (#243 L4): what a line carried round a centre envelopes is a circle
+/// about it, so a tube along a quarter of it is Pappus, as along the arc it is; what an envelope's
+/// tool is drawn in is its plane, read before it is built.
+#[test]
+fn an_envelope_is_a_guide() {
+    let src = "unit mm
+use std
+use std.motion (spins)
+use std.stations
+
+component Tube(g: path, up: axis, s: Scalar) {
+  st := std.stations.On(g, up: up, s: s)
+  in st.n {
+    k := circle(center: st.n.origin)
+    radius(3mm) k
+  }
+  f := face(k)
+}
+
+in std.top {
+  o := point
+  a := point
+  b := point
+  fix((0, 0)) o
+  fix((-20, 30)) a
+  fix((20, 30)) b
+  tool := line(a, b)
+}
+turn := frame
+turn spins(1) o
+rim := envelope(tool over t in (-10deg, 100deg), under: turn)
+param s: Scalar over (0, 90)
+tube := solid({ p | some s: p in Tube(rim, std.z).f at s })
+";
+    near(exact(&determined(src), "tube"), 9.0 * PI * 30.0 * PI / 2.0, 1e-9, "along an envelope");
+}

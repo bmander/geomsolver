@@ -5,7 +5,7 @@ use super::{Code, Diag, SourceMap};
 use crate::ir::{Operation as StmtKind, Statement as Stmt};
 use crate::constraints::CKind;
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
-use crate::syntax::{hidden, Span, StmtId};
+use crate::syntax::{hidden, Kid, Span, StmtId};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn memberships(
@@ -333,11 +333,14 @@ pub(super) fn twin_parallel(sk: &Sketch, map: &SourceMap, p: usize, first: usize
 /// traced curve drawn in `P` and `m` standing in space, draws `m` in `P` and the statement is the
 /// contact in `P` it always was; `l tangent g` draws `l`'s free ends there.  Neither has a contact
 /// in space, so a point kept there is refused with what keeps it (E062), said once: its
-/// statement is the second set returned.
+/// statement is the second set returned.  **A planar envelope is one of these** (#243): built
+/// once the memberships are in, its plane is read here off what its declaration generates it
+/// from (`generated_from`).
 pub(super) fn incidences(
     sk: &mut Sketch,
     res: &Resolver,
     map: &mut SourceMap,
+    body: &[&Stmt],
     stating: &[&Stmt],
     deferred: &[super::Deferred],
     rings: &[crate::flatten::RingInfo],
@@ -346,6 +349,13 @@ pub(super) fn incidences(
     let ent = |r: &crate::syntax::Ref, sk: &Sketch| {
         res.entity(sk, r)
     };
+    let envelopes: BTreeMap<&str, &crate::syntax::Ref> = body.iter().filter_map(|st| match &st.kind {
+        StmtKind::Decl(d) if d.kind == EntKind::Envelope => match d.children.first()?.as_slice() {
+            [Kid::Ref(tool)] => Some((d.name.key().text.as_str(), tool)),
+            _ => None,
+        },
+        _ => None,
+    }).collect();
     // each point a statement or its declaration keeps in space, and what keeps it there
     let mut kept: BTreeMap<usize, &str> = BTreeMap::new();
     for d in deferred {
@@ -378,10 +388,18 @@ pub(super) fn incidences(
         {
             continue;
         }
-        let (Some(a), Some(b)) = (ent(&w.ops[0], sk), ent(&w.ops[1], sk)) else { continue };
+        // an envelope not built yet stands as what it is generated from: a curve, in its plane
+        let made = |r: &crate::syntax::Ref| {
+            generated_from(&envelopes, r).and_then(|t| ent(t, sk)).filter(|t| !t.kind.spatial())
+        };
+        let read = |r: &crate::syntax::Ref| made(r).or_else(|| ent(r, sk));
+        let (Some(a), Some(b)) = (read(&w.ops[0]), read(&w.ops[1])) else { continue };
         // what the statement says is the kind it settles to, as `constrain` reads it: a word
         // the operands do not take is left for `constrain` to refuse
-        let kind_of = |r: &crate::syntax::Ref| ent(r, sk).map(|e| e.kind);
+        let kind_of = |r: &crate::syntax::Ref| match made(r) {
+            Some(_) => Some(EntKind::Curve),
+            None => ent(r, sk).map(|e| e.kind),
+        };
         let Ok((kind, _)) = super::relations::settle(w, &kind_of) else { continue };
         let on_curve = match kind {
             CKind::PointOnPlane | CKind::LineOnPlane if w.args.is_empty() => false,
@@ -389,7 +407,8 @@ pub(super) fn incidences(
             | CKind::CurveTangentLine => true,
             // a rate of a point on a spline or a curve: its line is drawn in the curve's plane
             // (#365)
-            CKind::Rate if matches!(a.kind, EntKind::Spline | EntKind::Curve) => true,
+            CKind::Rate if [0, 1].iter().any(|&k| matches!(kind_of(&w.ops[k]),
+                Some(EntKind::Spline | EntKind::Curve))) => true,
             // a line touching an arc or a circle at a point of it lies in the round's plane
             // (#243 L4): the tangency is the plane's, its contact read in space or drawn there
             CKind::TangentCircleAt => true,
@@ -397,7 +416,14 @@ pub(super) fn incidences(
         };
         // the operand drawn in a plane (the plane itself, a spline, a curve) and the point or
         // line said to be on it
-        let (on, what) = if matches!(a.kind, EntKind::Point | EntKind::Line) { (b, a) } else { (a, b) };
+        let curves = [0, 1].map(|k| kind_of(&w.ops[k]) == Some(EntKind::Curve));
+        let (on, what) = match curves {
+            [true, _] => (a, b),
+            [_, true] => (b, a),
+            _ if matches!(a.kind, EntKind::Point | EntKind::Line) => (b, a),
+            _ => (a, b),
+        };
+        let envelope = w.ops.iter().find(|r| made(r).is_some());
         let plane = match on.kind {
             EntKind::Frame if sk.frames[on.i()].planar() => on.i(),
             // a spatial frame is no set: the row's own refusal says so (#383)
@@ -426,6 +452,7 @@ pub(super) fn incidences(
             Some((&p, why)) => {
                 let name = |e: EntRef| map.name_of(e).cloned().unwrap_or_else(|| entity_name(e));
                 let kind = match on.kind {
+                    _ if envelope.is_some() => "curve",
                     EntKind::Spline => "spline",
                     EntKind::Arc => "arc",
                     EntKind::Circle => "circle",
@@ -439,7 +466,7 @@ pub(super) fn incidences(
                          plane the {kind} is drawn in: a {kind} has no contact in space",
                         name(EntRef::point(p)),
                         if what.kind == EntKind::Point { "point on" } else { "line tangent to" },
-                        name(on),
+                        envelope.map_or_else(|| name(on), |r| r.root.text.clone()),
                         name(EntRef::frame(plane)),
                     ),
                 ));
@@ -458,6 +485,24 @@ pub(super) fn incidences(
         }
     }
     (lowered, refused)
+}
+
+/// What the envelope `r` names is generated from, by the declarations `envelopes`: its tool, or
+/// its tool's where that is an envelope too — `None` for a name that is no envelope's, one
+/// through a part, and a set's, whose tool is the hidden point the set is applied to (#283).
+fn generated_from<'a>(envelopes: &BTreeMap<&str, &'a crate::syntax::Ref>, r: &crate::syntax::Ref)
+    -> Option<&'a crate::syntax::Ref> {
+    let of = |r: &crate::syntax::Ref| match r.path.is_empty() {
+        true => envelopes.get(r.root.text.as_str()).copied(),
+        false => None,
+    };
+    let mut tool = of(r)?;
+    // two generated from each other are refused where they are built
+    for _ in 0..envelopes.len() {
+        let Some(next) = of(tool) else { break };
+        tool = next;
+    }
+    (!crate::flatten::is_probe(&tool.root.text)).then_some(tool)
 }
 
 /// The plane an entity is drawn in: a curve, owning no point, its tool's (`Sketch::curve_view`),
