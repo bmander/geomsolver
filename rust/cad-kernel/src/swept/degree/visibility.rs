@@ -298,10 +298,12 @@ impl Envelope<'_> {
         let [s, a0, l0, r0, g0, w0] = [u, v, w, x, y, base].map(|u| end_seam(p, u));
         // A face foot close to a coedge can be lost if its numerical
         // tolerance is as large as the penetration we are testing.
-        let source = crate::query::Located::new(self.tool, self.source_threshold() * 0.001);
+        let source = self.theta_source.get_or_init(|| {
+            crate::query::Located::new(self.tool, self.source_threshold() * 0.001)
+        });
         let hidden = |depth: &mut Depth, s: Seam| {
             let result = depth.cover(
-                &source,
+                source,
                 self.path,
                 self.span,
                 s.point,

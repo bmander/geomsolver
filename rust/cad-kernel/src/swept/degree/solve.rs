@@ -60,6 +60,8 @@ pub(super) enum Source {
     Patch([V; 6]),
     /// Position and tangent.
     Curve(V, V),
+    /// Position and tangents, of a patch at either end of the motion.
+    Flat(V, V, V),
 }
 
 // Whether a step of Newton's method from `prior` to `x` contracts on the
@@ -132,10 +134,7 @@ impl Envelope<'_> {
             let Some(pose) = now.map(|v| v.pose).or_else(|| self.pose(t)) else {
                 continue;
             };
-            let staying = match (starts, now) {
-                (Some(starts), Some(now)) => starts.staying(s, line, now, t, self.tol),
-                _ => u32::MAX,
-            };
+            let staying = starts.map_or(u32::MAX, |v| v.staying(s, line, &pose, now, t, self.tol));
             for i in 0..last[0] * last[1] {
                 if staying & (1 << i) == 0 {
                     continue;
@@ -179,7 +178,10 @@ impl Envelope<'_> {
                 let (p, a, b) = self.tool.faces()[i].surface.d1(at);
                 Source::Curve(p, if k == 0 { b } else { a })
             }
-            _ => return None,
+            Start(i) | End(i) => {
+                let (p, a, b) = self.tool.faces()[i].surface.d1(uv);
+                Source::Flat(p, a, b)
+            }
         })
     }
     pub(super) fn slab(&self, s: &Seed) -> Option<&Slab> {
@@ -372,6 +374,9 @@ impl Envelope<'_> {
             let source = known.and_then(|k| k.source);
             let (p, a, b, w, grad) = match (seed.g, source) {
                 (Face(_), Some(Source::Patch(jet))) => self.contact_at(*jet, t, m)?,
+                (Start(_) | End(_), Some(&Source::Flat(p, a, b))) => {
+                    (p, a, b, [0.; 3], [0.; 3])
+                }
                 (Edge(_) | Knot(..), Some(&Source::Curve(p, a))) => {
                     (p, a, Twist::body(m).velocity(p), [0.; 3], [0.; 3])
                 }

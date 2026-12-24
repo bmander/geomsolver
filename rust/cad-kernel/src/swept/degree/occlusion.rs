@@ -168,9 +168,10 @@ impl Envelope<'_> {
         }
         // Build the inverse-trajectory index only when a material cut
         // actually needs an interior witness.
-        let source = std::cell::OnceCell::new();
-        let locate =
-            || source.get_or_init(|| Located::new(self.tool, self.source_threshold() * 0.001));
+        let locate = || {
+            self.theta_source
+                .get_or_init(|| Located::new(self.tool, self.source_threshold() * 0.001))
+        };
         // Descending order keeps indices valid after splitting a path.
         for ((id, k), mut pair) in cuts.into_iter().rev() {
             if narrow
@@ -525,8 +526,8 @@ impl Envelope<'_> {
     // stations, before applying the global section test.
     fn hidden_interval(&self, l: Seam, r: Seam, witness: Option<(&Located, Hit)>) -> Option<()> {
         let v = sub(r.point, l.point);
-        let mut depth = Depth::default();
-        for i in 1..8 {
+        // The stations are independent. Every one has to be hidden.
+        let hidden = |i: usize| {
             let p = add(l.point, scale(v, i as f64 / 8.));
             let h = if i < 4 { l.sides } else { r.sides };
             let s = match l.kind {
@@ -546,12 +547,15 @@ impl Envelope<'_> {
                 return None;
             }
             if let Some((source, other)) = witness {
-                self.buried_visit(source, &mut depth, s, other)?;
+                self.buried_visit(source, &mut Depth::default(), s, other)?;
             } else {
                 self.hidden_station(s)?;
             }
-        }
-        Some(())
+            Some(())
+        };
+        crate::util::par::indices(7, |i| hidden(i + 1))
+            .into_iter()
+            .collect()
     }
 
     fn hidden_station(&self, s: Seam) -> Option<()> {

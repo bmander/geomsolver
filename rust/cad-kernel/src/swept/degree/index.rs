@@ -336,12 +336,11 @@ impl Index {
         })
     }
     /// What a cell is restarted from on its source, at its corners and its
-    /// parts. None for a patch at either end of the motion.
+    /// parts.
     pub fn starts(&self, env: &Envelope, s: &Seed) -> Option<&[Starts; 2]> {
         let first = match s.g {
             Generator::Face(_) => self.contacts.get(s.center)?.0,
-            Generator::Edge(_) | Generator::Knot(..) => s.center,
-            _ => return None,
+            _ => s.center,
         };
         self.starts
             .get(first)?
