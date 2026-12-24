@@ -37,7 +37,7 @@ import type { ShownKind } from '../core/model.js';
 import * as params from '../core/parameters.js';
 import type { March, Parameter } from '../core/parameters.js';
 import { Document, Edit, fromSketch } from '../core/program.js';
-import type { BodyWord, PartColours, PartDrawing, Region, Scenario, ScenarioAnswer } from '../core/program.js';
+import type { BodyWord, Clip, PartColours, PartDrawing, Region, Scenario, ScenarioAnswer } from '../core/program.js';
 import { Method, SolveResult, System } from '../core/system.js';
 import type { Item } from '../core/overview.js';
 import { Motion, WitnessReport, analyze } from '../core/witness.js';
@@ -403,8 +403,8 @@ export class SketchView {
     this.draw();
   }
 
-  /** **Hold the drawing to a flat face** of an object: to the plane already lying on it, else to
-   *  one written there touching it (`Document.sketchOnFace`, one undoable edit), so what is drawn
+  /** **Hold the drawing to a face** of an object: to the plane already lying on it, else to one
+   *  written there touching it, a turned face where the click met it (`Document.sketchOnFace`, one undoable edit), so what is drawn
    *  follows the face wherever the object's numbers take it. */
   holdToFace(pick: SolidPick): void {
     const lying = this.doc.facePlane(pick.index, pick.face);
@@ -617,9 +617,9 @@ export class SketchView {
   private witnessFor: Diagnosis | null = null;
   anim: Animation | null = null;
   private animTimer = 0;
-  /** The last copy, as a sketch of its own.  A clipboard is a document, which is what lets one
+  /** The last copy, as a sketch of its own and the text its curves are written over.  A clipboard is a document, which is what lets one
    *  outlive the selection — and the sketch — it came from. */
-  clipboard: Sketch | null = null;
+  clipboard: Clip | null = null;
   /** How many times the clipboard has been pasted since it was filled, so pastes cascade
    *  instead of landing on each other. */
   pastes = 0;
@@ -1554,6 +1554,26 @@ export class SketchView {
     if (say) this.onTimeline();
     this.draw();
     return !why;
+  }
+
+  /** The parameter values of the drawing where it is drawn, whatever instant is shown: what a
+   *  worker's drawing takes, and what says whether the drawing is still the one it was asked of. */
+  homeX(): Float64Array {
+    const shown = this.instant;
+    if (shown?.at == null) return this.sketch.getX();
+    params.home(this.sketch);
+    const x = this.sketch.getX();
+    params.stand(this.sketch, shown.name, shown.at);
+    return x;
+  }
+
+  /** Where in space a finding is marked: a ball, drawn over the solids (`Box3D`), or none. */
+  private _mark: { at: [number, number, number]; r: number } | null = null;
+  get mark(): { at: [number, number, number]; r: number } | null { return this._mark; }
+  setMark(mark: { at: [number, number, number]; r: number } | null): void {
+    if (mark === this._mark) return;
+    this._mark = mark;
+    this.draw();
   }
 
   /** Where a drag along the march put the drawing (`gesture`'s scrub): the instant shown. */

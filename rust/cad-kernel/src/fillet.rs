@@ -427,7 +427,8 @@ fn section_through(frame_at: &dyn Fn(f64) -> (V,[V;2]),o: V) -> Option<f64> {
 /// its arcs two spans across where `halves` or a site turns past 120°.
 fn canal_piece(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,halves: bool) -> Option<Piece> {
     const ACROSS: [f64;5] = [0.,0.25,0.5,0.75,1.];
-    const ALONG: [f64;3] = [0.25,0.5,0.75];
+    // (one of them in step with no number of turns, `BESIDE`)
+    const ALONG: [f64;4] = [0.25,super::nurbs::BESIDE[0],0.5,0.75];
     // how far `p`, read at `u` on the net, stands off the canal; `rate` the centre's way along
     let off = |p: V,u: f64,rate: V| -> f64 {
         let (c,e,r) = ball(u);

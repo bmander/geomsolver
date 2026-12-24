@@ -18,9 +18,9 @@ use std::f64::consts::{PI, TAU};
 /// Pitch radius 20, module 2: addendum circle 22, the rack's tip `m` below the pitch line (the
 /// root circle 18), its tooth `π m / 2` thick at the pitch line, flanks 20° from the radius.
 /// The tip stays inside the line of action, which ends `r sin² α` = 2.34 below the pitch line:
-/// a flank reaching deeper generates the involute's folded branch below the base circle, which a
-/// real cutter's tip trims away and the class's fold row (E3) refuses.  The rack rolls on the
-/// pitch circle: `2π · 20` mm of slide a turn of the blank.
+/// a flank reaching deeper generates the involute's folded branch below the base circle, which the
+/// tip's corners trim away (`a_pinion_a_full_depth_rack_undercuts_is_cut_with_its_fillets`).  The
+/// rack rolls on the pitch circle: `2π · 20` mm of slide a turn of the blank.
 pub const SPACE: &str = "\
 unit mm
 use std
@@ -561,4 +561,59 @@ fn a_helical_racks_undercut_is_said_with_its_numbers() {
     assert!((w[0].hypot(w[1]) - base).abs() < 0.02, "{w:?} at radius {}, the base circle {base}", w[0].hypot(w[1]));
     // 17 teeth reach no deeper than the line of action's end
     admit(&helical(17)).unwrap_or_else(|r| panic!("the 17-tooth pinion: {r}"));
+}
+
+/// **A pinion the rack undercuts is cut as the rack cuts it** (#70, item 5): `rack_cut_gear.sv` with
+/// ten teeth and a full-depth rack, its tip 1.25 modules inside the pitch line where the line of
+/// action ends 0.58 modules inside it (`rp sin² α`), so the flank's envelope folds and the rack's tip
+/// corners cut into the involute above its base circle. What the ten spaces remove is their area by
+/// arithmetic (`rack_space`) times the width; and the fillet each leaves is the tip corner's trochoid:
+/// a hundredth of a millimetre either side of it, wherever it bounds the material, the solid and the
+/// material field agree. It is undercut: the trochoid's widest place, where the tooth is thinnest,
+/// is met below the base circle and is wider than the space is at the base circle's radius.
+#[test]
+fn a_pinion_a_full_depth_rack_undercuts_is_cut_with_its_fillets() {
+    use gcs_core::brep::{export, query::{Located, Place}, sweep::Say};
+    let src = include_str!("../../examples/generation/rack_cut_gear.sv")
+        .replace("N := 20 ", "N := 10 ").replace("distance(rp - m, along: u)", "distance(rp - 1.25 * m, along: u)")
+        .replace("hw - m * tan(alpha)", "hw - 1.25 * m * tan(alpha)");
+    assert_eq!(src.matches("1.25 * m").count(), 4, "both tip corners at full depth");
+    let mut e = build(&src);
+    let r = gcs_core::solve::solve(&mut e.sketch, gcs_core::solve::SolveOpts::default());
+    assert!(r.success, "{}", r.message);
+    let gear = e.map.ent_named("gear").unwrap().i();
+    let say = Say { stage: &|l: &str| eprintln!("{l}"), mark: &|_| {} };
+    let exact = export::exact(&e.sketch, gear, None, None, &say).unwrap_or_else(|r| panic!("refused at {:?}: {}", r.stage, r.message));
+    let tan = 20f64.to_radians().tan();
+    let (tip, half) = (10. - 2.5, PI / 2. - 2.5 * tan);
+    let tooth = [(tip, -half), (tip, half), (14., PI / 2. + 4. * tan), (14., -(PI / 2. + 4. * tan))];
+    let removed = PI * (12. * 12. - 6. * 6.) * 6. - gcs_core::brep::props::volume(&exact.solid);
+    let want = 10. * 6. * rack_space(&tooth, 10., [tip, 12.], [-PI / 2., PI / 2.], 400, 4000);
+    assert!((removed - want).abs() < 0.3, "removed {removed:.5} mm³, the spaces being {want:.5}");
+
+    // the tip corner's path seen from the blank, and the way square to it (the front view is the
+    // world's x and z, the blank from 0 to 6 along y)
+    let corner = |t: f64| { let (s, c) = t.sin_cos(); let y = half + 10. * t; [tip * c + y * s, y * c - tip * s] };
+    let field = gcs_core::solid::MaterialField::read(&e.sketch, gear, 1e-10).unwrap();
+    let solid = Located::new(&exact.solid, 1e-7);
+    let (mut bounding, mut widest) = (0, (0_f64, 0_f64));
+    for k in -400..=400 {
+        let t = k as f64 * 0.002;
+        let (p, a, b) = (corner(t), corner(t - 1e-5), corner(t + 1e-5));
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let n = [-dy / dx.hypot(dy), dx / dx.hypot(dy)];
+        let beside = [-0.01, 0.01].map(|d| [p[0] + d * n[0], 3., p[1] + d * n[1]]);
+        let inside = beside.map(|q| field.side(q) < 0.);
+        if inside[0] == inside[1] { continue }
+        bounding += 1;
+        for (q, held) in beside.into_iter().zip(inside) {
+            assert_eq!(solid.solid_place(q) == Place::In, held, "at {q:?}, the field says {held}");
+        }
+        let (r, angle) = (p[0].hypot(p[1]), p[1].atan2(p[0]).abs());
+        if angle > widest.1 { widest = (r, angle); }
+    }
+    let base = 10. * 20f64.to_radians().cos();
+    assert!(bounding > 40, "the trochoid bounds the material at {bounding} of its places");
+    let at_base = (0..4000).map(|k| k as f64 * 1e-4).find(|a| field.side([base * a.cos(), 3., base * a.sin()]) < 0.).unwrap();
+    assert!(widest.0 < base && widest.1 > at_base + 1e-3, "undercut: {:.4} rad at {:.3}, {at_base:.4} at the base circle", widest.1, widest.0);
 }

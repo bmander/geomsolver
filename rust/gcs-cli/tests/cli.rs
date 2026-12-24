@@ -851,6 +851,21 @@ fn the_rust_kernel_exports_a_static_solid() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// **`--where` a body a file gives says its faces, each by what it is** (#993 stage 3), under the
+/// text report and in `--json`; a measure asked for by its own name says none.
+#[test]
+fn a_given_bodys_faces_are_reported() {
+    let model = doc("given/bought_block.sv");
+    let said = |args: &[&str]| String::from_utf8(run(&[&[model.as_str()][..],args].concat()).stdout).unwrap();
+    let text = said(&["--where","drilled_block"]);
+    assert!(text.contains("  drilled_block: 7 faces the file gives\n    cylinder, radius 6, axis (0, 0, 1) through \
+        (20, 15, 0), hollow; area 753.982 about (20, 15, 10); at ("),"{text}");
+    assert!(!text.contains("#given"),"{text}");
+    assert!(!said(&["--where","drilled_block.volume"]).contains("the file gives"));
+    let json = said(&["--json","--where","drilled_block"]);
+    assert!(json.contains("\"givenFaces\"") && json.contains("\"hollow\"") && !json.contains("#given"),"{json}");
+}
+
 /// **The objects as one STEP assembly** (`--step-assembly`): two instances of one plate and a
 /// plate of another size are two parts under three uses, each in a sub-assembly named for its
 /// instance, the file parsed back against that structure; `--solid` narrows it to the objects

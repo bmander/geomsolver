@@ -15,7 +15,7 @@ pub(super) struct Arc {
 fn switch(ctx: &Tracing,f: (usize,usize),a: &Step,b: &Step,other: &Burial) -> Option<(Step,Step)> {
     let (read,roll,tol) = (ctx.read,ctx.roll,ctx.tol);
     let surface = &ctx.candidates[f.0].faces()[f.1].surface;
-    let e = Eqs {tool:read.brep,path:ctx.swept.path,a:surface,w:a.w,roll,inset:0.};
+    let e = Eqs {tool:read.brep,path:ctx.swept.path,a:surface,w:a.w,roll};
     let len = distance(a.x,b.x);
     let inside = ctx.frame(f).0;
     let mut found = None;

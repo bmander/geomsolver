@@ -219,7 +219,7 @@ fn transverse(ctx: &Tracing,f: (usize,usize),uv: Uv,eps: f64,out: &mut Vec<Step>
     let mine = (ctx.own)(f.0,f.1);
     for (w,foot) in witnesses_of(&b,read,roll) {
         if matches!(w,Witness::End {..}) { continue }
-        let eqs = Eqs {tool:read.brep,path:ctx.swept.path,a,w,roll,inset:0.};
+        let eqs = Eqs {tool:read.brep,path:ctx.swept.path,a,w,roll};
         let mut z = uv.to_vec();
         z.extend(foot);
         if trivial(mine,w,&z,read,roll) { continue }
@@ -257,7 +257,7 @@ fn leaving_rim(ctx: &Tracing,f: (usize,usize),chain: usize,[u,t]: Uv) -> Vec<Ste
     let inside = ctx.frame(f).0;
     read.sides[edge].into_iter().flatten().filter_map(|face| {
         let w = Witness::End {face,end};
-        let eqs = Eqs {tool:read.brep,path:ctx.swept.path,a,w,roll,inset:0.};
+        let eqs = Eqs {tool:read.brep,path:ctx.swept.path,a,w,roll};
         let uv = read.located.uv(face,p);
         let z = [u,s,uv[0],uv[1]];
         let (z,x) = pull_reduced(&eqs,&z,ctx.tol,Some(([u,s],[0.,1.])))?;
