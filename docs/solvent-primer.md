@@ -602,8 +602,11 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
 - A word without a marker relates without welding: `(l1 := line(a, b)) perpendicular
   (l2 := line(c, d))` is two separate lines at a right angle.
-- At a corner with an element declared elsewhere, the declared side names the shared point:
-  `(t := line(p3, k.start)) -> tangent k`.
+- **Elements declared elsewhere meet the same way**: `l1 := line`, `l2 := line`, `l1 -> l2` is
+  `(l1 := line) -> (l2 := line)`, three points and one shared, wherever the declarations stand;
+  `a -> b -> c -> close` seals a loop of names and `l1 -> tangent k` is tangent at the corner. A
+  point either declaration names is the corner; two different ones are E040. A side declared in the
+  chain may still say where: `(t := line(p3, k.start)) -> tangent k`.
 - `-> close` seals the loop back to the first link. Links may be anonymous:
   `line -> tangent arc -> tangent line` is a whole contour with no names, and an anonymous link
   may stand in parentheses as a named one does, `(line(a, b)) -> round(r: 4mm) (line(b, c))`
@@ -1666,11 +1669,11 @@ eye's picture plane; depth stays the constraints'.
   plane.
   A point whose seed has a `z`, that a `fix` holds whole, or that is claimed on the plane, stays
   in space.
-- **A point on a curve drawn in a plane is in that plane**: `m coincident g`, `g` a spline or a
-  traced curve drawn in `P` and `m` standing in space, draws `m` in `P` as `m coincident P` would,
-  and `g tangent l` draws a line's free ends there — so a word handed `g` need not be handed its
-  plane. Neither curve has a contact in space, so a point kept there (a `z` seed, a `fix`) is
-  E062, saying what keeps it. A circle or an arc keeps its contact in space.
+- **A point on a curve drawn in a plane is in that plane**: `m coincident g`, `g` a spline, a traced
+  curve or a planar envelope (0.240) drawn in `P` and `m` standing in space, draws `m` in `P` as `m
+  coincident P` would, and `g tangent l` draws a line's free ends there — so a word handed `g` need
+  not be handed its plane. None of them has a contact in space, so a point kept there (a `z` seed,
+  a `fix`) is E062, saying what keeps it. A circle or an arc keeps its contact in space.
 - **A point may be drawn in two planes**: `O := point in P, G` lies on their common line, and each
   plane's geometry reads it as its own (`arc(center: O)` drawn in `G` is `G`'s). It is what two
   views tied by `project` say, said once. The same plane twice is E040, parallel planes E061 —

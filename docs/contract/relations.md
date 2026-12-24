@@ -338,9 +338,18 @@ came from.
   `cyc` (a `repeat` body still may not say `next`).  The weld is the flattener's (`weld`/`fill`):
   `builds_first` generalized to (kind, copy, statement), since `follow_building` refuses a reach
   into an unbuilt entity's implicit child.  At most one boundary slot may name its point; a
-  name-link boundary is refused until #35.  A statement in a braced body ends at the `}`
+  name-link boundary of an open joint is refused.  A statement in a braced body ends at the `}`
   (`end_of_stmt`).  `square.sv`, `ngon.sv` are the cases; `tests/open_joint.rs` is the gate, and
   `tests/chain.rs` holds `rect_fillets`'s chain spelling to the shipped longhand.
+- **A corner between names is threaded from their declarations** (#35, [0.253]).  Where neither side
+  of a `->` names the point and one is a name, `chains::thread` leaves the corner: the parser writes
+  a relation whose word is the marker (`syntax::MARKER`, which no file can define), and
+  `flatten::threads` — at the head of `resolve`, every declaration walked and no reference read yet —
+  fills one slot with the other's boundary by `thread`'s own rule and takes the statement out, so
+  nothing past the flattener sees it and nothing merges two points already made.  The `-> tangent`
+  on such a corner is given its at-form there (`constraints::tangency_at`).  A corner alone on its
+  line is deleted as a statement (`Chained::No`); one inside a chain is `Stuck`.
+  `tests/threads.rs` is the gate.
 - **A corner round is a joint** (#576, [0.179]): `A -> round(r: R) B` (`-> (k := round(r: R))` to
   name the arc) is read by `chains::round_word` only beside a marker — a bare `A round(r) B` stays
   `std.rounds`' round of solids — and is the whole of its joint (another word there is refused).  It is

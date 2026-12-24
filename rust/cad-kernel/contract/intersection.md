@@ -341,7 +341,12 @@ it turns twice; one as long arrives at the first and is read there. Where `∇a 
 touch is found, the step is halved down to the least, and the meeting then refused as shallow: it
 was carried on through as one curve, met by the others at no vertex. (Beside a double
 cone's tip a gradient turns about with no touch, and the march goes on:
-`cone_points::a_lemon_along_a_rods_wall`.) **A traced curve that still
+`cone_points::a_lemon_along_a_rods_wall`.) **And it goes on where the two stand well apart at the
+least step**: over one so short a normal turns through less than a whole step's turn (`STEP_TURN`),
+so two parallel within it meet at no more than that at its ends. The crossed tori's sheets turn about
+at their creases meeting at 40° to 90°; refused there, the meeting was read by the fallback, five
+times slower, and their cut's mesh came out open (`swept_tube::the_crossed_members_combine`, slow
+tier; `degenerate_touches::a_march_round_a_hairpin_on_a_crease_is_not_refused_as_a_touch`). **A traced curve that still
 runs through a touch another march found is parted there** (`parted_at`), and one that ends at a
 touch is not carried on to the next touch along (the rule for a march stopped short of one took it
 there, over the first).
@@ -1001,6 +1006,21 @@ crossing a cylinder and a ball, each of radius 100, at 0.02°, the closed forms 
 closed form's two lines and its circle to 1e-9
 (`meeting::two_surfaces_crossing_at_a_fiftieth_of_a_degree_are_met_in_their_closed_form`). A point
 is on such a branch within `8 tol / sin θ` (`on_a_branch`, A3's reach).
+
+## A step marched in both surfaces' parameters lands ahead of where it set out while any shorter one does
+
+**Gate:** `ctc_booleans::either_half_of_a_band_in_common_with_a_rolled_round_is_built`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`.
+
+**A step of `parametric` that lands behind the point it left is shortened, down to the shortest, and
+taken as it was only where none lands ahead** (#1065's fourth item): beside a touch the two surfaces
+are all but parallel, and Newton slides along them about as far as the step was long, back as well
+as on. Taken at once, the march walked back over it to its first point and was called closed there,
+the branch left 3e-4 short of the touch: NIST CTC-05's band in common with the hub's rolled round
+lost its cut where both are tangent to the hub, on one side of the bar and not on the other, and the
+half turn there was refused ("a shell of the arrangement is kept on one side of a plane and dropped
+on another"). A shorter step lands ahead, and the march goes by the touch. Where the two touch along
+a whole curve (a ball at a pipe's end) none may, and the march is what it was.
 
 ## A meeting's analysis is done once, and the march and what follows its refusal go through one fallback
 

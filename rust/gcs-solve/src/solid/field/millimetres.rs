@@ -29,6 +29,11 @@ impl Millimetres<SpatialField> {
     pub fn read(sk: &Sketch,solid: usize,axis_tolerance: f64) -> Result<Self,String> {
         Millimetres::over(sk,SpatialField::read(sk,solid,axis_tolerance)?)
     }
+    /// The field at `p` (mm), in mm: negative inside.
+    pub fn value(&self,p: [f64;3]) -> f64 { self.field.value(p.map(|x| x/self.scale))*self.scale }
+}
+
+impl Millimetres<MaterialField> {
     /// What remains of `root` without its swept cuts (`admission::static_remainder`), asked in
     /// millimetres, and the cuts.
     pub fn static_remainder(sk: &Sketch,root: usize,axis_tolerance: f64) -> Result<(Self,Vec<crate::solid::cad::SweptCut>),String> {
@@ -37,9 +42,6 @@ impl Millimetres<SpatialField> {
     }
     /// The field at `p` (mm), in mm: negative inside.
     pub fn value(&self,p: [f64;3]) -> f64 { self.field.value(p.map(|x| x/self.scale))*self.scale }
-}
-
-impl Millimetres<MaterialField> {
     /// `solid`'s whole material field (`MaterialField::read`), asked in millimetres.
     pub fn read(sk: &Sketch,solid: usize,axis_tolerance: f64) -> Result<Self,String> {
         Millimetres::over(sk,MaterialField::read(sk,solid,axis_tolerance)?)

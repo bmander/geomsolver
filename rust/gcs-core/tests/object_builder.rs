@@ -169,7 +169,7 @@ fn every_static_object_builds_as_the_export_builds_it() {
 /// The documents whose swept objects a test of their own holds — below (`corpus(&[…], true)`), or
 /// an example's that builds it once for its volume and this (`builds_as_exported`): they hold the
 /// kinds of those objects for `the_corpus_holds_every_kind_the_library_builds`.
-const NAMED: [&str; 28] = ["solid_sweeps/vthread.sv","solid_sweeps/bar_end.sv","solid_sweeps/chased_point.sv",
+const NAMED: [&str; 29] = ["solid_sweeps/vthread.sv","solid_sweeps/bar_end.sv","solid_sweeps/chased_point.sv",
     "solid_sweeps/square_end.sv","solid_sweeps/capped_thread.sv","solid_sweeps/short_screw.sv",
     "solid_sweeps/next_tooth.sv","solid_sweeps/parted.sv","solid_sweeps/whole_turn.sv",
     "solid_sweeps/square_thread.sv","solid_sweeps/rocked.sv","solid_sweeps/flat_end.sv",
@@ -177,7 +177,7 @@ const NAMED: [&str; 28] = ["solid_sweeps/vthread.sv","solid_sweeps/bar_end.sv","
     "solid_sweeps/punch.sv","solid_sweeps/drill.sv","solid_sweeps/spoke.sv","solid_sweeps/plunge.sv",
     "solid_sweeps/stopped_turn.sv","solid_sweeps/stopped_punch.sv","solid_sweeps/stopped_drum.sv",
     "solid_sweeps/helical_groove.sv","solid_sweeps/stopped_bullnose.sv","solid_sweeps/ball_end_mill.sv",
-    "solid_sweeps/leaning_mill.sv","solid_sweeps/spline_mill.sv"];
+    "solid_sweeps/leaning_mill.sv","solid_sweeps/spline_mill.sv","solid_sweeps/worm_wheel.sv"];
 
 /// Where each of `NAMED` is held, its sweep built by the stepped builder as the export builds it:
 /// this file, or an example's own test that builds it once for both (`builds_as_exported`).

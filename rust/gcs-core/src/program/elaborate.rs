@@ -614,7 +614,8 @@ fn memberships(
     // and `q coincident P` of a point in space is its membership of `P`, said another way — as
     // is a point on a curve drawn in `P`, where one kept in space is refused (`kept_off`)
     let (drawn, kept_off) = planes::incidences(
-        &mut cx.sk, &cx.res, &mut cx.map, &flat.stating, deferred, &expansion.rings, &mut cx.diags,
+        &mut cx.sk, &cx.res, &mut cx.map, &flat.body, &flat.stating, deferred, &expansion.rings,
+        &mut cx.diags,
     );
     // and the normal of the plane a point is drawn in, where `o.plane.normal` reads it
     planes::drawn_normals(&mut cx.sk, &cx.res);

@@ -226,7 +226,9 @@ gathered before one draws a point, a point two of them put on two planes is draw
 each stays its row, and one on a curve drawn in a plane is drawn there whatever planes it is put
 on, before or after (`tests/membership.rs`, `the_order_of_two_planes_says_nothing`;
 `tests/curve_membership.rs`, `a_curve_draws_its_point_whatever_plane_it_is_also_on`). **A point on a curve drawn in a plane is in it** (#249): `m coincident g` (pins
-allowed), `g` a spline or a traced curve (`planes::drawn_plane`, not an extrusion) drawn in `P`, draws a
+allowed), `g` a spline or a traced curve (`planes::drawn_plane`, not an extrusion) drawn in `P` — a planar
+envelope too, built after this and read off its declaration's tool (`planes::generated_from`, #243,
+[0.240]) — draws a
 point in space in `P`, and `g tangent l` (either way round, `at:` too, #251) a line's free ends —
 as does a line touching an arc or a circle at a point of it (`TangentCircleAt`, #243 L4:
 `std.stations.On` over an arc) — and where the line's ends are drawn elsewhere already (a chain's

@@ -21,6 +21,12 @@ membership keeps its `.side` and its `at(under: m)` where it is printed (both we
 swept among a set's other statements is refused naming the solid it is written as, and `p
 inside(5mm) S` is refused once, not twice.
 
+**[0.253] A corner between elements declared apart.** `l1 -> l2`, both named, threads the two as a
+chain declaring them would: `l1 := line`, `l2 := line`, `l1 -> l2` is `(l1 := line) -> (l2 :=
+line)`, three points and one of them shared, wherever in the body the declarations stand.  Chains of
+names follow (`a -> b -> c -> close`), and a word at the corner is stated there (`l1 -> tangent k`).
+Through 0.252 it was refused, "neither names the point where they meet" (#35).
+
 **[0.252] Two planes, in either order.** A point standing in space that statements put on two
 planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
 relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane
@@ -59,6 +65,12 @@ interface's member and a `param` may be typed by a named quantity (`Mass`, `Forc
 `Length`, `Angle`, `Scalar` or `Int`, and a torque reached a component only as a member of a
 `group`, saying nowhere what was expected.  A quantity is given and never solved for (E040), and
 its words are types: an interface of one of these names takes another.
+
+**[0.240] An envelope is a guide** (#243). `m coincident rim` and `rim tangent(at: m) l`, `rim` a
+planar envelope and `m` and `l`'s ends standing in space, draw them in the plane the envelope's tool
+is drawn in, as a spline or a traced curve does, so `std.stations.On(rim, …)` stands on one and a
+face family runs along it. Through 0.239 a point said to be on an envelope had to be declared in its
+plane: in space it was E062.
 
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its

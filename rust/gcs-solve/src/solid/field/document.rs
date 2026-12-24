@@ -360,6 +360,15 @@ impl SpatialField {
 }
 
 impl MaterialField {
+    /// The solid of `terms`, each put on, cut from or met with what the terms before it make: a
+    /// static field, read as one, where every term is static, and swept only where one is swept (a
+    /// ball's tube, which is static material to every sweep beside it: `admission::static_remainder`).
+    pub(crate) fn of_terms(sk: &Sketch,stock: usize,terms: &[(usize,BodyWord)],axis_tolerance: f64) -> Result<Self,String> {
+        let one = |i: usize| read(sk,i,axis_tolerance,&Default::default());
+        let mut body = one(stock)?;
+        for &(i,word) in terms { body = body.combine(one(i)?,word).map_err(|e| format!("{e:?}"))?; }
+        Ok(body.material())
+    }
     /// Read ordinary static solids, continuous motion sweeps and their placed or
     /// Boolean combinations. Swept sources must themselves be static. This owns
     /// one solved snapshot; no query rereads source parameters or samples a mesh.
