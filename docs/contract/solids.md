@@ -373,7 +373,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   a solved or a leaning direction stays a region) and `Countersink(rim, angle)` (#765, [0.201]:
   `Drafted`'s lean at `tan(angle / 2)` and the one ordinate `<= 0mm`, the cone under a rim to its
   point; no prism for want of a far ordinate, it stays a region the meridian folds about a whole
-  circle, [sets.md](sets.md), its faces `near` and the rim's edge).  **They are recognised by their terms, never by
+  circle, [sets.md](sets.md), its faces `near` and the rim's edge), and `Tube(about, at, r, bore, from,
+  to)` (#904 C6, [0.263]: two distances of a line and two ordinates along it, a region its meridian
+  builds exactly; `a_tube_is_its_four_rows`).  **They are recognised by their terms, never by
   a word's name** (`gcs-solve/src/solid/defined.rs`, `recognised`, called from
   `program/solids/build.rs`'s `region`): a section between two stated ordinates along its own
   plane's normal is `SolidDef::Prism`; with the lean term a drafted prism (the angle read to a
@@ -404,8 +406,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   as `syntax::Sweep::Prism`/`Revolve`/`Through` — **and one that says what a body occupies under a
   motion**, `some t in (a, b): p in tool at(under: m) t` (or `t` a declared parameter, or `some t`,
   the whole roll), as `Swept`/`Rolled`, so `w := { … }` and `solid(w)`, or a family's instance, is
-  the solid `solid({ … })` is, the parser's reading of it in place (`P::swept_set`)
+  the solid `solid({ … })` is, **and a face family**, `some s: p in Station(…).f at s`
+  (`said::family`, read by `Walk::family_said` before the station it draws; no family's body says
+  one, its parameter being the document's).  There is no other reader of a set's text: the parser
+  hoists the set written in place and says nothing of it (#744)
   (`tests/solids_as_sets.rs`, `a_swept_set_is_the_same_solid_named`,
+  `a_face_familys_set_is_the_same_solid_named`,
   `a_documents_swept_set_is_the_same_solid_named`) — so every reader
   of a solid's text before it is built reads it as one: a prism's sides for an envelope
   (`generated.rs`), a revolution's named side (`envelopes.rs`, `surface(S, e)`), a sketch's
@@ -498,7 +504,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   undecided and says why, and a solid that does not build is said unchecked: neither is counted
   clear.  It is a report and no verdict of the document, so the exit code is unmoved.
   `interference.rs`'s `a_pair_that_shares_material_is_found_and_one_that_touches_is_not`,
-  `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.
+  `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.  An assembly in the
+  library shares none, gated by `the_vtwin_shares_no_material_between_its_parts` and, in the slow
+  tier, `the_vtwin_shares_no_material_round_its_whole_turn` and
+  `the_engine_shares_no_material_between_its_parts`.
   **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
@@ -667,8 +676,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   facet's own where flat, averaged where the face is `smooth`.  Across the ABI as **buffers plus a
   small table** (`gcs_solid_mesh`, `gcs_solid_normals`, `gcs_solid_faces_json`), all reading one
   memoised `Want::Mesh`; the same mesh as a renderer draws it, in the solid's own coordinates —
-  over vertices shared within a face, with its sharp and tangent edges (`mesh::drawn`,
-  `gcs_solid_drawn`, `core/mesh.ts::drawn`, #674) — and where it stands (`gcs_solid_placement`:
+  over vertices shared within a face, with its sharp and tangent edges, its B-rep's own where it
+  has one (app.md; `mesh::drawn`, `gcs_solid_drawn`, `core/mesh.ts::drawn`, #674) — and where it stands (`gcs_solid_placement`:
   the shape's serial, its geometry's — one for the solids of one binding — and a column-major
   4×4, `placement`) are what the box builds from (#412; `tests/drawn_mesh.rs`).
   `Document.solids()` names them (a solid has no proxy).  `tests/mesh.rs`
@@ -881,13 +890,11 @@ placement carries inside the blank; CLI test readers zero the offset.
 
 - **A face family is a face that runs** (§6.9 [0.97], `solid/family.rs`; #243 L1).
   `solid({ p | some s: p in I(…).f at s })` ([0.199], #737, [0.205]; through 0.198 `sweep(I(…).f
-  over s)`) is read by the parser as the family's tokens (`parser/statements.rs::swept_set`) and
-  parses
-  to `Sweep::Family(FamilySpec)` (`parser::family`, by an `over` inside the brackets,
-  `family_ahead`), `s` a declared parameter whose interval it
+  over s)`) is a set the flattener reads as `Sweep::Family(FamilySpec)` (`said::family`,
+  `Walk::family_said`, #744), in place or under a name, `s` a declared parameter whose interval it
   runs over (#398 B, [0.145]: `Walk::family_parameter`, the formal the call gives it or the one
   named as it, `Held::formals`; `over s in (a, b)` is refused); the flattener walks the instance
-  **drawn**, under a key the source cannot write (`#f<offset>.`, so its declarations are
+  **drawn**, under a key the source cannot write (`#f<count>.`, the families counted as they are walked, so its declarations are
   anonymous), the running formal left unbound so `bind` makes it the free value `#f12.s` — and
   **held** (`flatten::Held`): a text affine in it carries it as any unknown's, its coefficient
   written with the dimension the two differ by (`of_vals_in`: `(-12mm * #f12.s + 24mm)`), a text

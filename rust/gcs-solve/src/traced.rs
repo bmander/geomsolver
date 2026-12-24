@@ -356,6 +356,9 @@ pub struct Body {
 }
 
 const HEADER: usize = 16;
+/// Where the encoding holds the pieces a marched body is sampled on: negated where they do not
+/// hold its march (`lines::settle`), whose surface is then not read (#379).
+pub(crate) const PIECES_AT: usize = 15;
 
 /// What a body that states a rate adds (#339 D2, D4): the rows that read a rate, those that hold
 /// at its home alone (`initially { … }`), the interval its curve runs over, which its march
@@ -494,6 +497,8 @@ struct View<'a> {
     second: [f64; 2],
     per: [f64; 2],
     pieces: usize,
+    /// Whether those pieces hold its march (`PIECES_AT`).
+    held: bool,
 }
 
 /// Rows as an integrator reads them: a static kernel's, a point a motion carries (#377), a
@@ -553,7 +558,8 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
     let domain = [*flat.get(9)?, *flat.get(10)?];
     let second = [*flat.get(11)?, *flat.get(12)?];
     let per = [*flat.get(13)?, *flat.get(14)?];
-    let pieces = g(15)?;
+    let count = flat.get(PIECES_AT).copied().filter(|v| v.is_finite() && v.fract() == 0.0)?;
+    let (pieces, held) = (count.abs() as usize, count >= 0.0);
     if !(1..=MAX_FORMALS).contains(&nf) || n_q > MAX_Q || n_w > MAX_W || n_rows > MAX_ROWS
         || n_rates > MAX_ROWS || n_init > MAX_ROWS
         || traced + 3 > n_q || nf + n_theta > n_outer || n_outer > 4096 {
@@ -638,7 +644,7 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
         return None;
     }
     Some(View { nf, n_outer, n_theta, n_q, traced, w, rows, seeds, rates, init, domain, second,
-                per, pieces })
+                per, pieces, held })
 }
 
 /* -- a number the body places ------------------------------------------------------------- */
@@ -1050,6 +1056,10 @@ fn rate_read(flat: &[f64], v: &View, outer: &[f64], home: f64, need: Need, grad:
 /// order) is not read.
 fn lines_read(flat: &[f64], v: &View, outer: &[f64], home: f64, need: Need, grad: bool)
     -> Option<Read> {
+    // pieces that do not hold it make a coarse surface, which is not read (#379)
+    if !v.held {
+        return None;
+    }
     let body = v.lines_body();
     let plan = body.plan().ok()?;
     let u = outer[0];
@@ -1475,7 +1485,12 @@ pub fn consts_of(t: &TracedE) -> Vec<f64> {
 /// Traced body `i` at a place, as the drawing stands.
 pub fn reading(sk: &Sketch, i: usize, place: [f64; 2], need: Need) -> Option<Reading> {
     let t = sk.traced.get(i)?;
-    at(&consts_of(t), &theta(sk, t), place, need)
+    let mut k = consts_of(t);
+    if let Some(n) = lines_count(sk, i) {
+        let at = k.len() - t.body.flat.len() + PIECES_AT;
+        k[at] = n;
+    }
+    at(&k, &theta(sk, t), place, need)
 }
 
 /// How far traced body `i`, where it states a rate (#339 D2), is integrated across its interval
@@ -1497,7 +1512,28 @@ pub fn rate_reach(sk: &Sketch, i: usize) -> Option<[crate::rates::Reached; 2]> {
 pub fn lines_reach(sk: &Sketch, i: usize) -> Option<[crate::lines::Reached; 2]> {
     let (flat, outer, home) = lines_of(sk, i)?;
     let v = view(&flat)?;
-    Some(crate::lines::reaches(&v.lines_body(), &flat, &outer, home, v.domain))
+    let (Ok(pieces) | Err(pieces)) = lines_pieces(sk, i)?;
+    let body = crate::lines::Body { pieces, ..v.lines_body() };
+    Some(crate::lines::reaches(&body, &flat, &outer, home, v.domain))
+}
+
+/// The pieces traced body `i` is marched on where the drawing stands (#379, `lines::settle`): those
+/// its encoding was sampled on by the solve (`Sketch::resample`), or more where the march wants
+/// them — a surface no row reads is no solve's to sample.  `Err` where the most do not hold it and
+/// its surface is refused; `None` for a body that is not marched over two formals.
+pub fn lines_pieces(sk: &Sketch, i: usize) -> Option<Result<usize, usize>> {
+    let (flat, outer, home) = lines_of(sk, i)?;
+    let v = view(&flat)?;
+    let settled = crate::lines::settle(&v.lines_body(), &flat, &outer, home, v.domain);
+    Some(settled.map(|n| if v.held { n.max(v.pieces) } else { n }))
+}
+
+/// The count `lines_pieces` gives traced body `i`, as its encoding holds it (`PIECES_AT`).
+pub(crate) fn lines_count(sk: &Sketch, i: usize) -> Option<f64> {
+    Some(match lines_pieces(sk, i)? {
+        Ok(n) => n as f64,
+        Err(n) => -(n as f64),
+    })
 }
 
 /// Traced body `i`, where it runs over two formals and states a rate, as the method of lines

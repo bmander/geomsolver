@@ -576,8 +576,8 @@ fn analyse(
     a.stated = choices.len() + rows.iter().filter(|c| c.bound.is_some()).count();
     if a.rank == a.unknowns && a.unknowns > 0 && a.unknowns <= SEARCHED {
         let admits = |s: &Sketch| crate::solve::bounds_hold(s)
-            && choices.iter().all(|&(_, [p, q, r], v)| {
-                crate::model::orientation(s, p, q, r) * v as f64 > 0.0
+            && choices.iter().all(|&(_, t, v)| {
+                crate::solve::orientation_turn(s, t).is_some_and(|a| a * v as f64 > 0.0)
             });
         let mut roots = search(&mut alone, &own, &made, world, size, &admits);
         roots.moved = generic != base;

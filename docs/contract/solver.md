@@ -43,7 +43,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   is, by the same machinery (`solve/orientations.rs` over `bounds::carry`, the Newton crossing
   `across` is): `orientations::holds` is the verdict — the triangle's least height (twice its
   signed area over its longest side), signed by its turn, holds only beyond `bound_tol`, so three
-  points the drawing puts on one line turn neither way and break it; `cross_bounds` carries the
+  points the drawing puts on one line turn neither way and break it; **the triangle is read in the
+  plane its points are drawn in** (`orientations::plane`: each there, or by a twin), a point in space
+  (a tangency's contact on a set) at its foot there, and one with no such plane is E040
+  (`apply_gauge`; #109, `tests/bounded_sets.rs`) — never a space point's world x and y beside a
+  drawn one's coordinates; `cross_bounds` carries the
   point of a broken one on the seeds (the last of the three, in the key's order, with a coordinate
   the solve moves; its twins and lifts with it) to its mirror in the line through the other two,
   or half that line's length onto the stated side, and `program::elaborate` elaborates again from
@@ -255,12 +259,22 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   solution there with fewer freedoms is a linkage that **locks**, and the constraint is
   `Diagnosis::moving` (`moves by` in the CLI, `moving` in the JSON), not `over`: `over` is a
   dimension whose change is the next conflict.  A relation has no number to change, and goes with
-  the dimensions beside it only where every one of them is `moving`. At most `mobile::TRIED`
-  dimensions are tried, of a drawing of at most `NUMERIC_MAX` unknowns, past which all stay `over`.
+  the dimensions beside it only where every one of them is `moving`.  **It is asked near dead centre
+  too**: three cranks on one straight bar (`double_parallelogram.sv`) answer a crank changed only
+  where the cranks all but lie along the bar, so beside any other pose it reads as a conflict.  A
+  dimension nothing answers where the drawing stands is tried again from where the drawing's own
+  motion, followed both ways, takes its rows nearest dependent once more
+  (`mobile::toward_dead_centre`), and the reading is the same at every pose of the motion.  At most
+  `mobile::TRIED` dimensions are tried, of a drawing of at most `NUMERIC_MAX` unknowns, past which
+  all stay `over`.  **A linkage whose rows are more than its unknowns take is `over` and moves**:
+  Bennett's four bars on four hinges, Hoberman's ring and sphere (`bennett.sv`, `hoberman_ring.sv`,
+  `hoberman_sphere.sv`) have a surplus the matching itself counts, so any one dimension can go and
+  any one changed is a conflict, which is what `over` says; `dof` beside it is the motion, and the
+  `over` set the numbers the motion hangs on.  Such a dimension is not tried from dead centre.
   A drag's plan has such a linkage one rigid body and holds it still, so a frame it holds short is
   asked once whether the rows' rank is below their matching's (`diagnose::moves_uncounted`), and
   where it is the numeric drag takes over. `tests/mobile_linkages.rs` is the gate
-  (`coupling_rods.sv`).
+  (`coupling_rods.sv` and the four above).
   **The tangent at a point of any path** (#251): `g tangent(at: m) l`, the parser reading `at:`
   as a point unless it is `start`/`end`/`p1`/`p2` — of a spline or a curve the contact's **rate**
   there held along the line, `CKind::Rate` (#365, the one kernel every rate of a contact runs,

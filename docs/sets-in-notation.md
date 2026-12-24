@@ -38,7 +38,7 @@ Two refusals met on the way are not the proposal's but stand in its path:
 
 - `construction b := solid({ p | p distance(<= 10mm) c })` is E001 *geometry modifiers apply to
   declarations*: a solid whose set is written in place takes `construction` only where the parser
-  rewrites the set as a sweep (`swept_set`). `private s := { p | … }` is the same E001. The
+  rewrites the set as a sweep (`swept_set`, removed since, #744). `private s := { p | … }` is the same E001. The
   proposal writes every set in place (`solid({ p | p in bead or p in bead2 })`), so P1 lifts both.
 - `{ … }.surface` on a set written in place is E001 above; `boundary(…)`, a call, has no such
   gap.

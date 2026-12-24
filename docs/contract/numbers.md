@@ -111,6 +111,20 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `if` over constants as it compiles and walks the side taken; one whose condition reads a
   variable of the tape — the running formal, a bound formal (a column), the geometry — is
   refused, saying to choose where the component is called.  `tests/choice.rs` is the gate.
+- **A function of numbers is written out before anything is read** (#825, [0.283]; `numbers.rs`).
+  `component inv(a: Angle) := EXPR` (`Component::number`) is no template: `numbers::written_out`,
+  the first thing `elaborate` does, puts the body of every call where the call stands, in
+  parentheses, so what may be read there is one question with one answer, the elaborator's, and no
+  part count, path or tree has to leave a call out.  **It walks the object schema**
+  (`archive::Wire::each`, which has no default: every `Wire` says what it holds), so a new field
+  that holds an expression is reached or does not compile.  Two things writing out by hand gets
+  wrong are kept: **an argument is of its formal's type** (`Ast::As`, `#as.Angle.inv.a(…)`: the
+  type required, a bare number given it), and **a body's name is its own file's** — written plain
+  in that file where nothing nearer hides it, and as `#file.w`, `#file2.w` elsewhere, read by
+  `Walk::called_numbers`.  Neither is a name a source can spell, so **neither is ever shown**:
+  `Elaborated::program` is the program as written, spans are the call's, and a text that is shown
+  (a diagnosis, a claim, a callout) is the source's own, or passes `numbers::shown`.
+  `tests/number_functions.rs` is the gate.
 - **A value is read back, and claimed** (#596, [0.183]).  Each definition a body works out to a
   number (`ratio := teeth / 12 * 4`, a `param`, a group's member) is recorded under its absolute
   name (`t1.m` in an instance) as a `flatten::Valued` (its value and `Dim`) by
@@ -145,10 +159,45 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   a theorem — `report::measured_claim_text` and `measured_claims_json` (`measuredClaims`).  The
   drawing is the same with one deleted.  `tests/claim.rs`'s
   `a_claim_over_measurements_is_judged_where_the_drawing_solved` is the gate.
+- **A block's count may measure the solved drawing** (#1056, [0.289]).  `repeat ceil(length(rafter)
+  / 7in) as i`, and a `cycle`'s or a `ring`'s count, is no number where the walk stands: the walk
+  records the block (`flatten::Counted`: its arithmetic, the numbers it reads and the scopes its
+  names are read in) and makes no copy of it, `program::counted::unread` reads the count where that
+  drawing solves, and `elaborate` expands the document again from the start with it
+  (`Named::counts`, kept where the faces named are cleared).  One that measures what another block
+  has yet to make waits for it.  Before the elaboration ends `counted::read_again` solves the drawing
+  with its copies and reads every count once more: a block's count may wait on another's, so counts
+  are put right as many times as there are blocks but one, and **what still changes is refused**
+  (E107), since it depends on its own copies.  A drawing that does not solve is read where it stopped
+  and not again: that it does not solve is what is said.  A document with no such count pays
+  nothing; one with any is solved at least twice more.  In the page a drag keeps the copies there
+  are until the document is next elaborated.  **A whole number read off a solve is one**
+  (`expr::whole`, 10⁻⁶ relative): the count, and the argument of `floor` and `ceil` in any text read
+  after the solve.  `tests/counted.rs` is the gate.
+- **A measurement's names are read as the statement's are**: in the scope it stands in and each
+  around it, a formal the geometry its call gave (`claimed::named`, `SourceMap::read_through`).
+- **A swept claim's measurements are judged at its samples** (#74, [0.258]).  In a `claim over`'s
+  body every statement is a claim (`P::in_claims`), so a comparison there is a value claim with or
+  without the word, and the walk records it as a lone one's `MeasuredClaim`
+  (`Walk::swept_measurement`), its place kept in `ClaimOver::measured`; `solid_claims`, which reads
+  the sweep, hands it back for `MeasuredClaim::over`.  `judge_measured` then reads the drawing at
+  each of the poses a swept claim about solids takes (`diagnose::at_samples`: stood along a
+  declared parameter, solved again over an unknown) and reports the worst: refuted before
+  unanswered before held, then the least room (`expr::rooms`, `expr::room`), each comparison's over
+  the most it comes to at any sample.  **Nothing in the body is dropped**: what is neither this nor
+  a claim about solids is E040 (`claims::unswept`), and so is a measurement over a frame's roll,
+  which moves no geometry.  `tests/claim.rs`'s `a_swept_claim_judges_what_the_drawing_measures`,
+  `a_swept_measurement_is_solved_at_each_sample_of_an_unknown` and
+  `a_swept_claim_refuses_what_it_does_not_judge` are the gates.
 - **The customary units are SI's definitions** (#940, [0.218]): `lb`, `lbf`, `kip`, `ftlbf`,
   `inlbf`, `psi`, `ksi`, `psf`, `mph` and `kph` are rows of `units::UNITS` like any other, the
   pound 0.45359237 kg and a pound-force that under 9.80665 m/s², read back in SI
   (`the_imperial_units_are_their_si_definitions`).
+- **A value ends where its statement does** ([0.262], #904 B3): `statements.rs::value_after_define`
+  reads it with the parser's one bracket scanner (`raw_until`), never by lines of the source, so a
+  line's end inside brackets, a body's `}` and a trailing `hint(…)` mean to it what they mean to
+  every other expression.  The text keeps its line breaks and comments, and `expr`'s tokenizer
+  passes over both (`a_value_ends_where_its_statement_does`).
 - **A number is named one way, and an unknown is declared** (issue #77; Solvent §3.4, §5, §6.3,
   [0.41]).  `w := 60` is a value; `param w := 60` (`ParamDecl::input`, a modifier the parser reads
   in `statements.rs::input`) marks one of the document's **inputs**, the only lines

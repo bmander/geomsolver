@@ -730,17 +730,24 @@ pub fn values_json<'v>(
 
 /// **A claim over measurements, judged after the solve** (#940): `claim length(post) <= 96" —
 /// holds: length(post) = 90 in`, what it says, whether it holds where the drawing solved to, and
-/// each measurement and value it reads; or why it has no answer there.
+/// each measurement and value it reads; or why it has no answer there.  One judged over a sweep
+/// (#74) says at which sample, of how many: `claim over t: distance(toe, ground) <= 2mm —
+/// refuted at t = 90 deg, sampling 37 poses: …`.
 pub fn measured_claim_text(units: crate::units::Units, c: &crate::program::MeasuredJudged)
     -> String
 {
     let reads: Vec<String> = c.reads.iter().map(|(n, v)| value_text(units, n, v)).collect();
+    let (over, at) = c.swept.as_ref().map_or_else(Default::default, |s| {
+        let at = value_text(units, &s.over, &s.at);
+        let worst = if matches!(c.holds, Ok(true)) { ", its least room" } else { "" };
+        (format!("over {}: ", s.over),
+         (format!(" at {at}, sampling {} poses", s.samples),
+          format!(", sampling {} poses{worst} at {at}", s.samples)))
+    });
     match &c.holds {
-        Ok(holds) => {
-            let verdict = if *holds { "holds" } else { "refuted" };
-            format!("claim {} — {verdict}: {}", c.text, reads.join(", "))
-        }
-        Err(why) => format!("claim {} — no answer: {why}", c.text),
+        Ok(true) => format!("claim {over}{} — holds{}: {}", c.text, at.1, reads.join(", ")),
+        Ok(false) => format!("claim {over}{} — refuted{}: {}", c.text, at.0, reads.join(", ")),
+        Err(why) => format!("claim {over}{} — no answer{}: {why}", c.text, at.0),
     }
 }
 
@@ -758,6 +765,11 @@ pub fn measured_claims_json(units: crate::units::Units, claims: &[crate::program
             ("text", measured_claim_text(units, c).into()),
         ]);
         if let Err(why) = &c.holds { o.set("why", why.as_str().into()); }
+        // the sample it is reported at, where it was judged over a sweep (#74)
+        if let Some(s) = &c.swept {
+            o.set("at", values_json(units, [(&s.over, &s.at)]));
+            o.set("samples", s.samples.into());
+        }
         o
     }).collect())
 }
@@ -1788,8 +1800,9 @@ pub fn traced_text(sk: &Sketch, i: usize) -> String {
     }
     // over two formals, marched along the first by the method of lines (#339 D4)
     if let Some(reach) = crate::traced::lines_reach(sk, i) {
+        let on = crate::traced::lines_pieces(sk, i).unwrap_or(Ok(crate::lines::PIECES));
         return format!("{}: a surface traced in space, {}", t.name,
-                       lines_text(reach, t.home[0], (domain[0][0], domain[0][1])));
+                       lines_text(on, reach, t.home[0], (domain[0][0], domain[0][1])));
     }
     let what = if t.formals() == 2 { "a surface" } else { "a curve" };
     let k = crate::traced::consts_of(t);
@@ -1838,13 +1851,20 @@ pub fn rates_text(sk: &Sketch, i: usize) -> Option<String> {
     Some(reach_text(reach, home, cv.over.pair()))
 }
 
-/// How far a surface's march reached each way from `home` across `domain` (#339 D4), in the
-/// CLI's words: where it is refused, why — its rates lost rank at a node, or the surface folds
+/// How far a surface's march reached each way from `home` across `domain` (#339 D4), in the CLI's
+/// words, and on how many pieces of its second formal (#379) — or that so many do not hold it, and
+/// it is refused: where it is refused, why — its rates lost rank at a node, or the surface folds
 /// there — and at which node along the sampled formal.
-fn lines_text(reach: [crate::lines::Reached; 2], home: f64, domain: (f64, f64)) -> String {
+fn lines_text(on: Result<usize, usize>, reach: [crate::lines::Reached; 2], home: f64,
+              domain: (f64, f64)) -> String {
     use crate::lines::Why;
     let num = |v: f64| crate::expr::reading(SpecKind::Scalar, v);
-    let mut out = format!("marched from its home at {}", num(home));
+    let pieces = match on {
+        Ok(n) => n,
+        Err(n) => return format!("refused: {n} pieces of its second formal, the most it is \
+            marched on, do not hold it to the march on {}", 2 * n),
+    };
+    let mut out = format!("marched on {pieces} pieces from its home at {}", num(home));
     for r in reach {
         match r {
             Ok(()) => {}
@@ -2074,13 +2094,60 @@ fn nearest_text(n: &crate::clear::Nearest) -> String {
 /// Where a solid is written, where the reader has a place to say (`engine.sv:46:1`).
 type Site<'a> = &'a dyn Fn(usize) -> Option<String>;
 
-/// The two solids of a pair, each at its statement.
-fn meeting_pair(sk: &crate::model::Sketch, m: &crate::clear::Meeting, site: Site) -> String {
-    let said = |i: usize| match site(i) {
+/// Solid `i`, at its statement where the reader has a place to say.
+fn solid_at(sk: &crate::model::Sketch, i: usize, site: Site) -> String {
+    match site(i) {
         Some(at) => format!("`{}` ({at})", sk.solid_name(i)),
         None => format!("`{}`", sk.solid_name(i)),
+    }
+}
+
+/// **What building every solid came to** (`brep::export::all_built`, #1056), a line each: how many
+/// were built and what it came to, then each that holds no material with the statement that emptied
+/// it, and each that did not build with why.
+pub fn all_built_text(sk: &crate::model::Sketch, found: &crate::brep::export::AllBuilt, site: Site)
+    -> Vec<String> {
+    let unbuilt = found.refused.len() + found.drawn.len();
+    let mut head = format!("build: {}", counted(found.solids.len(), "solid"));
+    head += &match found.empty.len() {
+        0 if unbuilt == 0 => ": each holds material".to_string(),
+        0 => String::new(),
+        n => format!(": {n} empty"),
     };
-    format!("{} and {}", said(m.a), said(m.b))
+    if unbuilt > 0 {
+        head += &format!("{} {unbuilt} not built", if found.empty.is_empty() { ":" } else { "," });
+    }
+    let mut lines = vec![head];
+    for (i, why) in &found.empty {
+        lines.push(format!("  {} is empty: {why}", solid_at(sk, *i, site)));
+    }
+    for (i, why) in &found.refused {
+        lines.push(format!("  {} is not built: {why}", solid_at(sk, *i, site)));
+    }
+    for (i, u) in &found.drawn {
+        lines.push(format!("  {}", unbuilt_text(sk, *i, u)));
+    }
+    lines
+}
+
+/// `all_built_text`'s findings as data.
+pub fn all_built_json(sk: &crate::model::Sketch, found: &crate::brep::export::AllBuilt) -> Json {
+    let named = |i: usize, why: String| object([
+        ("solid", sk.solid_name(i).as_str().into()),
+        ("reason", why.as_str().into()),
+    ]);
+    let refused = found.refused.iter().map(|(i, why)| named(*i, why.clone()));
+    let drawn = found.drawn.iter().map(|(i, u)| named(*i, unbuilt_text(sk, *i, u)));
+    object([
+        ("solids", Json::Int(found.solids.len() as i64)),
+        ("empty", Json::Arr(found.empty.iter().map(|(i, why)| named(*i, why.clone())).collect())),
+        ("unbuilt", Json::Arr(refused.chain(drawn).collect())),
+    ])
+}
+
+/// The two solids of a pair, each at its statement.
+fn meeting_pair(sk: &crate::model::Sketch, m: &crate::clear::Meeting, site: Site) -> String {
+    format!("{} and {}", solid_at(sk, m.a, site), solid_at(sk, m.b, site))
 }
 
 /// How deep a pair overlaps, to what it may be off.

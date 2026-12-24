@@ -103,11 +103,25 @@ impl<'a> Walk<'a> {
             for (k, v) in self.imported_params(None) {
                 vals.or_insert(k, v);
             }
+            for (k, v) in self.called_numbers(None, |_| None) {
+                vals.or_insert(k, v);
+            }
         }
         // every `param` of the body, whatever line it stands on — a body is a set (P2)
         self.params(body, vals, scope);
         // and every instance's numbers, by its name (`ball.r`), over the body's own
         self.instance_numbers(body, vals, scope);
+        // and the file's own a function called in it reads where a nearer name hides them
+        if depth == 0 {
+            for (k, v) in self.called_numbers(None, |x| vals.get(x).cloned()) {
+                vals.or_insert(k, v);
+            }
+            for (name, of, x) in self.prog.written.aliases(None) {
+                if of.is_none() && vals.failed(x) {
+                    vals.fail(name.to_string());
+                }
+            }
+        }
         // Remember ambient numbers so accidental capture gets an explicit diagnostic.
         // and with them the numbers in force are complete for every statement of the body:
         // the enclosing ones the caller passed and the body's own — so that is the table each
@@ -183,6 +197,9 @@ impl<'a> Walk<'a> {
                     self.walk_reading_at(d, st, scope, vals, path, depth, &prefix)
                 }
                 StmtKind::Decl(d) => {
+                    // a set that says a face family is that family (#744)
+                    let family = self.family_said(d, scope);
+                    let d = family.as_ref().unwrap_or(d);
                     // a face family's station is drawn, hidden, before the solid it makes
                     if let Some(crate::syntax::Sweep::Family(f)) = &d.sweep {
                         if self.walk_family(f, st, scope, vals, path, depth).is_break() {
@@ -1312,6 +1329,16 @@ impl<'a> Walk<'a> {
         }
         let n = match &list {
             Some((_, items)) => items.len(),
+            // a count that measures the solved drawing (#1056) is what the elaborator read of it:
+            // none yet, no copy
+            None if self.sym.is_none()
+                && crate::expr::measurement_in(&b.count, self.units).is_some() =>
+            {
+                match self.measured_count(b, vals, scope) {
+                    Ok(n) => n,
+                    Err((code, m)) => return self.once(code, b.span, m),
+                }
+            }
             // a count is a whole number: a computed one (`360deg / 15deg`) may carry
             // the arithmetic's last bit, but 2.5 is not rounded to anything (#115)
             None => match value_of(&b.count, vals, self.units) {
@@ -1357,6 +1384,27 @@ impl<'a> Walk<'a> {
         let edges: Vec<(&Name, &[super::Link])> =
             links.iter().map(|(v, l)| (*v, l.as_slice())).collect();
         self.copies(b, st, scope, path, depth, n, &edges, items, &[]);
+    }
+
+    /// **How many copies a block whose count measures the solved drawing makes** (#1056): what the
+    /// elaborator read (`Named::counts`), or none until it has, the block recorded for it to read
+    /// (`Counted`).
+    fn measured_count(&mut self, b: &Block, vals: &Vals, scope: &Scope) -> super::Count {
+        let key = format!("{}@{}", scope.prefix(), b.span.lo);
+        let made = self.counts.get(&key).cloned().transpose()?;
+        let (count, env) = super::values::measured_count(&b.count, vals, scope, self.units)?;
+        if !self.counted.iter().any(|c| c.key == key) {
+            self.counted.push(super::Counted {
+                key,
+                text: b.count.clone(),
+                span: b.span,
+                prefixes: scope.prefixes.iter().rev().cloned().collect(),
+                count,
+                env,
+                made,
+            });
+        }
+        Ok(made.unwrap_or(0))
     }
 
     /// Whether the body declares what each copy calls its edge or its item, which would hide it:
@@ -1405,23 +1453,21 @@ impl<'a> Walk<'a> {
         }
         let Some(mut r2) = self.settle_relation(rel, vals, scope) else { return };
         // a contact over an interval (#645): the incidence, and — no set's body, where it would
-        // make a region of what bounds where on the ruling — where on the line, a bound
-        if let Some(within) = self.within(&mut r2) {
-            if scope.twin().is_none() {
-                let mut fraction = r2.clone();
-                if let Some(w) = fraction.form.written_mut() {
-                    let (key, lo, hi) = within;
-                    let marker = Name { text: crate::syntax::WITHIN.into(), span: key.span };
-                    w.args = vec![crate::syntax::OpArg::Dim(lo.0, lo.1),
-                                  crate::syntax::OpArg::Bound { cmp: crate::syntax::Cmp::In,
-                                                                span: key.span, hi: Some(hi),
-                                                                grow: None },
-                                  crate::syntax::OpArg::Named(marker,
-                                                              crate::syntax::Arg::Word(key.text))];
-                }
-                self.emit(StmtKind::Relation(fraction), st, scope, path);
+        // make a region of what bounds where on the ruling — where along it, a bound, stated after
+        // the contact whose place a curve's reads (#109)
+        let within = self.within(&mut r2).filter(|_| scope.twin().is_none());
+        let bounded = within.map(|(key, cmp, lo, hi)| {
+            let mut bounded = r2.clone();
+            if let Some(w) = bounded.form.written_mut() {
+                let marker = Name { text: crate::syntax::WITHIN.into(), span: key.span };
+                w.args = vec![crate::syntax::OpArg::Dim(lo.0, lo.1),
+                              crate::syntax::OpArg::Bound { cmp, span: key.span, hi,
+                                                            grow: None },
+                              crate::syntax::OpArg::Named(marker,
+                                                          crate::syntax::Arg::Word(key.text))];
             }
-        }
+            bounded
+        });
         if let Some(twin) = scope.twin() {
             // a claim, a gauge and a bound state no row, so they have no
             // derivative
@@ -1437,22 +1483,27 @@ impl<'a> Walk<'a> {
             r2.along = Some(twin.clone());
         }
         self.emit(StmtKind::Relation(r2), st, scope, path);
+        if let Some(bounded) = bounded {
+            self.emit(StmtKind::Relation(bounded), st, scope, path);
+        }
     }
 
     /// A contact over an interval's interval taken out of the relation (#645), leaving its
     /// incidence: the slot, its low end and its high end — `None` where it states none, or
     /// (said) one over a slot other than a contact's `t`.
     fn within(&mut self, r2: &mut crate::syntax::Relation)
-        -> Option<(crate::syntax::Name, (String, Span), (String, Span))> {
+        -> Option<(crate::syntax::Name, crate::syntax::Cmp, (String, Span),
+                   Option<(String, Span)>)> {
         let w = r2.form.written_mut()?;
         let k = w.args.iter().position(|a| matches!(a, crate::syntax::OpArg::Within { .. }))?;
-        let crate::syntax::OpArg::Within { key, lo, hi } = w.args.remove(k) else { return None };
+        let crate::syntax::OpArg::Within { key, cmp, lo, hi } = w.args.remove(k) else { return None };
         if key.text != "t" || w.word.text != "coincident" {
-            let m = format!("an interval is of a contact's place, `p coincident(t in (0, 1))                 line(m, n)`: `{}` is no contact's `t`", key.text);
+            let m = format!("an interval is of a contact's place, `p coincident(t in (0, 1)) \
+                             line(m, n)`: `{}` is no contact's `t`", key.text);
             self.err(Code::E040, key.span, m);
             return None;
         }
-        Some((key, lo, hi))
+        Some((key, cmp, lo, hi))
     }
 
     /// An energy: each integrand with the scope's numbers written in (#121).
@@ -1504,6 +1555,10 @@ impl<'a> Walk<'a> {
         for a in [&mut c2.from, &mut c2.to] { self.settle_arg(a, vals, scope); }
         let mut body = Vec::with_capacity(c.body.len());
         for inner in &c.body {
+            if let StmtKind::ValueClaim(v) = &inner.kind {
+                c2.measured.extend(self.swept_measurement(v, vals, scope));
+                continue;
+            }
             let StmtKind::Relation(rel) = &inner.kind else {
                 body.push(inner.clone());
                 continue;
@@ -1580,7 +1635,7 @@ impl<'a> Walk<'a> {
                         }
                     }
                     crate::syntax::OpArg::Within { lo, hi, .. } => {
-                        for (text, span) in [lo, hi] {
+                        for (text, span) in std::iter::once(lo).chain(hi) {
                             self.settle_dim(text, *span, vals, scope)
                         }
                     }
@@ -2187,6 +2242,28 @@ impl Walk<'_> {
             return None;
         }
         self.set_named(d, 0, sc)
+    }
+
+    /// **A solid of a set that says a face family** (#744), read as that family (`said::family`):
+    /// its station keyed by its count (`#f0`) and not by where it is written, since what it builds
+    /// reads its running number's name (`solid::reads`), and a write-back above it moves the
+    /// offset and not the drawing.  `None` where the solid's set says none.
+    fn family_said(&mut self, d: &Decl, sc: &Scope) -> Option<Decl> {
+        let (_, abs, _) = self.region_set(d, sc)?;
+        let site = self.sets.made.get(&abs).filter(|s| s.scope().prefix() == sc.prefix())?;
+        let (mut spec, interval) = super::said::family(site.lit())?;
+        if interval {
+            let m = format!("a face family runs over a declared parameter (#398): `param {0}: \
+                Scalar over (a, b)` and `solid({{ p | some {0}: p in Station(…).f at {0} }})`, \
+                with no interval of its own", spec.swept.text);
+            self.once(Code::E103, spec.swept.span, m);
+        }
+        spec.instance.name.text = format!("#f{}", self.held.families);
+        self.held.families += 1;
+        let mut made = d.clone();
+        made.children.iter_mut().for_each(Vec::clear);
+        made.sweep = Some(crate::syntax::Sweep::Family(Box::new(spec)));
+        Some(made)
     }
 
     /// **The sweep a set written by hand says** (#744), where the solid naming it stands in the

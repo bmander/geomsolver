@@ -71,6 +71,8 @@ struct P<'a> {
     /// How many braced bodies are being read: a chain inside one may end mid-joint at the
     /// body's `}`, and a statement there ends at `}` as it would at a line break (issue #38).
     in_body: u32,
+    /// Inside a `claim over … { … }`, whose statements are claims with no `claim` before them.
+    in_claims: bool,
     /// A body's trailing open joint, handed up from the chain that read it to the block whose
     /// body it ends.  A `component` or a trace block takes it too — to refuse it, since
     /// neither has a next copy to continue onto.
@@ -87,9 +89,6 @@ struct P<'a> {
     /// The rates read in a relation's parentheses (#645), `angle(rate(m over u), l)`: handed to
     /// the relation as its operands' are.
     arg_rates: Vec<crate::syntax::RateOf>,
-    /// How many face families have been read: the next one's instance is keyed by it (`#f0`,
-    /// `#f1`), not by where it stands, so an edit that moves it keeps its name.
-    families: u32,
     /// The operand of a `solid(…)` written in place (#737), hoisted before the declaration is
     /// read (`statements::hoist_in_place`, where `next_id` is in hand) and taken by the
     /// declaration's child parser when it reaches the token the operand stood at (#745).
@@ -156,13 +155,13 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
         i: 0,
         errs: Vec::new(),
         in_body: 0,
+        in_claims: false,
         open: None,
         in_blocks: Vec::new(),
         in_comp: false,
         in_preview: false,
         in_in: 0,
         arg_rates: Vec::new(),
-        families: 0,
         hoisted: None,
         faces: None,
         in_place: Vec::new(),
@@ -254,13 +253,13 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         i: 0,
         errs,
         in_body: 0,
+        in_claims: false,
         open: None,
         in_blocks: Vec::new(),
         in_comp: false,
         in_preview: false,
         in_in: 0,
         arg_rates: Vec::new(),
-        families: 0,
         hoisted: None,
         faces: None,
         in_place: Vec::new(),
@@ -383,6 +382,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         module: None,
         set: None,
         symmetric: Vec::new(),
+        number: None,
     });
     let errs = std::mem::take(&mut st.errs);
     (p, errs)

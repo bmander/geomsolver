@@ -15,7 +15,7 @@
 //! nothing to the drawing**: no entity, unknown or row.
 
 use crate::model::{
-    Applied, EntKind, EntRef, FaceRef, Hold, LoadKind, LoadValue, Output, Sketch,
+    Applied, EntKind, EntRef, FaceRef, Hold, LoadKind, LoadValue, Sketch,
 };
 use crate::diagnose::analysis::direction_text;
 use crate::program::Stated;
@@ -124,7 +124,7 @@ pub fn marks(sk: &Sketch, s: &Stated) -> Vec<Mark> {
         let Some(on) = reach.anchors(sk, &r.of).map(|on| Anchors::at(on.label)) else { continue };
         let text = s.heads.get(k).cloned().unwrap_or_else(|| r.output.word().to_string());
         let mut m = on.mark(Kind::Requirement, k, Vec::new(), text);
-        if r.output == Output::Deflection {
+        if r.output.directed() {
             m.probe = true;
             m.dir = r.along.and_then(|d| unit(sk, d)).into_iter().collect();
         }
@@ -369,14 +369,11 @@ fn spread(tris: &[[V; 3]]) -> (Vec<V>, Vec<V>) {
 /// `600N`, `2.5kN`, `100kPa`, `9.81m/s²`.
 fn quantity(sk: &Sketch, dim: Dim, v: f64) -> String {
     let si = sk.units.to_si(v, dim);
-    let unit = if dim == LoadKind::Force.dim() {
-        "N"
+    if dim == LoadKind::Force.dim() {
+        crate::beams::prefixed(si, "N", 4)
     } else if dim == LoadKind::Pressure.dim() {
-        "Pa"
+        crate::beams::prefixed(si, "Pa", 4)
     } else {
-        return format!("{}m/s²", crate::json::fmt_g(si, 4));
-    };
-    let prefixes = [(1e9, "G"), (1e6, "M"), (1e3, "k"), (1.0, ""), (1e-3, "m")];
-    let (k, p) = prefixes.iter().find(|(k, _)| si.abs() >= *k).copied().unwrap_or((1.0, ""));
-    format!("{}{p}{unit}", crate::json::fmt_g(si / k, 4))
+        format!("{}m/s²", crate::json::fmt_g(si, 4))
+    }
 }
