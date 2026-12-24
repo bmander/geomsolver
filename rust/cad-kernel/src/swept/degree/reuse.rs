@@ -252,14 +252,52 @@ impl Envelope<'_> {
         if let Some(hits) = self.retries.events.get(&ray) {
             return Ok(hits);
         }
-        let Midpoints {
-            line, mut hits, ..
-        } = match first {
+        let pass = match first {
             Some(pass) if pass.ray == ray => pass,
             _ => self.midpoints(p, dir, None)?,
         };
+        if balanced(&pass.hits, dir) {
+            return Ok(pass.hits);
+        }
+        let hits = self.finish_events(pass, dir);
+        if hits.len() <= 64 {
+            self.retries.events.insert(ray, hits.clone());
+        }
+        Ok(hits)
+    }
+
+    /// The crossings of a line through sheets it is known to pass within
+    /// `reach` of its origin. A line that balances only without them is not
+    /// whole, so they are put in before its crossings are counted.
+    pub(super) fn events_through(
+        &self,
+        p: V,
+        dir: V,
+        sides: &[Hit],
+        reach: f64,
+    ) -> Result<Vec<Hit>, KernelError> {
+        let mut pass = self.midpoints(p, dir, None)?;
+        for side in sides {
+            let Some(seed) = Seed::local(self, side.generator) else { continue };
+            let Some(h) = self.solve(&seed, pass.line, side.args) else { continue };
+            if h.distance.abs() < reach {
+                self.push_event(&mut pass.hits, h);
+            }
+        }
+        pass.hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        let line = pass.line;
+        let mut hits = self.finish_events(pass, dir);
+        if !balanced(&hits, dir) {
+            self.divided_events(line, &mut hits);
+        }
+        Ok(hits)
+    }
+
+    /// Restart what a line meets until its crossings balance.
+    fn finish_events(&self, pass: Midpoints, dir: V) -> Vec<Hit> {
+        let Midpoints { line, mut hits, .. } = pass;
         if balanced(&hits, dir) {
-            return Ok(hits);
+            return hits;
         }
         let seeds = self.index.crossed(line);
         let spurious = Spurious::default();
@@ -283,10 +321,7 @@ impl Envelope<'_> {
             self.recover_returns(line, dir, &mut hits);
             hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         }
-        if hits.len() <= 64 {
-            self.retries.events.insert(ray, hits.clone());
-        }
-        Ok(hits)
+        hits
     }
 }
 

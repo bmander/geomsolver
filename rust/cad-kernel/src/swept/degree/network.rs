@@ -361,7 +361,9 @@ impl Envelope<'_> {
                         // the terminal tangent need not be behind the cut.
                         projection >= 0.
                             || paths[u.arc].iter().any(|q| {
-                                dot(q.tangent, tip.tangent) > 0.98
+                                // Right next to the cut the trace may bend.
+                                let near = norm(sub(q.point, tip.point)) < 4. * norm(delta);
+                                dot(q.tangent, tip.tangent) > if near { 0.5 } else { 0.98 }
                                     && sign * dot(sub(joint.point, q.point), q.tangent) > 0.
                                     && sign * dot(sub(joint.point, q.point), tip.tangent) > 0.
                             })

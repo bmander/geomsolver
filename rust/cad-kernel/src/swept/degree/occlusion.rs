@@ -492,7 +492,9 @@ impl Envelope<'_> {
         let step = (reach * 0.5)
             .min(norm(sub(visible.point, p)) * 0.5)
             .min(length * 0.5);
-        if length > reach * 8. {
+        // Every interval of the suffix is shown buried below. Its length
+        // only bounds what that may cost.
+        if length > reach * 64. {
             return None;
         }
         let root = self.material_root(cut, kind, dir, !last, step)?;

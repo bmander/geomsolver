@@ -386,6 +386,17 @@ impl Envelope<'_> {
             // refinement as a matched witness with a rotated normal.
             let thin = masks.contains(&0) && masks != [0, 0];
             if eps <= floor || !(turn || thin || vertex) {
+                if vertex && masks.contains(&0) {
+                    let mut seen = masks;
+                    for (k, x) in [sub(point, across), add(point, across)].into_iter().enumerate() {
+                        if masks[k] == 0 {
+                            seen[k] = self.unshown(x, d, tangent, &sides, eps, &forward[k])?;
+                        }
+                    }
+                    if matches!(seen, [1, 2] | [2, 1]) {
+                        return Ok(Some(seam));
+                    }
+                }
                 break;
             }
             eps = (eps * 0.04).max(floor);
@@ -405,6 +416,38 @@ impl Envelope<'_> {
             }
         }
         Ok(None)
+    }
+
+    /// Which of two sides is outermost on a line beside their joint, where
+    /// the line was found to show neither. It has to pass one of them, so it
+    /// is not whole and is finished from what is known of them.
+    fn unshown(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        sides: &[Hit; 2],
+        eps: f64,
+        forward: &Forward,
+    ) -> Result<u8, KernelError> {
+        let near = |h: &Hit, i: usize| {
+            h.generator == sides[i].generator
+                && h.distance.abs() < 10. * eps
+                && dot(h.normal, sides[i].normal) > 0.999
+                && (h.args[2] - sides[i].args[2]).abs() < 1e-3 * (self.span[1] - self.span[0])
+        };
+        let shown = |hits: &[Hit]| hits.iter().any(|h| near(h, 0) || near(h, 1));
+        if shown(&self.midpoints(p, d, Some(forward))?.hits) {
+            return Ok(0);
+        }
+        for k in [0., 0.27, -0.49] {
+            let dir = add(d, scale(tangent, k));
+            let hits = self.events_through(p, dir, sides, 10. * eps)?;
+            let Some(cut) = self.trim(&hits, dir).filter(|_| shown(&hits)) else { continue };
+            let on = |i| cut.iter().any(|h| near(h, i) && dot(h.normal, dir) > 0.);
+            return Ok(on(0) as u8 | (on(1) as u8) << 1);
+        }
+        Ok(0)
     }
 
     // Each ray must end at a different regular material witness.
