@@ -554,13 +554,17 @@ const PROUD: f64 = 0.25;
 /// A plane beside such a face is swept as the slab of a rectangle past the whole solid, where the
 /// solid lies all to one side of it (read off its corners and its sheets' poles, whose hull holds
 /// them): its prism's walls would stand on the same edges.
+///
+/// Neither runs on past an edge of a face left open it leans in over (`leans_over`): the boundary
+/// the normal crosses there is the open face, and the point may be farther than `d` from every
+/// kept one. The slab ends square along that edge, and the edge's tube (`rims`) holds the rest.
 fn slabs(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64) -> Result<BTreeMap<usize,Brep>,KernelError> {
     let mut out = BTreeMap::new();
     if !b.faces().iter().any(|f| matches!(f.surface,Surface::BSpline(..))) { return Ok(out) }
     let located = super::query::Located::new(b,tolerance(b.size()));
     for (fi,f) in b.faces().iter().enumerate().filter(|&(fi,_)| faces[fi]) {
         let Surface::BSpline(_,ref net) = f.surface else { continue };
-        let Some(net) = run_on(b,uses,&located,fi,net,d)? else { continue };
+        let Some(net) = run_on(b,uses,faces,&located,fi,net,d)? else { continue };
         let s = if f.reversed { [-PROUD*d,d] } else { [-d,PROUD*d] };
         // (a sheet that folds as it moves is refused by its own sweep, naming where)
         let Ok(mut slab) = carried_sweep(&super::build::sheet(net)?,0,s).map(Brep::edit) else { continue };
@@ -589,17 +593,57 @@ fn slabs(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64) -> Result<BT
         for &p in &hull { let l = fr.local(p); for k in 0..2 { lo[k] = lo[k].min(l[k]-d); hi[k] = hi[k].max(l[k]+d); } }
         let at = |u: f64,v: f64| add(fr.o,add(scale(fr.x,u),scale(fr.y,v)));
         let mut ring = vec![at(lo[0],lo[1]),at(hi[0],lo[1]),at(hi[0],hi[1]),at(lo[0],hi[1])];
+        if !ended_leaning(b,uses,faces,fi,n,&mut ring)? { continue }
         if f.reversed { ring.reverse(); }
         out.insert(fi,sourced(f,fi,prism(&profile(fr.o,n,vec![polygon(&ring,tolerance(b.size()))]),-d,PROUD*d)?));
     }
     Ok(out)
 }
 
+/// Whether the kept face `kept` leans in over the face `open` left open beyond its edge `e`: their
+/// outward normals within a right angle somewhere along it, so that a point of the solid past the
+/// edge is nearer the edge than the face.
+fn leans_over(b: &Brep,e: EdgeId,kept: usize,open: usize) -> Result<bool,KernelError> {
+    let e = &b[e];
+    let EdgeCurve::Curve(c) = &e.curve else { return Ok(false) };
+    for j in 0..=8 {
+        let p = c.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/8.);
+        if dot(outward(b,kept,p)?,outward(b,open,p)?) > 1e-9 { return Ok(true) }
+    }
+    Ok(false)
+}
+
+/// The convex polygon `ring` in the plane of face `fi` (outward normal `n`, the ring turning about
+/// it) cut off along each edge the face leans in over an open face by (`leans_over`), and whether it
+/// could be: not where such an edge is not straight or the face crosses its line.
+fn ended_leaning(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],fi: usize,n: V,ring: &mut Vec<V>) -> Result<bool,KernelError> {
+    let tol = tolerance(b.size());
+    let along = |e: &super::topo::Edge| -> Vec<V> { match &e.curve {
+        EdgeCurve::Curve(c) => (0..=16).map(|j| c.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/16.)).collect(),
+        EdgeCurve::Degenerate => Vec::new(),
+    } };
+    for c in b.faces()[fi].loops.iter().flatten() {
+        let Some(&(g,_)) = uses[c.edge.index()].iter().find(|&&(g,_)| g != fi && !faces[g]) else { continue };
+        if !leans_over(b,c.edge,fi,g)? { continue }
+        let pts = along(&b[c.edge]);
+        let (o,z) = (pts[0],pts[pts.len()-1]);
+        if distance(o,z) <= tol { return Ok(false) }
+        let walk = scale(unit(sub(z,o)),if c.reversed { -1. } else { 1. });
+        // into the face from the edge
+        let into = cross(n,walk);
+        let within = |p: V| dot(sub(p,o),into);
+        if pts.iter().any(|&p| within(p).abs() > tol) { return Ok(false) }
+        if b.faces()[fi].loops.iter().flatten().any(|c| along(&b[c.edge]).iter().any(|&p| within(p) < -tol)) { return Ok(false) }
+        *ring = clipped(ring,&within);
+    }
+    Ok(true)
+}
+
 /// The sheet of face `fi` (`net`) run on past each of its sides until its copy `d` in has left the
-/// solid (`slabs`); none where it is no whole box of the sheet's parameters, an edge of it is not
-/// convex or turns too slowly for a slab to leave by, or the sheet run on comes back into the
-/// solid.
-fn run_on(b: &Brep,uses: &[Vec<(usize,bool)>],located: &super::query::Located,fi: usize,net: &super::nurbs::Net,d: f64) -> Result<Option<super::nurbs::Net>,KernelError> {
+/// solid (`slabs`), but not past a side it leans in over an open face by (`leans_over`); none where
+/// it is no whole box of the sheet's parameters, an edge of it is not convex or turns too slowly
+/// for a slab to leave by, or the sheet run on comes back into the solid.
+fn run_on(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],located: &super::query::Located,fi: usize,net: &super::nurbs::Net,d: f64) -> Result<Option<super::nurbs::Net>,KernelError> {
     /// The slowest an edge may turn: the slab reaches past it by the distance over its tangent.
     const TURNED: f64 = 4.;
     let f = &b.faces()[fi];
@@ -609,11 +653,14 @@ fn run_on(b: &Brep,uses: &[Vec<(usize,bool)>],located: &super::query::Located,fi
     let eps = 1e-9*(1.+us[1].abs().max(vs[1].abs()));
     // how far each side runs on, in the parameter across it
     let mut by = [[0f64;2];2];
+    // and the sides it ends at
+    let mut ends = [[false;2];2];
     for c in f.loops.iter().flatten() {
         let e = &b[c.edge];
         let (EdgeCurve::Curve(curve),[(fa,ra),(fb,rb)]) = (&e.curve,&uses[c.edge.index()][..]) else { return Ok(None) };
         if fa == fb { return Ok(None) }
         let (g,reversed) = if *fa == fi { (*fb,*ra) } else { (*fa,*rb) };
+        let leans = !faces[g] && leans_over(b,c.edge,fi,g)?;
         for j in 0..=8 {
             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/8.;
             let uv = c.pcurve.at(t,e,surface,b.vertices());
@@ -632,19 +679,21 @@ fn run_on(b: &Brep,uses: &[Vec<(usize,bool)>],located: &super::query::Located,fi
             let rate = dot([su,sv][k],own).abs();
             if !(rate > 0.) { return Ok(None) }
             by[k][end] = by[k][end].max(past/rate);
+            ends[k][end] |= leans;
         }
     }
     let mut out = net.segment(us,vs);
     for k in 0..2 { for end in 0..2 {
         if !(by[k][end] > 0.) { return Ok(None) }
+        if ends[k][end] { by[k][end] = 0.; continue }
         let Some(on) = out.run_on(k,end == 1,by[k][end]) else { return Ok(None) };
         out = on;
     } }
     // the sheet run on, outside the solid all over
     let grid = |k: usize| -> Vec<(f64,bool)> {
         let ([a,z],[lo,hi]) = (bounds[k],by[k]);
-        (0..4).map(|j| (a-lo*(4-j) as f64/4.,true)).chain((0..=8).map(|j| (a+(z-a)*j as f64/8.,false)))
-            .chain((1..=4).map(|j| (z+hi*j as f64/4.,true))).collect()
+        (0..4).map(|j| (a-lo*(4-j) as f64/4.,lo > 0.)).chain((0..=8).map(|j| (a+(z-a)*j as f64/8.,false)))
+            .chain((1..=4).map(|j| (z+hi*j as f64/4.,hi > 0.))).collect()
     };
     let (gu,gv) = (grid(0),grid(1));
     let back = gu.iter().flat_map(|u| gv.iter().map(move |v| (u,v))).filter(|(u,v)| u.1 || v.1)
@@ -680,12 +729,14 @@ fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSe
         let t = unit(c.tangent(mid));
         let crease = Crease {faces:[fa,fb],normals:[outward(b,fa,p)?,outward(b,fb,p)?],tangent:if ra { scale(t,-1.) } else { t }};
         let (kept,open) = if faces[fa] { (fa,fb) } else { (fb,fa) };
-        // (a slab runs on past the edge, over all that is nearest it)
-        if slabs.contains_key(&kept) { continue }
+        // (a slab runs on past the edge, over all that is nearest it, but where it leans in over
+        // the opening)
+        let slab = slabs.contains_key(&kept);
+        if slab && !leans_over(b,e_id,kept,open)? { continue }
         if crease.smooth() {
             // (a cylinder or a cone runs straight on across its end: `open_sides`)
             if matches!(b.faces()[kept].surface,Surface::Cylinder(..) | Surface::Cone(..)) && !matches!(c,Curve::Line {..}) { continue }
-        } else if !crease.parts(Side::Out) || dot(crease.normals[0],crease.normals[1]) <= 1e-9 { continue }
+        } else if !slab && (!crease.parts(Side::Out) || dot(crease.normals[0],crease.normals[1]) <= 1e-9) { continue }
         let what = format!("the rim of {} at {}, left open",face_name(b,kept),face_name(b,open));
         let piece = tube(c,e.t,d,Some(add(crease.normals[0],crease.normals[1])),tol).map_err(|no| KernelError::from(no).saying(|no| format!("{what}: {no}")))?;
         tubed.extend(e.v);

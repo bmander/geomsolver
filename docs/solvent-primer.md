@@ -3588,7 +3588,7 @@ param t: Angle over (0deg, 360deg)
 coupler := std.Turned(b, c) in std.front          // a frame on the coupler
 groove := solid({ p | some t: p in ball at(under: coupler.axes) t })   // the tube about its path
 cut := envelope(roller over t, under: coupler.axes) // what the roller clears, in the plane
-held := ball at(under: coupler.axes) 90deg         // at an instant: the document's one parameter
+held := ball at(under: coupler.axes) 90deg         // at an instant: the one parameter declared here
 ```
 
 The reading must run over the declared parameter (`over t`, an angle); over an interval of the roll

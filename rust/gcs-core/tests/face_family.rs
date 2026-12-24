@@ -363,6 +363,36 @@ fn a_component_owns_the_number_its_body_runs_over() {
     assert!(said.iter().any(|m| m.contains("`v`")), "{said:?}");
 }
 
+/// **A stretch of a component's own number is that number's** (`claim over v in (a, b)`,
+/// `trace(p over v in (a, b))`): read inside the component as over the whole of it, whether or not
+/// the document declares a `v` too.
+#[test]
+fn a_stretch_of_a_components_number_is_its_own() {
+    let own = TAPER.replace("use std.shapes\n", "use std.shapes\nuse std.solids\n")
+        .replace("  body := ", "  path := trace(sq.a over v in (0, 0.5))\n  \
+            disc := solid(std.solids.Prism(f, from: 0mm, to: 1mm))\n  \
+            post := solid(std.solids.Prism(f, from: 10mm, to: 12mm))\n  \
+            claim over v in (0, 0.5) { disc clear(0.1mm) post }\n  body := ");
+    for text in [own.clone(), format!("{own}param v: Scalar over (0, 3)\n")] {
+        let e = family(&text);
+        let path = &e.sketch.curves[index(&e, "a.path")].over;
+        assert!(path.name == "a.v" && (path.from, path.to) == (0.0, 0.5), "{path:?}");
+        let claims = &e.sketch.solid_claims;
+        assert!(claims.len() == 1 && claims[0].over().is_some_and(|s| s.name() == "a.v"
+            && s.is_declared()), "{claims:?}");
+    }
+}
+
+/// **A sketch a component runs is written back as a program that reads**: `a.v` under a name a
+/// document can declare.
+#[test]
+fn a_components_number_is_lifted_under_a_name() {
+    let text = gcs_core::program::dumps(&family(TAPER).sketch);
+    assert!(text.contains("param a_v: Scalar over (0, 1)"), "{text}");
+    let (_, errors) = gcs_core::syntax::parse(&text);
+    assert!(errors.is_empty(), "{errors:?}\n{text}");
+}
+
 /// **A placed instance's body stands where the instance does**: a component whose body runs over a
 /// number of its own, drawn over points of its own in space, mated off the origin and turned a
 /// quarter about `z`.  Its stations are read in the instance's frame (`Part::around_all` brings

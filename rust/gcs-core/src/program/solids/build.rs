@@ -6,6 +6,7 @@ use crate::syntax::{Arg, Sweep};
 pub(super) fn build_solid(
     sk: &mut Sketch,
     res: &Resolver,
+    map: &SourceMap,
     d: &Decl,
     st: &Stmt,
     probes: &mut super::super::regions::Probes,
@@ -57,7 +58,7 @@ pub(super) fn build_solid(
             return None;
         }
         Sweep::Placed { .. } | Sweep::Swept { .. } | Sweep::Rolled { .. } => {
-            under_motion(sk, res, sweep, d.seen_from.as_ref(), &ops, st, &mut say)?
+            under_motion(sk, res, map, sweep, d.seen_from.as_ref(), &ops, st, &mut say)?
         }
         // through everything (#737): bounded by no body of its own, but by each it is cut from
         Sweep::Through => SolidDef::Through { face: one_face(&ops, st, &mut say)? },
@@ -487,6 +488,7 @@ fn face_planes(sk: &Sketch, terms: &mut [crate::model::RegionTerm]) -> Result<()
 fn under_motion(
     sk: &mut Sketch,
     res: &Resolver,
+    map: &SourceMap,
     sweep: &Sweep,
     seen_from: Option<&crate::syntax::Ref>,
     ops: &[EntRef],
@@ -515,8 +517,8 @@ fn under_motion(
             seen_from, match sweep {
                 Sweep::Swept { over, .. } => super::super::motions::declared(Some(over))
                     .map(str::to_string),
-                // at an instant, the one parameter the document declares
-                Sweep::Placed { .. } => super::super::motions::sole(sk),
+                // at an instant, the one parameter declared where it stands
+                Sweep::Placed { .. } => super::super::motions::sole(sk, map, st),
                 _ => None,
             }.as_deref()),
     };

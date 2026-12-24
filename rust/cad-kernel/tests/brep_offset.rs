@@ -966,6 +966,51 @@ fn a_solid_of_sheets_is_shrunk_and_hollowed() {
     assert_eq!(volume(&back).to_bits(),volume(&h).to_bits());
 }
 
+/// A frustum 8 high, square, half 5 at its foot and `top` at its head, its faces the foot, the
+/// head and four walls: those `sheet` marks spline sheets of degree 1, the others planes.
+fn frustum(top: f64,sheet: [bool;4]) -> Brep {
+    use cad_kernel::nurbs::Net;
+    let ring = |h: f64,z: f64| [[-h,-h,z],[h,-h,z],[h,h,z],[-h,h,z]];
+    let (low,high) = (ring(5.,0.),ring(top,8.));
+    let flat = |q: [V;4]| {
+        let n = cad_kernel::space::cross(cad_kernel::space::sub(q[1],q[0]),cad_kernel::space::sub(q[2],q[0]));
+        cad_kernel::build::face(&Profile {origin:q[0],normal:n,loops:vec![(0..4).map(|k| ProfileEdge::Line {a:q[k],b:q[(k+1)%4]}).collect()],names:Vec::new()}).unwrap()
+    };
+    let mut faces = vec![flat([low[3],low[2],low[1],low[0]]),flat(high)];
+    for k in 0..4 {
+        let [a,b,c,d] = [low[k],low[(k+1)%4],high[(k+1)%4],high[k]];
+        faces.push(if sheet[k] {
+            cad_kernel::build::sheet(Net::of(1,1,vec![0.,0.,1.,1.],vec![0.,0.,1.,1.],vec![vec![a,d],vec![b,c]],None)).unwrap()
+        } else { flat([a,b,c,d]) });
+    }
+    cad_kernel::sew::sewn(&faces,1e-7).unwrap()
+}
+
+/// **A slab ends where its wall leans in over an open face** (`offset::leans_over`): a frustum
+/// narrowing to its open head, hollowed and shelled, is the same solid whether its walls are
+/// planes, sheets, or the one beside the other: past the head's edge a wall keeps what lies within
+/// its thickness of that edge, and no more. Upright and leaning out, the walls agree as well.
+#[test]
+fn a_sheets_slab_ends_at_an_open_face_it_leans_in_over() {
+    for top in [3.,4.,5.,6.5] {
+        let made = |sheet: [bool;4]| {
+            let b = frustum(top,sheet);
+            let open = faces_through(&b,&[[0.,0.,8.]]);
+            let h = hollow(&b,&open,1.,Join::Round).unwrap();
+            h.check(1e-7).unwrap();
+            let s = shelled(&b,&open,1.,Side::In,Join::Round).unwrap();
+            s.check(1e-7).unwrap();
+            close("the frustum",volume(&h)+volume(&s),volume(&b));
+            volume(&h)
+        };
+        let flat = made([false;4]);
+        for sheet in [[true;4],[true,false,true,false],[true,false,false,false]] {
+            let got = made(sheet);
+            assert!((got/flat-1.).abs() < 1e-7,"{top} at its head, sheets {sheet:?}: {got} against {flat}");
+        }
+    }
+}
+
 /// **A round that ends on a wall offset from a sheet is cut off at it** (`Surface::sheet_net`): the
 /// lens cut across at `x = 3` and shrunk by 1, the crease of its floor and its flat end rounded.
 /// The crease ends on the two sheets' offsets, which lean across it, and the round's piece is the

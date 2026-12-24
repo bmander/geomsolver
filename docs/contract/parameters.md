@@ -32,8 +32,12 @@ where a rule came from.
   one in a block). **A component's is each instance's own** ([0.267], `Walk::parameter`): it is
   recorded under its absolute name, `hull.v`, and a name it is read by finds the one the innermost
   body that sees it declares — its own, never its caller's: what a body reads from outside is a
-  formal. So a hull owns the number its loft runs over, and two hulls run apart.
-  `face_family::a_component_owns_the_number_its_body_runs_over` is the gate. A module's is
+  formal. So a hull owns the number its loft runs over, and two hulls run apart. A stretch of it
+  names it as the whole does (`claim over v in (a, b)`, `trace(p over v in (a, b))`), and a lifted
+  program writes it under a name that parses (`hull_v`).
+  `face_family::a_component_owns_the_number_its_body_runs_over`,
+  `face_family::a_stretch_of_a_components_number_is_its_own` and
+  `face_family::a_components_number_is_lifted_under_a_name` are the gates. A module's is
   its drawing's (#593, [0.181]): `modules::link` leaves it out of the root it keeps, as it leaves
   the preview, so a part declaring one is `use`d as it stands, and no table of a module's numbers
   (`module_params`, `file_number_names`, an import's `defines`) has it — `tests/modules.rs`'s
@@ -665,8 +669,8 @@ where a rule came from.
     `motions::followed`): `under:` or `seen_from:` naming such a frame in a reading whose `over`
     names a declared parameter (`motions::declared`, a `RunsOver` the flattener filled) is
     `MotionDef::Followed { frame, over }`, minted once; a placement at an instant and a point
-    carried at one name no parameter and read the document's one, where it declares one
-    (`motions::sole`).  Anywhere else the frame stands still, as every frame with no joint did.
+    carried at one name no parameter and read the one declared where they stand, by the innermost
+    component around them declaring any, else by the document (`motions::sole`).  Anywhere else the frame stands still, as every frame with no joint did.
     The roll is the parameter (one clock, as for a drive), so it is an `Angle` (`reading_of`,
     E080; the flattener's E103 says it first for a sweep).
   - **The track** (`motion::Track`, `Caches::tracks` against the march by identity): the frame at

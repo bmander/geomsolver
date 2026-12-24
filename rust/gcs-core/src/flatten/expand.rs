@@ -495,7 +495,6 @@ impl<'a> Walk<'a> {
                     return;
                 };
                 c.domain = (crate::syntax::num(p.from), crate::syntax::num(p.to));
-                c.swept.text = p.name;
             }
             // the interval is written over the parameters in scope, like a number
             let second = c.second.as_mut().map(|(_, d)| d);
@@ -1451,6 +1450,10 @@ impl<'a> Walk<'a> {
         depth: usize,
     ) {
         let mut c2 = c.clone();
+        // over a stretch of a declared parameter, the one the body it stands in declares
+        if let Some(p) = self.parameter(&crate::syntax::ref_text(&c.formal), scope) {
+            c2.formal = Ref::dotted(&p.name, c.formal.span);
+        }
         // over a declared parameter's whole interval (#633): its ends written in, as a reading
         // over it has them (`declared_interval`)
         if c.declared {
@@ -1458,9 +1461,8 @@ impl<'a> Walk<'a> {
             let refused = format!("a swept claim states its interval, `claim over {0} in (a, b) \
                                    {{ … }}`, or runs over a `param {0}: Angle over (a, b)`",
                                   name.text);
-            let Some((_, ends, abs)) = self.declared_ends(&name, scope, &refused) else { return };
+            let Some((_, ends, _)) = self.declared_ends(&name, scope, &refused) else { return };
             (c2.from, c2.to) = ends;
-            c2.formal = Ref::dotted(&abs, c.formal.span);
         }
         for a in [&mut c2.from, &mut c2.to] { self.settle_arg(a, vals, scope); }
         let mut body = Vec::with_capacity(c.body.len());

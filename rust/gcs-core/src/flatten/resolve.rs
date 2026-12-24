@@ -1799,11 +1799,13 @@ impl<'a> Walk<'a> {
             if let StmtKind::Decl(Decl { curve: Some(c), .. }) = &mut st.kind {
                 if let (CurveTarget::Drawn(r), true) = (&c.target, clean) {
                     let abs = ref_text(r);
+                    let running = self.parameter(&c.swept.text, &sc).map(|p| p.name.clone());
                     match self.owner_of(&abs, &c.swept.text) {
                         Some(of) => c.of = Some(of),
                         // a point of the drawing itself, followed along a declared parameter
-                        // (#391 S4): no instance
-                        None if self.parameters.contains_key(&c.swept.text) => {
+                        // (#391 S4), the one its body declares: no instance
+                        None if let Some(running) = running => {
+                            c.swept.text = running;
                             c.of = Some(crate::syntax::CurveOf { instance: String::new(),
                                                                  point: abs });
                         }
