@@ -3811,6 +3811,47 @@ fn a_nets_face_reaching_its_fold_is_measured_by_edges_off_it() {
     }
 }
 
+/// **A net's face reaching its fold at two places is measured from a line through both** (#880):
+/// the twisted cubic's tangents again, `γ(v) + (u − 2v) γ'(v)`, so that the fold is the line `u = 2v`,
+/// and a face on one side of it with two corners on it, at `v = 1/5` and `4/5`, their `u` 1.2 apart —
+/// a line `u` constant through either stands that far from the other.  The flux is
+/// `∬ 2 (u − 2v) v³`, the edges 1e-7 off the sheet as above.
+#[test]
+fn a_nets_face_reaching_two_folds_is_measured_from_a_line_through_both() {
+    use cad_kernel::geom::{Curve,Frame,Surface};
+    use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
+    use std::sync::Arc;
+    // (`w` the way along the tangent from the fold: `u = 2v + w`)
+    let at = |w: f64,v: f64| [v+w,v*v+2.*w*v,v.powi(3)+3.*w*v*v];
+    let (u0,u1) = (-0.37,3.1);
+    let third = [0.,1./3.,2./3.,1.];
+    let row = |u: f64| cad_kernel::nurbs::interpolate(&third.map(|v| at(u-2.*v,v)),&third,3).unwrap().poles.clone();
+    let net = cad_kernel::nurbs::Net::of(1,3,vec![u0,u0,u1,u1],vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![row(u0),row(u1)],None);
+    net.check().unwrap();
+    let off = 1e-7;
+    let p = [[0.,0.2],[1.,0.],[1.,1.],[0.,0.8],[0.6,0.5]];
+    // `∬ 2 w v³ = ∮ w² v³ dv`, a quintic along a side: three Gauss nodes
+    let gauss = [(0.5-0.15f64.sqrt(),5./18.),(0.5,4./9.),(0.5+0.15f64.sqrt(),5./18.)];
+    let want: f64 = (0..p.len()).map(|k| { let (q,r) = (p[k],p[(k+1)%p.len()]);
+        gauss.iter().map(|(t,c)| { let (w,v) = (q[0]+t*(r[0]-q[0]),q[1]+t*(r[1]-q[1])); c*w*w*v.powi(3)*(r[1]-q[1]) }).sum::<f64>() }).sum();
+    for way in [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.],[-1.,0.,0.],[0.,-1.,0.],[0.,0.,-1.]] {
+        let mut b = Brep::editor();
+        let corners = p.map(|q| { let x = at(q[0],q[1]); b.vertex(std::array::from_fn(|i| x[i]+off*way[i])) });
+        let uses = (0..p.len()).map(|k| {
+            let n = (k+1)%p.len();
+            let (q,r) = (p[k],p[n]);
+            let pts = third.map(|t| { let x = at(q[0]+t*(r[0]-q[0]),q[1]+t*(r[1]-q[1])); std::array::from_fn(|i| x[i]+off*way[i]) });
+            let c = Curve::BSpline(Arc::new(cad_kernel::nurbs::interpolate(&pts,&third,3).unwrap()));
+            let edge = b.edge(EdgeCurve::Curve(c),[0.,1.],[corners[k],corners[n]]);
+            Coedge {edge,reversed:false,pcurve:Pcurve::Inverse {a:[q[0]+2.*q[1],q[1]],b:[r[0]+2.*r[1],r[1]]}}
+        }).collect();
+        b.face(Face {surface:Surface::BSpline(Frame::WORLD,Arc::new(net.clone())),reversed:false,loops:vec![uses],name:"fold".into()});
+        let (_,flux,_) = cells::measured(&b.finish());
+        eprintln!("{way:?}: {:e}",flux-want);
+        assert!((flux-want).abs() <= 10.*off,"edges off along {way:?}: the flux {flux}, the closed form's {want}: {:e} apart",flux-want);
+    }
+}
+
 /// **A net creased at its knots read cell by cell** (#880): `z = x²/2 + |x|/2` on a cubic net of
 /// uniform knots (`1/64`s of `[−1, 1]`), the knot `x = 0` of multiplicity three, the net joined in
 /// value only there (`S_u` jumps across it); the pentagon with its square hole of
