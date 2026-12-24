@@ -396,7 +396,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   (above).  A face is held by the plane already lying on it (`Document.facePlane`: a prism's cap
   on its profile's plane is that plane), else by one written touching it (`sketchOnFace`, one
   undoable edit), so what is drawn follows the face (`app.test.ts`, "held to a plane, what is
-  drawn is drawn in it …", "held to a face, …").
+  drawn is drawn in it …", "held to a face, …").  **Point here**, on a face in the same menu
+  (#373), puts one point where the click met it and holds it to the face, flat or turned
+  (`Document.pointOnFace`, `edit::point_on_face`: `p0 in boundary(part.ring.section.side)`), one
+  undoable edit, the point selected; a face that is no set yet is refused in the elaborator's words
+  (`edit_datums.rs`'s `a_point_put_on_a_face_is_held_to_it`; `app.test.ts`, "a point put on a
+  face …").
   Extrude and Revolve take the
   region on the nearest plane under the pointer that has one (`planesAt`, `solids::regionAt`),
   else on the page.  A plane dropped with nothing selected, and a section turned on, are set off

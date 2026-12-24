@@ -304,24 +304,51 @@ fn on_face_edit(
     let point = format!("{name}.origin");
     let touch = syntax::OpArg::Named(syntax::Name::new("at"),
                                      syntax::Arg::Ref(syntax::Ref::new(point.clone())));
-    // what is drawn on a face is drawn on the surface it lies on (§6.9 [0.68]): the boundary of
-    // the side its material is on, `boundary(b0.far.side)` (#783)
-    let surface = syntax::reference_at(&format!("{face}.side.surface"), 0)
-        .ok_or_else(|| format!("`{face}` is no face's name"))?;
-    let on = |s: Said, lowered: syntax::Lowered| {
-        let StmtKind::Relation(mut r) = written(s) else { unreachable!("a relation") };
-        if let Some(w) = r.form.written_mut() {
-            w.ops[1] = surface.clone();
-            w.lowered = lowered;
-        }
-        StmtKind::Relation(r)
-    };
     let stmts = [
         StmtKind::Decl(decl),
-        on(said(point, "coincident", ""), syntax::Lowered::Set),
-        on(Said { args: vec![touch], ..said(name.clone(), "tangent", "") }, syntax::Lowered::No),
+        on_surface(face, said(point, "coincident", ""), syntax::Lowered::Set)?,
+        on_surface(face, Said { args: vec![touch], ..said(name.clone(), "tangent", "") },
+                   syntax::Lowered::No)?,
     ];
     append_checked(&e.program, &stmts, vec![name])
+}
+
+/// `s` with the surface the face `face` lies on for its second operand: what is drawn on a face is
+/// drawn on that surface (§6.9 [0.68]), the boundary of the side its material is on,
+/// `boundary(b0.far.side)` (#783).
+fn on_surface(face: &str, s: Said, lowered: syntax::Lowered) -> Result<StmtKind, String> {
+    let surface = syntax::reference_at(&format!("{face}.side.surface"), 0)
+        .ok_or_else(|| format!("`{face}` is no face's name"))?;
+    let StmtKind::Relation(mut r) = written(s) else { unreachable!("a relation") };
+    if let Some(w) = r.form.written_mut() {
+        w.ops[1] = surface;
+        w.lowered = lowered;
+    }
+    Ok(StmtKind::Relation(r))
+}
+
+/// **A point on a face** (#373): a point where the eye's ray met the face `face` (the path it is
+/// named by, `part.ring.section`), held to the surface the face lies on —
+///
+/// ```text
+/// p0 := point hint((x, y, z))
+/// p0 in boundary(part.ring.section.side)
+/// ```
+///
+/// — so it keeps two freedoms and follows the face wherever the solid's numbers take it.  The
+/// place is said to nine digits, as a plane's on a face is.  One splice, held to the elaborator,
+/// whose refusal of a face that is no set yet (a loft's wall, a spline's) is the edit's.
+pub fn point_on_face(e: &Elaborated, face: &str, at: [f64; 3], name: Option<&str>) -> Edit {
+    let edit = || {
+        let name = chosen_name(&mut taken_names(&e.program), name, EntKind::Point)?;
+        let decl = gesture_decl(EntKind::Point, &name, Vec::new(), &seed_round(at));
+        let stmts = [
+            StmtKind::Decl(decl),
+            on_surface(face, said(name.clone(), "coincident", ""), syntax::Lowered::Set)?,
+        ];
+        append_checked(&e.program, &stmts, vec![name])
+    };
+    Edit::refused_or(&e.program, edit())
 }
 
 /// The plane already lying on the face `face` of object `solid`, by name — the profile's own for
