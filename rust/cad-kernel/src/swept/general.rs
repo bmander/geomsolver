@@ -517,6 +517,12 @@ pub fn ended_on_rail_of(c: &Curve,[sa,sb]: [&Surface;2],[a,b]: [&Brep;2],q: V,si
     ended_on_rail(c,[sa,sb],&located,located.each_ref().map(parameters_of),q,size,tol)
 }
 
+/// `carried` over the whole of both sheets, for a test: the walls' boxes no bound on it.
+#[doc(hidden)]
+pub fn carried_between([sa,sb]: [&Surface;2],p: V,q: V,tol: f64) -> Option<Curve> {
+    carried(sa,sb,[[[f64::NEG_INFINITY,f64::INFINITY];2];2],p,q,tol)
+}
+
 /// How near the other wall, of the tolerance, a wall's edge through a corner lies where a branch
 /// beside it ends on it (`ended_on_rail`): half, so the chord ending the branch there, and a foot
 /// read otherwise, stand on both walls' sheets.
@@ -547,6 +553,10 @@ const REACHED: f64 = 1e-2;
 /// How near, in tolerances, a branch's end stands on the corner it is born at already (`completed`).
 const ON: f64 = 4.;
 
+/// How often a chord of a branch carried on to its corner is halved (`carried`) before what it joins
+/// is no curve: a chord's middle stands off a smooth curve by a quarter as much at each halving.
+const HALVED: usize = 24;
+
 /// `completed`'s march from `p`, on both walls, to the corner `q`: the polyline, or none where the
 /// walls do not carry it there.
 fn carried(sa: &Surface,sb: &Surface,boxes: [[[f64;2];2];2],p: V,q: V,tol: f64) -> Option<Curve> {
@@ -562,30 +572,35 @@ fn carried(sa: &Surface,sb: &Surface,boxes: [[[f64;2];2];2],p: V,q: V,tol: f64) 
     // the pair at the held number's `f`-th of the way from `p` to `q`, Newton from `x`
     let solve = |f: f64,mut x: [f64;4]| -> Option<([f64;4],V)> {
         x[fixed] = x0[fixed]+(x1[fixed]-x0[fixed])*f;
+        // (settled where a step no longer halves what is left between the walls, not at the first
+        // pair within the tolerance: where the walls meet at a sine of 1e-5 a pair a tenth of the
+        // tolerance apart stands thousands of tolerances along them from their meeting, each pair
+        // its own way, and no halving brings a chord's middle onto such points)
+        let mut settled: Option<([f64;4],V,f64)> = None;
         for _ in 0..40 {
             let (pa,au,av) = sa.d1([x[0],x[1]]);
             let (pb,bu,bv) = sb.d1([x[2],x[3]]);
             let r = sub(pa,pb);
-            if crate::util::space::norm(r) <= 0.25*tol {
-                // (within both walls' own stretches of `u`: beside the corner the edge's path runs
-                // on past the face's fold over the wall's lines carried on past it, the sheet the
-                // fold buries, and the march, its two solutions there a hair apart, slid onto it)
-                let slack = 1e-9;
-                let within = |u: f64,[lo,hi]: [f64;2]| u >= lo-slack && u <= hi+slack;
-                if !within(x[0],boxes[0][0]) || !within(x[2],boxes[1][0]) { return None }
-                return Some((x,scale(add(pa,pb),0.5)))
-            }
+            let left = norm(r);
+            if settled.as_ref().is_some_and(|s| !(left < 0.5*s.2)) { break }
+            if left <= 0.25*tol { settled = Some((x,scale(add(pa,pb),0.5),left)) }
             let cols = [au,av,scale(bu,-1.),scale(bv,-1.)];
             let j = [cols[free[0]],cols[free[1]],cols[free[2]]];
             let det = dot(j[0],cross(j[1],j[2]));
-            if !(det.abs() > 1e-300) { return None }
+            if !(det.abs() > 1e-300) { break }
             // Cramer's rule for `J d = −r`
             let neg = scale(r,-1.);
             let d = [dot(neg,cross(j[1],j[2]))/det,dot(j[0],cross(neg,j[2]))/det,dot(j[0],cross(j[1],neg))/det];
             for k in 0..3 { x[free[k]] += d[k] }
-            if !x.iter().all(|v| v.is_finite()) { return None }
+            if !x.iter().all(|v| v.is_finite()) { break }
         }
-        None
+        let (x,at,_) = settled?;
+        // (within both walls' own stretches of `u`: beside the corner the edge's path runs
+        // on past the face's fold over the wall's lines carried on past it, the sheet the
+        // fold buries, and the march, its two solutions there a hair apart, slid onto it)
+        let slack = 1e-9;
+        let within = |u: f64,[lo,hi]: [f64;2]| u >= lo-slack && u <= hi+slack;
+        (within(x[0],boxes[0][0]) && within(x[2],boxes[1][0])).then_some((x,at))
     };
     // the march: on in steps, each halved where Newton does not settle, to within a millionth of the
     // way from the corner
@@ -613,7 +628,11 @@ fn carried(sa: &Surface,sb: &Surface,boxes: [[[f64;2];2];2],p: V,q: V,tol: f64) 
         while let Some(((f,x,a),(g,_,b),depth)) = todo.pop() {
             let m = 0.5*(f+g);
             match solve(m,x) {
-                Some((y,at)) if depth < 24 && distance(scale(add(a,b),0.5),at) > 0.25*tol => {
+                Some((y,at)) if distance(scale(add(a,b),0.5),at) > 0.25*tol => {
+                    // (a chord halved so often and still off its middle joins no two points of one
+                    // curve: the walls do not carry the branch there. Taken as it stood, each such
+                    // chord was 2²⁴ points, and one branch of a tumbling prism 94 million)
+                    if depth == HALVED { return None }
                     todo.push(((m,y,at),(g,[0.;4],b),depth+1));
                     todo.push(((f,x,a),(m,y,at),depth+1));
                 }
