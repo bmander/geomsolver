@@ -1,9 +1,11 @@
-/* Sizing what a solid tool or a datum just made, by its arrow or its number: an extrusion's
- * thickness, a revolution's turn, an offset plane's distance.  Each kind is one row of `SIZERS`
+/* Sizing what a solid tool or a datum just made, or a solid opened again by a double-click
+ * (`sizeAgain`), by its arrow or its number: an extrusion's thickness, a revolution's turn, an
+ * offset plane's distance.  Each kind is one row of `SIZERS`
  * — where its arrow is, how a drag sizes it (a preview on the sketch) and how it is written into
  * the source — so the view asks the row and never switches on the kind.  The arrows and the
  * readings along them are the core's (`core/workspace.ts`); this moves numbers and writes text. */
 import type { Constraint } from '../core/constraints.js';
+import { fmt } from '../core/io.js';
 import { Plane } from '../core/model.js';
 import type { Way } from '../core/model.js';
 import { Document } from '../core/program.js';
@@ -13,14 +15,14 @@ import {
 } from '../core/workspace.js';
 import type { ExtrudeHandle, TurnHandle } from '../core/workspace.js';
 import { readWhole } from './dimension.js';
-import type { SketchView } from './view.js';
+import type { SolidPick, SketchView } from './view.js';
 
 /** A thing being sized by its arrow: an extrusion (#162 F2) — which solid, which way it runs
  *  from its face (the core's `Way`: behind it, in front of it, both ways) and how thick, in all —
  *  a revolution (F3), which solid and how far it turns, in degrees, negative clockwise about its
  *  axis — or an offset plane (F5), by the plane's name, and how far it is set off.  Open from the
- *  gesture that made it until the tool is put down or the next click; carried across an edit by
- *  name. */
+ *  gesture that made it, or a double-click on it since, until the tool is put down or the next
+ *  click; carried across an edit by name. */
 export type LiveExtent =
   | { kind: 'extrusion'; solid: string; way: Way; d: number }
   | { kind: 'turn'; solid: string; d: number }
@@ -224,10 +226,60 @@ export function sizeExtent(v: SketchView, sx: number, sy: number, both = false):
 }
 
 /** Write what is being sized into the source — at the drag's number, or at `text` as typed —
- *  joining the undo step that made it.  Null when written, else why not. */
+ *  joining the undo step that made it, or a step of its own for a solid opened again.  Null when
+ *  written, or when one opened again is left at the size it had, its text as it was; else why
+ *  not. */
 export function commitExtent(v: SketchView, text?: string): string | null {
   const live = v.liveExtent;
-  return live ? sizerOf(live).commit(v, live, text) : 'nothing is being sized';
+  if (!live) return 'nothing is being sized';
+  const was = v.extentOpened;
+  const same = was && was.d === live.d
+    && (was.kind !== 'extrusion' || live.kind !== 'extrusion' || was.way === live.way)
+    && (text === undefined || text === fmt(was.d, 6));
+  return same ? null : sizerOf(live).commit(v, live, text);
+}
+
+/** **Size a solid again** (#162 F6): the extrusion or the revolution the face under a double-click
+ *  is of — the solid itself, or the operand of a body its face is named by — opened as it was when
+ *  it was made, by its arrow and its number.  What the core would not rewrite is said at once: one
+ *  a component made, one made of others, one running through everything. */
+export function sizeAgain(v: SketchView, pick: SolidPick): void {
+  const solid = sweptBy(v, pick);
+  const live = solid === null ? null : sizeOf(v, solid);
+  const i = live && solid !== null ? solidIndex(v, solid) : undefined;
+  if (!live || i === undefined) {
+    v.onStatus(`${solid ?? pick.name} has no one size to change here: change it where it is written`);
+    return;
+  }
+  const e = live.kind === 'extrusion' ? v.doc.setSweep(i, { way: live.way, thick: String(live.d) })
+    : v.doc.setTurn(i, String(live.d));
+  if (e.refused) {
+    v.onStatus(e.refused);
+    return;
+  }
+  endExtent(v);
+  v.liveExtent = live;
+  v.extentOpened = live;
+  tellExtent(v);
+  v.draw();
+}
+
+/** The size solid `solid` has now — null for one with no size of its own: neither an extrusion
+ *  running from its face one way or evenly both, nor a revolution. */
+function sizeOf(v: SketchView, solid: string): Of<'extrusion'> | Of<'turn'> | null {
+  const h = extrudeHandleOf(v, solid);
+  if (h) return h.way ? { kind: 'extrusion', solid, way: h.way, d: h.thick } : null;
+  const t = turnHandleOf(v, solid);
+  return t ? { kind: 'turn', solid, d: t.turn } : null;
+}
+
+/** The swept solid a pick's face is of: the object itself where it is one, else the operand its
+ *  face is named through (`body.boss.far` is `boss`'s) — or null. */
+function sweptBy(v: SketchView, pick: SolidPick): string | null {
+  const swept = (name: string): boolean => !!extrudeHandleOf(v, name) || !!turnHandleOf(v, name);
+  if (swept(pick.name)) return pick.name;
+  return pick.face.split('.').slice(0, -1).reverse()
+    .find((name) => name !== pick.name && swept(name)) ?? null;
 }
 
 /** A sizing edit taken — the document read again, carrying what is being sized across by
@@ -235,6 +287,9 @@ export function commitExtent(v: SketchView, text?: string): string | null {
  *  what was written.  Null when taken, else why not. */
 function resized(v: SketchView, e: Edit, d: () => number | undefined): string | null {
   if (e.refused) return e.refused;
+  // the first size written of a solid opened again is an undo step of its own; more join it
+  if (v.extentOpened) v.pushUndo();
+  v.extentOpened = null;
   v.takeDocument(Document.read(e.text));
   const n = d();
   if (v.liveExtent && n !== undefined && Number.isFinite(n)) {
@@ -247,6 +302,7 @@ function resized(v: SketchView, e: Edit, d: () => number | undefined): string | 
 
 /** Stop sizing: what was last written stands. */
 export function endExtent(v: SketchView): void {
+  v.extentOpened = null;
   if (!v.liveExtent) return;
   v.liveExtent = null;
   v.onExtent(null, null);
