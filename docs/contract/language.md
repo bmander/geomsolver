@@ -440,6 +440,21 @@ by `perpendicular`, a component's `std.z` its frame's, a line drawn as the direc
 a line seeded leaning read where it solves, a turned face that changes no block said nothing of,
 and a pin seeded off its plate whose `not (g meets f) and f parallel std.z` turns where it solves).
 
+**A point on a face ([0.291], #993).** `p in a`, `p` a drawn point and `a` a face a block runs
+over, holds where `p` is on `a`: the notation of sets, asked, and the way a face with no name to
+write — one of a body a file gives — is chosen.  It is `Cond::In`, told from a face among named
+ones by what its left names (`values::decide`, `Names::through`: a face there is still asked among
+the others), and it is read as a direction is: the point's place drawn where the faces are named
+(`flatten::Drawn::Point`, in `Directions`), the face in the layer the block's use stands in
+(`Layered::faces`), a `Truth::Read` (`FaceRead::Through`), decided again where the drawing solves,
+and E080 where it still turns.  On is within `ON_FACE`, 1e-5, of the body's size of the face, edges
+its own (`ListedFaces::through`): the figures a report prints a place to, so a point copied off
+`--where` is on its face; a point on an edge is on both its faces, and a statement that means one
+says so with another condition.  **A selection of nothing is said**: a point on none of the faces a
+statement asked it of, where the drawing is solved, is **W122** there, with how far the nearest is
+(`at_solve::off_every_face`) — never where a block was made by it (`p not in a`), nor where a face
+is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.
+
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got
 to, and stops every body (`Walk::overflowed`); the elaborator builds nothing of the expansion

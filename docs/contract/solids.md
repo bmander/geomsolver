@@ -1408,8 +1408,14 @@ term. Its material field is `BuiltField` where every face's surface has an exact
 naming the surface (`field/document.rs`). **A given body is a set, and an edit is a
 statement over it** (the owner's ruling on #993): its faces are chosen by geometry — a condition a
 face meets — and never by the file's own number, name or order, so a file written again by another
-program, its faces in another order, reads and edits the same.  Its faces are listed by no
-`face_paths` (no written path reaches them), and **no reader is shown their keys**: `--where part`
+program, its faces in another order, reads and edits the same.  `face_paths` lists its faces, as
+any solid's, each by a key no path writes (`Given::face_name`, a `#` in it), so a block runs over
+them and `round(r: 1mm) part` rounds every edge the file gave (through 0.290 it listed none, and
+the word made nothing and said nothing); which of them a statement means is a `when`'s to say:
+`p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A point on a face*).
+Gate: `faces_chosen::every_edge_of_a_given_body_is_rounded`,
+`faces_chosen::the_face_through_a_point_is_chosen` (the same whichever way the file lists its
+faces, and in inches).  **No reader is shown their keys**: `--where part`
 gives no row of numbers to a given body's face (`report::positions_where`; their area is
 in the body's) but says each **by what it is** (`report::given_faces`, `report/faces.rs`), which is
 what a condition is written from: its surface and the numbers that place it — a plane's outward

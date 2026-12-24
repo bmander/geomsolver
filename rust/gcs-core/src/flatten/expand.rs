@@ -1185,7 +1185,8 @@ impl<'a> Walk<'a> {
                 (pairs, reads.iter().any(|r| matches!(r, super::FaceRead::Fixed(_))))
             });
             let along = match truth {
-                Ok(truth) if reads.iter().any(|r| matches!(r, super::FaceRead::Along(_))) => {
+                Ok(truth) if reads.iter()
+                    .any(|r| matches!(r, super::FaceRead::Along(_) | super::FaceRead::Through(_))) => {
                     Some(super::WhenRead { at: self.faces.at, truth, reads })
                 }
                 _ => None,
@@ -2428,9 +2429,9 @@ struct Asked<'w, 'a> {
     /// Whether every two faces are read as meeting: the condition asked again, to tell whether
     /// the pairs read apart are what left the block out.
     every: std::cell::Cell<bool>,
-    /// Every read of faces (#763), `meets` and `parallel` alike, in the order asked.
+    /// Every read of faces (#763), `meets`, `parallel` and a point `in` one alike, in the order asked.
     reads: std::cell::RefCell<Vec<super::FaceRead>>,
-    /// Every direction asked of that the walk was not given.
+    /// Every direction, and every point, asked of that the walk was not given.
     wanted: std::cell::RefCell<Vec<String>>,
     /// Whether a `when` held a face against a direction of a solid whose boundary was not built
     /// where the drawing stood (#948): its E103 deferred, read again where it solves.
@@ -2472,6 +2473,19 @@ impl<'w, 'a> Asked<'w, 'a> {
     fn face<'s>(&'s self, abs: &'s str)
         -> Option<(&'s str, &'s str, &'s crate::solid::faces::FacePath, &'s super::Listed)> {
         self.walk.face(abs)
+    }
+
+    /// Why solid `solid`'s faces are not read, its boundary not built where the drawing stands: one
+    /// the seeds do not build may be built where the drawing solves, so it is read again there and
+    /// said only if it is not built there either (#948).
+    fn unnamed(&self, solid: &str) -> String {
+        if !crate::solid::EVALUATES {
+            return crate::solid::UNEVALUATED.into();
+        }
+        self.unread.set(true);
+        format!("`{}`'s faces are not read where they are named: its boundary is not built where \
+                 the drawing stands, seeded or solved (a body cut by a sweep is its field's)",
+                crate::program::public_path(solid))
     }
 
     /// `ask` of `name`, through the aliases read lazily.
@@ -2562,7 +2576,7 @@ impl super::values::Names for Asked<'_, '_> {
         -> Option<Result<bool, String>> {
         let (solid, rest, path, listed) = self.face(face)?;
         self.faced.set(true);
-        let Some(&d) = self.walk.faces.directions.get(line) else {
+        let Some(&super::Drawn::Direction(d)) = self.walk.faces.directions.get(line) else {
             self.wanted.borrow_mut().push(line.to_string());
             return Some(Err(format!(
                 "`{}` is no direction drawn: hold a face against an axis (`std.z`), a line or a \
@@ -2571,20 +2585,7 @@ impl super::values::Names for Asked<'_, '_> {
         };
         let layered = match &listed.read {
             Ok(layered) => layered,
-            Err(_) if !crate::solid::EVALUATES => {
-                return Some(Err(crate::solid::UNEVALUATED.into()));
-            }
-            // a boundary the seeds do not build may be built where the drawing solves: read
-            // again there, and said only if it is not built there either (#948)
-            Err(_) => {
-                self.unread.set(true);
-                return Some(Err(format!(
-                    "`{}`'s faces are not read where they are named: its boundary is not built \
-                     where the drawing stands, seeded or solved (a body cut by a sweep is its \
-                     field's)",
-                    crate::program::public_path(solid)
-                )));
-            }
+            Err(_) => return Some(Err(self.unnamed(solid))),
         };
         let layer = listed.layers.layer(self.scope.prefix(), &[path]);
         let held = layered.lays(layer).holds(rest, along, d)?;
@@ -2592,6 +2593,33 @@ impl super::values::Names for Asked<'_, '_> {
             self.reads.borrow_mut().push(super::FaceRead::Along(super::AlongRead {
                 solid: solid.to_string(), face: rest.to_string(), layer, along,
                 line: line.to_string(), held,
+            }));
+        }
+        Some(held)
+    }
+
+    /// A point drawn, as it stands where the faces are named, by its solid's faces there; each
+    /// answer kept.
+    fn through(&self, point: &str, face: &str) -> Option<Result<bool, String>> {
+        let (solid, rest, path, listed) = self.face(face)?;
+        if self.face(point).is_some() {
+            return None;
+        }
+        self.faced.set(true);
+        let Some(&super::Drawn::Point(p)) = self.walk.faces.directions.get(point) else {
+            self.wanted.borrow_mut().push(point.to_string());
+            return Some(Err(format!("`{}` is no point drawn", crate::program::public_path(point))));
+        };
+        let layered = match &listed.read {
+            Ok(layered) => layered,
+            Err(_) => return Some(Err(self.unnamed(solid))),
+        };
+        let layer = listed.layers.layer(self.scope.prefix(), &[path]);
+        let held = layered.faces(layer).through(rest, p)?;
+        if let Ok(held) = held {
+            self.reads.borrow_mut().push(super::FaceRead::Through(super::ThroughRead {
+                solid: solid.to_string(), face: rest.to_string(), layer,
+                point: point.to_string(), held,
             }));
         }
         Some(held)

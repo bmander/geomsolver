@@ -92,6 +92,10 @@ pub(super) trait Names {
     /// Whether a face, by what its name stands for, lies `along` the direction `line` stands for
     /// (#763): `None` where it is no face a solid lists, and why not where it cannot be read.
     fn along(&self, along: expr::Along, face: &str, line: &str) -> Option<Result<bool, String>>;
+    /// Whether the drawn point `point` is on the face `face`, each by what its name stands for
+    /// (#993): `None` where `face` is no face a solid lists or `point` is one, and why not where
+    /// it cannot be read.
+    fn through(&self, point: &str, face: &str) -> Option<Result<bool, String>>;
     /// Whether the unknown `name` is a face family's running number (#243 L5).
     fn running(&self, name: &str) -> bool;
 }
@@ -103,7 +107,8 @@ pub(super) trait Names {
 ///
 /// A name that is no number may still be compared for **identity** (#267): `a != b` holds where
 /// the two stand for different things (`Names::stands`), `c in B` where what `c` stands for is
-/// one of the faces `B` names, `a meets b` where two faces share a point (#625, `Names::meets`),
+/// one of the faces `B` names, `p in a` where a drawn point is on a face (#993,
+/// `Names::through`), `a meets b` where two faces share a point (#625, `Names::meets`),
 /// `a parallel l` and `a perpendicular l` where a face lies along a direction or square to it
 /// (#763, `Names::along`).  A number on one side and geometry on the other is E103.
 pub(super) fn condition(
@@ -132,7 +137,7 @@ pub(super) fn decided(
 }
 
 /// A condition of a `when`, decided: its `and`, `or` and `not` as they stand, each read of faces
-/// (`meets`, `parallel`, `perpendicular`) numbered from `next`.  Both sides of an `and` or an
+/// (`meets`, `parallel`, `perpendicular`, a point `in` one) numbered from `next`.  Both sides of an `and` or an
 /// `or` are worked out, so a mistake a short circuit would skip is still said.
 fn decide(
     c: &Cond,
@@ -151,6 +156,16 @@ fn decide(
         Cond::Not(a) => Truth::Not(Box::new(decide(a, env, scope, names, next)?)),
         Cond::Meets(..) | Cond::Along(..) => {
             let held = holds(c, env, scope, names)?;
+            *next += 1;
+            Truth::Read(*next - 1, held)
+        }
+        // a point asked of a face (#993) is read off the drawing, a name among names is not
+        Cond::In(x, y) if let Some(on) = names.stands(x).zip(names.stands(y))
+            .and_then(|(p, face)| names.through(&p, &face)) =>
+        {
+            let held = on.map_err(|why| (Code::E103, format!(
+                "`{x} in {y}` asks whether the point `{x}` is on the face `{y}`, and {why}"
+            )))?;
             *next += 1;
             Truth::Read(*next - 1, held)
         }

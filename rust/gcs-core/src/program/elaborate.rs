@@ -1026,7 +1026,7 @@ fn solids_and_surfaces(
         .collect();
     drop(holding);
     let drawn: Directions = wanted.into_iter().filter_map(|name| {
-        Some((name.clone(), super::at_solve::direction(sk, |n| res.of.get(n).copied(), name)?))
+        Some((name.clone(), super::at_solve::drawn(sk, |n| res.of.get(n).copied(), name)?))
     }).collect();
     for (q, v) in was {
         sk.params[q as usize].value = v;

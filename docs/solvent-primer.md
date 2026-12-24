@@ -2612,8 +2612,20 @@ document's root:
 - **Its faces have no names you can write.** `--where bracket` says each by what it is — its
   surface, where that stands, its area, a point of it and what it meets — never by a number the
   file gave it: `cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982
-  about (20, 15, 10); at …; beside 2 planes`. A claim's witness says `` a face of `bracket` ``. A face of a given body cannot yet
-  be rounded, deleted or moved (#993 stages 3 and 4), and a face path over it that names nothing
+  about (20, 15, 10); at …; beside 2 planes`. A claim's witness says `` a face of `bracket` ``. **Choose
+  one by a condition it meets**, in a block over the body you made of it: a point on it, taken off
+  that report, or how it lies.
+
+  ```
+  part := solid(bracket)
+  p := point
+  fix((26mm, 15mm, 10mm)) p                                    // on the hole's wall
+  repeat a in part { when p in a { a round(r: 1mm) part } }    // its rims
+  ```
+
+  `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
+  far off the nearest is; one on an edge is on both its faces. A face of a given body cannot yet be
+  deleted or moved (#993 stage 4), and a face path over it that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.
 - **A document is never its own module.** `bracket.sv` saying `use bracket` reads the
@@ -2928,6 +2940,7 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `when c in B and c != a { … }` | made where `c` is one of `B`'s faces and not `a` |
 | `when b != a and b meets a { … }` | made where the two faces share an edge or a corner |
 | `when a parallel std.z { … }` | made where face `a` runs along `std.z` (`perpendicular`: a plane square to it) |
+| `when p in a { … }` | made where the drawn point `p` is on face `a` (0.291) |
 | `taken := solid(run)`, `taken cut A.body` | a solid of a set, cut from the body `A`'s faces are of |
 
 `.ends`, `.surface` and `.body` are members only past a set or a solid where nothing declared

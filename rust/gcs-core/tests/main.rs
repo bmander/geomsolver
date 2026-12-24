@@ -131,6 +131,7 @@ mod far_seed;
 mod extruded_envelope;
 mod extruded_fields;
 mod faces_along;
+mod faces_chosen;
 mod face_names;
 mod face_sets;
 mod fillet_meridian;

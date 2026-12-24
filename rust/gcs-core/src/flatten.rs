@@ -602,14 +602,28 @@ pub struct AlongRead {
     pub held: bool,
 }
 
+/// **A point a `when … in …` read against a face** (#993): the solid by its absolute name, the
+/// face by its name from it, the point by the absolute name it stands for, and whether it was on
+/// the face where the drawing is seeded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThroughRead {
+    pub solid: String,
+    pub face: String,
+    pub layer: usize,
+    pub point: String,
+    pub held: bool,
+}
+
 /// **What a `when` read of a solid's faces** (#625, #763), as it read it where the drawing is
 /// seeded: two faces of one solid meeting or not (the solid by its absolute name, the faces by
-/// theirs from it), a face along a direction, or an answer no pose changes — faces of two solids,
+/// theirs from it), a face along a direction, a point on a
+/// face, or an answer no pose changes — faces of two solids,
 /// or of a body whose boundary does not say, taken to meet.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FaceRead {
     Meets { solid: String, faces: [String; 2], layer: usize, held: bool },
     Along(AlongRead),
+    Through(ThroughRead),
     Fixed(bool),
 }
 
@@ -618,7 +632,7 @@ impl FaceRead {
     pub fn held(&self) -> bool {
         match self {
             FaceRead::Meets { held, .. } | FaceRead::Along(AlongRead { held, .. }) => *held,
-            FaceRead::Fixed(held) => *held,
+            FaceRead::Through(ThroughRead { held, .. }) | FaceRead::Fixed(held) => *held,
         }
     }
 }
@@ -1138,8 +1152,17 @@ impl Named {
 /// **The directions a `when` holds faces against, where the drawing is seeded** (#763): an
 /// axis's, a line's from its first point to its second, a frame's `u`, `v` and `normal`, by the
 /// absolute name a `when` reads it by — what `a parallel std.z` holds a face against.  Given with
-/// the faces, each once a walk has wanted it (`Expansion::directions_wanted`).
-pub type Directions = BTreeMap<String, [f64; 3]>;
+/// the faces, each once a walk has wanted it (`Expansion::directions_wanted`); and with them each
+/// point a `when p in a` asks a face of (#993).
+pub type Directions = BTreeMap<String, Drawn>;
+
+/// What a name a `when` holds a face against stands for, where the drawing stands: the way it
+/// runs, or the world point it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drawn {
+    Direction([f64; 3]),
+    Point([f64; 3]),
+}
 
 /// **What a document statement's blocks over a solid's faces run over** (#994): what is said of
 /// it (`Walk::tally`) — how many faces, and how many of them meet — as the first is expanded,
@@ -1600,7 +1623,8 @@ impl<'a> Walk<'a> {
 // Object file schema.
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
-crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Fixed(a0) });
+crate::record!(ThroughRead { solid, face, layer, point, held });
+crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Through(a0), Fixed(a0) });
 crate::record!(MeasuredClaim { text, span, prefix, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });

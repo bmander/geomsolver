@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.291] A face chosen by a point on it.** `when p in a { … }`, `p` a drawn point and `a` a face a
+block runs over, is made where the point is on the face, so a face of a body a file gives, which
+has no name to write, is chosen by where it is: `repeat a in part { when p in a { a round(r: 1mm)
+part } }`. A point on none of a solid's faces is W122, with how far off the nearest is. A given
+body's faces are run over as any solid's, by `parallel`, `perpendicular` and `meets` too; through
+0.290 a block over them made nothing and said nothing, so `round(r: 1mm) part` left every edge sharp
+in silence (#993). `p in a` of a point was E103, "names no faces", through 0.290.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

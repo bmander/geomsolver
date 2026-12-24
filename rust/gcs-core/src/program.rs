@@ -138,6 +138,8 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     // and a round or a chamfer whose faces meet in no edge there (#962): never at a statement
     // those have said
     diags.extend(at_solve::unmade(sk, map, &again));
+    // and a point asked of a solid's faces that is on none of them (#993)
+    diags.extend(at_solve::off_every_face(sk, map, &again));
     diags.extend(again);
     // a module's own place, where no statement of the document made it
     crate::modules::localize(p, &mut diags);
