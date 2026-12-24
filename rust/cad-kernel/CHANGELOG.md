@@ -15,6 +15,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A blank turned about an axis with a seam given all but along it is read
   in one half-plane: a gear turned about x was refused, its profile's
   edge of no length.
+- A contact curve's fold is followed to where it leaves the curve, where
+  the curve runs nearly along its own instant: a spiroid worm of a small
+  taper was refused there ("the fold of a contact curve not followed").
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are

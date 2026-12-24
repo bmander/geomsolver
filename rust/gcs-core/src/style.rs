@@ -29,6 +29,10 @@ pub struct Style {
     pub color: Option<String>,
     /// `display: none | inline | geometry` — see `Display`.
     pub display: Option<Display>,
+    /// `hatch: ANGLE SPACING` (#315): how a section fills the face its cut leaves — the lines'
+    /// angle from the page's x, degrees counter-clockwise, and their pitch, millimetres of paper.
+    /// Empty is no hatching, as an empty `dash` is a solid line.
+    pub hatch: Option<Vec<f64>>,
 }
 
 /// What `display` says is drawn (§13.2).
@@ -76,6 +80,9 @@ impl Style {
         }
         if let Some(d) = other.display {
             self.display = Some(d);
+        }
+        if let Some(h) = &other.hatch {
+            self.hatch = Some(h.clone());
         }
     }
 
@@ -162,7 +169,7 @@ pub fn base() -> Sheet {
         dash,
         width,
         color: color.map(str::to_string),
-        display: None,
+        ..Style::default()
     };
     // Reference geometry remains visible in the editor; authored sheets hide it by default.
     s.insert("construction".into(), rule(Some(vec![7.0, 4.0]), None, None));
@@ -203,7 +210,7 @@ pub fn base() -> Sheet {
     // A face's generated boundary is hidden unless the document overrides `.closure` (§6.8).
     s.insert(
         "closure".into(),
-        Style { dash: None, width: None, color: None, display: Some(Display::None) },
+        Style { display: Some(Display::None), ..Style::default() },
     );
     s
 }
@@ -294,4 +301,4 @@ impl Presented for Sketch {
 
 // Object file schema.
 crate::choice!(Display { None, Inline, Geometry });
-crate::record!(Style { dash, width, color, display });
+crate::record!(Style { dash, width, color, display, hatch });
