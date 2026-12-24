@@ -146,6 +146,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   it, gesture or no), and writes once at release through `edit::set_sweep` with
   `SolidSweep::thick(way, text)` (the word's arguments replaced, `checked` as every gesture edit),
   taken without an undo push so it joins the click's step.  `tests/extrude.rs` is the gate.
+  **A solid is sized again** by a double-click on it (F6, `extent.ts::sizeAgain`): the prism or the
+  revolution clicked, or the operand of a body the face is named through (`body.boss.far`), opened
+  at the size it has with the same arrow and number, and closed by a press elsewhere.  The splice
+  is `set_sweep`'s or `set_turn`'s, tried first, so what the core would refuse to rewrite is said
+  before anything is dragged; its first size is an undo step of its own, and one left at the size
+  it had keeps its text, an expression included.  A closed part's object opens the part instead.
 - **Revolve** (#162 F3): `Revolution`'s `about:` takes an **axis** lying in the face's plane as well
   as a line drawn there (`SolidDef::Revolve::axis` an `EntRef`; every reader goes through
   `Sketch::revolve_axis`, the axis in the profile plane's coordinates, `None` off the plane, within

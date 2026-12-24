@@ -51,6 +51,14 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   spells the powers and the SI unit where one is that dimension (`Length^2·Mass·Time^-3 (W)`);
   `Dim::number_text` writes the bases in `kg`, `s` and `A`.  A unit is a suffix only (`V` is a
   name), and there is no `h` or `min`.  `tests/units.rs`'s design-table section is the gate.
+  **A quantity is a type** ([0.244], #323): `units::Quantity` is one table of a type's word, its
+  dimension and the SI unit it is read in, so what `Ty::Quantity` checks and what `Dim::name`
+  says cannot drift apart — a new one is a row there, and the parser, the palette's words and
+  make component's formals read it.  A dimension two words share (`Torque`, `Energy`) is named by
+  the first row, the check being the dimension's and never the kind's.  A quantity is no unknown:
+  left out of a call, seeded, or an input with no value, it is E040 (`values::never_unknown`).
+  `tests/units.rs`'s `a_formal_is_typed_by_its_quantity`, `a_quantity_is_no_unknown` and
+  `a_quantitys_word_and_unit_are_one_row` are the gate.
   **A material's properties are the one place a pressure and a density are asked for** (#510 P3,
   [0.165], `Dim::PRESSURE`, `Dim::DENSITY`), and there a bare number is refused rather than
   read in the document's unit (`model::Property::read`; the rule is
@@ -151,8 +159,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   dimension: a text is worked out over `expr::with_declared`, here and in the flattener's `value_read`, so
   `values::of_vals`'s `(-1 * m + 0.2mm)` — the constant in the whole's unit — reads alike
   everywhere; `check_dim`).  An unbound
-  `param` states its type (`Length`/`Angle`/`Scalar`), takes the one keyless `hint(E)`; a seed on
-  a bound one, an `Int` unknown and a module's unbound `param` are E040; `param` is refused by the
+  `param` states its type (`Length`/`Angle`/`Scalar`, never a quantity), takes the one keyless
+  `hint(E)`; a seed on a bound one, an `Int` unknown and a module's unbound `param` are E040; `param` is refused by the
   parser inside a component (formals are its inputs) or block.  A call seeds a formal it leaves
   unbound with `InstVal::Hint` (`Wing(f, beta: hint(15deg))`), and a hint written over that
   unknown reads it at its seed ([0.90], `settle_seeds`'s provisional values; zero where it has

@@ -435,7 +435,7 @@ fn formal_type(name: &str, st: &Stmt, values: &Values) -> Result<(String, bool),
         StmtKind::Decl(d) => (d.kind.as_str().to_string(), false),
         StmtKind::Instance(_) | StmtKind::Group(_) => ("group".to_string(), false),
         StmtKind::Set(_) => ("set".to_string(), false),
-        StmtKind::Param(p) => (values.ty(&p.name.text).to_string(), true),
+        StmtKind::Param(p) => (values.ty(&p.name.text)?.to_string(), true),
         _ => {
             return Err(format!(
                 "what is selected reads `{name}`, which cannot be handed to a component; select \
@@ -445,8 +445,9 @@ fn formal_type(name: &str, st: &Stmt, values: &Values) -> Result<(String, bool),
     })
 }
 
-/// The document's own values, worked out as far as they go: which of `Length`, `Angle` and
-/// `Scalar` a formal standing for one is — or the type an input declared, `Int` among them.
+/// The document's own values, worked out as far as they go: which type a formal standing for one
+/// is written with (`Length`, `Scalar`, `Torque`) — or the type an input declared, `Int` among
+/// them.
 struct Values {
     env: BTreeMap<String, crate::expr::Aff>,
     typed: BTreeMap<String, syntax::Ty>,
@@ -492,15 +493,16 @@ impl Values {
         Values { env, typed }
     }
 
-    fn ty(&self, name: &str) -> &'static str {
+    /// The type's word, or why a component could not be handed the value: one of a dimension no
+    /// type names.
+    fn ty(&self, name: &str) -> Result<&'static str, String> {
         if let Some(w) = self.typed.get(name).and_then(|t| t.word()) {
-            return w;
+            return Ok(w);
         }
-        match self.env.get(name) {
-            Some(a) if a.dim == crate::units::Dim::LENGTH => "Length",
-            Some(a) if a.dim == crate::units::Dim::ANGLE => "Angle",
-            _ => "Scalar",
-        }
+        let Some(a) = self.env.get(name) else { return Ok("Scalar") };
+        syntax::Ty::of_dim(a.dim).and_then(|t| t.word()).ok_or_else(|| format!(
+            "what is selected reads `{name}`, which is {}: no type names that, so it cannot be \
+             handed to a component; select it too", a.dim.name()))
     }
 }
 
