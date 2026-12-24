@@ -43,7 +43,7 @@ pub struct Wire {
     pub uses: Vec<EndUse>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Network {
     /// A junction and its incident arc ends in sector order.
     pub vertices: Vec<(Junction, Vec<EndUse>)>,
@@ -172,10 +172,14 @@ impl Envelope<'_> {
     // angle in a very short intersection arc. Check the branch
     // through intermediate exposed crossings in both charts before
     // accepting the normal change. Any failure leaves the end free.
-    fn approaches(&self, mut s: Seam, target: [Hit; 2], point: V) -> bool {
+    fn approaches(&self, s: Seam, target: [Hit; 2], point: V) -> bool {
         if s.kind != SeamKind::Crossing {
             return false;
         }
+        self.retries
+            .approach(s, target, point, || self.walk_approach(s, target, point))
+    }
+    fn walk_approach(&self, mut s: Seam, target: [Hit; 2], point: V) -> bool {
         let agrees = |a: [Hit; 2], b: [Hit; 2]| {
             a.iter().zip(b).all(|(q, h)| {
                 dot(q.normal, h.normal) >= 0.8
@@ -481,6 +485,9 @@ impl Envelope<'_> {
                         if j > i {
                             let mut fan =
                                 uses.iter().map(|&u| end_seam(paths, u)).collect::<Vec<_>>();
+                            if let Some(extra) = self.cap_switch(&fan, reach) {
+                                starts.extend(extra)
+                            }
                             if let Some(seam) = self.complete_fan(&mut fan, reach) {
                                 starts.push(seam);
                             }
@@ -538,9 +545,34 @@ impl Envelope<'_> {
         }
         None
     }
-    fn depart(&self, [a, b]: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
+    fn depart(&self, sides: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
+        self.retries.depart(sides, p, kind, reach, || {
+            self.walk_departure(sides, p, kind, reach)
+        })
+    }
+    fn walk_departure(&self, [a, b]: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
+        // The regular level set on (coedge parameter, time) has
+        // tangent (g_t, -g_u). Project it into space once instead
+        // of repeatedly projecting the coordinate axes onto it.
+        let tangent = || {
+            let (edge, face) = if matches!(a.generator, Generator::Edge(_)) {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            let (Generator::Edge(i), Generator::Face(j)) = (edge.generator, face.generator) else {
+                return None;
+            };
+            let t = 0.5 * (edge.args[2] + face.args[2]);
+            let q = self
+                .coedge_contact(i, edge.args[0], t, j, None, Some(p))
+                .ok()??;
+            (norm(sub(q.point, p)) < reach * 0.01).then_some(q.tangent)
+        };
         let dirs = if kind == SeamKind::Crossing {
             vec![normalised(cross(a.normal, b.normal))?]
+        } else if let Some(dir) = (kind == SeamKind::Tangent).then(tangent).flatten() {
+            vec![dir]
         } else {
             vec![[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
         };
@@ -632,7 +664,7 @@ impl Envelope<'_> {
                     s.point,
                     scale(add(scale(s.tangent, u), scale(side, v)), reach),
                 );
-                if let Ok(hits) = self.search(p, dir, 1) {
+                if let Ok(Midpoints { hits, .. }) = self.midpoints(p, dir, None) {
                     for c in hits {
                         if norm(sub(c.point, s.point)) > reach * 2.
                             || same(c, a)
@@ -882,6 +914,52 @@ impl Network {
                         break;
                     }
                     p.pop();
+                }
+                // A returning cap trim has a second contact at its
+                // terminal vertex. Keep the solved crossing's own
+                // visit, including its time and one-sided normal.
+                if k == 1
+                    && fan.len() == 2
+                    && tip.kind == SeamKind::Crossing
+                    && paths
+                        .get(fan[0].arc)
+                        .is_some_and(|a| a[0].kind == SeamKind::Cap)
+                    && tip.point == v.point
+                    && tip.sides[0].args[2] == sides[0].args[2]
+                    && sides[1].args[2] == sides[0].args[2]
+                    && tip
+                        .sides
+                        .iter()
+                        .zip(sides)
+                        .all(|(local, sector)| dot(local.normal, sector.normal) > 0.999999)
+                    && matches!(sides[0].generator,Generator::Start(i)|Generator::End(i)
+                        if sides[1].generator==Generator::Face(i))
+                    && tip
+                        .sides
+                        .iter()
+                        .all(|h| norm(sub(h.point, v.point)) <= v.gap)
+                {
+                    sides = tip.sides;
+                }
+                // At a chart cut both arms already share the vertex and
+                // exactly the same cutter lift. Preserve the second arm's
+                // local face coordinates instead of jumping to the first.
+                if k == 1
+                    && fan.len() == 2
+                    && tip.kind == SeamKind::Crossing
+                    && tip.point == v.point
+                    && tip.sides[u.side].args == v.sectors[1].args
+                    && tip.sides[u.side].point == v.sectors[1].point
+                {
+                    let local = tip.sides[1 - u.side];
+                    if matches!(local.generator, Generator::Face(_))
+                        && norm(sub(local.point, v.point)) <= v.gap
+                        && dot(local.normal, v.sectors[0].normal) > 0.999999
+                        && (local.args[2] - v.sectors[0].args[2]).abs()
+                            <= 1e-8 * (local.args[2] - v.sectors[1].args[2]).abs()
+                    {
+                        sides[1 - u.side] = local;
+                    }
                 }
                 *p.last_mut().unwrap() = Seam {
                     sides,
@@ -1359,6 +1437,8 @@ fn between(
     (out.len() >= 3).then_some(out)
 }
 
+#[path = "cap_switch.rs"]
+mod cap_switch;
 #[path = "circle.rs"]
 mod circle;
 #[path = "continuation.rs"]
@@ -1381,6 +1461,8 @@ mod closure;
 mod cusp;
 #[path = "gaps.rs"]
 mod gaps;
+#[path = "interior.rs"]
+mod interior;
 #[path = "rim.rs"]
 mod rim;
 #[path = "union.rs"]
@@ -1398,3 +1480,61 @@ mod return_strip;
 mod pocket;
 #[path = "visibility.rs"]
 mod visibility;
+
+#[path = "missing.rs"]
+mod missing;
+
+#[path = "one_sided.rs"]
+mod one_sided;
+
+#[path = "near_smooth.rs"]
+mod near_smooth;
+#[path = "smooth_span.rs"]
+mod smooth_span;
+
+#[path = "exposure.rs"]
+mod exposure;
+
+#[path = "edge_transition.rs"]
+mod edge_transition;
+
+#[path = "edge_return.rs"]
+mod edge_return;
+
+#[path = "multi_visit.rs"]
+mod multi_visit;
+
+#[path = "corner_fan.rs"]
+mod corner_fan;
+
+#[path = "cap_chain.rs"]
+mod cap_chain;
+
+#[path = "wall_visit.rs"]
+mod wall_visit;
+
+#[path = "cap_cover.rs"]
+mod cap_cover;
+
+#[path = "coupled.rs"]
+mod coupled;
+
+#[path = "cap_return.rs"]
+mod cap_return;
+
+#[path = "wall_link.rs"]
+mod wall_link;
+
+#[path = "contact_span.rs"]
+mod contact_span;
+#[path = "orbit_bridge.rs"]
+mod orbit_bridge;
+
+#[path = "chart_seam.rs"]
+mod chart_seam;
+
+#[path = "knot_cap.rs"]
+mod knot_cap;
+
+#[path = "terminal.rs"]
+mod terminal;

@@ -77,16 +77,16 @@ pub(super) struct Index {
     pub contacts: Vec<(usize, V, V)>,
 }
 impl Index {
-    pub fn visit(&self, line: Line, low: f64, mut f: impl FnMut(&Seed)) {
+    pub fn visit<'a>(&'a self, line: Line, low: f64, mut f: impl FnMut(usize, &'a Seed)) {
         let mut i = 0;
         while let Some(n) = self.nodes.get(i) {
             if !n.bounds.intersects(line, low) {
                 i = n.end;
                 continue;
             }
-            for s in &self.seeds[n.first..n.first + n.count] {
+            for (j, s) in self.seeds[n.first..n.first + n.count].iter().enumerate() {
                 if s.bounds.intersects(line, low) {
-                    f(s)
+                    f(n.first + j, s)
                 }
             }
             i += 1;

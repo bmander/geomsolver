@@ -1650,3 +1650,6 @@ pub(crate) fn curvature_bound(s: &Surface,p: V,r: f64) -> Option<f64> {
             | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
+
+#[path = "enclose/span_jet.rs"]
+mod span_jet;

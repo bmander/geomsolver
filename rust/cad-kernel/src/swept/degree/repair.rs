@@ -269,13 +269,23 @@ impl Envelope<'_> {
                         {
                             continue;
                         }
-                        if !matches!(
-                            [a.kind, b.kind, c.kind],
-                            [Boundary, Boundary, Crossing]
-                                | [Boundary, Crossing, Boundary]
-                                | [Boundary, Tangent, Cap]
-                                | [Boundary, Cap, Tangent]
-                        ) {
+                        // One cap and two edge sweeps may meet at the
+                        // common material vertex. Use only the cap-first
+                        // ordering. The edge/edge tie requires a shared
+                        // source vertex, even across a periodic cut.
+                        let corner = matches!([l, r, b.sides[1].generator],
+                            [Start(_) | End(_), Edge(i), Edge(j)] if i != j)
+                            && b.kind == Boundary
+                            && c.kind == Boundary;
+                        if !corner
+                            && !matches!(
+                                [a.kind, b.kind, c.kind],
+                                [Boundary, Boundary, Crossing]
+                                    | [Boundary, Crossing, Boundary]
+                                    | [Boundary, Tangent, Cap]
+                                    | [Boundary, Cap, Tangent]
+                            )
+                        {
                             continue;
                         }
                         let Some(j) = self.junction(&[a, b, c], reach) else {

@@ -186,6 +186,66 @@ impl Envelope<'_> {
         })
     }
 
+    // Near a one-sided fold, the smooth contact may have been traced
+    // past the end of a crossing. The two branches coincide to first
+    // order, so the length to cut back can dwarf the search radius.
+    // Require a bracket on the *existing* smooth path. Only the
+    // crossing can advance, by at most the original reach.
+    pub(super) fn smooth_cut(
+        &self,
+        paths: &[Vec<Seam>],
+        a: EndUse,
+        mut b: EndUse,
+        reach: f64,
+    ) -> Option<(Junction, EndUse, EndUse)> {
+        let x = end_seam(paths, a);
+        let mut y = end_seam(paths, b);
+        if x.kind != Crossing || y.kind != Smooth {
+            return None;
+        }
+        if x.sides[0].generator == y.sides[0].generator {
+            b = b.other();
+            y = end_seam(paths, b);
+        }
+        let outward = |u: EndUse, s: Seam| scale(s.tangent, if u.last { 1. } else { -1. });
+        let (dx, dy) = (outward(a, x), outward(b, y));
+        let delta = sub(y.point, x.point);
+        let distance = norm(delta);
+        if distance > self.size * 0.04
+            || dot(dx, dy) > -0.98
+            || dot(dy, delta) < 0.98 * distance
+            || (0..2).any(|k| {
+                (x.sides[k].args[2] - y.sides[1 - k].args[2]).abs()
+                    > 0.01 * (self.span[1] - self.span[0])
+            })
+        {
+            return None;
+        }
+        // junction enforces a single fold bracket, common material
+        // edge, common time, and both one-sided contact equations.
+        let j = self.junction(&[x, y], distance + reach)?;
+        let advance = sub(j.point, x.point);
+        if norm(advance) > reach
+            || dot(advance, dx) < 0.98 * norm(advance)
+            || dot(sub(y.point, j.point), dy) <= 0.
+        {
+            return None;
+        }
+        let path = &paths[b.arc];
+        for k in 1..path.len() {
+            let q = path[if b.last { path.len() - 1 - k } else { k }];
+            let d = outward(b, q);
+            if dot(d, dy) < 0.98 {
+                return None;
+            }
+            let to_cut = sub(j.point, q.point);
+            if dot(to_cut, d) > 0. {
+                return (dot(to_cut, dy) > 0.).then_some((j, a, b));
+            }
+        }
+        None
+    }
+
     /// Last round of local continuation after independent tracings.
     /// Each gap must have a unique opposite tip on the same charts.
     pub fn close_intervals(
@@ -199,6 +259,7 @@ impl Envelope<'_> {
             return Err(KernelError::failed("invalid continuation reach"));
         }
         net = self.clip_intervals(paths, net, reach, true);
+        net = self.continue_interior(paths, net, reach)?;
         let loose: Vec<_> = (0..paths.len() * 2)
             .map(|k| EndUse::at(k, 0))
             .filter(|u| net.ends[u.arc][u.last as usize].is_none())
@@ -209,7 +270,49 @@ impl Envelope<'_> {
             pair.sort();
             pairs.entry(pair).or_insert_with(Vec::new).push(u);
         }
+        // A face pair may have several disjoint returns. Accept only
+        // mutually unique solutions, independently of enumeration order.
+        let mut cuts = Vec::new();
+        let mut degree = vec![0; paths.len() * 2];
         for tips in pairs.values() {
+            for &a in tips {
+                if end_seam(paths, a).kind != Crossing {
+                    continue;
+                }
+                for &b in tips {
+                    if self.smooth_cut(paths, a, b, reach).is_some() {
+                        degree[a.end()] += 1;
+                        degree[b.end()] += 1;
+                        cuts.push((a, b));
+                    }
+                }
+            }
+        }
+        for (a, b) in cuts {
+            if degree[a.end()] != 1 || degree[b.end()] != 1 {
+                continue;
+            }
+            // Clipping the opposite end can consume the bracket.
+            // Recheck against the stations actually retained.
+            let Some((j, a, b)) = self.smooth_cut(paths, a, b, reach) else {
+                continue;
+            };
+            let mut vertices = net.vertices.clone();
+            vertices.push((j, vec![a, b]));
+            if let Ok(next) = Network::assemble(paths, vertices) {
+                if let Ok(clipped) = next.clipped(paths) {
+                    net = next;
+                    *paths = clipped;
+                }
+            }
+        }
+        for tips in pairs.values() {
+            if tips
+                .iter()
+                .any(|u| net.ends[u.arc][u.last as usize].is_some())
+            {
+                continue;
+            }
             let &[mut u, mut v] = tips.as_slice() else {
                 continue;
             };
@@ -358,6 +461,12 @@ impl Envelope<'_> {
         let mut remove = Vec::new();
         for (i, p) in paths.iter().enumerate() {
             if net.ends[i] == [None, None]
+                && (self.covered_cap(p) || self.sewn_retrace(p, paths, &net))
+            {
+                remove.push(i);
+                continue;
+            }
+            if net.ends[i] == [None, None]
                 && self.covered_tangent(p)
                 && paths.iter().enumerate().any(|(j, q)| {
                     if q[0].kind != Crossing || net.ends[j].contains(&None) {
@@ -390,6 +499,76 @@ impl Envelope<'_> {
             paths.remove(i);
         }
         net = Network::assemble(paths, net.vertices)?;
-        self.split_contacts(paths, net)
+        net = self.missing_branches(paths, net, reach);
+        net = self.one_sided(paths, net, reach);
+        net = self.edge_transitions(paths, net, reach);
+        net = self.cap_regions(paths, net, reach);
+        net = self.wall_links(paths, net, reach);
+        net = self.contact_spans(paths, net, reach);
+        net = self.orbit_bridges(paths, net, reach);
+        net = self.chart_seams(paths, net, reach);
+        net = self.split_contacts(paths, net)?;
+        net = self.close_triples(paths, net, reach);
+        net = self.edge_returns(paths, net, reach);
+        net = self.multi_visits(paths, net, reach);
+        net = self.corner_fans(paths, net, reach);
+        net = self.cap_chains(paths, net, reach);
+        net = self.wall_visits(paths, net, reach);
+        net = self.smooth_spans(paths, net, reach);
+        net = self.knot_caps(paths, net, reach);
+        net = self.knot_folds(paths, net);
+        Ok(self.recover_folds(paths, net, reach))
+    }
+}
+
+impl Envelope<'_> {
+    // A graph match is usable only if the original smooth trim owns
+    // both sectors at both ends. Never redirect a fan to the duplicate.
+    fn sewn_retrace(&self, branch: &[Seam], paths: &[Vec<Seam>], net: &Network) -> bool {
+        if branch[0].kind != Crossing {
+            return false;
+        }
+        let pair = branch[0].sides.map(|h| h.generator);
+        if !matches!(pair,[Face(i),Face(j)] if i!=j) {
+            return false;
+        }
+        let mut found = false;
+        for (i, p) in paths.iter().enumerate() {
+            let [Some(a), Some(b)] = net.ends[i] else {
+                continue;
+            };
+            if p[0].kind != Smooth {
+                continue;
+            }
+            let sides = p[0].sides.map(|h| h.generator);
+            if sides != pair && sides != [pair[1], pair[0]] {
+                continue;
+            }
+            if self.contact_retrace(branch, p).is_none() {
+                continue;
+            }
+            if found {
+                return false;
+            }
+            for (v, last) in [(a, false), (b, true)] {
+                let (junction, fan) = &net.vertices[v];
+                let q = p[if last { p.len() - 1 } else { 0 }];
+                if q.point != junction.point
+                    || !fan.iter().any(|u| u.arc == i && u.last == last)
+                    || pair.iter().any(|g| {
+                        junction
+                            .sectors
+                            .iter()
+                            .filter(|s| s.generator == *g)
+                            .count()
+                            != 1
+                    })
+                {
+                    return false;
+                }
+            }
+            found = true;
+        }
+        found
     }
 }

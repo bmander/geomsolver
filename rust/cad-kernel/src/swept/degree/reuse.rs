@@ -1,0 +1,350 @@
+//! Reuse deterministic Newton attempts, preserving the order of event
+//! insertion even when two converged roots are nearly coincident.
+//! See lean/TraceReuse.lean.
+use super::{index::Seed, *};
+use std::{collections::BTreeMap, sync::Mutex};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Ray([u64; 3], [u64; 3]);
+impl Ray {
+    fn new(p: V, d: V) -> Self {
+        Self(p.map(f64::to_bits), d.map(f64::to_bits))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Forward {
+    ray: Option<Ray>,
+    // Include misses. An absent ordinal, unlike a miss, needs a solve.
+    attempts: Vec<(usize, Option<Hit>)>,
+}
+
+pub(super) struct Midpoints<'a> {
+    ray: Ray,
+    line: Line,
+    seeds: Vec<&'a Seed>,
+    pub(super) hits: Vec<Hit>,
+}
+
+// Keep exact queries only for this envelope. Membership of a fan and
+// its rank in the current network are deliberately not cached.
+type Bits = [u64; 3];
+type Witness = (Generator, Bits, Bits, Bits, u64);
+fn witness(h: Hit) -> Witness {
+    (
+        h.generator,
+        h.args.map(f64::to_bits),
+        h.normal.map(f64::to_bits),
+        h.point.map(f64::to_bits),
+        h.distance.to_bits(),
+    )
+}
+type Approach = ([Witness; 2], Bits, [Witness; 2], Bits);
+type Departure = ([Witness; 2], Bits, u8, u64);
+
+#[derive(Default)]
+pub(super) struct Retries {
+    events: Bounded<Ray, Vec<Hit>>,
+    approaches: Bounded<Approach, bool>,
+    departures: Bounded<Departure, Option<Seam>>,
+}
+
+// Eviction and a racing miss can only trigger a new calculation. Never
+// hold the lock through a solve (a continuation can query events itself).
+struct Bounded<K, V>(Mutex<BTreeMap<K, V>>);
+impl<K, V> Default for Bounded<K, V> {
+    fn default() -> Self {
+        Self(Mutex::new(BTreeMap::new()))
+    }
+}
+impl<K: Ord, V: Clone> Bounded<K, V> {
+    fn get(&self, k: &K) -> Option<V> {
+        self.0.lock().unwrap().get(k).cloned()
+    }
+    fn insert(&self, k: K, v: V) {
+        let mut map = self.0.lock().unwrap();
+        if map.len() >= 4096 {
+            map.clear();
+        }
+        map.insert(k, v);
+    }
+    fn get_or_compute(&self, k: K, f: impl FnOnce() -> V) -> V {
+        if let Some(v) = self.get(&k) {
+            return v;
+        }
+        let v = f();
+        self.insert(k, v.clone());
+        v
+    }
+}
+
+impl Retries {
+    // Called for Crossing only. The approach walk uses the starting
+    // point and sides, and recomputes the tangent at each station.
+    pub(super) fn approach(
+        &self,
+        s: Seam,
+        target: [Hit; 2],
+        point: V,
+        f: impl FnOnce() -> bool,
+    ) -> bool {
+        let key = (
+            s.sides.map(witness),
+            s.point.map(f64::to_bits),
+            target.map(witness),
+            point.map(f64::to_bits),
+        );
+        self.approaches.get_or_compute(key, f)
+    }
+    pub(super) fn depart(
+        &self,
+        sides: [Hit; 2],
+        p: V,
+        kind: SeamKind,
+        reach: f64,
+        f: impl FnOnce() -> Option<Seam>,
+    ) -> Option<Seam> {
+        let key = (
+            sides.map(witness),
+            p.map(f64::to_bits),
+            kind as u8,
+            reach.to_bits(),
+        );
+        self.departures.get_or_compute(key, f)
+    }
+}
+
+fn midpoint(s: &Seed) -> V {
+    scale(add(s.lo, s.hi), 0.5)
+}
+
+fn balanced(hits: &[Hit], dir: V) -> bool {
+    let mut degree = 0;
+    hits.iter().all(|h| {
+        degree += if dot(h.normal, dir) < 0. { 1 } else { -1 };
+        degree >= 0
+    }) && degree == 0
+}
+
+impl Envelope<'_> {
+    pub(super) fn forward_events(
+        &self,
+        p: V,
+        d: V,
+        forward: &mut Forward,
+    ) -> Result<Vec<Hit>, KernelError> {
+        let line = Line::new(p, d).ok_or_else(|| KernelError::failed("zero line direction"))?;
+        forward.ray = Some(Ray::new(p, d));
+        forward.attempts.clear();
+        let mut hits = Vec::new();
+        // The cutoff applies to boxes only. A root can converge outside
+        // the box, so the forward hits cannot simply be appended later.
+        self.index.visit(line, -self.tol * 1e9, |id, s| {
+            let result = self.solve(s, line, midpoint(s));
+            forward.attempts.push((id, result));
+            if let Some(h) = result {
+                self.push_event(&mut hits, h);
+            }
+        });
+        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        Ok(hits)
+    }
+
+    pub(super) fn midpoints(
+        &self,
+        p: V,
+        d: V,
+        forward: Option<&Forward>,
+    ) -> Result<Midpoints<'_>, KernelError> {
+        let ray = Ray::new(p, d);
+        let line = Line::new(p, d).ok_or_else(|| KernelError::failed("zero line direction"))?;
+        let mut saved = forward
+            .filter(|f| f.ray == Some(ray))
+            .map_or(&[][..], |f| f.attempts.as_slice());
+        let mut hits = Vec::new();
+        let mut seeds = Vec::new();
+        self.index.visit(line, f64::NEG_INFINITY, |id, s| {
+            seeds.push(s);
+            // Both traversals visit leaves in index order. Only consume
+            // an exact match, and rerun the usual proximity filter.
+            let result = match saved.split_first() {
+                Some((&(i, result), rest)) if i == id => {
+                    saved = rest;
+                    result
+                }
+                _ => self.solve(s, line, midpoint(s)),
+            };
+            if let Some(h) = result {
+                self.push_event(&mut hits, h);
+            }
+        });
+        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        Ok(Midpoints {
+            ray,
+            line,
+            seeds,
+            hits,
+        })
+    }
+
+    pub(super) fn events_from(
+        &self,
+        p: V,
+        dir: V,
+        first: Option<Midpoints<'_>>,
+    ) -> Result<Vec<Hit>, KernelError> {
+        let ray = Ray::new(p, dir);
+        if let Some(hits) = self.retries.events.get(&ray) {
+            return Ok(hits);
+        }
+        let Midpoints {
+            line,
+            seeds,
+            mut hits,
+            ..
+        } = match first {
+            Some(pass) if pass.ray == ray => pass,
+            _ => self.midpoints(p, dir, None)?,
+        };
+        if balanced(&hits, dir) {
+            return Ok(hits);
+        }
+        for s in &seeds {
+            for i in 0..8 {
+                if (0..3).any(|k| s.lo[k] == s.hi[k] && i & (1 << k) != 0) {
+                    continue;
+                }
+                let x = [0, 1, 2].map(|k| {
+                    s.lo[k] + (s.hi[k] - s.lo[k]) * if i & (1 << k) == 0 { 0.08 } else { 0.92 }
+                });
+                if let Some(h) = self.solve(s, line, x) {
+                    self.push_event(&mut hits, h);
+                }
+            }
+        }
+        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        if !balanced(&hits, dir) {
+            // Independent starts, ordered reduction. When tracing several
+            // branches concurrently, par::threads() already returns one.
+            let batch = |s: &Seed, push: &mut dyn FnMut(Hit)| {
+                let n = 4;
+                for i in 0..n * n * n {
+                    if (0..3).any(|k| s.hi[k] == s.lo[k] && (i / [1, n, n * n][k]) % n != 0) {
+                        continue;
+                    }
+                    let x = [0, 1, 2].map(|k| {
+                        s.lo[k]
+                            + (s.hi[k] - s.lo[k]) * (((i / [1, n, n * n][k]) % n) as f64 + 0.5)
+                                / n as f64
+                    });
+                    if let Some(h) = self.solve(s, line, x) {
+                        push(h);
+                    }
+                }
+            };
+            if seeds.len() >= 32 && crate::util::par::threads() > 1 {
+                let groups = crate::util::par::map(&seeds, |s| {
+                    let mut v = Vec::new();
+                    batch(s, &mut |h| v.push(h));
+                    v
+                });
+                for h in groups.into_iter().flatten() {
+                    self.push_event(&mut hits, h);
+                }
+            } else {
+                for s in seeds {
+                    batch(s, &mut |h| self.push_event(&mut hits, h));
+                }
+            }
+            self.recover_returns(line, dir, &mut hits);
+            hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        }
+        if hits.len() <= 64 {
+            self.retries.events.insert(ray, hits.clone());
+        }
+        Ok(hits)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forward_replay_matches_full_traversal() {
+        let tool = crate::build::block([-1.; 3], [1.; 3]).unwrap();
+        let path = Trajectory::bezier_tumble(
+            [0.; 3],
+            [[0.; 3], [1., 0., 0.], [2., 1., 2.], [3., 1., 2.]],
+            [1., -0.7, 0.4],
+        )
+        .unwrap();
+        let env = Envelope::new(&tool, &path, [0., 1.], 32).unwrap();
+        let mut successes = 0;
+        let mut misses = 0;
+        let mut behind = 0;
+        let mut forward = Forward::default();
+        for p in [[0.2, 0.4, 0.3], [1.2, 0.6, 1.1], [2.7, 0.8, 1.9]] {
+            for d in [[0.18, 1., -0.12], [1., 0., 0.], [-0.6, 0.3, 1.]] {
+                env.forward_events(p, d, &mut forward).unwrap();
+                for (_, h) in &forward.attempts {
+                    if h.is_some() {
+                        successes += 1;
+                    } else {
+                        misses += 1;
+                    }
+                }
+                for dir in [d, scale(d, -1.)] {
+                    let cold = env.midpoints(p, dir, None).unwrap();
+                    let hot = env.midpoints(p, dir, Some(&forward)).unwrap();
+                    if dir == d {
+                        behind += cold.seeds.len() - forward.attempts.len();
+                    }
+                    let bits = |hits: &[Hit]| hits.iter().copied().map(witness).collect::<Vec<_>>();
+                    assert_eq!(bits(&cold.hits), bits(&hot.hits));
+                    let resumed = env.events_from(p, dir, Some(hot)).unwrap();
+                    env.retries.events.0.lock().unwrap().clear();
+                    assert_eq!(bits(&resumed), bits(&env.events(p, dir).unwrap()));
+                }
+            }
+        }
+        assert!(successes > 0 && misses > 0 && behind > 0);
+        assert_ne!(
+            Ray::new([0.; 3], [0., 1., 0.]).0,
+            Ray::new([-0., 0., 0.], [0., 1., 0.]).0
+        );
+        assert!(env.events([0.; 3], [0.; 3]).is_err());
+    }
+
+    #[test]
+    fn exact_continuation_inputs_include_negative_results() {
+        let r = Retries::default();
+        let point = [0.; 3];
+        let h = Hit {
+            generator: Generator::Face(0),
+            args: [0.5; 3],
+            normal: [1., 0., 0.],
+            point,
+            distance: 0.,
+        };
+        let mut s = Seam {
+            kind: SeamKind::Crossing,
+            point,
+            sides: [h; 2],
+            tangent: [0., 0., 1.],
+        };
+        let target = s.sides;
+        assert!(!r.approach(s, target, point, || false));
+        assert!(!r.approach(s, target, point, || panic!("repeated walk")));
+        s.sides[0].args[2] = f64::from_bits(0.5_f64.to_bits() + 1);
+        assert!(r.approach(s, target, point, || true));
+        assert!(r.depart(target, point, s.kind, 0.1, || None).is_none());
+        assert!(r
+            .depart(target, point, s.kind, 0.1, || panic!("repeated departure"))
+            .is_none());
+        assert!(r.depart(target, point, s.kind, 0.2, || Some(s)).is_some());
+        assert!(r
+            .depart(target, point, SeamKind::Tangent, 0.1, || Some(s))
+            .is_some());
+    }
+}

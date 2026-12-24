@@ -823,7 +823,7 @@ impl Envelope<'_> {
         })
     }
 
-    fn exposed_split(&self, s: Seam) -> bool {
+    pub(super) fn exposed_split(&self, s: Seam) -> bool {
         let [a, b] = s.sides;
         let Some(d) = normalised(add(a.normal, b.normal)) else {
             return false;

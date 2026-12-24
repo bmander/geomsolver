@@ -19,7 +19,19 @@ impl Envelope<'_> {
     // Five equations (equal position and zero speed on each face)
     // leave one parameter. The visit separation can turn around on
     // this arc, so cut with a plane perpendicular to the chord.
-    pub(super) fn contact_cut(&self, mut s: Seam, p: V, axis: V) -> Option<Seam> {
+    pub(super) fn contact_cut(&self, s: Seam, p: V, axis: V) -> Option<Seam> {
+        self.contact_station(s, p, axis, None)
+    }
+
+    // At a one-sided fold the world-space section loses rank. A
+    // material time row can still cut the lifted intersection regularly.
+    pub(super) fn contact_station(
+        &self,
+        mut s: Seam,
+        p: V,
+        axis: V,
+        time: Option<(usize, f64)>,
+    ) -> Option<Seam> {
         let [Face(i), Face(j)] = s.sides.map(|h| h.generator) else {
             return None;
         };
@@ -39,7 +51,11 @@ impl Envelope<'_> {
             b.point = n.point(q);
             let t = sub(a.point, b.point);
             let (f, e) = (dot(w, cross(x, y)), dot(v, cross(l, z)));
-            let distance = dot(sub(a.point, p), axis);
+            let speed = self.size / (self.span[1] - self.span[0]);
+            let distance = match time {
+                Some((i, t)) => speed * ([a, b][i].args[2] - t),
+                None => dot(sub(a.point, p), axis),
+            };
             let cols = [
                 m.vector(x),
                 m.vector(y),
@@ -65,7 +81,13 @@ impl Envelope<'_> {
                         }
                     }
                     5 => {
-                        if k < 3 {
+                        if let Some((i, _)) = time {
+                            if k == i * 3 + 2 {
+                                speed
+                            } else {
+                                0.
+                            }
+                        } else if k < 3 {
                             dot(cols[k], axis)
                         } else {
                             0.

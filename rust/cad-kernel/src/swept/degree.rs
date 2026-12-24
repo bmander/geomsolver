@@ -33,7 +33,8 @@ mod isolation;
 pub use isolation::{
     ArrangedRegion, BoundaryBranch, BoundaryCover, BoundaryEvent, BoundaryIssue, BundleRoot,
     CapArc, CapAtlas, CapColumn, CapCycle, CapCycleIssue, CapIssue, CapLabel, CapPart,
-    CapTransition, CapVertex, ClosedRegion, ContactWall, Crossing, CycleUse, DepthExchange,
+    CapTransition, CapVertex, ClosedRegion, ContactWall, CriticalCover, CriticalEvent,
+    CriticalKind, CriticalRegion, CriticalReport, CriticalStop, Crossing, CycleUse, DepthExchange,
     EventBox, ExchangeLink, NativeBoundary, NativeIssue, NativeShell, ParallelReport,
     PeriodicBoundary, PeriodicSplit, ProjectionTest, RegionCover, RegionNode, RegionOrder,
     RegionVisit, RootBox, RunCut, RunEnd, SearchBox, SectionAtlas, SectionIndex, SectionReport,
@@ -52,6 +53,9 @@ mod links;
 #[path = "degree/network.rs"]
 mod network;
 pub use network::{EndUse, Network, Wire};
+#[path = "degree/reuse.rs"]
+mod reuse;
+use reuse::{Forward, Midpoints};
 #[path = "degree/solve.rs"]
 mod solve;
 #[path = "degree/theta.rs"]
@@ -92,6 +96,7 @@ pub struct Envelope<'a> {
     twins: Vec<Option<usize>>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
+    retries: reuse::Retries,
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
     has_poles: bool,
     source_uncertainty: f64,
@@ -186,6 +191,7 @@ impl<'a> Envelope<'a> {
             edges,
             index: index::Index::default(),
             poses: Vec::new(),
+            retries: Default::default(),
             theta_source: Default::default(),
             has_poles: tool
                 .edge_ids()
@@ -217,6 +223,7 @@ impl<'a> Envelope<'a> {
         }
         self.source_uncertainty = limit;
         self.theta_source.take();
+        self.retries = Default::default();
         Ok(self)
     }
 
@@ -245,74 +252,17 @@ impl<'a> Envelope<'a> {
     /// Candidate signed crossings, including buried sheets. The normal
     /// points towards decreasing degree. Use section for solid queries.
     pub fn events(&self, origin: V, dir: V) -> Result<Vec<Hit>, KernelError> {
-        self.search(origin, dir, 3)
+        self.events_from(origin, dir, None)
     }
-    fn search(&self, origin: V, dir: V, passes: usize) -> Result<Vec<Hit>, KernelError> {
-        self.search_from(origin, dir, passes, f64::NEG_INFINITY)
-    }
-    // The cutoff applies to the seed boxes, not to the Newton
-    // iterates. Always classify the actual converged distances.
-    fn search_from(
-        &self,
-        origin: V,
-        dir: V,
-        passes: usize,
-        low: f64,
-    ) -> Result<Vec<Hit>, KernelError> {
-        let line =
-            Line::new(origin, dir).ok_or_else(|| KernelError::failed("zero line direction"))?;
-        let mut hits = Vec::new();
-        for pass in 0..passes {
-            self.index.visit(line, low, |s| {
-                let mut push = |x| {
-                    if let Some(h) = self.solve(s, line, x) {
-                        if !hits.iter().any(|q: &Hit| {
-                            q.generator == h.generator
-                                && (q.distance - h.distance).abs() < self.tol * 10000.
-                                && dot(q.normal, h.normal) > 0.
-                                && (q.args[2] - h.args[2]).abs() < 1e-7
-                        }) {
-                            hits.push(h)
-                        }
-                    }
-                };
-                if pass == 2 {
-                    let n = 4;
-                    for i in 0..n * n * n {
-                        if (0..3).any(|k| s.hi[k] == s.lo[k] && (i / [1, n, n * n][k]) % n != 0) {
-                            continue;
-                        }
-                        push([0, 1, 2].map(|k| {
-                            s.lo[k]
-                                + (s.hi[k] - s.lo[k]) * (((i / [1, n, n * n][k]) % n) as f64 + 0.5)
-                                    / n as f64
-                        }));
-                    }
-                } else if pass == 0 {
-                    push(scale(add(s.lo, s.hi), 0.5))
-                } else {
-                    for i in 0..8 {
-                        if (0..3).any(|k| s.lo[k] == s.hi[k] && i & (1 << k) != 0) {
-                            continue;
-                        }
-                        push([0, 1, 2].map(|k| {
-                            s.lo[k]
-                                + (s.hi[k] - s.lo[k]) * if i & (1 << k) == 0 { 0.08 } else { 0.92 }
-                        }));
-                    }
-                }
-            });
-            hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-            let mut degree = 0;
-            if hits.iter().all(|h| {
-                degree += if dot(h.normal, dir) < 0. { 1 } else { -1 };
-                degree >= 0
-            }) && degree == 0
-            {
-                break;
-            }
+    fn push_event(&self, hits: &mut Vec<Hit>, h: Hit) {
+        if !hits.iter().any(|q: &Hit| {
+            q.generator == h.generator
+                && (q.distance - h.distance).abs() < self.tol * 10000.
+                && dot(q.normal, h.normal) > 0.
+                && (q.args[2] - h.args[2]).abs() < 1e-7
+        }) {
+            hits.push(h)
         }
-        Ok(hits)
     }
     fn trim(&self, hits: &[Hit], dir: V) -> Option<Vec<Hit>> {
         let mut depth = 0i32;
@@ -362,7 +312,15 @@ impl<'a> Envelope<'a> {
     /// Repeated coverage stays inside. Unbalanced events require
     /// independent verification or return an error.
     pub fn section(&self, origin: V, dir: V) -> Result<Vec<Hit>, KernelError> {
-        let hits = self.events(origin, dir)?;
+        self.section_from(origin, dir, None)
+    }
+    fn section_from(
+        &self,
+        origin: V,
+        dir: V,
+        first: Option<Midpoints<'_>>,
+    ) -> Result<Vec<Hit>, KernelError> {
+        let hits = self.events_from(origin, dir, first)?;
         if let Some(out) = self.trim(&hits, dir) {
             return Ok(out);
         }

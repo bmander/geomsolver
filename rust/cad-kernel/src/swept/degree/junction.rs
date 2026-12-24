@@ -440,7 +440,7 @@ impl Envelope<'_> {
             }
             let mut lengths = Vec::new();
             let mut gap: f64 = 0.;
-            let mut smooth_agrees = true;
+            let mut check_speed = Vec::new();
             for (i, s) in sectors.iter_mut().enumerate() {
                 let k = offset(i);
                 // Fixed chart coordinates have a singleton domain.
@@ -513,7 +513,9 @@ impl Envelope<'_> {
                         // it on one patch and check the other normal separately.
                         let redundant = transition.map_or(anchor[i] != s.generator, |k| i != k);
                         if redundant {
-                            smooth_agrees &= dot(n, w).abs() <= 1e-6 * norm(n) * norm(w);
+                            if !(dot(n, w).abs() <= 1e-6 * norm(n) * norm(w)) {
+                                check_speed.push(i);
+                            }
                         } else {
                             sys.row(
                                 dot(n, w) * weight,
@@ -614,7 +616,17 @@ impl Envelope<'_> {
                             for h in 0..2 {
                                 let w = lengths[k][h];
                                 let col = offset(k) + h;
-                                sys.row((x[col] - uv[h]) * w, &[(col, w), (at, -w * rate[h])]);
+                                // Incident cap coedges can use opposite lifts of
+                                // the same periodic chart. Linearize on the lift
+                                // nearest the current iterate. The derivative is
+                                // unchanged and the 3D checks still apply.
+                                let mut d = x[col] - uv[h];
+                                if matches!(sectors[k].generator, Start(_) | End(_)) {
+                                    if let Some(period) = f.surface.periods()[h] {
+                                        d = lifted_difference(d, period);
+                                    }
+                                }
+                                sys.row(d * w, &[(col, w), (at, -w * rate[h])]);
                             }
                         }
                     }
@@ -626,8 +638,7 @@ impl Envelope<'_> {
             }
             let max = sys.residual.iter().map(|v| v.abs()).fold(0., f64::max);
             let step = sys.solve()?;
-            if smooth_agrees
-                && max.max(gap) <= self.source_threshold()
+            if max.max(gap) <= self.source_threshold()
                 && step[..3].iter().all(|v| v.abs() < self.tol * 100.)
             {
                 if max.max(gap) > tolerance {
@@ -636,13 +647,56 @@ impl Envelope<'_> {
                         return None;
                     }
                 }
-                for (i, s) in sectors.iter().enumerate() {
-                    if norm(sub(s.point, fan[i].point)) > reach {
+                // Use the same restricted contact test at a junction as
+                // on its incident arc. Re-solve at the fitted edge parameter
+                // and require both lifts to reach this very junction.
+                let supported = |i: usize| -> Option<()> {
+                    if self.source_uncertainty <= 0. {
                         return None;
                     }
-                    if fan[i].kind == SeamKind::Smooth
-                        && norm(sub(s.normal, sectors[(i + 1) % count].normal)) > 1e-6
+                    let Tie::Curve(id, at) = ties[i] else {
+                        return None;
+                    };
+                    let j = (i + 1) % count;
+                    let mut pair = [sectors[i], sectors[j]];
+                    if transition.map_or(anchor[j] == pair[1].generator, |k| j == k) {
+                        pair.swap(0, 1);
+                    }
+                    let [Face(l), Face(r)] = pair.map(|h| h.generator) else {
+                        return None;
+                    };
+                    let edge = self.tool.edge(id);
+                    let u = x[at].clamp(edge.t[0], edge.t[1]);
+                    let q = self
+                        .coedge_contact(id.index(), u, pair[0].args[2], l, Some(r), None)
+                        .ok()??;
+                    let tol = self.source_threshold();
+                    (norm(sub(q.point, point)) <= tol
+                        && q.sides.iter().zip(pair).all(|(h, s)| {
+                            norm(sub(h.point, s.point)) <= tol
+                                && (h.args[2] - s.args[2]).abs() * unit_time <= tol
+                        }))
+                    .then_some(())
+                };
+                for i in 0..count {
+                    if fan[i].kind != SeamKind::Smooth {
+                        continue;
+                    }
+                    let j = (i + 1) % count;
+                    if check_speed.contains(&i)
+                        || check_speed.contains(&j)
+                        || norm(sub(sectors[i].normal, sectors[j].normal)) > 1e-6
                     {
+                        supported(i)?;
+                        check_speed.retain(|&k| k != i && k != j);
+                    }
+                }
+                if !check_speed.is_empty() {
+                    return None;
+                }
+                for i in 0..sectors.len() {
+                    let s = sectors[i];
+                    if norm(sub(s.point, fan[i].point)) > reach {
                         return None;
                     }
                     if !(self.span[0]..=self.span[1]).contains(&s.args[2]) {
@@ -664,7 +718,31 @@ impl Envelope<'_> {
                         if !constrained
                             && !self.domains[fi].contains(self.tool, fi, [s.args[0], s.args[1]])
                         {
-                            return None;
+                            // An independent visit can converge on the excluded
+                            // side of a periodic cut. Recheck the equivalent
+                            // parameter against the actual trims and position.
+                            let mut q = s.args;
+                            self.unwrap_face(fi, &mut q);
+                            let domain = &self.domains[fi];
+                            let surface = &self.tool.faces()[fi].surface;
+                            for (axis, period) in surface.periods().into_iter().enumerate() {
+                                if let Some(period) = period {
+                                    let lo = domain.lo[axis];
+                                    if q[axis] == lo + period {
+                                        q[axis] = lo;
+                                    }
+                                }
+                            }
+                            let uv = [q[0], q[1]];
+                            if !domain.contains(self.tool, fi, uv)
+                                || norm(sub(
+                                    surface.point(uv),
+                                    surface.point([s.args[0], s.args[1]]),
+                                )) > self.tol
+                            {
+                                return None;
+                            }
+                            sectors[i].args = q;
                         }
                     }
                     if let Edge(j) = s.generator {
@@ -813,6 +891,18 @@ impl Envelope<'_> {
     // spans. The fold need only vanish on one side. Fix the knot
     // coordinate and solve g = fold = 0 on that one-sided jet.
     pub(super) fn knot_pinch(&self, i: usize, s: Seam, reach: f64) -> Option<Junction> {
+        self.solve_knot_pinch(i, s, reach, 1)
+    }
+
+    // At C2 both one-sided solutions must agree. A single zero of
+    // the fold does not imply that the two sheets meet visibly.
+    pub(super) fn solve_knot_pinch(
+        &self,
+        i: usize,
+        s: Seam,
+        reach: f64,
+        continuity: usize,
+    ) -> Option<Junction> {
         let Surface::BSpline(_, net) = &self.tool.faces()[i].surface else {
             return None;
         };
@@ -827,7 +917,9 @@ impl Envelope<'_> {
             let start = knots.partition_point(|&k| k <= u.min(v));
             let end = knots.partition_point(|&k| k < u.max(v));
             if start < end {
-                if bracket.is_some() || end - start + 1 != degree || knots[start] != knots[end - 1]
+                if bracket.is_some()
+                    || end - start + continuity != degree
+                    || knots[start] != knots[end - 1]
                 {
                     return None;
                 }
@@ -914,7 +1006,18 @@ impl Envelope<'_> {
         };
         let mut opts = [a, b].into_iter().filter_map(solve);
         let root = opts.next()?;
-        opts.next().is_none().then_some(root)
+        if continuity == 2 {
+            let other = opts.next()?;
+            if norm(sub(root.point, other.point)) > tol
+                || (root.sectors[0].args[2] - other.sectors[0].args[2]).abs() * self.size
+                    > tol * span
+            {
+                return None;
+            }
+            Some(root)
+        } else {
+            opts.next().is_none().then_some(root)
+        }
     }
 
     // At the end of a regular double contact on a single smooth
@@ -1062,5 +1165,19 @@ impl Envelope<'_> {
             }],
             gap: 0.,
         })
+    }
+}
+
+fn lifted_difference(d: f64, period: f64) -> f64 {
+    d - period * (d / period).round()
+}
+
+#[test]
+fn cap_residual_is_local_across_a_periodic_cut() {
+    let p = std::f64::consts::TAU;
+    for k in [-2., -1., 0., 1., 2.] {
+        for d in [-0.001, 0., 0.001] {
+            assert!((lifted_difference(d + k * p, p) - d).abs() < 1e-14);
+        }
     }
 }

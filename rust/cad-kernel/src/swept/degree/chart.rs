@@ -80,7 +80,7 @@ impl<'a> Envelope<'a> {
         }
     }
 
-    fn lift(&self, base: Hit, p: V, d: V) -> Option<Hit> {
+    pub(super) fn lift(&self, base: Hit, p: V, d: V) -> Option<Hit> {
         let seed = index::Seed::local(self, base.generator)?;
         if !(0..3)
             .all(|k| base.args[k].is_finite() && (seed.lo[k]..=seed.hi[k]).contains(&base.args[k]))
@@ -200,12 +200,6 @@ impl<'a> Envelope<'a> {
             })
     }
 
-    // Keep the same local restart band as probe_from. The index
-    // supplies numerical seeds, not a completeness proof.
-    pub(super) fn forward_events(&self, p: V, d: V) -> Result<Vec<Hit>, KernelError> {
-        self.search_from(p, d, 1, -self.tol * 1e9)
-    }
-
     pub(super) fn witness(&self, s: &Seam, h: &Hit, relative: f64) -> Option<usize> {
         s.sides.iter().position(|q| {
             q.generator == h.generator
@@ -218,7 +212,7 @@ impl<'a> Envelope<'a> {
     // nearly parallel tangents or a returning visit, keep the full
     // section. The two local jumps must both lead outwards and all
     // more distant components must cancel when traversed backwards.
-    fn exterior_crossing(&self, s: &Seam, d: V) -> bool {
+    fn exterior_crossing(&self, s: &Seam, d: V, forward: &mut Forward) -> bool {
         let [a, b] = s.sides;
         let window = 0.001 * (self.span[1] - self.span[0]);
         if dot(a.normal, b.normal).abs() > 0.995
@@ -229,7 +223,7 @@ impl<'a> Envelope<'a> {
         {
             return false;
         }
-        let Ok(hits) = self.forward_events(s.point, d) else {
+        let Ok(hits) = self.forward_events(s.point, d, forward) else {
             return false;
         };
         let radius = self.tol * 1000.;
@@ -272,17 +266,28 @@ impl<'a> Envelope<'a> {
         let Some(seam) = self.untrimmed_crossing(sides, p, axis) else {
             return Ok(None);
         };
+        self.visible_crossing(seam, axis, width)
+    }
+
+    pub(super) fn visible_crossing(
+        &self,
+        seam: Seam,
+        axis: V,
+        width: Option<f64>,
+    ) -> Result<Option<Seam>, KernelError> {
         let d = add(seam.sides[0].normal, seam.sides[1].normal);
-        let exposed = |dir| {
-            self.probe(seam.point, dir, axis).map(|hits| {
-                hits.iter()
-                    .any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, dir) > 0.)
-            })
+        let exposed = |dir, forward| {
+            self.probe_from(seam.point, dir, axis, &[], forward)
+                .map(|hits| {
+                    hits.iter()
+                        .any(|h| h.distance.abs() < self.tol * 1000. && dot(h.normal, dir) > 0.)
+                })
         };
-        let primary = if self.exterior_crossing(&seam, d) {
+        let mut forward = Forward::default();
+        let primary = if self.exterior_crossing(&seam, d, &mut forward) {
             Ok(true)
         } else {
-            exposed(d)
+            exposed(d, Some(&forward))
         };
         match primary {
             Ok(false) => Ok(None),
@@ -293,7 +298,7 @@ impl<'a> Envelope<'a> {
                 // (TraceVisibility.skew). Require independent agreement.
                 let [a, b] = seam.sides.map(|h| h.normal);
                 let skew = add(d, scale(sub(a, b), 0.25 * (1. + dot(a, b))));
-                Ok(exposed(skew)?.then_some(seam))
+                Ok(exposed(skew, None)?.then_some(seam))
             }
             Ok(true) => Ok(Some(seam)),
             Err(err) => match width {

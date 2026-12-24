@@ -239,6 +239,38 @@ impl Envelope<'_> {
         }))
     }
 
+    // A material boundary can only separate two active charts. At
+    // contact the sign test is inconclusive, so keep the full probe.
+    fn inactive_boundary(&self, seam: &Seam) -> bool {
+        seam.sides.iter().any(|h| {
+            let Some(m) = self.pose(h.args[2]) else {
+                return false;
+            };
+            match h.generator {
+                Edge(i) => {
+                    let e = self.tool.edge(self.edges[i]);
+                    if self.twins[i].is_some() {
+                        return false;
+                    }
+                    let p = e.point(h.args[0], self.tool.vertices());
+                    let eps = norm(m.velocity(p)) * 1e-10;
+                    self.edge_flow(i, h.args[0], Twist::body(m), p)
+                        .is_some_and(|[a, b]| (a > eps && b > eps) || (a < -eps && b < -eps))
+                }
+                Start(_) | End(_) => {
+                    let velocity = m.velocity(m.inverse().point(h.point));
+                    let sign = if matches!(h.generator, Start(_)) {
+                        1.
+                    } else {
+                        -1.
+                    };
+                    sign * dot(velocity, h.normal) > norm(velocity) * 1e-10
+                }
+                _ => false,
+            }
+        })
+    }
+
     // The common trim can be excluded from both open charts. Check
     // the two branch identities on opposite sides of the trim.
     pub(super) fn visible_join(&self, seam: Seam) -> Result<Option<Seam>, KernelError> {
@@ -250,6 +282,9 @@ impl Envelope<'_> {
         seam: Seam,
         width: f64,
     ) -> Result<Option<Seam>, KernelError> {
+        if seam.kind == SeamKind::Boundary && self.inactive_boundary(&seam) {
+            return Ok(None);
+        }
         if self.locally_buried(&seam) {
             return Ok(None);
         }
@@ -283,10 +318,17 @@ impl Envelope<'_> {
         let mut eps = initial;
         // At a grazing wedge a normal satisfying the .999 orientation
         // test can still reverse the sign of a ray crossing.
+        let mut forward = [Forward::default(), Forward::default()];
         if cosine > 0.05
             && eps > 0.
             && 10. * eps < self.tol * 1e9
-            && self.exterior_pair(&seam, d, scale(cross(d, tangent), eps * cosine), 10. * eps)
+            && self.exterior_pair(
+                &seam,
+                d,
+                scale(cross(d, tangent), eps * cosine),
+                10. * eps,
+                &mut forward,
+            )
         {
             return Ok(Some(seam));
         }
@@ -298,7 +340,7 @@ impl Envelope<'_> {
                 .into_iter()
                 .enumerate()
             {
-                let cut = self.probe_from(x, d, tangent, &sides)?;
+                let cut = self.probe_from(x, d, tangent, &sides, Some(&forward[k]))?;
                 for hit in &cut {
                     for (i, side) in sides.iter().enumerate() {
                         if hit.generator != side.generator || hit.distance.abs() >= 10. * eps {
@@ -350,10 +392,20 @@ impl Envelope<'_> {
     // Each ray must end at a different regular material witness.
     // Anything tied, buried or missing still needs the full probe with
     // restarts, tilts and offset refinement. See TraceVisibility.lean.
-    fn exterior_pair(&self, seam: &Seam, d: V, across: V, radius: f64) -> bool {
+    fn exterior_pair(
+        &self,
+        seam: &Seam,
+        d: V,
+        across: V,
+        radius: f64,
+        forward: &mut [Forward; 2],
+    ) -> bool {
         let mut mask = 0;
-        for x in [sub(seam.point, across), add(seam.point, across)] {
-            let Ok(mut hits) = self.forward_events(x, d) else {
+        for (x, cache) in [sub(seam.point, across), add(seam.point, across)]
+            .into_iter()
+            .zip(forward)
+        {
+            let Ok(mut hits) = self.forward_events(x, d, cache) else {
                 return false;
             };
             let Some((h, prior)) = hits.split_last() else {
@@ -449,18 +501,38 @@ impl Envelope<'_> {
     // A remote degeneracy can invalidate a section. Tilting it along
     // the seam preserves the projected side and both normal signs.
     pub(super) fn probe(&self, p: V, d: V, tangent: V) -> Result<Vec<Hit>, KernelError> {
-        self.probe_from(p, d, tangent, &[])
+        self.probe_from(p, d, tangent, &[], None)
     }
-    fn probe_from(&self, p: V, d: V, tangent: V, sides: &[Hit]) -> Result<Vec<Hit>, KernelError> {
+    pub(super) fn probe_from(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        sides: &[Hit],
+        forward: Option<&Forward>,
+    ) -> Result<Vec<Hit>, KernelError> {
+        let mut first = None;
         for k in [0., 0.27, -0.49] {
             let dir = add(d, scale(tangent, k));
-            let mut hits = self.search(p, dir, 1)?;
-            self.restart_nearby(p, dir, sides, &mut hits)?;
-            if let Some(cut) = self.trim(&hits, dir) {
+            let pass = self.midpoints(p, dir, if k == 0. { forward } else { None })?;
+            // Restarts are local to this probe. A subsequent independent
+            // section must begin with the pristine indexed events.
+            let mut local;
+            let hits = if sides.is_empty() {
+                &pass.hits
+            } else {
+                local = pass.hits.clone();
+                self.restart_nearby(p, dir, sides, &mut local)?;
+                &local
+            };
+            if let Some(cut) = self.trim(hits, dir) {
                 return Ok(cut);
             }
+            if k == 0. {
+                first = Some(pass);
+            }
         }
-        self.section(p, d)
+        self.section_from(p, d, first)
     }
 }
 
@@ -576,6 +648,26 @@ impl Envelope<'_> {
             .find(|c| same_line(e, self.tool.edge(c.edge)))
     }
 
+    pub(super) fn rim_witness(&self, i: usize, u: f64, t: f64, m: Motion, p: V) -> Option<Hit> {
+        let e = self.tool.edge(self.edges[i]);
+        let EdgeCurve::Curve(c) = &e.curve else {
+            return None;
+        };
+        let [l, r] = self.edge_flow(i, u, Twist::body(m), p)?;
+        if !((l < 0. && r > 0.) || (l > 0. && r < 0.)) {
+            return None;
+        }
+        let (_, d) = c.d1(u);
+        let n = normalised(cross(m.vector(d), m.velocity(p)))?;
+        Some(Hit {
+            generator: Edge(i),
+            normal: scale(n, l.signum()),
+            point: m.point(p),
+            args: [u, 0., t],
+            distance: 0.,
+        })
+    }
+
     /// A cap may include an entire small face unseen in the initial
     /// sections. Try its material boundaries directly. Only emit starts
     /// for missing pairs of faces with two exposed sides.
@@ -639,6 +731,22 @@ impl Envelope<'_> {
                         args: [uv[0], uv[1], t],
                         distance: 0.,
                     });
+                }
+                // One retained incident cap leaves an unmatched coedge.
+                // Its other side is the moving edge, with the orientation
+                // fixed by the two one-sided speeds (CapSwitch.capBalance).
+                // Keep the same source and visibility checks as a traced rim.
+                if let [a] = caps.as_slice() {
+                    if uses.len() == 2
+                        && self.twins[i].is_none()
+                        && !known.contains(&pair([a.generator, Edge(i)]))
+                    {
+                        if let Some(edge) = self.rim_witness(i, u, t, m, p) {
+                            if let Ok(Some(s)) = self.boundary([edge, *a], a.point) {
+                                seeds.push(s);
+                            }
+                        }
+                    }
                 }
                 for (i, &a) in caps.iter().enumerate() {
                     for &b in &caps[..i] {

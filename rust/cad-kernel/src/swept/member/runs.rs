@@ -42,6 +42,27 @@ impl Depth {
     /// sample disproves exposure, but a miss must exhaust the search.
     pub(in crate::swept) fn cover(&mut self,source: &Located,path: &Trajectory,
         [a,b]: [f64;2],x: V,eps: f64,visit: f64) -> Result<Option<Burial>,Unsettled> {
+        let best = self.orbit(source,path,[a,b],x,-eps,visit)?;
+        if let Some(w) = best.filter(|w| w.depth < -eps) {
+            let m = path.pose(w.at).map_err(|e| Unsettled::Unread(e.msg))?;
+            if source.solid_place(m.inverse().point(x)) != Place::In {
+                return Err(Unsettled::Near {at:w.at})
+            }
+            return Ok(Some(w))
+        }
+        Ok(None)
+    }
+
+    /// A positive lower bound over *all* poses. Hitting the read limit
+    /// or failing to locate a foot leaves the ball unproved.
+    pub(in crate::swept) fn clears(&mut self,source: &Located,path: &Trajectory,
+        span: [f64;2],x: V,radius: f64,visit: f64) -> bool {
+        radius > 0. && radius.is_finite() &&
+            matches!(self.orbit(source,path,span,x,radius,visit),Ok(Some(w)) if w.depth >= radius)
+    }
+
+    fn orbit(&mut self,source: &Located,path: &Trajectory,
+        [a,b]: [f64;2],x: V,target: f64,visit: f64) -> Result<Option<Burial>,Unsettled> {
         let domain = Interval::new(a,b).map_err(|_| Unsettled::Unbounded)?;
         let (speed,acc) = match path.inverse_point_rates(x,domain) {
             Ok([speed,acc]) => (speed,Some(acc)),
@@ -51,19 +72,13 @@ impl Depth {
         let size = source.b.size();
         let tol = crate::geom::tolerance(size)*0.1;
         let mut run = Run {tool:None,path,source:(source,1.),x,feet:&mut self.feet,
-            acc,speed,size,tol,goal:Goal::Cut(eps),own:None,best:None,
+            acc,speed,size,tol,goal:Goal::Cut(-target),own:None,best:None,
             charged:Charged {x,owed:0},reads:0};
         let hint = self.last.map(|d| d.at).filter(|&s| a<=s && s<=b)
             .or_else(|| (a<=visit && visit<=b).then_some(visit));
         let best = run.least(a,b,hint.or(Some(a)),16)?;
         self.last = best;
-        if let Some(w) = best.filter(|w| w.depth < -eps) {
-            if source.solid_place(run.point(w.at)?) != Place::In {
-                return Err(Unsettled::Near {at:w.at})
-            }
-            return Ok(Some(w))
-        }
-        Ok(None)
+        Ok(best)
     }
 
     pub(super) fn search(&mut self,swept: &Swept,x: V,samples: usize,goal: Goal,own: Option<Own>)
@@ -164,9 +179,10 @@ impl Run<'_> {
     // exclude every face from the orbit segment, using independent
     // unsigned distances. Continuity then preserves the exterior sign
     // of a known clear endpoint. A missing foot proves nothing.
-    fn disjoint(&mut self,l: Read,r: Read,sag: f64) -> bool {
+    fn disjoint(&mut self,l: Read,r: Read,sag: f64,target: f64) -> bool {
         let source = self.source.0;
-        let margin = sag+source.tol.length();
+        // Reserve positive clearance even when the closest face changes.
+        let margin = sag+source.tol.length()+target.max(0.);
         let (a,b) = if l.b.depth >= r.b.depth { (l,r) } else { (r,l) };
         if a.b.depth <= margin || b.b.depth <= margin { return false }
         let width = distance(a.q,b.q);
@@ -199,7 +215,7 @@ impl Run<'_> {
         let sag = 0.5*acc*h*h;
         if d-0.5*distance(l.q,r.q)-sag >= target { return Ok(true) }
         if d-sag < target { return Ok(false) }
-        if self.tool.is_none() && self.disjoint(l,r,sag) { return Ok(true) }
+        if self.tool.is_none() && self.disjoint(l,r,sag,target) { return Ok(true) }
         if let Some((faces,k)) = self.tool.and_then(|tool| tool.exact.as_ref()) {
             // Convex implicit faces admit an infinite-radius support.
             for (f,sign) in faces {
@@ -351,6 +367,20 @@ mod orbit_tests {
     }
 
     #[test]
+    fn positive_clearance_is_stronger_than_no_burial() {
+        let tool = build::sphere([0.;3],[0.,0.,1.],1.).unwrap();
+        let source = Located::new(&tool,1e-10);
+        let path = Trajectory::bezier_tumble([0.;3],
+            [[0.;3],[2.,0.,0.],[4.,0.,0.],[6.,0.,0.]],[0.;3]).unwrap();
+        // Closest approach is in the interior of the time range.
+        let p = [2.137,1.00001,0.];
+        let mut d = Depth::default();
+        assert!(d.clears(&source,&path,[0.,1.],p,9e-6,0.9));
+        assert!(!d.clears(&source,&path,[0.,1.],p,11e-6,0.9));
+        assert!(!d.clears(&source,&path,[0.,1.],p,f64::NAN,0.9));
+    }
+
+    #[test]
     fn cap_burial_and_tangent_contact_have_different_outcomes() {
         let tool = build::sphere([0.;3],[0.,0.,1.],1.).unwrap();
         let source = Located::new(&tool,1e-9);
@@ -372,18 +402,20 @@ mod orbit_tests {
         let slit = ball(1.000001,1.).joined(&ball(-1.000001,1.));
         let path = Trajectory::bezier_tumble([0.;3],
             [[0.;3],[1.,0.,0.],[2.,0.,0.],[3.,0.,0.]],[0.;3]).unwrap();
-        let clear = |tool| {
+        let clear = |tool,target| {
             let source = Located::new(tool,1e-10);
             let mut run = Run {tool:None,path:&path,source:(&source,1.),x:[0.;3],
                 feet:&mut Feet::default(),acc:Some(0.),speed:3.,size:tool.size(),tol:1e-10,
                 goal:Goal::Cut(1e-7),own:None,best:None,charged:Charged{x:[0.;3],owed:0},reads:0};
             let l = run.read(0.,[2e-5,0.,0.],1.).unwrap();
             let r = run.read(4e-5/3.,[-2e-5,0.,0.],1.).unwrap();
-            run.disjoint(l,r,0.)
+            run.disjoint(l,r,0.,target)
         };
-        assert!(clear(&slit));
+        assert!(clear(&slit,0.));
+        assert!(clear(&slit,5e-7));
+        assert!(!clear(&slit,1.1e-6));
         let obstructed = slit.joined(&ball(0.,5e-7));
-        assert!(!clear(&obstructed));
+        assert!(!clear(&obstructed,0.));
         let source = Located::new(&obstructed,1e-10);
         let mut d = Depth::default();
         assert!(d.cover(&source,&path,[0.,4e-5/3.],[2e-5,0.,0.],1e-7,0.).unwrap().is_some());

@@ -18,7 +18,7 @@ pub(super) fn scaled_theta(a: V, b: V, n: V, w: V, grad: V, out: f64) -> f64 {
 impl Envelope<'_> {
     // In model units per squared unit of trajectory time. A coedge
     // gives only a one-sided jet. Its extension may leave the tool.
-    fn contact_theta(&self, h: Hit) -> Option<f64> {
+    pub(super) fn contact_theta(&self, h: Hit) -> Option<f64> {
         let Generator::Face(i) = h.generator else {
             return None;
         };
