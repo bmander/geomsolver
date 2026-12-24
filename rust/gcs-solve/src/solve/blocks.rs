@@ -513,8 +513,8 @@ impl System {
     /// unknown number it holds.
     fn seeded_numbers(&self, sk: &Sketch, b: &SolveBlock) -> Vec<usize> {
         let col = |q: u32| col_among(&self.col_of, &b.cols, q);
-        let numbers: Vec<(usize, bool)> = sk.free_vars.iter()
-            .filter_map(|(name, &q)| {
+        let numbers: Vec<(usize, bool)> = sk.free_numbers()
+            .filter_map(|(name, q)| {
                 let seeded = sk.declared.get(name).is_some_and(|d| d.seed.is_some());
                 col(q).map(|c| (c, seeded))
             })
@@ -537,7 +537,8 @@ impl System {
     ) -> bool {
         use crate::constraints::Arg;
         let col = |q: u32| col_among(&self.col_of, &b.cols, q).is_some();
-        if !sk.free_vars.values().any(|&q| col(q)) {
+        // (the places among them told apart only where one is held at all)
+        if !sk.free_vars.values().any(|&q| col(q)) || !sk.free_numbers().any(|(_, q)| col(q)) {
             return false;
         }
         sk.constraints.iter().any(|c| {

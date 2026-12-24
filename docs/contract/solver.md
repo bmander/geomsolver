@@ -87,15 +87,18 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A contact's place may be shared** (#70 part 2): `t == s` over a declared unknown (`param s:
   Angle hint(318)`, or an unbound formal) is `syntax::Arg::Tie` seeded by the declaration
   (flattener; a `hint(t:)` beside it is refused in `assemble`), then
-  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name (`Sketch::shared`, a
-  `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise).
-  **A name a dimension also reads is the same `Param`** (#243, [0.270]), whichever came first
-  (`Sketch::add`, `expr::free_param`), scaled as the place is and kept while either reads it
-  (`Sketch::places`); the two must be one kind of number, a curve's own running number or a bare one
-  (`constraints::place_reads`, `Fault::Place`, E040).  `Sketch::unknown_named` finds either; a
-  component's formal that is only a place is an unbound formal as any is (`parts::instances`), no
-  freedom of the definition's own (E108).  `remove` retires it with its last owner;
-  `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
+  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name for every contact on that
+  curve (E040 otherwise). **A name is one unknown, whoever reads it** (#75, #243, [0.270]): places
+  stand in `Sketch::free_vars` beside the numbers ([numbers.md](numbers.md)), and a name may be
+  both, whichever came first, scaled as the place is and kept while either reads it; the two must
+  be one kind of number, a curve's own running number or a bare one (`constraints::place_reads`,
+  `Fault::Place`, E040). `expr::free_param` allocates and revives them, `expr::evaluate` retires
+  them, and `Part` follows and pairs them by name, so a part that reaches one reader of a name
+  reaches them all. Which are places, and along what, is read off the contacts (`Sketch::places`),
+  never kept; `free_numbers` are the rest and those a number is read of too. A component's formal
+  that is only a place is an unbound formal as any is (`parts::instances`), no freedom of the
+  definition's own (E108). `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`.
+  `tests/shared_contact.rs`.
   **A place tied to it by a number is derived, never a row** (#75): `t == s + 120deg` (`Arg::Tie`'s
   `m`, `c`; the JSON's `times`, `plus`) owns a `Param` of its own that `Sketch::ties` works out
   from the unknown, folded into its column as a ring's copy is (`Sketch::derived`), so any number

@@ -405,19 +405,20 @@ fn shared_on_one_curve(
         return Err(format!("`{name}` names a contact's place along a curve, and this \
             relation's unknown runs along none"));
     };
-    if sk.free_vars.get(name).is_some_and(|&p| !sk.params[p as usize].fixed) {
+    let along = sk.places().get(name.as_str()).copied();
+    if sk.free_number(name).is_some_and(|p| !sk.params[p as usize].fixed) {
         place_reads(sk, name, here)?;
     }
     // **a fraction is one place along any run** (#248): `[0, 1]` from one end to the other on
     // every line and arc alike, so two of them sharing it is similar figures — but not a place
     // along a curve's own parameter, whose interval is the curve's
     let fraction = |e: EntRef| matches!(e.kind, EntKind::Line | EntKind::Arc);
-    match sk.shared.get(name) {
-        Some(place) if fraction(place.along) && fraction(here) => Ok(()),
-        Some(place) if one_basis(sk, place.along, here) => Ok(()),
-        Some(place) if place.along != here => Err(format!(
+    match along {
+        Some(along) if fraction(along) && fraction(here) => Ok(()),
+        Some(along) if one_basis(sk, along, here) => Ok(()),
+        Some(along) if along != here => Err(format!(
             "`{name}` is a place along {}, and a contact on {} cannot share it",
-            named(place.along),
+            named(along),
             named(here)
         )),
         _ => Ok(()),

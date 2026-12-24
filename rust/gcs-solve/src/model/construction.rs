@@ -854,42 +854,18 @@ impl Sketch {
                 continue;
             }
             if let &Arg::Shared { ref name, seed, m, c: plus } = &c.args[i] {
-                // a shared unknown is allocated once, by the first contact naming it; a later one
-                // owns the same index, and one added after the last owner was removed revives it
-                // from its own seed, as a retired free variable is (`expr::free_param`)
-                let p = match self.shared.get(name) {
-                    Some(place) => {
-                        let p = &mut self.params[place.param as usize];
-                        if let (true, Some(v)) = (p.fixed, seed) {
-                            p.value = v;
-                        }
-                        p.fixed = false;
-                        place.param
-                    }
-                    None => {
-                        let v = seed.unwrap_or_else(|| {
-                            let at = crate::constraints::seed_param(self, c.kind, &c.args, i);
-                            (at - plus) / m
-                        });
-                        let scale = crate::constraints::param_scale(self, c.kind, &c.args, i);
-                        // a number the dimensions read already is the place itself
-                        let p = match self.free_vars.get(name) {
-                            Some(&p) => {
-                                let q = &mut self.params[p as usize];
-                                q.value = if q.fixed { v } else { q.value };
-                                (q.fixed, q.scale) = (false, scale);
-                                p
-                            }
-                            None => self.param_scaled(v, false, &format!("~{name}"), scale) as u32,
-                        };
-                        // `validate` has already refused a contact that names no curve
-                        if let Some(along) = crate::constraints::contact_carrier(c.kind, &c.args) {
-                            let place = super::SharedPlace { param: p, along };
-                            self.shared.insert(name.clone(), place);
-                        }
-                        p
-                    }
-                };
+                // one unknown a name, the first contact's to seed and every later one's to own; a
+                // retired one is seeded as a new one is, since it may have been a number
+                let v = seed.unwrap_or_else(|| {
+                    (crate::constraints::seed_param(self, c.kind, &c.args, i) - plus) / m
+                });
+                // a number the dimensions read already is the place itself, on the place's scale
+                let first = !self.places().contains_key(name.as_str());
+                let (p, fresh) = crate::expr::free_param(self, name, v);
+                if fresh || first {
+                    let scale = crate::constraints::param_scale(self, c.kind, &c.args, i);
+                    self.params[p as usize].scale = scale;
+                }
                 // tied to it by a number, the place is a parameter of its own, derived from it
                 let p = if (m, plus) == (1.0, 0.0) {
                     p
@@ -987,46 +963,37 @@ impl Sketch {
         }
     }
 
-    /// Whether a contact's place is the parameter `p`, or is worked out from it (`Sketch::ties`).
-    pub(crate) fn places(&self, p: u32) -> bool {
-        self.ties.iter().any(|t| t.of == p) || self.constraints.iter().any(|c| c.owns(p))
-    }
-
     /// Drop a constraint.  Its own unknowns stay in the parameter vector — every index above
     /// them names something — but are retired to `fixed`, since a free parameter no equation
     /// mentions is a degree of freedom the sketch does not actually have, and diagnosis would
     /// report it.  The rebuild walk (`graft::without`) is the path that reclaims the slots.
     pub fn remove(&mut self, id: u32) {
-        let (expr, own) = self.constraint(id)
+        let (mut expr, own) = self.constraint(id)
             .map_or((false, Vec::new()), |c| (crate::expr::has_expr(&c.args), c.aux_params()));
         let dual = self.constraint(id).and_then(|c| c.along);
         self.constraints.retain(|c| c.id != id);
-        // a place the dimensions read as well is theirs still, or `evaluate` retires it
-        let read = own.iter().any(|&p| self.free_vars.values().any(|&q| q == self.tied_to(p).0));
         // a shared unknown stays free while another contact still owns it — one shared by name
         // (`t == s`) or a contact's place read by a tangent at its point (#251)
         for p in own {
             if self.constraints.iter().any(|c| c.owns(p)) {
                 continue;
             }
-            let (of, ..) = self.tied_to(p);
+            // one the document names, or a place tied to it, was its reader: `evaluate` retires
+            // the name once nothing reads it
+            let tied = self.tied_to(p).0 != p;
             self.ties.retain(|t| t.param != p);
-            self.params[p as usize].fixed = true;
-            // and the unknown a tied place was worked out from, or this one, while a tie reads it
-            if self.free_vars.values().any(|&q| q == of) {
-                self.params[of as usize].fixed = false;
-            } else if !self.constraints.iter().any(|c| c.owns(of)) && !self.ties.iter().any(|t| t.of == of) {
-                self.params[of as usize].fixed = true;
-            } else if of == p {
-                self.params[p as usize].fixed = false;
+            let named = self.unknown_name(p).is_some();
+            if !named {
+                self.params[p as usize].fixed = true;
             }
+            expr |= tied || named;
         }
         if let Some(d) = dual {
             self.retire_tangents(d);
         }
         self.placements.remove(&id);
-        if expr || read {
-            // it may have defined a name others read, or been the last reader of a free one
+        if expr {
+            // it may have been the last reader of an unknown the document names
             crate::expr::evaluate(self);
         }
         self.settle_variational();

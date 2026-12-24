@@ -419,7 +419,7 @@ fn part_of(sk: &Sketch, face: u32, station: &[EntRef], prefix: &str) -> (Part, V
         }
     }
     let mut outer = Vec::new();
-    for (name, &p) in sk.free_vars.iter().filter(|(n, _)| !n.starts_with(prefix)) {
+    for (name, p) in sk.free_numbers().filter(|(n, _)| !n.starts_with(prefix)) {
         held.params[p as usize].fixed = true;
         outer.push(name.clone());
     }
