@@ -234,3 +234,19 @@ fn a_points_path_keeps_to_its_chord() {
         }
     }
 }
+
+/// **A drum's slot is cut through on the plane of its axis** (`punch.sv`): the drum is pushed square
+/// to its axis, so a point of that plane passes through the axis, where its radius folds and a
+/// chord says nothing of it.  Read as though it bent no more there than its rounding, the slot was
+/// solid along its middle.  It is a box, 8 by 4 through a plate 20 by 10 by 4.
+#[test]
+fn a_drums_slot_is_cut_through_on_the_plane_of_its_axis() {
+    let e = read(include_str!("../../examples/solid_sweeps/punch.sv"));
+    let f = MaterialField::read(&e.sketch,e.map.ent_named("plate").unwrap().i(),1e-10).unwrap();
+    for i in 0..60 { for j in 0..15 { for k in 0..12 {
+        let p = [0.17+i as f64*0.33,if j == 7 { 0. } else { -4.83+j as f64*0.69 },0.13+k as f64*0.34];
+        let deep = (4.-(p[0]-10.).abs()).min(2.-p[1].abs());
+        assert_eq!(f.side(p) > 0.,deep > 0.,"{p:?}, {deep} mm into the slot, reads {}",f.side(p));
+        if deep > 0. { assert!(f.reading(p).value > 0.,"{p:?} reads {}",f.reading(p).value); }
+    } } }
+}
