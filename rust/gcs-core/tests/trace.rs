@@ -795,3 +795,56 @@ fn an_unseeded_cell_never_folds_flat() {
         }
     }
 }
+
+/// **A traced body with no home says so** (#46, W121): where the curve starts from, no place of
+/// its points meets its relations, or none turned as it states — said once at the trace, on the
+/// solved drawing, and never where a home is had, off a drawn instance's pose or the seeds.
+#[test]
+fn a_traced_body_with_no_home_is_said() {
+    let said = |reach: &str, turns: &str, tail: &str| {
+        let src = format!("\
+unit mm
+use std
+use std.place (horizontal)
+component Knee(o: point, u: Angle) {{
+  e := point hint((o.x + 50mm, o.y))
+  d := line(o, e)
+  horizontal d
+  length(50mm) d
+  q := point hint((o.x + 10mm * cos(u), o.y + 10mm * sin(u)))
+  r := line(o, q)
+  length(10mm) r
+  d angle(u) r
+  p := point hint((o.x + 30mm, o.y + 5mm))
+  q distance({reach}) p
+  e distance({reach}) p
+{turns}}}
+in std.front {{
+  o := point
+  fix((0, 0)) o
+}}
+{tail}
+");
+        let (p, errs) = crate::common::parse(&src);
+        assert!(errs.is_empty(), "{errs:?}");
+        let mut e = gcs_core::program::elaborate(&p);
+        assert!(e.ok(), "{:?}", e.diags);
+        assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).settled());
+        gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &p).into_iter()
+            .filter(|d| d.code.as_str() == "W121")
+            .map(|d| (src[d.span.lo as usize..d.span.hi as usize].to_string(), d.message))
+            .collect::<Vec<_>>()
+    };
+    let trace = "path := trace(Knee(o, u: 30deg).p over u in (0deg, 90deg))";
+    // |qe| is at least 40, and two reaches of 5 span 10
+    assert_eq!(said("5mm", "", trace), [(trace.to_string(), "`path` traces nothing: where it \
+        starts from, at u = 30 deg, no place of its points was found that meets its relations"
+        .to_string())]);
+    let both = said("30mm", "  ccw(q, e, p)\n  cw(q, e, p)\n", trace);
+    assert!(both.len() == 1 && both[0].1.contains("turned against an orientation"), "{both:?}");
+    for turns in ["", "  ccw(q, e, p)\n", "  cw(q, e, p)\n"] {
+        assert_eq!(said("30mm", turns, trace), []);
+    }
+    assert_eq!(said("30mm", "  ccw(q, e, p)\n", "leg := Knee(o, u: 30deg) in std.front\n\
+                     path := trace(leg.p over u in (0deg, 90deg))"), []);
+}

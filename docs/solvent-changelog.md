@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.259] A trace that traces nothing says so.** Where a `trace`'s body is had nowhere at the
+parameter it starts from — no place of its points was found that meets its relations, or only one
+turned against a `ccw` or `cw` it states — that is **W121** at the trace, read where the drawing is
+solved. Through 0.258 the curve was drawn from the solve's last guess and nothing was said (#46).
+
 **[0.251] A chain enters an arc at its end like any other** (#528). Where a chain comes in by an
 arc's written end, `(l1 := line(a, b)) -> tangent (k := arc(center: c, start: d, end: b)) ->`, each
 word of its joints holds at the end the chain meets there, a line beside it that names no point is
