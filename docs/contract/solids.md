@@ -488,6 +488,34 @@ placement carries inside the blank; CLI test readers zero the offset.
   its points where the motion stands them (`GeometricEvidence::moved`).  The text says it under a
   claim refuted or undecided, the JSON (`nearest`) always.  `solid_claim.rs`'s
   `a_refuted_claim_names_the_faces_and_where`, `a_refuted_sweep_says_where_at_its_counterexample`.
+  **A gap at the figure the drawing gives is decided in closed form** (#1372, `clear/closed.rs`),
+  asked only where the facets' interval leaves the claim open and both solids are meshed from an
+  exact B-rep in hand.  Where two near faces are planes that face, or cylinders about parallel
+  axes, every pair of near faces is read about the line they share — a face keeps to a range of
+  radii and one of heights about it, read off its surface and its edges — and two faces are no
+  nearer than their ranges stand apart.  **The figure is the whole solids' and not a pair of
+  faces'**: the least over every pair of faces whose facets come near enough to be the nearest,
+  each by the best of its lines' ranges and its own facets less their sagittas, is what the gap is
+  proved to be at least; a point of one face whose foot is on the other is what proves it no more.
+  No tolerance says two faces are parallel or coaxial: a lean or an offset widens the ranges by
+  what it moves the faces.  That neither solid is in the other is read of a vertex of each shell
+  (`Located::solid_place`).  Any other pair, two boundaries in contact and a solid with no exact
+  B-rep in hand (a facet term, a field, a body a page's host supplied as a mesh) keep the
+  measured interval and its words.
+  **A spacing `d` is met at `d` less what a solve leaves** (`clear::slack`): `clear(d)` and
+  `fits(d)` ask at least `d`, and a gap `g` holds where all of its interval is at or over
+  `d − ε`, and is refuted where all of it is under, `ε` a millionth (`CONTACT`, the relative
+  residual that counts as solved, and what the interference check calls contact) of the larger
+  solid's diagonal, and never more than a thousandth of `d`.  The one rule reads every interval,
+  a flat pair's exact one too (`0.3 − 0.2` rounds under `0.1`).  It is the spacing's alone:
+  disjointness is given nothing, so two in contact never clear each other, by `0` or by any `d`.
+  `clear`, `fits`, a claim swept over anything and the interference check read this one path
+  (`measure_pair`), so a running fit under the sagitta is apart in each; `every q in a: q in b`
+  is settled by it too where the boundaries stand apart.  `nominal_clearance.rs` is the gate:
+  under, at and over the figure, an offset bore, leaning planes, a nearer collar, floor and pin.
+  **Every connected part of a boundary is asked where it stands** (`EvaluatedSolid::parts`), not
+  one point of a solid: a body of two lumps, the first far off and the second inside another
+  solid, was said to clear it (`a_lump_inside_the_other_is_no_clearance`).
   **Every pair of an assembly is checked without a claim** (#539, `clear/assembly.rs`):
   `solventc --interference` reads each pair of the solids shown where the drawing stands, those
   whose boxes meet measured as `a clear(0mm) b` is.  **Contact is not interference**: a pair the

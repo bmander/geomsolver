@@ -217,6 +217,7 @@ mod modules;
 mod module_search;
 mod motions;
 mod names;
+mod nominal_clearance;
 mod notation;
 mod numeric_parts;
 mod object_builder;

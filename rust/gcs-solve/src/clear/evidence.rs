@@ -40,10 +40,11 @@ impl Interval {
         let midpoint = self.midpoint();
         (midpoint - self.lower).max(self.upper - midpoint)
     }
-    fn at_least(self, gap: f64) -> Option<bool> {
-        if self.upper < gap {
+    /// Whether every length in it is `gap` or more, or every one less, `gap` met to `slack` under.
+    fn at_least(self, gap: f64, slack: f64) -> Option<bool> {
+        if self.upper < gap - slack {
             Some(false)
-        } else if self.lower > gap || (self.lower == self.upper && self.lower == gap) {
+        } else if self.lower >= gap - slack {
             Some(true)
         } else {
             None
@@ -102,6 +103,8 @@ pub struct GeometricEvidence {
     pub(super) predicate: Predicate,
     pub(super) measurement: Measurement,
     pub(super) nearest: Option<Nearest>,
+    /// How far under the spacing asked a measurement still meets it (`clear::slack`).
+    pub(super) slack: f64,
 }
 impl GeometricEvidence {
     pub fn predicate_name(&self) -> &'static str {
@@ -137,7 +140,9 @@ impl GeometricEvidence {
         let required = self.predicate.holds();
         let spacing = match self.requirement.gap() {
             None => Some(true),
-            Some(gap) => self.measurement.interval().and_then(|i| i.at_least(gap.value())),
+            Some(gap) => {
+                self.measurement.interval().and_then(|i| i.at_least(gap.value(), self.slack))
+            }
         };
         match (required, spacing) {
             (Some(false), _) | (_, Some(false)) => Some(false),

@@ -184,6 +184,8 @@ struct Shape {
     edges: OnceCell<Vec<Edge>>,
     mesh: OnceCell<mesh::Mesh>,
     ray_indices: OnceCell<Vec<RayIndex>>,
+    /// A piece of each connected part of the boundary (`EvaluatedSolid::parts`).
+    parts: OnceCell<Vec<usize>>,
     /// Where its faces meet, read off its mesh (`mesh::face_edges`).
     face_edges: OnceCell<Vec<mesh::FaceEdge>>,
     /// The edges its exact B-rep inks (`inked_edges`), in its own coordinates; none for a solid
@@ -273,6 +275,7 @@ impl Shape {
                     .collect(),
             })),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: kept(self.face_edges.get().map(|f| f.iter().map(|e| mesh::FaceEdge {
                 faces: (re.name(&e.faces.0), re.name(&e.faces.1)),
                 segs: e.segs.clone(),
@@ -443,6 +446,7 @@ impl EvaluatedSolid {
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
             unbuilt: why,
@@ -569,6 +573,7 @@ impl EvaluatedSolid {
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
             unbuilt: None,
@@ -634,6 +639,7 @@ impl EvaluatedSolid {
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
             unbuilt: why,
@@ -736,6 +742,7 @@ impl EvaluatedSolid {
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
             unbuilt: None,
@@ -930,6 +937,29 @@ impl EvaluatedSolid {
     pub(crate) fn ray_indices(&self) -> &[RayIndex] {
         let shape = &self.shape;
         shape.ray_indices.get_or_init(|| shape.csg.prims.iter().map(RayIndex::new).collect())
+    }
+    /// **A piece of each connected part of the boundary**, by index: pieces that share a corner are
+    /// one part.  A boundary that meets another nowhere lies part by part on one side of it, so a
+    /// corner of each says where the whole solid stands: a body of two lumps has one of them inside
+    /// another where the first lump's says nothing of it.  A corner standing on another piece's
+    /// side joins nothing, which only asks of more points than there are parts.
+    pub(crate) fn parts(&self) -> &[usize] {
+        self.shape.parts.get_or_init(|| {
+            let pieces = self.boundary();
+            let mut joined = crate::graph::UnionFind::new(pieces.len());
+            let mut first: BTreeMap<[u64; 3], usize> = BTreeMap::new();
+            for (i, p) in pieces.iter().enumerate() {
+                for x in &p.pts {
+                    // (nought and its negative are one place)
+                    let at = *first.entry(x.map(|c| (c + 0.0).to_bits())).or_insert(i);
+                    joined.union(at, i);
+                }
+            }
+            let (label, n) = joined.labels();
+            let mut parts = vec![usize::MAX; n];
+            for (i, &l) in label.iter().enumerate() { parts[l] = parts[l].min(i); }
+            parts
+        })
     }
     pub fn contains_world(&self, p: WorldPoint) -> bool {
         self.contains(self.to_local(p))
@@ -1154,6 +1184,25 @@ impl EvaluatedSolid {
     pub(crate) fn classifier(&self) -> &Csg {
         &self.shape.csg
     }
+    /// The exact B-rep it was meshed from, in its own coordinates (millimetres), and the B-rep face
+    /// each piece of its boundary is of; `None` for a solid evaluated any other way.
+    pub(crate) fn exact(&self) -> Option<(&super::Exact, &[u32])> {
+        self.shape.exact.as_ref().map(|(x, of)| (&**x, &of[..]))
+    }
+    /// `other`'s own coordinates in this solid's, `other` moved in space by `pose` first where one
+    /// is given: the motion `relative` carries its pieces by.
+    pub(crate) fn between(&self, other: &Self, pose: Option<crate::envelope::Motion>) -> Rigid {
+        let world = |p: [f64; 3]| pose.as_ref().map_or(p, |m| m.point(p));
+        let vector = |v: [f64; 3]| {
+            let w = other.vector_to_world(v);
+            self.vector_to_local(pose.as_ref().map_or(w, |m| m.vector(w)))
+        };
+        let columns = IDENTITY.map(vector);
+        Rigid {
+            r: std::array::from_fn(|i| std::array::from_fn(|j| columns[j][i])),
+            t: self.to_local(WorldPoint(world(other.origin.0))).0,
+        }
+    }
     /// Rebase another validated solid into this solid's frame for pairwise kernel queries, moved
     /// rigidly in space by `pose` first where one is given (a claim's roll, evaluated once).
     pub(crate) fn relative(&self, other: &Self, pose: Option<crate::envelope::Motion>) -> (Csg, Vec<Piece>) {
@@ -1247,6 +1296,12 @@ impl Rigid {
             (0..3).map(|k| self.r[i][k] * first.r[k][j]).sum()
         }));
         Rigid { r, t: self.point(first.t) }
+    }
+    /// The motion undone.
+    pub fn inverse(&self) -> Rigid {
+        let r = std::array::from_fn(|i| std::array::from_fn(|j| self.r[j][i]));
+        let back = Rigid { r, t: [0.0; 3] };
+        Rigid { r, t: back.vector(self.t).map(|x| -x) }
     }
     /// Whether it reflects: its rotation's determinant is negative.
     pub fn improper(&self) -> bool {
