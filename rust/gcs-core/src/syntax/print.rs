@@ -983,13 +983,6 @@ fn kid_hint(axis: bool, text: [Option<&str>; 3], v: [f64; 3]) -> String {
     hint_of(&said_text(kind, n, &given, value, ": "))
 }
 
-/// The same, for a place a solve arrived at: numbers, and no text anybody wrote — a point's
-/// two, or an axis's three.
-pub(crate) fn hint_numbers(v: &[f64]) -> String {
-    let w = [0, 1, 2].map(|i| v.get(i).copied().unwrap_or(0.0));
-    kid_hint(v.len() > 2, [None, None, None], w)
-}
-
 /// Print a child slot's seed as it was written, or as the numbers it holds.
 pub(crate) fn kid_seed_text(k: &KidSeed) -> String {
     if let Some(d) = &k.dir {

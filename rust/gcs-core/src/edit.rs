@@ -110,9 +110,23 @@ fn writable_seed(text: &str) -> bool {
     crate::expr::is_literal(text)
 }
 
-/// A solved seed as it is written back: in degrees where an angle's text named its unit.
-fn seed_literal(text: &str, v: f64, angle: bool) -> String {
-    if angle && crate::expr::names_unit(text) { format!("{}deg", num(v)) } else { num(v) }
+/// A seed written `text` as a solve that left it at `v` (in `units`, an angle in degrees) writes
+/// it back: in the unit it was written in, a bare number bare, and the text itself where it reads
+/// as `v` already, so a number the solve did not move keeps its spelling (`3/16"`, `3 1/8`).
+/// `None` for an expression, which is the author's arithmetic (`writable_seed`).
+fn seed_literal(text: &str, v: f64, units: crate::units::Units) -> Option<String> {
+    // digits alone are said as every number is (`num`)
+    if crate::expr::literal(text).is_some() {
+        return Some(num(v));
+    }
+    let was = crate::expr::literal_in(text, units)?;
+    if (was.value - v).abs() <= 1e-12 * was.value.abs().max(v.abs()) {
+        return Some(text.to_string());
+    }
+    Some(match was.unit {
+        Some((unit, one)) => format!("{}{unit}", num(v / one)),
+        None => num(v),
+    })
 }
 
 /// One replacement in the source.

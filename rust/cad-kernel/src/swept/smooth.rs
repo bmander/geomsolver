@@ -588,24 +588,47 @@ impl<'a> Smooth<'a> {
     /// solved by Newton from `seed`, each step halved while it does not lessen the residual. None
     /// where it does not settle.
     pub fn on_curve(&self,group: usize,w: &Twist,a: V,b: V,frac: f64,seed: Uv) -> Option<Uv> {
-        let (s,h) = self.group_surface(group);
         let ab = distance(a,b);
         if !(ab > 0.) { return None }
-        let residual = |uv: Uv| -> Option<([f64;2],V,V,V)> {
-            let (x,su,sv) = s.d1(uv);
-            Some(([s.normal_velocity(uv,w)?,fraction(x,a,b)-frac],x,su,sv))
-        };
-        let scale_g = norm(w.velocity(a)).max(norm(w.omega)*ab).max(1e-300);
-        let size = |r: [f64;2]| (r[0]/scale_g).abs().max(r[1].abs());
         // (the fraction read from points to their rounding: on a curve short beside the size of its
         // place, no nearer than that rounding over its length)
         let settled = 1e-11f64.max(1e-13*(1.+norm(a))/ab);
+        let scale_g = norm(w.velocity(a)).max(norm(w.omega)*ab).max(1e-300);
+        self.met(group,w,&|x| fraction(x,a,b)-frac,&|x| fraction_gradient(x,a,b),[scale_g,settled],seed)
+    }
+
+    /// **The point of a contact curve on `group` in the plane across the chord from `a` to `b`** at
+    /// `frac` of the way along it: `g = 0` and `(x − a) · d = frac |b − a|`, `d` the chord's way,
+    /// solved as `on_curve`'s fraction is. A plane across a stretch of the curve meets it wherever
+    /// the stretch stands on the curve, where the fraction between two ends is met twice beside one
+    /// of them (the curve run on past it). The distance is read against the size of its place and
+    /// not the chord's length, so however short the chord its rounding hides none of `g`. None where
+    /// it does not settle.
+    fn across_chord(&self,group: usize,w: &Twist,a: V,b: V,frac: f64,seed: Uv) -> Option<Uv> {
+        let ab = distance(a,b);
+        if !(ab > 0.) { return None }
+        let size = 1.+norm(a);
+        let way = scale(sub(b,a),1./(ab*size));
+        let scale_g = norm(w.velocity(a)).max(norm(w.omega)*ab).max(1e-300);
+        self.met(group,w,&|x| dot(sub(x,a),way)-frac*ab/size,&|_| Some(way),[scale_g,1e-11],seed)
+    }
+
+    /// The point of `group`'s surface where the contact (`g = 0`, read against `scale_g`) meets a
+    /// level of space nought there (`level`, its gradient `rate`): Newton from `seed`, each step
+    /// halved while it does not lessen the residual. None where it does not settle within `settled`.
+    fn met(&self,group: usize,w: &Twist,level: &dyn Fn(V) -> f64,rate: &dyn Fn(V) -> Option<V>,[scale_g,settled]: [f64;2],seed: Uv) -> Option<Uv> {
+        let (s,h) = self.group_surface(group);
+        let residual = |uv: Uv| -> Option<([f64;2],V,V,V)> {
+            let (x,su,sv) = s.d1(uv);
+            Some(([s.normal_velocity(uv,w)?,level(x)],x,su,sv))
+        };
+        let size = |r: [f64;2]| (r[0]/scale_g).abs().max(r[1].abs());
         let mut uv = seed;
         let (mut r,mut x,mut su,mut sv) = residual(uv)?;
         for _ in 0..40 {
             if size(r) <= 1e-14 { return Some(uv) }
             let gr = super::contacts::gradient(s,w,uv,h)?;
-            let dphi = fraction_gradient(x,a,b)?;
+            let dphi = rate(x)?;
             let (j21,j22) = (dot(su,dphi),dot(sv,dphi));
             let det = gr[0]*j22-gr[1]*j21;
             if !(det.abs() > 0.) { return None }
@@ -682,7 +705,7 @@ impl<'a> Smooth<'a> {
 
     /// **How a followed curve stands to its fold** (`second_rate`, `Folding`): read at its ends and
     /// held points, `F″` within `FOLD_ROUNDING` of the terms it is made of read as nought.
-    fn folding(&self,f: &Followed,w: &Twist,dw: &Twist) -> Result<Folding,Unbuilt> {
+    pub fn folding(&self,f: &Followed,w: &Twist,dw: &Twist) -> Result<Folding,Unbuilt> {
         let Followed::Curve {group,ends,uv} = f else { return Ok(Folding::Real) };
         let s = self.group_surface(*group).0;
         let unread = || Unbuilt::failed("the fold of a contact curve not read");
@@ -704,10 +727,11 @@ impl<'a> Smooth<'a> {
     }
 
     /// **A followed curve clipped at its fold** (`folding`'s `Folded(end)`): its end `end` moved to
-    /// the point between where `F″` changes sign, found along the curve by its fraction
-    /// (`on_curve`), the root of `F″` by false position, and its held points read again from there
-    /// to its other end.
-    fn clipped(&self,f: Followed,end: usize,w: &Twist,dw: &Twist) -> Result<Followed,Unbuilt> {
+    /// the point between where `F″` changes sign, the root of `F″` by false position between the
+    /// two points of the curve either side of it (`across_chord`: not by the fraction between the
+    /// curve's ends, met twice beside one of them, where a fold stands as it leaves the curve), and
+    /// its held points read again from there to its other end.
+    pub fn clipped(&self,f: Followed,end: usize,w: &Twist,dw: &Twist) -> Result<Followed,Unbuilt> {
         let Followed::Curve {group,ends,uv} = f else { return Ok(f) };
         let lost = || Unbuilt::failed("the fold of a contact curve not found");
         let n = uv.len();
@@ -732,24 +756,27 @@ impl<'a> Smooth<'a> {
             if values[k] >= -1e-4*most { return Ok(Followed::Curve {group,ends:[q,q],uv:vec![at_uv(k);n]}) }
             return Err(Unbuilt::failed(format!("the fold of a contact curve not found: F″ {values:?} along it, its end {end} buried")))
         };
-        let ((mut f0,mut u0),(mut f1,_)) = (at[k],at[k+1]);
+        // the fold between the two points either side of it, by false position on the chord between
+        // them, each point the curve's in the plane across that chord (`across_chord`)
+        let ((mut u0,mut u1),mut fold) = ((at_uv(k),at_uv(k+1)),at_uv(k));
+        let (mut p0,mut p1) = (s.point(u0),s.point(u1));
         let (mut v0,mut v1) = (values[k],values[k+1]);
-        let mut fold = u0;
+        let grain = 1e-14*(1.+norm(p0));
         for _ in 0..80 {
-            let fm = (f0-v0*(f1-f0)/(v1-v0)).clamp(f0+(f1-f0)/64.,f1-(f1-f0)/64.);
-            // (from the chord's point there where the bracket starts at an end, where the fraction
-            // has no gradient)
-            let seed = if f0 == 0. || f1 == 1. { foot(s,crate::util::space::lerp(ends[0],ends[1],fm),u0).0 } else { u0 };
-            fold = self.on_curve(group,w,ends[0],ends[1],fm,seed).ok_or_else(|| Unbuilt::failed(format!("the fold of a contact curve not followed, at {fm} between {f0} and {f1}")))?;
+            if distance(p0,p1) <= grain { break }
+            let part = (v0/(v0-v1)).clamp(1./64.,63./64.);
+            let seed: Uv = std::array::from_fn(|i| u0[i]+part*(u1[i]-u0[i]));
+            fold = self.across_chord(group,w,p0,p1,part,seed).ok_or_else(|| Unbuilt::failed(format!("the fold of a contact curve not followed, at {part} between {p0:?} and {p1:?}")))?;
             let vm = rate(fold)?;
-            if vm == 0. || (f1-f0) <= 1e-15 { break }
-            if (vm < 0.) == (v0 < 0.) { (f0,u0,v0) = (fm,fold,vm) } else { (f1,v1) = (fm,vm) }
+            if vm == 0. { break }
+            if (vm < 0.) == (v0 < 0.) { (u0,p0,v0) = (fold,s.point(fold),vm) } else { (u1,p1,v1) = (fold,s.point(fold),vm) }
         }
         let x = s.point(fold);
+        let f0 = fraction(x,ends[0],ends[1]);
         let new = if end == 0 { [x,ends[1]] } else { [ends[0],x] };
         let seeds: Vec<Uv> = (0..n).map(|i| {
             let f = (i+1) as f64/(n+1) as f64;
-            let whole = if end == 0 { f0+(1.-f0)*f } else { f1*f };
+            let whole = if end == 0 { f0+(1.-f0)*f } else { f0*f };
             at.iter().min_by(|x,y| (x.0-whole).abs().total_cmp(&(y.0-whole).abs())).unwrap().1
         }).collect();
         let held: Vec<Option<Uv>> = seeds.iter().enumerate().map(|(i,&u)| self.on_curve(group,w,new[0],new[1],(i+1) as f64/(n+1) as f64,u)).collect();
@@ -1163,7 +1190,7 @@ impl<'a> Smooth<'a> {
 
     /// The posed tracked piece `q` of `state` followed on to `s` exactly (`Row` piece): its ends'
     /// roots sought from where they were, its points from where they were.
-    fn followed(&self,state: &State,q: usize,w: &Twist) -> Result<Followed,Unbuilt> {
+    pub fn followed(&self,state: &State,q: usize,w: &Twist) -> Result<Followed,Unbuilt> {
         let lost = || Unbuilt::failed("a root of the contact lost between two stations");
         let root = |k: usize| -> Result<f64,Unbuilt> { let r = state.roots[k]; self.root_near(r.chain,r.group,r.x,w).ok_or_else(lost) };
         Ok(match &state.pieces[q] {
@@ -1245,13 +1272,13 @@ const JOINED: f64 = 1e-8;
 /// or a stretch's ends' numbers along its chain and their lengths along it (`Smooth::arc`), read
 /// once for every point of it.
 #[derive(Clone,Debug)]
-enum Followed { Curve { group: usize,ends: [V;2],uv: Vec<Uv> },Stretch { chain: usize,x: [f64;2],s: [f64;2] } }
+pub enum Followed { Curve { group: usize,ends: [V;2],uv: Vec<Uv> },Stretch { chain: usize,x: [f64;2],s: [f64;2] } }
 
 /// **How a contact curve stands to its sweep's fold** (`Smooth::folding`): wholly where the wall it
 /// sweeps is the boundary (`F″ ≥ 0`), wholly buried past the fold, folded once with the buried
 /// stretch at its end `0` or `1`, or folded more than once.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum Folding { Real,Buried,Folded(usize),Mixed }
+pub enum Folding { Real,Buried,Folded(usize),Mixed }
 
 /// A ruled screw has S_uu = 0 and its other partials turn about the
 /// axis. Differencing these rates loses the sign beside a fold on the

@@ -37,7 +37,8 @@ pub struct Constraint {
     /// since the flattener settles a `param` to its number, and the callout draws `w`.  Set by
     /// the elaborator where the statement is the document's own text — at the root, or in a
     /// component body written in this file, whose formula over its formals is true of every
-    /// instance (`program::relations::written`); a module's body and a block's copies draw the
+    /// instance, one that is a formal alone as the call gives it (`program::relations::written`,
+    /// #143); a module's body and a block's copies draw the
     /// number.  Presentation, like `class`: nothing that solves reads it, and writing a number
     /// (`set_num`, `expr::set_dimension`) drops it.
     pub written: Option<String>,
