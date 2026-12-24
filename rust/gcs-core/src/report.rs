@@ -2086,13 +2086,60 @@ fn nearest_text(n: &crate::clear::Nearest) -> String {
 /// Where a solid is written, where the reader has a place to say (`engine.sv:46:1`).
 type Site<'a> = &'a dyn Fn(usize) -> Option<String>;
 
-/// The two solids of a pair, each at its statement.
-fn meeting_pair(sk: &crate::model::Sketch, m: &crate::clear::Meeting, site: Site) -> String {
-    let said = |i: usize| match site(i) {
+/// Solid `i`, at its statement where the reader has a place to say.
+fn solid_at(sk: &crate::model::Sketch, i: usize, site: Site) -> String {
+    match site(i) {
         Some(at) => format!("`{}` ({at})", sk.solid_name(i)),
         None => format!("`{}`", sk.solid_name(i)),
+    }
+}
+
+/// **What building every solid came to** (`brep::export::all_built`, #1056), a line each: how many
+/// were built and what it came to, then each that holds no material with the statement that emptied
+/// it, and each that did not build with why.
+pub fn all_built_text(sk: &crate::model::Sketch, found: &crate::brep::export::AllBuilt, site: Site)
+    -> Vec<String> {
+    let unbuilt = found.refused.len() + found.drawn.len();
+    let mut head = format!("build: {}", counted(found.solids.len(), "solid"));
+    head += &match found.empty.len() {
+        0 if unbuilt == 0 => ": each holds material".to_string(),
+        0 => String::new(),
+        n => format!(": {n} empty"),
     };
-    format!("{} and {}", said(m.a), said(m.b))
+    if unbuilt > 0 {
+        head += &format!("{} {unbuilt} not built", if found.empty.is_empty() { ":" } else { "," });
+    }
+    let mut lines = vec![head];
+    for (i, why) in &found.empty {
+        lines.push(format!("  {} is empty: {why}", solid_at(sk, *i, site)));
+    }
+    for (i, why) in &found.refused {
+        lines.push(format!("  {} is not built: {why}", solid_at(sk, *i, site)));
+    }
+    for (i, u) in &found.drawn {
+        lines.push(format!("  {}", unbuilt_text(sk, *i, u)));
+    }
+    lines
+}
+
+/// `all_built_text`'s findings as data.
+pub fn all_built_json(sk: &crate::model::Sketch, found: &crate::brep::export::AllBuilt) -> Json {
+    let named = |i: usize, why: String| object([
+        ("solid", sk.solid_name(i).as_str().into()),
+        ("reason", why.as_str().into()),
+    ]);
+    let refused = found.refused.iter().map(|(i, why)| named(*i, why.clone()));
+    let drawn = found.drawn.iter().map(|(i, u)| named(*i, unbuilt_text(sk, *i, u)));
+    object([
+        ("solids", Json::Int(found.solids.len() as i64)),
+        ("empty", Json::Arr(found.empty.iter().map(|(i, why)| named(*i, why.clone())).collect())),
+        ("unbuilt", Json::Arr(refused.chain(drawn).collect())),
+    ])
+}
+
+/// The two solids of a pair, each at its statement.
+fn meeting_pair(sk: &crate::model::Sketch, m: &crate::clear::Meeting, site: Site) -> String {
+    format!("{} and {}", solid_at(sk, m.a, site), solid_at(sk, m.b, site))
 }
 
 /// How deep a pair overlaps, to what it may be off.
