@@ -2043,8 +2043,8 @@ pub fn sheet_net(tube: &Tube,side: f64,(w0,w1): (f64,f64),bar: f64,stretches: &[
 
 /// **A net through `f` over the unit square, its parameters graded where it bends**: interpolated
 /// row by row and then pole by pole (as `nurbs::fit_net`) at parameters that start even and are
-/// halved, interval by interval, where the net misses `f` at an interval's middle by more than
-/// `bar` along any row or column where `kept` — each neighbour halved too where it would stand more than twice
+/// halved, interval by interval, where the net misses `f` at an interval's middle, or where every
+/// middle holds loses whole turns beside it (`nurbs::BESIDE`), by more than `bar` along any row or column where `kept` — each neighbour halved too where it would stand more than twice
 /// as wide (the grading kept within a factor two, structural, so the interpolant does not ring) —
 /// until none does. None where `f` is not read or a way asks more than `MOST_GRADED` points.
 fn fit_graded<Row: Fn(f64) -> V + Sync>(row: &(dyn Fn(f64) -> Row + Sync),kept: &(dyn Fn(f64,f64) -> bool + Sync),degree: usize,nu: usize,nv: usize,bar: f64) -> Option<(crate::nurbs::Net,f64)> {
@@ -2060,20 +2060,32 @@ fn fit_graded<Row: Fn(f64) -> V + Sync>(row: &(dyn Fn(f64) -> Row + Sync),kept: 
         // across the other axis, keeping the same point summation order.
         let ub = us.iter().map(|&u| net.basis(0,u)).collect::<Option<Vec<_>>>()?;
         let vb = vs.iter().map(|&v| net.basis(1,v)).collect::<Option<Vec<_>>>()?;
-        let eu: Vec<f64> = indices(us.len()-1,|i| {
-            let u = 0.5*(us[i]+us[i+1]);
+        let across = |w: f64| -> Vec<f64> { indices(us.len()-1,|i| {
+            let u = us[i]+w*(us[i+1]-us[i]);
             let bu = net.basis(0,u).expect("the fitted degree");
             (0..vs.len()).filter(|&j| kept(u,vs[j]))
                 .map(|j| distance(net.point_by(&bu,&vb[j]),sites[j](u))).fold(0.,f64::max)
-        });
-        let ev: Vec<f64> = indices(vs.len()-1,|j| {
-            let v = 0.5*(vs[j]+vs[j+1]);
+        }) };
+        let along = |w: f64| -> Vec<f64> { indices(vs.len()-1,|j| {
+            let v = vs[j]+w*(vs[j+1]-vs[j]);
             let bv = net.basis(1,v).expect("the fitted degree");
             let f = row(v);
             (0..us.len()).filter(|&i| kept(us[i],v))
                 .map(|i| distance(net.point_by(&ub[i],&bv),f(us[i]))).fold(0.,f64::max)
-        });
-        let worst = eu.iter().chain(&ev).fold(0f64,|m,&e| m.max(e));
+        }) };
+        let (mut eu,mut ev) = (across(0.5),along(0.5));
+        let most = |eu: &[f64],ev: &[f64]| eu.iter().chain(ev).fold(0f64,|m,&e| m.max(e));
+        let mut worst = most(&eu,&ev);
+        // (a net whose middles hold is read beside them for whole turns lost before it is kept,
+        // `nurbs::BESIDE`, `nurbs::wound`; one that has lost none is kept as it is)
+        let middles = [most(&eu,&[]),most(&[],&ev)];
+        for w in crate::nurbs::BESIDE {
+            if worst > bar { break }
+            for (e,more,middle) in [(&mut eu,across(w),middles[0]),(&mut ev,along(w),middles[1])] {
+                for (a,b) in e.iter_mut().zip(more) { if crate::nurbs::wound(b,middle,bar) { *a = b } }
+            }
+            worst = most(&eu,&ev);
+        }
         if debug() {
             let hist = |ts: &[f64]| (0..20).map(|k| ts.iter().filter(|&&t| t >= k as f64/20. && t < (k+1) as f64/20.).count()).collect::<Vec<_>>();
             let at = |ts: &[f64],es: &[f64]| { let i = (0..es.len()).max_by(|&i,&j| es[i].total_cmp(&es[j])).unwrap(); (ts[i],es[i]) };

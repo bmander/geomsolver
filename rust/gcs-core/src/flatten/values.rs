@@ -77,6 +77,21 @@ fn out_of_reach(name: &str, vals: &Vals, scope: &Scope) -> Option<(Code, String)
     None
 }
 
+/// What a reading of `name` as a number is told besides where `name` is `l.angle` (#46): a line
+/// has no number for which way it points, a relation states it, and the number is the relation's.
+/// Empty for every other name.
+pub(crate) fn bearing_read(name: &str) -> String {
+    match name.strip_suffix(".angle") {
+        Some(l) if !l.is_empty() => {
+            // (one the source cannot write is said by its last part)
+            let l = if crate::syntax::hidden(l) { l.rsplit('.').next().unwrap_or(l) } else { l };
+            format!("; a line's bearing is stated by a relation, `std.front.u angle(th) {l}`, and \
+                     read as that relation's own number, `th`")
+        }
+        _ => String::new(),
+    }
+}
+
 /// What a `when` asks the walk about names that are not numbers (#267): what one stands for,
 /// as one absolute name, and the faces one names.
 pub(super) trait Names {
@@ -298,7 +313,7 @@ fn claimed(
             None => {
                 let (code, e) = out_of_reach(&name, env, scope).unwrap_or_else(|| (Code::E101,
                     format!("`{name}` is not a number here: a claim over values compares the \
-                             numbers the document names")));
+                             numbers the document names{}", bearing_read(&name))));
                 return Err(said(code, e));
             }
             Some(Aff { free: Some(u), .. }) => {
@@ -392,7 +407,8 @@ fn measured(text: &str, c: &Cond, env: &Vals, scope: &Scope)
             None => {
                 let (code, e) = out_of_reach(&name, env, scope).unwrap_or_else(|| (Code::E101,
                     format!("`{name}` is not a number here: a claim compares the numbers the \
-                             document names and what it measures of the solved drawing")));
+                             document names and what it measures of the solved drawing{}",
+                             bearing_read(&name))));
                 return Err(said(code, e));
             }
             Some(Aff { free: Some(u), .. }) => {
@@ -510,7 +526,7 @@ fn unbound_read<T: Table + ?Sized>(n: &str, env: &T, declared: &BTreeMap<String,
             return format!("`{owner}` has {has}, not `{member}`");
         }
     }
-    format!("`{n}` is not a number here — nothing in scope gives it one")
+    format!("`{n}` is not a number here — nothing in scope gives it one{}", bearing_read(n))
 }
 
 /// The words a text reading a definition that did not work out is refused in (#824): marked by

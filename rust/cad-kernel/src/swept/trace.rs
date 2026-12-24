@@ -1057,11 +1057,35 @@ impl<'s> Layout<'_,'s> {
 /// cutter's faces (`face_name` of a station's tag) and carried out of the blank
 /// (`sheet::carry_out`); held to a tolerance, a fit that misses is refined where it misses.
 /// Positions are millimetres, `scale` of them a model unit.
+///
+/// **The envelope may pass the blank in several patches** (#699: a torus rolled past a post leaves a
+/// piece above its groove, bounded by contacts a third of a turn round the tube from the
+/// groove's), and the material another patch bounds is parted from what the sweep removes by no
+/// sheet but one laid over it: the split's cell holds both, and is judged by a few points of it. So
+/// every contact in the blank that the cutter's grid finds (`Cutter::held`) lies on the sheet, or the
+/// cut is refused, saying where.
 pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: Inside,near: &(dyn Fn(V) -> f64+Sync),
     tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<Fitted,Refused> {
     let mut tracer = Tracer {chart,scale,inside,unit:1.,debug:false};
-    let started = crate::util::clock::Instant::now();
     let reach = cutter.reach(&tracer).at(Stage::Reach)?;
+    let fitted = sheet_over(name,cutter,&mut tracer,&reach,near,tolerance,face_name,say)?;
+    let held = cutter.held(&tracer,near,&reach).at(Stage::Reach)?;
+    let contacts: Vec<(V,V)> = held.iter().map(|c| (c.position,c.normal)).collect();
+    if let Some(c) = super::sheet::first_off(&fitted,&contacts,tracer.unit).map(|k| held[k]) {
+        return Err(Refused::at(Stage::Reach,format!("`{name}`: its contacts reach the blank at {:?} (time {:.1} degrees), apart from \
+            the sheet laid over the others: an envelope passing the blank in two patches needs a sheet over each, and what one \
+            alone leaves is not the body",c.position.map(|x| (x*1e4).round()/1e4),c.time.to_degrees())))
+    }
+    Ok(fitted)
+}
+
+/// The sheet of the contacts `reach` runs over (`traced_sheet`), at the unit its walk gives, which the
+/// tracer keeps.
+#[allow(clippy::too_many_arguments)]
+fn sheet_over(name: &str,cutter: &Cutter,tracer: &mut Tracer,reach: &super::cutter::Reach,
+    near: &(dyn Fn(V) -> f64+Sync),tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<Fitted,Refused> {
+    let (chart,scale,inside) = (tracer.chart,tracer.scale,tracer.inside);
+    let started = crate::util::clock::Instant::now();
     // the cut's own length: the faces its walk runs over at the band's middle station. A prism's
     // cut stays at unit one: its stations are millimetres along it and its crease's fan is laid
     // when the cutter is read (`CREASE_SCALE`), so its own scale is not yet the cutter's (open)
@@ -1069,8 +1093,9 @@ pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: I
         cutter.profile(angle)?.into_iter().find(|l| l.index_of(reach.start.face).is_some() && l.index_of(reach.end.face).is_some())
             .ok_or_else(|| KernelError::failed("no section loop carries the profile at a station of the band"))
     };
-    let walked = carrying(0.5*(reach.stations[0]+reach.stations[1])).and_then(|l| l.walked(&reach)).at(Stage::Reach)?;
+    let walked = carrying(0.5*(reach.stations[0]+reach.stations[1])).and_then(|l| l.walked(reach)).at(Stage::Reach)?;
     if cutter.revolved() { tracer.unit = walked/REFERENCE_WALK; }
+    let tracer = &*tracer;
     let unit = tracer.unit;
     let width = reach.stations[1]-reach.stations[0];
     let band = if cutter.revolved() { format!("{:.1} degrees",width.to_degrees()) } else { format!("{width:.2} mm") };
@@ -1081,7 +1106,7 @@ pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: I
     // a station: the section loop carrying the reach's walk, and the window between its anchors
     let station_at = |angle: f64| -> Result<Station,TraceError> {
         let profile = carrying(angle)?.scaled(unit);
-        let window = Cutter::range(&profile,&reach,0.)?;
+        let window = Cutter::range(&profile,reach,0.)?;
         let cutter = &cutter;
         let starts = profile.starts();
         Ok(Station {length:profile.augmented_length(),window,sample:Box::new(move |s| cutter.sample(&profile,s)),starts})

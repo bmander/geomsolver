@@ -14,6 +14,7 @@
 import { install, modulesKey, type Handed } from '../core/modules.js';
 import { ExactBuilder, objectJobs, type ExactProgress, type ObjectJob } from '../core/objects.js';
 import { Document } from '../core/program.js';
+import { core } from '../core/wasm.js';
 
 /** The drawing a job is of, as the page holds it. */
 export interface Drawing {
@@ -40,6 +41,12 @@ export interface BuildReply {
   display?: Uint8Array;
   refused?: string;
   ms?: number;
+  /** Of `ms`, what went on having the page's drawing in hand: nearly nothing but for a worker's
+   *  first job of a drawing, which reads it. */
+  read?: number;
+  /** The bytes this worker's core holds, said with a build: it grows and is never given back, so
+   *  this is the most the worker has needed. */
+  memory?: number;
 }
 
 export class BuildWork {
@@ -112,6 +119,7 @@ export class BuildWork {
     if (this.dropped.delete(id)) return;
     const started = performance.now();
     let builder: ExactBuilder;
+    let read = 0;
     try {
       let { doc, fresh } = this.document(ask.drawing);
       // a document kept across a numeric edit that names the job otherwise is read afresh, once:
@@ -119,6 +127,7 @@ export class BuildWork {
       if (!fresh && this.unpaired(job)) doc = this.read(ask.drawing, modulesKey(ask.drawing.modules));
       const why = this.unpaired(job);
       if (why) throw new Error(why);
+      read = performance.now() - started;
       builder = ExactBuilder.create(doc.sketch, job.solid);
     } catch (e) {
       refuse(e, started);
@@ -133,7 +142,8 @@ export class BuildWork {
         const progress = builder.progress();
         if (built) {
           const display = builder.display();
-          this.post({ id, key, progress, display, ms: performance.now() - started }, [display.buffer]);
+          this.post({ id, key, progress, display, ms: performance.now() - started, read,
+                      memory: core().memory.buffer.byteLength }, [display.buffer]);
           return;
         }
         this.post({ id, key, progress });

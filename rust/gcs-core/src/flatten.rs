@@ -65,7 +65,7 @@ pub(crate) use keys::{frame_datum, frame_datums, frame_instance, image, image_da
                       is_probe};
 use crate::lowering::Lowered;
 
-pub(crate) use values::{substitute_with, value_aff, value_read};
+pub(crate) use values::{bearing_read, substitute_with, value_aff, value_read};
 use values::{free, typed, value_of, reads_geometry};
 use resolve::Lookup;
 use table::{Table, Vals};
