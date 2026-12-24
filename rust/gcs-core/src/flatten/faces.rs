@@ -447,8 +447,10 @@ impl Walk<'_> {
         let Some(Side { abs, .. }) = sides.iter().find(|e| e.name == path) else {
             let sides: Vec<String> = sides.iter().map(|e| format!("`{}`", e.name)).collect();
             return Err(format!("`{said}` names no face: a face family has `start`, `end` and a \
-                                side for each edge its station's face names, here {}",
-                               sides.join(", ")));
+                                side for each edge its station's face names{}", match sides.len() {
+                0 => " — here it names none".to_string(),
+                _ => format!(", here {}", sides.join(", ")),
+            }));
         };
         if !(t.lines.contains(abs) || t.rounds.contains(abs)) {
             return Err(format!("`{said}`: only what a line, a circle or an arc sweeps is a set yet"));
