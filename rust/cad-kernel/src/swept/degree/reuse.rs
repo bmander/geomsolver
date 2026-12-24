@@ -139,7 +139,7 @@ impl Envelope<'_> {
         // The cutoff applies to boxes only. A root can converge outside
         // the box, so the forward hits cannot simply be appended later.
         self.index.visit(line, -self.tol * 1e9, |id, s| {
-            let result = self.solve(s, line, midpoint(s));
+            let result = self.solve_from(s, line, midpoint(s), None, &hits);
             forward.attempts.push((id, result));
             if let Some(h) = result {
                 self.push_event(&mut hits, h);
@@ -169,7 +169,7 @@ impl Envelope<'_> {
                     saved = rest;
                     result
                 }
-                _ => self.solve(s, line, midpoint(s)),
+                _ => self.solve_from(s, line, midpoint(s), None, &hits),
             };
             if let Some(h) = result {
                 self.push_event(&mut hits, h);
@@ -200,41 +200,15 @@ impl Envelope<'_> {
         }
         let seeds = self.index.crossed(line);
         for s in &seeds {
-            self.solve_corners(s, line, |h| self.push_event(&mut hits, h));
+            self.solve_corners(s, line, &mut hits, |hits, h| self.push_event(hits, h));
         }
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         if !balanced(&hits, dir) {
             // Independent starts, ordered reduction. When tracing several
             // branches concurrently, par::threads() already returns one.
-            let batch = |s: &Seed, push: &mut dyn FnMut(Hit)| {
-                let n = 4;
-                for i in 0..n * n * n {
-                    if (0..3).any(|k| s.hi[k] == s.lo[k] && (i / [1, n, n * n][k]) % n != 0) {
-                        continue;
-                    }
-                    let x = [0, 1, 2].map(|k| {
-                        s.lo[k]
-                            + (s.hi[k] - s.lo[k]) * (((i / [1, n, n * n][k]) % n) as f64 + 0.5)
-                                / n as f64
-                    });
-                    if let Some(h) = self.solve(s, line, x) {
-                        push(h);
-                    }
-                }
-            };
-            if seeds.len() >= 32 && crate::util::par::threads() > 1 {
-                let groups = crate::util::par::map(&seeds, |s| {
-                    let mut v = Vec::new();
-                    batch(s, &mut |h| v.push(h));
-                    v
-                });
-                for h in groups.into_iter().flatten() {
-                    self.push_event(&mut hits, h);
-                }
-            } else {
-                for s in seeds {
-                    batch(s, &mut |h| self.push_event(&mut hits, h));
-                }
+            let found = crate::util::par::map(&seeds, |s| self.solve_parts(s, line, &hits));
+            for h in found.into_iter().flatten() {
+                self.push_event(&mut hits, h);
             }
             self.recover_returns(line, dir, &mut hits);
             hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));

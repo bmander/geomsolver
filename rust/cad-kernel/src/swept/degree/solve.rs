@@ -61,15 +61,40 @@ pub(super) enum Source {
     Curve(V, V),
 }
 
+// Whether a step of Newton's method from `prior` to `x` contracts on the
+// root `h` fast enough that it goes on to it and to no other. An error cut
+// to a tenth puts any root nearby at eight times the distance. See
+// lean/NewtonBasin.lean.
+fn settles(seed: &Seed, h: &Hit, prior: V, x: V) -> bool {
+    let error = |x: V| {
+        (0..3).fold(0f64, |m, k| {
+            let size = seed.hi[k] - seed.lo[k];
+            let d = (x[k] - h.args[k]).abs();
+            m.max(if size > 0. { d / size } else { 0. })
+        })
+    };
+    h.generator == seed.g && {
+        let now = error(x);
+        now < 0.05 && now <= 0.1 * error(prior)
+    }
+}
+
 /// How far across a cell its corner starts lie.
-pub(super) const CORNERS: [f64; 2] = [0.08, 0.92];
+const CORNERS: [f64; 2] = [0.08, 0.92];
 pub(super) fn corner(lo: f64, hi: f64, side: usize) -> f64 {
     lo + (hi - lo) * CORNERS[side]
 }
 
 impl Envelope<'_> {
-    /// Newton's method from each corner of a cell, in order.
-    pub(super) fn solve_corners(&self, s: &Seed, line: Line, mut f: impl FnMut(Hit)) {
+    /// Newton's method from each corner of a cell, in order. `f` adds a
+    /// root to those found.
+    pub(super) fn solve_corners(
+        &self,
+        s: &Seed,
+        line: Line,
+        found: &mut Vec<Hit>,
+        f: impl Fn(&mut Vec<Hit>, Hit),
+    ) {
         let sources = self.index.corners(s);
         let poses = self.corner_poses(s);
         for i in 0..8 {
@@ -81,9 +106,56 @@ impl Envelope<'_> {
                 pose: &poses[i >> 2],
                 source: sources.get(i & 3),
             });
-            if let Some(h) = self.solve_from(s, line, x, known) {
-                f(h)
+            if let Some(h) = self.solve_from(s, line, x, known, found) {
+                f(found, h)
             }
+        }
+    }
+    /// The same from the centres of 64 parts of a cell. The roots found
+    /// may repeat.
+    pub(super) fn solve_parts(&self, s: &Seed, line: Line, known: &[Hit]) -> Vec<Hit> {
+        const N: usize = 4;
+        let mut found = known.to_vec();
+        let at = |k: usize, i: usize| {
+            s.lo[k] + (s.hi[k] - s.lo[k]) * (i as f64 + 0.5) / N as f64
+        };
+        let last = [0, 1, 2].map(|k| if s.hi[k] == s.lo[k] { 1 } else { N });
+        // The poses and sources are shared among the starts.
+        let poses = (0..last[2])
+            .map(|i| self.pose(at(2, i)))
+            .collect::<Option<Vec<_>>>();
+        let Some(poses) = poses else {
+            return vec![];
+        };
+        let mut sources = Vec::with_capacity(N * N);
+        for j in 0..last[1] {
+            for i in 0..last[0] {
+                sources.push(self.source(s.g, [at(0, i), at(1, j)]));
+            }
+        }
+        for (t, pose) in poses.iter().enumerate() {
+            for (i, source) in sources.iter().enumerate() {
+                let x = [at(0, i % last[0]), at(1, i / last[0]), at(2, t)];
+                let known = Known {
+                    pose,
+                    source: source.as_ref(),
+                };
+                found.extend(self.solve_from(s, line, x, Some(known), &found));
+            }
+        }
+        found.split_off(known.len())
+    }
+    fn source(&self, g: Generator, uv: Uv) -> Option<Source> {
+        match g {
+            Face(i) => derivatives(&self.tool.faces()[i].surface, uv).map(Source::Patch),
+            Edge(i) => match &self.tool.edge(self.edges[i]).curve {
+                EdgeCurve::Curve(c) => {
+                    let (p, a) = c.d1(uv[0]);
+                    Some(Source::Curve(p, a))
+                }
+                _ => None,
+            },
+            _ => None,
         }
     }
     fn corner_poses(&self, s: &Seed) -> Option<&[Motion; 2]> {
@@ -149,16 +221,19 @@ impl Envelope<'_> {
     }
 
     pub(super) fn solve(&self, seed: &Seed, line: Line, x: V) -> Option<Hit> {
-        self.solve_from(seed, line, x, None)
+        self.solve_from(seed, line, x, None, &[])
     }
 
-    /// `solve`, with what it would evaluate at `x` if already known.
+    /// `solve`, with what it would evaluate at `x` if already known. None
+    /// also where it closes in on one of the roots `found` on this line,
+    /// which would only be found again.
     pub(super) fn solve_from(
         &self,
         seed: &Seed,
         line: Line,
         mut x: V,
         mut known: Option<Known>,
+        found: &[Hit],
     ) -> Option<Hit> {
         let size = sub(seed.hi, seed.lo);
         // Only the first Newton iterate can use the exact midpoint.
@@ -371,7 +446,7 @@ impl Envelope<'_> {
                     self.unwrap_face(i, &mut x);
                 }
             }
-            if x == prior {
+            if x == prior || found.iter().any(|h| settles(seed, h, prior, x)) {
                 return None;
             }
         }
