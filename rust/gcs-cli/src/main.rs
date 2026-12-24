@@ -1305,7 +1305,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                         // drawn from its field or its facets is in the picture, and said against it
                         // as not built, the run not failed: an export of it is refused (#762)
                         let unbuilt = drawn.unbuilt.iter().filter(|u| !said.contains(u));
-                        for why in drawn.missing.iter().chain(unbuilt).chain(&drawn.slivers) {
+                        for why in drawn.missing.iter().chain(unbuilt).chain(&drawn.slivers)
+                            .chain(&drawn.empty) {
                             eprintln!("solventc: {path}: {why}");
                         }
                         if !drawn.missing.is_empty() { code = 1; }

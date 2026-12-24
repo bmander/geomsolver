@@ -1982,6 +1982,36 @@ fn a_picture_missing_a_solid_fails_naming_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A picture of nothing says what emptied it** (#1056): a body two solids standing apart leave
+/// no material was "the section takes away everything there is to draw", with no section asked.
+/// It is refused in the words its export is, naming the statement; beside a solid that is there,
+/// the picture is drawn and the empty one said.
+#[test]
+fn a_picture_of_an_empty_solid_says_what_emptied_it() {
+    let dir = std::env::temp_dir().join(format!("solventc-empty-picture-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (source,png) = (dir.join("apart.sv"),dir.join("apart.png"));
+    std::fs::write(&source,"unit mm\nuse std\nuse std.solids (common)\nin std.top {\n  a := point\n  \
+        fix((0, 0)) a\n  b := point\n  fix((50, 0)) b\n  c := circle(center: a) hint(r: 5)\n  \
+        radius(5mm) c\n  d := circle(center: b) hint(r: 5)\n  radius(5mm) d\n}\n\
+        p := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n\
+        q := solid(std.solids.Prism(face(d), from: 0mm, to: 5mm))\n\
+        body := solid(p)\nq common body\n\
+        peg := solid(std.solids.Prism(face(c), from: 10mm, to: 15mm))\n").unwrap();
+    let (source,png) = (source.to_str().unwrap(),png.to_str().unwrap());
+    let why = "`body` is empty: `q common body` leaves no material, so there is nothing to draw";
+    let out = run(&[source,"--png",png,"--solid","body"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(),Some(1),"{said}");
+    assert!(said.contains(why) && !said.contains("section"),"{said}");
+    assert!(!std::path::Path::new(png).exists(),"a refused picture is not written");
+    let out = run(&[source,"--png",png]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(),Some(0),"{said}");
+    assert!(said.contains(why) && std::path::Path::new(png).exists(),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A picture of a solid not built says so** (#762): a bracket whose round the lowering refuses
 /// (`refused_post(false)`) is drawn from its field — the picture written, the run not failed —
 /// and said against the picture as not built, in the words an export refuses it with; so a quick
