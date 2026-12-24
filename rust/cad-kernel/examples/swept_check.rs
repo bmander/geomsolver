@@ -26,8 +26,8 @@
 //! Nothing of `src/swept` is used but the reader of the JSON. The pose is written here again and
 //! compared with `Trajectory`. The signed distance is this file's: a triangle tree gives a coarse
 //! value and seeds, Newton feet on the exact surfaces and edge curves the fine one. The kernel
-//! gives the evaluators of surfaces and curves and the mesh, which is checked closed, on its faces
-//! and of the stated sag.
+//! gives the evaluators of surfaces and curves and the mesh, which is checked closed, and
+//! whose sag is measured, not taken as stated.
 use cad_kernel::{
     mesh,
     swept::dump,
@@ -417,8 +417,40 @@ impl Solid {
         };
         let off: Vec<f64> = read.iter().map(|r| r.1).collect();
         s.reseed(off);
+        s.measure();
         s.sides();
         Ok(s)
+    }
+
+    /// The mesher's sag is not all its own: a wavy edge can pass the few points it tests of a
+    /// chord. So the edges' own points are held to the triangles of the faces they bound, and the
+    /// sag is the furthest found, with a margin.
+    fn measure(&mut self) {
+        let most = 0.1;
+        let far = par::indices(self.segs.len(), |i| {
+            let (p, e) = (self.segs[i].p[0], self.segs[i].edge as usize);
+            let one = |f: u32| {
+                let d2 = |i: u32| {
+                    if self.of[i as usize] != f {
+                        return f64::MAX;
+                    }
+                    distance_squared(p, on_triangle(p, self.tri(i)).0)
+                };
+                self.tree.nearest(p, most * most, d2).map_or(most, |x| x.1.sqrt())
+            };
+            self.uses[e].iter().map(|u| (one(u.0), e, u.0)).fold((0., 0, 0), |a, b| {
+                if b.0 > a.0 { b } else { a }
+            })
+        });
+        let over = far.iter().filter(|x| x.0 > 1.01 * self.sag).map(|x| (x.1, x.2));
+        let over: std::collections::BTreeSet<_> = over.collect();
+        let worst = far.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        println!(
+            "  the mesh leaves edges by {:.2e} at most, edge {} on face {}; by more than its sag \
+             at {} uses",
+            worst.0, worst.1, worst.2, over.len()
+        );
+        self.sag = self.sag.max(1.1 * worst.0);
     }
 
     /// An inverse can land on another layer of a folded sheet. Seeds off their triangles by more
@@ -748,6 +780,10 @@ impl Solid {
     }
     /// A random point of a triangle put on its surface: its face, normal and place.
     fn sample(&self, i: usize, g: &mut Rng) -> (u32, P, P) {
+        let (f, x, n, _) = self.sample_uv(i, g);
+        (f, x, n)
+    }
+    fn sample_uv(&self, i: usize, g: &mut Rng) -> (u32, P, P, [f64; 2]) {
         let [a, b, c] = self.tri(i as u32);
         let (mut u, mut v) = (g.next(), g.next());
         if u + v > 1. {
@@ -757,7 +793,7 @@ impl Solid {
         let f = self.of[i];
         let (uv, x) = self.foot(f, q, self.seeds[i]);
         let face = &self.b.faces()[f as usize];
-        (f, x, normal(&face.surface, uv, face.reversed))
+        (f, x, normal(&face.surface, uv, face.reversed), uv)
     }
     /// Triangles drawn by area: `n` over the solid, and at least `least` on each face.
     fn draw(&self, n: usize, least: usize, g: &mut Rng) -> Vec<usize> {
@@ -1220,11 +1256,14 @@ fn self_test(boat: &Solid, n: usize) -> Result<(), String> {
 }
 
 fn boundary(shell: &Solid, sweep: &Sweep, n: usize) {
-    let picks = shell.draw(n, 40, &mut Rng::of(3, 0));
+    let picks = shell.draw(n, n / 1000, &mut Rng::of(3, 0));
     let name = |f: u32| shell.b.faces()[f as usize].name.joined();
+    let sides = par::indices(shell.b.faces().len(), |f| trims(&shell.b, f));
     let faces = par::indices(picks.len(), |i| {
-        let (f, x, m) = shell.sample(picks[i], &mut Rng::of(4, i as u64));
-        let kept = shell.trimmed(f, x);
+        let (f, x, m, uv) = shell.sample_uv(picks[i], &mut Rng::of(4, i as u64));
+        // held to the trims in space, and by its own parameters: a foot can run on to another
+        // layer of a folded surface, past the trims and yet near the face
+        let kept = shell.trimmed(f, x) && winds(&sides[f as usize], uv);
         let (d, t) = sweep.phi(x, f64::MIN);
         (f, x, d, t, kept, if kept { proved(sweep, x, d, m) } else { None })
     });
@@ -1242,7 +1281,16 @@ fn boundary(shell: &Solid, sweep: &Sweep, n: usize) {
     println!("  mean signed phi {mean:.2e}");
     let bad: Vec<_> = faces.iter().filter(|r| r.2.abs() > CLAIM).collect();
     first("face points with |phi| above 1e-3", &bad, |r| {
-        format!("{} [{}] {:.6?} phi {:.3e} at t {:.7}", name(r.0), r.0, r.1, r.2, r.3)
+        // the sweep's own point nearest p, and how far the shell is from it
+        let m = at(r.3);
+        let q = m.back(r.1);
+        let y = m.go(sweep.boat.exact(q, sweep.boat.coarse(q)).foot);
+        let (d, back) = (sweep.phi(y, f64::MIN).0, shell.exact(y, shell.coarse(y)).d);
+        format!(
+            "{} [{}] {:.6?} phi {:.3e} at t {:.7}; the nearest swept point has phi {d:.0e} and \
+             stands {back:.2e} from the shell",
+            name(r.0), r.0, r.1, r.2, r.3
+        )
     });
     recheck(sweep, bad.iter().map(|r| (r.1, r.2)).collect());
     // and some at random, the kernel's reading being an upper bound of phi as this file's is
