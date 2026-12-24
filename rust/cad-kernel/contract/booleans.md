@@ -291,6 +291,18 @@ axis within the reach of the lobe's).
 **Not yet**: a boss of the lobe's radius whose axis stands `1e-6` to `1e-5` off the lobe's is
 refused.
 
+## An edge's touch of a surface is on the face where its foot there is
+
+**Gate:** `brep::a_cube_trimmed_by_nearly_its_midsphere_is_pinched_as_by_it`.
+
+An edge touches a surface within a reach, so where it touches it stands off the surface by up to that.
+**Whether the touch is on the face is asked of its foot on the surface**, not of the edge's own point
+(#711): where the foot lies on the face's boundary, a ball's own seam, the edge's point is off that
+boundary by as much as off the surface, and past the tolerance was read outside the face. The touch
+was lost, and with it the vertex every meeting through it shares: a cube in common with a ball a
+tolerance larger than the one through its edges' middles was refused, "two of its cells joined round
+an edge". A crossing is on the surface, and is read where it is.
+
 ## Two exact faces no way apart round an edge are ordered by where they stand
 
 **Gate:** `raster_moves::two_passes_cut_move_by_move_are_the_path_cut_at_once`.

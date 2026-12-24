@@ -2185,7 +2185,12 @@ impl<'a> Arrangement<'a> {
                     let t = if touch { t } else { on_surface(c,e.t,self.located[other].read_surface(fi),t,tol).unwrap_or(t) };
                     let lies = |q: V| f.surface.implicit(q).abs() <= tol.on_curve();
                     let (t,q) = self.on_settled((c,&bounded[s][i],s),(&lies,&[fi],other),(t,c.point(t)));
-                    let place = self.located[other].face_place(fi,q);
+                    // (**a touch is on the face where its foot on the surface is** (#711): the edge
+                    // stands off the surface there, by up to the reach a touch is found within, and
+                    // where the foot is on the face's boundary — a ball's own seam — the edge's point
+                    // is off it as far and read outside, the touch lost)
+                    let on = if touch { let r = self.located[other].read_surface(fi); r.point(r.inverse(q)) } else { q };
+                    let place = self.located[other].face_place(fi,on);
                     self.say.meets(s,i,c,fi,f,q,touch,place);
                     if place == Place::Out { continue }
                     let fresh = self.pool.pts.len();

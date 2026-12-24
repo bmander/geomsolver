@@ -975,6 +975,29 @@ fn a_cube_trimmed_by_its_midsphere_is_pinched_at_each_edges_middle() {
     close(area,PI*(300.*SQRT_2-250.));
 }
 
+/// **And so by a ball a few tolerances more or less than it** (#711), whichever way the two lie: each
+/// edge is found touching the ball, its middle off the ball by as much, and on the ball's face where
+/// its foot there is. Two of the touches lie on the ball's own seam, and read at the edge's own point
+/// were outside the face, and lost: the circles either side met at no vertex.
+#[test]
+fn a_cube_trimmed_by_nearly_its_midsphere_is_pinched_as_by_it() {
+    use cad_kernel::boolean::{boolean,Op};
+    use cad_kernel::geom::Rigid;
+    use std::f64::consts::SQRT_2;
+    let turns = [Rigid::turn([0.;3],[0.,0.,1.],0.),Rigid::turn([0.3,-0.2,0.5],[0.4,0.7,-0.3],1.1)];
+    let cube = block([-5.;3],[5.;3]);
+    for tol in [1e-9,cad_kernel::geom::tolerance(cube.size())] {
+        for k in [1.,2.,5.,-1.,-2.,-5.] {
+            for (i,turn) in turns.iter().enumerate() {
+                let (a,b) = (cube.moved(turn),ball([0.;3],5.*SQRT_2+k*tol).moved(turn));
+                let r = boolean(&a,&b,Op::Common,tol).unwrap_or_else(|e| panic!("{k} of {tol}, turn {i}: {e}"));
+                assert_eq!((r.faces().len(),r.edges().len(),r.vertices().len()),(14,24,12),"{k} of {tol}, turn {i}");
+                assert!((volume(&r)-PI*(1250.-2000.*SQRT_2/3.)).abs() < 1e-3,"{k} of {tol}, turn {i}: {}",volume(&r));
+            }
+        }
+    }
+}
+
 /// A block on the square |x|, |y| ≤ 12 under a barrel vault (brep-bench's nurbs/groin-vault): its
 /// section across y at x = −12 — floor, sides and the rational quadratic arc through (y, z) =
 /// (−12, 10), (0, 26), (12, 10), weighing 1, 3/5, 1, the arc of radius 15 about (0, 1) — swept
