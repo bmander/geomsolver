@@ -1556,6 +1556,26 @@ export class SketchView {
     return !why;
   }
 
+  /** The parameter values of the drawing where it is drawn, whatever instant is shown: what a
+   *  worker's drawing takes, and what says whether the drawing is still the one it was asked of. */
+  homeX(): Float64Array {
+    const shown = this.instant;
+    if (shown?.at == null) return this.sketch.getX();
+    params.home(this.sketch);
+    const x = this.sketch.getX();
+    params.stand(this.sketch, shown.name, shown.at);
+    return x;
+  }
+
+  /** Where in space a finding is marked: a ball, drawn over the solids (`Box3D`), or none. */
+  private _mark: { at: [number, number, number]; r: number } | null = null;
+  get mark(): { at: [number, number, number]; r: number } | null { return this._mark; }
+  setMark(mark: { at: [number, number, number]; r: number } | null): void {
+    if (mark === this._mark) return;
+    this._mark = mark;
+    this.draw();
+  }
+
   /** Where a drag along the march put the drawing (`gesture`'s scrub): the instant shown. */
   scrubbedTo(name: string, at: number): void {
     this.instant = { name, at };
