@@ -2533,3 +2533,37 @@ fn a_given_body_is_one_object_in_every_report() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// **`--where` reads a name that is another's** (#904 B9): a group's member naming geometry says
+/// where that geometry landed, by the name asked, and the group every member it names, through a
+/// group within it too, beside the numbers it carries.  An instance still says each point once, by
+/// its own name, and a name the source does not have is still said so.
+#[test]
+fn where_reads_a_groups_members() {
+    let dir = std::env::temp_dir().join(format!("solventc-where-group-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("arm.sv");
+    std::fs::write(&source, "unit mm\nuse std\ncomponent Arm(l: Length) {\n  in std.front {\n    \
+        a := point hint((1, 1))\n    b := point hint((9, 1))\n    ab := line(a, b)\n    \
+        horizontal ab\n    length(l) ab\n    fix((1mm, 1mm)) a\n  }\n  \
+        ends := {foot: a, tip: b, reach: l * 2}\n}\none := Arm(l: 9mm)\n\
+        top := {foot: one.ends.foot, arm: one.ends}\n").unwrap();
+    let said = |name: &str| {
+        let out = run(&[source.to_str().unwrap(), "--where", name]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().map(str::trim)
+            .filter(|l| l.contains(" = ") || l.starts_with("where ")).map(str::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(said("one.ends.foot"), ["one.ends.foot.x = 1", "one.ends.foot.y = 1"]);
+    assert_eq!(said("one.ends"), ["one.ends.foot.x = 1", "one.ends.foot.y = 1",
+        "one.ends.tip.x = 10", "one.ends.tip.y = 1", "one.ends.reach = 18 mm"]);
+    // through a group a group names, and one number of it
+    assert_eq!(said("top.arm.tip.x"), ["top.arm.tip.x = 10"]);
+    assert_eq!(said("top.foot"), ["top.foot.x = 1", "top.foot.y = 1"]);
+    // the instance: each of its own by its own name, and its group's number
+    assert_eq!(said("one").iter().filter(|l| l.contains(".ends.")).collect::<Vec<_>>(),
+               ["one.ends.reach = 18 mm"]);
+    assert_eq!(said("one.ends.heel"), ["where one.ends.heel: the source names nothing there"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}

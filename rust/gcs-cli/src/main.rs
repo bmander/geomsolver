@@ -1545,7 +1545,10 @@ fn wanted(
     // reaches it, or it reaches a name asked: a swept solid from its exact surface where one
     // builds, as a drawing reads it.  Never for the whole table `--json` gives unasked: the text
     // report builds nothing unasked, so the JSON costs what it costs, and `--where` asks in both
-    let asked = |n: &str| names.iter().any(|q| under(n, q) || under(q, n));
+    // (and what a name asked is another's name for, #904 B9: a group's member, a formal)
+    let through: Vec<(String, String)> = names.iter().flat_map(|q| map.read_through(q)).collect();
+    let asked = |n: &str| names.iter().chain(through.iter().map(|(_, to)| to))
+        .any(|q| under(n, q) || under(q, n));
     gcs_core::brep::export::supply_exact_where(sk, &|i| asked(&sk.solids[i].name));
     // a body measured from its material field or its facet term, its exact build refused, is said
     // so (#996): first where its field is to be meshed, which can take the run's time, and after
@@ -1566,7 +1569,14 @@ fn wanted(
     if names.is_empty() {
         return all;
     }
-    all.into_iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).collect()
+    // its own numbers, then those of what it names, said by the name asked
+    let named = through.iter().flat_map(|(shown, to)| {
+        all.iter().filter(move |(n, _)| under(n, to))
+            .map(move |(n, v)| (format!("{shown}{}", &n[to.len()..]), *v))
+    });
+    let own = all.iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).cloned();
+    let rows: std::collections::BTreeMap<String, f64> = named.chain(own).collect();
+    rows.into_iter().collect()
 }
 
 /// The numbers the document names (#596) a reader asked for, by the rule `wanted` reads

@@ -51,6 +51,10 @@ pub struct SourceMap {
     /// its names do and which of the program's components it is — what a reader asking what one
     /// instance made, and of which definition, reads (`boundary`).
     pub instances: Vec<Instanced>,
+    /// Every name that is another's (#904 B9), absolute to absolute: a group's member naming
+    /// geometry or a group (`ends := {foot: a}`), a formal and what the call gave it
+    /// (`flatten::Expansion::aliases`).  Read by what a reader asks by name (`read_through`).
+    pub(crate) called: BTreeMap<String, String>,
     /// Whether the pass read no solid's faces though a block runs over some, the drawing not
     /// solved yet (`program::at_solve::stands`): not the document's elaboration, but what its next
     /// pass stands on.
@@ -116,6 +120,41 @@ pub enum Made {
 }
 
 impl SourceMap {
+    /// **What `asked` names through a name that is another's** (#904 B9): each such name under it,
+    /// as asked, and the name it is — `arm.ends.foot` the point `arm.a`, `arm.ends` every member
+    /// of the group that names geometry, a group's within it too.  Nothing for a name that is its
+    /// own; an instance's formals are read each by its own name, never listed under the instance,
+    /// which would say again what it was given.
+    pub fn read_through(&self, asked: &str) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        // (a name of a name: each step reads one, and a chain past any document's is a cycle)
+        let mut left = vec![(asked.to_string(), asked.to_string(), 0)];
+        while let Some((shown, name, deep)) = left.pop() {
+            if deep > 64 {
+                continue;
+            }
+            // the longest part of it that is another's name, and what follows
+            let cuts = name.char_indices().filter(|(_, c)| matches!(c, '.' | '[')).map(|(k, _)| k);
+            let found = std::iter::once(name.len()).chain(cuts.collect::<Vec<_>>().into_iter().rev())
+                .find_map(|k| self.called.get(&name[..k]).map(|to| format!("{to}{}", &name[k..])));
+            if let Some(to) = found {
+                out.push((shown.clone(), to.clone()));
+                left.push((shown, to, deep + 1));
+                continue;
+            }
+            let under = format!("{name}.");
+            if self.instances.iter().any(|i| i.prefix == under) {
+                continue;
+            }
+            for (k, _) in self.called.range(under.clone()..).take_while(|(k, _)| k.starts_with(&under)) {
+                left.push((format!("{shown}{}", &k[name.len()..]), k.clone(), deep + 1));
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
     pub fn ent_named(&self, n: &str) -> Option<EntRef> {
         self.by_name.get(n).copied()
     }
@@ -428,6 +467,6 @@ crate::record!(InstPath { 0 });
 crate::record!(Instanced { path, prefix, comp, drawn });
 crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
-crate::record!(SourceMap { private_names, of_entity, of_constraint, names, writable, by_name, made, drawn,
+crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
     twin_of, image_of, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, holds, chosen,
     unseeded, joined });
