@@ -39,6 +39,13 @@ holes and all, exactly, where the drawing stands, so it is claimed and drives no
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
 
+**[0.258] A swept claim reads what the drawing measures.** `claim over t { distance(toe, ground) <=
+2mm }` is judged at every sample of `t` and reports the one it fails by most at (`refuted at t = 90
+deg, sampling 37 poses: distance(toe, ground) = 3.1 mm`), or where it holds the one with the least
+room; over an unknown the drawing is solved again at each sample. Any other statement in the body
+that is no claim about solids is E040. Through 0.257 such a comparison was judged nowhere and said
+nothing, as a relation written there was, and one with `claim` before it was E103 (#74).
+
 **[0.257] A contact's place tied to an unknown.** `q coincident(t == s + 120deg) path` stands 120
 further along the path than `p coincident(t == s) path`: a pin may be a number times a declared
 unknown plus a number, `t == 2 * s - 30deg`, the place worked out from the unknown and no equation

@@ -47,14 +47,14 @@ hw := 75mm
 kw := 105mm
 rail := -40mm
 sump := -130mm
-wall := 170mm      // the cylinder wall runs this far below the deck
 front := -25mm     // the block's front face along the crank axis
 back := 4 * P + 25mm   // and its rear face
 bulk := 14mm       // a crankcase bulkhead's thickness, at each main bearing
 rmb := rj + 2mm    // the main bearing shell, outside: the bore in the bulkhead
 wmb := 22mm        // a main bearing's length along the axis
 capd := 14mm       // the bearing cap's depth below the shell
-rbay := 84mm       // a crankcase bay's half-width: the throws sweep 77 round the axis
+rbay := 84mm       // a crankcase bay, arched about the axis: the cap bolts' heads swing 83.6 out
+wall := deck - sqrt(rbay^2 - (D / 2)^2)   // the cylinder wall runs this far below the deck, to the arch
 
 // the head: a separate casting, standing on its gasket
 gasket := 2mm      // the head gasket: the head's face stands this far off the deck
