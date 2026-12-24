@@ -11,6 +11,17 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - An edge on a face that comes to a fold of its sheet is written to STEP with
   its pcurves in both its faces: OCCT read a member swept by a tumbling torus
   0.1% too large, taking the sheet's other leaf for its edges.
+- A round along a concave crease that runs on across seams is refused where a
+  face of its side ends under the ball between the crease's ends (a pocket in
+  the wall beside a boss's foot). It was built as if the face were whole.
+- A round along a crease that closes on itself is built where the ball touches
+  other faces than the crease runs along (a pin's foot beside a housing's
+  corner), and one whose ball runs off the body there is refused. Both were
+  built up to 4% off in volume, with nothing said.
+- A lowered region's two runs either side of one shorter than they are deep are
+  unioned where they cross, not glued twice over.
+- A traced meeting's end is not moved to a point a search laid beside it: a
+  block touching a saddle at its pass was refused at a tolerance of 1e-4.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
