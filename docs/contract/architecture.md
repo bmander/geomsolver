@@ -294,7 +294,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   does not evaluate is left out, said against the picture with its solid's name (a field
   mesher's refusal names it, `EvaluatedSolid::of_field`), and the run exits 1 with the picture
   written: a picture missing a part is never taken for the whole
-  (`a_picture_missing_a_solid_fails_naming_it`).  An object drawn from its field or its facet
+  (`a_picture_missing_a_solid_fails_naming_it`).  An object with no material is no failure of the
+  picture's (#1056): it is said against it, naming the statement that emptied it as an export of it
+  does (`brep::export::empty_drawn`), the exit unchanged, and refuses the picture, in those words
+  and not a section's, only where nothing else is drawn
+  (`a_picture_of_an_empty_solid_says_what_emptied_it`).  An object drawn from its field or its facet
   term, not its exact build — a round its gate refuses, a shell whose cavity no construction
   builds — is in the picture and said against it as not built, in the core's words
   (`EvaluatedSolid::unbuilt`, `report::unbuilt_text`, solids.md; #762), the exit unchanged —

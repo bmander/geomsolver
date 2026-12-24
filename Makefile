@@ -110,9 +110,10 @@ test-slow: all
 test-ccx:
 	$(CARGO) test --manifest-path rust/Cargo.toml -p gcs-core --features gcs-core/ccx analysis_corpus::
 
-bench: wasm
+bench: wasm solventc
 	$(CARGO) run --manifest-path rust/Cargo.toml --release -p gcs-core --bin bench
 	cd web && npm run bench
+	cd web && npm run bench:open
 
 fmt:
 	$(CARGO) fmt --manifest-path rust/Cargo.toml

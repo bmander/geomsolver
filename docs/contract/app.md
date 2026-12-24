@@ -43,9 +43,11 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   renumbered into the destination and every reference follows, and a constraint comes along
   exactly when all its entities did.  `without` keeps what is not deleted, `copy` keeps the
   selection (so a clipboard is an ordinary sketch document), `paste` grafts one sketch onto
-  another at an offset, and a drag's `Part` is the same walk.  JSON is now the *export* format,
-  derived rather than canonical; `io::dumps` is still what the Rust tests and the benchmarks
-  compare against.
+  another at an offset, and a drag's `Part` is the same walk.  **The document's file is its source**
+  (#6; `web/src/app/files.ts`): Save writes `view.source` as `sketch.sv` (a draft as typed, a
+  project's file under its name), Open reads a `.sv`, and the JSON of a sketch — which holds no
+  comment, component or curve family — is only imported, never written by the app.  `io::dumps` is
+  still what the Rust tests and the benchmarks compare against.
   - **The walk's answer is a `Renumbering`**: each source entity to the one it became, each
     stated constraint to its copy, and what was made in the order it was made.  `rebuild` (a
     sketch of its own: the source's unit, presentation and root choices) and `graft_onto` (added
@@ -146,6 +148,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   it, gesture or no), and writes once at release through `edit::set_sweep` with
   `SolidSweep::thick(way, text)` (the word's arguments replaced, `checked` as every gesture edit),
   taken without an undo push so it joins the click's step.  `tests/extrude.rs` is the gate.
+  **A solid is sized again** by a double-click on it (F6, `extent.ts::sizeAgain`): the prism or the
+  revolution clicked, or the operand of a body the face is named through (`body.boss.far`), opened
+  at the size it has with the same arrow and number, and closed by a press elsewhere.  The splice
+  is `set_sweep`'s or `set_turn`'s, tried first, so what the core would refuse to rewrite is said
+  before anything is dragged; its first size is an undo step of its own, and one left at the size
+  it had keeps its text, an expression included.  A closed part's object opens the part instead.
 - **Revolve** (#162 F3): `Revolution`'s `about:` takes an **axis** lying in the face's plane as well
   as a line drawn there (`SolidDef::Revolve::axis` an `EntRef`; every reader goes through
   `Sketch::revolve_axis`, the axis in the profile plane's coordinates, `None` off the plane, within
@@ -390,7 +398,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   (above).  A face is held by the plane already lying on it (`Document.facePlane`: a prism's cap
   on its profile's plane is that plane), else by one written touching it (`sketchOnFace`, one
   undoable edit), so what is drawn follows the face (`app.test.ts`, "held to a plane, what is
-  drawn is drawn in it …", "held to a face, …").
+  drawn is drawn in it …", "held to a face, …").  **Point here**, on a face in the same menu
+  (#373), puts one point where the click met it and holds it to the face, flat or turned
+  (`Document.pointOnFace`, `edit::point_on_face`: `p0 in boundary(part.ring.section.side)`), one
+  undoable edit, the point selected; a face that is no set yet is refused in the elaborator's words
+  (`edit_datums.rs`'s `a_point_put_on_a_face_is_held_to_it`; `app.test.ts`, "a point put on a
+  face …").
   Extrude and Revolve take the
   region on the nearest plane under the pointer that has one (`planesAt`, `solids::regionAt`),
   else on the page.  A plane dropped with nothing selected, and a section turned on, are set off

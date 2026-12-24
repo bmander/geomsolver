@@ -1982,6 +1982,36 @@ fn a_picture_missing_a_solid_fails_naming_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A picture of nothing says what emptied it** (#1056): a body two solids standing apart leave
+/// no material was "the section takes away everything there is to draw", with no section asked.
+/// It is refused in the words its export is, naming the statement; beside a solid that is there,
+/// the picture is drawn and the empty one said.
+#[test]
+fn a_picture_of_an_empty_solid_says_what_emptied_it() {
+    let dir = std::env::temp_dir().join(format!("solventc-empty-picture-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (source,png) = (dir.join("apart.sv"),dir.join("apart.png"));
+    std::fs::write(&source,"unit mm\nuse std\nuse std.solids (common)\nin std.top {\n  a := point\n  \
+        fix((0, 0)) a\n  b := point\n  fix((50, 0)) b\n  c := circle(center: a) hint(r: 5)\n  \
+        radius(5mm) c\n  d := circle(center: b) hint(r: 5)\n  radius(5mm) d\n}\n\
+        p := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n\
+        q := solid(std.solids.Prism(face(d), from: 0mm, to: 5mm))\n\
+        body := solid(p)\nq common body\n\
+        peg := solid(std.solids.Prism(face(c), from: 10mm, to: 15mm))\n").unwrap();
+    let (source,png) = (source.to_str().unwrap(),png.to_str().unwrap());
+    let why = "`body` is empty: `q common body` leaves no material, so there is nothing to draw";
+    let out = run(&[source,"--png",png,"--solid","body"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(),Some(1),"{said}");
+    assert!(said.contains(why) && !said.contains("section"),"{said}");
+    assert!(!std::path::Path::new(png).exists(),"a refused picture is not written");
+    let out = run(&[source,"--png",png]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(),Some(0),"{said}");
+    assert!(said.contains(why) && std::path::Path::new(png).exists(),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A picture of a solid not built says so** (#762): a bracket whose round the lowering refuses
 /// (`refused_post(false)`) is drawn from its field — the picture written, the run not failed —
 /// and said against the picture as not built, in the words an export refuses it with; so a quick
@@ -2623,5 +2653,48 @@ fn an_assemblys_interference_is_reported_and_leaves_the_exit_code() {
     assert!(json.contains("\"interference\"") && json.contains("\"overlapping\""), "{json}");
     let plain = run(&[path]);
     assert!(!String::from_utf8_lossy(&plain.stdout).contains("interference: "), "only where asked");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `--interference --over NAME[=A..B]` (#540): the pairs of the assembly at their worst as a
+/// declared parameter runs, said with the value of the parameter there; a name or a stretch the
+/// drawing has not is said, and exits 1.
+#[test]
+fn interference_is_followed_over_a_declared_parameter() {
+    let dir = std::env::temp_dir().join(format!("solventc-swung-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("swung.sv");
+    std::fs::write(&file, "unit mm\nuse std\nuse std.solids (union)\n\
+        use std.place (vertical, coords, on_u)\nuse std.motion (turns)\nuse std.shapes\n\
+        param t: Angle over (0deg, 90deg)\nin std.front {\n  \
+        construction pivot := vertical line(std.origin, hint((0, 10)))\n  length(10mm) pivot\n}\n\
+        in std.top {\n  ac := point hint((20, 0))\n  ac on_u(d: 20mm) std.top\n  \
+        arm_r := std.shapes.CenteredRectangle(ac, w: 40mm, h: 6mm)\n  \
+        pc := point hint((25, 25))\n  pc coords(du: 25mm, dv: 25mm) std.top\n  \
+        post_r := radius(4mm) circle(center: pc)\n}\nswing := frame\nswing turns(1) pivot\n\
+        fix(value == t) swing\n\
+        arm := solid(std.solids.Prism(face(arm_r.loop), from: 0mm, to: 5mm))\n\
+        arm_at := arm at swing\n\
+        post := solid(std.solids.Prism(face(post_r), from: 0mm, to: 5mm))\n").unwrap();
+    let path = file.to_str().unwrap();
+    let said = run(&[path, "--interference", "--over", "t"]);
+    let text = String::from_utf8_lossy(&said.stdout);
+    assert_eq!(said.status.code(), Some(0), "{text}{}", String::from_utf8_lossy(&said.stderr));
+    assert!(text.contains("interference over t in (0deg, 90deg), sampled at 37"), "{text}");
+    // (the arm as drawn is shown beside the one that swings, and shares material with it)
+    assert!(text.contains("`post`") && text.contains(" at t = 4"), "{text}");
+    // a stretch that ends before the arm meets the post
+    let clear = run(&[path, "--interference", "--over", "t = 0deg..20deg"]);
+    let clear = String::from_utf8_lossy(&clear.stdout);
+    assert!(clear.contains("interference over t in (0deg, 20deg)") && !clear.contains("`post`"),
+        "{clear}");
+    for (over, why) in [("u", "`u` is no parameter"), ("t=10deg", "NAME=A..B"),
+                        ("t=40deg..20deg", "within (0deg, 90deg)"), ("t=0deg..100deg", "100deg")] {
+        let said = run(&[path, "--interference", "--over", over]);
+        assert_eq!(said.status.code(), Some(1), "{over}");
+        assert!(String::from_utf8_lossy(&said.stderr).contains(why),
+            "{over}: {}", String::from_utf8_lossy(&said.stderr));
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

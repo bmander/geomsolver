@@ -360,8 +360,9 @@ impl<'a> P<'a> {
                     // `inside(under: m)` the one carrying the body it is in (#744)
                     let motion = matches!(word, "coincident" | "inside")
                         && (name.text == "under" || name.text == "seen_from");
-                    // and `angle(θ, about: a)` the axis its turn is read about (#558)
-                    let axis = matches!(word, "angle" | "perpendicular" | "moment")
+                    // and `angle(θ, about: a)` the axis its turn is read about (#558), as
+                    // `coincident(about: a)` the one its edge is turned about (#373)
+                    let axis = matches!(word, "angle" | "perpendicular" | "moment" | "coincident")
                         && name.text == "about";
                     let v = if self.path_ahead() || along || point || motion || axis {
                         Arg::Ref(self.refr()?)

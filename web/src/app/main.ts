@@ -65,13 +65,13 @@ import type { ExportJob, ExportReply } from './export-worker.js';
 import { drawingActive, exportDrawingSvg } from './drawing.js';
 import { CONSTRAINT_BUTTONS } from './commands.js';
 import {
-  about, alternatives, doOpen, flipBranch, insertComponent, insertPlane, leaveExample, openCase,
-  openExample, openGithub, openGithubAddress, options, report, reportSolve, showDiagnosis,
+  about, alternatives, doImport, doOpen, flipBranch, insertComponent, insertPlane, leaveExample,
+  openCase, openExample, openGithub, openGithubAddress, options, report, reportSolve, showDiagnosis,
 } from './dialogs.js';
 import { closeChooser, onChoose, onContextMenu, onWays } from './choose.js';
 import { editValue, onDimension, onExtent, onRound } from './dimbox.js';
 import { bindProgramPanel, goToSource, onSide, openDrawing, openSide, refreshProgram,
-  resetProgramFiles, saveProjectFile, showClaims, showStatementFor, toggleProgramPanel }
+  resetProgramFiles, saveFile, showClaims, showStatementFor, toggleProgramPanel }
   from './program.js';
 import { OutlinePane } from './outline.js';
 import { refresh, refreshHeld, refreshStatus } from './lists.js';
@@ -403,6 +403,8 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
   ['File', [
     { label: 'New', onClick: () => view.newDocument() },
     { label: 'Open…', onClick: () => void doOpen() },
+    { label: 'Import sketch (.json)…', onClick: () => void doImport(),
+      title: 'A drawing saved as JSON, which Save no longer writes' },
     { label: 'Open drawing folder…',
       onClick: () => void openDrawing().then((opened) => { if (opened) leaveExample(); }) },
     { label: 'Open GitHub project…',
@@ -411,9 +413,8 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
         + 'project\u2019s file tree.  A private one asks for a token' },
     { label: 'Open examples…', onClick: () => void openCase() },
     null,
-    { label: 'Save', onClick: () => {
-      if (!saveProjectFile()) download('sketch.json', io.dumps(view.sketch));
-    } },
+    { label: 'Save', onClick: saveFile,
+      title: 'The source, as written: the project\u2019s file being shown, or this drawing\u2019s' },
     { label: 'Export SVG', onClick: exportSvg,
       title: 'The drawing as a scalable image, laid out by the core — the same figure `solventc '
         + '--output` writes' },
@@ -521,8 +522,8 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
 ];
 for (const [label, items] of MENUS) {
   // The file menu and Help work in either view. Geometry commands need a selected model file.
-  const shared = new Set(['New', 'Open…', 'Open drawing folder…', 'Open GitHub project…',
-    'Open examples…',
+  const shared = new Set(['New', 'Open…', 'Import sketch (.json)…', 'Open drawing folder…',
+    'Open GitHub project…', 'Open examples…',
     'Save', 'Export SVG', 'Program', 'Solvent language primer', 'GitHub project']);
   for (const item of items) {
     if (!item || typeof item === 'string' || shared.has(item.label)) continue;
