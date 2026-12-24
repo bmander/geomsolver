@@ -25,6 +25,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A generating sweep's fold (row E3) is read in closed form at each
   contact, not by differences of its neighbours' contacts: the same
   admissions, and a contact whose neighbour could not be read is asked too.
+- A groove tangent to a clipped pocket's round end, or coaxial with it, is
+  cut at nearly every rounding of its drawing: a plane or a parallel
+  cylinder within eight tolerances of tangent to a wall touches it, as the
+  wall's rim reads it, and an edge off its own face by its tolerance is
+  read off it as far where faces meet and where edges are one.
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are
@@ -205,6 +210,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- A point's foot on a spline curve beside a corner of it is on the arm it is
+  nearest: it was read down one arm alone.
+- A meeting that turns a corner on a creased B-spline sheet, a plane cutting
+  a vee across a roof's ridge, ends its arms in one point there: each ran
+  past the ridge on its own, and the cut was refused.
 - Two cylinders of one radius whose axes cross meet in their two ellipses at
   any lean: under a degree they were refused as nearly touching.
 

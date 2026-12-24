@@ -155,7 +155,8 @@ struct Arranged<'a> {
 
 /// **An arrangement that does not close beside a touch no road reads says so** (#717): the branches
 /// of a meeting through a touch of a higher order than the second, read past the march's refusal
-/// there, may be taken one for another, and what comes of it is an open face or two cells joined.
+/// there, may be taken one for another, and what comes of it is an open face, two cells joined, or
+/// faces round an edge with no order.
 /// The refusal is then that touch's, its surfaces and its point, not the open face's.
 fn blamed(e: KernelError,osculating: &Option<super::ssi::Shallow>) -> KernelError {
     match osculating { Some(s) => s.clone().into(),None => e }
@@ -788,7 +789,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol) -> Res
         [a] => FaceSource::From {operand:a.operand,face:FaceId::new(a.face)},
         [] => FaceSource::Primitive,
     }).collect();
-    let c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol).map_err(|e| e.during("arrangement"))?;
+    let c = Complex::new(working_brep(&out,&pool,faces,given),origins,tol).map_err(|e| blamed(e,&osculating).during("arrangement"))?;
     let mut keep: Vec<Option<bool>> = vec![None;c.shells.len()];
     for f in 0..n {
         for k in 0..2 {
@@ -1661,6 +1662,9 @@ struct Crossings {
     /// bounds, where that edge crosses it (`Meets::Along`): crossings found beside the edge's own
     /// reading of the other's faces, which `flat_roots` takes a root met flatly to
     beside: Vec<Vec<u32>>,
+    /// how far off its surface each face may have a crossing of another operand's face on an edge of
+    /// its own: the edge's tolerance, where that is any (`points_on`)
+    off: BTreeMap<(Side,usize,u32),f64>,
 }
 
 /// Phase 2's findings: every pair of faces.
@@ -1805,6 +1809,14 @@ impl<'a> Arrangement<'a> {
     /// closed form finds in that band beside the edge is the edge's own curve, once, for every phase
     /// that asks: nothing is left a second line beside it, a face either side. A crossing past the
     /// band, the two parted between it and the edge (`touching_between`), is another, and stays.
+    ///
+    /// **And so where the edge bounds one of the two surfaces alone and lies on the other, another
+    /// operand's**: a groove's side drawn tangent to a pocket's end, its own end's corner on the
+    /// pocket's wall, touches that wall at the corner's edge, and not six micrometres along it where
+    /// the plane and the cylinder come nearest, a vertex beside the corner and no edge between. Of a
+    /// straight edge alone, two walls touching along a ruling: how far beside the ruling they stay
+    /// within reach goes down with their radii, where a torus lies on a plane as far beside its
+    /// circle however small that is, and another circle within it, a pinhole's own, is another edge.
     fn seamed(&mut self) {
         use super::geom::Curve;
         let tol = self.tol;
@@ -1813,6 +1825,12 @@ impl<'a> Arrangement<'a> {
             if on.len() <= i { on.resize(i+1,BTreeSet::new()); }
             on[i].insert(s);
         }
+        // each operand's round walls, and its planes: what an edge may lie on of another's
+        let walls: Vec<(Side,usize)> = self.solids.all().flat_map(|s| {
+            let solid: &'a Brep = self.solids[s];
+            solid.faces().iter().enumerate().filter(|(_,f)| matches!(f.surface,super::geom::Surface::Plane(_) | super::geom::Surface::Cylinder(..)))
+                .map(move |(fi,_)| (s,fi)).collect::<Vec<_>>()
+        }).collect();
         for s in self.solids.all() {
             let solid: &'a Brep = self.solids[s];
             let mut sides: Vec<Vec<usize>> = vec![Vec::new();solid.edges().len()];
@@ -1821,38 +1839,65 @@ impl<'a> Arrangement<'a> {
                 for co in f.loops.iter().flatten() { if !sides[co.edge.index()].contains(&i) { sides[co.edge.index()].push(i) } }
             }
             for (e,sides) in solid.edges().iter().zip(&sides) {
-                let (&[i,j],EdgeCurve::Curve(c)) = (&sides[..],&e.curve) else { continue };
-                if !matches!(c,Curve::Line {..} | Curve::Circle(..)) || self.shared.given(i,j) { continue }
-                if ![i,j].iter().any(|&i| on[i].iter().any(|&o| o != s)) { continue }
-                let (a,b) = (self.shared.surface(i).clone(),self.shared.surface(j).clone());
+                let EdgeCurve::Curve(c) = &e.curve else { continue };
+                if !matches!(c,Curve::Line {..} | Curve::Circle(..)) { continue }
                 let at: Vec<V> = (0..=4).map(|k| c.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/4.)).collect();
-                let touching = |p: &V| norm(crate::util::space::cross(a.gradient(*p),b.gradient(*p))) < super::ssi::SHALLOW;
-                if !at.iter().all(touching) { continue }
-                let Ssi::Curves(found) = self.shared.meeting(i,j,tol) else { continue };
-                // which of the curves found are the edge: each point of it nowhere parted from
-                // that curve
-                let is_edge = |k: &Curve| k.kind() == c.kind()
-                    && at.iter().all(|&p| touching_between(&a,&b,p,k.point(k.inverse(p)),tol));
-                let (beside,kept): (Vec<Curve>,Vec<Curve>) = found.into_iter().partition(is_edge);
-                if matches!(&beside[..],[k] if at.iter().all(|&p| distance(k.point(k.inverse(p)),p) <= tol.length())) { continue }
-                if super::debug() { eprintln!("brep: an edge of {} near {:?} is the meeting of the two surfaces touching along it, for {} found",s.name(),at[2],beside.len()) }
-                self.shared.settle(i,j,c.clone(),kept);
+                if let &[i,j] = &sides[..] {
+                    if [i,j].iter().any(|&i| on[i].iter().any(|&o| o != s)) { self.seam(s,i,j,c,&at) }
+                }
+                // (and, a straight one, beside a wall of another operand's it lies on as near, which
+                // one of its own two faces touches there)
+                if !matches!(c,Curve::Line {..}) { continue }
+                let mut ebox = super::geom::EMPTY;
+                for &p in &at { super::geom::widen(&mut ebox,(p,p)); }
+                for (o,fi) in walls.iter().copied().filter(|&(o,_)| o != s) {
+                    if !overlap(&ebox,&self.boxes[o][fi],self.near) { continue }
+                    let j = self.surface_index(o,fi);
+                    if sides.contains(&j) || !at.iter().all(|&p| self.shared.surface(j).implicit(p).abs() <= tol.on_curve()) { continue }
+                    for &i in sides { self.seam(s,i,j,c,&at) }
+                }
             }
         }
+    }
+
+    /// Surfaces `i` and `j`'s meeting settled on `c`, an edge of operand `s` through the points `at`
+    /// which lies on both, where the two touch along it and it is not their meeting as found
+    /// (`seamed`).
+    fn seam(&mut self,s: Side,i: usize,j: usize,c: &super::geom::Curve,at: &[V]) {
+        use super::geom::Curve;
+        let tol = self.tol;
+        if self.shared.given(i,j) { return }
+        let (a,b) = (self.shared.surface(i).clone(),self.shared.surface(j).clone());
+        let touching = |p: &V| norm(crate::util::space::cross(a.gradient(*p),b.gradient(*p))) < super::ssi::SHALLOW;
+        if !at.iter().all(touching) { return }
+        let Ssi::Curves(found) = self.shared.meeting(i,j,tol) else { return };
+        // which of the curves found are the edge: each point of it nowhere parted from that curve
+        let is_edge = |k: &Curve| k.kind() == c.kind()
+            && at.iter().all(|&p| touching_between(&a,&b,p,k.point(k.inverse(p)),tol));
+        let (beside,kept): (Vec<Curve>,Vec<Curve>) = found.into_iter().partition(is_edge);
+        if matches!(&beside[..],[k] if at.iter().all(|&p| distance(k.point(k.inverse(p)),p) <= tol.length())) { return }
+        if super::debug() { eprintln!("brep: an edge of {} near {:?} is the meeting of the two surfaces touching along it, for {} found",s.name(),at[2],beside.len()) }
+        self.shared.settle(i,j,c.clone(),kept);
     }
 
     /// **Where two edges cross at `root` (the first's parameter there, and the point) beside an edge
     /// a face of each touches the other's along** (`seamed`): on that edge — the boss's rim on the
     /// lobe's own circle, drawn in the plate's bottom, crosses the blend's arc at the joint and
     /// not again micrometres on — and else where they were found to.
-    fn on_settled(&mut self,(c,mine,s): (&super::geom::Curve,&[usize],Side),(gc,theirs,other): (&super::geom::Curve,&[usize],Side),root: (f64,V)) -> (f64,V) {
+    ///
+    /// **And so where an edge crosses a face's surface** (`theirs` the face alone, `lies` whether a
+    /// point is on it): a pocket's rim, its wall touching a groove's side along the groove's corner,
+    /// crosses that side where the plate's top cuts it too, a line crossing the rim's circle at the
+    /// corner and again 22 micrometres on, the two nowhere a tolerance apart between; read there, a
+    /// second vertex stood by the corner, both walls leaving the edge between them straight down.
+    fn on_settled(&mut self,(c,mine,s): (&super::geom::Curve,&[usize],Side),(lies,theirs,other): (&dyn Fn(V) -> bool,&[usize],Side),root: (f64,V)) -> (f64,V) {
         let reach = self.tol.on_curve();
         for &h in mine { for &g in theirs {
             let (i,j) = (self.surface_index(s,h),self.surface_index(other,g));
             for k in self.shared.settled(i,j) {
                 let q = k.point(k.inverse(root.1));
                 let t = c.inverse(q);
-                if distance(c.point(t),q) > reach || distance(gc.point(gc.inverse(q)),q) > reach { continue }
+                if distance(c.point(t),q) > reach || !lies(q) { continue }
                 if !touching_between(self.shared.surface(i),self.shared.surface(j),root.1,q,self.tol) { continue }
                 return (c.period().map_or(t,|p| super::geom::around(t,root.0-0.5*p,p)),q)
             }
@@ -1958,6 +2003,7 @@ impl<'a> Arrangement<'a> {
             along_face: Sides::new(n,|s| vec![Vec::new();self.solids[s].faces().len()]),
             loose: Vec::new(),
             beside: vec![Vec::new();self.edges.len()],
+            off: BTreeMap::new(),
         };
         // the faces each edge bounds
         let bounded: Sides<Vec<Vec<usize>>> = Sides::new(n,|s| {
@@ -2099,7 +2145,8 @@ impl<'a> Arrangement<'a> {
                         let EdgeCurve::Curve(gc) = &theirs[g].curve else { continue };
                         let mut last = None;
                         for root in roots? {
-                            let (t,q) = self.on_settled((c,&bounded[s][i],s),(gc,&bounded[other][g.index()],other),root);
+                            let lies = |q: V| distance(gc.point(gc.inverse(q)),q) <= tol.on_curve();
+                            let (t,q) = self.on_settled((c,&bounded[s][i],s),(&lies,&bounded[other][g.index()],other),root);
                             let v = self.pool.at(q);
                             if last.replace(v) == Some(v) { continue }
                             self.say.along_crosses(s,i,c,fi,g.raw(),q);
@@ -2135,7 +2182,8 @@ impl<'a> Arrangement<'a> {
                 // the face drew a root there, #1013 T2)
                 Meets::At(roots) => for (t,touch) in roots {
                     let t = if touch { t } else { on_surface(c,e.t,self.located[other].read_surface(fi),t,tol).unwrap_or(t) };
-                    let q = c.point(t);
+                    let lies = |q: V| f.surface.implicit(q).abs() <= tol.on_curve();
+                    let (t,q) = self.on_settled((c,&bounded[s][i],s),(&lies,&[fi],other),(t,c.point(t)));
                     let place = self.located[other].face_place(fi,q);
                     self.say.meets(s,i,c,fi,f,q,touch,place);
                     if place == Place::Out { continue }
@@ -2143,6 +2191,10 @@ impl<'a> Arrangement<'a> {
                     let v = self.pool.at(q);
                     self.cuts[we].push((t,v));
                     found.on_face[other][fi].push(v);
+                    if e.tol() > tol.length() { for &h in &bounded[s][i] {
+                        let off = found.off.entry((s,h,v)).or_insert(0.);
+                        *off = off.max(e.tol());
+                    } }
                     if v as usize >= fresh { found.loose.push(Loose {edge:we,vertex:v,t,side:s,index:i,against:other,face:fi}); }
                 },
             }
@@ -2470,7 +2522,8 @@ impl<'a> Arrangement<'a> {
                 // a curve that comes nowhere near both faces (a far crossing of two nearly parallel
                 // meridians) leaves nothing on them
                 if far(&c,lo,hi) { continue }
-                let mut ts = self.points_on(&c,surfaces,ids,&crossings.on_face[sb][fb],&crossings.on_face[sa][fa],crossed);
+                let off = |v: u32| [(sa,fa,v),(sb,fb,v)].iter().filter_map(|k| crossings.off.get(k)).copied().fold(0.,f64::max);
+                let mut ts = self.points_on(&c,surfaces,ids,&crossings.on_face[sb][fb],&crossings.on_face[sa][fa],&off,crossed);
                 let domain = closed_domain(&c,self.tol);
                 let closed = c.period().is_some() || domain.is_some();
                 // **a closed meeting lying within a vertex's reach all round is that vertex**:
@@ -2863,7 +2916,8 @@ impl<'a> Arrangement<'a> {
     /// parameter along it: those on B's face and on A's (`on_b`, `on_a`: where the other solid's
     /// edges cross it) within reach of the curve, then those of `crossed`, where it crosses
     /// another curve of the same meeting, each pooled.
-    fn points_on(&mut self,c: &Curve,surfaces: [&Surface;2],ids: [usize;2],on_b: &[u32],on_a: &[u32],crossed: Vec<V>) -> Vec<(f64,u32)> {
+    fn points_on(&mut self,c: &Curve,surfaces: [&Surface;2],ids: [usize;2],on_b: &[u32],on_a: &[u32],
+        off: &dyn Fn(u32) -> f64,crossed: Vec<V>) -> Vec<(f64,u32)> {
         let (sa,sb) = (surfaces[0],surfaces[1]);
         // (a given meeting's curve lies on both surfaces, known to the tolerance: no vertex is taken
         // onto it from farther — two neighbouring sheets of a sweep meet smoothly along the rail they
@@ -2901,14 +2955,20 @@ impl<'a> Arrangement<'a> {
             // curves, one crossing away from where two surfaces touch, ends a way off the touch)
             let past_end = c.period().is_none() && matches!(c,Curve::BSpline(_))
                 && { let [lo,hi] = match c { Curve::BSpline(b) => b.domain(),_ => unreachable!() }; t <= lo || t >= hi };
-            let reach = if past_end || given { self.tol.on_curve() } else { self.tol.on_meeting(sine) };
+            // (**and where an edge of either face crosses the other, on their meeting as near as that
+            // edge lies to its own face** (#976, #711): a pocket clipped to a coarser tolerance than
+            // the plate it is cut from, the clip's own size, has its corner's edge 1.4e-6 off the
+            // clip's plane and says so, and where it leaves through the plate's top the two planes'
+            // meeting, read to a finer 1.3e-6, passed it by and ended nowhere)
+            let least = self.tol.on_curve().max(off(v)+self.tol.length());
+            let reach = if past_end || given { least } else { self.tol.on_meeting(sine).max(least) };
             // (and the widened reach only where the two stay within the tolerance of each other
             // from the point to the curve: past a lune between, the point is where they touch and
             // the curve where they cross beside it — a slab's floor touching a block's top along
             // its edge and crossing it a millimetre in, the edge's ends taken onto the crossing at
             // the sine of the touch)
             let q = c.point(t);
-            if distance(q,p) <= reach && (distance(q,p) <= self.tol.on_curve() || !super::meeting::parted(sa,sb,p,q,self.tol))
+            if distance(q,p) <= reach && (distance(q,p) <= least || !super::meeting::parted(sa,sb,p,q,self.tol))
                 && !ts.iter().any(|&(_,w)| w == v) { ts.push((t,v)); }
         }
         for q in crossed {
@@ -4724,7 +4784,7 @@ fn merged(out: &[WEdge],tol: Tol) -> Vec<(u32,bool)> {
                 if rep[j as usize].0 != j { continue }
                 let ej = &out[j as usize];
                 let (EdgeCurve::Curve(ci),EdgeCurve::Curve(cj)) = (&ei.curve,&ej.curve) else { continue };
-                let Some(along) = super::tolerant::same_edge(ci,ei.t,ei.v,cj,ej.t,ej.v,tol) else { continue };
+                let Some(along) = super::tolerant::same_edge(ci,ei.t,ei.v,cj,ej.t,ej.v,ei.gap.max(ej.gap),tol) else { continue };
                 rep[i as usize] = (j,!along);
                 break
             }
@@ -5722,12 +5782,12 @@ fn iso_parameter(c: &super::nurbs::BSpline,surface: &Surface,tol: Tol) -> Option
 /// the two meeting at 0.19° (#942 T1d-ring).
 fn off_patch(s: &super::geom::Surface,p: V,tol: Tol) -> bool { s.bounded() && distance(s.point(s.inverse(p)),p) > tol.near() }
 
-/// Whether two surfaces stay within half the reach an edge along the one is an edge along the
-/// other at (`Tol::on_curve`, and `complex`'s `turned_back`) of one another all the way from `p` to
-/// `q`: what lies between is no more than their touch.
+/// Whether two surfaces stay within the reach an edge along the one is an edge along the other at
+/// (`Tol::on_curve`, the reach their closed form reads a touch at) of one another all the way from
+/// `p` to `q`: what lies between is no more than their touch.
 fn touching_between(a: &super::geom::Surface,b: &super::geom::Surface,p: V,q: V,tol: Tol) -> bool {
     (0..=8).all(|i| { let x = crate::util::space::lerp(p,q,i as f64/8.); let on = a.point(a.inverse(x));
-        distance(on,b.point(b.inverse(on))) <= tol.pad() })
+        distance(on,b.point(b.inverse(on))) <= tol.on_curve() })
 }
 
 /// Raw seeds only. All face-specific exclusions, edge seeds and tracing
