@@ -626,30 +626,82 @@ pub(crate) fn blossom(knots: &[f64],poles: &[V],k: usize,deg: usize,t: [f64;2],j
     if deg < 4 { tabled::<4>(knots,poles,k,deg,t,j) } else if deg < SMALL { tabled::<SMALL>(knots,poles,k,deg,t,j) } else { tabled::<W>(knots,poles,k,deg,t,j) }
 }
 
-/// **`blossom` of every `j` below `out.len()`, into `out[j]`**: the points share their first steps,
-/// `deg − j` of them at `t0`, so those are taken once, as a triangle, and each point's steps at `t1`
-/// taken from its row of it — each the very steps `blossom` takes, to the bit, and a piece's
-/// Bézier points read in about half of their one-by-one work (a third, of a high degree).
-pub(crate) fn blossoms(knots: &[f64],poles: &[V],k: usize,deg: usize,t: [f64;2],out: &mut [V]) {
-    fn tabled<const M: usize>(knots: &[f64],poles: &[V],k: usize,deg: usize,[t0,t1]: [f64;2],out: &mut [V]) {
-        // (de Boor's step `r` at `arg`, in place, as `blossom` takes it)
-        let step = |q: &mut [V;M],r: usize,arg: f64| for m in (r..=deg).rev() {
-            let i = k-deg+m;
-            let den = knots[i+deg+1-r]-knots[i];
-            let alpha = if den > 0. { (arg-knots[i])/den } else { 0. };
-            q[m] = std::array::from_fn(|c| (1.-alpha)*q[m-1][c]+alpha*q[m][c]);
+/// **De Boor's ratios for `blossoms`**, of a span and a stretch of it alone: at each step `r`, for
+/// each point `m`, `1 − α` and `α` at the stretch's either end — read once for however many rows
+/// of poles are blossomed over them (a tensor patch's every row, its weights' and its difference
+/// nets'), where each row divided for its own.
+pub(crate) struct Ratios<const M: usize> { deg: usize,at: [[[[f64;2];M];M];2] }
+
+impl<const M: usize> Ratios<M> {
+    /// The ratios over `t` in knot span `k` of the spline of degree `deg < M` on `knots`.
+    #[inline]
+    pub(crate) fn new(knots: &[f64],k: usize,deg: usize,t: [f64;2]) -> Ratios<M> {
+        let mut at = [[[[0.;2];M];M];2];
+        for r in 1..=deg {
+            for m in r..=deg {
+                let i = k-deg+m;
+                let den = knots[i+deg+1-r]-knots[i];
+                for e in 0..2 {
+                    let alpha = if den > 0. { (t[e]-knots[i])/den } else { 0. };
+                    at[e][r][m] = [1.-alpha,alpha];
+                }
+            }
+        }
+        Ratios {deg,at}
+    }
+
+    /// The ratios of its rate's spline over the same stretch — a degree less, on the knots but the
+    /// first: a step on of these for a point on, each read off the same two knots.
+    #[inline]
+    pub(crate) fn rate(&self) -> Ratios<M> {
+        let mut at = [[[[0.;2];M];M];2];
+        for e in 0..2 { for r in 1..self.deg { for m in r..self.deg { at[e][r][m] = self.at[e][r+1][m+1]; } } }
+        Ratios {deg:self.deg-1,at}
+    }
+
+    /// **`blossom` of every `j` below `out.len()`, into `out[j]`**, of the poles `poles` (each of
+    /// `L` coordinates: a point, or a point and its weight): the points share their first steps,
+    /// `deg − j` of them at `t0`, so those are taken once, as a triangle, and each point's steps at
+    /// `t1` taken from its row of it — each the very steps `blossom` takes, to the bit, and a
+    /// piece's Bézier points read in about half of their one-by-one work (a third, of a high degree).
+    #[inline]
+    pub(crate) fn blossoms<const L: usize>(&self,poles: &[[f64;L]],out: &mut [[f64;L]]) {
+        // (the common degrees given to the compiler as loops of a fixed length)
+        match self.deg {
+            1 => self.stepped(1,poles,out),
+            2 => self.stepped(2,poles,out),
+            3 => self.stepped(3,poles,out),
+            deg => self.stepped(deg,poles,out),
+        }
+    }
+
+    #[inline(always)]
+    fn stepped<const L: usize>(&self,deg: usize,poles: &[[f64;L]],out: &mut [[f64;L]]) {
+        assert!(deg < M && poles.len() > deg && out.len() <= deg+1);
+        // de Boor's step `r` at the stretch's end `e`, in place, as `blossom` takes it
+        let step = |q: &mut [[f64;L];M],r: usize,e: usize| for m in (r..=deg).rev() {
+            let [b,a] = self.at[e][r][m];
+            let (x,y) = (q[m-1],q[m]);
+            for c in 0..L { q[m][c] = b*x[c]+a*y[c]; }
         };
         // row `r`: the points after `r` steps at `t0`
-        let mut rows = [[[0.;3];M];M];
+        let mut rows = [[[0.;L];M];M];
         rows[0][..=deg].copy_from_slice(&poles[..=deg]);
-        for r in 1..=deg { rows[r] = rows[r-1]; step(&mut rows[r],r,t0); }
+        for r in 1..=deg { rows[r] = rows[r-1]; step(&mut rows[r],r,0); }
         for (j,o) in out.iter_mut().enumerate() {
             let mut q = rows[deg-j];
-            for r in deg-j+1..=deg { step(&mut q,r,t1); }
+            for r in deg-j+1..=deg { step(&mut q,r,1); }
             *o = q[deg];
         }
     }
-    if deg < 4 { tabled::<4>(knots,poles,k,deg,t,out) } else if deg < SMALL { tabled::<SMALL>(knots,poles,k,deg,t,out) } else { tabled::<W>(knots,poles,k,deg,t,out) }
+}
+
+/// **`blossom` of every `j` below `out.len()`, into `out[j]`** (`Ratios::blossoms`), of one row of
+/// poles.
+pub(crate) fn blossoms(knots: &[f64],poles: &[V],k: usize,deg: usize,t: [f64;2],out: &mut [V]) {
+    if deg < 4 { Ratios::<4>::new(knots,k,deg,t).blossoms(poles,out) }
+    else if deg < SMALL { Ratios::<SMALL>::new(knots,k,deg,t).blossoms(poles,out) }
+    else { Ratios::<W>::new(knots,k,deg,t).blossoms(poles,out) }
 }
 
 /// **`blossom`'s weights**: the `deg + 1` numbers its point is of the poles reaching span `k` —

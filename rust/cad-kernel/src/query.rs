@@ -1897,7 +1897,7 @@ impl crate::util::isolate::Function for Implicit<'_> {
         let (x,d) = self.curve.d1(t);
         form(self.surface,x).map_or((f64::NAN,f64::NAN),|(f,g)| (f,dot(g,d)))
     }
-    fn value(&self,t: f64) -> Iv { form(self.surface,self.curve.enclose([[t,t]]).at).map_or(Iv::ANY,|(f,_)| f) }
+    fn value(&self,t: f64) -> Iv { form(self.surface,self.curve.place([[t,t]])).map_or(Iv::ANY,|(f,_)| f) }
     fn slope(&self,a: f64,b: f64) -> Iv {
         let e = self.enclosed(a,b);
         form(self.surface,e.at).map_or(Iv::ANY,|(_,g)| crate::enclose::dot3(g,e.d[0]))
@@ -2011,7 +2011,7 @@ impl Meeting<'_> {
         let mid = 0.5*(lo+hi);
         let pm = at(Iv::point(mid));
         let (Some(um),Some(vm)) = (pm[0].bounds(),pm[1].bounds()) else { return false };
-        let value = sub3(self.curve.enclose([[mid,mid]]).at,self.surface.enclose([um,vm]).at);
+        let value = sub3(self.curve.place([[mid,mid]]),self.surface.place([um,vm]));
         let all = at(Iv::new(lo,hi));
         let (Some(ua),Some(va)) = (all[0].bounds(),all[1].bounds()) else { return false };
         let (c,s) = (self.curve.enclose([[lo,hi]]),self.surface.enclose([ua,va]));
@@ -2066,8 +2066,10 @@ impl crate::util::isolate::System<3> for Meeting<'_> {
     }
     fn value(&self,x: [f64;3]) -> [Iv;3] {
         let n = natural_box(&self.range,&x.map(|y| [y,y]));
-        let (c,s) = self.enclosures(n);
-        crate::enclose::sub3(c.at,s.at)
+        let [t,u,v] = n;
+        let c = self.edge.as_ref().map_or_else(||self.curve.place([t]),|e|e.over(t).at);
+        let s = self.wall.as_ref().map_or_else(||self.surface.place([u,v]),|w|w.over([u,v]).at);
+        crate::enclose::sub3(c,s)
     }
     fn over(&self,bx: &[[f64;2];3]) -> ([Iv;3],[[Iv;3];3]) {
         let n = natural_box(&self.range,bx);
@@ -2095,7 +2097,7 @@ impl crate::util::isolate::System<3> for Meeting<'_> {
         let n = natural_box(&self.range,bx);
         let Some(uv) = crate::enclose::net_box(net,[n[1],n[2]]) else { return false };
         use crate::enclose::{dot3,sub3};
-        let gap = sub3(self.curve.enclose([n[0]]).at,net.enclose(uv).at);
+        let gap = sub3(self.curve.place([n[0]]),net.place(uv));
         !(dot3(gap,gap)-Iv::point(d*d)).has_zero()
     }
     /// The surface's normal at the box's middle, and two tangents: what a curve all but tangent to
