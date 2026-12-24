@@ -776,6 +776,40 @@ repeat poles - 1 as i {
 }
 ```
 
+**A named chain in a block is a loop in every copy**: `tri[1]` below is copy 1's outline, a section
+like any other (1.14), in a `ring`'s copies as in a `repeat`'s or a `cycle`'s. Name the chain and
+sweep `tri[i]`; do not list its edges copy by copy (`face(ab[i], bc[i], ca[i])`). The walls keep
+the links' own names, `t0.ab`, with no index:
+
+```
+unit mm
+use std
+use std.place (horizontal)
+use std.solids
+use std.solids (union)
+in std.front {
+  o := point
+  fix((0, 0)) o
+  ring 3 about o {
+    a := point hint((10, -1))
+    b := point hint((10, 1))
+    c := point hint((12, 0))
+    o distance(10) a
+    o distance(10) b
+    o distance(12) c
+    a distance(2) b
+    tri := (ab := line(a, b)) -> (bc := line(b, c)) -> equal
+           (ca := line(c, a)) -> close
+  }
+  o horizontal c[0]
+  t0 := solid(std.solids.Prism(tri[0], from: 0mm, to: 2mm))
+  repeat 2 as i {
+    private tooth := solid(std.solids.Prism(tri[i + 1], from: 0mm, to: 2mm))
+    tooth union t0
+  }
+}
+```
+
 **Repetition over a chain.** `repeat e in CHAIN { … }` makes one copy per link of a named chain, in
 walk order, `e` that copy's edge — an operand, a field (`e.p1`), an argument. The chain may be open
 or closed and reached through an instance or group (`refs.pinion.profile`); `cycle e in CHAIN`
