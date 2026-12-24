@@ -364,10 +364,26 @@ pub(crate) fn contact_carrier(kind: CKind, args: &[Arg]) -> Option<EntRef> {
     Some(args[e].ent())
 }
 
+/// The spline `e` is, drawn in a plane or traced in space.
+fn spline_of(sk: &Sketch, e: EntRef) -> Option<usize> {
+    match e.kind {
+        EntKind::Spline => Some(e.i()),
+        EntKind::Traced => sk.spline_traced_as(e.i()),
+        _ => None,
+    }
+}
+
+/// Whether `a` and `b` are splines over one basis: as many control points over the same knots.
+fn one_basis(sk: &Sketch, a: EntRef, b: EntRef) -> bool {
+    let read = |e| spline_of(sk, e).map(|i| (sk.splines[i].ctrl.len(), &sk.splines[i].knots));
+    read(a).is_some_and(|x| Some(x) == read(b))
+}
+
 /// A shared parameter (`t == s`) is **one place along one curve**: every contact owning it
 /// stands on the same curve, so the unknown has one interval, one seam and one speed.  Two
 /// curves could not agree on any of the three, and a contact's own unknown that runs along no
-/// curve has nothing to share.
+/// curve has nothing to share — but two splines over one basis do: the rails of a sheet, whose
+/// curve at `s` (`side at s`) holds a point of each at the one place.
 fn shared_on_one_curve(
     sk: &Sketch,
     kind: CKind,
@@ -388,8 +404,7 @@ fn shared_on_one_curve(
             relation's unknown runs along none"));
     };
     if sk.free_vars.get(name).is_some_and(|&p| !sk.params[p as usize].fixed) {
-        return Err(format!("`{name}` is a free variable a dimension reads, and a place along a \
-            curve is another unknown"));
+        place_reads(sk, name, here)?;
     }
     // **a fraction is one place along any run** (#248): `[0, 1]` from one end to the other on
     // every line and arc alike, so two of them sharing it is similar figures — but not a place
@@ -397,11 +412,29 @@ fn shared_on_one_curve(
     let fraction = |e: EntRef| matches!(e.kind, EntKind::Line | EntKind::Arc);
     match sk.shared.get(name) {
         Some(place) if fraction(place.along) && fraction(here) => Ok(()),
+        Some(place) if one_basis(sk, place.along, here) => Ok(()),
         Some(place) if place.along != here => Err(format!(
             "`{name}` is a place along {}, and a contact on {} cannot share it",
             named(place.along),
             named(here)
         )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the unknown `name`, a place along `along`, can be a number the dimensions read too:
+/// it is declared the kind of number a place there is — what a curve runs over, a bare fraction
+/// of a run, a bare parameter of a spline — since one unknown is one number.
+pub(crate) fn place_reads(sk: &Sketch, name: &str, along: EntRef) -> Result<(), String> {
+    use crate::units::Dim;
+    let place = match along.kind {
+        EntKind::Curve if sk.curves[along.i()].length.is_none() => sk.curves[along.i()].over.dim,
+        _ => Dim::SCALAR,
+    };
+    match sk.declared.get(name) {
+        Some(d) if d.dim != place => Err(format!("`{name}` is a place along a curve \
+            (`t == {name}`), of kind {} there, and is declared `{}`: one unknown is one number",
+            place.name(), d.dim.name())),
         _ => Ok(()),
     }
 }

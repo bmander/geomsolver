@@ -223,7 +223,11 @@ it. `q coincident P` (or `l coincident P`, its ends) of a point standing in spac
 `PointE.plane` (`planes::incidences`, after `memberships`; the statement
 then states nothing, `drawn` in `program.rs`), the rows `in P` makes. Kept in space, a row:
 a point with a `Deferred::Height` seed, held by a `fix`, a dual's point (`along.point`), a
-ring's, or claimed. **Statement order says nothing** (P2, [0.252], #141): every such statement is
+ring's, or claimed; and a mirror image (`star := port mirrored(side)`), which stands where its
+original puts it and which no statement can draw (#141, `a_mirror_image_on_a_plane_is_a_row`). A
+statement that drew a point states nothing more, so **a point one drew is drawn there still once
+everything has its place**: `elaborate` asserts it of `SourceMap::drawn` after `holds`, so a new
+thing that places a point and is not in the list fails on the first document to use both. **Statement order says nothing** (P2, [0.252], #141): every such statement is
 gathered before one draws a point, a point two of them put on two planes is drawn in neither and
 each stays its row, and one on a curve drawn in a plane is drawn there whatever planes it is put
 on, before or after (`tests/membership.rs`, `the_order_of_two_planes_says_nothing`;

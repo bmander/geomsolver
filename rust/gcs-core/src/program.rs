@@ -120,6 +120,7 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
                               format!("the panel is not laid flat: {why}")));
         }
     }
+    diags.extend(traced::homeless(sk, map, &place));
     diags.extend(views::degenerate(sk, map));
     diags.extend(views::coplanar(sk, map, &place));
     diags.extend(solids::arcs_turned_in(sk, map, &place));
@@ -150,7 +151,7 @@ use crate::expr;
 use crate::model::{EntRef, Sketch};
 use crate::syntax::{Name, Program, Span, Stmt, StmtId, StmtKind};
 use elaborate::{elaborate_in, Elab};
-pub(crate) use entities::child_names;
+pub(crate) use entities::{child_names, on_rail};
 use entities::Deferred;
 pub(crate) use lift::{
     holds_except, lift_decl, lift_gauge, lift_relation, point_len, written_children,

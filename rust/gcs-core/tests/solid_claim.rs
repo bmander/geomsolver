@@ -551,7 +551,7 @@ fn a_claim_over_a_declared_parameter_is_refused_outside_it() {
     refused(format!("{base}claim over t in (0deg, 120deg) {{ shown clear(0.5mm) post }}\n"),
             Code::E103, "stretch of its interval, (0deg, 90deg)");
     refused(format!("{base}claim over nope {{ shown clear(0.5mm) post }}\n"),
-            Code::E103, "names no parameter the document declares");
+            Code::E103, "names no parameter declared here");
 }
 
 /// Two pegs on wheels 16 apart, each peg 10 out on its wheel and 1.5 in radius: the sun's at
@@ -665,4 +665,81 @@ claim over t in (0deg, 60deg) { sun_at clear(1mm) planet_at }
                 "at {t}: {measured} against {}", pegs_room(t, false));
     }
     assert!((v.measured().unwrap() - 2.06).abs() < 0.01, "{:?}", v.measured());
+}
+
+/// A shaft of radius `r` through a collar bored at 8, both about one centre, and `claim` of them.
+fn shaft(r: &str, claim: &str) -> gcs_core::diagnose::SolidVerdict {
+    let src = format!("unit mm\nuse std\nuse std.solids\nin std.front {{\no := point\nfix((0, 0)) o\n\
+        rim := radius(20mm) circle(center: o)\neye := radius(8mm) circle(center: o)\n\
+        journal := radius({r}mm) circle(center: o)\n}}\n\
+        collar := solid(std.solids.Prism(face(rim, holes: eye), from: -10mm, to: 0))\n\
+        shaft := solid(std.solids.Prism(face(journal), from: -20mm, to: 10mm))\nclaim {claim}\n");
+    let e = read(&src);
+    assert!(e.diags.is_empty(), "{:#?}", e.diags);
+    let mut v = verdicts(&e);
+    assert_eq!(v.len(), 1);
+    v.remove(0)
+}
+
+/// **A clearance the faceting leaves undecided is read again finer near the closest approach**
+/// (#904 A17): a shaft two tenths of a micron small in its bore, a third of what the facets
+/// stray, is found clear, short of a gap it does not leave, and one as much too wide is found to
+/// share material, each to its closed form.  A shaft as wide as its bore is neither however near
+/// the surfaces it is read, and its line says how near that was.
+#[test]
+fn a_clearance_below_the_faceting_is_read_finer_until_it_settles() {
+    let text = gcs_core::report::solid_claim_text;
+    let facets = 2.0 * gcs_core::clear::sagitta(gcs_core::solid::REPORT_UNIT);
+    let small = shaft("7.9998", "shaft clear(0.0001mm) collar");
+    assert!(facets > 2.0 * 2e-4, "the facets decide it themselves: {facets}");
+    assert_eq!(small.holds(), Some(true), "{}", text(&small));
+    let short = shaft("7.9998", "shaft clear(0.0003mm) collar");
+    assert_eq!(short.holds(), Some(false), "{}", text(&short));
+    for v in [&small, &short] {
+        let i = v.measurement().unwrap().interval().unwrap();
+        assert!(i.lower() <= 2e-4 && 2e-4 <= i.upper(), "{}", text(v));
+        assert!(i.uncertainty() < facets / 3.0, "{}", text(v));
+    }
+    let wide = shaft("8.0002", "shaft clear(0mm) collar");
+    assert_eq!(wide.holds(), Some(false), "{}", text(&wide));
+    assert!(wide.measured().unwrap() < 0.0, "{}", text(&wide));
+
+    let touching = shaft("8", "shaft clear(0mm) collar");
+    assert_eq!(touching.holds(), None, "{}", text(&touching));
+    let to = touching.poses()[0].evaluation().unwrap().finer().expect("read finer").unwrap();
+    assert!(to < facets / 100.0, "{to} against {facets}");
+    assert!(text(&touching).contains("read finer near the closest approach to within"),
+            "{}", text(&touching));
+}
+
+/// **Reading finer does not lose a solid within another**: two walls that nowhere meet are as far
+/// apart whichever side the material is.  A core closed in a rod, nearer its wall than the facets
+/// stray, shares the rod's material.
+#[test]
+fn a_solid_inside_another_is_not_clear_of_it_read_finer() {
+    let src = |claim: &str| format!("unit mm\nuse std\nuse std.solids\nin std.front {{\no := point\nfix((0, 0)) o\n\
+        rim := radius(8mm) circle(center: o)\njournal := radius(7.9998mm) circle(center: o)\n}}\n\
+        rod := solid(std.solids.Prism(face(rim), from: -20mm, to: 10mm))\n\
+        core := solid(std.solids.Prism(face(journal), from: -10mm, to: 0))\nclaim {claim}\n");
+    let v = &verdicts(&read(&src("core clear(0mm) rod")))[0];
+    assert_eq!(v.holds(), Some(false), "{}", gcs_core::report::solid_claim_text(v));
+}
+
+/// **`shaft_drive/mesh.sv`: a planetary's meshes are clear as they roll** (#904 A17): the ring
+/// stands 0.015mm from its planet at the least, as far as the two's facets stray, and is read
+/// finer at every pose until its 0.005 is settled.  It was undecided at all 37.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 30 s: three hobbed gears and their mesh read finer")]
+fn a_planetarys_meshes_are_clear_as_they_roll() {
+    let e = fixtures::example("shaft_drive/mesh.sv").expect("a shipped document");
+    let said = gcs_core::report::solid_claim_text;
+    let [sun, ring] = &verdicts(&e)[..] else { panic!("two claims") };
+    for v in [sun, ring] {
+        assert_eq!((v.holds(), v.valid_samples().count()), (Some(true), 37), "{}", said(v));
+    }
+    for p in ring.poses() {
+        let e = p.evaluation().unwrap();
+        let i = e.measurement().interval().unwrap();
+        assert!(e.finer().is_some() && i.lower() > 0.005 && i.upper() < 0.03, "{}", said(ring));
+    }
 }

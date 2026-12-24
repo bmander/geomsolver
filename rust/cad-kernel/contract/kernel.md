@@ -287,7 +287,8 @@ docs/contract/rounds.md) — `solid_graph::a_nodes_identity_is_what_it_is_made_o
 
 **A boundary keeps what is read of the whole of it once** (`Brep::on_nets_kept`, the boundary on its
 nets; `Brep::kept_of`, whatever is made of it alone by all that is asked of it: the ball rolled along
-a whole smooth crease by its edges, the radius and the tolerance, a run's finished piece), and a copy,
+a whole smooth crease by its edges, the radius and the tolerance, a run's finished piece, the body
+grown, shrunk or hollowed by a node), and a copy,
 being the same boundary, shares it: a rim over fourteen walls is fourteen runs, each its stretch of
 one roll, and the gate of the region a run is of reads the piece the body built of it takes. A
 refusal is not kept. **Whatever changes a boundary parts it from its copies first** (`unshare`: the

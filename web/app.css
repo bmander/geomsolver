@@ -145,6 +145,31 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: 
 #scenario-lines li.kept .said { color: var(--ok); }
 #scenario-lines li.provisional .said { opacity: 0.6; }
 #scenario-lines li.refuted .said { color: var(--danger); }
+/* every pair of the solids checked for shared material: what to check, how far it has got, and
+   what it found, a row a finding */
+#interference { width: 340px; max-width: 100%; max-height: 55vh; display: flex;
+  flex-direction: column; font-size: 12px; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+#interference[hidden] { display: none; }
+#interference header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  padding: 6px 9px; border-bottom: 1px solid var(--line); }
+#interference header select { flex: 1; min-width: 0; font: inherit; }
+#interference .if-track { height: 3px; background: var(--line); }
+#interference .if-track[hidden] { display: none; }
+#interference .if-fill { display: block; height: 100%; background: var(--accent); }
+#interference p { margin: 0; padding: 4px 9px; color: var(--muted); overflow-wrap: anywhere; }
+#interference p:empty { display: none; }
+#interference .if-head { color: var(--text); }
+#interference .if-head.clear { color: var(--ok); }
+#interference .if-head.found, #interference .if-note.failed { color: var(--danger); }
+#interference ol { list-style: none; margin: 0; padding: 0 0 6px; overflow: auto; }
+#interference li button { display: block; width: 100%; padding: 3px 9px; border: 0;
+  border-radius: 0; background: none; color: var(--text); font: inherit; text-align: left;
+  overflow-wrap: anywhere; cursor: pointer; }
+#interference li button:hover, #interference li button[aria-pressed="true"] {
+  background: var(--accent-soft); }
+#interference li.shared button { color: var(--danger); }
+#interference.old ol, #interference.old .if-head { opacity: 0.55; }
 /* the workspace's own buttons — orbit — in its lower right corner, under a thumb: a finger's
    only (below), since a mouse orbits with its right button */
 #view-buttons { position: absolute; right: 12px; bottom: 12px; z-index: 3;

@@ -37,8 +37,10 @@ export function about(): Promise<void> {
 
 /** Say what a clipboard command did.  Nothing to copy and nothing to paste are both ordinary
  *  outcomes, not failures, so they say so rather than going quiet. */
-export function report(n: number, did: string): void {
-  toast(n ? `${did} ${n} ${n === 1 ? 'entity' : 'entities'}`
+export function report(n: number, did: string, left = 0): void {
+  if (n < 0) return;            // refused, and said why where it was
+  const but = left ? `, not ${left} curve${left === 1 ? '' : 's'} no component traces` : '';
+  toast(n ? `${did} ${n} ${n === 1 ? 'entity' : 'entities'}${but}`
           : did === 'pasted' ? 'nothing on the clipboard' : 'select something first');
 }
 

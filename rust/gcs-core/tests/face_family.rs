@@ -271,7 +271,7 @@ fn a_section_reaching_past_its_bend_is_refused() {
 /// **What a family is written over, refused where it is written** (#398 B): its formal given
 /// anything but the parameter, a parameter the component has no formal for, a parameter not
 /// declared, an interval run backwards (the declaration's own refusal), and a family inside a
-/// component, whose body sees no parameter.
+/// component over a parameter of the document, which its body does not see.
 #[test]
 fn a_family_is_written_over_an_instance_in_place() {
     let bound = REDUCER.replace("wall: 2mm).sec", "wall: 2mm, s: 0.5).sec");
@@ -282,7 +282,7 @@ fn a_family_is_written_over_an_instance_in_place() {
     let (_, said) = read(&other);
     assert!(said.iter().any(|m| m.contains("has no formal `t`")), "{said:?}");
     let (_, said) = read(&REDUCER.replace("some s:", "some u:").replace(".profile at s })", ".profile at u })"));
-    assert!(said.iter().any(|m| m.contains("`u` names no parameter the document declares")),
+    assert!(said.iter().any(|m| m.contains("`u` names no parameter declared here")),
             "{said:?}");
     let (_, said) = read(&REDUCER.replace("param s: Scalar over (0, 1)",
                                           "param s: Scalar over (1, 0)"));
@@ -313,6 +313,132 @@ fn a_station_drawn_in_the_document_sweeps_as_its_parameter_runs() {
     // drawn where the parameter stands: its start, the inlet's 24 mm square
     let s = e.sketch.held["s"].param;
     assert_eq!(e.sketch.params[s as usize].value, 0.0);
+}
+
+/// A frustum lofted by a component that owns the number it runs over: its level at `v` a square
+/// narrowing from `foot` to `head` as it climbs, on the plane it is given.
+const TAPER: &str = "\
+unit mm
+use std
+use std.place (aligned)
+use std.shapes
+
+component Taper(foot: Length, head: Length, h: Length) {
+  param v: Scalar over (0, 1)
+  in std.front {
+    p0 := fix((0mm, 0mm)) point
+    p1 := fix((0mm, h)) point
+    rise := line(p0, p1)
+  }
+  lv := plane
+  lv aligned std.top
+  lv.origin coincident(t == v) rise
+  in lv {
+    c := fix((0mm, 0mm)) point
+    sq := std.shapes.CenteredRectangle(c, w: foot + (head - foot) * v, h: foot + (head - foot) * v)
+    f := face(sq.loop)
+  }
+  body := solid({ p | some v: p in f at v })
+}
+a := Taper(foot: 20mm, head: 10mm, h: 30mm)
+";
+
+/// **A component owns the number its body runs over** (#391 S1): `param v: … over (a, b)` in a
+/// component's body is a parameter of each instance (`a.v`), its family's station what that
+/// instance drew. Two instances run apart, each its own size, and one beside a document's own `v`
+/// is not run by it; what is drawn of an instance moves none of the other's.
+#[test]
+fn a_component_owns_the_number_its_body_runs_over() {
+    let frustum = |a: f64, b: f64, h: f64| h * (a * a + a * b + b * b) / 3.0;
+    let e = family(TAPER);
+    near(volume(&e, "a.body").unwrap(), frustum(20.0, 10.0, 30.0), 1e-9, "one taper");
+    assert!(e.sketch.parameters.contains_key("a.v"), "{:?}", e.sketch.parameters);
+    let two = format!("{TAPER}b := Taper(foot: 12mm, head: 6mm, h: 5mm)\n\
+                       param v: Scalar over (0, 2)\n");
+    let e = family(&two);
+    near(volume(&e, "a.body").unwrap(), frustum(20.0, 10.0, 30.0), 1e-9, "the first of two");
+    near(volume(&e, "b.body").unwrap(), frustum(12.0, 6.0, 5.0), 1e-9, "the second");
+    // the caller's parameter is none of the body's: a body reads what it is given
+    let (_, said) = read(&two.replace("  param v: Scalar over (0, 1)\n", ""));
+    assert!(said.iter().any(|m| m.contains("`v`")), "{said:?}");
+}
+
+/// **A stretch of a component's own number is that number's** (`claim over v in (a, b)`,
+/// `trace(p over v in (a, b))`): read inside the component as over the whole of it, whether or not
+/// the document declares a `v` too.
+#[test]
+fn a_stretch_of_a_components_number_is_its_own() {
+    let own = TAPER.replace("use std.shapes\n", "use std.shapes\nuse std.solids\n")
+        .replace("  body := ", "  path := trace(sq.a over v in (0, 0.5))\n  \
+            disc := solid(std.solids.Prism(f, from: 0mm, to: 1mm))\n  \
+            post := solid(std.solids.Prism(f, from: 10mm, to: 12mm))\n  \
+            claim over v in (0, 0.5) { disc clear(0.1mm) post }\n  body := ");
+    for text in [own.clone(), format!("{own}param v: Scalar over (0, 3)\n")] {
+        let e = family(&text);
+        let path = &e.sketch.curves[index(&e, "a.path")].over;
+        assert!(path.name == "a.v" && (path.from, path.to) == (0.0, 0.5), "{path:?}");
+        let claims = &e.sketch.solid_claims;
+        assert!(claims.len() == 1 && claims[0].over().is_some_and(|s| s.name() == "a.v"
+            && s.is_declared()), "{claims:?}");
+    }
+}
+
+/// **A sketch a component runs is written back as a program that reads**: `a.v` under a name a
+/// document can declare.
+#[test]
+fn a_components_number_is_lifted_under_a_name() {
+    let text = gcs_core::program::dumps(&family(TAPER).sketch);
+    assert!(text.contains("param a_v: Scalar over (0, 1)"), "{text}");
+    let (_, errors) = gcs_core::syntax::parse(&text);
+    assert!(errors.is_empty(), "{errors:?}\n{text}");
+}
+
+/// **A placed instance's body stands where the instance does**: a component whose body runs over a
+/// number of its own, drawn over points of its own in space, mated off the origin and turned a
+/// quarter about `z`.  Its stations are read in the instance's frame (`Part::around_all` brings
+/// the frame a point is drawn in), where they stood at the world's origin.
+#[test]
+fn a_placed_instances_body_stands_where_the_instance_does() {
+    let text = "\
+unit mm
+use std
+use std.place (aligned)
+
+component Post() {
+  foot := fix((1mm, 0mm, 0mm)) point
+  head := fix((5mm, 0mm, 10mm)) point
+  construction rise := line(foot, head)
+  param v: Scalar over (0, 1)
+  lv := plane
+  lv aligned std.top
+  lv.origin coincident(t == v) rise
+  in lv {
+    repeat q in [(-1mm, -1mm), (1mm, -1mm), (1mm, 1mm), (-1mm, 1mm)] { c := fix(q) point }
+    sq := face(c, -> close)
+  }
+  body := solid({ p | some v: p in sq at v })
+}
+
+home := Post()
+away := Post()
+at := fix((10mm, 20mm, 30mm)) point
+away.std.origin coincident at
+away.std.x parallel(sense: same) std.y
+away.std.z parallel(sense: same) std.z
+";
+    let e = family(text);
+    let centre = |name: &str| {
+        let x = e.sketch.exact_solid(index(&e, name)).unwrap();
+        let m = gcs_core::brep::props::moments(&x.brep, [0.0; 3], 1.0, [true; 10]);
+        [m[1], m[2], m[3]].map(|c| c / m[0] / x.mm)
+    };
+    for (name, want) in [("home.body", [3.0, 0.0, 5.0]), ("away.body", [10.0, 23.0, 35.0])] {
+        near(volume(&e, name).unwrap(), 40.0, 1e-9, name);
+        let got = centre(name);
+        for k in 0..3 {
+            near(got[k] + 100.0, want[k] + 100.0, 1e-9, name);
+        }
+    }
 }
 
 /// A disc of the radius of a circle drawn beside the guide, shrinking to half of it as it runs
@@ -518,4 +644,68 @@ fn a_section_seeds_itself_off_a_law_of_the_running_number() {
         assert_eq!(stand.len(), 4);
         near(volume(&family(&src), "body").unwrap(), want, 1e-9, law);
     }
+}
+
+/// **A family's material is read by its own boundary** (#243's field leaf): the signed distance from
+/// the shell it is built as, where every wall is a surface with a closed foot — a pyramid's to its
+/// nearest wall or its base, and outside to its apex, an edge or a wall.
+#[test]
+fn a_lofts_material_is_the_distance_from_its_walls() {
+    use gcs_core::solid::MaterialField;
+    let e = family(PYRAMID);
+    let field = MaterialField::read(&e.sketch, index(&e, "pyramid"), 1e-10).expect("a loft's field");
+    // the walls lean in 10 over 30, up the guide from the base in the front plane to the apex
+    let long = 10f64.hypot(30.0);
+    let wall = |x: f64, y: f64| (30.0 * (x - 10.0) + 10.0 * y) / long;
+    for ([x, y, z], want) in [
+        ([1.0, 2.0, 0.5], -2.0),
+        ([3.0, 12.0, 1.0], wall(3.0, 12.0)),
+        ([-1.0, 15.0, 2.0], wall(2.0, 15.0)),
+        ([9.0, 12.0, 0.0], wall(9.0, 12.0)),
+        ([0.0, 34.0, 0.0], 4.0),
+        ([2.0, -3.0, 1.0], 3.0),
+        ([13.0, -4.0, 0.0], 5.0),
+    ] {
+        let at = [x, y, z];
+        assert!((field.value(at) - want).abs() < 1e-9, "{at:?}: {} for {want}", field.value(at));
+    }
+}
+
+/// **A loft is a tool a motion carries** (#243): one whose section does not change is the prism it
+/// looks like, and what either occupies over a part of a turn is one solid.
+#[test]
+fn a_loft_carried_by_a_turn_sweeps_what_its_prism_does() {
+    let straight = PYRAMID.replace("size * (1 - s)", "size");
+    assert_ne!(straight, PYRAMID);
+    let e = family(&format!("{straight}\
+        use std.solids\nparam turned: Angle over (0deg, 40deg)\n\
+        in std.front {{\n  c := point hint((60mm, 0mm))\n  fix((60mm, 0mm)) c\n  \
+        cc := point hint((60mm, 5mm))\n  fix((60mm, 5mm)) cc\n  axle := line(c, cc)\n  \
+        m0 := point hint((0mm, 0mm))\n  fix((0mm, 0mm)) m0\n  \
+        sq := std.shapes.CenteredRectangle(m0, w: 20mm, h: 20mm)\n}}\n\
+        block := solid(std.solids.Prism(face(sq.loop), from: -30mm, to: 0mm))\n\
+        swung := solid({{ p | some turned: p in pyramid at(under: axle) turned }})\n\
+        same := solid({{ p | some turned: p in block at(under: axle) turned }})\n"));
+    let field = |name: &str| gcs_core::solid::MaterialField::read(&e.sketch, index(&e, name), 1e-10)
+        .unwrap_or_else(|m| panic!("{name}: {m}"));
+    let (swung, same) = (field("swung"), field("same"));
+    let (mut within, mut read) = (0, 0);
+    for k in 0..12 * 12 * 5 {
+        let at = [-19.0 + 7.3 * (k % 12) as f64, -58.0 + 9.7 * (k / 12 % 12) as f64,
+                  -11.0 + 5.3 * (k / 144) as f64];
+        let (a, b) = (swung.value(at), same.value(at));
+        assert_eq!(a < 0.0, b < 0.0, "{at:?}: {a} and {b}");
+        within += usize::from(a < 0.0);
+        read += 1;
+    }
+    assert!(within > 40 && within < read / 2, "{within} of {read} within");
+}
+
+/// A wall with no closed foot is no material field, and the refusal names what it lies on.
+#[test]
+fn a_twisted_lofts_material_is_refused_by_its_walls() {
+    let e = family(TWISTED);
+    let i = e.sketch.solids.iter().position(|s| matches!(s.def, SolidDef::Family { .. })).unwrap();
+    let m = gcs_core::solid::MaterialField::read(&e.sketch, i, 1e-10).unwrap_err();
+    assert!(m.contains("the face family has a face on a") && m.contains("no closed form"), "{m}");
 }
