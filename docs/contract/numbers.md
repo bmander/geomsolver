@@ -145,10 +145,28 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   a theorem — `report::measured_claim_text` and `measured_claims_json` (`measuredClaims`).  The
   drawing is the same with one deleted.  `tests/claim.rs`'s
   `a_claim_over_measurements_is_judged_where_the_drawing_solved` is the gate.
+- **A swept claim's measurements are judged at its samples** (#74, [0.258]).  In a `claim over`'s
+  body every statement is a claim (`P::in_claims`), so a comparison there is a value claim with or
+  without the word, and the walk records it as a lone one's `MeasuredClaim`
+  (`Walk::swept_measurement`), its place kept in `ClaimOver::measured`; `solid_claims`, which reads
+  the sweep, hands it back for `MeasuredClaim::over`.  `judge_measured` then reads the drawing at
+  each of the poses a swept claim about solids takes (`diagnose::at_samples`: stood along a
+  declared parameter, solved again over an unknown) and reports the worst: refuted before
+  unanswered before held, then the least room (`expr::rooms`, `expr::room`), each comparison's over
+  the most it comes to at any sample.  **Nothing in the body is dropped**: what is neither this nor
+  a claim about solids is E040 (`claims::unswept`), and so is a measurement over a frame's roll,
+  which moves no geometry.  `tests/claim.rs`'s `a_swept_claim_judges_what_the_drawing_measures`,
+  `a_swept_measurement_is_solved_at_each_sample_of_an_unknown` and
+  `a_swept_claim_refuses_what_it_does_not_judge` are the gates.
 - **The customary units are SI's definitions** (#940, [0.218]): `lb`, `lbf`, `kip`, `ftlbf`,
   `inlbf`, `psi`, `ksi`, `psf`, `mph` and `kph` are rows of `units::UNITS` like any other, the
   pound 0.45359237 kg and a pound-force that under 9.80665 m/s², read back in SI
   (`the_imperial_units_are_their_si_definitions`).
+- **A value ends where its statement does** ([0.262], #904 B3): `statements.rs::value_after_define`
+  reads it with the parser's one bracket scanner (`raw_until`), never by lines of the source, so a
+  line's end inside brackets, a body's `}` and a trailing `hint(…)` mean to it what they mean to
+  every other expression.  The text keeps its line breaks and comments, and `expr`'s tokenizer
+  passes over both (`a_value_ends_where_its_statement_does`).
 - **A number is named one way, and an unknown is declared** (issue #77; Solvent §3.4, §5, §6.3,
   [0.41]).  `w := 60` is a value; `param w := 60` (`ParamDecl::input`, a modifier the parser reads
   in `statements.rs::input`) marks one of the document's **inputs**, the only lines
@@ -213,7 +231,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   its scalar first) are fixed parameters `expr::evaluate` reads as numbers of their dimension, so
   a text over one is worked out whatever it does with it (`s^2`, `sin(s)`) and no free variable is
   minted for it.  A text affine in one carries its coefficient with the dimension the two differ
-  by (`flatten::values::of_vals_in`), since the number reads the name as what it is.  A contact
+  by (`flatten::values::of_vals_in`), since the number reads the name as what it is — as one
+  affine in a declared unknown does (`values::Known`: `24mm - 12mm * s`, `s` a `Scalar`).  A contact
   pinned to one (`t == s`) owns its parameter (`Sketch::add`), which travels by name
   (`owned_arg`, `graft`); moving it moves every station's number at once (`solid::family`).
   **A station's number may read its given geometry non-affinely** (#243 L8): a relation word's

@@ -377,7 +377,9 @@ contacts on one curve share it: with `param s: Angle hint(318)`, `path tangent(t
 `path curvature(t == s) osc` make the circle osculate the path *where* it touches the ground (a
 `hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040). A pin may be a
 number times the unknown plus a number: `q coincident(t == s + 120deg) path` is 120 further along than
-`p coincident(t == s) path`, wherever `s` comes to ([0.257]).
+`p coincident(t == s) path`, wherever `s` comes to ([0.257]). A dimension may read `s` too
+(`radius(24mm - 12mm * s) c`), the one unknown, where `s` is declared the kind of number the place is:
+an `Angle` along a curve traced over an angle, a `Scalar` along a line, an arc or a spline ([0.270]).
 
 **A point at a fraction of a line or an arc** writes the same `t`: `m coincident(t == 0.25)
 g` is a quarter of the way from `g.p1` to `g.p2`, and on an arc `t` is the fraction of its turn
@@ -448,7 +450,8 @@ solve: a condition reading an unknown is E103. Both sides agree in dimension (`i
 `w` a length, is E103: write `10mm`). In a traced curve's formula it may read only the
 document's numbers, not the component's formals — choose at the call, `Lobe(c, a: if(…))`.
 
-**Values.** `w := 60` is worked out while elaborating. A value may read others written anywhere in
+**Values.** `w := 60` is worked out while elaborating; a long one runs over several lines inside
+brackets, `eps := (a + b` then `- c) / d` (0.262). A value may read others written anywhere in
 its body or an enclosing one; one defined in terms of itself is E041. A dimension reads names and
 defines none: write `w := 60`, then `a distance(w) b`; its callout reads `w`, and typing over it
 edits `w`'s line.
@@ -1374,7 +1377,9 @@ its seam.
 
 A locus usually has several solutions. The body selects one by, strongest first: a **signed**
 constraint (a point-to-line distance's sign chooses a winding); an orientation predicate `ccw`/`cw`
-(read at the anchor and carried by continuity); a seed.
+(read at the anchor and carried by continuity); a seed. Where no place of its points is found that
+meets the body's relations there, turned as it states, the curve traces nothing: **W121**, once
+solved.
 
 **In space.** A body whose relations do not read in one plane — ordinates along lines in space, a
 point a motion carries — is a curve **in space** (`p coincident k`, `k tangent(at: p) l`), and a
@@ -1562,6 +1567,13 @@ the measure (a point's length), is E101; an unknown read beside it is E040, as i
 values. In a component's body it is judged once per instance, by the instance's names
 (`length(short.post)`). A bound on a relation stays the solve's (`claim a distance(<= 96) b` is
 E040): a claim compares the measurement.
+
+Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
+an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at
+each — `claim over t: distance(toe, ground) <= 2mm — refuted at t = 90 deg, sampling 37 poses:
+distance(toe, ground) = 3.1 mm`, the sample it fails by most at (where it holds, the one with the
+least room). A sweep's body holds these and claims about solids; a relation there (`l parallel m`)
+is E040, as is a measurement over a frame's roll, which turns solids and no geometry.
 
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary
@@ -2763,10 +2775,27 @@ drawn: `about:` a line or an axis in the edge's plane. A plane touches one as it
 by the same two statements. In the workspace, right-click a face, flat or turned, and choose Point
 here: it writes the point and its `in`.
 
+A face family's faces — a loft's, a sweep's along a path — are what its section's edges sweep, named
+under the instance, and its caps `start` and `end` (0.270):
+
+```sv
+q := point hint((11mm, 20mm, 3mm))
+q in boundary(body.sec.bc.side)              // on the wall the section's edge bc sweeps
+v1.origin in boundary(body.end.side)         // a sketch plane on the far cap
+v1 tangent(at: v1.origin) boundary(body.end.side)
+```
+
+`q` stands on the edge at a station of its own, its number one more unknown, begun at the middle of
+the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
+two walls is on the edge between them. Sketch on a cap: a plane does not touch a wall yet.
+
+A side is named as the solid names it, through a chain or another component's loop
+(`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
+
 Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
 caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
-`start` and `end`, what a spline sweeps; and, because the
-evaluator reads none of their surfaces yet, the faces of a face family or a motion's sweep.
+`start` and `end`, what a spline sweeps, a wall of a family run over a chain, a tangency to a
+family's wall or a claim of one; and the faces of a motion's sweep.
 
 #### Rounds and chamfers
 

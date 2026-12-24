@@ -18,6 +18,17 @@ such plane, or two, it is E040. Through 0.266 a point in space was read by its w
 tangent to an arc held in the top view alone and failed in the others. `not in` a disc cut by a turn
 is E040, as outside any conjunction is: the turn was kept, and half the outside lost.
 
+**[0.270] A point on a loft's face** (#243, #737). `q in boundary(body.sec.bc.side)` holds a point to
+what the section's edge `bc` sweeps as a face family runs: it stands on that edge at a station of its
+own, whose number the solve finds, so two freedoms are left it, and it follows the section, the guide
+and the law. The caps `boundary(body.start.side)` and `boundary(body.end.side)` are planes to sketch
+on. A plane touching a side, a claim of one and a family over a chain are still E040, as every face of
+a family was. A side of any solid is found through a chain or a hole's loop (`plate.bore.loop.ab`),
+where through 0.266 it "names no face". And a place shared along a curve is a number like another:
+with `m coincident(t == s) g`, `radius(24mm - 12mm * s) c` reads the same `s`, where it was E040; one
+declared another kind of number than a place there is still is. A component whose formal is only such
+a place may be called with it left out, which was E108.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
@@ -26,6 +37,14 @@ line or an axis, and may be written with no solid. A plane touches the face as i
 `v1 tangent(at: v1.origin) boundary(ring.section.side)`. Through 0.265 a revolution's faces were
 E040, "only a prism's faces are sets yet". A partial turn's ends still are.
 
+**[0.262] A value ends where its statement does.** `eps := (a + b`, then `- c) / d` on the next
+line, is one value: a line's end inside brackets ends no statement, as it never did a claim's or a
+relation's. So does a value written on one line with its body, `component c() { w := 3mm }`, end
+at the `}`, and a comment inside an expression is no part of it, `(a // the bore` and its next line
+among them. Through 0.261 a value ran to the end of its source line: the first was E001 and E103,
+the second a body with no closing `}`. A placement after a value, `w := 3mm at (1, 2)`, which was
+read and dropped, is E103.
+
 **[0.261] A face drawn is measured** (#312). `integral(EXPR over p in f)` is over a face drawn in a
 plane as over a solid's, so `std.measures`' words claim one with no solid made of it: `claim
 area(>= 80mm^2) slot`, `claim 2 * 7 * 2.51mm^2 / integral(1 over p in slot) <= 0.45` for how full a
@@ -33,6 +52,18 @@ slot is wound, `claim moment(i: I, about: axis) f`, `claim g centroid f`. It is 
 holes and all, exactly, where the drawing stands, so it is claimed and drives nothing yet, and its
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
+
+**[0.259] A trace that traces nothing says so.** Where a `trace`'s body is had nowhere at the
+parameter it starts from — no place of its points was found that meets its relations, or only one
+turned against a `ccw` or `cw` it states — that is **W121** at the trace, read where the drawing is
+solved. Through 0.258 the curve was drawn from the solve's last guess and nothing was said (#46).
+
+**[0.258] A swept claim reads what the drawing measures.** `claim over t { distance(toe, ground) <=
+2mm }` is judged at every sample of `t` and reports the one it fails by most at (`refuted at t = 90
+deg, sampling 37 poses: distance(toe, ground) = 3.1 mm`), or where it holds the one with the least
+room; over an unknown the drawing is solved again at each sample. Any other statement in the body
+that is no claim about solids is E040. Through 0.257 such a comparison was judged nowhere and said
+nothing, as a relation written there was, and one with `claim` before it was E103 (#74).
 
 **[0.257] A contact's place tied to an unknown.** `q coincident(t == s + 120deg) path` stands 120
 further along the path than `p coincident(t == s) path`: a pin may be a number times a declared

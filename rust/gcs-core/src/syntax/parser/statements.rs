@@ -162,6 +162,10 @@ impl<'a> P<'a> {
         let block = words::opens_block(&self.t, self.i);
         // a claim comparing measurements is judged after the solve (#940), and bounds nothing
         let claim = self.peek_word("claim");
+        // and so is one in a swept claim's body, where every statement is a claim (#74)
+        if self.in_claims && !block && !claim && self.value_claim_ahead(self.i) {
+            return self.value_claim();
+        }
         // an equation of integrals (§6.25), stated or claimed
         if !block && self.integral_ahead(self.i + claim as usize) {
             return self.equation(claim).map(StmtKind::Measured);
@@ -360,11 +364,12 @@ impl<'a> P<'a> {
         }
     }
 
-    /// `claim torque >= 2Nm`, `claim` next: the comparison's text, to the statement's end, which
-    /// `expr` reads once the flattener has the numbers in scope (#596).
+    /// `claim torque >= 2Nm`, `claim` next (which a swept claim's body may leave out): the
+    /// comparison's text, to the statement's end, which `expr` reads once the flattener has the
+    /// numbers in scope (#596).
     fn value_claim(&mut self) -> Option<StmtKind> {
         let lo = self.here().lo as usize;
-        self.i += 1;
+        self.eat_word("claim");
         let from = self.here().lo as usize;
         self.i = self.level_end(false);
         let text = self.text_from(from).trim().to_string();
@@ -407,7 +412,11 @@ impl<'a> P<'a> {
             }
             (Arg::Dim { text: from, span: fs }, Arg::Dim { text: to, span: ts })
         };
-        let (body, _) = self.braced_body(next_id)?;
+        // every statement of the body is a claim, `claim` written or not
+        let around = std::mem::replace(&mut self.in_claims, true);
+        let body = self.braced_body(next_id);
+        self.in_claims = around;
+        let (body, _) = body?;
         Some(StmtKind::ClaimOver(ClaimOver {
             formal,
             seen_from,
@@ -415,6 +424,7 @@ impl<'a> P<'a> {
             to,
             declared,
             body,
+            measured: Vec::new(),
             span: Span::new(lo, self.prev_hi()),
         }))
     }
@@ -720,25 +730,18 @@ impl<'a> P<'a> {
         false
     }
 
-    /// `w := m * N / 2` — the number after `:=`, through the line's end.
+    /// `w := m * N / 2` — the number after `:=`.
     fn param(&mut self, name: Name) -> Option<StmtKind> {
         let (text, span) = self.value_after_define()?;
         Some(StmtKind::Param(ParamDecl { name, text, span, input: None }))
     }
 
-    /// The expression after a `:=` just consumed, through the line's end or a trailing
-    /// `hint(…)`, which is left for the caller.
+    /// The expression after a `:=` just consumed, to where its statement ends: the line's end —
+    /// which one inside brackets is not — a body's `}`, or a trailing `hint(…)`, left for the
+    /// caller.
     fn value_after_define(&mut self) -> Option<(String, Span)> {
-        let after = self.t[self.i - 1].1.hi as usize;
-        let (text, span, _, end) = self.raw_dimension(after);
-        if text.is_empty() {
-            self.fail("a definition says what the name is: `name := expression`");
-            return None;
-        }
-        while self.i < self.t.len() && (self.t[self.i].1.lo as usize) < end {
-            self.i += 1;
-        }
-        Some((text, span))
+        let ends = |t: &Tok| *t == Tok::P('}') || matches!(t, Tok::Ident(w) if w == "hint");
+        self.raw_until(ends, "a definition says what the name is: `name := expression`")
     }
 
     /// **`param NAME[: Type] [:= EXPR] [hint(EXPR)]`** — one of the document's inputs (§6.3):

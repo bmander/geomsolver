@@ -57,7 +57,7 @@ crate::record!(NamedChain { annotations, name, links, closed });
 crate::record!(StyleRule { name, style, props, span });
 crate::record!(Minimize { curve, maximize, terms, span });
 crate::record!(Integral { coef, point, tangent, body, body_span, span });
-crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, span });
+crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, measured, span });
 crate::record!(ValueClaim { text, span });
 crate::record!(DerivedDecl { name, solid, plane, at, dims, class, span });
 crate::record!(SolidRel { word, what, body, span });

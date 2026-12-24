@@ -224,8 +224,7 @@ impl<'a> Walk<'a> {
                                                m.rhs.text()));
                     }
                     for text in m2.lhs.numbers_mut().into_iter().chain(m2.rhs.numbers_mut()) {
-                        let held = &self.held.names;
-                        *text = super::values::substitute_in(text, vals, self.units, held);
+                        *text = super::values::substitute_in(text, vals, self.units, self.known());
                     }
                     self.emit(StmtKind::Measured(m2), st, scope, path);
                 }
@@ -234,8 +233,7 @@ impl<'a> Walk<'a> {
                 StmtKind::Scenario(sc) => {
                     let mut sc2 = sc.clone();
                     for text in sc2.numbers_mut() {
-                        let held = &self.held.names;
-                        *text = super::values::substitute_in(text, vals, self.units, held);
+                        *text = super::values::substitute_in(text, vals, self.units, self.known());
                     }
                     self.emit(StmtKind::Scenario(sc2), st, scope, path);
                 }
@@ -245,8 +243,7 @@ impl<'a> Walk<'a> {
                 StmtKind::Beam(b) => {
                     let mut b2 = b.clone();
                     for text in b2.numbers_mut() {
-                        let held = &self.held.names;
-                        *text = super::values::substitute_in(text, vals, self.units, held);
+                        *text = super::values::substitute_in(text, vals, self.units, self.known());
                     }
                     let abs = format!("{prefix}{}", b.name.text);
                     self.names.insert(abs.clone());
@@ -765,7 +762,44 @@ impl<'a> Walk<'a> {
         }
         let held = format!("{}{}.{swept}", scope.prefix(), inst.name.text);
         self.held.names.insert(held, (formal.ty.dim(), 0.5 * (a + b)));
+        let call = FamilyCall { instance: inst.clone(), swept, dim: formal.ty.dim(), ends: (a, b),
+                                st: st.clone(), scope: scope.clone(), vals: vals.clone(),
+                                path: path.to_vec(), depth };
+        self.held.calls.insert(format!("{}{}", scope.prefix(), inst.name.text), call);
         self.walk_instance(&inst, st, scope, vals, path, depth)
+    }
+
+    /// **One more station of a face family**, drawn under the name `name` beside the one it holds
+    /// (#243): the call as written with its running formal given the number `at`, or where that is
+    /// `None` left free — the drawing's own unknown, begun at the middle of the interval.  An
+    /// ordinary instance, so its rows are the component's; its absolute name, or the first thing
+    /// refused in it, since what a family solves station by station — a law not linear in its
+    /// number, a rate along it — a drawing's one solve does not read.
+    pub(super) fn station(&mut self, call: &FamilyCall, name: &str, at: Option<f64>)
+        -> Result<String, String> {
+        use crate::syntax::{InstArg, InstVal};
+        let FamilyCall { st, scope, vals, path, .. } = call;
+        let mut inst = call.instance.clone();
+        inst.name.text = name.to_string();
+        let span = inst.name.span;
+        let text = |v: f64| call.dim.number_text(v, self.units);
+        let value = match at {
+            Some(v) => InstVal::Expr(text(v)),
+            None => InstVal::Hint(text(0.5 * (call.ends.0 + call.ends.1)), span),
+        };
+        let label = Some(Name { text: call.swept.clone(), span });
+        inst.args.push(InstArg { label, value, span });
+        let (said, made) = (self.diagnostics.len(), self.out.len());
+        let _ = self.walk_instance(&inst, st, scope, vals, path, call.depth);
+        match self.diagnostics.iter().skip(said).position(|d| d.severity() == crate::program::Severity::Error) {
+            Some(k) => {
+                let m = self.diagnostics[said + k].message.clone();
+                self.diagnostics.truncate(said);
+                drop(self.out.take_from(made));
+                Err(m)
+            }
+            None => Ok(format!("{}{name}", scope.prefix())),
+        }
     }
 
     /// **The parameter a face family runs over** (#398 B): `over s` names a `param s: … over (a,
@@ -1473,6 +1507,10 @@ impl<'a> Walk<'a> {
         for a in [&mut c2.from, &mut c2.to] { self.settle_arg(a, vals, scope); }
         let mut body = Vec::with_capacity(c.body.len());
         for inner in &c.body {
+            if let StmtKind::ValueClaim(v) = &inner.kind {
+                c2.measured.extend(self.swept_measurement(v, vals, scope));
+                continue;
+            }
             let StmtKind::Relation(rel) = &inner.kind else {
                 body.push(inner.clone());
                 continue;
@@ -1691,7 +1729,7 @@ impl<'a> Walk<'a> {
             let t = self.subst_sym(t, vals, scope);
             match self.sym {
                 Some(_) => t,
-                None => super::values::substitute_in(&t, vals, self.units, &self.held.names),
+                None => super::values::substitute_in(&t, vals, self.units, self.known()),
             }
         };
         let mut faults = Vec::new();
@@ -1769,7 +1807,7 @@ impl<'a> Walk<'a> {
             // the numbers in force written in, so what the build reads is geometry and nothing
             // of this scope's
             Err(_) if reads_geometry(&t, self.units) => {
-                *keep = Some(super::values::substitute_in(&t, vals, self.units, &self.held.names));
+                *keep = Some(super::values::substitute_in(&t, vals, self.units, self.known()));
                 Ok(None)
             }
             Err(e) => Err(format!("`{t}`: {e}")),

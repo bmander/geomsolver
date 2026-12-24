@@ -5,6 +5,11 @@ model m from "assembly.sv" at t = 180deg
 sheet drawing {
   size (420mm, 297mm)
   sketch source(m) at (80mm, 180mm)
+  // the parts that ride along the shaft are each drawn at their own station on it, seen from the
+  // same place: the disc, then bank L's rod and bank R's
+  sketch disc(m.crank) from m.crank.seat.at at (80mm, 180mm)
+  sketch bank_l(m.bankL) from m.bankL.ride.at at (80mm, 180mm)
+  sketch bank_r(m.bankR) from m.bankR.ride.at at (80mm, 180mm)
   // the side view, the side plane, 240 to the right; the plate's own side view under it
   sketch side(m) from m.std.side at (320mm, 180mm)
   view v0(m.plate.body) from right at (320mm, 180mm)
@@ -111,6 +116,8 @@ sheet drawing {
   style m.plate.thr.hub_front.p { display: none }
   style m.plate.thr.front_axis.p { display: none }
   style m.crank.pin { display: none }
+  style m.crank.o_z { display: none }
+  style m.crank.pin_z { display: none }
   style m.crank.disc.se { display: none }
   style m.crank.disc.gs.h0 { display: none }
   style m.crank.disc.gs.h1 { display: none }
@@ -122,6 +129,8 @@ sheet drawing {
   style m.crank.disc.gs.n3 { display: none }
   style m.crank.disc.gs.a0 { display: none }
   style m.crank.disc.gs.a1 { display: none }
+  style m.bankR.pin_z { display: none }
+  style m.bankR.piv_z { display: none }
   style m.bankR.crown { display: none }
   style m.bankR.cyl.k_bl { display: none }
   style m.bankR.cyl.k_br { display: none }
@@ -156,6 +165,8 @@ sheet drawing {
   style m.bankR.pis.rc { display: none }
   style m.bankR.pis.rd { display: none }
   style m.bankR.pis.s0 { display: none }
+  style m.bankL.pin_z { display: none }
+  style m.bankL.piv_z { display: none }
   style m.bankL.crown { display: none }
   style m.bankL.cyl.k_bl { display: none }
   style m.bankL.cyl.k_br { display: none }
