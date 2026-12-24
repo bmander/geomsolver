@@ -115,13 +115,18 @@ there, and refused as nearly touching at one placing in six; an axis and its hal
 the two lemons' outer sheets, which no face of a lemon holds — are read as apart too: a meeting along
 them arrives by a march, refused at the point, never built without it.
 
-## A trace's end gives way in its fit only to a seed at its own place
+## A trace's end gives way in its fit only to a vertex at its own place
 
-**Gate:** `saddle_level::a_saddle_drum_cut_level_through_its_saddle`.
+**Gate:** `saddle_level::a_saddle_drum_cut_level_through_its_saddle`,
+`saddle_level::a_block_touching_a_saddle_at_its_pass_combines_with_it`.
 
-**A trace's end gives way in its fit only to a seed at its own place** (`ssi::fitted`,
+**A trace's end gives way in its fit only to a vertex at its own place** (`ssi::fitted`,
 `saddle_level::`): within the march's slack, `16 tol`, of it — a march landing past a patch's edge,
-the edge's crossing its end; any other end (a touch, a vertex) is kept beside a seed near it.
+the edge's crossing its end; any other end (a touch, a vertex) is kept beside one near it. **A
+seed a search laid inside a face is no vertex** (`ssi::Known::interior`, #1279) and takes no end's
+place, however near: within that slack of an end the fit leaves it out. A saddle's tangent plane
+meets it in four branches from the touch; at a tolerance of `1e-4` a grid seed stood 13 tolerances
+from it, one branch gave up its end to that seed, and the cells either side were joined past the end.
 
 ## A trace one smooth cubic is left off is fitted piece by piece between its surfaces' curvature seams
 
@@ -330,6 +335,7 @@ are met, once each, until none is left, not once when the seeds run out.
 
 **Gate:** `degenerate_touches::branches_tangent_at_a_touch_are_refused_not_run_through`,
 `degenerate_touches::two_touches_within_a_step_part_the_meeting`,
+`degenerate_touches::a_dip_a_step_passes_over_is_seen_from_its_knots`,
 `degenerate_touches::a_curve_ending_at_a_touch_is_not_carried_on_to_the_next`,
 `degenerate_touches::a_block_under_the_sheet_cut_level_is_right_or_refused_for_the_touch`.
 
@@ -360,10 +366,20 @@ these. **Where the arrangement then does not close, the refusal is the touch's**
 its point (`boolean::blamed`), not "a bspline's pieces do not close", nor two faces that "coincide
 along" an edge laid beside it.
 
-**Not yet**: two touches, or a tangent one, all within one step between two places where the
-surfaces' angle is level (a sheet's detail under a hundredth of its size, which `Surface::feature`
-does not see) are run through where no other march meets them. And tangent branches are refused, not
-traced.
+**And no step passes over a sheet's detail finer than itself unread** (`ssi::detail_passed`): between
+two places the surfaces' angle is level, two touches, or a tangent one, within one step leave no
+trace at either end of it, and a dip a five-hundredth of its sheet wide was run through. The sheet's
+knots say where its detail is: a step past two of them or more is read at each and in the middle of
+each span between, and shortened where the way `∇a × ∇b` faces has turned about there, or fallen to
+under half what it is at the step's ends. The step a march leaves a touch by, and the one to a touch
+found ahead of it, are read whatever they pass: the search settles on either of two touches a step
+holds, and the march ends at the nearer.
+
+**A touch is settled by height only where the two stand nearly parallel** (`ssi::touch_near`, within
+`SHALLOW`): the height Newton's step changes, `½ |g · δ|`, is nothing along a saddle's branch however
+far the touch is, and one was read where the two surfaces cross at twenty-six degrees.
+
+**Not yet**: tangent branches are refused, not traced.
 
 ## A touch's half-branch that leaves the faces while the two still touch along it is traced to their edge
 
@@ -1288,7 +1304,8 @@ sample need come near either. A face's own edge at a pole reads nought there and
 
 ## A march ends where it can go no farther on a pair of sheets
 
-**Gate:** `swept_tube::the_crossed_members_combine`.
+**Gate:** `swept_tube::the_crossed_members_combine`,
+`traced_touches::a_march_to_a_sheets_fold_ends_at_the_vertex_on_it`.
 
 **A march ends where it can go no farther on a pair of sheets** (#1013, `ssi::trace_landing`). Five
 ends, each read where the march stands, none needing the faces:
@@ -1297,11 +1314,18 @@ ends, each read where the march stands, none needing the faces:
 - **run back onto its own path**: asked every sixteenth step of the path but its last four points
   (`on_path`), a point within a quarter step of it. A meeting crosses itself only where a surface is
   singular or the two touch, so a march come back anywhere but by its start entered a loop, and ends
-  where its second lap began (by its start, a closed curve). - **across a sheet's fold**: a sheet's
-  normal turned about between two points of a march, which a regular march's few degrees a step
-  never do. Past it the meeting runs on the net's other layer, which no face on one layer holds;
-  carried on, the crossed tori's meeting beside B's sheet's near-singular point turned back along
-  itself and was fitted 7e-4 off both sheets;
+  where its second lap began (by its start, a closed curve);
+- **across a sheet's fold**: a sheet's normal turned about between two points of a march, which a
+  regular march's few degrees a step never do. Past it the meeting runs on the net's other layer,
+  which no face on one layer holds; carried on, the crossed tori's meeting beside B's sheet's
+  near-singular point turned back along itself and was fitted 7e-4 off both sheets. **At the vertex
+  an edge crosses the other surface at, where one lies a step ahead** (#1041, `ssi::vertex_ahead`):
+  the fold is then the sheet's own edge (a sweep's cuspidal rail), and the march comes on by shorter
+  steps to a quarter of a step from it and ends at it, as it does where a step leaps to the net's
+  other layer beside the fold or lands on the vertex, where the sheet has no normal. No nearer:
+  points a rounding apart beside a cusp are out of order, and the fit through them leaves the
+  surfaces. Ended up to a step short (1.2e-4), the hypoid gear's wall left its vertex to a stub, and
+  its cut was arranged three times over (136 s for 25);
 - **at a touch, one point**: a march arriving at a touch known within `8 tol` ends at the point it
   is known by (`end_at_touch`), where its other branches leave from; settled again from the arriving
   march, the sheets' touch at the crossed tori's shared pose stood 8.4e-6 off itself, two vertices
@@ -1505,7 +1529,9 @@ refused as nearly touching.
   curvatures' difference, so the crossing is a root of `c` along the touch alone, read from the
   curvatures. About the point itself nothing settles: it is degenerate to the third order. A march
   the shallows stop beside a known touch, at a degree and as far as a radius off, is followed down to
-  that crossing; before, it was refused there, or ended at a touch read 5e-5 beside the line.
+  that crossing; before, it was refused there, or ended at a touch read 5e-5 beside the line. The
+  crossing is its point's alone, so it is sought once for the two ways a seed is followed
+  (`boolean::crossing_near`, #948; `cone_points::a_crossing_of_a_touch_is_sought_once_a_point`).
 - **A seed standing in those shallows** is followed down to the crossing one way and walked out the
   other (`ssi::trace_landing`).
 - **Once a ridge gives a touch along a curve, the march is asked again** with it known
@@ -1643,15 +1669,23 @@ between the loops at a neck, a cylinder's pieces not closing); and where `D` fal
 loop turning back: the lesser cutting into the other's side, or one neck closed by an axes' gap), or
 the axes lean under `SHALLOW`, traced.
 
-## Crossed cylinders leaning under SHALLOW are traced: the lean's bound is the meeting's, not the closed form's
+## Crossed cylinders leaning under SHALLOW are traced, but those of one radius with axes that cross
 
-**Gate:** none yet.
+**Gate:** `crossed_cylinders::rods_of_one_radius_crossing_at_a_small_lean`,
+`crossed_cylinders::rods_of_one_radius_crossing_within_their_ends`,
+`crossed_cylinders::rods_nearly_of_one_radius_at_a_small_lean_are_cut_right_or_refused`.
 
 **The lean's bound is the meeting's, not the closed form's**: the graph keeps within the tolerance
 of both surfaces down to a lean's sine of about `ε (r + s) / tol`, but two rods whose axes cross
 meet at the lean itself where the lesser's normal lies along the plane of both axes (`n_a · n_b = ±
 cos θ` there), so under `SHALLOW` the meeting is as ill-conditioned somewhere as `SHALLOW` bounds
 every meeting by, a trace's included.
+
+**But of one radius with axes that cross, the meeting is the two ellipses at any lean** (#931): their
+planes are known by the axes alone, each square to the other. Off by `e`, in radius or between the
+axes, the meeting moves by `e / sin θ` along the two, so `e` is held to the tolerance times the lean's
+sine. A ball-end mill's half cylinders, a move and the next `3.8e-3` apart in their slopes, were
+refused there as nearly touching.
 
 ## Whether crossed cylinders' discriminant D keeps above nothing is proved from its enclosures, not sampled
 

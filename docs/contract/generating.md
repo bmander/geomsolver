@@ -2022,6 +2022,16 @@ unchanged. Gates are `analytical::ellipsoid_from_radial_sections`,
 `swept_membership::band::thread_root_grazing_an_axial_end` and
 `swept_membership::band::tapered_thread_step_round_trip`.
 
+**No fold is proved, not read** (#1119 §2, `envelope::unfolded::folds`): where `F″` is above nought at
+every contact of a group, its sheet is an immersion all over the stretch of the roll. Both it and
+`n · v` are bounded over a box of the surface's `(u, v)` and the roll in Taylor models
+(`envelope::contact_fold`), the box halved until each part holds no contact or no fold. It answers
+no fold, a contact past one (its place and `F″` there), or the boxes it could not decide within its
+budget, never the last as the first: a plane sliding in itself, `F″` nought all along its contact, is
+undecided however many boxes it is given. A surface's whole patch is asked, not a trimmed face of it,
+and no edge's fan, whose `F″` is unbounded above; no road asks it yet. Gate
+`swept_envelope::a_sweep_is_proved_to_have_no_fold_or_shown_one`.
+
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
 `a` on the line `t(u)` polished under the motion's own twist at `s` (not its stations' quintic), and
@@ -3007,7 +3017,7 @@ bound, `v(m)` the carried point's own velocity and `A` its acceleration bound wh
 `MOST_READS`). Gates: `swept_general::a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given`,
 `membership_settles_a_hair_outside_where_the_tool_passes_close_by`; brep-bench's
 `hypoid-gear-cut-by-its-pinion` is built (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`, slow:
-its volume and area cadrs's within 7e-10 and 2e-9), in 59 s on four cores (156 before the trim within
+its volume and area cadrs's within 7e-10 and 2e-9, no trim refused on the way), in 25 s on four cores (156 before the trim within
 the reach first, the judge's mesh and the pairs across the cores), within the bench's two minutes.
 **A plane face sliding in its own plane at an instant** (#1040, `general::slides`, `Tool::first`,
 `rate2`): any rigid motion may pass an instant where a plane face's normal lies along the twist's

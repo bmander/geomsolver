@@ -883,6 +883,15 @@ left the feet. The gate's bodies (a block rounded against a boss's lip, a block 
 wall) check at no tolerance of their own once measured; their readings agree to the bit without the
 allowance too, and benchy's disagreement is not reproduced there.
 
+**A vertex's gap to its curve's end is read so too** (`Brep::vertex_off`; gate
+`measured_gaps::a_vertex_off_its_curve_as_measured_is_so_wherever_the_solid_is_moved`): a solid
+moved has its coordinates rounded again, and the gap read there differs by that. Two rounds of
+benchy's band are tangent to each other where they meet on its side, so where their crossing ends is
+known only across the tangency, 1.03e-5 from the vertex, which the edge's tolerance says; moved to be
+exported, the gap read 9e-16 more than it was measured and the export was refused (slow tier,
+`benchy::the_band_with_two_of_its_rims_rounded_is_exported`). A solid moved back from so far that the
+rounding out there passes the allowance where it lands is not covered.
+
 ## A sliver its tolerances cannot orient turns no way
 
 **Gate:** `brep::a_face_thinner_than_its_tolerance_turns_no_way`.
