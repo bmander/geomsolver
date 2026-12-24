@@ -49,6 +49,12 @@ impl Sketch {
             .collect()
     }
 
+    /// The unknown the source calls `name`, a number the dimensions read or a place contacts
+    /// share (`t == s`), where the drawing has one.
+    pub fn unknown_named(&self, name: &str) -> Option<u32> {
+        self.free_vars.get(name).copied().or(self.shared.get(name).map(|s| s.param))
+    }
+
     /// The name a shared contact parameter is pinned to (`t == s`), where `p` is one.
     pub fn shared_name(&self, p: u32) -> Option<&str> {
         self.shared.iter().find(|(_, s)| s.param == p).map(|(n, _)| n.as_str())
@@ -110,9 +116,17 @@ impl Sketch {
         // a free variable a *length* dimension reads is a length itself, and it is the same
         // unknown however many dimensions read it — so the params are gathered before any is
         // written, and each is scaled once
+        let reads_length = |c: &crate::constraints::Constraint| {
+            c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH)
+        };
+        // a place along a curve a length is worked out from (`24mm - 12mm * s`, `t == s`) is no
+        // length: it stands, and what it is multiplied by converts
+        let places: std::collections::BTreeSet<u32> =
+            self.shared.iter().map(|(_, s)| s.param).collect();
+        let place = |p: u32| places.contains(&p);
         for c in &self.constraints {
             let Some(f) = &c.free else { continue };
-            if c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH) {
+            if reads_length(c) && !place(f.param) {
                 lengths.push(f.param);
             }
         }
@@ -130,13 +144,13 @@ impl Sketch {
             t.c *= k;
         }
         for c in self.constraints.iter_mut() {
-            let reads_a_length =
-                c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH);
+            let reads_a_length = reads_length(c);
             // the offset of `value = m·a + c` is in the dimension's own units, so it converts
             // with the unknown while the ratio `m` does not
             if reads_a_length {
                 if let Some(f) = c.free.as_mut() {
                     f.c *= k;
+                    f.m *= if place(f.param) { k } else { 1.0 };
                 }
             }
             for (i, (_, kind)) in c.kind.spec().iter().enumerate() {

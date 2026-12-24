@@ -660,7 +660,11 @@ curve has its Jacobian in the profile's columns against central differences; and
   (`locus::settle`, `Home::Lost`), so the next start is tried; one collinear with its points apart
   is kept only where no start does better. A body's point with no seed starts where a drawing's
   does, apart from every other (`entities::scatter`): started together, two points the rows treat
-  alike never part. `trace::an_unseeded_cell_never_folds_flat`. Continuity carries the branch
+  alike never part. `trace::an_unseeded_cell_never_folds_flat`. **A body with no home says so**
+  (#46, W121): `cold_start` gives why (`locus::Homeless`: no start met the rows, or only one astray
+  of a predicate), and `solid_diagnostics` reads each curve's where the drawing is solved
+  (`Sketch::curve_homeless`, `program::traced::homeless`); a body stating a rate says its own
+  (`rate_reach`). `trace::a_traced_body_with_no_home_is_said`. Continuity carries the branch
   elsewhere — one warm-started march, and a body with predicates never trusts a direct solve *from
   the seeds* at the target. A carried
   branch is **kept**: each contact's pose is remembered and the next evaluation *resumes*,

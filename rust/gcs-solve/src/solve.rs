@@ -16,7 +16,8 @@ pub use bounds::cross_bounds;
 pub use bounds::{bound_reading, bound_tol, bounds_hold, BoundReading};
 pub use drag::{Drag, PullPolish, RadiusDrag, Triangle};
 pub use orientations::{
-    broken as orientations_broken, orientations_hold, triangle as orientation_triangle,
+    broken as orientations_broken, orientations_hold, plane as orientation_plane,
+    triangle as orientation_triangle, turn as orientation_turn,
 };
 pub use turn::{TurnDrag, Turning};
 

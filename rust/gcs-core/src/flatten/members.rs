@@ -125,6 +125,8 @@ impl Walk<'_> {
             self.file_numbers(scope.module).0
         } else {
             let mut own = vals.under("");
+            let called = self.called_numbers(scope.module, |x| own.get(x).cloned());
+            own.extend(called);
             own.retain(|_, v| v.free.is_none());
             Rc::new(Vals::of(own))
         };
