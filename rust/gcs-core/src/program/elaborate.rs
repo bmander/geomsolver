@@ -282,6 +282,7 @@ fn expand(
     cx.map.unmade = std::mem::take(&mut expansion.unmade);
     cx.map.along = std::mem::take(&mut expansion.along);
     cx.map.unread = std::mem::take(&mut expansion.unread);
+    cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
     cx.map.called = expansion.aliases.clone();
@@ -718,6 +719,7 @@ fn seeds(cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>) -> Rang
 fn prism_sides(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, .. } = cx;
     planes::face_planes(sk, res, &flat.expansion.face_planes, &flat.expansion.face_axes, diags);
+    planes::curve_places(sk, res, &flat.expansion.curve_places);
     generated::extruded_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
@@ -1026,7 +1028,7 @@ fn solids_and_surfaces(
         .collect();
     drop(holding);
     let drawn: Directions = wanted.into_iter().filter_map(|name| {
-        Some((name.clone(), super::at_solve::direction(sk, |n| res.of.get(n).copied(), name)?))
+        Some((name.clone(), super::at_solve::drawn(sk, |n| res.of.get(n).copied(), name)?))
     }).collect();
     for (q, v) in was {
         sk.params[q as usize].value = v;

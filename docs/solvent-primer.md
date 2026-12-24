@@ -601,6 +601,7 @@ c distance(1' 6 3/16") d            // one literal: spaces separate the parts, a
 
 **Measurements of the solved drawing** — `length(l)`, `radius(c)`, `distance(a, b)`,
 `angle(l1, l2)` (0–180°) — are **E107** in a number: the number is needed before there is a solve.
+A block's count and a `when`'s condition are the exceptions (1.7, 0.289, 0.290).
 A frame's ratio is stated from the document's own numbers (`ratio: -wheel_pitch / pinion_pitch`,
 1.15), not measured off the drawing.
 
@@ -728,10 +729,30 @@ motor's cover are written so.
 **Repetition.** `repeat N { … }` makes N unrelated copies; `cycle N { … }` makes N copies that
 close, with `next` and `prev` in scope. `as i` binds the index; copies are reached as `p[0]`.
 
+**A count may measure the drawing** (0.289), so it follows geometry nothing states a number for:
+
+```
+repeat ceil(length(rafter) / 7in) as i {    // siding courses 7in apart up a slope
+  c := point hint((i * 6in, i * 3in))
+  c coincident rafter
+  eave distance(i * 7in, along: rafter) c
+}
+```
+
+Write what happens at the end: `floor` for whole spacings only, `ceil` for a last cut piece, `+ 1`
+for one at each end. The drawing is solved, the count read, and the copies made, so measure what the
+copies do not move: a count that comes out otherwise with them is E107. A count within the solve's
+tolerance of a whole number is that number. It names lines, arcs, circles and points in scope, a
+component's formals among them, but not a copy by its index (`length(post[2])`): walk a list or a
+chain (`repeat e in posts { repeat ceil(length(e) / 7in) … }`).
+
 **A block may end mid-joint.** A trailing joint before `}` threads onto the next copy's first link:
 a `cycle` wraps, closing the loop with no `close`; a `repeat` leaves its last joint unstated, so
 `repeat N { line -> angle(a) }` is an open polyline. `cycle 4 { (s := line) -> perpendicular equal
 }` is a square but for size and pose (2.7).
+
+**A `when` may measure the drawing too** (0.290): `when length(rafter) > 144in { … }` is decided once
+the drawing is solved without the block, and is E107 where the block itself turns it.
 
 **A block made or not.** `when COND { … }` makes its body once where the condition holds and not
 at all where it does not, decided over the numbers in scope before the solve: comparisons (`<`,
@@ -1004,7 +1025,8 @@ t0 := Rung(l0, r0, len: 50)
   `group`. So is every number its body defines: `shield.top` is `Shield`'s
   `top := u.pcb_t + …` worked out from what that call gave it, in a definition
   (`shield_z := uno_z + shield.top`), a dimension or another call, written anywhere in the body;
-  a path reaches through an instance the body writes (`st.base.top`). Write the formula once, in
+  a path reaches through an instance the body writes (`st.base.top`). Those travel with an instance
+  passed on too: `Rail(post)` reads `post.top`. Write the formula once, in
   the component, and read it: a copy outside is a second formula to drift.
 - **Scope is closed.** A body sees only its formals and its own declarations: geometry and the
   document's unknowns must be passed in. Component definitions and built-in functions remain
@@ -1088,7 +1110,8 @@ design := {
 ```
 
 Numeric members keep their units; geometry members alias and add no solver state. An instance may
-be passed as a group, exposing its geometry but not its local values. A group formal must be
+be passed as a group, exposing its geometry, the numbers its call gave it and those its body
+defines (0.281), and so may meet an interface that asks for one. A group formal must be
 supplied, and a missing member is an error. A traced component (1.10) needs fixed scalar or entity
 formals, so pass members individually there.
 
@@ -1505,9 +1528,11 @@ component Bore(c: point, z1: point, k: curve, d: Length, u: Angle) {
 }
 ```
 
-Read only there, and only as `p coincident(t == …) k`. A fold — a node's area `|x_d × x_u|` gone
-to a hundredth of its home's — is refused where it happens, which is a roller's undercut when the
-front is a cam's pitch curve marched from its profile (`rates/pitch.sv`, `rates/bore.sv`).
+Read only there, and only as `p coincident(t == …) k`. The second interval is sampled on 32 pieces,
+or 64 or 128 where the march wants them, never a number you write; one 128 do not hold is refused,
+and `solventc` says how many it took (0.288). A fold — a node's area `|x_d × x_u|` gone to a
+hundredth of its home's — is refused where it happens, which is a roller's undercut when the front
+is a cam's pitch curve marched from its profile (`rates/pitch.sv`, `rates/bore.sv`).
 
 **The ellipse** is `std.shapes.Ellipse(c: point, a: Length, b: Length, tilt: Angle, u: Angle)`: `e
 := trace(std.shapes.Ellipse(c, a: 40, b: 25, tilt: 0deg).p over u in (0deg, 360deg))` is the rim.
@@ -1643,6 +1668,14 @@ material:
   claim bore clear(2mm) stock — refuted, measured -9.999665339174008 (interval [-10.00026533917401, -9.999065339174006])
     deepest at (20, 0, 15), between bore.k and stock.far
 ```
+
+**A clearance below none is a press fit** (0.299): `claim bush clear(-0.03mm) eye` holds where no
+point of `bush` is more than 0.03 deep in `eye`, and so where they only touch or stand apart; a bolt
+drawn at its major diameter in its tapped hole is `claim bolt clear(-0.6mm) head`. Write the part
+that is pressed in first, since it is read of the first solid's points. It is measured on the exact
+solids, not on facets. `--interference`, which lists every pair that shares material, leaves out one
+whose claim holds and counts it (`1 sharing material, as claimed`); pressed deeper, the claim fails and the pair is
+listed. Contact and clearance need no claim: neither is listed.
 
 **A bound** is a dimension's number that adds no row: it says which of the drawing's solutions is
 meant, which a seed could only pick by where it started.
@@ -2383,13 +2416,13 @@ Pappus gives `2π · 12 · 24 = 1809.557`: a static solid's volume is its exact 
 #### Face families: lofts and sweeps along a path
 
 **A face family is a face of an instance as a formal runs.** With `param s: Scalar over (0, 1)`
-declared, `body := solid({ p | some s: p in Reducer at s(guide, std.z, inlet: 24mm, outlet:
-12mm, wall: 2mm).sec.profile })` — the points where the face `sec.profile` of the instance stands
+declared, `body := solid({ p | some s: p in Reducer(guide, std.z, inlet: 24mm, outlet:
+12mm, wall: 2mm).sec.profile at s })` — the points where the face `sec.profile` of the instance stands
 at some value of `s` — is that face as its formal `s` runs over the parameter's interval
 (`solid_loft`, `solid_elbow`, `solid_bend`, `solid_twist`). The formal that runs is the one named
-as the parameter, or the one the call gives it (`some s2: p in Tube at s2(hose, std.x, r: r, s:
-s2).f`, `paths/cable.sv`). Through 0.198 it was `sweep(Reducer(…).sec.profile over s)`, now E001
-naming the set. A family stands in the document (a component sees no
+as the parameter, or the one the call gives it (`some s2: p in Tube(hose, std.x, r: r, s:
+s2).f at s2`, `paths/cable.sv`). Through 0.198 it was `sweep(Reducer(…).sec.profile over s)`, now E001
+naming the set. The set may be named first, `w := { p | … }` and `solid(w)` ([0.271]). A family stands in the document (a component sees no
 parameter). The instance is written in place, leaves `s` unbound and is never drawn; it is solved
 at every station, `s` a number there, so its body may use any expression in `s` and read a number
 of the geometry it was given (`rim.r`).
@@ -2651,9 +2684,23 @@ document's root:
   refused, not healed. Nothing is said of what is made of it; a statement's own faults still are.
 - **What you export is read back.** `--step` writes nothing the kernel's reader would refuse at
   your next `use` of it: `the STEP file does not read back: the kernel's reader refuses it: …`.
-- **Its faces have no names you can write.** The report gives the body's measures and no row per
-  face, and a claim's witness says `` a face of `bracket` ``. A face of a given body cannot yet
-  be rounded, deleted or moved (#993 stages 3 and 4), and a face path over it that names nothing
+- **Its faces have no names you can write.** `--where bracket` says each by what it is — its
+  surface, where that stands, its area, a point of it and what it meets — never by a number the
+  file gave it: `cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982
+  about (20, 15, 10); at …; beside 2 planes`. A claim's witness says `` a face of `bracket` ``. **Choose
+  one by a condition it meets**, in a block over the body you made of it: a point on it, taken off
+  that report, or how it lies.
+
+  ```
+  part := solid(bracket)
+  p := point
+  fix((26mm, 15mm, 10mm)) p                                    // on the hole's wall
+  repeat a in part { when p in a { a round(r: 1mm) part } }    // its rims
+  ```
+
+  `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
+  far off the nearest is; one on an edge is on both its faces. A face of a given body cannot yet be
+  deleted or moved (#993 stage 4), and a face path over it that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.
 - **A document is never its own module.** `bracket.sv` saying `use bracket` reads the
@@ -2766,6 +2813,18 @@ in std.top {
   a dimension: `E: 200000` is E103, because a bare pressure is in the document's units, which no
   one means. There is no single-word unit of density, so write `7850kg / 1m^3` or
   `2.7g / 1cm^3`.
+- **How it fails** (0.297) is a word, `fails:`, that a `safety` of anything made of it is judged by:
+  `vonmises` (what a material that does not say fails by) and `tresca` read `yield`; `mohr`
+  (Coulomb–Mohr) is for what breaks rather than yields, and reads `tension` and `compression`, both
+  positive. `safety` is written the same for all three:
+
+  ```
+  iron := material(E: 110GPa, nu: 0.26, tension: 200MPa, compression: 700MPa, fails: mohr)
+  ```
+
+  Judge cast iron, concrete or stone by `mohr`: von Mises counts a push as harshly as a pull. A
+  strength the criterion reads and the material does not state is no answer, and is named. Another
+  word is E103.
 - **`of`** follows a `solid(…)` declaration, as `in` and `hint` do. It names a material in scope.
   Naming anything else is E103. A material can be passed to a component as a `group` formal
   (`component Plate(m: group, …)`, then `of m`).
@@ -2817,13 +2876,21 @@ v1 tangent(at: v1.origin) boundary(body.end.side)
 the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
 two walls is on the edge between them. Sketch on a cap: a plane does not touch a wall yet.
 
+A turn that stops short has two flat ends to sketch on (0.272): `boundary(part.start.side)`, the
+face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
+drafted prism's straight side, which leans, where the prism stands to one side of its face's plane.
+And a **point** is put on a prism's curved side, `boundary(boss.rim.side)`, or on what a spline
+sweeps about an axis, as it is on a loft's wall: at a place on the curve the solve finds. A plane
+does not touch one of those yet.
+
 A side is named as the solid names it, through a chain or another component's loop
 (`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
 
-Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
-caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
-`start` and `end`, what a spline sweeps, a wall of a family run over a chain, a tangency to a
-family's wall or a claim of one; and the faces of a motion's sweep.
+Refused (E040): the bare face (write `boundary(….side)`), a `Through` cutter's caps (its ends are
+known only once the drawing is solved), an edge with no name, the ends of a whole turn, a curved
+side drafted or one either side of its face's plane, a wall of a family run over a chain, a tangency
+to a family's wall, a curved side or what a spline sweeps, or a claim of one; and the faces of a
+motion's sweep.
 
 #### Rounds and chamfers
 
@@ -2985,6 +3052,7 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `when c in B and c != a { … }` | made where `c` is one of `B`'s faces and not `a` |
 | `when b != a and b meets a { … }` | made where the two faces share an edge or a corner |
 | `when a parallel std.z { … }` | made where face `a` runs along `std.z` (`perpendicular`: a plane square to it) |
+| `when p in a { … }` | made where the drawn point `p` is on face `a` (0.291) |
 | `taken := solid(run)`, `taken cut A.body` | a solid of a set, cut from the body `A`'s faces are of |
 
 `.ends`, `.surface` and `.body` are members only past a set or a solid where nothing declared
@@ -3148,7 +3216,8 @@ scenario tip_load {
 - **Joints** are where members' ends meet, or an end lies on another member; a point the scenario
   names on a member (a load's) cuts it there. Every joint is rigid.
 - **What is answered**: `deflection(p[, along: d])`, `mode(arm, n)`, `buckling(arm)`,
-  `compliance(arm)`, `safety(arm)` (yield over `|N|/A + |My|/Sy + |Mz|/Sz`). `load arm 2kN along:
+  `compliance(arm)`, `safety(arm)` (yield over `|N|/A + |My|/Sy + |Mz|/Sz`, or its
+  material's `fails:`). `load arm 2kN along:
   down` spreads a force along the beam; `accelerate arm (0m / 1s^2, 0m / 1s^2, -9.81m / 1s^2)` is
   its weight. A claim is judged, never solved for: `solventc` prints its value and `kept` or
   `refuted`.
@@ -3255,7 +3324,8 @@ scenario pull {
   it is a node of the mesh. A hold across the thickness (`pinned m along: std.y` in the front)
   holds nothing the plane moves, and `fixed` holds what `pinned` does.
 - **What is answered**: `deflection(p[, along: d])` (or a side's, the solid's worst),
-  `compliance`, `mode(plate, n)` and `safety(plate)`; the material states `E` and `nu`.
+  `compliance`, `mode(plate, n)`, `safety(plate)` and `stress(p, along: d)` (0.296, below); the
+  material states `E` and `nu`.
   `buckling` has no answer (a plate buckles out of its plane), nor does a load across the plane,
   nor a `safety` where a sharp inside corner leaves the stress unbounded: round it.
 - **A driving deflection sizes the region**: `deflection(corner, along: down) == 0.5mm` at a
@@ -3303,10 +3373,17 @@ scenario press {
   its parts' faces from itself, `bar.tail.right`, not `tail.right`; a point in a prism is a node,
   in any other solid the node nearest it.  A support holds along the world's axes, and `fixed`
   holds what `pinned` does.
-- **What is answered**: all five — `deflection`, `compliance`, `mode`, `buckling` and `safety`
-  (von Mises at the nodes); the material states `E` and `nu`.  Its mass is the drawing's
+- **What is answered**: all six — `deflection`, `compliance`, `mode`, `buckling`, `safety`
+  (by its material's `fails:`, von Mises unless it says) and `stress`; the material states `E` and `nu`.  Its mass is the drawing's
   (`claim mass(<= 2kg) shaft`), read over its own mesh.  A load that presses
   nothing buckles nothing, and a sharp inside edge leaves `safety` unanswered: round it.
+- **One component of stress at a point** (0.296): `claim stress(d, along: std.z) >= -90MPa` is the
+  normal stress at `d` in that direction, a tension positive, a compression negative. Both the
+  point and `along:` are always written. Ask it away from a point a load or a support stands on,
+  where no mesh settles it. `examples/analysis/nafems_le10.sv` asks a thick plate's.
+- **A line round a wall** (0.296): an edge drawn parallel to the face's plane and off it is
+  itself, so `pinned waist along: std.y` holds a plate at its middle line and lets it tilt there.
+  An edge in the face's own plane is the whole wall swept from it.
 - **Every answer has its error beside it**, a frame's and a region's too: the change from the
   same reading twice as coarse, `is 6.39152mm ± 0.026mm`.  Where the two agree to rounding it is
   `± 0mm` (a frame's joint under loads a cubic is exact for).
@@ -3331,6 +3408,10 @@ scenario press {
 | `pinned plate.left along: tilted`, off the world's axes | no answer — not read under yet |
 | `pressure tail.right p`, `tail` united into `bar` | no answer — name it from the body, `bar.tail.…` |
 | `claim buckling(plate) >= 1` under a pull | no answer — the loads press nothing |
+| `claim stress(p) <= 1MPa` | syntax — `stress` takes a point and `along:` a direction |
+| `claim stress(plate, along: d) <= 1MPa` | E040 — read at a point: `safety(plate)` is the worst |
+| `stress(p, along: d)`, `p` on a sharp inside edge | no answer — round the edge |
+| `load waist 5N along: d`, `waist` off the face's plane | no answer — not read yet |
 | `deflection(p, along: d) == v` in a drafted or rounded solid | E040 — its face … is not moved |
 | `deflection(p, along: d) == v` in a turned solid, in the page | judged — `solventc` drives it |
 

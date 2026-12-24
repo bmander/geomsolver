@@ -20,6 +20,7 @@ use super::plane::lift;
 use super::Failure;
 use crate::delaunay::tetra::EDGES;
 use crate::kernels::{Dual, Num};
+use crate::space::{cross, dot};
 
 /// A quadratic tetrahedron (#510 S3): its ten nodes — the corners, then the middles of the edges
 /// 0–1, 1–2, 2–0, 0–3, 1–3, 2–3 — of modulus `e`, Poisson's ratio `nu` and density `rho`.
@@ -333,11 +334,31 @@ impl Tet10 {
         Some(out)
     }
 
-    /// **The von Mises stress** of `(σx, σy, σz, τyz, τxz, τxy)`.
-    pub fn von_mises(s: [f64; 6]) -> f64 {
-        let (dx, dy, dz) = (s[0] - s[1], s[1] - s[2], s[2] - s[0]);
-        (0.5 * (dx * dx + dy * dy + dz * dz) + 3.0 * (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]))
-            .sqrt()
+    /// **Where the place `p` stands in the element**, in its own `(ξ, η, ζ)`: Newton from where its
+    /// straight corners put it — `None` where that does not settle.  Out of `[0, 1]` it is outside.
+    pub fn holds(x: &[P<f64>; 10], p: P<f64>) -> Option<[f64; 3]> {
+        let mut q = [0.25; 3];
+        for _ in 0..30 {
+            let n = shape(q);
+            let r: [f64; 3] = std::array::from_fn(|c| {
+                p[c] - (0..10).map(|k| n[k] * x[k][c]).sum::<f64>()
+            });
+            let (j, det) = jacobian(&lift(x), &shape_d(q));
+            if !(det.v > 0.0) {
+                return None;
+            }
+            // the step `Σ step[k] J[k] = r`, `J[k]` the place's rate along the kth of ξ, η, ζ
+            let [a, b, c] = j.map(|row| row.map(|v| v.v));
+            let step = [dot(r, cross(b, c)), dot(a, cross(r, c)), dot(a, cross(b, r))]
+                .map(|v| v / det.v);
+            for c in 0..3 {
+                q[c] += step[c];
+            }
+            if step.iter().all(|s| s.abs() <= 1e-13) {
+                return Some(q);
+            }
+        }
+        None
     }
 
     /// **Its geometric stiffness** under the stress its moves `u` make: `∫ ∇Nₐᵀ σ ∇N_b dV` along

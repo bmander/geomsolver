@@ -907,7 +907,7 @@ impl Walk<'_> {
 /// the unlabelled arguments — `None` where the component has no such formal.  `bind` and
 /// `instance_numbers` read a call through this one rule, so `ball.r` read early is the number the
 /// body is given.
-fn formals_of<'c, 'i>(
+pub(super) fn formals_of<'c, 'i>(
     comp: &'c Component,
     inst: &'i crate::syntax::Instance,
 ) -> Vec<(Option<&'c crate::syntax::Formal>, &'i crate::syntax::InstArg)> {

@@ -841,6 +841,16 @@ fn outside_term(probes: &super::regions::Probes, point: EntRef, of: EntRef)
     Some((point.i(), held(RegionShape::Outside { set: Box::new(set) })))
 }
 
+/// A reference as its author wrote it: one off a call written in place reads a key no source has.
+fn as_written(r: &Ref) -> String {
+    let text = crate::syntax::ref_text(r);
+    // (past the key: `#s4[0].0.#i9.f` is the call's `f`)
+    match text.rsplit_once("#i").and_then(|(_, called)| called.split_once('.')) {
+        Some((_, path)) => format!("Component(…).{path}"),
+        None => text,
+    }
+}
+
 /// **What a face occupies under a motion over an interval of its roll** (#737, `Shape::Swept`),
 /// `p coincident(under: m, over t in (a, b)) sec` with `p` a region solid's point: the existential
 /// over the roll, the region's term (`RegionShape::Swept`).  `under:` names a frame, or a line it
@@ -855,7 +865,7 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept)
         return Err((Some(x.span), format!("what `{x}` occupies over an interval of a roll is a solid of its \
             own here, a face's patch alone being swept among a set's other statements: name it, \
             `s := solid({{ q | some {t} in (a, b): q in {x} at(under: m) {t} }})`, and read it, \
-            `p in s`", x = crate::syntax::ref_text(x))));
+            `p in s`", x = as_written(x))));
     }
     let Some([lo, hi]) = ends else {
         return Err((None, format!("a face swept by a motion is swept over an interval of its \

@@ -9,6 +9,7 @@ use crate::common::linked::{linked_with, solving};
 use crate::common::solid_named;
 use gcs_core::modules::{self, link, relink};
 use gcs_core::program::{elaborate, Code, Diag, Elaborated};
+use gcs_core::report;
 use gcs_core::syntax::{parse, Program};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -857,7 +858,7 @@ fn a_given_body_refused_is_said_once_in_the_authors_words() {
 }
 
 /// **No name a reader cannot write reaches them** (#993's review, R9): a given body's faces are
-/// named by no path until a face is chosen by what it is (stage 3), so the report lists none of
+/// named by no path, so the report lists none of
 /// them by its key — the body's area holds theirs — and a claim's witness says "a face of
 /// `bracket`".
 #[test]
@@ -874,6 +875,71 @@ fn a_given_bodys_faces_are_said_as_its_faces() {
     assert_eq!(gcs_core::vocab::face_said("drill.hole"), "drill.hole");
     assert_eq!(gcs_core::vocab::face_quoted("part.bracket.#given0"), "a face of `part.bracket`");
     assert_eq!(gcs_core::vocab::face_quoted("drill.hole"), "`drill.hole`");
+}
+
+/// **Each of a given body's faces is said by what it is** (#993 stage 3): surface, place, area, a
+/// point of it and what it meets — of the body and of one made of it, which keeps what the
+/// drawing's own cut leaves, the drill's own wall no face of the file's.
+#[test]
+fn a_given_bodys_faces_are_each_said_by_what_they_are() {
+    let e = solved(&format!("{DRILL}part := solid(bracket)\ndrill cut part\n"));
+    let of = |name: &str| {
+        let f = report::given_faces(&e.sketch, &e.map, &|n| n == name);
+        assert_eq!(f.len(), 1, "{name}");
+        assert_eq!(f[0].0, name);
+        f[0].1.clone()
+    };
+    let given = of("bracket");
+    assert_eq!(given.iter().map(|f| f.surface).collect::<Vec<_>>(),
+               ["cylinder", "plane", "plane", "plane", "plane", "plane", "plane"]);
+    let hole = &given[0];
+    assert_eq!((hole.along, hole.at, hole.hollow), (Some([0., 0., 1.]), Some([20., 15., 0.]), Some(true)));
+    assert_eq!((hole.sizes.clone(), hole.beside.clone()), (vec![("radius", 6.)], [("plane", 2)].into()));
+    assert!((hole.area - 2. * std::f64::consts::PI * 6. * 20.).abs() < 1e-9, "{}", hole.area);
+    let p = hole.through.expect("a point of it");
+    assert!(((p[0] - 20.).hypot(p[1] - 15.) - 6.).abs() < 1e-9 && p[2] > 0. && p[2] < 20., "{p:?}");
+    assert!(report::face_text(hole).starts_with(
+        "cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982 about (20, 15, 10); at ("),
+        "{}", report::face_text(hole));
+    assert!(report::face_text(hole).ends_with("; beside 2 planes"));
+    // each plane's outward normal, and the area of all of them the body's
+    let mut normals: Vec<[i32; 3]> =
+        given[1..].iter().map(|f| f.along.unwrap().map(|x| x as i32)).collect();
+    normals.sort();
+    assert_eq!(normals, [[-1, 0, 0], [0, -1, 0], [0, 0, -1], [0, 0, 1], [0, 1, 0], [1, 0, 0]]);
+    let rows = report::positions_where(&e.sketch, &e.map, &|n| n == "bracket");
+    let area = rows.iter().find(|(n, _)| n == "bracket.area").unwrap().1;
+    assert!((given.iter().map(|f| f.area).sum::<f64>() - area).abs() < 1e-9 * area);
+    let part = of("part");
+    assert_eq!(part.len(), 7);
+    assert_eq!(part[0].area, hole.area);
+    assert!(part.iter().map(|f| f.area).sum::<f64>() < area);
+}
+
+/// **The file's own order of faces is never seen** (#993 stage 3): the same solid written with
+/// its shell's faces listed the other way, and one said in inches, are each said as the first is.
+#[test]
+fn the_files_own_order_of_faces_is_never_seen() {
+    let at = DRILLED.find("CLOSED_SHELL(").expect("a shell");
+    let open = at + DRILLED[at..].find("(#").unwrap();
+    let close = open + DRILLED[open..].find(')').unwrap();
+    let mut faces: Vec<&str> = DRILLED[open + 1..close].split(',').map(str::trim).collect();
+    assert_eq!(faces.len(), 7);
+    faces.reverse();
+    let turned = format!("{}{}{}", &DRILLED[..open + 1], faces.join(","), &DRILLED[close..]);
+    assert_ne!(turned, DRILLED);
+    let said = |unit: &str, file: &str| -> Vec<String> {
+        let (prog, diags) = linked_with(&format!("unit {unit}\nuse it\npart := solid(it)\n"),
+                                        &|name| (name == "it").then(|| file.to_string()));
+        assert!(diags.is_empty(), "{diags:?}");
+        let e = solving(elaborate(&prog));
+        // (a point of a face is any one of it, and may be another in another file)
+        report::given_faces(&e.sketch, &e.map, &|n| n == "part")[0].1.iter()
+            .map(|f| report::face_text(&report::FaceRead { through: None, ..f.clone() })).collect()
+    };
+    let first = said("mm", DRILLED);
+    assert_eq!(first, said("mm", &turned));
+    assert_eq!(first, said("mm", INCH));
 }
 
 /// **Statements no text holds are numbered apart** (#993's review, R10): a given body's

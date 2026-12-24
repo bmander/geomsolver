@@ -89,9 +89,6 @@ struct P<'a> {
     /// The rates read in a relation's parentheses (#645), `angle(rate(m over u), l)`: handed to
     /// the relation as its operands' are.
     arg_rates: Vec<crate::syntax::RateOf>,
-    /// How many face families have been read: the next one's instance is keyed by it (`#f0`,
-    /// `#f1`), not by where it stands, so an edit that moves it keeps its name.
-    families: u32,
     /// The operand of a `solid(…)` written in place (#737), hoisted before the declaration is
     /// read (`statements::hoist_in_place`, where `next_id` is in hand) and taken by the
     /// declaration's child parser when it reaches the token the operand stood at (#745).
@@ -165,7 +162,6 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
         in_preview: false,
         in_in: 0,
         arg_rates: Vec::new(),
-        families: 0,
         hoisted: None,
         faces: None,
         in_place: Vec::new(),
@@ -264,7 +260,6 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         in_preview: false,
         in_in: 0,
         arg_rates: Vec::new(),
-        families: 0,
         hoisted: None,
         faces: None,
         in_place: Vec::new(),
