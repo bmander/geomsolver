@@ -589,6 +589,13 @@ fn straight(s: &super::geom::Surface) -> Option<usize> {
 
 pub fn mesh(b: &Brep,bar: f64,angular: f64) -> Result<Mesh,KernelError> { Ok(mesh_with(b,bar,angular,&|_| true,None)?.0) }
 
+/// **Some of a B-rep's faces meshed**, those `kept` says, by index: `mesh`'s of each, to the same bar,
+/// sampling no edge but theirs — what reads a solid finer where it is read closely, and nowhere else.
+/// Its `of` is still the B-rep's own face index, and its boundary is open where a face was left out.
+pub fn mesh_faces(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync)) -> Result<Mesh,KernelError> {
+    Ok(mesh_with(b,bar,angular,kept,None)?.0)
+}
+
 /// A sector's far side sampled as its near side turned (`brep::pattern`): the turn from one copy to
 /// the next, each far vertex's near partner, and each far edge's (and whether it runs the same way).
 pub(crate) struct Turned<'a> { pub turn: Rigid,pub vertex: &'a [Option<u32>],pub edge: &'a [Option<(u32,bool)>] }
@@ -610,8 +617,14 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     // whole mesh (#993 stage 2)
     let least = 1e-9*(1.+b.size());
     // every edge's samples, once: parameters and point ids (a far edge's after the rest)
+    // — of the edges a kept face uses: no other face's samples are read. (A pattern's are all
+    // sampled: a far side's are read off its near partner's, whichever faces are kept)
     let mut samples: Vec<(Vec<f64>,Vec<u32>)> = vec![(Vec::new(),Vec::new());b.edges().len()];
-    for e in (0..b.edges().len()).filter(|&e| far_edge(e).is_none()) {
+    let mut used = vec![turned.is_some();b.edges().len()];
+    for (_,f) in b.faces().iter().enumerate().filter(|(fi,_)| kept(*fi)) {
+        for c in f.loops.iter().flatten() { used[c.edge.index()] = true; }
+    }
+    for e in (0..b.edges().len()).filter(|&e| used[e] && far_edge(e).is_none()) {
         let ts = edge_params(b,e,bar,angular);
         let edge = &b.edges()[e];
         let ids = ts.iter().enumerate().map(|(k,&t)| {

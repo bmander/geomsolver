@@ -94,6 +94,16 @@ fn instances<'e>(e: &'e Elaborated, sk: &Sketch) -> Option<(World, Vec<Read<'e>>
                 false => own.insert(p),
             };
         }
+        // a place its contact shares with others by a name (`t == s`) is the name's: a formal the
+        // call left unbound, or a number it was given, and no more its own for a contact owning it
+        for (k, s) in &sk.shared {
+            if formals.contains(k) {
+                own.remove(&s.param);
+                unbound.insert(s.param);
+            } else if !k.starts_with(&inst.prefix) {
+                own.remove(&s.param);
+            }
+        }
         let inputs = rows.iter().filter_map(|id| by_id.get(id))
             .flat_map(|c| columns(sk, c))
             .filter(|p| !own.contains(p) && Some(*p) != zero)
@@ -122,6 +132,7 @@ fn owner_name(e: &Elaborated, sk: &Sketch, world: &World, p: u32) -> Option<Stri
         return Some(ent_name(e, r));
     }
     sk.free_vars.iter().find(|(_, &q)| q == p).map(|(k, _)| k.clone())
+        .or_else(|| sk.shared_name(p).map(str::to_string))
 }
 
 /// `items` as a list, the first `NAMED` of them and how many more.

@@ -2477,3 +2477,100 @@ fn a_tilted_mill_turning_above_the_plate_clears_it() {
     let cut = cut_from(&plate,&tool,&path,roll,0.01,1e-8).unwrap();
     assert_eq!(volume(&cut),volume(&plate));
 }
+
+/// A tool drawn upright with its tip at the origin, stood with its tip `r` from the origin at the
+/// latitude `lat` over the x axis, its own axis through the origin.
+fn stood(r: f64,lat: f64) -> Program {
+    let mut p = Program::from([0.;3]);
+    let (s,c) = lat.sin_cos();
+    let turn = Screw {origin:[0.;3],axis:[0.,1.,0.],ratio:1.,advance:0.}.pose(std::f64::consts::FRAC_PI_2-lat);
+    p.pose = cad_kernel::trajectory::Pose {r:turn.r,p:[r*c,0.,r*s]};
+    p
+}
+
+/// **A leaning mill turned about a line its axis meets takes its section turned** (#931,
+/// `swept::pieces`'s `leans`): a five-axis move, its tip 8 from the middle of a drum's foot at 40°
+/// up, turned whole and part of a turn about the drum's axis. Whole, a flat end mill of radius 1.5
+/// takes its section's solid of revolution, by Pappus `2π ∫ρ dA` over the section (a rectangle)
+/// clipped to the drum's; part of a turn, each mill takes that share of its whole turn and, its two
+/// halves at the ends together, the mill itself, the drum even about its axis. Each cut agrees
+/// with the sweep's definition besides.
+#[test]
+fn a_leaning_mill_turned_about_a_line_its_axis_meets_takes_its_section_turned() {
+    use cad_kernel::build::{disc,prism};
+    use cad_kernel::graph::cut_from;
+    use std::f64::consts::TAU;
+    let (lat,r,top,out) = (40f64.to_radians(),1.5,10.,12.);
+    let stock = prism(&disc([0.;3],[0.,0.,1.],out),0.,top).unwrap();
+    let cut = |tool: &Brep,angle: f64| {
+        let mut p = stood(8.,lat);
+        p.take(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.},angle);
+        let (path,roll) = p.path();
+        let cut = cut_from(&stock,tool,&path,roll,0.01,1e-7).unwrap_or_else(|e| panic!("{e:?}"));
+        cut.check(1e-6).unwrap();
+        agrees_cut_over(&cut,&stock,tool,&path,roll);
+        volume(&stock)-volume(&cut)
+    };
+    let mut flat = 0.;
+    for (k,tool) in [flat_end_mill([0.;3],r,20.),bull_nose_mill([0.;3],r,0.5,20.),ball_end_mill([0.;3],r,20.)].iter().enumerate() {
+        let (whole,part) = (cut(tool,TAU),cut(tool,1.2));
+        let pose = stood(8.,lat).pose;
+        let still = combined(&stock,&tool.moved(&cad_kernel::geom::Rigid {r:pose.r,t:pose.p}),Op::Common,1e-7).unwrap();
+        let expected = whole*1.2/TAU+volume(&still);
+        assert!((part-expected).abs() <= 1e-7*expected,"mill {k}: {part} against {expected}");
+        if k == 0 { flat = whole; }
+    }
+    // the flat mill's section, a rectangle, clipped to the drum's `ρ < 12`, `z < 10`
+    let (s,c) = lat.sin_cos();
+    let mut section: Vec<[f64;2]> = [[8.,-r],[28.,-r],[28.,r],[8.,r]].iter().map(|&[a,b]| [a*c-b*s,a*s+b*c]).collect();
+    for (axis,bound) in [(0,out),(1,top)] {
+        section = (0..section.len()).flat_map(|i| {
+            let (a,b) = (section[i],section[(i+1)%section.len()]);
+            let t = (bound-a[axis])/(b[axis]-a[axis]);
+            let crossed = ((a[axis] < bound) != (b[axis] < bound)).then(|| [a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);
+            (a[axis] < bound).then_some(a).into_iter().chain(crossed)
+        }).collect();
+    }
+    let moment: f64 = (0..section.len()).map(|i| {
+        let (a,b) = (section[i],section[(i+1)%section.len()]);
+        (a[0]*b[1]-a[1]*b[0])*(a[0]+b[0])/6.
+    }).sum();
+    assert!((flat-TAU*moment).abs() <= 1e-7*flat,"{flat} against {}",TAU*moment);
+}
+
+/// **Only within the mill's top is its sweep its section turned** (`leans`): past it the top's rim
+/// sweeps a band no section carries, so a drum the leaning mill's top turns inside is refused, not
+/// cut wrong.
+#[test]
+fn a_leaning_mill_whose_top_turns_inside_the_blank_is_refused() {
+    use cad_kernel::build::{disc,prism};
+    use cad_kernel::graph::cut_from;
+    let stock = prism(&disc([0.;3],[0.,0.,1.],12.),0.,10.).unwrap();
+    let mut p = stood(8.,40f64.to_radians());
+    p.take(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.},1.2);
+    let (path,roll) = p.path();
+    // (its top 11 from the middle of the drum's foot, the drum's rim 15.6)
+    let said = cut_from(&stock,&bull_nose_mill([0.;3],1.5,0.5,3.),&path,roll,0.01,1e-7).err().map(|e| format!("{e:?}"));
+    assert!(said.as_ref().is_some_and(|s| s.contains("Curved")),"{said:?}");
+}
+
+/// **A mill tilted into a block and back out takes its section turned**: plunged along its own
+/// axis, tilted 40° about a level line its axis meets and drawn back, a ball-end and a
+/// bull-nose mill each cut a block as the definition of the sweep says.
+#[test]
+fn a_mill_tilted_through_a_block_agrees_with_its_sweep() {
+    use cad_kernel::graph::cut_from;
+    let plate = block([0.,-6.,0.],[12.,6.,10.]);
+    for tool in [ball_end_mill([0.;3],1.5,20.),bull_nose_mill([0.;3],1.5,0.5,20.)] {
+        let mut p = stood(20.,20f64.to_radians());
+        let out = p.pose.vector([0.,0.,1.]);
+        p.line(out.map(|x| 8.*x));
+        p.take(Screw {origin:[0.;3],axis:[0.,-1.,0.],ratio:1.,advance:0.},40f64.to_radians());
+        let out = p.pose.vector([0.,0.,1.]);
+        p.line(out.map(|x| 20.*x));
+        let (path,roll) = p.path();
+        let cut = cut_from(&plate,&tool,&path,roll,0.01,1e-7).unwrap_or_else(|e| panic!("{e:?}"));
+        cut.check(1e-6).unwrap();
+        agrees_cut_over(&cut,&plate,&tool,&path,roll);
+    }
+}
