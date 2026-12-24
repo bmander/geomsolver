@@ -1470,6 +1470,10 @@ impl<'a> Walk<'a> {
         for a in [&mut c2.from, &mut c2.to] { self.settle_arg(a, vals, scope); }
         let mut body = Vec::with_capacity(c.body.len());
         for inner in &c.body {
+            if let StmtKind::ValueClaim(v) = &inner.kind {
+                c2.measured.extend(self.swept_measurement(v, vals, scope));
+                continue;
+            }
             let StmtKind::Relation(rel) = &inner.kind else {
                 body.push(inner.clone());
                 continue;

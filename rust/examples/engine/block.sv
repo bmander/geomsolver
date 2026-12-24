@@ -335,16 +335,19 @@ component EngineBlock() {
   // the bulkheads are what is left, bored for the main bearings.  The sump is hung under the
   // rail: the end view's pan run along the axis, as deep as the side view's floor at each station.
   in std.side {
-    // a bay's section: `rbay` either side of the bore axis, from below the rail up to where the
-    // bores end, so the crank and the rods' big ends swing clear inside it
+    // a bay's section: `rbay` either side of the bore axis from below the rail to the crank's
+    // height, and arched over the crank at `rbay` about its axis, so the throws and the rods' big
+    // ends swing clear under it and the bores open through it
     construction bay0 := point hint((std.side.origin.x - rbay, std.side.origin.y + rail - 1mm))
     construction bay1 := point hint((std.side.origin.x + rbay, std.side.origin.y + rail - 1mm))
-    construction bay2 := point hint((std.side.origin.x + rbay, std.side.origin.y + deck - wall))
-    construction bay3 := point hint((std.side.origin.x - rbay, std.side.origin.y + deck - wall))
+    construction bay2 := point hint((std.side.origin.x + rbay, std.side.origin.y))
+    construction bay3 := point hint((std.side.origin.x - rbay, std.side.origin.y))
     bay0 offset(dx: -rbay, dy: rail - 1mm) std.side.origin
     bay1 offset(dx: rbay, dy: rail - 1mm) std.side.origin
-    bay2 offset(dx: rbay, dy: deck - wall) std.side.origin
-    bay3 offset(dx: -rbay, dy: deck - wall) std.side.origin
+    construction bay_arch := arc(center: std.side.origin, start: bay2, end: bay3) hint(r: rbay)
+    radius(rbay) bay_arch
+    std.side.origin horizontal bay2
+    std.side.origin horizontal bay3
   }
   casting := solid(std.solids.Prism(face(deckline, b_r, sk_r, kr, railline, kl, sk_l, b_l), from: front, to: back))
   repeat 4 as i {
@@ -352,7 +355,7 @@ component EngineBlock() {
     cylinder cut casting
   }
   repeat 4 as i {
-    private crankcase := solid(std.solids.Prism(face(bay0, bay1, bay2, bay3, -> close), from: front + 25mm + bulk / 2 + i * P, to: front + 25mm - bulk / 2 + (i + 1) * P))
+    private crankcase := solid(std.solids.Prism(face(bay0, bay1, bay2, bay_arch, -> close), from: front + 25mm + bulk / 2 + i * P, to: front + 25mm - bulk / 2 + (i + 1) * P))
     crankcase cut casting
   }
   mains := solid(std.solids.Prism(face(shell), from: front - 1mm, to: back + 1mm))
