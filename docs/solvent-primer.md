@@ -1483,8 +1483,9 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
   points and an energy with no length is a geodesic). A hanging rope with nothing holding its
   length has none (it only lowers its energy as it lengthens): left free, W114.
 - **Contacts**: a relation to free geometry moves that geometry (`rope tangent floor` puts a free
-  line on the rope). A held point stated on the curve is a **peg**: the rope drapes over it in a
-  corner. A held line or circle pressed against a curve of held length is E040.
+  line on the rope). A point stated on a curve of held length and itself placed, by `fix` or by its
+  dimensions, is a **peg**: the rope drapes over it in a corner. A held line or circle pressed
+  against a curve of held length is E040.
 - **`rope touches rod`**: a corner held somewhere on a line, sliding to where the pull along the
   line balances (a ring on a rod, `ring.sv`). The rod need not be held. At most two lines a curve.
 - **The verdict**: minimum, maximum or saddle (Legendre's and Jacobi's conditions). The CLI prints
