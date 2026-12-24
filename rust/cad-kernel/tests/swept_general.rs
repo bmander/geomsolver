@@ -1843,3 +1843,28 @@ fn a_corner_whose_rates_do_not_tell_its_crossing_is_refused_by_name() {
     }
     assert!(said.iter().all(|s| s.contains("is not told by its rates there")),"{said:#?}");
 }
+
+/// **A branch carried along a meeting two walls barely cross at stands on it** (`carried`): a plane
+/// sinking `10⁻¹⁰` of the way along a cylinder's crest line meets it in the parabola `x² = 2·10⁻¹⁰ y`,
+/// the two at a sine of 1e-5 there. The pair of one step is within the tolerance of both walls at
+/// the next still, thousands of tolerances off their meeting: taken so, the branch was a stair, and
+/// in a tumbling prism no halving ended it, 94 million points whose index asked for 38 GB and stopped
+/// the slow tier's kernel run.
+#[test]
+fn a_branch_carried_where_two_walls_barely_cross_is_their_meeting() {
+    use cad_kernel::geom::{Curve,Frame,Surface};
+    let (sink,tol) = (1e-10_f64,2e-9);
+    let crest = Surface::Cylinder(Frame::about([0.;3],[0.,1.,0.]),1.);
+    let plane = Surface::Plane(Frame::about([0.,0.,1.],[0.,sink,1.]));
+    // (the meeting: `z = 1 − sink y`, `x² = 1 − z²`)
+    let on = |y: f64| [(sink*y*(2.-sink*y)).sqrt(),y,1.-sink*y];
+    let c = cad_kernel::swept::general::carried_between([&crest,&plane],on(1.),on(2.),tol).expect("carried");
+    let Curve::BSpline(b) = &c else { panic!("a polyline") };
+    assert!(b.poles.len() < 200,"{} points",b.poles.len());
+    let [t0,t1] = cad_kernel::geom::curve_domain(&c).unwrap();
+    for k in 0..=1000 {
+        let p = c.point(t0+(t1-t0)*k as f64/1000.);
+        let off = (p[0]-on(p[1])[0]).abs();
+        assert!(off < tol,"{off:e} off the meeting at {p:?}, of {} points",b.poles.len());
+    }
+}
