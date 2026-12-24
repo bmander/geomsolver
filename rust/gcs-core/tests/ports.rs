@@ -184,3 +184,70 @@ b.left abuts shoulder");
     let (left, right) = (at("b.lf.at.origin"), at("b.rf.at.origin"));
     assert!((left[2] - 20.).abs() < 1e-9 && (right[2] - 27.).abs() < 1e-9, "{left:?} {right:?}");
 }
+
+/// A shaft 20 across with a hub 30 long on it, a key seated in the shaft at 13 and its way
+/// broached through the hub.
+const KEYED: &str = "unit mm
+use std
+use std.sets
+use std.keys
+use std.ports
+use std.ports (seats_in, grooves)
+use std.place (vertical)
+
+in std.front {
+  up := point
+  construction ax := line(std.origin, up)
+  vertical ax
+  length(10mm) ax
+  std.origin distance(>= 0mm, along: v) up
+}
+shaft := solid({ q | q in std.sets.Cylinder(ax, r: 10mm)
+                     std.origin distance(in: (-30mm, 30mm), along: ax) q })
+hub := solid({ q | q in std.sets.Cylinder(ax, r: 20mm)
+                   q not in std.sets.Cylinder(ax, r: 10mm)
+                   std.origin distance(in: (-2mm, 28mm), along: ax) q })
+st := std.ports.Station(ax, std.origin, d: 13mm, toward: std.z, east: std.x, host: shaft)
+k := std.keys.Key(std.keys.SIZE, d: 20mm, L: 25mm, through: 32mm)
+k.seat seats_in st.seat
+bore := {host: hub}
+k.way grooves bore
+";
+
+/// **A key takes its way in the shaft and in the hub** (#904 C10): 3.5 deep in the shaft, round
+/// ended, and 2.8 into the hub, right through it, each measured from the shaft's surface.
+#[test]
+fn a_key_seated_in_its_shaft_cuts_its_way_there_and_in_the_hub() {
+    use std::f64::consts::PI;
+    let v = volumes(&KEYED.replace("SIZE", "key6x6"), &["shaft", "hub", "k.body"]);
+    let (r, half, foot) = (10f64, 3f64, 6.5);
+    // over the key's width, y = 3 sin a, by Simpson's rule: smooth to both ends
+    let across = |f: &dyn Fn(f64) -> f64| -> f64 {
+        let n = 400;
+        let h = PI / n as f64;
+        (0..=n).map(|i| {
+            let a = -PI / 2. + i as f64 * h;
+            let w = if i == 0 || i == n { 1. } else if i % 2 == 1 { 4. } else { 2. };
+            w * f(half * a.sin()) * half * a.cos()
+        }).sum::<f64>() * h / 3.
+    };
+    let deep = |y: f64| (r * r - y * y).sqrt() - foot;
+    let long = |y: f64| 19. + 2. * (half * half - y * y).max(0.).sqrt();
+    let shaft = PI * r * r * 60. - across(&|y| deep(y) * long(y));
+    let hub = PI * 300. * 30. - 30. * across(&|y| r + 2.8 - (r * r - y * y).sqrt());
+    let key = 6. * (19. * 6. + PI * 9.);
+    for (got, want) in v.iter().zip([shaft, hub, key]) {
+        assert!((got - want).abs() < 1e-7 * want, "{got} against {want}");
+    }
+}
+
+/// A key in a shaft its row is not for is said, and drawn all the same.
+#[test]
+fn a_key_in_a_shaft_it_is_not_for_is_a_claim_refuted() {
+    let claims = |size: &str| {
+        let e = determined(&KEYED.replace("SIZE", size));
+        e.value_claims.iter().map(|c| c.holds).collect::<Vec<_>>()
+    };
+    assert_eq!(claims("key6x6"), [true, true]);
+    assert_eq!(claims("key8x7"), [false, true]);
+}

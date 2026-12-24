@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.293] Parallel keys and their keyways** (#904 C10). `std.keys` holds DIN 6885-1's keys for
+shafts past 6 mm and up to 44 (`key2x2` to `key12x8`), each row the shafts it is for, its section
+and how deep its way is in the shaft and in the hub. `Key(size, d: 20mm, L: 25mm, through: 32mm)`
+is the round-ended key and its two ports, joined by the words there are: `k.seat seats_in st.seat`
+seats it in the shaft and cuts its way there, `k.way grooves bore` cuts the hub's. A key in a
+shaft its row is not for is a claim refuted. The rows past 44 mm are left out until a second
+source is read for them.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

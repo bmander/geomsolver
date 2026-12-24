@@ -1202,7 +1202,7 @@ use bracket              // bracket.step beside the document: the body it gives 
 use std.place (horizontal, vertical)   // and import those two words bare
 ```
 
-**The standard library** is `std` and seven modules under it, each asked for by its own `use` (a
+**The standard library** is `std` and the modules under it, each asked for by its own `use` (a
 `use std.sets` brings neither `std`'s datums nor any other module; a file naming `std.front` says
 `use std` as well):
 
@@ -1220,6 +1220,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
 | `std.bearings` | ISO 15 bearings with their ports: the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`, `Held` |
 | `std.retaining` | DIN 471/472 rings with their ports: the rows `din471_17`, `din471_20`, `din471_25`, `din472_24`, `Ring` |
+| `std.keys` | DIN 6885-1 parallel keys with their ports, for shafts past 6 mm and up to 44: the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `Key` |
 
 **Ports: parts that say how they are joined** (0.217, `docs/ports-plan.md`). A word's operand
 may be typed by an interface, `s: Seated seats_in h: Seat := { … }`: a use handing it a group
@@ -1238,7 +1239,9 @@ right_bb := std.bearings.Held(std.bearings.b6804, ring: std.retaining.din471_20,
 
 `seats_in` puts the part's frame on the seat's and cuts the room it takes from the seat's
 `host`; `abuts` puts two faces against each other; `grooves` cuts a ring's groove in what it is
-fitted to (`spindle_j := {host: spindle}`). `shaft_drive/drive.sv` places its seven bearings and
+fitted to (`spindle_j := {host: spindle}`). A key is seated in its shaft and its way broached in
+the hub by the same words: `k := std.keys.Key(std.keys.key6x6, d: 20mm, L: 25mm, through: 32mm)`,
+`k.seat seats_in st.seat`, `k.way grooves bore` (`bore := {host: hub}`). `shaft_drive/drive.sv` places its seven bearings and
 rings so.
 
 A component is called by its path, `std.sets.Sphere(c, r: 5)`; a word is only ever bare, `use
