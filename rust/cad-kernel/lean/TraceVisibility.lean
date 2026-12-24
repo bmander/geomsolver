@@ -107,6 +107,12 @@ theorem buried (left right : List Int)
   rw [suffix left right closed]
   omega
 
+-- Membership is a property of the point. So where one complete section has
+-- its origin inside, a second through the same origin that also counts a
+-- layer over the witness needs no search for what would uncover it.
+theorem agreed (inside depth : Int) (same : depth = inside)
+    (deep : inside > 0) : depth ≠ 0 := by omega
+
 -- A departure trial treats a failed visibility query as no point.
 -- The check may keep or discard its input, but cannot move it.
 theorem departure {α : Type} (inside exposed : α → Bool) (trial : Option α) :

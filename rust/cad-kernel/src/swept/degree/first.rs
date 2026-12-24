@@ -15,6 +15,9 @@ pub(super) struct Instant {
     // its value at the origin.
     rate: Option<([V; 3], V)>,
 }
+fn turned(pose: &Motion) -> [V; 3] {
+    [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|x| pose.vector(x))
+}
 impl Instant {
     pub fn new(path: &Trajectory, t: f64) -> Result<Self, KernelError> {
         let pose = path.at(t)?;
@@ -26,7 +29,7 @@ impl Instant {
         });
         Ok(Self {
             pose,
-            turn: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|x| pose.vector(x)),
+            turn: turned(&pose),
             twist: Twist::body(pose),
             rate,
         })
@@ -79,6 +82,12 @@ enum Block {
         p: Lanes,
         a: Lanes,
     },
+    // A patch at either end of the motion.
+    Flat {
+        p: Lanes,
+        a: Lanes,
+        b: Lanes,
+    },
 }
 
 /// The starts of a cell on its source, in the order they are tried.
@@ -100,11 +109,15 @@ impl Starts {
                     lanes(&|s| match s {
                         Source::Patch(jet) => jet[k],
                         Source::Curve(p, a) => [*p, *a][k.min(1)],
+                        Source::Flat(p, a, b) => [*p, *a, *b][k.min(2)],
                     })
                 };
                 let (p, a) = (jet(0), jet(1));
                 if matches!(part[0], Source::Curve(..)) {
                     return Block::Curve { p, a };
+                }
+                if matches!(part[0], Source::Flat(..)) {
+                    return Block::Flat { p, a, b: jet(2) };
                 }
                 let [b, aa, ab, bb] = [2, 3, 4, 5].map(jet);
                 let n = outer(&a, &b);
@@ -128,14 +141,25 @@ impl Starts {
         }
     }
 
-    /// The starts at `t` that may stay by the cell, a bit each.
-    pub fn staying(&self, seed: &Seed, line: Line, now: &Instant, t: f64, tol: f64) -> u32 {
-        let turn = &now.turn;
+    /// The starts at `t` that may stay by the cell, a bit each. All of them
+    /// where the motion `now` is needed and not given.
+    pub fn staying(
+        &self,
+        seed: &Seed,
+        line: Line,
+        pose: &Motion,
+        now: Option<&Instant>,
+        t: f64,
+        tol: f64,
+    ) -> u32 {
+        let turn = now.map_or_else(|| turned(pose), |now| now.turn);
         let [lx, ly] = [line.x, line.y].map(|d| turn.map(|x| dot(d, x)));
-        let o = sub(now.pose.point([0.; 3]), line.origin);
+        let o = sub(pose.point([0.; 3]), line.origin);
         let [ox, oy] = [dot(line.x, o), dot(line.y, o)];
-        let w = now.twist.omega;
-        let spin = [[0., w[2], -w[1]], [-w[2], 0., w[0]], [w[1], -w[0], 0.]];
+        let velocity = now.map(|now| {
+            let w = now.twist.omega;
+            (now, w, [[0., w[2], -w[1]], [-w[2], 0., w[0]], [w[1], -w[0], 0.]])
+        });
         // How far from the middle `solve` allows, with room for rounding.
         let reach = |k: usize| (seed.hi[k] - seed.lo[k]) * 1.2501;
         let from = |k: usize, x: f64| x - 0.5 * (seed.lo[k] + seed.hi[k]);
@@ -152,24 +176,31 @@ impl Starts {
                 let x = along(l, p);
                 each(|i| x[i] + o)
             };
+            // Two unknowns: the parameter along a, and the one along w,
+            // which is the `k`th and starts at `s`.
+            let plane = |p: &Lanes, a: &Lanes, w: &Lanes, k: usize, s: &Lane| -> [bool; N] {
+                let (rx, ry) = (row(p, lx, ox), row(p, ly, oy));
+                let (ax, ay) = (along(lx, a), along(ly, a));
+                let (wx, wy) = (along(lx, w), along(ly, w));
+                let det = each(|i| ax[i] * wy[i] - wx[i] * ay[i]);
+                let du = each(|i| wy[i] * rx[i] - wx[i] * ry[i]);
+                let dw = each(|i| ax[i] * ry[i] - ay[i] * rx[i]);
+                let sure =
+                    each(|i| 1e-9 * (ax[i].abs() + wx[i].abs()) * (ay[i].abs() + wy[i].abs()));
+                let (u, w) = (left(0, &at(0), &du, &det), left(k, s, &dw, &det));
+                std::array::from_fn(|i| {
+                    (det[i].abs() > sure[i])
+                        & (rx[i].abs() + ry[i].abs() > 2. * tol)
+                        & (u[i] | w[i])
+                })
+            };
             let gone: [bool; N] = match block {
+                Block::Flat { p, a, b } => plane(p, a, b, 1, &at(1)),
                 Block::Curve { p, a } => {
-                    let vel = affine(&spin, now.twist.v0, p);
-                    let (rx, ry) = (row(p, lx, ox), row(p, ly, oy));
-                    let (ax, ay) = (along(lx, a), along(ly, a));
-                    let (wx, wy) = (along(lx, &vel), along(ly, &vel));
-                    let det = each(|i| ax[i] * wy[i] - wx[i] * ay[i]);
-                    let du = each(|i| wy[i] * rx[i] - wx[i] * ry[i]);
-                    let dt = each(|i| ax[i] * ry[i] - ay[i] * rx[i]);
-                    let sure = each(|i| {
-                        1e-9 * (ax[i].abs() + wx[i].abs()) * (ay[i].abs() + wy[i].abs())
-                    });
-                    let (u, t) = (left(0, &at(0), &du, &det), left(2, &time, &dt, &det));
-                    std::array::from_fn(|i| {
-                        (det[i].abs() > sure[i])
-                            & (rx[i].abs() + ry[i].abs() > 2. * tol)
-                            & (u[i] | t[i])
-                    })
+                    let Some((now, _, spin)) = &velocity else {
+                        return u32::MAX;
+                    };
+                    plane(p, a, &affine(spin, now.twist.v0, p), 2, &time)
                 }
                 Block::Patch {
                     p,
@@ -181,17 +212,20 @@ impl Starts {
                     an,
                     bn,
                 } => {
+                    let Some((now, w, spin)) = &velocity else {
+                        return u32::MAX;
+                    };
                     let Some((columns, origin)) = &now.rate else {
                         return u32::MAX;
                     };
-                    let vel = affine(&spin, now.twist.v0, p);
+                    let vel = affine(spin, now.twist.v0, p);
                     let rate = affine(columns, *origin, p);
                     let (rx, ry) = (row(p, lx, ox), row(p, ly, oy));
                     let rn = inner(n, &vel);
                     let x = [along(lx, a), along(lx, b), along(lx, &vel)];
                     let y = [along(ly, a), along(ly, b), along(ly, &vel)];
                     let turned = |dn: &Lanes, c: &Lanes| {
-                        let (s, r) = (inner(dn, &vel), along(w, c));
+                        let (s, r) = (inner(dn, &vel), along(*w, c));
                         each(|i| s[i] + r[i])
                     };
                     let g = [turned(nu, an), turned(nv, bn), inner(n, &rate)];
@@ -239,7 +273,7 @@ mod tests {
         )
         .unwrap();
         let env = Envelope::new(&tool, &path, [0., 1.], 16).unwrap();
-        let (mut out, mut kept) = (0, 0);
+        let (mut out, mut kept, mut ends) = (0, 0, 0);
         for d in [[0.18, 1., -0.12], [1., 0.1, 0.], [-0.6, 0.3, 1.]] {
             let line = Line::new([1.2, 0.6, 1.1], d).unwrap();
             for s in env.index.crossed(line) {
@@ -247,21 +281,26 @@ mod tests {
                     continue;
                 };
                 for (n, starts) in [2, 4].into_iter().zip(starts) {
-                    for (j, now) in env.slab(s).unwrap().at[n / 4].iter().enumerate() {
+                    // A patch at either end has one instant of its own.
+                    let slab = env.slab(s).map(|v| &v.at[n / 4]);
+                    for j in 0..slab.map_or(1, Vec::len) {
+                        let now = slab.map(|v| &v[j]);
                         let t = solve::start(s.lo[2], s.hi[2], n, j);
-                        let bits = starts.staying(s, line, now, t, env.tol);
+                        let pose = env.pose(t).unwrap();
+                        let bits = starts.staying(s, line, &pose, now, t, env.tol);
                         for (i, uv) in starts.at.iter().enumerate() {
                             if bits & (1 << i) != 0 {
                                 kept += 1;
                                 continue;
                             }
                             out += 1;
+                            ends += usize::from(now.is_none());
                             assert!(env.solve(s, line, [uv[0], uv[1], t]).is_none());
                         }
                     }
                 }
             }
         }
-        assert!(out > 100 && kept > 100, "{out} {kept}");
+        assert!(out > 100 && kept > 100 && ends > 10, "{out} {kept} {ends}");
     }
 }

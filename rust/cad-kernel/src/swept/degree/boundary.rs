@@ -359,6 +359,7 @@ impl Envelope<'_> {
                 // Repeated visits to a moving edge can be much closer
                 // than the spacing between indexed Newton seeds.
                 if vertex && masks[k] == 0 {
+                    let inside = buried(&cut, d, 10. * eps);
                     for (i, side) in sides.iter().enumerate() {
                         if (eps <= floor
                             || cut.iter().any(|q| {
@@ -367,7 +368,7 @@ impl Envelope<'_> {
                                     && (q.args[2] - side.args[2]).abs()
                                         > 1e-3 * (self.span[1] - self.span[0])
                             }))
-                            && self.exterior_visit(x, d, tangent, *side, eps)?
+                            && self.exterior_visit_in(x, d, tangent, *side, eps, inside)?
                         {
                             masks[k] |= 1 << i;
                         }
@@ -442,6 +443,21 @@ impl Envelope<'_> {
         side: Hit,
         eps: f64,
     ) -> Result<bool, KernelError> {
+        self.exterior_visit_in(p, d, tangent, side, eps, false)
+    }
+
+    // The same where a whole section may have shown p `inside` the sweep.
+    // A second line that covers the witness then settles it, with no
+    // restarts to look for what would uncover it.
+    fn exterior_visit_in(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        side: Hit,
+        eps: f64,
+        inside: bool,
+    ) -> Result<bool, KernelError> {
         let Some(seed) = index::Seed::local(self, side.generator) else {
             return Ok(false);
         };
@@ -459,7 +475,12 @@ impl Envelope<'_> {
             {
                 return Ok(false);
             }
-            if !clear_suffix(&self.events(p, dir)?, q, dir, self.tol * 10000.) {
+            let room = self.tol * 10000.;
+            let pass = self.midpoints(p, dir, None)?;
+            if inside && suffix(&pass.hits, q, dir, room).is_some_and(|depth| depth > 0) {
+                return Ok(false);
+            }
+            if !clear_suffix(&self.events_from(p, dir, Some(pass))?, q, dir, room) {
                 return Ok(false);
             }
         }
@@ -769,6 +790,11 @@ impl Envelope<'_> {
 // On a transverse line, each outward crossing adds one layer
 // when traversed backwards. Refuse ambiguous simultaneous hits.
 fn clear_suffix(hits: &[Hit], q: Hit, dir: V, tolerance: f64) -> bool {
+    suffix(hits, q, dir, tolerance) == Some(0)
+}
+
+// How many layers are left over q by what lies beyond it.
+fn suffix(hits: &[Hit], q: Hit, dir: V, tolerance: f64) -> Option<i32> {
     let mut depth = 0;
     for h in hits.iter().rev() {
         let delta = h.distance - q.distance;
@@ -782,14 +808,25 @@ fn clear_suffix(hits: &[Hit], q: Hit, dir: V, tolerance: f64) -> bool {
             {
                 continue;
             }
-            return false;
+            return None;
         }
         depth += if dot(h.normal, dir) > 0. { 1 } else { -1 };
         if depth < 0 {
-            return false;
+            return None;
         }
     }
-    depth == 0
+    Some(depth)
+}
+
+// Whether a section, as the pairs where it enters and leaves the sweep,
+// passes its origin inside one with nothing nearer than `radius`.
+fn buried(cut: &[Hit], d: V, radius: f64) -> bool {
+    let next = cut.partition_point(|h| h.distance <= -radius);
+    next > 0
+        && dot(cut[next - 1].normal, d) < 0.
+        && cut
+            .get(next)
+            .is_some_and(|h| h.distance >= radius && dot(h.normal, d) > 0.)
 }
 
 #[test]
@@ -812,6 +849,29 @@ fn positive_ray_distinguishes_repeated_visits() {
     assert!(!clear(&[behind, q, leave]));
     assert!(!clear(&[behind, q, enter]));
     assert!(!clear(&[q, visit(1e-9, 0.21, 1.)]));
+    assert_eq!(suffix(&[behind, q, leave], q, d, 1e-7), Some(1));
+    assert_eq!(suffix(&[behind, q, enter], q, d, 1e-7), None);
+}
+
+#[test]
+fn a_section_is_buried_only_well_inside_the_sweep() {
+    let d = [1., 0., 0.];
+    let deep = |x: &[(f64, f64)]| {
+        let cut = x.iter().map(|&(distance, sign)| Hit {
+            generator: Generator::Edge(0),
+            point: scale(d, distance),
+            normal: scale(d, sign),
+            args: [0.; 3],
+            distance,
+        });
+        buried(&cut.collect::<Vec<_>>(), d, 0.1)
+    };
+    assert!(deep(&[(-3., -1.), (-2., 1.), (-1., -1.), (1., 1.)]));
+    assert!(!deep(&[(-1., -1.), (0.05, 1.)]));
+    assert!(!deep(&[(-0.05, -1.), (1., 1.)]));
+    assert!(!deep(&[(-2., -1.), (-1., 1.), (1., -1.), (2., 1.)]));
+    assert!(!deep(&[(1., -1.), (2., 1.)]));
+    assert!(!deep(&[]));
 }
 
 // Split nonmanifold lines have independent edge records but the same
