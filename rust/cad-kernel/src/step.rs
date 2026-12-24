@@ -809,6 +809,16 @@ pub fn write(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<String,KernelError
 /// it here; and the lumps written (`lumps`), which a check of the file reads its faces by
 /// (`step_check::Solid::of_lumps`).
 pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),KernelError> {
+    write_coloured(b,name,None,tol,fit)
+}
+
+/// **`write_stating`, the solid in the colour `colour`** (#668) where it is given one, its sRGB
+/// components in 0..=1: styled as a coloured part of an assembly is (`write_assembly`), every lump
+/// of it. With none the file says nothing of a colour.
+pub fn write_coloured(b: &Brep,name: &str,colour: Option<[f64;3]>,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),KernelError> {
+    if let Some(c) = colour.filter(|c| !c.iter().all(|x| (0. ..=1.).contains(x))) {
+        return Err(KernelError::failed(format!("the solid's colour {c:?} is not three numbers in 0..=1")))
+    }
     let name = name.replace('\'',"''");
     let mut o = begun(&name);
     let context = application(&mut o);
@@ -819,6 +829,7 @@ pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f6
     let origin = o.placement(&Frame::WORLD);
     let rep = o.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({}),#{gctx})",items(origin,&solids)));
     o.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{shape},#{rep})"));
+    if let Some(c) = colour { presented(&mut o,&solids.iter().map(|&s| (s,c)).collect::<Vec<_>>(),&gctx); }
     if !held.is_finite() { return Err(KernelError::failed("the solid's geometry is not finite: no uncertainty covers it")) }
     let stated = statement(tol,held);
     gctx.state(&mut o,stated);
@@ -940,10 +951,19 @@ pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<Strin
         o.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{shape},#{rep})"));
         written[k] = (definition,rep,origin);
     }
-    // the colours, each one's style assignment written once (by its components' bits)
+    presented(&mut o,&coloured,&gctx);
+    if !held.is_finite() { return Err(KernelError::failed("a part's geometry is not finite: no uncertainty covers it")) }
+    gctx.state(&mut o,statement(tol,held));
+    Ok(ended(o))
+}
+
+/// The colours `coloured` gives solids, by their ids: each colour's style assignment written once
+/// (by its components' bits), a styled item a solid, and the presentation representation in the
+/// shapes' context `gctx` that lists them. Nothing where no solid is coloured.
+fn presented(o: &mut Out,coloured: &[(usize,[f64;3])],gctx: &Geometric) {
     let mut styles: std::collections::BTreeMap<[u64;3],usize> = Default::default();
     let mut styled: Vec<String> = Vec::new();
-    for (solid,c) in coloured {
+    for &(solid,c) in coloured {
         let style = *styles.entry(c.map(f64::to_bits)).or_insert_with(|| {
             let rgb = o.add(format!("COLOUR_RGB('',{},{},{})",real(c[0]),real(c[1]),real(c[2])));
             let fill = o.add(format!("FILL_AREA_STYLE_COLOUR('',#{rgb})"));
@@ -958,9 +978,6 @@ pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<Strin
     if !styled.is_empty() {
         o.add(format!("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({}),#{gctx})",styled.join(",")));
     }
-    if !held.is_finite() { return Err(KernelError::failed("a part's geometry is not finite: no uncertainty covers it")) }
-    gctx.state(&mut o,statement(tol,held));
-    Ok(ended(o))
 }
 
 /// A shape representation's items: its axes, and its solids.

@@ -377,11 +377,22 @@ pub fn step_accuracy(tolerance: Option<Tolerance>) -> (f64,super::step::Fit) {
 /// 2), and a file `step_check` passes that the reader refuses was a hole in the gate (#3DBenchy's,
 /// a pcurve leaping across a spline sheet's fold, refused at its second reading).
 pub fn step(exact: &Exact,name: &str,tolerance: Option<Tolerance>,say: &Say) -> Result<String,ExportRefusal> {
+    step_coloured(exact,name,None,tolerance,say)
+}
+
+/// **`step`, in the colour the drawing states for the part** (#668): `colour` its sRGB components
+/// in 0..=1, read back from the file; with none the file states no colour, for one part has no
+/// other to be told from and a palette's would be a colour nobody chose.
+pub fn step_coloured(exact: &Exact,name: &str,colour: Option<[f64;3]>,tolerance: Option<Tolerance>,say: &Say) -> Result<String,ExportRefusal> {
     let started = crate::clock::Instant::now();
     let (uncertainty,fit) = step_accuracy(tolerance);
-    let (text,stated,lumps) = super::step::write_stating(&exact.solid,name,uncertainty,fit).at(Stage::Step)?;
+    let (text,stated,lumps) = super::step::write_coloured(&exact.solid,name,colour,uncertainty,fit).at(Stage::Step)?;
     let verified = super::step_check::verify(&text,&super::step_check::Solid::of_lumps(&exact.solid,&lumps))
         .map_err(|e| ExportRefusal::at(Stage::Step,format!("the STEP file does not describe the solid: {e}")))?;
+    let read = super::step_check::colours(&text).at(Stage::Step)?;
+    if read.iter().map(|(_,c)| *c).collect::<Vec<_>>() != Vec::from_iter(colour) {
+        return Err(ExportRefusal::at(Stage::Step,format!("the STEP file states the colours {read:?}, the part's is {colour:?}")))
+    }
     super::step_read::read(&text)
         .map_err(|r| ExportRefusal::at(Stage::Step,format!("the STEP file does not read back: the kernel's reader refuses it: {r}")))?;
     // (a file states what its fits and the solid's own edges hold where that is past what was asked)
