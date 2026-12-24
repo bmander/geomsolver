@@ -18,6 +18,10 @@ fn tool_of(sk: &Sketch, e: EntRef) -> Result<Tool, String> {
         EntKind::Line => Tool::Line,
         EntKind::Circle => Tool::Circle,
         EntKind::Arc => Tool::Arc,
+        EntKind::Spline => {
+            corner(&sk.splines[e.i()])?;
+            Tool::Spline
+        }
         EntKind::Curve => match &sk.curve_defs[sk.curves[e.i()].def as usize].body {
             CurveBody::Exprs { .. } => Tool::Curve,
             // a profile cut by a line, circle, arc or point: exact to the third order, so what it
@@ -36,6 +40,20 @@ fn tool_of(sk: &Sketch, e: EntRef) -> Result<Tool, String> {
         },
         k => return Err(format!("{} cannot cut a profile in the plane", k.a())),
     })
+}
+
+/// A spline whose own knots put a corner in it is no tool (#70): a knot written three times or more
+/// inside its interval, where it has no one direction to be cut along.
+fn corner(s: &crate::model::SplineE) -> Result<(), String> {
+    use crate::curve::DEGREE;
+    let inside = &s.knots[DEGREE + 1..s.ctrl.len()];
+    let ends = (s.knots[DEGREE], s.knots[s.ctrl.len()]);
+    match inside.windows(DEGREE).find(|w| w[0] == w[DEGREE - 1] && w[0] > ends.0 && w[0] < ends.1) {
+        Some(w) => Err(format!("the spline has a corner at its knot {}, written {DEGREE} times or more: a \
+                                corner cuts as a point, so cut with the spline either side of it and with \
+                                the point", w[0])),
+        None => Ok(()),
+    }
 }
 
 /// A step of the motion program before its columns are placed: which argument or value each
@@ -187,9 +205,9 @@ fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<Cur
         }
     }
     let n_theta = cols.len();
-    if 1 + n_theta > crate::tape::MAX_VARS || 1 + n_theta + values.len() > crate::generate::OUTER_MAX {
+    if 1 + n_theta > crate::generate::WIDE || 1 + n_theta + values.len() > crate::generate::WIDE_OUTER {
         return Err(format!("an envelope is written over at most {} coordinates; this tool \
-                            and motion are over {n_theta}", crate::tape::MAX_VARS - 1));
+                            and motion are over {n_theta}", crate::generate::WIDE - 1));
     }
     let value = |i: usize| 1 + n_theta + i;
     let ops: Vec<Op> = steps.iter().map(|s| match *s {
@@ -209,6 +227,12 @@ fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<Cur
             match &sk.curve_defs[cv.def as usize].body {
                 CurveBody::Exprs { x, y } =>
                     ToolBody::Curve { n_theta, x: &x.flat, y: &y.flat, values: &cv.values, domain },
+                // a generated tool is read at a tape's width (`generate::tool`)
+                CurveBody::Envelope(_) if 1 + n_theta + cv.values.len() > crate::generate::OUTER_MAX => {
+                    return Err(format!("a generated curve cuts in its turn over at most {} coordinates and \
+                                        numbers; this one is over {}", crate::generate::OUTER_MAX - 1,
+                                       n_theta + cv.values.len()));
+                }
                 CurveBody::Envelope(g) => ToolBody::Envelope {
                     n_theta, flat: &g.flat, values: &cv.values, anchor: sk.curve_home(tool.i()), domain,
                 },
@@ -218,11 +242,22 @@ fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<Cur
                 }
             }
         }
+        Tool::Spline => {
+            let s = &sk.splines[tool.i()];
+            ToolBody::Spline { knots: &s.knots, weights: s.weights.as_deref(),
+                               closed: crate::generate::closes(&s.ctrl, &s.knots, s.weights.as_deref()) }
+        }
         _ => ToolBody::None,
     };
     let drives: Vec<_> = laws.iter().map(crate::motion::Law::drive).collect();
     let generated = Generated::new(n_theta, kind, side, &ops, &drives, value(end), tool_body);
-    let key = format!("envelope:{kind:?}:{shape}:{side}");
+    let mut key = format!("envelope:{kind:?}:{shape}:{side}");
+    // and named by what it holds, since a sketch pasted into another finds a definition by its name
+    if !kind.analytic() {
+        let mark = generated.flat.iter().fold(0xcbf2_9ce4_8422_2325_u64,
+                                              |h, v| (h ^ v.to_bits()).wrapping_mul(0x0100_0000_01b3));
+        key += &format!(":{mark:016x}");
+    }
     let shared = kind.analytic().then(|| sk.curve_defs.iter().position(|x| x.name == key)).flatten();
     let def = match shared {
         Some(i) => i,

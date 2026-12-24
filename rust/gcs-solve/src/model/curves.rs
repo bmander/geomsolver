@@ -475,6 +475,7 @@ impl Sketch {
         let p = match e.kind {
             EntKind::Point => e.i(),
             EntKind::Line => self.lines[e.i()].p1 as usize,
+            EntKind::Spline => *self.splines[e.i()].ctrl.first()? as usize,
             EntKind::Circle | EntKind::Arc => self.round_center(e),
             EntKind::Curve => return self.curve_view(e.i()),
             _ => return None,

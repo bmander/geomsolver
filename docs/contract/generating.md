@@ -130,7 +130,7 @@ old outputs; renames are atomic per file, not across files. Native-path tests mu
 mesh defects.
 
 **Planar generation (§6.15.1, #61):** `envelope(tool over t in (a, b), under: m, side:)` over a tool
-of the sheet (point/line/circle/arc/formula curve) and a planar motion (`spins`, a turn about a
+of the sheet (point/line/circle/arc/spline/formula curve) and a planar motion (`spins`, a turn about a
 point of a view, is `MotionDef::Turn`, a rotation square to its view in space) is a **curve**
 (`CurveBody::Envelope`, `program/generated.rs`, built with motions after the primitives, before
 constraints): `F = X_s × X_t = 0` in the tool parameter, `C`..`C''` exact by `taylor::Jet`s, `C'''`
@@ -140,6 +140,24 @@ once; the motion's numbers ride past `tape::MAX_VARS` in `OUTER_MAX`).  Analytic
 series); the encoding is `Generated::new` and `view` only.  Kernels are generic over
 `kernels::{FORMULA,TRACE,ENVELOPE}` and ask a body for the orders they `need`. `tests/generation.rs`
 is the gate.
+
+**A spline tool, and a profile wider than a tape (#70):** `generate::Tool::Spline` reads a spline as
+its basis over the span its root stands on, exact to the third derivative, never as a tape, so it is
+not held to `tape::MAX_VARS`. A profile's gradient is `[f64; W]`, `W` the tape's sixteen or
+`generate::WIDE` (128), chosen once when the definition's kernel is built (`kernels::wide`): each
+Jacobian over an envelope has two instances, and every other curve's one. `tape::MAX_VARS` is a cost
+every operation of every tape pays, so a wide tool is never made to fit by raising it. Of a spline's
+columns only the four control points of its span, and what the motion reads, are differenced
+(`View::bears`). A spline that comes back to where it started whatever its points' places is closed
+(`generate::closes`, on its points' weights at the two ends) and its root runs on past the seam; past
+an open one's end there is no cut (`View::stands`). A corner in the knots is refused. A profile is
+built over the control points its spline had: a paste that loses one leaves the profile behind
+(`graft`), and `curve::insert_control` puts none in a spline a profile is cut by
+(`generation::a_profile_keeps_the_spline_it_was_built_over`). Gates:
+`generation::a_spline_cam_cuts_its_conjugate` (a closed cam of 36 spans, 78 coordinates, against the
+formula it follows), `…::a_straight_spline_cuts_as_its_line`,
+`…::a_contact_on_a_spline_cams_cut_solves_its_control_point`, `…::a_spline_that_cannot_cut_is_refused`.
+A traced curve is still no tool.
 
 **One engine for a prism's side (#70):** `side := surface(prism, edge: e)` names a prism's side
 too; its `envelope` under a motion keeping the prism's view is built with the drawing

@@ -640,6 +640,14 @@ impl<'a> Walk<'a> {
                 },
                 false => def.clone(),
             };
+            // a spline that came with fewer control points than it had is not the tool this profile was
+            // built over (#70): the profile's columns are its, so it stays behind
+            if matches!(def.body, crate::model::CurveBody::Envelope(_)) {
+                let columns: usize = moved.args.iter().map(|&e| dst.entity_params(e).len()).sum();
+                if 1 + columns + moved.values.len() != def.vars.len() {
+                    continue;
+                }
+            }
             let at = match dst.curve_defs.iter().position(|d| d.name == def.name) {
                 Some(k) => k,
                 None => {
