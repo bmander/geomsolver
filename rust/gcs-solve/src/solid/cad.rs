@@ -717,7 +717,7 @@ pub(super) fn profile(sk: &Sketch,index: usize,w: &Writer) -> Result<Section,Str
 /// A refusal of solid `i` in its words: `` `name`: why `` (`Sketch::solid_said`), its name not
 /// said again where `why` begins with the solid's key already — a region's refusal names its
 /// solid, and a chain reads `` `x`: x: `` (#948).
-fn said(sk: &Sketch,i: usize,why: impl std::fmt::Display) -> String {
+pub(super) fn said(sk: &Sketch,i: usize,why: impl std::fmt::Display) -> String {
     let why = why.to_string();
     let key = format!("{}: ",sk.solids[i].name);
     let why = why.strip_prefix(&key).unwrap_or(&why);
