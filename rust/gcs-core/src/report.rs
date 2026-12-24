@@ -21,6 +21,9 @@ use crate::model::{EntKind, EntRef, Sketch};
 use crate::solve::SolveResult;
 use crate::witness::WitnessReport;
 
+mod faces;
+pub use faces::{face_text, given_faces, given_faces_json, FaceRead};
+
 fn ids(v: &[u32]) -> Json {
     Json::Arr(v.iter().map(|&x| Json::Int(x as i64)).collect())
 }
