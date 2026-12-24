@@ -374,7 +374,7 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             // A sheet may be pleated by less than any of this resolves. No
             // division rids it of that, but a large enough view does.
             let cap = if least < 1e-3 { 2000 } else { 700 };
-            if let Some((fit, error)) = r.fit(tol, cap) {
+            if let Some((fit, error)) = r.fit(tol, cap).map(|x| finer(&r, x, tol)) {
                 say!("  viewed {}x{}", fit.bases[0].len(), fit.bases[1].len());
                 return Trial::Leaf(Leaf {
                     piece: piece.clone(),
@@ -398,6 +398,17 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
         None if least < 0.05 => Trial::Folds(seen),
         None => Trial::Fails,
     }
+}
+
+/// A small net nearer its sheet, while that still leaves it small.
+fn finer(r: &Region, x: (Fit, f64), tol: f64) -> (Fit, f64) {
+    let n = x.0.bases[0].len() * x.0.bases[1].len();
+    if n > 400 {
+        return x;
+    }
+    // Spans as thin as that follow noise beside a crease.
+    let sound = |f: &Fit| f.bases.iter().all(|b| b.knots.windows(2).all(|w| w[1] == w[0] || w[1] - w[0] > 2e-3));
+    r.fit(0.15 * tol, (4 * n).min(3000)).filter(|y| sound(&y.0)).unwrap_or(x)
 }
 
 /// A leaf in the linear chart of the source's arguments that needs the
@@ -426,6 +437,7 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
                 })
                 .collect();
             let mut creases = [vec![], vec![]];
+            let loops: Vec<Vec<Station>> = loops;
             for k in 0..2 {
                 for axis in 0..2 {
                     // Only a coordinate that is u or v alone.
@@ -433,6 +445,11 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
                     if (0..3).all(|j| j == axis || row[j] == 0.) {
                         creases[k] = broken[axis].iter().map(|&x| (x - c.origin[axis]) * c.size[axis] * row[axis]).collect();
                         creases[k].sort_by(f64::total_cmp);
+                        // A trim that runs along a crease lies on both sides
+                        // of it by what a trace is off.
+                        let along = || loops.iter().flatten().map(|s| s.ab[k]);
+                        let (lo, hi) = (along().fold(f64::MAX, f64::min), along().fold(f64::MIN, f64::max));
+                        creases[k].retain(|c| *c > lo + 1e-3 && *c < hi - 1e-3);
                     }
                 }
             }
@@ -447,12 +464,19 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
             }
         }
     }
-    let Some((_, k)) = best else {
+    let Some((n, k)) = best else {
         let count: usize = loops.iter().map(|l| l.len()).sum();
         say!("  no fit: {} charts, margins {:.3?}, {count} stations, rings {}, first {:.3?}", charts.len(), charts.iter().map(|c| c.0).collect::<Vec<_>>(), loops.len(), loops[0][0]);
         return None;
     };
-    let Some((fit, error)) = regions[k].fit(tol, 8000) else {
+    // Many small nets are read faster than a large one. A fit ten times
+    // nearer takes some three times the controls.
+    let cap = if depth > 3 { 1200 } else { 8000 };
+    if n > cap / 2 {
+        say!("  a net of {n} and more is divided");
+        return None;
+    }
+    let Some((fit, error)) = regions[k].fit(tol, cap).map(|x| finer(&regions[k], x, tol)) else {
         say!("  chart {k} fails its full fit");
         return None;
     };

@@ -386,7 +386,7 @@ pub fn brep(
             wide.1.push(tangents[j]);
             wide.2.push(on_knot[j]);
         }
-        spline(&wide.0, &wide.1, &wide.2, tol)
+        spline(&wide.0, &wide.1, &wide.2, tol / 6.)
     });
     let mut loops: Vec<Vec<Vec<Option<Coedge>>>> = lengths.iter().map(|c| c.iter().map(|&n| vec![None; n]).collect()).collect();
     let (mut controls, mut worst, mut odd) = (0, 0f64, 0);
