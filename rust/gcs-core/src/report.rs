@@ -164,6 +164,7 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
         ("geometricDependency", (d.geometric_dependency as i64).into()),
         ("shaky", (d.shaky as i64).into()),
         ("over", ids(&d.over)),
+        ("moving", ids(&d.moving)),
         ("implied", ids(&d.implied)),
         // a row said twice across statements none of which can go whole (#850)
         ("saidTwice", ids(&d.said_twice)),
@@ -2064,6 +2065,77 @@ fn nearest_text(n: &crate::clear::Nearest) -> String {
     } else {
         format!("nearest between {} at {at_a} and {} at {at_b}", n.a, n.b)
     }
+}
+
+/// **What a check of every pair of solids found** (`clear::interference`, #539), a line each: how
+/// much was checked and what it came to, then each pair that shares material, deepest first, each
+/// neither reading decides, and each solid left unchecked, with why.  `site` says where a solid is
+/// written, where the reader has a place to say.
+pub fn interference_text(sk: &crate::model::Sketch, found: &crate::clear::Interference,
+                         site: &dyn Fn(usize) -> Option<String>) -> Vec<String> {
+    let length = |x: f64| format!("{}{}",
+        crate::expr::reading(crate::constraints::SpecKind::Length, x), sk.units.name());
+    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+    let pair = |m: &crate::clear::Meeting| {
+        let said = |i: usize| match site(i) {
+            Some(at) => format!("`{}` ({at})", sk.solid_name(i)),
+            None => format!("`{}`", sk.solid_name(i)),
+        };
+        format!("{} and {}", said(m.a), said(m.b))
+    };
+    let places = |m: &crate::clear::Meeting| m.nearest.as_ref()
+        .map_or(String::new(), |n| format!("\n    {}", nearest_text(n)));
+    let mut head = format!("interference: {}, {} ({} near)", count(found.solids.len(), "solid"),
+        count(found.pairs(), "pair"), found.near);
+    head += &match (found.overlapping.len(), found.undecided.len()) {
+        (0, 0) => ": none shares material".to_string(),
+        (n, 0) => format!(": {n} sharing material"),
+        (n, u) => format!(": {n} sharing material, {u} undecided"),
+    };
+    if !found.unbuilt.is_empty() {
+        head += &format!(", {} not checked", count(found.unbuilt.len(), "solid"));
+    }
+    let mut lines = vec![head];
+    for m in &found.overlapping {
+        let within = if m.within > 0.0 { format!(" (within {})", length(m.within)) } else { String::new() };
+        lines.push(format!("  {} overlap {} deep{within}{}", pair(m), length(m.depth), places(m)));
+    }
+    for (m, why) in &found.undecided {
+        lines.push(format!("  {} may overlap: {why}{}", pair(m), places(m)));
+    }
+    for (i, why) in &found.unbuilt {
+        lines.push(format!("  `{}` not checked: {why}", sk.solid_name(*i)));
+    }
+    lines
+}
+
+/// `interference_text`'s findings as data.
+pub fn interference_json(sk: &crate::model::Sketch, found: &crate::clear::Interference) -> Json {
+    let pair = |m: &crate::clear::Meeting, why: Option<&str>| {
+        let mut o = object([
+            ("a", sk.solid_name(m.a).as_str().into()),
+            ("b", sk.solid_name(m.b).as_str().into()),
+            ("depth", Json::Num(m.depth)),
+            ("tolerance", Json::Num(m.within)),
+            ("volume", m.volume.map_or(Json::Null, Json::Num)),
+            ("nearest", m.nearest.as_ref().map_or(Json::Null, nearest_json)),
+        ]);
+        if let Some(why) = why {
+            o.set("reason", why.into());
+        }
+        o
+    };
+    object([
+        ("solids", Json::Int(found.solids.len() as i64)),
+        ("pairs", Json::Int(found.pairs() as i64)),
+        ("near", Json::Int(found.near as i64)),
+        ("overlapping", Json::Arr(found.overlapping.iter().map(|m| pair(m, None)).collect())),
+        ("undecided", Json::Arr(found.undecided.iter().map(|(m, why)| pair(m, Some(why))).collect())),
+        ("unchecked", Json::Arr(found.unbuilt.iter().map(|(i, why)| object([
+            ("solid", sk.solid_name(*i).as_str().into()),
+            ("reason", why.as_str().into()),
+        ])).collect())),
+    ])
 }
 
 fn nearest_json(n: &crate::clear::Nearest) -> Json {

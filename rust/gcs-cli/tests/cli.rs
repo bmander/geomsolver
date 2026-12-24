@@ -1982,6 +1982,36 @@ fn a_picture_missing_a_solid_fails_naming_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A picture of nothing says what emptied it** (#1056): a body two solids standing apart leave
+/// no material was "the section takes away everything there is to draw", with no section asked.
+/// It is refused in the words its export is, naming the statement; beside a solid that is there,
+/// the picture is drawn and the empty one said.
+#[test]
+fn a_picture_of_an_empty_solid_says_what_emptied_it() {
+    let dir = std::env::temp_dir().join(format!("solventc-empty-picture-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (source,png) = (dir.join("apart.sv"),dir.join("apart.png"));
+    std::fs::write(&source,"unit mm\nuse std\nuse std.solids (common)\nin std.top {\n  a := point\n  \
+        fix((0, 0)) a\n  b := point\n  fix((50, 0)) b\n  c := circle(center: a) hint(r: 5)\n  \
+        radius(5mm) c\n  d := circle(center: b) hint(r: 5)\n  radius(5mm) d\n}\n\
+        p := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n\
+        q := solid(std.solids.Prism(face(d), from: 0mm, to: 5mm))\n\
+        body := solid(p)\nq common body\n\
+        peg := solid(std.solids.Prism(face(c), from: 10mm, to: 15mm))\n").unwrap();
+    let (source,png) = (source.to_str().unwrap(),png.to_str().unwrap());
+    let why = "`body` is empty: `q common body` leaves no material, so there is nothing to draw";
+    let out = run(&[source,"--png",png,"--solid","body"]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(),Some(1),"{said}");
+    assert!(said.contains(why) && !said.contains("section"),"{said}");
+    assert!(!std::path::Path::new(png).exists(),"a refused picture is not written");
+    let out = run(&[source,"--png",png]);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(),Some(0),"{said}");
+    assert!(said.contains(why) && std::path::Path::new(png).exists(),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A picture of a solid not built says so** (#762): a bracket whose round the lowering refuses
 /// (`refused_post(false)`) is drawn from its field — the picture written, the run not failed —
 /// and said against the picture as not built, in the words an export refuses it with; so a quick
@@ -2596,5 +2626,32 @@ fn a_given_body_is_one_object_in_every_report() {
         assert!((span(|p| p.0) - w * px).abs() < 1e-3 && (span(|p| p.1) - h * px).abs() < 1e-3,
                 "{view}: {} × {}", span(|p| p.0) / px, span(|p| p.1) / px);
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Every pair of an assembly checked with no claim written (#539): the pairs that share material,
+/// each solid at its statement, as text and as data, and the exit code the document's own.
+#[test]
+fn an_assemblys_interference_is_reported_and_leaves_the_exit_code() {
+    let dir = std::env::temp_dir().join(format!("solventc-interference-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("pressed.sv");
+    std::fs::write(&file, "unit mm\nuse std\nuse std.solids (cut)\nin std.front {\n  o := point\n  \
+        fix((0, 0)) o\n  rim := radius(20mm) circle(center: o)\n  eye := radius(8mm) circle(center: o)\n  \
+        journal := radius(8.005mm) circle(center: o)\n}\n\
+        collar := solid(std.solids.Prism(face(rim, holes: eye), from: -10mm, to: 0))\n\
+        shaft := solid(std.solids.Prism(face(journal), from: -20mm, to: 10mm))\n").unwrap();
+    let path = file.to_str().unwrap();
+    let said = run(&[path, "--interference"]);
+    let text = String::from_utf8_lossy(&said.stdout);
+    assert_eq!(said.status.code(), Some(0), "{text}");
+    assert!(text.contains("interference: 2 solids, 1 pair (1 near): 1 sharing material"), "{text}");
+    assert!(text.contains("pressed.sv:11:1) and `shaft`"), "{text}");
+    let json = run(&[path, "--interference", "--json"]);
+    let json = String::from_utf8_lossy(&json.stdout);
+    assert!(json.contains("\"interference\"") && json.contains("\"overlapping\""), "{json}");
+    let plain = run(&[path]);
+    assert!(!String::from_utf8_lossy(&plain.stdout).contains("interference: "), "only where asked");
     std::fs::remove_dir_all(dir).unwrap();
 }

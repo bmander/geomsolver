@@ -93,6 +93,11 @@ diagnosed, and the report says where it stands.
                         --step-assembly writes them), how many, and the box it is cut from —
                         its length, width and thickness in the document's unit, square to its
                         own faces however it stands — with the objects that are it (#940)
+    --interference      every pair of the solids shown read for shared material, no claim
+                        written: how deep each two overlap and where, deepest first.  Two that
+                        touch (a journal in its shell, a head on its gasket) do not overlap: a
+                        pair the faceting cannot tell is decided by the exact solids.  A finding,
+                        like a claim refuted, not a failure of the document
     --components        what each component is against the contract for a reusable solve
                         boundary (#452), read through its first instance: asserts only, leaves
                         freedoms, locally determined, branch chosen, and whether it reads the
@@ -281,6 +286,8 @@ struct Opts {
     components: bool,
     /// `--parts`: each part, how many, and the box it is cut from (#940).
     parts: bool,
+    /// `--interference`: every pair of the solids shown read for shared material (#539).
+    interference: bool,
 }
 
 impl Default for Opts {
@@ -310,6 +317,7 @@ impl Default for Opts {
             timings: false,
             components: false,
             parts: false,
+            interference: false,
         }
     }
 }
@@ -592,6 +600,7 @@ fn run(argv: &[String], terminal: bool) -> u8 {
             "--timings" => opts.timings = true,
             "--components" => opts.components = true,
             "--parts" => opts.parts = true,
+            "--interference" => opts.interference = true,
             "--allow-unsolved" => opts.allow_unsolved = true,
             "-h" | "--help" => {
                 print!("{USAGE}");
@@ -891,7 +900,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     if opts.lint {
         e.diags.extend(gcs_core::program::drift(&prog));
     }
-    if opts.timings {
+    if opts.timings || opts.interference {
         *places = where_written(&prog, &e);
     }
     // Nothing is said in `--json` mode, so nothing is worked out either: the collapse below is
@@ -1067,6 +1076,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 }
             }
             report_set(&sk, &e.map, "over", &d.over);
+            // the numbers that make a linkage move: change one and it locks (#67)
+            report_set(&sk, &e.map, "moves by", &d.moving);
             report_set(&sk, &e.map, "implied", &d.implied);
             // a row said twice across statements none of which can go whole (#850)
             report_set(&sk, &e.map, "said twice among", &d.said_twice);
@@ -1171,6 +1182,19 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             code = 1;
         }
         _ => {}
+    }
+    // every pair of the solids shown (#539), where the solve landed
+    let interference = (opts.interference && solved).then(|| {
+        gcs_core::clear::interference(&sk, &gcs_core::overview::shown_objects(&sk))
+    });
+    if let Some(found) = interference.as_ref().filter(|_| !opts.json) {
+        let site = |i: usize| places.get(&progress::At::Solid(i)).map(|&lo| {
+            let (line, col) = line_col(&s.text, lo);
+            format!("{}:{line}:{col}", s.name)
+        });
+        for line in report::interference_text(&sk, found, &site) {
+            println!("  {line}");
+        }
     }
     // each export in its turn, then the pictures, of one solved sketch and its memo, so a solid
     // two of them read is built once (#592).  The pictures read a copy of it given what each
@@ -1281,7 +1305,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                         // drawn from its field or its facets is in the picture, and said against it
                         // as not built, the run not failed: an export of it is refused (#762)
                         let unbuilt = drawn.unbuilt.iter().filter(|u| !said.contains(u));
-                        for why in drawn.missing.iter().chain(unbuilt).chain(&drawn.slivers) {
+                        for why in drawn.missing.iter().chain(unbuilt).chain(&drawn.slivers)
+                            .chain(&drawn.empty) {
                             eprintln!("solventc: {path}: {why}");
                         }
                         if !drawn.missing.is_empty() { code = 1; }
@@ -1333,6 +1358,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                                    components.unwrap_or(Json::Null), &opts.wanted);
             if let Some(Ok(parts)) = &cut {
                 doc.set("cutList", gcs_core::stock::json(&sk, parts));
+            }
+            if let Some(found) = &interference {
+                doc.set("interference", report::interference_json(&sk, found));
             }
             // the claims `solidClaims` leaves out, so an empty list is not read as none stated
             if opts.no_check && d.is_some() && !sk.solid_claims.is_empty() {
@@ -1533,7 +1561,8 @@ const SHOW: usize = 8;
 fn report_set(sk: &Sketch, map: &gcs_core::program::SourceMap, what: &str, ids: &[u32]) {
     for id in ids.iter().take(SHOW) {
         if let Some(c) = sk.constraint(*id) {
-            println!("  {what}: {}", io::describe_with(c, &|e| map.name_of(e).cloned()));
+            let name = |e| map.name_of(e).cloned();
+            println!("  {what}: {}", io::describe_among(sk, c, ids, &name));
         }
     }
     if ids.len() > SHOW {

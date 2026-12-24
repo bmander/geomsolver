@@ -1,0 +1,8 @@
+// Presentation of coupling_rods.sv. Model geometry is independent of this drawing.
+model m from "coupling_rods.sv"
+
+sheet drawing {
+  size A3
+  sketch source(m) at (180mm, 150mm)
+  dimensions in source
+}

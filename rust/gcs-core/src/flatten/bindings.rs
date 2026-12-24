@@ -364,6 +364,9 @@ impl<'a> Walk<'a> {
                 // a point formal drawn in a plane, only seeded: the instance's own point,
                 // made where the instance is walked (`owned_points`)
                 (Ty::Ent(_), InstVal::Hint(..)) if f.within.is_some() => {}
+                (Ty::Quantity(q), InstVal::Hint(..)) => {
+                    self.err(Code::E040, a.span, super::values::never_unknown(&f.name.text, *q));
+                }
                 (ty @ (Ty::Group | Ty::Set | Ty::Ent(_) | Ty::Path), InstVal::Hint(..)) => {
                     self.err(Code::E103, a.span,
                         format!("`{}` is not a number, so there is nothing to seed", f.name.text));
@@ -475,6 +478,12 @@ impl<'a> Walk<'a> {
                 self.bind_value(&mut sub, f, f.ty, text, &Vals::default(), scope, &inst.name.text,
                     *span);
                 continue;
+            }
+            // a quantity is given and never solved for ([0.244]); one seeded was refused above
+            if let Ty::Quantity(q) = f.ty {
+                if arg_of(comp, inst, f).is_none() {
+                    self.err(Code::E040, inst.span, super::values::never_unknown(&f.name.text, q));
+                }
             }
             let name = formal_name(&prefix, &inst.name.text, &f.name.text);
             // given a text over a face family's running number, kept to be worked out at each

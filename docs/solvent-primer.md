@@ -466,6 +466,14 @@ nothing declares is E101**, so a misspelling is never a degree of freedom. `para
 top of a document (or its `preview`); a component's unknowns are the formals a call leaves unbound
 (1.8). To equate two angles, prefer `l1 angle(l3, l4) l2`.
 
+**Quantities.** A figure of a design table is typed by what it is: `component Shaft(t: Torque)`,
+`param supply: Voltage := 48V`. The words are `Mass`, `Time`, `Current`, `Frequency`,
+`AngularSpeed`, `Speed`, `Force`, `Torque`, `Energy`, `Power`, `Voltage`, `Resistance`, `Pressure`,
+`Density`, `Flux`, `FluxDensity`, `Area` and `Volume`. A power given for a torque is E103 at the
+call; a torque and an energy are one dimension, so either is taken for the other. Write the unit
+(`t: 28Nm`): a bare number is in the document's own units, where a torque is kg·mm²/s². A quantity
+is given and never an unknown (E040), and it reaches a relation over its unit, `t / 1Nm`.
+
 **Parameters that run.** `param t: Angle over (0deg, 360deg)` declares a number that runs over an
 interval: neither a value nor an unknown, so it has no `:=` and no `hint(…)`, and it says what it is
 (`Length`, `Angle` or `Scalar`). Its ends are numbers of that type and increase (E103 otherwise). It
@@ -943,7 +951,8 @@ t0 := Rung(l0, r0, len: 50)
 ```
 
 - **Formals** are an entity kind (`point`, `line`, `circle`, `arc`, `plane`, …), a number type
-  (`Length`, `Angle`, `Int`, `Scalar`, `Side`), a `group` or an interface (below), a `set`
+  (`Length`, `Angle`, `Int`, `Scalar`, `Side`, or a quantity: `Torque`, `Force`, `Power`,
+  `Pressure`, `Mass`, `Area`, …, 1.6), a `group` or an interface (below), a `set`
   (1.13), or a `path`: a line,
   an arc, a circle, a spline or a curve, whose words are settled by what the call gives it
   (`m coincident g`, `g tangent(at: m) l`); given anything else, E103 at the argument.  A face
@@ -1622,7 +1631,8 @@ magnitude, its side such a choice. `spiral_bevel/hypoid.sv` seeds nothing.
 **Standard datums.** `use std` gives the axes `std.x` (right), `std.y` (away from the front's
 viewer), `std.z` (up) and `std.back` (−x), four planes at the world origin — `std.front` (u along
 x, v along z: where a 2D drawing goes), `std.top` (x, y), `std.side` (y, z, seen from +x) and
-`std.up` (u up, v left) — and `std.origin`, a point in `std.front` fixed at its origin. Passing a
+`std.up` (u up, v left) — and `std.origin`, a point in `std.front` fixed at its origin. Drawing in
+another view, relate to that view's own: `std.top.origin`, `std.side.origin`. Passing a
 plane as an argument does not imply `in`.
 
 **Points in space.** A point no `in` reaches has three coordinates, seeded `hint((x, y, z))` and
@@ -2323,7 +2333,8 @@ of the geometry it was given (`rim.r`).
   point (a pyramid's apex). Caps are `start` and `end`, walls are named by the section's edges
   (`body.sec.ab`).
 - **Seed the section where it belongs at the middle of the interval**: the branch the drawn station
-  takes is the one every station keeps (`docs/lofts/l0/`).
+  takes is the one every station keeps (`docs/lofts/l0/`). A seed reads the running number there,
+  and any number blended over it: `hint((r, 0mm))` where the call gives `r: 10mm - 5mm * s^2`.
 - A body reads its frame's `std.z` itself (1.12), so a station whose `up` is always the world's
   needs no formal for it; an `axis` formal is for an `up` the call chooses.
 
@@ -2438,8 +2449,8 @@ body's set may be said where the body is not declared, a disjunct of its stock o
 and `body and { p | p in tip }` `tip common body` — each one membership of a solid. So
 `std.solids` defines `x cut B := B and { p | p not in x }`, and a component may say more of a body
 it was handed the same way. The same Boolean written as a set builds as the same
-body: `solid({ p | p in stock; p not in bore })` is `body` above to the byte, and `solid({ p
-| p outside { q | q not in stock; q not in boss } })` is `stock` with `boss` in union. Every
+body: `solid({ p | p in stock; p not in bore })` is `body` above to the byte, and
+`solid({ p | p in stock or p in boss })` is `stock` with `boss` in union. Every
 solid in such a set is named whole (`p in stock`), and the faces are named through them as a
 body's are (`body.bore.hole`).
 
@@ -2494,8 +2505,8 @@ body's are (`body.bore.hole`).
   ```
 
   `shell` is what a history calls "the body as of step 2", named — and it is the set it means:
-  `shell := solid({ p | p in stock; p not in pocket })`, then `body := solid({ p | p outside {
-  q | q not in shell; q not in boss } })`. A Boolean nested inside another's set, with no
+  `shell := solid({ p | p in stock; p not in pocket })`, then `body := solid({ p |
+  p in shell or p in boss })`. A Boolean nested inside another's set, with no
   intermediate named, is read point by point.
 
 **A region is a solid**: `solid(R)`, `R` a set, is the points inside it.
@@ -3711,7 +3722,9 @@ mean the model is fully constrained: read the diagnosis — parameter and equati
 | `unsolved` | the solver stopped short, or no root keeps a bound or a `ccw` | check the model and the `bound broken:`/`orientation broken:` lines, then reseed nearer the intended branch |
 
 A redundancy among pure relations (a fourth `perpendicular` round a rectangle) is a theorem, listed
-`implied:`, never an error.
+`implied:`, never an error. Where one of the rows a word states is the redundant one, that row is
+named, of its word: a point drawn `in P, Q` and set `right_of` one on both is level with it already
+(`implied: o level(up) q, of q right_of(d: 30mm) o`), and the distance still places it.
 
 **`--where NAME`** prints the numbers under a name: a point's (`hinge.x`), an instance's
 (`--where t0`), a plane's (`--where std.side`), a solid's measurements (`--where body`), or one
