@@ -63,6 +63,7 @@ pub struct Component {
 
 pub mod analysis;
 mod parts;
+mod certified;
 mod claims;
 mod mobile;
 mod numeric;
@@ -135,6 +136,10 @@ pub struct Diagnosis {
     /// holds here, but enforcing it would have taken a freedom — satisfied by the pose, not by
     /// the document, which is a claim that claims too much.
     pub claims_theorem: Vec<u32>,
+    /// The theorems whose margin is **proved** (`diagnose::certified`), each with it: at a pose
+    /// the drawing's equations hold at exactly, the claim is out by no more, over its own size.
+    /// Empty unless asked for (`DiagnoseOptions::certify`).
+    pub claims_certified: Vec<(u32, f64)>,
     pub claims_violated: Vec<u32>,
     pub claims_consuming: Vec<u32>,
     /// The bounds (§9.6), read on the solution: a bound is no equation either, and chooses which
@@ -440,6 +445,9 @@ pub struct DiagnoseOptions {
     /// they build and say a refusal in the export's words: validating a solid that rolls is a
     /// march along its motion, seconds an edit on the page's thread.
     pub refusals: bool,
+    /// Whether the claims judged theorems have their margins proved (`claims_certified`): the
+    /// drawing's equations read over intervals, asked for by a report and not at every edit.
+    pub certify: bool,
 }
 
 impl Default for DiagnoseOptions {
@@ -453,6 +461,7 @@ impl Default for DiagnoseOptions {
             solid_claims: true,
             settled: true,
             refusals: true,
+            certify: false,
         }
     }
 }
@@ -530,6 +539,8 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
     let reach = reach(sk, sys, &violated, opts.tol);
     let (bounds_violated, bounds_active) = bounds(sk);
     let claims = claims::judge(sk, sys, opts.tol, gate.numeric, opts.settled);
+    let claims_certified =
+        if opts.certify { certified::margins(sk, sys, &claims.theorem) } else { Vec::new() };
     let (conflicts, stalled) =
         conflicts(sk, &opts, structural_over.clone(), &red.over, &violated, &intrinsic, &reach);
 
@@ -587,6 +598,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         n_said_twice,
         expected,
         claims_theorem: claims.theorem,
+        claims_certified,
         claims_violated: claims.violated,
         claims_consuming: claims.consuming,
         bounds_violated,

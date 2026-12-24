@@ -419,7 +419,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   instance of it (`Program::document_stmt`) — so a run that spends its time anywhere says where
   (`tests/progress.rs`, `cli.rs`'s `a_run_says_its_stages_and_their_times`).
   **Every claim is answered**: the report says each claim over the drawing's geometry under its
-  verdict — `claim theorem`, `claim refuted`, `claim independent` — the one that holds as well as
+  verdict — `claim theorem` (its margin after it where one is proved, `report::certified_text`,
+  solver.md), `claim refuted`, `claim independent` — the one that holds as well as
   the one that does not (#904 B10, `a_claim_that_holds_is_said`), as one over values, over
   measurements or about solids is said either way.
   **`--no-check` judges no claim about solids** (`DiagnoseOptions::solid_claims` false, as the

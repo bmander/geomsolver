@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.274] A claim certified.** A claim that holds is a *theorem* by a test in floating point: within
+the solve's tolerance, adding no rank. Now `solventc` also says how far out it can be, proved:
+`claim theorem: claim P1 distance(50) P2 — certified to 3.5e-15`. The drawing's equations are enclosed by
+interval arithmetic about the solved pose, so the claim is out by no more at a pose where they hold
+exactly. A claim resting on a spline, a trace or an analysis, or on equations that depend on one
+another, says *theorem* as before. `--json` lists them as `claimsCertified`. No verdict changes.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

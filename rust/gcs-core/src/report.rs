@@ -170,6 +170,16 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
         ("saidTwice", ids(&d.said_twice)),
         ("expected", ids(&d.expected)),
         ("claimsTheorem", ids(&d.claims_theorem)),
+        // the theorems whose margin is proved, `[id, margin]`: empty where none was asked for
+        (
+            "claimsCertified",
+            Json::Arr(
+                d.claims_certified
+                    .iter()
+                    .map(|&(id, m)| Json::Arr(vec![Json::Int(id as i64), m.into()]))
+                    .collect(),
+            ),
+        ),
         ("claimsViolated", ids(&d.claims_violated)),
         ("claimsConsuming", ids(&d.claims_consuming)),
         ("boundsViolated", ids(&d.bounds_violated)),
@@ -772,6 +782,21 @@ pub fn measured_claims_json(units: crate::units::Units, claims: &[crate::program
         }
         o
     }).collect())
+}
+
+/// **The margin proved of a claim that holds** (§9.7, #61), as a report says it beside the claim:
+/// two figures, rounded up, so what is printed is proved too, and none finer than the doubles the
+/// drawing's numbers are.
+pub fn certified_text(margin: f64) -> String {
+    let margin = margin.max(1e-16);
+    let shown = |m: f64| format!("{m:.1e}");
+    let mut s = shown(margin);
+    // the nearest two figures may be under it: the next two are not
+    if s.parse::<f64>().is_ok_and(|v| v < margin) {
+        let unit = 0.1 * 10f64.powi(margin.log10().floor() as i32);
+        s = shown(s.parse::<f64>().unwrap_or(margin) + unit);
+    }
+    format!("certified to {s}")
 }
 
 /// **`value_claim_text` as JSON** (#596): per claim over values, in the order walked, its

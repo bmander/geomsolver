@@ -355,6 +355,23 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`System::conditioned_over`, a column per witness unknown after the free ones) — every motion
   the drawing allows is followed by one of the witnesses; with no witness it is the lone claim's
   test — and *consuming* otherwise.  Every row of the block is filed under the one verdict.
+  **A theorem's margin is proved, or not stated** (#61, [0.274], `diagnose::certified`): *theorem*
+  is the rank test's word and stays so; "certified to X" says besides that every equation the claim
+  rests on — those that reach its columns through others — holds exactly at some pose by the
+  drawn one, and the claim is out there by at most `X` of its own size (`Sizes`) to its kernel's degree.
+  Krawczyk's test over the equations' own rows read as outward-rounded intervals, `m` of them over
+  `m` pivot columns, the freedoms left held where drawn; the inverse, the middle and the box are
+  floats, whose error can only fail it.  None is given where a row has no enclosure (a curve's, a
+  trace's, an analysis's), where the equations depend on one another, or past `certified::MOST` of
+  them.  Asked for by `DiagnoseOptions::certify`, which `solventc` sets and the page does not, and
+  read off the system in hand; it changes nothing else the diagnosis says
+  (`a_margin_changes_nothing_else`).  **A kernel's rows are written over `enclosure::Row`, which
+  gives no value**: a floor, a wrap, a sign or a comparison is asked of the number, and an interval
+  that stands on both sides says it cannot tell, so a kernel that branches on a value does not
+  compile into an enclosure.  `Row::bearing` is a bearing to whole turns, for a row that wraps it or
+  takes its sine; one that scales it reads `Row::atan2`.  A constant is squared or turned in the
+  row's own arithmetic, never in floats before it.  `tests/certified.rs` holds every enclosure to
+  its kernel (`an_enclosure_holds_what_the_kernel_reads`) and names the kernels with none.
   `io::describe` prefixes `claim `; `callout.rs` draws a claimed dimension
   **parenthesised** — the whole label (`(R50)`, never `R(50)`), wrapped *before* measuring.
   **A verdict is shown where the claim is written, quietly**: a wash behind the statement
