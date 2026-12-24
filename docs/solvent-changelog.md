@@ -12,6 +12,12 @@ line or an axis, and may be written with no solid. A plane touches the face as i
 `v1 tangent(at: v1.origin) boundary(ring.section.side)`. Through 0.265 a revolution's faces were
 E040, "only a prism's faces are sets yet". A partial turn's ends still are.
 
+**[0.253] A corner between elements declared apart.** `l1 -> l2`, both named, threads the two as a
+chain declaring them would: `l1 := line`, `l2 := line`, `l1 -> l2` is `(l1 := line) -> (l2 :=
+line)`, three points and one of them shared, wherever in the body the declarations stand.  Chains of
+names follow (`a -> b -> c -> close`), and a word at the corner is stated there (`l1 -> tangent k`).
+Through 0.252 it was refused, "neither names the point where they meet" (#35).
+
 **[0.252] Two planes, in either order.** A point standing in space that statements put on two
 planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
 relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane

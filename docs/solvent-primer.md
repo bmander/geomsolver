@@ -602,8 +602,11 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
 - A word without a marker relates without welding: `(l1 := line(a, b)) perpendicular
   (l2 := line(c, d))` is two separate lines at a right angle.
-- At a corner with an element declared elsewhere, the declared side names the shared point:
-  `(t := line(p3, k.start)) -> tangent k`.
+- **Elements declared elsewhere meet the same way**: `l1 := line`, `l2 := line`, `l1 -> l2` is
+  `(l1 := line) -> (l2 := line)`, three points and one shared, wherever the declarations stand;
+  `a -> b -> c -> close` seals a loop of names and `l1 -> tangent k` is tangent at the corner. A
+  point either declaration names is the corner; two different ones are E040. A side declared in the
+  chain may still say where: `(t := line(p3, k.start)) -> tangent k`.
 - `-> close` seals the loop back to the first link. Links may be anonymous:
   `line -> tangent arc -> tangent line` is a whole contour with no names, and an anonymous link
   may stand in parentheses as a named one does, `(line(a, b)) -> round(r: 4mm) (line(b, c))`
