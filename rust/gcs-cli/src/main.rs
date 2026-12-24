@@ -1120,6 +1120,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             report_set(&sk, &e.map, "implied", &d.implied);
             // a row said twice across statements none of which can go whole (#850)
             report_set(&sk, &e.map, "said twice among", &d.said_twice);
+            // every claim is answered, the one that holds too (#904 B10)
+            report_set(&sk, &e.map, "claim theorem", &d.claims_theorem);
             report_set(&sk, &e.map, "claim refuted", &d.claims_violated);
             report_set(&sk, &e.map, "claim independent", &d.claims_consuming);
             report_set(&sk, &e.map, "bound broken", &d.bounds_violated);

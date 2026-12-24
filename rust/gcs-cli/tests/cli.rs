@@ -2629,6 +2629,31 @@ fn a_given_body_is_one_object_in_every_report() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A claim over the drawing's geometry is said whichever way it is judged (#904 B10): the one the
+/// document implies as a theorem, beside the refuted one and the one only this pose keeps.  A
+/// document with none says nothing of claims.
+#[test]
+fn a_claim_that_holds_is_said() {
+    let dir = std::env::temp_dir().join(format!("solventc-theorem-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("drawing.sv");
+    let drawn = "use std\nin std.top {\n  a := point hint((0, 0))\n  b := point hint((40, 0))\n  \
+                 c := point hint((20, 30))\n}\nab := line(a, b)\nac := line(a, c)\n\
+                 fix((0, 0)) a\nfix((40, 0)) b\n";
+    let said = |claims: &str| {
+        std::fs::write(&source, format!("{drawn}{claims}")).unwrap();
+        let out = run(&[source.to_str().unwrap()]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().filter(|l| l.contains("claim"))
+            .map(|l| l.trim().to_string()).collect::<Vec<_>>()
+    };
+    assert!(said("").is_empty());
+    assert_eq!(said("claim horizontal ab\nclaim vertical ab\nclaim length(36.05551275463989) ac\n"),
+               ["claim theorem: claim horizontal ab", "claim refuted: claim vertical ab",
+                "claim independent: claim a distance(36.0555) c"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Every pair of an assembly checked with no claim written (#539): the pairs that share material,
 /// each solid at its statement, as text and as data, and the exit code the document's own.
 #[test]

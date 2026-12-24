@@ -1513,7 +1513,7 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
 `claim` before a relation asserts it without enforcing it: `claim vertical rail`. A claim joins no
 solve, count or conflict set; the drawing is identical with it deleted. The diagnosis judges it:
 
-- **theorem** — holds, and the document implies it;
+- **theorem** — holds, and the document implies it (the CLI prints `claim theorem:`);
 - **violated** — does not hold (the CLI prints `claim refuted:`);
 - **consuming** — holds only where the solve landed (the CLI prints `claim independent:`).
 
