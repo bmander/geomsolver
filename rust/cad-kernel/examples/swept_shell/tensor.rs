@@ -122,10 +122,13 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
     }
     // Second differences of the controls over their own abscissae, which
     // are nothing on a straight continuation.
-    let turns = [outer, inner].map(|k| {
+    let abscissae = [outer, inner].map(|k| {
         let b = &bases[k];
-        let x: Vec<f64> = (0..b.len()).map(|i| b.knots[i + 1..=i + b.degree].iter().sum::<f64>() / b.degree as f64).collect();
-        x.windows(3)
+        (0..b.len()).map(|i| b.knots[i + 1..=i + b.degree].iter().sum::<f64>() / b.degree as f64).collect::<Vec<f64>>()
+    });
+    let turns = [0, 1].map(|k| {
+        abscissae[k]
+            .windows(3)
             .map(|x| {
                 let (h, l) = (x[1] - x[0], x[2] - x[1]);
                 // Of rates rather than of places where the spans are thin.
@@ -134,8 +137,7 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
             })
             .collect::<Vec<_>>()
     });
-    let mut bend = |i: usize, s: usize, val: [f64; 3]| {
-        let idx = [i, i + s, i + 2 * s];
+    let mut bend = |idx: &[usize], val: &[f64]| {
         for (k, &r) in idx.iter().enumerate() {
             for (j, &c) in idx[..=k].iter().enumerate() {
                 m.a[r * width + width - 1 + c - r] += l * val[k] * val[j];
@@ -145,10 +147,19 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
     for i in 0..no {
         for j in 0..ni {
             if j + 2 < ni {
-                bend(i * ni + j, 1, turns[1][j]);
+                let k = i * ni + j;
+                bend(&[k, k + 1, k + 2], &turns[1][j]);
             }
             if i + 2 < no {
-                bend(i * ni + j, ni, turns[0][i]);
+                let k = i * ni + j;
+                bend(&[k, k + ni, k + 2 * ni], &turns[0][i]);
+            }
+            // And no rate across a thin strip runs away along it.
+            if i + 1 < no && j + 1 < ni {
+                let h = (abscissae[0][i + 1] - abscissae[0][i]).min(abscissae[1][j + 1] - abscissae[1][j]);
+                let s = 0.1 * (0.3 / h).min(100.);
+                let k = i * ni + j;
+                bend(&[k, k + 1, k + ni, k + ni + 1], &[s, -s, -s, s]);
             }
         }
     }

@@ -358,11 +358,12 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
     // Where the sheet folds its arguments say little of its place. It is
     // seen from outside instead.
     let size = m.size(&loops.concat());
-    let least = loops.iter().flatten().map(|&x| rate(m, size, x)).fold(f64::MAX, f64::min);
+    let rates: Vec<f64> = flat.iter().zip(&loops).flat_map(|(f, l)| rates(m, size, f, l)).collect();
+    let least = rates.iter().fold(f64::MAX, |a: f64, b| a.min(*b));
     let mut seen = false;
     if least < 0.05 {
         // At the pinch itself the sheet has no normal.
-        let stations: Vec<(V, V)> = loops.iter().flatten().copied().zip(flat.iter().flatten().map(|a| a.normal)).filter(|s| rate(m, size, s.0) > PINCH).collect();
+        let stations: Vec<(V, V)> = loops.iter().flatten().copied().zip(flat.iter().flatten().map(|a| a.normal)).zip(&rates).filter(|s| *s.1 > PINCH).map(|s| s.0).collect();
         let view = View::best(m, &stations);
         say!("  least rate {least:.1e}, view margin {:?}", view.as_ref().map(|v| v.0));
         if let Some((_, v)) = view.filter(|v| v.0 > 0.2) {
@@ -384,7 +385,7 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             }
             say!("  no view fits, {} stations at {:.3?}", stations.len(), flat[0][0].world);
         }
-        if depth > DEPTH - FOLDS && least < if depth > DEPTH - 2 { 0.05 } else { 0.01 } {
+        if depth > DEPTH - FOLDS {
             return Trial::Folds(seen);
         }
         say!("  charted with its fold {least:.1e}: {:?} at {:.3?}, {} stations", piece.generator, flat[0][0].world, flat.concat().len());
@@ -458,7 +459,7 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
 }
 
 /// Whether a part has next to no area for its length.
-fn thin(m: &Material, arcs: &Arcs, size: V, piece: &Piece) -> bool {
+fn thin(m: &Material, arcs: &Arcs, size: V, piece: &Piece, least: f64) -> bool {
     let (mut twice, mut round) = ([0.; 3], 0.);
     for r in &piece.rings {
         let x: Vec<V> = m.flatten(arcs, r).iter().map(|a| [0, 1, 2].map(|k| a.args[k] * size[k])).collect();
@@ -468,18 +469,34 @@ fn thin(m: &Material, arcs: &Arcs, size: V, piece: &Piece) -> bool {
             round += distance(p, q);
         }
     }
-    norm(twice) < 1e-3 * round
+    norm(twice) < least * round
 }
 
 /// Below this rate a sheet has no normal to speak of.
 const PINCH: f64 = 1e-4;
 
-/// The least rate of the bounding sheet by its own scaled arguments.
-fn rate(m: &Material, size: V, x: V) -> f64 {
-    let Some((_, t, _, grad)) = m.jet(x) else { return 1. };
-    let Some(n) = normalised([0, 1, 2].map(|k| grad[k] / size[k])) else { return 0. };
-    let (a, b) = across(n);
-    tensor::least([a, b].map(|e| (0..3).fold([0.; 3], |v, k| add(v, scale(t[k], e[k] / size[k])))))
+/// The least rate of the bounding sheet by its own scaled arguments, at
+/// each station of a ring. Between two where the sheet turns over it is
+/// next to nothing.
+fn rates(m: &Material, size: V, ring: &[At], args: &[V]) -> Vec<f64> {
+    let at = |x: V| -> Option<(f64, V)> {
+        let (_, t, _, grad) = m.jet(x)?;
+        let n = normalised([0, 1, 2].map(|k| grad[k] / size[k]))?;
+        let (a, _) = across(n);
+        let image = [a, cross(n, a)].map(|e| (0..3).fold([0.; 3], |v, k| add(v, scale(t[k], e[k] / size[k]))));
+        Some((tensor::least(image), cross(image[0], image[1])))
+    };
+    let all: Vec<(f64, V)> = args.iter().map(|&x| at(x).unwrap_or((0., [0.; 3]))).collect();
+    let mut out: Vec<f64> = all.iter().map(|x| x.0).collect();
+    let side = |i: usize| dot(all[i].1, ring[i].normal) > 0.;
+    for i in 0..ring.len() {
+        let j = (i + 1) % ring.len();
+        if side(i) != side(j) || dot(ring[i].normal, ring[j].normal) < 0. {
+            out[i] = out[i].min(2. * PINCH);
+            out[j] = out[j].min(2. * PINCH);
+        }
+    }
+    out
 }
 
 fn ring_start(rings: &[Ring], used: usize) -> usize {
@@ -569,7 +586,20 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         .map(|&x| m.jet(x).and_then(|j| normalised([0, 1, 2].map(|k| j.3[k] / size[k]))).unwrap_or_default())
         .collect();
     // The stations where the sheet folds.
-    let rates: Vec<f64> = args.iter().map(|&x| if folded { rate(m, size, x) } else { 1. }).collect();
+    let rates: Vec<f64> = if folded {
+        let mut i = 0;
+        piece
+            .rings
+            .iter()
+            .flat_map(|r| {
+                let f = m.flatten(arcs, r);
+                i += f.len();
+                rates(m, size, &f, &args[i - f.len()..i])
+            })
+            .collect()
+    } else {
+        vec![1.; args.len()]
+    };
     let bent: Vec<bool> = rates.iter().map(|r| *r < 0.1).collect();
     let all = bent.iter().filter(|b| **b).count() as f64;
     let q = std::f64::consts::FRAC_1_SQRT_2;
@@ -705,7 +735,9 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     order.sort_by(|a, b| b.0.total_cmp(&a.0));
     let base = arcs.cuts.len();
     let mut found = None;
-    for &(score, axis, n, c, f) in order.iter().take(40) {
+    // A cut beside a trim leaves a sliver. That is the last resort.
+    let widths = if folded { vec![5e-3] } else { vec![3e-3, 1e-4] };
+    for (&(score, axis, n, c, f), least) in widths.iter().flat_map(|w| order.iter().take(40).map(move |o| (o, *w))) {
         arcs.cuts.truncate(base);
         let Some(rings) = piece.divide(m, arcs, size, n, c) else { continue };
         if !pairs.is_empty() && rings.iter().map(|r| doubled(std::slice::from_ref(r)).len()).sum::<usize>() >= pairs.len() {
@@ -718,7 +750,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             let Some(parts) = group(m, arcs, rings, &holes) else { continue };
             parts
         };
-        if parts.len() < 2 || parts.iter().any(|p| thin(m, arcs, size, p)) {
+        if parts.len() < 2 || parts.iter().any(|p| thin(m, arcs, size, p, least)) {
             continue;
         }
         found = Some((score, axis, f, parts));
