@@ -194,7 +194,10 @@ R`; `constrain` takes every bound landing on a probe as a `RegionTerm` instead o
 `Angle3` from a line's start a cone, an `Ordinate` along a plane's `n` a half-space; numbers by
 `term_number`: stated, or affine in one unknown read when evaluated; an angle unknown read only
 as unsigned, a cone's half, is kept within a half turn by `expr::sync_free`), and `build_solid`
-moves them into the solid and holds the probe. `solid::region::meridian` folds the terms' (r, z)
+moves them into the solid and holds the probe. **A turn (`ccw`, `cw`) of a probe is no term**: it
+is **E040** where it is written (`gauges::apply_gauge`), never a root chosen of the probe, which
+built the solid without it (#109, `a_turn_in_a_solids_set_is_refused_and_never_dropped`).
+`solid::region::meridian` folds the terms' (r, z)
 regions in a box by `brep::planar::boolean` (coaxial, bounded, nonempty, else refused where
 evaluated; coaxial to the fold's own tolerance, 1e-7 of the region's size, a plane's tilt too —
 two lines a solve holds on one axis hold to its acceptance, not to the bit, #283), memoised

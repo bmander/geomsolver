@@ -1558,6 +1558,13 @@ values. In a component's body it is judged once per instance, by the instance's 
 (`length(short.post)`). A bound on a relation stays the solve's (`claim a distance(<= 96) b` is
 E040): a claim compares the measurement.
 
+Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
+an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at
+each — `claim over t: distance(toe, ground) <= 2mm — refuted at t = 90 deg, sampling 37 poses:
+distance(toe, ground) = 3.1 mm`, the sample it fails by most at (where it holds, the one with the
+least room). A sweep's body holds these and claims about solids; a relation there (`l parallel m`)
+is E040, as is a measurement over a frame's roll, which turns solids and no geometry.
+
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary
 geometry, that point is part of the drawing — and at equal pulleys, where the runs are parallel,
