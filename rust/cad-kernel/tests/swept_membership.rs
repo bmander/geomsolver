@@ -37,9 +37,10 @@ fn crossed(pieces: &[Vec<[f64;2]>],line: &Line) -> Vec<[f64;2]> {
 /// point's own there, so the covered strip between the two has no width left and no place of the line
 /// is covered (`a_trim_closing_on_a_fold_at_the_rolls_end_is_read_up_to_the_corner` reads the strip up
 /// to it). The pieces' chords keep within the tolerance of the zero set, so
-/// cross a line within a few of it; membership's crossings are settled to it.
-fn agree(tube: &Tube,chart: Chart,tol: f64,feature: f64,near: f64) -> (usize,f64) {
-    use cad_kernel::swept::tube::membership::membership;
+/// cross a line within a few of it; membership's crossings are settled to it. Returns the crossings
+/// membership reads, and the trims' ends on corners.
+fn agree(tube: &Tube,chart: Chart,tol: f64,feature: f64,near: f64) -> (usize,usize) {
+    use cad_kernel::swept::tube::membership::{Membership,membership};
     let (trims,discs,folds) = traced_covered(tube,chart,tol,feature);
     let pieces: Vec<Vec<[f64;2]>> = trims.iter().map(|p| p.uv.clone()).collect();
     let field = Depth {tube,chart,within:tol,holes:&discs};
@@ -48,19 +49,21 @@ fn agree(tube: &Tube,chart: Chart,tol: f64,feature: f64,near: f64) -> (usize,f64
     let read = edge_crossings(&field,&p,feature);
     let x = |uv: [f64;2]| tube.at(chart,uv).unwrap().x;
     let gap = |q: [f64;2],set: &[[f64;2]]| set.iter().map(|&r| cad_kernel::util::space::distance(x(q),x(r))).fold(f64::INFINITY,f64::min);
-    // (a trim's end on a corner: on the roll's end, its covering instant the point's own, and a fold's
-    // end on the same end of the roll beside it)
+    // (a trim's end on a corner: on the roll's end, its covering instant the point's own, a fold's end
+    // on the same end of the roll beside it, and no place of the end within the feature covered)
     let corner = |q: [f64;2]| tube.roll.contains(&q[1])
         && trims.iter().any(|t| [0,t.uv.len()-1].into_iter().any(|k| t.uv[k] == q && t.at[k].at == tube.own(chart,q)))
-        && folds.iter().any(|f| [f[0],f[f.len()-1]].into_iter().any(|e| e[1] == q[1] && gap(q,&[e]) <= feature));
-    let (mut count,mut worst) = (0,0f64);
+        && folds.iter().any(|f| [f[0],f[f.len()-1]].into_iter().any(|e| e[1] == q[1] && gap(q,&[e]) <= feature))
+        && (-256..=256).map(|k| [q[0]+feature/tube.r*k as f64/256.,q[1]]).filter(|&m| tube.at(chart,m).is_some_and(|p| cad_kernel::util::space::distance(p.x,x(q)) <= feature))
+            .all(|m| !matches!(membership(&field,m),Membership::Covered(_)));
+    let (mut count,mut worst,mut corners) = (0,0f64,0);
     for (line,found) in &read {
         let present = crossed(&pieces,line);
         let ours: Vec<[f64;2]> = found.iter().map(|c| c.uv).collect();
         for &q in &present {
             let d = gap(q,&ours);
             if d <= near { worst = worst.max(d); continue }
-            if corner(q) { continue }
+            if corner(q) { corners += 1; continue }
             let depth = membership(&field,q).depth().map_or(f64::INFINITY,f64::abs);
             assert!(depth <= near && d <= feature,"{chart:?}: the trim's crossing of {line:?} at {q:?} read by membership {d:e} off, its depth {depth:e}");
         }
@@ -75,7 +78,7 @@ fn agree(tube: &Tube,chart: Chart,tol: f64,feature: f64,near: f64) -> (usize,f64
         count += found.len();
     }
     eprintln!("{chart:?}: {} patches, {} edges, {count} crossings read in {:?}, the worst {worst:e} off",p.count()[0]*p.count()[1],read.len(),clock.elapsed());
-    (count,worst)
+    (count,corners)
 }
 
 /// **A chart's patches share their edges**: on the half turn, each sheet is cut into four of `θ` by
@@ -125,7 +128,11 @@ fn the_half_turns_patch_edges_are_crossed_where_its_trims_cross_them() {
     let tube = Tube::new(&ring,&path,roll).unwrap();
     let feature = 0.25*ring.thickness;
     let mut total = 0;
-    for chart in [Chart::Sheet(1.),Chart::Sheet(-1.)] { total += agree(&tube,chart,tol,feature,4.*tol).0 }
+    for chart in [Chart::Sheet(1.),Chart::Sheet(-1.)] {
+        let (count,corners) = agree(&tube,chart,tol,feature,4.*tol);
+        assert_eq!(corners,0,"{chart:?}: every crossing read, none a corner's");
+        total += count;
+    }
     assert!(total > 0,"the half turn's trims cross its patch edges");
 }
 
@@ -142,7 +149,12 @@ fn the_crossed_members_patch_edges_are_crossed_where_their_trims_cross_them() {
         let feature = 0.25*ring.thickness;
         let tube = Tube::pinched(&ring,&path,roll,tol,feature).unwrap();
         let mut total = 0;
-        for chart in [Chart::Sheet(1.),Chart::Sheet(-1.)] { total += agree(&tube,chart,tol,feature,4.*tol).0 }
+        for chart in [Chart::Sheet(1.),Chart::Sheet(-1.)] {
+            let (count,corners) = agree(&tube,chart,tol,feature,4.*tol);
+            // (the reverse member's sheet `−` alone: its trim by the end pose, and its fold)
+            assert_eq!(corners,(observer < 0. && chart == Chart::Sheet(-1.)) as usize,"{observer} {chart:?}: the trims' ends on corners");
+            total += count;
+        }
         assert!(total > 0,"the crossed member's trims cross its patch edges");
     }
 }
