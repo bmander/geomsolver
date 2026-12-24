@@ -258,7 +258,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   `held_still::an_export_builds_no_body_the_drawing_has`), where one that stands on none is built
   from its recipe where it stands, its numbers the drawing's —
   so a union of a ring's instances builds
-  one — its faces named in their two halves again (`Exact::halved`, as the export's mirrored
+  one; but a body's rounds and chamfers are the recipe's own node, never the region's own build,
+  since the first stands there for every one no name was given (`cad::Walk::lump`), and its own
+  build is its own pieces alone (#904 A16: a blank placed twice lost its second chamfer;
+  `bindings::a_body_two_instances_share_keeps_every_one_of_its_rounds`) — its faces named in their two halves again (`Exact::halved`, as the export's mirrored
   blank takes one too), so the body's
   faces read by their routes (`joint[1].pad.cd`), and a round over a closed instance's faces in a
   frame rounds them (#760: through it they read as their keys, `#41.1.joint.pad.cd`, which no path
@@ -363,7 +366,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   from, to, draft)`, `Revolution(section, about, from = 0deg, to = 360deg)` (`p coincident(under: about,
   over t in (from, to)) section`: a line named `under:` is the turn about it,
   `motions::turn_about`, a motion minted once a line and holding nothing, frames.md),
-  `Through(section)` (`{ p | p inside section }`) and `Countersink(rim, angle)` (#765, [0.201]:
+  `Through(section)` (`{ p | p inside section }`), `Between(section, along, from, to)` (#310,
+  [0.246]: a prism's extent stated along an axis from the world's origin, recognised as the prism
+  along the section's normal where axis, origin and plane are held and square to each other —
+  `solid::defined::along_the_normal`, gate `an_extent_along_an_axis_is_the_prism_along_the_normal`;
+  a solved or a leaning direction stays a region) and `Countersink(rim, angle)` (#765, [0.201]:
   `Drafted`'s lean at `tan(angle / 2)` and the one ordinate `<= 0mm`, the cone under a rim to its
   point; no prism for want of a far ordinate, it stays a region the meridian folds about a whole
   circle, [sets.md](sets.md), its faces `near` and the rim's edge).  **They are recognised by their terms, never by
@@ -394,7 +401,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   written by hand in the solid's own scope, its names what they name there (`said::Bound::Own`,
   `Walk::said_by_hand`, #744) — that is a section between two ordinates, the drafted lean, a face's
   patch turned about a line, or a section alone (naming no body, #746) is written out
-  as `syntax::Sweep::Prism`/`Revolve`/`Through`, so every reader
+  as `syntax::Sweep::Prism`/`Revolve`/`Through` — **and one that says what a body occupies under a
+  motion**, `some t in (a, b): p in tool at(under: m) t` (or `t` a declared parameter, or `some t`,
+  the whole roll), as `Swept`/`Rolled`, so `w := { … }` and `solid(w)`, or a family's instance, is
+  the solid `solid({ … })` is, the parser's reading of it in place (`P::swept_set`)
+  (`tests/solids_as_sets.rs`, `a_swept_set_is_the_same_solid_named`,
+  `a_documents_swept_set_is_the_same_solid_named`) — so every reader
   of a solid's text before it is built reads it as one: a prism's sides for an envelope
   (`generated.rs`), a revolution's named side (`envelopes.rs`, `surface(S, e)`), a sketch's
   carriers on a face (`flatten/faces.rs`), the gestures' resizing (`edit::solids::reworded`, which
@@ -476,6 +488,25 @@ placement carries inside the blank; CLI test readers zero the offset.
   its points where the motion stands them (`GeometricEvidence::moved`).  The text says it under a
   claim refuted or undecided, the JSON (`nearest`) always.  `solid_claim.rs`'s
   `a_refuted_claim_names_the_faces_and_where`, `a_refuted_sweep_says_where_at_its_counterexample`.
+  **Every pair of an assembly is checked without a claim** (#539, `clear/assembly.rs`):
+  `solventc --interference` reads each pair of the solids shown where the drawing stands, those
+  whose boxes meet measured as `a clear(0mm) b` is.  **Contact is not interference**: a pair the
+  faceting cannot decide — a journal in its shell, whose facets cross — is decided by the volume
+  of the kernel's exact common, a film no thicker than `clear::CONTACT` of the larger solid's size
+  being what a solve leaves between two faces it put together.  So is the depth of an overlap
+  whose measure is mostly the faceting's uncertainty.  What neither reading decides is
+  undecided and says why, and a solid that does not build is said unchecked: neither is counted
+  clear.  It is a report and no verdict of the document, so the exit code is unmoved.
+  `interference.rs`'s `a_pair_that_shares_material_is_found_and_one_that_touches_is_not`,
+  `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.
+  **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
+  or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
+  sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
+  shares material at.  It is sampling and says so.  A pair whose two stand to each other as at the
+  last sample is not measured again.  A solid that does not build at a sample and an instant the
+  march does not reach are said, never read as clear.  `interference.rs`'s
+  `a_pair_is_kept_at_its_worst_as_a_parameter_runs`, `cli.rs`'s
+  `interference_is_followed_over_a_declared_parameter`.
   **A swept operand is measured from its exact B-rep** where this kernel builds one, at every
   pose a claim reads (#615; #904 A11 for the last three): one pose, a roll moving an operand
   rigidly, a copy re-placed along a roll, the drawing stood at an instant of a declared parameter
@@ -861,7 +892,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   **held** (`flatten::Held`): a text affine in it carries it as any unknown's, its coefficient
   written with the dimension the two differ by (`of_vals_in`: `(-12mm * #f12.s + 24mm)`), a text
   that is not is kept and written in where it is read, as a trace keeps one; a pin `t == s` ties
-  to it, a seed reads it at the middle.  The elaborator holds each (`Sketch::hold`): a **fixed**
+  to it, a seed reads it at the middle, whether the seed names it or reads a formal kept as text
+  over it (#388, `seed_texts`; gate
+  `face_family::a_section_seeds_itself_off_a_law_of_the_running_number`).  The elaborator holds each (`Sketch::hold`): a **fixed**
   parameter, which `expr::evaluate` reads as a number (no free variable, any arithmetic), which a
   contact pinned to it owns (`Sketch::add`), and which `owned_arg`/`graft` carry by name.
   `SolidDef::Family { face, station, over }`, `over` its running number as a parameter axis

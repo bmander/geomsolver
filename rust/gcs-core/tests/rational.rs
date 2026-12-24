@@ -42,7 +42,9 @@ fn holds(what: &str,b: &Brep,whole: f64) {
 
 #[test]
 fn solids_swept_and_turned_from_exact_arcs_are_their_closed_forms() {
-    let spline = |c: BSpline| ProfileEdge::Spline(Arc::new(c));
+    // (raised to quartics, the same curves: a quadratic or a cubic is read as the circle it is, #718,
+    // and these are held to be swept rational)
+    let spline = |c: BSpline| ProfileEdge::Spline(Arc::new(c.elevated(2).unwrap()));
     // a cylinder: a whole circle swept
     let (r,h) = (2.,5.);
     let circle = arc(&Frame::new([1.,2.,0.],XY,[1.,0.,0.]),r,[0.,TAU]);

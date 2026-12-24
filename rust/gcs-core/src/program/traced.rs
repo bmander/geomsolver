@@ -212,7 +212,7 @@ pub(super) fn build_traced(sk: &Sketch, res: &Resolver, d: &Decl, st: &Stmt, pro
     }).collect::<Result<_, _>>()?;
     vars.extend(values.iter().cloned());
     // the body, expanded symbolically: every number a free value named after itself
-    let ex = crate::flatten::expand_component(prog, comp, sk.units);
+    let ex = crate::flatten::expand_component(prog, comp, sk.units, &info.document);
     if let Some(dg) = ex.diagnostics.iter().find(|d| d.severity() == super::Severity::Error) {
         return Err((Code::E103, dg.span, dg.message.clone()));
     }

@@ -31,7 +31,11 @@ coincident a`, written and acting, puts `x` among the points `meeting` reads `a`
 `plane(u: a, v: b)` over axes held through one point — or one held through `std.origin` and the
 other `std.x` — stands there: the primer's "a plane is two axes through its origin" written over
 axes held through a held point counts as the seven relations for its seven numbers do, not one
-row past them (`two_planes.rs`, `a_plane_on_two_axes_held_through_one_point_stands_at_it`).  The lift writes both rows (`r parallel l`, `p
+row past them (`two_planes.rs`, `a_plane_on_two_axes_held_through_one_point_stands_at_it`).  And
+a point the document makes one with another stands where it does (#904 B4): after `l0 coincident
+std.side.origin` a line from `l0` stands on the datum as it does after `fix((0, 0)) l0`, however
+many such statements away (`a_plane_over_a_line_from_a_point_made_one_with_a_datum_stands_there`).
+The lift writes both rows (`r parallel l`, `p
 coincident r`).
 A **plane** is `P := plane(u: r1, v: r2)` (`PlaneE { u, v, o, origin }`): right u, out u × v, up
 out × u; it owns `o` (three unknowns); members `P.u`, `P.v`, `P.origin` (a point drawn in P held at
@@ -222,7 +226,9 @@ gathered before one draws a point, a point two of them put on two planes is draw
 each stays its row, and one on a curve drawn in a plane is drawn there whatever planes it is put
 on, before or after (`tests/membership.rs`, `the_order_of_two_planes_says_nothing`;
 `tests/curve_membership.rs`, `a_curve_draws_its_point_whatever_plane_it_is_also_on`). **A point on a curve drawn in a plane is in it** (#249): `m coincident g` (pins
-allowed), `g` a spline or a traced curve (`planes::drawn_plane`, not an extrusion) drawn in `P`, draws a
+allowed), `g` a spline or a traced curve (`planes::drawn_plane`, not an extrusion) drawn in `P` — a planar
+envelope too, built after this and read off its declaration's tool (`planes::generated_from`, #243,
+[0.240]) — draws a
 point in space in `P`, and `g tangent l` (either way round, `at:` too, #251) a line's free ends —
 as does a line touching an arc or a circle at a point of it (`TangentCircleAt`, #243 L4:
 `std.stations.On` over an arc) — and where the line's ends are drawn elsewhere already (a chain's
@@ -315,7 +321,11 @@ round: the line's ends' hidden points, two rows across `P`'s normal as `AxisPerp
   points' views by membership (a point in space is its own view) and where they differ maps the 2D kind
   to its twin in space (`Distance3`, `PointLine3`, `LineLine3`, `Angle3`, `PointOnLine3`,
   `EqualLength3`, …) or refuses (E062; E040 for `side:`/`sense:`).  Radii, ordinates (their
-  form is the operands') and `project` are view-free, but a page word across views is E062;
+  form is the operands') and `project` are view-free, but a page word across views is E062 —
+  adding, where one of its points is another view's origin (`std.origin`, drawn in the front one),
+  which origin is the view's at hand, `std.top.origin` (#1056, `reading::origin_of_another`, E109's
+  over a coincidence too;
+  `refusals::a_refusal_over_another_views_origin_names_this_views`);
   `coincident` to a plane is spatial from `infix_op`.  `tests/cross_view_audit.rs` asserts the corpus's
   cross-membership relations keep their 2D kinds.
 

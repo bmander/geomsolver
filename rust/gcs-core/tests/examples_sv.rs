@@ -47,6 +47,7 @@ pub(crate) const DOCS: &[(&str, Shape, i64, State)] = &[
     ("projectile", (7, 0, 0, 0), 0, State::Well),
     ("hyperbolic", (7, 0, 0, 0), 2, State::Under),
     ("peaucellier", (13, 9, 1, 0), 0, State::Well),
+    ("coupling_rods", (11, 3, 0, 0), 1, State::Under),
     ("peaucellier_rail", (12, 9, 1, 0), 1, State::Under),
     ("jansen", (13, 12, 1, 0), 0, State::Well),
     ("bracket", (32, 21, 0, 0), 0, State::Well),

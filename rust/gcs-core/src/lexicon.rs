@@ -563,8 +563,10 @@ fn language() -> Vec<Entry> {
     out.push(orientation("cw"));
     let mut param = Entry::new("param", "param", "", "Values", Form::Param, doc_of("param"));
     param.slots.push(Slot::new("name", Role::Name).ty("name"));
+    let types: Vec<&str> = ["Length", "Angle", "Scalar", "Int"].into_iter()
+        .chain(crate::units::Quantity::all().map(|q| q.word())).collect();
     param.slots.push(Slot { default: Some("Length".into()), ..Slot::new("type", Role::Option)
-        .ty("word").words(&["Length", "Angle", "Scalar", "Int"]) });
+        .ty("word").words(&types) });
     param.slots.push(Slot::new("value", Role::Value).ty("expr").optional());
     out.push(param);
     let mut value = Entry::new("value", ":=", "", "Values", Form::Value, doc_of("value"));
@@ -625,6 +627,7 @@ fn formal_slot(f: &syntax::Formal) -> Slot {
         Ty::Scalar => Slot::new(key, Role::Option).ty("Scalar"),
         Ty::Length => Slot::new(key, Role::Option).ty("Length"),
         Ty::Angle => Slot::new(key, Role::Option).ty("Angle"),
+        Ty::Quantity(q) => Slot::new(key, Role::Option).ty(q.word()),
     };
     if let Some(i) = &f.interface {
         s.ty = Some(i.text.clone());
