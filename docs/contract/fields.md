@@ -22,8 +22,12 @@ solve's own tolerance (`solid::same_reads`, `NEAR`), so an object's last build, 
 drawing, is filed under its new key where a solve settling the drawing again moved nothing it
 reads, and asked of no worker.  `app/object-builds.ts` hands the jobs, swept first, to a pool of
 `min(hardwareConcurrency − 1, 4)` workers (`app/build-work.ts` in `app/mesh-worker.ts`, a core each,
-keeping its document between jobs and reading again only for a structural edit or other modules),
-each stepping `brep::export::Builder` to the end; the build crosses as one buffer
+keeping its document between jobs and reading again only for a structural edit or other modules;
+the number is measured in [build-performance.md](../build-performance.md)), each stepping `brep::export::Builder` to the end.  **The jobs are dealt ahead**, each to the worker
+with the fewest in hand, up to `AHEAD` of them: a worker goes from one job to the next without the
+page, whose thread a solve, a drawing or a timeline's march holds for seconds, and one left idle is
+given the last job of the longest hand (`object-builds.test.ts`, "a worker has its next jobs in
+hand, …", "a worker that dies loses the job it was at, …").  The build crosses as one buffer
 (`Display::bytes`) and is supplied (`Sketch::supply_object`, `from_exact_surface`).  **An object a
 host builds is never validated by the sketch that awaits it** (`Sketch::awaits_supply`): the host
 validated it and says a refusal in its own words, and validating a sweep finds its roll
@@ -125,6 +129,15 @@ placed copy is transformed as any leaf; anything else, or a body the kernel refu
 of its terms as before. Remembered in `Caches::built` against `solid::reads`. Composed, a rounded
 operand reads a sheet of nothing where the round's cut lies on the face it rounds, which a spilled
 chamfer's flat crosses, ending one feature curve on another (`tests/composed_rounds.rs`).
+
+**A loft is one such leaf** (#243; `document.rs`'s `boundary_field`): a face family, like a body a
+file gives, has no terms, so its material is the signed distance from the shell it is built as, and
+a region, a grown solid or a motion's sweep over it reads that. Every wall of it must be a plane,
+cylinder, cone, sphere or torus: a loft between straight-sided sections, a pyramid, an elbow. One
+with a fitted wall is refused by that surface's kind, never read off a faceting
+(`tests/face_family.rs`: `a_lofts_material_is_the_distance_from_its_walls`,
+`a_loft_carried_by_a_turn_sweeps_what_its_prism_does`,
+`a_twisted_lofts_material_is_refused_by_its_walls`).
 
 **A volume, for analysis** (#510 P6): `refine::volume` and `Progressive::with_cells` fill the
 surface's inside after it is done (`Stage::Filling`); the rules are

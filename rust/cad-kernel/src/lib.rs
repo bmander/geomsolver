@@ -118,7 +118,7 @@ pub(crate) mod traced;
 // measures, queries and the mesh
 #[doc(inline)] pub use props::{area,volume};
 #[doc(inline)] pub use query::{Located,Place};
-#[doc(inline)] pub use mesh::{mesh,Mesh};
+#[doc(inline)] pub use mesh::{mesh,mesh_faces,Mesh};
 // motions a sweep follows
 #[doc(inline)] pub use trajectory::{Along,Guide,Motion,Pace,Path,Piece,Pieces,Pose,Screw,Stretch,
     Trajectory,Twist};
