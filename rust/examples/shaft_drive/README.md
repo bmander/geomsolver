@@ -86,7 +86,7 @@ by:
 | top tube, down tube | 31.8 × 1.5, 44 × 1.5 |
 | chainstay, BB drop | 430 mm, 70 mm |
 | seat stays | 16 × 1.5, coped to the seat tube's flanks 9 mm either side of its axis, 28 mm under the top tube |
-| non-drive chainstay | 22 × 1.5 |
+| non-drive chainstay | 22 × 1.5, its foot 35 mm off the mid-plane |
 | rear axle | 142 mm over the dropouts, 12 mm thru-axle |
 
 - **The bottom bracket is centred.** It is a 100 mm shell, ±50 mm about the frame's mid-plane,
@@ -192,7 +192,7 @@ shaft_drive/drive.sv: solved
   parts: 106 instances of 26 definitions
 ```
 
-It then judges ten clearance claims on the built solids, each of which holds:
+It then judges eleven clearance claims on the built solids, each of which holds:
 
 | claim | measured |
 |---|---|
@@ -205,7 +205,8 @@ It then judges ten clearance claims on the built solids, each of which holds:
 | `right_bb.bearing.outer_ring clear(0.5mm) bb_pinion`: and of the spindle's right bearing | 9.537 mm |
 | `hub clear(0.5mm) hub_pinion` | 10.54 mm |
 | `right_crank.body clear(2mm) frame`: the crank past the pinion's housing | 2.417 mm |
-| `left_crank.body clear(2mm) frame` | 17.70 mm |
+| `left_crank.body clear(2mm) frame` | 19.71 mm |
+| `tubes.chainstay.bar clear(1mm) cup_flange`: the non-drive chainstay inboard of the bearing cup's flange | 1.207 mm |
 
 The claims earned their keep. Their first run refuted three of them, and each refutation named the
 two faces and the point:
@@ -270,9 +271,10 @@ the last four.
   - In the carrier's frame the sun, a planet and the ring turn at their ratios over a whole sun
     pitch, 37 poses.
   - The sun stays clear of the planet by 0.017 mm, the backlash: the claim holds.
-  - The planet against the ring measures 0.0086 mm, but the claim is **undecided**: the faceting
-    leaves ±0.014 mm of uncertainty (16 below).
-  - The run takes about 8 minutes.
+  - The planet stays clear of the ring by 0.015 mm. The faceting alone leaves ±0.014 mm of
+    uncertainty, so the teeth nearest each other are read again finer, to ±0.004 mm (A17): the
+    claim holds.
+  - The run takes about half a minute.
 
 ### Still open on v0.1.18
 
@@ -311,9 +313,6 @@ the last four.
 15. **A part with an unknown formal is not closed.** The pair finds its pressure shift, so a
     second instance would be laid out and cut again. The rear pair is the first one's solids
     read at a half turn.
-16. **A clearance claim cannot resolve a gear's backlash.** `ring_at clear(0.005mm) planet_at`
-    over the roll is undecided at every pose: "disjointness is within geometric uncertainty".
-    It measured 0.0086 mm in an interval from −0.0056 to 0.0228 mm.
 
 ### Fixed in v0.1.19, and used here
 

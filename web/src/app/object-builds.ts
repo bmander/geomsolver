@@ -9,6 +9,10 @@
  * swept ones first, each worker one at a time to the end; what one hands back is supplied to the
  * page's core (`supplyObject`), and picking, sections, bounds and the outline read it.
  *
+ * **The jobs are dealt ahead** (#668): each worker has its next ones in hand (`AHEAD`), so it goes
+ * from one to the next without the page, whose thread a solve, a drawing or a timeline's march may
+ * hold for seconds.  A worker left idle takes the last of the longest hand.
+ *
  * **A build is asked once.**  A job whose key the page holds a build for — this drawing's, an
  * earlier edit's, or the store's from an earlier opening (`surface-store.ts`, #673) — is supplied
  * at once and asked of no worker; a new drawing ends the builds it no longer wants at their next
@@ -22,8 +26,14 @@ import type { Document } from '../core/program.js';
 import type { BuildAsk, BuildReply, Drawing } from './build-work.js';
 import type { SurfaceStore } from './surface-store.js';
 
-/** The most workers building at once: each holds a core and a document. */
+/** The most workers building at once: each holds a core and a document, 70 MB of wasm for the
+ *  largest assembly in the library, whose longest sweep alone is what a larger pool would wait for
+ *  (docs/build-performance.md). */
 export const MAX_WORKERS = 4;
+
+/** The most jobs a worker has in hand, the one it is building among them: each message carries the
+ *  drawing's text, so a drawing of thousands is not copied for every one of them at once. */
+export const AHEAD = 32;
 
 /** How many bytes of builds no longer asked for the page keeps, for an undo. */
 const EARLIER_BYTES = 64 * 1024 * 1024;
@@ -70,10 +80,11 @@ export interface BuildRow {
   stored?: boolean;
 }
 
-/** A worker and the build it has in hand. */
+/** A worker and the builds it has in hand: the first the one it is at, the rest in the order it
+ *  takes them. */
 interface Slot {
   w: PoolWorker;
-  busy: { id: number; key: string } | null;
+  hand: { id: number; key: string }[];
   /** The page's account of its modules, made with it. */
   outbox: ModuleOutbox;
 }
@@ -164,10 +175,8 @@ export class ObjectBuilds {
     for (const n of [...this.lastByName.keys()]) if (!names.has(n)) this.lastByName.delete(n);
     // a build this drawing no longer wants ends at its next stage; one it wants carries on
     for (const s of this.slots) {
-      if (s.busy && !this.jobs.has(s.busy.key)) {
-        s.w.postMessage({ kind: 'drop', id: s.busy.id });
-        s.busy = null;
-      }
+      for (const h of s.hand) if (!this.jobs.has(h.key)) s.w.postMessage({ kind: 'drop', id: h.id });
+      s.hand = s.hand.filter((h) => this.jobs.has(h.key));
     }
     const rows = new Map<string, BuildRow>();
     this.byObject.clear();
@@ -222,39 +231,67 @@ export class ObjectBuilds {
 
   /** Whether a worker has `key` in hand. */
   private running(key: string): boolean {
-    return this.slots.some((s) => s.busy?.key === key);
+    return this.slots.some((s) => s.hand.some((h) => h.key === key));
   }
 
-  /** Each idle worker given the next job waiting, workers made as they are wanted. */
+  /** The jobs waiting dealt, each to the worker with the fewest in hand, workers made as they are
+   *  wanted; and with none waiting, an idle worker given the last job of the longest hand. */
   private dispatch(): void {
     while (this.queue.length && this.drawing) {
-      let slot = this.slots.find((s) => !s.busy);
-      if (!slot && this.slots.length < this.size) slot = this.make();
-      if (!slot) break;
-      const key = this.queue.shift()!;
-      const job = this.jobs.get(key);
-      if (!job) continue;
-      const id = ++this.ids;
-      slot.busy = { id, key };
-      const r = this.rowsBy.get(key);
-      if (r) Object.assign(r, { state: 'building', doing: 'starting', done: 0, total: 1, since: performance.now() });
-      // a module's text crosses to a worker once: after, it is named by its digest
-      const drawing = { ...this.drawing, modules: slot.outbox.send(this.drawing.modules) };
-      slot.w.postMessage({ kind: 'build', id, drawing, job });
+      let slot = this.shortest();
+      if (slot?.hand.length !== 0 && this.slots.length < this.size) slot = this.make();
+      if (!slot || slot.hand.length >= AHEAD) break;
+      const job = this.jobs.get(this.queue.shift()!);
+      if (job) this.ask(slot, job);
     }
+    while (!this.queue.length && this.drawing) {
+      const idle = this.shortest();
+      const longest = this.slots.reduce<Slot | undefined>((a, b) => (a && a.hand.length >= b.hand.length ? a : b), undefined);
+      if (!idle || idle.hand.length || !longest || longest.hand.length < 2) break;
+      const { id, key } = longest.hand.pop()!;
+      longest.w.postMessage({ kind: 'drop', id });
+      const job = this.jobs.get(key);
+      if (job) this.ask(idle, job);
+    }
+    for (const s of this.slots) this.begun(s);
     this.told();
   }
 
+  /** The worker with the fewest jobs in hand. */
+  private shortest(): Slot | undefined {
+    return this.slots.reduce<Slot | undefined>((a, b) => (a && a.hand.length <= b.hand.length ? a : b), undefined);
+  }
+
+  /** `job` put last in a worker's hand. */
+  private ask(slot: Slot, job: ObjectJob): void {
+    const id = ++this.ids;
+    slot.hand.push({ id, key: job.key });
+    // a module's text crosses to a worker once: after, it is named by its digest
+    const drawing = { ...this.drawing!, modules: slot.outbox.send(this.drawing!.modules) };
+    slot.w.postMessage({ kind: 'build', id, drawing, job });
+  }
+
+  /** The first job in a worker's hand told as the one it is at. */
+  private begun(slot: Slot): void {
+    const r = slot.hand[0] && this.rowsBy.get(slot.hand[0].key);
+    if (r && r.state === 'waiting') {
+      Object.assign(r, { state: 'building', doing: 'starting', done: 0, total: 1, since: performance.now() });
+    }
+  }
+
   private make(): Slot {
-    const slot: Slot = { w: this.spawn!(), busy: null, outbox: new ModuleOutbox() };
+    const slot: Slot = { w: this.spawn!(), hand: [], outbox: new ModuleOutbox() };
     this.spawned += 1;
     slot.w.onmessage = (ev) => this.receive(slot, ev.data);
-    // a worker that dies says nothing of itself: the build it had is refused, and the worker goes
+    // a worker that dies says nothing of itself: the build it was at is refused, the rest of its
+    // hand waits for another, and the worker goes
     const gone = (why: string): void => {
-      const busy = slot.busy;
+      const [at, ...rest] = slot.hand;
+      slot.hand = [];
       this.slots = this.slots.filter((s) => s !== slot);
       slot.w.terminate?.();
-      if (busy) this.fail(busy.key, why);
+      this.queue = [...rest.map((h) => h.key), ...this.queue];
+      if (at) this.fail(at.key, why);
       this.dispatch();
     };
     slot.w.onerror = (ev) => gone(ev.message || 'a build worker stopped');
@@ -265,22 +302,32 @@ export class ObjectBuilds {
 
   /** A worker's word on its build: where it stands, its buffer, or its refusal. */
   private receive(slot: Slot, r: BuildReply): void {
-    if (!slot.busy || slot.busy.id !== r.id) return;   // a dropped build's
+    const at = slot.hand.findIndex((h) => h.id === r.id);
+    if (at < 0) {
+      // a dropped build's: nothing, unless it was finished before the word reached its worker and
+      // is wanted still — a key is the same build whoever makes it — which the other then need not
+      const other = this.slots.find((s) => s.hand.some((h) => h.key === r.key));
+      if (!r.display || !other) return;
+      const k = other.hand.findIndex((h) => h.key === r.key);
+      other.w.postMessage({ kind: 'drop', id: other.hand[k].id });
+      other.hand.splice(k, 1);
+    }
     const row = this.rowsBy.get(r.key);
     if (row && r.progress) {
       Object.assign(row, { doing: r.progress.doing, done: r.progress.done, total: r.progress.total,
         said: r.progress.said ?? row.said });
     }
     if (r.display) {
-      slot.busy = null;
-      performance.mark('gcs:built', { detail: { name: row?.name, ms: r.ms } });
+      if (at >= 0) slot.hand.splice(at, 1);
+      performance.mark('gcs:built', { detail: { name: row?.name, ms: r.ms, read: r.read,
+        bytes: r.display.byteLength, memory: r.memory, worker: this.slots.indexOf(slot) } });
       void this.store?.put(r.key, r.display).catch(() => {});
       if (this.arrive(r.key, r.display, { ms: r.ms })) this.redraw();
       this.dispatch();
       return;
     }
     if (r.refused !== undefined) {
-      slot.busy = null;
+      slot.hand.splice(at, 1);
       this.fail(r.key, r.refused, r.ms);
       this.dispatch();
       return;
@@ -364,7 +411,7 @@ export class ObjectBuilds {
    *  over, or a test is done — a build arriving late is never supplied to a drawing let go. */
   dispose(): void {
     for (const s of this.slots) {
-      s.busy = null;
+      s.hand = [];
       s.w.onmessage = null;
       s.w.terminate?.();
     }

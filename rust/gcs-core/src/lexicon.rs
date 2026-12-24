@@ -207,7 +207,8 @@ const DOCS: &[(&str, &str)] = &[
     ("tangent", "Two things touch. Order carries meaning: an arc tangent to a line is at the arc's end."),
     ("equal", "Two lines the same length, or two circles or arcs the same radius."),
     ("curvature", "A circle osculates a curve where they touch."),
-    ("level", "Two points share an ordinate along a direction."),
+    ("level", "Two points with no step between them along a direction: level(up) is the same \
+               height, level(right) one straight above the other."),
     ("angle", "Directed, counter-clockwise from the first line to the second; or one angle equal \
                to another."),
     ("midpoint", "A point halfway along a line."),

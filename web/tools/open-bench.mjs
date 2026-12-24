@@ -6,6 +6,8 @@
  *     node tools/open-bench.mjs --no-native          the page alone
  *     node tools/open-bench.mjs --json out.json      the numbers as JSON as well
  *     node tools/open-bench.mjs --timeout 600        seconds to wait for every object (default 900)
+ *     node tools/open-bench.mjs --cores 2            the page told it has so many cores, so a pool of
+ *                                                    one fewer (`poolSize`)
  *
  * The page is the built app (`npm run build`, which `npm run bench:open` runs first), served as `npm run serve` serves it and opened in
  * headless Chromium by Playwright at `?example=…`, as a person opening the example does.  The app
@@ -25,6 +27,10 @@
  *   * the peak JS heap of the page and of each worker, sampled through the DevTools protocol
  *     (`Runtime.getHeapUsage`: the V8 heap, and the backing stores beside it, where a wasm
  *     core's memory is);
+ *   * the pool: how many workers built, what they worked in all, the most any one's wasm memory
+ *     grew to and the bytes handed back; and, from each build's own time, when a pool of any size
+ *     would have had the last one built (`makespan`) — so a machine of few cores says what more
+ *     would give;
  *   * and natively, `build/solventc --no-check FILE --step-assembly …` timed: wall, and each
  *     stage `--progress` says.
  *
@@ -52,11 +58,11 @@ const CASE = 'engine.sv';
 
 function usage(message) {
   if (message) console.error(`open-bench: ${message}`);
-  console.error('usage: node tools/open-bench.mjs [EXAMPLE] [--no-native] [--json PATH] [--timeout S]');
+  console.error('usage: node tools/open-bench.mjs [EXAMPLE] [--no-native] [--json PATH] [--timeout S] [--cores N]');
   process.exit(2);
 }
 
-const opts = { example: CASE, native: true, json: null, timeout: 900 };
+const opts = { example: CASE, native: true, json: null, timeout: 900, cores: null };
 {
   const args = process.argv.slice(2);
   for (let i = 0; i < args.length; i++) {
@@ -64,10 +70,12 @@ const opts = { example: CASE, native: true, json: null, timeout: 900 };
     if (a === '--no-native') opts.native = false;
     else if (a === '--json') opts.json = args[++i] ?? usage('--json needs a path');
     else if (a === '--timeout') opts.timeout = Number(args[++i] ?? usage('--timeout needs seconds'));
+    else if (a === '--cores') opts.cores = Number(args[++i] ?? usage('--cores needs a number'));
     else if (a.startsWith('-')) usage(`unknown option ${a}`);
     else opts.example = a;
   }
   if (!(opts.timeout > 0)) usage('--timeout needs a number of seconds');
+  if (opts.cores !== null && !(opts.cores >= 1)) usage('--cores needs a number of cores');
   // the page opens nothing for a file it does not have, and would be measured doing so
   if (opts.example.endsWith('.sv') && !existsSync(join(repo, 'rust', 'examples', opts.example))) {
     usage(`no ${opts.example} under rust/examples`);
@@ -181,6 +189,11 @@ async function page(pw) {
         for (const e of list.getEntries()) w.__longtasks.push({ start: e.startTime, duration: e.duration });
       }).observe({ type: 'longtask', buffered: true });
     });
+    if (opts.cores) {
+      await p.addInitScript((n) => {
+        Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => n });
+      }, opts.cores);
+    }
     const cdp = await context.newCDPSession(p);
     const heaps = await heapSampler(cdp);
     const url = `http://127.0.0.1:${port}/?example=${encodeURIComponent(opts.example)}`;
@@ -220,6 +233,18 @@ async function page(pw) {
   }
 }
 
+/** When `n` workers would have the last of `built` built, from the pool's start (milliseconds): each
+ *  takes the next job in the order they were asked, reads the drawing before its first, and works at
+ *  the rate these did. */
+function makespan(built, n) {
+  const reading = Math.max(0, ...built.map((b) => b.read ?? 0));
+  const free = Array(Math.min(n, built.length)).fill(reading);
+  for (const b of [...built].sort((x, y) => x.asked - y.asked)) {
+    free[free.indexOf(Math.min(...free))] += b.ms - (b.read ?? 0);
+  }
+  return Math.max(0, ...free);
+}
+
 /** The page's numbers, from its marks. */
 function summarize(r) {
   const at = (name) => r.marks.find((m) => m.name === name)?.at;
@@ -237,7 +262,8 @@ function summarize(r) {
   for (const [name, error] of unbuilt) {
     if (!objects.has(name)) objects.set(name, { name, first: undefined, final: undefined, swept: swept.has(name), refused: error });
   }
-  const built = r.marks.filter((m) => m.name === 'gcs:built').map((m) => m.detail);
+  const built = r.marks.filter((m) => m.name === 'gcs:built')
+    .map((m) => ({ ...m.detail, asked: m.at - m.detail.ms }));
   const tasks = r.longtasks;
   const longest = tasks.reduce((a, t) => Math.max(a, t.duration), 0);
   const total = tasks.reduce((a, t) => a + t.duration, 0);
@@ -311,6 +337,19 @@ if (s.counts) {
                         ['meshes in objects', c.objects.reduce((a, o) => a + o.meshes, 0)]]) {
     console.log(`  ${k.padEnd(48)} ${String(v).padStart(9)}`);
   }
+}
+if (s.built.length) {
+  const all = (f) => s.built.reduce((a, b) => a + f(b), 0);
+  console.log('\nthe pool');
+  for (const [k, v] of [
+    ['workers', new Set(s.built.map((b) => b.worker)).size],
+    ['jobs built', s.built.length],
+    ['worked in all', ms(all((b) => b.ms))],
+    ['the longest job', ms(Math.max(...s.built.map((b) => b.ms - (b.read ?? 0))))],
+    ['handed back', mb(all((b) => b.bytes ?? 0))],
+    ['most a worker\'s wasm memory grew to', mb(Math.max(...s.built.map((b) => b.memory ?? 0)))],
+    ...[1, 2, 3, 4, 6, 8, 12].map((k) => [`the last built, by a pool of ${k}`, ms(makespan(s.built, k))]),
+  ]) console.log(`  ${k.padEnd(48)} ${String(v).padStart(9)}`);
 }
 console.log('\npeak heap (V8 used + backing stores)');
 for (const [k, v] of Object.entries(raw.heaps)) {

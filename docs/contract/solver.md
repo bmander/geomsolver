@@ -58,7 +58,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   after the bounds (a `Choice`, one budget of `STEER_ROUNDS`), from the start and then the
   solution, kept only where it solves and holds, and where crossing one point at a time leaves
   one broken — a figure turned over, its orientations broken together — the block search runs
-  as for a bound; still broken, `success` false, status **`ORIENTATION_BROKEN`** (7, "a stated orientation
+  as for a bound; still broken, **the rest of the figure follows the point carried** (#1056,
+  `System::led`: a corner level with another is brought back by it, and is solved in a block of
+  one root): each broken choice's point, bound or orientation, is stood where it holds and held
+  there, the drawing solved as near as it comes and then let go and solved, kept only where it
+  solves and every choice holds (`a_figure_follows_the_corner_a_choice_carries`); still broken,
+  `success` false, status **`ORIENTATION_BROKEN`** (7, "a stated orientation
   does not hold"; a broken bound is said first), `Diagnosis::orientations_violated` (keys; report
   `orientationsViolated`), the CLI's `orientation broken: ccw(a, b, x)`
   (`report::orientation_text`).  `PlanSolver::solve` replays a stated choice as stated over its
