@@ -119,6 +119,32 @@ fn a_plane_on_two_axes_held_through_one_point_stands_at_it() {
     assert!(e.sketch.frames[ent(&e, "lvl").i()].stands_at.is_some());
 }
 
+/// **A plane over a line from a point the document makes one with a datum stands there** (#904
+/// B4): `l0 coincident std.side.origin` says of `l0` what `fix((0, 0)) l0` does, so a plane over
+/// `std.x` and a line from it is as many rows as its unknowns either way, in a drawing and in a
+/// component's body, where one more was E109 at that statement and at every row it was counted
+/// with.  A point made one with it by another statement is on it too.
+#[test]
+fn a_plane_over_a_line_from_a_point_made_one_with_a_datum_stands_there() {
+    let body = |on: &str| format!("in std.side {{\n  l0 := point\n  l1 := point hint((3, 8))\n  {on}\n  \
+        lean := line(l0, l1)\n  length(10mm) lean\n  l0 distance(4mm, along: u) l1\n}}\n\
+        normal := plane(u: std.x, v: lean)\n");
+    let two = "m := point\n  m coincident std.side.origin\n  l0 coincident m";
+    for on in ["fix((0mm, 0mm)) l0", "l0 coincident std.side.origin", "std.side.origin coincident l0", two] {
+        let mut e = solved(&format!("unit mm\nuse std\n{}", body(on)));
+        let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+        assert_eq!(d.dof, 0, "{on}");
+        // (`std.x` is square to a line of `std.side` by construction, so nothing is said twice)
+        assert_eq!((d.n_equations, d.structural_rank), (d.n_params, d.n_params), "{on}");
+        assert!(d.said_twice.is_empty() && d.over.is_empty() && d.implied.is_empty(), "{on}");
+        let n = ent(&e, "normal").i();
+        assert!(e.sketch.frames[n].stands_at.is_some(), "{on}");
+        assert!(e.sketch.frames[n].o.iter().all(|&q| e.sketch.params[q as usize].value.abs() < 1e-9), "{on}");
+        // and the same in a component's body, whose rows are counted against its own unknowns
+        solved(&format!("unit mm\nuse std\ncomponent G() {{\n{}}}\ng := G()\n", body(on)));
+    }
+}
+
 /// A twin goes by its point's name: a relation read in the second plane names `O`, and a sheet
 /// sketching that plane draws its dimension.
 #[test]
