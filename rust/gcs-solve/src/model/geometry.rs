@@ -20,6 +20,17 @@ impl Sketch {
         self.points[point].plane.map(|p| p as usize)
     }
 
+    /// The frame a point is drawn in: the plane it is an image on, or the frame in space whose
+    /// chart it stands in (a placed instance's, #383), which `plane_of` does not say.
+    pub fn frame_drawn_in(&self, point: usize) -> Option<usize> {
+        self.plane_of(point).or(self.points[point].chart.map(|f| f as usize))
+    }
+
+    /// The spline drawn over points in space that traced curve `t` is, if it is one.
+    pub fn spline_traced_as(&self, t: usize) -> Option<usize> {
+        self.spline_traced.iter().find(|(_, &c)| c as usize == t).map(|(&s, _)| s as usize)
+    }
+
     /// Point `p` as drawn in `plane`: itself where it is drawn there, else its twin there, or
     /// the point a twin is of and its other twins (`Sketch::twins`, §6.7).
     pub fn twin_in(&self, p: usize, plane: usize) -> Option<usize> {

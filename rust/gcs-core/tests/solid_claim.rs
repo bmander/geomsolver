@@ -551,7 +551,7 @@ fn a_claim_over_a_declared_parameter_is_refused_outside_it() {
     refused(format!("{base}claim over t in (0deg, 120deg) {{ shown clear(0.5mm) post }}\n"),
             Code::E103, "stretch of its interval, (0deg, 90deg)");
     refused(format!("{base}claim over nope {{ shown clear(0.5mm) post }}\n"),
-            Code::E103, "names no parameter the document declares");
+            Code::E103, "names no parameter declared here");
 }
 
 /// Two pegs on wheels 16 apart, each peg 10 out on its wheel and 1.5 in radius: the sun's at

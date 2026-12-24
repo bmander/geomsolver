@@ -177,7 +177,10 @@ pub fn hollow(b: &Brep,open: &[usize],t: f64,join: Join) -> Result<Brep,KernelEr
     let b: &Brep = &b;
     let pieces = pieces(b,&walled,Side::In,t,join)?;
     // (a wall thick enough to fill the solid leaves no hollow: a solid with no faces, not a refusal)
-    if open.is_empty() { return folded(b.clone(),pieces,Op::Cut) }
+    // (slabs run on past the solid are each cut from it in turn, open or not: united with each other
+    // first, every meeting of their walls out past the solid would be found, to be cut away)
+    let sheets = b.faces().iter().any(|f| matches!(f.surface,Surface::BSpline(..)));
+    if open.is_empty() || sheets { return folded(b.clone(),pieces,Op::Cut) }
     let wall = united(pieces,"a shell with no wall")?;
     combined(b,&wall,Op::Cut,0.).map_err(|e| e.saying(|e| format!("the wall cut from the solid: {e}")))
 }
@@ -510,7 +513,12 @@ fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<
     let d = at_a_round(b,&uses,faces,side,d);
     let s = match side { Side::Out => [0.,d],Side::In => [-d,0.] };
     let mut out = Vec::new();
+    let slabs = match side { Side::In => slabs(b,&uses,faces,d)?,Side::Out => BTreeMap::new() };
     for fi in (0..b.faces().len()).filter(|&f| faces[f]) {
+        if let Some(p) = slabs.get(&fi) {
+            out.push((By::Face(fi),(format!("the slab of {}",face_name(b,fi)),named(p.clone(),b.faces()[fi].name.clone()))));
+            continue
+        }
         // inside, a wall's moved face runs on across a face left open until it meets it
         let (across,opening) = match side {
             Side::In => (open_sides(b,&uses,fi,faces),b.faces()[fi].loops.iter().flatten().any(|c| uses[c.edge.index()].iter().any(|&(g,_)| !faces[g]))),
@@ -524,9 +532,173 @@ fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<
     out.extend(joins(b,&uses,faces,side,d,join,Of::Solid)?.into_iter().map(|(by,(what,p))| (by,(what,named(p,"")))));
     if side == Side::In && join == Join::Round && faces.contains(&false) {
         let made: BTreeSet<By> = out.iter().map(|m| m.0).collect();
-        out.extend(rims(b,&uses,faces,d,&made)?);
+        out.extend(rims(b,&uses,faces,d,&made,&slabs)?);
     }
     Ok(out)
+}
+
+/// How far a slab stands out past its face, as a share of the distance it is swept in (`slabs`).
+const PROUD: f64 = 0.25;
+
+/// **A sheet's face within a solid is swept as a slab run on past its edges** (`owned_pieces`,
+/// `Side::In`): where every edge of a spline sheet's face is convex and the face is the whole of a
+/// box of its parameters, the face's sheet run on past each side along its rate there
+/// (`Net::run_on`) far enough that its copy `d` in has left the solid, swept from a quarter of `d`
+/// *outside* the face to `d` within it. The slab holds the face's own sweep, and takes no point the
+/// shrinking keeps: the sheet run on lies outside the solid, so the normal from a point of it to a
+/// point of the solid crosses the boundary on its way, and that point is within `d` of the
+/// boundary. And it stands clear of the solid everywhere but where its far side crosses it: the
+/// face's own sweep starts on the face and its walls on the face's edges, where its neighbours'
+/// lie too, a contact along a curve of each face that no Boolean settles.
+///
+/// A plane beside such a face is swept as the slab of a rectangle past the whole solid, where the
+/// solid lies all to one side of it (read off its corners and its sheets' poles, whose hull holds
+/// them): its prism's walls would stand on the same edges.
+///
+/// Neither runs on past an edge of a face left open it leans in over (`leans_over`): the boundary
+/// the normal crosses there is the open face, and the point may be farther than `d` from every
+/// kept one. The slab ends square along that edge, and the edge's tube (`rims`) holds the rest.
+fn slabs(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64) -> Result<BTreeMap<usize,Brep>,KernelError> {
+    let mut out = BTreeMap::new();
+    if !b.faces().iter().any(|f| matches!(f.surface,Surface::BSpline(..))) { return Ok(out) }
+    let located = super::query::Located::new(b,tolerance(b.size()));
+    for (fi,f) in b.faces().iter().enumerate().filter(|&(fi,_)| faces[fi]) {
+        let Surface::BSpline(_,ref net) = f.surface else { continue };
+        let Some(net) = run_on(b,uses,faces,&located,fi,net,d)? else { continue };
+        let s = if f.reversed { [-PROUD*d,d] } else { [-d,PROUD*d] };
+        // (a sheet that folds as it moves is refused by its own sweep, naming where)
+        let Ok(mut slab) = carried_sweep(&super::build::sheet(net)?,0,s).map(Brep::edit) else { continue };
+        let src = FaceId::new(fi);
+        let mut history = vec![FaceSource::Offset {face:src,reversed:true},FaceSource::Offset {face:src,reversed:false}];
+        if f.reversed { history.swap(0,1); }
+        history.resize(slab.faces().len(),FaceSource::Generated {parents:vec![src]});
+        slab.set_history(history);
+        out.insert(fi,slab.finish());
+    }
+    // the points whose hull holds the solid: its corners and its sheets' poles
+    let mut hull: Vec<V> = b.vertices().iter().map(|v| v.p).collect();
+    for f in b.faces() { match f.surface {
+        Surface::Plane(_) => {}
+        Surface::BSpline(_,ref net) if net.weights.is_none() => hull.extend(net.poles.iter().flatten()),
+        _ => return Ok(out),
+    } }
+    let beside = |fi: usize| b.faces()[fi].loops.iter().flatten().any(|c| uses[c.edge.index()].iter().any(|(g,_)| out.contains_key(g)));
+    let planes: Vec<usize> = (0..b.faces().len()).filter(|&fi| faces[fi] && matches!(b.faces()[fi].surface,Surface::Plane(_)) && beside(fi)).collect();
+    for fi in planes {
+        let f = &b.faces()[fi];
+        let Surface::Plane(fr) = f.surface else { unreachable!("a plane's face") };
+        let n = scale(fr.z,if f.reversed { -1. } else { 1. });
+        if hull.iter().any(|&p| dot(sub(p,fr.o),n) > tolerance(b.size())) { continue }
+        let (mut lo,mut hi) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2]);
+        for &p in &hull { let l = fr.local(p); for k in 0..2 { lo[k] = lo[k].min(l[k]-d); hi[k] = hi[k].max(l[k]+d); } }
+        let at = |u: f64,v: f64| add(fr.o,add(scale(fr.x,u),scale(fr.y,v)));
+        let mut ring = vec![at(lo[0],lo[1]),at(hi[0],lo[1]),at(hi[0],hi[1]),at(lo[0],hi[1])];
+        if !ended_leaning(b,uses,faces,fi,n,&mut ring)? { continue }
+        if f.reversed { ring.reverse(); }
+        out.insert(fi,sourced(f,fi,prism(&profile(fr.o,n,vec![polygon(&ring,tolerance(b.size()))]),-d,PROUD*d)?));
+    }
+    Ok(out)
+}
+
+/// Whether the kept face `kept` leans in over the face `open` left open beyond its edge `e`: their
+/// outward normals within a right angle somewhere along it, so that a point of the solid past the
+/// edge is nearer the edge than the face.
+fn leans_over(b: &Brep,e: EdgeId,kept: usize,open: usize) -> Result<bool,KernelError> {
+    let e = &b[e];
+    let EdgeCurve::Curve(c) = &e.curve else { return Ok(false) };
+    for j in 0..=8 {
+        let p = c.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/8.);
+        if dot(outward(b,kept,p)?,outward(b,open,p)?) > 1e-9 { return Ok(true) }
+    }
+    Ok(false)
+}
+
+/// The convex polygon `ring` in the plane of face `fi` (outward normal `n`, the ring turning about
+/// it) cut off along each edge the face leans in over an open face by (`leans_over`), and whether it
+/// could be: not where such an edge is not straight or the face crosses its line.
+fn ended_leaning(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],fi: usize,n: V,ring: &mut Vec<V>) -> Result<bool,KernelError> {
+    let tol = tolerance(b.size());
+    let along = |e: &super::topo::Edge| -> Vec<V> { match &e.curve {
+        EdgeCurve::Curve(c) => (0..=16).map(|j| c.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/16.)).collect(),
+        EdgeCurve::Degenerate => Vec::new(),
+    } };
+    for c in b.faces()[fi].loops.iter().flatten() {
+        let Some(&(g,_)) = uses[c.edge.index()].iter().find(|&&(g,_)| g != fi && !faces[g]) else { continue };
+        if !leans_over(b,c.edge,fi,g)? { continue }
+        let pts = along(&b[c.edge]);
+        let (o,z) = (pts[0],pts[pts.len()-1]);
+        if distance(o,z) <= tol { return Ok(false) }
+        let walk = scale(unit(sub(z,o)),if c.reversed { -1. } else { 1. });
+        // into the face from the edge
+        let into = cross(n,walk);
+        let within = |p: V| dot(sub(p,o),into);
+        if pts.iter().any(|&p| within(p).abs() > tol) { return Ok(false) }
+        if b.faces()[fi].loops.iter().flatten().any(|c| along(&b[c.edge]).iter().any(|&p| within(p) < -tol)) { return Ok(false) }
+        *ring = clipped(ring,&within);
+    }
+    Ok(true)
+}
+
+/// The sheet of face `fi` (`net`) run on past each of its sides until its copy `d` in has left the
+/// solid (`slabs`), but not past a side it leans in over an open face by (`leans_over`); none where
+/// it is no whole box of the sheet's parameters, an edge of it is not convex or turns too slowly
+/// for a slab to leave by, or the sheet run on comes back into the solid.
+fn run_on(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],located: &super::query::Located,fi: usize,net: &super::nurbs::Net,d: f64) -> Result<Option<super::nurbs::Net>,KernelError> {
+    /// The slowest an edge may turn: the slab reaches past it by the distance over its tangent.
+    const TURNED: f64 = 4.;
+    let f = &b.faces()[fi];
+    let [_] = f.loops[..] else { return Ok(None) };
+    let Some((us,vs)) = iso_box(b,f) else { return Ok(None) };
+    let (surface,bounds) = (&f.surface,[us,vs]);
+    let eps = 1e-9*(1.+us[1].abs().max(vs[1].abs()));
+    // how far each side runs on, in the parameter across it
+    let mut by = [[0f64;2];2];
+    // and the sides it ends at
+    let mut ends = [[false;2];2];
+    for c in f.loops.iter().flatten() {
+        let e = &b[c.edge];
+        let (EdgeCurve::Curve(curve),[(fa,ra),(fb,rb)]) = (&e.curve,&uses[c.edge.index()][..]) else { return Ok(None) };
+        if fa == fb { return Ok(None) }
+        let (g,reversed) = if *fa == fi { (*fb,*ra) } else { (*fa,*rb) };
+        // the side of the box the edge is
+        let mid = c.pcurve.at(0.5*(e.t[0]+e.t[1]),e,surface,b.vertices());
+        let Some((k,end)) = (0..2).flat_map(|k| [(k,0),(k,1)]).find(|&(k,end)| (mid[k]-bounds[k][end]).abs() <= eps) else { return Ok(None) };
+        ends[k][end] |= !faces[g] && leans_over(b,c.edge,fi,g)?;
+        for j in 0..=8 {
+            let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/8.;
+            let uv = c.pcurve.at(t,e,surface,b.vertices());
+            let p = curve.point(t);
+            let walk = scale(unit(curve.tangent(t)),if reversed { -1. } else { 1. });
+            let (n,m) = (outward(b,fi,p)?,outward(b,g,p)?);
+            // into each face from the edge, square to it: a convex edge turns the second away
+            let (own,other) = (cross(n,walk),cross(walk,m));
+            let sine = -dot(other,n);
+            if !(sine > 1e-3) { return Ok(None) }
+            let past = d*(0.5+(-dot(own,other)/sine).max(0.));
+            if past > TURNED*d { return Ok(None) }
+            let (_,su,sv) = surface.d1(uv);
+            let rate = dot([su,sv][k],own).abs();
+            if !(rate > 0.) { return Ok(None) }
+            by[k][end] = by[k][end].max(past/rate);
+        }
+    }
+    let mut out = net.segment(us,vs);
+    for k in 0..2 { for end in 0..2 {
+        if !(by[k][end] > 0.) { return Ok(None) }
+        if ends[k][end] { by[k][end] = 0.; continue }
+        let Some(on) = out.run_on(k,end == 1,by[k][end]) else { return Ok(None) };
+        out = on;
+    } }
+    // the sheet run on, outside the solid all over
+    let grid = |k: usize| -> Vec<(f64,bool)> {
+        let ([a,z],[lo,hi]) = (bounds[k],by[k]);
+        (0..4).map(|j| (a-lo*(4-j) as f64/4.,lo > 0.)).chain((0..=8).map(|j| (a+(z-a)*j as f64/8.,false)))
+            .chain((1..=4).map(|j| (z+hi*j as f64/4.,hi > 0.))).collect()
+    };
+    let (gu,gv) = (grid(0),grid(1));
+    let back = gu.iter().flat_map(|u| gv.iter().map(move |v| (u,v))).filter(|(u,v)| u.1 || v.1)
+        .any(|(u,v)| located.solid_place(out.point(u.0,v.0)) == super::query::Place::In);
+    Ok((!back).then_some(out))
 }
 
 /// **What a wall within a solid keeps about its openings** (`Side::In`, round joins): what lies
@@ -539,7 +711,7 @@ fn owned_pieces(b: &Brep,faces: &[bool],side: Side,d: f64,join: Join) -> Result<
 /// open top) and no corner was joined, the ball about the vertex.  Each lies within `d` of the
 /// kept face, so adding one never adds a point that is not the wall's.  `made` says the joins
 /// already made.
-fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSet<By>) -> Result<Vec<(By,Piece)>,KernelError> {
+fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSet<By>,slabs: &BTreeMap<usize,Brep>) -> Result<Vec<(By,Piece)>,KernelError> {
     let mut out = Vec::new();
     let tol = tolerance(b.size());
     let mut tubed: BTreeSet<VertexId> = BTreeSet::new();
@@ -557,10 +729,14 @@ fn rims(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],d: f64,made: &BTreeSe
         let t = unit(c.tangent(mid));
         let crease = Crease {faces:[fa,fb],normals:[outward(b,fa,p)?,outward(b,fb,p)?],tangent:if ra { scale(t,-1.) } else { t }};
         let (kept,open) = if faces[fa] { (fa,fb) } else { (fb,fa) };
+        // (a slab runs on past the edge, over all that is nearest it, but where it leans in over
+        // the opening)
+        let slab = slabs.contains_key(&kept);
+        if slab && !leans_over(b,e_id,kept,open)? { continue }
         if crease.smooth() {
             // (a cylinder or a cone runs straight on across its end: `open_sides`)
             if matches!(b.faces()[kept].surface,Surface::Cylinder(..) | Surface::Cone(..)) && !matches!(c,Curve::Line {..}) { continue }
-        } else if !crease.parts(Side::Out) || dot(crease.normals[0],crease.normals[1]) <= 1e-9 { continue }
+        } else if !slab && (!crease.parts(Side::Out) || dot(crease.normals[0],crease.normals[1]) <= 1e-9) { continue }
         let what = format!("the rim of {} at {}, left open",face_name(b,kept),face_name(b,open));
         let piece = tube(c,e.t,d,Some(add(crease.normals[0],crease.normals[1])),tol).map_err(|no| KernelError::from(no).saying(|no| format!("{what}: {no}")))?;
         tubed.extend(e.v);
@@ -1152,7 +1328,12 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Kern
         Surface::BSpline(..) | Surface::Offset(..) => carried("a sheet's offset has no closed form"),
         _ => Err(KernelError::failed(format!("a {} has no offset in closed form",f.surface.kind()))),
     }.map_err(refuse)?;
-    let Some(mut swept) = built else { return Ok(None) };
+    Ok(built.map(|swept| sourced(f,fi,swept)))
+}
+
+/// A piece swept from face `f` (`fi`) with what each of its faces came from, where its builder said
+/// nothing: its ends the face moved, any other wall made by it.
+fn sourced(f: &Face,fi: usize,mut swept: Brep) -> Brep {
     if swept.history().is_empty() {
         let src = FaceId::new(fi);
         let kind = f.surface.kind();
@@ -1167,7 +1348,7 @@ fn sweep(b: &Brep,fi: usize,s: [f64;2],reach: Reach) -> Result<Option<Brep>,Kern
         ed.set_history(history);
         swept = ed.finish();
     }
-    Ok(Some(swept))
+    swept
 }
 
 /// **An extrusion's face swept along its normal**: a curve `c(u)` swept along a line `z`,
@@ -1614,7 +1795,7 @@ fn coned_sweep(b: &Brep,fi: usize,outer: f64) -> Result<Brep,KernelError> {
 /// curve it lies on carried along the normal (`parallel::Parallel`), its parameter kept, its foot
 /// read off the face's pcurve where that is a line or a curve of the parameters; and each vertex
 /// the point it stands on carried so.
-fn moved_face(sheet: &Brep,under: Surface,d: f64) -> Brep {
+pub(crate) fn moved_face(sheet: &Brep,under: Surface,d: f64) -> Brep {
     use crate::parallel::{Foot,Parallel};
     if d == 0. { return sheet.clone() }
     let face = &sheet.faces()[0];
