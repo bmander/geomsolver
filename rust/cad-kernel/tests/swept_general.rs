@@ -1756,20 +1756,35 @@ fn tilted_star(arms: usize) -> (cad_kernel::topo::Brep,cad_kernel::topo::Brep,Tr
 /// **A tilted star's cut over a sixth of a turn is built** (#1039, #585): an edge's fan and the wall of
 /// a face of it cross from the corner the face's fold passes the edge at, 7.8° into the roll, where the
 /// traced branch was three overlapping pieces, none reaching the corner, and the trim refused ("the
-/// boundary is open along a rail edge"). Held to membership: at 24³ places through the blank's box, a
-/// point in the blank stands in what is left just where no pose of the tool holds it, those a pose
-/// comes within 5e-3 of apart, no pose read standing nearer a point than that.
+/// boundary is open along a rail edge"). Held to membership (`star_held`).
 #[test]
-fn a_tilted_stars_part_roll_is_cut_where_its_fold_passes_an_edge() {
+fn a_tilted_stars_part_roll_is_cut_where_its_fold_passes_an_edge() { star_held(60.); }
+
+/// **A tilted star's cut over its whole period closes on itself** (#585): over 540° the blank turns
+/// once back and the star stands where it began, seen from it, so the sweep has no ends. Held to
+/// membership (`star_held`), and to a volume counted apart from the kernel, 17432.7 ± 0.9: points
+/// against poses 0.16°, 0.04° and 0.01° apart, carried to a step of nought.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes")]
+fn a_tilted_stars_whole_period_is_cut_and_closes_on_itself() {
+    let v = star_held(540.);
+    assert!((v-17432.8094).abs() < 1e-6*v,"{v}");
+}
+
+/// The volume left of the tilted star's blank cut over `[0, turn]` degrees, held to membership: at
+/// 24³ places through the blank's box, a point in the blank stands in what is left just where no pose
+/// of the tool holds it, those a pose comes within 5e-3 of apart, no pose read standing nearer a point
+/// than that.
+fn star_held(turn: f64) -> f64 {
     use cad_kernel::swept::member::Solid;
     let (star,blank,path) = tilted_star(4);
-    let roll = [0.,60f64.to_radians()];
+    let roll = [0.,turn.to_radians()];
     let tol = tolerance_of(&blank);
     let cut = cad_kernel::sweeps::cut_from(&blank,&star,&path,roll,0.01,tol).unwrap();
     cut.check(tol).unwrap();
     // (the star as its plane distances: within an arm's box, its nearest side, in every pose)
-    const POSES: usize = 40_000;
-    let poses: Vec<_> = (0..=POSES).map(|k| path.pose(roll[0]+(roll[1]-roll[0])*k as f64/POSES as f64).unwrap()).collect();
+    let count = (turn/60.*40_000.) as usize;
+    let poses: Vec<_> = (0..=count).map(|k| path.pose(roll[0]+(roll[1]-roll[0])*k as f64/count as f64).unwrap()).collect();
     let depth = |p: [f64;3]| poses.iter().map(|q| {
         let d = cad_kernel::util::space::sub(p,q.p);
         let y: [f64;3] = std::array::from_fn(|k| (0..3).map(|i| q.r[i][k]*d[i]).sum());
@@ -1789,6 +1804,7 @@ fn a_tilted_stars_part_roll_is_cut_where_its_fold_passes_an_edge() {
         assert_eq!(left.signed_distance(p) > 0.,d > 0.,"{p:?}, {d:e} within the nearest pose");
     }
     assert!(read > 500 && removed > 100,"{read} places read, {removed} of them cut away");
+    cad_kernel::props::volume(&cut)
 }
 
 /// **The crossing born at a corner is told only where the corner's rates tell it** (#1039): `F‴` is
