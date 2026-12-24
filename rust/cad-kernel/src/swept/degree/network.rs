@@ -1538,5 +1538,8 @@ mod chart_seam;
 #[path = "knot_cap.rs"]
 mod knot_cap;
 
+#[path = "swallowtail.rs"]
+mod swallowtail;
+
 #[path = "terminal.rs"]
 mod terminal;

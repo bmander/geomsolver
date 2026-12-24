@@ -135,6 +135,7 @@ impl Envelope<'_> {
         }
         let net = timed("bridge_creases", || self.bridge_creases(paths, net, reach));
         let net = timed("bridge_pinches", || self.bridge_pinches(paths, net, reach));
+        let net = timed("swallowtails", || self.swallowtails(paths, net, reach));
         // A newly recovered pinch can lie inside an existing contact.
         // Separate its two edge sectors before walking the panels.
         let net = timed("splice_returns", || self.splice_returns(paths, net))?;
@@ -255,7 +256,7 @@ impl Envelope<'_> {
         Some((path, corner, end))
     }
 
-    fn trace_pinch(
+    pub(super) fn trace_pinch(
         &self,
         mut sides: [Hit; 2],
         point: V,
