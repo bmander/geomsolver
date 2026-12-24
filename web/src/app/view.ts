@@ -37,7 +37,7 @@ import type { ShownKind } from '../core/model.js';
 import * as params from '../core/parameters.js';
 import type { March, Parameter } from '../core/parameters.js';
 import { Document, Edit, fromSketch } from '../core/program.js';
-import type { BodyWord, PartColours, PartDrawing, Region, Scenario, ScenarioAnswer } from '../core/program.js';
+import type { BodyWord, Clip, PartColours, PartDrawing, Region, Scenario, ScenarioAnswer } from '../core/program.js';
 import { Method, SolveResult, System } from '../core/system.js';
 import type { Item } from '../core/overview.js';
 import { Motion, WitnessReport, analyze } from '../core/witness.js';
@@ -617,9 +617,9 @@ export class SketchView {
   private witnessFor: Diagnosis | null = null;
   anim: Animation | null = null;
   private animTimer = 0;
-  /** The last copy, as a sketch of its own.  A clipboard is a document, which is what lets one
+  /** The last copy, as a sketch of its own and the text its curves are written over.  A clipboard is a document, which is what lets one
    *  outlive the selection — and the sketch — it came from. */
-  clipboard: Sketch | null = null;
+  clipboard: Clip | null = null;
   /** How many times the clipboard has been pasted since it was filled, so pastes cascade
    *  instead of landing on each other. */
   pastes = 0;

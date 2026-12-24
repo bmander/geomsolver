@@ -94,7 +94,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   numbers carrying theirs: an energy's integrand (#132) is compiled in the document's unit, which
   its definition's key states (`variational::key_of`), so a pasted curve is not left on one
   compiled in the unit it came from (`tests/catenary.rs`,
-  `an_energy_with_lengths_in_it_is_pasted_between_units`).
+  `an_energy_with_lengths_in_it_is_pasted_between_units`).  A traced curve's component is such a
+  text, and what a paste of one does about its bare numbers is [app.md](app.md)'s.
 - **A number may be chosen** ([0.191]): `if(c, a, b)` (`Ast::If`) is `a` where the condition
   holds and `b` where not — a value, where `when` is a block of statements, so a number that
   differs between a block's copies is one statement.  `c` is a `when`'s `Cond`, read by
