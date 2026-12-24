@@ -498,7 +498,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   undecided and says why, and a solid that does not build is said unchecked: neither is counted
   clear.  It is a report and no verdict of the document, so the exit code is unmoved.
   `interference.rs`'s `a_pair_that_shares_material_is_found_and_one_that_touches_is_not`,
-  `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.
+  `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.  An assembly in the
+  library shares none, gated by `the_vtwin_shares_no_material_between_its_parts` and, in the slow
+  tier, `the_vtwin_shares_no_material_round_its_whole_turn` and
+  `the_engine_shares_no_material_between_its_parts`.
   **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
@@ -673,8 +676,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   facet's own where flat, averaged where the face is `smooth`.  Across the ABI as **buffers plus a
   small table** (`gcs_solid_mesh`, `gcs_solid_normals`, `gcs_solid_faces_json`), all reading one
   memoised `Want::Mesh`; the same mesh as a renderer draws it, in the solid's own coordinates —
-  over vertices shared within a face, with its sharp and tangent edges (`mesh::drawn`,
-  `gcs_solid_drawn`, `core/mesh.ts::drawn`, #674) — and where it stands (`gcs_solid_placement`:
+  over vertices shared within a face, with its sharp and tangent edges, its B-rep's own where it
+  has one (app.md; `mesh::drawn`, `gcs_solid_drawn`, `core/mesh.ts::drawn`, #674) — and where it stands (`gcs_solid_placement`:
   the shape's serial, its geometry's — one for the solids of one binding — and a column-major
   4×4, `placement`) are what the box builds from (#412; `tests/drawn_mesh.rs`).
   `Document.solids()` names them (a solid has no proxy).  `tests/mesh.rs`

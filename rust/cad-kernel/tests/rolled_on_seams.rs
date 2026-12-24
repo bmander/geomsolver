@@ -89,6 +89,44 @@ fn a_rim_rolled_on_across_leaning_corners_and_cut_off_by_a_plane_is_steiners() {
     assert!(((got-want)/want).abs() < 1e-7,"took {got}, Steiner's {want}");
 }
 
+/// **An open convex rim rolled on across seams over a hole in its side is the rim rounded and then
+/// bored** (#948): the half block's wall is bored to a millimetre under its rim, past where the ball
+/// touches the wall. What the round takes is Steiner's less what the bore had taken of it, by
+/// quadrature, and the body is the one bored after. The other ways a round is built hold the ball to
+/// the wall and refuse the same hole: a plain block's one straight edge, and the whole block's rim,
+/// which closes round a loop.
+#[test]
+fn an_open_convex_rim_rolled_over_a_hole_in_its_side_is_the_rim_rounded_and_then_bored() {
+    use cad_kernel::build::disc;
+    let (bore,deep,x) = (3.,H-4.,H*LEAN.to_radians().tan());
+    let hole = prism(&disc([x,B-10.,deep],[0.,1.,0.],bore),0.,20.).unwrap();
+    let cut = |s: &Brep,by: &Brep| combined(s,by,Op::Cut,0.).unwrap();
+    let half = named(combined(&whole(0.),&block([-100.,0.,-H],[100.,100.,H]).unwrap(),Op::Common,0.).unwrap());
+    let bored = named(cut(&half,&hole));
+    let rolled = |s: &Brep| cad_kernel::roll(s,[x+8.,B,H],BALL,tolerance(s.size()));
+    let rounded = cut(&bored,&rolled(&bored).unwrap().piece);
+    rounded.check(1e-6).unwrap();
+    // the bore's width by the round's depth into the wall, from where the ball touches the wall up to
+    // the bore's top, by the angle round the bore
+    let from = ((H-BALL-deep)/bore).asin();
+    let (n,w) = (4000,(PI/2.-from)/4000.);
+    let missing: f64 = (0..n).map(|i| {
+        let a = from+(i as f64+0.5)*w;
+        let up = deep+bore*a.sin()-(H-BALL);
+        2.*(bore*a.cos()).powi(2)*(BALL-(BALL*BALL-up*up).sqrt())*w
+    }).sum();
+    assert!(missing > 0.1,"{missing}");
+    let (got,want) = (volume(&bored)-volume(&rounded),steiners()-missing);
+    assert!((got-want).abs() < 1e-3*missing,"took {got}, Steiner's less the bore's {want}, the bore's {missing}");
+    let after = cut(&cut(&half,&rolled(&half).unwrap().piece),&hole);
+    assert!((volume(&after)-volume(&rounded)).abs() < 1e-3*missing,"bored after {}, before {}",volume(&after),volume(&rounded));
+    for (other,why) in [(block([-40.,0.,-H],[40.,B,H]).unwrap(),"can hold"),(whole(0.),"crosses their seam")] {
+        rolled(&named(other.clone())).unwrap();
+        let refused = rolled(&named(cut(&other,&hole))).err().expect("refused over the hole").to_string();
+        assert!(refused.contains(why),"{refused}");
+    }
+}
+
 /// A pocket of the slanted block's shape in a plate, its floor's crease rolled from y = 0 round to
 /// y = 0: as much filled as the block's rim took (its floor is the block's bottom rim).
 #[test]

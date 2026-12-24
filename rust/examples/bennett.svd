@@ -1,0 +1,12 @@
+// Presentation of bennett.sv. Model geometry is independent of this drawing.
+model m from "bennett.sv"
+
+// its bars and hinges lie in no plane, and a sheet's sketch shows what is drawn in one: the
+// sheet says what the linkage is, and the model shows it in space
+sheet drawing {
+  size (297mm, 210mm)
+  label "BENNETT'S LINKAGE" at (14mm, 18mm)
+  label "Four bars on four hinges, no two of them parallel and no two meeting" at (14mm, 28mm)
+  label "Opposite bars alike; a bar's length over the sine of its twist is one number for all four" at (14mm, 38mm)
+  label "The bars stand in space: open bennett.sv to turn the linkage" at (14mm, 48mm)
+}
