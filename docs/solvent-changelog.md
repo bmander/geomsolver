@@ -45,7 +45,9 @@ has no name to write, is chosen by where it is: `repeat a in part { when p in a 
 part } }`. A point on none of a solid's faces is W122, with how far off the nearest is. A given
 body's faces are run over as any solid's, by `parallel`, `perpendicular` and `meets` too; through
 0.290 a block over them made nothing and said nothing, so `round(r: 1mm) part` left every edge sharp
-in silence (#993). `p in a` of a point was E103, "names no faces", through 0.290.
+in silence (#993). `p in a` of a point was E103, "names no faces", through 0.290. A path past a face
+(`p in a.side`, `a not in a.side`) is E103: it names no face, and `in` it never held, `not in` it
+always did, with nothing said.
 
 **[0.290] A `when` that measures the drawing.** `when length(wall) > 96in { … }` makes its block
 where the condition holds once the drawing is solved: a splice where a rafter is longer than a board.

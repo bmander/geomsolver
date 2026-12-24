@@ -96,6 +96,9 @@ pub(super) trait Names {
     /// (#993): `None` where `face` is no face a solid lists or `point` is one, and why not where
     /// it cannot be read.
     fn through(&self, point: &str, face: &str) -> Option<Result<bool, String>>;
+    /// The face a path runs on past (`a.side`, `pad.near.nonsense`), as it is written: a name that
+    /// names no face, where what it begins with is one (#993).  `None` of any other name.
+    fn past(&self, name: &str) -> Option<String>;
     /// Whether the unknown `name` is a face family's running number (#243 L5).
     fn running(&self, name: &str) -> bool;
 }
@@ -147,6 +150,16 @@ fn decide(
     next: &mut usize,
 ) -> Result<super::Truth, (Code, String)> {
     use super::Truth;
+    // a path past a face is no face: read as one it was among none, so `in` never held and
+    // `not in` always did, in silence (#993)
+    if let Cond::In(x, y) = c {
+        if let Some((n, face)) = [x, y].into_iter().find_map(|n| Some((n, names.past(n)?))) {
+            return Err((Code::E103, format!(
+                "`{n}` names no face: it is a path past the face `{face}`, and `in` asks of the \
+                 face itself, `{face}`"
+            )));
+        }
+    }
     Ok(match c {
         Cond::And(a, b) | Cond::Or(a, b) => {
             let (p, q) = (decide(a, env, scope, names, next), decide(b, env, scope, names, next));
