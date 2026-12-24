@@ -1303,9 +1303,13 @@ document joins by being there.
   *The exception*: where an unseeded point starts is its creation order's (`program::scatter`,
   `SourceMap::unseeded`), and so may be the branch found from it.  The gate carries the starts
   across before it compares solutions, and a document whose unseeded points leave several answers
-  open (`SEVERAL`) is held to all but which one the search comes to.  So is a
+  open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
   drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
   follows their order, and with it where along the motion the search stops.
+  *An open defect* (`REFUSED_IN_AN_ORDER`): the order of a body's operands is its statements', and
+  the kernel refuses benchy's `band` with its bounds and rounds in one order (`a bspline's pieces
+  do not close`) and builds it in others.  A refused body has no faces that meet, so the rounds over what
+  is made of it make no copy, and nothing says so until the body is asked for.
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path
@@ -1316,6 +1320,7 @@ document joins by being there.
   `tests/anonymous.rs`, `tests/seeds.rs`, `tests/make_component.rs` and `tests/open_joint.rs` hold
   the cases.
 - **A hint states nothing** (P3): with every seed moved, a document states the same relations of
-  the same entities.  A hint chooses among solutions and never what they are.  *The exception*: a
+  the same entities.  A hint chooses among solutions and never what they are.  (How many copies a
+  round over a body's faces makes is the solution's: one for each pair that meets there.)  *The exception*: a
   driving deflection is read over a mesh of the start, so a start whose solid gives no reading is
   refused (`the solve cannot read the deflection`), and there a hint decides more than it should.
