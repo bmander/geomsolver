@@ -3078,7 +3078,9 @@ impl<'a> Arrangement<'a> {
         self.say.seeded(started.elapsed().as_secs_f64());
         // (only where both faces may be: a seed beyond their shared box traces nothing on them)
         let interior: Vec<V> = interior.into_iter().filter(|p| (0..3).all(|k| p[k] >= lo[k]-pad && p[k] <= hi[k]+pad))
-            .filter(|&p| !touches.touching(p) && !on_known(p)).collect();
+            .filter(|&p| !touches.touching(p) && !on_known(p))
+            // (one laid where an edge crosses is that crossing, a vertex, which `Known::interior` is not)
+            .filter(|&p| !seeds.iter().any(|&s| distance(s,p) <= tol.length())).collect();
         seeds.extend(&interior);
         self.say.tracing(faces,surfaces,&seeds);
         let started = crate::util::clock::Instant::now();
