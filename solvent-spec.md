@@ -3135,7 +3135,7 @@ Three words relate two solids.  Each is an operator like any other (§9.2), and 
 |---|---|
 | `a clear(d) b` | `a` and `b` are disjoint, and no point of one is nearer than `d` to the other |
 | **[0.206]** `every q in a: q in b` | every point of `a` is a point of `b` (through 0.205 `a inside b`) |
-| `a fits(d) b` | `a` is inside `b`, with no point of it nearer than `d` to `b`'s boundary |
+| `a fits(d) b` | `a` is inside `b`, with no point of it nearer than `d` to `b`'s boundary (a claim, not RAPT's `fits`, which places a shaft in a hole) |
 
 Both operands MUST name solids (**E040** naming the kind that arrived).  `clear` and `fits` take a `Length` in their parentheses and one written without it is **E040**; containment takes none, and is read in a claim only (an `every` stated outside one is refused).
 

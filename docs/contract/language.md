@@ -893,7 +893,9 @@ before ports 0.9 s to 0.4 s.
   `(line(a, b))` — an element keyword then its own `(` — which is the bare link ([0.219], #952;
   `paren_link_at` asks both wherever a link may stand, so a chain of them is no number refused as
   "unknown function `line`").  A face's list declares nothing: `face(line(a, b), …)` is E001
-  saying so, and naming the chain that draws a loop in place (`P::list_kid`).  `label:` never defines: it fills a slot.  A name in a child
+  saying so, and naming the chain that draws a loop in place (`P::list_kid`).  `label:` never defines: it fills a slot.  A label that
+  names no field of the kind, a field of one child given twice, and an item in the brackets of a
+  kind made of nothing (an axis) are E001 at the item (`unknown_slot`): none is read by its place.  A name in a child
   slot (`line(a, q := hint(…))`) is not implemented yet.
 - **Every seed is written in one `hint(…)` clause, and nothing else is** (Solvent §4.3, §6.4): `p :=
   point hint((0, 0))`, `c := circle(center: o) hint(r: 25)`, `point_on_spline(p, s) hint(t:
