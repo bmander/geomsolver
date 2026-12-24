@@ -124,7 +124,8 @@ diagnosed, and the report says where it stands.
                         the objects under a name
     --kernel NAME       rust (default) or occt: which kernel builds a solid's STEP and STL (rust,
                         the core's own B-rep, a swept body of the generating class included;
-                        occt, where the build has it, kept as the oracle)
+                        occt, where the build has it, kept as the oracle: static solids alone,
+                        a body with swept cuts refused)
     --verify-step HOW   light (default): the written file parsed and checked against the solid,
                         its topology, surfaces and their numbers; full: that, and read back by
                         the kernel, repaired as a reader would, checked and measured
@@ -1492,17 +1493,16 @@ fn export(sk: &Sketch, e: &mut Elaborated, s: &Source, opts: &Opts, o: &Output, 
     // nothing is written, so an earlier output stays as it was. The class is what the native
     // boundary construction needs; the core's field refinement (`--stl-backend refine`) needs
     // only the field, and is gated by the field-agreement probe instead.
-    // A native export admits the body itself, beside the first of its construction.
+    // OCCT builds no swept cut, so one asked of it is refused by `cad::export` without being read.
     // The faceted STL (`--stl-backend mesh`) is the solid's evaluation, its field's mesh where the
     // field is its boundary: no class is asked of it, and an exact output refused names it where
     // it writes the solid (#904 A15).
     let exact_stl = stl.is_some() && native_stl && !opts.refine;
-    let native = cfg!(feature="occt") && !cad::rust_kernel() && (step.is_some() || exact_stl);
     let mut body = None;
     if (step.is_some() || exact_stl) && solved {
         if let Ok(i) = pick_solid(sk,solid) {
             let mut b = cad::Body::read(sk,i);
-            if b.swept() && !native {
+            if b.swept() && cad::rust_kernel() {
                 if let Err(refusal) = b.admit(sk) {
                     refused(s,sk,e,i,refusal,free);
                     if exact_stl { say_field_read(sk,i); }

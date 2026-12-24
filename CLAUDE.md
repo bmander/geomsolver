@@ -154,9 +154,9 @@ their spec version.
   (`.github/workflows/test.yml`, the kernel's suite alone and the core's in four shards).  Before a push run
   `make test-changed`, not the whole of `make test`; while editing, the module in hand.
 - Slow tests are gated by `#[ignore]` (cargo). The **slow tier** — a test of ten seconds or more
-  timed alone, up to minutes (gear whole-member verifications, a native tooth space) — is
+  timed alone, up to minutes (gear whole-member verifications) — is
   `#[cfg_attr(not(feature = "slow"), ignore = "slow tier, …")]`, run by `make test-slow`
-  (`OCCT=1` for the native one) and by CI every night (`.github/workflows/slow.yml`); `make
+  (`OCCT=1` for the OCCT oracles too) and by CI every night (`.github/workflows/slow.yml`); `make
   test` leaves it out.  A fast test that grows past ten seconds is made smaller or moves there,
   unless a contract file names it as its gate: that one is made smaller or stays.
 - **Measure compile time and test time separately**

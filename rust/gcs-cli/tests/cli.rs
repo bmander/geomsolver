@@ -204,6 +204,25 @@ fn a_refined_mesh_the_field_refuses_leaves_the_old_output() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// OCCT builds no swept cut (#699 F): asked for one by name, in either format, the export is refused
+/// before anything is read of the sweep, saying which kernel builds it, and leaves the file there as it was.
+#[test]
+fn a_swept_cut_asked_of_occt_is_refused_by_name() {
+    let dir = std::env::temp_dir().join(format!("solventc-swept-occt-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (flag,file,arguments) in [("--step","part.step",["--kernel","occt"]),("--stl","part.stl",["--stl-backend","occt"])] {
+        let out = dir.join(file);
+        std::fs::write(&out,"old").unwrap();
+        let result = run(&[&doc("swept_torus.sv"),flag,out.to_str().unwrap(),arguments[0],arguments[1],"--no-diagnose"]);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(),Some(1),"{stderr}");
+        assert!(stderr.contains("has swept cuts, which only the core's kernel builds: export it with `--kernel rust`"),"{stderr}");
+        assert!(!stderr.contains("is in the generating-sweep class"),"{stderr}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(),"old");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The swept torus held to 0.1 µm (docs/native-hypoid-plan.md): the first sheet
 /// (24x24, 0.11 µm from its withheld contacts at best against a 0.05 µm bar) misses, is refined
 /// where it misses and fitted again until it holds, and the meter reads both files within the
@@ -235,11 +254,12 @@ fn a_swept_export_is_refined_into_its_tolerance() {
         assert!(stdout.contains("tolerance 0.100 µm: every exact face within it"),"{stdout}");
     }
     // Without a tolerance the same sheet passes the gross bars as it is (fitted by centripetal
-    // parameters there, as this kernel fits a gross sheet; OCCT's chord-length fit was 2.19e-4 mm).
+    // parameters there, 4.7e-5 mm off).
     let gross = run(&[&doc("swept_torus.sv"),"--step",step,"--no-diagnose"]);
     let stderr = String::from_utf8_lossy(&gross.stderr);
     assert_eq!(gross.status.code(),Some(0),"{stderr}");
-    assert!(!stderr.contains("refining") && stderr.contains("fitted sheet within 6.60e-4 mm"),"{stderr}");
+    let fitted: f64 = stderr.split("fitted sheet within ").nth(1).and_then(|r| r.split(' ').next()?.parse().ok()).expect(&stderr);
+    assert!(!stderr.contains("refining") && fitted < 1e-4,"{stderr}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

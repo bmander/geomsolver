@@ -25,7 +25,7 @@ the closed forms both suites hold volumes to (`common/rounds.rs`) stand in each.
 | every push, every PR from a fork | the whole fast suite, every crate, both release artefacts, the web suite | CI: `.github/workflows/test.yml` | minutes |
 | a kernel release, tag `cad-kernel-v*` | the fast suite as on a push (the tag's push skips `test.yml`, which this calls), and the kernel's package alone: its own suite run from the package outside the workspace, its docs, semver against crates.io | CI: `.github/workflows/cad-kernel.yml` | minutes |
 | every night, on main | the slow tier, and the fast suite again in the slow build | CI: `.github/workflows/slow.yml` | hours |
-| by hand | the CalculiX oracle, OCCT's native tooth space, the tools behind `#[ignore = "a tool: …"]` | `make test-ccx`, `make test-slow OCCT=1`, `-- --ignored` | anything |
+| by hand | the CalculiX oracle, the OCCT oracles, the tools behind `#[ignore = "a tool: …"]` | `make test-ccx`, `make test-slow OCCT=1`, `-- --ignored` | anything |
 
 **CI is the gate.**  A change lands when `test` is green on its last push; nobody need run the
 whole of `make test` by hand first.  `make test` still runs it all locally, for a change whose

@@ -1,5 +1,5 @@
-//! **What the Open CASCADE route's swept cuts were tested on, built by this kernel** (#699 F): each
-//! fixture of `gcs-cli`'s generating harness and its native tests is built here, its boundary lying on
+//! **What Open CASCADE's route to a swept cut, now retired, was tested on, built by this kernel** (#699 F): each
+//! fixture of `gcs-cli`'s generating harness and of that route's own tests is built here, its boundary lying on
 //! an independent reading of the cut, or refused by name at the stage named here.  The bevel pair's
 //! tooth spaces are held to the volumes recorded of that route by
 //! `gear_crowns::the_regions_cut_the_recorded_tooth_spaces`, and its whole members here.
@@ -118,7 +118,7 @@ fn the_native_refusals_are_refused_by_name() {
 }
 
 /// **The bevel pair whole measures what the native route's did**, 9141.979353 and 20284.109756 mm³
-/// (`gcs-cli`'s `native_surfaces::gear_cells`), and the hypoid 25 mm off is built with it.
+/// (recorded of it before it was retired), and the hypoid 25 mm off is built with it.
 #[test]
 fn the_members_whole_measure_what_the_native_route_built() {
     let bevel = gear::read(&gear::bevel(&gear::source()));

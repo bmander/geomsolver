@@ -218,7 +218,7 @@ const LOCAL_TRUST: f64 = 0.005;
 const NEAR_BLANK: f64 = 0.5;
 /// How many times a sheet's grid is refined toward its tolerance, and the most nodes it may have
 /// each way (a kernel interpolates at most 512): past either it is refused. The native
-/// construction (`gcs-cli`'s `sweep_boundary`) refines its sheets by the same bars.
+/// construction (`gcs-solve`'s `brep::sweep`) refines its sheets by the same bars.
 pub const MOST_REFINEMENTS: usize = 4;
 pub const MOST_ROWS: usize = 480;
 pub const MOST_COLUMNS: usize = 400;

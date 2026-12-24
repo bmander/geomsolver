@@ -102,12 +102,13 @@ read after the solve where the solve left it (`MotionE::rotation`, `advance`, `F
 motion's pose; `at:` is a constant Angle, not a hint or sweep. Repeatable, nestable, Boolean
 operands; copy keeps source and motions, and the source stays an object of its own unless it
 is `construction` or something else is made of it ([app.md](app.md), #904 A10). `make
-solventc OCCT=1` enables native STEP via a C ABI over OCCT; the core supplies construction data, the CLI owns shapes and catches exceptions. The
+solventc OCCT=1` builds in the oracle, OCCT over a C ABI (`--kernel occt`, `--stl-backend occt`):
+static solids alone, the core supplying construction data, the CLI owning shapes and catching
+exceptions. The
 core's own STEP is parsed back by `step_check` and read by the kernel's reader (`step_read::read`,
-`brep::export::step`: a file the reader refuses is refused, in its words, #993 stage 2). A native
-written STEP is parsed back by `native::step_check`; `--verify-step full`
-(`SOLVENT_STEP_VERIFY=full`, slow tier) also reads it through the kernel. Native `--stl` defaults
-to OCCT (`--stl-backend mesh` legacy). STEP+STL build once, check both, then replace each. Native
+`brep::export::step`: a file the reader refuses is refused, in its words, #993 stage 2). A STEP
+OCCT writes is parsed back by `native::step_check`; `--verify-step full`
+(`SOLVENT_STEP_VERIFY=full`, slow tier) also reads it through OCCT. STEP+STL build once, check both, then replace each. Their
 units are mm; STL 0.01 mm deflection, 0.2 rad — settings, not an error bound. Every CAD face must
 be meshed; `mesh::stl_shells` checks every component, cavities included, unwelded. Where it refuses
 triangles with no area as written (`mesh::flat_triangles`), the core's export says where they are
@@ -220,7 +221,7 @@ what it saw (`Seen`: where the path stops, the radius it turns on, how near it c
 point of the path and how many points it read; `solid::canal` says that as the rows always said it
 and reads the tool's recipe as a ball, lowers the motion and gates what the kernel builds. The recipe's `"canal"` node (`centre`, `radius`, the ball's
 `face` naming every face, and either the axis `origin`/`axis`, `angle`, `advance` or the face
-family's node as `tube`; native OCCT refuses it by name); gated by agreement with the sweep's
+family's node as `tube`); gated by agreement with the sweep's
 field (`Caches::canal`, which remembers the refusal too); `cad::contains_sweep`, `swept_cut` and
 `sweeps_among` read such a sweep as static material. Seams run off the path's plane (`build::SEAM`)
 and each half ball is a ball turned about an axis leaning off the path (`half_ball`, kept by
@@ -283,7 +284,14 @@ the rack cuts and the lantern state no roll; the drill's flute and the Wankel's 
 clearing its rod three and a half turns up; the pair at 10:48 admitted;
 in the slow tier each member built as its stated roll built it).
 
-**Generating sweeps and the native export** ([docs/generating-sweeps.md](../generating-sweeps.md)):
+**Generating sweeps and the export** ([docs/generating-sweeps.md](../generating-sweeps.md)):
+**swept cuts are the core's kernel's alone** (#699 F): `--kernel occt` or `--stl-backend occt`, in
+any build, refuses a body that has one at admission, naming it and the kernel that builds it,
+nothing read of the sweep and the file there left as it was
+(`cli::a_swept_cut_asked_of_occt_is_refused_by_name`). What OCCT's route was tested on, this kernel
+builds on the cut's own boundary, read independently, or refuses at the stage
+`tests/native_sweeps.rs` names; its recorded volumes stay as bars there and in
+`gear_crowns::the_regions_cut_the_recorded_tooth_spaces`.
 `solventc --step/--stl` builds swept cuts only for the bevel/hypoid generating class, the
 constant-twist class (screws, turns and slides) and the planar classes (below).
 `solid::admission::admit_body` checks rows T1–E4 (asked of each placement by the kernel,
@@ -312,20 +320,19 @@ it; a fold that is not one keeps E3's own words, which name the tool face whose 
 folds (a crown's flank that undercuts its member: which blade to change, #904 A2;
 `hypoid_machine::at_no_offset_the_pinions_two_flanks_tie`). `a_helical_racks_undercut_is_said_with_its_numbers`
 (14 teeth at 25° refused so, 17 admitted). Building a leaned rack's undercut, as the planar
-subtraction class builds a spur rack's, is left open: its tooth is no prism square to the plane. Built in
-`gcs-cli/src/cad/native/sweep_boundary.rs`: cutters sectioned (`backend/sections.cpp`), contact
+subtraction class builds a spur rack's, is left open: its tooth is no prism square to the plane. Built by
+`brep::sweep` ([brep.md](brep.md)): contact
 times from `SweepContacts::at_point_normal_over` (`PointContactError`), sheets traced and
 resampled by the core (`solid::contact_trace`, fed section samples and nothing else; rows stop
 outside the blank before a time leaps: `charted`, leaned across the stations where a leap pins
 them in it: `sheared`; fall by walk length, or by length in space where
-that fit misses or folds: `Rows`), indexed by the declared motion, blank split (fuzzy 1e-5 mm),
-cells judged by `MaterialEvaluator::probe`. The construction is in mm, a field in the document's
+that fit misses or folds: `Rows`), indexed by the declared motion. The construction is in mm, a field in the document's
 units: every field it asks is a `solid::Millimetres` (points, values, a probe's radius in mm; its
 constructors read the scale), never a bare `SpatialField`/`MaterialField` and a hand `x/scale`
 (`tests/millimetres.rs`).
-`UnifySameDomain` widens shared tolerances: unify a copy. `solid::agreement` probes 0.1 mm each
+`solid::agreement` probes 0.1 mm each
 side (a one-sided disagreement withdrawn only where the centroid reads on the boundary); nothing
-is written unless it agrees: outputs go through `cad::output::Staged`; native swept
+is written unless it agrees: outputs go through `cad::output::Staged`; a swept
 construction needs `admission::Admission` (only `admit_body` makes one). Contracts in
 `solid::contracts`; every refusal is one `solid::export::ExportRefusal` (`Stage`,
 `SOLVENT_STAGE_TRACE`), reported at the solid's statement. Refine features:
@@ -333,8 +340,7 @@ construction needs `admission::Admission` (only `admit_body` makes one). Contrac
 (`spiral_angle`, and `pressure_shift` stated through `fixtures::gear::recorded_machine`,
 `admission.rs::the_admission_grid`); recorded tests pin
 `fixtures::gear::bevel` / `hypoid6` (`rust/fixtures`, dev-only);
-`tests/native_surfaces/gear_cells.rs` holds the recorded tooth-space volumes;
-`tests/generating_harness.rs` (ignored) locates refusals by stage.
+`gcs-cli/tests/generating_harness.rs` (ignored) locates refusals by stage.
 The pair carries **backlash** (`Tooth`, `Space`: each flank cone grown a quarter of it), **tip
 relief** (`Topping`s and the crown's regions over their cones, cut by `Generated`, under `when`)
 and **end relief** (`Blank`'s `std.rounds.Chamfered`); `fixtures::gear::design` pins all to zero,
@@ -2133,8 +2139,7 @@ groove's walls were left uncut by the sector's end and the build was judged wron
 refused by name, never returned wrong (#780 C2, open): one of a patch's pieces in a plate is read
 as having no inside, so no drawn example cuts a cone screwed from a blank yet; and a drafted prism
 under a screw, its round ends cones and its flat sides leaning planes ("a plane's pieces do not
-close"). The native path refuses it by name, as every
-closed sweep.
+close").
 
 **Which road a body takes (#699 D, decided):** where a class admits a sweep, its blank-scoped sheet
 builds it (the fast path, a rule of the body's plan the drawing brings); where every class
@@ -2603,7 +2608,7 @@ ring's blank so that the ring's teeth are the gear's spaces — is swept materia
 Boolean (`export::compose`), in the export and the page's stepped build alike.  Only a sweep, or
 a chain of placements ending in one, is a swept cut a class reads.  A sweep cut directly from a
 body so composed is still refused by name (`no_swept_cut`): the body it is cut from is named
-apart.  The native path builds no such body and refuses it by name, `--kernel rust` asked.
+apart.
 Gates: `object_builder::a_body_cut_by_a_gear_whose_space_is_a_sweep_keeps_the_space`, the housing
 and the same sweep cut from the ring they overlap summing to the housing's annulus to 1e-9;
 `solid_sweeps_examples::the_ring_gear_keeps_the_gears_spaces_as_its_teeth`
@@ -2688,8 +2693,8 @@ Admitted, `Class::Closed` carries the tool and the screw, and the body is built 
 sweep at each placement from the blank on one arrangement (`cut_from`, the tool and its screw placed
 where the body cuts it, `Screw::moved`, the blank left where it stands), with no sheet, plan or
 sector: the export's and the page's stepped build alike, through one dispatch (`sweep::whole`;
-`object_builder::a_closed_sweep_builds_at_the_displays_samples`), and the native path refuses it by
-name. A body cutting sweeps of this class beside another's is built by the other's road first —
+`object_builder::a_closed_sweep_builds_at_the_displays_samples`).
+A body cutting sweeps of this class beside another's is built by the other's road first —
 the body less its closed sweeps, whole or by sector and pattern — and each closed sweep then cut
 from what that leaves on one arrangement (`sweep::whole`'s `mixed_cut`, `closed::cut_on`), on both
 roads (`closed_class::a_closed_sweep_is_cut_from_what_another_classs_sweep_leaves`, `punch.sv`'s
@@ -5177,8 +5182,7 @@ through 400°, where the columns left are 77° of the 240° that pass the block'
 cut said to be laid over the stated roll and held to
 an independent half-space volume within 3e-5 relative and zero STL/field disagreement at
 0.01 mm. `solid_sweeps_examples::the_short_screw_carries_its_characteristic_over_the_stated_roll`
-holds `short_screw.sv` and its stepped build; the native path's temporal-contact chart
-still refuses a screw (`Uncharted::Motion`). A genuine crossing stays refused at S4
+holds `short_screw.sv` and its stepped build. A genuine crossing stays refused at S4
 (`swept_vertex::a_short_screw_whose_section_crosses_still_fails_s4`). A stretch of the
 characteristic whose two nodes are one point, a closed face's seam, is that point at every `s`
 between (`Characteristic::at`), not the rings between its last station and its first:
@@ -5218,7 +5222,7 @@ the bit; only its rows' ends must leave the blank. Fitted as any, it is cut into
 (`Fitted::named`'s `around`, `AROUND` faces round the turn, and a band each side of a convex
 corner's fan) by `brep::build::grid_sheet`, neighbours sharing edges and the last round closing on
 the first's edges: one closed face would carry a seam across the blank, which a split does not
-finish. The native path refuses it by name (`--kernel rust` builds it). The gate is
+finish. The gate is
 `turns_and_slides::a_whole_turn_grooves_the_whole_ring` (`turn.sv`'s torus round the whole ring,
 Pappus over its shadow; two turns read as the one from their start) and `solid_sweeps_examples::
 the_wheel_turned_once_leaves_its_shadow_all_round` (`solid_sweeps/whole_turn.sv`, a V wheel leaning
@@ -5246,7 +5250,7 @@ joint), and is what `admission::admit_body`, `accuracy::Meter::read`, `brep::exp
 the page's stepped `Build` read; the build is held to the drawing's own field of the driven
 sweep. A ball's tube
 under a drive is the canal's closed form so. M1's refusal of a drive seen from another motion says
-so (`NormalVelocity`). The native path refuses it by name (`--kernel rust` builds it).
+so (`NormalVelocity`).
 `tests/paced_sweeps.rs` (`Law::range` against closed forms, 1e-12; a slide risen, dwelt and
 returned, the lens; a ball rocked out and back, Pappus; a drive seen from a turn refused at M1),
 `solid_sweeps_examples::the_rocked_cutter_leaves_the_turns_groove` (`solid_sweeps/rocked.sv`, held
@@ -5495,7 +5499,7 @@ the next node's step starts at its station (`turns`, one ring's two roots in a r
 (`creases`, `Characteristic::apexes`), built as V's is. S2's ring rule lets a ring's two roots
 stand either side of an apex the walk turns at between them; `stationary` reads no pair at one
 station. `APEX` is said where the walk meets an apex it does not turn at (short of a face's end, at
-an end another face meets, or whose ring has no two roots). The native path refuses a characteristic that turns at an apex by name (`--kernel rust`). The
+an end another face meets, or whose ring has no two roots). The
 gate is `swept_apex` (the walk in the kernel under a screw, a turn and a slide, cones of
 30° and 60° and an ogive, each meridian either way: every node in contact within 1e-9 of `|v|`,
 its normal outward, the apex once, the blank reached either side, the sheet creased there alone)
@@ -5559,8 +5563,7 @@ a flat stays refused (`swept_vertex::a_flat_at_a_concave_vertex_still_ends_the_w
 G1b remains open for concave vertices, round rims and creases, caps of tools no lone prism,
 flat lines ending at unread parting creases, and the generating class's corner in a cap band (T3). A plane
 no lone prism's cap whose contact reaches the blank remains T1 (G9).
-The native path refuses a characteristic that goes round a vertex by
-name (`--kernel rust`). The gate is `swept_vertex` (in the kernel, `flat_end`'s bar with its section
+The gate is `swept_vertex` (in the kernel, `flat_end`'s bar with its section
 turned 30°, 45°, 60° and −30° so its corner runs to its far end, and a bar drafted both ways whose
 corner runs to its crease, each turned and screwed: every node in contact within 1e-9 of `|v|`, its
 normal outward, the sheet creased at a vertex of the prism and nowhere else, the blank reached
@@ -5591,8 +5594,8 @@ S4's section is read as a closed polygon (`crossing_of`, its first and last segm
 `FIRST_ROWS`, forces its last row to its first, withholds no side contact on either, asks only the
 columns' ends clear of the blank, adds a cut at its middle row where the loop has no crease but
 the first, and cuts the sheet by `Fitted::named`'s `closed` into bands that close on each other
-(`brep::build::grid_sheet` with `closed: [true, _]`; N's ring is `[_, true]`). The native path
-refuses it by name. The gate is `closed_characteristics::a_bull_nosed_drum_punches_its_shadow_rounded`
+(`brep::build::grid_sheet` with `closed: [true, _]`; N's ring is `[_, true]`).
+The gate is `closed_characteristics::a_bull_nosed_drum_punches_its_shadow_rounded`
 (within 2e-6 at 0.001 mm), its STL agreeing with the field; a plain drum — `solid_sweeps/punch.sv`'s
 pushed edge first through a plate (`solid_sweeps_examples::the_drum_punches_its_shadow_through_a_plate`,
 `8 × 4 × 4` exactly) and one turned through a ring sector
@@ -5622,8 +5625,7 @@ axis and R: a torus's inner wall); E1 refuses a tool not passing wholly through 
 (`Screw::passing` of every point within the roll). S3 and S4 are asked of the ring. Then the sweep
 within the blank is the blank within the cylinder, and `helical_sheet` writes it exactly
 (`Characteristic::cylinder`; `brep::build::tube`, four faces of one `Surface::Cylinder` from the
-first column's height to the last), no fit. The native path refuses it as any closed
-characteristic. The gate is `solid_sweeps_examples::the_drill_bores_its_radius_through_a_plate`
+first column's height to the last), no fit. The gate is `solid_sweeps_examples::the_drill_bores_its_radius_through_a_plate`
 (`solid_sweeps/drill.sv`, `π 2² 4` within 1e-12) and `tests/rings_all_round.rs` (a drill fed as it
 turns, a screw; a lemon whose greatest radius lies within its arc; each within 1e-9), each STL
 agreeing with the field; what it refuses that the closed class builds,
@@ -5649,7 +5651,7 @@ two roots stand either side of a ring in contact all round or on a trimmed branc
 rule passes trimmed roots; `Walker::under` asks each trimmed root in the blank to lie within the
 zone of a ring trimming it, its normal facing it and the line to the zone crossing nothing of the
 section. S3 is not read at a ring's ends. A ring of no radius is a pole (`POLE`) or an apex
-(`at_axis`), never `ALL_ROUND`. The native path refuses a characteristic with a ring by name. The
+(`at_axis`), never `ALL_ROUND`. The
 gate is `solid_sweeps_examples::the_spoke_swings_a_slot_ended_by_a_zone_of_a_sphere`
 (`solid_sweeps/spoke.sv`, `π/6 (57.25 − 1/12)` within 1e-5) and
 `rings_all_round::a_torus_leaning_toward_the_turns_axis_grooves_its_shadow` (Pappus over the shadow,
@@ -5676,8 +5678,7 @@ line, arc or circle (T1). The cutter sections it at a station as the blend of it
 is a ruling at every station (by its own, a shrinking section moved where contacts leave the roll's
 window and ended the chart in the blank); the sheet is traced, never the planar envelope extruded
 (`Cutter::prism_profile` is undrafted only). A drafted tool the generating rows refuse under a
-motion keeping its plane is still the planar subtraction class's; the native path refuses a drafted
-prism by name (`--kernel rust` builds it). `tests/drafted_tools.rs` and
+motion keeping its plane is still the planar subtraction class's. `tests/drafted_tools.rs` and
 `solid_sweeps_examples.rs` (`helical.sv`, a rack tooth leaned 15° across the blank and drafted 2°,
 which no planar class reads) are the gate: the drafted rack's and the helical rack's spaces within
 2e-4 of arithmetic made apart (each section of the blank cut by the tooth's quadrilateral there,
@@ -5736,7 +5737,7 @@ such a tool by its B-rep where it takes its faces; members falling to the closed
 class and another each built by its road, where the union is distributed,
 `union_tools::a_member_its_class_refuses_is_the_closed_classs`); a union of prisms under a motion
 keeping their plane, which `planar_subtraction::asks` reads whole; and a union that is one solid
-under a constant twist, swept whole as its set (`distributed::whole`, #721 F1d). The native path refuses a distributed cut by name.
+under a constant twist, swept whole as its set (`distributed::whole`, #721 F1d).
 `tests/union_tools.rs` and `solid_sweeps_examples.rs` (`union.sv`) are the gate: the beads' groove
 against rows across the rod computed apart, placed and turned, against the long form, two balls'
 tubes by Pappus, two tori rolled in the generating class, and the refusals.
@@ -5887,9 +5888,8 @@ grazes the held one or its contact leaves it at its corner just before, stated a
 **Export tolerance ([plan](../native-hypoid-plan.md)):** `solventc --tolerance [LENGTH]` (default
 0.01 mm; bare number in document units); `solid::export::Tolerance` states every bar once. Sheets
 pass within half of it of withheld contacts (`contact_trace::Withheld::Sides`), normals within
-`Tolerance::turn`, refined where they miss (`marked`, `Grid::refined`, ≤4 times, 480×400). Fit:
-`cad/native/sweep_boundary/fit.rs`, `surface_feet_near`. STL meshed until `mesh_sag` is within
-half (OCCT's deflection is no bound), float32 rounding counted with it (`mesh::stl_rounding`,
+`Tolerance::turn`, refined where they miss (`marked`, `Grid::refined`, ≤4 times, 480×400). The STL's measured sag is
+within half, float32 rounding counted with it (`mesh::stl_rounding`,
 `brep::export::written_within`: far from the origin refused, #60); the mesh contract counts clusters
 (`TinyTriangles::clustered`); the field is probed at max(2 tol, 2 µm).
 `--measure FILE` checks an export (`solid::accuracy`) and exits 1 over tolerance.
@@ -5914,28 +5914,21 @@ volume 0 (#618).
 
 **One sector, sewn round ([plan](../native-speed-plan.md)):** a body whose swept cuts are turns
 of one placement about one axis (`solid::sector::indexing`), from a blank alike under the turn, is
-built as one sector (`cad/native/sweep_boundary/sector.rs`): its side runs midway across the gaps
+built as one sector (`brep::sweep::sector`): its side runs midway across the gaps
 between neighbours' contacts (`sector::Boundary`, sliced by spheres about the blank's centres or
 planes square to the axis — a spiral tooth space turns most of a pitch, so no flat half-plane
 clears it), is read back against gaps and field, and with its pitch turn splits the blank (remade
-about the axis, `solvent_cad_revolved`). Its material is turned and sewn (`solvent_cad_pattern`, no
+about the axis). Its material is turned and sewn (`brep::pattern`, no
 face intersected); a ring's pieces are moved into one period and split at the seam so rings close
-on an iso line. A failed premise builds whole and says why (`SOLVENT_SECTOR=off` forces it,
-`SOLVENT_SECTOR_DEBUG` narrates). Faces and volume are the whole construction's; bytes are not.
+on an iso line. A failed premise builds whole and says why. Faces and volume are the whole
+construction's; bytes are not.
 
-**Speed (phases 3–4):** the STL is the sector's mesh turned, seam points shared bit for bit
-(`solvent_cad_sector_stl`; `SOLVENT_SECTOR_STL=off`); pattern and STEP are measured as copies of
-one (`SOLVENT_SECTOR_CHECK=full`, `SOLVENT_STEP_CHECK` measure whole). Volumes, admission,
-sections, splits, cells, probes and agreement run on every core (`gcs_core::par`, serial on wasm,
-answers in order; `progress::side_by_side`/`beside`/`under`). A revolved cutter is sectioned once
-and turned. OCCT's parallel `BRepCheck_Analyzer` is unreliable: `valid_solid` checks faces in
-separate analyzers. **Phase 5:** admission proves placements alike from the solid graph when every
+**Speed:** admission proves placements alike from the solid graph when every
 blank operand is a full revolution about the indexing line or a ball on it
 (`admission::Equivalence::Revolved`, 1e-12 of the blank; else `Sampled`); such a blank is its
-meridian section turned once (`Session::built_meridian`, `solvent_cad_revolve_region`;
-`SOLVENT_BLANK=booleans`); field agreement probes one sector, reading cuts not proved positive
-(`agreement::Sector`, `MaterialField::without_cuts`; `SOLVENT_AGREEMENT=whole`); STEP text is
-formatted on every core, the kernel's to the byte (`SOLVENT_STEP_TEXT_CHECK`).
+meridian section turned once (`Recipe::meridian`); field agreement probes one sector, reading cuts
+not proved positive (`agreement::Sector`, `MaterialField::without_cuts`). Admission, sections,
+probes and agreement run on every core (`gcs_core::par`, serial on wasm, answers in order).
 
 **Speed of the Rust kernel's swept cuts:** every shortcut reads what the long way read. A placement
 is compared with the first by `SpatialField::below` (`value(p) < t`, a Boolean's second operand
