@@ -377,7 +377,9 @@ contacts on one curve share it: with `param s: Angle hint(318)`, `path tangent(t
 `path curvature(t == s) osc` make the circle osculate the path *where* it touches the ground (a
 `hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040). A pin may be a
 number times the unknown plus a number: `q coincident(t == s + 120deg) path` is 120 further along than
-`p coincident(t == s) path`, wherever `s` comes to ([0.257]).
+`p coincident(t == s) path`, wherever `s` comes to ([0.257]). A dimension may read `s` too
+(`radius(24mm - 12mm * s) c`), the one unknown, where `s` is declared the kind of number the place is:
+an `Angle` along a curve traced over an angle, a `Scalar` along a line, an arc or a spline ([0.270]).
 
 **A point at a fraction of a line or an arc** writes the same `t`: `m coincident(t == 0.25)
 g` is a quarter of the way from `g.p1` to `g.p2`, and on an arc `t` is the fraction of its turn
@@ -2757,10 +2759,27 @@ drawn: `about:` a line or an axis in the edge's plane. A plane touches one as it
 by the same two statements. In the workspace, right-click a face, flat or turned, and choose Point
 here: it writes the point and its `in`.
 
+A face family's faces — a loft's, a sweep's along a path — are what its section's edges sweep, named
+under the instance, and its caps `start` and `end` (0.270):
+
+```sv
+q := point hint((11mm, 20mm, 3mm))
+q in boundary(body.sec.bc.side)              // on the wall the section's edge bc sweeps
+v1.origin in boundary(body.end.side)         // a sketch plane on the far cap
+v1 tangent(at: v1.origin) boundary(body.end.side)
+```
+
+`q` stands on the edge at a station of its own, its number one more unknown, begun at the middle of
+the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
+two walls is on the edge between them. Sketch on a cap: a plane does not touch a wall yet.
+
+A side is named as the solid names it, through a chain or another component's loop
+(`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
+
 Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
 caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
-`start` and `end`, what a spline sweeps; and, because the
-evaluator reads none of their surfaces yet, the faces of a face family or a motion's sweep.
+`start` and `end`, what a spline sweeps, a wall of a family run over a chain, a tangency to a
+family's wall or a claim of one; and the faces of a motion's sweep.
 
 #### Rounds and chamfers
 
