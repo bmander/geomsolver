@@ -209,7 +209,15 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   faces, a panel's rulings, a development's lengths are a build each, so `--json` unasked
   publishes the drawing's numbers and no body's, as the text report builds none unasked; a
   `--where` reaching a body builds it in either (`positions_where`'s `asked`), and the JSON costs
-  what the text costs (`the_json_report_builds_no_solid_the_text_report_does_not`).
+  what the text costs (`the_json_report_builds_no_solid_the_text_report_does_not`).  **A measure
+  asked of a solid that is not built is no success** (#387): where neither its build nor a stand-in
+  measures a solid `--where` asks for — the one it names a measure of, or one under the name —
+  `report::solids_refused_where` says why, never "names nothing there", led by where the statement
+  that refused it is written (`` `part[0]` is not built: 34:3: … ``), and the
+  run exits 1 (2 where it did not solve), with `--json` too, whose refusals go to stderr.  A
+  measure read off a stand-in is there, said so, and exits as it did.  A repeated block's solid is
+  asked for by its key or as a reference writes it (`asked_by`: `part`, `part[0].volume`)
+  (`cli::a_measure_of_a_solid_not_built_exits_non_zero_and_says_where`).
   **And so is what a value came to** (#596): `Elaborated::values` is read by the same rule, each line
   `report::value_text` (`torque = 0.0864 N·m`), published as `values` (`report::values_json`);
   each claim over values is `report::value_claim_text`, said under the outcome line and published
