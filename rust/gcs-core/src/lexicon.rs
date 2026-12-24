@@ -579,12 +579,12 @@ fn language() -> Vec<Entry> {
 /* -- the words a module or the document defines ------------------------------------- */
 
 /// The modules a person draws with: the standard library and the hardware module.
-const VOCABULARY: [(&str, &str); 17] = [
+const VOCABULARY: [(&str, &str); 18] = [
     ("std", "Geometry"), ("std.place", "Placement"), ("std.shapes", "Geometry"),
     ("std.sets", "Sets"), ("std.solids", "Faces & solids"), ("std.rounds", "Rounds"),
     ("std.panels", "Sets"), ("std.stations", "Stations"), ("std.motion", "Motion"),
     ("std.ports", "Parts"), ("std.bearings", "Parts"), ("std.retaining", "Parts"),
-    ("std.keys", "Parts"), ("std.splines", "Parts"), ("std.threads", "Parts"),
+    ("std.keys", "Parts"), ("std.splines", "Parts"), ("std.threads", "Parts"), ("std.seals", "Parts"),
     ("std.measures", "Dimensions"), ("hardware", "Parts"),
 ];
 

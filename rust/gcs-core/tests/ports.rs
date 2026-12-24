@@ -348,3 +348,39 @@ fn a_thread_cuts_the_rod_and_the_nut_to_the_basic_profile() {
         assert!((v[1] - nut).abs() < 1e-7 * nut, "{size} {hand}: the nut {} against {nut}", v[1]);
     }
 }
+
+/// **A shaft seal seated in a housing's face cuts the bore it is pressed in** (#904 C10), 0.9 mm
+/// deeper than the seal is wide, and stands in it with its outer face the housing's.
+#[test]
+fn a_lip_seal_seated_in_a_housing_cuts_its_bore() {
+    let src = "unit mm
+use std
+use std.sets
+use std.seals
+use std.ports
+use std.ports (seats_in)
+use std.place (vertical)
+
+in std.front {
+  up := point
+  construction ax := line(std.origin, up)
+  vertical ax
+  length(10mm) ax
+  std.origin distance(>= 0mm, along: v) up
+}
+housing := solid({ q | q in std.sets.Cylinder(ax, r: 30mm)
+                       q not in std.sets.Cylinder(ax, r: 12mm)
+                       std.origin distance(in: (-30mm, 5mm), along: ax) q })
+st := std.ports.Station(ax, std.origin, d: 5mm, toward: std.z, east: std.x, host: housing)
+s := std.seals.LipSeal(std.seals.seal20x35x7)
+s.seat seats_in st.seat
+probe := solid({ q | q in s.body
+                     std.origin distance(in: (-2mm, 5mm), along: ax) q })
+";
+    let v = volumes(src, &["housing", "s.body", "probe"]);
+    let housing = PI * (900. - 144.) * 35. - PI * (17.5 * 17.5 - 144.) * 7.9;
+    let seal = PI * (17.5 * 17.5 - 100.) * 7.;
+    for (got, want) in v.iter().zip([housing, seal, seal]) {
+        assert!((got - want).abs() < 1e-7 * want, "{v:?} against {housing} and {seal}");
+    }
+}

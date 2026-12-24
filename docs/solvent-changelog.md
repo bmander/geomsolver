@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.296] Shaft seals** (#904 C10). `std.seals` holds ISO 6194-1's rotary shaft lip seals for shafts
+up to 50 mm, `LipSeal(std.seals.seal20x35x7)`, its outer face its datum: `s.seat seats_in st.seat`
+stands it in a housing's face and cuts the bore it is pressed in, 0.9 mm deeper than it is wide. It
+is drawn as the room it fills, its lip and case the maker's.
+
 **[0.295] Screw threads** (#904 C10). `std.threads` holds ISO 68-1's basic profile at ISO 262's
 coarse sizes, `m3` to `m30`, and a bicycle's two, `bsa` and `pedal`: `Thread(std.threads.m20, L:
 80mm, through: 40mm, hand: 1)`, joined as a key is, `t.seat seats_in st.seat` cutting its groove
