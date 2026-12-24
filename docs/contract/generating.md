@@ -1578,9 +1578,7 @@ of one adjacent face's normal velocity, solved with the edge equations. A deeper
 witness can also take over inside a carrier. Solve both systems together on the
 shared section parameters, then continue with the new foot. The actual boundary
 uses the visible pieces. The wall coverage diagnostic (`strips::named`) reads the
-raw pieces so it also checks walls that are later hidden. At a wall's contact
-with its posed face, trace the regular level one tolerance inside on the reduced
-distance when that branch can be continued. The partner is named by what carries it
+raw pieces so it also checks walls that are later hidden. The partner is named by what carries it
 (`Partner`: a smooth group's wall, a sharp chain's fan, a face posed at an end, as
 `swept::smooth::Smooth` reads the tool), with the instants it holds each point at, so which of a
 group's walls is read from them, not found. A sheet's trivial meeting with its own carrier (a
@@ -1603,11 +1601,19 @@ group's face posed at an end, or that posed face against a witness on its group'
 is square to the face all along the rim, the landing is singular, and Newton slid along the rim
 (the tapered worm's wall cutting its own start pose landed 0.2 mm off): there the cut is followed
 on its own branch, its instant halved toward the end and each point pulled with the instant held,
-then carried to the end along the line through its last two points and pulled with the instant
-held at the end and the sheet parameter that moves most held at the guess (`landed_on_contact`,
-#1121). A point a sheet is read at whose instant lies within the tolerance past the roll's end is
-held at the end, not refused (`strips::on_sheet`: a cut ending at the start pose at an instant
-of -5e-26 was left dangling). A junction landing on that rim is the trivial branch's, not the cut's: the step that
+then carried to the end along the line through its last two points, pulled with the instant held
+at the end, and moved from there along the rim, by the secant, to where `F″`, the second rate of
+its distance from the face, is nought (`landed_on_contact`, `second_rate`, #1121). A point `δ` of
+the roll from its own instant stands `F″δ²/2 + F‴δ³/6` off the face posed at the end, so its cut
+meets the rim where `F″ = 0`: at the end of the wall's fold, its rail's own vertex. Landed by the
+line alone, the worm's stood up to 9e-5 of the rim off it, and fold and cut crossed at no vertex.
+The cut is traced on the meeting itself all the way: a level a tolerance inside it runs along the
+rim, or doubles back, and never reaches that vertex. At a landed end the cut is laid with the
+tangent of its own points (`laid`): the equations' rates are dependent there, and their null
+vector, read to rounding, is no way at all. A point a sheet is read at whose instant lies within
+the tolerance past the roll's end is held at the end, not refused (`strips::on_sheet`: a cut
+ending at the start pose at an instant of -5e-26 was left dangling). A junction landing on that
+rim is the trivial branch's, not the cut's: the step that
 passed the witness's end is taken again shorter, and only then is the cut landed on the rim. A
 burial whose nearest feature is a face inside the roll names that face and its nearest sharp edge:
 a point entering the tool past a sharp edge reads the face beside it as nearest, though what it
@@ -1638,6 +1644,21 @@ arrangement past half an hour). A ball slid past a floor cuts it round its stadi
 the wall at the instant `x` and the half circles on the ball posed at either end, to `1e-8`, their
 laid curves on it to the tolerance between their points.
 (`cuts::a_ball_slid_past_a_floor_cuts_it_round_a_stadium`)
+
+**What parts a face has an image on it, and what a cell reads near the boundary is counted last**
+(`strips::images`, `laid_in`, `arranged::Read`, #1121). A wall's rim at an end is imaged on its
+group's posed faces patch by patch, by its feet within the tolerance, each image ending at its
+patch's edge: by the surface's implicit a flank parted into patches reads the whole helicoid, and a
+rim crossing onto the next patch was given no image there. A cut's point is given up as lying
+along a meeting given already only where that meeting has an image on both of the cut's faces. A
+point of a cell buried at another instant by less than the tolerance reads `Near`: the boundary
+where no point of its cell reads off it, and it never makes a cell read both ways — the sliver
+between a wall's fold and the cut beside it is buried ever less toward the corner they share. Two
+marks are one in a face's parameters by each parameter's own stretch, not the longer of the two
+(`one_in_parameters`). With these the strip road closes the tapered thread turned 0.3 rad, 72
+faces, its volume on the fitted road's as that is refined.
+(`swept_candidates::a_walls_rim_is_imaged_across_the_patches_it_crosses`,
+`swept_folds::thread::the_strip_road_closes_a_short_roll`, slow tier)
 
 **A meeting's sampled image on a face is read as the pcurve fitted through it** (`arranged::sewn`,
 `Image::Fitted`, #1121): each image given as samples on a face is fitted once (`fitted`), and the
