@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A meeting that comes to a sheet's fold ends at the vertex an edge has
+  there, not up to a step short of it: a hypoid gear's tooth space is cut
+  in one arrangement again, not three.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges

@@ -1275,7 +1275,8 @@ sample need come near either. A face's own edge at a pole reads nought there and
 
 ## A march ends where it can go no farther on a pair of sheets
 
-**Gate:** `swept_tube::the_crossed_members_combine`.
+**Gates:** `swept_tube::the_crossed_members_combine`,
+`traced_touches::a_march_to_a_sheets_fold_ends_at_the_vertex_on_it`.
 
 **A march ends where it can go no farther on a pair of sheets** (#1013, `ssi::trace_landing`). Five
 ends, each read where the march stands, none needing the faces:
@@ -1284,11 +1285,18 @@ ends, each read where the march stands, none needing the faces:
 - **run back onto its own path**: asked every sixteenth step of the path but its last four points
   (`on_path`), a point within a quarter step of it. A meeting crosses itself only where a surface is
   singular or the two touch, so a march come back anywhere but by its start entered a loop, and ends
-  where its second lap began (by its start, a closed curve). - **across a sheet's fold**: a sheet's
-  normal turned about between two points of a march, which a regular march's few degrees a step
-  never do. Past it the meeting runs on the net's other layer, which no face on one layer holds;
-  carried on, the crossed tori's meeting beside B's sheet's near-singular point turned back along
-  itself and was fitted 7e-4 off both sheets;
+  where its second lap began (by its start, a closed curve);
+- **across a sheet's fold**: a sheet's normal turned about between two points of a march, which a
+  regular march's few degrees a step never do. Past it the meeting runs on the net's other layer,
+  which no face on one layer holds; carried on, the crossed tori's meeting beside B's sheet's
+  near-singular point turned back along itself and was fitted 7e-4 off both sheets. **At the vertex
+  an edge crosses the other surface at, where one lies a step ahead** (#1041, `ssi::vertex_ahead`):
+  the fold is then the sheet's own edge (a sweep's cuspidal rail), and the march comes on by shorter
+  steps to a quarter of a step from it and ends at it, as it does where a step leaps to the net's
+  other layer beside the fold or lands on the vertex, where the sheet has no normal. No nearer:
+  points a rounding apart beside a cusp are out of order, and the fit through them leaves the
+  surfaces. Ended up to a step short (1.2e-4), the hypoid gear's wall left its vertex to a stub, and
+  its cut was arranged three times over (136 s for 25);
 - **at a touch, one point**: a march arriving at a touch known within `8 tol` ends at the point it
   is known by (`end_at_touch`), where its other branches leave from; settled again from the arriving
   march, the sheets' touch at the crossed tori's shared pose stood 8.4e-6 off itself, two vertices
