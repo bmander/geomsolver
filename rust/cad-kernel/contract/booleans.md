@@ -317,7 +317,7 @@ The crossing a flat root goes onto is one of its edge's own cuts, or one found b
 it — or an end of the edge itself, where a face of its own solid on that very surface has the end for
 a corner: the edge meets the surface there, whatever flat root the search read a hair along it (the
 3DBenchy's well, its transom's edge running into the floor both operands stand on; held by
-geomsolver's slow tier, `benchy::the_wells_rounds_are_built`, no small case of it known). A circle of a torus at a sweep's end pose meets the fitted sheet that touches the torus along
+geomsolver's slow tier, `benchy::the_gunwales_rims_are_the_references`, no small case of it known). A circle of a torus at a sweep's end pose meets the fitted sheet that touches the torus along
 its rim flatly; the fit crosses the circle within the tolerance of the touch, a proved search finds
 that crossing 2.7e-4 off, and the rim's own crossing of the circle is the root (#880 R1,
 brep-bench's `swept/tumbling-torus`, refused by 0.7.0;
@@ -330,6 +330,35 @@ one: a round touching both faces, its two contacts ending at that corner, was cr
 1.8e-5 along one of them, and the two vertices left a face no width between them (the 3DBenchy's
 band; no small case of it is known, so it is held by geomsolver's own slow tier,
 `benchy::the_bands_rounded_rims_are_the_references`).
+
+A flat root stands at every edge met there, not at the first alone: two edges of two operands that
+end at one corner, each leaving it along a face of the other's, find it at one vertex, and each is
+moved onto the corner. Moved off the one that minted it alone, the corner stood twice, a
+ten-thousandth apart, and the wall both run on did not close (the 3DBenchy's well, its foot rounded
+1.3 or 0.8 instead of 1; no small case of it is known, so it is held by the solver's slow tier,
+`benchy::a_round_of_the_hull_is_changed_by_one_number`).
+
+## Two pieces round the same edges, no farther apart than those were merged at, are one
+
+**Gate:** `touched_crossings::a_foot_lapping_the_line_a_round_leaves_it_along_stands_on_the_round`.
+
+Two pieces of two operands' faces round the same edges, no farther apart than the reach those edges
+were merged at, are one piece, though their surfaces are two (`boolean`'s `twins`). A corner of a
+plane laps the line a cylinder leaves it along by a micrometre; what the corner's walls cut off the
+cylinder there parts from it by a hundredth of a millionth, so the walls' edges and the cuts are
+merged two and two, and the plane's piece and the cylinder's have one boundary between them. Held as
+two they were a cell with no thickness, with no order round its edges ("a shell of the arrangement
+is kept on one side of a cylinder and dropped on another"), or, nearer, each on the other's boundary
+and on no face of its surface ("a piece of a cylinder touches a plane … along no face of either").
+Asked only of pieces with an edge a curve was merged into: a shallow cap over a face, round the one
+curve the two meet in, is a cell however shallow.
+
+**Where a piece reads on the other's boundary at every point of it and has no such twin**, the
+point standing farthest off the faces it reads on says which side of them the piece is
+(`Located::side_of_boundary`): the arrangement has cut it from those faces, so it stands on one,
+where it is at least `SIDED` (0.1) of the tolerance off and those faces agree. Nearer than that the
+side is no reading, and the piece is refused as touching the face along no face of either. Held by
+the solver's slow tier, `benchy::the_deck_is_raised_by_one_number`.
 
 ## The arrangement splits any number of solids' faces by all the others at once into the faces of one complex
 

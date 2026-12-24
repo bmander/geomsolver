@@ -386,8 +386,8 @@ fn a_trace_over_a_parameter_prints_back_and_refuses_what_it_cannot_mean() {
         "is traced as `t` runs, and the solve cannot hold to it: the rows that move with `t` \
          leave 1 of the numbers they place free");
     // a name no parameter, with no interval of its own
-    refused(&format!("{bar}coupler := trace(m over u)\n"), "E103: `u` is no parameter the document \
-        declares");
+    refused(&format!("{bar}coupler := trace(m over u)\n"), "E103: `u` is no parameter declared \
+        here");
     // a stretch outside the parameter's interval
     refused(&format!("{bar}coupler := trace(m over t in (-10deg, 90deg))\n"),
             "runs over an increasing stretch of its interval, `(0, 360)`");

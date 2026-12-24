@@ -944,7 +944,7 @@ pub fn copied(sk: &Sketch, entities: &[EntRef]) -> (Sketch, Renumbering) {
         if !keep.insert(e) { continue; }
         pending.extend(sk.children(e));
         if e.kind == EntKind::Point {
-            if let Some(p) = sk.plane_of(e.i()) { pending.push(EntRef::frame(p)); }
+            if let Some(p) = sk.frame_drawn_in(e.i()) { pending.push(EntRef::frame(p)); }
         }
     }
     let mut candidates = sk.primitives();
@@ -1100,8 +1100,11 @@ impl Part {
         };
         while let Some(e) = queue.pop() {
             // a point comes with the plane it is drawn in, which places it in space — a held
-            // point too, which is drawn there all the same
-            if let Some(pl) = (e.kind == EntKind::Point).then(|| sk.plane_of(e.i())).flatten() {
+            // point too, which is drawn there all the same — or the frame in space it is drawn in,
+            // a placed instance's (#383): read without it, it stood in the world
+            let drawn_in = (e.kind == EntKind::Point)
+                .then(|| sk.frame_drawn_in(e.i()));
+            if let Some(pl) = drawn_in.flatten() {
                 if keep.insert(EntRef::frame(pl)) {
                     queue.push(EntRef::frame(pl));
                 }

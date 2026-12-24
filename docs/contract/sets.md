@@ -730,7 +730,11 @@ region exactly, a route of its own (`region::Route::Grown`, after the lowering t
 `bounded`): one term, the distance at most a stated number from a set whose one term is the inside
 of every face of a body none of whose terms reads its faces (`faces::stratum_is_whole`), recognised
 by what its terms say and never by the word that wrote them; the recipe walk asks the route which
-node it is built on (`Route::built_on`).  **The construction is the kernel's own offset**
+node it is built on (`Route::built_on`).  **A body shrunk names its faces by the ones they line** ([0.271],
+`shelled::face_names`), as a cavity does: `inner.body.south`, `inner.body.form.port` the inside of a
+hull's port flank, `round` within a concave edge, so the rounds of a well sunk in a hull are written
+between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`).
+**The construction is the kernel's own offset**
 (`brep::offset::grown`, rust/cad-kernel/contract/offsets.md): the recipe's `offset` node
 (`Node::Offset`, `Offset::Grown`, its body a `placed` node of the body's own, unmoved), every face
 of it called what the term's set is — each face's normal sweep `d` out, a tube about each convex
