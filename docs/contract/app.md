@@ -390,14 +390,15 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   standard plane the eye is most square to (`SketchView.facingPlane`, `toolPlane`), chosen afresh
   at each press, a document without `use std` gaining it on the first (`ensureToolPlane`, one
   undo step), and snaps only to points in a plane (`snapTarget`).  **Constrain to plane** (a
-  right-click on a plane or on a flat face of an object, `choose.ts::holding`) holds the drawing
-  to it — plane sketching, on any plane (`SketchView.heldTo`, by name; view state as the section
+  right-click on a plane or on a face of an object, flat or turned, `choose.ts::holding`) holds
+  the drawing to it — plane sketching, on any plane (`SketchView.heldTo`, by name; view state as the section
   is, let go by a load, by × on its strip (`plane-bar.ts`), by the menu's Stop constraining, and
   where an undo takes the plane away).  Every tool that draws (`draws`) draws in it, as
   `toolPlane`: its clicks read on the plane, what it mints in it, written in the plane's block
   (above).  A face is held by the plane already lying on it (`Document.facePlane`: a prism's cap
   on its profile's plane is that plane), else by one written touching it (`sketchOnFace`, one
-  undoable edit), so what is drawn follows the face (`app.test.ts`, "held to a plane, what is
+  undoable edit) — a turned face where the click met it — so what is drawn follows the face
+  (`app.test.ts`, "held to a plane, what is
   drawn is drawn in it …", "held to a face, …").  **Point here**, on a face in the same menu
   (#373), puts one point where the click met it and holds it to the face, flat or turned
   (`Document.pointOnFace`, `edit::point_on_face`: `p0 in boundary(part.ring.section.side)`), one

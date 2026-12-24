@@ -826,8 +826,12 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   **Sketching on a face** is `v1.origin coincident b0.near.surface` + `v1 tangent(at:
   v1.origin) b0.near.surface` (`at:` takes a path), written by `edit::sketch_on_face` seeded on the numeric twin
   `solid::carrier` where the eye's ray met it (`SolidHit::at`); `edit::face_plane` finds a plane
-  already lying there.  The app no longer offers it: everything is drawn in space, and there is
-  no plane to choose (app.md).  A plane dropped from a plane states `P distance(d) v` and is sized as an
+  already lying there.  **On a revolution's face** the plane touches what the edge sweeps at the
+  point of it nearest the click, facing away from the axis or out of the tube, so the seed is
+  already the solution; with no click, half way round the turn and half way along the edge.  Only a
+  flat one (a line square to the axis) has a plane lying on it for `face_plane` to find; a cone's
+  tip is refused, no one plane touching it there.  The app offers it as Constrain to plane
+  (app.md).  A plane dropped from a plane states `P distance(d) v` and is sized as an
   extrusion is (`LiveExtent` kind `offset`, `workspace::offset_handle`/`offset_at`; previewed by
   the constraint's number and a solve, written once by `set_dimension`).  `tests/face_sets.rs`
   and `tests/edit_datums.rs` are the gates.

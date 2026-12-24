@@ -403,8 +403,8 @@ export class SketchView {
     this.draw();
   }
 
-  /** **Hold the drawing to a flat face** of an object: to the plane already lying on it, else to
-   *  one written there touching it (`Document.sketchOnFace`, one undoable edit), so what is drawn
+  /** **Hold the drawing to a face** of an object: to the plane already lying on it, else to one
+   *  written there touching it, a turned face where the click met it (`Document.sketchOnFace`, one undoable edit), so what is drawn
    *  follows the face wherever the object's numbers take it. */
   holdToFace(pick: SolidPick): void {
     const lying = this.doc.facePlane(pick.index, pick.face);
