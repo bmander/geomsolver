@@ -358,8 +358,8 @@ impl Written {
         for a in &self.args {
             let OpArg::Named(key, _) = a else { continue };
             if kind == CKind::Level && key.text == "along" {
-                let m = "`level` takes its direction in its parentheses: `a level(up) b`, \
-                         `a level(std.z) b`".to_string();
+                let m = "`level` takes its direction in its parentheses: `a level(up) b` for one \
+                         height, `a level(std.z) b`".to_string();
                 return Err((key.span, m));
             }
             if !spec.iter().any(|(n, _)| *n == key.text) {
