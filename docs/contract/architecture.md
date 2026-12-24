@@ -263,7 +263,7 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `--stl` writes binary STL through `gcs_core::mesh` (`--solid` says which).
   **A run's outputs are a list, and each solid is built once for all of them** (#592): every
   `--stl`/`--step` pair, `--step-assembly`, `--gltf` and `--png` is an output of its own (`Writes`), and a
-  qualifier (`--solid`; `--view`, `--size`, `--hide` for a picture) belongs to the last output
+  qualifier (`--solid`; `--view`, `--size`, `--hide`, `--zoom` for a picture) belongs to the last output
   before it that it qualifies, or, given before every output, to each output told none of its
   own (`Opts::qualified`).  A `--measure` reads the solid the run wrote its file from.  An option
   that takes one value (`ONCE`), a qualifier given twice to one output, two outputs to one file
@@ -276,7 +276,9 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   solid but the memo's stands about the solid's origin, its surfaces drawn from there and its
   faces named apart, and an export's file never depends on what else the run asks.  A picture
   given the export's build is the picture drawn alone, byte for byte
-  (`several_outputs_of_one_run_build_each_solid_once`).  `--output` writes SVG
+  (`several_outputs_of_one_run_build_each_solid_once`).  A picture is fitted to what it draws, or to
+  the objects `--zoom` names, everything else drawn still as far as it comes into it (#904 C12,
+  `a_png_keeps_what_is_nearest_the_eye`).  `--output` writes SVG
   through `gcs_core::svg`, as `File ▸ Export SVG` does; it **chooses a `unit`** from the page width
   (`--width`) and every constant size follows.  The *camera* is never consulted.
   **`--png` draws what the workspace shows, headless** (#541, `gcs-cli/src/picture.rs`): the
