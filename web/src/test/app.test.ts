@@ -1806,6 +1806,21 @@ test('held to a face, what is drawn is held to the plane lying on it, or one wri
   assert.equal(view.heldTo, null);
 });
 
+test('a point put on a face stands on it, selected, and is one step to undo', () => {
+  const view = docView(BLOCK);
+  const index = view.doc.solids().find((s) => s.name === 'block')!.index;
+  const before = view.source;
+  view.pointOnFace({ name: 'block', index, face: 'block.far', at: [10, 5, -4.7] });
+  assert.ok(view.source.includes('p0 in boundary(block.far.side)'), view.source);
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+  assert.deepEqual(view.selected, [pointNamed(view, 'p0')]);
+  view.undo();
+  assert.equal(view.source, before);
+  // a face that is no set is said, and nothing written
+  view.pointOnFace({ name: 'block', index, face: 'block.nowhere', at: [0, 0, 0] });
+  assert.equal(view.source, before);
+});
+
 test('a spline over points in space is written, and read again as a curve in space', () => {
   const view = docView(VIEWS);
   view.setTool('spline');

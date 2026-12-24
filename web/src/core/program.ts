@@ -542,6 +542,14 @@ export class Document {
       (p, n) => core().gcs_elab_sketch_on_face(this.h, this.sketch.handle, solid, p, n)));
   }
 
+  /** **A point on a face** (#373) where the eye's ray met it (`at`, in space), held to the surface
+   *  the face lies on (`p0 in boundary(ring.section.side)`), so it follows the solid.  `names[0]`
+   *  is the point. */
+  pointOnFace(face: string, at: [number, number, number], name?: string): Edit {
+    return edit(withJson({ face, at, name },
+      (p, n) => core().gcs_elab_point_on_face(this.h, p, n)));
+  }
+
   /** The plane already lying on face `face` of object `solid`, by name — the profile's own for a
    *  cap on it — or null. */
   facePlane(solid: number, face: string): string | null {

@@ -256,3 +256,33 @@ fn dragging_a_point_carries_a_plane_held_to_it() {
     }
     drag.end();
 }
+
+/// **A point on a face** (#373): put where the eye's ray met it, held to the face as the set it is
+/// — a flat side, and the torus of a ring reached through the body it is a part of — and a face
+/// that is no set yet refused with the document as it was.
+#[test]
+fn a_point_put_on_a_face_is_held_to_it() {
+    let put = |src: &str, face: &str, at: [f64; 3]| {
+        let e = build(src);
+        let out = edit::point_on_face(&e, face, at, None);
+        assert_eq!(out.refused, None, "{face}");
+        let mut next = build(&out.text);
+        assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", out.text);
+        let q = point(&next, &out.names[0]);
+        (out.text, out.names[0].clone(), q)
+    };
+    let (text, name, q) = put(BLOCK, "b0.cd", [10.0, 7.0, 30.4]);
+    assert!(text.ends_with(&format!("{name} := point hint((10, 7, 30.4))\n\
+                                     {name} in boundary(b0.cd.side)\n")), "{text}");
+    assert!((q[2] - 30.0).abs() < 1e-9, "{q:?}");
+
+    let ring = include_str!("../../examples/solid_dimpled_ring.sv");
+    let (text, name, q) = put(ring, "part.ring.section", [20.0, -21.0, 9.9]);
+    assert!(text.contains(&format!("{name} in boundary(part.ring.section.side)\n")), "{text}");
+    assert!(((q[0].hypot(q[1]) - 30.0).hypot(q[2]) - 10.0).abs() < 1e-8, "{q:?}");
+
+    let e = build(BLOCK);
+    let out = edit::point_on_face(&e, "b0.top", [0.0; 3], None);
+    assert!(out.refused.is_some_and(|m| m.contains("names no face")));
+    assert_eq!(out.text, e.program.text());
+}

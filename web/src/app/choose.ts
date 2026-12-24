@@ -89,7 +89,8 @@ export function onContextMenu(hit: Hit | null, at: [number, number]): void {
 }
 
 /** **Constrain to plane** on a plane or a face of an object — every point drawn after held to it
- *  (`SketchView.holdTo`) — and, while the drawing is held to one, the row that lets it go. */
+ *  (`SketchView.holdTo`) — **Point here** on a face, a point put where the click met it and held
+ *  to it (`SketchView.pointOnFace`, #373) — and, while the drawing is held to one, the row that lets it go. */
 function holding(hit: Hit | null): Item[] {
   const held = view.heldTo;
   const plane = hit?.kind === 'entity' && hit.ent instanceof Plane && hit.ent.planar ? hit.ent : null;
@@ -102,6 +103,10 @@ function holding(hit: Hit | null): Item[] {
   } else if (face) {
     items.push({ cells: [['verb', 'Constrain to plane'], ['name', face.face]], hit,
                  take: () => view.holdToFace(face) });
+  }
+  if (face?.at) {
+    items.push({ cells: [['verb', 'Point here'], ['name', face.face]], hit,
+                 take: () => view.pointOnFace(face) });
   }
   if (held) {
     items.push({ cells: [['verb', 'Stop constraining to plane'], ['name', held]], hit: null,

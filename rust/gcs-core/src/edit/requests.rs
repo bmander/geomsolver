@@ -185,7 +185,8 @@ impl DatumRequest {
     }
 }
 
-/// Sketching on a face, `{face, at?: [x, y, z], name?}`: `edit::sketch_on_face`.
+/// Drawing on a face, `{face, at?: [x, y, z], name?}`: `edit::sketch_on_face`, and
+/// `edit::point_on_face`, which needs the place.
 pub struct FaceSketchRequest {
     pub face: String,
     pub at: Option<[f64; 3]>,
