@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A meeting marched from beside a touch goes on past it: its first step
+  could land behind its start, and the branch was called closed and
+  ended short. A half turn of a band in common with a rolled round was
+  refused, "kept on one side of a plane and dropped on another".
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are
