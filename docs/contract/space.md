@@ -67,7 +67,14 @@ another, said where the document holds the later one (`refused::Placing`, #904 A
 module's definition declares at the instance that drew it, and a frame's own datum (`std.front`
 read in an instance's body) at its frame's declaration — the instance's line — named as the
 document reads it (`crank.std.front`), never at a line of `std` about an anonymous plane
-(`spatial_lang.rs`'s `a_part_seated_on_the_front_is_said_at_its_instance`). `views::place`
+(`spatial_lang.rs`'s `a_part_seated_on_the_front_is_said_at_its_instance`). **A relation that
+places an instance raises none** (#1374, `views::Seats`): one of the two things it relates is the
+instance's own `std.origin` or axis, and the other is drawn outside the instance — a mate has no
+form in the plane to write instead. It is told by what it reads, so `seats` and its three relations
+written out are read alike (`a_mate_on_a_plane_the_part_lies_on_is_quiet`); a relation to what the
+instance *draws*, a circle about its `std.origin` among it, is said as ever
+(`a_relation_to_what_a_seated_part_draws_is_still_said`), and so is one to its `std.origin` from
+within it (`a_parts_origin_read_within_it_is_still_said`). `views::place`
 settles axes and plane origins before the solve, round by round with seed settlement; they stay
 unknowns.  A round reads of its solve only what moves (`diagnose::movable`): the rest of a
 diagnosis — a conflict searched, the constraints worth removing named — took seconds a round of a

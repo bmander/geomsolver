@@ -1792,7 +1792,8 @@ n coincident b.origin                // DOF 0
 ```
 
 Stacked parts are drawn so. Two planes lying on one another are warned
-(W113). `solventc --where P` lists `P.x`, `P.y`, `P.z` (where it stands) and `P.u`, `P.v`, `P.n`
+(W113) where a relation reads points drawn in each; a mate on a part's `std` is not one.
+`solventc --where P` lists `P.x`, `P.y`, `P.z` (where it stands) and `P.u`, `P.v`, `P.n`
 (and `P.normal`, where the document reads it).
 
 **A plane is also a view.** A point drawn `in P` has `P`'s own coordinates, so a dimension within
