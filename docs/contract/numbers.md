@@ -183,6 +183,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `inlbf`, `psi`, `ksi`, `psf`, `mph` and `kph` are rows of `units::UNITS` like any other, the
   pound 0.45359237 kg and a pound-force that under 9.80665 m/s², read back in SI
   (`the_imperial_units_are_their_si_definitions`).
+- **A line's bearing is no number, and the refusal says what is** (#46): `l.angle` read as one —
+  in a definition, a claim over values or measurements, a dimension, a seed or a traced body — is
+  told the relation that states it, `std.front.u angle(th) l`, whose number `th` is what is read
+  (`values::bearing_read`, the one place; a text a curve compiles reaches it by
+  `program::curves::unread`).  Gate:
+  `relation_words::a_line_read_for_its_angle_is_told_the_relation`.
 - **A value ends where its statement does** ([0.262], #904 B3): `statements.rs::value_after_define`
   reads it with the parser's one bracket scanner (`raw_until`), never by lines of the source, so a
   line's end inside brackets, a body's `}` and a trailing `hint(…)` mean to it what they mean to

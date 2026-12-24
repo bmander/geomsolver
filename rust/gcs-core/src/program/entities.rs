@@ -1325,9 +1325,10 @@ fn seed_read(sk: &Sketch, res: &Resolver, dotted: &str) -> Result<(f64, crate::u
         .ok_or_else(|| format!("{} has no scalar to read by name", e.kind.a()))?;
     let at = names.iter().position(|n| *n == dotted).ok_or_else(|| {
         format!(
-            "{} has no `{scalar}`; its scalars are {}",
+            "{} has no `{scalar}`; its scalars are {}{}",
             e.kind.a(),
-            names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
+            names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "),
+            crate::flatten::bearing_read(dotted)
         )
     })?;
     let p = *sk.entity_params(e).get(at).ok_or_else(|| format!("`{dotted}` has no seed yet"))?;

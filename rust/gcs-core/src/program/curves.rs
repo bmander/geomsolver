@@ -106,7 +106,8 @@ fn compile_curve(
             let tape = |text: &str, span: Span| -> Result<crate::tape::Tape, (Span, String)> {
                 let ast = crate::expr::parse_in(text, units).map_err(|e| (span, e))?;
                 dims.check(&ast.body, Some(Dim::LENGTH), point).map_err(|e| (span, e))?;
-                crate::tape::Tape::compile(&ast.body, &vars).map_err(|e| (span, e))
+                crate::tape::Tape::compile(&ast.body, &vars)
+                    .map_err(|e| (span, unread(&ast.body, &vars, e)))
             };
             let body = crate::model::CurveBody::Exprs { x: tape(x, *xspan)?, y: tape(y, *yspan)? };
             (body, Vec::new())
@@ -698,7 +699,8 @@ impl<'v> Lowering<'v> {
     {
         let ast = crate::expr::parse_in(text, self.units).map_err(|e| (span, e))?;
         self.dims.check(&ast.body, want, what).map_err(|e| (span, e))?;
-        crate::tape::Tape::compile(&ast.body, self.vars).map_err(|e| (span, e))
+        crate::tape::Tape::compile(&ast.body, self.vars)
+            .map_err(|e| (span, unread(&ast.body, self.vars, e)))
     }
 
     /// What the number in slot `k` of a relation is: along a rate, a length is one over what the
@@ -1471,4 +1473,12 @@ fn curve_entity(
         pegs: Vec::new(),
         slides: Vec::new(),
     }))
+}
+
+/// `why` a curve's text did not compile over `vars`, and how a line's bearing is read where that
+/// is what it asked for (`flatten::bearing_read`).
+pub(super) fn unread(ast: &crate::expr::Ast, vars: &[String], why: String) -> String {
+    let bearing = ast.deps().into_iter().filter(|n| !vars.contains(n))
+        .map(|n| crate::flatten::bearing_read(&n)).find(|said| !said.is_empty());
+    why + &bearing.unwrap_or_default()
 }
