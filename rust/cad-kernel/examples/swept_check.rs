@@ -1,7 +1,8 @@
 //! An independent check of the tumbling Benchy's swept shell, by sampling.
-//! cargo run --release --example swept_check -- BOAT.json SHELL.(json|step) [SCALE] [CHECKS]
+//! cargo run --release --example swept_check -- BOAT.json SHELL.(json|step) [SCALE] [CHECKS] [FACE]
 //! SCALE multiplies the sample counts (1 by default). CHECKS is any of the letters
 //! d (distance self test), b (boundary), e (envelope), m (membership), v (volume).
+//! FACE, the index or the name of a face of the shell, keeps b to that face, 4000 SCALE points.
 //!
 //! For a point p let phi(p) be the least over t in [0, 1] of the signed distance from the point
 //! carried back by the motion to the boat, negative inside. p is in the sweep iff phi(p) <= 0.
@@ -23,9 +24,11 @@
 //! minimum of the samples. A dip between two samples is missed by at most the way the carried
 //! point goes in half a step, which is printed. phi errs upwards by that, never below the truth.
 //!
-//! Found of the shell built at e42a7f57: within 4e-4 mm wherever sampled but on face 1641,
-//! `Face(780)`, the stern. There the shell runs flat over some thirty dimples left between the
-//! passes of the lettering, up to 5e-3 mm deep (one at [194.2330, 107.8119, 84.4610]).
+//! Found of the shells built at e42a7f57 (1664 faces) and 57210b4 (1699): within 4e-4 mm wherever
+//! sampled but on the first of the two faces called `Face(780)`, the stern (1641 of the one, 1676
+//! of the other). There the shell runs flat over dimples left between the passes of the
+//! lettering, up to 5.0e-3 mm deep in the one and 4.1e-3 in the other (at
+//! [194.2330, 107.8119, 84.4610] and [200.1600, 108.0925, 83.2542]).
 //!
 //! A sliver, a fold or a wavy edge can mislead this checker too: an outlier is read again by a
 //! plain scan and by the kernel's query, and is no finding until they agree.
@@ -258,6 +261,8 @@ struct Corner {
 struct Solid {
     b: Brep,
     sag: f64,
+    /// Each face's own sag, by the same measure.
+    sags: Vec<f64>,
     pts: Vec<P>,
     tris: Vec<[u32; 3]>,
     of: Vec<u32>,
@@ -409,6 +414,7 @@ impl Solid {
         let sag = m.sag.max(bar);
         let mut s = Solid {
             sag,
+            sags: vec![],
             normals,
             seeds: read.iter().map(|r| r.0).collect(),
             tree: Tree::new(&boxes),
@@ -451,12 +457,16 @@ impl Solid {
         });
         let over = far.iter().filter(|x| x.0 > 1.01 * self.sag).map(|x| (x.1, x.2));
         let over: std::collections::BTreeSet<_> = over.collect();
-        let worst = far.into_iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        let worst = far.iter().copied().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
         println!(
             "  the mesh leaves edges by {:.2e} at most, edge {} on face {}; by more than its sag \
              at {} uses",
             worst.0, worst.1, worst.2, over.len()
         );
+        self.sags = vec![self.sag; self.b.faces().len()];
+        for &(d, _, f) in &far {
+            self.sags[f as usize] = self.sags[f as usize].max(1.1 * d);
+        }
         self.sag = self.sag.max(1.1 * worst.0);
     }
 
@@ -768,6 +778,16 @@ impl Solid {
     fn signed(&self, p: P) -> f64 {
         let d = self.coarse(p);
         if d.abs() < NEAR { self.exact(p, d).d } else { d }
+    }
+    /// The greatest sag of the faces the mesh has within r of p.
+    fn sag_near(&self, p: P, r: f64) -> f64 {
+        let mut most = 0f64;
+        self.tree.within(p, r, |i| {
+            if distance(p, on_triangle(p, self.tri(i)).0) <= r {
+                most = most.max(self.sags[self.of[i as usize] as usize]);
+            }
+        });
+        most
     }
     /// Membership by the parity of the crossings with the mesh, of the greater part of three rays.
     fn within(&self, p: P) -> bool {
@@ -1216,7 +1236,10 @@ fn main() -> Result<(), String> {
     let shell = Solid::new(read(shell)?, 1e-3)?;
     if has('b') {
         println!("boundary: phi on the shell ({:.0?})", start.elapsed());
-        boundary(&shell, &sweep, many(40_000));
+        match args.get(4) {
+            Some(f) => one_face(&shell, &sweep, many(4000), f)?,
+            None => boundary(&shell, &sweep, many(40_000)),
+        }
     }
     if has('e') {
         println!("envelope: true boundary points against the shell ({:.0?})", start.elapsed());
@@ -1265,6 +1288,52 @@ fn self_test(boat: &Solid, n: usize) -> Result<(), String> {
         let e = boat.edges_near(r.1, 0.05).values().map(|x| x.0.sqrt()).fold(f64::MAX, f64::min);
         format!("{name} {:.5?} h {:.1e}: {:.1e} {:.1e}, edge {e:.1e} off", r.1, r.2, r.3, r.4)
     });
+    Ok(())
+}
+
+/// phi over the faces of one index or name, evenly by area, and the outliers a cluster at a time.
+fn one_face(shell: &Solid, sweep: &Sweep, n: usize, which: &str) -> Result<(), String> {
+    let name = |f: usize| shell.b.faces()[f].name.joined();
+    let faces: Vec<usize> = (0..shell.b.faces().len())
+        .filter(|&f| f.to_string() == which || name(f) == which)
+        .collect();
+    if faces.is_empty() {
+        return Err(format!("no face {which}"));
+    }
+    for f in faces {
+        let tris = (0..shell.tris.len()).filter(|&i| shell.of[i] as usize == f);
+        let tris: Vec<usize> = tris.collect();
+        let mut sum = vec![];
+        for &i in &tris {
+            let [a, b, c] = shell.tri(i as u32);
+            let w = norm(cross(sub(b, a), sub(c, a)));
+            sum.push(sum.last().copied().unwrap_or(0.) + w);
+        }
+        let Some(&all) = sum.last() else { continue };
+        let sides = trims(&shell.b, f);
+        let rows = par::indices(n, |i| {
+            let mut g = Rng::of(12, i as u64);
+            let x = g.next() * all;
+            let k = tris[sum.partition_point(|&y| y < x).min(tris.len() - 1)];
+            let (_, x, _, uv) = shell.sample_uv(k, &mut g);
+            (x, uv, winds(&sides, uv) && shell.trimmed(f as u32, x), sweep.phi(x, f64::MIN))
+        });
+        let mut rows: Vec<_> = rows.into_iter().filter(|r| r.2).collect();
+        println!("  face {f} {}", name(f));
+        spread("|phi|", rows.iter().map(|r| r.3 .0.abs()).collect());
+        rows.retain(|r| r.3 .0.abs() > CLAIM);
+        rows.sort_by(|a, b| b.3 .0.abs().total_cmp(&a.3 .0.abs()));
+        let mut seen: Vec<P> = vec![];
+        rows.retain(|r| {
+            let new = seen.iter().all(|&q| distance(q, r.0) > 0.15);
+            if new { seen.push(r.0) }
+            new
+        });
+        first("places above 1e-3, the worst of each 0.15 mm", &rows, |r| {
+            format!("{:.6?} uv {:.6?} t {:.7} phi {:.3e}", r.0, r.1, r.3 .1, r.3 .0)
+        });
+        recheck(sweep, rows.iter().map(|r| (r.0, r.3 .0)).collect());
+    }
     Ok(())
 }
 
@@ -1457,8 +1526,10 @@ fn membership(shell: &Solid, sweep: &Sweep, n: usize) {
         };
         let c = shell.coarse(p);
         let d = if c.abs() < NEAR { shell.exact(p, c).d } else { c };
-        // past the mesh's sag the rays say which side, a sign read at a sliver's edge being weak
-        let odd = d.abs() > 1.2 * shell.sag && shell.within(p) != (d < 0.);
+        // past the sag of the faces by p the rays say which side, a sign read at a sliver's edge
+        // being weak
+        let clear = d.abs() > 1.2 * shell.sag_near(p, d.abs() + shell.sag);
+        let odd = clear && shell.within(p) != (d < 0.);
         (p, if odd { -d } else { d }, sweep.phi(p, 0.), odd, i < n)
     });
     for (what, wide) in [("through the box", true), ("near the shell", false)] {
