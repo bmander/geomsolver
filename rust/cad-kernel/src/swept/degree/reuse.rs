@@ -1,7 +1,7 @@
 //! Reuse deterministic Newton attempts, preserving the order of event
 //! insertion even when two converged roots are nearly coincident.
 //! See lean/TraceReuse.lean.
-use super::{index::Seed, *};
+use super::{index::Seed, solve::Spurious, *};
 use std::{collections::BTreeMap, sync::Mutex};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -136,10 +136,11 @@ impl Envelope<'_> {
         forward.ray = Some(Ray::new(p, d));
         forward.attempts.clear();
         let mut hits = Vec::new();
+        let spurious = Spurious::default();
         // The cutoff applies to boxes only. A root can converge outside
         // the box, so the forward hits cannot simply be appended later.
         self.index.visit(line, -self.tol * 1e9, |id, s| {
-            let result = self.solve_from(s, line, midpoint(s), None, &hits);
+            let result = self.solve_from(s, line, midpoint(s), None, (&hits, &spurious));
             forward.attempts.push((id, result));
             if let Some(h) = result {
                 self.push_event(&mut hits, h);
@@ -161,6 +162,7 @@ impl Envelope<'_> {
             .filter(|f| f.ray == Some(ray))
             .map_or(&[][..], |f| f.attempts.as_slice());
         let mut hits = Vec::new();
+        let spurious = Spurious::default();
         self.index.visit(line, f64::NEG_INFINITY, |id, s| {
             // Both traversals visit leaves in index order. Only consume
             // an exact match, and rerun the usual proximity filter.
@@ -169,7 +171,7 @@ impl Envelope<'_> {
                     saved = rest;
                     result
                 }
-                _ => self.solve_from(s, line, midpoint(s), None, &hits),
+                _ => self.solve_from(s, line, midpoint(s), None, (&hits, &spurious)),
             };
             if let Some(h) = result {
                 self.push_event(&mut hits, h);
@@ -199,14 +201,21 @@ impl Envelope<'_> {
             return Ok(hits);
         }
         let seeds = self.index.crossed(line);
+        let spurious = Spurious::default();
         for s in &seeds {
-            self.solve_corners(s, line, &mut hits, |hits, h| self.push_event(hits, h));
+            self.restart(s, line, 2, (&mut hits, &spurious), |hits, h| self.push_event(hits, h));
         }
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         if !balanced(&hits, dir) {
             // Independent starts, ordered reduction. When tracing several
             // branches concurrently, par::threads() already returns one.
-            let found = crate::util::par::map(&seeds, |s| self.solve_parts(s, line, &hits));
+            let known = spurious.into_inner();
+            let found = crate::util::par::map(&seeds, |s| {
+                let mut found = hits.clone();
+                let spurious = Spurious::new(known.clone());
+                self.restart(s, line, 4, (&mut found, &spurious), Vec::push);
+                found.split_off(hits.len())
+            });
             for h in found.into_iter().flatten() {
                 self.push_event(&mut hits, h);
             }

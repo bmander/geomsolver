@@ -27,6 +27,8 @@ mod chart;
 #[path = "degree/cover.rs"]
 mod cover;
 pub use cover::{SourceCover, SourceMap, SourcePatch};
+#[path = "degree/first.rs"]
+mod first;
 #[path = "degree/index.rs"]
 mod index;
 #[path = "degree/isolation.rs"]
@@ -97,8 +99,7 @@ pub struct Envelope<'a> {
     twins: Vec<Option<usize>>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
-    // Each time slab, with the poses its cells are restarted from.
-    corners: Vec<([f64; 2], [Motion; 2])>,
+    slabs: Vec<solve::Slab>,
     retries: reuse::Retries,
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
     has_poles: bool,
@@ -194,7 +195,7 @@ impl<'a> Envelope<'a> {
             edges,
             index: index::Index::default(),
             poses: Vec::new(),
-            corners: Vec::new(),
+            slabs: Vec::new(),
             retries: Default::default(),
             theta_source: Default::default(),
             has_poles: tool
@@ -212,8 +213,7 @@ impl<'a> Envelope<'a> {
             let slab = [grid(i), grid(i + 1)];
             let t = 0.5 * (slab[0] + slab[1]);
             env.poses.push((t, path.at(t)?));
-            let at = |side| path.at(solve::corner(slab[0], slab[1], side));
-            env.corners.push((slab, [at(0)?, at(1)?]));
+            env.slabs.push(solve::Slab::new(path, slab)?);
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
         env.index = index::Index::build(&env, intervals)?;

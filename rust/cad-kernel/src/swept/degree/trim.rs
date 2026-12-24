@@ -208,6 +208,16 @@ impl<'a> Domain<'a> {
         }
         self.arcs.push(p)
     }
+    /// Whether a point not in the domain is plainly out of it, and not by
+    /// rounding: nor is any corner of a small box about it.
+    pub fn beyond(&self, b: &Brep, i: usize, uv: Uv) -> bool {
+        let room = [0, 1].map(|k| 1e-7 * (self.hi[k] - self.lo[k]));
+        (0..2).any(|k| uv[k] < self.lo[k] - room[k] || uv[k] > self.hi[k] + room[k])
+            || (0..4).all(|j| {
+                let side = |k: usize| if j >> k & 1 == 0 { -room[k] } else { room[k] };
+                !self.contains(b, i, [uv[0] + side(0), uv[1] + side(1)])
+            })
+    }
     pub fn contains(&self, b: &Brep, i: usize, [x, y]: Uv) -> bool {
         let mut inside = false;
         let mut visit = |p: &Piece| {

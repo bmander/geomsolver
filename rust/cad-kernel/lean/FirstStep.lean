@@ -2,7 +2,8 @@ import Std
 
 /- Which cells of the contact index Newton's method leaves at its first
    step from their centre. Everything is projected on the plane across the
-   line. a, b, w are the first derivatives at the centre times the cell's
+   line. The restarts of a cell are read the same way (first.rs), in double
+   precision. a, b, w are the first derivatives at the centre times the cell's
    widths, so x, y, z count cells. `solve` gives up where one of them
    passes 5/4. The index compares each numerator below with the
    determinant, so it can leave such a cell out without evaluating it. Its

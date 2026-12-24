@@ -1,7 +1,7 @@
 use super::*;
 use crate::util::par;
-use solve::{corner, Source};
-use std::sync::Mutex;
+use first::Starts;
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Copy)]
 pub(super) struct Seed {
@@ -256,9 +256,9 @@ pub(super) struct Index {
     seeds: Vec<Vec<Seed>>,
     // One record per source interval, shared by every time slab.
     pub first: Vec<(V, V, V)>,
-    // Where the sources at the corners of each start, or MAX, and those.
-    corner: Vec<u32>,
-    sources: Vec<Source>,
+    // What the cells on each are restarted from, from 8 corners and then 64
+    // parts, evaluated where first asked for.
+    starts: Vec<OnceLock<Option<Box<[Starts; 2]>>>>,
     // Only active face slabs need the contact velocity and gradient.
     // Their position and partials are shared across time in first.
     pub contacts: Vec<(usize, V, V)>,
@@ -306,17 +306,10 @@ struct Part {
     steps: Vec<Step>,
     rows: Vec<Row>,
     first: Vec<(V, V, V)>,
-    corner: Vec<u32>,
-    sources: Vec<Source>,
     contacts: Vec<(usize, V, V)>,
 }
 impl Part {
-    fn start(&mut self, first: (V, V, V), corners: &[Source]) -> usize {
-        self.corner.push(match corners {
-            [] => u32::MAX,
-            _ => self.sources.len() as u32,
-        });
-        self.sources.extend(corners);
+    fn start(&mut self, first: (V, V, V)) -> usize {
         self.first.push(first);
         self.first.len() - 1
     }
@@ -342,18 +335,18 @@ impl Index {
             }
         })
     }
-    /// What a cell's source is at its corners, those of a curve two and of
-    /// a patch four. None for a patch at either end of the motion.
-    pub fn corners(&self, s: &Seed) -> &[Source] {
-        let (first, n) = match s.g {
-            Generator::Face(_) => (self.contacts.get(s.center).map(|c| c.0), 4),
-            Generator::Edge(_) | Generator::Knot(..) => (Some(s.center), 2),
-            _ => (None, 0),
+    /// What a cell is restarted from on its source, at its corners and its
+    /// parts. None for a patch at either end of the motion.
+    pub fn starts(&self, env: &Envelope, s: &Seed) -> Option<&[Starts; 2]> {
+        let first = match s.g {
+            Generator::Face(_) => self.contacts.get(s.center)?.0,
+            Generator::Edge(_) | Generator::Knot(..) => s.center,
+            _ => return None,
         };
-        first
-            .and_then(|i| self.corner.get(i))
-            .and_then(|&at| self.sources.get(at as usize..at as usize + n))
-            .unwrap_or(&[])
+        self.starts
+            .get(first)?
+            .get_or_init(|| Some(Box::new([env.starts(s, 2)?, env.starts(s, 4)?])))
+            .as_deref()
     }
     /// Every seed whose box the line meets, to be restarted away from its
     /// centre.
@@ -520,11 +513,8 @@ impl Index {
             self.contacts
                 .extend(p.contacts.into_iter().map(|(i, v, g)| (i + at, v, g)));
             self.first.extend(p.first);
-            let at = self.sources.len() as u32;
-            self.corner
-                .extend(p.corner.into_iter().map(|i| i.saturating_add(at)));
-            self.sources.extend(p.sources);
         }
+        self.starts.resize_with(self.first.len(), OnceLock::new);
         Ok(())
     }
     pub fn build(env: &Envelope, n: usize) -> Result<Self, KernelError> {
@@ -662,7 +652,7 @@ impl Builder<'_, '_> {
             return;
         }
         let first = s.d1(mid);
-        let center = self.part.start(first, &[]);
+        let center = self.part.start(first);
         let size = [h[0] - l[0], h[1] - l[1]];
         for end in [false, true] {
             let (t, m, _) = self.poses[if end { self.poses.len() - 1 } else { 0 }];
@@ -691,13 +681,7 @@ impl Builder<'_, '_> {
         // from d1. Keep its own first three entries for face solves.
         let midpoint = solve::derivatives(s, mid).map(|jet| {
             let [p, a, b, ..] = jet;
-            let corners: Option<Vec<_>> = (0..4)
-                .map(|i| {
-                    let uv = [0, 1].map(|k| corner(l[k], h[k], i >> k & 1));
-                    solve::derivatives(s, uv).map(Source::Patch)
-                })
-                .collect();
-            let i = self.part.start((p, a, b), &corners.unwrap_or_default());
+            let i = self.part.start((p, a, b));
             (i, jet)
         });
         // Each pose bounds the slab on either side of it.
@@ -794,11 +778,7 @@ impl Builder<'_, '_> {
         // The fixed knot leaves one free source parameter, as on an edge.
         let at = |u| s.d1(if k == 0 { [t, u] } else { [u, t] });
         let first = at(mid);
-        let corners = [0, 1].map(|side| {
-            let (p, a, b) = at(corner(l, h, side));
-            Source::Curve(p, if k == 0 { b } else { a })
-        });
-        let center = self.part.start(first, &corners);
+        let center = self.part.start(first);
         for (slab, w) in self.poses.windows(2).enumerate() {
             let mut bounds = Bounds::new();
             for &(_, m, _) in w {
@@ -860,11 +840,7 @@ impl Builder<'_, '_> {
             }
             ns
         });
-        let corners = [0, 1].map(|side| {
-            let (p, a) = c.d1(corner(l, h, side));
-            Source::Curve(p, a)
-        });
-        let center = self.part.start((q[1].0, q[1].1, [0.; 3]), &corners);
+        let center = self.part.start((q[1].0, q[1].1, [0.; 3]));
         let stations = self
             .poses
             .iter()

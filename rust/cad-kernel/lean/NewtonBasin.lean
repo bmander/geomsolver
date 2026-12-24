@@ -5,7 +5,8 @@ import Std
    f(x) = (x-r)(x-q), q the other root. A step from r+e then lands at r+n
    with n*(2e+r-q) = e². The index drops a start whose step cuts the error
    to a tenth of what it was, given that r is known already. The model is
-   assumed. A start dropped wrongly costs a start, never admits a root. -/
+   assumed, and only local: a long step can land beside r on its way to
+   another root. So the start must be within a twentieth of a cell of r. A start dropped wrongly costs a start, never admits a root. -/
 namespace NewtonBasin
 open Lean.Grind
 variable {R : Type} [CommRing R]
