@@ -4,12 +4,14 @@
 //
 // The arm stands at `theta` from the reference up the page, and its dimension reads it: the
 // assembly binds it to its crank angle `t`, and its timeline shows whatever instant the drawing is
-// shown at.  The disc is drawn in its own frame, turned to the pin, and everything in both banks
-// follows from where the pin is.
+// shown at.  The disc is drawn in its own frame, turned to the pin, on its own mid-plane in front
+// of the plate — `zdisc` clear of the plate's face, the plate drawn on *its* mid-plane — and
+// everything in both banks follows from where the pin is.
 
 use std
-use components.dims (R, rpin)
+use components.dims (R, rpin, tdisc, tp, zdisc)
 use components.parts
+use components.parts (abreast)
 use components.disc
 
 // `o` is the crank axis, seen end on, and `ref` the reference the angle is measured from.
@@ -25,7 +27,14 @@ component Crank(o: point, ref: line, theta: Angle) {
     // the clevis pin's end, seen on
     kp := circle(center: pin) hint(r: rpin)
     radius(rpin) kp
-    disc_axes := std.Turned(o, pin)
+  }
+  seat := components.parts.Station(o, d: tp / 2 + zdisc + tdisc / 2)
+  in seat.at {
+    o_z := point hint((o.x, o.y))
+    pin_z := point hint((pin.x, pin.y))
+    o_z abreast o
+    pin_z abreast pin
+    disc_axes := std.Turned(o_z, pin_z)
   }
   disc := components.disc.Disc(disc_axes)
 }

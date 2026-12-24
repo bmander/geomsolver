@@ -470,12 +470,18 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   and **one draw call for its faces and one for its edges** — never a mesh or a material a face;
   `parts.test.ts` holds the counts.  Its faces take **one material a colour** (and a ghost of
   it), standing a hair behind their depth so an edge wins against its own faces; its **edges**
-  are the mesh's own (`mesh::drawn`'s `sharp` — two faces meeting at more than `EDGE_TURN`, a
-  flat face's facets turning, a surface ending — and `tangent`, two faces meeting smoothly, a
-  round's run-out) as one fat line set (`LineSegments2`, about 1.25 px), sharp dark and tangent
-  lighter, the tangent ones left out by drawing fewer (View ▸ Tangent edges,
-  `SketchView.showTangentEdges`); and **a silhouette pass** draws the faces alone (layer
-  `FACES`) as view normals and depths into a float target, a quad then inking, one pixel in,
+  are its B-rep's own (`mesh::drawn`, `EvaluatedSolid::drawn`; #668), sharp or tangent as the two
+  faces' own normals meet along them (`brep::export::SMOOTH_EDGE`) and never by the facets beside
+  them, which a coarse display turns as far at a round's run-out as at a crease; the pieces of one
+  named face, split by a Boolean or a seam, run into each other with no edge.  A solid no exact
+  build stands for has its mesh's (two faces meeting at more than `EDGE_TURN`, a flat face's
+  facets turning, a surface ending).  They are one fat line set (`LineSegments2`, about 1.25 px),
+  sharp dark and tangent lighter, the tangent ones left out by drawing fewer (View ▸ Tangent
+  edges, `SketchView.showTangentEdges`), and `solventc --png` inks the same two
+  (`object_builder.rs`'s `a_rounds_run_out_is_inked_tangent_at_a_displays_facets`,
+  `a_shallow_crease_is_inked_sharp`, `cli.rs`'s
+  `a_png_inks_a_rounds_run_out_lighter_than_a_crease`); and **a silhouette pass** draws the faces
+  alone (layer `FACES`) as view normals and depths into a float target, a quad then inking, one pixel in,
   where a covered pixel meets the ground or its depth steps — one pass however many objects,
   nothing asked of the core per view (none where the renderer keeps no float target).  **Each
   object is its part's colour** (`Document.partColours`, `gcs_elab_part_colours_json`,

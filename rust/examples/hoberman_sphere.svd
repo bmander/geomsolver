@@ -1,0 +1,12 @@
+// Presentation of hoberman_sphere.sv. Model geometry is independent of this drawing.
+model m from "hoberman_sphere.sv"
+
+sheet drawing {
+  size A3
+  label "FRONT" at (74mm, 110mm)
+  label "TOP" at (206mm, 110mm)
+  label "SIDE" at (75mm, 260mm)
+  sketch front(m) from m.std.front at (80mm, 110mm) scale 0.6
+  sketch top(m) from m.std.top at (210mm, 110mm) scale 0.6
+  sketch side(m) from m.std.side at (80mm, 260mm) scale 0.6
+}
