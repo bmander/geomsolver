@@ -2018,6 +2018,8 @@ impl<'a> Arrangement<'a> {
         // still require a search. Each cache expires with this arrangement.
         let edges: Sides<Vec<_>> = Sides::new(n,|s| solids[s].edges().iter().map(|_| std::sync::OnceLock::new()).collect());
         let faces: Sides<Vec<_>> = Sides::new(n,|s| solids[s].faces().iter().map(|_| std::sync::OnceLock::new()).collect());
+        // (and the curves given with each face sampled once for all the edges read against them)
+        let samplings: Sides<Vec<super::meeting::Samplings>> = Sides::new(n,|s| solids[s].faces().iter().map(|_| Default::default()).collect());
         let read = crate::util::par::map_in_order(&asked.iter().zip(&known).collect::<Vec<_>>(),|&(&(s,other,i,fi,e,c,speed),known)| {
             let started = crate::util::clock::Instant::now();
             // an edge measured off its surfaces by more than the tolerance (a fitted contact's
@@ -2038,7 +2040,7 @@ impl<'a> Arrangement<'a> {
                 Some(Met::Same) => Meets::Along,
                 _ if edge.misses(face,tol,pad) => Meets::At(Vec::new()),
                 None => search(e.t),
-                Some(Met::On(curves,touches,given)) => on_known(c,e.t,speed,curves,touches,*given,surface,tol,search),
+                Some(Met::On(curves,touches,given)) => on_known(c,e.t,speed,curves,touches,*given,surface,tol,&samplings[other][fi],search),
             };
             // a reading refused where a surface of the edge's own rests on the other's
             let meets = match meets {
@@ -3077,7 +3079,9 @@ impl<'a> Arrangement<'a> {
         self.say.seeded(started.elapsed().as_secs_f64());
         // (only where both faces may be: a seed beyond their shared box traces nothing on them)
         let interior: Vec<V> = interior.into_iter().filter(|p| (0..3).all(|k| p[k] >= lo[k]-pad && p[k] <= hi[k]+pad))
-            .filter(|&p| !touches.touching(p) && !on_known(p)).collect();
+            .filter(|&p| !touches.touching(p) && !on_known(p))
+            // (one laid where an edge crosses is that crossing, a vertex, which `Known::interior` is not)
+            .filter(|&p| !seeds.iter().any(|&s| distance(s,p) <= tol.length())).collect();
         seeds.extend(&interior);
         self.say.tracing(faces,surfaces,&seeds);
         let started = crate::util::clock::Instant::now();
@@ -3784,7 +3788,7 @@ const STEEP: f64 = 0.1;
 /// stood within 1e-7 of the end piece it leaves at its corner over a run the search read boxes
 /// along for five seconds before refusing: the meeting given passes through that corner.)
 fn on_known(c: &Curve,t: [f64;2],speed: f64,curves: &[Curve],touches: &[V],given: bool,surface: &Surface,tol: Tol,
-    search: impl Fn([f64;2]) -> Meets) -> Meets {
+    samplings: &super::meeting::Samplings,search: impl Fn([f64;2]) -> Meets) -> Meets {
     let reach = tol.on_curve();
     let domain = |g: &Curve| super::geom::curve_domain(g)
         .unwrap_or(if matches!(g,Curve::Line {..}) { [f64::NEG_INFINITY,f64::INFINITY] } else { [0.,1.] });
@@ -3872,12 +3876,19 @@ fn on_known(c: &Curve,t: [f64;2],speed: f64,curves: &[Curve],touches: &[V],given
     // each sampled crossing, and how steeply the edge crosses the curve there
     let mut steep: Vec<f64> = Vec::new();
     let mut near: Vec<[f64;2]> = Vec::new();
+    // (the edge sampled once for them all, and each curve once for every edge read against it, but a
+    // line, whose stretch is the edge's own shadow on it)
+    let own = std::cell::OnceCell::new();
+    let edge = || own.get_or_init(|| super::meeting::Chorded::new(c,t));
     for &g in &sampled {
         let span = span(g);
+        let (kept,alone);
+        let of_g = if matches!(g,Curve::Line {..}) { alone = super::meeting::Chorded::new(g,span); &alone }
+            else { kept = samplings.of(g,span); kept.get().expect("sampled as it was handed over") };
         let (at,windows): (Vec<(f64,Option<f64>)>,Vec<[f64;2]>) = match cut_crossings(c,t,g,span,tol) {
-            Some(at) => (at.into_iter().map(|s| (s,None)).collect(),super::meeting::near(c,t,&[(g,span)],reach)),
+            Some(at) => (at.into_iter().map(|s| (s,None)).collect(),super::meeting::near(edge(),of_g,reach)),
             None => {
-                let (at,windows) = super::meeting::crossings_near(c,t,g,span,reach);
+                let (at,windows) = super::meeting::crossings_near(c,edge(),g,of_g,reach);
                 (at.into_iter().map(|(s,u,_)| (s,Some(u))).collect(),windows)
             }
         };

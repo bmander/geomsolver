@@ -187,15 +187,16 @@ pub(crate) fn read_back(session: &native::Session,b: &gcs_core::brep::topo::Brep
 /// meshed within the rest of it and the field is probed as near as it says; without one the
 /// export keeps its gross bars (`Tolerance`). The core's kernel gives what it built to `seen`, the
 /// sketch the run's pictures read (#592).
-pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,tolerance: Option<Tolerance>,seen: Option<&Sketch>)
+pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,colour: Option<[f64;3]>,tolerance: Option<Tolerance>,
+    seen: Option<&Sketch>)
     -> Result<(),ExportRefusal> {
-    if rust_kernel() { return brep::export(sk,body,step,stl,tolerance,seen) }
+    if rust_kernel() { return brep::export(sk,body,step,stl,colour,tolerance,seen) }
     #[cfg(feature="occt")]
     {
         use progress::stage;
         use gcs_core::solid::export::AtStage;
-        // OCCT builds no B-rep of the core's to give the pictures
-        let _ = seen;
+        // OCCT builds no B-rep of the core's to give the pictures, and writes no colour
+        let _ = (seen,colour);
         progress::start();
         let recipe = body.recipe.as_ref().map_err(Clone::clone).at(Stage::Blank)?;
         // a cut of a union's sweep is built as each member's by the core's kernel alone (#684 C)

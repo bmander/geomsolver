@@ -2984,7 +2984,7 @@ bound, `v(m)` the carried point's own velocity and `A` its acceleration bound wh
 `MOST_READS`). Gates: `swept_general::a_flanks_wall_is_read_only_past_its_fold_and_its_crossing_is_given`,
 `membership_settles_a_hair_outside_where_the_tool_passes_close_by`; brep-bench's
 `hypoid-gear-cut-by-its-pinion` is built (`the_hypoid_gears_tooth_space_is_cut_by_its_pinion`, slow:
-its volume and area cadrs's within 7e-10 and 2e-9), in 59 s on four cores (156 before the trim within
+its volume and area cadrs's within 7e-10 and 2e-9, no trim refused on the way), in 25 s on four cores (156 before the trim within
 the reach first, the judge's mesh and the pairs across the cores), within the bench's two minutes.
 **A plane face sliding in its own plane at an instant** (#1040, `general::slides`, `Tool::first`,
 `rate2`): any rigid motion may pass an instant where a plane face's normal lies along the twist's
