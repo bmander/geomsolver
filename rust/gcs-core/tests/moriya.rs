@@ -22,7 +22,7 @@ fn moriya() -> Elaborated {
     fixtures::read_beside(&source, &project(), &mut |_, text| text)
 }
 
-/// The document is in inches and the sketch in millimetres.
+/// The document and its sketch are in inches; a solid built exactly is in millimetres.
 const IN: f64 = 25.4;
 
 /// The named solid's volume, built exactly, is `want` cubic inches to a part in a million.
@@ -59,7 +59,7 @@ fn the_pistons_are_a_quarter_turn_apart() {
     };
     let hangs = |rod: f64, turned: f64| {
         let (s, c) = turned.to_radians().sin_cos();
-        IN * (0.5 * c - (rod * rod - 0.25 * s * s).sqrt())
+        0.5 * c - (rod * rod - 0.25 * s * s).sqrt()
     };
     for t in [0.0, 60.0, 90.0, 200.0, 305.0] {
         stand(&mut e.sketch, "t", t).expect("reached");
