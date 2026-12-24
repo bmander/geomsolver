@@ -1607,8 +1607,8 @@ unless a rule names another.
   On a smooth domain every cell meets radius–edge 2 and a 12° dihedral
   (`a_ball_is_filled_with_fair_cells_and_curved_elements_on_its_sphere`, the torus, the
   ellipsoid). With features, every cell left bad has a protecting ball's centre for a corner
-  (`Volume::protected`; the cube, 19 of 2,639 cells, least dihedral 7.8°; the cylinder, 5 of
-  3,624).
+  (`Volume::protected`; the cube, 21 of 2,639 cells, least dihedral 10.2°; the cylinder, 3 of
+  3,624, 12.1°).
 
 - **A sliver lying on the boundary is peeled** (#510; `refine/volume.rs`'s `peel`,
   `VolumeReport::peeled`). A cell two or three of whose faces are restricted facets has every
@@ -1625,6 +1625,20 @@ unless a rule names another.
   is. Peeled, the rod's least dihedral is 3.9° at that size (1.9° at its reading's, where it was
   0.8°), its six peeled cells 6e-5 of its volume, and CG agrees with the factor to 2e-11
   (`a_sliver_on_the_boundary_is_peeled`).
+
+- **A flat cell with a corner inside is settled by moving it** (#510; `refine/volume.rs`'s
+  `settle`, `VolumeReport::moved`). A cell left for a protecting ball may be flat and have a corner
+  off the boundary, which no peel can take. Its corners inside are tried in turn, each moved to
+  where the worst of the cells about it is least bad by `Cells::badness`, the criteria refinement
+  reads, and the best move is kept. No cell may turn over, and no vertex of the boundary moves, so
+  the surface is the refinement's. The worst cell goes first, for at most `PASSES` passes. It
+  betters the worst and does not promise the criteria: a cell all of whose corners are on the
+  boundary is not reached, and the count of bad cells may rise by a few that are barely bad. A
+  cube's least dihedral is 10° or more where it was 7.8° and 5.0°
+  (`a_flat_cell_beside_a_feature_is_settled_by_its_corner_inside`). One such cell set CG's count:
+  the library's rod (`sized_conrod`) driven to sag 0.285mm and 0.30mm held one of 0.12° and one of
+  0.53°, the slowest modes of the preconditioned stiffness stood on their corners, and CG took 70
+  and 51 iterations where 0.28mm, its flattest 6°, took 36. Settled, all three take 35.
 
 - **The quadratic element is TET10, its nodes numbered as CalculiX numbers them**
   (`tetra::Tet10`, `EDGES`). The corners come first, then the edges 0–1, 1–2, 2–0, 0–3, 1–3,

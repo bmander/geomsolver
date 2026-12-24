@@ -291,3 +291,25 @@ fn a_filling_refinement_steps_through_its_stages_and_is_deterministic() {
     assert_eq!(v.elements,again.elements);
     assert!(v.nodes.iter().zip(&again.nodes).all(|(a,b)| a.map(f64::to_bits) == b.map(f64::to_bits)));
 }
+
+/// **A flat cell refinement left beside a feature is settled by its corner inside** (#510;
+/// `refine/volume.rs`'s `settle`): a cube at two sizes, its edges' protecting balls holding
+/// refinement off the cells beside them, left cells of 7.8° and 5.0°.  With their corners inside
+/// moved, every cell keeps 10°, no vertex of the boundary has moved off the cube, and the cells
+/// fill it exactly.
+#[test]
+fn a_flat_cell_beside_a_feature_is_settled_by_its_corner_inside() {
+    for size in [0.2,0.26] {
+        let (_,edges) = cube_edges(0.5);
+        let side = |p: P| p[0].abs().max(p[1].abs()).max(p[2].abs())-0.5;
+        let v = volume(&mut |p| side(p),[0.;3],1.,&edges,&criteria(size),&cells(size)).unwrap();
+        eprintln!("cube at {size}: {} cells, {} vertices moved, least dihedral {}",v.tets.len(),v.report.moved,v.report.least_dihedral);
+        assert!(v.report.moved > 0);
+        assert!(v.report.least_dihedral >= 10.,"at {size}: least dihedral {}",v.report.least_dihedral);
+        assert_eq!(conforming(&v),1);
+        quadratic(&v);
+        bad_only_at_balls(&v,&cells(size));
+        for &i in v.boundary.iter().flatten() { assert!(side(v.vertices[i as usize]).abs() < 1e-9,"vertex {i} is off the cube"); }
+        assert!((v.linear_volume()-1.).abs() < 1e-9,"linear volume {}",v.linear_volume());
+    }
+}
