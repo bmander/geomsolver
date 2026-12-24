@@ -2418,6 +2418,63 @@ test('a thickness typed or dragged rewrites the solid in place, in the click\'s 
   assert.equal(view.source, before, 'the sizing joined the extrusion\'s own undo step');
 });
 
+/** A double-click where the eye sees a point of space, as the browser sends one: two clicks, then
+ *  the double-click. */
+function doubleClickAt(view: SketchView, p: [number, number, number]): void {
+  const at = pointer(...seenAt(view, p));
+  const cv = canvasOf(view);
+  for (let k = 0; k < 2; k++) {
+    cv.fire('pointerdown', at);
+    cv.fire('pointerup', at);
+  }
+  cv.fire('dblclick', at);
+}
+
+test('a double-click on a solid opens its size again, written as a step of its own', () => {
+  const view = docView(EXTRUDING
+    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5 - 3, to: 0))\n');
+  view.orbit = { az: 0.6, el: 0.5 };
+  const before = view.source;
+  // a prism's front, at its face in the front plane
+  doubleClickAt(view, [10, 0, 30]);
+  assert.deepEqual(view.liveExtent, { kind: 'extrusion', solid: 'block', way: 'behind', d: 8 });
+  // left at the size it had, its text stands
+  assert.equal(view.commitExtent('8'), null);
+  assert.equal(view.source, before);
+  assert.equal(view.commitExtent('12'), null);
+  const sized = 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -12, to: 0))';
+  assert.ok(view.source.includes(sized), view.source);
+  assert.equal(view.commitExtent('14'), null);
+  assert.ok(view.source.includes('from: -14, to: 0'), view.source);
+  // a press on nothing is done with it, and the sizing is one undo step
+  click(view, 300, 300);
+  assert.equal(view.liveExtent, null);
+  view.undo();
+  assert.equal(view.source, before);
+});
+
+test('a double-click on a body opens the operand its face is of, and says what has no size', () => {
+  const said: string[] = [];
+  const view = docView(EXTRUDING + 'use std.solids (union)\n'
+    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5, to: 0))\n'
+    + 'boss := solid(std.solids.Prism(face(pq, qr, rs, sp), from: -9, to: 0))\n'
+    + 'body := solid(block)\nboss union body\n');
+  view.onStatus = (m) => said.push(m);
+  view.orbit = { az: 0.6, el: 0.5 };
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+  doubleClickAt(view, [85, 0, 5]);
+  assert.deepEqual(view.liveExtent, { kind: 'extrusion', solid: 'boss', way: 'behind', d: 9 });
+  view.endExtent();
+  // ends uneven about its face are two numbers, and neither is the one to change
+  const uneven = docView(EXTRUDING
+    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5, to: 2))\n');
+  uneven.onStatus = (m) => said.push(m);
+  uneven.orbit = { az: 0.6, el: 0.5 };
+  doubleClickAt(uneven, [10, -2, 30]);
+  assert.equal(uneven.liveExtent, null);
+  assert.ok(said.some((m) => /change it where it is written/.test(m)), said.join('\n'));
+});
+
 test('with a body selected an extrusion joins it, cuts it with ⌥, and cuts through with ⌥⇧', () => {
   const view = extruding('block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5, to: 0))\n');
   const block = (): SolidPick => ({
