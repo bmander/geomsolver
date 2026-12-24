@@ -26,7 +26,7 @@ use crate::geom::{Surface,Uv};
 use crate::query::Located;
 use crate::topo::{Brep,EdgeCurve,FaceId,VertexId};
 use crate::trajectory::Twist;
-use crate::util::space::{distance,dot,norm,scale,sub};
+use crate::util::space::{add,distance,dot,norm,scale,sub};
 use super::closed::Unbuilt;
 use super::trim::Reach;
 use crate::trajectory::Trajectory;
@@ -706,7 +706,7 @@ impl<'a> Smooth<'a> {
     /// **How a followed curve stands to its fold** (`second_rate`, `Folding`): read at its ends and
     /// held points, `F″` within `FOLD_ROUNDING` of the terms it is made of read as nought.
     pub fn folding(&self,f: &Followed,w: &Twist,dw: &Twist) -> Result<Folding,Unbuilt> {
-        let Followed::Curve {group,ends,uv} = f else { return Ok(Folding::Real) };
+        let Followed::Curve {group,ends,uv,..} = f else { return Ok(Folding::Real) };
         let s = self.group_surface(*group).0;
         let unread = || Unbuilt::failed("the fold of a contact curve not read");
         let at = |u: Uv| -> Result<f64,Unbuilt> { self.second_rate(*group,u,w,dw).ok_or_else(unread) };
@@ -732,7 +732,7 @@ impl<'a> Smooth<'a> {
     /// curve's ends, met twice beside one of them, where a fold stands as it leaves the curve), and
     /// its held points read again from there to its other end.
     pub fn clipped(&self,f: Followed,end: usize,w: &Twist,dw: &Twist) -> Result<Followed,Unbuilt> {
-        let Followed::Curve {group,ends,uv} = f else { return Ok(f) };
+        let Followed::Curve {group,ends,uv,on} = f else { return Ok(f) };
         let lost = || Unbuilt::failed("the fold of a contact curve not found");
         let n = uv.len();
         let rate = |u: Uv| self.second_rate(group,u,w,dw).ok_or_else(lost);
@@ -749,11 +749,11 @@ impl<'a> Smooth<'a> {
         let Some(k) = values.windows(2).position(|x| (x[0] < 0.) != (x[1] < 0.)) else {
             let most = values.iter().fold(0f64,|m,v| m.max(v.abs()));
             let at = values[if end == 0 { 0 } else { values.len()-1 }];
-            if at >= -1e-4*most { return Ok(Followed::Curve {group,ends,uv}) }
+            if at >= -1e-4*most { return Ok(Followed::Curve {group,ends,uv,on}) }
             // (or at its other end, past which it is buried: the curve shrunk to that end, the
             // wall's row a point where it pinches)
             let (k,q) = if end == 0 { (values.len()-1,ends[1]) } else { (0,ends[0]) };
-            if values[k] >= -1e-4*most { return Ok(Followed::Curve {group,ends:[q,q],uv:vec![at_uv(k);n]}) }
+            if values[k] >= -1e-4*most { return Ok(Followed::Curve {group,ends:[q,q],uv:vec![at_uv(k);n],on}) }
             return Err(Unbuilt::failed(format!("the fold of a contact curve not found: F″ {values:?} along it, its end {end} buried")))
         };
         // the fold between the two points either side of it, by false position on the chord between
@@ -787,7 +787,7 @@ impl<'a> Smooth<'a> {
             let held = chord.iter().enumerate().map(|(i,&u)| self.on_curve(group,w,new[0],new[1],(i+1) as f64/(n+1) as f64,u)).collect();
             self.threaded(group,w,new[0],new[1],held,chord[0])
         }).ok_or_else(|| Unbuilt::failed(format!("a contact curve clipped at its fold not read, {} long, the fold at {f0}",distance(new[0],new[1]))))?;
-        Ok(Followed::Curve {group,ends:new,uv:held})
+        Ok(Followed::Curve {group,ends:new,uv:held,on})
     }
 
     /// **The contact read at an instant, held for tracking** (`State`): its roots, and each curve's
@@ -843,6 +843,78 @@ impl<'a> Smooth<'a> {
         match t { Tie::Root(k) => state.roots[k].x,Tie::Tip {chain,last} => if last { self.chains[chain].edges.len() as f64 } else { 0. } }
     }
 
+    /// Per root of `state`, whether an alive piece ends at it.
+    fn live(&self,state: &State) -> Vec<bool> {
+        let mut live = vec![false;state.roots.len()];
+        for (piece,_) in state.pieces.iter().zip(&state.alive).filter(|x| *x.1) {
+            let ends = match piece { Held::Curve {ends,..} => ends.map(Tie::Root),Held::Stretch {ends,..} => *ends };
+            for t in ends { if let Tie::Root(k) = t { live[k] = true } }
+        }
+        live
+    }
+
+    /// The root `k` of `state` along its chain under `w`, sought from where it was no farther than
+    /// half way to its group's next either way (`root_between`), of those `live`.
+    fn sought(&self,state: &State,live: &[bool],k: usize,w: &Twist) -> Option<f64> {
+        let r = state.roots[k];
+        let mut within = [f64::NEG_INFINITY,f64::INFINITY];
+        for (i,q) in state.roots.iter().enumerate() {
+            if i == k || q.chain != r.chain || q.group != r.group || !live[i] { continue }
+            let mid = 0.5*(q.x+r.x);
+            if q.x < r.x { within[0] = within[0].max(mid) } else if q.x > r.x { within[1] = within[1].min(mid) }
+        }
+        self.root_between(r.chain,r.group,r.x,w,within)
+    }
+
+    /// **The end of another chain `group`'s boundary runs on along from an end of chain `c`**: the
+    /// one other sharp edge of the group's faces at the vertex there, where it is the end of a
+    /// chain. None where there is none or more than one, or it is `c` itself, come round.
+    fn runs_on(&self,c: usize,last: bool,group: usize) -> Option<(usize,bool)> {
+        let v = self.chain_ends(c)[last as usize];
+        let mut found = None;
+        for (d,chain) in self.chains.iter().enumerate() {
+            if !chain.groups.contains(&group) { continue }
+            for (end,&u) in self.chain_ends(d).iter().enumerate() {
+                if u != v || (d,end == 1) == (c,last) { continue }
+                if d == c || found.replace((d,end == 1)).is_some() { return None }
+            }
+        }
+        found
+    }
+
+    /// **A root run off its chain's end, followed over the vertex there** (`advance`, `followed`):
+    /// `group`'s contact is a curve on its faces, and where its end comes to a corner of the group's
+    /// boundary it goes on along the boundary's next edge — the thread's flank's, from its crest's
+    /// edge onto its end face's. The root `k` of `state`, lost on its chain under `w` (`sought`)
+    /// within half an edge of its end with none of its group's between, sought on the group's next
+    /// chain from the vertex, no farther than half way to the first root held there: its place there,
+    /// and the end of the chain it left and of the one it came to. None where it is not found there,
+    /// so a root lost any other way is lost still.
+    fn passed(&self,state: &State,live: &[bool],k: usize,w: &Twist) -> Option<(Root,[Tie;2])> {
+        let r = state.roots[k];
+        let n = self.chains[r.chain].edges.len() as f64;
+        let last = n-r.x < r.x;
+        if (if last { n-r.x } else { r.x }) > 0.5 { return None }
+        let beyond = |x: f64| if last { x > r.x } else { x < r.x };
+        if state.roots.iter().enumerate().any(|(i,q)| i != k && live[i] && q.chain == r.chain && q.group == r.group && beyond(q.x)) { return None }
+        let (d,end) = self.runs_on(r.chain,last,r.group)?;
+        let m = self.chains[d].edges.len() as f64;
+        let from = if end { m } else { 0. };
+        let mut within = [0.,m];
+        for (i,q) in state.roots.iter().enumerate() {
+            if !live[i] || q.chain != d || q.group != r.group { continue }
+            let mid = 0.5*(from+q.x);
+            if end { within[0] = within[0].max(mid) } else { within[1] = within[1].min(mid) }
+        }
+        // (at the vertex itself, to the rounding, `g` nought to it there and neither chain's side of it
+        // sure of a change of sign: the instant a band ends where the root passes is such a one)
+        let x = self.root_between(d,r.group,from,w,within).or_else(|| {
+            let v = norm(w.velocity(self.chain_at(d,from)));
+            self.chain_g(d,r.group,from,w).filter(|g| g.abs() <= AT_VERTEX*v).map(|_| from)
+        })?;
+        Some((Root {chain:d,group:r.group,x},[Tie::Tip {chain:r.chain,last},Tie::Tip {chain:d,last:end}]))
+    }
+
     /// **The tracked contact carried on to the instant `w`** (`State`): each root sought along its
     /// chain from where it was, each curve's points from where they were, the chord's ends moved;
     /// a piece whose root or point is lost, whose roots on a chain pass one another or meet, or
@@ -851,27 +923,30 @@ impl<'a> Smooth<'a> {
     /// no longer alive.
     pub fn advance(&self,state: &State,w: &Twist) -> State {
         let size = self.brep.size();
-        // (each root sought no farther than half way to its group's next on the chain either way,
-        // of those an alive piece ends at)
-        let mut live = vec![false;state.roots.len()];
-        for (piece,_) in state.pieces.iter().zip(&state.alive).filter(|x| *x.1) {
-            let ends: Vec<Tie> = match piece { Held::Curve {ends,..} => ends.map(Tie::Root).to_vec(),Held::Stretch {ends,..} => ends.to_vec() };
-            for t in ends { if let Tie::Root(k) = t { live[k] = true } }
-        }
-        let roots: Vec<Option<f64>> = state.roots.iter().enumerate().map(|(k,r)| {
-            let mut within = [f64::NEG_INFINITY,f64::INFINITY];
-            for (i,q) in state.roots.iter().enumerate() {
-                if i == k || q.chain != r.chain || q.group != r.group || !live[i] { continue }
-                let mid = 0.5*(q.x+r.x);
-                if q.x < r.x { within[0] = within[0].max(mid) } else if q.x > r.x { within[1] = within[1].min(mid) }
-            }
-            self.root_between(r.chain,r.group,r.x,w,within)
-        }).collect();
+        let live = self.live(state);
+        let roots: Vec<Option<f64>> = (0..state.roots.len()).map(|k| self.sought(state,&live,k,w)).collect();
         let mut alive = state.alive.clone();
         let mut next = state.clone();
         for (k,r) in roots.iter().enumerate() { if let Some(x) = r { next.roots[k].x = *x } }
         // (roots on one chain in their order, kept, and apart)
         let mut lost_roots: Vec<bool> = roots.iter().map(Option::is_none).collect();
+        // (a root run off its chain's end over the vertex there, onto its group's next chain: the
+        // stretch it ended ends at the chain's end now, or is gone if it ran from there; the one
+        // that ended at the other chain's end there, if any, at the root)
+        for k in 0..state.roots.len() {
+            if roots[k].is_some() || !live[k] { continue }
+            let Some((root,[from,to])) = self.passed(state,&live,k,w) else { continue };
+            next.roots[k] = root;
+            lost_roots[k] = false;
+            for (p,piece) in next.pieces.iter_mut().enumerate() {
+                let Held::Stretch {ends,..} = piece else { continue };
+                if !alive[p] { continue }
+                if let Some(i) = ends.iter().position(|&t| t == Tie::Root(k)) {
+                    if ends[1-i] == from { alive[p] = false } else { ends[i] = from }
+                } else if let Some(i) = ends.iter().position(|&t| t == to) { ends[i] = Tie::Root(k) }
+            }
+        }
+        let tied = next.pieces.clone();
         // (the stretches whose end passes to another root: the stretch, its end, and the root)
         let mut swapped: Vec<(usize,usize,usize)> = Vec::new();
         for c in 0..self.chains.len() {
@@ -943,7 +1018,7 @@ impl<'a> Smooth<'a> {
                         if next.roots[k].chain == c && next.roots[k].group == group
                             && (next.roots[k].x-x0).abs().min((next.roots[k].x-x).abs()) <= 1. { lost_roots[k] = true }
                     }
-                    for (p,piece) in state.pieces.iter().enumerate() {
+                    for (p,piece) in tied.iter().enumerate() {
                         if let Held::Stretch {chain,ends} = piece {
                             let (a,b) = (self.tie_x(&next,ends[0]),self.tie_x(&next,ends[1]));
                             if *chain == c && a.min(b) <= x && a.max(b) >= x0 { alive[p] = false }
@@ -955,7 +1030,7 @@ impl<'a> Smooth<'a> {
         for &(p,end,k) in &swapped {
             if let Held::Stretch {ends,..} = &mut next.pieces[p] { ends[end] = Tie::Root(k) }
         }
-        for (p,piece) in state.pieces.iter().enumerate() {
+        for (p,piece) in tied.iter().enumerate() {
             if !alive[p] { continue }
             match piece {
                 Held::Stretch {ends,..} => {
@@ -1099,7 +1174,9 @@ pub fn periodic(path: &Trajectory,roll: [f64;2]) -> Result<Option<Periodic>,Unbu
 /// and a period behind, and which piece each becomes a period on (`next`) and which became it
 /// (`before`). A piece's life runs through the pieces it becomes, period after period: at
 /// `s0 + k t + τ` it is the piece `next` carries it to `k` times, at `τ` into the period ahead —
-/// before `s0`, the piece that became it, and before the first of those, its own history behind.
+/// before `s0`, the piece that became it, and before the first of those, its own history behind;
+/// a piece one of the two trackings lost on the way and the other did not is the other's
+/// (`Lives::place`).
 /// A piece `next` carries onto one held from the other end (`turned`: a stretch whose roots
 /// passed through each other on the way) is that one walked back (`Lives::walked`).
 pub struct Lives { pub s0: f64,pub t: f64,pub ahead: Period,pub behind: Period,pub next: Vec<Option<usize>>,pub before: Vec<Option<usize>>,pub turned: Vec<bool> }
@@ -1112,8 +1189,16 @@ impl Lives {
         let ahead = read.period(state.clone(),path,s0,t)?;
         let behind = read.period(state,path,s0,-t)?;
         let shift = read.shift(&ahead);
-        let next: Vec<Option<usize>> = shift.iter().map(|x| x.map(|x| x.0)).collect();
-        let turned: Vec<bool> = shift.iter().map(|x| x.is_some_and(|x| x.1)).collect();
+        let mut next: Vec<Option<usize>> = shift.iter().map(|x| x.map(|x| x.0)).collect();
+        let mut turned: Vec<bool> = shift.iter().map(|x| x.is_some_and(|x| x.1)).collect();
+        // (one the tracking ahead lost, followed all the period from the piece it becomes back: the
+        // same life, read the other way)
+        let mut made = vec![false;next.len()];
+        for q in next.iter().flatten() { made[*q] = true }
+        for (p,back) in read.shift(&behind).into_iter().enumerate() {
+            let Some((q,turn)) = back else { continue };
+            if next[q].is_none() && !made[p] { next[q] = Some(p); turned[q] = turn; made[p] = true }
+        }
         let mut before = vec![None;next.len()];
         for (p,q) in next.iter().enumerate() { if let Some(q) = q { before[*q] = Some(p) } }
         Ok(Lives {s0,t,ahead,behind,next,before,turned})
@@ -1130,41 +1215,32 @@ impl Lives {
     /// **Where the life of the piece `p` (of the contact at `s0`) is at the station `m`** (the
     /// instant `s0 + m t / STATIONS`): the tracking holding it there, its piece there, and that
     /// tracking's station. None where it is not alive.
-    pub fn member(&self,p: usize,m: i64) -> Option<(&Period,usize,usize)> {
-        let n = STATIONS as i64;
-        let (k,j) = (m.div_euclid(n),m.rem_euclid(n) as usize);
-        let mut q = p;
-        if k >= 0 {
-            for _ in 0..k { q = self.next[q]? }
-            return self.ahead.states[j].alive[q].then_some((&self.ahead,q,j))
-        }
-        for i in 1..=-k {
-            match self.before[q] {
-                Some(r) => q = r,
-                // (before the first piece that became it: its own history behind `s0`, the
-                // period just before its own start)
-                None if i == -k => {
-                    let jb = STATIONS-j;
-                    return self.behind.states[jb].alive[q].then_some((&self.behind,q,jb))
-                }
-                None => return None,
-            }
-        }
-        self.ahead.states[j].alive[q].then_some((&self.ahead,q,j))
-    }
+    pub fn member(&self,p: usize,m: i64) -> Option<(&Period,usize,usize)> { self.place(p,m).map(|(data,q,j,_)| (data,q,j)) }
 
     /// **Whether the life of the piece `p` is, at the station `m`, its piece there walked back**
     /// (`Lives::member`): carried onto one held from the other end an odd number of times on the
     /// way, either side of `s0`.
-    pub fn walked(&self,p: usize,m: i64) -> bool {
-        let k = m.div_euclid(STATIONS as i64);
+    pub fn walked(&self,p: usize,m: i64) -> bool { self.place(p,m).is_some_and(|x| x.3) }
+
+    /// `member`, and whether it is walked back there (`walked`): the piece `p` becomes, or that became
+    /// it, whole periods from it, read in the tracking ahead of `s0`, or where that lost it in the
+    /// tracking behind of the piece it becomes a period on (the history of `p`'s own where nothing
+    /// became it).
+    fn place(&self,p: usize,m: i64) -> Option<(&Period,usize,usize,bool)> {
+        let n = STATIONS as i64;
+        let (k,j) = (m.div_euclid(n),m.rem_euclid(n) as usize);
         let (mut q,mut back) = (p,false);
-        if k >= 0 {
-            for _ in 0..k { let Some(r) = self.next[q] else { break }; back ^= self.turned[q]; q = r }
-        } else {
-            for _ in 0..-k { let Some(r) = self.before[q] else { break }; back ^= self.turned[r]; q = r }
+        let behind = |q: usize,back: bool| self.behind.states[STATIONS-j].alive[q].then_some((&self.behind,q,STATIONS-j,back));
+        for _ in 0..k { back ^= self.turned[q]; q = self.next[q]? }
+        for i in 1..=-k {
+            match self.before[q] {
+                Some(r) => { back ^= self.turned[r]; q = r }
+                None if i == -k => return behind(q,back),
+                None => return None,
+            }
         }
-        back
+        if self.ahead.states[j].alive[q] { return Some((&self.ahead,q,j,back)) }
+        behind(self.next[q]?,back^self.turned[q])
     }
 
     /// The instant of station `m`.
@@ -1173,16 +1249,25 @@ impl Lives {
 
 /// How far past the reach a piece is read as reaching it (`Smooth::reaching`), as a part of the
 /// reach's radius: the stations read it only where they stand.
-const NEAR_REACH: f64 = 0.02;
+const NEAR_REACH: f64 = 0.005;
+
+/// How many chords a stretch is read in against the reach (`Smooth::reaching`).
+const LOOKED: usize = 32;
 
 impl<'a> Smooth<'a> {
     /// **Whether piece `q` of `state` stands near `reach` posed at `s`** (`NEAR_REACH`), and if so
-    /// whether within it: None where not near.
+    /// whether within it, read all along the piece: None where not near.
     pub fn reaching(&self,state: &State,q: usize,pose: &crate::trajectory::Pose,reach: &Reach) -> Option<bool> {
         let Reach::Turned {o,z,inner,r,span,lean} = *reach else { return Some(true) };
         let m = NEAR_REACH*r;
         let near = Reach::Turned {o,z,inner:inner-m,r:r+m,span:[span[0]-m,span[1]+m],lean};
-        let posed: Vec<V> = self.piece_points(state,q,8).iter().map(|&x| pose.point(x)).collect();
+        // (read all along the piece, no two points farther apart than half the margin: a corner of it
+        // within the reach, the points either side past it, is met near it at the least)
+        let along: Vec<V> = self.piece_points(state,q,LOOKED).iter().map(|&x| pose.point(x)).collect();
+        let posed: Vec<V> = along.windows(2).flat_map(|w| {
+            let n = (2.*distance(w[0],w[1])/m).ceil().max(1.) as usize;
+            (0..n).map(move |i| add(w[0],scale(sub(w[1],w[0]),i as f64/n as f64)))
+        }).chain(along.last().copied()).collect();
         let holds = |r: &Reach,y: V| r.holds(dot(sub(y,o),z),crate::geom::off_axis(y,o,z)) == Some(true);
         if posed.iter().any(|&y| holds(reach,y)) { return Some(true) }
         posed.iter().any(|&y| holds(&near,y)).then_some(false)
@@ -1192,34 +1277,57 @@ impl<'a> Smooth<'a> {
     /// roots sought from where they were, its points from where they were.
     pub fn followed(&self,state: &State,q: usize,w: &Twist) -> Result<Followed,Unbuilt> {
         let lost = || Unbuilt::failed("a root of the contact lost between two stations");
-        let root = |k: usize| -> Result<f64,Unbuilt> { let r = state.roots[k]; self.root_near(r.chain,r.group,r.x,w).ok_or_else(lost) };
+        let live = self.live(state);
+        // (a root on its chain, or over the vertex at its end, onto the group's next)
+        let root = |k: usize| -> Result<(Root,Option<Tie>),Unbuilt> {
+            match self.sought(state,&live,k,w) {
+                Some(x) => Ok((Root {x,..state.roots[k]},None)),
+                None => self.passed(state,&live,k,w).map(|(r,[from,_])| (r,Some(from))).ok_or_else(lost),
+            }
+        };
         Ok(match &state.pieces[q] {
             Held::Curve {group,ends,uv} => {
-                let x = [root(ends[0])?,root(ends[1])?];
-                let ends_at = [self.chain_at(state.roots[ends[0]].chain,x[0]),self.chain_at(state.roots[ends[1]].chain,x[1])];
+                let x = [root(ends[0])?.0,root(ends[1])?.0];
+                let ends_at = x.map(|r| self.chain_at(r.chain,r.x));
+                let on = x.map(|r| (r.chain,false));
                 let n = uv.len();
                 let held: Vec<Option<Uv>> = uv.iter().enumerate().map(|(i,&u)| self.on_curve(*group,w,ends_at[0],ends_at[1],(i+1) as f64/(n+1) as f64,u)).collect();
                 let held = self.threaded(*group,w,ends_at[0],ends_at[1],held,uv[0]).ok_or_else(|| Unbuilt::failed("a contact curve's points lost between two stations"))?;
-                Followed::Curve {group:*group,ends:ends_at,uv:held}
+                Followed::Curve {group:*group,ends:ends_at,uv:held,on}
             }
             Held::Stretch {chain,ends} => {
                 // (an end at a root beside a gap, the root across it of the chain's other group
                 // passed through it since the station: the stretch ends at that one — `advance`'s
                 // stretches either side of a gap that closed and opened again, swapped)
-                let x = |t: Tie,other: Tie| -> Result<f64,Unbuilt> {
-                    let Tie::Root(k) = t else { return Ok(self.tie_x(state,t)) };
-                    let x = root(k)?;
+                let x = |t: Tie,other: Tie| -> Result<(f64,bool),Unbuilt> {
+                    let k = match t {
+                        Tie::Root(k) => k,
+                        // (a chain's end since a root ran off it, or to one runs on: a root come over
+                        // the vertex there from the group's other chain, at this instant on this one)
+                        Tie::Tip {..} => {
+                            let come = (0..state.roots.len()).find_map(|k| {
+                                if !live[k] || !self.chains[*chain].groups.contains(&state.roots[k].group) || self.sought(state,&live,k,w).is_some() { return None }
+                                self.passed(state,&live,k,w).filter(|x| x.1[1] == t).map(|x| x.0.x)
+                            });
+                            return Ok(come.map_or((self.tie_x(state,t),true),|x| (x,false)))
+                        }
+                    };
+                    let (at,off) = root(k)?;
+                    if let Some(end) = off { return Ok((self.tie_x(state,end),true)) }
+                    let x = at.x;
                     let r = state.roots[k];
                     let out = r.x-self.tie_x(state,other);
                     let across = state.roots.iter().enumerate().filter(|&(i,q)| i != k && q.chain == r.chain && (q.x-r.x)*out > 0.)
                         .min_by(|a,b| (a.1.x-r.x).abs().total_cmp(&(b.1.x-r.x).abs()));
                     if let Some((_,q)) = across.filter(|x| x.1.group != r.group) {
-                        if let Some(y) = self.root_near(q.chain,q.group,q.x,w) { if (y-x)*out < 0. { return Ok(y) } }
+                        if let Some(y) = self.root_near(q.chain,q.group,q.x,w) { if (y-x)*out < 0. { return Ok((y,false)) } }
                     }
-                    Ok(x)
+                    Ok((x,false))
                 };
                 let x = [x(ends[0],ends[1])?,x(ends[1],ends[0])?];
-                Followed::Stretch {chain:*chain,x,s:x.map(|x| self.arc(*chain,x))}
+                let on = x.map(|x| (*chain,x.1));
+                let x = x.map(|x| x.0);
+                Followed::Stretch {chain:*chain,x,s:x.map(|x| self.arc(*chain,x)),on}
             }
         })
     }
@@ -1228,7 +1336,7 @@ impl<'a> Smooth<'a> {
     /// along the chain for a stretch), in the tool's own place.
     fn along(&self,f: &Followed,w: f64,twist: &Twist) -> Result<V,Unbuilt> {
         match f {
-            Followed::Curve {group,ends,uv} => {
+            Followed::Curve {group,ends,uv,..} => {
                 // (a curve shrunk to a point, where its wall pinches: `Smooth::clipped`)
                 if w <= 0. || ends[0] == ends[1] { return Ok(ends[0]) }
                 if w >= 1. { return Ok(ends[1]) }
@@ -1250,7 +1358,7 @@ impl<'a> Smooth<'a> {
                 Ok(x)
             }
             // (walked by its length, smooth across the chain's vertices)
-            Followed::Stretch {chain,x,s:[a,b]} => {
+            Followed::Stretch {chain,x,s:[a,b],..} => {
                 if w <= 0. || w >= 1. { return Ok(self.chain_at(*chain,x[if w <= 0. { 0 } else { 1 }])) }
                 Ok(self.chain_at(*chain,self.at_arc(*chain,a+w*(b-a))))
             }
@@ -1259,9 +1367,11 @@ impl<'a> Smooth<'a> {
 }
 
 /// **How a run stands at an instant** (`candidates`): each piece's curve to its sweep's fold, and
-/// whether each two pieces one after the other are joined, the first's end the second's start.
+/// whether each two pieces one after the other are joined, the first's end the second's start, and
+/// which chain each end stands on and whether at its end (`Followed`): where a root passes over a
+/// vertex of the tool the rail it draws turns a corner.
 #[derive(Clone,Debug,PartialEq)]
-struct Shape { fold: Vec<Folding>,joined: Vec<bool> }
+struct Shape { fold: Vec<Folding>,joined: Vec<bool>,on: Vec<[(usize,bool);2]> }
 
 /// How near, as a part of the tool's size, two pieces' ends stand where they are joined
 /// (`candidates`): where a gap between two stretches closed and opened again, the two roots
@@ -1270,15 +1380,20 @@ const JOINED: f64 = 1e-8;
 
 /// A tracked piece followed on to an instant (`Smooth::followed`): a curve's ends and held points,
 /// or a stretch's ends' numbers along its chain and their lengths along it (`Smooth::arc`), read
-/// once for every point of it.
+/// once for every point of it; `on`, per end, the chain it stands on and whether at that chain's end
+/// (no root), which changes where a root passes over a vertex.
 #[derive(Clone,Debug)]
-pub enum Followed { Curve { group: usize,ends: [V;2],uv: Vec<Uv> },Stretch { chain: usize,x: [f64;2],s: [f64;2] } }
+pub enum Followed {
+    Curve { group: usize,ends: [V;2],uv: Vec<Uv>,on: [(usize,bool);2] },
+    Stretch { chain: usize,x: [f64;2],s: [f64;2],on: [(usize,bool);2] },
+}
 
 /// **How a contact curve stands to its sweep's fold** (`Smooth::folding`): wholly where the wall it
 /// sweeps is the boundary (`F″ ≥ 0`), wholly buried past the fold, folded once with the buried
-/// stretch at its end `0` or `1`, or folded more than once.
+/// stretch at its end `0` or `1`, folded more than once, or gone: no contact there at that instant,
+/// its life not begun or over (`candidates`).
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Folding { Real,Buried,Folded(usize),Mixed }
+pub enum Folding { Real,Buried,Folded(usize),Mixed,Gone }
 
 /// A ruled screw has S_uu = 0 and its other partials turn about the
 /// axis. Differencing these rates loses the sign beside a fold on the
@@ -1326,14 +1441,18 @@ pub(crate) fn second_rate_of([su,sv]: [V;2],second: impl FnOnce() -> (V,V,V),v: 
 
 /// How much of the terms `F″` is made of it is read as nought within (`Smooth::folding`): a curve
 /// whose fold stands at its root, at the instant the fold enters it, is folded at neither end.
-const FOLD_ROUNDING: f64 = 1e-9;
+const FOLD_ROUNDING: f64 = 1e-12;
+
+/// How much of a vertex's speed `n · v` there is read as nought within: a root passing over it, on
+/// it (`Smooth::passed`).
+const AT_VERTEX: f64 = 1e-12;
 
 impl Followed {
     /// The piece walked the other way.
     fn turned(self) -> Followed {
         match self {
-            Followed::Curve {group,ends,mut uv} => { uv.reverse(); Followed::Curve {group,ends:[ends[1],ends[0]],uv} }
-            Followed::Stretch {chain,x,s} => Followed::Stretch {chain,x:[x[1],x[0]],s:[s[1],s[0]]},
+            Followed::Curve {group,ends,mut uv,on} => { uv.reverse(); Followed::Curve {group,ends:[ends[1],ends[0]],uv,on:[on[1],on[0]]} }
+            Followed::Stretch {chain,x,s,on} => Followed::Stretch {chain,x:[x[1],x[0]],s:[s[1],s[0]],on:[on[1],on[0]]},
         }
     }
 }
@@ -1412,48 +1531,25 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     let mut candidates: Vec<Brep> = Vec::new();
     let mut given: Vec<crate::topo::Given> = Vec::new();
     let mut runs_read: Vec<Part> = Vec::new();
-    let mut taken: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
-    for line in &paths {
-        let n = line.len();
-        let reaching = |i: usize| !reaches[line[i].0].is_empty();
-        if !(0..n).any(reaching) { continue }
-        let at: std::collections::BTreeMap<usize,usize> = line.iter().enumerate().map(|(i,&(p,_))| (p,i)).collect();
-        // (how far along the path a period carries each piece, where it carries it along the path:
-        // a path's pattern may change along the tool, a turn of it on a cone's flanks not as many
-        // pieces at one end as at the other, and the path fold back on itself)
-        let shift: Vec<Option<i64>> = (0..n).map(|i| lives.next[line[i].0].and_then(|q| at.get(&q)).map(|&k| k as i64-i as i64)).collect();
-        // windows of one period: `|d|` pieces each carried `d` along the path, one of each orbit, the
-        // first reaching the blank and the last not, so no run of them wraps round the window;
-        // none of an orbit another window has taken
-        let mut i0 = 0;
-        while i0 < n {
-            let Some(d) = shift[i0].filter(|&d| d != 0) else { i0 += 1; continue };
-            let len = d.unsigned_abs() as usize;
-            if i0+len > n || !(i0..i0+len).all(|i| shift[i] == Some(d)) || !reaching(i0) || reaching(i0+len-1)
-                || (i0..i0+len).any(|i| taken.contains(&orbit[line[i].0])) { i0 += 1; continue }
-            for i in i0..i0+len { taken.insert(orbit[line[i].0]); }
-            let mut i = i0;
-            while i < i0+len {
-                if !reaching(i) { i += 1; continue }
-                let start = i;
-                while i < i0+len && reaching(i) { i += 1 }
-                let run: Vec<(usize,bool)> = line[start..i].to_vec();
+    let near = |p: usize| !reaches[p].is_empty();
+    let within = |p: usize| reaches[p].iter().any(|x| x.1);
+    let runs = chosen(&paths,&lives.next,&orbit,&near,&within);
+    let taken: std::collections::BTreeSet<usize> = runs.iter().flatten().map(|&(p,_)| orbit[p]).collect();
+    for run in runs {
+        {
+            {
                 let stations: Vec<(i64,bool)> = run.iter().flat_map(|&(p,_)| reaches[p].iter().copied()).collect();
                 // (a run only ever near the reach, never within it at a station, read as none: the
                 // margin is for what passes within it between stations)
-                let within: Vec<i64> = stations.iter().filter(|x| x.1).map(|x| x.0).collect();
-                let Some(&anchor) = within.first() else { continue };
-                let (m0,m1) = (stations.iter().map(|x| x.0).min().unwrap()-1,stations.iter().map(|x| x.0).max().unwrap()+1);
-                // (its span from a station a side of where it stands near, as far as the whole run is
-                // followed: a piece's contact may end, or its ends be handed on, just past the reach)
-                let followed = |m: i64| run.iter().all(|&(p,_)| lives.member(p,m).is_some());
-                let (mut a,mut b) = (anchor,anchor);
-                while a > m0 && followed(a-1) { a -= 1 }
-                while b < m1 && followed(b+1) { b += 1 }
-                if let Some(&m) = within.iter().find(|&&m| m < a || m > b || !followed(m)) {
-                    return Err(Unbuilt::failed(format!("a piece of the contact within the blank's reach is not followed over its life, at {}",lives.instant(m))))
+                if !stations.iter().any(|x| x.1) { continue }
+                let (a,b) = (stations.iter().map(|x| x.0).min().unwrap()-1,stations.iter().map(|x| x.0).max().unwrap()+1);
+                // (a piece's life ends where its contact does, or where it is lost: past the reach
+                // its wall is not asked, and within it it is not known whole)
+                for &(p,_) in &run {
+                    if let Some(&(m,_)) = reaches[p].iter().find(|&&(m,on)| on && m.abs() < bound && (lives.member(p,m-1).is_none() || lives.member(p,m+1).is_none())) {
+                        return Err(Unbuilt::failed(format!("a piece of the contact within the blank's reach is not followed over its life, at {}",lives.instant(m))))
+                    }
                 }
-                if crate::debug() && (a,b) != (m0,m1) { eprintln!("smooth: a run's span [{m0}, {m1}] followed over [{a}, {b}]") }
                 // **each curve clipped at its sweep's fold** (`Smooth::folding`, `general`'s chords
                 // clipped to theirs): read at every station of the span, one way all along it — a
                 // curve folded at an end a run's end there, its neighbour beyond it another run's,
@@ -1469,14 +1565,26 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                     let dw = super::general::rate(path,at)?;
                     let mut fold = Vec::with_capacity(run.len());
                     let mut ends: Vec<[V;2]> = Vec::with_capacity(run.len());
+                    let mut stood = Vec::with_capacity(run.len());
                     for &(p,turn) in &run {
+                        // (a piece whose life has not begun, or is over: past the reach, no wall — from
+                        // the station it was last read at)
+                        let x = (at-lives.s0)/lives.t*STATIONS as f64;
+                        let on = (x-x.round()).abs() <= 1e-9*(1.+x.abs());
+                        if (if on { vec![m] } else { vec![x.floor() as i64,x.ceil() as i64] }).iter().any(|&m| lives.member(p,m).is_none()) {
+                            fold.push(Folding::Gone);
+                            ends.push([[f64::NAN;3];2]);
+                            stood.push([(usize::MAX,true);2]);
+                            continue
+                        }
                         let f = lives.followed(&read,p,m,&w)?;
                         fold.push(if matches!(f,Followed::Curve {..}) { read.folding(&f,&w,&dw)? } else { Folding::Real });
                         let f = if turn { f.turned() } else { f };
                         ends.push([read.along(&f,0.,&w)?,read.along(&f,1.,&w)?]);
+                        stood.push(match &f { Followed::Curve {on,..} | Followed::Stretch {on,..} => *on });
                     }
                     let joined = ends.windows(2).map(|x| distance(x[0][1],x[1][0]) <= JOINED*size).collect();
-                    Ok(Shape {fold,joined})
+                    Ok(Shape {fold,joined,on:stood})
                 };
                 let shapes: Vec<Shape> = (a..=b).map(|m| shape(lives.instant(m))).collect::<Result<_,_>>()?;
                 // **the span parted where a fold enters or leaves a curve** (`general`'s walls parted
@@ -1540,6 +1648,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                         let fold = match shape.fold[k] {
                             Folding::Real => None,
                             Folding::Folded(e) => Some(e),
+                            Folding::Gone => { close(&mut part,&mut parts); continue }
                             Folding::Buried => {
                                 if crate::debug() { eprintln!("smooth: piece {p} buried past its fold over [{}, {}]: left out",span[0],span[1]) }
                                 close(&mut part,&mut parts);
@@ -1561,7 +1670,6 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                     runs_read.extend(parts);
                 }
             }
-            i0 += len;
         }
     }
     // every orbit reaching the blank in a window (a piece carried onto no other and made of none, at
@@ -1623,20 +1731,35 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
     }
     let pitch = TAU/per.copies as f64;
     if let Some(sector) = reach.sector_holding(x_axis,&turns,pitch) {
-        return Ok(Some(super::generated::Generated {candidates,sector:Some((sector,per.copies)),given}))
+        return Ok(Some(super::generated::Generated {candidates,sector:Some((sector,per.copies)),given,across:None}))
     }
     // **else a latent plug** (`closed::plug_cut`): one copy's runs may bound parts of two of the
     // sweep's copies within the reach (a tooth space's flank swept a period before the other), so
     // the walls of the copies either side are given with it, and the shells they close within the
     // reach are the sweep's parts the plug is made of
-    let (mut out,mut met) = (Vec::new(),Vec::new());
-    for c in -(PLUGGED as i64)..=PLUGGED as i64 {
-        let g = crate::geom::Rigid::turn(per.o,per.z,per.step*c as f64);
-        out.extend(candidates.iter().map(|b| b.moved(&g)));
-        met.extend(given.iter().map(|x| crate::topo::Given {surfaces:x.surfaces.each_ref().map(|s| s.moved(&g)),
-            curves:x.curves.iter().map(|c| c.moved(&g)).collect(),touches:x.touches.iter().map(|&p| g.point(p)).collect()}));
-    }
-    Ok(Some(super::generated::Generated {candidates:out,sector:Some((*reach,per.copies)),given:met}))
+    let copies = |c: std::ops::RangeInclusive<i64>| {
+        let (mut out,mut met) = (Vec::new(),Vec::new());
+        for c in c {
+            let g = crate::geom::Rigid::turn(per.o,per.z,per.step*c as f64);
+            out.extend(candidates.iter().map(|b| b.moved(&g)));
+            met.extend(given.iter().map(|x| crate::topo::Given {surfaces:x.surfaces.each_ref().map(|s| s.moved(&g)),
+                curves:x.curves.iter().map(|c| c.moved(&g)).collect(),touches:x.touches.iter().map(|&p| g.point(p)).collect()}));
+        }
+        (out,met)
+    };
+    // **and where the copies overlap in the reach, no one of them a plug**, the walls of every copy
+    // that comes into one sector, a pitch from the middle of this one's turns (`generated::Across`)
+    let across = match (*reach,super::trim::spread(&turns)) {
+        (Reach::Turned {o,z,inner,r,span,lean},Some((first,lo,hi))) => {
+            let aside = ((hi-lo)/pitch).ceil() as i64+1;
+            let n = per.copies as i64;
+            let (candidates,given) = copies(if 2*aside+1 >= n { 0..=n-1 } else { -aside..=aside });
+            Some(super::generated::Across {candidates,given,within:Reach::Sector {o,z,x:x_axis,inner,r,span,lean,from:first+0.5*(lo+hi),pitch}})
+        }
+        _ => None,
+    };
+    let (out,met) = copies(-(PLUGGED as i64)..=PLUGGED as i64);
+    Ok(Some(super::generated::Generated {candidates:out,sector:Some((*reach,per.copies)),given:met,across}))
 }
 
 /// Radius and height are invariant under every observer turn. A
@@ -1702,7 +1825,7 @@ fn apart(whole: &Brep,tags: &[usize],reach: &Reach,tol: f64) -> (Vec<Brep>,Vec<c
             if reaches[a] && reaches[b] {
                 curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,0.,tol).into_iter()
                     .map(|c| super::general::ended_on_rails(c,fa,sa,fb,sb,near,tol))
-                    .map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,tol)));
+                    .flat_map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,tol)));
             }
             let touches = if curves.is_empty() { at.iter().map(|&v| whole[v].point()).collect() } else { Vec::new() };
             if crate::debug() { eprintln!("smooth: faces {a} and {b} of pieces {} and {} given {} curves, {} touches",tags[a],tags[b],curves.len(),touches.len()) }
@@ -1711,6 +1834,44 @@ fn apart(whole: &Brep,tags: &[usize],reach: &Reach,tol: f64) -> (Vec<Brep>,Vec<c
         out
     });
     (sheets,given.into_iter().flatten().collect())
+}
+
+/// **The runs of the contact whose walls are built** (`candidates`): pieces one after another along
+/// the contact's paths at one instant (`paths`), each near the reach (`near`) at some instant of its
+/// life, one of each orbit (`orbit`: the pieces a period carries onto one another, `next`). First
+/// the runs of windows of one period — as many pieces as a period carries each along the path, the
+/// first near the reach and the last not, so no run of them wraps round the window. The contact's
+/// paths come apart and join the other way along a tapered tool, as they do over a piece's life
+/// (a gap between two stretches closed and opened again, `Smooth::advance`), so a piece stands in
+/// other company at one turn of the tool than at another: of the windows at every turn the one with
+/// the most pieces within the reach (`within`) is taken, the first along the paths of as many, then
+/// the next of those that hold none of its orbits.
+fn chosen(paths: &[Vec<(usize,bool)>],next: &[Option<usize>],orbit: &[usize],near: &dyn Fn(usize) -> bool,within: &dyn Fn(usize) -> bool) -> Vec<Vec<(usize,bool)>> {
+    let mut windows: Vec<&[(usize,bool)]> = Vec::new();
+    for line in paths {
+        let n = line.len();
+        let at: std::collections::BTreeMap<usize,usize> = line.iter().enumerate().map(|(i,&(p,_))| (p,i)).collect();
+        // (how far along the path a period carries each piece, where it carries it along the path)
+        let shift: Vec<Option<i64>> = (0..n).map(|i| next[line[i].0].and_then(|q| at.get(&q)).map(|&k| k as i64-i as i64)).collect();
+        for i0 in 0..n {
+            let Some(d) = shift[i0].filter(|&d| d != 0) else { continue };
+            let len = d.unsigned_abs() as usize;
+            if i0+len > n || !(i0..i0+len).all(|i| shift[i] == Some(d)) || !near(line[i0].0) || near(line[i0+len-1].0) { continue }
+            windows.push(&line[i0..i0+len]);
+        }
+    }
+    let most = |w: &[(usize,bool)]| w.iter().filter(|x| within(x.0)).count();
+    windows.sort_by_key(|w| std::cmp::Reverse(most(w)));
+    let mut taken: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    let mut out = Vec::new();
+    for w in windows {
+        if w.iter().any(|x| near(x.0) && taken.contains(&orbit[x.0])) { continue }
+        for run in w.split(|x| !near(x.0)).filter(|r| !r.is_empty()) {
+            taken.extend(run.iter().map(|x| orbit[x.0]));
+            out.push(run.to_vec());
+        }
+    }
+    out
 }
 
 /// How many copies either side of a window's are given with its walls for a plug (`candidates`).

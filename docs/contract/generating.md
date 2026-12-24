@@ -3353,7 +3353,24 @@ on the way — is that one walked back, not let go. **A root is sought no farthe
 its group's neighbours on its chain** (`Smooth::root_between`): one run off the chain or met another
 is lost, not taken for its neighbour; two of one group closed on one root lose the one that jumped,
 and a sign change of one group's `n · v` that no held root accounts for loses that group's roots
-near it, never the other group's. **A stretch is walked by its length along its chain**
+near it, never the other group's. **A root run off its chain's end goes over the vertex there**
+(`Smooth::passed`, #1104): the contact of a group is a curve on its faces, and where its end comes to
+a corner of the group's boundary it goes on along the group's next edge there — a flank's off its
+crest's edge onto the one the worm's end face cuts it by — so the root is held on that chain from
+there, the stretch it ended ending at its chain's tip; at the instant it stands on the vertex, to
+the rounding, it is the vertex. **The pieces of a period are linked from both its ends** (`Lives`): one
+the tracking ahead lost is what the tracking behind carries there. **A run is chosen at the turn that
+follows the most of it within the reach** (`chosen`): along a tapered tool the contact's paths come
+apart and join the other way, so a piece stands in other company at one turn than at another; a
+piece whose life ends beyond the reach has no wall there (`Folding::Gone`), one whose life ends within
+it is refused. **A piece is near the reach where any point of it is** (`Smooth::reaching`), read no
+farther apart than half the margin read past the reach: a corner of a stretch within the ring
+between two points read ended its walls open in the blank. Gates:
+`swept_smooth::a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge`,
+`…::a_piece_is_followed_through_the_instant_its_root_is_on_a_vertex`,
+`…::a_piece_with_any_point_within_the_reach_is_read_as_reaching_it`, and whole, against the
+definition, `…::spiroids_off_the_nominal_are_hobbed_as_they_are_defined` (slow tier).
+**A stretch is walked by its length along its chain**
 (`Smooth::arc`), smooth across the chain's vertices where the speed of the edges' own fractions
 jumps. Gates: `swept_smooth::a_life_runs_on_through_a_periods_end_walked_back_where_it_comes_back_turned`,
 `…::a_root_is_sought_no_farther_than_half_way_to_its_neighbours`,
@@ -3375,13 +3392,27 @@ Otherwise search both whole walls. A crossing entering the reach can be
 seeded beyond it, as on the spiroid. **A branch runs on to the corner both walls share where it is born there**
 (`general::ended_at_corners`): the swallowtail's crossing is born at the corner where a fold enters
 a curve beside its neighbour's root, and the march stops short of it by its last step, not by the
-tolerance — an end is carried to a shared corner within its meeting's reach of the line the end runs
-along, ahead of it, within a sixty-fourth of the branch. **The latent plug** (`closed::plug_cut`):
+tolerance. An end within its meeting's reach of a shared corner is that corner; one within a
+sixty-fourth of the branch of it is marched on to it over both walls (`marched`), and where the
+march finds no way — the walls tangent there only to their fit, their meeting turned back short of
+the corner while they stand within the tolerance of each other all the way on — run on straight in
+one wall's parameters, held at every point to both (`laid`). The way the trace runs at its end says
+nothing of where the branch goes: at 0.03° its last step falls forward or straight back by a
+rounding (#1104, a worm of 3.5° taper, 0.114 short). **The instant a fold enters a curve is read to
+`F″`'s own rounding** (`FOLD_ROUNDING`, 1e-12 of its terms): read to 1e-9, the wall past it began
+5.5e-6 from the root it shares with its neighbour, 55 tolerances. **The latent plug** (`closed::plug_cut`):
 the walls of five neighbouring copies (`PLUGGED` either side) are trimmed within the ring as a plug
 (`trim::Trim::plug`: the reach's own pieces held only where the sweep holds them at every point
 read), the shells their kept pieces close kept (`closed_shells`), one of them (`first_shell`) turned
 into the turn's `count` copies, and those cut from the blank at once and judged against the whole
-sweep's membership: a shell two copies, or less than one, is refused there. **A piece proved off the
+sweep's membership: a shell two copies, or less than one, is refused there. **Where the copies
+overlap within the ring no shell is one copy's** (#1104: a face gear's teeth cut to points, one
+space's flank crossing the next's, the plug's trim left with no closed shell): the sweep is cut from
+one sector of the blank instead, a pitch wide from the middle of a copy's turns, the walls of every
+copy that comes into it trimmed together (`generated::Across`, `closed::sector_cut`) and that
+patterned round — only where the turn keeps the blank, and the plug's refusal said where the sector
+does not build either; gate `swept_smooth::spiroids_off_the_nominal_are_hobbed_as_they_are_defined`
+(27 teeth, and an offset of 32). **A piece proved off the
 boundary at a point of it, nearer the boundary than a witness stands, is off it** (`trim::trim`'s
 `sided`): the proof (`Swept::beyond`, or inside an end pose) is sound at any bar, a hair's reading
 is not where another wall stands nearer than the hair (the spiroid's flank wall past its crossing

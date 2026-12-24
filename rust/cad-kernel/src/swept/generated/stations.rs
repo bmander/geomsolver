@@ -666,10 +666,10 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
     }
     if chains.is_empty() { return Ok(None) }
     let pitch = TAU/rack.copies as f64;
-    if rack.copies < 2 { return Ok(Some(Generated {candidates:chains,sector:None,given:Vec::new()})) }
+    if rack.copies < 2 { return Ok(Some(Generated {candidates:chains,sector:None,given:Vec::new(),across:None})) }
     if let Some(sector) = reach.sector_holding(x_axis,&turns,pitch) {
         if crate::debug() { eprintln!("generated: one copy within {sector:?}") }
-        return Ok(Some(Generated {candidates:chains,sector:Some((sector,rack.copies)),given:Vec::new()}))
+        return Ok(Some(Generated {candidates:chains,sector:Some((sector,rack.copies)),given:Vec::new(),across:None}))
     }
     // **else one sector and the copies that reach into it**: where one copy's sheets within the
     // reach span more than a pitch (the helicon's tooth spaces run across the ring, curved, and meet
@@ -686,7 +686,7 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
         if crate::debug() { eprintln!("generated: a copy spans {:.3} pitches: every copy trimmed at once",(hi-lo)/pitch) }
         let mut out = Vec::new();
         for c in 0..rack.copies { let g = rack.copy(c)?; out.extend(chains.iter().map(|b| b.moved(&g))) }
-        return Ok(Some(Generated {candidates:out,sector:None,given:Vec::new()}))
+        return Ok(Some(Generated {candidates:out,sector:None,given:Vec::new(),across:None}))
     }
     let mut out = Vec::new();
     for c in -reach_copies..=reach_copies {
@@ -695,5 +695,5 @@ pub(super) fn candidates(thread: &Thread,rack: &Rack,reach: &Reach,tol: f64,turn
     }
     let sector = Reach::Sector {o,z,x:x_axis,inner,r,span:ends,lean,from,pitch};
     if crate::debug() { eprintln!("generated: a copy spans {:.3} pitches: {sector:?} trimmed with {} copies",(hi-lo)/pitch,2*reach_copies+1) }
-    Ok(Some(Generated {candidates:out,sector:Some((sector,rack.copies)),given:Vec::new()}))
+    Ok(Some(Generated {candidates:out,sector:Some((sector,rack.copies)),given:Vec::new(),across:None}))
 }
