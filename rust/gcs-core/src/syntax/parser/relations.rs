@@ -248,13 +248,10 @@ impl<'a> P<'a> {
         if crate::syntax::words::paren_link_at(&self.t, self.i) || !self.eat_p('(') {
             return Some(Vec::new());
         }
-        // a side takes nothing in its parentheses: one grown by a distance is that distance from
-        // the set (§6.21, #266, #783), and the set grown is the points within `d` of it
+        // a side takes nothing in its parentheses (§6.21, #266): the word written is retired, and
+        // said there with what its parentheses were for (`syntax::notation`)
         if fixity == Fixity::Infix && !over {
             if crate::constraints::plane_side_word(word).is_some() {
-                self.fail(&format!("`{word}` takes nothing in its parentheses: a point within \
-                    `d` of `S` is `p distance(<= d) S`, and `S` grown by `d` is the set `{{ p | \
-                    p distance(<= d) S }}`"));
                 return None;
             }
         }
@@ -329,7 +326,14 @@ impl<'a> P<'a> {
                     let key = Name { text: n, span: self.here() };
                     self.i += 2;
                     let [lo, hi] = self.pair()?;
-                    out.push(OpArg::Within { key, lo, hi });
+                    out.push(OpArg::Within { key, cmp: Cmp::In, lo, hi: Some(hi) });
+                }
+                // or on one side of a place, `t >= 0` (#109)
+                (Some(Tok::Ident(n)), Some(Tok::P('>' | '<'))) if word == "coincident" => {
+                    let key = Name { text: n, span: self.here() };
+                    self.i += 1;
+                    let cmp = self.closed_cmp()?;
+                    out.push(OpArg::Within { key, cmp, lo: self.raw_number()?, hi: None });
                 }
                 // `coincident(at: τ)` is retired (#391 S2): the instant is the operand's
                 (Some(Tok::Ident(n)), Some(Tok::P(':'))) if word == "coincident" && n == "at" => {
@@ -591,56 +595,5 @@ impl<'a> P<'a> {
                 None
             }
         }
-    }
-
-    /// Read the dimension after `==` through the logical line end, preserving its text
-    /// and span for expression evaluation and edits.
-    pub(super) fn raw_dimension(
-        &mut self,
-        from: usize,
-    ) -> (String, Span, Option<((f64, f64), Span)>, usize) {
-        let bytes = self.src.as_bytes();
-        let mut end = from;
-        while end < bytes.len() && bytes[end] != b'\n' && bytes[end] != b';' {
-            if bytes[end] == b'/' && matches!(bytes.get(end + 1), Some(b'/') | Some(b'*')) {
-                break;
-            }
-            end += 1;
-        }
-        let mut text = &self.src[from..end];
-        // a trailing `hint(…)` ends the dimension and starts the statement's trailing clauses;
-        // stopping *here* hands those tokens back to the loop that reads them, rather than
-        // teaching this function a second grammar.  (No kind carries both a dimension and a
-        // `Param` slot today, so this is a guard rather than a path anything walks.)
-        if let Some(h) = text.find(" hint(") {
-            end = from + h;
-            text = &text[..h];
-        }
-        let mut place = None;
-        if let Some(at) = text.rfind(" at (") {
-            let tail = &text[at + 5..];
-            if let Some(close) = tail.find(')') {
-                if tail[close + 1..].trim().is_empty() {
-                    let nums: Vec<f64> = tail[..close]
-                        .split(',')
-                        .filter_map(|s| s.trim().parse::<f64>().ok())
-                        .collect();
-                    if nums.len() == 2 {
-                        // the span of `at (...)` itself, leading space excluded: a replacement
-                        // keeps the space, and a removal takes it with `back_over_spaces`
-                        let lo = from + at + 1;
-                        let hi = from + at + 5 + close + 1;
-                        place = Some(((nums[0], nums[1]), Span::new(lo, hi)));
-                        text = &text[..at];
-                    }
-                }
-            }
-        }
-        // the span of the *trimmed* text, not of the slice it was cut from: an edit splices
-        // this, and a span that included the space after `==` would eat it and write `==140`
-        let lead = text.len() - text.trim_start().len();
-        let trimmed = text.trim();
-        let span = Span::new(from + lead, from + lead + trimmed.len());
-        (trimmed.to_string(), span, place, end)
     }
 }

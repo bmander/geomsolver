@@ -810,3 +810,35 @@ fn affinity_is_read_off_how_a_number_is_written() {
         assert!(!affine(t), "{t}");
     }
 }
+
+/// A value after `:=` ends where its statement does (#904 B3): not at a line's end inside brackets,
+/// but at its body's `}`; a comment inside it is no part of it.  An edit
+/// splices the whole of it.
+#[test]
+fn a_value_ends_where_its_statement_does() {
+    let src = "unit mm\na := 4mm\nb := 2mm\n\
+               eps := (a + b\n    - 1mm) / 5 // a fifth\n\
+               most := max(a, // the first\n  /* or */ b)\n\
+               component c() { w := 3mm }\n\
+               one := (\n  a\n); two := 2 * eps\n\
+               param five: Length := (a +\n 1mm)\ni := c()\n";
+    let (prog, errs) = gcs_core::syntax::parse(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let e = gcs_core::program::elaborate(&prog);
+    let said: Vec<_> = e.errors().map(|d| &d.message).collect();
+    assert!(said.is_empty(), "{said:?}");
+    for (name, want) in [("eps", 1.0), ("most", 4.0), ("one", 4.0), ("two", 2.0), ("five", 5.0), ("i.w", 3.0)] {
+        let v = e.values.get(name).unwrap_or_else(|| panic!("no value `{name}`"));
+        close_to(v.value, want, name);
+    }
+    let (text, _) = gcs_core::edit::rebind(&src.replace("eps := ", "param eps := "),
+                                           &[("eps".into(), "7mm".into())]).unwrap();
+    assert!(text.contains("param eps := 7mm // a fifth\n"), "{text}");
+    // what is not the value's is said, never dropped
+    let (prog, errs) = gcs_core::syntax::parse("w := 3mm at (1, 2)\n");
+    assert!(!errs.is_empty() || gcs_core::program::elaborate(&prog).errors().next().is_some());
+}
+
+fn close_to(got: f64, want: f64, what: &str) {
+    assert!(close(got, want), "`{what}` is {got}, not {want}");
+}

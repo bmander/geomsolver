@@ -63,6 +63,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the runs are rolled along (`recipe::Corner` with no `faces`).
 - A point's foot on a net or a family's wall asked again bit for bit is
   the one found, with no search.
+- A face's box is its edges' and its surface's enclosures and nothing
+  sampled, so a flat face is boxed exactly and pairs with no face it
+  comes nowhere near.
 - `recipe::plan::reads` lists what a lowered region reads: its pieces'
   nodes and the terms of the body it rolls a ball against.
 - A run's stretch of a whole smooth crease (`recipe::Whole`) is cut
@@ -163,6 +166,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   by the face's whole solid, taking the canal away wherever else it
   passed outside: the stern of Benchy's band outside a carrier's
   cylinder).
+- A net's face reaching the net's fold is measured from
+  the fold's own line, where its edges' feet are ill read: a face of a file,
+  its edges 1e-7 off, was measured up to 1e-3 of its flux wrong.
 - `linalg::null_by_qr` reads a null space by a QR short of full row rank
   too, where its rank is plain; it was `null_full_row_rank`.
 - What a boundary keeps of itself is made from no search's warm start: a

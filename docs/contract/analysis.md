@@ -281,7 +281,7 @@ unless a rule names another.
     from twisting) has no spelling, so such a beam is free to twist about its own line, and said
     so.
   - **A factor of safety leaves out the twist's shear**, and stress is read on Euler–Bernoulli's
-    terms (no shear stress). The failure criterion is still the open decision's.
+    terms (no shear stress). Its failure criterion is the material's to state (decided, below).
   - **NAFEMS FV2** (the pin-ended double cross) waits on its published values in hand, and on a
     pin: every joint is rigid.
   - **No load at a moment**: a scenario's load is a force.
@@ -1116,7 +1116,9 @@ unless a rule names another.
   of a body past degree two, beside a beam's integral — is **E040** where it is written
   (`a_drawn_face_is_measured_by_its_edges`, `what_a_drawn_face_cannot_be_asked_says_why`). Kept where its sides are equal, or on
   their side, within that error or a billionth of its size (`measured::keeps`, `Answer::size`: its sides' and each integral's
-  `∫ |f|` weighed by its side's rate in it). **What the report says**, stated and claimed alike,
+  `∫ |f|` weighed by its side's rate in it; off an exact boundary, its coefficients by the body's
+  measure, which bounds that — never the moments themselves, nought by symmetry and read to the
+  rounding of what cancelled: `a_box_barge_floats_at_its_draft`). **What the report says**, stated and claimed alike,
   in the order written and after the scenarios' answers, each equation its line, called by the
   word's use that stated it: `` mass(10kg) arm: 10 kg ± 0 kg == 10 kg: driven, held `` (a stated
   one's left its row's), `` mass(<= 1kg) web: 0.1134 kg ± 1.8e-10 kg <= 1 kg: claimed, kept ``, ``
@@ -1290,6 +1292,35 @@ unless a rule names another.
   hold is kept now: one scenario's requirements drive dimensions, a driving row in a second
   **E106** until S4's optimiser. An edit removing what a scenario names never takes the scenario
   with it (`edit::remove::mentions`): the name left dangling is said (**E101**).
+
+- **Optimisation across scenarios is deferred** (#510 S4), by the owner's decision. **The
+  evidence**: S0–S3 cover sizing a dimension from one requirement. A deflection stated `== v`
+  drives a frame, a region read in its plane or a solid (`program::scenarios::drives`); every
+  drawing of the library that drives a dimension so does it from one scenario, and none states a
+  bound. What is missing is said, not hidden: a driving row in a second scenario is **E106**,
+  which says to state it a claim, and a bound is judged on the solved drawing and compiles
+  nothing. **What S4 would need**:
+  - **An optimiser that takes inequalities**, an augmented Lagrangian or SQP, as a
+    `newton::TrustRegion` and not a second loop. The loop minimises a sum of squares, and
+    `restrict_step` only keeps a step inside a known domain: neither says which bounds are active.
+  - **An objective in the language**: `minimizes` (§9.10) is of a free curve alone, and nothing
+    states that a body's mass is least.
+  - **Every scenario's outputs as rows**, with their gradients. A deflection has both; a safety
+    is a maximum and needs aggregating first, and modes, buckling and compliance drive nothing.
+  - **Words for the answer**: which scenario's requirement governs, and what the ledger counts
+    where a bound is slack and a number is left to the objective.
+
+- **The epic's last open decisions, decided** (#510), by the owner. The first and the third are
+  decided and not yet built.
+  - **A failure criterion is a property of the material**, not an argument to `safety`: how a
+    material fails is the material's. One that states none is read by von Mises, as every
+    material is today.
+  - **A load in a moving drawing**, at an instant of its motion or the worst over an interval, is
+    deferred until a real design needs it. A scenario is read over the solved drawing as it stands.
+  - **A component of stress at a point is to be a requirement's output**, which NAFEMS LE10's
+    target needs, and LE10 is its gate. Any other new word waits.
+  - **The scenario chosen in the page is view state**: it is written neither in the model nor in
+    `.svd`, where the epic first put it ([app.md](app.md), "The scenario chooser").
 
 - **A material is a model value** (#510 P3, §6.9 [0.165]): `model::Material`, a name and the
   properties stated of it (`model::Property`: `E`, `nu`, `rho`, `yield`).  `Sketch::materials`
@@ -1613,8 +1644,8 @@ unless a rule names another.
   On a smooth domain every cell meets radius–edge 2 and a 12° dihedral
   (`a_ball_is_filled_with_fair_cells_and_curved_elements_on_its_sphere`, the torus, the
   ellipsoid). With features, every cell left bad has a protecting ball's centre for a corner
-  (`Volume::protected`; the cube, 19 of 2,639 cells, least dihedral 7.8°; the cylinder, 5 of
-  3,624).
+  (`Volume::protected`; the cube, 8 of 2,639 cells, least dihedral 12.0°; the cylinder, 3 of
+  3,624, 12.1°).
 
 - **A sliver lying on the boundary is peeled** (#510; `refine/volume.rs`'s `peel`,
   `VolumeReport::peeled`). A cell two or three of whose faces are restricted facets has every
@@ -1631,6 +1662,21 @@ unless a rule names another.
   is. Peeled, the rod's least dihedral is 3.9° at that size (1.9° at its reading's, where it was
   0.8°), its six peeled cells 6e-5 of its volume, and CG agrees with the factor to 2e-11
   (`a_sliver_on_the_boundary_is_peeled`).
+
+- **A flat cell with a corner inside is settled by moving it** (#510; `refine/volume.rs`'s
+  `settle`, `VolumeReport::moved`). A cell left for a protecting ball may be flat and have a corner
+  off the boundary, which no peel can take. Its corners inside are tried in turn, each moved to
+  where the worst of the cells about it is least bad by `Cells::badness`, the criteria refinement
+  reads, and the best move is kept. No cell may turn over, none that meets the criteria may stop
+  meeting them (so every cell left bad is still beside a ball), and no vertex of the boundary moves,
+  so the surface is the refinement's. The worst cell goes first, for at most `PASSES` passes. It
+  betters the worst and does not promise the criteria: a cell all of whose corners are on the
+  boundary is not reached. A cube's least dihedral is 12° where it was 7.8° and 5.0°
+  (`a_flat_cell_beside_a_feature_is_settled_by_its_corner_inside`). One such cell set CG's count:
+  the library's rod (`sized_conrod`) driven to sag 0.285mm and 0.30mm held one of 0.12° and one of
+  0.53°, the slowest modes of the preconditioned stiffness stood on their corners, and CG took 70
+  and 51 iterations where at 0.27, 0.28, 0.29 and 0.295mm it took 35 to 37. Settled, the least is
+  12° at all six and CG takes 35 to 38.
 
 - **The quadratic element is TET10, its nodes numbered as CalculiX numbers them**
   (`tetra::Tet10`, `EDGES`). The corners come first, then the edges 0–1, 1–2, 2–0, 0–3, 1–3,
@@ -1765,7 +1811,7 @@ unless a rule names another.
     frame's answers are the core's own, held to the closed forms (`tests/beams.rs`). NAFEMS FV2
     waits.
   - **NAFEMS LE10's target** is a component of stress at a point, which no output word reads
-    (an open decision of the requirement words).
+    (to be added: "The epic's last open decisions", above).
   - **NAFEMS FV52's supports** are published two ways, the lower edges or the middle plane's.
     The case waits for the publication in hand, and `plate_modes.sv` is the same physics with
     supports under which the answer is exact.

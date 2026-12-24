@@ -374,19 +374,21 @@ fn shared_on_one_curve(
     args: &[Arg],
     named: &dyn Fn(EntRef) -> String,
 ) -> Result<(), String> {
-    let Some(name) = args.iter().find_map(|a| match a {
-        Arg::Shared { name, .. } => Some(name),
+    let Some((name, m, c)) = args.iter().find_map(|a| match a {
+        Arg::Shared { name, m, c, .. } => Some((name, *m, *c)),
         _ => None,
     }) else {
         return Ok(());
     };
+    if !(m.is_finite() && c.is_finite() && m != 0.0) {
+        return Err(format!("a place tied to `{name}` is a number times it, not 0, and a number"));
+    }
     let Some(here) = contact_carrier(kind, args) else {
         return Err(format!("`{name}` names a contact's place along a curve, and this \
             relation's unknown runs along none"));
     };
     if sk.free_vars.get(name).is_some_and(|&p| !sk.params[p as usize].fixed) {
-        return Err(format!("`{name}` is a free variable a dimension reads, and a place along a \
-            curve is another unknown"));
+        place_reads(sk, name, here)?;
     }
     // **a fraction is one place along any run** (#248): `[0, 1]` from one end to the other on
     // every line and arc alike, so two of them sharing it is similar figures — but not a place
@@ -399,6 +401,23 @@ fn shared_on_one_curve(
             named(place.along),
             named(here)
         )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the unknown `name`, a place along `along`, can be a number the dimensions read too:
+/// it is declared the kind of number a place there is — what a curve runs over, a bare fraction
+/// of a run, a bare parameter of a spline — since one unknown is one number.
+pub(crate) fn place_reads(sk: &Sketch, name: &str, along: EntRef) -> Result<(), String> {
+    use crate::units::Dim;
+    let place = match along.kind {
+        EntKind::Curve if sk.curves[along.i()].length.is_none() => sk.curves[along.i()].over.dim,
+        _ => Dim::SCALAR,
+    };
+    match sk.declared.get(name) {
+        Some(d) if d.dim != place => Err(format!("`{name}` is a place along a curve \
+            (`t == {name}`), of kind {} there, and is declared `{}`: one unknown is one number",
+            place.name(), d.dim.name())),
         _ => Ok(()),
     }
 }

@@ -1117,8 +1117,8 @@ pub(crate) fn written_parts(args: &[OpArg], pairs: bool) -> (Vec<String>, Vec<St
             OpArg::Dim(t, _) => parts.insert(0, t.clone()),
             // a binder is the quantifier's, written before the relation (`write_written`)
             OpArg::Some { .. } => {}
-            OpArg::Within { key, lo, hi } => {
-                parts.push(format!("{} in ({}, {})", key.text, lo.0, hi.0))
+            OpArg::Within { key, cmp, lo, hi } => {
+                parts.push(place_text(&key.text, *cmp, &lo.0, hi.as_ref().map(|h| h.0.as_str())))
             }
             OpArg::Over { key, ends } => parts.push(match ends {
                 Some([lo, hi]) => format!("over {} in ({}, {})", key.text, lo.0, hi.0),
@@ -1148,6 +1148,14 @@ pub(crate) fn written_parts(args: &[OpArg], pairs: bool) -> (Vec<String>, Vec<St
     (parts, hints)
 }
 
+/// A contact's place bounded, as written (#645): `t in (a, b)`, `t >= a`, `t <= a`.
+fn place_text(key: &str, cmp: super::Cmp, lo: &str, hi: Option<&str>) -> String {
+    match (cmp, hi) {
+        (super::Cmp::In, Some(hi)) => format!("{key} in ({lo}, {hi})"),
+        _ => format!("{key} {} {lo}", cmp.text()),
+    }
+}
+
 /// A bound as written (§9.6): `>= d`, `<= d`, `in: (d, hi)`.
 fn bound_text(cmp: super::Cmp, lo: &str, hi: Option<&str>) -> String {
     match (cmp, hi) {
@@ -1167,7 +1175,11 @@ pub fn bounded(
     let Some((cmp, hi)) = bound else { return args };
     let at = kind.spec().iter().position(|(_, k)| k.is_dimension());
     if let Some(a) = at.and_then(|i| args.get_mut(i)).and_then(|a| a.as_mut()) {
-        let text = bound_text(cmp, &dim_text(a), hi.map(dim_text).as_deref());
+        let (lo, hi) = (dim_text(a), hi.map(dim_text));
+        let text = match kind.places() {
+            true => place_text("t", cmp, &lo, hi.as_deref()),
+            false => bound_text(cmp, &lo, hi.as_deref()),
+        };
         *a = Arg::Dim { text, span: Span::default() };
     }
     args
@@ -1506,10 +1518,8 @@ fn slot_text(name: &str, a: &Arg) -> (Option<String>, Option<String>) {
     let (pinned, v) = match a {
         Arg::Seed { value, pinned } => (*pinned, num(*value)),
         Arg::SeedExpr { text, pinned, .. } => (*pinned, text.clone()),
-        Arg::Tie { name: shared, seed, .. } => {
-            let hint = seed.map(|v| format!("{name}: {}", num(v)));
-            return (Some(format!("{name} == {shared}")), hint);
-        }
+        // the unknown is seeded where it is declared, and a seed here would be a second (E040)
+        Arg::Tie { .. } => return (Some(format!("{name} == {}", value_text(a))), None),
         // a joint's value, an instant kept as the dimension it is (#391 S3)
         Arg::Dim { text, .. } => (true, text.clone()),
         _ => return (None, None),
@@ -1525,8 +1535,20 @@ fn value_text(a: &Arg) -> String {
     match a {
         Arg::Seed { value, .. } => num(*value),
         Arg::SeedExpr { text, .. } => text.clone(),
-        Arg::Tie { name, .. } => name.clone(),
+        Arg::Tie { name, m, c, .. } => tie_text(name, *m, *c),
         other => sel_text(other),
+    }
+}
+
+/// A place tied to an unknown: `s`, `s + 120`, `2 * s - 30`.
+fn tie_text(name: &str, m: f64, c: f64) -> String {
+    let times = if m == 1.0 { name.to_string() } else { format!("{} * {name}", num(m)) };
+    if c == 0.0 {
+        times
+    } else if c < 0.0 {
+        format!("{times} - {}", num(-c))
+    } else {
+        format!("{times} + {}", num(c))
     }
 }
 
@@ -1575,7 +1597,7 @@ fn write_arg(name: &str, sk: SpecKind, a: &Arg) -> String {
         Arg::Word(w) => format!("{name}: {w}"),
         Arg::Dim { text, .. } => format!("{name}: {text}"),
         Arg::SeedExpr { text, .. } => format!("{name} == {text}"),
-        Arg::Tie { name: shared, .. } => format!("{name} == {shared}"),
+        Arg::Tie { .. } => format!("{name} == {}", value_text(a)),
     }
 }
 

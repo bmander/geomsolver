@@ -380,12 +380,13 @@ pub fn integrals_at(sk: &Sketch, m: &Measured, coarser: f64, sized: bool, fills:
 }
 
 /// **Equation `m`'s integrals read off its bodies' exact boundaries** (#953), where every one is
-/// quadratic in its point (`Integral::quadratic`) and over solids, faces of them or faces drawn (#312): each through
-/// the ten moments of the body's B-rep by volume, or of the face's by area
+/// quadratic in its point (`Integral::quadratic`) and over solids, faces of them or faces drawn
+/// (#312): each through the ten moments of the body's B-rep by volume, or of the face's by area
 /// (`brep::props::moments`, `face_moments`), taken about the body's box — nothing meshed, nothing
-/// estimated.  Each beside its terms' size, what its rounding is measured against.  `None` where
-/// an integral is no polynomial of degree two in its point, is over a beam or a line one is drawn
-/// on, or a body has no exact boundary.
+/// estimated.  Each beside its terms' size — a coefficient by the measure it is weighed over, which
+/// a moment cancelled by symmetry falls short of — what its rounding is measured against.  `None`
+/// where an integral is no polynomial of degree two in its point, is over a beam or a line one is
+/// drawn on, or a body has no exact boundary.
 fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), String>> {
     use crate::model::Property;
     use crate::solid::faces::BodyFaces;
@@ -423,18 +424,24 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
                 let h = (0..3).map(|k| 0.5 * (hi[k] - lo[k])).fold(0.0, f64::max).max(1e-300);
                 (c, h, crate::interior::quadratic(&flat, POINT_VARS + width, rho, &r, c, h))
             };
+            // only the moments the body weighs, and its measure, which bounds every one of them
+            // (`t` is within 1 over the body's box): a volume reads one
+            let wanted = |a: &[f64; 10]| {
+                let mut want = a.map(|a| a != 0.0);
+                want[0] = true;
+                want
+            };
+            // a term's size is its coefficient by the measure, not by its moment: a moment that is
+            // nought by the body's symmetry is read to the rounding of what cancelled in it
             let mut weigh = |a: &[f64; 10], m: &[f64; 10]| {
-                let (x, s) = a.iter().zip(m)
-                    .fold((0.0, 0.0), |(v, s), (a, m)| (v + a * m, s + (a * m).abs()));
-                v += x;
-                size += s;
+                v += a.iter().zip(m).map(|(a, m)| a * m).sum::<f64>();
+                size += a.iter().map(|a| a.abs()).sum::<f64>() * m[0].abs();
             };
             let mut add = |body: &BodyFaces, rho: f64, face: Option<&crate::model::FaceRef>| {
                 let (b, mm, _) = body.brep();
                 let (c, h, a) = about(body.reach(), rho);
                 let (cq, hq) = (body.q(c), h * mm);
-                // only the moments the body weighs: a volume reads one
-                let want = a.map(|a| a != 0.0);
+                let want = wanted(&a);
                 let m = match face {
                     Some(f) => {
                         let mut sum = [0.0; 10];
@@ -461,7 +468,7 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
                 let (c, h, a) = about(crate::solid::face_reach(sk, f)?, 0.0);
                 let m = b.faces().iter().fold([0.0; 10], |sum, face| {
                     let m = crate::brep::props::face_moments(&b, face, c.map(|x| x * mm), h * mm,
-                                                             a.map(|a| a != 0.0));
+                                                             wanted(&a));
                     std::array::from_fn(|k| sum[k] + m[k] / (mm * mm))
                 });
                 weigh(&a, &m);

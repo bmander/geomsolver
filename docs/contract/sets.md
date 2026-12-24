@@ -37,8 +37,16 @@ declared `:= frame` or a `frame` formal, as `n := x in f`; `when w not in A` is 
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
 every diagnosis lands on the source, and the relation read from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
-matches the word's start, its span widened over its parentheses). The retired spellings are
-refused there, naming their replacements: `inside` and `outside` as a relation's word (but `claim
+matches the word's start, its span widened over its parentheses). A quantifier's `under:` and
+`seen_from:` are references, and among a set's other statements only a face's patch is swept: a
+body or a face's side there is **E040** naming the solid of its own that says it
+(`program/relations.rs::swept_term`). **A quantifier's name is fresh**
+([0.254]): `some t …` and `some q in C: …` bind a name nothing in scope has, or `some t` ranges
+over a declared `param t`; any other is **E001** at the name (`notation::Names`, which reads the
+scopes from the tokens: the file, a component's or a word's body with its formals, a set's braces,
+a `repeat`'s block for what it binds; an `in P { … }` opens none, and in a definition's body
+a quantifier may hide a constant of the file, as a formal may). The retired spellings are refused
+there, once each, naming their replacements: `inside` and `outside` as a relation's word (but `claim
 a inside b` between solids), `.surface`, `over` in `coincident`'s parentheses, `n := x in f`, and
 in the condition reader `not w in A`. **What needs the operand's kind** is read once it is known.
 In the flattener, before a round of set uses (`sets::notation`): a lowered `in` against a set whose
@@ -177,6 +185,14 @@ about a line drawn in a view is both generators; a region term's cone apex is co
 `Sketch::twinned`; `lift::in_plane_angle` writes such an `Angle3` as the plane's `angle` with the
 pose's `sense:`, so a lifted program keeps the root.
 
+**A bounded set** (#109, 0.285): a `ccw`/`cw` in a body bounds where on the set its point is — an
+arc, `{ p | p coincident c; ccw(b, a, p) }` — applied with the body to a point put in the set and to a
+tangency's contact, held as any stated orientation is ([solver.md](solver.md)) and stated of no derivative.  It
+makes the set no region (`BodyShape::region`), so an arc may be touched; beside a number it is a
+condition of its own (`BodyShape::turns`), so `not in` the two is E040.  `tests/bounded_sets.rs`.
+A contact's place bounded in a body, `p coincident(t in (0, 1)) k`, is one too, its bound the
+contact's (relations.md).
+
 **A region is a solid (§6.9, 0.62, #145 F2/F3):** `blank := solid(R)`, R a set, is `SolidDef::Region
 { probe, terms }`. The flattener (`Walk::region_of`) rewrites `solid(R)`'s `Sweep::Body` over a set
 to `Sweep::Region { probe }`, declares the probe `{solid}#probe` (in space, held at a fixed
@@ -186,7 +202,10 @@ R`; `constrain` takes every bound landing on a probe as a `RegionTerm` instead o
 `Angle3` from a line's start a cone, an `Ordinate` along a plane's `n` a half-space; numbers by
 `term_number`: stated, or affine in one unknown read when evaluated; an angle unknown read only
 as unsigned, a cone's half, is kept within a half turn by `expr::sync_free`), and `build_solid`
-moves them into the solid and holds the probe. `solid::region::meridian` folds the terms' (r, z)
+moves them into the solid and holds the probe. **A turn (`ccw`, `cw`) of a probe is no term**: it
+is **E040** where it is written (`gauges::apply_gauge`), never a root chosen of the probe, which
+built the solid without it (#109, `a_turn_in_a_solids_set_is_refused_and_never_dropped`).
+`solid::region::meridian` folds the terms' (r, z)
 regions in a box by `brep::planar::boolean` (coaxial, bounded, nonempty, else refused where
 evaluated; coaxial to the fold's own tolerance, 1e-7 of the region's size, a plane's tilt too —
 two lines a solve holds on one axis hold to its acceptance, not to the bit, #283), memoised
@@ -808,7 +827,25 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   a relation a person may write with no solid.  An edge's ends stand out along one direction, so a
   cone's tip on the axis moves as any point does.  A plane touches one by the body's derivative, as
   it touches any set.  Refused at the use (E040): a prism's curved side, a through prism's caps, a
-  partial turn's ends, a spline's sweep, the edge turned about, any other solid.
+  partial turn's ends, a spline's sweep, the edge turned about, a motion's sweep.
+  **A face family's side** (#243, #737, [0.270]) is `{ p | p coincident e }`, `e` the edge at *a
+  station of the use's own*: the family's call walked once more beside the drawn station
+  (`Walk::station`, from `Held::calls`) as an ordinary instance, its running formal left unbound and
+  begun at the middle of the interval, so the point has two rows and the drawing one more unknown.
+  The station is outside the set's body, an instance whose rows are its definition's (PT2, PT3), so
+  the set is one use's (`Carrier::Station`, `#surface_on{n}`) and nothing is read *along* it:
+  a tangency would hold the station still and state a wrong row, so it is refused (`BodyShape::beside`),
+  as is a claim, which cannot add the unknown.  **A cap** is `p coincident f#plane` over the station
+  at that end, shared by every use, which a plane touches as it does a prism's.  Refused too: a
+  station the one solve cannot read (a law not affine in its number, a rate along it), said with what
+  refused it, and a family over a chain, whose links' faces are its legs'.
+  **A side is named as the solid names it** (`Walk::sides`, the counterpart of
+  `program::solids::faces::build_face`): through a named chain or a face standing for its edges, a
+  hole's as `{loop}.{edge}`, and read wherever the edge is declared, private or not (`reading`).
+  `a_point_on_a_lofts_side_follows_its_section`,
+  `a_point_on_two_sides_of_a_loft_is_on_their_edge`, `a_bends_and_a_pyramids_sides_are_sets`,
+  `a_plane_lies_on_a_lofts_cap`, `what_a_lofts_side_cannot_say_is_refused`,
+  `a_side_through_a_loop_and_a_holes_is_a_set`.
   `face_sets.rs`'s `a_point_on_a_rings_torus_follows_the_ring_and_its_tube`,
   `a_straight_edge_turned_is_a_cylinder_a_plane_or_a_cone`,
   `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.

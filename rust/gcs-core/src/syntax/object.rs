@@ -8,6 +8,7 @@ impl Wire for StmtId {
     fn get(r: &mut Reader<'_>) -> Option<Self> {
         Some(Self(r.read::<u32>()?.checked_add(r.first_stmt)?))
     }
+    crate::whole!();
 }
 
 impl Wire for Name {
@@ -29,14 +30,15 @@ impl Wire for Name {
         }
         Some(Self { text, span })
     }
+    crate::whole!();
 }
 
 // Module indices are assigned when the linker consumes the definitions.
-crate::record!(Program { text, components, in_blocks, preview, uses, words, interfaces, next_stmt; modules });
+crate::record!(Program { text, components, in_blocks, preview, uses, words, interfaces, next_stmt; modules, written });
 crate::record!(CurveSpec { target, swept, domain, second, of });
 crate::record!(CurveOf { instance, point });
 crate::choice!(CurveTarget { Drawn(a0), Anon(a0, a1) });
-crate::record!(Component { name, formals, body, span, module, set, symmetric });
+crate::record!(Component { name, formals, body, span, module, set, symmetric, number });
 crate::record!(SetLit { bound, body, span });
 crate::record!(SetDecl { name, lit });
 crate::record!(Along { point, toward, key, made });
@@ -57,7 +59,7 @@ crate::record!(NamedChain { annotations, name, links, closed });
 crate::record!(StyleRule { name, style, props, span });
 crate::record!(Minimize { curve, maximize, terms, span });
 crate::record!(Integral { coef, point, tangent, body, body_span, span });
-crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, span });
+crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, measured, span });
 crate::record!(ValueClaim { text, span });
 crate::record!(DerivedDecl { name, solid, plane, at, dims, class, span });
 crate::record!(SolidRel { word, what, body, span });
@@ -99,6 +101,10 @@ macro_rules! declaration {
                     },
                 })
             }
+            fn each(&mut self, f: &mut dyn FnMut(&mut dyn std::any::Any)) where Self: 'static {
+                f(self);
+                $(self.$field.each(f);)*
+            }
         }
     };
 }
@@ -128,7 +134,7 @@ crate::record!(Relation { form, place, place_span, claim, witness, class, class_
     initially, within, name });
 crate::choice!(RelationForm { Written(a0), Canonical { kind, args, bound } });
 crate::choice!(Arg { Ref(a0), Num(a0), Int(a0), Bool(a0), Word(a0), Dim { text, span }, Seed { value, pinned
-    }, SeedExpr { text, pinned, span }, Tie { name, seed, span } });
+    }, SeedExpr { text, pinned, span }, Tie { name, seed, m, c, span } });
 crate::record!(Ref { root, path, span });
 crate::choice!(Seg { Field(a0), Index(a0), Member(a0) });
 crate::choice!(Member { Ends, Surface, Body, Smooth });
@@ -144,7 +150,7 @@ crate::choice!(ItemKind { Support { hold, at, along }, Load { kind, at, value },
 crate::choice!(LoadText { Vector(a0), Along { magnitude, along }, Scalar(a0) });
 crate::record!(RequirementText { claim, output, of, along, count, compare, value });
 crate::choice!(OpArg { Named(a0, a1), Ent(a0), Slot { key, arg }, Vector { key, parts, span }, Dim(a0, a1),
-    Bound { cmp, span, hi, grow }, Within { key, lo, hi }, Over { key, ends }, Some { var, domain } });
+    Bound { cmp, span, hi, grow }, Within { key, cmp, lo, hi }, Over { key, ends }, Some { var, domain } });
 crate::record!(Written { word, fixity, ops, args, span, rates, lowered });
 crate::record!(RateOf { op, over, slot });
 crate::record!(Measured { lhs, cmp, rhs, span, claim, head, through });
@@ -157,4 +163,5 @@ crate::record!(Integration { body, var, over, span });
 impl Wire for crate::modules::Given {
     fn put(&self, _: &mut Vec<u8>) -> Option<()> { None }
     fn get(_: &mut Reader<'_>) -> Option<Self> { None }
+    crate::whole!();
 }

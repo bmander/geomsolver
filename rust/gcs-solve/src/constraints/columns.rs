@@ -205,6 +205,8 @@ impl Constraint {
             CKind::AnnularDistance => vec![self.args[2].num()],
             // the fraction a contact's interval bounds (#645)
             CKind::LineFraction => vec![self.args[2].num()],
+            CKind::ArcFraction => vec![self.args[2].num()],
+            CKind::CurvePlace => vec![self.args[3].num()],
             CKind::Radius => vec![self.args[1].num()],
             // the word times the radius: the centre stands off the line on the side it names
             CKind::TangentLineCircle | CKind::TangentLineCircle3 => {
@@ -591,6 +593,8 @@ impl Constraint {
             | CKind::PlaneTangentRound
             | CKind::PlaneSupportsCorner
             | CKind::LineFraction
+            | CKind::ArcFraction
+            | CKind::CurvePlace
             | CKind::PointOnTurnedRound
             | CKind::Project
             | CKind::Lift
@@ -925,6 +929,18 @@ impl Constraint {
                     .concat()
             }
             CKind::LineFraction => self.lifted_columns(sk),
+            // the hidden points, then the arc's plane's axes (#109) — changed over for one drawn
+            // from its end, which turns the other way seen from the other side
+            CKind::ArcFraction => {
+                let v = self.attitude_read(sk).expect("an arc in space is drawn in a plane");
+                let axes = &plane_columns(sk, v)[3..];
+                let (u, w) = match sk.arc_runs_back(e(1).i()) {
+                    true => (&axes[3..6], &axes[..3]),
+                    false => (&axes[..3], &axes[3..6]),
+                };
+                [&self.lifted_columns(sk)[..], u, w].concat()
+            }
+            CKind::CurvePlace => vec![self.args[2].param()],
             // the point, a place on the axis and its direction, then the edge
             CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => {
                 let lift = |p: u32| {
@@ -1228,6 +1244,14 @@ impl Constraint {
                 vec![j, far(1), far(2)]
             }
             CKind::LineFraction => [vec![e(0).i()], ends(1).to_vec()].concat(),
+            CKind::ArcFraction => {
+                let a = &sk.arcs[e(1).i()];
+                let (from, to) = match sk.arc_runs_back(e(1).i()) {
+                    true => (a.end, a.start),
+                    false => (a.start, a.end),
+                };
+                vec![e(0).i(), a.center as usize, from as usize, to as usize]
+            }
             CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => {
                 let edge = match self.kind {
                     CKind::PointOnTurnedLine => ends(1).to_vec(),
@@ -1370,7 +1394,7 @@ impl Constraint {
         match self.kind {
             CKind::Lift | CKind::ChartLift | CKind::PointOnPlane | CKind::LineOnPlane =>
                 Some(self.args[1].ent().i()),
-            CKind::PointOnCircle3 | CKind::PointAlongArc3 => {
+            CKind::PointOnCircle3 | CKind::PointAlongArc3 | CKind::ArcFraction => {
                 sk.plane_of(sk.round_center(self.args[1].ent()))
             }
             CKind::TangentCircleAt3 => sk.plane_of(sk.round_center(self.args[0].ent())),

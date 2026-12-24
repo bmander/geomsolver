@@ -1881,6 +1881,22 @@ fn boxed(b: &cad_kernel::topo::Brep,want: Option<(V,V)>) {
     for p in &m.pts {
         assert!((0..3).all(|k| p[k] >= lo[k]-slack && p[k] <= hi[k]+slack),"{p:?} outside {lo:?} {hi:?}");
     }
+    // each face's own box, what a Boolean culls by and a ray is clipped to, holds its triangles, and
+    // each edge's its curve (#63)
+    let located = cad_kernel::query::Located::new(b,0.);
+    for (t,&fi) in m.tris.iter().zip(&m.of) {
+        let (lo,hi) = located.face_box(fi as usize);
+        for p in t.map(|i| m.pts[i as usize]) {
+            assert!((0..3).all(|k| p[k] >= lo[k]-slack && p[k] <= hi[k]+slack),
+                "{p:?} of face {fi} (a {}) outside its box {lo:?} {hi:?}",b.faces()[fi as usize].surface.kind());
+        }
+    }
+    for (i,e) in b.edges().iter().enumerate() {
+        for j in 0..=512 {
+            let p = e.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/512.,b.vertices());
+            assert!(located.edge_gap(i as u32,p) <= slack,"{p:?} of edge {i} outside its box");
+        }
+    }
     if let Some((a,z)) = want {
         for k in 0..3 {
             assert!((lo[k]-a[k]).abs() <= slack && (hi[k]-z[k]).abs() <= slack,"{lo:?} {hi:?} against {a:?} {z:?}");
@@ -1973,6 +1989,37 @@ fn balls_tori_and_turns_are_boxed_by_their_closed_forms() {
     let turned = revolve(&p,[0.;3],[0.,0.,1.],1.).unwrap().moved(&back);
     assert!(turned.faces().iter().any(|f| f.surface.kind() == "revolution"));
     boxed(&turned,None);
+}
+
+/// **A face's box holds it, whatever its kind** (#63): a net closed on its poles, a patch bulging
+/// off its four edges, a spline swept and leaning, screwed less than a turn, a turn and three, and
+/// with a taper, a circle carried round a helix, a cone and a drafted wall — the ones whose edges,
+/// read at points a stride apart, say least of where they reach.
+#[test]
+fn every_kind_of_face_is_boxed_whole() {
+    use cad_kernel::build::{canal,cone,disc,drafted,screwed,sheet,tapered};
+    boxed(&nurbs_ball(),Some(([-5.;3],[5.;3])));
+    let bulge = |u: f64,v: f64| [6.*u,4.*v,9.*u*(1.-u)*v*(1.-v)];
+    let (net,_) = cad_kernel::nurbs::fit_net(&bulge,2,2,2,2,1e-10).unwrap();
+    let lean = Rigid::turn([1.,0.,0.],[1.,2.,-0.5],0.9);
+    let patch = sheet(net).unwrap();
+    for b in [patch.moved(&lean),patch] {
+        let m = cad_kernel::mesh::mesh(&b,1e-3,0.1).unwrap();
+        let (lo,hi) = cad_kernel::query::Located::new(&b,0.).face_box(0);
+        assert!(m.pts.iter().all(|p| (0..3).all(|k| p[k] >= lo[k]-1e-12 && p[k] <= hi[k]+1e-12)),"the patch: {lo:?} {hi:?}");
+    }
+    let lobe = cubic(&[[4.,0.,0.],[6.,0.,1.],[5.,0.,2.],[4.,0.,3.]],&[]);
+    let lobed = Profile {names:vec![],origin:[0.;3],normal:XZ,loops:vec![vec![ProfileEdge::Spline(lobe),line([4.,0.,3.],[4.,0.,0.])]]};
+    for angle in [1.,TAU,3.*TAU] {
+        let thread = screwed(&lobed,[0.;3],[0.,0.,1.],angle,4.*angle/TAU).unwrap();
+        boxed(&thread,None);
+        boxed(&thread.moved(&lean),None);
+    }
+    let tooth = Profile {names:vec![],origin:[0.;3],normal:XZ,loops:vec![poly(&[[4.,0.,0.],[5.2,0.,0.5],[4.05,0.,1.]])]};
+    boxed(&tapered(&tooth,[0.;3],[0.,0.,1.],2.*TAU,8.,0.05).unwrap(),None);
+    boxed(&canal([5.,0.,0.],1.,[0.;3],[0.,0.,1.],2.5*TAU,8.,"").unwrap().moved(&lean),None);
+    boxed(&cone([1.,2.,3.],[0.2,0.3,1.],4.,1.,5.).unwrap(),None);
+    boxed(&drafted(&disc([0.;3],[0.,0.,1.],3.),0.,4.,0.1).unwrap().moved(&lean),None);
 }
 
 #[test]
@@ -3771,6 +3818,84 @@ fn a_polygon_on_a_net_is_read_cell_by_cell() {
         let want = tilt*(2.*h*0.02/2.)*(1.-(p[0][0]+p[1][0]+p[2][0])/3.);
         let (a,_,_) = cells::measured(&one);
         assert!((a/want-1.).abs() <= 1e-12,"weights {w:?}: inside one cell, the area {a}, the closed form's {want}");
+    }
+}
+
+/// **A net's face reaching the net's fold is measured by edges standing off it** (#880): the
+/// tangents of the twisted cubic `c = (v, v², v³)`, `S = c + u c′`, one polynomial patch over `u` in
+/// `[−0.37, 1]`, folded along `u = 0` where `S_u` and `S_v` are both `c′`; the triangle of its
+/// parameters with a corner on the fold at `(0, 1/2)` and a side `u = 1`. `S·(S_u × S_v) = 2 u v³`,
+/// so its flux is 2/15. Each edge the cubic the side makes, set 1e-7 off the sheet and inverted onto
+/// it, as a file's are: beside the fold its feet stand `e / κ` off along the fold's way, which
+/// gathering from the face's middle weighed whole.
+#[test]
+fn a_nets_face_reaching_its_fold_is_measured_by_edges_off_it() {
+    use cad_kernel::geom::{Curve,Frame,Surface};
+    use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
+    use std::sync::Arc;
+    let at = |u: f64,v: f64| [v+u,v*v+2.*u*v,v.powi(3)+3.*u*v*v];
+    // (its poles: linear in `u`, and in `v` the cubic through four of its points)
+    let (u0,u1) = (-0.37,1.);
+    let third = [0.,1./3.,2./3.,1.];
+    let row = |u: f64| cad_kernel::nurbs::interpolate(&third.map(|v| at(u,v)),&third,3).unwrap().poles.clone();
+    let net = cad_kernel::nurbs::Net::of(1,3,vec![u0,u0,u1,u1],vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![row(u0),row(u1)],None);
+    net.check().unwrap();
+    let off = 1e-7;
+    let p = [[0.,0.5],[1.,0.],[1.,1.]];
+    for way in [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.],[-1.,0.,0.],[0.,-1.,0.],[0.,0.,-1.]] {
+        let mut b = Brep::editor();
+        let uses = (0..3).map(|k| {
+            let (q,r) = (p[k],p[(k+1)%3]);
+            let pts = third.map(|t| { let x = at(q[0]+t*(r[0]-q[0]),q[1]+t*(r[1]-q[1])); std::array::from_fn(|i| x[i]+off*way[i]) });
+            let c = Curve::BSpline(Arc::new(cad_kernel::nurbs::interpolate(&pts,&third,3).unwrap()));
+            let v = [b.vertex(pts[0]),b.vertex(pts[3])];
+            let edge = b.edge(EdgeCurve::Curve(c),[0.,1.],v);
+            Coedge {edge,reversed:false,pcurve:Pcurve::Inverse {a:q,b:r}}
+        }).collect();
+        b.face(Face {surface:Surface::BSpline(Frame::WORLD,Arc::new(net.clone())),reversed:false,loops:vec![uses],name:"fold".into()});
+        let (_,flux,_) = cells::measured(&b.finish());
+        assert!((flux-2./15.).abs() <= 10.*off,"edges off along {way:?}: the flux {flux}, the closed form's 2/15: {:e} apart",flux-2./15.);
+    }
+}
+
+/// **A net's face reaching its fold at two places is measured from a line through both** (#880):
+/// the twisted cubic's tangents again, `γ(v) + (u − 2v) γ'(v)`, so that the fold is the line `u = 2v`,
+/// and a face on one side of it with two corners on it, at `v = 1/5` and `4/5`, their `u` 1.2 apart —
+/// a line `u` constant through either stands that far from the other.  The flux is
+/// `∬ 2 (u − 2v) v³`, the edges 1e-7 off the sheet as above.
+#[test]
+fn a_nets_face_reaching_two_folds_is_measured_from_a_line_through_both() {
+    use cad_kernel::geom::{Curve,Frame,Surface};
+    use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
+    use std::sync::Arc;
+    // (`w` the way along the tangent from the fold: `u = 2v + w`)
+    let at = |w: f64,v: f64| [v+w,v*v+2.*w*v,v.powi(3)+3.*w*v*v];
+    let (u0,u1) = (-0.37,3.1);
+    let third = [0.,1./3.,2./3.,1.];
+    let row = |u: f64| cad_kernel::nurbs::interpolate(&third.map(|v| at(u-2.*v,v)),&third,3).unwrap().poles.clone();
+    let net = cad_kernel::nurbs::Net::of(1,3,vec![u0,u0,u1,u1],vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![row(u0),row(u1)],None);
+    net.check().unwrap();
+    let off = 1e-7;
+    let p = [[0.,0.2],[1.,0.],[1.,1.],[0.,0.8],[0.6,0.5]];
+    // `∬ 2 w v³ = ∮ w² v³ dv`, a quintic along a side: three Gauss nodes
+    let gauss = [(0.5-0.15f64.sqrt(),5./18.),(0.5,4./9.),(0.5+0.15f64.sqrt(),5./18.)];
+    let want: f64 = (0..p.len()).map(|k| { let (q,r) = (p[k],p[(k+1)%p.len()]);
+        gauss.iter().map(|(t,c)| { let (w,v) = (q[0]+t*(r[0]-q[0]),q[1]+t*(r[1]-q[1])); c*w*w*v.powi(3)*(r[1]-q[1]) }).sum::<f64>() }).sum();
+    for way in [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.],[-1.,0.,0.],[0.,-1.,0.],[0.,0.,-1.]] {
+        let mut b = Brep::editor();
+        let corners = p.map(|q| { let x = at(q[0],q[1]); b.vertex(std::array::from_fn(|i| x[i]+off*way[i])) });
+        let uses = (0..p.len()).map(|k| {
+            let n = (k+1)%p.len();
+            let (q,r) = (p[k],p[n]);
+            let pts = third.map(|t| { let x = at(q[0]+t*(r[0]-q[0]),q[1]+t*(r[1]-q[1])); std::array::from_fn(|i| x[i]+off*way[i]) });
+            let c = Curve::BSpline(Arc::new(cad_kernel::nurbs::interpolate(&pts,&third,3).unwrap()));
+            let edge = b.edge(EdgeCurve::Curve(c),[0.,1.],[corners[k],corners[n]]);
+            Coedge {edge,reversed:false,pcurve:Pcurve::Inverse {a:[q[0]+2.*q[1],q[1]],b:[r[0]+2.*r[1],r[1]]}}
+        }).collect();
+        b.face(Face {surface:Surface::BSpline(Frame::WORLD,Arc::new(net.clone())),reversed:false,loops:vec![uses],name:"fold".into()});
+        let (_,flux,_) = cells::measured(&b.finish());
+        eprintln!("{way:?}: {:e}",flux-want);
+        assert!((flux-want).abs() <= 10.*off,"edges off along {way:?}: the flux {flux}, the closed form's {want}: {:e} apart",flux-want);
     }
 }
 

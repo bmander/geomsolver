@@ -49,6 +49,12 @@ impl Sketch {
             .collect()
     }
 
+    /// The unknown the source calls `name`, a number the dimensions read or a place contacts
+    /// share (`t == s`), where the drawing has one.
+    pub fn unknown_named(&self, name: &str) -> Option<u32> {
+        self.free_vars.get(name).copied().or(self.shared.get(name).map(|s| s.param))
+    }
+
     /// The name a shared contact parameter is pinned to (`t == s`), where `p` is one.
     pub fn shared_name(&self, p: u32) -> Option<&str> {
         self.shared.iter().find(|(_, s)| s.param == p).map(|(n, _)| n.as_str())
@@ -61,10 +67,16 @@ impl Sketch {
         let q = &self.params[p as usize];
         // a contact pinned to a face family's running number travels pinned to it by name
         if let Some((name, _)) = self.held.iter().find(|(_, h)| h.param == p) {
-            return Arg::Shared { name: name.clone(), seed: Some(q.value) };
+            return Arg::Shared { name: name.clone(), seed: Some(q.value), m: 1.0, c: 0.0 };
         }
-        match self.shared_name(p) {
-            Some(name) => Arg::Shared { name: name.to_string(), seed: Some(q.value) },
+        let (of, m, c) = self.tied_to(p);
+        match self.shared_name(of) {
+            Some(name) => Arg::Shared {
+                name: name.to_string(),
+                seed: Some(self.params[of as usize].value),
+                m,
+                c,
+            },
             None => Arg::Seed { value: q.value, pinned: q.fixed },
         }
     }
@@ -104,9 +116,17 @@ impl Sketch {
         // a free variable a *length* dimension reads is a length itself, and it is the same
         // unknown however many dimensions read it — so the params are gathered before any is
         // written, and each is scaled once
+        let reads_length = |c: &crate::constraints::Constraint| {
+            c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH)
+        };
+        // a place along a curve a length is worked out from (`24mm - 12mm * s`, `t == s`) is no
+        // length: it stands, and what it is multiplied by converts
+        let places: std::collections::BTreeSet<u32> =
+            self.shared.iter().map(|(_, s)| s.param).collect();
+        let place = |p: u32| places.contains(&p);
         for c in &self.constraints {
             let Some(f) = &c.free else { continue };
-            if c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH) {
+            if reads_length(c) && !place(f.param) {
                 lengths.push(f.param);
             }
         }
@@ -116,17 +136,21 @@ impl Sketch {
         }
         lengths.sort_unstable();
         lengths.dedup();
-        for i in lengths {
+        for &i in &lengths {
             self.params[i as usize].value *= k;
         }
+        // a place tied to another is the other's in the same measure, its offset with it
+        for t in self.ties.iter_mut().filter(|t| lengths.binary_search(&t.param).is_ok()) {
+            t.c *= k;
+        }
         for c in self.constraints.iter_mut() {
-            let reads_a_length =
-                c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH);
+            let reads_a_length = reads_length(c);
             // the offset of `value = m·a + c` is in the dimension's own units, so it converts
             // with the unknown while the ratio `m` does not
             if reads_a_length {
                 if let Some(f) = c.free.as_mut() {
                     f.c *= k;
+                    f.m *= if place(f.param) { k } else { 1.0 };
                 }
             }
             for (i, (_, kind)) in c.kind.spec().iter().enumerate() {
@@ -141,7 +165,10 @@ impl Sketch {
                     // a Param slot holds a seed on the way in and an index once added; the
                     // index's value was scaled above, the seed is scaled here
                     Some(Arg::Seed { value, .. }) => *value *= k,
-                    Some(Arg::Shared { seed: Some(value), .. }) => *value *= k,
+                    Some(Arg::Shared { seed, c, .. }) => {
+                        *seed = seed.map(|v| v * k);
+                        *c *= k;
+                    }
                     // what it came to converts; the text stays as written unless it is a
                     // unit-less number, which the destination would read as its own units
                     Some(Arg::Expr(e)) => {

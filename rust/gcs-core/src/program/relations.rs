@@ -91,7 +91,8 @@ pub(crate) fn settle(
                     .or_else(|| (n == "fraction").then(|| w.sel(crate::syntax::WITHIN)).flatten())
             };
             let circle = matches!((a, b), (EntKind::Point, EntKind::Circle) | (EntKind::Circle, EntKind::Point));
-            if let (true, Some(at)) = (word == "coincident" && circle, place) {
+            let within = w.key_span(crate::syntax::WITHIN);
+            if let (true, Some(at)) = (word == "coincident" && circle, place.or(within)) {
                 return Err((at, "a circle has no start or end, so no fraction of its turn: \
                     draw an arc, whose `t` runs from its start to its end".to_string()));
             }
@@ -203,8 +204,12 @@ pub(crate) fn settle(
         args[5] = Some(Arg::Word(said.to_string()));
         return Ok((kind, args));
     }
+    if let Some(at) = w.key_span(crate::syntax::WITHIN).filter(|_| !kind.places()) {
+        return Err((at, "an interval of a contact's place is of a line, an arc, a spline or a \
+            curve: this contact's is not bounded yet".to_string()));
+    }
     // the interval's marker is the flattener's, no selector of the kind's
-    if kind == CKind::LineFraction {
+    if kind.places() {
         let mut bare = w.clone();
         bare.args.retain(|a| !matches!(a, crate::syntax::OpArg::Named(n, _)
             if n.text == crate::syntax::WITHIN));
@@ -523,7 +528,8 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     }
     c.bound = bound.map(|(b, _)| b);
     c.class = r.class.clone();
-    c.written = written(&r.args, r.kind.spec(), st, cx.doc);
+    c.written = written(&r.args, r.kind.spec(), st, cx.doc)
+        .or_else(|| called(&r.args, r.kind.spec()));
     c.word = word;
     if let Some(found) = along {
         // said once at the use, however many of the body's rows find it
@@ -842,7 +848,15 @@ fn outside_term(probes: &super::regions::Probes, point: EntRef, of: EntRef)
 /// reading is refused, else the statement.
 fn swept_term(cx: &mut Elab<'_>, s: &Swept)
     -> Result<(usize, crate::model::RegionTerm), (Option<Span>, String)> {
-    let Swept { point: p, face: x, under, seen, key, ends } = s;
+    let Swept { point: p, face: x, under, seen, key, ends, patch } = s;
+    // a body, or a face's material side, swept: no patch, whatever the operand names
+    if !patch {
+        let t = &key.text;
+        return Err((Some(x.span), format!("what `{x}` occupies over an interval of a roll is a solid of its \
+            own here, a face's patch alone being swept among a set's other statements: name it, \
+            `s := solid({{ q | some {t} in (a, b): q in {x} at(under: m) {t} }})`, and read it, \
+            `p in s`", x = crate::syntax::ref_text(x))));
+    }
     let Some([lo, hi]) = ends else {
         return Err((None, format!("a face swept by a motion is swept over an interval of its \
             roll written in place: `over {} in (a, b)`", key.text)));
@@ -855,7 +869,7 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept)
     };
     let Some(face) = cx.res.entity(&cx.sk, x).filter(|e| e.kind == EntKind::Face) else {
         return Err((None, format!("`{}` is no face: a set over an interval of a roll is of a \
-            face's patch, `p coincident(under: m, t in (a, b)) sec`", x.root.text)));
+            face's patch, `some t in (a, b): p in sec at(under: m) t`", x.root.text)));
     };
     let roll = |t: &(String, Span)| -> Option<f64> {
         let arg = Arg::Dim { text: t.0.clone(), span: t.1 };
@@ -993,6 +1007,16 @@ fn gauge(cx: &mut Elab<'_>, r: &ResolvedRelation<'_>, st: &Stmt) {
     apply_gauge(cx, r, st);
 }
 
+/// An end of the interval of a contact's place along a spline or a curve (#109), read as a pin of
+/// it is: a number in the curve's own parameter, an angle's in degrees and a length's in the
+/// document's units.
+fn place_number(sk: &Sketch, text: &str) -> Result<CArg, (Code, String)> {
+    let parsed = expr::parse_in(text, sk.units).map_err(|e| (Code::E040, e.to_string()))?;
+    let value = expr::eval(&parsed.body, &Default::default()).ok().and_then(|a| a.number());
+    value.map(CArg::Num).ok_or_else(|| (Code::E040, format!("`{text}` reads an unknown, and the \
+        interval of a place along a curve is between numbers")))
+}
+
 /// Every slot of the kind's spec converted (`to_arg`), with which the source left out — or the
 /// first refused, said at its argument.
 fn arguments(
@@ -1024,7 +1048,11 @@ fn arguments(
             (_, _, Arg::Dim { .. }) if ckind.roll_slot() == Some(i) => &SpecKind::Angle,
             _ => kind,
         };
-        match to_arg(sk, res, *kind, a).map(|v| written_end(sk, ckind, i, &args, v)) {
+        let read = match (ckind, a) {
+            (CKind::CurvePlace, Arg::Dim { text, .. }) => place_number(sk, text),
+            _ => to_arg(sk, res, *kind, a),
+        };
+        match read.map(|v| written_end(sk, ckind, i, &args, v)) {
             Ok(v) => {
                 // the word is one of the kind's own, or it is a typo: unchecked, anything that
                 // was not `start` silently meant `end` (issue #48, item 4)
@@ -1483,9 +1511,14 @@ pub(super) fn tangents_at(sk: &Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
             _ => None,
         }).collect();
         // a rate shares the first of its contact's unknowns, the slot it runs over (#365)
-        let held = sk.holding(at, on).is_some_and(|h| {
+        let reads = |h: Vec<u32>| {
             h.len() >= place.len() && h.iter().zip(&place).all(|(&a, &b)| Some(a) == b)
-        });
+        };
+        // a place bounded is any one contact's of them, the one it is stated beside (#109)
+        let held = match c.kind {
+            CKind::CurvePlace => sk.places_holding(at, on).any(reads),
+            _ => sk.holding(at, on).is_some_and(reads),
+        };
         let Some(site) = map.site_of_constraint(c.id).filter(|_| !held) else { continue };
         let name = |e: EntRef| {
             let written = |n: &String| format!("`{}`", super::source_map::public_path(n));
@@ -1555,6 +1588,8 @@ pub(in crate::program) struct Swept {
     seen: Option<Ref>,
     key: crate::syntax::Name,
     ends: Option<[(String, Span); 2]>,
+    /// the face's patch itself (`coincident`), or what is `inside` its operand
+    patch: bool,
 }
 
 impl Swept {
@@ -1571,7 +1606,7 @@ impl Swept {
             _ => None,
         })?;
         Some(Swept { point: point.clone(), face: face.clone(), under: named("under")?,
-                     seen: named("seen_from"), key, ends })
+                     seen: named("seen_from"), key, ends, patch: w.word.text == "coincident" })
     }
 }
 
@@ -1668,7 +1703,10 @@ fn bound_of(
         // in the number's own kind: an angle's in radians
         Some(a) => {
             let not = || (arg_span(a), format!("`{}` is not a number", crate::syntax::sel_text(a)));
-            let v = to_arg(sk, res, ckind.dimension_kind(), a).ok();
+            let v = match (ckind, a) {
+                (CKind::CurvePlace, Arg::Dim { text, .. }) => place_number(sk, text),
+                _ => to_arg(sk, res, ckind.dimension_kind(), a),
+            }.ok();
             Some(v.and_then(|v| settled_number(&v, sk)).ok_or_else(not)?)
         }
     };
@@ -1791,6 +1829,18 @@ fn no_direction(what: &str) -> String {
     }
     let words = crate::syntax::one_of(&crate::constraints::ALONG_WORDS);
     format!("`along` is a direction — {words}, an axis or a line — not `{what}`")
+}
+
+/// A dimension's text where a function's call was written out in it (#825) and the source has no
+/// one place that says it, in names the source could write (`numbers::shown`).
+fn called(args: &[Option<Arg>], spec: &[(&str, SpecKind)]) -> Option<String> {
+    spec.iter().zip(args).find_map(|((_, k), a)| match a {
+        Some(Arg::Dim { text, .. }) if k.is_dimension() => {
+            let shown = crate::numbers::shown(text);
+            (shown != *text).then_some(shown)
+        }
+        _ => None,
+    })
 }
 
 /// A dimension as it was written, when that differs from the text it reached here as — see
@@ -1997,8 +2047,8 @@ pub(super) fn to_arg(sk: &Sketch, res: &Resolver, kind: SpecKind, a: &Arg) -> Re
             })?,
             pinned: *pinned,
         },
-        (SpecKind::Param, Arg::Tie { name, seed, .. }) => {
-            CArg::Shared { name: name.clone(), seed: *seed }
+        (SpecKind::Param, Arg::Tie { name, seed, m, c, .. }) => {
+            CArg::Shared { name: name.clone(), seed: *seed, m: *m, c: *c }
         }
         (k, other) => {
             return Err((Code::E040, format!("{} is wanted here, not {other:?}", k.a())))
