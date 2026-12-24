@@ -864,7 +864,9 @@ out a datum itself (`od := {at: std.top, …}`) or a plane an instance of the bo
 joined only by its side, abutting a shoulder, is placed by its frame.  A plane only, as a port's
 frame is: the hypoid pair's `gear_member := {ax: gear_cone.ax, …}` hands out an axis and is no port
 (`a_part_joined_only_by_a_side_it_frames_from_its_datums_stands_in_a_frame_of_its_own`). The ports,
-mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`); `tests/ports.rs`
+mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`, `std.keys`,
+`std.splines`), a
+catalogue's row in only where two sources of its standard agree on it; `tests/ports.rs`
 is the gate, and `shaft_drive/drive.sv` the experiment the plan names.  **A port's frame is stated over
 its `u` and `v`, never its normal** (`std.ports`' `FrameOn`, `seats_in`, `abuts`): `views::place`
 reads a plane's normal off its axes and never solves for it, so a statement over a normal leaves
@@ -1031,7 +1033,7 @@ before ports 0.9 s to 0.4 s.
   (`std`: `std.StandardDatums`, `std.FrameDatums`, `std.Turned`), in the Makefile's `RUST_SRC`,
   and **the rest of it is modules under `std`** ([0.195]), `rust/lib/std/*.sv`, each linked by its
   own `use` and nothing more: `std.place` (the placement words), `std.shapes`, `std.sets`,
-  `std.rounds`, `std.panels`, `std.stations`, `std.motion` and ([0.199]) `std.solids`.  No name
+  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids` and ([0.283]) `std.gears`.  No name
   is defined in two of them, and `library::home(under, name)` says which module under a path
   defines a name, by what a `use` may import (`program::defines`), over the library linked once
   and kept — read only to word a refusal: `std.Sphere` (`resolve_named`), `use std (horizontal)`

@@ -522,6 +522,34 @@ fn one_membership_of_a_solid_is_its_body() {
     assert!((volume(&e, "cut_set") - (72_000.0 - PI * 25.0 * 30.0)).abs() < 1e-6 * 72_000.0);
 }
 
+/// **A tube is one word** (#904 C6): `std.solids.Tube` is the points between two radii of a line,
+/// cut square at two ordinates along it from a point anywhere on it — the solid its four rows
+/// written by hand make, on a line lying along no axis — and with no bore said it is a bar.
+#[test]
+fn a_tube_is_its_four_rows() {
+    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.sets\nin std.front {\n  o := point\n\
+        o coincident std.front.origin\n  e := point hint((30, 40))\n  fix((30mm, 40mm)) e\n\
+        construction ax := line(o, e)\n}\n\
+        hub := solid(std.solids.Tube(ax, at: e, r: 14mm, bore: 6mm, from: -80mm, to: -5mm))\n\
+        hand := solid({ q | q in std.sets.Cylinder(ax, r: 14mm)\n\
+        q not in std.sets.Cylinder(ax, r: 6mm)\n  e distance(>= -80mm, along: ax) q\n\
+        e distance(<= -5mm, along: ax) q })\n\
+        bar := solid(std.solids.Tube(ax, at: o, r: 5mm, from: 0mm, to: 20mm))\n");
+    let near = |name: &str, want: f64| {
+        let v = volume(&e, name);
+        assert!((v - want).abs() < 1e-9 * want, "{name}: {v} against {want}");
+    };
+    near("hub", PI * (14.0 * 14.0 - 6.0 * 6.0) * 75.0);
+    near("hand", PI * (14.0 * 14.0 - 6.0 * 6.0) * 75.0);
+    near("bar", PI * 25.0 * 20.0);
+    // where it stands: from 30 mm behind `o`, the line's start, to 45 mm along it
+    let at = |s: f64, off: f64| [0.6 * s, off, 0.8 * s];
+    for (s, off, want) in [(-29.0, 10.0, true), (44.0, 10.0, true), (-31.0, 10.0, false),
+                           (46.0, 10.0, false), (0.0, 5.0, false), (0.0, 15.0, false)] {
+        assert_eq!(!hollow_at(&e, "hub", at(s, off)), want, "{s} along, {off} off");
+    }
+}
+
 /// **What a body occupies under a motion is one solid however its set comes** (#744): written in
 /// place in `solid(…)`, under a name of its own, on lines of its own, or as a family's body given
 /// the solid and the frame — over an interval, over a declared parameter, over the whole roll, and

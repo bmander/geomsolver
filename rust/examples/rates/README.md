@@ -49,9 +49,10 @@ What the words are:
   given a spline, a curve of a held plane (a formula, a trace, an envelope) or a curve traced in
   space, `t` pinned to an expression over the formals. Only there, and only so.
 
-- **What a front cannot say yet** — a surface is sampled on 32 pieces whatever its length, so a
-  whole turn is resolved three times as coarsely as a third of one (`housing.sv` and `bore.sv`
-  march half their bore, the other half its mirror).
+- **How finely a front is sampled** — nothing a document says. The second formal's interval is cut
+  into 32 pieces, doubled to 64 or 128 until the march agrees with the same march on twice as many,
+  and `solventc` says how many it took: the whole bore of `housing.sv` and `bore.sv` takes 64, where
+  half of it takes 32. A front 128 do not hold is refused. Issue #379.
 
 `solventc` says of each such curve how far it is integrated, or where it is refused. Each file's
 test is in `rust/gcs-core/tests/rate_examples.rs`, its curves against the closed forms in its
