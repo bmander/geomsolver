@@ -187,16 +187,14 @@ came from.
   drawn in a plane is `CarriedPointIn` (`reading::in_space`).  Both print the `at` after the
   operand, the frames on it (`print::instant_text`, `operator_text`).  What a frame that moves is
   ([frames.md](frames.md)).
-  **A solid is an operand, and a word may take a connective** (#345 S3, [0.115]): `flank
-  regular(>= m, by: tool) within blank` is `CKind::RegularWithin`, `(Envelope, Solid)`, slots
+  **A solid is an operand** (#345 S3, [0.115]): `flank regular(>= m, by: tool) blank` is `CKind::RegularWithin`, `(Envelope, Solid)`, slots
   `(flank: Envelope, blank: Solid, by: Solid, margin: Ratio)` — `SpecKind::Solid` the first solid
   slot (`kind_matches`, `is_entity`), `SpecKind::Ratio` the first number with no unit (a
   dimension, `Dim::SCALAR`, so `assemble` puts the bare number there and `bounded` prints its
-  bound; the bindings' `DIMENSION_KINDS` carry it).  `constraints::connective` says which word is
-  followed by which before its second operand (`regular` by `within`): the parser eats it after
-  the parentheses in a lone statement and in a chain's joint (`P::connective`, refused naming the
-  spelling), and both printers write it back (`write_written`, `operator_text`, which writes the
-  tool `by:` its key as `at:` is).  No number written is the bound `>= 0` (`constrain`).  It reads
+  bound; the bindings' `DIMENSION_KINDS` carry it).  It is written between its operands as
+  every infix word is ([0.245]); `within` before the blank, the spelling through 0.244, is refused naming this one
+  (`P::retired_within`), and the printer writes the tool `by:` its key as `at:` is
+  (`operator_text`).  No number written is the bound `>= 0` (`constrain`).  It reads
   region solids' terms, which exist once the solids are built and read unknowns bound once the
   expressions are: `constraints::reads_regions` defers such a statement, and the elaborator states
   it after `expressions` (`regions_read`), working out its number there (`expr::set_dimension`,
@@ -279,8 +277,14 @@ came from.
   root choice under a key no triple spells stays the
   `branch(KEY, ±1)` statement (`StmtKind::Branch`).
   Operand order carries meaning — `arc tangent line` is `TangentArcLine`, `line tangent circle`
-  is `TangentLineCircle` — and a name that is also an element keyword cannot lead a statement
-  (`spline_follower.sv`'s spline is `cam`, not `curve`).
+  is `TangentLineCircle` — and an element keyword standing bare as an operand is a **name** ([0.239], #107): on either
+  side of a joint no `->` threads, before a `.` or `[`, and after a prefix word or before a trailing
+  clause where a formal of the definition around it is so called.  It resolves or is E101, saying
+  how one is declared, and never mints.  One predicate over the tokens says so,
+  `words::keyword_names`, asked by the parser's `link` and by the colouring.  Only a formal may bear
+  such a word: a declaration may not (`spline_follower.sv`'s spline is `cam`, not `curve`).
+  `anonymous::a_keyword_as_an_operand_reads_the_formal_it_names`,
+  `anonymous::a_keyword_that_names_nothing_is_refused_and_a_declared_one_is_not`.
 - A **chain** (Solvent §6.6) is parser-level sugar and nothing else: `horizontal line bottom(b1,
   b2) -> tangent arc a(center: c) hint(r: r) -> tangent …` desugars in `syntax.rs` into the
   ordinary statements it stands for — a prefix word (any `CKind` whose spec is one entity slot)

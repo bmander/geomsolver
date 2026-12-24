@@ -200,7 +200,7 @@ pub enum CKind {
     /// on the axis.
     PointOnTurnedRound,
     /// **A generated flank regular within its blank** (#345 S3, `envelope::regular`): `flank
-    /// regular(>= m, by: tool) within blank`, the least area factor the flank — a held envelope,
+    /// regular(>= m, by: tool) blank`, the least area factor the flank — a held envelope,
     /// its source a face of `tool` — takes over the part of it the tool cuts within `blank`,
     /// found by search.  One row, the factor less the number (a ratio, nothing at a fold); a bound
     /// as written, an equation where the number is stated outright.  The envelope's columns and
@@ -1336,7 +1336,7 @@ impl CKind {
             CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => ("coincident", Infix),
             // a development's own row, minted with its laid rail
             CKind::DevelopedLength => return None,
-            // a flank's regularity within a blank (#345): written `regular(…) within`
+            // a flank's regularity within a blank (#345): written `regular(…)`
             CKind::RegularWithin => ("regular", Infix),
             // a frame's deflection (#510 S1): a scenario's output, `deflection(at, along: d)`
             CKind::Deflection => ("deflection", Prefix),

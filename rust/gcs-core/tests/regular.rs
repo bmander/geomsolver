@@ -1,4 +1,4 @@
-//! A generated flank regular within its blank (#345 S3): `flank regular(by: tool) within blank`,
+//! A generated flank regular within its blank (#345 S3): `flank regular(by: tool) blank`,
 //! the least area factor the flank takes over the part of it the tool cuts in the blank — found
 //! by search — held at or above a margin (a bound) or to it (an equation).  The pair is
 //! `spiral_bevel/formate.sv`'s, conjugate: the pinion the envelope of the gear tooth's inner cone
@@ -16,11 +16,11 @@ const FLANK: &str =
 
 /// No fold of the pinion's flank within its blank, where the gear's tooth cuts it.
 pub(crate) const REGULAR: &str =
-    "pinion_flank regular(by: gear_tooth.crown) within pinion_blank.material";
+    "pinion_flank regular(by: gear_tooth.crown) pinion_blank.material";
 
 /// `REGULAR` with its number `margin` (`>= m` a bound, `m` an equation).
 pub(crate) fn regular(margin: &str) -> String {
-    format!("pinion_flank regular({margin}, by: gear_tooth.crown) within pinion_blank.material")
+    format!("pinion_flank regular({margin}, by: gear_tooth.crown) pinion_blank.material")
 }
 
 /// The Formate pair, conjugate, at the pressure shift `shift` (degrees), the pinion's flank held
@@ -137,7 +137,7 @@ pub(crate) fn with_least(shift: f64, stmt: &str, unknown: bool) -> String {
 /// the admission samples the lesser.
 #[test]
 fn two_flanks_held_to_one_unknown_margin_tie() {
-    let both = format!("{}\n  pinion_other regular(least, by: gear_tooth.crown) within pinion_blank.material",
+    let both = format!("{}\n  pinion_other regular(least, by: gear_tooth.crown) pinion_blank.material",
                        regular("least"));
     let e = fixtures::gear::read(&with_least(12.5, &both, true));
     let (found, least) = (shift(&e), e.sketch.params[e.sketch.free_vars["pair.least"] as usize].value);
@@ -148,7 +148,7 @@ fn two_flanks_held_to_one_unknown_margin_tie() {
     assert!(readings.iter().all(|r| (r - least).abs() < 1e-9), "{readings:?} against {least}");
     assert!(least > 0.0 && found > 0.0 && found < 20.0, "{found}° {least}");
     // stated at that shift, the flanks read alike, and the pinion is admitted at that factor
-    let stated = format!("{REGULAR}\n  pinion_other regular(by: gear_tooth.crown) within pinion_blank.material");
+    let stated = format!("{REGULAR}\n  pinion_other regular(by: gear_tooth.crown) pinion_blank.material");
     let e = fixtures::gear::read(&with_least(found, &stated, false));
     let readings: Vec<f64> = e.sketch.constraints.iter()
         .filter(|c| c.kind == CKind::RegularWithin).map(|c| c.reading(&e.sketch).unwrap()).collect();
@@ -167,8 +167,8 @@ fn elaborated(text: &str) -> Elaborated {
     gcs_core::program::elaborate(&p)
 }
 
-/// It prints as written — the number first, the tool by its key, `within` before the blank — and
-/// reads back the same; one with no `within`, of a source that is no face of the tool, or within a
+/// It prints as written — the number first, the tool by its key, the blank after it — and reads
+/// back the same; one with the retired `within`, of a source that is no face of the tool, or within a
 /// solid that is no region, is refused saying why.
 #[test]
 fn regular_prints_back_and_refuses_what_it_cannot_read() {
@@ -186,12 +186,8 @@ fn regular_prints_back_and_refuses_what_it_cannot_read() {
     assert!(e.ok(), "{:?}", e.errors().map(|d| &d.message).collect::<Vec<_>>());
     let c = e.sketch.constraints.iter().find(|c| c.kind == CKind::RegularWithin).unwrap();
     let described = gcs_core::io::describe(c);
-    let said_so = described.contains("regular(>= 0.25, by: ") && described.contains(") within ");
-    assert!(said_so, "{described}");
+    assert_eq!(described, "E0 regular(>= 0.25, by: B2) B1");
 
-    let (_, errs) = gcs_core::syntax::parse(&pair(12.5, &said.replace(" within ", " "), false));
-    let want = "reads its second operand after `within`";
-    assert!(errs.iter().any(|e| format!("{e:?}").contains(want)), "{errs:?}");
     let refused = |stmt: &str, want: &str| {
         let e = elaborated(&pair(12.5, stmt, false));
         assert!(e.errors().any(|d| d.message.contains(want)),
@@ -199,5 +195,9 @@ fn regular_prints_back_and_refuses_what_it_cannot_read() {
     };
     refused(&said.replace("by: gear_tooth.crown", "by: pinion_blank.material"),
             "is no face of `pair.pinion_blank.material`");
-    refused(&said.replace("within pinion_blank.material", "within pinion.body"), "is no region");
+    refused(&said.replace(") pinion_blank.material", ") pinion.body"), "is no region");
+    // the spelling through 0.244 is refused in the words of this one (#367)
+    let old = pair(12.5, &said.replace(") pinion_blank", ") within pinion_blank"), false);
+    let (_, errs) = crate::common::parse_legacy(&old);
+    assert!(errs.iter().any(|e| e.message.contains("`flank regular(…) blank`")), "{errs:?}");
 }

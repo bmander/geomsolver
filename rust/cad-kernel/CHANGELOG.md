@@ -15,6 +15,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A blank turned about an axis with a seam given all but along it is read
   in one half-plane: a gear turned about x was refused, its profile's
   edge of no length.
+- A branch of two walls' crossing carried on to its corner is solved to
+  their meeting where they barely cross, and left as it was traced where
+  they do not carry it: a tumbling prism's was laid through 94 million
+  points and asked for 38 GB.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
@@ -40,6 +44,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   runs along is built: a boss's foot beside a housing's rounded corner,
   under its rounded rim, was refused, or rolled on the wall's plane past
   its edge and 0.8% too large.
+- A round whose crease runs up a tangent seam to a corner of four faces
+  meeting tangent, and on along another of them, is built: a boss's foot in
+  line with the edge of a housing's wall was refused.
 - A copy of a boundary shares what is kept of it (its nets, the balls
   rolled along its creases) until either is changed, and a ball is rolled
   along a whole smooth crease once however many runs of it are asked.

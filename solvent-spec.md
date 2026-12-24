@@ -373,6 +373,8 @@ A bare declaration introduces an entity all of whose coordinates are unknowns.
 
 **[0.9] The name itself is optional**, independently of everything after it: `line` alone is a syntactically valid statement — a line with no name, implicit children and no hint — and so are `line(p1, p2)`, `circle hint(r: 25)` and `arc(center: c)` — a line owns no scalar of its own, so its anonymous seeded form puts the seeds in the slots, `line(hint((0, 0)), hint((60, 20)))` (§6.2). The token after the kind keyword decides what the statement says next, so a trailing-clause word (`hint`, `knots`, `class`, `at`, `close`) can no longer be a declaration's name — the same reservation element keywords and operator words carry. A curve keeps requiring a name: its form is `NAME := trace(REF over u in (a, b))` (§6.5), and the name is what the contact constraints address. **Identity is minted on demand.** Internally the statement suffices — an anonymous element parses, elaborates, draws, drags and deletes without ever being named. The moment the *source* must reference it (a constraint applied from a tool, a dimension stated on it), the implementation MUST splice a real name into the declaration — the same bargain §6.4's writeback strikes with an unwritten `hint(…)` clause. No hidden names: a name is what the source calls the thing, and an unnamed thing has none until the source needs one. Chains are in scope (§6.6): `line -> tangent arc -> tangent line` is a fully anonymous open contour, the corner-minting rule naming shared points by the parent's dotted path.
 
+**[0.239] A bare keyword that is an operand is a name** (#107). Where a relation wants an operand and no `->` threads the joint — `p distance(r) axis`, `axis tangent c` — an element keyword with no parentheses and no trailing clause is a reference like any other, as it is before a `.` or `[` (`axis.p1`): it resolves to what is so called, a formal being all that may be, and otherwise is **E101** at the word. An implementation MUST NOT declare an element there. After a prefix word (`radius(5mm) circle`), or with a trailing clause, it is a reference where a formal of the enclosing definition has that name, and a declaration otherwise. A bare keyword declares as a statement of its own, as a definition's value, and as a chain's threaded link (§6.6).
+
 Where an unnamed and unseeded coordinate *starts* is not the language's business (§15). It is worth saying only that the obvious answer is wrong: two implicit endpoints both at the origin is a zero-length line, with no direction for `horizontal l` to bite on and a singular row for any tangency, so an implementation MUST NOT place them coincidently.
 
 A **list** child slot — a spline's control polygon, a curve's arguments — has no arity to conjure children from, so a bare `s := spline` remains **E103**.
@@ -1223,9 +1225,9 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
   the section reading `s`, and any expression in it is a law (`twist * (3 * s^2 - 2 * s^3)`, `r *
   max(1 - s, 0.5)`). A word of the library takes numbers, not laws, so the standard library's take
   a total and run it linearly from the section as drawn at `s = 0`: `Twisted(n, twist:, s:)`, axes
-  `axes` in the plane `n` turned `twist · s` about its origin; `p scaled(du:, dv:, scale:, s:) P`,
-  `p` at `(du, dv)` in `P`'s frame scaled `1 + (scale − 1) · s` about its origin; and
-  `scaled_radius(r:, scale:, s:) k`, a round's radius scaled alike. Any other law is the word given
+  `axes` in the plane `n` turned `twist · s` about its origin; and
+  through 0.244 `scaled` and `scaled_radius`, a point and a radius of a section written as
+  coordinates, retired **[0.245]** for a section carried whole (below). Any other law is the word given
   another fraction (`s: 3 * s^2 - 2 * s^3`) or the section's own expression. No word takes a
   `law:`. **[0.118]** A section is drawn once and carried whole by the map taking its frame to the
   station's (§6.8): `Twisted(n, twist:, reach:, s:)` is the one point that turn needs, `t`, `reach`
@@ -2013,8 +2015,8 @@ from the member (`spiral_bevel/phillips.sv`).
 
 ```
 pinion_flank := envelope(gear_flank over t in (-60deg, 60deg), under: gear_turn, seen_from: pinion_turn)
-pinion_flank regular(by: gear_tooth) within pinion_blank          // no undercut
-pinion_flank regular(>= 0.3, by: gear_tooth) within pinion_blank  // and a margin from it
+pinion_flank regular(by: gear_tooth) pinion_blank          // no undercut
+pinion_flank regular(>= 0.3, by: gear_tooth) pinion_blank  // and a margin from it
 ```
 
 **[0.115]** A generated flank is **regular within its blank**. Where a tool point touches the flank
@@ -2022,7 +2024,7 @@ at the roll `t` that solves `g = 0`, the map from the tool point to the point it
 the tool's area by the **area factor** `A = (g_t − α g_u − β g_v) / g_t`, with `∂X/∂t = α ∂X/∂u +
 β ∂X/∂v` on the envelope. `A` is 1 where the two surfaces roll without sliding, nothing where the
 flank folds (undercut, the tool point's contact running back on itself), and below nothing past
-the fold. `flank regular(by: tool) within blank` reads its **least** value over the part of the
+the fold. `flank regular(by: tool) blank` reads its **least** value over the part of the
 flank the tool cuts in the blank: tool points on `tool`'s face whose contacts in the roll interval
 lie inside `blank`. The flank is a held envelope of a cone or a cylinder set that is a face of
 `tool`. `tool` and `blank` are region solids (`solid(R)`, §6.21), read by their terms as drawn:
@@ -2035,9 +2037,9 @@ nothing is steered across it (§9.6). `regular(m, …)`, the number stated outri
 one row that solves a number of the drawing the flank reads (a cutter's pressure angle) at
 which the margin binds. **[0.215]** The number may read an unknown (`regular(least, …)`, `least`
 a formal left out or an input with no value, §6.3): two flanks held to one unknown are held to
-each other, so the settings they read are found where neither is nearer its fold. `within` stands between the word and the blank; without it the statement
-does not parse. A flank of no set, a source that is no face of `tool`, a face grown off the
-source, a solid that is no region, or a term the solve cannot read (a blank's measured term) is
+each other, so the settings they read are found where neither is nearer its fold. **[0.245]**
+Through 0.244 `within` stood between the word and the blank; it is refused, naming this spelling. A
+flank of no set, a source that is no face of `tool`, a face grown off the source, a solid that is no region, or a term the solve cannot read (a blank's measured term) is
 **E061**, naming why.
 The envelope of the whole source is not enough. It runs past the tool's tip and folds there,
 inside the blank, whatever the design, so the tool says where the flank is cut.
@@ -2879,7 +2881,7 @@ What goes in the parentheses is a short list:
 | ~~`mass`, `volume`~~ **[0.175]**, ~~`area`, `moment`, `centroid`, `centerofmass`~~ **[0.221]** | — | **[0.222]** no words of the language's: `std.measures`'s, each an equation of integrals (§9.12), `use std.measures (mass)`; through 0.221 the language's own (§9.11) |
 | `length` | prefix | **[0.90]** a line: the distance between its own ends; **[0.27]** an arc: its length along itself; **[0.53]** a spline: its whole length; a free curve: its own. **[0.90]** `distance` relates two things and `length` measures one: so a word over `g: path` states `g`'s length whatever `g` is given, and `distance(d) l` on a line, the spelling through 0.89, is **E040** naming `length(d) l` |
 | `midpoint`, `parallel`, `perpendicular`, `symmetry` | infix | one each; **[0.42]** `parallel` and `perpendicular` also take an axis beside an axis or a line, in space, and (axis, plane) — along the plane, and square to it — either way round; **[0.153]** `perpendicular` takes (line, plane), either way round: the line, drawn in any view, along the plane's normal in space; **[0.43]** `parallel` takes (plane, plane): the two face alike, either way (two rows over their normals; neither's place nor its turn within itself); **[0.90]** `perpendicular` takes (envelope in space, line or axis) +`at: m`, the line along its normal at a point held on it (§6.15.3); **[0.173]** `parallel`, and `coincident` between a line and an axis or two axes, take `sense: same|opposite`, which way the second direction runs (§9.4); **[0.174]** `perpendicular` between two directions takes `sense: ccw|cw` with `about: a`, the quarter turn about axis `a` (§9.4); **[0.220]** `symmetry` takes an axis in its parentheses, `a symmetry(std.x) b`: the half turn about the axis's line, in space wherever the points are drawn, and it places the axis as `coincident` does |
-| `regular` | infix | **[0.115]** (envelope in space, solid) +`by:` a solid, written `flank regular(…, by: tool) within blank`: the flank's least area factor where the tool cuts it in the blank, a bound or an equation (§6.15.3) |
+| `regular` | infix | **[0.115]** (envelope in space, solid) +`by:` a solid, written `flank regular(…, by: tool) blank`: the flank's least area factor where the tool cuts it in the blank, a bound or an equation (§6.15.3) |
 | `project` | infix | (point, point), each `in` a plane — the two planes are read off the memberships and never written (§6.7) **[0.10]** |
 | `mapped` | infix | **[0.117]** (point, point), its **pairs** in the parentheses, each a point of the source, `->`, and where it goes: `q mapped(from -> a, to -> b, third -> c) p` holds `q` where the affine map taking `from`, `to` and `third` to `a`, `b` and `c` carries `p`, `q = a + i·(b − a) + j·(c − a)` with `p = from + i·(to − from) + j·(third − from)`. Two pairs are the similarity keeping the turn (`to` turned a quarter about `from` goes to `b` turned a quarter about `a`), `mirror: true` the one reversing it; three pairs say their turn by where their targets stand. Each side is read in its own plane — `q` and the targets in one, `p` and the sources in one, which may be another (**E062** where either is not) — so a point drawn in one view is carried into another. Three sources standing in a line, or two that are one, are **E061** naming them, where they are held; other than two or three pairs, and `mirror:` with three, are **E040**. **[0.118]** (circle, circle) under two pairs: the circle about the image of the other's centre, its radius scaled by `|b − a| / |to − from|`; under three pairs **E040** (an ellipse). A face carried whole is §6.8. No number: not a dimension |
 | `fix` | prefix | the gauge (§13): an entity, and its own numbers pinned whole or by member — `fix((0, 0)) p`, `fix(x == 0) p`, `fix(r == 25) c`, `fix(dir == (0, 0, 1)) t` **[0.34]** **[0.45]** |
@@ -3295,6 +3297,8 @@ This draft analyses frames, solids read in their plane and solids read in three 
 `integral(EXPR over p in S)` is the integral of `EXPR` over the set `S`, read at its point `p`, by `S`'s own measure: a solid's volume, a face's area (a face of a solid, `hull.water`), a beam's section along its length (a beam, or a line one is drawn on) — or, `S` naming an instance, every solid under it that no other is built of, each once. `p` is bound by the integral and names nothing of the drawing: no rewrite touches it, and a drawing's own `p` is not read inside. **The body reads its point through a distance alone** — `distance(p, X)` to a point, a line or an axis (the line produced) or a plane (unsigned), and `distance(a, b, along: d)`, the signed ordinate of `b` from `a` along `d` (an axis, a line or a plane's normal, made unit), one of `a` and `b` the point — and **`density(p)`**, the density of the material of the body the point is in (§6.9; a body of no `rho` is **E040** where an integral over it reads one, and a face weighs nothing). A distance squared is its square (`distance(p, l)^2`). Every other number of the body is the drawing's constant: an unknown there is **E040** (it belongs outside the integral). Its dimension is the body's times its measure's, a length cubed or squared.
 
 **An equation of integrals is a statement of the drawing**: `LHS == RHS`, each side arithmetic over integrals, numbers and the unknowns the drawing declares, the two of one dimension (**E040**; a bare number stands anywhere). Stated, it is **one row** the solve holds — the bodies its integrals are over meshed where the drawing stands, their boundaries moving with the surfaces their faces lie on as a driving deflection's do (§9.11), and what their bodies read moving with the drawing — so an unknown on either side, or one the bodies' shapes read, is determined by it: `integral(1 over p in immersed) == V` finds a waterline, and `integral(density(p) over p in boat) == 1000kg / 1m^3 * integral(1 over p in immersed)` floats a boat where it weighs the water it displaces. **Claimed**, it is judged on the solved drawing, beside its left the error estimated in it, and may be a bound, `claim integral(…) <= v`; a bound stated chooses no root (**E040**), and a claim reading an unknown nothing determines binds none (**E040**). A body that is a polynomial of degree two or less in its point is read exactly on the implementation's mesh as its moments are; any other to that mesh's quadrature, the error estimated beside it.
+
+**A face drawn [0.261].** `S` may be a face drawn in a plane (§3.2's region, of no solid), by its area, its holes left out: `claim area(>= 80mm^2) slot`, `claim 2 * 7 * 2.51mm^2 / integral(1 over p in slot) <= 0.45`. It is read off its edges exactly, where the drawing stands. An equation over one is claimed, each of its integrals of a body of degree two or less in its point and over solids or faces: stated, of a higher degree, or beside an integral over a beam, it is **E040**.
 
 **The measure words are `std.measures`'s** (§14.4), each an equation of integrals: `volume(v) B` (`∫ 1 dV == v`), `mass(m) B` (`∫ ρ dV == m`), `area(a) F`, `moment(i, about) F` (`∫ r² dA`, `r` how far each point of the face stands off `about`), `g centroid B` and `g centerofmass B` (for each axis of the world, the first moment about `g` along it over the measure, nothing). A file imports them by name, `use std.measures (mass, centroid)`; written with no import, each is **E102**, naming the module. **A word's number may be given as a bound**: `claim mass(<= 2kg) arm` gives `m` its number and turns each comparison the word's body states with `m` alone on one side into that bound — `integral(…) == m` read `integral(…) <= m` — so every relation word of a file may be claimed so; a parameter given a bound that its body compares nothing with is **E040**. A report calls each equation by the word's use that stated it and says its two sides: `mass(10kg) arm: 10 kg ± 0 kg == 10 kg: driven, held`.
 
@@ -3755,7 +3759,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 | `std.rounds` | rounds and chamfers (§6.9): `round`, `chamfer`, `Run`, `Fill`, `Corner`, `CornerFill`, `Flat`, `FlatFill`, `Rounded`, `Chamfered`, `Grown`, `shell` |
 | `std.panels` | developable panels: `Developable`, `Development` |
 | `std.solids` | **[0.199]** the solids a drawing makes of its faces, each a set (§6.9): `Prism`, `Drafted`, `Revolution`, `Through`; **[0.201]** `Countersink`; **[0.246]** `Between` |
-| `std.stations` | stations of a face family and frames along a path: `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`, `scaled`, `scaled_radius` |
+| `std.stations` | stations of a face family and frames along a path: `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted` |
 | `std.motion` | a frame's joint and its twist (§6.14): `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`, `Screw` |
 | `std.ports` | **[0.217]** how parts are joined: the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the mates `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
 | `std.bearings` | **[0.217]** deep-groove ball bearings (ISO 15) with their ports: `BearingSize`, the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`; a bearing held by a ring, `Held` |
