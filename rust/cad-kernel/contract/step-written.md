@@ -52,6 +52,18 @@ suite `step_curves::the_files_faces_measure_the_solid`,
 **No tolerance stated is no licence**: `Fit::Exact` holds every fitted curve within `step::EXACT` (a
 thousandth of `step::FIT`, 1e-9 mm), whatever the stated uncertainty (1e-4 mm).
 
+## A fit is measured between its samples at more than their middles, so no helix is written as a line
+
+**Gate:** `countersunk_thread::a_thread_of_whole_turns_a_span_reads_back_to_itself`,
+`countersunk_thread::a_helix_is_fitted_between_its_samples`.
+
+**A curve fitted through even samples** (`nurbs::fit_curve`: a rail, a rim, an affine image, a
+screwed sheet's edge) is measured in every span at its middle and at two places beside it, in step
+with no whole number of turns, before it is kept (#904). A thread of sixteen turns was read at eight
+spans' ends and middles, all at one angle, and each of its helices written as a straight line of
+nine poles said to miss by nothing. Where no cubic of 4096 spans holds a curve within `step::FIT`,
+the quintic does (`step::smooth`): a helix of thirty turns and more.
+
 ## With a tolerance stated, fitted curves are held within half of it, on the faces they trim
 
 **Gate:** `step_parameters::every_pcurve_lies_on_its_edge_at_the_edges_parameter`; in the solver's

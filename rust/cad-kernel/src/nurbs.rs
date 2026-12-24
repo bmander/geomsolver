@@ -1703,12 +1703,22 @@ pub(crate) fn refined_after<T>(mut ts: Vec<f64>,first: (T,Vec<f64>),most: usize,
     }
 }
 
-/// The curve of degree `d` through `f` on a uniform grid of `[0, 1]`, refined as `fit_net` is.
+/// Where in each of its spans, past the middle, a fit `fit_curve` would keep is measured: the
+/// golden section and its square, in step with no whole number of turns a span.
+const BESIDE: [f64;2] = [0.381966011250105,0.145898033750315];
+
+/// The curve of degree `d` through `f` on a uniform grid of `[0, 1]`, refined as `fit_net` is, and
+/// the most it was measured to miss by. **A span's middle alone does not say a fit holds**: a helix
+/// winding a whole number of turns between the middles comes back to one angle at every site and at
+/// every middle, and the line through them missed by nothing. So a fit whose middles hold is
+/// measured beside them as well (`BESIDE`) before it is kept.
 pub fn fit_curve(f: &dyn Fn(f64) -> V,d: usize,mut n: usize,tol: f64) -> Option<(BSpline,f64)> {
     loop {
         let t: Vec<f64> = (0..=n).map(|i| i as f64/n as f64).collect();
         let s = interpolate(&t.iter().map(|&t| f(t)).collect::<Vec<_>>(),&t,d)?;
-        let err = (0..n).map(|i| { let m = (t[i]+t[i+1])/2.; crate::util::space::distance(s.point(m),f(m)) }).fold(0.,f64::max);
+        let at = |w: f64| (0..n).map(|i| { let m = t[i]+(t[i+1]-t[i])*w; crate::util::space::distance(s.point(m),f(m)) }).fold(0.,f64::max);
+        let mut err = at(0.5);
+        if err <= tol { for w in BESIDE { err = err.max(at(w)); } }
         if err <= tol || n >= 4096 { return Some((s,err)) }
         n *= 2;
     }
