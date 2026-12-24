@@ -53,7 +53,7 @@ prints the selection), `make test-times` (every test timed into `rust/test-times
 core suite is filtered as `cargo test -p gcs-core chain::`, one of the kernel's as
 `cargo test -p cad-kernel meeting::`),
 `cd web && npm test`, `make bench` (the native `bench` binary and `npm run bench`, read side by
-side), `cd web && npm run serve`.
+side, then `npm run bench:open`, the page opening the largest assembly), `cd web && npm run serve`.
 
 `npm run build` is `tsc` (module per file, what `node --test` runs against) then esbuild
 (`tools/bundle.js`, which writes the core's size in as `GCS_WASM_BYTES`), which
@@ -171,7 +171,8 @@ their spec version.
   `cargo clean --profile dev` clears an existing accumulation.
 - Benchmark on a quiet machine (`uptime`; a JVM indexer often runs here).  Native:
   `rust/gcs-core/src/bin/bench.rs` (`cargo run --release -p gcs-core --bin bench`); wasm: `npm run
-  bench`; `make bench` runs both.  Wall-clock medians only — no harness dependency.
+  bench`; opening an assembly in the page: `npm run bench:open`; `make bench` runs them all.
+  Wall-clock medians only — no harness dependency.
 - The ABI is a panic boundary: every entry point runs inside `guard`, so a core panic becomes
   `gcs_last_error()` and a neutral return.  That needs `panic = "unwind"` in the release profile.
   `wasm32-unknown-unknown` aborts whatever the profile says, so untrusted input (a document) is
