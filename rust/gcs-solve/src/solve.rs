@@ -54,9 +54,10 @@ const RESIZE: f64 = 4.0;
 pub(super) const REFRAMES: usize = 3;
 
 /// Whether a row of the drawing has constants read off the pose (`CKind::reads_pose`): only then
-/// are they read again as a solve goes (`REFRAMES`, the block pass).
+/// are they read again as a solve goes (`REFRAMES`, the block pass).  A peg the drawing places is
+/// one of its curve's (`Sketch::pegs_placed`).
 fn reads_pose(sk: &Sketch) -> bool {
-    sk.constraints.iter().any(|c| c.kind.reads_pose() && c.states_rows())
+    sk.pegs_placed() || sk.constraints.iter().any(|c| c.kind.reads_pose() && c.states_rows())
 }
 
 /// **A tangency at a contact is no tangency along a line of no length** (#479), **nor is a

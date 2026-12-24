@@ -486,6 +486,12 @@ impl Sketch {
         n
     }
 
+    /// **Frame `pi`'s normal, where it has one to mint** (#469): `plane_normal`'s of a frame with
+    /// axes, `None` of one that owns none — a frame no chart was read of, `u × v` of nothing.
+    pub fn frame_normal(&mut self, pi: usize, name: &str) -> Option<usize> {
+        self.frames[pi].chart.is_some().then(|| self.plane_normal(pi, name))
+    }
+
     /// Axis `n` made plane `pi`'s normal: its rows, and it seeded so (`plane_normal`).  What a
     /// document reader calls with an axis already made.
     pub fn stand_normal(&mut self, pi: usize, n: usize) {

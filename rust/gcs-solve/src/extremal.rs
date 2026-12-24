@@ -147,8 +147,16 @@ fn read_at(lag: &Lagrangian, sh: &Shape, u: f64, deriv: bool) -> Option<Read> {
             g[1][0][j] = -len * sn * dth;
             g[1][1][j] = len * cs * dth;
         }
-        g[1][0][5] += cs;
-        g[1][1][5] += sn;
+        if sh.taut {
+            // `C'` is the segment itself, `b − a`, and turns with it
+            for i in 0..2 {
+                g[1][i][1 + i] = -1.0;
+                g[1][i][3 + i] = 1.0;
+            }
+        } else {
+            g[1][0][5] += cs;
+            g[1][1][5] += sn;
+        }
     }
     let k2 = len * len * rate;
     Some(Read { c: [[at.z[0], at.z[1]], [len * cs, len * sn], [-k2 * sn, k2 * cs]], g, n })
@@ -218,7 +226,12 @@ pub fn kernel_frame(k: &[f64], u: f64, theta: &[f64], need: u8) -> Frame {
         d1[0][j] = r.g[1][0][j];
         d1[1][j] = r.g[1][1][j];
     }
-    if need >= 3 {
+    if need >= 3 && sh.taut {
+        // straight wherever its ends are
+        for row in &mut d2 {
+            row[..r.n].fill(0.0);
+        }
+    } else if need >= 3 {
         d2[0][0] = val.d3[0];
         d2[1][0] = val.d3[1];
         let o = sh.ends.outer();
@@ -302,8 +315,12 @@ pub fn points(lag: &Lagrangian, sh: &Shape, a: f64, b: f64, n: usize) -> Vec<(f6
 ///   the places held.
 ///
 /// The Morse index is the conjugate points counted and the places' negative directions; a
-/// minimum has none and Legendre's sign positive, a maximum none of the opposite.
+/// minimum has none and Legendre's sign positive, a maximum none of the opposite.  A taut curve
+/// has no neighbour of its length to be less or more than: degenerate (#133).
 pub fn verdict(lag: &Lagrangian, sh: &Shape, free_len: bool) -> Extremum {
+    if sh.taut {
+        return Extremum::Degenerate;
+    }
     let legendre = legendre(lag, sh);
     let Some(sign) = legendre else { return Extremum::Degenerate };
     let mut index = 0usize;

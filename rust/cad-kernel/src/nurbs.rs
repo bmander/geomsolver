@@ -272,6 +272,67 @@ impl BSpline {
         insert(&mut knots,&mut h,self.degree,t);
         (self.dropped(knots,h)).with_periodic(self.periodic)
     }
+    /// **The circle's arc the spline is exactly** (#718), where it lies in the plane square to the
+    /// unit `n`: the circle's frame, `x` toward the spline's start and `z` the way it turns, its
+    /// radius and the angle it turns through (a whole turn where it closes). A rational quadratic or
+    /// cubic whose poles and weights are a circle's, a knot span at a time; none for any other.
+    ///
+    /// Exact is a statement about the poles, not samples: over a span `W² (|C − c|² − r²)` is a
+    /// polynomial of twice the degree, whose Bernstein coefficients bound it, and over the least
+    /// weight's square they put the curve within `ROUND` of its reach of the circle. A curve so
+    /// placed runs the one way round: `(X + iY)/W` of modulus one and degree three or less is
+    /// `a / ā`, `a` linear in the parameter (what is left of the cubic a common factor, which the
+    /// positive weights keep from nought), so its angle is twice `a`'s, monotone and under a turn a
+    /// span. A quartic can turn back on its circle, and is not read.
+    pub(crate) fn circular_arc(&self,n: V) -> Option<(Frame,f64,f64)> {
+        use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
+        #[allow(unused_imports)]
+        use crate::util::fmath::Det;
+        /// How far off its circle a spline that is one stands, a part of its reach: its poles' and
+        /// weights' rounding, a thousandth of what the kernel tells two curves apart by.
+        const ROUND: f64 = 1e-12;
+        const TAU: f64 = std::f64::consts::TAU;
+        let p = self.degree;
+        let w = self.weights.as_ref()?;
+        if !(2..=3).contains(&p) || self.periodic || !w.iter().all(|&w| w > 0. && w.is_finite()) { return None }
+        let o = self.poles[0];
+        let reach = self.poles.iter().map(|&q| distance(q,o)).fold(0.,f64::max);
+        let round = ROUND*reach+8.*f64::EPSILON*self.poles.iter().map(|&q| norm(q)).fold(0.,f64::max);
+        if self.poles.iter().any(|&q| dot(sub(q,o),n).abs() > round) { return None }
+        // the circle through three of its points: its ends and middle, or its thirds where it closes
+        let [t0,t1] = self.domain();
+        let at = |s: f64| self.point(t0+s*(t1-t0));
+        let closed = distance(at(0.),at(1.)) <= round;
+        let [a,b,c] = if closed { [at(0.),at(1./3.),at(2./3.)] } else { [at(0.),at(0.5),at(1.)] };
+        let (u,v) = (sub(b,a),sub(c,a));
+        let turn = dot(cross(u,v),n);
+        if !(turn.abs() > ROUND*norm(u)*norm(v)) { return None }
+        let centre = add(a,scale(sub(scale(cross(v,n),dot(u,u)),scale(cross(u,n),dot(v,v))),0.5/turn));
+        let r = distance(centre,a);
+        let mut angle = 0.;
+        let mut last = a;
+        let z = scale(n,turn.signum());
+        for k in self.knots[p..=self.poles.len()].windows(2).filter(|k| k[1] > k[0]) {
+            let s = self.segment([k[0],k[1]]);
+            let w = s.weights.as_ref()?;
+            if s.poles.len() != p+1 { return None }
+            let d: Vec<V> = s.poles.iter().map(|&q| sub(q,centre)).collect();
+            let least = w.iter().copied().fold(f64::INFINITY,f64::min);
+            let mut f = vec![0.;2*p+1];
+            for i in 0..=p { for j in 0..=p {
+                f[i+j] += choose(p,i)*choose(p,j)/choose(2*p,i+j)*w[i]*w[j]*(dot(d[i],d[j])-r*r);
+            } }
+            if !f.iter().all(|f: &f64| f.abs() <= r*round*least*least) || distance(s.poles[0],last) > round { return None }
+            // the way the span leaves its start, and how far round it is to its end that way
+            let (x,y) = (scale(d[0],1./r),scale(cross(z,d[0]),1./r));
+            if !(dot(sub(s.poles[1],s.poles[0]),y) > 0.) { return None }
+            let e = dot(d[p],y).datan2(dot(d[p],x));
+            angle += if e > 0. { e } else { e+TAU };
+            last = s.poles[p];
+        }
+        if closed { angle = if (angle-TAU).abs() <= 1e-9 { TAU } else { return None } }
+        (angle <= TAU).then(|| (Frame::new(centre,z,sub(a,centre)),r,angle))
+    }
     /// The curve over `[a, b]` (within its domain, or a periodic curve's anywhere, `unrolled`)
     /// alone, exactly (`segment`): the same points at the same parameters, clamped there; a
     /// rational one's in homogeneous coordinates. Not periodic.

@@ -7,6 +7,7 @@
 //! found with no normal and no row of the meshing.
 use crate::common::build;
 use gcs_core::constraints::CKind;
+use gcs_core::diagnose::{diagnose, DiagnoseOptions};
 use gcs_core::envelope::meshing::{Meshing, Sample, Trace};
 use gcs_core::model::Sketch;
 use gcs_core::solve;
@@ -313,10 +314,12 @@ pub(super) fn closing(point: &impl Fn(f64, f64, f64) -> ([f64; 3], f64),
         (a, fa) = (b, fb);
         b = c;
         fb = close(b);
-        if fb.abs() < 1e-13 {
+        // closed, or two places the gap reads the same at, which no secant runs through
+        if fb.abs() < 1e-13 || fb == fa {
             break;
         }
     }
+    assert!(fb.abs() < 1e-11, "the gap closes to {fb}");
     (b, gap(point, cone, s.place.phase, b, start).1)
 }
 
@@ -377,6 +380,57 @@ fn a_mismatched_pair_lags_by_the_turn_that_closes_the_gap() {
         assert!((lag - s.place.lag).abs() < 1e-9, "phase {}: closed at {lag}, meshed at {}",
                 s.place.phase, s.place.lag);
         assert!(norm(sub(y, s.position)) < 1e-5, "phase {}: {y:?} {:?}", s.place.phase, s.position);
+    }
+}
+
+/// **The rows do not read where an axis is drawn** (#303).  The normal's rows are turned into
+/// lengths by the contact's distance from the line of the mesh's first turn, so that axis's two
+/// points slid along it leave them where they were, off the solution as on it, and the solve ends
+/// at the same contact with the same freedoms.  By the distance from the axis's first point the
+/// two hundred millimetres it is slid here weighed those rows by four.
+#[test]
+fn the_rows_do_not_read_where_an_axis_is_drawn() {
+    let (src, ..) = turned_cutter();
+    let slid = |src: &str, from: [&str; 2], to: [&str; 2]| {
+        let mut out = src.to_string();
+        for (f, t) in from.iter().zip(to) {
+            assert!(out.contains(f), "{f}");
+            out = out.replace(f, t);
+        }
+        out
+    };
+    let gear = slid(&src, ["g0 := point hint((0, 0, 0))\ng1 := point hint((0, 0, 10))",
+                           "fix((0, 0, 0)) g0\nfix((0mm, 0mm, 10mm)) g1"],
+                    ["g0 := point hint((0, 0, 200))\ng1 := point hint((0, 0, 210))",
+                     "fix((0mm, 0mm, 200mm)) g0\nfix((0mm, 0mm, 210mm)) g1"]);
+    let pinion = slid(&src, ["p0 := point hint((0, 72, 0))\np1 := point hint((10, 72, 0))",
+                             "fix((0mm, 72mm, 0mm)) p0\nfix((10mm, 72mm, 0mm)) p1"],
+                      ["p0 := point hint((200, 72, 0))\np1 := point hint((210, 72, 0))",
+                       "fix((200mm, 72mm, 0mm)) p0\nfix((210mm, 72mm, 0mm)) p1"]);
+    // the contact's rows with each of its own unknowns knocked off, its solved place and its DOF
+    let read = |src: &str| {
+        let mut e = solved(src);
+        let c = e.sketch.constraints.iter().find(|c| c.kind == CKind::PointOnMeshing).unwrap();
+        let mut v = c.local_values(&e.sketch);
+        let own = c.aux_params();
+        for (x, p) in v.iter_mut().zip(c.params(&e.sketch)) {
+            if let Some(k) = own.iter().position(|&q| q == p) {
+                *x += 0.01 * (1 + k) as f64;
+            }
+        }
+        let rows = c.residual(&e.sketch, &v);
+        let q = at(&e, "Q");
+        (rows, q, diagnose(&mut e.sketch, DiagnoseOptions::default()).dof)
+    };
+    let (rows, q, dof) = read(&src);
+    assert!(rows.iter().all(|r| r.abs() > 1e-9), "off the solution: {rows:?}");
+    for (which, src) in [("gear", gear), ("pinion", pinion)] {
+        let (r, at, free) = read(&src);
+        for (a, b) in rows.iter().zip(&r) {
+            assert!((a - b).abs() < 1e-9 * (1.0 + a.abs()), "the {which}'s: {rows:?} {r:?}");
+        }
+        assert!(norm(sub(q, at)) < 1e-9, "the {which}'s: {q:?} {at:?}");
+        assert_eq!(dof, free, "the {which}'s");
     }
 }
 

@@ -216,20 +216,84 @@ fn a_root_is_sought_no_farther_than_half_way_to_its_neighbours() {
 #[test]
 fn a_sweep_the_smooth_road_refused_is_refused_by_what_it_read() {
     use cad_kernel::build::revolve;
-    let t6 = 6.5f64.to_radians();
-    let (s0,s1) = (-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.);
-    let t20 = 20f64.to_radians().tan();
-    let corner = |r0: f64,x: f64| { let (x,r) = (x+s0,r0+(x+s0)*t6.tan()); [x,30.+r*f64::cos(s0),6.+r*f64::sin(s0)] };
-    let (xa,xb) = (FRAC_PI_2+2.5*t20,FRAC_PI_2-2.5*t20);
-    let section = polygon(&[corner(3.5,-xa),corner(8.5,-xb),corner(8.5,xb),corner(3.5,xa)]);
-    let worm = tapered(&section,[0.,30.,6.],[1.,0.,0.],s1-s0,s1-s0,t6).unwrap();
-    let worm = kept(&kept(&worm,[0.,0.,0.],[1.,0.,0.],0.).unwrap(),[52.,0.,0.],[-1.,0.,0.],0.).unwrap();
+    let worm = worm_on(6.5);
     let ring = revolve(&polygon(&[[40.,0.,-9.],[52.,0.,-9.],[52.,0.,-1.7],[40.,0.,-0.3]]),[0.;3],[0.,0.,1.],TAU).unwrap();
     let tol = cad_kernel::geom::tolerance(ring.size());
     match cad_kernel::sweeps::cut_from(&ring,&worm,&path(),[0.,60.*std::f64::consts::PI],0.01,tol) {
         Ok(cut) => assert!(cad_kernel::props::volume(&cut) < cad_kernel::props::volume(&ring)),
         Err(e) => assert!(!matches!(e,cad_kernel::swept::closed::Unbuilt::Curved {..} | cad_kernel::swept::closed::Unbuilt::Folded {..}),"{e:?}"),
     }
+}
+
+/// **A fold is followed to where it leaves its contact curve** (#1119, `Smooth::clipped`): the
+/// spiroid's worm on half its taper, a flank's curve folded from its first end, its fold running
+/// off its other as the roll comes to 3.46908. At instants from a hundredth to a millionth of a
+/// radian short of it the curve is clipped at its fold: the point on the contact, on the group's own
+/// faces, `F″` nought there within a billionth of its terms (what the road reads as nought: from
+/// some 1.2e-5 short the root has left and the curve stands shrunk to the end it left at), each no
+/// farther from that end than the one before, and no held point past its fold. The fold was sought
+/// by the fraction of the way between the curve's ends, met twice beside an end, and lost from a
+/// fraction of 0.994 on ("the fold of a contact curve not followed").
+#[test]
+fn a_fold_is_followed_to_where_it_leaves_its_curve() {
+    use cad_kernel::swept::smooth::{foot,Folding,Followed};
+    use cad_kernel::util::space::norm;
+    let tool = worm_on(2.5);
+    let read = Smooth::read(&tool,TOL).unwrap();
+    let path = path();
+    let leaves = 3.4690802743367;
+    let twist = |s: f64| Twist::body(path.at(s).unwrap());
+    // (the twist's rate by a sixth-order difference: to the rounding, where `F″` is read near nought)
+    let rate = |s: f64| {
+        let h = 1e-2;
+        let near: Vec<(f64,Twist)> = [(1.,0.75),(2.,-0.15),(3.,1./60.)].iter()
+            .flat_map(|&(k,c)| [(c/h,twist(s+k*h)),(-c/h,twist(s-k*h))]).collect();
+        let sum = |of: &dyn Fn(&Twist) -> V| -> V { std::array::from_fn(|i| near.iter().map(|(c,t)| c*of(t)[i]).sum()) };
+        Twist {omega:sum(&|t| t.omega),v0:sum(&|t| t.v0)}
+    };
+    let from = leaves-1e-2;
+    let state = read.held(&read.contact(&twist(from),24,64).unwrap(),&twist(from)).unwrap();
+    // (the curves the thread's other turns fold, their folds leaving at instants of their own, beside)
+    let shorts = [1e-2,3e-3,1e-3,1e-4,3e-5,2e-5,1e-6];
+    let mut left: Vec<Vec<f64>> = vec![Vec::new();state.pieces.len()];
+    for short in shorts {
+        let (w,dw) = (twist(leaves-short),rate(leaves-short));
+        for q in 0..state.pieces.len() {
+            if !matches!(state.pieces[q],Held::Curve {..}) { continue }
+            let Ok(f) = read.followed(&state,q,&w) else { continue };
+            let Followed::Curve {group,ends:whole,..} = f.clone() else { unreachable!() };
+            let Folding::Folded(end) = read.folding(&f,&w,&dw).unwrap() else { continue };
+            let clipped = read.clipped(f,end,&w,&dw).unwrap_or_else(|e| panic!("piece {q}, {short:e} short: {e:?}"));
+            let Followed::Curve {ends,uv,..} = clipped else { unreachable!() };
+            let s = &tool.faces()[read.groups[group].faces[0]].surface;
+            let (u,off) = foot(s,ends[end],uv[if end == 0 { 0 } else { uv.len()-1 }]);
+            let x = s.point(u);
+            let terms = norm(w.omega)*norm(w.velocity(x))+norm(w.omega).powi(2)*norm(x)+norm(dw.omega)*norm(x)+norm(dw.v0);
+            assert!(off <= 1e-10 && s.normal_velocity(u,&w).unwrap().abs() <= 1e-9*norm(w.velocity(x)),"piece {q}, {short:e} short: off the contact");
+            let nought = 1e-9*terms;
+            let f = read.second_rate(group,u,&w,&dw).unwrap();
+            assert!(f.abs() <= nought,"piece {q}, {short:e} short: F″ {f:e} at its fold, of terms {terms:e}");
+            assert!(read.on_group(group,x) && distance(ends[1-end],whole[1-end]) == 0.);
+            assert!(uv.iter().all(|&u| read.second_rate(group,u,&w,&dw).unwrap() >= -nought),"piece {q}, {short:e} short: a held point past its fold");
+            left[q].push(distance(ends[0],ends[1])/distance(whole[0],whole[1]));
+        }
+    }
+    let leaving: Vec<&Vec<f64>> = left.iter().filter(|x| x.last().is_some_and(|&x| x < 1e-5)).collect();
+    let [leaving] = leaving[..] else { panic!("{left:?}") };
+    assert!(leaving.len() == shorts.len() && leaving[0] > 1e-4 && leaving.windows(2).all(|x| x[1] <= x[0]),"{leaving:?}");
+}
+
+/// The spiroid's worm (`tapered::spiroid_worm`, its section turned a radian past half a turn before
+/// its end) on a taper of `degrees`, cut off at x = 0 and 52.
+fn worm_on(degrees: f64) -> Brep {
+    let taper = degrees.to_radians();
+    let (s0,s1) = (-TAU/2.-FRAC_PI_2-1.,52.+TAU/2.+FRAC_PI_2+1.);
+    let t20 = 20f64.to_radians().tan();
+    let corner = |r0: f64,x: f64| { let (x,r) = (x+s0,r0+(x+s0)*taper.tan()); [x,30.+r*f64::cos(s0),6.+r*f64::sin(s0)] };
+    let (xa,xb) = (FRAC_PI_2+2.5*t20,FRAC_PI_2-2.5*t20);
+    let section = polygon(&[corner(3.5,-xa),corner(8.5,-xb),corner(8.5,xb),corner(3.5,xa)]);
+    let worm = tapered(&section,[0.,30.,6.],[1.,0.,0.],s1-s0,s1-s0,taper).unwrap();
+    kept(&kept(&worm,[0.,0.,0.],[1.,0.,0.],0.).unwrap(),[52.,0.,0.],[-1.,0.,0.],0.).unwrap()
 }
 
 /// **The spiroid's face gear is hobbed whole, however its worm's faces are parted** (#1068, the

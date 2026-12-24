@@ -54,8 +54,9 @@ every relation's span moved to the use's word (a parameter's dimension to its ar
 definition's file, a cycle is E003, an unknown word E102 naming the import. **A point's plane**
 ([0.152], #463): `o.plane` is the frame a point is drawn in (`program::resolve::follow`, `PLANE`,
 `drawn_in`), so a word about a point in a view reads the view from its operand and stays closed;
-`o.plane.normal` is minted once the memberships are in (`planes::drawn_normals`, over the
-flattener's `normals`). **An `in` reads it too** ([0.159], #461): `in pin.plane { … }`, through any
+`o.plane.normal` is minted once the memberships are in: `planes::drawn_normals` follows every name
+in the flattener's `normals` to the frame it reaches, by whatever path, and gives it a normal
+where it has axes and none yet (`Sketch::frame_normal`, #469; `tests/plane_normal.rs`). **An `in` reads it too** ([0.159], #461): `in pin.plane { … }`, through any
 path to a point (`in pin.end.plane`), is that point's plane, so a body draws where its operand is
 drawn with no plane formal. `planes::memberships` reads every other membership first and then
 those reading a point's plane round by round, each once its point is drawn (`waits`, `frame_of`);

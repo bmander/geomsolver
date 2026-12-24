@@ -91,6 +91,20 @@ impl<'a> Renderer<'a> {
         projection::project_together(renderers, view)
     }
 
+    /// **The hatching of the face a section's cut leaves on this solid** (#315): lines at `angle`
+    /// (radians from the page's x) a `pitch` apart, in page coordinates, each clipped to where the
+    /// cut goes through material.  The lines are the page's, not the solid's — one passes half a
+    /// pitch from the projected origin — so faces hatched alike in one view run on into each other.
+    /// None for a view with no section; refused where the lines would be past counting.
+    pub fn hatching(&self, view: View, angle: f64, pitch: f64)
+        -> Result<Vec<[(f64, f64); 2]>, String>
+    {
+        match view.section {
+            Some(cut) => projection::hatching(self, view.frame, cut, angle, pitch),
+            None => Ok(Vec::new()),
+        }
+    }
+
     /// Conservative bounds without visibility or edge-crossing work. A section can only
     /// shrink these bounds; callers needing tight bounds use the completed Drawing instead.
     pub fn bounds(&self, frame: PageFrame) -> Option<[f64; 4]> {

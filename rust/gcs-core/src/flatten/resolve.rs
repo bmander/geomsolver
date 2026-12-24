@@ -642,7 +642,7 @@ struct Known<'k> {
     /// resolving to one is quiet and its statement is not emitted (`hit`): the refusal is said
     /// once, at the `use`.
     unmade: &'k BTreeSet<String>,
-    /// Set where a reference resolved to a name in `unmade`.
+    /// Set where a reference resolved to a name in `unmade`, or read through one in `failed`.
     hit: &'k std::cell::Cell<bool>,
     /// The region probes a statement read (`keys::probe`), where they are asked for: a probe's
     /// relation reading a name in `unmade` leaves the region solid it is the probe of unmade.
@@ -762,6 +762,8 @@ fn rewrite(
         // named as written, so an index that picked no copy says which one it was
         // read through an operand, or a member of one, already said to name nothing
         None if read_through(r, sc, failed) => {
+            // a declaration over it is not made, and what reads that is quiet in turn (#318)
+            hit.set(true);
             unresolved.set(true);
             quiet.borrow_mut().insert(r.span);
         }
@@ -1672,6 +1674,7 @@ impl<'a> Walk<'a> {
         let alias = self.alias_table();
         self.faces_of_copies(&alias);
         self.drawn_incidences(&alias);
+        self.names_as_values(&alias);
         let failed = self.check_aliases(&alias);
         self.check_bindings(&alias, &failed);
         // what each instance was given, now that the aliases its arguments made are absolute
@@ -1848,7 +1851,8 @@ impl<'a> Walk<'a> {
     /// and every one made of those in turn: a solid over it, a region solid whose probe's
     /// relation reads it (with its probe).  Nothing of them is stated, so nothing reading them
     /// says more; an unrelated fault in the same statement, or a name a scope cannot see, is
-    /// still said.  Empty where no file was refused, and then nothing is walked.
+    /// still said.  A declaration over a name already said to name nothing (`failed`) is left
+    /// unmade alike (#318).  Empty where there is neither, and then nothing is walked.
     #[allow(clippy::too_many_arguments)]
     fn unmade_by_refusal(
         &self,
@@ -1862,7 +1866,7 @@ impl<'a> Walk<'a> {
         let mut unmade = self.standard.given.refused_paths();
         // and what a call not made would have made is not there to read either (#317)
         unmade.extend(self.void_instances());
-        if unmade.is_empty() {
+        if unmade.is_empty() && failed.is_empty() {
             return unmade;
         }
         // each statement read again until nothing more is found unmade, against copies of what a
@@ -1905,13 +1909,65 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// Each definition that came to no number and is written as a name alone, said now that every
+    /// name is known (#318): one naming what is drawn (`O := std.origin`) says what it named and
+    /// that it needs no second name, and any other what was found wrong as it was worked out.
+    fn names_as_values(&mut self, alias: &BTreeMap<String, String>) {
+        for (name, r, sc, mut said) in std::mem::take(&mut self.checks.named) {
+            if let Some(what) = self.what_is(alias, &r, &sc) {
+                said.message = format!("`{0}` is {what}, and `{name} := …` gives it no second \
+                    name: write `{0}` where it is read, or hand it to a component as an \
+                    argument", ref_text(&r));
+            }
+            if !self.diagnostics.iter().any(|d| d.span == said.span && d.message == said.message) {
+                self.diagnostic(said);
+            }
+        }
+    }
+
+    /// What `r` names where it is drawn, as a sentence says it: a set, an entity by its kind, or a
+    /// point or an axis of one (`l.p1`, `f.u`) — `None` where it names nothing, or a number.
+    fn what_is(&self, alias: &BTreeMap<String, String>, r: &Ref, sc: &Scope) -> Option<String> {
+        let (abs, rest) = self.look(alias).find(r, sc)?;
+        if rest.is_empty() && self.sets.made.contains_key(&abs) {
+            return Some("a set".into());
+        }
+        let mut kind = self.out.iter().find_map(|(st, ..)| match &st.kind {
+            StmtKind::Decl(d) if d.name.key().text == abs => Some(d.kind),
+            _ => None,
+        }).or_else(|| self.datum_kind(&abs))?;
+        for field in &rest {
+            kind = match (kind, field.as_str()) {
+                (EntKind::Frame, "u" | "v" | NORMAL) => EntKind::Axis,
+                (k, f) if k.fields().iter().any(|(n, t)| {
+                    *n == f && matches!(t, crate::model::Field::Child)
+                }) => EntKind::Point,
+                _ => return None,
+            };
+        }
+        Some(kind.a())
+    }
+
+    /// The kind of a standard datum (`std.origin`), which is declared after the document is walked.
+    fn datum_kind(&self, abs: &str) -> Option<EntKind> {
+        let (comp, _) = self.datums()?;
+        let name = abs.strip_prefix("std.")?;
+        comp.body.iter().find_map(|st| match &st.kind {
+            StmtKind::Decl(d) if d.name.key().text == name => Some(d.kind),
+            _ => None,
+        })
+    }
+
     /// Every alias a call or a use made, checked once every name is known: one naming a private
     /// member is E101; one naming nothing is said at the operand — the names said so (or left
     /// to `conform`) are the ones returned, not said again where a body reads them.
     fn check_aliases(&mut self, alias: &BTreeMap<String, String>) -> BTreeSet<String> {
         // an operand a use wrote that names nothing is said there, once, and not again at every
         // place in the body that reads it (#103)
-        let mut failed: BTreeSet<String> = self.void_instances();
+        // nor is a definition that did not work out, which was said where it is written, nor what a
+        // call not made would have made (#317)
+        let mut failed: BTreeSet<String> = self.checks.unworked.clone();
+        failed.extend(self.void_instances());
         // a group's or a set's argument, and the formal it is given for
         let groups: BTreeMap<String, String> = self.checks.groups.iter()
             .map(|(k, ..)| (k.clone(), k.trim_end_matches(keys::GIVEN).to_string())).collect();
@@ -1925,7 +1981,8 @@ impl<'a> Walk<'a> {
                         self.once(Code::E101, r.span, format!("`{}` names private member `{member}`", ref_text(&r)));
                     }
                 }
-                // a member of what is not there, which was said of it (#317)
+                // a member of what is not there, which was said of it (#317), or a definition that did
+                // not work out, handed on
                 None if read_through(&r, &sc, &failed) => {
                     self.checks.voided.extend(groups.get(&key).cloned());
                     failed.insert(key);

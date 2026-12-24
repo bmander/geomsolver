@@ -17,7 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// the radius gradient can move the initial geometry.
 const UNSEEDED_RADIUS: f64 = 1.0;
 
-fn scatter(i: usize) -> (f64, f64) {
+/// Where an unseeded point starts: the `i`th minted, about the origin at the size of a unit, no
+/// two together — two points started in one place are one the solve may never part.
+pub(super) fn scatter(i: usize) -> (f64, f64) {
     // the bearing walks a fixed step per minted point, in creation order — which for a chain's
     // corners is traversal order, so a contour of implicit points seeds as a *simple polygon*
     // and not as a pile or a self-crossing quad, whose nearest solution is a collapsed side (a

@@ -1844,8 +1844,9 @@ fn part_around(doc: &Sketch, point: usize) -> (Part, usize) {
 /// of the sketch the drag reaches and nothing else — no graph analysis while dragging, recorded
 /// roots stay as they are, and under-constrained bodies move least.  Large cursor jumps are taken
 /// in increments so the solution tracks its branch.  Where the plan cannot carry the drag
-/// (unsupported constraints, a region past `WAVE_MAX`, a body solve that does not converge) the
-/// numeric pull/polish `Drag` takes over.
+/// (unsupported constraints, a region past `WAVE_MAX`, a body solve that does not converge, a body
+/// the count makes rigid in a drawing that moves by its numbers) the numeric pull/polish `Drag`
+/// takes over.
 ///
 /// Made `on` the document's own plan — cached per topology by whoever owns the document — a drag
 /// starts in the time it takes to find the roots holding the point, and runs on the document
@@ -1869,6 +1870,8 @@ pub struct PlanDrag {
     pub point: usize,
     wave: Wave,
     max_step: f64,
+    /// Whether a frame the plan held short was asked if the drawing moves all the same.
+    asked: bool,
     guards: Option<Vec<Triangle>>,
     /// The eye (bearing, elevation) a point in space is dragged as seen by (`seen`): the
     /// pointer is on its picture plane, which no plan's wave reads, so the drag is numeric.
@@ -1954,6 +1957,7 @@ impl PlanDrag {
             point,
             wave,
             max_step,
+            asked: false,
             guards,
             eye,
         };
@@ -1989,6 +1993,7 @@ impl PlanDrag {
             point,
             wave,
             max_step,
+            asked: false,
             guards,
             eye,
         };
@@ -2112,6 +2117,13 @@ impl PlanDrag {
             }
         }
         self.write_back(doc);
+        // held short by bodies the count made rigid, a linkage may move all the same (#67)
+        if !failed && !reached && !std::mem::replace(&mut self.asked, true) {
+            failed = match &mut self.part {
+                Some(p) => crate::diagnose::moves_uncounted(&mut p.sketch),
+                None => crate::diagnose::moves_uncounted(&mut part_around(doc, self.point).0.sketch),
+            };
+        }
         if failed {
             self.hand_over(doc, plan, px, py);
             return self.numeric_move(doc, x, y);

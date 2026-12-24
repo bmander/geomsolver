@@ -160,10 +160,13 @@ impl<'a> DeclPose<'a> {
     /// One seed at a time: where the source wrote it, the splice that records it; where it did
     /// not, the news that something has moved with nowhere to write it.
     fn one(&self, v: f64, text: Option<&String>, span: Span) -> (Option<Splice>, bool) {
-        if text.is_some() {
-            return (None, false); // an expression: a solve does not rewrite arithmetic
-        }
-        let now = num(v);
+        let now = match text {
+            Some(t) => match seed_literal(t, v, self.sk.units) {
+                Some(now) => now,
+                None => return (None, false), // an expression: a solve does not rewrite arithmetic
+            },
+            None => num(v),
+        };
         if span.is_empty() {
             // an omitted scalar reads as 0, so it needs recording only when it is not 0
             (None, v != 0.0)
@@ -253,9 +256,16 @@ impl<'a> DeclPose<'a> {
                 // coordinate is an expression: rewriting the clause would rewrite the arithmetic.
                 Some(s)
                     if s.spans.iter().any(|sp| sp.is_empty())
-                        && s.text.iter().all(|t| t.is_none()) =>
+                        && s.text.iter().flatten().all(|t| writable_seed(t)) =>
                 {
-                    let now = syntax::hint_numbers(&v);
+                    // each number the slot wrote, in the unit it wrote it in
+                    let mut now = syntax::KidSeed { axis: v.len() > 2, ..Default::default() };
+                    for (i, &x) in v.iter().enumerate() {
+                        now.v[i] = x;
+                        now.text[i] =
+                            s.text[i].as_ref().and_then(|t| seed_literal(t, x, sk.units));
+                    }
+                    let now = syntax::kid_seed_text(&now);
                     if s.span.slice(self.prog.text()) != now {
                         mine.push(Splice { at: s.span, with: now });
                     }
@@ -300,7 +310,7 @@ impl<'a> DeclPose<'a> {
             let free = own.iter().enumerate()
                 .filter(|&(i, &p)| self.written(i) && !self.held(p))
                 .map(|(i, &p)| (i, sk.seed_value(parent, p)));
-            let hint = free_clause(parent.kind, d, self.prog.text(), free);
+            let hint = free_clause(parent.kind, d, self.prog.text(), sk.units, free);
             mine.retain(|s| s.at.lo >= at.hi || s.at.hi <= at.lo);
             mine.push(clause_splice(self.prog.text(), at, (!hint.is_empty()).then_some(hint)));
         }
@@ -383,9 +393,16 @@ impl<'a> DeclPose<'a> {
             let free = own.iter().zip(&pose).enumerate()
                 .filter(|&(_, (&p, _))| !self.held(p))
                 .map(|(i, (_, &v))| (i, v));
-            free_clause(parent.kind, d, self.prog.text(), free)
+            free_clause(parent.kind, d, self.prog.text(), sk.units, free)
         } else {
-            syntax::hint_clause(d, &pose)
+            // a literal the clause wrote moves with the pose, in its own unit
+            let mut now = d.clone();
+            for (text, &v) in now.seed_text.iter_mut().zip(&pose) {
+                if let Some(t) = text.as_ref().and_then(|t| seed_literal(t, v, sk.units)) {
+                    *text = Some(t);
+                }
+            }
+            syntax::hint_clause(&now, &pose)
         }
     }
 
@@ -459,14 +476,16 @@ fn one_path(e: &Elaborated, id: syntax::StmtId) -> bool {
 
 /// A `hint(…)` clause of the numbers given, each by its field's name: a seed written as an
 /// expression kept as written (a solve does not rewrite arithmetic), any other as the number it
-/// came to.  Empty where none is given.
-fn free_clause(kind: EntKind, d: &Decl, text: &str, free: impl Iterator<Item = (usize, f64)>) -> String {
+/// came to, in the unit it was written in.  Empty where none is given.
+fn free_clause(kind: EntKind, d: &Decl, text: &str, units: crate::units::Units,
+               free: impl Iterator<Item = (usize, f64)>) -> String {
     let free: Vec<(usize, f64)> = free.filter(|&(i, _)| i < kind.members().len()).collect();
     let given: Vec<usize> = free.iter().map(|&(i, _)| i).collect();
     let value = |i: usize| {
         let v = free.iter().find(|&&(j, _)| j == i).map_or(0.0, |&(_, v)| v);
         match (d.seed_text.get(i).and_then(|t| t.as_ref()), d.seed_spans.get(i)) {
-            (Some(_), Some(s)) if !s.is_empty() => s.slice(text).to_string(),
+            (Some(t), Some(s)) if !s.is_empty() =>
+                seed_literal(t, v, units).unwrap_or_else(|| s.slice(text).to_string()),
             _ => num(v),
         }
     };
@@ -492,9 +511,8 @@ fn unknown_seeds(sk: &Sketch, prog: &Program, map: &crate::program::SourceMap) -
             StmtKind::Param(p) => {
                 let Some(input) = p.input.as_ref().filter(|_| !p.bound()) else { continue };
                 let Some(v) = solved(&p.name.text) else { continue };
-                let angle = input.ty == Some(syntax::Ty::Angle);
                 match &input.seed {
-                    Some((text, span)) => out.extend(seed_splice(prog, text, *span, v, angle)),
+                    Some((text, span)) => out.extend(seed_splice(sk, prog, text, *span, v)),
                     None if v != 0.0 => {
                         out.push(Splice { at: p.span, with: format!(" hint({})", num(v)) });
                     }
@@ -519,7 +537,7 @@ fn unknown_seeds(sk: &Sketch, prog: &Program, map: &crate::program::SourceMap) -
                         continue;
                     }
                     let Some(v) = solved(&format!("{}.{}", inst.name.text, l.text)) else { continue };
-                    out.extend(seed_splice(prog, text, *span, v, f.ty == syntax::Ty::Angle));
+                    out.extend(seed_splice(sk, prog, text, *span, v));
                 }
             }
             _ => {}
@@ -536,25 +554,24 @@ fn owned_splice(sk: &Sketch, prog: &Program, text: &str, span: Span, e: EntRef)
     let inner = text.trim().strip_prefix('(')?.strip_suffix(')')?;
     let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
     let params = sk.point_params(e.i());
-    let plain = |t: &&str| writable_seed(t) && !crate::expr::names_unit(t);
     let held = params.iter().any(|&p| sk.params[p as usize].fixed);
     if e.kind != EntKind::Point || parts.len() != 2 || params.len() != 2
-        || !parts.iter().all(plain) || held || span.is_empty()
+        || held || span.is_empty()
     {
         return None;
     }
-    let [x, y] = [0, 1].map(|k| sk.params[params[k] as usize].value);
-    let with = format!("({}, {})", num(x), num(y));
+    let now = |k: usize| seed_literal(parts[k], sk.params[params[k] as usize].value, sk.units);
+    let with = format!("({}, {})", now(0)?, now(1)?);
     (span.slice(prog.text()) != with).then_some(Splice { at: span, with })
 }
 
-/// A literal seed, `text` at `span`, rewritten to the value `v` a solve left its unknown at —
-/// `None` where it reads the same, or is not a literal this can write: an expression, or a length
-/// written in another unit (`2in` in an `mm` document), each left as written.
-fn seed_splice(prog: &Program, text: &str, span: Span, v: f64, angle: bool) -> Option<Splice> {
-    if !writable_seed(text) || !angle && crate::expr::names_unit(text) || span.is_empty() {
+/// A literal seed, `text` at `span`, rewritten to the value `v` a solve left its unknown at, in
+/// the unit it was written in (`seed_literal`) — `None` where it reads the same, or is an
+/// expression, left as written.
+fn seed_splice(sk: &Sketch, prog: &Program, text: &str, span: Span, v: f64) -> Option<Splice> {
+    if span.is_empty() {
         return None;
     }
-    let with = seed_literal(text, v, angle);
+    let with = seed_literal(text, v, sk.units)?;
     (span.slice(prog.text()) != with).then_some(Splice { at: span, with })
 }

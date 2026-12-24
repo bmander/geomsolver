@@ -466,6 +466,14 @@ nothing declares is E101**, so a misspelling is never a degree of freedom. `para
 top of a document (or its `preview`); a component's unknowns are the formals a call leaves unbound
 (1.8). To equate two angles, prefer `l1 angle(l3, l4) l2`.
 
+**Quantities.** A figure of a design table is typed by what it is: `component Shaft(t: Torque)`,
+`param supply: Voltage := 48V`. The words are `Mass`, `Time`, `Current`, `Frequency`,
+`AngularSpeed`, `Speed`, `Force`, `Torque`, `Energy`, `Power`, `Voltage`, `Resistance`, `Pressure`,
+`Density`, `Flux`, `FluxDensity`, `Area` and `Volume`. A power given for a torque is E103 at the
+call; a torque and an energy are one dimension, so either is taken for the other. Write the unit
+(`t: 28Nm`): a bare number is in the document's own units, where a torque is kg·mm²/s². A quantity
+is given and never an unknown (E040), and it reaches a relation over its unit, `t / 1Nm`.
+
 **Parameters that run.** `param t: Angle over (0deg, 360deg)` declares a number that runs over an
 interval: neither a value nor an unknown, so it has no `:=` and no `hint(…)`, and it says what it is
 (`Length`, `Angle` or `Scalar`). Its ends are numbers of that type and increase (E103 otherwise). It
@@ -778,6 +786,40 @@ repeat poles - 1 as i {
 }
 ```
 
+**A named chain in a block is a loop in every copy**: `tri[1]` below is copy 1's outline, a section
+like any other (1.14), in a `ring`'s copies as in a `repeat`'s or a `cycle`'s. Name the chain and
+sweep `tri[i]`; do not list its edges copy by copy (`face(ab[i], bc[i], ca[i])`). The walls keep
+the links' own names, `t0.ab`, with no index:
+
+```
+unit mm
+use std
+use std.place (horizontal)
+use std.solids
+use std.solids (union)
+in std.front {
+  o := point
+  fix((0, 0)) o
+  ring 3 about o {
+    a := point hint((10, -1))
+    b := point hint((10, 1))
+    c := point hint((12, 0))
+    o distance(10) a
+    o distance(10) b
+    o distance(12) c
+    a distance(2) b
+    tri := (ab := line(a, b)) -> (bc := line(b, c)) -> equal
+           (ca := line(c, a)) -> close
+  }
+  o horizontal c[0]
+  t0 := solid(std.solids.Prism(tri[0], from: 0mm, to: 2mm))
+  repeat 2 as i {
+    private tooth := solid(std.solids.Prism(tri[i + 1], from: 0mm, to: 2mm))
+    tooth union t0
+  }
+}
+```
+
 **Repetition over a chain.** `repeat e in CHAIN { … }` makes one copy per link of a named chain, in
 walk order, `e` that copy's edge — an operand, a field (`e.p1`), an argument. The chain may be open
 or closed and reached through an instance or group (`refs.pinion.profile`); `cycle e in CHAIN`
@@ -911,13 +953,16 @@ t0 := Rung(l0, r0, len: 50)
 ```
 
 - **Formals** are an entity kind (`point`, `line`, `circle`, `arc`, `plane`, …), a number type
-  (`Length`, `Angle`, `Int`, `Scalar`, `Side`), a `group` or an interface (below), a `set`
+  (`Length`, `Angle`, `Int`, `Scalar`, `Side`, or a quantity: `Torque`, `Force`, `Power`,
+  `Pressure`, `Mass`, `Area`, …, 1.6), a `group` or an interface (below), a `set`
   (1.13), or a `path`: a line,
   an arc, a circle, a spline or a curve, whose words are settled by what the call gives it
   (`m coincident g`, `g tangent(at: m) l`); given anything else, E103 at the argument.  A face
   family's station may also be given a named open chain for a `path`, which it runs over link by
   link (the face family, below).
 - **Passing an entity is aliasing**: formal and actual are one entity, so a boundary costs nothing.
+  That is the one way to give an entity another name: `O := std.origin` is E103, since `:=` names a
+  value or what it declares.
 - **Entities by position, numbers by label**: `Rung(l0, r0, len: 50)`, never `Rung(l0, r0, 50)`,
   and nothing positional after a label. Either mistake is **E004** at the argument.
 - **An unbound numeric formal is an unknown** named under the instance (`c.theta`): a mechanism is
@@ -1449,12 +1494,14 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
   points and an energy with no length is a geodesic). A hanging rope with nothing holding its
   length has none (it only lowers its energy as it lengthens): left free, W114.
 - **Contacts**: a relation to free geometry moves that geometry (`rope tangent floor` puts a free
-  line on the rope). A held point stated on the curve is a **peg**: the rope drapes over it in a
-  corner. A held line or circle pressed against a curve of held length is E040.
+  line on the rope). A point stated on a curve of held length and itself placed, by `fix` or by its
+  dimensions, is a **peg**: the rope drapes over it in a corner. A held line or circle pressed
+  against a curve of held length is E040.
 - **`rope touches rod`**: a corner held somewhere on a line, sliding to where the pull along the
   line balances (a ring on a rod, `ring.sv`). The rod need not be held. At most two lines a curve.
 - **The verdict**: minimum, maximum or saddle (Legendre's and Jacobi's conditions). The CLI prints
-  `minimum: rope minimizes integral(p.y over p)` (or `unsolved`), and the app washes the statement.
+  `minimum: rope minimizes integral(p.y over p)` (or `unsolved`: a rope too short to reach), and the
+  app washes the statement. A rope exactly as long as its chord is the straight segment, `degenerate`.
 - **Area** is `integral((p.x * t.y - p.y * t.x) / 2 over (p, t))`: between `k` and its chord,
   positive counter-clockwise (2.18). A speed (`projectile.sv`), a weight `10mm / p.y`
   (`hyperbolic.sv`) or a refractive index (`fisheye.sv`) are energies too.
@@ -1586,7 +1633,8 @@ magnitude, its side such a choice. `spiral_bevel/hypoid.sv` seeds nothing.
 **Standard datums.** `use std` gives the axes `std.x` (right), `std.y` (away from the front's
 viewer), `std.z` (up) and `std.back` (−x), four planes at the world origin — `std.front` (u along
 x, v along z: where a 2D drawing goes), `std.top` (x, y), `std.side` (y, z, seen from +x) and
-`std.up` (u up, v left) — and `std.origin`, a point in `std.front` fixed at its origin. Passing a
+`std.up` (u up, v left) — and `std.origin`, a point in `std.front` fixed at its origin. Drawing in
+another view, relate to that view's own: `std.top.origin`, `std.side.origin`. Passing a
 plane as an argument does not imply `in`.
 
 **Points in space.** A point no `in` reaches has three coordinates, seeded `hint((x, y, z))` and
@@ -1610,8 +1658,10 @@ eye's picture plane; depth stays the constraints'.
   it read as `P`'s. `l coincident P` puts both ends in. A point its declaration draws in another
   plane is drawn in `P` too, as `in Q, P` would draw it: the way to put a point another component
   declares into a plane only this one knows (`gear.M coincident q`). Said plane first, `q
-  coincident gear.M` puts the plane through the point by a row. A point in space put on a second
-  plane by a statement is held there by a row, and `project` reads each point in its own plane.
+  coincident gear.M` puts the plane through the point by a row. A point in space put on two
+  planes by statements is drawn in neither, each a row, in whichever order they stand: a view's
+  words (`horizontal`, `along: u`) want `in P, G` instead. `project` reads each point in its own
+  plane.
   A point whose seed has a `z`, that a `fix` holds whole, or that is claimed on the plane, stays
   in space.
 - **A point on a curve drawn in a plane is in that plane**: `m coincident g`, `g` a spline or a
@@ -2284,7 +2334,8 @@ of the geometry it was given (`rim.r`).
   point (a pyramid's apex). Caps are `start` and `end`, walls are named by the section's edges
   (`body.sec.ab`).
 - **Seed the section where it belongs at the middle of the interval**: the branch the drawn station
-  takes is the one every station keeps (`docs/lofts/l0/`).
+  takes is the one every station keeps (`docs/lofts/l0/`). A seed reads the running number there,
+  and any number blended over it: `hint((r, 0mm))` where the call gives `r: 10mm - 5mm * s^2`.
 - A body reads its frame's `std.z` itself (1.12), so a station whose `up` is always the world's
   needs no formal for it; an `axis` formal is for an `up` the call chooses.
 
@@ -3672,7 +3723,9 @@ mean the model is fully constrained: read the diagnosis — parameter and equati
 | `unsolved` | the solver stopped short, or no root keeps a bound or a `ccw` | check the model and the `bound broken:`/`orientation broken:` lines, then reseed nearer the intended branch |
 
 A redundancy among pure relations (a fourth `perpendicular` round a rectangle) is a theorem, listed
-`implied:`, never an error.
+`implied:`, never an error. Where one of the rows a word states is the redundant one, that row is
+named, of its word: a point drawn `in P, Q` and set `right_of` one on both is level with it already
+(`implied: o level(up) q, of q right_of(d: 30mm) o`), and the distance still places it.
 
 **`--where NAME`** prints the numbers under a name: a point's (`hinge.x`), an instance's
 (`--where t0`), a plane's (`--where std.side`), a solid's measurements (`--where body`), or one

@@ -220,8 +220,24 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
     let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\">\n<title>{}</title>\n",
         n(s.size.0), n(s.size.1), n(s.size.0 * PX_MM), n(s.size.1 * PX_MM), esc(&s.name));
     for v in &s.views {
-        let (alias, path, model) = split(&v.target, models, v.span)?;
-        let mut selected = entities(model, path);
+        // what it draws, each a path of the one model: a picture is of one solved drawing
+        let first = v.targets.first().ok_or_else(|| error(v.span, "a view of nothing"))?;
+        let (alias, _, model) = split(first, models, v.span)?;
+        let mut paths = Vec::new();
+        for t in &v.targets {
+            let (owner, path, _) = split(t, models, v.span)?;
+            if owner != alias {
+                return Err(error(v.span, format!("`{first}` and `{t}` are of two models, and a \
+                    view is of one")));
+            }
+            paths.push((path, t));
+        }
+        let mut selected = Vec::new();
+        for (path, t) in &paths {
+            let of = entities(model, path);
+            if of.is_empty() { return Err(error(v.span, format!("no geometry named `{t}`"))) }
+            selected.extend(of);
+        }
         // a point drawn in several planes is selected with its twins, its images there (§6.7)
         let twins: Vec<EntRef> = model.sketch.twins.iter()
             .filter(|(&p, _)| selected.contains(&EntRef::point(p)))
@@ -243,7 +259,7 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
             selected.retain(|&e| crate::program::drawn_plane(sk, e)
                 .is_some_and(|q| q == p || lying.contains_key(&q)));
         }
-        if selected.is_empty() { return Err(error(v.span, format!("no geometry named `{}`", v.target))) }
+        if selected.is_empty() { return Err(error(v.span, format!("no geometry named `{first}`"))) }
         // The existing sketch/callout painters take presentation on a Sketch. Adapt a private
         // snapshot; the model passed to us stays immutable, even when two drawings disagree.
         let mut sk = model.sketch.clone();
@@ -287,7 +303,15 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
         // names, an assembly's parts seen together (#940)
         let (parts, one) = match v.sketch {
             true => (Vec::new(), false),
-            false => solids_of(model, path, &v.target, v.span)?,
+            // several are one picture as a scope's are, each part once (#315)
+            false => match paths[..] {
+                [(path, t)] => solids_of(model, path, t, v.span)?,
+                _ => {
+                    let mut parts = BTreeSet::new();
+                    for (path, t) in &paths { parts.extend(solids_of(model, path, t, v.span)?.0); }
+                    (parts.into_iter().collect(), false)
+                }
+            },
         };
         let frame = if v.sketch { None } else { Some(basis(&v.direction, models, v.span)?) };
         let cut = v.cut.as_ref().map(|p| basis(p, models, v.span)).transpose()?;
@@ -362,6 +386,36 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
             }
         } else {
             let picture = picture.expect("a solid view is projected");
+            // a section's cut faces first, under the edges that bound them (#315), each part's as
+            // its own style hatches it, in a line half its outline's weight
+            for &i in parts.iter().filter(|_| cut.is_some()) {
+                let e = EntRef::solid(i);
+                let mut classes = Classes::one("visible");
+                classes.0.push("section".into());
+                classes.0.extend(sk.class_of(e).0);
+                let style = crate::style::resolve(sk.sheet(), &classes);
+                let Some([angle, pitch]) = style.hatch.as_deref() else { continue };
+                if !style.shown() { continue }
+                let solid = model.sketch
+                    .evaluated_solid(i, ApproximationPolicy::from_unit(unit))
+                    .map_err(|m| error(v.span, m))?;
+                let lines = Renderer::prepare(&solid).hatching(crate::renderer::View {
+                    frame: PageFrame::new(frame.expect("a solid view has a direction")),
+                    section: cut,
+                }, angle.to_radians(), pitch * PX_MM * unit).map_err(|m| {
+                    error(v.span, format!("`{}`: {m}", model.sketch.solids[i].name))
+                })?;
+                if lines.is_empty() { continue }
+                let d: String = lines.into_iter().map(|[a, b]| {
+                    let (a, b) = (at(a), at(b));
+                    format!("M{} {}L{} {}", n(a.0), n(a.1), n(b.0), n(b.1))
+                }).collect();
+                out.push_str(&format!("<path class=\"hatch\" data-path=\"{}\" d=\"{d}\" \
+                                       stroke=\"{}\" stroke-width=\"{}\"/>\n",
+                    esc(&model.sketch.solids[i].name),
+                    esc(style.color.as_deref().unwrap_or("#000000")),
+                    n(0.5 * style.width.unwrap_or(1.8))));
+            }
             for stroke in picture.strokes {
                 let e = EntRef::solid(parts[stroke.part]);
                 let mut classes = Classes::one(if stroke.hidden { "hidden" } else { "visible" });

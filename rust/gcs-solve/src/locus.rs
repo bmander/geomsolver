@@ -791,67 +791,131 @@ fn continues(v: &View, s: &Scratch, prev: &Seen) -> bool {
     crate::newton::continues(corrected, dx.dhypot(dy), scale)
 }
 
+/// What the solve from one start came to at the home.
+#[derive(Clone, Copy, PartialEq)]
+enum Home {
+    /// Every row holds and every predicate reads the side it names.
+    Settled,
+    /// Every row holds, and a predicate is read on its boundary, its three points apart: a
+    /// collinear moment, which says nothing of the branch either way.
+    Edge,
+    /// No solution, one on the wrong side, or one where a predicate's points are together: the
+    /// collapsed assembly, which satisfies the rows and is no branch of the block's.
+    Lost,
+}
+
 /// The solve everything else is carried from: the **pose** a drawn instance stands at when
-/// there is one, else the seeds (or restarts) at the home, then the predicates.  A pose is the
-/// strongest start there is — the sheet already holds the assembly the predicates name, at the
-/// very parameter the home is — so it goes first and the seeds are the fallback.  The restarts
-/// are drawn from a *fixed* seed, so every evaluation tries the same starts and the answer cannot
-/// depend on history — and each violated predicate reflects its point across the oriented line
-/// and solves again, which is the move between the two components with Newton finishing it.
+/// there is one, else the seeds (or restarts) at the home, each held to the predicates
+/// (`settle`).  A pose is the strongest start there is — the sheet already holds the assembly the
+/// predicates name, at the very parameter the home is — so it goes first and the seeds are the
+/// fallback.  The restarts are drawn from a *fixed* seed, so every evaluation tries the same
+/// starts and the answer cannot depend on history.
+///
+/// **The home is where a predicate is read, so an answer it cannot read is no home** (#9): a
+/// block whose points started together folds flat, every row satisfied and every predicate on its
+/// boundary, and was taken for the branch.  Such an answer sends the solve on to its next start.
+/// One found on a boundary with its points apart is a collinear moment the home may truly be at,
+/// so the first is kept, and stands where no start does better; the sheet's own pose stands there
+/// at once, since it is the branch drawn.
 fn cold_start(v: &View, s: &mut Scratch, outer: &[f64], anchor: Anchor) -> bool {
     refresh(v, s, anchor.u, outer);
-    let mut ok = false;
+    let q = v.n_outer..v.n_outer + v.n_q;
     if let Some(p) = anchor.pose.filter(|p| p.len() == v.n_q) {
-        s.xv[v.n_outer..v.n_outer + v.n_q].copy_from_slice(p);
-        ok = newton(v, s);
-    }
-    if !ok {
-        seed(v, s);
-        ok = newton(v, s);
-    }
-    if !ok {
-        let mut rng = crate::rng::Rng::new(0x7ace);
-        // the geometry's scale — the entity formals' coordinates and where the seeds put the
-        // block's own points, and nothing else.  Not the parameter, which is the value asked
-        // for (a restart that read it made the anchor solve a lottery in `u`), and not the
-        // values, which may be angles: a tooth's `phase` of 129° scattered the restarts across
-        // eight times the base circle's radius, and the string never found the circle again.
-        // The seeds count so that a component written over a point at the origin is not
-        // restarted within a unit of it whatever size its linkage is
-        let scale = outer[1..1 + v.n_theta]
-            .iter()
-            .chain(&s.xv[v.n_outer..v.n_outer + v.n_q])
-            .fold(1.0f64, |m, &x| m.max(x.abs()));
-        for _ in 0..RESTARTS {
-            seed(v, s);
-            for i in 0..v.n_q {
-                s.xv[v.n_outer + i] += rng.uniform(-scale, scale);
-            }
-            ok = newton(v, s);
-            if ok {
-                break;
-            }
+        s.xv[q.clone()].copy_from_slice(p);
+        if settle(v, s) != Home::Lost {
+            return true;
         }
     }
-    if !ok {
-        return false;
+    seed(v, s);
+    let mut edge: Option<Vec<f64>> = None;
+    // the geometry's scale — the entity formals' coordinates and where the seeds put the
+    // block's own points, and nothing else.  Not the parameter, which is the value asked
+    // for (a restart that read it made the anchor solve a lottery in `u`), and not the
+    // values, which may be angles: a tooth's `phase` of 129° scattered the restarts across
+    // eight times the base circle's radius, and the string never found the circle again.
+    // The seeds count so that a component written over a point at the origin is not
+    // restarted within a unit of it whatever size its linkage is
+    let scale = outer[1..1 + v.n_theta]
+        .iter()
+        .chain(&s.xv[q.clone()])
+        .fold(1.0f64, |m, &x| m.max(x.abs()));
+    let mut rng = crate::rng::Rng::new(0x7ace);
+    for start in 0..=RESTARTS {
+        if start > 0 {
+            seed(v, s);
+            for x in &mut s.xv[q.clone()] {
+                *x += rng.uniform(-scale, scale);
+            }
+        }
+        match settle(v, s) {
+            Home::Settled => return true,
+            Home::Edge if edge.is_none() => edge = Some(s.xv[q.clone()].to_vec()),
+            _ => {}
+        }
+    }
+    let Some(kept) = edge else { return false };
+    s.xv[q].copy_from_slice(&kept);
+    true
+}
+
+/// Solve the block from the `q` in `s.xv` and hold it to its predicates: each violated one
+/// reflects its point across the oriented line and solves again, which is the move between the
+/// two components with Newton finishing it.
+fn settle(v: &View, s: &mut Scratch) -> Home {
+    if !newton(v, s) {
+        return Home::Lost;
     }
     for _ in 0..PRED_ROUNDS {
-        let Some(&(_, cols)) =
-            v.preds.iter().find(|&&(ccw, cols)| !holds(s, ccw, cols))
-        else {
-            return true;
+        let Some(&(_, cols)) = v.preds.iter().find(|&&(ccw, cols)| !holds(s, ccw, cols)) else {
+            break;
         };
         reflect(s, cols);
         if !newton(v, s) {
-            return false;
+            return Home::Lost;
         }
     }
-    v.preds.iter().all(|&(ccw, cols)| holds(s, ccw, cols))
+    if !v.preds.iter().all(|&(ccw, cols)| holds(s, ccw, cols)) {
+        return Home::Lost;
+    }
+    v.preds.iter().map(|&(_, cols)| testifies(v, s, cols)).fold(Home::Settled, |worst, at| {
+        match (worst, at) {
+            (Home::Lost, _) | (_, Home::Lost) => Home::Lost,
+            (Home::Edge, _) | (_, Home::Edge) => Home::Edge,
+            _ => Home::Settled,
+        }
+    })
+}
+
+/// How a predicate that holds is read: `Lost` with two of its three points together, `Edge` with
+/// the three on one line, else `Settled`.  Both to `BOUNDARY`, of the block's size and of a turn:
+/// a collapsed or a collinear answer is a double root, reached to the root of the solve's own
+/// tolerance.
+fn testifies(v: &View, s: &Scratch, cols: [usize; 6]) -> Home {
+    const BOUNDARY: f64 = 1e-6;
+    let at = |i: usize| (s.xv[cols[2 * i]], s.xv[cols[2 * i + 1]]);
+    let gap = |i: usize, j: usize| {
+        let (p, q) = (at(i), at(j));
+        (q.0 - p.0).dhypot(q.1 - p.1)
+    };
+    let (ab, ax, bx) = (gap(0, 1), gap(0, 2), gap(1, 2));
+    let size = s.xv[1..1 + v.n_theta]
+        .iter()
+        .chain(&s.xv[v.n_outer..v.n_outer + v.n_q])
+        .fold(1.0f64, |m, &x| m.max(x.abs()));
+    if ab.min(ax).min(bx) <= BOUNDARY * size {
+        return Home::Lost;
+    }
+    let g = |i: usize| s.xv[cols[i]];
+    let cross = crate::model::orientation_xy(g(0), g(1), g(2), g(3), g(4), g(5));
+    if cross.abs() <= BOUNDARY * ab * ax {
+        return Home::Edge;
+    }
+    Home::Settled
 }
 
 /// Whether `ccw(a, b, x)` holds at the current solution.  Collinear passes either way: a
-/// predicate read exactly on its boundary has nothing to say.
+/// predicate read exactly on its boundary has nothing to say (which the home alone asks about,
+/// `testifies`).
 fn holds(s: &Scratch, ccw: bool, cols: [usize; 6]) -> bool {
     let g = |i: usize| s.xv[cols[i]];
     let cross = crate::model::orientation_xy(g(0), g(1), g(2), g(3), g(4), g(5));

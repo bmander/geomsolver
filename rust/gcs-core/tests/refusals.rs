@@ -622,6 +622,34 @@ fn a_word_across_views_with_no_meaning_in_space_is_refused() {
     }
 }
 
+/// **The origin of another view, where this view's was meant** (#1056): `std.origin` is drawn in
+/// the front view, so a point of the top one held to it is a point too many in a definition (E109)
+/// and `along: right` between them has no meaning in space (E062), and each says which origin is
+/// the view's at hand — in the document, a definition's body and an instance standing in a frame.
+/// One that reads the right origin elaborates, and a refusal over no origin says nothing of one.
+#[test]
+fn a_refusal_over_another_views_origin_names_this_views() {
+    let meant = "; `std.origin` is drawn in `std.front`, and `sw` in `std.top`, whose origin is \
+                 `std.top.origin`";
+    let body = |row: &str| format!("use std\ncomponent C() {{\n  in std.top {{\n    sw := point \
+        hint((1, 1))\n    {row}\n  }}\n}}\n");
+    let (coincident, across) = ("sw coincident std.origin", "std.origin distance(0, along: right) sw\n\
+        std.top.origin distance(0, along: up) sw");
+    for (src, code, said) in [
+        (body(coincident) + "c := C()\n", "E109", meant.to_string()),
+        (body(across) + "c := C()\n", "E062", meant.replace("`sw`", "`c.sw`")),
+        (body(coincident) + "tilted := plane(u: std.y, v: std.z)\nc := C() in tilted\n", "E109", meant.to_string()),
+    ] {
+        let (_, d) = read(&src);
+        assert!(d.iter().any(|m| m.starts_with(code) && m.ends_with(&said)), "{src}{d:#?}");
+        let (_, d) = read(&src.replace("std.origin", "std.top.origin"));
+        assert!(d.iter().all(|m| m.starts_with('W')), "{src}{d:?}");
+    }
+    let (_, d) = read("use std\nin std.front {\n  a := point\n}\nin std.top {\n  b := point\n}\n\
+        a distance(0, along: right) b\n");
+    assert!(d.iter().any(|m| m.starts_with("E062") && !m.contains("origin")), "{d:?}");
+}
+
 /// Three of §16.1's codes, each said where its mistake is written: a component reached again
 /// while it is still being expanded (E003), `next` with no `cycle` to name a sibling in (E020),
 /// and a block's binder over a name already in scope (E002).

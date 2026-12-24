@@ -137,7 +137,9 @@ fn gcd(a: u64, b: u64) -> u64 {
 #[derive(Clone, Debug)]
 pub struct View {
     pub name: String,
-    pub target: String,
+    /// What it draws: a solid, a scope or a sketch's geometry; a view of several solids or scopes
+    /// names each, and draws them as one picture (`section ga(m.axle.body, m.stator)`, #315).
+    pub targets: Vec<String>,
     /// `front`, `back`, `right`, `left`, `top`, `bottom`, or a model plane path.
     pub direction: String,
     pub cut: Option<String>,

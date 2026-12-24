@@ -7,7 +7,7 @@
  *     node tools/open-bench.mjs --json out.json      the numbers as JSON as well
  *     node tools/open-bench.mjs --timeout 600        seconds to wait for every object (default 900)
  *
- * The page is the built app (`npm run build`), served as `npm run serve` serves it and opened in
+ * The page is the built app (`npm run build`, which `npm run bench:open` runs first), served as `npm run serve` serves it and opened in
  * headless Chromium by Playwright at `?example=…`, as a person opening the example does.  The app
  * marks what it does on the User Timing line (`performance.mark`, `gcs:*`): the reading done
  * (`gcs:read`), the modal put away (`gcs:loaded`), each job's exact build handed back by the pool
@@ -48,7 +48,7 @@ const web = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = join(web, '..');
 
 /** The case: the largest assembly in `rust/examples/` (see docs/build-performance.md). */
-const CASE = 'gear_train/train.sv';
+const CASE = 'engine.sv';
 
 function usage(message) {
   if (message) console.error(`open-bench: ${message}`);
@@ -68,6 +68,10 @@ const opts = { example: CASE, native: true, json: null, timeout: 900 };
     else opts.example = a;
   }
   if (!(opts.timeout > 0)) usage('--timeout needs a number of seconds');
+  // the page opens nothing for a file it does not have, and would be measured doing so
+  if (opts.example.endsWith('.sv') && !existsSync(join(repo, 'rust', 'examples', opts.example))) {
+    usage(`no ${opts.example} under rust/examples`);
+  }
 }
 
 function playwright() {

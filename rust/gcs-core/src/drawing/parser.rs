@@ -249,8 +249,24 @@ impl P<'_> {
                 kind @ ("view" | "section" | "sketch") => {
                     let name = self.name()?;
                     if s.views.iter().any(|v| v.name == name) { return self.fail("view name declared twice") }
-                    self.want("(")?; let target = self.word()?; self.want(")")?;
-                    let mut v = View { name, target, direction: "front".into(), cut: None,
+                    self.want("(")?;
+                    let mut targets = vec![self.word()?];
+                    // `section ga(m.axle.body, m.stator)`: several solids in one picture (#315)
+                    while self.eat(",") {
+                        if self.peek(")") { break }
+                        let span = self.span();
+                        let target = self.word()?;
+                        if kind == "sketch" {
+                            return Err(Error { span, message: "a sketch draws one plane of one \
+                                scope: name the scope holding them both, or draw two sketches".into() });
+                        }
+                        if targets.contains(&target) {
+                            return Err(Error { span, message: format!("`{target}` is named twice") });
+                        }
+                        targets.push(target);
+                    }
+                    self.want(")")?;
+                    let mut v = View { name, targets, direction: "front".into(), cut: None,
                         sketch: kind == "sketch", at: (0.0, 0.0), anchor: None, scale: None,
                         fit: None, dimensions: false, dimensions_of: Vec::new(),
                         annotations: Vec::new(),
@@ -382,6 +398,22 @@ impl P<'_> {
                         vals.push(self.positive(false)?);
                     }
                     text = String::new();
+                }
+                // a section's cut face (#315): the lines' angle, then their pitch on the paper;
+                // nothing, no hatching
+                "hatch" => {
+                    if !self.done() && !self.peek(";") && !self.peek("}") {
+                        let span = self.span();
+                        let word = self.word()?;
+                        let angle = word.strip_suffix("deg").unwrap_or(&word).parse::<f64>().ok()
+                            .filter(|a| a.is_finite())
+                            .ok_or_else(|| Error { span, message: format!("`{word}` is not an \
+                                angle in degrees: `hatch: 45 2mm`") })?;
+                        vals.extend([angle, self.positive(true)?]);
+                    }
+                    style.hatch = Some(vals);
+                    if !self.peek("}") { self.want(";")?; }
+                    continue;
                 }
                 _ => return self.fail(&format!("unknown style property `{prop}`")),
             }

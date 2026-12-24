@@ -203,12 +203,26 @@ impl Mesh<'_> {
     /// The columns flank `i` reads: its place and its own columns, and the first an ease's.  No
     /// column is read by both flanks or by a flank and the poses (`pose_cols`); the rows read
     /// some besides, directly (`assemble`): the lead, the places' rolls (a formed flank's own
-    /// row) and the mesh's first point (the lever).
+    /// row) and the mesh's first turning axis (the lever).
     fn flank_cols(&self, i: usize) -> Chain<Chain<Range<usize>, Range<usize>>, Range<usize>> {
         let o = self.lead;
         let from = o + UNKNOWNS + (0..i).map(|f| self.flank_width(f)).sum::<usize>();
         let ease = if i == 0 { self.eased()..self.width() } else { 0..0 };
         (o + 2 + 3 * i..o + 5 + 3 * i).chain(from..from + self.flank_width(i)).chain(ease)
+    }
+
+    /// The length the rows without units are read over: how far `x` is from the line the mesh's
+    /// first turning step turns about — the radius that turn moves it at, a number of the pair and
+    /// the same wherever along the axis its points are drawn (#303).  One where it is on the line,
+    /// or no step turns.
+    fn lever<T: Num>(&self, motion: &[T], x: [T; 3]) -> T {
+        let turns = |s: &&Step| matches!(s, Step::Rotation { .. } | Step::Turn { .. });
+        let Some((a, d)) = self.steps.iter().find(turns).and_then(|s| s.axis(motion)) else {
+            return T::cst(1.0);
+        };
+        let across = cross(vsub(x, a), d);
+        let lever = dot(across, across).sqrt();
+        if lever.val() > 1e-9 { lever } else { T::cst(1.0) }
     }
 
     /// The columns the poses read: the phase, the lag and the mesh's axes.
@@ -398,8 +412,8 @@ struct At<T> {
     along: [T; 3],
     own: [T; 2],
     member: [[T; 3]; 2],
-    /// A length the normal's rows are read over: how far the contact is from the first point the
-    /// mesh's axes read, so they are lengths as the others are.
+    /// A length the normal's rows are read over, so they are lengths as the others are
+    /// (`Mesh::lever`).
     lever: T,
 }
 
@@ -425,8 +439,7 @@ fn assemble<T: Num>(m: &Mesh, cols: &[T], f: [Seen<T>; 2], p: [held::Frame<T>; 2
     let [(r1, p1), (r2, p2)] = p;
     let x1 = vadd(rotate(&r1, f[0].x), p1);
     let x2 = vadd(rotate(&r2, f[1].x), p2);
-    let lever = dot(vsub(x2, col3(motion, 0)), vsub(x2, col3(motion, 0))).sqrt();
-    let lever = if lever.val() > 1e-9 { lever } else { T::cst(1.0) };
+    let lever = m.lever(motion, x2);
     // a formed (or traced) flank's roll, held at none, over the lever so it is a length as a
     // meshing equation is
     let own = |l: &Side, g: T, t: T| if l.generated() { g } else { t * lever };

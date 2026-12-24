@@ -39,9 +39,10 @@ pub use crate::vocab::{camel, num, one_of, snake, BodyWord, Cmp, Span};
 use crate::constraints::{CKind, Fixity};
 use crate::model::EntKind;
 use crate::style::{Classes, Style};
+use crate::units::Quantity;
 pub(crate) use names::{build_rank, decl_head, ref_text, under_root};
 pub(crate) use print::{negated, solid_word, turned};
-pub(crate) use print::{decl_args, hint_clause, hint_numbers, said, said_text, Said};
+pub(crate) use print::{decl_args, hint_clause, kid_seed_text, said, said_text, Said};
 
 /// A component point traced over a numeric formal, with domain endpoints kept as expressions.
 #[derive(Clone, Debug)]
@@ -244,6 +245,9 @@ pub enum Ty {
     Scalar,
     Length,
     Angle,
+    /// A named quantity ([0.244], #323): `Torque`, `Power`, `Flux` — a number of its dimension,
+    /// checked as a `Length` is.  The table is `units::Quantity`'s.
+    Quantity(Quantity),
     /// A side of a line — `left` or `right`, the words a statement pins a magnitude with (§9.2).
     /// Not a number: a component that must place a point either side of an axis takes one of
     /// these, where before it took a `Scalar` it multiplied by (issue #48, item 4), which put the
@@ -282,6 +286,7 @@ impl Ty {
     pub fn parse(s: &str) -> Option<Ty> {
         match TYPE_WORDS.iter().find(|(w, _)| *w == s) {
             Some(&(_, ty)) => Some(ty),
+            None if Quantity::parse(s).is_some() => Quantity::parse(s).map(Ty::Quantity),
             // a frame formal takes a plane as well as a frame declared bare: one kind (#383)
             None if s.eq_ignore_ascii_case("frame") => Some(Ty::Ent(EntKind::Frame)),
             None => Some(Ty::Ent(EntKind::parse(&s.to_lowercase())?)),
@@ -290,26 +295,32 @@ impl Ty {
 
     /// The word `parse` reads a type from, by the same table (`None` for an entity kind).
     pub fn word(self) -> Option<&'static str> {
+        if let Ty::Quantity(q) = self {
+            return Some(q.word());
+        }
         TYPE_WORDS.iter().find(|(_, ty)| *ty == self).map(|&(w, _)| w)
     }
 
-    /// The number type of a dimension (`units.rs`): `Length`, `Angle`, else `Scalar`.
-    pub fn of_dim(d: crate::units::Dim) -> Ty {
+    /// The number type of a dimension (`units.rs`), `None` for one no type names
+    /// (`Length·Angle^-1`).
+    pub fn of_dim(d: crate::units::Dim) -> Option<Ty> {
         match d {
-            d if d == crate::units::Dim::LENGTH => Ty::Length,
-            d if d == crate::units::Dim::ANGLE => Ty::Angle,
-            _ => Ty::Scalar,
+            d if d.is_scalar() => Some(Ty::Scalar),
+            d if d == crate::units::Dim::LENGTH => Some(Ty::Length),
+            d if d == crate::units::Dim::ANGLE => Some(Ty::Angle),
+            _ => Quantity::of_dim(d).map(Ty::Quantity),
         }
     }
 
     /// What a formal declared this way *is* (`units.rs`) — the same table one question further
     /// on, and here for `parse`'s reason: a second copy of the list would be a second answer the
-    /// moment a type is added.  `Length` and `Angle` name the two base dimensions; `Int` and
+    /// moment a type is added.  `Length`, `Angle` and a quantity name dimensions; `Int` and
     /// `Scalar` are plain numbers, and an entity formal is not a number at all.
     pub fn dim(self) -> crate::units::Dim {
         match self {
             Ty::Length => crate::units::Dim::LENGTH,
             Ty::Angle => crate::units::Dim::ANGLE,
+            Ty::Quantity(q) => q.dim(),
             Ty::Int | Ty::Scalar | Ty::Side | Ty::Group | Ty::Set | Ty::Ent(_) | Ty::Path => {
                 crate::units::Dim::SCALAR
             }
@@ -318,7 +329,7 @@ impl Ty {
 
     /// Whether a formal of this type is a number — bound to one, or an unknown where left unbound.
     pub fn number(self) -> bool {
-        matches!(self, Ty::Int | Ty::Scalar | Ty::Length | Ty::Angle)
+        matches!(self, Ty::Int | Ty::Scalar | Ty::Length | Ty::Angle | Ty::Quantity(_))
     }
 }
 
@@ -606,13 +617,14 @@ impl Mirrored {
 }
 
 impl Instance {
-    /// Where the call writes the number it gives `formal` (`r: 25`'s `25`), labelled and worked
-    /// out here — what a dimension reading the formal is drawn and edited at.
+    /// Where the call writes the number it gives `formal` — `r: 25`'s `25`, or the name `r: w`
+    /// reads (#143) — what a dimension reading the formal is drawn and edited at.
     pub fn given(&self, formal: &str) -> Option<Span> {
         self.args.iter().find_map(|a| match (&a.label, &a.value) {
             (Some(l), InstVal::Expr(t)) if l.text == formal => {
                 Some(Span::new(a.span.hi as usize - t.len(), a.span.hi as usize))
             }
+            (Some(l), InstVal::Ref(r)) if l.text == formal => Some(r.span),
             _ => None,
         })
     }

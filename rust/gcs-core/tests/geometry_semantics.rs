@@ -247,6 +247,35 @@ centerline p := Part()
     }
 }
 
+/// A modifier written past the name is said to stand before it, once, and read where it belongs:
+/// what reads the declaration finds it, in a `ring`'s body as anywhere (#318).
+#[test]
+fn a_modifier_past_the_name_is_said_alone() {
+    let said = |src: &str| {
+        let (p, errs) = crate::common::parse(src);
+        let diags = program::elaborate(&p).diags;
+        assert!(diags.is_empty(), "{src}: {diags:?}");
+        errs.into_iter().map(|e| (e.message, e.span)).collect::<Vec<_>>()
+    };
+    for (kind, reads) in [
+        ("construction line(std.origin, hint((10, 0)))", "length(10mm) sc\np := point hint((5, 1))\n\
+            p distance(1mm, side: left) sc"),
+        ("centerline radius(3mm) circle", "fix((0, 0)) sc.center"),
+        ("private point", "fix((0, 0)) sc"),
+        ("construction 5mm", "p := point hint((5, 1))\nstd.origin distance(sc) p"),
+    ] {
+        let word = kind.split(' ').next().unwrap();
+        for open in ["", "ring 3 about std.origin as i {\n"] {
+            let close = if open.is_empty() { "" } else { "}\n" };
+            let src = format!("unit mm\nuse std\nin std.front {{\n{open}sc := {kind}\n{reads}\n{close}}}\n");
+            let errs = said(&src);
+            let [(message, span)] = &errs[..] else { panic!("{src}: {errs:?}") };
+            assert!(message.contains(&format!("`{word} sc := …`")), "{message}");
+            assert_eq!(&src[span.lo as usize..span.hi as usize], word);
+        }
+    }
+}
+
 fn sheet(e: &program::Elaborated, body: &str) -> Result<String, drawing::Error> {
     let doc = drawing::parse(&format!("sheet s {{ sketch v(m) at (30,30) {body} }}")).unwrap();
     let models = BTreeMap::from([(

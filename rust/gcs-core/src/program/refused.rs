@@ -111,13 +111,18 @@ pub fn refusal_cause(sk: &Sketch, map: &SourceMap, p: &Program, message: &str)
 }
 
 /// Each name between backticks in `message`, where its opening backtick stands, and whether a
-/// chain of refusals goes on through it (`` `x`: `` or `` `x`'s ``).
+/// chain of refusals goes on through it (`` `x`: `` or `` `x`'s ``, or `` `x` (where … meet): ``).
 fn backticked(message: &str) -> Vec<(usize, &str, bool)> {
     let mut names = Vec::new();
     let mut at = 0;
     while let Some(open) = message[at..].find('`').map(|k| at + k) {
         let Some(close) = message[open + 1..].find('`').map(|k| open + 1 + k) else { break };
         let after = &message[close + 1..];
+        // (a round's piece says where it is before why, ``` `taken[0]` (where `a` and `b` meet): ```)
+        let after = after.strip_prefix(" (where ")
+            .and_then(|a| a.split_once(')'))
+            .filter(|(faces, _)| faces.ends_with(" meet"))
+            .map_or(after, |(_, rest)| rest);
         let chained = after.starts_with(": ") || after.starts_with("'s ");
         names.push((open, &message[open + 1..close], chained));
         at = close + 1;
@@ -461,7 +466,23 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
     for u in &map.unbuilt {
         let Some(e) = map.ent_named(&u.solid).filter(|e| e.kind == EntKind::Solid) else { continue };
         let under = causes.roots(&[e.i()]);
-        if under.is_empty() {
+        // a round refused only where its body is built, not alone: found by the words the body is
+        // refused in at this pose, said once at that round, which this statement is built on (#387)
+        let within = if under.is_empty() { sk.exact_preimage(e.i()).err() } else { None };
+        let within = within.and_then(|why| {
+            let (j, from) = chained_cause(sk, &why).filter(|&(j, _)| j != e.i())?;
+            let site = map.site_of(EntRef::solid(j))?;
+            let at = place.site(Some(site));
+            (place.in_document(at.0) && at.0 != u.at).then(|| (j, site, at, why[from..].to_string()))
+        });
+        if let Some((j, site, at, words)) = within {
+            roots.entry(Root::Solid(j)).or_insert_with(|| {
+                let free = free_beneath(sk, map, j, under_read.get_or_init(|| Under::read(sk)));
+                Diag::new(Code::E080, at.0, at.1, format!("{}{}{free}",
+                    place.written(Some(site), at.0), crate::vocab::public_words(&words)))
+            });
+            note((u.at, None), &[e.i()], vec![j]);
+        } else if under.is_empty() {
             bearing.push(Diag::new(Code::E080, u.at, None, format!(
                 "`{}`'s faces are not read where they are named: its boundary is not built where \
                  the drawing is seeded ({}), and they were not read again where it solves (it \
