@@ -1,6 +1,6 @@
 //! **A set that says a sweep is read as that sweep** (#737, #744): `solid(S)` is the points inside
 //! the set `S`, and where `S`'s body says what a prism's, a drafted prism's or a revolution's
-//! says — read off its statements and their trees, never off a word's name or a statement's
+//! says, or what a body occupies under a motion — read off its statements and their trees, never off a word's name or a statement's
 //! printed text — the solid is written out as the sweep of the same points (`syntax::Sweep`), so
 //! every reader of a solid's text before it is built (a prism's sides for an envelope, a
 //! revolution's named side, the carriers a sketch on a face stands on, the gestures that resize
@@ -15,6 +15,7 @@
 //! | `p inside F`, `p distance(>= a, along: n) F`, `p distance(<= b, along: n) F` | `Sweep::Prism { from: a, to: b }` |
 //! | the two ordinates, `x := { q \| q outside F }`, `y := { q \| q inside F }`, `distance(p, x) - distance(p, y) >= tan(θ) * distance(p, F)` | `Sweep::Prism { …, draft: θ }` |
 //! | `p coincident(under: l, over t in (a, b)) F`, `l` a line | `Sweep::Revolve { axis: l, from: a, to: b }`, unless both ends evaluate and neither is nothing |
+//! | `p in T at(under: m) t` for `some t in (a, b)`, `T` a solid — `p inside(under: m, over t in (a, b)) T` | `Sweep::Swept { motion: m, from: a, to: b }`, or `Sweep::Rolled` over no interval |
 //! | `p inside F` alone | `Sweep::Through`, naming no body: bounded by every body it is cut from |
 use crate::syntax::{Arg, Cmp, Component, InstVal, Instance, Measuring, OpArg, Ref, SetLit,
                     Span, StmtKind, Sweep, Written};
@@ -25,10 +26,19 @@ pub(crate) enum Bound {
     /// A reference, and the kind of entity the formal it is given for is — a face, a line —
     /// which only a formal's type says before the elaborator does.
     Ref(Ref, Option<crate::model::EntKind>),
-    /// The name itself, an entity of this kind where the set is read: a set written by hand
-    /// names the drawing's faces and lines directly.
-    Own(crate::model::EntKind),
+    /// The name itself, an entity of this kind where the walk knows one: a set written by hand
+    /// names the drawing's faces, lines and solids directly.
+    Own(Option<crate::model::EntKind>),
     Text(String, Span),
+}
+
+/// What a set says (`said`): the sweep, what it sweeps — a face, or a motion's solid — and the frame
+/// a motion's is seen from.
+#[derive(Clone, Debug)]
+pub(crate) struct Said {
+    pub sweep: Sweep,
+    pub of: Ref,
+    pub seen_from: Option<Ref>,
 }
 
 /// The binding of a set family's formals to an instance's arguments: by label, else by place,
@@ -58,9 +68,10 @@ pub(crate) fn binding<'a>(comp: &'a Component, inst: &'a Instance)
     }
 }
 
-/// The sweep `lit` says and the face it sweeps, its names bound by `bind` (a name no formal is
+/// The sweep `lit` says and what it sweeps, its names bound by `bind` (a name no formal is
 /// is itself) — `None` where it says none of the table's.
-pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option<(Sweep, Ref)> {
+pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option<Said> {
+    let of_a_face = |(sweep, of)| Said { sweep, of, seen_from: None };
     let p = lit.bound.text.as_str();
     // a face a formal of that type is given, or one a set written by hand names: a name the
     // walk knows no kind of (a plane, a solid, a set) is the elaborator's to tell apart
@@ -69,7 +80,7 @@ pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option
     let typed = |r: &Ref, kinds: &[EntKind]| -> Option<Ref> {
         match bind(&r.root.text) {
             Some(Bound::Ref(a, Some(k))) if r.path.is_empty() && kinds.contains(&k) => Some(a),
-            Some(Bound::Own(k)) if r.path.is_empty() && kinds.contains(&k) => Some(r.clone()),
+            Some(Bound::Own(Some(k))) if r.path.is_empty() && kinds.contains(&k) => Some(r.clone()),
             _ => None,
         }
     };
@@ -93,6 +104,9 @@ pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option
             }
         })
     };
+    if let Some(s) = moved(lit, bind, &number) {
+        return Some(s);
+    }
     let of_p = |w: &Written| w.ops.first().is_some_and(|o| o.root.text == p && o.path.is_empty());
     let mut inside = None;
     let (mut lo, mut hi) = (None, None);
@@ -158,12 +172,12 @@ pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option
         }
         // the interval as written: which end is nothing is a number's to say, where the ends are
         // evaluated (`Walk::off_its_face`, `program::solids::build`)
-        return Some((Sweep::Revolve { axis, from: Some(from), to: Some(to) }, f));
+        return Some(of_a_face((Sweep::Revolve { axis, from: Some(from), to: Some(to) }, f)));
     }
     // a section unbounded along its normal: the prism through everything, naming no body — the
     // evaluator bounds it by every body it is cut from (`solid::uses`)
     if let (Some(f), None, None, true, None) = (&inside, &lo, &hi, sets.is_empty(), lean) {
-        return Some((Sweep::Through, f.clone()));
+        return Some(of_a_face((Sweep::Through, f.clone())));
     }
     let ((fa, from), (fb, to)) = (lo?, hi?);
     if fa.root.text != fb.root.text {
@@ -175,7 +189,73 @@ pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option
         (None, Some(m)) => Some(lean_of(m, &sets, p, &fa, &face, &number)?),
         _ => return None,
     };
-    Some((Sweep::Prism { from, to, draft }, fa))
+    Some(of_a_face((Sweep::Prism { from, to, draft }, fa)))
+}
+
+/// **What a body occupies under a motion** (#744): the set of one statement, `p in T at(under: m) t`
+/// for some `t` of an interval, a declared parameter's or the whole roll — read into its relation as
+/// `p inside(under: m, over t in (a, b)) T`, `T` a solid.  Written in place in `solid(…)` the parser
+/// reads it so (`P::swept_ahead`); under a name of its own, or as a family's body, it is the same
+/// set, and is the same sweep.
+fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
+         number: &dyn Fn(&str, Span) -> Option<Arg>) -> Option<Said> {
+    use crate::model::EntKind;
+    use crate::syntax::RunsOver;
+    let [st] = lit.body.as_slice() else { return None };
+    let StmtKind::Relation(r) = &st.kind else { return None };
+    let w = r.form.written()?;
+    let [p, tool] = w.ops.as_slice() else { return None };
+    if w.word.text != "inside" || p.root.text != lit.bound.text || !p.path.is_empty() {
+        return None;
+    }
+    // what a name is, and of what kind where that is known: what the call gives it, with the
+    // members read of that, or where the set is written by hand the name itself
+    let entity = |r: &Ref| -> Option<(Ref, Option<EntKind>)> {
+        let (mut read, kind) = match bind(&r.root.text)? {
+            Bound::Ref(a, k) => (a, k),
+            Bound::Own(k) => (Ref { path: Vec::new(), ..r.clone() }, k),
+            Bound::Text(..) => return None,
+        };
+        read.path.extend(r.path.iter().cloned());
+        Some((read, kind.filter(|_| r.path.is_empty())))
+    };
+    // a solid, or what is told apart later (a placed solid, an instance's member) as it is
+    // where the set is written in place
+    let (of, None | Some(EntKind::Solid)) = entity(tool)? else { return None };
+    let (mut motion, mut seen_from, mut over) = (None, None, None);
+    for a in &w.args {
+        let twice = match a {
+            OpArg::Named(n, Arg::Ref(r)) if n.text == "under" => motion.replace(entity(r)?.0).is_some(),
+            OpArg::Named(n, Arg::Ref(r)) if n.text == "seen_from" => {
+                seen_from.replace(entity(r)?.0).is_some()
+            }
+            OpArg::Over { key, ends } => {
+                let ends = match ends {
+                    Some([a, b]) => Some((number(&a.0, a.1)?, number(&b.0, b.1)?)),
+                    None => None,
+                };
+                over.replace((key.clone(), ends)).is_some()
+            }
+            _ => return None,
+        };
+        if twice {
+            return None;
+        }
+    }
+    // (seen from a frame and under none, it moves with the world in that frame)
+    motion.as_ref().or(seen_from.as_ref())?;
+    let sweep = match over {
+        // no interval: the whole roll, bounded by the bodies the solid is cut from (#746)
+        None => Sweep::Rolled { motion },
+        Some((name, ends)) => {
+            let declared = ends.is_none();
+            // (a declared parameter's ends are its declaration's, `Walk::declared_interval`)
+            let end = || Arg::Dim { text: String::new(), span: name.span };
+            let (from, to) = ends.unwrap_or_else(|| (end(), end()));
+            Sweep::Swept { motion, from, to, over: RunsOver { name, declared } }
+        }
+    };
+    Some(Said { sweep, of, seen_from })
 }
 
 /// The draft a lean states, `distance(p, x) - distance(p, y) >= tan(θ) * distance(p, F)` over `x

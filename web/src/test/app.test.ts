@@ -25,6 +25,7 @@ import type { Hit, SolidPick } from '../app/view.js';
 import { eyeFrame, lookOf, pickEdgeSeen, roundSize, solidEdges } from '../core/workspace.js';
 import { overview3 } from '../core/overview.js';
 import type { SolidEdge } from '../core/workspace.js';
+import { importedJson, openedFile, savedFile } from '../app/files.js';
 import { contains, corners, toImage, toWorld } from '../app/underlay.js';
 import type { Bitmap } from '../app/underlay.js';
 import { initCore } from '../core/wasm.js';
@@ -981,6 +982,36 @@ test('a gesture is a source edit, and leaves everything else written', () => {
   again.dispose();
 });
 
+test('Save writes the document as written, and Open reads it back (#6)', () => {
+  // a drawing whose shape is a curve family's instance: the JSON of the sketch it comes to holds
+  // no family, and reads back as nothing
+  const text = examples.source('gear');
+  const view = docView(text);
+  const [name, saved] = savedFile(view);
+  assert.equal(name, 'sketch.sv');
+  assert.equal(saved, text, 'the source, its comments and components with it');
+  const [curves, rows] = [view.sketch.curves.length, view.sketch.userConstraints().length];
+  assert.ok(curves > 0);
+  const other = docView('use std\n');
+  assert.ok(openedFile(other, saved));
+  assert.equal(other.source, text);
+  assert.deepEqual([other.sketch.curves.length, other.sketch.userConstraints().length],
+                   [curves, rows]);
+  // a draft that does not elaborate yet is saved as it stands
+  assert.deepEqual(savedFile(view, 'use std\na := '), ['sketch.sv', 'use std\na := ']);
+});
+
+test('a sketch saved as JSON is imported as the program it is written as (#6)', () => {
+  const json = io.dumps(pinnedApex());
+  const view = docView('use std\n');
+  importedJson(view, json);
+  assert.equal(view.sketch.userConstraints().length, 2);
+  assert.match(view.source, /distance\(6\.4\)/);
+  const before = view.source;
+  assert.throws(() => importedJson(view, 'a := point'));
+  assert.equal(view.source, before, 'what is no sketch leaves the drawing');
+});
+
 test('a drag writes its seeds back, once, and nothing else', () => {
   const view = docView(ANNOTATED.replace('a distance(100) b\n', ''));
   const cv = canvasOf(view);
@@ -1806,6 +1837,21 @@ test('held to a face, what is drawn is held to the plane lying on it, or one wri
   assert.equal(view.heldTo, null);
 });
 
+test('a point put on a face stands on it, selected, and is one step to undo', () => {
+  const view = docView(BLOCK);
+  const index = view.doc.solids().find((s) => s.name === 'block')!.index;
+  const before = view.source;
+  view.pointOnFace({ name: 'block', index, face: 'block.far', at: [10, 5, -4.7] });
+  assert.ok(view.source.includes('p0 in boundary(block.far.side)'), view.source);
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+  assert.deepEqual(view.selected, [pointNamed(view, 'p0')]);
+  view.undo();
+  assert.equal(view.source, before);
+  // a face that is no set is said, and nothing written
+  view.pointOnFace({ name: 'block', index, face: 'block.nowhere', at: [0, 0, 0] });
+  assert.equal(view.source, before);
+});
+
 test('a spline over points in space is written, and read again as a curve in space', () => {
   const view = docView(VIEWS);
   view.setTool('spline');
@@ -2416,6 +2462,63 @@ test('a thickness typed or dragged rewrites the solid in place, in the click\'s 
   assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
   view.undo();
   assert.equal(view.source, before, 'the sizing joined the extrusion\'s own undo step');
+});
+
+/** A double-click where the eye sees a point of space, as the browser sends one: two clicks, then
+ *  the double-click. */
+function doubleClickAt(view: SketchView, p: [number, number, number]): void {
+  const at = pointer(...seenAt(view, p));
+  const cv = canvasOf(view);
+  for (let k = 0; k < 2; k++) {
+    cv.fire('pointerdown', at);
+    cv.fire('pointerup', at);
+  }
+  cv.fire('dblclick', at);
+}
+
+test('a double-click on a solid opens its size again, written as a step of its own', () => {
+  const view = docView(EXTRUDING
+    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5 - 3, to: 0))\n');
+  view.orbit = { az: 0.6, el: 0.5 };
+  const before = view.source;
+  // a prism's front, at its face in the front plane
+  doubleClickAt(view, [10, 0, 30]);
+  assert.deepEqual(view.liveExtent, { kind: 'extrusion', solid: 'block', way: 'behind', d: 8 });
+  // left at the size it had, its text stands
+  assert.equal(view.commitExtent('8'), null);
+  assert.equal(view.source, before);
+  assert.equal(view.commitExtent('12'), null);
+  const sized = 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -12, to: 0))';
+  assert.ok(view.source.includes(sized), view.source);
+  assert.equal(view.commitExtent('14'), null);
+  assert.ok(view.source.includes('from: -14, to: 0'), view.source);
+  // a press on nothing is done with it, and the sizing is one undo step
+  click(view, 300, 300);
+  assert.equal(view.liveExtent, null);
+  view.undo();
+  assert.equal(view.source, before);
+});
+
+test('a double-click on a body opens the operand its face is of, and says what has no size', () => {
+  const said: string[] = [];
+  const view = docView(EXTRUDING + 'use std.solids (union)\n'
+    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5, to: 0))\n'
+    + 'boss := solid(std.solids.Prism(face(pq, qr, rs, sp), from: -9, to: 0))\n'
+    + 'body := solid(block)\nboss union body\n');
+  view.onStatus = (m) => said.push(m);
+  view.orbit = { az: 0.6, el: 0.5 };
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+  doubleClickAt(view, [85, 0, 5]);
+  assert.deepEqual(view.liveExtent, { kind: 'extrusion', solid: 'boss', way: 'behind', d: 9 });
+  view.endExtent();
+  // ends uneven about its face are two numbers, and neither is the one to change
+  const uneven = docView(EXTRUDING
+    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5, to: 2))\n');
+  uneven.onStatus = (m) => said.push(m);
+  uneven.orbit = { az: 0.6, el: 0.5 };
+  doubleClickAt(uneven, [10, -2, 30]);
+  assert.equal(uneven.liveExtent, null);
+  assert.ok(said.some((m) => /change it where it is written/.test(m)), said.join('\n'));
 });
 
 test('with a body selected an extrusion joins it, cuts it with ⌥, and cuts through with ⌥⇧', () => {

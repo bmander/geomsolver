@@ -244,6 +244,20 @@ pub unsafe extern "C" fn gcs_elab_sketch_on_face(h: *mut Elaborated, s: *mut Ske
                                                 r.name.as_deref()))
     })
 }
+/// A point on face `face`, `{face, at: [x, y, z], name?}`, where the eye's ray met it:
+/// `edit::point_on_face`.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_point_on_face(h: *mut Elaborated, ptr: *const u8, len: usize)
+                                                -> *mut u8 {
+    guard(std::ptr::null_mut(), move || {
+        let r = FaceSketchRequest::from_json(&as_json(ptr, len));
+        let Some(at) = r.at else {
+            set_error("a point on a face needs the place it was put");
+            return std::ptr::null_mut();
+        };
+        out_edit(gcs_core::edit::point_on_face(&*h, &r.face, at, r.name.as_deref()))
+    })
+}
 /// The plane already lying on face `face` of object `solid`, by name, or `null`:
 /// `edit::face_plane`.
 #[no_mangle]

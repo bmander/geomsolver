@@ -121,7 +121,7 @@ NAME := { p | statement* }              a set: the points satisfying the body   
 NAME := CHAIN                           a chain joined by `->`, named as a traversal (1.7)
 NAME := face(EDGE, ..., holes: LOOP)    a planar region                              (1.14)
 NAME := solid(SET)                      the points of a set: `{ p | … }` or a call     (1.14)
-NAME := solid(std.solids.Prism(FACE, from: E, to: E))   a prism; `Drafted`, `Revolution`,
+NAME := solid(std.solids.Prism(FACE, from: E, to: E))   a prism; `Between`, `Drafted`, `Revolution`,
                                         `Through`, `Countersink` likewise, `use std.solids` (1.14)
 NAME := solid({ p | some S: p in Comp(ARGS).FACE at S })   a face family: S declared
 NAME := solid(SOLID)                    a body over a stock                          (1.14)
@@ -324,7 +324,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 
 | word | fixity | operands and options |
 |---|---|---|
-| `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment (1.14, *Developable panels*) |
+| `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment (1.14, *Developable panels*); a point to what a line, circle or arc sweeps about an axis, `p coincident(about: ax) l` |
 | `distance` | infix | two points (length; with `along:`, an **ordinate**: signed from the first to the second along an axis, a line, or the view's own `u`/`v`, `right`/`left`/`up`/`down` with the sign said); a point and a line, or two lines (a magnitude, `side:` picks the side); two concentric circles or arcs; a point and a plane (`along: u`/`v`/`n`); two planes (along the first's normal) |
 | `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
@@ -465,6 +465,14 @@ contact's place (`t == s`, 1.5) or a value over it. The tie must be affine in on
 nothing declares is E101**, so a misspelling is never a degree of freedom. `param` stands at the
 top of a document (or its `preview`); a component's unknowns are the formals a call leaves unbound
 (1.8). To equate two angles, prefer `l1 angle(l3, l4) l2`.
+
+**Quantities.** A figure of a design table is typed by what it is: `component Shaft(t: Torque)`,
+`param supply: Voltage := 48V`. The words are `Mass`, `Time`, `Current`, `Frequency`,
+`AngularSpeed`, `Speed`, `Force`, `Torque`, `Energy`, `Power`, `Voltage`, `Resistance`, `Pressure`,
+`Density`, `Flux`, `FluxDensity`, `Area` and `Volume`. A power given for a torque is E103 at the
+call; a torque and an energy are one dimension, so either is taken for the other. Write the unit
+(`t: 28Nm`): a bare number is in the document's own units, where a torque is kg·mm²/s². A quantity
+is given and never an unknown (E040), and it reaches a relation over its unit, `t / 1Nm`.
 
 **Parameters that run.** `param t: Angle over (0deg, 360deg)` declares a number that runs over an
 interval: neither a value nor an unknown, so it has no `:=` and no `hint(…)`, and it says what it is
@@ -680,7 +688,10 @@ in std.front {
 ```
 
 That is twelve rows for six corners, DOF 0, with no point declared and no `hint` written: **a
-corner a step places starts where the walk puts it**, so its seed follows its numbers. A step
+corner a step places starts where the walk puts it**, so its seed follows its numbers. The walk
+goes on through a fillet — `-> round(r: 5mm) step(u: 60mm) (cd := line)`, or `-> tangent ->
+radius(5mm) (f := arc(sense: cw)) -> tangent -> step(…) …` for a right turn — the runs either side
+ending where it touches them. A step
 `from:` another frame, or over an unknown, leaves its corner where it was minted. A prefix word
 goes outside a named link, `step(u: s) (ab := line)`. Refused: no ordinate (E040), `u` with `du`
 (E040), an unlabelled number (E004), no frame (E040). `rust/examples/solid_flange.sv` and the hub
@@ -946,7 +957,8 @@ t0 := Rung(l0, r0, len: 50)
 ```
 
 - **Formals** are an entity kind (`point`, `line`, `circle`, `arc`, `plane`, …), a number type
-  (`Length`, `Angle`, `Int`, `Scalar`, `Side`), a `group` or an interface (below), a `set`
+  (`Length`, `Angle`, `Int`, `Scalar`, `Side`, or a quantity: `Torque`, `Force`, `Power`,
+  `Pressure`, `Mass`, `Area`, …, 1.6), a `group` or an interface (below), a `set`
   (1.13), or a `path`: a line,
   an arc, a circle, a spline or a curve, whose words are settled by what the call gives it
   (`m coincident g`, `g tangent(at: m) l`); given anything else, E103 at the argument.  A face
@@ -976,7 +988,8 @@ t0 := Rung(l0, r0, len: 50)
   modules the file `use`s (`engine.dims.L`, or `L` with `use engine.dims (L)`), with nothing passed
   at the call. A number a parent should be able to vary or solve for — a crank's angle, a ratio — is
   a formal; a number the part's design fixes is a constant. A `param` with no value is an unknown,
-  never a constant (E103 in a body). The same holds in a relation word's body.
+  never a constant (E103 in a body). The same holds in a relation word's body, and in a body a
+  `trace` runs.
 - **Everything an instance makes is public by dotted name** (`t0.e`, `five.s[0].p1`) unless
   declared `private`. `construction` marks purpose, independently: shown in the editor, hidden on
   sheets unless styled. A private entity may still be passed explicitly to another component.
@@ -1200,7 +1213,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.sets` | `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset` (1.13); the word `on_sphere` |
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
 | `std.panels` | `Developable`, `Development` (1.14) |
-| `std.solids` | `Prism`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
+| `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
 | `std.stations` | `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
 | `std.motion` | the words `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`; `Screw` (1.15) |
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
@@ -1503,7 +1516,7 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
 `claim` before a relation asserts it without enforcing it: `claim vertical rail`. A claim joins no
 solve, count or conflict set; the drawing is identical with it deleted. The diagnosis judges it:
 
-- **theorem** — holds, and the document implies it;
+- **theorem** — holds, and the document implies it (the CLI prints `claim theorem:`);
 - **violated** — does not hold (the CLI prints `claim refuted:`);
 - **consuming** — holds only where the solve landed (the CLI prints `claim independent:`).
 
@@ -1625,7 +1638,8 @@ magnitude, its side such a choice. `spiral_bevel/hypoid.sv` seeds nothing.
 **Standard datums.** `use std` gives the axes `std.x` (right), `std.y` (away from the front's
 viewer), `std.z` (up) and `std.back` (−x), four planes at the world origin — `std.front` (u along
 x, v along z: where a 2D drawing goes), `std.top` (x, y), `std.side` (y, z, seen from +x) and
-`std.up` (u up, v left) — and `std.origin`, a point in `std.front` fixed at its origin. Passing a
+`std.up` (u up, v left) — and `std.origin`, a point in `std.front` fixed at its origin. Drawing in
+another view, relate to that view's own: `std.top.origin`, `std.side.origin`. Passing a
 plane as an argument does not imply `in`.
 
 **Points in space.** A point no `in` reaches has three coordinates, seeded `hint((x, y, z))` and
@@ -2115,6 +2129,7 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
 | written | the points |
 |---|---|
 | `std.solids.Prism(sec, from: -30mm, to: 0mm)` | whose foot on `sec`'s plane lies within it, between the two ordinates along its normal — `from: -d, to: 0mm` the material *behind* the face the view shows |
+| `std.solids.Between(sec, along: std.y, from: 10mm, to: 30mm)` | whose foot lies within `sec`, at 10 to 30 mm along `std.y` from the world's origin: a prism said by where it stands (below) |
 | `std.solids.Drafted(sec, from: -4mm, to: 4mm, draft: 3deg)` | the prism's, the section at ordinate `h` the face moved `\|h\| tan 3°` into its material |
 | `std.solids.Revolution(sec, about: ax)` | the face occupies turned about `ax`, a line or axis in its own plane, through some angle from `from:` (default `0deg`) to `to:` (default `360deg`) |
 | `std.solids.Through(sec)` | whose foot lies within `sec`, unbounded along its normal: a cutter |
@@ -2134,6 +2149,13 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   and a side taken to nothing within the ordinates is E080, saying how far from the face's plane
   it went. To part elsewhere, draw the face there — on a plane lying on the face it opens on
   (*Sketching on a face*, below).
+- **Along an axis.** `Prism`'s ordinates run along the face's own normal, and `std.front`'s points
+  at the viewer, toward −y: material at y from 10 to 30 mm is `from: -30mm, to: -10mm`.
+  `Between(sec, along: std.y, from: 10mm, to: 30mm)` says it in y, and is that prism, its faces the
+  same (`near` the cap farther along the face's normal). From another datum, write the set:
+  `{ p | some h: p in sec at(along: n) h; o distance(in: (5mm, 25mm), along: std.y) p }`, `o` a
+  held point. Along an axis that leans to the face's plane the ends are cut square to the axis,
+  and the solid is read by its field.
 - **Countersink.** `Countersink(face(rim), angle: 90deg)` is the cone under `rim` whose sides meet
   at the included angle, as a drawing calls one out (`⌵ Ø6 × 90°`): `Drafted`'s set at `tan(angle
   / 2)` with no far ordinate, so it runs to its point and states no depth — cut with the hole, it
@@ -2325,7 +2347,8 @@ of the geometry it was given (`rim.r`).
   point (a pyramid's apex). Caps are `start` and `end`, walls are named by the section's edges
   (`body.sec.ab`).
 - **Seed the section where it belongs at the middle of the interval**: the branch the drawn station
-  takes is the one every station keeps (`docs/lofts/l0/`).
+  takes is the one every station keeps (`docs/lofts/l0/`). A seed reads the running number there,
+  and any number blended over it: `hint((r, 0mm))` where the call gives `r: 10mm - 5mm * s^2`.
 - A body reads its frame's `std.z` itself (1.12), so a station whose `up` is always the world's
   needs no formal for it; an `axis` formal is for an `up` the call chooses.
 
@@ -2440,8 +2463,8 @@ body's set may be said where the body is not declared, a disjunct of its stock o
 and `body and { p | p in tip }` `tip common body` — each one membership of a solid. So
 `std.solids` defines `x cut B := B and { p | p not in x }`, and a component may say more of a body
 it was handed the same way. The same Boolean written as a set builds as the same
-body: `solid({ p | p in stock; p not in bore })` is `body` above to the byte, and `solid({ p
-| p outside { q | q not in stock; q not in boss } })` is `stock` with `boss` in union. Every
+body: `solid({ p | p in stock; p not in bore })` is `body` above to the byte, and
+`solid({ p | p in stock or p in boss })` is `stock` with `boss` in union. Every
 solid in such a set is named whole (`p in stock`), and the faces are named through them as a
 body's are (`body.bore.hole`).
 
@@ -2496,8 +2519,8 @@ body's are (`body.bore.hole`).
   ```
 
   `shell` is what a history calls "the body as of step 2", named — and it is the set it means:
-  `shell := solid({ p | p in stock; p not in pocket })`, then `body := solid({ p | p outside {
-  q | q not in shell; q not in boss } })`. A Boolean nested inside another's set, with no
+  `shell := solid({ p | p in stock; p not in pocket })`, then `body := solid({ p |
+  p in shell or p in boss })`. A Boolean nested inside another's set, with no
   intermediate named, is read point by point.
 
 **A region is a solid**: `solid(R)`, `R` a set, is the points inside it.
@@ -2722,10 +2745,21 @@ v1 tangent(at: v1.origin) boundary(b0.far.side)
 Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everything on `v1` follows.
 `v1` keeps four freedoms (where its origin sits, how its axes turn); hold them as anything else.
 In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
-or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block. Refused (E040): the bare face (write `.surface`), a curved side, a `Through` cutter's
-caps (its ends are known only once the drawing is solved), an edge with no name; and, because the
-evaluator reads the surface of a prism's face alone yet, the faces of a revolution, a face family
-or a motion's sweep.
+or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block.
+
+A revolution's faces are the sides its edges sweep, `boss.rim`, and a **point** is put on one the
+same way (0.266): `q in boundary(ring.section.side)` holds `q` to the torus the circle `section`
+sweeps, with two freedoms left, and it follows the ring's sizes. A straight edge sweeps a cone, a
+cylinder or a flat; a circle or an arc a torus, or a sphere where its centre is on the axis. The
+relation it stands for is `q coincident(about: spindle) section`, which may be written with no solid
+drawn: `about:` a line or an axis in the edge's plane. A plane touches one as it touches a flat face,
+by the same two statements. In the workspace, right-click a face, flat or turned, and choose Point
+here: it writes the point and its `in`.
+
+Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
+caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
+`start` and `end`, what a spline sweeps; and, because the
+evaluator reads none of their surfaces yet, the faces of a face family or a motion's sweep.
 
 #### Rounds and chamfers
 
@@ -3693,7 +3727,8 @@ silhouettes inked.  A part file draws its `preview`, about the world's origin.  
 (the workspace's opening view), a view a sheet names (`front`, `back`, `right`, `left`, `top`,
 `bottom`, `isometric`) or `az,el` in degrees; `--size` the longer side in pixels (1200); `--solid NAME` one solid, or every object of one instance; `--hide
 a,b` leaves those out, each a name and everything under it, for a cutaway
-(`--hide block.casting,head`); `--section PLANE` cuts every object by a plane and hatches the cut
+(`--hide block.casting,head`); `--zoom a,b` fits the picture to those and still draws the rest,
+as much as comes into it (`--zoom drive.gearbox`); `--section PLANE` cuts every object by a plane and hatches the cut
 — `front`, `top`, … through the origin, a model plane's path, or `y=-12.5mm` square to an axis
 and facing the eye; `-PLANE` the other side, `PLANE@5mm` moved along its normal, `PLANE±5mm` a
 slab that thick either side — to see a bore, a wall's thickness or a part inside another.  An open box, a belt off its pulleys, a piston not at its stroke —
@@ -3713,7 +3748,9 @@ mean the model is fully constrained: read the diagnosis — parameter and equati
 | `unsolved` | the solver stopped short, or no root keeps a bound or a `ccw` | check the model and the `bound broken:`/`orientation broken:` lines, then reseed nearer the intended branch |
 
 A redundancy among pure relations (a fourth `perpendicular` round a rectangle) is a theorem, listed
-`implied:`, never an error.
+`implied:`, never an error. Where one of the rows a word states is the redundant one, that row is
+named, of its word: a point drawn `in P, Q` and set `right_of` one on both is level with it already
+(`implied: o level(up) q, of q right_of(d: 30mm) o`), and the distance still places it.
 
 **`--where NAME`** prints the numbers under a name: a point's (`hinge.x`), an instance's
 (`--where t0`), a plane's (`--where std.side`), a solid's measurements (`--where body`), or one

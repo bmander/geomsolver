@@ -20,11 +20,13 @@ const CROWN: f64 = 16.;
 
 /// The circular arch of radius `r` over |y| ≤ `w`, its crown at `CROWN`, in the plane x = `x`:
 /// one rational quadratic span, its middle pole where the ends' tangents meet, weighing the cosine
-/// of half its angle.
+/// of half its angle, raised to a quartic: the same curve, and not read as its circle (#718), so the
+/// vault under it is a sheet and its meetings are traced.
 fn round_arch(r: f64,w: f64,x: f64) -> BSpline {
     let c = (r*r-w*w).sqrt();
     let foot = CROWN-r+c;
     BSpline::rational(2,vec![0.,0.,0.,1.,1.,1.],vec![[x,-w,foot],[x,0.,foot+w*w/c],[x,w,foot]],vec![1.,c/r,1.]).unwrap()
+        .elevated(2).unwrap()
 }
 
 /// The arch's section, from the floor up to its ends.
@@ -45,6 +47,7 @@ fn vault(arch: &BSpline,l: f64,turn: f64) -> Brep {
 /// The surface of the one face of `b` that is curved.
 fn curved(b: &Brep) -> Surface {
     let mut faces = b.faces().iter().filter(|f| f.surface.kind() != "plane");
+    assert!(b.faces().iter().all(|f| f.surface.kind() != "cylinder"),"the vault is traced as a sheet");
     let s = faces.next().unwrap().surface.clone();
     assert!(faces.next().is_none());
     s

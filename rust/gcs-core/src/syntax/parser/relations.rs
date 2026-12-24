@@ -235,7 +235,8 @@ impl<'a> P<'a> {
     fn over_ahead(&self) -> bool {
         self.t.get(self.i).map(|t| &t.0) == Some(&Tok::P('('))
             && (self.i + 1..self.t.len()).take_while(|&k| self.t[k].0 != Tok::P(')'))
-                .any(|k| matches!(&self.t[k].0, Tok::Ident(w) if w == "over" || w == "under"))
+                .any(|k| matches!(&self.t[k].0, Tok::Ident(w)
+                    if matches!(w.as_str(), "over" | "under" | "seen_from")))
     }
 
     /// Read optional operator arguments. Slot pins stay in parentheses; seeds come
@@ -355,11 +356,13 @@ impl<'a> P<'a> {
                     let point = matches!(word, "tangent" | "perpendicular" | "curvature")
                         && name.text == "at" && matches!(self.peek(),
                         Some(Tok::Ident(w)) if !["start", "end", "p1", "p2"].contains(&w.as_str()));
-                    // and `coincident(under: m)` names the motion carrying the point (#326)
-                    let motion = word == "coincident"
+                    // and `coincident(under: m)` names the motion carrying the point (#326), as
+                    // `inside(under: m)` the one carrying the body it is in (#744)
+                    let motion = matches!(word, "coincident" | "inside")
                         && (name.text == "under" || name.text == "seen_from");
-                    // and `angle(θ, about: a)` the axis its turn is read about (#558)
-                    let axis = matches!(word, "angle" | "perpendicular" | "moment")
+                    // and `angle(θ, about: a)` the axis its turn is read about (#558), as
+                    // `coincident(about: a)` the one its edge is turned about (#373)
+                    let axis = matches!(word, "angle" | "perpendicular" | "moment" | "coincident")
                         && name.text == "about";
                     let v = if self.path_ahead() || along || point || motion || axis {
                         Arg::Ref(self.refr()?)
