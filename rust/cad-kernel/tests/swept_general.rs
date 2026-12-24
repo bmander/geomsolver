@@ -1735,9 +1735,10 @@ fn cubes_on_benchys_cubic() {
 
 /// The four-armed star of #585 (arms 8 wide out to 30, 10 thick), the blank it cuts and its motion:
 /// turning about `z`, seen from the blank turning at −4/6 of it about an axis 0.1 rad off `z` 50 away.
-fn tilted_star() -> (cad_kernel::topo::Brep,cad_kernel::topo::Brep,Trajectory) {
-    let mut p: Vec<[f64;3]> = Vec::new();
-    for (s,c) in [(0.,1.),(1.,0.),(0.,-1.),(-1.,0.)] {
+fn tilted_star(arms: usize) -> (cad_kernel::topo::Brep,cad_kernel::topo::Brep,Trajectory) {
+    // (all four arms, or the one towards the blank alone)
+    let mut p: Vec<[f64;3]> = if arms == 1 { vec![[4.,-4.,-10.],[4.,4.,-10.],[-30.,4.,-10.],[-30.,-4.,-10.]] } else { Vec::new() };
+    for (s,c) in [(0.,1.),(1.,0.),(0.,-1.),(-1.,0.)].into_iter().filter(|_| arms == 4) {
         p.extend([[4.,-4.],[30.,-4.],[30.,4.]].map(|[x,y]: [f64;2]| [x*c-y*s,x*s+y*c,-10.]));
     }
     let profile = cad_kernel::build::Profile {origin:p[0],normal:[0.,0.,1.],loops:vec![crate::brep::poly(&p)],names:vec![]};
@@ -1761,7 +1762,7 @@ fn tilted_star() -> (cad_kernel::topo::Brep,cad_kernel::topo::Brep,Trajectory) {
 #[test]
 fn a_tilted_stars_part_roll_is_cut_where_its_fold_passes_an_edge() {
     use cad_kernel::swept::member::Solid;
-    let (star,blank,path) = tilted_star();
+    let (star,blank,path) = tilted_star(4);
     let roll = [0.,60f64.to_radians()];
     let tol = tolerance_of(&blank);
     let cut = cad_kernel::sweeps::cut_from(&blank,&star,&path,roll,0.01,tol).unwrap();
@@ -1842,4 +1843,20 @@ fn a_corner_whose_rates_do_not_tell_its_crossing_is_refused_by_name() {
         }
     }
     assert!(said.iter().all(|s| s.contains("is not told by its rates there")),"{said:#?}");
+}
+
+/// **One arm of the tilted star is cut, its edges beside a corner merged and measured as they are read**
+/// (#587, `Editor::measure_merged`): the fan's rail, the wall's end rim and their crossing leave the
+/// corner tangent to one another and are one edge as far as they stand together, 1.6100163e-7 apart at
+/// its end; the face's pcurve there, ending at the vertex's foot, stood 3.4e-13 farther off, past the
+/// edge's tolerance, and the solid was refused. Counted at four million points against
+/// poses 0.01° apart, apart from the kernel: 28477.45 ± 1.18.
+#[test]
+fn one_arm_of_a_tilted_star_is_cut_its_merged_edges_measured() {
+    let (arm,blank,path) = tilted_star(1);
+    let tol = tolerance_of(&blank);
+    let cut = cad_kernel::sweeps::cut_from(&blank,&arm,&path,[-20f64.to_radians(),20f64.to_radians()],0.01,tol).unwrap();
+    cut.check(tol).unwrap();
+    let v = cad_kernel::props::volume(&cut);
+    assert!((v-28476.687562).abs() < 1e-7*v,"{v}");
 }
