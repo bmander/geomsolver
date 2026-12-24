@@ -3,7 +3,7 @@
 //! Each stretch is one cubic spline in seven coordinates: the point in
 //! space and the two chart points of the faces it separates. The three
 //! curves so share a parameter, and its error bounds all their gaps.
-use super::piece::*;
+use super::{piece::*, refine};
 use super::shell::{align, creases, Leaf, Sheet};
 use super::source::Source;
 use super::spline::{Band, Basis, Rows};
@@ -29,6 +29,8 @@ struct Side {
     ring: usize,
     place: usize,
     reversed: bool,
+    /// The side of the stretch's stations it lies on.
+    side: usize,
     chart: Vec<[f64; 2]>,
 }
 
@@ -43,7 +45,7 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], on: &[bool], tol: f64) -> (Ba
     }
     // Points between the stations fix every span.
     let n = data.len();
-    let between = if n < 4 { 7 } else { 3 };
+    let between = if n < 4 { 7 } else { 5 };
     let (mut xs, mut ys, mut near) = (vec![], vec![], vec![]);
     // A corner of either chart, where a trim meets a source knot, is not
     // interpolated over.
@@ -126,7 +128,7 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], on: &[bool], tol: f64) -> (Ba
         }
         let mut next = vec![breaks[0]];
         for k in 0..spans {
-            if worst[k].0 > tol && worst[k].1 > 2 {
+            if worst[k].0 > tol && worst[k].1 > 4 {
                 next.push(0.5 * (breaks[k] + breaks[k + 1]));
             }
             next.push(breaks[k + 1]);
@@ -215,7 +217,7 @@ pub fn brep(
         for (k, ring) in leaf.piece.rings.iter().enumerate() {
             let move_ = sub(loops[k][0], before[k]);
             // Stretches in ring order, each with its chart points.
-            let mut parts: Vec<((usize, usize, usize), bool, Vec<[f64; 2]>)> = vec![];
+            let mut parts: Vec<((usize, usize, usize), bool, Vec<[f64; 2]>, usize)> = vec![];
             for (u, run) in ring.iter().zip(&runs[k]) {
                 let a = global(u.arc, *shift);
                 let mut cut: Vec<usize> = breaks[a].range(u.lo..=u.hi).copied().collect();
@@ -225,13 +227,13 @@ pub fn brep(
                 for w in cut.windows(2) {
                     let at = |s: usize| if u.reversed { u.hi - s } else { s - u.lo };
                     let points = run[at(w[0])..=at(w[1])].iter().map(|x| leaf.plane(add(*x, move_))).collect();
-                    parts.push(((a, w[0].min(w[1]), w[0].max(w[1])), u.reversed, points));
+                    parts.push(((a, w[0].min(w[1]), w[0].max(w[1])), u.reversed, points, u.side));
                 }
             }
             let n = parts.len();
             for i in 0..n {
                 let j = (i + 1) % n;
-                let end = |p: &((usize, usize, usize), bool, Vec<[f64; 2]>), last: bool| key[&(p.0 .0, if p.1 != last { p.0 .2 } else { p.0 .1 })];
+                let end = |p: &((usize, usize, usize), bool, Vec<[f64; 2]>, usize), last: bool| key[&(p.0 .0, if p.1 != last { p.0 .2 } else { p.0 .1 })];
                 union.join(end(&parts[i], true), end(&parts[j], false));
                 // One chart point at the corner.
                 let (p, q) = (parts[i].2[parts[i].2.len() - 1], parts[j].2[0]);
@@ -239,11 +241,11 @@ pub fn brep(
                 *parts[i].2.last_mut().unwrap() = mid;
                 parts[j].2[0] = mid;
             }
-            for (place, (key, reversed, mut chart)) in parts.into_iter().enumerate() {
+            for (place, (key, reversed, mut chart, side)) in parts.into_iter().enumerate() {
                 if reversed {
                     chart.reverse();
                 }
-                stretches.entry(key).or_default().push(Side { face: f, ring: k, place, reversed, chart });
+                stretches.entry(key).or_default().push(Side { face: f, ring: k, place, reversed, side, chart });
             }
             counts.push(n);
         }
@@ -266,26 +268,37 @@ pub fn brep(
     let curves = cad_kernel::util::par::indices(keys.len(), |i| {
         let (a, lo, hi) = keys[i];
         let s = &stretches[&keys[i]];
-        let mut data: Vec<Wide> = (0..=hi - lo)
-            .map(|j| {
-                let p = lines[a][lo + j].point;
-                let c = [0, 1].map(|k| s.get(k).map_or([0.; 2], |s| s.chart[j]));
-                [p[0], p[1], p[2], c[0][0], c[0][1], c[1][0], c[1][1]]
-            })
+        // Cuts may leave a stretch too few stations for a cubic.
+        let mut line = lines[a][lo..=hi].to_vec();
+        let mut charts = [0, 1].map(|k| s.get(k).map_or(vec![[0.; 2]; line.len()], |s| s.chart.clone()));
+        if line.len() < 6 {
+            line = refine::arc(src, &line, 0.2 * tol, 6).0;
+            for (chart, s) in charts.iter_mut().zip(s) {
+                let leaf = faces[s.face].0;
+                let at = |z: &Seam| leaf.plane(z.sides[s.side].args);
+                let (from, first, last) = (at(&line[0]), chart[0], chart[chart.len() - 1]);
+                *chart = line.iter().map(|z| [0, 1].map(|k| first[k] + at(z)[k] - from[k])).collect();
+                *chart.last_mut().unwrap() = last;
+            }
+        }
+        let mut data: Vec<Wide> = line
+            .iter()
+            .zip(charts[0].iter().zip(&charts[1]))
+            .map(|(z, (c, d))| [z.point[0], z.point[1], z.point[2], c[0], c[1], d[0], d[1]])
             .collect();
-        for (j, station) in [(0, lo), (hi - lo, hi)] {
+        let count = data.len();
+        for (j, station) in [(0, lo), (count - 1, hi)] {
             let mut k = key[&(a, station)];
             while union.0[k] != k {
                 k = union.0[k];
             }
             data[j][..3].copy_from_slice(&mean[&k]);
         }
-        let tangents: Vec<[[V; 2]; 2]> = (0..=hi - lo)
-            .map(|j| [0, 1].map(|k| s.get(k).map_or([[0.; 3]; 2], |s| faces[s.face].0.tangents(s.chart[j]))))
+        let tangents: Vec<[[V; 2]; 2]> = (0..count)
+            .map(|j| [0, 1].map(|k| s.get(k).map_or([[0.; 3]; 2], |s| faces[s.face].0.tangents(charts[k][j]))))
             .collect();
         // Stations on a knot of either source, where the trim turns.
         let knots = [0, 1].map(|k| creases(&Material::new(src, lines[a][lo].sides[k].generator)));
-        let line = &lines[a][lo..=hi];
         let at = |j: usize, k: usize, i: usize, c: f64| line.get(j).is_some_and(|z| (c - z.sides[k].args[i]).abs() < 2e-7);
         let on: Vec<bool> = (0..line.len())
             .map(|j| {
