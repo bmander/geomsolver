@@ -2014,6 +2014,16 @@ unchanged. Gates are `analytical::ellipsoid_from_radial_sections`,
 `swept_membership::band::thread_root_grazing_an_axial_end` and
 `swept_membership::band::tapered_thread_step_round_trip`.
 
+**No fold is proved, not read** (#1119 §2, `envelope::unfolded::folds`): where `F″` is above nought at
+every contact of a group, its sheet is an immersion all over the stretch of the roll. Both it and
+`n · v` are bounded over a box of the surface's `(u, v)` and the roll in Taylor models
+(`envelope::contact_fold`), the box halved until each part holds no contact or no fold. It answers
+no fold, a contact past one (its place and `F″` there), or the boxes it could not decide within its
+budget, never the last as the first: a plane sliding in itself, `F″` nought all along its contact, is
+undecided however many boxes it is given. A surface's whole patch is asked, not a trimmed face of it,
+and no edge's fan, whose `F″` is unbounded above; no road asks it yet. Gate
+`swept_envelope::a_sweep_is_proved_to_have_no_fold_or_shown_one`.
+
 **A wall's fold is solved as a curve and is a side of its wall** (#1121 §1, `swept::fold`). A
 contact wall's edge of regression is `{g = 0, F″ = 0}` over its `(u, s)`: at each point the contact
 `a` on the line `t(u)` polished under the motion's own twist at `s` (not its stations' quintic), and

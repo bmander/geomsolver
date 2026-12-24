@@ -18,6 +18,7 @@ pub(super) mod topology;
 pub(super) mod fibre;
 pub(super) mod polyhedron;
 mod trim;
+pub mod unfolded;
 pub use trim::{GlobalTrim,TrimCell,Visibility};
 type Span = [f64;2];
 type Cell = [Span;3];
