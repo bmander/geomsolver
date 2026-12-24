@@ -229,13 +229,7 @@ impl Envelope<'_> {
                 "need regular, consistently labelled trim arcs and positive junction reach",
             ));
         }
-        let mut search = FanSearch {
-            env: self,
-            paths,
-            reach,
-            budget: 0,
-            found: Vec::new(),
-        };
+        let mut found = Vec::new();
         // Cut a regular closed contact at a single material station.
         // Both uses return to that station in their own source domain.
         for (i, p) in paths.iter().enumerate() {
@@ -247,32 +241,38 @@ impl Envelope<'_> {
                     sectors: s.sides.to_vec(),
                     gap,
                 };
-                search
-                    .found
-                    .push((0., j, vec![EndUse::at(2 * i, 0), EndUse::at(2 * i + 1, 1)]));
+                found.push((0., j, vec![EndUse::at(2 * i, 0), EndUse::at(2 * i + 1, 1)]));
             }
         }
-        for (i, candidates) in neighbours(paths, reach).iter().enumerate() {
-            if candidates.is_empty() {
-                let end = EndUse::at(i, 0);
+        // Each end searches by itself. Gather in the order of the ends.
+        let near = neighbours(paths, reach);
+        let fans = crate::util::par::indices(near.len(), |i| {
+            let end = EndUse::at(i, 0);
+            if near[i].is_empty() {
                 let s = end_seam(paths, end);
-                if let Some(j) = self.pinch(s, reach) {
-                    search
-                        .found
-                        .push((norm(sub(s.point, j.point)), j, vec![end]));
-                }
+                let pinch = self.pinch(s, reach);
+                return pinch
+                    .map(|j| (norm(sub(s.point, j.point)), j, vec![end]))
+                    .into_iter()
+                    .collect();
             }
-            if !candidates.is_empty() {
+            let mut search = FanSearch {
+                env: self,
+                paths,
+                reach,
                 // Keep highly coincident or duplicate starts from causing
                 // factorial work. An unproved corner simply stays open.
-                search.budget = 256;
-                search.visit(&mut vec![EndUse::at(i, 0)], candidates);
-            }
-        }
-        search.found.sort_by(|a, b| a.0.total_cmp(&b.0));
+                budget: 256,
+                found: Vec::new(),
+            };
+            search.visit(&mut vec![end], &near[i]);
+            search.found
+        });
+        found.extend(fans.into_iter().flatten());
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut vertices = Vec::new();
         let mut ends = vec![[None; 2]; paths.len()];
-        for (_, junction, fan) in search.found {
+        for (_, junction, fan) in found {
             if fan.iter().any(|u| ends[u.arc][u.last as usize].is_some()) {
                 continue;
             }

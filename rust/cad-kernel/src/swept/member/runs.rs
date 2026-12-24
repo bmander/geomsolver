@@ -69,7 +69,7 @@ impl Depth {
             Err(_) => (path.inverse_point_speed_bound(x,domain)
                 .map_err(|_| Unsettled::Unbounded)?,None),
         };
-        let size = source.b.size();
+        let size = source.size();
         let tol = crate::geom::tolerance(size)*0.1;
         let mut run = Run {tool:None,path,source:(source,1.),x,feet:&mut self.feet,
             acc,speed,size,tol,goal:Goal::Cut(-target),own:None,best:None,
