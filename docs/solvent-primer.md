@@ -1454,7 +1454,8 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
 - **`rope touches rod`**: a corner held somewhere on a line, sliding to where the pull along the
   line balances (a ring on a rod, `ring.sv`). The rod need not be held. At most two lines a curve.
 - **The verdict**: minimum, maximum or saddle (Legendre's and Jacobi's conditions). The CLI prints
-  `minimum: rope minimizes integral(p.y over p)` (or `unsolved`), and the app washes the statement.
+  `minimum: rope minimizes integral(p.y over p)` (or `unsolved`: a rope too short to reach), and the
+  app washes the statement. A rope exactly as long as its chord is the straight segment, `degenerate`.
 - **Area** is `integral((p.x * t.y - p.y * t.x) / 2 over (p, t))`: between `k` and its chord,
   positive counter-clockwise (2.18). A speed (`projectile.sv`), a weight `10mm / p.y`
   (`hyperbolic.sv`) or a refractive index (`fisheye.sv`) are energies too.
