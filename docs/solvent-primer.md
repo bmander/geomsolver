@@ -1371,7 +1371,9 @@ its seam.
 
 A locus usually has several solutions. The body selects one by, strongest first: a **signed**
 constraint (a point-to-line distance's sign chooses a winding); an orientation predicate `ccw`/`cw`
-(read at the anchor and carried by continuity); a seed.
+(read at the anchor and carried by continuity); a seed. Where no place of its points is found that
+meets the body's relations there, turned as it states, the curve traces nothing: **W121**, once
+solved.
 
 **In space.** A body whose relations do not read in one plane — ordinates along lines in space, a
 point a motion carries — is a curve **in space** (`p coincident k`, `k tangent(at: p) l`), and a
