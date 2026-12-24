@@ -415,17 +415,11 @@ fn discover(env: &Envelope, cfg: Sampling, region: Option<&Region>) -> Result<Tr
         })
         .into_iter()
         .collect::<Result<Vec<_>, KernelError>>()?;
-        let mut volume = 0.;
-        let mut count = 0;
-        for (i, row) in rows.iter().enumerate() {
-            assert_eq!(row.len() % 2, 0);
-            for pair in row.chunks_exact(2) {
-                assert!(pair[0].normal[axis] < 0. && pair[1].normal[axis] > 0.);
-                volume += pair[1].distance - pair[0].distance;
-            }
-            count += row.len();
-            for &a in row {
-                found.insert(a.generator);
+        // The pairs of each line with the two before it, gathered in the order
+        // of the lines.
+        let pairs = par::indices(rows.len(), |i| {
+            let mut seeds = Vec::new();
+            for &a in &rows[i] {
                 for offset in [1, nx[j]] {
                     if i < offset || (offset == 1 && i % nx[j] == 0) {
                         continue;
@@ -452,6 +446,19 @@ fn discover(env: &Envelope, cfg: Sampling, region: Option<&Region>) -> Result<Tr
                     }
                 }
             }
+            seeds
+        });
+        seeds.extend(pairs.into_iter().flatten());
+        let mut volume = 0.;
+        let mut count = 0;
+        for row in &rows {
+            assert_eq!(row.len() % 2, 0);
+            for pair in row.chunks_exact(2) {
+                assert!(pair[0].normal[axis] < 0. && pair[1].normal[axis] > 0.);
+                volume += pair[1].distance - pair[0].distance;
+            }
+            count += row.len();
+            found.extend(row.iter().map(|a| a.generator));
         }
         say!(
             "axis {axis} {} sections {count} exposed hits volume {volume} in {:?}",
