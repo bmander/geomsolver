@@ -212,3 +212,18 @@ fn the_engine_shares_no_material_between_its_parts() {
     assert_eq!((found.solids.len(), found.pairs()), (77, 2926));
     assert!(found.clear(), "{:?} {found:?}", overlaps(&e.sketch, &found));
 }
+
+/// **The crank clears the engine's oil pan round the whole cycle** (#539): the counterweights swing
+/// under the shaft, where the pan's step up at the front stands, and at rest none is near it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier: the crank and the pan at 37 samples of a cycle")]
+fn the_engines_crank_clears_its_pan_round_the_cycle() {
+    let e = solved(gcs_core::examples::source("engine").unwrap());
+    let sk = &e.sketch;
+    let named: Vec<usize> = shown_objects(sk).into_iter()
+        .filter(|&i| ["crank.shaft", "block.pan"].contains(&sk.solid_name(i).as_str())).collect();
+    assert_eq!(named.len(), 2);
+    let found = interference_over(sk, &sk.parameters["t"].clone(), &named).expect("followed");
+    assert_eq!((found.samples, found.pairs()), (37, 1));
+    assert!(found.clear(), "{found:?}");
+}
