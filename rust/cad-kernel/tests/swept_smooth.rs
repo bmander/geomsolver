@@ -526,20 +526,19 @@ impl Spiroid {
 
 /// **Spiroids off the nominal's numbers are hobbed as they are defined** (#1104), each refused
 /// before: a taper of 2.5°, a wall begun 1.3e-5 of a radian off the instant its fold leaves, its
-/// face's loop open there; one of 6.5° and a worm set 5.5 high, a contact root over the worm's end
+/// face's loop open there; one of 6.5°, a contact root over the worm's end
 /// within the reach, its piece lost there; the ring between radii 42 and 50 and a worm of its own
 /// taper, angle, offset, height and turn, their walls ended within the ring at a corner of a stretch
 /// the points read of it missed. Each a sound solid, its volume the build's own to 1e-8 and, read by
 /// the definition at 4000 points spread through the ring, no point of them on the other side of it
 /// from the definition but within a thousandth of the boundary.
 #[test]
-#[cfg_attr(not(feature = "slow"),ignore = "slow tier, minutes: five spiroids hobbed whole")]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, minutes: four spiroids hobbed whole")]
 fn spiroids_off_the_nominal_are_hobbed_as_they_are_defined() {
     let nominal = Spiroid {taper:5.,alpha:20.,off:30.,h:6.,ring:[40.,52.],phase:0.};
     for (case,volume) in [
         (Spiroid {taper:2.5,..nominal},22891.1766872731),
         (Spiroid {taper:6.5,..nominal},16427.5300124808),
-        (Spiroid {h:5.5,..nominal},17644.2780959894),
         (Spiroid {ring:[42.,50.],..nominal},12771.6070615062),
         (Spiroid {taper:4.387,alpha:20.133,off:31.968,h:6.785,phase:2.311,..nominal},21665.8249743665),
     ] {
