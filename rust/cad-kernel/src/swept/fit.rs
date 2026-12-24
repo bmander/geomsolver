@@ -29,7 +29,7 @@ pub(crate) trait Chart: Sync {
 /// exact points (its rails the corners' points, shared with its neighbours), then their poles along
 /// it (`nurbs::net_of_rows`). Each element's sites across it, and the run's sites along it, start
 /// as few as the degree takes and are halved only where a point between two of them misses, halfway
-/// or, where every middle holds, beside it (`refined`): a sheet bends harder in some places than others — a flank over the turn hardest at
+/// or, where every middle holds, by whole turns lost beside it (`refined`): a sheet bends harder in some places than others — a flank over the turn hardest at
 /// the window's ends, where its miss at the middle of a span stood five orders of magnitude over
 /// the miss at the window's middle, so a grid doubled all over to fit its ends (64 × 256, 108 MB
 /// of STEP) carried eight times the poles one halved where it misses does (27 × 72). Each two
@@ -89,14 +89,15 @@ pub(crate) fn fitted<C: Chart>(run: &[impl std::fmt::Debug],chart: &C,tol: f64) 
             grown = true;
         }
         if grown { continue }
-        // **a run whose middles hold is measured beside them before it is kept** (`nurbs::BESIDE`):
-        // sites and middles alike stand on a sheet that winds whole turns more a span than its fit
+        // **a run whose middles hold is read beside them for whole turns lost before it is kept**
+        // (`nurbs::BESIDE`): sites and middles alike stand on a sheet that winds whole turns more a
+        // span than its fit, off it there by far more than the tolerance (`nurbs::WOUND`)
         for w in crate::nurbs::BESIDE {
             let between: Vec<f64> = along.windows(2).map(|s| s[0]+w*(s[1]-s[0])).collect();
             let beside: Vec<C::Row> = crate::util::par::map(&between,|&s| chart.row(s)).into_iter().collect::<Result<_,_>>()?;
             for (e,net) in nets.iter().enumerate() {
                 let tu = &across[e];
-                let miss = |u: f64,s: f64,row: &C::Row| -> Result<bool,Unbuilt> { Ok(distance(net.point(u,s),chart.point(row,e,u)?) > tol) };
+                let miss = |u: f64,s: f64,row: &C::Row| -> Result<bool,Unbuilt> { Ok(distance(net.point(u,s),chart.point(row,e,u)?) > crate::nurbs::WOUND*tol) };
                 for (j,m) in crate::util::par::indices(between.len(),|j| -> Result<bool,Unbuilt> {
                     for &u in tu { if miss(u,between[j],&beside[j])? { return Ok(true) } }
                     Ok(false)

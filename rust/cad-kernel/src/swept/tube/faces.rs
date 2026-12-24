@@ -2044,7 +2044,7 @@ pub fn sheet_net(tube: &Tube,side: f64,(w0,w1): (f64,f64),bar: f64,stretches: &[
 /// **A net through `f` over the unit square, its parameters graded where it bends**: interpolated
 /// row by row and then pole by pole (as `nurbs::fit_net`) at parameters that start even and are
 /// halved, interval by interval, where the net misses `f` at an interval's middle, or where every
-/// middle holds beside it (`nurbs::BESIDE`), by more than `bar` along any row or column where `kept` — each neighbour halved too where it would stand more than twice
+/// middle holds loses whole turns beside it (`nurbs::BESIDE`), by more than `bar` along any row or column where `kept` — each neighbour halved too where it would stand more than twice
 /// as wide (the grading kept within a factor two, structural, so the interpolant does not ring) —
 /// until none does. None where `f` is not read or a way asks more than `MOST_GRADED` points.
 fn fit_graded<Row: Fn(f64) -> V + Sync>(row: &(dyn Fn(f64) -> Row + Sync),kept: &(dyn Fn(f64,f64) -> bool + Sync),degree: usize,nu: usize,nv: usize,bar: f64) -> Option<(crate::nurbs::Net,f64)> {
@@ -2076,11 +2076,12 @@ fn fit_graded<Row: Fn(f64) -> V + Sync>(row: &(dyn Fn(f64) -> Row + Sync),kept: 
         let (mut eu,mut ev) = (across(0.5),along(0.5));
         let most = |eu: &[f64],ev: &[f64]| eu.iter().chain(ev).fold(0f64,|m,&e| m.max(e));
         let mut worst = most(&eu,&ev);
-        // (a net whose middles hold is measured beside them before it is kept, `nurbs::BESIDE`)
+        // (a net whose middles hold is read beside them for whole turns lost before it is kept,
+        // `nurbs::BESIDE`: by a miss far past the bar, `nurbs::WOUND`, the net otherwise as it was)
         for w in crate::nurbs::BESIDE {
             if worst > bar { break }
             for (e,more) in [(&mut eu,across(w)),(&mut ev,along(w))] {
-                for (a,b) in e.iter_mut().zip(more) { *a = a.max(b) }
+                for (a,b) in e.iter_mut().zip(more) { if b > crate::nurbs::WOUND*bar { *a = b } }
             }
             worst = most(&eu,&ev);
         }

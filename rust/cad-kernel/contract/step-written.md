@@ -67,9 +67,11 @@ carried each edge of the thread as a straight line of nine poles said to miss by
 wound was 19 mm off its net, said to miss by 1e-9. **So are the fits that halve only where they
 miss** (a ring's sheet, `tube::faces::fit_graded`; a run's, `swept::fit`; a touched ring's,
 `swept::touched`), once every middle holds: a ring carried up 32 turns of a screw was 19 mm off its
-sheet. A rail no cubic of 4096 spans holds within
-`step::FIT`, a helix of some thirty turns and more, is written as the quintic that does
-(`step::smooth`).
+sheet. There only a miss far past the bar splits a span (`nurbs::WOUND`), so a sheet that loses no
+turns is fitted as its middles alone fit it, bit for bit
+(`swept_tube::the_crossed_reverse_member_builds_by_the_tube_road`, slow tier). A rail no cubic of
+4096 spans holds within `step::FIT`, a helix of some thirty turns and more, is written as the
+quintic that does (`step::smooth`).
 
 ## With a tolerance stated, fitted curves are held within half of it, on the faces they trim
 
