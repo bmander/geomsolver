@@ -336,8 +336,9 @@ pub fn pieces(src: &Source, traced: &[Vec<Seam>], generator: Generator, rings: V
 /// How a region is tried.
 enum Trial {
     Leaf(Leaf),
-    /// Its sheet folds at a trim and no view of it is simple.
-    Folds,
+    /// Its sheet folds at a trim and no view of it is simple. Whether one
+    /// direction sees it all.
+    Folds(bool),
     Fails,
 }
 
@@ -358,12 +359,14 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
     // seen from outside instead.
     let size = m.size(&loops.concat());
     let least = loops.iter().flatten().map(|&x| rate(m, size, x)).fold(f64::MAX, f64::min);
+    let mut seen = false;
     if least < 0.05 {
         // At the pinch itself the sheet has no normal.
         let stations: Vec<(V, V)> = loops.iter().flatten().copied().zip(flat.iter().flatten().map(|a| a.normal)).filter(|s| rate(m, size, s.0) > PINCH).collect();
         let view = View::best(m, &stations);
         say!("  least rate {least:.1e}, view margin {:?}", view.as_ref().map(|v| v.0));
         if let Some((_, v)) = view.filter(|v| v.0 > 0.2) {
+            seen = true;
             let at = |(&x, a): (&V, &At)| Station { ab: v.plane(a.world), r: v.state(x), world: a.world };
             let loops = loops.iter().zip(&flat).map(|(l, f)| l.iter().zip(f).map(at).collect()).collect();
             let r = Region { map: &v, loops, creases: [vec![], vec![]] };
@@ -382,13 +385,13 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             say!("  no view fits, {} stations at {:.3?}", stations.len(), flat[0][0].world);
         }
         if depth > DEPTH - FOLDS && least < if depth > DEPTH - 2 { 0.05 } else { 0.01 } {
-            return Trial::Folds;
+            return Trial::Folds(seen);
         }
         say!("  charted with its fold {least:.1e}: {:?} at {:.3?}, {} stations", piece.generator, flat[0][0].world, flat.concat().len());
     }
     match charted(m, piece, &flat, &loops, tol, depth) {
         Some(leaf) => Trial::Leaf(leaf),
-        None if least < 0.05 => Trial::Folds,
+        None if least < 0.05 => Trial::Folds(seen),
         None => Trial::Fails,
     }
 }
@@ -494,17 +497,17 @@ fn ring_start(rings: &[Ring], used: usize) -> usize {
 pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize) -> Result<Vec<Leaf>, String> {
     let folds = match attempt(m, arcs, &piece, tol, depth) {
         Trial::Leaf(leaf) => return Ok(vec![leaf]),
-        Trial::Folds => true,
-        Trial::Fails => false,
+        Trial::Folds(seen) => Some(seen),
+        Trial::Fails => None,
     };
     let base = arcs.cuts.len();
     match divide(m, arcs, &piece, tol, depth, folds) {
-        Err(_) if folds => {
+        Err(_) if folds.is_some() => {
             arcs.cuts.truncate(base);
             if depth > DEPTH - FOLDS {
                 solve(m, arcs, piece, tol, DEPTH - FOLDS)
             } else {
-                divide(m, arcs, &piece, tol, depth, false)
+                divide(m, arcs, &piece, tol, depth, None)
             }
         }
         r => r,
@@ -515,7 +518,8 @@ pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize
 pub const DEPTH: usize = 10;
 const FOLDS: usize = 4;
 
-fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, folded: bool) -> Result<Vec<Leaf>, String> {
+fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, folds: Option<bool>) -> Result<Vec<Leaf>, String> {
+    let folded = folds.is_some();
     let name = format!("{:?}", piece.generator);
     for r in &piece.rings {
         let f = m.flatten(arcs, r);
@@ -603,7 +607,13 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         let worst = (0..args.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
         for (axis, n) in normals.into_iter().enumerate() {
             if wound.is_none_or(|(k, _)| k == axis) {
-                levels.push((axis, n, (0..3).map(|k| n[k] * args[worst][k] * size[k]).sum(), 0.5));
+                let c = (0..3).map(|k| n[k] * args[worst][k] * size[k]).sum();
+                levels.push((axis, n, c, 0.5));
+                // Or a small neighbourhood of it is cut off.
+                let l = args.iter().map(|x| ((0..3).map(|k| n[k] * x[k] * size[k]).sum::<f64>() - c).abs()).fold(0., f64::max);
+                for f in [0.01, 0.03, 0.1, 0.2] {
+                    levels.extend([(axis, n, c + f * l, 0.5), (axis, n, c - f * l, 0.5)]);
+                }
             }
         }
     }
@@ -676,7 +686,17 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
                 }
                 let n = h.len() as f64;
                 let gain = 1. - bad / (2. * all * (n - all) / n).max(1e-9);
-                order.push((gain + 3. * seen, axis, way, c, f));
+                let score = if folds == Some(true) {
+                    // All of it can be seen, so what matters is how small
+                    // the part about the pinch is.
+                    let i = (0..h.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
+                    let far = |up: bool| (0..h.len()).filter(|&j| (h[j] > c) == up).map(|j| distance([0, 1, 2].map(|k| args[j][k] * size[k]), [0, 1, 2].map(|k| args[i][k] * size[k]))).fold(0., f64::max);
+                    let (own, other) = (far(h[i] > c), far(h[i] <= c));
+                    gain - own / own.max(other)
+                } else {
+                    gain + 3. * seen
+                };
+                order.push((score, axis, way, c, f));
                 continue;
             }
             order.push((10. * apart as f64 + x.min(y) + 0.1 * x.max(y) + 0.1 * f.min(1. - f), axis, n, c, f));
