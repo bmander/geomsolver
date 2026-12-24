@@ -776,6 +776,40 @@ repeat poles - 1 as i {
 }
 ```
 
+**A named chain in a block is a loop in every copy**: `tri[1]` below is copy 1's outline, a section
+like any other (1.14), in a `ring`'s copies as in a `repeat`'s or a `cycle`'s. Name the chain and
+sweep `tri[i]`; do not list its edges copy by copy (`face(ab[i], bc[i], ca[i])`). The walls keep
+the links' own names, `t0.ab`, with no index:
+
+```
+unit mm
+use std
+use std.place (horizontal)
+use std.solids
+use std.solids (union)
+in std.front {
+  o := point
+  fix((0, 0)) o
+  ring 3 about o {
+    a := point hint((10, -1))
+    b := point hint((10, 1))
+    c := point hint((12, 0))
+    o distance(10) a
+    o distance(10) b
+    o distance(12) c
+    a distance(2) b
+    tri := (ab := line(a, b)) -> (bc := line(b, c)) -> equal
+           (ca := line(c, a)) -> close
+  }
+  o horizontal c[0]
+  t0 := solid(std.solids.Prism(tri[0], from: 0mm, to: 2mm))
+  repeat 2 as i {
+    private tooth := solid(std.solids.Prism(tri[i + 1], from: 0mm, to: 2mm))
+    tooth union t0
+  }
+}
+```
+
 **Repetition over a chain.** `repeat e in CHAIN { … }` makes one copy per link of a named chain, in
 walk order, `e` that copy's edge — an operand, a field (`e.p1`), an argument. The chain may be open
 or closed and reached through an instance or group (`refs.pinion.profile`); `cycle e in CHAIN`
@@ -1449,8 +1483,9 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
   points and an energy with no length is a geodesic). A hanging rope with nothing holding its
   length has none (it only lowers its energy as it lengthens): left free, W114.
 - **Contacts**: a relation to free geometry moves that geometry (`rope tangent floor` puts a free
-  line on the rope). A held point stated on the curve is a **peg**: the rope drapes over it in a
-  corner. A held line or circle pressed against a curve of held length is E040.
+  line on the rope). A point stated on a curve of held length and itself placed, by `fix` or by its
+  dimensions, is a **peg**: the rope drapes over it in a corner. A held line or circle pressed
+  against a curve of held length is E040.
 - **`rope touches rod`**: a corner held somewhere on a line, sliding to where the pull along the
   line balances (a ring on a rod, `ring.sv`). The rod need not be held. At most two lines a curve.
 - **The verdict**: minimum, maximum or saddle (Legendre's and Jacobi's conditions). The CLI prints
@@ -1611,8 +1646,10 @@ eye's picture plane; depth stays the constraints'.
   it read as `P`'s. `l coincident P` puts both ends in. A point its declaration draws in another
   plane is drawn in `P` too, as `in Q, P` would draw it: the way to put a point another component
   declares into a plane only this one knows (`gear.M coincident q`). Said plane first, `q
-  coincident gear.M` puts the plane through the point by a row. A point in space put on a second
-  plane by a statement is held there by a row, and `project` reads each point in its own plane.
+  coincident gear.M` puts the plane through the point by a row. A point in space put on two
+  planes by statements is drawn in neither, each a row, in whichever order they stand: a view's
+  words (`horizontal`, `along: u`) want `in P, G` instead. `project` reads each point in its own
+  plane.
   A point whose seed has a `z`, that a `fix` holds whole, or that is claimed on the plane, stays
   in space.
 - **A point on a curve drawn in a plane is in that plane**: `m coincident g`, `g` a spline or a
