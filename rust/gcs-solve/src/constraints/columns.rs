@@ -196,10 +196,11 @@ impl Constraint {
                 vec![if matches!(self.args[6], Arg::Bool(true)) { -1.0 } else { 1.0 }]
             }
             CKind::ArcLength | CKind::CurveLength => vec![self.args[1].num()],
-            // where the fraction is read from: 1 for an arc said to turn clockwise and drawn from
-            // its end (#573), whose `t` still runs from the start written
+            // where the fraction is read from: 1 for an arc that runs against the way it is drawn
+            // — said to turn clockwise, whose `t` runs from the start written (#573), or walked
+            // from its end by a chain, whose family runs it from there (#528)
             CKind::PointAlongArc | CKind::PointAlongArc3 => {
-                vec![if sk.arc_reversed(self.args[1].ent().i()) { 1.0 } else { 0.0 }]
+                vec![if sk.arc_runs_back(self.args[1].ent().i()) { 1.0 } else { 0.0 }]
             }
             CKind::AnnularDistance => vec![self.args[2].num()],
             // the fraction a contact's interval bounds (#645)
@@ -515,8 +516,11 @@ impl Constraint {
             CKind::SplineTangentLine | CKind::CurveTangentLine | CKind::PointOnLine3 => &[1],
             // a rate held along, across or square to a line (#365), over the line's unit
             CKind::Rate => &[1],
-            // two points level along a line: `(q − p)·t̂`
-            CKind::Level => &[2],
+            // a point on a line, across its unit (#495)
+            CKind::PointOnLine => &[1],
+            // two points level along a line: `(q − p)·t̂`; a pair mirrored in one, across its
+            // unit and along it (#495)
+            CKind::Level | CKind::Symmetric => &[2],
             CKind::Coincident
             | CKind::Distance
             | CKind::Midpoint
@@ -536,7 +540,6 @@ impl Constraint {
             // a distance from a line is nil from one of no length, so the row is its number
             | CKind::ParallelDistance
             | CKind::EqualLength
-            | CKind::PointOnLine
             | CKind::PointLineDistance
             | CKind::PointOnCircle
             | CKind::Radius
@@ -547,7 +550,6 @@ impl Constraint {
             | CKind::TangentCircleCircle
             // two rounds' radii, no line among them (#962)
             | CKind::TangentCirclesAt
-            | CKind::Symmetric
             | CKind::PointOnSpline
             | CKind::SplineCurvature
             | CKind::PointAlongLine

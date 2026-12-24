@@ -19,6 +19,7 @@
 use std::process::ExitCode;
 mod cad;
 mod objects;
+mod paper;
 mod picture;
 mod png;
 mod watch;
@@ -126,7 +127,8 @@ diagnosed, and the report says where it stands.
                         builds it; one drawn from its field or its facets, not built (a round
                         or a shell the kernel refuses), is said, with why; --solid draws one
                         solid or one instance's objects.  Repeatable, each with its own --view,
-                        --size and --hide
+                        --size and --hide.  Of a .svd drawing it is the sheet, as --output's SVG
+                        lays it out, on white at --size
     --view VIEW         the eye --png draws from: home (default, as the workspace opens), a view
                         a sheet names (front, back, right, left, top, bottom, isometric), or
                         az,el in degrees
@@ -184,6 +186,7 @@ Examples:
     solventc part.sv --png cut.png --section front
                                               the front half taken away, the cut hatched
     solventc bot.sv --png cut.png --view front --section 'y=-12.5mm±5mm'
+    solventc part.svd --sheet a --png a.png   a drawing's sheet as a picture
                                               a slab 10mm thick, seen from the front
     solventc drawing.svd --sheet front -o front.svg
                                               one sheet of a drawing, as SVG
@@ -322,6 +325,9 @@ struct Qualifiers {
     /// `--section`: the plane as written, read against the document it cuts.
     section: Option<String>,
 }
+
+/// A picture's longer side in pixels where `--size` says none.
+const PICTURE_SIZE: usize = 1200;
 
 /// What one output writes.
 enum Writes {
@@ -1251,7 +1257,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 };
                 let ask = picture::Ask {
                     eye,
-                    size: own.size.or(run.size).unwrap_or(1200),
+                    size: own.size.or(run.size).unwrap_or(PICTURE_SIZE),
                     solid,
                     hide,
                     section,
@@ -1445,16 +1451,38 @@ fn export(sk: &Sketch, e: &mut Elaborated, s: &Source, opts: &Opts, o: &Output, 
     ok
 }
 
+/// What a run asks of a drawing that only a model answers: a file of its solids, or a picture's
+/// words for an eye on them.  A sheet's views are the drawing's own, so its picture has a size
+/// and nothing else to say.
+fn not_a_sheets(opts: &Opts) -> Option<String> {
+    let solids = opts.outputs.iter().any(|o| !matches!(o.writes, Writes::Png(_)));
+    if solids || opts.outputs.is_empty() && opts.run.solid.is_some() {
+        return Some("STL/STEP/glTF export selects geometry from a .sv model, not a .svd drawing".into());
+    }
+    let told = |q: &Qualifiers| [("--solid", q.solid.is_some()), ("--view", q.view.is_some()),
+                                 ("--hide", q.hide.is_some()), ("--section", q.section.is_some())];
+    opts.outputs.iter().map(|o| &o.own).chain([&opts.run]).flat_map(told).find(|(_, given)| *given)
+        .map(|(flag, _)| format!("`{flag}` says how a .sv model is pictured; a .svd drawing's sheet \
+            lays out its own views"))
+}
+
 fn check_drawing(s: &Source, opts: &Opts) -> (u8, Option<Json>) {
-    let result = if !opts.outputs.is_empty() || opts.run.solid.is_some() {
-        Err(gcs_core::drawing::Error { span: Default::default(),
-            message: "STL/STEP/glTF/PNG export selects geometry from a .sv model, not a .svd drawing".into() })
-    } else {
-        gcs_core::drawing::compile_with(&s.text, &s.name, opts.sheet.as_deref(), &opts.set,
-                                        &mut load_beside)
+    let result = match not_a_sheets(opts) {
+        Some(message) => Err(gcs_core::drawing::Error { span: Default::default(), message }),
+        None => gcs_core::drawing::compile_with(&s.text, &s.name, opts.sheet.as_deref(), &opts.set,
+                                                &mut load_beside),
     };
     match result {
         Ok(compiled) => {
+            for o in &opts.outputs {
+                let Writes::Png(path) = &o.writes else { continue };
+                let size = o.own.size.or(opts.run.size).unwrap_or(PICTURE_SIZE);
+                let written = paper::render(&compiled.svg, size)
+                    .and_then(|p| cad::output::write(path, &png::encode(p.width, p.height, &p.rgb)));
+                if let Err(e) = written {
+                    eprintln!("solventc: {path}: {e}"); return (1, None);
+                }
+            }
             if let Some(path) = &opts.output {
                 if let Err(e) = std::fs::write(path, compiled.svg) {
                     eprintln!("solventc: {path}: {e}"); return (1, None);
