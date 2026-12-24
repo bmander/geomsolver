@@ -3238,7 +3238,8 @@ its material field. Gates: `swept_dispatch::a_thread_hobbing_its_wheel_is_admitt
 and `the_worm_hobs_its_wheel` (slow tier: `solid_sweeps/worm_wheel.sv`, brep-bench's worm wheel
 from its document, to 34429.34924855 within 1e-8, built 1.4e-9 from it; its field agreement finds
 no disagreement, and leaves undecided within its evaluations about a third of its probes, each a
-tenth of a millimetre inside a flank, where the thread slides past for turns of the roll).
+tenth of a millimetre inside a flank, where the thread slides past for turns of the roll; the page's
+stepped builder is held to the same build).
 **Where the turn does not chart a run, the thread's stations do** (`generated::stations`): where
 `touching` refuses it, or its sheets over the turn stray past `STRAY` of the reach's radii from its
 axis (a run of the crest's corners alone, each fan running from one face's instant to the other's,
