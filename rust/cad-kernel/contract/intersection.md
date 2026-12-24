@@ -403,6 +403,18 @@ seed a face's edge gave is a vertex (`ssi::Known::interior`, #716): one a search
 a sheet's grid or the search for unseen meetings, holds no touch. A fitted vault's grid had one
 2.4e-4 along the other vault's crown line, and the crown, found to 1e-12, was moved there.
 
+**A curve that ends beside a known meeting, short of a vertex the two touch at, is carried on to
+it** (`trace_landing`'s `corners`): two rounds of a rim's two walls are each tangent to the ledge the
+rim stands on, so they touch where their feet cross, and the mitre between them ends there. The seed
+at that vertex stands beside the feet, a meeting known, so none is traced from it; and it was
+forgotten, so the mitre's march, ending beside the same feet, stopped 3e-3 short of the corner, cut
+neither round, and the union was refused ("a shell of the arrangement is kept on one side of a
+cylinder and dropped on another"). It is remembered as an end alone, its other branches the feet
+themselves, and only along a branch of its own. Two rounds rolled on one bar meet at the corner
+without it; it is held by the solver's slow tier, `benchy::the_hull_is_widened_by_one_number` and
+`benchy::the_sheer_is_raised_by_one_number` (the 3DBenchy's gunwale, the rims of its side and its
+bow over the round under its brow).
+
 ## Near a degenerate edge the face's parameters decide where a point is
 
 **Gate:** `swept_apex::behind_a_point_is_outside_the_tool`.
@@ -1111,7 +1123,8 @@ sheet touching a plane along `y = 0.2 sin x`, no closed form's, kept whole below
 **Gate:** `sheet_rounds::a_sheet_carried_on_is_the_same_sheet`,
 `sheets_on_surfaces::flat_nets_in_one_plane_are_one_surface`,
 `sheets_on_surfaces::a_net_on_a_cylinder_or_a_ball_is_that_surface`,
-`sheets_on_surfaces::flat_spline_slabs_united`.
+`sheets_on_surfaces::flat_spline_slabs_united`,
+`sheets_on_surfaces::offsets_of_one_sheet_are_one_surface`.
 
 **A sheet is the sheet of one net** (`ssi::same`): two nets of the same degrees, knots and weights
 whose poles stand within `tol` are one surface, and so are two whose nets over the domain they share
@@ -1124,7 +1137,9 @@ positive, so each sheet a convex combination of its poles); a net on a cylinder 
 F(S(u, v))` — `F` the quadric's implicit, `W` the net's weight — a polynomial of degrees `2 du` and
 `2 dv` on each span, read at its Chebyshev points and bounded over the span by their Lebesgue
 constants, puts the sheet within `tol` of it (`net_on_quadric`, answered at the first node past the
-bound). Each is held to `same` and to what is not the surface by `sheets_on_surfaces::`.
+bound). **Two offsets of one sheet as far off it are one surface** (`one_off`), one of them off the
+sheet run on past its edge or not. Each is held to `same` and to what is not the surface by
+`sheets_on_surfaces::`.
 
 ## A sheet that is a cylinder is read as that cylinder, by same and by intersect alike
 

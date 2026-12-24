@@ -8,8 +8,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
 reaches stands in space (`PointE.z`, given by `Sketch::give_place` once memberships are in; its
 own lift, no row); a 2D drawing is `use std` + `in std.front { … }`. There is no page: a point
 with neither plane nor `z` is only a 2D sketch's (JSON, hand-built tests), with no lift. An **axis**
-(`t := axis hint(dir: (x, y, z))`, `AxisE` a[3], d[3]; its own rows `axis_unit`, and `axis_foot`
-once a relation reads its place, `AxisE::placed`, `Owner::Axis`) is a directed line with no start;
+(`t := axis hint(dir: (x, y, z))`, `AxisE` a[3], d[3]; its own rows `axis_unit` and `axis_foot`,
+`Owner::Axis`, the second a row only once something says where it is, `Sketch::placed_axes`) is a directed line with no start;
 a drawn line reads as one. A plane over a line holds a hidden axis that is the line
 (`entities::axes_along` sets `Chart::along`, an `Along { line, at }` per axis, whose rows are the
 plane's own, `Owner::Frame`: `Parallel3`, sensed `same` so the axis runs from the line's `p1` toward
@@ -266,21 +266,25 @@ Lowering is a representation, never a meaning: the solutions are the same either
 `tests/membership.rs` is the gate.
 
 **Axes** (`docs/planes-plan.md`, #81): `t := axis hint(dir: (x, y, z))` is a directed line in space,
-`AxisE { d, a, placed }`: a unit direction (`axis_unit`, intrinsic, held like `quat_unit` when `fix`
-holds all three) and the point nearest the origin, fixed — no freedom — until a relation reads it
-(`CKind::place_slots`: `PointOnAxis`, `AxisCoincident`, `PlaneAxis`), when `Sketch::place_axis`
-frees it and mints `axis_foot` (`a·d = 0`); `remove` holds it again once nothing reads it. `fix(origin
-== (x, y, z)) t` holds a place (placed first, so nothing later frees it); std's axes are held
-so. `t coincident s` between axes is `AxisCoincident` (4 rows, either sense); `l coincident t`, a
+`AxisE { d, a }`: a unit direction (`axis_unit`, intrinsic, held like `quat_unit` when `fix`
+holds all three) and the point nearest the origin (`axis_foot`, `a·d = 0`, intrinsic too).
+**Where it stands is an unknown only where something says so** (#87, `Sketch::placed_axes`): a
+relation that reads it (`CKind::place_slots`: `PointOnAxis`, `AxisCoincident`, `PlaneAxis`), or a
+`fix` of any of its three numbers — `fix(origin == (x, y, z)) t`, and std's axes. Of any other axis
+the place is no unknown (`Sketch::free_mask`) and its foot compiles no row (`Constraint::rows_in`),
+so an axis read only as a direction counts two freedoms and not four. It is read off the drawing
+each time and kept nowhere: `Param::fixed` of a place says a hold was stated, and nothing else. A
+part of the drawing asked about alone keeps the rest of the statements carried
+(`Sketch::keep_rows`), so what they place is still placed (`tests/axis.rs`, `tests/bare_plane.rs`). `t coincident s` between axes is `AxisCoincident` (4 rows, either sense); `l coincident t`, a
 line on an axis, is `LineOnAxis` (both ends, 4 rows, places the axis); `p symmetry(t) q`, the
 mirror in an axis (Solvent [0.220]), is `SymmetricAxis` — `program::relations::settle` takes
 `Symmetric` there when the parenthesised entity is an axis — the half turn about its line,
 `symmetric3`'s three rows over the axis's place and direction rather than a line's ends
 (`kernels::symmetric_axis_rows`), in space whatever the points are drawn in, and it places the
 axis (`place_slots`); `axis::a_point_mirrored_in_an_axis_is_its_half_turn_about_it` and
-`a_mirror_in_an_axis_places_it` are the gate. JSON writes a placed
-axis's held place as `a_fixed`; a load or `graft` puts places back after the planes
-(`Sketch::place_restored`), elaboration's order. `parallel`/`perpendicular`/`angle` over an axis
+`a_mirror_in_an_axis_places_it` are the gate. JSON writes which
+numbers of a place are held as `a_fixed`, where any is; a load or `graft` puts places back after
+the planes, which stand the axes they are first to place (`Sketch::place_restored`). `parallel`/`perpendicular`/`angle` over an axis
 are `Parallel3`/`Perpendicular3`/`Angle3` (slots `SpecKind::Direction`, a line or an axis): an
 axis is handed to the line kernels as the segment
 `(0, d)` from `Sketch::origin_param`, a fixed 0 (`Constraint::axis_columns`). An unsigned angle

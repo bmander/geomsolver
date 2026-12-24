@@ -639,7 +639,7 @@ fn probe() -> SolveOpts {
 pub(crate) fn reduced(sk: &Sketch, kept: &BTreeSet<u32>, fixed: impl Fn(u32, bool) -> bool)
     -> Sketch {
     let mut out = sk.clone();
-    out.constraints.retain(|c| kept.contains(&c.id));
+    out.keep_rows(|c| kept.contains(&c.id));
     out.solid_claims.clear();
     for (i, p) in out.params.iter_mut().enumerate() {
         p.fixed = fixed(i as u32, p.fixed);

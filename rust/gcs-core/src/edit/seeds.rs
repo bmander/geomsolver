@@ -212,9 +212,12 @@ impl<'a> DeclPose<'a> {
 
     /// A number a `fix` holds is stated there, and is its own seed: no seed of it is written, or
     /// counted missing — and one the clause wrote is taken out of it (`fix(x == 3) p` makes
-    /// `hint((3, 7))` say `hint(y: 7)`).
+    /// `hint((3, 7))` say `hint(y: 7)`).  Nor has a place no one says where an axis has (#87).
     fn held(&self, p: u32) -> bool {
         self.sk.params[p as usize].fixed
+            || self.parent.kind == EntKind::Axis
+                && self.sk.axes[self.parent.i()].a.contains(&p)
+                && !self.sk.axis_placed(self.parent.i())
     }
 
     /// Whether the clause wrote the declaration's own `i`th number.
