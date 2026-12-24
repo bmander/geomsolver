@@ -480,6 +480,17 @@ impl Constraint {
         }
     }
 
+    /// The lines of a `parallel` or a `perpendicular` that says which way it runs (`sense`,
+    /// `side`), which reads one of no length as at no angle, so holds at none, and is read by its
+    /// direction all the same: one however short holds it (`solve::collapsed`, #1056).
+    pub fn sensed_lines(&self) -> impl Iterator<Item = usize> + '_ {
+        let sensed = matches!(self.kind,
+            CKind::Perpendicular | CKind::Parallel | CKind::Parallel3) && self.side().is_some();
+        self.entities().into_iter()
+            .filter(move |e| sensed && e.kind == EntKind::Line)
+            .map(|e| e.i())
+    }
+
     /// The lines this row reads only by their direction (#479, #496): the `tangent_arc_line`
     /// kernel's `(p − c)·(b − a)/|b − a|`, `parallel`'s sine and `perpendicular`'s cosine of the
     /// two lines' unit directions, a tangent line's rows over its length, a level's height along
