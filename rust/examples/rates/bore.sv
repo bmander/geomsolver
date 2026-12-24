@@ -43,8 +43,8 @@ counter spins(-1) centre
 spin := frame
 spin spins(-2 / 3) hub                                   // the rotor, seen from the housing
 
-// the curve the seal's centre runs on: the apex's path over half a turn of the rotor
-trochoid := envelope(apex over t in (0deg, 540deg), under: spin, seen_from: counter)
+// the curve the seal's centre runs on: the apex's path over a turn of the rotor
+trochoid := envelope(apex over t in (0deg, 1080deg), under: spin, seen_from: counter)
 
 // -- the bore, marched from it ----------------------------------------------------------------
 component Bore(c: point, z1: point, k: curve, d: Length, u: Angle) {
@@ -67,5 +67,5 @@ fix((0, 0, 0)) c
 z1 := point hint((0, 0, 10))
 fix((0, 0, 10)) z1
 
-bore := trace(Bore(c, z1, trochoid).p over (d in (0mm, s), u in (0deg, 180deg)))
+bore := trace(Bore(c, z1, trochoid).p over (d in (0mm, s), u in (0deg, 360deg)))
 past := trace(Bore(c, z1, trochoid).p over (d in (0mm, 20mm), u in (0deg, 180deg)))

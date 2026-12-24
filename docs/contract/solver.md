@@ -43,7 +43,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   is, by the same machinery (`solve/orientations.rs` over `bounds::carry`, the Newton crossing
   `across` is): `orientations::holds` is the verdict — the triangle's least height (twice its
   signed area over its longest side), signed by its turn, holds only beyond `bound_tol`, so three
-  points the drawing puts on one line turn neither way and break it; `cross_bounds` carries the
+  points the drawing puts on one line turn neither way and break it; **the triangle is read in the
+  plane its points are drawn in** (`orientations::plane`: each there, or by a twin), a point in space
+  (a tangency's contact on a set) at its foot there, and one with no such plane is E040
+  (`apply_gauge`; #109, `tests/bounded_sets.rs`) — never a space point's world x and y beside a
+  drawn one's coordinates; `cross_bounds` carries the
   point of a broken one on the seeds (the last of the three, in the key's order, with a coordinate
   the solve moves; its twins and lifts with it) to its mirror in the line through the other two,
   or half that line's length onto the stated side, and `program::elaborate` elaborates again from
@@ -79,8 +83,13 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   Angle hint(318)`, or an unbound formal) is `syntax::Arg::Tie` seeded by the declaration
   (flattener; a `hint(t:)` beside it is refused in `assemble`), then
   `Arg::Shared`, which `Sketch::add` turns into one `Param` per name (`Sketch::shared`, a
-  `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise, and
-  for a name a dimension also reads: `Fault::Place`). `remove` retires it with its last owner;
+  `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise).
+  **A name a dimension also reads is the same `Param`** (#243, [0.270]), whichever came first
+  (`Sketch::add`, `expr::free_param`), scaled as the place is and kept while either reads it
+  (`Sketch::places`); the two must be one kind of number, a curve's own running number or a bare one
+  (`constraints::place_reads`, `Fault::Place`, E040).  `Sketch::unknown_named` finds either; a
+  component's formal that is only a place is an unbound formal as any is (`parts::instances`), no
+  freedom of the definition's own (E108).  `remove` retires it with its last owner;
   `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
   **A place tied to it by a number is derived, never a row** (#75): `t == s + 120deg` (`Arg::Tie`'s
   `m`, `c`; the JSON's `times`, `plus`) owns a `Param` of its own that `Sketch::ties` works out
