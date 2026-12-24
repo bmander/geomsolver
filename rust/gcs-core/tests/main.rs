@@ -87,6 +87,7 @@ mod curved_ends;
 mod curvedef;
 mod cusps;
 mod cut_planes;
+mod cutters;
 mod cylinders_touching;
 mod decompose;
 mod definitions;

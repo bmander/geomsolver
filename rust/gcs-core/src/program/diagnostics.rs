@@ -163,6 +163,10 @@ pub enum Code {
     /// the seeds' choice (#461 PT5).  Asked by `solventc --lint` of the solved drawing, never
     /// raised by elaboration
     W207,
+    /// a solid said to be a part — made of a material, or a copy of one that is — and used only to
+    /// cut another, so no export writes it (#1056).  Asked by `solventc --lint` of the solved
+    /// drawing, never raised by elaboration
+    W208,
     /// A note (the `N` block is ours): what is not built because of a fault said elsewhere, said
     /// once at its own statement, `cause` the fault's span (#572).
     ///
@@ -227,6 +231,7 @@ impl Code {
             Code::W205 => "W205",
             Code::W206 => "W206",
             Code::W207 => "W207",
+            Code::W208 => "W208",
             Code::N080 => "N080",
         }
     }
@@ -236,7 +241,7 @@ impl Code {
             Code::W110 | Code::W112 | Code::W113 | Code::W114 | Code::W115 | Code::W116
             | Code::W117 | Code::W118 | Code::W119 | Code::W120 | Code::W201
             | Code::W202 | Code::W203 | Code::W204 | Code::W205 | Code::W206
-            | Code::W207 => Severity::Warning,
+            | Code::W207 | Code::W208 => Severity::Warning,
             Code::N080 => Severity::Note,
             _ => Severity::Error,
         }
@@ -295,5 +300,5 @@ impl Diag {
 crate::choice!(Code { E001, E002, E003, E004, E015, E020, E021, E022, E023, E031, E040, E041, E060, E061,
     E062, E065, E067, E070, E071, E072, E080, E081, E082, E084, E100, E101, E102, E103, E104, E105, E106,
     E107, E108, E109, E111, E112, W110, W112, W113, W114, W115, W116, W117, W118, W119, W120, W201, W202,
-    W203, W204, W205, W206, W207, N080 });
+    W203, W204, W205, W206, W207, W208, N080 });
 crate::record!(Diag { code, span, stmt, message, cause });
