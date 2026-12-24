@@ -967,10 +967,11 @@ the seam's meridian, a vane's side through a crowned disc's axis, a fill over a 
 
 ## A trace lying on one its meeting already has is that one
 
-**Gate:** in the solver's suite `benchy::the_bands_rounded_rims_are_the_references`; for one that
-runs on past the other's end, `swept_tube::the_crossed_members_combine` (slow tier).
+**Gate:** `degenerate_touches::a_trace_running_on_past_anothers_end_does_not_lie_on_it` and, slow
+tier, `swept_tube::the_crossed_members_combine`; in the solver's suite
+`benchy::the_bands_rounded_rims_are_the_references`.
 
-**A trace lying on one its meeting already has is that one** (`Arrangement::meetings`): two
+**A trace lying on one its meeting already has is that one** (`boolean::lies_on`): two
 surfaces' meeting is traced once for every pair of faces on them, from the seeds no curve known
 passes. Where the two meet at a shallow angle a vertex stands the tolerance over that angle's sine
 off the curve, so its seed is traced again. A trace every one of whose points stands within that

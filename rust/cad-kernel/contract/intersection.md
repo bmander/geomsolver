@@ -346,7 +346,7 @@ least step**: over one so short a normal turns through less than a whole step's 
 so two parallel within it meet at no more than that at its ends. The crossed tori's sheets turn about
 at their creases meeting at 40° to 90°; refused there, the meeting was read by the fallback, five
 times slower, and their cut's mesh came out open (`swept_tube::the_crossed_members_combine`, slow
-tier). **A traced curve that still
+tier; `degenerate_touches::a_march_round_a_hairpin_on_a_crease_is_not_refused_as_a_touch`). **A traced curve that still
 runs through a touch another march found is parted there** (`parted_at`), and one that ends at a
 touch is not carried on to the next touch along (the rule for a march stopped short of one took it
 there, over the first).
