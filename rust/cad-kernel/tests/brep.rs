@@ -1881,6 +1881,22 @@ fn boxed(b: &cad_kernel::topo::Brep,want: Option<(V,V)>) {
     for p in &m.pts {
         assert!((0..3).all(|k| p[k] >= lo[k]-slack && p[k] <= hi[k]+slack),"{p:?} outside {lo:?} {hi:?}");
     }
+    // each face's own box, what a Boolean culls by and a ray is clipped to, holds its triangles, and
+    // each edge's its curve (#63)
+    let located = cad_kernel::query::Located::new(b,0.);
+    for (t,&fi) in m.tris.iter().zip(&m.of) {
+        let (lo,hi) = located.face_box(fi as usize);
+        for p in t.map(|i| m.pts[i as usize]) {
+            assert!((0..3).all(|k| p[k] >= lo[k]-slack && p[k] <= hi[k]+slack),
+                "{p:?} of face {fi} (a {}) outside its box {lo:?} {hi:?}",b.faces()[fi as usize].surface.kind());
+        }
+    }
+    for (i,e) in b.edges().iter().enumerate() {
+        for j in 0..=512 {
+            let p = e.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/512.,b.vertices());
+            assert!(located.edge_gap(i as u32,p) <= slack,"{p:?} of edge {i} outside its box");
+        }
+    }
     if let Some((a,z)) = want {
         for k in 0..3 {
             assert!((lo[k]-a[k]).abs() <= slack && (hi[k]-z[k]).abs() <= slack,"{lo:?} {hi:?} against {a:?} {z:?}");
@@ -1973,6 +1989,37 @@ fn balls_tori_and_turns_are_boxed_by_their_closed_forms() {
     let turned = revolve(&p,[0.;3],[0.,0.,1.],1.).unwrap().moved(&back);
     assert!(turned.faces().iter().any(|f| f.surface.kind() == "revolution"));
     boxed(&turned,None);
+}
+
+/// **A face's box holds it, whatever its kind** (#63): a net closed on its poles, a patch bulging
+/// off its four edges, a spline swept and leaning, screwed less than a turn, a turn and three, and
+/// with a taper, a circle carried round a helix, a cone and a drafted wall — the ones whose edges,
+/// read at points a stride apart, say least of where they reach.
+#[test]
+fn every_kind_of_face_is_boxed_whole() {
+    use cad_kernel::build::{canal,cone,disc,drafted,screwed,sheet,tapered};
+    boxed(&nurbs_ball(),Some(([-5.;3],[5.;3])));
+    let bulge = |u: f64,v: f64| [6.*u,4.*v,9.*u*(1.-u)*v*(1.-v)];
+    let (net,_) = cad_kernel::nurbs::fit_net(&bulge,2,2,2,2,1e-10).unwrap();
+    let lean = Rigid::turn([1.,0.,0.],[1.,2.,-0.5],0.9);
+    let patch = sheet(net).unwrap();
+    for b in [patch.moved(&lean),patch] {
+        let m = cad_kernel::mesh::mesh(&b,1e-3,0.1).unwrap();
+        let (lo,hi) = cad_kernel::query::Located::new(&b,0.).face_box(0);
+        assert!(m.pts.iter().all(|p| (0..3).all(|k| p[k] >= lo[k]-1e-12 && p[k] <= hi[k]+1e-12)),"the patch: {lo:?} {hi:?}");
+    }
+    let lobe = cubic(&[[4.,0.,0.],[6.,0.,1.],[5.,0.,2.],[4.,0.,3.]],&[]);
+    let lobed = Profile {names:vec![],origin:[0.;3],normal:XZ,loops:vec![vec![ProfileEdge::Spline(lobe),line([4.,0.,3.],[4.,0.,0.])]]};
+    for angle in [1.,TAU,3.*TAU] {
+        let thread = screwed(&lobed,[0.;3],[0.,0.,1.],angle,4.*angle/TAU).unwrap();
+        boxed(&thread,None);
+        boxed(&thread.moved(&lean),None);
+    }
+    let tooth = Profile {names:vec![],origin:[0.;3],normal:XZ,loops:vec![poly(&[[4.,0.,0.],[5.2,0.,0.5],[4.05,0.,1.]])]};
+    boxed(&tapered(&tooth,[0.;3],[0.,0.,1.],2.*TAU,8.,0.05).unwrap(),None);
+    boxed(&canal([5.,0.,0.],1.,[0.;3],[0.,0.,1.],2.5*TAU,8.,"").unwrap().moved(&lean),None);
+    boxed(&cone([1.,2.,3.],[0.2,0.3,1.],4.,1.,5.).unwrap(),None);
+    boxed(&drafted(&disc([0.;3],[0.,0.,1.],3.),0.,4.,0.1).unwrap().moved(&lean),None);
 }
 
 #[test]

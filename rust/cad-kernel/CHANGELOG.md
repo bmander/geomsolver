@@ -63,6 +63,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the runs are rolled along (`recipe::Corner` with no `faces`).
 - A point's foot on a net or a family's wall asked again bit for bit is
   the one found, with no search.
+- A face's box is its edges' and its surface's enclosures and nothing
+  sampled, so a flat face is boxed exactly and pairs with no face it
+  comes nowhere near.
 - `recipe::plan::reads` lists what a lowered region reads: its pieces'
   nodes and the terms of the body it rolls a ball against.
 - A run's stretch of a whole smooth crease (`recipe::Whole`) is cut

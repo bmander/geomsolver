@@ -248,13 +248,10 @@ impl<'a> P<'a> {
         if crate::syntax::words::paren_link_at(&self.t, self.i) || !self.eat_p('(') {
             return Some(Vec::new());
         }
-        // a side takes nothing in its parentheses: one grown by a distance is that distance from
-        // the set (§6.21, #266, #783), and the set grown is the points within `d` of it
+        // a side takes nothing in its parentheses (§6.21, #266): the word written is retired, and
+        // said there with what its parentheses were for (`syntax::notation`)
         if fixity == Fixity::Infix && !over {
             if crate::constraints::plane_side_word(word).is_some() {
-                self.fail(&format!("`{word}` takes nothing in its parentheses: a point within \
-                    `d` of `S` is `p distance(<= d) S`, and `S` grown by `d` is the set `{{ p | \
-                    p distance(<= d) S }}`"));
                 return None;
             }
         }

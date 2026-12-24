@@ -505,20 +505,35 @@ where measuring them for every foot cost five times as much.
 
 ## A face's box holds every point of it, a face wound round an axis many times included
 
-**Gate:** `swept_helicon::a_thread_kept_between_two_planes_is_read_point_by_point_either_hand`.
+**Gate:** `brep::every_kind_of_face_is_boxed_whole`,
+`swept_helicon::a_thread_kept_between_two_planes_is_read_point_by_point_either_hand`.
 
 **A face's box holds every point of it** (`query::face_box`, what `Located` culls a ray's faces
-by and a Boolean pairs faces by): the box of its edges' samples and a grid over its parameters,
-grown by a quarter of the longest step, and widened to its certified box (`Brep::face_bounds`: its
-edges' `Curve::bounds` grown by their tolerances, and its surface's `bounds_over` the parameters
-its loops reach — `Brep::bounds`, face by face). The quarter step bounds an arc's bulge only
-between samples no more than a semicircle apart; a thread's flank screwed 18 turns, its edges read
-at 17 points more than a turn apart, was boxed short of its sides, so a ray from a point inside the
-thread read no crossing of it there and the point out, and a plane cutting the thread a second time
-kept and dropped its section at once ("a shell of the arrangement is kept on one side of a plane").
-The gate reads every point of each face of the once-cut thread inside its box, every point of the
-section at the second plane where the thread's definition puts it, and both hands' twice-cut
-threads one volume.
+by and a Boolean pairs faces by): it is `Brep::face_bounds` and nothing sampled (#63) — its edges'
+`Curve::bounds` grown by their tolerances, and its surface's `bounds_over` the parameters its loops
+reach, `Brep::bounds` face by face. Read off samples of its edges and a grid, grown by a quarter
+of the longest step, it held an arc's bulge only between samples no more than a semicircle apart,
+and any other curve's by luck; a thread's flank screwed 18 turns, its edges read at 17 points more
+than a turn apart, was boxed short of its sides, so a ray from a point inside the thread read no
+crossing of it there and the point out, and a plane cutting the thread a second time kept and
+dropped its section at once ("a shell of the arrangement is kept on one side of a plane"). And
+grown so, a flat face's box stood a quarter of its longest edge's sixteenth past it, meeting faces
+it comes nowhere near. The second gate reads every point of each face of the once-cut thread inside
+its box, every point of the section at the second plane where the thread's definition puts it, and
+both hands' twice-cut threads one volume.
+
+What reads a box adds the reach it needs and says so: two faces are met where their boxes stand
+within what a shallow meeting is known to (`Tol::on_meeting` at its least sine), a trace runs with
+room about the faces it is for (`boolean`'s `roomy`), and a point is on a face of the class of its
+own surface within `Tol::on_curve` of the box, as far as two surfaces that are one may stand apart.
+Read within the tolerance alone, which the padding had hidden, a piece on a face 5e-7 off its twin's
+had no twin, and two of the arrangement's cells were joined
+(`brep_coincident::blocks_whose_faces_stand_a_hair_apart_are_combined`).
+
+**The parameters a face's loops reach are read once** (`Brep::parameters`, #63): at 17 points along
+each use, widened by what the caller names (`topo::Margin`) — by the largest step between two of
+them for a box, by a sixteenth or to a whole period for what a meeting is sought over, or not at
+all.
 
 ## Whoever asks of a face often reads how far it is tile by tile
 

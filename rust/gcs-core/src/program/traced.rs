@@ -866,7 +866,8 @@ impl<'v> Lowering<'v> {
             Some(Arg::SeedExpr { text, pinned: true, span }) => self.tape(text, *span)?,
             // a carried point's roll stated, `at: τ` (#366): its text, in degrees as `t` is
             Some(Arg::Dim { text, span }) => self.tape(text, *span)?,
-            Some(Arg::Tie { name, span, .. }) if self.vars.contains(name) => {
+            Some(Arg::Tie { name, m, c, span, .. })
+                if (*m, *c) == (1.0, 0.0) && self.vars.contains(name) => {
                 self.tape(name, *span)?
             }
             _ => return Err((Code::E103, span, format!("`{name}` must be pinned in a traced body, \
