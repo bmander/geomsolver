@@ -933,6 +933,22 @@ face is cut at every such value inside it (`boolean::poles_cut`), its pieces no 
 (`Half::pole`: a piece's loop leaves them out, and the result's `close_poles` — a Boolean's, a
 split's and a selection's — lays one between the uses arriving and leaving).
 
+## A corner of a face's outline within a node's width is walked round, its vertex at two places
+
+**Gate:** `swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
+(slow), its fourth parting.
+
+**Where a face's own outline passes a vertex twice within a node's width, its walk is read again with
+the two places apart** (#1104, `boolean`'s `nodes_apart`): two sides of a sheet leaving a corner along
+one another, a crossing within the tolerance of both is one vertex on each, the corner between them.
+Read as one node (`NODE`, a thousandth of the parameters) the outline pinched off its own corner, two
+ways in had one way on, and the face's pieces "do not close". Each arrival of the outline at such a
+node is joined to its nearest departure there, each pair a node of its own, and a cut's end is at the
+nearest of them; no width decides it. Read only where every other walk of a sheet has failed, so no
+face that closes is read otherwise. On the spiroid parted 5.4 rad before half a turn, a wall's vertex
+stood at (0.99991, 0) and (1, 1.3e-5), 5e-4 from the corner in space: refused, and now the solid its
+other partings give, its volume within 1e-10.
+
 ## A way out of a node at a pole is ordered by the surface's rates along its chord
 
 **Gate:** `pinch_points::viviani_through_a_balls_poles`,
