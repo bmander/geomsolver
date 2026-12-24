@@ -25,6 +25,12 @@ tangency's `at: start|end` is the end written, in a chain's arc too: `k tangent(
 names two points at the second joint, and a round beside such an arc is refused whichever joint
 says so.
 
+**[0.241] A line seeded at one point is its rows' to stretch** (#1056). A relation over a line whose
+two ends start in one place (`a := point hint(at: p)`, set off `p` by a distance) is taken and
+solved, the ends started apart where the solve fails from there. Through 0.240 it was refused as
+having no length in space (E061), read off the seed; it is now where both ends are held at one place.
+And a line the rows hold at one point is never solved, whichever way a `sense:` says it runs.
+
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
 lettering; 824 and 1,126 now, the same boat):
