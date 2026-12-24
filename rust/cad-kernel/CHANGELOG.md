@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A round whose ball touches other faces of a smooth side than its crease
+  runs along is built: a boss's foot beside a housing's rounded corner,
+  under its rounded rim, was refused, or rolled on the wall's plane past
+  its edge and 0.8% too large.
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are

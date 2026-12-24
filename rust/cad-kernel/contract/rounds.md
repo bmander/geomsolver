@@ -435,6 +435,32 @@ its crease turned back into the cut's side 5 into the bow — the ball stops 23 
 knuckle, and of the bow's run nothing is taken (109 of 1733 points read otherwise before, the canal
 rolled 57 on to a cap 20 into the bow).
 
+## A contact and its crease over different faces of a side are walked apart
+
+**Gate:** `seams_apart::a_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
+`seams_apart::a_notch_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`.
+
+**Where four faces of a side meet tangent at a point beside a crease, the crease may pass it on one
+side and the ball's contact on the other** (#948 item 4): a housing's wall, the round of its upright
+edge and each one's round of the top rim, a boss standing half out of the wall beside the corner.
+The foot's crease runs up the wall and over the wall's rim onto the top; its ball touches the
+corner's round and its rim. The contact then changes face at no seam that starts at a vertex of the
+crease, so its side is walked for itself (`fillet::smooth::apart`): from the face it stands on over
+the crease's end, across whichever tangent seam it crosses, to the other end. The side's strip is
+what lies between the two walks, a face on each face of the side it lies over, **parted by the seams
+within it, each followed** from where the contact, the crease or an end's cap meets it to where it
+leaves the strip, and from a corner within the strip along every seam there. At an end where the
+contact and the crease stand on different faces the cap crosses the seam between them, its curve
+run on past the cut.
+
+`roll_on` builds a crease this way where a face cuts it off at both ends: first where the ball
+stands on another face than the crease's own over an end — rolled on the crease's own there, the
+ball ran on a surface past its face's edge, and what it added was 0.8% too much with nothing said —
+and otherwise where the crease's own construction refuses it. **Not built this way:** a crease that
+closes or comes to nothing, a side in pieces of one surface, a contact crossing a seam past an end's
+cut, a sharp edge running into the strip, and a crease running along the seam itself; each is refused
+as before.
+
 ## A ring rolled round a loop on one periodic face is seamed along the face's own line through the crease
 
 **Gate:** `post_foot::a_posts_foot_through_a_leaning_wall_is_rounded_round_the_post`.
