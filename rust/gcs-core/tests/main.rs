@@ -134,6 +134,7 @@ mod faces_along;
 mod face_names;
 mod face_sets;
 mod fillet_meridian;
+mod flat;
 mod flat_faces;
 mod flush_decks;
 mod flush_ends;
