@@ -987,6 +987,9 @@ impl Sheet {
     /// step from beside the foot ran along the direction the wall barely moves in, past a run's end,
     /// and was held on its rim — 1.4e-6 off a point of the fan's double curve lying on the wall, and
     /// 6.6e-7 off a vertex, both stepped together and clamped — and faces' loops broke.)
+    ///
+    /// (Public for the tests, which ask it from starts of their own.)
+    #[doc(hidden)]
     pub fn newton(&self,p: V,uv: Uv) -> Uv {
         let [a,b] = self.span();
         let bound = |u: f64| if self.closed { u } else { u.clamp(0.,1.) };
