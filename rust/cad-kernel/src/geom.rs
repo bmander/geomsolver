@@ -1637,11 +1637,15 @@ impl Surface {
     /// **A sheet as one exact net over its own parameters, run on past its edges**: a spline or an
     /// ellipse swept along a line (`swept_net`), or a B-spline sheet run on along its tangents past
     /// each edge as far as its poles are wide (`Net::run_on`), so it reaches past what lies near it
-    /// either way. `None` for any other kind, and for a rational sheet or one not clamped.
-    pub(crate) fn sheet_net(&self) -> Option<super::nurbs::Net> {
+    /// either way; and how far off that net's sheet it stands along its normal, nothing for a
+    /// sheet itself and its distance for a sheet's offset, whose net run on is what the offset is
+    /// off past its own edges. `None` for any other kind, and for a rational sheet or one not
+    /// clamped.
+    pub(crate) fn sheet_net(&self) -> Option<(super::nurbs::Net,f64)> {
         match self {
-            Surface::Extrusion(..) => self.swept_net(),
-            Surface::BSpline(_,n) => run_on_net(n),
+            Surface::Extrusion(..) => self.swept_net().map(|n| (n,0.)),
+            Surface::BSpline(_,n) => run_on_net(n).map(|n| (n,0.)),
+            Surface::Offset(_,n,d) => run_on_net(n).map(|n| (n,*d)),
             _ => None,
         }
     }

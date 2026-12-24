@@ -323,6 +323,49 @@ fn a_smooth_creases_piece_gives_its_contact_with_a_sheet() {
     assert!((took/rim-1.).abs() < 0.01,"the rim took {took}, its sections {rim}");
 }
 
+/// **A round's piece gives where its canal crosses a face's surface past the face**
+/// (`fillet::past`): a top going on tangent into an arc that climbs, and that into a wall, rounded
+/// along one side aslant them. The ball leaves the top where the arc begins and climbs through its plane, so
+/// the canal meets that plane along the contact and, from its end, along where the ball crosses it;
+/// and the wall's plane so, below. Given the contact alone as the whole of the meeting, a body
+/// ending on that plane was met with the round along the contact and nowhere past it, and refused.
+#[test]
+fn a_smooth_creases_piece_gives_where_its_canal_crosses_a_side_past_it() {
+    use cad_kernel::geom::Frame;
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    // the side view, in the plane `y = 0`, its normal the way `−y`
+    let arc = ProfileEdge::Arc {frame:Frame::new([20.,0.,15.],[0.,-1.,0.],[1.,0.,0.]),r:5.,span:Some([-std::f64::consts::FRAC_PI_2,0.])};
+    let names = vec![["foot","fore","brow","wall","rise","top","aft"].map(String::from).to_vec()];
+    let climbs = cad_kernel::build::prism(&Profile {names,origin:[0.;3],normal:[0.,-1.,0.],loops:vec![vec![
+        line([0.,0.,0.],[40.,0.,0.]),line([40.,0.,0.],[40.,0.,25.]),line([40.,0.,25.],[25.,0.,25.]),line([25.,0.,25.],[25.,0.,15.]),
+        arc,line([20.,0.,10.],[0.,0.,10.]),line([0.,0.,10.],[0.,0.,0.])]]},-20.,20.).unwrap();
+    // its side aslant them, so the crease's canal is one along all three faces
+    let aslant = cad_kernel::build::prism(&Profile {names:Vec::new(),origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![
+        line([-5.,-4.5,0.],[45.,10.5,0.]),line([45.,10.5,0.],[45.,15.,0.]),line([45.,15.,0.],[-5.,15.,0.]),line([-5.,15.,0.],[-5.,-4.5,0.])]]},-1.,26.).unwrap();
+    let climbs = combined(&climbs,&aslant,Op::Common,0.).unwrap();
+    let tol = tolerance(climbs.size());
+    let round = roll(&climbs,[10.,0.,10.],1.,tol).unwrap();
+    // the canal's crossing of the top's plane, on both: the stretch on it past the contact
+    let top = round.piece.given().iter().find(|g| (g.surfaces[1].implicit([3.,3.,10.]).abs() < 1e-9) && g.surfaces[1].kind() == "plane")
+        .expect("the canal's meeting with the top");
+    assert!(top.curves.len() > 1,"the contact alone");
+    let mut farthest = 0f64;
+    for c in &top.curves { for i in 0..=64 {
+        let [t0,t1] = cad_kernel::geom::curve_domain(c).unwrap();
+        let p = c.point(t0+(t1-t0)*i as f64/64.);
+        farthest = farthest.max(p[0]);
+        for s in &top.surfaces { assert!(s.implicit(p).abs() <= tol,"{p:?} is {:e} off the {}",s.implicit(p),s.kind()) }
+    } }
+    assert!(farthest > 21.,"it ends at {farthest}, by the seam at 20");
+    let rounded = combined(&climbs,&round.piece,Op::Cut,0.).unwrap();
+    // cut in two along that plane, the round's two parts are the whole of it
+    let slab = |z: [f64;2]| cad_kernel::build::prism(&Profile {names:Vec::new(),origin:[0.;3],normal:[0.,0.,1.],
+        loops:vec![vec![line([-5.,-25.,0.],[45.,-25.,0.]),line([45.,-25.,0.],[45.,25.,0.]),line([45.,25.,0.],[-5.,25.,0.]),line([-5.,25.,0.],[-5.,-25.,0.])]]},
+        z[0],z[1]).unwrap();
+    let parts = [[-5.,10.],[10.,30.]].map(|z| volume(&combined(&rounded,&slab(z),Op::Common,0.).unwrap()));
+    assert!((parts[0]+parts[1]-volume(&rounded)).abs() < 1e-5,"{parts:?} of {}",volume(&rounded));
+}
+
 /// **A boundary written is read back with what is known of it** (`swept::dump`): a round's piece,
 /// the meetings it gives with it, and a solid whose shell is certified; and a trace carried onto its
 /// surfaces with another's parameters (two pipes crossing, moved) keeps them, so its edges run as

@@ -34,6 +34,8 @@ impl System {
     ///   gradient stop above the tolerance) says the stop is in a basin with no solution in it,
     ///   so it is tried from the start, kept if it settles.
     ///
+    /// **A failure** the pass leaves is tried from the start a part at a time (`parts_then_polish`).
+    ///
     /// Nothing clearing its bar, the first pass that settled is kept; nothing settling, the
     /// DogLeg's own pose, status and success stand bit for bit — a failing document's pose is
     /// what the diagnosis reads.  Whether `self`'s x is still `z`'s is the answer: true exactly
@@ -49,7 +51,10 @@ impl System {
     ) -> bool {
         type Bar = fn(&SolveResult) -> bool;
         let stop = z.clone();
-        let tries: Vec<(&[f64], Bar)> = if res.success {
+        // with fewer than two blocks the pass would be this DogLeg again, from the same start
+        let tries: Vec<(&[f64], Bar)> = if self.block_order().blocks.len() < 2 {
+            Vec::new()
+        } else if res.success {
             vec![(&stop[..], |r| r.settled() && r.status == 0), (z0, SolveResult::settled)]
         } else {
             vec![(z0, |r| r.success)]
@@ -64,10 +69,114 @@ impl System {
             }
             passes.push((zb, rb, relb));
         }
+        if !res.success {
+            let mut zp = z0.to_vec();
+            if let Some((rp, relp)) = self.parts_then_polish(sk, &mut zp, opts) {
+                if rp.success {
+                    (*z, *res, *rel) = (zp, rp, relp);
+                    return true;
+                }
+            }
+        }
         if let Some(pass) = passes.into_iter().find(|(_, rb, _)| rb.settled()) {
             (*z, *res, *rel) = pass;
         }
         false
+    }
+
+    /// **Each part of the drawing minimised as it is alone**, then the whole-system DogLeg from
+    /// there; `None` where the drawing is one part.  Parts are the connected components of the
+    /// equations and their unknowns once what the seeds settle (`settled_at`) is held: an instance's
+    /// frame stands where it is drawn from the start and everything in the instance reads it, so
+    /// two pipes through a hull and the hull's own drawing are tied by their frame's origin alone.
+    /// Minimised together they share one trust region, which steps each no further than the worst
+    /// allows, and come to no root inside the iteration limit where each does by itself.  A part
+    /// that comes to none so is taken block by block from where it was drawn, as a drawing that
+    /// is it alone would be, and minimised from there; one that still comes to none leaves the
+    /// others theirs.
+    pub(super) fn parts_then_polish(&mut self, sk: &Sketch, z: &mut [f64], opts: &SolveOpts)
+        -> Option<(SolveResult, f64)> {
+        let (held, met) = self.settled_at(z, opts);
+        let (adj, _) = self.structure();
+        let hard = self.hard_rows();
+        let left: Vec<usize> = (0..adj.len()).filter(|&r| !met[hard[r]]).collect();
+        let reads: Vec<Vec<usize>> = left.iter()
+            .map(|&r| adj[r].iter().copied().filter(|&c| !held[c]).collect()).collect();
+        let of = crate::graph::bipartite_components(&reads, self.n_free);
+        let mut parts: Vec<(Vec<(usize, usize)>, Vec<usize>)> = vec![Default::default(); of.count];
+        for (&r, &k) in left.iter().zip(&of.comp_row) {
+            parts[k].0.push(self.instance_of(hard[r]));
+        }
+        for (c, &k) in of.comp_col.iter().enumerate() {
+            parts[k].1.push(c);
+        }
+        parts.retain(|(instances, cols)| !instances.is_empty() && cols.first().is_some_and(|&c| !held[c]));
+        if parts.len() < 2 {
+            return None;
+        }
+        let (order, compiled) = (self.block_order(), self.framed_consts(sk));
+        let mut pass = Pass::new(sk);
+        pass.solved.extend((0..self.n_free).filter(|&c| held[c]));
+        for (instances, cols) in parts {
+            let sub = self.subset(&instances, &cols);
+            let start: Vec<f64> = cols.iter().map(|&c| z[c]).collect();
+            let (ok, info) = self.solve_block(&sub, z, &start, opts);
+            (pass.nfev, pass.njev) = (pass.nfev + info.nfev, pass.njev + info.njev);
+            if !ok {
+                for (&c, &v) in cols.iter().zip(&start) {
+                    z[c] = v;
+                }
+                for b in order.blocks.iter().filter(|b| cols.binary_search(&b.cols[0]).is_ok()) {
+                    if !self.pass_or_torn(sk, &mut pass, z, b, opts) {
+                        break;
+                    }
+                    pass.solved.extend(b.cols.iter().copied());
+                }
+                let from: Vec<f64> = cols.iter().map(|&c| z[c]).collect();
+                let (_, info) = self.solve_block(&sub, z, &from, opts);
+                (pass.nfev, pass.njev) = (pass.nfev + info.nfev, pass.njev + info.njev);
+            }
+            pass.solved.extend(cols);
+        }
+        for (b, consts) in self.blocks.iter_mut().zip(compiled) {
+            b.consts = consts;
+        }
+        let (mut res, rel) = self.minimise(z, Method::DogLeg, opts);
+        res.method = "parts".into();
+        (res.nfev, res.njev) = (res.nfev + pass.nfev, res.njev + pass.njev);
+        Some((res, rel))
+    }
+
+    /// The compiled constants, where some are read off the pose and a pass reads them again.
+    fn framed_consts(&self, sk: &Sketch) -> Vec<Vec<f64>> {
+        if !reads_pose(sk) {
+            return Vec::new();
+        }
+        self.blocks.iter().map(|b| b.consts.clone()).collect()
+    }
+
+    /// What `z` settles already: the free columns of the blocks, in solve order, whose rows are met
+    /// at `z` and read no column but their own and those settled before them; and those rows, of
+    /// the full residual vector.
+    fn settled_at(&mut self, z: &[f64], opts: &SolveOpts) -> (Vec<bool>, Vec<bool>) {
+        let order = self.block_order();
+        let r = self.residuals(z);
+        let (mut held, mut met) = (vec![false; self.n_free], vec![false; r.len()]);
+        let (adj, _) = self.structure();
+        let hard = self.hard_rows();
+        let mut reads: Vec<&[usize]> = vec![&[]; r.len()];
+        for (cs, &row) in adj.iter().zip(&hard) {
+            reads[row] = cs;
+        }
+        let over = order.over_order.iter().map(|(rows, cols)| (rows, cols));
+        for (rows, cols) in over.chain(order.blocks.iter().map(|b| (&b.rows, &b.cols))) {
+            let own = |c: &usize| held[*c] || cols.binary_search(c).is_ok();
+            if rows.iter().all(|&k| r[k].abs() < opts.acceptance_tol && reads[k].iter().all(own)) {
+                cols.iter().for_each(|&c| held[c] = true);
+                rows.iter().for_each(|&k| met[k] = true);
+            }
+        }
+        (held, met)
     }
 
     /// The block pass from `z`, then the whole-system DogLeg from where it ends — the polish,
@@ -94,42 +203,11 @@ impl System {
             // compiled ones a point it holds on a line turned since is off it by the turn); the
             // compiled ones are put back where it does not, or the polish fails, so a pass not
             // kept leaves the system as it found it
-            let framed = reads_pose(sk);
-            let compiled: Vec<Vec<f64>> = if framed {
-                self.blocks.iter().map(|b| b.consts.clone()).collect()
-            } else {
-                Vec::new()
-            };
-            let mut pass = Pass {
-                framed,
-                bounded: sk.constraints.iter().any(|c| c.bound.is_some() && c.kind.steers())
-                    || !sk.orientations.is_empty(),
-                contacts: holds_contacts(sk),
-                searched: sk.constraints.iter().filter(|c| is_searched(c)).map(|c| c.id)
-                    .collect(),
-                search: None,
-                solved: std::collections::BTreeSet::new(),
-                nfev: 0,
-                njev: 0,
-            };
+            let compiled = self.framed_consts(sk);
+            let mut pass = Pass::new(sk);
             let mut whole = true;
             for b in &order.blocks {
-                // a block finding an unknown number from a contact on an envelope or a meshing is
-                // torn at it first: whole, it can come to a root on another sheet of the envelope
-                // that every word it states allows.  So is one finding it from a row a search
-                // reads (a flank's least area factor, `envelope::regular`): that row reads
-                // nothing until the rest of its block is placed, so whole it comes to no root, and
-                // every start its root is searched from asks the search afresh, far from any
-                // answer it has (#904)
-                let ok = if (pass.contacts || !pass.searched.is_empty())
-                    && self.finds_numbers(sk, &pass.searched, b)
-                {
-                    self.torn(sk, &mut pass, z, b, true, opts)
-                        || self.pass_block(sk, &mut pass, z, b, opts)
-                } else {
-                    self.pass_block(sk, &mut pass, z, b, opts)
-                        || self.torn(sk, &mut pass, z, b, false, opts)
-                };
+                let ok = self.pass_or_torn(sk, &mut pass, z, b, opts);
                 if !ok {
                     whole = false;
                     break;
@@ -157,6 +235,28 @@ impl System {
             res.njev += njev;
         }
         (res, rel)
+    }
+
+    /// One block of the pass (`pass_block`), or torn at its unknown numbers (`torn`) where it
+    /// comes to no root whole.  A block finding an unknown number from a contact on an envelope or
+    /// a meshing is torn at it first: whole, it can come to a root on another sheet of the
+    /// envelope that every word it states allows.  So is one finding it from a row a search reads
+    /// (a flank's least area factor, `envelope::regular`): that row reads nothing until the rest
+    /// of its block is placed, so whole it comes to no root, and every start its root is searched
+    /// from asks the search afresh, far from any answer it has (#904).
+    fn pass_or_torn(
+        &mut self,
+        sk: &Sketch,
+        p: &mut Pass,
+        z: &mut [f64],
+        b: &SolveBlock,
+        opts: &SolveOpts,
+    ) -> bool {
+        if (p.contacts || !p.searched.is_empty()) && self.finds_numbers(sk, &p.searched, b) {
+            self.torn(sk, p, z, b, true, opts) || self.pass_block(sk, p, z, b, opts)
+        } else {
+            self.pass_block(sk, p, z, b, opts) || self.torn(sk, p, z, b, false, opts)
+        }
     }
 
     /// One block of the pass: minimised from where `z` has it, its contacts seeded first where
@@ -760,6 +860,23 @@ struct Pass {
     solved: std::collections::BTreeSet<usize>,
     nfev: i32,
     njev: i32,
+}
+
+impl Pass {
+    /// A pass over `sk`, nothing solved yet.
+    fn new(sk: &Sketch) -> Pass {
+        Pass {
+            framed: reads_pose(sk),
+            bounded: sk.constraints.iter().any(|c| c.bound.is_some() && c.kind.steers())
+                || !sk.orientations.is_empty(),
+            contacts: holds_contacts(sk),
+            searched: sk.constraints.iter().filter(|c| is_searched(c)).map(|c| c.id).collect(),
+            search: None,
+            solved: std::collections::BTreeSet::new(),
+            nfev: 0,
+            njev: 0,
+        }
+    }
 }
 
 /// How many unknowns a block is torn at, at most (`System::torn`).

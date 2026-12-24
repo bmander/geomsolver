@@ -541,7 +541,13 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
             cx.map.record(st, super::source_map::Made::Con(id));
         }
     }
-    region_or_row(cx, &r, st, c, term_name)
+    let sought = c.kind == CKind::PointOnSpline && left_out[2];
+    let before = cx.sk.constraints.len();
+    let done = region_or_row(cx, &r, st, c, term_name);
+    if sought {
+        cx.sought.extend(cx.sk.constraints[before..].iter().map(|c| c.id));
+    }
+    done
 }
 
 /// **A point a frame carries** (#383): `X coincident(under: f, seen_from: g, t == τ) x` is the

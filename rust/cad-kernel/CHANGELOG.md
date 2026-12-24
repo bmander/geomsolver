@@ -8,6 +8,18 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A solid walled by spline sheets that meet along sharp edges is shrunk,
+  hollowed and shelled, each wall swept as a slab run on past its edges:
+  a hull's inside was refused.
+- A round that ends on a sheet's offset is cut off at it, and two offsets
+  of one sheet as far off it are one surface.
+- A round between two faces with no names is no longer taken to end on
+  one of its own sides.
+- The round of a smooth crease gives the Booleans where its canal crosses
+  a side's surface again past the face: the transom's plane beyond a
+  hull's corner was searched, and refused.
+- A body grown, shrunk or hollowed by a recipe's node is made once however
+  many bodies are built on it.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges

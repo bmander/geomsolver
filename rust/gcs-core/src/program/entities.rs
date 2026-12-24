@@ -1451,6 +1451,67 @@ pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet
     }
 }
 
+/// **A sheet's curve starts where the sheet is** (`side at s`, [0.267]): each control point of one
+/// at the place its rail has at the number it is read at, that number's seed where it is an
+/// unknown, in the plane it is drawn in as that is placed.  So a waterline read high up a hull
+/// starts there and not at the keel, whose control points it was minted at.  `read` says whether
+/// a constraint was made by such a reading.  A contact with a curve so moved, its place along it
+/// `sought` and not written, is sought again: the piece of the curve it is compiled on is the one
+/// it is on, not the one that lay nearest at the keel.
+pub(super) fn sheet_seeds(
+    sk: &mut Sketch, held: &BTreeSet<u32>, sought: &BTreeSet<u32>, read: impl Fn(u32) -> bool,
+) {
+    use crate::constraints::{Arg, CKind};
+    let starts: Vec<(usize, [f64; 3])> = sk.constraints.iter()
+        .filter(|c| !c.claim && read(c.id))
+        .filter_map(|c| match c.args[..] {
+            // (a ruled sheet's rails are lines)
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..]
+                if matches!(c.kind, CKind::PointAlongLine | CKind::PointAlongLine3) =>
+            {
+                let l = &sk.lines[on.i()];
+                let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
+                let v = sk.params[t as usize].value;
+                Some((p.i(), std::array::from_fn(|k| a[k] + (b[k] - a[k]) * v)))
+            }
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..] if c.kind == CKind::PointOnTraced => {
+                let place = [sk.params[t as usize].value, 0.0];
+                crate::traced::reading(sk, on.i(), place, crate::traced::Need::Point)
+                    .map(|r| (p.i(), r.position))
+            }
+            _ => None,
+        })
+        .collect();
+    if starts.is_empty() {
+        return;
+    }
+    let moved: BTreeSet<u32> = starts.iter().map(|&(p, _)| p as u32).collect();
+    let seeds = Seeds::new(sk, held);
+    for (p, at) in starts {
+        let own = sk.entity_params(EntRef::point(p));
+        match sk.plane_of(p) {
+            Some(view) => {
+                let (u, v) = sk.on_view_sheet(at, Some(view));
+                own.iter().zip([u, v]).for_each(|(&q, x)| seeds.write(sk, q, x));
+            }
+            None => own.iter().zip(at).for_each(|(&q, x)| seeds.write(sk, q, x)),
+        }
+    }
+    let places: Vec<(u32, f64)> = sk.constraints.iter().filter(|c| sought.contains(&c.id))
+        .filter_map(|c| match c.args[..] {
+            [_, Arg::Ent(s), Arg::Param(t), ..]
+                if sk.splines[s.i()].ctrl.iter().any(|p| moved.contains(p)) =>
+            {
+                Some((t, crate::constraints::seed_param(sk, c.kind, &c.args, 2)))
+            }
+            _ => None,
+        })
+        .collect();
+    for (t, x) in places {
+        seeds.write(sk, t, x);
+    }
+}
+
 /// **The points nothing seeded** (#904 A13): each the source wrote no seed for that still stands
 /// where `scatter` minted it — no hint, no place, no walk, no hold, no copy's turn moved it.  Its
 /// seed is the bearing of its creation order, and says nothing of where the drawing has it: a

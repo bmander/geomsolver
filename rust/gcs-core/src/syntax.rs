@@ -344,6 +344,13 @@ pub struct Stmt {
     pub chained: Chained,
 }
 
+impl Stmt {
+    /// Whether this is a reading at an instant, `sec := side at v`.
+    pub fn reads_at(&self) -> bool {
+        matches!(&self.kind, StmtKind::Decl(d) if d.carried.is_some())
+    }
+}
+
 /// How a desugared statement belongs to its written chain. Editors use this to
 /// remove a relation without leaving an invalid joint or prefix.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1452,7 +1459,7 @@ impl AngularSpan {
 
 /// **What a reading over an interval names it by** (#391 S2): `over t in (a, b)`, the parameter's
 /// name and its interval written in place — the ends the reading's `from`/`to` — or `over t`, a
-/// parameter the document declares (`param t: Angle over (a, b)`), whose ends the flattener
+/// parameter declared where it is read (`param t: Angle over (a, b)`), whose ends the flattener
 /// writes in (`declared`).
 #[derive(Clone, Debug)]
 pub struct RunsOver {

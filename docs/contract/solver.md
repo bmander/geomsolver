@@ -596,6 +596,21 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   pass on an unsettled DogLeg: a failure from the start, kept if it succeeds; a limit stop from
   the stop, kept if it converges (status 0), else from the start, kept if it settles, else the
   first pass that settled, else the stop bit for bit. Drags (`retry` off) never see it.
+  **A failure the pass leaves is tried a part at a time** (`parts_then_polish`, method `parts`):
+  what the start settles already is held (`settled_at`: a block whose rows are met there and read
+  only what is settled, in solve order), the rest falls into the connected components of its
+  equations and unknowns, each is minimised alone from where it was drawn — by blocks where whole
+  it comes to no root — and the whole system from there; kept only where it succeeds. Two chain
+  pipes through a hull, a cabin and a hull's own drawing are tied only by their frames' origins,
+  which stand from the start, and minimised at once they share a trust region that steps each no
+  further than the worst allows: every part added to an assembly so cost the others their
+  iterations, and a boat whose parts each solved in tens of steps failed at a hundred.
+  `block_solve::parts_tied_by_what_the_seeds_settle_are_solved_as_each_is_alone` is the gate.
+  **And as soon as the whole is slow** (`System::whole_or_parts`): a document's whole-system
+  DogLeg not come out in `PATIENCE` (25) iterations gives way to the parts, kept where they settle,
+  and runs from the start to its limit only where they do not, or the drawing is one part.  A boat
+  of a hull, a cabin and fittings ran the whole to its limit twice, then its parts in the time of
+  one of those iterations, at every solve its elaboration makes.
   **Only a settled solve is an answer** (#449): a recovery of a failed document solve
   (`RECOVERIES`, `System::recompiled`) is kept only where it settles — a remesh
   (`recompiled`'s `nearer`) also where it ends nearer to holding, still a failure, so that what is

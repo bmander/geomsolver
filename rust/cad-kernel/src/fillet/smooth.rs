@@ -1000,11 +1000,19 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let canal = out.faces().iter().map(|f| &f.surface).find(|s| matches!(s,Surface::BSpline(_,n) if **n == net)).cloned();
     if let Some(canal) = canal {
         for k in 0..2 {
+            // (each surface once, however many of its faces the contact runs over)
             for (i,&f) in faces_in_turn[k].iter().enumerate() {
                 let s = &b.faces()[f].surface;
-                let on: Vec<BSpline> = on_face[k][i].iter().map(|&(_,span)| contacts[k].segment(span)).collect();
-                if !analytic(s) && !on.iter().all(|c| super::lies_on(c,s,tol)) { continue }
-                let curves = on.into_iter().map(|c| Curve::BSpline(Arc::new(c))).collect();
+                let same = |g: usize| b.faces()[g].surface == *s;
+                if faces_in_turn[k][..i].iter().any(|&g| same(g)) { continue }
+                let on: Vec<[f64;2]> = faces_in_turn[k].iter().zip(&on_face[k]).filter(|(&g,_)| same(g))
+                    .flat_map(|(_,on)| on.iter().map(|&(_,span)| span)).collect();
+                let contact: Vec<BSpline> = on.iter().map(|&span| contacts[k].segment(span)).collect();
+                // (and where the canal crosses it past the face, the ball off it: a sheet ends there)
+                let past = if analytic(s) { super::past::crossed(&net,s,k,&on,tol) }
+                    else { contact.iter().all(|c| super::lies_on(c,s,tol)).then(Vec::new) };
+                let Some(past) = past else { continue };
+                let curves = contact.into_iter().map(|c| Curve::BSpline(Arc::new(c))).chain(past).collect();
                 out.give(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],curves,touches:Vec::new()});
             }
         }

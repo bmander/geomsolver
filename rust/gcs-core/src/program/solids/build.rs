@@ -182,7 +182,8 @@ fn family(
 /// face family whose station is the drawing itself, its running number the parameter, held where
 /// the drawing stands — the interval's start (#391 S4) — and solved again at every other station.
 /// What the face is drawn of, and what that reads, is what moves: every entity of the drawing is
-/// the station's, and the part its face reaches is what each station solves (`solid::family`).
+/// the station's — of the instance whose body declares the parameter (`hull.v`), where one does —
+/// and the part its face reaches is what each station solves (`solid::family`).
 fn drawn_family(
     sk: &Sketch,
     res: &Resolver,
@@ -191,11 +192,13 @@ fn drawn_family(
     say: &mut impl FnMut(Code, Span, String),
 ) -> Option<SolidDef> {
     let Some(running) = sk.parameters.get(&over.text).cloned() else {
-        say(Code::E103, over.span, format!("`{}` names no parameter the document declares",
+        say(Code::E103, over.span, format!("`{}` names no parameter declared here",
                                            over.text));
         return None;
     };
-    let made = res.of.values().copied().filter(|e| e.kind != EntKind::Motion);
+    let body = over.text.rsplit_once('.').map_or(String::new(), |(p, _)| format!("{p}."));
+    let made = res.of.iter().filter(|(k, _)| k.starts_with(&body)).map(|(_, &e)| e)
+        .filter(|e| e.kind != EntKind::Motion);
     Some(SolidDef::Family { face, station: station(sk, made, &[face]), over: running,
                             legs: Vec::new() })
 }

@@ -793,3 +793,39 @@ y := Leaned(l)
     // from the origin, held where the frame's `y` is: they meet, and it is placed once
     read(&src("0"));
 }
+
+/// **A part placed by two of its axes inside a component states nothing twice** ([0.267],
+/// `parts::stands_over`): the frame an instance stands in is held square by a row of the
+/// language's own, which two axes stated along square directions say already, so
+/// `t.std.top aligned std.top` was a false E109 in a component where it is the usual mate at the
+/// top level.  One axis and an angle still take the row, one axis alone still leaves the turn
+/// free, and a third relation past the two axes is still said.
+#[test]
+fn a_part_placed_by_two_axes_in_a_component_states_nothing_twice() {
+    let src = |mate: &str| format!("\
+unit mm
+use std
+use std.place (aligned, raised)
+component Thing() {{ in std.top {{ p := fix((1mm, 2mm)) point }} }}
+component Near() {{
+  t := Thing()
+  t.std.origin raised(d: 3mm, along: std.x) std.origin
+  {mate}
+}}
+n := Near()
+");
+    for mate in [
+        "t.std.top aligned std.top",
+        "t.std.x parallel(sense: same) std.x\n  t.std.z parallel(sense: same) std.z",
+        "t.std.z parallel(sense: same) std.z\n  std.x angle(0deg, about: std.z) t.std.x",
+    ] {
+        let got = errors(&src(mate));
+        assert!(got.is_empty(), "{mate}: {got:?}");
+    }
+    let codes = |mate: &str| -> Vec<String> {
+        errors(&src(mate)).into_iter().map(|(code, ..)| code).collect()
+    };
+    assert_eq!(codes("t.std.z parallel(sense: same) std.z"), ["E108"]);
+    let past = codes("t.std.top aligned std.top\n  t.std.x perpendicular std.z");
+    assert!(!past.is_empty() && past.iter().all(|c| c == "E109"), "{past:?}");
+}

@@ -509,6 +509,16 @@ curve has its Jacobian in the profile's columns against central differences; and
   shared control points meet.  Its curve at a plane's roll is planar when its items lie in
   parallel planes; the plane's equations then repeat what the rails say (said twice, consistent).
   A sheet is mirrored by name (`port mirrored(front)`, [0.238], [language.md](language.md)).
+  **Its curve starts where the sheet is** ([0.267], `entities::sheet_seeds`): once the planes are
+  placed, each control point goes to where its rail is at the number it is read at — that number's
+  seed where it is an unknown, `skin at s` with `s: hint(0.69)` — and a contact with that curve
+  whose place along it nothing wrote (`Elab::sought`) is sought again there.  Minted at the first
+  item, the curve lay at the keel, a contact with it was compiled on the span nearest its point
+  *there*, and the solve that followed met the point on that span's cubic run on past its knots.
+  **Two contacts with rails of one sheet share a number** ([0.267], `infer::one_basis`): splines
+  over one basis are one place's to read, so `coincident(t == s)` a rail and `skin at s` are.
+  Gates: `sheets_over_curves::a_sheet_is_read_where_a_height_finds_it`,
+  `sheets_over_curves::a_contact_with_a_sheets_curve_starts_on_the_span_it_is_on`.
   Gate: `tests/sheets_over_curves.rs` — the curve at 0.4 is the tensor product (Bernstein's basis)
   to 1e-9; a loft over the sheet is the loft over its rails written by hand to 1e-12 and the same
   written before its curves; the lens of two sheets sharing their ends is twice the half each

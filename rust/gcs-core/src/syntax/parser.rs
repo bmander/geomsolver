@@ -696,13 +696,13 @@ impl<'a> P<'a> {
     }
 
     /// The source from here up to what ends it outside every bracket — `stop`, a closing bracket
-    /// or the line's end (`words::level_end`) — as written, trimmed; `what` is said where nothing
-    /// is written.
+    /// (a brace as well, where a block written on one line ends) or the line's end
+    /// (`words::level_end`) — as written, trimmed; `what` is said where nothing is written.
     pub(super) fn raw_until(&mut self, stop: impl Fn(&Tok) -> bool, what: &str)
         -> Option<(String, Span)> {
         let from = self.here().lo as usize;
         // a scan begun past the tokens ends where it began
-        self.i = level_end(&self.t, self.i, self.t.len(), Brackets::Expr, stop).max(self.i);
+        self.i = level_end(&self.t, self.i, self.t.len(), Brackets::All, stop).max(self.i);
         let text = self.text_from(from).trim().to_string();
         if text.is_empty() {
             self.fail(what);

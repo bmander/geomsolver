@@ -194,7 +194,8 @@ pub enum BlockMode {
     /// After a whole-system DogLeg that did not settle (`SolveResult::settled`) and before the LM
     /// retry, only with `retry`: kept only if it succeeds after a failure, and only if it settles
     /// after a stop on the iteration limit (`System::block_rescue`).  A document the whole-system
-    /// solve settles never sees it, so it solves to the same bits it always did.
+    /// solve settles never sees it, so it solves to the same bits it always did.  A failure is
+    /// tried a part at a time as well, whatever its blocks.
     Rescue,
     /// Before the whole-system DogLeg — the block pass and its polish first, with the plain
     /// DogLeg and then LM as the retries.  For measuring; not the default.
@@ -279,6 +280,10 @@ enum Retry {
 
 /// The retries, in the order they are tried.
 const RETRIES: [Retry; 3] = [Retry::Rescue, Retry::DogLeg, Retry::Lm];
+
+/// How many iterations a document's whole-system DogLeg runs before its parts are tried apart
+/// (`System::whole_or_parts`): a drawing seeded near where it solves takes ten or twenty.
+const PATIENCE: i32 = 25;
 
 impl Default for SolveOpts {
     fn default() -> SolveOpts {
@@ -626,6 +631,10 @@ impl System {
         let mut z = z0.clone();
         let (mut res, mut rel) = if dogleg && opts.blocks == BlockMode::First {
             self.blocks_then_polish(sk, &mut z, &opts)
+        } else if dogleg && opts.blocks == BlockMode::Rescue && opts.retry
+            && opts.max_iter > PATIENCE
+        {
+            self.whole_or_parts(sk, &mut z, &opts)
         } else {
             self.minimise(&mut z, opts.method, &opts)
         };
@@ -671,15 +680,35 @@ impl System {
         res
     }
 
+    /// The whole-system DogLeg from `z`, and where it has not come out in `PATIENCE` iterations the
+    /// drawing's parts first (`blocks::parts_then_polish`): a drawing of several, tied by no more
+    /// than what its seeds settle, is as quick to solve as its slowest part, and whole it goes at
+    /// the pace of all of them together.  Where it is one part, or its parts do not settle alone,
+    /// it is the whole-system DogLeg from the start, as it was.
+    fn whole_or_parts(&mut self, sk: &Sketch, z: &mut Vec<f64>, opts: &SolveOpts)
+        -> (SolveResult, f64) {
+        let z0 = z.clone();
+        let brief = SolveOpts { max_iter: PATIENCE, ..*opts };
+        let (res, rel) = self.minimise(z, Method::DogLeg, &brief);
+        if res.status != 4 {
+            return (res, rel);
+        }
+        let mut zp = z0.clone();
+        if let Some((mut apart, rel)) = self.parts_then_polish(sk, &mut zp, opts) {
+            if apart.settled() {
+                *z = zp;
+                (apart.nfev, apart.njev) = (apart.nfev + res.nfev, apart.njev + res.njev);
+                return (apart, rel);
+            }
+        }
+        *z = z0;
+        self.minimise(z, Method::DogLeg, opts)
+    }
+
     /// Whether a DogLeg solve ending at `res` is tried again by `retry` (`RETRIES`).
     fn wants(&mut self, retry: Retry, res: &SolveResult, opts: &SolveOpts) -> bool {
         match retry {
-            // with fewer than two blocks the pass would be this DogLeg again, from the same start
-            Retry::Rescue => {
-                opts.blocks == BlockMode::Rescue
-                    && !res.settled()
-                    && self.block_order().blocks.len() >= 2
-            }
+            Retry::Rescue => opts.blocks == BlockMode::Rescue && !res.settled(),
             Retry::DogLeg => opts.blocks == BlockMode::First && !res.success,
             Retry::Lm => !res.success,
         }

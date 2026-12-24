@@ -18,6 +18,7 @@ use std::sync::Arc;
 use crate::tolerant::Tol;
 
 mod overrun;
+mod past;
 mod smooth;
 pub use smooth::{rolls_cut,rolls_on};
 pub(crate) use smooth::{roll_whole,whole_key};
@@ -3180,7 +3181,8 @@ fn end_at(b: &Brep,by: &[Vec<usize>],sides_faces: &[Vec<usize>;2],chain: &[usize
     // its parting plane (#245), where the run turns and the canal each side would meet the other's
     // in a mitre
     let along = |g: usize| goes_on(b,g,p,m);
-    let side_named = |g: usize| sides_faces.iter().flatten().any(|&s| b.faces()[s].name == b.faces()[g].name);
+    // (a body's faces may have no names: two of those are not one face's pieces for it)
+    let side_named = |g: usize| !b.faces()[g].name.is_empty() && sides_faces.iter().flatten().any(|&s| b.faces()[s].name == b.faces()[g].name);
     let turning: Vec<usize> = faces.iter().copied().filter(|&g| !along(g)).collect();
     if !turning.is_empty() && turning.iter().all(|&g| side_named(g)) {
         return Err(KernelError::failed(format!("the fillet of {} turns where each face's pieces meet (as a drafted side's do at its parting \

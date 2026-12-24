@@ -4,6 +4,27 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.267] Parts that own what they are drawn over.** #3DBenchy was one drawing of 900 lines, every
+part placed by world coordinates; it is a hull, a cabin and its fittings now, each a module drawn on
+its own frame and placed by what it stands on, and a number changed in one moves what it is of.
+What a component could not say, it can:
+
+- *A component declares the number its body runs over*: `param v: Scalar over (0, 1)` among its own
+  statements, each instance's own (`hull.v`), so a loft stands in the part it makes.  Through 0.266
+  it was a syntax error, and a face family stood in the document alone.
+- *A sheet is read at a number that is found*: `water := skin at s`, `s` an unknown, the curve
+  starting at the sheet where `s`'s seed is and a contact with it on the span it is on.  Through
+  0.266 two rails of a sheet read at one unknown were E040, and the curve started at the first item.
+- *A body shrunk names its faces by the ones they line* (`std.rounds.Grown(b, d: -2mm)`), so a round
+  is written between them, and one walled by splines is built: a hull's inside.
+- *A block on one line may end in a reading*, `in lv { sec := side at v }`: the number ran on
+  through the brace.
+- A part placed by two of its axes inside a component, and a sheet's curve drawn in a component's
+  plane, are no longer said to be stated twice (E109, which was wrong).
+
+And a drawing whose parts are tied only by the frames they stand in is solved a part at a time where
+it does not come out at once: each part an assembly gained made the others harder to reach.
+
 **[0.252] Two planes, in either order.** A point standing in space that statements put on two
 planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
 relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane

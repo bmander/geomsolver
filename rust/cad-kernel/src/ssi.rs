@@ -473,6 +473,9 @@ pub(crate) fn same_within(a: &Surface,b: &Surface,tol: Tol) -> bool {
             x == y || one_screwed_circle(bx,by,tol),
         (Surface::Plane(p),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Plane(p)) => net_in_plane(&n,&p,tol),
         (Surface::BSpline(_,m),Surface::BSpline(_,n)) => one_net(&m,&n,tol) || nets_in_one_plane(&m,&n,tol),
+        // (a sheet's offset is one with an offset of the same sheet, or of it run on, as far off
+        // it: a wall and the end of a round's piece cut off at it)
+        (Surface::Offset(_,m,d),Surface::Offset(_,n,e)) => (d-e).abs() <= tol.length() && one_net(&m,&n,tol) && one_off(&m,d,&n,e,tol),
         (Surface::Cylinder(c,r),Surface::BSpline(_,n)) | (Surface::BSpline(_,n),Surface::Cylinder(c,r)) => {
             let z = unit(c.z);
             net_on_quadric(&n,&|x| { let q = sub(x,c.o); let h = dot(q,z); dot(q,q)-h*h-r*r },r.abs(),tol)
@@ -612,6 +615,17 @@ fn one_net(m: &super::nurbs::Net,n: &super::nurbs::Net,tol: Tol) -> bool {
     let at = |k: usize,s: [f64;2]| s[0]+(s[1]-s[0])*k as f64/2.;
     if (0..3).any(|i| (0..3).any(|j| distance(m.point(at(i,u),at(j,v)),n.point(at(i,u),at(j,v))) > tol.length())) { return false }
     same(&m.segment(u,v),&n.segment(u,v))
+}
+
+/// Whether two nets that are one (`one_net`) are one moved along their normals too, `d` off the one
+/// and `e` off the other: poles a hair apart lean a normal by a hair over the net's rate, which the
+/// distance multiplies, read at a few points of the domain they share.
+fn one_off(m: &super::nurbs::Net,d: f64,n: &super::nurbs::Net,e: f64,tol: Tol) -> bool {
+    let ([[a0,a1],[b0,b1]],[[c0,c1],[d0,d1]]) = (m.domain(),n.domain());
+    let (u,v) = ([a0.max(c0),a1.min(c1)],[b0.max(d0),b1.min(d1)]);
+    let at = |k: usize,s: [f64;2]| s[0]+(s[1]-s[0])*k as f64/4.;
+    let off = |net: &super::nurbs::Net,d: f64,[u,v]: [f64;2]| { let (p,su,sv) = net.d1(u,v); add(p,scale(unit(cross(su,sv)),d)) };
+    (0..5).all(|i| (0..5).all(|j| { let x = [at(i,u),at(j,v)]; !(distance(off(m,d,x),off(n,e,x)) > tol.length()) }))
 }
 
 /// **A sheet lying in a plane is that plane** (#780 C4): a B-spline surface, rational or not, lies

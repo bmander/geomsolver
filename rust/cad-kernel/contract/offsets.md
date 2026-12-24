@@ -287,6 +287,25 @@ the crease lies along its arc's wall whole; a sheet's, exact between its normals
 Shrunk (`offset::shrunk`) is the dual, the solid less the inward sweeps and the tubes and balls of
 its concave creases and corners.
 
+## A sheet's face within a solid is swept as a slab run on past its edges
+
+**Gate:** `brep_offset::a_solid_of_sheets_is_shrunk_and_hollowed`.
+
+**A solid walled by spline sheets that meet along sharp edges is shrunk by the slabs of its walls**
+(`offset::slabs`; a hull's flanks and transom, drawn in by its shell). A face's own sweep starts on
+the face and its walls stand on the face's edges, where its neighbours' stand too: contacts along a
+curve of each that no Boolean settles. So where every edge of such a face is convex and the face is
+the whole of a box of its parameters, its sheet is run on past each side along its rate there far
+enough that its moved copy has left the solid, and swept from a quarter of `d` outside the face
+(`PROUD`) to `d` within it. That takes nothing the shrinking keeps: the sheet run on lies outside the
+solid, so the normal from a point of it to a point of the solid crosses the boundary on its way, and
+the point is within `d` of the boundary. A plane beside such a face is swept as the slab of a
+rectangle past the whole solid, where the solid lies all to one side of it. A sheet whose edge turns
+too slowly for a slab to leave by, or that comes back into the solid run on, is swept as any other
+face is. A hollow open at a face is cut by the same slabs (`offset::rims`). The gate checks a lens of
+two parabolic walls, shrunk and hollowed through its cap, against its section integrated between the
+walls' parallel curves, to 1e-9.
+
 ## A round swept past its radius stops at its centre
 
 **Gate:** `brep_offset::rounds_offset_past_their_radius_in_one_step`,
