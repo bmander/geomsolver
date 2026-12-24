@@ -560,8 +560,8 @@ fn lift_arg(sk: &Sketch, kind: SpecKind, a: &CArg) -> Option<Arg> {
         // nobody drew — or as the name it is shared under (`t == s`): `Sketch::owned_arg`
         CArg::Param(i) => return lift_arg(sk, kind, &sk.owned_arg(*i)),
         CArg::Seed { value, pinned } => Arg::Seed { value: *value, pinned: *pinned },
-        CArg::Shared { name, seed } => {
-            Arg::Tie { name: name.clone(), seed: *seed, span: Span::default() }
+        CArg::Shared { name, seed, m, c } => {
+            Arg::Tie { name: name.clone(), seed: *seed, m: *m, c: *c, span: Span::default() }
         }
         // a dimension is written as it was written: `h = w / 2` and `3 1/8` each tell a reader
         // what 40 and 3.125 do not

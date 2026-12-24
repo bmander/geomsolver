@@ -20,6 +20,11 @@ holes and all, exactly, where the drawing stands, so it is claimed and drives no
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
 
+**[0.257] A contact's place tied to an unknown.** `q coincident(t == s + 120deg) path` stands 120
+further along the path than `p coincident(t == s) path`: a pin may be a number times a declared
+unknown plus a number, `t == 2 * s - 30deg`, the place worked out from the unknown and no equation
+added.  Through 0.256 a pin over an unknown was the bare name, and anything else E103 (#75).
+
 **[0.253] A corner between elements declared apart.** `l1 -> l2`, both named, threads the two as a
 chain declaring them would: `l1 := line`, `l2 := line`, `l1 -> l2` is `(l1 := line) -> (l2 :=
 line)`, three points and one of them shared, wherever in the body the declarations stand.  Chains of

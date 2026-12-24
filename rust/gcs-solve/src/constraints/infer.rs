@@ -374,12 +374,15 @@ fn shared_on_one_curve(
     args: &[Arg],
     named: &dyn Fn(EntRef) -> String,
 ) -> Result<(), String> {
-    let Some(name) = args.iter().find_map(|a| match a {
-        Arg::Shared { name, .. } => Some(name),
+    let Some((name, m, c)) = args.iter().find_map(|a| match a {
+        Arg::Shared { name, m, c, .. } => Some((name, *m, *c)),
         _ => None,
     }) else {
         return Ok(());
     };
+    if !(m.is_finite() && c.is_finite() && m != 0.0) {
+        return Err(format!("a place tied to `{name}` is a number times it, not 0, and a number"));
+    }
     let Some(here) = contact_carrier(kind, args) else {
         return Err(format!("`{name}` names a contact's place along a curve, and this \
             relation's unknown runs along none"));
