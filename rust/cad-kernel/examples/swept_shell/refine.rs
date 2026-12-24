@@ -151,6 +151,55 @@ impl Arc<'_> {
     }
 }
 
+impl Arc<'_> {
+    /// Stations where the arc between two others crosses a knot at which
+    /// its arguments turn a corner.
+    fn crossings(&self, a: &Seam, b: &Seam, knots: &[[Vec<f64>; 2]; 2]) -> Vec<(f64, Seam)> {
+        let mut found = vec![];
+        for s in 0..2 {
+            for k in 0..2 {
+                let (x, y) = (a.sides[s].args[k], b.sides[s].args[k]);
+                let near = 1e-9 * (y - x).abs().max(1e-6);
+                for &c in &knots[s][k] {
+                    if (c - x).min(y - c).max((x - c).min(c - y)) <= near {
+                        continue;
+                    }
+                    let at = |f: f64| {
+                        let mix = |p: V, q: V| add(scale(p, 1. - f), scale(q, f));
+                        let mut z = *a;
+                        z.point = mix(a.point, b.point);
+                        z.tangent = normalised(sub(b.point, a.point))?;
+                        for i in 0..2 {
+                            z.sides[i].args = mix(a.sides[i].args, b.sides[i].args);
+                            z.sides[i].normal = normalised(mix(a.sides[i].normal, b.sides[i].normal))?;
+                        }
+                        (self.correct(&mut z)? < 5. * self.close).then_some(z)
+                    };
+                    let (mut lo, mut hi) = (0., 1.);
+                    let mut best = None;
+                    for _ in 0..40 {
+                        let f = 0.5 * (lo + hi);
+                        let Some(z) = at(f) else { break };
+                        if (z.sides[s].args[k] < c) == (x < c) {
+                            lo = f;
+                        } else {
+                            hi = f;
+                        }
+                        best = Some((f, z));
+                    }
+                    if let Some((f, mut z)) = best {
+                        if (z.sides[s].args[k] - c).abs() < 1e-6 * (y - x).abs() {
+                            z.sides[s].args[k] = c;
+                            found.push((f, z));
+                        }
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
 /// The least x with A x = r, damped at rounding.
 fn least(a: &[[f64; 6]; 6], r: &[f64; 6]) -> Option<[f64; 6]> {
     let mut m = [[0.; 7]; 6];
@@ -237,6 +286,20 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
             }
         }
     }
+    let knots = [0, 1].map(|s| super::shell::creases(&arc.sides[s]));
+    let mut split = vec![out[0]];
+    for w in out.windows(2) {
+        let mut on = arc.crossings(&w[0], &w[1], &knots);
+        on.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let far = |a: &Seam, b: &Seam| distance(a.point, b.point) > 1e-6;
+        for (_, z) in on {
+            if far(&z, &split[split.len() - 1]) && far(&z, &w[1]) {
+                split.push(z);
+            }
+        }
+        split.push(w[1]);
+    }
+    out = split;
     let mut kept: f64 = 0.;
     let mut open = vec![true; out.len() - 1];
     for pass in 0..16 {
@@ -278,9 +341,11 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
                         continue;
                     }
                     for k in 0..2 {
-                        // The coordinates must also vary smoothly.
-                        let d = [0, 1, 2].map(|i| (z.sides[k].args[i] - guess.sides[k].args[i]) * arc.size[k][i]);
-                        moved = moved.max(0.2 * norm(d));
+                        // The coordinates must also keep up with the point.
+                        let d = [0, 1, 2].map(|i| z.sides[k].args[i] - guess.sides[k].args[i]);
+                        let Some((_, t, ..)) = arc.sides[k].jet(z.sides[k].args) else { continue };
+                        let image = (0..3).fold([0.; 3], |v, i| add(v, scale(t[i], d[i])));
+                        moved = moved.max(distance(image, sub(z.point, guess.point)));
                     }
                     done = Some((z, e, moved > tol || count == 2 || f != 0.5));
                     break;
@@ -299,6 +364,13 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         }
         out = next;
         open = fresh;
+        // A cubic over uneven steps strays, so none is long beside its
+        // neighbour.
+        let step: Vec<f64> = out.windows(2).map(|w| distance(w[0].point, w[1].point)).collect();
+        for i in 0..step.len() {
+            let beside = step[i.max(1) - 1].min(step[(i + 1).min(step.len() - 1)]);
+            open[i] |= step[i] > 4. * beside.max(5e-3);
+        }
         if out.len() < least {
             open.fill(true);
         }

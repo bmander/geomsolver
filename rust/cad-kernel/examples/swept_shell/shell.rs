@@ -273,7 +273,7 @@ fn twice(rings: &[Ring]) -> bool {
 }
 
 /// Lines where the region is only continuous.
-fn creases(m: &Material) -> [Vec<f64>; 2] {
+pub fn creases(m: &Material) -> [Vec<f64>; 2] {
     let list = |knots: &[f64], degree: usize, smooth: usize| -> Vec<f64> {
         let d = cad_kernel::nurbs::distinct(knots);
         d.iter().filter(|(_, k)| *k <= degree && k + smooth >= degree && degree > smooth).map(|x| x.0).collect()

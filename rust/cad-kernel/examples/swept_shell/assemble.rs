@@ -45,9 +45,28 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide
     let n = data.len();
     let between = if n < 4 { 7 } else { 3 };
     let (mut xs, mut ys, mut near) = (vec![], vec![], vec![]);
+    // A corner of either chart, where a trim meets a source knot, is not
+    // interpolated over.
+    let corner: Vec<bool> = (0..n)
+        .map(|i| {
+            i > 0 && i + 1 < n && {
+                let (h, l) = (s[i] - s[i - 1], s[i + 1] - s[i]);
+                let turn: f64 = (0..7).map(|k| (data[i][k] - data[i - 1][k]) * (data[i + 1][k] - data[i][k])).sum();
+                turn < 0.9 * h * l
+            }
+        })
+        .collect();
     for i in 0..n - 1 {
-        let count = n.min(4);
-        let a = i.saturating_sub(1).min(n - count);
+        let mut lo = i;
+        while i - lo < 2 && lo > 0 && !corner[lo] {
+            lo -= 1;
+        }
+        let mut hi = i + 1;
+        while hi - i < 3 && hi + 1 < n && !corner[hi] {
+            hi += 1;
+        }
+        let count = (hi - lo + 1).min(4);
+        let a = i.saturating_sub(1).clamp(lo, hi + 1 - count);
         for j in 0..between {
             let x = s[i] + (s[i + 1] - s[i]) * j as f64 / between as f64;
             let mut y = [0.; 7];
@@ -63,9 +82,19 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide
     xs.push(s[n - 1]);
     near.push(n - 1);
     ys.push(data[n - 1]);
+    if std::env::var("AT").is_ok_and(|a| {
+        let a: Vec<f64> = a.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        data.iter().any(|d| distance([d[0], d[1], d[2]], [a[0], a[1], a[2]]) < a[3])
+    }) {
+        for i in 0..n {
+            eprintln!("data {i} {:.4} {:.5?} {}", s[i], data[i], corner[i]);
+        }
+    }
+    let corners: Vec<f64> = (0..n).filter(|&i| corner[i]).map(|i| s[i]).collect();
+    let mut creases: Vec<f64> = vec![];
     let mut breaks = vec![0., s[n - 1]];
     loop {
-        let basis = Basis::new(3, &breaks, &[]);
+        let basis = Basis::new(3, &breaks, &creases);
         let rows = Rows::new(&basis, &xs);
         let m = basis.len();
         let mut band = Band::new(m, 4);
@@ -105,6 +134,22 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide
             next.push(breaks[k + 1]);
         }
         if next.len() == breaks.len() {
+            // Only a corner that no smooth spans can turn becomes a break.
+            let turned = creases.len();
+            for k in (0..spans).filter(|&k| worst[k].0 > tol) {
+                let (a, b) = (breaks[k.max(1) - 1], breaks[(k + 2).min(spans)]);
+                let mid = 0.5 * (breaks[k] + breaks[k + 1]);
+                let c = corners.iter().filter(|c| **c >= a && **c <= b && !creases.contains(c));
+                if let Some(&c) = c.min_by(|x, y| (*x - mid).abs().total_cmp(&(*y - mid).abs())) {
+                    creases.push(c);
+                }
+            }
+            if creases.len() > turned {
+                next.extend(creases[turned..].iter().filter(|c| !breaks.contains(c)));
+                next.sort_by(f64::total_cmp);
+                breaks = next;
+                continue;
+            }
             return (basis, poles, worst.iter().map(|w| w.0).fold(0., f64::max));
         }
         breaks = next;
