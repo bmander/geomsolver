@@ -241,6 +241,38 @@ p1 coincident v0
     }
 }
 
+/// A plane's axes are any two directions, so a word turning one of them may leave the other the
+/// lean, and the report names the row that is missing (#1056): `f.v` square to `std.x` about
+/// `std.x` is held in that turn and not out of it.  A plane free to turn whose axes a row holds
+/// square leans nowhere, and neither does one held whole.
+#[test]
+fn a_plane_whose_axes_nothing_holds_square_is_said_to_lean() {
+    use gcs_core::diagnose::leaning_views;
+    let doc = |rows: &str| format!("\
+use std
+f := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 0, 1))) hint(origin: (0, 0, 0))
+f.origin coincident std.origin
+{rows}
+");
+    let turned = "f.u parallel(sense: same) std.x\nstd.y angle(90deg, about: std.x) f.v";
+    for (rows, dof, leans) in [
+        (turned.to_string(), 1, true),
+        (format!("{turned}\nf.v perpendicular f.u"), 0, false),
+        ("f.u parallel(sense: same) std.x\nf.v perpendicular f.u".to_string(), 1, false),
+        ("f.v perpendicular f.u".to_string(), 3, false),
+        ("f.v angle(80deg) f.u".to_string(), 3, false),
+        (String::new(), 4, true),
+    ] {
+        let e = read(&doc(&rows));
+        let mut sk = e.sketch.clone();
+        assert!(solve(&mut sk, SolveOpts::default()).success, "{rows}");
+        let d = diagnose(&mut sk, DiagnoseOptions::default());
+        assert_eq!(d.dof, dof, "{rows}: {}", gcs_core::diagnose::summary(&d));
+        let want: Vec<String> = leans.then(|| "f".to_string()).into_iter().collect();
+        assert_eq!(leaning_views(&sk, &d), want, "{rows}");
+    }
+}
+
 /// A plane over free axes starts where their seeds say, and stands where its own seed says.
 #[test]
 fn a_free_plane_starts_at_its_seeds() {

@@ -149,6 +149,9 @@ pub struct Drawn {
     pub unbuilt: Vec<String>,
     /// Each sliver a drawn solid's exact build holds, in the core's words (#836).
     pub slivers: Vec<String>,
+    /// Each solid with no material, so none in the picture, and what emptied it, in the core's
+    /// words (`brep::export::empty_drawn`, #1056).
+    pub empty: Vec<String>,
 }
 
 /// The picture of what `ask` names, seen from `ask.eye` (`Drawn`).  Each solid to be meshed from
@@ -164,6 +167,7 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
     // each solid evaluated once, its frame, its colour, its cut and its edges in the eye's
     // coordinates; its triangles are read from its own mesh when they are filled, not copied out
     let (mut solids, mut missing, mut unbuilt, mut slivers) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut empty = Vec::new();
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     let mut any = false;
     for i in chosen {
@@ -182,6 +186,11 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
         // of it says it, so a look does not hide what a file of it holds (#836)
         if let Some(s) = gcs_core::brep::export::slivers_drawn(sk, i, ask.tolerance) {
             slivers.push(s.message);
+        }
+        // no material to draw: the statement that left none said, and not a section blamed for it
+        if solid.mesh().positions.is_empty() {
+            empty.push(gcs_core::brep::export::empty_drawn(sk, i));
+            continue;
         }
         any = true;
         let o = solid.origin().0;
@@ -218,7 +227,7 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
         if any {
             return Err("the section takes away everything there is to draw".into());
         }
-        return Err(missing.first().cloned().unwrap_or_else(|| "this document has no solid to draw".into()));
+        return Err(missing.first().or(empty.first()).cloned().unwrap_or_else(|| "this document has no solid to draw".into()));
     }
     // the picture fitted to what it draws, its longer side `size` and its shorter at least half
     let span = [(hi[0] - lo[0]).max(1e-12), (hi[1] - lo[1]).max(1e-12)];
@@ -271,7 +280,7 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
             canvas.line(place(e[0]), place(e[1]), slack);
         }
     }
-    Ok(Drawn { png: crate::png::encode(w, h, &canvas.down()), missing, unbuilt, slivers })
+    Ok(Drawn { png: crate::png::encode(w, h, &canvas.down()), missing, unbuilt, slivers, empty })
 }
 
 /// How a triangle is filled: shaded, where it is the solid's own surface, or hatched, where it

@@ -521,8 +521,9 @@ fn a_cube_trimmed_by_its_midsphere_is_built_exactly() {
 
 /// **A groin vault** (`groin_vault.sv`, brep-bench's nurbs/groin-vault): two blocks under weighted
 /// spline vaults crossed at right angles, built exactly — four pieces of vault meeting along the
-/// diagonals in arches that end at the crown, where the vaults touch, on the floor and four sides —
-/// to the closed forms' volume and area, written and meshed closed.
+/// diagonals in arches that end at the crown, where the vaults touch, on the floor and four sides,
+/// each spline read as the arc it is and its vault a cylinder (#718) — to the closed forms' volume
+/// and area within a part in 1e12, written and meshed closed.
 #[test]
 fn a_groin_vault_is_built_exactly() {
     use crate::common::{close,dof,solid_named,solved};
@@ -535,8 +536,9 @@ fn a_groin_vault_is_built_exactly() {
     exact.solid.check(1e-6).unwrap();
     let b = &exact.solid;
     assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(9,16,9));
-    close(props::volume(b),7632.);
-    close(b.faces().iter().map(|f| props::area(b,f)).sum(),2256.);
+    let (volume,area) = (props::volume(b),b.faces().iter().map(|f| props::area(b,f)).sum::<f64>());
+    assert!((volume-7632.).abs() <= 1e-12*7632. && (area-2256.).abs() <= 1e-12*2256.,"{volume}, {area}");
+    assert_eq!(b.faces().iter().filter(|f| f.surface.kind() == "cylinder").count(),4);
     let stl = export::stl(&sk,vault,&exact,None,&say).unwrap();
     gcs_core::mesh::stl_shells(&stl).unwrap();
 }

@@ -8,10 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
-- A round whose ball touches other faces of a smooth side than its crease
-  runs along is built: a boss's foot beside a housing's rounded corner,
-  under its rounded rim, was refused, or rolled on the wall's plane past
-  its edge and 0.8% too large.
+- A hypoid gear's tooth space is cut again, and faster: a foot on a face
+  family's wall is no longer left at a corner of its domain while the wall
+  comes nearer along an edge, and a face read at many points near its edges
+  has its outline drawn once to each fineness, not once a point.
+- A blank turned about an axis with a seam given all but along it is read
+  in one half-plane: a gear turned about x was refused, its profile's
+  edge of no length.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
@@ -26,6 +29,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   a hull's walls was refused.
 - `Located::patch_gap`: how far a face is at least, read tile by tile: a
   wall bending round a hull is within no box of the size of the hull.
+- A round whose ball touches other faces of a smooth side than its crease
+  runs along is built: a boss's foot beside a housing's rounded corner,
+  under its rounded rim, was refused, or rolled on the wall's plane past
+  its edge and 0.8% too large.
 - A copy of a boundary shares what is kept of it (its nets, the balls
   rolled along its creases) until either is changed, and a ball is rolled
   along a whole smooth crease once however many runs of it are asked.

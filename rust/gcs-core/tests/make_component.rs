@@ -140,6 +140,21 @@ std.x angle(t) line(o, q)
     read(&text);
 }
 
+/// A figure is handed in by the quantity it is (#323), and one of a dimension no type names is
+/// refused by its name rather than typed `Scalar`, which its own call would refuse.
+#[test]
+fn a_figure_is_handed_in_typed_by_its_quantity() {
+    let src = |load: &str| format!("unit mm\nuse std\nload := {load}\nin std.front {{\na := point\n\
+        b := point hint((30, 0))\nab := line(a, b)\nhorizontal ab\nfix((0, 0)) a\n\
+        a distance(load / ({load}) * 30mm) b\n}}\n");
+    let text = taken(make(&src("28Nm"), &["a", "b", "ab"]));
+    assert!(text.contains("load: Torque"), "{text}");
+    solved(&text);
+    let d = make(&src("28Nm / 1rad"), &["a", "b", "ab"]);
+    let why = d.refused.expect("no type names a stiffness in turn");
+    assert!(why.contains("`load`") && why.contains("no type names that"), "{why}");
+}
+
 #[test]
 fn an_instance_selected_moves_whole_and_the_definition_follows_the_documents_own() {
     let src = "\
