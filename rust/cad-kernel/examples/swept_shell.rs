@@ -18,6 +18,8 @@ mod shell;
 mod source;
 #[path = "swept_shell/spline.rs"]
 mod spline;
+#[path = "swept_shell/spur.rs"]
+mod spur;
 #[path = "swept_shell/tensor.rs"]
 mod tensor;
 use cad_kernel::{swept::degree::Generator, trajectory::Trajectory, util};
@@ -70,6 +72,35 @@ fn main() -> Result<(), String> {
     eprintln!("read {} arcs {} wires {:?}", net.arcs.len(), net.wires.len(), now.elapsed());
     let src = source::Source::new(&boat, &path);
     let start = Instant::now();
+    let found = util::par::indices(net.arcs.len(), |i| {
+        [0, 1].into_iter().find_map(|s| spur::find(&src, &net.arcs[i], s).map(|f| (s, f)))
+    });
+    for (i, (s, f)) in found.into_iter().enumerate().filter_map(|(i, f)| Some((i, f?))) {
+        let l = &f.crossing;
+        eprintln!("arc {i} steps over a fold of {:?} from {:.5?} to {:.5?}", l[0].sides[0].generator, l[0].point, l[l.len() - 1].point);
+        let (tail, cross) = (net.arcs.len(), net.arcs.len() + 1);
+        net.arcs[i] = f.first;
+        net.arcs.extend([f.second, f.crossing]);
+        for (_, uses) in &mut net.wires {
+            *uses = uses
+                .iter()
+                .flat_map(|&(arc, side, back)| {
+                    if arc != i {
+                        return vec![(arc, side, back)];
+                    }
+                    let mut parts = vec![(i, side, false), (tail, side, false)];
+                    if side == s {
+                        parts.splice(1..1, [(cross, 0, false), (cross, 1, true)]);
+                    }
+                    if back {
+                        parts.reverse();
+                        parts.iter_mut().for_each(|p| p.2 = !p.2);
+                    }
+                    parts
+                })
+                .collect();
+        }
+    }
     // A ring that takes a stretch twice is cut from its pinch, which
     // may lie closer to the far side than the tracer's stations.
     let mut least = vec![0; net.arcs.len()];
@@ -89,6 +120,37 @@ fn main() -> Result<(), String> {
         start.elapsed(),
         refined.iter().map(|r| r.1).fold(0., f64::max)
     );
+    if std::env::var_os("JUMPS").is_some() {
+        use cad_kernel::util::space::*;
+        for (i, l) in net.arcs.iter().enumerate() {
+            for s in 0..2 {
+                let m = Material::new(&src, l[0].sides[s].generator);
+                let size = m.size(&l.iter().map(|z| z.sides[s].args).collect::<Vec<_>>());
+                for k in 1..l.len() {
+                    let d = [0, 1, 2].map(|c| (l[k].sides[s].args[c] - l[k - 1].sides[s].args[c]) * size[c]);
+                    let w = distance(l[k].point, l[k - 1].point);
+                    let around = |j: usize| {
+                        let d = [0, 1, 2].map(|c| (l[j].sides[s].args[c] - l[j - 1].sides[s].args[c]) * size[c]);
+                        norm(d) / distance(l[j].point, l[j - 1].point).max(1e-9)
+                    };
+                    let near = [k - 1, k + 1].into_iter().filter(|&j| j > 0 && j < l.len()).map(around).fold(0., f64::max);
+                    if norm(d) > 1e-3 && norm(d) > 6. * near * w {
+                        println!("arc {i} {:?} {:?} at {k} of {}: {:.4?} to {:.4?} world {w:.1e} args {:.3}", l[0].kind, m.generator, l.len(), l[k - 1].sides[s].args, l[k].sides[s].args, norm(d));
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
+    if let Ok(i) = std::env::var("ARC") {
+        let l = &net.arcs[i.parse::<usize>().unwrap()];
+        let mut s = 0.;
+        for (k, z) in l.iter().enumerate() {
+            s += if k > 0 { cad_kernel::util::space::distance(z.point, l[k - 1].point) } else { 0. };
+            println!("{k} {s:.4} {:.5?} {:.6?} {:.6?}", z.point, z.sides[0].args, z.sides[1].args);
+        }
+        return Ok(());
+    }
     if std::env::var_os("GAPS").is_some() {
         let mut v: Vec<_> = refined.iter().enumerate().map(|(i, r)| (r.1, i, r.0.len(), r.2)).collect();
         v.sort_by(|a, b| b.0.total_cmp(&a.0));

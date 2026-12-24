@@ -11,6 +11,18 @@ pub struct Fit {
 }
 
 impl Fit {
+    pub fn tangents(&self, x: [f64; 2]) -> [V; 2] {
+        [0, 1].map(|k| {
+            let b = &self.bases[k];
+            let (lo, hi) = (b.knots[b.degree], b.knots[b.len()]);
+            let h = 1e-5 * (hi - lo);
+            let (mut p, mut q) = (x, x);
+            p[k] = (x[k] + h).min(hi);
+            q[k] = (x[k] - h).max(lo);
+            let (u, v) = (self.eval(p), self.eval(q));
+            [0, 1, 2].map(|c| (u[c] - v[c]) / (p[k] - q[k]))
+        })
+    }
     pub fn eval(&self, [a, b]: [f64; 2]) -> V {
         let mut x = [0.; 16];
         let mut y = [0.; 16];

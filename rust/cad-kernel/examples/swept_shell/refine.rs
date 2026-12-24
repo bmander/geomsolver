@@ -13,6 +13,10 @@ struct Arc<'a> {
     size: [V; 2],
     /// A cut runs inside one generator, held to its own constraint.
     cut: bool,
+    /// A cap and the contact of the same face share their arguments, and
+    /// their common tangent leaves the joint system one rank short. This
+    /// is the contact's side.
+    rim: Option<usize>,
 }
 
 impl Arc<'_> {
@@ -36,6 +40,30 @@ impl Arc<'_> {
                 }
                 z.point = point;
                 if (step * norm(grad)).abs() < 1e-9 {
+                    return Some(0.);
+                }
+            }
+            return None;
+        }
+        if let Some(s) = self.rim {
+            let own = z.sides[1 - s].args;
+            let mut x = own;
+            for _ in 0..12 {
+                let (point, d, g, grad) = self.sides[s].jet(x)?;
+                let h = dot(along, sub(point, from));
+                let (a, b) = (dot(along, d[0]), dot(along, d[1]));
+                let det = grad[0] * b - grad[1] * a;
+                let step = [(g * b - h * grad[1]) / det, (h * grad[0] - g * a) / det];
+                if !step.iter().all(|s| s.is_finite()) {
+                    return None;
+                }
+                x = [x[0] - step[0], x[1] - step[1], x[2]];
+                z.point = point;
+                for s in 0..2 {
+                    z.sides[s].args = x;
+                    z.sides[s].point = point;
+                }
+                if norm(add(scale(d[0], step[0]), scale(d[1], step[1]))) < 1e-9 {
                     return Some(0.);
                 }
             }
@@ -142,7 +170,14 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         }
     }
     let size = [0, 1].map(|s| sides[s].size(&out.iter().map(|z| z.sides[s].args).collect::<Vec<_>>()));
-    let arc = Arc { sides, size, cut: line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args) };
+    use cad_kernel::swept::degree::Generator::*;
+    let rim = match [line[0].sides[0].generator, line[0].sides[1].generator] {
+        [Start(i) | End(i), Face(j)] if i == j => Some(1),
+        [Face(j), Start(i) | End(i)] if i == j => Some(0),
+        _ => None,
+    };
+    let rim = rim.filter(|_| line.iter().all(|z| distance(z.sides[0].args, z.sides[1].args) < 1e-6));
+    let arc = Arc { sides, size, rim, cut: line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args) };
     let mut start: f64 = 0.;
     for z in &out {
         for s in 0..2 {

@@ -32,9 +32,10 @@ struct Side {
     chart: Vec<[f64; 2]>,
 }
 
-/// The clamped cubic through 'data' within 'tol', on breaks added where
-/// it misses.
-fn spline(data: &[Wide], tol: f64) -> (Basis, Vec<Wide>, f64) {
+/// The clamped cubic through 'data' on breaks added where it misses by
+/// 'tol'. A chart point misses by its image under the tangents of its
+/// surface, as a grazing chart stretches some directions many times.
+fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide>, f64) {
     let gap = |a: &Wide, b: &Wide| (0..7).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
     let mut s = vec![0.];
     for w in data.windows(2) {
@@ -43,7 +44,7 @@ fn spline(data: &[Wide], tol: f64) -> (Basis, Vec<Wide>, f64) {
     // Points between the stations fix every span.
     let n = data.len();
     let between = if n < 4 { 7 } else { 3 };
-    let (mut xs, mut ys) = (vec![], vec![]);
+    let (mut xs, mut ys, mut near) = (vec![], vec![], vec![]);
     for i in 0..n - 1 {
         let count = n.min(4);
         let a = i.saturating_sub(1).min(n - count);
@@ -55,10 +56,12 @@ fn spline(data: &[Wide], tol: f64) -> (Basis, Vec<Wide>, f64) {
                 (0..7).for_each(|k| y[k] += w * data[p][k]);
             }
             xs.push(x);
+            near.push(if 2 * j < between { i } else { i + 1 });
             ys.push(if j == 0 { data[i] } else { y });
         }
     }
     xs.push(s[n - 1]);
+    near.push(n - 1);
     ys.push(data[n - 1]);
     let mut breaks = vec![0., s[n - 1]];
     loop {
@@ -86,7 +89,11 @@ fn spline(data: &[Wide], tol: f64) -> (Basis, Vec<Wide>, f64) {
             let (first, row) = rows.row(i);
             let mut e = [0.; 7];
             (0..7).for_each(|k| e[k] = row.iter().enumerate().map(|(j, b)| b * poles[first + j][k]).sum::<f64>() - y[k]);
-            let e = e[..3].iter().map(|x| x * x).sum::<f64>().max(e[3] * e[3] + e[4] * e[4]).max(e[5] * e[5] + e[6] * e[6]).sqrt();
+            let world = [e[0], e[1], e[2]];
+            let e = tangents[near[i]].iter().zip([3, 5]).map(|(d, k)| {
+                norm(sub(add(scale(d[0], e[k]), scale(d[1], e[k + 1])), world))
+            });
+            let e = e.fold(norm(world), f64::max);
             let k = breaks[1..spans].partition_point(|b| *b <= xs[i]);
             worst[k] = (worst[k].0.max(e), worst[k].1 + 1);
         }
@@ -230,7 +237,10 @@ pub fn brep(
             }
             data[j][..3].copy_from_slice(&mean[&k]);
         }
-        spline(&data, tol)
+        let tangents: Vec<[[V; 2]; 2]> = (0..=hi - lo)
+            .map(|j| [0, 1].map(|k| s.get(k).map_or([[0.; 3]; 2], |s| faces[s.face].0.tangents(s.chart[j]))))
+            .collect();
+        spline(&data, &tangents, tol)
     });
     let mut loops: Vec<Vec<Vec<Option<Coedge>>>> = lengths.iter().map(|c| c.iter().map(|&n| vec![None; n]).collect()).collect();
     let (mut controls, mut worst, mut odd) = (0, 0f64, 0);
@@ -242,6 +252,23 @@ pub fn brep(
         if sides.len() != 2 && std::env::var_os("SHELL_DEBUG").is_some() {
             let g = |i: usize| lines[k.0][0].sides[i].generator;
             eprintln!("stretch {k:?} between {:?} {:?} used by {:?}", g(0), g(1), sides.iter().map(|s| faces[s.face].0.piece.generator).collect::<Vec<_>>());
+        }
+        if std::env::var_os("STATIONS").is_some() {
+            let mut e = [0f64; 2];
+            let mut far = [0.; 2];
+            for (i, s) in sides.iter().enumerate().take(2) {
+                let leaf = faces[s.face].0;
+                let Sheet::Fitted(f) = &leaf.sheet else { continue };
+                for (j, c) in s.chart.iter().enumerate() {
+                    let d = distance(f.eval(*c), lines[k.0][k.1 + j].point);
+                    if d > e[i] {
+                        e[i] = d;
+                        far[i] = j as f64 / (s.chart.len() - 1) as f64;
+                    }
+                }
+            }
+            let step = lines[k.0][k.1..=k.2].windows(2).map(|w| distance(w[0].point, w[1].point)).fold(0., f64::max);
+            eprintln!("edge {} arc {} stations {} longest {step:.3} poles {} miss {miss:.1e} surfaces off {:.1e} at {:.2}, {:.1e} at {:.2}", b.edges().len(), k.0, k.2 - k.1 + 1, poles.len(), e[0], far[0], e[1], far[1]);
         }
         let part = |f: &dyn Fn(&Wide) -> V| Curve::BSpline(Arc::new(BSpline::of(3, basis.knots.clone(), poles.iter().map(f).collect(), None, false)));
         let ends = [k.1, k.2].map(|s| vertex[&union.root(key[&(k.0, s)])]);

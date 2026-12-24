@@ -33,6 +33,16 @@ impl Leaf {
         let y = [0, 1, 2].map(|k| (x[k] - self.origin[k]) * self.size[k]);
         [dot(self.rows[0], y), dot(self.rows[1], y)]
     }
+    /// The surface's tangents along the chart's coordinates.
+    pub fn tangents(&self, [a, b]: [f64; 2]) -> [V; 2] {
+        match &self.sheet {
+            Sheet::Fitted(f) => f.tangents([a, b]),
+            Sheet::Moved(s) => {
+                let d = s.d1([a / self.size[0], b / self.size[1]]);
+                [scale(d.1, 1. / self.size[0]), scale(d.2, 1. / self.size[1])]
+            }
+        }
+    }
     pub fn controls(&self) -> usize {
         match &self.sheet {
             Sheet::Fitted(f) => f.active.iter().filter(|a| **a).count(),
@@ -311,7 +321,7 @@ pub fn pieces(src: &Source, traced: &[Vec<Seam>], generator: Generator, rings: V
     group(&m, &arcs, rings, &holes)
 }
 
-fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64) -> Option<Leaf> {
+fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> Option<Leaf> {
     if twice(&piece.rings) {
         return None;
     }
@@ -325,7 +335,13 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64) -> Option<Leaf> {
         return Some(leaf);
     }
     let broken = creases(m);
-    let charts = chart::candidates(m, &loops);
+    // A grazing projection needs many controls. Divide instead, while
+    // divisions remain.
+    let least: f64 = std::env::var("MARGIN").map_or(0.05, |x| x.parse().unwrap());
+    let mut charts = chart::candidates(m, &loops);
+    if depth > 2 {
+        charts.retain(|c| c.0 >= least);
+    }
     let regions: Vec<Region> = charts
         .iter()
         .map(|(_, c)| {
@@ -389,7 +405,7 @@ fn ring_start(rings: &[Ring], used: usize) -> usize {
 
 /// Fit a region, dividing until every part has one chart.
 pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize) -> Result<Vec<Leaf>, String> {
-    if let Some(leaf) = attempt(m, arcs, &piece, tol) {
+    if let Some(leaf) = attempt(m, arcs, &piece, tol, depth) {
         return Ok(vec![leaf]);
     }
     let name = format!("{:?}", piece.generator);
