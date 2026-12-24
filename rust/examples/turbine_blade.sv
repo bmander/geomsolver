@@ -91,18 +91,16 @@ hole_d := 1.2mm
 hole_arc := 33.5mm           // the arc they are drilled on, from the first hole to the last
 
 // One section of the airfoil, drawn in `n` about the stacking axis at its origin. Its numbers may
-// run with the span; its seeds are read off `near`, the design-table section the family is
-// seeded at, since a seed reads no number that runs.
+// run with the span. It has no seed: every root is said, by an angle or by which of three points
+// in line lies between the others.
 component Section(n: plane, chord: Length, stagger: Angle, inlet: Angle, exit: Angle,
                   le_wedge: Angle, te_wedge: Angle, r_le: Length, r_te: Length, r_aft: Length,
-                  mid_u: Length, mid_v: Length, near: group) {
-  // where the sides run at the edges, `near`'s: the suction side's and the pressure side's
-  // leaving the leading edge, and reaching the trailing edge
-  ss_in := near.inlet + near.le_wedge / 2
-  ps_in := near.inlet - near.le_wedge / 2
-  ss_out := near.exit - near.te_wedge / 2
-  ps_out := near.exit + near.te_wedge / 2
-  hc := near.chord / 2
+                  mid_u: Length, mid_v: Length) {
+  // where the sides run at the edges: the suction side's and the pressure side's leaving the
+  // leading edge, and the suction side's reaching the trailing edge
+  ss_in := inlet + le_wedge / 2
+  ps_in := inlet - le_wedge / 2
+  ss_out := exit - te_wedge / 2
   in n {
     // the engine's axis through the section, which every angle is read from
     ahead := point
@@ -113,55 +111,53 @@ component Section(n: plane, chord: Length, stagger: Angle, inlet: Angle, exit: A
     // the edges' circles, a chord apart at the stagger, the chord's middle at `mid`
     mid := point
     mid coords(du: mid_u, dv: mid_v) n
-    cle := point hint((near.mid_u - hc * cos(near.stagger), near.mid_v - hc * sin(near.stagger)))
-    cte := point hint((near.mid_u + hc * cos(near.stagger), near.mid_v + hc * sin(near.stagger)))
+    cle := point
+    cte := point
     construction chord_line := line(cle, cte)
     mid midpoint chord_line
     axial angle(stagger) chord_line
     length(chord - r_le - r_te) chord_line
 
     // where the sides leave the edges' circles: each radius square to its side's direction
-    ss_le := point hint((cle.x - near.r_le * sin(ss_in), cle.y + near.r_le * cos(ss_in)))
-    ps_le := point hint((cle.x + near.r_le * sin(ps_in), cle.y - near.r_le * cos(ps_in)))
-    ss_te := point hint((cte.x - near.r_te * sin(ss_out), cte.y + near.r_te * cos(ss_out)))
-    ps_te := point hint((cte.x + near.r_te * sin(ps_out), cte.y - near.r_te * cos(ps_out)))
+    ss_le := point
+    ps_le := point
+    ss_te := point
+    ps_te := point
     private construction r_ss_le := line(cle, ss_le)
     private construction r_ps_le := line(cle, ps_le)
     private construction r_ss_te := line(cte, ss_te)
-    axial angle(inlet + le_wedge / 2 + 90deg) r_ss_le
-    axial angle(inlet - le_wedge / 2 - 90deg) r_ps_le
-    axial angle(exit - te_wedge / 2 + 90deg) r_ss_te
+    axial angle(ss_in + 90deg) r_ss_le
+    axial angle(ps_in - 90deg) r_ps_le
+    axial angle(ss_out + 90deg) r_ss_te
 
-    // the sides' centres, each on the far side of its side from the edge's centre, and the
-    // suction side's two arcs meeting at `crest`, near its highest point
-    c_fwd := point hint((ss_le.x + 0.45 * near.chord * sin(ss_in),
-                         ss_le.y - 0.45 * near.chord * cos(ss_in)))
-    c_aft := point hint((ss_te.x + near.r_aft * sin(ss_out), ss_te.y - near.r_aft * cos(ss_out)))
-    c_ps := point hint((ps_le.x + 0.75 * near.chord * sin(ps_in),
-                        ps_le.y - 0.75 * near.chord * cos(ps_in)))
-    crest := point hint((near.mid_u - hc / 2 * sin(near.stagger) + 0.4 * hc * cos(near.stagger),
-                         near.mid_v + hc / 2 * cos(near.stagger) + 0.4 * hc * sin(near.stagger)))
+    // the sides' centres, and `crest`, where the suction side's two arcs meet
+    c_fwd := point
+    c_aft := point
+    c_ps := point
+    crest := point
 
     // the profile, counter-clockwise from the trailing edge: each arc counter-clockwise from
     // its start but the pressure side's, which the walk takes from its end
-    le := arc(center: cle, start: ss_le, end: ps_le) hint(r: near.r_le)
-    pressure := arc(center: c_ps, start: ps_te, end: ps_le) hint(r: 1.5 * hc)
-    te := arc(center: cte, start: ps_te, end: ss_te) hint(r: near.r_te)
-    suction_aft := arc(center: c_aft, start: ss_te, end: crest) hint(r: near.r_aft)
-    suction_fwd := arc(center: c_fwd, start: crest, end: ss_le) hint(r: 0.9 * hc)
+    le := arc(center: cle, start: ss_le, end: ps_le)
+    pressure := arc(center: c_ps, start: ps_te, end: ps_le)
+    te := arc(center: cte, start: ps_te, end: ss_te)
+    suction_aft := arc(center: c_aft, start: ss_te, end: crest)
+    suction_fwd := arc(center: c_fwd, start: crest, end: ss_le)
     profile := face(pressure, te, suction_aft, suction_fwd, le)
     radius(r_le) le
     radius(r_te) te
     radius(r_aft) suction_aft
 
-    // every joint smooth: it lies on the line through the two centres
-    c_fwd coincident r_ss_le
-    c_ps coincident r_ps_le
-    c_aft coincident r_ss_te
-    private construction te_ps := line(cte, ps_te)
-    c_ps coincident te_ps
-    private construction crest_line := line(c_aft, crest)
-    c_fwd coincident crest_line
+    // Every joint smooth, the profile running on through it: the joint and the two centres are
+    // in line, and which lies between the others says which way the arcs bend.  Two arcs
+    // turning one way have the smaller's centre between the joint and the larger's; two turning
+    // opposite ways, the joint between the centres.  In line alone would let an arc double back
+    // from its joint, a second root the section is as well solved by.
+    cle coincident(t in (0, 1)) line(ss_le, c_fwd)
+    cte coincident(t in (0, 1)) line(ss_te, c_aft)
+    c_fwd coincident(t in (0, 1)) line(crest, c_aft)
+    ps_le coincident(t in (0, 1)) line(cle, c_ps)
+    ps_te coincident(t in (0, 1)) line(cte, c_ps)
   }
 }
 
@@ -182,7 +178,7 @@ component Station(g: line, up: axis, hub: group, mean: group, tip: group, s: Sca
                  r_te: wh * hub.r_te + wm * mean.r_te + wt * tip.r_te,
                  r_aft: wh * hub.r_aft + wm * mean.r_aft + wt * tip.r_aft,
                  mid_u: wh * hub.mid_u + wm * mean.mid_u + wt * tip.mid_u,
-                 mid_v: wh * hub.mid_v + wm * mean.mid_v + wt * tip.mid_v, near: mean)
+                 mid_v: wh * hub.mid_v + wm * mean.mid_v + wt * tip.mid_v)
 }
 
 // ---- the airfoil ----

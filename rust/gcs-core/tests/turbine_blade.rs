@@ -4,7 +4,8 @@
 //! to DOF 0; each design section's centroid stands on the stacking axis, as its comments say; and
 //! the airfoil read off the exact B-rep is the integral of the section the textbook construction
 //! gives — built here apart from the document, its area off its five arcs in closed form — over
-//! the span, to a part in 10⁹.
+//! the span, to a part in 10⁹, and so it is when the design table is edited: the section's words say
+//! its roots, and it has no seed to go stale (#388).
 use gcs_core::program::Elaborated;
 
 use crate::common::parsed::determined;
@@ -40,8 +41,13 @@ const TIP: Design = Design { chord: 28.0, stagger: -28.0, inlet: 25.0, exit: -68
 /// The section at span fraction `s`: each number the quadratic through the hub's, the mean's and
 /// the tip's, as `Station` blends them.
 fn at(s: f64) -> Design {
+    between(&TIP, s)
+}
+
+/// `at` with another tip.
+fn between(tip: &Design, s: f64) -> Design {
     let (h, m, t) = ((1.0 - s) * (1.0 - 2.0 * s), 4.0 * s * (1.0 - s), s * (2.0 * s - 1.0));
-    let b = |f: fn(&Design) -> f64| h * f(&HUB) + m * f(&MEAN) + t * f(&TIP);
+    let b = |f: fn(&Design) -> f64| h * f(&HUB) + m * f(&MEAN) + t * f(tip);
     Design { chord: b(|d| d.chord), stagger: b(|d| d.stagger), inlet: b(|d| d.inlet),
              exit: b(|d| d.exit), le_wedge: b(|d| d.le_wedge), te_wedge: b(|d| d.te_wedge),
              r_le: b(|d| d.r_le), r_te: b(|d| d.r_te), r_aft: b(|d| d.r_aft),
@@ -192,4 +198,27 @@ fn the_airfoil_is_the_integral_of_its_sections() {
     assert!((got - want).abs() <= 1e-9 * want, "the airfoil: {got} against {want}");
     let blade = volume(&e, "blade");
     assert!(blade > got && blade.is_finite(), "the blade: {blade}");
+}
+
+/// **The section's roots are its words'** (#388): `Section` is written with no seed, each joint
+/// saying which of the three points in line lies between the others, so the airfoil is the
+/// construction's integral at any design table.  Seeded, with its joints only in line, a tip
+/// exit of −60° solved to 5584.57 mm³ for 6007.65 with nothing said, an arc doubling back from
+/// its joint, and a tip stagger of −38° was refused as a section crossing itself.
+#[test]
+fn an_edited_table_keeps_the_sections_roots() {
+    let section = &BLADE[BLADE.find("component Section(").unwrap()..];
+    let section = &section[..section.find("\n}\n").unwrap()];
+    assert!(!section.contains("hint("), "the section is seeded");
+    for (was, now, tip) in [
+        ("exit: -68deg", "exit: -60deg", Design { exit: -60.0, ..TIP }),
+        ("stagger: -28deg", "stagger: -38deg", Design { stagger: -38.0, ..TIP }),
+        ("chord: 28mm", "chord: 22mm", Design { chord: 22.0, ..TIP }),
+    ] {
+        assert_eq!(BLADE.matches(was).count(), 1, "{was}");
+        let e = determined(&BLADE.replace(was, now));
+        let want = 40.0 * gauss(-1.0 / 40.0, 1.0, 16, |s| area_and_centroid(&between(&tip, s)).0);
+        let got = volume(&e, "airfoil");
+        assert!((got - want).abs() <= 1e-9 * want, "{now}: {got} against {want}");
+    }
 }

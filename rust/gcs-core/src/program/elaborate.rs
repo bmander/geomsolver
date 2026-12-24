@@ -158,6 +158,10 @@ pub(super) fn elaborate_in(
     // and each closed shell's inside at its probe (#953)
     super::developed::enclosed(&mut cx, &expansion.shells);
     let held = holds(&mut cx, &flat, &deferred, crossed);
+    // a statement that drew a point states nothing more, so the point is drawn there still: what
+    // gives a point its place after the memberships is to say so to `planes::incidences` (#141)
+    debug_assert!(cx.map.drawn.iter().all(|(&p, &v)| cx.sk.plane_of(p) == Some(v)),
+                  "a point a statement drew in a plane was placed elsewhere");
     let planar = motions(&mut cx, &flat);
     let settled = seeds(&mut cx, &deferred, &held);
     let extruded = prism_sides(&mut cx, &flat);
@@ -621,7 +625,7 @@ fn memberships(
     // is a point on a curve drawn in `P`, where one kept in space is refused (`kept_off`)
     let (drawn, kept_off) = planes::incidences(
         &mut cx.sk, &cx.res, &mut cx.map, &flat.body, &flat.stating, deferred, &expansion.rings,
-        &mut cx.diags,
+        &expansion.reflected, &mut cx.diags,
     );
     // and the normal of the plane a point is drawn in, where `o.plane.normal` reads it
     planes::drawn_normals(&mut cx.sk, &cx.res);
@@ -880,7 +884,7 @@ fn walked(cx: &mut Elab<'_>, body: &[&Statement], deferred: &[Deferred],
             _ => None,
         })
         .collect();
-    entities::walk_seeds(&mut cx.sk, deferred, held, &rounds);
+    entities::walk_seeds(&mut cx.sk, &cx.res, deferred, held, &rounds);
 }
 
 /// Once the relations are stated: what each `path` formal was given runs along something, and

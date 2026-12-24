@@ -269,7 +269,8 @@ fn axis_datum(sk: &Sketch, sel: &Selection, current: &crate::plane::Basis, name:
 /// ```
 ///
 /// — so it follows the face wherever the solid's extents and profile take it, and keeps the
-/// freedom to slide and turn on it (constrained further like anything else).  Seeded on the
+/// freedom to slide and turn on it (constrained further like anything else).  A face a revolution
+/// turned is touched there and, where it is curved, nowhere else.  Seeded on the
 /// face's carrier (`solid::carrier`) where the eye's ray met the face (`at`), else at its middle.
 /// One splice, held to the elaborator.
 pub fn sketch_on_face(
@@ -291,8 +292,8 @@ fn on_face_edit(
     at: Option<[f64; 3]>,
     name: Option<&str>,
 ) -> Result<Edit, String> {
-    let c = crate::solid::carrier::carrier(sk, solid, face)?;
-    let origin = at.map_or(c.middle, |p| {
+    let c = crate::solid::carrier::carrier(sk, solid, face, at)?;
+    let origin = at.filter(|_| c.flat).map_or(c.middle, |p| {
         let (a, b) = c.basis.view_coords(p);
         c.basis.lift(a, b)
     });
@@ -355,7 +356,8 @@ pub fn point_on_face(e: &Elaborated, face: &str, at: [f64; 3], name: Option<&str
 /// a cap on it, `std.front` included — so a sketch on the face is drawn there rather than on a
 /// second plane lying on the first (W113).  `None` where none does, or the face has no carrier.
 pub fn face_plane(e: &Elaborated, sk: &Sketch, solid: usize, face: &str) -> Option<String> {
-    let c = crate::solid::carrier::carrier(sk, solid, face).ok()?;
+    // a curved face lies in no plane: one touching it touches it somewhere, and not all over
+    let c = crate::solid::carrier::carrier(sk, solid, face, None).ok().filter(|c| c.flat)?;
     let tol = 1e-9 * sk.extent().max(1.0);
     sk.planes().into_iter().filter(|&i| sk.basis(i).coplanar(&c.basis, tol))
         .find_map(|i| e.map.name_of(EntRef::new(EntKind::Frame, i)).cloned())

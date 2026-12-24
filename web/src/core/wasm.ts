@@ -108,6 +108,11 @@ export interface Abi {
                             unit: number): number;
   gcs_elab_remove(h: number, sk: number, p: number, n: number): number;
   gcs_elab_make_component(h: number, sk: number, p: number, n: number): number;
+  gcs_elab_copy(h: number, sk: number, p: number, n: number): number;
+  gcs_clip_json(c: number): number;
+  gcs_clip_sketch(c: number): number;
+  gcs_elab_paste(h: number, sk: number, clip: number, p: number, n: number,
+                 dx: number, dy: number): number;
   gcs_elab_set_dimension(h: number, cid: number, ap: number, an: number,
                          tp: number, tn: number): number;
   gcs_sketch_counts(h: number, out: number): void;

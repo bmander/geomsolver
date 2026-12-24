@@ -1724,6 +1724,18 @@ pub(crate) fn refined_after<T>(mut ts: Vec<f64>,first: (T,Vec<f64>),most: usize,
 /// terms will do; `φ⁻²` times a whole number `k` is no nearer a whole number than `1 / 3k`.
 pub(crate) const BESIDE: [f64;2] = [0.381966011250105,0.145898033750315];
 
+/// **Whether a fit whose middles hold has lost whole turns** (`tube::faces::fit_graded`,
+/// `swept::fit`, `swept::touched`, which halve only the spans that miss): beside a middle it misses
+/// by `miss`, past `bar`, and past `WOUND` times the most it misses by at any middle that way,
+/// `middle`. An interpolant that follows its samples is off by one smooth error over a span, about
+/// as large beside the middle as at it; one that has lost turns stands on what it follows at every
+/// middle and off it beside them, by the size of what it winds round, however small that is.
+/// What is left as it was misses by `WOUND` bars at most, being within `WOUND` of its middles'.
+pub(crate) fn wound(miss: f64,middle: f64,bar: f64) -> bool { miss > bar && miss > WOUND*middle }
+
+/// How many times its middles' miss a fit's miss beside them is where it has lost turns (`wound`).
+const WOUND: f64 = 8.;
+
 /// The curve of degree `d` through `f` on a uniform grid of `[0, 1]`, refined as `fit_net` is, and
 /// the most it was measured to miss by. **A span's middle alone does not say a fit holds**: a helix
 /// winding a whole number of turns between the middles comes back to one angle at every site and at
