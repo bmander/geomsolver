@@ -1646,8 +1646,10 @@ eye's picture plane; depth stays the constraints'.
   it read as `P`'s. `l coincident P` puts both ends in. A point its declaration draws in another
   plane is drawn in `P` too, as `in Q, P` would draw it: the way to put a point another component
   declares into a plane only this one knows (`gear.M coincident q`). Said plane first, `q
-  coincident gear.M` puts the plane through the point by a row. A point in space put on a second
-  plane by a statement is held there by a row, and `project` reads each point in its own plane.
+  coincident gear.M` puts the plane through the point by a row. A point in space put on two
+  planes by statements is drawn in neither, each a row, in whichever order they stand: a view's
+  words (`horizontal`, `along: u`) want `in P, G` instead. `project` reads each point in its own
+  plane.
   A point whose seed has a `z`, that a `fix` holds whole, or that is claimed on the plane, stays
   in space.
 - **A point on a curve drawn in a plane is in that plane**: `m coincident g`, `g` a spline or a
