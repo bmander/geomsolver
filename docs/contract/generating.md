@@ -2964,7 +2964,11 @@ within `REACHED` of the tool's size cut where it passes nearest (what runs on be
 path, traced again) and marched on to the corner in both walls' parameters, Newton from pair to
 pair, each pair within both walls' stretches of `u` (past them lies the path carried on over the
 buried sheet, which leaves the corner the branch's way), laid as a polyline halved until each
-chord's middle stands within a quarter of the tolerance of the meeting. The pairs of bearers are
+chord's middle stands within a quarter of the tolerance of the meeting. Each pair is settled as far as
+Newton brings it, not stopped at the first within the tolerance, which where the walls meet at a
+sine of 1e-5 stands thousands of tolerances off their meeting; a chord halved `HALVED` times and
+still off its middle joins no two points of one curve, and the branch is left as it was traced
+(`swept_general::a_branch_carried_where_two_walls_barely_cross_is_their_meeting`). The pairs of bearers are
 met across the cores, as are each fan's stretches for where it passes back through itself
 (`crossed`), and gathered in order. **Cut from a blank, the sweep is trimmed within the blank's
 reach first** (`closed::general_built`) — seen from a turn, a cylinder about the turn's axis
