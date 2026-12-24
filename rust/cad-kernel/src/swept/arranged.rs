@@ -56,8 +56,8 @@ pub struct Meeting { pub curve: Curve,pub span: [f64;2],pub ts: Vec<f64>,pub use
 /// **What a point of a cell reads**: off the boundary, or the boundary, turned against its face's
 /// outward normal where the flag says; or `Near`, buried at another instant by less than the
 /// tolerance, the boundary as nearly as the kernel says and as nearly off it — so it is counted the
-/// boundary only where no point of its cell reads off it (the sliver between a wall's fold and the
-/// cut beside it, buried ever less toward the corner they share, #1121).
+/// boundary only where another point of its cell reads on it and none off it (the sliver between a
+/// wall's fold and the cut beside it, buried ever less toward the corner they share, #1121).
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub(crate) enum Read { Off,On(bool),Near(bool) }
 
@@ -67,6 +67,8 @@ pub(crate) type Keep<'a> = dyn Fn(Face2,&Face,Uv,V) -> Option<Read>+Sync+'a;
 
 /// Maximum separation in tolerances for joining marks at a vertex.
 const SNAP: f64 = 100.;
+/// Of the tolerance, how far a fitted pcurve's point stands off its curve's at most (`fitted`).
+pub(super) const FIT: f64 = 0.25;
 /// The most times a span of a fitted pcurve is halved.
 const HALVINGS: usize = 10;
 /// How far, in tolerances, a chord between two points of a fitted image read in the arrangement
@@ -366,7 +368,7 @@ fn inner_points(rings: &[Vec<Uv>]) -> Vec<Uv> {
 /// **A pcurve fitted to a meeting's image on a surface** (`Image::Samples`): the C¹ cubic in the
 /// curve's own parameter through the samples, its rates there the curve's carried onto the surface
 /// (`(SᵀS)⁻¹ Sᵀ C'`), each span halved at its middle — the foot of the curve's point there from the
-/// cubic's — while the cubic's point stands off the curve's by more than a quarter of `tol`.
+/// cubic's — while the cubic's point stands off the curve's by more than `FIT` of `tol`.
 fn fitted(surface: &Surface,c: &Curve,samples: &[(f64,Uv)],tol: f64) -> Option<Pcurve> {
     let rate = |t: f64,uv: Uv| -> Option<Uv> {
         let (_,su,sv) = surface.d1(uv);
@@ -397,7 +399,7 @@ fn fitted(surface: &Surface,c: &Curve,samples: &[(f64,Uv)],tol: f64) -> Option<P
         let tm = 0.5*(a.0+b.0);
         let h = hermite(&a,&b,0.5);
         let x = c.point(tm);
-        if distance(surface.point(h),x) <= 0.25*tol { i += 1; continue }
+        if distance(surface.point(h),x) <= FIT*tol { i += 1; continue }
         if halvings[i] >= HALVINGS { return None }
         let uv = surface.foot_from(x,h)?;
         let n = halvings[i]+1;
@@ -923,7 +925,10 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 let at = polys.first().and_then(|r| r.first()).map_or([0.;3],|&uv| face.surface.point(uv));
                 return Err(refused(format!("arranged: a cell {ci} of face {f2:?} ({}) is read nowhere",face.surface.kind()),at))
             };
-            cell.1 = v;
+            // (buried at every one of them, if by less than the tolerance, it is buried: on the
+            // tapered worm turned a radian three slivers past the cuts at a face's corner lay
+            // 2e-9 to 9e-8 deep and were kept, the wall's corner between them off, and the shell open)
+            cell.1 = if ons.is_empty() { None } else { v };
             // A single conflicting pair identifies the cell.
             if !ons.is_empty() && !offs.is_empty() {
                 if crate::debug() { narrate(cell,ci,"mixed") }
