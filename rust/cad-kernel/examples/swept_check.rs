@@ -762,9 +762,12 @@ impl Solid {
         let d = self.coarse(p);
         if d.abs() < NEAR { self.exact(p, d).d } else { d }
     }
-    /// Membership by the parity of a ray's crossings with the mesh.
-    fn parity(&self, p: P) -> bool {
-        let d = [0.5377, 0.6343, 0.5556];
+    /// Membership by the parity of the crossings with the mesh, of the greater part of three rays.
+    fn within(&self, p: P) -> bool {
+        let ways = [[0.5377, 0.6343, 0.5556], [-0.7071, 0.1234, 0.6963], [0.2113, -0.8641, -0.457]];
+        ways.iter().filter(|&&d| self.parity(p, d)).count() >= 2
+    }
+    fn parity(&self, p: P, d: P) -> bool {
         let mut n = 0;
         self.tree.along(p, d, |i| {
             let [a, b, c] = self.tri(i);
@@ -982,7 +985,8 @@ impl Sweep<'_> {
     fn read(&self, p: P, t: f64) -> f64 {
         self.boat.signed(at(t).back(p))
     }
-    /// The least signed distance over t and where. A value below `enough` ends the search.
+    /// The least signed distance over t and where. Where only its side of `enough` is asked, a
+    /// value below that ends the search and spans that cannot go below it are left.
     fn phi(&self, p: P, enough: f64) -> (f64, f64) {
         // the carried point's speed in each bin, from its chords, with a margin
         let q: Vec<P> = self.grid.iter().map(|m| m.back(p)).collect();
@@ -993,6 +997,7 @@ impl Sweep<'_> {
             let (i, j) = (k(a.max(0.)).saturating_sub(1), (k(b) + 1).min(Self::BINS - 1));
             v[i..=j].iter().fold(0f64, |m, &x| m.max(x)) * 1.05
         };
+        let floor = |best: f64| if enough > f64::MIN { best.min(enough) } else { best };
         let mut best = (f64::MAX, 0.);
         let see = |t: f64, best: &mut (f64, f64)| {
             let f = self.read(p, t);
@@ -1018,7 +1023,7 @@ impl Sweep<'_> {
                 if best.0 < enough {
                     return best;
                 }
-                if least(&s) > best.0 {
+                if least(&s) > floor(best.0) {
                     continue;
                 }
                 let w = s.w / 3.;
@@ -1036,7 +1041,8 @@ impl Sweep<'_> {
             let s = open[i];
             let beside = |j: usize| open.get(j).filter(|o| (o.t - s.t).abs() < 1.5 * w);
             let low = |o: Option<&Span>| o.is_none_or(|o| o.f >= s.f);
-            if least(&s) - w > best.0 || !low(beside(i.wrapping_sub(1))) || !low(beside(i + 1)) {
+            let lowest = low(beside(i.wrapping_sub(1))) && low(beside(i + 1));
+            if least(&s) - w > floor(best.0) || !lowest {
                 continue;
             }
             // golden section
@@ -1444,8 +1450,9 @@ fn membership(shell: &Solid, sweep: &Sweep, n: usize) {
         };
         let c = shell.coarse(p);
         let d = if c.abs() < NEAR { shell.exact(p, c).d } else { c };
-        let odd = d.abs() > 4. * shell.sag && shell.parity(p) != (d < 0.);
-        (p, d, sweep.phi(p, 0.), odd, i < n)
+        // past the mesh's sag the rays say which side, a sign read at a sliver's edge being weak
+        let odd = d.abs() > 1.2 * shell.sag && shell.within(p) != (d < 0.);
+        (p, if odd { -d } else { d }, sweep.phi(p, 0.), odd, i < n)
     });
     for (what, wide) in [("through the box", true), ("near the shell", false)] {
         let of: Vec<_> = rows.iter().filter(|r| r.4 == wide).collect();
@@ -1455,11 +1462,15 @@ fn membership(shell: &Solid, sweep: &Sweep, n: usize) {
         let bad: Vec<_> =
             of.iter().filter(|r| r.1.abs() > 2e-3 && (r.1 < 0.) != (r.2 .0 < 0.)).collect();
         first("they disagree at", &bad, |r| {
-            format!("{:.6?} shell {:.3e}, phi {:.3e} at t {:.7}", r.0, r.1, r.2 .0, r.2 .1)
+            let (d, t) = sweep.phi(r.0, f64::MIN);
+            format!("{:.6?} shell {:.3e}, phi {d:.3e} at t {t:.7}", r.0, r.1)
         });
     }
     let odd = rows.iter().filter(|r| r.3).count();
-    println!("  shell's signed distance against its ray parity: {odd} disagree");
+    println!("  the sign at the nearest feature was put right by the rays at {odd} points");
+    for r in rows.iter().filter(|r| r.3).take(20) {
+        println!("    {:.6?} {:.3e} now, phi {:.3e}", r.0, r.1, sweep.phi(r.0, f64::MIN).0);
+    }
 }
 
 fn volume(shell: &Solid, sweep: &Sweep, n: usize) {
