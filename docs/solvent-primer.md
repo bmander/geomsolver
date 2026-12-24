@@ -1642,6 +1642,20 @@ by construction (to the foot of a point on it, `M level(ax) foot`), not by a bou
 which the solve cannot carry across by moving one point. A skew distance between two lines is a
 magnitude, its side such a choice. `spiral_bevel/hypoid.sv` seeds nothing.
 
+**Which way a smooth joint bends is said by what lies between what.** Two arcs meeting smoothly have
+the joint and their two centres in line, and in line alone has two roots: the profile running on, and
+an arc doubling back from the joint. Say which point is between the others. Two arcs turning the same
+way have the smaller's centre between the joint and the larger's; turning opposite ways, the joint
+is between the centres:
+
+```
+c_small coincident(t in (0, 1)) line(joint, c_large)    // turning one way
+joint coincident(t in (0, 1)) line(c_one, c_other)      // turning opposite ways
+```
+
+`rust/examples/turbine_blade.sv` draws a five-arc airfoil so, in a loft, with no seed: edit its design
+table and every station keeps its roots.
+
 ### 1.12 Space, axes and planes
 
 **Standard datums.** `use std` gives the axes `std.x` (right), `std.y` (away from the front's
