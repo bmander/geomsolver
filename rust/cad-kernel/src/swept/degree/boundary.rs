@@ -398,7 +398,7 @@ impl Envelope<'_> {
             let across = scale(cross(d, tangent), floor * cosine);
             for &face in sides.iter().filter(|h| matches!(h.generator, Generator::Face(_))) {
                 for x in [sub(point, across), add(point, across)] {
-                    if self.exterior_visit(x, d, tangent, face, floor)? {
+                    if self.uncovered(x, d, tangent, face, floor)? {
                         return Ok(Some(seam));
                     }
                 }
@@ -447,6 +447,48 @@ impl Envelope<'_> {
             mask |= 1 << k;
         }
         mask == 3
+    }
+
+    /// Whether nothing lies over a face near a point of its trim. A line all
+    /// of whose crossings are found, so that they balance, settles it. Two
+    /// that are clear beyond the face do where none of them balances.
+    fn uncovered(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        side: Hit,
+        eps: f64,
+    ) -> Result<bool, KernelError> {
+        const TILTS: [[f64; 2]; 6] =
+            [[0.27, 0.], [-0.49, 0.], [0.13, 0.24], [-0.21, -0.37], [0.44, -0.18], [-0.32, 0.51]];
+        let Some(seed) = index::Seed::local(self, side.generator) else {
+            return Ok(false);
+        };
+        let across = cross(d, tangent);
+        let mut clear = 0;
+        for [a, b] in TILTS {
+            let dir = add(d, add(scale(tangent, a), scale(across, b)));
+            let line = Line::new(p, dir).ok_or_else(|| KernelError::failed("invalid trim probe"))?;
+            let Some(q) = self.solve(&seed, line, side.args) else { continue };
+            if q.distance.abs() >= 10. * eps
+                || dot(q.normal, side.normal) <= 0.999
+                || dot(q.normal, dir) <= 0.
+                || (q.args[2] - side.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
+            {
+                continue;
+            }
+            let mut hits = self.events_from(p, dir, None)?;
+            if !reuse::balanced(&hits, dir) {
+                self.divided_events(line, &mut hits);
+            }
+            let over = suffix(&hits, q, dir, self.tol * 10000.);
+            if reuse::balanced(&hits, dir) && over.is_some() {
+                return Ok(over == Some(0));
+            }
+            clear += (over == Some(0)) as usize;
+        }
+        Ok(clear > 1)
     }
 
     // Solve from the material witness. Count back from the positive

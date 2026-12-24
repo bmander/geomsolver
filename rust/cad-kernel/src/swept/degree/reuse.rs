@@ -117,7 +117,7 @@ fn midpoint(s: &Seed) -> V {
     scale(add(s.lo, s.hi), 0.5)
 }
 
-fn balanced(hits: &[Hit], dir: V) -> bool {
+pub(super) fn balanced(hits: &[Hit], dir: V) -> bool {
     let mut degree = 0;
     hits.iter().all(|h| {
         degree += if dot(h.normal, dir) < 0. { 1 } else { -1 };
@@ -179,6 +179,67 @@ impl Envelope<'_> {
         });
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         Ok(Midpoints { ray, line, hits })
+    }
+
+    /// The crossings with edges' sheets that only turn up in a part of a
+    /// cell, added to those found. An edge moving nearly along itself turns
+    /// its sheet over within a small part of one, where no even spread of
+    /// starts is sure to converge.
+    pub(super) fn divided_events(&self, line: Line, hits: &mut Vec<Hit>) {
+        for s in self.index.crossed(line) {
+            self.divide_edge(s, line, hits);
+        }
+        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    }
+
+    fn divide_edge(&self, s: &Seed, line: Line, hits: &mut Vec<Hit>) {
+        const PARTS: i32 = 6;
+        let Generator::Edge(i) = s.g else { return };
+        let EdgeCurve::Curve(c) = &self.tool.edge(self.edges[i]).curve else { return };
+        let off = |p: V| {
+            let d = sub(p, line.origin);
+            dot(d, line.x).hypot(dot(d, line.y))
+        };
+        let normal = |m: Motion, u: f64| {
+            let (p, a) = c.d1(u);
+            normalised(cross(m.vector(a), m.velocity(p)))
+        };
+        let spurious = Spurious::default();
+        let mut stack = vec![([s.lo[0], s.hi[0]], [s.lo[2], s.hi[2]], 0)];
+        while let Some((u, t, depth)) = stack.pop() {
+            let mid = [0.5 * (u[0] + u[1]), 0.5 * (t[0] + t[1])];
+            let at = |t: f64| self.path.at(t).ok();
+            let (Some(m), Some(m0), Some(m1)) = (at(mid[1]), at(t[0]), at(t[1])) else { return };
+            let (p, a) = c.d1(mid[0]);
+            // What the line can reach, with room for the sheet's bend.
+            let speed = [m0, m, m1].map(|m| norm(m.velocity(p))).into_iter().fold(0., f64::max);
+            let reach = 0.5 * (u[1] - u[0]) * norm(a) + 0.5 * (t[1] - t[0]) * speed;
+            if off(m.point(p)) > 1.5 * reach {
+                continue;
+            }
+            // Where the sheet hardly turns one start will do, and a whole
+            // cell of that kind has had them.
+            let flat = normal(m, mid[0]).is_some_and(|n| {
+                [(m0, u[0]), (m0, u[1]), (m1, u[0]), (m1, u[1])]
+                    .into_iter()
+                    .all(|(m, u)| normal(m, u).is_some_and(|k| dot(n, k) > 0.9))
+            });
+            if flat && depth == 0 {
+                return;
+            }
+            if flat || depth == PARTS {
+                let start = [mid[0], 0., mid[1]];
+                if let Some(h) = self.solve_from(s, line, start, None, (hits, &spurious)) {
+                    self.push_event(hits, h);
+                }
+                continue;
+            }
+            for v in [[u[0], mid[0]], [mid[0], u[1]]] {
+                for w in [[t[0], mid[1]], [mid[1], t[1]]] {
+                    stack.push((v, w, depth + 1));
+                }
+            }
+        }
     }
 
     pub(super) fn events_from(
