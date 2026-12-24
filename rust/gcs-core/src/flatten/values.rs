@@ -766,9 +766,7 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) -> Option<String> {
-        let station = self.held.names.keys()
-            .any(|h| scope.instance_prefix().starts_with(crate::model::station_prefix(h).as_str()));
-        if !station || !reads_geometry(text, self.units) {
+        if self.in_station(scope).is_none() || !reads_geometry(text, self.units) {
             return None;
         }
         let own = scope.prefix();
@@ -847,6 +845,22 @@ impl<'a> Walk<'a> {
             None => &self.held.texts,
         };
         scope.prefixes.iter().find_map(|p| texts.get(&format!("{p}{name}")).cloned())
+    }
+
+    /// **The declared parameter a name says** in `scope` (#391 S1): the one the innermost body
+    /// that sees it declares, under its absolute name — `hull.v` in the body of `hull`, the
+    /// document's `v` at its top level.  A body sees its own and never its caller's: what a
+    /// component reads from outside is a formal.
+    pub(super) fn parameter(&self, name: &str, scope: &Scope) -> Option<&crate::model::Running> {
+        scope.prefixes.iter().find_map(|p| self.parameters.get(&format!("{p}{name}")))
+    }
+
+    /// The prefix of the face family's station `scope` stands in, where it stands in one.  A
+    /// declared parameter is held too, and is no station's: what it runs is the drawing.
+    pub(super) fn in_station(&self, scope: &Scope) -> Option<String> {
+        self.held.names.keys().filter(|h| !self.parameters.contains_key(*h))
+            .map(|h| crate::model::station_prefix(h))
+            .find(|p| scope.instance_prefix().starts_with(p.as_str()))
     }
 
     /// Whether a bare name is a parameter axis the document declares (#391 S1) and nothing in
@@ -1832,7 +1846,8 @@ impl<'a> Walk<'a> {
 
     /// **A parameter axis** (#391 S1, `param t: Angle over (a, b)`): its interval worked out
     /// over the numbers in scope — two numbers of the declared type, the first below the second
-    /// — and recorded once (`Expansion::parameters`).  Of the document, as an unknown is.
+    /// — and recorded once (`Expansion::parameters`) under its absolute name: the document's `t`,
+    /// or `hull.v` where the body of the instance `hull` declares it, one for each instance.
     fn parameter_axis(
         &mut self,
         pd: &crate::syntax::ParamDecl,
@@ -1841,9 +1856,11 @@ impl<'a> Walk<'a> {
         scope: &Scope,
     ) {
         let name = &pd.name.text;
-        if scope.module.is_some() || !scope.prefix().is_empty() {
+        // a file's own is run by no drawing; and a body traced is drawn nowhere, its formal the
+        // number that runs
+        if self.sym.is_some() || scope.module.is_some() && scope.prefix().is_empty() {
             let m = format!("`{name}` runs over an interval: a parameter belongs to the document \
-                             that draws it");
+                             that draws it, or to a component it draws");
             self.err(Code::E040, pd.name.span, m);
             return;
         }
@@ -1876,13 +1893,14 @@ impl<'a> Walk<'a> {
             self.err(Code::E103, over.span, m);
             return;
         }
-        self.parameters.insert(name.clone(), crate::model::Running::new(name.clone(), ty.dim(),
-                                                                         from, to));
+        let abs = format!("{}{name}", scope.prefix());
+        self.parameters.insert(abs.clone(), crate::model::Running::new(abs.clone(), ty.dim(),
+                                                                       from, to));
         // a relation reading it holds for every value of it (#391 S4): it is read as a number
         // held where the drawing stands, its interval's start, as a face family's station reads
         // its running number — never an unknown, and never a value's
-        vals.insert(name.clone(), free(name.clone(), ty));
-        self.held.names.insert(name.clone(), (ty.dim(), from));
+        vals.insert(name.clone(), free(abs.clone(), ty));
+        self.held.names.insert(abs, (ty.dim(), from));
     }
 
     /// `steel := material(E: 200GPa, nu: 0.3)` (#510 P3): a group whose members, worked out as

@@ -1652,13 +1652,22 @@ fn check_drawing(s: &Source, opts: &Opts) -> (u8, Option<Json>) {
                         println!("  {alias}: {}", report::rebound_text(b));
                     }
                 }
+                for w in &compiled.warnings { say(s, w.span.lo, "warning", w.code, &w.message); }
             }
             (0, opts.json.then(|| {
                 let set = compiled.rebound.iter().filter(|(_, r)| !r.is_empty())
                     .map(|(alias, r)| (alias.clone(), report::rebound_json(r)));
+                let warnings = compiled.warnings.iter().map(|w| {
+                    let (line, column) = line_col(&s.text, w.span.lo);
+                    json::object([("code", Json::Str(w.code.into())),
+                        ("severity", Json::Str("warning".into())),
+                        ("line", Json::Int(line as i64)), ("column", Json::Int(column as i64)),
+                        ("message", Json::Str(w.message.clone()))])
+                });
                 json::object([("file", Json::Str(s.name.clone())),
                     ("drawing", Json::Bool(true)), ("ok", Json::Bool(true)),
-                    ("set", Json::Obj(set.collect()))])
+                    ("set", Json::Obj(set.collect())),
+                    ("diagnostics", Json::Arr(warnings.collect()))])
             }))
         }
         Err(e) => {

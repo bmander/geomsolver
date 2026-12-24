@@ -84,12 +84,11 @@ fn all_constraints(seed: u32) -> Sketch {
     sk.set_plane(kas, Some(pc));
     sk.set_plane(kae, Some(pc));
     let ka = EntRef::arc(sk.arc(cpc, kas, kae, "ka"));
-    // and two axes, their directions knocked off the unit sphere — the first placed, so its
-    // point is free and read, the second read only as a direction
+    // and two axes, their directions knocked off the unit sphere — the first placed by the rows below
+    // that read where it is, so its point is free, the second read only as a direction
     let dir = |rng: &mut Rng| [rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0)];
     let ra = sk.axis(dir(&mut rng), "ra");
     let rb = sk.axis(dir(&mut rng), "rb");
-    sk.place_axis(ra);
     for k in sk.axes[ra].d.into_iter().chain(sk.axes[ra].a).chain(sk.axes[rb].d) {
         sk.params[k as usize].value = rng.uniform(-1.5, 1.5);
     }

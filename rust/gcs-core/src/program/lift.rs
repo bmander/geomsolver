@@ -163,7 +163,7 @@ fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
             })
         })
         .chain(sk.parameters.values().map(|r| StmtKind::Param(ParamDecl {
-            name: Name::new(r.name.clone()),
+            name: Name::new(names.get(&r.name).unwrap_or(&r.name)),
             text: String::new(),
             span: Span::default(),
             input: Some(Input {
@@ -197,13 +197,14 @@ fn materials(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
     }).collect()
 }
 
-/// What a lifted program calls each unknown and each material whose name no program can declare
-/// — an instance's (`pc.half`, `#c3.u`, `p.steel`): every character a name cannot hold written
-/// `_` (`pc_half`), apart from every other's.  A name a program can declare keeps itself and is
-/// not in the map.
+/// What a lifted program calls each unknown, each running parameter and each material whose name
+/// no program can declare — an instance's (`pc.half`, `#c3.u`, `p.steel`): every character a name
+/// cannot hold written `_` (`pc_half`), apart from every other's.  A name a program can declare
+/// keeps itself and is not in the map.
 fn declarable(sk: &Sketch) -> BTreeMap<String, String> {
     let all: Vec<&String> =
-        sk.free_vars.keys().chain(sk.shared.keys()).chain(sk.materials.keys()).collect();
+        sk.free_vars.keys().chain(sk.shared.keys()).chain(sk.parameters.keys())
+            .chain(sk.materials.keys()).collect();
     let mut taken: BTreeSet<String> =
         all.iter().filter(|n| is_name(n)).map(|n| n.to_string()).collect();
     let mut out = BTreeMap::new();
@@ -450,10 +451,7 @@ pub(crate) fn holds_except(sk: &Sketch, e: EntRef, skip: &BTreeSet<u32>)
     if e.kind == EntKind::Point && sk.plane_of_origin(e.i()).is_some() {
         return Vec::new();
     }
-    // an axis's place is held while nothing reads it (`Sketch::place_axis`), which is no gauge of
-    // the document's: a place is stated held only once something reads it
     let own = sk.own_params(e);
-    let own = if e.kind == EntKind::Axis && !sk.axes[e.i()].placed { &own[..3] } else { &own[..] };
     // a frame's are what it has, a chart's place and a joint's numbers, each where it has one
     let frame = (e.kind == EntKind::Frame).then(|| sk.frame_members(e.i()));
     frame.as_deref().unwrap_or(e.kind.members())

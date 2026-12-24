@@ -364,10 +364,26 @@ pub(crate) fn contact_carrier(kind: CKind, args: &[Arg]) -> Option<EntRef> {
     Some(args[e].ent())
 }
 
+/// The spline `e` is, drawn in a plane or traced in space.
+fn spline_of(sk: &Sketch, e: EntRef) -> Option<usize> {
+    match e.kind {
+        EntKind::Spline => Some(e.i()),
+        EntKind::Traced => sk.spline_traced_as(e.i()),
+        _ => None,
+    }
+}
+
+/// Whether `a` and `b` are splines over one basis: as many control points over the same knots.
+fn one_basis(sk: &Sketch, a: EntRef, b: EntRef) -> bool {
+    let read = |e| spline_of(sk, e).map(|i| (sk.splines[i].ctrl.len(), &sk.splines[i].knots));
+    read(a).is_some_and(|x| Some(x) == read(b))
+}
+
 /// A shared parameter (`t == s`) is **one place along one curve**: every contact owning it
 /// stands on the same curve, so the unknown has one interval, one seam and one speed.  Two
 /// curves could not agree on any of the three, and a contact's own unknown that runs along no
-/// curve has nothing to share.
+/// curve has nothing to share — but two splines over one basis do: the rails of a sheet, whose
+/// curve at `s` (`side at s`) holds a point of each at the one place.
 fn shared_on_one_curve(
     sk: &Sketch,
     kind: CKind,
@@ -396,6 +412,7 @@ fn shared_on_one_curve(
     let fraction = |e: EntRef| matches!(e.kind, EntKind::Line | EntKind::Arc);
     match sk.shared.get(name) {
         Some(place) if fraction(place.along) && fraction(here) => Ok(()),
+        Some(place) if one_basis(sk, place.along, here) => Ok(()),
         Some(place) if place.along != here => Err(format!(
             "`{name}` is a place along {}, and a contact on {} cannot share it",
             named(place.along),

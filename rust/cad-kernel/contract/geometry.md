@@ -1022,6 +1022,20 @@ onto a second branch 1.4 away, and the round of 0.6 down the bow's crease rolled
 and was refused.
 
 
+## A foot on a sheet's continuation is a foot, or none is given
+
+**Gate:** `net_inverse::a_foot_on_a_sheets_continuation_is_one_or_none`.
+
+**A foot on a sheet's continuation is a foot, or none is given** (`geom::continued_foot`): Newton's
+method that spends its steps without settling gives a foot only where the point stands along the
+normal there, to the millionth of a radian `net_newton` reads by; else none, and the caller searches
+the sheet. Where it had stopped was given before. A ball's centre on the offset of #3DBenchy's well's
+wall, its deck at 9 mm, was sought from a foot at the wall's top and given one past the wall's bottom
+edge, 0.6023 off it and 0.6014 along the normal, within the `NEAR` a thread's last foot is believed
+by: the centre was moved 0.024 along the crease, and the spine fitted through it folded back on
+itself. The gate's wall bends into its floor, its offset past the bend's own radius and short of it,
+each point sought from every start up the wall.
+
 ## A sheet's distance at a crease is the point's from the crease, and a foot's search stops on it
 
 **Gate:** `creased_sheets::a_sheets_distance_in_a_creases_fan_is_the_points_from_the_crease`,

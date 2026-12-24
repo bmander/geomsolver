@@ -417,3 +417,172 @@ over := spline(image, low)
         }
     }
 }
+
+/// **A component draws a sheet's curve in a plane of its own** ([0.271]): `rail := side at v` in a
+/// component's level, whose control points are held by three rows on two unknowns each, the third
+/// saying that the curve lies in the level (`parts::stands_over`).  It was a false E109.  The
+/// component's body, over its own running number, is the half the document's own statements make.
+#[test]
+fn a_component_draws_a_sheets_curve_in_a_plane_of_its_own() {
+    let ours = WATERS.replace("param v: Scalar over (0, 1)\n", "");
+    let e = determined(&format!(
+        "{ours}{}component Half(of: group) {{
+  param v: Scalar over (0, 1)
+  lv := plane
+  lv.u parallel(sense: same) std.x
+  lv.v parallel(sense: same) std.y
+  lv.origin coincident(t == v) of.side.r0
+  in lv {{
+    sec := of.side at v
+    shut := line(sec.k3, sec.k0)
+    f := face(sec, shut)
+  }}
+  hull := solid({{ p | some v: p in f at v }})
+}}
+side := spline(w0.c, w1.c, w2.c, w3.c)
+h := Half({{side: side}})
+", waters()));
+    let by_hand = determined(&format!("{WATERS}{}side := spline(w0.c, w1.c, w2.c, w3.c)\n{LEVEL}{HALF}",
+                                      waters()));
+    let (got, want) = (volume(&e, "h.hull"), volume(&by_hand, "hull"));
+    assert!((got - want).abs() < 1e-9 * want, "{got} against {want}");
+}
+
+/// **A place a sheet is read at may be found** ([0.271]): `port at s` with `s` unknown, read by
+/// every rail of the sheet and by the point on one that finds it.  The rails are splines over one
+/// basis, so they share the place (`infer::one_basis`), and the curve starts at the sheet where
+/// `s`'s seed is (`entities::sheet_seeds`): the level 14.6 up a 20 high sheet is found from a
+/// seed at 0.7, and the curve there is the sheet's.
+#[test]
+fn a_sheet_is_read_where_a_height_finds_it() {
+    let ours = WATERS.replace("param v: Scalar over (0, 1)\n", "param s: Scalar hint(0.7)\n");
+    let e = determined(&format!(
+        "{ours}{}side := spline(w0.c, w1.c, w2.c, w3.c)
+lv := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0))) hint(origin: (0, 0, 14.6))
+lv.u parallel(sense: same) std.x
+lv.v parallel(sense: same) std.y
+fix(origin == (0mm, 0mm, 14.6mm)) lv
+in lv {{
+  sec := side at s
+}}
+", waters()));
+    let s = e.sketch.params[e.sketch.shared["s"].param as usize].value;
+    // the rails' heights are the waterlines', a cubic over one span: Bernstein's
+    let z = |s: f64| {
+        let r = 1.0 - s;
+        3.0 * AT[1].0 * s * r * r + 3.0 * AT[2].0 * s * s * r + AT[3].0 * s * s * s
+    };
+    assert!((z(s) - 14.6).abs() < 1e-9, "at {s}, {} up", z(s));
+    for k in ["sec.k0", "sec.k3"] {
+        assert!((at(&e, k)[2] - 14.6).abs() < 1e-9, "{k} at {:?}", at(&e, k));
+    }
+}
+
+/// **A contact with a sheet's curve starts on the span it is on** ([0.271]): a sheet over a short
+/// curve low down and a curve ten times as long up it, read near the top, and a point six tenths
+/// along the curve there, its place on it written nowhere.  The place is sought as the relation is
+/// stated, where the curve has the lower one's control points and the point is past its end, and
+/// sought again once the curve starts where the sheet is (`entities::sheet_seeds`): kept, the
+/// contact was compiled on the last span, and the solve met the point on that span's cubic.
+#[test]
+fn a_contact_with_a_sheets_curve_starts_on_the_span_it_is_on() {
+    let text = "\
+unit mm
+use std
+use std.place (aligned)
+keel := plane
+keel aligned std.top
+deck := plane
+deck aligned std.top
+fix(origin == (0mm, 0mm, 0mm)) keel
+fix(origin == (0mm, 0mm, 20mm)) deck
+in keel {
+  repeat q in [(0mm, 0mm), (2mm, 1mm), (4mm, 2mm), (6mm, 2mm), (8mm, 1mm), (10mm, 0mm)] { a := fix(q) point }
+  low := spline(a) knots [0, 0, 0, 0, 0.4, 0.7, 1, 1, 1, 1]
+}
+in deck {
+  repeat q in [(0mm, 0mm), (20mm, 10mm), (40mm, 20mm), (60mm, 20mm), (80mm, 10mm), (100mm, 0mm)] { b := fix(q) point }
+  high := spline(b) knots [0, 0, 0, 0, 0.4, 0.7, 1, 1, 1, 1]
+}
+skin := spline(low, high)
+param s: Scalar hint(0.8)
+lv := plane
+lv aligned std.top
+fix(origin == (0mm, 0mm, 18mm)) lv
+in lv {
+  water := skin at s
+  p := fix(x == 40mm) point hint((40, 15))
+  p coincident water
+}
+";
+    let e = build(text);
+    assert!(e.ok(), "{:?}", e.diags);
+    let place = |sk: &gcs_core::model::Sketch| {
+        let c = sk.constraints.iter().find(|c| c.kind == gcs_core::constraints::CKind::PointOnSpline).unwrap();
+        let gcs_core::constraints::Arg::Param(t) = c.args[2] else { panic!("{:?}", c.args) };
+        sk.params[t as usize].value
+    };
+    let starts = place(&e.sketch);
+    let ends = place(&crate::common::solved(&e));
+    assert!((0.4..0.7).contains(&ends), "the point ends at {ends}");
+    assert!((0.4..0.7).contains(&starts), "it starts at {starts}, and ends at {ends}");
+}
+
+/// **A reading of a sheet ends where its block does** ([0.271]): `in lv { sec := side at v }` on
+/// one line.  The number ran to the line's end, the brace with it, and the block never closed.
+#[test]
+fn a_sheets_curve_is_read_in_a_block_on_one_line() {
+    let e = determined(&format!("{}{}side := spline(w0.c, w1.c, w2.c, w3.c)
+lv := plane
+lv.u parallel(sense: same) std.x
+lv.v parallel(sense: same) std.y
+lv.origin coincident(t == 0.5) side.r0
+in lv {{ sec := side at 0.5 }}
+", WATERS.replace("param v: Scalar over (0, 1)\n", ""), waters()));
+    let z = 0.375 * (AT[1].0 + AT[2].0) + 0.125 * AT[3].0;
+    assert!((at(&e, "sec.k0")[2] - z).abs() < 1e-9, "{:?}", at(&e, "sec.k0"));
+}
+
+/// **A component lofts a ruled sheet of its own**: its rails are lines, and a control point drawn in
+/// the level says as many rows on one as on a spline's.  The foot's segment holds 21.6 (a cubic
+/// Bézier's area under its chord), the rim's is it twice as large, the body between them their
+/// frustum.
+#[test]
+fn a_component_lofts_a_ruled_sheet() {
+    let e = determined("\
+unit mm
+use std
+use std.place (aligned)
+component Cup() {
+  low := plane
+  low aligned std.top
+  high := plane
+  high aligned std.top
+  fix(origin == (0mm, 0mm, 0mm)) low
+  fix(origin == (0mm, 0mm, 20mm)) high
+  in low {
+    repeat q in [(0mm, 0mm), (2mm, 4mm), (8mm, 4mm), (10mm, 0mm)] { a := fix(q) point }
+    foot := spline(a)
+  }
+  in high {
+    repeat q in [(0mm, 0mm), (4mm, 8mm), (16mm, 8mm), (20mm, 0mm)] { b := fix(q) point }
+    rim := spline(b)
+  }
+  skin := spline(foot, rim)
+  param v: Scalar over (0, 1)
+  lv := plane
+  lv aligned std.top
+  lv.origin coincident(t == v) skin.r0
+  in lv {
+    sec := skin at v
+    shut := line(sec.k3, sec.k0)
+    f := face(sec, shut)
+  }
+  body := solid({ p | some v: p in f at v })
+}
+c := Cup()
+");
+    let got = volume(&e, "c.body");
+    let want = 20.0 * 21.6 * (1.0 + 2.0 + 4.0) / 3.0;
+    assert!((got - want).abs() < 1e-9 * want, "{got} against {want}");
+}

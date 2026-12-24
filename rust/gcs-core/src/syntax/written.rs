@@ -34,7 +34,7 @@ pub enum OpArg {
     /// never a distance: no set it stands in is made a region by it.
     Within { key: Name, lo: (String, Span), hi: (String, Span) },
     /// **Some instant of a running parameter** (#737): `over t in (a, b)` — the interval written
-    /// in place, its ends `ends` — or `over s`, a parameter the document declares (its own
+    /// in place, its ends `ends` — or `over s`, a parameter declared where it is read (its own
     /// interval), or a roll no interval bounds.  The existential over a running number in a set's
     /// body: `p coincident(under: m, over t in (0deg, 90deg)) sec` is what the face occupies at
     /// some roll of the interval, `p coincident(over s) Station(g, s: s).f` what the station's face

@@ -49,7 +49,7 @@ fn an_axis_read_only_as_a_direction_counts_two_freedoms() {
     let e = read("t := axis\n");
     let mut sk = e.sketch.clone();
     let t = ent(&e, "t");
-    assert!(!sk.axes[t.i()].placed);
+    assert!(!sk.axis_placed(t.i()));
     assert_eq!(dof(&mut sk), 2);
     // an unseeded axis still points somewhere definite, and two of them apart
     let e = read("t := axis\ns := axis\n");
@@ -68,7 +68,7 @@ fn a_point_coincident_an_axis_places_it() {
                        t := axis hint(dir: (0.9, 0, 0.1))\nt parallel x_axis\np coincident t\n");
     let e = read(&src);
     let t = ent(&e, "t");
-    assert!(e.sketch.axes[t.i()].placed, "a relation reading where the axis is placed it");
+    assert!(e.sketch.axis_placed(t.i()), "a relation reading where the axis is placed it");
     let kinds: Vec<CKind> = e.sketch.user_constraints().iter().map(|c| c.kind).collect();
     assert!(kinds.contains(&CKind::PointOnAxis), "{kinds:?}");
     let mut sk = solved(&e);
@@ -81,8 +81,8 @@ fn a_point_coincident_an_axis_places_it() {
     assert_eq!(dof(&mut sk), 0);
 }
 
-/// Removing the last relation that reads where an axis is takes its place away again: held, its
-/// foot row gone, two freedoms and not five.  One still reading it keeps it placed.
+/// Removing the last relation that reads where an axis is takes its place away again: no unknown,
+/// its foot no row, two freedoms and not five.  One still reading it keeps it placed.
 #[test]
 fn an_axis_no_relation_places_is_held_again() {
     let e = read("use std\nt := axis hint(dir: (0, 0, 1))\np := point hint((1, 2, 3))\n\
@@ -94,12 +94,15 @@ fn an_axis_no_relation_places_is_held_again() {
         .filter(|c| c.kind == CKind::PointOnAxis).map(|c| c.id).collect();
     assert_eq!(on.len(), 2);
     sk.remove(on[0]);
-    assert!(sk.axes[t].placed, "q still reads where it is");
+    assert!(sk.axis_placed(t), "q still reads where it is");
     sk.remove(on[1]);
-    assert!(!sk.axes[t].placed);
-    assert!(sk.axes[t].a.iter().all(|&q| sk.params[q as usize].fixed));
+    assert!(!sk.axis_placed(t));
+    let free = sk.free_indices();
+    assert!(sk.axes[t].a.iter().all(|&q| !free.contains(&(q as i32))), "its place is no unknown");
     let foot = EntRef::new(EntKind::Axis, t);
-    assert!(!sk.constraints.iter().any(|c| c.kind == CKind::AxisFoot && c.entities().contains(&foot)));
+    let foot = sk.constraints.iter()
+        .find(|c| c.kind == CKind::AxisFoot && c.entities().contains(&foot)).unwrap();
+    assert_eq!(foot.rows_in(&sk), 0, "and its foot no row");
     assert_eq!(dof(&mut sk), 2, "a direction, and no place");
 }
 
@@ -128,7 +131,7 @@ fn an_axis_survives_json_and_a_copy() {
             let (e0, e1) = (EntRef::new(EntKind::Axis, i), EntRef::new(EntKind::Axis, i));
             let ((d0, a0), (d1, a1)) = (axis(&sk, e0), axis(&back, e1));
             assert!(norm(sub(d0, d1)) < 1e-12 && norm(sub(a0, a1)) < 1e-12, "axis {i}");
-            assert_eq!(sk.axes[i].placed, back.axes[i].placed, "axis {i} placed");
+            assert_eq!(sk.axis_placed(i), back.axis_placed(i), "axis {i} placed");
             let fixed = |s: &Sketch| s.axes[i].d.map(|p| s.params[p as usize].fixed);
             assert_eq!(fixed(&sk), fixed(&back), "axis {i} fixed");
         }
@@ -154,7 +157,7 @@ fn two_coincident_axes_are_one_line_either_way() {
         let e = read(&src);
         let mut sk = solved(&e);
         let (t, x) = (ent(&e, "t"), ent(&e, "x_axis"));
-        assert!(sk.axes[t.i()].placed && sk.axes[x.i()].placed, "the relation reads both places");
+        assert!(sk.axis_placed(t.i()) && sk.axis_placed(x.i()), "the relation reads both places");
         let ((dt, at), (dx, ax)) = (axis(&sk, t), axis(&sk, x));
         assert!(norm(cross(unit(dt), dx)) < 1e-9, "{dt:?} along {dx:?}");
         assert!(dot(dt, dx).signum() == seed.chars().next().map_or(1.0, |c| if c == '-' { -1.0 } else { 1.0 }),
@@ -164,8 +167,8 @@ fn two_coincident_axes_are_one_line_either_way() {
         assert_eq!(dof(&mut sk), 0);
         let id = sk.user_constraints().iter().find(|c| c.kind == CKind::AxisCoincident).unwrap().id;
         sk.remove(id);
-        assert!(!sk.axes[t.i()].placed, "nothing reads where t is now");
-        assert!(sk.axes[x.i()].placed, "p still reads where x is");
+        assert!(!sk.axis_placed(t.i()), "nothing reads where t is now");
+        assert!(sk.axis_placed(x.i()), "p still reads where x is");
         assert_eq!(dof(&mut sk), 2, "t is a direction again");
     }
 }
@@ -198,7 +201,7 @@ fn a_line_coincident_an_axis_lies_on_it() {
                            t := axis hint(dir: (1, 0.2, 0.3))\nfix(dir == (0.6, 0, 0.8)) t\n{stated}\n");
         let e = read(&src);
         let t = ent(&e, "t");
-        assert!(e.sketch.axes[t.i()].placed, "{stated}: a line on the axis says where it is");
+        assert!(e.sketch.axis_placed(t.i()), "{stated}: a line on the axis says where it is");
         let kinds: Vec<CKind> = e.sketch.user_constraints().iter().map(|c| c.kind).collect();
         assert_eq!(kinds, [CKind::LineOnAxis], "{stated}");
         let mut sk = solved(&e);
@@ -259,7 +262,7 @@ fn a_mirror_in_an_axis_places_it() {
                   q := point hint((3, 4, 3))\nfix((1, 2, 3)) p\nfix((3, 4, 3)) q\n\
                   p symmetry(t) q\n");
     let t = ent(&e, "t");
-    assert!(e.sketch.axes[t.i()].placed, "a mirror in the axis says where it is");
+    assert!(e.sketch.axis_placed(t.i()), "a mirror in the axis says where it is");
     let mut sk = solved(&e);
     let (d, a) = axis(&sk, t);
     let (m, pq) = ([2.0, 3.0, 3.0], [2.0, 2.0, 0.0]);
@@ -271,6 +274,54 @@ fn a_mirror_in_an_axis_places_it() {
     for back in [json, graft::copy(&sk, &sk.primitives())] {
         let kinds: Vec<CKind> = back.user_constraints().iter().map(|c| c.kind).collect();
         assert_eq!(kinds, [CKind::SymmetricAxis]);
-        assert!(back.axes[t.i()].placed, "and still places the axis");
+        assert!(back.axis_placed(t.i()), "and still places the axis");
     }
+}
+
+/// Where an axis stands is a `fix`'s or free because nothing reads it, and the two are not one
+/// flag (#87): a number a `fix` holds stays held when the last relation reading the place goes,
+/// and the others it never held are unknowns again, over the one row of its foot.
+#[test]
+fn a_place_partly_held_is_held_so_whatever_reads_it() {
+    let e = read("use std\nt := axis hint(dir: (0, 0, 1))\nfix(dir == (0, 0, 1)) t\n\
+                  p := point hint((1, 2, 3))\nfix((1, 2, 3)) p\np coincident t\n");
+    let mut sk = e.sketch.clone();
+    let t = ent(&e, "t").i();
+    let q = sk.axes[t].a;
+    let fixed = |sk: &Sketch| sk.axes[t].a.map(|q| sk.params[q as usize].fixed);
+    assert_eq!(fixed(&sk), [false; 3], "nothing holds it");
+    let on = sk.user_constraints().iter().find(|c| c.kind == CKind::PointOnAxis).unwrap().id;
+    sk.params[q[0] as usize].fixed = true;
+    assert!(sk.axis_placed(t));
+    sk.remove(on);
+    assert_eq!(fixed(&sk), [true, false, false], "what was held is, and nothing else");
+    assert!(sk.axis_placed(t), "a held number says where it is");
+    let back = io::loads(&io::dumps(&sk, None)).unwrap();
+    assert_eq!(fixed(&back), [true, false, false], "and a document says so");
+    // the foot takes one of the two left, and the other is a freedom
+    assert_eq!(dof(&mut sk), 1);
+    sk.params[q[0] as usize].fixed = false;
+    assert!(!sk.axis_placed(t));
+    assert_eq!(dof(&mut sk), 0, "nothing says where it is, so it is no freedom");
+}
+
+/// A document written, read and written again is the same bytes, an axis read or not.
+#[test]
+fn an_axis_is_written_as_it_was_read() {
+    for more in ["", "p := point hint((1, 2, 3))\np coincident t\n",
+                 "fix(origin == (1, 2, 0)) t\n", "q := plane(u: t)\n"] {
+        let e = read(&format!("use std\nt := axis hint(dir: (0, 0, 1))\n{more}"));
+        let once = io::dumps(&e.sketch, None);
+        assert_eq!(io::dumps(&io::loads(&once).unwrap(), None), once, "{more}");
+    }
+}
+
+/// A seed is written back for where an axis stands only where something says where that is: of an
+/// axis read as a direction the source keeps its `hint(dir: …)` alone (#87).
+#[test]
+fn a_place_nothing_says_is_no_seed() {
+    let e = read("use std\nt := axis hint(dir: (0, 0.1, 1))\nt parallel std.z\n");
+    let sk = solved(&e);
+    let text = gcs_core::edit::commit_seeds(&e, &sk, &e.program).text;
+    assert!(text.contains("t := axis hint(dir: (0, 0, 1))\n"), "{text}");
 }

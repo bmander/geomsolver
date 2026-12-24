@@ -1323,8 +1323,8 @@ impl Constraint {
         lifted_ends(sk, e.i())
     }
 
-    /// The axes whose place this reads (`CKind::place_slots`), which `Sketch::add` frees and
-    /// `Sketch::remove` holds again once nothing reads them.
+    /// The axes whose place this reads (`CKind::place_slots`), which is what makes them unknowns
+    /// (`Sketch::placed_axes`).
     pub fn axes_placed_by(&self) -> impl Iterator<Item = usize> + '_ {
         self.kind.place_slots().iter().filter_map(|&i| match self.args.get(i)? {
             Arg::Ent(r) if r.kind == EntKind::Axis => Some(r.i()),

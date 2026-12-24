@@ -203,8 +203,15 @@ impl Node {
 }
 
 /// An `offset` node's body `b` grown or hollowed by the kernel's own offsets, the joins round
-/// (`offset::Join::Round`: the distance set's), each face named as the node says.
+/// (`offset::Join::Round`: the distance set's), each face named as the node says. Made once of a
+/// body (`Brep::kept_of`): the solid it is, the gate that solid is held to and each body built on
+/// it ask the same.
 fn offset_node(b: &Brep,by: &Offset,names: &Names) -> Built {
+    b.kept_of(format!("offset|{by:?}|{names:?}"),|| offset_made(b,by,names)).map(|p| (*p).clone())
+}
+
+/// `offset_node`'s body, made.
+fn offset_made(b: &Brep,by: &Offset,names: &Names) -> Built {
     use super::offset::{grown,hollow,Join};
     let mut out = match by {
         Offset::Grown {d} => grown(b,*d,Join::Round)?,

@@ -493,8 +493,7 @@ impl<'a> Walk<'a> {
             let value = |q: u32| src.params[q as usize].value;
             let ni = dst.axis_restored(a.d.map(value), a.d.map(|q| src.params[q as usize].fixed),
                                        a.class.clone());
-            // a place held while nothing reads it is no `fix`'s (`Sketch::place_axis`)
-            let held = a.a.map(|q| a.placed && src.params[q as usize].fixed);
+            let held = a.a.map(|q| src.params[q as usize].fixed);
             places.push((ni, a.a.map(value), held));
             r.made(EntRef::axis(i), ni);
         }
@@ -946,7 +945,7 @@ pub fn copied(sk: &Sketch, entities: &[EntRef]) -> (Sketch, Renumbering) {
         if !keep.insert(e) { continue; }
         pending.extend(sk.children(e));
         if e.kind == EntKind::Point {
-            if let Some(p) = sk.plane_of(e.i()) { pending.push(EntRef::frame(p)); }
+            if let Some(p) = sk.frame_drawn_in(e.i()) { pending.push(EntRef::frame(p)); }
         }
     }
     let mut candidates = sk.primitives();
@@ -1073,6 +1072,7 @@ impl Part {
             turned.entry(m.copy).or_default().push(m.rep);
             turned.entry(m.rep).or_default().push(m.copy);
         }
+        let idle = sk.idle_places();
         // a plane is a wall when it cannot move: its axes held as well as where it stands
         let wall = |e: EntRef| match e.kind {
             EntKind::Frame => sk.plane_fixed(e.i()),
@@ -1081,7 +1081,8 @@ impl Part {
             EntKind::Point if let Some(pl) = sk.plane_of_origin(e.i()) => sk.plane_fixed(pl),
             // a motion owns no number, and moves with what it is written over: its axes (#366)
             EntKind::Motion => false,
-            _ => sk.entity_params(e).iter().all(|&p| sk.params[p as usize].fixed),
+            _ => sk.entity_params(e).iter()
+                .all(|p| sk.params[*p as usize].fixed || idle.contains(p)),
         };
         let mut keep: BTreeSet<EntRef> = BTreeSet::new();
         let mut followed: BTreeSet<u32> = BTreeSet::new();
@@ -1099,8 +1100,11 @@ impl Part {
         };
         while let Some(e) = queue.pop() {
             // a point comes with the plane it is drawn in, which places it in space — a held
-            // point too, which is drawn there all the same
-            if let Some(pl) = (e.kind == EntKind::Point).then(|| sk.plane_of(e.i())).flatten() {
+            // point too, which is drawn there all the same — or the frame in space it is drawn in,
+            // a placed instance's (#383): read without it, it stood in the world
+            let drawn_in = (e.kind == EntKind::Point)
+                .then(|| sk.frame_drawn_in(e.i()));
+            if let Some(pl) = drawn_in.flatten() {
                 if keep.insert(EntRef::frame(pl)) {
                     queue.push(EntRef::frame(pl));
                 }
