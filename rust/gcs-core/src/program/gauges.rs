@@ -153,11 +153,6 @@ pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st
                 // reported there
                 let Arg::Seed { value, .. } = a else { continue };
                 let v = *value;
-                // where an axis is (its numbers after the direction's three), held: placed first,
-                // so no later relation reading its place frees what this holds
-                if e.kind == EntKind::Axis && at >= 3 {
-                    sk.place_axis(e.i());
-                }
                 gauges.hold(own[at], v, field, crate::syntax::ref_text(rf), st);
                 map.holds.push((own[at], super::InstPath(st.path.clone())));
                 if within {

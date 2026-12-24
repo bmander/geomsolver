@@ -185,8 +185,8 @@ impl Sketch {
     }
 
     /// An axis: its direction `d` (normalised here, so a seed need not be a unit vector) and the
-    /// point on it nearest the origin, `a`, which stays fixed — no freedom of the drawing's —
-    /// until a relation reads where the axis is (`place_axis`).  Its unit row is its own
+    /// point on it nearest the origin, `a`, which is no freedom of the drawing's until something
+    /// says where the axis is (`placed_axes`).  Its unit row and its foot row are its own
     /// (`Owner::Axis`).
     pub fn axis(&mut self, d: [f64; 3], name: &str) -> usize {
         self.origin_param();
@@ -206,8 +206,8 @@ impl Sketch {
         for k in 0..3 {
             self.params[dp[k] as usize].value = d[k];
         }
-        let ap = ["px", "py", "pz"].map(|k| self.param(0.0, true, &format!("{name}.{k}")) as u32);
-        self.axes.push(AxisE { d: dp, a: ap, placed: false, class: Classes::default() });
+        let ap = ["px", "py", "pz"].map(|k| self.param(0.0, false, &format!("{name}.{k}")) as u32);
+        self.axes.push(AxisE { d: dp, a: ap, class: Classes::default() });
         let ri = self.axes.len() - 1;
         self.derive(super::Owner::Axis(ri as u32));
         ri
@@ -252,31 +252,48 @@ impl Sketch {
         turned
     }
 
-    /// Free axis `i`'s place and hold it to the foot of the perpendicular from the origin (the
-    /// intrinsic `axis_foot` row) — once a relation reads where the axis is, and not before: an axis
-    /// read only as a direction has a place no equation mentions, which would be counted as two
-    /// freedoms of a drawing that has none.
-    pub fn place_axis(&mut self, i: usize) {
-        if self.axes[i].placed {
-            return;
+    /// **The axes whose place is the drawing's to say**: those a relation reads the place of
+    /// (`Constraint::axes_placed_by`), and those a `fix` holds in any of its three numbers.  An
+    /// axis read only as a direction has a place no equation mentions, which counted would be two
+    /// freedoms of a drawing that has none: it is no unknown (`free_mask`), and its foot row, the
+    /// place held to the foot of the perpendicular from the origin, compiles none
+    /// (`Constraint::rows_in`).  Read off the drawing each time it is asked, so a relation added
+    /// or removed has nothing to keep in step.
+    pub fn placed_axes(&self) -> Vec<bool> {
+        let held = |r: &AxisE| r.a.iter().any(|&q| self.params[q as usize].fixed);
+        let mut placed: Vec<bool> = self.axes.iter().map(held).collect();
+        for r in self.constraints.iter().flat_map(|c| c.axes_placed_by()) {
+            if let Some(p) = placed.get_mut(r) {
+                *p = true;
+            }
         }
-        self.axes[i].placed = true;
-        for p in self.axes[i].a {
-            self.params[p as usize].fixed = false;
+        // where a copy stands is worked out from where its representative does
+        let copies: Vec<(usize, usize)> = self.turns.iter().map(|t| (t.copy, t.rep))
+            .chain(self.mirrors.iter().map(|m| (m.copy, m.rep)))
+            .filter(|(c, _)| c.kind == EntKind::Axis)
+            .map(|(c, r)| (c.i(), r.i()))
+            .collect();
+        while let Some(&(_, rep)) = copies.iter().find(|&&(c, r)| placed[c] && !placed[r]) {
+            placed[rep] = true;
         }
-        self.derive(super::Owner::Axis(i as u32));
+        placed
     }
 
-    /// `place_axis` undone: the place held where it stands, and the foot row gone with it.
-    pub(super) fn unplace_axis(&mut self, i: usize) {
-        if !self.axes[i].placed {
-            return;
-        }
-        self.axes[i].placed = false;
-        for p in self.axes[i].a {
-            self.params[p as usize].fixed = true;
-        }
-        self.derive(super::Owner::Axis(i as u32));
+    /// Whether axis `i`'s place is the drawing's to say (`placed_axes`).
+    pub fn axis_placed(&self, i: usize) -> bool {
+        self.placed_axes()[i]
+    }
+
+    /// The numbers of the places no one says (`placed_axes`): neither unknowns nor held, so what
+    /// holds or frees a part of the drawing leaves them as they are.
+    pub fn idle_places(&self) -> std::collections::BTreeSet<u32> {
+        let unplaced = self.axes.iter().zip(self.placed_axes()).filter(|(_, placed)| !placed);
+        unplaced.flat_map(|(r, _)| r.a).collect()
+    }
+
+    /// Whether where axis `i` stands is a number and no unknown: held whole, or said by nothing.
+    pub fn axis_stands_still(&self, i: usize) -> bool {
+        self.axes[i].a.iter().all(|&q| self.params[q as usize].fixed) || !self.axis_placed(i)
     }
 
     /// A fixed Param holding 0, shared by every axis: the kernels that read a line's direction as
@@ -369,27 +386,11 @@ impl Sketch {
 
     /// Where axis `r` stands, as a document or another sketch carries it, put back after the
     /// planes over it are built (a plane stands an axis it is first to place through its own
-    /// origin): its numbers, and where any is held, placed and those held — the order an
-    /// elaboration's gauge pass, after the planes, comes to.  Read by a relation and held by
-    /// none, it is placed when the relation is added.
+    /// origin): its numbers, and which of them are held.
     pub fn place_restored(&mut self, r: usize, a: [f64; 3], held: [bool; 3]) {
         for k in 0..3 {
             let q = self.axes[r].a[k] as usize;
             self.params[q].value = a[k];
-        }
-        self.hold_place(r, held);
-    }
-
-    /// Hold those of axis `r`'s place numbers `held` says, placing it first where any is, so no
-    /// relation added later frees what is held (`place_axis`).  A place nothing holds and
-    /// nothing reads is left as it is: held, and no freedom.
-    pub fn hold_place(&mut self, r: usize, held: [bool; 3]) {
-        if !held.contains(&true) {
-            return;
-        }
-        self.place_axis(r);
-        for k in 0..3 {
-            let q = self.axes[r].a[k] as usize;
             self.params[q].fixed = held[k];
         }
     }
@@ -462,7 +463,7 @@ impl Sketch {
         let reads = self.rows_of(super::Owner::Frame(pi as u32));
         for c in reads.iter().filter(|c| c.kind == crate::constraints::CKind::PlaneAxis) {
             let ax = c.args[1].ent().i();
-            if !self.axes[ax].placed {
+            if !self.axis_placed(ax) {
                 self.stand_axis_through(ax, o);
             }
         }
@@ -521,7 +522,7 @@ impl Sketch {
             }
         }
         // a place a `fix` holds stays where it is held
-        let held = self.axes[n].placed && self.axes[n].a.iter().any(|&q| self.params[q as usize].fixed);
+        let held = self.axes[n].a.iter().any(|&q| self.params[q as usize].fixed);
         if !held {
             self.stand_axis_through(n, b.o);
         }
@@ -616,7 +617,9 @@ impl Sketch {
         }
         // its axes, stood through where it stands, held there
         for r in axes {
-            self.hold_place(r, [true; 3]);
+            for p in self.axes[r].a {
+                self.params[p as usize].fixed = true;
+            }
         }
         pi
     }
@@ -815,12 +818,6 @@ impl Sketch {
             let cols = c.row_params(self);
             self.mint_tangents(d, &cols);
         }
-        // a relation that reads where an axis is gives the axis its place
-        for r in c.axes_placed_by() {
-            if r < self.axes.len() {
-                self.place_axis(r);
-            }
-        }
         // **the tangent at a point reads the place of the contact holding that point** (#251): one
         // unknown, the contact's, whatever this statement arrived carrying — a seed, a pin, a
         // name — so a copy or a document read back shares it again
@@ -965,11 +962,8 @@ impl Sketch {
     pub fn remove(&mut self, id: u32) {
         let (expr, own) = self.constraint(id)
             .map_or((false, Vec::new()), |c| (crate::expr::has_expr(&c.args), c.aux_params()));
-        let placed: Vec<usize> =
-            self.constraint(id).map(|c| c.axes_placed_by().collect()).unwrap_or_default();
         let dual = self.constraint(id).and_then(|c| c.along);
         self.constraints.retain(|c| c.id != id);
-        self.release_axes(placed);
         // a shared unknown stays free while another contact still owns it — one shared by name
         // (`t == s`) or a contact's place read by a tangent at its point (#251)
         for p in own {
@@ -995,16 +989,6 @@ impl Sketch {
             crate::expr::evaluate(self);
         }
         self.settle_variational();
-    }
-
-    /// Each of the axes `placed` whose place nothing reads now held again: its place is no
-    /// freedom (`unplace_axis`).
-    pub(super) fn release_axes(&mut self, placed: Vec<usize>) {
-        for r in placed {
-            if !self.constraints.iter().any(|c| c.axes_placed_by().any(|s| s == r)) {
-                self.unplace_axis(r);
-            }
-        }
     }
 
     pub fn constraint(&self, id: u32) -> Option<&Constraint> {
@@ -1037,8 +1021,34 @@ impl Sketch {
         self.constraints.iter().position(|c| c.id == id)
     }
 
+    /// **Only the rows `keep` takes kept**: what is asked of a part of the drawing's statements.  A
+    /// row dropped which says where an axis stands (`Constraint::axes_placed_by`) is carried
+    /// instead, stating nothing, so an axis the part leaves loose is seen loose (`placed_axes`);
+    /// and the foot of an axis with no place goes, so what the part holds after this gives it none.
+    pub fn keep_rows(&mut self, mut keep: impl FnMut(&Constraint) -> bool) {
+        let placed = self.placed_axes();
+        self.constraints.retain_mut(|c| {
+            let kept = keep(c);
+            if c.kind == crate::constraints::CKind::AxisFoot && !placed[c.args[0].ent().i()] {
+                return false;
+            }
+            c.carried |= !kept;
+            kept || c.axes_placed_by().next().is_some()
+        });
+    }
+
+    /// `Constraint::rows_in` of any of the drawing's constraints, the axes' places read once.
+    pub fn rows_by(&self) -> impl Fn(&Constraint) -> usize + '_ {
+        let placed = self.placed_axes();
+        move |c| match c.kind {
+            crate::constraints::CKind::AxisFoot => placed[c.args[0].ent().i()] as usize,
+            _ => c.rows_in(self),
+        }
+    }
+
     pub fn n_residuals(&self) -> usize {
-        self.constraints.iter().filter(|c| c.states_rows()).map(|c| c.rows_in(self)).sum()
+        let rows = self.rows_by();
+        self.constraints.iter().filter(|c| c.states_rows()).map(rows).sum()
     }
 
     /// Constraints the user added (excludes intrinsic and soft/transient ones).
@@ -1051,10 +1061,13 @@ impl Sketch {
     /// seams spell out inline — a caller that only wants the list asks here, so a consumer added
     /// later inherits both exclusions instead of having to remember them.
     pub fn hard_constraints(&self) -> Vec<&Constraint> {
-        self.constraints.iter().filter(|c| c.acts()).collect()
+        let placed = self.placed_axes();
+        let idle = |c: &Constraint| c.kind == crate::constraints::CKind::AxisFoot
+            && !placed[c.args[0].ent().i()];
+        self.constraints.iter().filter(|c| c.acts() && !idle(c)).collect()
     }
 
     pub fn hard_ids(&self) -> Vec<u32> {
-        self.constraints.iter().filter(|c| c.acts()).map(|c| c.id).collect()
+        self.hard_constraints().into_iter().map(|c| c.id).collect()
     }
 }

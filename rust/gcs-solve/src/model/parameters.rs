@@ -490,26 +490,31 @@ impl Sketch {
         true
     }
 
-    /// The unknowns: every parameter neither held nor derived (a ring's turned copy's, which
-    /// `System` folds into the parameters it is worked out from).
+    /// Whether each parameter is an unknown: neither held, nor derived (a ring's turned copy's,
+    /// which `System` folds into the parameters it is worked out from), nor the place of a peg a
+    /// free curve's problem has absorbed, nor that of an axis nothing places (`placed_axes`).
+    pub fn free_mask(&self) -> Vec<bool> {
+        let mut free: Vec<bool> = self.params.iter().map(|p| !p.fixed).collect();
+        for (f, derived) in free.iter_mut().zip(self.derived_mask()) {
+            *f &= !derived;
+        }
+        for p in self.pegged_places().into_iter().chain(self.idle_places()) {
+            free[p as usize] = false;
+        }
+        free
+    }
+
+    /// The unknowns, by index (`free_mask`).
     pub fn free_indices(&self) -> Vec<i32> {
-        let derived = self.derived_mask();
-        let pegged = self.pegged_places();
-        self.params
-            .iter()
-            .enumerate()
-            .filter(|&(i, p)| !p.fixed && !derived.get(i).copied().unwrap_or(false) && !pegged.contains(&(i as u32)))
-            .map(|(i, _)| i as i32)
-            .collect()
+        self.free_mask().iter().enumerate().filter(|(_, &f)| f).map(|(i, _)| i as i32).collect()
     }
 
     /// Seeded Gaussian noise on every free parameter (warm starts, witness construction).
     pub fn perturb(&mut self, sigma: f64, seed: u32) {
         let mut rng = Rng::new(seed);
-        let derived = self.derived_mask();
-        let pegged = self.pegged_places();
-        for (i, p) in self.params.iter_mut().enumerate() {
-            if !p.fixed && !derived.get(i).copied().unwrap_or(false) && !pegged.contains(&(i as u32)) {
+        let free = self.free_mask();
+        for (p, free) in self.params.iter_mut().zip(free) {
+            if free {
                 p.value += rng.normal(0.0, sigma) / p.scale;
             }
         }
