@@ -502,11 +502,14 @@ the ball, integrated apart from the kernel.
 
 ## A lowered chain that crosses itself is unioned there
 
-**Gate:** `run_ends::a_chain_of_runs_crossing_itself_is_their_union`.
+**Gate:** `run_ends::a_chain_of_runs_crossing_itself_is_their_union`,
+`run_ends::two_runs_either_side_of_a_short_one_are_unioned_where_they_cross`.
 
 **A piece is glued to its chain only where it crosses no piece the chain holds** (`recipe`'s
-`crosses`: other than one it is joined to, or one joined to the same piece); one that does starts a
-chain of its own, unioned with the first. A chain is glued at shared sections alone, so one coming
+`crosses`: other than one it is joined to, or one joined to the same corner's or rolled piece, each
+in its own section of it); one that does starts a chain of its own, unioned with the first. Two
+runs joined to one run are read against each other: where it is shorter than their sections are
+deep nothing keeps them apart, and a plate's long sides' rounds meet past its short end's. A chain is glued at shared sections alone, so one coming
 back through itself lay twice over what the two share, no solid: the rims of a boat's well, a
 corner's ball each side of its ramp's foot and none where they cross at the stem.
 

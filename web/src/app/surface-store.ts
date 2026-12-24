@@ -21,7 +21,8 @@ export interface SurfaceStore {
   size(): Promise<number>;
 }
 
-/** The store's limit with none given: the builds of a few large assemblies. */
+/** The store's limit with none given: a hundred assemblies the size of the library's largest, whose
+ *  77 objects' builds are 1.9 MB (docs/build-performance.md). */
 export const STORE_LIMIT = 200 * 1024 * 1024;
 
 /** **A store in memory**, bounded and least-recently-used as the persistent one is: what a test

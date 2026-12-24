@@ -2,6 +2,7 @@
  * do — delete, package as a component, mark as reference geometry, copy, cut, paste, fix.  Each
  * is one thing the user did, so each is one undo entry, one solve and one diagnosis, and each
  * says what came of it. */
+import type { Clip } from '../core/program.js';
 import * as io from '../core/io.js';
 import * as dim from '../core/callout.js';
 import { Constraint, sameConstraint } from '../core/constraints.js';
@@ -178,20 +179,26 @@ export function toggleConstructionSelected(v: SketchView): void {
 }
 
 /** Copy the selection.  Returns what went onto the clipboard, so the caller can say so; a
- *  selection nothing came of leaves the previous clipboard alone. */
+ *  selection nothing came of leaves the previous clipboard alone — `REFUSED` where that is
+ *  because a curve picked cannot be copied, which is said here. */
 export function copySelected(v: SketchView): number {
   if (!v.selected.length) return 0;
-  const clip = io.copy(v.sketch, v.selected);
-  const n = drawn(clip, clip.primitives()).length;
+  const clip = v.doc.copy(v.selected);
+  const n = drawn(clip.sketch, [...clip.sketch.primitives(), ...clip.sketch.curves]).length;
   if (!n) {
-    clip.dispose();
-    return 0;
+    clip.sketch.dispose();
+    if (!clip.left) return 0;
+    v.onStatus('not copied: only a curve a component traces is said apart from its drawing');
+    return REFUSED;
   }
-  v.clipboard?.dispose();
+  v.clipboard?.sketch.dispose();
   v.clipboard = clip;
   v.pastes = 0;
   return n;
 }
+
+/** A clipboard command that was refused, and has said why. */
+export const REFUSED = -1;
 
 /** What was picked and what it is made of: the plane it is drawn in rides along on a copy, origin
  *  and all, and is no part of what the person copied or pasted. */
@@ -199,10 +206,15 @@ function drawn(sk: Sketch, es: Primitive[]): Primitive[] {
   return es.filter((e) => !(e instanceof Plane) && !sk.planes.some((pl) => pl.origin === e));
 }
 
-/** Copy the selection and take it out of the sketch. */
+/** Copy the selection and take it out of the sketch — but not where a curve in it was not copied,
+ *  which taking it out would lose. */
 export function cutSelected(v: SketchView): number {
   const n = copySelected(v);
-  if (n) deleteSelected(v);
+  if (n > 0 && v.clipboard?.left) {
+    v.onStatus('copied, not cut: a curve in the selection stays with its drawing');
+    return REFUSED;
+  }
+  if (n > 0) deleteSelected(v);
   return n;
 }
 
@@ -211,10 +223,13 @@ export function cutSelected(v: SketchView): number {
  *  constraints and is joined to nothing. */
 export function pasteClipboard(v: SketchView): number {
   const clip = v.clipboard;
-  if (!clip?.primitives().length) return 0;
+  if (!clip || !clip.sketch.primitives().length && !clip.sketch.curves.length) return 0;
+  const nth = v.pastes + 1;
+  const d = v.world(PASTE_PX * nth);
+  if (clip.source) return pasteWritten(v, clip, d, nth);
   v.pushUndo();
-  const d = v.world(PASTE_PX * ++v.pastes);
-  const made = drawn(v.sketch, io.paste(v.sketch, clip, d, -d));
+  v.pastes = nth;
+  const made = drawn(v.sketch, io.paste(v.sketch, clip.sketch, d, -d));
   v.selected = made;
   v.litConstraint = null;
   v.highlight = [];
@@ -222,6 +237,19 @@ export function pasteClipboard(v: SketchView): number {
   v.afterEdit();
   v.onSelect();
   return made.length;
+}
+
+/** A paste with a traced curve in it, which is an edit of the program: the component the curve is
+ *  traced by is text, and comes as text (`edit::paste`).  Refused, in the core's words, where the
+ *  curve would not come out as it was copied. */
+function pasteWritten(v: SketchView, clip: Clip, d: number, nth: number): number {
+  const e = v.doc.paste(clip, d, -d);
+  if (!v.apply(e)) return REFUSED;
+  v.pastes = nth;                  // taking the text started the cascade over
+  v.selected = drawn(v.sketch, e.names.flatMap((n) => v.doc.entity(n) ?? []));
+  v.draw();
+  v.onSelect();
+  return v.selected.length;
 }
 
 /** Put dimension callouts back where the layout would place them: one of them, or all of

@@ -713,3 +713,41 @@ fn a_module_reads_its_own_words_bare() {
     // `lib.words`' `Rung` writes `above` bare, and a file importing only `Rung` draws it
     ok(&format!("use std\nuse lib.words (Rung)\n{BODY}  r := Rung(q, p, w: 2)\n}}\n"));
 }
+
+/// **A line has no number for which way it points** (#46): its bearing is a relation with an axis,
+/// and the number is the relation's own.  Wherever `l.angle` is read as a number — a definition, a
+/// claim, a dimension, a seed, a traced body's — the refusal names that relation, and the relation
+/// it names is one that reads.
+#[test]
+fn a_line_read_for_its_angle_is_told_the_relation() {
+    let page = "use std\nin std.front {\na := point\nfix((0, 0)) a\nb := point hint((10, 3))\n\
+                l := line(a, b)\na distance(10mm) b\nm := line(a, hint((3, 9)))\n";
+    let trace = "}\ncomponent Pin(d: line, th: Angle) {\n  \
+                 p := point(x: 30mm * cos(th + d.angle), y: 30mm * sin(th))\n}\n\
+                 k := trace(Pin(l, th: 0deg).p over th in (0deg, 90deg))\n";
+    let placed = "}\ncomponent Pin(o: point, d: line, th: Angle) {\n  p := point hint((30, 0))\n  \
+                  o distance(30mm * cos(th + d.angle), along: right) p\n  \
+                  o distance(30mm * sin(th), along: up) p\n}\n\
+                  k := trace(Pin(a, l, th: 0deg).p over th in (0deg, 90deg))\n";
+    let told = |l: &str| format!("`std.front.u angle(th) {l}`");
+    for (rest, code, at, l) in [
+        ("t := l.angle\n}\n", "E103", "l.angle", "l"),
+        ("claim l.angle == 3deg\n}\n", "E101", "claim l.angle == 3deg", "l"),
+        ("l angle(l.angle + 30deg) m\n}\n", "E103", "l.angle + 30deg", "l"),
+        ("d := point hint((3 * cos(l.angle), 2))\n}\n", "E103", "3 * cos(l.angle)", "l"),
+        (trace, "E103", "30mm * cos(th + d.angle)", "d"),
+        (placed, "E103", "30mm * cos(th + d.angle)", "d"),
+    ] {
+        refused(&format!("{page}{rest}"), code, &told(l), at);
+    }
+    // any other member is only what it was: no number
+    let e = crate::common::linked::build(&format!("{page}t := l.length\n}}\n"));
+    assert!(e.errors().all(|d| !d.message.contains("bearing")), "{:?}", e.diags);
+    // and the relation as told: the bearing an unknown the drawing answers, read by its name
+    let page = page.replacen("use std\n", "use std\nparam th: Angle hint(10deg)\n", 1);
+    let e = read(&format!("{page}fix(y == 6mm) b\nstd.front.u angle(th) l\nl angle(th) m\n\
+                           a distance(5mm) m.p2\n}}\n"));
+    let [b, tip] = solved_at(&e, &["b", "m.p2"])[..] else { unreachable!() };
+    let bearing = |p: [f64; 3]| p[2].atan2(p[0]);
+    assert!((bearing(tip) - 2.0 * bearing(b)).abs() < 1e-8, "{b:?} {tip:?}");
+}

@@ -53,10 +53,17 @@ pub struct Use { pub face: Face2,pub span: [f64;2],pub image: Image }
 #[derive(Clone,Debug)]
 pub struct Meeting { pub curve: Curve,pub span: [f64;2],pub ts: Vec<f64>,pub uses: Vec<Use>,pub name: String,pub side: bool }
 
-/// **How a cell is read** at a point of it (its face, its parameters, its point): `Some(None)`
-/// where it is off the boundary, `Some(Some(flip))` where it is the boundary — turned against its
-/// face's outward normal where `flip` — and `None` where it is not read there.
-pub(crate) type Keep<'a> = dyn Fn(Face2,&Face,Uv,V) -> Option<Option<bool>>+Sync+'a;
+/// **What a point of a cell reads**: off the boundary, or the boundary, turned against its face's
+/// outward normal where the flag says; or `Near`, buried at another instant by less than the
+/// tolerance, the boundary as nearly as the kernel says and as nearly off it — so it is counted the
+/// boundary only where no point of its cell reads off it (the sliver between a wall's fold and the
+/// cut beside it, buried ever less toward the corner they share, #1121).
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) enum Read { Off,On(bool),Near(bool) }
+
+/// **How a cell is read** at a point of it (its face, its parameters, its point): what it reads
+/// (`Read`), and `None` where it is not read there.
+pub(crate) type Keep<'a> = dyn Fn(Face2,&Face,Uv,V) -> Option<Read>+Sync+'a;
 
 /// Maximum separation in tolerances for joining marks at a vertex.
 const SNAP: f64 = 100.;
@@ -124,18 +131,26 @@ impl Meeting {
 }
 
 /// **Whether two points of face `face` are one in its parameters**: `a` and `b` apart by no more
-/// than `reach` with each parameter counted at the surface's longer stretch there, `max(|Sᵤ|, |Sᵥ|)`
-/// (a period apart counted as none). Space alone cannot say so where a face's map nearly folds — a
-/// wall beside its edge of regression, where a span of the roll is a hair in space: two meetings
-/// there a hair apart and a tenth of the roll apart are two, and are kept two (#880 N7).
+/// than `reach` in either parameter, each counted at the surface's own stretch along it there and at
+/// no less than `LEAST_STRETCH` of the longer of the two (a period apart counted as none). Its own,
+/// since a wall's section and its roll stretch each its own way: a cut landed on a rim and another
+/// crossing it there, 3.4e-6 apart along the section, counted at the roll's stretch stood 2.2e-5
+/// apart and were left two vertices (#1121). Space alone cannot say so where a face's map nearly
+/// folds — a wall beside its edge of regression, where a span of the roll is a hair in space: two
+/// meetings there a hair apart and a tenth of the roll apart are two, and are kept two (#880 N7).
 pub(crate) fn one_in_parameters(surface: &Surface,a: Uv,b: Uv,reach: f64) -> bool {
     let periods = surface.periods();
     let mut d = [b[0]-a[0],b[1]-a[1]];
     for k in 0..2 { if let Some(p) = periods[k] { d[k] -= p*(d[k]/p).round() } }
     let (_,su,sv) = surface.d1([0.5*(a[0]+b[0]),0.5*(a[1]+b[1])]);
-    let stretch = crate::util::space::norm(su).max(crate::util::space::norm(sv));
-    d[0].abs().max(d[1].abs())*stretch <= reach
+    let own = [crate::util::space::norm(su),crate::util::space::norm(sv)];
+    let least = LEAST_STRETCH*own[0].max(own[1]);
+    (0..2).all(|k| d[k].abs()*own[k].max(least) <= reach)
 }
+
+/// The least stretch a parameter is counted at (`one_in_parameters`), of the other's: where a sheet
+/// all but stands still along one, a step along it is still a step.
+const LEAST_STRETCH: f64 = 1./16.;
 
 /// **Whether meetings `a` at `ta` and `b` at `tb` are one point on every face both lie on** there
 /// (`one_in_parameters`) — the face they were found to meet on among them: two found one by their
@@ -880,7 +895,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             let points = inner_points(&polys);
             let mut said: Option<(V,Option<bool>)> = None;
             let mut outside = false;
-            let mut tried: Vec<(Uv,Option<Option<bool>>)> = Vec::new();
+            let mut tried: Vec<(Uv,Option<Read>)> = Vec::new();
             // Audit every interior probe, including the ones after the first burial.
             let (mut ons,mut offs): (Vec<Uv>,Vec<Uv>) = (Vec::new(),Vec::new());
             for &uv in &points {
@@ -888,8 +903,9 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 let p = face.surface.point(uv);
                 let got = keep(f2,face,uv,p);
                 tried.push((uv,got));
-                let Some(here) = got else { continue };
-                if here.is_some() { ons.push(uv) } else { offs.push(uv) }
+                let Some(read) = got else { continue };
+                let here = match read { Read::Off => None,Read::On(flip) | Read::Near(flip) => Some(flip) };
+                match read { Read::Off => offs.push(uv),Read::On(_) => ons.push(uv),Read::Near(_) => {} }
                 match (said,here) {
                     (_,None) => said = Some((p,None)),
                     (None,Some(_)) => said = Some((p,here)),

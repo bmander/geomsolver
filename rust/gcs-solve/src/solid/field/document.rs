@@ -222,6 +222,19 @@ fn built(sk: &Sketch,i: usize) -> Option<BuiltField> {
     })
 }
 
+/// Solid `i` — `what`, in a refusal — as the signed distance from its own exact boundary, or why it is
+/// none: the nearest point of a face on a fitted surface is no closed form.
+fn boundary_field(sk: &Sketch,i: usize,what: &str) -> Result<Snapshot,String> {
+    let e = sk.exact_preimage(i)?;
+    if let Some(f) = e.brep.faces().iter().find(|f| !f.surface.nearest_foot()) {
+        return Err(format!("{what} has a face on a {} surface, whose nearest point no closed form \
+            gives: it is read as no material field",f.surface.kind()));
+    }
+    let f = BuiltField::new(&e)
+        .ok_or_else(|| format!("{what} holds no face, and is read as no material field"))?;
+    Ok(Snapshot::Static(f.into()))
+}
+
 // Preserve static subgraphs as SpatialFields and promote only where a sweep
 // appears. Both public readers share dependency ordering, naming and refusals.
 // The swept solids `left_out` (and their placed copies) are no term of a body: the field of what
@@ -328,20 +341,10 @@ fn read(sk: &Sketch,solid: usize,axis_tolerance: f64,left_out: &std::collections
                 // a body a file gives (#993 stage 2): its own exact boundary, read whole where
                 // the nearest point of every face's surface is a closed form; else refused, never
                 // a field of some other solid
-                SolidDef::Given(g) => {
-                    if let Some(f) = g.brep().faces().iter().find(|f| !f.surface.nearest_foot()) {
-                        return Err(format!("the body its file gives has a face on a {} surface, whose \
-                            nearest point no closed form gives: it is read as no material field",
-                            f.surface.kind()));
-                    }
-                    let e = sk.exact_preimage(i)?;
-                    let f = BuiltField::new(&e).ok_or("the body its file gives holds no face, and \
-                        is read as no material field")?;
-                    Snapshot::Static(f.into())
-                }
-                SolidDef::Family {..} => return Err("material fields \
-                    currently require prisms, revolutions, Boolean bodies or named motions"
-                    .into()),
+                SolidDef::Given(_) => boundary_field(sk,i,"the body its file gives")?,
+                // a face family (#243): what its section sweeps, read whole as the shell it is
+                // built as, where every wall of it is one of those surfaces too
+                SolidDef::Family {..} => boundary_field(sk,i,"the face family")?,
             })
         })().map_err(|e: String| format!("`{}`: {e}",s.name))?;
         if left_out.contains(&i) || matches!(s.def,SolidDef::Placed {source,..} if empty.contains(&(source as usize))) { empty.insert(i); }
