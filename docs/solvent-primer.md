@@ -442,7 +442,8 @@ solve: a condition reading an unknown is E103. Both sides agree in dimension (`i
 `w` a length, is E103: write `10mm`). In a traced curve's formula it may read only the
 document's numbers, not the component's formals — choose at the call, `Lobe(c, a: if(…))`.
 
-**Values.** `w := 60` is worked out while elaborating. A value may read others written anywhere in
+**Values.** `w := 60` is worked out while elaborating; a long one runs over several lines inside
+brackets, `eps := (a + b` then `- c) / d` (0.262). A value may read others written anywhere in
 its body or an enclosing one; one defined in terms of itself is E041. A dimension reads names and
 defines none: write `w := 60`, then `a distance(w) b`; its callout reads `w`, and typing over it
 edits `w`'s line.
