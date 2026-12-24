@@ -738,6 +738,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   its path ("no solid can be made of the face of `w.p.body`: …", `refused::called_face`, W118's
   too) — so the copies of one component are told apart, and an N080 never names a face by its
   key (`` `w.p.#a477` ``).  The statement whose term writes the face says nothing more.
+  **A round is refused, some, only as its body is built** (#387), never alone: a statement whose
+  `when a meets b` read a body left unbuilt so asks the body's own refusal, at the pose the
+  drawing stands at, which solid it leads to, says that one once at its statement and itself as
+  N080 pointing there — not the refusal over again at every round of a body the first is unioned
+  into, and never at the one that failed
+  (`a_round_refused_in_a_body_unioned_later_is_said_at_that_round`).
   `tests/refused_once.rs` is the gate.
   **An operand's fault is the operand's** (#962, [0.225]): a face no solid can be made of —
   an edge of its outline or a hole with no length where the drawing stands
@@ -798,7 +804,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   A refusal calls a solid by `Sketch::solid_said`: the name it is called, or its key where solids
   made apart go by that name (two rounds over one body each make a `filled[3]`), which places
   none (#948); where it is said, every key in it (a kernel's face, `#71.0.#7.1.taken.round`)
-  reads as its path (`vocab::public_words`, `taken[1].round`).
+  reads as its path (`vocab::public_words`, `taken[1].round`), as every message's does
+  (`Diag::new`).
   `round_lowering::a_refused_rounds_piece_is_said_at_its_round` and
   `refused_once::a_refusal_is_said_at_its_round_by_the_names_the_document_reads` are the gates.
   A continuous sweep is drawn by its material field alone, so one whose field cannot be read is
@@ -1309,6 +1316,16 @@ placement carries inside the blank; CLI test readers zero the offset.
   function over one renderer, so nothing a single view drew changes.  The parts stay objects:
   `--step-assembly` writes them as before.  `drawing.rs`'s
   `an_assembly_view_hides_one_part_behind_another` is the gate.
+- **A section fills the face its cut leaves** (#315, `Renderer::hatching`).  Each part cut is
+  hatched by its own style (`Style::hatch`, `hatch: ANGLE PITCH`), a line's stretches between its
+  crossings of the cut face's edges kept where the middle of each goes through material — asked
+  just before and just behind the plane (`EvaluatedSolid::contains`), never by counting crossings,
+  which a line through a corner or along an edge in two pieces would get wrong — so a face lying
+  flush in the plane is left plain.  The lines are the page's, not the part's, and a pitch past
+  20,000 lines is refused.  Several targets (`section ga(m.a, m.b)`) are one
+  `Renderer::project_together`, as a scope's parts are.  Gates (`drawing.rs`):
+  `a_section_of_several_solids_hatches_each_cut_face`,
+  `a_face_flush_with_the_cut_is_not_hatched`.
 
 **A sheet's band is a solid of its own route** (#645, [developables.md](developables.md)).
 `region::form` reads a band term first (`Form::Sheet`), before a meridian or general position, and

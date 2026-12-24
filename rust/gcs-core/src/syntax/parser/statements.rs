@@ -1296,6 +1296,19 @@ impl<'a> P<'a> {
             self.fail("put geometry modifiers on declarations or component instances inside the plane block");
             return None;
         }
+        // `sc := construction line(…)`: the modifier written past the name, said once and read
+        // where it belongs, so nothing of the statement after it is misread (#318)
+        let mut misplaced = false;
+        while let Some(word) = self.modifier_past_name() {
+            let slot = match word.as_str() {
+                "private" => &mut annotations.private,
+                "construction" => &mut annotations.roles.construction,
+                _ => &mut annotations.roles.centerline,
+            };
+            *slot = true;
+            marked = true;
+            misplaced = true;
+        }
         let first = out.len();
         let result = self.unannotated_chain_or_one(next_id, out);
         if marked && result.is_some() {
@@ -1309,6 +1322,8 @@ impl<'a> P<'a> {
                     // statement holds in place (a set written in `solid(…)`) is its text's.
                     StmtKind::Relation(_) if st.chained != Chained::No => None,
                     _ if matches!(st.chained, Chained::InPlace(_)) => None,
+                    // on a value, a modifier past its name was said already
+                    _ if misplaced => None,
                     _ => {
                         self.errs.push(SynErr { span: start,
                             message: "geometry modifiers apply to declarations, chains, or component instances".into() });
@@ -1317,7 +1332,7 @@ impl<'a> P<'a> {
                 };
                 if let Some(slot) = slot { *slot = annotations; geometry = true; }
             }
-            if !geometry { self.errs.push(SynErr { span: start,
+            if !geometry && !misplaced { self.errs.push(SynErr { span: start,
                 message: "a geometry modifier needs a declaration or component instance".into() }); }
             // The modifier belongs to geometry, not a desugared unary constraint. Removing
             // `radius(...)` from `construction c := radius(...) circle` must retain the role.
@@ -1327,6 +1342,23 @@ impl<'a> P<'a> {
             }
         }
         result
+    }
+
+    /// A geometry modifier standing next past `NAME :=`, said to stand before the name and taken
+    /// out of what is read: the word, or `None` where none stands there.  No name may be one, so
+    /// nothing else is read so.
+    fn modifier_past_name(&mut self) -> Option<String> {
+        let name = self.word_at(self.i)?.to_string();
+        if self.t.get(self.i + 1).map(|(t, _)| t) != Some(&Tok::Define) {
+            return None;
+        }
+        let word = self.word_at(self.i + 2).filter(|w| words::QUALIFIERS.contains(w))?.to_string();
+        let (_, span) = self.t.remove(self.i + 2);
+        // a value's text is the source past its `:=`, which is past the word now
+        self.t[self.i + 1].1.hi = span.hi;
+        self.errs.push(SynErr { span, message: format!(
+            "a modifier stands before the name: `{word} {name} := …`") });
+        Some(word)
     }
 
     fn unannotated_chain_or_one(&mut self, next_id: &mut u32, out: &mut Vec<Stmt>) -> Option<()> {
