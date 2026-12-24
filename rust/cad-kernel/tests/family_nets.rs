@@ -105,3 +105,38 @@ fn a_line_wall_is_written_on_its_ends() {
     });
     assert!(most <= 1e-13*size,"the net stands {most:e} off the ruled wall");
 }
+
+/// **Newton's method walks to the one foot of a flat wall from wherever it starts** (#1041): the
+/// wall a parallelogram, its edges at 16° to each other, the nearest point of it to any point is one
+/// point, on its inside, a rim or a rail, or at a corner, and no start stops short of it. Started
+/// inside, a full step was held at both its bounds, and the corner it was held at was kept for the
+/// foot of a point whose foot stands a tenth of the rim along from it. The foot is said here by the
+/// parallelogram's own sides: its foot in the plane where that is inside, else the nearest of its
+/// four edges' feet.
+#[test]
+fn a_flat_walls_foot_is_found_from_every_start() {
+    use cad_kernel::util::space::{add,dot,scale,sub};
+    let (across,along) = ([1.,0.,0.],[0.96,0.28,0.]);
+    let nodes = NODES.iter().map(|t| { let a = scale(along,(t+1.)/2.); [a,add(a,across)].concat() }).collect();
+    let stations = Stations::new(vec![[0.,1.]],vec![NODES.map(|t| (t+1.)/2.)]).unwrap();
+    let wall = Sheet::new(Run::Line,Arc::new(stations),nodes,false).unwrap();
+    let at = |[u,s]: [f64;2]| add(scale(across,u),scale(along,s));
+    let on_edge = |p: [f64;3],o: [f64;3],d: [f64;3]| add(o,scale(d,(dot(sub(p,o),d)/dot(d,d)).clamp(0.,1.)));
+    let mut off_a_corner = 0;
+    for i in 0..=12 { for j in 0..=12 {
+        let p = [-1.+4.*i as f64/12.,-0.6+1.5*j as f64/12.,0.2];
+        let inside = { let s = p[1]/along[1]; let u = p[0]-s*along[0]; (0. ..=1.).contains(&u) && (0. ..=1.).contains(&s) };
+        let foot = if inside { [p[0],p[1],0.] } else {
+            [on_edge(p,[0.;3],across),on_edge(p,along,across),on_edge(p,[0.;3],along),on_edge(p,across,along)].into_iter()
+                .min_by(|a,b| distance(*a,p).total_cmp(&distance(*b,p))).unwrap()
+        };
+        for a in 0..=8 { for b in 0..=8 {
+            let start = [a as f64/8.,b as f64/8.];
+            let found = at(wall.newton(p,start));
+            // (as near as a distance's own rounding fixes a foot)
+            assert!(distance(found,foot) < 1e-7,"{p:?} from {start:?}: {found:?}, its foot {foot:?}");
+        } }
+        off_a_corner += (!inside) as usize;
+    } }
+    assert!(off_a_corner > 100,"{off_a_corner}");
+}

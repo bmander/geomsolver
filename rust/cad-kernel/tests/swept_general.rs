@@ -457,6 +457,53 @@ fn a_fold_does_not_extend_a_trim_to_its_other_leaf() {
     }
 }
 
+/// **A face's outline is drawn once to each fineness, however many points are read against it**
+/// (#1041, `query::Located::finer`): the folded sheet above, sheared along itself so two of its trims
+/// run as parabolas in its parameters, its outline their chords. 200 points on its other leaf, each
+/// nearer the trim than its first outline tells apart and each at a clearance of its own, are read
+/// out, and the chords cut are no more than a few outlines'. Drawn again for every point it was cut
+/// in as many outlines as points, and the hypoid gear's cut, one of its faces drawn two thousand
+/// times over, ran out of the budget its chords are counted against.
+#[test]
+fn an_outline_is_drawn_once_to_each_fineness() {
+    use cad_kernel::{build::sheet,geom::{Curve,Frame,Surface},nurbs::{BSpline,Net},query::{Located,Place},topo::{Coedge,Face,Pcurve}};
+    use cad_kernel::util::meter::{self,Budget,Meter,Stage};
+    use std::sync::Arc;
+    const GAP: f64 = 2e-6;
+    // S(u,v) = (u(1-u) + GAP u, v, GAP u), its trims u = 0, u = 0.4, v = 0 and v = 1
+    let poles = [[0.,0.],[0.5*(1.+GAP),0.5*GAP],[GAP,GAP]];
+    let plain = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],poles.map(|[x,z]| vec![[x,0.,z],[x,1.,z]]).to_vec(),None);
+    let patch = sheet(plain.segment([0.,0.4],[0.,1.])).unwrap();
+    // the same sheet by (u, w), v = w + u²: a trim at a v runs along w = v - u²
+    let sheared = [0.,0.,1.].iter().zip(poles).map(|(&up,[x,z])| vec![[x,up-1.,z],[x,up+2.,z]]).collect();
+    let sheared = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![-1.,-1.,2.,2.],sheared,None);
+    let bent = |v: f64| Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(
+        BSpline::new(2,vec![0.,0.,0.,0.4,0.4,0.4],vec![[0.,v,0.],[0.2,v,0.],[0.4,v-0.16,0.]]).unwrap()))));
+    let straight = |u: f64| Pcurve::Line {a:[u,-u*u],b:[u,1.-u*u]};
+    let id = patch.face_ids().next().unwrap();
+    let face = patch.faces()[0].clone();
+    let uses = face.loops[0].iter().zip([bent(0.),straight(0.4),bent(1.),straight(0.)])
+        .map(|(c,pcurve)| Coedge {edge:c.edge,reversed:c.reversed,pcurve}).collect();
+    let mut edit = patch.edit();
+    edit.set_face(id,Face {surface:Surface::BSpline(Frame::WORLD,Arc::new(sheared)),reversed:false,loops:vec![uses],name:face.name.clone()});
+    let b = edit.finish();
+    let chords = |n: usize| {
+        let m = Meter::new(Budget([u64::MAX;7]));
+        meter::within(&m,|| {
+            let located = Located::new(&b,1e-9);
+            for i in 0..n {
+                // (each its own clearance: within a hundredth of the others')
+                let (u,v) = (1.-1e-8*i as f64/n as f64,0.1+0.8*i as f64/n as f64);
+                assert_eq!(located.face_place(0,b.faces()[0].surface.point([u,v-u*u])),Place::Out,"{i}");
+            }
+            assert_eq!(located.face_place(0,b.faces()[0].surface.point([GAP,0.5])),Place::In);
+        });
+        m.count(Stage::Outline)
+    };
+    let (one,many) = (chords(1),chords(200));
+    assert!(one > 100 && many <= 3*one,"{one} chords for one point, {many} for 200");
+}
+
 /// The 22° cube used to replay a membership refusal where a remote
 /// trim across a fold was mistaken for a local edge. Both builds must
 /// now agree on the solid and pass the independent membership probes.
