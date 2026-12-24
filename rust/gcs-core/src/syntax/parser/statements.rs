@@ -356,10 +356,13 @@ impl<'a> P<'a> {
                 numeric(words::past_bracket(&self.t, j + 1, Brackets::Round))
             }
             Some(Tok::Ident(w)) if matches!(self.t.get(j + 1), Some((Tok::P('('), _))) => {
+                // or a function the document defines, its value compared (#825)
                 crate::expr::FUNCTIONS.iter().any(|f| f.0 == w)
                     && !crate::constraints::is_operator(w)
+                    || self.past_call(j).is_some_and(numeric)
             }
-            Some(Tok::Ident(_)) => self.past_ref(j).is_some_and(numeric),
+            Some(Tok::Ident(_)) => self.past_ref(j).is_some_and(numeric)
+                || self.past_call(j).is_some_and(numeric),
             _ => false,
         }
     }
@@ -672,6 +675,19 @@ impl<'a> P<'a> {
             k += 2;
         }
         (self.t.get(k).map(|(t, _)| t) == Some(&Tok::P('('))).then_some(k > j + 1)
+    }
+
+    /// The token past the call at `j` (`inv(a)`, `lib.inv(a)`), where one stands there.
+    fn past_call(&self, j: usize) -> Option<usize> {
+        self.call_at(j)?;
+        let open = (j..self.t.len()).find(|&k| self.t[k].0 == Tok::P('('))?;
+        words::matching(&self.t, open).map(|close| close + 1)
+    }
+
+    /// Whether the token here begins a call an arithmetic sign follows.
+    fn call_in_arithmetic(&self) -> bool {
+        self.past_call(self.i).is_some_and(|k| matches!(self.t.get(k).map(|(t, _)| t),
+            Some(Tok::P('+' | '-' | '*' | '/' | '^'))))
     }
 
     /// `name :=` at the head of a statement, consumed — the name, or nothing and nothing eaten.
@@ -1156,6 +1172,8 @@ impl<'a> P<'a> {
             // after one is a number read, not a declaration
             Some(_) if matches!(self.t.get(self.i + 1).map(|(t, _)| t),
                 Some(Tok::P('+' | '-' | '*' | '/' | '^'))) => self.param(name)?,
+            // `x := inv(a) * 2` — arithmetic on a function's value (#825) is a number too
+            Some(_) if self.call_in_arithmetic() => self.param(name)?,
             // `rim := b0.c0 round(r: 3mm) b0.far` — a defined word's use, named: what its body
             // makes stands under the name (§9.9, [0.149])
             _ if self.named_relation_ahead() => {
@@ -2031,9 +2049,18 @@ impl<'a> P<'a> {
         // instance is the set, and its body is the literal's (§6.21)
         if self.peek() == Some(&Tok::Define) {
             self.i += 1;
+            // `component inv(a: Angle) := tan(a) * 1rad - a` — a function of numbers (#825)
             if !self.set_ahead() {
-                self.fail("a component defined with `:=` is a set: `component Name(…) := { p | … }`");
-                return None;
+                if !symmetric.is_empty() {
+                    self.fail("only a set family is `symmetric`, and a function of numbers is \
+                        none: `component Name(…) symmetric(a, b) := { p | … }`");
+                    return None;
+                }
+                let number = Some(self.value_after_define()?);
+                self.end_of_stmt();
+                let span = Span::new(lo, self.prev_hi());
+                return Some(Component { name: Some(name), formals, span, number,
+                                        ..Component::default() });
             }
             let was = std::mem::replace(&mut self.in_comp, true);
             let got = self.set_lit(next_id);
@@ -2048,6 +2075,7 @@ impl<'a> P<'a> {
                 module: None,
                 set: Some(set),
                 symmetric,
+                number: None,
             });
         }
         let was = std::mem::replace(&mut self.in_comp, true);
@@ -2063,6 +2091,7 @@ impl<'a> P<'a> {
             module: None,
             set: None,
             symmetric: Vec::new(),
+            number: None,
         })
     }
 

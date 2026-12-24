@@ -22,7 +22,7 @@ pub use gcs_solve::{
 };
 pub(crate) use gcs_solve::{bvh, intersection};
 
-pub use gcs_solve::{archive, choice, record};
+pub use gcs_solve::{archive, choice, record, whole};
 pub mod object;
 pub mod boundary;
 pub mod callout;
@@ -43,6 +43,7 @@ pub mod lexicon;
 pub mod library;
 pub mod lowering;
 pub mod modules;
+mod numbers;
 pub mod overview;
 pub mod parts;
 pub mod patch;

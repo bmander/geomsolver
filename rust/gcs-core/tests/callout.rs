@@ -123,11 +123,12 @@ fn every_dimension_is_drawn() {
     let mut drawn: Vec<CKind> = sk_kinds(&all_dimensions());
     drawn.sort();
     drawn.dedup();
-    // a relation in space states a number of no one view, and has no figure on one
+    // a relation in space states a number of no one view, and has no figure on one; a contact's
+    // place bounded (#109) is where along its curve, no dimension of it
     // a free curve's length is drawn from a document, where its curve has an energy to give it a
     // shape (`a_free_curves_length_is_drawn`)
     let mut want: Vec<CKind> = ALL_KINDS.iter().copied()
-        .filter(|k| k.has_dimension() && !k.spatial() && *k != CKind::CurveLength)
+        .filter(|k| k.has_dimension() && !k.spatial() && !k.places() && *k != CKind::CurveLength)
         .collect();
     want.sort();
     assert_eq!(drawn, want, "the fixture is missing a dimensioned kind");

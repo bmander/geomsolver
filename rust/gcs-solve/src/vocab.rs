@@ -344,5 +344,6 @@ impl crate::archive::Wire for Span {
         if hi == 0 && lo == 0 { return Some(Self::default()) }
         Some(Self { lo: lo.checked_add(r.source_base)?, hi: hi.checked_add(r.source_base)? })
     }
+    crate::whole!();
 }
 crate::choice!(BodyWord { Union, Cut, Common });
