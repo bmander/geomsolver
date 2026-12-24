@@ -1,0 +1,8 @@
+// Presentation of hoberman_ring.sv. Model geometry is independent of this drawing.
+model m from "hoberman_ring.sv"
+
+sheet drawing {
+  size A3
+  sketch source(m) at (180mm, 150mm)
+  dimensions in source
+}
