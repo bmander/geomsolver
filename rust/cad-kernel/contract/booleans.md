@@ -301,7 +301,9 @@ An edge touches a surface within a reach, so where it touches it stands off the 
 boundary by as much as off the surface, and past the tolerance was read outside the face. The touch
 was lost, and with it the vertex every meeting through it shares: a cube in common with a ball a
 tolerance larger than the one through its edges' middles was refused, "two of its cells joined round
-an edge". A crossing is on the surface, and is read where it is.
+an edge". A crossing is on the surface, and is read where it is. So is a touch past the rim of a
+patch, which has no foot: the nearest point there is on the rim, not square under the edge
+(`foot_under`; `net_ends::a_rim_rolled_past_the_edge_of_its_sheet_is_its_closed_form`).
 
 ## Two exact faces no way apart round an edge are ordered by where they stand
 

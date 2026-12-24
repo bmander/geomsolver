@@ -2191,8 +2191,8 @@ impl<'a> Arrangement<'a> {
                     // stands off the surface there, by up to the reach a touch is found within, and
                     // where the foot is on the face's boundary — a ball's own seam — the edge's point
                     // is off it as far and read outside, the touch lost)
-                    let on = if touch { let r = self.located[other].read_surface(fi); r.point(r.inverse(q)) } else { q };
-                    let place = self.located[other].face_place(fi,on);
+                    let foot = touch.then(|| foot_under(self.located[other].read_surface(fi),q,tol)).flatten();
+                    let place = self.located[other].face_place(fi,foot.unwrap_or(q));
                     self.say.meets(s,i,c,fi,f,q,touch,place);
                     if place == Place::Out { continue }
                     let fresh = self.pool.pts.len();
@@ -4161,6 +4161,16 @@ fn onto(roots: Vec<(f64,bool)>,exact: &[(f64,bool)],speed: f64,tol: Tol) -> Vec<
         exact.iter().map(|&(x,_)| x).filter(|x| (x-s).abs()*speed <= within)
             .min_by(|x,y| (x-s).abs().total_cmp(&(y-s).abs())).map_or((s,touch),|x| (x,touch))
     }).collect()
+}
+
+/// The foot of `p` on surface `s`, where it is one: `p` off it along the surface's normal and no
+/// farther than the tolerance across it. A point past a patch's rim has none, its inverse held to
+/// the rim beside it.
+fn foot_under(s: &Surface,p: V,tol: Tol) -> Option<V> {
+    use crate::util::space::{dot,normalised,sub};
+    let foot = s.point(s.inverse(p));
+    let (off,n) = (sub(p,foot),normalised(s.gradient(foot))?);
+    (norm(sub(off,scale(n,dot(off,n)))) <= tol.length()).then_some(foot)
 }
 
 /// How far along an edge a root is read as a known meeting's crossing (`onto`, `with_crossings`):
