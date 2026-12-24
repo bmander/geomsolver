@@ -51,6 +51,12 @@ interface's member and a `param` may be typed by a named quantity (`Mass`, `Forc
 `group`, saying nowhere what was expected.  A quantity is given and never solved for (E040), and
 its words are types: an interface of one of these names takes another.
 
+**[0.240] An envelope is a guide** (#243). `m coincident rim` and `rim tangent(at: m) l`, `rim` a
+planar envelope and `m` and `l`'s ends standing in space, draw them in the plane the envelope's tool
+is drawn in, as a spline or a traced curve does, so `std.stations.On(rim, …)` stands on one and a
+face family runs along it. Through 0.239 a point said to be on an envelope had to be declared in its
+plane: in space it was E062.
+
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
 lettering; 824 and 1,126 now, the same boat):
