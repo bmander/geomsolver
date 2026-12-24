@@ -242,6 +242,25 @@ fn a_surface_of_revolution_is_read_by_the_angle_it_is_turned() {
     }
 }
 
+/// **A curve swept straight is read as its section** (#63), its `u` the section's own parameter: a
+/// quarter of a tube over a rational arc, its rims the arc moved, has area `r π/2 h`.
+#[test]
+fn a_surface_of_extrusion_is_read_as_its_section() {
+    let (r,h,c) = (2.,1.5,std::f64::consts::FRAC_1_SQRT_2);
+    let arc = |z: f64| format!("{{\"kind\":\"bspline\",\"degree\":2,\"knots\":[0,0,0,1,1,1],\"poles\":[[{r:?},0,{z:?}],[{r:?},{r:?},{z:?}],[0,{r:?},{z:?}]],\"weights\":[1,{c:?},1]}}");
+    let line = |p: [f64;3],d: [f64;3]| format!("{{\"kind\":\"line\",\"p\":[{:?},{:?},{:?}],\"d\":[{:?},{:?},{:?}]}}",p[0],p[1],p[2],d[0],d[1],d[2]);
+    let used = |e: usize,reversed: bool,p: [f64;2],d: [f64;2]| format!("{{\"edge\":{e},\"reversed\":{reversed},\"pcurve\":{}}}",line([p[0],p[1],0.],[d[0],d[1],0.]));
+    let edge = |v: [usize;2],end: f64,c: String| format!("{{\"v\":[{},{}],\"t\":[0,{end:?}],\"tol\":0,\"curve\":{c}}}",v[0],v[1]);
+    let edges = [edge([0,1],1.,arc(0.)),edge([2,3],1.,arc(h)),edge([0,2],h,line([r,0.,0.],[0.,0.,1.])),edge([1,3],h,line([0.,r,0.],[0.,0.,1.]))].join(",");
+    let uses = [used(0,false,[0.,0.],[1.,0.]),used(3,false,[1.,0.],[0.,1.]),used(1,true,[0.,h],[1.,0.]),used(2,true,[0.,0.],[0.,1.])].join(",");
+    let text = format!("{{\"vertices\":[{{\"p\":[{r:?},0,0],\"tol\":0}},{{\"p\":[0,{r:?},0],\"tol\":0}},{{\"p\":[{r:?},0,{h:?}],\"tol\":0}},{{\"p\":[0,{r:?},{h:?}],\"tol\":0}}],\
+        \"edges\":[{edges}],\"faces\":[{{\"reversed\":false,\"surface\":{{\"kind\":\"extrusion\",\
+        \"frame\":{{\"o\":[{r:?},0,0],\"x\":[1,0,0],\"y\":[0,1,0],\"z\":[0,0,1]}},\"section\":{}}},\"loops\":[{{\"outer\":true,\"uses\":[{uses}]}}]}}]}}",arc(0.));
+    let b = cad_kernel::json::read(&text).unwrap();
+    assert!(b.edges().iter().all(|e| e.tol() < 1e-12));
+    close(cad_kernel::props::area(&b,&b.faces()[0]),r*FRAC_PI_2*h,1e-13);
+}
+
 /// **A pole's degenerate edge is read as the line it is in the face's parameters** (#63): a ball
 /// handed over as one face, its meridian from pole to pole and a degenerate edge at each, encloses
 /// `4/3 π r³` and has area `4 π r²`. (Kept as a curve of its own, the edge weighed nothing in the

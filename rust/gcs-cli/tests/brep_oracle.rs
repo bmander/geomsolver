@@ -19,6 +19,8 @@ use std::collections::BTreeMap;
 /// it could not resolve to them. And how little ours may move with its tolerance there.
 const DECLARED: f64 = 1e-6;
 const CONVERGED: f64 = 1e-9;
+/// How far OCCT's solid read back from its dump may stand from OCCT's measure of it.
+const HANDED: f64 = 1e-6;
 
 /// A whole revolution's volume by Pappus, where its profile is one loop of lines and arcs in a
 /// plane through its axis: `2π ∬ s dA`, `s` the distance from the axis, by Green's theorem `∮ s²/2
@@ -191,6 +193,22 @@ fn every_node_the_kernel_builds_is_occts() {
                 // 1e-9 and OCCT is 4e-8 off; fitted within 1e-4 mm, OCCT is 2e-6 off (`tests/brep.rs`
                 // and `brep_census.rs` hold this kernel to the closed forms)
                 let bar = if through_splines { 1e-3 } else if swept(&b) { 1e-5 } else { 1e-7 };
+                // handed over (`Session::brep_json`), OCCT's solid is the solid it is there: each edge on
+                // its pcurves, and the volume its own (`handed`, our measure of it)
+                let mut handed = None;
+                if matches!(n,Node::Body(_)) {
+                    match session.brep_json(theirs).and_then(|j| gcs_core::brep::json::read(&j).map_err(|e| e.to_string())) {
+                        Err(err) => failures.push(format!("{label}: OCCT's dump not read: {err}")),
+                        Ok(t) => {
+                            let (u,gap) = (volume(&t),t.edges().iter().map(|e| e.tol()).fold(0.,f64::max));
+                            let edge_tol = session.tolerances(theirs).unwrap()[1];
+                            handed = Some(u);
+                            if ((u-w)/w).abs() >= HANDED || gap > 10.*edge_tol.max(1e-6) {
+                                failures.push(format!("{label}: OCCT's dump read as {u}, an edge {gap:.1e} mm off its face, against its {w}"));
+                            }
+                        }
+                    }
+                }
                 if rel >= bar {
                     // a Boolean whose meeting OCCT approximates where it is ill-conditioned (two
                     // surfaces touching at a point, a traced meeting through it) and says so: its edges'
@@ -198,11 +216,19 @@ fn every_node_the_kernel_builds_is_occts() {
                     // tolerance of the true one, so its volume within it times the boundary's area;
                     // and ours is held to itself, rebuilt at tolerances ten times either way, within
                     // `CONVERGED`
+                    // or OCCT's faces do not close: its pcurves leave gaps at its corners, and its
+                    // volume moves with the point it is taken about by as much as it is off ours. Its
+                    // solid measured with those corners closed is then held to the same bar (the
+                    // spiral bevel's whole gear: 1.8e-7 off, the closed measure 1.6e-8)
+                    let spread = session.volume_spread(theirs).unwrap();
+                    let closes = handed.filter(|u| spread >= (v-w).abs() && ((u-v)/v).abs() < bar);
                     // a whole revolution of lines and arcs: its volume is Pappus's, which decides
                     if let Some(closed) = pappus(n) {
                         let off = ((v-closed)/closed).abs();
                         if off >= CONVERGED { failures.push(format!("{label}: volume {v} against Pappus's {closed} ({off:.1e})")); continue }
                         eprintln!("{label}: OCCT {rel:.1e} off; ours Pappus's {closed:.9} mm³ within {off:.1e}");
+                    } else if let Some(u) = closes {
+                        eprintln!("{label}: OCCT's volume moves by {spread:.1e} mm³ with the point it is taken about; its solid closed is {u:.9} ({:.1e} of ours)",((u-v)/v).abs());
                     } else {
                     let [_,edge_tol,_] = session.tolerances(theirs).unwrap();
                     let area = gcs_core::brep::mesh::mesh(&b,1e-3*b.size(),0.2).map(|m| m.tris.iter().map(|t| {

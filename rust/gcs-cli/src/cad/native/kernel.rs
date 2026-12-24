@@ -8,6 +8,7 @@ extern "C" {
     fn solvent_cad_solid_contains(cad: *mut c_void,id: c_int,points: *const f64,count: c_int,tolerance: f64,
         output: *mut c_int) -> c_int;
     fn solvent_cad_volume(cad: *mut c_void,id: c_int,output: *mut f64) -> c_int;
+    fn solvent_cad_volume_spread(cad: *mut c_void,id: c_int,output: *mut f64) -> c_int;
     fn solvent_cad_tolerance(cad: *mut c_void,id: c_int,output: *mut f64) -> c_int;
     fn solvent_cad_faces(cad: *mut c_void,source: c_int,output: *mut c_int,capacity: c_int) -> c_int;
     fn solvent_cad_face_point(cad: *mut c_void,face: c_int,u: f64,v: f64,tolerance: f64,output: *mut f64) -> c_int;
@@ -103,6 +104,13 @@ impl Session {
     pub(crate) fn volume(&self,solid: c_int) -> Result<f64,String> {
         let mut v = [0.];
         self.result(unsafe { solvent_cad_volume(self.0,solid,v.as_mut_ptr()) })?;
+        Ok(v[0])
+    }
+    /// How far that volume moves with the point its faces' fluxes are taken about, a shape's size off:
+    /// nought where its faces close.
+    pub(crate) fn volume_spread(&self,solid: c_int) -> Result<f64,String> {
+        let mut v = [0.];
+        self.result(unsafe { solvent_cad_volume_spread(self.0,solid,v.as_mut_ptr()) })?;
         Ok(v[0])
     }
     /// Maximum vertex, edge and face tolerances the kernel carries on the shape.

@@ -229,7 +229,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
 - A B-rep read from JSON may carry a surface of revolution (`"revolution"`, its
-  `meridian` a curve), and a pole's degenerate edge handed over as a line in
+  `meridian` a curve) or of extrusion (`"extrusion"`, its `section`), and a pole's degenerate edge handed over as a line in
   the face's parameters is weighed in the face's measures: a ball read so
   measured nought.
 

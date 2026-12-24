@@ -71,6 +71,7 @@ fn surface(j: &Json) -> Result<(Surface,bool),KernelError> {
         "sphere" => Surface::Sphere(turned,num("r")?),
         "torus" => Surface::Torus(turned,num("big")?,num("r")?),
         "revolution" => Surface::Revolution(turned,Arc::new(curve(field(j,"meridian")?)?)),
+        "extrusion" => Surface::Extrusion(turned,Arc::new(curve(field(j,"section")?)?)),
         k => return Err(KernelError::failed(format!("brep json: a surface of kind `{k}`"))),
     };
     Ok((s,flip))
