@@ -3418,9 +3418,14 @@ impl<'a> Located<'a> {
         // face's normal says)
         let mut best: Option<(f64,Feature,V,Option<bool>)> = None;
         let mut seen: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
-        for fi in only.map_or(0..self.b.faces().len(),|i| i..i+1) {
+        // The faces nearest by their boxes first. A box bounds its face and the edges about it, so
+        // once one stands beyond the nearest found, so does all that is left.
+        let mut near: Vec<(f64,usize)> = only.map_or(0..self.b.faces().len(),|i| i..i+1)
+            .map(|fi| (gap(self.face_box(fi),p),fi)).filter(|b| b.0 <= reach).collect();
+        near.sort_unstable_by(|a,b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (g,fi) in near {
+            if best.as_ref().is_some_and(|b| g > b.0) { break }
             let f = &self.b.faces()[fi];
-            if gap(self.face_box(fi),p) > reach { continue }
             let warm = feet.as_deref().and_then(|w| w.faces[fi]).and_then(|h| f.surface.foot_from(p,h)).filter(|&uv| {
                 // (a foot stands square to the surface, `p` off it along its normal alone, or on
                 // the rim of a patch's domain with `p` beyond it: the patch's nearest point there)
