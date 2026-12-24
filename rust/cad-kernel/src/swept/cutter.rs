@@ -102,9 +102,10 @@ impl Piece {
 }
 
 /// A corner after a piece: where, the outward normals either side, and the turning between them
-/// where it is convex (zero otherwise, and where the loop closes through the axis).
+/// where it is convex (zero otherwise, and where the loop closes through the axis); `smooth` where
+/// the walk turns neither way.
 #[derive(Clone)]
-struct Corner { position: V,normals: [V;2],angle: f64 }
+struct Corner { position: V,normals: [V;2],angle: f64,smooth: bool }
 
 /// One section loop at a station: pieces in walk order, corner `k` after piece `k` (cyclically),
 /// cut where `cut` says, a radian of a corner's fan walked as `turn` millimetres.
@@ -166,8 +167,9 @@ impl Loop {
         }
         out
     }
-    /// Whether the corner after each piece is convex: where the walk turns left, carrying a fan.
-    pub fn convex(&self) -> Vec<bool> { self.corners.iter().map(|c| c.angle > 0.).collect() }
+    /// Whether the corner after each piece is convex: where the walk turns left, carrying a fan, or
+    /// runs on smoothly, as at a round's ends, its fan empty and its sides' cuts meeting there.
+    pub fn convex(&self) -> Vec<bool> { self.corners.iter().map(|c| c.angle > 0. || c.smooth).collect() }
     fn resolve(&self,anchor: Anchor) -> Result<f64,KernelError> {
         let index = self.index_of(anchor.face).ok_or_else(|| KernelError::failed("a profile face is missing at this station"))?;
         Ok(self.start_of(index)+anchor.fraction.clamp(0.,1.)*self.pieces[index].length())
@@ -595,7 +597,7 @@ impl Cutter {
                 let (a,b) = (self.at(cut,&pieces[k].source,1.).1,self.at(cut,&next.source,0.).1);
                 let angle = dot(a,b).clamp(-1.,1.).dacos();
                 let convex = angle > 1e-6 && dot(cross(a,b),self.axis) > 0.;
-                Corner {position,normals:[a,b],angle:if convex { angle } else { 0. }}
+                Corner {position,normals:[a,b],angle:if convex { angle } else { 0. },smooth:angle <= 1e-6}
             }).collect();
             Loop {pieces,corners,cut,turn:TURN_SCALE}
         }).collect()
@@ -643,7 +645,7 @@ impl Cutter {
             let m = segments.len();
             let corners = (0..m).map(|k| {
                 let (a,b) = (segments[k].3,segments[(k+1)%m].3);
-                Corner {position:segments[k].2,normals:[a,b],angle:dot(a,b).clamp(-1.,1.).dacos()}
+                Corner {position:segments[k].2,normals:[a,b],angle:dot(a,b).clamp(-1.,1.).dacos(),smooth:false}
             }).collect();
             Ok(Loop {pieces,corners,cut,turn:RIM_SCALE})
         }).collect()
@@ -703,7 +705,7 @@ impl Cutter {
                 let position = *pieces[k].points.last().unwrap();
                 let normal = |p: &Piece,at_end: bool| { let t = if p.reversed != at_end { 1. } else { 0. }; self.at(cut,&p.source,t).1 };
                 let a = normal(&pieces[k],true);
-                if axis_closed && next == 0 { corners.push(Corner {position,normals:[a,a],angle:0.}); continue }
+                if axis_closed && next == 0 { corners.push(Corner {position,normals:[a,a],angle:0.,smooth:false}); continue }
                 let b = normal(&pieces[next],false);
                 let angle = dot(a,b).clamp(-1.,1.).dacos();
                 // convex where the bisector leaves the cutter: a concave corner's normals turn
@@ -712,7 +714,7 @@ impl Cutter {
                     let bisector = unit(std::array::from_fn(|i| a[i]+b[i]))?;
                     !region.contains(in_plane(std::array::from_fn(|i| position[i]+bisector[i]*1e-3)))
                 };
-                corners.push(Corner {position,normals:[a,b],angle:if convex { angle } else { 0. }});
+                corners.push(Corner {position,normals:[a,b],angle:if convex { angle } else { 0. },smooth:angle <= 1e-6});
             }
             loops.push(Loop {pieces,corners,cut,turn:TURN_SCALE});
         }
