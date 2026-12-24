@@ -451,8 +451,8 @@ pub fn to_json(sk: &Sketch) -> Json {
                 ("fixed", Json::Arr(r.d.iter().map(|&p| sk.params[p as usize].fixed.into()).collect())),
                 ("class", class_json(&r.class)),
             ]);
-            // which numbers of where it stands are held, once something reads it
-            if r.placed {
+            // which numbers of where it stands are held, where any is
+            if r.a.iter().any(|&p| sk.params[p as usize].fixed) {
                 o.set("a_fixed", Json::Arr(r.a.iter().map(|&p| sk.params[p as usize].fixed.into()).collect()));
             }
             o
@@ -1174,7 +1174,11 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
         let verb = if crate::variational::maximizes(c) { "maximizes" } else { "minimizes" };
         let w = c.args[1].num();
         let w = if w == 1.0 { String::new() } else { format!("{} * ", reading(SpecKind::Float, w)) };
-        let over = if text.contains("t.") { "(p, t)" } else { "p" };
+        let over = match (text.contains(crate::variational::CURVATURE), text.contains("t.")) {
+            (true, _) => format!("(p, t, {})", crate::variational::CURVATURE),
+            (_, true) => "(p, t)".to_string(),
+            _ => "p".to_string(),
+        };
         let curve = name(*e).unwrap_or_else(|| entity_name(*e));
         return format!("{curve} {verb} {w}integral({text} over {over})");
     }

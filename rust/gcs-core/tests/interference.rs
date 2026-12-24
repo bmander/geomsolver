@@ -212,3 +212,178 @@ fn the_engine_shares_no_material_between_its_parts() {
     assert_eq!((found.solids.len(), found.pairs()), (77, 2926));
     assert!(found.clear(), "{:?} {found:?}", overlaps(&e.sketch, &found));
 }
+
+/// **The crank clears the engine's oil pan round the whole cycle** (#539): the counterweights swing
+/// under the shaft, where the pan's step up at the front stands, and at rest none is near it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier: the crank and the pan at 37 samples of a cycle")]
+fn the_engines_crank_clears_its_pan_round_the_cycle() {
+    let e = solved(gcs_core::examples::source("engine").unwrap());
+    let sk = &e.sketch;
+    let named: Vec<usize> = shown_objects(sk).into_iter()
+        .filter(|&i| ["crank.shaft", "block.pan"].contains(&sk.solid_name(i).as_str())).collect();
+    assert_eq!(named.len(), 2);
+    let found = interference_over(sk, &sk.parameters["t"].clone(), &named).expect("followed");
+    assert_eq!((found.samples, found.pairs()), (37, 1));
+    assert!(found.clear(), "{found:?}");
+}
+
+/// **The check runs a step at a time** (#539): a page's worker steps it between looks at its
+/// messages, saying where it stands, and what it comes to is what the check run whole does.
+#[test]
+fn a_check_is_a_solid_or_a_pair_a_step_and_says_where_it_stands() {
+    use gcs_core::clear::{Checked, Checking};
+    let src = format!("{HEAD}{}{}{}{}", block("a", 0.), block("b", 8.), block("c", 18.), block("d", 60.));
+    let sk = solved(&src).sketch;
+    let mut checking = Checking::new(&shown_objects(&sk));
+    let (mut said, mut last) = (vec![], -1.);
+    while !checking.done() {
+        let p = checking.progress(&sk);
+        assert!(p.fraction >= last && p.fraction < 1., "{p:?} after {last}");
+        last = p.fraction;
+        said.push(p.doing);
+        checking.step(&sk);
+    }
+    assert_eq!(said, ["building `a`, solid 1 of 4", "building `b`, solid 2 of 4",
+                      "building `c`, solid 3 of 4", "building `d`, solid 4 of 4",
+                      "pair 1 of 2: `a` and `b`", "pair 2 of 2: `b` and `c`"]);
+    assert_eq!(checking.progress(&sk).fraction, 1.);
+    let found = checking.found();
+    let Checked::Here(here) = &found else { panic!("where the drawing stands") };
+    assert_eq!(format!("{here:?}"), format!("{:?}", check(&sk)));
+
+    // as a page lists it: the report's own words, the solids by index, and where they meet
+    let json = gcs_core::report::checked_json(&sk, &found);
+    let head = json.get("head").unwrap().as_str().to_string();
+    assert_eq!(head, "interference: 4 solids, 6 pairs (2 near): 1 sharing material");
+    assert!(!json.get("clear").unwrap().as_bool());
+    let rows = json.get("rows").unwrap().arr();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(row.get("kind").unwrap().as_str(), "shared");
+    assert!(row.get("said").unwrap().as_str().starts_with("`a` and `b` overlap 2mm deep"));
+    let solids: Vec<&str> = row.get("solids").unwrap().arr().iter()
+        .map(|i| sk.solids[i.as_i64() as usize].name.as_str()).collect();
+    assert_eq!(solids, ["a", "b"]);
+}
+
+/// And over a parameter, each pair kept at its worst so far: what a page is told between samples.
+#[test]
+fn a_check_over_a_parameter_says_its_sample_and_what_it_has_found_so_far() {
+    use gcs_core::clear::{Checked, Checking};
+    let sk = solved(SWUNG).sketch;
+    let (over, solids) = (sk.parameters["t"].clone(), swung(&sk));
+    let mut checking = Checking::over(&sk, &over, &solids).unwrap();
+    let (mut last, mut early) = (-1., None);
+    while !checking.done() {
+        let p = checking.progress(&sk);
+        assert!(p.fraction >= last && p.fraction < 1., "{p:?} after {last}");
+        last = p.fraction;
+        if early.is_none() && p.doing.starts_with("t = 25deg (sample 11 of 37), pair") {
+            early = Some(checking.found());
+        }
+        checking.step(&sk);
+    }
+    let count = |c: &Checked| match c { Checked::Over(s) => s.overlapping.len(), _ => panic!() };
+    assert_eq!(count(&early.expect("a sample said")), 1, "the peg in the arm, the post not reached");
+    let found = checking.found();
+    assert_eq!(count(&found), 2);
+    let Checked::Over(swept) = &found else { panic!() };
+    assert_eq!(format!("{swept:?}"),
+               format!("{:?}", interference_over(&sk, &over, &solids).unwrap()));
+    let json = gcs_core::report::checked_json(&sk, &found);
+    let at: Vec<f64> = json.get("rows").unwrap().arr().iter()
+        .map(|r| r.get("at").unwrap().as_f64()).collect();
+    assert!((42.5..=47.5).contains(&at[0]), "{at:?}");
+}
+
+/// How each claim about solids of `src` came out, with what it measured.
+fn claims(src: &str) -> Vec<(Option<bool>, f64)> {
+    let e = solved(src);
+    gcs_core::diagnose::judge_solids(&e.sketch).iter()
+        .map(|v| (v.holds(), v.measured().unwrap_or(f64::NAN))).collect()
+}
+
+/// **A clearance below none is a press fit** ([0.299], #539): the shaft may stand that deep in the
+/// collar and no deeper, read off the exact solids, whose facets are off by many times the press.
+/// The pair is then no finding of the check, and is one again where the shaft is pressed deeper.
+#[test]
+fn a_press_the_drawing_claims_is_no_interference() {
+    let pressed = |r: f64, claim: &str| format!("{}{claim}\n", shaft(r));
+    for claim in ["claim shaft clear(-0.03mm) collar", "claim collar clear(-0.03mm) shaft"] {
+        let judged = claims(&pressed(8.02, claim));
+        assert_eq!(judged[0].0, Some(true), "{claim}");
+        assert!((judged[0].1 + 0.02).abs() < 1e-6, "{claim}: {judged:?}");
+        let found = check(&solved(&pressed(8.02, claim)).sketch);
+        assert!(found.clear(), "{claim}: {found:?}");
+        assert_eq!((found.near, found.claimed), (1, 1));
+
+        let judged = claims(&pressed(8.05, claim));
+        assert_eq!(judged[0].0, Some(false), "{claim}");
+        assert!((judged[0].1 + 0.05).abs() < 1e-6, "{claim}: {judged:?}");
+        let e = solved(&pressed(8.05, claim));
+        let found = check(&e.sketch);
+        assert_eq!((overlaps(&e.sketch, &found).len(), found.claimed), (1, 0), "{claim}");
+    }
+    // pressed as deep as is claimed, apart, and touching: each holds
+    for r in [8.03, 7.9, 8.0] {
+        assert_eq!(claims(&pressed(r, "claim shaft clear(-0.03mm) collar"))[0].0, Some(true), "{r}");
+    }
+    let e = solved(&pressed(8.02, "claim shaft clear(-0.03mm) collar"));
+    let said = gcs_core::report::interference_text(&e.sketch, &check(&e.sketch), &|_| None);
+    assert_eq!(said, ["interference: 2 solids, 1 pair (1 near): 1 sharing material, as claimed"]);
+}
+
+/// **It is the first solid's points in the second**: a pin of radius 2 through a plate 10 thick
+/// has points 5 deep in it, midway, and no point of the plate is more than 2 deep in the pin.
+#[test]
+fn a_press_is_read_of_the_first_solid_in_the_second() {
+    let src = |claim: &str| format!("{HEAD}in std.front {{\no := point\nfix((0, 0)) o\n\
+        rim := radius(20mm) circle(center: o)\nj := radius(2mm) circle(center: o)\n}}\n\
+        plate := solid(std.solids.Prism(face(rim), from: -10mm, to: 0))\n\
+        pin := solid(std.solids.Prism(face(j), from: -20mm, to: 10mm))\n{claim}\n");
+    assert_eq!(claims(&src("claim plate clear(-2.1mm) pin"))[0].0, Some(true));
+    assert_eq!(claims(&src("claim plate clear(-1.9mm) pin"))[0].0, Some(false));
+    assert_eq!(claims(&src("claim pin clear(-2.1mm) plate"))[0].0, Some(false));
+    assert_eq!(claims(&src("claim pin clear(-5.1mm) plate"))[0].0, Some(true));
+}
+
+/// **And over a cycle**: the arm swings through the post 5 deep, more than is claimed, so the pair
+/// is listed; the peg pressed in the arm is carried with it and is as claimed at every sample.
+#[test]
+fn a_press_is_held_to_its_claim_at_every_sample() {
+    let deep = "claim peg_at clear(-6mm) arm_at\n";
+    let sk = solved(&format!("{SWUNG}{deep}")).sketch;
+    let found = interference_over(&sk, &sk.parameters["t"].clone(), &swung(&sk)).unwrap();
+    assert_eq!(found.claimed, 1);
+    let names = |m: &gcs_core::clear::Meeting| [m.a, m.b].map(|i| sk.solids[i].name.clone());
+    assert!(found.overlapping.iter().all(|w| names(&w.meeting) != ["arm_at", "peg_at"]
+        && names(&w.meeting) != ["peg_at", "arm_at"]), "{found:?}");
+    assert_eq!(found.overlapping.len(), 1);
+}
+
+/// **A press claim and a clearance read finer agree** (#904 A17, [0.299]): half a micron either
+/// side of the bore is inside what the facets stray.  Standing clear, `clear(0mm)` is settled by
+/// the closed form of two coaxial cylinders (#1372); sharing material, which that form does not
+/// read, by meshing the two again finer; and a press claim by the exact solids.  Whatever stands
+/// clear is as shallow as any press, and what shares material is held to the depth it is claimed.
+#[test]
+fn a_press_claim_agrees_with_a_clearance_read_finer() {
+    let read = |r: f64, gap: &str| {
+        let e = solved(&format!("{}claim shaft clear({gap}) collar\n", shaft(r)));
+        let v = gcs_core::diagnose::judge_solids(&e.sketch).remove(0);
+        let finer = v.poses()[0].evaluation().unwrap().finer().is_some();
+        (v.holds(), finer)
+    };
+    let cases = [
+        (7.9995, "0mm", true, false),
+        (7.9995, "-0.001mm", true, false),
+        (7.9995, "-0.0002mm", true, false),
+        (8.0005, "0mm", false, true),
+        (8.0005, "-0.001mm", true, false),
+        (8.0005, "-0.0002mm", false, false),
+    ];
+    let found: Vec<_> = cases.iter().map(|c| read(c.0, c.1)).collect();
+    let wanted: Vec<_> = cases.iter().map(|c| (Some(c.2), c.3)).collect();
+    assert_eq!(found, wanted);
+}
