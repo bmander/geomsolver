@@ -5,6 +5,6 @@ sheet drawing {
   size A3
   label "A PORTAL FRAME SIZED BY ITS SAG" at (14mm, 18mm)
   label "The tube's diameter at which the beam's middle sinks 2mm under 20kN and its own weight" at (14mm, 28mm)
-  sketch front(m) at (60mm, 230mm)
+  sketch front(m) at center (148.5mm, 220mm) scale fit (220mm, 300mm)
   dimensions in front
 }

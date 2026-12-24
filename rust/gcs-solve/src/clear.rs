@@ -18,6 +18,7 @@ use crate::plane;
 use crate::solid;
 
 mod assembly;
+mod closed;
 mod evidence;
 mod finer;
 pub use assembly::{
@@ -377,7 +378,7 @@ fn settle_pair(
     pose: Option<crate::envelope::Motion>,
     one: bool,
 ) -> Result<GeometricEvidence, String> {
-    let mut found = measure_pair(requirement, a, b, pose, one)?;
+    let found = measure_pair(requirement, a, b, pose, one)?;
     let clears = matches!(requirement, crate::model::SolidRequirement::Clear { .. });
     let (true, None, Some(known)) = (clears, found.holds(), found.measurement.interval()) else {
         return Ok(found);
@@ -404,13 +405,13 @@ fn settle_pair(
             let world = |x: [f64; 3]| a.to_world(solid::LocalPoint(x)).0;
             Nearest { a: named(&fa), b: named(&fb), at_a: world(x), at_b: world(y), deepest: false }
         }),
+        slack: found.slack,
         finer: Some(Ok(r.error)),
     };
     match finer::read(&first, &second, pose, known, &|r| evidence(r).holds().is_some()) {
         Ok(r) => Ok(evidence(&r)),
         Err(why) => {
-            found.finer = Some(Err(why));
-            Ok(found)
+            Ok(GeometricEvidence { finer: Some(Err(why)), ..found })
         }
     }
 }
@@ -450,9 +451,12 @@ fn measure_pair(
             predicate: Predicate::Unresolved("empty solid has no measurable boundary".into()),
             measurement: Measurement::Unbounded,
             nearest: None,
+            slack: 0.0,
             finer: None,
         });
     }
+    let size = assembly::size(a, b);
+    let slack = slack(requirement, size);
     let (gap, pair) = boundary_gap(pa, &pb);
     // a face as a reader writes it: `near_screw[1].post.rim`, not its block's statement
     let named = |p: &Piece| crate::vocab::public_path(&p.path);
@@ -472,9 +476,18 @@ fn measure_pair(
     };
     let (status, interval, nearest) = match requirement {
         R::Clear { .. } => {
-            // boundaries apart, and neither solid holding a point of the other: disjoint, and the
-            // gap is the answer without classifying either boundary against the other
-            let apart = gap > eps && !cb.inside(pa[0].pts[0]) && !ca.inside(pb[0].pts[0]);
+            // boundaries apart, and neither solid holding a point of any part of the other's:
+            // disjoint, and the gap is the answer without classifying either boundary whole
+            type Solid = solid::EvaluatedSolid;
+            let holds = |of: &Solid, to: &Solid, by: &solid::Rigid| {
+                of.parts().iter().any(|part| {
+                    to.contains(solid::LocalPoint(by.point(of.boundary()[part[0]].pts[0])))
+                })
+            };
+            let apart = gap > eps && {
+                let into_a = a.between(b, pose);
+                !holds(a, b, &into_a.inverse()) && !holds(b, a, &into_a)
+            };
             let (value, error, deepest) = if apart {
                 (gap, 0.0, None)
             } else {
@@ -514,13 +527,52 @@ fn measure_pair(
             (status, interval, apart_nearest())
         }
     };
-    Ok(GeometricEvidence {
+    let measured = GeometricEvidence {
         requirement: requirement.clone(),
         predicate: status,
         measurement: Measurement::Bounded(interval),
         nearest,
+        slack,
         finer: None,
-    })
+    };
+    // what the facets decide stands; what they leave open the exact faces may close (#1372)
+    if measured.holds().is_some() || facet_tol == 0.0 {
+        return Ok(measured);
+    }
+    let standing = match requirement {
+        R::Clear { .. } => closed::Standing::Apart,
+        R::Inside | R::Fits { .. } => closed::Standing::Within,
+    };
+    let sag = [faceting(a), faceting(b)];
+    let asked = requirement.gap().map_or(0.0, |d| d.value()) - slack;
+    let Some(read) = closed::read(a, b, pose, &pb, gap, sag, size, standing, asked) else {
+        return Ok(measured);
+    };
+    // both readings are of one distance, so it is where they agree; a pair that does not is left
+    // as the facets measured it
+    let faceted = Interval::around(gap, facet_tol)?;
+    let (lower, upper) = (read.lower.max(faceted.lower()), read.upper.min(faceted.upper()));
+    let Ok(interval) = Interval::new(lower, upper) else { return Ok(measured) };
+    let nearest = read.at.map(|(i, k, x, y)| Nearest {
+        a: named(&pa[i]), b: named(&pb[k]), at_a: world(x), at_b: world(y), deepest: false,
+    });
+    let closed = GeometricEvidence {
+        predicate: Predicate::Satisfied,
+        measurement: Measurement::Bounded(interval),
+        nearest: nearest.or_else(|| measured.nearest.clone()),
+        ..measured.clone()
+    };
+    // a claim it leaves open too is said as the facets measured it
+    Ok(if closed.holds().is_some() { closed } else { measured })
+}
+
+/// **How far under the spacing a claim asks a measurement still meets it** (#1372): `clear(d)` is
+/// at least `d`, and `d` is met to what a solve leaves between two faces it puts together, a
+/// millionth of the larger solid's size (`CONTACT`, the relative residual a drawing is solved to)
+/// — and never more than a thousandth of `d`, so no spacing asked is met by contact.
+fn slack(requirement: &crate::model::SolidRequirement, size: f64) -> f64 {
+    let asked = requirement.gap().map_or(0.0, |d| d.value());
+    (CONTACT * size).min(asked * 1e-3).max(0.0)
 }
 
 /// A piece's bounding box, as the hierarchies over pieces box it.
@@ -543,27 +595,36 @@ fn ray_indices(c: &solid::Csg) -> Vec<solid::RayIndex> {
 /// one every pair would give, read in the logarithm of `b` (a rotor's thousand pieces against a
 /// housing's twelve thousand at every pose of a claim's sweep).
 fn boundary_gap(a: &[Piece], b: &[Piece]) -> (f64, Option<(usize, usize, [f64; 3], [f64; 3])>) {
-    let tree = crate::bvh::Bvh::new(b.iter().map(piece_bounds));
     let best = std::cell::Cell::new(f64::INFINITY);
     // the pair it is read between, and how squarely they face each other: of pairs as near, a
     // wall facing a wall is where a reader looks, not the cap whose edge is as near
     let pair = std::cell::Cell::new(None::<(usize, usize, f64, [f64; 3], [f64; 3])>);
+    boundary_pairs(a, b, || best.get(), |i, k| {
+        let (d, x, y) = piece_nearest(&a[i], &b[k]);
+        let facing = plane::dot(a[i].n, b[k].n);
+        let tie = (d - best.get()).abs() <= 1e-9 * (1.0 + best.get());
+        let squarer = pair.get().is_some_and(|(_, _, f, _, _)| facing < f);
+        if pair.get().is_none() || (d < best.get() && !tie) || (tie && squarer) {
+            pair.set(Some((i, k, facing, x, y)));
+        }
+        best.set(best.get().min(d));
+    });
+    (best.get(), pair.get().map(|(i, k, _, x, y)| (i, k, x, y)))
+}
+
+/// Every pair of pieces, one of each boundary, that their boxes and their planes leave within
+/// `reach` of each other, `reach` read again at each.
+fn boundary_pairs(a: &[Piece], b: &[Piece], reach: impl Fn() -> f64,
+                  mut each: impl FnMut(usize, usize)) {
+    let tree = crate::bvh::Bvh::new(b.iter().map(piece_bounds));
     for (i, p) in a.iter().enumerate() {
         let pb = piece_bounds(p);
-        tree.query_nearest(|q| q.gap(pb), || best.get(), |k| {
-            if plane_apart(p, &b[k]) <= best.get() {
-                let (d, x, y) = piece_nearest(p, &b[k]);
-                let facing = plane::dot(p.n, b[k].n);
-                let tie = (d - best.get()).abs() <= 1e-9 * (1.0 + best.get());
-                let squarer = pair.get().is_some_and(|(_, _, f, _, _)| facing < f);
-                if pair.get().is_none() || (d < best.get() && !tie) || (tie && squarer) {
-                    pair.set(Some((i, k, facing, x, y)));
-                }
-                best.set(best.get().min(d));
+        tree.query_nearest(|q| q.gap(pb), &reach, |k| {
+            if plane_apart(p, &b[k]) <= reach() {
+                each(i, k);
             }
         });
     }
-    (best.get(), pair.get().map(|(i, k, _, x, y)| (i, k, x, y)))
 }
 
 /// A lower bound on two pieces' gap from their planes: where every corner of one lies on one side

@@ -27,6 +27,8 @@ pub fn compile(
 pub struct Compiled {
     pub svg: String,
     pub rebound: Vec<(String, Vec<crate::edit::Rebound>)>,
+    /// What the sheet is told though it compiled: a view running off its paper (#1373).
+    pub warnings: Vec<Warning>,
 }
 
 /// **`compile`, with values given for the run** (`solventc drawing.svd --set g_wf=2in`, #940):
@@ -158,7 +160,8 @@ pub fn compile_objects<'a>(
         let e = &solved[key];
         (name.clone(), Model { sketch: &e.sketch, names: &e.map })
     }).collect();
-    Ok(Compiled { svg: render(&doc, &models, sheet)?, rebound: rebounds })
+    let Rendered { svg, warnings } = render_sheet(&doc, &models, sheet)?;
+    Ok(Compiled { svg, rebound: rebounds, warnings })
 }
 
 fn styles(doc: &mut Document, source: &str,

@@ -138,11 +138,7 @@ impl Sketch {
                 if i as usize >= self.axes.len() || self.imaged(e) {
                     return Vec::new();
                 }
-                let mut rows = vec![Constraint::new(CKind::AxisUnit, vec![ent(e)])];
-                if self.axes[i as usize].placed {
-                    rows.push(Constraint::new(CKind::AxisFoot, vec![ent(e)]));
-                }
-                rows
+                [CKind::AxisUnit, CKind::AxisFoot].map(|k| Constraint::new(k, vec![ent(e)])).into()
             }
             Owner::Arc(i) => {
                 let e = EntRef::arc(i as usize);
@@ -358,8 +354,8 @@ impl Sketch {
     }
 
     /// Row `id` restated over `args` where it stands — its id and its place in the list kept —
-    /// and its derivatives with it; the hidden points and the axes' places it now reads minted,
-    /// as `add_quiet` mints them, and an axis's place nothing reads now held again.
+    /// and its derivatives with it; the hidden points it now reads minted, as `add_quiet` mints
+    /// them.
     fn restate(&mut self, id: u32, args: Vec<Arg>) {
         let Some(at) = self.index_of(id) else { return };
         let old = self.constraints[at].clone();
@@ -368,18 +364,9 @@ impl Sketch {
                 c.args = args.clone();
             }
         }
-        let c = &self.constraints[at];
-        let (lifted, placed): (Vec<usize>, Vec<usize>) =
-            (c.lifted_points(self), c.axes_placed_by().collect());
-        for p in lifted {
+        for p in self.constraints[at].lifted_points(self) {
             self.lift_point(p);
         }
-        for r in placed {
-            if r < self.axes.len() {
-                self.place_axis(r);
-            }
-        }
-        self.release_axes(old.axes_placed_by().collect());
     }
 
     /// **Every owner's rows**, in a fixed order — axes, arcs, frames, normals, lifts, twins,

@@ -3,5 +3,5 @@ model m from "zigzag.sv"
 
 sheet drawing {
   size A3
-  sketch source(m) at (80mm, 180mm)
+  sketch source(m) at center (148.5mm, 210mm) scale fit (240mm, 360mm)
 }

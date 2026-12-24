@@ -177,15 +177,19 @@ fn nearest_piece(x: [f64; 3], tree: &crate::bvh::Bvh<3>, pieces: &[Piece], most:
     k.map(|k| (d, k))
 }
 
-/// Whether two solids whose boundaries nowhere meet share no point: a corner of each, farther from
-/// the other's facets than they stray, is outside it.  `None` where neither has such a corner.
+/// Whether two solids whose boundaries nowhere meet share no point: a corner of each connected part
+/// of either's boundary, farther from the other's facets than they stray, is outside it — of each,
+/// for one lump of a body may stand in the other where the next does not.  `None` where a part has
+/// no such corner.
 fn clear_of(a: &Side, b: &Side) -> Option<bool> {
     let error = a.error + b.error;
     let outside = |s: &Side, o: &Side| {
         let tree = crate::bvh::Bvh::new(o.pieces.iter().map(piece_bounds));
-        s.pieces.iter().step_by((s.pieces.len() / 64).max(1)).map(|p| p.pts[0])
-            .find(|&x| nearest_piece(x, &tree, o.pieces, error).is_none())
-            .map(|x| !o.classifier.inside(x))
+        s.solid.parts().iter().map(|part| {
+            part.iter().step_by((part.len() / 64).max(1)).map(|&k| s.pieces[k].pts[0])
+                .find(|&x| nearest_piece(x, &tree, o.pieces, error).is_none())
+                .map(|x| !o.classifier.inside(x))
+        }).try_fold(true, |all, one| Some(all && one?))
     };
     // both within the other's reach of each other everywhere: neither side is known
     Some(outside(a, b)? && outside(b, a)?)

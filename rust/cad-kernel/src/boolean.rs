@@ -75,8 +75,8 @@ const FAST: f64 = 1e3;
 const FIRST: f64 = 1e-4;
 
 /// A root an edge meets a face of the other solid at, by its distance from the face's surface:
-/// the working edge, the vertex the root minted, its parameter, the edge's solid and index there,
-/// and the operand and face met.
+/// the working edge, the vertex the root minted (or was met at, minted by another's), its
+/// parameter, the edge's solid and index there, and the operand and face met.
 struct Loose { edge: usize,vertex: u32,t: f64,side: Side,index: usize,against: Side,face: usize }
 
 /// An edge of the working set: a stretch of a curve (or a pole) between two pooled vertices, and
@@ -139,6 +139,10 @@ struct Arranged<'a> {
     /// both sides of it), not one of an operand's own edges: no piece of an operand's edge merged
     /// into it.
     met: Vec<bool>,
+    /// Each of `out`'s edges a curve stands off by more than a rounding, merged into it here or
+    /// before: read before an edge ending at a touch is given the touch's distance as its gap (#711),
+    /// which says nothing was merged there (`twins`).
+    merged: Vec<bool>,
     pieces: Vec<(Side,usize,Vec<Vec<Half>>)>,
     /// Each operand's faces clear of the others: whose boxes miss the box each other's faces fill,
     /// so nothing of the others meets them and all of each lies outside them (#589).
@@ -732,7 +736,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &
     -> Result<(Brep,Known),KernelError> {
     // touches laid as edges, so the complex is split along them as any arrangement is, and every
     // meeting's edge taken back out of the result where a face is kept on both sides of it (`heal`)
-    let Arranged {solids,located,pool,out,met,pieces,clear,surfaces,given,osculating} = arrange(&[a,b],known,&[],tol)
+    let Arranged {solids,located,pool,out,met,merged,pieces,clear,surfaces,given,osculating} = arrange(&[a,b],known,&[],tol)
         .map_err(|e| e.during("arrangement"))?;
     // the faces of the complex the two part space into (#735 A4): every piece but those with no
     // inside and those a coincident piece of A stands for, each with what it is known by — its box
@@ -742,8 +746,11 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &
     let mut origins: Vec<Vec<Origin>> = Vec::new();
     let mut member: Vec<[[bool;2];2]> = Vec::new();
     let mut meta: Vec<(Option<Box3>,bool)> = Vec::new();
-    for (s,fi,piece) in pieces {
+    let twins = twins(&solids,&pieces,(&out,&merged),&pool,tol);
+    for (at,(s,fi,piece)) in pieces.into_iter().enumerate() {
         let f = &solids[s].faces()[fi];
+        let twin = twins.get(&at);
+        if s != Side::A && twin.is_some() { continue }
         let other = s.other();
         // the piece's own solid lies behind it; the other on both sides (`[true; 2]`), neither, or
         // — a piece on a face of the other — behind it where the two face the same way
@@ -757,6 +764,10 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &
             member.push(m);
             meta.push((box_,checked));
         };
+        if let Some(&(g,alike)) = twin {
+            add(piece_face(f,&piece,false),[alike,!alike],None,false,Some((g,alike)));
+            continue
+        }
         // a face clear of the other solid is one piece, whole and outside it: no point of it need
         // be placed (a large solid's faces far from a small one, the most of them, #589)
         if clear[s][fi] {
@@ -774,8 +785,13 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &
         let Some(&first) = inner.peek() else { continue };
         // a face of the other on this one's surface holding `p`
         let partner = |p: V| surfaces.holding(&solids,&located[other],(s,fi),other,p).next();
+        // (or, every point of it within the tolerance of a face it is no part of, the side of that
+        // face it stands on, `Located::side_of_boundary`)
+        let mut read = Vec::new();
         let (p,place) = inner.map(|p| (p,if partner(p).is_some() { Place::On } else { located[other].solid_place(p) }))
-            .find(|&(p,place)| place != Place::On || partner(p).is_some())
+            .find(|&(p,place)| { read.push(p); place != Place::On || partner(p).is_some() })
+            .or_else(|| read.iter().filter_map(|&p| located[other].side_of_boundary(p).map(|(side,off)| (p,side,off)))
+                .filter(|s| s.2 >= super::tolerant::SIDED*tol.length()).max_by(|a,b| a.2.total_cmp(&b.2)).map(|(p,side,_)| (p,side)))
             .unwrap_or((first,Place::On));
         match place {
             Place::In => add(piece_face(f,&piece,false),[true;2],None,false,None),
@@ -1037,6 +1053,33 @@ fn working_brep(out: &[WEdge],pool: &Pool,faces: Vec<Face>,given: Vec<Given>) ->
     for f in faces { ed.face(f); }
     ed.set_given(given);
     ed.finish()
+}
+
+/// **Two pieces of two operands' faces round the same edges, no farther apart than those edges
+/// were merged at, are one piece** though their surfaces are two: a corner of a plane lapping the
+/// line a round leaves it along by a micrometre, and what its walls cut off the round there, part
+/// by a hundredth of a millionth, and their sides, merged two and two, are the one's as much as the
+/// other's.  A cell between them would have no thickness, and no order round its edges.  Each such
+/// piece by its place among `pieces`, with the face its twin is of and whether the two face the
+/// same way.  Asked only of pieces with an edge a curve was merged into: a shallow cap over a face,
+/// round the one curve the two meet in, is a cell.
+fn twins(solids: &Sides<&Brep>,pieces: &[(Side,usize,Vec<Vec<Half>>)],(out,merged): (&[WEdge],&[bool]),pool: &Pool,tol: Tol) -> BTreeMap<usize,(usize,bool)> {
+    let edges = |k: usize| pieces[k].2.iter().flatten().map(|h| h.edge).collect::<BTreeSet<u32>>();
+    let merged = |k: usize| pieces[k].2.iter().flatten().any(|h| merged[h.edge as usize]);
+    let mut round: BTreeMap<BTreeSet<u32>,[Vec<usize>;2]> = BTreeMap::new();
+    for k in (0..pieces.len()).filter(|&k| merged(k)) { round.entry(edges(k)).or_default()[pieces[k].0.0].push(k) }
+    let mut found = BTreeMap::new();
+    for [ours,theirs] in round.values() {
+        let (&[i],&[j]) = (&ours[..],&theirs[..]) else { continue };
+        let (f,g) = (&solids[pieces[i].0].faces()[pieces[i].1],&solids[pieces[j].0].faces()[pieces[j].1]);
+        let mut inner = reading::inside(&pieces[i].2,f,out,pool).map(|q| q.point()).peekable();
+        let Some(&p) = inner.peek() else { continue };
+        if !inner.all(|p| distance(g.surface.point(g.surface.inverse(p)),p) <= tol.on_curve()) { continue }
+        let alike = facing_alike(f,g,p);
+        found.insert(i,(pieces[j].1,alike));
+        found.insert(j,(pieces[i].1,alike));
+    }
+    found
 }
 
 /// Whether two faces on one surface at `p` face the same way (their material normals agree).
@@ -1624,6 +1667,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     // (**and an edge ending at a touch lies on its faces as far off them as the touch stands** (#711):
     // a meeting traced to where an edge touched one of its surfaces ends on the edge, off the
     // surface by the touch's own distance, which nothing else measures)
+    let laid_together = out.iter().map(|e| e.gap > part::ROUNDED*tol.length()).collect();
     if crossings.stands_off {
         for i in 0..out.len() {
             let (j,_) = rep[i];
@@ -1655,7 +1699,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     }
     let Arrangement {solids,located,pool,clear,surface_of,shared,tol,..} = arr;
     let surfaces = Surfaces {of:surface_of,shared,tol};
-    Ok(Arranged {solids,located,pool,out:split.out,met,pieces,clear,surfaces,given,osculating})
+    Ok(Arranged {solids,located,pool,out:split.out,met,merged:laid_together,pieces,clear,surfaces,given,osculating})
 }
 
 /// **The working state `arrange`'s phases share**: the two solids and where each face lies, the
@@ -2251,7 +2295,10 @@ impl<'a> Arrangement<'a> {
                         let off = found.off.entry((s,h,v)).or_insert(0.);
                         *off = off.max(e.tol());
                     } }
-                    if v as usize >= fresh { found.loose.push(Loose {edge:we,vertex:v,t,side:s,index:i,against:other,face:fi}); }
+                    // (a second edge met at a vertex a root minted knows it no better than the first did:
+                    // two rounds of a stem mirrored in its middle end each on the other's wall, their
+                    // ends met by the other's round at one flat root, moved off the one edge alone)
+                    if v as usize >= fresh || found.loose.iter().any(|l| l.vertex == v) { found.loose.push(Loose {edge:we,vertex:v,t,side:s,index:i,against:other,face:fi}); }
                 },
             }
         }

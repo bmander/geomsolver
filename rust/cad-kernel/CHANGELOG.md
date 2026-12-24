@@ -8,6 +8,33 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A point's foot on a sheet's offset is a foot: Newton's method that ran
+  out of steps gave where it stood, and a round's spine through such a
+  point folded back on itself.
+- Two rounds whose rims end at one corner, each leaving it along the
+  other's wall, meet there at any radius: a root read a hair along one
+  rim was taken to the corner on that rim alone.
+- The mitre of two rounds tangent to one ledge ends at the corner where
+  their feet cross: it stopped short of it, and their union was refused.
+- Two faces' pieces round the same edges, apart by less than those were
+  merged at, are one piece: a face lapping by a micrometre the line a
+  round leaves it along was refused.
+- A piece every point of which lies within the tolerance of a face it is
+  no part of is placed by the side of it it stands on.
+- A refused Boolean's operands are written (`swept::dump`) where a face
+  is a sheet's offset.
+- A solid walled by spline sheets that meet along sharp edges is shrunk,
+  hollowed and shelled, each wall swept as a slab run on past its edges:
+  a hull's inside was refused.
+- A round that ends on a sheet's offset is cut off at it, and two offsets
+  of one sheet as far off it are one surface.
+- A round between two faces with no names is no longer taken to end on
+  one of its own sides.
+- The round of a smooth crease gives the Booleans where its canal crosses
+  a side's surface again past the face: the transom's plane beyond a
+  hull's corner was searched, and refused.
+- A body grown, shrunk or hollowed by a recipe's node is made once however
+  many bodies are built on it.
 - A solid with a vertex standing off its curve by the gap its edge records is
   still valid once moved: the gap, read again after its coordinates rounded,
   was refused where it came out a rounding more.
