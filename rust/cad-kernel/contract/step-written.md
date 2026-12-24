@@ -52,6 +52,29 @@ suite `step_curves::the_files_faces_measure_the_solid`,
 **No tolerance stated is no licence**: `Fit::Exact` holds every fitted curve within `step::EXACT` (a
 thousandth of `step::FIT`, 1e-9 mm), whatever the stated uncertainty (1e-4 mm).
 
+## A fit is measured where whole turns do not hide, so no helix is written as a line
+
+**Gate:** `fits_between::a_coil_of_whole_turns_reads_back_from_its_file`,
+`fits_between::a_helix_is_fitted_between_its_samples`,
+`fits_between::a_wound_wall_is_fitted_between_its_samples`,
+`fits_between::a_wound_rings_sheet_is_fitted_between_its_samples`,
+`fits_between::a_rings_small_wobble_is_not_lost`.
+
+**A fit through even samples is measured beside the middles of its spans as well as at them**
+(`nurbs::BESIDE`, `fit_curve`, `fit_net`; #904), at fractions of the golden section, which no number
+of turns a span brings round to the sample's own angle. Measured at the middles alone, a helix of
+sixteen turns read at eight spans' ends and middles stood at one angle at all of them, and the file
+carried each edge of the thread as a straight line of nine poles said to miss by nothing; a wall so
+wound was 19 mm off its net, said to miss by 1e-9. **So are the fits that halve only where they
+miss** (a ring's sheet, `tube::faces::fit_graded`; a run's, `swept::fit`; a touched ring's,
+`swept::touched`), once every middle holds: a ring carried up 32 turns of a screw was 19 mm off its
+sheet. There a miss beside the middles splits a span only where it is eight times any at them as
+well as past the bar (`nurbs::wound`), as lost turns are however small what they wind round, so a
+sheet that loses none is fitted as its middles alone fit it, bit for bit
+(`swept_tube::the_crossed_reverse_member_builds_by_the_tube_road`, slow tier). A rail no cubic of
+4096 spans holds within `step::FIT`, a helix of some thirty turns and more, is written as the
+quintic that does (`step::smooth`).
+
 ## With a tolerance stated, fitted curves are held within half of it, on the faces they trim
 
 **Gate:** `step_parameters::every_pcurve_lies_on_its_edge_at_the_edges_parameter`; in the solver's

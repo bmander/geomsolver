@@ -743,6 +743,7 @@ fn cad_kernel::kept(piece: &Brep, o: V, keep: V, floor: f64) -> Result<Brep, Ker
 fn cad_kernel::kept_by_solid(piece: &Brep, surface: &Surface, inside: bool, floor: f64) -> Result<Brep, KernelError>
 fn cad_kernel::lofted(origin: V, n: V, h: [f64; 2], loops: Vec<Vec<Net>>) -> Result<Brep, KernelError>
 fn cad_kernel::mesh(b: &Brep, bar: f64, angular: f64) -> Result<Mesh, KernelError>
+fn cad_kernel::mesh_faces(b: &Brep, bar: f64, angular: f64, kept: &dyn Fn(usize) -> bool + Sync) -> Result<Mesh, KernelError>
 fn cad_kernel::normal_sweep(b: &Brep, fi: usize, s: [f64; 2]) -> Result<Brep, KernelError>
 fn cad_kernel::offset_profile(p: &Profile, d: f64) -> Result<Profile, KernelError>
 fn cad_kernel::plane::add(a: P, b: P) -> P

@@ -112,6 +112,13 @@ export interface Scenario {
   answers: ScenarioAnswer[];
 }
 
+/** What a copy put on the clipboard: `Document.copy`. */
+export interface Clip {
+  sketch: Sketch;
+  source: string;
+  left: number;
+}
+
 /** A proposed new source.  Nothing has happened yet: `text` is what the document would say. */
 export interface Edit {
   text: string;
@@ -648,6 +655,24 @@ export class Document {
         core().gcs_elab_make_component(this.h, this.sketch.handle, p, n),
       ),
     );
+  }
+
+  /** What a copy of `entities` puts on the clipboard: the figure, the definitions its traced
+   *  curves are written over (empty where it has none), and how many curves picked no statement
+   *  can say apart from this drawing, which are left out. */
+  copy(entities: Iterable<{ ref: readonly [string, number] }>): Clip {
+    const ents = [...entities].map((e) => e.ref);
+    const c = withJson(ents, (p, n) => core().gcs_elab_copy(this.h, this.sketch.handle, p, n));
+    if (!c) throw new Error(lastError());
+    const said = takeJson<{ source: string; left: number }>(core().gcs_clip_json(c))!;
+    return { ...said, sketch: new Sketch(core().gcs_clip_sketch(c)) };
+  }
+
+  /** Paste a clipboard with traced curves in it, moved by (dx, dy): the definitions the document
+   *  lacks and then the figure, as statements.  The edit's `names` are what was pasted. */
+  paste(clip: Clip, dx: number, dy: number): Edit {
+    return edit(withStr(clip.source, (p, n) =>
+      core().gcs_elab_paste(this.h, this.sketch.handle, clip.sketch.handle, p, n, dx, dy)));
   }
 
   /** Rewrite a dimension's number, as written — an expression stays an expression. */

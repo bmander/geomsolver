@@ -894,7 +894,8 @@ const DEGREE: usize = 5;
 const MOST_FIT: usize = 4096;
 
 /// **A curve through `f` over `[0, 1]`**, interpolated at evenly spaced parameters doubled until
-/// it holds `f` within `fit` halfway between them and at their quarters.
+/// it holds `f` within `fit` halfway between them, at their quarters and
+/// beside them (`nurbs::BESIDE`).
 fn fitted_curve(f: &dyn Fn(f64) -> V,fit: f64) -> Result<BSpline,Unbuilt> { fitted_within(f,fit,MOST_FIT) }
 
 /// How many spans a double curve's run is fitted on before it is halved.
@@ -909,7 +910,7 @@ fn fitted_within(f: &dyn Fn(f64) -> V,fit: f64,most: usize) -> Result<BSpline,Un
         // (a point that could not be read is no point to fit through)
         if pts.iter().flatten().any(|x| !x.is_finite()) { return Err(Unbuilt::failed("a curve could not be read")) }
         let b = crate::nurbs::interpolate(&pts,&ts,DEGREE).ok_or_else(|| Unbuilt::failed("a curve could not be interpolated"))?;
-        let worst = (0..n).flat_map(|i| [0.25,0.5,0.75].map(|q| (i as f64+q)/n as f64))
+        let worst = (0..n).flat_map(|i| [0.25,crate::nurbs::BESIDE[0],0.5,0.75].map(|q| (i as f64+q)/n as f64))
             .map(|t| crate::util::space::distance(b.point(t),f(t))).fold(0.,|m: f64,d| if d.is_nan() { f64::INFINITY } else { m.max(d) });
         if worst <= fit { return Ok(b) }
         if n >= most { return Err(Unbuilt::failed(format!("a curve fits within {fit:e} only to {worst:e}"))) }
@@ -936,6 +937,12 @@ fn fitted_net(f: &dyn Fn(f64,f64) -> V,[u0,u1]: [f64;2],[v0,v1]: [f64;2],fit: f6
         let err_u = (0..nu).flat_map(|i| vs.iter().map(move |&v| (i,v))).map(|(i,v)| off(mid(&us,i),v)).fold(0.,f64::max);
         let err_v = (0..nv).flat_map(|j| us.iter().map(move |&u| (j,u))).map(|(j,u)| off(u,mid(&vs,j))).fold(0.,f64::max);
         let err_c = (0..nu).flat_map(|i| (0..nv).map(move |j| (i,j))).map(|(i,j)| off(mid(&us,i),mid(&vs,j))).fold(0.,f64::max);
+        // (a way whose middles hold is read beside them before it is kept, `nurbs::BESIDE`)
+        let beside = |a: &[f64],i: usize| a[i]+(a[i+1]-a[i])*crate::nurbs::BESIDE[0];
+        let err_u = if err_u > fit { err_u } else {
+            (0..nu).flat_map(|i| vs.iter().map(move |&v| (i,v))).map(|(i,v)| off(beside(&us,i),v)).fold(err_u,f64::max) };
+        let err_v = if err_v > fit { err_v } else {
+            (0..nv).flat_map(|j| us.iter().map(move |&u| (j,u))).map(|(j,u)| off(u,beside(&vs,j))).fold(err_v,f64::max) };
         // (each way grown by its own misses; a cell's middle missed alone grows the worse way)
         let (mut grow_u,mut grow_v) = (err_u > fit,err_v > fit);
         if !grow_u && !grow_v && err_c > fit { if err_u >= err_v { grow_u = true } else { grow_v = true } }

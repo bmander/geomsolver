@@ -332,8 +332,9 @@ fn helix_fit(helix: &Helix,[lo,hi]: [f64;2],reach: f64,bar: f64) -> Result<(crat
         let mut fit = crate::nurbs::interpolate(&t.iter().map(|&s| exact(s)).collect::<Vec<_>>(),&t,3)
             .ok_or_else(|| KernelError::failed("the helix could not be interpolated"))?;
         let reads = HELIX_READS*n;
-        let error = (0..=reads).map(|k| {
-            let s = k as f64/reads as f64;
+        // (between its even places, in step with no number of turns, `nurbs::BESIDE`)
+        let error = (0..reads).map(|k| {
+            let s = (k as f64+crate::nurbs::BESIDE[0])/reads as f64;
             let (p,q) = (fit.point(s),exact(s));
             reach*(p[0]-q[0]).dhypot(p[1]-q[1])+(p[2]-q[2]).abs()
         }).fold(0.,f64::max);
