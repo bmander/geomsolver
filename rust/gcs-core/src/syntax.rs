@@ -41,7 +41,7 @@ use crate::model::EntKind;
 use crate::style::{Classes, Style};
 pub(crate) use names::{build_rank, decl_head, ref_text, under_root};
 pub(crate) use print::{negated, solid_word, turned};
-pub(crate) use print::{decl_args, hint_clause, hint_numbers, said, said_text, Said};
+pub(crate) use print::{decl_args, hint_clause, kid_seed_text, said, said_text, Said};
 
 /// A component point traced over a numeric formal, with domain endpoints kept as expressions.
 #[derive(Clone, Debug)]
@@ -609,13 +609,14 @@ impl Mirrored {
 }
 
 impl Instance {
-    /// Where the call writes the number it gives `formal` (`r: 25`'s `25`), labelled and worked
-    /// out here — what a dimension reading the formal is drawn and edited at.
+    /// Where the call writes the number it gives `formal` — `r: 25`'s `25`, or the name `r: w`
+    /// reads (#143) — what a dimension reading the formal is drawn and edited at.
     pub fn given(&self, formal: &str) -> Option<Span> {
         self.args.iter().find_map(|a| match (&a.label, &a.value) {
             (Some(l), InstVal::Expr(t)) if l.text == formal => {
                 Some(Span::new(a.span.hi as usize - t.len(), a.span.hi as usize))
             }
+            (Some(l), InstVal::Ref(r)) if l.text == formal => Some(r.span),
             _ => None,
         })
     }
