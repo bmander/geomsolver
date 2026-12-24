@@ -324,7 +324,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 
 | word | fixity | operands and options |
 |---|---|---|
-| `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment (1.14, *Developable panels*) |
+| `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment (1.14, *Developable panels*); a point to what a line, circle or arc sweeps about an axis, `p coincident(about: ax) l` |
 | `distance` | infix | two points (length; with `along:`, an **ordinate**: signed from the first to the second along an axis, a line, or the view's own `u`/`v`, `right`/`left`/`up`/`down` with the sign said); a point and a line, or two lines (a magnitude, `side:` picks the side); two concentric circles or arcs; a point and a plane (`along: u`/`v`/`n`); two planes (along the first's normal) |
 | `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
@@ -2742,10 +2742,20 @@ v1 tangent(at: v1.origin) boundary(b0.far.side)
 Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everything on `v1` follows.
 `v1` keeps four freedoms (where its origin sits, how its axes turn); hold them as anything else.
 In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
-or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block. Refused (E040): the bare face (write `.surface`), a curved side, a `Through` cutter's
-caps (its ends are known only once the drawing is solved), an edge with no name; and, because the
-evaluator reads the surface of a prism's face alone yet, the faces of a revolution, a face family
-or a motion's sweep.
+or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block.
+
+A revolution's faces are the sides its edges sweep, `boss.rim`, and a **point** is put on one the
+same way (0.266): `q in boundary(ring.section.side)` holds `q` to the torus the circle `section`
+sweeps, with two freedoms left, and it follows the ring's sizes. A straight edge sweeps a cone, a
+cylinder or a flat; a circle or an arc a torus, or a sphere where its centre is on the axis. The
+relation it stands for is `q coincident(about: spindle) section`, which may be written with no solid
+drawn: `about:` a line or an axis in the edge's plane. A plane touches one as it touches a flat face,
+by the same two statements.
+
+Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
+caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
+`start` and `end`, what a spline sweeps; and, because the
+evaluator reads none of their surfaces yet, the faces of a face family or a motion's sweep.
 
 #### Rounds and chamfers
 
