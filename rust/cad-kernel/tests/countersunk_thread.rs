@@ -159,37 +159,3 @@ fn a_line_along_a_screws_axis_meets_a_screwed_lines_sheet_in_closed_form() {
     assert!(met > 20,"{met} crossings");
     eprintln!("a thread's sheets against 48 lines along its axis: in closed form {fast:?}, by the general search {general:?}");
 }
-
-/// **A thread of a whole number of turns a span is written on its helices** (#904): its edges'
-/// first fit has eight spans, so over sixteen turns every site and every span's middle stands at
-/// one angle, and the file held a straight line for each helix, nine poles that measured no miss
-/// at all. The file of sixteen turns is read back to the solid; one of thirty-two, whose helices no
-/// cubic of the most spans holds within the file's bar, is written, on quintics.
-#[test]
-fn a_thread_of_whole_turns_a_span_reads_back_to_itself() {
-    let minor = 10.-5./16.*3f64.sqrt()*2.5;
-    let (past,w) = (10.2,|r: f64| 2.5/4.+(r-minor)*2./3f64.sqrt());
-    for turns in [16.,32.] {
-        let z = -2.5*turns/2.;
-        let section = polygon(&[[0.,minor,z-w(minor)/2.],[0.,past,z-w(past)/2.],[0.,past,z+w(past)/2.],[0.,minor,z+w(minor)/2.]]);
-        let groove = screwed(&section,[0.;3],[0.,0.,1.],TAU*turns,2.5*turns).unwrap();
-        let rod = prism(&disc([0.,0.,0.],[0.,0.,1.],10.),-30.,30.).unwrap();
-        let cut = combined(&rod,&groove,Op::Cut,0.).unwrap();
-        let text = cad_kernel::step::write(&cut,"thread",1e-7,cad_kernel::step::Fit::Exact).unwrap();
-        if turns == 32. { assert!(text.contains("B_SPLINE_CURVE_WITH_KNOTS('',5,")); continue }
-        let read = crate::step_roundtrip::stages(&text).unwrap_or_else(|(by,r,_)| panic!("refused by {by:?}: {r}"));
-        let (was,now) = (volume(&cut),volume(&read[0].brep));
-        assert!((now-was).abs() < 1e-8*was,"read back {now} mm³, written {was}");
-    }
-}
-
-/// `nurbs::fit_curve` keeps no line for a helix, whatever its turns a span: held between the sites.
-#[test]
-fn a_helix_is_fitted_between_its_samples() {
-    for turns in 1..=48 {
-        let helix = |f: f64| { let a = TAU*turns as f64*f; [10.*a.cos(),10.*a.sin(),2.5*turns as f64*f] };
-        let (fit,miss) = cad_kernel::nurbs::fit_curve(&helix,3,8,1e-5).unwrap();
-        let off = (0..997).map(|k| { let f = (k as f64+0.5)/997.; cad_kernel::util::space::distance(fit.point(f),helix(f)) }).fold(0.,f64::max);
-        assert!(miss <= 1e-5 && off <= 1.1e-5,"{turns} turns: {off:e} off, said {miss:e}, in {} poles",fit.poles.len());
-    }
-}

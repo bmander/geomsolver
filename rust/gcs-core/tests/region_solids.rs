@@ -170,3 +170,27 @@ fn a_body_kept_within_a_half_space_moves_no_later_solid() {
     let e = solved(&format!("{head}whole := solid({{ p | p in ball }})\n"));
     holds(&e, "whole", 4.0 / 3.0 * PI * 1000.0, &[[0.0, 0.0, -7.0]], &[[0.0, 0.0, 12.0]]);
 }
+
+/// **A turn in a solid's set is refused, never dropped** (#109): `ccw(a, b, p)` of a set's point
+/// chose a root of the hidden probe, so `solid(…)` of a ball and a turn was the whole ball — or,
+/// turned the other way, a solve that failed.  It is said where it is written, straight, through
+/// a set the solid's uses and in what it leaves out, and the ordinate it names builds the half.
+#[test]
+fn a_turn_in_a_solids_set_is_refused_and_never_dropped() {
+    const DRAWN: &str = "unit mm\nuse std\nuse std.sets\nin std.front {\n  a := point\n  \
+                         b := point\n}\nfix((0, 0)) a\nfix((10, 0)) b\n\
+                         ball := std.sets.Ball(a, r: 5mm)\n";
+    for body in [
+        "half := solid({ p | p in ball; ccw(a, b, p) })",
+        "half := solid({ p | p in ball; cw(a, b, p) })",
+        "H := { p | p in ball; ccw(a, b, p) }\nhalf := solid({ p | p in H; p in ball })",
+        "H := { p | p in ball; ccw(a, b, p) }\nhalf := solid({ p | p in ball; p not in H })",
+        "H := { p | p in ball; ccw(a, b, p) }\n\
+         half := solid({ p | p in H or p in std.sets.Ball(b, r: 9mm) })",
+    ] {
+        refused(&format!("{DRAWN}{body}\n"), "E040", "cw` bounds no solid yet", "p");
+    }
+    let e = solved(&format!("{DRAWN}half := solid({{ p | p in ball; \
+                             a distance(>= 0, along: std.z) p }})\n"));
+    holds(&e, "half", 2.0 / 3.0 * PI * 125.0, &[[0.0, 0.0, 2.0]], &[[0.0, 0.0, -2.0]]);
+}

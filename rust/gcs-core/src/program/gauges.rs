@@ -63,7 +63,7 @@ pub(super) fn is_fix(r: &Relation) -> bool {
 /// kinds always made, in their words.  What it holds or chooses goes into `gauges`, applied once
 /// every gauge is in (`Gauges::hold_all`, `choose_all`).
 pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st: &Stmt) {
-    let super::Elab { doc, sk, res, map, gauges, diags, .. } = cx;
+    let super::Elab { doc, sk, res, map, gauges, diags, probes, .. } = cx;
     // a `fix` of the root's own is the one a reconcile reads back; any other — a component's, a
     // word's body (`f turns(2) l`) — is said where it is
     let within = r.worded || !st.path.is_empty() || !doc.root().body.iter().any(|s| s.id == st.id);
@@ -179,6 +179,19 @@ pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st
                         return;
                     }
                 }
+            }
+            // at a point a solid's set is read at it would be a root chosen of a hidden point, and
+            // the solid built without it (#109)
+            let hidden = |k: usize| {
+                probes.holds(pts[k]) || crate::flatten::is_probe(&refs[k].root.text)
+            };
+            if let Some(k) = (0..3).find(|&k| hidden(k)) {
+                let word = if r.kind == CKind::Ccw { "ccw" } else { "cw" };
+                bad(Code::E040, refs[k].span, format!(
+                    "`{word}` bounds no solid yet: say the side by a plane, `p in P`, or by an \
+                     ordinate, `a distance(>= 0, along: v) p`"
+                ));
+                return;
             }
             // canonical, so the choice the document states and the one the plan replays are one
             // record and not two that never meet (issue #48, item 4)
