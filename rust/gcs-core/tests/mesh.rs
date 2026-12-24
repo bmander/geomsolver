@@ -116,6 +116,52 @@ fn the_mesh_a_printer_gets_is_closed() {
     assert!((after - vol).abs() < 1e-6 * vol.abs(), "same volume: {after} against {vol}");
 }
 
+/// The triangles of `m` whose winding does not agree with the normal stored for them: a flat
+/// face's facets, whose normal is the face's own, and any whose cross product opposes it.
+fn against_their_normals(m: &mesh::Mesh) -> Vec<(String, usize, f64)> {
+    let mut out = Vec::new();
+    for g in m.groups.iter().filter(|g| !g.smooth) {
+        for t in g.start..g.start + g.count {
+            let (p, n) = (&m.positions[t * 9..t * 9 + 9], &m.normals[t * 9..t * 9 + 3]);
+            let (e, f): (Vec<f64>, Vec<f64>) = (0..3).map(|k| (p[3 + k] - p[k], p[6 + k] - p[k])).unzip();
+            let turn = n[0] * (e[1] * f[2] - e[2] * f[1]) + n[1] * (e[2] * f[0] - e[0] * f[2])
+                + n[2] * (e[0] * f[1] - e[1] * f[0]);
+            if !(turn > 0.0) { out.push((g.path.clone(), t, turn)); }
+        }
+    }
+    out
+}
+
+/// **Every triangle winds as its stored normal says** (#119): an annulus standing off the origin,
+/// its bore cut past both ends, where a corner of a cap's piece stands off its neighbours' line by
+/// the rounding of coordinates near 80 — a relative reading of a sliver 1e-4 long passed it for a
+/// triangle, its cross product 1e-15 the wrong way. Each is closed all the same: what is left out
+/// takes no edge with it.
+#[test]
+fn every_triangle_winds_as_its_normal_says() {
+    let mut read = 0;
+    for (cx, cy) in [(60.0, 60.0), (61.3, 57.9), (-83.7, 44.1), (610.0, -230.0)] {
+        for (big, small) in [(50.0, 20.0), (47.3, 21.7)] {
+            let mut sk = Sketch::new();
+            let f = circle_face(&mut sk, (cx, cy), big, "outer");
+            let a = prism(&mut sk, f, -30.0, 0.0, "a");
+            let h = circle_face(&mut sk, (cx, cy), small, "inner");
+            let b = prism(&mut sk, h, -40.0, 10.0, "b");
+            let body = sk.solid(
+                SolidDef::Body { stock: a as u32, on: vec![], through: vec![b as u32], bound: vec![] }, "body");
+            let pieces = facets(&sk, body, UNIT);
+            let m = mesh::grouped(&pieces);
+            let turned = against_their_normals(&m);
+            assert!(turned.is_empty(), "at ({cx}, {cy}), {big} less {small}: {turned:?}");
+            assert_eq!(unpaired(&m.positions), 0, "at ({cx}, {cy}), {big} less {small}: closed");
+            let v = mesh::volume(&mesh::weld(&pieces));
+            assert!((v - mesh::volume(&pieces)).abs() < 1e-9 * v, "the volume its pieces have");
+            read += m.groups.len();
+        }
+    }
+    assert_eq!(read, 8 * 4, "two caps and two walls each");
+}
+
 #[test]
 fn a_solid_that_needs_no_welding_is_left_alone() {
     // a plain block's facets already meet corner to corner, so the weld has nothing to insert

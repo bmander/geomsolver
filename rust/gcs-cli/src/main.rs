@@ -1006,6 +1006,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     // read at the solved pose, before anything below builds or exports
     let components = opts.components.then(|| gcs_core::boundary::classify(&e, &sk));
 
+    // whether a solid `--where` asked for is not built (#387)
+    let mut unmeasured = false;
     if !opts.json {
         headline(s, r.outcome());
         if !solved {
@@ -1125,18 +1127,18 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 println!("    {}:{line}:{col}: note[{}]: {}", s.name, d.code.as_str(), d.message);
             }
         }
+        // (the JSON's are read with its positions, below)
         for q in &opts.wanted {
             let rows = wanted(&sk, &e.map, std::slice::from_ref(q));
             let values = values_wanted(&e, std::slice::from_ref(q));
-            if rows.is_empty() && values.is_empty() {
-                // a solid asked about whose build is refused: its refusal, in the core's words
-                let refused = report::solids_refused_where(&sk, &e.map, &|n| under(n, q) || under(q, n));
-                if refused.is_empty() {
-                    println!("  where {q}: the source names nothing there");
-                }
-                for why in refused {
-                    println!("  where {q}: {why}");
-                }
+            let unanswered = rows.is_empty() && values.is_empty();
+            let refused = refused_where(&sk, &e, q, unanswered);
+            if unanswered && refused.is_empty() {
+                println!("  where {q}: the source names nothing there");
+            }
+            unmeasured |= !refused.is_empty();
+            for why in refused {
+                println!("  where {q}: {why}");
             }
             for (n, v) in rows {
                 // a position is one of an entity's own numbers, which is `SpecKind::Scalar`
@@ -1306,13 +1308,21 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
         }
     }
     let positions = opts.json.then(|| {
-        Json::Obj(
-            wanted(&sk, &e.map, &opts.wanted)
-                .into_iter()
-                .map(|(n, v)| (n, Json::Num(v)))
-                .collect(),
-        )
+        let rows = wanted(&sk, &e.map, &opts.wanted);
+        for q in &opts.wanted {
+            let unanswered = values_wanted(&e, std::slice::from_ref(q)).is_empty()
+                && !rows.iter().any(|(n, _)| under(n, q));
+            for why in refused_where(&sk, &e, q, unanswered) {
+                eprintln!("solventc: --where {q}: {why}");
+                unmeasured = true;
+            }
+        }
+        Json::Obj(rows.into_iter().map(|(n, v)| (n, Json::Num(v))).collect())
     });
+    // a measure asked for and not there is no success (#387)
+    if unmeasured {
+        code = code.max(1);
+    }
     (
         code,
         opts.json.then(|| {
@@ -1549,7 +1559,7 @@ fn wanted(
     let through: Vec<(String, String)> = names.iter().flat_map(|q| map.read_through(q)).collect();
     let asked = |n: &str| names.iter().chain(through.iter().map(|(_, to)| to))
         .any(|q| under(n, q) || under(q, n));
-    gcs_core::brep::export::supply_exact_where(sk, &|i| asked(&sk.solids[i].name));
+    gcs_core::brep::export::supply_exact_where(sk, &|i| asked(&sk.solids[i].name) || asked(&sk.solid_name(i)));
     // a body measured from its material field or its facet term, its exact build refused, is said
     // so (#996): first where its field is to be meshed, which can take the run's time, and after
     // where its facets are read — never a measure given as the build's that is not
@@ -1558,12 +1568,9 @@ fn wanted(
     let said = say_ahead(sk, &measured, "--where");
     let all = report::positions_where(sk, map, &asked);
     for &i in &measured {
-        match sk.built_solid(i, gcs_core::solid::ApproximationPolicy::Report) {
-            Some(Ok(solid)) => say_drawn_from(sk, i, &solid, "--where", &said),
-            // a stand-in that could not be made either measures nothing: why, rather than a name
-            // the source seems not to hold (#996)
-            Some(Err(why)) if sk.field_meshed_ahead(i).is_some() => eprintln!("solventc: --where: {why}"),
-            _ => {}
+        // (one whose stand-in could not be made either measures nothing: `refused_where` says why)
+        if let Some(Ok(solid)) = sk.built_solid(i, gcs_core::solid::ApproximationPolicy::Report) {
+            say_drawn_from(sk, i, &solid, "--where", &said);
         }
     }
     if names.is_empty() {
@@ -1577,6 +1584,18 @@ fn wanted(
     let own = all.iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).cloned();
     let rows: std::collections::BTreeMap<String, f64> = named.chain(own).collect();
     rows.into_iter().collect()
+}
+
+/// **The solids `--where q` asks for that are not built, each with why**, in the core's words
+/// (`report::solids_refused_where`), and what makes the run exit 1 (#387): the measure asked for is
+/// not there.  Those under `q` whatever else is (`--where part` of an instance with points of its
+/// own and a solid refused); and, where nothing else answers `q` (`unanswered`), the one it is a
+/// measure of (`part.volume`).  A name that is another's is asked as that one (#904 B9).
+fn refused_where(sk: &Sketch, e: &Elaborated, q: &str, unanswered: bool) -> Vec<String> {
+    let through = e.map.read_through(q);
+    let asked = |n: &str| through.iter().map(|(_, to)| to.as_str()).chain([q])
+        .any(|q| under(n, q) || (unanswered && under(q, n)));
+    report::solids_refused_where(sk, &e.map, &e.program, &asked)
 }
 
 /// The numbers the document names (#596) a reader asked for, by the rule `wanted` reads

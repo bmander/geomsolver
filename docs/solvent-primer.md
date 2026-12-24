@@ -916,6 +916,8 @@ t0 := Rung(l0, r0, len: 50)
   family's station may also be given a named open chain for a `path`, which it runs over link by
   link (the face family, below).
 - **Passing an entity is aliasing**: formal and actual are one entity, so a boundary costs nothing.
+  That is the one way to give an entity another name: `O := std.origin` is E103, since `:=` names a
+  value or what it declares.
 - **Entities by position, numbers by label**: `Rung(l0, r0, len: 50)`, never `Rung(l0, r0, 50)`,
   and nothing positional after a label. Either mistake is **E004** at the argument.
 - **An unbound numeric formal is an unknown** named under the instance (`c.theta`): a mechanism is
@@ -1452,7 +1454,8 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
 - **`rope touches rod`**: a corner held somewhere on a line, sliding to where the pull along the
   line balances (a ring on a rod, `ring.sv`). The rod need not be held. At most two lines a curve.
 - **The verdict**: minimum, maximum or saddle (Legendre's and Jacobi's conditions). The CLI prints
-  `minimum: rope minimizes integral(p.y over p)` (or `unsolved`), and the app washes the statement.
+  `minimum: rope minimizes integral(p.y over p)` (or `unsolved`: a rope too short to reach), and the
+  app washes the statement. A rope exactly as long as its chord is the straight segment, `degenerate`.
 - **Area** is `integral((p.x * t.y - p.y * t.x) / 2 over (p, t))`: between `k` and its chord,
   positive counter-clockwise (2.18). A speed (`projectile.sv`), a weight `10mm / p.y`
   (`hyperbolic.sv`) or a refractive index (`fisheye.sv`) are energies too.
