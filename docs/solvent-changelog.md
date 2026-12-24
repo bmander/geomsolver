@@ -4,6 +4,16 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.272] The ends of a turn, a drafted side and a curved one** (#373, #737). A revolution that
+stops short of a whole turn has two faces to draw on: `boundary(part.start.side)` is the plane the
+face is drawn in and `boundary(part.end.side)` the plane it stops in, either way round. A drafted
+prism's flat side is one too, leaning as the solid's does, where the prism stands to one side of its
+face's plane; across it the side is two planes under one name, E040. A point is put on a prism's
+curved side, `q in boundary(boss.rim.side)`, over a circle, an arc or a spline, and on what a spline
+turned about an axis sweeps, at a place on the curve the solve finds: two freedoms are left it. A
+plane touching one of those, or a claim of one, is E040. All of them were, as an end of a whole turn
+still is, now for the reason that it stops nowhere.
+
 **[0.270] A point on a loft's face** (#243, #737). `q in boundary(body.sec.bc.side)` holds a point to
 what the section's edge `bc` sweeps as a face family runs: it stands on that edge at a station of its
 own, whose number the solve finds, so two freedoms are left it, and it follows the section, the guide

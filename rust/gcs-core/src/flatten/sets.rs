@@ -943,9 +943,9 @@ impl<'a> Walk<'a> {
     fn refused(&mut self, su: &SetUse, placed: Placed) -> bool {
         let beside = su.found.iter().find_map(|(_, abs)| self.sets.made[abs].shape.beside.clone());
         let m = su.refuse_derivative(&placed).or_else(|| beside.map(|set| format!(
-            "a point on `{set}` is on a station of its face family the solve finds, and nothing \
-             is read along the family there yet, a tangency or a distance: put points on it, or \
-             draw on a cap"
+            "a point on `{set}` is read at a place of its own the solve finds, and nothing is \
+             read along the face there yet, a tangency or a distance: put points on it, or draw \
+             on a flat face"
         ))).or_else(|| {
             su.found.iter().find_map(|(k, abs)| {
                 let what = self.sets.made[abs].shape.makes.as_deref()?;

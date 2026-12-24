@@ -2769,13 +2769,21 @@ v1 tangent(at: v1.origin) boundary(body.end.side)
 the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
 two walls is on the edge between them. Sketch on a cap: a plane does not touch a wall yet.
 
+A turn that stops short has two flat ends to sketch on (0.272): `boundary(part.start.side)`, the
+face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
+drafted prism's straight side, which leans, where the prism stands to one side of its face's plane.
+And a **point** is put on a prism's curved side, `boundary(boss.rim.side)`, or on what a spline
+sweeps about an axis, as it is on a loft's wall: at a place on the curve the solve finds. A plane
+does not touch one of those yet.
+
 A side is named as the solid names it, through a chain or another component's loop
 (`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
 
-Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
-caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
-`start` and `end`, what a spline sweeps, a wall of a family run over a chain, a tangency to a
-family's wall or a claim of one; and the faces of a motion's sweep.
+Refused (E040): the bare face (write `boundary(….side)`), a `Through` cutter's caps (its ends are
+known only once the drawing is solved), an edge with no name, the ends of a whole turn, a curved
+side drafted or one either side of its face's plane, a wall of a family run over a chain, a tangency
+to a family's wall, a curved side or what a spline sweeps, or a claim of one; and the faces of a
+motion's sweep.
 
 #### Rounds and chamfers
 

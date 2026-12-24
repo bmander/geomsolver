@@ -54,7 +54,8 @@ mod lists;
 mod given;
 pub(crate) mod said;
 
-pub use faces::{FaceAxis, FacePlane};
+pub(crate) use faces::REACH;
+pub use faces::{CurvePlace, FaceAxis, FacePlane, Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
@@ -447,6 +448,8 @@ pub struct Expansion {
     pub face_planes: Vec<FacePlane>,
     /// The hidden axis each side used as a set is level along, for the elaborator to seed.
     pub face_axes: Vec<FaceAxis>,
+    /// The hidden place each point put on a curved side is read at, for the elaborator to seed.
+    pub curve_places: Vec<CurvePlace>,
     /// Every `path` formal bound (#251) and every member an interface asks to be an entity of a
     /// kind (§8.1 [0.84]), as given: for the elaborator to judge once it knows what each name is
     /// (E103).
@@ -1213,6 +1216,8 @@ struct FaceState {
     /// See `Expansion::face_planes` and `face_axes`.
     planes: Vec<FacePlane>,
     axes: Vec<FaceAxis>,
+    /// See `Expansion::curve_places`.
+    places: Vec<CurvePlace>,
 }
 
 /// Expand a program's root component into a flat list of declarations, constraints, gauges and
@@ -1597,6 +1602,7 @@ impl<'a> Walk<'a> {
             face_repeats: self.faces.repeats,
             face_planes: self.faces.planes,
             face_axes: self.faces.axes,
+            curve_places: self.faces.places,
             kinds: self.checks.kinds,
             held: self.held.names,
             reads: self.held.reads,
