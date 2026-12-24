@@ -803,7 +803,9 @@ SHOULD say so once, at the later plane's declaration, judged on the solved pose 
 lies on `A`, and a relation reads points drawn in each: one plane in space, so the relation is
 read in space where one plane would read it on the plane"). A part drawn in its own plane turned
 within `std.front` is the common case; a component drawing in the plane its caller hands it never
-meets it.
+meets it. A relation that places an instance, between the instance's own `std.origin` or an axis of
+its frame and what is drawn outside it, is not such a relation: a mate is read in space, and there
+is no form of it in the plane.
 
 **The standard planes** (§14.4). `use std` gives the axes `std.x`, `std.y`, `std.z` and
 `std.back` (x reversed), all held; the planes `std.front` (`u: x, v: z`), `std.top` (`u: x, v:
