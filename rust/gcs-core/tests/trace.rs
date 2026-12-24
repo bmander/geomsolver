@@ -579,9 +579,9 @@ fn a_geometric_seeds_mistakes_are_named() {
         ("p := point\n  q := point\n  l := line(p, q) hint(at: c)\n  p coincident c.center\n  q coincident c.center",
          "only a point takes a geometric seed"),
         ("p := point hint(at: zzz)\n  p coincident c.center", "no such entity"),
-        // a point may only seed at one already declared: names enter scope in order
-        ("p := point hint(at: q)\n  q := point\n  p coincident c.center\n  q coincident c.center",
-         "no such entity: `q`"),
+        // two points each seeded at the other start nowhere
+        ("p := point hint(at: q)\n  q := point hint(at: p)\n  p coincident c.center\n  q coincident c.center",
+         "no such entity: `p`"),
     ];
     for (body, want) in cases {
         let src = format!(
@@ -598,6 +598,23 @@ fn a_geometric_seeds_mistakes_are_named() {
             e.errors().map(|d| &d.message).collect::<Vec<_>>()
         );
     }
+}
+
+/// A traced point may start at one written below it (P2, #61; refused through 0.277), as a drawn
+/// one may.
+#[test]
+fn a_geometric_seed_may_name_a_point_below_it() {
+    let [p, q] = ["  p := point hint(at: q)\n", "  q := point hint((3, 4))\n"];
+    let at = |body: String| {
+        let e = crate::common::linked::build(&format!(
+            "use std\ncomponent b(c: circle, u: Angle) {{\n{body}  p coincident c\n  \
+             c.center level(right) p\n  q coincident c.center\n}}\nin std.front {{\n\
+             o := point hint((0, 0))\nbase := circle(center: o) hint(r: 5)\n}}\n\
+             w := trace(b(base).p over u in (0deg, 1deg))\n"));
+        assert!(e.ok(), "{:?}", e.diags);
+        format!("{:?}", e.sketch.curves[0])
+    };
+    assert_eq!(at(format!("{p}{q}")), at(format!("{q}{p}")));
 }
 
 /// Outside a trace block the geometric form means the same place it means inside one (§6.4):

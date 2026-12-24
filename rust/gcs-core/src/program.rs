@@ -11,6 +11,7 @@ mod elaborate;
 mod entities;
 mod gauges;
 mod lift;
+mod ordered;
 mod planes;
 mod views;
 mod reading;
@@ -30,6 +31,7 @@ mod scenarios;
 mod measures;
 mod claimed;
 mod at_solve;
+mod counted;
 mod mated;
 mod beams;
 mod bends;
@@ -139,6 +141,8 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     // and a round or a chamfer whose faces meet in no edge there (#962): never at a statement
     // those have said
     diags.extend(at_solve::unmade(sk, map, &again));
+    // and a point asked of a solid's faces that is on none of them (#993)
+    diags.extend(at_solve::off_every_face(sk, map, &again));
     diags.extend(again);
     // a module's own place, where no statement of the document made it
     crate::modules::localize(p, &mut diags);
@@ -295,6 +299,9 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
     let mut caches = crate::model::Caches::default();
     caches.incremental = incremental;
     let carried = std::cell::RefCell::new(caches);
+    // **a block's count may measure the drawing** (#1056): read where a pass solved, and the
+    // document elaborated again from the start with that many copies (`counted`)
+    let (mut unread, mut reread) = (0, 0);
     loop {
         match elaborate_in(p, &refused, &crossed, &named, renamed >= FACE_PASSES, pose.as_ref(),
                            &placing, &carried) {
@@ -310,6 +317,14 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
                         continue;
                     }
                 }
+                if counted::unread(&e, &mut named.counts, unread) {
+                    unread += 1;
+                    (pose, again, renamed) = (None, false, 0);
+                    refused.clear();
+                    crossed.clear();
+                    named.clear();
+                    continue;
+                }
                 if e.map.unfaced {
                     pose = Some(at_solve::stands(&e));
                     continue;
@@ -324,6 +339,21 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
                         named.clear();
                         renamed = 0;
                         continue;
+                    }
+                }
+                match counted::read_again(&e, &mut named.counts, reread) {
+                    counted::Again::Stands => {}
+                    counted::Again::Read => {
+                        reread += 1;
+                        (pose, again, renamed) = (None, false, 0);
+                        refused.clear();
+                        crossed.clear();
+                        named.clear();
+                        continue;
+                    }
+                    counted::Again::Refused(mut faults) => {
+                        crate::modules::localize(p, &mut faults);
+                        e.diags.extend(faults);
                     }
                 }
                 // a part is held to being a function of what it is given (#461), judged on a

@@ -83,7 +83,9 @@ fn compile_curve(
             ),
         ));
     }
-    let body: Vec<&Stmt> = ex.flat.iter().collect();
+    // a declaration read by one written above it is lowered first (P2)
+    let flat = super::ordered::ordered(ex.flat, super::ordered::Needs::Traced);
+    let body: Vec<&Stmt> = flat.iter().collect();
     // a computed point is the whole of what a component may say about it: nothing on the
     // sheet or in a block can hold a point to a formula beside placed geometry, so the body
     // is the one computed point — decided by shape, not by which statement is found first
@@ -1307,6 +1309,7 @@ fn followed(
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     })
@@ -1470,6 +1473,7 @@ fn curve_entity(
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     }))

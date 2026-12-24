@@ -62,6 +62,7 @@ fn involute_sketch() -> (Sketch, usize) {
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     });
@@ -203,6 +204,7 @@ fn two_curve_families_get_their_own_kernels() {
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     });

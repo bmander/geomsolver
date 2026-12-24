@@ -640,6 +640,14 @@ impl<'a> Walk<'a> {
                 },
                 false => def.clone(),
             };
+            // a spline that came with fewer control points than it had is not the tool this profile was
+            // built over (#70): the profile's columns are its, so it stays behind
+            if matches!(def.body, crate::model::CurveBody::Envelope(_)) {
+                let columns: usize = moved.args.iter().map(|&e| dst.entity_params(e).len()).sum();
+                if 1 + columns + moved.values.len() != def.vars.len() {
+                    continue;
+                }
+            }
             let at = match dst.curve_defs.iter().position(|d| d.name == def.name) {
                 Some(k) => k,
                 None => {
@@ -656,8 +664,12 @@ impl<'a> Walk<'a> {
                 let p = &src.params[l as usize];
                 dst.param(p.value, p.fixed, &p.name) as u32
             });
+            let turns = cv.turns.map(|t| t.map(|q| {
+                let p = &src.params[q as usize];
+                dst.param_scaled(p.value, p.fixed, &p.name, p.scale) as u32
+            }));
             dst.curves.push(crate::model::CurveE { def: at as u32, unknowns, values, pose, length,
-                                                   ..moved });
+                                                   turns, ..moved });
             r.made(EntRef::new(EntKind::Curve, i), dst.curves.len() - 1);
         }
     }
@@ -1161,6 +1173,10 @@ impl Part {
                     if let (Some(a), Some(b)) = (sketch.curves[part.i()].length,
                                                  sk.curves[doc.i()].length) {
                         params.push((a as usize, b as usize));
+                    }
+                    if let (Some(a), Some(b)) = (sketch.curves[part.i()].turns,
+                                                 sk.curves[doc.i()].turns) {
+                        params.extend((0..2).map(|k| (a[k] as usize, b[k] as usize)));
                     }
                 }
                 _ => {}

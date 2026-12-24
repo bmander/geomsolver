@@ -1191,6 +1191,14 @@ impl Constraint {
     /// every kind that reads none.  What `Sketch::add` lifts, and what `validate` asks to be on a
     /// view.
     pub fn lifted_points(&self, sk: &Sketch) -> Vec<usize> {
+        // an energy over a free curve in space reads the curve's ends there (#138)
+        if self.kind == CKind::Stationary {
+            let i = self.args[0].ent().i();
+            return match sk.hung(i) {
+                Some(_) => sk.curves[i].args.iter().map(|p| p.i()).collect(),
+                None => Vec::new(),
+            };
+        }
         if !self.reads_space() {
             return Vec::new();
         }

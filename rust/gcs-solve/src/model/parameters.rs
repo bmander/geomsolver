@@ -369,6 +369,13 @@ impl Sketch {
             EntKind::Curve => {
                 let cv = &self.curves[e.i()];
                 let mut v = Vec::new();
+                // a free curve in space reads its ends where they stand there (#138)
+                if cv.length.is_some() && self.hung(e.i()).is_some() {
+                    v.extend(cv.args.iter().filter_map(|p| self.lift_of(p.i()))
+                        .flat_map(|k| self.lifts[k].x));
+                    v.extend(cv.length);
+                    return v;
+                }
                 // a point followed along a parameter names the point it traces, which is the
                 // drawing's to place and no column of the curve (#398 A)
                 if !self.curve_followed(e.i()) {
@@ -384,6 +391,7 @@ impl Sketch {
                 }
                 // and a free curve's length, its own, then the points of the lines it touches
                 v.extend(cv.length);
+                v.extend(cv.turns.into_iter().flatten());
                 for &l in &cv.slides {
                     let ln = &self.lines[l as usize];
                     v.extend(self.point_params(ln.p1 as usize));
@@ -450,6 +458,49 @@ impl Sketch {
         self.remade(|held| (held > 1.0).then_some(0.5 * held))
     }
 
+    /// **Every marched surface a row reads sampled on the pieces that hold it where the drawing
+    /// stands** (#379, `lines::settle`): what a document solve that holds is solved on from.  A
+    /// count only grows, so solving on ends; one that no count holds is marked so, and its surface
+    /// read no more until the drawing is solved again (`unrefused`).  Whether any changed, and if so the
+    /// pose recorded (`meshed_at`).  A surface no row reads is settled where it is read
+    /// (`traced::lines_pieces`): no solve waits on it.
+    pub fn resample(&mut self) -> bool {
+        let read: std::collections::BTreeSet<usize> = self.constraints.iter()
+            .filter_map(|c| c.traced_of()).map(|e| e.i())
+            .chain(self.meshings.iter().flat_map(|m| &m.flanks).filter_map(|f| match f {
+                super::Flank::Traced(t) => Some(*t as usize),
+                _ => None,
+            }))
+            .collect();
+        let mut made = false;
+        for i in read {
+            let Some(n) = crate::traced::lines_count(self, i) else { continue };
+            let held = &mut self.traced[i].body.flat[crate::traced::PIECES_AT];
+            if *held != n {
+                *held = n;
+                made = true;
+            }
+        }
+        if made {
+            self.meshed_at = Some(self.get_x());
+        }
+        made
+    }
+
+    /// Every marched surface refused by an earlier solve (`resample`) asked again on the pieces a
+    /// march starts on: the drawing may stand where they hold it.  Whether there was one.
+    pub fn unrefused(&mut self) -> bool {
+        let mut asked = false;
+        for t in self.traced.iter_mut().filter(|t| t.body.flat.len() > crate::traced::PIECES_AT) {
+            let held = &mut t.body.flat[crate::traced::PIECES_AT];
+            if *held < 0.0 {
+                *held = crate::lines::PIECES as f64;
+                asked = true;
+            }
+        }
+        asked
+    }
+
     /// The rows held on `meshed` made again where the drawing stands, each at the level `level`
     /// gives for the level it was made at (none: left as it is); a row that cannot be meshed here
     /// keeps the mesh it had.  Whether any was made, and if so the pose recorded (`meshed_at`).
@@ -474,7 +525,8 @@ impl Sketch {
 
     /// **The drawing's meshes made where another stood** (`meshed_at` of a drawing of the same
     /// source): stood at `x`, meshed again at a reading's own size — where a drive that held ends,
-    /// a filled body's levels refined (#567) — and put back where it was.  False, and nothing
+    /// a filled body's levels refined (#567), a marched surface sampled on the pieces that hold it
+    /// there (#379) — and put back where it was.  False, and nothing
     /// changed, for an `x` of another drawing.
     pub fn mesh_at(&mut self, x: &[f64]) -> bool {
         let here = self.get_x();
@@ -482,6 +534,7 @@ impl Sketch {
             return false;
         }
         self.remade(|_| Some(1.0));
+        self.resample();
         self.set_x(&here)
     }
 

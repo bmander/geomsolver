@@ -107,6 +107,10 @@ pub(super) trait Names {
     /// Whether a face, by what its name stands for, lies `along` the direction `line` stands for
     /// (#763): `None` where it is no face a solid lists, and why not where it cannot be read.
     fn along(&self, along: expr::Along, face: &str, line: &str) -> Option<Result<bool, String>>;
+    /// Whether the drawn point `point` is on the face `face`, each by what its name stands for
+    /// (#993): `None` where `face` is no face a solid lists or `point` is one, and why not where
+    /// it cannot be read.
+    fn through(&self, point: &str, face: &str) -> Option<Result<bool, String>>;
     /// Whether the unknown `name` is a face family's running number (#243 L5).
     fn running(&self, name: &str) -> bool;
 }
@@ -118,7 +122,8 @@ pub(super) trait Names {
 ///
 /// A name that is no number may still be compared for **identity** (#267): `a != b` holds where
 /// the two stand for different things (`Names::stands`), `c in B` where what `c` stands for is
-/// one of the faces `B` names, `a meets b` where two faces share a point (#625, `Names::meets`),
+/// one of the faces `B` names, `p in a` where a drawn point is on a face (#993,
+/// `Names::through`), `a meets b` where two faces share a point (#625, `Names::meets`),
 /// `a parallel l` and `a perpendicular l` where a face lies along a direction or square to it
 /// (#763, `Names::along`).  A number on one side and geometry on the other is E103.
 pub(super) fn condition(
@@ -147,7 +152,7 @@ pub(super) fn decided(
 }
 
 /// A condition of a `when`, decided: its `and`, `or` and `not` as they stand, each read of faces
-/// (`meets`, `parallel`, `perpendicular`) numbered from `next`.  Both sides of an `and` or an
+/// (`meets`, `parallel`, `perpendicular`, a point `in` one) numbered from `next`.  Both sides of an `and` or an
 /// `or` are worked out, so a mistake a short circuit would skip is still said.
 fn decide(
     c: &Cond,
@@ -166,6 +171,16 @@ fn decide(
         Cond::Not(a) => Truth::Not(Box::new(decide(a, env, scope, names, next)?)),
         Cond::Meets(..) | Cond::Along(..) => {
             let held = holds(c, env, scope, names)?;
+            *next += 1;
+            Truth::Read(*next - 1, held)
+        }
+        // a point asked of a face (#993) is read off the drawing, a name among names is not
+        Cond::In(x, y) if let Some(on) = names.stands(x).zip(names.stands(y))
+            .and_then(|(p, face)| names.through(&p, &face)) =>
+        {
+            let held = on.map_err(|why| (Code::E103, format!(
+                "`{x} in {y}` asks whether the point `{x}` is on the face `{y}`, and {why}"
+            )))?;
             *next += 1;
             Truth::Read(*next - 1, held)
         }
@@ -316,6 +331,65 @@ fn claimed(
         said(code, e.message)
     })?;
     Ok((holds, reads))
+}
+
+/// **A block's head that measures the solved drawing, read where it stands** (#1056): a count's
+/// arithmetic, or a `when`'s condition, and the numbers it reads beside what it measures — or why
+/// it is neither, as `measured` says of a claim: a name that is no number here, one reading an
+/// unknown, two dimensions compared, or a count that comes to a length or an angle.
+pub(super) fn measured_head(text: &str, when: bool, env: &Vals, scope: &Scope, units: Units)
+    -> Result<(super::Head, BTreeMap<String, Aff>), (Code, String)>
+{
+    use super::Head;
+    let said = |code, e: String| (code, format!("`{text}`: {e}"));
+    let head = if when {
+        expr::parse_condition_in(text, units).map(Head::When)
+    } else {
+        expr::parse_in(text, units).map(|p| Head::Count(p.body))
+    }.map_err(|e| said(Code::E103, e))?;
+    let (what, deps) = match &head {
+        Head::Count(a) => ("a count", a.deps()),
+        Head::When(c) => ("a `when`", c.deps()),
+    };
+    let mut numbers = BTreeMap::new();
+    for name in deps {
+        match env.get(&name) {
+            None => {
+                let (code, e) = out_of_reach(&name, env, scope).unwrap_or_else(|| (Code::E101,
+                    format!("`{name}` is not a number here: {what} that measures reads the \
+                             numbers the document names and what it measures of the solved \
+                             drawing")));
+                return Err(said(code, e));
+            }
+            Some(Aff { free: Some(u), .. }) => {
+                return Err(said(Code::E040, format!(
+                    "{} an unknown of the drawing: {what} reads the document's own numbers and \
+                     what it measures of the solved drawing",
+                    expr::reads_unknown(&name, u)
+                )));
+            }
+            Some(a) => { numbers.insert(name, a.clone()); }
+        }
+    }
+    // its dimensions, which are known before the solve
+    let one = |m: expr::Measure, _: &[String]| Ok(Aff::of_dim(1.0, m.dim()));
+    match &head {
+        Head::Count(a) => {
+            let read = expr::eval_measured(a, &numbers, &one)
+                .map_err(|e| said(Code::E103, e.message))?;
+            if !read.dim.is_scalar() {
+                return Err(said(Code::E103, format!("a count is a plain number, and this is {}",
+                                                    read.dim.name())));
+            }
+        }
+        Head::When(c) => match expr::decide_measured(c, &numbers, &one) {
+            Err(e) if e.fault == expr::Fault::Dimension => {
+                return Err(said(Code::E103, e.message));
+            }
+            _ => {}
+        },
+    }
+    Ok((head, numbers))
 }
 
 /// **A claim over measurements, read where it stands** (#940): the numbers its condition `c`
@@ -507,6 +581,19 @@ pub(super) fn members_of<'a>(
     }
 }
 
+/// A group declaration's members (`members_of`): its values.  A material's `fails` is a word the
+/// language gives and no value, so it names nothing in scope and is none of them.
+pub(super) fn group_members(g: &crate::syntax::GroupDecl)
+    -> Vec<(String, &crate::syntax::Name, &crate::syntax::InstArg)>
+{
+    let mut out = Vec::new();
+    members_of(&g.name.text, &g.fields, &mut out);
+    if g.material.is_some() {
+        out.retain(|(_, label, _)| label.text != crate::model::FAILS);
+    }
+    out
+}
+
 /// A dimension's text with the names in scope written in (`sub`), folded.
 ///
 /// A text that comes out a plain number is replaced by it: the formula was about parameters the
@@ -613,7 +700,7 @@ fn of_vals_in<'a, T: Table + ?Sized>(
 
 /// An integrand settled (#121): the scope's numbers written in, and the point and tangent it is
 /// read at renamed `p` and `t` whatever the document called them — so what reaches the sketch is
-/// text over `p.x`, `p.y`, `t.x`, `t.y` and nothing else.  A name it reads that is none of those
+/// text over `p.x`, `p.y`, `t.x`, `t.y`, `kappa` and nothing else.  A name it reads that is none of those
 /// and no number in scope is refused here, naming it: an energy is over its curve's shape, and an
 /// unknown inside one would be a second thing to minimise over.
 pub(crate) fn settle_integrand(
@@ -623,6 +710,12 @@ pub(crate) fn settle_integrand(
 ) -> Result<String, String> {
     let bound = |w: &str| -> Option<Result<String, String>> {
         let (root, field) = w.split_once('.').unwrap_or((w, ""));
+        if t.curvature.as_ref().is_some_and(|n| n.text == root) {
+            return Some(match field {
+                "" => Ok(crate::variational::CURVATURE.to_string()),
+                _ => Err(format!("`{w}`: the curvature is a number, and has no part")),
+            });
+        }
         let canon = if root == t.point.text {
             "p"
         } else if t.tangent.as_ref().is_some_and(|n| n.text == root) {
@@ -631,12 +724,22 @@ pub(crate) fn settle_integrand(
             return None;
         };
         Some(match field {
-            "x" | "y" => Ok(format!("{canon}.{field}")),
+            "x" | "y" | "z" => Ok(format!("{canon}.{field}")),
             _ => Err(format!(
-                "`{w}`: {} has an `x` and a `y` and nothing else",
+                "`{w}`: {} has an `x` and a `y`, in space a `z`, and nothing else",
                 if canon == "p" { "the point running along the curve" } else { "its tangent" }
             )),
         })
+    };
+    let no_number = |d: &str| {
+        let more = |n: &Option<crate::syntax::Name>, what: &str| {
+            n.as_ref().map_or(String::new(), |n| format!(", its {what} `{}`", n.text))
+        };
+        format!(
+            "`{d}` is no number in scope: an integrand reads the point `{}` it runs along{}{} and \
+             numbers",
+            t.point.text, more(&t.tangent, "tangent"), more(&t.curvature, "curvature"),
+        )
     };
     let fault = std::cell::RefCell::new(None);
     let number = of_vals(vals, units);
@@ -646,7 +749,13 @@ pub(crate) fn settle_integrand(
             fault.borrow_mut().get_or_insert(e);
             None
         }
-        None => number(w),
+        None => number(w).or_else(|| {
+            // the name it is stated in, of something this integral does not name
+            if crate::variational::BOUND.contains(&w) {
+                fault.borrow_mut().get_or_insert_with(|| no_number(w));
+            }
+            None
+        }),
     });
     if let Some(e) = fault.into_inner() {
         return Err(e);
@@ -658,12 +767,7 @@ pub(crate) fn settle_integrand(
             .to_string());
     }
     if let Some(d) = parsed.body.deps().iter().find(|d| !crate::variational::BOUND.contains(&d.as_str())) {
-        return Err(format!(
-            "`{d}` is no number in scope: an integrand reads the point `{}` it runs along{} and \
-             numbers",
-            t.point.text,
-            t.tangent.as_ref().map_or(String::new(), |n| format!(", its tangent `{}`", n.text)),
-        ));
+        return Err(no_number(d));
     }
     Ok(text)
 }
@@ -1180,7 +1284,80 @@ impl<'a> Walk<'a> {
                 });
             }
         }
+        self.handed_reads(body, &calls, pending, vals, scope, &mut defined, &mut out);
         out
+    }
+
+    /// **What is read through an instance handed on as a group** (#1056): `g := G(p)`, whose body
+    /// reads `post.top` of the group formal `post`, reads `p.top` of the body writing both calls,
+    /// so it is a definition of this body as one written here is (`instance_reads`), said at the
+    /// argument where it does not work out.  A number of `g` read from outside waits for those it
+    /// reads this way (`Walk::member_reads`).
+    #[allow(clippy::too_many_arguments)]
+    fn handed_reads(
+        &self,
+        body: &[Stmt],
+        calls: &BTreeMap<&str, &crate::syntax::Instance>,
+        pending: &[Def],
+        vals: &Vals,
+        scope: &Scope,
+        defined: &mut BTreeSet<String>,
+        out: &mut Vec<Def>,
+    ) {
+        let component = |inst: &crate::syntax::Instance| {
+            let k = self.prog.resolve_component(&inst.component.text, scope.module).ok()?;
+            Some(&self.prog.components[k])
+        };
+        // what each call is handed: the instance's member its body reads, by the formal's path
+        let mut through: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
+        for st in body {
+            let StmtKind::Instance(taker) = &st.kind else { continue };
+            let Some(taker_comp) = component(taker) else { continue };
+            for (place, r) in super::members::handed(taker_comp, taker) {
+                let path = crate::syntax::ref_text(r);
+                let (head, before) = path.split_once('.').map_or((path.as_str(), None),
+                                                                 |(h, t)| (h, Some(t)));
+                let Some(&inst) = calls.get(head) else { continue };
+                let Some(comp) = component(inst) else { continue };
+                for read in self.group_reads(taker_comp, &place, 0) {
+                    let full = before.map_or(read.clone(), |b| format!("{b}.{read}"));
+                    let parts: Vec<&str> = full.split('.').collect();
+                    let Some((n, named)) = super::members::offers(self.prog, comp, &parts, 0)
+                    else {
+                        continue;
+                    };
+                    // one a call gives is the instance's to carry, and over what runs
+                    // (`lift: r * cos(t)`) it has no one value: no mistake of the argument
+                    let named = named
+                        || super::members::is_given(self.prog, comp, &parts[..n], 0);
+                    let member = parts[..n].join(".");
+                    let name = format!("{head}.{member}");
+                    if n == parts.len() {
+                        through.entry(taker.name.text.as_str()).or_default()
+                            .insert(format!("{place}.{read}"), name.clone());
+                    }
+                    if vals.contains_key(&name) || !defined.insert(name.clone()) {
+                        continue;
+                    }
+                    let reads = self.call_reads(inst, comp, pending, scope);
+                    out.push(Def {
+                        name,
+                        text: String::new(),
+                        span: r.span,
+                        group_ref: false,
+                        ty: None,
+                        call: Some(Box::new(Call { inst: inst.clone(), member, reads, named })),
+                    });
+                }
+            }
+        }
+        for d in out.iter_mut() {
+            let Some(call) = d.call.as_mut() else { continue };
+            let Some(given) = through.get(call.inst.name.text.as_str()) else { continue };
+            let Some(comp) = component(&call.inst) else { continue };
+            call.reads.extend(self.member_reads(comp, &call.member, given.keys()).iter()
+                .map(|&k| given[k].clone()));
+        }
     }
 
     /// The definitions of a body an instance's number read from outside waits for: those its
@@ -1361,8 +1538,7 @@ impl<'a> Walk<'a> {
         let mut groups: BTreeSet<String> = BTreeSet::new();
         for st in body {
             let StmtKind::Group(g) = &st.kind else { continue };
-            let mut members = Vec::new();
-            members_of(&g.name.text, &g.fields, &mut members);
+            let members = group_members(g);
             groups.insert(g.name.text.clone());
             groups.extend(members.iter()
                 .filter(|(_, _, f)| matches!(f.value, crate::syntax::InstVal::Group(_)))
@@ -1394,8 +1570,7 @@ impl<'a> Walk<'a> {
                 self.names.insert(abs);
                 // a group written in place is the outer one's members under its own name, and
                 // a group in its own right: `dims.cyl` may be handed on as `dims` may
-                let mut members = Vec::new();
-                members_of(&g.name.text, &g.fields, &mut members);
+                let members = group_members(g);
                 for (name, label, field) in members {
                     if !here.insert(name.clone()) {
                         self.err(Code::E001, label.span, format!("`{name}` is declared twice"));
@@ -1793,6 +1968,7 @@ impl<'a> Walk<'a> {
                 text: c.text.clone(),
                 span: c.span,
                 prefix: prefix.to_string(),
+                prefixes: scope.prefixes.iter().rev().cloned().collect(),
                 cond,
                 env,
                 over: None,
@@ -1899,15 +2075,32 @@ impl<'a> Walk<'a> {
     /// and in its range (`model::Property::read`), never an unknown of the drawing — stated under
     /// its absolute name, or refused there with what is wrong said where it is written.
     fn material(&mut self, g: &crate::syntax::GroupDecl, vals: &Vals, prefix: &str) {
-        use crate::model::{Material, Property};
+        use crate::model::{Criterion, Material, Property, FAILS};
         let abs = format!("{prefix}{}", g.name.text);
         if self.materials.contains_key(&abs) {
             return; // a body walked again (§6.21) declares nothing twice
         }
         // each field states one property or is said to be wrong, so every one stated is all
         let mut props = std::collections::BTreeMap::new();
+        let mut fails = None;
         for f in &g.fields {
             let Some(label) = &f.label else { continue }; // the parser said
+            if label.text == FAILS {
+                if fails.is_some() {
+                    self.err(Code::E001, label.span, format!("`{FAILS}` is given twice"));
+                    continue;
+                }
+                let read = match &f.value {
+                    crate::syntax::InstVal::Ref(r) => Criterion::named(&ref_text(r)),
+                    crate::syntax::InstVal::Expr(t) => Criterion::named(t.trim()),
+                    _ => Err(format!("`{FAILS}` is one word, `{}`", Criterion::Tresca.word())),
+                };
+                match read {
+                    Ok(c) => fails = Some(c),
+                    Err(m) => self.err(Code::E103, f.span, m),
+                }
+                continue;
+            }
             let p = match Property::named(&label.text) {
                 Ok(p) => p,
                 Err(m) => { self.err(Code::E103, label.span, m); continue; }
@@ -1933,9 +2126,9 @@ impl<'a> Walk<'a> {
                 Err(m) => self.err(Code::E103, f.span, m),
             }
         }
-        let material = if props.len() == g.fields.len() {
+        let material = if props.len() + fails.iter().len() == g.fields.len() {
             match Material::new(abs.clone(), props) {
-                Ok(m) => Some(m),
+                Ok(m) => Some(m.failing(fails.unwrap_or_default())),
                 Err(m) => {
                     self.err(Code::E103, g.name.span, m);
                     None

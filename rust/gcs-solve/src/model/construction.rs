@@ -835,6 +835,8 @@ impl Sketch {
                 for (&t, p) in slots.iter().zip(place) {
                     c.args[t] = Arg::Param(p);
                 }
+            } else if let Some(u) = self.free_curve_end(on, at) {
+                c.args[slots[0]] = Arg::Seed { value: u, pinned: true };
             }
         }
         for (i, name) in c.kind.param_slots() {
@@ -946,6 +948,16 @@ impl Sketch {
             Some((a, e, p)) if a == at && e == on => Some(p),
             _ => None,
         })
+    }
+
+    /// Where along free curve `on` point `at` is, where it is one of its two ends: on the curve
+    /// because it runs from there, with no contact to say so.
+    pub fn free_curve_end(&self, on: EntRef, at: usize) -> Option<f64> {
+        let i = match on.kind {
+            EntKind::Curve if self.curve_extremal(on.i()) => on.i(),
+            _ => self.hung_curve(on)?,
+        };
+        self.curves[i].args.iter().position(|e| e.i() == at).map(|k| k as f64)
     }
 
     /// Every tangent at point `at` of curve `on` reads place `place` (#251): one stated before

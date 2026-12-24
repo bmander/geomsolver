@@ -170,6 +170,7 @@ fn all_constraints(seed: u32) -> Sketch {
             trim: None,
             extrusion: false,
             length: None,
+            turns: None,
             pegs: Vec::new(),
             slides: Vec::new(),
         });

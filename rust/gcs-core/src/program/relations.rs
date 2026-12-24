@@ -149,6 +149,10 @@ pub(crate) fn settle(
                      the curve"
                 )));
             }
+            if word == "touches" && traced_line {
+                return Err((w.word.span, "`touches` holds a free curve drawn in a plane at a \
+                    corner on a line: a free curve in space takes none yet".to_string()));
+            }
             // a circle under an affine map is an ellipse (#357): carried by two pairs only
             if word == "mapped" && pairs == 3 && a == EntKind::Circle && b == EntKind::Circle {
                 return Err((w.word.span, "under a map of three pairs a circle is an ellipse, \
@@ -437,8 +441,13 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     } else {
         super::reading::Reader::Drawn
     };
+    let measured = r.form.written().is_some_and(|w| w.word.text == "length");
     let r = match r
-        .resolve(&|r| cx.res.entity(&cx.sk, r).map(|e| e.kind))
+        .resolve(&|o| cx.res.entity(&cx.sk, o).map(|e| match cx.sk.hung_curve(e) {
+            // a free curve in space is measured as the curve it is (#138)
+            Some(_) if measured => EntKind::Curve,
+            _ => e.kind,
+        }))
     {
         Ok(r) => r,
         Err(why) => {
@@ -841,6 +850,16 @@ fn outside_term(probes: &super::regions::Probes, point: EntRef, of: EntRef)
     Some((point.i(), held(RegionShape::Outside { set: Box::new(set) })))
 }
 
+/// A reference as its author wrote it: one off a call written in place reads a key no source has.
+fn as_written(r: &Ref) -> String {
+    let text = crate::syntax::ref_text(r);
+    // (past the key: `#s4[0].0.#i9.f` is the call's `f`)
+    match text.rsplit_once("#i").and_then(|(_, called)| called.split_once('.')) {
+        Some((_, path)) => format!("Component(…).{path}"),
+        None => text,
+    }
+}
+
 /// **What a face occupies under a motion over an interval of its roll** (#737, `Shape::Swept`),
 /// `p coincident(under: m, over t in (a, b)) sec` with `p` a region solid's point: the existential
 /// over the roll, the region's term (`RegionShape::Swept`).  `under:` names a frame, or a line it
@@ -855,7 +874,7 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept)
         return Err((Some(x.span), format!("what `{x}` occupies over an interval of a roll is a solid of its \
             own here, a face's patch alone being swept among a set's other statements: name it, \
             `s := solid({{ q | some {t} in (a, b): q in {x} at(under: m) {t} }})`, and read it, \
-            `p in s`", x = crate::syntax::ref_text(x))));
+            `p in s`", x = as_written(x))));
     }
     let Some([lo, hi]) = ends else {
         return Err((None, format!("a face swept by a motion is swept over an interval of its \
@@ -1519,6 +1538,8 @@ pub(super) fn tangents_at(sk: &Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
             CKind::CurvePlace => sk.places_holding(at, on).any(reads),
             _ => sk.holding(at, on).is_some_and(reads),
         };
+        // a free curve's own ends are on it with no contact to say so
+        let held = held || sk.free_curve_end(on, at).is_some();
         let Some(site) = map.site_of_constraint(c.id).filter(|_| !held) else { continue };
         let name = |e: EntRef| {
             let written = |n: &String| format!("`{}`", super::source_map::public_path(n));
@@ -1995,6 +2016,10 @@ pub(super) fn ent_arg(
 ) -> Result<CArg, (Code, String)> {
     let e = found.ok_or_else(|| (Code::E101, format!("no such entity: `{}`", r.root.text)))?;
     let e = follow(sk, e, &r.path).map_err(|m| (Code::E040, m))?;
+    let e = match (kind, sk.hung_curve(e)) {
+        (SpecKind::Curve, Some(i)) => EntRef::new(EntKind::Curve, i),
+        _ => e,
+    };
     if !crate::constraints::kind_matches(kind, e.kind) {
         return Err((
             Code::E040,

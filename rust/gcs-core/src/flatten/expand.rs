@@ -144,7 +144,9 @@ impl<'a> Walk<'a> {
         // what a frame with a value draws in its block, read where the value puts it (#398 B)
         let lowered = self.valued_blocks(body, scope.prefix());
         let body: &[Stmt] = lowered.as_deref().unwrap_or(body);
-        for st in body {
+        self.directions_of(body, scope.prefix());
+        // in source order, but for what a statement is walked over (P2)
+        for st in self.walked_over(body, scope.module) {
             if depth == 0 {
                 self.faces.at = st.span;
             }
@@ -197,6 +199,9 @@ impl<'a> Walk<'a> {
                     self.walk_reading_at(d, st, scope, vals, path, depth, &prefix)
                 }
                 StmtKind::Decl(d) => {
+                    // a set that says a face family is that family (#744)
+                    let family = self.family_said(d, scope);
+                    let d = family.as_ref().unwrap_or(d);
                     // a face family's station is drawn, hidden, before the solid it makes
                     if let Some(crate::syntax::Sweep::Family(f)) = &d.sweep {
                         if self.walk_family(f, st, scope, vals, path, depth).is_break() {
@@ -1211,6 +1216,22 @@ impl<'a> Walk<'a> {
         // made once in this scope, or not at all (#210): no copy, no prefix, so what
         // it declares is named as if written beside it, and the numbers it defines
         // are its own
+        if b.kind == BlockKind::When && self.sym.is_none()
+            && crate::expr::parse_condition_in(&b.count, self.units)
+                .is_ok_and(|c| !c.measures().is_empty() && !c.names_geometry())
+        {
+            // one that measures the solved drawing (#1056) is what the elaborator read of it:
+            // none yet, not made
+            match self.measured_count(b, vals, scope) {
+                Ok(0) => {}
+                Ok(_) => {
+                    let mut sub = Vals::over(scope.vals.clone());
+                    self.body(&b.body, scope, &mut sub, path, depth + 1);
+                }
+                Err((code, m)) => self.once(code, b.head, m),
+            }
+            return;
+        }
         if b.kind == BlockKind::When {
             let names = Asked::new(self, scope);
             let truth = super::values::decided(&b.count, vals, scope, self.units, &names);
@@ -1233,7 +1254,8 @@ impl<'a> Walk<'a> {
                 (pairs, reads.iter().any(|r| matches!(r, super::FaceRead::Fixed(_))))
             });
             let along = match truth {
-                Ok(truth) if reads.iter().any(|r| matches!(r, super::FaceRead::Along(_))) => {
+                Ok(truth) if reads.iter()
+                    .any(|r| matches!(r, super::FaceRead::Along(_) | super::FaceRead::Through(_))) => {
                     Some(super::WhenRead { at: self.faces.at, truth, reads })
                 }
                 _ => None,
@@ -1326,6 +1348,16 @@ impl<'a> Walk<'a> {
         }
         let n = match &list {
             Some((_, items)) => items.len(),
+            // a count that measures the solved drawing (#1056) is what the elaborator read of it:
+            // none yet, no copy
+            None if self.sym.is_none()
+                && crate::expr::measurement_in(&b.count, self.units).is_some() =>
+            {
+                match self.measured_count(b, vals, scope) {
+                    Ok(n) => n,
+                    Err((code, m)) => return self.once(code, b.span, m),
+                }
+            }
             // a count is a whole number: a computed one (`360deg / 15deg`) may carry
             // the arithmetic's last bit, but 2.5 is not rounded to anything (#115)
             None => match value_of(&b.count, vals, self.units) {
@@ -1371,6 +1403,29 @@ impl<'a> Walk<'a> {
         let edges: Vec<(&Name, &[super::Link])> =
             links.iter().map(|(v, l)| (*v, l.as_slice())).collect();
         self.copies(b, st, scope, path, depth, n, &edges, items, &[]);
+    }
+
+    /// **How many copies a block whose head measures the solved drawing makes** (#1056), a `when`
+    /// one or none: what the
+    /// elaborator read (`Named::counts`), or none until it has, the block recorded for it to read
+    /// (`Counted`).
+    fn measured_count(&mut self, b: &Block, vals: &Vals, scope: &Scope) -> super::Count {
+        let key = format!("{}@{}", scope.prefix(), b.span.lo);
+        let made = self.counts.get(&key).cloned().transpose()?;
+        let when = b.kind == BlockKind::When;
+        let (head, env) = super::values::measured_head(&b.count, when, vals, scope, self.units)?;
+        if !self.counted.iter().any(|c| c.key == key) {
+            self.counted.push(super::Counted {
+                key,
+                text: b.count.clone(),
+                span: if when { b.head } else { b.span },
+                prefixes: scope.prefixes.iter().rev().cloned().collect(),
+                head,
+                env,
+                made,
+            });
+        }
+        Ok(made.unwrap_or(0))
     }
 
     /// Whether the body declares what each copy calls its edge or its item, which would hide it:
@@ -2210,6 +2265,28 @@ impl Walk<'_> {
         self.set_named(d, 0, sc)
     }
 
+    /// **A solid of a set that says a face family** (#744), read as that family (`said::family`):
+    /// its station keyed by its count (`#f0`) and not by where it is written, since what it builds
+    /// reads its running number's name (`solid::reads`), and a write-back above it moves the
+    /// offset and not the drawing.  `None` where the solid's set says none.
+    fn family_said(&mut self, d: &Decl, sc: &Scope) -> Option<Decl> {
+        let (_, abs, _) = self.region_set(d, sc)?;
+        let site = self.sets.made.get(&abs).filter(|s| s.scope().prefix() == sc.prefix())?;
+        let (mut spec, interval) = super::said::family(site.lit())?;
+        if interval {
+            let m = format!("a face family runs over a declared parameter (#398): `param {0}: \
+                Scalar over (a, b)` and `solid({{ p | some {0}: p in Station(…).f at {0} }})`, \
+                with no interval of its own", spec.swept.text);
+            self.once(Code::E103, spec.swept.span, m);
+        }
+        spec.instance.name.text = format!("#f{}", self.held.families);
+        self.held.families += 1;
+        let mut made = d.clone();
+        made.children.iter_mut().for_each(Vec::clear);
+        made.sweep = Some(crate::syntax::Sweep::Family(Box::new(spec)));
+        Some(made)
+    }
+
     /// **The sweep a set written by hand says** (#744), where the solid naming it stands in the
     /// scope the set was written in: its names read as what they name there — a face, a line, an
     /// axis, a solid, by what declared them, or of a kind not known yet — and its numbers as
@@ -2479,9 +2556,9 @@ struct Asked<'w, 'a> {
     /// Whether every two faces are read as meeting: the condition asked again, to tell whether
     /// the pairs read apart are what left the block out.
     every: std::cell::Cell<bool>,
-    /// Every read of faces (#763), `meets` and `parallel` alike, in the order asked.
+    /// Every read of faces (#763), `meets`, `parallel` and a point `in` one alike, in the order asked.
     reads: std::cell::RefCell<Vec<super::FaceRead>>,
-    /// Every direction asked of that the walk was not given.
+    /// Every direction, and every point, asked of that the walk was not given.
     wanted: std::cell::RefCell<Vec<String>>,
     /// Whether a `when` held a face against a direction of a solid whose boundary was not built
     /// where the drawing stood (#948): its E103 deferred, read again where it solves.
@@ -2523,6 +2600,19 @@ impl<'w, 'a> Asked<'w, 'a> {
     fn face<'s>(&'s self, abs: &'s str)
         -> Option<(&'s str, &'s str, &'s crate::solid::faces::FacePath, &'s super::Listed)> {
         self.walk.face(abs)
+    }
+
+    /// Why solid `solid`'s faces are not read, its boundary not built where the drawing stands: one
+    /// the seeds do not build may be built where the drawing solves, so it is read again there and
+    /// said only if it is not built there either (#948).
+    fn unnamed(&self, solid: &str) -> String {
+        if !crate::solid::EVALUATES {
+            return crate::solid::UNEVALUATED.into();
+        }
+        self.unread.set(true);
+        format!("`{}`'s faces are not read where they are named: its boundary is not built where \
+                 the drawing stands, seeded or solved (a body cut by a sweep is its field's)",
+                crate::program::public_path(solid))
     }
 
     /// `ask` of `name`, through the aliases read lazily.
@@ -2613,7 +2703,7 @@ impl super::values::Names for Asked<'_, '_> {
         -> Option<Result<bool, String>> {
         let (solid, rest, path, listed) = self.face(face)?;
         self.faced.set(true);
-        let Some(&d) = self.walk.faces.directions.get(line) else {
+        let Some(&super::Drawn::Direction(d)) = self.walk.faces.directions.get(line) else {
             self.wanted.borrow_mut().push(line.to_string());
             return Some(Err(format!(
                 "`{}` is no direction drawn: hold a face against an axis (`std.z`), a line or a \
@@ -2622,20 +2712,7 @@ impl super::values::Names for Asked<'_, '_> {
         };
         let layered = match &listed.read {
             Ok(layered) => layered,
-            Err(_) if !crate::solid::EVALUATES => {
-                return Some(Err(crate::solid::UNEVALUATED.into()));
-            }
-            // a boundary the seeds do not build may be built where the drawing solves: read
-            // again there, and said only if it is not built there either (#948)
-            Err(_) => {
-                self.unread.set(true);
-                return Some(Err(format!(
-                    "`{}`'s faces are not read where they are named: its boundary is not built \
-                     where the drawing stands, seeded or solved (a body cut by a sweep is its \
-                     field's)",
-                    crate::program::public_path(solid)
-                )));
-            }
+            Err(_) => return Some(Err(self.unnamed(solid))),
         };
         let layer = listed.layers.layer(self.scope.prefix(), &[path]);
         let held = layered.lays(layer).holds(rest, along, d)?;
@@ -2643,6 +2720,33 @@ impl super::values::Names for Asked<'_, '_> {
             self.reads.borrow_mut().push(super::FaceRead::Along(super::AlongRead {
                 solid: solid.to_string(), face: rest.to_string(), layer, along,
                 line: line.to_string(), held,
+            }));
+        }
+        Some(held)
+    }
+
+    /// A point drawn, as it stands where the faces are named, by its solid's faces there; each
+    /// answer kept.
+    fn through(&self, point: &str, face: &str) -> Option<Result<bool, String>> {
+        let (solid, rest, path, listed) = self.face(face)?;
+        if self.face(point).is_some() {
+            return None;
+        }
+        self.faced.set(true);
+        let Some(&super::Drawn::Point(p)) = self.walk.faces.directions.get(point) else {
+            self.wanted.borrow_mut().push(point.to_string());
+            return Some(Err(format!("`{}` is no point drawn", crate::program::public_path(point))));
+        };
+        let layered = match &listed.read {
+            Ok(layered) => layered,
+            Err(_) => return Some(Err(self.unnamed(solid))),
+        };
+        let layer = listed.layers.layer(self.scope.prefix(), &[path]);
+        let held = layered.faces(layer).through(rest, p)?;
+        if let Ok(held) = held {
+            self.reads.borrow_mut().push(super::FaceRead::Through(super::ThroughRead {
+                solid: solid.to_string(), face: rest.to_string(), layer,
+                point: point.to_string(), held,
             }));
         }
         Some(held)

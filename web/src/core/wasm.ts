@@ -256,6 +256,11 @@ export interface Abi {
   gcs_claim_judge_progress(j: number): number;
   gcs_claim_judge_verdicts_json(j: number): number;
   gcs_claim_judge_free(j: number): void;
+  gcs_interference_new(h: number, ask: number, len: number): number;
+  gcs_interference_step(c: number): number;
+  gcs_interference_progress(c: number): number;
+  gcs_interference_found_json(c: number): number;
+  gcs_interference_free(c: number): void;
   gcs_solid_glb(h: number, idx: number, unit: number): number;
   gcs_solid_objects_json(h: number): number;
   gcs_solid_unbuilt_json(h: number): number;
