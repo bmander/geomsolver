@@ -2914,6 +2914,8 @@ pub struct Located<'a> {
     size: f64,
     /// The box its faces' boxes fill: past it no face stands. Read the first time it is asked for.
     whole: std::sync::OnceLock<([f64;3],[f64;3])>,
+    /// Each face's parameter box, as its loops reach (`parameters`).
+    reached: Vec<std::sync::OnceLock<[[f64;2];2]>>,
     /// Each face's parameter box, grown (`grown_parameters`), and each sheet's face's surface cut
     /// down to it (`read_surface`), each read the first time it is asked for; no cut where the face
     /// is no sheet's or the box is the whole net.
@@ -2978,9 +2980,9 @@ impl<'a> Located<'a> {
     pub fn owned(b: Brep,tol: f64) -> Located<'static> { Located::owned_within(b,Tol::new(tol)) }
     /// `owned` of a tolerance made (`Tol`): what the layer calls, its own in hand.
     pub(crate) fn owned_within(b: Brep,tol: Tol) -> Located<'static> {
-        let (tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed) = { let l = Located::within(&b,tol);
-            (l.tol,l.coarse,l.drawn,l.space,l.tiles,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut,l.indexed) };
-        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed}
+        let (tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,reached,grown,cut,indexed) = { let l = Located::within(&b,tol);
+            (l.tol,l.coarse,l.drawn,l.space,l.tiles,l.seams,l.edge_space,l.size,l.whole,l.reached,l.grown,l.cut,l.indexed) };
+        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,reached,grown,cut,indexed}
     }
     pub fn new(b: &'a Brep,tol: f64) -> Located<'a> { Located::within(b,Tol::new(tol)) }
     /// `new` of a tolerance made (`Tol`): what the layer calls, its own in hand.
@@ -2997,7 +2999,7 @@ impl<'a> Located<'a> {
         let seams = b.faces().iter().map(Face::seams).collect();
         let edge_space = (0..b.edges().len()).map(|_| std::sync::OnceLock::new()).collect();
         let (grown,cut) = ((0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect());
-        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole:std::sync::OnceLock::new(),grown,cut,
+        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole:std::sync::OnceLock::new(),reached:(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),grown,cut,
             indexed:std::sync::OnceLock::new()}
     }
 
@@ -3085,11 +3087,14 @@ impl<'a> Located<'a> {
     pub(crate) fn grown_parameters(&self,fi: usize) -> [[f64;2];2] {
         *self.grown[fi].get_or_init(|| {
             let f = &self.b.faces()[fi];
-            let grown = super::meeting::within_domain(&f.surface,super::boolean::parameters(&self.b,fi,true));
+            let grown = super::meeting::within_domain(&f.surface,super::boolean::holding(&f.surface,self.parameters(fi)));
             if !matches!(f.surface,Surface::BSpline(..)) { return grown }
-            regular_growth(&f.surface,super::boolean::parameters(&self.b,fi,false),grown)
+            regular_growth(&f.surface,self.parameters(fi),grown)
         })
     }
+    /// The box of face `fi`'s parameters its loops reach, as sampled (`boolean::parameters`), read
+    /// once: every face of another solid it is met with seeds its search from it.
+    pub(crate) fn parameters(&self,fi: usize) -> [[f64;2];2] { *self.reached[fi].get_or_init(|| super::boolean::parameters(&self.b,fi,false)) }
 
     /// **The surface face `fi`'s crossings are read on** (#1013): a sheet's net cut down to the
     /// face's grown parameter box (`grown_parameters`; `Net::segment`: the same surface at the same

@@ -802,6 +802,16 @@ order: each two surfaces' pairs traced in their order, each knowing what its pre
 from no warm start — the same arrangement however they were shared out; a build under a budget
 traces them in order.
 
+## A Boolean's faces are split, and its pieces placed, on every core
+
+**Gate:** `sheet_reads::a_boolean_is_the_same_on_one_core_as_on_every_one`.
+
+A Boolean's faces are split by what lies on them, and each piece's inside read against the other
+solid, on every core (`Arrangement::faces_split`, `boolean_known`): each reads the arrangement alone
+and starts warm from nothing (`util::par::over`), so what comes of it is the same to the bit however
+the faces were shared out, and an error is the first face's to have one. The pieces join the complex
+one after another, in their order.
+
 ## A Boolean's work is where its solids meet
 
 **Gate:** `brep::a_run_of_cuts_hands_its_far_faces_on`.
