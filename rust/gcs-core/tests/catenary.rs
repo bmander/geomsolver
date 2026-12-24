@@ -162,6 +162,65 @@ fn a_peg_drapes_the_rope_in_a_corner() {
     assert_eq!(verdicts(&mut e), ["minimum"]);
 }
 
+/// The `fix`ed peg's twin, its point placed by its dimensions from the rope's end.
+const PLACED: &str = "\
+  length(150) rope
+  foot := point hint((40, 5))
+  peg := point hint((45, -30))
+  a horizontal foot
+  a distance(50) foot
+  foot vertical peg
+  foot distance(40) peg
+  peg coincident rope
+";
+
+fn placing(lines: &str) -> String {
+    ROPE.replace("use std.solids\n", "use std.place (horizontal, vertical)\n")
+        .replace("  length(150) rope\n", lines)
+}
+
+/// **What holds a peg is that it cannot move, not the word that holds it** (#130): placed by its
+/// dimensions, the point presses the rope as one a `fix` holds — the same two catenaries, nothing
+/// free and nothing in conflict — and it follows its dimensions when they change.
+#[test]
+fn a_peg_placed_by_dimensions_drapes_the_rope_as_a_fixed_one_does() {
+    for drop in [40.0, 55.0] {
+        let mut e = solved(&placing(&PLACED.replace("(40) peg", &format!("({drop}) peg"))));
+        let half = (75.0, (50.0, -drop));
+        let left = catenary((0.0, 0.0), half.1, half.0);
+        let right = catenary(half.1, (100.0, 0.0), half.0);
+        let o = off(&e.sketch, 0, |x| if x <= 50.0 { left(x) } else { right(x) });
+        assert!(o < 1e-9, "off the two catenaries by {o}");
+        assert_eq!(dof(&mut e), 0);
+        assert_eq!(verdicts(&mut e), ["minimum"]);
+    }
+}
+
+/// A line resting on a rope draped over a placed peg reads the rope where the peg came to, not
+/// where it was seeded.
+#[test]
+fn a_contact_reads_a_placed_peg_where_it_stands() {
+    let mut e = solved(&placing(&format!(
+        "{PLACED}  bead := point hint((20, -60))\n  fix((20, -200)) low\n  low := point\n  \
+         low vertical bead\n  bead coincident rope\n",
+    )));
+    let left = catenary((0.0, 0.0), (50.0, -40.0), 75.0);
+    let bead = e.sketch.point_xy(crate::common::ent(&e, "bead").i());
+    assert!((bead.0 - 20.0).abs() < 1e-9 && (bead.1 - left(20.0)).abs() < 1e-8, "{bead:?}");
+    assert_eq!(dof(&mut e), 0);
+}
+
+/// Let one of its dimensions go and the point is a bead: it moves onto the rope, which hangs as
+/// if it were not there.
+#[test]
+fn a_point_with_freedom_left_is_no_peg() {
+    let e = solved(&placing(&PLACED.replace("  foot distance(40) peg\n", "")));
+    let y = catenary((0.0, 0.0), (100.0, 0.0), 150.0);
+    let bead = e.sketch.point_xy(crate::common::ent(&e, "peg").i());
+    assert!((bead.1 - y(50.0)).abs() < 1e-8, "{bead:?}");
+    assert!(off(&e.sketch, 0, y) < 1e-9);
+}
+
 /// **A line drawn tangent to the rope moves to touch it**: the line is free, so the tangency is
 /// the drawing's — read through the rope as any curve's contact — and presses on nothing: the
 /// rope hangs as the catenary, the line keeps the freedoms the tangency leaves it.
@@ -195,6 +254,14 @@ fn a_held_line_tangent_to_the_rope_is_refused() {
     let src = ROPE.replace(
         "  length(150) rope\n",
         "  length(150) rope\n  f0 := point\n  f1 := point\n  fix((20, -40)) f0\n  fix((90, -40)) f1\n  floor := line(f0, f1)\n  rope tangent floor\n",
+    );
+    let (_, d) = read(&src);
+    assert!(d.iter().any(|m| m.starts_with("E040") && m.contains("corner")), "{d:?}");
+    // and so is one its dimensions hold there (#130)
+    let src = placing(
+        "  length(150) rope\n  floor := line(hint((0, -40)), hint((90, -45)))\n  \
+         a vertical floor.p1\n  a distance(40) floor.p1\n  length(100) floor\n  \
+         horizontal floor\n  rope tangent floor\n",
     );
     let (_, d) = read(&src);
     assert!(d.iter().any(|m| m.starts_with("E040") && m.contains("corner")), "{d:?}");
