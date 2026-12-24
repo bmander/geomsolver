@@ -321,3 +321,52 @@ in std.front {
 }
 ", "E021", "`std.origin` is outside the `ring`", "std.origin");
 }
+
+/// **A body two instances share keeps every one of its rounds** (#904 A16): a puck whose two rims
+/// are broken by a statement each, no name given either, is one binding under two frames, and each
+/// copy has both. The first chamfer stands for the second in the body's recipe; read as the
+/// region's own build, shared by the two instances, the body lost the second: a pinion's blank in
+/// its train had one rim broken, and its export disagreed with its material.
+#[test]
+fn a_body_two_instances_share_keeps_every_one_of_its_rounds() {
+    let src = "
+unit mm
+use std
+use std.solids (union)
+use std.rounds (chamfer)
+use std.place (offset)
+component Puck(r: Length, h: Length, d: Length) {
+  in std.front {
+    o := point hint((1, 1))
+    o offset(dx: 1mm, dy: 1mm) std.origin
+    rim := circle(center: o)
+    radius(r) rim
+  }
+  body := solid(std.solids.Prism(face(rim), from: 0mm, to: h))
+  body.near chamfer(d: d) body.rim
+  body.far chamfer(d: d) body.rim
+}
+in (f := frame) { one := Puck(r: 10mm, h: 8mm, d: 1mm) }
+fix(dir == (0, 1, 0)) f.u
+fix(dir == (0, 0, 1)) f.v
+fix(origin == (10, 20, 30)) f
+in (g := frame) { two := Puck(r: 10mm, h: 8mm, d: 1mm) }
+fix(dir == (0, 0, 1)) g.u
+fix(dir == (1, 0, 0)) g.v
+fix(origin == (-40, 5, 12)) g
+";
+    let (e, sk) = solved(src);
+    // a cylinder less, at each rim, the triangle of legs 1 turned about its axis (Pappus)
+    let pi = std::f64::consts::PI;
+    let want = pi * 100.0 * 8.0 - 2.0 * (2.0 * pi * (10.0 - 1.0 / 3.0) * 0.5);
+    for of in ["one.body", "two.body"] {
+        let i = solid(&e, of);
+        assert!(sk.shared(i), "{of} is one of two of one binding");
+        let brep = sk.exact_solid(i).unwrap().brep.clone();
+        // its side, its two ends, and a cone at each rim
+        assert_eq!(brep.faces().len(), 5, "{of}");
+        let got = gcs_core::brep::props::volume(&brep);
+        assert!((got - want).abs() <= 1e-9 * want, "{of}: {got} against {want}");
+        same(&sk.evaluated_solid(i, Policy::Report).unwrap(), &fresh(&sk, i));
+    }
+}
