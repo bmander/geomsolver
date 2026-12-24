@@ -57,8 +57,8 @@ component Key(s: KeySize, d: Length, L: Length, through: Length) {
     radius(r) over
   }
   plan := face(under, right, over, left)
-  body := solid(std.solids.Between(plan, along: std.x, from: foot, to: foot + s.h))
-  construction pocket := solid(std.solids.Between(plan, along: std.x, from: foot, to: d / 2 + s.h))
+  body := solid(std.solids.Prism(plan, from: foot, to: foot + s.h))
+  construction pocket := solid(std.solids.Prism(plan, from: foot, to: d / 2 + s.h))
   // the hub's way, seen along the shaft
   in std.top {
     p := point
