@@ -1236,6 +1236,7 @@ fn followed(
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     })
@@ -1399,6 +1400,7 @@ fn curve_entity(
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     }))

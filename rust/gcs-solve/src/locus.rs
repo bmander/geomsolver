@@ -739,7 +739,7 @@ fn eval_at(
             return keep(&v, s, key, outer, val);
         }
     }
-    let mut ok = cold_start(&v, s, outer, anchor);
+    let mut ok = cold_start(&v, s, outer, anchor).is_ok();
     if ok && u != anchor.u {
         ok = march(&v, s, outer, anchor.u, u, false);
     }
@@ -799,9 +799,29 @@ enum Home {
     /// Every row holds, and a predicate is read on its boundary, its three points apart: a
     /// collinear moment, which says nothing of the branch either way.
     Edge,
-    /// No solution, one on the wrong side, or one where a predicate's points are together: the
-    /// collapsed assembly, which satisfies the rows and is no branch of the block's.
-    Lost,
+    /// The start is no home, and why.
+    Lost(Homeless),
+}
+
+/// Why a block has no home: what the start that came nearest to one came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Homeless {
+    /// No start came to a place where every row holds.
+    Unmet,
+    /// Every row holds, and a predicate is read on the side it does not name, or with its points
+    /// together: the collapsed assembly, which satisfies the rows and is no branch of the block's.
+    Astray,
+}
+
+/// Whether the block is had at its home — where `anchor` puts it, at `outer = [u, θ…, values…]` —
+/// and why not where it is not (#46): from its pose, its seeds or any restart (`cold_start`).  A
+/// block that states a rate is integrated and says its own (`rate_reach`).
+pub fn homeless(flat: &[f64], outer: &[f64], anchor: Anchor, s: &mut Scratch) -> Option<Homeless> {
+    let v = prepare(flat, outer, s)?;
+    if !v.rates.is_empty() {
+        return None;
+    }
+    cold_start(&v, s, outer, anchor).err()
 }
 
 /// The solve everything else is carried from: the **pose** a drawn instance stands at when
@@ -817,13 +837,15 @@ enum Home {
 /// One found on a boundary with its points apart is a collinear moment the home may truly be at,
 /// so the first is kept, and stands where no start does better; the sheet's own pose stands there
 /// at once, since it is the branch drawn.
-fn cold_start(v: &View, s: &mut Scratch, outer: &[f64], anchor: Anchor) -> bool {
+fn cold_start(v: &View, s: &mut Scratch, outer: &[f64], anchor: Anchor) -> Result<(), Homeless> {
     refresh(v, s, anchor.u, outer);
+    let mut why = Homeless::Unmet;
     let q = v.n_outer..v.n_outer + v.n_q;
     if let Some(p) = anchor.pose.filter(|p| p.len() == v.n_q) {
         s.xv[q.clone()].copy_from_slice(p);
-        if settle(v, s) != Home::Lost {
-            return true;
+        match settle(v, s) {
+            Home::Lost(at) => why = at,
+            _ => return Ok(()),
         }
     }
     seed(v, s);
@@ -848,14 +870,15 @@ fn cold_start(v: &View, s: &mut Scratch, outer: &[f64], anchor: Anchor) -> bool 
             }
         }
         match settle(v, s) {
-            Home::Settled => return true,
+            Home::Settled => return Ok(()),
             Home::Edge if edge.is_none() => edge = Some(s.xv[q.clone()].to_vec()),
-            _ => {}
+            Home::Edge => {}
+            Home::Lost(at) => why = why.max(at),
         }
     }
-    let Some(kept) = edge else { return false };
+    let kept = edge.ok_or(why)?;
     s.xv[q].copy_from_slice(&kept);
-    true
+    Ok(())
 }
 
 /// Solve the block from the `q` in `s.xv` and hold it to its predicates: each violated one
@@ -863,7 +886,7 @@ fn cold_start(v: &View, s: &mut Scratch, outer: &[f64], anchor: Anchor) -> bool 
 /// two components with Newton finishing it.
 fn settle(v: &View, s: &mut Scratch) -> Home {
     if !newton(v, s) {
-        return Home::Lost;
+        return Home::Lost(Homeless::Unmet);
     }
     for _ in 0..PRED_ROUNDS {
         let Some(&(_, cols)) = v.preds.iter().find(|&&(ccw, cols)| !holds(s, ccw, cols)) else {
@@ -871,15 +894,15 @@ fn settle(v: &View, s: &mut Scratch) -> Home {
         };
         reflect(s, cols);
         if !newton(v, s) {
-            return Home::Lost;
+            return Home::Lost(Homeless::Astray);
         }
     }
     if !v.preds.iter().all(|&(ccw, cols)| holds(s, ccw, cols)) {
-        return Home::Lost;
+        return Home::Lost(Homeless::Astray);
     }
     v.preds.iter().map(|&(_, cols)| testifies(v, s, cols)).fold(Home::Settled, |worst, at| {
         match (worst, at) {
-            (Home::Lost, _) | (_, Home::Lost) => Home::Lost,
+            (Home::Lost(at), _) | (_, Home::Lost(at)) => Home::Lost(at),
             (Home::Edge, _) | (_, Home::Edge) => Home::Edge,
             _ => Home::Settled,
         }
@@ -903,7 +926,7 @@ fn testifies(v: &View, s: &Scratch, cols: [usize; 6]) -> Home {
         .chain(&s.xv[v.n_outer..v.n_outer + v.n_q])
         .fold(1.0f64, |m, &x| m.max(x.abs()));
     if ab.min(ax).min(bx) <= BOUNDARY * size {
-        return Home::Lost;
+        return Home::Lost(Homeless::Astray);
     }
     let g = |i: usize| s.xv[cols[i]];
     let cross = crate::model::orientation_xy(g(0), g(1), g(2), g(3), g(4), g(5));

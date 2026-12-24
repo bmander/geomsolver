@@ -664,8 +664,12 @@ impl<'a> Walk<'a> {
                 let p = &src.params[l as usize];
                 dst.param(p.value, p.fixed, &p.name) as u32
             });
+            let turns = cv.turns.map(|t| t.map(|q| {
+                let p = &src.params[q as usize];
+                dst.param_scaled(p.value, p.fixed, &p.name, p.scale) as u32
+            }));
             dst.curves.push(crate::model::CurveE { def: at as u32, unknowns, values, pose, length,
-                                                   ..moved });
+                                                   turns, ..moved });
             r.made(EntRef::new(EntKind::Curve, i), dst.curves.len() - 1);
         }
     }
@@ -1040,6 +1044,12 @@ impl Part {
                 curves_by_free.entry(f).or_default().push(EntRef::new(EntKind::Curve, i));
             }
         }
+        // the named unknowns a constraint reads or owns: a dimension's, and a place contacts share
+        let unknowns = |c: &Constraint| -> Vec<u32> {
+            let places = sk.shared.values().map(|s| s.param)
+                .filter(|&p| c.aux_params().iter().any(|&q| sk.tied_to(q).0 == p));
+            c.free.iter().map(|f| f.param).chain(places).collect()
+        };
         for (ci, c) in sk.constraints.iter().enumerate() {
             // a claim constrains nothing, so it welds nothing: two figures a claim spans stay
             // two parts, and a drag of one costs the other nothing — nor does a bound (§9.6)
@@ -1049,8 +1059,8 @@ impl Part {
             for e in c.entities() {
                 named.entry(e).or_default().push(ci);
             }
-            if let Some(f) = c.free {
-                by_free.entry(f.param).or_default().push(ci);
+            for f in unknowns(c) {
+                by_free.entry(f).or_default().push(ci);
             }
         }
         // a ring's turned copy moves with its representative and its centre, and they with it
@@ -1126,8 +1136,8 @@ impl Part {
             }
             for &ci in named.get(&e).map(|v| v.as_slice()).unwrap_or(&[]) {
                 next.extend(sk.constraints[ci].entities());
-                if let Some(f) = sk.constraints[ci].free {
-                    open(f.param, &mut next);
+                for f in unknowns(&sk.constraints[ci]) {
+                    open(f, &mut next);
                 }
             }
             for n in next {
@@ -1163,6 +1173,10 @@ impl Part {
                     if let (Some(a), Some(b)) = (sketch.curves[part.i()].length,
                                                  sk.curves[doc.i()].length) {
                         params.push((a as usize, b as usize));
+                    }
+                    if let (Some(a), Some(b)) = (sketch.curves[part.i()].turns,
+                                                 sk.curves[doc.i()].turns) {
+                        params.extend((0..2).map(|k| (a[k] as usize, b[k] as usize)));
                     }
                 }
                 _ => {}

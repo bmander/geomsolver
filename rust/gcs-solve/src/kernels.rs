@@ -155,6 +155,11 @@ pub enum K {
     // and free
     LineFraction,
     LineFractionFree,
+    // and round an arc, a fraction of its turn, and where a contact's place is (#109)
+    ArcFraction,
+    ArcFractionFree,
+    CurvePlace,
+    CurvePlaceFree,
     // the mirror in an axis, in space: the half turn about its line
     SymmetricAxis,
     // two rounds touching at a point of both, their centres and it on one line (#962)
@@ -166,7 +171,7 @@ pub enum K {
     PointOnTurnedRound,
 }
 
-pub const N_KERNELS: usize = 110;
+pub const N_KERNELS: usize = 114;
 
 #[derive(Clone, Copy)]
 pub struct Kernel {
@@ -3501,6 +3506,46 @@ fn line_fraction_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
     [r - free_num(v[9], k)]
 }
 
+/// Columns of `arc_fraction`: (P, C, S, E, du, dv) — a point's hidden point, an arc's centre's,
+/// start's and end's, and its plane's axes, K = (c) (#109).  Where the point's bearing about
+/// the centre stands in the arc's turn, less `c`: 0 at its start and 1 at its end, off the arc
+/// running on past the end it is nearer to the point opposite the arc's middle — what a contact
+/// over an interval of an arc (`coincident(t in (0, 1))`) bounds.  An arc drawn from its end
+/// (`along_arc`'s `back`) is read from the other side of its plane: its ends change places, and
+/// its axes.  Degree 0.
+fn arc_fraction_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    const TURN: f64 = 2.0 * std::f64::consts::PI;
+    let (u, w, _) = frame(vec3(v, 12), vec3(v, 15));
+    let c = vec3(v, 3);
+    let seen = |i: usize| {
+        let d = vsub(vec3(v, i), c);
+        (vdot(d, u), vdot(d, w))
+    };
+    let ((px, py), (sx, sy), (ex, ey)) = (seen(0), seen(6), seen(9));
+    let o = T::cst(0.0);
+    let (a, sweep) = arc_bearings(&[o, o, sx, sy, ex, ey]);
+    let off = T::atan2(py, px) - (a + T::cst(0.5) * sweep);
+    let off = off - T::cst(TURN * (off.val() / TURN).round());
+    [off / sweep + T::cst(0.5) - T::cst(k[0])]
+}
+
+/// Columns of `arc_fraction_free`: `arc_fraction`'s and the unknown, K = (m, c).
+fn arc_fraction_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    let [r] = arc_fraction_rows(&v[..18], &[0.0]);
+    [r - free_num(v[18], k)]
+}
+
+/// Columns of `curve_place`: (t), K = (c) — where a contact stands along its curve, in the curve's
+/// own parameter (#109).  Degree 0.
+fn curve_place_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    [v[0] - T::cst(k[0])]
+}
+
+/// Columns of `curve_place_free`: (t, a), K = (m, c).
+fn curve_place_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    [v[0] - free_num(v[1], k)]
+}
+
 /// How far a point stands out from the axis through `a` along the unit `u`, as a vector square to
 /// it, and how far along it.
 fn about_axis<T: Num>(p: V3<T>, a: V3<T>, u: V3<T>) -> (V3<T>, T) {
@@ -4051,6 +4096,10 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("plane_supports_corner", plane_supports_corner_rows, n_res: 2, n_par: 19, degree: 1, n_const: 0),
     num_kernel!("line_fraction", line_fraction_rows, n_res: 1, n_par: 9, degree: 0, n_const: 1),
     num_kernel!("line_fraction_free", line_fraction_free_rows, n_res: 1, n_par: 10, degree: 0, n_const: 2),
+    num_kernel!("arc_fraction", arc_fraction_rows, n_res: 1, n_par: 18, degree: 0, n_const: 1),
+    num_kernel!("arc_fraction_free", arc_fraction_free_rows, n_res: 1, n_par: 19, degree: 0, n_const: 2),
+    num_kernel!("curve_place", curve_place_rows, n_res: 1, n_par: 1, degree: 0, n_const: 1),
+    num_kernel!("curve_place_free", curve_place_free_rows, n_res: 1, n_par: 2, degree: 0, n_const: 2),
     num_kernel!("symmetric_axis", symmetric_axis_rows, n_res: 3, n_par: 12, degree: 1, n_const: 0),
     num_kernel!("tangent_circles_at", tangent_circles_at_rows, n_res: 1, n_par: 6, degree: 1, n_const: 0),
     num_kernel!("tangent_line_circle3", tangent_line_circle3_rows, n_res: 3, n_par: 16, degree: 1, n_const: 1),

@@ -23,6 +23,10 @@ use crate::space::{add, cross, dot, norm, scale, sub};
 
 pub type V = [f64; 3];
 
+/// Why a free curve in space (#138) is no path.
+pub const NO_HUNG_PATH: &str = "a free curve is no path yet: its shape is its energy's, settled once \
+                                every relation is stated";
+
 /// Two tangents closer than this, by the sine of the angle between them, are one: no kink.
 const KINK: f64 = 1e-9;
 
@@ -108,6 +112,9 @@ impl Path {
                     return Ok(spline(sk, s as usize));
                 }
                 let t = sk.traced.get(g.i()).ok_or("no such traced curve")?;
+                if t.body.is_hung() {
+                    return Err(NO_HUNG_PATH.into());
+                }
                 if t.over.len() != 1 {
                     return Err("a surface is no path: a path is a curve".into());
                 }

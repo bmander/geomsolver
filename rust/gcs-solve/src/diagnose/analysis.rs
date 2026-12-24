@@ -346,6 +346,14 @@ pub fn reentrant_of(body: &BodyFaces, solid: usize, of: &Applied) -> Vec<Reentra
     }
 }
 
+/// **The sharp re-entrant edges the point `p` stands on**, where the stress has no value: near
+/// one, not on it, the stress is great and finite.
+pub fn reentrant_at(body: &BodyFaces, p: V) -> Vec<Reentrant> {
+    let (lo, hi) = body.reach();
+    let near = body.tolerance() + 1e-9 * (0..3).map(|k| hi[k] - lo[k]).fold(0.0, f64::max);
+    sharp(body, |e| body.nearest_edge(&[e], p).is_some_and(|(_, _, d)| d <= near))
+}
+
 /// The sharp re-entrant edges among those `keep` keeps, once per pair of faces at its sharpest.
 fn sharp(body: &BodyFaces, keep: impl Fn(u32) -> bool) -> Vec<Reentrant> {
     // the sharpest edge of each pair, by its faces, its middle and its angle

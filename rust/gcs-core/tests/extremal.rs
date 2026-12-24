@@ -40,11 +40,11 @@ fn off(lag: &Lagrangian, sh: &shoot::Shape, y: impl Fn(f64) -> f64) -> f64 {
 fn a_rope_hangs_as_the_catenary() {
     let l = lag("p.y", false);
     for (d, len) in [(100.0, 150.0), (20.0, 150.0)] {
-        let ends = Ends { a: [0.0, 0.0], b: [d, 0.0], len, lines: vec![] };
+        let ends = Ends { a: [0.0, 0.0], b: [d, 0.0], len, lines: vec![], turns: None };
         let sh = shoot::solve(&l, &ends, &[], None).expect("a shape");
         let e = off(&l, &sh, catenary(d, len));
         assert!(e < 1e-9, "chord {d}: off the catenary by {e}");
-        assert_eq!(extremal::verdict(&l, &sh, false), Extremum::Minimum);
+        assert_eq!(extremal::verdict(&l, &sh, false, [false; 2]), Extremum::Minimum);
     }
 }
 
@@ -67,7 +67,7 @@ fn bisect(mut lo: f64, mut hi: f64, f: impl Fn(f64) -> f64) -> f64 {
 #[test]
 fn didos_strip_is_the_circular_arc() {
     let l = lag("(p.x * t.y - p.y * t.x) / 2", true);
-    let ends = Ends { a: [0.0, 0.0], b: [100.0, 0.0], len: 130.0, lines: vec![] };
+    let ends = Ends { a: [0.0, 0.0], b: [100.0, 0.0], len: 130.0, lines: vec![], turns: None };
     let sh = shoot::solve(&l, &ends, &[], None).expect("a shape");
     let alpha = bisect(1e-6, std::f64::consts::PI - 1e-9, |a| a.sin() / a - 100.0 / 130.0);
     let r = 65.0 / alpha;
@@ -82,19 +82,19 @@ fn didos_strip_is_the_circular_arc() {
     let below = shoot::at(&l, &sh, 0.5, true).unwrap().z[1];
     assert!(below < 0.0, "the strip bulges below the shore, ccw: {below}");
     // the Lagrangian is the area negated, so its minimum is the area's maximum
-    assert_eq!(extremal::verdict(&l, &sh, false), Extremum::Minimum);
+    assert_eq!(extremal::verdict(&l, &sh, false, [false; 2]), Extremum::Minimum);
 }
 
 /// `maximizes` the height: the rope stands up as the catenary's mirror, its Lagrangian's minimum.
 #[test]
 fn the_arch_is_the_catenary_turned_over() {
     let l = lag("p.y", true);
-    let ends = Ends { a: [0.0, 0.0], b: [100.0, 0.0], len: 150.0, lines: vec![] };
+    let ends = Ends { a: [0.0, 0.0], b: [100.0, 0.0], len: 150.0, lines: vec![], turns: None };
     let sh = shoot::solve(&l, &ends, &[], None).expect("a shape");
     let cat = catenary(100.0, 150.0);
     let e = off(&l, &sh, |x| -cat(x));
     assert!(e < 1e-9, "off the arch by {e}");
-    assert_eq!(extremal::verdict(&l, &sh, false), Extremum::Minimum);
+    assert_eq!(extremal::verdict(&l, &sh, false, [false; 2]), Extremum::Minimum);
 }
 
 /// The catenary through `(x1, y1)` and `(x2, y2)` of length `len`: its height at `x`.
@@ -112,7 +112,7 @@ fn catenary_through(p: [f64; 2], q: [f64; 2], len: f64) -> impl Fn(f64) -> f64 {
 #[test]
 fn a_peg_makes_a_corner_of_two_catenaries() {
     let l = lag("p.y", false);
-    let ends = Ends { a: [0.0, 0.0], b: [100.0, 0.0], len: 150.0, lines: vec![] };
+    let ends = Ends { a: [0.0, 0.0], b: [100.0, 0.0], len: 150.0, lines: vec![], turns: None };
     let peg = [50.0, -40.0];
     let sh = shoot::solve(&l, &ends, &[Stop::Peg(peg)], None).expect("a shape");
     assert!((sh.places[1] - 75.0).abs() < 1e-9, "the peg halves the rope: {}", sh.places[1]);
@@ -123,7 +123,7 @@ fn a_peg_makes_a_corner_of_two_catenaries() {
     // the corner: the direction turns at the peg
     let (a, b) = (shoot::at(&l, &sh, 0.5 - 1e-9, true).unwrap(), shoot::at(&l, &sh, 0.5 + 1e-9, true).unwrap());
     assert!((a.theta - b.theta).abs() > 0.1, "a corner at the peg: {} {}", a.theta, b.theta);
-    assert_eq!(extremal::verdict(&l, &sh, false), Extremum::Minimum);
+    assert_eq!(extremal::verdict(&l, &sh, false, [false; 2]), Extremum::Minimum);
 }
 
 /// The sphere seen stereographically: `∫ 2/(1 + |p|²) ds` is length on the unit sphere, so its
@@ -143,7 +143,7 @@ fn a_great_circle_is_a_minimum_short_of_the_antipode_and_a_saddle_past_it() {
     let mut verdicts = Vec::new();
     for deg in (10..=70).step_by(5) {
         let sweep = (deg as f64).to_radians();
-        let ends = Ends { a: on(pa), b: on(pa + sweep), len: rho * sweep, lines: vec![] };
+        let ends = Ends { a: on(pa), b: on(pa + sweep), len: rho * sweep, lines: vec![], turns: None };
         let next = shoot::solve(&l, &ends, &[], sh.as_ref()).unwrap_or_else(|| panic!("a shape at {deg}°"));
         let e = (0..=100)
             .map(|i| {
@@ -155,7 +155,7 @@ fn a_great_circle_is_a_minimum_short_of_the_antipode_and_a_saddle_past_it() {
         let h = shoot::at(&l, &next, 1.0, true).unwrap().point.h;
         assert!(h.abs() < 1e-9, "{deg}°: transversal, H = {h}");
         if deg == 40 || deg == 70 {
-            verdicts.push(extremal::verdict(&l, &next, true));
+            verdicts.push(extremal::verdict(&l, &next, true, [false; 2]));
         }
         sh = Some(next);
     }
@@ -168,7 +168,7 @@ fn a_great_circle_is_a_minimum_short_of_the_antipode_and_a_saddle_past_it() {
 fn the_shapes_derivatives_are_its_differences() {
     let l = lag("p.y", false);
     for pegs in [vec![], vec![Stop::Peg([45.0, -40.0])]] {
-        let ends = Ends { a: [0.0, 0.0], b: [100.0, 5.0], len: 150.0, lines: vec![] };
+        let ends = Ends { a: [0.0, 0.0], b: [100.0, 5.0], len: 150.0, lines: vec![], turns: None };
         let sh = shoot::solve(&l, &ends, &pegs, None).expect("a shape");
         for u in [0.13, 0.6] {
             let at = shoot::at(&l, &sh, u, true).unwrap();

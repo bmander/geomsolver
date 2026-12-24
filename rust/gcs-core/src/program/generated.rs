@@ -295,6 +295,7 @@ fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<Cur
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     })

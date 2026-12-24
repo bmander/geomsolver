@@ -37,7 +37,9 @@ pub fn seed_param(sk: &Sketch, kind: CKind, args: &[Arg], i: usize) -> f64 {
     if let Some((tr, first)) = kind.contact_on(SpecKind::Traced) {
         let at = if kind == CKind::PointOnTraced { 0 } else { 2 };
         let (Some(Arg::Ent(e)), Some(Arg::Ent(p))) = (args.get(tr), args.get(at)) else { return 0.0 };
-        return crate::traced::place_of(sk, e.i(), sk.lifted(p.i())).map_or(0.0, |x| x[i - first]);
+                // a free curve in space has no place to start until its energy gives it a shape (#138)
+        let none = if sk.hung_curve(*e).is_some() { f64::NAN } else { 0.0 };
+        return crate::traced::place_of(sk, e.i(), sk.lifted(p.i())).map_or(none, |x| x[i - first]);
     }
     // a rate's slot is the contact's, which hands it its own (`Sketch::add`): until then it
     // starts where that contact's stands (#365)
@@ -388,8 +390,7 @@ fn shared_on_one_curve(
             relation's unknown runs along none"));
     };
     if sk.free_vars.get(name).is_some_and(|&p| !sk.params[p as usize].fixed) {
-        return Err(format!("`{name}` is a free variable a dimension reads, and a place along a \
-            curve is another unknown"));
+        place_reads(sk, name, here)?;
     }
     // **a fraction is one place along any run** (#248): `[0, 1]` from one end to the other on
     // every line and arc alike, so two of them sharing it is similar figures — but not a place
@@ -402,6 +403,23 @@ fn shared_on_one_curve(
             named(place.along),
             named(here)
         )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the unknown `name`, a place along `along`, can be a number the dimensions read too:
+/// it is declared the kind of number a place there is — what a curve runs over, a bare fraction
+/// of a run, a bare parameter of a spline — since one unknown is one number.
+pub(crate) fn place_reads(sk: &Sketch, name: &str, along: EntRef) -> Result<(), String> {
+    use crate::units::Dim;
+    let place = match along.kind {
+        EntKind::Curve if sk.curves[along.i()].length.is_none() => sk.curves[along.i()].over.dim,
+        _ => Dim::SCALAR,
+    };
+    match sk.declared.get(name) {
+        Some(d) if d.dim != place => Err(format!("`{name}` is a place along a curve \
+            (`t == {name}`), of kind {} there, and is declared `{}`: one unknown is one number",
+            place.name(), d.dim.name())),
         _ => Ok(()),
     }
 }

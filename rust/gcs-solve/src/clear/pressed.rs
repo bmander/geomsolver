@@ -1,0 +1,138 @@
+//! **A clearance below none** ([0.299], #539): `claim bush clear(-0.03mm) eye` says what
+//! `clear(d)` does of any `d` — every point of the first solid stands at least `d` from the second,
+//! the distance negative inside it — so the two may share material, and no point of the first is
+//! deeper in the second than `-d`.  A press fit, a thread drawn at its major diameter.
+//!
+//! **Of the first in the second**, and the other way round may differ: a thin pin through a thick
+//! plate has points deep in the plate, and no point of the plate is deep in the pin.
+//!
+//! **Decided by the exact B-reps**, a press being finer than any faceting.  A point of the first
+//! found deeper than that refutes it.  It holds where the first shares nothing with the second
+//! **shrunk by that much**, which is the points of it deeper still.  Where the kernel refuses the
+//! common or the shrinking, it is undecided, and says why.
+
+use super::assembly::{common, Common, CONTACT};
+use super::{measure_pair, GeometricEvidence, Interval, Measurement, Nearest, Predicate};
+use crate::brep::{mesh, offset, query};
+use crate::model::{Sketch, SolidRequirement};
+use crate::solid::EvaluatedSolid;
+
+/// How finely what the two share is sampled for its deepest point, as a part of the depth allowed,
+/// and how coarse its facets' turn may be.
+const SAG: f64 = 0.1;
+const TURN: f64 = 0.3;
+/// How many of the deepest of a mesh's own points are brought onto the exact surface and read there.
+const TRIED: usize = 16;
+
+/// Whether every point of `a` stands at least `gap` (below none) from `b`, the two evaluated `ea`
+/// and `eb`.
+pub(super) fn evidence(
+    sk: &Sketch,
+    requirement: &SolidRequirement,
+    gap: f64,
+    (a, ea): (usize, &EvaluatedSolid),
+    (b, eb): (usize, &EvaluatedSolid),
+) -> Result<GeometricEvidence, String> {
+    let said = |predicate, measurement, nearest| GeometricEvidence {
+        requirement: requirement.clone(), predicate, measurement, nearest, finer: None,
+    };
+    let apart = SolidRequirement::Clear { gap: crate::model::Length::new(0.0)? };
+    let faceted = measure_pair(&apart, ea, eb, None, false)?;
+    let undecided = |why: String| {
+        Ok(said(Predicate::Unresolved(why), faceted.measurement.clone(), faceted.nearest.clone()))
+    };
+    let Some(measured) = faceted.measurement.interval() else {
+        return undecided("one of the two has no material to measure".into());
+    };
+    // apart, past what the facets may be off
+    if measured.lower() >= 0.0 {
+        return Ok(said(Predicate::Satisfied, faceted.measurement, faceted.nearest));
+    }
+    let shared = match common(sk, a, b) {
+        Ok(Some(shared)) => shared,
+        // meeting in faces, and sharing nothing thicker than contact
+        Ok(None) => {
+            let none = Measurement::Bounded(Interval::new(0.0, 0.0)?);
+            return Ok(said(Predicate::Satisfied, none, faceted.nearest));
+        }
+        Err(why) => return undecided(why),
+    };
+    let (mm, size) = (shared.a.mm, shared.size);
+    let allowed = -gap * mm;
+    let within = query::Located::new(&shared.b, 1e-9 * size.max(1.0));
+    // the deepest point of a piece of `a` in `b`, and how deep
+    let deepest = |piece: &crate::brep::topo::Brep| -> Result<([f64; 3], f64), String> {
+        let sag = (SAG * allowed).clamp(1e-5 * size, 1e-2 * size);
+        let m = mesh::mesh(piece, sag, TURN).map_err(|e| e.to_string())?;
+        let depth = |p: [f64; 3]| Some((p, -within.signed_near(p, 2.0 * size)?));
+        // a film's corners are all on its rim, where it is no depth: its facets' middles, and
+        // their sides', are read too
+        let mean = |of: &[u32]| std::array::from_fn(|k| {
+            of.iter().map(|&i| m.pts[i as usize][k]).sum::<f64>() / of.len() as f64
+        });
+        let mut found: Vec<([f64; 3], f64)> = m.pts.iter().copied()
+            .chain(m.tris.iter().flat_map(|&[a, b, c]| {
+                [mean(&[a, b, c]), mean(&[a, b]), mean(&[b, c]), mean(&[c, a])]
+            }))
+            .filter_map(depth).collect();
+        found.sort_by(|p, q| q.1.total_cmp(&p.1));
+        // a facet's middle is off the surface by its sag: its foot is a point of the solid
+        let on = query::Located::new(piece, 1e-9 * size.max(1.0));
+        found.iter().take(TRIED)
+            .filter_map(|&(p, _)| depth(on.nearest_feature(p, 2.0 * size)?.at))
+            .max_by(|p, q| p.1.total_cmp(&q.1))
+            .ok_or_else(|| "what they share has no point to measure".to_string())
+    };
+    // no point of `b` is deeper in it than half its least width
+    let most = eb.bounds();
+    let most = (0..3).map(|k| (most.hi[k] - most.lo[k]) * 0.5).fold(f64::INFINITY, f64::min) * mm;
+    let slack = CONTACT * size;
+    let (mut at, mut depth) = match deepest(&shared.brep) {
+        Ok(found) => found,
+        Err(why) => return undecided(why),
+    };
+    // a point deeper than is allowed is found, or, where none was, there is none: `a` shares
+    // nothing with what of `b` is deeper
+    let (predicate, bound) = if depth > allowed + slack {
+        (Predicate::Refuted, most.max(depth))
+    } else if most <= allowed {
+        (Predicate::Satisfied, most.max(depth))
+    } else {
+        let deeper = offset::shrunk(&shared.b, allowed, offset::Join::Round)
+            .map_err(|e| e.to_string())
+            .and_then(|inner| Common::of(&shared.a.brep, &inner, size));
+        match deeper {
+            Ok(None) => (Predicate::Satisfied, allowed.max(depth)),
+            Ok(Some(more)) => {
+                (at, depth) = match deepest(&more.brep) {
+                    Ok(found) if found.1 > depth => found,
+                    _ => (at, depth),
+                };
+                (Predicate::Refuted, most.max(depth))
+            }
+            Err(why) => return undecided(format!("not decided exactly: {why}")),
+        }
+    };
+    let world = std::array::from_fn(|k| at[k] / mm + shared.a.origin[k]);
+    let nearest = faceted.nearest.map(|n| Nearest { at_a: world, at_b: world, deepest: true, ..n });
+    let interval = Interval::new(-bound / mm, -depth.max(0.0) / mm)?;
+    Ok(said(predicate, Measurement::Bounded(interval), nearest))
+}
+
+/// Whether the drawing claims of `a` and `b` that they may share as much as they do where it
+/// stands: a claim of a clearance below none of the two, either way round, that holds here.
+pub(super) fn claimed(sk: &Sketch, (a, ea): (usize, &EvaluatedSolid),
+                      (b, eb): (usize, &EvaluatedSolid)) -> bool {
+    sk.solid_claims.iter().any(|c| {
+        let Some(gap) = c.requirement.pressed() else { return false };
+        let (first, second) = (c.a as usize, c.b as usize);
+        let found = if (first, second) == (a, b) {
+            evidence(sk, &c.requirement, gap, (a, ea), (b, eb))
+        } else if (first, second) == (b, a) {
+            evidence(sk, &c.requirement, gap, (b, eb), (a, ea))
+        } else {
+            return false;
+        };
+        found.is_ok_and(|e| e.holds() == Some(true))
+    })
+}

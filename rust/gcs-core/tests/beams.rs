@@ -228,6 +228,26 @@ scenario s {{
     let (_, why) = said(doc(full, ", Sy: 1mm^3, Sz: 1mm^3",
                             "  fixed foot\n  load end 1N along: down\n  claim buckling(arm) >= 1"));
     assert!(why[0].contains("press no member"), "{why:?}");
+    let (_, why) = said(doc(full, "", "  fixed foot\n  load end 1N along: down\n  \
+                                       claim stress(end, along: down) <= 1MPa"));
+    assert!(why[0].contains("spread over its section"), "{why:?}");
+    // a member's fibre is pulled or pushed: Mohr's criterion judges each by its own strength, a
+    // bending by the weaker, and the others alike either way
+    let factor = |fails: &str, load: &str| {
+        let src = doc(&format!("E: 200GPa, nu: 0.3, {fails}"), ", Sy: 100 * 1mm^3, Sz: 100 * 1mm^3",
+                      &format!("  fixed foot\n  load end {load}\n  claim safety(arm) >= 0"));
+        let e = crate::common::text::solved(&src);
+        let got = beams::read(&e.sketch, &e.scenarios[0].scenario).answers.remove(0);
+        got.unwrap().unwrap()
+    };
+    let near = |got: f64, want: f64| assert!((got - want).abs() <= 1e-9 * want, "{got}, {want}");
+    let mohr = "tension: 200MPa, compression: 700MPa, fails: mohr";
+    for (fails, pull, push) in [(mohr, 200.0, 700.0), ("yield: 250MPa", 250.0, 250.0),
+                                ("yield: 250MPa, fails: tresca", 250.0, 250.0)] {
+        near(factor(fails, "(1000N, 0N, 0N)"), pull / 10.0);
+        near(factor(fails, "(-1000N, 0N, 0N)"), push / 10.0);
+        near(factor(fails, "(0N, 0N, -10N)"), pull / 30.0);
+    }
     // pulled, it does not buckle; pressed, it does
     let (_, why) = said(doc(full, "", "  fixed foot\n  load end (-1N, 0N, 0N)\n  \
                                        claim buckling(arm) >= 1"));
