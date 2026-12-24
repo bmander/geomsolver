@@ -2021,8 +2021,8 @@ space cut wheel
 ";
 
 /// **A swept object is pictured from its exact build** (#614), as the workspace replaces its
-/// field's preview with it: the star wheel, whose field the mesher cannot close, is drawn alone
-/// and beside the block, each in its own colour, and the run exits 0.
+/// field's preview with it: the star wheel is drawn alone and beside the block, each in its own
+/// colour, and the run exits 0.
 #[test]
 fn a_swept_object_is_pictured_from_its_exact_build() {
     let dir = std::env::temp_dir().join(format!("solventc-png-swept-{}", std::process::id()));
@@ -2052,16 +2052,50 @@ fn a_swept_object_is_pictured_from_its_exact_build() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// **A picture missing a solid fails, naming it** (#614): the star's sweep standing as an object
-/// of its own, which no kernel builds exactly and whose field the mesher cannot close, is left
-/// out of the picture — said against the picture with its solid's name, the rest still drawn and
-/// written, and the run exits 1, so a picture with a part missing is never taken for the whole.
+/// A box carried a quarter turn about the vertical and kept only where a block it never reaches
+/// stands, beside another block.
+const NOWHERE: &str = "\
+unit mm
+use std
+use std.solids (common)
+use std.place (vertical)
+use std.shapes
+use std.motion (turns)
+in std.front {
+  construction stem := vertical line(std.origin, hint((0, 10)))
+  length(10mm) stem
+}
+in std.top {
+  a := point hint((20, 0))
+  fix((20mm, 0mm)) a
+  asq := std.shapes.CenteredRectangle(a, w: 10mm, h: 10mm)
+  b := point hint((-60, 70))
+  fix((-60mm, 70mm)) b
+  bsq := std.shapes.CenteredRectangle(b, w: 10mm, h: 10mm)
+  c := point hint((60, 70))
+  fix((60mm, 70mm)) c
+  csq := std.shapes.CenteredRectangle(c, w: 10mm, h: 10mm)
+}
+tool := solid(std.solids.Prism(face(asq.loop), from: 0mm, to: 10mm))
+turn := frame
+turn turns(1) stem
+swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: turn) t })
+far := solid(std.solids.Prism(face(csq.loop), from: 0mm, to: 10mm))
+space := solid(swept)
+far common space
+block := solid(std.solids.Prism(face(bsq.loop), from: 0mm, to: 10mm))
+";
+
+/// **A picture missing a solid fails, naming it** (#614): a sweep no kernel builds exactly, with
+/// no material for its field's mesher to find a boundary of, is left out of the picture — said
+/// against the picture with its solid's name, the rest still drawn and written, and the run
+/// exits 1, so a picture with a part missing is never taken for the whole.
 #[test]
 fn a_picture_missing_a_solid_fails_naming_it() {
     let dir = std::env::temp_dir().join(format!("solventc-png-missing-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let source = dir.join("star.sv");
-    std::fs::write(&source, STAR_WHEEL).unwrap();
+    let source = dir.join("nowhere.sv");
+    std::fs::write(&source, NOWHERE).unwrap();
     let png = dir.join("p.png");
     let path = png.to_str().unwrap();
     let out = run(&[source.to_str().unwrap(), "--no-diagnose", "--no-progress", "--size", "120",
