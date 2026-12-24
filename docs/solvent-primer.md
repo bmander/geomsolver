@@ -375,7 +375,9 @@ whichever is written first (`l tangent g` is `g tangent l`).
 with `p coincident s hint(t: 0.4)`, pin one with `p coincident(t == 0.4) s`. Pinned to an unknown,
 contacts on one curve share it: with `param s: Angle hint(318)`, `path tangent(t == s) ground` and
 `path curvature(t == s) osc` make the circle osculate the path *where* it touches the ground (a
-`hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040).
+`hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040). A pin may be a
+number times the unknown plus a number: `q coincident(t == s + 120deg) path` is 120 further along than
+`p coincident(t == s) path`, wherever `s` comes to ([0.257]).
 
 **A point at a fraction of a line or an arc** writes the same `t`: `m coincident(t == 0.25)
 g` is a quarter of the way from `g.p1` to `g.p2`, and on an arc `t` is the fraction of its turn

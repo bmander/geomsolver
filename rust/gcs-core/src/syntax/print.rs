@@ -1506,10 +1506,8 @@ fn slot_text(name: &str, a: &Arg) -> (Option<String>, Option<String>) {
     let (pinned, v) = match a {
         Arg::Seed { value, pinned } => (*pinned, num(*value)),
         Arg::SeedExpr { text, pinned, .. } => (*pinned, text.clone()),
-        Arg::Tie { name: shared, seed, .. } => {
-            let hint = seed.map(|v| format!("{name}: {}", num(v)));
-            return (Some(format!("{name} == {shared}")), hint);
-        }
+        // the unknown is seeded where it is declared, and a seed here would be a second (E040)
+        Arg::Tie { .. } => return (Some(format!("{name} == {}", value_text(a))), None),
         // a joint's value, an instant kept as the dimension it is (#391 S3)
         Arg::Dim { text, .. } => (true, text.clone()),
         _ => return (None, None),
@@ -1525,8 +1523,20 @@ fn value_text(a: &Arg) -> String {
     match a {
         Arg::Seed { value, .. } => num(*value),
         Arg::SeedExpr { text, .. } => text.clone(),
-        Arg::Tie { name, .. } => name.clone(),
+        Arg::Tie { name, m, c, .. } => tie_text(name, *m, *c),
         other => sel_text(other),
+    }
+}
+
+/// A place tied to an unknown: `s`, `s + 120`, `2 * s - 30`.
+fn tie_text(name: &str, m: f64, c: f64) -> String {
+    let times = if m == 1.0 { name.to_string() } else { format!("{} * {name}", num(m)) };
+    if c == 0.0 {
+        times
+    } else if c < 0.0 {
+        format!("{times} - {}", num(-c))
+    } else {
+        format!("{times} + {}", num(c))
     }
 }
 
@@ -1575,7 +1585,7 @@ fn write_arg(name: &str, sk: SpecKind, a: &Arg) -> String {
         Arg::Word(w) => format!("{name}: {w}"),
         Arg::Dim { text, .. } => format!("{name}: {text}"),
         Arg::SeedExpr { text, .. } => format!("{name} == {text}"),
-        Arg::Tie { name: shared, .. } => format!("{name} == {shared}"),
+        Arg::Tie { .. } => format!("{name} == {}", value_text(a)),
     }
 }
 

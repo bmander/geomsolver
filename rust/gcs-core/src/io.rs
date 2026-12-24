@@ -64,17 +64,23 @@ fn arg_json(sk: &Sketch, a: &Arg) -> Json {
         Arg::Param(i) if sk.params[*i as usize].fixed => {
             object([("value", Json::Num(a.value(sk))), ("pinned", Json::Bool(true))])
         }
-        Arg::Param(i) => match sk.shared_name(*i) {
-            Some(name) => {
-                arg_json(sk, &Arg::Shared { name: name.to_string(), seed: Some(a.value(sk)) })
-            }
-            None => Json::Num(a.value(sk)),
+        Arg::Param(i) => match sk.owned_arg(*i) {
+            tie @ Arg::Shared { .. } => arg_json(sk, &tie),
+            _ => Json::Num(a.value(sk)),
         },
         // a shared one saves the name its contacts are pinned to, which is what makes it one
-        Arg::Shared { name, .. } => object([
-            ("value", Json::Num(a.value(sk))),
-            ("shared", Json::Str(name.clone())),
-        ]),
+        Arg::Shared { name, m, c, .. } => {
+            let mut o = object([
+                ("value", Json::Num(a.value(sk))),
+                ("shared", Json::Str(name.clone())),
+            ]);
+            // and, tied to it by a number, what it is times it and beyond it
+            if (*m, *c) != (1.0, 0.0) {
+                o.set("times", Json::Num(*m));
+                o.set("plus", Json::Num(*c));
+            }
+            o
+        }
         // a seed only exists before `Sketch::add`, so a document never sees one; writing the
         // number keeps `describe`/`arg_text` honest for a constraint someone built by hand
         Arg::Seed { value, .. } => Json::Num(*value),
@@ -135,6 +141,8 @@ fn arg_from_json(sk: &Sketch, kind: SpecKind, v: &Json) -> Result<Arg, String> {
             Some(name) => Arg::Shared {
                 name: name.as_str().to_string(),
                 seed: v.get("value").map(|x| x.as_f64()),
+                m: v.get("times").map_or(1.0, |x| x.as_f64()),
+                c: v.get("plus").map_or(0.0, |x| x.as_f64()),
             },
             None => Arg::Seed {
                 value: v.get("value").map(|x| x.as_f64()).unwrap_or_else(|| v.as_f64()),
@@ -1236,8 +1244,9 @@ fn lift_arg(
         }
         Arg::Param(_) => return None,
         Arg::Seed { value, pinned } => S::Seed { value: *value, pinned: *pinned },
-        Arg::Shared { name, seed } => {
-            S::Tie { name: name.clone(), seed: *seed, span: crate::syntax::Span::default() }
+        Arg::Shared { name, seed, m, c } => {
+            let span = crate::syntax::Span::default();
+            S::Tie { name: name.clone(), seed: *seed, m: *m, c: *c, span }
         }
         Arg::Num(v) => S::Dim { text: reading(kind, *v), span: crate::syntax::Span::default() },
         Arg::Int(v) => S::Int(*v),

@@ -1997,8 +1997,8 @@ pub(super) fn to_arg(sk: &Sketch, res: &Resolver, kind: SpecKind, a: &Arg) -> Re
             })?,
             pinned: *pinned,
         },
-        (SpecKind::Param, Arg::Tie { name, seed, .. }) => {
-            CArg::Shared { name: name.clone(), seed: *seed }
+        (SpecKind::Param, Arg::Tie { name, seed, m, c, .. }) => {
+            CArg::Shared { name: name.clone(), seed: *seed, m: *m, c: *c }
         }
         (k, other) => {
             return Err((Code::E040, format!("{} is wanted here, not {other:?}", k.a())))
