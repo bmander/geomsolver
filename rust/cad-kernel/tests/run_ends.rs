@@ -194,3 +194,28 @@ fn a_chain_of_runs_crossing_itself_is_their_union() {
     assert!((chain(6)-28.).abs() < 1e-9,"{}",chain(6));
     assert!((chain(7)-42.).abs() < 1e-9,"{}",chain(7));
 }
+
+/// **Two runs glued to one between them are read against each other** (#952): a run too short to
+/// keep apart the two mitred to its ends (`crosses`, whose runs of one ball's corner are exempt and
+/// these are not).  A trapezoid 10 and 6 long, 1 high, and on each slanted end a bar carried
+/// `(∓6, 10)`, leaning in over it so the two cross: held once where they do, a kite between the
+/// lines `y = 6 ± 5/3 s` and `25/3 ∓ 5/3 s` about the middle.
+#[test]
+fn two_runs_either_side_of_a_short_one_are_unioned_where_they_cross() {
+    use cad_kernel::recipe::{node,Lowered,Node,Run};
+    let solid = |p: [[f64;2];4]| {
+        let at = |k: usize| [p[k%4][0],p[k%4][1],0.];
+        let edges = (0..4).map(|k| ProfileEdge::Line {a:at(k),b:at(k+1)}).collect();
+        prism(&Profile {origin:at(0),normal:[0.,0.,1.],loops:vec![edges],names:Vec::new()},0.,1.).unwrap()
+    };
+    let built = [solid([[2.,1.],[8.,11.],[6.,10.],[0.,0.]]),
+                 solid([[0.,0.],[10.,0.],[8.,1.],[2.,1.]]),
+                 solid([[10.,0.],[4.,10.],[2.,11.],[8.,1.]])];
+    let built = built.into_iter().enumerate().map(|(i,b)| (i as i64,b)).collect();
+    let pieces = (0..3).map(|i| Run {node:Node::unmoved(i),within:Vec::new(),kept:Vec::new()}).collect();
+    let whole = node(&Node::Lowered(Lowered {pieces,corners:Vec::new(),rolled:Vec::new(),joins:vec![[0,1],[1,2]],
+        gaps:vec![0.;2],stratum:None,beyond:Vec::new()}),&built).unwrap();
+    whole.check(tolerance(whole.size())).unwrap();
+    let kite = (7f64/3.).powi(2)/(10./3.);
+    assert!((volume(&whole)-(8.+2.*14.-kite)).abs() < 1e-9,"{}",volume(&whole));
+}
