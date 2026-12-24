@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.266 — December 2026**
+**Specification, Draft 0.299 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3136,7 +3136,7 @@ Three words relate two solids.  Each is an operator like any other (§9.2), and 
 
 | written | asks |
 |---|---|
-| `a clear(d) b` | `a` and `b` are disjoint, and no point of one is nearer than `d` to the other |
+| `a clear(d) b` | `a` and `b` are disjoint, and no point of one is nearer than `d` to the other. **[0.299]** With `d` below zero, `a clear(-0.03mm) b`: no point of `a` is deeper than that in `b` — the same words, the distance negative inside `b` — so the two may share material, as a press fit or a thread drawn at its major diameter does. It is the points of the first in the second: a thin pin through a thick plate has points deep in the plate, and the plate none so deep in the pin. It is decided by the exact solids, and undecided where they are not built |
 | **[0.206]** `every q in a: q in b` | every point of `a` is a point of `b` (through 0.205 `a inside b`) |
 | `a fits(d) b` | `a` is inside `b`, with no point of it nearer than `d` to `b`'s boundary (a claim, not RAPT's `fits`, which places a shaft in a hole) |
 

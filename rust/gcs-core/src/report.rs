@@ -2002,7 +2002,7 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
     {
         text += &format!(
             ", measured {} (interval [{}, {}])",
-            crate::syntax::num(i.midpoint()),
+            crate::syntax::num(v.measured().unwrap_or_else(|| i.midpoint())),
             crate::syntax::num(i.lower()),
             crate::syntax::num(i.upper())
         );
@@ -2161,13 +2161,17 @@ fn counted(n: usize, what: &str) -> String {
 
 /// How much a check of every pair read and what it came to.
 fn interference_head(solids: usize, pairs: usize, near: usize, overlapping: usize,
-                     undecided: usize, unbuilt: usize) -> String {
+                     undecided: usize, claimed: usize, unbuilt: usize) -> String {
     let mut head = format!("{}, {} ({near} near)", counted(solids, "solid"), counted(pairs, "pair"));
     head += &match (overlapping, undecided) {
+        (0, 0) if claimed > 0 => format!(": {claimed} sharing material, as claimed"),
         (0, 0) => ": none shares material".to_string(),
         (n, 0) => format!(": {n} sharing material"),
         (n, u) => format!(": {n} sharing material, {u} undecided"),
     };
+    if claimed > 0 && overlapping + undecided > 0 {
+        head += &format!(", {claimed} as claimed");
+    }
     if unbuilt > 0 {
         head += &format!(", {} not checked", counted(unbuilt, "solid"));
     }
@@ -2181,7 +2185,7 @@ pub fn interference_text(sk: &crate::model::Sketch, found: &crate::clear::Interf
     -> Vec<String> {
     let mut lines = vec![format!("interference: {}", interference_head(found.solids.len(),
         found.pairs(), found.near, found.overlapping.len(), found.undecided.len(),
-        found.unbuilt.len()))];
+        found.claimed, found.unbuilt.len()))];
     lines.extend(interference_rows(sk, found, site).into_iter().map(Row::text));
     lines
 }
@@ -2230,7 +2234,8 @@ pub fn interference_over_text(sk: &crate::model::Sketch, found: &crate::clear::S
     let value = |v: f64| crate::follow::reading(over, v, sk.units);
     let mut lines = vec![format!("interference over {} in ({}, {}), sampled at {}: {}", over.name,
         value(over.from), value(over.to), found.samples, interference_head(found.solids.len(),
-            found.pairs(), found.near, found.overlapping.len(), found.undecided.len(), 0))];
+            found.pairs(), found.near, found.overlapping.len(), found.undecided.len(),
+            found.claimed, 0))];
     lines.extend(interference_over_rows(sk, found, site).into_iter().map(Row::text));
     lines
 }
@@ -2275,7 +2280,7 @@ fn interference_over_rows<'a>(sk: &crate::model::Sketch, found: &'a crate::clear
 /// (`shared`, `undecided`, `unchecked`, `missed`), the solids it is about by index, the
 /// parameter's value it is said at (`at`, null where the drawing stands), and the pair's
 /// `depth` and `nearest` as `interference_json` gives them.  `clear` is whether every pair was
-/// checked and none shares material.
+/// checked and none shares material but as the drawing claims it may.
 pub fn checked_json(sk: &crate::model::Sketch, found: &crate::clear::Checked) -> Json {
     use crate::clear::Checked;
     let nowhere = |_: usize| None;
@@ -2321,6 +2326,7 @@ pub fn interference_json(sk: &crate::model::Sketch, found: &crate::clear::Interf
         ("solids", Json::Int(found.solids.len() as i64)),
         ("pairs", Json::Int(found.pairs() as i64)),
         ("near", Json::Int(found.near as i64)),
+        ("claimed", Json::Int(found.claimed as i64)),
         ("overlapping", Json::Arr(found.overlapping.iter().map(|m| meeting_json(sk, m)).collect())),
         ("undecided", Json::Arr(found.undecided.iter().map(undecided).collect())),
         ("unchecked", Json::Arr(found.unbuilt.iter().map(|(i, why)| object([
@@ -2350,6 +2356,7 @@ pub fn interference_over_json(sk: &crate::model::Sketch, found: &crate::clear::S
         ("solids", Json::Int(found.solids.len() as i64)),
         ("pairs", Json::Int(found.pairs() as i64)),
         ("near", Json::Int(found.near as i64)),
+        ("claimed", Json::Int(found.claimed as i64)),
         ("overlapping", Json::Arr(found.overlapping.iter().map(|w| worst(w, None)).collect())),
         ("undecided", Json::Arr(found.undecided.iter().map(|(w, y)| worst(w, Some(y))).collect())),
         ("unchecked", Json::Arr(found.unbuilt.iter().map(|f| object([

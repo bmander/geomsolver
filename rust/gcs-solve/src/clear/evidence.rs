@@ -106,6 +106,7 @@ pub struct GeometricEvidence {
 impl GeometricEvidence {
     pub fn predicate_name(&self) -> &'static str {
         match self.requirement {
+            _ if self.requirement.pressed().is_some() => "depth",
             SolidRequirement::Clear { .. } => "disjointness",
             _ => "containment",
         }
@@ -116,8 +117,17 @@ impl GeometricEvidence {
     pub fn measurement(&self) -> &Measurement {
         &self.measurement
     }
+    /// What was measured: the middle of where it may lie, or, of a clearance below none, the
+    /// deepest point found, no point being less deep than that and the deepest maybe deeper.
     pub fn measured(&self) -> Option<f64> {
-        self.measurement.interval().map(Interval::midpoint)
+        let read = if self.requirement.pressed().is_some() { Interval::upper } else { Interval::midpoint };
+        self.measurement.interval().map(read)
+    }
+    /// How far what was measured may be off.
+    pub fn tolerance(&self) -> Option<f64> {
+        let (i, at) = (self.measurement.interval()?, self.measured()?);
+        let midpoint = i.midpoint();
+        Some(if at == midpoint { i.uncertainty() } else { (at - i.lower()).max(i.upper() - at) })
     }
     /// Where it was measured, and between which faces.
     pub fn nearest(&self) -> Option<&Nearest> {
@@ -137,6 +147,8 @@ impl GeometricEvidence {
         let required = self.predicate.holds();
         let spacing = match self.requirement.gap() {
             None => Some(true),
+            // decided as it is read (`pressed`)
+            Some(_) if self.requirement.pressed().is_some() => Some(true),
             Some(gap) => self.measurement.interval().and_then(|i| i.at_least(gap.value())),
         };
         match (required, spacing) {
@@ -172,10 +184,10 @@ impl Verdict {
         self.evidence.as_ref().ok().map(|e| &e.measurement)
     }
     pub fn measured(&self) -> Option<f64> {
-        self.measurement()?.interval().map(Interval::midpoint)
+        self.evidence.as_ref().ok()?.measured()
     }
     pub fn tolerance(&self) -> Option<f64> {
-        self.measurement()?.interval().map(Interval::uncertainty)
+        self.evidence.as_ref().ok()?.tolerance()
     }
     pub(crate) fn into_evidence(self) -> Result<GeometricEvidence, String> {
         self.evidence

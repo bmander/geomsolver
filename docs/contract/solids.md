@@ -502,6 +502,17 @@ placement carries inside the blank; CLI test readers zero the offset.
   library shares none, gated by `the_vtwin_shares_no_material_between_its_parts` and, in the slow
   tier, `the_vtwin_shares_no_material_round_its_whole_turn` and
   `the_engine_shares_no_material_between_its_parts`.
+  **A contact that is meant is claimed** ([0.299], `clear/pressed.rs`): `bush clear(-0.03mm) eye`,
+  no point of the first solid deeper than that in the second — of the first's points, so the two
+  ways round may differ — and a pair whose claim, either way round, holds where the check stands is
+  counted (`claimed`) and not listed.  **It is decided by the exact B-reps**, never the facets,
+  whose error is many times a press: a point of the kernel's common found deeper refutes it, and it
+  holds where the first shares nothing thicker than contact with the second *shrunk by that much*
+  (`offset::shrunk`), which finds what no sample does.  A build, a common or a shrinking refused
+  leaves it undecided, saying why, and the pair listed.  What it measured is the deepest point
+  found, the interval's near end; its far end is what is proved.  `interference.rs`'s
+  `a_press_the_drawing_claims_is_no_interference`,
+  `a_press_is_read_of_the_first_solid_in_the_second`, `a_press_is_held_to_its_claim_at_every_sample`.
   **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it

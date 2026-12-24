@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.299] A clearance below none is a press fit** (#539). `claim bush clear(-0.03mm) eye` says what
+`clear(d)` says of any `d`, the distance negative inside the second solid: no point of `bush` is
+deeper than 0.03 in `eye`. It is decided by the exact solids. The check of every pair,
+`--interference`, leaves out a pair whose claim holds and counts it, over a parameter at every sample.
+Through 0.298 a negative clearance was accepted and refuted by any overlap.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

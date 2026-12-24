@@ -281,3 +281,68 @@ fn a_check_over_a_parameter_says_its_sample_and_what_it_has_found_so_far() {
         .map(|r| r.get("at").unwrap().as_f64()).collect();
     assert!((42.5..=47.5).contains(&at[0]), "{at:?}");
 }
+
+/// How each claim about solids of `src` came out, with what it measured.
+fn claims(src: &str) -> Vec<(Option<bool>, f64)> {
+    let e = solved(src);
+    gcs_core::diagnose::judge_solids(&e.sketch).iter()
+        .map(|v| (v.holds(), v.measured().unwrap_or(f64::NAN))).collect()
+}
+
+/// **A clearance below none is a press fit** ([0.299], #539): the shaft may stand that deep in the
+/// collar and no deeper, read off the exact solids, whose facets are off by many times the press.
+/// The pair is then no finding of the check, and is one again where the shaft is pressed deeper.
+#[test]
+fn a_press_the_drawing_claims_is_no_interference() {
+    let pressed = |r: f64, claim: &str| format!("{}{claim}\n", shaft(r));
+    for claim in ["claim shaft clear(-0.03mm) collar", "claim collar clear(-0.03mm) shaft"] {
+        let judged = claims(&pressed(8.02, claim));
+        assert_eq!(judged[0].0, Some(true), "{claim}");
+        assert!((judged[0].1 + 0.02).abs() < 1e-6, "{claim}: {judged:?}");
+        let found = check(&solved(&pressed(8.02, claim)).sketch);
+        assert!(found.clear(), "{claim}: {found:?}");
+        assert_eq!((found.near, found.claimed), (1, 1));
+
+        let judged = claims(&pressed(8.05, claim));
+        assert_eq!(judged[0].0, Some(false), "{claim}");
+        assert!((judged[0].1 + 0.05).abs() < 1e-6, "{claim}: {judged:?}");
+        let e = solved(&pressed(8.05, claim));
+        let found = check(&e.sketch);
+        assert_eq!((overlaps(&e.sketch, &found).len(), found.claimed), (1, 0), "{claim}");
+    }
+    // pressed as deep as is claimed, apart, and touching: each holds
+    for r in [8.03, 7.9, 8.0] {
+        assert_eq!(claims(&pressed(r, "claim shaft clear(-0.03mm) collar"))[0].0, Some(true), "{r}");
+    }
+    let e = solved(&pressed(8.02, "claim shaft clear(-0.03mm) collar"));
+    let said = gcs_core::report::interference_text(&e.sketch, &check(&e.sketch), &|_| None);
+    assert_eq!(said, ["interference: 2 solids, 1 pair (1 near): 1 sharing material, as claimed"]);
+}
+
+/// **It is the first solid's points in the second**: a pin of radius 2 through a plate 10 thick
+/// has points 5 deep in it, midway, and no point of the plate is more than 2 deep in the pin.
+#[test]
+fn a_press_is_read_of_the_first_solid_in_the_second() {
+    let src = |claim: &str| format!("{HEAD}in std.front {{\no := point\nfix((0, 0)) o\n\
+        rim := radius(20mm) circle(center: o)\nj := radius(2mm) circle(center: o)\n}}\n\
+        plate := solid(std.solids.Prism(face(rim), from: -10mm, to: 0))\n\
+        pin := solid(std.solids.Prism(face(j), from: -20mm, to: 10mm))\n{claim}\n");
+    assert_eq!(claims(&src("claim plate clear(-2.1mm) pin"))[0].0, Some(true));
+    assert_eq!(claims(&src("claim plate clear(-1.9mm) pin"))[0].0, Some(false));
+    assert_eq!(claims(&src("claim pin clear(-2.1mm) plate"))[0].0, Some(false));
+    assert_eq!(claims(&src("claim pin clear(-5.1mm) plate"))[0].0, Some(true));
+}
+
+/// **And over a cycle**: the arm swings through the post 5 deep, more than is claimed, so the pair
+/// is listed; the peg pressed in the arm is carried with it and is as claimed at every sample.
+#[test]
+fn a_press_is_held_to_its_claim_at_every_sample() {
+    let deep = "claim peg_at clear(-6mm) arm_at\n";
+    let sk = solved(&format!("{SWUNG}{deep}")).sketch;
+    let found = interference_over(&sk, &sk.parameters["t"].clone(), &swung(&sk)).unwrap();
+    assert_eq!(found.claimed, 1);
+    let names = |m: &gcs_core::clear::Meeting| [m.a, m.b].map(|i| sk.solids[i].name.clone());
+    assert!(found.overlapping.iter().all(|w| names(&w.meeting) != ["arm_at", "peg_at"]
+        && names(&w.meeting) != ["peg_at", "arm_at"]), "{found:?}");
+    assert_eq!(found.overlapping.len(), 1);
+}

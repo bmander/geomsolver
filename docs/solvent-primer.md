@@ -1607,6 +1607,14 @@ material:
     deepest at (20, 0, 15), between bore.k and stock.far
 ```
 
+**A clearance below none is a press fit** (0.299): `claim bush clear(-0.03mm) eye` holds where no
+point of `bush` is more than 0.03 deep in `eye`, and so where they only touch or stand apart; a bolt
+drawn at its major diameter in its tapped hole is `claim bolt clear(-0.6mm) head`. Write the part
+that is pressed in first, since it is read of the first solid's points. It is measured on the exact
+solids, not on facets. `--interference`, which lists every pair that shares material, leaves out one
+whose claim holds and counts it (`1 sharing material, as claimed`); pressed deeper, the claim fails and the pair is
+listed. Contact and clearance need no claim: neither is listed.
+
 **A bound** is a dimension's number that adds no row: it says which of the drawing's solutions is
 meant, which a seed could only pick by where it started.
 
