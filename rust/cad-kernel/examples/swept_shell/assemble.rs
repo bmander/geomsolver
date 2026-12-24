@@ -300,7 +300,7 @@ pub fn brep(
         // Stations on a knot of either source, where the trim turns.
         let knots = [0, 1].map(|k| creases(&Material::new(src, lines[a][lo].sides[k].generator)));
         let at = |j: usize, k: usize, i: usize, c: f64| line.get(j).is_some_and(|z| (c - z.sides[k].args[i]).abs() < 2e-7);
-        let on: Vec<bool> = (0..line.len())
+        let on_knot: Vec<bool> = (0..line.len())
             .map(|j| {
                 (0..2).any(|k| {
                     (0..2).any(|i| {
@@ -310,7 +310,35 @@ pub fn brep(
                 })
             })
             .collect();
-        spline(&data, &tangents, &on, tol)
+        // Where a sheet turns back within less than its fit's error its own
+        // coordinates run far in no distance. The edge keeps midway between
+        // the two sheets there.
+        let mut wide = (vec![data[0]], vec![tangents[0]], vec![on_knot[0]]);
+        for j in 1..count {
+            let (p, q) = (data[j - 1], data[j]);
+            let mix = |f: f64| -> Wide { std::array::from_fn(|k| p[k] + f * (q[k] - p[k])) };
+            let world = |x: &Wide| -> V { [x[0], x[1], x[2]] };
+            let on = |x: &Wide| -> Vec<V> { s.iter().take(2).enumerate().map(|(k, s)| faces[s.face].0.point([x[3 + 2 * k], x[4 + 2 * k]])).collect() };
+            let m = mix(0.5);
+            let step = |i: usize| (0..7).map(|k| (data[i][k] - data[i - 1][k]).powi(2)).sum::<f64>().sqrt();
+            let sudden = step(j) > 4. * step((j - 1).max(1)).min(step((j + 1).min(count - 1)));
+            if s.len() == 2 && distance(world(&p), world(&q)) < 5e-3 && (sudden || on(&m).iter().any(|&x| distance(x, world(&m)) > 4e-4)) {
+                for f in [0.25, 0.5, 0.75] {
+                    let mut x = mix(f);
+                    let two = on(&x);
+                    for c in 0..3 {
+                        x[c] = 0.5 * (two[0][c] + two[1][c]);
+                    }
+                    wide.0.push(x);
+                    wide.1.push([0, 1].map(|k| faces[s[k].face].0.tangents([x[3 + 2 * k], x[4 + 2 * k]])));
+                    wide.2.push(false);
+                }
+            }
+            wide.0.push(q);
+            wide.1.push(tangents[j]);
+            wide.2.push(on_knot[j]);
+        }
+        spline(&wide.0, &wide.1, &wide.2, tol)
     });
     let mut loops: Vec<Vec<Vec<Option<Coedge>>>> = lengths.iter().map(|c| c.iter().map(|&n| vec![None; n]).collect()).collect();
     let (mut controls, mut worst, mut odd) = (0, 0f64, 0);

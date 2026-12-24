@@ -34,6 +34,12 @@ impl Leaf {
         [dot(self.rows[0], y), dot(self.rows[1], y)]
     }
     /// The surface's tangents along the chart's coordinates.
+    pub fn point(&self, [a, b]: [f64; 2]) -> V {
+        match &self.sheet {
+            Sheet::Fitted(f) => f.eval([a, b]),
+            Sheet::Moved(s) => s.d1([a / self.size[0], b / self.size[1]]).0,
+        }
+    }
     pub fn tangents(&self, [a, b]: [f64; 2]) -> [V; 2] {
         match &self.sheet {
             Sheet::Fitted(f) => f.tangents([a, b]),

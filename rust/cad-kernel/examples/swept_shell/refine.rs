@@ -375,7 +375,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         let mut next = vec![out[0]];
         let mut fresh = vec![];
         for i in 0..n - 1 {
-            if open[i] && s[i + 1] - s[i] > if pass > 8 && arc.rim.is_none() { 1e-3 } else if n < least { 1e-6 } else { 2e-4 } {
+            if open[i] && s[i + 1] - s[i] > if pass > 8 && arc.rim.is_none() { 3e-4 } else if n < least { 1e-6 } else { 2e-4 } {
                 // The cubic, then the chord, then nearer either station.
                 // A turn the trace cut across lies up to the chord away.
                 let gap = s[i + 1] - s[i];

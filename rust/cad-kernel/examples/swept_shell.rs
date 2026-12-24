@@ -219,7 +219,7 @@ fn main() -> Result<(), String> {
         let mut m = Material::new(&src, piece.generator);
         let mut arcs = Arcs { traced: &net.arcs, cuts: vec![] };
         m.side = side(&m, &arcs, &piece);
-        let r = shell::solve(&m, &mut arcs, piece, 4e-4, 9);
+        let r = shell::solve(&m, &mut arcs, piece, 3e-4, 9);
         (r.map(|r| (r, arcs.cuts, m.side)), begin.elapsed())
     });
     let mut cpu = std::time::Duration::ZERO;
