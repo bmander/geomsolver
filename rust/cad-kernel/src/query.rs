@@ -3167,6 +3167,9 @@ impl<'a> Located<'a> {
     /// Edge `e`'s box in space (`edge_box`).
     fn edge_box(&self,e: usize) -> ([f64;3],[f64;3]) { *self.edge_space[e].get_or_init(|| edge_box(&self.b,e,self.size)) }
 
+    /// The solid's size (`Brep::size`).
+    pub(crate) fn size(&self) -> f64 { self.size }
+
     /// The box the faces' boxes fill.
     fn whole(&self) -> ([f64;3],[f64;3]) {
         *self.whole.get_or_init(|| {

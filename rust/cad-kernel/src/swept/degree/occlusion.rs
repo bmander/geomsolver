@@ -101,12 +101,14 @@ impl Envelope<'_> {
         narrow: bool,
     ) -> Network {
         let free = |i: usize| net.ends[i / 2][i % 2].is_none();
-        let mut cuts = BTreeMap::<(usize, usize), Vec<Cut>>::new();
-        for (i, candidates) in neighbours(paths, reach).iter().enumerate() {
+        // The cuts at each end, gathered in the order of the ends.
+        let near = neighbours(paths, reach);
+        let at_ends = crate::util::par::indices(near.len(), |i| {
+            let mut found = Vec::new();
             if !free(i) {
-                continue;
+                return found;
             }
-            for &j in candidates {
+            for &j in &near[i] {
                 if i / 2 == j / 2 || !free(j) {
                     continue;
                 }
@@ -140,12 +142,17 @@ impl Envelope<'_> {
                                 continue;
                             }
                             if let Some((k, cut)) = self.cut_station([a, b], [x, y], path, reach) {
-                                cuts.entry((id, k)).or_default().push(cut);
+                                found.push(((id, k), cut));
                             }
                         }
                     }
                 }
             }
+            found
+        });
+        let mut cuts = BTreeMap::<(usize, usize), Vec<Cut>>::new();
+        for (at, cut) in at_ends.into_iter().flatten() {
+            cuts.entry(at).or_default().push(cut);
         }
         // A terminal cut consumes an open end of the supporting trace.
         // Reject competing brackets or multiple uses of either crossing.
