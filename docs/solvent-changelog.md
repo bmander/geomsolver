@@ -20,6 +20,12 @@ among them. Through 0.261 a value ran to the end of its source line: the first w
 the second a body with no closing `}`. A placement after a value, `w := 3mm at (1, 2)`, which was
 read and dropped, is E103.
 
+**[0.253] A corner between elements declared apart.** `l1 -> l2`, both named, threads the two as a
+chain declaring them would: `l1 := line`, `l2 := line`, `l1 -> l2` is `(l1 := line) -> (l2 :=
+line)`, three points and one of them shared, wherever in the body the declarations stand.  Chains of
+names follow (`a -> b -> c -> close`), and a word at the corner is stated there (`l1 -> tangent k`).
+Through 0.252 it was refused, "neither names the point where they meet" (#35).
+
 **[0.252] Two planes, in either order.** A point standing in space that statements put on two
 planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
 relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane
@@ -51,6 +57,16 @@ set's own point along an axis, `p distance(<= 30mm, along: std.y) std.origin`, i
 other point it names: through 0.238 it was measured from the place `p` was seeded at, and the
 solid stood wrong by that much with nothing said.
 
+**[0.245] Two spellings fewer.**
+
+- *`flank regular(by: tool) blank`* is written as every infix word is.  Through 0.244 the word took a
+  connective of its own, `regular(…) within blank`, which no other word had; it is refused, naming
+  this one.
+- *`std.stations.scaled` and `scaled_radius` are retired.*  They scaled a section written as
+  coordinates; a section drawn once and carried by `mapped` ([0.117]) scales whole, its arcs with it.
+- `cycle a in SOLID` is refused saying why: a solid's faces stand in no order.  Through 0.244 it was
+  "an open chain".
+
 **[0.244] A formal says which quantity it is.** `component Shaft(t: Torque) { … }`: a formal, an
 interface's member and a `param` may be typed by a named quantity (`Mass`, `Force`, `Torque`,
 `Power`, `Voltage`, `Pressure`, `Flux`, `Area` and the rest of the spec's table, §3.3), checked as a
@@ -58,6 +74,21 @@ interface's member and a `param` may be typed by a named quantity (`Mass`, `Forc
 `Length`, `Angle`, `Scalar` or `Int`, and a torque reached a component only as a member of a
 `group`, saying nowhere what was expected.  A quantity is given and never solved for (E040), and
 its words are types: an interface of one of these names takes another.
+
+**[0.240] An envelope is a guide** (#243). `m coincident rim` and `rim tangent(at: m) l`, `rim` a
+planar envelope and `m` and `l`'s ends standing in space, draw them in the plane the envelope's tool
+is drawn in, as a spline or a traced curve does, so `std.stations.On(rim, …)` stands on one and a
+face family runs along it. Through 0.239 a point said to be on an envelope had to be declared in its
+plane: in space it was E062.
+
+**[0.239] An element keyword as an operand is a name.** `p distance(r) axis` relates `p` to what is
+called `axis` — a formal, `component Cylinder(axis: line, r: Length) := { p | p distance(r) axis }`
+— and where nothing is, it is E101 at the word, saying how one is declared.  Through 0.238 a bare
+keyword declared an element wherever it stood, so that body measured `p` to an axis nobody wrote
+(#107).  A bare keyword still declares as a statement of its own (`line`), as the whole operand of
+a prefix word (`horizontal line`, unless a formal of the definition around it is called so), and as
+a link a `->` threads (`line -> tangent arc`).  To declare an element inside a relation with no
+`->`, write its parentheses: `a equal line()`.
 
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its

@@ -899,6 +899,8 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
         // the last step shortened for its turn alone (its point, Jacobian and length): taken where
         // every shorter one fails
         let mut turned: Option<(X,V,[V;4],f64)> = None;
+        // the longest step that landed behind where it set out: taken where no shorter one lands at all
+        let mut behind: Option<(X,V,[V;4],f64)> = None;
         for _ in 0..20_000 {
             let mut t = null(&j);
             // (scaled to a unit step in space, and held to the way the march has gone)
@@ -911,6 +913,16 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             let why = |w: &str| if crate::debug() { eprintln!("brep: a march stops at {p:?} after {} points: {w}",pts.len()) };
             // (a step that does not settle, or went far off its length, shortened)
             let landed = next.filter(|&(_,q,_)| { let moved = distance(p,q); moved <= 1.5*h && moved >= 0.5*h });
+            // **a step that lands behind where it set out is the last resort** (#1065): beside a touch
+            // the two are all but parallel, and Newton slides along them about as far as the step was
+            // long, either way. Taken at once, the march walked back over it to its first point and was
+            // called closed there, its branch ending short of the touch; every step down to the shortest
+            // is tried first (where the two touch along a whole curve none may land ahead)
+            let ahead = along(&j,&t);
+            let landed = match landed {
+                Some((y,q,jy)) if dot(sub(q,p),ahead) <= 0. => { behind.get_or_insert((y,q,jy,h)); None }
+                l => l,
+            };
             // **a step turns through no more than the trace's few degrees** (`ssi::STEP_TURN`):
             // the meeting's tangent in space at either end. Bounded by its length alone, a loop
             // smaller than the box's thousandth step was marched round in seven steps, passed its
@@ -919,7 +931,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             // hole cut twice from each face's area. A step shortened for its turn whose shorter
             // steps do not land (the tangent swinging about beside a touch, where a step shorter
             // still settles off its length) is taken as it was: the march no worse for the bound
-            let turn = landed.map(|(_,_,jy)| dot(along(&j,&t),unit(along(&jy,&null(&jy)))).abs());
+            let turn = landed.map(|(_,_,jy)| dot(ahead,unit(along(&jy,&null(&jy)))).abs());
             let (y,q,jy,turn) = match (landed,turn,turned) {
                 (Some((y,q,jy)),Some(c),_) if c < super::ssi::STEP_TURN && h > floor => {
                     turned = Some((y,q,jy,h));
@@ -929,9 +941,10 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
                 (Some((y,q,jy)),Some(c),_) => (y,q,jy,c),
                 (None,_,Some((y,q,jy,ht))) => { h = ht; (y,q,jy,0.) }
                 (None,_,None) if h > floor => { h *= 0.5; continue }
+                _ if behind.is_some() => { let (y,q,jy,hb) = behind.unwrap(); h = hb; (y,q,jy,0.) }
                 _ => { why(if next.is_none() { "no settling" } else { "no step its length" }); break }
             };
-            turned = None;
+            (turned,behind) = (None,None);
             if !inside(q) || !on_patches(q) || !in_boxes(&y) {
                 why(if !inside(q) { "out of the box" } else if !in_boxes(&y) { "out of its parameters" } else { "off a patch" });
                 // (the last step halved onto where it leaves: the branch ends on the patch's edge, or
@@ -1300,6 +1313,8 @@ pub(crate) struct Shared {
     /// each pair found to meet in no curve but rest on one another at a point alone
     /// (`ssi::meeting_resting`), in either order: that point (#994)
     rests: std::collections::BTreeMap<(usize,usize),V>,
+    /// the edges each pair's meeting is settled on (#976, `settle`), in either order
+    settled: std::collections::BTreeMap<(usize,usize),Vec<Curve>>,
     /// each index given a class of faces at once (`class`): two of one kind are apart by
     /// construction, read by no region (#994)
     classed: std::collections::BTreeSet<usize>,
@@ -1408,6 +1423,19 @@ impl Shared {
         self.given.entry((i.min(j),i.max(j))).or_default().extend(curves.iter().cloned());
         self.touches.entry((i.min(j),i.max(j))).or_default().extend(touches.iter().copied())
     }
+    /// Surface `i`: the first of its index.
+    pub(crate) fn surface(&self,i: usize) -> &Surface { &self.surfaces[i] }
+    /// **Surfaces `i` and `j`'s meeting settled on `edge`**, an operand's own edge they touch along,
+    /// and `curves` (#976, `boolean`'s `Arrangement::seamed`): given from here on, in either order,
+    /// whatever was found of it.
+    pub(crate) fn settle(&mut self,i: usize,j: usize,edge: Curve,mut curves: Vec<Curve>) {
+        self.settled.entry((i.min(j),i.max(j))).or_default().push(edge.clone());
+        curves.push(edge);
+        self.was_given.insert((i.min(j),i.max(j)));
+        for key in [(i,j),(j,i)] { self.meetings.insert(key,Ssi::Curves(curves.clone())); }
+    }
+    /// The edges surfaces `i` and `j`'s meeting is settled on (`settle`), in either order.
+    pub(crate) fn settled(&self,i: usize,j: usize) -> &[Curve] { self.settled.get(&(i.min(j),i.max(j))).map_or(&[],|v| &v[..]) }
     /// The points surfaces `i` and `j` are given to touch at beside their curves (#942 F3), in
     /// either order: none where none were given.
     pub(crate) fn given_touches(&self,i: usize,j: usize) -> Vec<V> { self.touches.get(&(i.min(j),i.max(j))).cloned().unwrap_or_default() }

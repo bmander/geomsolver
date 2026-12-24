@@ -128,7 +128,7 @@ no area that the flips about it turn over, and the triangulation folds on itself
 
 ## No two faces draw one diagonal
 
-**Gate:** in the solver's suite
+**Gate:** `mesh_sides::a_lens_thinner_than_the_bar_is_meshed_closed`, and in the solver's suite
 `frame_cluster::a_seat_tube_its_top_tube_and_both_stays_write_one_closed_mesh`.
 
 **No two faces draw one diagonal**: each face is triangulated alone, its boundary's samples shared
@@ -136,8 +136,10 @@ by id, so two faces may each join the same two samples by an inner side (two sam
 share, not neighbours along it, cutting off the sample between) — a side of the written mesh four
 triangles meet at, which a strict reader of an STL refuses though the B-rep is sound.  Once every
 face is meshed, each face past the one that keeps such a side has its two triangles split at the
-side's middle (`mesh::split_shared_diagonals`); a mesh with no such side is untouched, so a placed
-copy's mesh is still a fresh evaluation's (`bindings`).
+side's middle (`mesh::split_shared_diagonals`), the side the new half takes with it listed from then
+on as that half's, for it may be shared too: left the old one's, it was split for its other triangle
+alone, and a lens thinner than the bar was meshed open; a mesh with no such side is untouched, so a
+placed copy's mesh is still a fresh evaluation's (`bindings`).
 
 ## Edge sampling and curve::tessellate test quarter points, since a midpoint misses a cubic's S-bend
 

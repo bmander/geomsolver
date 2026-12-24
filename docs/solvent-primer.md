@@ -145,14 +145,11 @@ K minimizes E | K maximizes E           a free curve's energy                   
 [NAME :=] Component(ARGS) [in REF]      an instance                                  (1.8)
 component NAME(FORMALS) { statement* }  a definition: a function of its inputs         (1.8)
 a WORD(PARAMS) b := RELATION | { ... }  a relation word                              (1.9)
-repeat N [as i] { ... }                 N unrelated copies                           (1.7)
-cycle N [as i] { ... }                  N copies that close; `next`, `prev` in scope
-ring N about C { ... }                  N copies, each the first turned about C
-repeat e in CHAIN [as i] { ... }        a copy per link of a named chain (`cycle e in` closes)
-repeat e in FACE [as i] { ... }         a copy per edge of a face's walk          (1.7)
-cycle (a, b) in (W1, W2) { ... }        walks in step: link k of each in copy k   (1.7)
-repeat a in SOLID { ... }               a copy per face of a solid                   (1.14)
-repeat h in LIST [as i] { ... }         a copy per item of a list, `h` the item      (1.7)
+(repeat | cycle) HEAD [as i] { ... }    copies; a `cycle`'s close, `next` and `prev` in scope (1.7)
+                                        HEAD: N | a in SEQ | (a, b) in (SEQ, SEQ), in step
+                                        SEQ: a named chain, a face's walk, a list, a solid's
+                                        faces (1.14; `repeat` alone: they have no order)
+ring N about C [as i] { ... }           N copies, each the first turned about C
 when COND { ... }                       made once where COND holds, else not at all  (1.7)
 LHS <= RHS | LHS >= RHS                 in a set's body: a bound on measurements     (1.14)
 NAME := trace(INSTANCE.POINT over FORMAL in (A, B))   a curve                         (1.10)
@@ -603,12 +600,17 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
 - A word without a marker relates without welding: `(l1 := line(a, b)) perpendicular
   (l2 := line(c, d))` is two separate lines at a right angle.
-- At a corner with an element declared elsewhere, the declared side names the shared point:
-  `(t := line(p3, k.start)) -> tangent k`.
+- **Elements declared elsewhere meet the same way**: `l1 := line`, `l2 := line`, `l1 -> l2` is
+  `(l1 := line) -> (l2 := line)`, three points and one shared, wherever the declarations stand;
+  `a -> b -> c -> close` seals a loop of names and `l1 -> tangent k` is tangent at the corner. A
+  point either declaration names is the corner; two different ones are E040. A side declared in the
+  chain may still say where: `(t := line(p3, k.start)) -> tangent k`.
 - `-> close` seals the loop back to the first link. Links may be anonymous:
   `line -> tangent arc -> tangent line` is a whole contour with no names, and an anonymous link
   may stand in parentheses as a named one does, `(line(a, b)) -> round(r: 4mm) (line(b, c))`
   (0.219).
+- With no `->`, a bare element keyword is a name (0.239): `p distance(r) axis` relates `p` to the
+  formal `axis`, and is E101 where nothing is called so. Write `a equal line()` to declare one there.
 - `equal` is polymorphic (length or radius); `a equal b equal c` is two statements.
 - `profile := … -> close` names the traversal, which a solid can sweep (1.14); its edges keep
   their own names. Every joint in a named chain carries `->`.
@@ -825,8 +827,7 @@ in std.front {
 **Repetition over a chain.** `repeat e in CHAIN { … }` makes one copy per link of a named chain, in
 walk order, `e` that copy's edge — an operand, a field (`e.p1`), an argument. The chain may be open
 or closed and reached through an instance or group (`refs.pinion.profile`); `cycle e in CHAIN`
-closes and is refused on an open chain. A hole at every edge's midpoint, sized by index
-(`holes.sv`):
+closes and is refused on an open chain. A hole at every edge's midpoint, sized by index:
 
 ```
 unit mm
@@ -854,7 +855,8 @@ in std.front {
 }
 ```
 
-`solventc --where '#22.2.hole' holes.sv` (the block is statement 22; copy 2 is edge `cd`):
+Saved as `holes.sv`, `solventc --where '#22.2.hole' holes.sv` reads it (the block is statement 22;
+copy 2 is edge `cd`):
 
 ```
 holes.sv: solved
@@ -1667,11 +1669,11 @@ eye's picture plane; depth stays the constraints'.
   plane.
   A point whose seed has a `z`, that a `fix` holds whole, or that is claimed on the plane, stays
   in space.
-- **A point on a curve drawn in a plane is in that plane**: `m coincident g`, `g` a spline or a
-  traced curve drawn in `P` and `m` standing in space, draws `m` in `P` as `m coincident P` would,
-  and `g tangent l` draws a line's free ends there — so a word handed `g` need not be handed its
-  plane. Neither curve has a contact in space, so a point kept there (a `z` seed, a `fix`) is
-  E062, saying what keeps it. A circle or an arc keeps its contact in space.
+- **A point on a curve drawn in a plane is in that plane**: `m coincident g`, `g` a spline, a traced
+  curve or a planar envelope (0.240) drawn in `P` and `m` standing in space, draws `m` in `P` as `m
+  coincident P` would, and `g tangent l` draws a line's free ends there — so a word handed `g` need
+  not be handed its plane. None of them has a contact in space, so a point kept there (a `z` seed,
+  a `fix`) is E062, saying what keeps it. A circle or an arc keeps its contact in space.
 - **A point may be drawn in two planes**: `O := point in P, G` lies on their common line, and each
   plane's geometry reads it as its own (`arc(center: O)` drawn in `G` is `G`'s). It is what two
   views tied by `project` say, said once. The same plane twice is E040, parallel planes E061 —
@@ -2364,13 +2366,9 @@ then `sec := prof mapped(o -> st.n.origin, x -> tw.t) in st.n` carries every cor
 `prof` into `st.n` by the similarity taking `o` and `x` (the section's frame, `reach` apart) to the
 origin and `tw.t`. A `reach` that runs with `s` scales it; the edges keep their names (`sec.ab`), an
 arc or a circle its radius scaled (two pairs only), and `mirror: true` gives a handed pair's other
-hand, wound as its source (`lofts/tapered.sv`, `hub_motor/motor/cover.sv`). For a section written
-as coordinates, `p scaled(du: 10, dv: 5, scale: 0.5, s: s) st.n` places a corner shrinking to half
-and `scaled_radius(r: 8mm, scale: 2, s: s) k` a radius (`use std.stations (scaled, scaled_radius)`);
-each runs its total linearly, and the word given another fraction runs another law (`s: 3 * s^2 - 2
-* s^3` eases it). A `when` cannot read `s` (it is made once); write a law in pieces with `min`,
-  `max`
-or `abs`.
+hand, wound as its source (`lofts/tapered.sv`, `hub_motor/motor/cover.sv`). `Twisted` runs its total
+linearly, and given another fraction runs another law (`s: 3 * s^2 - 2 * s^3` eases it). A `when`
+cannot read `s` (it is made once); write a law in pieces with `min`, `max` or `abs`.
 
 **A screw.** `std.stations.Helix(std.top, pitch: 4mm, turns: 3, s: s)` is `std.top` carried by the
 screw about its normal to `360deg · turns · s` — turned that much and lifted `pitch · turns · s`
@@ -3690,9 +3688,9 @@ whose face the source is (`by:`), then the blank after `within`. Both are region
 ```
 pinion_flank := envelope(mill.inner_flank over t in (-60deg, 60deg), under: gear_turn,
                          seen_from: pinion_turn)
-pinion_flank regular(by: gear_tooth.crown) within pinion_blank.material   // no fold: >= 0
-pinion_flank regular(>= 0.3, by: gear_tooth.crown) within pinion_blank.material
-pinion_flank regular(0.3, by: gear_tooth.crown) within pinion_blank.material  // solves a setting
+pinion_flank regular(by: gear_tooth.crown) pinion_blank.material   // no fold: >= 0
+pinion_flank regular(>= 0.3, by: gear_tooth.crown) pinion_blank.material
+pinion_flank regular(0.3, by: gear_tooth.crown) pinion_blank.material  // solves a setting
 ```
 
 With no number, or a `>=`, it is a check the solve reports broken (`bound broken`) and does not

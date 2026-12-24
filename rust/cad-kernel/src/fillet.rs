@@ -1080,6 +1080,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // vertex, `r` from each face
     let mut trims: Vec<(Trim,Vec<usize>,V)> = Vec::new();
     let mut pivots: Vec<Pivot> = Vec::new();
+    let mut mitred: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
     for &v in &stops {
         let p = b.vertices()[v as usize].p;
         let m = [0,1].map(|k| scale(toward(k,p),-1.));
@@ -1092,7 +1093,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
         // (where the run turns at a shallow crease and goes on, `turning`'s, it is cut off at the
         // mitre there, the next run's piece taking on from it)
         let mitre = match turns { Some(_) => mitre_at(b,&uses,&sides_faces,&chain,v,&surfaces,sides,c,r,concave,&names())?,None => None };
-        let mitre = mitre.map(|(g,cut,pivot)| { pivots.extend(pivot); (g,cut) });
+        let mitre = mitre.map(|(g,cut,pivot)| { pivots.extend(pivot); mitred.insert(v); (g,cut) });
         let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names(),r,concave,&section,mitre)?;
         trims.push((trim,faces,c));
     }
@@ -1277,8 +1278,11 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     let on_spine = |u: f64| { let c = spine.point(t0+span*u); (c,[toward(0,c),toward(1,c)]) };
     // (a stretch may run to an end where the run goes on tangent into the next, which takes on there)
     let open = [0,1].map(|j| ends.get(j).is_some_and(|e| e.trim.cuts.iter().any(|c| matches!(c,Cut::Section {..}))));
+    // (and one against a lip to an end a face cuts off, the ball rolling on past it: at a crease the
+    // run turns at, the next run is cut where the ball touches the faces, not the lip)
+    let cut = [0,1].map(|j| ends.get(j).is_some_and(|e| !open[j] && !e.trim.cuts.is_empty() && !mitred.contains(&e.trim.vertex)));
     let spills = !beside.is_empty() && {
-        let (o,l) = overrun::overruns(b,&beside,&on_spine,r,tol,open,concave);
+        let (o,l) = overrun::overruns(b,&beside,&on_spine,r,tol,open,cut,concave);
         !o.is_empty() || !l.is_empty()
     };
     if spills && ends.is_empty() {
@@ -1310,7 +1314,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // (where a contact runs across a seam, the ball there on the face beyond's offset, read again
     // along the guide; and where it runs against a lip, along the other side's offset to the ball
     // the lip holds)
-    let (over,lips) = if spills { overrun::overruns(b,&beside,&on_guide,r,tol,open,concave) } else { (Vec::new(),Vec::new()) };
+    let (over,lips) = if spills { overrun::overruns(b,&beside,&on_guide,r,tol,open,cut,concave) } else { (Vec::new(),Vec::new()) };
     let meetings: Vec<super::geom::Traced> = over.iter().map(|o| {
         let mut s = [oa.clone(),ob.clone()];
         s[o.k] = o.offset.clone();
@@ -3297,6 +3301,18 @@ pub fn goes_on(b: &Brep,g: usize,p: V,m: [V;2]) -> bool {
     (0..2).any(|k| tangent(m[k],n))
 }
 
+/// **Which way faces `f` and `g` of `b` fold along their edge `e` at `q`**: the way into `f` from it
+/// along `g`'s outward normal, under nought where the edge is convex and over it where reflex.
+/// None where the edge bounds either more than once, or not at all.
+fn fold(b: &Brep,e: usize,q: V,f: usize,g: usize) -> Option<f64> {
+    let EdgeCurve::Curve(c) = &b.edges()[e].curve else { return None };
+    let mut on = b.faces()[f].loops.iter().flatten().filter(|c| c.edge.index() == e);
+    let (Some(used),None) = (on.next(),on.next()) else { return None };
+    let t = unit(c.tangent(c.inverse(q)));
+    let n = unit(b.faces()[f].outward_gradient(q));
+    Some(dot(unit(cross(n,if used.reversed { scale(t,-1.) } else { t })),unit(b.faces()[g].outward_gradient(q))))
+}
+
 /// **The faces beyond a run's end** (#994): of a run between the faces `sides` ending at vertex
 /// `v` (`m` its two sides' normals there, `leaving` its way into the run from `v`, `by[e]` the faces
 /// edge `e` bounds), its end faces are those at `v` besides the sides that go on from neither
@@ -3305,12 +3321,25 @@ pub fn goes_on(b: &Brep,g: usize,p: V,m: [V;2]) -> bool {
 /// side a rounded arm ends on), from a vertex of the end reached so far, is followed to its other
 /// vertex, and every face there besides the sides that faces on past the end (`faces_on`), and
 /// that a closed form reads (`cuts_off`), ends the run too — a slope over a sliver a cut left at a
-/// vane's toe — holding the run on its material's side, behind it.  Each such face, with the
-/// vertex it was reached at, in the order met.  One rule for the construction (`end_at`'s cuts)
-/// and the field (`BodyFaces::end_faces`), so the two cannot disagree on which faces end a run.
+/// vane's toe — holding the run on its material's side, behind it; but none that meets a side of a
+/// convex run at a reflex edge, where the material goes on past the side and the ball rolls on
+/// against the edge (`overrun`'s lip: a boss over the end of a wall's foot, #952).  Each such face,
+/// with the vertex it was reached at, in the order met.  One rule for the construction (`end_at`'s
+/// cuts) and the field (`BodyFaces::end_faces`), so the two cannot disagree on which faces end a run.
 pub fn beyond_end(b: &Brep,by: &[Vec<usize>],sides: &[usize],v: u32,m: [V;2],leaving: V,size: f64)
     -> Vec<(usize,u32)> {
     let p = b.vertices()[v as usize].p;
+    // (a convex run is a ball's inside the material: across a reflex edge of a side the material
+    // goes on, and the ball with it)
+    let folds_at = |w: VertexId,f: &dyn Fn(usize) -> bool,g: &dyn Fn(usize) -> bool| {
+        let q = b.vertices()[w.index()].p;
+        (0..b.edges().len()).filter(|&e| b.edges()[e].v.contains(&w)).find_map(|e| {
+            let (&x,&y) = (by[e].iter().find(|&&x| f(x))?,by[e].iter().rev().find(|&&y| g(y))?);
+            if x == y { None } else { fold(b,e,q,x,y).filter(|d| d.abs() > MIN_TURN.dsin()) }
+        })
+    };
+    let side = |f: usize| sides.contains(&f);
+    let convex = folds_at(VertexId(v),&side,&side).is_some_and(|d| d < 0.);
     let mut ending: Vec<usize> = others_at(b,by,sides,v).into_iter().filter(|&f| !goes_on(b,f,p,m)).collect();
     let (mut reached,mut beyond): (Vec<VertexId>,Vec<(usize,u32)>) = (vec![VertexId(v)],Vec::new());
     let mut k = 0;
@@ -3331,6 +3360,7 @@ pub fn beyond_end(b: &Brep,by: &[Vec<usize>],sides: &[usize],v: u32,m: [V;2],lea
                 let face = &b.faces()[g];
                 let out = face.outward_gradient(q);
                 if ending.contains(&g) || !faces_on(out,leaving) || !cuts_off(&face.surface) { continue }
+                if convex && folds_at(w,&side,&|f| f == g).is_some_and(|d| d > 0.) { continue }
                 ending.push(g);
                 beyond.push((g,w.raw()));
             }

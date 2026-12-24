@@ -18,17 +18,28 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
+- A generating sweep's fold (row E3) is read in closed form at each
+  contact, not by differences of its neighbours' contacts: the same
+  admissions, and a contact whose neighbour could not be read is asked too.
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are
   read as crossing: they were read as touching there alone, and their
   common part lost. Tips off a touch by more than about 1e-9 of an angle
   may be refused as nearly touching, where they were read as a touch.
+- A meeting marched from beside a touch goes on past it: its first step
+  could land behind its start, and the branch was called closed and
+  ended short. A half turn of a band in common with a rolled round was
+  refused, "kept on one side of a plane and dropped on another".
 - The round of a smooth crease gives the Booleans its contact with each
   sheet it runs along, as it did with each plane and quadric: a rim round
   a hull's walls was refused.
 - `Located::patch_gap`: how far a face is at least, read tile by tile: a
   wall bending round a hull is within no box of the size of the hull.
+- A round whose ball touches other faces of a smooth side than its crease
+  runs along is built: a boss's foot beside a housing's rounded corner,
+  under its rounded rim, was refused, or rolled on the wall's plane past
+  its edge and 0.8% too large.
 - A copy of a boundary shares what is kept of it (its nets, the balls
   rolled along its creases) until either is changed, and a ball is rolled
   along a whole smooth crease once however many runs of it are asked.
@@ -54,6 +65,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A round's piece gives the Booleans its contact with a sheet too, where
   the contact lies on the sheet all along: the search for places a canal
   touches the sheet it rolls on ran for minutes.
+- A solid standing on a face whose neighbours are tangent to it only to the
+  rounding of what they are drawn through (a boss on a lobe of a blended
+  outline kept to five decimals) is combined: it was refused.
 - A traced meeting one smooth cubic is left off is fitted piece by piece
   between the knots where either surface's curvature jumps.
 - A flat root beside its edge's own end is that end, where a face of the
@@ -63,6 +77,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   and a ray reads a rational net of many spans span by span.
 - `query::Located::last_crossed`: where a ray last crosses a solid's
   boundary within a reach, in one reading.
+- A sheet whose two sides leave a corner along one another, crossed within
+  the tolerance of both, is split: "a bspline's pieces do not close". The
+  spiroid's worm parted at one turn of its phase was refused for it.
 - A refused Boolean's operands, the meetings they give among them, are
   written where `Context::dumping_to` says a failed build is, and made
   again alone by the example `boolean_replay`.
@@ -165,6 +182,16 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Faces left in one plane by thousands of tools are read for one surface
   once each, not each against every other, and cones and tori are swept
   by a key as planes, cylinders and spheres are.
+- A ball rolls on against a lip to the end that cuts the run off, and a face
+  over that end the body goes on past (a boss over the end of a wall's foot)
+  ends the run no more: a round there took a sliver of itself, in silence.
+- A trace running on past the end of one it otherwise lies on is kept:
+  two sheets touching inside both lost the branch that reached the touch,
+  and their union did not close.
+- A march whose tangent turns about at a sheet's crease goes on, where
+  the two surfaces stand well apart there; it was refused as a touch.
+- A thin part whose two faces draw the same diagonals, a lens thinner
+  than the bar, is meshed closed: sides of it were split on one side only.
 
 ## [0.42.2] - 2026-12-22
 

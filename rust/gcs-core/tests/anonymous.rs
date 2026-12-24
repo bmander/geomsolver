@@ -410,3 +410,102 @@ fn an_anonymous_declaration_in_a_component_instances_cleanly() {
     let e = read("use std\ncomponent Strut() {\n  p := point\n  fix((0, 0)) p\n  q := point\n  fix((10, 0)) q\n  line(p, q)\n}\nin std.front {\ns1 := Strut()\ns2 := Strut()\n}\n");
     assert_eq!((e.sketch.points.len(), e.sketch.lines.len()), (4 + STD_POINTS, 2));
 }
+
+/// **A bare element keyword is a name where an operand is wanted** (#107): it reads the formal it
+/// names, on either side of a relation, dotted, between two relations, with a trailing clause and
+/// after a prefix word — and no element nobody wrote is made of it.
+#[test]
+fn a_keyword_as_an_operand_reads_the_formal_it_names() {
+    let made = |body: &str, call: &str| {
+        let src = format!("use std\nunit mm\ncomponent C(axis: line, circle: circle, q: point) \
+            {{\n{body}\n}}\n{}", front(&format!("a := point\nb := point hint((9, 1))\ng := line(a, b)\n\
+            k := circle hint(r: 4)\n{call}\n")).replace("use std\n", ""));
+        let (p, errs) = parse(&src);
+        assert!(errs.is_empty(), "{body}: {errs:?}");
+        let e = elaborate(&p);
+        // a body that says something of its arguments alone is E109, a rule of its own (PT3): what
+        // is read here is what each keyword was taken for
+        assert!(e.errors().all(|d| d.code.as_str() == "E109"), "{body}: {:?}", e.diags);
+        (e.sketch.points.len() - STD_POINTS, e.sketch.lines.len(), e.sketch.circles.len(),
+         e.sketch.constraints.len())
+    };
+    let bare = made("", "c := C(g, k, a)");
+    assert_eq!((bare.0, bare.1, bare.2), (3, 1, 1));
+    for (body, rows) in [
+        ("q distance(3mm) axis", 1),
+        ("axis tangent circle", 1),
+        ("axis.p1 distance(4mm) circle.center", 1),
+        ("radius(5mm) circle", 1),
+        ("horizontal axis", 1),
+        ("q distance(3mm) axis tangent circle", 2),
+        ("q coincident axis hint(t: 0.4)", 1),
+        ("m := line(q, axis.p2)\nm equal axis", 1),
+    ] {
+        let got = made(body, "c := C(g, k, a)");
+        let lines = 1 + body.contains("m :=") as usize;
+        assert_eq!((got.0, got.1, got.2), (3, lines, 1), "{body}: nothing is minted");
+        assert_eq!(got.3 - bare.3, rows, "{body}");
+    }
+    // the set of #101: its formal keeps the name `axis`
+    let e = read(&format!("use std\nunit mm\ncomponent Tube(axis: line, r: Length) := {{ p | p distance(r) \
+        axis }}\n{}", front("a := point\nb := point hint((9, 1))\ng := line(a, b)\nq := point \
+        hint((3, 3))\nq in Tube(g, r: 3mm)\n").replace("use std\n", "")));
+    assert_eq!((e.sketch.points.len() - STD_POINTS, e.sketch.lines.len(), e.sketch.axes.len()),
+               (3, 1, read("use std\n").sketch.axes.len()));
+}
+
+/// Naming nothing, it is refused at itself, saying how one is declared; where it declares — in a
+/// chain `->` threads, written with parentheses or a clause, a whole statement or a prefix's whole
+/// operand — it does as it did.
+#[test]
+fn a_keyword_that_names_nothing_is_refused_and_a_declared_one_is_not() {
+    for stmt in ["a distance(3mm) line", "line equal g", "g equal line", "a coincident axis",
+                 "line.p1 coincident a"] {
+        let src = format!("unit mm\n{}", front(&format!("a := point\nb := point hint((9, 1))\n\
+            g := line(a, b)\n{stmt}\n")));
+        let src = src.replace("unit mm\nuse std", "use std\nunit mm");
+        let (p, errs) = parse(&src);
+        assert!(errs.is_empty(), "{stmt}: {errs:?}");
+        let e = elaborate(&p);
+        // said as any name nothing bears is, the relation left without its operand after it
+        let d: Vec<_> = e.errors().collect();
+        assert_eq!(d.iter().filter(|d| d.code.as_str() == "E101").count(), 1, "{stmt}: {d:?}");
+        let kw = if stmt.contains("axis") { "axis" } else { "line" };
+        assert!(d[0].code.as_str() == "E101" && d[0].span.slice(&src).starts_with(kw), "{stmt}: {d:?}");
+        assert!(d[0].message.contains(&format!("declare one with parentheses, `{kw}(…)`")), "{}", d[0].message);
+    }
+    for (stmt, points, lines) in [
+        ("line", 2, 1), ("horizontal line", 2, 1), ("l := horizontal line", 2, 1),
+        ("line -> line -> line", 4, 3), ("line -> equal -> line", 3, 2), ("line equal -> line", 3, 2),
+        ("l := line\nl equal line()", 4, 2),
+        ("l := line\nl equal horizontal line", 4, 2),
+        ("k := circle\nk equal circle hint(r: 4)", 2, 0),
+    ] {
+        let e = read(&front(&format!("{stmt}\n")));
+        assert_eq!((e.sketch.points.len() - STD_POINTS, e.sketch.lines.len()), (points, lines), "{stmt}");
+    }
+}
+
+/// A label in a declaration's brackets names one of the kind's fields, each given once, and a kind
+/// made of nothing takes no brackets.  Any of these was read by its place, or dropped, and an axis
+/// given an item overflowed.
+#[test]
+fn a_label_that_is_no_field_is_refused() {
+    let refused = |decl: &str, want: &str| {
+        let (_, errs) = parse(&format!("p := point\nq := point\nx := {decl}\n"));
+        assert!(errs.iter().any(|e| e.message.contains(want)), "{decl}: {errs:?}");
+    };
+    refused("axis(origin: p)", "an axis is made of nothing");
+    refused("axis(p)", "an axis is made of nothing");
+    refused("line(p1: p, p9: q)", "a line takes `p1:`, `p2:`, and no `p9:`");
+    refused("circle(centre: p)", "a circle takes `center:`, and no `centre:`");
+    refused("plane(u: std.x, w: std.y)", "and no `w:`");
+    refused("line(p1: p, p1: q)", "`p1:` is given twice");
+    refused("line(p, p1: q)", "`p1:` is given twice");
+    refused("line(p2: p, q)", "`p2:` is given twice");
+    for good in ["line(p1: p, p2: q)", "line(p2: q, p1: p)", "line(p, p2: q)", "line(p, q)",
+                 "axis hint(dir: (0, 0, 1))"] {
+        let (_, errs) = parse(&format!("p := point\nq := point\nx := {good}\n"));
+        assert!(errs.is_empty(), "{good}: {errs:?}");
+    }
+}
