@@ -238,6 +238,10 @@ pub fn to_json(sk: &Sketch) -> Json {
             if sk.arc_reversed(i) {
                 o.set("reversed", true.into());
             }
+            // walked from its end by a chain (#363 S4, #528)
+            if sk.walked_back.contains(&(i as u32)) {
+                o.set("walked_back", true.into());
+            }
             // drawn in the plane through points in space (#363 S6), only where it is
             if let Some(r) = round {
                 o.set("round", round_json(r));
@@ -605,6 +609,9 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
         sk.arcs[ai].class = read_class(a);
         if a.get("reversed").is_some_and(|v| v.as_bool()) {
             sk.reversed.insert(ai as u32);
+        }
+        if a.get("walked_back").is_some_and(|v| v.as_bool()) {
+            sk.walked_back.insert(ai as u32);
         }
     }
     for s in d.get("splines").unwrap_or(&empty).arr() {

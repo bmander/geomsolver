@@ -307,6 +307,46 @@ fn a_copied_rope_hangs_again() {
 
 
 
+/// **An energy is pasted into another unit** (#132): the numbers in an integrand's text carry the
+/// units they were stated in — a value's (`R := 1in`), a literal's (`0.5in`), one with none a
+/// ratio, which the text's own dimensions hold it to — so nothing in it is converted, only read
+/// again in the unit it lands in, and a drawing in inches pasted into one in millimetres is the same curve, 25.4 times as many of its unit
+/// across.  Both where the energy settles the length (a great circle, seen stereographically from a
+/// sphere of radius `R`), which is the curve's own number and is converted, and where the length is stated and
+/// the energy is two terms.
+#[test]
+fn an_energy_with_lengths_in_it_is_pasted_between_units() {
+    for energy in [
+        "k minimizes integral(2 / (1 + (p.x^2 + (p.y + 0.5in - 12.7mm)^2) / R^2) over p)\n",
+        "length(1.9in) k\n\
+         k minimizes integral((p.y + 0.5in) / R over p)\n\
+         k minimizes 0.25 * integral(p.x^2 / 1in^2 over p)\n",
+    ] {
+        let src = format!(
+            "unit in\nuse std\nR := 1in\nin std.front {{\n  a := point\n  b := point\n  \
+             fix((-0.9in, -0.3in)) a\n  fix((0.7in, -0.2in)) b\n  k := curve(a, b)\n}}\n{energy}");
+        let e = solved(&src);
+        let bent = samples(&e.sketch, 0).iter().map(|p| (p.1 + 0.25).abs()).fold(0.0, f64::max);
+        assert!(bent > 0.1, "the energy bends the curve: {bent}");
+        let all: Vec<EntRef> = (0..e.sketch.points.len())
+            .map(EntRef::point)
+            .chain((0..e.sketch.curves.len()).map(|i| EntRef::new(EntKind::Curve, i)))
+            .collect();
+        let clip = gcs_core::graft::copy(&e.sketch, &all);
+        // into a document of its own, and into one with an energy of the same words already
+        for (mut dst, k) in [(solved("unit mm\nuse std\n").sketch, 0),
+                             (solved(&src.replace("unit in", "unit mm")).sketch, 1)] {
+            gcs_core::graft::paste(&mut dst, &clip, 0.0, 0.0);
+            let r = solve(&mut dst, SolveOpts::default());
+            assert!(r.success, "{}", r.message);
+            for (p, q) in samples(&dst, k).into_iter().zip(samples(&e.sketch, 0)) {
+                assert!((p.0 - 25.4 * q.0).hypot(p.1 - 25.4 * q.1) < 1e-6,
+                        "{energy}{k}: {p:?} against {q:?}");
+            }
+        }
+    }
+}
+
 /// A rope shorter than the distance between its ends has no shape.  No row reads its shape — the
 /// curve is a function of its ends and length, and here there is none — so the verdict says it:
 /// the statement is answered `unsolved`, and the rope draws nothing.  Never a crash, never a shape

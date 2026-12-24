@@ -73,10 +73,14 @@ pub fn maximizes(c: &Constraint) -> bool {
 pub const MAX_SLIDES: usize = (crate::tape::MAX_VARS - 6) / 4;
 
 /// The definition key an energy's Lagrangian is shared under: its terms as written, signed, and
-/// how many pegs its curves pass and lines they touch (which set its contacts' constant widths).
-fn key_of(terms: &[(f64, String)], maximize: bool, pegs: usize, slides: usize) -> String {
+/// how many pegs its curves pass and lines they touch (which set its contacts' constant widths) —
+/// and the unit it was compiled in, since a length in its text (`(1in)^2`) is a number of that: one
+/// a paste brings from a document in another is no definition of this one's (#132).
+fn key_of(terms: &[(f64, String)], maximize: bool, pegs: usize, slides: usize,
+          units: crate::units::Units) -> String {
     let t: Vec<String> = terms.iter().map(|(c, s)| format!("{c}*({s})")).collect();
-    format!("extremal:{}:{pegs}:{slides}:{}", if maximize { "max" } else { "min" }, t.join("+"))
+    let way = if maximize { "max" } else { "min" };
+    format!("extremal:{way}:{pegs}:{slides}:{}:{}", units.name(), t.join("+"))
 }
 
 /// One free curve's energy, as `Sketch::settle_variational` last read it.
@@ -209,7 +213,7 @@ impl Sketch {
         // each curve's definition, compiled once per energy as written
         for (&i, en) in &energies {
             let ts = terms.get(&i).cloned().unwrap_or_default();
-            let key = key_of(&ts, en.maximize, en.pegs.len(), en.slides.len());
+            let key = key_of(&ts, en.maximize, en.pegs.len(), en.slides.len(), self.units);
             let def = match self.curve_defs.iter().position(|d| d.name == key) {
                 Some(d) => d,
                 None => {

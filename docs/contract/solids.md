@@ -629,7 +629,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   tolerance stays `1e-9`; never conflate them.  `triangles` fans **from a corner where a piece has
   only corners, and from the centroid where it does not** (a vertex fan's zero-area sub-edges,
   dropped, re-open the T-junctions).  The test is per piece: has this polygon a vertex that is
-  not a corner?
+  not a corner — one within the weld's tolerance of its neighbours' line, a length, since the
+  rounding of the coordinates is one: read against its sides alone, a sliver 1e-4 long passed for
+  a triangle and wound as the rounding of coordinates near 80 fell, against its own normal
+  (#119)?  A piece no wider than the tolerance has its corners stitched into its own long edge and
+  goes out along it and back; `weld` takes out what a piece walks out and straight back
+  (`unfolded`), each edge with its own reverse, so its neighbours meet and nothing opens
+  (`mesh::every_triangle_winds_as_its_normal_says`).
   **Grouping** is `mesh::grouped`: triangles in face-path order, a normal per vertex — the
   facet's own where flat, averaged where the face is `smooth`.  Across the ABI as **buffers plus a
   small table** (`gcs_solid_mesh`, `gcs_solid_normals`, `gcs_solid_faces_json`), all reading one
@@ -1002,8 +1008,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   seed in `infer`), a frame along it (`guide::Path::read`), a seed's step along it; `graft`, the
   JSON (`"reversed"`) and the lifted text (`sense: cw`, ends as written) keep it.  A clockwise
   half turn was E060 through [0.218]; it is the half clockwise from its start now, as a
-  counter-clockwise half turn is the half counter-clockwise (#952), and only an arc a chain walks
-  from its end, drawn turned back, refuses one.  `tests/clockwise_arc.rs`: the issue's arc and its ring at 9 unknowns
+  counter-clockwise half turn is the half counter-clockwise (#952).  `tests/clockwise_arc.rs`: the issue's arc and its ring at 9 unknowns
   and no plane more, a free radius named as the arc's, the names, a tangency at `start` and
   `t == 0.25` against the counter-clockwise arc's `end` and `0.75`, a copy, the JSON and the
   lifted text read back.  **One a chain enters at its start is so too** (#952): it was drawn in
@@ -1017,14 +1022,21 @@ placement carries inside the blank; CLI test readers zero the offset.
   is the face `face(a, k, b, l)` is (`a_closed_chain_through_a_clockwise_arc_is_a_face`).  **A chain walks an arc it
   enters at its end from there** ([0.129]): `program::entities::walked_back` reads each named
   chain before the arcs are drawn — an arc whose end the link before leaves at, or, first, whose
-  start the link after enters at — and `arcs_in_space` draws it from its end: start and end
-  swapped and its turn reversed (in a plane `sense:` toggled, so it is drawn in its plane turned
-  over or not; in space the plane through its points faces the other way), the same arc, so
-  `validate_chain`, the joints' `at: start|end` and a family running it forward read it entered
-  at its start.  `Sketch::walked_back` keeps the names: `resolve::follow` reads `start`/`end` of
-  such an arc swapped, so `k.start` is the point written.  The parser threads a joint whose point
-  is an arc's written end (`thread`, both ends written); an arc two chains walk opposite ways is
-  E080.  `a_chain_walks_an_arc_it_enters_at_its_end_from_there`: the S-bend in `std.top` with its
+  start the link after enters at — and files it in `Sketch::walked_back`.  **In a plane it is
+  drawn as it is written** ([0.251], #528), on the drawing's own points, and
+  `Sketch::arc_runs_back` says it runs against the way it is drawn — as one said to turn clockwise
+  does, and one both does not — which is asked by what runs along it (`Path::read`, a fraction's
+  `t`, a seed's step, `validate_chain`), so a closed chain through it is a face and it may be a
+  half turn.  Through 0.250 it was drawn in its plane turned over on ends of its own, which met
+  neither neighbour of a face's walk (E080), and a half turn was E060.  In space `arcs_in_space`
+  draws it from its end (`Sketch::arc_turned_back`): start and end swapped, so the plane through
+  its points faces the other way.  An end's name is the end written either way: `resolve::follow`
+  reads `k.start`, and `relations::written_end` a tangency's `at: start|end`, swapped where the arc
+  is drawn from its end.  The parser reads which arcs a chain walks back before it threads a joint
+  (`chains::walks`, both ends written): each joint's word, a corner one side leaves unnamed and an
+  open joint's weld are at the end the chain meets, an arc left where it was entered names two
+  points, and a round takes no such arc.  An arc two chains walk opposite ways is E080.
+  `tests/arc_from_its_end.rs`.  `a_chain_walks_an_arc_it_enters_at_its_end_from_there`: the S-bend in `std.top` with its
   right turn written from `f` to `e` (declared in the chain, or named), Pappus, the names claimed;
   the bent pipe's second bend written clockwise from `f`, both tubes; the S-bend in space.
 - **A law is an expression in `s`** (§6.9 [0.103], #243 L5, finding 10).  A twist or a scale is a

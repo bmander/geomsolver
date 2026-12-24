@@ -298,6 +298,12 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   generating.md, #836) — is said against the picture as its export says it against a file, the
   exit unchanged (`a_sliver_is_said_against_each_file_and_picture`).  The PNG writer is the CLI's (`png.rs`, fixed-code
   deflate); it computes no geometry, and `tests/cli.rs` reads its pictures back.
+  **A `.svd` drawing's `--png` is its sheet** (#319, `gcs-cli/src/paper.rs`): the SVG the core
+  writes of it, rasterised, never a second layout, so the picture and `--output` are one sheet.  It
+  reads the elements the core's writer writes and refuses any other by name, so a new element in
+  the writer is given to it in the same change (`the_librarys_sheets_are_pictured`).  It has
+  `--size` and no other of a picture's words: a sheet lays out its own views
+  (`a_drawings_sheet_is_a_png`).
   **`--section PLANE` cuts what a picture draws** (`EvaluatedSolid::section`, solids.md): a view's
   word through the world origin, its normal toward that view's eye (`front` takes away what is
   nearer a front view's eye), or a model plane by its path, both read by the core

@@ -1660,9 +1660,69 @@ fn a_png_is_refused_what_it_cannot_draw() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("no solid called `nothing_here` to hide"));
     assert!(!png.exists(), "nothing is written");
-    let out = run(&[&doc("solid_pulley.svd"), "--png", png.to_str().unwrap()]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("PNG export selects geometry from a .sv model"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A drawing's `--png` is its sheet (#319): the page's own shape at the size asked, a line where
+/// the sheet draws one and white where it draws nothing, each output its own size, beside the SVG
+/// of the same run.
+#[test]
+fn a_drawings_sheet_is_a_png() {
+    let dir = std::env::temp_dir().join(format!("solventc-sheet-png-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("square.sv"), "use std\nin std.front {\n  a := point hint((0, 0))\n  \
+        b := point hint((40, 0))\n}\nab := line(a, b)\nfix((0, 0)) a\nfix((40, 0)) b\n").unwrap();
+    let source = dir.join("square.svd");
+    std::fs::write(&source, "model m from \"square.sv\"\nsheet s {\n  size (100mm, 50mm)\n  \
+        sketch v(m) at (30mm, 25mm)\n  label \"HH\" at (10mm, 10mm)\n  \
+        style m.ab { color: #0000ff }\n}\n").unwrap();
+    let at = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    let out = run(&[source.to_str().unwrap(), "--sheet", "s", "--output", &at("s.svg"),
+                    "--png", &at("s.png"), "--size", "400", "--png", &at("big.png")]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let (w, h, rgb) = read_png(&std::fs::read(at("s.png")).unwrap());
+    assert_eq!((w, h), (400, 200), "the page's shape, its longer side as asked");
+    let big = read_png(&std::fs::read(at("big.png")).unwrap());
+    assert_eq!((big.0, big.1), (1200, 600), "an output told no size takes the default");
+    let ink = |x: usize, y: usize| &rgb[3 * (y * w + x)..3 * (y * w + x) + 3];
+    let blue = |x: usize, y: usize| ink(x, y)[2] > 200 && ink(x, y)[0] < 90;
+    // the line is 40 mm long at four pixels a millimetre, level, in the page's middle
+    let row = (0..h).max_by_key(|&y| (0..w).filter(|&x| blue(x, y)).count()).unwrap();
+    let drawn = (0..w).filter(|&x| blue(x, row)).count();
+    assert!((155..=170).contains(&drawn), "the line is drawn {drawn} px long");
+    assert_eq!(ink(w - 1, h - 1), [255, 255, 255], "the page is white");
+    assert!((0..60).any(|y| (30..80).any(|x| ink(x, y)[2] < 128)), "the label is lettered");
+    assert!(std::fs::read_to_string(at("s.svg")).unwrap().starts_with("<svg"));
+    // what only a model answers is refused by name, and nothing is written
+    for (flags, why) in [(vec!["--stl", "x.stl"], "export selects geometry from a .sv model"),
+                         (vec!["--png", "x.png", "--view", "top"], "`--view` says how a .sv model"),
+                         (vec!["--solid", "a", "--png", "x.png"], "`--solid` says how a .sv model")] {
+        let file = at(flags.iter().find(|f| f.starts_with("x.")).unwrap());
+        let mut args = vec![source.to_str().unwrap()];
+        args.extend(flags.iter().map(|f| if f.starts_with("x.") { file.as_str() } else { f }));
+        let out = run(&args);
+        assert_eq!(out.status.code(), Some(1), "{flags:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains(why), "{flags:?}: {}",
+                String::from_utf8_lossy(&out.stderr));
+        assert!(!std::path::Path::new(&file).exists());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The picture refuses an element it does not know, so the library's sheets — solids, sections,
+/// curves, dimensions, prose — are each drawn whole.
+#[test]
+fn the_librarys_sheets_are_pictured() {
+    let dir = std::env::temp_dir().join(format!("solventc-sheets-png-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["solid_flange", "solid_pulley", "bracket", "belt_wrap", "nurbs", "portal_frame", "house"] {
+        let png = dir.join(format!("{name}.png"));
+        let out = run(&[&doc(&format!("{name}.svd")), "--png", png.to_str().unwrap(), "--size", "300"]);
+        assert_eq!(out.status.code(), Some(0), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        let (w, h, rgb) = read_png(&std::fs::read(&png).unwrap());
+        assert_eq!(w.max(h), 300);
+        assert!(rgb.iter().any(|&c| c < 200), "{name} has ink");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

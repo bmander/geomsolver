@@ -30,8 +30,16 @@ fn drills(n: usize) -> Brep {
 }
 
 #[test]
-fn a_plate_cut_by_four_hundred_drills_at_once_is_its_closed_form() {
-    let n = 20;
+fn a_plate_cut_by_four_hundred_drills_at_once_is_its_closed_form() { drilled(20); }
+
+/// The plate brep-bench's `scale/plate-drilled-with-ten-thousand-holes` drills: its twenty thousand
+/// caps on two planes, each read for its surface a few times and not against every other (#1171).
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about two minutes: a plate of ten thousand holes")]
+fn a_plate_cut_by_ten_thousand_drills_at_once_is_its_closed_form() { drilled(100); }
+
+/// A plate drilled by an `n` × `n` grid is its closed form, every face where it should be.
+fn drilled(n: usize) {
     let side = 4.*n as f64;
     let plate = block([0.;3],[side,side,2.]).unwrap();
     let cut = combined(&plate,&drills(n),Op::Cut,0.).unwrap();
