@@ -5,6 +5,6 @@ sheet drawing {
   size A4
   label "A LONG PIPE UNDER PRESSURE" at (14mm, 18mm)
   label "A quarter of its section read in plane strain: Lame's solution, exact there" at (14mm, 28mm)
-  sketch front(m) at (40mm, 110mm)
+  sketch front(m) at center (105mm, 160mm) scale fit (140mm, 200mm)
   dimensions in front
 }

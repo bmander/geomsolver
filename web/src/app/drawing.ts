@@ -75,11 +75,13 @@ export function renderDrawing(): boolean {
     const selected = sheets.get(source);
     sheet.replaceChildren(...info.sheets.map((s) => new Option(s, s)));
     if (selected && info.sheets.includes(selected)) sheet.value = selected;
-    svg = drawing.render(files[source], source, files, sheet.value || undefined);
+    const drawn = drawing.renderSheet(files[source], source, files, sheet.value || undefined);
+    svg = drawn.svg;
     viewport.show(`${source}\0${sheet.value}`);
     if (url) URL.revokeObjectURL(url);
     url = URL.createObjectURL(new Blob([paperPreview(svg)], { type: 'image/svg+xml' }));
-    image.src = url; message.textContent = '';
+    image.src = url;
+    message.textContent = drawn.warnings.map((w) => w.message).join('\n');
     return true;
   } catch (e) {
     svg = ''; image.removeAttribute('src'); message.textContent = (e as Error).message;
