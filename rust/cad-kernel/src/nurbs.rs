@@ -1192,6 +1192,10 @@ pub(crate) struct NetKept {
     /// Its knots within the domain of multiplicity at least the degree, along `u` and `v`: where it
     /// may crease (`geom::creased`), read at each step of a foot's search.
     pub(crate) joints: [crate::util::kept::Kept<Vec<f64>>;2],
+    /// How far its rate along `u` and `v` turns (`Net::bend_bound`).
+    bends: [crate::util::kept::Kept<f64>;2],
+    /// The plane its poles last asked of lay in, by the bar (`Net::plane`).
+    plane: crate::util::kept::Held<u64,Option<super::geom::Frame>,2>,
     /// It run on past each edge along its tangents (`geom::run_on_net`): the sheet a ball rolls on
     /// past its patch.
     pub(crate) run_on: crate::util::kept::Kept<Option<std::sync::Arc<Net>>>,
@@ -1615,6 +1619,40 @@ impl Net {
         let mut out: Vec<f64> = t.windows(p).filter(|w| w[0] == w[p-1] && w[0] > a && w[0] < b).map(|w| w[0]).collect();
         out.dedup();
         out
+    }
+    /// **A bound on `|∂²S/∂t²|` along the `k`th parameter, 0 `u` and 1 `v`**, over the domain between
+    /// its `kinks`: a polynomial sheet's is in the hull of its poles differenced twice that way. A
+    /// rational one's, `S = A/w` read about its first pole, is `(A″ − 2w′S′ − w″S)/w` with
+    /// `S′ = (A′ − w′S)/w`, each of `A`'s and `w`'s rates in its own differences' hull, `S` in its
+    /// poles' and `w` no less than its least weight; no bound (infinite) where one is not positive.
+    /// Kept in the net.
+    pub(crate) fn bend_bound(&self,k: usize) -> f64 {
+        *self.kept().bends[k].get(|| {
+            let (p,knots,lines,along) = if k == 0 { (self.du,&self.uknots,self.poles[0].len(),self.poles.len()) }
+                else { (self.dv,&self.vknots,self.poles.len(),self.poles[0].len()) };
+            let at = |l: usize,i: usize| if k == 0 { (i,l) } else { (l,i) };
+            let o = self.poles[0][0];
+            let (mut a,mut b,mut far,mut least) = ([0f64;2],[0f64;2],0f64,f64::INFINITY);
+            let widen = |to: &mut [f64;2],by: [f64;2]| for (t,b) in to.iter_mut().zip(by) { *t = t.max(b); };
+            for l in 0..lines {
+                let line = |f: &dyn Fn(V,f64) -> V| -> Vec<V> {
+                    (0..along).map(|i| { let (r,c) = at(l,i); f(crate::util::space::sub(self.poles[r][c],o),self.weights.as_ref().map_or(1.,|w| w[r][c])) }).collect()
+                };
+                widen(&mut a,derivative_bounds(p,knots,&line(&|q,w| crate::util::space::scale(q,w))));
+                if self.weights.is_none() { continue }
+                widen(&mut b,derivative_bounds(p,knots,&line(&|_,w| [w,0.,0.])));
+                for q in line(&|q,w| [crate::util::space::norm(q),w,0.]) { far = far.max(q[0]); least = least.min(q[1]); }
+            }
+            if self.weights.is_none() { return a[1] }
+            if !(least > 0.) { return f64::INFINITY }
+            let rate = (a[0]+b[0]*far)/least;
+            (a[1]+2.*b[0]*rate+b[1]*far)/least
+        })
+    }
+    /// **The plane its poles lie in within `tol`** (`geom::flat`), or none: held in the net, a sheet
+    /// carried through many Booleans asked it of every other sheet of each (`ssi::nets_in_one_plane`).
+    pub(crate) fn plane(&self,tol: f64) -> Option<super::geom::Frame> {
+        self.kept().plane.get(tol.to_bits(),|| super::geom::flat(&self.poles.iter().flatten().copied().collect::<Vec<V>>(),tol))
     }
     /// The distinct knots strictly inside `[a, b]` of parameter `k` (0 for u, 1 for v).
     pub(crate) fn breaks(&self,k: usize,[a,b]: [f64;2]) -> Vec<f64> {

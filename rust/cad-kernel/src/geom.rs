@@ -402,17 +402,17 @@ fn nearest_held(b: &Arc<BSpline>,p: V) -> f64 {
 /// distance to the foot, and a march off the canal projected back onto its start and took the
 /// same point twice more (benchy's rim round, its cap's curve fitted through them 4e-5 off).
 fn patch_side(p: V,uv: Uv,[[u0,u1],[v0,v1]]: [[f64;2];2],d1: &dyn Fn(Uv) -> (V,V,V)) -> (f64,V) {
-    let x = d1(uv).0;
+    let at = d1(uv);
+    let x = at.0;
     let middle = [(u0+u1)/2.,(v0+v1)/2.];
     // (a rate's rounding where it comes to nothing is no normal: as `offset_d1` reads it)
-    let normal = |uv: Uv| {
-        let (_,su,sv) = d1(uv);
+    let normal = |(_,su,sv): (V,V,V)| {
         let (n,reach) = (cross(su,sv),norm(su)+norm(sv));
         if norm(n) > 1e-12*reach*reach { crate::util::space::normalised(n) } else { None }
     };
     let inward = [uv[0]+(middle[0]-uv[0])*1e-6,uv[1]+(middle[1]-uv[1])*1e-6];
     let d = sub(p,x);
-    let n = normal(uv).or_else(|| normal(inward)).unwrap_or_else(|| crate::util::space::normalised(d).unwrap_or([0.,0.,1.]));
+    let n = normal(at).or_else(|| normal(d1(inward))).unwrap_or_else(|| crate::util::space::normalised(d).unwrap_or([0.,0.,1.]));
     let (along,off) = (dot(d,n),norm(d));
     let inside = |x: f64,a: f64,b: f64| { let edge = BESIDE*(b-a).abs(); x > a.min(b)+edge && x < a.max(b)-edge };
     let within = inside(uv[0],u0,u1) && inside(uv[1],v0,v1);
@@ -757,15 +757,26 @@ fn net_newton(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
 /// of the domain's width, within it): where Gauss–Newton stood still short of a foot. None where
 /// every such step leads off by more than the coordinates' rounding — at a foot, or at the domain's
 /// edge with the point beyond it.
+///
+/// A step the sheet's rate takes farther than twice the gap is not read: from a point a gap off
+/// `p`, one more than two gaps on is more than a gap off it. The rate is the sheet's at `uv`, held
+/// over the step to within its second derivative's bound (`Net::bend_bound`) where no knot the rate
+/// may jump at (`crease_knots`) lies on the step or at its start — most steps from a foot on the
+/// sheet, a point within rounding of it, five readings of the sheet for one.
 fn nearer_beside(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> {
     let d = n.domain();
     let gap = |w: Uv| crate::util::space::distance(n.point(w[0],w[1]),p);
-    let mut best = (gap(uv)-1e-12*(1.+dot(p,p).sqrt()),None);
+    let (x,xu,xv) = n.d1(uv[0],uv[1]);
+    let (here,rounding) = (crate::util::space::distance(x,p),1e-12*(1.+dot(p,p).sqrt()));
+    let mut best = (here-rounding,None);
     for k in 0..2 {
+        let (rate,bend) = (norm([xu,xv][k]),n.bend_bound(k));
         for s in [-1.,1.] {
             let mut w = uv;
             w[k] = (uv[k]+s*BESIDE*(d[k][1]-d[k][0])).clamp(d[k][0],d[k][1]);
             if w[k] == uv[k] { continue }
+            let (h,[lo,hi]) = ((w[k]-uv[k]).abs(),[uv[k].min(w[k]),uv[k].max(w[k])]);
+            if (rate-bend*h)*h > 2.*here+rounding && !crease_knots(n,k).iter().any(|&c| c >= lo && c <= hi) { continue }
             let g = gap(w);
             if g < best.0 { best = (g,Some(w)) }
         }
