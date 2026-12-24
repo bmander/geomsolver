@@ -86,7 +86,7 @@ by:
 | top tube, down tube | 31.8 × 1.5, 44 × 1.5 |
 | chainstay, BB drop | 430 mm, 70 mm |
 | seat stays | 16 × 1.5, coped to the seat tube's flanks 9 mm either side of its axis, 28 mm under the top tube |
-| non-drive chainstay | 22 × 1.5 |
+| non-drive chainstay | 22 × 1.5, its foot 35 mm off the mid-plane |
 | rear axle | 142 mm over the dropouts, 12 mm thru-axle |
 
 - **The bottom bracket is centred.** It is a 100 mm shell, ±50 mm about the frame's mid-plane,
@@ -192,7 +192,7 @@ shaft_drive/drive.sv: solved
   parts: 106 instances of 26 definitions
 ```
 
-It then judges ten clearance claims on the built solids, each of which holds:
+It then judges eleven clearance claims on the built solids, each of which holds:
 
 | claim | measured |
 |---|---|
@@ -205,7 +205,8 @@ It then judges ten clearance claims on the built solids, each of which holds:
 | `right_bb.bearing.outer_ring clear(0.5mm) bb_pinion`: and of the spindle's right bearing | 9.537 mm |
 | `hub clear(0.5mm) hub_pinion` | 10.54 mm |
 | `right_crank.body clear(2mm) frame`: the crank past the pinion's housing | 2.417 mm |
-| `left_crank.body clear(2mm) frame` | 17.70 mm |
+| `left_crank.body clear(2mm) frame` | 19.71 mm |
+| `tubes.chainstay.bar clear(1mm) cup_flange`: the non-drive chainstay inboard of the bearing cup's flange | 1.207 mm |
 
 The claims earned their keep. Their first run refuted three of them, and each refutation named the
 two faces and the point:

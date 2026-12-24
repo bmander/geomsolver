@@ -442,8 +442,10 @@ came from.
   source writes, read along the page's words `u` and `v`); a step with neither is E040.
   **Seeds follow the walk**: every point minted with no seed is recorded (`Deferred::Scattered`),
   and once the relations are stated `entities::walk_seeds` sets each such corner a step places
-  from its line's start or the view's origin, in statement order, twice round — over a page or a
-  coordinate ordinate only, and never over a number naming an unknown, whose provisional zero
+  from its line's start or the frame's origin, in statement order, twice round — along the
+  directions its frame has in the view (`bends::Way`): the page's, or the lines of axes turned in
+  it (`from: tilted.axes`), read where the walk has put what they stand on.  An ordinate read in
+  space, its frame not drawn in the line's view, is not walked, and never over a number naming an unknown, whose provisional zero
   would collapse the line.  **It goes on through an arc** touching the runs either side of it, a
   link or a corner round (#338, `program::bends`): the arc's far end, centre and radius follow from
   where the run before ends and which way it goes, the stated radius, the arc's turn (a round's

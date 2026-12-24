@@ -290,8 +290,10 @@ level plane that a face family sweeps:
     hull := solid({ p | some v: p in f at v })
 
 Its control points are `a.k0` …; two sheets whose curves share a control point (port and
-starboard meeting at the stem) share it at `v` as well, so the face closes. Items of other numbers
-of control points, knots or weights are E103. Over two curves the sheet is ruled, its rails
+starboard meeting at the stem) share it at `v` as well, so the face closes. The number may be found: `water := skin
+at s` in a level a station holds, `s` an unknown (a formal left unbound, `s: Scalar`, the call
+saying `s: hint(0.69)`), starts at the sheet where `s`'s seed is, and a contact with it on the span
+it is on. Items of other numbers of control points, knots or weights are E103. Over two curves the sheet is ruled, its rails
 lines (`spline(top, bottom)`: a loft between two sections), and takes no knots. The hull's walls are named by `f`'s edges under it,
 so a round reaches them as any face's: `part := solid(hull)` and `part.hull.a round(r: 2mm)
 part.hull.b` rounds the stem (`use std.rounds (round)`).
@@ -327,7 +329,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
 | `curvature` | infix | spline or curve and a circle/arc: the osculating circle there |
 | `horizontal`, `vertical` | prefix | a line. Between two points they are `std.place`'s words (1.9): `use std.place (horizontal)`, then `a horizontal b` |
-| `level(dir)` | infix | two points with the same ordinate along `dir` (an axis, a line, or `up`/`right`); a point and a plane with `u`/`v`. `distance(0, along: …)` is the same row with a number of zero, a dimension |
+| `level(dir)` | infix | two points with the same ordinate along `dir` (an axis, a line, or `up`/`right`), so with no step between them that way: `level(up)` is one height, and `level(right)` one straight above the other; a point and a plane with `u`/`v`. `distance(0, along: …)` is the same row with a number of zero, a dimension |
 | `angle` | infix | two lines, directed (below); in space, an axis and a line or axis, unsigned — or, with `about: a`, directed about axis `a` (below). `l1 angle(l3, l4) l2` equates two angles |
 | `radius` | prefix | a circle or arc |
 | `mass`, `volume` | prefix | **`std.measures`'s** (`use std.measures (mass, volume)`): a beam, a line a beam is drawn on, or a solid — what it is made of (`mass(10kg) arm`, `volume(42 * 1cm^3) web`, `claim mass(<= 1kg) plank`), the drawing's, never a scenario's (see *Frames* below) |
@@ -351,7 +353,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `l1 distance(6, side: left) l2` | `l2`'s `p1` lies left of `l1` |
 | `a distance(60, along: u) b` | `b.x − a.x = 60`, the run along the view's `u`; `along: v` is the rise, along its `v` (world z in `std.front`); `right`, `up`, … say it as a word |
 | `a distance(60, along: t) b` | `(b − a)·t̂ = 60` along axis or line `t` |
-| `a level(t) b` | level along `t`; `std.place`'s `a horizontal b` is `a level(up) b` |
+| `a level(t) b` | no step along `t` between them; `std.place`'s `a horizontal b` is `a level(up) b`, one height, and `a vertical b` is `a level(right) b`, one straight above the other |
 | `l1 angle(30) l2` | 30° **counter-clockwise** from `l1`'s direction to `l2`'s, about the plane's normal |
 | `d1 angle(30deg, about: a) d2` | 30° about axis `a`, right handed, from `d1`'s shadow on the plane square to `a` to `d2`'s: lines or axes, in space; in a plane `a` may only be `P.normal` (E040) |
 | `l1 angle(30, sense: cw) l2` | 30° clockwise: `angle(-30)` said openly |
@@ -483,8 +485,11 @@ is the one notion a face family's running number (`some s:`, a declared `s`, 1.1
 formals (1.10) and the roll a reading runs over (`over t in (a, b)`, 1.15) are uses of. **A reading
 over the roll reads it**: `envelope(tool over t)`, `some t: p in tool at(under: m) t` and
 `meshing(f1, f2 over t)` take a declared `Angle`'s interval for their own, as `over t in (a, b)`
-states one in place (a parameter of another type, or a name nothing declares, is E103; a component,
-which sees no parameter, states its interval).
+states one in place (a parameter of another type, or a name nothing declares, is E103).
+
+**A component owns the number its body runs over** (0.271): `param v: Scalar over (0, 1)` among its
+own statements is each instance's own (`hull.v`), so a loft is drawn where the part it makes is. A
+body reads its own parameters and none of its caller's: what it reads from outside is a formal.
 
 **A relation over a parameter holds for every value of it.** A dimension of the document's
 own relations may read `t`, and the drawing is then a function of `t`: drawn at the interval's
@@ -527,7 +532,7 @@ A crank that cannot turn round reports `t: followed from 0deg to 129.838deg, sin
 129.838deg: no drawing stands past it, the motion turns back`. The drawing must be held at the
 start: a freedom left beside a parameter is a free *function* of it (`each DOF left a free function
 of t`), and nothing says how it moves, so it is not followed. A value reading a parameter is E103
-(a value is worked out once), and a component sees none.
+(a value is worked out once).
 
 **Dimensions are checked.** Two base dimensions, length and angle. `*` and `/` derive, `+` and `-`
 demand agreement, and the result is checked against its slot: `a distance(45deg) b` is an error. A
@@ -695,8 +700,9 @@ That is twelve rows for six corners, DOF 0, with no point declared and no `hint`
 corner a step places starts where the walk puts it**, so its seed follows its numbers. The walk
 goes on through a fillet — `-> round(r: 5mm) step(u: 60mm) (cd := line)`, or `-> tangent ->
 radius(5mm) (f := arc(sense: cw)) -> tangent -> step(…) …` for a right turn — the runs either side
-ending where it touches them. A step
-`from:` another frame, or over an unknown, leaves its corner where it was minted. A prefix word
+ending where it touches them. Steps
+`from:` axes turned in the view (`tilted.axes`, 1.12) are walked along them the same way. A step from a
+frame not drawn in the view, or over an unknown, leaves its corner where it was minted. A prefix word
 goes outside a named link, `step(u: s) (ab := line)`. Refused: no ordinate (E040), `u` with `du`
 (E040), an unlabelled number (E004), no frame (E040). `rust/examples/solid_flange.sv` and the hub
 motor's cover are written so.
@@ -1646,6 +1652,20 @@ allow. Say a side with a bound wherever a seed would have picked it — which si
 by construction (to the foot of a point on it, `M level(ax) foot`), not by a bound on its end,
 which the solve cannot carry across by moving one point. A skew distance between two lines is a
 magnitude, its side such a choice. `spiral_bevel/hypoid.sv` seeds nothing.
+
+**Which way a smooth joint bends is said by what lies between what.** Two arcs meeting smoothly have
+the joint and their two centres in line, and in line alone has two roots: the profile running on, and
+an arc doubling back from the joint. Say which point is between the others. Two arcs turning the same
+way have the smaller's centre between the joint and the larger's; turning opposite ways, the joint
+is between the centres:
+
+```
+c_small coincident(t in (0, 1)) line(joint, c_large)    // turning one way
+joint coincident(t in (0, 1)) line(c_one, c_other)      // turning opposite ways
+```
+
+`rust/examples/turbine_blade.sv` draws a five-arc airfoil so, in a loft, with no seed: edit its design
+table and every station keeps its roots.
 
 ### 1.12 Space, axes and planes
 
@@ -2614,8 +2634,10 @@ document's root:
   refused, not healed. Nothing is said of what is made of it; a statement's own faults still are.
 - **What you export is read back.** `--step` writes nothing the kernel's reader would refuse at
   your next `use` of it: `the STEP file does not read back: the kernel's reader refuses it: …`.
-- **Its faces have no names you can write.** The report gives the body's measures and no row per
-  face, and a claim's witness says `` a face of `bracket` ``. A face of a given body cannot yet
+- **Its faces have no names you can write.** `--where bracket` says each by what it is — its
+  surface, where that stands, its area, a point of it and what it meets — never by a number the
+  file gave it: `cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982
+  about (20, 15, 10); at …; beside 2 planes`. A claim's witness says `` a face of `bracket` ``. A face of a given body cannot yet
   be rounded, deleted or moved (#993 stages 3 and 4), and a face path over it that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.
@@ -2756,6 +2778,7 @@ Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everyth
 `v1` keeps four freedoms (where its origin sits, how its axes turn); hold them as anything else.
 In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
 or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block.
+On a face a revolution sweeps the plane touches it where you clicked.
 
 A revolution's faces are the sides its edges sweep, `boss.rim`, and a **point** is put on one the
 same way (0.266): `q in boundary(ring.section.side)` holds `q` to the torus the circle `section`
@@ -2965,9 +2988,12 @@ language's own words: `{ p | distance(p, within) <= d }` over `within := { c | c
 it is built exactly where the body's faces are planes and cylinders meeting in convex edges at a
 prism's corners — a box, a post, a hex bar, a plate with a bore, a body of several such pieces — or
 planes meeting in concave edges — an L, a step, a slot, a pocket — or at a foot: a boss standing
-square on a plate, a post standing on it, a bore's floor.  A cone or a sphere, a face narrower than
-the reach, or a shrink is read point by point, and an exact export (`--step`, `--stl`) says so by
-name.
+square on a plate, a post standing on it, a bore's floor.  A cone or a sphere, or a face narrower than
+the reach is read point by point, and an exact export (`--step`, `--stl`) says so by name.  Shrunk
+it is a sealed shell's cavity, built from any solid, spline walls among them, and each of its faces
+is called for the one it lines: a well sunk in a hull is `inner := std.rounds.Grown(form.body, d:
+-shell)`, `well := solid(inner.body)`, and `well.inner.body.a round(r: 0.6mm)
+well.inner.body.transom` rounds it up a corner (0.271).
 
 **A body shelled** (0.198). `use std.rounds (shell)`:
 
@@ -3635,7 +3661,7 @@ param t: Angle over (0deg, 360deg)
 coupler := std.Turned(b, c) in std.front          // a frame on the coupler
 groove := solid({ p | some t: p in ball at(under: coupler.axes) t })   // the tube about its path
 cut := envelope(roller over t, under: coupler.axes) // what the roller clears, in the plane
-held := ball at(under: coupler.axes) 90deg         // at an instant: the document's one parameter
+held := ball at(under: coupler.axes) 90deg         // at an instant: the one parameter declared here
 ```
 
 The reading must run over the declared parameter (`over t`, an angle); over an interval of the roll

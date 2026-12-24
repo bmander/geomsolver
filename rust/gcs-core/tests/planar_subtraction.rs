@@ -439,11 +439,12 @@ fn the_field_reads_a_drafted_plus() {
 }
 
 /// **A sweep the field cannot read is said at its statement** (#588): a solved document whose
-/// swept tool is a loft — read by no field — says so where the sweep is, and what is built on it
-/// follows from it.
+/// swept tool is a loft with fitted walls — a square twisted as it rises, read by no field — says so
+/// where the sweep is, and what is built on it follows from it.  Every wall of a pyramid is a plane,
+/// and the sweep reads it (#243).
 #[test]
 fn a_sweep_the_field_cannot_read_is_said_at_its_statement() {
-    let mut e = crate::common::build("\
+    let flat = "\
 unit mm
 use std
 use std.place (vertical)
@@ -469,10 +470,24 @@ pyramid := solid({ p | some s: p in std.stations.Apex(base, tip).f at s })
 turn := frame
 turn turns(1) stem
 space := solid({ p | some t in (0deg, 90deg): p in pyramid at(under: turn) t })
-");
-    let r = solve(&mut e.sketch, SolveOpts::default());
-    assert!(r.success, "{}", r.message);
-    let diags = program::solid_diagnostics(&e.sketch, &e.map, &e.program);
+component Twisting(g: line, sec: face, o: point, x: point, s: Scalar) {
+  st := std.stations.OnLine(g, up: std.y, s: s)
+  tw := std.stations.Twisted(st.n, twist: 90deg, reach: 10mm * sqrt(2), s: s)
+  f := sec mapped(o -> st.n.origin, x -> tw.t) in st.n
+}
+";
+    let read = |src: &str| {
+        let mut e = crate::common::build(src);
+        let r = solve(&mut e.sketch, SolveOpts::default());
+        assert!(r.success, "{}", r.message);
+        let diags = program::solid_diagnostics(&e.sketch, &e.map, &e.program);
+        (e, diags)
+    };
+    let (_, diags) = read(flat);
+    assert!(diags.is_empty(), "{diags:#?}");
+    let twisted = flat.replace("std.stations.Apex(base, tip).f", "Twisting(stem, base, std.origin, a1).f");
+    assert_ne!(twisted, flat);
+    let (e, diags) = read(&twisted);
     let [d] = &diags[..] else { panic!("{diags:#?}") };
     assert_eq!((d.code, d.at(e.text()).0), (Code::E080, 25), "{d:?}");
     assert!(d.message.starts_with("`space` sweeps `pyramid`, whose material the field does not read"), "{d:?}");

@@ -70,7 +70,7 @@ fn an_ordinate_along_a_turned_axis_is_measured_on_it() {
     assert!((dot(sub(q, p), t) - 4.0).abs() < 1e-9, "{q:?}");
     assert!(dot(sub(r, p), t).abs() < 1e-9, "{r:?}");
     // a direction read is no place read: the axis is not placed, and adds nothing to the count
-    assert!(!sk.axes[ent(&e, "t").i()].placed, "the axis was given a place");
+    assert!(!sk.axis_placed(ent(&e, "t").i()), "the axis was given a place");
     assert_eq!(dof(&mut sk), 3 + 3 - 2);
     assert_eq!(
         said(&e),

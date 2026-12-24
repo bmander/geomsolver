@@ -514,8 +514,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   `interference.rs`'s `a_pair_that_shares_material_is_found_and_one_that_touches_is_not`,
   `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.  An assembly in the
   library shares none, gated by `the_vtwin_shares_no_material_between_its_parts` and, in the slow
-  tier, `the_vtwin_shares_no_material_round_its_whole_turn` and
-  `the_engine_shares_no_material_between_its_parts`.
+  tier, `the_vtwin_shares_no_material_round_its_whole_turn`,
+  `the_engine_shares_no_material_between_its_parts` and
+  `the_engines_crank_clears_its_pan_round_the_cycle`.
   **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
@@ -524,6 +525,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   march does not reach are said, never read as clear.  `interference.rs`'s
   `a_pair_is_kept_at_its_worst_as_a_parameter_runs`, `cli.rs`'s
   `interference_is_followed_over_a_declared_parameter`.
+  **And the page steps it** (`clear::Checking`): a solid built, a pair measured or a sample read at
+  a time, so a worker can say between steps where the check stands and what it has found, and stop.
+  The CLI's check is the same one run to the end.  What a page lists is the report's own sentences
+  (`report::checked_json`; app.md), `interference.rs`'s
+  `a_check_is_a_solid_or_a_pair_a_step_and_says_where_it_stands`,
+  `a_check_over_a_parameter_says_its_sample_and_what_it_has_found_so_far`.
   **A swept operand is measured from its exact B-rep** where this kernel builds one, at every
   pose a claim reads (#615; #904 A11 for the last three): one pose, a roll moving an operand
   rigidly, a copy re-placed along a roll, the drawing stood at an instant of a declared parameter
@@ -1419,10 +1426,23 @@ what the document makes of it and never it beside them
 (display mesh, measures, claims, sections, glTF); its facet term, what `mesh_unit` and a refused
 build read, is its B-rep's mesh (`evaluated::brep_facets`, shared with `from_brep`), never an empty
 term. Its material field is `BuiltField` where every face's surface has an exact foot, else refused
-naming the surface (`field/document.rs`). Its faces are listed by no `face_paths` (no written path
-reaches them; stage 3 chooses them by predicate), and **no reader is shown their keys**: `--where
-part` lists no per-face row of a given body's faces (`report::positions_where`; their area is
-in the body's), and its volume and area are its B-rep's, read there (`Sketch::given_untouched`):
+naming the surface (`field/document.rs`). **A given body is a set, and an edit is a
+statement over it** (the owner's ruling on #993): its faces are chosen by geometry — a condition a
+face meets — and never by the file's own number, name or order, so a file written again by another
+program, its faces in another order, reads and edits the same.  Its faces are listed by no
+`face_paths` (no written path reaches them), and **no reader is shown their keys**: `--where part`
+gives no row of numbers to a given body's face (`report::positions_where`; their area is
+in the body's) but says each **by what it is** (`report::given_faces`, `report/faces.rs`), which is
+what a condition is written from: its surface and the numbers that place it — a plane's outward
+normal and its point nearest the world's origin, an axis said one way round and that same point of
+it, a cone's apex and the way it opens, a sphere's or a torus's centre — whether the material is
+outside it, its area and that area's middle (`props::face_moments`), a point well inside it
+(`query::face_points`) and what it meets, counted by surface.  None of it is the file's choice (a
+placement's origin, an axis's sense) but the point, which is any one of the face; and they stand
+in an order that is theirs: surface, size, place.  A body made of a given one says those of
+the file's faces it still has.  `--json` has them as `givenFaces`
+(`given_bodies::a_given_bodys_faces_are_each_said_by_what_they_are`,
+`given_bodies::the_files_own_order_of_faces_is_never_seen`).  Its volume and area are its B-rep's, read there (`Sketch::given_untouched`):
 it is evaluated — meshed at the report's fineness, CADGenBench 201's 435 faces some eight million
 facets and half a minute — only where its box is asked, and a containment claim's witness says one as `` a face of `bracket` ``
 (`vocab::face_said`, `between drill.hole and a face of `bracket``) — every namer says one so,

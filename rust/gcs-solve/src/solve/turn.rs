@@ -130,9 +130,10 @@ impl TurnDrag {
             origins.push(c.o);
             owned.extend(c.axes().map(|a| a as usize));
         }
+        let placed = ps.placed_axes();
         for &a in axes.difference(&owned) {
             let ax = &ps.axes[a];
-            if ax.placed {
+            if placed[a] {
                 places.push((ax.a.map(value), held(&ax.a)));
             }
         }
@@ -141,7 +142,8 @@ impl TurnDrag {
             .or_else(|| middle(places.iter().map(|p| p.0)))
             .unwrap_or([0.0; 3]);
         let axes: Vec<usize> = axes.into_iter().collect();
-        let free = |q: &u32| !ps.params[*q as usize].fixed;
+        let unknown = ps.free_mask();
+        let free = |q: &u32| unknown[*q as usize];
         let carries = points.iter().flat_map(|&p| ps.point_all_params(p)).filter(free).count()
             + origins.iter().flatten().filter(|q| free(q)).count()
             + axes.iter().flat_map(|&a| ps.axes[a].d.iter().chain(&ps.axes[a].a))
@@ -215,11 +217,12 @@ impl TurnDrag {
         for o in &self.origins {
             set(ps, o, r.point(o.map(s)));
         }
+        let placed = ps.placed_axes();
         for &a in &self.axes {
-            let (d0, a0, placed) = { let ax = &ps.axes[a]; (ax.d, ax.a, ax.placed) };
+            let (d0, a0) = (ps.axes[a].d, ps.axes[a].a);
             let d = r.vector(d0.map(s));
             set(ps, &d0, d);
-            if placed {
+            if placed[a] {
                 // the line turned whole: the point on it nearest the world's origin, again
                 let on = r.point(a0.map(s));
                 set(ps, &a0, sub(on, scale(d, dot(on, d))));

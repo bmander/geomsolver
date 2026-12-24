@@ -130,6 +130,15 @@ of its terms as before. Remembered in `Caches::built` against `solid::reads`. Co
 operand reads a sheet of nothing where the round's cut lies on the face it rounds, which a spilled
 chamfer's flat crosses, ending one feature curve on another (`tests/composed_rounds.rs`).
 
+**A loft is one such leaf** (#243; `document.rs`'s `boundary_field`): a face family, like a body a
+file gives, has no terms, so its material is the signed distance from the shell it is built as, and
+a region, a grown solid or a motion's sweep over it reads that. Every wall of it must be a plane,
+cylinder, cone, sphere or torus: a loft between straight-sided sections, a pyramid, an elbow. One
+with a fitted wall is refused by that surface's kind, never read off a faceting
+(`tests/face_family.rs`: `a_lofts_material_is_the_distance_from_its_walls`,
+`a_loft_carried_by_a_turn_sweeps_what_its_prism_does`,
+`a_twisted_lofts_material_is_refused_by_its_walls`).
+
 **A volume, for analysis** (#510 P6): `refine::volume` and `Progressive::with_cells` fill the
 surface's inside after it is done (`Stage::Filling`); the rules are
 [analysis.md](analysis.md)'s. The surface stage is unchanged by them, except that a filling

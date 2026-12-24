@@ -387,6 +387,45 @@ pub unsafe extern "C" fn gcs_elab_make_component(
     })
 }
 
+/// What a copy of `entities` (`[[kind, idx], ...]`) puts on the clipboard, the definitions its
+/// traced curves are written over with it (`edit::copy`): read once by `gcs_clip_json` and taken
+/// by `gcs_clip_sketch`, which frees it.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_copy(h: *mut Elaborated, s: *mut Sketch, ents: *const u8,
+                                       ents_len: usize) -> *mut gcs_core::edit::Clip {
+    guard(std::ptr::null_mut(), move || {
+        Box::into_raw(Box::new(gcs_core::edit::copy(&*h, sk(s), &ent_list(ents, ents_len))))
+    })
+}
+
+/// A clipboard's definitions and how many curves were left out of it: `{source, left}`.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_clip_json(c: *mut gcs_core::edit::Clip) -> *mut u8 {
+    json_out(move || json::object([
+        ("source", Json::Str((*c).source.clone())),
+        ("left", Json::Num((*c).left as f64)),
+    ]))
+}
+
+/// The clipboard's figure, a sketch of the caller's; the clipboard is freed.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_clip_sketch(c: *mut gcs_core::edit::Clip) -> *mut Sketch {
+    guard(std::ptr::null_mut(), move || Box::into_raw(Box::new(Box::from_raw(c).sketch)))
+}
+
+/// Paste a clipboard with traced curves in it as statements of the document, moved by (dx, dy)
+/// (`edit::paste`): `clip` its figure and `src` its definitions.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_paste(h: *mut Elaborated, s: *mut Sketch, clip: *mut Sketch,
+                                        src: *const u8, n: usize, dx: f64, dy: f64) -> *mut u8 {
+    guard(std::ptr::null_mut(), move || {
+        let clip = gcs_core::edit::Clip {
+            sketch: (*clip).clone(), source: as_str(src, n).to_string(), left: 0,
+        };
+        out_edit(gcs_core::edit::paste(&*h, sk(s).units, &clip, dx, dy))
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn gcs_elab_set_dimension(
     h: *mut Elaborated,
