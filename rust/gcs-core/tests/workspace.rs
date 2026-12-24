@@ -722,6 +722,26 @@ fn a_kind_turned_off_is_not_picked_under_or_framed() {
     assert_eq!(Kinds::from_bits(Kinds::ALL.bits() | 1 << 20), Kinds::ALL);
 }
 
+/// **The kinds' bits are the core's, published** (#678): the registry says each kind a front end
+/// may turn off, every one of `Kinds::ALL` once and by one bit, so a binding's table can be held
+/// to it (`shown.test.ts`) and a kind added here is missed there by a test and not by a reader.
+#[test]
+fn the_registry_publishes_every_kind_and_its_bit() {
+    use gcs_core::model::Kinds;
+    let mut all = Kinds::NONE;
+    for (name, k) in Kinds::NAMED {
+        assert_eq!(k.bits().count_ones(), 1, "{name}");
+        assert!(!all.contains(k), "{name} shares its bit");
+        all = all.with(k);
+    }
+    assert_eq!(all, Kinds::ALL);
+    let reg = gcs_core::report::registry_json();
+    let shown: Vec<(String, u32)> = reg.get("shown").unwrap().arr().iter()
+        .map(|k| (k.get("name").unwrap().as_str().to_string(), k.get("bit").unwrap().as_f64() as u32))
+        .collect();
+    assert_eq!(shown, Kinds::NAMED.map(|(n, k)| (n.to_string(), k.bits())));
+}
+
 /// **An assembly shown on its parts draws its datums the size of its objects** (#679): with
 /// `on_parts`, a pane is the box of what is shown standing on it and no narrower than half the
 /// objects' largest side — not the workspace's 125 mm, nor what a closed part's hidden sketch

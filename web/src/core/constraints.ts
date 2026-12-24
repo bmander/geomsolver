@@ -80,6 +80,8 @@ interface Registry {
   kernels: KernelEntry[];
   tangencyAt: TangencyEntry[];
   curve: CurveInfo;
+  /** The kinds the workspace draws and their bits (`model::Kinds`), which `KIND_BIT` is. */
+  shown: { name: string; bit: number }[];
 }
 
 let registry: Registry | null = null;
