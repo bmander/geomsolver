@@ -1728,6 +1728,54 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// **A claim over measurements in a swept claim's body** (#74), `claim over t { distance(toe,
+    /// ground) <= 2mm }`: recorded as a lone one is, and judged at every sample of the sweep the
+    /// elaborator gives it — its place in `Expansion::measured_claims`, which the sweep is kept
+    /// by.  `None` where it was refused, or recorded by an earlier walk of the body (§6.21).
+    pub(super) fn swept_measurement(
+        &mut self,
+        c: &crate::syntax::ValueClaim,
+        vals: &Vals,
+        scope: &Scope,
+    ) -> Option<u32> {
+        let prefix = scope.prefix().to_string();
+        if self.sym.is_some() || !self.claims_judged.insert((c.span, prefix.clone())) {
+            return None;
+        }
+        let cond = match expr::parse_condition_in(&c.text, self.units) {
+            Ok(cond) => cond,
+            Err(e) => {
+                self.err(Code::E103, c.span, format!("`{}`: {e}", c.text));
+                return None;
+            }
+        };
+        if cond.measures().is_empty() || cond.names_geometry() {
+            self.err(Code::E103, c.span, "a claim over values is judged once, before the solve; \
+                it stands outside a swept claim".to_string());
+            return None;
+        }
+        let at = self.measured_claims.len();
+        self.measurement(c, cond, vals, scope, &prefix);
+        (self.measured_claims.len() > at).then_some(at as u32)
+    }
+
+    /// The claim over measurements `c` recorded, its numbers worked out where it stands, or what
+    /// is wrong with them said there.
+    fn measurement(&mut self, c: &crate::syntax::ValueClaim, cond: expr::Cond, vals: &Vals,
+                   scope: &Scope, prefix: &str) {
+        match measured(&c.text, &cond, vals, scope) {
+            Ok(env) => self.measured_claims.push(super::MeasuredClaim {
+                text: c.text.clone(),
+                span: c.span,
+                prefix: prefix.to_string(),
+                cond,
+                env,
+                over: None,
+            }),
+            Err((code, m)) => self.err(code, c.span, m),
+        }
+    }
+
     /// **A claim over values** (#596), `claim torque >= 2Nm`: decided over the numbers in scope
     /// and recorded with each it reads (`Expansion::value_claims`), or what keeps it from being
     /// decided said where it stands.  Judged once where a body is walked again (§6.21).
@@ -1749,16 +1797,7 @@ impl<'a> Walk<'a> {
         // a claim over measurements is judged after the solve (#940): its numbers worked out
         // here, its measurements read where the solve puts the geometry
         if !cond.measures().is_empty() && !cond.names_geometry() {
-            match measured(&c.text, &cond, vals, scope) {
-                Ok(env) => self.measured_claims.push(super::MeasuredClaim {
-                    text: c.text.clone(),
-                    span: c.span,
-                    prefix: prefix.to_string(),
-                    cond,
-                    env,
-                }),
-                Err((code, m)) => self.err(code, c.span, m),
-            }
+            self.measurement(c, cond, vals, scope, prefix);
             return;
         }
         match claimed(&c.text, &cond, vals, scope) {

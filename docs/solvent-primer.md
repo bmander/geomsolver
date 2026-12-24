@@ -444,7 +444,8 @@ solve: a condition reading an unknown is E103. Both sides agree in dimension (`i
 `w` a length, is E103: write `10mm`). In a traced curve's formula it may read only the
 document's numbers, not the component's formals — choose at the call, `Lobe(c, a: if(…))`.
 
-**Values.** `w := 60` is worked out while elaborating. A value may read others written anywhere in
+**Values.** `w := 60` is worked out while elaborating; a long one runs over several lines inside
+brackets, `eps := (a + b` then `- c) / d` (0.262). A value may read others written anywhere in
 its body or an enclosing one; one defined in terms of itself is E041. A dimension reads names and
 defines none: write `w := 60`, then `a distance(w) b`; its callout reads `w`, and typing over it
 edits `w`'s line.
@@ -1558,6 +1559,13 @@ the measure (a point's length), is E101; an unknown read beside it is E040, as i
 values. In a component's body it is judged once per instance, by the instance's names
 (`length(short.post)`). A bound on a relation stays the solve's (`claim a distance(<= 96) b` is
 E040): a claim compares the measurement.
+
+Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
+an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at
+each — `claim over t: distance(toe, ground) <= 2mm — refuted at t = 90 deg, sampling 37 poses:
+distance(toe, ground) = 3.1 mm`, the sample it fails by most at (where it holds, the one with the
+least room). A sweep's body holds these and claims about solids; a relation there (`l parallel m`)
+is E040, as is a measurement over a frame's roll, which turns solids and no geometry.
 
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary
