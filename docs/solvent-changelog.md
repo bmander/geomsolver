@@ -20,6 +20,11 @@ holes and all, exactly, where the drawing stands, so it is claimed and drives no
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
 
+**[0.257] A contact's place tied to an unknown.** `q coincident(t == s + 120deg) path` stands 120
+further along the path than `p coincident(t == s) path`: a pin may be a number times a declared
+unknown plus a number, `t == 2 * s - 30deg`, the place worked out from the unknown and no equation
+added.  Through 0.256 a pin over an unknown was the bare name, and anything else E103 (#75).
+
 **[0.254] A quantifier's name is its own** (#783). `some t in (a, b): …` and `some q in C: …` take a
 name nothing in scope has, or `some t` ranges over a declared `param t`; one that a number, a
 formal, a drawn entity or the set's own point already has is refused at the name. Through 0.253

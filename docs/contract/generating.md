@@ -4561,8 +4561,13 @@ traced pieces is one membership reads within four tolerances in space, and every
 piece's — or, where the zero set grazes the edge (a piece running along `θ = π` crossing it nine
 times where membership reads its one touch; a double curve beside a fold whose depth changes by 4e-3 a
 unit across it, the two crossings 5.4e-5 apart), the other within the feature with its depth within
-four tolerances of nought. The crossed members' four sheets: 28 crossings, the worst 1.3e-5 off (the
-tolerance 4.4e-6), each sheet's edges read in about a second.
+four tolerances of nought. **A trim's end on a corner is no crossing**: where a trim by the roll's
+end pose and a fold run out together on the roll's end (the crossed reverse member's sheet `−`), the
+covered strip between them narrows to nothing, no place of the end is covered, and membership reads
+the trim on every line short of the end and none on it (gate
+`…a_trim_closing_on_a_fold_at_the_rolls_end_is_read_up_to_the_corner`). The crossed members' four
+sheets: 28 crossings, the worst 1.3e-5 off (the tolerance 4.4e-6), each sheet's edges read in about
+a second.
 
 **The tube road's trims as stretches, patch by patch** (`tube::membership::stretches`, step 3 of
 `docs/tube-trims-by-membership.md`; beside the present road, which builds from none of it yet): over

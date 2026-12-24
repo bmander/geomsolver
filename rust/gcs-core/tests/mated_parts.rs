@@ -159,7 +159,7 @@ fn what_a_frame_carries_rigidly_is_derived_with_no_image() {
     let mut sk = fixtures::unsolved_in_examples(SKEW).sketch;
     assert!(sk.mirrors.is_empty() && sk.rigid.is_empty());
     assert!(sk.derived().is_empty() && sk.derived_mask().is_empty());
-    sk.rigid.push(Derivation { param: 1, terms: vec![(0, 1.0)] });
+    sk.rigid.push(Derivation { param: 1, terms: vec![(0, 1.0)], plus: 0.0 });
     let derived = sk.derived();
     let carried = derived.iter().any(|d| d.param == 1 && d.terms == [(0, 1.0)]);
     assert!(carried, "{} derived", derived.len());

@@ -59,7 +59,7 @@ pub use solids::{
 pub use region::{Member, RegionShape, RegionTerm, TermNumber, FaceRef, Target};
 pub use solid_eval::{Way, turn_between, turn_of};
 pub use construction::{ThreePointArc, three_point_arc};
-pub use turns::{Turn, Mirror, Images, Derivation};
+pub use turns::{Turn, Mirror, Images, Derivation, Tie};
 pub use bindings::{Binding, Bound};
 pub use duals::{Dual, Move, Moves, Toward};
 pub use rates::{RateRow, RateWord};
@@ -223,6 +223,9 @@ pub struct Sketch {
     /// it and handed to the rest.  The constraints hold the index (`Arg::Param`), so this table
     /// is what a rebuild (`graft`) and the document writer read the name back from.
     pub shared: BTreeMap<String, SharedPlace>,
+    /// The contacts' places tied to one of those by a number (`t == s + 120`), each derived from
+    /// it (`Sketch::derived`) and gone with the contact that owns it.
+    pub ties: Vec<Tie>,
     /// **The face families' running numbers** (#243 L1), by name (`#f12.s`): each a *fixed*
     /// parameter, the station the family's instance is solved at.  `expr::evaluate` reads one
     /// as a number, whatever the text does with it, so it is no free variable; a contact pinned
@@ -437,6 +440,7 @@ impl Sketch {
             placements: self.placements.clone(),
             free_vars: self.free_vars.clone(),
             shared: self.shared.clone(),
+            ties: self.ties.clone(),
             held: self.held.clone(),
             rates: self.rates.clone(),
             carried: self.carried.clone(),
@@ -576,7 +580,7 @@ crate::record!(SharedPlace { param, along });
 crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs, splines, frames, lifts,
     duals, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
     solid_claims, solid_bearings, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
-    orientations, placements, free_vars, shared, held, rates, carried, spline_traced, walked_back, reversed,
+    orientations, placements, free_vars, shared, ties, held, rates, carried, spline_traced, walked_back, reversed,
     rounds, variational, free_dimensions, declared, parameters, materials, beams, scenarios, measured, panels,
     hidden, kinds, shown_anyway, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid;
     caches, presentation, meshed_at, meshed, field_surfaces, field_meshing, standing });
