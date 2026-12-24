@@ -1654,15 +1654,23 @@ between the loops at a neck, a cylinder's pieces not closing); and where `D` fal
 loop turning back: the lesser cutting into the other's side, or one neck closed by an axes' gap), or
 the axes lean under `SHALLOW`, traced.
 
-## Crossed cylinders leaning under SHALLOW are traced: the lean's bound is the meeting's, not the closed form's
+## Crossed cylinders leaning under SHALLOW are traced, but those of one radius with axes that cross
 
-**Gate:** none yet.
+**Gate:** `crossed_cylinders::rods_of_one_radius_crossing_at_a_small_lean`,
+`crossed_cylinders::rods_of_one_radius_crossing_within_their_ends`,
+`crossed_cylinders::rods_nearly_of_one_radius_at_a_small_lean_are_cut_right_or_refused`.
 
 **The lean's bound is the meeting's, not the closed form's**: the graph keeps within the tolerance
 of both surfaces down to a lean's sine of about `ε (r + s) / tol`, but two rods whose axes cross
 meet at the lean itself where the lesser's normal lies along the plane of both axes (`n_a · n_b = ±
 cos θ` there), so under `SHALLOW` the meeting is as ill-conditioned somewhere as `SHALLOW` bounds
 every meeting by, a trace's included.
+
+**But of one radius with axes that cross, the meeting is the two ellipses at any lean** (#931): their
+planes are known by the axes alone, each square to the other. Off by `e`, in radius or between the
+axes, the meeting moves by `e / sin θ` along the two, so `e` is held to the tolerance times the lean's
+sine. A ball-end mill's half cylinders, a move and the next `3.8e-3` apart in their slopes, were
+refused there as nearly touching.
 
 ## Whether crossed cylinders' discriminant D keeps above nothing is proved from its enclosures, not sampled
 

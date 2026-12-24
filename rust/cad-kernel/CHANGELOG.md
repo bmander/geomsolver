@@ -215,6 +215,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A meeting that turns a corner on a creased B-spline sheet, a plane cutting
   a vee across a roof's ridge, ends its arms in one point there: each ran
   past the ridge on its own, and the cut was refused.
+- Two cylinders of one radius whose axes cross meet in their two ellipses at
+  any lean: under a degree they were refused as nearly touching.
 - A march along two surfaces' meeting reads a sheet's detail finer than its
   step at the sheet's knots: two touches within a step between places the
   surfaces meet level at were run through as one curve.

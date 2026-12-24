@@ -2034,16 +2034,24 @@ fn least<'s>(a: &'s Surface,b: &'s Surface) -> Option<(f64,[&'s Surface;2],V)> {
 /// included, and a curve given exactly does not take away. The same bound, then, for the same
 /// reason: the meeting is left to the trace, which refuses it where it marches that shallow
 /// ("nearly touching").
+///
+/// **But not of one radius with axes that cross** (#931): what is ill placed there is a point known
+/// only to be near both, and the ellipses' planes are known by the axes alone, each square to the
+/// other, whatever the lean. Off by `e`, in radius or between the axes, the meeting moves by `e /
+/// sin θ` along the two; held to the tolerance, `e` is within the tolerance times the lean, which
+/// two axes crossing to rounding are at any lean the two are not one surface at.
 fn crossed_cylinders(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
     let (&Surface::Cylinder(f,r),&Surface::Cylinder(g,s)) = (a,b) else { return None };
     let (za,zb) = (unit(f.z),unit(g.z));
     let lean = cross(za,zb);
-    if !(norm(lean) >= SHALLOW) { return None }
+    let sine = norm(lean);
+    if !(sine > part::PARALLEL) { return None }
     let (r,s) = (r.abs(),s.abs());
     // the axes' nearest points, their gap and its middle
     let [t1,t2] = axes_feet(&f,&g);
     let (p1,p2) = (add(f.o,scale(za,t1)),add(g.o,scale(zb,t2)));
-    if (r-s).abs() <= tol.length() && distance(p1,p2) <= tol.length() {
+    let within = if sine >= SHALLOW { tol.length() } else { tol.length()*sine };
+    if (r-s).abs() <= within && distance(p1,p2) <= within {
         let o = scale(add(p1,p2),0.5);
         let mut out = Vec::new();
         for m in [sub(za,zb),add(za,zb)] {
@@ -2052,6 +2060,7 @@ fn crossed_cylinders(a: &Surface,b: &Surface,tol: Tol) -> Option<Vec<Curve>> {
         }
         return Some(out)
     }
+    if sine < SHALLOW { return None }
     // the graph over the lesser
     if r <= s { cylinder_loops(a,b,tol) } else { cylinder_loops(b,a,tol) }
 }
