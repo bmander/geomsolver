@@ -77,7 +77,7 @@ fn out_of_reach(name: &str, vals: &Vals, scope: &Scope) -> Option<(Code, String)
     None
 }
 
-/// What a `when` asks the walk about names that are not numbers (#267): what one stands for,
+/// What a `when` or a set of faces asks the walk about names that are not numbers (#267): what one stands for,
 /// as one absolute name, and the faces one names.
 pub(super) trait Names {
     fn stands(&self, name: &str) -> Option<String>;
@@ -134,7 +134,7 @@ pub(super) fn decided_all(
     }).collect()
 }
 
-/// A condition of a `when`, decided: its `and`, `or` and `not` as they stand, each read of faces
+/// A condition of a `when` or of a set of faces, decided: its `and`, `or` and `not` as they stand, each read of faces
 /// (`meets`, `parallel`, `perpendicular`, a point `in` one) numbered from `next`.  Both sides of an `and` or an
 /// `or` are worked out, so a mistake a short circuit would skip is still said.
 fn decide(
@@ -147,10 +147,18 @@ fn decide(
     use super::Truth;
     // a path past a face is no face: read as one it was among none, so `in` never held and
     // `not in` always did, in silence (#993)
-    if let Cond::In(x, y) = c {
-        if let Some((n, face)) = [x, y].into_iter().find_map(|n| Some((n, names.past(n)?))) {
+    if !matches!(c, Cond::And(..) | Cond::Or(..) | Cond::Not(_)) {
+        let word = match c {
+            Cond::Cmp(op, ..) => op.text(),
+            Cond::Meets(..) => "meets",
+            Cond::Along(w, ..) => w.word(),
+            _ => "in",
+        };
+        if let Some((n, face)) = c.compared().into_iter().filter(|(n, _)| !env.contains_key(*n))
+            .find_map(|(n, _)| Some((n, names.past(n)?)))
+        {
             return Err((Code::E103, format!(
-                "`{n}` names no face: it is a path past the face `{face}`, and `in` asks of the \
+                "`{n}` names no face: it is a path past the face `{face}`, and `{word}` asks of the \
                  face itself, `{face}`"
             )));
         }
@@ -208,13 +216,20 @@ fn holds(
                      faces, as `B` is in `A round(r) B`"
                 )));
             };
+            // what is no face is among none, and is asked of one face or not at all (#993)
+            if names.faces(x).is_none() {
+                return Err((Code::E103, format!(
+                    "`{x} in {y}` asks whether the face `{x}` is one of `{y}`'s, and `{x}` is no \
+                     face: a point is asked of one face, a set's own (`{{ a | a in …; {x} in a }}`)"
+                )));
+            }
             among
         }
         Cond::Meets(x, y) => {
             let (p, q) = (stands(x)?, stands(y)?);
             names.meets(&p, &q).ok_or_else(|| (Code::E103, format!(
                 "`{x} meets {y}` asks whether two faces of a solid share a point, and `{}` is \
-                 no face: name a face a `repeat … in` runs over",
+                 no face: name the face a set asks of, `{{ a | a in part.faces; … }}`",
                 if names.faces(x).is_none() { x } else { y }
             )))?.map_err(|why| (Code::E103, why))?
         }
@@ -227,7 +242,7 @@ fn holds(
                 ))),
                 None => return Err((Code::E103, format!(
                     "`{x} {} {y}` asks how a face lies along a direction, and `{x}` is no face: \
-                     name a face a `repeat … in` runs over", w.word()
+                     name the face a set asks of, `{{ a | a in part.faces; … }}`", w.word()
                 ))),
             }
         }
@@ -298,7 +313,7 @@ fn claimed(
     let said = |code, e: String| (code, format!("`{text}`: {e}"));
     if c.names_geometry() {
         return Err(said(Code::E103, "a claim over values compares numbers; `in`, `meets`, \
-            `parallel` and `perpendicular` ask of faces, and are a `when`'s".into()));
+            `parallel` and `perpendicular` ask of faces, and are a set of faces' conditions".into()));
     }
     let mut reads = Vec::new();
     for name in c.deps() {

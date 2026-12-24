@@ -22,8 +22,8 @@ const BOX: &str = "unit mm\nuse std\nuse std.solids\nuse std.rounds (round, cham
 
 /// The four upright edges rounded 5, the statement in the block given `name` (`vert := `) or none.
 fn upright(name: &str) -> String {
-    format!("repeat f in box {{ repeat g in box {{ when f parallel std.z and g parallel std.z \
-             and f != g {{ {name}f round(r: 5mm) g }} }} }}\n")
+    format!("sides := {{ f | f in box.faces; f parallel std.z }}\n\
+             repeat f in sides {{ {name}f round(r: 5mm) sides }}\n")
 }
 
 /// The box less its four corners rounded 5.
@@ -207,8 +207,8 @@ fn disc_and_lobe(first: &str, second: &str) -> String {
              core := solid(std.solids.Prism(face(big), from: 0mm, to: 10mm))\n\
              ear := solid(std.solids.Prism(face(lobe), from: 0mm, to: 10mm))\n\
              plate := solid({first})\n{second} union plate\n\
-             repeat f in plate {{ repeat g in plate {{ when f parallel std.z and g parallel std.z \
-             and f != g {{ f round(r: 10mm) g }} }} }}\n\
+             sides := {{ f | f in plate.faces; f parallel std.z }}\n\
+             round(r: 10mm) sides\n\
              part := solid(plate)\npart.plate.ear.near round(r: 5mm) part.plate.ear\n")
 }
 

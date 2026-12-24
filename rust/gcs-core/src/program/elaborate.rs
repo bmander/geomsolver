@@ -972,7 +972,7 @@ fn solids_and_surfaces(
     // mirrored instance made where its image is (#578)
     super::bound::stamp(sk, res, &flat.expansion.instances, &flat.expansion.rings);
     super::solids::carry_legs(sk);
-    // faces of two solids a `when` asked whether they meet (#961), said where the bodies are known
+    // faces of two solids a set asked whether they meet (#961), said where the bodies are known
     super::solids::across(sk, res, &flat.expansion.across, diags);
     // the faces of the solids a block runs over, named for the next pass (#183 F4)
     // (named again too where its rounds have come to stand in other layers, #879: which faces
@@ -1011,7 +1011,7 @@ fn solids_and_surfaces(
     let first: BTreeSet<usize> = unnamed.iter().filter(|(abs, ..)| !named.faces.contains_key(abs))
         .filter_map(|(abs, ..)| res.of.get(abs)).map(|e| e.i()).collect();
     unnamed.retain(|(abs, ..)| !res.of.get(abs).is_some_and(|e| stands_on(read, e.i(), &first)));
-    // and each direction a `when` held a face against and was not given (#763), or was before
+    // and each direction a set held a face against and was not given (#763), or was before
     // the faces were cleared to be named at another pose: read with them
     let wanted: BTreeSet<&String> = flat.expansion.directions_wanted.iter().chain(&named.asked)
         .filter(|name| !named.directions.contains_key(*name)).collect();

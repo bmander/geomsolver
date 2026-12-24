@@ -1,8 +1,8 @@
 //! **Sets of faces** (§6.21, #993): `top := { a | a in part.faces; a parallel datum }`, the faces
 //! of a solid — or of a path of it, or of another such set — of which every condition of the body
-//! holds.  Each condition is what a `when` asks (`values::decided`), asked of each face as a block
-//! over them would ask it, and read again where the drawing solves by the same records
-//! (`Heard`), so a set and the block it replaces choose the same faces.
+//! holds: whether two meet, how one lies, whether a point is on it, which of the faces another
+//! name is — what no `when` asks (`asks_faces`).  What each reads is kept (`Heard`), to be read
+//! again where the drawing solves.
 //!
 //! A set is made where the walk meets it once its solid's faces are named, and else set aside with
 //! the blocks over faces (`Walk::expand_pending`): in the pass before the elaborator names them, it
@@ -16,6 +16,7 @@ use super::table::Vals;
 use super::{keys, FaceState, Listed, Scope, Truth, Waiting, Walk};
 use crate::program::{public_path, Code};
 use crate::solid::faces::{FacePath, Unread};
+use crate::ir::PathStep;
 use crate::syntax::{ref_text, FaceSet, Member, Name, Ref, Seg, Span, StmtKind};
 use crate::vocab::face_quoted;
 use std::cell::RefCell;
@@ -35,6 +36,8 @@ pub(super) struct Query {
     scope: Scope,
     /// The document's statement it was met under (`FaceState::at`).
     at: Span,
+    /// Whether it stands in a copy of a block, one set for each.
+    copied: bool,
 }
 
 /// **The faces in a set**, once it is made.
@@ -49,6 +52,8 @@ pub(super) struct Members {
     places: BTreeSet<usize>,
     /// Whether they lie on more than one surface, so that no one side is theirs.
     pub several: bool,
+    /// See `Listing::within`.
+    within: bool,
 }
 
 /// What a block, a condition or a set reads the faces of, by name.
@@ -59,6 +64,10 @@ pub(super) struct Listing {
     pub faces: Vec<String>,
     /// Why there are none, where a path names none (W116).
     pub nothing: Option<String>,
+    /// Of a set chosen in a copy of a block over faces, under the statement that block is of (the
+    /// `b`s of a round's `B` that meet its `a`): what the statement ranges over is what the set is
+    /// chosen of.
+    pub within: bool,
 }
 
 /// How far a set of faces can be made.
@@ -268,11 +277,10 @@ fn no_side(name: &str) -> (Code, String) {
 }
 
 impl Walk<'_> {
-    /// `conds` decided together in `scope`, `bound` a name standing for a face where one does.
-    /// Nothing is kept of it until it is heard (`hear`).
-    pub(super) fn ask_faces(&self, conds: &[&str], vals: &Vals, scope: &Scope, bound: Option<Bound>)
-        -> Heard {
-        let names = Asked::new(self, scope, bound);
+    /// `conds` decided together in `scope`, `bound` the set's name standing for the face it is
+    /// asked of.  Nothing is kept of it until it is heard (`hear`).
+    fn ask_faces(&self, conds: &[&str], vals: &Vals, scope: &Scope, bound: Bound) -> Heard {
+        let names = Asked::new(self, scope, Some(bound));
         let decide = || super::values::decided_all(conds, vals, scope, self.units, &names);
         let truths = decide();
         // faces read apart where the drawing is seeded that alone left the block out, to be read
@@ -302,26 +310,22 @@ impl Walk<'_> {
     }
 
     /// **What a condition read of faces, kept** for what the elaborator asks of it once the drawing
-    /// is solved — under the document's statement being walked, `head` where the condition is
-    /// written and `set` the set of faces it is of, if it is one's: whether it holds, `None` where
-    /// it was refused or is said later.
-    pub(super) fn hear(&mut self, heard: Heard, head: Span, set: Option<&str>) -> Option<bool> {
+    /// is solved — under the document's statement being walked, `head` where the set of faces it is
+    /// of is written and `set` what that is called: whether it holds, `None` where it was refused
+    /// or is said later.
+    fn hear(&mut self, heard: Heard, head: Span, set: &str) -> Option<bool> {
         use super::FaceRead;
         let at = self.faces.at;
         let Heard { decided, truth, reads, apart, faced, wanted, unread, unbuilt, across, unmade,
                     .. } = heard;
-        // a set that waits, or was refused where it is written; or is made after this is asked
-        // (`last_queries`)
-        if let (Err(_), Some(of)) = (&decided, unmade) {
-            self.faces.early.push((of, head));
+        // a set that waits, or was refused where it is written
+        if decided.is_err() && unmade.is_some() {
             return None;
         }
         // for what the statement selects to be read (#962)
         if faced {
             let s = self.faces.selecting.entry(at).or_default();
             s.asked = true;
-            // a set's faces are no copies made
-            s.made += usize::from(set.is_none() && matches!(decided, Ok(true)));
             s.unsure |= decided.is_err() || reads.iter().any(|r| matches!(r, FaceRead::Fixed(_)));
             s.pairs.extend(reads.iter().filter_map(|r| match r {
                 FaceRead::Meets { solid, faces, layer, .. } => {
@@ -334,7 +338,7 @@ impl Walk<'_> {
             .map(|(solid, faces, layer)| super::Apart { solid, faces, layer, at }));
         if let Some(truth) = truth.filter(|_| reads.iter()
             .any(|r| matches!(r, FaceRead::Along(_) | FaceRead::Through(_)))) {
-            self.faces.along.push(super::WhenRead { at, set: set.map(str::to_string), truth, reads });
+            self.faces.along.push(super::SetRead { at, set: set.to_string(), truth, reads });
         }
         self.faces.wanted.extend(wanted);
         if unread {
@@ -368,7 +372,8 @@ impl Walk<'_> {
     }
 
     /// A set of faces met by the walk: made now where it can be, else set aside.
-    pub(super) fn faces_met(&mut self, set: &FaceSet, abs: String, scope: &Scope) {
+    pub(super) fn faces_met(&mut self, set: &FaceSet, abs: String, scope: &Scope,
+        path: &[PathStep]) {
         self.names.insert(abs.clone());
         self.faces.sets.insert(abs.clone(), None);
         let called = match set.name.text.starts_with('#') {
@@ -381,7 +386,8 @@ impl Walk<'_> {
             false => Some(public_path(&abs)).filter(|p| !p.contains('#'))
                 .unwrap_or_else(|| set.name.text.clone()),
         };
-        let q = Query { set: set.clone(), abs, called, scope: scope.clone(), at: self.faces.at };
+        let q = Query { set: set.clone(), abs, called, scope: scope.clone(), at: self.faces.at,
+                        copied: path.iter().any(|s| matches!(s, PathStep::Copy { .. })) };
         if !matches!(self.query(&q, false), Settled::Made) {
             self.aside.queries.push(q);
         }
@@ -403,17 +409,19 @@ impl Walk<'_> {
         }
     }
 
+    /// Each set written in a block over the document's that no copy of it put a face in (W116).
+    fn say_empty(&mut self) {
+        for (at, m) in std::mem::take(&mut self.faces.empty) {
+            if let Some(m) = m {
+                self.once(Code::W116, at, m);
+            }
+        }
+    }
+
     /// The sets of faces nothing more can make: each whose solid the elaborator is to name the
     /// faces of asked for, sets that read one another said, and any other refused as it is.
     pub(super) fn last_queries(&mut self) {
-        // a `when` asked of a set before it was made is not asked again
-        for (set, at) in std::mem::take(&mut self.faces.early) {
-            if let Some(Some(m)) = self.faces.sets.get(&set) {
-                let m = format!("this reads the set `{}`, which is made after it: write the set, \
-                                 and what it reads, before", m.called);
-                self.once(Code::E103, at, m);
-            }
-        }
+        self.say_empty();
         let mut left = std::mem::take(&mut self.aside.queries);
         while !left.is_empty() {
             let names: BTreeSet<String> = left.iter().map(|q| q.abs.clone()).collect();
@@ -449,6 +457,40 @@ impl Walk<'_> {
                                           at: q.set.span });
     }
 
+    /// What a block over faces under the statement at `at` ran over, kept once (#962).
+    pub(super) fn ran_over(&mut self, at: Span, list: Listing) {
+        let blocks = &mut self.faces.selecting.entry(at).or_default().blocks;
+        let block = (list.solid, list.called, list.faces);
+        if !blocks.contains(&block) {
+            blocks.push(block);
+        }
+    }
+
+    /// **Why the `when` `b` is refused, asking of faces** (E100, #993): what a condition asks of
+    /// them — `meets`, how one lies, `in`, which of them two names are — is a set of faces' to ask,
+    /// and a `when` decides on numbers, or on which of what is drawn two names are.
+    pub(super) fn asks_faces(&self, b: &crate::syntax::Block, scope: &Scope) -> Option<String> {
+        let c = crate::expr::parse_condition_in(&b.count, self.units).ok()?;
+        let names = c.compared();
+        if names.is_empty() {
+            return None;
+        }
+        let alias = Lazy::new(self);
+        let face = |n: &str| self.look(&alias).find(&Ref::dotted(n, Span::default()), scope)
+            .is_some_and(|(abs, rest)| self.is_face_set(&abs)
+                || !rest.is_empty() && self.names_solid(&abs));
+        names.iter().find(|(n, asks)| *asks || face(n))?;
+        // the face a set would be asked for: a name of one step, as a block calls it
+        let set = |n: &str| self.look(&alias).find(&Ref::dotted(n, Span::default()), scope)
+            .is_some_and(|(abs, _)| self.is_face_set(&abs));
+        let var = names.iter().map(|(n, _)| *n).find(|n| !n.contains('.') && face(n) && !set(n))
+            .unwrap_or("a");
+        Some(format!(
+            "`{}` asks of faces, and a `when` no longer does: it is a set of them that is asked, \
+             `chosen := {{ {var} | {var} in X.faces; {} }}`, `X` the solid or the path they are \
+             faces of, and `repeat {var} in chosen` runs over it", b.count, b.count))
+    }
+
     /// Whether `abs` is a set of faces, made or not.
     pub(super) fn is_face_set(&self, abs: &str) -> bool { self.faces.sets.contains_key(abs) }
 
@@ -469,7 +511,7 @@ impl Walk<'_> {
         if let Some(set) = self.faces.sets.get(abs) {
             let set = set.as_ref().filter(|_| rest.is_empty())?;
             return Some(Listing { solid: set.solid.clone(), called: set.called.clone(),
-                                  faces: set.faces.clone(), nothing: None });
+                                  faces: set.faces.clone(), nothing: None, within: set.within });
         }
         let paths = &self.faces.given.get(abs)?.paths;
         let faces: Vec<String> = paths.iter().filter(|f| f.listed_by(rest, at))
@@ -477,7 +519,7 @@ impl Walk<'_> {
         let nothing = faces.is_empty().then(|| names_no_face(abs, rest, paths)).flatten();
         let called = std::iter::once(abs).chain(rest.iter().map(String::as_str))
             .collect::<Vec<_>>().join(".");
-        Some(Listing { solid: abs.to_string(), called, faces, nothing })
+        Some(Listing { solid: abs.to_string(), called, faces, nothing, within: false })
     }
 
     /// Whether the set of faces `abs` holds the face at place `k` of the list of solid `solid`:
@@ -513,7 +555,8 @@ impl Walk<'_> {
 
     /// Whether `abs` names a solid the elaborator can name the faces of: declared, or given.
     pub(super) fn names_solid(&self, abs: &str) -> bool {
-        self.solid_named(abs) || self.standard.given.paths().any(|p| p == abs)
+        self.faces.solids.contains(abs) || self.solid_named(abs)
+            || self.standard.given.paths().any(|p| p == abs)
     }
 
     /// The set `q` of the faces `list`, its conditions asked of each.
@@ -533,7 +576,7 @@ impl Walk<'_> {
         let mut asked: Vec<(usize, Heard)> = Vec::new();
         for (k, f) in list.faces.iter().enumerate().filter(|(k, _)| !skip.contains(k)) {
             let face = format!("{}.{f}", list.solid);
-            let heard = self.ask_faces(&conds, &vals, sc, Some(Bound { name, face: &face }));
+            let heard = self.ask_faces(&conds, &vals, sc, Bound { name, face: &face });
             if let Err((code, m)) = &heard.decided {
                 if let Some(set) = heard.unmade {
                     self.faces.at = mark;
@@ -560,7 +603,7 @@ impl Walk<'_> {
         let mut made = Vec::new();
         let mut refused = false;
         for (k, heard) in asked {
-            match self.hear(heard, q.set.span, Some(&q.called)) {
+            match self.hear(heard, q.set.span, &q.called) {
                 Some(true) => made.push(k),
                 Some(false) => {}
                 None => refused = true,
@@ -571,12 +614,36 @@ impl Walk<'_> {
             // said, or to be asked again: what reads it is unmade with it
             return Settled::Made;
         }
-        if let Some(m) = list.nothing {
-            self.once(Code::W116, q.set.span, m);
+        // a statement's blocks over faces range over what a set in one is chosen of (#962)
+        let within = q.copied && self.faces.selecting.get(&q.at)
+            .is_some_and(|s| !s.blocks.is_empty());
+        // a module's set is its word's affair, whose statement here is judged as it stands (W120)
+        let ours = self.prog.owns(q.set.span);
+        if let Some(m) = &list.nothing {
+            let at = if within || !ours { q.at } else { q.set.span };
+            self.once(Code::W116, at, m.clone());
+        } else if q.copied {
+            // one that is empty in some copies is an answer; in all of them, a set the document
+            // writes in its own statement chose nothing
+            if q.at.lo <= q.set.span.lo && q.set.span.hi <= q.at.hi {
+                let m = (made.is_empty() && sure && !off && !list.faces.is_empty()).then(|| format!(
+                    "`{}` holds none of the faces of `{}` in any copy of the block it is written \
+                     in, so nothing is made of it",
+                    if q.set.name.text.starts_with('#') { &q.called } else { &q.set.name.text },
+                    public_path(&list.called)));
+                let said = self.faces.empty.entry(q.set.span).or_insert_with(|| m.clone());
+                if m.is_none() {
+                    *said = None;
+                }
+            }
         // a point on no face is said with how far off it is (W122)
-        } else if made.is_empty() && sure && !off && !list.faces.is_empty() {
+        } else if ours && made.is_empty() && sure && !off && !list.faces.is_empty() {
             let m = self.holds_none(q, &list, nearest);
             self.once(Code::W116, q.set.span, m);
+        }
+        if within && !list.faces.is_empty() {
+            self.ran_over(q.at, Listing { faces: list.faces.clone(), called: list.called.clone(),
+                                          solid: list.solid.clone(), nothing: None, within });
         }
         let faces: Vec<String> = made.iter().map(|&k| list.faces[k].clone()).collect();
         let index = self.faces.index.get(&list.solid);
@@ -588,7 +655,8 @@ impl Walk<'_> {
         if faces.len() > 1 && given.is_some_and(|g| matches!(&g.read, Err(Unread::Unbuilt(..)))) {
             self.faces.unread.insert(q.at);
         }
-        let made = Members { solid: list.solid, called: q.called.clone(), faces, places, several };
+        let made = Members { solid: list.solid, called: q.called.clone(), faces, places, several,
+                             within };
         self.faces.sets.insert(q.abs.clone(), Some(made));
         Settled::Made
     }

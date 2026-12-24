@@ -368,8 +368,21 @@ impl Cond {
         }
     }
 
+    /// Every name the condition compares for what it stands for, in the order written, and whether
+    /// it asks so only of faces (`in`, `meets`, `parallel`, `perpendicular`), or of any two things
+    /// drawn (`a == b`, where neither may be a number's name).
+    pub fn compared(&self) -> Vec<(&str, bool)> {
+        match self {
+            Cond::Cmp(Cmp::Eq | Cmp::Ne, Ast::Var(a), Ast::Var(b)) => vec![(a, false), (b, false)],
+            Cond::Cmp(..) => Vec::new(),
+            Cond::And(a, b) | Cond::Or(a, b) => [a.compared(), b.compared()].concat(),
+            Cond::Not(a) => a.compared(),
+            Cond::In(a, b) | Cond::Meets(a, b) | Cond::Along(_, a, b) => vec![(a, true), (b, true)],
+        }
+    }
+
     /// Whether the condition compares names for what they stand for (`in`, `meets`, `parallel`,
-    /// `perpendicular`) anywhere — which only a `when` decides, the elaborator knowing what a name
+    /// `perpendicular`) anywhere — which only a set decides, the elaborator knowing what a name
     /// is.
     pub fn names_geometry(&self) -> bool {
         match self {
@@ -381,7 +394,7 @@ impl Cond {
     }
 }
 
-/// **How a face lies against a direction** (#763), as a `when` asks it: `Parallel` where the
+/// **How a face lies against a direction** (#763), as a set asks it: `Parallel` where the
 /// direction lies in the face's tangent plane at every point of it (a plane holding it, a
 /// cylinder about it, a side swept along it), `Perpendicular` where the face is a plane square to
 /// it — what the relation words say of a plane and an axis, asked rather than stated.

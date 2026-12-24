@@ -660,7 +660,7 @@ impl Parser {
         if c.names_geometry() {
             return Err(format!(
                 "`if` chooses by comparing numbers, at {at}: what a name stands for (`in`, \
-                 `meets`) is decided by a `when`"
+                 `meets`) is a set of faces' condition"
             ));
         }
         let expect = |p: &mut Parser, t: Tok| {

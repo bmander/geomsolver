@@ -775,7 +775,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   too) — so the copies of one component are told apart, and an N080 never names a face by its
   key (`` `w.p.#a477` ``).  The statement whose term writes the face says nothing more.
   **A round is refused, some, only as its body is built** (#387), never alone: a statement whose
-  `when a meets b` read a body left unbuilt so asks the body's own refusal, at the pose the
+  `a meets b` read a body left unbuilt so asks the body's own refusal, at the pose the
   drawing stands at, which solid it leads to, says that one once at its statement and itself as
   N080 pointing there — not the refusal over again at every round of a body the first is unioned
   into, and never at the one that failed
@@ -1416,7 +1416,7 @@ program, its faces in another order, reads and edits the same.  `face_paths` lis
 any solid's, each by a key no path writes (`Given::face_name`, a `#` in it), so a block runs over
 them and `round(r: 1mm) part` rounds every edge the file gave (through 0.290 it listed none, and
 the word made nothing and said nothing); which of them a statement means is said by a
-set of them, or a `when`: `p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A set
+set of them: `p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A set
 of faces*).
 Gate: `faces_chosen::every_edge_of_a_given_body_is_rounded`,
 `faces_chosen::the_face_through_a_point_is_chosen` (the same whichever way the file lists its
