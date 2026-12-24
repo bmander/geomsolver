@@ -693,12 +693,46 @@ unless a rule names another.
   `rho`. The material is read back into the document's units: `E`, `nu` (said where missing: a
   reading in three dimensions reads Poisson's ratio), `rho`, `yield`.
 
+- **A component of stress at a point** (#510, [0.296]; `Output::Stress`): `stress(p, along: d)` is
+  `d·σ·d` of the elements' stresses averaged at the nodes, a tension positive, in the plane
+  (`prisms::answer`, `Tri6::across` the stress across it) and in three dimensions
+  (`bodies::answer`). Four rules hold it.
+  - **It is read at the point's place**: a node's stresses where the point is one, and in a filled
+    body, whose nodes stand where the refinement put them, by the shape functions of the element
+    holding it (`Analysed::stress_at`, `Tet10::holds`), never the nearest node's.
+  - **It is refused on a sharp re-entrant edge alone** (`analysis::reentrant_at`), where `safety` is
+    refused wherever such an edge reaches what it names: off the edge the stress converges.
+  - **The layers of a stack are halved toward the point** (`HALVINGS`, twice), since a bending
+    stress is greatest at a cap and varies most there. LE10's plate reads −5.529 MPa in even
+    layers, −5.426 at one halving and −5.396 at two, against −5.38; halving every layer instead
+    costs every solid case. The size in the face hardly moves it. A row's mesh is graded as its
+    scenario's reading is, so the two agree.
+  - **It drives nothing**: `==` is judged. A row needs the averaged stress's gradient.
+
+  **Held to** (`a_stress_at_a_point_is_a_component_of_the_planes`, `…_of_the_solids`): a pulled
+  sheet and a pulled bar read `σ`, nothing across and `σ/2` at 45° to 1e-9, in plane strain `νσ`
+  across; a turned rod's inner point, no node of its mesh, within 1e-2; LE1's 92.7 MPa and LE10's
+  −5.38 MPa within 1%, and by CalculiX within 0.2%.
+
+- **An edge drawn off its prism's plane is itself** (#510, [0.296]; `Region::standing`,
+  `bodies::On::Edge`): an edge a scenario names, parallel to the plane the face is drawn in and off
+  it, is the nodes standing on it, the stack cut at its ordinate; one in that plane is the wall
+  swept from it. A spline or a curve so drawn is matched to a side by its places, there being no
+  identity to match by. A force along one is refused in words: its consistent load along an edge is
+  not written. A reading in the plane has no depth, and takes either for the side
+  (`an_edge_off_the_faces_plane_is_itself`; LE10's outer wall is held across its depth so, at its
+  middle line).
+
+- **A point named twice is one node** (`Region::mesh_sized`): two requirements of a point inside a
+  region are one place to the mesher, which refuses a second point where one stands.
+
 - **What a solid answers** (#510 S3; `bodies::answer`): `deflection` a node's move along `d` (or its
   length), a face's or the solid's worst; `compliance` `fᵀu`; ~~`mass` `ρ ΣV`~~ (the drawing's
   since [0.175]); `mode`
   `eigen::lowest(K, M)`; `buckling` the least factor `eigen::buckling(K, K_G)` reads, `K_G` of the
   stress the scenario's loads make; `safety` the yield over the greatest von Mises stress at the
-  nodes it names, each node's the average of its elements'. Each is worked out once and only where
+  nodes it names, each node's stresses the average of its elements'; `stress` a component of them at
+  a point (next). Each is worked out once and only where
   asked: a motion the supports leave free is named from them before anything is factored
   (`Filled::free`, `analysis::freedoms` over every held degree of freedom — a mesh of solid
   elements is one body, so a motion no element strains is rigid), and the static solve is made
@@ -1310,15 +1344,16 @@ unless a rule names another.
   - **Words for the answer**: which scenario's requirement governs, and what the ledger counts
     where a bound is slack and a number is left to the objective.
 
-- **The epic's last open decisions, decided** (#510), by the owner. The first and the third are
+- **The epic's last open decisions, decided** (#510), by the owner. The first is
   decided and not yet built.
   - **A failure criterion is a property of the material**, not an argument to `safety`: how a
     material fails is the material's. One that states none is read by von Mises, as every
     material is today.
   - **A load in a moving drawing**, at an instant of its motion or the worst over an interval, is
     deferred until a real design needs it. A scenario is read over the solved drawing as it stands.
-  - **A component of stress at a point is to be a requirement's output**, which NAFEMS LE10's
-    target needs, and LE10 is its gate. Any other new word waits.
+  - **A component of stress at a point is a requirement's output**, `stress(p, along: d)`, built
+    with NAFEMS LE10 its gate ("A component of stress at a point", above). Any other new word
+    waits.
   - **The scenario chosen in the page is view state**: it is written neither in the model nor in
     `.svd`, where the epic first put it ([app.md](app.md), "The scenario chooser").
 
@@ -1810,8 +1845,6 @@ unless a rule names another.
     `Reading::Frame` off the beam's line, section and material. CalculiX reads no frame: a
     frame's answers are the core's own, held to the closed forms (`tests/beams.rs`). NAFEMS FV2
     waits.
-  - **NAFEMS LE10's target** is a component of stress at a point, which no output word reads
-    (to be added: "The epic's last open decisions", above).
   - **NAFEMS FV52's supports** are published two ways, the lower edges or the middle plane's.
     The case waits for the publication in hand, and `plate_modes.sv` is the same physics with
     supports under which the answer is exact.

@@ -4,6 +4,19 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.296] A component of stress at a point.** `claim stress(d, along: std.z) >= -90MPa` reads the
+normal stress a solid bears at the point `d` in a direction: a pressure, a tension positive, with its
+error beside it as every output's is. `along:` is always written, and the point is a point (E040).
+It is answered over a solid read in its plane or in three dimensions, and has no answer on a sharp
+re-entrant edge or on a frame. It is judged, and drives nothing yet.
+
+An edge drawn parallel to the plane its prism's face is drawn in, and off it, is now itself where a
+scenario names it: `pinned waist along: std.y` holds the points of the plate's middle line, and not
+the wall it runs round, which is what it held through 0.266. An edge in the face's own plane still
+names its wall. A force along such a line has no answer yet, where it was spread over the wall. Two
+requirements of one point inside a region read in its plane, `deflection(q, along: std.x)` and
+`deflection(q, along: std.z)`, are both answered: the second left the region unmeshed.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

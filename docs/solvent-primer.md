@@ -3196,7 +3196,8 @@ scenario pull {
   it is a node of the mesh. A hold across the thickness (`pinned m along: std.y` in the front)
   holds nothing the plane moves, and `fixed` holds what `pinned` does.
 - **What is answered**: `deflection(p[, along: d])` (or a side's, the solid's worst),
-  `compliance`, `mode(plate, n)` and `safety(plate)`; the material states `E` and `nu`.
+  `compliance`, `mode(plate, n)`, `safety(plate)` and `stress(p, along: d)` (0.296, below); the
+  material states `E` and `nu`.
   `buckling` has no answer (a plate buckles out of its plane), nor does a load across the plane,
   nor a `safety` where a sharp inside corner leaves the stress unbounded: round it.
 - **A driving deflection sizes the region**: `deflection(corner, along: down) == 0.5mm` at a
@@ -3244,10 +3245,17 @@ scenario press {
   its parts' faces from itself, `bar.tail.right`, not `tail.right`; a point in a prism is a node,
   in any other solid the node nearest it.  A support holds along the world's axes, and `fixed`
   holds what `pinned` does.
-- **What is answered**: all five — `deflection`, `compliance`, `mode`, `buckling` and `safety`
-  (von Mises at the nodes); the material states `E` and `nu`.  Its mass is the drawing's
+- **What is answered**: all six — `deflection`, `compliance`, `mode`, `buckling`, `safety`
+  (von Mises at the nodes) and `stress`; the material states `E` and `nu`.  Its mass is the drawing's
   (`claim mass(<= 2kg) shaft`), read over its own mesh.  A load that presses
   nothing buckles nothing, and a sharp inside edge leaves `safety` unanswered: round it.
+- **One component of stress at a point** (0.296): `claim stress(d, along: std.z) >= -90MPa` is the
+  normal stress at `d` in that direction, a tension positive, a compression negative. Both the
+  point and `along:` are always written. Ask it away from a point a load or a support stands on,
+  where no mesh settles it. `examples/analysis/nafems_le10.sv` asks a thick plate's.
+- **A line round a wall** (0.296): an edge drawn parallel to the face's plane and off it is
+  itself, so `pinned waist along: std.y` holds a plate at its middle line and lets it tilt there.
+  An edge in the face's own plane is the whole wall swept from it.
 - **Every answer has its error beside it**, a frame's and a region's too: the change from the
   same reading twice as coarse, `is 6.39152mm ± 0.026mm`.  Where the two agree to rounding it is
   `± 0mm` (a frame's joint under loads a cubic is exact for).
@@ -3272,6 +3280,10 @@ scenario press {
 | `pinned plate.left along: tilted`, off the world's axes | no answer — not read under yet |
 | `pressure tail.right p`, `tail` united into `bar` | no answer — name it from the body, `bar.tail.…` |
 | `claim buckling(plate) >= 1` under a pull | no answer — the loads press nothing |
+| `claim stress(p) <= 1MPa` | syntax — `stress` takes a point and `along:` a direction |
+| `claim stress(plate, along: d) <= 1MPa` | E040 — read at a point: `safety(plate)` is the worst |
+| `stress(p, along: d)`, `p` on a sharp inside edge | no answer — round the edge |
+| `load waist 5N along: d`, `waist` off the face's plane | no answer — not read yet |
 | `deflection(p, along: d) == v` in a drafted or rounded solid | E040 — its face … is not moved |
 | `deflection(p, along: d) == v` in a turned solid, in the page | judged — `solventc` drives it |
 

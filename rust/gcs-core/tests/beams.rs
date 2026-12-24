@@ -228,6 +228,9 @@ scenario s {{
     let (_, why) = said(doc(full, ", Sy: 1mm^3, Sz: 1mm^3",
                             "  fixed foot\n  load end 1N along: down\n  claim buckling(arm) >= 1"));
     assert!(why[0].contains("press no member"), "{why:?}");
+    let (_, why) = said(doc(full, "", "  fixed foot\n  load end 1N along: down\n  \
+                                       claim stress(end, along: down) <= 1MPa"));
+    assert!(why[0].contains("spread over its section"), "{why:?}");
     // pulled, it does not buckle; pressed, it does
     let (_, why) = said(doc(full, "", "  fixed foot\n  load end (-1N, 0N, 0N)\n  \
                                        claim buckling(arm) >= 1"));

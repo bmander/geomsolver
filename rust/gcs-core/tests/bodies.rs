@@ -127,6 +127,69 @@ fn a_bar_pulled_answers_to_rounding() {
     assert!(error <= 1e-9 * mass, "the mass's estimate is {error}");
 }
 
+/// **A stress at a point is a component of the solid's** (#510): in the pulled bar `σ` along the
+/// pull, nothing across it either way and half of `σ` at 45°, at a corner and at a point drawn
+/// inside, to 1e-9.  A point of a filled body stands in an element and at no node of it: a turned
+/// rod's inner point reads `σ` along its axis and nothing across, within 1e-2 of it, where the
+/// node nearest it is a third of a radius off.  A point in no solid is about nothing read.
+#[test]
+fn a_stress_at_a_point_is_a_component_of_the_solids() {
+    let claims: String = ["k", "q"].iter().flat_map(|p| {
+        ["std.x", "std.y", "std.z", "tilted"]
+            .map(|d| format!("  claim stress({p}, along: {d}) >= -1GPa\n"))
+    }).collect();
+    let s = 40e3;
+    let (got, words) = answers(&crate::common::text::solved(&bar(&claims)));
+    assert!(words.is_empty(), "{words:?}");
+    for (k, g) in got.iter().enumerate() {
+        let (v, want) = (*g.3.as_ref().unwrap(), [s, 0.0, 0.0, 0.5 * s][k % 4]);
+        assert!((v - want).abs() <= 1e-9 * s, "answer {k} is {v}, not {want}");
+    }
+    let rod = ROD
+        .replace("  profile :=", "  q := point\n  fix((4mm, 37mm)) q\n  profile :=")
+        .replace("  claim safety(rod) >= 1\n",
+                 "  claim stress(q, along: std.z) >= 0MPa\n  \
+                    claim stress(q, along: std.x) <= 1MPa\n");
+    let (got, words) = answers(&crate::common::text::solved(&rod));
+    assert!(words.is_empty(), "{words:?}");
+    let [along, across] = [1, 2].map(|k| *got[k].3.as_ref().unwrap());
+    assert!((along - s).abs() <= 1e-2 * s && across.abs() <= 1e-2 * s, "{along}, {across}");
+}
+
+/// **An edge drawn off the plane its prism's face is drawn in is itself** (#510), not the wall it
+/// runs round: the pulled bar held along y by a line on its under side a quarter of its depth
+/// off the front narrows freely about that line, so its corner in the front moves `ν σ/E` of the
+/// quarter toward it, to 1e-9 — where a hold on the whole wall would keep the bar from narrowing.
+/// A force along such a line is not read yet, and says so.
+#[test]
+fn an_edge_off_the_faces_plane_is_itself() {
+    let seam = "\
+beside := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 0, 1)))
+fix(dir == (1, 0, 0)) beside.u
+fix(dir == (0, 0, 1)) beside.v
+fix(origin == (0mm, t / 4, 0mm)) beside
+in beside {
+  s0 := point
+  s1 := point
+  fix((0mm, 0mm)) s0
+  fix((w, 0mm)) s1
+  seam := line(s0, s1)
+}
+scenario";
+    let src = bar("  claim deflection(k, along: std.y) >= 0mm\n")
+        .replace("scenario", seam)
+        .replace("  pinned o along: std.z\n  pinned o along: std.y\n  pinned d along: std.y\n",
+                 "  pinned plate.low along: std.z\n  pinned seam along: std.y\n");
+    let (got, words) = answers(&crate::common::text::solved(&src));
+    assert!(words.is_empty(), "{words:?}");
+    let want = 0.3 * 40e3 / 200e6 * 10.0 / 4.0;
+    let v = *got[0].3.as_ref().unwrap();
+    assert!((v - want).abs() <= 1e-9 * want, "{v}, not {want}");
+    let pushed = src.replace("  claim deflection", "  load seam 5N along: std.x\n  claim deflection");
+    let (got, _) = answers(&crate::common::text::solved(&pushed));
+    assert!(got[0].3.as_ref().unwrap_err().contains("is not read yet"), "{got:?}");
+}
+
 /// **What has no answer says why** (#510 S3): a bar its supports leave free to slide (said once,
 /// in the solver's words, as the scenario's word), a material that states no `nu`, a support
 /// along a direction off the world's axes, a buckling load under loads that press nothing, a
@@ -180,12 +243,17 @@ scenario hang {
   load g 100N along: std.x
   claim safety(ell) >= 1
   claim deflection(g, along: std.x) >= 0mm
+  claim stress(d, along: std.z) >= -1GPa
+  claim stress(a, along: std.z) >= -1GPa
 }
 ";
     let e = crate::common::text::solved(l);
     let (got, words) = answers(&e);
     assert!(got[0].3.as_ref().unwrap_err().contains("round it"), "{got:?}");
     assert!(got[1].3.as_ref().is_ok_and(|&v| v > 0.0), "{got:?}");
+    // a stress is unbounded on the edge alone: a point off it answers
+    assert!(got[2].3.as_ref().unwrap_err().contains("round it"), "{got:?}");
+    assert!(got[3].3.is_ok(), "{got:?}");
     assert!(words.is_empty(), "the answer says it, not a word: {words:?}");
 }
 

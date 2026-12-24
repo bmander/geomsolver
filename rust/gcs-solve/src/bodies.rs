@@ -34,7 +34,7 @@ use crate::model::{
 };
 use crate::prisms::{self, property, Region, Unread, ON};
 use crate::solid::faces::BodyFaces;
-use crate::space::{dot, norm, scale, sub};
+use crate::space::{cross, dot, norm, scale, sub};
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 
@@ -68,6 +68,28 @@ const CURVE: usize = 64;
 /// The fewest layers a prism's depth is cut into: one prism of tetrahedra through a plate reads
 /// its bending stiff (the corpus's plate, its sixth mode 1.05% high in one layer, 0.28% in two).
 pub const LAYERS: usize = 2;
+
+/// How many times the layer beside a point whose stress is asked is halved toward it: a bending
+/// stress is greatest at the cap and varies most there (NAFEMS LE10's plate, its target on the
+/// pressed face, reads 2.8% high in even layers, 0.9% high at one halving, 0.3% at two).
+pub const HALVINGS: i32 = 2;
+
+/// What a scenario names that a stacked mesh stands nodes at: a point or an edge, and whether a
+/// stress is asked there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Named {
+    pub at: Applied,
+    pub stressed: bool,
+}
+
+/// A place a stack stands nodes at: in its face, its ordinate, and whether a stress is asked
+/// there.
+#[derive(Clone, Copy, Debug)]
+pub struct Stood {
+    pub at: P,
+    pub h: f64,
+    pub stressed: bool,
+}
 
 /// **What a facet of a solid's boundary lies on**: a side of a prism (its region's side), one of
 /// its caps (the far one where `true`, at the greater ordinate along its plane's normal), or a
@@ -138,23 +160,24 @@ fn key(a: usize, b: usize) -> (usize, usize) {
 
 impl Mesh {
     /// **A prism meshed as its face's mesh stacked** (#510 S3), the points `named` (each its
-    /// place in the face and its ordinate) nodes, `coarser` times the reading's size: the face
+    /// place in the face and its ordinate) nodes, the layers beside one whose stress is asked
+    /// halved toward it (`HALVINGS`), `coarser` times the reading's size: the face
     /// meshed in quadratic triangles, no larger than `prisms::SIZE` of its extent nor `BREADTH`
     /// of its breadth; the depth cut at the named ordinates, then into layers no deeper than
     /// `LAYER` of the face's size, and `LAYERS` at least; each triangle of a layer a prism of three
     /// tetrahedra, cut by the order of its corners' nodes so that two prisms sharing a wall cut it
     /// on one diagonal; every middle node a node of the face — a corner at a middle level, or a
     /// side's middle at its corners' level or between.
-    pub fn stacked(sk: &Sketch, region: Region, named: &[(P, f64)], coarser: f64)
+    pub fn stacked(sk: &Sketch, region: Region, named: &[Stood], coarser: f64)
         -> Result<Mesh, String>
     {
-        let at: Vec<P> = named.iter().map(|n| n.0).collect();
+        let at: Vec<P> = named.iter().map(|n| n.at).collect();
         let size = coarser * (prisms::SIZE * region.extent).min(BREADTH * region.breadth(sk));
         let plane = region.mesh_sized(sk, &at, size, coarser * prisms::TURN)?;
         let (lo, hi) = (region.mid - 0.5 * region.depth, region.mid + 0.5 * region.depth);
         let tol = ON * region.extent;
         let mut cuts = vec![lo, hi];
-        cuts.extend(named.iter().map(|n| n.1).filter(|&h| h > lo + tol && h < hi - tol));
+        cuts.extend(named.iter().map(|n| n.h).filter(|&h| h > lo + tol && h < hi - tol));
         cuts.sort_by(f64::total_cmp);
         cuts.dedup_by(|a, b| (*a - *b).abs() <= tol);
         let thick = LAYER * size;
@@ -165,8 +188,19 @@ impl Mesh {
             let least = if cuts.len() == 2 { LAYERS } else { 1 };
             let n = (((w[1] - w[0]) / thick).ceil() as usize).max(least);
             let at = |k: usize| w[0] + (w[1] - w[0]) * k as f64 / n as f64;
-            for k in 0..n {
-                levels.extend([0.5 * (at(k) + at(k + 1)), at(k + 1)]);
+            let mut ends: Vec<f64> = (1..=n).map(at).collect();
+            let deep = (w[1] - w[0]) / n as f64;
+            for (e, toward) in [(w[0], 1.0), (w[1], -1.0)] {
+                if named.iter().any(|q| q.stressed && (q.h - e).abs() <= tol) {
+                    ends.extend((1..=HALVINGS).map(|j| e + toward * deep * 0.5f64.powi(j)));
+                }
+            }
+            ends.sort_by(f64::total_cmp);
+            // one layer graded from both its ends is halved once
+            ends.dedup_by(|a, b| (*a - *b).abs() <= tol);
+            for e in ends {
+                let last = *levels.last().unwrap();
+                levels.extend([0.5 * (last + e), e]);
             }
         }
         let (np, nl) = (plane.points.len(), levels.len());
@@ -339,6 +373,8 @@ pub fn boundary(tets: &[[usize; 10]], nodes: &[V]) -> Vec<[usize; 6]> {
 enum On {
     Nothing,
     Nodes(Vec<usize>),
+    /// The nodes standing on an edge drawn off the plane its prism's face is drawn in.
+    Edge(Vec<usize>),
     Facets(Vec<usize>),
     Whole,
 }
@@ -427,6 +463,11 @@ impl Filled {
                         }
                     }
                 }
+                (LoadKind::Force, On::Edge(_)) => {
+                    return Err(Unread::Why(format!(
+                        "a force along an edge drawn off the plane of `{}`'s face is not read \
+                         yet: spread it on a face, or put it at a point", f.name)));
+                }
                 (LoadKind::Force, On::Facets(fs)) => {
                     let facets = f.facets(fs);
                     f.s.borne.push(Borne::Across { facets, force: v });
@@ -486,6 +527,15 @@ impl Filled {
                 let r = &st.region;
                 let tol = ON * r.extent;
                 let sides = r.sides_where(sk, |q| prisms::edge_holds(sk, *e, r, q, tol));
+                // one drawn off the face's plane is itself and not the wall it runs round
+                if let Some(h) = r.standing(sk, *e) {
+                    let on: std::collections::BTreeSet<usize> = sides.iter()
+                        .flat_map(|&g| st.plane.sides[g].iter().flatten().copied()).collect();
+                    let nodes: Vec<usize> = (0..st.of.len())
+                        .filter(|&i| on.contains(&st.of[i].0) && (st.of[i].1 - h).abs() <= tol)
+                        .collect();
+                    return Ok(if nodes.is_empty() { On::Nothing } else { On::Edge(nodes) });
+                }
                 walls(&|w| matches!(w, Wall::Side(g) if sides.contains(&g)))
             }
             Applied::Face(f) if f.solid as usize == self.solid => {
@@ -533,7 +583,7 @@ impl Filled {
     fn nodes(&self, on: &On) -> Vec<usize> {
         let mut out: Vec<usize> = match on {
             On::Nothing => Vec::new(),
-            On::Nodes(n) => n.clone(),
+            On::Nodes(n) | On::Edge(n) => n.clone(),
             On::Facets(fs) => self.facets(fs).into_iter().flatten().collect(),
             On::Whole => (0..self.mesh.nodes.len()).collect(),
         };
@@ -553,7 +603,7 @@ struct Analysed {
     modes: usize,
     pairs: OnceCell<Result<Pairs, String>>,
     buckled: OnceCell<Result<f64, String>>,
-    stresses: OnceCell<Vec<f64>>,
+    stresses: OnceCell<Vec<[f64; 6]>>,
 }
 
 impl Analysed {
@@ -637,8 +687,8 @@ impl Analysed {
         }).clone()
     }
 
-    /// Each node's von Mises stress: the elements' stresses at it, averaged, then read.
-    fn stresses(&self) -> Result<&[f64], String> {
+    /// Each node's stresses `(σx, σy, σz, τyz, τxz, τxy)`: the elements' at it, averaged.
+    fn stresses(&self) -> Result<&[[f64; 6]], String> {
         let u = &self.state()?.u;
         Ok(self.stresses.get_or_init(|| {
             let s = &self.f.s;
@@ -655,10 +705,44 @@ impl Analysed {
                     count[node] += 1;
                 }
             }
-            (0..n).map(|i| match count[i] {
-                0 => 0.0,
-                c => Tet10::von_mises(sum[i].map(|v| v / c as f64)),
-            }).collect()
+            (0..n).map(|i| sum[i].map(|v| v / count[i].max(1) as f64)).collect()
+        }))
+    }
+
+    /// **The stresses at the place `p`**: its node's, where it is one; in a filled body, whose
+    /// nodes stand where the refinement put them, the stresses at the nodes of the element that
+    /// holds it, by its shape functions — never the nearest node's, a stress being steepest
+    /// where it is asked for.  `None` where no element holds it.
+    fn stress_at(&self, p: V) -> Result<Option<[f64; 6]>, String> {
+        let stresses = self.stresses()?;
+        let (s, mesh) = (&self.f.s, &self.f.mesh);
+        if let Some(i) = mesh.node_at(p, ON * mesh.extent()) {
+            return Ok(Some(stresses[i]));
+        }
+        // how far outside each element `p` is, by its straight corners; the elements it is
+        // nearest inside are read as the curved elements they are
+        let out = |l: [f64; 3]| {
+            [l[0], l[1], l[2], 1.0 - l[0] - l[1] - l[2]].iter().fold(0.0f64, |m, &v| m.max(-v))
+        };
+        let mut by: Vec<(f64, usize)> = (0..s.tets.len()).map(|t| {
+            let [a, b, c, d] = [0, 1, 2, 3].map(|k| mesh.nodes[s.tets[t].n[k]]);
+            let (u, v, w, q) = (sub(b, a), sub(c, a), sub(d, a), sub(p, a));
+            let det = dot(u, cross(v, w));
+            let l = [dot(q, cross(v, w)), dot(u, cross(q, w)), dot(u, cross(v, q))]
+                .map(|v| v / det);
+            (out(l), t)
+        }).collect();
+        by.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let held = by.iter().take(8).filter_map(|&(_, t)| {
+            let q = Tet10::holds(&s.tet_places(t, &self.f.x), p)?;
+            Some((out(q), t, q))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        // a point on a face of the body stands off the mesh's by what its facets do
+        Ok(held.filter(|h| h.0 <= 0.1).map(|(_, t, q)| {
+            let n = crate::interior::tet_shape(q);
+            std::array::from_fn(|c| {
+                (0..10).map(|k| n[k] * stresses[s.tets[t].n[k]][c]).sum()
+            })
         }))
     }
 }
@@ -688,14 +772,20 @@ fn unsolved(f: &Filled, why: Failure) -> Unread {
 /// times the reading's size — or why it cannot be: a prism is its face's mesh stacked, the
 /// points it holds nodes; any other solid its exact boundary refined and filled
 /// (`Mesh::filled`), a point naming the node nearest it.
-pub fn mesh(sk: &Sketch, solid: usize, named: &[usize], coarser: f64) -> Result<Mesh, String> {
+pub fn mesh(sk: &Sketch, solid: usize, named: &[Named], coarser: f64) -> Result<Mesh, String> {
     let Ok(region) = Region::of(sk, solid) else {
         return Mesh::filled(sk, solid, coarser);
     };
-    let points: Vec<(P, f64)> = named.iter().filter_map(|&i| {
-        let a = Applied::Ent(crate::model::EntRef::point(i));
-        let p = prisms::point_of(sk, &region, &a)?;
-        Some((p, region.local(sk.world_point(i)).1))
+    let points: Vec<Stood> = named.iter().filter_map(|n| {
+        let Applied::Ent(e) = &n.at else { return None };
+        let stressed = n.stressed;
+        if e.kind != EntKind::Point {
+            // an edge off the face's plane is a level of the stack, cut nowhere in the face
+            let h = region.standing(sk, *e)?;
+            return Some(Stood { at: region.sides.first()?.at(sk, 0.0), h, stressed });
+        }
+        let at = prisms::point_of(sk, &region, &n.at)?;
+        Some(Stood { at, h: region.local(sk.world_point(e.i())).1, stressed })
     }).collect();
     Mesh::stacked(sk, region, &points, coarser)
 }
@@ -705,7 +795,7 @@ pub fn mesh(sk: &Sketch, solid: usize, named: &[usize], coarser: f64) -> Result<
 pub fn structure(sk: &Sketch, sc: &Scenario, solid: usize, coarser: f64)
     -> Result<(Structure, Vec<f64>), String>
 {
-    let mesh = mesh(sk, solid, &named_points(sc), coarser)?;
+    let mesh = mesh(sk, solid, &named(sc), coarser)?;
     let f = Filled::new(sk, sc, solid, mesh).map_err(|u| u.text(&sk.solids[solid].name))?;
     Ok((f.s, f.x))
 }
@@ -715,14 +805,21 @@ fn named_applied(sc: &Scenario, at: usize) -> Vec<Applied> {
     sc.applied().cloned().chain([Applied::Ent(crate::model::EntRef::point(at))]).collect()
 }
 
-/// The points a scenario names: what a stacked mesh makes nodes of.
-fn named_points(sc: &Scenario) -> Vec<usize> {
-    let mut out: Vec<usize> = sc.applied().filter_map(|a| match a {
-        Applied::Ent(e) if e.kind == EntKind::Point => Some(e.i()),
-        _ => None,
-    }).collect();
-    out.sort();
-    out.dedup();
+/// What a scenario names, once each in the drawing's order: whose points a stacked mesh makes
+/// nodes of, and whose edges off its face's plane it makes levels of.
+fn named(sc: &Scenario) -> Vec<Named> {
+    let mut out: Vec<Named> = Vec::new();
+    for a in sc.applied().filter(|a| matches!(a, Applied::Ent(e) if e.kind != EntKind::Solid)) {
+        if !out.iter().any(|n| n.at == *a) {
+            let stressed =
+                sc.requirements.iter().any(|r| r.output == Output::Stress && r.of == *a);
+            out.push(Named { at: a.clone(), stressed });
+        }
+    }
+    out.sort_by_key(|n| match n.at {
+        Applied::Ent(e) => (e.kind != EntKind::Point, e.i()),
+        _ => (true, usize::MAX),
+    });
     out
 }
 
@@ -801,7 +898,7 @@ pub fn read_pictured(sk: &Sketch, sc: &Scenario, coarser: f64, pictured: bool)
             *n = (*n).max(r.count.unwrap_or(1) as usize);
         }
     }
-    let named = named_points(sc);
+    let named = named(sc);
     let mut read: BTreeMap<usize, Result<Analysed, Unread>> = BTreeMap::new();
     for (k, (r, s)) in sc.requirements.iter().zip(&of).enumerate() {
         let Some(s) = *s else { continue };
@@ -865,6 +962,21 @@ fn answer(sk: &Sketch, a: &Analysed, r: &Requirement) -> Result<f64, String> {
             Ok(v.max(0.0).sqrt() / (2.0 * std::f64::consts::PI))
         }
         Output::Buckling => a.buckled(),
+        Output::Stress => {
+            let (Applied::Ent(e), Some(d)) = (&r.of, r.along) else {
+                return Err("a stress is read at a point, along a direction".into());
+            };
+            let at = sk.world_point(e.i());
+            let body = BodyFaces::whole(sk, f.solid)?;
+            if let Some(edge) = analysis::reentrant_at(&body, at).first() {
+                return Err(edge.text());
+            }
+            let s = a.stress_at(at)?
+                .ok_or_else(|| format!("it stands in no element of `{name}`'s mesh"))?;
+            let [x, y, z] = direction(sk, d)?;
+            Ok(x * x * s[0] + y * y * s[1] + z * z * s[2]
+               + 2.0 * (y * z * s[3] + x * z * s[4] + x * y * s[5]))
+        }
         Output::Safety => {
             let body = BodyFaces::whole(sk, f.solid)?;
             if let Some(edge) = analysis::reentrant_of(&body, f.solid, &r.of).first() {
@@ -872,7 +984,8 @@ fn answer(sk: &Sketch, a: &Analysed, r: &Requirement) -> Result<f64, String> {
             }
             let yields = property(sk, f.solid, Property::Yield)?;
             let stresses = a.stresses()?;
-            let worst = nodes.iter().map(|&i| stresses[i]).fold(0.0, f64::max);
+            let worst =
+                nodes.iter().map(|&i| Tet10::von_mises(stresses[i])).fold(0.0, f64::max);
             if !(worst > 0.0) {
                 return Err(format!("the loads stress `{name}` nowhere"));
             }
@@ -958,8 +1071,8 @@ pub fn row(sk: &Sketch, sc: &Scenario, at: usize, along: crate::model::EntRef, c
         return filled_row(sk, sc, solid, at, along, coarser);
     }
     let face_plane = prisms::held_plane(sk, solid)?;
-    let mut named = named_points(sc);
-    named.push(at);
+    let mut named = named(sc);
+    named.push(Named { at: of.clone(), stressed: false });
     let f = Filled::new(sk, sc, solid, mesh(sk, solid, &named, 1.0)?)
         .map_err(|u| u.text(&sk.solids[solid].name))?;
     let node = f.mesh.node_at(sk.world_point(at), f.mesh.near)
@@ -990,8 +1103,8 @@ pub fn row(sk: &Sketch, sc: &Scenario, at: usize, along: crate::model::EntRef, c
 fn filled_row(sk: &Sketch, sc: &Scenario, solid: usize, at: usize, along: crate::model::EntRef,
               coarser: f64) -> Result<prisms::Row, String>
 {
-    let mut named = named_points(sc);
-    named.push(at);
+    let mut named = named(sc);
+    named.push(Named { at: Applied::Ent(crate::model::EntRef::point(at)), stressed: false });
     let f = Filled::new(sk, sc, solid, mesh(sk, solid, &named, coarser)?)
         .map_err(|u| u.text(&sk.solids[solid].name))?;
     let node = f.mesh.node_at(sk.world_point(at), f.mesh.near)

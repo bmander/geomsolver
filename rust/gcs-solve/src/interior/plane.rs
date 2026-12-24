@@ -239,10 +239,16 @@ impl Tri6 {
         Some(out)
     }
 
+    /// The stress across the plane beside `(σx, σy, τxy)`: nothing in plane stress, `ν(σx + σy)`
+    /// in plane strain, which holds the prism's length.
+    pub fn across(&self, s: [f64; 3]) -> f64 {
+        if self.strain { self.nu * (s[0] + s[1]) } else { 0.0 }
+    }
+
     /// **The von Mises stress** of `(σx, σy, τxy)` as this element reads it: with `σz = 0` in
     /// plane stress, and `σz = ν(σx + σy)` in plane strain, which holds the prism's length.
     pub fn von_mises(&self, s: [f64; 3]) -> f64 {
-        let z = if self.strain { self.nu * (s[0] + s[1]) } else { 0.0 };
+        let z = self.across(s);
         let (dx, dy, dz) = (s[0] - s[1], s[1] - z, z - s[0]);
         (0.5 * (dx * dx + dy * dy + dz * dz) + 3.0 * s[2] * s[2]).sqrt()
     }

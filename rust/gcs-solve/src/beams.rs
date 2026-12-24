@@ -973,6 +973,9 @@ fn answer(sk: &Sketch, mesh: &Mesh, a: &Analysed, r: &Requirement) -> Result<f64
             Ok(v.max(0.0).sqrt() / (2.0 * std::f64::consts::PI))
         }
         Output::Buckling => a.buckled(),
+        Output::Stress => Err("a member's stress is spread over its section, which a point on its \
+                               line does not say: state `safety` of it, or draw it as a solid"
+            .into()),
         Output::Safety => {
             let ms = mesh.members_of(&r.of);
             if ms.is_empty() {
@@ -1040,8 +1043,8 @@ fn stress(r: &[f64; 12], q: V, h: f64, a: f64, sy: f64, sz: f64) -> f64 {
 }
 
 /// **A requirement's value as a reader reads it**, in the document's units: a deflection in its
-/// length (`1.6mm`), a frequency in hertz, a compliance in joules, a factor as a plain number — six
-/// figures.
+/// length (`1.6mm`), a frequency in hertz, a compliance in joules, a stress in pascals under a
+/// prefix (`-5.38MPa`), a factor as a plain number — six figures.
 pub fn value_text(sk: &Sketch, output: Output, v: f64) -> String {
     figures_text(sk, output, v, 6)
 }
@@ -1059,8 +1062,16 @@ fn figures_text(sk: &Sketch, output: Output, v: f64, figures: usize) -> String {
         Output::Deflection => format!("{}{}", fig(v), sk.units.name()),
         Output::Mode => format!("{}Hz", fig(v)),
         Output::Compliance => format!("{}J", fig(sk.units.to_si(v, output.dim()))),
+        Output::Stress => prefixed(sk.units.to_si(v, output.dim()), "Pa", figures),
         Output::Safety | Output::Buckling => fig(v),
     }
+}
+
+/// An SI value of `unit` under the prefix that keeps it between 1 and 1000: `600N`, `-5.38MPa`.
+pub fn prefixed(si: f64, unit: &str, figures: usize) -> String {
+    let prefixes = [(1e9, "G"), (1e6, "M"), (1e3, "k"), (1.0, ""), (1e-3, "m")];
+    let (k, p) = prefixes.iter().find(|(k, _)| si.abs() >= *k).copied().unwrap_or((1.0, ""));
+    format!("{}{p}{unit}", crate::json::fmt_g(si / k, figures))
 }
 
 /// Whether value `v` keeps requirement `r`: within a hair of rounding (1e-9 of what it states)

@@ -185,6 +185,34 @@ fn a_sheet_pulled_answers_to_rounding() {
     }
 }
 
+/// **A stress at a point is a component of the plane's** (#510): in the pulled sheet `σ` along
+/// the pull, nothing across it in the plane, half of `σ` at 45° — at a corner and at a point drawn
+/// inside, to 1e-9 — and across the sheet nothing in plane stress and `νσ` in plane strain, whose
+/// length is held.  Pushed, it is negative.  A point inside that several requirements name is one
+/// node: a second naming once left the region unmeshed.
+#[test]
+fn a_stress_at_a_point_is_a_component_of_the_planes() {
+    let tilted = "tilted := axis\nfix(dir == (1, 0, 1), origin == (0, 0, 0)) tilted\nscenario";
+    let claims: String = ["k", "q"].iter().flat_map(|p| {
+        ["std.x", "std.z", "tilted", "std.y"]
+            .map(|d| format!("  claim stress({p}, along: {d}) >= -1GPa\n"))
+    }).collect();
+    let (s, nu) = (40e3, 0.3);
+    for (plane, across) in [("stress", 0.0), ("strain", nu * s)] {
+        for sign in [1.0, -1.0] {
+            let src = sheet(plane, &claims).replace("scenario", tilted);
+            let src = if sign < 0.0 { src.replace("right -sigma", "right sigma") } else { src };
+            let (got, words) = answers(&crate::common::text::solved(&src));
+            assert!(words.is_empty(), "{words:?}");
+            for (k, g) in got.iter().enumerate() {
+                let want = sign * [s, 0.0, 0.5 * s, across][k % 4];
+                let v = *g.3.as_ref().unwrap();
+                assert!((v - want).abs() <= 1e-9 * s, "{plane}: answer {k} is {v}, not {want}");
+            }
+        }
+    }
+}
+
 /// **What has no answer says why** (#510 S2): a sheet its supports leave free to slide (said
 /// once, in the solver's words, as the scenario's word), a material that states no `nu`, a
 /// buckling load (a plate buckles out of its plane), a load across the plane, and a factor of
@@ -239,12 +267,17 @@ scenario hang {
   load g 100N along: std.x
   claim safety(ell) >= 1
   claim deflection(g, along: std.x) >= 0mm
+  claim stress(d, along: std.z) >= -1GPa
+  claim stress(a, along: std.z) >= -1GPa
 }
 ";
     let e = crate::common::text::solved(l);
     let (got, words) = answers(&e);
     assert!(got[0].3.as_ref().unwrap_err().contains("round it"), "{got:?}");
     assert!(got[1].3.as_ref().is_ok_and(|&v| v > 0.0), "{got:?}");
+    // a stress is unbounded at the corner alone: a point off it answers
+    assert!(got[2].3.as_ref().unwrap_err().contains("round it"), "{got:?}");
+    assert!(got[3].3.is_ok(), "{got:?}");
     assert!(words.is_empty(), "the answer says it, not a word: {words:?}");
 }
 

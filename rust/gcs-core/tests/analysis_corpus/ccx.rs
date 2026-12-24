@@ -9,7 +9,6 @@
 //!
 //! Gated on `--features gcs-core/ccx` (`make test-ccx`), with `ccx` and `gmsh` on the path.
 use super::*;
-use gcs_core::brep::geom::V;
 use gcs_core::model::{EntKind, EntRef, Hold, Scenario, Sketch};
 use gcs_core::space::{cross, distance, dot, lerp, norm, sub, unit};
 use std::collections::BTreeMap;
@@ -229,6 +228,25 @@ fn framed(e: &Elaborated, x: &gcs_core::solid::Exact, p: EntRef) -> V {
     std::array::from_fn(|k| (w[k] - x.origin[k]) * x.mm)
 }
 
+/// The depth across the front an edge drawn in one plane stands at, in the B-rep's frame.
+fn depth(e: &Elaborated, x: &gcs_core::solid::Exact, w: EntRef) -> f64 {
+    let ys: Vec<f64> = e.sketch.splines[w.i()].ctrl.iter()
+        .map(|&p| framed(e, x, EntRef::point(p as usize))[1]).collect();
+    assert!(ys.iter().all(|y| (y - ys[0]).abs() < 1e-9), "an edge drawn along the front");
+    ys[0]
+}
+
+/// The face of the solid a spline standing on a wall runs along, by its name: the one its ends
+/// both lie on that is not a cut face (a cut face holds one end of it).
+fn walled(e: &Elaborated, x: &gcs_core::solid::Exact, w: EntRef) -> String {
+    let ctrl = &e.sketch.splines[w.i()].ctrl;
+    let ends = [ctrl[0], ctrl[ctrl.len() - 1]].map(|p| framed(e, x, EntRef::point(p as usize)));
+    let on: Vec<usize> = (0..x.brep.faces().len())
+        .filter(|&f| ends.iter().all(|&p| off(x, f, p) < 10.0 * STEP_TOL)).collect();
+    let [f] = on[..] else { panic!("{} faces hold the edge's ends", on.len()) };
+    x.named[f].1.clone()
+}
+
 /// The node nearest a point, in the profile's plane where the mesh is one.
 fn nearest(mesh: &Mesh, p: V) -> usize {
     let flat = |q: V| if mesh.plane { [q[0], 0.0, q[2]] } else { q };
@@ -279,6 +297,19 @@ fn lay(e: &Elaborated, x: &gcs_core::solid::Exact, s: &Scenario, mesh: &Mesh, fa
                 ns
             }
             Applied::Ent(p) if p.kind == EntKind::Point => vec![nearest(mesh, framed(e, x, *p))],
+            Applied::Ent(w) if w.kind == EntKind::Spline => {
+                // an edge standing on a wall off the face's plane: the wall's nodes at its depth,
+                // where the mesh was cut (`mesh`)
+                let y = depth(e, x, *w);
+                let wall = walled(e, x, *w);
+                let mut ns: Vec<usize> = facets.iter().zip(on).filter(|(_, n)| **n == wall)
+                    .flat_map(|(f, _)| f.nodes.iter().copied())
+                    .filter(|&n| (mesh.nodes[n][1] - y).abs() < 10.0 * STEP_TOL).collect();
+                ns.sort();
+                ns.dedup();
+                assert!(ns.len() > 2, "the mesh is cut along `{wall}`'s line");
+                ns
+            }
             other => panic!("the oracle lays nothing on {other:?}"),
         }
     };
@@ -363,7 +394,7 @@ enum Kind {
 
 fn kind(o: Output) -> Option<Kind> {
     match o {
-        Output::Deflection | Output::Safety => Some(Kind::Static),
+        Output::Deflection | Output::Safety | Output::Stress => Some(Kind::Static),
         Output::Mode => Some(Kind::Frequency),
         Output::Buckling => Some(Kind::Buckle),
         Output::Compliance => None,
@@ -441,8 +472,9 @@ fn run(dir: &Path, program: &str, args: &[&str]) {
             String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 }
 
-/// The case's solid meshed by gmsh from its STEP file.
-fn mesh(case: &Case, x: &gcs_core::solid::Exact, dir: &Path) -> Mesh {
+/// The case's solid meshed by gmsh from its STEP file, cut across at the depths `cuts` so that an
+/// edge a scenario names there is one of the mesh's.
+fn mesh(case: &Case, x: &gcs_core::solid::Exact, dir: &Path, cuts: &[f64]) -> Mesh {
     let step = gcs_core::brep::step::write(&x.brep, case.name, STEP_TOL, gcs_core::brep::step::Fit::Exact).expect("STEP");
     std::fs::write(dir.join("solid.step"), step).unwrap();
     let (size, curvature) = case.mesh;
@@ -458,7 +490,18 @@ fn mesh(case: &Case, x: &gcs_core::solid::Exact, dir: &Path) -> Mesh {
     } else {
         "Physical Volume(1) = Volume{:};\n".to_string()
     };
-    let geo = format!("Merge \"solid.step\";\n{group}Mesh.ElementOrder = 2;\n\
+    let mut cut = String::new();
+    for (k, y) in cuts.iter().enumerate() {
+        use std::fmt::Write;
+        // a rectangle across the whole solid, drawn in x and y and turned to stand at `y`
+        let (s, w, h) = (9000 + k, hi[0] - lo[0] + 2.0 * e, hi[2] - lo[2] + 2.0 * e);
+        writeln!(cut, "Rectangle({s}) = {{{}, {}, {}, {w}, {h}}};\n\
+                       Rotate {{{{1, 0, 0}}, {{0, {y}, {}}}, Pi/2}} {{ Surface{{{s}}}; }}\n\
+                       BooleanFragments{{ Volume{{:}}; Delete; }}{{ Surface{{{s}}}; Delete; }}",
+                 lo[0] - e, y, lo[2] - e, lo[2] - e).unwrap();
+    }
+    let kernel = if cuts.is_empty() { "" } else { "SetFactory(\"OpenCASCADE\");\n" };
+    let geo = format!("{kernel}Merge \"solid.step\";\n{cut}{group}Mesh.ElementOrder = 2;\n\
                        Mesh.SecondOrderLinear = 0;\nMesh.MeshSizeMax = {size};\n\
                        Mesh.MeshSizeFromCurvature = {curvature};\nMesh.Optimize = 1;\n");
     std::fs::write(dir.join("mesh.geo"), geo).unwrap();
@@ -628,7 +671,15 @@ fn judge(case: &Case, e: &Elaborated) -> Vec<(Bracket, f64)> {
     let sk = &e.sketch;
     let x = exact(case, e);
     let dir = scratch(case);
-    let m = mesh(case, &x, &dir);
+    // the depths of the edges a scenario names that stand off the front, where the mesh is cut
+    let mut cuts: Vec<f64> = e.scenarios.iter().flat_map(|s| s.scenario.applied())
+        .filter_map(|a| match a {
+            Applied::Ent(w) if w.kind == EntKind::Spline => Some(depth(e, &x, *w)),
+            _ => None,
+        }).collect();
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup();
+    let m = mesh(case, &x, &dir, &cuts);
     std::fs::write(dir.join("mesh.inp"), mesh_deck(&m)).unwrap();
     let facets = m.boundary();
     let on = classify(&x, &m, &facets);
@@ -652,7 +703,7 @@ fn judge(case: &Case, e: &Elaborated) -> Vec<(Bracket, f64)> {
             if wants(Output::Deflection) && k == Kind::Static {
                 asked.push("*NODE FILE\nU");
             }
-            if wants(Output::Safety) && k == Kind::Static {
+            if (wants(Output::Safety) || wants(Output::Stress)) && k == Kind::Static {
                 asked.push("*EL FILE\nS");
             }
             let text = deck(material, m.plane, &laid, thickness, k, modes, &asked);
@@ -685,6 +736,23 @@ fn judge(case: &Case, e: &Elaborated) -> Vec<(Bracket, f64)> {
                 Output::Mode => answered.modes[b.count.unwrap() as usize - 1][3],
                 Output::Buckling => answered.buckling[0][1],
                 Output::Compliance => panic!("no case claims a compliance yet"),
+                Output::Stress => {
+                    // at a corner of the solid, so at a vertex of the mesh
+                    let Applied::Ent(p) = &b.of else { panic!("a stress at a point") };
+                    let at = framed(e, &x, *p);
+                    let n = nearest(&m, at);
+                    let off = sub(m.nodes[n], at);
+                    let off = if m.plane { off[0].hypot(off[2]) } else { norm(off) };
+                    assert!(off < 10.0 * STEP_TOL, "no node at {at:?}");
+                    let d = direction(sk, b.along.expect("a stress along a direction"));
+                    // a plane deck's y is the drawing's z
+                    let d = if m.plane { [d[0], d[2], 0.0] } else { d };
+                    let s = &answered.fields["STRESS"][&(n + 1)];
+                    let (squares, pairs) = (dot(d, [d[0] * s[0], d[1] * s[1], d[2] * s[2]]),
+                                            d[0] * d[1] * s[3] + d[1] * d[2] * s[4]
+                                                + d[2] * d[0] * s[5]);
+                    doc(squares + 2.0 * pairs, Dim::PRESSURE)
+                }
             };
             out.push((b.clone(), v));
         }
