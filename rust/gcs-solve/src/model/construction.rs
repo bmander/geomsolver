@@ -825,7 +825,13 @@ impl Sketch {
         // unknown, the contact's, whatever this statement arrived carrying — a seed, a pin, a
         // name — so a copy or a document read back shares it again
         if let Some((slots, at, on)) = c.tangent_at() {
-            if let Some(place) = self.holding(at, on) {
+            let place = match c.kind {
+                // stated beside its own contact, the last added: a point where a curve crosses
+                // itself is held on it twice, each place bounded apart (#109)
+                crate::constraints::CKind::CurvePlace => self.places_holding(at, on).last(),
+                _ => self.holding(at, on),
+            };
+            if let Some(place) = place {
                 for (&t, p) in slots.iter().zip(place) {
                     c.args[t] = Arg::Param(p);
                 }
@@ -922,7 +928,12 @@ impl Sketch {
     /// The place the contact holding point `at` on curve (or envelope) `on` owns: the first such
     /// contact's unknowns, where one is in the sketch.
     pub fn holding(&self, at: usize, on: EntRef) -> Option<Vec<u32>> {
-        self.constraints.iter().find_map(|c| match c.holds_on() {
+        self.places_holding(at, on).next()
+    }
+
+    /// The place of every contact holding point `at` on `on`, in the order they were added.
+    pub fn places_holding(&self, at: usize, on: EntRef) -> impl Iterator<Item = Vec<u32>> + '_ {
+        self.constraints.iter().filter_map(move |c| match c.holds_on() {
             Some((a, e, p)) if a == at && e == on => Some(p),
             _ => None,
         })

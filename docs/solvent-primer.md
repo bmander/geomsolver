@@ -321,7 +321,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 
 | word | fixity | operands and options |
 |---|---|---|
-| `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment (1.14, *Developable panels*); a point to what a line, circle or arc sweeps about an axis, `p coincident(about: ax) l` |
+| `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line, an arc, a spline or a curve over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment, or `(t >= 0)`, a ray; a point to what a line, circle or arc sweeps about an axis, `p coincident(about: ax) l` |
 | `distance` | infix | two points (length; with `along:`, an **ordinate**: signed from the first to the second along an axis, a line, or the view's own `u`/`v`, `right`/`left`/`up`/`down` with the sign said); a point and a line, or two lines (a magnitude, `side:` picks the side); two concentric circles or arcs; a point and a plane (`along: u`/`v`/`n`); two planes (along the first's normal) |
 | `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
@@ -387,6 +387,12 @@ and a pin outside it is E040, as is any `t` on a circle. One unknown may be the 
 several lines and arcs (`m coincident(t == s) g`, `n coincident(t == s) h`: similar triangles).
 A point in another view or in space reads it in space, so a loft's station needs no length or
 sweep passed in.
+
+**A place bounded** says which part of it a point is on: `p coincident(t in (0, 1)) k` is the arc `k`
+and not the rest of its circle, `(t in (0.3, 0.7)) s` the middle of a spline, `(t >= 0) l` a ray, a
+curve's `t` in its own parameter (`t in (0deg, 90deg)`). It is a bound (below): no equation, it chooses
+the root, and where none meets it the solve fails (`bound broken: …`). In a set's body it makes the
+set: `{ p | p coincident(t in (0, 1)) k }`, which a point is `in` and, of an arc, a line touches.
 
 **Tangency trap.** If the contact point is already held on the circle, state the tangency *at* it:
 `line tangent(at: p2) circle`, `arc tangent(at: start) line`. `p coincident circle` plus a bare

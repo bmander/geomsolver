@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.286] A place bounded on an arc, a spline and a curve** (#109). `p coincident(t in (a, b)) k`
+held a point on a line within an interval; it does so on an arc (`t in (0, 1)` the arc and its ends,
+where `p coincident k` is its circle), a spline and a curve, alone, in a set's body and for a
+tangency's contact on an arc. The bound may have one side: `p coincident(t >= 0) l` is a ray. Through 0.285
+`t >= 0` was read and dropped, as was a number in `coincident`'s parentheses, `p coincident(5) l`:
+the one is held and the other E040. A broken one is named as written, `bound broken: q coincident(t in (0, 1)) k`.
+
 **[0.285] An arc is a set** (#109). `arc := { p | p coincident c; ccw(b, a, p) }` is the arc of `c` on
 one side of the chord, for a point put in it and for a tangency's contact, `l tangent arc`, in any
 view. A turn is read in the plane its points are drawn in, a point in space at its foot there; with no

@@ -190,6 +190,8 @@ arc, `{ p | p coincident c; ccw(b, a, p) }` — applied with the body to a point
 tangency's contact, held as any stated orientation is ([solver.md](solver.md)) and stated of no derivative.  It
 makes the set no region (`BodyShape::region`), so an arc may be touched; beside a number it is a
 condition of its own (`BodyShape::turns`), so `not in` the two is E040.  `tests/bounded_sets.rs`.
+A contact's place bounded in a body, `p coincident(t in (0, 1)) k`, is one too, its bound the
+contact's (relations.md).
 
 **A region is a solid (§6.9, 0.62, #145 F2/F3):** `blank := solid(R)`, R a set, is `SolidDef::Region
 { probe, terms }`. The flattener (`Walk::region_of`) rewrites `solid(R)`'s `Sweep::Body` over a set

@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.285 — December 2026**
+**Specification, Draft 0.286 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2537,8 +2537,15 @@ the line and bounds where: its place `t`, the fraction of the way from `m` to `n
 interval — on a line, the segment between its ends. In a set's body it says where on the ruling
 the set's point is, and **does not make the set a region**: a region bounds a distance (§9.6), and
 this bounds a place. Outside a set's body it is two statements, the incidence and the place
-bounded, a root chosen as every bound outside a body chooses one (`(point, line)` only; another
-slot or word is **E040**).
+bounded, a root chosen as every bound outside a body chooses one (another slot or word is **E040**).
+**[0.286]** So is the contact with an arc, a spline or a curve. An arc's `t` is the fraction of its
+turn from its start as written, so `t in (0, 1)` is the arc, its ends with it, where `p coincident k`
+is its circle; a point past an end reads past 0 or 1, by the end it is nearer. A spline's and a
+curve's is the place of the contact itself (§9.3), a curve's in its own parameter as a pin of it is,
+an angle in degrees; its interval lies between numbers, and a point held on a curve twice, where it
+crosses itself, has each place bounded by its own statement. The bound may have one side, `t >= 0` or
+`t <= 0.5`: on a line, a ray. A circle has no start, and an envelope's, a meshing's and a traced
+body's places are not bounded yet (**E040**). A number `coincident` has no slot for is **E040**.
 
 **Sheets: developable panels** **[0.192]**. A set whose body draws its point on the ruling between
 a point `m` of a path `a` and a point `n` of a path `b`, where one plane `T` touches `a` at `m` and
@@ -2940,6 +2947,8 @@ Residual conventions: points are ℝ²; `×` is the scalar 2D cross product; `�
 | `tangent(T: Plane, k, at: m)`, `k` traced in space **[0.192]** | n̂·(M − o_T), n̂·X′/‖X′‖ | 2 | the contact's rate (`rate_held`) and the incidence |
 | `supports(T: Plane, into, out, at: j, λ)` **[0.192]** | n̂·(J − o_T), ℓ·n̂·((1 − λ)d̂_in + λd̂_out), λ ∈ [0, 1] | 2 | the plane between a corner's one-sided tangents, ℓ the links' mean length; λ its own unknown; the row a sheet's corner is read by — the recogniser builds a fan exactly, and no statement writes it alone |
 | `coincident(p, L, t)` as a bound **[0.192]** | (p − A)·(B − A)/‖B − A‖² − t | 1 | a contact over an interval, `t in (a, b)` the bound; degree 0 |
+| `coincident(p, k, t)` of an arc, as a bound **[0.286]** | ½ + (φ − φ_mid)/sweep − t | 1 | φ the bearing about the centre, φ_mid the arc's middle, φ − φ_mid in (−π, π]; degree 0 |
+| `coincident(p, s, t)` of a spline or a curve, as a bound **[0.286]** | t_c − t | 1 | t_c the place of the contact stated with it; degree 0 |
 | `length(flat.a) == home ruling` **[0.192]** | ‖g − f‖ − ℓ_home | 1 | intrinsic to a development; ℓ_home its panel's home ruling's |
 | `tangent(C1, C2)` | ‖c1−c2‖ − (r1 + r2) *or* ‖c1−c2‖ − \|r1 − r2\| | 1 | branch by decoration, §9.5 |
 | `tangent(C, L)` | dist(C.center, L) − side·C.r | 1 | `side: left \| right` **[0.17]** |

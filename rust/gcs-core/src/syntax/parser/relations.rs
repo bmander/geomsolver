@@ -326,7 +326,14 @@ impl<'a> P<'a> {
                     let key = Name { text: n, span: self.here() };
                     self.i += 2;
                     let [lo, hi] = self.pair()?;
-                    out.push(OpArg::Within { key, lo, hi });
+                    out.push(OpArg::Within { key, cmp: Cmp::In, lo, hi: Some(hi) });
+                }
+                // or on one side of a place, `t >= 0` (#109)
+                (Some(Tok::Ident(n)), Some(Tok::P('>' | '<'))) if word == "coincident" => {
+                    let key = Name { text: n, span: self.here() };
+                    self.i += 1;
+                    let cmp = self.closed_cmp()?;
+                    out.push(OpArg::Within { key, cmp, lo: self.raw_number()?, hi: None });
                 }
                 // `coincident(at: τ)` is retired (#391 S2): the instant is the operand's
                 (Some(Tok::Ident(n)), Some(Tok::P(':'))) if word == "coincident" && n == "at" => {

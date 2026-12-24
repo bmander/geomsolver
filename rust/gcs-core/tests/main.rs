@@ -39,6 +39,7 @@ mod body_words;
 mod bore;
 mod bosses_on_seams;
 mod boundary;
+mod bounded_places;
 mod bounded_sets;
 mod bounds;
 mod brep;
