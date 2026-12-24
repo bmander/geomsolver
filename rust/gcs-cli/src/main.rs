@@ -1535,7 +1535,8 @@ const SHOW: usize = 8;
 fn report_set(sk: &Sketch, map: &gcs_core::program::SourceMap, what: &str, ids: &[u32]) {
     for id in ids.iter().take(SHOW) {
         if let Some(c) = sk.constraint(*id) {
-            println!("  {what}: {}", io::describe_with(c, &|e| map.name_of(e).cloned()));
+            let name = |e| map.name_of(e).cloned();
+            println!("  {what}: {}", io::describe_among(sk, c, ids, &name));
         }
     }
     if ids.len() > SHOW {

@@ -3710,7 +3710,9 @@ mean the model is fully constrained: read the diagnosis — parameter and equati
 | `unsolved` | the solver stopped short, or no root keeps a bound or a `ccw` | check the model and the `bound broken:`/`orientation broken:` lines, then reseed nearer the intended branch |
 
 A redundancy among pure relations (a fourth `perpendicular` round a rectangle) is a theorem, listed
-`implied:`, never an error.
+`implied:`, never an error. Where one of the rows a word states is the redundant one, that row is
+named, of its word: a point drawn `in P, Q` and set `right_of` one on both is level with it already
+(`implied: o level(up) q, of q right_of(d: 30mm) o`), and the distance still places it.
 
 **`--where NAME`** prints the numbers under a name: a point's (`hinge.x`), an instance's
 (`--where t0`), a plane's (`--where std.side`), a solid's measurements (`--where body`), or one
