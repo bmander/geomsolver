@@ -2448,8 +2448,8 @@ body's set may be said where the body is not declared, a disjunct of its stock o
 and `body and { p | p in tip }` `tip common body` — each one membership of a solid. So
 `std.solids` defines `x cut B := B and { p | p not in x }`, and a component may say more of a body
 it was handed the same way. The same Boolean written as a set builds as the same
-body: `solid({ p | p in stock; p not in bore })` is `body` above to the byte, and `solid({ p
-| p outside { q | q not in stock; q not in boss } })` is `stock` with `boss` in union. Every
+body: `solid({ p | p in stock; p not in bore })` is `body` above to the byte, and
+`solid({ p | p in stock or p in boss })` is `stock` with `boss` in union. Every
 solid in such a set is named whole (`p in stock`), and the faces are named through them as a
 body's are (`body.bore.hole`).
 
@@ -2504,8 +2504,8 @@ body's are (`body.bore.hole`).
   ```
 
   `shell` is what a history calls "the body as of step 2", named — and it is the set it means:
-  `shell := solid({ p | p in stock; p not in pocket })`, then `body := solid({ p | p outside {
-  q | q not in shell; q not in boss } })`. A Boolean nested inside another's set, with no
+  `shell := solid({ p | p in stock; p not in pocket })`, then `body := solid({ p |
+  p in shell or p in boss })`. A Boolean nested inside another's set, with no
   intermediate named, is read point by point.
 
 **A region is a solid**: `solid(R)`, `R` a set, is the points inside it.

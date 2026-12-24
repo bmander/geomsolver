@@ -2315,11 +2315,11 @@ heel; p not in toe }` is the three at once, and **`outside` says a difference** 
 `heel` and outside `toe`. **[0.199]** `outside` a set no one bound of which turns round — a
 conjunction, an interval (`in:`), several numbers — is its **complement**, where any of its
 statements fails, read at a point of the set's own: so the outside of a conjunction is the union
-of its statements' outsides, and `{ p | p outside { q | q not in a; q not in b } }` is `a` and
+of its statements' outsides, and `{ p | p in a or p in b }` is `a` and
 `b` together (through 0.198 refused as a choice of root, which it still is for a drawn point).
 A set of solids each named whole — inside one, inside or outside others, or outside what is
 outside several — is the body term over them (§6.9): `{ p | p in plate; p not in bore }` is
-`plate` with `bore` cut from it, `{ p | p outside { q | q not in a; q not in b } }` `a` with
+`plate` with `bore` cut from it, `{ p | p in a or p in b }` `a` with
 `b` in union; any other is read point by point. Refused (**E040**): `inside` a set stating several
 numbers; anything but a point inside a set; a tangency to a region, which has no surface to
 touch. A point in a region is bound, so the use chooses the root (§9.6) and adds no row
