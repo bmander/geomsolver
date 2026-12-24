@@ -916,6 +916,8 @@ t0 := Rung(l0, r0, len: 50)
   family's station may also be given a named open chain for a `path`, which it runs over link by
   link (the face family, below).
 - **Passing an entity is aliasing**: formal and actual are one entity, so a boundary costs nothing.
+  That is the one way to give an entity another name: `O := std.origin` is E103, since `:=` names a
+  value or what it declares.
 - **Entities by position, numbers by label**: `Rung(l0, r0, len: 50)`, never `Rung(l0, r0, 50)`,
   and nothing positional after a label. Either mistake is **E004** at the argument.
 - **An unbound numeric formal is an unknown** named under the instance (`c.theta`): a mechanism is
