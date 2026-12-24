@@ -340,7 +340,10 @@ impl Envelope<'_> {
                 .into_iter()
                 .enumerate()
             {
-                let cut = self.probe_from(x, d, tangent, &sides, Some(&forward[k]))?;
+                let cut = match self.probe_from(x, d, tangent, &sides, Some(&forward[k])) {
+                    Err(_) if seam.kind == SeamKind::Tangent => vec![],
+                    cut => cut?,
+                };
                 for hit in &cut {
                     for (i, side) in sides.iter().enumerate() {
                         if hit.generator != side.generator || hit.distance.abs() >= 10. * eps {
@@ -386,6 +389,20 @@ impl Envelope<'_> {
                 break;
             }
             eps = (eps * 0.04).max(floor);
+        }
+        // Next to where an edge moves along itself its sheet is a round
+        // thinner than any offset, and a line may show none of it. The
+        // boundary has no border: what is seen of the face right up to its
+        // trim goes on across, and only the edge is there to do so.
+        if seam.kind == SeamKind::Tangent {
+            let across = scale(cross(d, tangent), floor * cosine);
+            for &face in sides.iter().filter(|h| matches!(h.generator, Generator::Face(_))) {
+                for x in [sub(point, across), add(point, across)] {
+                    if self.exterior_visit(x, d, tangent, face, floor)? {
+                        return Ok(Some(seam));
+                    }
+                }
+            }
         }
         Ok(None)
     }

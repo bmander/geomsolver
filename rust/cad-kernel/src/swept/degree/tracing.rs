@@ -834,7 +834,7 @@ fn recover(
             if left.is_empty() {
                 return Ok(resolve_alternatives(env, paths, net, alternatives, r));
             }
-            (looked, idle, limit) = (true, false, pass + 5);
+            (looked, limit) = (true, pass + 5);
         }
         let mut starts = timed("departures", || env.departures(paths, &net, r));
         starts.extend(left);

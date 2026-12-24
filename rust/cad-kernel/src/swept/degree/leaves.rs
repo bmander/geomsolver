@@ -71,6 +71,7 @@ impl Envelope<'_> {
                 if seen(&pair(&s))
                     || seen(&both)
                     || !matches!(self.visible_join(s), Ok(Some(_)))
+                    || self.covered(&s)
                 {
                     continue;
                 }
@@ -83,6 +84,20 @@ impl Envelope<'_> {
             last = here;
         }
         out
+    }
+
+    /// Whether a whole line across the sweep, every crossing of it found,
+    /// has no surface at this start. The exposure test looks outward with
+    /// one start a cell, which can miss a sheet that lies over it.
+    fn covered(&self, s: &Seam) -> bool {
+        const OFF: f64 = 1e-4;
+        let Some(d) = normalised(add(s.sides[0].normal, s.sides[1].normal)) else { return true };
+        let across = scale(cross(d, s.tangent), OFF);
+        [across, scale(across, -1.)].into_iter().any(|a| {
+            self.section(add(s.point, a), d).is_ok_and(|hits| {
+                !hits.iter().any(|h| h.distance.abs() < 10. * OFF && dot(h.normal, d) > 0.)
+            })
+        })
     }
 
     /// The faces of edge i whose contact passes station u, and about when.
