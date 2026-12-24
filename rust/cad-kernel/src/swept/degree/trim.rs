@@ -220,6 +220,7 @@ impl<'a> Domain<'a> {
     }
     pub fn contains(&self, b: &Brep, i: usize, [x, y]: Uv) -> bool {
         let mut inside = false;
+        let room = 1e-8 * (self.hi[0] - self.lo[0]);
         let mut visit = |p: &Piece| {
             let [a, z] = p.ends;
             if (a[1] > y) == (z[1] > y) || a[0].max(z[0]) < x {
@@ -231,13 +232,22 @@ impl<'a> Domain<'a> {
             }
             let [mut l, mut r] = p.span;
             let mut q = a;
+            // The piece is monotone, so the crossing lies between the
+            // abscissas of the bracket's ends. It is not followed down
+            // once x is plainly outside them. See lean/TrimSide.lean.
+            let mut ends = [a[0], z[0]];
             for _ in 0..42 {
                 let m = 0.5 * (l + r);
                 q = at(b, i, p.side, m);
                 if (q[1] > y) == (a[1] > y) {
-                    l = m
+                    l = m;
+                    ends[0] = q[0]
                 } else {
-                    r = m
+                    r = m;
+                    ends[1] = q[0]
+                }
+                if ends[0].min(ends[1]) > x + room || ends[0].max(ends[1]) < x - room {
+                    break;
                 }
             }
             if q[0] > x {

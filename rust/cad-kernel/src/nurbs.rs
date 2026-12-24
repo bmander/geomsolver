@@ -1490,20 +1490,21 @@ impl Net {
         let rel = |q: V| match o { Some(o) => [q[0]-o[0],q[1]-o[1],q[2]-o[2]],None => q };
         let mut d = with_bases([self.du,self.dv],[&self.uknots,&self.vknots],[nu,nv],[u,v],2,|su,bu,sv,bv| {
             if let Some(w) = &self.weights {
-                // (u order, v order) of each output
-                const ORDERS: [(usize,usize);6] = [(0,0),(1,0),(0,1),(2,0),(1,1),(0,2)];
-                let (mut a,mut ws) = ([[0.;3];6],[0.;6]);
+                // (the six orders side by side, as below; the weight's own summed beside the point)
+                let (mut sums,mut ws) = ([[0.;6];3],[0.;6]);
+                let bv = bv.map(|b| &b[..=self.dv]);
                 for i in 0..=self.du {
-                    let (row,wrow) = (&self.poles[su-self.du+i],&w[su-self.du+i]);
-                    for j in 0..=self.dv {
-                        let (q,wq) = (rel(row[sv-self.dv+j]),wrow[sv-self.dv+j]);
-                        for (k,&(x,y)) in ORDERS.iter().enumerate() {
-                            let n = bu[x][i]*bv[y][j]*wq;
-                            for c in 0..3 { a[k][c] += n*q[c]; }
-                            ws[k] += n;
-                        }
+                    let row = &self.poles[su-self.du+i][sv-self.dv..=sv];
+                    let wrow = &w[su-self.du+i][sv-self.dv..=sv];
+                    let [a0,a1,a2] = [bu[0][i],bu[1][i],bu[2][i]];
+                    for ((((q,&wq),&b0),&b1),&b2) in row.iter().zip(wrow).zip(bv[0]).zip(bv[1]).zip(bv[2]) {
+                        let q = rel(*q);
+                        let n = [a0*b0,a1*b0,a0*b1,a2*b0,a1*b1,a0*b2].map(|n| n*wq);
+                        for (o,q) in sums.iter_mut().zip(q) { for k in 0..6 { o[k] += n[k]*q; } }
+                        for k in 0..6 { ws[k] += n[k]; }
                     }
                 }
+                let a: [V;6] = std::array::from_fn(|k| [sums[0][k],sums[1][k],sums[2][k]]);
                 // the quotient rule, order by order (Piegl and Tiller A4.4)
                 let at = |f: &dyn Fn(usize) -> f64| -> V { std::array::from_fn(f) };
                 let s = at(&|c| a[0][c]/ws[0]);
