@@ -190,9 +190,7 @@ impl<'a> Envelope<'a> {
                 }
             }
         }
-        let domains = (0..tool.faces().len())
-            .map(|i| trim::Domain::new(tool, i))
-            .collect();
+        let domains = crate::util::par::indices(tool.faces().len(), |i| trim::Domain::new(tool, i));
         let edges: Vec<_> = tool.edge_ids().collect();
         let mut env = Self {
             tool,
