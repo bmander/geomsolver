@@ -1599,6 +1599,7 @@ pub(super) fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,
     let first = build(roll);
     if matches!(&first,Err(Unbuilt::Failed(e)) if e.kind == crate::Kind::Failed) {
         crate::util::meter::go_on()?;
+        if crate::debug() { eprintln!("swept: the smooth road, refused at its first seam ({:?}), tried at another",first.as_ref().err()) }
         if let Some(window) = super::member::band::orbit::BandSweep::rephased(tool,path,roll) {
             match build(window) {
                 Ok(Some(cut)) => return Ok(Some(cut)),
