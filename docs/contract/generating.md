@@ -5710,7 +5710,15 @@ placements between minted again over each, every minted solid keeping the one it
 (`roll::interval`) and its cut faces are named by their routes in the union
 (`sheet::SweptCut::read`); a refusal says the member (``its tool's member `bead2`: …``), and a
 union whose every member is a ball's tube admits nothing and builds as static material, held to
-the union's field as a swept body is. Not distributed: a union within an intersection or a cut
+the union's field as a swept body is. **A ball's tube beside a sweep of another class** (#699 B),
+two cuts of a body or two members of a union tool, is a term of the blank that sweep is asked on:
+the static remainder is a `MaterialField` (`MaterialField::of_terms`), one static field where no
+term is swept, read as ever, and with a tube the tube's own sweep a term of it — any ball's, along a
+closed path or a fitted one. So placements alike but for a tube on one side are not read alike, and
+a sweep whose sheet the tube's bore opens into is asked its rows where the bore has been taken.
+Gate: `union_tools::a_balls_tube_beside_another_sweep_is_cut_with_it`,
+`a_balls_tube_on_one_side_parts_placements_alike_without_it` and
+`a_balls_fitted_tube_is_cut_beside_a_generating_sweep`. Not distributed: a union within an intersection or a cut
 (read from its B-rep whole, #721 F1b: the generating rows refuse its concave corner at T2, the
 constant twist crosses it where both faces' points meet it, creased there, #721 F1d,
 `union_tools::a_union_within_an_intersection_is_the_constant_twists`, and the closed class reads
