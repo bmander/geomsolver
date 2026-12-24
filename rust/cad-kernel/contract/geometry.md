@@ -283,6 +283,18 @@ what is read, and what is enclosed is read from a point of its own — never a p
 distance from the origin. Three readings were, and a part built at the origin was refused, or built
 hundreds of times slower, a few of its own sizes from it.
 
+## A wall's foot is held at a bound only the way past it
+
+**Gate:** `family_nets::a_flat_walls_foot_is_found_from_every_start`.
+
+**A wall's foot is held at a bound only the way past it** (`family::Sheet::newton`, #1041): a
+parameter at a bound of the wall's domain is held there while nearer the point leads out past it, and
+the other is stepped alone; the search has settled when each parameter not held is square to the
+point's offset. Stepped together from a corner of the domain, both were held, the step moved nothing,
+and the corner was given for the foot — up to 2.5e-3 off a point lying on the hypoid gear's wall. A
+second asking of the same point used to start again from there and walk on; since a foot asked twice
+is answered once (`util::warm::found`), the first is the answer.
+
 ## Near is a part of what is searched: a foot is kept from the last within a thousandth of the patch's size
 
 **Gate:** `swept_closed::a_point_of_a_long_section_screwed_a_fine_lead_is_its_own_foot`,

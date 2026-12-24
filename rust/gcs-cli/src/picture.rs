@@ -71,6 +71,9 @@ pub struct Ask<'a> {
     pub solid: Option<&'a str>,
     /// `--hide`: the objects to leave out, each by a name and everything under it (a cutaway).
     pub hide: &'a [String],
+    /// `--zoom`: the objects the picture is fitted to, each by a name and everything under it, the
+    /// rest still drawn where they come into it; none, every object drawn.
+    pub zoom: &'a [String],
     /// `--section`: the planes in the world each solid is cut by, each taking away the side its
     /// normal points to — none, one, or two facing apart that keep a slab between them.
     pub section: Vec<Basis>,
@@ -103,6 +106,11 @@ fn chosen(sk: &Sketch, ask: &Ask) -> Result<Vec<usize>, String> {
     }
     v.retain(|&i| !ask.hide.iter().any(|h| crate::solid_under(sk, i, h)));
     if v.is_empty() { return Err("this document has no solid to draw".into()); }
+    for z in ask.zoom {
+        if !v.iter().any(|&i| crate::solid_under(sk, i, z)) {
+            return Err(format!("no solid drawn is called `{z}` to zoom to"));
+        }
+    }
     Ok(v)
 }
 
@@ -149,6 +157,9 @@ pub struct Drawn {
     pub unbuilt: Vec<String>,
     /// Each sliver a drawn solid's exact build holds, in the core's words (#836).
     pub slivers: Vec<String>,
+    /// Each solid with no material, so none in the picture, and what emptied it, in the core's
+    /// words (`brep::export::empty_drawn`, #1056).
+    pub empty: Vec<String>,
 }
 
 /// The picture of what `ask` names, seen from `ask.eye` (`Drawn`).  Each solid to be meshed from
@@ -164,6 +175,7 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
     // each solid evaluated once, its frame, its colour, its cut and its edges in the eye's
     // coordinates; its triangles are read from its own mesh when they are filled, not copied out
     let (mut solids, mut missing, mut unbuilt, mut slivers) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut empty = Vec::new();
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     let mut any = false;
     for i in chosen {
@@ -183,14 +195,21 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
         if let Some(s) = gcs_core::brep::export::slivers_drawn(sk, i, ask.tolerance) {
             slivers.push(s.message);
         }
+        // no material to draw: the statement that left none said, and not a section blamed for it
+        if solid.mesh().positions.is_empty() {
+            empty.push(gcs_core::brep::export::empty_drawn(sk, i));
+            continue;
+        }
         any = true;
         let o = solid.origin().0;
         let frame: Frame = axes.map(|e| (solid.vector_to_local(e), dot(e, o)));
         let cuts: Vec<_> = ask.section.iter().map(|c| solid.section(c)).collect();
         let kept = |p: [f64; 3]| cuts.iter().all(|c| c.keeps(p));
+        // the picture's sides are those of what it is fitted to, its depth everything's
+        let framed = ask.zoom.is_empty() || ask.zoom.iter().any(|z| crate::solid_under(sk, i, z));
         let mut fit = |p: [f64; 3]| {
             let q = seen(&frame, p);
-            for k in 0..3 {
+            for k in if framed { 0 } else { 2 }..3 {
                 lo[k] = lo[k].min(q[k]);
                 hi[k] = hi[k].max(q[k]);
             }
@@ -215,10 +234,13 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
         solids.push((solid, frame, pigment(ask.colours, i, &sk.solids[i].name), edges, cuts));
     }
     if !lo[0].is_finite() {
-        if any {
-            return Err("the section takes away everything there is to draw".into());
+        if any && (ask.zoom.is_empty() || missing.is_empty()) {
+            return Err(match ask.zoom {
+                [] => "the section takes away everything there is to draw".into(),
+                _ => "the section takes away everything --zoom names".into(),
+            });
         }
-        return Err(missing.first().cloned().unwrap_or_else(|| "this document has no solid to draw".into()));
+        return Err(missing.first().or(empty.first()).cloned().unwrap_or_else(|| "this document has no solid to draw".into()));
     }
     // the picture fitted to what it draws, its longer side `size` and its shorter at least half
     let span = [(hi[0] - lo[0]).max(1e-12), (hi[1] - lo[1]).max(1e-12)];
@@ -271,7 +293,7 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
             canvas.line(place(e[0]), place(e[1]), slack);
         }
     }
-    Ok(Drawn { png: crate::png::encode(w, h, &canvas.down()), missing, unbuilt, slivers })
+    Ok(Drawn { png: crate::png::encode(w, h, &canvas.down()), missing, unbuilt, slivers, empty })
 }
 
 /// How a triangle is filled: shaded, where it is the solid's own surface, or hatched, where it
@@ -348,7 +370,22 @@ impl Canvas {
     fn line(&mut self, a: [f64; 3], b: [f64; 3], slack: f64) {
         let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0);
         if !steps.is_finite() { return; }
-        for s in 0..=steps as usize {
+        // the stretch of it on the canvas, a stroke's width over: an edge of what stands round a
+        // picture zoomed in on a small part runs far past it
+        let (mut from, mut to) = (0.0f64, 1.0f64);
+        for (k, limit) in [(0, self.w), (1, self.h)] {
+            let (low, high) = (-3.0 - a[k], limit as f64 + 3.0 - a[k]);
+            let d = b[k] - a[k];
+            if d == 0.0 {
+                if low > 0.0 || high < 0.0 { return; }
+                continue;
+            }
+            let (x, y) = (low / d, high / d);
+            from = from.max(x.min(y));
+            to = to.min(x.max(y));
+        }
+        if from > to { return; }
+        for s in (from * steps).floor() as usize..=(to * steps).ceil() as usize {
             let t = s as f64 / steps;
             let q: [f64; 3] = std::array::from_fn(|c| a[c] + t * (b[c] - a[c]));
             let (cx, cy) = ((q[0] - 0.5).round() as isize, (q[1] - 0.5).round() as isize);

@@ -14,13 +14,14 @@ use std::collections::BTreeMap;
 /// formal, entity-formal coordinates in model order, then other numeric formals;
 /// it must match kernel Jacobian columns.
 /// `id` is the component's identity across the program (`Program::component_id`), which keys
-/// the definition, and `written` how the call spelled it, which a lifted program writes.
+/// the definition, and `info` the instance asked: how the call spelled the component, which a
+/// lifted program writes, and the constants of the document's file.
 #[allow(clippy::too_many_arguments)]
 fn compile_curve(
     prog: &Program,
     comp: &crate::syntax::Component,
     id: &str,
-    written: &str,
+    info: &crate::flatten::InstanceInfo,
     swept: &str,
     point: &str,
     columns: &[String],
@@ -63,7 +64,7 @@ fn compile_curve(
     // come after, where nothing differentiates in them
     vars.extend(columns.iter().cloned());
     vars.extend(values.iter().cloned());
-    let ex = crate::flatten::expand_component(prog, comp, units);
+    let ex = crate::flatten::expand_component(prog, comp, units, &info.document);
     if let Some(d) = ex.diagnostics.iter().find(|d| d.severity() == Severity::Error) {
         return Err((d.span, d.message.clone()));
     }
@@ -131,7 +132,7 @@ fn compile_curve(
     Ok(crate::model::CurveDef {
         name: if homed { format!("{key}{}", crate::model::CurveDef::HOME) } else { key },
         home: homed,
-        component: written.to_string(),
+        component: info.component.clone(),
         port: point.to_string(),
         formals,
         columns: columns.to_vec(),
@@ -1320,7 +1321,7 @@ fn curve_entity(
         (Some(i), _) => i,
         (None, Some(i)) if !(info.drawn && rated(i)) => i,
         _ => {
-            let def = compile_curve(prog, comp, &id, &info.component, swept, &of.point, &columns,
+            let def = compile_curve(prog, comp, &id, info, swept, &of.point, &columns,
                                     info.drawn, sk.units)
                 .map_err(|(span, m)| (Code::E103, span, m))?;
             sk.curve_defs.push(def);

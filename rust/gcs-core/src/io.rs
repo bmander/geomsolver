@@ -1206,6 +1206,26 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
     format!("{claim}{text}")
 }
 
+/// `describe_with`, of one of a set of rows (`ids`) something is said of: a defined word may state
+/// several (`b right_of(d) a` a distance and a level, §9.9), and where the set holds some of them
+/// and not all, the row itself is named, of the word it stands in — `a level(v) b, of b
+/// right_of(d) a` — so what is said of the level is not said of the distance beside it (#529).
+pub fn describe_among(
+    sk: &Sketch,
+    c: &Constraint,
+    ids: &[u32],
+    name: &dyn Fn(EntRef) -> Option<String>,
+) -> String {
+    let whole = describe_with(c, name);
+    let beside = |o: &&Constraint| o.word == c.word && o.claim == c.claim && !ids.contains(&o.id);
+    if c.word.is_none() || !sk.user_constraints().iter().any(|o| beside(&o)) {
+        return whole;
+    }
+    let mut row = c.clone();
+    row.word = None;
+    format!("{}, of {whole}", describe_with(&row, name))
+}
+
 /// One stored argument, as the syntax that would have written it — the bridge `describe` crosses
 /// to print a constraint the library holds in the words a document uses.
 ///

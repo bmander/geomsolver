@@ -238,3 +238,74 @@ fn the_whole_turn_contour_has_no_mixed_cells() {
 }
 
 mod thread;
+
+/// **E3's area factor is `−F″/f_t`** (#1119, `admission::area_factor`), on every kind of face a
+/// tool has — a plane side, a cylinder and a cone off a prism's arc, straight and drafted, a cap, a
+/// cylinder, a cone, a torus and a conic's surface off a revolution — under a turn seen from a turn
+/// about a crossed axis and under a slide seen from one: against the generated surface itself, its
+/// points' contact times solved beside the point and its normal by central differences. The way it
+/// says is the factor's times the contact condition's rate.
+#[test]
+fn an_area_factor_is_the_second_rate_over_the_first() {
+    use cad_kernel::build::{drafted,revolve,Profile,ProfileEdge};
+    use cad_kernel::geom::Frame;
+    use cad_kernel::swept::{admission::area_factor,surface::{Meridian,RevolvedSurface},tool::{Tool,ToolSurface}};
+    use cad_kernel::util::space::{dot,sub};
+    let z = Frame {o:[0.,0.,0.],x:[1.,0.,0.],y:[0.,1.,0.],z:[0.,0.,1.]};
+    // a slot's outline: two lines, two half circles
+    let slot = Profile {origin:[0.;3],normal:[0.,0.,1.],names:Vec::new(),loops:vec![vec![
+        ProfileEdge::Line {a:[-1.,-1.,0.],b:[1.,-1.,0.]},
+        ProfileEdge::Arc {frame:Frame {o:[1.,0.,0.],..z},r:1.,span:Some([-FRAC_PI_2,FRAC_PI_2])},
+        ProfileEdge::Line {a:[1.,1.,0.],b:[-1.,1.,0.]},
+        ProfileEdge::Arc {frame:Frame {o:[-1.,0.,0.],..z},r:1.,span:Some([FRAC_PI_2,3.*FRAC_PI_2])},
+    ]]};
+    let straight = cad_kernel::build::prism(&slot,-1.,1.).unwrap();
+    let leaning = drafted(&slot,-1.,1.,8f64.to_radians()).unwrap();
+    let turned = revolve(&polygon(&[[1.,0.,-1.],[2.,0.,-1.],[1.5,0.,1.],[1.,0.,1.]]),[0.;3],[0.,0.,1.],TAU).unwrap();
+    let mut faces: Vec<ToolSurface> = [&straight,&leaning,&turned].iter().flat_map(|b| Tool::read(b,1.).unwrap().faces).collect();
+    let bent = |name: &str,m: Meridian| ToolSurface::Revolved(RevolvedSurface::new(name.into(),m,[0.;3],[0.,0.,1.],TAU));
+    faces.push(bent("torus",Meridian::round([2.,0.,0.],[1.,0.,0.],[0.,0.,1.],0.5,0.3,1.9)));
+    faces.push(bent("conic",Meridian::Conic {a:[1.,0.,-1.],m:[2.2,0.,0.1],b:[1.2,0.,1.],w:0.6}));
+    let turn = |origin,axis,ratio| Box::new(Trajectory::Twist(Screw {origin,axis,ratio,advance:0.}));
+    let seen = Trajectory::Relative {source:turn([0.;3],[0.6,0.,0.8],1.),observer:turn([7.,1.,0.],[0.,0.8,0.6],0.4)};
+    let rack = Trajectory::Relative {source:Box::new(Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,1.,0.],ratio:0.,advance:5.*TAU})),
+        observer:turn([5.,0.,0.],[0.,0.6,0.8],1.)};
+    let mut read = vec![0;faces.len()];
+    for path in [&seen,&rack] {
+        // the contact condition's rate and the contact's time nearest `t`, on the chart's own normal
+        let g = |f: &ToolSurface,u: f64,v: f64,t: f64| { let (s,m) = (f.at(u,v).unwrap(),path.at(t).unwrap());
+            dot(m.vector(cross(s.du,s.dv)),m.velocity(s.position)) };
+        let time = |f: &ToolSurface,u: f64,v: f64,mut t: f64| { for _ in 0..30 {
+            let h = 1e-5;
+            t -= g(f,u,v,t)*2.*h/(g(f,u,v,t+h)-g(f,u,v,t-h));
+        } t };
+        for (f,read) in faces.iter().zip(&mut read) {
+            for i in 1..6 { for j in 1..8 {
+                let (u,v) = (i as f64/6.+0.01,j as f64/8.+0.013);
+                let ts: Vec<f64> = (0..=120).map(|k| -1.5+k as f64/40.).collect();
+                for w in ts.windows(2) {
+                    if g(f,u,v,w[0])*g(f,u,v,w[1]) >= 0. { continue }
+                    let t = time(f,u,v,0.5*(w[0]+w[1]));
+                    let s = f.at(u,v).unwrap();
+                    let n = cross(s.du,s.dv);
+                    let rate = (g(f,u,v,t+1e-5)-g(f,u,v,t-1e-5))/2e-5/norm(n);
+                    // (beside two times merging the image's own differences are no oracle)
+                    if rate.abs() < 0.05 { continue }
+                    let at = |u: f64,v: f64| path.at(time(f,u,v,t)).unwrap().point(f.at(u,v).unwrap().position);
+                    // (extrapolated from a step and its half: near two times merging the image bends hard)
+                    let differenced = |h: f64| {
+                        let across = |a: [f64;3],b: [f64;3]| sub(a,b).map(|x| x/(2.*h));
+                        let image = cross(across(at(u+h,v),at(u-h,v)),across(at(u,v+h),at(u,v-h)));
+                        dot(image,path.at(t).unwrap().vector(n))/dot(n,n)
+                    };
+                    let want = (4.*differenced(5e-5)-differenced(1e-4))/3.;
+                    let (factor,way) = area_factor(f,path,t,u,v).unwrap();
+                    assert!((factor-want).abs() <= 1e-5*(1.+want.abs()),"`{}` at ({u}, {v}), {t}: {factor} against {want}, its rate {rate}",f.name());
+                    assert!((way-factor*rate).abs() <= 1e-6*(1.+way.abs()),"`{}` at ({u}, {v}), {t}: its way {way} against {}",f.name(),factor*rate);
+                    *read += 1;
+                }
+            } }
+        }
+    }
+    assert!(read.iter().all(|&n| n > 0),"a face is touched nowhere: {read:?}");
+}
