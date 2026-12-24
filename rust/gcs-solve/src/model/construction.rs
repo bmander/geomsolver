@@ -854,8 +854,10 @@ impl Sketch {
                 let v = seed.unwrap_or_else(|| {
                     (crate::constraints::seed_param(self, c.kind, &c.args, i) - plus) / m
                 });
+                // a number the dimensions read already is the place itself, on the place's scale
+                let first = !self.places().contains_key(name.as_str());
                 let (p, fresh) = crate::expr::free_param(self, name, v);
-                if fresh {
+                if fresh || first {
                     let scale = crate::constraints::param_scale(self, c.kind, &c.args, i);
                     self.params[p as usize].scale = scale;
                 }

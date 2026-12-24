@@ -87,11 +87,17 @@ fn instances<'e>(e: &'e Elaborated, sk: &Sketch) -> Option<(World, Vec<Read<'e>>
             comp.formals.iter().map(|f| format!("{}{}", inst.prefix, f.name.text)).collect();
         let mut own = s.own;
         let mut unbound = BTreeSet::new();
-        for (k, p) in sk.free_numbers().filter(|(k, _)| k.starts_with(&inst.prefix)) {
-            match formals.contains(k) {
-                true => unbound.insert(p),
-                false => own.insert(p),
-            };
+        // a place its contact shares with others by a name (`t == s`) is the name's: a formal the
+        // call left unbound, or a number it was given, and no more its own for a contact owning it
+        for (k, &p) in &sk.free_vars {
+            if formals.contains(k) {
+                own.remove(&p);
+                unbound.insert(p);
+            } else if k.starts_with(&inst.prefix) {
+                own.insert(p);
+            } else {
+                own.remove(&p);
+            }
         }
         let inputs = rows.iter().filter_map(|id| by_id.get(id))
             .flat_map(|c| columns(sk, c))

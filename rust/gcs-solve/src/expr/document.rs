@@ -2,10 +2,10 @@
 
 use super::{eval, literal, parse_in, to_arg_units, to_user_units, Aff, Ast, Expr, Free, Parsed};
 use crate::constraints::{Arg, Constraint, SpecKind};
-use crate::model::{Declared, Sketch};
+use crate::model::{Declared, EntRef, Sketch};
 use crate::units::Dim;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Why an expression could not be used — sorted by what it means for the document, since the
 /// three are not one kind of thing and were reported as one (#43.11).
@@ -171,7 +171,8 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
     // length — the largest any of its readers makes it, since that is the motion a step buys
     let mut bound: BTreeMap<String, f64> = BTreeMap::new();
     // and those that are places along a curve, which the contacts pinned to them read
-    let places: BTreeSet<String> = sk.places().into_keys().map(str::to_string).collect();
+    let places: BTreeMap<String, EntRef> =
+        sk.places().into_iter().map(|(n, e)| (n.to_string(), e)).collect();
     // what each free name turned out to *be*, and the slot that first said so.  A name read by
     // a `Length` dimension and an `Angle` one is an error naming both — the one genuinely new
     // piece of analysis units bring, and the only place a dimension is deduced rather than read.
@@ -269,6 +270,9 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
     for (name, seed) in held {
         if !bound.contains_key(&name) {
             free_param(sk, &name, seed);
+            if let Some(d) = sk.declared.get(&name) {
+                free_dim.insert(name.clone(), (d.dim, ""));
+            }
             bound.insert(name, 1.0);
         }
     }
@@ -382,7 +386,7 @@ fn write_value(
     nd: &Node,
     a: &Aff,
     bound: &mut BTreeMap<String, f64>,
-    places: &BTreeSet<String>,
+    places: &BTreeMap<String, EntRef>,
 ) -> Result<f64, ExprError> {
     let (ci, ai, kind) = (nd.ci, nd.ai, nd.kind);
     let text = match &sk.constraints[ci].args[ai] {
@@ -423,13 +427,11 @@ fn write_value(
             ));
         }
     }
-    // one name is one unknown: a place contacts share along a curve (`t == s`) is not a number a
-    // dimension can be written in, and two unknowns under one name would be told apart nowhere
-    if places.contains(&name) {
-        return Err(ExprError::new(
-            Fault::Place,
-            format!("`{name}` is a place along a curve (`t == {name}`), not a number of the drawing"),
-        ));
+    // one name is one unknown: a place contacts share along a curve (`t == s`) is a number a
+    // dimension reads like any other, where the two are one kind of number
+    if let Some(&along) = places.get(&name) {
+        crate::constraints::place_reads(sk, &name, along)
+            .map_err(|said| ExprError::new(Fault::Place, said))?;
     }
     // a form that does not actually move with the variable states nothing about it, and there
     // would be no way back from the dimension to a value for it
@@ -529,16 +531,17 @@ pub(crate) fn free_param(sk: &mut Sketch, name: &str, seed: f64) -> (u32, bool) 
 /// Fix the named unknowns nothing reads — no dimension `bound` one and no contact is pinned to it
 /// (`places`) — and update scales for the numbers read. Keep retired names and slots for reuse;
 /// only a rebuild reclaims their indices.
-fn retire_free(sk: &mut Sketch, bound: &BTreeMap<String, f64>, places: &BTreeSet<String>) {
+fn retire_free(sk: &mut Sketch, bound: &BTreeMap<String, f64>,
+               places: &BTreeMap<String, EntRef>) {
     let gone: Vec<u32> = sk.free_vars.iter()
-        .filter(|(n, _)| !bound.contains_key(*n) && !places.contains(*n))
+        .filter(|(n, _)| !bound.contains_key(*n) && !places.contains_key(*n))
         .map(|(_, &p)| p)
         .collect();
     for p in gone {
         sk.params[p as usize].fixed = true;
     }
     // a place keeps the scale its curve gave it (`Sketch::add`)
-    for (name, &reach) in bound.iter().filter(|(n, _)| !places.contains(*n)) {
+    for (name, &reach) in bound.iter().filter(|(n, _)| !places.contains_key(*n)) {
         if let Some(&p) = sk.free_vars.get(name) {
             sk.params[p as usize].scale =
                 if reach.is_finite() && reach > 0.0 { reach } else { 1.0 };

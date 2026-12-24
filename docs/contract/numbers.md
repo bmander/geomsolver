@@ -232,7 +232,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   its scalar first) are fixed parameters `expr::evaluate` reads as numbers of their dimension, so
   a text over one is worked out whatever it does with it (`s^2`, `sin(s)`) and no free variable is
   minted for it.  A text affine in one carries its coefficient with the dimension the two differ
-  by (`flatten::values::of_vals_in`), since the number reads the name as what it is.  A contact
+  by (`flatten::values::of_vals_in`), since the number reads the name as what it is — as one
+  affine in a declared unknown does (`values::Known`: `24mm - 12mm * s`, `s` a `Scalar`).  A contact
   pinned to one (`t == s`) owns its parameter (`Sketch::add`), which travels by name
   (`owned_arg`, `graft`); moving it moves every station's number at once (`solid::family`).
   **A station's number may read its given geometry non-affinely** (#243 L8): a relation word's

@@ -75,16 +75,22 @@ impl Sketch {
         out
     }
 
-    /// The named unknowns that are numbers of the drawing, its places along curves left out.
+    /// The named unknowns that are numbers of the drawing: its places along curves left out, but
+    /// for those a number is read of too (`free_dimensions`).
     pub fn free_numbers(&self) -> impl Iterator<Item = (&String, u32)> {
         let places = self.places();
-        self.free_vars.iter().filter(move |(n, _)| !places.contains_key(n.as_str()))
+        self.free_vars.iter()
+            .filter(move |(n, _)| {
+                !places.contains_key(n.as_str()) || self.free_dimensions.contains_key(*n)
+            })
             .map(|(n, &p)| (n, p))
     }
 
     /// The unknown `name` is, where it is a number of the drawing (`free_numbers`).
     pub fn free_number(&self, name: &str) -> Option<u32> {
-        self.free_vars.get(name).copied().filter(|_| !self.places().contains_key(name))
+        self.free_vars.get(name).copied().filter(|_| {
+            self.free_dimensions.contains_key(name) || !self.places().contains_key(name)
+        })
     }
 
     /// What an owned unknown travels as into another sketch, before `Sketch::add`: its number,
@@ -143,9 +149,17 @@ impl Sketch {
         // a free variable a *length* dimension reads is a length itself, and it is the same
         // unknown however many dimensions read it — so the params are gathered before any is
         // written, and each is scaled once
+        let reads_length = |c: &crate::constraints::Constraint| {
+            c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH)
+        };
+        // a place along a curve a length is worked out from (`24mm - 12mm * s`, `t == s`) is no
+        // length: it stands, and what it is multiplied by converts
+        let places: std::collections::BTreeSet<u32> =
+            self.places().into_keys().map(|n| self.free_vars[n]).collect();
+        let place = |p: u32| places.contains(&p);
         for c in &self.constraints {
             let Some(f) = &c.free else { continue };
-            if c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH) {
+            if reads_length(c) && !place(f.param) {
                 lengths.push(f.param);
             }
         }
@@ -163,13 +177,13 @@ impl Sketch {
             t.c *= k;
         }
         for c in self.constraints.iter_mut() {
-            let reads_a_length =
-                c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH);
+            let reads_a_length = reads_length(c);
             // the offset of `value = m·a + c` is in the dimension's own units, so it converts
             // with the unknown while the ratio `m` does not
             if reads_a_length {
                 if let Some(f) = c.free.as_mut() {
                     f.c *= k;
+                    f.m *= if place(f.param) { k } else { 1.0 };
                 }
             }
             for (i, (_, kind)) in c.kind.spec().iter().enumerate() {

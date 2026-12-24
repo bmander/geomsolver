@@ -4,6 +4,17 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.270] A point on a loft's face** (#243, #737). `q in boundary(body.sec.bc.side)` holds a point to
+what the section's edge `bc` sweeps as a face family runs: it stands on that edge at a station of its
+own, whose number the solve finds, so two freedoms are left it, and it follows the section, the guide
+and the law. The caps `boundary(body.start.side)` and `boundary(body.end.side)` are planes to sketch
+on. A plane touching a side, a claim of one and a family over a chain are still E040, as every face of
+a family was. A side of any solid is found through a chain or a hole's loop (`plate.bore.loop.ab`),
+where through 0.266 it "names no face". And a place shared along a curve is a number like another:
+with `m coincident(t == s) g`, `radius(24mm - 12mm * s) c` reads the same `s`, where it was E040; one
+declared another kind of number than a place there is still is. A component whose formal is only such
+a place may be called with it left out, which was E108.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
