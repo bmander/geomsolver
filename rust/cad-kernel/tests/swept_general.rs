@@ -195,10 +195,17 @@ fn tumbling_prism_closes_at_fixed_endpoints_and_folds() {
 
 /// Invoke the forward trim directly. One trace followed the common
 /// vertex path through a stationary contact. Another stopped inside
-/// both sheets, short of a junction with a third fan.
+/// both sheets, short of a junction with a third fan, and is completed
+/// by the trim still. The first now ends at the contact, both branches
+/// leaving it given (#1179), and needs no completing: so it is trimmed
+/// as it is given, and again from the trace as it was, one curve along
+/// the path to the contact and out along the one branch, which the trim
+/// must complete to the same solid.
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier: continue two ruled intersections")]
 fn ruled_branch_reaches_the_contact_and_the_triple_point() {
+    use cad_kernel::geom::{Curve,curve_domain};
+    use cad_kernel::util::space::distance;
     for (half,end,expected) in [(0.6,0_f64,6.69246644),(0.4,75.,4.65109090)] {
         let center = [3.,0.,2.];
         let tool = crate::brep::block(center.map(|x| x-half),center.map(|x| x+half));
@@ -206,16 +213,42 @@ fn ruled_branch_reaches_the_contact_and_the_triple_point() {
         let roll = [-75_f64.to_radians(),end.to_radians()];
         let size = tool.size();
         let tol = cad_kernel::geom::tolerance(size);
-        let (walls,given) = cad_kernel::swept::general::candidates(&tool,&path,roll,tol).unwrap();
-        let trim = cad_kernel::swept::trim::Trim {
-            resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false,by_burial:false,
+        let (walls,mut given) = cad_kernel::swept::general::candidates(&tool,&path,roll,tol).unwrap();
+        let built = |given: &[cad_kernel::topo::Given]| -> usize {
+            let trim = cad_kernel::swept::trim::Trim {
+                resolution:size/32.,hair:(4.*tol).max(1e-6*size),reach:None,plug:false,by_burial:false,
+            };
+            let (body,report) = cad_kernel::swept::trim::trimmed(&tool,&path,roll,&walls,given,size,tol,trim).unwrap();
+            body.check(tol).unwrap();
+            let v = cad_kernel::props::volume(&body);
+            assert!((v-expected).abs() < 1e-6*expected,"half {half}, end {end}, volume {v}");
+            crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+            report.completed
         };
-        let (body,report) = cad_kernel::swept::trim::trimmed(&tool,&path,roll,&walls,&given,size,tol,trim).unwrap();
-        assert!(report.completed > 0);
-        body.check(tol).unwrap();
-        let v = cad_kernel::props::volume(&body);
-        assert!((v-expected).abs() < 1e-6*expected,"half {half}, end {end}, volume {v}");
-        crate::swept_closed::agrees_over(&body,&tool,&path,roll);
+        let completed = built(&given);
+        if end > 0. {
+            assert!(completed > 0,"the branch short of the triple point completed");
+            continue
+        }
+        // two branches of one meeting leaving one point of the path the two walls share
+        let ends = |c: &Curve| curve_domain(c).map(|[a,b]| [c.point(a),c.point(b)]).unwrap();
+        let at = given.iter().position(|g| matches!(g.curves.as_slice(),[_,x,y] if distance(ends(x)[0],ends(y)[0]) < tol))
+            .expect("both branches leaving the contact given");
+        let [rail,_,out] = given[at].curves.as_slice() else { unreachable!() };
+        let contact = ends(out)[0];
+        let foot = rail.inverse(contact);
+        assert!(distance(rail.point(foot),contact) < 4.*tol,"the contact on the walls' common path");
+        // the trace as it was: from the path's start along it to the contact, and out along the branch
+        let ([r0,_],[o0,o1]) = (curve_domain(rail).unwrap(),curve_domain(out).unwrap());
+        let along = |c: &Curve,a: f64,b: f64,n: usize| (0..=n).map(|k| c.point(a+(b-a)*k as f64/n as f64)).collect::<Vec<_>>();
+        let mut points = along(rail,r0,foot,240);
+        points.extend(along(out,o0,o1,60).into_iter().skip(1));
+        let mut params = vec![0.];
+        for w in points.windows(2) { params.push(params[params.len()-1]+distance(w[0],w[1])) }
+        let trace = Curve::BSpline(std::sync::Arc::new(cad_kernel::nurbs::interpolate(&points,&params,3).unwrap()));
+        let rail = rail.clone();
+        given[at].curves = vec![rail,trace];
+        assert!(built(&given) > 0,"the trace along the path completed");
     }
 }
 
