@@ -598,7 +598,7 @@ impl std::ops::Index<ShellId> for Brep {
 
 /// What a face's parameters, read at points of its loops, are widened by (`Brep::parameters`).
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub enum Margin {
+pub(crate) enum Margin {
     /// Nothing: as read.
     None,
     /// The largest step between two of the points, so a range read off an inverted pcurve is not
@@ -961,7 +961,7 @@ impl Brep {
     /// surface's `bounds_over` the parameters its loops reach — so a face wound round an axis many
     /// times, a thread's flank, is boxed whole, where samples a turn apart along its edges miss its
     /// sides (a ray from inside a thread read no crossing of a flank whose box stood short of it).
-    pub fn face_bounds(&self,f: &Face) -> Box3 {
+    pub(crate) fn face_bounds(&self,f: &Face) -> Box3 {
         let mut b = EMPTY;
         for c in f.loops.iter().flatten() {
             let e = &self.edges[c.edge.index()];
@@ -976,7 +976,7 @@ impl Brep {
     }
     /// **The parameters a face's loops (one or more) reach** (#63): the one reading of them, at 17
     /// points along each use, widened by `margin` for what a pcurve reaches between two of them.
-    pub fn parameters(&self,f: &Face,margin: Margin) -> [[f64;2];2] {
+    pub(crate) fn parameters(&self,f: &Face,margin: Margin) -> [[f64;2];2] {
         const N: usize = 16;
         let (mut lo,mut hi,mut step) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2],[0f64;2]);
         for c in f.loops.iter().flatten() {
