@@ -1210,6 +1210,11 @@ fn display(sk: &Sketch,built: &super::sweep::Built,reads: Vec<f64>) -> Result<Di
     })
 }
 
+/// `b`'s edges as its mesh `m` draws them (`display_edges`).
+pub(crate) fn edges_of(b: &Brep,m: &super::mesh::Mesh) -> Vec<crate::solid::ExactEdge> {
+    display_edges(&m.pts,&m.tris,&m.of,&|f,_,p| b.faces().get(f as usize)?.outward(p))
+}
+
 /// **The B-rep's edges, read off its mesh** (#670): the mesh shares each edge's samples between
 /// the faces it bounds, so a side of the mesh between triangles of two faces is a stretch of an
 /// edge, and the stretches of one pair of faces chained end to end are its polylines — within the

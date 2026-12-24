@@ -575,6 +575,7 @@ c distance(1' 6 3/16") d            // one literal: spaces separate the parts, a
 
 **Measurements of the solved drawing** — `length(l)`, `radius(c)`, `distance(a, b)`,
 `angle(l1, l2)` (0–180°) — are **E107** in a number: the number is needed before there is a solve.
+A block's count is the exception (1.7, 0.289).
 A frame's ratio is stated from the document's own numbers (`ratio: -wheel_pitch / pinion_pitch`,
 1.15), not measured off the drawing.
 
@@ -701,6 +702,23 @@ motor's cover are written so.
 
 **Repetition.** `repeat N { … }` makes N unrelated copies; `cycle N { … }` makes N copies that
 close, with `next` and `prev` in scope. `as i` binds the index; copies are reached as `p[0]`.
+
+**A count may measure the drawing** (0.289), so it follows geometry nothing states a number for:
+
+```
+repeat ceil(length(rafter) / 7in) as i {    // siding courses 7in apart up a slope
+  c := point hint((i * 6in, i * 3in))
+  c coincident rafter
+  eave distance(i * 7in, along: rafter) c
+}
+```
+
+Write what happens at the end: `floor` for whole spacings only, `ceil` for a last cut piece, `+ 1`
+for one at each end. The drawing is solved, the count read, and the copies made, so measure what the
+copies do not move: a count that comes out otherwise with them is E107. A count within the solve's
+tolerance of a whole number is that number. It names lines, arcs, circles and points in scope, a
+component's formals among them, but not a copy by its index (`length(post[2])`): walk a list or a
+chain (`repeat e in posts { repeat ceil(length(e) / 7in) … }`).
 
 **A block may end mid-joint.** A trailing joint before `}` threads onto the next copy's first link:
 a `cycle` wraps, closing the loop with no `close`; a `repeat` leaves its last joint unstated, so
@@ -1557,6 +1575,13 @@ the measure (a point's length), is E101; an unknown read beside it is E040, as i
 values. In a component's body it is judged once per instance, by the instance's names
 (`length(short.post)`). A bound on a relation stays the solve's (`claim a distance(<= 96) b` is
 E040): a claim compares the measurement.
+
+Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
+an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at
+each — `claim over t: distance(toe, ground) <= 2mm — refuted at t = 90 deg, sampling 37 poses:
+distance(toe, ground) = 3.1 mm`, the sample it fails by most at (where it holds, the one with the
+least room). A sweep's body holds these and claims about solids; a relation there (`l parallel m`)
+is E040, as is a measurement over a frame's roll, which turns solids and no geometry.
 
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary

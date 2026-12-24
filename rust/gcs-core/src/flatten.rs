@@ -709,6 +709,8 @@ pub struct MeasuredClaim {
     pub cond: crate::expr::Cond,
     /// The numbers it reads by the names it reads them by, worked out where it stands.
     pub env: BTreeMap<String, crate::expr::Aff>,
+    /// The sweep it is judged over, where it stands in a `claim over` (#74): the elaborator's.
+    pub over: Option<crate::model::Sweep>,
 }
 
 /// **A block whose count measures the solved drawing** (#1056): `repeat ceil(length(rafter) /
@@ -1637,7 +1639,7 @@ impl<'a> Walk<'a> {
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
 crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Fixed(a0) });
-crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env });
+crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });
 crate::record!(Unbuilt { at, solid, why });

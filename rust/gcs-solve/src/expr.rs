@@ -8,8 +8,8 @@ mod parser;
 pub use document::{evaluate, has_expr, set_dimension, sync_free, ExprError, ExprItem, Fault};
 pub use document::{bind_free, declared_reads, eval_declared, placement_value};
 pub use eval::{
-    decide, decide_in, eval, eval_in, eval_measured, judge_in, judge_measured, reading, whole,
-    to_arg_units, to_user_units, Aff, Env, Measurer, READING_SIG,
+    decide, decide_in, eval, eval_in, eval_measured, judge_in, judge_measured, room, rooms,
+    reading, whole, to_arg_units, to_user_units, Aff, Env, Measurer, READING_SIG,
 };
 pub use names::{measure_call, name_at, NameScan, LEXER};
 pub use parser::{is_literal, literal, literal_in, literal_len, names_unit, notation, parse,
@@ -84,7 +84,8 @@ pub const FUNCTIONS: &[(&str, usize, usize)] = &[
 /// **A measurement of the solved drawing**: `length(l)`, `radius(c)`, `distance(a, b)`,
 /// `angle(l1, l2)`.  Its arguments are *names of geometry*, never numbers, and what it comes to
 /// is a fact about where the solve put that geometry, so it may stand only in a statement read
-/// **after** the solve: a motion's `ratio:`, `phase:` and `advance:`.  Everywhere else (a
+/// **after** the solve: a claim, and a block's count (#1056), which the drawing is solved for and
+/// then made with.  Everywhere else (a
 /// `param`, a seed, a constraint's number, a solid's extent) the number is needed before there
 /// is a solve to read, and an expression holding one is refused with E107.  The strata run one
 /// way: the sketch solves, then what reads the solve is worked out.

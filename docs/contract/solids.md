@@ -667,8 +667,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   facet's own where flat, averaged where the face is `smooth`.  Across the ABI as **buffers plus a
   small table** (`gcs_solid_mesh`, `gcs_solid_normals`, `gcs_solid_faces_json`), all reading one
   memoised `Want::Mesh`; the same mesh as a renderer draws it, in the solid's own coordinates —
-  over vertices shared within a face, with its sharp and tangent edges (`mesh::drawn`,
-  `gcs_solid_drawn`, `core/mesh.ts::drawn`, #674) — and where it stands (`gcs_solid_placement`:
+  over vertices shared within a face, with its sharp and tangent edges, its B-rep's own where it
+  has one (app.md; `mesh::drawn`, `gcs_solid_drawn`, `core/mesh.ts::drawn`, #674) — and where it stands (`gcs_solid_placement`:
   the shape's serial, its geometry's — one for the solids of one binding — and a column-major
   4×4, `placement`) are what the box builds from (#412; `tests/drawn_mesh.rs`).
   `Document.solids()` names them (a solid has no proxy).  `tests/mesh.rs`

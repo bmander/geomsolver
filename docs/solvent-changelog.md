@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.289] A count that measures the drawing.** `repeat ceil(length(rafter) / 7in) as i { … }` makes
+as many copies as the rafter has spacings, where the drawing solves: siding courses up a slope, studs
+along a wall whose length nothing states. A `cycle`'s count and a `ring`'s may measure too. The
+drawing is solved, the count read, and the block made with it; a count its own copies change is E107.
+What stands at the end is written, `floor` for whole spacings only, `ceil` for a last cut piece, `+ 1`
+for one at each end, and 96in over 16in is 6 however the solve rounds. Through 0.266 it was E107. And
+a claim over measurements reads a formal and a name outside its block, `claim length(rail) <= 96in` in
+a component given `rail`, which was E101, "names no geometry here" (#1056).
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
@@ -27,6 +36,13 @@ slot is wound, `claim moment(i: I, about: axis) f`, `claim g centroid f`. It is 
 holes and all, exactly, where the drawing stands, so it is claimed and drives nothing yet, and its
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
+
+**[0.258] A swept claim reads what the drawing measures.** `claim over t { distance(toe, ground) <=
+2mm }` is judged at every sample of `t` and reports the one it fails by most at (`refuted at t = 90
+deg, sampling 37 poses: distance(toe, ground) = 3.1 mm`), or where it holds the one with the least
+room; over an unknown the drawing is solved again at each sample. Any other statement in the body
+that is no claim about solids is E040. Through 0.257 such a comparison was judged nowhere and said
+nothing, as a relation written there was, and one with `claim` before it was E103 (#74).
 
 **[0.257] A contact's place tied to an unknown.** `q coincident(t == s + 120deg) path` stands 120
 further along the path than `p coincident(t == s) path`: a pin may be a number times a declared

@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.266 — December 2026**
+**Specification, Draft 0.289 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3105,7 +3105,7 @@ so `claim torque == 0.0864Nm` is a theorem of `torque := 0.006Nm * 16 * 0.9`. It
 unknown of the drawing, nor a value written over one (**E040**): what the solve gives is claimed
 by a relation. A name that is no number in scope is **E101** and two dimensions compared
 **E103**, as in a `when`. It compiles nothing, so it acts no more than any claim does; it is not
-made inside a swept claim (`claim over`), which judges poses.
+made inside a swept claim (`claim over`), which judges poses (**E103**).
 
 **[0.218]** **A claim over measurements.** A condition after `claim` may measure the solved
 drawing (the measurements of §6.14: `length(l)`, `radius(c)`, `distance(a, b)`, `angle(l1, l2)`, in
@@ -3121,7 +3121,8 @@ measure (a point's length, an angle between a point and a line), is **E101**; th
 it are worked out where it stands and MUST NOT read an unknown (**E040**). In a component's body it
 is judged once per instance, its names read in that instance. Through 0.217 such a claim was
 E040 (`unexpected `length``), and a bound on a claimed relation (`claim a distance(<= 96) b`)
-still is: the bound is the solve's, the comparison the claim's.
+still is: the bound is the solve's, the comparison the claim's. **[0.258]** In a swept claim's
+body it is judged at every sample (§9.8).
 
 *Non-normative:* the reference implementation says each claim over values with the values it reads
 in their units (`claim torque >= 2Nm — refuted: torque = 0.0864 N·m`), and `solventc --where NAME`
@@ -3163,6 +3164,7 @@ claim over crank.theta in (0deg, 360deg) {
 - `NAME` MUST be an **unknown** of the drawing (§3.3, §6.3) — an input with no value, or a formal an instance left unbound — or **[0.40]** a frame with a joint (§6.14), whose roll the claims run along: every solid placed under it (`S at(under: NAME) A`) is read at its angle advanced by the roll, and nothing is solved again.  **[0.214]** A solid placed at an instant of another frame's motion (`S at(under: G) A`, `G` not `NAME`) stands where it is read through the whole sweep, whatever ratios tie the two frames, and a claim naming it is **W117** at the solid (a copy placed so inside a body the claim names is a pattern, drawn still, and is not); frames that turn together — a gear train — are claimed over a declared parameter their values are written over, `fix(value == t) f` for each, each solid drawn at its frame (`S at f`) and the claim over `t`.  **[0.135]** `claim over NAME seen_from G in (A, B)` runs the roll of `NAME`'s motion as `G` sees it.  **[0.197]** Or `NAME` is a **declared parameter** (`param t: Angle over (a, b)`, §6.3): the drawing is followed along it to each sampled value, as it is shown at an instant, and the claims read the solids there — among them every solid drawn in a frame whose value reads it (`S in f`, §6.14).  `claim over t { … }`, with no interval, runs over the parameter's own; an interval MUST be an increasing stretch of it (**E103** otherwise), and an omitted interval naming no declared parameter is **E103**.  A value or an input with a value is a number the document already fixed and sweeping a constant is not a question; naming one, or naming other geometry, is **E040**.
 - `A` and `B` are read in the units the unknown's readers are written in: an interval of an angle is an angle, and one of a length is a length.
 - An implementation MUST state that its answer is by **sampling**, and how many poses it took. A pose that did not solve or produced invalid solid geometry cannot certify the claim; the report identifies those failed parameter values, and a sweep with unresolved poses cannot be reported as holding.  A claim that holds at every sample is a claim that held at every sample; a swept claim is honest about that in the way a faceted one is honest about its margin.
+- **[0.258]** **What a body holds.** Claims about solids (above), and claims over measurements (§9.7), each with or without `claim` before it: `claim over t { distance(toe, ground) <= 2mm }` measures the drawing where it stands at each sample, followed along a declared parameter or solved again with an unknown held there. It is refuted by any sample that refutes it, reported at the one it fails by most at; where one refutes it and another could not be had, it is refuted; where none does and one could not be had, it has no answer; and where it holds an implementation SHOULD say the sample with the least room. A comparison's room is how far its sides may move before it fails; of a condition of several, each is taken over the most it comes to at any sample, `and` the least and `or` the greatest. A frame's roll turns the solids placed under it and no geometry a claim measures, so over one a claim over measurements is **E040**. Any other statement in the body — a relation (`l parallel m`), which is judged where the drawing solved — is **E040**. Through 0.257 a comparison written without `claim`, and a relation, were judged nowhere and said nothing, and a comparison written with it was E103.
 
 *Non-normative:* the two together are what make a drawing's claims a test suite for the *object* rather than for one picture of it at one moment.  The loop an author works in — write, run, read the verdicts — needs the verdicts to be about the thing being made.
 
@@ -3362,7 +3364,7 @@ Hints on entities inside a `ring` seed the fundamental-domain representative (§
 
 ## 12. Repetition
 
-Three constructs, three meanings. All take a compile-time `Int` count and an optional index binder. **[0.72]** A fourth block repeats nothing: `when` makes its body once or not at all (§12.9).
+Three constructs, three meanings. All take a compile-time `Int` count and an optional index binder. **[0.289] A count may measure the drawing** (§6.14): `repeat ceil(length(rafter) / 7in) as i { ... }`, and a `cycle`'s or a `ring`'s alike. The drawing is solved without the block's copies, the count read there, and the block made with that many; the count MUST come to the same number where the drawing solves with them, and one that does not depends on its own copies and is refused (**E107**). A number within the solve's tolerance of a whole one is that whole one, in the count and under `floor` and `ceil` in it. A count that is a length or an angle, is negative or is no whole number is **E103**; a measurement of a name that is no geometry is **E101**. **[0.72]** A fourth block repeats nothing: `when` makes its body once or not at all (§12.9).
 
 ### 12.1 `repeat` — open array
 

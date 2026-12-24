@@ -179,11 +179,78 @@ pub fn judge_measured(c: &Cond, env: &dyn Env, measure: Measurer) -> Result<bool
     decide_with(c, env, Some(measure), Cmp::keeps)
 }
 
+/// **How much room each comparison of `c` leaves**, in the order written: how far its sides may
+/// still move before it fails, less than nothing where it fails already, in its own dimension.
+/// What says at which of several poses a claim over measurements is worst off (`room`).
+pub fn rooms(c: &Cond, env: &dyn Env, measure: Measurer) -> Result<Vec<f64>, ExprError> {
+    Ok(match c {
+        Cond::Cmp(op, a, b) => {
+            let (x, y) = sides(*op, a, b, env, Some(measure))?;
+            vec![match op {
+                Cmp::Ge | Cmp::Gt => x - y,
+                Cmp::Le | Cmp::Lt => y - x,
+                Cmp::Eq => -(x - y).abs(),
+                Cmp::Ne => (x - y).abs(),
+            }]
+        }
+        Cond::And(a, b) | Cond::Or(a, b) => {
+            let mut r = rooms(a, env, measure)?;
+            r.extend(rooms(b, env, measure)?);
+            r
+        }
+        Cond::Not(a) => rooms(a, env, measure)?,
+        // no number: refused in the words deciding it has
+        _ => return judge_measured(c, env, measure).map(|_| Vec::new()),
+    })
+}
+
+/// The room `c` leaves, read off its comparisons' (`rooms`, taken in order, each over a scale
+/// that makes a length and an angle comparable): a conjunction's is its least part's, a
+/// disjunction's its greatest.
+pub fn room(c: &Cond, rooms: &mut dyn Iterator<Item = f64>) -> f64 {
+    match c {
+        Cond::And(a, b) => {
+            let (p, q) = (room(a, rooms), room(b, rooms));
+            p.min(q)
+        }
+        Cond::Or(a, b) => {
+            let (p, q) = (room(a, rooms), room(b, rooms));
+            p.max(q)
+        }
+        Cond::Not(a) => -room(a, rooms),
+        _ => rooms.next().unwrap_or(0.0),
+    }
+}
+
 /// `decide_in`, each comparison of two numbers decided by `holds`.
 fn decide_by(c: &Cond, env: &dyn Env, holds: fn(Cmp, f64, f64) -> bool)
     -> Result<bool, ExprError>
 {
     decide_with(c, env, None, holds)
+}
+
+/// The two numbers a comparison compares, of one dimension.
+fn sides(op: Cmp, a: &Ast, b: &Ast, env: &dyn Env, ms: Option<Measurer>)
+    -> Result<(f64, f64), ExprError>
+{
+    let (x, y) = (ev(a, env, ms)?, ev(b, env, ms)?);
+    x.dim.agree(y.dim).ok_or_else(|| {
+        ExprError::dimension(format!(
+            "{} cannot be compared with {}: `{}` needs one dimension, not two",
+            x.dim.name(),
+            y.dim.name(),
+            op.text()
+        ))
+    })?;
+    let number = |v: &Aff| match v.number() {
+        Some(n) if n.is_finite() => Ok(n),
+        Some(n) => Err(ExprError::from(format!("a side of `{}` comes to {n}", op.text()))),
+        None => Err(ExprError::from(format!(
+            "`{}` is not a number here",
+            v.free.as_deref().unwrap_or("")
+        ))),
+    };
+    Ok((number(&x)?, number(&y)?))
 }
 
 /// `decide_by` where a measurement may be read (an `if` in a statement read after the solve).
@@ -195,24 +262,8 @@ fn decide_with(
 ) -> Result<bool, ExprError> {
     Ok(match c {
         Cond::Cmp(op, a, b) => {
-            let (x, y) = (ev(a, env, ms)?, ev(b, env, ms)?);
-            x.dim.agree(y.dim).ok_or_else(|| {
-                ExprError::dimension(format!(
-                    "{} cannot be compared with {}: `{}` needs one dimension, not two",
-                    x.dim.name(),
-                    y.dim.name(),
-                    op.text()
-                ))
-            })?;
-            let number = |v: &Aff| match v.number() {
-                Some(n) if n.is_finite() => Ok(n),
-                Some(n) => Err(ExprError::from(format!("a side of `{}` comes to {n}", op.text()))),
-                None => Err(ExprError::from(format!(
-                    "`{}` is not a number here",
-                    v.free.as_deref().unwrap_or("")
-                ))),
-            };
-            holds(*op, number(&x)?, number(&y)?)
+            let (x, y) = sides(*op, a, b, env, ms)?;
+            holds(*op, x, y)
         }
         Cond::And(a, b) => {
             let (p, q) = (decide_with(a, env, ms, holds)?, decide_with(b, env, ms, holds)?);
