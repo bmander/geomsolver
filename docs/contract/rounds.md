@@ -1573,7 +1573,9 @@ section's size (a round's radius, a flat's longer leg: the lowering's `Section::
 faces and the arm's own other side for ends, and the fill along a rod's shank the small end's
 cylinder 100 mm off, where the dome and the fill have none (`standing_ends`, `conrod`, #994) — and a
 face there whose outward normal turns more than a degree from square to the run, off its end
-(`brep::fillet::faces_on`), cuts the run off too, kept on its material's side —
+(`brep::fillet::faces_on`), cuts the run off too, kept on its material's side — unless it meets a
+side of a convex run at a reflex edge, the body going on past it (the kernel's
+[rounds.md](../../rust/cad-kernel/contract/rounds.md), a ball against a lip, #952) —
 one walk, the kernel's (`fillet::beyond_end`, from the end faces going on from neither side,
 `fillet::goes_on`), which the construction cuts the run by (`fillet::end_at`, the face's edges none
 of the ball's band) and the field reads on the body's own boundary (`BodyFaces::end_faces`'s

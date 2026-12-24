@@ -298,9 +298,10 @@ refused.
 `swept_rings::the_tumbling_torus_is_built_at_every_spelling_of_its_motion`.
 
 **Two ways in that a step in turns the other way round are one way where they stood apart by no more
-than the tolerance** (#942, `complex::turned_back`): `g` apart at the edge and `h` the other way a
+than that reach** (#942, `complex::turned_back`): `g` apart at the edge and `h` the other way a
 step `s` in, their curvatures `2 (g − h) / s` apart across it bring them back across one another
-having stood apart in the edge's order by `g² s / 4 (g − h)` at most, and within a tolerance that
+having stood apart in the edge's order by `g² s / 4 (g − h)` at most, and within `ON_CURVE`
+tolerances, the reach an edge along the one is an edge along the other at (#976), that
 order is none the complex holds — they are ordered as a run of tangent ways, a step in, however far
 apart they leave the edge.
 `arrangement::a_sheet_tangent_to_a_face_at_the_tolerance_is_ordered_round_its_rim_by_a_step_in` (a
@@ -645,6 +646,24 @@ for 37 s of the cores' time, and is now read with no search
 along a quarter given as its meeting with a cone flaring from it, cut at the quarter's ends to the
 rounding).
 
+## Where two surfaces touch along an operand's own edge, that edge is their meeting there
+
+**Gate:** `tangent_rounded::a_boss_on_a_lobe_its_blends_miss_being_tangent_to_builds`.
+
+Two arcs drawn through points kept to five decimals are tangent but for that rounding: they cross at
+their joint at a microradian and again micrometres on, a lens thinner than the tolerance between, or
+pass a hair apart. That contact is a double root, which the surfaces alone place only to the band
+they stay within the tolerance of each other over, while the joint's edge, which both faces end on,
+places it. So where another operand has a face on either surface, `Arrangement::seamed` settles their
+meeting on the edge's own curve before any phase asks (`Shared::settle`): what their closed form
+finds beside the edge, the two nowhere standing `Tol::pad` apart between, is that edge, and a
+crossing past such a lens is another and stays. An edge drawn in the plane of a face it lies along
+crosses the joint's other arc there too (`on_settled`). Every phase then reads one line, bit for bit
+(#976, and #711 of a touch along an edge). Found by each phase for itself and matched by distance, it
+was laid a second time a few micrometres from the joint, and the two faces round it had no order: a
+boss on a lobe of a blended outline, refused at five decimals and built at seven. A touch no operand
+has an edge at (a plane grazing the middle of a round wall) is not placed by this.
+
 ## A touch run reaching an edge's own end is that end
 
 **Gate:** none yet.
@@ -933,6 +952,22 @@ face is cut at every such value inside it (`boolean::poles_cut`), its pieces no 
 (`Half::pole`: a piece's loop leaves them out, and the result's `close_poles` — a Boolean's, a
 split's and a selection's — lays one between the uses arriving and leaving).
 
+## A corner of a face's outline within a node's width is walked round, its vertex at two places
+
+**Gate:** `swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
+(slow), its fourth parting.
+
+**Where a face's own outline passes a vertex twice within a node's width, its walk is read again with
+the two places apart** (#1104, `boolean`'s `nodes_apart`): two sides of a sheet leaving a corner along
+one another, a crossing within the tolerance of both is one vertex on each, the corner between them.
+Read as one node (`NODE`, a thousandth of the parameters) the outline pinched off its own corner, two
+ways in had one way on, and the face's pieces "do not close". Each arrival of the outline at such a
+node is joined to its nearest departure there, each pair a node of its own, and a cut's end is at the
+nearest of them; no width decides it. Read only where every other walk of a sheet has failed, so no
+face that closes is read otherwise. On the spiroid parted 5.4 rad before half a turn, a wall's vertex
+stood at (0.99991, 0) and (1, 1.3e-5), 5e-4 from the corner in space: refused, and now the solid its
+other partings give, its volume within 1e-10.
+
 ## A way out of a node at a pole is ordered by the surface's rates along its chord
 
 **Gate:** `pinch_points::viviani_through_a_balls_poles`,
@@ -967,12 +1002,18 @@ the seam's meridian, a vane's side through a crowned disc's axis, a fill over a 
 
 ## A trace lying on one its meeting already has is that one
 
-**Gate:** in the solver's suite `benchy::the_bands_rounded_rims_are_the_references`.
+**Gate:** `degenerate_touches::a_trace_running_on_past_anothers_end_does_not_lie_on_it` and, slow
+tier, `swept_tube::the_crossed_members_combine`; in the solver's suite
+`benchy::the_bands_rounded_rims_are_the_references`.
 
-**A trace lying on one its meeting already has is that one** (`Arrangement::meetings`): two
+**A trace lying on one its meeting already has is that one** (`boolean::lies_on`): two
 surfaces' meeting is traced once for every pair of faces on them, from the seeds no curve known
 passes. Where the two meet at a shallow angle a vertex stands the tolerance over that angle's sine
 off the curve, so its seed is traced again. A trace every one of whose points stands within that
-reach (`Tol::on_meeting`) of a curve the meeting has is dropped. Kept, the copies ended at one point
+reach (`Tol::on_meeting`) of a curve the meeting has is dropped. **One that runs on past that curve's
+end is not**: the reach is how far across itself a shallow meeting is placed, and a point past the
+end is held to the tolerance. Towards a touch the sine goes to nothing and the reach bounds nothing
+(0.35 in a part 8 across): a trace to the crossed tori's touch was dropped for one stopped 1.5e-2
+short of it, the branches met in no vertex, and no shell closed. Kept, the copies ended at one point
 where the sheet's edge stopped them, and that end, read as branches meeting there (`ends_met`), was a
 vertex beside the faces' corner.

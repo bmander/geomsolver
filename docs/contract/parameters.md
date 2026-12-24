@@ -397,7 +397,10 @@ where a rule came from.
     envelope in space generated under one was refused too (E061), through [0.155] a carried point
     at a roll and its rate (`relations::carried_motion`, E080), and through [0.154]
     `program::generated::program_signed` refused a profile in the plane under one; #398 G (below)
-    holds the first two and generates the third.  A graft carries a drive with its joint (`graft`), its law reading the
+    holds the first two and generates the third.  A meshing on no drive of its own reads the law
+    its flank is *generated* under: a pinion's flank cut with the gear at `t + A sin 2t` leaves the
+    gear lagging by `A sin 2φ` in the drawn mesh (`tests/meshing.rs`,
+    `a_flank_cut_under_a_drive_lags_by_its_law`).  A graft carries a drive with its joint (`graft`), its law reading the
     parameter by name.
   - **A constant twist by what is stated** (`expr::Ast::affine_in`): a face family's carried rows
     are its motion's sweep (`solid::family::stated_carry`) only where the roll they state is affine

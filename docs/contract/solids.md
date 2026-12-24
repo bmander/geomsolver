@@ -67,7 +67,7 @@ input (`param cutter_radius := 75.6122mm`). `Balanced` reads the four flanks the
 the two members — each the envelope its blade generates, `pair.balance.pinion_inner`,
 `pinion_outer`, `gear_outer`, `gear_inner` — by their least area factors within their blanks
 (`regular`, what E3 judges), on the conjugate crowns ungrown and within the blanks before their
-end relief, each held from its fold (`regular(by: …) within …`, `>= 0`). It hands them out with
+end relief, each held from its fold (`regular(by: …) …`, `>= 0`). It hands them out with
 their crowns and blanks as `pair.margins`, and the caller ties the two that bind by holding both
 to one unknown, the pair's formal `least` (`regular(pair.least, …)`, a margin reading an unknown,
 [0.215]): a hypoid's are the pinion's inner-cut flank and the gear's outer-cut (8.8549°, the least

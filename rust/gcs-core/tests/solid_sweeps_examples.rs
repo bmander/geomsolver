@@ -948,14 +948,18 @@ fn the_drum_end_screwed_chases_its_section_up_the_rod() {
 /// (`closed::reads_general`) — and the kernel's rack's road cuts it (`swept::generated`), one
 /// tooth space in its sector, patterned round. The wheel is held to brep-bench's settled volume,
 /// 34429.34924855, which two kernels built apart from this one agree on to 1.6e-9 (and a third,
-/// by a different method, to 8e-10): built 1.4e-9 from it.
+/// by a different method, to 8e-10): built 1.4e-9 from it. Built once: the page's stepped builder is
+/// held to the same build (`object_builder::builds_as_exported`), the one example whose cut is a
+/// region with swept material among its terms.
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 12 s: a worm wheel's thirty teeth hobbed by its worm, held to its field over thirty turns")]
 fn the_worm_hobs_its_wheel() {
     let e = example("worm_wheel.sv");
     let Class::Closed(found) = class(&e,"wheel") else { panic!("the closed class") };
     assert_eq!(found.kind(),"any rigid motion");
-    near(exported(&e,"wheel"),34429.34924855,1e-8);
+    let exact = exported_within(&e,"wheel",Some(Tolerance::new(0.01).unwrap()));
+    near(gcs_core::brep::props::volume(&exact.solid),34429.34924855,1e-8);
+    crate::object_builder::builds_as_exported("worm_wheel.sv",&e.sketch,fixtures::solid(&e,"wheel"),&exact);
 }
 
 /// `worm_wheel.sv`'s admission, which reads nothing but the tool's B-rep and the motion's
