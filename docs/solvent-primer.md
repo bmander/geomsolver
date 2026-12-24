@@ -776,6 +776,40 @@ repeat poles - 1 as i {
 }
 ```
 
+**A named chain in a block is a loop in every copy**: `tri[1]` below is copy 1's outline, a section
+like any other (1.14), in a `ring`'s copies as in a `repeat`'s or a `cycle`'s. Name the chain and
+sweep `tri[i]`; do not list its edges copy by copy (`face(ab[i], bc[i], ca[i])`). The walls keep
+the links' own names, `t0.ab`, with no index:
+
+```
+unit mm
+use std
+use std.place (horizontal)
+use std.solids
+use std.solids (union)
+in std.front {
+  o := point
+  fix((0, 0)) o
+  ring 3 about o {
+    a := point hint((10, -1))
+    b := point hint((10, 1))
+    c := point hint((12, 0))
+    o distance(10) a
+    o distance(10) b
+    o distance(12) c
+    a distance(2) b
+    tri := (ab := line(a, b)) -> (bc := line(b, c)) -> equal
+           (ca := line(c, a)) -> close
+  }
+  o horizontal c[0]
+  t0 := solid(std.solids.Prism(tri[0], from: 0mm, to: 2mm))
+  repeat 2 as i {
+    private tooth := solid(std.solids.Prism(tri[i + 1], from: 0mm, to: 2mm))
+    tooth union t0
+  }
+}
+```
+
 **Repetition over a chain.** `repeat e in CHAIN { … }` makes one copy per link of a named chain, in
 walk order, `e` that copy's edge — an operand, a field (`e.p1`), an argument. The chain may be open
 or closed and reached through an instance or group (`refs.pinion.profile`); `cycle e in CHAIN`
@@ -916,6 +950,8 @@ t0 := Rung(l0, r0, len: 50)
   family's station may also be given a named open chain for a `path`, which it runs over link by
   link (the face family, below).
 - **Passing an entity is aliasing**: formal and actual are one entity, so a boundary costs nothing.
+  That is the one way to give an entity another name: `O := std.origin` is E103, since `:=` names a
+  value or what it declares.
 - **Entities by position, numbers by label**: `Rung(l0, r0, len: 50)`, never `Rung(l0, r0, 50)`,
   and nothing positional after a label. Either mistake is **E004** at the argument.
 - **An unbound numeric formal is an unknown** named under the instance (`c.theta`): a mechanism is
@@ -1447,12 +1483,14 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
   points and an energy with no length is a geodesic). A hanging rope with nothing holding its
   length has none (it only lowers its energy as it lengthens): left free, W114.
 - **Contacts**: a relation to free geometry moves that geometry (`rope tangent floor` puts a free
-  line on the rope). A held point stated on the curve is a **peg**: the rope drapes over it in a
-  corner. A held line or circle pressed against a curve of held length is E040.
+  line on the rope). A point stated on a curve of held length and itself placed, by `fix` or by its
+  dimensions, is a **peg**: the rope drapes over it in a corner. A held line or circle pressed
+  against a curve of held length is E040.
 - **`rope touches rod`**: a corner held somewhere on a line, sliding to where the pull along the
   line balances (a ring on a rod, `ring.sv`). The rod need not be held. At most two lines a curve.
 - **The verdict**: minimum, maximum or saddle (Legendre's and Jacobi's conditions). The CLI prints
-  `minimum: rope minimizes integral(p.y over p)` (or `unsolved`), and the app washes the statement.
+  `minimum: rope minimizes integral(p.y over p)` (or `unsolved`: a rope too short to reach), and the
+  app washes the statement. A rope exactly as long as its chord is the straight segment, `degenerate`.
 - **Area** is `integral((p.x * t.y - p.y * t.x) / 2 over (p, t))`: between `k` and its chord,
   positive counter-clockwise (2.18). A speed (`projectile.sv`), a weight `10mm / p.y`
   (`hyperbolic.sv`) or a refractive index (`fisheye.sv`) are energies too.
@@ -1597,7 +1635,7 @@ neither it is E060). In a plane an arc runs
 counter-clockwise from its start; `arc(center: c, sense: cw)` runs clockwise, so a chain in a
 plane may turn right at it. A chain may also enter an arc at its end and walk it to its start —
 threaded with both ends written, `-> tangent (k := arc(center: c, start: f, end: e)) ->` entered
-at `e`, or the arc named there — and `k.start` is still `f`. A face over a point in space is E080;
+at `e` and tangent there, or the arc named there — and `k.start` is still `f`. A face over a point in space is E080;
 a spline over points in space, or over points drawn in planes of their own (a rail up through
 waterlines), is a curve in space: its contacts a traced curve's (`m coincident(t == 0.5) k`, `k tangent(at: m) l`), a `path`, and
 `spline(through: rims)` over corners in space the cubic through them (it bounds no face; the

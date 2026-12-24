@@ -75,7 +75,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   argument and a raw branch key are bare words).  `pi` is dimensionless and `tau`/`turn` a
   **turn**, so `tau == 2 * pi * 1rad`; radians are written `* 1rad`, not `* 180 / pi`.  Storing
   the unit costs the solve nothing, and `graft::paste` converts between documents' units
-  (`Sketch::rescale`, written out by kind: a `Param` cannot say it is a length).
+  (`Sketch::rescale`, written out by kind: a `Param` cannot say it is a length; a free curve's
+  length with them).  **A text is never converted, it is read again** in the unit it lands in, its
+  numbers carrying theirs: an energy's integrand (#132) is compiled in the document's unit, which
+  its definition's key states (`variational::key_of`), so a pasted curve is not left on one
+  compiled in the unit it came from (`tests/catenary.rs`,
+  `an_energy_with_lengths_in_it_is_pasted_between_units`).
 - **A number may be chosen** ([0.191]): `if(c, a, b)` (`Ast::If`) is `a` where the condition
   holds and `b` where not — a value, where `when` is a block of statements, so a number that
   differs between a block's copies is one statement.  `c` is a `when`'s `Cond`, read by
@@ -158,7 +163,10 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   third of its length in edits (`nearest`).  A definition that did not work out is said once,
   where it is defined: its frame of `Vals` records it (`Table::failed`), and a text reading it —
   a dimension, a claim, a `when`, a call's argument, a seed, a parameter's interval, another
-  value — is refused in words marked `values::UNWORKED`, which `Walk::diagnostic` does not say.  A
+  value — is refused in words marked `values::UNWORKED`, which `Walk::diagnostic` does not say; a
+  statement naming it where an entity stands is quiet too (`Checks::unworked`, #318).  One written
+  as a name alone waits until every name is known (`names_as_values`): naming what is drawn
+  (`O := std.origin`), it says what that is, and that `:=` gives it no second name.  A
   dotted name read in a body is made absolute under `Scope::instance_prefix`.  `t == s` over an
   unknown is `Arg::Tie` seeded by the declaration (a `hint(t:)` beside it is E040 in `assemble`).
   `commit_seeds` writes each declared unknown's solved value into its `hint(…)`

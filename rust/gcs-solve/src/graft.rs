@@ -190,7 +190,7 @@ fn ledger(sk: &Sketch) {
         solid_bearings: _,
         plane_names: _,
         spline_traced: _,
-        walked_back: _,
+        walked_back: _,               // `arcs`, in a plane; a gap for one in space
     } = sk;
 }
 
@@ -434,6 +434,10 @@ impl<'a> Walk<'a> {
             // drawn from its end for its sense, it still reads its ends as written (#573)
             if src.arc_reversed(i) {
                 dst.reversed.insert(ni as u32);
+            }
+            // and one in a plane a chain walks from its end still runs from there (#528)
+            if src.walked_back.contains(&(i as u32)) && src.arcs[i].round.is_none() {
+                dst.walked_back.insert(ni as u32);
             }
             r.made(EntRef::arc(i), ni);
         }

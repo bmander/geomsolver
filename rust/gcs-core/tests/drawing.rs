@@ -476,6 +476,124 @@ fn an_assembly_view_hides_one_part_behind_another() {
     assert!(side.iter().all(|(_, d, _)| !d), "{side:?}");
 }
 
+/// A shaft in a hub, cut through their axis: the shaft radius 4 and 20 long along y, the hub's
+/// bore the shaft's, its rim 10 and its length 6, and a plate standing behind them clear of the cut.
+const FIT: &str = "\
+unit mm
+use std
+use std.solids
+in std.front {
+  o := point
+  fix((0, 0)) o
+  shaft_c := circle(center: o) hint(r: 4)
+  radius(4) shaft_c
+  hub_c := circle(center: o) hint(r: 10)
+  radius(10) hub_c
+  q := point
+  fix((30, 0)) q
+  far_c := circle(center: q) hint(r: 2)
+  radius(2) far_c
+}
+shaft := solid(std.solids.Prism(face(shaft_c), from: -10mm, to: 10mm))
+hub := solid(std.solids.Prism(face(hub_c, holes: shaft_c), from: -3mm, to: 3mm))
+plate := solid(std.solids.Prism(face(far_c), from: -3mm, to: 3mm))
+";
+
+fn fit(sheet: &str) -> Result<String, drawing::Error> {
+    drawing::compile(&format!("model m from \"fit.sv\"\nsheet s {{\n{sheet}\n}}\n"), "drawing.svd",
+        None, &mut |path, _| (path == "fit.sv").then(|| ("fit.sv".into(), FIT.into())).map(Ok))
+}
+
+/// Each hatched part's lines in model millimetres about a view placed at (100mm, 100mm).
+fn hatches(svg: &str) -> Vec<(String, Vec<[(f64, f64); 2]>)> {
+    let px = 96.0 / 25.4;
+    svg.lines().filter(|l| l.starts_with("<path class=\"hatch\"")).map(|l| {
+        let attr = |name: &str| l.split(&format!("{name}=\"")).nth(1).unwrap()
+            .split('"').next().unwrap().to_string();
+        let lines = attr("d").split('M').skip(1).map(|m| {
+            let v: Vec<f64> = m.split(['L', ' ']).map(|x| x.parse().unwrap()).collect();
+            [(v[0] / px - 100.0, 100.0 - v[1] / px), (v[2] / px - 100.0, 100.0 - v[3] / px)]
+        }).collect();
+        (attr("data-path"), lines)
+    }).collect()
+}
+
+/// **A section through several solids, each cut face hatched** (#315): `section NAME(a, b, …)`
+/// draws the solids it names as one picture, each hiding what is behind it — and nothing it does
+/// not name — and `hatch: ANGLE PITCH` fills each part's cut face by its own style, so the shaft
+/// and the hub it fits read apart.  The lines are the face's own: their length times their pitch is
+/// its area, none leaves it, and none crosses the shaft in the hub's hatching.
+#[test]
+fn a_section_of_several_solids_hatches_each_cut_face() {
+    let view = "section ga(m.shaft, m.hub) from right cut m.std.side at (100mm, 100mm)\n\
+                style .section { hatch: 45 0.5mm }\nstyle m.hub { hatch: -45deg 0.25mm }";
+    let svg = fit(view).unwrap();
+    assert!(polylines(&svg).iter().all(|(p, _, _)| p.starts_with("shaft") || p.starts_with("hub")));
+    let found = hatches(&svg);
+    assert_eq!(found.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["shaft", "hub"]);
+    // the shaft's cut face is 20 by 8 along the axis; the hub's two pieces each 6 by 6
+    let inside = |p: (f64, f64), hub: bool| {
+        let (x, y) = (p.0.abs(), p.1.abs());
+        if hub { x < 3.01 && y > 3.99 && y < 10.01 } else { x < 10.01 && y < 4.01 }
+    };
+    for ((name, lines), (area, pitch, slope)) in found.iter().zip([(160.0, 0.5, 1.0), (72.0, 0.25, -1.0)]) {
+        let hub = name == "hub";
+        let mut length = 0.0;
+        for [a, b] in lines {
+            let mid = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
+            assert!([*a, *b, mid].iter().all(|&p| inside(p, hub)), "{name}: {a:?} {b:?}");
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            assert!((dy - slope * dx).abs() < 1e-3, "{name}: {a:?} {b:?}");
+            length += dx.hypot(dy);
+        }
+        assert!((length * pitch - area).abs() < 0.02 * area, "{name}: {} against {area}", length * pitch);
+    }
+    // the shaft in the hub's bore hides none of itself: both cut faces are nearest the eye
+    assert!(polylines(&svg).iter().any(|(p, d, _)| p.starts_with("shaft") && !d));
+    // the whole model is cut alike, the plate clear of the plane drawn and not hatched; a scope and
+    // a solid of it named beside it draw each part once
+    let all = hatches(&fit("section ga(m, m.hub) from right cut m.std.side at (100mm, 100mm)\n\
+                            style .section { hatch: 45 0.5mm }").unwrap());
+    assert_eq!(all.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(), ["shaft", "hub"]);
+    // a view cuts nothing, a section is plain unless it is asked, and an empty `hatch` takes it away
+    for plain in ["view ga(m.shaft, m.hub) from right at (100mm, 100mm)\nstyle .section { hatch: 45 1mm }",
+                  "section ga(m.shaft, m.hub) from right cut m.std.side at (100mm, 100mm)",
+                  "section ga(m.shaft) from right cut m.std.side at (100mm, 100mm)\n\
+                   style .section { hatch: 45 1mm }\nstyle m.shaft { hatch: }"] {
+        assert!(hatches(&fit(plain).unwrap()).is_empty(), "{plain}");
+    }
+    for (bad, want) in [
+        ("section ga(m.shaft, m.shaft) from right cut m.std.side at (0, 0)", "named twice"),
+        ("section ga(m.shaft, m.nothing) from right cut m.std.side at (0, 0)", "no geometry named `m.nothing`"),
+        ("sketch ga(m.shaft, m.hub) at (0, 0)", "a sketch draws one plane"),
+        ("style .section { hatch: steep 1mm }", "not an angle"),
+        ("style .section { hatch: 45 }", "page length"),
+        ("section ga(m.shaft) from right cut m.std.side at (0, 0)\nstyle .section { hatch: 45 0.0001mm }",
+         "too fine"),
+    ] {
+        let message = fit(bad).unwrap_err().message;
+        assert!(message.contains(want), "{bad}: {message}");
+    }
+}
+
+/// **A face lying flush in the cut is not cut** (#315): the plane through the hub's own end face
+/// hatches nothing of it, and a hair within it the whole annulus.
+#[test]
+fn a_face_flush_with_the_cut_is_not_hatched() {
+    let fit = |at: &str| {
+        let src = format!("{FIT}at := plane\nfix(origin == (0mm, {at}, 0mm)) at\n\
+                           fix(dir == (1, 0, 0)) at.u\nfix(dir == (0, 0, 1)) at.v\n");
+        drawing::compile("model m from \"fit.sv\"\nsheet s {\nstyle .section { hatch: 0 0.5mm }\n\
+            section ga(m.hub) from front cut m.at at (100mm, 100mm)\n}\n", "drawing.svd", None,
+            &mut |path, _| (path == "fit.sv").then(|| ("fit.sv".into(), src.clone())).map(Ok)).unwrap()
+    };
+    assert!(hatches(&fit("-3mm")).is_empty() && hatches(&fit("3mm")).is_empty());
+    let (_, lines) = &hatches(&fit("0mm"))[0];
+    let length: f64 = lines.iter().map(|[a, b]| (b.0 - a.0).hypot(b.1 - a.1)).sum();
+    let annulus = std::f64::consts::PI * (100.0 - 16.0);
+    assert!((length * 0.5 - annulus).abs() < 0.02 * annulus, "{}", length * 0.5);
+}
+
 /// **A view is placed by its own box, and fitted to one** (#940): `at topleft (x, y)` puts the box
 /// round what the view draws there, whatever its origin; `scale fit (W, H)` is the largest scale
 /// that fits it in W by H; an assembly's `dimensions` are its overall extents, written as the
@@ -552,4 +670,37 @@ fn a_sketchs_dimensions_are_narrowed_to_a_scope() {
     assert_eq!(count(&compile("dimensions m.one in v\ndimensions in v").unwrap()), 2);
     assert_eq!(count(&compile("").unwrap()), 0);
     assert!(compile("dimensions m.nope in v").is_err());
+}
+
+/// A sheet's and a view's names are the drawing's own: a word Solvent keeps for itself names one,
+/// where it is declared and wherever it is read; a model's alias opens paths into the model, and is
+/// told that such a word is reserved, which "not a name" did not say (#316).
+#[test]
+fn a_reserved_word_names_a_view_or_a_sheet_and_no_model() {
+    let e = solved();
+    let models = BTreeMap::from([("m".into(), drawing::Model { sketch: &e.sketch, names: &e.map })]);
+    for w in ["ring", "face", "outside", "section", "view", "point", "in", "at", "scale", "sheet"] {
+        let text = format!("sheet {w} {{ view {w}(m.body) at (50mm, 50mm) scale 1 dimensions in {w} \
+            style .visible in {w} {{ width: 2 }} sketch b(m) at (90mm, 50mm) \
+            dimension m.r in b }}");
+        let doc = drawing::parse(&text).unwrap_or_else(|e| panic!("{w}: {}", e.message));
+        assert_eq!((doc.sheets[0].name.as_str(), doc.sheets[0].views[0].name.as_str()), (w, w));
+        assert!(doc.sheets[0].views[0].dimensions, "{w}");
+        assert!(drawing::render(&doc, &models, Some(w)).is_ok(), "{w}");
+        // and it is coloured as the name it is: defined twice, no word of the grammar where read
+        let tints = |at: usize| drawing::highlight(&text).into_iter()
+            .find(|(_, s)| s.lo as usize == at).map(|(t, _)| t);
+        assert_eq!(tints("sheet ".len()), Some(gcs_core::syntax::Tint::Def), "{w}");
+        assert_eq!(tints(text.find("dimensions in ").unwrap() + "dimensions in ".len()), None, "{w}");
+    }
+    for (text, w) in [
+        ("model ring from \"a.sv\"", "ring"),
+        ("model m from \"a.sv\" with face = 2in", "face"),
+        ("model m from \"a.sv\" at line = 2", "line"),
+    ] {
+        let e = drawing::parse(text).unwrap_err();
+        assert!(e.message.contains(&format!("`{w}` is reserved in Solvent")), "{}", e.message);
+        assert_eq!(e.span.lo as usize, text.find(w).unwrap());
+    }
+    assert!(drawing::parse("sheet 2a { }").unwrap_err().message.contains("not a name"));
 }

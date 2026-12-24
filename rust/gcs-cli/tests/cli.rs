@@ -1660,9 +1660,69 @@ fn a_png_is_refused_what_it_cannot_draw() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("no solid called `nothing_here` to hide"));
     assert!(!png.exists(), "nothing is written");
-    let out = run(&[&doc("solid_pulley.svd"), "--png", png.to_str().unwrap()]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("PNG export selects geometry from a .sv model"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A drawing's `--png` is its sheet (#319): the page's own shape at the size asked, a line where
+/// the sheet draws one and white where it draws nothing, each output its own size, beside the SVG
+/// of the same run.
+#[test]
+fn a_drawings_sheet_is_a_png() {
+    let dir = std::env::temp_dir().join(format!("solventc-sheet-png-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("square.sv"), "use std\nin std.front {\n  a := point hint((0, 0))\n  \
+        b := point hint((40, 0))\n}\nab := line(a, b)\nfix((0, 0)) a\nfix((40, 0)) b\n").unwrap();
+    let source = dir.join("square.svd");
+    std::fs::write(&source, "model m from \"square.sv\"\nsheet s {\n  size (100mm, 50mm)\n  \
+        sketch v(m) at (30mm, 25mm)\n  label \"HH\" at (10mm, 10mm)\n  \
+        style m.ab { color: #0000ff }\n}\n").unwrap();
+    let at = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    let out = run(&[source.to_str().unwrap(), "--sheet", "s", "--output", &at("s.svg"),
+                    "--png", &at("s.png"), "--size", "400", "--png", &at("big.png")]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let (w, h, rgb) = read_png(&std::fs::read(at("s.png")).unwrap());
+    assert_eq!((w, h), (400, 200), "the page's shape, its longer side as asked");
+    let big = read_png(&std::fs::read(at("big.png")).unwrap());
+    assert_eq!((big.0, big.1), (1200, 600), "an output told no size takes the default");
+    let ink = |x: usize, y: usize| &rgb[3 * (y * w + x)..3 * (y * w + x) + 3];
+    let blue = |x: usize, y: usize| ink(x, y)[2] > 200 && ink(x, y)[0] < 90;
+    // the line is 40 mm long at four pixels a millimetre, level, in the page's middle
+    let row = (0..h).max_by_key(|&y| (0..w).filter(|&x| blue(x, y)).count()).unwrap();
+    let drawn = (0..w).filter(|&x| blue(x, row)).count();
+    assert!((155..=170).contains(&drawn), "the line is drawn {drawn} px long");
+    assert_eq!(ink(w - 1, h - 1), [255, 255, 255], "the page is white");
+    assert!((0..60).any(|y| (30..80).any(|x| ink(x, y)[2] < 128)), "the label is lettered");
+    assert!(std::fs::read_to_string(at("s.svg")).unwrap().starts_with("<svg"));
+    // what only a model answers is refused by name, and nothing is written
+    for (flags, why) in [(vec!["--stl", "x.stl"], "export selects geometry from a .sv model"),
+                         (vec!["--png", "x.png", "--view", "top"], "`--view` says how a .sv model"),
+                         (vec!["--solid", "a", "--png", "x.png"], "`--solid` says how a .sv model")] {
+        let file = at(flags.iter().find(|f| f.starts_with("x.")).unwrap());
+        let mut args = vec![source.to_str().unwrap()];
+        args.extend(flags.iter().map(|f| if f.starts_with("x.") { file.as_str() } else { f }));
+        let out = run(&args);
+        assert_eq!(out.status.code(), Some(1), "{flags:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains(why), "{flags:?}: {}",
+                String::from_utf8_lossy(&out.stderr));
+        assert!(!std::path::Path::new(&file).exists());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The picture refuses an element it does not know, so the library's sheets — solids, sections,
+/// curves, dimensions, prose — are each drawn whole.
+#[test]
+fn the_librarys_sheets_are_pictured() {
+    let dir = std::env::temp_dir().join(format!("solventc-sheets-png-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["solid_flange", "solid_pulley", "bracket", "belt_wrap", "nurbs", "portal_frame", "house"] {
+        let png = dir.join(format!("{name}.png"));
+        let out = run(&[&doc(&format!("{name}.svd")), "--png", png.to_str().unwrap(), "--size", "300"]);
+        assert_eq!(out.status.code(), Some(0), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        let (w, h, rgb) = read_png(&std::fs::read(&png).unwrap());
+        assert_eq!(w.max(h), 300);
+        assert!(rgb.iter().any(|&c| c < 200), "{name} has ink");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -2289,6 +2349,71 @@ fn a_closed_pipe_is_no_panic() {
     drop(child.stdout.take());
     drop(child.stderr.take());
     assert_eq!(child.wait().unwrap().code(),Some(1));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// **A measure asked of a solid that is not built is no success** (#387): `--where` says why, led by
+/// where the round that refused it is written, and the run exits 1, as JSON too.  A repeated
+/// block's solids are asked for as a reference writes them, all of them by the block's name, and
+/// one that is built is measured so.
+#[test]
+fn a_measure_of_a_solid_not_built_exits_non_zero_and_says_where() {
+    let dir = std::env::temp_dir().join(format!("solventc-where-exit-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("bands.sv");
+    std::fs::write(&source,"unit mm
+use std
+use std.solids (union)
+use std.rounds (round)
+in std.front {
+  o := point
+  fix((0.000000000000000, 0.000000000000000)) o
+  A := point
+  fix((-19.283628290596180, 22.981333293569339)) A
+  B := point
+  fix((19.283628290596180, 22.981333293569339)) B
+  ca := point
+  fix((-28.925442435894272, 34.471999940354010)) ca
+  cb := point
+  fix((28.925442435894272, 34.471999940354010)) cb
+  ct := point
+  fix((0.000000000000000, 15.000000000000000)) ct
+  t1 := point
+  fix((-16.482214527277044, 26.095480423620984)) t1
+  t2 := point
+  fix((16.482214527277044, 26.095480423620984)) t2
+  eo := circle(center: o) hint(r: 30)
+  fix(r == 30mm) eo
+  a1 := arc(center: ca, start: A, end: t1) hint(r: 15.0)
+  a2 := arc(center: ct, start: t2, end: t1) hint(r: 19.868897341174694)
+  a3 := arc(center: cb, start: t2, end: B) hint(r: 15.0)
+  k := line(A, B)
+  sg := face(k, a3, a2, a1)
+}
+repeat 2 as i {
+  disc := solid(std.solids.Prism(face(eo), from: -20mm, to: 20mm))
+  band := solid(std.solids.Prism(sg, from: -10mm, to: 10mm))
+  part := solid(disc)
+  band union part
+  part.band.near round(r: 2mm) part.band
+}
+").unwrap();
+    let path = source.to_str().unwrap();
+    let out = run(&[path,"--no-check","--where","part"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(),Some(1),"{said}");
+    for i in 0..2 {
+        assert!(said.contains(&format!("  where part: `part[{i}]` is not built: 33:3: ")),"{i}: {said}");
+    }
+    assert!(!said.contains("names nothing there") && !said.contains('#'),"{said}");
+    let json = run(&[path,"--no-check","--json","--where","part[1].volume"]);
+    let why = String::from_utf8_lossy(&json.stderr);
+    assert_eq!(json.status.code(),Some(1),"{why}");
+    assert!(why.contains("solventc: --where part[1].volume: `part[1]` is not built: 33:3: "),"{why}");
+    let out = run(&[path,"--no-check","--where","disc[1].volume"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(),Some(0),"{said}");
+    assert!(said.contains("  disc[1].volume = 113097"),"{said}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 

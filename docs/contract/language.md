@@ -54,8 +54,9 @@ every relation's span moved to the use's word (a parameter's dimension to its ar
 definition's file, a cycle is E003, an unknown word E102 naming the import. **A point's plane**
 ([0.152], #463): `o.plane` is the frame a point is drawn in (`program::resolve::follow`, `PLANE`,
 `drawn_in`), so a word about a point in a view reads the view from its operand and stays closed;
-`o.plane.normal` is minted once the memberships are in (`planes::drawn_normals`, over the
-flattener's `normals`). **An `in` reads it too** ([0.159], #461): `in pin.plane { … }`, through any
+`o.plane.normal` is minted once the memberships are in: `planes::drawn_normals` follows every name
+in the flattener's `normals` to the frame it reaches, by whatever path, and gives it a normal
+where it has axes and none yet (`Sketch::frame_normal`, #469; `tests/plane_normal.rs`). **An `in` reads it too** ([0.159], #461): `in pin.plane { … }`, through any
 path to a point (`in pin.end.plane`), is that point's plane, so a body draws where its operand is
 drawn with no plane formal. `planes::memberships` reads every other membership first and then
 those reading a point's plane round by round, each once its point is drawn (`waits`, `frame_of`);
@@ -561,7 +562,9 @@ classed *locally determined, branch not chosen* — its scattered starts came to
 stated `ccw`/`cw` and its bounds admit (a bound sited under the instance is among the rows `split`
 keeps, read by `bounds_hold` on each probe's root, as the orientations are by `orientation`).  A
 `sense:` needs no reading: its row's only root is the one it states (#535), so a probe turned the
-other way finds none, and an axis a plane holds along a drawn line is sensed so by its row.  Not in `DRIFT`, which reads text alone;
+other way finds none, and an axis a plane holds along a drawn line is sensed so by its row.
+`std.shapes.CenteredRectangle` states its corners' order by two bounds (#630), since no author
+drawing one could state it from outside.  Not in `DRIFT`, which reads text alone;
 `parts::roots` is its gate's.  The classifier ranks an instance as the diagnosis ranks a drawing
 (#1056, `boundary::rank_of`): whole up to `NUMERIC_MAX` free columns and part by part past it
 (`diagnose::rank_and_null`), so the instance that seats two hundred others is two hundred small
@@ -923,8 +926,12 @@ before ports 0.9 s to 0.4 s.
   argument (`check_aliases`; `unseen` names the component that cannot see it and the formal it
   was for, #253), and not where the callee reads the formal: a relation reading it is not
   stated, and a declaration's reference to it is `Expansion::quiet`, which the elaborator's E101
-  there yields to. `module_params` exports values to importing root bodies, and they
-  are constants of the importing file's definitions ([0.160]). `tests/seeds.rs` and `tests/closed_scopes.rs` are the gates.
+  there yields to.  **A group's or a set's argument that is none is said there alone** (#317): the
+  body reads every number of it (`dims.r`), so its call is not made — `expand_faces` walks the
+  document again with the formals found void (`Checks::void`), the instance's body not walked,
+  its numbers `Vals::fail`ed and its name among what a refusal leaves unmade, so what reads it is
+  quiet too.  A document with no such argument is walked once.
+  `module_params` exports values to importing root bodies, and they are constants of the importing file's definitions ([0.160]). `tests/seeds.rs` and `tests/closed_scopes.rs` are the gates.
 - **Elaboration is linear in the instances** (#403).  The root's numbers in force hold every
   instance's by name (`P0.w`), and every statement emitted carries the table of its body, so
   `Scope::vals` is shared (`Rc`) and never copied per statement; what a closed body may not

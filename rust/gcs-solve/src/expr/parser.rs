@@ -701,6 +701,42 @@ pub fn notation(text: &str) -> bool {
     v.is_finite()
 }
 
+/// One number as it is written: what it is worth in the document's units, and the unit it is
+/// written in — its suffix, and what one of that is worth.  `1' 6"` is written in inches, the
+/// smaller of its two; `3 1/8` in none.
+pub struct Literal<'a> {
+    pub value: f64,
+    pub unit: Option<(&'a str, f64)>,
+}
+
+/// A text that is one number (`is_literal`), read in `units`; `None` for anything else.
+pub fn literal_in(text: &str, units: Units) -> Option<Literal<'_>> {
+    let t = text.trim();
+    if let Some(value) = literal(t) {
+        return Some(Literal { value, unit: None });
+    }
+    let toks = tokenize(t, units).ok()?;
+    let (value, dim) = match toks.as_slice() {
+        [(Tok::Num(v, d, _), _), (Tok::End, _)]
+        | [(Tok::Op('+'), _), (Tok::Num(v, d, _), _), (Tok::End, _)] => (*v, *d),
+        [(Tok::Op('-'), _), (Tok::Num(v, d, _), _), (Tok::End, _)] => (-*v, *d),
+        _ => return None,
+    };
+    if !value.is_finite() {
+        return None;
+    }
+    let unit = if dim.is_scalar() {
+        None
+    } else {
+        // the suffix after the last digit: `"` of `1' 6 3/16"`
+        let end = t.rfind(|c: char| c.is_ascii_digit() || c == '.')? + 1;
+        let word = t[end..].trim();
+        let u = unit(match word { "'" => "ft", "\"" => "in", w => w })?;
+        Some((word, units.convert(1.0, u)))
+    };
+    Some(Literal { value, unit })
+}
+
 /// Whether a text that is one number (`notation`) wrote its unit — `45deg`, `3mm`, `1' 6"` —
 /// as against a bare `3 1/8`, which takes the unit of the slot it stands in.  What a printer
 /// asks before putting a degree sign after it.

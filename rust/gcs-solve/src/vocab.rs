@@ -297,30 +297,38 @@ pub fn given_face(path: &str) -> Option<&str> {
 }
 
 /// **A message with every key in it said by its public path** (#948): each word that is a key
-/// a block made (`#71.0.#7.1.taken.round`, a statement's id and a copy's, then the name) said as
-/// `public_path` says it (`taken[1].round`) — what a kernel names a face by, or a refusal a solid
+/// a block made (`#71.0.#7.1.taken.round`, a statement's id and a copy's, then the name) or holds
+/// one (`p.#7.1.peg`, a copy's within an instance, #387) said as `public_path` says it
+/// (`taken[1].round`, `p.peg[1]`) — what a kernel names a face by, or a refusal a solid
 /// its name is shared by (`Sketch::solid_said`), shown where the document is read.  A key is `#`,
 /// digits and a dot, then more of a name; an issue's number (`#218`) is none and stays.
 pub fn public_words(message: &str) -> String {
+    if !message.contains('#') {
+        return message.to_string();
+    }
     let word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '#' | '[' | ']');
+    // a part of a path that is a statement's id, `#71`, with more of the path after it
+    let keyed = |token: &str| {
+        let mut parts = token.split('.').peekable();
+        let mut found = false;
+        while let Some(part) = parts.next() {
+            let id = part.strip_prefix('#').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+            found |= id && parts.peek().is_some();
+        }
+        found
+    };
     let mut out = String::with_capacity(message.len());
     let mut rest = message;
-    while let Some(at) = rest.find('#') {
-        let starts = rest[..at].chars().next_back().is_none_or(|c| !word(c));
-        let len = rest[at..].find(|c: char| !word(c)).unwrap_or(rest.len() - at);
-        let token = rest[at..at + len].trim_end_matches('.');
-        let digits = token[1..].bytes().take_while(u8::is_ascii_digit).count();
-        let keyed = starts && digits > 0 && token[1 + digits..].starts_with('.')
-            && token.len() > 2 + digits;
-        let public = if keyed { public_path(token) } else { String::new() };
+    while let Some(at) = rest.find(word) {
         out.push_str(&rest[..at]);
-        if public.is_empty() {
-            out.push('#');
-            rest = &rest[at + 1..];
-        } else {
-            out.push_str(&public);
-            rest = &rest[at + token.len()..];
-        }
+        rest = &rest[at..];
+        let len = rest.find(|c: char| !word(c)).unwrap_or(rest.len());
+        let token = rest[..len].trim_end_matches('.');
+        let public = if keyed(token) { public_path(token) } else { String::new() };
+        // (a key with no name after it, `#34.0`, has no path to be said by)
+        out.push_str(if public.is_empty() { token } else { &public });
+        out.push_str(&rest[token.len()..len]);
+        rest = &rest[len..];
     }
     out.push_str(rest);
     out

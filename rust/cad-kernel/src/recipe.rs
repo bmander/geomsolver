@@ -837,7 +837,8 @@ pub(crate) fn placed_name(name: &str,path: &str) -> String {
 impl Recipe {
     /// A recipe whose every operand is a whole revolution about one line, or a ball centred on it,
     /// built as its meridian region turned once about that line: the region in the half-plane of
-    /// the line towards `seam`, so every face of revolution starts its parameters there. Each
+    /// the line towards `seam`, so every face of revolution starts its parameters there (one of the
+    /// line's own where `seam` runs along it). Each
     /// operand's region is a thin prism of it standing on that half-plane (a ball's, its
     /// half-disc), the bodies combine them by this kernel's Booleans (lines and arcs swept: planes
     /// and cylinders, exact), and the root's cap is the region. A `Kind::Refused` error says why a
@@ -964,10 +965,15 @@ pub(super) fn meridian_of(profile: &Profile,o: V,a: V,tol: f64,conics: bool) -> 
     }).collect()).collect())
 }
 
+/// The sine of a seam's angle with the line under which it is read as along it: its part across
+/// the line is square to it only to the rounding over this.
+const ALONG: f64 = 1e-3;
+
 /// `meridian`'s region: a profile in the half-plane of its line towards `seam` (its outer loop
-/// first), with the line's point and direction.
+/// first; a seam along the line, `ALONG`, names none, and the line's own is taken), with the
+/// line's point and direction.
 fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,Vec<FaceOrigin>,V,V),KernelError> {
-    use crate::util::space::{cross,dot,norm,scale,sub};
+    use crate::util::space::{across,cross,dot,norm,scale,sub};
     use super::build::ProfileEdge;
     use super::planar::Region;
     let nodes = &recipe.nodes;
@@ -980,7 +986,11 @@ fn meridian_region(recipe: &Recipe,seam: V) -> Result<(Profile,Vec<FaceOrigin>,V
     }
     let Some((origin,axis)) = line else { return Err(KernelError::refused("no revolution of it is about a line of its own")) };
     let on_line = |p: V| norm(cross(sub(p,origin),axis)) <= tol;
-    let seam = unit(sub(seam,scale(axis,dot(seam,axis))));
+    // the seam's part across the line, where it has one: a seam along the line names no half-plane,
+    // what is left of it rounding (a line drawn along it is off it by the solve's own noise), and
+    // the one read then is the line's own (`across`)
+    let square = sub(seam,scale(axis,dot(seam,axis)));
+    let seam = if norm(square) > ALONG*norm(seam) { unit(square) } else { across(axis).0 };
     // the half-plane's coordinates: along `seam` from the line, and along it
     let mut regions: BTreeMap<i64,Region> = BTreeMap::new();
     // each step tagged by its face's origin, one past its place here: the Booleans keep a step's

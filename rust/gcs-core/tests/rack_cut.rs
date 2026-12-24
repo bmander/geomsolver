@@ -183,6 +183,36 @@ pub(crate) fn rack_space(tooth: &[(f64, f64)], pitch: f64, [inner, outer]: [f64;
     }).sum()
 }
 
+/// The same gear drawn in each of the frame's planes, its blank turned about the world's y, z and
+/// x (#527): the sweep's road asks the blank its meridian towards x, which about a line along x
+/// names no half-plane, and the one read is the line's own. A line a
+/// solve leaves off x by its noise is the kernel's own test
+/// (`planar::a_meridian_towards_its_own_line_is_read_in_the_lines_half_plane`).
+#[test]
+fn a_blank_turned_about_any_axis_is_cut() {
+    let turned = |plane: &str, section: &str, [a, b]: [(f64, f64); 2], corners: [(f64, f64); 4]| {
+        let points: String = corners.iter().enumerate()
+            .map(|(k, (u, v))| format!("b{k} := point hint(({u}, {v}))\nfix(({u}, {v})) b{k}\n")).collect();
+        let blank = format!("in {section} {{\n{points}x0 := point hint(({}, {}))\nx1 := point hint(({}, {}))\nfix(({}, {})) x0\n\
+            fix(({}, {})) x1\nabout := line(x0, x1)\nsec := face(b0, b1, b2, b3, -> close)\n}}\n\
+            blank := solid(std.solids.Revolution(sec, about: about))\n", a.0, a.1, b.0, b.1, a.0, a.1, b.0, b.1);
+        let src = SPACE.replace("std.front", plane)
+            .replace("blank := solid(std.solids.Prism(disc, from: -6mm, to: 0))\n", "")
+            .replace("tooth := face", &format!("{blank}tooth := face"));
+        assert!(src.contains("Revolution") && !src.contains("disc, from"));
+        removed(&src)
+    };
+    let along_u = |lo: f64, hi: f64| [(lo, 0.), (hi, 0.), (hi, 22.), (lo, 22.)];
+    let want = 6. * space_area(&TOOTH, 400, 4000);
+    for (axis, got) in [
+        ("x", turned("std.side", "std.top", [(-6., 0.), (0., 0.)], along_u(-6., 0.))),
+        ("y", turned("std.front", "std.side", [(6., 0.), (0., 0.)], along_u(0., 6.))),
+        ("z", turned("std.top", "std.front", [(0., -6.), (0., 0.)], [(0., -6.), (22., -6.), (22., 0.), (0., 0.)])),
+    ] {
+        assert!((got - want).abs() < 0.03, "about {axis}: removed {got:.5} mm³, the space being {want:.5}");
+    }
+}
+
 /// **The rack's tooth space is built exactly** by this kernel: the prism sectioned along its
 /// extrusion (each station the profile itself), the sheet traced and fitted, the blank split by
 /// it.  One sweep, so the body is built whole.  What it removes is the space's area by
