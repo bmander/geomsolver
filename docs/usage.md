@@ -142,6 +142,12 @@ build/solventc part.sv --gltf part.glb                       # every face a name
 build/solventc bot.sv --step-assembly bot.step               # every part, as one STEP assembly
 ```
 
+`--build` builds every body and writes no file: a check builds none, so a body its own statements
+leave no material passes it, and is met first by the export that refuses it. Each empty one is said
+with the statement that emptied it (`` `body` (part.sv:16:1) is empty: `q common body` leaves no
+material ``), a cutter's too, which would have cut nothing, and so is each that does not build. The
+exit is 1 where there is one; `build` in `--json`.
+
 `--parts` (#940) prints a cut list: each part — the objects of one binding one part, and objects
 called alike in their components with one box and one volume one part too — how many there are,
 the box it is cut from (its length, width and thickness in the document's unit, square to its own

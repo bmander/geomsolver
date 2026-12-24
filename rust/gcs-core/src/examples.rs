@@ -220,6 +220,10 @@ pub fn example(name: &str) -> Option<Sketch> {
         "peaucellier" => peaucellier(100.0, 60.0, 40.0),
         "peaucellier_rail" => peaucellier_rail(),
         "coupling_rods" => document(COUPLING_RODS, "coupling_rods"),
+        "double_parallelogram" => document(DOUBLE_PARALLELOGRAM, "double_parallelogram"),
+        "hoberman_ring" => document(HOBERMAN_RING, "hoberman_ring"),
+        "hoberman_sphere" => document(HOBERMAN_SPHERE, "hoberman_sphere"),
+        "bennett" => document(BENNETT, "bennett"),
         "jansen" => jansen(),
         "bracket" => bracket(),
         "engine" => engine(),
@@ -284,7 +288,7 @@ pub fn bracket() -> Sketch {
 }
 
 /// The case library shown in the app: (label, key, one-line description).
-pub const CASES: [(&str, &str, &str); 79] = [
+pub const CASES: [(&str, &str, &str); 83] = [
     ("Mounting flange · solids", "solid_flange", "One stepped radial section turned about its axis, then a circular pattern of through holes; editable dimensions and three solid views."),
     ("V-belt pulley · solids", "solid_pulley", "A full revolution of a stepped section, with a revolved V-groove cutter and a shaft bore."),
     ("Hollow duct elbow · solids", "solid_elbow", "One hollow square section carried round a constrained circular arc; edit the guide angle, bend radius, or wall thickness."),
@@ -354,6 +358,10 @@ pub const CASES: [(&str, &str, &str); 79] = [
     ("Peaucellier straight line", "peaucellier", "the 1864 cell: circling rods whose pen draws an exact straight line — the cell is one component, drawn with its crank free and traced from that drawing; the straightness is `claim vertical(rail)`, and the diagnosis judges the claim a theorem.  Drag the pen along the rail it cannot leave"),
     ("Peaucellier, proved by rail", "peaucellier_rail", "the same cell with no curve in it: the pen is joined to a grounded point and `claim vertical(rail)` asks whether saying so costs the crank a freedom.  It does not, so the claim is a theorem — but this one has to be told where the line is, where its sibling discovers it"),
     ("Coupling rods", "coupling_rods", "three equal cranks and one coupler, as a locomotive's side rod joins its wheels: counted, it cannot move, and it moves by the numbers it has — the diagnosis names the six, and changing any one of them locks it.  Drag a pin of the coupler round its crank's circle"),
+    ("Double parallelogram", "double_parallelogram", "three equal cranks on one straight bar: counted, it cannot move, and it moves because its pins stand along the bar as the shafts stand along the frame — the diagnosis names the six statements it moves by; make an outer crank longer and it locks.  Drag the bar's end round"),
+    ("Hoberman ring", "hoberman_ring", "a closed ring of scissors whose bars are bent by the turn from one spoke to the next, each bar drawn: it opens and closes with one freedom, though its bars say three things more than its hinges can take.  That every hinge runs straight out along its spoke is a `claim`, and a theorem.  Drag a hinge in or out"),
+    ("Hoberman sphere", "hoberman_sphere", "three Hoberman rings on the three planes through a sphere's middle, sharing the hinges where they cross: 96 bent bars and one freedom among them all.  Drag one hinge and the whole sphere opens"),
+    ("Bennett linkage", "bennett", "four bars on four hinges in space, no two hinges parallel and no two meeting: counted, two fewer freedoms than none, and it moves, because opposite bars are alike and each is as long as the sine of its twist.  Drag a corner"),
     ("Jansen's linkage", "jansen", "Theo Jansen's walking leg as one component: a crank at one fixed point drives two rigid triangles hinged on another, and nothing but rod lengths is stated — the ccw/cw lines pick each joint's pose.  Drawn with its crank angle unbound (1 DOF: drag `leg.pin` round its circle and the leg steps), and `path` is the same leg asked where its toe goes over a turn"),
     ("L-bracket in three views", "bracket", "descriptive geometry on one sheet: front, top and right views as `plane`s, every corner tied across them by `project`, and an auxiliary view folded at the inclined face's own bearing that shows the face true-size — edit a dimension in the front view and the other three views follow"),
     ("Four-cylinder engine, three views", "engine", "a whole engine as modules, each part designed in one place and drawn in every view it shows in (`engine.block`, `engine.head`, `engine.crankshaft`, `engine.conrod`), and every definition a `part`, a function of what it is mated to — a rod is `ConRod(crank.pin1, end.bore)` — reading the engine's table as its own constants: the block with its bores, water jacket, bulkheads and bearing caps over a thin-walled oil pan, the head on its gasket with its chambers and two camshafts whose tangent lobes each point by their own cylinder's cycle, sixteen valves on their buckets, the crankshaft with its flywheel and a starter ring gear cut by a rack, the rods with their caps and bolts, the ring-grooved pistons on their gudgeon pins, and the toothed timing belt over pulleys its own tooth generates — the end view owns the heights, the side view the lengths, and the plan is placed by projection from both.  Rigged as a four-stroke: `cycle` in `engine/dims.sv` is cylinder 1's angle in its 720° cycle, the firing order places the others, and the valve timing (intake and exhaust open/close, in crank degrees) sizes every cam lobe and lifts every valve — edit any of them and the section's valves and the side view's lobes follow.  Each part makes its own solid from the views it draws, so the assembly is a solid engine, and each part's file opens alone from its preview"),
@@ -506,6 +514,10 @@ pub fn source(key: &str) -> Option<&'static str> {
         "peaucellier" => Some(PEAUCELLIER),
         "peaucellier_rail" => Some(PEAUCELLIER_RAIL),
         "coupling_rods" => Some(COUPLING_RODS),
+        "double_parallelogram" => Some(DOUBLE_PARALLELOGRAM),
+        "hoberman_ring" => Some(HOBERMAN_RING),
+        "hoberman_sphere" => Some(HOBERMAN_SPHERE),
+        "bennett" => Some(BENNETT),
         "jansen" => Some(JANSEN),
         "bracket" => Some(BRACKET),
         "engine" => Some(ENGINE),
@@ -562,6 +574,10 @@ pub const PYTHAGORAS: &str = include_str!("../../examples/pythagoras.sv");
 pub const PEAUCELLIER: &str = include_str!("../../examples/peaucellier.sv");
 pub const PEAUCELLIER_RAIL: &str = include_str!("../../examples/peaucellier_rail.sv");
 pub const COUPLING_RODS: &str = include_str!("../../examples/coupling_rods.sv");
+pub const DOUBLE_PARALLELOGRAM: &str = include_str!("../../examples/double_parallelogram.sv");
+pub const HOBERMAN_RING: &str = include_str!("../../examples/hoberman_ring.sv");
+pub const HOBERMAN_SPHERE: &str = include_str!("../../examples/hoberman_sphere.sv");
+pub const BENNETT: &str = include_str!("../../examples/bennett.sv");
 pub const JANSEN: &str = include_str!("../../examples/jansen.sv");
 pub const BRACKET: &str = include_str!("../../examples/bracket.sv");
 pub const SPLINE_FOLLOWER: &str = include_str!("../../examples/spline_follower.sv");

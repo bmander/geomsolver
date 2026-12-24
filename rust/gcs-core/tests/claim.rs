@@ -508,3 +508,84 @@ fn a_fraction_of_a_unit_in_a_measured_claim_is_one_number() {
         "claim length(post) / 1\" * 1' 1/2\" == 1000\" — holds: length(post) = 80 in",
     ]);
 }
+
+/// A crank of 10 turned by `t`, a line 11 below its axle, and a rod on a slide: the tip's
+/// distance from the line is `11 + 10 sin t`.
+fn crank(claims: &str) -> String {
+    format!("unit mm\nuse std\nuse std.place (horizontal)\nlow := 2mm\n\
+        param t: Angle over (0deg, 360deg)\nin std.front {{\n  o := point\n  \
+        tip := point hint((10, 0))\n  e := point hint((5, 0))\n  a := point\n  b := point\n  \
+        fix((0, 0)) o\n  fix((-20, -11)) a\n  fix((20, -11)) b\n  ground := line(a, b)\n  \
+        datum := line(o, e)\n  arm := line(o, tip)\n  length(10mm) arm\n  length(5mm) datum\n  \
+        horizontal datum\n  datum angle(t) arm\n}}\n{claims}\n")
+}
+
+/// **A claim over measurements is judged over a sweep** (#74): `claim over t { distance(tip,
+/// ground) >= 2mm }` reads the drawing at each sample as it is followed, `claim` written before
+/// it or not, and reports the sample it fails by most at, or where it holds the one with the
+/// least room.
+#[test]
+fn a_swept_claim_judges_what_the_drawing_measures() {
+    let said = |claims: &str| judged(&crank(claims));
+    assert_eq!(said("claim distance(tip, ground) >= 2mm\n\
+                     claim over t { distance(tip, ground) >= low }\n\
+                     claim over t in (0deg, 90deg) { claim distance(tip, ground) >= low }\n\
+                     claim over t { distance(tip, ground) >= 0.5mm }\n\
+                     claim over t in (0deg, 90deg) { distance(tip, ground) <= 30mm and \
+                     angle(datum, arm) <= 45deg }"), [
+        "claim distance(tip, ground) >= 2mm — holds: distance(tip, ground) = 11 mm",
+        "claim over t: distance(tip, ground) >= low — refuted at t = 270 deg, sampling 37 poses: \
+         distance(tip, ground) = 1 mm, low = 2 mm",
+        "claim over t: distance(tip, ground) >= low — holds, sampling 37 poses, its least room at \
+         t = 0 deg: distance(tip, ground) = 11 mm, low = 2 mm",
+        "claim over t: distance(tip, ground) >= 0.5mm — holds, sampling 37 poses, its least room \
+         at t = 270 deg: distance(tip, ground) = 1 mm",
+        "claim over t: distance(tip, ground) <= 30mm and angle(datum, arm) <= 45deg — refuted at t \
+         = 90 deg, sampling 37 poses: distance(tip, ground) = 21 mm, angle(datum, arm) = 90 deg",
+    ]);
+}
+
+/// Over a free variable the drawing is solved again at each sample, a formal left unbound among
+/// them; and a sample the drawing is not had at leaves a claim no other sample refutes with no
+/// answer.
+#[test]
+fn a_swept_measurement_is_solved_at_each_sample_of_an_unknown() {
+    let arm = |claims: &str| format!("unit mm\nuse std\n\
+        component Rod(o: point, reach: Length) {{\n  \
+        tip := point hint((20, 5))\n  far := point\n  fix((0, 20)) far\n  \
+        o distance(25mm) tip\n  far distance(reach) tip\n}}\n\
+        in std.front {{\n  o := point\n  fix((0, 0)) o\n}}\n\
+        rod := Rod(o, reach: hint(20mm)) in std.front\n{claims}\n");
+    assert_eq!(judged(&arm("claim over rod.reach in (10mm, 40mm) { distance(rod.far, rod.tip) \
+                            <= 30mm }\n\
+                            claim over rod.reach in (10mm, 100mm) { distance(rod.far, rod.tip) \
+                            <= 90mm }")), [
+        "claim over rod.reach: distance(rod.far, rod.tip) <= 30mm — refuted at rod.reach = 40 mm, \
+         sampling 37 poses: distance(rod.far, rod.tip) = 40 mm",
+        "claim over rod.reach: distance(rod.far, rod.tip) <= 90mm — no answer at rod.reach = 47.5 \
+         mm, sampling 37 poses: solve failed: step size below xtol",
+    ]);
+}
+
+/// What a sweep does not judge is refused, never dropped: a relation, a drawing's declaration, a
+/// comparison of values alone, and a measurement over a frame's roll, which turns no geometry.
+#[test]
+fn a_swept_claim_refuses_what_it_does_not_judge() {
+    let refused = |claims: &str, code: &str, words: &str| {
+        let (prog, errs) = crate::common::parse(&crank(claims));
+        assert!(errs.is_empty(), "{errs:?}");
+        let e = gcs_core::program::elaborate(&prog);
+        let said: Vec<String> =
+            e.errors().map(|d| format!("{}: {}", d.code.as_str(), d.message)).collect();
+        assert!(said.len() == 1 && said[0].starts_with(code) && said[0].contains(words),
+                "{claims}: {said:?}");
+    };
+    refused("claim over t { ground parallel arm }", "E040", "`parallel` is neither");
+    refused("claim over t { claim ground parallel arm }", "E040", "`parallel` is neither");
+    refused("claim over t { low >= 1mm }", "E103", "stands outside a swept claim");
+    refused("claim over t { distance(tip, ground) >= 2 }", "E103", "cannot be compared");
+    refused("claim over t { distance(tip, nope) >= 2mm }", "E101", "`nope` names no geometry");
+    refused("spin := frame\nfix(ratio == 1, advance == 0mm) spin\n\
+             claim over spin in (0deg, 90deg) { distance(tip, ground) >= 2mm }",
+            "E040", "turns no geometry a claim measures");
+}
