@@ -46,7 +46,7 @@ pub(super) mod thread;
 use crate::geom::{Curve,Rigid,Surface,Uv};
 use crate::family::{Rail,Rim,Run};
 use crate::topo::{Brep,EdgeCurve};
-use super::arranged::Face2;
+use super::arranged::{Face2,Read};
 pub use super::arranged::{Meeting,Image,Use};
 use crate::trajectory::{Pose,Trajectory,Twist};
 use crate::util::space::{distance,norm};
@@ -713,25 +713,6 @@ fn boundaries(found: &Found,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Result
             out.push(Meeting {curve:c.clone(),span:edge.t,ts,uses,name:format!("edge {ei} posed at the roll's {}",["start","end"][e]),side:false});
         }
     }
-    // (an image on a surface read by its feet, each from the last: none past where the curve
-    // leaves it)
-    let footed = |c: &Curve,ts: &[f64],surface: &Surface| -> Vec<(f64,Uv)> {
-        let mut out: Vec<(f64,Uv)> = Vec::with_capacity(ts.len());
-        for &t in ts {
-            let p = c.point(t);
-            let uv = match out.last() { Some(&(_,uv)) => surface.foot_from(p,uv).unwrap_or_else(|| surface.inverse(p)),None => surface.inverse(p) };
-            if distance(surface.point(uv),p) > near { break }
-            out.push((t,uv));
-        }
-        out
-    };
-    // (the parameters of `ts` within `span`, and its ends)
-    let within = |ts: &[f64],[s0,s1]: [f64;2]| -> Vec<f64> {
-        let mut v: Vec<f64> = vec![s0];
-        v.extend(ts.iter().copied().filter(|&t| t > s0 && t < s1));
-        v.push(s1);
-        v
-    };
     // **each wall's rims**, on its group's faces posed at an end it reaches
     for (k,sh) in sheets.iter().enumerate() {
         let Some(group) = sh.carries.group(strips) else { continue };
@@ -742,9 +723,8 @@ fn boundaries(found: &Found,path: &Trajectory,[a,b]: [f64;2],tol: f64) -> Result
             if let Some(e) = [a,b].iter().position(|&x| x == s) {
                 for &fi in &read.groups[group].faces {
                     let surface = &candidates[e].faces()[fi].surface;
-                    for span in on_spans(&curve,surface,tol) {
-                        let samples = footed(&curve,&within(&ts,span),surface);
-                        if samples.len() >= 2 { uses.push(Use {face:(e,fi),span:[samples[0].0,samples[samples.len()-1].0],image:Image::Samples(samples)}) }
+                    for samples in images(&curve,&ts,surface,tol) {
+                        uses.push(Use {face:(e,fi),span:[samples[0].0,samples[samples.len()-1].0],image:Image::Samples(samples)})
                     }
                 }
             }
@@ -935,16 +915,17 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
             // from, posed at an end (`cuts::TRIVIAL`): the rim, given by construction
             let rim = |i: usize| -> bool { on_rim(read,strips,sheets,c,i,[a,b]) };
             // (along a meeting where it lies on it in space and is one with it in the parameters of
-            // its own face and its partner's, where the meeting has an image: beside a wall's edge of
-            // regression a span of the roll is a hair in space; the meeting's parameters there its
-            // face's foot of its point, from its image's: an
+            // its own face and its partner's, having an image on both: a meeting with none on a face
+            // does not part it, and a cut given up for one left its partner whole there; and beside
+            // a wall's edge of regression a span of the roll is a hair in space. The meeting's
+            // parameters there are its face's foot of its point, from its image's: an
             // image of samples read between them drifts along the curve — a fan's cut traced twice
             // read 1.5e-5 of the roll apart, 1e-5 apart in space, and was laid twice, #1121 — and
             // the foot from the image's own stays on its branch where the face folds; the foot held
             // to the face's domain, a point a hair past it is read as its image gives it)
             let one = |m: &Meeting,i: usize,t: f64| -> bool {
                 let mine = std::iter::once((c.sheet,c.uv[i])).chain(at[i]);
-                mine.into_iter().all(|(f,uv)| m.uv_on(f,t,candidates).is_none_or(|x| {
+                mine.into_iter().all(|(f,uv)| m.uv_on(f,t,candidates).is_some_and(|x| {
                     let surface = &candidates[f.0].faces()[f.1].surface;
                     let one = |x: Uv| super::arranged::one_in_parameters(surface,x,uv,ALONG*tol);
                     one(x) || surface.foot_from(m.curve.point(t),x).is_some_and(one)
@@ -1043,6 +1024,10 @@ fn lies_at(m: &Meeting,pts: &[(f64,V)],p: V,reach: f64) -> Option<f64> {
     (distance(m.curve.point(t),p) <= reach).then_some(t)
 }
 
+/// Of the tolerance, how deep another instant buries a point for it to read near the boundary and not
+/// on it (`arranged::Read`): well over the rounding of a distance, which the sheets' points, the
+/// contact solved, stand off their own instant by.
+const NEARLY: f64 = 1e-2;
 /// Distance in tolerances for recognising a repeated trace along
 /// an existing curve. Leave room for sag in the sampled images.
 /// Vertex matching in the arrangement has its own tighter bound.
@@ -1230,18 +1215,23 @@ fn assemble(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,check_
             .is_some_and(|p| p.value < -super::fold::BEYOND)
     };
     let unread = std::sync::OnceLock::new();
-    let keep = |f2: Face2,face: &crate::topo::Face,uv: Uv,p: V| -> Option<Option<bool>> {
-        if !own(f2,uv,p)? || folded(f2,uv) { return Some(None) }
+    let keep = |f2: Face2,face: &crate::topo::Face,uv: Uv,p: V| -> Option<Read> {
+        if !own(f2,uv,p)? || folded(f2,uv) { return Some(Read::Off) }
         let n = face.surface.normal(uv)?;
         let n = if face.reversed { crate::util::space::scale(n,-1.) } else { n };
         // Own membership was established above, including the trim.
         // Only another instant can bury this point. If it does not,
         // take the normal at the known pose, even on a sliding carrier.
-        let mut state = super::member::Depth::default();
-        let other = ctx.depth(&mut state,f2,uv,tol,DEPTH_STACK).map_err(|e| unread.set(e)).ok()?;
-        if other.is_some_and(|w| w.depth < -tol) { return Some(None) }
+        let buried = |by: f64| -> Option<bool> {
+            let other = ctx.depth(&mut super::member::Depth::default(),f2,uv,by,DEPTH_STACK).map_err(|e| unread.set(e)).ok()?;
+            Some(other.is_some_and(|w| w.depth < -by))
+        };
+        if buried(tol)? { return Some(Read::Off) }
         let at = if f2.0 < 2 { [a,b][f2.0] } else { uv[1] };
-        super::trim::side_at(&swept,p,n,at,own_reach,tol)
+        match super::trim::side_at(&swept,p,n,at,own_reach,tol)? {
+            None => Some(Read::Off),
+            Some(flip) => Some(if buried(NEARLY*tol)? { Read::Near(flip) } else { Read::On(flip) }),
+        }
     };
     // The contour is final before the cells are classified. A mixed
     // cell is a failed contour, never a seed for a second arrangement.
@@ -1369,29 +1359,55 @@ fn end_rail(read: &Smooth,path: &Trajectory,r: &super::silhouette::Rail,wall: &S
     Err(failed(format!("strips: {name} did not settle")))
 }
 
-/// **The spans of `c`'s parameter where it lies on `s`**: read at 64 places a smooth piece of it, and
-/// each end where it leaves the surface closed on by halving — a curve on a continued surface leaves
-/// a patch of it at its edge, its distance from the patch growing as it goes on. A stretch shorter
-/// than a place's is dropped.
-fn on_spans(c: &Curve,s: &Surface,tol: f64) -> Vec<[f64;2]> {
-    let near = ON*tol;
-    let on = |t: f64| s.implicit(c.point(t)).abs() <= near;
+/// **A curve's images on a surface, one for each stretch of it on the surface's patch** (a wall's rim
+/// on its group's posed faces, `boundaries`): read at `ts` and between the curve's breaks by its feet,
+/// each from the last where that settles, on it within `tol`, each stretch's end halved to where the
+/// curve leaves the patch. By its feet and not the surface's implicit: a tool's face parted into
+/// patches (the tapered worm's flank, one helicoid in four) reads the whole helicoid by its
+/// implicit, and a rim crossing from one patch onto the next was given no image on the second and
+/// one stopping a look short of the first's edge, so neither posed face was parted along it (#1121).
+fn images(c: &Curve,ts: &[f64],s: &Surface,tol: f64) -> Vec<Vec<(f64,Uv)>> {
     let Some([t0,t1]) = crate::geom::curve_domain(c) else { return Vec::new() };
+    let on = |t: f64,near: Option<Uv>| -> Option<Uv> {
+        let p = c.point(t);
+        let held = |uv: &Uv| distance(s.point(*uv),p) <= tol;
+        near.and_then(|n| s.foot_from(p,n)).filter(held).or_else(|| Some(s.inverse(p)).filter(held))
+    };
     let looks = 64*(c.breaks([t0,t1]).len()+1);
-    let ts: Vec<f64> = (0..=looks).map(|i| t0+(t1-t0)*i as f64/looks as f64).collect();
-    let flags: Vec<bool> = ts.iter().map(|&t| on(t)).collect();
-    // where it changes between two places, halved down to a hair of the domain
-    let edge = |mut a: f64,mut b: f64,from: bool| { while b-a > 1e-13*(t1-t0) { let m = 0.5*(a+b); if on(m) == from { a = m } else { b = m } } if from { a } else { b } };
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < ts.len() {
-        if !flags[i] { i += 1; continue }
-        let a = if i == 0 { t0 } else { edge(ts[i-1],ts[i],false) };
-        let mut j = i;
-        while j+1 < ts.len() && flags[j+1] { j += 1 }
-        let b = if j+1 == ts.len() { t1 } else { edge(ts[j],ts[j+1],true) };
-        if j > i { out.push([a,b]) }
-        i = j+1;
+    let mut at: Vec<f64> = (0..=looks).map(|i| t0+(t1-t0)*i as f64/looks as f64).chain(ts.iter().copied()).collect();
+    at.sort_by(f64::total_cmp);
+    at.dedup();
+    // (where it leaves the patch between `a`, on it, and `b`, off it: halved to a hair of the domain)
+    let edge = |mut a: (f64,Uv),mut b: f64| -> (f64,Uv) {
+        while (b-a.0).abs() > 1e-13*(t1-t0) {
+            let m = 0.5*(a.0+b);
+            match on(m,Some(a.1)) { Some(uv) => a = (m,uv),None => b = m }
+        }
+        a
+    };
+    let mut out: Vec<Vec<(f64,Uv)>> = Vec::new();
+    let mut run: Vec<(f64,Uv)> = Vec::new();
+    let mut off: Option<f64> = None;
+    for &t in &at {
+        match on(t,run.last().map(|x| x.1)) {
+            Some(uv) => {
+                if let (true,Some(b)) = (run.is_empty(),off) {
+                    let first = edge((t,uv),b);
+                    if first.0 < t { run.push(first) }
+                }
+                run.push((t,uv));
+            }
+            None => {
+                if let Some(&l) = run.last() {
+                    let last = edge(l,t);
+                    if last.0 > l.0 { run.push(last) }
+                    out.push(std::mem::take(&mut run));
+                }
+                off = Some(t);
+            }
+        }
     }
+    out.push(run);
+    out.retain(|r| r.len() >= 2);
     out
 }

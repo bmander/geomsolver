@@ -404,23 +404,92 @@ fn cut_about_ends(piece: Brep,trims: &[Trim],ran_on: &[(V,f64)],reach: f64,r: f6
 
 /// **`x`, rolled round a crease that closes, where the ball touches the body all the way round**:
 /// no end cuts anything off it, so each contact lies on a face of `b` everywhere, or no ball rolls
-/// there — it runs past an edge a face ends at, or over a surface run on past its face.
-fn on_body(b: &Brep,m: &Meeting,x: Rolled,tol: f64) -> Result<Rolled,KernelError> {
+/// there — it runs past an edge a face ends at, or over a surface run on past its face. But a convex
+/// crease's may stand over a hole in a face of its side (`filled`), in the open there: the round
+/// takes material off, and what it leaves is the edge rounded and then bored.
+fn on_body(b: &Brep,m: &Meeting,chain: &[usize],x: Rolled,tol: f64) -> Result<Rolled,KernelError> {
     let bar = 10.*tol.max(1e-7*b.size());
     let located = super::super::query::Located::new(b,bar);
     let touches = |p: V| b.faces().iter().enumerate().any(|(i,f)|
         distance(f.surface.point(f.surface.inverse(p)),p) <= bar && located.face_place(i,p) != super::super::query::Place::Out);
+    let holed = std::cell::OnceCell::new();
+    let over_hole = |p: V| !x.concave && {
+        let (side,whole) = holed.get_or_init(|| { let side = side_of(b,m,chain);
+            let whole = super::super::query::Located::owned(filled(b,m,&side),bar); (side,whole) });
+        side.iter().any(|&i| { let s = &b.faces()[i].surface;
+            distance(s.point(s.inverse(p)),p) <= bar && whole.face_place(i,p) == super::super::query::Place::In })
+            && located.solid_place(p) == super::super::query::Place::Out
+    };
     let n = 256;
     for c in &x.contacts {
         for i in 0..n {
             let p = c.point(i as f64/n as f64);
-            if !touches(p) {
+            if !touches(p) && !over_hole(p) {
                 return Err(KernelError::failed(format!("the ball of {}, of radius {}, is larger than the faces round it can hold: \
                     it touches none of them at {p:.4?}, where they end short of it",m.names,x.r)).at(Witness::Point(p)))
             }
         }
     }
     Ok(x)
+}
+
+/// Whether edge `e`, of `f` and `g`, is one a face ends at: no tangent seam.
+fn sharp(b: &Brep,m: &Meeting,e: usize) -> bool {
+    match m.by[e][..] { [f,g] if f != g => !super::overrun::seam(b,e,f,g),_ => false }
+}
+
+/// The faces of a smooth crease's sides: from the crease's own, out across tangent seams.
+fn side_of(b: &Brep,m: &Meeting,chain: &[usize]) -> Vec<usize> {
+    let mut side: Vec<usize> = chain.iter().flat_map(|&e| m.by[e].iter().copied()).collect();
+    side.sort_unstable();
+    side.dedup();
+    let mut i = 0;
+    while i < side.len() {
+        for c in b.faces()[side[i]].loops.iter().flatten() {
+            let e = c.edge.index();
+            if chain.contains(&e) || matches!(b.edges()[e].curve,EdgeCurve::Degenerate) || sharp(b,m,e) { continue }
+            for &g in &m.by[e] { if !side.contains(&g) { side.push(g) } }
+        }
+        i += 1;
+    }
+    side
+}
+
+/// **`b` with the holes in the faces `side` filled**, to read a point against those faces alone: a
+/// hole is a loop that runs the other way round than the face's outline, closing without going round
+/// the surface, every edge of it convex — the face across it goes down into the material. So a
+/// boss's foot is no hole, nor the edge a wall ends at, nor a rim round a cylinder. (Of a surface
+/// closed both ways, whose loops tell no inside from outside, none is.)
+fn filled(b: &Brep,m: &Meeting,side: &[usize]) -> Brep {
+    let mut whole = b.clone().edit();
+    for &i in side {
+        let f = &b.faces()[i];
+        if f.surface.periods()[1].is_some() { continue }
+        let falls = |c: &crate::topo::Coedge| {
+            let (e,ed) = (c.edge.index(),&b.edges()[c.edge.index()]);
+            if !matches!(ed.curve,EdgeCurve::Curve(_)) || !sharp(b,m,e) { return false }
+            let Some(g) = m.by[e].iter().copied().find(|&g| g != i) else { return false };
+            [0.25,0.5,0.75].iter().all(|&s| {
+                let at = |s: f64| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*s,b.vertices());
+                let (p,way) = (at(s),sub(at(s+1e-3),at(s-1e-3)));
+                let way = if c.reversed { scale(way,-1.) } else { way };
+                // (the face lies to the left of its loops, seen from outside)
+                let inward = unit(cross(f.outward_gradient(p),way));
+                dot(unit(b.faces()[g].outward_gradient(p)),inward) < -1e-6
+            })
+        };
+        let hole = |l: &Vec<crate::topo::Coedge>| {
+            let round = |c: &crate::topo::Coedge| { let ed = &b.edges()[c.edge.index()]; (0..16).map(|k| {
+                let s = if c.reversed { 1.-k as f64/16. } else { k as f64/16. };
+                ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*s,b.vertices()) }).collect::<Vec<V>>() };
+            l.iter().all(falls) && !winds(&f.surface,&l.iter().flat_map(round).collect::<Vec<V>>())
+                && (b.loop_area(f,l) < 0.) != f.reversed
+        };
+        if f.loops.iter().any(hole) {
+            whole.set_face_loops(crate::topo::FaceId(i as u32),f.loops.iter().filter(|l| !hole(l)).cloned().collect());
+        }
+    }
+    whole.finish()
 }
 
 /// **No sharp edge of a side's faces runs into the strip a concave round fills** (#948): between the
@@ -438,20 +507,7 @@ fn over_no_edge(b: &Brep,m: &Meeting,chain: &[usize],ends: &[u32],x: Rolled,tol:
     if !x.concave { return Ok(x) }
     let bar = 10.*tol.max(1e-7*b.size());
     let located = super::super::query::Located::new(&x.piece,bar);
-    // the side's faces: from the crease's, across tangent seams
-    let mut side: Vec<usize> = chain.iter().flat_map(|&e| m.by[e].iter().copied()).collect();
-    side.sort_unstable();
-    side.dedup();
-    let sharp = |e: usize| match m.by[e][..] { [f,g] if f != g => !super::overrun::seam(b,e,f,g),_ => false };
-    let mut i = 0;
-    while i < side.len() {
-        for c in b.faces()[side[i]].loops.iter().flatten() {
-            let e = c.edge.index();
-            if chain.contains(&e) || matches!(b.edges()[e].curve,EdgeCurve::Degenerate) || sharp(e) { continue }
-            for &g in &m.by[e] { if !side.contains(&g) { side.push(g) } }
-        }
-        i += 1;
-    }
+    let side = side_of(b,m,chain);
     let ending: Vec<usize> = ends.iter().flat_map(|&v| super::others_at(b,&m.by,&side,v)).collect();
     let covers = |p: V| x.piece.faces().iter().enumerate().any(|(i,f)|
         distance(f.surface.point(f.surface.inverse(p)),p) <= bar && located.face_place(i,p) == super::super::query::Place::In);
@@ -468,7 +524,7 @@ fn over_no_edge(b: &Brep,m: &Meeting,chain: &[usize],ends: &[u32],x: Rolled,tol:
         for c in b.faces()[f].loops.iter().flatten() {
             let e = c.edge.index();
             let ed = &b.edges()[e];
-            if chain.contains(&e) || matches!(ed.curve,EdgeCurve::Degenerate) || !sharp(e)
+            if chain.contains(&e) || matches!(ed.curve,EdgeCurve::Degenerate) || !sharp(b,m,e)
                 || m.by[e].iter().any(|g| ending.contains(g)) { continue }
             let at = |i: usize,n: usize| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*i as f64/n as f64,b.vertices());
             let long: f64 = (0..32).map(|i| distance(at(i,32),at(i+1,32))).sum();
@@ -500,7 +556,7 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     // (round a loop nothing is cut off it, so whatever builds it is held to the body: with the
     // crease touching a seam and not crossing it, `rolled_along` went on over the wall's surface
     // run on past it)
-    let held = |x: Rolled| clear(x).and_then(|x| if crease.closed { on_body(b,m,x,tol) } else { Ok(x) });
+    let held = |x: Rolled| clear(x).and_then(|x| if crease.closed { on_body(b,m,&chain,x,tol) } else { Ok(x) });
     let apart = || apart::roll(b,m,&crease,r,tol).and_then(held);
     if parted {
         match apart() { Ok(rolled) => return Ok(rolled),Err(why) if !why.about.is_empty() => return Err(why),Err(_) => {} }
@@ -1200,11 +1256,19 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
     let canal = out.faces().iter().map(|f| &f.surface).find(|s| matches!(s,Surface::BSpline(_,n) if **n == net)).cloned();
     if let Some(canal) = canal {
         for k in 0..2 {
+            // (each surface once, however many of its faces the contact runs over)
             for (i,&f) in faces_in_turn[k].iter().enumerate() {
                 let s = &b.faces()[f].surface;
-                let on: Vec<BSpline> = on_face[k][i].iter().map(|&(_,span)| contacts[k].segment(span)).collect();
-                if !analytic(s) && !on.iter().all(|c| super::lies_on(c,s,tol)) { continue }
-                let curves = on.into_iter().map(|c| Curve::BSpline(Arc::new(c))).collect();
+                let same = |g: usize| b.faces()[g].surface == *s;
+                if faces_in_turn[k][..i].iter().any(|&g| same(g)) { continue }
+                let on: Vec<[f64;2]> = faces_in_turn[k].iter().zip(&on_face[k]).filter(|(&g,_)| same(g))
+                    .flat_map(|(_,on)| on.iter().map(|&(_,span)| span)).collect();
+                let contact: Vec<BSpline> = on.iter().map(|&span| contacts[k].segment(span)).collect();
+                // (and where the canal crosses it past the face, the ball off it: a sheet ends there)
+                let past = if analytic(s) { super::past::crossed(&net,s,k,&on,tol) }
+                    else { contact.iter().all(|c| super::lies_on(c,s,tol)).then(Vec::new) };
+                let Some(past) = past else { continue };
+                let curves = contact.into_iter().map(|c| Curve::BSpline(Arc::new(c))).chain(past).collect();
                 out.give(super::super::topo::Given {surfaces:[canal.clone(),s.clone()],curves,touches:Vec::new()});
             }
         }

@@ -244,6 +244,13 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   (`edit::binds` says which; a name none binds is refused), the import's own over
   the run's, a model given values being a snapshot of its own; `Compiled::rebound` is said under
   `drawing compiled` per alias and published as `set` (`a_drawing_gives_its_models_values`).
+  **A drawing that compiles may still be told something** (#1373): `Compiled::warnings`, each a
+  code, a span and the core's words, said on stderr and published in the JSON's `diagnostics`,
+  by the ABI as `warnings` and by the page under the sheet; the SVG and the exit are unchanged.
+  The one there is, D002, is a view whose shown geometry reaches past its paper
+  (`drawing/render.rs`'s `off_sheet`, over the points it strokes and not `sketch_bounds`' box, which
+  is loose in a turned plane), said for a view, a section and a sketch and not of a dimension
+  (`a_view_running_off_its_sheet_is_told_how_far`).  D001 is a drawing refused.
   **A report names a copy as a reference writes it** (#940): `report::positions` publishes a
   repeated block's key (`#53.0.c0.x`) by `public_path` (`c0[0].x`), keeping the key only where two
   copies come to one path, and a line or an arc adds its `length` in space; `--where c0` reaches

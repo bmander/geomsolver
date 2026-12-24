@@ -184,6 +184,40 @@ fn every_candidate_has_a_closed_boundary() {
     assert_eq!((sheets,fans,folds),(2+17+11,11,4));
 }
 
+/// **A wall's rim at an end of the roll has an image on every patch it crosses** (#1121): the worm's
+/// flank is one helicoid in four faces, and a wall's rim at an end lies on them posed there. Read at
+/// places along it by each patch's own foot of its point, every patch holding it there has an image
+/// of the rim over that place. A rim crossing from one patch onto the next had none on the second,
+/// and one ending a look short of the first's edge, so the posed faces were not parted along it.
+#[test]
+fn a_walls_rim_is_imaged_across_the_patches_it_crosses() {
+    const PLACES: usize = 400;
+    let tool = thread();
+    let tol = tolerance(tool.size());
+    let (sheets,meetings) = candidate_sheets(&tool,&in_mesh(),[0.,0.3],tol).unwrap();
+    let mut crossing = 0;
+    for (end,at) in ["rim at 0 of","rim at 0.3 of"].into_iter().enumerate() {
+        for m in meetings.iter().filter(|m| m.name.starts_with(at)) {
+            let mut crossed = 0;
+            for (i,face) in sheets[end].faces().iter().enumerate() {
+                let held: Vec<f64> = (1..PLACES).map(|k| k as f64/PLACES as f64).filter(|&t| {
+                    let p = m.curve.point(t);
+                    distance(face.surface.point(face.surface.inverse(p)),p) <= 0.1*tol
+                }).collect();
+                // (a face it only passes through holds it at a place or none)
+                if held.len() < 3 { continue }
+                crossed += 1;
+                for t in held {
+                    assert!(m.uses.iter().any(|u| u.face == (end,i) && u.span[0] <= t && t <= u.span[1]),
+                        "{} lies on face {i} posed at {end} at {t}, with no image there",m.name);
+                }
+            }
+            if crossed > 1 { crossing += 1 }
+        }
+    }
+    assert!(crossing >= 2,"{crossing} rims cross from one patch onto another");
+}
+
 /// **Over a whole turn every candidate's boundary closes** (`closed_boundaries`): every
 /// within-reach wall is built, including those whose stations read buried — 25 of them, with 12
 /// fans — and six of them folded.

@@ -49,6 +49,12 @@ impl Sketch {
             .collect()
     }
 
+    /// The unknown the source calls `name`, a number the dimensions read or a place contacts
+    /// share (`t == s`), where the drawing has one.
+    pub fn unknown_named(&self, name: &str) -> Option<u32> {
+        self.free_vars.get(name).copied().or(self.shared.get(name).map(|s| s.param))
+    }
+
     /// The name a shared contact parameter is pinned to (`t == s`), where `p` is one.
     pub fn shared_name(&self, p: u32) -> Option<&str> {
         self.shared.iter().find(|(_, s)| s.param == p).map(|(n, _)| n.as_str())
@@ -110,9 +116,17 @@ impl Sketch {
         // a free variable a *length* dimension reads is a length itself, and it is the same
         // unknown however many dimensions read it — so the params are gathered before any is
         // written, and each is scaled once
+        let reads_length = |c: &crate::constraints::Constraint| {
+            c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH)
+        };
+        // a place along a curve a length is worked out from (`24mm - 12mm * s`, `t == s`) is no
+        // length: it stands, and what it is multiplied by converts
+        let places: std::collections::BTreeSet<u32> =
+            self.shared.iter().map(|(_, s)| s.param).collect();
+        let place = |p: u32| places.contains(&p);
         for c in &self.constraints {
             let Some(f) = &c.free else { continue };
-            if c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH) {
+            if reads_length(c) && !place(f.param) {
                 lengths.push(f.param);
             }
         }
@@ -130,13 +144,13 @@ impl Sketch {
             t.c *= k;
         }
         for c in self.constraints.iter_mut() {
-            let reads_a_length =
-                c.dimensions().iter().any(|(_, _, kind)| kind.dim() == crate::units::Dim::LENGTH);
+            let reads_a_length = reads_length(c);
             // the offset of `value = m·a + c` is in the dimension's own units, so it converts
             // with the unknown while the ratio `m` does not
             if reads_a_length {
                 if let Some(f) = c.free.as_mut() {
                     f.c *= k;
+                    f.m *= if place(f.param) { k } else { 1.0 };
                 }
             }
             for (i, (_, kind)) in c.kind.spec().iter().enumerate() {
@@ -490,26 +504,31 @@ impl Sketch {
         true
     }
 
-    /// The unknowns: every parameter neither held nor derived (a ring's turned copy's, which
-    /// `System` folds into the parameters it is worked out from).
+    /// Whether each parameter is an unknown: neither held, nor derived (a ring's turned copy's,
+    /// which `System` folds into the parameters it is worked out from), nor the place of a peg a
+    /// free curve's problem has absorbed, nor that of an axis nothing places (`placed_axes`).
+    pub fn free_mask(&self) -> Vec<bool> {
+        let mut free: Vec<bool> = self.params.iter().map(|p| !p.fixed).collect();
+        for (f, derived) in free.iter_mut().zip(self.derived_mask()) {
+            *f &= !derived;
+        }
+        for p in self.pegged_places().into_iter().chain(self.idle_places()) {
+            free[p as usize] = false;
+        }
+        free
+    }
+
+    /// The unknowns, by index (`free_mask`).
     pub fn free_indices(&self) -> Vec<i32> {
-        let derived = self.derived_mask();
-        let pegged = self.pegged_places();
-        self.params
-            .iter()
-            .enumerate()
-            .filter(|&(i, p)| !p.fixed && !derived.get(i).copied().unwrap_or(false) && !pegged.contains(&(i as u32)))
-            .map(|(i, _)| i as i32)
-            .collect()
+        self.free_mask().iter().enumerate().filter(|(_, &f)| f).map(|(i, _)| i as i32).collect()
     }
 
     /// Seeded Gaussian noise on every free parameter (warm starts, witness construction).
     pub fn perturb(&mut self, sigma: f64, seed: u32) {
         let mut rng = Rng::new(seed);
-        let derived = self.derived_mask();
-        let pegged = self.pegged_places();
-        for (i, p) in self.params.iter_mut().enumerate() {
-            if !p.fixed && !derived.get(i).copied().unwrap_or(false) && !pegged.contains(&(i as u32)) {
+        let free = self.free_mask();
+        for (p, free) in self.params.iter_mut().zip(free) {
+            if free {
                 p.value += rng.normal(0.0, sigma) / p.scale;
             }
         }

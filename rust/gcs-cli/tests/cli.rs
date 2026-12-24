@@ -533,6 +533,29 @@ bar := line(a,b)
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A view running off its sheet is warned of at the view, in the core's words, and the sheet is
+/// written as it was and the run succeeds (#1373).
+#[test]
+fn a_view_off_its_sheet_is_a_warning_and_no_failure() {
+    let dir = std::env::temp_dir().join(format!("solventc-off-sheet-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("part.sv"), "unit mm\nuse std\nin std.front {\na := point\n\
+        fix((0, 0)) a\nb := point\nfix((20, 0)) b\nbar := line(a,b)\n}\n").unwrap();
+    let (sheet, svg) = (dir.join("part.svd"), dir.join("part.svg"));
+    std::fs::write(&sheet, "model m from \"part.sv\"\nsheet s {\n  size (100mm, 80mm)\n  \
+        sketch v(m) at (90mm, 40mm)\n}\n").unwrap();
+    let r = run(&[sheet.to_str().unwrap(), "--output", svg.to_str().unwrap()]);
+    let (said, out) = (String::from_utf8_lossy(&r.stderr), String::from_utf8_lossy(&r.stdout));
+    assert!(r.status.success() && out.contains("drawing compiled"), "{said}{out}");
+    assert!(said.contains("part.svd:4:3: warning[D002]: sketch `v` runs off sheet `s`, reaching \
+        10 mm past its right edge: "), "{said}");
+    assert!(std::fs::read_to_string(&svg).unwrap().contains("<line "));
+    let r = run(&[sheet.to_str().unwrap(), "--json"]);
+    let out = String::from_utf8_lossy(&r.stdout);
+    assert!(r.status.success() && out.contains("\"D002\"") && out.contains("\"warning\""), "{out}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn issue_50_reductions_report_or_diagnose_instead_of_exporting_invalid_solids() {
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../gcs-core/tests/fixtures/solid_issue50");
@@ -850,6 +873,21 @@ fn the_rust_kernel_exports_a_static_solid() {
     gcs_core::mesh::stl_shells(&std::fs::read(&stl).unwrap()).unwrap();
     assert!(std::fs::read_to_string(&step).unwrap().starts_with("ISO-10303-21;"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// **`--where` a body a file gives says its faces, each by what it is** (#993 stage 3), under the
+/// text report and in `--json`; a measure asked for by its own name says none.
+#[test]
+fn a_given_bodys_faces_are_reported() {
+    let model = doc("given/bought_block.sv");
+    let said = |args: &[&str]| String::from_utf8(run(&[&[model.as_str()][..],args].concat()).stdout).unwrap();
+    let text = said(&["--where","drilled_block"]);
+    assert!(text.contains("  drilled_block: 7 faces the file gives\n    cylinder, radius 6, axis (0, 0, 1) through \
+        (20, 15, 0), hollow; area 753.982 about (20, 15, 10); at ("),"{text}");
+    assert!(!text.contains("#given"),"{text}");
+    assert!(!said(&["--where","drilled_block.volume"]).contains("the file gives"));
+    let json = said(&["--json","--where","drilled_block"]);
+    assert!(json.contains("\"givenFaces\"") && json.contains("\"hollow\"") && !json.contains("#given"),"{json}");
 }
 
 /// **The objects as one STEP assembly** (`--step-assembly`): two instances of one plate and a
@@ -1815,7 +1853,8 @@ fn a_drawings_sheet_is_a_png() {
 }
 
 /// The picture refuses an element it does not know, so the library's sheets — solids, sections,
-/// curves, dimensions, prose — are each drawn whole.
+/// curves, dimensions, prose — are each drawn whole, and none of their views runs off its paper
+/// (#1373).
 #[test]
 fn the_librarys_sheets_are_pictured() {
     let dir = std::env::temp_dir().join(format!("solventc-sheets-png-{}", std::process::id()));
@@ -1823,7 +1862,9 @@ fn the_librarys_sheets_are_pictured() {
     for name in ["solid_flange", "solid_pulley", "bracket", "belt_wrap", "nurbs", "portal_frame", "house"] {
         let png = dir.join(format!("{name}.png"));
         let out = run(&[&doc(&format!("{name}.svd")), "--png", png.to_str().unwrap(), "--size", "300"]);
-        assert_eq!(out.status.code(), Some(0), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(0), "{name}: {said}");
+        assert!(!said.contains("D002"), "{name}: {said}");
         let (w, h, rgb) = read_png(&std::fs::read(&png).unwrap());
         assert_eq!(w.max(h), 300);
         assert!(rgb.iter().any(|&c| c < 200), "{name} has ink");

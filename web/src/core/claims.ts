@@ -38,11 +38,11 @@ export interface ClaimVerdict {
   /** Where it was measured (`clear::Nearest`): the face of each solid by path, and a world point
    *  on each — one point where they touch, and the deepest of their common material where they
    *  overlap (`deepest`). */
-  nearest: ClaimNearest | null;
+  nearest: Nearest | null;
 }
 
 /** The faces of a claim's two solids and the points of each where it was measured. */
-export interface ClaimNearest {
+export interface Nearest {
   a: string;
   b: string;
   atA: [number, number, number];
