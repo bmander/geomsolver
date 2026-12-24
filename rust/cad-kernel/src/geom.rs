@@ -1858,6 +1858,13 @@ impl Surface {
             Surface::Tube(_,ref c,r) => { let bend = tube_bend(c); if bend > 0. { r.min(bend) } else { r } }
         }
     }
+    /// `feature` at the point `p`: a cone's radius of curvature there, not the radius at its frame's
+    /// origin, which is nothing where that origin is the apex and says nothing of `p` elsewhere.
+    pub(crate) fn feature_at(&self,p: V) -> f64 {
+        let Surface::Cone(f,_,half) = *self else { return self.feature() };
+        let c = sub(p,f.o);
+        norm(sub(c,scale(f.z,dot(c,f.z))))/half.dcos().abs().max(crate::util::part::LENGTH_NOUGHT)
+    }
     /// `feature` within the box `[lo, hi]`: a cone's least radius of curvature there, `ρ / cos α`
     /// at its least radius `ρ` in the box (the radius at its frame's origin says nothing of the
     /// box, and is nothing where that origin is the apex), never less than `feature`'s.

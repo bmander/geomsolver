@@ -306,7 +306,13 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
     let h = [w[0]*DIFFERENCE,w[1]*DIFFERENCE];
     let size = { let (lo,hi) = reach(a,d); norm(sub(hi,lo)).max(part::NOUGHT) };
     let inside = |uv: Uv| uv[0] >= d[0][0] && uv[0] <= d[0][1] && uv[1] >= d[1][0] && uv[1] <= d[1][1];
-    let step = (a.feature().min(b.feature()).min(size)/96.).max(size*MARCH_LEAST);
+    // (at each point: a cone's feature is its radius there, and its radius at its frame's origin,
+    // nothing where that is the apex, stepped a ridge by the least there is, #1183)
+    let step_at = |p: V| (a.feature_at(p).min(b.feature_at(p)).min(size)/96.).max(size*MARCH_LEAST);
+    // the double cones' tips both surfaces pass through, where a distance has no gradient and a
+    // ridge ends
+    let tips: Vec<V> = [(a,b),(b,a)].into_iter().flat_map(|(s,o)| super::ssi::tips_of(s).into_iter().map(|t| t.2)
+        .filter(|&p| distance(o.point(o.inverse(p)),p) <= tol.on_curve())).collect();
     let mut out: Vec<Ridge> = Vec::new();
     if super::debug() { for c in set { eprintln!("brep: critical {:?} on a {} against a {}",c,a.kind(),b.kind()) } }
     for &c in set {
@@ -320,7 +326,7 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
         }
         if c.rank != 1 || c.value.abs() > STEEP*STEEP/(2.*c.curvature.abs()) { continue }
         let p = a.point(c.uv);
-        if out.iter().any(|r| r.uv.iter().any(|&q| distance(a.point(q),p) <= 2.*step)) { continue }
+        if out.iter().any(|r| r.uv.iter().any(|&q| distance(a.point(q),p) <= 2.*step_at(p))) { continue }
         // settled across: Newton on ∂f/∂n along n
         let settle = |uv: Uv,n: [f64;2]| -> Option<(Uv,f64,[f64;2],[f64;2],f64)> {
             let mut uv = uv;
@@ -359,7 +365,23 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
             for _ in 0..20_000 {
                 if !crate::util::meter::charge(crate::util::meter::Stage::Trace,1,|| (a.point(uv),format!("{} × {} (a ridge)",a.kind(),b.kind()))) { break }
                 let k = speeds(a,uv);
+                let here = a.point(uv);
+                let step = step_at(here);
                 let delta = [step*e[0]/k[0],step*e[1]/k[1]];
+                // **a tip a step on is the ridge's end** (#1183): stepped past it, the ridge stopped
+                // short, and what began at the tip was held by no branch
+                let on = a.point([uv[0]+delta[0],uv[1]+delta[1]]);
+                if let Some(&tip) = tips.iter().find(|&&t| distance(t,here) <= 1.5*step && distance(t,on) < distance(t,here)) {
+                    let mut at = a.inverse(tip);
+                    // (its own apex is every `u`, the ridge's among them)
+                    if norm(a.d1(at).1) <= part::FINE*size { at[0] = uv[0] }
+                    let at = wrapped(a,d,at);
+                    if inside(at) {
+                        let (_,v,nn,kk) = pts[pts.len()-1];
+                        if distance(tip,here) > tol.length() { pts.push((at,v,nn,kk)) }
+                        break
+                    }
+                }
                 let guess = wrapped(a,d,[uv[0]+delta[0],uv[1]+delta[1]]);
                 if !inside(guess) {
                     // the last step shortened onto the box's edge, so the ridge ends on it, where the
@@ -510,9 +532,11 @@ pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: T
     let sine = norm(cross(unit_or(a.gradient(p)),unit_or(b.gradient(p)))).max(SINE_LEAST);
     // (a point where the two stand tangent within a few of a ridge's steps of a touch is that
     // touch: a ridge's step is a forty-eighth of their finer feature)
-    let feature = a.feature().min(b.feature()).min(part::FEATURE_MOST);
-    let (crossing,touching) = (tol.on_curve()/sine,if sine < super::ssi::SHALLOW { (tol.on_curve()*feature).sqrt().max(feature/12.) }
-        else { (tol.on_curve()*feature).sqrt().max(tol.on_curve()) });
+    // (at the point: a cone's radius at its frame's origin is nothing where that is its apex, and a
+    // seed 1e-15 off the line two cones touch along was held to stand off it, #1183)
+    let feature = a.feature_at(p).min(b.feature_at(p)).min(part::FEATURE_MOST);
+    let touch = (tol.on_curve()*feature).sqrt().max(tol.on_curve());
+    let (crossing,touching) = (tol.on_curve()/sine,if sine < super::ssi::SHALLOW { touch.max(feature/12.) } else { touch });
     let reach = |i: usize| match branches.branches[i].contact { Contact::Crossing => crossing,Contact::Touching => touching };
     // (a touch holds a point only where the two do not part between them: past a lune they cross
     // of their own)
@@ -759,6 +783,24 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
             branches.extend(fresh);
         }
     }
+    // **with a touch along a curve known now, the march is asked again** (#1183): one refused where
+    // it came to that touch runs to where its branch crosses it. Taken only where every curve it
+    // gives that comes to the touch ends on it: one stopped beside it (a rolled round's canal against
+    // a torus, the canal's distance too rough to be followed down) leaves a gap no edge closes, and
+    // the meeting is read past the refusal as below, as it is where the march is refused again
+    let touching: Vec<&Curve> = branches.branches()[known..].iter().filter(|br| br.contact == Contact::Touching).map(|br| &br.curve).collect();
+    if !touching.is_empty() {
+        match march(&branches,false) {
+            Ok(t) => {
+                let short = |p: V| on_a_branch(a,b,&branches,p,tol)
+                    && !touching.iter().any(|c| distance(c.point(c.inverse(p)),p) <= tol.on_curve());
+                if !t.iter().filter(|c| c.period().is_none()).filter_map(|c| crate::geom::curve_domain(c).map(|d| d.map(|x| c.point(x))))
+                    .flatten().any(short) { return Ok((t,branches.into_branches())) }
+            }
+            Err(Unmarched::Shallow(_)) => {}
+            Err(Unmarched::Failed(e)) => return Err(e),
+        }
+    }
     // (the seeds are clear of the branches known before: whichever they are on is a new one)
     let free: Vec<V> = seeds.into_iter().filter(|&p| !on_a_branch(a,b,&branches,p,tol)).collect();
     // each marched in both surfaces' parameters at once (#942 F1, `parametric`): the meeting's own
@@ -798,7 +840,9 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
     let on_both = |p: V| [(a,da),(b,db)].iter().all(|&(s,d)| distance(s.point(s.inverse(p)),p) <= tol.on_curve() && in_box(s,d,p,tol));
     let stuck: Vec<V> = left.into_iter().filter(|&p| on_both(p) && !on_a_branch(a,b,&branches,p,tol)).collect();
     if super::debug() { eprintln!("brep: past a shallow refusal of a {} and a {}: {known} known, {} branches now, {} seeds free, {} stuck on the meeting",
-        a.kind(),b.kind(),branches.branches().len(),free.len(),stuck.len()) }
+        a.kind(),b.kind(),branches.branches().len(),free.len(),stuck.len());
+        for br in branches.branches() { if let Some([t0,t1]) = crate::geom::curve_domain(&br.curve) { eprintln!("brep:   a {:?} branch from {:?} to {:?}",br.contact,br.curve.point(t0),br.curve.point(t1)) } }
+        for p in &stuck { eprintln!("brep:   stuck {p:?}") } }
     if !stuck.is_empty() || branches.branches().len() == known && free.is_empty() { return Err(refused.into()) }
     if super::debug() {
         eprintln!("brep: a meeting read from its ridges and marched in both surfaces' parameters: {} branches",branches.branches().len());
