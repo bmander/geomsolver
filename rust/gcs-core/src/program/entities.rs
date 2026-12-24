@@ -1114,13 +1114,53 @@ pub(super) fn axes_along(sk: &mut Sketch, deferred: &[Deferred]) {
 /// rows' four.  Kept, those four over its origin's three unknowns said once more what the written
 /// statements say, a row past the structure no whole statement can be left out for — a march
 /// along a parameter read every station of the drawing whole, 400 times slower.
+///
+/// **A point the document makes one with another stands where it does** (#904 B4): `l0 coincident
+/// std.side.origin`, written and acting, puts an axis along a line from `l0`, or held through it,
+/// on the datum too, as `fix((0, 0)) l0` does — so `plane(u: std.x, v: l)` stands there, and a
+/// component's body that says so has no row past its unknowns.
 pub(super) fn stood_on_points(sk: &mut Sketch) {
     use crate::constraints::CKind;
     use crate::model::Owner;
     let mut held: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for c in sk.constraints.iter()
-        .filter(|c| c.kind == CKind::PointOnAxis && !c.is_intrinsic() && c.acts()) {
-        held.entry(c.args[1].ent().i()).or_default().push(c.args[0].ent().i());
+    let mut one: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for c in sk.constraints.iter().filter(|c| !c.is_intrinsic() && c.acts()) {
+        match c.kind {
+            CKind::PointOnAxis => {
+                held.entry(c.args[1].ent().i()).or_default().push(c.args[0].ent().i());
+            }
+            CKind::Coincident | CKind::Coincident3 => {
+                let (x, y) = (c.args[0].ent().i(), c.args[1].ent().i());
+                one.entry(x).or_default().push(y);
+                one.entry(y).or_default().push(x);
+            }
+            _ => {}
+        }
+    }
+    if !one.is_empty() {
+        // the points each axis stands on, those it is held through and its line's ends, and every
+        // point made one with one of them, however many statements away
+        for p in sk.charted() {
+            let f = &sk.frames[p];
+            for (axis, along) in [(f.u, f.along[0]), (f.v, f.along[1])] {
+                let mut on: Vec<usize> = held.get(&(axis as usize)).cloned().unwrap_or_default();
+                if let Some(l) = along.map(|a| &sk.lines[a.line as usize]) {
+                    on.extend([l.p1 as usize, l.p2 as usize].iter().filter(|x| one.contains_key(x)));
+                }
+                let mut k = 0;
+                while k < on.len() {
+                    for &y in one.get(&on[k]).into_iter().flatten() {
+                        if !on.contains(&y) {
+                            on.push(y);
+                        }
+                    }
+                    k += 1;
+                }
+                if !on.is_empty() {
+                    held.insert(axis as usize, on);
+                }
+            }
+        }
     }
     if held.is_empty() {
         return;
