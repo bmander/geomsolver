@@ -144,7 +144,8 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     diags
 }
 pub use lift::{dumps, to_program};
-pub use source_map::{public_path, Elaborated, InstPath, Instanced, Made, Site, SourceMap};
+pub use source_map::{public_path, Elaborated, InstPath, Instanced, Made, Site, SourceMap,
+                     WordUse};
 
 use crate::expr;
 use crate::model::{EntRef, Sketch};

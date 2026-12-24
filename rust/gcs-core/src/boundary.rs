@@ -485,7 +485,7 @@ fn analyse(
     let rows: Vec<&Constraint> = sk.constraints.iter().filter(|c| kept.contains(&c.id)).collect();
     let inputs: BTreeSet<u32> = rows.iter().flat_map(|c| columns(sk, c))
         .filter(|p| !own.contains(p) && Some(*p) != zero).collect();
-    let describe = |c: &Constraint| crate::io::describe_with(c, &name_of);
+    let describe = |c: &Constraint| crate::io::describe_with(c, map.word_of(c.id), &name_of);
     let mut a = Analysis {
         instance: inst.prefix.trim_end_matches('.').to_string(),
         ..Analysis::default()

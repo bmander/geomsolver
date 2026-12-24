@@ -23,6 +23,20 @@ fn near(a: [f64; 3], b: [f64; 3]) -> bool {
     (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9)
 }
 
+/// **The word is the statement's** (#108): no constraint holds one, so a row read without its
+/// source says what it states, and the source map says the word.
+#[test]
+fn a_row_knows_no_word() {
+    let e = read(&format!("use std\nuse std.place (horizontal)\n{POINTS}  p horizontal q\n}}\n"));
+    let c = *e.sketch.user_constraints().last().unwrap();
+    assert_eq!(e.map.word_of(c.id).map(|w| w.word.as_str()), Some("horizontal"));
+    assert!(!gcs_core::io::describe(c).contains("horizontal"), "{}", gcs_core::io::describe(c));
+    assert_eq!(said(&e).last().map(String::as_str), Some("p horizontal q"));
+    // a builtin of the fixity is no defined word
+    let first = e.sketch.user_constraints()[0].id;
+    assert_eq!(e.map.word_of(first), None);
+}
+
 const POINTS: &str = "\
 in std.front {
   p := point hint((0, 0))

@@ -10,6 +10,7 @@ use crate::decompose;
 use crate::expr::{self, reading, READING_SIG};
 use crate::json::{fmt_g, object, parse, Json};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
+use crate::program::{SourceMap, WordUse};
 use crate::style::Classes;
 use std::collections::BTreeSet;
 
@@ -1137,18 +1138,25 @@ fn along_from_json(sk: &Sketch, c: &Constraint, j: &Json) -> Result<usize, Strin
 /// `P0`, `L1` — what a sketch with no source calls them; a caller holding a source map gives
 /// `describe_with` the names the document uses.
 pub fn describe(c: &Constraint) -> String {
-    describe_with(c, &|_| None)
+    describe_with(c, None, &|_| None)
 }
 
 /// `describe`, with an entity named as the source names it where `name` answers — so a
 /// culprit reads `corner distance(60) along` and a reader can find the statement (#43.16).
 /// The wording is still this function's: a front end supplies names and never composes the
 /// line, which is what keeps the app and the CLI describing one constraint one way.
-pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) -> String {
+///
+/// `word` is the defined word its statement was written with, where the source knows one
+/// (`SourceMap::word_of`): the constraint itself knows only what it states.
+pub fn describe_with(
+    c: &Constraint,
+    word: Option<&WordUse>,
+    name: &dyn Fn(EntRef) -> Option<String>,
+) -> String {
     let claim = if c.claim { "claim " } else { "" };
     // **a defined word is read as it was written** (§9.9): `a horizontal b`, not the level its
     // body states — the statement a reader can find is the one in the word
-    if let Some(w) = &c.word {
+    if let Some(w) = word {
         let mut ops: Vec<String> =
             w.ops.iter().map(|&e| name(e).unwrap_or_else(|| entity_name(e))).collect();
         // a set is no entity, and reads as the statement named it (§6.21)
@@ -1212,18 +1220,19 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
 /// right_of(d) a` — so what is said of the level is not said of the distance beside it (#529).
 pub fn describe_among(
     sk: &Sketch,
+    map: &SourceMap,
     c: &Constraint,
     ids: &[u32],
     name: &dyn Fn(EntRef) -> Option<String>,
 ) -> String {
-    let whole = describe_with(c, name);
-    let beside = |o: &&Constraint| o.word == c.word && o.claim == c.claim && !ids.contains(&o.id);
-    if c.word.is_none() || !sk.user_constraints().iter().any(|o| beside(&o)) {
+    let word = map.word_of(c.id);
+    let whole = describe_with(c, word, name);
+    let beside = |o: &&Constraint| map.word_of(o.id) == word && o.claim == c.claim
+        && !ids.contains(&o.id);
+    if word.is_none() || !sk.user_constraints().iter().any(|o| beside(&o)) {
         return whole;
     }
-    let mut row = c.clone();
-    row.word = None;
-    format!("{}, of {whole}", describe_with(&row, name))
+    format!("{}, of {whole}", describe_with(c, None, name))
 }
 
 /// One stored argument, as the syntax that would have written it — the bridge `describe` crosses

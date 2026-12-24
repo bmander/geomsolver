@@ -261,7 +261,7 @@ The five questions the issue left open are settled so:
    `rate(p over t) parallel l`, or by its word at the point (`g tangent(at: p) l`, `S
    perpendicular(at: p) l`, `S tangent(at: p) P`, `S curvature(at: p) k`), and a `RateDistance` as
    `rate(p over t) distance(d, along: l)`; a rate a defined word states reads as the word (`L
-   reciprocal mesh`, `Constraint::word`).  A claimed word makes what it declares all the same
+   reciprocal mesh`, `SourceMap::word_of`).  A claimed word makes what it declares all the same
    (`flatten::apply`: the `coincident` placing a point the body declares is stated, never claimed)
    and judges the rest.
 The retired kinds, fifteen: `SplineTangentAt`, `CurveTangentAt`, `TracedTangentAt`,

@@ -74,10 +74,13 @@ culprit reads `d seats(…) b`. `std.place.seats` and `std.place.raised` are the
 gate. A point standing in space is E040 at the operand, or at the use where the operand is a word's
 body's — a relation that cannot settle says first why an operand whose name is found names nothing
 past it (`relations::constrain`), rather than that it has no kind; before the memberships (a
-declaration's child) it is refused as not yet known. `Relation::word` (`Worded`) rides to
-`Constraint::word` (`WordUse`, entities; `graft` keeps it while its operands survive) and
-`io::describe_with` reads it (`p horizontal q`). `flatten::word_faults` (closure E101, a reserved
-word or a builtin of the fixity E071 — `constraints::builtin_word` — names twice E001) is asked of
+declaration's child) it is refused as not yet known. `Relation::word` (`Worded`) becomes
+the source map's `WordUse` (`SourceMap::word_of`, entities), filed under the row the statement
+made, and `io::describe_with` is handed it (`p horizontal q`): **the word is the statement's and
+no `Constraint` holds one** (#108), so a row met without its source — a grafted copy's,
+`io::describe`'s — reads as what it states (`tests/relation_words.rs::a_row_knows_no_word`).
+`flatten::word_faults` (closure E101, a reserved word or a builtin of the fixity E071 —
+`constraints::builtin_word` — names twice E001) is asked of
 every definition (`program/words.rs`) and blocks its expansion. A body is one relation or several
 with their declarations (#103); none is defined in a body. `horizontal`/`vertical` between points
 live in `rust/lib/std/place.sv`; the printer writes `level(up)` (`print::ordinate_text`).

@@ -398,7 +398,7 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
             }
         }
         sets.sort();
-        Some(crate::constraints::WordUse { word: w.word.clone(), ops, args: w.args.clone(), sets })
+        Some(super::WordUse { word: w.word.clone(), ops, args: w.args.clone(), sets })
     });
     // a region's term is named by the set the region's body used, where it used one (#212):
     // `tip` for `p inside tip` in `region`'s body, else the region's own name
@@ -524,7 +524,6 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     c.bound = bound.map(|(b, _)| b);
     c.class = r.class.clone();
     c.written = written(&r.args, r.kind.spec(), st, cx.doc);
-    c.word = word;
     if let Some(found) = along {
         // said once at the use, however many of the body's rows find it
         derivative(cx, st, &mut c, found, used.unwrap_or(st.span))?;
@@ -536,12 +535,14 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
             let mut on = Constraint::new(CKind::PointOnPlane, vec![CArg::Ent(at), CArg::Ent(plane)]);
             on.claim = c.claim;
             on.class = c.class.clone();
-            on.word = c.word.clone();
             let id = cx.sk.add_quiet(on);
+            cx.map.say(id, word.clone());
             cx.map.record(st, super::source_map::Made::Con(id));
         }
     }
-    region_or_row(cx, &r, st, c, term_name)
+    let id = region_or_row(cx, &r, st, c, term_name)?;
+    cx.map.say(id, word);
+    Some(id)
 }
 
 /// **A point a frame carries** (#383): `X coincident(under: f, seen_from: g, t == τ) x` is the
@@ -946,7 +947,7 @@ fn solid_word(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> bool {
 /// tangency — the apex and the point on the plane — is stated only where the drawing does not
 /// draw them there.
 fn set_words(
-    cx: &mut Elab<'_>, r: &Relation, st: &Stmt, word: &Option<crate::constraints::WordUse>,
+    cx: &mut Elab<'_>, r: &Relation, st: &Stmt, word: &Option<super::WordUse>,
 ) -> Option<bool> {
     let point_word = |w: &&crate::syntax::Worded| {
         matches!(w.word.as_str(), "coincident" | "inside" | "outside" | "in" | "not in")

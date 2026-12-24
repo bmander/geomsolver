@@ -155,7 +155,8 @@ fn each_number_is_a_dimension_where_it_is_written() {
     assert!(s.contains(&"step(u: 32mm) ab".to_string()), "{s:?}");
     assert!(s.contains(&"step(dv: 10mm) de".to_string()), "{s:?}");
     let c = e.sketch.user_constraints().into_iter()
-        .find(|c| c.kind == CKind::Ordinate && c.word.as_ref().is_some_and(|w| w.args == "u: 32mm"))
+        .find(|c| c.kind == CKind::Ordinate
+            && e.map.word_of(c.id).is_some_and(|w| w.args == "u: 32mm"))
         .expect("the outer radius");
     let edit = gcs_core::edit::set_dimension(&e, &e.program, c.id, "d", "40mm");
     assert!(edit.refused.is_none(), "{:?}", edit.refused);
