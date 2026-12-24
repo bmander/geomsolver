@@ -215,6 +215,7 @@ mod mixed_vertices;
 mod mobile_linkages;
 mod modules;
 mod module_search;
+mod moriya;
 mod motions;
 mod names;
 mod notation;

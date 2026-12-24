@@ -1,0 +1,116 @@
+// Moriya's sheets: the two elevations, the engine cut on its shaft, and the parts.  A view's place
+// on the paper is where the model's origin falls, which is on the shaft: parts below it hang down.
+model m from "moriya.sv"
+
+// what each part is made of: aluminium, bronze, bright steel, black-painted steel, gasket
+style m.cover { fill: #c3c8cd }
+style m.cold { fill: #c3c8cd }
+style m.base { fill: #b3b9bf }
+style m.front_stand { fill: #c3c8cd }
+style m.front_bearing.mount { fill: #aab1b8 }
+style m.front_bearing.race { fill: #7d858d }
+style m.studs { fill: #9aa1a8 }
+style m.displacer.tube { fill: #d2d6da }
+style m.displacer.end { fill: #bfc4c9 }
+style m.displacer.cap { fill: #bfc4c9 }
+style m.displacer.rod { fill: #7d858d }
+style m.d_conrod { fill: #c3c8cd }
+style m.p_conrod.end { fill: #c3c8cd }
+style m.p_conrod.rod { fill: #7d858d }
+style m.gland { fill: #b98a45 }
+style m.power_cylinder { fill: #b98a45 }
+style m.piston.body { fill: #8b939b }
+style m.piston.yoke { fill: #c3c8cd }
+style m.shaft { fill: #8b939b }
+style m.power_crank.body { fill: #8b939b }
+style m.power_crank.pin { fill: #7d858d }
+style m.hot { fill: #6f767d }
+style m.plug.body { fill: #7d858d }
+style m.cover_gasket { fill: #8c4a3b }
+style m.base_gasket { fill: #8c4a3b }
+style m.power_gasket { fill: #8c4a3b }
+style m.hot_gasket { fill: #d9d2c0 }
+style m.fan.b { fill: #d2d6da }
+style m.fan.web { fill: #c3c8cd }
+style m.fan.hub { fill: #c3c8cd }
+style m.guard { fill: #33383d }
+style m.front_legs { fill: #33383d }
+style m.rear_legs { fill: #33383d }
+
+sheet arrangement {
+  size (420mm, 297mm)
+  label "MORIYA — A 10-INCH STIRLING ENGINE POWERED FAN" at (14mm, 16mm)
+  label "after J. R. Senft; 3/4 bore, 1 stroke, displacer 1 by 1, leading by 90°" at (14mm, 24mm)
+  label "FROM THE FAN" at (60mm, 40mm)
+  label "FROM THE SIDE" at (250mm, 40mm)
+  view front(m) from front at (115mm, 128mm) scale 0.5
+  view side(m) from right at (300mm, 128mm) scale 0.5
+  style .hidden { display: none }
+}
+
+sheet engine {
+  size (420mm, 297mm)
+  label "THE ENGINE, CUT ON ITS SHAFT — displacer at the top, power piston rising" at (14mm, 16mm)
+  section cut(m.cover, m.gland, m.cover_gasket, m.cold, m.base_gasket, m.base, m.plug, m.hot_gasket,
+              m.hot, m.front_stand, m.front_bearing, m.rear_stand, m.rear_bearing, m.shaft,
+              m.displacer, m.d_conrod, m.power_gasket, m.power_cylinder, m.power_crank, m.piston,
+              m.p_conrod) from right cut m.std.side at (210mm, 62mm) scale 1.2
+  style .hidden { display: none }
+  style .section { hatch: 45 1.5mm }
+  style m.gland { hatch: -45 1mm }
+  style m.base { hatch: -45 1.5mm }
+  style m.hot { hatch: -45 1mm }
+  style m.power_cylinder { hatch: -45 1mm }
+  style m.shaft { hatch: }
+  style m.displacer.rod { hatch: }
+}
+
+sheet stack {
+  size (420mm, 297mm)
+  label "THE DISPLACER CYLINDER" at (14mm, 16mm)
+  label "cold end — aluminium" at (30mm, 40mm)
+  label "engine base — aluminium" at (160mm, 40mm)
+  label "hot end — steel" at (320mm, 40mm)
+  view cold_side(m.cold.body) from front at (70mm, 110mm) scale 1.3
+  view cold_top(m.cold.body) from top at (70mm, 85mm) scale 1.3
+  view base_top(m.base.body) from top at (200mm, 125mm) scale 1.3
+  section base_cut(m.base.body) from right cut m.std.side at (184mm, 85mm) scale 1.3
+  section hot_cut(m.hot.body) from right cut m.std.side at (345mm, 20mm) scale 1.3
+  view hot_top(m.hot.body) from top at (345mm, 85mm) scale 1.3
+  dimensions in cold_side
+  dimensions in base_top
+  dimensions in hot_cut
+  style .hidden { dash: 4 3; color: #888888 }
+  style .section { hatch: 45 1.5mm }
+}
+
+sheet running {
+  size (420mm, 297mm)
+  label "THE RUNNING PARTS" at (14mm, 16mm)
+  label "crankshaft" at (30mm, 40mm)
+  label "displacer" at (30mm, 160mm)
+  label "displacer rod" at (170mm, 160mm)
+  label "power crank and pin" at (270mm, 40mm)
+  label "power piston, yoke and rod" at (290mm, 160mm)
+  view shaft_side(m.shaft.body) from right at (125mm, 90mm) scale 1.3
+  view shaft_end(m.shaft.body) from front at (215mm, 90mm) scale 1.3
+  view crank_iso(m.power_crank) from isometric at (300mm, 90mm) scale 1.3
+  section displacer_cut(m.displacer) from right cut m.std.side at (75mm, 155mm) scale 0.8
+  view rod_iso(m.d_conrod) from isometric at (195mm, 220mm) scale 1.2
+  view piston_iso(m.piston, m.p_conrod) from isometric at (330mm, 225mm) scale 1
+  dimensions in shaft_side
+  style .hidden { display: none }
+  style .section { hatch: 45 1mm }
+}
+
+sheet stands {
+  size (420mm, 297mm)
+  label "FAN, GUARD AND LEGS" at (14mm, 16mm)
+  view fan_face(m.fan) from front at (85mm, 105mm) scale 0.55
+  view guard_face(m.guard) from front at (245mm, 105mm) scale 0.55
+  view guard_side(m.guard) from right at (390mm, 105mm) scale 0.55
+  view legs_iso(m.front_legs.body) from isometric at (110mm, 158mm) scale 0.38
+  view rear_iso(m.rear_legs.body) from isometric at (280mm, 170mm) scale 0.38
+  dimensions in guard_face
+  style .hidden { display: none }
+}

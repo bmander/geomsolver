@@ -146,6 +146,12 @@ test('menu examples open files or directories with one V-twin choice', async (t)
     assert.ok(motor.files[`hub_motor/${name}`], name);
   }
   assert.equal(drawings.info(motor.files['hub_motor/hub_motor.svd']).sheets.length, 4);
+  const fan = await remote.drawing('moriya');
+  assert.equal(fan.source, 'moriya/moriya.sv');
+  for (const name of ['moriya.sv', 'moriya.svd', 'README.md', 'parts/dims.sv', 'parts/crank.sv']) {
+    assert.ok(fan.files[`moriya/${name}`], name);
+  }
+  assert.equal(drawings.info(fan.files['moriya/moriya.svd']).sheets.length, 5);
 });
 
 test('a component preview uses edited project dependencies when opened directly', async (t) => {

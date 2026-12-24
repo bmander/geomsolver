@@ -91,6 +91,15 @@ const projects: Example[] = [{
     + 'drawing and the README says what each part is.',
   target: { kind: 'directory', path: 'hub_motor', entry: 'hub_motor.svd' },
 }, {
+  label: 'Moriya, a Stirling engine powered fan · followed over its crank', key: 'moriya',
+  description: 'James R. Senft\'s hot-air fan of 1980, drawn from his construction drawings: a flame '
+    + 'heats one end of the displacer\'s cylinder, fins cool the other, and the power piston beside it '
+    + 'turns the ten-inch fan. Every part is a definition reading one dimension table (parts/dims.sv), '
+    + 'and the crank\'s angle is a parameter, so the timeline turns the engine: displacer, piston, '
+    + 'both connecting rods and the fan. The claims say how his numbers close, a sixteenth left at each '
+    + 'end of the displacer\'s stroke among them. moriya.svd is the drawing.',
+  target: { kind: 'directory', path: 'moriya', entry: 'moriya.sv' },
+}, {
   label: 'Plates · a part\u2019s colour from its drawing', key: 'plates',
   description: 'Three plates in three frames: two of one size, one part placed twice, and one of '
     + 'another. plates.svd beside the model names the parts\u2019 colours (`style m.one { fill: '
