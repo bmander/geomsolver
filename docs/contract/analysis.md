@@ -1116,7 +1116,9 @@ unless a rule names another.
   of a body past degree two, beside a beam's integral — is **E040** where it is written
   (`a_drawn_face_is_measured_by_its_edges`, `what_a_drawn_face_cannot_be_asked_says_why`). Kept where its sides are equal, or on
   their side, within that error or a billionth of its size (`measured::keeps`, `Answer::size`: its sides' and each integral's
-  `∫ |f|` weighed by its side's rate in it). **What the report says**, stated and claimed alike,
+  `∫ |f|` weighed by its side's rate in it; off an exact boundary, its coefficients by the body's
+  measure, which bounds that — never the moments themselves, nought by symmetry and read to the
+  rounding of what cancelled: `a_box_barge_floats_at_its_draft`). **What the report says**, stated and claimed alike,
   in the order written and after the scenarios' answers, each equation its line, called by the
   word's use that stated it: `` mass(10kg) arm: 10 kg ± 0 kg == 10 kg: driven, held `` (a stated
   one's left its row's), `` mass(<= 1kg) web: 0.1134 kg ± 1.8e-10 kg <= 1 kg: claimed, kept ``, ``
