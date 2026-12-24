@@ -20,12 +20,16 @@
 //! * a side over the straight edge `e`: `{ p | p level(M) e.p1 }`, `M` a hidden axis square to
 //!   `e` and parallel to the profile's plane — the plane through `e` along the normal.
 //!
+//! * what a revolution's edge `e` sweeps about `ax` (#373): `{ p | p coincident(about: ax) e }` —
+//!   a cone, a cylinder or a plane over a straight one, a torus or a sphere over a round one.
+//!
 //! `f0#plane` is a name the source cannot write: the plane the face's edges are drawn in, which
 //! only the elaborator knows (memberships), bound there before any relation reads it
 //! (`Expansion::face_planes`).  The hidden axis is seeded there too (`Expansion::face_axes`).
 //!
-//! What has no carrier yet is refused at the use, in its words: a curved side, a `through:`
-//! solid's caps (known only after the solve), and a face of anything but a prism.
+//! What has no carrier yet is refused at the use, in its words: a prism's curved side, a
+//! `through:` solid's caps (known only after the solve), the ends of a partial turn, what a
+//! spline sweeps, and a face of anything but a prism or a revolution.
 
 use super::*;
 use super::apply::local;
@@ -68,6 +72,8 @@ struct Table {
     faces: BTreeMap<String, (Vec<Ref>, Scope)>,
     /// Every line, by absolute name.
     lines: BTreeSet<String>,
+    /// Every circle and arc, by absolute name.
+    rounds: BTreeSet<String>,
     /// Each body's operands, by absolute name: its stock and what is united, cut or bound.
     operands: BTreeMap<String, Vec<String>>,
 }
@@ -159,6 +165,7 @@ impl Walk<'_> {
             solids: BTreeMap::new(),
             faces: BTreeMap::new(),
             lines: BTreeSet::new(),
+            rounds: BTreeSet::new(),
             operands: BTreeMap::new(),
         };
         let abs = |r: &Ref, sc: &Scope| {
@@ -193,6 +200,9 @@ impl Walk<'_> {
                         }
                         EntKind::Line => {
                             t.lines.insert(key);
+                        }
+                        EntKind::Circle | EntKind::Arc => {
+                            t.rounds.insert(key);
                         }
                         _ => {}
                     }
@@ -240,6 +250,36 @@ impl Walk<'_> {
                                 operands' — `{}.<operand>.{face}`", public_path(&solid),
                                public_path(&solid)));
         };
+        // a revolution's side is its edge turned about the axis it turns about (#373)
+        if let Some(Sweep::Revolve { axis, .. }) = &decl.sweep {
+            let (_, items, face_sc, _) = self.swept_face(t, alias, &solid, decl, sc, &said, at)?;
+            let Some(e) = items.iter().find(|r| ref_text(r).rsplit('.').next() == Some(face)) else {
+                return Err(match face.as_str() {
+                    "start" | "end" => format!("`{said}` is an end of a turn, which is not yet a \
+                        set: sketch on what an edge sweeps, `{}.<edge>`", public_path(&solid)),
+                    _ => format!("`{said}` names no face: `{}` has a side for each edge it turns",
+                                 public_path(&solid)),
+                });
+            };
+            let whole = |r: &Ref, sc: &Scope| self.look(alias).raw(r, sc)
+                .filter(|(_, rest)| rest.is_empty()).map(|(a, _)| a);
+            let e_abs = whole(e, &face_sc);
+            if e_abs.is_some() && e_abs == whole(axis, sc) {
+                return Err(format!("`{said}` names no face: `{face}` is what `{}` turns about, and \
+                                    sweeps nothing", public_path(&solid)));
+            }
+            if !e_abs.as_ref().is_some_and(|a| t.lines.contains(a) || t.rounds.contains(a)) {
+                return Err(format!("`{said}`: only what a line, a circle or an arc sweeps is a set \
+                                    yet"));
+            }
+            let mut about = axis.clone();
+            about.span = at;
+            let about = OpArg::Named(Name { text: "about".into(), span: at }, Arg::Ref(about));
+            let mut edge = e.clone();
+            edge.span = at;
+            let on = relation("coincident", vec![local("p", at), edge], vec![about], at);
+            return Ok(site(vec![on], *stmt, at, sc));
+        }
         let (from, to, drafted) = match &decl.sweep {
             Some(Sweep::Depth { depth, draft }) =>
                 (format!("-({})", arg_text(depth)), "0".to_string(), draft.is_some()),
@@ -249,30 +289,12 @@ impl Walk<'_> {
                                     once the drawing is solved, so they are no set to draw on"));
             }
             _ => {
-                return Err(format!("`{said}`: only a prism's faces are sets yet — a revolution's, \
-                                    a face family's and a sweep's are not"));
+                return Err(format!("`{said}`: only a prism's and a revolution's faces are sets yet \
+                                    — a face family's and a sweep's are not"));
             }
         };
-        // the face swept: one named, or one written in place, `solid(face(ab, bc, …), …)`
-        let (face_abs, items, face_sc, plane) = match decl.children.first().map(Vec::as_slice) {
-            Some([Kid::Ref(r)]) => {
-                let face_abs = self.look(alias).raw(r, sc)
-                    .filter(|(_, rest)| rest.is_empty())
-                    .map(|(a, _)| a)
-                    .ok_or_else(|| format!("`{said}`: `{}` names no face", ref_text(r)))?;
-                let Some((items, face_sc)) = t.faces.get(&face_abs) else {
-                    return Err(format!("`{said}`: `{}` is not a face", ref_text(r)));
-                };
-                (face_abs, items.clone(), face_sc.clone(), suffixed(r, keys::PLANE, at))
-            }
-            Some([Kid::Face { decl: f, .. }]) => {
-                let items = f.children.first().into_iter().flatten().filter_map(Kid::as_ref);
-                let face_abs = keys::written_face(&solid);
-                let plane = local(keys::face_plane(&face_abs), at);
-                (face_abs, items.cloned().collect(), sc.clone(), plane)
-            }
-            _ => return Err(format!("`{said}`: its profile is no face to draw on")),
-        };
+        let (face_abs, items, face_sc, plane) =
+            self.swept_face(t, alias, &solid, decl, sc, &said, at)?;
         // the plane the face is drawn in, under a name only the elaborator binds
         let plane_key = keys::face_plane(&face_abs);
         if self.names.insert(plane_key.clone()) {
@@ -346,15 +368,48 @@ impl Walk<'_> {
                 vec![relation("level", vec![p, start], level, at)]
             }
         };
-        let body = body.into_iter().map(|r| Stmt {
-            id: *stmt,
-            kind: StmtKind::Relation(r),
-            span: at,
-            chained: Chained::No,
-        });
-        let lit = SetLit { bound: Name { text: "p".into(), span: at }, body: body.collect(), span: at };
-        Ok(sets::Site::new(lit, sc.clone(), 0))
+        Ok(site(body, *stmt, at, sc))
     }
+
+    /// The face solid `solid` sweeps — one named, or one written in place, `solid(face(ab, bc,
+    /// …), …)`: its absolute name, what it is made of as written, the scope it was written in, and
+    /// the name its plane is read under (`FacePlane`).
+    #[allow(clippy::too_many_arguments)]
+    fn swept_face(&self, t: &Table, alias: &BTreeMap<String, String>, solid: &str, decl: &Decl,
+                  sc: &Scope, said: &str, at: Span)
+        -> Result<(String, Vec<Ref>, Scope, Ref), String> {
+        match decl.children.first().map(Vec::as_slice) {
+            Some([Kid::Ref(r)]) => {
+                let face_abs = self.look(alias).raw(r, sc)
+                    .filter(|(_, rest)| rest.is_empty())
+                    .map(|(a, _)| a)
+                    .ok_or_else(|| format!("`{said}`: `{}` names no face", ref_text(r)))?;
+                let Some((items, face_sc)) = t.faces.get(&face_abs) else {
+                    return Err(format!("`{said}`: `{}` is not a face", ref_text(r)));
+                };
+                Ok((face_abs, items.clone(), face_sc.clone(), suffixed(r, keys::PLANE, at)))
+            }
+            Some([Kid::Face { decl: f, .. }]) => {
+                let items = f.children.first().into_iter().flatten().filter_map(Kid::as_ref);
+                let face_abs = keys::written_face(solid);
+                let plane = local(keys::face_plane(&face_abs), at);
+                Ok((face_abs, items.cloned().collect(), sc.clone(), plane))
+            }
+            _ => Err(format!("`{said}`: its profile is no face to draw on")),
+        }
+    }
+}
+
+/// The set `{ p | body }` a carrier is, at the solid's own statement and in its scope.
+fn site(body: Vec<Relation>, stmt: crate::syntax::StmtId, at: Span, sc: &Scope) -> sets::Site {
+    let body = body.into_iter().map(|r| Stmt {
+        id: stmt,
+        kind: StmtKind::Relation(r),
+        span: at,
+        chained: Chained::No,
+    });
+    let lit = SetLit { bound: Name { text: "p".into(), span: at }, body: body.collect(), span: at };
+    sets::Site::new(lit, sc.clone(), 0)
 }
 
 /// `r` with `tail` on its last name: `f0` → `f0#plane`.

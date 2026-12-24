@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
+surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
+torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
+the axis. The relation is `q coincident(about: ax) section`, a point against an edge turned about a
+line or an axis, and may be written with no solid. A plane touches the face as it touches a flat one,
+`v1 tangent(at: v1.origin) boundary(ring.section.side)`. Through 0.265 a revolution's faces were
+E040, "only a prism's faces are sets yet". A partial turn's ends still are.
+
 **[0.252] Two planes, in either order.** A point standing in space that statements put on two
 planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
 relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane
@@ -24,6 +32,16 @@ tangency's `at: start|end` is the end written, in a chain's arc too: `k tangent(
 `k.start`. And an arc is walked one way: a chain that comes in by its end and goes out by its end
 names two points at the second joint, and a round beside such an arc is refused whichever joint
 says so.
+
+**[0.246] A prism's extent along an axis** (#310). `std.solids.Between(sec, along: std.y, from:
+10mm, to: 30mm)` is the prism whose material stands at y from 10 to 30 mm, whichever way the
+normal of `sec`'s plane runs: `std.front`'s runs against y, and through 0.238 the same prism was
+written with both numbers negated and swapped, `Prism(sec, from: -30mm, to: -10mm)`. It is a set of
+the language's own words, and the same set written by hand, from any held point, is recognised as
+the prism too: through 0.238 it was read by the field, with no exact export. And an ordinate from a
+set's own point along an axis, `p distance(<= 30mm, along: std.y) std.origin`, is measured from the
+other point it names: through 0.238 it was measured from the place `p` was seeded at, and the
+solid stood wrong by that much with nothing said.
 
 **[0.244] A formal says which quantity it is.** `component Shaft(t: Torque) { … }`: a formal, an
 interface's member and a `param` may be typed by a named quantity (`Mass`, `Force`, `Torque`,

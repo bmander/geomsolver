@@ -203,6 +203,10 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   culprit is `io::describe_with` (`SourceMap` names, never `P0`; the app uses `gcs_elab_describe`; a set of rows holding
   some of a defined word's and not all names the row, `io::describe_among`, #529),
   `--json` is `report::*_json`.
+  **A reader that has gone stops nothing** (#1056): every line goes through `streams.rs`'s
+  `println!` and `eprintln!`, which drop what a closed pipe refuses, so under `solventc … | head`
+  the files asked for are written and the exit code is the run's; any other failure to write
+  panics, as std's (`cli::a_closed_pipe_is_no_panic`).
   **Where a name landed is part of the report**: `report::positions` zips `EntKind::scalar_names`
   against `Sketch::entity_params` (`hinge.x`, `base.r`); `--where NAME` filters it (a name and
   everything under it), `--json` publishes it, narrowed by the same flag.  **What a body
@@ -268,7 +272,7 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `--stl` writes binary STL through `gcs_core::mesh` (`--solid` says which).
   **A run's outputs are a list, and each solid is built once for all of them** (#592): every
   `--stl`/`--step` pair, `--step-assembly`, `--gltf` and `--png` is an output of its own (`Writes`), and a
-  qualifier (`--solid`; `--view`, `--size`, `--hide` for a picture) belongs to the last output
+  qualifier (`--solid`; `--view`, `--size`, `--hide`, `--zoom` for a picture) belongs to the last output
   before it that it qualifies, or, given before every output, to each output told none of its
   own (`Opts::qualified`).  A `--measure` reads the solid the run wrote its file from.  An option
   that takes one value (`ONCE`), a qualifier given twice to one output, two outputs to one file
@@ -281,7 +285,9 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   solid but the memo's stands about the solid's origin, its surfaces drawn from there and its
   faces named apart, and an export's file never depends on what else the run asks.  A picture
   given the export's build is the picture drawn alone, byte for byte
-  (`several_outputs_of_one_run_build_each_solid_once`).  `--output` writes SVG
+  (`several_outputs_of_one_run_build_each_solid_once`).  A picture is fitted to what it draws, or to
+  the objects `--zoom` names, everything else drawn still as far as it comes into it (#904 C12,
+  `a_png_keeps_what_is_nearest_the_eye`).  `--output` writes SVG
   through `gcs_core::svg`, as `File ▸ Export SVG` does; it **chooses a `unit`** from the page width
   (`--width`) and every constant size follows.  The *camera* is never consulted.
   **`--png` draws what the workspace shows, headless** (#541, `gcs-cli/src/picture.rs`): the
@@ -299,7 +305,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   does not evaluate is left out, said against the picture with its solid's name (a field
   mesher's refusal names it, `EvaluatedSolid::of_field`), and the run exits 1 with the picture
   written: a picture missing a part is never taken for the whole
-  (`a_picture_missing_a_solid_fails_naming_it`).  An object drawn from its field or its facet
+  (`a_picture_missing_a_solid_fails_naming_it`).  An object with no material is no failure of the
+  picture's (#1056): it is said against it, naming the statement that emptied it as an export of it
+  does (`brep::export::empty_drawn`), the exit unchanged, and refuses the picture, in those words
+  and not a section's, only where nothing else is drawn
+  (`a_picture_of_an_empty_solid_says_what_emptied_it`).  An object drawn from its field or its facet
   term, not its exact build — a round its gate refuses, a shell whose cavity no construction
   builds — is in the picture and said against it as not built, in the core's words
   (`EvaluatedSolid::unbuilt`, `report::unbuilt_text`, solids.md; #762), the exit unchanged —
@@ -403,6 +413,10 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   by their own time after the report, each at its statement — a module's solid at the document's
   instance of it (`Program::document_stmt`) — so a run that spends its time anywhere says where
   (`tests/progress.rs`, `cli.rs`'s `a_run_says_its_stages_and_their_times`).
+  **Every claim is answered**: the report says each claim over the drawing's geometry under its
+  verdict — `claim theorem`, `claim refuted`, `claim independent` — the one that holds as well as
+  the one that does not (#904 B10, `a_claim_that_holds_is_said`), as one over values, over
+  measurements or about solids is said either way.
   **`--no-check` judges no claim about solids** (`DiagnoseOptions::solid_claims` false, as the
   page's diagnosis leaves them to its worker): no solid is built for one, and where their
   verdicts would be the report says how many were left, in the core's words

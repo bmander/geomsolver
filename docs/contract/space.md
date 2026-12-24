@@ -31,7 +31,11 @@ coincident a`, written and acting, puts `x` among the points `meeting` reads `a`
 `plane(u: a, v: b)` over axes held through one point — or one held through `std.origin` and the
 other `std.x` — stands there: the primer's "a plane is two axes through its origin" written over
 axes held through a held point counts as the seven relations for its seven numbers do, not one
-row past them (`two_planes.rs`, `a_plane_on_two_axes_held_through_one_point_stands_at_it`).  The lift writes both rows (`r parallel l`, `p
+row past them (`two_planes.rs`, `a_plane_on_two_axes_held_through_one_point_stands_at_it`).  And
+a point the document makes one with another stands where it does (#904 B4): after `l0 coincident
+std.side.origin` a line from `l0` stands on the datum as it does after `fix((0, 0)) l0`, however
+many such statements away (`a_plane_over_a_line_from_a_point_made_one_with_a_datum_stands_there`).
+The lift writes both rows (`r parallel l`, `p
 coincident r`).
 A **plane** is `P := plane(u: r1, v: r2)` (`PlaneE { u, v, o, origin }`): right u, out u × v, up
 out × u; it owns `o` (three unknowns); members `P.u`, `P.v`, `P.origin` (a point drawn in P held at

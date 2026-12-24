@@ -295,8 +295,7 @@ edge, against an `h0` of 0.2) and `object_builder::a_sharp_rims_fan_builds_at_th
 `traced_touches::vaults_of_unequal_radii_meet_at_their_crown`,
 `traced_touches::vaults_crossed_aslant_meet_at_their_crown`,
 `traced_touches::a_fitted_sheet_and_a_vault_meet_at_their_crown`,
-`traced_touches::a_march_ends_at_the_touch_wherever_its_steps_fall`; in the solver's suite
-`brep_export::a_groin_vault_is_built_exactly`.
+`traced_touches::a_march_ends_at_the_touch_wherever_its_steps_fall`.
 
 **A march stepping across a touch ends there** (brep-bench's nurbs/groin-vault): where two surfaces
 touch and their meeting's branches cross, a step of the meeting's scale lands either side of the
@@ -307,10 +306,10 @@ branches no curve has arrived along are traced from it. The Boolean pools where 
 meeting end at one another (`boolean::ends_met`), the touch a vertex its half-branches share.
 `touch_near` is settled by a step a thousandth of `tol`, or one within a tenth of it no longer
 shrinking, its differences' rounding (the crown at a `tol` of 1e-9 cycled through steps of 1.3e-11).
-`brep::a_trace_stepping_across_a_touch_ends_there`,
-`a_groin_vault_is_four_vaults_meeting_at_the_crown` and
-`brep_export::a_groin_vault_is_built_exactly` (`groin_vault.sv`) are the gate, and `traced_touches::`
-holds it off the right-angled vault (#716): vaults of unequal radii at one crown height, crossed at
+`brep::a_trace_stepping_across_a_touch_ends_there` and
+`a_groin_vault_is_four_vaults_meeting_at_the_crown` are the gate, their arcs raised to quartics (the
+case's own are read as circles, and its vaults meet in closed form: topology.md, "A profile's
+spline that is a circle's arc is that arc"), and `traced_touches::` holds it off the right-angled vault (#716): vaults of unequal radii at one crown height, crossed at
 60° and 35°, one a fitted sheet, each common to its closed form, and one seed's march begun at
 places along each half-branch through more than its step, some stepping across the crown and some
 landing beside it.
@@ -420,6 +419,19 @@ in chords until every chord's middle lies within a bar of the edge in space, car
 far a chord strays at most. Its winding says inside only for a point clear of every edge by more
 than the sag; nearer, the side of the nearest edge says (`Located::face_place`, and `boolean`'s
 `reading`: a piece's inner points, a hole's host).
+
+## A face's outline is drawn once to each fineness
+
+**Gate:** `swept_general::an_outline_is_drawn_once_to_each_fineness`.
+
+**A face's outline is drawn once to each fineness** (`Located::finer`, #1041): a point nearer the
+trims of a folded sheet than the face's first outline tells apart is read against a finer one, on a
+ladder of bars each half the last, each rung drawn the first time it is asked for and kept with the
+face. A point is read against the first rung at least as fine as its clearance asks, a function of
+the face and that clearance alone, so no reading depends on what was asked before. Drawn to each
+point's own bar, one fan's face of the hypoid gear, an edge of it cut in 2¹⁵ chords, was drawn whole
+some two thousand times to bars alike to their ninth digit, and the cut ran out of the budget its
+chords are counted against; it is cut in 0.3 million chords, where it took 14 million.
 
 ## A seam is read by its sides only where the point is beside it in the face's parameters
 

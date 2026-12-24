@@ -690,7 +690,8 @@ construction, built and meshed once and held to each region's own field. `cad.rs
 `boolean::glued`; two runs mirrored at a convex corner cut in the plane halving it and glued
 there, below; the rest unioned — two runs crossing are a mitre), the first region standing for
 the rest; a region lowered to nothing is no operand, nor material a `Through` cutter reads
-(a convex edge's fill, `edit_rounds.rs`); a body's face readers go in `"on_late"` /
+(a convex edge's fill, `edit_rounds.rs`), in the recipe and in the field alike (#904 B7,
+`extruded_fields::a_bore_through_a_chamfered_drum_reads_as_its_closed_form`); a body's face readers go in `"on_late"` /
 `"cut_late"`, applied after `bound` (`faces::stratum`, the one split the field and the recipe
 share; the native host applies them so too). `sweeps_among` sends a lowered region to the exact path. Kernel rules the stack found and
 this needs (ported from #79–#110): edges along a face cut where they cross its edges
