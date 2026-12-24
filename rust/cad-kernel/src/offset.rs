@@ -660,7 +660,10 @@ fn run_on(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],located: &super::qu
         let (EdgeCurve::Curve(curve),[(fa,ra),(fb,rb)]) = (&e.curve,&uses[c.edge.index()][..]) else { return Ok(None) };
         if fa == fb { return Ok(None) }
         let (g,reversed) = if *fa == fi { (*fb,*ra) } else { (*fa,*rb) };
-        let leans = !faces[g] && leans_over(b,c.edge,fi,g)?;
+        // the side of the box the edge is
+        let mid = c.pcurve.at(0.5*(e.t[0]+e.t[1]),e,surface,b.vertices());
+        let Some((k,end)) = (0..2).flat_map(|k| [(k,0),(k,1)]).find(|&(k,end)| (mid[k]-bounds[k][end]).abs() <= eps) else { return Ok(None) };
+        ends[k][end] |= !faces[g] && leans_over(b,c.edge,fi,g)?;
         for j in 0..=8 {
             let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/8.;
             let uv = c.pcurve.at(t,e,surface,b.vertices());
@@ -673,13 +676,10 @@ fn run_on(b: &Brep,uses: &[Vec<(usize,bool)>],faces: &[bool],located: &super::qu
             if !(sine > 1e-3) { return Ok(None) }
             let past = d*(0.5+(-dot(own,other)/sine).max(0.));
             if past > TURNED*d { return Ok(None) }
-            let mid = c.pcurve.at(0.5*(e.t[0]+e.t[1]),e,surface,b.vertices());
-            let Some((k,end)) = (0..2).flat_map(|k| [(k,0),(k,1)]).find(|&(k,end)| (mid[k]-bounds[k][end]).abs() <= eps) else { return Ok(None) };
             let (_,su,sv) = surface.d1(uv);
             let rate = dot([su,sv][k],own).abs();
             if !(rate > 0.) { return Ok(None) }
             by[k][end] = by[k][end].max(past/rate);
-            ends[k][end] |= leans;
         }
     }
     let mut out = net.segment(us,vs);

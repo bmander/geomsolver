@@ -515,7 +515,7 @@ in lv {
   p coincident water
 }
 ";
-    let e = gcs_core::program::elaborate(&crate::common::parse(text).0);
+    let e = build(text);
     assert!(e.ok(), "{:?}", e.diags);
     let place = |sk: &gcs_core::model::Sketch| {
         let c = sk.constraints.iter().find(|c| c.kind == gcs_core::constraints::CKind::PointOnSpline).unwrap();

@@ -383,9 +383,7 @@ fn a_smooth_creases_piece_gives_where_its_canal_crosses_a_side_past_it() {
     assert!(farthest > 21.,"it ends at {farthest}, by the seam at 20");
     let rounded = combined(&climbs,&round.piece,Op::Cut,0.).unwrap();
     // cut in two along that plane, the round's two parts are the whole of it
-    let slab = |z: [f64;2]| cad_kernel::build::prism(&Profile {names:Vec::new(),origin:[0.;3],normal:[0.,0.,1.],
-        loops:vec![vec![line([-5.,-25.,0.],[45.,-25.,0.]),line([45.,-25.,0.],[45.,25.,0.]),line([45.,25.,0.],[-5.,25.,0.]),line([-5.,25.,0.],[-5.,-25.,0.])]]},
-        z[0],z[1]).unwrap();
+    let slab = |z: [f64;2]| cad_kernel::build::block([-5.,-25.,z[0]],[45.,25.,z[1]]).unwrap();
     let parts = [[-5.,10.],[10.,30.]].map(|z| volume(&combined(&rounded,&slab(z),Op::Common,0.).unwrap()));
     assert!((parts[0]+parts[1]-volume(&rounded)).abs() < 1e-5,"{parts:?} of {}",volume(&rounded));
 }

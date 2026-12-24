@@ -31,11 +31,7 @@ fn drawn(doc: &str, edits: &[(&str, &str, &str)]) -> (gcs_core::program::Elabora
         text
     });
     let doc = if doc == "benchy" { read(doc).unwrap() } else { doc.to_string() };
-    let (mut p, errors) = gcs_core::syntax::parse(&doc);
-    assert!(errors.is_empty(), "{errors:?}");
-    let linked = gcs_core::modules::link(&mut p, &mut |name: &str| {
-        read(name).or_else(|| gcs_core::library::resolve(name))
-    });
+    let (p, linked) = crate::common::linked::linked_with(&doc, &read);
     assert!(linked.is_empty(), "{linked:?}");
     let e = gcs_core::program::elaborate(&p);
     assert!(e.ok(), "{edits:?}: {:?}", e.diags);
@@ -261,12 +257,13 @@ fn a_round_of_the_hull_is_changed_by_one_number() {
 }
 
 /// **What stands on the deck goes with it**: the cabin's place along it moved two forward and the
-/// deck raised half a millimetre, each one line, and the whole boat built.  The cabin, the cargo box
-/// against its back wall and the rod's holder are the ones they were, stood there.
+/// deck raised half a millimetre, each one line, and the whole boat built.  The cabin and the
+/// cargo box against its back wall are the ones they were, stood there; the rod's holder leans with
+/// the transom where it stands, so a deck raised turns it, and is built with the boat.
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about ten minutes: the whole boat three times")]
 fn what_stands_on_the_deck_goes_with_it() {
-    let parts = ["house.body", "house.inside", "box.body", "rod.body"];
+    let parts = ["house.body", "house.inside", "box.body"];
     let read = |edit: &[(&str, &str, &str)]| {
         let (e, sk) = drawn("benchy", edit);
         let of = parts.map(|n| measured(&solid(&e, &sk, n, &edit)));
@@ -276,11 +273,10 @@ fn what_stands_on_the_deck_goes_with_it() {
         of
     };
     let was = read(&[]);
-    // (the rod holder leans with the transom where it stands, so a deck raised turns it)
-    for (edit, by, moved) in [(("benchy", "cabin_at", "-5mm"), [2.0, 0.0, 0.0], 3),
-                              (("hull", "deck", "9mm"), [0.0, 0.0, 0.5], 3)] {
+    for (edit, by) in [(("benchy", "cabin_at", "-5mm"), [2.0, 0.0, 0.0]),
+                       (("hull", "deck", "9mm"), [0.0, 0.0, 0.5])] {
         let now = read(&[edit]);
-        for (k, name) in parts.iter().enumerate().take(moved) {
+        for (k, name) in parts.iter().enumerate() {
             assert!((now[k].0 / was[k].0 - 1.0).abs() < 1e-9, "{edit:?}: `{name}` is {:?}", now[k]);
             for (a, (now, was)) in now[k].1.iter().zip(was[k].1).enumerate() {
                 assert!((now - was - by[a]).abs() < 1e-8, "{edit:?}: `{name}` moved {}", now - was);

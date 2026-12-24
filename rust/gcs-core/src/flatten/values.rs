@@ -744,9 +744,7 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) -> Option<String> {
-        let station = self.held.names.keys().filter(|h| !self.parameters.contains_key(*h))
-            .any(|h| scope.instance_prefix().starts_with(crate::model::station_prefix(h).as_str()));
-        if !station || !reads_geometry(text, self.units) {
+        if self.station(scope).is_none() || !reads_geometry(text, self.units) {
             return None;
         }
         let own = scope.prefix();
@@ -832,6 +830,14 @@ impl<'a> Walk<'a> {
     /// component reads from outside is a formal.
     pub(super) fn parameter(&self, name: &str, scope: &Scope) -> Option<&crate::model::Running> {
         scope.prefixes.iter().find_map(|p| self.parameters.get(&format!("{p}{name}")))
+    }
+
+    /// The prefix of the face family's station `scope` stands in, where it stands in one.  A
+    /// declared parameter is held too, and is no station's: what it runs is the drawing.
+    pub(super) fn station(&self, scope: &Scope) -> Option<String> {
+        self.held.names.keys().filter(|h| !self.parameters.contains_key(*h))
+            .map(|h| crate::model::station_prefix(h))
+            .find(|p| scope.instance_prefix().starts_with(p.as_str()))
     }
 
     /// Whether a bare name is a parameter axis the document declares (#391 S1) and nothing in

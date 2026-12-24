@@ -100,9 +100,7 @@ fn fitted(net: &Net,s: &Surface,cross: &dyn Fn(f64) -> Option<f64>,start: (f64,f
     let [u0,u1] = net.domain()[0];
     // (one a rounding off an end — where the canal breaks, the ball changing face — is that end)
     let slack = 1e-9*(u1-u0);
-    let mut breaks: Vec<f64> = net.uknots.windows(net.du).filter(|w| w[0] == w[net.du-1]).map(|w| w[0])
-        .filter(|&u| u > start.0+slack && u < end.0-slack).collect();
-    breaks.dedup();
+    let breaks = net.kinks(0).into_iter().filter(|&u| u > start.0+slack && u < end.0-slack);
     let ends: Vec<f64> = [start.0].into_iter().chain(breaks).chain([end.0]).collect();
     let canal = Surface::BSpline(Frame::WORLD,Arc::new(net.clone()));
     let at = |u: f64| if u == start.0 { Some(start.1) } else if u == end.0 { Some(end.1) } else { cross(u) };

@@ -150,7 +150,7 @@ use crate::expr;
 use crate::model::{EntRef, Sketch};
 use crate::syntax::{Name, Program, Span, Stmt, StmtId, StmtKind};
 use elaborate::{elaborate_in, Elab};
-pub(crate) use entities::child_names;
+pub(crate) use entities::{child_names, on_rail};
 use entities::Deferred;
 pub(crate) use lift::{
     holds_except, lift_decl, lift_gauge, lift_relation, point_len, written_children,

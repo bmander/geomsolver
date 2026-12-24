@@ -609,20 +609,25 @@ fn one_net(m: &super::nurbs::Net,n: &super::nurbs::Net,tol: Tol) -> bool {
         && m.poles.iter().zip(&n.poles).all(|(a,b)| a.len() == b.len() && a.iter().zip(b).all(|(p,q)| distance(*p,*q) <= tol.length()));
     if same(m,n) { return true }
     // over the domain they share: first a few of its points, and only where those agree, the nets
-    let ([[a0,a1],[b0,b1]],[[c0,c1],[d0,d1]]) = (m.domain(),n.domain());
-    let (u,v) = ([a0.max(c0),a1.min(c1)],[b0.max(d0),b1.min(d1)]);
+    let [u,v] = shared_domain(m,n);
     if !(u[0] < u[1] && v[0] < v[1]) { return false }
     let at = |k: usize,s: [f64;2]| s[0]+(s[1]-s[0])*k as f64/2.;
     if (0..3).any(|i| (0..3).any(|j| distance(m.point(at(i,u),at(j,v)),n.point(at(i,u),at(j,v))) > tol.length())) { return false }
     same(&m.segment(u,v),&n.segment(u,v))
 }
 
+/// The part of their domains two nets share, along `u` and along `v`: each end before its start
+/// where they share none.
+fn shared_domain(m: &super::nurbs::Net,n: &super::nurbs::Net) -> [[f64;2];2] {
+    let (a,b) = (m.domain(),n.domain());
+    [0,1].map(|k| [a[k][0].max(b[k][0]),a[k][1].min(b[k][1])])
+}
+
 /// Whether two nets that are one (`one_net`) are one moved along their normals too, `d` off the one
 /// and `e` off the other: poles a hair apart lean a normal by a hair over the net's rate, which the
 /// distance multiplies, read at a few points of the domain they share.
 fn one_off(m: &super::nurbs::Net,d: f64,n: &super::nurbs::Net,e: f64,tol: Tol) -> bool {
-    let ([[a0,a1],[b0,b1]],[[c0,c1],[d0,d1]]) = (m.domain(),n.domain());
-    let (u,v) = ([a0.max(c0),a1.min(c1)],[b0.max(d0),b1.min(d1)]);
+    let [u,v] = shared_domain(m,n);
     let at = |k: usize,s: [f64;2]| s[0]+(s[1]-s[0])*k as f64/4.;
     let off = |net: &super::nurbs::Net,d: f64,[u,v]: [f64;2]| { let (p,su,sv) = net.d1(u,v); add(p,scale(unit(cross(su,sv)),d)) };
     (0..5).all(|i| (0..5).all(|j| { let x = [at(i,u),at(j,v)]; !(distance(off(m,d,x),off(n,e,x)) > tol.length()) }))
@@ -3775,9 +3780,9 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     // whether a touch has a branch the way `t` a march runs
     let aligned = |u: &Touch,t: V| u.branches.iter().any(|&d| dot(d,t) > BRANCH_LEAN);
     let mut touches: Vec<Touch> = Vec::new();
-    // the touches at vertices standing beside a known meeting: a curve ends at one, none is traced
-    // from it (its other branches run along that meeting)
-    let mut corners: Vec<Touch> = Vec::new();
+    // the vertices standing beside a known meeting the two may touch at: a curve ends at such a
+    // touch, none is traced from it (its other branches run along that meeting)
+    let mut beside_known: Vec<V> = Vec::new();
     // the seeds, then each touch's half-branches: a start, and the sense its march leaves in (none:
     // both ways from a seed)
     let mut starts: Vec<(V,Option<V>)> = projected.iter().map(|&p| (p,None)).collect();
@@ -3799,7 +3804,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
         if leaving.is_none() && tangent(p0).is_none() {
             if beside(p0) {
                 // (a vertex the two touch at, beside a known meeting: where a curve ends, `corners`)
-                if vertices.contains(&p0) { corners.extend(touch_at(p0).filter(|u| !u.branches.is_empty())) }
+                if vertices.contains(&p0) && !beside_known.contains(&p0) { beside_known.push(p0) }
                 continue
             }
             match touch_at(p0) {
@@ -4171,6 +4176,8 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     // curve is carried on along the touch's own branch: two rounds of a rim's two walls, each tangent
     // to the ledge the rim stands on, touch where their feet cross, and the mitre between them, 3e-3
     // short of that corner beside the feet, cut neither round
+    // (their touches found only where an open curve was traced, which may end at one)
+    let corners = std::cell::LazyCell::new(|| beside_known.iter().filter_map(|&p| touch_at(p)).filter(|u| !u.branches.is_empty()).collect::<Vec<Touch>>());
     let traced_so_far: Vec<Curve> = traced_so_far.into_iter().flat_map(|c| parted_at(c,&touches,h0,tol)).map(|c| {
         let Curve::Traced(t) = &c else { return c };
         if t.closed || t.pts.len() < 2 { return c }
@@ -4180,7 +4187,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
             let n = pts.len();
             let (e,before) = if end == 0 { (pts[0],pts[1]) } else { (pts[n-1],pts[n-2]) };
             // (one ending at a touch already ends there, and not at the next touch on)
-            if touches.iter().chain(&corners).any(|u| distance(u.at,e) <= tol.on_curve()) { continue }
+            if touches.iter().chain(corners.iter()).any(|u| distance(u.at,e) <= tol.on_curve()) { continue }
             let out = sub(e,before);
             let ahead = |u: &&Touch| {
                 let d = distance(u.at,e);

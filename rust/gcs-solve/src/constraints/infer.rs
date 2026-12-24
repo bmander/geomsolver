@@ -368,8 +368,7 @@ pub(crate) fn contact_carrier(kind: CKind, args: &[Arg]) -> Option<EntRef> {
 fn spline_of(sk: &Sketch, e: EntRef) -> Option<usize> {
     match e.kind {
         EntKind::Spline => Some(e.i()),
-        EntKind::Traced => sk.spline_traced.iter().find(|(_, &t)| t as usize == e.i())
-            .map(|(&s, _)| s as usize),
+        EntKind::Traced => sk.spline_traced_as(e.i()),
         _ => None,
     }
 }

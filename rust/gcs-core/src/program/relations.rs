@@ -542,10 +542,9 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
         }
     }
     let sought = c.kind == CKind::PointOnSpline && left_out[2];
-    let before = cx.sk.constraints.len();
     let done = region_or_row(cx, &r, st, c, term_name);
     if sought {
-        cx.sought.extend(cx.sk.constraints[before..].iter().map(|c| c.id));
+        cx.sought.extend(done);
     }
     done
 }

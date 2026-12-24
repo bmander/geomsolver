@@ -194,8 +194,9 @@ pub enum BlockMode {
     /// After a whole-system DogLeg that did not settle (`SolveResult::settled`) and before the LM
     /// retry, only with `retry`: kept only if it succeeds after a failure, and only if it settles
     /// after a stop on the iteration limit (`System::block_rescue`).  A document the whole-system
-    /// solve settles never sees it, so it solves to the same bits it always did.  A failure is
-    /// tried a part at a time as well, whatever its blocks.
+    /// solve settles never sees it.  A failure is tried a part at a time as well, whatever its
+    /// blocks, and so is a solve still going after `PATIENCE` iterations
+    /// (`System::whole_or_parts`).
     Rescue,
     /// Before the whole-system DogLeg — the block pass and its polish first, with the plain
     /// DogLeg and then LM as the retries.  For measuring; not the default.
@@ -629,12 +630,14 @@ impl System {
         let z0 = self.z0(sk);
         let dogleg = opts.method == Method::DogLeg;
         let mut z = z0.clone();
+        // the drawing a part at a time, where that was tried and did not settle
+        let mut parted = None;
         let (mut res, mut rel) = if dogleg && opts.blocks == BlockMode::First {
             self.blocks_then_polish(sk, &mut z, &opts)
         } else if dogleg && opts.blocks == BlockMode::Rescue && opts.retry
             && opts.max_iter > PATIENCE
         {
-            self.whole_or_parts(sk, &mut z, &opts)
+            self.whole_or_parts(sk, &mut z, &opts, &mut parted)
         } else {
             self.minimise(&mut z, opts.method, &opts)
         };
@@ -656,7 +659,9 @@ impl System {
                     continue;
                 }
                 in_step = match retry {
-                    Retry::Rescue => self.block_rescue(sk, &z0, &mut z, &mut res, &mut rel, &opts),
+                    Retry::Rescue => {
+                        self.block_rescue(sk, &z0, &mut z, &mut res, &mut rel, &opts, parted.take())
+                    }
                     Retry::DogLeg | Retry::Lm => {
                         let method = if retry == Retry::Lm { Method::Lm } else { Method::DogLeg };
                         let mut z2 = z0.clone();
@@ -684,9 +689,10 @@ impl System {
     /// drawing's parts first (`blocks::parts_then_polish`): a drawing of several, tied by no more
     /// than what its seeds settle, is as quick to solve as its slowest part, and whole it goes at
     /// the pace of all of them together.  Where it is one part, or its parts do not settle alone,
-    /// it is the whole-system DogLeg from the start, as it was.
-    fn whole_or_parts(&mut self, sk: &Sketch, z: &mut Vec<f64>, opts: &SolveOpts)
-        -> (SolveResult, f64) {
+    /// it is the whole-system DogLeg from the start, as it was, and what the parts came to is
+    /// left in `parted` for the rescue of a failure (`block_rescue`).
+    fn whole_or_parts(&mut self, sk: &Sketch, z: &mut Vec<f64>, opts: &SolveOpts,
+                      parted: &mut Option<blocks::Pose>) -> (SolveResult, f64) {
         let z0 = z.clone();
         let brief = SolveOpts { max_iter: PATIENCE, ..*opts };
         let (res, rel) = self.minimise(z, Method::DogLeg, &brief);
@@ -700,6 +706,7 @@ impl System {
                 (apart.nfev, apart.njev) = (apart.nfev + res.nfev, apart.njev + res.njev);
                 return (apart, rel);
             }
+            *parted = Some((zp, apart, rel));
         }
         *z = z0;
         self.minimise(z, Method::DogLeg, opts)

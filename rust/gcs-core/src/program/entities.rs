@@ -1451,6 +1451,13 @@ pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet
     }
 }
 
+/// Whether a control point of a sheet's curve (`side at s`) is put on its rail by a row of this
+/// kind: a rail is a curve in space, or a ruled sheet's line.
+pub(crate) fn on_rail(kind: crate::constraints::CKind) -> bool {
+    use crate::constraints::CKind;
+    matches!(kind, CKind::PointOnTraced | CKind::PointAlongLine | CKind::PointAlongLine3)
+}
+
 /// **A sheet's curve starts where the sheet is** (`side at s`, [0.267]): each control point of one
 /// at the place its rail has at the number it is read at, that number's seed where it is an
 /// unknown, in the plane it is drawn in as that is placed.  So a waterline read high up a hull
@@ -1458,23 +1465,22 @@ pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet
 /// a constraint was made by such a reading.  A contact with a curve so moved, its place along it
 /// `sought` and not written, is sought again: the piece of the curve it is compiled on is the one
 /// it is on, not the one that lay nearest at the keel.
+///
+/// The kind is asked first: `read` walks the program for a constraint's statement.
 pub(super) fn sheet_seeds(
     sk: &mut Sketch, held: &BTreeSet<u32>, sought: &BTreeSet<u32>, read: impl Fn(u32) -> bool,
 ) {
     use crate::constraints::{Arg, CKind};
     let starts: Vec<(usize, [f64; 3])> = sk.constraints.iter()
-        .filter(|c| !c.claim && read(c.id))
+        .filter(|c| !c.claim && on_rail(c.kind) && read(c.id))
         .filter_map(|c| match c.args[..] {
-            // (a ruled sheet's rails are lines)
-            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..]
-                if matches!(c.kind, CKind::PointAlongLine | CKind::PointAlongLine3) =>
-            {
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..] if c.kind != CKind::PointOnTraced => {
                 let l = &sk.lines[on.i()];
                 let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
                 let v = sk.params[t as usize].value;
                 Some((p.i(), std::array::from_fn(|k| a[k] + (b[k] - a[k]) * v)))
             }
-            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..] if c.kind == CKind::PointOnTraced => {
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..] => {
                 let place = [sk.params[t as usize].value, 0.0];
                 crate::traced::reading(sk, on.i(), place, crate::traced::Need::Point)
                     .map(|r| (p.i(), r.position))

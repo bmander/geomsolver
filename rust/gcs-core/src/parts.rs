@@ -121,8 +121,8 @@ fn ent_name(e: &Elaborated, r: EntRef) -> String {
     e.map.name_of(r).cloned().unwrap_or_else(|| entity_name(r))
 }
 
-/// Whether the last row of constraint `id` is the language's own, saying again what the statements
-/// around it take for granted: a row of the definition's only where they leave open what it finds.
+/// The constraints whose last row is the language's own, saying again what the statements around
+/// it take for granted: a row of the definition's only where they leave open what it finds.
 ///
 /// - A control point of a sheet's curve (`side at v`) drawn in a plane: three rows on a point's
 ///   two unknowns, the third saying that the sheet's curve there lies in the plane it is drawn
@@ -132,20 +132,24 @@ fn ent_name(e: &Elaborated, r: EntRef) -> String {
 ///   them stated along two directions square already (`part.std.top aligned std.top`) are four
 ///   rows for a turn of three numbers, as a plane's own are; one axis and an angle leave the row
 ///   that finds the other.
-fn stands_over(e: &Elaborated, id: u32) -> bool {
-    let Some(c) = e.sketch.constraint(id) else { return false };
-    let Some(site) = e.map.site_of_constraint(id) else {
-        let [a, b] = c.entities()[..] else { return false };
-        let of = |f: &crate::model::Chart, x: u32| x == f.u || x == f.v || Some(x) == f.normal;
-        return a.kind == EntKind::Axis && b.kind == EntKind::Axis
-            && e.sketch.frames.iter().filter_map(|f| f.chart.as_ref())
-                .any(|f| f.square && of(f, a.idx) && of(f, b.idx));
-    };
-    // (a ruled sheet's rails are lines)
-    let rail = matches!(c.kind, CKind::PointOnTraced | CKind::PointAlongLine | CKind::PointAlongLine3);
-    e.program.stmt(site.stmt).is_some_and(Stmt::reads_at) && rail
-        && c.entities().iter().any(|x| x.kind == EntKind::Point
-            && e.sketch.plane_of(x.i()).is_some())
+fn standing_over(e: &Elaborated) -> BTreeSet<u32> {
+    let sk = &e.sketch;
+    // the axes of each frame held square, two and two
+    let square: BTreeSet<(u32, u32)> = sk.frames.iter().filter_map(|f| f.chart.as_ref())
+        .filter(|f| f.square)
+        .flat_map(|f| {
+            let axes: Vec<u32> = [f.u, f.v].into_iter().chain(f.normal).collect();
+            axes.iter().flat_map(|&a| axes.iter().map(move |&b| (a, b))).collect::<Vec<_>>()
+        })
+        .collect();
+    sk.constraints.iter().filter(|c| match e.map.site_of_constraint(c.id) {
+        None => matches!(c.entities()[..], [a, b] if a.kind == EntKind::Axis
+            && b.kind == EntKind::Axis && square.contains(&(a.idx, b.idx))),
+        Some(site) => crate::program::on_rail(c.kind)
+            && c.entities().iter().any(|x| x.kind == EntKind::Point
+                && sk.plane_of(x.i()).is_some())
+            && e.program.stmt(site.stmt).is_some_and(Stmt::reads_at),
+    }).map(|c| c.id).collect()
 }
 
 /// The entity that owns parameter `p`, by the document's name, or the free variable it is.
@@ -223,6 +227,7 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
     let mut order: Vec<&Read> = read.iter().collect();
     order.sort_by_key(|r| std::cmp::Reverse(r.inst.path.0.len()));
     let mut spent: BTreeSet<usize> = BTreeSet::new();
+    let over_too = standing_over(e);
     for r in order {
         let inst = r.inst;
         let comp = &prog.components[inst.comp];
@@ -243,7 +248,7 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         let mut row_k: Vec<usize> = r.rows.iter()
             .flat_map(|id| {
                 let rows = rows_of.get(id).map_or(&[][..], Vec::as_slice);
-                let over = usize::from(!rows.is_empty() && stands_over(e, *id));
+                let over = usize::from(!rows.is_empty() && over_too.contains(id));
                 spare.extend(&rows[rows.len() - over..]);
                 &rows[..rows.len() - over]
             })

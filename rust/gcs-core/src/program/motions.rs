@@ -434,6 +434,9 @@ pub(super) fn declared_of(d: &crate::ir::Decl) -> Option<&str> {
 /// instance around it whose body declares any, else of the document; another instance's own
 /// (`cup.v`) is none of its.
 pub(super) fn sole(sk: &Sketch, map: &SourceMap, st: &Statement) -> Option<String> {
+    if sk.parameters.is_empty() {
+        return None;
+    }
     let mut bodies: Vec<_> = map.instances.iter()
         .filter(|i| i.drawn && st.path.starts_with(&i.path.0)).collect();
     bodies.sort_by_key(|i| std::cmp::Reverse(i.path.0.len()));

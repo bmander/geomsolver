@@ -936,8 +936,7 @@ pub fn copy(sk: &Sketch, entities: &[EntRef]) -> Sketch {
         if !keep.insert(e) { continue; }
         pending.extend(sk.children(e));
         if e.kind == EntKind::Point {
-            let chart = sk.points[e.i()].chart.map(|f| f as usize);
-            if let Some(p) = sk.plane_of(e.i()).or(chart) { pending.push(EntRef::frame(p)); }
+            if let Some(p) = sk.frame_drawn_in(e.i()) { pending.push(EntRef::frame(p)); }
         }
     }
     let mut candidates = sk.primitives();
@@ -1087,7 +1086,7 @@ impl Part {
             // point too, which is drawn there all the same — or the frame in space it is drawn in,
             // a placed instance's (#383): read without it, it stood in the world
             let drawn_in = (e.kind == EntKind::Point)
-                .then(|| sk.plane_of(e.i()).or(sk.points[e.i()].chart.map(|f| f as usize)));
+                .then(|| sk.frame_drawn_in(e.i()));
             if let Some(pl) = drawn_in.flatten() {
                 if keep.insert(EntRef::frame(pl)) {
                     queue.push(EntRef::frame(pl));

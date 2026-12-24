@@ -3,7 +3,7 @@
 // the gunwale and the well go out with them; raise the deck and the sheer rises with it.
 unit mm
 use std
-use std.place (seats, aligned, vertical, raised)
+use std.place (seats, aligned, raised)
 use std.rounds (round)
 use std.solids (cut, union, common)
 use letters
@@ -154,7 +154,7 @@ sheer_r := 103.08mm     // and its sweep there
 
 // how far the gunwale's wall stands off the hull, under its foot at each station
 stations := {
-  stern: {at: -25mm, off: 0.4597mm},
+  stern: 0.4597mm,
   quarter: {at: -25mm, off: 0.4143mm},
   waist: {at: -5mm, off: 0.35891mm},       // where the ledge is narrowest
   bow: {at: 22.275mm, off: 0.551mm},
@@ -192,6 +192,8 @@ component Hawse() {
 
 // a hawse pipe through a flank: out square to its waterline there but for a small turn aft, and
 // dipping, the ring's face the flank's own shape stood `ring_proud` out along the pipe
+// (over a flank of its own: over the hull's, the two are solved as one, and an edit of the sheer
+// stirs the well)
 hawse_at := (25.72mm, 20.63mm)
 hawse_turn := 1.475deg
 hawse_dip := 6.35deg
@@ -306,7 +308,7 @@ component Hull() {
     waist.skin distance(stations.waist.off, along: std.y) p_waist
     waist.skin level(std.x) p_waist
     stern_p := point hint((-29.2, 11))
-    quarter.waterline.k0 distance(-stations.stern.off, along: std.x) stern_p
+    quarter.waterline.k0 distance(-stations.stern, along: std.x) stern_p
     turn_p := point hint((-1, 14.85))
     past_p := fix(y == 0mm) point hint((38, 0))
     hollow_p := point hint((-58, 331))

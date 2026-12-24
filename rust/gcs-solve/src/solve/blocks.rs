@@ -20,6 +20,9 @@ use super::{reads_pose, SolveOpts, SolveResult};
 /// whole-system polish does from there, with a norm the whole vector's size behind its `xtol`.
 const BLOCK_XTOL: f64 = 1e-15;
 
+/// Where a pass ended: the pose, its result, and its largest residual relative to its row's units.
+pub(super) type Pose = (Vec<f64>, SolveResult, f64);
+
 impl System {
     /// The block-triangular rescue of a whole-system DogLeg that did not settle: the block pass
     /// and its polish, tried from one start after another, each kept only if it clears its own
@@ -34,7 +37,8 @@ impl System {
     ///   gradient stop above the tolerance) says the stop is in a basin with no solution in it,
     ///   so it is tried from the start, kept if it settles.
     ///
-    /// **A failure** the pass leaves is tried from the start a part at a time (`parts_then_polish`).
+    /// **A failure** the pass leaves is tried from the start a part at a time
+    /// (`parts_then_polish`): `parted` is what that came to, where it was tried already.
     ///
     /// Nothing clearing its bar, the first pass that settled is kept; nothing settling, the
     /// DogLeg's own pose, status and success stand bit for bit — a failing document's pose is
@@ -48,6 +52,7 @@ impl System {
         res: &mut SolveResult,
         rel: &mut f64,
         opts: &SolveOpts,
+        parted: Option<Pose>,
     ) -> bool {
         type Bar = fn(&SolveResult) -> bool;
         let stop = z.clone();
@@ -70,12 +75,14 @@ impl System {
             passes.push((zb, rb, relb));
         }
         if !res.success {
-            let mut zp = z0.to_vec();
-            if let Some((rp, relp)) = self.parts_then_polish(sk, &mut zp, opts) {
-                if rp.success {
-                    (*z, *res, *rel) = (zp, rp, relp);
-                    return true;
-                }
+            let again = parted.is_none();
+            let parted = parted.or_else(|| {
+                let mut zp = z0.to_vec();
+                self.parts_then_polish(sk, &mut zp, opts).map(|(rp, relp)| (zp, rp, relp))
+            });
+            if let Some(pose) = parted.filter(|(_, rp, _)| rp.success) {
+                (*z, *res, *rel) = pose;
+                return again;
             }
         }
         if let Some(pass) = passes.into_iter().find(|(_, rb, _)| rb.settled()) {
@@ -96,9 +103,9 @@ impl System {
     /// others theirs.
     pub(super) fn parts_then_polish(&mut self, sk: &Sketch, z: &mut [f64], opts: &SolveOpts)
         -> Option<(SolveResult, f64)> {
-        let (held, met) = self.settled_at(z, opts);
         let (adj, _) = self.structure();
         let hard = self.hard_rows();
+        let (held, met) = self.settled_at(z, opts, &adj, &hard);
         let left: Vec<usize> = (0..adj.len()).filter(|&r| !met[hard[r]]).collect();
         let reads: Vec<Vec<usize>> = left.iter()
             .map(|&r| adj[r].iter().copied().filter(|&c| !held[c]).collect()).collect();
@@ -157,15 +164,14 @@ impl System {
 
     /// What `z` settles already: the free columns of the blocks, in solve order, whose rows are met
     /// at `z` and read no column but their own and those settled before them; and those rows, of
-    /// the full residual vector.
-    fn settled_at(&mut self, z: &[f64], opts: &SolveOpts) -> (Vec<bool>, Vec<bool>) {
+    /// the full residual vector.  `adj` is the system's `structure`, `hard` its `hard_rows`.
+    fn settled_at(&mut self, z: &[f64], opts: &SolveOpts, adj: &[Vec<usize>], hard: &[usize])
+        -> (Vec<bool>, Vec<bool>) {
         let order = self.block_order();
         let r = self.residuals(z);
         let (mut held, mut met) = (vec![false; self.n_free], vec![false; r.len()]);
-        let (adj, _) = self.structure();
-        let hard = self.hard_rows();
         let mut reads: Vec<&[usize]> = vec![&[]; r.len()];
-        for (cs, &row) in adj.iter().zip(&hard) {
+        for (cs, &row) in adj.iter().zip(hard) {
             reads[row] = cs;
         }
         let over = order.over_order.iter().map(|(rows, cols)| (rows, cols));

@@ -14,7 +14,7 @@ use cad_kernel::query::{Located,Place};
 use cad_kernel::topo::Brep;
 use std::f64::consts::{FRAC_1_SQRT_2,PI};
 use std::sync::Arc;
-use crate::brep::{block,mesh_volume,open_sides,poly,total_area};
+use crate::brep::{block,mesh_volume,open_sides,poly,simpson,total_area};
 use crate::rounds_together::rounded_box;
 use cad_kernel::util::space::{cross,sub};
 
@@ -936,9 +936,7 @@ fn lens_within(d: f64) -> f64 {
     let y = |t: f64| 4.-t*t/4.-d/w(t);
     let (mut a,mut z) = (0.,4.);
     for _ in 0..80 { let m = 0.5*(a+z); if y(m) > 0. { a = m } else { z = m } }
-    let (n,f) = (2000,|t: f64| y(t)*(1.-d/(2.*w(t).powi(3))));
-    let h = a/n as f64;
-    4.*h/3.*(0..=n).map(|k| f(h*k as f64)*if k == 0 || k == n { 1. } else if k%2 == 1 { 4. } else { 2. }).sum::<f64>()
+    4.*simpson(0.,a,2000,|t| y(t)*(1.-d/(2.*w(t).powi(3))))
 }
 
 /// **A sheet's face within a solid is swept as a slab run on past its edges**: a solid walled by
@@ -973,8 +971,8 @@ fn frustum(top: f64,sheet: [bool;4]) -> Brep {
     let ring = |h: f64,z: f64| [[-h,-h,z],[h,-h,z],[h,h,z],[-h,h,z]];
     let (low,high) = (ring(5.,0.),ring(top,8.));
     let flat = |q: [V;4]| {
-        let n = cad_kernel::space::cross(cad_kernel::space::sub(q[1],q[0]),cad_kernel::space::sub(q[2],q[0]));
-        cad_kernel::build::face(&Profile {origin:q[0],normal:n,loops:vec![(0..4).map(|k| ProfileEdge::Line {a:q[k],b:q[(k+1)%4]}).collect()],names:Vec::new()}).unwrap()
+        let n = cross(sub(q[1],q[0]),sub(q[2],q[0]));
+        cad_kernel::build::face(&Profile {origin:q[0],normal:n,loops:vec![poly(&q)],names:Vec::new()}).unwrap()
     };
     let mut faces = vec![flat([low[3],low[2],low[1],low[0]]),flat(high)];
     for k in 0..4 {
@@ -1037,9 +1035,7 @@ fn a_round_ending_on_a_sheets_offset_is_cut_off_at_it() {
         4.-a*a/4.-d/w(a)
     };
     // over the ball's turn, where the section's height is smooth
-    let n = 400;
-    let f = |k: usize| { let q = k as f64/n as f64*0.5*PI; 2.*breadth(2.-r+r*q.sin())*(r-r*q.cos())*r*q.cos() };
-    let took = 0.5*PI/n as f64/3.*(0..=n).map(|k| f(k)*if k == 0 || k == n { 1. } else if k%2 == 1 { 4. } else { 2. }).sum::<f64>();
+    let took = simpson(0.,0.5*PI,400,|q| 2.*breadth(2.-r+r*q.sin())*(r-r*q.cos())*r*q.cos());
     let is = volume(&k)-volume(&got);
     assert!((is/took-1.).abs() < 1e-6,"the round took {is}, its section between the walls {took}");
 }
@@ -1202,7 +1198,7 @@ fn a_hollow_is_the_solid_less_its_wall() {
 #[test]
 fn an_elliptic_cylinder_shrunk_past_its_curvature_is_trimmed_where_its_offset_crosses_itself() {
     use cad_kernel::geom::Curve;
-    use crate::brep::{ellipse_spline,simpson};
+    use crate::brep::ellipse_spline;
     let (a,b,d,h): (f64,f64,f64,f64) = (5.,3.,2.5,10.);
     let ts = (((d*a/b).powi(2)-b*b)/(a*a-b*b)).sqrt().asin();
     // the offset at `t`, its rate `w`, its curvature `κ`, and `c'` itself

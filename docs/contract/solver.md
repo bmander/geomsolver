@@ -608,7 +608,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `block_solve::parts_tied_by_what_the_seeds_settle_are_solved_as_each_is_alone` is the gate.
   **And as soon as the whole is slow** (`System::whole_or_parts`): a document's whole-system
   DogLeg not come out in `PATIENCE` (25) iterations gives way to the parts, kept where they settle,
-  and runs from the start to its limit only where they do not, or the drawing is one part.  A boat
+  and runs from the start to its limit only where they do not, or the drawing is one part; where
+  that fails too, what the parts came to is the rescue's and is not solved for again.  A boat
   of a hull, a cabin and fittings ran the whole to its limit twice, then its parts in the time of
   one of those iterations, at every solve its elaboration makes.
   **Only a settled solve is an answer** (#449): a recovery of a failed document solve
