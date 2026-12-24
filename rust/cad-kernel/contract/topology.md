@@ -472,13 +472,14 @@ bit. (Gated on the area factor below `geom::NEAR_FOLD` anywhere across the box i
 screwed four turns, its sheets leaning so without folding, was read by columns at every reading its
 trim made, its build eight times as long.)
 
-## A face standing beside its sheet's fold is measured from the fold's line
+## A net's face standing beside its fold is measured from the fold's line
 
 **Gate:** `brep::a_nets_face_reaching_its_fold_is_measured_by_edges_off_it`; in the solver's suite
-`step_roundtrip::a_solid_read_is_written_again_within_a_minute`.
+`step_roundtrip::a_solid_read_is_written_again_within_a_minute` and
+`step_roundtrip::a_loop_across_a_closed_nets_closing_reads_back`.
 
-**A face standing beside its sheet's fold is measured from the fold's line** (#880): where a net's
-or a swept sheet's area factor at a point of a use the face's box is read from is below
+**A net's face standing beside its fold is measured from the fold's line** (#880): where a net's
+area factor at a point of a use the face's box is read from is below
 `geom::NEAR_FOLD`, `G` is gathered from the line of the point where it is least (`integrated`'s
 `from`), not from the face's middle. An edge standing `e` off the sheet, as a file's does to its
 uncertainty, inverts `e / κ` off along the fold's way (`κ` the area factor), or past it at the
@@ -488,7 +489,9 @@ parameter alone, which closes to nought round a loop, as a pole's does (`collaps
 table starts from a knot, so its `G` is read from the line as a difference. `solid_sweeps/
 tight_ball.sv`'s folded face read back from its own file, 7.6e-5 of its flux off gathered from its
 middle, agrees with the face built to 3e-8 of it. A net whose use reaches no such point is read from
-its middle, to the bit. (Reading every such face by columns was tried and taken back: brep-bench's
+its middle, to the bit, and so is a swept sheet's face: its own edges lie on it, a fold it reaches
+is `by_columns`'s, and its rule, of a set order, reads twice as far from a line at the face's side
+(`solid_sweeps/helical_groove.sv`'s blend, 2.3e-5 of its area off so). (Reading every such face by columns was tried and taken back: brep-bench's
 `swept/tumbling-torus-crossed-intersection`, two swept nets' Boolean, read 2.9e-4 off its volume, in
 518 s for 68.) The cells' reading of a net's area starts from the knot nearest the line.
 

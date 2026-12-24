@@ -1249,7 +1249,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         // (the least ratio of each derivative's length to the other's on the boundary: a sheet's
         // row or column all but collapsed there, a pole in all but name)
         let mut thin = [f64::INFINITY;2];
-        // (where the boundary stands nearest a sheet's fold, and its area factor there)
+        // (where the boundary stands nearest a net's fold, and its area factor there)
         let (mut bent,mut fold) = (super::geom::NEAR_FOLD,None);
         // (each use's parameters at sixteenths of its span where `crossings` reads them, the
         // box their even ones, at eighths otherwise: the same parameters)
@@ -1261,11 +1261,7 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         for at in uvs.iter().flatten() {
             for &q in at.iter().step_by(if at.len() == 17 { 2 } else { 1 }) {
                 for k in 0..2 { lo[k] = lo[k].min(q[k]); hi[k] = hi[k].max(q[k]); }
-                if sheet {
-                    let a = s.area_factor(q);
-                    folds |= a < ON_FOLD;
-                    if a < bent { (bent,fold) = (a,Some(q)); }
-                }
+                folds |= sheet && s.area_factor(q) < ON_FOLD;
                 if matches!(s,Surface::BSpline(..)) {
                     let (_,su,sv) = s.d1(q);
                     let (lu,lv) = (norm(su),norm(sv));
@@ -1279,11 +1275,12 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         }
         // (a swept sheet's face across its fold read by columns instead)
         if folds { if let Some(v) = by_columns(b,f,what,lo,hi) { return vec![vec![(v,0.)]] } }
-        // where `G` is gathered from: the face's middle, or the line of its boundary's point nearest
-        // the sheet's fold, where one stands beside it. An edge standing `e` off the sheet is
+        // where `G` is gathered from: the face's middle, or on a net the line of its boundary's point
+        // nearest the net's fold, where one stands beside it. An edge standing `e` off the sheet is
         // inverted there `e / κ` off along the fold's way (`κ` the area factor), its rate as ill, and
         // `G`, nought on that line, weighs it by nothing: a constant of the other parameter, which
-        // closes to nought round a loop (#880)
+        // closes to nought round a loop (#880). Not on a swept sheet, whose own edges lie on it: its
+        // rule is of a set order, and from a line at the face's side it reads twice as far
         let from: Uv = std::array::from_fn(|k| fold.map_or((lo[k]+hi[k])/2.,|q: Uv| q[k]));
         // a polynomial net's `G` tabled from there (`Prefix`); a rational net's `g`
         // is a quotient, which no Gauss rule integrates exactly: it takes the stretch-by-stretch

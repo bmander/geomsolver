@@ -139,7 +139,7 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   by the face's whole solid, taking the canal away wherever else it
   passed outside: the stern of Benchy's band outside a carrier's
   cylinder).
-- A net's or a swept sheet's face reaching the sheet's fold is measured from
+- A net's face reaching the net's fold is measured from
   the fold's own line, where its edges' feet are ill read: a face of a file,
   its edges 1e-7 off, was measured up to 1e-3 of its flux wrong.
 - `linalg::null_by_qr` reads a null space by a QR short of full row rank
