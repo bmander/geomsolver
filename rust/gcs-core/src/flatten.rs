@@ -389,6 +389,8 @@ pub struct Expansion {
     /// Every claim over measurements of the solved drawing, to be judged after the solve (#940)
     /// — see `MeasuredClaim`.
     pub measured_claims: Vec<MeasuredClaim>,
+    /// Every block whose count measures the solved drawing (#1056) — see `Counted`.
+    pub counted: Vec<Counted>,
     /// Every `ring` expanded, its centre resolved — what the elaborator turns copies about.
     pub rings: Vec<RingInfo>,
     /// Every set drawn as an element, for the elaborator to judge (`lowering`, #105).
@@ -696,17 +698,41 @@ pub struct ValueClaimed {
 /// `claim distance(a, b) <= 8ft`, `claim angle(rafter, joist) >= 20deg`.  Its numbers are worked
 /// out where it stands, as a claim over values' are; its measurements are of where the solve puts
 /// the geometry, so it is judged after it (`program::judge_measured`): holds or refuted, at the
-/// pose the drawing solved to.  `prefix` is the scope it was walked under, which its measurements'
-/// names are read in.
+/// pose the drawing solved to.  `prefix` is the scope it was walked under, and `prefixes` that and
+/// each around it, the innermost first: what its measurements' names are read in.
 #[derive(Clone, Debug)]
 pub struct MeasuredClaim {
     pub text: String,
     pub span: Span,
     pub prefix: String,
+    pub prefixes: Vec<String>,
     pub cond: crate::expr::Cond,
     /// The numbers it reads by the names it reads them by, worked out where it stands.
     pub env: BTreeMap<String, crate::expr::Aff>,
 }
+
+/// **A block whose count measures the solved drawing** (#1056): `repeat ceil(length(rafter) /
+/// 7in) as i { … }`, or a `cycle` or a `ring` headed so.  What it measures is where the solve puts
+/// the geometry, so the elaborator solves the drawing, reads the count and expands the document
+/// again with it (`Named::counts`), until which it makes no copy.
+#[derive(Clone, Debug)]
+pub struct Counted {
+    /// The block in its copy: the scope it stands in, and where it is written.
+    pub key: String,
+    /// The count as written, and the block's head.
+    pub text: String,
+    pub span: Span,
+    /// The scopes its measurements' names are read in, the innermost first.
+    pub prefixes: Vec<String>,
+    pub count: crate::expr::Ast,
+    /// The numbers it reads by the names it reads them by, worked out where it stands.
+    pub env: BTreeMap<String, crate::expr::Aff>,
+    /// How many copies were made, where the elaborator had read it.
+    pub made: Option<usize>,
+}
+
+/// What a count that measures came to: how many copies, or why it comes to no count.
+pub type Count = Result<usize, (Code, String)>;
 
 /// **A face family's running number** (#243 L1), as the walk carries it: a free value named
 /// after the formal (`#f12.s`, the unbound formal `bind` makes), which a text affine in it
@@ -921,6 +947,9 @@ struct Walk<'a> {
     values: BTreeMap<String, Valued>,
     value_claims: Vec<ValueClaimed>,
     measured_claims: Vec<MeasuredClaim>,
+    /// See `Expansion::counted`, and each count the elaborator has read (`Named::counts`).
+    counted: Vec<Counted>,
+    counts: BTreeMap<String, Count>,
     claims_judged: BTreeSet<(Span, String)>,
     /// Every reading at an instant walked and not yet settled (#391 S2): what it reads, and the
     /// scope that names it in — see `carried`.
@@ -1116,10 +1145,14 @@ pub struct Named {
     pub faces: BTreeMap<String, Listed>,
     pub directions: Directions,
     pub asked: BTreeSet<String>,
+    /// How many copies each block whose count measures the solved drawing makes (#1056), by its
+    /// `Counted::key`: read where a pass before solved.
+    pub counts: BTreeMap<String, Count>,
 }
 
 impl Named {
-    /// Nothing named, to be named again at another pose: the directions asked of kept by name.
+    /// Nothing named, to be named again at another pose: the directions asked of kept by name,
+    /// and the counts read.
     pub fn clear(&mut self) {
         self.faces.clear();
         self.directions.clear();
@@ -1130,6 +1163,7 @@ impl Named {
         self.faces.extend(more.faces);
         self.asked.extend(more.directions.keys().cloned());
         self.directions.extend(more.directions);
+        self.counts.extend(more.counts);
     }
 }
 
@@ -1247,6 +1281,7 @@ fn expand_root<'a>(
         (solid.clone(), listed.paths.iter().enumerate().map(|(k, f)| (f.text(), k)).collect())
     }).collect();
     w.faces.directions = named.directions.clone();
+    w.counts = named.counts.clone();
     let root = prog.root();
     // A definitions-only file has nothing to expand. In particular, imported parameters must
     // not be evaluated in a unit system that only an eventual instantiating model will supply.
@@ -1364,6 +1399,8 @@ impl<'a> Walk<'a> {
             values: BTreeMap::new(),
             value_claims: Vec::new(),
             measured_claims: Vec::new(),
+            counted: Vec::new(),
+            counts: BTreeMap::new(),
             claims_judged: BTreeSet::new(),
             readings: Vec::new(),
             sheets: BTreeMap::new(),
@@ -1560,6 +1597,7 @@ impl<'a> Walk<'a> {
             values: self.values,
             value_claims: self.value_claims,
             measured_claims: self.measured_claims,
+            counted: self.counted,
             rings: self.rings.infos,
             lowered,
             twins: self.twins,
@@ -1599,7 +1637,7 @@ impl<'a> Walk<'a> {
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
 crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Fixed(a0) });
-crate::record!(MeasuredClaim { text, span, prefix, cond, env });
+crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });
 crate::record!(Unbuilt { at, solid, why });

@@ -1278,6 +1278,16 @@ impl<'a> Walk<'a> {
         }
         let n = match &list {
             Some((_, items)) => items.len(),
+            // a count that measures the solved drawing (#1056) is what the elaborator read of it:
+            // none yet, no copy
+            None if self.sym.is_none()
+                && crate::expr::measurement_in(&b.count, self.units).is_some() =>
+            {
+                match self.measured_count(b, vals, scope) {
+                    Ok(n) => n,
+                    Err((code, m)) => return self.once(code, b.span, m),
+                }
+            }
             // a count is a whole number: a computed one (`360deg / 15deg`) may carry
             // the arithmetic's last bit, but 2.5 is not rounded to anything (#115)
             None => match value_of(&b.count, vals, self.units) {
@@ -1323,6 +1333,27 @@ impl<'a> Walk<'a> {
         let edges: Vec<(&Name, &[super::Link])> =
             links.iter().map(|(v, l)| (*v, l.as_slice())).collect();
         self.copies(b, st, scope, path, depth, n, &edges, items, &[]);
+    }
+
+    /// **How many copies a block whose count measures the solved drawing makes** (#1056): what the
+    /// elaborator read (`Named::counts`), or none until it has, the block recorded for it to read
+    /// (`Counted`).
+    fn measured_count(&mut self, b: &Block, vals: &Vals, scope: &Scope) -> super::Count {
+        let key = format!("{}@{}", scope.prefix(), b.span.lo);
+        let made = self.counts.get(&key).cloned().transpose()?;
+        let (count, env) = super::values::measured_count(&b.count, vals, scope, self.units)?;
+        if !self.counted.iter().any(|c| c.key == key) {
+            self.counted.push(super::Counted {
+                key,
+                text: b.count.clone(),
+                span: b.span,
+                prefixes: scope.prefixes.iter().rev().cloned().collect(),
+                count,
+                env,
+                made,
+            });
+        }
+        Ok(made.unwrap_or(0))
     }
 
     /// Whether the body declares what each copy calls its edge or its item, which would hide it:

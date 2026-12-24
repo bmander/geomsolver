@@ -30,6 +30,7 @@ mod scenarios;
 mod measures;
 mod claimed;
 mod at_solve;
+mod counted;
 mod mated;
 mod beams;
 mod bends;
@@ -285,6 +286,9 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
     let mut caches = crate::model::Caches::default();
     caches.incremental = incremental;
     let carried = std::cell::RefCell::new(caches);
+    // **a block's count may measure the drawing** (#1056): read where a pass solved, and the
+    // document elaborated again from the start with that many copies (`counted`)
+    let (mut unread, mut reread) = (0, 0);
     loop {
         match elaborate_in(p, &refused, &crossed, &named, renamed >= FACE_PASSES, pose.as_ref(),
                            &placing, &carried) {
@@ -300,6 +304,14 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
                         continue;
                     }
                 }
+                if counted::unread(&e, &mut named.counts, unread) {
+                    unread += 1;
+                    (pose, again, renamed) = (None, false, 0);
+                    refused.clear();
+                    crossed.clear();
+                    named.clear();
+                    continue;
+                }
                 if e.map.unfaced {
                     pose = Some(at_solve::stands(&e));
                     continue;
@@ -314,6 +326,21 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
                         named.clear();
                         renamed = 0;
                         continue;
+                    }
+                }
+                match counted::read_again(&e, &mut named.counts, reread) {
+                    counted::Again::Stands => {}
+                    counted::Again::Read => {
+                        reread += 1;
+                        (pose, again, renamed) = (None, false, 0);
+                        refused.clear();
+                        crossed.clear();
+                        named.clear();
+                        continue;
+                    }
+                    counted::Again::Refused(mut faults) => {
+                        crate::modules::localize(p, &mut faults);
+                        e.diags.extend(faults);
                     }
                 }
                 // a part is held to being a function of what it is given (#461), judged on a

@@ -303,6 +303,43 @@ fn claimed(
     Ok((holds, reads))
 }
 
+/// **A block's count that measures the solved drawing, read where it stands** (#1056): its
+/// arithmetic and the numbers that reads beside what it measures — or why it is no count, as
+/// `measured` says of a claim: a name that is no number here, one reading an unknown, or a count
+/// that comes to a length or an angle.
+pub(super) fn measured_count(text: &str, env: &Vals, scope: &Scope, units: Units)
+    -> Result<(expr::Ast, BTreeMap<String, Aff>), (Code, String)>
+{
+    let said = |code, e: String| (code, format!("`{text}`: {e}"));
+    let count = expr::parse_in(text, units).map_err(|e| said(Code::E103, e))?.body;
+    let mut numbers = BTreeMap::new();
+    for name in count.deps() {
+        match env.get(&name) {
+            None => {
+                let (code, e) = out_of_reach(&name, env, scope).unwrap_or_else(|| (Code::E101,
+                    format!("`{name}` is not a number here: a count reads the numbers the \
+                             document names and what it measures of the solved drawing")));
+                return Err(said(code, e));
+            }
+            Some(Aff { free: Some(u), .. }) => {
+                return Err(said(Code::E040, format!(
+                    "{} an unknown of the drawing: a count reads the document's own numbers and \
+                     what it measures of the solved drawing",
+                    expr::reads_unknown(&name, u)
+                )));
+            }
+            Some(a) => { numbers.insert(name, a.clone()); }
+        }
+    }
+    let read = expr::eval_measured(&count, &numbers, &|m, _| Ok(Aff::of_dim(1.0, m.dim())))
+        .map_err(|e| said(Code::E103, e.message))?;
+    if !read.dim.is_scalar() {
+        return Err(said(Code::E103, format!("a count is a plain number, and this is {}",
+                                            read.dim.name())));
+    }
+    Ok((count, numbers))
+}
+
 /// **A claim over measurements, read where it stands** (#940): the numbers its condition `c`
 /// reads beside what it measures — or why it cannot be judged, as `claimed` says of a claim over
 /// values: a name that is no number here, one reading an unknown, or a side of one dimension
@@ -1747,6 +1784,7 @@ impl<'a> Walk<'a> {
                     text: c.text.clone(),
                     span: c.span,
                     prefix: prefix.to_string(),
+                    prefixes: scope.prefixes.iter().rev().cloned().collect(),
                     cond,
                     env,
                 }),
