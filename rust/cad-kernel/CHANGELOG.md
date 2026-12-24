@@ -24,6 +24,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
+- A tapered worm cuts a face gear at more numbers than one worm's: a
+  contact that runs over the worm's end within the ring is followed on over
+  the corner of its tooth, a stretch of its edge is read against the ring all
+  along, and a wall begun where a fold enters it begins there to the
+  rounding. Tapers of 2.5 and 6.5 degrees, a ring of 42 to 50 and a thread
+  angle of 25 were each refused. So were teeth cut to points, neighbouring
+  spaces running into one another: they are cut a sector at a time.
 - A generating sweep's fold (row E3) is read in closed form at each
   contact, not by differences of its neighbours' contacts: the same
   admissions, and a contact whose neighbour could not be read is asked too.
@@ -207,6 +214,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- Whether a surface's contact folds over a stretch of a motion can be
+  proved: no fold, a contact past one, or undecided
+  (`swept::envelope::unfolded::folds`).
 
 ## [0.42.2] - 2026-12-22
 
