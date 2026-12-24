@@ -1026,8 +1026,10 @@ fn split_shared_diagonals(m: &mut Mesh,alias: &mut Vec<Option<u32>>) {
     for (ti,t) in m.tris.iter().enumerate() {
         for k in 0..3 { let (a,z) = (t[k],t[(k+1)%3]); sides.entry((a.min(z),a.max(z))).or_default().push(ti); }
     }
-    for ((a,z),tris) in sides {
-        if tris.len() <= 2 { continue }
+    // the sides more than two triangles meet at: only those are split, and a split makes no more
+    let shared: Vec<(u32,u32)> = sides.iter().filter(|(_,ts)| ts.len() > 2).map(|(&s,_)| s).collect();
+    for (a,z) in shared {
+        let tris = sides[&(a,z)].clone();
         // the faces using the side, each with its triangles on it
         let mut faces: Vec<(u32,Vec<usize>)> = Vec::new();
         for &ti in &tris {
@@ -1052,6 +1054,11 @@ fn split_shared_diagonals(m: &mut Mesh,alias: &mut Vec<Option<u32>>) {
                 m.tris.push([v,q,r]);
                 let f = m.of[ti];
                 m.of.push(f);
+                // the side the new half takes with it is that half's: left the old one's, a side the
+                // two faces share as well was found on neither, and split on its other triangle alone
+                if let Some(ts) = sides.get_mut(&(q.min(r),q.max(r))) {
+                    for x in ts.iter_mut() { if *x == ti { *x = m.tris.len()-1 } }
+                }
             }
         }
     }

@@ -89,6 +89,19 @@ impl Form {
         }
     }
 
+    /// **How the velocity of the tool's point `p` turns with the roll, read on the tool**, at the
+    /// pose `m` of the motion this is the form of (#1119): the rate of `rᵀ (ṙ p + ṗ)`, `p` held. A
+    /// screw's twist is the same at every time on what it carries as where it stands, so of `M =
+    /// B⁻¹ A` that velocity is A's own, which stands still, less `rᵀ w(M p)`, `w` the observer's
+    /// velocity at the point: its rate is `ω × rᵀ w − rᵀ (ω_B × (ṙ p + ṗ))`, `omega` the motion's
+    /// own turning on the tool. Nought under one screw alone.
+    pub(crate) fn velocity_rate(&self,m: &Motion,omega: [f64;3],p: [f64;3]) -> [f64;3] {
+        let observer = match *self { Form::Turned {observer,..} => observer,Form::Rack {observer,..} => Some(observer) };
+        let Some(o) = observer.map(|o| o.twist()) else { return [0.;3] };
+        let back = m.inverse();
+        sub(cross(omega,back.vector(o.velocity(m.point(p)))),back.vector(cross(o.omega,m.velocity(p))))
+    }
+
     /// **The contact chart of `surface`'s point** (`NormalVelocity`). For M = B⁻¹A with fixed-axis
     /// rotations, the observer's rotation cancels from n·v. In the shared world frame, with
     /// x = p − origin_A,

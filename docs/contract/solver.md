@@ -304,6 +304,10 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `COLLAPSED`, never reported solved; the plan solver falls back to the numeric solve where its root
   collapses one and keeps no `COLLAPSED` result; `Diagnosis::collapsed` names them (report
   `collapsed`, the CLI's `degenerate`).  A drag (`retry` off) is not judged.
+  **A tangency at a cusp is no tangency** (#70, `solve::at_cusps`): where a curve or a spline
+  stops, `C′ = 0`, its row holds for every line through the point, so a tangency whose contact
+  stands there is listed with the collapsed and judged as they are, the message naming the cusp
+  (`tests/cusps.rs`).
   `tests/collapsed_side.rs`, `tests/collapsed_tangent.rs`, `tests/collapsed_mirror.rs` and
   `tests/collapsed_space.rs` are the gates.
 - `Horizontal`/`Vertical` level a line; a `Level` along a view's own axis levels a *pair of

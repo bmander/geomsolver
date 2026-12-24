@@ -4015,10 +4015,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                     // a curve. Shorter, a step lands where the two stand nearly parallel and is read
                     // there; turned still at the least step, the meeting is refused, not run through.
                     // But beside a double cone's tip a gradient turns about with no touch, and the
-                    // march goes on
+                    // march goes on; **as it does where the two stand well apart at the least step**:
+                    // over one so short a normal turns through less than a whole step's turn
+                    // (`STEP_TURN`), so two parallel within it meet at no more than that at its ends.
+                    // The crossed tori's sheets turn about at their creases meeting at 40° to 90°,
+                    // and refused there, their cut's mesh was left open
                     if !tips.iter().flatten().any(|c| distance(c.2,middle) <= h) {
                         if h > h0*SHORTEST { h /= 2.; continue }
-                        return Err(shallow(middle))
+                        if sp.max(sq) <= (1.-STEP_TURN*STEP_TURN).sqrt() { return Err(shallow(middle)) }
                     }
                     facing = !facing;
                 }

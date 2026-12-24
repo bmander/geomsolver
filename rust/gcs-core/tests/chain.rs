@@ -246,12 +246,12 @@ c := point hint((5, 5))
         nobody.sketch.children(EntRef::line(0))[1],
         "the arc starts at the line's minted end"
     );
-    // with a name-link on one side there is no kind to read a boundary field off, so the
-    // declared side must say where they meet — that refusal stays
-    let named_side = "p1 := point hint((0, 0))\np2 := point hint((10, 0))\nc := point hint((5, 5))\n\
-                      k := arc(center: c, start: p1, end: p2) hint(r: 5)\n\
-                      (t := line(p1)) -> tangent k\n";
-    refuses(named_side, "neither");
+    // with a name-link on one side it is that link's declaration which names the point (#35)
+    let named_side = read("p1 := point hint((0, 0))\np2 := point hint((10, 0))\n\
+                           c := point hint((5, 5))\n\
+                           k := arc(center: c, start: p1, end: p2) hint(r: 5)\n\
+                           (t := line(hint((-9, 9)))) -> tangent k\n");
+    assert_eq!(named_side.sketch.arcs[0].start, named_side.sketch.lines[0].p2);
 }
 
 /// An open chain's first entry and last exit are not joints, and nothing need name them: an
@@ -688,8 +688,8 @@ a := line(p1, p2)
 }
 
 /// **Threading is a statement, not an inference.**  The retired corner word says where the
-/// marker is; a marker between two names has no declared side to thread; and a loop is a
-/// thread, so `close` without one is refused.
+/// marker is; a marker between two names threads what their declarations say (#35,
+/// `tests/threads.rs`); and a loop is a thread, so `close` without one is refused.
 #[test]
 fn threading_is_written_never_inferred() {
     let base = "\
@@ -703,7 +703,9 @@ k := arc(center: c, start: p1, end: p2) hint(r: 5)
 }
 ";
     refuses(&format!("{base}a to k\n"), "`to` is retired");
-    refuses(&format!("{base}a -> k\n"), "names the point where they meet");
+    // `a` ends where the arc does, so the corner is there already and the marker adds nothing
+    let (without, with) = (read(base), read(&format!("{base}a -> k\n")));
+    assert_eq!(with.sketch.topology_key(), without.sketch.topology_key());
     refuses(
         "p1 := point hint((0, 0))\np2 := point hint((10, 0))\np3 := point hint((5, 9))\n\
          (a := line(p1, p2)) -> (b := line(p2, p3)) equal close\n",
@@ -1086,11 +1088,14 @@ fn a_corner_onto_existing_geometry() {
         "a line leaving a circle tangent is stated at the line's end"
     );
 
-    // a corner whose declared side does not say where they meet has nothing to thread
-    refuses(
-        &format!("{base}(t := line(p3)) -> tangent k\n"),
-        "names the point where they meet",
-    );
+    // a corner whose declared side does not say where they meet is where the named one says
+    // it is, in its own declaration (#35)
+    let e = read(&format!("{base}(t := line(p3)) -> tangent k\n"));
+    assert_eq!(e.sketch.lines.last().unwrap().p2, e.sketch.arcs[0].start);
+    let c = e.sketch.user_constraints().into_iter()
+        .find(|c| matches!(c.kind, CKind::TangentLineCircleAt | CKind::TangentArcLine))
+        .expect("the at-form");
+    assert_eq!(c.contact_point(&e.sketch), Some(e.sketch.arcs[0].start as usize));
 }
 
 /// **Every threadable pair mints its corner**, whichever side builds first: `thread` names the

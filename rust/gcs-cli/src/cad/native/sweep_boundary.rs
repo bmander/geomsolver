@@ -17,7 +17,7 @@
 use super::*;
 use super::kernel::{Cell,Patterned};
 use gcs_core::{model::{Sketch,SolidDef},motion::Family,
-    solid::{admission::Admission,cad,contracts,MaterialField,Millimetres,ProbeState,SpatialField,SweepContacts}};
+    solid::{admission::Admission,cad,contracts,MaterialField,Millimetres,ProbeState,SweepContacts}};
 use gcs_core::brep::swept::trace::{Band,Columns,Layout,Sample,Station,TraceError,Tracer,Withheld,marked};
 pub(crate) use gcs_core::brep::swept::trace::{Inside,Sheet};
 use gcs_core::brep::swept::trace::Rows;
@@ -288,7 +288,7 @@ impl SweptCut {
 /// The candidate sheet of one swept solid against a native blank (`sheet_beside`), read from the
 /// sketch here.
 #[cfg(test)]
-pub(crate) fn swept_sheet(session: &Session,sk: &Sketch,swept: usize,blank: c_int,field: &Millimetres<SpatialField>,
+pub(crate) fn swept_sheet(session: &Session,sk: &Sketch,swept: usize,blank: c_int,field: &Millimetres<MaterialField>,
     tolerance: Option<Tolerance>) -> Result<Fitted,ExportRefusal> {
     sheet_beside(session,&SweptCut::read(sk,swept)?,&|| Ok(blank),field,tolerance)
 }
@@ -303,7 +303,7 @@ pub(crate) fn swept_sheet(session: &Session,sk: &Sketch,swept: usize,blank: c_in
 /// built, then the clearance asked, and what the two said said in that order — only the
 /// clearance's where it refuses, as asking it first would have.
 fn sheet_beside(session: &Session,cut: &SweptCut,blank: &dyn Fn() -> Result<c_int,ExportRefusal>,
-    field: &Millimetres<SpatialField>,tolerance: Option<Tolerance>) -> Result<Fitted,ExportRefusal> {
+    field: &Millimetres<MaterialField>,tolerance: Option<Tolerance>) -> Result<Fitted,ExportRefusal> {
     let (name,scale) = (&cut.name,cut.scale);
     let clock = std::time::Instant::now();
     let cutter = session.cutter(&cut.recipe).at(Stage::Clearance)?;
@@ -442,7 +442,7 @@ pub(crate) fn construct_swept_body(session: &Session,sk: &Sketch,body: usize,rec
     if let Admitted::Already(admission) = admitted { presented(admission)?; }
     // What the sketch says of the blank and the cuts, read here; where it cannot be read, an
     // admission to be made is made first, and its refusal is the one reported.
-    let read = || -> Result<(Millimetres<SpatialField>,Vec<usize>,Vec<SweptCut>),ExportRefusal> {
+    let read = || -> Result<(Millimetres<MaterialField>,Vec<usize>,Vec<SweptCut>),ExportRefusal> {
         let (field,_) = Millimetres::static_remainder(sk,body,cad::AXIS_TOLERANCE).at(Stage::Blank)?;
         let mut distinct: Vec<usize> = recipe.sweeps.iter().map(|s| s.swept).collect();
         distinct.sort(); distinct.dedup();

@@ -146,6 +146,42 @@ Q coincident(t == 0deg) contact
     }
 }
 
+/// **A flank generated under a drive meshes as it was cut** (#398 G): the pinion's flank cut with
+/// the gear driven, its roll `t + A sin 2t` where the pinion's is `t`, a pair of varying ratio.
+/// The mesh itself is on no drive, so where the two touch the gear stands where the law put it,
+/// and its lag — the pair's error against the drawn ratio — is `A sin 2φ`, along a line all the
+/// same.  The two driven alike cut the flank no drive cuts, at another pace: no lag.
+#[test]
+fn a_flank_cut_under_a_drive_lags_by_its_law() {
+    const A: f64 = 4.0;
+    let pair = |pinion: &str| format!("param t: Angle over (-40deg, 40deg)\n{MESH}\
+cut_gear := frame
+cut_gear turns(-0.5) gear_ax
+fix(value == t + {A}deg * sin(2 * t)) cut_gear
+cut_pinion := frame
+cut_pinion turns(1) pinion_ax
+fix(value == {pinion}) cut_pinion
+pinion_flank := envelope(boundary(flank) over t, under: cut_gear, seen_from: cut_pinion)
+contact := meshing(pinion_flank, boundary(flank) over t in (-20deg, 20deg), under: gear_turn, seen_from: pinion_turn)
+Q := point hint((0, 48, 0))
+Q coincident(t == 0deg) contact
+");
+    let law = |phase: f64| A * (2.0 * phase.to_radians()).sin();
+    let alike = format!("t + {A}deg * sin(2 * t)");
+    for (pinion, lag) in [("t", &law as &dyn Fn(f64) -> f64), (alike.as_str(), &|_: f64| 0.0)] {
+        let e = solved(&pair(pinion));
+        let (apex, axis) = (at(&e, "apex"), unit(sub(at(&e, "C"), at(&e, "apex"))));
+        let t = traced(&e.sketch, "contact", 24);
+        assert_eq!(t.found().count(), 25, "{pinion}");
+        for s in t.found() {
+            let want = lag(s.place.phase);
+            assert!((s.place.lag - want).abs() < 1e-9, "{pinion}: {want} {s:?}");
+            assert!(s.line, "{pinion}: cut from the gear's flank, it touches along a line: {s:?}");
+            holds_together(s, apex, axis);
+        }
+    }
+}
+
 /// **A mismatched pair touches at a point.** The pinion's cutter is the gear's flank grown about M
 /// (its radius 25 % larger, its blades as lean): the two cones share the generator through M and
 /// their normal along it and nothing else, so the bearing is that line and the contact a point on
