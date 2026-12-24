@@ -281,7 +281,7 @@ unless a rule names another.
     from twisting) has no spelling, so such a beam is free to twist about its own line, and said
     so.
   - **A factor of safety leaves out the twist's shear**, and stress is read on Euler–Bernoulli's
-    terms (no shear stress). The failure criterion is still the open decision's.
+    terms (no shear stress). Its failure criterion is the material's to state (decided, below).
   - **NAFEMS FV2** (the pin-ended double cross) waits on its published values in hand, and on a
     pin: every joint is rigid.
   - **No load at a moment**: a scenario's load is a force.
@@ -1310,6 +1310,18 @@ unless a rule names another.
   - **Words for the answer**: which scenario's requirement governs, and what the ledger counts
     where a bound is slack and a number is left to the objective.
 
+- **The epic's last open decisions, decided** (#510), by the owner. The first and the third are
+  decided and not yet built.
+  - **A failure criterion is a property of the material**, not an argument to `safety`: how a
+    material fails is the material's. One that states none is read by von Mises, as every
+    material is today.
+  - **A load in a moving drawing**, at an instant of its motion or the worst over an interval, is
+    deferred until a real design needs it. A scenario is read over the solved drawing as it stands.
+  - **A component of stress at a point is to be a requirement's output**, which NAFEMS LE10's
+    target needs, and LE10 is its gate. Any other new word waits.
+  - **The scenario chosen in the page is view state**: it is written neither in the model nor in
+    `.svd`, where the epic first put it ([app.md](app.md), "The scenario chooser").
+
 - **A material is a model value** (#510 P3, §6.9 [0.165]): `model::Material`, a name and the
   properties stated of it (`model::Property`: `E`, `nu`, `rho`, `yield`).  `Sketch::materials`
   holds the document's materials by absolute name (`steel`, `p.al` inside an instance), and
@@ -1799,7 +1811,7 @@ unless a rule names another.
     frame's answers are the core's own, held to the closed forms (`tests/beams.rs`). NAFEMS FV2
     waits.
   - **NAFEMS LE10's target** is a component of stress at a point, which no output word reads
-    (an open decision of the requirement words).
+    (to be added: "The epic's last open decisions", above).
   - **NAFEMS FV52's supports** are published two ways, the lower edges or the middle plane's.
     The case waits for the publication in hand, and `plate_modes.sv` is the same physics with
     supports under which the answer is exact.
