@@ -348,8 +348,14 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
                     false => format!(". The one to drop may be any that place the same: {}",
                         listed(others)),
                 };
+                // two points made one in space where one is an origin of another view: the row
+                // past them is the third a point of this view cannot take
+                let origin = rows.iter().map(|(c, _)| *c).chain([c])
+                    .filter(|c| c.kind == CKind::Coincident3)
+                    .find_map(|c| crate::program::origin_of_another(sk, &c.entities(), &named))
+                    .unwrap_or_default();
                 out.push(Diag::new(Code::E109, site.span, Some(site.stmt),
-                    past("states", &text(c), &beside) + &others));
+                    past("states", &text(c), &beside) + &origin + &others));
             }
             continue;
         }

@@ -152,11 +152,30 @@ member — projects every object under it in one picture (#940): an assembly's e
 dashed where another stands between it and the eye, a line two parts share drawn once. Each part
 keeps its own classes and `data-path`, so a style for one part still finds it, and the parts stay
 separate objects in `--step-assembly`. Its `dimensions` are the assembly's overall width and
-height. A scope holding no object is refused. `from` accepts `front`, `back`, `right`, `left`,
+height. A scope holding no object is refused.
+**A view or a section of several**, each a solid or a scope, is one picture of them too, and of
+nothing it does not name (#315): `section ga(m.axle.body, m.carrier.body, m.stator) from right cut
+m.std.side at (210mm, 160mm)` is an assembly's general arrangement cut through its axis. All are of
+one model. `from` accepts `front`, `back`, `right`, `left`,
 `top`, `bottom`, `isometric`, or a model plane path; omitted, it means `front`. Projection uses Solvent's
 world axes: the front plane has horizontal X and vertical Z. A section additionally names
 a cutting plane and must be viewed parallel to it. Views retain source face paths, distinguish
 hidden edges, and suppress tessellation seams.
+
+**A section's cut faces are hatched** where a style says how (#315): `hatch: ANGLE PITCH`, the
+lines' angle in degrees from the page's horizontal, counter-clockwise, and how far apart they stand
+on the paper. `style .section { hatch: 45 2mm }` hatches every part cut, and a part's own rule its
+own, so parts that touch read apart; an empty `hatch:` leaves one plain, as a draughtsman leaves a
+shaft or a bolt:
+
+```
+style .section { hatch: 45 2mm }
+style m.rotor { hatch: -45 1.5mm }
+style m.axle { hatch: }
+```
+
+The lines are drawn in the part's colour at half its outline's weight, and are the page's: parts
+hatched alike run on into each other. A face lying in the plane, which nothing cuts, is not hatched.
 
 `isometric` is a drawing camera, with horizontal axis `(1, -1, 0)` and vertical axis
 `(1, 1, 2)`, both normalized. It needs no model point, ground constraint, or plane. Keep
@@ -232,8 +251,8 @@ Class selectors refer to renderer-provided roles, such as `.visible`, `.hidden`,
 component/member scope. Explicit geometry selectors must resolve; a misspelling is an error.
 Later rules override properties they state. Geometry-specific rules override implicit roles.
 
-Properties are `color` (#RGB, #RRGGBB, or #RRGGBBAA), `width`, `dash`, and `display`
-(`none`, `inline`, or `geometry`), and a part's `fill` (below). A semicolon separates
+Properties are `color` (#RGB, #RRGGBB, or #RRGGBBAA), `width`, `dash`, `hatch` (a section's cut
+face, above), and `display` (`none`, `inline`, or `geometry`), and a part's `fill` (below). A semicolon separates
 properties; an empty `dash:` means a solid stroke. Comments start with `//`; strings support
 escaped quotes, backslashes, and `\n`.
 Unknown statements, properties, invalid values, and duplicate model/sheet/view names are errors.

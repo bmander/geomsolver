@@ -35,7 +35,13 @@ freedom), and only otherwise does the energy's first statement carry the transve
 `H = 0` (`variational::rows`/`kernel`, `KernelKey::Stationary`) — when `stationary_length` finds
 one (`Energy::stationary`); else the length is `unsettled`, stated no row (one sent the solve after
 ever longer ropes) and left a freedom, W114. A held row pressing a curve of held length that is not a peg is E040 (a corner,
-never a tangency); with the length free it is what sets it. **The corner on a held line is
+never a tangency); with the length free it is what sets it. **Held is having no freedom left, not the
+`fix`** (#130): against a curve of held length a row's other geometry is held where no motion the
+rows reading no free curve leave moves it (`Sketch::placed`, a null space where those rows, solved
+alone, put it), so a point placed by its dimensions is a peg and a line placed by them E040, as
+fixed ones are. A placed peg's place is a constant read off the pose (`Sketch::pegs_placed`, part of
+`solve::reads_pose`), read again as a solve goes. One placed only against a free
+end is not placed. **The corner on a held line is
 `rope touches rod`** (#149, `CKind::CurveTouchesLine`, `built`, 0 rows, refused a claim): a
 **slide** (`shoot::Stop::Slide(k)`, a peg is `Stop::Peg`; `CurveE::slides`, `Energy::slides`), its
 place on the line `σ` one more unknown of the BVP and `(λ⁺ − λ⁻)·d = 0` (no force along it) one
@@ -54,7 +60,10 @@ curve's definition (keyed by its terms and peg and slide counts), its stops and 
 `Sketch::variational`; `seed_extremals` then seeds lengths (a row's number, else `H = 0` by
 bracketing above the chord) and contacts left at 0. The verdict (`extremal::verdict`: Legendre,
 conjugate points as sign changes of `det ∂p/∂λ₀`, the Hessian in pegs' places and a free length)
-is `Diagnosis::extrema` (`unsolved` where no shape is found), reported by the CLI, the JSON
+is `Diagnosis::extrema` (`unsolved` where no shape is found, a length under the chord's among
+them; `degenerate` for a **taut** curve, #133: a length within `shoot::TAUT` of the chord with no
+stop on the way is the segment between the ends, stated and not solved for — nothing unbounded is
+integrated — its frame the segment's over the ends), reported by the CLI, the JSON
 (`[id, verdict, asked]`) and the app's marks. `length(L) s` on a spline stays `SplineLength`
 (`integral.rs`). `std.shapes.hangs(L) k` is a word. `tests/{extremal,catenary,slide,minimize,spline_length}.rs`
 are the gates. **A free curve is an edge** [0.96]: it runs between the two points it is written
@@ -439,8 +448,9 @@ curve has its Jacobian in the profile's columns against central differences; and
   them. Knot insertion is homogeneous; a deleted control point takes its weight (`graft`). The
   trailer's entries are `syntax::Weight`s, settled over the scope by expansion (E103 if not a
   positive plain number). The recipe writes `"weights"`, so the profile is `BSpline::rational` in
-  our kernel and in OCCT's (`solvent_cad_bspline` takes a weights pointer). `nurbs.sv`,
-  `tests/weighted_spline.rs`.
+  our kernel and in OCCT's (`solvent_cad_bspline` takes a weights pointer). Our kernel sweeps one
+  whose weights make it a circle's arc as that arc (#718; the kernel's `topology.md`): the dome of
+  `nurbs.sv` is a sphere. `nurbs.sv`, `tests/weighted_spline.rs`.
 - **A spline over points in space is a curve traced in space** (#363 S3, [0.126]): route (b) of
   the issue, a representation and never a meaning.  `entities::splines_in_space` (in `holds`,
   once every membership is in, before E060 is asked) makes a spline with a control point no plane
@@ -625,8 +635,14 @@ curve has its Jacobian in the profile's columns against central differences; and
   (`point_line_distance`); an **orientation predicate** — `ccw(a, b, x)`, no residual, enforced
   only at the **anchor** by reflect-and-resolve, with deterministic restarts (fixed-seed
   `rng::Rng`, scaled by the entity formals' coordinates and *nothing else*) when there is no
-  pose; and a **seed**.  Continuity carries the branch elsewhere — one warm-started march, and a
-  body with predicates never trusts a direct solve *from the seeds* at the target.  A carried
+  pose; and a **seed**. **The home is a place every predicate can be read** (#9): an answer with two
+  of its three points together satisfies the rows and is the collapsed block, never the home
+  (`locus::settle`, `Home::Lost`), so the next start is tried; one collinear with its points apart
+  is kept only where no start does better. A body's point with no seed starts where a drawing's
+  does, apart from every other (`entities::scatter`): started together, two points the rows treat
+  alike never part. `trace::an_unseeded_cell_never_folds_flat`. Continuity carries the branch
+  elsewhere — one warm-started march, and a body with predicates never trusts a direct solve *from
+  the seeds* at the target. A carried
   branch is **kept**: each contact's pose is remembered and the next evaluation *resumes*,
   trusted only as far as `locus::continues` checks it against the tangent `∂C/∂(u, θ)`
   predicted; a failure falls back to the anchor and full march.  A pose is addressed by *where

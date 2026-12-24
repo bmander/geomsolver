@@ -191,7 +191,9 @@ note) does not name. Such a statement is refused whole where one of its edges is
 general note is every edge, and half of it is not the note; the faces said are what a block over
 the faces leaves out (`when`, "pick edges by the faces they lie between" in the primer).
 `tests/mixed_vertices.rs` (`an_edge_the_general_note_cannot_build_is_said_by_its_faces`) is the
-gate.
+gate. A look read from the field, and a measure, say it in the same words (`cad::said`, which
+`solid::field_only_reasons` calls too), and a refusal is placed at the round through them:
+`refused::backticked` reads a chain on past the faces (#387).
 
 **Where edges of both turns meet at a vertex** (#962's 8c, [0.226]: "all edges R1.5" on a stock
 block). At a vertex of three faces whose edges are not all of one turn, one edge is alone in its

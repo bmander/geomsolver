@@ -162,6 +162,65 @@ fn a_peg_drapes_the_rope_in_a_corner() {
     assert_eq!(verdicts(&mut e), ["minimum"]);
 }
 
+/// The `fix`ed peg's twin, its point placed by its dimensions from the rope's end.
+const PLACED: &str = "\
+  length(150) rope
+  foot := point hint((40, 5))
+  peg := point hint((45, -30))
+  a horizontal foot
+  a distance(50) foot
+  foot vertical peg
+  foot distance(40) peg
+  peg coincident rope
+";
+
+fn placing(lines: &str) -> String {
+    ROPE.replace("use std.solids\n", "use std.place (horizontal, vertical)\n")
+        .replace("  length(150) rope\n", lines)
+}
+
+/// **What holds a peg is that it cannot move, not the word that holds it** (#130): placed by its
+/// dimensions, the point presses the rope as one a `fix` holds — the same two catenaries, nothing
+/// free and nothing in conflict — and it follows its dimensions when they change.
+#[test]
+fn a_peg_placed_by_dimensions_drapes_the_rope_as_a_fixed_one_does() {
+    for drop in [40.0, 55.0] {
+        let mut e = solved(&placing(&PLACED.replace("(40) peg", &format!("({drop}) peg"))));
+        let half = (75.0, (50.0, -drop));
+        let left = catenary((0.0, 0.0), half.1, half.0);
+        let right = catenary(half.1, (100.0, 0.0), half.0);
+        let o = off(&e.sketch, 0, |x| if x <= 50.0 { left(x) } else { right(x) });
+        assert!(o < 1e-9, "off the two catenaries by {o}");
+        assert_eq!(dof(&mut e), 0);
+        assert_eq!(verdicts(&mut e), ["minimum"]);
+    }
+}
+
+/// A line resting on a rope draped over a placed peg reads the rope where the peg came to, not
+/// where it was seeded.
+#[test]
+fn a_contact_reads_a_placed_peg_where_it_stands() {
+    let mut e = solved(&placing(&format!(
+        "{PLACED}  bead := point hint((20, -60))\n  fix((20, -200)) low\n  low := point\n  \
+         low vertical bead\n  bead coincident rope\n",
+    )));
+    let left = catenary((0.0, 0.0), (50.0, -40.0), 75.0);
+    let bead = e.sketch.point_xy(crate::common::ent(&e, "bead").i());
+    assert!((bead.0 - 20.0).abs() < 1e-9 && (bead.1 - left(20.0)).abs() < 1e-8, "{bead:?}");
+    assert_eq!(dof(&mut e), 0);
+}
+
+/// Let one of its dimensions go and the point is a bead: it moves onto the rope, which hangs as
+/// if it were not there.
+#[test]
+fn a_point_with_freedom_left_is_no_peg() {
+    let e = solved(&placing(&PLACED.replace("  foot distance(40) peg\n", "")));
+    let y = catenary((0.0, 0.0), (100.0, 0.0), 150.0);
+    let bead = e.sketch.point_xy(crate::common::ent(&e, "peg").i());
+    assert!((bead.1 - y(50.0)).abs() < 1e-8, "{bead:?}");
+    assert!(off(&e.sketch, 0, y) < 1e-9);
+}
+
 /// **A line drawn tangent to the rope moves to touch it**: the line is free, so the tangency is
 /// the drawing's — read through the rope as any curve's contact — and presses on nothing: the
 /// rope hangs as the catenary, the line keeps the freedoms the tangency leaves it.
@@ -195,6 +254,14 @@ fn a_held_line_tangent_to_the_rope_is_refused() {
     let src = ROPE.replace(
         "  length(150) rope\n",
         "  length(150) rope\n  f0 := point\n  f1 := point\n  fix((20, -40)) f0\n  fix((90, -40)) f1\n  floor := line(f0, f1)\n  rope tangent floor\n",
+    );
+    let (_, d) = read(&src);
+    assert!(d.iter().any(|m| m.starts_with("E040") && m.contains("corner")), "{d:?}");
+    // and so is one its dimensions hold there (#130)
+    let src = placing(
+        "  length(150) rope\n  floor := line(hint((0, -40)), hint((90, -45)))\n  \
+         a vertical floor.p1\n  a distance(40) floor.p1\n  length(100) floor\n  \
+         horizontal floor\n  rope tangent floor\n",
     );
     let (_, d) = read(&src);
     assert!(d.iter().any(|m| m.starts_with("E040") && m.contains("corner")), "{d:?}");
@@ -360,6 +427,58 @@ fn a_rope_too_short_to_reach_is_unsolved() {
     assert!(e.sketch.curve_polyline(0).is_empty());
 }
 
+
+/// **A taut rope** (#133): as long as the distance between its ends, it is the segment between
+/// them, the only curve of that length.  Solved, nothing free and nothing in conflict; the
+/// verdict is `degenerate`, there being no neighbour of its length to compare it with.
+#[test]
+fn a_taut_rope_is_the_segment_between_its_ends() {
+    for (b, len) in [((100.0, 0.0), 100.0), ((30.0, 40.0), 50.0), ((1.0, 1.0), 2f64.sqrt())] {
+        let src = ROPE
+            .replace("fix((100, 0)) b", &format!("fix(({}, {})) b", b.0, b.1))
+            .replace("length(150)", &format!("length({len})"));
+        let mut e = solved(&src);
+        let stray = samples(&e.sketch, 0).iter().enumerate()
+            .map(|(i, p)| {
+                let u = i as f64 / 400.0;
+                (p.0 - u * b.0).hypot(p.1 - u * b.1)
+            })
+            .fold(0.0, f64::max);
+        assert!(stray < 1e-9 * len, "{len}: off the segment by {stray}");
+        assert_eq!(dof(&mut e), 0);
+        let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+        assert!(d.over.is_empty(), "{d:?}");
+        assert_eq!(verdicts(&mut e), ["degenerate"]);
+        assert!(!e.sketch.curve_polyline(0).is_empty());
+    }
+}
+
+/// A point held to a taut rope is on the segment, and a free line drawn tangent to it comes to lie
+/// along it.
+#[test]
+fn what_reads_a_taut_rope_reads_the_segment() {
+    let src = ROPE.replace(
+        "  length(150) rope\n",
+        "  length(100) rope\n  m := point hint((40, -10))\n  m coincident rope\n  \
+         a distance(30) m\n",
+    );
+    let mut e = solved(&src);
+    let m = e.sketch.point_xy(crate::common::ent(&e, "m").i());
+    assert!((m.0 - 30.0).hypot(m.1) < 1e-7, "{m:?}");
+    assert_eq!(verdicts(&mut e), ["degenerate"]);
+    assert_eq!(dof(&mut e), 0);
+
+    let src = ROPE.replace(
+        "  length(150) rope\n",
+        "  length(100) rope\n  floor := line(hint((20, -10)), hint((90, -15)))\n  \
+         rope tangent floor\n",
+    );
+    let e = solved(&src);
+    let l = &e.sketch.lines[0];
+    for p in [l.p1, l.p2] {
+        assert!(e.sketch.point_xy(p as usize).1.abs() < 1e-7);
+    }
+}
 
 /// A line drawn tangent to the rope and the rope's free end are one figure, whichever is dragged:
 /// dragging the end re-hangs the rope and carries the line with it, and dragging the line moves it

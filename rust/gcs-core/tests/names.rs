@@ -425,3 +425,29 @@ fn a_value_reading_a_field_of_an_instance_not_drawn_names_the_instance() {
     assert!(d.iter().any(|m| m.contains("no such entity: `redboard`")), "{d:?}");
     assert!(e.sketch.free_vars.is_empty(), "{:?}", e.sketch.free_vars);
 }
+
+/// **A value written as the name of what is drawn** (#318): `O := std.origin` says what
+/// `std.origin` is and that `:=` gives it no second name, and what names `O` says nothing.
+#[test]
+fn a_value_naming_geometry_says_what_it_names() {
+    let part = "component Part(c: point) {\nd := point hint((5, 1))\nc distance(5mm) d\n}\n";
+    for (named, what) in [
+        ("std.origin", "a point"), ("std.x", "an axis"), ("std.front", "a plane"),
+        ("std.front.u", "an axis"), ("std.front.origin", "a point"),
+        ("a", "a point"), ("l", "a line"), ("l.p1", "a point"),
+    ] {
+        let (_, d) = read(&format!(
+            "{BASE}{part}in std.front {{\nl := line(a, c)\nO := {named}\nO distance(5) b\n\
+             m := line(O, b)\nlength(5) m\n}}\ni := Part(c: O)\n"));
+        assert_eq!(d.len(), 1, "{named}: {d:?}");
+        assert!(d[0].starts_with("E103") && d[0].contains(&format!("`{named}` is {what}, and `O := …`")),
+            "{named}: {d:?}");
+    }
+    // a number of what is drawn, and a name for nothing, are what they were; and quiet downstream
+    for (text, says) in [("l.p1.x", "`l.p1.x` is not a number here"), ("nosuch", "no such entity: `nosuch`")] {
+        let (_, d) = read(&format!(
+            "{BASE}in std.front {{\nl := line(a, c)\nO := {text}\nO distance(5) b\n}}\n"));
+        assert_eq!(d.len(), 1, "{text}: {d:?}");
+        assert!(d[0].contains(says), "{text}: {d:?}");
+    }
+}

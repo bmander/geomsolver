@@ -204,7 +204,8 @@ fn faces_apart(r: &Reading, c: f64, beyond: bool, d: f64) -> Vec<Fv> {
             let (past, (s, g)) = body.carried_past(fi, x);
             let side = (c * sigma * s, scale(g, c * sigma));
             let Some((e, off, at)) = past else { return (c * s.abs(), scale(g, c * s.signum())) };
-            let next = body.faces_of(e).iter().copied().find(|&h| h != fi && chain.contains(&h));
+            // (the edge is round its surface's pieces, one of which bounds it, #952)
+            let next = body.faces_of(e).iter().copied().find(|&h| !body.same_surface(h, fi) && chain.contains(&h));
             match next {
                 Some(h) if body.seam(e) => {
                     if !toward.contains(&h) || body.patch_distance(h, x) >= d {

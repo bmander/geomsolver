@@ -6,6 +6,7 @@
 use crate::common::{at_path as ent, read, read_solved as solved, refused};
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
 use gcs_core::model::Sketch;
+use gcs_core::solid::faces::face_paths;
 use gcs_core::solve::{solve, SolveOpts};
 use gcs_core::system::System;
 
@@ -339,4 +340,60 @@ in std.front {{
     read(&doc("u horizontal next.u"));
     refused(&doc("e := Edge(u, u[2])"), "E021", "reach a neighbour", "u[2]");
     refused(&doc("t := Twice(u, u[2])"), "E021", "reach a neighbour", "u[2]");
+}
+
+/// **A named chain in a ring is a loop in every copy** (#314): `tri[i]` is swept as the section
+/// `face(ab[i], bc[i], ca[i])` is — the same volume, and its walls called by the links' own names,
+/// with no index, where a face listing the copies' edges calls its by them.  Three teeth of base 2
+/// whose tips stand 12 out, 2 deep.
+#[test]
+fn a_named_chain_in_a_ring_is_a_section_in_every_copy() {
+    let doc = |section: fn(&str) -> String| format!("
+unit mm
+use std
+use std.place (horizontal)
+use std.solids
+use std.solids (union)
+in std.front {{
+  o := point
+  fix((0, 0)) o
+  ring 3 about o {{
+    a := point hint((10, -1))
+    b := point hint((10, 1))
+    c := point hint((12, 0))
+    o distance(10) a
+    o distance(10) b
+    o distance(12) c
+    a distance(2) b
+    tri := (ab := line(a, b)) -> (bc := line(b, c)) -> equal
+           (ca := line(c, a)) -> close
+  }}
+  o horizontal c[0]
+  t0 := solid(std.solids.Prism({}, from: 0mm, to: 2mm))
+  repeat 2 as i {{
+    private tooth := solid(std.solids.Prism({}, from: 0mm, to: 2mm))
+    tooth union t0
+  }}
+}}
+", section("0"), section("i + 1"));
+    let made = |src: &str| {
+        let (_, sk) = solved(src);
+        let i = sk.solid_called("t0").unwrap();
+        let s = sk.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::from_unit(0.0)).unwrap();
+        let mut names: Vec<String> =
+            face_paths(&sk, i).iter().map(gcs_core::solid::faces::FacePath::text).collect();
+        names.sort();
+        (s.volume(), names)
+    };
+    let (volume, names) = made(&doc(|i| format!("tri[{i}]")));
+    let (listed, by_copy) = made(&doc(|i| format!("face(ab[{i}], bc[{i}], ca[{i}])")));
+    let want = 3.0 * (12.0 - 99f64.sqrt()) * 2.0;
+    assert!((volume - want).abs() < 1e-6 && (listed - want).abs() < 1e-6, "{volume} {listed}");
+    for tooth in ["", "tooth[0].", "tooth[1]."] {
+        for wall in ["ab", "bc", "ca", "near", "far"] {
+            assert!(names.contains(&format!("{tooth}{wall}")), "{tooth}{wall}: {names:?}");
+        }
+    }
+    assert_eq!(names.len(), 15);
+    assert!(by_copy.contains(&"tooth[1].bc[2]".to_string()), "{by_copy:?}");
 }

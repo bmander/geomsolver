@@ -198,3 +198,33 @@ fn the_shapes_derivatives_are_its_differences() {
     }
 }
 
+
+/// **A taut curve's derivatives are the segment's** (#133): the position, the tangent and the
+/// curvature over the ends, along what keeps it taut (the length following the ends).
+#[test]
+fn a_taut_curve_differentiates_as_the_segment() {
+    let mut k = Vec::new();
+    extremal::write(&lag("p.y", false), &[], 0, &mut k);
+    let taut = |b: [f64; 2]| [1.0, 2.0, b[0], b[1], (b[0] - 1.0).hypot(b[1] - 2.0)];
+    let (b, u, h) = ([31.0, 42.0], 0.3, 1e-4);
+    let f = extremal::kernel_frame(&k, u, &taut(b), 3);
+    let close = |a: f64, e: f64| assert!((a - e).abs() < 1e-8, "{a} is not {e}");
+    close(f.val.x, 10.0);
+    close(f.val.y, 14.0);
+    for c in 0..2 {
+        let at = |s: f64| {
+            let mut q = b;
+            q[c] += s * h;
+            extremal::kernel_frame(&k, u, &taut(q), 2).val
+        };
+        let (p, m) = (at(1.0), at(-1.0));
+        // over [u, a, b, L]: the end's column, the length's being nil along the segment
+        close(f.val.dx[3 + c], (p.x - m.x) / (2.0 * h));
+        close(f.val.dy[3 + c], (p.y - m.y) / (2.0 * h));
+        close(f.d1[0][3 + c], (p.dx[0] - m.dx[0]) / (2.0 * h));
+        close(f.d1[1][3 + c], (p.dy[0] - m.dy[0]) / (2.0 * h));
+        close(f.d2[0][3 + c], 0.0);
+    }
+    assert_eq!(f.val.d2, [0.0, 0.0]);
+    assert_eq!((f.val.dx[5], f.val.dy[5]), (0.0, 0.0));
+}

@@ -175,6 +175,79 @@ fn section_edges(renderer: &Renderer<'_>, page: PageFrame, cut: Basis) -> Vec<cr
     section_edges
 }
 
+/// The most lines a cut face is hatched with: past this a pitch is a mistake, not a hatching.
+const HATCH_LINES: f64 = 20_000.0;
+
+/// `Renderer::hatching`: each line crosses the cut face's edges, and between two crossings the
+/// whole stretch goes through material or none of it does, so its middle says which — asked just
+/// before and just behind the cut, so a face of the solid lying flush in the plane, which nothing
+/// cuts, is left plain.  Never by counting crossings: a line through a corner, or along an edge
+/// drawn in two pieces, would count wrong.
+pub(super) fn hatching(renderer: &Renderer<'_>, page: PageFrame, cut: Basis, angle: f64, pitch: f64)
+    -> Result<Vec<[(f64, f64); 2]>, String>
+{
+    let solid = renderer.solid;
+    let basis = solid.local_basis(page.basis());
+    let (n, eps) = (basis.normal(), solid.epsilon());
+    let depth = plane::dot(n, std::array::from_fn(|k| solid.local_basis(cut).o[k] - basis.o[k]));
+    let (s, c) = (angle.dsin(), angle.dcos());
+    // each edge as the hatching sees it: along its lines, and across them in pitches
+    let place = |p: [f64; 3]| {
+        let (x, y) = basis.view_coords(p);
+        (x * c + y * s, (y * c - x * s) / pitch - 0.5)
+    };
+    let edges: Vec<[(f64, f64); 2]> = section_edges(renderer, page, cut).iter()
+        .map(|e| [place(e.a), place(e.b)]).collect();
+    let (lo, hi) = edges.iter().flatten()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.1), hi.max(p.1)));
+    if edges.is_empty() { return Ok(Vec::new()) }
+    if !(hi - lo <= HATCH_LINES) {
+        return Err("its hatching is too fine for what it draws: a wider pitch".into());
+    }
+    // where each line crosses an edge, line by line
+    let first = lo.ceil();
+    let count = (hi.floor() - first + 1.0).max(0.0) as usize;
+    let mut crossed: Vec<Vec<f64>> = vec![Vec::new(); count];
+    for [a, b] in edges {
+        let (from, to) = (a.1.min(b.1), a.1.max(b.1));
+        let mut k = from.ceil();
+        while k <= to {
+            let t = if to > from { (k - a.1) / (b.1 - a.1) } else { 0.5 };
+            crossed[(k - first) as usize].push(a.0 + t.clamp(0.0, 1.0) * (b.0 - a.0));
+            k += 1.0;
+        }
+    }
+    let page_at = |along: f64, line: f64| {
+        let across = (line + 0.5) * pitch;
+        (along * c - across * s, along * s + across * c)
+    };
+    let through = |along: f64, line: f64| {
+        let (x, y) = page_at(along, line);
+        let p = step(basis.lift(x, y), n, depth);
+        solid.contains(LocalPoint(step(p, n, 2.0 * eps)))
+            && solid.contains(LocalPoint(step(p, n, -2.0 * eps)))
+    };
+    let mut out = Vec::new();
+    for (i, mut at) in crossed.into_iter().enumerate() {
+        let line = first + i as f64;
+        at.sort_by(f64::total_cmp);
+        // the stretches through material, those that touch run together
+        let mut run: Option<(f64, f64)> = None;
+        for w in at.windows(2) {
+            if w[1] - w[0] <= eps || !through(0.5 * (w[0] + w[1]), line) { continue }
+            run = match run {
+                Some((a, b)) if w[0] - b <= eps => Some((a, w[1])),
+                done => {
+                    out.extend(done.map(|(a, b)| [page_at(a, line), page_at(b, line)]));
+                    Some((w[0], w[1]))
+                }
+            };
+        }
+        out.extend(run.map(|(a, b)| [page_at(a, line), page_at(b, line)]));
+    }
+    Ok(out)
+}
+
 fn step(p: [f64; 3], d: [f64; 3], k: f64) -> [f64; 3] {
     [p[0] + k * d[0], p[1] + k * d[1], p[2] + k * d[2]]
 }

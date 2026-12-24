@@ -3311,7 +3311,12 @@ jumps. Gates: `swept_smooth::a_life_runs_on_through_a_periods_end_walked_back_wh
 `…::a_stretch_is_walked_by_its_length_smooth_across_its_chains_vertices`. Each run of pieces is cut where the contact changes
 shape — a fold entering a curve, or the pieces' adjacency changing (`Shape {fold, joined}`) — into
 bands, a curve's wall clipped at its fold and the band past it left out where it is buried
-(`Folding`), and each piece's wall fitted alone; two walls that share an edge or a corner are given
+(`Folding`), and each piece's wall fitted alone. **The fold on a curve is sought between the two
+points of it either side**, not by the fraction of the way between the curve's ends (#1119,
+`Smooth::clipped`, `across_chord`): false position on the chord between the two, each point the
+curve's in the plane across that chord. The fraction is met twice beside an end, the curve run on
+past it, and there a fold leaving the curve was lost (the spiroid's worm on 2.5° of taper, from a
+fraction of 0.994 on). Gate: `swept_smooth::a_fold_is_followed_to_where_it_leaves_its_curve`. Two walls that share an edge or a corner are given
 their rail, their touches, and their crossing beside the rail (`smooth::apart`, through `general`'s
 `beside_rails`). Observer turns preserve radius and height. Before looking
 for additional crossings, test each wall's Bézier span boxes against

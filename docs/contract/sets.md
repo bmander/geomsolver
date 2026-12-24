@@ -494,9 +494,15 @@ only, so past a crease or where another face cuts the face across, its whole sur
 tangent there, read the centres of a ball as wide as the end off its axis, the round a few tenths
 short of the ball beside the face (`tests/standing_ends.rs`). `BodyFaces::carried_past` carries the
 tangent plane past a seam only, a seam as near as the nearest edge (a patch's corner where a seam
-and a crease meet) still the one carried past. **Two faces lie on one surface where their surfaces
-are one and their outward normals one** (#994, `BodyFaces::same_surface`: the kernel's
-`fillet::one_surface`, `ssi::same` at the boundary's tolerance, read once a body, `surface_of`) —
+and a crease meet) still the one carried past. **The patch is the surface's, in every piece the
+face lies in** (#952, `BodyFaces::patch_rim`): a lug's side in two pieces either side of its own
+seam ends where neither goes on into the other, so where a plate's side runs on tangent into the
+nearer piece, that seam is what both are carried past beside the plate. Each carried past its own
+edges, the farther was carried past the corner at its far end, by the cylinder itself, and the
+plate's own points stood outside the lug: a ball along the plate's rim was refused as 1.17 past it
+(`rim_rounds::a_rim_running_on_into_a_lug_in_two_pieces_is_its_section_along_the_side`).
+**Two faces lie on one surface where their surfaces are one and their outward normals one** (#994,
+`BodyFaces::same_surface`: the kernel's `fillet::one_surface`, `ssi::same` at the boundary's tolerance, read once a body, `surface_of`) —
 one rule for the field's pieces of a surface (`BodyFaces::pieces`), a face going
 on along a piece of a run's own (`carries_on`), the plane's pieces below, the surfaces a reading
 lies on (`Reading::surfaces`), a face the ball stands on (`piece::held`) and the sides the kernel
@@ -508,8 +514,8 @@ half-space, a cylinder's, a cone's or a sphere's solid where its face bulges tha
 whole side is none) — read as no convex side, a projection onto it and a cylinder's offset as thin
 as a ball standing still alternated and failed, and the field read no centre there.  **Faces of the
 chain on one plane are one condition** (#994, `BodyFaces::one_per_plane`): a plane's side carried on
-past its patch is its own, whichever of its faces says it (a curved surface's carried past a piece
-by its tangent planes is that piece's own, so its pieces each say theirs), so a plate's top and the
+past its patch is its own, whichever of its faces says it (a curved surface's pieces
+say one side too, carried on past them all, but are few and left each to say it), so a plate's top and the
 caps the fills of its pockets' uprights leave on it, a chain of one face and four for each pocket,
 is one condition, not one a
 piece — each projection's active rows are chosen among every three (`project`), so a chain

@@ -2315,6 +2315,71 @@ part.band.near round(r: 2mm) part.band
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A measure asked of a solid that is not built is no success** (#387): `--where` says why, led by
+/// where the round that refused it is written, and the run exits 1, as JSON too.  A repeated
+/// block's solids are asked for as a reference writes them, all of them by the block's name, and
+/// one that is built is measured so.
+#[test]
+fn a_measure_of_a_solid_not_built_exits_non_zero_and_says_where() {
+    let dir = std::env::temp_dir().join(format!("solventc-where-exit-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("bands.sv");
+    std::fs::write(&source,"unit mm
+use std
+use std.solids (union)
+use std.rounds (round)
+in std.front {
+  o := point
+  fix((0.000000000000000, 0.000000000000000)) o
+  A := point
+  fix((-19.283628290596180, 22.981333293569339)) A
+  B := point
+  fix((19.283628290596180, 22.981333293569339)) B
+  ca := point
+  fix((-28.925442435894272, 34.471999940354010)) ca
+  cb := point
+  fix((28.925442435894272, 34.471999940354010)) cb
+  ct := point
+  fix((0.000000000000000, 15.000000000000000)) ct
+  t1 := point
+  fix((-16.482214527277044, 26.095480423620984)) t1
+  t2 := point
+  fix((16.482214527277044, 26.095480423620984)) t2
+  eo := circle(center: o) hint(r: 30)
+  fix(r == 30mm) eo
+  a1 := arc(center: ca, start: A, end: t1) hint(r: 15.0)
+  a2 := arc(center: ct, start: t2, end: t1) hint(r: 19.868897341174694)
+  a3 := arc(center: cb, start: t2, end: B) hint(r: 15.0)
+  k := line(A, B)
+  sg := face(k, a3, a2, a1)
+}
+repeat 2 as i {
+  disc := solid(std.solids.Prism(face(eo), from: -20mm, to: 20mm))
+  band := solid(std.solids.Prism(sg, from: -10mm, to: 10mm))
+  part := solid(disc)
+  band union part
+  part.band.near round(r: 2mm) part.band
+}
+").unwrap();
+    let path = source.to_str().unwrap();
+    let out = run(&[path,"--no-check","--where","part"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(),Some(1),"{said}");
+    for i in 0..2 {
+        assert!(said.contains(&format!("  where part: `part[{i}]` is not built: 33:3: ")),"{i}: {said}");
+    }
+    assert!(!said.contains("names nothing there") && !said.contains('#'),"{said}");
+    let json = run(&[path,"--no-check","--json","--where","part[1].volume"]);
+    let why = String::from_utf8_lossy(&json.stderr);
+    assert_eq!(json.status.code(),Some(1),"{why}");
+    assert!(why.contains("solventc: --where part[1].volume: `part[1]` is not built: 33:3: "),"{why}");
+    let out = run(&[path,"--no-check","--where","disc[1].volume"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(),Some(0),"{said}");
+    assert!(said.contains("  disc[1].volume = 113097"),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A `use` is looked for as `NAME.sv`, `NAME.step`, then `NAME.stp` in each directory, the
 /// document's own first and then its ancestors (#993 stage 2): in one directory the Solvent
 /// document wins, and a nearer exchange file wins over a farther document.
@@ -2531,5 +2596,32 @@ fn a_given_body_is_one_object_in_every_report() {
         assert!((span(|p| p.0) - w * px).abs() < 1e-3 && (span(|p| p.1) - h * px).abs() < 1e-3,
                 "{view}: {} × {}", span(|p| p.0) / px, span(|p| p.1) / px);
     }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Every pair of an assembly checked with no claim written (#539): the pairs that share material,
+/// each solid at its statement, as text and as data, and the exit code the document's own.
+#[test]
+fn an_assemblys_interference_is_reported_and_leaves_the_exit_code() {
+    let dir = std::env::temp_dir().join(format!("solventc-interference-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("pressed.sv");
+    std::fs::write(&file, "unit mm\nuse std\nuse std.solids (cut)\nin std.front {\n  o := point\n  \
+        fix((0, 0)) o\n  rim := radius(20mm) circle(center: o)\n  eye := radius(8mm) circle(center: o)\n  \
+        journal := radius(8.005mm) circle(center: o)\n}\n\
+        collar := solid(std.solids.Prism(face(rim, holes: eye), from: -10mm, to: 0))\n\
+        shaft := solid(std.solids.Prism(face(journal), from: -20mm, to: 10mm))\n").unwrap();
+    let path = file.to_str().unwrap();
+    let said = run(&[path, "--interference"]);
+    let text = String::from_utf8_lossy(&said.stdout);
+    assert_eq!(said.status.code(), Some(0), "{text}");
+    assert!(text.contains("interference: 2 solids, 1 pair (1 near): 1 sharing material"), "{text}");
+    assert!(text.contains("pressed.sv:11:1) and `shaft`"), "{text}");
+    let json = run(&[path, "--interference", "--json"]);
+    let json = String::from_utf8_lossy(&json.stdout);
+    assert!(json.contains("\"interference\"") && json.contains("\"overlapping\""), "{json}");
+    let plain = run(&[path]);
+    assert!(!String::from_utf8_lossy(&plain.stdout).contains("interference: "), "only where asked");
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -1237,3 +1237,69 @@ fn a_spline_in_space_is_deleted_by_the_curve_it_is_traced_as() {
     assert!(!gone.text.contains("s := spline"), "{}", gone.text);
     assert!(gone.text.contains("d := point hint((40, 10, 0))"), "the points stay: {}", gone.text);
 }
+
+/// **A component's number, drawn and edited at the call** (#143): a dimension that is a formal of
+/// the component is drawn as the call's argument reads, whatever kind of component it is, and an
+/// edit of it is the argument's — a number spliced, a name followed to its line — one instance's
+/// own.  What no one call gives is refused, saying why.
+#[test]
+fn a_dimension_given_through_an_argument_is_the_arguments() {
+    let src = "\
+unit mm
+use std
+w := 25mm
+o := point hint((0, 0)) in std.front
+fix((0, 0)) o
+component Ring(c: point, r: Length, s: Length = 4mm) {
+  k := circle(center: c)
+  radius(r) k
+  j := circle(center: c)
+  radius(s) j
+  h := circle(center: c)
+  radius(r / 2) h
+}
+component Pair(c: point, r: Length) {
+  inner := Ring(c, r: r)
+}
+component Round(center: point, on: plane, r: Length) := { p |
+  p coincident on
+  p distance(r) center
+}
+a := Ring(o, r: 10mm)
+b := Ring(o, r: w)
+n := Pair(o, r: 7mm)
+d := Round(o, std.front, r: w)
+";
+    let prog = prog_of(src);
+    let e = elaborate(&prog);
+    assert!(e.ok(), "{:?}", e.diags);
+    let radius = |circle: &str| {
+        let k = e.map.ent_named(circle).unwrap_or_else(|| panic!("{circle}"));
+        e.sketch.constraints.iter()
+            .find(|c| c.kind == CKind::Radius && c.args[0].ent() == k)
+            .unwrap_or_else(|| panic!("{circle} has a radius"))
+    };
+    let drawn = |circle: &str| gcs_core::io::dimension_text(radius(circle)).unwrap();
+    assert_eq!(drawn("a.k"), "10mm");
+    assert_eq!(drawn("b.k"), "w");
+    assert_eq!(drawn("d"), "w");
+    assert_eq!(drawn("a.j"), "4mm", "what the call leaves to its default is its number");
+    assert_eq!(drawn("b.h"), "r / 2", "a formula over the formals is the body's");
+
+    let set = |circle: &str| edit::set_dimension(&e, &prog, radius(circle).id, "r", "30mm");
+    let one = set("a.k");
+    assert_eq!(one.text, src.replace("r: 10mm", "r: 30mm"));
+    assert_eq!(one.kind, Kind::Structural, "the argument may be read elsewhere");
+    let named = src.replace("w := 25mm", "w := 30mm");
+    assert_eq!(set("b.k").text, named);
+    assert_eq!(set("d").text, named);
+    for (circle, why) in [
+        ("a.j", "`s`, which the call of `Ring` does not give"),
+        ("a.h", "written inside a component, as `r / 2`"),
+        ("n.inner.k", "written inside a component"),
+    ] {
+        let refused = set(circle);
+        assert_eq!(refused.text, src, "{circle}");
+        assert!(refused.refused.as_deref().is_some_and(|m| m.contains(why)), "{:?}", refused.refused);
+    }
+}

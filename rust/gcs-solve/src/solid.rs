@@ -552,7 +552,9 @@ fn shells_among(sk: &Sketch, operands: &std::collections::BTreeSet<usize>)
 /// **Why a solid whose boundary is the field's has no exact construction** (#762): `sweeps_among`'s
 /// test read for its reasons — each of `operands` it finds the field's, in its own words, in
 /// their order: a region's refusal by the entry that recognised it (a round's gate, #194), or that
-/// none builds it; a sweep no ball's tube builds; a shell's cavity refused.  Nothing is built here
+/// none builds it; a sweep no ball's tube builds; a shell's cavity refused.  Said as an export's
+/// refusal is (`cad::said`): a round or a chamfer, whose pieces no document names, by the faces it
+/// is where they meet (#387).  Nothing is built here
 /// that the test did not build.
 pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTreeSet<usize>) -> Vec<String> {
     let why = |i: usize| -> Option<String> {
@@ -562,8 +564,7 @@ pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTree
             SolidDef::Swept { .. } if !canal::is_canal(sk, i) => Some(format!(
                 "`{}` is a continuous motion sweep, read by its field: no exact build of it was made",
                 sk.solid_name(i))),
-            SolidDef::Region { .. } => region::route(sk, i).ok()?.refusal()
-                .map(|e| format!("`{}`: {e}", sk.solid_name(i))),
+            SolidDef::Region { .. } => region::route(sk, i).ok()?.refusal().map(|e| cad::said(sk, i, e)),
             _ => None,
         }
     };
@@ -577,7 +578,7 @@ pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTree
         if own.is_none() && parts.is_empty() { continue }
         // the cavity's own refusal, where its construction refused, says more than its route's
         match built {
-            Some(Err(e)) => out.push(format!("`{}`: {e}", sk.solid_name(*i))),
+            Some(Err(e)) => out.push(cad::said(sk, *i, e)),
             _ => out.extend(own),
         }
         out.extend(parts);

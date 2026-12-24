@@ -368,6 +368,49 @@ fn a_reflex_corner_off_tangent_rounds_its_rim() {
     assert!((stepped_kept(1e-3, 2.0) - 49556.781577).abs() < 1e-6);
 }
 
+/// A plate 6.7 long beside a lug of 7.5 centred at its right end, `sign` turning the drawing upside
+/// down: the plate's side `top` runs on tangent into the lug's side, whose far end, half a turn
+/// round, is a corner with the plate's other side, sloping away from the lug.  Both 10 tall and
+/// flush, `second` unioned into a solid of `first`, and the rim along `top` treated by `word`, or
+/// left (`None`).
+fn plate_and_lug(first: &str, second: &str, sign: f64, word: Option<&str>) -> String {
+    let y = |y: f64| sign * y;
+    format!("unit mm\nuse std\nuse std.solids\nuse std.solids (union)\nuse std.rounds (round, chamfer)\n\
+             in std.top {{\n  a := point\n  b := point\n  c := point\n  d := point\n  \
+             fix((-6.7, {})) a\n  fix((0, {})) b\n  fix((0, {})) c\n  fix((-6.7, {})) d\n  \
+             f := (top := line(a, b)) -> line(b, c) -> line(c, d) -> line(d, a) -> close\n  \
+             o := point\n  fix((0, 0)) o\n  rim := circle(center: o) hint(r: 7.5)\n  \
+             radius(7.5mm) rim\n}}\n\
+             plate := solid(std.solids.Prism(f, from: 0mm, to: 10mm))\n\
+             lug := solid(std.solids.Prism(face(rim), from: 0mm, to: 10mm))\n\
+             body := solid({first})\n{second} union body\npart := solid(body)\n{}",
+            y(7.5), y(7.5), y(-7.5), y(-9.0),
+            word.map_or_else(String::new, |w| format!("part.body.plate.near {w} part.body.plate.top\n")))
+}
+
+/// **A side running on tangent into a surface in pieces** (#952's second item): the lug's side is
+/// one cylinder in two pieces, either side of its own seam, the plate's side tangent to the nearer
+/// and the farther ending in a corner.  The chain bulges toward the ball, so each face is read by
+/// its side carried on past its patch (`BodyFaces::bulging`), and from the plate's end the corner
+/// stands nearer than the seam between the pieces: the farther piece was carried past the corner by
+/// the cylinder itself, and the ball along the plate's side, its centre 1.17 outside that cylinder,
+/// was refused.  (Where the lug turns well past half way round, the chain does not bulge and the
+/// ball was built.)  The surface's patch is the two together, which ends beside the plate's side at the
+/// seam the side goes on from (`BodyFaces::patch_rim`).  The rim along the side takes its
+/// section along the plate's length, square at both ends, whichever is unioned into the other and
+/// either way up.
+#[test]
+fn a_rim_running_on_into_a_lug_in_two_pieces_is_its_section_along_the_side() {
+    for (first, second) in [("plate", "lug"), ("lug", "plate")] {
+        for sign in [1.0, -1.0] {
+            let volume = |word: Option<&str>| exported_volume(&plate_and_lug(first, second, sign, word), "part");
+            let plain = volume(None);
+            close(volume(Some("round(r: 2mm)")), plain - 6.7 * square_run(2.0));
+            close(volume(Some("chamfer(d: 2mm)")), plain - 6.7 * 2.0);
+        }
+    }
+}
+
 /// The plate 100 square and 20 tall with a post of 15 at `(x, 0)` 30 tall unioned into it, both
 /// from the top plane's `far`, and a hole of 6.5 through the post; the hole's two rims treated by
 /// `word` (`chamfer(d: 1.5mm)`), or left (`None`).  The plate's and the post's bottoms are flush, the

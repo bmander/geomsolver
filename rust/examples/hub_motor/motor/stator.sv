@@ -135,10 +135,10 @@ component Stator(f: Datums) {
                 (h4 := line(q4, q1)) -> close
     }
     f.datum angle(0deg) hc[0]
-    halls := solid(std.solids.Prism(face(h1[0], h2[0], h3[0], h4[0]), from: L / 2 - hall_l, to: L / 2))
+    halls := solid(std.solids.Prism(hall_s[0], from: L / 2 - hall_l, to: L / 2))
   }
   repeat 2 as i {
-    private hall := solid(std.solids.Prism(face(h1[i + 1], h2[i + 1], h3[i + 1], h4[i + 1]), from: L / 2 - hall_l, to: L / 2))
+    private hall := solid(std.solids.Prism(hall_s[i + 1], from: L / 2 - hall_l, to: L / 2))
     hall union halls
   }
 
