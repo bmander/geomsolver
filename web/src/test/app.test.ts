@@ -1860,6 +1860,36 @@ test('held to a face, what is drawn is held to the plane lying on it, or one wri
   assert.equal(view.heldTo, null);
 });
 
+test('held to a turned face, what is drawn is held to a plane touching it where it was clicked', () => {
+  // a cylinder of radius 10 about the upright
+  const view = docView(`use std
+use std.solids
+in std.front {
+  o := point hint((0, 0))
+  e := point hint((10, 0))
+  g := point hint((10, 30))
+  h := point hint((0, 30))
+  base := line(o, e)
+  side := line(e, g)
+  top := line(g, h)
+  up := line(h, o)
+}
+fix((0, 0)) o
+fix((10, 0)) e
+fix((10, 30)) g
+fix((0, 30)) h
+drum := solid(std.solids.Revolution(face(base, side, top, up), about: up))
+`);
+  const index = view.doc.solids().find((s) => s.name === 'drum')!.index;
+  view.holdToFace({ name: 'drum', index, face: 'drum.side', at: [0, -10, 12] });
+  const name = view.heldTo!;
+  assert.ok(name, view.source);
+  assert.ok(view.source.includes(`${name} tangent(at: ${name}.origin) boundary(drum.side.side)`),
+            view.source);
+  assert.ok(view.source.includes('hint(origin: (0, -10, 12))'), view.source);
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+});
+
 test('a point put on a face stands on it, selected, and is one step to undo', () => {
   const view = docView(BLOCK);
   const index = view.doc.solids().find((s) => s.name === 'block')!.index;
