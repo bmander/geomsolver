@@ -34,6 +34,13 @@ pub fn map<T: Sync,R: Send>(items: &[T],f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     indices(items.len(),|i| f(&items[i]))
 }
 
+/// `map` of `many` items or more, and fewer read one after another: a small solid's faces are read
+/// sooner than the threads are woken. Each from no warm start either way, so an answer is the same
+/// beside however many others it was asked.
+pub(crate) fn over<T: Sync,R: Send>(many: usize,items: &[T],f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    if items.len() < many { items.iter().map(|x| super::warm::fresh(|| f(x))).collect() } else { map_in_order(items,f) }
+}
+
 /// **`map`, its work charged as one item after another charges it**: read on every core, and
 /// where the caller's meter is passed among them (`util::meter`) — at whichever item the threads
 /// reached first, and so at a point that differs from run to run — the meter put back where it
