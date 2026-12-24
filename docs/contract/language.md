@@ -164,8 +164,8 @@ by index (`judge_rings`; an instance's entity argument or a use's operand is jud
 written, `next.u` a turn, and a body reading the formal is not judged again: `WordState::arguments`,
 #226), E022 a ring in a ring, E023
 what a ring cannot turn (`rings.rs`). The ring's own turn is gauged outside (`hub horizontal
-tip[0]`). `std.shapes.Polygon`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor are
-rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
+tip[0]`). `std.shapes.Polygon` and `Hex`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor
+are rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
 **A block's word may be a name** ([0.182], #598): `ring := Disc(…)` is a definition like any
 (`defines` reads it before any keyword), and a statement opening with the word reads it as that
 name where `words::opens_block` says no block opens — the next token `.`, `:=`, or a constraint

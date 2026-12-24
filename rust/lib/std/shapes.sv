@@ -48,11 +48,11 @@ component Ellipse(c: point, a: Length, b: Length, tilt: Angle, u: Angle) {
 // `360°/n` about `c`, so the polygon is regular by construction and one vertex is solved for —
 // `r` from the centre, its edge turned a fixed angle from `ref` (an edge lies `90° + 180°/n` past
 // its own vertex's bearing).  The vertices are `v[i]` and the edges `e[i]`, `e[i]` running from
-// `v[i]` to `v[i + 1]`; a class on the instance dashes or hides the lot.
+// `v[i]` to `v[i + 1]`; a class on the instance dashes or hides the lot.  The edges close, so the
+// region inside is the `face` of them, whatever `n` is:
 //
-//   use std
-//   pocket: Hex(c, axis, af: 11.1, phase: 0deg) class hidden
-//   claim pocket.p.e[1] distance(11.1) pocket.p.e[4]      // across the flats
+//   plate := std.shapes.Polygon(c, axis, n: 7, r: 20mm, phase: 0deg)
+//   blank := solid(std.solids.Prism(face(plate.e), from: 0mm, to: 5mm))
 component Polygon(c: point, ref: line, n: Int, r: Length, phase: Angle) {
   ring n about c {
     v := point hint(at: c, along: ref, turn: phase)
@@ -64,9 +64,21 @@ component Polygon(c: point, ref: line, n: Int, r: Length, phase: Angle) {
 
 // A hexagon by its width across the flats — a nut, a bolt's head, the pocket either sits in —
 // the first vertex at `phase` from `ref`, so `phase: 0deg` puts a corner along the reference
-// and `phase: 30deg` a flat square to it.
+// and `phase: 30deg` a flat square to it.  A `ring`, as `Polygon` is, its corners `v[i]` and its
+// edges `e[i]` the same way round; and its count being known it names its outline too, `loop`,
+// a face boundary as a `CenteredRectangle`'s is.
+//
+//   hex := std.shapes.Hex(c, axis, af: 11.1mm, phase: 0deg)
+//   claim hex.e[1] distance(11.1mm) hex.e[4]              // across the flats
+//   nut := solid(std.solids.Prism(face(hex.loop, holes: bore), from: 0mm, to: 5.6mm))
 component Hex(c: point, ref: line, af: Length, phase: Angle) {
-  p := Polygon(c, ref, n: 6, r: af / sqrt(3), phase: phase)
+  ring 6 about c {
+    v := point hint(at: c, along: ref, turn: phase)
+    c distance(af / sqrt(3)) v
+    e := line(v, next.v)
+  }
+  ref angle(phase + 120deg) e[0]
+  loop := e[0] -> e[1] -> e[2] -> e[3] -> e[4] -> e[5] -> close
 }
 
 // A rope hanging (#121): a curve `L` long that makes its height, integrated along it, least —
