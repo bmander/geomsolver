@@ -141,6 +141,29 @@ boundary two or three readings a crossing where the bracket alone took a dozen, 
 nearest wall often another than the one its dual edge crosses. Any other domain is read as
 before (`a_distances_readings_clear_a_crossings_bracket`).
 
+**A stretch of roll is dropped only where the tool cannot reach the point over it** (#585;
+`field/chord.rs`, `RollSearch`). Over a stretch the point's path stays within an eighth of its
+acceleration (`Family::inverse_point_acceleration_bound`) by the width squared of the chord between
+its ends, and `SpatialField::along` says what the tool's field is nowhere below over a segment, so
+beside a contact the tool slides along a stretch settles by its width squared, where by the speed
+alone it settles by its width. Each basin is still searched first, for a reading to prune by; what
+is open after that is split until it is proven, or a pass is found that no basin's search did: to
+a hundred-thousandth of the tool's diagonal (`PROVEN`), a contact held by the tool sliding along
+itself being flat over its whole length and costing the root of the depth asked. It
+was left at the basins, a sixty-fourth of the roll each and one search a run of them: a corner
+crossing the point between two readings was missed, and the field read material, by up to 0.6 mm,
+where the star of #585 had cut, at 8 points in 10,000 of its wheel.
+- **Proven**: a tool whose every leaf reads a segment as such (`SpatialField::chorded`) — a prism
+  or a turning of lines and arcs, any loop, a draft of a loop of half-planes and disks, and their
+  Booleans — under a motion of constant twists (a turn, a slide, a screw), alone or one seen from
+  another.
+- **Not proven**: a conic's arc, a drafted loop read by its sections, a region's or a built body's
+  faces, and a paced motion (a cam's) or a path, whose acceleration no bound reads. Only the
+  speed bounds these, and proving them by it cost `cam_plate.sv` three times its mesh; they are
+  left at the basins' searches, and a brief second pass within a run of basins may still be missed.
+`swept_dips.rs`: the points found by hand, a count that shares no code with the field, and every
+range against the readings it is of.
+
 **Meshing speed (2026-09-25):** sweeps read from adaptive distance fields (`solid/field/adf.rs`,
 `SweptField::cached`, `Source::Cached`): an octree per sweep and `Resolution`, exact corners,
 trilinear between, split while wider than a facet or its centre reads off by over a tenth of the
