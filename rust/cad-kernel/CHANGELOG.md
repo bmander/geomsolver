@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A point's foot on a sheet's offset is a foot: Newton's method that ran
+  out of steps gave where it stood, and a round's spine through such a
+  point folded back on itself.
 - Two rounds whose rims end at one corner, each leaving it along the
   other's wall, meet there at any radius: a root read a hair along one
   rim was taken to the corner on that rim alone.
