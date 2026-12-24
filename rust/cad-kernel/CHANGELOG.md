@@ -214,6 +214,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- Whether a surface's contact folds over a stretch of a motion can be
+  proved: no fold, a contact past one, or undecided
+  (`swept::envelope::unfolded::folds`).
 
 ## [0.42.2] - 2026-12-22
 
