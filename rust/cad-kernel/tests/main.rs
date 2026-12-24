@@ -65,6 +65,7 @@ mod kernel_error;
 mod layers;
 mod linalg;
 mod meeting;
+mod mesh_sides;
 mod discovery;
 mod net_inverse;
 mod net_pieces;

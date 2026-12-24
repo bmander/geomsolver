@@ -179,6 +179,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A ball rolls on against a lip to the end that cuts the run off, and a face
   over that end the body goes on past (a boss over the end of a wall's foot)
   ends the run no more: a round there took a sliver of itself, in silence.
+- A trace running on past the end of one it otherwise lies on is kept:
+  two sheets touching inside both lost the branch that reached the touch,
+  and their union did not close.
+- A march whose tangent turns about at a sheet's crease goes on, where
+  the two surfaces stand well apart there; it was refused as a touch.
+- A thin part whose two faces draw the same diagonals, a lens thinner
+  than the bar, is meshed closed: sides of it were split on one side only.
 
 ## [0.42.2] - 2026-12-22
 

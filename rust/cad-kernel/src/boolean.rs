@@ -153,6 +153,22 @@ fn blamed(e: KernelError,osculating: &Option<super::ssi::Shallow>) -> KernelErro
     match osculating { Some(s) => s.clone().into(),None => e }
 }
 
+/// **Whether the traced curve `c` lies on `k`, another of its meeting's** (#1154): each of its points
+/// within `reach` of `k`, how far across itself the meeting is placed there. **One that runs on past
+/// `k`'s end does not**: a point past the end is held to `tol`. Where the two surfaces all but touch
+/// the reach is no bound (0.35 in a part 8 across), and by it a trace to a touch lay on one stopped
+/// 1.5e-2 short of it: dropped, the branches met in no vertex and no shell closed.
+pub fn lies_on(c: &Curve,k: &Curve,reach: &dyn Fn(V) -> f64,tol: f64) -> bool {
+    let whole = |c: &Curve| super::geom::curve_domain(c).unwrap_or([0.,1.]);
+    let ([a,z],[lo,hi]) = (whole(c),whole(k));
+    c.period() == k.period() && (0..=32).all(|i| {
+        let p = c.point(a+(z-a)*i as f64/32.);
+        let t = k.inverse(p);
+        let past = c.period().is_none() && !(t > lo && t < hi);
+        distance(k.point(t.clamp(lo,hi)),p) <= if past { tol } else { reach(p) }
+    })
+}
+
 /// **Which faces of an arrangement lie on one surface** (#961): the index each face's surface was
 /// given among the arrangement's (`Arrangement::surface_index`), so a piece lying on a face of
 /// another operand is read on the surface its meetings were found on — two faces on one surface
@@ -2285,13 +2301,10 @@ impl<'a> Arrangement<'a> {
                     // curve known, is traced again for each pair of faces on the two surfaces — and
                     // the ends of the copies, one point a sheet's edge stops them all at, read as
                     // branches meeting there (`ends_met`), were a vertex beside the faces' corner
-                    let whole = |c: &Curve| super::geom::curve_domain(c).unwrap_or([0.,1.]);
                     let reach = |p: V| self.tol.on_meeting(norm(crate::util::space::cross(surfaces[0].gradient(p),surfaces[1].gradient(p))));
-                    let on = |c: &Curve,k: &Curve| { let ([a,z],[lo,hi]) = (whole(c),whole(k)); c.period() == k.period()
-                        && (0..=32).all(|i| { let p = c.point(a+(z-a)*i as f64/32.); distance(k.point(k.inverse(p).clamp(lo,hi)),p) <= reach(p) }) };
                     let mut n = known.len();
                     while n < traced.len() {
-                        if traced[..n].iter().any(|k| on(&traced[n],k)) { traced.remove(n); } else { n += 1; }
+                        if traced[..n].iter().any(|k| lies_on(&traced[n],k,&reach,self.tol.on_curve())) { traced.remove(n); } else { n += 1; }
                     }
                     self.shared.add_traced(ids[0],ids[1],traced[known.len()..].iter().cloned());
                     // a traced meeting lying along an edge either face already has is that edge

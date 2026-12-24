@@ -967,12 +967,18 @@ the seam's meridian, a vane's side through a crowned disc's axis, a fill over a 
 
 ## A trace lying on one its meeting already has is that one
 
-**Gate:** in the solver's suite `benchy::the_bands_rounded_rims_are_the_references`.
+**Gate:** `degenerate_touches::a_trace_running_on_past_anothers_end_does_not_lie_on_it` and, slow
+tier, `swept_tube::the_crossed_members_combine`; in the solver's suite
+`benchy::the_bands_rounded_rims_are_the_references`.
 
-**A trace lying on one its meeting already has is that one** (`Arrangement::meetings`): two
+**A trace lying on one its meeting already has is that one** (`boolean::lies_on`): two
 surfaces' meeting is traced once for every pair of faces on them, from the seeds no curve known
 passes. Where the two meet at a shallow angle a vertex stands the tolerance over that angle's sine
 off the curve, so its seed is traced again. A trace every one of whose points stands within that
-reach (`Tol::on_meeting`) of a curve the meeting has is dropped. Kept, the copies ended at one point
+reach (`Tol::on_meeting`) of a curve the meeting has is dropped. **One that runs on past that curve's
+end is not**: the reach is how far across itself a shallow meeting is placed, and a point past the
+end is held to the tolerance. Towards a touch the sine goes to nothing and the reach bounds nothing
+(0.35 in a part 8 across): a trace to the crossed tori's touch was dropped for one stopped 1.5e-2
+short of it, the branches met in no vertex, and no shell closed. Kept, the copies ended at one point
 where the sheet's edge stopped them, and that end, read as branches meeting there (`ends_met`), was a
 vertex beside the faces' corner.
