@@ -894,8 +894,7 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
     // **and the unknowns the source names that no entity owns**: a free variable (`w` in
     // `distance(w)`, a formal a drawn instance left unbound, `leg.h`) and a place two contacts
     // share (`t == s`) are answers the solve gives by name, in the units the source writes them
-    let shared = sk.shared.iter().map(|(n, s)| (n, &s.param));
-    for (name, &p) in sk.free_vars.iter().chain(shared) {
+    for (name, &p) in &sk.free_vars {
         if !sk.params[p as usize].fixed {
             out.insert(name.clone(), sk.params[p as usize].value);
         }

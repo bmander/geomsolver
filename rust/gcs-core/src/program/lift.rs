@@ -137,17 +137,16 @@ pub fn to_program(sk: &Sketch) -> Program {
     p
 }
 
-/// `param beta: Angle hint(30)` for each unknown a dimension reads (`Sketch::free_vars`) and
-/// each place contacts share (`Sketch::shared`): an unknown is declared, never implied (§6.3).
+/// `param beta: Angle hint(30)` for each unknown the document names (`Sketch::free_vars`), a
+/// number a dimension reads or a place contacts share: an unknown is declared, never implied
+/// (§6.3).
 /// Then `param t: Angle over (0, 360)` for each parameter axis the sketch was declared with
 /// (`Sketch::parameters`, #391 S1).
 fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
     let free = sk.free_vars.iter().filter(|(_, &p)| !sk.params[p as usize].fixed).map(|(n, &p)| {
         (n, p, sk.free_dimensions.get(n).and_then(|&d| Ty::of_dim(d)).unwrap_or(Ty::Scalar))
     });
-    let shared = sk.shared.iter().map(|(n, s)| (n, s.param, Ty::Scalar));
-    free.chain(shared)
-        .map(|(name, p, ty)| {
+    free.map(|(name, p, ty)| {
             StmtKind::Param(ParamDecl {
                 name: Name::new(names.get(name).unwrap_or(name)),
                 text: String::new(),
@@ -200,7 +199,7 @@ fn materials(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
 /// not in the map.
 fn declarable(sk: &Sketch) -> BTreeMap<String, String> {
     let all: Vec<&String> =
-        sk.free_vars.keys().chain(sk.shared.keys()).chain(sk.materials.keys()).collect();
+        sk.free_vars.keys().chain(sk.materials.keys()).collect();
     let mut taken: BTreeSet<String> =
         all.iter().filter(|n| is_name(n)).map(|n| n.to_string()).collect();
     let mut out = BTreeMap::new();

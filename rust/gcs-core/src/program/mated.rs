@@ -86,8 +86,7 @@ fn mated(e: &Elaborated, drawn: &mut [(&crate::program::Instanced, usize)],
         let s = split(&e.map, sk, world, inst);
         // what it made, with the numbers its call left unknown (`mn`), which its rows find
         let mut own: BTreeSet<u32> = s.own.difference(&frame).copied().collect();
-        own.extend(sk.free_vars.range(inst.prefix.clone()..)
-            .take_while(|(k, _)| k.starts_with(&inst.prefix)).map(|(_, &p)| p));
+        own.extend(sk.free_numbers().filter(|(k, _)| k.starts_with(&inst.prefix)).map(|(_, p)| p));
         let within = |p: &u32| own.contains(p) || frame.contains(p) || Some(*p) == sk.zero;
         let held = |p: &u32| sk.params[*p as usize].fixed
             && world.owner.get(p).is_none_or(|o| s.made.contains(o));

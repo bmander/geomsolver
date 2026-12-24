@@ -154,9 +154,8 @@ fn ledger(sk: &Sketch) {
         params: _,                    // by each constructor, valued from the source's
         zero: _,                      // `Sketch::origin_param`, for the first axis
         lifts: _,                     // `memberships` (`lift_point`)
-        shared: _,                    // `add_quiet`, from the names `owned_arg` gives
-        ties: _,                      // the same
-        free_vars: _,                 // `expr::evaluate`
+        ties: _,                      // `add_quiet`, from the names `owned_arg` gives
+        free_vars: _,                 // the same, and `expr::evaluate`
         free_dimensions: _,
         variational: _,               // `settle_variational`
         next_cid: _,                  // `add_quiet`: a copy's constraints are its own
@@ -1017,9 +1016,16 @@ impl Part {
             }
         }
         // Which constraints name an entity, and — because two dimensions written in terms of the
-        // same free variable share an unknown, which is as real a tie as a shared point — which
-        // of them read each free variable.  The walk follows both, so a part that reaches one of
-        // a tied group reaches all of it.
+        // same free variable share an unknown, and two contacts pinned to one name own one, which
+        // is as real a tie as a shared point — which of them read each unknown the document names.
+        // The walk follows both, so a part that reaches one of a tied group reaches all of it.
+        let unknowns: BTreeSet<u32> = sk.free_vars.values().copied().collect();
+        let reads = |c: &Constraint| -> Vec<u32> {
+            let places = c.aux_params().into_iter().map(|p| sk.tied_to(p).0);
+            c.free.map(|f| f.param).into_iter()
+                .chain(places.filter(|p| unknowns.contains(p)))
+                .collect()
+        };
         let mut named: BTreeMap<EntRef, Vec<usize>> = BTreeMap::new();
         let mut by_free: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
         // A curve written over a number its drawn instance left unknown (a rod's length) has that
@@ -1041,8 +1047,8 @@ impl Part {
             for e in c.entities() {
                 named.entry(e).or_default().push(ci);
             }
-            if let Some(f) = c.free {
-                by_free.entry(f.param).or_default().push(ci);
+            for f in reads(c) {
+                by_free.entry(f).or_default().push(ci);
             }
         }
         // a ring's turned copy moves with its representative and its centre, and they with it
@@ -1072,7 +1078,7 @@ impl Part {
         let mut followed: BTreeSet<u32> = BTreeSet::new();
         let mut queue = seeds.to_vec();
         keep.extend(seeds.iter().copied());
-        // a tied group — the dimensions and curves reading one free variable — only has to be
+        // a tied group — the dimensions, contacts and curves reading one unknown — only has to be
         // opened once, however many of its members the walk arrives at
         let mut open = |f: u32, next: &mut Vec<EntRef>| {
             if followed.insert(f) {
@@ -1118,8 +1124,8 @@ impl Part {
             }
             for &ci in named.get(&e).map(|v| v.as_slice()).unwrap_or(&[]) {
                 next.extend(sk.constraints[ci].entities());
-                if let Some(f) = sk.constraints[ci].free {
-                    open(f.param, &mut next);
+                for f in reads(&sk.constraints[ci]) {
+                    open(f, &mut next);
                 }
             }
             for n in next {
@@ -1177,8 +1183,8 @@ impl Part {
                 }
             }
         }
-        // the free variables came along by name: the rebuild allocated the part's own unknown
-        // for each, seeded off the number the dimension carried, so the two are already in step
+        // the named unknowns came along by name: the rebuild allocated the part's own for each,
+        // seeded off the number its reader carried, so the two are already in step
         for (name, &doc) in &sk.free_vars {
             if let Some(&mine) = sketch.free_vars.get(name) {
                 params.push((mine as usize, doc as usize));

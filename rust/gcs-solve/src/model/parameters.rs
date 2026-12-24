@@ -49,9 +49,42 @@ impl Sketch {
             .collect()
     }
 
-    /// The name a shared contact parameter is pinned to (`t == s`), where `p` is one.
-    pub fn shared_name(&self, p: u32) -> Option<&str> {
-        self.shared.iter().find(|(_, s)| s.param == p).map(|(n, _)| n.as_str())
+    /// The name the document calls unknown `p` by, where it is one it names (`free_vars`).
+    pub fn unknown_name(&self, p: u32) -> Option<&str> {
+        self.free_vars.iter().find(|(_, &q)| q == p).map(|(n, _)| n.as_str())
+    }
+
+    /// **The named unknowns that are places along a curve** (`t == s`), each with the curve it
+    /// runs along: those a contact owns, or a place tied to one is worked out from.  Read off the
+    /// contacts, so a name whose last contact went may be a number next, or a place elsewhere.
+    pub fn places(&self) -> BTreeMap<&str, EntRef> {
+        let mut out = BTreeMap::new();
+        if self.free_vars.is_empty() {
+            return out;
+        }
+        let named: BTreeMap<u32, &str> =
+            self.free_vars.iter().map(|(n, &p)| (p, n.as_str())).collect();
+        for c in &self.constraints {
+            for p in c.aux_params() {
+                let Some(name) = named.get(&self.tied_to(p).0) else { continue };
+                if let Some(along) = crate::constraints::contact_carrier(c.kind, &c.args) {
+                    out.entry(*name).or_insert(along);
+                }
+            }
+        }
+        out
+    }
+
+    /// The named unknowns that are numbers of the drawing, its places along curves left out.
+    pub fn free_numbers(&self) -> impl Iterator<Item = (&String, u32)> {
+        let places = self.places();
+        self.free_vars.iter().filter(move |(n, _)| !places.contains_key(n.as_str()))
+            .map(|(n, &p)| (n, p))
+    }
+
+    /// The unknown `name` is, where it is a number of the drawing (`free_numbers`).
+    pub fn free_number(&self, name: &str) -> Option<u32> {
+        self.free_vars.get(name).copied().filter(|_| !self.places().contains_key(name))
     }
 
     /// What an owned unknown travels as into another sketch, before `Sketch::add`: its number,
@@ -64,7 +97,7 @@ impl Sketch {
             return Arg::Shared { name: name.clone(), seed: Some(q.value), m: 1.0, c: 0.0 };
         }
         let (of, m, c) = self.tied_to(p);
-        match self.shared_name(of) {
+        match self.unknown_name(of) {
             Some(name) => Arg::Shared {
                 name: name.to_string(),
                 seed: Some(self.params[of as usize].value),

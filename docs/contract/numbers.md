@@ -192,7 +192,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   every name it reads is a **free variable** (`expr::Free`) — the form a declared unknown takes once
   flattened.  It is an unknown of the sketch tying the dimensions that read it.  `expr::evaluate`
   (document order; no definitions, so no dependency graph) allocates one Param per free name into
-  `Sketch::free_vars`, retires it to `fixed` when unread — keeping the *slot*, so the parameter
+  `Sketch::free_vars` (the one table of named unknowns, a contact's shared place among them:
+  [solver.md](solver.md)), retires it to `fixed` when unread — keeping the *slot*, so the parameter
   count `topology_key` ends with does not move — and rewrites every binding (`Constraint::free`, at
   most one) from scratch each run.  It runs on `Sketch::add`, `remove`, `set_constraint_num`,
   `set_dimension`, `from_json`, `report::exprs_json`; a whole document uses `Sketch::add_quiet` and

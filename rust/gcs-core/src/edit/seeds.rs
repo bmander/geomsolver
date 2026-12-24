@@ -502,7 +502,7 @@ fn free_clause(kind: EntKind, d: &Decl, text: &str, units: crate::units::Units,
 /// left alone.
 fn unknown_seeds(sk: &Sketch, prog: &Program, map: &crate::program::SourceMap) -> Vec<Splice> {
     let solved = |name: &str| {
-        let p = sk.free_vars.get(name).copied().or(sk.shared.get(name).map(|s| s.param))?;
+        let p = *sk.free_vars.get(name)?;
         Some(sk.params[p as usize].value)
     };
     let mut out = Vec::new();

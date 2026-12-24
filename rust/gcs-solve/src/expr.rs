@@ -6,6 +6,7 @@ mod names;
 mod parser;
 
 pub use document::{evaluate, has_expr, set_dimension, sync_free, ExprError, ExprItem, Fault};
+pub(crate) use document::free_param;
 pub use document::{bind_free, declared_reads, eval_declared, placement_value};
 pub use eval::{
     decide, decide_in, eval, eval_in, eval_measured, judge_in, judge_measured, reading,

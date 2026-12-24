@@ -87,8 +87,7 @@ fn instances<'e>(e: &'e Elaborated, sk: &Sketch) -> Option<(World, Vec<Read<'e>>
             comp.formals.iter().map(|f| format!("{}{}", inst.prefix, f.name.text)).collect();
         let mut own = s.own;
         let mut unbound = BTreeSet::new();
-        for (k, &p) in sk.free_vars.range(inst.prefix.clone()..)
-            .take_while(|(k, _)| k.starts_with(&inst.prefix)) {
+        for (k, p) in sk.free_numbers().filter(|(k, _)| k.starts_with(&inst.prefix)) {
             match formals.contains(k) {
                 true => unbound.insert(p),
                 false => own.insert(p),
@@ -121,7 +120,7 @@ fn owner_name(e: &Elaborated, sk: &Sketch, world: &World, p: u32) -> Option<Stri
     if let Some(&r) = world.owner.get(&p) {
         return Some(ent_name(e, r));
     }
-    sk.free_vars.iter().find(|(_, &q)| q == p).map(|(k, _)| k.clone())
+    sk.unknown_name(p).map(str::to_string)
 }
 
 /// `items` as a list, the first `NAMED` of them and how many more.

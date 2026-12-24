@@ -78,10 +78,14 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A contact's place may be shared** (#70 part 2): `t == s` over a declared unknown (`param s:
   Angle hint(318)`, or an unbound formal) is `syntax::Arg::Tie` seeded by the declaration
   (flattener; a `hint(t:)` beside it is refused in `assemble`), then
-  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name (`Sketch::shared`, a
-  `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise, and
-  for a name a dimension also reads: `Fault::Place`). `remove` retires it with its last owner;
-  `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
+  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name for every contact on that
+  curve (E040 otherwise, and for a name a dimension also reads: `Fault::Place`). **A name is one
+  unknown, whoever reads it** (#75): places stand in `Sketch::free_vars` beside the numbers
+  ([numbers.md](numbers.md)), `expr::free_param` allocates and revives both, `expr::evaluate`
+  retires both, and `Part` follows and pairs both by name, so a part that reaches one contact of a
+  name reaches them all. Which are places, and along what, is read off the contacts
+  (`Sketch::places`; `free_numbers` the rest), never kept. `graft` and `lift` read
+  `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
   **A place tied to it by a number is derived, never a row** (#75): `t == s + 120deg` (`Arg::Tie`'s
   `m`, `c`; the JSON's `times`, `plus`) owns a `Param` of its own that `Sketch::ties` works out
   from the unknown, folded into its column as a ring's copy is (`Sketch::derived`), so any number

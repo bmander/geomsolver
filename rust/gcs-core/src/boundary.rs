@@ -346,7 +346,7 @@ impl World {
         for a in &sk.axes {
             lengths.extend(a.a);
         }
-        let free = sk.free_vars.values().copied().collect();
+        let free = sk.free_numbers().map(|(_, p)| p).collect();
         let mut ents: Vec<(InstPath, EntRef)> =
             map.of_entity.iter().map(|(&e, s)| (s.path.clone(), e)).collect();
         ents.sort();
@@ -534,7 +534,7 @@ fn analyse(
     // the numbers it left unbound, read as inputs; a count among them is no input at all
     for f in comp.formals.iter().filter(|f| f.ty.number()) {
         let key = format!("{}{}", inst.prefix, f.name.text);
-        let Some(&p) = sk.free_vars.get(&key) else { continue };
+        let Some(p) = sk.free_number(&key) else { continue };
         if !inputs.contains(&p) && !own.contains(&p) {
             continue;
         }

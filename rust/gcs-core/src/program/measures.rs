@@ -82,7 +82,7 @@ pub(super) fn measures(
     // a claim reads what the drawing determines, and binds nothing itself
     out.retain(|ms| {
         let m = &sk.measured[ms.index];
-        let Some(u) = m.unknowns.iter().find(|u| m.claim && !sk.free_vars.contains_key(*u))
+        let Some(u) = m.unknowns.iter().find(|u| m.claim && sk.free_number(u).is_none())
         else { return true };
         let st = stating.iter().find(|st| st.id == ms.stmt).expect("its statement");
         diags.push(Diag::on(Code::E040, st, format!(
