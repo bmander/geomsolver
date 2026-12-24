@@ -542,6 +542,9 @@ pub struct ClaimOver {
     /// flattener writes into `from` and `to` (#633).
     pub declared: bool,
     pub body: Vec<Stmt>,
+    /// The claims over measurements in the body, by their places in
+    /// `Expansion::measured_claims`: the flattener's, which takes them out of `body`.
+    pub measured: Vec<u32>,
     pub span: Span,
 }
 

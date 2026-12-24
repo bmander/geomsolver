@@ -120,6 +120,7 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
                               format!("the panel is not laid flat: {why}")));
         }
     }
+    diags.extend(traced::homeless(sk, map, &place));
     diags.extend(views::degenerate(sk, map));
     diags.extend(views::coplanar(sk, map, &place));
     diags.extend(solids::arcs_turned_in(sk, map, &place));

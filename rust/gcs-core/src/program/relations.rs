@@ -91,7 +91,8 @@ pub(crate) fn settle(
                     .or_else(|| (n == "fraction").then(|| w.sel(crate::syntax::WITHIN)).flatten())
             };
             let circle = matches!((a, b), (EntKind::Point, EntKind::Circle) | (EntKind::Circle, EntKind::Point));
-            if let (true, Some(at)) = (word == "coincident" && circle, place) {
+            let within = w.key_span(crate::syntax::WITHIN);
+            if let (true, Some(at)) = (word == "coincident" && circle, place.or(within)) {
                 return Err((at, "a circle has no start or end, so no fraction of its turn: \
                     draw an arc, whose `t` runs from its start to its end".to_string()));
             }
@@ -203,8 +204,12 @@ pub(crate) fn settle(
         args[5] = Some(Arg::Word(said.to_string()));
         return Ok((kind, args));
     }
+    if let Some(at) = w.key_span(crate::syntax::WITHIN).filter(|_| !kind.places()) {
+        return Err((at, "an interval of a contact's place is of a line, an arc, a spline or a \
+            curve: this contact's is not bounded yet".to_string()));
+    }
     // the interval's marker is the flattener's, no selector of the kind's
-    if kind == CKind::LineFraction {
+    if kind.places() {
         let mut bare = w.clone();
         bare.args.retain(|a| !matches!(a, crate::syntax::OpArg::Named(n, _)
             if n.text == crate::syntax::WITHIN));
@@ -1002,6 +1007,16 @@ fn gauge(cx: &mut Elab<'_>, r: &ResolvedRelation<'_>, st: &Stmt) {
     apply_gauge(cx, r, st);
 }
 
+/// An end of the interval of a contact's place along a spline or a curve (#109), read as a pin of
+/// it is: a number in the curve's own parameter, an angle's in degrees and a length's in the
+/// document's units.
+fn place_number(sk: &Sketch, text: &str) -> Result<CArg, (Code, String)> {
+    let parsed = expr::parse_in(text, sk.units).map_err(|e| (Code::E040, e.to_string()))?;
+    let value = expr::eval(&parsed.body, &Default::default()).ok().and_then(|a| a.number());
+    value.map(CArg::Num).ok_or_else(|| (Code::E040, format!("`{text}` reads an unknown, and the \
+        interval of a place along a curve is between numbers")))
+}
+
 /// Every slot of the kind's spec converted (`to_arg`), with which the source left out — or the
 /// first refused, said at its argument.
 fn arguments(
@@ -1033,7 +1048,11 @@ fn arguments(
             (_, _, Arg::Dim { .. }) if ckind.roll_slot() == Some(i) => &SpecKind::Angle,
             _ => kind,
         };
-        match to_arg(sk, res, *kind, a).map(|v| written_end(sk, ckind, i, &args, v)) {
+        let read = match (ckind, a) {
+            (CKind::CurvePlace, Arg::Dim { text, .. }) => place_number(sk, text),
+            _ => to_arg(sk, res, *kind, a),
+        };
+        match read.map(|v| written_end(sk, ckind, i, &args, v)) {
             Ok(v) => {
                 // the word is one of the kind's own, or it is a typo: unchecked, anything that
                 // was not `start` silently meant `end` (issue #48, item 4)
@@ -1492,9 +1511,14 @@ pub(super) fn tangents_at(sk: &Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
             _ => None,
         }).collect();
         // a rate shares the first of its contact's unknowns, the slot it runs over (#365)
-        let held = sk.holding(at, on).is_some_and(|h| {
+        let reads = |h: Vec<u32>| {
             h.len() >= place.len() && h.iter().zip(&place).all(|(&a, &b)| Some(a) == b)
-        });
+        };
+        // a place bounded is any one contact's of them, the one it is stated beside (#109)
+        let held = match c.kind {
+            CKind::CurvePlace => sk.places_holding(at, on).any(reads),
+            _ => sk.holding(at, on).is_some_and(reads),
+        };
         let Some(site) = map.site_of_constraint(c.id).filter(|_| !held) else { continue };
         let name = |e: EntRef| {
             let written = |n: &String| format!("`{}`", super::source_map::public_path(n));
@@ -1679,7 +1703,10 @@ fn bound_of(
         // in the number's own kind: an angle's in radians
         Some(a) => {
             let not = || (arg_span(a), format!("`{}` is not a number", crate::syntax::sel_text(a)));
-            let v = to_arg(sk, res, ckind.dimension_kind(), a).ok();
+            let v = match (ckind, a) {
+                (CKind::CurvePlace, Arg::Dim { text, .. }) => place_number(sk, text),
+                _ => to_arg(sk, res, ckind.dimension_kind(), a),
+            }.ok();
             Some(v.and_then(|v| settled_number(&v, sk)).ok_or_else(not)?)
         }
     };

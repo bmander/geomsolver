@@ -528,34 +528,48 @@ fn fold(sub: &str, text: &str, units: Units) -> Result<String, String> {
 ///
 /// At identifier boundaries, so `flank` in `cos(flank)` is replaced and the `flank` inside
 /// `flank_out` is not; and parenthesised, so a negative value does not change what binds to what.
-/// `held` is what each face family's running number is (`Held`, `of_vals_in`).
+/// `known` is what each unknown a value may be affine in is (`Known`, `of_vals_in`).
 pub(super) fn substitute_in<T: Table + ?Sized>(
     text: &str,
     vals: &T,
     units: Units,
-    held: &BTreeMap<String, (crate::units::Dim, f64)>,
+    known: Known,
 ) -> String {
-    substitute_with(text, of_vals_in(vals, units, held))
+    substitute_with(text, of_vals_in(vals, units, known))
 }
 
-/// No running number held: what every scope outside a face family's station reads.
-static NO_HELD: BTreeMap<String, (crate::units::Dim, f64)> = BTreeMap::new();
+/// What the names a value is affine in are, wherever the value is read: a call's formals hold the
+/// value and not the name, so only this says the name's dimension there.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Known<'a> {
+    /// Each face family's running number (`Held::names`).
+    held: Option<&'a BTreeMap<String, (crate::units::Dim, f64)>>,
+    /// Each unknown declared (`Walk::unknowns`): a `param` of no value, a formal left unbound.
+    unknowns: Option<&'a BTreeMap<String, crate::model::Declared>>,
+}
+
+impl Known<'_> {
+    fn dim(&self, name: &str) -> Option<crate::units::Dim> {
+        self.held.and_then(|h| h.get(name)).map(|h| h.0)
+            .or_else(|| self.unknowns.and_then(|u| u.get(name)).map(|u| u.dim))
+    }
+}
 
 /// What a word stands for in `vals`, as text: a number, parenthesised; a value affine in the
 /// drawing's unknown (a formal left unbound, or a `param` over one) as `(m * name + c)`, or
 /// the bare name when that is all it is.  `tau` and `turn` are `expr::CONSTANTS` now, and an
 /// angle rather than a number that happens to be 360, so they are left for the evaluator.
 fn of_vals<T: Table + ?Sized>(vals: &T, units: Units) -> impl Fn(&str) -> Option<String> + '_ {
-    of_vals_in(vals, units, &NO_HELD)
+    of_vals_in(vals, units, Known::default())
 }
 
-/// `of_vals`, knowing what each face family's running number is (`Held`): a value affine in one
-/// of another dimension (`24mm − 12mm·s`, `s` a plain number) writes its coefficient with the
-/// dimension the two differ by, since the number reads the name as what it is.
+/// `of_vals`, knowing what each unknown is (`Known`): a value affine in one of another dimension
+/// (`24mm − 12mm·s`, `s` a plain number) writes its coefficient with the dimension the two differ
+/// by, since the number reads the name as what it is.
 fn of_vals_in<'a, T: Table + ?Sized>(
     vals: &'a T,
     units: Units,
-    held: &'a BTreeMap<String, (crate::units::Dim, f64)>,
+    known: Known<'a>,
 ) -> impl Fn(&str) -> Option<String> + 'a {
     move |w| {
         let a = vals.value(w)?;
@@ -565,31 +579,18 @@ fn of_vals_in<'a, T: Table + ?Sized>(
             return Some(format!("({})", a.dim.number_text(v, units)));
         }
         let n = a.free.as_ref()?;
-        if let Some(&(dim, _)) = held.get(n) {
-            let k = a.dim.div(dim);
-            let m = if k.is_scalar() { crate::syntax::num(a.m) } else { k.number_text(a.m, units) };
-            return Some(match (a.m == 1.0 && k.is_scalar(), a.c == 0.0) {
-                (true, true) => n.clone(),
-                (_, true) => format!("({m} * {n})"),
-                _ => format!("({m} * {n} + {})", a.dim.number_text(a.c, units)),
-            });
-        }
         // the constant is of the whole's dimension, so it says so as a number does above, or
         // `(-0.25 * m + 0)` adds a plain number to a length once `m: Length` is written in; and
-        // the coefficient of what the whole and the name differ by, where the table knows the
-        // name's (`bm * L * B * 40mm`, a fourth power of length over a length)
-        let named = vals.value(n).filter(|f| f.free.as_ref() == Some(n) && f.m == 1.0
-                                            && f.c == 0.0).map(|f| a.dim.div(f.dim));
-        let m = match named {
-            Some(k) if !k.is_scalar() => k.number_text(a.m, units),
-            _ => crate::syntax::num(a.m),
-        };
-        Some(if a.m == 1.0 && a.c == 0.0 {
-            n.clone()
-        } else if a.c == 0.0 {
-            format!("({m} * {n})")
-        } else {
-            format!("({m} * {n} + {})", a.dim.number_text(a.c, units))
+        // the coefficient of what the whole and the name differ by (`bm * L * B * 40mm`, a fourth
+        // power of length over a length), the name's read where it is declared or in the table
+        let dim = known.dim(n).or_else(|| vals.value(n)
+            .filter(|f| f.free.as_ref() == Some(n) && f.m == 1.0 && f.c == 0.0).map(|f| f.dim));
+        let k = dim.map(|d| a.dim.div(d)).filter(|k| !k.is_scalar());
+        let m = k.map_or_else(|| crate::syntax::num(a.m), |k| k.number_text(a.m, units));
+        Some(match (a.m == 1.0 && k.is_none(), a.c == 0.0) {
+            (true, true) => n.clone(),
+            (_, true) => format!("({m} * {n})"),
+            _ => format!("({m} * {n} + {})", a.dim.number_text(a.c, units)),
         })
     }
 }
@@ -700,6 +701,11 @@ pub(crate) fn substitute_with(text: &str, of: impl Fn(&str) -> Option<String>) -
 }
 
 impl<'a> Walk<'a> {
+    /// What the unknowns a value may be affine in are (`Known`).
+    pub(super) fn known(&self) -> Known<'_> {
+        Known { held: Some(&self.held.names), unknowns: Some(&self.unknowns) }
+    }
+
     /// A text with what `substitute` writes in, and — in the symbolic mode — every name that
     /// came to text (`Sym::texts`, looked up through the scope's prefixes like any other name)
     /// written in as well.  A kept text was itself substituted when it was kept, so one pass
@@ -710,7 +716,7 @@ impl<'a> Walk<'a> {
         if self.sym.is_none() && self.held.texts.is_empty() {
             return text.to_string();
         }
-        let of = of_vals_in(vals, self.units, &self.held.names);
+        let of = of_vals_in(vals, self.units, self.known());
         substitute_with(text, |w| of(w).or_else(|| self.kept(w, scope)))
     }
 
@@ -721,7 +727,7 @@ impl<'a> Walk<'a> {
         if self.held.names.is_empty() {
             return None;
         }
-        let of = of_vals_in(vals, self.units, &self.held.names);
+        let of = of_vals_in(vals, self.units, self.known());
         let sub = substitute_with(text, |w| of(w).or_else(|| self.kept(w, scope)));
         expr::parse_in(&sub, self.units)
             .is_ok_and(|p| p.body.deps().iter().any(|n| self.held.names.contains_key(n)))
@@ -750,7 +756,8 @@ impl<'a> Walk<'a> {
             return None;
         }
         let own = scope.prefix();
-        let of = of_vals_in(vals, self.units, &self.held.names);
+        let known = Known { held: Some(&self.held.names), unknowns: Some(&self.unknowns) };
+        let of = of_vals_in(vals, self.units, known);
         // the dotted names nothing numeric here answers: the geometry read, each keyed under
         // the copy reading it
         let geometry: BTreeMap<String, String> = expr::parse_in(text, self.units).ok()?.body
@@ -806,7 +813,7 @@ impl<'a> Walk<'a> {
         // a dotted name read in a body (`t.w`, a nested instance's unknown) is made absolute
         // under the instance it is read in; `resolve` judges whether it names anything
         let own = scope.instance_prefix();
-        let of = of_vals_in(vals, self.units, &self.held.names);
+        let of = of_vals_in(vals, self.units, self.known());
         let sub = substitute_with(text, |w| {
             of(w).or_else(|| self.kept(w, scope)).or_else(|| {
                 let dotted = !own.is_empty() && w.contains('.') && reads.contains(w)
@@ -1730,6 +1737,54 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// **A claim over measurements in a swept claim's body** (#74), `claim over t { distance(toe,
+    /// ground) <= 2mm }`: recorded as a lone one is, and judged at every sample of the sweep the
+    /// elaborator gives it — its place in `Expansion::measured_claims`, which the sweep is kept
+    /// by.  `None` where it was refused, or recorded by an earlier walk of the body (§6.21).
+    pub(super) fn swept_measurement(
+        &mut self,
+        c: &crate::syntax::ValueClaim,
+        vals: &Vals,
+        scope: &Scope,
+    ) -> Option<u32> {
+        let prefix = scope.prefix().to_string();
+        if self.sym.is_some() || !self.claims_judged.insert((c.span, prefix.clone())) {
+            return None;
+        }
+        let cond = match expr::parse_condition_in(&c.text, self.units) {
+            Ok(cond) => cond,
+            Err(e) => {
+                self.err(Code::E103, c.span, format!("`{}`: {e}", c.text));
+                return None;
+            }
+        };
+        if cond.measures().is_empty() || cond.names_geometry() {
+            self.err(Code::E103, c.span, "a claim over values is judged once, before the solve; \
+                it stands outside a swept claim".to_string());
+            return None;
+        }
+        let at = self.measured_claims.len();
+        self.measurement(c, cond, vals, scope, &prefix);
+        (self.measured_claims.len() > at).then_some(at as u32)
+    }
+
+    /// The claim over measurements `c` recorded, its numbers worked out where it stands, or what
+    /// is wrong with them said there.
+    fn measurement(&mut self, c: &crate::syntax::ValueClaim, cond: expr::Cond, vals: &Vals,
+                   scope: &Scope, prefix: &str) {
+        match measured(&c.text, &cond, vals, scope) {
+            Ok(env) => self.measured_claims.push(super::MeasuredClaim {
+                text: c.text.clone(),
+                span: c.span,
+                prefix: prefix.to_string(),
+                cond,
+                env,
+                over: None,
+            }),
+            Err((code, m)) => self.err(code, c.span, m),
+        }
+    }
+
     /// **A claim over values** (#596), `claim torque >= 2Nm`: decided over the numbers in scope
     /// and recorded with each it reads (`Expansion::value_claims`), or what keeps it from being
     /// decided said where it stands.  Judged once where a body is walked again (§6.21).
@@ -1751,16 +1806,7 @@ impl<'a> Walk<'a> {
         // a claim over measurements is judged after the solve (#940): its numbers worked out
         // here, its measurements read where the solve puts the geometry
         if !cond.measures().is_empty() && !cond.names_geometry() {
-            match measured(&c.text, &cond, vals, scope) {
-                Ok(env) => self.measured_claims.push(super::MeasuredClaim {
-                    text: c.text.clone(),
-                    span: c.span,
-                    prefix: prefix.to_string(),
-                    cond,
-                    env,
-                }),
-                Err((code, m)) => self.err(code, c.span, m),
-            }
+            self.measurement(c, cond, vals, scope, prefix);
             return;
         }
         match claimed(&c.text, &cond, vals, scope) {

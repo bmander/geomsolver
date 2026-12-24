@@ -59,7 +59,7 @@ crate::record!(NamedChain { annotations, name, links, closed });
 crate::record!(StyleRule { name, style, props, span });
 crate::record!(Minimize { curve, maximize, terms, span });
 crate::record!(Integral { coef, point, tangent, body, body_span, span });
-crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, span });
+crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, measured, span });
 crate::record!(ValueClaim { text, span });
 crate::record!(DerivedDecl { name, solid, plane, at, dims, class, span });
 crate::record!(SolidRel { word, what, body, span });
@@ -150,7 +150,7 @@ crate::choice!(ItemKind { Support { hold, at, along }, Load { kind, at, value },
 crate::choice!(LoadText { Vector(a0), Along { magnitude, along }, Scalar(a0) });
 crate::record!(RequirementText { claim, output, of, along, count, compare, value });
 crate::choice!(OpArg { Named(a0, a1), Ent(a0), Slot { key, arg }, Vector { key, parts, span }, Dim(a0, a1),
-    Bound { cmp, span, hi, grow }, Within { key, lo, hi }, Over { key, ends }, Some { var, domain } });
+    Bound { cmp, span, hi, grow }, Within { key, cmp, lo, hi }, Over { key, ends }, Some { var, domain } });
 crate::record!(Written { word, fixity, ops, args, span, rates, lowered });
 crate::record!(RateOf { op, over, slot });
 crate::record!(Measured { lhs, cmp, rhs, span, claim, head, through });

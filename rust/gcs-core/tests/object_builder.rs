@@ -668,3 +668,54 @@ space cut piece
     let within = export::GROSS/sk.units.mm_per()*area(&d);
     assert!((d.faces.volume-kept).abs() <= within,"{} against {kept}, within {within}",d.faces.volume);
 }
+
+/// The edges object `i` is inked with (sharp, then tangent), drawn from its own exact build and
+/// from the display a worker hands the page: `[own, supplied]`, each `[sharp, tangent]` as the
+/// length of it all.
+fn inked(sk: &Sketch,i: usize) -> [[f64;2];2] {
+    let lengths = |sk: &Sketch| {
+        let solid = sk.evaluated_solid(i,ApproximationPolicy::Mesh).unwrap();
+        let d = solid.drawn();
+        [&d.sharp,&d.tangent].map(|s| s.iter().map(|[a,b]| gcs_core::space::distance(*a,*b)).sum::<f64>())
+    };
+    let own = lengths(sk);
+    let (d,_) = stepped(sk,i).unwrap();
+    let page = sk.clone();
+    page.supply_objects(true);
+    assert_eq!(page.object_jobs().len(),1);
+    assert!(page.supply_object(i,Display::read(&d.bytes()).unwrap()).unwrap());
+    [own,lengths(&page)]
+}
+
+/// **A round's run-out is inked as the tangent edge it is, however coarse the mesh** (#668): the
+/// box draws the B-rep's own edges.  A display's facets may turn most of a radian across a round,
+/// so an edge judged by the facets beside it was drawn as a crease.  Round the near face of the
+/// block with a 2 mm ball: it meets the face round a 36 by 16 rectangle and the sides round a 40
+/// by 20 one, both tangent, and nothing else is.
+#[test]
+fn a_rounds_run_out_is_inked_tangent_at_a_displays_facets() {
+    let sk = document(&format!("{BLOCK}block.near round(r: 2mm) block\n"));
+    let body = objects(&sk)[0];
+    for [sharp,tangent] in inked(&sk,body) {
+        assert!((tangent-(2.*(36.+16.)+2.*(40.+20.))).abs() < 1e-6,"tangent {tangent}");
+        // the far face's outline, what the rounds leave of the four corners, and the four quarter
+        // ellipses the rounds meet along (2 by 2√2), each longer than its chord
+        let straight = 2.*(40.+20.)+4.*8.;
+        assert!(sharp > straight+4.*12f64.sqrt() && sharp < straight+4.*4.,"sharp {sharp}");
+    }
+}
+
+/// **A shallow crease is a crease** (#668): a roof whose two slopes turn four degrees from one
+/// another has its ridge inked sharp, where the facets' bar for a turn read it as tangent.
+#[test]
+fn a_shallow_crease_is_inked_sharp() {
+    let sk = document("unit mm\nuse std\nuse std.solids\nin std.front {\n  a := point hint((0, 0))\n  b := point hint((40, 0))\n  \
+        c := point hint((40, 20))\n  p := point hint((20, 20.7))\n  d := point hint((0, 20))\n  fix((0, 0)) a\n  fix((40, 0)) b\n  \
+        fix((40, 20)) c\n  fix((20, 20.7)) p\n  fix((0, 20)) d\n  l1 := line(a, b)\n  l2 := line(b, c)\n  l3 := line(c, p)\n  \
+        l4 := line(p, d)\n  l5 := line(d, a)\n}\nroof := solid(std.solids.Prism(face(l1, l2, l3, l4, l5), from: -10, to: 0))\n");
+    let slope = 20f64.hypot(0.7);
+    for [sharp,tangent] in inked(&sk,objects(&sk)[0]) {
+        assert_eq!(tangent,0.);
+        assert!((sharp-(2.*(40.+20.+20.+2.*slope)+5.*10.)).abs() < 1e-6,"sharp {sharp}");
+    }
+}

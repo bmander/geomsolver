@@ -238,8 +238,7 @@ impl<'a> Walk<'a> {
                                                m.rhs.text()));
                     }
                     for text in m2.lhs.numbers_mut().into_iter().chain(m2.rhs.numbers_mut()) {
-                        let held = &self.held.names;
-                        *text = super::values::substitute_in(text, vals, self.units, held);
+                        *text = super::values::substitute_in(text, vals, self.units, self.known());
                     }
                     self.emit(StmtKind::Measured(m2), st, scope, path);
                 }
@@ -248,8 +247,7 @@ impl<'a> Walk<'a> {
                 StmtKind::Scenario(sc) => {
                     let mut sc2 = sc.clone();
                     for text in sc2.numbers_mut() {
-                        let held = &self.held.names;
-                        *text = super::values::substitute_in(text, vals, self.units, held);
+                        *text = super::values::substitute_in(text, vals, self.units, self.known());
                     }
                     self.emit(StmtKind::Scenario(sc2), st, scope, path);
                 }
@@ -259,8 +257,7 @@ impl<'a> Walk<'a> {
                 StmtKind::Beam(b) => {
                     let mut b2 = b.clone();
                     for text in b2.numbers_mut() {
-                        let held = &self.held.names;
-                        *text = super::values::substitute_in(text, vals, self.units, held);
+                        *text = super::values::substitute_in(text, vals, self.units, self.known());
                     }
                     let abs = format!("{prefix}{}", b.name.text);
                     self.names.insert(abs.clone());
@@ -779,7 +776,44 @@ impl<'a> Walk<'a> {
         }
         let held = format!("{}{}.{swept}", scope.prefix(), inst.name.text);
         self.held.names.insert(held, (formal.ty.dim(), 0.5 * (a + b)));
+        let call = FamilyCall { instance: inst.clone(), swept, dim: formal.ty.dim(), ends: (a, b),
+                                st: st.clone(), scope: scope.clone(), vals: vals.clone(),
+                                path: path.to_vec(), depth };
+        self.held.calls.insert(format!("{}{}", scope.prefix(), inst.name.text), call);
         self.walk_instance(&inst, st, scope, vals, path, depth)
+    }
+
+    /// **One more station of a face family**, drawn under the name `name` beside the one it holds
+    /// (#243): the call as written with its running formal given the number `at`, or where that is
+    /// `None` left free — the drawing's own unknown, begun at the middle of the interval.  An
+    /// ordinary instance, so its rows are the component's; its absolute name, or the first thing
+    /// refused in it, since what a family solves station by station — a law not linear in its
+    /// number, a rate along it — a drawing's one solve does not read.
+    pub(super) fn station(&mut self, call: &FamilyCall, name: &str, at: Option<f64>)
+        -> Result<String, String> {
+        use crate::syntax::{InstArg, InstVal};
+        let FamilyCall { st, scope, vals, path, .. } = call;
+        let mut inst = call.instance.clone();
+        inst.name.text = name.to_string();
+        let span = inst.name.span;
+        let text = |v: f64| call.dim.number_text(v, self.units);
+        let value = match at {
+            Some(v) => InstVal::Expr(text(v)),
+            None => InstVal::Hint(text(0.5 * (call.ends.0 + call.ends.1)), span),
+        };
+        let label = Some(Name { text: call.swept.clone(), span });
+        inst.args.push(InstArg { label, value, span });
+        let (said, made) = (self.diagnostics.len(), self.out.len());
+        let _ = self.walk_instance(&inst, st, scope, vals, path, call.depth);
+        match self.diagnostics.iter().skip(said).position(|d| d.severity() == crate::program::Severity::Error) {
+            Some(k) => {
+                let m = self.diagnostics[said + k].message.clone();
+                self.diagnostics.truncate(said);
+                drop(self.out.take_from(made));
+                Err(m)
+            }
+            None => Ok(format!("{}{name}", scope.prefix())),
+        }
     }
 
     /// **The parameter a face family runs over** (#398 B): `over s` names a `param s: … over (a,
@@ -1385,23 +1419,21 @@ impl<'a> Walk<'a> {
         }
         let Some(mut r2) = self.settle_relation(rel, vals, scope) else { return };
         // a contact over an interval (#645): the incidence, and — no set's body, where it would
-        // make a region of what bounds where on the ruling — where on the line, a bound
-        if let Some(within) = self.within(&mut r2) {
-            if scope.twin().is_none() {
-                let mut fraction = r2.clone();
-                if let Some(w) = fraction.form.written_mut() {
-                    let (key, lo, hi) = within;
-                    let marker = Name { text: crate::syntax::WITHIN.into(), span: key.span };
-                    w.args = vec![crate::syntax::OpArg::Dim(lo.0, lo.1),
-                                  crate::syntax::OpArg::Bound { cmp: crate::syntax::Cmp::In,
-                                                                span: key.span, hi: Some(hi),
-                                                                grow: None },
-                                  crate::syntax::OpArg::Named(marker,
-                                                              crate::syntax::Arg::Word(key.text))];
-                }
-                self.emit(StmtKind::Relation(fraction), st, scope, path);
+        // make a region of what bounds where on the ruling — where along it, a bound, stated after
+        // the contact whose place a curve's reads (#109)
+        let within = self.within(&mut r2).filter(|_| scope.twin().is_none());
+        let bounded = within.map(|(key, cmp, lo, hi)| {
+            let mut bounded = r2.clone();
+            if let Some(w) = bounded.form.written_mut() {
+                let marker = Name { text: crate::syntax::WITHIN.into(), span: key.span };
+                w.args = vec![crate::syntax::OpArg::Dim(lo.0, lo.1),
+                              crate::syntax::OpArg::Bound { cmp, span: key.span, hi,
+                                                            grow: None },
+                              crate::syntax::OpArg::Named(marker,
+                                                          crate::syntax::Arg::Word(key.text))];
             }
-        }
+            bounded
+        });
         if let Some(twin) = scope.twin() {
             // a claim, a gauge and a bound state no row, so they have no
             // derivative
@@ -1417,22 +1449,27 @@ impl<'a> Walk<'a> {
             r2.along = Some(twin.clone());
         }
         self.emit(StmtKind::Relation(r2), st, scope, path);
+        if let Some(bounded) = bounded {
+            self.emit(StmtKind::Relation(bounded), st, scope, path);
+        }
     }
 
     /// A contact over an interval's interval taken out of the relation (#645), leaving its
     /// incidence: the slot, its low end and its high end — `None` where it states none, or
     /// (said) one over a slot other than a contact's `t`.
     fn within(&mut self, r2: &mut crate::syntax::Relation)
-        -> Option<(crate::syntax::Name, (String, Span), (String, Span))> {
+        -> Option<(crate::syntax::Name, crate::syntax::Cmp, (String, Span),
+                   Option<(String, Span)>)> {
         let w = r2.form.written_mut()?;
         let k = w.args.iter().position(|a| matches!(a, crate::syntax::OpArg::Within { .. }))?;
-        let crate::syntax::OpArg::Within { key, lo, hi } = w.args.remove(k) else { return None };
+        let crate::syntax::OpArg::Within { key, cmp, lo, hi } = w.args.remove(k) else { return None };
         if key.text != "t" || w.word.text != "coincident" {
-            let m = format!("an interval is of a contact's place, `p coincident(t in (0, 1))                 line(m, n)`: `{}` is no contact's `t`", key.text);
+            let m = format!("an interval is of a contact's place, `p coincident(t in (0, 1)) \
+                             line(m, n)`: `{}` is no contact's `t`", key.text);
             self.err(Code::E040, key.span, m);
             return None;
         }
-        Some((key, lo, hi))
+        Some((key, cmp, lo, hi))
     }
 
     /// An energy: each integrand with the scope's numbers written in (#121).
@@ -1484,6 +1521,10 @@ impl<'a> Walk<'a> {
         for a in [&mut c2.from, &mut c2.to] { self.settle_arg(a, vals, scope); }
         let mut body = Vec::with_capacity(c.body.len());
         for inner in &c.body {
+            if let StmtKind::ValueClaim(v) = &inner.kind {
+                c2.measured.extend(self.swept_measurement(v, vals, scope));
+                continue;
+            }
             let StmtKind::Relation(rel) = &inner.kind else {
                 body.push(inner.clone());
                 continue;
@@ -1560,7 +1601,7 @@ impl<'a> Walk<'a> {
                         }
                     }
                     crate::syntax::OpArg::Within { lo, hi, .. } => {
-                        for (text, span) in [lo, hi] {
+                        for (text, span) in std::iter::once(lo).chain(hi) {
                             self.settle_dim(text, *span, vals, scope)
                         }
                     }
@@ -1702,7 +1743,7 @@ impl<'a> Walk<'a> {
             let t = self.subst_sym(t, vals, scope);
             match self.sym {
                 Some(_) => t,
-                None => super::values::substitute_in(&t, vals, self.units, &self.held.names),
+                None => super::values::substitute_in(&t, vals, self.units, self.known()),
             }
         };
         let mut faults = Vec::new();
@@ -1780,7 +1821,7 @@ impl<'a> Walk<'a> {
             // the numbers in force written in, so what the build reads is geometry and nothing
             // of this scope's
             Err(_) if reads_geometry(&t, self.units) => {
-                *keep = Some(super::values::substitute_in(&t, vals, self.units, &self.held.names));
+                *keep = Some(super::values::substitute_in(&t, vals, self.units, self.known()));
                 Ok(None)
             }
             Err(e) => Err(format!("`{t}`: {e}")),

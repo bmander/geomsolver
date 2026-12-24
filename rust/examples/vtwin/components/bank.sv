@@ -8,9 +8,11 @@
 // passes through the pivot — that is what an oscillating cylinder *is*: the rod cannot swing
 // relative to the cylinder, so the cylinder swings instead.  The cylinder's frame stands at the
 // pivot along the rod and the piston's at the crown down it, so the two statements place both
-// parts, and the whole bank turns with the crank.  The cylinder is mated as a part is, by its
-// own datums (#548): its origin on the pivot, its z up the rod, the way the rod runs from the pin
-// (#535), and its x in the plane of swing a quarter turn about z clockwise of that plane's normal
+// parts, and the whole bank turns with the crank.  They are stated where the bank rides along the
+// pin (`ride`), `z` off the plate's face, on the pin and the pivot as they stand there: the crank
+// pin and the pivot are drawn on the plate's mid-plane, as the plate is.  The cylinder is mated as
+// a part is, by its own datums (#548): its origin on the pivot there, its z up the rod, the way the
+// rod runs from the pin (#535), and its x in the plane of swing a quarter turn about z clockwise of that plane's normal
 // (#558), so its y stands square to the plane, against the normal.  Nothing here reads the crank
 // angle: the pin is wherever the assembly's `t` puts it, and the drawing is followed along `t`
 // from where it starts.  The crown's seed is where the closed form puts it, which is what
@@ -18,8 +20,9 @@
 // the pivot.
 
 use std
-use components.dims (D, L, rt)
+use components.dims (D, L, rt, tp)
 use components.parts
+use components.parts (abreast)
 use components.cylinder
 use components.piston
 
@@ -27,19 +30,25 @@ use components.piston
 // rides along the pin, its mid-plane off the plate's face.  The cylinder's bore is centred on it,
 // so its plate-side wall is what is left: a rod thicker on the bank whose rod rides outboard.
 component Bank(pin: point, piv: point, z: Length) {
-  in pin.plane {
+  ride := components.parts.Station(piv, d: tp / 2 + z)
+  in ride.at {
+    // the crank pin and the pivot, where this bank is on them
+    pin_z := point hint((pin.x, pin.y))
+    piv_z := point hint((piv.x, piv.y))
+    pin_z abreast pin
+    piv_z abreast piv
     // Start on the branch extending from the pin through the pivot.
     crown := point hint(x: pin.x + L * cos(atan2(piv.y - pin.y, piv.x - pin.x)),
                      y: pin.y + L * sin(atan2(piv.y - pin.y, piv.x - pin.x)))
-    rod := line(pin, crown)
-    piv coincident rod
-    pin distance(L) crown
+    rod := line(pin_z, crown)
+    piv_z coincident rod
+    pin_z distance(L) crown
 
     // The piston's frame, pointing down from its crown to the pin.
-    piston_axes := std.Turned(crown, pin)
+    piston_axes := std.Turned(crown, pin_z)
   }
   cyl := components.cylinder.Cylinder(fw: z - D / 2)
-  cyl.std.origin coincident piv
+  cyl.std.origin coincident piv_z
   cyl.std.z parallel(sense: same) rod
   cyl.std.x perpendicular(sense: cw, about: cyl.std.z) pin.plane.normal
   pis := components.piston.Piston(piston_axes)
@@ -52,7 +61,7 @@ component Bank(pin: point, piv: point, z: Length) {
 
   // the dimensions
   claim cyl.b_tl distance(D) cyl.b_tr
-  claim pin distance(L) crown
+  claim pin_z distance(L) crown
   claim pis.ra distance(rt) pis.rc
 }
 

@@ -270,7 +270,7 @@ const SELECTORS: [&[(&str, &str)]; 7] = [
 fn exotic(k: CKind) -> bool {
     k.spec().iter().any(|(_, s)| matches!(s, SpecKind::Envelope | SpecKind::Meshing
         | SpecKind::Motion | SpecKind::Traced | SpecKind::Carrier | SpecKind::Against))
-        || matches!(k, CKind::CarriedPoint | CKind::CarriedPointIn | CKind::LineFraction)
+        || matches!(k, CKind::CarriedPoint | CKind::CarriedPointIn) || k.places()
 }
 
 /// What a constraint slot of this kind may be clicked on with.

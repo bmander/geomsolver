@@ -706,6 +706,8 @@ pub struct MeasuredClaim {
     pub cond: crate::expr::Cond,
     /// The numbers it reads by the names it reads them by, worked out where it stands.
     pub env: BTreeMap<String, crate::expr::Aff>,
+    /// The sweep it is judged over, where it stands in a `claim over` (#74): the elaborator's.
+    pub over: Option<crate::model::Sweep>,
 }
 
 /// **A face family's running number** (#243 L1), as the walk carries it: a free value named
@@ -731,9 +733,27 @@ struct Held {
     /// Each face family's running formal, by its instance's absolute key (#398 B): the one the
     /// call gives the parameter it runs over, or the one named as it.
     formals: BTreeMap<String, String>,
+    /// Each face family's call, by its instance's absolute key: what draws one more station of it
+    /// (`Walk::station`), for a point on what an edge sweeps and for a cap.
+    calls: BTreeMap<String, FamilyCall>,
     /// The leg whose link the relation being settled names, where it names it: a pin to `s`
     /// there is the leg's running number (`settle_relation`).
     on_leg: Option<(String, f64)>,
+}
+
+/// A face family's call as `walk_family` read it (#243): the instance with the running formal
+/// taken off, the formal, the interval it runs over, and where the call stands.
+#[derive(Clone)]
+struct FamilyCall {
+    instance: crate::syntax::Instance,
+    swept: String,
+    dim: crate::units::Dim,
+    ends: (f64, f64),
+    st: Stmt,
+    scope: Scope,
+    vals: Vals,
+    path: Vec<PathStep>,
+    depth: usize,
 }
 
 /// An entity a call gave where a kind (or any `path`) is asked for: the absolute name of what it
@@ -1599,7 +1619,7 @@ impl<'a> Walk<'a> {
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
 crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Fixed(a0) });
-crate::record!(MeasuredClaim { text, span, prefix, cond, env });
+crate::record!(MeasuredClaim { text, span, prefix, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });
 crate::record!(Unbuilt { at, solid, why });
