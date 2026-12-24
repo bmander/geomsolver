@@ -261,6 +261,8 @@ the literature, and are listed so that a claim of originality is checked against
 
 ## Surveys kept with their notes
 
+- docs/related-work.md: the language, the solver, traced loci, solids and sweeps against the systems
+  that came before, and what is left that may be new.
 - docs/implicit-meshing-methods.md and docs/implicit-library-review.md: implicit meshing (marching
   triangles, dual and manifold dual contouring, Plantinga–Vegter, libfive and Fidget, CGAL's
   Mesh_3, Manifold), read against the swept field.
