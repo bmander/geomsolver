@@ -5,7 +5,7 @@
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
 use gcs_core::program::{drift, Code};
 
-use crate::common::{at, close, parsed::prog_of, text::solved};
+use crate::common::{at_path, close, parsed::prog_of, text::solved};
 use crate::shell::exact_volume;
 
 /// A shape `h` about the origin of `std.top`, a bore beside it, then `rest`.
@@ -45,7 +45,8 @@ fn a_hexagon_makes_a_nut_by_the_names_it_gives() {
         close(exact_volume(&e, "nut"), (area - 9.0 * std::f64::consts::PI) * 5.0);
         // `v[k]` a corner `af / √3` out, at `phase` and `k` sixths of a turn from `ref`
         for k in 0..6 {
-            let (p, o, x) = (at(&e, &format!("h.v[{k}]")), at(&e, "o"), at(&e, "x"));
+            let at = |n: &str| e.sketch.world_point(at_path(&e, n).i());
+            let (p, o, x) = (at(&format!("h.v[{k}]")), at("o"), at("x"));
             let turn = f64::to_radians(phase as f64 + 60.0 * k as f64);
             let (d, r): (Vec<f64>, Vec<f64>) = (0..3).map(|i| (p[i] - o[i], x[i] - o[i])).unzip();
             let along = d.iter().zip(&r).map(|(a, b)| a * b).sum::<f64>() / 10.0;
