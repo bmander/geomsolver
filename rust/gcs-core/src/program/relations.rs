@@ -343,7 +343,7 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     if let Some(w) = r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Set) {
         let word = w.word.text.as_str();
         match &shape {
-            Shape::Face { face, .. } if !face.path.is_empty() && !face.surface && !face.smooth
+            Shape::Face { face, .. } if !face.path.is_whole() && !face.surface && !face.smooth
                 && w.args.is_empty() && matches!(word, "inside" | "outside") =>
             {
                 if word == "outside" {

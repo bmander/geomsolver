@@ -103,8 +103,9 @@ pub(super) trait Names {
     fn running(&self, name: &str) -> bool;
 }
 
-/// Whether a `when`'s condition holds over the numbers in scope (#210), or the code and the
-/// words for why it cannot be decided: a name nothing in scope gives a number is E101, one that
+/// **Conditions decided together** — a `when`'s one (#210), a set of faces' several (#993), as one
+/// joined by `and` is — over the numbers in scope, or the code and the words for why the first that
+/// cannot be decided cannot: a name nothing in scope gives a number is E101, one that
 /// is or reads an unknown of the drawing E040 (the block is made or not before there is a solve
 /// to read), two dimensions or a number that is no comparison E103, a measurement E107.
 ///
@@ -114,29 +115,23 @@ pub(super) trait Names {
 /// `Names::through`), `a meets b` where two faces share a point (#625, `Names::meets`),
 /// `a parallel l` and `a perpendicular l` where a face lies along a direction or square to it
 /// (#763, `Names::along`).  A number on one side and geometry on the other is E103.
-pub(super) fn condition(
-    text: &str,
-    env: &Vals,
-    scope: &Scope,
-    units: Units,
-    names: &dyn Names,
-) -> Result<bool, (Code, String)> {
-    decided(text, env, scope, units, names).map(|t| t.value())
-}
-
-/// `condition`'s condition as it was decided (#763): a truth over what it read of faces, each
-/// `meets` and `parallel` a `Truth::Read` in the order the walk was asked it, to be decided
+///
+/// Each is a truth over what it read of faces (#763), every `meets` and `parallel` a `Truth::Read`
+/// numbered in the order the walk was asked it, on from one condition to the next, to be decided
 /// again where the drawing solves.
-pub(super) fn decided(
-    text: &str,
+pub(super) fn decided_all(
+    texts: &[&str],
     env: &Vals,
     scope: &Scope,
     units: Units,
     names: &dyn Names,
-) -> Result<super::Truth, (Code, String)> {
-    let said = |code, e: String| (code, format!("`{text}`: {e}"));
-    let c = expr::parse_condition_in(text, units).map_err(|e| said(Code::E103, e))?;
-    decide(&c, env, scope, names, &mut 0).map_err(|(code, e)| said(code, e))
+) -> Result<Vec<super::Truth>, (Code, String)> {
+    let mut next = 0;
+    texts.iter().map(|text| {
+        let said = |code, e: String| (code, format!("`{text}`: {e}"));
+        let c = expr::parse_condition_in(text, units).map_err(|e| said(Code::E103, e))?;
+        decide(&c, env, scope, names, &mut next).map_err(|(code, e)| said(code, e))
+    }).collect()
 }
 
 /// A condition of a `when`, decided: its `and`, `or` and `not` as they stand, each read of faces

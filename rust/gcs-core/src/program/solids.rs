@@ -54,6 +54,16 @@ pub(super) fn solids(
     layers(sk, map, diags);
     derived(sk, res, map, body, skip, diags);
     made_of_itself(sk, body, diags);
+    // nor of its own faces, which are there only once it is made (#993)
+    while let Some(i) = crate::solid::faces::reads_itself(sk) {
+        let name = sk.solids[i].name.clone();
+        diags.push(Diag::new(Code::E041, declared_at(body, &name), None, format!(
+            "`{}` is made over faces it makes itself: what is read off a body's faces is made of \
+             the body without it", super::public_path(&name))));
+        if let SolidDef::Region { terms, .. } = &mut sk.solids[i].def {
+            terms.clear();
+        }
+    }
 }
 
 /// Every face, a chain closed into one included: bound and recorded with the lines it made,

@@ -1415,8 +1415,9 @@ face meets — and never by the file's own number, name or order, so a file writ
 program, its faces in another order, reads and edits the same.  `face_paths` lists its faces, as
 any solid's, each by a key no path writes (`Given::face_name`, a `#` in it), so a block runs over
 them and `round(r: 1mm) part` rounds every edge the file gave (through 0.290 it listed none, and
-the word made nothing and said nothing); which of them a statement means is a `when`'s to say:
-`p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A point on a face*).
+the word made nothing and said nothing); which of them a statement means is said by a
+set of them, or a `when`: `p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A set
+of faces*).
 Gate: `faces_chosen::every_edge_of_a_given_body_is_rounded`,
 `faces_chosen::the_face_through_a_point_is_chosen` (the same whichever way the file lists its
 faces, and in inches).  **No reader is shown their keys**: `--where part`

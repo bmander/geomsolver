@@ -423,7 +423,7 @@ fn unmovable(st: &Stmt) -> Option<String> {
     match &st.kind {
         StmtKind::Decl(_) | StmtKind::Relation(_) | StmtKind::Instance(_) | StmtKind::Block(_)
         | StmtKind::Measured(_) | StmtKind::Minimize(_) | StmtKind::SolidRel(_)
-        | StmtKind::Chain(_) | StmtKind::Set(_) | StmtKind::Branch(_) => None,
+        | StmtKind::Chain(_) | StmtKind::Set(_) | StmtKind::Faces(_) | StmtKind::Branch(_) => None,
         _ => Some("only geometry and the relations on it can be made into a component".into()),
     }
 }

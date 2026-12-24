@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.297 — December 2026**
+**Specification, Draft 0.301 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2232,6 +2232,38 @@ call binds them (§4.1) and read by its name as an instance's are (`shaft.r`, `s
 numeric formal left unbound an unknown of the drawing (§6.3). A set with no statement is a syntax
 error.
 
+**[0.301] A set of faces.** A set literal whose first statement puts its bound name in `X.faces` is
+a set whose members are faces and not points:
+
+```
+top  := { a | a in part.faces; a perpendicular std.z }
+wall := { a | a in part.faces; p in a }
+rest := { a | a in top.faces; a not in wall }
+```
+
+`X` is a solid (its every face), a path naming faces of one (`part.plate.faces`, those faces), or a
+set of faces (its members); anything else is **E103**. `X.faces` MAY be written wherever a set of
+faces may, and is that set; a face a solid itself names `faces` is read first. The statements after
+the first are **conditions**, each what a `when` over faces asks (§12.9) with the bound name naming
+the face, and a face is a member where every one holds. They are decided as a `when`'s are — where
+the drawing stands, and again where it solves — and one no number or name decides is refused at the
+set (**E101**, **E103**). The bound name is the set's own, whatever else has it.
+
+A set of faces is read **wherever a path naming faces is**, as the faces in it: a round's or a
+chamfer's operand (also in place after the word, `round(r: 1mm) { a | a in part.faces; p in a }`),
+the range of a `repeat`, `a in S` and `a not in S` in a condition, a `face` argument, a scenario's
+line, and an operand in a set's body, where a point is in it that is in one of its faces and a
+distance from it is to the nearest. Its members keep the solid's order and places, so a block over
+it makes the copies a block over the solid would of the same faces. `.body` is the body they are
+faces of. **`.side` is one surface's**: `p in S.side` and `boundary(S.side)` are read of a set whose
+faces lie on one surface, and are **E040** of one whose faces lie on several.
+
+A set MAY be written before what it is of. Sets of faces defined in terms of one another, and one of
+the faces of a solid made with it, are **E003**; a solid over faces it makes itself is **E041**. A
+set no face is in is **W116** at the set, naming the face that breaks the fewest of its conditions
+and which — or **W122**, where it asks which faces a drawn point is on and it is on none — and what
+is made over it makes nothing and says nothing more; an operand it leaves with no face is **E080**.
+
 **[0.148] A family may say it is the same set in any order of some of its formals**: `component
 Run(a: face, b: face, r: Length) symmetric(a, b) := { p | … }`, after the formals and before
 `:=`. Each item names a formal, or a tuple of formals that change places together —
@@ -3914,7 +3946,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 |---|---|
 | E001 | redeclaration within a body; **[0.199]** a label of `solid(…)`, or `sweep(…)`, each retired and refused naming its replacement (§6.9) |
 | E002 | a block's index or edge binder over a name already in scope |
-| E003 | a component instantiation nothing ends: reached again while it is being expanded, given the numbers it was given there, or nested past the implementation's depth (§8) **[0.75]**; an interface holding itself through its members (§8.1) **[0.84]** |
+| E003 | a component instantiation nothing ends: reached again while it is being expanded, given the numbers it was given there, or nested past the implementation's depth (§8) **[0.75]**; an interface holding itself through its members (§8.1) **[0.84]**; sets of faces defined in terms of one another, or of the faces of a solid made with it (§6.21) **[0.301]** |
 | E004 | a positional argument that binds a value parameter, or that follows a labelled one (§4.1) **[0.17]**; **[0.152]** a value given by position to a relation word of two or more parameters (§9.9) |
 | E010 | withdrawn: an undecorated `tangent` between circles reads its branch off the seed (§9.5) |
 | E011 | closed path winding contradicts declared orientation |
@@ -3929,7 +3961,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E030 | retired **[0.34]**: a `fix` states its numbers (E040 where it does not) |
 | E031 | two gauges that disagree: a number held at two values, or a triangle oriented both ways (§13) **[0.52]** |
 | E040 | type mismatch within an alias class |
-| E041 | cyclic definitional dependency (**[0.18]** a solid made of itself, §6.9; a plane folded from itself until 0.42) |
+| E041 | cyclic definitional dependency (**[0.18]** a solid made of itself, §6.9; **[0.301]** a solid over faces it makes itself; a plane folded from itself until 0.42) |
 | E050 | inconsistent system (no solution); report a minimal infeasible subset when computable |
 | E060 | a point put on two different planes (§6.7) **[0.10]**; **[0.42]** a circle, an arc or a spline over a point standing in space (**[0.126]** a spline there is a curve in space, §6.4; **[0.127]** an arc there is drawn in the plane through its points, a circle in the one square to its `normal:`) |
 | E061 | `project` refused: a point on no plane, both on one plane, or parallel planes (§6.7) **[0.10]**; a point drawn in a plane asked whether it is on it, or how far off it along its normal **[0.24]**; two points of one view, or a point with itself, measured where the row is identically nothing **[0.46]** |
@@ -3972,11 +4004,11 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | W112 | a `param`, formal or block binder declared over a built-in name (§3.3, §5) — the built-in is what an expression reads **[0.17]** |
 | W113 | two planes lying on one another, with a relation reading points drawn in each: one plane in space, read twice (§6.7) **[0.42]** |
 | W114 | a free curve whose length nothing holds and no length makes its energy stationary in (§9.10) **[0.57]** |
-| W116 | a face path a block over a solid's faces runs over (a round's, a chamfer's, §12.8) that names no face of the solid: the block makes nothing **[0.203]** |
+| W116 | a face path a block over a solid's faces runs over (a round's, a chamfer's, §12.8) that names no face of the solid: the block makes nothing **[0.203]**; or a set of faces no face is in (§6.21) **[0.301]** |
 | W117 | a solid a claim over a frame's roll names (§9.8) placed at an instant of another frame's motion: the sweep turns only what is placed under the frame it names, so the solid stands still **[0.214]** |
 | W120 | a round or a chamfer (§12.8) whose faces are the solid's but meet in no edge of it where the drawing is solved — nowhere, at a corner alone, along tangent seams alone, all taken in by the body's other terms, or one face alone: it makes nothing **[0.223]** |
 | W121 | a trace whose body is had nowhere at its anchor where the drawing is solved (§6.5): no place of its points was found that meets its relations, or only one turned against an orientation it states **[0.259]** |
-| W122 | a drawn point a `when p in a` asks a solid's faces of (§12.9) that is on none of them where the drawing is solved: no face is chosen by it **[0.291]** |
+| W122 | a drawn point a `when p in a` asks a solid's faces of (§12.9) that is on none of them where the drawing is solved: no face is chosen by it **[0.291]**; a set of faces' condition alike **[0.301]** |
 
 ### 16.3 DOF ledger
 
@@ -4143,6 +4175,8 @@ component      = "component" IDENT "(" [ formals ] ")"
 symmetric      = "symmetric" "(" sym_item "," sym_item { "," sym_item } ")" ;   (* §6.21 [0.148] *)
 sym_item       = IDENT | "(" IDENT { "," IDENT } ")" ;
 set_lit        = "{" IDENT "|" statement { ( ";" | NEWLINE ) statement } "}" ;  (* §6.21 [0.49] *)
+face_set       = "{" IDENT "|" IDENT "in" ref "." "faces"
+                 { ( ";" | NEWLINE ) truth } "}" ;           (* a set of faces, §6.21 [0.301] *)
 formals        = formal { "," formal } ;
 formal         = IDENT ":" type [ "in" IDENT ] ; (* [0.95] a point formal's plane *)
 type           = num_type | "Side"                                   (* §4.1 [0.17] *)

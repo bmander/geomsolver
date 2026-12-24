@@ -331,7 +331,7 @@ fn name_anonymous(
         let Some(d) = decl_of(prog, site) else {
             let st = prog.stmt(site.stmt);
             let in_place = st.is_some_and(|s| matches!(s.chained, syntax::Chained::InPlace(_))
-                && matches!(s.kind, StmtKind::Set(_) | StmtKind::Instance(_)));
+                && matches!(s.kind, StmtKind::Set(_) | StmtKind::Faces(_) | StmtKind::Instance(_)));
             // a named call's geometry is writable and never reaches here: an unnamed one's is
             return Err(if in_place {
                 "that is a set written in place, so no statement can name it; define the set \

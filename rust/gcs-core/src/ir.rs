@@ -216,7 +216,7 @@ impl Statement {
                 "a claim over values is judged once, before the solve; it stands outside a swept \
                  claim".into(),
             )),
-            S::Param(_) | S::Group(_) | S::Instance(_) | S::Block(_) | S::Set(_) => return Err(crate::program::Diag::new(
+            S::Param(_) | S::Group(_) | S::Instance(_) | S::Block(_) | S::Set(_) | S::Faces(_) => return Err(crate::program::Diag::new(
                 crate::program::Code::E103, st.span, Some(st.id),
                 "parameters, groups, sets, component instances and repetition are not supported inside a swept claim".into(),
             )),

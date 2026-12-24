@@ -416,6 +416,10 @@ functions) — is [some-points-of-sets.md](../some-points-of-sets.md).
 reference (`model::FaceRef { solid, path, surface }`: `pad.plate.near`, `pad.boss` every face
 `boss` gave `pad`, `block`, `.surface` its whole surface).
 
+**A set whose members are faces** ([0.301], #993), `{ a | a in part.faces; … }`, is
+[language.md](language.md)'s, *A set of faces*: here it is a face reference with several paths
+(`model::Named::Set`).
+
 **Face references as resolved operands** (#188, [0.70]): a face's name is a
 `solid::faces::FacePath` (route through the operands, `document::operand_primitives`, the walk
 `exact::build` names faces by, placed copies included — `Exact::named` keeps each face's two

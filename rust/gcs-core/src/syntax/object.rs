@@ -41,6 +41,7 @@ crate::choice!(CurveTarget { Drawn(a0), Anon(a0, a1) });
 crate::record!(Component { name, formals, body, span, module, set, symmetric, number });
 crate::record!(SetLit { bound, body, span });
 crate::record!(SetDecl { name, lit });
+crate::record!(FaceSet { name, bound, of, conds, span });
 crate::record!(Along { point, toward, key, made });
 crate::choice!(AlongBy { Line(a0), Chart(a0) });
 crate::record!(WordDef { word, fixity, operands, types, params, body, span, module });
@@ -54,7 +55,7 @@ crate::choice!(Chained { No, Link, InPlace(a0), Prefix, Joint, Infix, Stuck, Mem
 crate::choice!(Fall { Joint, Infix, Stuck, Close });
 crate::choice!(StmtKind { Decl(a0), Chain(a0), Relation(a0), Branch(a0), Instance(a0), Param(a0), Group(a0),
     Block(a0), Style(a0), SolidRel(a0), ClaimOver(a0), Derived(a0), Unit(a0), Set(a0), Minimize(a0),
-    Measured(a0), Scenario(a0), Beam(a0), ValueClaim(a0) });
+    Measured(a0), Scenario(a0), Beam(a0), ValueClaim(a0), Faces(a0) });
 crate::record!(NamedChain { annotations, name, links, closed });
 crate::record!(StyleRule { name, style, props, span });
 crate::record!(Minimize { curve, maximize, terms, span });
@@ -136,7 +137,7 @@ crate::choice!(RelationForm { Written(a0), Canonical { kind, args, bound } });
 crate::choice!(Arg { Ref(a0), Num(a0), Int(a0), Bool(a0), Word(a0), Dim { text, span }, Seed { value, pinned
     }, SeedExpr { text, pinned, span }, Tie { name, seed, m, c, span } });
 crate::record!(Ref { root, path, span });
-crate::choice!(Seg { Field(a0), Index(a0), Member(a0) });
+crate::choice!(Seg { Field(a0), Index(a0), Member(a0), Faces(a0, a1) });
 crate::choice!(Member { Ends, Surface, Body, Smooth });
 crate::record!(Branch { key, value });
 crate::choice!(Lowered { No, Set, Side, Every });

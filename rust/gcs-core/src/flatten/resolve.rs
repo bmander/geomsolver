@@ -141,7 +141,7 @@ pub(super) fn read_segments(r: &Ref) -> Vec<String> {
         match s {
             Seg::Field(f) => segs.push(f.text.clone()),
             Seg::Index(t) => segs.push(t.clone()),
-            Seg::Member(_) => {}
+            Seg::Member(_) | Seg::Faces(..) => {}
         }
     }
     segs
@@ -487,7 +487,7 @@ impl Lookup<'_> {
             .filter_map(|s| match s {
                 Seg::Field(f) => Some(f.text.clone()),
                 Seg::Index(t) => Some(t.clone()),
-                Seg::Member(_) => None,
+                Seg::Member(_) | Seg::Faces(..) => None,
             })
             .collect();
         // greedy under the copy, as below: `cyl[0].small` is the entity `…cyl.small` and no
@@ -647,6 +647,8 @@ struct Known<'k> {
     /// The region probes a statement read (`keys::probe`), where they are asked for: a probe's
     /// relation reading a name in `unmade` leaves the region solid it is the probe of unmade.
     probed: Option<&'k std::cell::RefCell<BTreeSet<String>>>,
+    /// The sets of faces a reference may name (#993), and what each reading of one came to.
+    faces: &'k super::queries::Read<'k>,
 }
 
 /// Whether `r` reads a name bound to what a call or a use wrote — a formal, a bound variable —
@@ -676,7 +678,7 @@ fn rewrite(
     seen: &std::cell::RefCell<Vec<Seen>>,
 ) {
     let Known { look, sets, solids, failed, arguments, unresolved, normals, charts, joints,
-        quiet, materials, unmade, hit, probed } = known;
+        quiet, materials, unmade, hit, probed, faces } = known;
     // only a ring's representative is judged by what it reads (E021)
     let judged = sc.block.ring.as_ref().is_some_and(|r| !r.turned);
     // and a relation of an instance declared in it reads its own frame's datums turned (#566)
@@ -708,11 +710,32 @@ fn rewrite(
         )),
         // what a given file the kernel refused leaves unmade: said once at its `use`, and the
         // statement reading it not stated (#993 stage 2)
-        Some((abs, _)) if unmade.contains(&abs) => {
+        Some((abs, rest)) if unmade.contains(&abs) => {
             hit.set(true);
             unresolved.set(true);
             quiet.borrow_mut().insert(r.span);
+            // (every face of a solid made over what is read of it waits as a set does)
+            if faces.names(&abs, &rest) {
+                let _ = faces.read(&abs, &rest, r, sc);
+            }
+            faces.hit(abs);
         }
+        // a set of faces, or every face of a solid (`part.faces`): the faces in it (#993)
+        Some((abs, rest)) if faces.names(&abs, &rest) => match faces.read(&abs, &rest, r, sc) {
+            Ok(Some(path)) => {
+                r.root = Name { text: path.0, span: r.root.span };
+                r.path = path.1;
+            }
+            Ok(None) => {
+                hit.set(true);
+                unresolved.set(true);
+                quiet.borrow_mut().insert(r.span);
+            }
+            Err((code, m)) => {
+                unresolved.set(true);
+                bad.push((code, r.span, m))
+            }
+        },
         Some((abs, mut rest)) => {
             if let Some(probed) = probed.filter(|_| super::keys::is_probe(&abs)) {
                 probed.borrow_mut().insert(abs.clone());
@@ -834,6 +857,14 @@ fn rewrite(
         }
         StmtKind::Relation(rel) => {
             rewrite_relation(rel, sc, look, bad, &fix);
+            // (`p in S` is in the faces, whatever surface each lies on: `lowered` says which)
+            if let Some(w) = rel.form.written().filter(|w| match w.lowered {
+                crate::syntax::Lowered::Set => false,
+                crate::syntax::Lowered::Side => true,
+                _ => w.side().is_some(),
+            }) {
+                bad.extend(w.ops.iter().filter_map(|r| faces.sideless(r)));
+            }
             // an ordinate along a frame's axes reads them (#383), and a `fix` of a ratio, an
             // advance or a value its joint (#391 S3)
             if let Some(w) = rel.form.written() {
@@ -866,6 +897,14 @@ fn rewrite(
             for inner in &mut c.body {
                 if let StmtKind::Relation(rel) = &mut inner.kind {
                     rewrite_relation(rel, sc, look, bad, &fix);
+            // (`p in S` is in the faces, whatever surface each lies on: `lowered` says which)
+            if let Some(w) = rel.form.written().filter(|w| match w.lowered {
+                crate::syntax::Lowered::Set => false,
+                crate::syntax::Lowered::Side => true,
+                _ => w.side().is_some(),
+            }) {
+                bad.extend(w.ops.iter().filter_map(|r| faces.sideless(r)));
+            }
                 }
             }
         }
@@ -1266,7 +1305,7 @@ impl<'a> Walk<'a> {
     }
 
     /// Whether the walk declared a solid by this absolute name.
-    fn solid_named(&self, abs: &str) -> bool {
+    pub(super) fn solid_named(&self, abs: &str) -> bool {
         self.out.iter().any(|(st, _, _)| matches!(&st.kind,
             StmtKind::Decl(d) if d.kind == crate::model::EntKind::Solid && d.name.key().text == abs))
     }
@@ -1281,9 +1320,8 @@ impl<'a> Walk<'a> {
         alias: &dyn Aliases,
     ) -> Option<Vec<String>> {
         let (abs, rest) = self.look(alias).find(r, sc)?;
-        let all = &self.faces.given.get(&abs)?.paths;
-        let at = sc.prefix();
-        Some(all.iter().filter(|f| f.listed_by(&rest, at)).map(|f| format!("{abs}.{}", f.text())).collect())
+        let list = self.listing(&abs, &rest, sc.prefix())?;
+        Some(list.faces.iter().map(|f| format!("{}.{f}", list.solid)).collect())
     }
 
     /// Whether face `me` (an absolute name) is among those a path names (`faces_named`), looked
@@ -1296,10 +1334,19 @@ impl<'a> Walk<'a> {
         alias: &dyn Aliases,
     ) -> Option<bool> {
         let (abs, rest) = self.look(alias).find(r, sc)?;
+        let rest = self.past_faces(&abs, &rest);
+        if self.is_face_set(&abs) {
+            if !rest.is_empty() {
+                return None;
+            }
+            let place = |solid: &str, f: &str| self.faces.index.get(solid)?.get(f).copied();
+            let (solid, k) = self.face(me).map_or(("", None), |(s, f, ..)| (s, place(s, f)));
+            return self.in_set(&abs, solid, k);
+        }
         let listed = self.faces.given.get(&abs)?;
         let face = me.strip_prefix(abs.as_str()).and_then(|f| f.strip_prefix('.'));
         let k = face.and_then(|f| self.faces.index.get(&abs)?.get(f).copied());
-        Some(k.is_some_and(|k| listed.paths[k].listed_by(&rest, sc.prefix())))
+        Some(k.is_some_and(|k| listed.paths[k].listed_by(rest, sc.prefix())))
     }
 
     /// The face a path runs on past, as the path has it (`a` of `a.side`): where it names no
@@ -1312,6 +1359,8 @@ impl<'a> Walk<'a> {
     ) -> Option<String> {
         let (abs, rest) = self.look(alias).find(r, sc)?;
         let paths = &self.faces.given.get(&abs)?.paths;
+        // (`a.faces` is the face itself, as a path naming one is the faces it names)
+        let rest = self.past_faces(&abs, &rest).to_vec();
         if paths.iter().any(|f| f.matches(&rest)) {
             return None;
         }
@@ -1344,26 +1393,23 @@ impl<'a> Walk<'a> {
     /// in pad.boss`) and the elaborator has named that solid's: each a reference to the face
     /// (`pad.boss.near`), as `faces_named` lists them.  Which copies make anything is a `when`'s
     /// in the body (#267).  With them the solid, and why there are none where its path names no
-    /// face of it (W116, `names_no_face`), and the block as `OverFaces` records it.
+    /// face of it (W116, `names_no_face`), as the `Listing` it runs over.
     fn face_links(
         &self,
         p: &Pending,
         alias: &dyn Aliases,
-    ) -> Option<(Result<Vec<(Vec<Link>, bool)>, (Span, String)>, OverFaces)> {
+    ) -> Option<(Result<Vec<(Vec<Link>, bool)>, (Span, String)>, super::queries::Listing)> {
         let StmtKind::Block(b) = &p.st.kind else { return None };
         let over = b.over.as_ref().filter(|o| o.zip.is_empty())?;
         let sc = self.pending_scope(p);
         let (abs, rest) = self.look(alias).find(&over.chain, &sc)?;
-        let paths = &self.faces.given.get(&abs)?.paths;
-        let listed: Vec<String> = paths.iter().filter(|f| f.listed_by(&rest, sc.prefix()))
-            .map(|f| f.text()).collect();
-        let links: Vec<Link> = listed.iter().map(|f| {
-            let r = Ref::dotted(&format!("{abs}.{f}"), over.chain.span);
+        let list = self.listing(&abs, &rest, sc.prefix())?;
+        let links: Vec<Link> = list.faces.iter().map(|f| {
+            let r = Ref::dotted(&format!("{}.{f}", list.solid), over.chain.span);
             // an absolute name, read from the document's root
             Link::Edge(r, Scope::absolute(sc.access.clone()))
         }).collect();
-        let nothing = links.is_empty().then(|| names_no_face(&abs, &rest, paths)).flatten();
-        Some((Ok(vec![(links, false)]), OverFaces { solid: abs, rest, listed, nothing }))
+        Some((Ok(vec![(links, false)]), list))
     }
 
     /// The items of a list a block runs over, where the list is defined and its items name what
@@ -1392,10 +1438,12 @@ impl<'a> Walk<'a> {
     /// make the instance holding another's chain, so this runs until nothing more resolves; what
     /// is left names no chain, and says so at the reference.
     pub(super) fn expand_pending(&mut self) {
-        if self.aside.blocks.is_empty() {
+        if self.aside.blocks.is_empty() && self.aside.queries.is_empty() {
             return;
         }
         while !self.aside.blocks.is_empty() {
+            // each set of faces first, which a block's conditions may name (#993)
+            self.settle_queries();
             // read only for the names the blocks run over (`Lazy`): a block's copies may set
             // more blocks aside, and a table for each would resolve every alias made so far
             let alias = Lazy::new(self);
@@ -1413,13 +1461,13 @@ impl<'a> Walk<'a> {
             let p = self.aside.blocks.remove(i);
             // a block over faces copies only those meeting the face its `when` asks of (#994)
             let adjacent = match (&walks, &over) {
-                (Ok(_), Some(o)) if o.nothing.is_none() => self.adjacent(&p, &o.solid, &o.listed),
+                (Ok(_), Some(o)) if o.nothing.is_none() => self.adjacent(&p, &o.solid, &o.faces),
                 _ => None,
             };
             // and what a statement's blocks over faces run over said, as the first is expanded
             if let (Ok(_), Some(o)) = (&walks, &over) {
-                if !o.listed.is_empty() && !self.faces.tally.contains_key(&p.at) {
-                    let (said, will) = self.tally(&p, &o.solid, &o.listed);
+                if !o.faces.is_empty() && !self.faces.tally.contains_key(&p.at) {
+                    let (said, will) = self.tally(&p, &o.solid, &o.faces);
                     crate::progress::during(|| crate::progress::Work::expand(said.clone()), || ());
                     crate::progress::gauge(|| format!("expanding {said}"));
                     self.faces.tally.insert(p.at, Tally { said, will, made: 0 });
@@ -1429,7 +1477,7 @@ impl<'a> Walk<'a> {
             let skip: Vec<u32> = match (adjacent, &over) {
                 (Some((face, apart)), Some(o)) => {
                     let skip = apart.iter().map(|&(k, _)| k).collect();
-                    self.prune(p.at, &o.solid, face, &o.listed, apart);
+                    self.prune(p.at, &o.solid, face, &o.faces, apart);
                     skip
                 }
                 _ => Vec::new(),
@@ -1443,9 +1491,9 @@ impl<'a> Walk<'a> {
                     // word's block), however many copies reach it
                     Some(m) => self.once(Code::W116, p.at, m),
                     // and what it ran over, for what its `when`s select to be read (#962)
-                    None if !o.listed.is_empty() => {
+                    None if !o.faces.is_empty() => {
                         let blocks = &mut self.faces.selecting.entry(p.at).or_default().blocks;
-                        let block = (o.solid, o.rest, o.listed);
+                        let block = (o.solid, o.called, o.faces);
                         if !blocks.contains(&block) {
                             blocks.push(block);
                         }
@@ -1468,6 +1516,8 @@ impl<'a> Walk<'a> {
                 }
             }
         }
+        self.settle_queries();
+        self.last_queries();
         // an expansion refused before it was made leaves its blocks unexpanded, said once
         if self.overflowed {
             for p in std::mem::take(&mut self.aside.blocks) {
@@ -1482,6 +1532,10 @@ impl<'a> Walk<'a> {
             let Some(over) = &b.over else { continue };
             let sc = self.pending_scope(&p);
             let r = &over.chain;
+            // a set of faces not made: said there, or waiting on its solid's (#993)
+            if self.look(&alias).find(r, &sc).is_some_and(|(abs, _)| self.is_face_set(&abs)) {
+                continue;
+            }
             // a block over a solid's faces, whose faces the elaborator names once it has built
             // the solid (#183 F4): none made this pass
             if let Some((abs, _)) = self.look(&alias).find(r, &sc)
@@ -1745,6 +1799,8 @@ impl<'a> Walk<'a> {
         let materials: BTreeSet<String> = self.materials.keys().cloned().collect();
         let unmade = self.unmade_by_refusal(&out, &alias, &sets, &solids, &failed, &materials);
         let hit = std::cell::Cell::new(false);
+        let state = std::mem::take(&mut self.faces);
+        let faces = super::queries::Read::of(&state);
         for (mut st, path, sc) in out.into_held().map(|b| *b) {
             // a refused relation is not emitted; a declaration is (a plane whose fold misspells
             // a name), so the error is the one said and not every reference to it after
@@ -1764,6 +1820,7 @@ impl<'a> Walk<'a> {
                 look, sets, solids, failed, arguments,
                 unresolved: &unresolved, normals: &normals, charts: &charts, joints: &joints,
                 quiet: &quiet, materials: &materials, unmade: &unmade, hit: &hit, probed: None,
+                faces: &faces,
             };
             rewrite(&mut st.kind, &sc, known, &mut bad, &seen);
             if let StmtKind::Decl(d) = &st.kind {
@@ -1872,6 +1929,10 @@ impl<'a> Walk<'a> {
                 Err(d) => self.diagnostic(d),
             }
         }
+        let waiting = faces.waiting();
+        self.faces = state;
+        self.faces.repeats.extend(waiting.iter().map(|w| w.solid.clone()));
+        self.faces.waiting.extend(waiting);
         self.judge_arguments(&alias, &mut judged);
         self.normals = normals.into_inner();
         self.charts = charts.into_inner();
@@ -1902,12 +1963,25 @@ impl<'a> Walk<'a> {
         let mut unmade = self.standard.given.refused_paths();
         // and what a call not made would have made is not there to read either (#317)
         unmade.extend(self.void_instances());
-        if unmade.is_empty() && failed.is_empty() {
+        // nor is a set of faces not made, its solid's faces not named (#993)
+        let faces = super::queries::Read::of(&self.faces);
+        unmade.extend(faces.unmade());
+        if unmade.is_empty() && failed.is_empty() && !faces.waits_on(out.iter().map(|o| &o.0.kind)) {
             return unmade;
         }
         // each statement read again until nothing more is found unmade, against copies of what a
         // reading notes, so the reading that states the statements notes it once
         let (normals, charts, joints, quiet) = Default::default();
+        // (a name two statements declare is left to be said so, E001: what the other makes stands)
+        let mut twice = BTreeSet::new();
+        let mut once = BTreeSet::new();
+        for (st, ..) in out.iter() {
+            if let StmtKind::Decl(d) = &st.kind {
+                if !once.insert(d.name.key().text.as_str()) {
+                    twice.insert(d.name.key().text.clone());
+                }
+            }
+        }
         loop {
             let mut more = BTreeSet::new();
             for (st, _, sc) in out.iter() {
@@ -1923,22 +1997,26 @@ impl<'a> Walk<'a> {
                     look: self.look(alias), sets, solids, failed,
                     arguments: &self.words.arguments, unresolved: &unresolved, normals: &normals,
                     charts: &charts, joints: &joints, quiet: &quiet, materials,
-                    unmade: &unmade, hit: &hit, probed: Some(&probed),
+                    unmade: &unmade, hit: &hit, probed: Some(&probed), faces: &faces,
                 };
                 let mut kind = st.kind.clone();
+                faces.clear();
                 rewrite(&mut kind, sc, known, &mut Vec::new(), &Default::default());
                 if !hit.get() {
                     continue;
                 }
                 let owners = probed.into_inner().into_iter()
-                    .filter_map(|p| p.strip_suffix(super::keys::probe("").as_str()).map(String::from));
+                    .filter_map(|p| p.strip_suffix(super::keys::probe("").as_str()).map(String::from))
+                    // (a solid with a term over its own faces is made without it, and its faces
+                    // named so: that term stands on it)
+                    .filter(|p| !faces.only_of(p));
                 for n in own.into_iter().chain(owners) {
                     more.insert(super::keys::probe(&n));
                     more.insert(n);
                 }
             }
             let before = unmade.len();
-            unmade.extend(more);
+            unmade.extend(more.into_iter().filter(|n| !twice.contains(n)));
             if unmade.len() == before {
                 return unmade;
             }
@@ -1965,6 +2043,9 @@ impl<'a> Walk<'a> {
     /// point or an axis of one (`l.p1`, `f.u`) — `None` where it names nothing, or a number.
     fn what_is(&self, alias: &BTreeMap<String, String>, r: &Ref, sc: &Scope) -> Option<String> {
         let (abs, rest) = self.look(alias).find(r, sc)?;
+        if rest.is_empty() && self.is_face_set(&abs) {
+            return Some("a set of faces".to_string());
+        }
         if rest.is_empty() && self.sets.made.contains_key(&abs) {
             return Some("a set".into());
         }
@@ -2314,22 +2395,12 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// A block over a solid's faces as the walk found it (`Walk::face_links`): the solid by its
-/// absolute name, the path past it, the faces it runs over by their names from it, and why there
-/// are none where its path names none (W116).
-struct OverFaces {
-    solid: String,
-    rest: Vec<String>,
-    listed: Vec<String>,
-    nothing: Option<String>,
-}
-
 /// Why a block over solid `abs`'s faces (`repeat a in part.pad`) runs over none (W116, #760): its
 /// path past the solid, `rest`, names none of the faces it lists (`paths`), eaten or not — said
 /// with the steps the faces' names go on by past the longest of its beginnings any names, so a
 /// step the document writes otherwise (`joint[0].pad` for `pad`) is shown.  `None` where it names
 /// one: a block that lists none of those (a round over its own faces).
-fn names_no_face(abs: &str, rest: &[String], paths: &[crate::solid::faces::FacePath])
+pub(super) fn names_no_face(abs: &str, rest: &[String], paths: &[crate::solid::faces::FacePath])
     -> Option<String> {
     if paths.is_empty() || paths.iter().any(|f| f.matches(rest)) {
         return None;

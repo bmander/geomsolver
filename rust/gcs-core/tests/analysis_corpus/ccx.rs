@@ -281,7 +281,7 @@ fn lay(e: &Elaborated, x: &gcs_core::solid::Exact, s: &Scenario, mesh: &Mesh, fa
     let si = |v: f64, dim: Dim| sk.units.to_si(v, dim);
     // the facets on the face a path names
     let on_face = |f: &gcs_core::model::FaceRef| -> Vec<&Facet> {
-        let name = f.path.last().unwrap();
+        let name = f.path.paths()[0].last().unwrap();
         let mine: Vec<&Facet> =
             facets.iter().zip(on).filter(|(_, n)| *n == name).map(|(fa, _)| fa).collect();
         assert!(!mine.is_empty(), "no facet on `{name}`");

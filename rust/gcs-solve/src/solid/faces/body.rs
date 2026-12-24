@@ -110,7 +110,7 @@ pub struct BodyFaces {
     /// The faces each path read so far names, caps taken in (`faces`): a face's reading is
     /// asked by every round over it, and a top with the caps of a plate's pockets is a walk over
     /// every one of their edges (#994).
-    named: std::sync::Mutex<std::collections::BTreeMap<Vec<String>, Vec<usize>>>,
+    named: std::sync::Mutex<std::collections::BTreeMap<crate::model::Named, Vec<usize>>>,
     /// The written terms of the body as its build made them, where it was built so (#996): what
     /// the body's own build goes on from to make its rounds (`solid::exact`), rather than make
     /// the stratum again.
@@ -438,14 +438,14 @@ impl BodyFaces {
         (v, fi, b.edges()[e as usize].point(t, b.vertices()))
     }
 
-    /// The faces a reference names, by its path (`FacePath::matches`).  The path alone is read:
+    /// The faces a reference names, by its path (`FacePath::named_by`).  The path alone is read:
     /// the caller holds `f` to be a face of the solid this body is (`reading`, `one_body`), since
     /// another solid's path may name some other face here (#961).
     pub fn faces(&self, f: &FaceRef) -> Vec<usize> {
         if let Some(fs) = self.named.lock().ok().and_then(|m| m.get(&f.path).cloned()) {
             return fs;
         }
-        let fs = (0..self.paths.len()).filter(|&i| self.paths[i].matches(&f.path)).collect();
+        let fs = (0..self.paths.len()).filter(|&i| self.paths[i].named_by(&f.path)).collect();
         let fs = self.with_caps(fs);
         if let Ok(mut m) = self.named.lock() {
             m.insert(f.path.clone(), fs.clone());

@@ -750,9 +750,8 @@ fn faces_said(sk: &Sketch,i: usize) -> Option<(String,Option<String>)> {
     let mut shared: Vec<String> = Vec::new();
     for t in terms {
         if let crate::model::RegionShape::FaceSide {face} = &t.shape {
-            let path = std::iter::once(sk.solid_name(face.solid as usize)).chain(face.path.iter().cloned())
-                .collect::<Vec<_>>().join(".");
-            if super::faces::uses_naming(sk,face.solid as usize,&face.path) > 1 && !shared.contains(&path) {
+            let path = face.path.said(&sk.solid_name(face.solid as usize));
+            if face.path.paths().iter().any(|p| super::faces::uses_naming(sk,face.solid as usize,p) > 1) && !shared.contains(&path) {
                 shared.push(path.clone())
             }
             if !faces.contains(&path) { faces.push(path) }
