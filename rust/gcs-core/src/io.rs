@@ -451,8 +451,8 @@ pub fn to_json(sk: &Sketch) -> Json {
                 ("fixed", Json::Arr(r.d.iter().map(|&p| sk.params[p as usize].fixed.into()).collect())),
                 ("class", class_json(&r.class)),
             ]);
-            // which numbers of where it stands are held, once something reads it
-            if r.placed {
+            // which numbers of where it stands are held, where any is
+            if r.a.iter().any(|&p| sk.params[p as usize].fixed) {
                 o.set("a_fixed", Json::Arr(r.a.iter().map(|&p| sk.params[p as usize].fixed.into()).collect()));
             }
             o

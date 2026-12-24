@@ -108,8 +108,8 @@ impl Path {
             EntKind::Traced => {
                 // a spline drawn over points in space is a traced body of its own (#376), read
                 // as the spline it is
-                if let Some((&s, _)) = sk.spline_traced.iter().find(|(_, &t)| t as usize == g.i()) {
-                    return Ok(spline(sk, s as usize));
+                if let Some(s) = sk.spline_traced_as(g.i()) {
+                    return Ok(spline(sk, s));
                 }
                 let t = sk.traced.get(g.i()).ok_or("no such traced curve")?;
                 if t.body.is_hung() {

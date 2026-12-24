@@ -119,7 +119,7 @@ fn removing_what_placed_an_axis_holds_its_place_again() {
     let c = sk.user_constraints().iter()
         .find(|c| c.kind == CKind::AxisCoincident && c.entities().contains(&u)).unwrap().id;
     sk.remove(c);
-    assert!(!sk.axes[u.i()].placed);
+    assert!(!sk.axis_placed(u.i()));
     // four rows gone, and with them the two freedoms of where u stood
     assert_eq!(dof(&mut sk), before + 4 - 2);
 }
