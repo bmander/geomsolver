@@ -266,12 +266,13 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
         let lowered = lower(exact.as_brep(),out.as_brep(),Some(carry));
         if lowered.len() == walls {
             for (fi,face) in lowered { exact.set_face(fi,face); }
-            return Ok(exact.finish())
+            return Ok(exact.finish().compacted())
         }
     }
     let lowered = lower(out.as_brep(),out.as_brep(),None);
     for (fi,face) in lowered { out.set_face(fi,face); }
-    Ok(out.finish())
+    // (without the vanished edges of the walls put on planes, which no face uses now)
+    Ok(out.finish().compacted())
 }
 
 /// **A face family whose section comes back to itself** (a ball's tube along a path that closes on
@@ -438,7 +439,7 @@ const AGREE: f64 = 1e-10;
 /// `carry` (`carried`), the surface its first rim sweeps (`swept`). Held to the sheet before it is
 /// kept: the sheet's points at every node on the surface within `AGREE` of the wall's size, and
 /// the face's area on it within `AGREE` of the sheet's in `general`. A wall with a vanished edge is
-/// lowered only to a plane. The walls of `b` that lower, each as its face on its new surface.
+/// lowered only to a plane, and has no edge there. The walls of `b` that lower, each as its face on its new surface.
 fn lower(b: &Brep,general: &Brep,carry: Option<Carry>) -> Vec<(FaceId,Face)> {
     let mut out = Vec::new();
     for fi in b.face_ids() {
@@ -497,8 +498,12 @@ fn lowered(b: &Brep,general: &Brep,fi: FaceId,sheet: &Arc<Sheet>,surface: Surfac
     for c in face.loops.iter_mut().flatten() {
         let Pcurve::Line {a,b: z} = c.pcurve else { continue };
         let (p,q) = (corner(a),corner(z));
-        c.pcurve = if matches!(b[c.edge].curve,EdgeCurve::Degenerate) { Pcurve::Line {a:p,b:q} } else { Pcurve::Inverse {a:p,b:q} };
+        c.pcurve = Pcurve::Inverse {a:p,b:q};
     }
+    // (a vanished edge is the run its sheet's parameters collapse there, and a plane's collapse
+    // nowhere: a wall that narrows to a point is a triangle, whose corner is that point, and a
+    // Boolean would walk the edge as a loop alone.  Only a plane takes such a wall, `lower`)
+    for l in &mut face.loops { l.retain(|c| !matches!(b[c.edge].curve,EdgeCurve::Degenerate)); }
     face.surface = surface;
     // the face's sense: its outward normal as the sheet's
     let sheet_face = &general[fi];

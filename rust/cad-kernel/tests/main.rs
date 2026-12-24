@@ -157,6 +157,7 @@ mod swept_turned;
 mod swept_upright;
 mod swept_vertex;
 mod tapered;
+mod tapered_walls;
 mod tolerance;
 mod topo_invariants;
 mod touch_branches;

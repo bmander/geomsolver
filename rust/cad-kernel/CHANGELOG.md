@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A face family's flat wall that narrows to a point closes at that point,
+  with no edge of no length: a pyramid, a roof or a square blended into a
+  circle is cut, joined and met by other solids, where it was refused
+  ("a plane has a hole of no curve").
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
