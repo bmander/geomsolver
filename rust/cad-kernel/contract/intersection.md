@@ -1275,7 +1275,7 @@ sample need come near either. A face's own edge at a pole reads nought there and
 
 ## A march ends where it can go no farther on a pair of sheets
 
-**Gates:** `swept_tube::the_crossed_members_combine`,
+**Gate:** `swept_tube::the_crossed_members_combine`,
 `traced_touches::a_march_to_a_sheets_fold_ends_at_the_vertex_on_it`.
 
 **A march ends where it can go no farther on a pair of sheets** (#1013, `ssi::trace_landing`). Five
