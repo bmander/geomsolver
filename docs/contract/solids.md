@@ -511,6 +511,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   march does not reach are said, never read as clear.  `interference.rs`'s
   `a_pair_is_kept_at_its_worst_as_a_parameter_runs`, `cli.rs`'s
   `interference_is_followed_over_a_declared_parameter`.
+  **And the page steps it** (`clear::Checking`): a solid built, a pair measured or a sample read at
+  a time, so a worker can say between steps where the check stands and what it has found, and stop.
+  The CLI's check is the same one run to the end.  What a page lists is the report's own sentences
+  (`report::checked_json`; app.md), `interference.rs`'s
+  `a_check_is_a_solid_or_a_pair_a_step_and_says_where_it_stands`,
+  `a_check_over_a_parameter_says_its_sample_and_what_it_has_found_so_far`.
   **A swept operand is measured from its exact B-rep** where this kernel builds one, at every
   pose a claim reads (#615; #904 A11 for the last three): one pose, a roll moving an operand
   rigidly, a copy re-placed along a roll, the drawing stood at an instant of a declared parameter

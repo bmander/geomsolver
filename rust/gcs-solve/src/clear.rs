@@ -20,7 +20,8 @@ use crate::solid;
 mod assembly;
 mod evidence;
 pub use assembly::{
-    interference, interference_over, Failing, Interference, Meeting, Swept, Worst, CONTACT,
+    interference, interference_over, Checked, Checking, Checkpoint, Failing, Interference, Meeting,
+    Swept, Worst, CONTACT,
 };
 pub use evidence::{
     GeometricEvidence, Interval, Measurement, Nearest, Predicate, Verdict,
