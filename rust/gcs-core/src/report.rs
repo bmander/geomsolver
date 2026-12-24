@@ -854,8 +854,10 @@ pub fn positions(sk: &Sketch, map: &crate::program::SourceMap) -> Vec<(String, f
 
 /// `positions`, a solid read only where `asked` takes one of its names: a solid is evaluated to
 /// report its volume, and one nobody asks about (a construction sweep, meshed from its field) need
-/// not be.
+/// not be.  `asked` is asked of a solid's key and of the name the report publishes it by
+/// (`published`): a repeated block's solid is asked for as it is written, `post[0]` (#387).
 pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn Fn(&str) -> bool) -> Vec<(String, f64)> {
+    let asked = &|n: &str| asked_by(n, asked);
     let mut out: std::collections::BTreeMap<String, f64> = Default::default();
     // a mirrored body's entity is published as its image, which goes by its name (#578)
     let images = sk.images();
@@ -1009,20 +1011,33 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
     published(out)
 }
 
+/// Whether `asked` takes the name `n`, by the key it is held by or by the path a reference writes
+/// (`public_path`).
+fn asked_by(n: &str, asked: &dyn Fn(&str) -> bool) -> bool {
+    asked(n) || (n.contains('#') && asked(&crate::program::public_path(n)))
+}
+
 /// **A solid asked about that is not built, said** (#994): for each solid `asked` takes one of the
 /// names of whose evaluation is refused, what refuses it, said under that name — where
 /// `positions_where` reads no measure of it, so a reader asking for `part.volume` is told why
-/// there is none rather than that nothing is named there.
-pub fn solids_refused_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn Fn(&str) -> bool)
-    -> Vec<String> {
+/// there is none rather than that nothing is named there.  Led by where in `p` the statement at
+/// the root of the refusal is (`program::refusal_site`: a round its words name, else the body they are of),
+/// and in the document's names, never a key (#387).
+pub fn solids_refused_where(sk: &Sketch, map: &crate::program::SourceMap, p: &crate::syntax::Program,
+                            asked: &dyn Fn(&str) -> bool) -> Vec<String> {
     let mut out = Vec::new();
     for (&e, names) in &map.names {
         if e.kind != crate::model::EntKind::Solid {
             continue;
         }
-        let Some(n) = names.iter().find(|n| asked(n)) else { continue };
+        let Some(n) = names.iter().find(|n| asked_by(n, asked)) else { continue };
         if let Err(why) = sk.evaluated_solid(e.i(), crate::solid::ApproximationPolicy::Report) {
-            out.push(format!("`{}` is not built: {why}", crate::program::public_path(n)));
+            let at = crate::program::refusal_site(sk, map, p, &why).map(|(span, _)| {
+                let (line, col) = crate::syntax::line_col(p.text(), span.lo);
+                format!("{line}:{col}: ")
+            }).unwrap_or_default();
+            out.push(format!("`{}` is not built: {at}{}", crate::program::public_path(n),
+                             crate::vocab::public_words(&why)));
         }
     }
     out
@@ -1927,7 +1942,7 @@ pub fn unbuilt_text(sk: &crate::model::Sketch, i: usize, u: &crate::solid::Unbui
         crate::solid::DrawnFrom::Field => "its material field",
         crate::solid::DrawnFrom::Facets => "its facet term",
     };
-    format!("`{}` is drawn from {from}, {u}", sk.solid_name(i))
+    crate::vocab::public_words(&format!("`{}` is drawn from {from}, {u}", sk.solid_name(i)))
 }
 
 /// **What writes a solid whose exact export was refused** (#904 A15): where solid `i`'s boundary

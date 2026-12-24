@@ -824,7 +824,11 @@ edges by the end, traced again at every bite).
 ## A face's pieces among thousands are read only against those near them
 
 **Gate:** `drilled_plate::a_plate_cut_by_four_hundred_drills_at_once_is_its_closed_form`,
-`drilled_plate::drills_off_the_plate_or_across_its_edge_cut_only_what_they_meet`.
+`drilled_plate::drills_off_the_plate_or_across_its_edge_cut_only_what_they_meet`,
+`drilled_plate::a_plate_cut_by_ten_thousand_drills_at_once_is_its_closed_form` (slow tier),
+`same_surface::two_surfaces_the_same_have_their_keys_in_one_window`,
+`same_surface::ten_thousand_caps_in_a_plane_are_read_once_each`,
+`same_surface::the_classes_are_those_every_pair_read_would_give`.
 
 **A face's pieces among thousands are read only against those near them**: a plate's top cut by
 ten thousand drills in one Boolean (the drills taken together by `Brep::joined`, which meet nowhere)
@@ -840,9 +844,15 @@ A hole is offered to an outer cycle only when its probe is not clear of the cycl
 the parameters and its halves' box in space (`reading::Clearing`, drawn the first time a hole asks);
 an end laid across at a vertex is read against the parameters the halves record at that vertex, not
 every half (`FaceCut::nodes`). `Arrangement::classed` reads a pair of faces for one surface only
-where their grown boxes meet or their surfaces could be one — a plane, a cylinder or a sphere by
-its distance from the origin within the tolerance and what `part::PARALLEL` turns it by, swept in
-order (`classed_pairs`). So the plate of `scale/plate-drilled-with-ten-thousand-holes` is cut in
+where their grown boxes meet or their surfaces could be one (`classed_pairs`): each plane, cylinder,
+sphere, cone and torus has a key, a point fixed by the surface whatever frame it is written in
+(`ssi::same_key`: the foot of the origin on the plane or the axis, the centre, the apex), and two
+surfaces `ssi::same_within` holds the same have their keys within `ssi::same_window` of each other.
+The key and the window stand beside that predicate, and a change to one of its arms is a change to
+them. Swept in order of the keys, a face is read against a class found there only until one of the
+class is on its surface (#1171), so the caps ten thousand drills leave in one plane are read once
+each; a face no member of a class is on the surface of is read against them all, so the classes are
+the ones every pair read would give. So the plate of `scale/plate-drilled-with-ten-thousand-holes` is cut in
 14 s where it took 145, and a plate of four hundred holes is its closed form to 1e-9.
 
 ## An end all but flush with a face is moved onto it before the Boolean

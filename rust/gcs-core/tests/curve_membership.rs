@@ -79,6 +79,30 @@ fn a_point_in_space_on_a_spline_is_drawn_in_its_plane() {
     }
 }
 
+/// The contact is in the curve's plane alone, so that is where its point is drawn, whatever other
+/// plane it is put on and whichever is said first (P2, #141): the other holds it by a row.
+#[test]
+fn a_curve_draws_its_point_whatever_plane_it_is_also_on() {
+    let on_curve = "m coincident g";
+    for (a, b) in [(on_curve, "m coincident std.front"), ("m coincident std.front", on_curve)] {
+        let e = read(&format!("{}m := point hint((0mm, 1mm))\n{a}\n{b}\n", guide("std.side")));
+        assert_eq!(plane_of(&e, "m"), plane_of(&e, "k0"), "{a}; {b}");
+        let mut got = kinds(&e);
+        got.sort();
+        let mut want = vec![CKind::PointOnSpline, CKind::PointOnPlane];
+        want.sort();
+        assert_eq!(got, want, "{a}; {b}");
+        let sk = solved(&e);
+        let m = sk.world_point(ent(&e, "m").i());
+        assert!(m[1].abs() < 1e-8, "{a}; {b}: {m:?}");
+    }
+    // its own plane beside it states nothing more
+    for (a, b) in [(on_curve, "m coincident std.side"), ("m coincident std.side", on_curve)] {
+        let e = read(&format!("{}m := point hint((0mm, 1mm))\n{a}\n{b}\n", guide("std.side")));
+        assert_eq!(kinds(&e), vec![CKind::PointOnSpline], "{a}; {b}");
+    }
+}
+
 /// The same of a traced curve: `m` on the involute, 12 from the circle's centre, is where the
 /// involute's roll makes `√(1 + u²) = 1.2`, in the plane the circle is drawn in.  And a relation
 /// over `m` and a point of that plane reads as the plane's own.
