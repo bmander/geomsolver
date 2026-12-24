@@ -191,6 +191,14 @@ pub enum CKind {
     /// of its run, bounded — `p coincident(t in (0, 1)) line(a, b)` is the point on the line and
     /// this within `(0, 1)`: the segment.  A bound and never a row.
     LineFraction,
+    /// **A point on the surface a straight edge makes turned about an axis** (#373): `p
+    /// coincident(about: ax) l`, a cone, or the cylinder or the plane it is where the edge runs
+    /// along the axis or square to it.  `ax` is a line or an axis in the edge's plane; the edge is
+    /// carried past its ends, as every relation reads a line.
+    PointOnTurnedLine,
+    /// The same of a round, `p coincident(about: ax) c`: a torus, or a sphere where the centre is
+    /// on the axis.
+    PointOnTurnedRound,
     /// **A generated flank regular within its blank** (#345 S3, `envelope::regular`): `flank
     /// regular(>= m, by: tool) within blank`, the least area factor the flank — a held envelope,
     /// its source a face of `tool` — takes over the part of it the tool cuts within `blank`,
@@ -511,7 +519,7 @@ impl FamilyKernel {
 }
 
 /// Every concrete constraint type, in the order the registry lists them.
-pub const ALL_KINDS: [CKind; 97] = [
+pub const ALL_KINDS: [CKind; 99] = [
     CKind::Coincident,
     CKind::Distance,
     CKind::Midpoint,
@@ -606,6 +614,8 @@ pub const ALL_KINDS: [CKind; 97] = [
     CKind::PlaneTangentRound,
     CKind::PlaneSupportsCorner,
     CKind::LineFraction,
+    CKind::PointOnTurnedLine,
+    CKind::PointOnTurnedRound,
     CKind::SymmetricAxis,
     CKind::TangentCirclesAt,
     CKind::TangentLineCircle3,
@@ -849,6 +859,8 @@ impl CKind {
             CKind::PlaneTangentRound => "PlaneTangentRound",
             CKind::PlaneSupportsCorner => "PlaneSupportsCorner",
             CKind::LineFraction => "LineFraction",
+            CKind::PointOnTurnedLine => "PointOnTurnedLine",
+            CKind::PointOnTurnedRound => "PointOnTurnedRound",
             CKind::RegularWithin => "RegularWithin",
             CKind::Deflection => "Deflection",
             CKind::Integral => "Integral",
@@ -1070,6 +1082,12 @@ impl CKind {
                 ("lambda", S::Param),
             ],
             CKind::LineFraction => &[("p", S::Point), ("line", S::Line), ("t", S::Ratio)],
+            CKind::PointOnTurnedLine => {
+                &[("p", S::Point), ("line", S::Line), ("about", S::Direction)]
+            }
+            CKind::PointOnTurnedRound => {
+                &[("p", S::Point), ("round", S::CircleOrArc), ("about", S::Direction)]
+            }
             CKind::CurveCurvature => {
                 &[("curve", S::Curve), ("circle", S::CircleOrArc), ("t", S::Param)]
             }
@@ -1315,6 +1333,7 @@ impl CKind {
             }
             // where on a line a point of it is, read by a contact over an interval (#645)
             CKind::LineFraction => ("coincident", Infix),
+            CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => ("coincident", Infix),
             // a development's own row, minted with its laid rail
             CKind::DevelopedLength => return None,
             // a flank's regularity within a blank (#345): written `regular(…) within`
@@ -1488,7 +1507,7 @@ impl CKind {
     pub fn place_slots(self) -> &'static [usize] {
         match self {
             CKind::PointOnAxis | CKind::LineOnAxis | CKind::PlaneAxis => &[1],
-            CKind::SymmetricAxis => &[2],
+            CKind::SymmetricAxis | CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => &[2],
             CKind::AxisOnPlane => &[0],
             CKind::AxisCoincident => &[0, 1],
             _ => &[],
@@ -1862,6 +1881,9 @@ impl CKind {
             | CKind::PlaneSupportsCorner
             | CKind::DevelopedLength
             | CKind::LineFraction
+            // a point on a surface of revolution: a crossing, no contact
+            | CKind::PointOnTurnedLine
+            | CKind::PointOnTurnedRound
             // a flank's regularity (#345): no contact
             | CKind::RegularWithin
             // nor a frame's deflection (#510 S1), nor what a body is made of
@@ -1987,6 +2009,8 @@ impl CKind {
             CKind::PlaneTangentRound => K::PlaneTangentRound,
             CKind::PlaneSupportsCorner => K::PlaneSupportsCorner,
             CKind::LineFraction => K::LineFraction,
+            CKind::PointOnTurnedLine => K::PointOnTurnedLine,
+            CKind::PointOnTurnedRound => K::PointOnTurnedRound,
             CKind::Rate | CKind::RateDistance => {
                 panic!("a rate's kernel is its contact's source's (`Constraint::kernel_key`)")
             }
@@ -2171,6 +2195,9 @@ impl CKind {
             | CKind::PlaneTangentLine
             | CKind::PlaneTangentRound
             | CKind::PlaneSupportsCorner
+            // nor a point on a surface of revolution (#373): the radius is the round's own
+            | CKind::PointOnTurnedLine
+            | CKind::PointOnTurnedRound
             // nor a frame's deflection (#510 S1), nor a measure: a number no free twin reads (a
             // measure's own unknown is its row's last column, #953)
             | CKind::Deflection
@@ -2261,6 +2288,8 @@ impl CKind {
                 | CKind::PlaneTangentRound
                 | CKind::PlaneSupportsCorner
                 | CKind::LineFraction
+                | CKind::PointOnTurnedLine
+                | CKind::PointOnTurnedRound
                 | CKind::PointOnAxis
                 | CKind::LineOnAxis
                 | CKind::SymmetricAxis
@@ -2300,7 +2329,8 @@ crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Hor
     PointOnSpline, SplineTangentLine, SplineCurvature, PointAlongLine, PointAlongArc, Ordinate, Level,
     PointOnCurve, PointOnExtrusion, CurveTangentLine, CurveCurvature, PointOnEnvelope, PointOnMeshing, Rate,
     RateDistance, CarriedPoint, CarriedPointIn, DevelopedLength, PlaneTangentLine, PlaneTangentRound,
-    PlaneSupportsCorner, LineFraction, RegularWithin, Deflection, Integral, PointOnTraced, TangentCircleAt,
+    PlaneSupportsCorner, LineFraction, PointOnTurnedLine, PointOnTurnedRound, RegularWithin, Deflection,
+    Integral, PointOnTraced, TangentCircleAt,
     TangentCirclesAt, Project, Lift, ChartLift, Coincident3, Distance3, PointLine3, LineLine3, Angle3,
     Perpendicular3, Parallel3, AngleAbout, PerpendicularAbout, PointOnPlane, PointOnCircle3, PointOnLine3,
     EqualLength3, PointAlongLine3, PointAlongArc3, TangentCircleAt3, TangentLineCircle3, LineOnPlane,

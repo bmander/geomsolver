@@ -105,9 +105,10 @@ document of the corpus writes such a set by hand, so #744 leaves the comparison 
   read in place only. Taking `swept_set` out of the parser mints a set statement for each such solid, renumbering the statement ids the report
   prints in hidden keys, so it waits on a corpus comparison of its own.
 
-- **Sketching on the faces of a revolution, a face family or a motion's sweep**, and on a drafted
-  side, is still E040: the carriers a drawn point or plane stands on are written for a prism's caps
-  and straight sides only (`flatten/faces.rs`). It is now said as the evaluator's limit, not a rule
+- **Sketching on the faces of a face family or a motion's sweep**, and on a drafted side, is still
+  E040: the carriers a drawn point or plane stands on are written for a prism's caps and straight
+  sides, and for what a revolution's line, circle or arc sweeps (#373)
+  (`flatten/faces.rs`). It is now said as the evaluator's limit, not a rule
   of the language.
 - **A union of regions** (`outside` of what is outside several) is read point by point; the
   meridian fold takes no complement yet, so two coaxial balls' union is not exported exactly.

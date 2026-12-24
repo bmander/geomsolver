@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
+surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
+torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
+the axis. The relation is `q coincident(about: ax) section`, a point against an edge turned about a
+line or an axis, and may be written with no solid. A plane touches the face as it touches a flat one,
+`v1 tangent(at: v1.origin) boundary(ring.section.side)`. Through 0.265 a revolution's faces were
+E040, "only a prism's faces are sets yet". A partial turn's ends still are.
+
 **[0.252] Two planes, in either order.** A point standing in space that statements put on two
 planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
 relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane
