@@ -1312,6 +1312,16 @@ placement carries inside the blank; CLI test readers zero the offset.
   function over one renderer, so nothing a single view drew changes.  The parts stay objects:
   `--step-assembly` writes them as before.  `drawing.rs`'s
   `an_assembly_view_hides_one_part_behind_another` is the gate.
+- **A section fills the face its cut leaves** (#315, `Renderer::hatching`).  Each part cut is
+  hatched by its own style (`Style::hatch`, `hatch: ANGLE PITCH`), a line's stretches between its
+  crossings of the cut face's edges kept where the middle of each goes through material — asked
+  just before and just behind the plane (`EvaluatedSolid::contains`), never by counting crossings,
+  which a line through a corner or along an edge in two pieces would get wrong — so a face lying
+  flush in the plane is left plain.  The lines are the page's, not the part's, and a pitch past
+  20,000 lines is refused.  Several targets (`section ga(m.a, m.b)`) are one
+  `Renderer::project_together`, as a scope's parts are.  Gates (`drawing.rs`):
+  `a_section_of_several_solids_hatches_each_cut_face`,
+  `a_face_flush_with_the_cut_is_not_hatched`.
 
 **A sheet's band is a solid of its own route** (#645, [developables.md](developables.md)).
 `region::form` reads a band term first (`Form::Sheet`), before a meridian or general position, and
