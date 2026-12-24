@@ -642,6 +642,19 @@ turn spent most of its arrangement on — its rails, rims and fans read against 
 each a contact solved anew at every point the search asked: 377 of 470 core-seconds, 122 of 264
 with this rule.
 
+## A known meeting is sampled once for all the edges read against it
+
+**Gate:** `arrangement::a_given_meeting_is_sampled_once_for_all_the_edges_read_against_it`.
+
+**A curve of a known meeting is sampled once in an arrangement** (#1041, `meeting::Chorded`,
+`Samplings`): its points, its longest chord, the hierarchy of its chords' boxes and each chord's sag
+are the curve's and its stretch's alone, so they are kept with the face it was given with and handed
+to every edge read against it; an edge's own samples serve every curve it is read against. A line is
+sampled for each edge, its stretch the edge's shadow on it. What is read off the samples does not
+change with who sampled them. (Every rim of a swept strip is read against the same few meetings: a
+hypoid gear's trim reads 7,300 rims against family sheets, and sampling the meetings again for each
+was half of what a rim cost.)
+
 ## An end of an edge on a known meeting is read there by construction
 
 **Gate:**
@@ -733,8 +746,8 @@ than
 so does each of two fits of it. A curve off either face by more than `tol` is another edge, however near:
 the strip between the two is a sliver the faces tell. Under `SHALLOW` nothing is added, since near
 tangent, standing on both faces is not standing on their meeting. The edge kept records how far the
-other stood from it, as any merged edge does. (Benchy's `band` held the meeting of its bow with a cylinder, crossing at 5°, as two
-fits 8.3 tolerances apart along the cylinder, each under one off both faces. They were laid as two
+other stood from it, as any merged edge does. (Benchy's `band` held the meeting of its bow with a
+cylinder, crossing at 5°, as two fits 8.3 tolerances apart along the cylinder, each under one off both faces. They were laid as two
 edges, and the cut was refused in one order of its statements and not in another, #1350.)
 
 ## A touch run reaching an edge's own end is that end
