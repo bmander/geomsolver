@@ -625,7 +625,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   tolerance stays `1e-9`; never conflate them.  `triangles` fans **from a corner where a piece has
   only corners, and from the centroid where it does not** (a vertex fan's zero-area sub-edges,
   dropped, re-open the T-junctions).  The test is per piece: has this polygon a vertex that is
-  not a corner?
+  not a corner — one within the weld's tolerance of its neighbours' line, a length, since the
+  rounding of the coordinates is one: read against its sides alone, a sliver 1e-4 long passed for
+  a triangle and wound as the rounding of coordinates near 80 fell, against its own normal
+  (#119)?  A piece no wider than the tolerance has its corners stitched into its own long edge and
+  goes out along it and back; `weld` takes out what a piece walks out and straight back
+  (`unfolded`), each edge with its own reverse, so its neighbours meet and nothing opens
+  (`mesh::every_triangle_winds_as_its_normal_says`).
   **Grouping** is `mesh::grouped`: triangles in face-path order, a normal per vertex — the
   facet's own where flat, averaged where the face is `smooth`.  Across the ABI as **buffers plus a
   small table** (`gcs_solid_mesh`, `gcs_solid_normals`, `gcs_solid_faces_json`), all reading one
