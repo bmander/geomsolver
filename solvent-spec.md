@@ -935,6 +935,7 @@ through prism are words of the standard library's module `std.solids` (§14.4,
 | word | its set |
 |---|---|
 | `Prism(section: face, from: Length, to: Length)` | `{ p \| p in section; p distance(>= from, along: n) section; p distance(<= to, along: n) section }` |
+| **[0.246]** `Between(section: face, along: axis, from: Length, to: Length)` | `some h: p in section at(along: n) h`, `std.origin distance(>= from, along: along) p` and `std.origin distance(<= to, along: along) p`: `Prism`'s solid where `along` is held and square to the section's plane, whichever way its normal runs |
 | `Drafted(section: face, from: Length, to: Length, draft: Angle)` | the two ordinates, and `distance(p, beyond) - distance(p, within) >= tan(draft) * distance(p, section)` over `beyond := { q \| q not in section }`, `within := { q \| q in section }` |
 | `Revolution(section: face, about: line, from: Angle = 0deg, to: Angle = 360deg)` | `some t in (from, to): p in section at(under: about) t` — a line named `under:` is the turn about it, a radian a radian of the roll |
 | `Through(section: face)` | `{ p \| p in section }` |
@@ -3751,7 +3752,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 | `std.sets` | surfaces as sets (§6.21): `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset`; and `on_sphere` |
 | `std.rounds` | rounds and chamfers (§6.9): `round`, `chamfer`, `Run`, `Fill`, `Corner`, `CornerFill`, `Flat`, `FlatFill`, `Rounded`, `Chamfered`, `Grown`, `shell` |
 | `std.panels` | developable panels: `Developable`, `Development` |
-| `std.solids` | **[0.199]** the solids a drawing makes of its faces, each a set (§6.9): `Prism`, `Drafted`, `Revolution`, `Through`; **[0.201]** `Countersink` |
+| `std.solids` | **[0.199]** the solids a drawing makes of its faces, each a set (§6.9): `Prism`, `Drafted`, `Revolution`, `Through`; **[0.201]** `Countersink`; **[0.246]** `Between` |
 | `std.stations` | stations of a face family and frames along a path: `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`, `scaled`, `scaled_radius` |
 | `std.motion` | a frame's joint and its twist (§6.14): `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`, `Screw` |
 | `std.ports` | **[0.217]** how parts are joined: the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the mates `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |

@@ -366,7 +366,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   from, to, draft)`, `Revolution(section, about, from = 0deg, to = 360deg)` (`p coincident(under: about,
   over t in (from, to)) section`: a line named `under:` is the turn about it,
   `motions::turn_about`, a motion minted once a line and holding nothing, frames.md),
-  `Through(section)` (`{ p | p inside section }`) and `Countersink(rim, angle)` (#765, [0.201]:
+  `Through(section)` (`{ p | p inside section }`), `Between(section, along, from, to)` (#310,
+  [0.246]: a prism's extent stated along an axis from the world's origin, recognised as the prism
+  along the section's normal where axis, origin and plane are held and square to each other —
+  `solid::defined::along_the_normal`, gate `an_extent_along_an_axis_is_the_prism_along_the_normal`;
+  a solved or a leaning direction stays a region) and `Countersink(rim, angle)` (#765, [0.201]:
   `Drafted`'s lean at `tan(angle / 2)` and the one ordinate `<= 0mm`, the cone under a rim to its
   point; no prism for want of a far ordinate, it stays a region the meridian folds about a whole
   circle, [sets.md](sets.md), its faces `near` and the rim's edge).  **They are recognised by their terms, never by

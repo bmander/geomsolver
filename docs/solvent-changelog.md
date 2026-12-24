@@ -25,6 +25,16 @@ tangency's `at: start|end` is the end written, in a chain's arc too: `k tangent(
 names two points at the second joint, and a round beside such an arc is refused whichever joint
 says so.
 
+**[0.246] A prism's extent along an axis** (#310). `std.solids.Between(sec, along: std.y, from:
+10mm, to: 30mm)` is the prism whose material stands at y from 10 to 30 mm, whichever way the
+normal of `sec`'s plane runs: `std.front`'s runs against y, and through 0.238 the same prism was
+written with both numbers negated and swapped, `Prism(sec, from: -30mm, to: -10mm)`. It is a set of
+the language's own words, and the same set written by hand, from any held point, is recognised as
+the prism too: through 0.238 it was read by the field, with no exact export. And an ordinate from a
+set's own point along an axis, `p distance(<= 30mm, along: std.y) std.origin`, is measured from the
+other point it names: through 0.238 it was measured from the place `p` was seeded at, and the
+solid stood wrong by that much with nothing said.
+
 **[0.244] A formal says which quantity it is.** `component Shaft(t: Torque) { … }`: a formal, an
 interface's member and a `param` may be typed by a named quantity (`Mass`, `Force`, `Torque`,
 `Power`, `Voltage`, `Pressure`, `Flux`, `Area` and the rest of the spec's table, §3.3), checked as a

@@ -121,7 +121,7 @@ NAME := { p | statement* }              a set: the points satisfying the body   
 NAME := CHAIN                           a chain joined by `->`, named as a traversal (1.7)
 NAME := face(EDGE, ..., holes: LOOP)    a planar region                              (1.14)
 NAME := solid(SET)                      the points of a set: `{ p | … }` or a call     (1.14)
-NAME := solid(std.solids.Prism(FACE, from: E, to: E))   a prism; `Drafted`, `Revolution`,
+NAME := solid(std.solids.Prism(FACE, from: E, to: E))   a prism; `Between`, `Drafted`, `Revolution`,
                                         `Through`, `Countersink` likewise, `use std.solids` (1.14)
 NAME := solid({ p | some S: p in Comp(ARGS).FACE at S })   a face family: S declared
 NAME := solid(SOLID)                    a body over a stock                          (1.14)
@@ -1210,7 +1210,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.sets` | `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset` (1.13); the word `on_sphere` |
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
 | `std.panels` | `Developable`, `Development` (1.14) |
-| `std.solids` | `Prism`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
+| `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
 | `std.stations` | `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
 | `std.motion` | the words `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`; `Screw` (1.15) |
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
@@ -2126,6 +2126,7 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
 | written | the points |
 |---|---|
 | `std.solids.Prism(sec, from: -30mm, to: 0mm)` | whose foot on `sec`'s plane lies within it, between the two ordinates along its normal — `from: -d, to: 0mm` the material *behind* the face the view shows |
+| `std.solids.Between(sec, along: std.y, from: 10mm, to: 30mm)` | whose foot lies within `sec`, at 10 to 30 mm along `std.y` from the world's origin: a prism said by where it stands (below) |
 | `std.solids.Drafted(sec, from: -4mm, to: 4mm, draft: 3deg)` | the prism's, the section at ordinate `h` the face moved `\|h\| tan 3°` into its material |
 | `std.solids.Revolution(sec, about: ax)` | the face occupies turned about `ax`, a line or axis in its own plane, through some angle from `from:` (default `0deg`) to `to:` (default `360deg`) |
 | `std.solids.Through(sec)` | whose foot lies within `sec`, unbounded along its normal: a cutter |
@@ -2145,6 +2146,13 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   and a side taken to nothing within the ordinates is E080, saying how far from the face's plane
   it went. To part elsewhere, draw the face there — on a plane lying on the face it opens on
   (*Sketching on a face*, below).
+- **Along an axis.** `Prism`'s ordinates run along the face's own normal, and `std.front`'s points
+  at the viewer, toward −y: material at y from 10 to 30 mm is `from: -30mm, to: -10mm`.
+  `Between(sec, along: std.y, from: 10mm, to: 30mm)` says it in y, and is that prism, its faces the
+  same (`near` the cap farther along the face's normal). From another datum, write the set:
+  `{ p | some h: p in sec at(along: n) h; o distance(in: (5mm, 25mm), along: std.y) p }`, `o` a
+  held point. Along an axis that leans to the face's plane the ends are cut square to the axis,
+  and the solid is read by its field.
 - **Countersink.** `Countersink(face(rim), angle: 90deg)` is the cone under `rim` whose sides meet
   at the included angle, as a drawing calls one out (`⌵ Ø6 × 90°`): `Drafted`'s set at `tan(angle
   / 2)` with no far ordinate, so it runs to its point and states no depth — cut with the hole, it
