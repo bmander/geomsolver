@@ -12,6 +12,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   with no edge of no length: a pyramid, a roof or a square blended into a
   circle is cut, joined and met by other solids, where it was refused
   ("a plane has a hole of no curve").
+- A face family whose section closes on a line (a roof, along its ridge)
+  ends in one edge there: it was given an end face of no area, and written
+  to STEP so. A section closed in a way that is no one edge is refused by
+  name.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges

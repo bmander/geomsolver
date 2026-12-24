@@ -5,7 +5,9 @@
 //! (a whole circle's periodic in `u`); its rims the section's edges at the ends, the rails between
 //! walls the sheets' `u = 0` lines; the caps `start` and `end` planes through the end sections.
 //! An edge whose run has vanished at an end is a degenerate edge there (its rails meet in one
-//! vertex), and a section vanished whole is an apex with no cap. Where the walls meet at an angle
+//! vertex), and a section vanished whole is an apex with no cap. Two straight edges closed on each
+//! other at an end are one edge there, between their two walls and out of the cap, and a section
+//! closed whole is a ridge with no cap (`closing`). Where the walls meet at an angle
 //! across the interval (`creases`, #243 L7: a ruled loft's sections) the solid is cut there into
 //! bands, each wall a face a band, one name over all, and each band's rims an edge of it. A wall
 //! whose sheet is a plane, a
@@ -62,10 +64,58 @@ fn loop_points(walls: &[Wall],s: f64) -> Vec<V> {
         .collect()
 }
 
+/// **The sides of a section closed on each other at an end** (a roof's, along its ridge): for each
+/// wall of a loop, the straight one its own straight edge lies along there, end for end and the other
+/// way — the two are one edge of the solid, with nothing of a cap between them. `s` the end,
+/// `vanish` how near two points are one. Refused where two sides lie along each other otherwise, over
+/// part of their length or curved: they bound nothing between them there, and are no one edge.
+fn closing(walls: &[Wall],s: f64,vanish: f64,end: &str) -> Result<Vec<Option<usize>>,KernelError> {
+    let m = walls.len();
+    let mut met = vec![None;m];
+    if m < 3 { return Ok(met) }
+    let points: Vec<[V;5]> = walls.iter().map(|w| { let n = w.sheet.numbers(s); std::array::from_fn(|i| w.sheet.at(&n,i as f64/4.).0) }).collect();
+    let straight = |k: usize| matches!(walls[k].sheet.run,Run::Line);
+    let gone = |k: usize| rim_length(&walls[k].sheet,s) <= vanish;
+    let sides: Vec<usize> = (0..m).filter(|&k| !gone(k)).collect();
+    for (i,&k) in sides.iter().enumerate() {
+        for &j in &sides[i+1..] {
+            let (p,q) = (&points[k],&points[j]);
+            let whole = (0..5).all(|n| distance(p[n],q[4-n]) <= vanish);
+            if whole && straight(k) && straight(j) && met[k].is_none() && met[j].is_none() {
+                met[k] = Some(j);
+                met[j] = Some(k);
+                continue
+            }
+            // how much of `j`'s line lies along `k`'s, both straight
+            let part = straight(k) && straight(j) && {
+                let (long,d) = (distance(p[0],p[4]),unit(sub(p[4],p[0])));
+                let along = |x: V| dot(sub(x,p[0]),d);
+                let off = |x: V| norm(sub(sub(x,p[0]),scale(d,along(x))));
+                let (a,b) = (along(q[0]),along(q[4]));
+                off(q[0]) <= vanish && off(q[4]) <= vanish && a.max(b).min(long)-a.min(b).max(0.) > vanish
+            };
+            if whole || part {
+                return Err(KernelError::failed(format!("a face family's sides `{}` and `{}` close on each other at its {end}, {}",
+                    walls[k].name,walls[j].name,
+                    if part { "over part of their length: divide the longer where the shorter ends" } else { "curved: only straight sides close in one edge" })))
+            }
+        }
+    }
+    Ok(met)
+}
+
 /// A band of a family between its creases: its interval, and each loop's walls' sheets over it.
 struct Band {
     span: [f64;2],
     walls: Vec<Vec<Arc<Sheet>>>,
+}
+
+/// A wall's rim at a cut: its edge, whether the wall runs along it backward (`closing`'s second),
+/// and whether a cap has it, being neither vanished nor closed on another.
+struct Rimmed {
+    edge: EdgeId,
+    back: bool,
+    capped: bool,
 }
 
 /// How far apart the two sides of a joint may turn a wall's run along `s`, as `1 − cos`, before
@@ -132,8 +182,8 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
         Band {span:stations.span(),walls}
     }).collect();
     let cuts: Vec<f64> = bands.iter().map(|b| b.span[0]).chain([b]).collect();
-    // per loop, per end, the rims' edges (none where the loop vanished whole)
-    let mut rims: Vec<[Vec<(EdgeId,bool)>;2]> = Vec::new();
+    // per loop, per end, the rims' edges (none where the loop vanished whole, or closed on itself)
+    let mut rims: Vec<[Vec<Rimmed>;2]> = Vec::new();
     // each rail's edge, and the wall it is the start of
     let mut all_rails: Vec<(EdgeId,Arc<Sheet>)> = Vec::new();
     for (li,walls) in loops.iter().enumerate() {
@@ -144,15 +194,20 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
         // end joined in one vertex
         let mut corner_ids: Vec<Vec<VertexId>> = Vec::with_capacity(cuts.len());
         let mut vanished: Vec<Vec<bool>> = Vec::with_capacity(cuts.len());
+        // and the side each closed on at an end
+        let mut met: Vec<Vec<Option<usize>>> = Vec::with_capacity(cuts.len());
         for (e,&s) in cuts.iter().enumerate() {
             let end = e == 0 || e+1 == cuts.len();
             vanished.push(walls.iter().map(|w| end && rim_length(&w.sheet,s) <= vanish).collect());
+            met.push(if end { closing(walls,s,vanish,if e == 0 { "start" } else { "end" })? } else { vec![None;m] });
             let mut root: Vec<usize> = (0..m).collect();
+            let mut join = |a: usize,b: usize| {
+                let (x,y) = (root[a%m],root[b%m]);
+                for r in &mut root { if *r == y { *r = x; } }
+            };
             for k in 0..m {
-                if vanished[e][k] && !closed {
-                    let (x,y) = (root[k],root[(k+1)%m]);
-                    for r in &mut root { if *r == y { *r = x; } }
-                }
+                if vanished[e][k] && !closed { join(k,k+1); }
+                if let Some(j) = met[e][k] { join(k,j+1); }
             }
             let mut ids = vec![VertexId(u32::MAX);m];
             for k in 0..m {
@@ -174,11 +229,16 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
             all_rails.extend(rails[0].iter().zip(walls).map(|(&e,w)| (e,w.sheet.clone())));
         }
         // each edge's rim where a band begins and where the last ends, vanished only at the ends
-        let mut ends: Vec<Vec<(EdgeId,bool)>> = Vec::with_capacity(cuts.len());
+        let mut ends: Vec<Vec<Rimmed>> = Vec::with_capacity(cuts.len());
         for (e,&s) in cuts.iter().enumerate() {
             let band = &bands[e.min(bands.len()-1)];
-            let mut rim = Vec::with_capacity(m);
+            let mut rim: Vec<Rimmed> = Vec::with_capacity(m);
             for k in 0..m {
+                // (the edge of the side it closed on, laid already, walked the other way)
+                if let Some(j) = met[e][k].filter(|&j| j < k) {
+                    rim.push(Rimmed {edge:rim[j].edge,back:true,capped:false});
+                    continue
+                }
                 let v = [corner_ids[e][k],corner_ids[e][(k+1)%m]];
                 let id = if vanished[e][k] {
                     out.edge(EdgeCurve::Degenerate,[0.,1.],[v[0],v[0]])
@@ -186,7 +246,7 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
                     let (curve,t) = rim_curve(&band.walls[li][k],s);
                     out.edge(EdgeCurve::Curve(curve),t,v)
                 };
-                rim.push((id,vanished[e][k]));
+                rim.push(Rimmed {edge:id,back:false,capped:!vanished[e][k] && met[e][k].is_none()});
             }
             ends.push(rim);
         }
@@ -199,10 +259,13 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
             for (k,w) in walls.iter().enumerate() {
                 let sheet = &band.walls[li][k];
                 let line = |p: Uv,q: Uv| Pcurve::Line {a:p,b:q};
+                // the rim at `s`, walked along `u` or (`against`) against it
+                let rim = |r: &Rimmed,s: f64,against: bool| Coedge {edge:r.edge,reversed:against != r.back,
+                    pcurve:if r.back { line([1.,s],[0.,s]) } else { line([0.,s],[1.,s]) }};
                 let mut l = vec![
-                    Coedge {edge:ends[bi][k].0,reversed:false,pcurve:line([0.,lo],[1.,lo])},
+                    rim(&ends[bi][k],lo,false),
                     Coedge {edge:rails[bi][(k+1)%m],reversed:false,pcurve:line([1.,lo],[1.,hi])},
-                    Coedge {edge:ends[bi+1][k].0,reversed:true,pcurve:line([0.,hi],[1.,hi])},
+                    rim(&ends[bi+1][k],hi,true),
                     Coedge {edge:rails[bi][k],reversed:true,pcurve:line([0.,lo],[0.,hi])},
                 ];
                 // outward, in the section's plane: right of the walk about its own loop's normal
@@ -220,12 +283,12 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
         // the caps' rims: the first cut's and the last's
         let last = ends.pop().unwrap_or_default();
         let first = ends.swap_remove(0);
-        rims.push([first,last].map(|e| if e.iter().all(|x| x.1) { Vec::new() } else { e }));
+        rims.push([first,last].map(|e| e.into_iter().filter(|x| x.capped).collect()));
     }
     // the caps: the start's material toward where the stations go, the end's behind it
     for (e,s,name) in [(0,a,"start"),(1,b,"end")] {
         if rims[0][e].is_empty() {
-            if rims.iter().any(|r| !r[e].is_empty()) { return Err(KernelError::failed(format!("a face family's section vanishes at its {name} but a hole of it does not"))) }
+            if rims.iter().any(|r| !r[e].is_empty()) { return Err(KernelError::failed(format!("a face family's section vanishes or closes at its {name} but a hole of it does not"))) }
             continue
         }
         let pts = loop_points(&loops[0],s);
@@ -241,8 +304,13 @@ pub fn family(loops: &[Vec<Wall>],vanish: f64,stated: Option<Carry>) -> Result<B
         let mut cap_loops = Vec::new();
         for (li,r) in rims.iter().enumerate() {
             if r[e].is_empty() { continue }
-            let l: Vec<Coedge> = r[e].iter().filter(|x| !x.1)
-                .map(|x| Coedge {edge:x.0,reversed:false,pcurve:Pcurve::Inverse {a:[0.;2],b:[0.;2]}}).collect();
+            // (closed on itself between two parts still open, the cap would be a loop for each)
+            let ends = |x: &Rimmed| out.edges()[x.edge.index()].v;
+            if r[e].iter().zip(r[e].iter().cycle().skip(1)).any(|(x,y)| ends(x)[1] != ends(y)[0]) {
+                return Err(KernelError::failed(format!("a face family's section closes at its {name} into parts apart from each other")))
+            }
+            let l: Vec<Coedge> = r[e].iter()
+                .map(|x| Coedge {edge:x.edge,reversed:false,pcurve:Pcurve::Inverse {a:[0.;2],b:[0.;2]}}).collect();
             let ccw = out.loop_area(&face,&l) > 0.;
             // the outer loop turns with the face's sense, its holes against it
             cap_loops.push(if (li == 0) != (ccw != reversed) { reverse_loop(l) } else { l });

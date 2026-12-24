@@ -750,6 +750,20 @@ the corner and the vanished edge is left out of its loop, as it is out of a cap'
 loop of its own to a Boolean, which refused the face ("a plane has a hole of no curve"): a pyramid
 could not be cut by a slab. A wall that stays on its sheet keeps the edge, its sheet's pole.
 
+## Two sides of a section that close on each other at an end are one edge
+
+**Gate:** `tapered_walls::a_roof_ends_in_its_ridge`, `tapered_walls::a_roof_is_cut_at_its_ridge`,
+`tapered_walls::a_fin_thins_to_an_edge_beside_its_cap`,
+`tapered_walls::a_section_closed_otherwise_is_refused`.
+
+A face family's section may close on a line at an end, as a roof's does along its ridge. Two straight
+sides lying along each other there, end for end, are one edge of the solid, used by their two walls
+(`closing`), and no cap has it: a section closed whole ends in the ridge, and one closed in part (a
+fin thinned to nothing) keeps the cap of what is left. Built as two edges with a cap between them, the
+solid measured right and was written to STEP with a face of no area and nothing said. Sides that lie
+along each other over part of their length, or curved, and a section closed between two parts still
+open, are refused by name.
+
 ## A swept wall's section is a curve of the tool posed, or the contact across a strip of its surface
 
 **Gate:** `exact_runs::a_carried_run_is_its_curve_posed`,

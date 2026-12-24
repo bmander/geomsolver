@@ -3,6 +3,9 @@
 //! collapse.  Put on a plane it is a triangle, whose corner is a point of the plane as any other, and
 //! the edge was kept: a Boolean walked it alone and refused the face ("a plane has a hole of no
 //! curve"), or split the face about it.  A pyramid and a square run to a triangle are held here to what they are.
+//!
+//! **A section may close on itself too** (`closing`): a roof's, along its ridge, where two of its
+//! sides are one edge and the cap between them had no area.
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::family::{Run,Sheet,Stations,Wall,NODES};
 use cad_kernel::geom::{tolerance,Surface};
@@ -14,14 +17,16 @@ use std::sync::Arc;
 type V = [f64;3];
 
 /// The family of straight-sided sections running from the corners `from` to the corners `to`.
-fn lofted(from: &[V],to: &[V]) -> Brep {
+fn lofted(from: &[V],to: &[V]) -> Brep { loft(from,to).unwrap() }
+
+fn loft(from: &[V],to: &[V]) -> Result<Brep,cad_kernel::KernelError> {
     let stations = Arc::new(Stations::new(vec![[0.,1.]],vec![NODES.map(|t| (t+1.)/2.)]).unwrap());
     let at = |k: usize,s: f64| -> V { std::array::from_fn(|i| from[k][i]+(to[k][i]-from[k][i])*s) };
     let walls = (0..from.len()).map(|k| {
         let nodes = stations.at[0].iter().map(|&s| [at(k,s),at((k+1)%from.len(),s)].concat()).collect();
         Wall {sheet:Arc::new(Sheet::new(Run::Line,stations.clone(),nodes,false).unwrap()),name:format!("side {k}")}
     }).collect();
-    cad_kernel::family(&[walls],1e-9,None).unwrap()
+    cad_kernel::family(&[walls],1e-9,None)
 }
 
 /// A square of 20 about the origin at height `z`.
@@ -75,4 +80,65 @@ fn a_pyramid_is_cut_across_below_its_apex() {
     let above = cad_kernel::block([-30.,-30.,15.],[30.,30.,40.]).unwrap();
     near(volume(&combined(&pyramid(),&above,Op::Cut,0.).unwrap()),3500.,"below the cut");
     near(volume(&combined(&pyramid(),&above,Op::Common,0.).unwrap()),500.,"above it");
+}
+
+/// The square run to a line of 8 along x at 12: a hipped roof, its ridge two sides of its section in one.
+/// (20 − 12s by 20(1 − s) at `s`: 1920.)
+fn roof() -> Brep { lofted(&square(0.),&[[-4.,0.,12.],[4.,0.,12.],[4.,0.,12.],[-4.,0.,12.]]) }
+
+/// **A section that closes on a line ends in one edge there**, of the two walls and of no cap: four
+/// sloping faces and the base, and nothing of no area.
+#[test]
+fn a_roof_ends_in_its_ridge() {
+    let b = roof();
+    b.check(tolerance(b.size())).unwrap();
+    assert_eq!((b.faces().len(),b.edges().len(),b.vertices().len()),(5,9,6));
+    near(volume(&b),1920.,"the roof");
+    // a gable's ends stand upright
+    let g = lofted(&square(0.),&[[-10.,0.,12.],[10.,0.,12.],[10.,0.,12.],[-10.,0.,12.]]);
+    g.check(tolerance(g.size())).unwrap();
+    assert_eq!(g.faces().len(),5);
+    near(volume(&g),2400.,"the gable");
+    // and a section may open from a line as it closes in one
+    let o = lofted(&[[-4.,0.,-12.],[4.,0.,-12.],[4.,0.,-12.],[-4.,0.,-12.]],&square(0.));
+    o.check(tolerance(o.size())).unwrap();
+    near(volume(&o),1920.,"the roof upside down");
+}
+
+/// **A ridge is cut as any edge**: a ball centred on it is in the roof by the angle between its slopes,
+/// and a slab from half the height takes the ridge off.
+#[test]
+fn a_roof_is_cut_at_its_ridge() {
+    let r = 1.5;
+    let ball = cad_kernel::sphere([0.,0.,12.],[0.,0.,1.],r).unwrap();
+    let part = 4.*PI*r*r*r/3.*(2.*(10f64/12.).atan())/(2.*PI);
+    near(volume(&combined(&roof(),&ball,Op::Common,0.).unwrap()),part,"the roof and the ball");
+    near(volume(&combined(&roof(),&ball,Op::Cut,0.).unwrap()),1920.-part,"the roof less the ball");
+    // from s = 1/2: 12 ∫ (20 − 12s)·20(1 − s) = 240·(20/8 − 12/12) = 360
+    let above = cad_kernel::block([-30.,-30.,6.],[30.,30.,40.]).unwrap();
+    near(volume(&combined(&roof(),&above,Op::Common,0.).unwrap()),360.,"the ridge");
+    near(volume(&combined(&roof(),&above,Op::Cut,0.).unwrap()),1560.,"below it");
+}
+
+/// **Only a part of a section may close**: a fin on the square's side, thinned to nothing at 12, ends in
+/// an edge of its two walls, and the cap is what is left. (400 + 10w at the half width `w`, 5 to 0.)
+#[test]
+fn a_fin_thins_to_an_edge_beside_its_cap() {
+    let at = |w: f64,z: f64| [[-10.,-10.,z],[10.,-10.,z],[10.,-w,z],[20.,0.,z],[10.,w,z],[10.,10.,z],[-10.,10.,z]];
+    let b = lofted(&at(5.,0.),&at(0.,12.));
+    b.check(tolerance(b.size())).unwrap();
+    near(volume(&b),5100.,"the finned block");
+}
+
+/// **What closes otherwise is refused by name**: sides that lie along each other over part of their
+/// length, and a section closed between two parts still open.
+#[test]
+fn a_section_closed_otherwise_is_refused() {
+    let split = loft(&[[-10.,-10.,0.],[0.,-10.,0.],[10.,-10.,0.],[10.,10.,0.],[-10.,10.,0.]],
+        &[[-4.,0.,12.],[0.,0.,12.],[4.,0.,12.],[4.,0.,12.],[-4.,0.,12.]]).unwrap_err().to_string();
+    assert!(split.contains("`side 0`") && split.contains("`side 3`") && split.contains("over part of their length"),"{split}");
+    let waist = |w: f64,z: f64| [[-20.,-8.,z],[-5.,-8.,z],[-5.,-w,z],[5.,-w,z],[5.,-8.,z],[20.,-8.,z],
+        [20.,8.,z],[5.,8.,z],[5.,w,z],[-5.,w,z],[-5.,8.,z],[-20.,8.,z]];
+    let apart = loft(&waist(4.,0.),&waist(0.,12.)).unwrap_err().to_string();
+    assert!(apart.contains("into parts apart from each other"),"{apart}");
 }
