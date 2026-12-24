@@ -1233,10 +1233,13 @@ use std
 use std.shapes
 use std.solids
 in std.top {
-  axis := line(std.origin, point hint((10, 0)))
-  fix((10mm, 0mm)) axis.p2
-  bore := radius(3.2mm) circle(center: std.origin)
-  hex := std.shapes.Hex(std.origin, axis, af: 11.1mm, phase: 0deg)
+  o := point
+  fix((0, 0)) o
+  x := point
+  fix((10, 0)) x
+  ref := line(o, x)
+  bore := radius(3.2mm) circle(center: o)
+  hex := std.shapes.Hex(o, ref, af: 11.1mm, phase: 0deg)
 }
 nut := solid(std.solids.Prism(face(hex.loop, holes: bore), from: 0mm, to: 5.6mm))
 ```

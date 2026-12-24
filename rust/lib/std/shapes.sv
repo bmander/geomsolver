@@ -51,7 +51,7 @@ component Ellipse(c: point, a: Length, b: Length, tilt: Angle, u: Angle) {
 // `v[i]` to `v[i + 1]`; a class on the instance dashes or hides the lot.  The edges close, so the
 // region inside is the `face` of them, whatever `n` is:
 //
-//   plate := std.shapes.Polygon(c, axis, n: 7, r: 20mm, phase: 0deg)
+//   plate := std.shapes.Polygon(c, ref, n: 7, r: 20mm, phase: 0deg)
 //   blank := solid(std.solids.Prism(face(plate.e), from: 0mm, to: 5mm))
 component Polygon(c: point, ref: line, n: Int, r: Length, phase: Angle) {
   ring n about c {
@@ -68,7 +68,7 @@ component Polygon(c: point, ref: line, n: Int, r: Length, phase: Angle) {
 // edges `e[i]` the same way round; and its count being known it names its outline too, `loop`,
 // a face boundary as a `CenteredRectangle`'s is.
 //
-//   hex := std.shapes.Hex(c, axis, af: 11.1mm, phase: 0deg)
+//   hex := std.shapes.Hex(c, ref, af: 11.1mm, phase: 0deg)
 //   claim hex.e[1] distance(11.1mm) hex.e[4]              // across the flats
 //   nut := solid(std.solids.Prism(face(hex.loop, holes: bore), from: 0mm, to: 5.6mm))
 component Hex(c: point, ref: line, af: Length, phase: Angle) {
