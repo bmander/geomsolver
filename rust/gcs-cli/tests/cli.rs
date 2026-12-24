@@ -2115,11 +2115,13 @@ fn a_measure_of_a_solid_not_built_says_so_before_it_is_measured() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// A post 14 high on a D — an arc of radius 5 closed by a chord — whose arc's rim is rounded to
-/// the post's own radius under a lid tilted 20° (`tilted`): the kernel refuses it (the ball stands
-/// still on a stretch of a loop the D's flat cuts across, #961's refusal).  Else `bracket.sv` with
-/// a short slot across its crease, along it, in place of its slots: the lowering refuses its fill
-/// (each run ends on one of the slot's round ends, which its section reaches past).  (The D
+/// A post 14 high on an arc of radius 5 closed by three sides just inside its circle, whose arc's
+/// rim is rounded to the post's own radius under a lid tilted 20° (`tilted`): the kernel refuses it
+/// (the ball stands still on a stretch of a loop that comes back within the two sides the stretch
+/// ends on, past it, #961's refusal).  Closed by one flat, a D, it was the refusal here until the
+/// ball's dome was carried past the flat and cut off there (#994), and is built.  Else `bracket.sv`
+/// with a short slot across its crease, along it, in place of its slots: the lowering refuses its
+/// fill (each run ends on one of the slot's round ends, which its section reaches past).  (The D
 /// square-topped was the lowering's refusal here until #962 item 3 carried its ring round to the
 /// middle of the flat and built it.)  With the solid pictured and the words an export of it
 /// refuses it in.
@@ -2145,10 +2147,12 @@ fn refused_post(tilted: bool) -> (String, &'static str, &'static str) {
     (format!("unit mm\nuse std\nuse std.solids (cut, union, common)\n\
         use std.rounds (round)\nin std.top {{\n  o := point\n  fix((0, 0)) o\n  a := point\n  fix((3, -4)) a\n\
         \x20 b := point\n  fix((3, 4)) b\n  side := arc(center: o, start: b, end: a) hint(r: 5)\n\
-        \x20 flat := line(a, b)\n}}\npost := solid(std.solids.Prism(face(side, flat), from: 0mm, to: 14mm))\n\
+        \x20 c := point\n  fix((4.5, -2)) c\n  d := point\n  fix((4.5, 2)) d\n\
+        \x20 lower := line(a, c)\n  flat := line(c, d)\n  upper := line(d, b)\n}}\n\
+        post := solid(std.solids.Prism(face(side, lower, flat, upper), from: 0mm, to: 14mm))\n\
         drum := solid(post)\n{lid}drum.lid round(r: 5mm) drum.post.side\n"), "drum",
      "a rolled round: the ball between `post.side` with `lid.far` stands still, and their meeting \
-      ends where `post.flat` cuts across it")
+      ends where `post.upper` cuts across it: their meeting comes back within the faces it ends on past it")
 }
 
 /// `refused_post(tilted)` exported and pictured in `dir`: the export refuses it, and the picture
