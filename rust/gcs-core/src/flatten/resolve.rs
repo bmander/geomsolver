@@ -1025,6 +1025,14 @@ fn rewrite_relation(
             fix(l, bad);
         }
     }
+    // the point a set's use puts on it (§6.21), by its absolute name
+    if let Some(u) = rel.used.as_mut() {
+        let root = Scope { prefixes: vec![String::new()], closed: false, ..sc.clone() };
+        if let Some((abs, rest)) = look.find(&u.point, &root) {
+            u.point.root = Name { text: abs, span: u.point.root.span };
+            u.point.path = rest.into_iter().map(|f| Seg::Field(Name::new(f))).collect();
+        }
+    }
     for a in rel.form.canonical_args_mut().iter_mut().flatten() {
         if let crate::syntax::Arg::Ref(r) = a {
             fix(r, bad);

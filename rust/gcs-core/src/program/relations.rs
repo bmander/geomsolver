@@ -315,10 +315,18 @@ fn say_once(diags: &mut Vec<Diag>, span: Span, stmt: StmtId, message: String) {
 /// applied as a gauge, taken as a region's term, or refused, and no id. The steps below, in the
 /// order each may end it.
 pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
+    cx.came_to = Default::default();
+    let id = settled(cx, r, st);
+    super::set_uses::record(cx, r, id);
+    id
+}
+
+/// `constrain`, but for what it came to recorded against the set's use that stated it.
+fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
     // a point a frame carries (#383): its `under:` and `seen_from:` read as the one motion node
     // the carried point's slot names
     if let Some(carried) = carried_motion(cx, r, st) {
-        return carried.and_then(|r| constrain(cx, &r, st));
+        return carried.and_then(|r| settled(cx, &r, st));
     }
     // a rate's relation is no row of the drawing, but what its family integrates by (#339 D3) —
     // but for a rate of a contact, which is a row like any other (#365)
@@ -350,7 +358,7 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
                 let mut on = w.clone();
                 on.word.text = "coincident".to_string();
                 let r = Relation { form: crate::syntax::RelationForm::Written(on), ..r.clone() };
-                return constrain(cx, &r, st);
+                return settled(cx, &r, st);
             }
             Shape::PlaneSide => {
                 let m = "a point in a plane is `p coincident P`; behind its normal, `p \
@@ -377,7 +385,7 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
             return None;
         }
         let lowered = side_of_plane(r, w);
-        return constrain(cx, &lowered, st);
+        return settled(cx, &lowered, st);
     }
     if solid_word(cx, r, st) {
         return None;
@@ -470,6 +478,7 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     // a predicate, true of that point, where the same words said of it directly ask nothing
     // (E061)
     if (touch || from_set) && along.is_none() && drawn_on(&cx.sk, ckind, &args) {
+        cx.came_to = super::set_uses::CameTo::Drawn;
         return None;
     }
     // a curve standing for a surface (a prism's side generating, `CurveE::extrusion`) is met in

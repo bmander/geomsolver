@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.270 — December 2026**
+**Specification, Draft 0.287 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2219,8 +2219,9 @@ instance, stamped with the roles and classes the first was, as a name for the fi
 said to do to a body, as the first copy's (§12.1, §12.7), so a word reaching an edge both ways
 states it once.
 
-**A set adds nothing to the drawing**: no unknown, no equation, nothing drawn. What it means is
-said where it is used, by two words:
+**A set adds nothing to the drawing**: no unknown and no equation. What it means is said where it
+is used, by two words; **[0.287]** and where a use puts a point on it, the curve it is there is
+drawn (below):
 
 - **A set may be written where it is used** **[0.50]**, on the right of `coincident` or
   `tangent` (**[0.69]** and of `inside` or `outside`): `q coincident { p | p distance(5mm) c }`,
@@ -2257,7 +2258,8 @@ said where it is used, by two words:
   dimensioned and swept to a solid as that circle is, `face(k)` included. `q coincident k` is a
   point on the circle; `l tangent k` still reads the body's rows (above), whatever the set is drawn
   as. Where `P` is no plane or `o` stands off it, the body says something else — a line's points
-  at a distance, a sphere cut off its centre — and the set is a set, drawn as nothing. Whether `o`
+  at a distance, a sphere cut off its centre — and the set is a set, drawn as nothing
+  but from a point on it (below). Whether `o`
   is drawn in `P` is read once every statement has said where its points are, a use of another
   set included (`o coincident on`, `on := { p | p coincident P }`). *Non-normative:* which of the
   two a set is drawn as changes its rows and its callout, never the drawing's solutions; an
@@ -2278,6 +2280,35 @@ said where it is used, by two words:
   the conditions is the other: the statement is no surplus, and the diagnosis reads the
   dependency as how the tangency is made, said nowhere. *Non-normative:* an implementation finds
   that dependency by rank, not by knowing the shape; a set's library body carries no shape.
+
+**A set is drawn from a point on it** **[0.287]**. No parameterisation of a set is stated, and
+there is no way to state one: it is found from the predicate. Where a statement puts a point `q` on
+a set — `q in S`, or the contact of `l tangent S` — then with everything else where it stands, the
+places `S`'s body allows `q` are the set, read where `q` is drawn: in its plane, or in space. Where
+that is a curve it is drawn, by following it from `q`:
+
+- **The piece `q` stands on is drawn**, whole. A set may be in several pieces; another that is found
+  is reported with a place on it, a point put there draws it, and one not found is not said to be
+  absent. Two points on one piece draw it once.
+- **The parameter is length along it from `q`**, positive the way that keeps the body's statements
+  oriented: in a plane, what the first statement measures falls to the left, so a disc's edge runs
+  counter-clockwise; in space, along the cross product of the statements' gradients in the order
+  written. Both move continuously with the drawing's numbers.
+- **It is closed** where following it comes back to `q`. Otherwise it is open, and each end is where
+  a bound or a turn (`ccw`) of the body stops it, or it runs on and is drawn as far as the drawing
+  reaches.
+- **It is refused, never guessed**, where the body leaves the way on open: branches cross, the curve
+  comes to a point, or a surface only touches the view `q` is drawn in. The report names the place.
+  A set that is a surface is reported so and not drawn, as is one the body makes of a place on a
+  curve or of anything but relations of its point.
+- Every place drawn satisfies the body itself.
+
+A trace is drawn and reported and states nothing: it adds no unknown, no equation and no name a
+statement may read.
+
+A body that states an equality beside its bounds — `{ p | p distance(30mm) o; p in near }`, an arc —
+is stated of a drawn point as written, its equality kept (**[0.205]**; through 0.286 `q in S` read
+the equality as one more bound, or was **E040** where the body's own numbers were two).
 
 **A set's body is read in space wherever its point is drawn** **[0.65]**. A set is points in space,
 so each relation its body states is the relation in space (§9.2) even where every operand is drawn

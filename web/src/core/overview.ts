@@ -10,9 +10,9 @@ import { Sketch } from './model.js';
 import { core, takeJson } from './wasm.js';
 
 /** What a scene item *is*, so a front end can ink them apart: a pane of the glass box, a plane's
- *  own axes at its origin, a view's geometry standing on its plane, or an edge of the
- *  reconstructed object. */
-export type Part = 'face' | 'axis' | 'drawn' | 'solid' | 'shell';
+ *  own axes at its origin, a view's geometry standing on its plane, a set drawn from a point on
+ *  it (which no entity owns), or an edge of the reconstructed object. */
+export type Part = 'face' | 'axis' | 'drawn' | 'set' | 'solid' | 'shell';
 
 export interface Item {
   part: Part;
