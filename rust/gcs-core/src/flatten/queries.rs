@@ -95,7 +95,8 @@ pub(super) struct Heard {
 /// Whether `faces` of the solid `given` lies on more than one surface, read in the layer under
 /// the prefix `at`: `false` where its boundary is not read.
 fn several(given: &Listed, faces: &[String], at: &str) -> bool {
-    if faces.len() < 2 {
+    // (a build that evaluates no solid reads none's boundary)
+    if faces.len() < 2 || !crate::solid::EVALUATES {
         return false;
     }
     let want: BTreeSet<&String> = faces.iter().collect();
