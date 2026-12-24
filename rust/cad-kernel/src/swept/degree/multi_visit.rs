@@ -227,7 +227,7 @@ impl Envelope<'_> {
     // ill-conditioned as a Newton row far from the pinch. A separate
     // two-sided solve supplies the limiting point. Finish with small
     // sections and a strictly decreasing signed gap.
-    fn visit_tail(&self, seed: Seam, dir: V, step: f64) -> Option<(Vec<Seam>, Junction)> {
+    pub(super) fn visit_tail(&self, seed: Seam, dir: V, step: f64) -> Option<(Vec<Seam>, Junction)> {
         let Face(i) = seed.sides[0].generator else {
             return None;
         };

@@ -38,7 +38,9 @@ preserves both of the old moving visits.
 ## A third sheet inside a crossing step
 
 Extrapolate an open self-intersection and look for a single new
-outward hit. Solve all three visits simultaneously with the existing
+outward hit. A face can also close the gap over the crossing. Past
+that corner nothing is exposed, so look instead for a single entry
+just above the last station. Solve all three visits simultaneously with the existing
 junction solver. A crossing between the original and occluding faces
 may have switched visits in a single predictor step. Require a unique
 step bracketing the third visit in space and time, with opposing
@@ -75,3 +77,14 @@ identities and conditional order results. It does not prove that the
 floating-point solver found every branch or that the output panels
 are valid. Closure of the trim graph, combinatorial manifold checks,
 and native solid validation are separate results.
+
+## Two visits merging at a C2 knot
+
+A self-intersection can shrink away exactly on a simple knot of a
+cubic face, its two visits arriving from opposite sides. The third
+derivative that the ordinary pinch solves for then jumps, and neither
+side predicts the limit of the other. Solve the pinch on the knot from
+both sides, require the two to agree, and walk transverse sections to
+it with the time gap decreasing (`visit_tail`, described in
+[MultiVisit.md](MultiVisit.md)). Look for pinches again after the
+constructions above, since they may have closed the other end.

@@ -163,6 +163,7 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         shell[i] = root(&mut shell, i);
     }
     let arcs = Arcs { traced, cuts: vec![] };
+    let now = crate::util::clock::Instant::now();
     let votes = crate::util::par::indices(wires.len(), |i| {
         let (g, r) = &wires[i];
         let m = Material::new(src, *g);
@@ -201,6 +202,7 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         });
         winding(&m, &f) * f.len() as f64 * if hole { 1e-6 } else { 1. }
     });
+    say!("votes {:?}", now.elapsed());
     let mut sum = vec![0.; wires.len()];
     for (i, v) in votes.iter().enumerate() {
         sum[shell[i]] += v;
@@ -227,9 +229,14 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
     order.sort_by_key(|&k| std::cmp::Reverse(count(k)));
     for pass in 0..2 {
         for n in 1..order.len() {
-            let found = (0..wires.len()).filter(|&i| shell[i] == order[n] && matches!(wires[i].0, Generator::Face(_))).find_map(|i| {
+            let own: Vec<usize> = (0..wires.len()).filter(|&i| shell[i] == order[n] && matches!(wires[i].0, Generator::Face(_))).collect();
+            let found = crate::util::par::indices(own.len(), |k| {
+                let i = own[k];
                 let m = Material::new(src, wires[i].0);
                 let near: Vec<usize> = (0..wires.len()).filter(|&j| j == i || wires[j].0 == wires[i].0).collect();
+                if near.len() == 1 {
+                    return None;
+                }
                 let flat: Vec<Vec<At>> = near.iter().map(|&j| m.flatten(&arcs, &wires[j].1)).collect();
                 let h = near.iter().position(|&j| j == i).unwrap();
                 let outer = Some(winding(&m, &flat[h])).filter(|w| *w != 0.)? > 0.;
@@ -237,6 +244,7 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
                 let known = order.iter().position(|&k| k == shell[near[j]]).unwrap() < if pass == 0 { n } else { order.len() };
                 (known && shell[near[j]] != order[n]).then_some((outer, inside, i, near[j]))
             });
+            let found = found.into_iter().flatten().next();
             if let Some((outer, inside, i, j)) = found {
                 if outer == inside {
                     say!("shell {} of {} rings turns: ring {i} of {:?} within {j}: {inside}", order[n], count(order[n]), wires[i].0);
@@ -248,6 +256,7 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
             }
         }
     }
+    say!("shells {} placed {:?}", order.len(), now.elapsed());
     shell
 }
 

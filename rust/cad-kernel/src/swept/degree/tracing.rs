@@ -42,34 +42,33 @@ pub fn trims(tool: &Brep, path: &Trajectory, intervals: usize, allowance: f64) -
     let env = timed("index", || envelope(intervals))?;
     let mut best = finish_tracing(&env, discover(&env, PRIMARY, None)?)?;
     report_closure("Primary", &best, now);
-    if let Some(region) = Region::around_open_ends(&best) {
-        let local = discover(&env, RETRIES[0], Some(&region)).and_then(|trial| exchange(&env, &best, trial));
-        match local {
-            Ok(Some(closed)) if score(&closed.1) == (0, 0) => {
-                best = closed;
-                report_closure("Local retry", &best, now);
-            }
-            _ => say!("Local search incomplete, retrying full grid"),
-        }
-    }
-    for config in RETRIES {
+    // First again only about the ends left open, which takes a tenth of the
+    // time of a whole grid, and what each search closes is kept. A whole
+    // grid follows where they do not help.
+    let same = |c: &Sampling| c.bins == PRIMARY.bins;
+    let local = RETRIES.iter().filter(|c| same(c)).map(|c| (c, true));
+    for (config, near) in local.chain(RETRIES.iter().map(|c| (c, false))) {
         if score(&best.1) == (0, 0) {
             break;
         }
+        let region = near.then(|| Region::around_open_ends(&best)).flatten();
+        if near && region.is_none() {
+            continue;
+        }
         let retry = || {
             let index;
-            let search = if config.bins == PRIMARY.bins {
+            let search = if same(config) {
                 &env
             } else {
                 index = envelope(intervals * config.bins / PRIMARY.bins)?;
                 &index
             };
-            exchange(&env, &best, discover(search, config, None)?)
+            exchange(&env, &best, discover(search, *config, region.as_ref())?)
         };
         match retry() {
             Ok(Some(next)) => {
                 best = next;
-                report_closure("Improved", &best, now);
+                report_closure(if near { "Local retry" } else { "Improved" }, &best, now);
             }
             Ok(None) => say!("No improvement in final closure"),
             Err(error) => say!("Independent tracing failed, retaining prior trims. {error}"),
@@ -195,7 +194,8 @@ fn report_closure(label: &str, (paths, net): &Tracing, start: Instant) {
         for (path, tips) in paths.iter().zip(&net.ends) {
             let mut pair = path[0].sides.map(|h| h.generator);
             pair.sort();
-            for _ in tips.iter().filter(|end| end.is_none()) {
+            for (_, tip) in tips.iter().zip([path[0], path[path.len() - 1]]).filter(|(end, _)| end.is_none()) {
+                say!("open {:?} {} stations at {:?} args {:?}", tip.kind, path.len(), tip.point, tip.sides.map(|h| (h.generator, h.args)));
                 *pairs.entry(pair).or_insert(0usize) += 1;
             }
         }
@@ -316,6 +316,7 @@ const RETRIES: [Sampling; 5] = [
 pub struct Region {
     pairs: BTreeSet<[Generator; 2]>,
     centers: Vec<V>,
+    stations: Vec<V>,
 }
 
 impl Region {
@@ -353,12 +354,31 @@ impl Region {
             arcs = next;
         }
         let pairs = arcs.iter().map(|&i| Self::key(paths[i][0].sides)).collect();
-        Some(Self { pairs, centers })
+        let stations = arcs.iter().flat_map(|&i| paths[i].iter().map(|s| s.point)).collect();
+        Some(Self { pairs, centers, stations })
     }
     fn key(sides: [Hit; 2]) -> [Generator; 2] {
         let mut a = sides.map(|q| q.generator);
         a.sort();
         a
+    }
+    // Whether each of the unit grid's lines along `axis` passes near
+    // the arcs. `lo` is the grid's corner and `n` its size.
+    fn lines(&self, axis: usize, lo: V, n: [usize; 3]) -> Vec<bool> {
+        let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
+        let mut near = vec![false; n[j] * n[k]];
+        let around = |x: f64, n: usize| {
+            let i = x.floor() as i64;
+            (i - 2).clamp(0, n as i64) as usize..(i + 3).clamp(0, n as i64) as usize
+        };
+        for p in &self.stations {
+            for b in around(p[k] - lo[k], n[k]) {
+                for a in around(p[j] - lo[j], n[j]) {
+                    near[b * n[j] + a] = true;
+                }
+            }
+        }
+        near
     }
     // One grid pitch around a tip also admits a missing generator
     // pair that does not yet exist in the primary network.
@@ -379,7 +399,11 @@ fn discover(env: &Envelope, cfg: Sampling, region: Option<&Region>) -> Result<Tr
         let mut dir = [0.; 3];
         dir[axis] = 1.;
         let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
+        let near = region.map(|r| r.lines(axis, lo, nx));
         let rows = par::indices(nx[j] * nx[k], |i| {
+            if near.as_ref().is_some_and(|near| !near[i]) {
+                return Ok(Vec::new());
+            }
             let mut o = lo;
             o[j] += (i % nx[j]) as f64 + cfg.phase[0];
             o[k] += (i / nx[j]) as f64 + cfg.phase[1];
@@ -407,15 +431,17 @@ fn discover(env: &Envelope, cfg: Sampling, region: Option<&Region>) -> Result<Tr
                         continue;
                     }
                     for &b in &rows[i - offset] {
-                        let join = matches!(
-                            (a.generator, b.generator),
-                            (Face(_), Edge(_)) | (Edge(_), Face(_))
-                        );
-                        if (!join && dot(a.normal, b.normal) > 0.998 && a.generator == b.generator)
-                            || (a.generator == b.generator && (a.args[2] - b.args[2]).abs() < 0.002)
-                            || a.normal[axis] * b.normal[axis] < 0.
+                        if a.normal[axis] * b.normal[axis] < 0.
                             || (a.distance - b.distance).abs() > 2.
                         {
+                            continue;
+                        }
+                        // Two near visits of one generator are taken for one
+                        // sheet, unless its contacts turn back between them.
+                        let same = a.generator == b.generator
+                            && (dot(a.normal, b.normal) > 0.998
+                                || (a.args[2] - b.args[2]).abs() < 0.002);
+                        if same && !env.turns_back(a, b) {
                             continue;
                         }
                         if region
@@ -484,6 +510,15 @@ fn follow(
         };
         let candidate = match candidate {
             Ok(None) if dot(a.normal, b.normal) < 0.999999995 => env.intersect([a, b], p),
+            other => other,
+        };
+        // Neighbouring rays can straddle a pleat too narrow for either
+        // sheet to reach the point between them.
+        let candidate = match candidate {
+            Ok(None) => match env.close_on_pleat(a, b, 0.02) {
+                Some([a, b]) => env.intersect([a, b], scale(add(a.point, b.point), 0.5)),
+                None => Ok(None),
+            },
             other => other,
         };
         let seed = match candidate {
@@ -556,10 +591,17 @@ fn trace(
     let mut junction_errors = 0;
     for pass in 0..6 {
         let items = std::mem::take(&mut groups).into_iter().collect::<Vec<_>>();
-        let batch = par::indices(items.len(), |i| {
+        // Take the pairs with most starts first, so that none of them is
+        // left to run alone at the end.
+        let mut order = (0..items.len()).collect::<Vec<_>>();
+        order.sort_by_key(|&i| std::cmp::Reverse(items[i].1.len()));
+        let mut batch = par::map(&order, |&i| {
             let (key, seeds) = &items[i];
-            follow(env, seeds, known.get(key).cloned().unwrap_or_default(), cfg)
+            let near = known.get(key).cloned().unwrap_or_default();
+            (i, follow(env, seeds, near, cfg))
         });
+        batch.sort_by_key(|&(i, _)| i);
+        let batch = batch.into_iter().map(|(_, b)| b).collect::<Vec<_>>();
         let mut endpoints = Vec::new();
         for ((key, _), (paths, _)) in items.iter().zip(&batch) {
             for path in paths {
@@ -842,36 +884,40 @@ fn recover(
                     s.kind as u8,
                 ))
         });
-        let batch = par::indices(starts.len(), |i| {
+        // The two directions from a start do not depend on each other.
+        let arms = par::indices(2 * starts.len(), |i| {
             let mut errors = 0;
-            let seed = starts[i];
-            let mut v = vec![seed];
-            for dir in [-1., 1.] {
-                let mut s = seed;
-                let mut ds = cfg.branch[0];
-                for _ in 0..1200 {
-                    match env.advance(s, dir * ds) {
-                        Ok(Some(q)) => {
-                            if norm(sub(q.point, seed.point)) < 0.4 * ds {
-                                break;
-                            }
-                            s = q;
-                            v.push(q);
-                            ds = (1.5 * ds).min(cfg.branch[1]);
-                        }
-                        _ if ds > cfg.branch[2] => ds *= 0.5,
-                        Err(_) => {
-                            errors += 1;
+            let seed = starts[i / 2];
+            let dir = [-1., 1.][i % 2];
+            let mut v = Vec::new();
+            let mut s = seed;
+            let mut ds = cfg.branch[0];
+            for _ in 0..1200 {
+                match env.advance(s, dir * ds) {
+                    Ok(Some(q)) => {
+                        if norm(sub(q.point, seed.point)) < 0.4 * ds {
                             break;
                         }
-                        Ok(None) => break,
+                        s = q;
+                        v.push(q);
+                        ds = (1.5 * ds).min(cfg.branch[1]);
                     }
-                }
-                if dir < 0. {
-                    v.reverse()
+                    _ if ds > cfg.branch[2] => ds *= 0.5,
+                    Err(_) => {
+                        errors += 1;
+                        break;
+                    }
+                    Ok(None) => break,
                 }
             }
             (v, errors)
+        });
+        let batch = arms.chunks_exact(2).zip(&starts).map(|(arms, &seed)| {
+            let (back, ahead) = (&arms[0], &arms[1]);
+            let mut v = back.0.iter().rev().copied().collect::<Vec<_>>();
+            v.push(seed);
+            v.extend(&ahead.0);
+            (v, back.1 + ahead.1)
         });
         let mut added = 0;
         for (v, errors) in batch {
