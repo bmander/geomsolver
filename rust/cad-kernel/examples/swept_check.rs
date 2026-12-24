@@ -1,8 +1,10 @@
 //! An independent check of the tumbling Benchy's swept shell, by sampling.
-//! cargo run --release --example swept_check -- BOAT.json SHELL.(json|step) [SCALE] [CHECKS] [FACE]
+//! cargo run --release --example swept_check -- \
+//!     BOAT.json SHELL.(json|step) [SCALE] [CHECKS] [FACE] [SEED]
 //! SCALE multiplies the sample counts (1 by default). CHECKS is any of the letters
-//! d (distance self test), b (boundary), e (envelope), m (membership), v (volume).
-//! FACE, the index or the name of a face of the shell, keeps b to that face, 4000 SCALE points.
+//! d (distance self test), b (boundary), e (envelope), m (membership), v (volume), l (loops).
+//! FACE, the index or the name of a face of the shell, keeps b to that face, 4000 SCALE points;
+//! "" is every face. SEED, a whole number, 0 by default, draws other samples.
 //!
 //! For a point p let phi(p) be the least over t in [0, 1] of the signed distance from the point
 //! carried back by the motion to the boat, negative inside. p is in the sweep iff phi(p) <= 0.
@@ -17,6 +19,10 @@
 //! * m: membership by phi against membership in the shell, at points through the box and at
 //!   offsets of 5e-3 and 2e-2 mm from the shell.
 //! * v: the volume by a jittered grid of points tested by phi alone.
+//! * l: where a loop of a face crosses itself, read at eight points of every span of its curves.
+//!   phi cannot see this: a sliver covered the wrong way round still lies on the boundary. The
+//!   width is the most the sides of the thinner part cut off stand apart, in mm: no less than
+//!   what is covered wrongly, and more where that part holds a spike.
 //!
 //! What this does not prove: it samples. A defect smaller than the spacing of the samples can be
 //! missed. The least over t is certified by a speed bound (read from differences of the path, with
@@ -39,14 +45,15 @@
 //! gives the evaluators of surfaces and curves and the mesh, which is checked closed, and
 //! whose sag is measured, not taken as stated.
 use cad_kernel::{
+    geom::Curve,
     mesh,
     swept::dump,
-    topo::{Brep, EdgeCurve},
+    topo::{Brep, Coedge, EdgeCurve},
     trajectory::Trajectory,
     util::{par, space::*},
     Located, Surface,
 };
-use std::{collections::BTreeMap, f64::consts::*, time::Instant};
+use std::{collections::BTreeMap, f64::consts::*, sync::OnceLock, time::Instant};
 
 type P = [f64; 3];
 const O: P = [0., 0., 15.];
@@ -1143,11 +1150,14 @@ fn recheck(sweep: &Sweep, mut worst: Vec<(P, f64)>) {
 
 // ---- the checks --------------------------------------------------------------------------------
 
+/// What SEED was given as.
+static SEED: OnceLock<u64> = OnceLock::new();
 struct Rng(u64);
 impl Rng {
     fn of(a: u64, b: u64) -> Rng {
         let (a, b) = (a.wrapping_mul(0x9e37_79b9_7f4a_7c15), b.wrapping_mul(0xd1b5_4a32_d192_ed03));
-        let mut r = Rng(a ^ b);
+        let seed = SEED.get().map_or(0, |s| s.wrapping_mul(0x94d0_49bb_1331_11eb));
+        let mut r = Rng(a ^ b ^ seed);
         r.next();
         r
     }
@@ -1202,7 +1212,10 @@ fn main() -> Result<(), String> {
         return Err("expected BOAT.json SHELL.(json|step) [SCALE] [CHECKS]".into());
     };
     let size: f64 = args.get(2).map_or(Ok(1.), |s| s.parse()).map_err(|_| "SCALE is a number")?;
-    let checks = args.get(3).map_or("dbemv", |s| s.as_str());
+    let checks = args.get(3).map_or("dbemvl", |s| s.as_str());
+    if let Some(s) = args.get(5) {
+        let _ = SEED.set(s.parse().map_err(|_| "SEED is a whole number")?);
+    }
     let has = |c: char| checks.contains(c);
     let many = |n: usize| (n as f64 * size) as usize;
     let start = Instant::now();
@@ -1236,7 +1249,7 @@ fn main() -> Result<(), String> {
     let shell = Solid::new(read(shell)?, 1e-3)?;
     if has('b') {
         println!("boundary: phi on the shell ({:.0?})", start.elapsed());
-        match args.get(4) {
+        match args.get(4).filter(|f| !f.is_empty()) {
             Some(f) => one_face(&shell, &sweep, many(4000), f)?,
             None => boundary(&shell, &sweep, many(40_000)),
         }
@@ -1252,6 +1265,10 @@ fn main() -> Result<(), String> {
     if has('v') {
         println!("volume ({:.0?})", start.elapsed());
         volume(&shell, &sweep, (90. * size.cbrt()) as usize);
+    }
+    if has('l') {
+        println!("loops ({:.0?})", start.elapsed());
+        loops(&shell.b);
     }
     println!("done ({:.0?})", start.elapsed());
     Ok(())
@@ -1577,4 +1594,98 @@ fn volume(shell: &Solid, sweep: &Sweep, n: usize) {
     let v = c * runs.iter().map(|r| r.0).sum::<f64>();
     let e = c * runs.iter().map(|r| r.1).sum::<f64>().sqrt();
     println!("  by phi alone {v:.1} +- {e:.1} (one sigma), {} points", 2 * m[0] * m[1] * m[2]);
+}
+
+/// The places where a loop crosses itself, wider than 1e-6 mm, the widest first.
+fn loops(b: &Brep) {
+    let rows = par::indices(b.faces().len(), |i| {
+        let f = &b.faces()[i];
+        f.loops.iter().flat_map(|l| crossed(b, i, l)).collect::<Vec<_>>()
+    });
+    let mut rows: Vec<_> = rows.into_iter().flatten().collect();
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let past = rows.iter().filter(|r| r.0 > r.1).count();
+    println!("  {} places wider than 1e-6, {past} than the tolerance of their edges", rows.len());
+    for (width, tol, face, edges, x) in rows {
+        let name = format!("{:?}", b.faces()[face].name);
+        let name = name.split("face: ").last().unwrap().trim_end_matches(" }").to_string();
+        println!(
+            "    {name} [{face}] edges {edges:?} width {width:.2e} (tolerance {tol:.1e}) {x:.6?}"
+        );
+    }
+}
+/// A loop's crossings: the width, the edges' tolerance, the face, the edges and the place.
+fn crossed(b: &Brep, i: usize, l: &[Coedge]) -> Vec<(f64, f64, usize, [usize; 2], P)> {
+    let s = &b.faces()[i].surface;
+    let mut at: Vec<([f64; 2], usize)> = vec![];
+    for u in l {
+        let e = &b.edges()[u.edge.index()];
+        let mut ts = e.t.to_vec();
+        if let EdgeCurve::Curve(Curve::BSpline(c)) = &e.curve {
+            ts.extend(c.knots.iter().filter(|&&k| k > e.t[0] && k < e.t[1]));
+        }
+        ts.sort_by(f64::total_cmp);
+        ts.dedup();
+        let n = 8.max(60 / (ts.len() - 1));
+        let on = |w: &[f64]| {
+            let (a, z) = (w[0], w[1]);
+            (0..n).map(move |k| a + (z - a) * k as f64 / n as f64)
+        };
+        let mut t: Vec<f64> = ts.windows(2).flat_map(on).chain([e.t[1]]).collect();
+        if u.reversed {
+            t.reverse();
+        }
+        t.pop();
+        at.extend(t.iter().map(|&t| (u.pcurve.at(t, e, s, b.vertices()), u.edge.index())));
+    }
+    let n = at.len();
+    let world: Vec<P> = at.iter().map(|x| s.point(x.0)).collect();
+    let side = |i: usize| (at[i].0, at[(i + 1) % n].0);
+    let turn = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
+    let span = |i: usize, k: usize| {
+        let (p, q) = side(i);
+        (p[k].min(q[k]), p[k].max(q[k]))
+    };
+    // how far the way out along the part cut off stands from the way back
+    let width = |x: P, part: Vec<usize>| {
+        let every = part.len().div_ceil(2000);
+        let way = part.into_iter().step_by(every).map(|k| world[k]);
+        let line: Vec<P> = [x].into_iter().chain(way).chain([x]).collect();
+        let far = |k: &usize| distance(x, line[*k]);
+        let z = (0..line.len()).max_by(|a, b| far(a).total_cmp(&far(b))).unwrap();
+        let off = |p: &P| {
+            let near = |w: &[P]| on_segment(*p, w[0], w[1]).1;
+            line[z..].windows(2).map(near).fold(f64::MAX, f64::min).sqrt()
+        };
+        line[..=z].iter().map(off).filter(|d| *d < 1e9).fold(0., f64::max)
+    };
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|&i, &j| span(i, 0).0.total_cmp(&span(j, 0).0));
+    let (mut open, mut out): (Vec<usize>, Vec<_>) = (vec![], vec![]);
+    for &a in &order {
+        open.retain(|&j| span(j, 0).1 >= span(a, 0).0);
+        for &c in &open {
+            let (i0, j0) = (a.min(c), a.max(c));
+            let ((p, q), (v, w)) = (side(i0), side(j0));
+            let beside = j0 == i0 + 1 || i0 == 0 && j0 == n - 1;
+            let apart = span(a, 1).0 > span(c, 1).1 || span(c, 1).0 > span(a, 1).1;
+            let one = |a, b, c, d| (turn(a, b, c) > 0.) == (turn(a, b, d) > 0.);
+            if beside || apart || one(p, q, v, w) || one(v, w, p, q) {
+                continue;
+            }
+            let k = turn(v, w, p) / (turn(v, w, p) - turn(v, w, q));
+            let x = s.point([p[0] + k * (q[0] - p[0]), p[1] + k * (q[1] - p[1])]);
+            let wide = width(x, (i0 + 1..=j0).collect())
+                .min(width(x, (j0 + 1..n).chain(0..=i0).collect()));
+            let edges = [at[i0].1, at[j0].1];
+            let tol = edges.map(|e| b.edges()[e].tol()).into_iter().fold(0., f64::max);
+            if wide > 1e-6 {
+                out.push((wide, tol, i, edges, x));
+            }
+        }
+        open.push(a);
+    }
+    out
 }
