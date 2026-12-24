@@ -2287,8 +2287,18 @@ impl<'a> Arrangement<'a> {
                     // branches meeting there (`ends_met`), were a vertex beside the faces' corner
                     let whole = |c: &Curve| super::geom::curve_domain(c).unwrap_or([0.,1.]);
                     let reach = |p: V| self.tol.on_meeting(norm(crate::util::space::cross(surfaces[0].gradient(p),surfaces[1].gradient(p))));
+                    // **and one that runs on past the other's end is not**: that reach is how far
+                    // across itself a shallow meeting is placed, and past an end a point is held to
+                    // the tolerance. Where the two all but touch the reach is no bound (0.35 in a
+                    // part 8 across), and by it a trace to a touch lay on one stopped 1.5e-2 short
+                    // of it: dropped, the branches met in no vertex and no shell closed
                     let on = |c: &Curve,k: &Curve| { let ([a,z],[lo,hi]) = (whole(c),whole(k)); c.period() == k.period()
-                        && (0..=32).all(|i| { let p = c.point(a+(z-a)*i as f64/32.); distance(k.point(k.inverse(p).clamp(lo,hi)),p) <= reach(p) }) };
+                        && (0..=32).all(|i| {
+                            let p = c.point(a+(z-a)*i as f64/32.);
+                            let t = k.inverse(p);
+                            let past = c.period().is_none() && !(t > lo && t < hi);
+                            distance(k.point(t.clamp(lo,hi)),p) <= if past { self.tol.on_curve() } else { reach(p) }
+                        }) };
                     let mut n = known.len();
                     while n < traced.len() {
                         if traced[..n].iter().any(|k| on(&traced[n],k)) { traced.remove(n); } else { n += 1; }

@@ -341,7 +341,12 @@ it turns twice; one as long arrives at the first and is read there. Where `∇a 
 touch is found, the step is halved down to the least, and the meeting then refused as shallow: it
 was carried on through as one curve, met by the others at no vertex. (Beside a double
 cone's tip a gradient turns about with no touch, and the march goes on:
-`cone_points::a_lemon_along_a_rods_wall`.) **A traced curve that still
+`cone_points::a_lemon_along_a_rods_wall`.) **And it goes on where the two stand well apart at the
+least step**: over one so short a normal turns through less than a whole step's turn (`STEP_TURN`),
+so two parallel within it meet at no more than that at its ends. The crossed tori's sheets turn about
+at their creases meeting at 40° to 90°; refused there, the meeting was read by the fallback, five
+times slower, and their cut's mesh came out open (`swept_tube::the_crossed_members_combine`, slow
+tier). **A traced curve that still
 runs through a touch another march found is parted there** (`parted_at`), and one that ends at a
 touch is not carried on to the next touch along (the rule for a march stopped short of one took it
 there, over the first).
