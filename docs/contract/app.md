@@ -56,6 +56,25 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
     paste (`a_paste_into_an_empty_document_lands_in_its_unit`).  `Part` pairs the two sketches'
     points, entities and numbers from it — a constraint's own unknowns by the constraint table,
     whatever kinds it names (`a_part_pairs_a_contacts_place_on_a_traced_body`).
+  - **A traced curve is pasted as text** (`edit::copy`, `edit::paste`): a curve a component traces
+    is a statement calling that component, so a copy that has one carries, beside the figure, a
+    document of the definitions it is written over (`Clip::source`) — the component, and every
+    component, word, number, set and `use` its text reads, nothing else — and the paste is an edit
+    of the program, not a graft of the page's sketch: the definitions the document lacks, then
+    the figure as `reconcile` writes any new geometry.  A definition the document has **word for
+    word, over the same things**, is the one called; a name it uses for something else is left
+    alone and the newcomer takes another, wherever it is read.  The copy stands alone: what a
+    drawn instance left to the drawing is the number it stood at.  **The paste is held to the
+    figure**: every pasted curve is read against the one copied, scaled between the units, and
+    one that does not come out the same is refused.  Numbers handed to the call are converted;
+    a definition's text is read again in the unit it lands in, and where that changes the figure
+    each expression that comes to a plain number is given the unit it was read in, if the figure
+    stands with it so in a document of its own unit and every expression still comes to what it
+    was or to a length (`edit/paste.rs`, `stated`): a traced body's numbers are not checked for
+    dimension, so `angle(45)` and the 2 of `t / 2` are kept from being lengths there.  A curve no call says apart from its drawing (a free curve,
+    an envelope, a followed point) is left out of the copy and counted (`Clip::left`), and a cut
+    does not take it.  `tests/paste_curves.rs` is the gate, and `app.test.ts`'s `a traced curve is
+    pasted with the component it is traced by, into another unit too`.
   - **What a value refers to is the value's own to say**: each kind the walk copies whole has a
     `remapped` beside it (`FaceE`, `SolidDef`, `MotionDef`, `Held`, `CurveE`, `Constraint`, …),
     naming every field, `None` where something it cannot be without did not come along (`Held`

@@ -597,6 +597,29 @@ test('cut takes the selection out and keeps it', () => {
   assert.equal(view.sketch.lines.length, 1);
 });
 
+test('a traced curve is pasted with the component it is traced by, into another unit too', () => {
+  const parab = 'component Parab(o: point, w: Length, u: Length) {\n'
+    + '  q := point(x: o.x + u, y: o.y + u^2 / w)\n}\n';
+  const view = viewOn(new Sketch());
+  const open = (src: string) => view.takeDocument(Document.read(src));
+  open(`unit in\nuse std\n${parab}in std.front {\n  a := point\n  fix((1in, 0in)) a\n}\n`
+    + 'k := trace(Parab(a, w: 1in).q over u in (0in, 2in))\n');
+  view.selected = [view.sketch.curves[0]];
+  assert.equal(view.copySelected(), 2, 'the curve and the point it is written over');
+  open('use std\nin std.front {\n  p := point hint((1, 1))\n}\n');
+  assert.equal(view.pasteClipboard(), 2);
+  assert.equal(view.selected.filter((e) => e.kind === 'curve').length, 1, 'and is selected');
+  assert.ok(view.source.includes(parab.trimEnd()), view.source);
+  const xs = view.sketch.curves[0].polyline().map(([x]) => x);
+  assert.ok(Math.abs(xs[xs.length - 1] - xs[0] - 50.8) < 1e-6, `${xs[0]}..${xs[xs.length - 1]}`);
+  assert.equal(view.pasteClipboard(), 2);
+  assert.equal(view.source.split('component').length, 2, 'one component for the two');
+  const [k0, k1] = view.sketch.curves.map((k) => k.polyline()[0][0]);
+  assert.ok(k1 > k0, 'the second lands clear of the first');
+  view.undo();
+  assert.equal(view.sketch.curves.length, 1, 'one step back is one paste');
+});
+
 test('the clipboard outlives the sketch it came from', () => {
   const sk = oneLine();
   const view = viewOn(sk);
