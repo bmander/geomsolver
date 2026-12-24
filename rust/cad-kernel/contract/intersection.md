@@ -572,6 +572,18 @@ the ellipse over a part as that lean is, thousandths of the tolerance. Over the 
 third, the 3DBenchy's rim cut along its sheer's cylinder was an ellipse 6e13 long, a point of it
 read to no nearer than millimetres, and a vertex laid at its start.
 
+## A wall touches a plane or another wall at the reach an edge lies on it at
+
+**Gate:** `grazed_walls::the_four_drawings_of_the_issue_are_cut`,
+`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`.
+
+**A plane beside a cylinder's axis, and two cylinders of parallel axes, touch where they come within
+`ON_CURVE` tolerances of tangent** (`ssi`'s `plane_cylinder`, `parallel_cylinders`), in one line, and
+cross in two past that (#976): the reach the rims in a plane across them are read to touch at
+(`query::curve_curve`) and their edges are one edge at. Read as crossing at one tolerance, a plane
+grazing the middle of a round wall three tolerances deep met it in two lines a hundredth apart where
+its edge met the wall's rim in one point between them, and neither line ended at a vertex.
+
 ## A line meets a cylinder or a sphere in closed form
 
 **Gate:** `brep::a_line_meets_a_cylinder_in_closed_form`,

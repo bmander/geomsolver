@@ -1487,7 +1487,7 @@ fn parallel_cylinders(x: &Surface,y: &Surface,p: &mut Pair) -> Option<Ssi> {
     if norm(cross(f.z,g.z)) > part::PARALLEL { return None }
     let w = sub(g.o,f.o);
     let w = sub(w,scale(f.z,dot(w,f.z)));
-    let (a,h) = match plane2::circles(norm(w),*r,*s,plane2::Touch::Gap(p.tol.length())) {
+    let (a,h) = match plane2::circles(norm(w),*r,*s,plane2::Touch::Gap(p.tol.on_curve())) {
         plane2::Circles::Same | plane2::Circles::Miss => return Some(Ssi::Curves(vec![])),
         plane2::Circles::Touch(a) => (a,None),
         plane2::Circles::Cross(a,h) => (a,Some(h)),
@@ -3335,7 +3335,7 @@ fn plane_cylinder(n: V,h: f64,c: &Frame,r: f64,tol: Tol) -> Vec<Curve> {
         let foot = add(c.o,scale(n,dist));
         let w = unit(cross(c.z,n));
         // (touching: by the gap, as for two cylinders)
-        return match plane2::chord(dist,r,plane2::Touch::Gap(tol.length())) {
+        return match plane2::chord(dist,r,plane2::Touch::Gap(tol.on_curve())) {
             plane2::Chord::Miss => vec![],
             plane2::Chord::Touch => vec![Curve::Line {p:foot,d:c.z}],
             plane2::Chord::Cross(half) =>
