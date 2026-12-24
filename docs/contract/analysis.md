@@ -1638,7 +1638,8 @@ unless a rule names another.
   (`a_flat_cell_beside_a_feature_is_settled_by_its_corner_inside`). One such cell set CG's count:
   the library's rod (`sized_conrod`) driven to sag 0.285mm and 0.30mm held one of 0.12° and one of
   0.53°, the slowest modes of the preconditioned stiffness stood on their corners, and CG took 70
-  and 51 iterations where 0.28mm, its flattest 6°, took 36. Settled, all three take 35.
+  and 51 iterations where at 0.27, 0.28, 0.29 and 0.295mm it took 35 to 37. Settled, the least is
+  12° at all six and CG takes 35 to 38.
 
 - **The quadratic element is TET10, its nodes numbered as CalculiX numbers them**
   (`tetra::Tet10`, `EDGES`). The corners come first, then the edges 0–1, 1–2, 2–0, 0–3, 1–3,
