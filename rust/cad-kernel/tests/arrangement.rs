@@ -677,7 +677,7 @@ fn two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex() {
 /// given surface exactly, the face was given an index of its own and its meeting searched again —
 /// as the ring road's poses, turned about their own axes, lost the meetings given them: the 80°
 /// tumbling torus judged wrong at one seam position, the full turn refused at every one but its
-/// own (`swept_rings::the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands`).
+/// own (`swept_rings::the_tumbling_torus_comes_to_one_solid_wherever_its_start_poses_seam_stands`).
 #[test]
 fn a_face_takes_the_index_of_a_surface_given_it_is_the_same_as_in_any_frame() {
     use cad_kernel::{boolean::arrangement_given,topo::Given};
