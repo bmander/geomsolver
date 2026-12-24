@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.254] A quantifier's name is its own** (#783). `some t in (a, b): …` and `some q in C: …` take a
+name nothing in scope has, or `some t` ranges over a declared `param t`; one that a number, a
+formal, a drawn entity or the set's own point already has is refused at the name. Through 0.253
+the quantifier hid the other silently, so `t` was one thing in its line and another beside it.
+In a definition's body it may still hide a constant of the file, as a formal may. A swept
+membership keeps its `.side` and its `at(under: m)` where it is printed (both were dropped), a body
+swept among a set's other statements is refused naming the solid it is written as, and `p
+inside(5mm) S` is refused once, not twice.
+
 **[0.252] Two planes, in either order.** A point standing in space that statements put on two
 planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
 relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane

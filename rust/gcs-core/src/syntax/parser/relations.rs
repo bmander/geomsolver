@@ -247,13 +247,10 @@ impl<'a> P<'a> {
         if crate::syntax::words::paren_link_at(&self.t, self.i) || !self.eat_p('(') {
             return Some(Vec::new());
         }
-        // a side takes nothing in its parentheses: one grown by a distance is that distance from
-        // the set (§6.21, #266, #783), and the set grown is the points within `d` of it
+        // a side takes nothing in its parentheses (§6.21, #266): the word written is retired, and
+        // said there with what its parentheses were for (`syntax::notation`)
         if fixity == Fixity::Infix && !over {
             if crate::constraints::plane_side_word(word).is_some() {
-                self.fail(&format!("`{word}` takes nothing in its parentheses: a point within \
-                    `d` of `S` is `p distance(<= d) S`, and `S` grown by `d` is the set `{{ p | \
-                    p distance(<= d) S }}`"));
                 return None;
             }
         }
@@ -355,8 +352,9 @@ impl<'a> P<'a> {
                     let point = matches!(word, "tangent" | "perpendicular" | "curvature")
                         && name.text == "at" && matches!(self.peek(),
                         Some(Tok::Ident(w)) if !["start", "end", "p1", "p2"].contains(&w.as_str()));
-                    // and `coincident(under: m)` names the motion carrying the point (#326)
-                    let motion = word == "coincident"
+                    // and `coincident(under: m)` names the motion carrying the point (#326), and
+                    // `inside(under: m)` the one a sweep's quantifier states (#783)
+                    let motion = matches!(word, "coincident" | "inside" | "outside")
                         && (name.text == "under" || name.text == "seen_from");
                     // and `angle(θ, about: a)` the axis its turn is read about (#558)
                     let axis = matches!(word, "angle" | "perpendicular" | "moment")

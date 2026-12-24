@@ -47,12 +47,111 @@ pub(super) struct Text {
     pub errs: Vec<SynErr>,
 }
 
-/// The names a document declares that the lowering reads by kind: its declared parameters (a
-/// quantifier over one ranges its interval), its frames (`x at f` is a placement), and its faces
-/// (`p in a`, `a` a face, is the face).
+/// **The names in scope** (#783): each name the source declares, over the tokens it is read in —
+/// the file, a component's or a word's body, a set's braces — so a quantifier knows whether its
+/// name is fresh.  An `in P { … }` block opens no scope: what is declared in it is its body's.
+struct Names {
+    /// where each component and word is defined, head to closing brace: a name it binds may
+    /// hide one of the file, as a formal hides a constant
+    definitions: Vec<(usize, usize)>,
+    /// a name, the tokens it is read in, and whether it is a `param`
+    declared: Vec<(String, (usize, usize), bool)>,
+}
+
+impl Names {
+    fn of(t: &[T], encl: &[Option<usize>]) -> Names {
+        let mut n = Names { definitions: Vec::new(), declared: Vec::new() };
+        let mut bodies = BTreeMap::new();
+        // the heads first: a word's `a opens(h) l := …` ends in a formal, no declaration
+        let mut past = 0;
+        for i in 0..t.len() {
+            if i < past || !(i == 0 || matches!(t[i - 1].0, Tok::Nl | Tok::P('{'))
+                || word(t, i - 1).is_some_and(|w| QUALIFIERS.contains(&w)))
+            {
+                continue;
+            }
+            let component = word(t, i) == Some("component") && word(t, i + 1).is_some();
+            if !component && super::words::word_definition_at(t, i).is_none() {
+                continue;
+            }
+            // to the brace closing its body, or to its line's end
+            let line = statement_end(t, i);
+            let head = match component {
+                true => match punct(t, i + 2, '(') {
+                    true => close(t, i + 2).map_or(line, |c| c + 1),
+                    false => i + 2,
+                },
+                false => (i..line).find(|&k| t[k].0 == Tok::Define).unwrap_or(line),
+            };
+            let open = (head..line).find(|&k| punct(t, k, '{'));
+            if let Some(o) = open {
+                bodies.insert(o, (i, line));
+            }
+            for k in i..head {
+                let formal = !component || matches!(t[k.max(1) - 1].0, Tok::P('(' | ','))
+                    && encl[k] == Some(i + 2);
+                if let Some(w) = word(t, k).filter(|_| formal) {
+                    n.declared.push((w.to_string(), (i, line), false));
+                }
+            }
+            n.definitions.push((i, line));
+            past = head;
+        }
+        let heads = |k: usize| n.definitions.iter().any(|&(a, _)| {
+            a <= k && (a..k).all(|j| !matches!(t[j].0, Tok::Define | Tok::P('{')))
+        });
+        let mut found = Vec::new();
+        for k in 0..t.len() {
+            let Some(w) = word(t, k) else { continue };
+            let field = k > 0 && punct(t, k - 1, '.');
+            let param = k > 0 && word(t, k - 1) == Some("param");
+            if param || (!field && t.get(k + 1).map(|x| &x.0) == Some(&Tok::Define) && !heads(k)) {
+                // out of the brackets that open no scope
+                let mut o = encl[k];
+                while let Some(b) = o {
+                    if bodies.contains_key(&b) || super::words::set_at(t, b).is_some() {
+                        break;
+                    }
+                    o = encl[b];
+                }
+                let read = match o {
+                    None => (0, t.len()),
+                    Some(b) => bodies.get(&b).copied()
+                        .unwrap_or_else(|| (b, close(t, b).unwrap_or(t.len()))),
+                };
+                found.push((w.to_string(), read, param));
+            } else if let Some(o) = encl[k].filter(|&o| super::words::set_at(t, o) == Some(k)) {
+                found.push((w.to_string(), (o, close(t, o).unwrap_or(t.len())), false));
+            } else if matches!(w, "repeat" | "cycle") {
+                // what a block binds, read in its body: `repeat e in S as i { … }`
+                let line = statement_end(t, k);
+                let Some(o) = (k..line).find(|&j| punct(t, j, '{')) else { continue };
+                let index = (k..o).filter(|&j| word(t, j) == Some("as")).map(|j| j + 1);
+                let item = (word(t, k + 2) == Some("in")).then_some(k + 1);
+                found.extend(index.chain(item)
+                    .filter_map(|j| word(t, j)).map(|w| (w.to_string(), (o, line), false)));
+            }
+        }
+        n.declared.extend(found);
+        n
+    }
+
+    /// What `name` is where token `at` reads it: a `param` (`true`), anything else declared
+    /// there, or nothing yet.
+    fn at(&self, name: &str, at: usize) -> Option<bool> {
+        let holds = |&(a, b): &(usize, usize)| a <= at && at < b;
+        let body = self.definitions.iter().copied().filter(holds).max();
+        self.declared.iter()
+            .filter(|(n, read, _)| n == name && holds(read)
+                && body.is_none_or(|d| d.0 <= read.0 && read.1 <= d.1))
+            .map(|&(_, _, param)| param).max()
+    }
+}
+
+/// The names a document declares that the lowering reads by kind: its frames (`x at f` is a
+/// placement), and its faces (`p in a`, `a` a face, is the face).
 #[derive(Default)]
 struct Kinds {
-    params: BTreeSet<String>,
     frames: BTreeSet<String>,
     /// faces drawn, `a := face(…)`
     faces: BTreeSet<String>,
@@ -183,11 +282,6 @@ impl Kinds {
         let mut k = Kinds::default();
         for i in 0..t.len() {
             match (word(t, i), t.get(i + 1).map(|x| &x.0), word(t, i + 2)) {
-                (Some("param"), _, _) => {
-                    if let Some(n) = word(t, i + 1) {
-                        k.params.insert(n.to_string());
-                    }
-                }
                 (Some(n), Some(Tok::Define), Some("frame")) => {
                     k.frames.insert(n.to_string());
                 }
@@ -227,6 +321,7 @@ enum Reads {
 struct Lowering<'a> {
     t: &'a [T],
     kinds: Kinds,
+    names: Names,
     encl: Vec<Option<usize>>,
     words: BTreeMap<u32, Lowered>,
     errs: Vec<SynErr>,
@@ -234,10 +329,12 @@ struct Lowering<'a> {
 
 /// Lower the set notation in `toks` and refuse the spellings it retires (#783).
 pub(super) fn lower(toks: Vec<T>) -> Text {
+    let encl = enclosing(&toks);
     let mut l = Lowering {
         t: &toks,
         kinds: Kinds::of(&toks),
-        encl: enclosing(&toks),
+        names: Names::of(&toks, &encl),
+        encl,
         words: BTreeMap::new(),
         errs: Vec::new(),
     };
@@ -251,6 +348,22 @@ pub(super) fn lower(toks: Vec<T>) -> Text {
 impl Lowering<'_> {
     fn fail(&mut self, span: Span, message: impl Into<String>) {
         self.errs.push(SynErr { span, message: message.into() });
+    }
+
+    /// A quantifier binds a fresh name, or ranges over a declared `param`, and never hides
+    /// anything else in scope (#783): the name at `k` refused where it does, `point` where it
+    /// binds a point of a set, which a `param` is not.
+    fn fresh(&mut self, k: usize, point: bool) {
+        let Some(name) = word(self.t, k) else { return };
+        let m = match self.names.at(name, k) {
+            None => return,
+            Some(true) if !point => return,
+            _ if point => format!("`{name}` is declared already where `some {name}` binds a point: \
+                a quantifier's point takes a name of its own"),
+            _ => format!("`{name}` is declared already where `some {name}` runs: a quantifier \
+                takes a name of its own, or runs over a declared `param {name}: … over (a, b)`"),
+        };
+        self.fail(self.t[k].1, m);
     }
 
     /// The relation word lowered at `at`, its operand read as `reads`: a face's side marks it
@@ -290,6 +403,17 @@ impl Lowering<'_> {
                          a face's material side, `p not in a.side`"
                     };
                     self.fail(span, m);
+                    // the parser reads no relation from it past here: its parentheses, which a
+                    // side never took, said with it
+                    if punct(t, i + 1, '(') && !close(t, i + 1).is_some_and(|c| {
+                        (i + 2..c).any(|k| matches!(word(t, k), Some("over" | "under")))
+                    }) {
+                        if let Some(e) = self.errs.last_mut() {
+                            e.message.push_str("; and within `d` of `S`, or further, is `p \
+                                distance(<= d) S`, `S` grown by `d` the set `{ p | p \
+                                distance(<= d) S }`");
+                        }
+                    }
                 }
                 Some("surface") if i > 0 && punct(t, i - 1, '.') => {
                     self.fail(span, "`.surface` is retired (#783): the boundary of a set is \
@@ -695,6 +819,7 @@ impl Lowering<'_> {
                 self.fail(t[k + 1].1, shape);
                 return end;
             };
+            self.fresh(k, true);
             let mut x = Vec::new();
             let reads = self.operand(k + 2, x1, &mut x);
             let at = t[k + 1].1;
@@ -800,6 +925,7 @@ impl Lowering<'_> {
                 over is the one `X` is read at: `some {var}: p in X at(…) {var}`"));
             return Some(statement_end(t, i));
         }
+        self.fresh(i + 1, false);
         let end = v + 1;
         let mut x = Vec::new();
         let reads = self.operand(x0, x1, &mut x);
@@ -834,7 +960,8 @@ impl Lowering<'_> {
             let member = (x0..x1).any(|k| punct(t, k, '(')) && punct(t, x1.saturating_sub(2), '.');
             let face = reads == Reads::Face || (labels.is_none() && member);
             let lowered = if face { "coincident" } else { "inside" };
-            self.mark(in_at, Reads::Set);
+            // a face's material side stays that, swept (`p in a.side at(under: m) t`)
+            self.mark(in_at, reads);
             emitted.push(ident(lowered, in_at));
             let at = t[x1].1;
             emitted.push(p('(', at));
@@ -843,7 +970,7 @@ impl Lowering<'_> {
                 emitted.extend(t[a..b].iter().cloned());
                 items += 1;
             }
-            let over = interval.is_some() || self.kinds.params.contains(var) || labels.is_none();
+            let over = interval.is_some() || self.names.at(var, i + 1) == Some(true) || labels.is_none();
             if over {
                 if items > 0 {
                     emitted.push(p(',', at));

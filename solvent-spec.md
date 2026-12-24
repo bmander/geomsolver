@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.252 — December 2026**
+**Specification, Draft 0.254 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2140,7 +2140,9 @@ it so (`std.sets.Ball(c, r)` is `{ p | p distance(<= r) c }`, its surface `std.s
 solid, its surface; of a face's material side `a.side`, the surface the face lies on (a face `a`
 named bare is the face itself, `p in a`). A tangency, an envelope and a meshing read a surface,
 so they read a region's `boundary(…)`. In a set's body, `p in A or p not in B` is the union of what
-each says, read as the outside of where every one fails. The existential over a running number is
+each says, read as the outside of where every one fails. **[0.254]** A quantifier's
+name is one nothing in scope has, or `some t` ranges over a declared `param t`: it hides nothing
+(**E001** at the name). The existential over a running number is
 `some t in (a, b): p in X at(under: m, seen_from: g) t` — `X` a solid or a face, read at some
 value of the interval written (closed, `(a, b)`: `[a, b]` is a list), of the declared `param t`'s
 interval where `t` names one, or at any roll, bounded by what the solid is cut from, where it names
