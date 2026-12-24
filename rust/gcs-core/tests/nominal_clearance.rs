@@ -253,6 +253,14 @@ fn a_lump_inside_the_other_is_no_clearance() {
         assert_eq!(v.holds(), Some(false), "{}", solid_claim_text(v));
         assert!(v.measured().unwrap() < 0.0, "{}", solid_claim_text(v));
     }
+    // nor where the lump within stands a hair inside the other's wall, under the faceting, which is
+    // read by its faces and then finer: either would find the boundaries apart
+    let snug = format!("{}{}within union a\n", disc("a", (0.0, 0.0), 1.0, 0.0, 1.0),
+        disc("within", (50.0, 0.0), 8.9995, -5.0, 5.0));
+    for (one, other) in [("a", "b"), ("b", "a")] {
+        let v = verdicts(&format!("{HEAD}{snug}{big}claim {one} clear(0.0001mm) {other}\n"));
+        assert_ne!(v[0].holds(), Some(true), "{}", solid_claim_text(&v[0]));
+    }
 }
 
 #[test]

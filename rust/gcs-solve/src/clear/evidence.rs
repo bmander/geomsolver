@@ -105,8 +105,17 @@ pub struct GeometricEvidence {
     pub(super) nearest: Option<Nearest>,
     /// How far under the spacing asked a measurement still meets it (`clear::slack`).
     pub(super) slack: f64,
+    /// Where the faceting left it undecided: how near the surfaces it was read again (`finer`), or
+    /// why it could not be.
+    pub(super) finer: Option<Result<f64, String>>,
 }
 impl GeometricEvidence {
+    /// Whether it was read again finer near the closest approach, the faceting having left it
+    /// undecided (#904 A17): how far what was read may stand from the two surfaces, together, or
+    /// why neither could be read finer.  `None` where the faceting decided it.
+    pub fn finer(&self) -> Option<Result<f64, &str>> {
+        self.finer.as_ref().map(|r| r.as_ref().map(|e| *e).map_err(String::as_str))
+    }
     pub fn predicate_name(&self) -> &'static str {
         match self.requirement {
             SolidRequirement::Clear { .. } => "disjointness",

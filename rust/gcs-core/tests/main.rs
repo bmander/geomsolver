@@ -236,6 +236,7 @@ mod page_thread;
 mod parameters;
 mod parts;
 mod partial_turns;
+mod paste_curves;
 mod patches;
 mod path_examples;
 mod paths;

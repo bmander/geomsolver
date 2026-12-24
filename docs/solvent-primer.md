@@ -327,7 +327,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
 | `curvature` | infix | spline or curve and a circle/arc: the osculating circle there |
 | `horizontal`, `vertical` | prefix | a line. Between two points they are `std.place`'s words (1.9): `use std.place (horizontal)`, then `a horizontal b` |
-| `level(dir)` | infix | two points with the same ordinate along `dir` (an axis, a line, or `up`/`right`); a point and a plane with `u`/`v`. `distance(0, along: …)` is the same row with a number of zero, a dimension |
+| `level(dir)` | infix | two points with the same ordinate along `dir` (an axis, a line, or `up`/`right`), so with no step between them that way: `level(up)` is one height, and `level(right)` one straight above the other; a point and a plane with `u`/`v`. `distance(0, along: …)` is the same row with a number of zero, a dimension |
 | `angle` | infix | two lines, directed (below); in space, an axis and a line or axis, unsigned — or, with `about: a`, directed about axis `a` (below). `l1 angle(l3, l4) l2` equates two angles |
 | `radius` | prefix | a circle or arc |
 | `mass`, `volume` | prefix | **`std.measures`'s** (`use std.measures (mass, volume)`): a beam, a line a beam is drawn on, or a solid — what it is made of (`mass(10kg) arm`, `volume(42 * 1cm^3) web`, `claim mass(<= 1kg) plank`), the drawing's, never a scenario's (see *Frames* below) |
@@ -351,7 +351,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `l1 distance(6, side: left) l2` | `l2`'s `p1` lies left of `l1` |
 | `a distance(60, along: u) b` | `b.x − a.x = 60`, the run along the view's `u`; `along: v` is the rise, along its `v` (world z in `std.front`); `right`, `up`, … say it as a word |
 | `a distance(60, along: t) b` | `(b − a)·t̂ = 60` along axis or line `t` |
-| `a level(t) b` | level along `t`; `std.place`'s `a horizontal b` is `a level(up) b` |
+| `a level(t) b` | no step along `t` between them; `std.place`'s `a horizontal b` is `a level(up) b`, one height, and `a vertical b` is `a level(right) b`, one straight above the other |
 | `l1 angle(30) l2` | 30° **counter-clockwise** from `l1`'s direction to `l2`'s, about the plane's normal |
 | `d1 angle(30deg, about: a) d2` | 30° about axis `a`, right handed, from `d1`'s shadow on the plane square to `a` to `d2`'s: lines or axes, in space; in a plane `a` may only be `P.normal` (E040) |
 | `l1 angle(30, sense: cw) l2` | 30° clockwise: `angle(-30)` said openly |
@@ -377,7 +377,9 @@ contacts on one curve share it: with `param s: Angle hint(318)`, `path tangent(t
 `path curvature(t == s) osc` make the circle osculate the path *where* it touches the ground (a
 `hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040). A pin may be a
 number times the unknown plus a number: `q coincident(t == s + 120deg) path` is 120 further along than
-`p coincident(t == s) path`, wherever `s` comes to ([0.257]).
+`p coincident(t == s) path`, wherever `s` comes to ([0.257]). A dimension may read `s` too
+(`radius(24mm - 12mm * s) c`), the one unknown, where `s` is declared the kind of number the place is:
+an `Angle` along a curve traced over an angle, a `Scalar` along a line, an arc or a spline ([0.270]).
 
 **A point at a fraction of a line or an arc** writes the same `t`: `m coincident(t == 0.25)
 g` is a quarter of the way from `g.p1` to `g.p2`, and on an arc `t` is the fraction of its turn
@@ -693,8 +695,9 @@ That is twelve rows for six corners, DOF 0, with no point declared and no `hint`
 corner a step places starts where the walk puts it**, so its seed follows its numbers. The walk
 goes on through a fillet — `-> round(r: 5mm) step(u: 60mm) (cd := line)`, or `-> tangent ->
 radius(5mm) (f := arc(sense: cw)) -> tangent -> step(…) …` for a right turn — the runs either side
-ending where it touches them. A step
-`from:` another frame, or over an unknown, leaves its corner where it was minted. A prefix word
+ending where it touches them. Steps
+`from:` axes turned in the view (`tilted.axes`, 1.12) are walked along them the same way. A step from a
+frame not drawn in the view, or over an unknown, leaves its corner where it was minted. A prefix word
 goes outside a named link, `step(u: s) (ab := line)`. Refused: no ordinate (E040), `u` with `du`
 (E040), an unlabelled number (E004), no frame (E040). `rust/examples/solid_flange.sv` and the hub
 motor's cover are written so.
@@ -1369,7 +1372,9 @@ its seam.
 
 A locus usually has several solutions. The body selects one by, strongest first: a **signed**
 constraint (a point-to-line distance's sign chooses a winding); an orientation predicate `ccw`/`cw`
-(read at the anchor and carried by continuity); a seed.
+(read at the anchor and carried by continuity); a seed. Where no place of its points is found that
+meets the body's relations there, turned as it states, the curve traces nothing: **W121**, once
+solved.
 
 **In space.** A body whose relations do not read in one plane — ordinates along lines in space, a
 point a motion carries — is a curve **in space** (`p coincident k`, `k tangent(at: p) l`), and a
@@ -1593,12 +1598,13 @@ unknown. A precondition is a `when` over the drawing's numbers, `when rb != ra {
 where it is false the claim is not made at all.
 
 Three claims apply only to solids: `claim every q in bore: q in stock` (every point of `bore` in
-`stock`; `claim bore inside stock` through 0.205), `claim disc clear(2mm) cyl`,
-`claim head fits(0.15mm) trap`. `clear(d)` is at least `d`, so a gap between parallel planes or
-coaxial cylinders may be claimed at the very figure drawn. The report gives the measurement, and
-one within the faceting of any other round face is **undecided**. One that does not hold says where to look: the face of each solid by
-its path, and the point where they come nearest — or, overlapping, the deepest of their common
-material:
+`stock`; `claim bore inside stock` through 0.205), `claim disc clear(2mm) cyl`, `claim head
+fits(0.15mm) trap`. `clear(d)` is at least `d`, so a gap between parallel planes or coaxial
+cylinders may be claimed at the very figure drawn. The report gives the measurement, and one within
+the faceting of any other round face is **undecided**. A `clear` that is, is first read again finer
+where the two come nearest, and one still undecided says how near the surfaces it was read. One that
+does not hold says where to look: the face of each solid by its path, and the point where they come
+nearest — or, overlapping, the deepest of their common material:
 
 ```
   claim every q in bore: q in stock — undecided, measured 0 (interval [-0.0006000000000000001, 0.0006000000000000001])
@@ -2610,8 +2616,10 @@ document's root:
   refused, not healed. Nothing is said of what is made of it; a statement's own faults still are.
 - **What you export is read back.** `--step` writes nothing the kernel's reader would refuse at
   your next `use` of it: `the STEP file does not read back: the kernel's reader refuses it: …`.
-- **Its faces have no names you can write.** The report gives the body's measures and no row per
-  face, and a claim's witness says `` a face of `bracket` ``. A face of a given body cannot yet
+- **Its faces have no names you can write.** `--where bracket` says each by what it is — its
+  surface, where that stands, its area, a point of it and what it meets — never by a number the
+  file gave it: `cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982
+  about (20, 15, 10); at …; beside 2 planes`. A claim's witness says `` a face of `bracket` ``. A face of a given body cannot yet
   be rounded, deleted or moved (#993 stages 3 and 4), and a face path over it that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.
@@ -2752,6 +2760,7 @@ Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everyth
 `v1` keeps four freedoms (where its origin sits, how its axes turn); hold them as anything else.
 In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
 or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block.
+On a face a revolution sweeps the plane touches it where you clicked.
 
 A revolution's faces are the sides its edges sweep, `boss.rim`, and a **point** is put on one the
 same way (0.266): `q in boundary(ring.section.side)` holds `q` to the torus the circle `section`
@@ -2762,10 +2771,27 @@ drawn: `about:` a line or an axis in the edge's plane. A plane touches one as it
 by the same two statements. In the workspace, right-click a face, flat or turned, and choose Point
 here: it writes the point and its `in`.
 
+A face family's faces — a loft's, a sweep's along a path — are what its section's edges sweep, named
+under the instance, and its caps `start` and `end` (0.270):
+
+```sv
+q := point hint((11mm, 20mm, 3mm))
+q in boundary(body.sec.bc.side)              // on the wall the section's edge bc sweeps
+v1.origin in boundary(body.end.side)         // a sketch plane on the far cap
+v1 tangent(at: v1.origin) boundary(body.end.side)
+```
+
+`q` stands on the edge at a station of its own, its number one more unknown, begun at the middle of
+the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
+two walls is on the edge between them. Sketch on a cap: a plane does not touch a wall yet.
+
+A side is named as the solid names it, through a chain or another component's loop
+(`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
+
 Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
 caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
-`start` and `end`, what a spline sweeps; and, because the
-evaluator reads none of their surfaces yet, the faces of a face family or a motion's sweep.
+`start` and `end`, what a spline sweeps, a wall of a family run over a chain, a tangency to a
+family's wall or a claim of one; and the faces of a motion's sweep.
 
 #### Rounds and chamfers
 

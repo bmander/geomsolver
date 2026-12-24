@@ -20,8 +20,10 @@ use crate::solid;
 mod assembly;
 mod closed;
 mod evidence;
+mod finer;
 pub use assembly::{
-    interference, interference_over, Failing, Interference, Meeting, Swept, Worst, CONTACT,
+    interference, interference_over, Checked, Checking, Checkpoint, Failing, Interference, Meeting,
+    Swept, Worst, CONTACT,
 };
 pub use evidence::{
     GeometricEvidence, Interval, Measurement, Nearest, Predicate, Verdict,
@@ -308,7 +310,7 @@ pub(crate) fn evaluate(
         Ok((ea, eb)) => {
             let one = one_set(sk, a, b) && ea.origin().0 == eb.origin().0
                 && ea.rotation() == eb.rotation();
-            Verdict { evidence: measure_pair(requirement, &ea, &eb, None, one) }
+            Verdict { evidence: settle_pair(requirement, &ea, &eb, None, one) }
         }
         Err(reason) => Verdict::failed(reason),
     }
@@ -363,7 +365,63 @@ pub(crate) fn evaluate_moved(
     b: &solid::EvaluatedSolid,
     pose: crate::envelope::Motion,
 ) -> Result<GeometricEvidence, String> {
-    measure_pair(requirement, a, b, Some(pose), false)
+    settle_pair(requirement, a, b, Some(pose), false)
+}
+
+/// `measure_pair`, and where the faceting leaves a clearance undecided the two solids read again
+/// finer near their closest approach (`finer::read`): the reading that settles it, or the last one
+/// the budget allows, which says how near the surfaces it came.
+fn settle_pair(
+    requirement: &crate::model::SolidRequirement,
+    a: &solid::EvaluatedSolid,
+    b: &solid::EvaluatedSolid,
+    pose: Option<crate::envelope::Motion>,
+    one: bool,
+) -> Result<GeometricEvidence, String> {
+    let found = measure_pair(requirement, a, b, pose, one)?;
+    let clears = matches!(requirement, crate::model::SolidRequirement::Clear { .. });
+    let (true, None, Some(known)) = (clears, found.holds(), found.measurement.interval()) else {
+        return Ok(found);
+    };
+    let (cb, pb) = a.relative(b, pose);
+    let first = finer::Side {
+        solid: a, pieces: a.boundary(), classifier: a.classifier(), error: faceting(a),
+    };
+    let second = finer::Side { solid: b, pieces: &pb, classifier: &cb, error: faceting(b) };
+    // facets that are the surfaces themselves leave nothing to read finer
+    if first.error + second.error == 0.0 {
+        return Ok(found);
+    }
+    let evidence = |r: &finer::Reading| GeometricEvidence {
+        requirement: requirement.clone(),
+        predicate: match r.apart {
+            Some(true) => Predicate::Satisfied,
+            Some(false) => Predicate::Refuted,
+            None => Predicate::Unresolved(UNDECIDED.into()),
+        },
+        measurement: Measurement::Bounded(r.interval),
+        nearest: r.nearest.clone().map(|(fa, fb, x, y)| {
+            let named = |path: &str| crate::vocab::public_path(path);
+            let world = |x: [f64; 3]| a.to_world(solid::LocalPoint(x)).0;
+            Nearest { a: named(&fa), b: named(&fb), at_a: world(x), at_b: world(y), deepest: false }
+        }),
+        slack: found.slack,
+        finer: Some(Ok(r.error)),
+    };
+    match finer::read(&first, &second, pose, known, &|r| evidence(r).holds().is_some()) {
+        Ok(r) => Ok(evidence(&r)),
+        Err(why) => {
+            Ok(GeometricEvidence { finer: Some(Err(why)), ..found })
+        }
+    }
+}
+
+/// Why a clearance is undecided.
+const UNDECIDED: &str = "disjointness is within geometric uncertainty";
+
+/// How far a solid's facets may stand from its surface: nothing for one with no curved face.
+fn faceting(s: &solid::EvaluatedSolid) -> f64 {
+    if s.boundary().iter().any(|p| p.smooth) { s.sagitta() } else { 0.0 }
 }
 
 fn measure_pair(
@@ -386,14 +444,7 @@ fn measure_pair(
         return Err("relative solid placement exceeds numerical precision".into());
     }
     let eps = a.epsilon().min(b.epsilon());
-    let error = |s: &solid::EvaluatedSolid| {
-        if s.boundary().iter().any(|p| p.smooth) {
-            s.sagitta()
-        } else {
-            0.0
-        }
-    };
-    let facet_tol = error(a) + error(b);
+    let facet_tol = faceting(a) + faceting(b);
     if pa.is_empty() || pb.is_empty() {
         return Ok(GeometricEvidence {
             requirement: requirement.clone(),
@@ -401,6 +452,7 @@ fn measure_pair(
             measurement: Measurement::Unbounded,
             nearest: None,
             slack: 0.0,
+            finer: None,
         });
     }
     let size = assembly::size(a, b);
@@ -428,8 +480,8 @@ fn measure_pair(
             // disjoint, and the gap is the answer without classifying either boundary whole
             type Solid = solid::EvaluatedSolid;
             let holds = |of: &Solid, to: &Solid, by: &solid::Rigid| {
-                of.parts().iter().any(|&i| {
-                    to.contains(solid::LocalPoint(by.point(of.boundary()[i].pts[0])))
+                of.parts().iter().any(|part| {
+                    to.contains(solid::LocalPoint(by.point(of.boundary()[part[0]].pts[0])))
                 })
             };
             let apart = gap > eps && {
@@ -456,7 +508,7 @@ fn measure_pair(
             {
                 Predicate::Refuted
             } else {
-                Predicate::Unresolved("disjointness is within geometric uncertainty".into())
+                Predicate::Unresolved(UNDECIDED.into())
             };
             (status, interval, nearest)
         }
@@ -481,6 +533,7 @@ fn measure_pair(
         measurement: Measurement::Bounded(interval),
         nearest,
         slack,
+        finer: None,
     };
     // what the facets decide stands; what they leave open the exact faces may close (#1372)
     if measured.holds().is_some() || facet_tol == 0.0 {
@@ -490,7 +543,7 @@ fn measure_pair(
         R::Clear { .. } => closed::Standing::Apart,
         R::Inside | R::Fits { .. } => closed::Standing::Within,
     };
-    let sag = [error(a), error(b)];
+    let sag = [faceting(a), faceting(b)];
     let asked = requirement.gap().map_or(0.0, |d| d.value()) - slack;
     let Some(read) = closed::read(a, b, pose, &pb, gap, sag, size, standing, asked) else {
         return Ok(measured);
