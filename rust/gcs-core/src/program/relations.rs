@@ -523,7 +523,8 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     }
     c.bound = bound.map(|(b, _)| b);
     c.class = r.class.clone();
-    c.written = written(&r.args, r.kind.spec(), st, cx.doc);
+    c.written = written(&r.args, r.kind.spec(), st, cx.doc)
+        .or_else(|| called(&r.args, r.kind.spec()));
     c.word = word;
     if let Some(found) = along {
         // said once at the use, however many of the body's rows find it
@@ -1801,6 +1802,18 @@ fn no_direction(what: &str) -> String {
     }
     let words = crate::syntax::one_of(&crate::constraints::ALONG_WORDS);
     format!("`along` is a direction — {words}, an axis or a line — not `{what}`")
+}
+
+/// A dimension's text where a function's call was written out in it (#825) and the source has no
+/// one place that says it, in names the source could write (`numbers::shown`).
+fn called(args: &[Option<Arg>], spec: &[(&str, SpecKind)]) -> Option<String> {
+    spec.iter().zip(args).find_map(|((_, k), a)| match a {
+        Some(Arg::Dim { text, .. }) if k.is_dimension() => {
+            let shown = crate::numbers::shown(text);
+            (shown != *text).then_some(shown)
+        }
+        _ => None,
+    })
 }
 
 /// A dimension as it was written, when that differs from the text it reached here as — see

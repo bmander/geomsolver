@@ -103,11 +103,25 @@ impl<'a> Walk<'a> {
             for (k, v) in self.imported_params(None) {
                 vals.or_insert(k, v);
             }
+            for (k, v) in self.called_numbers(None, |_| None) {
+                vals.or_insert(k, v);
+            }
         }
         // every `param` of the body, whatever line it stands on — a body is a set (P2)
         self.params(body, vals, scope);
         // and every instance's numbers, by its name (`ball.r`), over the body's own
         self.instance_numbers(body, vals, scope);
+        // and the file's own a function called in it reads where a nearer name hides them
+        if depth == 0 {
+            for (k, v) in self.called_numbers(None, |x| vals.get(x).cloned()) {
+                vals.or_insert(k, v);
+            }
+            for (name, of, x) in self.prog.written.aliases(None) {
+                if of.is_none() && vals.failed(x) {
+                    vals.fail(name.to_string());
+                }
+            }
+        }
         // Remember ambient numbers so accidental capture gets an explicit diagnostic.
         // and with them the numbers in force are complete for every statement of the body:
         // the enclosing ones the caller passed and the body's own — so that is the table each

@@ -383,6 +383,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         module: None,
         set: None,
         symmetric: Vec::new(),
+        number: None,
     });
     let errs = std::mem::take(&mut st.errs);
     (p, errs)

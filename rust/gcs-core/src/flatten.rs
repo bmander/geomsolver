@@ -58,7 +58,7 @@ pub use faces::{FaceAxis, FacePlane};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
-pub(crate) use words::{faults as word_faults, file_number_names};
+pub(crate) use words::{among, faults as word_faults, file_number_names};
 pub(crate) use interfaces::check as interface_faults;
 pub(crate) use keys::{frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};

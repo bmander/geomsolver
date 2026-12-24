@@ -107,6 +107,7 @@ use NAME[.NAME...] [(NAME, ...)]        import a module                         
 unit NAME                               the unit the document's numbers are in       (1.6)
 NAME := EXPR                            a value                                      (1.6)
 param NAME[: TYPE] [:= EXPR] [hint(E)]  an input; with no value, an unknown          (1.6)
+component NAME(FORMAL: TYPE, ...) := EXPR   a function of numbers, called NAME(E, ...) (1.6)
 param NAME: TYPE over (E, E)            a parameter that runs over an interval       (1.6)
 NAME := {LABEL: VALUE, ...}             a group: values and geometry as one argument (1.8)
 NAME := (E, E[, E])                     a vector, read as NAME.x, NAME.y             (1.4)
@@ -446,6 +447,23 @@ document's numbers, not the component's formals — choose at the call, `Lobe(c,
 its body or an enclosing one; one defined in terms of itself is E041. A dimension reads names and
 defines none: write `w := 60`, then `a distance(w) b`; its callout reads `w`, and typing over it
 edits `w`'s line.
+
+**Functions of numbers** (0.283). A formula used more than once is a component defined by an
+expression, and a call of it is a number, inline wherever one is written:
+
+```
+component inv(a: Angle) := tan(a) * 1rad - a      // std.gears has this one
+component flank(r: Length) := space_half + inv(alpha) - inv(acos(base / r))
+th := flank(24mm)
+t := Tooth(o, at: 90deg - flank(26mm))
+```
+
+A call means its expression written out there: it may read an unknown where the expression might
+(`length(f(2mm)) l`), and makes no instance and no part. Arguments go in order or by label
+(`f(1mm, y: 2mm)`) and are checked against the formals' types (E103); formals are numbers only
+(E040), with defaults if you like. Any other name in the body is a number of the file the function
+is written in, whatever is in scope at the call; one that is neither is E101. It may call other
+functions, never itself (E041). Do not write a component of values to reuse a formula.
 
 **Inputs and unknowns.** `param` marks a number the document takes from outside, the one kind a
 host may give another value. With no value it is an **unknown** of the drawing, tying together
@@ -1202,7 +1220,7 @@ use bracket              // bracket.step beside the document: the body it gives 
 use std.place (horizontal, vertical)   // and import those two words bare
 ```
 
-**The standard library** is `std` and seven modules under it, each asked for by its own `use` (a
+**The standard library** is `std` and the modules under it, each asked for by its own `use` (a
 `use std.sets` brings neither `std`'s datums nor any other module; a file naming `std.front` says
 `use std` as well):
 
@@ -1216,6 +1234,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.panels` | `Developable`, `Development` (1.14) |
 | `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
 | `std.stations` | `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
+| `std.gears` | functions of numbers (1.6): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)`, a helical gear's transverse pressure angle |
 | `std.motion` | the words `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`; `Screw` (1.15) |
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
 | `std.bearings` | ISO 15 bearings with their ports: the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`, `Held` |

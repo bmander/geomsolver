@@ -186,6 +186,7 @@ impl crate::archive::Wire for Family {
         let (tol, flows) = r.read::<(f64, usize)>()?;
         Some(Family { stations, steps, names, cw, forward, tol, flows: vec![Default::default(); flows] })
     }
+    crate::whole!();
 }
 
 fn next_id() -> u64 {

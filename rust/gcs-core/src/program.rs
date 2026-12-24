@@ -249,6 +249,15 @@ pub fn elaborate(p: &Program) -> Elaborated {
 /// across edits. Every pass still starts with its own names, spans, bindings and diagnostics.
 pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid::Incremental>>)
     -> Elaborated {
+    // a call of a function of numbers is the expression it stands for (#825)
+    let Some(out) = crate::numbers::written_out(p) else { return elaborate_calls(p, incremental) };
+    let e = elaborate_calls(&out.program, incremental);
+    out.of(p, e)
+}
+
+/// `elaborate_with`, of a program no function of numbers is called in.
+fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::Incremental>>)
+    -> Elaborated {
     // a set the flattener drew as an element that is none here is walked again as a set, until
     // every element drawn is one (`lowering`): whether one is can rest on what another set's use
     // draws, so it is judged after the expansion, and a pass ends at the judgment, before any

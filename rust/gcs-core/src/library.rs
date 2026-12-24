@@ -16,6 +16,7 @@ pub const MODULES: &[(&str, &str)] = &[
     ("std.rounds", include_str!("../../lib/std/rounds.sv")),
     ("std.panels", include_str!("../../lib/std/panels.sv")),
     ("std.stations", include_str!("../../lib/std/stations.sv")),
+    ("std.gears", include_str!("../../lib/std/gears.sv")),
     ("std.motion", include_str!("../../lib/std/motion.sv")),
     ("std.ports", include_str!("../../lib/std/ports.sv")),
     ("std.bearings", include_str!("../../lib/std/bearings.sv")),

@@ -218,6 +218,7 @@ mod module_search;
 mod motions;
 mod names;
 mod notation;
+mod number_functions;
 mod numeric_parts;
 mod object_builder;
 mod ode;

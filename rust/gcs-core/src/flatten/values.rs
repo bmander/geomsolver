@@ -1116,8 +1116,12 @@ impl<'a> Walk<'a> {
         let mut comps: BTreeMap<&str, Option<&Component>> = BTreeMap::new();
         let mut out: Vec<Def> = Vec::new();
         let mut defined: BTreeSet<String> = pending.iter().map(|d| d.name.clone()).collect();
-        for st in body {
-            let Some(text) = self.prog.span_text(st.span) else { continue };
+        // what the source spells, and what a function called in it reads (#825)
+        let prog = self.prog;
+        let spelt = body.iter().filter_map(|st| Some((prog.span_text(st.span)?, st.span)))
+            .chain(prog.written.plain(scope.module).filter(|_| !scope.closed)
+                .map(|n| (n, Span::default())));
+        for (text, within) in spelt {
             if !calls.keys().any(|n| text.contains(n)) {
                 continue;
             }
@@ -1141,7 +1145,7 @@ impl<'a> Walk<'a> {
                     continue;
                 }
                 let last = rest[n - 1].1;
-                let span = Span { lo: st.span.lo + at.lo, hi: st.span.lo + last.hi };
+                let span = Span { lo: within.lo + at.lo, hi: within.lo + last.hi };
                 let reads = self.call_reads(inst, comp, pending, scope);
                 out.push(Def {
                     name,
@@ -1169,7 +1173,12 @@ impl<'a> Walk<'a> {
     ) -> BTreeSet<String> {
         use super::members::texts;
         let deps = |text: &str| {
-            expr::parse_in(text.trim(), self.units).map(|p| p.body.deps()).unwrap_or_default()
+            let deps = expr::parse_in(text.trim(), self.units).map(|p| p.body.deps());
+            // a number of this file a function called there reads, by its own name
+            deps.unwrap_or_default().into_iter().map(|n| match crate::numbers::of_file(&n) {
+                Some((file, own)) if file == scope.module => own.to_string(),
+                _ => n,
+            }).collect::<Vec<String>>()
         };
         let mut given = Vec::new();
         texts(&inst.args, &mut given);

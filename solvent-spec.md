@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.266 — December 2026**
+**Specification, Draft 0.283 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -427,6 +427,22 @@ A definition whose value is a number introduces a named definitional value. Valu
 **[0.139] A parameter that runs.** `param t: Angle over (A, B)` declares a **parameter**: a number that runs over the interval from `A` to `B`, neither a value nor an unknown. It MUST state its type, `Length`, `Angle` or `Scalar`, and MUST NOT have a value (`:=`) or a seed (`hint(…)`) — each a syntax error. `A` and `B` are numbers of that type, read over the values in scope as a value is, finite and not reading an unknown, and `A < B` (**E103** otherwise). It stands where an input stands. **[0.181]** A module's is its drawing's, and is not drawn where the module is used (§14.4): a component sees none, so a file that declares one beside the drawing reading it is used as it stands (*through 0.180 it was **E040***). A parameter contributes no unknown. **[0.142]** A dimension of the document's own relations may read it (through 0.141 nothing did, **E103**), and the relation then **holds for every value of it**, as every other relation of the drawing does: the drawing is a function of the parameter, drawn at the interval's start `A`, where the parameter is held. A value is worked out once and does not run, so a value reading a parameter is **E103**; a component sees none (pass a number). The drawing is **followed** along the parameter from `A` (continuation): each station solved from where the stations before it carry it, so the branch it stands on at `A` (a linkage's assembly mode) is carried, until `B` or a **singular instant**, where two branches meet — where no drawing stands past it the motion turns back, and where one does two branches cross — and the march stops there, saying which; past it the branch is no longer the drawing's to choose. The drawing must be held at `A`: a freedom left at an instant is a free *function* of the parameter, which nothing says how to move, and it is not followed. The diagnosis counts per parameter the freedom it drives — the rank the relations reading it add to every other's, `1 DOF over t` for a four-bar's crank — and says that what freedom is left beside it is a free function of it. It is the one notion of which a face family's running number (§6.9), the formals a traced body runs over (§6.5) and the interval of a motion's roll a reading states (§6.14, §6.15) are uses — each as it was, its meaning unchanged.
 
 A value or an input is visible throughout the body that declares it and its repetition blocks. A file may read a used module's top-level parameters and groups (§14.4) in its root body, by the module's path (`engine.dims.bore`); a component receives external values through arguments (§8). A value MUST NOT read geometry (`a.x`): a value feeds constraints, and a number read off a seed would make the solution set depend on where a solve began (P3); a *seed* may (§6.4).
+
+**[0.283] A function of numbers.** A component whose definition is an expression is a function, and a call of it is a number:
+
+```
+component inv(a: Angle) := tan(a) * 1rad - a
+component flank(r: Length) := space_half + inv(ring_alpha) - inv(acos(ring_base / r))
+th_in := flank(r_in)
+```
+
+**A call means what its expression would mean written out where the call stands**, in parentheses, with each formal the argument given for it. It therefore stands wherever an expression does — a value, a dimension, a seed, a claim, an argument (`Tooth(o, at: half + inv(alpha))`), a repetition's body — reads there what may be read there, an unknown or a running parameter included, and is refused where its expression would be. It draws nothing and is no instance: no part count, tree or path has one, and naming one's member is **E103**.
+
+- Every formal is a number: of a type `Length`, `Angle`, `Scalar`, `Int` or a quantity (§3.3). Any other is **E040**. A function has at least one; with none it is a value, `NAME := EXPR` (**E103**). A formal may have a default. A function may not take a built-in function's name (**E071**).
+- Arguments are given in order, by label, or in order and then by label (`plus(1mm, y: 2mm)`): a call is written as a built-in function's is, and there is no entity to tell a number from. Each is of its formal's type, **E103** otherwise; a number with no unit takes the type, as an argument of an instance does.
+- Every other name in the body is one of the numbers of the file the function is written in — a top-level value, input or unknown, a group's member, an instance's number — whatever the names in force where it is called. A name that is neither is **E101**, at the definition. A body MAY measure what its file draws (`length(post)`, §9.7), and its calls then stand only in that file's root body, where the measurement could be written: **E103** at any other.
+- A function may call others, and MUST NOT reach itself (**E041**).
+- A module's function is called by its path (`std.gears.inv(a)`) or imported (`use std.gears (inv)`), as any component is (§14.4).
 
 ### 6.4 Seeds written inline **[0.2]**
 
@@ -3760,6 +3776,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 | `std.panels` | developable panels: `Developable`, `Development` |
 | `std.solids` | **[0.199]** the solids a drawing makes of its faces, each a set (§6.9): `Prism`, `Drafted`, `Revolution`, `Through`; **[0.201]** `Countersink`; **[0.246]** `Between` |
 | `std.stations` | stations of a face family and frames along a path: `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted` |
+| `std.gears` | **[0.283]** the numbers gear work is written in, functions of numbers (§6.3): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)` |
 | `std.motion` | a frame's joint and its twist (§6.14): `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`, `Screw` |
 | `std.ports` | **[0.217]** how parts are joined: the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the mates `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
 | `std.bearings` | **[0.217]** deep-groove ball bearings (ISO 15) with their ports: `BearingSize`, the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`; a bearing held by a ring, `Held` |
@@ -4076,7 +4093,8 @@ word_def       = ( IDENT IDENT [ "(" IDENT { "," IDENT } ")" ] IDENT  (* infix, 
                  ":=" ( relation | "{" { statement } "}" ) ;  (* several, §9.9 [0.50]; solids [0.69] *)
 component      = "component" IDENT "(" [ formals ] ")"
                  ( "{" { statement } "}"
-                 | [ symmetric ] ":=" set_lit ) ;               (* a family of sets, §6.21 [0.49] *)
+                 | [ symmetric ] ":=" set_lit                   (* a family of sets, §6.21 [0.49] *)
+                 | ":=" expr ) ;                                (* a function of numbers, §6.3 [0.283] *)
 symmetric      = "symmetric" "(" sym_item "," sym_item { "," sym_item } ")" ;   (* §6.21 [0.148] *)
 sym_item       = IDENT | "(" IDENT { "," IDENT } ")" ;
 set_lit        = "{" IDENT "|" statement { ( ";" | NEWLINE ) statement } "}" ;  (* §6.21 [0.49] *)

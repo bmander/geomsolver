@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.283] A function of numbers** (#825). `component inv(a: Angle) := tan(a) * 1rad - a` names an
+expression over formals, and `inv(20deg)` is a number wherever one is written: in a value, a
+dimension, a seed, a claim, inline in an argument. A call means what its expression written out there
+would mean, so its body may read the document's unknowns where a dimension may. It is no instance,
+and in no part count. Arguments are given in order or by label and are checked against the formals'
+types; the body's other names are its own file's. `std.gears` is a new module of them: `inv`,
+`involute_angle(base, r)` and `transverse(phi, beta)`. Through 0.282 a component was a body in
+braces or a set, and a formula used twice was written twice or drawn as a component of values.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
