@@ -198,18 +198,21 @@ fn a_closed_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touch
 }
 
 /// **A closed crease whose ball leaves the body is refused**, not rolled on a face's surface run on
-/// past its edge: a pin whose foot's ball would touch the wall below the housing's own foot; and one
-/// whose side touches the wall's seam with the upright's round without crossing it, which came out
-/// 3% too much. Its neighbours a tenth to either side build.
+/// past its edge: a pin whose foot's ball would touch the wall below the housing's own foot, built
+/// on the wall run on down; and one whose side touches the wall's seam with the upright's round
+/// without crossing it, whose hole's rim came out 3% too small. The latter's neighbours a tenth to
+/// either side build. The foot, and a hole of the pin's shape.
 #[test]
 fn a_closed_foot_whose_ball_runs_off_the_body_is_refused() {
     let body = housing();
-    let foot = |x: f64,z: f64,pin: f64,ball: f64| {
-        let pin_at = prism(&disc([x,40.,z],[0.,1.,0.],pin),0.,40.).unwrap();
-        let whole = named(combined(&body,&pin_at,Op::Union,0.).unwrap());
-        roll(&whole,[x,B,z-pin],ball,tolerance(whole.size()))
-    };
-    assert!(foot(52.1,12.,10.,3.).is_err());
-    assert!(foot(A-R-9.,13.,9.,2.5).is_err());
-    for x in [A-R-9.1,A-R-8.9] { foot(x,13.,9.,2.5).unwrap(); }
+    for op in [Op::Union,Op::Cut] {
+        let round = |x: f64,z: f64,pin: f64,ball: f64| {
+            let pin_at = prism(&disc([x,40.,z],[0.,1.,0.],pin),0.,40.).unwrap();
+            let whole = named(combined(&body,&pin_at,op,0.).unwrap());
+            roll(&whole,[x,B,z-pin],ball,tolerance(whole.size()))
+        };
+        assert!(round(52.,12.,10.,3.).is_err());
+        assert!(round(A-R-9.,13.,9.,2.5).is_err());
+        for x in [A-R-9.1,A-R-8.9] { round(x,13.,9.,2.5).unwrap(); }
+    }
 }

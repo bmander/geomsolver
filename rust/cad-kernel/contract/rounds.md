@@ -470,7 +470,7 @@ one of its edges: rolled on the crease's own, the pin's foot was 1.7% too much w
 **Whatever built it is held to the body** (`smooth::on_body`): nothing is cut off a loop, so its
 contacts lie on the body's faces all the way round, or the round is refused — a ball reaching below
 the wall's foot, or a crease that touches a seam without crossing it, whose contact went on over the
-wall's surface run on past the seam (3% too much).
+wall's surface run on past the seam (a hole's rim there 3% too small).
 
 **Not built this way:** a crease that comes to nothing, or touches a seam without crossing it, a side in pieces of one surface, a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before.
