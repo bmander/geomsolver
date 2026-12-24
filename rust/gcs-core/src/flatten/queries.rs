@@ -7,8 +7,8 @@
 //! A set is made where the walk meets it once its solid's faces are named, and else set aside with
 //! the blocks over faces (`Walk::expand_pending`): in the pass before the elaborator names them, it
 //! is unmade, and what reads it unmade with it and nothing said (`Walk::unmade_by_refusal`).  Its
-//! members keep their places in the solid's own list, so a block over it makes the copies a block
-//! over the solid would, each under the name it had.
+//! members keep the solid's own order, and a block over it numbers its copies along the set, as one
+//! over a path does along the faces the path names.
 
 use super::expand::{Asked, Bound};
 use super::resolve::{names_no_face, Lazy};

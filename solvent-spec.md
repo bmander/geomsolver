@@ -2253,8 +2253,8 @@ A set of faces is read **wherever a path naming faces is**, as the faces in it: 
 chamfer's operand (also in place after the word, `round(r: 1mm) { a | a in part.faces; p in a }`),
 the range of a `repeat`, `a in S` and `a not in S` in a condition, a `face` argument, a scenario's
 line, and an operand in a set's body, where a point is in it that is in one of its faces and a
-distance from it is to the nearest. Its members keep the solid's order and places, so a block over
-it makes the copies a block over the solid would of the same faces. `.body` is the body they are
+distance from it is to the nearest. Its members keep the solid's order, and a block over it numbers
+its copies along the set. `.body` is the body they are
 faces of. **`.side` is one surface's**: `p in S.side` and `boundary(S.side)` are read of a set whose
 faces lie on one surface, and are **E040** of one whose faces lie on several.
 
