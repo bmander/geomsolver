@@ -555,9 +555,10 @@ the face's own distance rounded a hair under it, past `nearest`'s bar: no centre
 where the construction has none ("leaves out what the field reads beside its edge"); nothing
 past a seam into any other face (a reflex corner's arc or fill, whose
 tangent plane runs on through the pocket or the tab beyond it), which is nearer and says it; nothing
-past an edge reflex from the side the ball is on (a lug standing proud of the plate whose side runs
-on tangent into it, past the edge it stands on the plate's top in, #952): the material goes on past
-that edge, so the lug's cylinder run on down through the plate bounds none of it, and read as a
+past an edge reflex from the side the ball is on where the chain's own reading is of another face,
+its patch farther (`BodyFaces::nearest_face`: a lug standing proud of the plate whose side runs on
+tangent into it, past the edge it stands on the plate's top in, #952; a clevis's blend bowed in is
+still its chain's own reading there, and said): the material goes on past that edge, so the lug's cylinder run on down through the plate bounds none of it, and read as a
 condition it left no centre near the plate's far end, or none under the lug's rim a ball stands
 exactly its radius below (`rim_rounds::a_rim_beside_a_lug_standing_proud_is_the_balls_section_outside_the_lug`,
 `rim_rounds::a_ball_in_a_corner_its_radius_under_a_lugs_rim_is_built`); past
