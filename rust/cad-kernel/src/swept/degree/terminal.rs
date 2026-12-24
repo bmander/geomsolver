@@ -414,7 +414,10 @@ impl Envelope<'_> {
 
     // An occluding face can change the visit followed by a regular
     // crossing inside one existing step. Search only in the direction
-    // in which the returning branch disappears behind that face.
+    // in which the returning branch disappears behind that face. Past
+    // the corner the ray leaves the solid through that face. Where it
+    // closes a gap over the crossing nothing is exposed past the
+    // corner, and the face lies just ahead of the last station.
     fn third_visit(
         &self,
         paths: &[Vec<Seam>],
@@ -427,13 +430,21 @@ impl Envelope<'_> {
         let reach = self.size * 5e-5;
         let q = self.contact_cut(a, add(a.point, scale(dir, reach)), dir)?;
         let n = normalised(add(a.sides[0].normal, a.sides[1].normal))?;
-        let hits = self.probe(q.point, n, q.tangent).ok()?;
-        let mut covers = hits.into_iter().filter(|h| {
-            matches!(h.generator,Face(k) if k!=i)
-                && h.distance > self.source_threshold()
-                && h.distance < reach
-                && dot(h.normal, n) > 0.
-        });
+        let near = |p: V, sign: f64| -> Option<Vec<Hit>> {
+            let mut hits = self.probe(p, n, q.tangent).ok()?;
+            hits.retain(|h| {
+                matches!(h.generator,Face(k) if k!=i)
+                    && h.distance > self.source_threshold()
+                    && h.distance < reach
+                    && dot(h.normal, n) * sign > 0.
+            });
+            Some(hits)
+        };
+        let mut covers = near(q.point, 1.)?;
+        if covers.is_empty() {
+            covers = near(a.point, -1.)?;
+        }
+        let mut covers = covers.into_iter();
         let h = covers.next()?;
         if covers.next().is_some() {
             return None;

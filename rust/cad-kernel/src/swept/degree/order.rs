@@ -110,17 +110,24 @@ impl Envelope<'_> {
             *paths = p;
             net = n;
         }
+        net = self.finish_pinches(paths, net);
+        if net.ends.iter().flatten().any(Option::is_none) {
+            net = timed("refine", || self.refine(paths, net))?;
+            net = timed("terminal_crossings", || self.terminal_crossings(paths, net));
+            // A crossing just cut off at one end may shrink away at the other.
+            net = self.finish_pinches(paths, net);
+        }
+        Ok(net)
+    }
+
+    fn finish_pinches(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network) -> Network {
         for idx in 0..paths.len() * 2 {
             if let Some((p, n)) = self.finish_pinch(paths, &net, EndUse::at(idx, 0)) {
                 *paths = p;
                 net = n;
             }
         }
-        if net.ends.iter().flatten().any(Option::is_none) {
-            net = timed("refine", || self.refine(paths, net))?;
-            net = timed("terminal_crossings", || self.terminal_crossings(paths, net));
-        }
-        Ok(net)
+        net
     }
 
     // A short, already sewn trace may be closer to its own first
@@ -155,6 +162,45 @@ impl Envelope<'_> {
             return None;
         }
         let delta = sub(s.point, prev.point);
+        let mut tail = match self.face_limit(i, s, prev) {
+            Some(tail) => tail,
+            // The visits merge from opposite sides of a C2 knot, where
+            // no third derivative is common to both. Each side has its
+            // own limit. Walk the section to the one they agree on.
+            None => self.visit_tail(s, normalised(delta)?, self.size * 1e-4)?.0,
+        };
+        let end = Junction {
+            point: tail.last()?.point,
+            sectors: vec![tail.last()?.sides[0]],
+            gap: 0.,
+        };
+        if visit.side != a.side {
+            for q in &mut tail {
+                q.sides.swap(0, 1);
+            }
+        }
+        let mut out = paths.to_vec();
+        let path = &mut out[a.arc];
+        if !a.last {
+            path.reverse()
+        }
+        path.extend_from_slice(&tail[1..]);
+        if !a.last {
+            path.reverse()
+        }
+        direct(path)?;
+        let mut vertices = net.vertices.clone();
+        vertices.push((end, vec![a]));
+        let next = Network::assemble(&out, vertices).ok()?;
+        let out = next.clipped(&out).ok()?;
+        Some((out, next))
+    }
+
+    // Solve the forward limit from two stations of one inverse branch
+    // and trace the rest of the way to it.
+    fn face_limit(&self, i: usize, s: Seam, prev: Seam) -> Option<Vec<Seam>> {
+        let delta = sub(s.point, prev.point);
+        let d = |x: Seam| x.sides[0].args[2] - x.sides[1].args[2];
         let (end, other, knot) = self
             .pinch(s, norm(delta))
             .zip(self.pinch(prev, 2. * norm(delta)))
@@ -185,7 +231,7 @@ impl Envelope<'_> {
         {
             return None;
         }
-        let mut tail = if knot {
+        if knot {
             let axis = normalised(cross(s.sides[0].normal, s.sides[1].normal))?;
             let delta = sub(end.point, s.point);
             if dot(axis, unit(delta)).abs() < 0.99 || norm(delta) > self.size * 1e-4 {
@@ -210,30 +256,10 @@ impl Envelope<'_> {
                 sides: [end.sectors[0]; 2],
                 ..s
             });
-            path
+            Some(path)
         } else {
-            self.follow_face(i, s, &end)?
-        };
-        if visit.side != a.side {
-            for q in &mut tail {
-                q.sides.swap(0, 1);
-            }
+            self.follow_face(i, s, &end)
         }
-        let mut out = paths.to_vec();
-        let path = &mut out[a.arc];
-        if !a.last {
-            path.reverse()
-        }
-        path.extend_from_slice(&tail[1..]);
-        if !a.last {
-            path.reverse()
-        }
-        direct(path)?;
-        let mut vertices = net.vertices.clone();
-        vertices.push((end, vec![a]));
-        let next = Network::assemble(&out, vertices).ok()?;
-        let out = next.clipped(&out).ok()?;
-        Some((out, next))
     }
 
     // On an open edge wire a cap return may have stopped at the rim

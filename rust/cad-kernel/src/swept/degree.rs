@@ -59,6 +59,8 @@ mod links;
 #[path = "degree/network.rs"]
 mod network;
 pub use network::{EndUse, Network, Wire};
+#[path = "degree/pleat.rs"]
+mod pleat;
 #[path = "degree/reuse.rs"]
 mod reuse;
 use reuse::{Forward, Midpoints};

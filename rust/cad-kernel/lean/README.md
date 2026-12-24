@@ -1376,3 +1376,30 @@ integers. Detecting the bracket, checking local chart regularity,
 continuing with floating-point Newton steps, and classifying global
 coverage remain numerical. A successful local solve still needs wire
 and solid validation.
+
+### Self-crossings of one face
+
+[Pleat.lean](Pleat.lean) counts the folds between two exposed visits to
+one face from the sign of θ. [Pleat.md](Pleat.md) describes the search in
+`src/swept/degree/pleat.rs`.
+
+### From trims to a shell
+
+[ShellFit.lean](ShellFit.lean) accompanies `src/swept/shell/`. Run
+`lean -DwarningAsError=true ShellFit.lean`.
+
+A region of the envelope is fitted as one spline over a chart, and each
+stretch of trim as one spline in space and in the charts of the two faces
+it separates.
+
+* `graph`: over a direction in which the contact equation only grows, a
+  region has at most one point per ray.
+* `divide`, `bridge`, `part`: cutting a ring, joining a hole to it and
+  parting an edge at a station keep every edge used once each way.
+* `blend`, `step`, `twist`: a sheet run on past its bounds is the same
+  polynomial, a small Newton step needs no second evaluation, and the
+  penalty on twist leaves translated curves alone.
+* `budget`, `round`: how the fit, the shared edge and the rounding of the
+  written poles add up.
+
+The bounds are hypotheses. The code measures the misses at samples.

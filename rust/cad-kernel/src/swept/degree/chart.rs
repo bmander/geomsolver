@@ -361,13 +361,22 @@ impl<'a> Envelope<'a> {
                             return None;
                         }
                         [Edge(i), Edge(j)] if i != j => {
+                            // Each curve holds the vertex only to the
+                            // source uncertainty. Two that overshoot it
+                            // cross again beside the inherited boundary.
                             let edges = [i, j].map(|k| self.tool.edge(self.edges[k]));
+                            let reach = self.source_threshold();
                             if edges[0].v.iter().any(|v| {
                                 edges.iter().zip(sides).all(|(edge, h)| {
+                                    let EdgeCurve::Curve(c) = &edge.curve else {
+                                        return false;
+                                    };
                                     edge.v.iter().zip(edge.t).any(|(w, u)| {
                                         w == v
-                                            && (h.args[0] - u).abs()
+                                            && ((h.args[0] - u).abs()
                                                 <= 1e-10 * (edge.t[1] - edge.t[0])
+                                                || norm(sub(c.point(h.args[0]), c.point(u)))
+                                                    <= reach)
                                     })
                                 })
                             }) {
