@@ -690,7 +690,8 @@ construction, built and meshed once and held to each region's own field. `cad.rs
 `boolean::glued`; two runs mirrored at a convex corner cut in the plane halving it and glued
 there, below; the rest unioned — two runs crossing are a mitre), the first region standing for
 the rest; a region lowered to nothing is no operand, nor material a `Through` cutter reads
-(a convex edge's fill, `edit_rounds.rs`); a body's face readers go in `"on_late"` /
+(a convex edge's fill, `edit_rounds.rs`), in the recipe and in the field alike (#904 B7,
+`extruded_fields::a_bore_through_a_chamfered_drum_reads_as_its_closed_form`); a body's face readers go in `"on_late"` /
 `"cut_late"`, applied after `bound` (`faces::stratum`, the one split the field and the recipe
 share; the native host applies them so too). `sweeps_among` sends a lowered region to the exact path. Kernel rules the stack found and
 this needs (ported from #79–#110): edges along a face cut where they cross its edges
@@ -1572,7 +1573,9 @@ section's size (a round's radius, a flat's longer leg: the lowering's `Section::
 faces and the arm's own other side for ends, and the fill along a rod's shank the small end's
 cylinder 100 mm off, where the dome and the fill have none (`standing_ends`, `conrod`, #994) — and a
 face there whose outward normal turns more than a degree from square to the run, off its end
-(`brep::fillet::faces_on`), cuts the run off too, kept on its material's side —
+(`brep::fillet::faces_on`), cuts the run off too, kept on its material's side — unless it meets a
+side of a convex run at a reflex edge, the body going on past it (the kernel's
+[rounds.md](../../rust/cad-kernel/contract/rounds.md), a ball against a lip, #952) —
 one walk, the kernel's (`fillet::beyond_end`, from the end faces going on from neither side,
 `fillet::goes_on`), which the construction cuts the run by (`fillet::end_at`, the face's edges none
 of the ball's band) and the field reads on the body's own boundary (`BodyFaces::end_faces`'s

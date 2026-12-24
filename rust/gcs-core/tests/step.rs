@@ -199,3 +199,99 @@ fn a_step_is_tinted_as_a_relation() {
     let formal = "component C(step: Length) {\n  w := step\n}\n";
     assert!(!tints(formal).contains(&Tint::Relation), "{:?}", tints(formal));
 }
+
+/// A stepped outline with an inside corner filleted: up 10 from (40, 0), then right to 60
+/// through a clockwise quarter of radius 5, JOINT.
+fn filleted(joint: &str) -> String {
+    format!("\
+unit mm
+use std
+in std.front {{
+  outline := step(u: 40mm) (ab := line) -> step(dv: 10mm) (bc := line) -> {joint}
+             step(u: 60mm) (cd := line) -> step(v: 30mm) (de := line) ->
+             step(u: 0mm) (ef := line) -> step(v: 0mm) (fa := line) -> close
+}}
+")
+}
+
+/// **The walk goes on through a fillet** (#338): an arc touching the runs either side of it, its
+/// radius stated, carries the seeds to its far end, so the outline starts as it is stated all the
+/// way round and solves there — the arc written as a link, and as a corner's round, whose turn
+/// the walk says.  Through 0.238 the run after the arc started from a scattered point: the link
+/// solved to the cusp that doubles back, and the round was not solved at all.
+#[test]
+fn a_walk_goes_on_through_a_fillet() {
+    let link = "tangent -> radius(5mm) (f := arc(sense: cw)) -> tangent ->";
+    for joint in [link, "(f := round(r: 5mm))"] {
+        let e = read(&filleted(joint));
+        let want = [("bc.p2", (40.0, 10.0)), ("cd.p1", (45.0, 15.0)), ("f.center", (45.0, 10.0)),
+                    ("cd.p2", (60.0, 15.0)), ("de.p2", (60.0, 30.0)), ("ef.p2", (0.0, 30.0))];
+        for (n, at) in want {
+            near(xy(&e.sketch, &e, n), at);
+        }
+        let mut sk = solved(&e);
+        assert_eq!(dof(&mut sk), 0, "{joint}");
+        for (n, at) in want {
+            near(xy(&sk, &e, n), at);
+        }
+    }
+}
+
+/// The way the run after the arc goes is its step's: by the sign of a run, or along both of a
+/// slanted one, and an arc turning counter-clockwise carries the walk the other way.
+#[test]
+fn a_fillet_carries_the_walk_the_way_its_step_runs() {
+    let walk = |sense: &str, step: &str| {
+        let e = read(&format!("\
+unit mm
+use std
+in std.front {{
+  a := point
+  fix((0, 0)) a
+  path := step(dv: 10mm) (ab := line(a)) -> tangent -> radius(5mm) (f := arc{sense}) ->
+          tangent -> {step} (cd := line)
+}}
+"));
+        let sk = solved(&e);
+        for n in ["cd.p1", "cd.p2"] {
+            near(xy(&e.sketch, &e, n), xy(&sk, &e, n));
+        }
+        (xy(&sk, &e, "cd.p1"), xy(&sk, &e, "cd.p2"))
+    };
+    let (p, q) = walk("", "step(du: -20mm)");
+    near(p, (-5.0, 15.0));
+    near(q, (-25.0, 15.0));
+    let (p, q) = walk("(sense: cw)", "step(du: 20mm)");
+    near(p, (5.0, 15.0));
+    near(q, (25.0, 15.0));
+    // turned 45 degrees, onto a run of (10, 10)
+    let (p, q) = walk("(sense: cw)", "step(du: 10mm, dv: 10mm)");
+    let k = 5.0 * 0.5f64.sqrt();
+    near(p, (5.0 - k, 10.0 + k));
+    near(q, (15.0 - k, 20.0 + k));
+}
+
+/// An arc a chain enters at its end (#528) turns clockwise as it is walked, and the walk goes on
+/// from its start.
+#[test]
+fn a_walk_goes_on_from_the_start_of_an_arc_entered_at_its_end() {
+    let e = read("\
+unit mm
+use std
+in std.front {
+  a := point
+  c := point
+  x := point
+  y := point
+  fix((0, 0)) a
+  path := step(dv: 10mm) (ab := line(a, y)) ->
+          tangent -> radius(5mm) (f := arc(center: c, start: x, end: y)) ->
+          tangent -> step(du: 20mm) (cd := line)
+}
+");
+    let sk = solved(&e);
+    for (n, at) in [("x", (5.0, 15.0)), ("c", (5.0, 10.0)), ("cd.p2", (25.0, 15.0))] {
+        near(xy(&e.sketch, &e, n), at);
+        near(xy(&sk, &e, n), at);
+    }
+}

@@ -58,8 +58,8 @@ by the same root machinery, not detected afterwards in space:
   `A² + B² = C²` (`contact::RingRoots::Double`); for a generating chart, the double root the
   admission counts (`near_double_roots`). Across it a sheet turns from one root's branch onto
   the other's (#684 lesson 4).
-- **The fold locus**: where `Σ` is singular, its area factor zero (E3's `area_factor`, a
-  constant twist's S3). Beyond it the sheet folds back, and the part beyond is interior.
+- **The fold locus**: where `Σ` is singular, its area factor zero (E3's `area_factor`,
+  read as `−F″/f_t`, #1119; a constant twist's S3). Beyond it the sheet folds back, and the part beyond is interior.
 - **The cusp points**: where the fold locus is tangent to the kernel of `dΣ`, on the fold locus.
 - **The degenerate sets** the walk already names: a ring in contact all round (X), a whole ruling
   (AF), a flat kept in its plane (O), an apex or pole. Each is a curve or patch of `D` the chart

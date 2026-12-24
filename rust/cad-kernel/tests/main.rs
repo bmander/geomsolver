@@ -87,6 +87,7 @@ mod knot_seams;
 mod lip_overruns;
 mod measured_gaps;
 mod seam_overruns;
+mod seams_apart;
 mod eave_overruns;
 mod post_foot;
 mod saddle_level;

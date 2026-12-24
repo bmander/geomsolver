@@ -62,6 +62,19 @@ fn a_band_in_common_with_a_rolled_round_finishes() {
     assert!(whole > 5000. && whole < 6000.,"{whole}");
 }
 
+/// **Either half turn** (#1065's fourth item): the hub and the bar are their own images in the plane
+/// `y = 0`, so the band keeps as much on one side of it as on the other. The band's torus and the
+/// rolled canal cross where both touch the hub; on one side the march from beside that touch landed
+/// its first step behind where it set out, walked back over it and was called closed, its branch
+/// left 3e-4 short of the touch: the band was cut nowhere there, and the half turn refused as "a shell of
+/// the arrangement is kept on one side of a plane and dropped on another".
+#[test]
+fn either_half_of_a_band_in_common_with_a_rolled_round_is_built() {
+    let hub = crowned_hub();
+    let [one,other] = [kept(&hub,0.,180.),kept(&hub,-180.,0.)];
+    assert!((one-other).abs() <= 1e-7*one,"{one} against {other}");
+}
+
 /// **The whole turn** (the slow tier): the band in common with the crowned hub all the way round,
 /// its two halves' sum.
 #[test]

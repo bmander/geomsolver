@@ -420,6 +420,19 @@ far a chord strays at most. Its winding says inside only for a point clear of ev
 than the sag; nearer, the side of the nearest edge says (`Located::face_place`, and `boolean`'s
 `reading`: a piece's inner points, a hole's host).
 
+## A face's outline is drawn once to each fineness
+
+**Gate:** `swept_general::an_outline_is_drawn_once_to_each_fineness`.
+
+**A face's outline is drawn once to each fineness** (`Located::finer`, #1041): a point nearer the
+trims of a folded sheet than the face's first outline tells apart is read against a finer one, on a
+ladder of bars each half the last, each rung drawn the first time it is asked for and kept with the
+face. A point is read against the first rung at least as fine as its clearance asks, a function of
+the face and that clearance alone, so no reading depends on what was asked before. Drawn to each
+point's own bar, one fan's face of the hypoid gear, an edge of it cut in 2¹⁵ chords, was drawn whole
+some two thousand times to bars alike to their ninth digit, and the cut ran out of the budget its
+chords are counted against; it is cut in 0.3 million chords, where it took 14 million.
+
 ## A seam is read by its sides only where the point is beside it in the face's parameters
 
 **Gate:** `bored_block_grown::a_bore_small_or_shallow_beside_its_growth_is_measured`;
@@ -1003,6 +1016,21 @@ crossing a cylinder and a ball, each of radius 100, at 0.02°, the closed forms 
 closed form's two lines and its circle to 1e-9
 (`meeting::two_surfaces_crossing_at_a_fiftieth_of_a_degree_are_met_in_their_closed_form`). A point
 is on such a branch within `8 tol / sin θ` (`on_a_branch`, A3's reach).
+
+## A step marched in both surfaces' parameters lands ahead of where it set out while any shorter one does
+
+**Gate:** `ctc_booleans::either_half_of_a_band_in_common_with_a_rolled_round_is_built`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`.
+
+**A step of `parametric` that lands behind the point it left is shortened, down to the shortest, and
+taken as it was only where none lands ahead** (#1065's fourth item): beside a touch the two surfaces
+are all but parallel, and Newton slides along them about as far as the step was long, back as well
+as on. Taken at once, the march walked back over it to its first point and was called closed there,
+the branch left 3e-4 short of the touch: NIST CTC-05's band in common with the hub's rolled round
+lost its cut where both are tangent to the hub, on one side of the bar and not on the other, and the
+half turn there was refused ("a shell of the arrangement is kept on one side of a plane and dropped
+on another"). A shorter step lands ahead, and the march goes by the touch. Where the two touch along
+a whole curve (a ball at a pipe's end) none may, and the march is what it was.
 
 ## A meeting's analysis is done once, and the march and what follows its refusal go through one fallback
 

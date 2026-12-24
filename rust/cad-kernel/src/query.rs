@@ -30,6 +30,10 @@ const RADIAL: f64 = 1e-6;
 /// The least slack of a march along a curve (absolute, in its parameter).
 const SLACK_LEAST: f64 = 1e-6;
 
+/// How many times finer than it is first drawn a face's outline is drawn at most, in halvings
+/// (`Located::finer`): the first bar over a trillion, past any clearance a double reads.
+const RUNGS: usize = 40;
+
 /// A coarse step, as a part of the size.
 const COARSE: f64 = 1e-4;
 
@@ -2864,6 +2868,9 @@ pub struct Located<'a> {
     /// drawn the first time the face is asked about, so a Boolean of a large solid with a small one
     /// draws the faces near the small one, not every face (#589).
     drawn: Vec<std::sync::OnceLock<(Outline,[Uv;2])>>,
+    /// Each face's outline drawn finer, rung by rung (`finer`), each rung the first time it is asked
+    /// for.
+    rungs: Vec<std::sync::OnceLock<Box<[std::sync::OnceLock<Outline>;RUNGS]>>>,
     /// Each face's box in space (`face_box`), read the first time it is asked for: what reads one
     /// face or two of a large solid (a meeting to be rounded) boxes no other.
     space: Vec<std::sync::OnceLock<([f64;3],[f64;3])>>,
@@ -2941,9 +2948,9 @@ impl<'a> Located<'a> {
     pub fn owned(b: Brep,tol: f64) -> Located<'static> { Located::owned_within(b,Tol::new(tol)) }
     /// `owned` of a tolerance made (`Tol`): what the layer calls, its own in hand.
     pub(crate) fn owned_within(b: Brep,tol: Tol) -> Located<'static> {
-        let (tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed) = { let l = Located::within(&b,tol);
-            (l.tol,l.coarse,l.drawn,l.space,l.tiles,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut,l.indexed) };
-        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole,grown,cut,indexed}
+        let (tol,coarse,drawn,rungs,space,tiles,seams,edge_space,size,whole,grown,cut,indexed) = { let l = Located::within(&b,tol);
+            (l.tol,l.coarse,l.drawn,l.rungs,l.space,l.tiles,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut,l.indexed) };
+        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,rungs,space,tiles,seams,edge_space,size,whole,grown,cut,indexed}
     }
     pub fn new(b: &'a Brep,tol: f64) -> Located<'a> { Located::within(b,Tol::new(tol)) }
     /// `new` of a tolerance made (`Tol`): what the layer calls, its own in hand.
@@ -2955,12 +2962,13 @@ impl<'a> Located<'a> {
         let size = b.size();
         let coarse = (COARSE*size).max(tol.on_curve());
         let drawn = (0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect();
+        let rungs = (0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect();
         let space = (0..b.faces().len()).map(|fi| known(fi).map_or_else(std::sync::OnceLock::new,std::sync::OnceLock::from)).collect();
         let tiles = b.faces().iter().map(|_| std::sync::OnceLock::new()).collect();
         let seams = b.faces().iter().map(Face::seams).collect();
         let edge_space = (0..b.edges().len()).map(|_| std::sync::OnceLock::new()).collect();
         let (grown,cut) = ((0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect());
-        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,space,tiles,seams,edge_space,size,whole:std::sync::OnceLock::new(),grown,cut,
+        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,rungs,space,tiles,seams,edge_space,size,whole:std::sync::OnceLock::new(),grown,cut,
             indexed:std::sync::OnceLock::new()}
     }
 
@@ -2983,6 +2991,19 @@ impl<'a> Located<'a> {
             for p in outline.loops().iter().flatten() { for k in 0..2 { bx[0][k] = bx[0][k].min(p[k]); bx[1][k] = bx[1][k].max(p[k]); } }
             (outline,bx)
         })
+    }
+
+    /// **Face `fi`'s outline drawn at least as fine as `bar`**: on a ladder of bars, each half the
+    /// last, down from the one it is first drawn to (`drawn`), each rung drawn once and kept. Which
+    /// rung a point is read against is a function of its own bar, so the reading is too, whatever
+    /// was asked before. Drawn to each point's own bar, a face was drawn whole again for every point
+    /// near its edges — the hypoid gear's fan, one edge of it cut in 2¹⁵ chords, two thousand times
+    /// over to bars alike to their ninth digit (#1041). Past the ladder's end, its finest.
+    fn finer(&self,fi: usize,bar: f64) -> &Outline {
+        let first = self.coarse/8.;
+        let k = (0..RUNGS-1).find(|&k| first/(1u64<<(k+1)) as f64 <= bar).unwrap_or(RUNGS-1);
+        let rungs = self.rungs[fi].get_or_init(|| Box::new(std::array::from_fn(|_| std::sync::OnceLock::new())));
+        rungs[k].get_or_init(|| self.outline(fi,first/(1u64<<(k+1)) as f64))
     }
 
     /// The parameters of a point of face `fi`'s surface, on the branch of its periods its loops
@@ -3299,11 +3320,7 @@ impl<'a> Located<'a> {
                     // half for the sampled sag (TrimLocality.clear).
                     // Redraw only if the cached chords are too coarse.
                     let coarse = &self.drawn(fi).0;
-                    let fine;
-                    let outline = if d > 2.*coarse.sag() { coarse } else {
-                        fine = self.outline(fi,d/8.);
-                        &fine
-                    };
+                    let outline = if d > 2.*coarse.sag() { coarse } else { self.finer(fi,d/8.) };
                     if d > 2.*outline.sag() && 2.*distance(f.surface.point(uv),p) <= d {
                         let winding = outline.winding(uv);
                         let inside = if f.reversed { winding < 0 } else { winding > 0 };

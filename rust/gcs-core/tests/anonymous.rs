@@ -410,3 +410,27 @@ fn an_anonymous_declaration_in_a_component_instances_cleanly() {
     let e = read("use std\ncomponent Strut() {\n  p := point\n  fix((0, 0)) p\n  q := point\n  fix((10, 0)) q\n  line(p, q)\n}\nin std.front {\ns1 := Strut()\ns2 := Strut()\n}\n");
     assert_eq!((e.sketch.points.len(), e.sketch.lines.len()), (4 + STD_POINTS, 2));
 }
+
+/// A label in a declaration's brackets names one of the kind's fields, each given once, and a kind
+/// made of nothing takes no brackets.  Any of these was read by its place, or dropped, and an axis
+/// given an item overflowed.
+#[test]
+fn a_label_that_is_no_field_is_refused() {
+    let refused = |decl: &str, want: &str| {
+        let (_, errs) = parse(&format!("p := point\nq := point\nx := {decl}\n"));
+        assert!(errs.iter().any(|e| e.message.contains(want)), "{decl}: {errs:?}");
+    };
+    refused("axis(origin: p)", "an axis is made of nothing");
+    refused("axis(p)", "an axis is made of nothing");
+    refused("line(p1: p, p9: q)", "a line takes `p1:`, `p2:`, and no `p9:`");
+    refused("circle(centre: p)", "a circle takes `center:`, and no `centre:`");
+    refused("plane(u: std.x, w: std.y)", "and no `w:`");
+    refused("line(p1: p, p1: q)", "`p1:` is given twice");
+    refused("line(p, p1: q)", "`p1:` is given twice");
+    refused("line(p2: p, q)", "`p2:` is given twice");
+    for good in ["line(p1: p, p2: q)", "line(p2: q, p1: p)", "line(p, p2: q)", "line(p, q)",
+                 "axis hint(dir: (0, 0, 1))"] {
+        let (_, errs) = parse(&format!("p := point\nq := point\nx := {good}\n"));
+        assert!(errs.is_empty(), "{good}: {errs:?}");
+    }
+}
