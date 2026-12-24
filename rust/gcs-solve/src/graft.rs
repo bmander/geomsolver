@@ -904,6 +904,10 @@ impl<'a> Walk<'a> {
 /// Copy of the sketch with the given entities/constraints removed, plus everything that depends on
 /// a removed entity.  Deletion by rebuild — simple, and keeps `Sketch`'s invariants trivially true.
 pub fn without(sk: &Sketch, entities: &[EntRef], constraints: &[u32]) -> Sketch {
+    removed(sk, entities, constraints).0
+}
+
+fn removed(sk: &Sketch, entities: &[EntRef], constraints: &[u32]) -> (Sketch, Renumbering) {
     let dead: Vec<EntRef> = entities.to_vec();
     // An entity survives while enough of its children do.  For a line, a circle or an arc that
     // is all of them, which is the old rule; a spline is defined by a list, so losing one
@@ -923,7 +927,7 @@ pub fn without(sk: &Sketch, entities: &[EntRef], constraints: &[u32]) -> Sketch 
         let kids = sk.children(e);
         kids.iter().filter(|c| !dead.contains(c)).count() >= sk.min_children(e, &kids)
     };
-    rebuild(sk, &alive, constraints).0
+    rebuild(sk, &alive, constraints)
 }
 
 /// The selection as a sketch of its own: every entity picked, the points that define it, and
@@ -931,6 +935,11 @@ pub fn without(sk: &Sketch, entities: &[EntRef], constraints: &[u32]) -> Sketch 
 /// everything else — so it goes through the same rule, and a constraint that survives a copy is
 /// exactly one that would have survived deleting the rest.
 pub fn copy(sk: &Sketch, entities: &[EntRef]) -> Sketch {
+    copied(sk, entities).0
+}
+
+/// `copy`, and where each entity went.
+pub fn copied(sk: &Sketch, entities: &[EntRef]) -> (Sketch, Renumbering) {
     let mut keep = BTreeSet::new();
     let mut pending = entities.to_vec();
     while let Some(e) = pending.pop() {
@@ -945,7 +954,7 @@ pub fn copy(sk: &Sketch, entities: &[EntRef]) -> Sketch {
         candidates.extend((0..sk.count(kind)).map(|i| EntRef::new(kind,i)));
     }
     let drop: Vec<EntRef> = candidates.into_iter().filter(|e| !keep.contains(e)).collect();
-    without(sk, &drop, &[])
+    removed(sk, &drop, &[])
 }
 
 /// Add everything in `clip` to `sk`, moved by (dx, dy), and return what that made.  The pasted
@@ -1032,6 +1041,12 @@ impl Part {
                 curves_by_free.entry(f).or_default().push(EntRef::new(EntKind::Curve, i));
             }
         }
+        // the named unknowns a constraint reads or owns: a dimension's, and a place contacts share
+        let unknowns = |c: &Constraint| -> Vec<u32> {
+            let places = sk.shared.values().map(|s| s.param)
+                .filter(|&p| c.aux_params().iter().any(|&q| sk.tied_to(q).0 == p));
+            c.free.iter().map(|f| f.param).chain(places).collect()
+        };
         for (ci, c) in sk.constraints.iter().enumerate() {
             // a claim constrains nothing, so it welds nothing: two figures a claim spans stay
             // two parts, and a drag of one costs the other nothing — nor does a bound (§9.6)
@@ -1041,8 +1056,8 @@ impl Part {
             for e in c.entities() {
                 named.entry(e).or_default().push(ci);
             }
-            if let Some(f) = c.free {
-                by_free.entry(f.param).or_default().push(ci);
+            for f in unknowns(c) {
+                by_free.entry(f).or_default().push(ci);
             }
         }
         // a ring's turned copy moves with its representative and its centre, and they with it
@@ -1121,8 +1136,8 @@ impl Part {
             }
             for &ci in named.get(&e).map(|v| v.as_slice()).unwrap_or(&[]) {
                 next.extend(sk.constraints[ci].entities());
-                if let Some(f) = sk.constraints[ci].free {
-                    open(f.param, &mut next);
+                for f in unknowns(&sk.constraints[ci]) {
+                    open(f, &mut next);
                 }
             }
             for n in next {

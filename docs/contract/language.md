@@ -551,7 +551,7 @@ judged over the compiled structure of those rows (`System::structure`,
   held to what they run along (#819).
 
   **Two rows of the language's own are counted only where the statements leave open what they
-  find** ([0.267], `parts::stands_over`): a placed instance's frame held square (`Chart::square`),
+  find** ([0.271], `parts::stands_over`): a placed instance's frame held square (`Chart::square`),
   which `part.std.top aligned std.top` states already, and the third row of a control point of a
   sheet's curve drawn in a plane (`rail := skin at v`), which says that the curve lies there.
   Each was a false E109, the first on every part placed by two of its axes inside a component.

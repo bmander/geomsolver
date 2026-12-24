@@ -29,7 +29,7 @@ where a rule came from.
   `P::param_over`. It says what it is (`Length`, `Angle` or `Scalar`; none, or `Int`, is a syntax
   error), takes no `:=` and no `hint(…)` (syntax errors: it is neither a value nor an unknown),
   and stands at a document's top level or among a component's own statements (the parser refuses
-  one in a block). **A component's is each instance's own** ([0.267], `Walk::parameter`): it is
+  one in a block). **A component's is each instance's own** ([0.271], `Walk::parameter`): it is
   recorded under its absolute name, `hull.v`, and a name it is read by finds the one the innermost
   body that sees it declares — its own, never its caller's: what a body reads from outside is a
   formal. So a hull owns the number its loft runs over, and two hulls run apart. A stretch of it
@@ -445,7 +445,7 @@ where a rule came from.
     s })` ([0.199], [0.205]; `p coincident(over s) Station(…).f` through 0.204;
     `sweep(Station(…).f over s)` through 0.198), `s` a `param s: … over (a, b)` of the document
     (`Walk::family_parameter`) or of the
-    component the family stands in ([0.267]), its interval the family's.  The formal that runs
+    component the family stands in ([0.271]), its interval the family's.  The formal that runs
     is the one the call gives the parameter by name (`some s2: p in Tube(hose, std.x, r: r, s:
     s2).f at s2`:
     the argument is taken off the call, the formal left unbound as before) or else the one named

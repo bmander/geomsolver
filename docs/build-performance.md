@@ -106,6 +106,33 @@ The builds are about 15 s of work spread over three workers, 11 s of it the thre
 ring gear. Nothing is drawn until 9 s after the reading is done, and the main thread is held in long
 tasks for 19 of the 22 s to the last object.
 
+**What the pool is sized by** (#668). `--cores N` opens the page as a machine of `N` cores would, and
+"the pool" says what each worker did and when a pool of each size would have built the last job, the
+jobs taken in order. On the same box, later the same day:
+
+| The engine's builds | |
+| --- | ---: |
+| Worked in all, over 77 jobs | 14.2 s |
+| The longest job | 3.2 s |
+| The most a worker's wasm memory grew to | 70 MB |
+| Handed back, in all | 1.9 MB |
+
+A fourth worker still brings the last job forward; after it the longest sweep is what is waited for,
+so the pool is one short of the cores and at most 4. The store's 200 MB hold a hundred such
+assemblies.
+
+The size was not what held the builds: a worker was handed its next job by the page, whose thread the
+timeline's march alone holds for 7 s, so the pool stood idle. Dealt ahead, the last object is drawn
+sooner at every size. One run each, and at 4 cores the medians of three, taken one after the other:
+
+| Every object drawn | Asked one at a time | Dealt ahead |
+| --- | ---: | ---: |
+| 2 cores (1 worker) | 32.1 s | 24.9 s |
+| 3 cores (2 workers) | 23.6 s | 19.7 s |
+| 4 cores (3 workers) | 22.5 s | 17.8 s |
+
+The first object waits for the march either way (14.0 s and 14.4 s).
+
 ## Reproduce
 
 Install the locked web dependencies with `npm --prefix web ci`. Keep `rust/target` and

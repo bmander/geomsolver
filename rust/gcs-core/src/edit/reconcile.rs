@@ -123,7 +123,7 @@ fn new_entities(
         *n = (*n).max(r.i() + 1);
     }
     let mut minted = Names::new();
-    for r in sk.primitives() {
+    for r in drawable(e, sk) {
         if r.i() < high.get(&r.kind).copied().unwrap_or(0) || origin_of(sk, r).is_some()
             || (r.kind == EntKind::Axis && sk.normal_of(r.i()).is_some())
             || rounds.contains(&r)
@@ -133,6 +133,28 @@ fn new_entities(
         minted.insert(r, next_name(taken, r.kind));
     }
     minted
+}
+
+/// What a statement of its own can say: every primitive, and a curve traced by a component the
+/// document can call (a pasted one, `edit::paste`) — a curve of any other sort is the
+/// statement's that made it.
+fn drawable(e: &Elaborated, sk: &Sketch) -> Vec<EntRef> {
+    let mut out = sk.primitives();
+    out.extend((0..sk.curves.len()).filter(|&i| traced(sk, i)
+        && e.program.resolve_component(&sk.curve_defs[sk.curves[i].def as usize].component, None)
+            .is_ok())
+        .map(|i| EntRef::new(EntKind::Curve, i)));
+    out
+}
+
+/// Whether curve `i` is a point of a component traced as a number of it runs, written over what
+/// the component is given and nothing else.
+fn traced(sk: &Sketch, i: usize) -> bool {
+    use crate::model::CurveBody;
+    let cv = &sk.curves[i];
+    let def = &sk.curve_defs[cv.def as usize];
+    matches!(def.body, CurveBody::Exprs { .. } | CurveBody::Trace(_)) && !def.component.is_empty()
+        && !def.home && cv.trim.is_none() && !cv.extrusion && cv.unknowns.is_empty()
 }
 
 /// Everything a statement this reconcile appends will have to *say the name of*.  Small: a
@@ -419,7 +441,7 @@ impl Said<'_> {
 /// A declaration for each new entity, under the name minted for it.
 fn declarations(said: &Said, adds: &mut Vec<StmtKind>, made: &mut Vec<Made>, names: &mut Vec<String>) {
     let sk = said.sk;
-    for r in sk.primitives() {
+    for r in drawable(said.e, sk) {
         let Some(name) = said.minted.get(&r) else { continue };
         let mut d = crate::program::lift_decl(sk, r);
         d.name = syntax::DeclName::Written(syntax::Name::new(name.clone()));
@@ -429,9 +451,25 @@ fn declarations(said: &Said, adds: &mut Vec<StmtKind>, made: &mut Vec<Made>, nam
         d.membership = crate::program::plane_of_entity(sk, r).filter(|_| sk.round(r).is_none())
             .map(|p| syntax::Membership::lifted(syntax::Ref::new(said.name_of(EntRef::frame(p)))))
             .unwrap_or_default();
+        if r.kind == EntKind::Curve {
+            called(&mut d, &|k| said.name_of(k), &sk.curves[r.i()].args);
+        }
         names.push(name.clone());
         made.push(Made::Ent(r));
         adds.push(StmtKind::Decl(d));
+    }
+}
+
+/// A traced curve's call, handed the entities it is written over by the names the document calls
+/// them: `lift_decl` writes them as the sketch numbers them.
+fn called(d: &mut Decl, name: &dyn Fn(EntRef) -> String, args: &[EntRef]) {
+    let Some(syntax::CurveTarget::Anon(i, _)) = d.curve.as_mut().map(|c| &mut c.target) else {
+        return;
+    };
+    for (a, &r) in i.args.iter_mut().zip(args) {
+        a.value = syntax::InstVal::Ref(syntax::Ref::new(name(r)));
+        // an entity goes by position (§4.1)
+        a.label = None;
     }
 }
 

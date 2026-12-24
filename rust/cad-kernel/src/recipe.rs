@@ -411,7 +411,7 @@ fn lowered_node(n: &Lowered,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i6
         }
         pieces.push(piece);
     }
-    chained(&pieces,&n.joins,&n.gaps,first_rolled,floor)
+    chained(&pieces,&n.joins,&n.gaps,[n.pieces.len(),first_rolled],floor)
 }
 
 /// **The whole creases `nodes`' runs are stretches of rolled along `stratum`, each once**, together,
@@ -582,8 +582,9 @@ fn lowered_run(piece: &Run,built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64
 /// walked from its first piece breadth first at the tolerance of its pieces (looser at a rolled
 /// piece's, those from `first_rolled` on, and at a seam's whose two sections stand `gaps` apart),
 /// and the chains set beside one another (`beside`).  A piece that crosses one its chain holds is
-/// not glued to it: it starts a chain of its own, and the two are unioned (`crosses`).
-fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,floor: f64) -> Built {
+/// not glued to it: it starts a chain of its own, and the two are unioned (`crosses`).  The pieces
+/// before `first_corner` are runs and rings.
+fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],[first_corner,first_rolled]: [usize;2],floor: f64) -> Built {
     if joins.iter().flatten().any(|&k| k >= pieces.len()) { return Err(KernelError::failed("recipe: a join names no piece")) }
     if gaps.len() != joins.len() { return Err(KernelError::failed("recipe: a join's gap is not given")) }
     let mut next: Vec<Vec<(usize,f64)>> = vec![Vec::new();pieces.len()];
@@ -603,7 +604,7 @@ fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,
         let mut queue = std::collections::VecDeque::from([first]);
         while let Some(i) = queue.pop_front() {
             for &(k,gap) in &next[i] {
-                if done[k] || crosses(pieces,&next,&held,k,floor) { continue }
+                if done[k] || crosses(pieces,&next,&held,k,first_corner,floor) { continue }
                 done[k] = true;
                 held.push(k);
                 // a rolled piece's cap is cut from its fitted canal: its edges are the cell's
@@ -628,15 +629,18 @@ fn chained(pieces: &[Brep],joins: &[[usize;2]],gaps: &[f64],first_rolled: usize,
 }
 
 /// **Whether piece `k` crosses one of those a chain has `held`** — other than one it is joined to,
-/// or one joined to the same piece it is (the runs of one corner, each in its own section of it):
-/// glued on, the chain would lie twice over what the two share, no solid. A chain going round comes
+/// or one joined to the same corner or rolled piece it is (the runs of one corner, each in its own
+/// section of it; the pieces from `first_corner` on).  Two runs joined to one run or ring are read
+/// as any other two: either side of an edge shorter than their sections are deep, nothing keeps
+/// them apart (a plate's short end, the runs of its long sides meeting past the end's, #952).
+/// Glued on, the chain would lie twice over what the two share, no solid. A chain going round comes
 /// back to itself so where two of its runs end across one another with no corner between them (a
 /// boat's well: its floor's crease and its two sides' rims, a ball's corner each side of the ramp's
 /// foot, and the rims crossing at the stem).
-fn crosses(pieces: &[Brep],next: &[Vec<(usize,f64)>],held: &[usize],k: usize,floor: f64) -> bool {
+fn crosses(pieces: &[Brep],next: &[Vec<(usize,f64)>],held: &[usize],k: usize,first_corner: usize,floor: f64) -> bool {
     let joined = |i: usize,j: usize| next[i].iter().any(|n| n.0 == j);
     let (lo,hi) = pieces[k].bounds();
-    held.iter().filter(|&&i| !joined(i,k) && !next[k].iter().any(|&(m,_)| joined(m,i))).any(|&i| {
+    held.iter().filter(|&&i| !joined(i,k) && !next[k].iter().any(|&(m,_)| m >= first_corner && joined(m,i))).any(|&i| {
         let (a,b) = pieces[i].bounds();
         if (0..3).any(|x| a[x] > hi[x] || lo[x] > b[x]) { return false }
         let size = pieces[i].size().max(pieces[k].size());

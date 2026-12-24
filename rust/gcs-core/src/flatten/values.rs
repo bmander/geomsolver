@@ -77,6 +77,21 @@ fn out_of_reach(name: &str, vals: &Vals, scope: &Scope) -> Option<(Code, String)
     None
 }
 
+/// What a reading of `name` as a number is told besides where `name` is `l.angle` (#46): a line
+/// has no number for which way it points, a relation states it, and the number is the relation's.
+/// Empty for every other name.
+pub(crate) fn bearing_read(name: &str) -> String {
+    match name.strip_suffix(".angle") {
+        Some(l) if !l.is_empty() => {
+            // (one the source cannot write is said by its last part)
+            let l = if crate::syntax::hidden(l) { l.rsplit('.').next().unwrap_or(l) } else { l };
+            format!("; a line's bearing is stated by a relation, `std.front.u angle(th) {l}`, and \
+                     read as that relation's own number, `th`")
+        }
+        _ => String::new(),
+    }
+}
+
 /// What a `when` asks the walk about names that are not numbers (#267): what one stands for,
 /// as one absolute name, and the faces one names.
 pub(super) trait Names {
@@ -283,7 +298,7 @@ fn claimed(
             None => {
                 let (code, e) = out_of_reach(&name, env, scope).unwrap_or_else(|| (Code::E101,
                     format!("`{name}` is not a number here: a claim over values compares the \
-                             numbers the document names")));
+                             numbers the document names{}", bearing_read(&name))));
                 return Err(said(code, e));
             }
             Some(Aff { free: Some(u), .. }) => {
@@ -318,7 +333,8 @@ fn measured(text: &str, c: &Cond, env: &Vals, scope: &Scope)
             None => {
                 let (code, e) = out_of_reach(&name, env, scope).unwrap_or_else(|| (Code::E101,
                     format!("`{name}` is not a number here: a claim compares the numbers the \
-                             document names and what it measures of the solved drawing")));
+                             document names and what it measures of the solved drawing{}",
+                             bearing_read(&name))));
                 return Err(said(code, e));
             }
             Some(Aff { free: Some(u), .. }) => {
@@ -436,7 +452,7 @@ fn unbound_read<T: Table + ?Sized>(n: &str, env: &T, declared: &BTreeMap<String,
             return format!("`{owner}` has {has}, not `{member}`");
         }
     }
-    format!("`{n}` is not a number here — nothing in scope gives it one")
+    format!("`{n}` is not a number here — nothing in scope gives it one{}", bearing_read(n))
 }
 
 /// The words a text reading a definition that did not work out is refused in (#824): marked by
@@ -528,34 +544,48 @@ fn fold(sub: &str, text: &str, units: Units) -> Result<String, String> {
 ///
 /// At identifier boundaries, so `flank` in `cos(flank)` is replaced and the `flank` inside
 /// `flank_out` is not; and parenthesised, so a negative value does not change what binds to what.
-/// `held` is what each face family's running number is (`Held`, `of_vals_in`).
+/// `known` is what each unknown a value may be affine in is (`Known`, `of_vals_in`).
 pub(super) fn substitute_in<T: Table + ?Sized>(
     text: &str,
     vals: &T,
     units: Units,
-    held: &BTreeMap<String, (crate::units::Dim, f64)>,
+    known: Known,
 ) -> String {
-    substitute_with(text, of_vals_in(vals, units, held))
+    substitute_with(text, of_vals_in(vals, units, known))
 }
 
-/// No running number held: what every scope outside a face family's station reads.
-static NO_HELD: BTreeMap<String, (crate::units::Dim, f64)> = BTreeMap::new();
+/// What the names a value is affine in are, wherever the value is read: a call's formals hold the
+/// value and not the name, so only this says the name's dimension there.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Known<'a> {
+    /// Each face family's running number (`Held::names`).
+    held: Option<&'a BTreeMap<String, (crate::units::Dim, f64)>>,
+    /// Each unknown declared (`Walk::unknowns`): a `param` of no value, a formal left unbound.
+    unknowns: Option<&'a BTreeMap<String, crate::model::Declared>>,
+}
+
+impl Known<'_> {
+    fn dim(&self, name: &str) -> Option<crate::units::Dim> {
+        self.held.and_then(|h| h.get(name)).map(|h| h.0)
+            .or_else(|| self.unknowns.and_then(|u| u.get(name)).map(|u| u.dim))
+    }
+}
 
 /// What a word stands for in `vals`, as text: a number, parenthesised; a value affine in the
 /// drawing's unknown (a formal left unbound, or a `param` over one) as `(m * name + c)`, or
 /// the bare name when that is all it is.  `tau` and `turn` are `expr::CONSTANTS` now, and an
 /// angle rather than a number that happens to be 360, so they are left for the evaluator.
 fn of_vals<T: Table + ?Sized>(vals: &T, units: Units) -> impl Fn(&str) -> Option<String> + '_ {
-    of_vals_in(vals, units, &NO_HELD)
+    of_vals_in(vals, units, Known::default())
 }
 
-/// `of_vals`, knowing what each face family's running number is (`Held`): a value affine in one
-/// of another dimension (`24mm − 12mm·s`, `s` a plain number) writes its coefficient with the
-/// dimension the two differ by, since the number reads the name as what it is.
+/// `of_vals`, knowing what each unknown is (`Known`): a value affine in one of another dimension
+/// (`24mm − 12mm·s`, `s` a plain number) writes its coefficient with the dimension the two differ
+/// by, since the number reads the name as what it is.
 fn of_vals_in<'a, T: Table + ?Sized>(
     vals: &'a T,
     units: Units,
-    held: &'a BTreeMap<String, (crate::units::Dim, f64)>,
+    known: Known<'a>,
 ) -> impl Fn(&str) -> Option<String> + 'a {
     move |w| {
         let a = vals.value(w)?;
@@ -565,31 +595,18 @@ fn of_vals_in<'a, T: Table + ?Sized>(
             return Some(format!("({})", a.dim.number_text(v, units)));
         }
         let n = a.free.as_ref()?;
-        if let Some(&(dim, _)) = held.get(n) {
-            let k = a.dim.div(dim);
-            let m = if k.is_scalar() { crate::syntax::num(a.m) } else { k.number_text(a.m, units) };
-            return Some(match (a.m == 1.0 && k.is_scalar(), a.c == 0.0) {
-                (true, true) => n.clone(),
-                (_, true) => format!("({m} * {n})"),
-                _ => format!("({m} * {n} + {})", a.dim.number_text(a.c, units)),
-            });
-        }
         // the constant is of the whole's dimension, so it says so as a number does above, or
         // `(-0.25 * m + 0)` adds a plain number to a length once `m: Length` is written in; and
-        // the coefficient of what the whole and the name differ by, where the table knows the
-        // name's (`bm * L * B * 40mm`, a fourth power of length over a length)
-        let named = vals.value(n).filter(|f| f.free.as_ref() == Some(n) && f.m == 1.0
-                                            && f.c == 0.0).map(|f| a.dim.div(f.dim));
-        let m = match named {
-            Some(k) if !k.is_scalar() => k.number_text(a.m, units),
-            _ => crate::syntax::num(a.m),
-        };
-        Some(if a.m == 1.0 && a.c == 0.0 {
-            n.clone()
-        } else if a.c == 0.0 {
-            format!("({m} * {n})")
-        } else {
-            format!("({m} * {n} + {})", a.dim.number_text(a.c, units))
+        // the coefficient of what the whole and the name differ by (`bm * L * B * 40mm`, a fourth
+        // power of length over a length), the name's read where it is declared or in the table
+        let dim = known.dim(n).or_else(|| vals.value(n)
+            .filter(|f| f.free.as_ref() == Some(n) && f.m == 1.0 && f.c == 0.0).map(|f| f.dim));
+        let k = dim.map(|d| a.dim.div(d)).filter(|k| !k.is_scalar());
+        let m = k.map_or_else(|| crate::syntax::num(a.m), |k| k.number_text(a.m, units));
+        Some(match (a.m == 1.0 && k.is_none(), a.c == 0.0) {
+            (true, true) => n.clone(),
+            (_, true) => format!("({m} * {n})"),
+            _ => format!("({m} * {n} + {})", a.dim.number_text(a.c, units)),
         })
     }
 }
@@ -700,6 +717,11 @@ pub(crate) fn substitute_with(text: &str, of: impl Fn(&str) -> Option<String>) -
 }
 
 impl<'a> Walk<'a> {
+    /// What the unknowns a value may be affine in are (`Known`).
+    pub(super) fn known(&self) -> Known<'_> {
+        Known { held: Some(&self.held.names), unknowns: Some(&self.unknowns) }
+    }
+
     /// A text with what `substitute` writes in, and — in the symbolic mode — every name that
     /// came to text (`Sym::texts`, looked up through the scope's prefixes like any other name)
     /// written in as well.  A kept text was itself substituted when it was kept, so one pass
@@ -710,7 +732,7 @@ impl<'a> Walk<'a> {
         if self.sym.is_none() && self.held.texts.is_empty() {
             return text.to_string();
         }
-        let of = of_vals_in(vals, self.units, &self.held.names);
+        let of = of_vals_in(vals, self.units, self.known());
         substitute_with(text, |w| of(w).or_else(|| self.kept(w, scope)))
     }
 
@@ -721,7 +743,7 @@ impl<'a> Walk<'a> {
         if self.held.names.is_empty() {
             return None;
         }
-        let of = of_vals_in(vals, self.units, &self.held.names);
+        let of = of_vals_in(vals, self.units, self.known());
         let sub = substitute_with(text, |w| of(w).or_else(|| self.kept(w, scope)));
         expr::parse_in(&sub, self.units)
             .is_ok_and(|p| p.body.deps().iter().any(|n| self.held.names.contains_key(n)))
@@ -744,11 +766,12 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) -> Option<String> {
-        if self.station(scope).is_none() || !reads_geometry(text, self.units) {
+        if self.in_station(scope).is_none() || !reads_geometry(text, self.units) {
             return None;
         }
         let own = scope.prefix();
-        let of = of_vals_in(vals, self.units, &self.held.names);
+        let known = Known { held: Some(&self.held.names), unknowns: Some(&self.unknowns) };
+        let of = of_vals_in(vals, self.units, known);
         // the dotted names nothing numeric here answers: the geometry read, each keyed under
         // the copy reading it
         let geometry: BTreeMap<String, String> = expr::parse_in(text, self.units).ok()?.body
@@ -804,7 +827,7 @@ impl<'a> Walk<'a> {
         // a dotted name read in a body (`t.w`, a nested instance's unknown) is made absolute
         // under the instance it is read in; `resolve` judges whether it names anything
         let own = scope.instance_prefix();
-        let of = of_vals_in(vals, self.units, &self.held.names);
+        let of = of_vals_in(vals, self.units, self.known());
         let sub = substitute_with(text, |w| {
             of(w).or_else(|| self.kept(w, scope)).or_else(|| {
                 let dotted = !own.is_empty() && w.contains('.') && reads.contains(w)
@@ -834,7 +857,7 @@ impl<'a> Walk<'a> {
 
     /// The prefix of the face family's station `scope` stands in, where it stands in one.  A
     /// declared parameter is held too, and is no station's: what it runs is the drawing.
-    pub(super) fn station(&self, scope: &Scope) -> Option<String> {
+    pub(super) fn in_station(&self, scope: &Scope) -> Option<String> {
         self.held.names.keys().filter(|h| !self.parameters.contains_key(*h))
             .map(|h| crate::model::station_prefix(h))
             .find(|p| scope.instance_prefix().starts_with(p.as_str()))

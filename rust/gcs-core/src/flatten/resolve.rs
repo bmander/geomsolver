@@ -2136,7 +2136,7 @@ impl<'a> Walk<'a> {
             // a face family's station reads the geometry it was given as a traced body does
             // (#243 L1): held as that geometry stands at each station, never an unknown — but
             // not its own, which its solve moves
-            let station = self.station(&sc);
+            let station = self.in_station(&sc);
             match self.look(alias).raw(&r, &sc) {
                 Some((abs, rest)) if !rest.is_empty() && !self.group_names.contains(&abs)
                     && station.is_some() =>
@@ -2160,7 +2160,7 @@ impl<'a> Walk<'a> {
                         format!(
                             "`{name}` is a number of the geometry, which only a traced body's \
                              dimension reads (§6.5); here state the relation (`equal`, `radius`) \
-                             or pass a number"
+                             or pass a number{}", super::values::bearing_read(&name)
                         ),
                     );
                 }

@@ -54,7 +54,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   after the bounds (a `Choice`, one budget of `STEER_ROUNDS`), from the start and then the
   solution, kept only where it solves and holds, and where crossing one point at a time leaves
   one broken — a figure turned over, its orientations broken together — the block search runs
-  as for a bound; still broken, `success` false, status **`ORIENTATION_BROKEN`** (7, "a stated orientation
+  as for a bound; still broken, **the rest of the figure follows the point carried** (#1056,
+  `System::led`: a corner level with another is brought back by it, and is solved in a block of
+  one root): each broken choice's point, bound or orientation, is stood where it holds and held
+  there, the drawing solved as near as it comes and then let go and solved, kept only where it
+  solves and every choice holds (`a_figure_follows_the_corner_a_choice_carries`); still broken,
+  `success` false, status **`ORIENTATION_BROKEN`** (7, "a stated orientation
   does not hold"; a broken bound is said first), `Diagnosis::orientations_violated` (keys; report
   `orientationsViolated`), the CLI's `orientation broken: ccw(a, b, x)`
   (`report::orientation_text`).  `PlanSolver::solve` replays a stated choice as stated over its
@@ -79,8 +84,13 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   Angle hint(318)`, or an unbound formal) is `syntax::Arg::Tie` seeded by the declaration
   (flattener; a `hint(t:)` beside it is refused in `assemble`), then
   `Arg::Shared`, which `Sketch::add` turns into one `Param` per name (`Sketch::shared`, a
-  `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise, and
-  for a name a dimension also reads: `Fault::Place`). `remove` retires it with its last owner;
+  `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise).
+  **A name a dimension also reads is the same `Param`** (#243, [0.270]), whichever came first
+  (`Sketch::add`, `expr::free_param`), scaled as the place is and kept while either reads it
+  (`Sketch::places`); the two must be one kind of number, a curve's own running number or a bare one
+  (`constraints::place_reads`, `Fault::Place`, E040).  `Sketch::unknown_named` finds either; a
+  component's formal that is only a place is an unbound formal as any is (`parts::instances`), no
+  freedom of the definition's own (E108).  `remove` retires it with its last owner;
   `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
   **A place tied to it by a number is derived, never a row** (#75): `t == s + 120deg` (`Arg::Tie`'s
   `m`, `c`; the JSON's `times`, `plus`) owns a `Param` of its own that `Sketch::ties` works out

@@ -1,23 +1,30 @@
 //! **Where a face of a solid lies**, read off the solved drawing (#162 F5): the numeric twin of
 //! the set `flatten::faces` makes of the face — a cap the profile's plane at its extent, a side
-//! over a straight edge the plane through the edge along the profile's normal — for a gesture
-//! to seed a plane on it, and to find one lying there already.
+//! over a straight edge the plane through the edge along the profile's normal, and of what a
+//! revolution's edge sweeps the plane touching it where it is asked — for a gesture to seed a plane on it, and to find one lying there already.
 
-use crate::model::{EntKind, SolidDef, Sketch};
+#[allow(unused_imports)]
+use crate::fmath::Det;
+use crate::model::{EntKind, EntRef, Sense, SolidDef, Sketch};
 use crate::plane::Basis;
-use crate::space::{add, scale, sub};
+use crate::space::{add, cross, dot, scale, sub};
 
 /// The surface a face lies on: a frame in it (`u`, `v` along it, `o` on it) and the face's
-/// middle, where a sketch on it starts when nothing says where.
+/// middle, where a sketch on it starts when nothing says where.  Of a curved face the frame is the
+/// plane touching it at `o`, and `middle` is `o`.
 #[derive(Clone, Copy, Debug)]
 pub struct Carrier {
     pub basis: Basis,
     pub middle: [f64; 3],
+    /// Whether the face lies in the frame's plane, wherever it is touched.
+    pub flat: bool,
 }
 
 /// The carrier of the face `path` of object `solid` — the path the face is named by (`b0.near`,
-/// `body.b0.far`, `b0.ab`), the object's own name first — or why it has none.
-pub fn carrier(sk: &Sketch, solid: usize, path: &str) -> Result<Carrier, String> {
+/// `body.b0.far`, `b0.ab`), the object's own name first — or why it has none.  A curved face's is
+/// read at the point of it nearest `near`, or at its middle.
+pub fn carrier(sk: &Sketch, solid: usize, path: &str, near: Option<[f64; 3]>)
+    -> Result<Carrier, String> {
     let object = sk.solids.get(solid).ok_or("there is no such solid")?;
     let rest = path.strip_prefix(&format!("{}.", object.name))
         .ok_or_else(|| format!("`{path}` is no face of `{}`", object.name))?;
@@ -45,36 +52,133 @@ pub fn carrier(sk: &Sketch, solid: usize, path: &str) -> Result<Carrier, String>
     if !steps.is_empty() {
         return Err(format!("`{path}` names no face"));
     }
-    let SolidDef::Prism { face: fi, from, to, draft } = &sk.solids[at].def else {
-        return Err(format!("`{path}`: only a prism's faces are drawn on yet"));
+    let solid = &sk.solids[at].def;
+    let (SolidDef::Prism { face: fi, .. } | SolidDef::Revolve { face: fi, .. }) = solid else {
+        return Err(format!("`{path}`: only a prism's and a revolution's faces are drawn on yet"));
     };
     let f = &sk.faces[*fi as usize];
     let unit = (sk.extent() / 256.0).max(super::REPORT_UNIT);
     let poly = super::face_poly(sk, *fi as usize, unit)
         .ok_or_else(|| format!("`{path}`: its profile is no face to draw on"))?;
+    // the edge of the profile, or of a hole in it, that swept the face
+    let swept = || {
+        f.edges.iter().zip(&f.edge_names)
+            .chain(f.holes.iter().flat_map(|h| h.edges.iter().zip(&h.edge_names)))
+            .find_map(|(e, n)| (n == face).then_some(*e))
+            .ok_or_else(|| format!("`{path}` names no face"))
+    };
     let profile = poly.basis;
     let n = profile.normal();
+    let SolidDef::Prism { from, to, draft, .. } = solid else {
+        return turned(sk, solid, swept()?, &poly, near).map_err(|why| format!("`{path}` {why}"));
+    };
     let (lo, hi) = (from.value.min(to.value), from.value.max(to.value));
     match *face {
         "near" | "far" => {
             let d = if *face == "near" { hi } else { lo };
             let (cx, cy) = super::ring_centroid(&poly.pts);
             let middle = add(profile.lift(cx, cy), scale(n, d));
-            Ok(Carrier { basis: Basis { o: add(profile.o, scale(n, d)), ..profile }, middle })
+            Ok(Carrier { basis: Basis { o: add(profile.o, scale(n, d)), ..profile }, middle,
+                         flat: true })
         }
         _ if draft.is_some() => Err(format!("`{path}` is a drafted side: sketch on a cap")),
-        edge => {
-            let k = f.edge_names.iter().position(|e| e == edge)
-                .ok_or_else(|| format!("`{path}` names no face"))?;
-            let e = f.edges[k];
-            if e.kind != EntKind::Line {
-                return Err(format!("`{path}` is a curved side: sketch on a flat one"));
+        _ => match swept()? {
+            e if e.kind == EntKind::Line => {
+                let l = &sk.lines[e.i()];
+                let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
+                let u = crate::plane::unit(sub(b, a))
+                    .ok_or_else(|| format!("`{face}` has no length"))?;
+                let middle = add(scale(add(a, b), 0.5), scale(n, (lo + hi) / 2.0));
+                Ok(Carrier { basis: Basis { u, v: n, o: a }, middle, flat: true })
             }
-            let l = &sk.lines[e.i()];
-            let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
-            let u = crate::plane::unit(sub(b, a)).ok_or_else(|| format!("`{edge}` has no length"))?;
-            let middle = add(scale(add(a, b), 0.5), scale(n, (lo + hi) / 2.0));
-            Ok(Carrier { basis: Basis { u, v: n, o: a }, middle })
-        }
+            _ => Err(format!("`{path}` is a curved side: sketch on a flat one")),
+        },
     }
+}
+
+/// A circle or an arc of a profile, in the profile's plane: its centre, its radius and the
+/// direction of its middle from the centre.
+struct RoundEdge {
+    center: (f64, f64),
+    radius: f64,
+    middle: (f64, f64),
+}
+
+fn round(sk: &Sketch, e: EntRef) -> Option<RoundEdge> {
+    let (center, radius, mid) = match e.kind {
+        EntKind::Circle => (sk.circles[e.i()].center, sk.circles[e.i()].radius, 0.0),
+        EntKind::Arc => {
+            let (a, b) = sk.arc_angles(e.i());
+            (sk.arcs[e.i()].center, sk.arcs[e.i()].radius, (a + b) / 2.0)
+        }
+        _ => return None,
+    };
+    let (sin, cos) = mid.dsin_cos();
+    Some(RoundEdge { center: sk.point_xy(center as usize), middle: (cos, sin),
+                     radius: sk.params[radius as usize].value.abs() })
+}
+
+/// **Where the plane touching what a revolution's edge sweeps stands** (#162 F5): at the point of
+/// the face nearest `near` — read in the half plane through the axis `near` stands in, where the
+/// face is the edge itself — with `u` round the axis and `v` along the edge.  A line square to the
+/// axis sweeps a flat.  In words that follow the face's name, why there is none.
+fn turned(sk: &Sketch, solid: &SolidDef, edge: EntRef, poly: &super::profile::FacePoly,
+          near: Option<[f64; 3]>) -> Result<Carrier, String> {
+    let SolidDef::Revolve { face, axis, sweep, sense } = solid else { unreachable!("a revolution") };
+    let b = &poly.basis;
+    let line = sk.revolve_axis(*face, *axis).map(|(p, q)| (b.lift(p.0, p.1), b.lift(q.0, q.1)));
+    let (a, d) = line.and_then(|(p, q)| Some((p, crate::plane::unit(sub(q, p))?)))
+        .ok_or("turns about no line of its profile's plane")?;
+    // the profile's own half plane: `side` from the axis toward the profile
+    let (cx, cy) = super::ring_centroid(&poly.pts);
+    let side = cross(d, b.normal());
+    let side = if dot(sub(b.lift(cx, cy), a), side) < 0.0 { scale(side, -1.0) } else { side };
+    let meridian = |p: (f64, f64)| {
+        let q = sub(b.lift(p.0, p.1), a);
+        [dot(q, d), dot(q, side)]
+    };
+    // the half plane `near` stands in, and where in it; with nothing said, the middle of the turn
+    let (out, at) = match near.map(|p| sub(p, a)) {
+        Some(q) => {
+            let along = dot(q, d);
+            let off = sub(q, scale(d, along));
+            (crate::plane::unit(off), Some([along, dot(off, off).sqrt()]))
+        }
+        None => (None, None),
+    };
+    let half = if *sense == Sense::Cw { -0.5 } else { 0.5 } * sweep.value;
+    let (sin, cos) = half.dsin_cos();
+    let out = out.unwrap_or_else(|| add(scale(side, cos), scale(cross(d, side), sin)));
+    // the edge's own point nearest there, and its direction
+    let (o, along) = match edge.kind {
+        EntKind::Line => {
+            let l = &sk.lines[edge.i()];
+            let [p, q] = [l.p1, l.p2].map(|p| meridian(sk.point_xy(p as usize)));
+            let v = [q[0] - p[0], q[1] - p[1]];
+            let len = v[0].dhypot(v[1]);
+            if !(len > 0.0) { return Err("is swept by a line of no length".into()); }
+            // run so the plane faces away from the axis
+            let v = v.map(|x| x / if v[0] < 0.0 { -len } else { len });
+            let t = at.map_or(if q[0] < p[0] { -len } else { len } / 2.0, |m| (m[0] - p[0]) * v[0] + (m[1] - p[1]) * v[1]);
+            ([p[0] + t * v[0], p[1] + t * v[1]], v)
+        }
+        _ => {
+            let r = round(sk, edge).ok_or("is swept by a curve that is no circle: sketch on a flat \
+                                           face or a round one")?;
+            let c = meridian(r.center);
+            let mid = meridian((r.center.0 + r.middle.0, r.center.1 + r.middle.1));
+            let mid = [mid[0] - c[0], mid[1] - c[1]];
+            let w = at.map_or(mid, |m| [m[0] - c[0], m[1] - c[1]]);
+            let len = w[0].dhypot(w[1]);
+            let w = if len > 0.0 { w.map(|x| x / len) } else { mid };
+            ([c[0] + r.radius * w[0], c[1] + r.radius * w[1]], [w[1], -w[0]])
+        }
+    };
+    let flat = edge.kind == EntKind::Line && along[0].abs() < 1e-12;
+    if edge.kind == EntKind::Line && !flat && o[1].abs() <= 1e-9 * o[0].abs().max(1.0) {
+        return Err("comes to a point there, where no one plane touches it".into());
+    }
+    let place = |q: [f64; 2]| add(scale(d, q[0]), scale(out, q[1]));
+    let o = add(a, place(o));
+    Ok(Carrier { basis: Basis { u: cross(d, out), v: place(along), o }, middle: o, flat })
 }

@@ -509,13 +509,13 @@ curve has its Jacobian in the profile's columns against central differences; and
   shared control points meet.  Its curve at a plane's roll is planar when its items lie in
   parallel planes; the plane's equations then repeat what the rails say (said twice, consistent).
   A sheet is mirrored by name (`port mirrored(front)`, [0.238], [language.md](language.md)).
-  **Its curve starts where the sheet is** ([0.267], `entities::sheet_seeds`): once the planes are
+  **Its curve starts where the sheet is** ([0.271], `entities::sheet_seeds`): once the planes are
   placed, each control point goes to where its rail is at the number it is read at — that number's
   seed where it is an unknown, `skin at s` with `s: hint(0.69)` — and a contact with that curve
   whose place along it nothing wrote (`Elab::sought`) is sought again there.  Minted at the first
   item, the curve lay at the keel, a contact with it was compiled on the span nearest its point
   *there*, and the solve that followed met the point on that span's cubic run on past its knots.
-  **Two contacts with rails of one sheet share a number** ([0.267], `infer::one_basis`): splines
+  **Two contacts with rails of one sheet share a number** ([0.271], `infer::one_basis`): splines
   over one basis are one place's to read, so `coincident(t == s)` a rail and `skin at s` are.
   Gates: `sheets_over_curves::a_sheet_is_read_where_a_height_finds_it`,
   `sheets_over_curves::a_contact_with_a_sheets_curve_starts_on_the_span_it_is_on`.
@@ -650,7 +650,11 @@ curve has its Jacobian in the profile's columns against central differences; and
   (`locus::settle`, `Home::Lost`), so the next start is tried; one collinear with its points apart
   is kept only where no start does better. A body's point with no seed starts where a drawing's
   does, apart from every other (`entities::scatter`): started together, two points the rows treat
-  alike never part. `trace::an_unseeded_cell_never_folds_flat`. Continuity carries the branch
+  alike never part. `trace::an_unseeded_cell_never_folds_flat`. **A body with no home says so**
+  (#46, W121): `cold_start` gives why (`locus::Homeless`: no start met the rows, or only one astray
+  of a predicate), and `solid_diagnostics` reads each curve's where the drawing is solved
+  (`Sketch::curve_homeless`, `program::traced::homeless`); a body stating a rate says its own
+  (`rate_reach`). `trace::a_traced_body_with_no_home_is_said`. Continuity carries the branch
   elsewhere — one warm-started march, and a body with predicates never trusts a direct solve *from
   the seeds* at the target. A carried
   branch is **kept**: each contact's pose is remembered and the next evaluation *resumes*,

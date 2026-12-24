@@ -827,7 +827,7 @@ y := Leaned(l)
     read(&src("0"));
 }
 
-/// **A part placed by two of its axes inside a component states nothing twice** ([0.267],
+/// **A part placed by two of its axes inside a component states nothing twice** ([0.271],
 /// `parts::stands_over`): the frame an instance stands in is held square by a row of the
 /// language's own, which two axes stated along square directions say already, so
 /// `t.std.top aligned std.top` was a false E109 in a component where it is the usual mate at the

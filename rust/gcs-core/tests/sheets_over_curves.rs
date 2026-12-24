@@ -418,7 +418,7 @@ over := spline(image, low)
     }
 }
 
-/// **A component draws a sheet's curve in a plane of its own** ([0.267]): `rail := side at v` in a
+/// **A component draws a sheet's curve in a plane of its own** ([0.271]): `rail := side at v` in a
 /// component's level, whose control points are held by three rows on two unknowns each, the third
 /// saying that the curve lies in the level (`parts::stands_over`).  It was a false E109.  The
 /// component's body, over its own running number, is the half the document's own statements make.
@@ -448,7 +448,7 @@ h := Half({{side: side}})
     assert!((got - want).abs() < 1e-9 * want, "{got} against {want}");
 }
 
-/// **A place a sheet is read at may be found** ([0.267]): `port at s` with `s` unknown, read by
+/// **A place a sheet is read at may be found** ([0.271]): `port at s` with `s` unknown, read by
 /// every rail of the sheet and by the point on one that finds it.  The rails are splines over one
 /// basis, so they share the place (`infer::one_basis`), and the curve starts at the sheet where
 /// `s`'s seed is (`entities::sheet_seeds`): the level 14.6 up a 20 high sheet is found from a
@@ -478,7 +478,7 @@ in lv {{
     }
 }
 
-/// **A contact with a sheet's curve starts on the span it is on** ([0.267]): a sheet over a short
+/// **A contact with a sheet's curve starts on the span it is on** ([0.271]): a sheet over a short
 /// curve low down and a curve ten times as long up it, read near the top, and a point six tenths
 /// along the curve there, its place on it written nowhere.  The place is sought as the relation is
 /// stated, where the curve has the lower one's control points and the point is past its end, and
@@ -528,7 +528,7 @@ in lv {
     assert!((0.4..0.7).contains(&starts), "it starts at {starts}, and ends at {ends}");
 }
 
-/// **A reading of a sheet ends where its block does** ([0.267]): `in lv { sec := side at v }` on
+/// **A reading of a sheet ends where its block does** ([0.271]): `in lv { sec := side at v }` on
 /// one line.  The number ran to the line's end, the brace with it, and the block never closed.
 #[test]
 fn a_sheets_curve_is_read_in_a_block_on_one_line() {

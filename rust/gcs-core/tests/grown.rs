@@ -371,7 +371,7 @@ fn a_cylinder_cut_aslant_grown_past_its_curvature_is_built_exactly() {
     assert!((v + 0.072066840388743).abs() <= 1e-6, "{v}");
 }
 
-/// **A body shrunk is rounded between the faces it lines** ([0.267], `shelled::face_names`): the
+/// **A body shrunk is rounded between the faces it lines** ([0.271], `shelled::face_names`): the
 /// block 40 × 24 × 12 shrunk by 2, a block 36 × 20 × 8, one upright of it rounded to 3 by the names
 /// the block's own walls have.  Its faces had none, and a round between them was refused.
 #[test]
