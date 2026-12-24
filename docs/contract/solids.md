@@ -480,6 +480,20 @@ placement carries inside the blank; CLI test readers zero the offset.
   claim decided within the faceting is **undecided**, a third answer.  The implicit min/max
   reading of a term is only a lower bound for a difference, so it culls; the answer is piece
   against piece.
+  **A clearance the faceting leaves undecided is read again finer near the closest approach**
+  (#904 A17, `clear/finer.rs`): the B-rep faces with a facet within the gap and twice the
+  uncertainty of the other solid are the only ones the closest approach can be on, so they alone
+  are meshed again (`EvaluatedSolid::finer`, `cad_kernel::mesh_faces`, kept by the shape for every
+  pose that reads them), each round to a quarter of the last one's sag, until the claim settles or
+  the budget is spent (`ROUNDS`, `PIECES`). Boundaries apart by more than they stray are disjoint,
+  and which side the material is on is read at a corner of each farther from the other than its
+  facets stray; common material is a corner of one behind the other's nearest face by more than
+  they stray. One still undecided says how near the surfaces it was read, one with no exact B-rep
+  in hand (a field's reading, a host's mesh) why it was not. Containment and a fit are not read
+  finer. `solid_claim.rs`'s `a_clearance_below_the_faceting_is_read_finer_until_it_settles` (a
+  shaft in its bore, each way, against the closed form),
+  `a_solid_inside_another_is_not_clear_of_it_read_finer`, and in the slow tier
+  `a_planetarys_meshes_are_clear_as_they_roll`.
   **And where** (`clear::Nearest`): the face of each solid by its public path
   (`vocab::public_path`: `near_screw[1].post.rim`) and a world point on each — where two apart
   come nearest, of pairs as near the two facing most squarely; one point where boundaries touch or

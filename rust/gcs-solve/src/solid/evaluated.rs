@@ -5,7 +5,7 @@ use crate::{
     csg::{self, Edge, Piece},
     mesh,
 };
-use std::{cell::OnceCell, collections::BTreeSet};
+use std::{cell::{OnceCell, RefCell}, collections::BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocalPoint(pub [f64; 3]);
@@ -188,8 +188,19 @@ struct Shape {
     face_edges: OnceCell<Vec<mesh::FaceEdge>>,
     /// Its mesh as a renderer draws it (`mesh::drawn`): names nothing, so shared by a rename.
     drawn: OnceCell<std::rc::Rc<mesh::Drawn>>,
+    /// Its B-rep's faces read finer than its facets (`EvaluatedSolid::finer`), by face and round:
+    /// every pose of a claim's sweep reads the same few.
+    finer: RefCell<BTreeMap<(u32, u32), Option<std::rc::Rc<Finer>>>>,
     /// Why it is not the solid's exact build, where it is not (`EvaluatedSolid::unbuilt`, #762).
     unbuilt: Option<Unbuilt>,
+}
+
+/// One face of an exact solid's B-rep meshed finer than the solid's facets, in the solid's own
+/// coordinates, and how far those pieces may stand from the face.
+#[derive(Debug)]
+pub(crate) struct Finer {
+    pub pieces: Vec<Piece>,
+    pub error: f64,
 }
 
 const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -274,6 +285,7 @@ impl Shape {
                 segs: e.segs.clone(),
             }).collect())),
             drawn: kept(self.drawn.get().cloned()),
+            finer: RefCell::default(),
         }
     }
 }
@@ -440,6 +452,7 @@ impl EvaluatedSolid {
             ray_indices: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
+            finer: RefCell::default(),
             unbuilt: why,
         }))
     }
@@ -563,6 +576,7 @@ impl EvaluatedSolid {
             ray_indices: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
+            finer: RefCell::default(),
             unbuilt: None,
         }))
     }
@@ -627,6 +641,7 @@ impl EvaluatedSolid {
             ray_indices: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
+            finer: RefCell::default(),
             unbuilt: why,
         }))
     }
@@ -725,6 +740,7 @@ impl EvaluatedSolid {
             ray_indices: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
+            finer: RefCell::default(),
             unbuilt: None,
         }))
     }
@@ -1145,16 +1161,7 @@ impl EvaluatedSolid {
             translate_csg(&mut csg, delta);
             return (csg, translate_pieces(other.boundary(), delta));
         }
-        // other's own coordinates to the world, moved there, and into this solid's own
-        let point = |p: [f64; 3]| {
-            let w = other.to_world(LocalPoint(p)).0;
-            let w = pose.as_ref().map_or(w, |m| m.point(w));
-            self.to_local(WorldPoint(w)).0
-        };
-        let vector = |n: [f64; 3]| {
-            let w = other.vector_to_world(n);
-            self.vector_to_local(pose.as_ref().map_or(w, |m| m.vector(w)))
-        };
+        let (point, vector) = self.rebasing(other, pose);
         // one reflected and the other not, the motion between them reflects: wound back (#578)
         let flip = self.improper() != other.improper();
         for p in &mut csg.prims {
@@ -1167,14 +1174,82 @@ impl EvaluatedSolid {
                 f.n = vector(f.n);
             }
         }
-        let pieces = other.boundary().iter().map(|q| {
+        let pieces = self.rebased(other, pose, other.boundary().iter());
+        (csg, pieces)
+    }
+    /// What carries a point and a vector of `other`'s own coordinates into this solid's own: to the
+    /// world, moved there by `pose`, and back.
+    fn rebasing<'s>(&'s self, other: &'s Self, pose: Option<crate::envelope::Motion>)
+        -> (impl Fn([f64; 3]) -> [f64; 3] + 's, impl Fn([f64; 3]) -> [f64; 3] + 's) {
+        let point = move |p: [f64; 3]| {
+            let w = other.to_world(LocalPoint(p)).0;
+            let w = pose.as_ref().map_or(w, |m| m.point(w));
+            self.to_local(WorldPoint(w)).0
+        };
+        let vector = move |n: [f64; 3]| {
+            let w = other.vector_to_world(n);
+            self.vector_to_local(pose.as_ref().map_or(w, |m| m.vector(w)))
+        };
+        (point, vector)
+    }
+    /// `pieces`, of `other`'s own coordinates, in this solid's own, `other` moved by `pose` first.
+    pub(crate) fn rebased<'p>(&self, other: &Self, pose: Option<crate::envelope::Motion>,
+                              pieces: impl Iterator<Item = &'p Piece>) -> Vec<Piece> {
+        let (point, vector) = self.rebasing(other, pose);
+        let flip = self.improper() != other.improper();
+        pieces.map(|q| {
             let mut pts: Vec<[f64; 3]> = q.pts.iter().map(|&x| point(x)).collect();
             if flip {
                 pts.reverse();
             }
             Piece { pts, n: vector(q.n), ..q.clone() }
-        }).collect();
-        (csg, pieces)
+        }).collect()
+    }
+    /// What the document calls it (`Sketch::solid_name`).
+    pub(crate) fn called(&self) -> String {
+        self.shape.called()
+    }
+    /// The face of its B-rep piece `k` of its boundary lies on; `None` for a solid whose B-rep is
+    /// not in hand — one read from its field, its facet term, or a host's mesh of its build.
+    pub(crate) fn brep_face(&self, k: usize) -> Option<u32> {
+        let (_, faces) = self.shape.exact.as_ref()?;
+        faces.get(k).copied()
+    }
+    /// **Face `face` of its B-rep read finer than its facets** (#904 A17): meshed to a sag
+    /// `FINER^round` of the solid's own, once for the shape however often it is placed.  Its error
+    /// is that sag, or what the mesher measured or the B-rep's own edges stray where that is more.
+    /// `None` where the B-rep is not in hand or the mesher refuses the face.
+    pub(crate) fn finer(&self, face: u32, round: u32) -> Option<std::rc::Rc<Finer>> {
+        let (exact, faces) = self.shape.exact.as_ref()?;
+        if let Some(found) = self.shape.finer.borrow().get(&(face, round)) {
+            return found.clone();
+        }
+        let read = || {
+            let (b, mm) = (&exact.brep, exact.mm);
+            let sag = self.sagitta() * FINER.powi(round as i32);
+            let bar = (sag * mm).min(BREP_RELATIVE_SAG * b.size());
+            let kept = |f: usize| f == face as usize;
+            let m = crate::brep::mesh::mesh_faces(b, bar, BREP_ANGULAR, &kept).ok()?;
+            let f = b.faces().get(face as usize)?;
+            let strays = f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol())
+                .fold(0.0, f64::max);
+            let prim = &self.shape.csg.prims[0];
+            let of = prim.facets.get(faces.iter().position(|&x| x == face)?)?;
+            let pieces: Vec<Piece> = m.tris.iter().filter_map(|t| {
+                let [a, b, c] = t.map(|i| m.pts[i as usize].map(|x| x / mm));
+                let n = crate::space::cross(crate::space::sub(b, a), crate::space::sub(c, a));
+                let l = crate::space::norm(n);
+                (l > 0.0 && l.is_finite()).then(|| Piece {
+                    pts: vec![a, b, c], n: n.map(|x| x / l), path: prim.faces[of.face].clone(),
+                    prim: 0, smooth: of.smooth,
+                })
+            }).collect();
+            let error = sag.max((m.sag + strays) / mm);
+            (!pieces.is_empty()).then(|| std::rc::Rc::new(Finer { pieces, error }))
+        };
+        let read = read();
+        self.shape.finer.borrow_mut().insert((face, round), read.clone());
+        read
     }
 
 }
@@ -1306,6 +1381,8 @@ pub fn brep_meshes() -> usize {
     BREP_MESHES.with(|n| n.get())
 }
 
+/// How much less each round of `EvaluatedSolid::finer` may sag than the one before it.
+const FINER: f64 = 0.25;
 /// The angle an exact solid's edge's chords may turn (radians): the sagitta decides on a large
 /// curve, and a small circle is cut in 64 steps a turn at least, as the facet term cuts one.
 const BREP_ANGULAR: f64 = std::f64::consts::TAU / 64.0;
