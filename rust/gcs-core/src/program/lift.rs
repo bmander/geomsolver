@@ -451,10 +451,7 @@ pub(crate) fn holds_except(sk: &Sketch, e: EntRef, skip: &BTreeSet<u32>)
     if e.kind == EntKind::Point && sk.plane_of_origin(e.i()).is_some() {
         return Vec::new();
     }
-    // an axis's place is held while nothing reads it (`Sketch::place_axis`), which is no gauge of
-    // the document's: a place is stated held only once something reads it
     let own = sk.own_params(e);
-    let own = if e.kind == EntKind::Axis && !sk.axes[e.i()].placed { &own[..3] } else { &own[..] };
     // a frame's are what it has, a chart's place and a joint's numbers, each where it has one
     let frame = (e.kind == EntKind::Frame).then(|| sk.frame_members(e.i()));
     frame.as_deref().unwrap_or(e.kind.members())

@@ -725,7 +725,7 @@ fn axis_may_lie_in(sk: &Sketch, plane: Option<u32>, ax: usize) -> bool {
         return true;
     }
     let (x, held) = (&sk.axes[ax], super::super::views::held);
-    let still = held(sk, &x.d) && held(sk, &x.a)
+    let still = held(sk, &x.d) && sk.axis_stands_still(ax)
         && plane.is_none_or(|p| sk.plane_fixed(p as usize));
     !still || sk.axis_in(plane, ax).is_some()
 }

@@ -163,11 +163,12 @@ pub(crate) fn instance_frames(sk: &mut Sketch, res: &super::resolve::Resolver) {
 /// with it and needs no `hint` saying where it is.  An axis whose place a `fix` holds stays.
 pub(crate) fn stand_axes(sk: &mut Sketch) {
     let mut stood = vec![false; sk.axes.len()];
+    let placed = sk.placed_axes();
     for p in sk.charted() {
         let pl = &sk.frames[p];
         let o = pl.o.map(|q| sk.params[q as usize].value);
         for r in [pl.u as usize, pl.v as usize] {
-            let free = sk.axes[r].placed && !sk.axes[r].a.iter().any(|&q| sk.params[q as usize].fixed);
+            let free = placed[r] && !sk.axes[r].a.iter().any(|&q| sk.params[q as usize].fixed);
             if free && !std::mem::replace(&mut stood[r], true) {
                 sk.stand_axis_through(r, o);
             }
@@ -555,6 +556,7 @@ fn own_frame(sk: &Sketch, p: usize) -> Option<usize> {
 /// statements leave no freedom.
 fn solve_taken(sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, placed: &mut Placed) {
     let mut part = sk.clone();
+    let stands = sk.placed_axes();
     let mut free: BTreeSet<u32> = BTreeSet::new();
     let mut read: BTreeSet<usize> = BTreeSet::new();
     for r in reads.iter().filter(|r| taken.contains(&r.id)) {
@@ -565,7 +567,7 @@ fn solve_taken(sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, placed: 
             }
             // where an axis stands follows what is solved here whatever placed its direction
             // (a line it is held along, say): a plane's axes pass through its origin
-            if sk.axes[k].placed {
+            if stands[k] {
                 free.extend(sk.axes[k].a);
             }
         }
@@ -586,7 +588,7 @@ fn solve_taken(sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, placed: 
     // an axis's own rows go with its own numbers: its unit row with a direction solved here,
     // its foot row with a place
     let any_free = |ps: &[u32; 3]| ps.iter().any(|q| free.contains(q));
-    part.constraints.retain(|c| {
+    part.keep_rows(|c| {
         taken.contains(&c.id)
             || match c.kind {
                 CKind::Lift | CKind::ChartLift => read.contains(&c.args[0].ent().i()),

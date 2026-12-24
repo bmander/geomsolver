@@ -745,6 +745,17 @@ pub unsafe extern "C" fn gcs_sketch_pick(
     })
 }
 
+/// The sketch's unknowns as Param indices (`Sketch::free_indices`), at most one a Param, into
+/// `out`; how many.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_sketch_free_indices(h: *mut Sketch, out: *mut i32) -> i32 {
+    guard(-1, move || {
+        let free = sk(h).free_indices();
+        write(out, &free);
+        free.len() as i32
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn gcs_sketch_n_residuals(h: *mut Sketch) -> i32 {
     guard(-1, move || {
