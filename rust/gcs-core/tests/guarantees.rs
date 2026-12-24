@@ -146,8 +146,9 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
     if let Some(name) = lost(&na, &nb, b).or_else(|| lost(&nb, &na, a)) {
         return Some(format!("names `{name}` in one order alone"));
     }
-    // (a mesh numbered otherwise reads a deflection to its own error)
-    if SEVERAL.contains(&name) || over_a_mesh(a) {
+    // (a mesh numbered otherwise reads a deflection to its own error; and where the drawing both
+    // moves and holds a surplus, the row set aside on the way says where along the motion it stops)
+    if SEVERAL.contains(&name) || over_a_mesh(a) || (fa.0 > 0 && fa.1 > 0) {
         return None;
     }
     moved(&na, &nb)

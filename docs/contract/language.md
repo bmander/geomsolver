@@ -1303,7 +1303,9 @@ document joins by being there.
   *The exception*: where an unseeded point starts is its creation order's (`program::scatter`,
   `SourceMap::unseeded`), and so may be the branch found from it.  The gate carries the starts
   across before it compares solutions, and a document whose unseeded points leave several answers
-  open (`SEVERAL`) is held to all but which one the search comes to.
+  open (`SEVERAL`) is held to all but which one the search comes to.  So is a
+  drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
+  follows their order, and with it where along the motion the search stops.
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path
