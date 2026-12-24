@@ -3035,7 +3035,7 @@ scenario lift {
   deflection(tip, along: down) <= 0.5mm  // a bound
   safety(plate) == 2                     // a driving row: one scenario's may drive
 }
-scenario overload: lift {                // lift's supports and loads, then these
+scenario overload: lift {                // lift's supports and loads, then these; either first
   pressure plate.near 2MPa
   claim mode(plate, 1) >= 120Hz          // judged, never solved for
 }
@@ -3050,6 +3050,7 @@ scenario overload: lift {                // lift's supports and loads, then thes
 | `fixed std.front` | E040 — applied to a point, an edge, a face or a solid |
 | `claim deflection(tip) <= u` | E040 — `u` is an unknown; a scenario's numbers are stated |
 | `== v` in two scenarios | E106 — state the second a claim |
+| `scenario a: b` and `scenario b: a` | E041 — it extends itself: let one of them extend no other |
 | a scenario in a component | syntax — at the top of a document |
 
 #### Frames

@@ -43,6 +43,58 @@ pub struct Line {
     pub item: usize,
 }
 
+/// **Whichever scenario each extends, read before it** (P2): the scenarios of `said` by their
+/// places, a base before what extends it however they are written, each beside its base's place.
+/// One that extends itself, through others or not, is said once at its `: A`, **E041**, and stands
+/// on nothing; a base nothing states is **E101**.
+fn based(
+    said: &[(&Statement, &crate::syntax::Scenario)],
+    by_name: &BTreeMap<&str, usize>,
+    diags: &mut Vec<Diag>,
+) -> Vec<(usize, Option<usize>)> {
+    let mut order: Vec<(usize, Option<usize>)> = Vec::new();
+    let mut placed = vec![false; said.len()];
+    for first in 0..said.len() {
+        // up from it to a scenario placed already, or one that extends none
+        let mut up: Vec<(usize, Option<usize>)> = Vec::new();
+        let mut next = Some(first);
+        while let Some(k) = next.filter(|&k| !placed[k]) {
+            if let Some(at) = up.iter().position(|&(j, _)| j == k) {
+                let through: Vec<String> = up[at + 1..].iter()
+                    .map(|&(j, _)| format!("`{}`", said[j].1.name.text)).collect();
+                let through = match &through[..] {
+                    [] => String::new(),
+                    [one] => format!(", through {one}"),
+                    [most @ .., last] => format!(", through {} and {last}", most.join(", ")),
+                };
+                let (st, sc) = said[k];
+                let span = sc.extends.as_ref().map_or(sc.span, |b| b.span);
+                diags.push(Diag::within(Code::E041, span, st.id, format!(
+                    "scenario `{}` extends itself{through}: one of them must extend none of the \
+                     others", sc.name.text)));
+                up[at].1 = None;
+                break;
+            }
+            let (st, sc) = said[k];
+            let base = sc.extends.as_ref().and_then(|b| {
+                let found = by_name.get(b.text.as_str()).copied();
+                if found.is_none() {
+                    diags.push(Diag::within(Code::E101, b.span, st.id,
+                                            format!("no scenario `{}` is stated", b.text)));
+                }
+                found
+            });
+            up.push((k, base));
+            next = base;
+        }
+        for (k, base) in up.into_iter().rev() {
+            placed[k] = true;
+            order.push((k, base));
+        }
+    }
+    order
+}
+
 /// Every scenario of the document, in the order written; what cannot be read is said and left
 /// out, a line at a time.
 pub(super) fn scenarios(
@@ -51,14 +103,11 @@ pub(super) fn scenarios(
     body: &[&Statement],
     diags: &mut Vec<Diag>,
 ) -> Vec<Stated> {
-    let mut out: Vec<Stated> = Vec::new();
-    let mut by_name: BTreeMap<String, usize> = BTreeMap::new();
-    // the scenario whose requirements drive dimensions
-    let mut driving: Option<String> = None;
-    let read = Reading { sk, res };
+    let mut said = Vec::new();
+    let mut by_name: BTreeMap<&str, usize> = BTreeMap::new();
     for st in body {
         let Operation::Scenario(sc) = &st.kind else { continue };
-        if by_name.contains_key(&sc.name.text) {
+        if by_name.contains_key(sc.name.text.as_str()) {
             diags.push(Diag::within(
                 Code::E001,
                 sc.name.span,
@@ -67,6 +116,13 @@ pub(super) fn scenarios(
             ));
             continue;
         }
+        by_name.insert(&sc.name.text, said.len());
+        said.push((*st, sc));
+    }
+    let read = Reading { sk, res };
+    let mut out: Vec<Option<Stated>> = said.iter().map(|_| None).collect();
+    for (at, base) in based(&said, &by_name, diags) {
+        let (st, sc) = said[at];
         let mut made = Stated {
             scenario: Scenario {
                 name: sc.name.text.clone(),
@@ -84,29 +140,14 @@ pub(super) fn scenarios(
             driven: Vec::new(),
             readings: Vec::new(),
         };
-        if let Some(base) = &sc.extends {
-            match by_name.get(&base.text) {
-                Some(&k) => {
-                    let b = &out[k];
-                    made.scenario.extends = Some(k);
-                    made.scenario.supports = b.scenario.supports.clone();
-                    made.scenario.loads = b.scenario.loads.clone();
-                    made.supports = b.supports.clone();
-                    made.loads = b.loads.clone();
-                    made.scenario.readings = b.scenario.readings.clone();
-                    made.readings = b.readings.clone();
-                }
-                None => diags.push(Diag::within(
-                    Code::E101,
-                    base.span,
-                    st.id,
-                    format!(
-                        "no scenario `{}` is stated before this one: a scenario extends one \
-                         written above it",
-                        base.text
-                    ),
-                )),
-            }
+        if let Some((k, b)) = base.and_then(|k| Some((k, out[k].as_ref()?))) {
+            made.scenario.extends = Some(k);
+            made.scenario.supports = b.scenario.supports.clone();
+            made.scenario.loads = b.scenario.loads.clone();
+            made.supports = b.supports.clone();
+            made.loads = b.loads.clone();
+            made.scenario.readings = b.scenario.readings.clone();
+            made.readings = b.readings.clone();
         }
         for (k, it) in sc.items.iter().enumerate() {
             let line = Line { stmt: st.id, item: k };
@@ -152,27 +193,28 @@ pub(super) fn scenarios(
                 diags.push(Diag::within(code, span.unwrap_or(it.span), st.id, message));
             }
         }
-        // one scenario's requirements drive dimensions, until requirements across scenarios
-        // are kept together by an optimiser (#510 S4)
+        out[at] = Some(made);
+    }
+    let out: Vec<Stated> = out.into_iter().flatten().collect();
+    // one scenario's requirements drive dimensions, until requirements across scenarios are kept
+    // together by an optimiser (#510 S4): the first written that has one
+    let mut driving: Option<&str> = None;
+    for (made, (st, sc)) in out.iter().zip(&said) {
         let first = made.scenario.requirements.iter().position(|r| r.grade() == Grade::Driving);
-        if let Some(k) = first {
-            let span = sc.items[made.requirements[k].item].span;
-            match &driving {
-                None => driving = Some(sc.name.text.clone()),
-                Some(other) => diags.push(Diag::within(
-                    Code::E106,
-                    span,
-                    st.id,
-                    format!(
-                        "scenario `{other}` drives dimensions already, and one scenario's \
-                         requirements may drive them until an optimiser keeps every \
-                         scenario's together: state this one a claim, `claim …`"
-                    ),
-                )),
-            }
+        let Some(k) = first else { continue };
+        match driving {
+            None => driving = Some(&sc.name.text),
+            Some(other) => diags.push(Diag::within(
+                Code::E106,
+                sc.items[made.requirements[k].item].span,
+                st.id,
+                format!(
+                    "scenario `{other}` drives dimensions already, and one scenario's \
+                     requirements may drive them until an optimiser keeps every \
+                     scenario's together: state this one a claim, `claim …`"
+                ),
+            )),
         }
-        by_name.insert(sc.name.text.clone(), out.len());
-        out.push(made);
     }
     out
 }
