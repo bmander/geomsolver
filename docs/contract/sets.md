@@ -816,7 +816,25 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   a relation a person may write with no solid.  An edge's ends stand out along one direction, so a
   cone's tip on the axis moves as any point does.  A plane touches one by the body's derivative, as
   it touches any set.  Refused at the use (E040): a prism's curved side, a through prism's caps, a
-  partial turn's ends, a spline's sweep, the edge turned about, any other solid.
+  partial turn's ends, a spline's sweep, the edge turned about, a motion's sweep.
+  **A face family's side** (#243, #737, [0.270]) is `{ p | p coincident e }`, `e` the edge at *a
+  station of the use's own*: the family's call walked once more beside the drawn station
+  (`Walk::station`, from `Held::calls`) as an ordinary instance, its running formal left unbound and
+  begun at the middle of the interval, so the point has two rows and the drawing one more unknown.
+  The station is outside the set's body, an instance whose rows are its definition's (PT2, PT3), so
+  the set is one use's (`Carrier::Station`, `#surface_on{n}`) and nothing is read *along* it:
+  a tangency would hold the station still and state a wrong row, so it is refused (`BodyShape::beside`),
+  as is a claim, which cannot add the unknown.  **A cap** is `p coincident f#plane` over the station
+  at that end, shared by every use, which a plane touches as it does a prism's.  Refused too: a
+  station the one solve cannot read (a law not affine in its number, a rate along it), said with what
+  refused it, and a family over a chain, whose links' faces are its legs'.
+  **A side is named as the solid names it** (`Walk::sides`, the counterpart of
+  `program::solids::faces::build_face`): through a named chain or a face standing for its edges, a
+  hole's as `{loop}.{edge}`, and read wherever the edge is declared, private or not (`reading`).
+  `a_point_on_a_lofts_side_follows_its_section`,
+  `a_point_on_two_sides_of_a_loft_is_on_their_edge`, `a_bends_and_a_pyramids_sides_are_sets`,
+  `a_plane_lies_on_a_lofts_cap`, `what_a_lofts_side_cannot_say_is_refused`,
+  `a_side_through_a_loop_and_a_holes_is_a_set`.
   `face_sets.rs`'s `a_point_on_a_rings_torus_follows_the_ring_and_its_tube`,
   `a_straight_edge_turned_is_a_cylinder_a_plane_or_a_cone`,
   `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.
