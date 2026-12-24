@@ -46,8 +46,8 @@ pair := HypoidPair(pinion_teeth: pinion_teeth, gear_teeth: gear_teeth,
 // the pinion's outer, is the one that ties with its inner (`pair.margins.pinion_outer`, cut by
 // `pinion_cut`, in place of the gear's). Every flank is held from its fold, so a tie that leaves another folded is a bound
 // broken, never an undercut member.
-pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) within pair.margins.pinion
-pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) within pair.margins.gear
+pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) pair.margins.pinion
+pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) pair.margins.gear
 
 // -- the pair ----------------------------------------------------------------------------------
 // The steps a designer takes, each a component below, on the pitch plane P — the `std.top` of the
@@ -432,10 +432,10 @@ component Balanced(inner: set, outer: set, tooth_base: set, tooth_tip: set, mate
                          seen_from: gear_roll)
   gear_inner := envelope(boundary(inner) over t in (-30deg, 30deg), under: crown_roll,
                          seen_from: gear_roll)
-  pinion_inner regular(by: tooth.crown) within pinion_blank.material
-  pinion_outer regular(by: tooth.crown) within pinion_blank.material
-  gear_outer regular(by: space.outer_crown) within gear_blank.material
-  gear_inner regular(by: space.inner_crown) within gear_blank.material
+  pinion_inner regular(by: tooth.crown) pinion_blank.material
+  pinion_outer regular(by: tooth.crown) pinion_blank.material
+  gear_outer regular(by: space.outer_crown) gear_blank.material
+  gear_inner regular(by: space.inner_crown) gear_blank.material
   // what a caller tying two of them reads them by, as this component's own: the crowns that cut
   // the flanks, and the blanks they are read within
   cuts := {pinion: tooth.crown, gear_outer: space.outer_crown, gear_inner: space.inner_crown}

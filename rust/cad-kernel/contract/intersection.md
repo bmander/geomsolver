@@ -341,7 +341,12 @@ it turns twice; one as long arrives at the first and is read there. Where `∇a 
 touch is found, the step is halved down to the least, and the meeting then refused as shallow: it
 was carried on through as one curve, met by the others at no vertex. (Beside a double
 cone's tip a gradient turns about with no touch, and the march goes on:
-`cone_points::a_lemon_along_a_rods_wall`.) **A traced curve that still
+`cone_points::a_lemon_along_a_rods_wall`.) **And it goes on where the two stand well apart at the
+least step**: over one so short a normal turns through less than a whole step's turn (`STEP_TURN`),
+so two parallel within it meet at no more than that at its ends. The crossed tori's sheets turn about
+at their creases meeting at 40° to 90°; refused there, the meeting was read by the fallback, five
+times slower, and their cut's mesh came out open (`swept_tube::the_crossed_members_combine`, slow
+tier; `degenerate_touches::a_march_round_a_hairpin_on_a_crease_is_not_refused_as_a_touch`). **A traced curve that still
 runs through a touch another march found is parted there** (`parted_at`), and one that ends at a
 touch is not carried on to the next touch along (the rule for a march stopped short of one took it
 there, over the first).
@@ -1464,10 +1469,38 @@ origin, and never below what rounding allows: by a step a cone's frame at its ap
 quadratic was noise. Two cones tangent along a generator both faces' edges lie on — the cone a grown
 Meissner body's rounded edge's tip sweeps, beside the wedge of a sharp edge from the same corner —
 were read with a touch on the generator whose half-branch along it was marched, along the touch, and
-refused as nearly touching. **Not yet**: two surfaces tangent along a line that is no edge of
-either, and whose pair has no closed form (below, and the parallel rounds'), are no longer marched
-along the line, but the line itself and what else they meet in are found by their ridges alone, and
-are still refused as nearly touching at some placings.
+refused as nearly touching.
+
+## A touch along a line that is no edge is its ridge, and a branch crossing it crosses where the two curve alike
+
+**Gate:** `cone_points::whole_cones_touching_along_a_generator_by_the_general_road`,
+`cone_points::whole_cones_crossing_along_a_generator_by_the_general_road`,
+`cone_points::a_cone_lying_along_a_cylinder_by_the_general_road`,
+`cone_points::a_cone_lying_along_an_extruded_spline`.
+
+**Two surfaces tangent along a line that is no edge of either, their pair with no closed form**
+(#1183), meet in the line, read off its ridge, and in what else the march finds:
+
+- **The ridge is stepped by the surfaces' curvature at each of its points**
+  (`Surface::feature_at`), and **ends at a cone's tip the other surface passes through**, a step on.
+  A cone's radius at its frame's origin is nought where that is its apex: stepped by it, a ridge ran
+  out of steps half a unit on, and one ran in nineteen pieces; stepped past a tip it stopped short
+  of it, and the seed at the tip was held by no branch. A point is held beside a branch
+  (`on_a_branch`) by the curvature at it too.
+- **A branch crosses the touch where the two surfaces' normal curvatures across it are equal**
+  (`boolean::arriving`): a distance `d` across it they stand `d² (c(s) + O(d))` apart, `c` half those
+  curvatures' difference, so the crossing is a root of `c` along the touch alone, read from the
+  curvatures. About the point itself nothing settles: it is degenerate to the third order. A march
+  the shallows stop beside a known touch, at a degree and as far as a radius off, is followed down to
+  that crossing; before, it was refused there, or ended at a touch read 5e-5 beside the line.
+- **A seed standing in those shallows** is followed down to the crossing one way and walked out the
+  other (`ssi::trace_landing`).
+- **Once a ridge gives a touch along a curve, the march is asked again** with it known
+  (`meeting::marched`), before the meeting is marched in both surfaces' parameters, which runs through
+  a crossing without a vertex there. It is taken only where every curve of it that comes to the touch
+  ends on it: against a rolled round's canal, whose distance is too rough to be followed down, one
+  stopped beside the touch and the arrangement did not close
+  (`ctc_booleans::a_band_in_common_with_a_rolled_round_finishes`).
 
 ## A cone and a cone or a cylinder tangent along a generator meet in that line and a conic
 

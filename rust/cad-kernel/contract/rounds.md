@@ -438,7 +438,8 @@ rolled 57 on to a cap 20 into the bow).
 ## A contact and its crease over different faces of a side are walked apart
 
 **Gate:** `seams_apart::a_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
-`seams_apart::a_notch_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`.
+`seams_apart::a_notch_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
+`seams_apart::a_foot_whose_crease_runs_up_a_housings_seam_is_rounded`.
 
 **Where four faces of a side meet tangent at a point beside a crease, the crease may pass it on one
 side and the ball's contact on the other** (#948 item 4): a housing's wall, the round of its upright
@@ -458,8 +459,14 @@ stands on another face than the crease's own over an end — rolled on the creas
 ball ran on a surface past its face's edge, and what it added was 0.8% too much with nothing said —
 and otherwise where the crease's own construction refuses it. **Not built this way:** a crease that
 closes or comes to nothing, a side in pieces of one surface, a contact crossing a seam past an end's
-cut, a sharp edge running into the strip, and a crease running along the seam itself; each is refused
-as before.
+cut, and a sharp edge running into the strip; each is refused as before.
+
+**A crease may run up a seam itself to that point** (the boss's side in line with the wall's edge):
+the faces it runs along on either side of the vertex, the upright's round and the wall's rim, meet
+there and nowhere else. The side then goes on from one into the other across each tangent seam round
+the vertex between them, off the crease's own edges (`fillet::smooth::seams_between`), all of them
+starting at the crease's vertex. Where the way round crosses an edge that is no tangent seam, the
+crease is refused.
 
 ## A ring rolled round a loop on one periodic face is seamed along the face's own line through the crease
 

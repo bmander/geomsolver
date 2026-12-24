@@ -21,8 +21,9 @@ use crate::common::bench::{Runner,crossed,crossed_moved,cubic,runner,thin,tumbli
 /// the circle and the root were two vertices and the tube's face did not close ("a bspline's pieces
 /// do not close", cad-kernel 0.7.0). The root is that crossing, found beside the circle where the
 /// rim lies along its face (`flat_roots`). Built, it is the solid 0.6.3 built, its volume held to
-/// the one made apart within 1e-4 as the drawing's is (its pockets are R1's). In the fast tier
-/// (about 5 s), so a change to how a Boolean reads a fitted sheet meets it on every push.
+/// the one made apart within 1e-6 (the tube road's; the ring road's own leaves out pockets, R1's).
+/// In the fast tier (about a second), so a change to how a Boolean reads a fitted sheet meets it on
+/// every push.
 #[test]
 fn the_tumbling_torus_as_the_bench_spells_it_is_built_closed() {
     use cad_kernel::trajectory::Screw;
@@ -33,7 +34,7 @@ fn the_tumbling_torus_as_the_bench_spells_it_is_built_closed() {
     let roll = [-75f64.to_radians(),75f64.to_radians()];
     let built = cad_kernel::swept::closed::ring(&tool,&path,roll,0.002,1e-5).unwrap_or_else(|u| panic!("{u:?}"));
     let v = cad_kernel::props::volume(&built);
-    assert!((v-25.2750727653).abs() < 1e-4,"{v}");
+    assert!((v-25.2750727653).abs() < 1e-6,"{v}");
 }
 
 /// **The tumbling torus is built at every spelling of its motion** (#942; the slow tier, about a
@@ -51,8 +52,9 @@ fn the_tumbling_torus_as_the_bench_spells_it_is_built_closed() {
 /// Built at the origin exactly, at `√½ (0, cos 45°, sin 45°)` (an ulp off in `y`), at 0.7071 as a
 /// decimal, at the origin moved by 1e-6 in `z`, at the roll's end 1e-6° on, its axis leaning 1e-6
 /// and its own turn an ulp faster: each checked at the tolerance and its volume the one made apart
-/// within 1e-4, as the bench's spelling is held above, and those an ulp off the exact spelling's
-/// within the tolerance's worth, the solid's area times the tolerance (measured 1.3e-8 at most;
+/// within 1e-6 where it is an ulp off, as the bench's spelling is held above, and 1e-4 else; and
+/// those an ulp off the exact spelling's within the tolerance's worth, the solid's area times the
+/// tolerance (measured 1.3e-8 at most;
 /// the ones moved by 1e-6 move it by as much as 1.9e-5, their own).
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about a minute and a half: the tumbling torus built at eight spellings")]
@@ -84,28 +86,36 @@ fn the_tumbling_torus_is_built_at_every_spelling_of_its_motion() {
             .unwrap_or_else(|u| panic!("observer at {origin:?} along {axis:?}, ratio {ratio}, roll to {end}°: {u:?}"));
         built.check(1e-5).unwrap_or_else(|e| panic!("observer at {origin:?}: {e:?}"));
         let v = cad_kernel::props::volume(&built);
-        assert!((v-25.2750727653).abs() < 1e-4,"observer at {origin:?}: {v}");
+        assert!((v-25.2750727653).abs() < if ulp { 1e-6 } else { 1e-4 },"observer at {origin:?}: {v}");
         let v0 = *exact.get_or_insert(v);
         let worth = 1e-5*built.faces().iter().map(|f| cad_kernel::props::area(&built,f)).sum::<f64>();
         assert!(!ulp || (v-v0).abs() <= worth,"observer at {origin:?} along {axis:?}, ratio {ratio}, roll to {end}°: {v} against {v0}");
     }
 }
 
-/// **The tumbling torus is built wherever its start pose's seam stands** (#942; the slow tier,
+/// **The tumbling torus comes to one solid wherever its start pose's seam stands** (#942; the slow tier,
 /// about a minute): the torus where the roll starts turned about its own axis — the same solid —
 /// so its seam meridian stands at an angle of its own choosing (the seam vertex's, round the axis
 /// from `Frame::about`'s `x`), and the rest built as the ring road builds it (`closed::ring_from`).
 /// Between about −2.745 and −2.684 the seam crossed the start torus's touch just past a corner of
 /// the inner tube's pieces, and the short edge of the touch between them had the tube's fitted
 /// sheet leaning 2e-4 into the torus at first order while the rest leant 3e-6: ordered at first
-/// order there and by a step in along the rest, the two ways round, three cells were one and the
-/// build was refused (`complex::turned_back`). Built at angles before, across and after that
-/// window, each checked at the tolerance, its volume the one made apart within 1e-4 and the
-/// first's within the tolerance's worth, the solid's area times the tolerance (measured 4e-10
-/// apart).
+/// order there and by a step in along the rest, the two ways round, three cells were one and a
+/// whole region of the sweep was missing (`complex::turned_back`).
+///
+/// **The road's own sheets do not hold the whole of this sweep** at any seam: a piece is missing
+/// beside each end pose, and the solid leaves out four pockets some 3.6e-3 deep, 3.3e-5 of its
+/// 25.275 (docs/swept-solid-design.md's R1). That solid was taken here within 1e-4 of the volume
+/// made apart until the judge read a hair either side of each face (#1062), which refuses it, and
+/// `closed::ring` builds the sweep by the tube road
+/// (`the_tumbling_torus_as_the_bench_spells_it_is_built_closed`). So what is held here is that the
+/// seam changes nothing: before, across and after that window the build comes to the judge and is
+/// refused at one point, the same at every seam to 1e-6, a pocket's: in the sweep, by the torus's
+/// own distance, and by no more than the pockets are deep. A region lost to the ordering is refused
+/// elsewhere, at a point of the domain's grid.
 #[test]
-#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about a minute: the tumbling torus built at five seams")]
-fn the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands() {
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about a minute: the tumbling torus's arrangement at five seams")]
+fn the_tumbling_torus_comes_to_one_solid_wherever_its_start_poses_seam_stands() {
     use cad_kernel::geom::{Frame,Rigid,Surface};
     use cad_kernel::swept::closed::{ring_entered,ring_from};
     use cad_kernel::trajectory::Screw;
@@ -123,13 +133,21 @@ fn the_tumbling_torus_is_built_wherever_its_start_poses_seam_stands() {
         let l = about.local(start.vertices()[0].p);
         let turned = start.moved(&Rigid::turn(f.o,f.z,seam-l[1].atan2(l[0])));
         entered.ends[0] = turned;
-        let built = ring_from(&tool,&path,roll,0.002,1e-5,entered).unwrap_or_else(|u| panic!("its seam at {seam}: {u:?}"));
-        built.check(1e-5).unwrap_or_else(|e| panic!("its seam at {seam}: {e:?}"));
-        let v = cad_kernel::props::volume(&built);
-        assert!((v-25.2750727653).abs() < 1e-4,"its seam at {seam}: {v}");
-        let worth = 1e-5*built.faces().iter().map(|f| cad_kernel::props::area(&built,f)).sum::<f64>();
-        let v0 = *first.get_or_insert(v);
-        assert!((v-v0).abs() <= worth,"its seam at {seam}: {v} against {v0}");
+        let at = match ring_from(&tool,&path,roll,0.002,1e-5,entered) {
+            Err(cad_kernel::swept::closed::Unbuilt::Wrong {at,held:false}) => at,
+            Err(u) => panic!("its seam at {seam}: {u:?}"),
+            Ok(b) => panic!("its seam at {seam}: built, volume {}: its pockets are mended, hold it to 25.2750727653",
+                cad_kernel::props::volume(&b)),
+        };
+        // (how deep the sweep holds the point: the tool's distance at instants 3.3e-5 apart, where
+        // it moves at no more than 4)
+        let deep = (0..=80_000).map(|k| roll[0]+(roll[1]-roll[0])*k as f64/8e4).map(|t| {
+            let p = path.pose(t).unwrap().inverse().point(at);
+            ((p[0]-3.).hypot(p[1])-1.).hypot(p[2]-2.)-0.5
+        }).fold(f64::INFINITY,f64::min);
+        assert!((-4e-3..-1e-4).contains(&deep),"its seam at {seam}: refused at {at:?}, {deep:e} from the sweep's boundary");
+        let at0 = *first.get_or_insert(at);
+        assert!(cad_kernel::util::space::distance(at,at0) < 1e-6,"its seam at {seam}: refused at {at:?}, at the first {at0:?}");
     }
 }
 

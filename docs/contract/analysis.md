@@ -1047,7 +1047,8 @@ unless a rule names another.
     unknowns by name. **Dimensions are checked** (**E040**): a body's from its numbers (a bare
     number stands anywhere), its distances' (a length) and its density's; an integral's the body's
     times its measure's (a length cubed, or squared for a face); the two sides of one. Refused too
-    (**E040**): a set that is none of those, a distance not from the integral's point, an
+    (**E040**): a set that is none of those, a face drawn that is not claimed or not read off its
+    edges (below, `drawn`), a distance not from the integral's point, an
     integral inside a body, a measurement outside an integral, more than sixteen integrals and
     unknowns or twelve numbers read, and a claim reading an unknown nothing determines (a claim
     binds none).
@@ -1099,7 +1100,7 @@ unless a rule names another.
   its integrals read as its row reads them, whole or gauged, and its sides worked out; beside its
   left the error estimated, the change from the reading twice as coarse (nothing where the two
   agree to rounding). **A claim whose every integral is quadratic** in its point, over solids
-  built exactly or faces of them, **is read off their exact boundaries** instead (`measured::
+  built exactly, faces of them or faces drawn, **is read off their exact boundaries** instead (`measured::
   exactly`): each integral its coefficients (`interior::quadratic`) against the ten moments of
   the body's B-rep by volume or of the face's by area, about the body's box — each the flux of
   a field whose divergence the monomial is (`brep::props::moments`), or the face's area weighed by
@@ -1108,7 +1109,12 @@ unless a rule names another.
   filling took minutes. A stated equation is read as its row reads it, meshed. Held to by the
   log stood at its draft, its displacement, its centre of buoyancy's height and its waterplane's
   second moment each within a ten-billionth of its closed form
-  (`a_claim_over_an_exact_body_is_read_off_its_boundary`). Kept where its sides are equal, or on
+  (`a_claim_over_an_exact_body_is_read_off_its_boundary`). **A face drawn in a plane** (#312,
+  `Domain::drawn`) is read the same way and no other: its region as the kernel's own planar sheet
+  (`solid::cad::face_brep`, the profile a prism over it would be built from, holes and all), its
+  moments by area. No mesh of it is made, so it drives no row, and what cannot be read so — stated,
+  of a body past degree two, beside a beam's integral — is **E040** where it is written
+  (`a_drawn_face_is_measured_by_its_edges`, `what_a_drawn_face_cannot_be_asked_says_why`). Kept where its sides are equal, or on
   their side, within that error or a billionth of its size (`measured::keeps`, `Answer::size`: its sides' and each integral's
   `∫ |f|` weighed by its side's rate in it; off an exact boundary, its coefficients by the body's
   measure, which bounds that — never the moments themselves, nought by symmetry and read to the

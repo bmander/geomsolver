@@ -69,7 +69,8 @@ fn reads_pose(sk: &Sketch) -> bool {
 /// direction, so a shrinking line is no nearer their root; but a line of no length has no
 /// direction, and its floored unit is nil, so each still holds there whatever else: a run tangent
 /// at both its ends held together where its two rounds cross, a rectangle's side pinned to a
-/// point.  A document solve ending there is a
+/// point.  One that says which way the line runs (`Constraint::sensed_lines`) holds at none, but
+/// at one a millionth of a millionth long it does (#1056), which is no direction either.  A document solve ending there is a
 /// failed solve, recovered as any is (`RECOVERIES`, whose solve is never kept collapsed), else
 /// fails (`COLLAPSED`), never reported solved.
 ///
@@ -83,7 +84,8 @@ pub fn collapsed(sk: &Sketch) -> Vec<u32> {
     };
     let cusps = at_cusps(sk);
     sk.constraints.iter().filter(|c| c.acts())
-        .filter(|c| c.direction_lines().any(short) || cusps.contains(&c.id))
+        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(short)
+            || cusps.contains(&c.id))
         .map(|c| c.id)
         .collect()
 }
@@ -261,8 +263,13 @@ impl SolveOpts {
 /// `blocks::seed_contacts`.)  Then its regions are meshed where it ended, up to `REMESHES`
 /// times (`System::remeshed`).  None is tried where a requirement is out of reach where the
 /// solve ended (`Stop::OutOfReach`): each would solve again toward the same extreme.
-const RECOVERIES: [fn(&System, &mut Sketch, &[f64]) -> Option<Recovery>; 2] =
-    [System::resized, System::recharted];
+const RECOVERIES: [fn(&System, &mut Sketch, &[f64]) -> Option<Recovery>; 3] =
+    [System::resized, System::recharted, System::parted];
+
+/// How far apart, of the extent, the ends of a line that starts with no length are put
+/// (`System::parted`), and which way: along neither axis of a view, nor evenly between them, so
+/// that no row square to or along one is at a stationary point there.
+const PARTED: [f64; 2] = [0.054, 0.084];
 
 /// How many times a failed document solve folded on its regions' meshes is meshed again where
 /// it ended and solved on (`System::remeshed`), each kept only nearer to holding: enough for a
@@ -456,6 +463,57 @@ impl System {
             sk.set_chart(d, c); // which tangents are free: compiled with them
         }
         Some(Recovery { from: None, back: Back::Sketch(Box::new(before)) })
+    }
+
+    /// **A line starts with a direction** (#1056): a row that reads one by its direction reads
+    /// none where its ends are seeded at one place — a point `hint(at: p)`, set off `p` by the
+    /// drawing's rows — and its floored unit gives the step nothing to go by, or everything.
+    /// Where the ends stand is the seed's alone, so a document solve that fails from such a start
+    /// is started again with the ends of each such line `PARTED`, one of them moved in its view;
+    /// kept where it settles, else the first stands.
+    fn parted(&self, sk: &mut Sketch, start: &[f64]) -> Option<Recovery> {
+        let ended = sk.get_x();
+        let mut size = sk.extent();
+        sk.set_x(start);
+        size = size.max(sk.extent());
+        let lines: std::collections::BTreeSet<usize> = sk.constraints.iter()
+            .filter(|c| c.acts())
+            .flat_map(|c| c.entities())
+            .filter(|e| e.kind == crate::model::EntKind::Line)
+            .map(|e| e.i())
+            .collect();
+        let mut moved = false;
+        for l in lines {
+            // read as it now stands: a line sharing an end may have been parted already
+            let ends = [sk.lines[l].p2, sk.lines[l].p1].map(|p| p as usize);
+            let apart = crate::space::distance(sk.world_point(ends[0]), sk.world_point(ends[1]));
+            if apart > COLLAPSE_TOL * size {
+                continue;
+            }
+            let free = ends.into_iter().find(|&p| {
+                sk.point_params(p).iter().any(|&q| !sk.params[q as usize].fixed)
+            });
+            let Some(p) = free else { continue };
+            for (q, by) in sk.point_params(p).into_iter().zip(PARTED) {
+                let q = &mut sk.params[q as usize];
+                if !q.fixed {
+                    q.value += by * size;
+                    moved = true;
+                }
+            }
+            // its hidden point goes with it
+            if let Some(k) = sk.lift_of(p) {
+                let (at, x) = (sk.world_point(p), sk.lifts[k].x);
+                for (q, v) in x.into_iter().zip(at) {
+                    sk.params[q as usize].value = v;
+                }
+            }
+        }
+        if !moved {
+            sk.set_x(&ended);
+            return None;
+        }
+        Some(Recovery { from: None, back: Back::Pose(ended) })
     }
 
     /// **A region is meshed again where the solve ended** (#510 S2): a driven deflection over a
