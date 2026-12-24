@@ -1700,7 +1700,7 @@ fn apart(whole: &Brep,tags: &[usize],reach: &Reach,tol: f64) -> (Vec<Brep>,Vec<c
             let mut curves = along;
             let shared: Vec<V> = at.iter().map(|&v| whole[v].point()).collect();
             if reaches[a] && reaches[b] {
-                curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,0.,tol).into_iter()
+                curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,&[],tol).into_iter()
                     .map(|c| super::general::ended_on_rails(c,fa,sa,fb,sb,near,tol))
                     .map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,tol)));
             }
