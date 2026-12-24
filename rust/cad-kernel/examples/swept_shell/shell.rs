@@ -5,16 +5,23 @@ use super::region::{Region, Station};
 use super::source::Source;
 use super::tensor::Fit;
 use cad_kernel::{
-    geom::{Curve, Surface},
+    geom::{Curve, Rigid, Surface},
     swept::degree::{Generator, Seam},
     util::space::*,
     V,
 };
 
-/// A fitted face in its linear chart.
+/// The surface under a face, in its chart's two coordinates.
+pub enum Sheet {
+    Fitted(Fit),
+    /// A cap's own surface, moved.
+    Moved(Surface),
+}
+
+/// A face in its linear chart.
 pub struct Leaf {
     pub piece: Piece,
-    pub fit: Fit,
+    pub sheet: Sheet,
     pub error: f64,
     pub size: V,
     pub origin: V,
@@ -26,20 +33,68 @@ impl Leaf {
         let y = [0, 1, 2].map(|k| (x[k] - self.origin[k]) * self.size[k]);
         [dot(self.rows[0], y), dot(self.rows[1], y)]
     }
+    pub fn controls(&self) -> usize {
+        match &self.sheet {
+            Sheet::Fitted(f) => f.active.iter().filter(|a| **a).count(),
+            Sheet::Moved(Surface::BSpline(_, n)) => n.poles.len() * n.poles[0].len(),
+            Sheet::Moved(_) => 1,
+        }
+    }
+}
+
+/// The rings of one region on one sheet of its periods.
+pub fn align(m: &Material, loops: &mut [Vec<V>]) {
+    let first = loops[0].clone();
+    for l in &mut loops[1..] {
+        let mid = |l: &[V], k: usize| l.iter().map(|x| x[k]).sum::<f64>() / l.len() as f64;
+        for k in 0..2 {
+            if let Some(p) = m.period[k] {
+                let s = p * ((mid(l, k) - mid(&first, k)) / p).round();
+                l.iter_mut().for_each(|x| x[k] -= s);
+            }
+        }
+    }
+}
+
+/// A cap keeps its source surface where the region lies in one sheet of
+/// that surface's own domain.
+fn cap(m: &Material, piece: &Piece, loops: &[Vec<V>]) -> Option<Leaf> {
+    let (Generator::Start(i) | Generator::End(i)) = m.generator else { return None };
+    let own = &m.src.tool.faces()[i].surface;
+    let mut origin = [0.; 3];
+    if let Surface::BSpline(_, n) = own {
+        let ends = [[n.uknots[n.du], n.uknots[n.uknots.len() - 1 - n.du]], [n.vknots[n.dv], n.vknots[n.vknots.len() - 1 - n.dv]]];
+        for k in 0..2 {
+            let x = || loops.iter().flatten().map(|x| x[k]);
+            let (lo, hi) = (x().fold(f64::MAX, f64::min), x().fold(f64::MIN, f64::max));
+            let slack = 1e-7 * (ends[k][1] - ends[k][0]);
+            origin[k] = m.period[k].map_or(0., |p| p * ((lo + slack - ends[k][0]) / p).floor());
+            if lo - origin[k] < ends[k][0] - slack || hi - origin[k] > ends[k][1] + slack {
+                return None;
+            }
+        }
+    }
+    let at = m.src.path.at(f64::from(u8::from(matches!(m.generator, Generator::End(_))))).ok()?;
+    let x = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|e| at.vector(e));
+    let r = [0, 1, 2].map(|i| [x[0][i], x[1][i], x[2][i]]);
+    let sheet = Sheet::Moved(own.moved(&Rigid { r, t: at.point([0.; 3]) }));
+    let size = m.size(&loops.concat());
+    Some(Leaf { piece: piece.clone(), sheet, error: 0., size, origin, rows: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]] })
 }
 
 macro_rules! say {
     ($($x:tt)*) => { if std::env::var_os("SHELL_DEBUG").is_some() { eprintln!($($x)*) } };
 }
 
-/// Positive for a boundary about the region, negative for a hole. A
-/// ring no chart carries is taken as a boundary.
+/// Positive for a boundary about the region, negative for a hole and
+/// zero where no projection tells.
 fn winding(m: &Material, flat: &[At]) -> f64 {
     let args: Vec<V> = flat.iter().map(|a| a.args).collect();
     let loops = [args];
     let charts = chart::candidates(m, &loops);
-    let mut sum = 0i32;
-    for (_, c) in &charts {
+    // A better chart weighs more.
+    let mut sum = 0.;
+    for (margin, c) in &charts {
         let p: Vec<V> = loops[0].iter().map(|&x| c.plane(x)).collect();
         let n = p.len();
         let area: f64 = (0..n).map(|i| p[i][0] * p[(i + 1) % n][1] - p[i][1] * p[(i + 1) % n][0]).sum();
@@ -54,7 +109,7 @@ fn winding(m: &Material, flat: &[At]) -> f64 {
             hand += if dot(cross(d[0], d[1]), a.normal) > 0. { 1 } else { -1 };
         }
         // Material lies to the right of the traced direction.
-        sum += if (area > 0.) == (hand > 0) { -1 } else { 1 };
+        sum += margin.max(1e-6) * if (area > 0.) == (hand > 0) { -1. } else { 1. };
     }
     if std::env::var_os("WIND").is_some() {
         let v: Vec<_> = charts.iter().map(|(margin, c)| {
@@ -65,10 +120,13 @@ fn winding(m: &Material, flat: &[At]) -> f64 {
         }).collect();
         say!("winding {:?} {sum} {v:.3?}", m.generator);
     }
-    if sum < 0 {
+    // Projections that barely hold the ring say nothing of its side.
+    if sum < -0.05 {
         -1.
-    } else {
+    } else if sum > 0.05 {
         1.
+    } else {
+        0.
     }
 }
 
@@ -156,6 +214,34 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
             r.iter_mut().for_each(|u| u.reversed = !u.reversed);
         }
     }
+    // A small shell's rings may all be holes. The contact surface about
+    // each reaches a ring of a shell already oriented.
+    let mut order: Vec<usize> = (0..wires.len()).filter(|&i| shell[i] == i).collect();
+    let count = |k: usize| shell.iter().filter(|s| **s == k).count();
+    order.sort_by_key(|&k| std::cmp::Reverse(count(k)));
+    for pass in 0..2 {
+        for n in 1..order.len() {
+            let found = (0..wires.len()).filter(|&i| shell[i] == order[n] && matches!(wires[i].0, Generator::Face(_))).find_map(|i| {
+                let m = Material::new(src, wires[i].0);
+                let near: Vec<usize> = (0..wires.len()).filter(|&j| j == i || wires[j].0 == wires[i].0).collect();
+                let flat: Vec<Vec<At>> = near.iter().map(|&j| m.flatten(&arcs, &wires[j].1)).collect();
+                let h = near.iter().position(|&j| j == i).unwrap();
+                let outer = Some(winding(&m, &flat[h])).filter(|w| *w != 0.)? > 0.;
+                let (j, inside) = meets(&m, &flat, h, !outer, |_| true)?;
+                let known = order.iter().position(|&k| k == shell[near[j]]).unwrap() < if pass == 0 { n } else { order.len() };
+                (known && shell[near[j]] != order[n]).then_some((outer, inside, i, near[j]))
+            });
+            if let Some((outer, inside, i, j)) = found {
+                if outer == inside {
+                    say!("shell {} of {} rings turns: ring {i} of {:?} within {j}: {inside}", order[n], count(order[n]), wires[i].0);
+                    for k in (0..wires.len()).filter(|&k| shell[k] == order[n]) {
+                        wires[k].1.reverse();
+                        wires[k].1.iter_mut().for_each(|u| u.reversed = !u.reversed);
+                    }
+                }
+            }
+        }
+    }
     shell
 }
 
@@ -201,6 +287,11 @@ fn creases(m: &Material) -> [Vec<f64>; 2] {
             Surface::Extrusion(_, c) => [bs(c, 1), vec![]],
             _ => [vec![], vec![]],
         },
+        Generator::Start(i) | Generator::End(i) => match &m.src.tool.faces()[i].surface {
+            Surface::BSpline(_, n) => [list(&n.uknots, n.du, 0), list(&n.vknots, n.dv, 0)],
+            Surface::Extrusion(_, c) => [bs(c, 0), vec![]],
+            _ => [vec![], vec![]],
+        },
         _ => [vec![], vec![]],
     }
 }
@@ -229,16 +320,9 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64) -> Option<Leaf> {
         return None;
     }
     let mut loops: Vec<Vec<V>> = flat.iter().map(|r| r.iter().map(|a| a.args).collect()).collect();
-    // Rings of one region share a sheet of the periods.
-    let first = loops[0].clone();
-    for l in &mut loops[1..] {
-        let mid = |l: &[V], k: usize| l.iter().map(|x| x[k]).sum::<f64>() / l.len() as f64;
-        for k in 0..2 {
-            if let Some(p) = m.period[k] {
-                let s = p * ((mid(l, k) - mid(&first, k)) / p).round();
-                l.iter_mut().for_each(|x| x[k] -= s);
-            }
-        }
+    align(m, &mut loops);
+    if let Some(leaf) = cap(m, piece, &loops) {
+        return Some(leaf);
     }
     let broken = creases(m);
     let charts = chart::candidates(m, &loops);
@@ -289,7 +373,7 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64) -> Option<Leaf> {
     };
     say!("  leaf {}x{}", fit.bases[0].len(), fit.bases[1].len());
     let c: &Chart = &charts[k].1;
-    Some(Leaf { piece: piece.clone(), fit, error, size: c.size, origin: c.origin, rows: c.rows })
+    Some(Leaf { piece: piece.clone(), sheet: Sheet::Fitted(fit), error, size: c.size, origin: c.origin, rows: c.rows })
 }
 
 fn ring_start(rings: &[Ring], used: usize) -> usize {

@@ -1,5 +1,7 @@
 //! Construct the boundary of a sweep from its traced trim network.
 //! cargo run --release --example swept_shell -- NETWORK_DIR
+#[path = "swept_shell/assemble.rs"]
+mod assemble;
 #[path = "swept_shell/chart.rs"]
 mod chart;
 #[path = "swept_shell/input.rs"]
@@ -24,6 +26,37 @@ use std::{collections::BTreeMap, f64::consts::*, time::Instant};
 
 fn main() -> Result<(), String> {
     let dir = std::env::args().nth(1).unwrap();
+    if let Ok(file) = std::env::var("BODY") {
+        let body = cad_kernel::swept::dump::read(&std::fs::read_to_string(&file).unwrap())?;
+        let mut off = body.misfits(4e-4);
+        off.sort_by(|a, b| b.1.total_cmp(&a.1));
+        eprintln!("{} misfits", off.len());
+        off.iter().take(40).for_each(|m| eprintln!("{:.2e} {}", m.1, m.0));
+        let mut tol: Vec<(f64, usize)> = body.edges().iter().enumerate().map(|(i, e)| (e.tol(), i)).collect();
+        tol.sort_by(|a, b| b.0.total_cmp(&a.0));
+        eprintln!("edge gaps {:.1e} {:.1e} {:.1e} {:.1e}", tol[0].0, tol[10].0, tol[100].0, tol[1000].0);
+        for (e, i) in tol.iter().take(25) {
+            let edge = &body.edges()[*i];
+            let users: Vec<_> = body.faces().iter().enumerate().filter(|f| f.1.loops.iter().flatten().any(|c| c.edge.index() == *i)).map(|f| format!("{} {}", f.0, f.1.name)).collect();
+            eprintln!("{e:.1e} edge {i} span {:.4} from {:.3?} {users:?}", edge.t[1], edge.point(edge.t[0], body.vertices()));
+        }
+        let flux = cad_kernel::props::fluxes(&body);
+        for s in body.connected_shells() {
+            let mut b = cad_kernel::geom::EMPTY;
+            for c in s.iter().flat_map(|&f| body[f].loops.iter().flatten()) {
+                let e = &body[c.edge];
+                for k in 0..=8 {
+                    let p = e.point(e.t[0] + (e.t[1] - e.t[0]) * k as f64 / 8., body.vertices());
+                    for i in 0..3 {
+                        b.0[i] = b.0[i].min(p[i]);
+                        b.1[i] = b.1[i].max(p[i]);
+                    }
+                }
+            }
+            eprintln!("shell of {} faces from {} volume {:.6} box {:.3?}", s.len(), s[0].index(), s.iter().map(|f| flux[f.index()]).sum::<f64>(), b);
+        }
+        return report(&body, &dir);
+    }
     let only: Option<String> = std::env::args().nth(2);
     let now = Instant::now();
     let text = std::fs::read_to_string(format!("{dir}/boat.json")).unwrap();
@@ -104,37 +137,59 @@ fn main() -> Result<(), String> {
     if std::env::var_os("GROUP").is_some() {
         return Ok(());
     }
-    let curved: Vec<usize> =
-        (0..pieces.len()).filter(|&i| matches!(pieces[i].generator, Generator::Face(_) | Generator::Edge(_))).collect();
     let start = Instant::now();
-    let out = util::par::indices(curved.len(), |k| {
-        let piece = pieces[curved[k]].clone();
+    let out = util::par::indices(pieces.len(), |k| {
+        let piece = pieces[k].clone();
         let begin = Instant::now();
         let mut m = Material::new(&src, piece.generator);
         let mut arcs = Arcs { traced: &net.arcs, cuts: vec![] };
         m.side = side(&m, &arcs, &piece);
         let r = shell::solve(&m, &mut arcs, piece, 4e-4, 9);
-        (r, begin.elapsed())
+        (r.map(|r| (r, arcs.cuts, m.side)), begin.elapsed())
     });
     let mut cpu = std::time::Duration::ZERO;
     let mut lines = vec![];
-    let mut total = [0; 2];
+    let mut total = [0; 3];
     let mut faces = 0;
     for (k, (r, time)) in out.iter().enumerate() {
         cpu += *time;
-        let g = pieces[curved[k]].generator;
+        let g = pieces[k].generator;
         match r {
-            Ok(leaves) => {
-                let n: usize = leaves.iter().map(|l| l.fit.active.iter().filter(|a| **a).count()).sum();
-                total[usize::from(matches!(g, Generator::Face(_)))] += n;
+            Ok((leaves, ..)) => {
+                let n: usize = leaves.iter().map(|l| l.controls()).sum();
+                total[match g { Generator::Face(_) => 1, Generator::Edge(_) => 0, _ => 2 }] += n;
                 faces += leaves.len();
-                lines.push((n, format!("{n} {g:?} {} faces {time:.1?} {:?}", leaves.len(), leaves.iter().map(|l| (l.fit.bases[0].len(), l.fit.bases[1].len())).collect::<Vec<_>>())));
+                lines.push((n, format!("{n} {g:?} {} faces {time:.1?} {:?}", leaves.len(), leaves.iter().map(|l| l.controls()).collect::<Vec<_>>())));
             }
             Err(e) => eprintln!("FAILED {e} {time:.1?}"),
         }
     }
     lines.sort();
     lines.iter().rev().for_each(|l| println!("{}", l.1));
-    eprintln!("{faces} faces, controls: edges {} contacts {}, cpu {cpu:.1?}, wall {:.1?}", total[0], total[1], start.elapsed());
+    eprintln!("{faces} faces, controls: edges {} contacts {} caps {}, cpu {cpu:.1?}, wall {:.1?}", total[0], total[1], total[2], start.elapsed());
+    if only.is_some() || out.iter().any(|r| r.0.is_err()) {
+        return Ok(());
+    }
+    let start = Instant::now();
+    let solved = out.into_iter().filter_map(|r| r.0.ok()).collect();
+    let body = assemble::brep(&src, &net.arcs, solved, 1.5e-4)?;
+    eprintln!("{} faces {} edges {} vertices in {:.1?}", body.faces().len(), body.edges().len(), body.vertices().len(), start.elapsed());
+    let to = std::env::var("OUT").unwrap_or(format!("{dir}/../native"));
+    std::fs::create_dir_all(&to).unwrap();
+    std::fs::write(format!("{to}/shell.json"), cad_kernel::swept::dump::write(&body)?).unwrap();
+    report(&body, &to)
+}
+
+/// Check and export a body.
+fn report(body: &cad_kernel::topo::Brep, to: &str) -> Result<(), String> {
+    let start = Instant::now();
+    match body.check(1e-3) {
+        Ok(()) => eprintln!("checked in {:.1?}", start.elapsed()),
+        Err(e) => eprintln!("CHECK {e} in {:.1?}", start.elapsed()),
+    }
+    let start = Instant::now();
+    let (text, held, lumps) = cad_kernel::step::write_stating(body, "Tumbling benchy", 1e-3, cad_kernel::step::Fit::Exact)?;
+    eprintln!("STEP {:.1} MB states {held:.1e}, {} lumps, in {:.1?}", text.len() as f64 / 1e6, lumps.len(), start.elapsed());
+    std::fs::write(format!("{to}/shell.step"), text).unwrap();
     Ok(())
 }

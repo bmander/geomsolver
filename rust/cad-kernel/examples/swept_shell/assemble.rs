@@ -1,0 +1,302 @@
+//! Sew the fitted faces along one curve per stretch of trim.
+//!
+//! Each stretch is one cubic spline in seven coordinates: the point in
+//! space and the two chart points of the faces it separates. The three
+//! curves so share a parameter, and its error bounds all their gaps.
+use super::piece::*;
+use super::shell::{align, Leaf, Sheet};
+use super::source::Source;
+use super::spline::{Band, Basis, Rows};
+use cad_kernel::{
+    geom::{Curve, Frame, Surface},
+    nurbs::{BSpline, Net},
+    swept::degree::Seam,
+    topo::{Brep, Coedge, Editor, EdgeCurve, Face, Pcurve},
+    util::space::*,
+    KernelError, V,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+type Wide = [f64; 7];
+
+/// A use of one stretch by a face, with its chart points in the
+/// stretch's own direction.
+struct Side {
+    face: usize,
+    ring: usize,
+    place: usize,
+    reversed: bool,
+    chart: Vec<[f64; 2]>,
+}
+
+/// The clamped cubic through 'data' within 'tol', on breaks added where
+/// it misses.
+fn spline(data: &[Wide], tol: f64) -> (Basis, Vec<Wide>, f64) {
+    let gap = |a: &Wide, b: &Wide| (0..7).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+    let mut s = vec![0.];
+    for w in data.windows(2) {
+        s.push(s[s.len() - 1] + gap(&w[0], &w[1]).max(1e-9));
+    }
+    // Points between the stations fix every span.
+    let n = data.len();
+    let between = if n < 4 { 7 } else { 3 };
+    let (mut xs, mut ys) = (vec![], vec![]);
+    for i in 0..n - 1 {
+        let count = n.min(4);
+        let a = i.saturating_sub(1).min(n - count);
+        for j in 0..between {
+            let x = s[i] + (s[i + 1] - s[i]) * j as f64 / between as f64;
+            let mut y = [0.; 7];
+            for p in a..a + count {
+                let w: f64 = (a..a + count).filter(|q| *q != p).map(|q| (x - s[q]) / (s[p] - s[q])).product();
+                (0..7).for_each(|k| y[k] += w * data[p][k]);
+            }
+            xs.push(x);
+            ys.push(if j == 0 { data[i] } else { y });
+        }
+    }
+    xs.push(s[n - 1]);
+    ys.push(data[n - 1]);
+    let mut breaks = vec![0., s[n - 1]];
+    loop {
+        let basis = Basis::new(3, &breaks, &[]);
+        let rows = Rows::new(&basis, &xs);
+        let m = basis.len();
+        let mut band = Band::new(m, 4);
+        let mut rhs = vec![0.; 7 * m];
+        for (i, y) in ys.iter().enumerate() {
+            let (first, row) = rows.row(i);
+            let w = if i == 0 || i + 1 == ys.len() { 1e8 } else { 1. };
+            band.add_row(first, row, w);
+            for (j, b) in row.iter().enumerate() {
+                (0..7).for_each(|k| rhs[7 * (first + j) + k] += w * b * (y[k] - ys[0][k]));
+            }
+        }
+        band.smooth(1e-22);
+        band.factor().solve(&mut rhs, 7);
+        let mut poles: Vec<Wide> = rhs.chunks(7).map(|p| std::array::from_fn(|k| p[k] + ys[0][k])).collect();
+        poles[0] = ys[0];
+        poles[m - 1] = ys[ys.len() - 1];
+        let spans = breaks.len() - 1;
+        let mut worst = vec![(0f64, 0usize); spans];
+        for (i, y) in ys.iter().enumerate() {
+            let (first, row) = rows.row(i);
+            let mut e = [0.; 7];
+            (0..7).for_each(|k| e[k] = row.iter().enumerate().map(|(j, b)| b * poles[first + j][k]).sum::<f64>() - y[k]);
+            let e = e[..3].iter().map(|x| x * x).sum::<f64>().max(e[3] * e[3] + e[4] * e[4]).max(e[5] * e[5] + e[6] * e[6]).sqrt();
+            let k = breaks[1..spans].partition_point(|b| *b <= xs[i]);
+            worst[k] = (worst[k].0.max(e), worst[k].1 + 1);
+        }
+        let mut next = vec![breaks[0]];
+        for k in 0..spans {
+            if worst[k].0 > tol && worst[k].1 > 4 {
+                next.push(0.5 * (breaks[k] + breaks[k + 1]));
+            }
+            next.push(breaks[k + 1]);
+        }
+        if next.len() == breaks.len() {
+            return (basis, poles, worst.iter().map(|w| w.0).fold(0., f64::max));
+        }
+        breaks = next;
+    }
+}
+
+struct Union(Vec<usize>);
+impl Union {
+    fn root(&mut self, mut i: usize) -> usize {
+        while self.0[i] != i {
+            self.0[i] = self.0[self.0[i]];
+            i = self.0[i];
+        }
+        i
+    }
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.root(a), self.root(b));
+        self.0[a.max(b)] = a.min(b);
+    }
+}
+
+pub fn brep(
+    src: &Source,
+    traced: &[Vec<Seam>],
+    solved: Vec<(Vec<Leaf>, Vec<Vec<Seam>>, f64)>,
+    tol: f64,
+) -> Result<Brep, KernelError> {
+    // Number the cuts of every region together.
+    let mut lines: Vec<&[Seam]> = traced.iter().map(|a| &a[..]).collect();
+    let mut faces: Vec<(&Leaf, usize)> = vec![];
+    let mut local = vec![];
+    for (leaves, cuts, _) in &solved {
+        let shift = lines.len() - traced.len();
+        let arcs = std::rc::Rc::new(Arcs { traced, cuts: cuts.clone() });
+        local.extend(leaves.iter().map(|_| arcs.clone()));
+        lines.extend(cuts.iter().map(|c| &c[..]));
+        faces.extend(leaves.iter().map(|l| (l, shift)));
+    }
+    let global = |arc: usize, shift: usize| if arc < traced.len() { arc } else { arc + shift };
+    // Every station that ends some use ends a stretch on both sides.
+    let mut breaks: Vec<BTreeSet<usize>> = lines.iter().map(|l| BTreeSet::from([0, l.len() - 1])).collect();
+    for (leaf, shift) in &faces {
+        for u in leaf.piece.rings.iter().flatten() {
+            breaks[global(u.arc, *shift)].extend([u.lo, u.hi]);
+        }
+    }
+    let mut key: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    for (a, b) in breaks.iter().enumerate() {
+        for &s in b {
+            let n = key.len();
+            key.insert((a, s), n);
+        }
+    }
+    let mut union = Union((0..key.len()).collect());
+    let mut stretches: BTreeMap<(usize, usize, usize), Vec<Side>> = BTreeMap::new();
+    let mut lengths = vec![];
+    for (f, (leaf, shift)) in faces.iter().enumerate() {
+        let m = Material::new(src, leaf.piece.generator);
+        let arcs = &local[f];
+        let runs: Vec<Vec<Vec<V>>> = leaf.piece.rings.iter().map(|r| m.runs(arcs, r)).collect();
+        let mut loops: Vec<Vec<V>> = runs.iter().map(|r| r.iter().flat_map(|r| r[..r.len() - 1].to_vec()).collect()).collect();
+        let before: Vec<V> = loops.iter().map(|l| l[0]).collect();
+        align(&m, &mut loops);
+        let mut counts = vec![];
+        for (k, ring) in leaf.piece.rings.iter().enumerate() {
+            let move_ = sub(loops[k][0], before[k]);
+            // Stretches in ring order, each with its chart points.
+            let mut parts: Vec<((usize, usize, usize), bool, Vec<[f64; 2]>)> = vec![];
+            for (u, run) in ring.iter().zip(&runs[k]) {
+                let a = global(u.arc, *shift);
+                let mut cut: Vec<usize> = breaks[a].range(u.lo..=u.hi).copied().collect();
+                if u.reversed {
+                    cut.reverse();
+                }
+                for w in cut.windows(2) {
+                    let at = |s: usize| if u.reversed { u.hi - s } else { s - u.lo };
+                    let points = run[at(w[0])..=at(w[1])].iter().map(|x| leaf.plane(add(*x, move_))).collect();
+                    parts.push(((a, w[0].min(w[1]), w[0].max(w[1])), u.reversed, points));
+                }
+            }
+            let n = parts.len();
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let end = |p: &((usize, usize, usize), bool, Vec<[f64; 2]>), last: bool| key[&(p.0 .0, if p.1 != last { p.0 .2 } else { p.0 .1 })];
+                union.join(end(&parts[i], true), end(&parts[j], false));
+                // One chart point at the corner.
+                let (p, q) = (parts[i].2[parts[i].2.len() - 1], parts[j].2[0]);
+                let mid = [0, 1].map(|k| 0.5 * (p[k] + q[k]));
+                *parts[i].2.last_mut().unwrap() = mid;
+                parts[j].2[0] = mid;
+            }
+            for (place, (key, reversed, mut chart)) in parts.into_iter().enumerate() {
+                if reversed {
+                    chart.reverse();
+                }
+                stretches.entry(key).or_default().push(Side { face: f, ring: k, place, reversed, chart });
+            }
+            counts.push(n);
+        }
+        lengths.push(counts);
+    }
+    // Vertices are the classes of stretch ends that some ring joins.
+    let mut sum: BTreeMap<usize, (V, f64)> = BTreeMap::new();
+    for (&(a, s), &k) in &key {
+        let e = sum.entry(union.root(k)).or_insert(([0.; 3], 0.));
+        *e = (add(e.0, lines[a][s].point), e.1 + 1.);
+    }
+    let mean: BTreeMap<usize, V> = sum.iter().map(|(k, (p, n))| (*k, scale(*p, 1. / n))).collect();
+    let mut spread: f64 = 0.;
+    for (&(a, s), &k) in &key {
+        spread = spread.max(distance(mean[&union.root(k)], lines[a][s].point));
+    }
+    let mut b = Editor::new();
+    let vertex: BTreeMap<usize, _> = mean.iter().map(|(k, p)| (*k, b.vertex(*p))).collect();
+    let keys: Vec<_> = stretches.keys().copied().collect();
+    let curves = cad_kernel::util::par::indices(keys.len(), |i| {
+        let (a, lo, hi) = keys[i];
+        let s = &stretches[&keys[i]];
+        let mut data: Vec<Wide> = (0..=hi - lo)
+            .map(|j| {
+                let p = lines[a][lo + j].point;
+                let c = [0, 1].map(|k| s.get(k).map_or([0.; 2], |s| s.chart[j]));
+                [p[0], p[1], p[2], c[0][0], c[0][1], c[1][0], c[1][1]]
+            })
+            .collect();
+        for (j, station) in [(0, lo), (hi - lo, hi)] {
+            let mut k = key[&(a, station)];
+            while union.0[k] != k {
+                k = union.0[k];
+            }
+            data[j][..3].copy_from_slice(&mean[&k]);
+        }
+        spline(&data, tol)
+    });
+    let mut loops: Vec<Vec<Vec<Option<Coedge>>>> = lengths.iter().map(|c| c.iter().map(|&n| vec![None; n]).collect()).collect();
+    let (mut controls, mut worst, mut odd) = (0, 0f64, 0);
+    for (k, (basis, poles, miss)) in keys.iter().zip(&curves) {
+        controls += poles.len();
+        worst = worst.max(*miss);
+        let sides = &stretches[k];
+        odd += usize::from(sides.len() != 2 || sides[0].reversed == sides[1].reversed);
+        if sides.len() != 2 && std::env::var_os("SHELL_DEBUG").is_some() {
+            let g = |i: usize| lines[k.0][0].sides[i].generator;
+            eprintln!("stretch {k:?} between {:?} {:?} used by {:?}", g(0), g(1), sides.iter().map(|s| faces[s.face].0.piece.generator).collect::<Vec<_>>());
+        }
+        let part = |f: &dyn Fn(&Wide) -> V| Curve::BSpline(Arc::new(BSpline::of(3, basis.knots.clone(), poles.iter().map(f).collect(), None, false)));
+        let ends = [k.1, k.2].map(|s| vertex[&union.root(key[&(k.0, s)])]);
+        let span = [basis.knots[0], basis.knots[basis.knots.len() - 1]];
+        let e = b.edge(EdgeCurve::Curve(part(&|p| [p[0], p[1], p[2]])), span, ends);
+        for (i, s) in sides.iter().enumerate() {
+            let leaf = faces[s.face].0;
+            let unit = match leaf.sheet {
+                Sheet::Fitted(_) => [1.; 2],
+                Sheet::Moved(_) => [leaf.size[0], leaf.size[1]],
+            };
+            let i = 3 + 2 * i.min(1);
+            let pcurve = part(&|p| [p[i] / unit[0], p[i + 1] / unit[1], 0.]);
+            loops[s.face][s.ring][s.place] = Some(Coedge { edge: e, reversed: s.reversed, pcurve: Pcurve::Curve(Arc::new(pcurve)) });
+        }
+    }
+    eprintln!("{} stretches, {odd} not used once each way, {controls} controls, miss {worst:.1e}, vertices spread {spread:.1e}", keys.len());
+    for ((leaf, _), rings) in faces.iter().zip(loops) {
+        // Signed area of the traced rings, which leave the region on
+        // their right about the outward normal.
+        let mut rings: Vec<(f64, Vec<Coedge>)> = rings
+            .into_iter()
+            .map(|r| {
+                let r: Vec<Coedge> = r.into_iter().map(|c| c.unwrap()).collect();
+                let mut p = vec![];
+                for c in &r {
+                    let Pcurve::Curve(q) = &c.pcurve else { unreachable!() };
+                    let Curve::BSpline(q) = &**q else { unreachable!() };
+                    let mut line: Vec<[f64; 2]> = q.poles.iter().map(|p| [p[0], p[1]]).collect();
+                    if c.reversed {
+                        line.reverse();
+                    }
+                    p.extend(line);
+                }
+                (area(&p), r)
+            })
+            .collect();
+        rings.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+        if rings[1..].iter().any(|r| (r.0 > 0.) == (rings[0].0 > 0.)) {
+            eprintln!("a hole of {:?} turns with its outer ring", leaf.piece.generator);
+        }
+        let reversed = rings[0].0 > 0.;
+        let surface = match &leaf.sheet {
+            Sheet::Moved(s) => s.clone(),
+            Sheet::Fitted(f) => {
+                let [u, v] = &f.bases;
+                let poles = f.poles.chunks(v.len()).map(|r| r.to_vec()).collect();
+                let frame = Frame { o: [0.; 3], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.] };
+                Surface::BSpline(frame, Arc::new(Net::of(u.degree, v.degree, u.knots.clone(), v.knots.clone(), poles, None)))
+            }
+        };
+        let loops = rings.into_iter().map(|r| cad_kernel::topo::reverse_loop(r.1)).collect();
+        b.face(Face { surface, reversed, loops, name: format!("{:?}", leaf.piece.generator).into() });
+    }
+    b.check_topology()?;
+    b.measure_tolerances();
+    Ok(b.as_brep().clone())
+}

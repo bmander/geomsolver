@@ -11,6 +11,8 @@ use cad_kernel::{swept::degree::Seam, util::space::*, V};
 struct Arc<'a> {
     sides: [Material<'a>; 2],
     size: [V; 2],
+    /// A cut runs inside one generator, held to its own constraint.
+    cut: bool,
 }
 
 impl Arc<'_> {
@@ -19,6 +21,26 @@ impl Arc<'_> {
     fn correct(&self, z: &mut Seam) -> Option<f64> {
         let along = z.tangent;
         let from = z.point;
+        if self.cut {
+            for _ in 0..12 {
+                let x = z.sides[0].args;
+                let (point, _, g, grad) = self.sides[0].jet(x)?;
+                let grad = [0, 1, 2].map(|k| grad[k] / self.size[0][k]);
+                let step = g / dot(grad, grad);
+                if !(step * norm(grad)).is_finite() {
+                    return None;
+                }
+                for s in 0..2 {
+                    z.sides[s].args = [0, 1, 2].map(|k| x[k] - step * grad[k] / self.size[0][k]);
+                    z.sides[s].point = point;
+                }
+                z.point = point;
+                if (step * norm(grad)).abs() < 1e-9 {
+                    return Some(0.);
+                }
+            }
+            return None;
+        }
         let mut best = f64::MAX;
         for step in 0..12 {
             let j = [self.sides[0].jet(z.sides[0].args)?, self.sides[1].jet(z.sides[1].args)?];
@@ -120,7 +142,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         }
     }
     let size = [0, 1].map(|s| sides[s].size(&out.iter().map(|z| z.sides[s].args).collect::<Vec<_>>()));
-    let arc = Arc { sides, size };
+    let arc = Arc { sides, size, cut: line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args) };
     let mut start: f64 = 0.;
     for z in &out {
         for s in 0..2 {

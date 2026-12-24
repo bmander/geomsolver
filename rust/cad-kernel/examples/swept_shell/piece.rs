@@ -122,6 +122,26 @@ impl<'a> Material<'a> {
         }
         out
     }
+    /// The arguments of each use of a ring, both ends included and
+    /// periods unwrapped along the ring.
+    pub fn runs(&self, arcs: &Arcs, ring: &Ring) -> Vec<Vec<V>> {
+        let mut last: Option<V> = None;
+        let mut out = vec![];
+        for u in ring {
+            let line = arcs.get(u.arc);
+            let mut run = vec![];
+            for i in 0..=u.hi - u.lo {
+                let mut x = line[if u.reversed { u.hi - i } else { u.lo + i }].sides[u.side].args;
+                if let Some(q) = last {
+                    self.near(&mut x, q);
+                }
+                last = Some(x);
+                run.push(x);
+            }
+            out.push(run);
+        }
+        out
+    }
     /// The two free coordinates of a generator with a plane chart.
     pub fn plane(&self) -> Option<[usize; 2]> {
         match self.generator {
@@ -449,7 +469,7 @@ impl Piece {
             link[i] = Some((id, false));
             link[j] = Some((id, true));
             let ends = [flat[x.ring][x.at].world, flat[crossings[j].ring][crossings[j].at].world];
-            added.push(self.seams(m, &tr, &path, ends)?);
+            added.push(super::refine::arc(m.src, &self.seams(m, &tr, &path, ends)?, 1e-4, 0).0);
         }
         arcs.cuts.append(&mut added);
         // Boundary intervals leave one crossing and end at the next.
@@ -542,59 +562,74 @@ fn interval(ring: &Ring, flat: &[At], from: usize, to: usize, out: &mut Ring) {
     }
 }
 
-/// Collect rings into connected regions: each hole joins the ring its
-/// level curve first meets.
-pub fn group(m: &Material, arcs: &Arcs, rings: Vec<Ring>, holes: &[bool]) -> Option<Vec<Piece>> {
-    let mut parent: Vec<usize> = (0..rings.len()).collect();
-    let flat: Vec<Vec<At>> = rings.iter().map(|r| m.flatten(arcs, r)).collect();
-    if holes.iter().any(|h| *h) {
-        let pts: Vec<V> = flat.iter().flatten().map(|a| a.args).collect();
-        let size = m.size(&pts);
-        let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0.6, 0., 0.8], [0.6, 0.8, 0.], [0., 0.6, 0.8]];
-        for (h, r) in flat.iter().enumerate().filter(|(h, _)| holes[*h]) {
-            let mut found = false;
-            'all: for n in axes {
-                for part in 0..5 {
-                    let i = r.len() * part / 5;
-                    let mut lo = [f64::MAX; 3];
-                    let mut hi = [f64::MIN; 3];
-                    for p in &pts {
-                        for k in 0..3 {
-                            lo[k] = lo[k].min(p[k] * size[k]);
-                            hi[k] = hi[k].max(p[k] * size[k]);
-                        }
+/// Follow level curves from ring 'h' into its region, or out of it,
+/// to the first ring they meet, passing over those not 'wanted'. Also tells whether they come to that
+/// ring from inside its own region.
+pub fn meets(m: &Material, flat: &[Vec<At>], h: usize, inward: bool, wanted: impl Fn(usize) -> bool) -> Option<(usize, bool)> {
+    let pts: Vec<V> = flat.iter().flatten().map(|a| a.args).collect();
+    let size = m.size(&pts);
+    let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0.6, 0., 0.8], [0.6, 0.8, 0.], [0., 0.6, 0.8]];
+    let mut lo = [f64::MAX; 3];
+    let mut hi = [f64::MIN; 3];
+    for p in &pts {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k] * size[k]);
+            hi[k] = hi[k].max(p[k] * size[k]);
+        }
+    }
+    let tr = Tracer { material: m, size, step: norm(sub(hi, lo)) / 400., lo, hi };
+    let r = &flat[h];
+    for n in axes {
+        for part in 0..5 {
+            let i = r.len() * part / 5;
+            let a = tr.scaled(r[i].args);
+            let p = Plane { n, c: dot(n, a) };
+            let (mut targets, mut whose) = (vec![], vec![]);
+            for (j, q) in flat.iter().enumerate() {
+                for e in 0..q.len() {
+                    if j == h && (e + 2 + q.len() - i) % q.len() < 4 {
+                        continue;
                     }
-                    let tr = Tracer { material: m, size, step: norm(sub(hi, lo)) / 400., lo, hi };
-                    let a = tr.scaled(r[i].args);
-                    let p = Plane { n, c: dot(n, a) };
-                    let (mut targets, mut whose) = (vec![], vec![]);
-                    for (j, q) in flat.iter().enumerate() {
-                        for e in 0..q.len() {
-                            if j == h && (e + 2 + q.len() - i) % q.len() < 4 {
-                                continue;
-                            }
-                            let (p0, p1) = (tr.scaled(q[e].args), tr.scaled(q[(e + 1) % q.len()].args));
-                            let (h0, h1) = (dot(n, p0) - p.c, dot(n, p1) - p.c);
-                            if (h0 > 0.) != (h1 > 0.) {
-                                targets.push(add(p0, scale(sub(p1, p0), h0 / (h0 - h1))));
-                                whose.push(j);
-                            }
-                        }
-                    }
-                    let go = ahead(r, i);
-                    if let Some((k, _)) = tr.follow(a, |d| tr.enters(&r[i], go, d), p, &targets) {
-                        if whose[k] != h {
-                            parent[h] = whose[k];
-                            found = true;
-                            break 'all;
-                        }
+                    let (p0, p1) = (tr.scaled(q[e].args), tr.scaled(q[(e + 1) % q.len()].args));
+                    let (h0, h1) = (dot(n, p0) - p.c, dot(n, p1) - p.c);
+                    if (h0 > 0.) != (h1 > 0.) {
+                        targets.push(add(p0, scale(sub(p1, p0), h0 / (h0 - h1))));
+                        whose.push((j, e));
                     }
                 }
             }
-            if !found {
-                return None;
+            let go = ahead(r, i);
+            if let Some((k, path)) = tr.follow(a, |d| tr.enters(&r[i], go, d) == inward, p, &targets) {
+                let (j, e) = whose[k];
+                if j != h && wanted(j) {
+                    let back = sub(path[path.len() - 2], path[path.len() - 1]);
+                    return Some((j, tr.enters(&flat[j][e], ahead(&flat[j], e), back)));
+                }
             }
         }
+    }
+    None
+}
+
+/// Collect rings into connected regions. A level curve inside a region
+/// joins the rings at its ends, and every region has one boundary.
+pub fn group(m: &Material, arcs: &Arcs, rings: Vec<Ring>, holes: &[bool]) -> Option<Vec<Piece>> {
+    let mut parent: Vec<usize> = (0..rings.len()).collect();
+    let flat: Vec<Vec<At>> = rings.iter().map(|r| m.flatten(arcs, r)).collect();
+    for h in (0..rings.len()).filter(|&h| holes[h]) {
+        loop {
+            let own = parent[h];
+            if (0..rings.len()).any(|j| parent[j] == own && !holes[j]) {
+                break;
+            }
+            let other = parent[meets(m, &flat, h, true, |j| parent[j] != own)?.0];
+            parent.iter_mut().filter(|p| **p == own).for_each(|p| *p = other);
+        }
+    }
+    // The boundary stands for its region.
+    for j in (0..rings.len()).filter(|&j| !holes[j]) {
+        let own = parent[j];
+        parent.iter_mut().filter(|p| **p == own).for_each(|p| *p = j);
     }
     // Rings that wind a period bound one region together.
     let wound: Vec<usize> = (0..rings.len()).filter(|&i| winds(m, &flat[i]).is_some()).collect();
