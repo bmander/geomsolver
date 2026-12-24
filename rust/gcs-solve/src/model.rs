@@ -246,11 +246,14 @@ pub struct Sketch {
     /// kept so no index moves, is no primitive — neither drawn nor grafted.  Set by the
     /// elaborator (`program::entities::splines_in_space`).
     pub spline_traced: std::collections::BTreeMap<u32, u32>,
-    /// **The arcs a chain walks from their end** (#363 S4), each drawn from there: its start and
-    /// end swapped and its turn reversed, the same arc, so the chain enters it at its start and a
-    /// family runs it forward.  A name still reads the points as written: `k.start` is the end it
-    /// is drawn to (`program::resolve::follow`).  Set by the elaborator
-    /// (`program::entities::walked_back`, read by `arcs_in_space`).
+    /// **The arcs a chain walks from their end** (#363 S4), so a family along the chain runs each
+    /// from there.  One in a plane is drawn as it is written and only run the other way
+    /// (`arc_runs_back`, #528), so it keeps the drawing's own points and a face walks it like any
+    /// other.  One in space is drawn from there over points of its own: its start and end swapped
+    /// and its turn reversed, the same arc (`arc_turned_back`).  A name reads the points as
+    /// written either way (`program::resolve::follow`).  Set by the elaborator
+    /// (`program::entities::walked_back`, read by `arcs_in_space`); carried by the JSON, and one in a
+    /// plane by `graft`.
     pub walked_back: std::collections::BTreeSet<u32>,
     /// **The arcs said to turn clockwise in a plane and drawn from their end** (#573): `arc(
     /// center: c, start: a, end: b, sense: cw)` that no chain enters at its start is the

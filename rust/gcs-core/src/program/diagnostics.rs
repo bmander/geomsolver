@@ -263,8 +263,11 @@ impl Diag {
         }
     }
 
-    /// A diagnostic at `span`, in the statement `stmt` where there is one.
+    /// A diagnostic at `span`, in the statement `stmt` where there is one.  Its words are a
+    /// reader's, whatever pass wrote them: a key in them is said by the path the document writes
+    /// (`vocab::public_words`), here, so that no message says `#34.0.p` for `p[0]` (#387).
     pub fn new(code: Code, span: Span, stmt: Option<StmtId>, message: String) -> Diag {
+        let message = crate::vocab::public_words(&message);
         Diag { code, span, stmt, message, cause: None }
     }
 

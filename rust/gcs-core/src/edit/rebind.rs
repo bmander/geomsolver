@@ -83,11 +83,9 @@ fn bare(value: &str) -> bool {
 /// the document's unit, and degrees; else none, a plain number staying one.
 fn unit_of(prog: &syntax::Program, name: &str, written: &str) -> Option<String> {
     if crate::expr::names_unit(written) {
-        // the suffix after the last digit: `"` of `1' 6 3/16"`, the smallest unit it is written in
-        let t = written.trim();
-        let end = t.rfind(|c: char| c.is_ascii_digit() || c == '.')? + 1;
-        let unit = t[end..].trim();
-        return (!unit.is_empty()).then(|| unit.to_string());
+        // `"` of `1' 6 3/16"`, the smallest unit it is written in
+        return crate::expr::literal_in(written, Default::default())?.unit
+            .map(|(unit, _)| unit.to_string());
     }
     let units = prog.root().body.iter().find_map(|st| match &st.kind {
         StmtKind::Unit(n) => crate::units::Units::with_length(&n.text).ok(),
