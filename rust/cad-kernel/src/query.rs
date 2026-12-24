@@ -61,9 +61,18 @@ pub enum Feature { Face { face: usize,uv: Uv },Edge { edge: usize,t: f64 } }
 pub struct Nearest { pub signed: f64,pub feature: Feature,pub at: V }
 
 /// **The feet of a point last read against a solid's faces and edges** (`Located::nearest_warm`),
-/// from which the next point's are read on by Newton.
+/// from which the next point's are read on by Newton, each with the point it was read for and its
+/// distance: a distance changes by no more than the point moves, so one far enough is not read
+/// again (lean/FootGap.lean).
 #[derive(Clone,Debug,Default)]
-pub(crate) struct Feet { faces: Vec<Option<Uv>>,edges: Vec<Option<f64>> }
+pub(crate) struct Feet { faces: Vec<Option<Foot<Uv>>>,edges: Vec<Option<Foot<f64>>> }
+
+#[derive(Clone,Copy,Debug)]
+struct Foot<T> { at: T,from: V,d: f64 }
+impl<T> Foot<T> {
+    /// How far from `p` at least what was read stands.
+    fn gap(&self,p: V) -> f64 { self.d-distance(self.from,p) }
+}
 
 /// How small a Newton step along a curve is settled at (`curve_foot`), in tolerances: a
 /// thousandth, its foot then as good as the curve's point is.
@@ -2975,6 +2984,15 @@ fn regular_growth(surface: &Surface,inner: [[f64;2];2],mut grown: [[f64;2];2]) -
     grown
 }
 
+/// A face still to be read by `Located::nearest_foot`, the greatest the one that may stand nearest.
+struct Closest { gap: f64,face: usize,tiled: bool }
+impl Ord for Closest {
+    fn cmp(&self,o: &Self) -> std::cmp::Ordering { o.gap.total_cmp(&self.gap).then(o.face.cmp(&self.face)) }
+}
+impl PartialOrd for Closest { fn partial_cmp(&self,o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
+impl PartialEq for Closest { fn eq(&self,o: &Self) -> bool { self.cmp(o).is_eq() } }
+impl Eq for Closest {}
+
 impl<'a> Located<'a> {
     /// A located boundary that keeps its own copy.
     pub fn owned(b: Brep,tol: f64) -> Located<'static> { Located::owned_within(b,Tol::new(tol)) }
@@ -3425,10 +3443,29 @@ impl<'a> Located<'a> {
         // face's normal says)
         let mut best: Option<(f64,Feature,V,Option<bool>)> = None;
         let mut seen: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
-        for fi in only.map_or(0..self.b.faces().len(),|i| i..i+1) {
+        // The faces nearest by their boxes first. A box bounds its face and the edges about it, so
+        // once one stands beyond the nearest found, so does all that is left.
+        // Where many points are asked for (`feet`), a face reached goes back at its tiles' distance
+        // (`patch_gap`), its foot looked for once no other face stands nearer.
+        let mut near: std::collections::BinaryHeap<_> = only.map_or(0..self.b.faces().len(),|i| i..i+1)
+            .map(|fi| {
+                // (an edge stands off its face's surface by its tolerance at most)
+                let read = feet.as_deref().and_then(|w| w.faces[fi]).map_or(0.,|h| {
+                    h.gap(p)-self.b.faces()[fi].loops.iter().flatten().map(|c| self.b[c.edge].tol()).fold(tol,f64::max)
+                });
+                (fi,gap(self.face_box(fi),p).max(read))
+            })
+            .map(|(fi,gap)| Closest {gap,face:fi,tiled:feet.is_none() || only.is_some()})
+            .filter(|b| b.gap <= reach).collect();
+        while let Some(Closest {gap:g,face:fi,tiled}) = near.pop() {
+            if best.as_ref().is_some_and(|b| g > b.0) { break }
+            if !tiled {
+                let g = self.patch_gap(fi,p).max(g);
+                if g <= reach { near.push(Closest {gap:g,face:fi,tiled:true}) }
+                continue
+            }
             let f = &self.b.faces()[fi];
-            if gap(self.face_box(fi),p) > reach { continue }
-            let warm = feet.as_deref().and_then(|w| w.faces[fi]).and_then(|h| f.surface.foot_from(p,h)).filter(|&uv| {
+            let warm = feet.as_deref().and_then(|w| w.faces[fi]).and_then(|h| f.surface.foot_from(p,h.at)).filter(|&uv| {
                 // (a foot stands square to the surface, `p` off it along its normal alone, or on
                 // the rim of a patch's domain with `p` beyond it: the patch's nearest point there)
                 let (q,su,sv) = f.surface.d1(uv);
@@ -3441,9 +3478,9 @@ impl<'a> Located<'a> {
                 })
             });
             let uv = warm.unwrap_or_else(|| self.uv(fi,p));
-            if let Some(w) = feet.as_deref_mut() { w.faces[fi] = Some(uv) }
             let q = f.surface.point(uv);
             let d = distance(p,q);
+            if let Some(w) = feet.as_deref_mut() { w.faces[fi] = Some(Foot {at:uv,from:p,d}) }
             // (warm, the foot's parameters in hand: held by the winding of the face's loops drawn
             // in them where every edge's box stands farther than `face_place`'s near reading, as
             // there; nearer, by `face_place` itself, the edges measured — beside a concave run of
@@ -3469,12 +3506,14 @@ impl<'a> Located<'a> {
                 let g = gap(self.edge_box(ei),p);
                 if g > reach || best.as_ref().is_some_and(|b| g >= b.0) { continue }
                 let e = &self.b.edges()[ei];
-                let warm = match (&e.curve,feet.as_deref().and_then(|w| w.edges[ei])) {
-                    (EdgeCurve::Curve(curve),Some(h)) => curve_foot(curve,e.t,p,h,tol),
+                let last = feet.as_deref().and_then(|w| w.edges[ei]);
+                if last.zip(best.as_ref()).is_some_and(|(h,b)| h.gap(p) > b.0+tol) { continue }
+                let warm = match (&e.curve,last) {
+                    (EdgeCurve::Curve(curve),Some(h)) => curve_foot(curve,e.t,p,h.at,tol),
                     _ => None,
                 };
                 let (t,d) = warm.unwrap_or_else(|| self.nearest(c.edge.raw(),p));
-                if let Some(w) = feet.as_deref_mut() { w.edges[ei] = Some(t) }
+                if let Some(w) = feet.as_deref_mut() { w.edges[ei] = Some(Foot {at:t,from:p,d}) }
                 if d <= reach && best.as_ref().is_none_or(|b| d < b.0) {
                     let q = match &e.curve {
                         EdgeCurve::Curve(curve) => curve.point(t),

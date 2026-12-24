@@ -335,12 +335,7 @@ impl Envelope<'_> {
                         && [0, 2]
                             .iter()
                             .all(|&j| between(h.args[j], b.args[j], root[j]))
-                })
-                && self.span_clear(q)?
-                && self.span_clear(Seam {
-                    sides: [q.sides[1], q.sides[0]],
-                    ..q
-                })?)
+                }))
             {
                 return None;
             }
@@ -353,10 +348,19 @@ impl Envelope<'_> {
             sides: [end.sectors[0]; 2],
             ..a
         };
-        if !self.span_clear(tip)? {
+        path.push(tip);
+        // Every station must clear the sweep, seen from either visit.
+        let mut checks = vec![tip];
+        for &q in &path[1..path.len() - 1] {
+            let [a, b] = q.sides;
+            checks.extend([q, Seam { sides: [b, a], ..q }]);
+        }
+        if !crate::util::par::map_in_order(&checks, |&q| self.span_clear(q) == Some(true))
+            .into_iter()
+            .all(|clear| clear)
+        {
             return None;
         }
-        path.push(tip);
         order::direct(&mut path)?;
         Some((path, end))
     }
@@ -379,8 +383,7 @@ impl Envelope<'_> {
             }
             let q = self.contact_cut(seed, point, axis)?;
             if !(norm(sub(q.point, point)) < 0.04 * norm(d)
-                && dot(axis, q.tangent).abs() > 0.9
-                && self.transition_clear(q))
+                && dot(axis, q.tangent).abs() > 0.9)
             {
                 return None;
             }
@@ -397,6 +400,13 @@ impl Envelope<'_> {
             {
                 return None;
             }
+        }
+        let inner = &samples[1..samples.len() - 1];
+        if !crate::util::par::map_in_order(inner, |&q| self.transition_clear(q))
+            .into_iter()
+            .all(|clear| clear)
+        {
+            return None;
         }
         order::direct(&mut samples)?;
         Some(samples)

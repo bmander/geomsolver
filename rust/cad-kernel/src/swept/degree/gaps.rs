@@ -258,8 +258,8 @@ impl Envelope<'_> {
         if !reach.is_finite() || reach <= 0. {
             return Err(KernelError::failed("invalid continuation reach"));
         }
-        net = self.clip_intervals(paths, net, reach, true);
-        net = self.continue_interior(paths, net, reach)?;
+        net = timed("clip_intervals", || self.clip_intervals(paths, net, reach, true));
+        net = timed("continue_interior", || self.continue_interior(paths, net, reach))?;
         let loose: Vec<_> = (0..paths.len() * 2)
             .map(|k| EndUse::at(k, 0))
             .filter(|u| net.ends[u.arc][u.last as usize].is_none())
@@ -499,25 +499,25 @@ impl Envelope<'_> {
             paths.remove(i);
         }
         net = Network::assemble(paths, net.vertices)?;
-        net = self.missing_branches(paths, net, reach);
-        net = self.one_sided(paths, net, reach);
-        net = self.edge_transitions(paths, net, reach);
-        net = self.cap_regions(paths, net, reach);
-        net = self.wall_links(paths, net, reach);
-        net = self.contact_spans(paths, net, reach);
-        net = self.orbit_bridges(paths, net, reach);
-        net = self.chart_seams(paths, net, reach);
-        net = self.split_contacts(paths, net)?;
-        net = self.close_triples(paths, net, reach);
-        net = self.edge_returns(paths, net, reach);
-        net = self.multi_visits(paths, net, reach);
-        net = self.corner_fans(paths, net, reach);
-        net = self.cap_chains(paths, net, reach);
-        net = self.wall_visits(paths, net, reach);
-        net = self.smooth_spans(paths, net, reach);
-        net = self.knot_caps(paths, net, reach);
-        net = self.knot_folds(paths, net);
-        Ok(self.recover_folds(paths, net, reach))
+        net = timed("missing_branches", || self.missing_branches(paths, net, reach));
+        net = timed("one_sided", || self.one_sided(paths, net, reach));
+        net = timed("edge_transitions", || self.edge_transitions(paths, net, reach));
+        net = timed("cap_regions", || self.cap_regions(paths, net, reach));
+        net = timed("wall_links", || self.wall_links(paths, net, reach));
+        net = timed("contact_spans", || self.contact_spans(paths, net, reach));
+        net = timed("orbit_bridges", || self.orbit_bridges(paths, net, reach));
+        net = timed("chart_seams", || self.chart_seams(paths, net, reach));
+        net = timed("split_contacts", || self.split_contacts(paths, net))?;
+        net = timed("close_triples", || self.close_triples(paths, net, reach));
+        net = timed("edge_returns", || self.edge_returns(paths, net, reach));
+        net = timed("multi_visits", || self.multi_visits(paths, net, reach));
+        net = timed("corner_fans", || self.corner_fans(paths, net, reach));
+        net = timed("cap_chains", || self.cap_chains(paths, net, reach));
+        net = timed("wall_visits", || self.wall_visits(paths, net, reach));
+        net = timed("smooth_spans", || self.smooth_spans(paths, net, reach));
+        net = timed("knot_caps", || self.knot_caps(paths, net, reach));
+        net = timed("knot_folds", || self.knot_folds(paths, net));
+        Ok(timed("recover_folds", || self.recover_folds(paths, net, reach)))
     }
 }
 

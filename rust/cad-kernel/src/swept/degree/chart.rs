@@ -298,7 +298,10 @@ impl<'a> Envelope<'a> {
                 // (TraceVisibility.skew). Require independent agreement.
                 let [a, b] = seam.sides.map(|h| h.normal);
                 let skew = add(d, scale(sub(a, b), 0.25 * (1. + dot(a, b))));
-                Ok(exposed(skew, None)?.then_some(seam))
+                let mut forward = Forward::default();
+                let clear = self.exterior_crossing(&seam, skew, &mut forward)
+                    || exposed(skew, Some(&forward))?;
+                Ok(clear.then_some(seam))
             }
             Ok(true) => Ok(Some(seam)),
             Err(err) => match width {

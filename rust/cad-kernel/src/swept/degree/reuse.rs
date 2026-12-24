@@ -1,7 +1,7 @@
 //! Reuse deterministic Newton attempts, preserving the order of event
 //! insertion even when two converged roots are nearly coincident.
 //! See lean/TraceReuse.lean.
-use super::{index::Seed, *};
+use super::{index::Seed, solve::Spurious, *};
 use std::{collections::BTreeMap, sync::Mutex};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -19,10 +19,9 @@ pub(super) struct Forward {
     attempts: Vec<(usize, Option<Hit>)>,
 }
 
-pub(super) struct Midpoints<'a> {
+pub(super) struct Midpoints {
     ray: Ray,
     line: Line,
-    seeds: Vec<&'a Seed>,
     pub(super) hits: Vec<Hit>,
 }
 
@@ -137,10 +136,11 @@ impl Envelope<'_> {
         forward.ray = Some(Ray::new(p, d));
         forward.attempts.clear();
         let mut hits = Vec::new();
+        let spurious = Spurious::default();
         // The cutoff applies to boxes only. A root can converge outside
         // the box, so the forward hits cannot simply be appended later.
         self.index.visit(line, -self.tol * 1e9, |id, s| {
-            let result = self.solve(s, line, midpoint(s));
+            let result = self.solve_from(s, line, midpoint(s), None, (&hits, &spurious));
             forward.attempts.push((id, result));
             if let Some(h) = result {
                 self.push_event(&mut hits, h);
@@ -155,16 +155,15 @@ impl Envelope<'_> {
         p: V,
         d: V,
         forward: Option<&Forward>,
-    ) -> Result<Midpoints<'_>, KernelError> {
+    ) -> Result<Midpoints, KernelError> {
         let ray = Ray::new(p, d);
         let line = Line::new(p, d).ok_or_else(|| KernelError::failed("zero line direction"))?;
         let mut saved = forward
             .filter(|f| f.ray == Some(ray))
             .map_or(&[][..], |f| f.attempts.as_slice());
         let mut hits = Vec::new();
-        let mut seeds = Vec::new();
+        let spurious = Spurious::default();
         self.index.visit(line, f64::NEG_INFINITY, |id, s| {
-            seeds.push(s);
             // Both traversals visit leaves in index order. Only consume
             // an exact match, and rerun the usual proximity filter.
             let result = match saved.split_first() {
@@ -172,36 +171,28 @@ impl Envelope<'_> {
                     saved = rest;
                     result
                 }
-                _ => self.solve(s, line, midpoint(s)),
+                _ => self.solve_from(s, line, midpoint(s), None, (&hits, &spurious)),
             };
             if let Some(h) = result {
                 self.push_event(&mut hits, h);
             }
         });
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-        Ok(Midpoints {
-            ray,
-            line,
-            seeds,
-            hits,
-        })
+        Ok(Midpoints { ray, line, hits })
     }
 
     pub(super) fn events_from(
         &self,
         p: V,
         dir: V,
-        first: Option<Midpoints<'_>>,
+        first: Option<Midpoints>,
     ) -> Result<Vec<Hit>, KernelError> {
         let ray = Ray::new(p, dir);
         if let Some(hits) = self.retries.events.get(&ray) {
             return Ok(hits);
         }
         let Midpoints {
-            line,
-            seeds,
-            mut hits,
-            ..
+            line, mut hits, ..
         } = match first {
             Some(pass) if pass.ray == ray => pass,
             _ => self.midpoints(p, dir, None)?,
@@ -209,52 +200,24 @@ impl Envelope<'_> {
         if balanced(&hits, dir) {
             return Ok(hits);
         }
+        let seeds = self.index.crossed(line);
+        let spurious = Spurious::default();
         for s in &seeds {
-            for i in 0..8 {
-                if (0..3).any(|k| s.lo[k] == s.hi[k] && i & (1 << k) != 0) {
-                    continue;
-                }
-                let x = [0, 1, 2].map(|k| {
-                    s.lo[k] + (s.hi[k] - s.lo[k]) * if i & (1 << k) == 0 { 0.08 } else { 0.92 }
-                });
-                if let Some(h) = self.solve(s, line, x) {
-                    self.push_event(&mut hits, h);
-                }
-            }
+            self.restart(s, line, 2, (&mut hits, &spurious), |hits, h| self.push_event(hits, h));
         }
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         if !balanced(&hits, dir) {
             // Independent starts, ordered reduction. When tracing several
             // branches concurrently, par::threads() already returns one.
-            let batch = |s: &Seed, push: &mut dyn FnMut(Hit)| {
-                let n = 4;
-                for i in 0..n * n * n {
-                    if (0..3).any(|k| s.hi[k] == s.lo[k] && (i / [1, n, n * n][k]) % n != 0) {
-                        continue;
-                    }
-                    let x = [0, 1, 2].map(|k| {
-                        s.lo[k]
-                            + (s.hi[k] - s.lo[k]) * (((i / [1, n, n * n][k]) % n) as f64 + 0.5)
-                                / n as f64
-                    });
-                    if let Some(h) = self.solve(s, line, x) {
-                        push(h);
-                    }
-                }
-            };
-            if seeds.len() >= 32 && crate::util::par::threads() > 1 {
-                let groups = crate::util::par::map(&seeds, |s| {
-                    let mut v = Vec::new();
-                    batch(s, &mut |h| v.push(h));
-                    v
-                });
-                for h in groups.into_iter().flatten() {
-                    self.push_event(&mut hits, h);
-                }
-            } else {
-                for s in seeds {
-                    batch(s, &mut |h| self.push_event(&mut hits, h));
-                }
+            let known = spurious.into_inner();
+            let found = crate::util::par::map(&seeds, |s| {
+                let mut found = hits.clone();
+                let spurious = Spurious::new(known.clone());
+                self.restart(s, line, 4, (&mut found, &spurious), Vec::push);
+                found.split_off(hits.len())
+            });
+            for h in found.into_iter().flatten() {
+                self.push_event(&mut hits, h);
             }
             self.recover_returns(line, dir, &mut hits);
             hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
@@ -298,7 +261,13 @@ mod tests {
                     let cold = env.midpoints(p, dir, None).unwrap();
                     let hot = env.midpoints(p, dir, Some(&forward)).unwrap();
                     if dir == d {
-                        behind += cold.seeds.len() - forward.attempts.len();
+                        let line = Line::new(p, d).unwrap();
+                        let count = |low| {
+                            let mut n = 0;
+                            env.index.visit(line, low, |_, _| n += 1);
+                            n
+                        };
+                        behind += count(f64::NEG_INFINITY) - count(-env.tol * 1e9);
                     }
                     let bits = |hits: &[Hit]| hits.iter().copied().map(witness).collect::<Vec<_>>();
                     assert_eq!(bits(&cold.hits), bits(&hot.hits));

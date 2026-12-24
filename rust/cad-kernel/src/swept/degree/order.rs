@@ -117,8 +117,8 @@ impl Envelope<'_> {
             }
         }
         if net.ends.iter().flatten().any(Option::is_none) {
-            net = self.refine(paths, net)?;
-            net = self.terminal_crossings(paths, net);
+            net = timed("refine", || self.refine(paths, net))?;
+            net = timed("terminal_crossings", || self.terminal_crossings(paths, net));
         }
         Ok(net)
     }

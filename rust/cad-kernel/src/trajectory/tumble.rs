@@ -1,6 +1,7 @@
 //! Constant-rate turns in world X,Y,Z order, with a cubic Bézier pivot.
 //! Keep the product of rotations. A spline through sampled poses changes
 //! both the instantaneous contact and its folds.
+use std::cell::Cell;
 use super::{Interval as I,IntervalError as Error,Motion,Path,Stretch,Trajectory,V3};
 use crate::util::interval::{Iv, Jet};
 use crate::KernelError;
@@ -105,8 +106,18 @@ impl Turn {
 impl Tumble {
     #[inline]
     fn turns(&self, t: f64) -> Option<[Turn; 3]> {
+        // A contact asks for the pose and the acceleration at one time, and
+        // for several points at it. Keep the turns by the angles' own bits.
+        type Last = ([u64; 3], [Turn; 3]);
+        thread_local! {
+            static LAST: Cell<Option<Last>> = const { Cell::new(None) };
+        }
         let angles = self.rates.map(|r| r*t);
-        angles.into_iter().all(f64::is_finite).then(|| angles.map(Turn::new))
+        let key = angles.map(f64::to_bits);
+        if let Some((_, turns)) = LAST.get().filter(|l| l.0 == key) { return Some(turns) }
+        let turns = angles.into_iter().all(f64::is_finite).then(|| angles.map(Turn::new))?;
+        LAST.set(Some((key, turns)));
+        Some(turns)
     }
 
     #[inline]

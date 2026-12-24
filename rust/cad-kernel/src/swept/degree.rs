@@ -18,6 +18,7 @@ use crate::{
     KernelError, V,
 };
 type Uv = [f64; 2];
+use crate::util::clock::timed;
 use crate::util::space::{across, add, cross, dot, norm, normalised, scale, sub, unit};
 #[path = "degree/boundary.rs"]
 mod boundary;
@@ -26,6 +27,8 @@ mod chart;
 #[path = "degree/cover.rs"]
 mod cover;
 pub use cover::{SourceCover, SourceMap, SourcePatch};
+#[path = "degree/first.rs"]
+mod first;
 #[path = "degree/index.rs"]
 mod index;
 #[path = "degree/isolation.rs"]
@@ -96,6 +99,7 @@ pub struct Envelope<'a> {
     twins: Vec<Option<usize>>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
+    slabs: Vec<solve::Slab>,
     retries: reuse::Retries,
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
     has_poles: bool,
@@ -191,6 +195,7 @@ impl<'a> Envelope<'a> {
             edges,
             index: index::Index::default(),
             poses: Vec::new(),
+            slabs: Vec::new(),
             retries: Default::default(),
             theta_source: Default::default(),
             has_poles: tool
@@ -205,8 +210,10 @@ impl<'a> Envelope<'a> {
         // iterations. Newton iterates must never be quantized.
         let grid = |j: usize| a + (b - a) * j as f64 / intervals as f64;
         for i in 0..intervals {
-            let t = 0.5 * (grid(i) + grid(i + 1));
+            let slab = [grid(i), grid(i + 1)];
+            let t = 0.5 * (slab[0] + slab[1]);
             env.poses.push((t, path.at(t)?));
+            env.slabs.push(solve::Slab::new(path, slab)?);
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
         env.index = index::Index::build(&env, intervals)?;
@@ -318,7 +325,7 @@ impl<'a> Envelope<'a> {
         &self,
         origin: V,
         dir: V,
-        first: Option<Midpoints<'_>>,
+        first: Option<Midpoints>,
     ) -> Result<Vec<Hit>, KernelError> {
         let hits = self.events_from(origin, dir, first)?;
         if let Some(out) = self.trim(&hits, dir) {
