@@ -1300,7 +1300,7 @@ pub(super) fn partials(s: &Surface,uv: Uv,su: V,sv: V) -> (V,V,V) {
 /// `Su × Sv`, not turned outward), and the size of the terms it is made of — `|ω| |v| + |ω|² |x| +
 /// |ω′| |x| + |v₀′|`, what reads it as nought within the rounding (`fold`). None where the normal
 /// is not defined.
-pub(crate) fn second_rate(s: &Surface,uv: Uv,w: &Twist,dw: &Twist) -> Option<(f64,f64)> {
+pub fn second_rate(s: &Surface,uv: Uv,w: &Twist,dw: &Twist) -> Option<(f64,f64)> {
     let (x,su,sv) = s.d1(uv);
     let v = w.velocity(x);
     let f = second_rate_of([su,sv],|| partials(s,uv,su,sv),v,dw.velocity(x),w.omega)?;
