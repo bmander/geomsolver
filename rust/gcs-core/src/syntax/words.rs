@@ -492,15 +492,6 @@ fn words_before(toks: &[(Tok, Span)], i: usize) -> Before {
             }
             _ => Some(last),
         };
-        // the word an operator reads its second operand after, `within`: back to the operator
-        let word = word.map(|m| match word_at(toks, m) {
-            Some(c) if !joint_word(c) && !prefix_word(c) => (0..m).rev()
-                .take_while(|&n| toks[n].0 != Tok::Nl)
-                .find(|&n| past_args(toks, n) == m
-                    && word_at(toks, n).and_then(crate::constraints::connective) == Some(c))
-                .unwrap_or(m),
-            _ => m,
-        });
         match word.filter(|&m| word_at(toks, m).is_some_and(|w| joint_word(w) || prefix_word(w))
             // `level` ending a line as the operand it names, which no line continues
             && !(broken && named_at_line_end(toks, m)))
