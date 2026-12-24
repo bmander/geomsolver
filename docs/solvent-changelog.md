@@ -25,6 +25,14 @@ tangency's `at: start|end` is the end written, in a chain's arc too: `k tangent(
 names two points at the second joint, and a round beside such an arc is refused whichever joint
 says so.
 
+**[0.244] A formal says which quantity it is.** `component Shaft(t: Torque) { … }`: a formal, an
+interface's member and a `param` may be typed by a named quantity (`Mass`, `Force`, `Torque`,
+`Power`, `Voltage`, `Pressure`, `Flux`, `Area` and the rest of the spec's table, §3.3), checked as a
+`Length` is, so a power handed to a torque is E103 at the call.  Through 0.243 a type was
+`Length`, `Angle`, `Scalar` or `Int`, and a torque reached a component only as a member of a
+`group`, saying nowhere what was expected.  A quantity is given and never solved for (E040), and
+its words are types: an interface of one of these names takes another.
+
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
 lettering; 824 and 1,126 now, the same boat):

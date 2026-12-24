@@ -333,14 +333,28 @@ fn empty(name: &str,why: &str) -> ExportRefusal {
 /// `combine`; a static one has its operands combined again one statement at a time until one
 /// leaves no material — only once the whole is known empty, so a solid that builds pays nothing.
 fn emptied(sk: &Sketch,body: usize) -> ExportRefusal {
+    match emptied_by(sk,body) {
+        Ok(why) => empty(&sk.solid_name(body),&why),
+        Err(e) => e,
+    }
+}
+
+/// The statement that left solid `body`, known empty, no material, in the document's words.
+fn emptied_by(sk: &Sketch,body: usize) -> Result<String,ExportRefusal> {
     if matches!(sk.solids[body].def,crate::model::SolidDef::Body {..}) && !cad::contains_sweep(sk,body) {
-        match combine(sk,body,&mut |o| built_static(sk,o)) {
-            Ok((_,Some(why))) => return empty(&sk.solid_name(body),&why),
-            Err(e) => return e,
-            Ok((_,None)) => {}
+        if let Some(why) = combine(sk,body,&mut |o| built_static(sk,o))?.1 {
+            return Ok(why)
         }
     }
-    empty(&sk.solid_name(body),"it leaves no material")
+    Ok("it leaves no material".to_string())
+}
+
+/// **An empty solid said of a picture of it** (#1056): solid `body`, evaluated with no material, in
+/// the words its export is refused in — which solid, and which statement emptied it — since there
+/// is as little to draw as to write.
+pub fn empty_drawn(sk: &Sketch,body: usize) -> String {
+    let why = emptied_by(sk,body).unwrap_or_else(|_| "it leaves no material".to_string());
+    format!("`{}` is empty: {why}, so there is nothing to draw",sk.solid_name(body))
 }
 
 /// **What a STEP file is written to** (#961): the uncertainty it states and how near its fitted
