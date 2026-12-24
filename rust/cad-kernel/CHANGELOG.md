@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An edge on a face that comes to a fold of its sheet is written to STEP with
+  its pcurves in both its faces: OCCT read a member swept by a tumbling torus
+  0.1% too large, taking the sheet's other leaf for its edges.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
