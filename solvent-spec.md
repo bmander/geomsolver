@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.252 — December 2026**
+**Specification, Draft 0.263 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -917,6 +917,7 @@ through prism are words of the standard library's module `std.solids` (§14.4,
 | `Revolution(section: face, about: line, from: Angle = 0deg, to: Angle = 360deg)` | `some t in (from, to): p in section at(under: about) t` — a line named `under:` is the turn about it, a radian a radian of the roll |
 | `Through(section: face)` | `{ p \| p in section }` |
 | **[0.201]** `Countersink(rim: face, angle: Angle)` | `p distance(<= 0mm, along: n) rim`, and `distance(p, beyond) - distance(p, within) >= tan(angle / 2) * distance(p, rim)` over `beyond := { q \| q not in rim }`, `within := { q \| q in rim }` |
+| **[0.263]** `Tube(about: line, at: point, r: Length, bore: Length = 0mm, from: Length, to: Length)` | `p distance(<= r) about`, `p distance(>= bore) about`, `at distance(>= from, along: about) p`, `at distance(<= to, along: about) p` |
 
 A face read so is §6.21's set of the face; `over t in (a, b)` is §6.21's existential over a
 running parameter. **An implementation recognises a set by its terms, never by a word's name**:
@@ -3729,7 +3730,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 | `std.sets` | surfaces as sets (§6.21): `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset`; and `on_sphere` |
 | `std.rounds` | rounds and chamfers (§6.9): `round`, `chamfer`, `Run`, `Fill`, `Corner`, `CornerFill`, `Flat`, `FlatFill`, `Rounded`, `Chamfered`, `Grown`, `shell` |
 | `std.panels` | developable panels: `Developable`, `Development` |
-| `std.solids` | **[0.199]** the solids a drawing makes of its faces, each a set (§6.9): `Prism`, `Drafted`, `Revolution`, `Through`; **[0.201]** `Countersink` |
+| `std.solids` | **[0.199]** the solids a drawing makes of its faces, each a set (§6.9): `Prism`, `Drafted`, `Revolution`, `Through`; **[0.201]** `Countersink`; **[0.263]** `Tube` |
 | `std.stations` | stations of a face family and frames along a path: `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`, `scaled`, `scaled_radius` |
 | `std.motion` | a frame's joint and its twist (§6.14): `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`, `Screw` |
 | `std.ports` | **[0.217]** how parts are joined: the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the mates `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |

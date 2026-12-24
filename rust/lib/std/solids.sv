@@ -93,3 +93,17 @@ component Countersink(rim: face, angle: Angle) := { p |
 //   pin := solid(std.solids.Through(hole))
 //   pin cut body
 component Through(section: face) := { p | some h: p in section at(along: n) h }
+
+// A tube about the line `about`: the points between `bore` and `r` of it, cut square at the
+// ordinates `from` and `to` along it from the point `at` — a length of pipe, a hub, a turned
+// step, whose stations are read from wherever the drawing measures them.  A bar is `bore: 0mm`,
+// the default, and one cut off at its line's own ends is `std.sets.Rod`.
+//
+//   hub := solid(std.solids.Tube(ax, at: o, r: 14mm, bore: 6mm, from: -30mm, to: 45mm))
+component Tube(about: line, at: point, r: Length, bore: Length = 0mm,
+               from: Length, to: Length) := { p |
+  p distance(<= r) about
+  p distance(>= bore) about
+  at distance(>= from, along: about) p
+  at distance(<= to, along: about) p
+}

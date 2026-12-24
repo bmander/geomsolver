@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.263] A tube is one word** (#904 C6). `std.solids.Tube(ax, at: o, r: 14mm, bore: 6mm, from:
+-30mm, to: 45mm)` is the points between two radii of a line, cut square at two ordinates along it
+from a point: a hub, a sleeve, a length of pipe. `bore:` left out is a bar. It is a set of the
+language's own four rows, and through 0.262 a drawing wrote those rows out at each one.
+
 **[0.252] Two planes, in either order.** A point standing in space that statements put on two
 planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
 relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane
