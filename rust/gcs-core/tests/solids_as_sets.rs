@@ -407,6 +407,36 @@ fn what_is_written_in_place_names_its_host() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
+/// **A set is printed as it is written** (#744): named or in place, one statement of its body or
+/// several, a set or a call within it, and the sets that say a sweep and a face family among them.
+/// What is printed reads back to the same text.
+#[test]
+fn a_set_prints_as_it_is_written() {
+    use gcs_core::syntax::{parse, render_flat};
+    let head = "param s: Scalar over (0, 1)\na := point\nq := point\nm := frame\n";
+    for set in [
+        "ball := { p | p distance(<= 3) a }",
+        "lens := { p |\n  p distance(<= 3) a\n  p distance(<= 3) q\n}",
+        "q in { p | p distance(<= 3) a }",
+        "body := solid({ p | p in std.sets.Sphere(a, r: 3) })",
+        "swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: m) t })",
+        "swept := solid({ p | some t: p in tool at(under: m, seen_from: m) t })",
+        "duct := solid({ p | some s: p in Station(g, s: 1).f at s })",
+    ] {
+        let (mut p, errs) = parse(&format!("{head}{set}\n"));
+        assert!(errs.is_empty(), "{set}: {errs:?}");
+        let printed = render_flat(&mut p).unwrap_or_else(|e| panic!("{set}: {e}")).to_string();
+        assert!(printed.contains(set), "{set}: {printed}");
+        let (mut again, errs) = parse(&printed);
+        assert!(errs.is_empty(), "{set}: {errs:?}");
+        assert_eq!(render_flat(&mut again).unwrap(), printed);
+    }
+    // a body the flat form has no text for refuses the set, and by what it holds
+    let (mut p, errs) = parse(&format!("{head}both := {{ p |\n  repeat 2 {{ p distance(<= 3) a }}\n}}\n"));
+    assert!(errs.is_empty(), "{errs:?}");
+    assert_eq!(render_flat(&mut p).unwrap_err().construct, "repeat and cycle blocks");
+}
+
 /// **A set that says a sweep is a set to the parser** (#744), which hoists it as it does any and
 /// says nothing of what it sweeps: the flattener reads that off its statements.  What is refused is
 /// said of the set, never of the retired `sweep(…)` it once was rewritten into (#745).
