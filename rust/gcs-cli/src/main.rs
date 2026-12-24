@@ -97,7 +97,7 @@ diagnosed, and the report says where it stands.
                         own faces however it stands — with the objects that are it (#940)
     --build             every body built and no file written: which hold no material, each with
                         the statement that emptied it, and which do not build.  A check builds
-                        no solid, so says neither; a cutter that is empty is said too, as it
+                        no solid, and notes that; a cutter that is empty is said too, as it
                         cuts nothing.  The run fails where there is one
     --interference      every pair of the solids shown read for shared material, no claim
                         written: how deep each two overlap and where, deepest first.  Two that
@@ -1447,6 +1447,14 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     if unmeasured {
         code = code.max(1);
     }
+    // a check builds no solid, and says so (#1056): read last, once everything asked has built what
+    // it builds, and never where the run was asked to build, whatever came of it
+    let asked = opts.build || opts.interference || !opts.outputs.is_empty() || !opts.measure.is_empty();
+    let judged = d.as_ref().is_some_and(|d| !d.solid_claims.is_empty());
+    let none_built = (solved && !asked).then(|| report::none_built_text(&sk, judged)).flatten();
+    if let Some(note) = none_built.as_ref().filter(|_| !opts.json) {
+        println!("  note: {note}");
+    }
     (
         code,
         opts.json.then(|| {
@@ -1463,6 +1471,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             }
             if let Some(found) = interference.take() {
                 doc.set("interference", found);
+            }
+            if let Some(note) = &none_built {
+                doc.set("notes", Json::Arr(vec![Json::Str(note.clone())]));
             }
             // the claims `solidClaims` leaves out, so an empty list is not read as none stated
             if opts.no_check && d.is_some() && !sk.solid_claims.is_empty() {

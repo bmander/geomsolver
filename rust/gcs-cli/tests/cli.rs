@@ -2130,6 +2130,47 @@ fn building_every_body_names_the_empty_ones() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A check that built no solid says so, and what does** (#1056): one line, a note, in the text
+/// and in `--json`, the exit and `--lint` as they were.  Nothing is said of a document with no
+/// solid, of one that does not solve, or where a solid was built: a claim judged, a picture, an
+/// export, a cut list, `--build`.
+#[test]
+fn a_check_that_builds_no_solid_says_so() {
+    let dir = std::env::temp_dir().join(format!("solventc-none-built-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("part.sv");
+    let path = source.to_str().unwrap();
+    let png = dir.join("p.png");
+    let step = dir.join("p.step");
+    let note = "note: no solid was built: --build checks that each one builds and holds material";
+    let drawn = "unit mm\nuse std\nuse std.solids\nin std.top {\n  a := point\n  fix((0, 0)) a\n  \
+        c := circle(center: a) hint(r: 5)\n  radius(5mm) c\n}\n";
+    let solid = format!("{drawn}p := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n");
+    let claimed = format!("{solid}q := solid(std.solids.Prism(face(c), from: 6mm, to: 9mm))\n\
+        claim p clear(0.5mm) q\n");
+    let stuck = format!("{solid}radius(6mm) c\n");
+    let picture = ["--size","60","--png",png.to_str().unwrap()];
+    let export = ["--step",step.to_str().unwrap()];
+    let cases: [(&str,&[&str],i32,bool); 11] = [
+        (&solid,&[],0,true), (&solid,&["--lint"],0,true), (&solid,&["--no-diagnose"],0,true),
+        (&claimed,&["--no-check"],0,true),
+        (&claimed,&[],0,false), (&solid,&["--build"],0,false), (&solid,&["--parts"],0,false),
+        (&solid,&picture,0,false), (&solid,&export,0,false),
+        (drawn,&[],0,false), (&stuck,&[],2,false),
+    ];
+    for (text,args,exit,said) in cases {
+        std::fs::write(&source,text).unwrap();
+        let out = run(&[&[path],args].concat());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!((out.status.code(),stdout.matches(note).count()),(Some(exit),said as usize),
+            "{args:?}: {stdout}{}",String::from_utf8_lossy(&out.stderr));
+        let out = run(&[&[path,"--json"],args].concat());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(stdout.contains("\"notes\"") && stdout.contains(&note[6..]),said,"{args:?}: {stdout}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A picture of a solid not built says so** (#762): a bracket whose round the lowering refuses
 /// (`refused_post(false)`) is drawn from its field — the picture written, the run not failed —
 /// and said against the picture as not built, in the words an export refuses it with; so a quick
