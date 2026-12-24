@@ -365,10 +365,63 @@ fn inner_points(rings: &[Vec<Uv>]) -> Vec<Uv> {
     out
 }
 
+/// How near a crease, in the parameter, a sample stands on it (`creased` puts one there exactly).
+const ON_CREASE: f64 = 1e-12;
+/// How far to a side of a crease, in the parameter, that side's rates are read.
+const CREASE_SIDE: f64 = 1e-9;
+
+/// **The creases of a surface's parameters** that `samples` reach: the parameters `k` of its breaks
+/// where its rate jumps — a fan's or a wall's `u` where its chain passes from one edge to the next,
+/// each edge given one stretch of `u` whatever its length. The surface is smooth there and its
+/// parameters are not.
+fn creases(surface: &Surface,k: usize,samples: &[(f64,Uv)]) -> Vec<f64> {
+    let (lo,hi) = samples.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),x| (l.min(x.1[k]),h.max(x.1[k])));
+    let Some(&(_,mid)) = samples.get(samples.len()/2) else { return Vec::new() };
+    let mut out = surface.breaks(k,[lo-CREASE_SIDE,hi+CREASE_SIDE]);
+    out.retain(|&x| {
+        let read = |s: f64| { let mut at = mid; at[k] = x+s*CREASE_SIDE; let d = surface.d1(at); if k == 0 { d.1 } else { d.2 } };
+        let (a,b) = (read(-1.),read(1.));
+        distance(a,b) > 1e-6*(dot(a,a).sqrt()+dot(b,b).sqrt())
+    });
+    out
+}
+
+/// **An image's samples with one where it crosses each crease of its surface** (`creases`): the
+/// image turns there, and no curve fitted across the turn comes within a tolerance of it — a cut
+/// crossing a fan where its chain passes from edge to edge was left its five samples, their chords
+/// 1.2e-2 off it, and the cell beside it read both ways (#1121).
+fn creased(surface: &Surface,c: &Curve,samples: &[(f64,Uv)]) -> Vec<(f64,Uv)> {
+    let mut out = samples.to_vec();
+    for k in 0..2 {
+        for x in creases(surface,k,samples) {
+            let mut i = 0;
+            while i+1 < out.len() {
+                let (mut a,mut b) = (out[i],out[i+1]);
+                i += 1;
+                if !((a.1[k]-x)*(b.1[k]-x) < 0.) { continue }
+                if (a.1[k]-x).abs().min((b.1[k]-x).abs()) <= ON_CREASE { continue }
+                for _ in 0..64 {
+                    let t = 0.5*(a.0+b.0);
+                    if !(t > a.0 && t < b.0) { break }
+                    let f = (t-a.0)/(b.0-a.0);
+                    let hint = [0,1].map(|j| a.1[j]+(b.1[j]-a.1[j])*f);
+                    let Some(uv) = surface.foot_from(c.point(t),hint) else { return samples.to_vec() };
+                    if (uv[k]-x)*(a.1[k]-x) > 0. { a = (t,uv) } else { b = (t,uv) }
+                }
+                let mut uv = b.1;
+                uv[k] = x;
+                if b.0 > out[i-1].0 && b.0 < out[i].0 { out.insert(i,(b.0,uv)); i += 1; }
+            }
+        }
+    }
+    out
+}
+
 /// **A pcurve fitted to a meeting's image on a surface** (`Image::Samples`): the C¹ cubic in the
 /// curve's own parameter through the samples, its rates there the curve's carried onto the surface
 /// (`(SᵀS)⁻¹ Sᵀ C'`), each span halved at its middle — the foot of the curve's point there from the
-/// cubic's — while the cubic's point stands off the curve's by more than `FIT` of `tol`.
+/// cubic's — while the cubic's point stands off the curve's by more than `FIT` of `tol`. Where the
+/// surface's rates jump (`creased`) the pcurve turns, its rate on each side read on that side.
 fn fitted(surface: &Surface,c: &Curve,samples: &[(f64,Uv)],tol: f64) -> Option<Pcurve> {
     let rate = |t: f64,uv: Uv| -> Option<Uv> {
         let (_,su,sv) = surface.d1(uv);
@@ -379,15 +432,30 @@ fn fitted(surface: &Surface,c: &Curve,samples: &[(f64,Uv)],tol: f64) -> Option<P
         let (x,y) = (dot(su,d),dot(sv,d));
         Some([(x*e-y*b)/det,(a*y-b*x)/det])
     };
-    let mut pts: Vec<(f64,Uv,Uv)> = Vec::new();
-    for &(t,uv) in samples {
-        if pts.last().is_some_and(|l| !(t > l.0)) { continue }
-        pts.push((t,uv,rate(t,uv)?));
+    let creases = [0,1].map(|k| creases(surface,k,samples));
+    // (its rate at a sample on a crease, read on the side the sample `to` stands)
+    let toward = |t: f64,uv: Uv,to: Uv| -> Option<Uv> {
+        let mut at = uv;
+        for k in 0..2 {
+            if to[k] != uv[k] && creases[k].iter().any(|&x| (uv[k]-x).abs() <= ON_CREASE) {
+                at[k] += CREASE_SIDE*(to[k]-uv[k]).signum();
+            }
+        }
+        rate(t,at)
+    };
+    let mut own: Vec<(f64,Uv)> = Vec::new();
+    for &(t,uv) in samples { if own.last().is_none_or(|l| t > l.0) { own.push((t,uv)) } }
+    // (each point, its rate on the side it is come to from, and on the side it is left by)
+    let mut pts: Vec<(f64,Uv,[Uv;2])> = Vec::with_capacity(own.len());
+    for (i,&(t,uv)) in own.iter().enumerate() {
+        let (before,after) = (own[i.saturating_sub(1)].1,own[(i+1).min(own.len()-1)].1);
+        let sides = [if i > 0 { before } else { after },if i+1 < own.len() { after } else { before }];
+        pts.push((t,uv,[toward(t,uv,sides[0])?,toward(t,uv,sides[1])?]));
     }
     if pts.len() < 2 { return None }
-    let hermite = |a: &(f64,Uv,Uv),b: &(f64,Uv,Uv),f: f64| -> Uv {
+    let hermite = |a: &(f64,Uv,[Uv;2]),b: &(f64,Uv,[Uv;2]),f: f64| -> Uv {
         let h = b.0-a.0;
-        let (p1,p2) = ([a.1[0]+a.2[0]*h/3.,a.1[1]+a.2[1]*h/3.],[b.1[0]-b.2[0]*h/3.,b.1[1]-b.2[1]*h/3.]);
+        let (p1,p2) = ([0,1].map(|k| a.1[k]+a.2[1][k]*h/3.),[0,1].map(|k| b.1[k]-b.2[0][k]*h/3.));
         let g = 1.-f;
         let w = [g*g*g,3.*g*g*f,3.*g*f*f,f*f*f];
         [0,1].map(|k| w[0]*a.1[k]+w[1]*p1[k]+w[2]*p2[k]+w[3]*b.1[k])
@@ -403,19 +471,22 @@ fn fitted(surface: &Surface,c: &Curve,samples: &[(f64,Uv)],tol: f64) -> Option<P
         if halvings[i] >= HALVINGS { return None }
         let uv = surface.foot_from(x,h)?;
         let n = halvings[i]+1;
-        pts.insert(i+1,(tm,uv,rate(tm,uv)?));
+        let r = rate(tm,uv)?;
+        pts.insert(i+1,(tm,uv,[r,r]));
         halvings[i] = n;
         halvings.insert(i+1,n);
     }
     let n = pts.len();
     let mut knots = vec![pts[0].0;4];
-    for p in &pts[1..n-1] { knots.extend([p.0,p.0]) }
+    let turns = |p: &(f64,Uv,[Uv;2])| p.2[0] != p.2[1];
+    for p in &pts[1..n-1] { knots.extend(std::iter::repeat_n(p.0,if turns(p) { 3 } else { 2 })) }
     knots.extend([pts[n-1].0;4]);
     let mut poles: Vec<V> = vec![[pts[0].1[0],pts[0].1[1],0.]];
-    for w in pts.windows(2) {
+    for (i,w) in pts.windows(2).enumerate() {
         let h = w[1].0-w[0].0;
-        poles.push([w[0].1[0]+w[0].2[0]*h/3.,w[0].1[1]+w[0].2[1]*h/3.,0.]);
-        poles.push([w[1].1[0]-w[1].2[0]*h/3.,w[1].1[1]-w[1].2[1]*h/3.,0.]);
+        if i > 0 && turns(&w[0]) { poles.push([w[0].1[0],w[0].1[1],0.]) }
+        poles.push([w[0].1[0]+w[0].2[1][0]*h/3.,w[0].1[1]+w[0].2[1][1]*h/3.,0.]);
+        poles.push([w[1].1[0]-w[1].2[0][0]*h/3.,w[1].1[1]-w[1].2[0][1]*h/3.,0.]);
     }
     poles.push([pts[n-1].1[0],pts[n-1].1[1],0.]);
     let b = crate::nurbs::BSpline::new(3,knots,poles).ok()?;
@@ -529,7 +600,9 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             let Image::Samples(s) = &us.image else { continue };
             let mut on: Vec<(f64,Uv)> = Vec::with_capacity(s.len());
             for &(t,uv) in s { let n = on.last().map(|x: &(f64,Uv)| x.1); on.push((t,branch(fi,uv,n))) }
-            if let Some(Pcurve::Curve(curve)) = fitted(&face_of(faces[fi]).surface,&mt.curve,&on,tol) {
+            let surface = &face_of(faces[fi]).surface;
+            let on = creased(surface,&mt.curve,&on);
+            if let Some(Pcurve::Curve(curve)) = fitted(surface,&mt.curve,&on,tol) {
                 us.image = Image::Fitted {samples:on,curve};
             }
         }
@@ -1125,7 +1198,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                                 built += 1;
                                 let mut on: Vec<(f64,Uv)> = Vec::with_capacity(s.len());
                                 for &(t,uv) in s { let n = on.last().map(|x: &(f64,Uv)| x.1); on.push((t,branch(fi,uv,n))) }
-                                fitted(&face.surface,&mt.curve,&on,tol)
+                                fitted(&face.surface,&mt.curve,&creased(&face.surface,&mt.curve,&on),tol)
                             });
                             match fit {
                                 Some(pc) => pc.clone(),

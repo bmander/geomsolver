@@ -1664,7 +1664,8 @@ with it. A buried point's witness on a sharp edge is its foot on the turn the ed
 another edge was read nearest, and the cut of two fans was never seeded. Two
 marks are one in a face's parameters by each parameter's own stretch, not the longer of the two
 (`one_in_parameters`). With these the strip road closes the tapered thread turned 0.3 rad, 72
-faces, 0.8 and 1 rad, 71 at a radian, its volume on the fitted road's as that is refined.
+faces, 0.8 and 1 rad, 71 at a radian (and, run once, 0.5, 0.6, 1.2, 1.5 and 2 rad; 3.1 rad and the
+whole turn it refuses by name), its volume on the fitted road's as that is refined.
 (`swept_candidates::a_walls_rim_is_imaged_across_the_patches_it_crosses`,
 `swept_folds::thread::the_strip_road_closes_a_short_roll`,
 `the_strip_road_closes_where_a_cut_crosses_a_rim_beside_a_corner` and
@@ -1673,8 +1674,14 @@ faces, 0.8 and 1 rad, 71 at a radian, its volume on the fitted road's as that is
 **A meeting's sampled image on a face is read as the pcurve fitted through it** (`arranged::sewn`,
 `Image::Fitted`, #1121): each image given as samples on a face is fitted once (`fitted`), and the
 face's lines are that curve's, a chord halved while its middle stands off the curve by more than
-`SAG` tolerances. If a pcurve misses its tolerance after the permitted halvings, retain
-the original samples. A BVH pairs the overlapping chords for crossing tests.
+`SAG` tolerances. Where the image crosses a line the surface's rates jump over (`creases`: a
+fan's or a wall's `u` where its chain passes from one edge to the next, `Chained`'s breaks) a sample
+is put on the line and the pcurve turns there, its rate on each side that side's (`creased`): a cut
+crossing a fan so was left its five samples, their chords 1.2e-2 off it, and a cell of the worm
+turned from 0.3 to 1.3 rad read both ways
+(`swept_folds::a_cut_crossing_a_fan_where_its_chain_turns_leaves_no_mixed_cell`, slow tier).
+If a pcurve misses its tolerance after the permitted halvings, retain the original samples.
+A BVH pairs the overlapping chords for crossing tests.
 At a transverse crossing of meetings AB and AC, solve A(u) = B(v) = C(w).
 Projection on each surface normal eliminates the two increments in that chart.
 Recover them from the common displacement, then check both curves and their
