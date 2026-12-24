@@ -246,6 +246,14 @@ impl<'a> Envelope<'a> {
     }
 
     fn pose(&self, t: f64) -> Option<Motion> {
+        match self.saved_pose(t) {
+            Some(m) => Some(*m),
+            None => self.path.at(t).ok(),
+        }
+    }
+    /// The pose at `t` where it is one of those kept.
+    #[inline]
+    fn saved_pose(&self, t: f64) -> Option<&Motion> {
         let n = self.poses.len() - 2;
         let [a, b] = self.span;
         let index = if t == a {
@@ -255,12 +263,8 @@ impl<'a> Envelope<'a> {
         } else {
             ((t - a) / (b - a) * n as f64) as usize
         };
-        if let Some(&(k, m)) = self.poses.get(index) {
-            if k.to_bits() == t.to_bits() {
-                return Some(m);
-            }
-        }
-        self.path.at(t).ok()
+        let (k, m) = self.poses.get(index)?;
+        (k.to_bits() == t.to_bits()).then_some(m)
     }
     /// Candidate signed crossings, including buried sheets. The normal
     /// points towards decreasing degree. Use section for solid queries.

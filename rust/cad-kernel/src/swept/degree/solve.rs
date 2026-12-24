@@ -230,6 +230,7 @@ impl Envelope<'_> {
         let f = &self.tool.faces()[i];
         self.contact_at(derivatives(&f.surface, [u, v])?, t, m)
     }
+    #[inline]
     pub(super) fn contact_at(
         &self,
         [p, a, b, aa, ab, bb]: [V; 6],
@@ -359,9 +360,13 @@ impl Envelope<'_> {
             }
             let [u, v, t] = x;
             let known = known.take();
-            let m = match known {
-                Some(Known { pose, .. }) => *pose,
-                None => self.pose(t)?,
+            let fresh;
+            let m = match known.map(|k| k.pose).or_else(|| self.saved_pose(t)) {
+                Some(m) => *m,
+                None => {
+                    fresh = self.path.at(t).ok()?;
+                    fresh
+                }
             };
             let edge = matches!(seed.g, Edge(_) | Knot(..));
             let source = known.and_then(|k| k.source);
@@ -506,7 +511,8 @@ impl Envelope<'_> {
                 || found.iter().any(|h| {
                     // Beside a line that grazes, two roots can be as near as
                     // each start comes.
-                    dot(h.normal, line.dir).abs() > 1e-3
+                    h.generator == seed.g
+                        && dot(h.normal, line.dir).abs() > 1e-3
                         && settles(seed, (h.generator, h.args), prior, x)
                 })
                 || spurious.borrow().iter().any(|&root| settles(seed, root, prior, x)) {

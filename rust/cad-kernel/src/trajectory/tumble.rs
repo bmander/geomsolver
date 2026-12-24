@@ -159,7 +159,8 @@ impl Path for Tumble {
     fn at(&self, t: f64) -> Result<Motion, KernelError> {
         let s = 1. - t;
         let combine = |w: [f64; 4]| -> V3 {
-            std::array::from_fn(|k| (0..4).map(|i| w[i] * self.controls[i][k]).sum())
+            let [a, b, c, d] = &self.controls;
+            [0, 1, 2].map(|k| w[0] * a[k] + w[1] * b[k] + w[2] * c[k] + w[3] * d[k])
         };
         let c = combine([s * s * s, 3. * s * s * t, 3. * s * t * t, t * t * t]);
         let dc = combine([
