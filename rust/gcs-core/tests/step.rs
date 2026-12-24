@@ -270,3 +270,28 @@ in std.front {{
     near(p, (5.0 - k, 10.0 + k));
     near(q, (15.0 - k, 20.0 + k));
 }
+
+/// An arc a chain enters at its end (#528) turns clockwise as it is walked, and the walk goes on
+/// from its start.
+#[test]
+fn a_walk_goes_on_from_the_start_of_an_arc_entered_at_its_end() {
+    let e = read("\
+unit mm
+use std
+in std.front {
+  a := point
+  c := point
+  x := point
+  y := point
+  fix((0, 0)) a
+  path := step(dv: 10mm) (ab := line(a, y)) ->
+          tangent -> radius(5mm) (f := arc(center: c, start: x, end: y)) ->
+          tangent -> step(du: 20mm) (cd := line)
+}
+");
+    let sk = solved(&e);
+    for (n, at) in [("x", (5.0, 15.0)), ("c", (5.0, 10.0)), ("cd.p2", (25.0, 15.0))] {
+        near(xy(&e.sketch, &e, n), at);
+        near(xy(&sk, &e, n), at);
+    }
+}
