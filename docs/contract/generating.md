@@ -2293,6 +2293,23 @@ projected along the turn axis also excludes turns clear of the blank, even where
 of its tilted box reach the blank. Gates in `swept_closed` are
 `radial_ball_passes_leave_their_scallops` and `a_tilted_mill_turning_above_the_plate_clears_it`.
 
+**A leaning tool turned about a line its axis meets is its section turned (#931,
+`pieces::leans`)**: a five-axis tilt, or a leaning mill turned about an upright line. In the plane
+of the two lines, on the side the axis leans to, a point of the tool turned there keeps its distance
+from where they meet and its height along the line, so it stands no lower along the tool's axis and
+no farther from it: a tool that only widens up to its flat top (every end mill and drill) holds it
+still, until it passes the top. So within the top's distance of the meeting the sweep is the section
+in that plane turned between the tool's halves at the two ends, or, a whole turn, the part of the
+section on the leaning side turned alone (`pieces::beside`); and it joins a chain as an arc does.
+Taken only where every point of the blank stands within that distance (by its mesh and the mesh's
+sag), and, short of a whole turn, where the tool stands off the line with its two ends apart
+(`pieces::apart_through`): past the top its rim sweeps a band no section carries, and the turn keeps
+its refusal, `Curved`. Held to Pappus's volume for a flat mill, to a partial turn being its share of
+the whole and the mill itself, and to membership
+(`swept_closed::a_leaning_mill_turned_about_a_line_its_axis_meets_takes_its_section_turned`,
+`a_mill_tilted_through_a_block_agrees_with_its_sweep`,
+`a_leaning_mill_whose_top_turns_inside_the_blank_is_refused`).
+
 **A tool of revolution's path of pieces cut from a blank is cut piece by piece**
 (`swept::pieces`): the tool read as a convex solid of revolution (`patches::Revolved`, its cone's
 apex a point of its meridian), each piece reaching the blank's box swept alone — slid along its
@@ -2350,8 +2367,9 @@ a 180-gon in 1.4 s, not 15,
 Still met in the Boolean: a corner no run takes (a zigzag's turn back, its stepover shorter than
 the mitres), or between two runs at a slant (a raster's passes are off the blank between) — whose
 sweeps touch round the section at the corner, read there within the tolerance; a slide turning
-back along the last within a tenth of a degree is refused there. Refused: a turn about a line square to the axis (a five-axis tilt:
-the top rim's sphere, which no section carries; the closed class refuses it as `Curved`).
+back along the last within a tenth of a degree is refused there. Refused: a turn about a
+line the axis meets where the blank reaches past the mill's top (the top rim's sphere, which no
+section carries; the closed class refuses it as `Curved`).
 
 **A ball-end mill's run at a slant** (`swept::raster`, the pieces' road's sweep of slides at a slant
 one after another; brep-bench's `cnc/ball-end-surface-raster`, 944 moves whose one arrangement ran
