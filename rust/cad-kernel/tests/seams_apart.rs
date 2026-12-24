@@ -216,3 +216,58 @@ fn a_closed_foot_whose_ball_runs_off_the_body_is_refused() {
         for x in [A-R-9.1,A-R-8.9] { round(x,13.,9.,2.5).unwrap(); }
     }
 }
+
+/// The area the ball leaves between the boss and what it rests on, `q` (off the boss's axis, along
+/// the wall), its centre at `c`: about the centre, from the crease round to `q`.
+fn section(c: [f64;2],q: f64) -> f64 {
+    let n = 20_000;
+    let (from,to) = ((-c[1]).atan2(-c[0]),(-c[1]).atan2(q-c[0]));
+    let span = (to-from).rem_euclid(2.*PI);
+    (0..n).map(|i| {
+        let a = from+span*(i as f64+0.5)/n as f64;
+        let (x,y) = (a.cos(),a.sin());
+        let (b,over) = (c[0]*x+c[1]*y,c[0]*c[0]+c[1]*c[1]-POST*POST);
+        let post = if b < 0. && b*b > over { -b-(b*b-over).sqrt() } else { f64::INFINITY };
+        let wall = if y < 0. { -c[1]/y } else { f64::INFINITY };
+        0.5*(post.min(wall).powi(2)-BALL*BALL)*span/n as f64
+    }).sum()
+}
+
+/// **A face that ends under the ball between a crease's two ends** is refused, not rolled over: a
+/// pocket in the wall beside the boss's foot, its near edge short of where the ball would touch the
+/// wall (14.28 off the boss's axis). The ball rests on that edge there, its section of area 0.696
+/// beside a pocket from 13.3, and the wall run on over the pocket gave 1.010: the foot came out as
+/// if the wall were whole. Over the wall and its rim alone (0), and with the contact round the
+/// corner (49.5). A pocket the ball stands clear of leaves the round what it was. Were one built, it
+/// would be less than the whole wall's by those sections' difference along the pocket, but for the
+/// millimetre and a half at each end in which the ball comes down off the pocket's ends.
+#[test]
+fn a_pocket_under_the_ball_between_its_creases_ends_is_refused() {
+    let body = housing();
+    let pocket = |near: f64,far: f64| {
+        let (a,z) = (near.min(far),near.max(far));
+        let c = [[a,B-3.],[z,B-3.],[z,B+5.],[a,B+5.]];
+        let line = |i: usize| ProfileEdge::Line {a:[c[i][0],c[i][1],6.],b:[c[(i+1)%4][0],c[(i+1)%4][1],6.]};
+        let plan = Profile {names:vec![],origin:[0.,0.,6.],normal:[0.,0.,1.],loops:vec![(0..4).map(line).collect()]};
+        combined(&body,&prism(&plan,0.,8.).unwrap(),Op::Cut,0.).unwrap()
+    };
+    let (edge,far) = (13.3,POST+BALL);
+    let on_wall = (far*far-BALL*BALL).sqrt();
+    let off = (far*far-BALL*BALL+edge*edge)/(2.*edge);
+    let areas = [section([on_wall,BALL],on_wall),section([off,(far*far-off*off).sqrt()],edge)];
+    assert!((areas[0]-1.0102).abs() < 1e-4 && (areas[1]-0.6955).abs() < 1e-4,"{areas:?}");
+    let most = left(0.,1.)-5.*(areas[0]-areas[1]);
+    for (x,side) in [(0.,1.),(49.5,-1.)] {
+        rounded_at(&pocket(x+side*14.4,x+side*21.),x,Op::Union);
+        let cut = pocket(x+side*edge,x+side*21.);
+        let post = prism(&disc([x,B,0.],[0.,0.,1.],POST),0.,H+10.).unwrap();
+        let whole = named(combined(&cut,&post,Op::Union,0.).unwrap());
+        match roll(&whole,[x,B-POST,H],BALL,tolerance(whole.size())) {
+            Err(e) => assert!(e.to_string().contains("can hold: `face"),"at {x}: {e}"),
+            Ok(rolled) => {
+                let got = volume(&combined(&whole,&rolled.piece,Op::Union,0.).unwrap())-volume(&whole);
+                panic!("at {x}: its round is {got}; at 0 the foot is {most} at most")
+            }
+        }
+    }
+}
