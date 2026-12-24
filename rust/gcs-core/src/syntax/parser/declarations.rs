@@ -109,6 +109,25 @@ pub(crate) fn sweep_of(p: SweepParts) -> Result<Sweep, String> {
     }
 }
 
+/// The fields a kind's bracket list fills, in slot order: every one but its seeds.
+fn slot_names(kind: EntKind) -> impl Iterator<Item = &'static (&'static str, Field)> {
+    kind.fields().iter().filter(|(_, f)| *f != Field::Scalar)
+}
+
+/// Why an item of a declaration's bracket list fills no slot: the kind is made of nothing (an
+/// axis), or the item's label names none of its fields.
+fn unknown_slot(kind: EntKind, label: Option<&str>) -> Option<String> {
+    let names: Vec<String> = slot_names(kind).map(|(n, _)| format!("`{n}:`")).collect();
+    if names.is_empty() {
+        return Some(format!(
+            "{} is made of nothing, so it takes no brackets: declare it bare, `a := {w}` or \
+             `a := {w} hint(…)`, and hold it by relations",
+            kind.a(), w = kind.as_str()));
+    }
+    let l = label.filter(|l| !slot_names(kind).any(|(n, _)| n == l))?;
+    Some(format!("{} takes {}, and no `{l}:`", kind.a(), names.join(", ")))
+}
+
 /// Which child slot of a declaration an item of its bracket list fills: a face's edges or
 /// holes; a labelled field's; or the next positional one, a List field taking every
 /// positional argument from where it starts.
@@ -123,7 +142,7 @@ fn kid_slot(kind: EntKind, label: Option<&str>, positional: usize, in_holes: boo
                 .iter()
                 .filter(|(_, f)| *f != Field::Scalar)
                 .position(|(n, _)| *n == l)
-                .unwrap_or_else(|| positional.min(slots - 1)),
+                .unwrap_or_else(|| positional.min(slots.saturating_sub(1))),
             None => {
                 // a List field takes every positional argument from where it starts
                 let n_named = fields.iter().filter(|(_, f)| *f == Field::Child).count();
@@ -426,6 +445,7 @@ impl<'a> P<'a> {
                     continue;
                 }
                 // `name:` labels a field; anything else is positional
+                let key = self.here();
                 let label = self.slot_label();
                 if kind == EntKind::Face {
                     match label.as_deref() {
@@ -492,12 +512,23 @@ impl<'a> P<'a> {
                     _ => {
                         // A slot names an entity, seeds a point, or holds a solid's inline
                         // section. An entity whose children are all unseeded writes no list.
-                        let kid = self.list_kid(kind, label.as_deref(), positional)?;
+                        if let Some(why) = unknown_slot(kind, label.as_deref()) {
+                            self.fail_at(key, &why);
+                            return None;
+                        }
                         let slots = children.len();
                         let slot = kid_slot(kind, label.as_deref(), positional, in_holes, slots);
-                        if let Some(g) = children.get_mut(slot) {
-                            g.push(kid);
+                        // a field of one child is given once; one item too many, unlabelled, is
+                        // counted where the entity is built (E103)
+                        let named = slot_names(kind).nth(slot).filter(|(_, f)| *f == Field::Child);
+                        if let Some((n, _)) = named.filter(|_| {
+                            !children[slot].is_empty() && (label.is_some() || positional < slots)
+                        }) {
+                            self.fail_at(key, &format!("`{n}:` is given twice"));
+                            return None;
                         }
+                        let kid = self.list_kid(kind, label.as_deref(), positional)?;
+                        children[slot].push(kid);
                         positional += 1;
                     }
                 }
