@@ -88,6 +88,7 @@ mod seam_overruns;
 mod eave_overruns;
 mod post_foot;
 mod saddle_level;
+mod same_surface;
 mod screwed_copies;
 mod series;
 mod seam_returns;

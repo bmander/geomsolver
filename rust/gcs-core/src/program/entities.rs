@@ -797,10 +797,12 @@ pub(super) fn splines_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut su
 /// one counter-clockwise; one over points in space turns as its points stand, and `sense:` there
 /// is refused (E040).
 ///
-/// **An arc a chain walks from its end** (`back`, `walked_back`) is drawn from there: its start
-/// and end swapped and its turn reversed — in a plane, counter-clockwise becomes clockwise and
-/// the other way; in space the plane through its points faces the other way — the same arc, so
-/// the chain enters it at its start.  Its ends a half turn apart in a plane are refused (E060).
+/// **An arc a chain walks from its end** (`back`, `walked_back`): in a plane it is drawn as it is
+/// written, over the drawing's own points, and what runs along it runs from its end
+/// (`Sketch::arc_runs_back`, #528) — drawn turned over from there, on ends of its own, it met
+/// neither neighbour of a face's walk, and a half turn had no one way to be drawn.  In space it is
+/// drawn from there: its start and end swapped, so the plane through its points faces the other
+/// way — the same arc, entered at its start.
 pub(super) fn arcs_in_space(sk: &mut Sketch, map: &super::SourceMap, deferred: &[Deferred],
                             back: &BTreeSet<usize>, diags: &mut Vec<Diag>) {
     use crate::model::{Owner, RoundIn};
@@ -815,48 +817,40 @@ pub(super) fn arcs_in_space(sk: &mut Sketch, map: &super::SourceMap, deferred: &
         let planar = pts.iter().all(|&p| sk.plane_of(p).is_some());
         let cw = clockwise.get(&i);
         let walked = back.contains(&i);
-        // clockwise in a plane, and no chain entering it at its end: the counter-clockwise arc
-        // from its end, drawn where it is (#573) — a chain entering it at its start included
-        // (#952), whose walk then reads its ends as written
-        let reversed = planar && cw.is_some() && !walked;
-        let from_end = walked || reversed;
-        if from_end {
+        if walked {
+            sk.walked_back.insert(i as u32);
+        }
+        // clockwise in a plane: the counter-clockwise arc from its end, drawn where it is (#573,
+        // #952).  A chain that walks it, from either end, reads which way it runs
+        // (`Sketch::arc_runs_back`)
+        let reversed = planar && cw.is_some();
+        if reversed || walked && !planar {
             let a = &mut sk.arcs[i];
             std::mem::swap(&mut a.start, &mut a.end);
             pts.swap(1, 2);
-            let set = if reversed { &mut sk.reversed } else { &mut sk.walked_back };
-            set.insert(i as u32);
         }
-        if let (false, Some(&(span, stmt))) = (planar, cw) {
+        if reversed {
+            sk.reversed.insert(i as u32);
+        }
+        if planar {
+            continue;
+        }
+        if let Some(&(span, stmt)) = cw {
             diags.push(Diag::within(Code::E040, span, stmt, "an arc over points in space turns \
                 the way its points stand, the short way round: `sense:` says which way an arc \
                 drawn in a plane turns".to_string()));
             continue;
         }
-        // walked from its end, an arc in a plane turns the other way from there.  One said to
-        // turn clockwise is the counter-clockwise arc from its end, drawn where it is, and a half
-        // turn so is as plain as a counter-clockwise half turn (#952): which half is the one
-        // clockwise from its start
-        if planar && cw.is_some() == from_end {
-            continue;
-        }
         let arc = EntRef::arc(i);
         let [c, s, e] = pts.map(|p| sk.world_point(p));
         let (to_s, to_e) = (sub(s, c), sub(e, c));
-        // in space the normal its points make; clockwise in a plane, the plane's reversed
-        let n = match sk.plane_of(pts[0]).filter(|_| planar) {
-            Some(pl) => sk.basis(pl).normal().map(|x| -x),
-            None => cross(to_s, to_e),
-        };
+        // the normal its points make
+        let n = cross(to_s, to_e);
         if half_turn(sk, pts) {
             let Some(site) = map.site_of(arc) else { continue };
-            let said = if planar {
-                HALF_TURN
-            } else {
-                "an arc over points in space is drawn in the plane through its centre and its \
-                 ends, and these stand in a line, which no one plane is through: draw it `in` one"
-            };
-            diags.push(Diag::within(Code::E060, site.span, site.stmt, said.to_string()));
+            diags.push(Diag::within(Code::E060, site.span, site.stmt, "an arc over points in \
+                space is drawn in the plane through its centre and its ends, and these stand in a \
+                line, which no one plane is through: draw it `in` one".to_string()));
             continue;
         }
         let name = map.name_of(arc).cloned().unwrap_or_else(|| entity_name(arc));
@@ -884,12 +878,6 @@ pub(super) fn arcs_in_space(sk: &mut Sketch, map: &super::SourceMap, deferred: &
     }
 }
 
-/// What an arc a chain walks from its end, drawn turning back from there, is told where its
-/// centre and ends stand in a line: a half turn either way.
-const HALF_TURN: &str = "an arc a chain walks from its end is drawn turning back from there, \
-    through its centre and its ends, and these stand in a line — a half turn, either way round: \
-    draw two arcs";
-
 /// Whether an arc's centre and ends, `pts`, stand in a line: no one plane through them, and no
 /// one way round from the start to the end.
 fn half_turn(sk: &Sketch, pts: [usize; 3]) -> bool {
@@ -902,7 +890,7 @@ fn half_turn(sk: &Sketch, pts: [usize; 3]) -> bool {
 /// **The arcs a chain walks from their end** (#363 S4): a chain enters each link where the one
 /// before it leaves, and an arc it enters at its end — its end shared with the link before, or,
 /// first, its start with the link after — it walks from there to its start.  Each such arc, for
-/// `arcs_in_space` to draw from its end, held against each arc a chain enters at its start.  An
+/// `arcs_in_space` to mark (and in space draw) from its end, held against each arc a chain enters at its start.  An
 /// arc two chains walk opposite ways is refused (E080): it is drawn one way, from its start.  A
 /// chain whose links do not meet is left to `solids::faces::validate_chain`, which says so.
 pub(super) fn walked_back(sk: &Sketch, res: &Resolver, diags: &mut Vec<Diag>) -> BTreeSet<usize> {
@@ -1711,11 +1699,12 @@ fn rate_along(sk: &Sketch, g: EntRef, w: [f64; 3]) -> Result<[f64; 3], String> {
         lift(((hi - lo) * -r * sn, (hi - lo) * r * cs))
     };
     let d = match g.kind {
-        // one said to turn clockwise is drawn from its end, and runs from its start (#573)
+        // one said to turn clockwise is drawn from its end, and runs from its start (#573); one a
+        // chain walks from its end runs from there (#528)
         EntKind::Arc => {
             let arc = &sk.arcs[g.i()];
             let (a0, a1) = sk.arc_angles(g.i());
-            let run = if sk.arc_reversed(g.i()) { (a1, a0) } else { (a0, a1) };
+            let run = if sk.arc_runs_back(g.i()) { (a1, a0) } else { (a0, a1) };
             round(arc.center as usize, sk.radius_value(g).abs(), run)
         }
         EntKind::Circle => {
