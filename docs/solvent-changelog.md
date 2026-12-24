@@ -8,7 +8,7 @@ keep the spellings of their day.
 curve in space, and `rope minimizes integral(p.z over p)` hangs it between two posts: its integrand
 reads the point and the tangent in the drawing's own coordinates, `p.x p.y p.z` and `t.x t.y t.z`, and
 the curve finds the plane it hangs in, or lies in none. Points are held to it and lines tangent to it as
-to a curve traced in space. A curve drawn in a plane reads no `z`, and one in space no `kappa` (E103).
+to a curve traced in space. A curve drawn in a plane reads no `z`, and one in space no `kappa` (E101).
 Held geometry pressed against one of held length, and `touches` over one, are E040. Through 0.275 ends
 in space were E060.
 

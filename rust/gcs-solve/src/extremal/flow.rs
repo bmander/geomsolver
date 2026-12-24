@@ -35,6 +35,10 @@ const ORDER: [&[&str]; 3] = [&["th", "x", "y"], &["x", "th", "y"], &["y", "th", 
 const BENDS: [&[&str]; 4] = [&["k", "th", "x", "y"], &["th", "k", "x", "y"], &["x", "k", "th", "y"],
                              &["y", "k", "th", "x"]];
 
+/// What an integrand may not read of its curve: a height off its plane, a turn with no plane.
+pub(crate) const NO_Z: &str = "a curve drawn in a plane has that plane's two coordinates, and no `z`";
+pub(crate) const NO_KAPPA: &str = "a curve in space has no signed curvature to read";
+
 /// The same for a curve in space: over `(t, p)`, the direction three numbers of their own.
 const SPACE: [&[&str]; 6] = [
     &["tx", "ty", "tz", "x", "y", "z"], &["ty", "tx", "tz", "x", "y", "z"],
@@ -84,13 +88,13 @@ impl Lagrangian {
         };
         let reads = f.deps();
         let orders: &[&[&str]] = match (space, reads.contains("k")) {
-            (true, true) => return Err("a curve in space has no signed curvature to read".into()),
+            (true, true) => return Err(NO_KAPPA.into()),
             (true, false) => &SPACE,
             (_, true) => &BENDS,
             _ => &ORDER,
         };
         if !space && (reads.contains("z") || reads.contains("tz")) {
-            return Err("a curve drawn in a plane has that plane's two coordinates, and no `z`".into());
+            return Err(NO_Z.into());
         }
         Ok(Lagrangian { tapes: orders.iter().map(tape).collect::<Result<_, _>>()? })
     }

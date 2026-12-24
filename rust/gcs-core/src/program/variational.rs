@@ -40,6 +40,10 @@ pub(super) fn state(
     }
     let mut degree = None;
     for t in &m.terms {
+        if let Some(why) = crate::variational::unbound(&t.body, sk.units, hung.is_some()) {
+            diags.push(err(Code::E101, t.body_span, why.into()));
+            continue;
+        }
         let d = match crate::variational::integrand(&t.body, sk.units, hung.is_some()) {
             Ok(d) => d,
             Err(why) => {

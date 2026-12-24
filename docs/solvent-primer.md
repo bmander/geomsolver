@@ -1516,7 +1516,7 @@ The integrand is dimension-checked (`p.y + 1mm`, not `p.y + 1`).
   drawing's own coordinates: `cable minimizes integral(p.z over p)` hangs it between two posts
   (`cable.sv`). `m coincident cable` and `cable tangent(at: m) l` hold a point and a line to it, `at:` an
   end too; a placed point sets the length of one with none stated. It takes no peg and no `touches` (E040)
-  and reads no `kappa` (E103); it is no edge of a face and no path for a frame yet.
+  and reads no `kappa` (E101); it is no edge of a face and no path for a frame yet.
 - **A bent strip** (0.275) is `strip minimizes integral(kappa^2 over (p, t, kappa))` with its length
   stated: the elastica (`strip.sv`). A curve whose energy reads its curvature also has the direction
   it points in at each end. `strip tangent(at: a) wall` clamps the end at `a` along a line; an end

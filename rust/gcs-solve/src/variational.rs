@@ -53,6 +53,17 @@ pub fn integrand(text: &str, units: crate::units::Units, space: bool) -> Result<
     Ok(power(&crate::expr::parse_in(text, units)?.body)?.round().max(0.0) as u32)
 }
 
+/// Why an integrand reads what its curve does not have, where it does: a `z` of one drawn in a
+/// plane, the signed curvature of one in space (#138).
+pub fn unbound(text: &str, units: crate::units::Units, space: bool) -> Option<&'static str> {
+    let reads = crate::expr::parse_in(text, units).ok()?.body.deps();
+    let any = |names: &[&str]| names.iter().any(|n| reads.contains(*n));
+    match space {
+        true => any(&[CURVATURE]).then_some(crate::extremal::flow::NO_KAPPA),
+        false => any(&["p.z", "t.z"]).then_some(crate::extremal::flow::NO_Z),
+    }
+}
+
 /// The power of length an integrand carries — `p.y` is one, a length's integrand none — so the
 /// transversality row is of that degree.  The point is a length and the integrand is
 /// dimension-checked, refused where it mixes dimensions or is an angle; any power of length is

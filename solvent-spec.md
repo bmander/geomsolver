@@ -3240,7 +3240,7 @@ rope minimizes 2 * integral(p.y over p) - integral(p.x over p)
 
 - **[0.275]** **An energy of the curvature.** A curve whose energy reads `kappa` has, besides its ends and its length, the **direction** it points in at each end. `k tangent(at: a) l`, `a` an end of `k`, holds one (an end of a free curve is on it, and no contact need say so). Where the drawing determines a direction it is held; where it does not, the energy is stationary in it, which is no moment there: `m = −∂f/∂κ = 0`. So `strip minimizes integral(kappa^2 over (p, t, kappa))` of a stated length is Euler's elastica, pinned or clamped as its ends are. It is held at its ends alone: geometry the drawing holds, pressing it between them, is **E040**, as is `k touches L`; with no length stated, a held point it passes sets its length.
 
-- **[0.276]** **An energy in space.** Over a free curve in space `EXPR` reads `p.x`, `p.y`, `p.z`, `t.x`, `t.y`, `t.z` in the drawing's own coordinates; a `z` over a curve drawn in a plane, and `kappa` over one in space, are **E103**. All the above holds of it: its shape is a function of its ends and its length, so `rope minimizes integral(p.z over p)` hangs in the upright plane through its ends, which nothing states. Points and lines are held to it as to any curve in space. Held geometry pressing one of held length, and `touches` over one, are **E040**.
+- **[0.276]** **An energy in space.** Over a free curve in space `EXPR` reads `p.x`, `p.y`, `p.z`, `t.x`, `t.y`, `t.z` in the drawing's own coordinates; a `z` over a curve drawn in a plane, and `kappa` over one in space, are **E101**. All the above holds of it: its shape is a function of its ends and its length, so `rope minimizes integral(p.z over p)` hangs in the upright plane through its ends, which nothing states. Points and lines are held to it as to any curve in space. Held geometry pressing one of held length, and `touches` over one, are **E040**.
 
 *Open, non-normative:* a curve of the curvature held between its ends, a natural end condition (an end free to slide, varied with the curve), and a peg, a corner and the curvature of a free curve in space. **[0.222]** An integral as a statement of its own, over a solid, a face or a beam and reading other geometry, is §9.12; an energy's integral along a curve is not yet one.
 
@@ -4109,7 +4109,7 @@ measurement    = "distance" "(" ref "," ref [ "," "along" ":" ref ] ")"   (* alo
                | "angle" "(" ref "," ref "," "at" ":" ref ")" ;  (* the material's angle [0.69] *)
 energy         = ref ( "minimizes" | "maximizes" ) term { ( "+" | "-" ) term } ; (* §9.10 [0.53] *)
 term           = [ "-" ] [ NUMBER "*" ] "integral" "(" expr "over"
-                 ( IDENT | "(" IDENT "," IDENT ")" ) ")" ;
+                 ( IDENT | "(" IDENT "," IDENT [ "," IDENT ] ")" ) ")" ;
 in_block       = "in" ref "{" { statement } "}" ;         (* membership, written once: §6.7 *)
 unit_decl      = "unit" IDENT ;                                           (* §3.3.2 *)
 
