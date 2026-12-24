@@ -837,9 +837,9 @@ struct Walk<'a> {
     /// Those of them a solid's declaration makes: a reference past one may name one copy's faces
     /// (`flange.drill[1]`, `Lookup::face_of_copy`).
     solid_names: BTreeSet<String>,
-    /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and the face
+    /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and what
     /// it sweeps as the set's scope names it.
-    said: BTreeMap<String, (crate::syntax::Sweep, Ref)>,
+    said: BTreeMap<String, said::Said>,
     /// A formal bound to an actual: one name for what another names.  Resolved transitively,
     /// after the walk.
     aliases: Vec<(String, Ref, Scope)>,
@@ -994,6 +994,13 @@ struct Checks {
     /// `Walk::station_text`): its geometry's, set aside where the number is written, and the
     /// unknowns it is affine in.  A text they are written into is settled with them as they are.
     settled: BTreeSet<String>,
+    /// Every definition that did not work out, by absolute name: what is wrong with it is said where
+    /// it is written, so a statement naming it says nothing more (`check_aliases`).
+    unworked: BTreeSet<String>,
+    /// Those written as a name alone (`O := std.origin`), with the reference, the scope it is read
+    /// in and what is to be said: judged once every name is known, since only then can a name for
+    /// a point be told from one for nothing (`names_as_values`).
+    named: Vec<(String, Ref, Scope, Diag)>,
     /// Where a statement read a name nothing declares (E101): the statement is not emitted, so
     /// the name never reaches the expression graph to become an unknown of its own making.
     refused: Vec<Span>,

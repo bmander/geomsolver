@@ -192,12 +192,16 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
         let body = matches!(n.node, Node::Body(_));
         let own = bound(i).zip(bound(si)).is_some_and(|(a, b)| a.at == b.at);
         let mirrored = bound(i).is_some_and(|b| b.mirror.is_some());
+        // a body's rounds and chamfers its own node here (`cad::Walk::lump`): the first stands for
+        // every one no name was given, and its own build is its own pieces alone, so read as that
+        // the body lost the rest (#904 A16)
+        let shared = sk.shared(i) && !matches!(n.node, Node::Lowered(_));
         let leaf = if i == si {
             None
         } else if own {
-            (sk.shared(i) || body).then(|| sk.exact_preimage(i))
+            (shared || body).then(|| sk.exact_preimage(i))
         } else {
-            (sk.shared(i) || mirrored || body).then(|| sk.exact_solid(i))
+            (shared || mirrored || body).then(|| sk.exact_solid(i))
         };
         leaf.and_then(Result::ok)
     };

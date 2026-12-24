@@ -173,6 +173,83 @@ fn a_seed_that_reads_geometry_is_never_written_back() {
     assert!(out.text.contains("c := point hint(at: a)"), "{}", out.text);
 }
 
+/// **A seed is written back in the unit it was written in** (#135): `100mm` is a literal, which a
+/// solve writes over as it does `100`, whatever the document's unit, in every place a seed may
+/// stand — a declaration's clause, a child slot, an unknown's.  One a solve did not move keeps its
+/// spelling, a clause that left a coordinate out is written out with the units it had, and
+/// arithmetic is the author's still.
+#[test]
+fn a_seed_is_written_back_in_its_own_unit() {
+    let src = "unit in\nuse std\nparam k: Length hint(4mm)\nparam t: Angle hint(0.5rad)\n\
+in std.front {\n\
+a := point hint((0mm, 0in))\n\
+fix((0, 0)) a\n\
+p := point hint((100mm, 0mm))\n\
+q := point hint((3/16\", 1' 6\"))\n\
+r := point hint((1in + 0mm, 5mm))\n\
+s := point hint(x: 5mm)\n\
+l := line(hint((1cm, 2)), hint(x: 10mm))\n\
+c := circle(center: a) hint(r: 50.8mm)\n\
+}\n";
+    let e = read(src);
+    let mut sk = e.sketch.clone();
+    let mut put = |name: &str, at: [f64; 2]| {
+        let i = e.map.ent_named(name).unwrap().i();
+        for (p, v) in sk.point_params(i).into_iter().zip(at) {
+            sk.params[p as usize].value = v;
+        }
+    };
+    put("p", [2.0, -1.0]);
+    put("q", [3.0 / 16.0, 17.25]);
+    put("r", [4.0, 3.0]);
+    put("s", [3.0, 4.0]);
+    put("l.p1", [2.0, 3.0]);
+    put("l.p2", [1.0, 5.0]);
+    let r = sk.own_params(e.map.ent_named("c").unwrap())[0];
+    sk.params[r as usize].value = 3.0;
+    let out = edit::commit_seeds(&e, &sk, &e.program).text;
+    for want in ["p := point hint((50.8mm, -25.4mm))",
+                 // the x is where it was, and the y in the smaller of its two units
+                 "q := point hint((3/16\", 17.25\"))",
+                 // an expression is left alone beside a literal that is not
+                 "r := point hint((1in + 0mm, 76.2mm))",
+                 "s := point hint((76.2mm, 4))",
+                 "l := line(hint((5.08cm, 3)), hint((25.4mm, 5)))",
+                 "c := circle(center: a) hint(r: 76.2mm)",
+                 "param k: Length hint(4mm)", "param t: Angle hint(0.5rad)"] {
+        assert!(out.contains(want), "expected `{want}`:\n{out}");
+    }
+    // what is written reads as where the solve left it, and committing it again says the same
+    let again = read(&out);
+    for (name, want) in [("p", (2.0, -1.0)), ("q", (3.0 / 16.0, 17.25)), ("l.p1", (2.0, 3.0))] {
+        let (x, y) = xy(&again, name);
+        assert!((x - want.0).abs() < 1e-12 && (y - want.1).abs() < 1e-12, "{name} {x} {y}");
+    }
+    assert_eq!(edit::commit_seeds(&again, &again.sketch, &again.program).text, out);
+}
+
+/// And the unknowns a solve answers for, a length and an angle, each in its own unit (#135).
+#[test]
+fn an_unknowns_seed_is_written_back_in_its_own_unit() {
+    let src = "unit mm\nuse std\nparam k: Length hint(1in)\nparam t: Angle hint(0.5rad)\n\
+in std.front {\n\
+a := point\nfix((0, 0)) a\n\
+b := point hint((30mm, 1mm))\nfix((50.8, 0)) b\na distance(k) b\n\
+c := point hint((1mm, 30mm))\nfix((0, 10)) c\n\
+line(a, b) angle(t) line(a, c)\n}\n";
+    let e = read(src);
+    let mut sk = e.sketch.clone();
+    assert!(gcs_core::solve::solve(&mut sk, Default::default()).success);
+    let out = edit::commit_seeds(&e, &sk, &e.program).text;
+    let seed = |from: &str, unit: &str| -> f64 {
+        let at = out.split_once(from).unwrap_or_else(|| panic!("no `{from}`:\n{out}")).1;
+        at.split_once(unit).unwrap().0.parse().unwrap_or_else(|_| panic!("not in {unit}:\n{out}"))
+    };
+    assert!((seed("param k: Length hint(", "in)") - 2.0).abs() < 1e-9, "{out}");
+    assert!((seed("param t: Angle hint(", "rad)") - std::f64::consts::FRAC_PI_2).abs() < 1e-9,
+            "{out}");
+}
+
 /// **A place is a step from a point** (§6.4): `toward:` a point, `by:` of the way (all of it
 /// unsaid), `turn:`ed about the start — or `along:` a line's run in place of `toward:`.  A
 /// midpoint, a reflection, an extension and a quarter turn are each one clause, read off the

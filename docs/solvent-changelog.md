@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.252] Two planes, in either order.** A point standing in space that statements put on two
+planes (`q coincident P` and `q coincident G`) is drawn in neither: each is a row in space, and
+relations over `q` read in space.  Through 0.251 the first statement written drew `q` in its plane
+and the other was a row, so swapping two lines changed which plane `q` was drawn in, which words
+could be said of it and which callouts showed (#141).  A document that read `q` in a view declares
+it there, `q := point in P`, or in both, `in P, G`.  And a point on a curve drawn in a plane is
+drawn there however its statements are ordered; one also put on another plane, that plane's
+statement first, was refused.
+
 **[0.251] A chain enters an arc at its end like any other** (#528). Where a chain comes in by an
 arc's written end, `(l1 := line(a, b)) -> tangent (k := arc(center: c, start: d, end: b)) ->`, each
 word of its joints holds at the end the chain meets there, a line beside it that names no point is
@@ -25,6 +34,14 @@ says so.
   coordinates; a section drawn once and carried by `mapped` ([0.117]) scales whole, its arcs with it.
 - `cycle a in SOLID` is refused saying why: a solid's faces stand in no order.  Through 0.244 it was
   "an open chain".
+
+**[0.244] A formal says which quantity it is.** `component Shaft(t: Torque) { … }`: a formal, an
+interface's member and a `param` may be typed by a named quantity (`Mass`, `Force`, `Torque`,
+`Power`, `Voltage`, `Pressure`, `Flux`, `Area` and the rest of the spec's table, §3.3), checked as a
+`Length` is, so a power handed to a torque is E103 at the call.  Through 0.243 a type was
+`Length`, `Angle`, `Scalar` or `Int`, and a torque reached a component only as a member of a
+`group`, saying nowhere what was expected.  A quantity is given and never solved for (E040), and
+its words are types: an interface of one of these names takes another.
 
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
