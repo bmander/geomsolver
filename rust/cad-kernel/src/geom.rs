@@ -2002,7 +2002,8 @@ pub(crate) struct Feet(std::sync::OnceLock<Vec<[Option<Uv>;2]>>);
 
 impl PartialEq for Traced {
     fn eq(&self,o: &Traced) -> bool {
-        self.a == o.a && self.b == o.b && self.pts == o.pts && self.closed == o.closed && self.carried == o.carried
+        // (its points first: two traces of one pair of surfaces differ there, and the surfaces are nets)
+        std::ptr::eq(self,o) || self.pts == o.pts && self.closed == o.closed && self.carried == o.carried && self.a == o.a && self.b == o.b
     }
 }
 
