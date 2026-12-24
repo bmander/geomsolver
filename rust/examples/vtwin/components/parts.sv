@@ -2,7 +2,7 @@
 
 use std
 use std.solids
-use std.place (horizontal, vertical, above, offset)
+use std.place (horizontal, vertical, above, offset, aligned, raised)
 use components.dims (grub, nutT, nutaf, nutin)
 
 // A point placed from `o` by two ordinates.
@@ -10,6 +10,21 @@ component At(o: point, dx: Length, dy: Length) {
   p := point hint((o.x + dx, o.y + dy))
   o distance(dx, along: u) p
   o distance(dy, along: v) p
+}
+
+// A station along the shaft: the plane `d` in front of the one `o` is drawn in, lying as it does,
+// its origin straight out from that one's, so the two show one picture.  What rides there is drawn
+// in it.
+component Station(o: point, d: Length) {
+  at := plane
+  at aligned o.plane
+  at.origin raised(d: d, along: o.plane.normal) o.plane.origin
+}
+
+// `q`, drawn at a station, straight out from `p`.
+q abreast p := {
+  q level(p.plane.u) p
+  q level(p.plane.v) p
 }
 
 // An axis-aligned rectangle about `o`: `a` is its lower-left corner, offset from `o`.
