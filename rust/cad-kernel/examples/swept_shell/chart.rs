@@ -244,10 +244,9 @@ impl<'a> View<'a> {
         let mut view = View { material, size: material.size(&args), axes: [x, y, e], hand: 1. };
         let hands: Vec<f64> = args.iter().filter_map(|&x| view.rows(x)).map(|(_, _, m)| dot(m[0], cross(m[1], m[2]))).collect();
         view.hand = hands.iter().sum::<f64>().signum();
-        // It must not see both sides of a fold, but for stations just over
-        // it. Their places are still held to the sheet by the fit.
-        let most = hands.iter().fold(0., |m: f64, h| m.max(h.abs()));
-        hands.iter().all(|h| h * view.hand > -0.1 * most).then_some((margin, view))
+        // A trim may run just over the fold. Its places there are still held
+        // to the side seen, by the fit.
+        Some((margin, view))
     }
 }
 

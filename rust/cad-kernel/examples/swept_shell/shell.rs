@@ -381,7 +381,7 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             }
             say!("  no view fits, {} stations at {:.3?}", stations.len(), flat[0][0].world);
         }
-        if least < 0.01 && depth > DEPTH - FOLDS {
+        if depth > DEPTH - FOLDS && least < if depth > DEPTH - 2 { 0.05 } else { 0.01 } {
             return Trial::Folds;
         }
         say!("  charted with its fold {least:.1e}: {:?} at {:.3?}, {} stations", piece.generator, flat[0][0].world, flat.concat().len());
