@@ -319,3 +319,32 @@ fn a_spline_cuts_the_shaft_and_the_hub_as_its_basic_rack_does() {
         assert!((v[1] - hub).abs() < 2e-6 * hub, "es {es}: the hub {} against {hub}", v[1]);
     }
 }
+
+/// A rod 60 long and a nut 30 deep on it, bored to the thread's minor diameter, joined by the
+/// thread `size` of major diameter `d` and pitch `p`, cut past both parts' ends.
+fn threaded(size: &str, d: f64, p: f64, hand: i32) -> String {
+    let minor = d / 2. - 5. / 16. * 3f64.sqrt() * p;
+    KEYED.replace("use std.keys", "use std.threads")
+        .replace("q | q in std.sets.Cylinder(ax, r: 10mm)", &format!("q | q in std.sets.Cylinder(ax, r: {}mm)", d / 2.))
+        .replace("q not in std.sets.Cylinder(ax, r: 10mm)", &format!("q not in std.sets.Cylinder(ax, r: {minor}mm)"))
+        .replace("k := std.keys.Key(std.keys.SIZE, d: 20mm, L: 25mm, through: 32mm)", &format!(
+            "k := std.threads.Thread(std.threads.{size}, L: 100mm, through: 100mm, hand: {hand})"))
+}
+
+/// **A thread cuts the rod and the nut to ISO 68-1's basic profile** (#904 C10), right-handed and
+/// left: every section along the axis has the one profile, so each part's volume is its cylinder's
+/// less the profile's own area turned, `∫ 2πr w(r) dr / P` a length.
+#[test]
+fn a_thread_cuts_the_rod_and_the_nut_to_the_basic_profile() {
+    for (size, d, p, hand) in [("m20", 20., 2.5, 1), ("m20", 20., 2.5, -1), ("bsa", 34.798, 25.4 / 24., -1)] {
+        let v = volumes(&threaded(size, d, p, hand), &["shaft", "hub"]);
+        let (major, lean) = (d / 2., (PI / 6.).tan());
+        let minor = major - 5. / 16. * 3f64.sqrt() * p;
+        let rod = PI * major * major * 60.
+            - 60. / p * simpson(minor, major, 2, |r| 2. * PI * r * (p / 4. + 2. * (r - minor) * lean));
+        assert!((v[0] - rod).abs() < 1e-7 * rod, "{size} {hand}: the rod {} against {rod}", v[0]);
+        let nut = PI * (400. - minor * minor) * 30.
+            - 30. / p * simpson(minor, major, 2, |r| 2. * PI * r * (p / 8. + 2. * (major - r) * lean));
+        assert!((v[1] - nut).abs() < 1e-7 * nut, "{size} {hand}: the nut {} against {nut}", v[1]);
+    }
+}

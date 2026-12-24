@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.295] Screw threads** (#904 C10). `std.threads` holds ISO 68-1's basic profile at ISO 262's
+coarse sizes, `m3` to `m30`, and a bicycle's two, `bsa` and `pedal`: `Thread(std.threads.m20, L:
+80mm, through: 40mm, hand: 1)`, joined as a key is, `t.seat seats_in st.seat` cutting its groove
+round the rod and `t.way grooves bore` the one round the hole, both about one middle and in step.
+`hand: -1` is left-handed. Rod and hole have the one profile: no tolerance class, and no clearance.
+
 **[0.294] Involute splines** (#904 C10). `std.splines` holds ISO 4156's side fit spline of 30° and
 a flat root: `Spline(m: 1mm, Z: 19, d: 20mm, L: 20mm, through: 32mm, es: 0mm)`, joined as a key is,
 `s.seat seats_in st.seat` cutting its teeth in the shaft and `s.way grooves bore` its spaces in the

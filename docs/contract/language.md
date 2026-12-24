@@ -865,7 +865,8 @@ joined only by its side, abutting a shoulder, is placed by its frame.  A plane o
 frame is: the hypoid pair's `gear_member := {ax: gear_cone.ax, …}` hands out an axis and is no port
 (`a_part_joined_only_by_a_side_it_frames_from_its_datums_stands_in_a_frame_of_its_own`). The ports,
 mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`, `std.keys`,
-`std.splines`), a
+`std.splines`,
+`std.threads`), a
 catalogue's row in only where two sources of its standard agree on it; `tests/ports.rs`
 is the gate, and `shaft_drive/drive.sv` the experiment the plan names.  **A port's frame is stated over
 its `u` and `v`, never its normal** (`std.ports`' `FrameOn`, `seats_in`, `abuts`): `views::place`
