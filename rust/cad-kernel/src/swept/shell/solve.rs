@@ -344,7 +344,7 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             let r = Region { map: &v, loops, creases: [vec![], vec![]] };
             // A sheet may be pleated by less than any of this resolves. No
             // division rids it of that, but a large enough view does.
-            let cap = if least < 1e-3 { 2000 } else { 700 };
+            let cap = if least < 1e-3 { 1000 } else { 500 };
             if let Some((fit, _)) = r.fit(tol, cap).map(|x| finer(&r, x, tol)) {
                 return Trial::Leaf(Leaf {
                     piece: piece.clone(),

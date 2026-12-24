@@ -63,70 +63,111 @@ impl Map for Chart<'_> {
     }
 }
 
-/// Best worst-case alignment over directions orthogonal to 'axis'.
 fn gcd(a: usize, b: usize) -> usize {
     if b == 0 { a } else { gcd(b, a % b) }
 }
 
-fn direction(grads: &[V], axis: Option<V>) -> Option<(f64, V)> {
-    // A direction is dropped at the first gradient that is no better than
+/// The point nearest the origin of the hull of some of these corners, and
+/// the corners of the least face it lies on.
+fn nearest(c: &[V]) -> (V, Vec<V>) {
+    match *c {
+        [a] => (a, vec![a]),
+        [a, b] => {
+            let e = sub(b, a);
+            let f = -dot(a, e) / dot(e, e).max(1e-300);
+            if f <= 0. {
+                (a, vec![a])
+            } else if f >= 1. {
+                (b, vec![b])
+            } else {
+                (add(a, scale(e, f)), vec![a, b])
+            }
+        }
+        [a, b, c] => {
+            let n = cross(sub(b, a), sub(c, a));
+            // Inside all three sides, seen along the normal.
+            let inside = |p: V, q: V| dot(cross(sub(q, p), n), p) >= 0.;
+            if dot(n, n) > 1e-24 && inside(a, b) && inside(b, c) && inside(c, a) {
+                return (scale(n, dot(n, a) / dot(n, n)), vec![a, b, c]);
+            }
+            least([[a, b], [b, c], [c, a]].iter().map(|s| nearest(s)))
+        }
+        [a, b, c, d] => least([[a, b, c], [a, b, d], [a, c, d], [b, c, d]].iter().map(|s| nearest(s))),
+        _ => unreachable!(),
+    }
+}
+fn least(all: impl Iterator<Item = (V, Vec<V>)>) -> (V, Vec<V>) {
+    all.min_by(|p, q| dot(p.0, p.0).total_cmp(&dot(q.0, q.0))).unwrap()
+}
+/// Whether the origin is in the tetrahedron.
+fn encloses(c: &[V]) -> bool {
+    let [a, b, c, d] = *c else { return false };
+    let side = |a: V, b: V, c: V, d: V| {
+        let n = cross(sub(b, a), sub(c, a));
+        dot(n, sub(d, a)) * -dot(n, a) >= 0.
+    };
+    side(a, b, c, d) && side(a, b, d, c) && side(a, c, d, b) && side(b, c, d, a)
+}
+
+/// The unit direction whose least product with all of these is largest,
+/// and that product. By duality it is that of the point of their hull
+/// nearest the origin (Gilbert, Johnson and Keerthi). None where the hull
+/// holds the origin: then no direction is good for all.
+fn direction(grads: &[V]) -> Option<(f64, V)> {
+    let mut corners = vec![*grads.first()?];
+    let mut v = corners[0];
+    for _ in 0..60 {
+        let l = dot(v, v);
+        if l < 1e-16 {
+            return None;
+        }
+        let next = *grads.iter().min_by(|a, b| dot(**a, v).total_cmp(&dot(**b, v))).unwrap();
+        if dot(next, v) > l * (1. - 1e-9) || corners.contains(&next) {
+            break;
+        }
+        corners.push(next);
+        if encloses(&corners) {
+            return None;
+        }
+        (v, corners) = nearest(&corners);
+    }
+    let v = normalised(v)?;
+    let m = grads.iter().map(|g| dot(*g, v)).fold(f64::MAX, f64::min);
+    (m > 0.).then_some((m, v))
+}
+
+/// The same among directions orthogonal to 'axis'.
+fn across_axis(grads: &[V], axis: V) -> Option<(f64, V)> {
+    direction(&grads.iter().map(|g| sub(*g, scale(axis, dot(*g, axis)))).collect::<Vec<_>>())
+}
+
+/// The least bad product where no direction is good for all, over an even
+/// spread of directions.
+fn best_of_none(grads: &[V]) -> f64 {
+    // A direction is dropped at the first gradients that are no better than
     // the best so far. Neighbours are alike, so they are read far apart.
-    let step = (1..).map(|i| grads.len() / 7 + i).find(|&s| gcd(s, grads.len()) == 1).unwrap_or(1);
     let n = grads.len();
+    let step = (1..).map(|i| n / 7 + i).find(|&s| gcd(s, n) == 1).unwrap_or(1);
     let blocks: Vec<[[f64; 8]; 3]> = (0..n.div_ceil(8))
         .map(|b| [0, 1, 2].map(|k| std::array::from_fn(|i| grads[(8 * b + i).min(n - 1) * step % n][k])))
         .collect();
-    let margin = |d: V, least: f64| {
+    let mut best = f64::MIN;
+    for i in 0..100 {
+        let z = 1. - (2 * i + 1) as f64 / 100.;
+        let a = i as f64 * 2.399963229728653;
+        let r = (1. - z * z).sqrt();
+        let d = [r * a.cos(), r * a.sin(), z];
         let mut m = f64::MAX;
         for [x, y, z] in &blocks {
             let along: [f64; 8] = std::array::from_fn(|i| x[i] * d[0] + y[i] * d[1] + z[i] * d[2]);
             m = along.into_iter().fold(m, |m, a| if a < m { a } else { m });
-            if m <= least {
+            if m <= best {
                 break;
             }
         }
-        m
-    };
-    let mut best = (f64::MIN, [0.; 3]);
-    let consider = |d: V, best: &mut (f64, V)| {
-        let m = margin(d, best.0);
-        if m > best.0 {
-            *best = (m, d)
-        }
-    };
-    if let Some(z) = axis {
-        let (x, y) = across(z);
-        let (mut c, mut h) = (0., std::f64::consts::PI);
-        for _ in 0..12 {
-            for i in -12..=12 {
-                let a = c + h * i as f64 / 12.;
-                consider(add(scale(x, a.cos()), scale(y, a.sin())), &mut best);
-            }
-            c = dot(best.1, y).atan2(dot(best.1, x));
-            h *= 0.25;
-        }
-    } else {
-        for i in 0..600 {
-            let z = 1. - (2 * i + 1) as f64 / 600.;
-            let a = i as f64 * 2.399963229728653;
-            let r = (1. - z * z).sqrt();
-            consider([r * a.cos(), r * a.sin(), z], &mut best);
-        }
-        let mut h = 0.15;
-        for _ in 0..24 {
-            let (x, y) = across(best.1);
-            let old = best.0;
-            for i in 0..8 {
-                let a = i as f64 * std::f64::consts::FRAC_PI_4;
-                let d = add(best.1, add(scale(x, h * a.cos()), scale(y, h * a.sin())));
-                consider(unit(d), &mut best);
-            }
-            if best.0 == old {
-                h *= 0.5
-            }
-        }
+        best = best.max(m);
     }
-    (best.0 > 0. || axis.is_none()).then_some(best)
+    best.min(0.)
 }
 
 /// The direction in a plane along a side of the smallest rectangle about
@@ -149,7 +190,10 @@ fn snug(points: &[V], x: V, y: V) -> V {
 /// The largest least alignment of one direction with all of these unit
 /// gradients. Negative where no projection carries them.
 pub fn margin(grads: &[V]) -> f64 {
-    direction(grads, None).map_or(-1., |b| b.0)
+    if grads.is_empty() {
+        return -1.;
+    }
+    direction(grads).map_or_else(|| best_of_none(grads), |b| b.0)
 }
 
 /// Candidate charts for closed material loops of a face contact.
@@ -196,7 +240,7 @@ pub fn candidates<'a>(material: &'a Material<'a>, loops: &[Vec<V>]) -> Vec<(f64,
         ));
     };
     for z in axes {
-        if let Some((m, e)) = direction(&grads, Some(z)) {
+        if let Some((m, e)) = across_axis(&grads, z) {
             push(m, z, e, false);
             push(m, z, e, true);
         }
@@ -213,7 +257,7 @@ pub fn candidates<'a>(material: &'a Material<'a>, loops: &[Vec<V>]) -> Vec<(f64,
             }
         }
     }
-    if let Some((m, e)) = direction(&grads, None).filter(|b| b.0 > 0.) {
+    if let Some((m, e)) = direction(&grads) {
         let (x, y) = across(e);
         push(m, snug(&local, x, y), e, false);
     }
@@ -252,7 +296,7 @@ impl<'a> View<'a> {
     pub fn best(material: &'a Material<'a>, stations: &[(V, V)]) -> Option<(f64, View<'a>)> {
         let args: Vec<V> = stations.iter().map(|s| s.0).collect();
         let normals: Vec<V> = stations.iter().filter_map(|s| normalised(s.1)).collect();
-        let (margin, e) = direction(&normals, None).filter(|b| b.0 > 0.)?;
+        let (margin, e) = direction(&normals)?;
         let (x, y) = across(e);
         let seen: Vec<V> = args.iter().filter_map(|&x| material.jet(x)).map(|j| j.0).collect();
         let x = snug(&seen, x, y);
@@ -292,4 +336,22 @@ impl Map for View<'_> {
         }
         None
     }
+}
+
+#[test]
+fn the_best_direction_is_that_of_the_hull_nearest_the_origin() {
+    // Along the axis of a cone of directions, its worst product the cosine.
+    let ring = |c: f64| -> Vec<V> {
+        let r = (1. - c * c).sqrt();
+        (0..12).map(|i| i as f64 * std::f64::consts::FRAC_PI_6).map(|a| [r * a.cos(), r * a.sin(), c]).collect()
+    };
+    let (m, d) = direction(&ring(0.3)).unwrap();
+    assert!((m - 0.3).abs() < 1e-9 && distance(d, [0., 0., 1.]) < 1e-9);
+    // A quarter of it alone lets the direction lean over.
+    let (m, d) = direction(&ring(0.3)[..4]).unwrap();
+    assert!(m > 0.3 && d[1] > 0.1);
+    // No direction is good for all of a ring and its opposite.
+    let both: Vec<V> = ring(0.3).into_iter().chain(ring(-0.3)).collect();
+    assert!(direction(&both).is_none() && margin(&both) <= 0.);
+    assert!(across_axis(&ring(0.3), [1., 0., 0.]).is_some_and(|(m, d)| (m - 0.3).abs() < 1e-9 && d[0] == 0.));
 }
