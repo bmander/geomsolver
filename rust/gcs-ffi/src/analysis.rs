@@ -121,6 +121,87 @@ pub unsafe extern "C" fn gcs_claim_judge_free(j: *mut ClaimJudge) {
     })
 }
 
+/* -- every pair of an assembly's solids, checked a step at a time ----------- */
+
+/// A drawing's shown solids being checked for shared material (`clear::Checking`), with the
+/// drawing they are of: a copy, so the check outlives nothing it reads.
+pub struct InterferenceCheck {
+    sketch: Sketch,
+    checking: gcs_core::clear::Checking,
+}
+
+/// Start checking every pair of the solids `{ "solids", "over" }` names by index (left out, those
+/// the sketch shows, `overview::shown_objects`): where it stands, or, given `over`, along the
+/// parameter it declares by that name.  Null where it is not followed along it, or has no such
+/// parameter or solid (`gcs_last_error`).
+#[no_mangle]
+pub unsafe extern "C" fn gcs_interference_new(h: *mut Sketch, ptr: *const u8, len: usize)
+    -> *mut InterferenceCheck {
+    guard(std::ptr::null_mut(), move || {
+        use gcs_core::clear::Checking;
+        let sketch = sk(h).clone();
+        let ask = as_json(ptr, len);
+        let solids: Vec<usize> = match ask.get("solids") {
+            Some(Json::Arr(of)) => of.iter()
+                .map(|i| usize::try_from(i.as_i64()).unwrap_or(usize::MAX)).collect(),
+            _ => gcs_core::overview::shown_objects(&sketch),
+        };
+        if solids.iter().any(|&i| i >= sketch.solids.len()) {
+            set_error("a check names a solid this drawing does not have".to_string());
+            return std::ptr::null_mut();
+        }
+        let checking = match ask.get("over") {
+            Some(Json::Str(name)) => sketch.parameters.get(name)
+                .ok_or_else(|| format!("this drawing declares no parameter `{name}`"))
+                .and_then(|p| Checking::over(&sketch, p, &solids)),
+            _ => Ok(Checking::new(&solids)),
+        };
+        match checking {
+            Ok(checking) => Box::into_raw(Box::new(InterferenceCheck { sketch, checking })),
+            Err(why) => { set_error(why); std::ptr::null_mut() }
+        }
+    })
+}
+
+/// Build the next solid or measure the next pair: 1 once every pair is checked, 0 while some are
+/// not, −1 on a panic.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_interference_step(c: *mut InterferenceCheck) -> i32 {
+    guard(-1, move || {
+        let c = &mut *c;
+        c.checking.step(&c.sketch) as i32
+    })
+}
+
+/// Where the check stands: `{ "doing", "fraction" }`, the words a host shows and how much of it is
+/// done.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_interference_progress(c: *mut InterferenceCheck) -> *mut u8 {
+    json_out(move || {
+        let c = &*c;
+        let p = c.checking.progress(&c.sketch);
+        json::object([("doing", Json::Str(p.doing)), ("fraction", Json::Num(p.fraction))])
+    })
+}
+
+/// What the check has found so far (`report::checked_json`): all of it once it is done.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_interference_found_json(c: *mut InterferenceCheck) -> *mut u8 {
+    json_out(move || {
+        let c = &*c;
+        gcs_core::report::checked_json(&c.sketch, &c.checking.found())
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn gcs_interference_free(c: *mut InterferenceCheck) {
+    guard((), move || {
+        if !c.is_null() {
+            drop(Box::from_raw(c));
+        }
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn gcs_diagnose_json(
     h: *mut Sketch,

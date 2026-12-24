@@ -16,14 +16,39 @@
 use super::reading::{in_space, Reader};
 use super::relations::{ent_arg, scalar_arg};
 use super::resolve::{follow, Resolver};
-use super::Code;
+use super::refused::Placing;
+use super::{Code, Diag, SourceMap};
 use crate::constraints::{Arg as CArg, CKind, Constraint, OrdinateForm, SpecKind};
 use crate::ir::{Decl, Operation as StmtKind, Statement as Stmt};
 use crate::model::{EntKind, EntRef, Sketch, TracedE};
 use crate::syntax::{Arg, Program, Span, Ty};
+use crate::units::Dim;
 use std::collections::BTreeMap;
 
 type Fail = (Code, Span, String);
+
+/// **A traced curve whose body has no home** (#46, W121): each curve traced in its plane whose body
+/// is had nowhere at the parameter it is traced from, where the drawing stands in `sk`
+/// (`Sketch::curve_homeless`).  What is drawn of one is the solve's last guess, carried along.
+pub(super) fn homeless(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag> {
+    use crate::locus::Homeless;
+    // a turn of another curve is said at the curve it is a turn of
+    (0..sk.curves.len()).filter(|&i| sk.curve_turn(i).is_none()).filter_map(|i| {
+        let why = sk.curve_homeless(i)?;
+        let e = EntRef::new(EntKind::Curve, i);
+        let (cv, def) = (&sk.curves[i], &sk.curve_defs[sk.curves[i].def as usize]);
+        let at = cv.over.dim.reading(sk.curve_home(i), sk.units, crate::expr::READING_SIG);
+        let name = map.name_of(e).cloned().unwrap_or_else(|| "the curve".into());
+        let lost = match why {
+            Homeless::Unmet => "no place of its points was found that meets its relations",
+            Homeless::Astray => "its relations are met only with its points turned against an \
+                orientation it states (`ccw`, `cw`), or fallen together",
+        };
+        let (span, stmt, message) = place.said(map.site_of(e), format!(
+            "`{name}` traces nothing: where it starts from, at {} = {at}, {lost}", def.param));
+        Some(Diag::new(Code::W121, span, stmt, message))
+    }).collect()
+}
 
 /// Whether a curve declaration is traced in space whatever its body says: two formals run, or
 /// the instance is given a frame that moves (#383).  A body over one formal and no motion is traced
@@ -193,11 +218,14 @@ pub(super) fn build_traced(sk: &Sketch, res: &Resolver, d: &Decl, st: &Stmt, pro
         return Err((Code::E103, dg.span, dg.message.clone()));
     }
     let traced = ex.aliases.get(&of.point).cloned().unwrap_or_else(|| of.point.clone());
-    let body: Vec<&Stmt> = ex.flat.iter().collect();
+    // a declaration read by one written above it is lowered first (P2)
+    let flat = super::ordered::ordered(ex.flat, super::ordered::Needs::Traced);
+    let body: Vec<&Stmt> = flat.iter().collect();
     let mut low = Lowering::new(sk.units, &vars, formals);
     let angle = |name: &str| comp.formals.iter().any(|f| f.name.text == name && f.ty == Ty::Angle);
     low.swept = running[0].0.text.clone();
     low.angle = angle(&low.swept);
+    low.dims = super::curves::Dims::of(comp);
     // over two formals the second is sampled, a rate along it read off the nodes (#339 D4)
     low.second = running.get(1).map(|(f, _)| f.text.clone());
     let degrees = 180.0 / std::f64::consts::PI;
@@ -221,7 +249,10 @@ pub(super) fn build_traced(sk: &Sketch, res: &Resolver, d: &Decl, st: &Stmt, pro
                 // the rates are the nodes' (#339 D4)
                 low.target = if marched { super::curves::Target::Rate }
                              else { super::curves::Target::Alg };
+                low.per = if marched { low.dims.name(&low.swept) }
+                          else { low.second.as_ref().and_then(|u| low.dims.name(u)) };
                 low.relation(st, &r)?;
+                low.per = None;
             }
             StmtKind::Relation(r) => {
                 low.target = if r.initially { super::curves::Target::Init }
@@ -401,6 +432,9 @@ struct Lowering<'v> {
     /// A body that states a rate (#339 D2), as `curves::Lowering` holds one.
     swept: String,
     angle: bool,
+    dims: super::curves::Dims,
+    /// What the rate the relation in hand reads runs over.
+    per: Option<Dim>,
     target: super::curves::Target,
     rates: Vec<crate::traced::Row>,
     init: Vec<crate::traced::Row>,
@@ -476,7 +510,8 @@ impl<'v> Lowering<'v> {
         }
         Lowering { sk, scope, motions, drawn, slot, vars, n_outer: vars.len(), n_q: 0,
                    seeds: Vec::new(), w: Vec::new(), rows: Vec::new(), units, owner: Vec::new(),
-                   swept: String::new(), angle: false, target: super::curves::Target::Alg,
+                   swept: String::new(), angle: false,
+                   dims: Default::default(), per: None, target: super::curves::Target::Alg,
                    rates: Vec::new(), init: Vec::new(), rated: BTreeMap::new(), origin: None,
                    second: None, spans: Vec::new(), rate_spans: Vec::new(),
                    init_spans: Vec::new(), sampled: None, own: BTreeMap::new(),
@@ -718,9 +753,13 @@ impl<'v> Lowering<'v> {
 
 
 
-    fn tape(&self, text: &str, span: Span) -> Result<crate::tape::Tape, Fail> {
+    fn tape(&self, text: &str, want: Option<Dim>, what: &str, span: Span)
+        -> Result<crate::tape::Tape, Fail>
+    {
         let ast = crate::expr::parse_in(text, self.units).map_err(|e| (Code::E103, span, e))?;
-        crate::tape::Tape::compile_wide(&ast.body, self.vars).map_err(|e| (Code::E103, span, e))
+        self.dims.check(&ast.body, want, what).map_err(|e| (Code::E103, span, e))?;
+        crate::tape::Tape::compile_wide(&ast.body, self.vars)
+            .map_err(|e| (Code::E103, span, super::curves::unread(&ast.body, self.vars, e)))
     }
 
     fn constant(&self, v: f64) -> crate::tape::Tape {
@@ -733,12 +772,16 @@ impl<'v> Lowering<'v> {
     /// of `q`'s own, seeded by the text over the seeds of what it reads, held to the text by a row
     /// of the body's algebraic rows (`traced::RowKind::Number`, its columns the number and what
     /// the text reads).  One text is one number, however many rows read it.
-    fn dimension(&mut self, text: &str, span: Span) -> Result<Dimension, Fail> {
+    fn dimension(&mut self, text: &str, want: Dim, what: &str, span: Span)
+        -> Result<Dimension, Fail>
+    {
         let ast = crate::expr::parse_in(text, self.units).map_err(|e| (Code::E103, span, e))?;
+        self.dims.check(&ast.body, Some(want), what).map_err(|e| (Code::E103, span, e))?;
         let reads = ast.body.deps();
         if !reads.iter().any(|n| self.own.contains_key(n)) {
             return crate::tape::Tape::compile_wide(&ast.body, self.vars)
-                .map(Dimension::Tape).map_err(|e| (Code::E103, span, e));
+                .map(Dimension::Tape)
+                .map_err(|e| (Code::E103, span, super::curves::unread(&ast.body, self.vars, e)));
         }
         if self.target == super::curves::Target::Init && self.second.is_some() {
             return Err((Code::E103, span, "`initially { … }` is a marched body's Cauchy data, \
@@ -756,7 +799,8 @@ impl<'v> Lowering<'v> {
                 (Some(s), _) => s,
                 (None, Some(&k)) => self.n_outer + k,
                 (None, None) => return Err((Code::E103, span,
-                                            format!("`{n}` is not something this curve can read"))),
+                                            format!("`{n}` is not something this curve can read{}",
+                                                    crate::flatten::bearing_read(n)))),
             };
             names.push(n.clone());
             cols.push(slot as u32);
@@ -817,7 +861,10 @@ impl<'v> Lowering<'v> {
                     let at = *d.seed_spans.get(k).unwrap_or(&st.span);
                     let ast = match d.seed_text.get(k).and_then(|t| t.as_ref()) {
                         Some(t) => crate::expr::parse_in(t, self.units)
-                            .map_err(|e| (Code::E103, at, e))?.body,
+                            .and_then(|a| self.dims
+                                .check(&a.body, Some(Dim::LENGTH), &d.name.key().text)
+                                .map(|()| a.body))
+                            .map_err(|e| (Code::E103, at, e))?,
                         None => crate::expr::Ast::Num(d.seed.get(k).copied().unwrap_or(0.0),
                                                       crate::units::Dim::SCALAR),
                     };
@@ -860,15 +907,17 @@ impl<'v> Lowering<'v> {
     }
 
     /// A place over the formals: a pinned number or expression, read as a tape into `w`.
-    fn pinned(&mut self, given: Option<&Arg>, name: &str, span: Span) -> Result<usize, Fail> {
+    fn pinned(&mut self, given: Option<&Arg>, want: Option<Dim>, name: &str, span: Span)
+        -> Result<usize, Fail>
+    {
         let place = match given {
             Some(Arg::Seed { value, pinned: true }) => self.constant(*value),
-            Some(Arg::SeedExpr { text, pinned: true, span }) => self.tape(text, *span)?,
+            Some(Arg::SeedExpr { text, pinned: true, span }) => self.tape(text, want, name, *span)?,
             // a carried point's roll stated, `at: τ` (#366): its text, in degrees as `t` is
-            Some(Arg::Dim { text, span }) => self.tape(text, *span)?,
+            Some(Arg::Dim { text, span }) => self.tape(text, want, name, *span)?,
             Some(Arg::Tie { name, m, c, span, .. })
                 if (*m, *c) == (1.0, 0.0) && self.vars.contains(name) => {
-                self.tape(name, *span)?
+                self.tape(name, want, name, *span)?
             }
             _ => return Err((Code::E103, span, format!("`{name}` must be pinned in a traced body, \
                 `{name} == …`: a body infers nothing"))),
@@ -928,11 +977,12 @@ impl<'v> Lowering<'v> {
                     cargs.push(ent_arg(&self.sk, found, *k, rf).map_err(|(c, m)| (c, rf.span, m))?);
                 }
                 (k, Some(Arg::Dim { text, span })) if k.is_dimension() => {
-                    dim = Some((*k, self.dimension(text, *span)?));
+                    let want = super::curves::rated_dim(*k, self.per);
+                    dim = Some((*k, self.dimension(text, want, name, *span)?));
                     cargs.push(CArg::Num(0.0));
                 }
                 (k, given) if k.is_param() => {
-                    let s = self.pinned(given, name, st.span)?;
+                    let s = self.pinned(given, None, name, st.span)?;
                     let p = self.sk.param(0.0, false, name) as u32;
                     places.push((p as usize, s));
                     cargs.push(CArg::Param(p));
@@ -1044,7 +1094,7 @@ impl<'v> Lowering<'v> {
         }
         let x = self.point_cols(st, r, 0, "a point on a curve names the point")?;
         let slot = if r.kind == CKind::PointOnTraced { "u" } else { "t" };
-        let t = self.pinned(r.args.get(2).and_then(|a| a.as_ref()), slot, st.span)? as u32;
+        let t = self.pinned(r.args.get(2).and_then(|a| a.as_ref()), None, slot, st.span)? as u32;
         let theta = (at..at + d.width).map(|c| c as u32);
         let cols: Vec<u32> = match d.row {
             RowKind::Traced => {
@@ -1127,7 +1177,8 @@ impl<'v> Lowering<'v> {
             return Err((Code::E103, m.span, format!("`{}` does not move: a carried point is \
                 carried by a frame's joint", m.root.text)));
         }
-        let t = self.pinned(r.args.get(3).and_then(|a| a.as_ref()), "t", st.span)?;
+        let t = self.pinned(r.args.get(3).and_then(|a| a.as_ref()), Some(Dim::ANGLE), "t",
+                            st.span)?;
         let cols: Vec<u32> = x.into_iter().chain(at).chain([t as u32])
             .chain(from.iter().map(|&c| c as u32)).collect();
         self.push(crate::traced::Row { kind: crate::traced::RowKind::Carried, cols,

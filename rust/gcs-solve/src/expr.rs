@@ -8,11 +8,12 @@ mod parser;
 pub use document::{evaluate, has_expr, set_dimension, sync_free, ExprError, ExprItem, Fault};
 pub use document::{bind_free, declared_reads, eval_declared, placement_value};
 pub use eval::{
-    decide, decide_in, eval, eval_in, eval_measured, judge_in, judge_measured, room, rooms, reading,
-    to_arg_units, to_user_units, Aff, Env, Measurer, READING_SIG,
+    decide, decide_in, decide_measured, dimension, eval, eval_in, eval_measured, judge_in,
+    judge_measured, room, rooms, reading, whole, to_arg_units, to_user_units, Aff, Env, Measurer,
+    READING_SIG,
 };
 pub use names::{measure_call, name_at, NameScan, LEXER};
-pub use parser::{is_literal, literal, literal_in, literal_len, names_unit, notation, parse,
+pub use parser::{is_literal, literal, literal_in, literal_len, names_in, names_unit, NameAt, notation, parse,
     parse_condition_in, parse_in, Literal};
 
 use crate::units::Dim;
@@ -47,6 +48,9 @@ impl Expr {
 /// Longest expression a document may carry; the parser is linear and depth-limited, this just
 /// keeps an untrusted document from handing it a megabyte.
 pub const MAX_TEXT: usize = 1000;
+/// The longest text holding a function's call written out (#825, `AS`): the source's was within
+/// `MAX_TEXT`, and what it stands for is longer.
+pub const MAX_WRITTEN: usize = 64 * MAX_TEXT;
 
 const MAX_DEPTH: usize = 64;
 
@@ -84,7 +88,8 @@ pub const FUNCTIONS: &[(&str, usize, usize)] = &[
 /// **A measurement of the solved drawing**: `length(l)`, `radius(c)`, `distance(a, b)`,
 /// `angle(l1, l2)`.  Its arguments are *names of geometry*, never numbers, and what it comes to
 /// is a fact about where the solve put that geometry, so it may stand only in a statement read
-/// **after** the solve: a motion's `ratio:`, `phase:` and `advance:`.  Everywhere else (a
+/// **after** the solve: a claim, and a block's count or a `when`'s condition (#1056), which the drawing is solved for and
+/// then made with.  Everywhere else (a
 /// `param`, a seed, a constraint's number, a solid's extent) the number is needed before there
 /// is a solve to read, and an expression holding one is refused with E107.  The strata run one
 /// way: the sketch solves, then what reads the solve is worked out.
@@ -200,7 +205,15 @@ pub enum Ast {
     /// from numbers alone, so it never reads an unknown; both sides are worked out and agree in
     /// dimension, so the choice is no way past a mistake on the side not taken.
     If(Box<Cond>, Box<Ast>, Box<Ast>),
+    /// **A number given to a function's formal** (#825): of the dimension the formal's type names,
+    /// a bare number becoming one of it and any other refused, as a component's argument is — and
+    /// what it is called where it is refused.  Written `#as.Type.function.formal(…)`
+    /// (`AS`), which no source can spell: a call is written out before anything is read.
+    As(Dim, String, Box<Ast>),
 }
+
+/// How a text writes `Ast::As`: this, the type's word, then the function's name and the formal's.
+pub const AS: &str = "#as.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
@@ -246,6 +259,14 @@ impl Cmp {
             Cmp::Eq => a == b,
             Cmp::Ne => a != b,
         }
+    }
+
+    /// Whether `a` stands so to `b` where one was **read off a solved drawing** (#1056): the two
+    /// one number where they are within the solve's tolerance (`whole`'s), and otherwise exactly,
+    /// so a wall drawn 96in long is never longer than 96in.
+    pub fn stands(self, a: f64, b: f64) -> bool {
+        let one = (a - b).abs() <= 1e-6 * a.abs().max(b.abs());
+        self.holds(a, if one { a } else { b })
     }
 
     /// Whether `a` stands so to `b` **within a hair of rounding** (1e-9 of the larger), as a
@@ -412,6 +433,7 @@ impl Ast {
                 Box::new(a.map_vars(f)),
                 Box::new(b.map_vars(f)),
             ),
+            Ast::As(d, w, a) => Ast::As(*d, w.clone(), Box::new(a.map_vars(f))),
             Ast::Num(..) | Ast::Measure(..) => self.clone(),
         }
     }
@@ -425,7 +447,7 @@ impl Ast {
         let reads = |a: &Ast| a.deps().contains(name);
         match self {
             Ast::Num(..) | Ast::Var(_) | Ast::Measure(..) => true,
-            Ast::Neg(a) => a.affine_in(name),
+            Ast::Neg(a) | Ast::As(_, _, a) => a.affine_in(name),
             Ast::Bin(Op::Add | Op::Sub, a, b) => a.affine_in(name) && b.affine_in(name),
             Ast::Bin(Op::Mul, a, b) => {
                 a.affine_in(name) && b.affine_in(name) && !(reads(a) && reads(b))
@@ -454,7 +476,7 @@ impl Ast {
                     out.insert(v.clone());
                 }
             }
-            Ast::Neg(a) => a.collect_deps(out),
+            Ast::Neg(a) | Ast::As(_, _, a) => a.collect_deps(out),
             Ast::Bin(_, a, b) => {
                 a.collect_deps(out);
                 b.collect_deps(out);
@@ -484,7 +506,7 @@ impl Ast {
     fn collect_measures(&self, out: &mut Vec<(Measure, Vec<String>)>) {
         match self {
             Ast::Num(..) | Ast::Var(_) => {}
-            Ast::Neg(a) => a.collect_measures(out),
+            Ast::Neg(a) | Ast::As(_, _, a) => a.collect_measures(out),
             Ast::Bin(_, a, b) => {
                 a.collect_measures(out);
                 b.collect_measures(out);
@@ -507,7 +529,7 @@ impl Ast {
 // Object file schema.
 crate::choice!(Along { Parallel, Perpendicular });
 crate::choice!(Ast { Num(a0, a1), Var(a0), Neg(a0), Bin(a0, a1, a2), Call(a0, a1), Measure(a0, a1), If(a0, a1,
-    a2) });
+    a2), As(a0, a1, a2) });
 crate::choice!(Cmp { Lt, Le, Gt, Ge, Eq, Ne });
 crate::choice!(Cond { Cmp(a0, a1, a2), In(a0, a1), Meets(a0, a1), Along(a0, a1, a2), And(a0, a1), Or(a0, a1),
     Not(a0) });

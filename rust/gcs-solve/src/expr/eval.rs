@@ -139,6 +139,14 @@ impl Env for BTreeMap<String, Aff> {
     }
 }
 
+/// **The whole number `v` is where it was read off a solved drawing**, or `None`: one within
+/// the solve's tolerance of it, relative as that is.  A wall drawn 96in long measures
+/// 96.00000001in, and is six spacings of 16in, never seven.
+pub fn whole(v: f64) -> Option<f64> {
+    let n = v.round();
+    ((v - n).abs() <= 1e-6 * v.abs().max(1.0)).then_some(n)
+}
+
 /// `eval` over any `Env`.
 pub fn eval_in(ast: &Ast, env: &dyn Env) -> Result<Aff, ExprError> {
     ev(ast, env, None)
@@ -212,6 +220,12 @@ pub fn room(c: &Cond, rooms: &mut dyn Iterator<Item = f64>) -> f64 {
         Cond::Not(a) => -room(a, rooms),
         _ => rooms.next().unwrap_or(0.0),
     }
+}
+
+/// `decide_in` **where the drawing solves** (#1056): a `when` over measurements, `when
+/// length(wall) > 96in`, each what `measure` says it comes to (`Cmp::stands`).
+pub fn decide_measured(c: &Cond, env: &dyn Env, measure: Measurer) -> Result<bool, ExprError> {
+    decide_with(c, env, Some(measure), Cmp::stands)
 }
 
 /// `decide_in`, each comparison of two numbers decided by `holds`.
@@ -312,6 +326,11 @@ fn ev(
                 None => Aff::of(name),
             },
         },
+        Ast::As(dim, what, a) => {
+            let x = ev(a, env, ms)?;
+            x.dim.require(*dim, what).map_err(ExprError::dimension)?;
+            x.as_dim(*dim)
+        }
         Ast::Neg(a) => {
             let x = ev(a, env, ms)?;
             Aff { free: x.free, m: -x.m, c: -x.c, dim: x.dim }
@@ -358,13 +377,7 @@ fn ev(
                                 y.dim.name()
                             )));
                         }
-                        let dim = x.dim.powf(q).ok_or_else(|| {
-                            ExprError::dimension(format!(
-                                "{} to the power {q} is not a dimension — a dimensioned base \
-                                 takes a whole power",
-                                x.dim.name()
-                            ))
-                        })?;
+                        let dim = powered(x.dim, q).map_err(ExprError::dimension)?;
                         Aff::of_dim(p.dpowf(q), dim)
                     }
                     _ => return Err(free_pair_of(&x, &y).into()),
@@ -378,6 +391,10 @@ fn ev(
                 let v = ev(a, env, ms)?;
                 dims.push(v.dim);
                 match v.number() {
+                    // a whole number read off a solve stands within its tolerance of one
+                    Some(n) if ms.is_some() && matches!(name.as_str(), "floor" | "ceil") => {
+                        vals.push(whole(n).unwrap_or(n))
+                    }
                     Some(n) => vals.push(n),
                     None => return Err(not_affine(v.free.as_deref().unwrap_or("")).into()),
                 }
@@ -421,12 +438,72 @@ fn ev(
 
 /// What `a + b` is, when a bare number takes the other's dimension and anything else must agree.
 fn sum(x: &Aff, y: &Aff, op: &str) -> Result<Dim, ExprError> {
-    x.dim.agree(y.dim).ok_or_else(|| {
-        ExprError::dimension(format!(
-            "`{}` and `{}` cannot be added: {op} needs one dimension, not two",
-            x.dim.name(),
-            y.dim.name()
-        ))
+    summed(x.dim, y.dim, op).map_err(ExprError::dimension)
+}
+
+fn summed(x: Dim, y: Dim, op: &str) -> Result<Dim, String> {
+    x.agree(y).ok_or_else(|| format!(
+        "`{}` and `{}` cannot be added: {op} needs one dimension, not two", x.name(), y.name()))
+}
+
+fn powered(x: Dim, q: f64) -> Result<Dim, String> {
+    x.powf(q).ok_or_else(|| format!("{} to the power {q} is not a dimension — a dimensioned base \
+                                     takes a whole power", x.name()))
+}
+
+/// **What an expression is, its names' numbers not known** (a traced body's, a curve for every
+/// call of it): the dimension `eval` would come to, refused where `eval` would refuse the
+/// dimensions, `of` saying what each name is.  `None` where it takes a number to say: a name
+/// `of` cannot place, or a dimensioned base to a power that is no number here.
+pub fn dimension(ast: &Ast, of: &dyn Fn(&str) -> Option<Dim>) -> Result<Option<Dim>, String> {
+    let both = |a: &Ast, b: &Ast| -> Result<Option<(Dim, Dim)>, String> {
+        let (x, y) = (dimension(a, of)?, dimension(b, of)?);
+        Ok(x.zip(y))
+    };
+    Ok(match ast {
+        Ast::Num(_, d) => Some(*d),
+        Ast::Var(n) => match CONSTANTS.iter().find(|&&(c, _, _)| c == n) {
+            Some(&(_, _, d)) => Some(d),
+            None => of(n),
+        },
+        Ast::As(want, what, a) => {
+            if let Some(d) = dimension(a, of)? {
+                d.require(*want, what)?;
+            }
+            Some(*want)
+        }
+        Ast::Neg(a) => dimension(a, of)?,
+        Ast::Bin(Op::Pow, a, b) => {
+            let (x, y) = (dimension(a, of)?, dimension(b, of)?);
+            if let Some(d) = y.filter(|d| !d.is_scalar()) {
+                return Err(format!("a power is a plain number, and this one is {}", d.name()));
+            }
+            let power = eval(b, &BTreeMap::new()).ok().and_then(|q| q.number());
+            match (x, power) {
+                (Some(d), _) if d.is_scalar() => Some(d),
+                (Some(d), Some(q)) => Some(powered(d, q)?),
+                _ => None,
+            }
+        }
+        Ast::Bin(op, a, b) => match (op, both(a, b)?) {
+            (_, None) => None,
+            (Op::Add, Some((x, y))) => Some(summed(x, y, "+")?),
+            (Op::Sub, Some((x, y))) => Some(summed(x, y, "-")?),
+            (Op::Div, Some((x, y))) => Some(x.div(y)),
+            (_, Some((x, y))) => Some(x.mul(y)),
+        },
+        Ast::Call(name, args) => {
+            let dims: Option<Vec<Dim>> =
+                args.iter().map(|a| dimension(a, of)).collect::<Result<_, _>>()?;
+            dims.map(|d| signature(name, &d)).transpose()?
+        }
+        Ast::If(_, a, b) => match both(a, b)? {
+            Some((x, y)) => Some(x.agree(y).ok_or_else(|| format!(
+                "`if` chooses between {} and {}: its two numbers need one dimension, not two",
+                x.name(), y.name()))?),
+            None => None,
+        },
+        Ast::Measure(..) => None,
     })
 }
 

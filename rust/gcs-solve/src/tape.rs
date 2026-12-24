@@ -17,13 +17,10 @@
 //! a finite difference of this evaluator, so neither the units nor the calculus can drift from
 //! the language they belong to.
 //!
-//! **A tape is not dimension-checked** (`units.rs`, spec §3.3).  A literal here is *converted*
-//! like any other — a family's body is parsed in the document's units — but `expr::eval` also
-//! carries a `Dim` beside every value and checks what an expression comes to against the slot it
-//! is written in, and a tape carries no `Dim` at all.  So a *curve family's* body and a *trace
-//! block's* expressions are the one corner of the language where `Length + Angle` goes
-//! unremarked.  Carrying `Dim` through the compiler is a change of its own, and until it is made
-//! the `* 1rad` in `gear.sv`'s involute is readability rather than a check performed here.
+//! **A tape carries no dimension** (`units.rs`, spec §3.3).  A literal here is *converted* like
+//! any other — a family's body is parsed in the document's units — and what an expression *is*
+//! is asked before it is compiled: a computed point's and a traced body's numbers by
+//! `expr::dimension`, over what the component declares its formals to be (`program::curves::Dims`).
 //!
 //! A tape is `Copy`-free but cheap to clone and encodes to a flat `Vec<f64>`, which is how it
 //! reaches a kernel: it rides in the constraint's constants, where a block already carries
@@ -44,7 +41,8 @@ pub const MAX_OPS: usize = 4096;
 /// pays whatever it reads — raising it taxes a four-variable family to make room for a wide one.
 /// A family that will not fit wants fewer arguments rather than a bigger number here: the widest
 /// shipped one is peaucellier's cell, and it came down from 20 to 12 by being written over the
-/// frame it was already passing a point, a pivot and a datum alongside.
+/// frame it was already passing a point, a pivot and a datum alongside.  A tool that reads more, a
+/// spline cutting a profile, is evaluated as its own basis and never as a tape (`generate::WIDE`).
 pub const MAX_VARS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,8 +222,7 @@ impl Tape {
 
     fn walk(&mut self, ast: &Ast, index: &BTreeMap<&str, u32>) -> Result<u32, String> {
         Ok(match ast {
-            // the dimension is dropped: nothing downstream of here checks one — see the note
-            // on dimensions in the module header, which is where that gap is written down
+            // the dimension is dropped (the module header)
             Ast::Num(v, _) => self.push(Op::Const(*v))?,
             Ast::Var(name) => match index.get(name.as_str()) {
                 Some(&i) => self.push(Op::Var(i))?,
@@ -234,6 +231,7 @@ impl Tape {
                     None => return Err(format!("`{name}` is not something this curve can read")),
                 },
             },
+            Ast::As(_, _, a) => self.walk(a, index)?,
             Ast::Neg(a) => {
                 let x = self.walk(a, index)?;
                 self.push(Op::Neg(x))?

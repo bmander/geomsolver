@@ -825,10 +825,18 @@ impl Sketch {
         // unknown, the contact's, whatever this statement arrived carrying — a seed, a pin, a
         // name — so a copy or a document read back shares it again
         if let Some((slots, at, on)) = c.tangent_at() {
-            if let Some(place) = self.holding(at, on) {
+            let place = match c.kind {
+                // stated beside its own contact, the last added: a point where a curve crosses
+                // itself is held on it twice, each place bounded apart (#109)
+                crate::constraints::CKind::CurvePlace => self.places_holding(at, on).last(),
+                _ => self.holding(at, on),
+            };
+            if let Some(place) = place {
                 for (&t, p) in slots.iter().zip(place) {
                     c.args[t] = Arg::Param(p);
                 }
+            } else if let Some(u) = self.free_curve_end(on, at) {
+                c.args[slots[0]] = Arg::Seed { value: u, pinned: true };
             }
         }
         for (i, name) in c.kind.param_slots() {
@@ -867,7 +875,16 @@ impl Sketch {
                             (at - plus) / m
                         });
                         let scale = crate::constraints::param_scale(self, c.kind, &c.args, i);
-                        let p = self.param_scaled(v, false, &format!("~{name}"), scale) as u32;
+                        // a number the dimensions read already is the place itself
+                        let p = match self.free_vars.get(name) {
+                            Some(&p) => {
+                                let q = &mut self.params[p as usize];
+                                q.value = if q.fixed { v } else { q.value };
+                                (q.fixed, q.scale) = (false, scale);
+                                p
+                            }
+                            None => self.param_scaled(v, false, &format!("~{name}"), scale) as u32,
+                        };
                         // `validate` has already refused a contact that names no curve
                         if let Some(along) = crate::constraints::contact_carrier(c.kind, &c.args) {
                             let place = super::SharedPlace { param: p, along };
@@ -922,10 +939,25 @@ impl Sketch {
     /// The place the contact holding point `at` on curve (or envelope) `on` owns: the first such
     /// contact's unknowns, where one is in the sketch.
     pub fn holding(&self, at: usize, on: EntRef) -> Option<Vec<u32>> {
-        self.constraints.iter().find_map(|c| match c.holds_on() {
+        self.places_holding(at, on).next()
+    }
+
+    /// The place of every contact holding point `at` on `on`, in the order they were added.
+    pub fn places_holding(&self, at: usize, on: EntRef) -> impl Iterator<Item = Vec<u32>> + '_ {
+        self.constraints.iter().filter_map(move |c| match c.holds_on() {
             Some((a, e, p)) if a == at && e == on => Some(p),
             _ => None,
         })
+    }
+
+    /// Where along free curve `on` point `at` is, where it is one of its two ends: on the curve
+    /// because it runs from there, with no contact to say so.
+    pub fn free_curve_end(&self, on: EntRef, at: usize) -> Option<f64> {
+        let i = match on.kind {
+            EntKind::Curve if self.curve_extremal(on.i()) => on.i(),
+            _ => self.hung_curve(on)?,
+        };
+        self.curves[i].args.iter().position(|e| e.i() == at).map(|k| k as f64)
     }
 
     /// Every tangent at point `at` of curve `on` reads place `place` (#251): one stated before
@@ -958,6 +990,11 @@ impl Sketch {
         }
     }
 
+    /// Whether a contact's place is the parameter `p`, or is worked out from it (`Sketch::ties`).
+    pub(crate) fn places(&self, p: u32) -> bool {
+        self.ties.iter().any(|t| t.of == p) || self.constraints.iter().any(|c| c.owns(p))
+    }
+
     /// Drop a constraint.  Its own unknowns stay in the parameter vector — every index above
     /// them names something — but are retired to `fixed`, since a free parameter no equation
     /// mentions is a degree of freedom the sketch does not actually have, and diagnosis would
@@ -970,6 +1007,8 @@ impl Sketch {
         let dual = self.constraint(id).and_then(|c| c.along);
         self.constraints.retain(|c| c.id != id);
         self.release_axes(placed);
+        // a place the dimensions read as well is theirs still, or `evaluate` retires it
+        let read = own.iter().any(|&p| self.free_vars.values().any(|&q| q == self.tied_to(p).0));
         // a shared unknown stays free while another contact still owns it — one shared by name
         // (`t == s`) or a contact's place read by a tangent at its point (#251)
         for p in own {
@@ -980,7 +1019,9 @@ impl Sketch {
             self.ties.retain(|t| t.param != p);
             self.params[p as usize].fixed = true;
             // and the unknown a tied place was worked out from, or this one, while a tie reads it
-            if !self.constraints.iter().any(|c| c.owns(of)) && !self.ties.iter().any(|t| t.of == of) {
+            if self.free_vars.values().any(|&q| q == of) {
+                self.params[of as usize].fixed = false;
+            } else if !self.constraints.iter().any(|c| c.owns(of)) && !self.ties.iter().any(|t| t.of == of) {
                 self.params[of as usize].fixed = true;
             } else if of == p {
                 self.params[p as usize].fixed = false;
@@ -990,7 +1031,7 @@ impl Sketch {
             self.retire_tangents(d);
         }
         self.placements.remove(&id);
-        if expr {
+        if expr || read {
             // it may have defined a name others read, or been the last reader of a free one
             crate::expr::evaluate(self);
         }

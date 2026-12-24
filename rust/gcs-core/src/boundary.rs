@@ -534,7 +534,7 @@ fn analyse(
     // the numbers it left unbound, read as inputs; a count among them is no input at all
     for f in comp.formals.iter().filter(|f| f.ty.number()) {
         let key = format!("{}{}", inst.prefix, f.name.text);
-        let Some(&p) = sk.free_vars.get(&key) else { continue };
+        let Some(p) = sk.unknown_named(&key) else { continue };
         if !inputs.contains(&p) && !own.contains(&p) {
             continue;
         }
@@ -576,8 +576,8 @@ fn analyse(
     a.stated = choices.len() + rows.iter().filter(|c| c.bound.is_some()).count();
     if a.rank == a.unknowns && a.unknowns > 0 && a.unknowns <= SEARCHED {
         let admits = |s: &Sketch| crate::solve::bounds_hold(s)
-            && choices.iter().all(|&(_, [p, q, r], v)| {
-                crate::model::orientation(s, p, q, r) * v as f64 > 0.0
+            && choices.iter().all(|&(_, t, v)| {
+                crate::solve::orientation_turn(s, t).is_some_and(|a| a * v as f64 > 0.0)
             });
         let mut roots = search(&mut alone, &own, &made, world, size, &admits);
         roots.moved = generic != base;

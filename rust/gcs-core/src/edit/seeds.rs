@@ -50,7 +50,8 @@ pub fn commit_seeds(e: &Elaborated, sk: &Sketch, prog: &Program) -> Edit {
         }
         // a declaration that could not be built made nothing, and has no pose to record
         let Some(parent) = e.map.ents_made_by(st.id).next() else { continue };
-        edits.extend(DeclPose::new(sk, prog, st, d, parent, &radii).splices(nested));
+        let pose = DeclPose::new(sk, prog, st, d, parent, &radii, &e.map.unseeded);
+        edits.extend(pose.splices(nested));
     }
     edits.extend(unknown_seeds(sk, prog, &e.map));
     if edits.is_empty() {
@@ -108,6 +109,9 @@ struct DeclPose<'a> {
     kids: Vec<EntRef>,
     /// A radius a driving dimension holds and the clause never wrote: nothing to record.
     omit_radius: bool,
+    /// The points that would start where they were scattered (`SourceMap::unseeded`), and not at
+    /// the zero an omitted scalar reads as.
+    scattered: &'a std::collections::BTreeSet<usize>,
 }
 
 /// The splices recording a pose where the source wrote its seeds, and what they left over.
@@ -127,10 +131,12 @@ impl<'a> DeclPose<'a> {
         d: &'a Decl,
         parent: EntRef,
         radii: &std::collections::BTreeSet<EntRef>,
+        scattered: &'a std::collections::BTreeSet<usize>,
     ) -> Self {
         let omit_radius =
             radii.contains(&parent) && d.seed_spans.first().is_none_or(|span| span.is_empty());
-        DeclPose { sk, prog, st, d, parent, kids: sk.children(parent), omit_radius }
+        DeclPose { sk, prog, st, d, parent, kids: sk.children(parent), omit_radius,
+            scattered }
     }
 
     /// The statement's slot for each child, in field order — the same order `sk.children` hands
@@ -217,7 +223,13 @@ impl<'a> DeclPose<'a> {
     fn in_place(&self) -> InPlace {
         let (sk, d, parent) = (self.sk, self.d, self.parent);
         let mut mine: Vec<Splice> = Vec::new();
-        let mut missing = false;
+        let scattered =
+            |r: EntRef| r.kind == EntKind::Point && self.scattered.contains(&r.i());
+        let free = |p: &u32| !self.held(*p);
+        // (its clause may have been written since it was elaborated)
+        let bare = (0..d.seed.len()).all(|i| !self.written(i));
+        let mut missing =
+            bare && scattered(parent) && sk.own_params(parent).iter().any(free);
         let mut redundant = false;
         for (i, p) in sk.own_params(parent).iter().enumerate() {
             if self.omit_radius { continue; }
@@ -277,7 +289,7 @@ impl<'a> DeclPose<'a> {
                         missing |= miss;
                     }
                 }
-                None => missing |= v.iter().any(|&c| c != 0.0),
+                None => missing |= scattered(k) || v.iter().any(|&c| c != 0.0),
             }
         }
         // a circle's own normal (#363 S6) is seeded in its `normal:` as a plane's axis is in its
@@ -415,7 +427,12 @@ impl<'a> DeclPose<'a> {
     fn list(&self) -> Option<String> {
         let (sk, d, st) = (self.sk, self.d, self.st);
         let mine_here = d.children.iter().flatten().any(|kid| self.written_here(kid));
-        if mine_here || self.kids.is_empty() {
+        // nor is one whose names a corner round took for its corner (`line(a, b) -> round(…)`,
+        // `Parser::round_corner`): the slots are the arc's ends now, and the names still the
+        // source's, which say where the corner is
+        let named = d.list_span.slice(self.prog.text())
+            .contains(|c: char| !matches!(c, '(' | ')' | ',') && !c.is_whitespace());
+        if mine_here || named || self.kids.is_empty() {
             return None;
         }
         let mut d2 = d.clone();
@@ -502,7 +519,7 @@ fn free_clause(kind: EntKind, d: &Decl, text: &str, units: crate::units::Units,
 /// left alone.
 fn unknown_seeds(sk: &Sketch, prog: &Program, map: &crate::program::SourceMap) -> Vec<Splice> {
     let solved = |name: &str| {
-        let p = sk.free_vars.get(name).copied().or(sk.shared.get(name).map(|s| s.param))?;
+        let p = sk.unknown_named(name)?;
         Some(sk.params[p as usize].value)
     };
     let mut out = Vec::new();

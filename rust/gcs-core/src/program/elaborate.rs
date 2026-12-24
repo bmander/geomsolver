@@ -282,6 +282,7 @@ fn expand(
     cx.map.unmade = std::mem::take(&mut expansion.unmade);
     cx.map.along = std::mem::take(&mut expansion.along);
     cx.map.unread = std::mem::take(&mut expansion.unread);
+    cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
     cx.map.called = expansion.aliases.clone();
@@ -296,6 +297,9 @@ fn expand(
     for (name, &(dim, at)) in &expansion.held {
         cx.sk.hold(name, at, dim);
     }
+    // what a declaration needs made first stands above it, wherever it is written (P2)
+    expansion.flat = super::ordered::ordered(std::mem::take(&mut expansion.flat),
+                                             super::ordered::Needs::Drawing(&expansion.instances));
     cx.diags.extend(expansion.diagnostics.iter().cloned());
     cx.res.normals = expansion.normals.clone();
     cx.res.charts = expansion.charts.clone();
@@ -675,6 +679,7 @@ fn holds(
     // the images of what is mirrored by name, before a curve over them is asked where it is drawn
     super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected, &mut cx.diags);
     entities::splines_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
+    entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
     entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, &back, &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);
@@ -702,8 +707,8 @@ fn motions(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
-/// **Seeds named by geometry**, once every entity has a seed to be read: in statement order, so a
-/// seed that reads a seed read from a third is settled after both (§6.4). Where their findings
+/// **Seeds named by geometry**, once every entity has a seed to be read: a seed that reads a seed
+/// read from a third is settled after both, wherever each is written (§6.4). Where their findings
 /// stand among the diagnostics, returned: each later reading's stand there (`place_planes`).
 fn seeds(cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>) -> Range<usize> {
     let first = cx.diags.len();
@@ -718,6 +723,7 @@ fn seeds(cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>) -> Rang
 fn prism_sides(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, .. } = cx;
     planes::face_planes(sk, res, &flat.expansion.face_planes, &flat.expansion.face_axes, diags);
+    planes::curve_places(sk, res, &flat.expansion.curve_places);
     generated::extruded_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
@@ -1026,7 +1032,7 @@ fn solids_and_surfaces(
         .collect();
     drop(holding);
     let drawn: Directions = wanted.into_iter().filter_map(|name| {
-        Some((name.clone(), super::at_solve::direction(sk, |n| res.of.get(n).copied(), name)?))
+        Some((name.clone(), super::at_solve::drawn(sk, |n| res.of.get(n).copied(), name)?))
     }).collect();
     for (q, v) in was {
         sk.params[q as usize].value = v;

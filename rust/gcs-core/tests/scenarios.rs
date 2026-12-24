@@ -145,6 +145,30 @@ fn a_scenario_holds_its_supports_loads_and_requirements() {
     assert_eq!((mode.output, mode.count, mode.value), (Output::Mode, Some(1), 120.0));
 }
 
+/// **A scenario may stand above the one it extends** (P2): the same supports and loads, its base's
+/// first, whichever is written first and however far down the base's own base is.
+#[test]
+fn a_scenario_may_stand_above_its_base() {
+    const LAST: &str = "scenario last: overload {\n  load tip (0, -1N, 0)\n}\n";
+    let (lift, rest) = CASES.split_at(CASES.find("scenario overload").expect("written"));
+    let (over, moved) = rest.split_at(rest.find("scenario transport").expect("written"));
+    let down = read(&format!("{PLATE}{lift}{over}{moved}{LAST}"));
+    let up = read(&format!("{PLATE}{LAST}{moved}{over}{lift}"));
+    assert!(down.ok() && up.ok(), "{:?}", up.errors().map(|d| &d.message).collect::<Vec<_>>());
+    let names: Vec<&str> = up.scenarios.iter().map(|s| s.scenario.name.as_str()).collect();
+    assert_eq!(names, ["last", "transport", "overload", "lift"], "in the order written");
+    for s in &down.scenarios {
+        let (a, b) = (&s.scenario, scenario(&up, &s.scenario.name));
+        assert_eq!((&a.supports, &a.loads), (&b.supports, &b.loads));
+        assert_eq!(a.requirements, b.requirements);
+        let base = |e: &Elaborated, x: &Scenario| {
+            x.extends.map(|k| e.scenarios[k].scenario.name.clone())
+        };
+        assert_eq!(base(&down, a), base(&up, b));
+    }
+    assert_eq!(scenario(&up, "last").loads.len(), 4);
+}
+
 /// **A scenario adds nothing to the drawing**: no entity, no parameter, no row, and the drawing
 /// solves as it does without one.
 #[test]
@@ -187,6 +211,12 @@ fn a_scenario_prints_as_it_is_written() {
         out.push('\n');
     }
     assert_eq!(out, CASES);
+    let stress = "scenario s {\n  claim stress(tip, along: down) >= -5MPa\n}";
+    let (p, errs) = parse(stress);
+    assert!(errs.is_empty(), "{errs:?}");
+    let mut out = String::new();
+    gcs_core::syntax::write_stmt_to(&mut out, &p.root().body[0].kind).expect("printable");
+    assert_eq!(out, stress);
 }
 
 /// What a scenario refuses, each where it is written.
@@ -205,10 +235,15 @@ fn what_a_scenario_refuses() {
     has(&said("  claim mode(plate) >= 1Hz"), "syntax", "counted from 1");
     has(&said("  claim safety(plate, along: down) >= 1"), "syntax", "what it is of alone");
     has(&said("  claim safety(plate) > 1"), "syntax", "closed");
+    has(&said("  claim stress(tip) <= 1MPa"), "syntax", "`along:` a direction");
     has(&said("  fixed tip at: b0"), "syntax", "`along:`");
     // the elaboration's
     has(&said("  load tip (0, -5mm, 0)"), "E103", "is Length");
     has(&said("  claim deflection(tip) <= 2N"), "E103", "`deflection` is Length");
+    has(&said("  claim stress(plate, along: down) <= 1MPa"), "E040", "is read at a point");
+    has(&said("  claim stress(plate.west, along: down) <= 1MPa"), "E040", "is read at a point");
+    has(&said("  claim stress(tip, along: tip) <= 1MPa"), "E040", "names a direction");
+    has(&said("  claim stress(tip, along: down) <= 1mm"), "E103", "`stress` is");
     has(&said("  claim mode(plate, 1.5) >= 1Hz"), "E103", "counts from 1");
     has(&said("  pressure tip 1MPa"), "E040", "on a face");
     has(&said("  fixed std.front"), "E040", "is a plane");
@@ -216,8 +251,18 @@ fn what_a_scenario_refuses() {
     has(&said("  fixed nowhere"), "E101", "nowhere");
     let twice = errors(&format!("{PLATE}scenario s {{\n  fixed tip\n}}\nscenario s {{\n  fixed tip\n}}\n"));
     has(&twice, "E001", "stated already");
-    let base = errors(&format!("{PLATE}scenario a: b {{\n  fixed tip\n}}\nscenario b {{\n  fixed tip\n}}\n"));
-    has(&base, "E101", "written above it");
+    let base = errors(&format!("{PLATE}scenario a: b {{\n  fixed tip\n}}\n"));
+    has(&base, "E101", "no scenario `b`");
+    // extending itself, through as many as it does, is said once, naming them
+    let itself = errors(&format!("{PLATE}scenario a: a {{\n  fixed tip\n}}\n"));
+    assert_eq!(itself.len(), 1, "{itself:?}");
+    has(&itself, "E041", "`a` extends itself");
+    let round = errors(&format!(
+        "{PLATE}scenario d: b {{ fixed tip }}\nscenario a: c {{ fixed tip }}\n\
+         scenario b: a {{ fixed tip }}\nscenario c: b {{ fixed tip }}\n"
+    ));
+    assert_eq!(round.len(), 1, "{round:?}");
+    has(&round, "E041", "`b` extends itself, through `a` and `c`");
     // until an optimiser keeps them together (#510 S4), one scenario's requirements drive
     let two = errors(&format!(
         "{PLATE}scenario a {{\n  safety(plate) == 2\n}}\nscenario b {{\n  safety(plate) == 3\n}}\n"

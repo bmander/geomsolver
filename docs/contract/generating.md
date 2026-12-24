@@ -130,7 +130,7 @@ old outputs; renames are atomic per file, not across files. Native-path tests mu
 mesh defects.
 
 **Planar generation (§6.15.1, #61):** `envelope(tool over t in (a, b), under: m, side:)` over a tool
-of the sheet (point/line/circle/arc/formula curve) and a planar motion (`spins`, a turn about a
+of the sheet (point/line/circle/arc/spline/formula curve) and a planar motion (`spins`, a turn about a
 point of a view, is `MotionDef::Turn`, a rotation square to its view in space) is a **curve**
 (`CurveBody::Envelope`, `program/generated.rs`, built with motions after the primitives, before
 constraints): `F = X_s × X_t = 0` in the tool parameter, `C`..`C''` exact by `taylor::Jet`s, `C'''`
@@ -141,6 +141,24 @@ series); the encoding is `Generated::new` and `view` only.  Kernels are generic 
 `kernels::{FORMULA,TRACE,ENVELOPE}` and ask a body for the orders they `need`. `tests/generation.rs`
 is the gate.
 
+**A spline tool, and a profile wider than a tape (#70):** `generate::Tool::Spline` reads a spline as
+its basis over the span its root stands on, exact to the third derivative, never as a tape, so it is
+not held to `tape::MAX_VARS`. A profile's gradient is `[f64; W]`, `W` the tape's sixteen or
+`generate::WIDE` (128), chosen once when the definition's kernel is built (`kernels::wide`): each
+Jacobian over an envelope has two instances, and every other curve's one. `tape::MAX_VARS` is a cost
+every operation of every tape pays, so a wide tool is never made to fit by raising it. Of a spline's
+columns only the four control points of its span, and what the motion reads, are differenced
+(`View::bears`). A spline that comes back to where it started whatever its points' places is closed
+(`generate::closes`, on its points' weights at the two ends) and its root runs on past the seam; past
+an open one's end there is no cut (`View::stands`). A corner in the knots is refused. A profile is
+built over the control points its spline had: a paste that loses one leaves the profile behind
+(`graft`), and `curve::insert_control` puts none in a spline a profile is cut by
+(`generation::a_profile_keeps_the_spline_it_was_built_over`). Gates:
+`generation::a_spline_cam_cuts_its_conjugate` (a closed cam of 36 spans, 78 coordinates, against the
+formula it follows), `…::a_straight_spline_cuts_as_its_line`,
+`…::a_contact_on_a_spline_cams_cut_solves_its_control_point`, `…::a_spline_that_cannot_cut_is_refused`.
+A traced curve is still no tool.
+
 **One engine for a prism's side (#70):** `side := surface(prism, edge: e)` names a prism's side
 too; its `envelope` under a motion keeping the prism's view is built with the drawing
 (`generated::extruded_envelopes`, after memberships, before relations) as `e`'s planar envelope
@@ -149,7 +167,8 @@ flank` from any view is `CKind::PointOnExtrusion` (`FamilyKernel::Extrusion`, co
 `kernels::EXTRUSION_FRAME` then the contact's; `Sketch::extrusion_frame`). The export builds a
 prism cutter's sheet the same way: `brep::sweep::extruded` (the kernel's `brep::swept::extruded`,
 #721 F2c, its cuts in closed form, `brep::swept::planar_cut`, held to `generate::cut_at`'s to
-rounding by `generation::the_kernels_planar_cut_is_the_generated_profiles`; edges as lines/arcs, convex corners as
+rounding by `generation::the_kernels_planar_cut_is_the_generated_profiles`; edges as lines/arcs, a smooth
+joint (a round's end) as a convex corner with no fan, `swept_dispatch::a_smooth_joint_of_a_profile_is_a_convex_corner_with_no_fan`; convex corners as
 points over their fans, `generate::cut_at`, Hermite spans, extruded; `Family::in_frame`), else
 traced (`sweep::traced` kept to compare). `tests/extruded_envelope.rs`, `rack_cut.rs`.
 
@@ -234,9 +253,8 @@ apart) are the gate. Field-path tests sweep a cylinder along its axis instead
 **A motion's sweep is a set** (#737 P4, [0.199], [sets.md](sets.md)): `solid({ p | some t in (a,
 b): p in tool at(under: m, seen_from: g) t })` ([0.205], lowered to `p inside(under: m,
 seen_from: g, over t in (a, b)) tool`) — what the solid `tool` occupies under `m` at some roll
-of the interval — is read by the parser as the motion sweep of the same points
-(`syntax/parser/statements.rs::swept_ahead`/`swept_set`, its body one statement saying a sweep,
-its parts read where they stand, no token rewritten)
+of the interval — is read by the flattener as the motion sweep of the same points
+(`flatten/said.rs::moved`, its body one statement saying a sweep, in place or under a name)
 and built as `SolidDef::Swept` with a stated roll; `over t` reads a declared parameter's interval.
 With no `over` at all, `solid({ p | some t: p in tool at(under: m) t })` is what the tool occupies
 at *any*

@@ -118,6 +118,7 @@ fn build_free_curve(sk: &mut Sketch, res: &Resolver, d: &Decl, st: &Stmt, diags:
         trim: None,
         extrusion: false,
         length: Some(length),
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     });
@@ -776,6 +777,35 @@ pub(super) fn splines_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut su
     }
 }
 
+/// **A free curve between points in space** (#138): `rope := curve(a, b)` with an end no plane
+/// reaches, or with its ends in planes of their own, is a curve traced in space whose body is its
+/// energy (`traced::Body::hung`), once one is stated.  Its name reads the traced curve, so what is
+/// held to it and its drawing are a traced curve's; the curve itself, which owns
+/// the length and the energy, is kept and drawn nowhere.  Asked with the splines.
+pub(super) fn ropes_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut super::SourceMap) {
+    for i in 0..sk.curves.len() {
+        if !sk.curve_extremal(i) || sk.hung(i).is_some() {
+            continue;
+        }
+        let [a, b] = [0, 1].map(|k| sk.plane_of(sk.curves[i].args[k].i()));
+        if a.is_some() && a == b {
+            continue;
+        }
+        let e = EntRef::new(EntKind::Curve, i);
+        let name = map.name_of(e).cloned().unwrap_or_else(|| entity_name(e));
+        let traced = EntRef::new(EntKind::Traced, sk.traced.len());
+        sk.traced.push(crate::model::TracedE {
+            body: crate::traced::Body::hung(None), args: vec![e], values: Vec::new(),
+            over: vec![crate::model::Running::new("u", crate::units::Dim::SCALAR, 0.0, 1.0)],
+            home: [0.0; 2], name, class: sk.curves[i].class.clone(),
+        });
+        for x in res.of.values_mut().filter(|x| **x == e) {
+            *x = traced;
+        }
+        map.moved(e, traced);
+    }
+}
+
 /// **An arc over points in space is drawn in the plane through them** (#363 S6): `k := arc(center:
 /// c, start: s, end: e)` with a point no plane reaches mints that plane — its origin at `c`, its
 /// `u` toward `s`, its normal `(s − c) × (e − c)`, so the arc is the short way round, less than a
@@ -1037,7 +1067,7 @@ pub(super) fn drawn_in_planes(sk: &Sketch, map: &super::SourceMap, diags: &mut V
         .chain((0..sk.arcs.len()).map(EntRef::arc))
         .chain((0..sk.splines.len()).filter(|&i| !sk.spline_traced.contains_key(&(i as u32)))
             .map(EntRef::spline))
-        .chain((0..sk.curves.len()).filter(|&i| sk.curve_extremal(i))
+        .chain((0..sk.curves.len()).filter(|&i| sk.curve_extremal(i) && sk.hung(i).is_none())
             .map(|i| EntRef::new(EntKind::Curve, i)));
     for e in curves {
         let Some(&p) = sk.children(e).iter().find(|k| sk.plane_of(k.i()).is_none()) else { continue };
@@ -1325,9 +1355,10 @@ fn seed_read(sk: &Sketch, res: &Resolver, dotted: &str) -> Result<(f64, crate::u
         .ok_or_else(|| format!("{} has no scalar to read by name", e.kind.a()))?;
     let at = names.iter().position(|n| *n == dotted).ok_or_else(|| {
         format!(
-            "{} has no `{scalar}`; its scalars are {}",
+            "{} has no `{scalar}`; its scalars are {}{}",
             e.kind.a(),
-            names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
+            names.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", "),
+            crate::flatten::bearing_read(dotted)
         )
     })?;
     let p = *sk.entity_params(e).get(at).ok_or_else(|| format!("`{dotted}` has no seed yet"))?;
@@ -1402,7 +1433,8 @@ impl<'h> Seeds<'h> {
 
 /// **Seeds that follow a walk** (#330): a corner a step places, and that the source wrote no seed
 /// for, starts where the step says — from where the line's start stands, or from the frame's
-/// origin — worked out in statement order, which along a chain is the walk's.  So a chain of
+/// origin — worked out along the walk, each step once the point it leaves is placed, whatever
+/// line it is written on (`along_the_walk`).  So a chain of
 /// steps starts as the outline it states and its seeds follow its numbers, with nothing restated
 /// in a `hint`.  Twice round, so a closed walk whose first corner its last step places starts
 /// there.  Only a step in the view the line is drawn in is walked: one measured in a frame of its
@@ -1430,6 +1462,7 @@ pub(super) fn walk_seeds(sk: &mut Sketch, map: &super::SourceMap, deferred: &[De
         .collect();
     let seeds = Seeds::new(sk, held);
     let bends = super::bends::bends(sk, &steps, &scattered, rounds);
+    let steps = along_the_walk(sk, steps, &scattered, &bends);
     for _ in 0..2 {
         for &i in &steps {
             let c = &sk.constraints[i];
@@ -1451,6 +1484,53 @@ pub(super) fn walk_seeds(sk: &mut Sketch, map: &super::SourceMap, deferred: &[De
     }
 }
 
+/// The steps' rows in the walk's order (P2): each after every step that places the point it
+/// leaves, or the start of the arc it leaves through, and otherwise as written.  A walk that
+/// closes on itself is entered at its first step.
+fn along_the_walk(sk: &Sketch, steps: Vec<usize>, scattered: &BTreeSet<usize>,
+                  bends: &BTreeMap<usize, super::bends::Bend>) -> Vec<usize> {
+    use crate::constraints::Arg;
+    let ends = |i: usize| match (sk.constraints[i].args.first(), sk.constraints[i].args.get(1)) {
+        (Some(Arg::Ent(p)), Some(Arg::Ent(q))) => {
+            // an arc's end stands where the walk reaches its start
+            let mut p = p.i();
+            for _ in 0..bends.len() {
+                let Some(b) = bends.get(&p) else { break };
+                p = b.start();
+            }
+            (p, Some(q.i()).filter(|q| scattered.contains(q)))
+        }
+        _ => (usize::MAX, None),
+    };
+    let ends: BTreeMap<usize, (usize, Option<usize>)> =
+        steps.iter().map(|&i| (i, ends(i))).collect();
+    // the steps still to place each point, and the steps that leave it
+    let mut placing: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut leaving: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (&i, &(p, q)) in &ends {
+        *placing.entry(q.unwrap_or(usize::MAX)).or_default() += 1;
+        leaving.entry(p).or_default().push(i);
+    }
+    placing.remove(&usize::MAX);
+    let mut left: BTreeSet<usize> = steps.into_iter().collect();
+    let mut ready: BTreeSet<usize> =
+        left.iter().copied().filter(|i| !placing.contains_key(&ends[i].0)).collect();
+    let mut order = Vec::with_capacity(left.len());
+    while let Some(i) = ready.pop_first().or_else(|| left.first().copied()) {
+        left.remove(&i);
+        order.push(i);
+        let Some(q) = ends[&i].1 else { continue };
+        let more = placing.get_mut(&q).expect("counted above");
+        *more -= 1;
+        if *more == 0 {
+            placing.remove(&q);
+            let next = leaving.get(&q).into_iter().flatten();
+            ready.extend(next.copied().filter(|j| left.contains(j)));
+        }
+    }
+    order
+}
+
 /// **The points nothing seeded** (#904 A13): each the source wrote no seed for that still stands
 /// where `scatter` minted it — no hint, no place, no walk, no hold, no copy's turn moved it.  Its
 /// seed is the bearing of its creation order, and says nothing of where the drawing has it: a
@@ -1465,8 +1545,11 @@ pub(super) fn unseeded(sk: &Sketch, deferred: &[Deferred]) -> BTreeSet<usize> {
         .collect()
 }
 
-/// Seeds that read geometry, worked out in statement order — never over a number a `fix` holds,
-/// which was applied first.
+/// Seeds that read geometry, each worked out after those it reads, whatever line either is
+/// written on (P2, #61 §3) — never over a number a `fix` holds, which was applied first.  Settled
+/// in statement order, and again until a round moves nothing: a document whose seeds read what is
+/// above them is settled by the first.  Seeds that read each other in a circle keep what the
+/// first round gives them, which nothing settles.
 /// `held`: the parameters left where they stand — a point a bound carried across (§9.6), whose
 /// own seed would put it back.
 pub(super) fn settle_deferred(
@@ -1476,7 +1559,42 @@ pub(super) fn settle_deferred(
     held: &BTreeSet<u32>,
     diags: &mut Vec<Diag>,
 ) {
+    /// More rounds than any chain of seeds written backwards takes.
+    const ROUNDS: usize = 64;
     let seeds = Seeds::new(sk, held);
+    let mut first = None;
+    for _ in 0..ROUNDS {
+        let before = seed_values(sk);
+        let mut said = Vec::new();
+        settle_once(sk, res, deferred, &seeds, &mut said);
+        let now = seed_values(sk);
+        // (a round repeats bit for bit once every seed it reads is settled)
+        if now.iter().zip(&before).all(|(a, b)| a.to_bits() == b.to_bits()) {
+            diags.append(&mut said);
+            return;
+        }
+        first.get_or_insert((now, said));
+    }
+    let Some((values, mut said)) = first else { return };
+    for (p, v) in sk.params.iter_mut().zip(values) {
+        p.value = v;
+    }
+    diags.append(&mut said);
+}
+
+/// Where every number of the drawing stands.
+fn seed_values(sk: &Sketch) -> Vec<f64> {
+    sk.params.iter().map(|p| p.value).collect()
+}
+
+/// One round of `settle_deferred`, in statement order.
+fn settle_once(
+    sk: &mut Sketch,
+    res: &Resolver,
+    deferred: &[Deferred],
+    seeds: &Seeds,
+    diags: &mut Vec<Diag>,
+) {
     for d in deferred {
         let (span, stmt, result) = match d {
             Deferred::Text { param, text, names, span, stmt } => {
@@ -1718,6 +1836,10 @@ fn step_ends(sk: &Sketch, res: &Resolver, e: EntRef, a: &AtRef)
 fn rate_along(sk: &Sketch, g: EntRef, w: [f64; 3]) -> Result<[f64; 3], String> {
     if g.kind == EntKind::Traced {
         use crate::traced::{place_of, reading, Need};
+        // its shape is its energy's, stated after every place is stepped (#138)
+        if sk.hung_curve(g).is_some() {
+            return Err(crate::path::NO_HUNG_PATH.into());
+        }
         let at = place_of(sk, g.i(), w).ok_or("the curve has no points yet")?;
         let d = reading(sk, g.i(), at, Need::Tangent).ok_or("the curve has no run there")?.d[0];
         if !d.iter().all(|v| v.is_finite()) || crate::space::norm(d) <= 1e-12 {

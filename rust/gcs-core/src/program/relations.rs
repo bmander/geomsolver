@@ -91,7 +91,8 @@ pub(crate) fn settle(
                     .or_else(|| (n == "fraction").then(|| w.sel(crate::syntax::WITHIN)).flatten())
             };
             let circle = matches!((a, b), (EntKind::Point, EntKind::Circle) | (EntKind::Circle, EntKind::Point));
-            if let (true, Some(at)) = (word == "coincident" && circle, place) {
+            let within = w.key_span(crate::syntax::WITHIN);
+            if let (true, Some(at)) = (word == "coincident" && circle, place.or(within)) {
                 return Err((at, "a circle has no start or end, so no fraction of its turn: \
                     draw an arc, whose `t` runs from its start to its end".to_string()));
             }
@@ -148,6 +149,10 @@ pub(crate) fn settle(
                      the curve"
                 )));
             }
+            if word == "touches" && traced_line {
+                return Err((w.word.span, "`touches` holds a free curve drawn in a plane at a \
+                    corner on a line: a free curve in space takes none yet".to_string()));
+            }
             // a circle under an affine map is an ellipse (#357): carried by two pairs only
             if word == "mapped" && pairs == 3 && a == EntKind::Circle && b == EntKind::Circle {
                 return Err((w.word.span, "under a map of three pairs a circle is an ellipse, \
@@ -203,8 +208,12 @@ pub(crate) fn settle(
         args[5] = Some(Arg::Word(said.to_string()));
         return Ok((kind, args));
     }
+    if let Some(at) = w.key_span(crate::syntax::WITHIN).filter(|_| !kind.places()) {
+        return Err((at, "an interval of a contact's place is of a line, an arc, a spline or a \
+            curve: this contact's is not bounded yet".to_string()));
+    }
     // the interval's marker is the flattener's, no selector of the kind's
-    if kind == CKind::LineFraction {
+    if kind.places() {
         let mut bare = w.clone();
         bare.args.retain(|a| !matches!(a, crate::syntax::OpArg::Named(n, _)
             if n.text == crate::syntax::WITHIN));
@@ -432,8 +441,13 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     } else {
         super::reading::Reader::Drawn
     };
+    let measured = r.form.written().is_some_and(|w| w.word.text == "length");
     let r = match r
-        .resolve(&|r| cx.res.entity(&cx.sk, r).map(|e| e.kind))
+        .resolve(&|o| cx.res.entity(&cx.sk, o).map(|e| match cx.sk.hung_curve(e) {
+            // a free curve in space is measured as the curve it is (#138)
+            Some(_) if measured => EntKind::Curve,
+            _ => e.kind,
+        }))
     {
         Ok(r) => r,
         Err(why) => {
@@ -523,7 +537,8 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     }
     c.bound = bound.map(|(b, _)| b);
     c.class = r.class.clone();
-    c.written = written(&r.args, r.kind.spec(), st, cx.doc);
+    c.written = written(&r.args, r.kind.spec(), st, cx.doc)
+        .or_else(|| called(&r.args, r.kind.spec()));
     if let Some(found) = along {
         // said once at the use, however many of the body's rows find it
         derivative(cx, st, &mut c, found, used.unwrap_or(st.span))?;
@@ -836,6 +851,16 @@ fn outside_term(probes: &super::regions::Probes, point: EntRef, of: EntRef)
     Some((point.i(), held(RegionShape::Outside { set: Box::new(set) })))
 }
 
+/// A reference as its author wrote it: one off a call written in place reads a key no source has.
+fn as_written(r: &Ref) -> String {
+    let text = crate::syntax::ref_text(r);
+    // (past the key: `#s4[0].0.#i9.f` is the call's `f`)
+    match text.rsplit_once("#i").and_then(|(_, called)| called.split_once('.')) {
+        Some((_, path)) => format!("Component(…).{path}"),
+        None => text,
+    }
+}
+
 /// **What a face occupies under a motion over an interval of its roll** (#737, `Shape::Swept`),
 /// `p coincident(under: m, over t in (a, b)) sec` with `p` a region solid's point: the existential
 /// over the roll, the region's term (`RegionShape::Swept`).  `under:` names a frame, or a line it
@@ -850,7 +875,7 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept)
         return Err((Some(x.span), format!("what `{x}` occupies over an interval of a roll is a solid of its \
             own here, a face's patch alone being swept among a set's other statements: name it, \
             `s := solid({{ q | some {t} in (a, b): q in {x} at(under: m) {t} }})`, and read it, \
-            `p in s`", x = crate::syntax::ref_text(x))));
+            `p in s`", x = as_written(x))));
     }
     let Some([lo, hi]) = ends else {
         return Err((None, format!("a face swept by a motion is swept over an interval of its \
@@ -1002,6 +1027,16 @@ fn gauge(cx: &mut Elab<'_>, r: &ResolvedRelation<'_>, st: &Stmt) {
     apply_gauge(cx, r, st);
 }
 
+/// An end of the interval of a contact's place along a spline or a curve (#109), read as a pin of
+/// it is: a number in the curve's own parameter, an angle's in degrees and a length's in the
+/// document's units.
+fn place_number(sk: &Sketch, text: &str) -> Result<CArg, (Code, String)> {
+    let parsed = expr::parse_in(text, sk.units).map_err(|e| (Code::E040, e.to_string()))?;
+    let value = expr::eval(&parsed.body, &Default::default()).ok().and_then(|a| a.number());
+    value.map(CArg::Num).ok_or_else(|| (Code::E040, format!("`{text}` reads an unknown, and the \
+        interval of a place along a curve is between numbers")))
+}
+
 /// Every slot of the kind's spec converted (`to_arg`), with which the source left out — or the
 /// first refused, said at its argument.
 fn arguments(
@@ -1033,7 +1068,11 @@ fn arguments(
             (_, _, Arg::Dim { .. }) if ckind.roll_slot() == Some(i) => &SpecKind::Angle,
             _ => kind,
         };
-        match to_arg(sk, res, *kind, a).map(|v| written_end(sk, ckind, i, &args, v)) {
+        let read = match (ckind, a) {
+            (CKind::CurvePlace, Arg::Dim { text, .. }) => place_number(sk, text),
+            _ => to_arg(sk, res, *kind, a),
+        };
+        match read.map(|v| written_end(sk, ckind, i, &args, v)) {
             Ok(v) => {
                 // the word is one of the kind's own, or it is a typo: unchecked, anything that
                 // was not `start` silently meant `end` (issue #48, item 4)
@@ -1492,9 +1531,16 @@ pub(super) fn tangents_at(sk: &Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
             _ => None,
         }).collect();
         // a rate shares the first of its contact's unknowns, the slot it runs over (#365)
-        let held = sk.holding(at, on).is_some_and(|h| {
+        let reads = |h: Vec<u32>| {
             h.len() >= place.len() && h.iter().zip(&place).all(|(&a, &b)| Some(a) == b)
-        });
+        };
+        // a place bounded is any one contact's of them, the one it is stated beside (#109)
+        let held = match c.kind {
+            CKind::CurvePlace => sk.places_holding(at, on).any(reads),
+            _ => sk.holding(at, on).is_some_and(reads),
+        };
+        // a free curve's own ends are on it with no contact to say so
+        let held = held || sk.free_curve_end(on, at).is_some();
         let Some(site) = map.site_of_constraint(c.id).filter(|_| !held) else { continue };
         let name = |e: EntRef| {
             let written = |n: &String| format!("`{}`", super::source_map::public_path(n));
@@ -1679,7 +1725,10 @@ fn bound_of(
         // in the number's own kind: an angle's in radians
         Some(a) => {
             let not = || (arg_span(a), format!("`{}` is not a number", crate::syntax::sel_text(a)));
-            let v = to_arg(sk, res, ckind.dimension_kind(), a).ok();
+            let v = match (ckind, a) {
+                (CKind::CurvePlace, Arg::Dim { text, .. }) => place_number(sk, text),
+                _ => to_arg(sk, res, ckind.dimension_kind(), a),
+            }.ok();
             Some(v.and_then(|v| settled_number(&v, sk)).ok_or_else(not)?)
         }
     };
@@ -1802,6 +1851,18 @@ fn no_direction(what: &str) -> String {
     }
     let words = crate::syntax::one_of(&crate::constraints::ALONG_WORDS);
     format!("`along` is a direction — {words}, an axis or a line — not `{what}`")
+}
+
+/// A dimension's text where a function's call was written out in it (#825) and the source has no
+/// one place that says it, in names the source could write (`numbers::shown`).
+fn called(args: &[Option<Arg>], spec: &[(&str, SpecKind)]) -> Option<String> {
+    spec.iter().zip(args).find_map(|((_, k), a)| match a {
+        Some(Arg::Dim { text, .. }) if k.is_dimension() => {
+            let shown = crate::numbers::shown(text);
+            (shown != *text).then_some(shown)
+        }
+        _ => None,
+    })
 }
 
 /// A dimension as it was written, when that differs from the text it reached here as — see
@@ -1956,6 +2017,10 @@ pub(super) fn ent_arg(
 ) -> Result<CArg, (Code, String)> {
     let e = found.ok_or_else(|| (Code::E101, format!("no such entity: `{}`", r.root.text)))?;
     let e = follow(sk, e, &r.path).map_err(|m| (Code::E040, m))?;
+    let e = match (kind, sk.hung_curve(e)) {
+        (SpecKind::Curve, Some(i)) => EntRef::new(EntKind::Curve, i),
+        _ => e,
+    };
     if !crate::constraints::kind_matches(kind, e.kind) {
         return Err((
             Code::E040,

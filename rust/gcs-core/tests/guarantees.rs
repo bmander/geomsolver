@@ -1,0 +1,545 @@
+//! **What the language promises of every document** (#61 §3), held over the library's: laws, each
+//! a property of any document at all, where a feature's own tests hold what it does.  The laws of
+//! the solver — a drawing turned, scaled, written in another order of points — are `laws.rs`'s
+//! and `order.rs`'s.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use gcs_core::constraints::{Arg, CKind};
+use gcs_core::model::{EntKind, EntRef, Origin, Sketch};
+use gcs_core::program::{elaborate, Elaborated};
+use gcs_core::rng::Rng;
+use gcs_core::syntax::{self, Program, Stmt, StmtKind};
+use gcs_core::{diagnose, edit, modules, par, solve};
+
+/// A document parsed, and linked to the modules beside it.
+fn linked(text: &str, name: &str, dir: &Path) -> Program {
+    let (mut prog, errors) = syntax::parse(text);
+    assert!(errors.is_empty(), "{name}: {}", errors[0].message);
+    let missing = modules::link(&mut prog, &mut |m: &str| fixtures::module_beside(dir, name, m));
+    assert!(missing.is_empty(), "{name}: {}", missing[0].message);
+    prog
+}
+
+/// A document's statements put in another order, every body's on its own: the document's, its
+/// components', its blocks' and its sets', and those of every module it reads.
+fn shuffled(prog: &Program, seed: u32) -> Program {
+    fn stir(body: &mut [Stmt], rng: &mut Rng) {
+        for i in (1..body.len()).rev() {
+            body.swap(i, rng.int(i + 1));
+        }
+        for st in body {
+            match &mut st.kind {
+                StmtKind::Block(b) => stir(&mut b.body, rng),
+                StmtKind::Set(s) => stir(&mut s.lit.body, rng),
+                _ => {}
+            }
+        }
+    }
+    let mut prog = prog.clone();
+    let mut rng = Rng::new(seed);
+    for c in &mut prog.components {
+        stir(&mut c.body, &mut rng);
+        if let Some(set) = &mut c.set {
+            stir(&mut set.body, &mut rng);
+        }
+    }
+    prog
+}
+
+/// Where everything the document names stands: a point in space, anything else by its numbers.
+fn numbers(e: &Elaborated, sk: &Sketch) -> BTreeMap<String, Vec<f64>> {
+    let mut out = BTreeMap::new();
+    for (r, names) in &e.map.names {
+        let at = match r.kind {
+            EntKind::Point => sk.world_point(r.i()).to_vec(),
+            _ => sk.own_params(*r).iter().map(|&p| sk.params[p as usize].value).collect(),
+        };
+        out.extend(names.iter().filter(|n| !n.contains('#')).map(|n| (n.clone(), at.clone())));
+    }
+    out
+}
+
+/// The documents whose one point with no seed is held on a line, so that it starts where it was
+/// scattered along it and is not `SourceMap::unseeded`.
+const UNSEEDED: &[&str] = &["sundial/horizontal.sv", "sundial/polar.sv"];
+
+/// The documents that leave points unseeded and have several answers: which one the search comes to
+/// is chosen by nothing written, nor whether it comes to one, so only how it reads is compared.
+const SEVERAL: &[&str] = &["spiral_bevel/meshing_problem.sv"];
+
+/// **An open defect** the law found, each document by the order that shows it: the kernel builds
+/// benchy's `band` with its bounds and its rounds in one order and refuses it in another (`a
+/// bspline's pieces do not close`), and a body refused has no faces that meet, so the rounds over
+/// the bodies made of it make nothing.  Held to everything but how many copies its rounds make.
+const REFUSED_IN_AN_ORDER: &[&str] = &["benchy/benchy.sv"];
+
+/// How many points, lines, circles, arcs, solids and stated relations a drawing holds.  A point
+/// nothing names, draws or relates is no part of it: a set's body is applied to one wherever a
+/// solid reads the set (`#probe`).  Nor is a row the language derives of an entity, made where
+/// something first reads it.
+fn holds(e: &Elaborated) -> [usize; 6] {
+    let sk = &e.sketch;
+    let mut read: BTreeSet<EntRef> = e.map.names.keys().copied().collect();
+    let drawn = (0..sk.lines.len()).map(EntRef::line)
+        .chain((0..sk.circles.len()).map(EntRef::circle))
+        .chain((0..sk.arcs.len()).map(EntRef::arc))
+        .chain((0..sk.splines.len()).map(|i| EntRef::new(EntKind::Spline, i)))
+        .chain((0..sk.frames.len()).map(EntRef::frame));
+    read.extend(drawn.flat_map(|d| sk.children(d)));
+    for c in &sk.constraints {
+        read.extend(c.args.iter().filter_map(|a| match a {
+            Arg::Ent(r) => Some(*r),
+            _ => None,
+        }));
+    }
+    let points = read.iter().filter(|r| r.kind == EntKind::Point).count();
+    let stated = sk.constraints.iter().filter(|c| c.origin == Origin::Stated).count();
+    [points, sk.lines.len(), sk.circles.len(), sk.arcs.len(), sk.solids.len(), stated]
+}
+
+/// `holds`, of the solids those the document names: a block over a body's faces makes a solid that
+/// has no name for each pair that meets, which is asked of the body as it is drawn.
+fn named(e: &Elaborated) -> [usize; 6] {
+    let mut all = holds(e);
+    all[4] = e.map.names.keys().filter(|r| r.kind == EntKind::Solid).count();
+    all
+}
+
+/// What two readings of a document differ by, or `None`: what is said of it, what it holds,
+/// whether it solves and where everything it names comes to stand.
+fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
+    let said = |e: &Elaborated| {
+        let mut codes: Vec<String> =
+            e.diags.iter().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect();
+        codes.sort();
+        codes
+    };
+    let (sa, sb) = (said(a), said(b));
+    if sa.iter().map(|m| &m[..4]).ne(sb.iter().map(|m| &m[..4])) {
+        let new: Vec<_> = sb.iter().filter(|m| !sa.contains(m)).take(3).collect();
+        let gone: Vec<_> = sa.iter().filter(|m| !sb.contains(m)).take(3).collect();
+        return Some(format!("says {new:?} and not {gone:?}"));
+    }
+    let count = if REFUSED_IN_AN_ORDER.contains(&name) { named } else { holds };
+    if count(a) != count(b) {
+        return Some(format!("holds {:?} and not {:?}", count(b), count(a)));
+    }
+    let (mut ka, mut kb) = (a.sketch.clone(), b.sketch.clone());
+    // where a point nothing seeds starts is its creation order's (`program::scatter`), and so is
+    // whatever is seeded from one; every other start is the document's, whatever its order
+    if a.map.unseeded.is_empty() && !UNSEEDED.contains(&name) {
+        if let Some(m) = moved(&numbers(a, &a.sketch), &numbers(b, &b.sketch)) {
+            return Some(format!("starts otherwise: it {m}"));
+        }
+    }
+    if SEVERAL.contains(&name) {
+        return None;
+    }
+    start_as(&mut kb, b, a);
+    let ra = solve::solve(&mut ka, Default::default());
+    let rb = solve::solve(&mut kb, Default::default());
+    if ra.success != rb.success {
+        let why = if ra.success { rb.message } else { ra.message };
+        return Some(format!("solves: {} and not {} ({why})", rb.success, ra.success));
+    }
+    if !ra.success {
+        return None; // where a search that finds nothing ends is no drawing
+    }
+    let free = |sk: &mut Sketch| {
+        let d = diagnose::diagnose(sk, Default::default());
+        (d.dof, d.over.len())
+    };
+    let (fa, fb) = (free(&mut ka), free(&mut kb));
+    if fa != fb {
+        return Some(format!("has {fb:?} freedoms and surpluses and not {fa:?}"));
+    }
+    let (na, nb) = (numbers(a, &ka), numbers(b, &kb));
+    // (what two curves share has its own name of whichever is read first, and answers to both)
+    let lost = |x: &BTreeMap<String, Vec<f64>>, y: &BTreeMap<String, Vec<f64>>, e: &Elaborated| {
+        x.keys().find(|n| !y.contains_key(*n)
+            && !e.map.read_through(n).iter().any(|(_, to)| y.contains_key(to))).cloned()
+    };
+    if let Some(name) = lost(&na, &nb, b).or_else(|| lost(&nb, &na, a)) {
+        return Some(format!("names `{name}` in one order alone"));
+    }
+    // (a mesh numbered otherwise reads a deflection to its own error; and where the drawing both
+    // moves and holds a surplus, the row set aside on the way says where along the motion it stops)
+    if over_a_mesh(a) || (fa.0 > 0 && fa.1 > 0) {
+        return None;
+    }
+    moved(&na, &nb)
+}
+
+/// The first name two readings put in two places, to the size of the drawing, which its largest
+/// number says.
+fn moved(a: &BTreeMap<String, Vec<f64>>, b: &BTreeMap<String, Vec<f64>>) -> Option<String> {
+    let size = a.values().flatten().fold(1.0f64, |m, v| m.max(v.abs()));
+    a.iter().find_map(|(name, v)| {
+        let w = b.get(name)?;
+        let near = v.len() == w.len()
+            && v.iter().zip(w).all(|(x, y)| (x - y).abs() <= 1e-6 * size);
+        (!near).then(|| format!("puts `{name}` at {w:?} and not {v:?}"))
+    })
+}
+
+/// `sk`, the drawing `e` elaborated, started where `from`'s stands: every number of what both
+/// name, the keys the source cannot write among them.
+fn start_as(sk: &mut Sketch, e: &Elaborated, from: &Elaborated) {
+    let named: BTreeMap<&String, _> =
+        from.map.names.iter().flat_map(|(r, ns)| ns.iter().map(move |n| (n, *r))).collect();
+    for (r, names) in &e.map.names {
+        let Some(&was) = names.iter().find_map(|n| named.get(n)) else { continue };
+        for (p, q) in sk.own_params(*r).into_iter().zip(from.sketch.own_params(was)) {
+            sk.params[p as usize].value = from.sketch.params[q as usize].value;
+        }
+    }
+}
+
+/// What each document is held to: its name, and its reading as written.
+type Law = fn(&str, &Program, &Elaborated) -> Option<String>;
+
+/// The documents whose elaboration, solve or diagnosis takes seconds, held in the slow tier.
+const HEAVY: &[&str] = &[
+    "benchy/benchy.sv", "box_barge.sv", "conrod/rod.sv", "engine.sv",
+    "hub_motor/hub_motor.sv", "hydrostatics/centre_of_mass.sv", "hydrostatics/cylinder.sv",
+    "hydrostatics/equilibrium.sv", "hydrostatics/heeled_wedge.sv", "hypoid_drive/drive.sv",
+    "rates/front.sv",
+    "rounds/bores.sv", "rounds/bracket.sv", "rounds/casting.sv", "rounds/composed.sv",
+    "rounds/frustum.sv", "rounds/pocket.sv", "rounds/rim.sv", "rounds/slot.sv",
+    "rounds/stock.sv", "shaft_drive/drive.sv", "shaft_drive/mesh.sv", "shaft_drive/planetary.sv",
+    "sized_conrod.sv", "sized_plank.sv", "spiral_bevel/hypoid.sv",
+    "spiral_bevel/meshing_problem.sv", "turbine_blade.sv",
+];
+
+fn examples() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples")
+}
+
+/// Every document under `rust/examples/` that `heavy` picks held to a law, each that breaks it
+/// said.
+fn held(heavy: bool, law: Law) {
+    let root = examples();
+    let mut files = Vec::new();
+    crate::every_example::sources(&root, &mut files);
+    let named: Vec<_> = files.into_iter().map(|path| {
+        (path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"), path)
+    }).collect();
+    for name in HEAVY {
+        assert!(named.iter().any(|(n, _)| n == name), "no such document: {name}");
+    }
+    let picked: Vec<_> =
+        named.into_iter().filter(|(n, _)| HEAVY.contains(&n.as_str()) == heavy).collect();
+    let broken: Vec<String> = par::map(&picked, |(name, path)| {
+        let text = std::fs::read_to_string(path).unwrap();
+        let prog = linked(&text, name, path.parent().unwrap());
+        let e = elaborate(&prog);
+        assert!(e.errors().next().is_none(), "{name} does not elaborate");
+        law(name, &prog, &e).map(|why| format!("{name}: it {why}"))
+    }).into_iter().flatten().collect();
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// **A document is a set of statements** (P2): written in any order, in the document, its
+/// components, its blocks and its modules, it says the same of itself, holds the same things, and
+/// solves to the same drawing.
+fn any_order(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
+    let seeds = if HEAVY.contains(&name) { 1..=2 } else { 1..=1 };
+    seeds.into_iter().find_map(|seed| {
+        let other = elaborate(&shuffled(prog, seed));
+        differ(name, e, &other).map(|why| format!("{why}, shuffled by {seed}"))
+    })
+}
+
+#[test]
+fn a_document_reads_the_same_in_any_order() {
+    held(false, any_order);
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: the documents of `HEAVY`")]
+fn a_heavy_document_reads_the_same_in_any_order() {
+    held(true, any_order);
+}
+
+/// **A solve written back is where the drawing was solved** (§6.4): the source it gives differs
+/// in its seeds alone, elaborates to the drawing as solved and solves where that stood; and
+/// written back again with nothing moved it is the same text.
+fn written_back(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
+    let mut sk = e.sketch.clone();
+    if !solve::solve(&mut sk, Default::default()).success {
+        return None;
+    }
+    let text = edit::commit_seeds(e, &sk, prog).text;
+    let path = examples().join(name);
+    let again = linked(&text, name, path.parent().unwrap());
+    let e2 = elaborate(&again);
+    if let Some(d) = e2.errors().next() {
+        return Some(format!("does not read written back: {}", d.message));
+    }
+    let (was, now) = (stated(e), stated(&e2));
+    if was != now {
+        let other = was.1.iter().zip(&now.1).find(|(x, y)| x != y);
+        return Some(format!("states {:?} and not {:?} written back: {other:?}", now.0, was.0));
+    }
+    if let Some(text) = shared(e, prog).into_iter().zip(shared(e, &again)).find(|(a, b)| a != b) {
+        return Some(format!("writes one instance's pose over every one's: {text:?}"));
+    }
+    // (a seed read off a point that nothing seeds is carried over a bound by where that one starts)
+    if SEVERAL.contains(&name) {
+        return None;
+    }
+    let same = edit::commit_seeds(&e2, &e2.sketch, &again).text;
+    let apart = text.lines().zip(same.lines()).find(|(a, b)| !reads_alike(a, b));
+    if let Some((a, b)) = apart {
+        return Some(format!("writes `{b}` back over `{a}` with nothing moved"));
+    }
+    let mut sk2 = e2.sketch.clone();
+    if !solve::solve(&mut sk2, Default::default()).success {
+        return Some("does not solve from where it was solved".into());
+    }
+    // a driving deflection is read over a mesh laid out where the solve starts, so two starts
+    // solve it to that mesh's accuracy and no further
+    if over_a_mesh(e) {
+        return None;
+    }
+    moved(&numbers(e, &sk), &numbers(&e2, &sk2)).map(|m| format!("written back, {m}"))
+}
+
+/// Whether a deflection drives the drawing, read over a mesh of where the solve starts.
+fn over_a_mesh(e: &Elaborated) -> bool {
+    e.sketch.constraints.iter().any(|c| c.kind == CKind::Deflection && !c.claim)
+}
+
+/// The text of each statement of the document that more than one instance path reaches, as
+/// `prog` has it.  (A `ring`'s copies are turns of its first, whose pose is the one there is.)
+fn shared(e: &Elaborated, prog: &Program) -> Vec<String> {
+    fn own<'a>(body: &'a [Stmt], out: &mut Vec<&'a Stmt>) {
+        for st in body {
+            match &st.kind {
+                StmtKind::Block(b) if b.kind == syntax::BlockKind::Ring => {}
+                StmtKind::Block(b) => own(&b.body, out),
+                _ => out.push(st),
+            }
+        }
+    }
+    let mut paths: BTreeMap<_, BTreeSet<String>> = BTreeMap::new();
+    for site in e.map.names.keys().filter_map(|r| e.map.site_of(*r)) {
+        paths.entry(site.stmt).or_default().insert(format!("{:?}", site.path));
+    }
+    let mut written = Vec::new();
+    for c in prog.components.iter().filter(|c| c.module.is_none()) {
+        own(&c.body, &mut written);
+    }
+    written.into_iter().filter(|st| paths.get(&st.id).is_some_and(|p| p.len() > 1))
+        .map(|st| st.span.slice(prog.text()).to_string()).collect()
+}
+
+/// Whether two lines are the same text, their numbers the same to round-off: a seed is worked out
+/// from what the drawing holds (an axis's place its foot), so it is written back to the last bit
+/// or the one beside it.
+fn reads_alike(a: &str, b: &str) -> bool {
+    let parts = |line: &str| -> Vec<String> {
+        let mut out: Vec<String> = vec![String::new()];
+        let digit = |c: char| c.is_ascii_digit() || c == '.' || c == '-';
+        for c in line.chars() {
+            if out.last().and_then(|w| w.chars().last()).is_some_and(|p| digit(p) != digit(c)) {
+                out.push(String::new());
+            }
+            out.last_mut().unwrap().push(c);
+        }
+        out
+    };
+    let (a, b) = (parts(a), parts(b));
+    a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| {
+        x == y || matches!((x.parse::<f64>(), y.parse::<f64>()), (Ok(x), Ok(y))
+            if (x - y).abs() <= 1e-9 * (1.0 + x.abs()))
+    })
+}
+
+/// What a document states, each relation by what it is and what it is of, and how much it draws
+/// (`holds`).
+fn stated(e: &Elaborated) -> ([usize; 6], Vec<String>) {
+    let sk = &e.sketch;
+    // (a number written over an unknown is what it says, not what the unknown's seed makes it, and
+    // a slot of a contact's own is where it is minted, which nothing written says)
+    let said = |a: &Arg| match a {
+        Arg::Expr(x) => x.text.clone(),
+        Arg::Param(_) => "its own".into(),
+        Arg::Ent(r) => e.map.name_of(*r).cloned().unwrap_or_else(|| format!("a {:?}", r.kind)),
+        other => format!("{other:?}"),
+    };
+    let rows = sk.constraints.iter().filter(|c| c.origin == Origin::Stated)
+        .map(|c| {
+            let args: Vec<String> = c.args.iter().map(said).collect();
+            format!("{} {} {}", c.kind.name(), args.join(", "), c.claim)
+        })
+        .collect();
+    (holds(e), rows)
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: the documents of `HEAVY`")]
+fn a_heavy_solve_written_back_is_the_drawing_solved() {
+    held(true, written_back);
+}
+
+#[test]
+fn a_solve_written_back_is_the_drawing_solved() {
+    held(false, written_back);
+}
+
+/// **A hint is inert** (P3): with every seed the document writes put elsewhere it states the
+/// same things of the same things, so all a hint changes is which of their solutions is drawn.
+fn hints_inert(_: &str, prog: &Program, e: &Elaborated) -> Option<String> {
+    fn stir(body: &mut [Stmt], rng: &mut Rng) {
+        let mut off = |v: &mut f64| *v += (1.0 + v.abs()) * rng.uniform(-0.2, 0.2);
+        let mut blocks = Vec::new();
+        for st in body {
+            match &mut st.kind {
+                StmtKind::Decl(d) => {
+                    d.seed.iter_mut().for_each(&mut off);
+                    for kid in d.children.iter_mut().flatten() {
+                        if let syntax::Kid::Hint(s) = kid {
+                            s.v.iter_mut().for_each(&mut off);
+                        }
+                    }
+                }
+                StmtKind::Block(b) => blocks.push(b),
+                _ => {}
+            }
+        }
+        for b in blocks {
+            stir(&mut b.body, rng);
+        }
+    }
+    let mut other = prog.clone();
+    let mut rng = Rng::new(7);
+    for c in &mut other.components {
+        stir(&mut c.body, &mut rng);
+    }
+    let e2 = elaborate(&other);
+    if let Some(d) = e2.errors().next() {
+        // (a start whose solid cannot be meshed and loaded is refused, as `scenarios` says)
+        if over_a_mesh(e) && d.message.contains("cannot drive the drawing") {
+            return None;
+        }
+        return Some(format!("is refused by its hints: {}", d.message));
+    }
+    // (a hint chooses the solution drawn, and which faces of a body meet is the solution's)
+    let (a, b) = ((named(e), stated(e).1), (named(&e2), stated(&e2).1));
+    let other = a.1.iter().zip(&b.1).find(|(x, y)| x != y);
+    (a != b).then(|| format!("states otherwise by its hints: {other:?}"))
+}
+
+#[test]
+fn a_hint_states_nothing() {
+    held(false, hints_inert);
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a minute: the documents of `HEAVY`")]
+fn a_hint_states_nothing_in_a_heavy_document() {
+    held(true, hints_inert);
+}
+
+/// Each document reads as it does with its statements the other way up, whatever its reading goes
+/// through: what was refused, or read as something else, where a statement stood above what it
+/// reads.
+#[test]
+fn a_statement_may_stand_above_what_it_reads() {
+    let pin = "in std.front {\n  o := point\n  fix((0mm, 0mm)) o\n}\n";
+    let documents = [
+        // a set, used above where it is defined
+        "unit mm\nuse std\nuse std.solids\no := point\nfix((0, 0, 0)) o\n\
+         ball := { q | q distance(<= 2mm) o }\ns := solid(ball)\n".to_string(),
+        // a traced component, its body's points below the line over them
+        format!("unit mm\nuse std\n{pin}component Pin(o: point, th: Angle) {{\n  \
+                 p := point hint((30, 0))\n  s := line(p, o)\n  \
+                 o distance(30mm * cos(th), along: right) p\n  \
+                 o distance(30mm * sin(th), along: up) p\n}}\n\
+                 k := trace(Pin(o, th: 0deg).p over th in (0deg, 90deg))\n"),
+        // and one with a rate and where it starts
+        format!("unit mm\nuse std\n{pin}component Drag(o: point, a: Length, u: Scalar) {{\n  \
+                 p := point hint((0, 30))\n  q := point\n  string := line(p, q)\n  \
+                 length(a) string\n  q level(up) o\n  o distance(a * u, along: right) q\n  \
+                 rate(p over u) parallel string\n  initially {{ p level(right) o }}\n}}\n\
+                 both_ways := trace(Drag(o, a: 30mm, u: 0).p over u in (-3, 3))\n"),
+        // a line over the end another line mints, over a third's
+        "use std\nin std.front {\nl := line(hint((0, 0)), hint((3, 0)))\n\
+         n := line(l.p2, hint((8, 4)))\nm := line(n.p2, l.p2)\n}\n".to_string(),
+        // a plane square to another's own axes
+        "use std\np := plane\nq := plane(u: p.normal, v: p.u)\n".to_string(),
+        // a seed read off a seed read off a seed
+        "use std\nin std.front {\na := point hint((5, 1))\nb := point hint((a.x + 10mm, 2))\n\
+         c := point hint(at: b)\nd := line(hint((c.x, c.y + 4mm)), hint((c.x, 1)))\n}\n".to_string(),
+        // an axis called by a direction word, given to a word that takes either
+        "use std\nuse std.place (seats)\ncomponent B() {\n  p := point\n  \
+         p coincident std.origin\n}\ne := point\nfix((1, 2, 3)) e\ndown := axis\n\
+         down parallel(sense: opposite) std.z\nstd.origin coincident down\ng := B()\n\
+         g seats(turn: 180deg, up: down, east: std.x) e\n".to_string(),
+        // a face family written as a set, over the paths it runs along, its body turned over too
+        "unit mm\nuse std\nuse std.stations\ncomponent Ring(g: path, rail: path, s: Scalar) {\n  \
+         st := std.stations.On(g, up: std.y, s: s)\n  rim := point in st.n, std.front\n  \
+         rim coincident rail\n  in st.n {\n    k := circle(center: st.n.origin)\n    \
+         rim coincident k\n  }\n  f := face(k)\n}\nin std.front {\n  base := point\n  \
+         top := point\n  fix((0mm, 0mm)) base\n  fix((0mm, 90mm)) top\n  \
+         mid := line(base, top)\n  r0 := point\n  r1 := point\n  fix((30mm, 0mm)) r0\n  \
+         fix((20mm, 90mm)) r1\n  rims := line(r0, r1)\n}\nparam s: Scalar over (0, 1)\n\
+         ring := { p | some s: p in Ring(mid, rims).f at s }\nbody := solid(ring)\n".to_string(),
+    ];
+    for text in documents {
+        let prog = linked(&text, &text, &examples());
+        let e = elaborate(&prog);
+        assert!(e.errors().next().is_none(), "{text}{}", e.errors().next().unwrap().message);
+        let mut up = prog.clone();
+        for c in &mut up.components {
+            turn_over(&mut c.body);
+        }
+        if let Some(why) = differ("", &e, &elaborate(&up)) {
+            panic!("{text}the other way up, it {why}");
+        }
+    }
+}
+
+fn turn_over(body: &mut [Stmt]) {
+    body.reverse();
+    for st in body {
+        match &mut st.kind {
+            StmtKind::Block(b) => turn_over(&mut b.body),
+            StmtKind::Set(set) => turn_over(&mut set.lit.body),
+            _ => {}
+        }
+    }
+}
+
+/// `text` solved, and its seeds written back.
+fn committed(text: &str) -> String {
+    let prog = linked(text, text, &examples());
+    let e = elaborate(&prog);
+    let mut sk = e.sketch.clone();
+    assert!(solve::solve(&mut sk, Default::default()).success);
+    edit::commit_seeds(&e, &sk, &prog).text
+}
+
+/// The names a line was written over stay its own where its corner is rounded: they say where the
+/// corner is, and a pose written over them would drop it.
+#[test]
+fn a_line_keeps_the_corners_it_was_written_over() {
+    let out = committed("unit mm\nuse std\nin std.top {\np := point\nq := point\ns := point\n\
+        fix((0, 0)) p\nfix((60, 0)) q\nfix((60, 40)) s\n\
+        (a := line(p, q)) -> round(r: 5mm) (b := line(q, s)) -> round(r: 5mm) \
+        (c := line(s, p)) -> round(r: 5mm) close\n}\n");
+    for line in ["line(p, q)", "line(q, s)", "line(s, p)"] {
+        assert!(out.contains(line), "expected `{line}`:\n{out}");
+    }
+}
+
+/// A point nothing seeds that is solved to the origin is recorded there: left bare it would
+/// start where it was scattered, and not where it was solved.
+#[test]
+fn a_point_solved_to_the_origin_is_written_back() {
+    let out = committed("use std\nin std.front {\nb := point\nb coincident std.front.origin\n}\n");
+    assert!(out.contains("b := point hint((0, 0))"), "{out}");
+}

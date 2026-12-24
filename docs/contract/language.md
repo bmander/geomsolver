@@ -443,6 +443,21 @@ by `perpendicular`, a component's `std.z` its frame's, a line drawn as the direc
 a line seeded leaning read where it solves, a turned face that changes no block said nothing of,
 and a pin seeded off its plate whose `not (g meets f) and f parallel std.z` turns where it solves).
 
+**A point on a face ([0.291], #993).** `p in a`, `p` a drawn point and `a` a face a block runs
+over, holds where `p` is on `a`: the notation of sets, asked, and the way a face with no name to
+write — one of a body a file gives — is chosen.  It is `Cond::In`, told from a face among named
+ones by what its left names (`values::decide`, `Names::through`: a face there is still asked among
+the others), and it is read as a direction is: the point's place drawn where the faces are named
+(`flatten::Drawn::Point`, in `Directions`), the face in the layer the block's use stands in
+(`Layered::faces`), a `Truth::Read` (`FaceRead::Through`), decided again where the drawing solves,
+and E080 where it still turns.  On is within `ON_FACE`, 1e-5, of the body's size of the face, edges
+its own (`ListedFaces::through`): the figures a report prints a place to, so a point copied off
+`--where` is on its face; a point on an edge is on both its faces, and a statement that means one
+says so with another condition.  **A selection of nothing is said**: a point on none of the faces a
+statement asked it of, where the drawing is solved, is **W122** there, with how far the nearest is
+(`at_solve::off_every_face`) — never where a block was made by it (`p not in a`), nor where a face
+is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.
+
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got
 to, and stops every body (`Walk::overflowed`); the elaborator builds nothing of the expansion
@@ -824,9 +839,17 @@ the component's file (the root's worked out so far, where the call is the root's
 component the root's), and the body's own numbers it reads in turn, which hide those
 constants.  A number that does not work out — one over an unknown not affine, one reading what
 the body cannot reach — is E103 where it is read, naming the component and why; the body says
-its own fault where it is walked.  It is recorded in `Expansion::values` by the instance's walk,
-not the reader's.  `tests/instance_numbers.rs` is the gate
+its own fault where it is walked.  **One read through a group the instance is handed on
+as** ([0.281], #1056) is a definition of the body writing the calls too: `Walk::handed_reads` asks
+of each call what its component's body reads past the group formal (`Walk::group_reads`: written,
+through a name for it, handed on to a component in turn, or asked for by the formal's interface),
+and each path that names a number of the instance (`offers`) is worked out for the argument, where
+it is said if it is not.  A number of the taker read from outside waits for those it reads so
+(`Walk::member_reads`) and no other, so `Post(w: g.lift)` beside `g := G(p)` is no cycle.  It is
+recorded in `Expansion::values` by the instance's walk, not the reader's.  `tests/instance_numbers.rs` is the gate
 (`a_number_a_body_defines_is_read_from_outside_it`,
+`an_instance_handed_on_as_a_group_carries_the_numbers_its_body_defines`,
+`a_number_worked_out_from_an_instance_handed_on_is_read_from_outside`,
 `what_a_call_reads_is_worked_out_before_its_numbers_are_read`,
 `a_path_reads_through_instances_nested_in_one`,
 `a_modules_component_is_read_from_the_document_that_calls_it`).
@@ -867,7 +890,10 @@ out a datum itself (`od := {at: std.top, …}`) or a plane an instance of the bo
 joined only by its side, abutting a shoulder, is placed by its frame.  A plane only, as a port's
 frame is: the hypoid pair's `gear_member := {ax: gear_cone.ax, …}` hands out an axis and is no port
 (`a_part_joined_only_by_a_side_it_frames_from_its_datums_stands_in_a_frame_of_its_own`). The ports,
-mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`); `tests/ports.rs`
+mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`, `std.keys`,
+`std.splines`,
+`std.threads`, `std.seals`), a
+catalogue's row in only where two sources of its standard agree on it; `tests/ports.rs`
 is the gate, and `shaft_drive/drive.sv` the experiment the plan names.  **A port's frame is stated over
 its `u` and `v`, never its normal** (`std.ports`' `FrameOn`, `seats_in`, `abuts`): `views::place`
 reads a plane's normal off its axes and never solves for it, so a statement over a normal leaves
@@ -924,8 +950,9 @@ before ports 0.9 s to 0.4 s.
   text over scope parameters; failing that, a text naming a dotted scalar is kept (`settle_seed`,
   `reads_geometry`) with every dotted name resolved to its absolute name in `Decl::seed_names`
   (`rescope_seeds`, via `lookup`; never rewritten into the text); `program::build` records each as a
-  `Deferred` and `settle_deferred` works them out after every kind is built, in statement order
-  (`seed_read`, `place_of`).  A read is a `Length` where the document names a unit, else a bare
+  `Deferred` and `settle_deferred` works them out after every kind is built, in statement order,
+  round after round until one moves nothing, so a seed may read one written below it ([0.278];
+  seeds in a circle keep the first round's) (`seed_read`, `place_of`).  A read is a `Length` where the document names a unit, else a bare
   number (`seed_eval`).  A `param` may not read geometry, and `commit_seeds` never writes an
   expression back, so P3 holds.  A sheet `hint(at: …)` bearing is `substitute`d over the scope's
   numbers, printed **with their unit** (`of_vals`: `(180deg)`, `(150mm)`).
@@ -1034,7 +1061,7 @@ before ports 0.9 s to 0.4 s.
   (`std`: `std.StandardDatums`, `std.FrameDatums`, `std.Turned`), in the Makefile's `RUST_SRC`,
   and **the rest of it is modules under `std`** ([0.195]), `rust/lib/std/*.sv`, each linked by its
   own `use` and nothing more: `std.place` (the placement words), `std.shapes`, `std.sets`,
-  `std.rounds`, `std.panels`, `std.stations`, `std.motion` and ([0.199]) `std.solids`.  No name
+  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids` and ([0.283]) `std.gears`.  No name
   is defined in two of them, and `library::home(under, name)` says which module under a path
   defines a name, by what a `use` may import (`program::defines`), over the library linked once
   and kept — read only to word a refusal: `std.Sphere` (`resolve_named`), `use std (horizontal)`
@@ -1281,3 +1308,49 @@ before ports 0.9 s to 0.4 s.
   over `ends.0`, `ends.1`, … by absolute name, closed (a `cycle` runs over it).  A list's last
   item is a reference as the others are (`inst_arg` ends a bare one at `]`).
   `tests/lists.rs` is the gate.
+
+## The laws
+
+What the language promises of every document, whatever is in it (#61 §3).  Each is held over the
+documents of `rust/examples/` by `tests/guarantees.rs`, the heavy ones in the slow tier; a new
+document joins by being there.
+
+- **A document is a set of statements** (P2, [0.278]): with the statements of every body shuffled —
+  the document's, its components', its blocks', its sets' and its modules' — it says the same
+  diagnostics, holds the same entities and stated relations (the hidden points a solid reads a set
+  at apart), each by the same names, starts at the same seeds, has the same
+  freedoms and surpluses, and solves to the same drawing.  Two passes read a body in an order of
+  their own: `flatten/above.rs` walks a statement after the sets, chains and paths it is walked
+  over, and `program/ordered.rs` puts a flat statement after what its build needs made
+  (`Needs::Drawing`), or, in a traced body, after everything it reads (`Needs::Traced`).  Both
+  leave a body that reads only what is above it as written.  **A new construct whose build looks
+  another statement up is given its arm there**; it never says "declare it first".  And what a
+  name *is* is asked of every statement of the body, not of those walked so far: `up: down` is the
+  axis `down` declared below it, not the direction word (`Walk::directions`).  A list of rows
+  is not read by position: a development's `f` and `g` are told apart by what the rows say
+  (`development_body`), not by which is first.
+  *The exception*: where an unseeded point starts is its creation order's (`program::scatter`,
+  `SourceMap::unseeded`), and so may be the branch found from it.  The gate carries the starts
+  across before it compares solutions, and a document whose unseeded points leave several answers
+  open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
+  drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
+  follows their order, and with it where along the motion the search stops.
+  *An open defect* (`REFUSED_IN_AN_ORDER`): the order of a body's operands is its statements', and
+  the kernel refuses benchy's `band` with its bounds and rounds in one order (`a bspline's pieces
+  do not close`) and builds it in others.  A refused body has no faces that
+  meet, so the rounds over what is made of it make no copy.  It is said: E080 at the body and N080
+  at each of those rounds, `solventc` failing, and in the page the boat is *not built*.
+- **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
+  the document states; the text it gives solves to where the drawing stood, committing it again
+  unmoved changes nothing past round-off, and the text of a statement more than one instance path
+  reaches is untouched.  So a point nothing seeds is recorded even at the origin (left bare it
+  would start scattered), and an argument list whose names a corner round took for its corner is
+  the author's still, never written over with a pose.  A driving deflection is solved to the
+  accuracy of the mesh laid out where the solve starts, so its document is held to the rest.
+  `tests/anonymous.rs`, `tests/seeds.rs`, `tests/make_component.rs` and `tests/open_joint.rs` hold
+  the cases.
+- **A hint states nothing** (P3): with every seed moved, a document states the same relations of
+  the same entities.  A hint chooses among solutions and never what they are.  (How many copies a
+  round over a body's faces makes is the solution's: one for each pair that meets there.)  *The exception*: a
+  driving deflection is read over a mesh of the start, so a start whose solid gives no reading is
+  refused (`the solve cannot read the deflection`), and there a hint decides more than it should.

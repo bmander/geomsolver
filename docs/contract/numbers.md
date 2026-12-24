@@ -73,6 +73,13 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   value's, and a power after feet and inches, two units, is refused.
   `tests/expr.rs`'s `a_power_after_a_unit_is_the_units` and `tests/measured.rs`'s
   `a_volume_is_written_as_the_report_reads_it` are the gate.  `Aff` carries the dimension beside the value.
+  **A traced body's numbers are checked alike.**  They are tapes, which carry no dimension, and
+  their names have no value yet, so each is asked what it is before it is compiled:
+  `expr::dimension`, `eval`'s rules over dimensions alone, its names as the component declares
+  them and a coordinate or a radius a length (`program::curves::Dims`), for a computed point, a
+  dimension, a seed, a stated place and a rate's component (a length over what the body runs
+  over).  Only where it takes a number to say, `t ^ n` over a length, is nothing said.
+  `tests/traced_dimensions.rs` is the gate.
   **The asymmetry between `Dim::fits` and `Dim::agree` is the design.**  A *context* (a slot, a
   function's argument) may take a bare number; two *operands* may not mix: `90 / N + ivp` is an
   error, `90deg / N + ivp` the answer.  A **name** is worth a number (`w = 80` in a Length slot
@@ -111,6 +118,20 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `if` over constants as it compiles and walks the side taken; one whose condition reads a
   variable of the tape — the running formal, a bound formal (a column), the geometry — is
   refused, saying to choose where the component is called.  `tests/choice.rs` is the gate.
+- **A function of numbers is written out before anything is read** (#825, [0.283]; `numbers.rs`).
+  `component inv(a: Angle) := EXPR` (`Component::number`) is no template: `numbers::written_out`,
+  the first thing `elaborate` does, puts the body of every call where the call stands, in
+  parentheses, so what may be read there is one question with one answer, the elaborator's, and no
+  part count, path or tree has to leave a call out.  **It walks the object schema**
+  (`archive::Wire::each`, which has no default: every `Wire` says what it holds), so a new field
+  that holds an expression is reached or does not compile.  Two things writing out by hand gets
+  wrong are kept: **an argument is of its formal's type** (`Ast::As`, `#as.Angle.inv.a(…)`: the
+  type required, a bare number given it), and **a body's name is its own file's** — written plain
+  in that file where nothing nearer hides it, and as `#file.w`, `#file2.w` elsewhere, read by
+  `Walk::called_numbers`.  Neither is a name a source can spell, so **neither is ever shown**:
+  `Elaborated::program` is the program as written, spans are the call's, and a text that is shown
+  (a diagnosis, a claim, a callout) is the source's own, or passes `numbers::shown`.
+  `tests/number_functions.rs` is the gate.
 - **A value is read back, and claimed** (#596, [0.183]).  Each definition a body works out to a
   number (`ratio := teeth / 12 * 4`, a `param`, a group's member) is recorded under its absolute
   name (`t1.m` in an instance) as a `flatten::Valued` (its value and `Dim`) by
@@ -145,6 +166,28 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   a theorem — `report::measured_claim_text` and `measured_claims_json` (`measuredClaims`).  The
   drawing is the same with one deleted.  `tests/claim.rs`'s
   `a_claim_over_measurements_is_judged_where_the_drawing_solved` is the gate.
+- **A block's count may measure the solved drawing** (#1056, [0.289]).  `repeat ceil(length(rafter)
+  / 7in) as i`, and a `cycle`'s or a `ring`'s count, is no number where the walk stands: the walk
+  records the block (`flatten::Counted`: its arithmetic, the numbers it reads and the scopes its
+  names are read in) and makes no copy of it, `program::counted::unread` reads the count where that
+  drawing solves, and `elaborate` expands the document again from the start with it
+  (`Named::counts`, kept where the faces named are cleared).  One that measures what another block
+  has yet to make waits for it.  Before the elaboration ends `counted::read_again` solves the drawing
+  with its copies and reads every count once more: a block's count may wait on another's, so counts
+  are put right as many times as there are blocks but one, and **what still changes is refused**
+  (E107), since it depends on its own copies.  A drawing that does not solve is read where it stopped
+  and not again: that it does not solve is what is said.  A document with no such count pays
+  nothing; one with any is solved at least twice more.  In the page a drag keeps the copies there
+  are until the document is next elaborated.  **A whole number read off a solve is one**
+  (`expr::whole`, 10⁻⁶ relative): the count, and the argument of `floor` and `ceil` in any text read
+  after the solve.  `tests/counted.rs` is the gate.
+- **A `when` over measurements is a count of one or none** (#1056, [0.290]): the same record
+  (`flatten::Head::When`), read by the same two steps and refused (E107) where its own block turns
+  it.  It is decided by `Cmp::stands`: two sides within the solve's tolerance are one number, so
+  `length(wall) > 96in` does not hold of a wall drawn 96in long.  A condition that asks of faces
+  as well is the walk's (`values::decided`), where a measurement is E107.
+- **A measurement's names are read as the statement's are**: in the scope it stands in and each
+  around it, a formal the geometry its call gave (`claimed::named`, `SourceMap::read_through`).
 - **A swept claim's measurements are judged at its samples** (#74, [0.258]).  In a `claim over`'s
   body every statement is a claim (`P::in_claims`), so a comparison there is a value claim with or
   without the word, and the walk records it as a lone one's `MeasuredClaim`
@@ -162,6 +205,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `inlbf`, `psi`, `ksi`, `psf`, `mph` and `kph` are rows of `units::UNITS` like any other, the
   pound 0.45359237 kg and a pound-force that under 9.80665 m/s², read back in SI
   (`the_imperial_units_are_their_si_definitions`).
+- **A line's bearing is no number, and the refusal says what is** (#46): `l.angle` read as one —
+  in a definition, a claim over values or measurements, a dimension, a seed or a traced body — is
+  told the relation that states it, `std.front.u angle(th) l`, whose number `th` is what is read
+  (`values::bearing_read`, the one place; a text a curve compiles reaches it by
+  `program::curves::unread`).  Gate:
+  `relation_words::a_line_read_for_its_angle_is_told_the_relation`.
 - **A value ends where its statement does** ([0.262], #904 B3): `statements.rs::value_after_define`
   reads it with the parser's one bracket scanner (`raw_until`), never by lines of the source, so a
   line's end inside brackets, a body's `}` and a trailing `hint(…)` mean to it what they mean to
@@ -231,7 +280,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   its scalar first) are fixed parameters `expr::evaluate` reads as numbers of their dimension, so
   a text over one is worked out whatever it does with it (`s^2`, `sin(s)`) and no free variable is
   minted for it.  A text affine in one carries its coefficient with the dimension the two differ
-  by (`flatten::values::of_vals_in`), since the number reads the name as what it is.  A contact
+  by (`flatten::values::of_vals_in`), since the number reads the name as what it is — as one
+  affine in a declared unknown does (`values::Known`: `24mm - 12mm * s`, `s` a `Scalar`).  A contact
   pinned to one (`t == s`) owns its parameter (`Sketch::add`), which travels by name
   (`owned_arg`, `graft`); moving it moves every station's number at once (`solid::family`).
   **A station's number may read its given geometry non-affinely** (#243 L8): a relation word's
