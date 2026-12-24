@@ -520,8 +520,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   `interference.rs`'s `a_pair_that_shares_material_is_found_and_one_that_touches_is_not`,
   `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.  An assembly in the
   library shares none, gated by `the_vtwin_shares_no_material_between_its_parts` and, in the slow
-  tier, `the_vtwin_shares_no_material_round_its_whole_turn` and
-  `the_engine_shares_no_material_between_its_parts`.
+  tier, `the_vtwin_shares_no_material_round_its_whole_turn`,
+  `the_engine_shares_no_material_between_its_parts` and
+  `the_engines_crank_clears_its_pan_round_the_cycle`.
   **A contact that is meant is claimed** ([0.299], `clear/pressed.rs`): `bush clear(-0.03mm) eye`,
   no point of the first solid deeper than that in the second — of the first's points, so the two
   ways round may differ — and a pair whose claim, either way round, holds where the check stands is
@@ -533,6 +534,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   found, the interval's near end; its far end is what is proved.  `interference.rs`'s
   `a_press_the_drawing_claims_is_no_interference`,
   `a_press_is_read_of_the_first_solid_in_the_second`, `a_press_is_held_to_its_claim_at_every_sample`.
+  It is never read finer (`clear/finer.rs`), being no reading of facets, and agrees with a clearance
+  that is: `a_press_claim_agrees_with_a_clearance_read_finer`.
   **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
