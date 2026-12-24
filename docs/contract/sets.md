@@ -554,7 +554,13 @@ along the next face, read a ball's centre on that face's offset 1.35e-6 under th
 the face's own distance rounded a hair under it, past `nearest`'s bar: no centre, material read
 where the construction has none ("leaves out what the field reads beside its edge"); nothing
 past a seam into any other face (a reflex corner's arc or fill, whose
-tangent plane runs on through the pocket or the tab beyond it), which is nearer and says it; past
+tangent plane runs on through the pocket or the tab beyond it), which is nearer and says it; nothing
+past an edge reflex from the side the ball is on (a lug standing proud of the plate whose side runs
+on tangent into it, past the edge it stands on the plate's top in, #952): the material goes on past
+that edge, so the lug's cylinder run on down through the plate bounds none of it, and read as a
+condition it left no centre near the plate's far end, or none under the lug's rim a ball stands
+exactly its radius below (`rim_rounds::a_rim_beside_a_lug_standing_proud_is_the_balls_section_outside_the_lug`,
+`rim_rounds::a_ball_in_a_corner_its_radius_under_a_lugs_rim_is_built`); past
 any other edge — a crease, a face cutting it across — its own surface's side (`carried_past`
 carries a tangent plane past a seam only, below) only where the patch is nearer than the distance,
 and nothing where not. A face whose box in space (`BodyFaces::patch_gap`), and every face it goes on

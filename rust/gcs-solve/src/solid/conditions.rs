@@ -164,6 +164,11 @@ fn sides(r: Reading, split: bool) -> Vec<(Fv, bool)> {
 /// - past a seam into any other face of the chain (a reflex corner's arc or fill, whose tangent
 ///   plane runs on through the pocket or the tab beyond it), nothing: that face is nearer, and
 ///   says it;
+/// - past an edge reflex from the side the ball is on (a lug standing proud of the plate whose
+///   side goes on into it, past the edge it meets the plate's top in), nothing: the material the
+///   ball is in goes on past that edge, so the surface run on bounds none of it — it would run
+///   down through the plate — and the chain's own reading is of another face there
+///   (`BodyFaces::nearest_face`);
 /// - past any other edge, its side carried on where the point is nearer the patch than `d` (a
 ///   tangent plane through the patch's nearest point is no further than it), nothing where not.
 /// A face far from the point holds with no gradient, no row of a step's program (`nearest`), so a
@@ -217,6 +222,8 @@ fn faces_apart(r: &Reading, c: f64, beyond: bool, d: f64) -> Vec<Fv> {
                     let (s, g) = body.tangent_side(h, at, x);
                     (c * sigma * s, scale(g, c * sigma))
                 }
+                // (a reflex edge as the ball sees it: the side it is on goes on past the surface)
+                _ if body.convex(e) == Some(beyond) => nothing,
                 _ => if off < d { side } else { nothing },
             }
         }) as Fv
