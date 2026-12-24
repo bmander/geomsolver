@@ -879,14 +879,17 @@ impl Cutter {
     /// envelope may pass the blank more than once, and what passes it apart from the band the sheet
     /// is laid over bounds it too. A grid passes over a patch narrower than its step (a blank small
     /// beside the cutter), so a cell with no contact in the blank at a corner, nor any beside it, is
-    /// halved where a corner's stands no farther from the blank (`near`, the distance outside it or
-    /// less) than twice what the corners' stand from each other, to its `HALVINGS`th halving or the
-    /// first the blank holds. Sampled, as the class's rows are: a cell in contact within the roll at no
-    /// corner is passed by.
+    /// halved where a corner's contact stands no farther from the blank (`near`, the distance outside it
+    /// or less), and no farther from the roll, than twice what it stands from the next corner's, to its
+    /// `HALVINGS`th halving or what the blank holds. The corners' contacts are followed past the roll
+    /// (`Tracer::wide`): where a contact's time runs fast across the cutter, the cells the blank is
+    /// reached in are in contact within the roll at no corner. Sampled, as the class's rows are: a patch
+    /// narrower than a cell so halved is passed by.
     pub(crate) fn held(&self,tracer: &Tracer,near: &(dyn Fn(V) -> f64+Sync),reach: &Reach) -> Result<Vec<Found>,KernelError> {
         let declared = tracer.chart.domain();
         let cyclic = matches!(self.kind,Kind::Revolved {..});
-        type Met = Vec<(Found,bool,f64)>;
+        // (a contact, whether the blank holds it within the roll, how far it is from the blank and from the roll)
+        type Met = Vec<(Found,bool,f64,f64)>;
         // the contacts of the loop's place `tag`, `f` along it, each with whether the blank holds it
         // and how far from it it is
         let met = |loops: &[Loop],tag: u32,f: f64| -> Result<Met,KernelError> {
@@ -894,9 +897,12 @@ impl Cutter {
             let (length,fan) = (l.pieces[k].length(),l.corners[k].angle*l.turn);
             let s = l.start_of(k)+if tag & FAN == 0 { f*length } else { length+f*fan };
             // (a point whose contact equation is degenerate is `reached`'s to judge)
-            let Ok(found) = tracer.contacts(self.sample(l,s)?,declared) else { return Ok(Vec::new()) };
+            let Ok(found) = tracer.contacts(self.sample(l,s)?,tracer.wide()) else { return Ok(Vec::new()) };
             let held = (tracer.inside)(&found.iter().map(|f| f.position).collect::<Vec<_>>())?;
-            Ok(found.into_iter().zip(held).map(|(c,h)| (c,h,if h { 0. } else { near(c.position).max(0.) })).collect())
+            Ok(found.into_iter().zip(held).map(|(c,h)| {
+                let late = (declared[0]-c.time).max(c.time-declared[1]).max(0.);
+                (c,h && late == 0.,if h { 0. } else { near(c.position).max(0.) },late)
+            }).collect())
         };
         // the grid: a station's places by its pieces and fans, cells between two stations' alike
         let mut stations = reach.grid.clone();
@@ -912,15 +918,14 @@ impl Cutter {
             Ok::<_,KernelError>(out)
         }).into_iter().collect::<Result<_,_>>()?;
         let has = |m: &Met| m.iter().any(|c| c.1);
-        // how far apart the corners' contacts stand, each from the nearest of its neighbours'
-        let passes = |c: [&Met;4]| {
-            let mut apart = 0_f64;
-            for (i,j) in [(0,1),(2,3),(0,2),(1,3)] { for (m,n) in [(c[i],c[j]),(c[j],c[i])] {
-                if n.is_empty() { continue }
-                for p in m { apart = apart.max(n.iter().map(|q| distance(p.0.position,q.0.position)).fold(f64::INFINITY,f64::min)) }
-            } }
-            c.iter().flat_map(|m| m.iter()).any(|p| p.2 <= 2.*apart)
-        };
+        // whether a contact of a corner's could be carried into the blank within the roll before a
+        // neighbouring corner's: by how far the contact nearest it in time there stands from it, in space
+        // and in time
+        let passes = |c: [&Met;4]| [(0,1),(2,3),(0,2),(1,3)].into_iter().any(|(i,j)| [(c[i],c[j]),(c[j],c[i])].into_iter().any(|(m,n)| {
+            m.iter().any(|p| n.iter().min_by(|x,y| (x.0.time-p.0.time).abs().total_cmp(&(y.0.time-p.0.time).abs())).is_some_and(|q| {
+                p.2 <= 2.*distance(p.0.position,q.0.position) && p.3 <= 2.*(p.0.time-q.0.time).abs()
+            }))
+        }));
         let mut out: Vec<Found> = Vec::new();
         let mut cells = Vec::new();
         for (i,row) in grid.iter().enumerate() {
@@ -941,17 +946,27 @@ impl Cutter {
             }
         }
         for found in crate::util::par::map(&cells,|&([a0,a1],tag,[f0,f1])| {
-            let mut left = vec![(a0,a1,f0,f1,0)];
-            while let Some((a0,a1,f0,f1,depth)) = left.pop() {
-                let (one,two) = (self.profile(a0)?,self.profile(a1)?);
-                let c = [met(&one,tag,f0)?,met(&two,tag,f0)?,met(&one,tag,f1)?,met(&two,tag,f1)?];
-                let hits: Vec<Found> = c.iter().flatten().filter(|c| c.1).map(|c| c.0).collect();
-                if !hits.is_empty() { return Ok(hits) }
-                if depth == HALVINGS || !passes([&c[0],&c[1],&c[2],&c[3]]) { continue }
-                let (am,fm) = (0.5*(a0+a1),0.5*(f0+f1));
-                for (a,b) in [(am,a1),(a0,am)] { for (f,g) in [(fm,f1),(f0,fm)] { left.push((a,b,f,g,depth+1)) } }
+            // the cell's corners and its halves' on one lattice, each read once: a corner is up to four cells'
+            let steps = 1_usize << HALVINGS;
+            let mut sections: BTreeMap<usize,Vec<Loop>> = BTreeMap::new();
+            let mut corners: BTreeMap<(usize,usize),Met> = BTreeMap::new();
+            let (mut left,mut found) = (vec![(0,0,steps)],Vec::new());
+            while let Some((i,j,step)) = left.pop() {
+                let four = [(i,j),(i+step,j),(i,j+step),(i+step,j+step)];
+                for (i,j) in four {
+                    if corners.contains_key(&(i,j)) { continue }
+                    let part = |[lo,hi]: [f64;2],k: usize| lo+(hi-lo)*k as f64/steps as f64;
+                    if let std::collections::btree_map::Entry::Vacant(e) = sections.entry(i) { e.insert(self.profile(part([a0,a1],i))?); }
+                    corners.insert((i,j),met(&sections[&i],tag,part([f0,f1],j))?);
+                }
+                let c = four.map(|k| &corners[&k]);
+                let hits: Vec<Found> = c.iter().flat_map(|m| m.iter()).filter(|c| c.1).map(|c| c.0).collect();
+                if !hits.is_empty() { found.extend(hits); continue }
+                if step == 1 || !passes(c) { continue }
+                let half = step/2;
+                left.extend([(i,j),(i+half,j),(i,j+half),(i+half,j+half)].map(|(i,j)| (i,j,half)));
             }
-            Ok::<_,KernelError>(Vec::new())
+            Ok::<_,KernelError>(found)
         }) { out.extend(found?) }
         Ok(out)
     }

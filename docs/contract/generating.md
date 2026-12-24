@@ -5082,9 +5082,11 @@ reliefs hold over 0.85 to 1.2.
 pass a blank twice, and a second patch narrower than the grid's cells shows in none of its samples:
 the blank was then split by the first patch alone, and the piece the second would have parted went
 whole to one side, its volume wrong and nothing said. So the grid's cells near the blank with no
-contact in it are halved (`Cutter::held`, to `HALVINGS`), and the fitted sheet must run through
-every contact found: its foot within the gross fit's bar, its normal within half a right angle
-(`sheet::first_off`). One it does not run through refuses the cut by name, at the contact ("an
+contact in it are halved (`Cutter::held`, to `HALVINGS`), their corners' contacts followed past the
+roll, since a strip a contact's time crosses the whole roll in has none within it at a corner; and the
+fitted sheet must run through every contact found: its foot within twice the error the sheet was
+measured to have at its own withheld contacts, not the gross fit's bar, which can pass a small blank
+whole, and its normal within half a right angle (`sheet::first_off`). One it does not run through refuses the cut by name, at the contact ("an
 envelope passing the blank in two patches"). A patch narrower than a halved cell is still not seen,
 and a sheet over each patch is open.
 (`contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out`: a post the rolled
