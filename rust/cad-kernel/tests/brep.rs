@@ -978,11 +978,13 @@ fn a_cube_trimmed_by_its_midsphere_is_pinched_at_each_edges_middle() {
 /// A block on the square |x|, |y| ≤ 12 under a barrel vault (brep-bench's nurbs/groin-vault): its
 /// section across y at x = −12 — floor, sides and the rational quadratic arc through (y, z) =
 /// (−12, 10), (0, 26), (12, 10), weighing 1, 3/5, 1, the arc of radius 15 about (0, 1) — swept
-/// along x; turned a quarter turn about z where `turned`.
+/// along x; turned a quarter turn about z where `turned`. The arc is raised to a quartic, which is
+/// the same curve and is not read as its circle (#718): the vaults are sheets, and what they meet
+/// in is traced (`circular_arcs::a_groin_vault_of_rational_arcs_is_two_cylinders` has it exact).
 fn barrel_vault(turned: bool) -> cad_kernel::topo::Brep {
     use cad_kernel::nurbs::BSpline;
     let at = |y: f64,z: f64| [-12.,y,z];
-    let arch = BSpline::rational(2,vec![0.,0.,0.,1.,1.,1.],vec![at(-12.,10.),at(0.,26.),at(12.,10.)],vec![1.,0.6,1.]).unwrap();
+    let arch = BSpline::rational(2,vec![0.,0.,0.,1.,1.,1.],vec![at(-12.,10.),at(0.,26.),at(12.,10.)],vec![1.,0.6,1.]).unwrap().elevated(2).unwrap();
     let section = Profile {origin:at(0.,0.),normal:[1.,0.,0.],loops:vec![vec![
         ProfileEdge::Line {a:at(-12.,0.),b:at(12.,0.)},
         ProfileEdge::Line {a:at(12.,0.),b:at(12.,10.)},
@@ -990,6 +992,7 @@ fn barrel_vault(turned: bool) -> cad_kernel::topo::Brep {
         ProfileEdge::Line {a:at(-12.,10.),b:at(-12.,0.)},
     ]],names:Vec::new()};
     let b = prism(&section,0.,24.).unwrap();
+    assert_eq!(b.faces().iter().filter(|f| f.surface.kind() == "extrusion").count(),1);
     if turned { b.moved(&Rigid::turn([0.;3],[0.,0.,1.],PI/2.)) } else { b }
 }
 

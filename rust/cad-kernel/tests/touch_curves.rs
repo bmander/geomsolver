@@ -37,12 +37,13 @@ fn arch(x: f64) -> BSpline {
 }
 
 /// The block under the vault, as the case's implementation builds it: the section at x = −12 (its
-/// floor, its sides and the arc) swept to x = 12.
+/// floor, its sides and the arc) swept to x = 12. The arc is raised to a quartic, the same curve and
+/// not read as its circle (#718), so that the vault is a sheet: its touches are the general method's.
 fn vault_prism() -> Brep {
     let at = |y: f64,z: f64| [-12.,y,z];
     let section = Profile {origin:at(0.,0.),normal:[1.,0.,0.],names:Vec::new(),loops:vec![vec![
         ProfileEdge::Line {a:at(-12.,0.),b:at(12.,0.)},ProfileEdge::Line {a:at(12.,0.),b:at(12.,10.)},
-        ProfileEdge::Spline(Arc::new(arch(-12.))),ProfileEdge::Line {a:at(-12.,10.),b:at(-12.,0.)}]]};
+        ProfileEdge::Spline(Arc::new(arch(-12.).elevated(2).unwrap())),ProfileEdge::Line {a:at(-12.,10.),b:at(-12.,0.)}]]};
     prism(&section,0.,24.).unwrap()
 }
 

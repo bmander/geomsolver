@@ -448,8 +448,9 @@ curve has its Jacobian in the profile's columns against central differences; and
   them. Knot insertion is homogeneous; a deleted control point takes its weight (`graft`). The
   trailer's entries are `syntax::Weight`s, settled over the scope by expansion (E103 if not a
   positive plain number). The recipe writes `"weights"`, so the profile is `BSpline::rational` in
-  our kernel and in OCCT's (`solvent_cad_bspline` takes a weights pointer). `nurbs.sv`,
-  `tests/weighted_spline.rs`.
+  our kernel and in OCCT's (`solvent_cad_bspline` takes a weights pointer). Our kernel sweeps one
+  whose weights make it a circle's arc as that arc (#718; the kernel's `topology.md`): the dome of
+  `nurbs.sv` is a sphere. `nurbs.sv`, `tests/weighted_spline.rs`.
 - **A spline over points in space is a curve traced in space** (#363 S3, [0.126]): route (b) of
   the issue, a representation and never a meaning.  `entities::splines_in_space` (in `holds`,
   once every membership is in, before E060 is asked) makes a spline with a control point no plane
