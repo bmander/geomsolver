@@ -56,6 +56,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   and a ray reads a rational net of many spans span by span.
 - `query::Located::last_crossed`: where a ray last crosses a solid's
   boundary within a reach, in one reading.
+- A sheet whose two sides leave a corner along one another, crossed within
+  the tolerance of both, is split: "a bspline's pieces do not close". The
+  spiroid's worm parted at one turn of its phase was refused for it.
 - A refused Boolean's operands, the meetings they give among them, are
   written where `Context::dumping_to` says a failed build is, and made
   again alone by the example `boolean_replay`.
@@ -158,9 +161,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Faces left in one plane by thousands of tools are read for one surface
   once each, not each against every other, and cones and tori are swept
   by a key as planes, cylinders and spheres are.
-- A sheet whose two sides leave a corner along one another, crossed within
-  the tolerance of both, is split: "a bspline's pieces do not close". The
-  spiroid's worm parted at one turn of its phase was refused for it.
 
 ## [0.42.2] - 2026-12-22
 
