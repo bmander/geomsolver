@@ -924,7 +924,7 @@ fn walked(cx: &mut Elab<'_>, body: &[&Statement], deferred: &[Deferred],
             _ => None,
         })
         .collect();
-    entities::walk_seeds(&mut cx.sk, &cx.res, deferred, held, &rounds);
+    entities::walk_seeds(&mut cx.sk, &cx.map, &cx.res, deferred, held, &rounds);
 }
 
 /// Once the relations are stated: what each `path` formal was given runs along something, and
