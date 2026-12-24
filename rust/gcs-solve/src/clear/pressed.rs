@@ -34,7 +34,7 @@ pub(super) fn evidence(
     (b, eb): (usize, &EvaluatedSolid),
 ) -> Result<GeometricEvidence, String> {
     let said = |predicate, measurement, nearest| GeometricEvidence {
-        requirement: requirement.clone(), predicate, measurement, nearest,
+        requirement: requirement.clone(), predicate, measurement, nearest, finer: None,
     };
     let apart = SolidRequirement::Clear { gap: crate::model::Length::new(0.0)? };
     let faceted = measure_pair(&apart, ea, eb, None, false)?;

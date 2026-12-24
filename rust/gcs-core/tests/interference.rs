@@ -213,6 +213,21 @@ fn the_engine_shares_no_material_between_its_parts() {
     assert!(found.clear(), "{:?} {found:?}", overlaps(&e.sketch, &found));
 }
 
+/// **The crank clears the engine's oil pan round the whole cycle** (#539): the counterweights swing
+/// under the shaft, where the pan's step up at the front stands, and at rest none is near it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier: the crank and the pan at 37 samples of a cycle")]
+fn the_engines_crank_clears_its_pan_round_the_cycle() {
+    let e = solved(gcs_core::examples::source("engine").unwrap());
+    let sk = &e.sketch;
+    let named: Vec<usize> = shown_objects(sk).into_iter()
+        .filter(|&i| ["crank.shaft", "block.pan"].contains(&sk.solid_name(i).as_str())).collect();
+    assert_eq!(named.len(), 2);
+    let found = interference_over(sk, &sk.parameters["t"].clone(), &named).expect("followed");
+    assert_eq!((found.samples, found.pairs()), (37, 1));
+    assert!(found.clear(), "{found:?}");
+}
+
 /// **The check runs a step at a time** (#539): a page's worker steps it between looks at its
 /// messages, saying where it stands, and what it comes to is what the check run whole does.
 #[test]
@@ -345,4 +360,29 @@ fn a_press_is_held_to_its_claim_at_every_sample() {
     assert!(found.overlapping.iter().all(|w| names(&w.meeting) != ["arm_at", "peg_at"]
         && names(&w.meeting) != ["peg_at", "arm_at"]), "{found:?}");
     assert_eq!(found.overlapping.len(), 1);
+}
+
+/// **A press claim and a clearance read finer agree** (#904 A17, [0.299]): half a micron either
+/// side of the bore is inside what the facets stray, so `clear(0mm)` is settled by meshing the two
+/// again finer, and a press claim by the exact solids.  Whatever stands clear is as shallow as any
+/// press, and what shares material is held to the depth it is claimed.
+#[test]
+fn a_press_claim_agrees_with_a_clearance_read_finer() {
+    let read = |r: f64, gap: &str| {
+        let e = solved(&format!("{}claim shaft clear({gap}) collar\n", shaft(r)));
+        let v = gcs_core::diagnose::judge_solids(&e.sketch).remove(0);
+        let finer = v.poses()[0].evaluation().unwrap().finer().is_some();
+        (v.holds(), finer)
+    };
+    let cases = [
+        (7.9995, "0mm", true, true),
+        (7.9995, "-0.001mm", true, false),
+        (7.9995, "-0.0002mm", true, false),
+        (8.0005, "0mm", false, true),
+        (8.0005, "-0.001mm", true, false),
+        (8.0005, "-0.0002mm", false, false),
+    ];
+    let found: Vec<_> = cases.iter().map(|c| read(c.0, c.1)).collect();
+    let wanted: Vec<_> = cases.iter().map(|c| (Some(c.2), c.3)).collect();
+    assert_eq!(found, wanted);
 }
