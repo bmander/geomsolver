@@ -1293,6 +1293,23 @@ unless a rule names another.
   **E106** until S4's optimiser. An edit removing what a scenario names never takes the scenario
   with it (`edit::remove::mentions`): the name left dangling is said (**E101**).
 
+- **Optimisation across scenarios is deferred** (#510 S4), by the owner's decision. **The
+  evidence**: S0–S3 cover sizing a dimension from one requirement. A deflection stated `== v`
+  drives a frame, a region read in its plane or a solid (`program::scenarios::drives`); every
+  drawing of the library that drives a dimension so does it from one scenario, and none states a
+  bound. What is missing is said, not hidden: a driving row in a second scenario is **E106**,
+  which says to state it a claim, and a bound is judged on the solved drawing and compiles
+  nothing. **What S4 would need**:
+  - **An optimiser that takes inequalities**, an augmented Lagrangian or SQP, as a
+    `newton::TrustRegion` and not a second loop. The loop minimises a sum of squares, and
+    `restrict_step` only keeps a step inside a known domain: neither says which bounds are active.
+  - **An objective in the language**: `minimizes` (§9.10) is of a free curve alone, and nothing
+    states that a body's mass is least.
+  - **Every scenario's outputs as rows**, with their gradients. A deflection has both; a safety
+    is a maximum and needs aggregating first, and modes, buckling and compliance drive nothing.
+  - **Words for the answer**: which scenario's requirement governs, and what the ledger counts
+    where a bound is slack and a number is left to the objective.
+
 - **A material is a model value** (#510 P3, §6.9 [0.165]): `model::Material`, a name and the
   properties stated of it (`model::Property`: `E`, `nu`, `rho`, `yield`).  `Sketch::materials`
   holds the document's materials by absolute name (`steel`, `p.al` inside an instance), and
