@@ -622,8 +622,13 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
                     let (i, j) = (((x.len() - 1) / part).max(1), ((y.len() - 1) / part).max(1));
                     let toward = |v: &[V], i: usize| normalised(sub(v[i], v[0]));
                     if let (Some(a), Some(b)) = (toward(&x, i), toward(&y, j)) {
-                        if let Some(n) = normalised(sub(a, b)) {
-                            levels.push((n, dot(n, x[0]), 0.5));
+                        // Midway between them, or a little nearer either.
+                        let (d, m) = (sub(a, b), add(a, b));
+                        for f in [0., 0.1, -0.1] {
+                            let lean = f * dot(d, d) / dot(m, m).max(1e-6);
+                            if let Some(n) = normalised(add(d, scale(m, lean))) {
+                                levels.push((n, dot(n, x[0]), 0.5));
+                            }
                         }
                     }
                 }
@@ -708,6 +713,11 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     for (&(_, n, c), least) in widths.iter().flat_map(|w| order.iter().take(most).map(move |o| (o, *w))) {
         arcs.cuts.truncate(base);
         let Some(rings) = piece.divide(m, arcs, size, n, c) else { continue };
+        // A level that also clips a notch of a trim leaves a sliver there.
+        let length = |c: &Vec<Seam>| c.windows(2).map(|w| distance(w[0].point, w[1].point)).sum::<f64>();
+        if arcs.cuts[base..].iter().any(|c| length(c) < 2. * least) {
+            continue;
+        }
         if !pairs.is_empty() && rings.iter().map(|r| doubled(std::slice::from_ref(r)).len()).sum::<usize>() >= pairs.len() {
             continue;
         }
