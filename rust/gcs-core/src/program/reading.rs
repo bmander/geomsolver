@@ -138,6 +138,26 @@ fn mapped_planes(sk: &Sketch, kind: CKind, args: &[Arg]) -> Result<(), Refusal> 
 /// `None` for a word with no meaning in space (E062), and the message.
 pub(super) type Refusal = (Option<&'static str>, String);
 
+/// **An origin of another view, where this view's was meant** (#1056): of the points a refused
+/// relation relates, one that is a view's origin — `std.origin`, which is drawn in `std.front`, or
+/// a plane's own — and another drawn in a plane it is not in.  What the refusal adds, naming that
+/// plane's origin, the point in the hand of whoever is drawing there; `None` where nothing named
+/// is so.  `named` is what the document calls an entity where the relation is written.
+pub(crate) fn origin_of_another(sk: &Sketch, ents: &[EntRef], named: &dyn Fn(EntRef) -> Option<String>)
+    -> Option<String> {
+    let points = || ents.iter().filter(|e| e.kind == EntKind::Point);
+    let (origin, name, its) = points().find_map(|&x| {
+        let name = named(x)?;
+        let its = sk.plane_of(x.i())?;
+        (name == "std.origin" || sk.plane_of_origin(x.i()).is_some()).then_some((x, name, its))
+    })?;
+    points().filter(|&&p| p != origin).find_map(|&p| {
+        let here = sk.plane_of(p.i()).filter(|&v| v != its)?;
+        let (p, its, here) = (named(p)?, named(EntRef::frame(its))?, named(EntRef::frame(here))?);
+        Some(format!("; `{name}` is drawn in `{its}`, and `{p}` in `{here}`, whose origin is `{here}.origin`"))
+    })
+}
+
 /// What a relation is read as, written or a set's (§6.21).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Reader {

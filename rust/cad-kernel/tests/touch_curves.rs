@@ -322,7 +322,8 @@ fn a_march_refused_as_shallow_says_so_by_its_type() {
     let cylinder = Surface::Cylinder(Frame::new([0.;3],[1.,0.,0.],[0.,1.,0.]),1.);
     let seed = [0.3,0.,1.];
     let refused = trace(&plane,&cylinder,&[seed],[-2.;3],[2.;3],1e-9).unwrap_err();
-    let Shallow {a,b,degrees,at} = refused.clone();
+    let Shallow {a,b,degrees,at,osculating} = refused.clone();
+    assert!(!osculating);
     assert_eq!((a,b),("plane","cylinder"));
     assert!(degrees.abs() < 1e-6 && distance(at,seed) <= 1e-9,"{refused:?}");
     let said = String::from(refused);

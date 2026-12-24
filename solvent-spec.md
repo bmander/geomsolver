@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.251 — December 2026**
+**Specification, Draft 0.252 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -72,6 +72,7 @@ MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are used as in RFC 2119. Text marked
 | `group` | named bundle of numeric values, geometry aliases, or nested groups (§8.1) | 0 of its own |
 | `Length` | real with length dimension | 1 |
 | `Angle` | real with angle dimension | 1 |
+| a quantity: `Torque`, `Power`, … **[0.244]** | real with the dimension of a named quantity (§3.3) | — (given, never an unknown) |
 | `Point` | a position in the plane it is drawn in, or **[0.42]** in space where it is drawn in none | 2 in a plane; 3 in space |
 | `Line` | segment between two `Point`s; its infinite carrier is what constraints read **[0.2]** | 0 of its own (4 through its ends) |
 | `Circle` | center + radius | 3 |
@@ -132,6 +133,27 @@ Implementations **MUST** check dimensions in expressions and constraints, and MU
 **Two base dimensions**, because two is what the language has: a **length** and an **angle**. A quantity is a rational power of each — rational, because `sqrt` halves one and `sqrt(area)` is a length.
 
 **[0.98] Three more for values: a mass, a time and a current.** A machine's sizing lives in the same table as its geometry, and its figures check as its lengths do: `torque := power / omega` is a torque because the arithmetic says so, and `torque + power` is an error. The three are enough to derive every unit of §3.3.1. **No slot of a relation is of them** — every slot of §9.3 is a length, an angle or a plain number, **[0.175]** but for `mass(m) B`, whose number is a mass (§9.11); **[0.165]** a material's properties (§6.9) are the one place a pressure and a density are asked for, and there a bare number is refused — so a figure carrying one reaches a constraint only divided by its unit (`torque / 1Nm`), as an angle reaches a length slot only through a function of it. A number of mass, time or current is in kilograms, seconds and amperes, and a length in it in the document's unit (§3.3.2): a watt in a millimetre document is 10⁶ kg·mm²/s³, and `1W / (1kg * (1m)^2 / (1s)^3)` is 1 in every document. A diagnostic names a dimension by its bases' powers and, where an SI unit is that dimension, the unit: `Length^2·Mass·Time^-3 (W)`.
+
+**[0.244] A quantity is a type.** A formal, an interface's member or a `param` MAY be typed by the quantity its number is, and is then checked as a `Length` is (**E103**): `component Shaft(t: Torque) { … }` refuses a power where it is called, whatever its body does with it.
+
+| type | dimension | read in |
+|---|---|---|
+| `Mass`, `Time`, `Current` | Mass, Time, Current | `kg`, `s`, `A` |
+| `Frequency` | Time⁻¹ | `Hz` |
+| `AngularSpeed` | Angle·Time⁻¹ | `deg/s` |
+| `Speed` | Length·Time⁻¹ | `m/s` |
+| `Force` | Length·Mass·Time⁻² | `N` |
+| `Torque`, `Energy` | Length²·Mass·Time⁻² | `N·m` |
+| `Power` | Length²·Mass·Time⁻³ | `W` |
+| `Voltage` | Length²·Mass·Time⁻³·Current⁻¹ | `V` |
+| `Resistance` | Length²·Mass·Time⁻³·Current⁻² | `ohm` |
+| `Pressure` | Length⁻¹·Mass·Time⁻² | `Pa` |
+| `Density` | Length⁻³·Mass | `kg/m^3` |
+| `Flux` | Length²·Mass·Time⁻²·Current⁻¹ | `Wb` |
+| `FluxDensity` | Mass·Time⁻²·Current⁻¹ | `T` |
+| `Area`, `Volume` | Length², Length³ | the document's unit |
+
+What is checked is the dimension and never the kind: `Torque` and `Energy` name one dimension, so either is taken for the other. A bare number is one of the quantity in the units its arithmetic is done in (above), as in any typed place, so a figure SHOULD carry its unit. A quantity is given and never solved for: a call that leaves such a formal out or seeds it, and a `param` of one with no value, are **E040**. The words are types, so an interface MUST NOT take one for its name (**E001**).
 
 - `*` and `/` **derive**: the exponents add and subtract.
 - `+` and `-` **demand agreement**, and so do `min`, `max`, `hypot` and `atan2`'s two arguments.
@@ -248,7 +270,7 @@ component Name(p1: Type1, p2: Type2, ...) {
 
 ### 4.1 Parameters
 
-Parameters are passed by name or position at instantiation. A parameter of entity type (`Point`, `Circle`, `Line`, `Plane`, **[0.42]** `Axis`) is **bound by aliasing** (P1): the formal name and the actual argument denote the same entity. A parameter of value type (`Int`, `Scalar`, `Length`, `Angle`, **[0.17]** `Side`) is a compile-time or definitional value; it contributes no unknowns. A `group` formal bundles values and geometry references (§8.1); **[0.84]** one typed by an interface (`gear: Gear`) names the members its argument must have and its body may read (§8.1). **[0.79]** A `path` formal takes a line, an arc, a circle, a spline or a curve — **[0.122]** or a curve traced in space (§6.5), never a surface — bound by aliasing as an entity is; the words its body writes of it are settled by the kind of the actual, and an actual that runs along nothing is **E103** at the argument. **[0.71]** A `set` formal takes a set (§6.21): a named one (`S := { p | … }`) or an instance of a set family (`std.sets.Sphere(c, r: 5mm)`), which is the set — **[0.213]** written by name or in place: a set literal (`Grow({ x | x distance(<= 2mm) c }, d: 1mm)`) or a call of a component standing whole as the argument (`Join(std.sets.Segment(a, b), std.sets.Segment(c, d))`, one inside another's alike) is the set an anonymous instance of it is, as if named on the line before; a set's surface (`boundary(S.side)`) is not one yet. It is given by position, as an entity is, and used in the body by its name wherever a set may stand (`p coincident s`, `p in s`, `distance(p, s)`). A named set given to a `group` formal and a group given to a `set` formal are each **E103** at the argument; a family's instance is both a set and an instance, so it fills either. A `Side` is one of the words `left` and `right` (§9.2) and is not a number: it may be passed on to another instance and written in a selector, and nothing else.
+Parameters are passed by name or position at instantiation. A parameter of entity type (`Point`, `Circle`, `Line`, `Plane`, **[0.42]** `Axis`) is **bound by aliasing** (P1): the formal name and the actual argument denote the same entity. A parameter of value type (`Int`, `Scalar`, `Length`, `Angle`, **[0.244]** a quantity (§3.3), **[0.17]** `Side`) is a compile-time or definitional value; it contributes no unknowns. A `group` formal bundles values and geometry references (§8.1); **[0.84]** one typed by an interface (`gear: Gear`) names the members its argument must have and its body may read (§8.1). **[0.79]** A `path` formal takes a line, an arc, a circle, a spline or a curve — **[0.122]** or a curve traced in space (§6.5), never a surface — bound by aliasing as an entity is; the words its body writes of it are settled by the kind of the actual, and an actual that runs along nothing is **E103** at the argument. **[0.71]** A `set` formal takes a set (§6.21): a named one (`S := { p | … }`) or an instance of a set family (`std.sets.Sphere(c, r: 5mm)`), which is the set — **[0.213]** written by name or in place: a set literal (`Grow({ x | x distance(<= 2mm) c }, d: 1mm)`) or a call of a component standing whole as the argument (`Join(std.sets.Segment(a, b), std.sets.Segment(c, d))`, one inside another's alike) is the set an anonymous instance of it is, as if named on the line before; a set's surface (`boundary(S.side)`) is not one yet. It is given by position, as an entity is, and used in the body by its name wherever a set may stand (`p coincident s`, `p in s`, `distance(p, s)`). A named set given to a `group` formal and a group given to a `set` formal are each **E103** at the argument; a family's instance is both a set and an instance, so it fills either. A `Side` is one of the words `left` and `right` (§9.2) and is not a number: it may be passed on to another instance and written in a selector, and nothing else.
 
 **[0.17] Which way is a word, not a sign.** A distance measured **from a line** — a point to a line, a line to a line — is a **magnitude**: its solution set is *both* sides, and which one a solver finds is the seed's business (P3), as it is in every other sketcher. A negative one is an error (**E040**) wherever the number comes from, including a component's argument, since the kernel cannot tell one side from the other and the minus therefore said nothing a drawing could show. A statement that must pin a side writes the word — `p distance(12, side: left) ax`, left being of the line's own `p1 → p2` — and so does a tangency (`side: left | right`, which was `side: -1`). Where a sign is *arithmetic* rather than a convention — the run and the rise, signed from the first point to the second, and the directed angle of §9.4 — it stays a sign, because a component computes it from coordinates it is given; each gains the word that says the same thing in the open (`along: right | left | up | down`, `sense: cw | ccw`), and a document SHOULD prefer it. A component takes a side as a value of the type **`Side`** (`s: Side`, `side: s`), which is a word and not a number: encoded as ±1 it would put the unreadable idiom back one level down, inside every helper.
 
@@ -398,7 +420,7 @@ param beta: Angle hint(30deg)       // an input nothing binds: an unknown of the
 
 A definition whose value is a number introduces a named definitional value. Values are evaluated at elaboration time when all inputs are `Int`/literal, otherwise they are definitional scalars — affine in an unknown when they read one (`q := 2 * beta`).
 
-**[0.41]** `param` before a definition marks one of the document's **inputs**: the numbers it is drawn from, and the one kind a host may give another value. Its type (`Length`, `Angle`, `Scalar`, `Int`) is optional where it has a value, which is then checked against it and carries it (`param w: Length := 60` is a length); a mismatch is **E103**. An input with no value is an **unknown** of the drawing, as a component's unbound formal is: it MUST state its type, which is `Length`, `Angle` or `Scalar` (a count is never an unknown) — **E040** otherwise — and its seed is its own `hint(E)`, the one keyless hint clause, which a solve writes back as it writes a point's. A seed on an input with a value is **E040**. `param` stands at the top of a document or its `preview` (a component's inputs are its formals; a block's copies share the document's — both refused where written), and a module's input MUST have a value (**E040**): a module's numbers are read by documents that do not draw it. A value reads an input as it reads any value.
+**[0.41]** `param` before a definition marks one of the document's **inputs**: the numbers it is drawn from, and the one kind a host may give another value. Its type (`Length`, `Angle`, `Scalar`, `Int`, or **[0.244]** a quantity, §3.3) is optional where it has a value, which is then checked against it and carries it (`param w: Length := 60` is a length); a mismatch is **E103**. An input with no value is an **unknown** of the drawing, as a component's unbound formal is: it MUST state its type, which is `Length`, `Angle` or `Scalar` (a count is never an unknown, nor is a quantity) — **E040** otherwise — and its seed is its own `hint(E)`, the one keyless hint clause, which a solve writes back as it writes a point's. A seed on an input with a value is **E040**. `param` stands at the top of a document or its `preview` (a component's inputs are its formals; a block's copies share the document's — both refused where written), and a module's input MUST have a value (**E040**): a module's numbers are read by documents that do not draw it. A value reads an input as it reads any value.
 
 **[0.139] A parameter that runs.** `param t: Angle over (A, B)` declares a **parameter**: a number that runs over the interval from `A` to `B`, neither a value nor an unknown. It MUST state its type, `Length`, `Angle` or `Scalar`, and MUST NOT have a value (`:=`) or a seed (`hint(…)`) — each a syntax error. `A` and `B` are numbers of that type, read over the values in scope as a value is, finite and not reading an unknown, and `A < B` (**E103** otherwise). It stands where an input stands. **[0.181]** A module's is its drawing's, and is not drawn where the module is used (§14.4): a component sees none, so a file that declares one beside the drawing reading it is used as it stands (*through 0.180 it was **E040***). A parameter contributes no unknown. **[0.142]** A dimension of the document's own relations may read it (through 0.141 nothing did, **E103**), and the relation then **holds for every value of it**, as every other relation of the drawing does: the drawing is a function of the parameter, drawn at the interval's start `A`, where the parameter is held. A value is worked out once and does not run, so a value reading a parameter is **E103**; a component sees none (pass a number). The drawing is **followed** along the parameter from `A` (continuation): each station solved from where the stations before it carry it, so the branch it stands on at `A` (a linkage's assembly mode) is carried, until `B` or a **singular instant**, where two branches meet — where no drawing stands past it the motion turns back, and where one does two branches cross — and the march stops there, saying which; past it the branch is no longer the drawing's to choose. The drawing must be held at `A`: a freedom left at an instant is a free *function* of the parameter, which nothing says how to move, and it is not followed. The diagnosis counts per parameter the freedom it drives — the rank the relations reading it add to every other's, `1 DOF over t` for a four-bar's crank — and says that what freedom is left beside it is a free function of it. It is the one notion of which a face family's running number (§6.9), the formals a traced body runs over (§6.5) and the interval of a motion's roll a reading states (§6.14, §6.15) are uses — each as it was, its meaning unchanged.
 
@@ -661,8 +683,11 @@ round), said of a point standing in space, **draws the point in `P`**: it is `p 
 said as a relation, and the two are one statement with the same rows — the point has `P`'s two
 coordinates, and every relation over it reads as one of `P`'s points' (`p distance(25) a`, with
 `a` drawn in `P`, is `P`'s own distance). `l coincident P` draws each end of `l` not yet in `P`
-there. A point standing in space is drawn in the first plane a statement puts it on; put on a
-second, it is held there by a row in space. **[0.74]** A point its declaration draws in a plane —
+there. **[0.252]** A point standing in space that statements put on **two** planes is drawn in
+neither: each statement holds it by a row in space, whichever is written first (P2), and `in P, G`
+is what draws it in both. One on a curve drawn in a plane is drawn in that plane, whatever others
+it is put on. *Through 0.251 the first statement drew it and the others were rows, so swapping two
+lines changed which plane its relations were read in.* **[0.74]** A point its declaration draws in a plane —
 its own `in`, or an `in` block around it — said on another, `p coincident P`, is **drawn there
 too**, as `in P, G` draws it (below): `gear.M coincident q` draws the point another component
 declares in a plane only this one knows, and what is drawn in `q` reads it there. The other way
@@ -4050,7 +4075,7 @@ sym_item       = IDENT | "(" IDENT { "," IDENT } ")" ;
 set_lit        = "{" IDENT "|" statement { ( ";" | NEWLINE ) statement } "}" ;  (* §6.21 [0.49] *)
 formals        = formal { "," formal } ;
 formal         = IDENT ":" type [ "in" IDENT ] ; (* [0.95] a point formal's plane *)
-type           = "Int" | "Scalar" | "Length" | "Angle" | "Side"      (* §4.1 [0.17] *)
+type           = num_type | "Side"                                   (* §4.1 [0.17] *)
                | "group"                                             (* §8.1 [0.35] *)
                | "set"                                               (* §4.1, §6.21 [0.71] *)
                | ekw | "curve"    (* an entity, in either case: `f: plane`, `p: Point`; `Frame`
@@ -4089,7 +4114,11 @@ beam           = "beam" "(" ref { "," ref } { "," IDENT ":" expr } ")" [ "of" re
 role           = "private" | "construction" | "centerline" ;      (* once each, §13.3 *)
 input          = "param" IDENT [ ":" num_type ] [ ":=" expr ] [ hint_clause ] ;
                  (* §6.3 [0.41]: with no value an unknown, its type stated, seeded by `hint(E)` *)
-num_type       = "Int" | "Scalar" | "Length" | "Angle" ;
+num_type       = "Int" | "Scalar" | "Length" | "Angle" | quantity ;
+quantity       = "Mass" | "Time" | "Current" | "Frequency" | "AngularSpeed" | "Speed"
+               | "Force" | "Torque" | "Energy" | "Power" | "Voltage" | "Resistance"
+               | "Pressure" | "Density" | "Flux" | "FluxDensity" | "Area" | "Volume" ;
+                 (* §3.3 [0.244] *)
 group          = "{" member { "," member } "}" ;                  (* §8.1 [0.35] [0.36] *)
 member         = IDENT ":" ( expr | group | list ) ;
 vector         = "(" expr "," expr [ "," expr ] ")" ;      (* [0.45]: members x, y, z *)

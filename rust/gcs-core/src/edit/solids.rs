@@ -374,7 +374,9 @@ fn reworded(prog: &Program, solid: syntax::StmtId,
     let said = prog.resolve_component(&inst.component.text, None).ok()
         .and_then(|k| prog.components.get(k))
         .and_then(|c| said(c.set.as_ref()?, &binding(c, inst)));
-    let Some((was, face)) = said else {
+    // (a motion's sweep has no extent of a face either)
+    let said = said.filter(|s| !matches!(s.sweep, syntax::Sweep::Swept { .. } | syntax::Sweep::Rolled { .. }));
+    let Some(crate::flatten::said::Said { sweep: was, of: face, .. }) = said else {
         return Some(Err("that solid is a set no sweep of a face says: change it where it is \
                          written".into()));
     };

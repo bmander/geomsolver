@@ -1130,6 +1130,18 @@ fn across_views(
             // a selector that says nothing there is said at its key, a word with no meaning there
             // at the statement
             let at = key.and_then(|k| r.written.and_then(|w| w.key_span(k)));
+            // a direction of the view at hand, over an origin that is another's
+            let ents: Vec<EntRef> = args.iter()
+                .filter_map(|a| match a { CArg::Ent(e) => Some(*e), _ => None }).collect();
+            let named = |e: EntRef| cx.map.name_of(e).map(|n| crate::vocab::public_path(n))
+                // a frame's own datum, bound under no name its body says
+                .or_else(|| cx.map.keys().filter(|(_, x)| *x == e)
+                    .find_map(|(k, _)| Some(format!("std.{}", crate::flatten::frame_datum(k)?.1))));
+            let meant = match key {
+                Some(_) => None,
+                None => super::reading::origin_of_another(&cx.sk, &ents, &named),
+            };
+            let message = message + &meant.unwrap_or_default();
             cx.diags.push(Diag::within(
                 if key.is_some() { Code::E040 } else { Code::E062 },
                 at.unwrap_or(st.span),
@@ -1787,8 +1799,11 @@ fn no_direction(what: &str) -> String {
 /// exactly a name worked out; a named dimension keeps its name already.  Read off the source at
 /// the argument's span, so only where that span is the document's own text: a statement of the
 /// root, or of a component body written in this file — a module's span indexes a text this is
-/// not.  An instance's body draws its formula over the formals, true of every instance, so
-/// `design.module` reads as itself and not as the 2 one caller passed; no module path is taken
+/// not.  A body's number that is one of its formals alone is the call's, and is drawn as the call
+/// writes it (`Ring(o, r: w)` draws `R w`, #143) whatever file the body is in, one left to its
+/// default as the number; the formal's name says nothing at the call.  Any other formula in an
+/// instance's body is drawn over the formals, true of every instance, so `design.module` reads as
+/// itself and not as the 2 one caller passed; no module path is taken
 /// off it, since a closed body names no module's number and `design` there is a formal.  A copy
 /// of a block keeps its numbers: its copies share a label, and `repeated` would draw one of them.
 fn written(
@@ -1804,6 +1819,17 @@ fn written(
         Some(Arg::Dim { text, span }) if k.is_dimension() => Some((text, *span)),
         _ => None,
     })?;
+    let as_called = doc.span_text(span).and_then(|was| doc.calling(&st.path, was));
+    if let Some((inst, formal)) = as_called {
+        match inst.given(&formal.name.text) {
+            Some(at) => {
+                let was = doc.span_text(at)?.trim();
+                return (was != text.trim()).then(|| unqualified(was, doc));
+            }
+            None if formal.default.is_some() => return None,
+            None => {}
+        }
+    }
     if !doc.owns(span) {
         return None;
     }
