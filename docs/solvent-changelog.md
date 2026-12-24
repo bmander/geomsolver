@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.292] More sets are drawn from a point on them** (#106). A curve is now followed where the body puts
+its point, or a point of its own, on a drawn spline or curve (`{ p | p coincident s }`, a spline
+raised by 5mm), where it measures from a set by a foot (2mm off a cone), and where the point is drawn
+in a frame with axes of its own. A curve's ends are ends of the set. Through 0.287 each was refused by
+name.
+
 **[0.287] A set is drawn from a point on it** (#106). Where `q in S` puts a point on a set, or `l
 tangent S` a contact, the curve the set is there is drawn: an ellipse written by its distances, the
 circle a view cuts from a sphere, the curve two spheres meet in. Nothing new is written. The curve is

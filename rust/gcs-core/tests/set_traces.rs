@@ -219,11 +219,126 @@ fn a_surface_and_a_lone_place_are_refused_by_name() {
                           ax := line(a, b)\nC := { p |\n  g := line(a, p)\n  ax angle(<= 30deg) g\n}\n\
                           S := { p | p distance(2mm) C }\n\
                           q := point hint((14, 3, 19))\nq in S\n");
-    assert!(matches!(&p, Err(Why::Unread(m)) if m.contains("which way another set runs")), "{p:?}");
+    assert_eq!(p, Err(Why::Surface));
     let (_, _, p) = only("c := point\nd := point\nfix((0, 0, 0)) c\nfix((10, 0, 0)) d\n\
                           S := { p | p distance(20mm) c; p distance(10mm) d }\n\
                           q := point hint((20, 0, 0))\nq in S\n");
     assert_eq!(p, Err(Why::Alone));
+}
+
+/// The cone of a half-angle of 30 degrees about the line from `apex` to the middle of the drawing,
+/// and a set 2mm from it, read in the plane `z = 0`.
+fn off_a_cone(apex: &str, from: &str, seed: (f64, f64)) -> String {
+    format!("use std\na := point\nb := point\nfix({apex}) a\nfix((0, 0, 0)) b\nax := line(a, b)\n\
+             C := {{ p |\n  g := line(a, p)\n  ax angle(<= 30deg) g\n}}\n\
+             S := {{ p | p distance(2mm) {from} }}\nP := plane(u: std.x, v: std.y)\n\
+             q := point in P hint({seed:?})\nq in S\n")
+}
+
+/// Twice the area a closed curve in `z = 0` runs round, positive counter-clockwise.
+fn area(p: &Piece) -> f64 {
+    p.pts.windows(2).map(|w| cross(w[0], w[1])[2]).sum()
+}
+
+/// **A distance from a set whose number is no distance** is read by a foot on it, square to it along
+/// two directions there: the foot and both directions go round with the point, wherever the plane
+/// they span turns, and the way round is one whichever axis the drawing gauged them by.
+#[test]
+fn a_set_offset_by_a_foot_is_traced_all_the_way_round() {
+    let (cos, tan) = (30f64.to_radians().cos(), 30f64.to_radians().tan());
+    for (from, r) in [("C", 30.0 * tan + 2.0 / cos), ("{ r | r not in C }", 30.0 * tan - 2.0 / cos)] {
+        let mut ways = Vec::new();
+        for k in 0..8 {
+            let t = std::f64::consts::TAU * (k as f64 + 0.3) / 8.0;
+            let seed = (r * t.cos(), r * t.sin());
+            let (_, sk, p) = curve(&off_a_cone("(0, 0, -30)", from, seed));
+            assert_eq!(p.ends, Ends::Closed);
+            held(&sk, &p, |w| norm(w) - r);
+            close_to(p.length(), std::f64::consts::TAU * r, 1e-2);
+            ways.push(area(&p) > 0.0);
+        }
+        ways.dedup();
+        assert_eq!(ways.len(), 1, "{from}: the way round is one, wherever it is started");
+    }
+    // leaning, no circle: the distance itself, read off the axis
+    let (_, sk, p) = curve(&off_a_cone("(0, 12, -30)", "C", (14.0, 13.0)));
+    let l = (12f64 * 12.0 + 900.0).sqrt();
+    held(&sk, &p, |w| {
+        let v = sub(w, [0.0, 12.0, -30.0]);
+        let z = dot(v, [0.0, -12.0 / l, 30.0 / l]);
+        (dot(v, v) - z * z).sqrt() * cos - z * 0.5 - 2.0
+    });
+    close_to(p.length(), 142.71316, 1e-2);
+}
+
+/// Where the foot comes to the cone's apex there is no plane for it to be square to.
+#[test]
+fn an_offset_set_is_refused_where_its_foot_has_no_way() {
+    let src = off_a_cone("(0, 0, -30)", "C", (14.0, 0.0)).replace("point in P", "point in std.front");
+    let (_, _, p) = only(&src);
+    let Err(Why::Crossing(at)) = p else { panic!("{p:?}") };
+    // 2mm square from the apex to the generator
+    assert!(distance(at, [3f64.sqrt(), 0.0, -31.0]) < 0.1, "{at:?}");
+}
+
+/// A set of places on a drawn curve, or of a point the body puts on one: from end to end of it, over
+/// every span of a spline, and round a curve that closes.
+#[test]
+fn a_place_on_a_curve_runs_to_the_curves_ends() {
+    let spline = "use std\nin std.front {\n  a := point\n  b := point\n  c := point\n  d := point\n  \
+                  e := point\n  f := point\n  g := point\n}\nfix((0, 0)) a\nfix((20, 30)) b\n\
+                  fix((40, -30)) c\nfix((60, 30)) d\nfix((80, -20)) e\nfix((100, 40)) f\n\
+                  fix((120, 0)) g\ns := spline(a, b, c, d, e, f, g)\n";
+    let up = "S := { p |\n  h := point in std.front hint((40, 0))\n  h coincident s\n  k := line(h, p)\n  \
+              vertical k\n  p distance(5mm) h\n}\nq := point in std.front hint((60, 5))\nq in S\n";
+    let on = "S := { p | p coincident s }\nq := point in std.front hint((40, 0))\nq in S\n";
+    let mut lengths = Vec::new();
+    for (body, rise) in [(on, 0.0), (up, 5.0)] {
+        let (_, _, p) = curve(&format!("{spline}{body}"));
+        assert_eq!(p.ends, Ends::Open { back: Stop::Bound, on: Stop::Bound });
+        let mut ends = [p.pts[0], *p.pts.last().unwrap()];
+        ends.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        for (at, x) in ends.iter().zip([0.0, 120.0]) {
+            // the front stands on x and z
+            assert!(distance(*at, [x, 0.0, rise]) < 1e-5, "{at:?}");
+        }
+        lengths.push(p.length());
+    }
+    close_to(lengths[0], lengths[1], 1e-2);
+
+    let lobe = "use std\ncomponent Lobe(o: point, a: Length, b: Length, u: Angle) {\n  \
+                p := point(x: o.x + (a + b*cos(3*u))*cos(u), y: o.y + (a + b*cos(3*u))*sin(u))\n}\n\
+                o := point in std.front\nfix((0, 0)) o\n\
+                lobe := trace(Lobe(o, a: 30mm, b: 5mm).p over u in (0, 360))\n\
+                S := { p | p coincident lobe }\nq := point in std.front hint((-25, -3))\nq in S\n";
+    let (_, _, p) = curve(lobe);
+    assert_eq!(p.ends, Ends::Closed);
+    close_to(p.length(), 199.84482, 1e-2);
+}
+
+/// Points on one curve of places draw it once, wherever along it each stands.
+#[test]
+fn two_places_on_one_curve_draw_it_once() {
+    let (_, sk) = read_solved(&format!("{FRONT}c := point in std.front\nd := point in std.front\n\
+        fix((0, 0)) a\nfix((30, 40)) b\nfix((60, -40)) c\nfix((90, 0)) d\ns := spline(a, b, c, d)\n\
+        S := {{ p | p coincident s }}\nq := point in std.front hint((10, 9))\nq in S\n\
+        r := point in std.front hint((80, -9))\nr in S\n"));
+    assert_eq!((sk.set_uses.len(), pieces(&sk).len()), (2, 1));
+}
+
+/// A point drawn in a frame with axes of its own is read along them, where the frame stands.
+#[test]
+fn a_point_in_a_frame_is_read_along_its_axes() {
+    let src = "use std\nf := frame\nfix(dir == (0, 1, 0)) f.u\nfix(dir == (0, 0, 1)) f.v\n\
+               fix(origin == (10, 20, 30)) f\nc := point\nd := point\nfix((10, 20, 30)) c\n\
+               fix((30, 20, 30)) d\nS := { p | p distance(30mm) c; p distance(30mm) d }\n\
+               q := point in f hint((20, 20, 10))\nq in S\n";
+    let (e, sk, p) = curve(src);
+    assert!(sk.points[ent(&e, "q").i()].chart.is_some(), "along the frame's axes");
+    assert_eq!(p.ends, Ends::Closed);
+    held(&sk, &p, |w| w[0] - 20.0);
+    close_to(p.length(), std::f64::consts::TAU * 800f64.sqrt(), 1e-2);
+    assert!(distance(p.pts[0], sk.world_point(ent(&e, "q").i())) < 1e-6);
 }
 
 /// A tangency's contact is a point on the set; where it stands on its line is none of the set's.
@@ -263,6 +378,14 @@ fn a_traced_set_is_drawn_saved_and_copied() {
     let (copy, _) = gcs_core::graft::rebuild(&sk, &|_| true, &[]);
     assert_eq!(of(&copy), vec![pts]);
     // short of a statement it is of a larger set, so it goes
+    // and one read by a foot and the directions it is square to
+    let (_, cone) = read_solved(&off_a_cone("(0, 0, -30)", "C", (14.0, 13.0)));
+    let was = traced(&cone, 0).as_ref().clone().unwrap().length();
+    let read = gcs_core::io::from_json(&gcs_core::io::to_json(&cone)).unwrap();
+    let (kept, _) = gcs_core::graft::rebuild(&cone, &|_| true, &[]);
+    for sk in [&read, &kept] {
+        close_to(traced(sk, 0).as_ref().clone().unwrap().length(), was, 1e-6);
+    }
     let (less, _) = gcs_core::graft::rebuild(&sk, &|_| true, &[sk.set_uses[0].rows[0]]);
     assert!(less.set_uses.is_empty());
     // and with its point out of sight, it is

@@ -13,9 +13,10 @@
 //!   leads to; `elsewhere` looks for them and a report says where one is, and a point put there
 //!   draws it.
 //! - *Where the parameter starts, and which way it runs*: at `q`, as length along the curve; and the
-//!   way that keeps the body's statements oriented — in a plane, what the statement measures falls
-//!   to its left, so a disc's edge runs counter-clockwise; in space, along the cross product of the
-//!   statements' gradients in the order written.  Neither is chosen by a comparison, so neither
+//!   way that keeps the body's statements oriented — in a plane, what a single statement measures
+//!   falls to its left, so a disc's edge runs counter-clockwise; in space, along the cross product of
+//!   two statements' gradients in the order written; and with geometry the body makes, by the same
+//!   determinant over all of it.  Neither is chosen by a comparison, so neither
 //!   jumps: both move as smoothly as `q` and the set do, however a dimension changes.
 //! - *Closed or open*: closed where the march comes back to `q`, met there exactly.  Open otherwise,
 //!   each end where a bound of the body stops it (a turn, `>=`), or where it runs on past the
@@ -25,6 +26,8 @@
 //!   nothing says which is the set's, so none is guessed: it is refused, with the place.
 //! - *Held*: every place kept satisfies the body's own statements (`HELD`) and its bounds.  The
 //!   march proposes; the predicate is the set.
+//! - *What the body makes* goes with the point: points and circles of its own, places on curves, and
+//!   the directions along a set a foot on it is square to (`Spread`).
 //! - A **surface** is not traced (`Why::Surface`).
 
 use std::cell::RefCell;
@@ -34,7 +37,7 @@ use std::rc::Rc;
 #[allow(unused_imports)]
 use crate::fmath::Det;
 use crate::constraints::{Arg, Constraint};
-use crate::kernels::{kernel, KernelKey};
+use crate::kernels::KernelKey;
 use crate::linalg::{lu_det_sign, lu_factor, lu_solve, min_norm_solve, norm, svd, Mat};
 use crate::model::{orientation_xy, EntKind, EntRef, SetUse, Sketch};
 use crate::space::{add, distance, dot as dot3, scale, sub};
@@ -110,6 +113,8 @@ pub struct Piece {
     pub ends: Ends,
     /// As far as it was followed: past `pts` where a side runs on and is cut.
     followed: Vec<P3>,
+    /// The unknowns at each place of `followed`.
+    states: Vec<Vec<f64>>,
 }
 
 impl Piece {
@@ -154,6 +159,9 @@ struct Row<'s> {
     v: Vec<f64>,
     cols: Vec<(usize, Moves)>,
     unit: f64,
+    /// The spline it holds a point on, whose columns are those of the span its place is in, and the
+    /// number that place is.
+    spline: Option<(usize, u32)>,
 }
 
 /// A condition on where the point may be: the way three points turn, or a statement's bound.
@@ -161,17 +169,36 @@ enum Limit<'s> {
     /// The other two in the plane `basis`, and the sign the point's height over them has.
     Turn { basis: crate::plane::Basis, a: (f64, f64), b: (f64, f64), sign: f64 },
     Bound { c: &'s Constraint },
+    /// The unknown that is a place on a drawn curve, between the curve's ends.
+    Place { k: usize, lo: f64, hi: f64 },
+}
+
+/// Two directions along a set at a point of the body (`Toward::Chart`), as the unknowns' columns:
+/// the point's three, and everything the direction moves.  Any two that span the set's tangent
+/// plane say the same, so a place holds the pair to what it already is made square and of unit
+/// length (`Local::squared`): no axis of the world gauges them, and none is ever square to them.
+struct Spread {
+    point: [[usize; 3]; 2],
+    /// The derivative each of the first direction's rows states, and every column it moves by.
+    along: usize,
+    moved: [Vec<usize>; 2],
 }
 
 /// A use of a set as a system of its own.  The unknowns, each a length, are the point's own numbers
 /// — two where it is drawn in a plane, three in space — then what the solve moves of anything the
-/// body makes; everything else is held where it stands.
+/// body makes, the places on curves its statements find, and the directions along a set they read;
+/// everything else is held where it stands.
 struct Local<'s> {
     sk: &'s Sketch,
     rows: Vec<Row<'s>>,
     limits: Vec<Limit<'s>>,
     /// The number each unknown is, and the length one unit of it is worth.
     unknowns: Vec<(u32, f64)>,
+    /// How many of them are the point's and what the body makes: what says two places are one.
+    firm: usize,
+    /// How many come before the ways things move along a set, which no document keeps.
+    placed: usize,
+    spreads: Vec<Spread>,
     /// Every number of the drawing the unknowns move.
     moves: BTreeMap<u32, Moves>,
     /// Where the point stands in space: `o + Σ z[k] · axes[k]`.
@@ -192,9 +219,13 @@ struct Heading {
 
 /// Where point `q`'s own numbers put it in space: an origin and an axis for each.
 fn frame_of(sk: &Sketch, q: usize) -> Result<(P3, Vec<P3>), Why> {
-    if sk.points[q].chart.is_some() || sk.twin_group(q).len() > 1 {
-        let m = "a point of it is drawn in more than one plane, or in a frame";
-        return Err(Why::Unread(m.into()));
+    if sk.twin_group(q).len() > 1 {
+        return Err(Why::Unread("a point of it is drawn in more than one plane".into()));
+    }
+    // a frame's point: along its u, up and out, the frame held where it stands
+    if let Some(f) = sk.points[q].chart {
+        let b = sk.basis(f as usize);
+        return Ok((b.o, vec![b.u, b.v, b.normal()]));
     }
     if sk.points[q].z.is_some() {
         return Ok(([0.0; 3], vec![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]));
@@ -242,22 +273,94 @@ impl<'s> Local<'s> {
                 moves.insert(x[k], m);
             }
         }
+        let firm = unknowns.len();
         let size = sk.extent();
         let mut rows = Vec::new();
         let mut limits = Vec::new();
+        for c in &stated {
+            for p in c.aux_params() {
+                if moves.contains_key(&p) || sk.params[p as usize].fixed {
+                    continue;
+                }
+                let (lo, hi) = place_of(sk, c, p)?;
+                let unit = sk.params[p as usize].scale;
+                if lo.is_finite() {
+                    limits.push(Limit::Place { k: unknowns.len(), lo: lo * unit, hi: hi * unit });
+                }
+                moves.insert(p, Moves { at: 0.0, by: vec![(unknowns.len(), 1.0 / unit)] });
+                unknowns.push((p, unit));
+            }
+        }
+        let mut duals: Vec<usize> = stated.iter().filter_map(|c| c.along).collect();
+        duals.sort_unstable();
+        duals.dedup();
+        let placed = unknowns.len();
+        let mut spreads: Vec<Spread> = Vec::new();
+        for &d in &duals {
+            let dual = &sk.duals[d];
+            let chart = matches!(dual.toward, crate::model::Toward::Chart { .. });
+            let point = sk.lifted_cols(dual.point).filter(|_| chart);
+            let first = unknowns.len();
+            for (&p, &t) in &dual.tangent {
+                // one gauged by the drawing is free here; one no row reads is not there
+                let gauged = point.is_some_and(|x| x.contains(&p));
+                if sk.params[t as usize].fixed && !gauged {
+                    continue;
+                }
+                let unit = size * sk.params[p as usize].scale;
+                moves.insert(t, Moves { at: 0.0, by: vec![(unknowns.len(), 1.0 / unit)] });
+                unknowns.push((t, unit));
+            }
+            let Some(x) = point else { continue };
+            let col = |p: u32| {
+                let t = dual.tangent.get(&p)?;
+                (first..unknowns.len()).find(|&k| unknowns[k].0 == *t)
+            };
+            let (Some(a), Some(b), Some(c)) = (col(x[0]), col(x[1]), col(x[2])) else {
+                return Err(Why::Unread("it reads which way another set runs in part".into()));
+            };
+            let (point, moved) = ([a, b, c], (first..unknowns.len()).collect());
+            let k = |d: usize| match sk.duals[d].toward {
+                crate::model::Toward::Chart { k, .. } => k,
+                _ => u8::MAX,
+            };
+            match spreads.last_mut().filter(|s| {
+                k(s.along) == 0 && k(d) == 1 && s.point[1] == s.point[0]
+                    && sk.duals[s.along].point == dual.point
+            }) {
+                Some(s) => (s.point[1], s.moved[1]) = (point, moved),
+                None => {
+                    let moved = [moved, Vec::new()];
+                    spreads.push(Spread { point: [point; 2], along: d, moved });
+                }
+            }
+        }
+        if spreads.iter().any(|s| s.moved[1].is_empty()) {
+            return Err(Why::Unread("it reads one direction along another set and not both".into()));
+        }
+        // what the body makes stands where its own rows put it, and moves as they do
+        let intrinsic = sk.constraints.iter().filter(|c| {
+            c.is_intrinsic() && c.along.is_some_and(|d| duals.binary_search(&d).is_ok())
+        });
+        let stated: Vec<&Constraint> = stated.into_iter().chain(intrinsic).collect();
         for c in &stated {
             if c.bound.is_some() {
                 limits.push(Limit::Bound { c });
                 continue;
             }
-            if !matches!(c.kernel_key(sk), KernelKey::Static(_)) || !c.aux_params().is_empty() {
-                return Err(Why::Unread("it says the point is at a place on a curve, which the \
-                                        drawing solves for".into()));
+            if !matches!(c.kernel_key(sk), KernelKey::Static(_) | KernelKey::Dual(_)
+                | KernelKey::Family { .. })
+            {
+                return Err(Why::Unread("it reads a surface or a motion the drawing solves \
+                                        for".into()));
             }
             let cols = c.params(sk).iter().enumerate()
                 .filter_map(|(i, p)| Some((i, moves.get(p)?.clone()))).collect();
-            let unit = crate::fmath::powi(size, 1 - kernel(c.kernel()).degree as i32);
-            rows.push(Row { c, v: c.local_values(sk), cols, unit });
+            // a derivative's is one power of length less
+            let degree = c.kernel_in(sk).degree as i32 - c.along.is_some() as i32;
+            let unit = crate::fmath::powi(size, 1 - degree);
+            let spline = c.curve_contact().filter(|_| c.along.is_none());
+            rows.push(Row { c, v: c.local_values(sk), cols, unit, spline });
         }
         for &(t, ccw) in &u.turns {
             if t.iter().any(|&p| u.made.contains(&EntRef::point(p as usize))) {
@@ -267,7 +370,7 @@ impl<'s> Local<'s> {
         }
         let moved = stated.iter().any(|c| c.bound.is_some())
             .then(|| RefCell::new(sk.clone_with(Default::default())));
-        Ok(Local { sk, rows, limits, unknowns, moves, o, axes, moved, size })
+        Ok(Local { sk, rows, limits, unknowns, firm, placed, spreads, moves, o, axes, moved, size })
     }
 
     fn n(&self) -> usize {
@@ -276,7 +379,57 @@ impl<'s> Local<'s> {
 
     /// Where the drawing stands.
     fn home(&self) -> Vec<f64> {
-        self.unknowns.iter().map(|&(p, unit)| self.sk.params[p as usize].value * unit).collect()
+        let z = self.unknowns.iter().map(|&(p, unit)| self.sk.params[p as usize].value * unit);
+        let mut z = self.squared(z.collect());
+        // a drawing copied or read has the places and not the ways things move there: solved for
+        if self.placed < self.n() {
+            z = self.settled(&z, self.placed).unwrap_or(z);
+        }
+        // each pair of directions the one way round that the statements they differentiate give,
+        // whichever way the drawing gauged them: what the curve's own way is read against
+        let (_, j) = self.read(&z);
+        for s in &self.spreads {
+            let cols = &s.moved[0];
+            let mut at = 0;
+            let mut m: Vec<f64> = Vec::new();
+            for row in &self.rows {
+                let n = row.c.kernel_in(self.sk).n_res;
+                if row.c.along == Some(s.along) {
+                    m.extend((at..at + n).flat_map(|i| cols.iter().map(move |&k| (i, k)))
+                        .map(|(i, k)| j.row(i)[k]));
+                }
+                at += n;
+            }
+            let rows = independent(&Mat::from_vec(m.len() / cols.len(), cols.len(), m), cols.len() - 2);
+            let on = |k: usize| -> Vec<f64> {
+                let at = |c: &usize| s.point[0].iter().position(|p| p == c);
+                cols.iter().map(|c| at(c).map_or(0.0, |e| z[s.point[k][e]])).collect()
+            };
+            let mut a: Vec<f64> = rows.concat();
+            a.extend([on(0), on(1)].concat());
+            if turned(cols.len(), a) {
+                s.moved[1].iter().for_each(|&k| z[k] = -z[k]);
+            }
+        }
+        z
+    }
+
+    /// `z` with each pair of directions made square and of unit length, which they span alike.
+    fn squared(&self, mut z: Vec<f64>) -> Vec<f64> {
+        for s in &self.spreads {
+            let len = |z: &[f64], k: usize| norm(&s.point[k].map(|c| z[c]));
+            let to = |z: &mut [f64], k: usize, by: f64| s.moved[k].iter().for_each(|&c| z[c] *= by);
+            let by = self.size / len(&z, 0);
+            to(&mut z, 0, by);
+            let over = (0..3).map(|e| z[s.point[0][e]] * z[s.point[1][e]]).sum::<f64>()
+                / (self.size * self.size);
+            for (&a, &b) in s.moved[0].iter().zip(&s.moved[1]) {
+                z[b] -= over * z[a];
+            }
+            let by = self.size / len(&z, 1);
+            to(&mut z, 1, by);
+        }
+        z
     }
 
     fn world(&self, z: &[f64]) -> P3 {
@@ -293,14 +446,29 @@ impl<'s> Local<'s> {
         let n = self.n();
         let (mut r, mut j) = (Vec::new(), Vec::new());
         for row in &self.rows {
-            let mut v = row.v.clone();
-            for (i, m) in &row.cols {
+            let elsewhere;
+            let (mut v, cols, consts) = match row.spline {
+                None => (row.v.clone(), &row.cols, row.c.consts(self.sk)),
+                // the span its place is in now
+                Some((s, t)) => {
+                    let t = self.number(t, z);
+                    let span = Some(crate::curve::span_of(self.sk, s, t));
+                    let ps = row.c.params_on(self.sk, span);
+                    elsewhere = ps.iter().enumerate()
+                        .filter_map(|(i, p)| Some((i, self.moves.get(p)?.clone())))
+                        .collect::<Vec<_>>();
+                    let v = ps.iter().map(|&p| self.sk.params[p as usize].value).collect();
+                    (v, &elsewhere, row.c.consts_on(self.sk, span))
+                }
+            };
+            for (i, m) in cols {
                 v[*i] = m.value(z);
             }
-            r.extend(row.c.residual(self.sk, &v).iter().map(|x| x * row.unit));
-            for line in row.c.jacobian(self.sk, &v).chunks(v.len()) {
+            let (res, jac) = crate::kernels::eval_with(&row.c.kernel_in(self.sk), &v, &consts);
+            r.extend(res.iter().map(|x| x * row.unit));
+            for line in jac.chunks(v.len()) {
                 let mut out = vec![0.0; n];
-                for (i, m) in &row.cols {
+                for (i, m) in cols {
                     for &(k, c) in &m.by {
                         out[k] += line[*i] * row.unit * c;
                     }
@@ -308,7 +476,24 @@ impl<'s> Local<'s> {
                 j.extend(out);
             }
         }
+        // each pair of directions held as it is, square and of unit length
+        for s in &self.spreads {
+            let is = s.point.map(|x| x.map(|c| z[c] / self.size));
+            for (k, x) in s.point.iter().enumerate() {
+                for (i, g) in is.iter().enumerate() {
+                    r.push(self.size * (dot3(is[k], *g) - f64::from(i == k)));
+                    let mut out = vec![0.0; n];
+                    x.iter().zip(g).for_each(|(&c, g)| out[c] = *g);
+                    j.extend(out);
+                }
+            }
+        }
         (r, Mat::from_vec(j.len() / n, n, j))
+    }
+
+    /// The drawing's number `p` with the unknowns at `z`.
+    fn number(&self, p: u32, z: &[f64]) -> f64 {
+        self.moves.get(&p).map_or(self.sk.params[p as usize].value, |m| m.value(z))
     }
 
     /// Whether every statement holds at `z`.
@@ -318,9 +503,18 @@ impl<'s> Local<'s> {
 
     /// The nearest place on the set to `z`, by Newton's least steps, and held to its statements.
     fn onto(&self, z: &[f64]) -> Option<Vec<f64>> {
-        let mut z = z.to_vec();
+        self.settled(z, 0).filter(|z| self.holds(z))
+    }
+
+    /// Newton's least steps from `z`, the first `still` unknowns held where they are, whether the
+    /// statements hold at the last or not.
+    fn settled(&self, z: &[f64], still: usize) -> Option<Vec<f64>> {
+        let mut z = self.squared(z.to_vec());
         for _ in 0..16 {
-            let (r, j) = self.read(&z);
+            let (r, mut j) = self.read(&z);
+            for row in j.data.chunks_mut(self.n()) {
+                row[..still].fill(0.0);
+            }
             if !r.iter().chain(&j.data).all(|x| x.is_finite()) {
                 return None;
             }
@@ -333,11 +527,12 @@ impl<'s> Local<'s> {
             for (x, d) in z.iter_mut().zip(&dz) {
                 *x -= d;
             }
+            z = self.squared(z);
             if norm(&dz) <= 1e-13 * self.size.max(norm(&z)) {
                 break;
             }
         }
-        self.holds(&z).then_some(z)
+        z.iter().all(|x| x.is_finite()).then_some(z)
     }
 
     /// The way the curve runs at `z`, going on as `toward` does.
@@ -351,7 +546,9 @@ impl<'s> Local<'s> {
         if !s.converged || along <= SINGULAR {
             return None;
         }
-        let sign = if crate::linalg::dot(t, toward) < 0.0 { -1.0 } else { 1.0 };
+        // by the point's own way, which is one whatever pair of directions a place holds
+        let way = crate::linalg::dot(self.carried(t), self.carried(toward));
+        let sign = if way < 0.0 { -1.0 } else { 1.0 };
         let hold = s.s.get(n - 2).copied().unwrap_or(0.0);
         Some(Heading { t: t.iter().map(|x| x * sign / along).collect(), hold })
     }
@@ -366,6 +563,7 @@ impl<'s> Local<'s> {
                 sign * orientation_xy(a.0, a.1, b.0, b.1, x, y) / base
             }
             Limit::Bound { c } => self.margin(c, z),
+            Limit::Place { k, lo, hi } => (z[*k] - lo).min(hi - z[*k]),
         }).fold(f64::INFINITY, f64::min)
     }
 
@@ -383,6 +581,11 @@ impl<'s> Local<'s> {
             Cmp::Le => lo - r,
             Cmp::In => (r - lo).min(b.hi.unwrap_or(f64::INFINITY) - r),
         }
+    }
+
+    /// Whether every bound of the body holds at `z`, a place on one's edge held as well as the rest.
+    fn inside(&self, z: &[f64]) -> bool {
+        self.within(z) >= -HELD * self.size
     }
 
     /// The last place from `a` toward `b` that `inside` allows, on the set.
@@ -417,6 +620,26 @@ impl<'s> Local<'s> {
 
 fn between(a: &[f64], b: &[f64], s: f64) -> Vec<f64> {
     a.iter().zip(b).map(|(x, y)| x + s * (y - x)).collect()
+}
+
+/// Where the place `p` on a curve that `c` finds may be: between the curve's ends, or anywhere where
+/// it has none.
+fn place_of(sk: &Sketch, c: &Constraint, p: u32) -> Result<(f64, f64), Why> {
+    let on = c.curve_contact().map(|(s, t)| (EntRef::spline(s), t)).or_else(|| c.family_contact());
+    let Some((e, _)) = on.filter(|&(_, t)| t == p) else {
+        return Err(Why::Unread("it finds a place on what is neither a spline nor a curve".into()));
+    };
+    if sk.tied_to(p).0 != p {
+        return Err(Why::Unread("its place on a curve is a number of the drawing's".into()));
+    }
+    Ok(match e.kind {
+        EntKind::Spline => crate::curve::domain(sk, e.i()),
+        _ if sk.curve_closed(e.i()) => (f64::NEG_INFINITY, f64::INFINITY),
+        _ => {
+            let (a, b) = sk.curve_domain(e.i());
+            (a.min(b), a.max(b))
+        }
+    })
 }
 
 /// A turn of three points as a limit on where the third of them, the traced point, may be: read in
@@ -491,7 +714,7 @@ fn trace(sk: &Sketch, u: &SetUse) -> Result<Piece, Why> {
         End::Closed => {
             let pts = lengths(&on);
             let at = along(&pts);
-            return Ok(Piece { followed: pts.clone(), pts, at, ends: Ends::Closed });
+            return Ok(Piece { followed: pts.clone(), pts, at, ends: Ends::Closed, states: on });
         }
         End::Stopped(s) => s,
     };
@@ -502,7 +725,8 @@ fn trace(sk: &Sketch, u: &SetUse) -> Result<Piece, Why> {
         // it closed one way and not the other: the way it goes on is not one
         End::Closed => return Err(Why::Crossing(l.world(&z0))),
     };
-    let followed = behind.iter().rev().chain(on.iter().skip(1)).map(|z| l.world(z)).collect();
+    let states: Vec<Vec<f64>> = behind.iter().rev().chain(on.iter().skip(1)).cloned().collect();
+    let followed = lengths(&states);
     let on = cut(&l, on, stop_on);
     let mut behind = cut(&l, behind, stop_back);
     let start = behind.len() - 1;
@@ -512,17 +736,29 @@ fn trace(sk: &Sketch, u: &SetUse) -> Result<Piece, Why> {
     let mut at = along(&pts);
     let zero = at[start];
     at.iter_mut().for_each(|x| *x -= zero);
-    Ok(Piece { pts, at, ends: Ends::Open { back: stop_back, on: stop_on }, followed })
+    Ok(Piece { pts, at, ends: Ends::Open { back: stop_back, on: stop_on }, followed, states })
 }
 
 /// The null direction `t` of `j`, signed so the statements and it are right-handed: the determinant
 /// of the first independent of them, in the order written, over `t` is positive.
 fn oriented(j: &Mat, t: Vec<f64>) -> Vec<f64> {
-    let n = j.cols;
+    let mut a: Vec<f64> = independent(j, j.cols - 1).concat();
+    a.extend(&t);
+    if turned(j.cols, a) { t.iter().map(|x| -x).collect() } else { t }
+}
+
+/// Whether the `n` rows `a` are left-handed: their determinant is negative.
+fn turned(n: usize, mut a: Vec<f64>) -> bool {
+    let mut piv = Vec::new();
+    a.len() == n * n && lu_factor(n, &mut a, &mut piv) && lu_det_sign(n, &a, &piv) < 0
+}
+
+/// The first `most` rows of `j` that say something the ones before them do not.
+fn independent(j: &Mat, most: usize) -> Vec<Vec<f64>> {
     let mut picked: Vec<Vec<f64>> = Vec::new();
     let mut spanned: Vec<Vec<f64>> = Vec::new();
     for i in 0..j.rows {
-        if picked.len() + 1 == n {
+        if picked.len() == most {
             break;
         }
         let mut left = j.row(i).to_vec();
@@ -536,13 +772,7 @@ fn oriented(j: &Mat, t: Vec<f64>) -> Vec<f64> {
             picked.push(j.row(i).to_vec());
         }
     }
-    let mut a: Vec<f64> = picked.concat();
-    a.extend(&t);
-    let mut piv = Vec::new();
-    if a.len() == n * n && lu_factor(n, &mut a, &mut piv) && lu_det_sign(n, &a, &piv) < 0 {
-        return t.iter().map(|x| -x).collect();
-    }
-    t
+    picked
 }
 
 /// What the set is at `z`, where its statements leave the point more than one way to move: a surface
@@ -583,7 +813,7 @@ fn march(l: &Local, z0: &[f64], h0: &Heading) -> Result<(Vec<Vec<f64>>, End), Wh
     while out.len() < MOST {
         let to: Vec<f64> = z.iter().zip(&at.t).map(|(x, t)| x + h * t).collect();
         let next = l.onto(&to).filter(|n| {
-            let moved: Vec<f64> = n.iter().zip(&to).map(|(a, b)| a - b).collect();
+            let moved: Vec<f64> = n.iter().zip(&to).take(l.firm).map(|(a, b)| a - b).collect();
             norm(&moved) <= TURN * h
         }).and_then(|n| Some((l.heading(&n, &at.t)?, n)));
         let turned = |a: &Heading| {
@@ -619,7 +849,7 @@ fn march(l: &Local, z0: &[f64], h0: &Heading) -> Result<(Vec<Vec<f64>>, End), Wh
             out.push(z0.to_vec());
             return Ok((out, End::Closed));
         }
-        let inside = |z: &[f64]| l.within(z) >= 0.0;
+        let inside = |z: &[f64]| l.inside(z);
         if !inside(&n) {
             let end = l.last(&z, &n, &inside);
             if distance(l.world(&end), a) > HELD * l.size {
@@ -649,8 +879,8 @@ fn meets(l: &Local, z0: &[f64], t0: &[f64], z: &[f64]) -> bool {
     for _ in 0..16 {
         let (mut r, j) = l.read(&z);
         let mut a = j.data;
-        a.extend(t0);
-        r.push((0..n).map(|k| t0[k] * (z[k] - z0[k])).sum());
+        a.extend((0..n).map(|k| if k < l.firm { t0[k] } else { 0.0 }));
+        r.push((0..l.firm).map(|k| t0[k] * (z[k] - z0[k])).sum());
         let dz = if r.len() == n {
             lu_solve(n, &mut a, &mut r).then_some(r)
         } else {
@@ -658,8 +888,9 @@ fn meets(l: &Local, z0: &[f64], t0: &[f64], z: &[f64]) -> bool {
         };
         let Some(dz) = dz else { return false };
         z.iter_mut().zip(&dz).for_each(|(x, d)| *x -= d);
+        z = l.squared(z);
     }
-    let gap: Vec<f64> = z.iter().zip(z0).map(|(a, b)| a - b).collect();
+    let gap: Vec<f64> = z.iter().zip(z0).take(l.firm).map(|(a, b)| a - b).collect();
     norm(&gap) <= 1e-7 * l.size
 }
 
@@ -704,12 +935,18 @@ fn key(sk: &Sketch, u: &SetUse) -> Vec<f64> {
     for e in std::iter::once(EntRef::point(u.point as usize)).chain(u.made.iter().copied()) {
         k.extend(sk.own_params(e).iter().map(|&p| sk.params[p as usize].value));
     }
-    if let Some(f) = sk.plane_of(u.point as usize) {
+    let p = &sk.points[u.point as usize];
+    if let Some(f) = p.plane.or(p.chart).map(|f| f as usize) {
         let b = sk.basis(f);
         k.extend([b.u, b.v, b.o].concat());
     }
     for c in u.stated(sk).into_iter().flatten() {
         k.extend(c.local_values(sk));
+        // a curve is read all along it, and not at one place's span
+        k.extend(c.args.iter().filter_map(|a| match a {
+            Arg::Ent(e) if matches!(e.kind, EntKind::Spline | EntKind::Curve) => Some(*e),
+            _ => None,
+        }).flat_map(|e| sk.entity_params(e)).map(|p| sk.params[p as usize].value));
         k.extend(c.args.iter().filter(|a| matches!(a, Arg::Num(_) | Arg::Expr(_))).map(Arg::num));
         k.extend(c.bound.and_then(|b| b.hi));
     }
@@ -748,8 +985,9 @@ pub fn pieces(sk: &Sketch) -> Vec<(usize, Rc<Result<Piece, Why>>)> {
         let same = out.iter().any(|(k, piece)| {
             let v = &sk.set_uses[*k];
             v.set == u.set && sk.points[v.point as usize].plane == sk.points[u.point as usize].plane
-                && piece.as_ref().as_ref().is_ok_and(|p| p.passes(at))
-                && Local::new(sk, v).is_ok_and(|l| on(&l, at))
+                && piece.as_ref().as_ref().is_ok_and(|p| {
+                    p.passes(at) && Local::new(sk, v).is_ok_and(|l| on(&l, p, at))
+                })
         });
         if !same {
             out.push((i, traced(sk, i)));
@@ -759,13 +997,18 @@ pub fn pieces(sk: &Sketch) -> Vec<(usize, Rc<Result<Piece, Why>>)> {
 }
 
 /// Whether the place `w` in space, on the plane its point is drawn in, satisfies `l`'s statements,
-/// what its body makes going where they put it.
-fn on(l: &Local, w: P3) -> bool {
-    let (d, mut z) = (sub(w, l.o), l.home());
+/// what its body makes going where they put it from where it stood nearest by on `piece`.
+fn on(l: &Local, piece: &Piece, w: P3) -> bool {
+    let far = |i: &usize| distance(piece.followed[*i], w);
+    let Some(i) = (0..piece.followed.len()).min_by(|a, b| far(a).total_cmp(&far(b))) else {
+        return false;
+    };
+    let (d, mut z) = (sub(w, l.o), piece.states[i].clone());
     for (x, a) in z.iter_mut().zip(&l.axes) {
         *x = dot3(d, *a);
     }
-    l.onto(&z).is_some_and(|z| distance(l.world(&z), w) <= HELD.sqrt() * l.size)
+    // on the plane the point is drawn in, and what the body makes solved for with it still
+    distance(l.world(&z), w) <= HELD.sqrt() * l.size && l.settled(&z, l.axes.len()).is_some_and(|z| l.holds(&z))
 }
 
 /// **Another piece of the set**, where one is found: a place on it, within the drawing's reach of
@@ -783,7 +1026,7 @@ pub fn elsewhere(sk: &Sketch, i: usize, piece: &Piece) -> Option<P3> {
             let c = (k / m.pow(e as u32) % m) as f64 / (m - 1) as f64;
             z[e] += (2.0 * c - 1.0) * REACH * l.size;
         }
-        let Some(z) = l.onto(&z).filter(|z| l.within(z) >= 0.0) else { continue };
+        let Some(z) = l.onto(&z).filter(|z| l.inside(z)) else { continue };
         let w = l.world(&z);
         let away = distance(w, w0);
         // what an open piece was cut at runs on past it, and is no other

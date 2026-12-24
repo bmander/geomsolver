@@ -1990,7 +1990,8 @@ drawing; it means what its uses say:
   the set `q` stands on is drawn, in `q`'s plane or in space, with nothing more to write. So an
   ellipse is its construction with a point on it, and `{ p | p distance(30mm) c; p distance(30mm)
   d }` is the circle two spheres meet in. `ccw(a, b, p)` or a bound beside the equality (`p in near`)
-  makes it an arc. A second piece needs a point of its own; `solventc` says where one is, how long
+  makes it an arc. The body may put a point on a spline or a traced curve, or measure from a cone.
+  A second piece needs a point of its own; `solventc` says where one is, how long
   each curve is, and why a set is not drawn (a surface; a place where branches cross).
 
 **The library's sets** (`use std.sets`) are regions, and draw nothing; each is a centre or a line
