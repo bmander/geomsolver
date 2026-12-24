@@ -19,10 +19,9 @@ pub(super) struct Forward {
     attempts: Vec<(usize, Option<Hit>)>,
 }
 
-pub(super) struct Midpoints<'a> {
+pub(super) struct Midpoints {
     ray: Ray,
     line: Line,
-    seeds: Vec<&'a Seed>,
     pub(super) hits: Vec<Hit>,
 }
 
@@ -155,16 +154,14 @@ impl Envelope<'_> {
         p: V,
         d: V,
         forward: Option<&Forward>,
-    ) -> Result<Midpoints<'_>, KernelError> {
+    ) -> Result<Midpoints, KernelError> {
         let ray = Ray::new(p, d);
         let line = Line::new(p, d).ok_or_else(|| KernelError::failed("zero line direction"))?;
         let mut saved = forward
             .filter(|f| f.ray == Some(ray))
             .map_or(&[][..], |f| f.attempts.as_slice());
         let mut hits = Vec::new();
-        let mut seeds = Vec::new();
         self.index.visit(line, f64::NEG_INFINITY, |id, s| {
-            seeds.push(s);
             // Both traversals visit leaves in index order. Only consume
             // an exact match, and rerun the usual proximity filter.
             let result = match saved.split_first() {
@@ -179,29 +176,21 @@ impl Envelope<'_> {
             }
         });
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-        Ok(Midpoints {
-            ray,
-            line,
-            seeds,
-            hits,
-        })
+        Ok(Midpoints { ray, line, hits })
     }
 
     pub(super) fn events_from(
         &self,
         p: V,
         dir: V,
-        first: Option<Midpoints<'_>>,
+        first: Option<Midpoints>,
     ) -> Result<Vec<Hit>, KernelError> {
         let ray = Ray::new(p, dir);
         if let Some(hits) = self.retries.events.get(&ray) {
             return Ok(hits);
         }
         let Midpoints {
-            line,
-            seeds,
-            mut hits,
-            ..
+            line, mut hits, ..
         } = match first {
             Some(pass) if pass.ray == ray => pass,
             _ => self.midpoints(p, dir, None)?,
@@ -209,18 +198,9 @@ impl Envelope<'_> {
         if balanced(&hits, dir) {
             return Ok(hits);
         }
+        let seeds = self.index.crossed(line);
         for s in &seeds {
-            for i in 0..8 {
-                if (0..3).any(|k| s.lo[k] == s.hi[k] && i & (1 << k) != 0) {
-                    continue;
-                }
-                let x = [0, 1, 2].map(|k| {
-                    s.lo[k] + (s.hi[k] - s.lo[k]) * if i & (1 << k) == 0 { 0.08 } else { 0.92 }
-                });
-                if let Some(h) = self.solve(s, line, x) {
-                    self.push_event(&mut hits, h);
-                }
-            }
+            self.solve_corners(s, line, |h| self.push_event(&mut hits, h));
         }
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         if !balanced(&hits, dir) {
@@ -298,7 +278,13 @@ mod tests {
                     let cold = env.midpoints(p, dir, None).unwrap();
                     let hot = env.midpoints(p, dir, Some(&forward)).unwrap();
                     if dir == d {
-                        behind += cold.seeds.len() - forward.attempts.len();
+                        let line = Line::new(p, d).unwrap();
+                        let count = |low| {
+                            let mut n = 0;
+                            env.index.visit(line, low, |_, _| n += 1);
+                            n
+                        };
+                        behind += count(f64::NEG_INFINITY) - count(-env.tol * 1e9);
                     }
                     let bits = |hits: &[Hit]| hits.iter().copied().map(witness).collect::<Vec<_>>();
                     assert_eq!(bits(&cold.hits), bits(&hot.hits));

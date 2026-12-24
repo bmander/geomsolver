@@ -46,7 +46,54 @@ pub(super) fn unwrap_edge(e: &crate::topo::Edge, t: f64) -> f64 {
     t
 }
 
+/// What `solve` evaluates first, at a start shared by many cells: the pose
+/// by all of a time slab, the source by all slabs of a patch or a curve.
+#[derive(Clone, Copy)]
+pub(super) struct Known<'a> {
+    pub pose: &'a Motion,
+    pub source: Option<&'a Source>,
+}
+#[derive(Clone, Copy)]
+pub(super) enum Source {
+    /// Position with first and second derivatives.
+    Patch([V; 6]),
+    /// Position and tangent.
+    Curve(V, V),
+}
+
+/// How far across a cell its corner starts lie.
+pub(super) const CORNERS: [f64; 2] = [0.08, 0.92];
+pub(super) fn corner(lo: f64, hi: f64, side: usize) -> f64 {
+    lo + (hi - lo) * CORNERS[side]
+}
+
 impl Envelope<'_> {
+    /// Newton's method from each corner of a cell, in order.
+    pub(super) fn solve_corners(&self, s: &Seed, line: Line, mut f: impl FnMut(Hit)) {
+        let sources = self.index.corners(s);
+        let poses = self.corner_poses(s);
+        for i in 0..8 {
+            if (0..3).any(|k| s.lo[k] == s.hi[k] && i & (1 << k) != 0) {
+                continue;
+            }
+            let x = [0, 1, 2].map(|k| corner(s.lo[k], s.hi[k], i >> k & 1));
+            let known = poses.map(|poses| Known {
+                pose: &poses[i >> 2],
+                source: sources.get(i & 3),
+            });
+            if let Some(h) = self.solve_from(s, line, x, known) {
+                f(h)
+            }
+        }
+    }
+    fn corner_poses(&self, s: &Seed) -> Option<&[Motion; 2]> {
+        let [a, b] = self.span;
+        let n = self.corners.len();
+        let mid = 0.5 * (s.lo[2] + s.hi[2]);
+        let (lo, poses) = self.corners.get(((mid - a) / (b - a) * n as f64) as usize)?;
+        (*lo == [s.lo[2], s.hi[2]]).then_some(poses)
+    }
+
     pub(super) fn unwrap_face(&self, i: usize, x: &mut V) {
         let dom = &self.domains[i];
         for (k, period) in self.tool.faces()[i]
@@ -101,7 +148,18 @@ impl Envelope<'_> {
         Some((p, a, b, vel, [du, dv, dt]))
     }
 
-    pub(super) fn solve(&self, seed: &Seed, line: Line, mut x: V) -> Option<Hit> {
+    pub(super) fn solve(&self, seed: &Seed, line: Line, x: V) -> Option<Hit> {
+        self.solve_from(seed, line, x, None)
+    }
+
+    /// `solve`, with what it would evaluate at `x` if already known.
+    pub(super) fn solve_from(
+        &self,
+        seed: &Seed,
+        line: Line,
+        mut x: V,
+        mut known: Option<Known>,
+    ) -> Option<Hit> {
         let size = sub(seed.hi, seed.lo);
         // Only the first Newton iterate can use the exact midpoint.
         // Local continuation seeds carry no entry in either table.
@@ -112,54 +170,65 @@ impl Envelope<'_> {
         };
         for _ in 0..22 {
             let [u, v, t] = x;
-            let m = self.pose(t)?;
+            let known = known.take();
+            let m = match known {
+                Some(Known { pose, .. }) => *pose,
+                None => self.pose(t)?,
+            };
             let edge = matches!(seed.g, Edge(_) | Knot(..));
-            let (p, a, b, w, grad) = match seed.g {
-                Face(i) => match self.index.contacts.get(center) {
-                    Some(&(spatial, vel, grad)) => {
-                        let (p, a, b) = self.index.first[spatial];
-                        (p, a, b, vel, grad)
-                    }
-                    None => self.contact(i, x, m)?,
-                },
-                Knot(i, k, bits) => {
-                    let c = f64::from_bits(bits);
-                    let uv = if k == 0 { [c, u] } else { [u, c] };
-                    let (p, a, b) = self
-                        .index
-                        .first
-                        .get(center)
-                        .copied()
-                        .unwrap_or_else(|| self.tool.faces()[i].surface.d1(uv));
-                    (
-                        p,
-                        if k == 0 { b } else { a },
-                        Twist::body(m).velocity(p),
-                        [0.; 3],
-                        [0.; 3],
-                    )
-                }
-                Edge(i) => {
-                    let e = self.tool.edge(self.edges[i]);
-                    let EdgeCurve::Curve(c) = &e.curve else {
-                        return None;
-                    };
-                    let (p, a) = self
-                        .index
-                        .first
-                        .get(center)
-                        .map_or_else(|| c.d1(u), |&(p, a, _)| (p, a));
+            let source = known.and_then(|k| k.source);
+            let (p, a, b, w, grad) = match (seed.g, source) {
+                (Face(_), Some(Source::Patch(jet))) => self.contact_at(*jet, t, m)?,
+                (Edge(_) | Knot(..), Some(&Source::Curve(p, a))) => {
                     (p, a, Twist::body(m).velocity(p), [0.; 3], [0.; 3])
                 }
-                Start(i) | End(i) => {
-                    let (p, a, b) = self
-                        .index
-                        .first
-                        .get(center)
-                        .copied()
-                        .unwrap_or_else(|| self.tool.faces()[i].surface.d1([u, v]));
-                    (p, a, b, [0.; 3], [0.; 3])
-                }
+                _ => match seed.g {
+                    Face(i) => match self.index.contacts.get(center) {
+                        Some(&(spatial, vel, grad)) => {
+                            let (p, a, b) = self.index.first[spatial];
+                            (p, a, b, vel, grad)
+                        }
+                        None => self.contact(i, x, m)?,
+                    },
+                    Knot(i, k, bits) => {
+                        let c = f64::from_bits(bits);
+                        let uv = if k == 0 { [c, u] } else { [u, c] };
+                        let (p, a, b) = self
+                            .index
+                            .first
+                            .get(center)
+                            .copied()
+                            .unwrap_or_else(|| self.tool.faces()[i].surface.d1(uv));
+                        (
+                            p,
+                            if k == 0 { b } else { a },
+                            Twist::body(m).velocity(p),
+                            [0.; 3],
+                            [0.; 3],
+                        )
+                    }
+                    Edge(i) => {
+                        let e = self.tool.edge(self.edges[i]);
+                        let EdgeCurve::Curve(c) = &e.curve else {
+                            return None;
+                        };
+                        let (p, a) = self
+                            .index
+                            .first
+                            .get(center)
+                            .map_or_else(|| c.d1(u), |&(p, a, _)| (p, a));
+                        (p, a, Twist::body(m).velocity(p), [0.; 3], [0.; 3])
+                    }
+                    Start(i) | End(i) => {
+                        let (p, a, b) = self
+                            .index
+                            .first
+                            .get(center)
+                            .copied()
+                            .unwrap_or_else(|| self.tool.faces()[i].surface.d1([u, v]));
+                        (p, a, b, [0.; 3], [0.; 3])
+                    }
+                },
             };
             center = usize::MAX;
             let point = m.point(p);

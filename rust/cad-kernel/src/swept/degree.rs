@@ -97,6 +97,8 @@ pub struct Envelope<'a> {
     twins: Vec<Option<usize>>,
     index: index::Index,
     poses: Vec<(f64, Motion)>,
+    // Each time slab, with the poses its cells are restarted from.
+    corners: Vec<([f64; 2], [Motion; 2])>,
     retries: reuse::Retries,
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
     has_poles: bool,
@@ -192,6 +194,7 @@ impl<'a> Envelope<'a> {
             edges,
             index: index::Index::default(),
             poses: Vec::new(),
+            corners: Vec::new(),
             retries: Default::default(),
             theta_source: Default::default(),
             has_poles: tool
@@ -206,8 +209,11 @@ impl<'a> Envelope<'a> {
         // iterations. Newton iterates must never be quantized.
         let grid = |j: usize| a + (b - a) * j as f64 / intervals as f64;
         for i in 0..intervals {
-            let t = 0.5 * (grid(i) + grid(i + 1));
+            let slab = [grid(i), grid(i + 1)];
+            let t = 0.5 * (slab[0] + slab[1]);
             env.poses.push((t, path.at(t)?));
+            let at = |side| path.at(solve::corner(slab[0], slab[1], side));
+            env.corners.push((slab, [at(0)?, at(1)?]));
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
         env.index = index::Index::build(&env, intervals)?;
@@ -319,7 +325,7 @@ impl<'a> Envelope<'a> {
         &self,
         origin: V,
         dir: V,
-        first: Option<Midpoints<'_>>,
+        first: Option<Midpoints>,
     ) -> Result<Vec<Hit>, KernelError> {
         let hits = self.events_from(origin, dir, first)?;
         if let Some(out) = self.trim(&hits, dir) {
