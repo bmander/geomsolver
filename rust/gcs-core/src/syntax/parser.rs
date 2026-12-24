@@ -71,6 +71,8 @@ struct P<'a> {
     /// How many braced bodies are being read: a chain inside one may end mid-joint at the
     /// body's `}`, and a statement there ends at `}` as it would at a line break (issue #38).
     in_body: u32,
+    /// Inside a `claim over … { … }`, whose statements are claims with no `claim` before them.
+    in_claims: bool,
     /// A body's trailing open joint, handed up from the chain that read it to the block whose
     /// body it ends.  A `component` or a trace block takes it too — to refuse it, since
     /// neither has a next copy to continue onto.
@@ -156,6 +158,7 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
         i: 0,
         errs: Vec::new(),
         in_body: 0,
+        in_claims: false,
         open: None,
         in_blocks: Vec::new(),
         in_comp: false,
@@ -254,6 +257,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         i: 0,
         errs,
         in_body: 0,
+        in_claims: false,
         open: None,
         in_blocks: Vec::new(),
         in_comp: false,

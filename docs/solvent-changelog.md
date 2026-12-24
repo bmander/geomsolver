@@ -1,6 +1,13 @@
 # Solvent: language changelog
 
-What each draft of the [specification](../solvent-spec.md) changed, newest first. A **[0.n]**
+What each draft of the [specification](../solvent-spec.md) changed, newest first. A **[0.258] A swept claim reads what the drawing measures.** `claim over t { distance(toe, ground) <=
+2mm }` is judged at every sample of `t` and reports the one it fails by most at (`refuted at t = 90
+deg, sampling 37 poses: distance(toe, ground) = 3.1 mm`), or where it holds the one with the least
+room; over an unknown the drawing is solved again at each sample. Any other statement in the body
+that is no claim about solids is E040. Through 0.257 such a comparison was judged nowhere and said
+nothing, as a relation written there was, and one with `claim` before it was E103 (#74).
+
+**[0.n]**
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 

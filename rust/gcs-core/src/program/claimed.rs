@@ -24,10 +24,65 @@ pub struct MeasuredJudged {
     /// Each measurement it makes, as written (`length(post)`), then each number it reads by
     /// absolute name, with what it came to.
     pub reads: Vec<(String, Valued)>,
+    /// Where it was judged over a sweep (#74): `reads` is what it read there.
+    pub swept: Option<Swept>,
 }
 
-/// **Judge a claim over measurements** at the drawing `sk` solved to, its names read by `map`.
+/// **The sample a swept claim over measurements is reported at** (#74): the one it fails by most
+/// at, or where it holds at every sample the one with the least room — or, where the drawing was
+/// not had at one of them and none refutes it, the first of those.
+#[derive(Clone, Debug)]
+pub struct Swept {
+    /// What runs, by name, and its value there.
+    pub over: String,
+    pub at: Valued,
+    /// How many samples it was read at.
+    pub samples: usize,
+}
+
+/// **Judge a claim over measurements** at the drawing `sk` solved to, its names read by `map` —
+/// or at every sample of the sweep it stands in (#74), its worst reported.
 pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> MeasuredJudged {
+    let Some(over) = &c.over else { return judged_at(sk, map, c).0 };
+    let poses = crate::diagnose::at_samples(sk, over, |s| judged_at(s, map, c));
+    // each comparison's room over the most it has or lacks at any sample, so that a claim of a
+    // length and an angle has one worst sample
+    let mut most: Vec<f64> = Vec::new();
+    for (_, p) in &poses {
+        let Ok((_, rooms)) = p else { continue };
+        most.resize(most.len().max(rooms.len()), 0.0);
+        for (m, r) in most.iter_mut().zip(rooms) {
+            *m = m.max(r.abs());
+        }
+    }
+    let room = |rooms: &[f64]| expr::room(&c.cond, &mut rooms.iter().zip(&most)
+        .map(|(r, m)| if *m > 0.0 { r / m } else { 0.0 }));
+    // refuted before unanswered before held, then the least room, the first of equals
+    let rank = |p: &Result<(MeasuredJudged, Vec<f64>), String>| match p {
+        Ok((j, rooms)) => match j.holds {
+            Ok(false) => (0, room(rooms)),
+            Err(_) => (1, 0.0),
+            Ok(true) => (2, room(rooms)),
+        },
+        Err(_) => (1, 0.0),
+    };
+    let samples = poses.len();
+    let (at, worst) = poses.into_iter().min_by(|(_, p), (_, q)| {
+        let ((a, x), (b, y)) = (rank(p), rank(q));
+        a.cmp(&b).then(x.total_cmp(&y))
+    }).expect("a sweep has its two ends");
+    let mut j = match worst {
+        Ok((j, _)) => j,
+        Err(why) => MeasuredJudged { text: c.text.clone(), span: c.span, holds: Err(why),
+                                     reads: Vec::new(), swept: None },
+    };
+    j.swept = Some(Swept { over: over.name().to_string(),
+                           at: Valued { value: at, dim: over.dimension() }, samples });
+    j
+}
+
+/// `c` judged at the pose `sk` stands in, and the room each of its comparisons leaves there.
+fn judged_at(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> (MeasuredJudged, Vec<f64>) {
     let measured = std::cell::RefCell::new(Vec::<(String, Valued)>::new());
     let measure = |m: Measure, args: &[String]| -> Result<Aff, String> {
         let (value, dim) = measure_of(sk, map, &c.prefix, m, args)?;
@@ -42,12 +97,13 @@ pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> Measur
         Ok(Aff::of_dim(value, dim))
     };
     let holds = expr::judge_measured(&c.cond, &c.env, &measure).map_err(|e| e.message);
+    let rooms = expr::rooms(&c.cond, &c.env, &measure).unwrap_or_default();
     let mut reads = measured.into_inner();
     // and each number it reads, by absolute name
     reads.extend(c.env.iter().map(|(name, a)| {
         (super::public_path(&format!("{}{name}", c.prefix)), Valued { value: a.c, dim: a.dim })
     }));
-    MeasuredJudged { text: c.text.clone(), span: c.span, holds, reads }
+    (MeasuredJudged { text: c.text.clone(), span: c.span, holds, reads, swept: None }, rooms)
 }
 
 /// What each claim over measurements asks of names that are not there, or of geometry that has

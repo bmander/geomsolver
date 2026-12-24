@@ -171,6 +171,8 @@ pub struct ClaimOver {
     pub from: Arg,
     pub to: Arg,
     pub body: Vec<Statement>,
+    /// Its claims over measurements (`syntax::ClaimOver::measured`).
+    pub measured: Vec<u32>,
     pub span: Span,
 }
 
@@ -205,6 +207,7 @@ impl Statement {
             S::Beam(b) => Operation::Beam(b),
             S::ClaimOver(c) => Operation::ClaimOver(ClaimOver {
                 formal: c.formal, seen_from: c.seen_from, from: c.from, to: c.to, span: c.span,
+                measured: c.measured,
                 body: c.body.into_iter().map(|s| Self::lower(s, path.clone())).collect::<Result<_, _>>()?,
             }),
             // judged once, over the numbers the document states, before there is a pose (#596)
