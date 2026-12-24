@@ -18,6 +18,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
+- A generating sweep's fold (row E3) is read in closed form at each
+  contact, not by differences of its neighbours' contacts: the same
+  admissions, and a contact whose neighbour could not be read is asked too.
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are
