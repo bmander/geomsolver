@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.244 — December 2026**
+**Specification, Draft 0.251 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -1207,7 +1207,10 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
   turns as its points stand, is **E040**. **[0.129]** A chain MAY enter an arc at its end — its
   end the point the link before leaves at, or, first, its start the point the link after enters
   at — and walks it from there to its start: the same arc, drawn from its end and turning the
-  other way, so a family runs it forward. Threaded, both of its ends are written (`-> tangent (k
+  other way, so a family runs it forward. **[0.251]** In a plane it is drawn as it is written and
+  run from there, so it may be a half turn, and a closed chain through it bounds a face. A word at
+  a joint holds at the end the chain meets there, and an arc is walked one way: entered at its
+  end, it is left at its start. Threaded, both of its ends are written (`-> tangent (k
   := arc(center: c, start: f, end: e)) ->`, entered at `e`); a name still reads the points as
   written (`k.start` is `f`). An arc two chains walk opposite ways is **E080**. A seed's step MAY run along any path, `hint(at: p, along: g, by:
   f)`: `f` times `g`'s rate along its own run where `p` meets it, as along a line it is `f` times
