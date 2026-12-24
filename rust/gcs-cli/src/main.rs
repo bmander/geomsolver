@@ -17,6 +17,8 @@
 //! that would have to be turned inside out later.
 
 use std::process::ExitCode;
+#[macro_use]
+mod streams;
 mod cad;
 mod objects;
 mod paper;

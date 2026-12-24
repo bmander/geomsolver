@@ -203,6 +203,10 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   culprit is `io::describe_with` (`SourceMap` names, never `P0`; the app uses `gcs_elab_describe`; a set of rows holding
   some of a defined word's and not all names the row, `io::describe_among`, #529),
   `--json` is `report::*_json`.
+  **A reader that has gone stops nothing** (#1056): every line goes through `streams.rs`'s
+  `println!` and `eprintln!`, which drop what a closed pipe refuses, so under `solventc … | head`
+  the files asked for are written and the exit code is the run's; any other failure to write
+  panics, as std's (`cli::a_closed_pipe_is_no_panic`).
   **Where a name landed is part of the report**: `report::positions` zips `EntKind::scalar_names`
   against `Sketch::entity_params` (`hinge.x`, `base.r`); `--where NAME` filters it (a name and
   everything under it), `--json` publishes it, narrowed by the same flag.  **What a body
