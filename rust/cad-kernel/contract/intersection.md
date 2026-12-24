@@ -341,7 +341,12 @@ it turns twice; one as long arrives at the first and is read there. Where `∇a 
 touch is found, the step is halved down to the least, and the meeting then refused as shallow: it
 was carried on through as one curve, met by the others at no vertex. (Beside a double
 cone's tip a gradient turns about with no touch, and the march goes on:
-`cone_points::a_lemon_along_a_rods_wall`.) **A traced curve that still
+`cone_points::a_lemon_along_a_rods_wall`.) **And it goes on where the two stand well apart at the
+least step**: over one so short a normal turns through less than a whole step's turn (`STEP_TURN`),
+so two parallel within it meet at no more than that at its ends. The crossed tori's sheets turn about
+at their creases meeting at 40° to 90°; refused there, the meeting was read by the fallback, five
+times slower, and their cut's mesh came out open (`swept_tube::the_crossed_members_combine`, slow
+tier; `degenerate_touches::a_march_round_a_hairpin_on_a_crease_is_not_refused_as_a_touch`). **A traced curve that still
 runs through a touch another march found is parted there** (`parted_at`), and one that ends at a
 touch is not carried on to the next touch along (the rule for a march stopped short of one took it
 there, over the first).
@@ -512,20 +517,35 @@ where measuring them for every foot cost five times as much.
 
 ## A face's box holds every point of it, a face wound round an axis many times included
 
-**Gate:** `swept_helicon::a_thread_kept_between_two_planes_is_read_point_by_point_either_hand`.
+**Gate:** `brep::every_kind_of_face_is_boxed_whole`,
+`swept_helicon::a_thread_kept_between_two_planes_is_read_point_by_point_either_hand`.
 
 **A face's box holds every point of it** (`query::face_box`, what `Located` culls a ray's faces
-by and a Boolean pairs faces by): the box of its edges' samples and a grid over its parameters,
-grown by a quarter of the longest step, and widened to its certified box (`Brep::face_bounds`: its
-edges' `Curve::bounds` grown by their tolerances, and its surface's `bounds_over` the parameters
-its loops reach — `Brep::bounds`, face by face). The quarter step bounds an arc's bulge only
-between samples no more than a semicircle apart; a thread's flank screwed 18 turns, its edges read
-at 17 points more than a turn apart, was boxed short of its sides, so a ray from a point inside the
-thread read no crossing of it there and the point out, and a plane cutting the thread a second time
-kept and dropped its section at once ("a shell of the arrangement is kept on one side of a plane").
-The gate reads every point of each face of the once-cut thread inside its box, every point of the
-section at the second plane where the thread's definition puts it, and both hands' twice-cut
-threads one volume.
+by and a Boolean pairs faces by): it is `Brep::face_bounds` and nothing sampled (#63) — its edges'
+`Curve::bounds` grown by their tolerances, and its surface's `bounds_over` the parameters its loops
+reach, `Brep::bounds` face by face. Read off samples of its edges and a grid, grown by a quarter
+of the longest step, it held an arc's bulge only between samples no more than a semicircle apart,
+and any other curve's by luck; a thread's flank screwed 18 turns, its edges read at 17 points more
+than a turn apart, was boxed short of its sides, so a ray from a point inside the thread read no
+crossing of it there and the point out, and a plane cutting the thread a second time kept and
+dropped its section at once ("a shell of the arrangement is kept on one side of a plane"). And
+grown so, a flat face's box stood a quarter of its longest edge's sixteenth past it, meeting faces
+it comes nowhere near. The second gate reads every point of each face of the once-cut thread inside
+its box, every point of the section at the second plane where the thread's definition puts it, and
+both hands' twice-cut threads one volume.
+
+What reads a box adds the reach it needs and says so: two faces are met where their boxes stand
+within what a shallow meeting is known to (`Tol::on_meeting` at its least sine), a trace runs with
+room about the faces it is for (`boolean`'s `roomy`), and a point is on a face of the class of its
+own surface within `Tol::on_curve` of the box, as far as two surfaces that are one may stand apart.
+Read within the tolerance alone, which the padding had hidden, a piece on a face 5e-7 off its twin's
+had no twin, and two of the arrangement's cells were joined
+(`brep_coincident::blocks_whose_faces_stand_a_hair_apart_are_combined`).
+
+**The parameters a face's loops reach are read once** (`Brep::parameters`, #63): at 17 points along
+each use, widened by what the caller names (`topo::Margin`) — by the largest step between two of
+them for a box, by a sixteenth or to a whole period for what a meeting is sought over, or not at
+all.
 
 ## Whoever asks of a face often reads how far it is tile by tile
 
@@ -1014,6 +1034,21 @@ closed form's two lines and its circle to 1e-9
 (`meeting::two_surfaces_crossing_at_a_fiftieth_of_a_degree_are_met_in_their_closed_form`). A point
 is on such a branch within `8 tol / sin θ` (`on_a_branch`, A3's reach).
 
+## A step marched in both surfaces' parameters lands ahead of where it set out while any shorter one does
+
+**Gate:** `ctc_booleans::either_half_of_a_band_in_common_with_a_rolled_round_is_built`,
+`touch_curves::each_closed_form_for_a_touch_is_held_to_the_general_method`.
+
+**A step of `parametric` that lands behind the point it left is shortened, down to the shortest, and
+taken as it was only where none lands ahead** (#1065's fourth item): beside a touch the two surfaces
+are all but parallel, and Newton slides along them about as far as the step was long, back as well
+as on. Taken at once, the march walked back over it to its first point and was called closed there,
+the branch left 3e-4 short of the touch: NIST CTC-05's band in common with the hub's rolled round
+lost its cut where both are tangent to the hub, on one side of the bar and not on the other, and the
+half turn there was refused ("a shell of the arrangement is kept on one side of a plane and dropped
+on another"). A shorter step lands ahead, and the march goes by the touch. Where the two touch along
+a whole curve (a ball at a pipe's end) none may, and the march is what it was.
+
 ## A meeting's analysis is done once, and the march and what follows its refusal go through one fallback
 
 **Gate:** `ctc_booleans::two_sectors_in_common_with_a_rolled_round_at_once_are_the_two_apart`,
@@ -1449,10 +1484,38 @@ origin, and never below what rounding allows: by a step a cone's frame at its ap
 quadratic was noise. Two cones tangent along a generator both faces' edges lie on — the cone a grown
 Meissner body's rounded edge's tip sweeps, beside the wedge of a sharp edge from the same corner —
 were read with a touch on the generator whose half-branch along it was marched, along the touch, and
-refused as nearly touching. **Not yet**: two surfaces tangent along a line that is no edge of
-either, and whose pair has no closed form (below, and the parallel rounds'), are no longer marched
-along the line, but the line itself and what else they meet in are found by their ridges alone, and
-are still refused as nearly touching at some placings.
+refused as nearly touching.
+
+## A touch along a line that is no edge is its ridge, and a branch crossing it crosses where the two curve alike
+
+**Gate:** `cone_points::whole_cones_touching_along_a_generator_by_the_general_road`,
+`cone_points::whole_cones_crossing_along_a_generator_by_the_general_road`,
+`cone_points::a_cone_lying_along_a_cylinder_by_the_general_road`,
+`cone_points::a_cone_lying_along_an_extruded_spline`.
+
+**Two surfaces tangent along a line that is no edge of either, their pair with no closed form**
+(#1183), meet in the line, read off its ridge, and in what else the march finds:
+
+- **The ridge is stepped by the surfaces' curvature at each of its points**
+  (`Surface::feature_at`), and **ends at a cone's tip the other surface passes through**, a step on.
+  A cone's radius at its frame's origin is nought where that is its apex: stepped by it, a ridge ran
+  out of steps half a unit on, and one ran in nineteen pieces; stepped past a tip it stopped short
+  of it, and the seed at the tip was held by no branch. A point is held beside a branch
+  (`on_a_branch`) by the curvature at it too.
+- **A branch crosses the touch where the two surfaces' normal curvatures across it are equal**
+  (`boolean::arriving`): a distance `d` across it they stand `d² (c(s) + O(d))` apart, `c` half those
+  curvatures' difference, so the crossing is a root of `c` along the touch alone, read from the
+  curvatures. About the point itself nothing settles: it is degenerate to the third order. A march
+  the shallows stop beside a known touch, at a degree and as far as a radius off, is followed down to
+  that crossing; before, it was refused there, or ended at a touch read 5e-5 beside the line.
+- **A seed standing in those shallows** is followed down to the crossing one way and walked out the
+  other (`ssi::trace_landing`).
+- **Once a ridge gives a touch along a curve, the march is asked again** with it known
+  (`meeting::marched`), before the meeting is marched in both surfaces' parameters, which runs through
+  a crossing without a vertex there. It is taken only where every curve of it that comes to the touch
+  ends on it: against a rolled round's canal, whose distance is too rough to be followed down, one
+  stopped beside the touch and the arrangement did not close
+  (`ctc_booleans::a_band_in_common_with_a_rolled_round_finishes`).
 
 ## A cone and a cone or a cylinder tangent along a generator meet in that line and a conic
 

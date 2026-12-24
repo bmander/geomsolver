@@ -12,6 +12,8 @@
 //! * **PT3, no fact about its operands alone.**  A row reading none of its own unknowns, or one
 //!   past what they take (the matching's over-determined rows), is **E109** at the row: a verb
 //!   fused to a noun, which belongs where the operands are given, or in a relation word (FR1).
+//!   Rows past what one block of unknowns takes are one fault, whichever of them is a row too
+//!   many, said once at the last of them written, naming the others (#1056).
 //!   A numeric formal the call left unbound was given by nothing, so a row may determine it: it
 //!   is a column here, and one no row reaches is the freedom exported to the parent.
 //!
@@ -362,22 +364,60 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
                     listed(more.iter().map(|(x, _)| format!("`{}`", name(*x))).collect())),
             };
             let mine = |p: &u32| r.own.contains(p) || r.unbound.contains(p);
+            // each row about what it is given alone, and the rest by the block of its unknowns
+            // they are past
+            let mut blocks: Vec<(BTreeSet<u32>, Vec<(&Constraint, &Site)>)> = Vec::new();
             for (c, site) in written {
+                let mut reads: BTreeSet<u32> =
+                    columns(sk, c).into_iter().filter(|p| mine(p)).collect();
+                if reads.is_empty() {
+                    if said.insert((inst.comp, Ok(site.stmt))) {
+                        out.push(Diag::new(Code::E109, site.span, Some(site.stmt), format!(
+                            "`{word}` states `{}`, a fact about what it is given and not about \
+                             anything it makes (in `{instance}`): state it where those are given, \
+                             or as a relation word", text(c))));
+                    }
+                    continue;
+                }
+                let mut rows = vec![(c, site)];
+                blocks.retain_mut(|(cols, more)| {
+                    let apart = cols.is_disjoint(&reads);
+                    if !apart {
+                        reads.append(cols);
+                        rows.append(more);
+                    }
+                    apart
+                });
+                blocks.push((reads, rows));
+            }
+            for (_, mut rows) in blocks {
+                // any one of a block's rows is the one too many, so it is said once, at the last
+                // of them written, and the others named (#1056)
+                rows.sort_by_key(|(_, site)| (site.span.lo, site.span.hi));
+                let Some((c, site)) = rows.pop() else { continue };
                 if !said.insert((inst.comp, Ok(site.stmt))) {
                     continue;
                 }
-                let message = match columns(sk, c).iter().any(mine) {
-                    false => format!(
-                        "`{word}` states `{}`, a fact about what it is given and not about \
-                         anything it makes (in `{instance}`): state it where those are given, or \
-                         as a relation word", text(c)),
-                    // two points made one in space where one is an origin of another view: the
-                    // row past them is the third a point of this view cannot take
-                    true => past("states", &text(c), &beside) + &(c.kind == CKind::Coincident3)
-                        .then(|| crate::program::origin_of_another(sk, &c.entities(), &named))
-                        .flatten().unwrap_or_default(),
+                let mut others: Vec<String> = Vec::new();
+                for (c, s) in &rows {
+                    let row = format!("`{}`", text(c));
+                    if s.stmt != site.stmt && !others.contains(&row) {
+                        others.push(row);
+                    }
+                }
+                let others = match others.is_empty() {
+                    true => String::new(),
+                    false => format!(". The one to drop may be any that place the same: {}",
+                        listed(others)),
                 };
-                out.push(Diag::new(Code::E109, site.span, Some(site.stmt), message));
+                // two points made one in space where one is an origin of another view: the row
+                // past them is the third a point of this view cannot take
+                let origin = rows.iter().map(|(c, _)| *c).chain([c])
+                    .filter(|c| c.kind == CKind::Coincident3)
+                    .find_map(|c| crate::program::origin_of_another(sk, &c.entities(), &named))
+                    .unwrap_or_default();
+                out.push(Diag::new(Code::E109, site.span, Some(site.stmt),
+                    past("states", &text(c), &beside) + &origin + &others));
             }
             continue;
         }

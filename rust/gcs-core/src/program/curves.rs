@@ -849,7 +849,8 @@ impl<'v> Lowering<'v> {
                     let place = match given {
                         Some(Arg::Seed { value, pinned: true }) => self.constant(*value),
                         Some(Arg::SeedExpr { text, pinned: true, span }) => self.tape(text, *span)?,
-                        Some(Arg::Tie { name, span, .. }) if self.vars.contains(name) => {
+                        Some(Arg::Tie { name, m, c, span, .. })
+                if (*m, *c) == (1.0, 0.0) && self.vars.contains(name) => {
                             self.tape(name, *span)?
                         }
                         _ => {

@@ -155,6 +155,7 @@ fn ledger(sk: &Sketch) {
         zero: _,                      // `Sketch::origin_param`, for the first axis
         lifts: _,                     // `memberships` (`lift_point`)
         shared: _,                    // `add_quiet`, from the names `owned_arg` gives
+        ties: _,                      // the same
         free_vars: _,                 // `expr::evaluate`
         free_dimensions: _,
         variational: _,               // `settle_variational`

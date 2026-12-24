@@ -364,7 +364,7 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
         Surface::Affine(m) => m,
         _ => return None,
     };
-    let [ur,vr] = super::boolean::parameters(b,fi,true);
+    let [ur,vr] = b.parameters(&b.faces()[fi],super::topo::Margin::Whole);
     let mapped = |n: Net| super::affine::net_mapped(&n,&|p| m.map.point(p));
     let stretch = m.map.stretches().into_iter().fold(0.,f64::max);
     // each of a whole turn's poles `c` (`nurbs::arc` over the face's `u`) by each of a meridian's
@@ -434,9 +434,9 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
 }
 
 /// A sheet face's stretch of its net: its parameters' box grown by a sixteenth
-/// (`boolean::parameters`), none where that is no box.
+/// (`Brep::parameters`), none where that is no box.
 pub(crate) fn stretch_box(b: &Brep,fi: usize) -> Option<[[f64;2];2]> {
-    let [u,v] = super::boolean::parameters(b,fi,true);
+    let [u,v] = b.parameters(&b.faces()[fi],super::topo::Margin::Whole);
     (u[1] > u[0] && v[1] > v[0]).then_some([u,v])
 }
 

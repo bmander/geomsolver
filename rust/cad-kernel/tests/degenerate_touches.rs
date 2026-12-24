@@ -176,3 +176,43 @@ fn a_block_under_the_sheet_cut_level_is_right_or_refused_for_the_touch() {
         }
     }
 }
+
+/// **A tangent turned about at a crease is no touch**: the roof `z = −s |x|`, creased along its ridge,
+/// cut by a plane all but level is a hairpin about the ridge, its two arms all but opposite and the
+/// two surfaces meeting there at `atan s` still. The march goes on past it; it was refused as nearly
+/// touching, two in three of these.
+#[test]
+fn a_march_round_a_hairpin_on_a_crease_is_not_refused_as_a_touch() {
+    for slope in [0.5f64,0.8,1.] { for n in [1usize,3] { for tilt in [0.02f64,0.05,0.2] {
+        let knots = [(-1.,n+1),(0.,n),(1.,n+1)].iter().flat_map(|&(x,m)| vec![x;m]).collect();
+        let rows = (0..=2*n).map(|i| { let x = i as f64/n as f64-1.; [-1.,1.].map(|y| [x,y,-slope*x.abs()]).to_vec() }).collect();
+        let roof = Net::of(n,1,knots,vec![-1.,-1.,1.,1.],rows,None);
+        roof.check().unwrap();
+        let roof = Surface::BSpline(Frame::WORLD,Arc::new(roof));
+        // the plane z = tilt y, through the ridge at the origin
+        let l = 1f64.hypot(tilt);
+        let level = Surface::Plane(Frame {o:[0.;3],x:[1.,0.,0.],y:[0.,1./l,tilt/l],z:[0.,-tilt/l,1./l]});
+        let arm = [0.7*tilt/slope,-0.7,-0.7*tilt];
+        let arms = cad_kernel::ssi::trace(&roof,&level,&[arm,[-arm[0],arm[1],arm[2]]],[-1.;3],[1.;3],1e-7)
+            .unwrap_or_else(|e| panic!("slope {slope}, degree {n}, tilt {tilt}: {e}"));
+        for x in [arm[0],-arm[0]] {
+            let p = [x,arm[1],arm[2]];
+            assert!(arms.iter().any(|c| distance(c.point(c.inverse(p)),p) <= 1e-6),"slope {slope}, degree {n}, tilt {tilt}: no arm by {p:?}");
+        }
+    } } }
+}
+
+/// **A trace that runs on past another's end does not lie on it** (`boolean::lies_on`), however far
+/// a shallow meeting is placed across itself: beside a touch that is no bound, and the piece past the
+/// end is the one that reaches the touch. The rule itself, on the crossed tori's lengths; their
+/// Booleans are its slow gate (`swept_tube::the_crossed_members_combine`).
+#[test]
+fn a_trace_running_on_past_anothers_end_does_not_lie_on_it() {
+    let line = |from: f64,to: f64,y: f64| Curve::BSpline(Arc::new(BSpline::new(1,vec![0.,0.,1.,1.],vec![[from,y,0.],[to,y,0.]]).unwrap()));
+    let lies = |c: &Curve,k: &Curve,reach: f64| cad_kernel::boolean::lies_on(c,k,&|_| reach,1e-6);
+    let (short,whole) = (line(0.015,1.,0.),line(0.,1.,0.));
+    assert!(!lies(&whole,&short,0.35),"the trace to the touch lies on one stopped short of it");
+    assert!(lies(&short,&whole,0.35) && lies(&whole,&whole,0.35));
+    // across itself the reach still holds, and nothing past it
+    assert!(lies(&line(0.1,0.9,1e-3),&whole,2e-3) && !lies(&line(0.1,0.9,3e-3),&whole,2e-3));
+}

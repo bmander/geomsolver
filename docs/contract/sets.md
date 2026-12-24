@@ -37,8 +37,16 @@ declared `:= frame` or a `frame` formal, as `n := x in f`; `when w not in A` is 
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
 every diagnosis lands on the source, and the relation read from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
-matches the word's start, its span widened over its parentheses). The retired spellings are
-refused there, naming their replacements: `inside` and `outside` as a relation's word (but `claim
+matches the word's start, its span widened over its parentheses). A quantifier's `under:` and
+`seen_from:` are references, and among a set's other statements only a face's patch is swept: a
+body or a face's side there is **E040** naming the solid of its own that says it
+(`program/relations.rs::swept_term`). **A quantifier's name is fresh**
+([0.254]): `some t …` and `some q in C: …` bind a name nothing in scope has, or `some t` ranges
+over a declared `param t`; any other is **E001** at the name (`notation::Names`, which reads the
+scopes from the tokens: the file, a component's or a word's body with its formals, a set's braces,
+a `repeat`'s block for what it binds; an `in P { … }` opens none, and in a definition's body
+a quantifier may hide a constant of the file, as a formal may). The retired spellings are refused
+there, once each, naming their replacements: `inside` and `outside` as a relation's word (but `claim
 a inside b` between solids), `.surface`, `over` in `coincident`'s parentheses, `n := x in f`, and
 in the condition reader `not w in A`. **What needs the operand's kind** is read once it is known.
 In the flattener, before a round of set uses (`sets::notation`): a lowered `in` against a set whose
@@ -805,7 +813,17 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   level(M) e.p1 }` over a hidden axis `M` square to the edge, parallel to the plane.  `f0#plane`
   is a name the source cannot write, bound by the elaborator to the plane the face's edges are
   drawn in before the constraints (`planes::face_planes`, `Expansion::face_planes`, which seeds
-  `M` too).  Refused at the use (E040): a curved side, a through prism's caps, a non-prism.
+  `M` too).  **A revolution's side** (#373, [0.266]) is `{ p | p coincident(about: ax) e }`, the
+  edge turned about the solid's own `about:`: `PointOnTurnedLine` (a cone, a cylinder, a plane) and
+  `PointOnTurnedRound` (a torus, a sphere where the centre is on the axis), one row each in space,
+  the point's distance from the profile read in the half plane through it and the axis, so it is
+  a relation a person may write with no solid.  An edge's ends stand out along one direction, so a
+  cone's tip on the axis moves as any point does.  A plane touches one by the body's derivative, as
+  it touches any set.  Refused at the use (E040): a prism's curved side, a through prism's caps, a
+  partial turn's ends, a spline's sweep, the edge turned about, any other solid.
+  `face_sets.rs`'s `a_point_on_a_rings_torus_follows_the_ring_and_its_tube`,
+  `a_straight_edge_turned_is_a_cylinder_a_plane_or_a_cone`,
+  `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.
   **Sketching on a face** is `v1.origin coincident b0.near.surface` + `v1 tangent(at:
   v1.origin) b0.near.surface` (`at:` takes a path), written by `edit::sketch_on_face` seeded on the numeric twin
   `solid::carrier` where the eye's ray met it (`SolidHit::at`); `edit::face_plane` finds a plane

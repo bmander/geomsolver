@@ -592,7 +592,14 @@ impl Lookup<'_> {
                 if word == "next" { "next" } else { "previous" }
             ));
         }
-        (Code::E101, format!("no such entity: `{}`", ref_text(r)))
+        // an element keyword bare where an operand is wanted is a name ([0.239]): how one is made
+        let root = &r.root.text;
+        let made = match crate::model::EntKind::parse(root) {
+            Some(_) => format!("; `{root}` standing alone as an operand is a name: declare one with \
+                parentheses, `{root}(…)`, or first, `NAME := {root}`"),
+            None => String::new(),
+        };
+        (Code::E101, format!("no such entity: `{}`{made}", ref_text(r)))
     }
 }
 
@@ -1547,6 +1554,16 @@ impl<'a> Walk<'a> {
         let named: Vec<(&Name, &Ref)> = over.walks().collect();
         for ((var, chain), (_, closed)) in named.iter().zip(&walks) {
             if b.kind.wraps() && !closed {
+                // a solid's faces are a set of names and no walk: nothing about them closes
+                let alias = self.alias_table();
+                let sc = self.pending_scope(&p);
+                if self.look(&alias).find(chain, &sc).is_some_and(|(abs, _)| self.solid_named(&abs)) {
+                    let (name, var) = (ref_text(chain), &var.text);
+                    self.err(Code::E103, chain.span, format!(
+                        "`{name}` is a solid, and its faces stand in no order, so none is another's \
+                         `next` and a `cycle` has nothing to close; write `repeat {var} in {name}`"));
+                    return;
+                }
                 self.err(
                     Code::E103,
                     chain.span,
@@ -1666,6 +1683,7 @@ impl<'a> Walk<'a> {
         self.settle_readings();
         let alias = self.alias_table();
         self.faces_of_copies(&alias);
+        self.threads(&alias);
         self.drawn_incidences(&alias);
         self.names_as_values(&alias);
         let failed = self.check_aliases(&alias);

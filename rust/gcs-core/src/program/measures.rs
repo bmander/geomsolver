@@ -6,8 +6,8 @@
 //! otherwise name.  Stated, it is a row (`CKind::Integral`) the solve holds; claimed, it is judged
 //! on the solved drawing (`measured::read`, `report::measure_answers`).
 //!
-//! Each integral is read into the model: what it is over (a solid, a face of one, a beam or a
-//! line one is drawn on, an instance's bodies), its body as an expression over its point's
+//! Each integral is read into the model: what it is over (a solid, a face of one, a face drawn, a beam
+//! or a line one is drawn on, an instance's bodies), its body as an expression over its point's
 //! numbers, the density there and what it reads of the drawing (`model::Reading`), and its
 //! dimension, its body's times its set's measure's; each side an expression over the integrals,
 //! numbers and the unknowns the drawing declares, its dimension agreeing with the other's.
@@ -114,12 +114,45 @@ fn read(sk: &Sketch, res: &Resolver, m: &crate::syntax::Measured) -> Result<Meas
         "its sides are of two dimensions: `{}` is {} and `{}` is {}", m.lhs.text(), ld.name(),
         m.rhs.text(), rd.name())))?;
     let Reader { integrals, unknowns, .. } = r;
+    drawn(sk, &integrals, m.claim).map_err(|e| (Some(m.span), e))?;
     if integrals.len() + unknowns.len() > crate::tape::MAX_VARS {
         return Err((Some(m.span), format!("it reads {} integrals and unknowns, and a row reads at \
                                            most {}", integrals.len() + unknowns.len(),
                                           crate::tape::MAX_VARS)));
     }
     Ok(Measured { integrals, lhs, rhs, unknowns, compare, claim: m.claim, dim })
+}
+
+/// **What an equation over a face drawn in its plane may say** (#312): such a face is read off its
+/// own edges where the drawing stands (`measured::exactly`), so the equation is claimed, each of
+/// its integrals of degree two or less in its point and over solids and faces — refused here,
+/// where it is written, and not left to a reading with no answer.
+fn drawn(sk: &Sketch, integrals: &[Integral], claim: bool) -> Result<(), String> {
+    let Some(f) = integrals.iter().find_map(|i| i.over.drawn()) else { return Ok(()) };
+    let name = &sk.faces[f].name;
+    if !claim {
+        return Err(format!("`{name}` is a face drawn in its plane, which is measured where the \
+            drawing stands and drives nothing yet: claim it, or state the measure of a solid \
+            made of it"));
+    }
+    if integrals.iter().any(|i| i.over.flat()
+                            && i.integrand.deps().contains(&integrand_var(3))) {
+        return Err("a face weighs nothing: its integral reads no density".into());
+    }
+    if integrals.iter().any(|i| !i.quadratic()) {
+        return Err(format!("`{name}` is a face drawn in its plane, read off its edges by its area, \
+            its first moments and its second: a body beside it is of degree two or less in its \
+            point (`distance(p, l)^2`, not `distance(p, l)`)"));
+    }
+    if integrals.iter().any(|i| match &i.over {
+        Domain::Of(Applied::Beam(_)) => true,
+        Domain::Of(Applied::Ent(e)) => e.kind == EntKind::Line,
+        _ => false,
+    }) {
+        return Err(format!("`{name}` is a face drawn in its plane, and an equation over one \
+            integrates over solids and faces beside it, not over a beam"));
+    }
+    Ok(())
 }
 
 /// Two dimensions that may be compared or added: equal, or one a bare number, which stands
@@ -266,17 +299,17 @@ impl Reader<'_> {
     /// and its dimension, the body's times its set's measure's.
     fn integral(&mut self, i: &crate::syntax::Integration) -> Result<(Integral, Dim), Refused> {
         let over = self.domain(&i.over)?;
-        let measure = match over.face() {
-            Some(_) => Dim::LENGTH.mul(Dim::LENGTH),
-            None => Dim::LENGTH.mul(Dim::LENGTH).mul(Dim::LENGTH),
+        let measure = match over.flat() {
+            true => Dim::LENGTH.mul(Dim::LENGTH),
+            false => Dim::LENGTH.mul(Dim::LENGTH).mul(Dim::LENGTH),
         };
         let mut reads = Vec::new();
         let (integrand, d) = self.body(&i.body, &i.var.text, &mut reads)?;
         Ok((Integral { over, integrand, reads }, d.mul(measure)))
     }
 
-    /// **What an integral is over**: a face of a solid, a beam, a solid or a line a beam is drawn
-    /// on — or, where the name is none of the drawing's, every body under the instance it names.
+    /// **What an integral is over**: a face of a solid or one drawn in a plane (#312), a beam, a
+    /// solid or a line a beam is drawn on — or, where the name is none of the drawing's, every body under the instance it names.
     fn domain(&self, r: &Ref) -> Result<Domain, Refused> {
         let named = crate::syntax::ref_text(r);
         let what = |o: &Operand| match (o, o.ent()) {
@@ -287,15 +320,15 @@ impl Reader<'_> {
         match self.res.operand(self.sk, r) {
             Ok(Operand::Face(f)) => Ok(Domain::Of(Applied::Face(f))),
             Ok(Operand::Beam(b)) => Ok(Domain::Of(Applied::Beam(b))),
-            Ok(Operand::Ent(e) | Operand::Body(e)) if e.kind == EntKind::Solid
+            Ok(Operand::Ent(e) | Operand::Body(e)) if matches!(e.kind, EntKind::Solid | EntKind::Face)
                 || (e.kind == EntKind::Line
                     && !crate::beams::members(self.sk, &Applied::Ent(e)).is_empty()) =>
             {
                 Ok(Domain::Of(Applied::Ent(e)))
             }
             Ok(o) => Err((Some(r.span), format!(
-                "an integral is over a solid, a face of one, a beam, a line a beam is drawn on or \
-                 an instance's bodies, and `{named}` is {}", what(&o)))),
+                "an integral is over a solid, a face of one, a face drawn, a beam, a line a beam \
+                 is drawn on or an instance's bodies, and `{named}` is {}", what(&o)))),
             Err(m) => match r.path.is_empty() {
                 true => match self.res.bodies_under(self.sk, &r.root.text) {
                     b if !b.is_empty() => Ok(Domain::Bodies(b)),

@@ -480,6 +480,17 @@ impl Constraint {
         }
     }
 
+    /// The lines of a `parallel` or a `perpendicular` that says which way it runs (`sense`,
+    /// `side`), which reads one of no length as at no angle, so holds at none, and is read by its
+    /// direction all the same: one however short holds it (`solve::collapsed`, #1056).
+    pub fn sensed_lines(&self) -> impl Iterator<Item = usize> + '_ {
+        let sensed = matches!(self.kind,
+            CKind::Perpendicular | CKind::Parallel | CKind::Parallel3) && self.side().is_some();
+        self.entities().into_iter()
+            .filter(move |e| sensed && e.kind == EntKind::Line)
+            .map(|e| e.i())
+    }
+
     /// The lines this row reads only by their direction (#479, #496): the `tangent_arc_line`
     /// kernel's `(p − c)·(b − a)/|b − a|`, `parallel`'s sine and `perpendicular`'s cosine of the
     /// two lines' unit directions, a tangent line's rows over its length, a level's height along
@@ -521,6 +532,10 @@ impl Constraint {
             // two points level along a line: `(q − p)·t̂`; a pair mirrored in one, across its
             // unit and along it (#495)
             CKind::Level | CKind::Symmetric => &[2],
+            // how far along a line and how far out from it, by its unit (#373): an edge's surface
+            // about a line of no length is every point's.  A round's keeps its centre and its
+            // radius there, and does not hold
+            CKind::PointOnTurnedLine => &[2],
             CKind::Coincident
             | CKind::Distance
             | CKind::Midpoint
@@ -576,6 +591,7 @@ impl Constraint {
             | CKind::PlaneTangentRound
             | CKind::PlaneSupportsCorner
             | CKind::LineFraction
+            | CKind::PointOnTurnedRound
             | CKind::Project
             | CKind::Lift
             | CKind::ChartLift
@@ -909,6 +925,25 @@ impl Constraint {
                     .concat()
             }
             CKind::LineFraction => self.lifted_columns(sk),
+            // the point, a place on the axis and its direction, then the edge
+            CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => {
+                let lift = |p: u32| {
+                    sk.lifts[sk.lift_of(p as usize).expect("a relation in space is lifted at the add")].x
+                };
+                let ax = self.args[2].ent();
+                let place = if ax.kind == EntKind::Axis {
+                    sk.axes[ax.i()].a
+                } else {
+                    lift(sk.lines[ax.i()].p1)
+                };
+                let edge = if self.kind == CKind::PointOnTurnedLine {
+                    lifted_ends(sk, e(1).i())
+                } else {
+                    [lift(sk.round_center(e(1)) as u32).to_vec(), vec![rad(1)]].concat()
+                };
+                [lift(e(0).i() as u32).to_vec(), place.to_vec(), self.direction_columns(sk, 2), edge]
+                    .concat()
+            }
             CKind::Radius => vec![rad(0)],
             CKind::EqualRadius | CKind::AnnularDistance => vec![rad(0), rad(1)],
             CKind::TangentLineCircle => [ln(0), centre(1), vec![rad(1)]].concat(),
@@ -1193,6 +1228,14 @@ impl Constraint {
                 vec![j, far(1), far(2)]
             }
             CKind::LineFraction => [vec![e(0).i()], ends(1).to_vec()].concat(),
+            CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => {
+                let edge = match self.kind {
+                    CKind::PointOnTurnedLine => ends(1).to_vec(),
+                    _ => vec![sk.round_center(e(1))],
+                };
+                let axis = if e(2).kind == EntKind::Line { ends(2).to_vec() } else { vec![] };
+                [vec![e(0).i()], edge, axis].concat()
+            }
             CKind::PointOnExtrusion | CKind::PointOnAxis => vec![e(0).i()],
             // what it states about, then every point its envelope's source and motion read (#283)
             // the point, then every point its envelope's source and motion read (#283)

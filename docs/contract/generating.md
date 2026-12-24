@@ -297,7 +297,12 @@ checked. A rack is in the class (#61): a prism tool with its caps clear of the b
 roll, `NormalVelocity::Affine`), sectioned along its extrusion (`brep::sweep::cutter`, a station a
 distance), flat caps joined across sector sides (`brep::pattern`, `Kept::Flat`); a blank reaching
 its axis is built whole. `tests/rack_cut.rs`, `examples/generation/rack_cut_gear.sv`. A fold is
-the sign of the area factor times the contact condition's rate. A fold on a flat face under a
+the sign of the area factor times the contact condition's rate `f_t`, and both are read off one
+closed form (#1119, `admission::area_factor`): the factor is `−F″/f_t` and the product `−F″`, `F″`
+the second rate by the roll of the fixed point's distance from the tool, as the smooth road reads
+its folds (`smooth::second_rate_of`, from the face's exact second partials, `ToolSurface::second`),
+so nothing is read beside the point; gate
+`swept_folds::an_area_factor_is_the_second_rate_over_the_first`. A fold on a flat face under a
 rack's roll (a slide square to the turn's axis) whose contacts in the blank reach past `R sin² αₜ`
 inside the pitch line — R the slide's advance a radian over the turn's rate, αₜ the face normal's
 slant from the slide with its part along the axis dropped — is an undercut, and E3 says it so
@@ -2959,7 +2964,11 @@ within `REACHED` of the tool's size cut where it passes nearest (what runs on be
 path, traced again) and marched on to the corner in both walls' parameters, Newton from pair to
 pair, each pair within both walls' stretches of `u` (past them lies the path carried on over the
 buried sheet, which leaves the corner the branch's way), laid as a polyline halved until each
-chord's middle stands within a quarter of the tolerance of the meeting. The pairs of bearers are
+chord's middle stands within a quarter of the tolerance of the meeting. Each pair is settled as far as
+Newton brings it, not stopped at the first within the tolerance, which where the walls meet at a
+sine of 1e-5 stands thousands of tolerances off their meeting; a chord halved `HALVED` times and
+still off its middle joins no two points of one curve, and the branch is left as it was traced
+(`swept_general::a_branch_carried_where_two_walls_barely_cross_is_their_meeting`). The pairs of bearers are
 met across the cores, as are each fan's stretches for where it passes back through itself
 (`crossed`), and gathered in order. **Cut from a blank, the sweep is trimmed within the blank's
 reach first** (`closed::general_built`) — seen from a turn, a cylinder about the turn's axis
@@ -3233,7 +3242,8 @@ its material field. Gates: `swept_dispatch::a_thread_hobbing_its_wheel_is_admitt
 and `the_worm_hobs_its_wheel` (slow tier: `solid_sweeps/worm_wheel.sv`, brep-bench's worm wheel
 from its document, to 34429.34924855 within 1e-8, built 1.4e-9 from it; its field agreement finds
 no disagreement, and leaves undecided within its evaluations about a third of its probes, each a
-tenth of a millimetre inside a flank, where the thread slides past for turns of the roll).
+tenth of a millimetre inside a flank, where the thread slides past for turns of the roll; the page's
+stepped builder is held to the same build).
 **Where the turn does not chart a run, the thread's stations do** (`generated::stations`): where
 `touching` refuses it, or its sheets over the turn stray past `STRAY` of the reach's radii from its
 axis (a run of the crest's corners alone, each fan running from one face's instant to the other's,
@@ -4551,8 +4561,13 @@ traced pieces is one membership reads within four tolerances in space, and every
 piece's — or, where the zero set grazes the edge (a piece running along `θ = π` crossing it nine
 times where membership reads its one touch; a double curve beside a fold whose depth changes by 4e-3 a
 unit across it, the two crossings 5.4e-5 apart), the other within the feature with its depth within
-four tolerances of nought. The crossed members' four sheets: 28 crossings, the worst 1.3e-5 off (the
-tolerance 4.4e-6), each sheet's edges read in about a second.
+four tolerances of nought. **A trim's end on a corner is no crossing**: where a trim by the roll's
+end pose and a fold run out together on the roll's end (the crossed reverse member's sheet `−`), the
+covered strip between them narrows to nothing, no place of the end is covered, and membership reads
+the trim on every line short of the end and none on it (gate
+`…a_trim_closing_on_a_fold_at_the_rolls_end_is_read_up_to_the_corner`). The crossed members' four
+sheets: 28 crossings, the worst 1.3e-5 off (the tolerance 4.4e-6), each sheet's edges read in about
+a second.
 
 **The tube road's trims as stretches, patch by patch** (`tube::membership::stretches`, step 3 of
 `docs/tube-trims-by-membership.md`; beside the present road, which builds from none of it yet): over
@@ -5705,7 +5720,15 @@ placements between minted again over each, every minted solid keeping the one it
 (`roll::interval`) and its cut faces are named by their routes in the union
 (`sheet::SweptCut::read`); a refusal says the member (``its tool's member `bead2`: …``), and a
 union whose every member is a ball's tube admits nothing and builds as static material, held to
-the union's field as a swept body is. Not distributed: a union within an intersection or a cut
+the union's field as a swept body is. **A ball's tube beside a sweep of another class** (#699 B),
+two cuts of a body or two members of a union tool, is a term of the blank that sweep is asked on:
+the static remainder is a `MaterialField` (`MaterialField::of_terms`), one static field where no
+term is swept, read as ever, and with a tube the tube's own sweep a term of it — any ball's, along a
+closed path or a fitted one. So placements alike but for a tube on one side are not read alike, and
+a sweep whose sheet the tube's bore opens into is asked its rows where the bore has been taken.
+Gate: `union_tools::a_balls_tube_beside_another_sweep_is_cut_with_it`,
+`a_balls_tube_on_one_side_parts_placements_alike_without_it` and
+`a_balls_fitted_tube_is_cut_beside_a_generating_sweep`. Not distributed: a union within an intersection or a cut
 (read from its B-rep whole, #721 F1b: the generating rows refuse its concave corner at T2, the
 constant twist crosses it where both faces' points meet it, creased there, #721 F1d,
 `union_tools::a_union_within_an_intersection_is_the_constant_twists`, and the closed class reads

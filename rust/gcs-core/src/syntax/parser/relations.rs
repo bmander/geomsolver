@@ -58,7 +58,7 @@ impl<'a> P<'a> {
                 if !rates.is_empty() && self.statement_ends() {
                     (word, Fixity::Infix, vec![left], args)
                 } else {
-                    self.connective(&word.text)?;
+                    self.retired_within(&word.text)?;
                     let right = self.operand(1, &mut rates)?;
                     let mut args = args;
                     self.coincident_at(&word.text, &mut args)?;
@@ -218,15 +218,15 @@ impl<'a> P<'a> {
         })
     }
 
-    /// The word an operator is followed by before its second operand, where it takes one
-    /// (`crate::constraints::connective`): `flank regular(…) within blank`.
-    pub(super) fn connective(&mut self, word: &str) -> Option<()> {
-        let Some(c) = crate::constraints::connective(word) else { return Some(()) };
-        if self.peek_word(c) {
-            self.i += 1;
+    /// `flank regular(…) within blank`, the spelling through 0.244, refused naming the one since:
+    /// `regular` is written between its operands as every infix word is (#367).
+    pub(super) fn retired_within(&mut self, word: &str) -> Option<()> {
+        if word != "regular" || !self.peek_word("within")
+            || !matches!(self.t.get(self.i + 1), Some((Tok::Ident(_), _))) {
             return Some(());
         }
-        self.fail(&format!("`{word}` reads its second operand after `{c}`: `a {word}(…) {c} b`"));
+        self.fail("`within` is retired ([0.245]): a flank is regular in its blank as `flank \
+                   regular(…) blank`");
         None
     }
 
@@ -248,13 +248,10 @@ impl<'a> P<'a> {
         if crate::syntax::words::paren_link_at(&self.t, self.i) || !self.eat_p('(') {
             return Some(Vec::new());
         }
-        // a side takes nothing in its parentheses: one grown by a distance is that distance from
-        // the set (§6.21, #266, #783), and the set grown is the points within `d` of it
+        // a side takes nothing in its parentheses (§6.21, #266): the word written is retired, and
+        // said there with what its parentheses were for (`syntax::notation`)
         if fixity == Fixity::Infix && !over {
             if crate::constraints::plane_side_word(word).is_some() {
-                self.fail(&format!("`{word}` takes nothing in its parentheses: a point within \
-                    `d` of `S` is `p distance(<= d) S`, and `S` grown by `d` is the set `{{ p | \
-                    p distance(<= d) S }}`"));
                 return None;
             }
         }
@@ -360,8 +357,9 @@ impl<'a> P<'a> {
                     // `inside(under: m)` the one carrying the body it is in (#744)
                     let motion = matches!(word, "coincident" | "inside")
                         && (name.text == "under" || name.text == "seen_from");
-                    // and `angle(θ, about: a)` the axis its turn is read about (#558)
-                    let axis = matches!(word, "angle" | "perpendicular" | "moment")
+                    // and `angle(θ, about: a)` the axis its turn is read about (#558), as
+                    // `coincident(about: a)` the one its edge is turned about (#373)
+                    let axis = matches!(word, "angle" | "perpendicular" | "moment" | "coincident")
                         && name.text == "about";
                     let v = if self.path_ahead() || along || point || motion || axis {
                         Arg::Ref(self.refr()?)

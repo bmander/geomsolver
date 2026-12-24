@@ -147,8 +147,8 @@ pub struct Diagnosis {
     /// by their records' keys (`Sketch::orientations`): which a solve reports as a failure.
     pub orientations_violated: Vec<String>,
     /// The tangencies at a contact, `parallel`s, `perpendicular`s, incidences and symmetries with a
-    /// line of no length (#479, #495, `solve::collapsed`): each holds whatever that line's
-    /// direction, so the figure is degenerate, which a solve reports as a failure.
+    /// line of no length (#479, #495, `solve::collapsed`), and the tangencies at a cusp of their
+    /// curve (#70): each holds whatever the direction, so the figure is degenerate, which a solve reports as a failure.
     pub collapsed: Vec<u32>,
     /// Each `minimizes`'s and `maximizes`'s verdict (#121), by its terms' constraints: minimum,
     /// maximum, saddle or degenerate, read off the reduced Hessian at the pose diagnosed — told,

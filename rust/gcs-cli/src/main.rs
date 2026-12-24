@@ -17,6 +17,8 @@
 //! that would have to be turned inside out later.
 
 use std::process::ExitCode;
+#[macro_use]
+mod streams;
 mod cad;
 mod objects;
 mod paper;
@@ -136,14 +138,16 @@ diagnosed, and the report says where it stands.
                         builds it; one drawn from its field or its facets, not built (a round
                         or a shell the kernel refuses), is said, with why; --solid draws one
                         solid or one instance's objects.  Repeatable, each with its own --view,
-                        --size and --hide.  Of a .svd drawing it is the sheet, as --output's SVG
-                        lays it out, on white at --size
+                        --size, --hide and --zoom.  Of a .svd drawing it is the sheet, as
+                        --output's SVG lays it out, on white at --size
     --view VIEW         the eye --png draws from: home (default, as the workspace opens), a view
                         a sheet names (front, back, right, left, top, bottom, isometric), or
                         az,el in degrees
     --size PX           the PNG's longer side in pixels (default 1200)
     --hide NAMES        objects --png leaves out, each a name and everything under it, comma
                         separated (repeatable): a cutaway
+    --zoom NAMES        objects --png is fitted to, named as --hide's are: the rest are still
+                        drawn, as much of each as comes into the picture
     --section PLANE     cut what --png draws by a plane, the side its normal points to taken
                         away and each cut face hatched: a view's word through the origin (front
                         takes away what is nearer a front view's eye; top, right, …), a model
@@ -171,10 +175,10 @@ diagnosed, and the report says where it stands.
     -h, --help          this
     -V, --version       the version of this build (a release says its tag)
 
---solid, --view, --size, --hide and --section qualify an output: given after one, the last before
-them that they qualify (--solid any output, the rest a --png); given before every output, each
-output told none of its own.  An option that takes one value is refused given twice, and so is an
-output given twice to one path.
+--solid, --view, --size, --hide, --zoom and --section qualify an output: given after one, the
+last before them that they qualify (--solid any output, the rest a --png); given before every
+output, each output told none of its own.  An option that takes one value is refused given twice,
+and so is an output given twice to one path.
 
 Examples:
     solventc part.sv                          check a document: solved, and how constrained
@@ -357,6 +361,8 @@ struct Qualifiers {
     view: Option<picture::Eye>,
     size: Option<usize>,
     hide: Option<Vec<String>>,
+    /// `--zoom`'s objects, what `--png` is fitted to.
+    zoom: Option<Vec<String>>,
     /// `--section`: the plane as written, read against the document it cuts.
     section: Option<String>,
 }
@@ -374,7 +380,7 @@ enum Writes {
     /// `--gltf PATH` — the object as a viewer opens it, every face named.
     Gltf(String),
     /// `--png PATH` — the objects as the workspace shows them, drawn without a page (#541), from
-    /// `--view`'s eye at `--size`, less `--hide`'s.
+    /// `--view`'s eye at `--size`, less `--hide`'s, fitted to `--zoom`'s.
     Png(String),
 }
 
@@ -561,6 +567,14 @@ fn run(argv: &[String], terminal: bool) -> u8 {
                 }
                 None => return misuse("--hide needs a name"),
             },
+            "--zoom" => match args.next() {
+                Some(n) => {
+                    let names = n.split(',').map(str::trim).filter(|n| !n.is_empty());
+                    opts.qualified(true).0.zoom.get_or_insert_with(Vec::new)
+                        .extend(names.map(String::from));
+                }
+                None => return misuse("--zoom needs a name"),
+            },
             "--section" => match args.next() {
                 Some(n) => {
                     if let Err(m) = cut_written(&n) { return misuse(m); }
@@ -726,7 +740,8 @@ fn run(argv: &[String], terminal: bool) -> u8 {
         return misuse("`--solid` says which solid an output writes, and none is given");
     }
     let qualified = [("--view", run.view.is_some()), ("--size", run.size.is_some()),
-                     ("--hide", run.hide.is_some()), ("--section", run.section.is_some())];
+                     ("--hide", run.hide.is_some()), ("--zoom", run.zoom.is_some()),
+                     ("--section", run.section.is_some())];
     for (flag, given) in qualified {
         if given && !opts.pictured() {
             return misuse(format!("`{flag}` qualifies a --png, and none is given"));
@@ -1120,6 +1135,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             report_set(&sk, &e.map, "implied", &d.implied);
             // a row said twice across statements none of which can go whole (#850)
             report_set(&sk, &e.map, "said twice among", &d.said_twice);
+            // every claim is answered, the one that holds too (#904 B10)
+            report_set(&sk, &e.map, "claim theorem", &d.claims_theorem);
             report_set(&sk, &e.map, "claim refuted", &d.claims_violated);
             report_set(&sk, &e.map, "claim independent", &d.claims_consuming);
             report_set(&sk, &e.map, "bound broken", &d.bounds_violated);
@@ -1334,6 +1351,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 // solve is still looked at, as its SVG is still written
                 let (own, run) = (&o.own, &opts.run);
                 let hide = own.hide.as_ref().or(run.hide.as_ref()).map_or(&[][..], Vec::as_slice);
+                let zoom = own.zoom.as_ref().or(run.zoom.as_ref()).map_or(&[][..], Vec::as_slice);
                 let eye = own.view.or(run.view).unwrap_or(picture::HOME);
                 let toward = gcs_core::overview::workspace::eye_frame(eye.az, eye.el)[2];
                 let section = match own.section.as_ref().or(run.section.as_ref())
@@ -1346,6 +1364,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                     size: own.size.or(run.size).unwrap_or(PICTURE_SIZE),
                     solid,
                     hide,
+                    zoom,
                     section,
                     colours: &colours,
                     tolerance: tolerance(&sk, opts).ok().flatten(),
@@ -1558,7 +1577,8 @@ fn not_a_sheets(opts: &Opts) -> Option<String> {
         return Some("STL/STEP/glTF export selects geometry from a .sv model, not a .svd drawing".into());
     }
     let told = |q: &Qualifiers| [("--solid", q.solid.is_some()), ("--view", q.view.is_some()),
-                                 ("--hide", q.hide.is_some()), ("--section", q.section.is_some())];
+                                 ("--hide", q.hide.is_some()), ("--zoom", q.zoom.is_some()),
+                                 ("--section", q.section.is_some())];
     opts.outputs.iter().map(|o| &o.own).chain([&opts.run]).flat_map(told).find(|(_, given)| *given)
         .map(|(flag, _)| format!("`{flag}` says how a .sv model is pictured; a .svd drawing's sheet \
             lays out its own views"))
@@ -1644,7 +1664,10 @@ fn wanted(
     // reaches it, or it reaches a name asked: a swept solid from its exact surface where one
     // builds, as a drawing reads it.  Never for the whole table `--json` gives unasked: the text
     // report builds nothing unasked, so the JSON costs what it costs, and `--where` asks in both
-    let asked = |n: &str| names.iter().any(|q| under(n, q) || under(q, n));
+    // (and what a name asked is another's name for, #904 B9: a group's member, a formal)
+    let through: Vec<(String, String)> = names.iter().flat_map(|q| map.read_through(q)).collect();
+    let asked = |n: &str| names.iter().chain(through.iter().map(|(_, to)| to))
+        .any(|q| under(n, q) || under(q, n));
     gcs_core::brep::export::supply_exact_where(sk, &|i| asked(&sk.solids[i].name) || asked(&sk.solid_name(i)));
     // a body measured from its material field or its facet term, its exact build refused, is said
     // so (#996): first where its field is to be meshed, which can take the run's time, and after
@@ -1662,17 +1685,26 @@ fn wanted(
     if names.is_empty() {
         return all;
     }
-    all.into_iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).collect()
+    // its own numbers, then those of what it names, said by the name asked
+    let named = through.iter().flat_map(|(shown, to)| {
+        all.iter().filter(move |(n, _)| under(n, to))
+            .map(move |(n, v)| (format!("{shown}{}", &n[to.len()..]), *v))
+    });
+    let own = all.iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).cloned();
+    let rows: std::collections::BTreeMap<String, f64> = named.chain(own).collect();
+    rows.into_iter().collect()
 }
 
 /// **The solids `--where q` asks for that are not built, each with why**, in the core's words
 /// (`report::solids_refused_where`), and what makes the run exit 1 (#387): the measure asked for is
 /// not there.  Those under `q` whatever else is (`--where part` of an instance with points of its
 /// own and a solid refused); and, where nothing else answers `q` (`unanswered`), the one it is a
-/// measure of (`part.volume`).
+/// measure of (`part.volume`).  A name that is another's is asked as that one (#904 B9).
 fn refused_where(sk: &Sketch, e: &Elaborated, q: &str, unanswered: bool) -> Vec<String> {
-    report::solids_refused_where(sk, &e.map, &e.program,
-                                 &|n| under(n, q) || (unanswered && under(q, n)))
+    let through = e.map.read_through(q);
+    let asked = |n: &str| through.iter().map(|(_, to)| to.as_str()).chain([q])
+        .any(|q| under(n, q) || (unanswered && under(q, n)));
+    report::solids_refused_where(sk, &e.map, &e.program, &asked)
 }
 
 /// The numbers the document names (#596) a reader asked for, by the rule `wanted` reads
