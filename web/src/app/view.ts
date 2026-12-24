@@ -413,6 +413,17 @@ export class SketchView {
     if (this.apply(e)) this.holdTo(e.names[0]);
   }
 
+  /** **A point on a face** of an object, flat or turned, where the click met it
+   *  (`Document.pointOnFace`, one undoable edit): held to the face, and selected. */
+  pointOnFace(pick: SolidPick): void {
+    if (!pick.at) return;
+    const e = this.doc.pointOnFace(pick.face, pick.at);
+    if (!this.apply(e)) return;
+    const made = this.doc.entity(e.names[0]);
+    if (made instanceof Point) this.selected = [made];
+    this.onStatus(`${e.names[0]} stands on ${pick.face}`);
+  }
+
   /** The standard plane the eye is most square to, where the document has it. */
   facingStd(): Plane | null {
     const pl = this.doc.entity(this.facingPlane());

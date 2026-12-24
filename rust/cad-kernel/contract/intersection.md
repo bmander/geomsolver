@@ -420,6 +420,19 @@ far a chord strays at most. Its winding says inside only for a point clear of ev
 than the sag; nearer, the side of the nearest edge says (`Located::face_place`, and `boolean`'s
 `reading`: a piece's inner points, a hole's host).
 
+## A face's outline is drawn once to each fineness
+
+**Gate:** `swept_general::an_outline_is_drawn_once_to_each_fineness`.
+
+**A face's outline is drawn once to each fineness** (`Located::finer`, #1041): a point nearer the
+trims of a folded sheet than the face's first outline tells apart is read against a finer one, on a
+ladder of bars each half the last, each rung drawn the first time it is asked for and kept with the
+face. A point is read against the first rung at least as fine as its clearance asks, a function of
+the face and that clearance alone, so no reading depends on what was asked before. Drawn to each
+point's own bar, one fan's face of the hypoid gear, an edge of it cut in 2¹⁵ chords, was drawn whole
+some two thousand times to bars alike to their ninth digit, and the cut ran out of the budget its
+chords are counted against; it is cut in 0.3 million chords, where it took 14 million.
+
 ## A seam is read by its sides only where the point is beside it in the face's parameters
 
 **Gate:** `bored_block_grown::a_bore_small_or_shallow_beside_its_growth_is_measured`;

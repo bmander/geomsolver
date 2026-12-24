@@ -1609,6 +1609,28 @@ fn a_png_keeps_what_is_nearest_the_eye() {
     assert_eq!(middle(&below), wide_below, "from below, the wide prism is nearest");
     assert_eq!(middle(&draw("cutaway", &["--view", "top", "--hide", "narrow"])), wide_above,
                "hidden, the narrow prism lets the wide one through, its colour its own");
+    // fitted to the narrow prism, the wide one is drawn past it to every corner (#904 C12): the
+    // corners are paper where the wide prism is what the picture is fitted to
+    let corners = |(w, h, rgb): &(usize, usize, Vec<u8>)| [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
+        .map(|(x, y)| { let k = 3 * (y * w + x); [rgb[k], rgb[k + 1], rgb[k + 2]] });
+    let zoomed = draw("zoomed", &["--view", "top", "--zoom", "narrow"]);
+    assert_eq!((zoomed.0, zoomed.1, middle(&zoomed)), (300, 300, narrow));
+    assert_eq!((corners(&zoomed), corners(&above)), ([wide_above; 4], [paper; 4]));
+    // what it is fitted to fills it as it does alone, and with both named it is the whole picture
+    let across = |p: &(usize, usize, Vec<u8>)| p.2[3 * p.0 * (p.1 / 2)..3 * p.0 * (p.1 / 2 + 1)]
+        .as_chunks::<3>().0.iter().filter(|c| **c == narrow).count();
+    assert_eq!(across(&zoomed), across(&draw("only", &["--view", "top", "--solid", "narrow"])));
+    assert_eq!(draw("both", &["--view", "top", "--zoom", "narrow,wide"]), above);
+    // a name to zoom to that names nothing the picture draws is refused, and nothing written
+    let none = dir.join("none.png");
+    for more in [&["--zoom", "nothing"][..], &["--hide", "narrow", "--zoom", "narrow"]] {
+        let mut args = vec![source.to_str().unwrap(), "--no-diagnose", "--png", none.to_str().unwrap()];
+        args.extend_from_slice(more);
+        let out = run(&args);
+        assert_eq!(out.status.code(), Some(1), "{more:?}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("no solid drawn is called"), "{more:?}");
+        assert!(!none.exists(), "{more:?}");
+    }
     // an edge is drawn round the wide prism's rim: dark ink across a row through the middle
     let (w, h, rgb) = &above;
     let row = &rgb[3 * w * (h / 2)..3 * w * (h / 2 + 1)];
@@ -1659,6 +1681,15 @@ fn a_png_is_refused_what_it_cannot_draw() {
                     "--hide", "nothing_here"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("no solid called `nothing_here` to hide"));
+    // nor a name to zoom to that names nothing, or nothing the picture draws
+    for more in [&["--zoom", "nothing_here"][..], &["--solid", "belt", "--zoom", "wheel"]] {
+        let mut args = vec!["--no-diagnose", "--png", png.to_str().unwrap()];
+        args.extend_from_slice(more);
+        let source = doc("solid_pulley.sv");
+        args.insert(0, &source);
+        let out = run(&args);
+        assert_eq!(out.status.code(), Some(1), "{more:?}");
+    }
     assert!(!png.exists(), "nothing is written");
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -2345,6 +2376,43 @@ part.band.near round(r: 2mm) part.band
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A reader that has gone stops nothing** (#1056): `solventc … | head -1` closes the pipe while
+/// the report is still being written.  The run ends as it would have, its files written and its
+/// exit code its own, with no panic — the report's pipe closed, and the messages' too.
+#[test]
+fn a_closed_pipe_is_no_panic() {
+    use std::io::Read;
+    use std::process::Stdio;
+    let dir = std::env::temp_dir().join(format!("solventc-closed-pipe-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("peg.sv");
+    std::fs::write(&source,"unit mm\nuse std\nuse std.solids\nin std.top {\n  o := point\n  \
+        fix((0, 0)) o\n  c := circle(center: o) hint(r: 5)\n  radius(5mm) c\n}\n\
+        peg := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n").unwrap();
+    for json in [false, true] {
+        let stl = dir.join(format!("peg-{json}.stl"));
+        let mut run = Command::new(env!("CARGO_BIN_EXE_solventc"));
+        run.args([source.to_str().unwrap(),"--where","peg","--stl",stl.to_str().unwrap()]);
+        if json { run.arg("--json"); }
+        // the reader gone before a word is written
+        let mut child = run.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        drop(child.stdout.take());
+        let mut said = String::new();
+        child.stderr.take().unwrap().read_to_string(&mut said).unwrap();
+        assert_eq!(child.wait().unwrap().code(),Some(0),"{said}");
+        assert!(!said.contains("panicked"),"{said}");
+        assert!(std::fs::metadata(&stl).unwrap().len() > 84,"the file is written all the same");
+    }
+    // and a refusal's exit is its own, with nobody reading why
+    std::fs::write(&source,"unit mm\nnope nope nope\n").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_solventc")).arg(source.to_str().unwrap())
+        .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    drop(child.stdout.take());
+    drop(child.stderr.take());
+    assert_eq!(child.wait().unwrap().code(),Some(1));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A measure asked of a solid that is not built is no success** (#387): `--where` says why, led by
 /// where the round that refused it is written, and the run exits 1, as JSON too.  A repeated
 /// block's solids are asked for as a reference writes them, all of them by the block's name, and
@@ -2629,6 +2697,31 @@ fn a_given_body_is_one_object_in_every_report() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A claim over the drawing's geometry is said whichever way it is judged (#904 B10): the one the
+/// document implies as a theorem, beside the refuted one and the one only this pose keeps.  A
+/// document with none says nothing of claims.
+#[test]
+fn a_claim_that_holds_is_said() {
+    let dir = std::env::temp_dir().join(format!("solventc-theorem-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("drawing.sv");
+    let drawn = "use std\nin std.top {\n  a := point hint((0, 0))\n  b := point hint((40, 0))\n  \
+                 c := point hint((20, 30))\n}\nab := line(a, b)\nac := line(a, c)\n\
+                 fix((0, 0)) a\nfix((40, 0)) b\n";
+    let said = |claims: &str| {
+        std::fs::write(&source, format!("{drawn}{claims}")).unwrap();
+        let out = run(&[source.to_str().unwrap()]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().filter(|l| l.contains("claim"))
+            .map(|l| l.trim().to_string()).collect::<Vec<_>>()
+    };
+    assert!(said("").is_empty());
+    assert_eq!(said("claim horizontal ab\nclaim vertical ab\nclaim length(36.05551275463989) ac\n"),
+               ["claim theorem: claim horizontal ab", "claim refuted: claim vertical ab",
+                "claim independent: claim a distance(36.0555) c"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Every pair of an assembly checked with no claim written (#539): the pairs that share material,
 /// each solid at its statement, as text and as data, and the exit code the document's own.
 #[test]
@@ -2653,5 +2746,48 @@ fn an_assemblys_interference_is_reported_and_leaves_the_exit_code() {
     assert!(json.contains("\"interference\"") && json.contains("\"overlapping\""), "{json}");
     let plain = run(&[path]);
     assert!(!String::from_utf8_lossy(&plain.stdout).contains("interference: "), "only where asked");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `--interference --over NAME[=A..B]` (#540): the pairs of the assembly at their worst as a
+/// declared parameter runs, said with the value of the parameter there; a name or a stretch the
+/// drawing has not is said, and exits 1.
+#[test]
+fn interference_is_followed_over_a_declared_parameter() {
+    let dir = std::env::temp_dir().join(format!("solventc-swung-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("swung.sv");
+    std::fs::write(&file, "unit mm\nuse std\nuse std.solids (union)\n\
+        use std.place (vertical, coords, on_u)\nuse std.motion (turns)\nuse std.shapes\n\
+        param t: Angle over (0deg, 90deg)\nin std.front {\n  \
+        construction pivot := vertical line(std.origin, hint((0, 10)))\n  length(10mm) pivot\n}\n\
+        in std.top {\n  ac := point hint((20, 0))\n  ac on_u(d: 20mm) std.top\n  \
+        arm_r := std.shapes.CenteredRectangle(ac, w: 40mm, h: 6mm)\n  \
+        pc := point hint((25, 25))\n  pc coords(du: 25mm, dv: 25mm) std.top\n  \
+        post_r := radius(4mm) circle(center: pc)\n}\nswing := frame\nswing turns(1) pivot\n\
+        fix(value == t) swing\n\
+        arm := solid(std.solids.Prism(face(arm_r.loop), from: 0mm, to: 5mm))\n\
+        arm_at := arm at swing\n\
+        post := solid(std.solids.Prism(face(post_r), from: 0mm, to: 5mm))\n").unwrap();
+    let path = file.to_str().unwrap();
+    let said = run(&[path, "--interference", "--over", "t"]);
+    let text = String::from_utf8_lossy(&said.stdout);
+    assert_eq!(said.status.code(), Some(0), "{text}{}", String::from_utf8_lossy(&said.stderr));
+    assert!(text.contains("interference over t in (0deg, 90deg), sampled at 37"), "{text}");
+    // (the arm as drawn is shown beside the one that swings, and shares material with it)
+    assert!(text.contains("`post`") && text.contains(" at t = 4"), "{text}");
+    // a stretch that ends before the arm meets the post
+    let clear = run(&[path, "--interference", "--over", "t = 0deg..20deg"]);
+    let clear = String::from_utf8_lossy(&clear.stdout);
+    assert!(clear.contains("interference over t in (0deg, 20deg)") && !clear.contains("`post`"),
+        "{clear}");
+    for (over, why) in [("u", "`u` is no parameter"), ("t=10deg", "NAME=A..B"),
+                        ("t=40deg..20deg", "within (0deg, 90deg)"), ("t=0deg..100deg", "100deg")] {
+        let said = run(&[path, "--interference", "--over", over]);
+        assert_eq!(said.status.code(), Some(1), "{over}");
+        assert!(String::from_utf8_lossy(&said.stderr).contains(why),
+            "{over}: {}", String::from_utf8_lossy(&said.stderr));
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

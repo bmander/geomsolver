@@ -100,6 +100,43 @@ fn a_prism_by_hand_is_the_words() {
     assert!((volume(&e, "hand") - 72_000.0).abs() < 1e-9 * 72_000.0);
 }
 
+/// **A prism's extent along an axis** (#310, [0.246]).  The front plane's normal runs against y,
+/// so the material at y in (10, 30) is the prism at ordinates (-30, -10) of its face:
+/// `std.solids.Between` states the first and is that prism, to the byte, as is the set by hand —
+/// from the world's origin or a point held elsewhere, along an axis or a held line square to the
+/// plane, the point on either side of the word.
+#[test]
+fn an_extent_along_an_axis_is_the_prism_along_the_normal() {
+    let e = solved(&format!("{RECT}p5 := point\nfix((1, 5, 2)) p5\n\
+        q5 := point\nfix((1, 2, 2)) q5\nback := line(p5, q5)\n\
+        word := solid(std.solids.Prism(sec, from: -30mm, to: -10mm))\n\
+        y := solid(std.solids.Between(sec, along: std.y, from: 10mm, to: 30mm))\n\
+        there := solid({{ p | some h: p in sec at(along: n) h\n\
+                           p5 distance(in: (5mm, 25mm), along: std.y) p }})\n\
+        swapped := solid({{ p | some h: p in sec at(along: n) h\n\
+                           p distance(>= -30mm, along: std.y) std.origin\n\
+                           p distance(<= -10mm, along: std.y) std.origin }})\n\
+        lined := solid({{ p | some h: p in sec at(along: n) h\n\
+                           p5 distance(>= -25mm, along: back) p\n\
+                           p5 distance(<= -5mm, along: back) p }})\n"));
+    for s in ["y", "there", "swapped", "lined"] {
+        alike(&e, "word", s);
+    }
+    assert_eq!(faces(&e, "y"), ["ab", "bc", "cd", "da", "far", "near"]);
+}
+
+/// **Along an axis that leans to the section's plane** the ends are cut square to the axis, and
+/// the set is no prism: it stays the region it says.
+#[test]
+fn an_extent_along_a_leaning_direction_stays_a_region() {
+    let e = solved(&format!("{RECT}l0 := point\nfix((0, 0, 0)) l0\nl1 := point\nfix((0, 1, 1)) l1\n\
+        lean := line(l0, l1)\n\
+        s := solid({{ p | some h: p in sec at(along: n) h\n\
+                       l0 distance(>= 10mm, along: lean) p\n\
+                       l0 distance(<= 30mm, along: lean) p }})\n"));
+    assert!(matches!(def(&e, "s"), SolidDef::Region { .. }), "{:?}", def(&e, "s"));
+}
+
 /// **A drafted prism**: its section at each ordinate its own moved into the material by the
 /// ordinate's size times the draft's tangent — the word and the set by hand one drafted prism,
 /// its angle read as the draughtsman states it.

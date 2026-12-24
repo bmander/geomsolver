@@ -489,7 +489,8 @@ export function threePointArc(ax: number, ay: number, bx: number, by: number,
 }
 
 /** **The kinds of thing the workspace draws** (#678), as the core's `model::Kinds` bits — what
- *  `Sketch.setShownKinds` is handed, in the order View ▸ Show lists them. */
+ *  `Sketch.setShownKinds` is handed, in the order View ▸ Show lists them: the registry's `shown`,
+ *  held to it by `shown.test.ts`. */
 export const KIND_BIT = {
   objects: 1, planes: 2, axes: 4, sketches: 8, points: 16, fixed: 32, dimensions: 64,
 } as const;

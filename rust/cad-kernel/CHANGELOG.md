@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A hypoid gear's tooth space is cut again, and faster: a foot on a face
+  family's wall is no longer left at a corner of its domain while the wall
+  comes nearer along an edge, and a face read at many points near its edges
+  has its outline drawn once to each fineness, not once a point.
+- A blank turned about an axis with a seam given all but along it is read
+  in one half-plane: a gear turned about x was refused, its profile's
+  edge of no length.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
