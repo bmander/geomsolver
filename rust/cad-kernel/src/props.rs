@@ -1450,17 +1450,24 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
 /// table `Cells` reads strip by strip across every knot the face spans.
 const ESTIMATED_POLES: usize = 40_000;
 
+/// The same of a rational net: its exact reading is no table but a rule within a rule, halved where
+/// the weights bend it, and a round's canal a few hundred sections long costs many times its grid
+/// (benchy's gunwale, sewn of two halves, read its rims' rounds so for 2.5 s of processor time, for
+/// one sign).
+const ESTIMATED_RATIONAL: usize = 512;
+
 /// The fewest grid points inside a face its estimate is taken on: a face narrower than that across
 /// the grid is read exactly.
 const ESTIMATED_INSIDE: usize = 1024;
 
 /// **Each face's flux with a bound on its error** — what a sign is read from (`sew::orient`), never
-/// a measure. A face on a net of `ESTIMATED_POLES` poles or more is read by the midpoint rule on
-/// two grids over its loops' box, each point weighed by the winding number of its loops as stored
-/// (Green's theorem's `∮ G dv` is `∬ g w du dv`, so the sense comes as `terms`' does), and the
-/// finer kept, its error the two readings' difference twice over and, for the cells its loops cut
-/// (each counted whole or not at all), `|g|` where each row crosses a loop times a cell; every
-/// other face is read exactly (`terms`), with no error.
+/// a measure. A face on a net of `ESTIMATED_POLES` poles or more, or a rational one of
+/// `ESTIMATED_RATIONAL`, is read by the midpoint rule on two grids over its loops' box, each point
+/// weighed by the winding number of its loops as stored (Green's theorem's `∮ G dv` is
+/// `∬ g w du dv`, so the sense comes as `terms`' does), and the finer kept, its error the two
+/// readings' difference twice over and, for the cells its loops cut (each counted whole or not at
+/// all), `|g|` where each row crosses a loop times a cell; every other face is read exactly
+/// (`terms`), with no error.
 pub fn fluxes_bounded(b: &Brep) -> Vec<(f64,f64)> {
     crate::util::par::indices(b.faces().len(),|fi| {
         let f = &b.faces()[fi];
@@ -1472,7 +1479,8 @@ pub fn fluxes_bounded(b: &Brep) -> Vec<(f64,f64)> {
 fn estimated(b: &Brep,f: &Face) -> Option<(f64,f64)> {
     let s = &f.surface;
     let Surface::BSpline(_,n) = s else { return None };
-    if n.poles.len()*n.poles[0].len() < ESTIMATED_POLES || s.periods() != [None,None] { return None }
+    let fewest = if n.weights.is_some() { ESTIMATED_RATIONAL } else { ESTIMATED_POLES };
+    if n.poles.len()*n.poles[0].len() < fewest || s.periods() != [None,None] { return None }
     // each loop's polygon in the face's parameters, its uses in the order the loop runs them
     const PER_USE: usize = 64;
     let mut loops: Vec<Vec<Uv>> = Vec::new();

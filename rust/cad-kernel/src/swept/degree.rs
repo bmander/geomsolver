@@ -46,6 +46,9 @@ pub use isolation::{
     ViewLink, ViewRegion, ViewReport, ViewWall, WallAssembly, WallGap, WallIssue, WallJoinIssue,
     WallLink, WallRim, WallTile,
 };
+#[path = "degree/insets.rs"]
+mod insets;
+pub use insets::align_insets;
 #[path = "degree/join.rs"]
 mod join;
 #[path = "degree/junction.rs"]
@@ -63,6 +66,9 @@ use reuse::{Forward, Midpoints};
 mod solve;
 #[path = "degree/theta.rs"]
 mod theta;
+#[path = "degree/tracing.rs"]
+pub mod tracing;
+pub use tracing::Tracing;
 #[path = "degree/trim.rs"]
 mod trim;
 pub use chart::{Patch, Sample, Seam, SeamKind};

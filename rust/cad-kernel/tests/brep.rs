@@ -4034,12 +4034,18 @@ fn a_large_sheets_feet_are_its_nearest_points_warm_or_cold() {
 
 /// **A face on a large net has its flux estimated within its bound, and a shell is turned by it**
 /// (`props::fluxes_bounded`, `sew::orient`): a block whose top is borne by a net of degree one
-/// over 201 × 201 poles — the plane itself, read through 40 000 spans — has that face's flux
+/// over 201 × 201 poles — the plane itself, read through 40 000 spans — or by a rational one of
+/// 25 × 25, has that face's flux
 /// estimated on the grid, within the bound it gives of the flux read exactly (`props::fluxes`),
 /// every other face's exact; and the block sewn turned inside out comes out with its volume, the
 /// estimate deciding the way round.
 #[test]
 fn a_large_nets_flux_is_estimated_within_its_bound() {
+    for (n,rational) in [(200,false),(24,true)] { a_flux_is_estimated(n,rational) }
+}
+
+/// The block's top borne by a net of `n` spans each way, its weights uneven where `rational`.
+fn a_flux_is_estimated(n: usize,rational: bool) {
     use cad_kernel::geom::Surface;
     use cad_kernel::nurbs::Net;
     let (lo,hi) = ([0.,0.,0.],[3.,2.,1.]);
@@ -4053,10 +4059,10 @@ fn a_large_nets_flux_is_estimated_within_its_bound() {
     let uv: Vec<V> = b.faces()[top].loops.iter().flatten().flat_map(|c| b.edges()[c.edge.index()].v).map(|v| frame.local(b.vertices()[v.index()].p)).collect();
     let (u0,u1) = uv.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(a,z),q| (a.min(q[0]),z.max(q[0])));
     let (v0,v1) = uv.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(a,z),q| (a.min(q[1]),z.max(q[1])));
-    let n = 200;
     let knots = |a: f64,z: f64| { let mut k = vec![a]; k.extend((0..=n).map(|i| a+(z-a)*i as f64/n as f64)); k.push(z); k };
     let poles: Vec<Vec<V>> = (0..=n).map(|i| (0..=n).map(|j| frame.at([u0+(u1-u0)*i as f64/n as f64,v0+(v1-v0)*j as f64/n as f64,0.])).collect()).collect();
-    let net = Net::of(1,1,knots(u0,u1),knots(v0,v1),poles,None);
+    let weights = rational.then(|| (0..=n).map(|i| (0..=n).map(|j| 1.+0.1*((i*7+j*3)%5) as f64).collect()).collect());
+    let net = Net::of(1,1,knots(u0,u1),knots(v0,v1),poles,weights);
     net.check().unwrap();
     let mut top_face = b.faces()[top].clone();
     top_face.surface = Surface::BSpline(Frame::WORLD,std::sync::Arc::new(net));
