@@ -205,6 +205,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- Two cylinders of one radius whose axes cross meet in their two ellipses at
+  any lean: under a degree they were refused as nearly touching.
 
 ## [0.42.2] - 2026-12-22
 
