@@ -1288,18 +1288,22 @@ document joins by being there.
 
 - **A document is a set of statements** (P2, [0.278]): with the statements of every body shuffled —
   the document's, its components', its blocks', its sets' and its modules' — it says the same
-  diagnostics, holds the same entities and stated relations, starts at the same seeds, has the same
+  diagnostics, holds the same entities and stated relations (the hidden points a solid reads a set
+  at apart), each by the same names, starts at the same seeds, has the same
   freedoms and surpluses, and solves to the same drawing.  Two passes read a body in an order of
   their own: `flatten/above.rs` walks a statement after the sets, chains and paths it is walked
   over, and `program/ordered.rs` puts a flat statement after what its build needs made
   (`Needs::Drawing`), or, in a traced body, after everything it reads (`Needs::Traced`).  Both
   leave a body that reads only what is above it as written.  **A new construct whose build looks
-  another statement up is given its arm there**; it never says "declare it first".  A list of rows
+  another statement up is given its arm there**; it never says "declare it first".  And what a
+  name *is* is asked of every statement of the body, not of those walked so far: `up: down` is the
+  axis `down` declared below it, not the direction word (`Walk::directions`).  A list of rows
   is not read by position: a development's `f` and `g` are told apart by what the rows say
   (`development_body`), not by which is first.
   *The exception*: where an unseeded point starts is its creation order's (`program::scatter`,
   `SourceMap::unseeded`), and so may be the branch found from it.  The gate carries the starts
-  across before it compares solutions.
+  across before it compares solutions, and a document whose unseeded points leave several answers
+  open (`SEVERAL`) is held to all but which one the search comes to.
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path
@@ -1310,4 +1314,6 @@ document joins by being there.
   `tests/anonymous.rs`, `tests/seeds.rs`, `tests/make_component.rs` and `tests/open_joint.rs` hold
   the cases.
 - **A hint states nothing** (P3): with every seed moved, a document states the same relations of
-  the same entities.  A hint chooses among solutions and never what they are.
+  the same entities.  A hint chooses among solutions and never what they are.  *The exception*: a
+  driving deflection is read over a mesh of the start, so a start whose solid gives no reading is
+  refused (`the solve cannot read the deflection`), and there a hint decides more than it should.

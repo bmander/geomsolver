@@ -130,6 +130,7 @@ impl<'a> Walk<'a> {
         // what a frame with a value draws in its block, read where the value puts it (#398 B)
         let lowered = self.valued_blocks(body, scope.prefix());
         let body: &[Stmt] = lowered.as_deref().unwrap_or(body);
+        self.directions_of(body, scope.prefix());
         // in source order, but for what a statement is walked over (P2)
         for st in self.walked_over(body, scope.module) {
             if depth == 0 {

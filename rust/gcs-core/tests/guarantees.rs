@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use gcs_core::constraints::{Arg, CKind};
-use gcs_core::model::{EntKind, Origin, Sketch};
+use gcs_core::model::{EntKind, EntRef, Origin, Sketch};
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::rng::Rng;
 use gcs_core::syntax::{self, Program, Stmt, StmtKind};
@@ -65,6 +65,34 @@ fn numbers(e: &Elaborated, sk: &Sketch) -> BTreeMap<String, Vec<f64>> {
 /// scattered along it and is not `SourceMap::unseeded`.
 const UNSEEDED: &[&str] = &["sundial/horizontal.sv", "sundial/polar.sv"];
 
+/// The documents that leave points unseeded and have several answers: which one the search comes to
+/// is chosen by nothing written, so only that it solves, and to what freedom, is compared.
+const SEVERAL: &[&str] = &["spiral_bevel/meshing_problem.sv"];
+
+/// How many points, lines, solids and stated relations a drawing holds.  A point nothing names,
+/// draws or relates is no part of it: a set's body is applied to one wherever a solid reads the set
+/// (`#probe`), and how often that is may turn on what was read before.  Nor is a row the language
+/// derives of an entity, made where something first reads it.
+fn holds(e: &Elaborated) -> [usize; 4] {
+    let sk = &e.sketch;
+    let mut read: BTreeSet<EntRef> = e.map.names.keys().copied().collect();
+    let drawn = (0..sk.lines.len()).map(EntRef::line)
+        .chain((0..sk.circles.len()).map(EntRef::circle))
+        .chain((0..sk.arcs.len()).map(EntRef::arc))
+        .chain((0..sk.splines.len()).map(|i| EntRef::new(EntKind::Spline, i)))
+        .chain((0..sk.frames.len()).map(EntRef::frame));
+    read.extend(drawn.flat_map(|d| sk.children(d)));
+    for c in &sk.constraints {
+        read.extend(c.args.iter().filter_map(|a| match a {
+            Arg::Ent(r) => Some(*r),
+            _ => None,
+        }));
+    }
+    let points = read.iter().filter(|r| r.kind == EntKind::Point).count();
+    let stated = sk.constraints.iter().filter(|c| c.origin == Origin::Stated).count();
+    [points, sk.lines.len(), sk.solids.len(), stated]
+}
+
 /// What two readings of a document differ by, or `None`: what is said of it, what it holds,
 /// whether it solves and where everything it names comes to stand.
 fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
@@ -80,13 +108,8 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
         let gone: Vec<_> = sa.iter().filter(|m| !sb.contains(m)).take(3).collect();
         return Some(format!("says {new:?} and not {gone:?}"));
     }
-    let holds = |sk: &Sketch| {
-        // (a row the language derives of an entity is made where something first reads it)
-        let stated = sk.constraints.iter().filter(|c| c.origin == Origin::Stated).count();
-        [sk.points.len(), sk.lines.len(), sk.solids.len(), stated]
-    };
-    if holds(&a.sketch) != holds(&b.sketch) {
-        return Some(format!("holds {:?} and not {:?}", holds(&b.sketch), holds(&a.sketch)));
+    if holds(a) != holds(b) {
+        return Some(format!("holds {:?} and not {:?}", holds(b), holds(a)));
     }
     let (mut ka, mut kb) = (a.sketch.clone(), b.sketch.clone());
     // where a point nothing seeds starts is its creation order's (`program::scatter`), and so is
@@ -115,8 +138,17 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
         return Some(format!("has {fb:?} freedoms and surpluses and not {fa:?}"));
     }
     let (na, nb) = (numbers(a, &ka), numbers(b, &kb));
-    if na.keys().ne(nb.keys()) {
-        return Some("names otherwise".into());
+    // (what two curves share has its own name of whichever is read first, and answers to both)
+    let lost = |x: &BTreeMap<String, Vec<f64>>, y: &BTreeMap<String, Vec<f64>>, e: &Elaborated| {
+        x.keys().find(|n| !y.contains_key(*n)
+            && !e.map.read_through(n).iter().any(|(_, to)| y.contains_key(to))).cloned()
+    };
+    if let Some(name) = lost(&na, &nb, b).or_else(|| lost(&nb, &na, a)) {
+        return Some(format!("names `{name}` in one order alone"));
+    }
+    // (a mesh numbered otherwise reads a deflection to its own error)
+    if SEVERAL.contains(&name) || over_a_mesh(a) {
+        return None;
     }
     moved(&na, &nb)
 }
@@ -246,10 +278,15 @@ fn written_back(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
     }
     // a driving deflection is read over a mesh laid out where the solve starts, so two starts
     // solve it to that mesh's accuracy and no further
-    if e.sketch.constraints.iter().any(|c| c.kind == CKind::Deflection && !c.claim) {
+    if over_a_mesh(e) {
         return None;
     }
     moved(&numbers(e, &sk), &numbers(&e2, &sk2)).map(|m| format!("written back, {m}"))
+}
+
+/// Whether a deflection drives the drawing, read over a mesh of where the solve starts.
+fn over_a_mesh(e: &Elaborated) -> bool {
+    e.sketch.constraints.iter().any(|c| c.kind == CKind::Deflection && !c.claim)
 }
 
 /// The text of each statement of the document that more than one instance path reaches, as
@@ -301,9 +338,11 @@ fn reads_alike(a: &str, b: &str) -> bool {
 /// What a document states, each relation by what it is and what it is of, and how much it draws.
 fn stated(e: &Elaborated) -> (Vec<usize>, Vec<String>) {
     let sk = &e.sketch;
-    // (a number written over an unknown is what it says, not what the unknown's seed makes it)
+    // (a number written over an unknown is what it says, not what the unknown's seed makes it, and
+    // a slot of a contact's own is where it is minted, which nothing written says)
     let said = |a: &Arg| match a {
         Arg::Expr(x) => x.text.clone(),
+        Arg::Param(_) => "its own".into(),
         other => format!("{other:?}"),
     };
     let rows = sk.constraints.iter().filter(|c| c.origin == Origin::Stated)
@@ -357,6 +396,10 @@ fn hints_inert(_: &str, prog: &Program, e: &Elaborated) -> Option<String> {
     }
     let e2 = elaborate(&other);
     if let Some(d) = e2.errors().next() {
+        // (a start whose solid cannot be meshed and loaded is refused, as `scenarios` says)
+        if over_a_mesh(e) && d.message.contains("cannot drive the drawing") {
+            return None;
+        }
         return Some(format!("is refused by its hints: {}", d.message));
     }
     let (a, b) = (stated(e), stated(&e2));
@@ -405,6 +448,11 @@ fn a_statement_may_stand_above_what_it_reads() {
         // a seed read off a seed read off a seed
         "use std\nin std.front {\na := point hint((5, 1))\nb := point hint((a.x + 10mm, 2))\n\
          c := point hint(at: b)\nd := line(hint((c.x, c.y + 4mm)), hint((c.x, 1)))\n}\n".to_string(),
+        // an axis called by a direction word, given to a word that takes either
+        "use std\nuse std.place (seats)\ncomponent B() {\n  p := point\n  \
+         p coincident std.origin\n}\ne := point\nfix((1, 2, 3)) e\ndown := axis\n\
+         down parallel(sense: opposite) std.z\nstd.origin coincident down\ng := B()\n\
+         g seats(turn: 180deg, up: down, east: std.x) e\n".to_string(),
     ];
     for text in documents {
         let prog = linked(&text, &text, &examples());
