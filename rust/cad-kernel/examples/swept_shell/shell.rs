@@ -1,0 +1,476 @@
+//! Fit every bounding region, dividing the ones no single chart holds.
+use super::chart::{self, Chart};
+use super::piece::*;
+use super::region::{Region, Station};
+use super::source::Source;
+use super::tensor::Fit;
+use cad_kernel::{
+    geom::{Curve, Surface},
+    swept::degree::{Generator, Seam},
+    util::space::*,
+    V,
+};
+
+/// A fitted face in its linear chart.
+pub struct Leaf {
+    pub piece: Piece,
+    pub fit: Fit,
+    pub error: f64,
+    pub size: V,
+    pub origin: V,
+    pub rows: [V; 3],
+}
+
+impl Leaf {
+    pub fn plane(&self, x: V) -> [f64; 2] {
+        let y = [0, 1, 2].map(|k| (x[k] - self.origin[k]) * self.size[k]);
+        [dot(self.rows[0], y), dot(self.rows[1], y)]
+    }
+}
+
+macro_rules! say {
+    ($($x:tt)*) => { if std::env::var_os("SHELL_DEBUG").is_some() { eprintln!($($x)*) } };
+}
+
+/// Positive for a boundary about the region, negative for a hole. A
+/// ring no chart carries is taken as a boundary.
+fn winding(m: &Material, flat: &[At]) -> f64 {
+    let args: Vec<V> = flat.iter().map(|a| a.args).collect();
+    let loops = [args];
+    let charts = chart::candidates(m, &loops);
+    let mut sum = 0i32;
+    for (_, c) in &charts {
+        let p: Vec<V> = loops[0].iter().map(|&x| c.plane(x)).collect();
+        let n = p.len();
+        let area: f64 = (0..n).map(|i| p[i][0] * p[(i + 1) % n][1] - p[i][1] * p[(i + 1) % n][0]).sum();
+        let mut hand = 0;
+        for a in flat {
+            let Some((_, t, _, grad)) = m.jet(a.args) else { continue };
+            let grad = [0, 1, 2].map(|k| grad[k] / c.size[k]);
+            let d = [0, 1].map(|k| {
+                let r = -dot(grad, c.back[k]) / dot(grad, c.back[2]);
+                (0..3).fold([0.; 3], |s, i| add(s, scale(t[i], (c.back[k][i] + r * c.back[2][i]) / c.size[i])))
+            });
+            hand += if dot(cross(d[0], d[1]), a.normal) > 0. { 1 } else { -1 };
+        }
+        // Material lies to the right of the traced direction.
+        sum += if (area > 0.) == (hand > 0) { -1 } else { 1 };
+    }
+    if std::env::var_os("WIND").is_some() {
+        let v: Vec<_> = charts.iter().map(|(margin, c)| {
+            let p: Vec<V> = loops[0].iter().map(|&x| c.plane(x)).collect();
+            let n = p.len();
+            let area: f64 = (0..n).map(|i| p[i][0] * p[(i + 1) % n][1] - p[i][1] * p[(i + 1) % n][0]).sum();
+            (*margin, area)
+        }).collect();
+        say!("winding {:?} {sum} {v:.3?}", m.generator);
+    }
+    if sum < 0 {
+        -1.
+    } else {
+        1.
+    }
+}
+
+/// Orient every connected shell so its regions lie to the right of
+/// their rings, by the vote of its contact regions. Returns the shell
+/// of each ring.
+pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)]) -> Vec<usize> {
+    let mut shell: Vec<usize> = (0..wires.len()).collect();
+    fn root(p: &mut [usize], mut i: usize) -> usize {
+        while p[i] != i {
+            p[i] = p[p[i]];
+            i = p[i];
+        }
+        i
+    }
+    let mut first = vec![usize::MAX; traced.len()];
+    for w in 0..wires.len() {
+        for u in &wires[w].1 {
+            if first[u.arc] == usize::MAX {
+                first[u.arc] = w;
+            } else {
+                let (a, b) = (root(&mut shell, first[u.arc]), root(&mut shell, w));
+                shell[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    for i in 0..wires.len() {
+        shell[i] = root(&mut shell, i);
+    }
+    let arcs = Arcs { traced, cuts: vec![] };
+    let votes = cad_kernel::util::par::indices(wires.len(), |i| {
+        let (g, r) = &wires[i];
+        let m = Material::new(src, *g);
+        let f = m.flatten(&arcs, r);
+        if let Generator::Start(k) | Generator::End(k) = g {
+            let own = |r: &Ring| m.flatten(&arcs, r).iter().map(|a| [a.args[0], a.args[1]]).collect::<Vec<_>>();
+            let ring = own(r);
+            let hole = wires.iter().enumerate().any(|(j, (h, o))| {
+                j != i && h == g && {
+                    let o = own(o);
+                    2 * ring.iter().filter(|p| within(**p, &o)).count() > ring.len()
+                }
+            });
+            // The region is to the right of the ring about the normal.
+            let flip = if src.tool.faces()[*k].reversed { 1. } else { -1. };
+            return area(&ring).signum() * flip * f.len() as f64 * if hole { 1e-6 } else { 1. };
+        }
+        if m.plane().is_some() {
+            return 0.;
+        }
+        // Only a ring within another of its generator can be a hole.
+        let hole = wires.iter().enumerate().any(|(j, (h, o))| {
+            j != i && h == g && {
+                let o: Vec<V> = m.flatten(&arcs, o).iter().map(|a| a.args).collect();
+                let charts = chart::candidates(&m, &[o.clone()]);
+                let best = charts.iter().max_by(|a, b| a.0.total_cmp(&b.0));
+                best.is_none_or(|(_, c)| {
+                    let flat = |x: V| {
+                        let p = c.plane(x);
+                        [p[0], p[1]]
+                    };
+                    let ring: Vec<[f64; 2]> = o.iter().map(|&x| flat(x)).collect();
+                    2 * f.iter().filter(|a| within(flat(a.args), &ring)).count() > f.len()
+                })
+            }
+        });
+        winding(&m, &f) * f.len() as f64 * if hole { 1e-6 } else { 1. }
+    });
+    let mut sum = vec![0.; wires.len()];
+    for (i, v) in votes.iter().enumerate() {
+        sum[shell[i]] += v;
+    }
+    for i in 0..wires.len() {
+        if sum[shell[i]].abs() < 1. {
+            say!("shell {} has no vote", shell[i]);
+        }
+        if votes[i] * sum[shell[i]] < 0. {
+            let v: Vec<_> = (0..wires.len()).filter(|&j| shell[j] == shell[i] && votes[j] != 0. && votes[i].abs() > 1.).take(12).map(|j| (j, wires[j].0, votes[j])).collect();
+            say!("vote {i} {:?} {} of {} in {v:?}", wires[i].0, votes[i], sum[shell[i]]);
+        }
+    }
+    for (i, (_, r)) in wires.iter_mut().enumerate() {
+        if sum[shell[i]] < 0. {
+            r.reverse();
+            r.iter_mut().for_each(|u| u.reversed = !u.reversed);
+        }
+    }
+    shell
+}
+
+/// Pairs of uses that take the same stretch of one arc.
+fn doubled(rings: &[Ring]) -> Vec<[usize; 2]> {
+    let u: Vec<Use> = rings.iter().flatten().copied().collect();
+    let mut out = vec![];
+    for i in 0..u.len() {
+        for j in 0..i {
+            if u[j].arc == u[i].arc && u[j].lo < u[i].hi && u[i].lo < u[j].hi {
+                out.push([j, i]);
+            }
+        }
+    }
+    out
+}
+fn twice(rings: &[Ring]) -> bool {
+    !doubled(rings).is_empty()
+}
+
+/// Lines where the region is only continuous.
+fn creases(m: &Material) -> [Vec<f64>; 2] {
+    let list = |knots: &[f64], degree: usize, smooth: usize| -> Vec<f64> {
+        let d = cad_kernel::nurbs::distinct(knots);
+        d.iter().filter(|(_, k)| *k <= degree && k + smooth >= degree && degree > smooth).map(|x| x.0).collect()
+    };
+    let bs = |c: &Curve, smooth| match c {
+        Curve::BSpline(b) => list(&b.knots, b.degree, smooth),
+        _ => vec![],
+    };
+    match m.generator {
+        Generator::Edge(i) => [bs(edge_curve(m.src.tool, i), 0), vec![]],
+        Generator::Face(i) => match &m.src.tool.faces()[i].surface {
+            // Contact is one order less smooth than its source.
+            Surface::BSpline(_, n) => {
+                let seam = |mut l: Vec<f64>, k: usize, knots: &[f64]| {
+                    let Some(p) = m.period[k] else { return l };
+                    l.push(knots[0]);
+                    (-2..=2).flat_map(|i| l.iter().map(|x| x + i as f64 * p).collect::<Vec<_>>()).collect()
+                };
+                [seam(list(&n.uknots, n.du, 1), 0, &n.uknots), seam(list(&n.vknots, n.dv, 1), 1, &n.vknots)]
+            }
+            Surface::Extrusion(_, c) => [bs(c, 1), vec![]],
+            _ => [vec![], vec![]],
+        },
+        _ => [vec![], vec![]],
+    }
+}
+
+/// Group a generator's wires into connected regions.
+pub fn pieces(src: &Source, traced: &[Vec<Seam>], generator: Generator, rings: Vec<Ring>) -> Option<Vec<Piece>> {
+    let m = Material::new(src, generator);
+    let arcs = Arcs { traced, cuts: vec![] };
+    if m.plane().is_some() {
+        return Some(nested(&m, &arcs, rings));
+    }
+    let holes: Vec<bool> = rings.iter().map(|r| winding(&m, &m.flatten(&arcs, r)) < 0.).collect();
+    if holes.iter().any(|h| *h) {
+        let len = |r: &Ring| m.flatten(&arcs, r).len();
+        say!("{generator:?} holes {holes:?} stations {:?}", rings.iter().map(len).collect::<Vec<_>>());
+    }
+    group(&m, &arcs, rings, &holes)
+}
+
+fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64) -> Option<Leaf> {
+    if twice(&piece.rings) {
+        return None;
+    }
+    let flat: Vec<Vec<At>> = piece.rings.iter().map(|r| m.flatten(arcs, r)).collect();
+    if flat.iter().any(|f| winds(m, f).is_some()) {
+        return None;
+    }
+    let mut loops: Vec<Vec<V>> = flat.iter().map(|r| r.iter().map(|a| a.args).collect()).collect();
+    // Rings of one region share a sheet of the periods.
+    let first = loops[0].clone();
+    for l in &mut loops[1..] {
+        let mid = |l: &[V], k: usize| l.iter().map(|x| x[k]).sum::<f64>() / l.len() as f64;
+        for k in 0..2 {
+            if let Some(p) = m.period[k] {
+                let s = p * ((mid(l, k) - mid(&first, k)) / p).round();
+                l.iter_mut().for_each(|x| x[k] -= s);
+            }
+        }
+    }
+    let broken = creases(m);
+    let charts = chart::candidates(m, &loops);
+    let regions: Vec<Region> = charts
+        .iter()
+        .map(|(_, c)| {
+            let loops = loops
+                .iter()
+                .zip(&flat)
+                .map(|(l, f)| {
+                    let at = |(&x, a): (&V, &At)| {
+                        let [a0, b, r] = c.plane(x);
+                        Station { ab: [a0, b], r, world: a.world }
+                    };
+                    l.iter().zip(f).map(at).collect()
+                })
+                .collect();
+            let mut creases = [vec![], vec![]];
+            for k in 0..2 {
+                for axis in 0..2 {
+                    // Only a coordinate that is u or v alone.
+                    let row = c.rows[k];
+                    if (0..3).all(|j| j == axis || row[j] == 0.) {
+                        creases[k] = broken[axis].iter().map(|&x| (x - c.origin[axis]) * c.size[axis] * row[axis]).collect();
+                        creases[k].sort_by(f64::total_cmp);
+                    }
+                }
+            }
+            Region { map: c, loops, creases }
+        })
+        .collect();
+    let mut best: Option<(usize, usize)> = None;
+    for (k, r) in regions.iter().enumerate() {
+        if let Some(n) = r.trial(10. * tol, best.map_or(2500, |b| b.0)) {
+            if best.is_none_or(|b| n < b.0) {
+                best = Some((n, k));
+            }
+        }
+    }
+    let Some((_, k)) = best else {
+        let count: usize = loops.iter().map(|l| l.len()).sum();
+        say!("  no fit: {} charts, margins {:.3?}, {count} stations, rings {}, first {:.3?}", charts.len(), charts.iter().map(|c| c.0).collect::<Vec<_>>(), loops.len(), loops[0][0]);
+        return None;
+    };
+    let Some((fit, error)) = regions[k].fit(tol, 8000) else {
+        say!("  chart {k} fails its full fit");
+        return None;
+    };
+    say!("  leaf {}x{}", fit.bases[0].len(), fit.bases[1].len());
+    let c: &Chart = &charts[k].1;
+    Some(Leaf { piece: piece.clone(), fit, error, size: c.size, origin: c.origin, rows: c.rows })
+}
+
+fn ring_start(rings: &[Ring], used: usize) -> usize {
+    let mut start = 0;
+    for r in rings {
+        if used < start + r.len() {
+            break;
+        }
+        start += r.len();
+    }
+    start
+}
+
+/// Fit a region, dividing until every part has one chart.
+pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize) -> Result<Vec<Leaf>, String> {
+    if let Some(leaf) = attempt(m, arcs, &piece, tol) {
+        return Ok(vec![leaf]);
+    }
+    let name = format!("{:?}", piece.generator);
+    for r in &piece.rings {
+        let f = m.flatten(arcs, r);
+        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+        for a in &f {
+            for k in 0..3 {
+                lo[k] = lo[k].min(a.args[k]);
+                hi[k] = hi[k].max(a.args[k]);
+            }
+        }
+        say!("{name} ring {} from {:.3?} to {:.3?} box {lo:.3?} {hi:.3?}", f.len(), f[0].args, f[f.len() - 1].args);
+    }
+    if depth == 0 {
+        if std::env::var_os("CORE").is_some() {
+            for a in piece.rings.iter().flat_map(|r| m.flatten(arcs, r)) {
+                let j = m.jet(a.args).unwrap();
+                println!("core {:.6?} {:.5?} {:.3?} u{}", a.args, j.3, a.world, a.used);
+            }
+            // Newton for a critical point of the constraint.
+            let jet = |x: V| m.jet(x).map(|j| (j.2, j.3));
+            for start in piece.rings.iter().flat_map(|r| m.flatten(arcs, r)).step_by(40) {
+                let mut x = start.args;
+                for _ in 0..40 {
+                    let Some((_, g)) = jet(x) else { break };
+                    let mut a = [[0.; 3]; 3];
+                    for k in 0..3 {
+                        let mut y = x;
+                        y[k] += 1e-5;
+                        let Some((_, h)) = jet(y) else { break };
+                        a[k] = scale(sub(h, g), 1e5);
+                    }
+                    let det = dot(a[0], cross(a[1], a[2]));
+                    let s = [dot(g, cross(a[1], a[2])) / det, dot(a[0], cross(g, a[2])) / det, dot(a[0], cross(a[1], g)) / det];
+                    let l = norm(s).max(0.3) / 0.3;
+                    x = sub(x, scale(s, 1. / l));
+                }
+                println!("critical from {:.3?} at {x:.5?} {:.5?}", start.args, jet(x));
+            }
+        }
+        return Err(format!("{name}: no chart at the last division"));
+    }
+    let flat: Vec<At> = piece.rings.iter().flat_map(|r| m.flatten(arcs, r)).collect();
+    let args: Vec<V> = flat.iter().map(|a| a.args).collect();
+    let size = m.size(&args);
+    let grads: Vec<V> = args
+        .iter()
+        .map(|&x| m.jet(x).and_then(|j| normalised([0, 1, 2].map(|k| j.3[k] / size[k]))).unwrap_or_default())
+        .collect();
+    let q = std::f64::consts::FRAC_1_SQRT_2;
+    let normals = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [q, 0., q], [q, 0., -q], [0., q, q], [0., q, -q], [q, q, 0.], [q, -q, 0.]];
+    // Rank levels by how well one projection holds each side of the
+    // rings, then trace the best that divides the region.
+    let mut order = vec![];
+    let pairs = doubled(&piece.rings);
+    // The stations of each use, over all the rings.
+    let mut start = 0;
+    let owner: Vec<usize> = piece
+        .rings
+        .iter()
+        .flat_map(|r| {
+            let base = start;
+            start += r.len();
+            m.flatten(arcs, r).iter().map(|a| base + a.used).collect::<Vec<_>>()
+        })
+        .collect();
+    let mut levels: Vec<(usize, V, f64, f64)> = vec![];
+    let wound = piece.rings.iter().find_map(|r| winds(m, &m.flatten(arcs, r)));
+    for (axis, n) in normals.into_iter().enumerate() {
+        if wound.is_some_and(|(k, _)| k != axis) {
+            continue;
+        }
+        let h = args.iter().map(|x| (0..3).map(|k| n[k] * x[k] * size[k]).sum::<f64>());
+        let (lo, hi) = h.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+        if hi - lo > 1e-6 {
+            levels.extend((1..24).map(|i| i as f64 / 24. + 0.0037).map(|f| (axis, n, lo + f * (hi - lo), f)));
+        }
+    }
+    // Where both uses of a stretch start at one point, a level through
+    // that point and between them.
+    for p in pairs.iter().filter(|_| wound.is_none()) {
+        let line = |o: usize| -> Vec<V> {
+            let mut v: Vec<V> = owner.iter().zip(&args).filter(|(u, _)| **u == o).map(|(_, x)| [0, 1, 2].map(|k| x[k] * size[k])).collect();
+            // Close with the first station of the next use.
+            if let Some(i) = owner.iter().rposition(|u| *u == o) {
+                let j = if i + 1 < args.len() && (owner[i + 1] == o + 1) { i + 1 } else { owner.iter().position(|u| *u == ring_start(&piece.rings, o)).unwrap() };
+                v.push([0, 1, 2].map(|k| args[j][k] * size[k]));
+            }
+            v
+        };
+        let (x, y) = (line(p[0]), line(p[1]));
+        for (x, y) in [(x.clone(), { let mut y = y.clone(); y.reverse(); y }), ({ let mut x = x; x.reverse(); x }, y)] {
+            if norm(sub(x[0], y[0])) < 1e-6 && x.len() > 1 && y.len() > 1 {
+                for part in [1, 2, 4] {
+                    let (i, j) = (((x.len() - 1) / part).max(1), ((y.len() - 1) / part).max(1));
+                    let toward = |v: &[V], i: usize| normalised(sub(v[i], v[0]));
+                    if let (Some(a), Some(b)) = (toward(&x, i), toward(&y, j)) {
+                        if let Some(n) = normalised(sub(a, b)) {
+                            levels.push((normals.len(), n, dot(n, x[0]), 0.5));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (axis, n, c, f) in levels {
+        let h: Vec<f64> = args.iter().map(|x| (0..3).map(|k| n[k] * x[k] * size[k]).sum()).collect();
+        {
+            let pick = |up: bool| -> Vec<V> {
+                let all: Vec<V> = h.iter().zip(&grads).filter(|(h, _)| (**h > c) == up).map(|x| *x.1).collect();
+                let k = all.len().div_ceil(160).max(1);
+                all.into_iter().step_by(k).collect()
+            };
+            let (a, b) = (pick(false), pick(true));
+            if a.len().min(b.len()) < 3 {
+                continue;
+            }
+            let (x, y) = (chart::margin(&a).min(0.4), chart::margin(&b).min(0.4));
+            // A stretch used twice must first come apart.
+            let apart = pairs
+                .iter()
+                .filter(|p| {
+                    let at = |u: usize| {
+                        let all: Vec<bool> = owner.iter().zip(&h).filter(|(o, h)| **o == u && (**h - c).abs() > 1e-7).map(|(_, h)| *h > c).collect();
+                        let up = all.iter().filter(|x| **x).count();
+                        (up == 0 || up == all.len()).then_some(up > 0)
+                    };
+                    matches!((at(p[0]), at(p[1])), (Some(a), Some(b)) if a != b)
+                })
+                .count();
+            order.push((10. * apart as f64 + x.min(y) + 0.1 * x.max(y) + 0.1 * f.min(1. - f), axis, n, c, f));
+        }
+    }
+    order.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let base = arcs.cuts.len();
+    let mut found = None;
+    for &(score, axis, n, c, f) in order.iter().take(40) {
+        arcs.cuts.truncate(base);
+        let Some(rings) = piece.divide(m, arcs, size, n, c) else { continue };
+        if !pairs.is_empty() && rings.iter().map(|r| doubled(std::slice::from_ref(r)).len()).sum::<usize>() >= pairs.len() {
+            continue;
+        }
+        let parts = if m.plane().is_some() {
+            nested(m, arcs, rings)
+        } else {
+            let holes: Vec<bool> = rings.iter().map(|r| winding(m, &m.flatten(arcs, r)) < 0.).collect();
+            let Some(parts) = group(m, arcs, rings, &holes) else { continue };
+            parts
+        };
+        if parts.len() < 2 {
+            continue;
+        }
+        found = Some((score, axis, f, parts));
+        break;
+    }
+    let Some((score, axis, f, parts)) = found else {
+        arcs.cuts.truncate(base);
+        return Err(format!("{name}: no level divides the region"));
+    };
+    let sizes: Vec<usize> = parts.iter().map(|p| p.rings.iter().map(|r| m.flatten(arcs, r).len()).sum()).collect();
+    say!("{name} divided across {axis} at {f:.2} into {sizes:?} score {score:.3} depth {depth}");
+    let mut out = vec![];
+    for p in parts {
+        out.extend(solve(m, arcs, p, tol, depth - 1)?);
+    }
+    Ok(out)
+}
