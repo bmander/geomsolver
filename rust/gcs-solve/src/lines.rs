@@ -70,6 +70,10 @@ const A_NEWTON: usize = 24;
 const RATE_NEWTON: usize = 8;
 const HOME_NEWTON: usize = 40;
 const RESTARTS: usize = 8;
+/// The nodes a core solves at a time (`Flow::eval`): all `n` of them where there is one core.
+fn run_of(n: usize) -> usize {
+    if crate::par::threads() == 1 { n.max(1) } else { 16 }
+}
 
 /* -- the body ------------------------------------------------------------------------------- */
 
@@ -819,11 +823,11 @@ impl<'a> Body<'a> {
         let whole = self.per[1] != 1.0 && ((span[1] - span[0]) - 360.0).abs() < 1e-9;
         let open = Grid::new(pieces, span, false);
         let mut o = outer[..self.n_outer].to_vec();
-        let mut homes = Vec::with_capacity(open.n());
-        for &s in &open.nodes {
+        let mut homes = crate::par::map(&open.nodes, |&s| {
+            let mut o = o.clone();
             o[1] = s;
-            homes.push(self.cauchy(plan, &o)?);
-        }
+            self.cauchy(plan, &o)
+        }).into_iter().collect::<Option<Vec<_>>>()?;
         let closed = whole && {
             let (a, b) = (&homes[0].0, &homes[homes.len() - 1].0);
             let size = absmax(a).max(1.0);
@@ -907,32 +911,46 @@ impl Flow<'_, '_> {
         self.outer[0] = u;
         self.outer[2..2 + nt].copy_from_slice(&y[nn * ni..nn * ni + nt]);
         let su = grid.derive(&y[..nn * ni], ni);
-        let mut ats = Vec::with_capacity(nn);
-        let mut s = vec![0.0; ni];
-        for j in 0..nn {
-            self.outer[1] = grid.nodes[j];
-            for (k, x) in s.iter_mut().enumerate() {
-                *x = su[j * ni + k] * b.per[1];
+        // each node solved from the branch as it stands, none reading another: a run of them on
+        // each core, the first refused in their order the refusal, as one after another
+        let (a0, v0) = self.branch.split_at(nn * na);
+        let (outer, floor, strict) = (&self.outer, self.area, self.strict);
+        let run = run_of(nn);
+        let runs = crate::par::indices(nn.div_ceil(run), |r| {
+            let mut o = outer.clone();
+            let mut s = vec![0.0; ni];
+            let mut ats = Vec::with_capacity(run);
+            for j in r * run..((r + 1) * run).min(nn) {
+                o[1] = grid.nodes[j];
+                for (k, x) in s.iter_mut().enumerate() {
+                    *x = su[j * ni + k] * b.per[1];
+                }
+                let at = b.node(plan, &o, &y[j * ni..(j + 1) * ni], &s, &a0[j * na..(j + 1) * na],
+                                &v0[j * ni..(j + 1) * ni], strict)
+                    .ok_or(Why::Rank { sigma: grid.nodes[j] })?;
+                let t = plan.t;
+                let fd: [f64; 3] = std::array::from_fn(|c| at.v[t + c] / b.per[0]);
+                let fu: [f64; 3] = std::array::from_fn(|c| su[j * ni + t + c]);
+                let area = crate::space::norm(crate::space::cross(fd, fu));
+                if !(area >= FOLD * floor[j]) {
+                    return Err(Why::Fold { sigma: grid.nodes[j] });
+                }
+                ats.push(at);
             }
-            let (a0, v0) = self.branch.split_at(nn * na);
-            let at = b.node(plan, &self.outer, &y[j * ni..(j + 1) * ni], &s,
-                            &a0[j * na..(j + 1) * na], &v0[j * ni..(j + 1) * ni], self.strict);
-            let Some(at) = at else {
-                self.why = Some(Why::Rank { sigma: grid.nodes[j] });
-                return None;
-            };
-            for k in 0..ni {
-                f[j * ni + k] = at.v[k] / b.per[0];
+            Ok(ats)
+        });
+        let mut ats: Vec<At> = Vec::with_capacity(nn);
+        for run in runs {
+            match run {
+                Ok(run) => ats.extend(run),
+                Err(why) => {
+                    self.why = Some(why);
+                    return None;
+                }
             }
-            let t = plan.t;
-            let fd: [f64; 3] = std::array::from_fn(|c| f[j * ni + t + c]);
-            let fu: [f64; 3] = std::array::from_fn(|c| su[j * ni + t + c]);
-            let area = crate::space::norm(crate::space::cross(fd, fu));
-            if !(area >= FOLD * self.area[j]) {
-                self.why = Some(Why::Fold { sigma: grid.nodes[j] });
-                return None;
-            }
-            ats.push(at);
+        }
+        for (x, v) in f.iter_mut().zip(ats.iter().flat_map(|at| &at.v)) {
+            *x = v / b.per[0];
         }
         for (j, at) in ats.iter().enumerate() {
             for (k, &ix) in plan.a.iter().enumerate() {
@@ -988,23 +1006,40 @@ impl ode::Rate for Flow<'_, '_> {
         let Some(ev) = self.eval(u, y, f) else { return Some(false) };
         let (ni, nt, nn) = (self.plan.i.len(), self.body.n_theta, self.grid.n());
         let width = nn * ni + nt;
-        let all: Vec<usize> = (0..nn).collect();
         dphi.iter_mut().for_each(|x| *x = 0.0);
-        let mut dq = vec![0.0; nn * ni];
-        let mut dt = vec![0.0; nt];
-        for c in 0..m {
-            for (r, x) in dq.iter_mut().enumerate() {
-                *x = phi[r * m + c];
-            }
-            for (r, x) in dt.iter_mut().enumerate() {
-                *x = phi[(nn * ni + r) * m + c];
-            }
-            let Some(moved) = self.moved(&ev, &all, 0.0, &dq, &dt) else { return Some(false) };
-            for (j, dv) in moved {
-                for k in 0..ni {
-                    dphi[(j * ni + k) * m + c] = dv[k];
+        // every column's direction over the state, and its derivative along the sampled formal
+        // (`derive` reads columns side by side)
+        let du = self.grid.derive(&phi[..nn * ni * m], ni * m);
+        let (b, plan) = (self.body, self.plan);
+        let theta: Vec<Vec<f64>> =
+            (0..m).map(|c| (0..nt).map(|r| phi[(nn * ni + r) * m + c]).collect()).collect();
+        let ats = &ev.ats;
+        let run = run_of(nn);
+        let runs = crate::par::indices(nn.div_ceil(run), |r| {
+            let (mut q, mut s) = (vec![0.0; ni], vec![0.0; ni]);
+            let mut out = Vec::with_capacity(run * ni * m);
+            for j in r * run..((r + 1) * run).min(nn) {
+                let lin = b.lin(plan, &ats[j])?;
+                let from = out.len();
+                out.resize(from + ni * m, 0.0);
+                for c in 0..m {
+                    for k in 0..ni {
+                        q[k] = phi[(j * ni + k) * m + c];
+                        s[k] = du[(j * ni + k) * m + c] * b.per[1];
+                    }
+                    let dir = Dir { d: 0.0, q: &q, s: &s, theta: &theta[c] };
+                    for (k, x) in b.moved(plan, &ats[j], &lin, &dir)?.iter().enumerate() {
+                        out[from + k * m + c] = x / b.per[0];
+                    }
                 }
             }
+            Some(out)
+        });
+        let mut at = 0;
+        for run in runs {
+            let Some(run) = run else { return Some(false) };
+            dphi[at..at + run.len()].copy_from_slice(&run);
+            at += run.len();
         }
         Some(dphi[..width * m].iter().all(|x| x.is_finite()))
     }

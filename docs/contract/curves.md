@@ -339,9 +339,12 @@ as a mesh's is) and is solved on from there (`System::resampled`); one no row re
 it is read (`traced::lines_pieces`), so no solve waits on it. A march 128 do not hold is refused,
 its count named: the encoding's count is negated (`traced::PIECES_AT`), `lines_read` answers
 nothing, and a drawing that holds a point on it does not solve; the next document solve asks it
-again (`Sketch::unrefused`). Gates: `lines::a_solve_samples_the_surface_its_rows_read`,
-`a_march_too_fine_for_its_pieces_is_refused`, and the whole bore of `housing.sv` within the half
-bore's 5e-6 (`rate_examples::the_housing_is_the_trochoids_parallel_curve`).
+again (`Sketch::unrefused`). A step's nodes are solved apart, none reading another, so they are
+spread over the cores where there are any (`Flow::eval`, `par::indices`), the answers and the
+refusal those of one after another to the bit. Gates:
+`lines::a_solve_samples_the_surface_its_rows_read`, `a_march_too_fine_for_its_pieces_is_refused`,
+and the whole bore of `housing.sv` within the half bore's 5e-6
+(`rate_examples::the_housing_is_the_trochoids_parallel_curve`).
 `report::traced_text` says how far a marched surface is integrated, or where it is refused, why
 and at which node.  `tests/lines.rs` is the gate: the offset front of an ellipse
 (`rust/examples/rates/front.sv`) against `E(u) + d·n(u)` and both derivatives at every place read,
