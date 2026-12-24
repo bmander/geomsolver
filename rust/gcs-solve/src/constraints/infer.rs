@@ -700,13 +700,20 @@ pub fn validate(
                     return Err("a distance in space is a magnitude, and is never negative".into());
                 }
             }
-            // a line in space needs a direction, and two of them a common perpendicular
+            // a line in space needs a direction, and two of them a common perpendicular.  Asked of
+            // one held where it stands: another's ends stand where they were seeded, and whether
+            // they come apart is the solve's to say (#1056)
             let lines: Vec<EntRef> =
                 c.entities().into_iter().filter(|e| e.kind == EntKind::Line).collect();
             for &l in &lines {
                 let ln = &sk.lines[l.i()];
-                let [a, b] = [ln.p1, ln.p2].map(|p| sk.world_point(p as usize));
-                if crate::space::norm(crate::space::sub(b, a)) <= kernels::MIN_LINE_LEN {
+                let ends = [ln.p1, ln.p2].map(|p| p as usize);
+                let held = |p: usize| sk.point_held(p)
+                    && sk.plane_of(p).is_none_or(|v| sk.plane_fixed(v));
+                let [a, b] = ends.map(|p| sk.world_point(p));
+                if ends.into_iter().all(held)
+                    && crate::space::norm(crate::space::sub(b, a)) <= kernels::MIN_LINE_LEN
+                {
                     return Err(format!("{} has no length in space", name(l)));
                 }
             }
