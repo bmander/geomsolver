@@ -131,3 +131,14 @@ fn a_notch_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches() {
     let body = housing();
     for x in [49.5,53.] { rounded_at(&body,x,Op::Cut); }
 }
+
+/// **The crease runs up the seam itself**: the boss's side in line with the wall's edge (50), so its
+/// crease runs up between the boss and the corner's round to the point the four faces meet at, and
+/// on over the wall's rim, which the corner's round meets at that point alone. It was refused, as
+/// the two share no seam there. The foot, and a notch's rim.
+#[test]
+fn a_foot_whose_crease_runs_up_a_housings_seam_is_rounded() {
+    let body = housing();
+    rounded_at(&body,50.,Op::Union);
+    rounded_at(&body,50.,Op::Cut);
+}
