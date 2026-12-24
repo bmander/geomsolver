@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `swept::shell::sweep` (hidden, not dispatched to by itself) gives the
+  boundary of a general solid under a tumble along a cubic Bézier as one
+  B-rep: its trims are traced on the source and its motion, and each
+  sheet between them is fitted once. It refuses where a trim is left open.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").

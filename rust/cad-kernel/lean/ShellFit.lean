@@ -123,5 +123,56 @@ theorem round (t p q p' q' h : R) (lo : 0 ≤ t) (hi : 0 ≤ 1-t)
   have := OrderedRing.mul_le_mul_of_nonneg_left hp hi
   have := OrderedRing.mul_le_mul_of_nonneg_left hq lo
   grind
+-- Of a hull's points none has a product with d below the least of the
+-- corners' products. The nearest point q of a set of gradients is one
+-- of up to four corners.
+theorem corners (w x y z a b c d m : R) (sum : w+x+y+z = 1)
+    (hw : 0 ≤ w) (hx : 0 ≤ x) (hy : 0 ≤ y) (hz : 0 ≤ z)
+    (ha : m ≤ a) (hb : m ≤ b) (hc : m ≤ c) (hd : m ≤ d) :
+    m ≤ w*a+x*b+y*c+z*d := by
+  have := OrderedRing.mul_le_mul_of_nonneg_left ha hw
+  have := OrderedRing.mul_le_mul_of_nonneg_left hb hx
+  have := OrderedRing.mul_le_mul_of_nonneg_left hc hy
+  have := OrderedRing.mul_le_mul_of_nonneg_left hd hz
+  have : m = w*m+x*m+y*m+z*m := by grind
+  grind
+
+-- A unit direction d has a product with q of at most the length l of q.
+theorem shadow (q1 q2 q3 d1 d2 d3 l : R) (pos : 0 ≤ l)
+    (length : l*l = q1*q1+q2*q2+q3*q3) (unit : d1*d1+d2*d2+d3*d3 = 1) :
+    q1*d1+q2*d2+q3*d3 ≤ l := by
+  have square (x : R) : 0 ≤ x*x := by
+    have := OrderedRing.sq_nonneg (a:=x)
+    grind
+  have := square (q1-l*d1)
+  have := square (q2-l*d2)
+  have := square (q3-l*d3)
+  have whole : (q1-l*d1)*(q1-l*d1)+(q2-l*d2)*(q2-l*d2)+(q3-l*d3)*(q3-l*d3)
+      = (q1*q1+q2*q2+q3*q3) - 2*(l*(q1*d1+q2*d2+q3*d3))
+        + l*l*(d1*d1+d2*d2+d3*d3) := by grind
+  rw [unit, ← length] at whole
+  apply Classical.byContradiction
+  intro no
+  have over : 0 < (q1*d1+q2*d2+q3*d3)-l := by grind
+  rcases (show 0 < l ∨ 0 = l by grind) with h | h
+  · have := OrderedRing.mul_pos h over
+    grind
+  · have z1 := square q1
+    have z2 := square q2
+    have z3 := square q3
+    have := OrderedRing.mul_pos over over
+    have := square (q1*d2-q2*d1)
+    have := square (q2*d3-q3*d2)
+    have := square (q3*d1-q1*d3)
+    have : (q1*d1+q2*d2+q3*d3)*(q1*d1+q2*d2+q3*d3) + (q1*d2-q2*d1)*(q1*d2-q2*d1)
+      + (q2*d3-q3*d2)*(q2*d3-q3*d2) + (q3*d1-q1*d3)*(q3*d1-q1*d3)
+      = (q1*q1+q2*q2+q3*q3)*(d1*d1+d2*d2+d3*d3) := by grind
+    rw [unit, ← length, ← h] at this
+    grind
+
+-- So no direction does better by every gradient than q's own, once every
+-- gradient g has g*q at least q*q: the test the search for q stops at.
+theorem direction (m s l : R) (weak : m ≤ s) (shadow : s ≤ l) : m ≤ l := by
+  grind
 end Fit
 end ShellFit

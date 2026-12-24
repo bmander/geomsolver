@@ -1,6 +1,8 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 96.35% of the original 0.1 mm charts and 23.05% of the original 1 mm charts by area. Most of the remaining area has uncertain individual crossings or counts. Whole-model coverage and native Benchy construction are open.
+**Current milestone** — `swept::shell::sweep` builds the tumbling Benchy in the kernel, numerically validated, inside the time and size it was asked for ([last section](#i--the-tumbling-benchy-in-one-kernel-call)). By the terms below this is an answer with its own label, not one that is complete within contract: the certificates here cover part of the model.
+
+**Certified so far** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 96.35% of the original 0.1 mm charts and 23.05% of the original 1 mm charts by area. Most of the remaining area has uncertain individual crossings or counts. Whole-model coverage is open.
 
 ## What counts as done
 
@@ -1513,8 +1515,47 @@ Internal tests also exercise the unavailable precision, subspan,
 nonmonotone and small-rotation cases. See the preceding sections for
 the independent native checks and the numerical Benchy diagnostics.
 
-The research effort on a general sweep is paused. The 257-face boat
+The certified route to a general sweep is paused. The 257-face boat
 does not meet the automatic trial's hypotheses. The section experiments
 supply no fallback solid, implicit reconstruction, export or timing
 claim for it. The whole-model C–I obligations for that family remain
 open.
+
+## I · The tumbling Benchy in one kernel call
+
+[`swept::shell::sweep`](../src/swept/shell.rs) takes a source, a motion
+and what the source's edges may be off its faces, and gives the boundary
+as one B-rep. It is not in the default dispatch.
+
+1. **Trims** — [`degree::tracing`](../src/swept/degree/tracing.rs) finds
+   where every sheet starts and stops, each station solved on the source
+   and its motion. A wire left open is an error.
+2. **Regions** — the wires of one generator become regions with holes,
+   cut where a contact folds or closes on itself.
+3. **Sheets** — a region is divided until a projection holds it as a
+   graph, then fitted once as a cubic tensor spline to 0.3 µm.
+4. **Shell** — a stretch of trim is one spline in space and one on each
+   of its two faces. Edges are shared from the start, so nothing is sewn
+   by distance and no face is cut by another.
+
+The rules are in [ShellFit.lean](ShellFit.lean) and the
+[README](README.md#from-trims-to-a-shell). Measured on four cores through
+the bench's own harness, which starts from the runner and stops at the
+STEP written:
+
+| | Asked | Got |
+|---|---:|---:|
+| Whole run, boat and STEP included | 120 s | 89 s |
+| STEP | 100 MB | 31.1 MB |
+| Stated uncertainty | 1 µm | 1 µm |
+
+The boat takes 15 s of it, the trims about 49, the sheets about 20. The
+result is one solid of 1,697 faces, 4,833 edges and six shells, with every
+edge used once each way. Run-to-run times on the same machine varied by
+as much as 40%.
+
+**What is not shown.** The tracer searches from 192 cells of time and a
+grid of sections, so a component smaller than those could be missed. The
+misses of a fit are measured at samples. The four variations of the
+motion in the bench's `check_benchy_variations.py` still leave wires open
+and are refused.

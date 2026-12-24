@@ -1399,6 +1399,8 @@ it separates.
 * `blend`, `step`, `twist`: a sheet run on past its bounds is the same
   polynomial, a small Newton step needs no second evaluation, and the
   penalty on twist leaves translated curves alone.
+* `corners`, `shadow`, `direction`: the best direction to see a set of
+  gradients from is that of the point of their hull nearest the origin.
 * `budget`, `round`: how the fit, the shared edge and the rounding of the
   written poles add up.
 
