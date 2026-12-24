@@ -259,6 +259,9 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             // where on a line a point stands, an interval of it (#645): the bound a contact over
             // an interval states beside its incidence, `p coincident(t in (0, 1)) l`
             (Point, Line) if sel("fraction").is_some() => CKind::LineFraction,
+            // and round an arc, or along a curve (#109)
+            (Point, Arc) if sel("fraction").is_some() => CKind::ArcFraction,
+            (Point, Spline | Curve) if sel("fraction").is_some() => CKind::CurvePlace,
             // on the surface an edge makes turned about an axis (#373)
             (Point, Line) if sel("about").is_some() => CKind::PointOnTurnedLine,
             (Point, k) if round(k) && sel("about").is_some() => CKind::PointOnTurnedRound,
