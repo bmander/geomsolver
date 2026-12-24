@@ -875,7 +875,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   (`hidden.selectionRow`).  The tree is rebuilt only when the outline's shape changes (spans
   aside, which every splice moves), never on a drag, and a row's children are made when it is
   first opened.  Gates: `tests/outline.rs` and `web/src/test/outline.test.ts`.
-- **What the workspace shows, by kind** (#678; `model::Kinds`, `Sketch::set_kinds`, FFI
+- **What the workspace shows, by kind** (#678; `model::Kinds`, whose words and bits
+  the registry publishes as `shown` and the page's `KIND_BIT` is held to,
+  `the_registry_publishes_every_kind_and_its_bit`, `shown.test.ts`; `Sketch::set_kinds`, FFI
   `gcs_sketch_set_shown_kinds`; `SketchView.kinds`, View ▸ Show in `main.ts`): beside the rows the
   outline hides, the **kinds** — objects `⇧O` (the whole object, where `⇧⌘B` is only its surfaces),
   planes `⇧P` (a pane and its frame), axes `⇧A`, sketches `⇧S` (lines, circles, arcs, curves,
