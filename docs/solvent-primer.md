@@ -2609,8 +2609,10 @@ document's root:
   refused, not healed. Nothing is said of what is made of it; a statement's own faults still are.
 - **What you export is read back.** `--step` writes nothing the kernel's reader would refuse at
   your next `use` of it: `the STEP file does not read back: the kernel's reader refuses it: …`.
-- **Its faces have no names you can write.** The report gives the body's measures and no row per
-  face, and a claim's witness says `` a face of `bracket` ``. A face of a given body cannot yet
+- **Its faces have no names you can write.** `--where bracket` says each by what it is — its
+  surface, where that stands, its area, a point of it and what it meets — never by a number the
+  file gave it: `cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982
+  about (20, 15, 10); at …; beside 2 planes`. A claim's witness says `` a face of `bracket` ``. A face of a given body cannot yet
   be rounded, deleted or moved (#993 stages 3 and 4), and a face path over it that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.

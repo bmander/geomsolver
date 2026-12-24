@@ -1405,10 +1405,23 @@ what the document makes of it and never it beside them
 (display mesh, measures, claims, sections, glTF); its facet term, what `mesh_unit` and a refused
 build read, is its B-rep's mesh (`evaluated::brep_facets`, shared with `from_brep`), never an empty
 term. Its material field is `BuiltField` where every face's surface has an exact foot, else refused
-naming the surface (`field/document.rs`). Its faces are listed by no `face_paths` (no written path
-reaches them; stage 3 chooses them by predicate), and **no reader is shown their keys**: `--where
-part` lists no per-face row of a given body's faces (`report::positions_where`; their area is
-in the body's), and its volume and area are its B-rep's, read there (`Sketch::given_untouched`):
+naming the surface (`field/document.rs`). **A given body is a set, and an edit is a
+statement over it** (the owner's ruling on #993): its faces are chosen by geometry — a condition a
+face meets — and never by the file's own number, name or order, so a file written again by another
+program, its faces in another order, reads and edits the same.  Its faces are listed by no
+`face_paths` (no written path reaches them), and **no reader is shown their keys**: `--where part`
+gives no row of numbers to a given body's face (`report::positions_where`; their area is
+in the body's) but says each **by what it is** (`report::given_faces`, `report/faces.rs`), which is
+what a condition is written from: its surface and the numbers that place it — a plane's outward
+normal and its point nearest the world's origin, an axis said one way round and that same point of
+it, a cone's apex and the way it opens, a sphere's or a torus's centre — whether the material is
+outside it, its area and that area's middle (`props::face_moments`), a point well inside it
+(`query::face_points`) and what it meets, counted by surface.  None of it is the file's choice (a
+placement's origin, an axis's sense) but the point, which is any one of the face; and they stand
+in an order that is theirs: surface, size, place.  A body made of a given one says those of
+the file's faces it still has.  `--json` has them as `givenFaces`
+(`given_bodies::a_given_bodys_faces_are_each_said_by_what_they_are`,
+`given_bodies::the_files_own_order_of_faces_is_never_seen`).  Its volume and area are its B-rep's, read there (`Sketch::given_untouched`):
 it is evaluated — meshed at the report's fineness, CADGenBench 201's 435 faces some eight million
 facets and half a minute — only where its box is asked, and a containment claim's witness says one as `` a face of `bracket` ``
 (`vocab::face_said`, `between drill.hole and a face of `bracket``) — every namer says one so,
