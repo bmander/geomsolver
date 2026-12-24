@@ -752,7 +752,8 @@ thousandth of a square millimetre (before, a lens of 5.2e-7 between the two curv
 
 ## A ball rolls on against a sharp edge beside the run where the face beyond turns back over it
 
-**Gate:** `lip_overruns::a_ball_wider_than_the_wall_under_a_boss_rolls_on_against_its_lip`.
+**Gate:** `lip_overruns::a_ball_wider_than_the_wall_under_a_boss_rolls_on_against_its_lip`,
+`lip_overruns::a_ball_rolls_against_a_lip_to_the_end_that_cuts_it_off`.
 
 **Where a side's face has a sharp edge beside the run and the face beyond turns back toward the
 ball** — the material going on past the edge, so the edge is a lip: reflex to a ball inside the
@@ -766,8 +767,11 @@ in the plane through the run's centre square to its guide, the ball's radius fro
 along the offset's line in that plane from the centre on the guide, the root bracketed over twice
 the radius — and the contact is the point of the lip nearest it. The lip's contact lies on the
 side's own surface, so the piece is built as the side's own (no face beyond laid, no meeting given
-the Booleans) and the lip's edges are held by the ball (`holds_ball`). A stretch reaching an end of
-the canal is none, and a ball wider than its face there is refused as before. Before, benchy's hawse
+the Booleans) and the lip's edges are held by the ball (`holds_ball`). A stretch runs to an
+end a face cuts off, the ball rolling on past it against the lip's curve run on (a line's or a
+conic's, which is itself past its edge's end); at an end where the run goes on, tangent or turning
+at a shallow crease, it is none, nor is one from end to end of the run, whose face holds the ball
+nowhere: a ball wider than its face there is refused as before. Before, benchy's hawse
 mouths' lips were rounded 0.003 for the ball to roll on.
 
 The gate's block `x ≤ 0`, `z ≥ 0` has a boss of radius 2 standing out of its wall along `x`, its
@@ -776,6 +780,15 @@ the wall and the boss meet in, for `|y|` within where the ball's touch on the wa
 spine is the closed form `−√(R² − (R_B − ρ)²)` deep to 1e-7, R from the lip over that stretch, the
 wall's contact on the lip there; and the volume taken is the integral across the lip and the
 corner's section swept beyond, to 1e-8 of the block.
+
+**A face over a convex run's end that meets a side at a reflex edge is no end of the run**
+(#952, `fillet::beyond_end`): the material goes on past that edge and the ball rolls on against it.
+Past the lip's lowest point the boss's cylinder faces out over the end as an end face does, and it
+was taken for one: the run was kept inside the boss, and a sliver of its round, 0.023 of 1.287,
+taken in silence. The second gate cuts the block off by a plane there, square and leaning, and
+holds the round to the whole block's cut off by the same plane. Refused still: the run cut off
+0.5 short of the lip's lowest point, its sections past the end leaning too far to pass the vertex,
+and one ending within a hundredth of where the ball's touch reaches the lip.
 
 ## Straight edges rounded together are placed by surgery on the boundary, each corner closed by rule
 

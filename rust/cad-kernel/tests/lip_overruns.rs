@@ -6,7 +6,7 @@
 //! boss's cylinder meet in, its centre the ball's radius from that circle.
 use crate::common::rounds::{composite,gauss_legendre};
 use cad_kernel::boolean::{combined,Op};
-use cad_kernel::build::{block,disc,prism};
+use cad_kernel::build::{block,disc,kept,prism};
 use cad_kernel::fillet::roll;
 use cad_kernel::geom::tolerance;
 use cad_kernel::props::volume;
@@ -128,4 +128,26 @@ fn a_ball_wider_than_the_wall_under_a_boss_rolls_on_against_its_lip() {
     let want = across_lip(span)+(1.-PI/4.)*R*R*2.*(HALF-span);
     let got = before-volume(&after);
     assert!((got-want).abs() <= 1e-8*body.size(),"the round takes off {got}, not {want} ({:e})",got-want);
+}
+
+/// **A run against a lip to a face that cuts it off** (#952): the block cut off by a plane under the
+/// boss, square to the edge and leaning, at the lip's lowest point and past it, where the boss's own
+/// cylinder faces out over the end. The round there is the whole block's, cut off by the plane.
+#[test]
+fn a_ball_rolls_against_a_lip_to_the_end_that_cuts_it_off() {
+    let whole = bossed();
+    let tol = tolerance(whole.size());
+    let round = |b: &Brep,y: f64| {
+        let p = roll(b,[0.,y,0.],R,tol).unwrap_or_else(|e| panic!("the edge at {y}: {e}"));
+        combined(b,&p.piece,Op::Cut,0.).unwrap()
+    };
+    let done = round(&whole,HALF-1.);
+    for (at,lean) in [(0.,0.),(0.5,0.),(1.2,0.),(0.5,0.4),(0.5,-0.4)] {
+        let off = |b: &Brep| kept(b,[0.,at,0.],[lean,-1.,0.],0.).unwrap();
+        let b = named(off(&whole));
+        let rounded = round(&b,1.-HALF);
+        rounded.check(10.*tol).unwrap_or_else(|e| panic!("cut off at {at}, leaning {lean}: {e}"));
+        let (took,want) = (volume(&b)-volume(&rounded),volume(&b)-volume(&off(&done)));
+        assert!((took-want).abs() < 1e-8*volume(&b),"cut off at {at}, leaning {lean}: {took} taken, {want} of the whole");
+    }
 }
