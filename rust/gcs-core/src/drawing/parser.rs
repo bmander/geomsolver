@@ -26,7 +26,9 @@ pub fn parse(text: &str) -> Result<Document> {
         let span = p.span();
         match p.word()?.as_str() {
             "model" => {
-                let name = p.name()?;
+                let at = p.span();
+                let name = p.word()?;
+                p.model_name(&name, at)?;
                 if !names.insert(name.clone()) { return p.fail("model alias declared twice"); }
                 p.want("from")?;
                 let path = p.string()?;
@@ -88,13 +90,28 @@ impl P<'_> {
         if t.quoted { return self.fail("expected a word, found a string") }
         let s = t.text.clone(); self.i += 1; Ok(s)
     }
+    /// A sheet's or a view's name: the drawing's own, any word, since where one stands nothing else
+    /// may (`view ring(…)`, `in face`) and no model reads it (#316).
     fn name(&mut self) -> Result<String> {
         let span = self.span();
         let s = self.word()?;
-        if !crate::syntax::is_name(&s) {
+        if !crate::syntax::is_word(&s) {
             return Err(Error { span, message: format!("`{s}` is not a name") });
         }
         Ok(s)
+    }
+    /// A name of Solvent's: a model's alias, which its paths open with, or a name a model binds.
+    fn model_name(&self, s: &str, span: Span) -> Result<()> {
+        if crate::syntax::is_name(s) {
+            return Ok(());
+        }
+        let message = if crate::syntax::is_word(s) {
+            format!("`{s}` is reserved in Solvent, and names no model nor anything in one: \
+                     rename it, as `{s}_1`")
+        } else {
+            format!("`{s}` is not a name")
+        };
+        Err(Error { span, message })
     }
     fn string(&mut self) -> Result<String> {
         let Some(t) = self.tokens.get(self.i) else { return self.fail("expected a quoted string") };
@@ -122,9 +139,7 @@ impl P<'_> {
             None if self.eat("=") => (word, None),
             None => return self.fail(expected),
         };
-        if !crate::syntax::is_name(&name) {
-            return Err(Error { span, message: format!("`{name}` is not a name") });
-        }
+        self.model_name(&name, span)?;
         Ok((name, glued, span))
     }
     /// `g_wf = 2in` of a model's `with` (#940): a name the model binds and the value's text, as
@@ -234,8 +249,24 @@ impl P<'_> {
                 kind @ ("view" | "section" | "sketch") => {
                     let name = self.name()?;
                     if s.views.iter().any(|v| v.name == name) { return self.fail("view name declared twice") }
-                    self.want("(")?; let target = self.word()?; self.want(")")?;
-                    let mut v = View { name, target, direction: "front".into(), cut: None,
+                    self.want("(")?;
+                    let mut targets = vec![self.word()?];
+                    // `section ga(m.axle.body, m.stator)`: several solids in one picture (#315)
+                    while self.eat(",") {
+                        if self.peek(")") { break }
+                        let span = self.span();
+                        let target = self.word()?;
+                        if kind == "sketch" {
+                            return Err(Error { span, message: "a sketch draws one plane of one \
+                                scope: name the scope holding them both, or draw two sketches".into() });
+                        }
+                        if targets.contains(&target) {
+                            return Err(Error { span, message: format!("`{target}` is named twice") });
+                        }
+                        targets.push(target);
+                    }
+                    self.want(")")?;
+                    let mut v = View { name, targets, direction: "front".into(), cut: None,
                         sketch: kind == "sketch", at: (0.0, 0.0), anchor: None, scale: None,
                         fit: None, dimensions: false, dimensions_of: Vec::new(),
                         annotations: Vec::new(),
@@ -367,6 +398,22 @@ impl P<'_> {
                         vals.push(self.positive(false)?);
                     }
                     text = String::new();
+                }
+                // a section's cut face (#315): the lines' angle, then their pitch on the paper;
+                // nothing, no hatching
+                "hatch" => {
+                    if !self.done() && !self.peek(";") && !self.peek("}") {
+                        let span = self.span();
+                        let word = self.word()?;
+                        let angle = word.strip_suffix("deg").unwrap_or(&word).parse::<f64>().ok()
+                            .filter(|a| a.is_finite())
+                            .ok_or_else(|| Error { span, message: format!("`{word}` is not an \
+                                angle in degrees: `hatch: 45 2mm`") })?;
+                        vals.extend([angle, self.positive(true)?]);
+                    }
+                    style.hatch = Some(vals);
+                    if !self.peek("}") { self.want(";")?; }
+                    continue;
                 }
                 _ => return self.fail(&format!("unknown style property `{prop}`")),
             }

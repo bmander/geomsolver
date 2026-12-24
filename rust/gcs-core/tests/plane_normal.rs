@@ -181,6 +181,32 @@ p := Post(std.top)
     assert!(norm(sub(b, [0.0, 0.0, 10.0])) < 1e-8, "the post stands up off the top: {b:?}");
 }
 
+/// A normal is minted of a frame that has axes, once, however many names reach it, and of one that
+/// owns none there is none to mint (#469): a bare frame among the names read is no panic.
+#[test]
+fn a_frame_with_no_axes_has_no_normal_to_mint() {
+    let mut e = read("\
+use std
+P := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 0.8, 0.6)))
+o := point in P
+q := point in P
+a := axis hint(dir: (0, 0, 1))
+b := axis hint(dir: (0, 0, 1))
+a parallel o.plane.normal
+b parallel q.plane.normal
+f := frame
+");
+    let (p, f) = (ent(&e, "P").i(), ent(&e, "f").i());
+    let n = normal(&e.sketch, p);
+    let sk = &mut e.sketch;
+    let axes = sk.axes.len();
+    assert!(sk.frames[f].chart.is_none());
+    assert_eq!(sk.frame_normal(f, "f.normal"), None);
+    assert_eq!(sk.frame_normal(p, "P.normal"), Some(n), "the one it has");
+    assert_eq!(sk.axes.len(), axes, "neither mints an axis");
+    is_u_cross_v(&solved(sk), p);
+}
+
 /// A plane's normal is minted with it, so a declaration before the plane cannot name it.
 #[test]
 fn a_normal_read_before_its_plane_is_refused() {

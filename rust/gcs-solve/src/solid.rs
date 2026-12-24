@@ -552,7 +552,9 @@ fn shells_among(sk: &Sketch, operands: &std::collections::BTreeSet<usize>)
 /// **Why a solid whose boundary is the field's has no exact construction** (#762): `sweeps_among`'s
 /// test read for its reasons — each of `operands` it finds the field's, in its own words, in
 /// their order: a region's refusal by the entry that recognised it (a round's gate, #194), or that
-/// none builds it; a sweep no ball's tube builds; a shell's cavity refused.  Nothing is built here
+/// none builds it; a sweep no ball's tube builds; a shell's cavity refused.  Said as an export's
+/// refusal is (`cad::said`): a round or a chamfer, whose pieces no document names, by the faces it
+/// is where they meet (#387).  Nothing is built here
 /// that the test did not build.
 pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTreeSet<usize>) -> Vec<String> {
     let why = |i: usize| -> Option<String> {
@@ -562,8 +564,7 @@ pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTree
             SolidDef::Swept { .. } if !canal::is_canal(sk, i) => Some(format!(
                 "`{}` is a continuous motion sweep, read by its field: no exact build of it was made",
                 sk.solid_name(i))),
-            SolidDef::Region { .. } => region::route(sk, i).ok()?.refusal()
-                .map(|e| format!("`{}`: {e}", sk.solid_name(i))),
+            SolidDef::Region { .. } => region::route(sk, i).ok()?.refusal().map(|e| cad::said(sk, i, e)),
             _ => None,
         }
     };
@@ -577,7 +578,7 @@ pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTree
         if own.is_none() && parts.is_empty() { continue }
         // the cavity's own refusal, where its construction refused, says more than its route's
         match built {
-            Some(Err(e)) => out.push(format!("`{}`: {e}", sk.solid_name(*i))),
+            Some(Err(e)) => out.push(cad::said(sk, *i, e)),
             _ => out.extend(own),
         }
         out.extend(parts);
@@ -585,6 +586,8 @@ pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTree
     out
 }
 
+/// Every solid `si` is evaluated over, itself among them, each held to be one that can be built at
+/// `unit` (`sound`).
 fn validate_at(sk: &Sketch, si: usize, unit: f64) -> Result<std::collections::BTreeSet<usize>, String> {
     let mut pending = vec![(si, false)];
     let mut seen = std::collections::BTreeSet::new();
@@ -595,118 +598,129 @@ fn validate_at(sk: &Sketch, si: usize, unit: f64) -> Result<std::collections::BT
         if ready { active.remove(&i); seen.insert(i); continue; }
         if !active.insert(i) { return Err(format!("`{}`: cyclic solid operands", s.name)); }
         pending.push((i, true));
-        let fail = |why: &str| format!("`{}`: {why}", s.name);
-        let face = match &s.def {
-            SolidDef::Swept { motion, roll, .. } => {
-                if let Roll::Stated(r) = roll {
-                    let [from, to] = r.radians();
-                    if !from.is_finite() || !to.is_finite() || from >= to {
-                        return Err(fail("a continuous motion sweep needs finite increasing angular bounds"));
-                    }
-                }
-                let family = crate::motion::Family::read(sk,*motion as usize)?;
-                // its tool, and a body's material its roll through it is found against (#271)
-                pending.extend(evaluation_operands(sk, i)?.into_iter().rev().map(|o| (o as usize, false)));
-                let [from, to] = roll::interval(sk, i)?;
-                family.at(from)?; family.at(to)?;
-                continue;
-            }
-            SolidDef::Placed { source, motion, at } => {
-                crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
-                pending.push((*source as usize,false));
-                continue;
-            }
-            SolidDef::Prism { face, from, to, .. } => {
-                if !from.value.is_finite() || !to.value.is_finite() || from.value == to.value {
-                    return Err(fail("a prism needs two distinct finite ordinates"));
-                }
-                *face
-            }
-            SolidDef::Through { face, .. } => {
-                pending.extend(evaluation_operands(sk, i)?.into_iter().rev().map(|o| (o as usize, false)));
-                *face
-            }
-            SolidDef::Revolve { face, .. } => *face,
-            SolidDef::Family { .. } => {
-                family::built(sk, i, unit).map_err(|m| fail(&m))?;
-                continue;
-            }
-            SolidDef::Body { .. } => { pending.extend(s.operands().into_iter().rev().map(|o| (o as usize, false))); continue; }
-            // a body a file gives was held sound as it was read (`brep::step_read`)
-            SolidDef::Given(_) => continue,
-            // its terms on one axis, bounded all round: what its meridian says; else in general
-            // position, bounded all round
-            SolidDef::Region { .. } => {
-                region::readable(sk, i).map_err(|m| fail(&m))?;
-                continue;
-            }
-        };
-        // a face with an edge of no length is no profile a kernel builds: refused in the face's
-        // own words, which a front end says once at the face (#962), never the kernel's loop
-        if let Some(fault) = profile::edge_of_no_length(sk, face as usize) {
-            return Err(fail(&fault.words(sk, face as usize)));
-        }
-        let polys = face_polys(sk, face as usize, unit).map_err(|m| fail(&m))?;
-        let poly = &polys[0];
-        let reserved = s.caps();
-        if let Some(name) = polys.iter().flat_map(|p| &p.names).find(|n| reserved.contains(&n.as_str())) {
-            return Err(fail(&format!(
-                "edge `{name}` collides with a sweep cap; rename the source edge"
-            )));
-        }
-        // a draft that takes a side to nothing, or past it, is no solid of those sides: said where
-        // it comes to nothing, measured from the plane the face is drawn in, which the sides lean
-        // from whatever the ordinates (#765)
-        if let SolidDef::Prism { from, to, draft: Some(d), .. } = &s.def {
-            let (reach, taper) = (from.value.abs().max(to.value.abs()), d.value.dtan());
-            // read by the section's own rule where the face's sides are lines, arcs and circles
-            // (each corner where the moved sides meet, a corner where an arc meets a side at an
-            // angle sliding along the arc: `brep::build::drafted_away`, #962); else by its facets,
-            // a tessellated arc's chords coming to nothing a little short of the arc
-            // (its edges' kinds read first, so a traced or formula curve is never fitted for it)
-            let lines_and_arcs = sk.faces[face as usize].boundaries().all(|(edges, _)| edges.iter()
-                .all(|e| matches!(e.kind, EntKind::Line | EntKind::Arc | EntKind::Circle)));
-            let exact = lines_and_arcs.then(|| {
-                cad::profile(sk, face as usize, &crate::brep::recipe::Writer::world(1.0))
-                    .and_then(|s| crate::brep::build::Profile::of(&s).map_err(String::from)).ok()
-            }).flatten();
-            let away = match exact {
-                // (a profile the rule moves not at all, a corner turning straight back, is refused
-                // where the kernel builds it, in its words)
-                Some(p) => crate::brep::build::drafted_away(&p, reach, taper).unwrap_or(None),
-                None => polys.iter().enumerate().find_map(|(k, p)| {
-                    primitive::drafted_away(&p.pts, reach, primitive::loop_taper(k, taper))
-                        .map(|(i, at)| (format!("takes the side `{}` to nothing", p.names[p.of[i].0]), at))
-                }),
-            };
-            if let Some((what, at)) = away {
-                let length = |x: f64| crate::units::Dim::LENGTH.number_text(x, sk.units);
-                // to three figures
-                let figures = 10f64.powi(2 - at.abs().log10().floor() as i32);
-                let at = (at * figures).round() / figures;
-                return Err(fail(&format!("a draft of `{}` {what} {} from the face's own plane, \
-                    within the prism's ordinates ({} to {}): its sides lean from the plane the \
-                    face is drawn in, the parting plane, so draw the face where the draft parts",
-                    d.text, length(at), length(from.value), length(to.value))));
-            }
-        }
-        if let SolidDef::Revolve { face, axis, sweep, .. } = &s.def {
-            if !sweep.value.is_finite() || sweep.value <= 0.0 {
-                return Err(fail("a revolution needs a finite positive sweep"));
-            }
-            let (a, b) = sk.revolve_axis(*face, *axis)
-                .ok_or_else(|| fail("the revolution axis does not lie in the profile's plane"))?;
-            let length = (b.0 - a.0).dhypot(b.1 - a.1);
-            if !length.is_finite() || length <= 0.0 { return Err(fail("a revolution axis must have nonzero finite length")); }
-            let distances: Vec<_> = poly.pts.iter().map(|p|
-                (-(p.0 - a.0) * (b.1 - a.1) + (p.1 - a.1) * (b.0 - a.0)) / length).collect();
-            let tol = distances.iter().fold(0.0f64, |m, x| m.max(x.abs())) * SNAP;
-            if distances.iter().any(|&x| x > tol) && distances.iter().any(|&x| x < -tol) {
-                return Err(fail("the revolution axis crosses the profile"));
-            }
-        }
+        let on = sk.caches.held.sound(i, unit, || sound(sk, i, unit))?;
+        pending.extend(on.iter().rev().map(|&o| (o as usize, false)));
     }
     Ok(seen)
+}
+
+/// **Solid `i`'s own soundness at `unit`**, its operands' left to them: the solids it is built on,
+/// in order, or why it cannot be built.  Asked once for a reading held still (`Held::sound`,
+/// #534): a blank a hundred placed cuts lead back to is read once, not once for each.
+fn sound(sk: &Sketch, i: usize, unit: f64) -> Result<Vec<u32>, String> {
+    crate::progress::made(crate::progress::Made::Validated, || sk.solids[i].name.clone());
+    let s = &sk.solids[i];
+    let mut on = Vec::new();
+    let fail = |why: &str| format!("`{}`: {why}", s.name);
+    let face = match &s.def {
+        SolidDef::Swept { motion, roll, .. } => {
+            if let Roll::Stated(r) = roll {
+                let [from, to] = r.radians();
+                if !from.is_finite() || !to.is_finite() || from >= to {
+                    return Err(fail("a continuous motion sweep needs finite increasing angular bounds"));
+                }
+            }
+            let family = crate::motion::Family::read(sk,*motion as usize)?;
+            // its tool, and a body's material its roll through it is found against (#271)
+            let on = evaluation_operands(sk, i)?;
+            let [from, to] = roll::interval(sk, i)?;
+            family.at(from)?; family.at(to)?;
+            return Ok(on);
+        }
+        SolidDef::Placed { source, motion, at } => {
+            crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
+            return Ok(vec![*source]);
+        }
+        SolidDef::Prism { face, from, to, .. } => {
+            if !from.value.is_finite() || !to.value.is_finite() || from.value == to.value {
+                return Err(fail("a prism needs two distinct finite ordinates"));
+            }
+            *face
+        }
+        SolidDef::Through { face, .. } => {
+            on = evaluation_operands(sk, i)?;
+            *face
+        }
+        SolidDef::Revolve { face, .. } => *face,
+        SolidDef::Family { .. } => {
+            family::built(sk, i, unit).map_err(|m| fail(&m))?;
+            return Ok(on);
+        }
+        SolidDef::Body { .. } => return Ok(s.operands()),
+        // a body a file gives was held sound as it was read (`brep::step_read`)
+        SolidDef::Given(_) => return Ok(on),
+        // its terms on one axis, bounded all round: what its meridian says; else in general
+        // position, bounded all round
+        SolidDef::Region { .. } => {
+            region::readable(sk, i).map_err(|m| fail(&m))?;
+            return Ok(on);
+        }
+    };
+    // a face with an edge of no length is no profile a kernel builds: refused in the face's
+    // own words, which a front end says once at the face (#962), never the kernel's loop
+    if let Some(fault) = profile::edge_of_no_length(sk, face as usize) {
+        return Err(fail(&fault.words(sk, face as usize)));
+    }
+    let polys = face_polys(sk, face as usize, unit).map_err(|m| fail(&m))?;
+    let poly = &polys[0];
+    let reserved = s.caps();
+    if let Some(name) = polys.iter().flat_map(|p| &p.names).find(|n| reserved.contains(&n.as_str())) {
+        return Err(fail(&format!(
+            "edge `{name}` collides with a sweep cap; rename the source edge"
+        )));
+    }
+    // a draft that takes a side to nothing, or past it, is no solid of those sides: said where
+    // it comes to nothing, measured from the plane the face is drawn in, which the sides lean
+    // from whatever the ordinates (#765)
+    if let SolidDef::Prism { from, to, draft: Some(d), .. } = &s.def {
+        let (reach, taper) = (from.value.abs().max(to.value.abs()), d.value.dtan());
+        // read by the section's own rule where the face's sides are lines, arcs and circles
+        // (each corner where the moved sides meet, a corner where an arc meets a side at an
+        // angle sliding along the arc: `brep::build::drafted_away`, #962); else by its facets,
+        // a tessellated arc's chords coming to nothing a little short of the arc
+        // (its edges' kinds read first, so a traced or formula curve is never fitted for it)
+        let lines_and_arcs = sk.faces[face as usize].boundaries().all(|(edges, _)| edges.iter()
+            .all(|e| matches!(e.kind, EntKind::Line | EntKind::Arc | EntKind::Circle)));
+        let exact = lines_and_arcs.then(|| {
+            cad::profile(sk, face as usize, &crate::brep::recipe::Writer::world(1.0))
+                .and_then(|s| crate::brep::build::Profile::of(&s).map_err(String::from)).ok()
+        }).flatten();
+        let away = match exact {
+            // (a profile the rule moves not at all, a corner turning straight back, is refused
+            // where the kernel builds it, in its words)
+            Some(p) => crate::brep::build::drafted_away(&p, reach, taper).unwrap_or(None),
+            None => polys.iter().enumerate().find_map(|(k, p)| {
+                primitive::drafted_away(&p.pts, reach, primitive::loop_taper(k, taper))
+                    .map(|(i, at)| (format!("takes the side `{}` to nothing", p.names[p.of[i].0]), at))
+            }),
+        };
+        if let Some((what, at)) = away {
+            let length = |x: f64| crate::units::Dim::LENGTH.number_text(x, sk.units);
+            // to three figures
+            let figures = 10f64.powi(2 - at.abs().log10().floor() as i32);
+            let at = (at * figures).round() / figures;
+            return Err(fail(&format!("a draft of `{}` {what} {} from the face's own plane, \
+                within the prism's ordinates ({} to {}): its sides lean from the plane the \
+                face is drawn in, the parting plane, so draw the face where the draft parts",
+                d.text, length(at), length(from.value), length(to.value))));
+        }
+    }
+    if let SolidDef::Revolve { face, axis, sweep, .. } = &s.def {
+        if !sweep.value.is_finite() || sweep.value <= 0.0 {
+            return Err(fail("a revolution needs a finite positive sweep"));
+        }
+        let (a, b) = sk.revolve_axis(*face, *axis)
+            .ok_or_else(|| fail("the revolution axis does not lie in the profile's plane"))?;
+        let length = (b.0 - a.0).dhypot(b.1 - a.1);
+        if !length.is_finite() || length <= 0.0 { return Err(fail("a revolution axis must have nonzero finite length")); }
+        let distances: Vec<_> = poly.pts.iter().map(|p|
+            (-(p.0 - a.0) * (b.1 - a.1) + (p.1 - a.1) * (b.0 - a.0)) / length).collect();
+        let tol = distances.iter().fold(0.0f64, |m, x| m.max(x.abs())) * SNAP;
+        if distances.iter().any(|&x| x > tol) && distances.iter().any(|&x| x < -tol) {
+            return Err(fail("the revolution axis crosses the profile"));
+        }
+    }
+    Ok(on)
 }
 
 /// The faces the drawing's loads bear on that their bodies have not, each with why: none where this

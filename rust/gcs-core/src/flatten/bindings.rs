@@ -86,6 +86,15 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// Whether a group or a set `inst` is given, written under `prefix`, is known to be none
+    /// (`Checks::void`): the instance's body is not walked.
+    pub(super) fn is_void(&self, inst: &crate::syntax::Instance, prefix: &str) -> bool {
+        let at = format!("{prefix}{}.", inst.name.text);
+        // a formal of its own, and none of an instance its body writes (`p.a.d`)
+        self.checks.void.range(at.clone()..).take_while(|k| k.starts_with(&at))
+            .any(|k| !k[at.len()..].contains('.'))
+    }
+
     /// Find the component an instance names and bind its arguments, recording the instance
     /// (`InstanceInfo`) for the curves that may be written over it.  Returns the component, what
     /// it was given, and the instance's absolute prefix; `None`, reported, when there is no such
@@ -324,6 +333,8 @@ impl<'a> Walk<'a> {
                                 self.err(Code::E103, a.span, format!(
                                     "`{text}` names geometry of the file, which a definition \
                                      reads only as it is handed it: take it as a formal"));
+                                self.checks.voided.insert(
+                                    formal_name(&prefix, &inst.name.text, &f.name.text));
                                 continue;
                             }
                             k => (k, text),
@@ -339,7 +350,9 @@ impl<'a> Walk<'a> {
                     // typed by an interface (§8.1 [0.84]): a group of its own holding what the
                     // interface declares, the whole argument under a key no source writes, for
                     // what it asks of it to be judged once every name is known
-                    if let Some(shape) = self.formal_shape(comp, f) {
+                    // — unless it is known to be none, which is said of the argument alone (#317)
+                    let void = self.checks.void.contains(&key);
+                    if let Some(shape) = self.formal_shape(comp, f).filter(|_| !void) {
                         self.interface_numbers(&shape, &actual, &f.name.text, vals, &mut sub, a.span);
                         self.bind_typed(shape, &key, r, scope, a.span, *ty, actual);
                         continue;
@@ -351,8 +364,14 @@ impl<'a> Walk<'a> {
                 // a point formal drawn in a plane, only seeded: the instance's own point,
                 // made where the instance is walked (`owned_points`)
                 (Ty::Ent(_), InstVal::Hint(..)) if f.within.is_some() => {}
-                (Ty::Group | Ty::Set | Ty::Ent(_) | Ty::Path, InstVal::Hint(..)) => self.err(Code::E103, a.span,
-                    format!("`{}` is not a number, so there is nothing to seed", f.name.text)),
+                (ty @ (Ty::Group | Ty::Set | Ty::Ent(_) | Ty::Path), InstVal::Hint(..)) => {
+                    self.err(Code::E103, a.span,
+                        format!("`{}` is not a number, so there is nothing to seed", f.name.text));
+                    if matches!(ty, Ty::Group | Ty::Set) {
+                        self.checks.voided.insert(
+                            formal_name(&prefix, &inst.name.text, &f.name.text));
+                    }
+                }
                 // `beta: hint(15deg)` — the formal stays unbound, an unknown of the drawing like
                 // any unbound numeric formal (below), and its solve begins at the number
                 (ty @ (Ty::Int | Ty::Scalar | Ty::Length | Ty::Angle), InstVal::Hint(t, _)) => {
@@ -367,10 +386,11 @@ impl<'a> Walk<'a> {
                         Err(e) => self.err(Code::E103, a.span, format!("`{t}`: {e}")),
                     }
                 }
-                (Ty::Group, InstVal::Expr(t)) => self.err(Code::E103, a.span,
-                    format!("`{}` wants a group or layout instance, not `{t}`", f.name.text)),
-                (Ty::Set, InstVal::Expr(t)) => self.err(Code::E103, a.span,
-                    format!("`{}` wants a set, not `{t}`", f.name.text)),
+                (ty @ (Ty::Group | Ty::Set), InstVal::Expr(t)) => {
+                    let what = if *ty == Ty::Set { "a set" } else { "a group or layout instance" };
+                    self.err(Code::E103, a.span, format!("`{}` wants {what}, not `{t}`", f.name.text));
+                    self.checks.voided.insert(formal_name(&prefix, &inst.name.text, &f.name.text));
+                }
                 (Ty::Ent(_) | Ty::Path, InstVal::Ref(r)) => {
                     // recorded unresolved; the resolve pass turns it into an absolute name in the
                     // *caller's* scope, which is what makes it an alias rather than a copy
@@ -440,6 +460,9 @@ impl<'a> Walk<'a> {
             };
             if let Some(what) = what.filter(|_| arg_of(comp, inst, f).is_none()) {
                 self.err(Code::E103, inst.span, format!("missing {what} argument `{}`", f.name.text));
+                if matches!(f.ty, Ty::Group | Ty::Set) {
+                    self.checks.voided.insert(formal_name(&prefix, &inst.name.text, &f.name.text));
+                }
             }
             // a side left unbound is not an unknown of the drawing: the *statement* it reaches
             // says nothing about which side, which is the magnitude form and a solution set of

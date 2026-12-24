@@ -177,58 +177,65 @@ impl Surfaces {
     }
 }
 
-/// **The pairs of faces `Arrangement::classed` reads**, each `(i, j)` with `i < j` handed
-/// to `visit`: every pair `tolerant::one_surface` could join, some more than once. Two faces whose
-/// boxes, grown by `Tol::sharing`, meet are read over what they share, and are found by a sweep of
-/// the boxes along `x`; two whose boxes are apart are one only where their surfaces are the same
-/// (`ssi::same_within`), which for a plane, a cylinder or a sphere needs their distances from the
-/// origin — of the plane, the axis, the centre — to agree within the tolerance and what
-/// `part::PARALLEL` turns them by, and are found by a sweep of those; faces of any other kind are
-/// paired with every face of their kind. So a face cut by ten thousand drills is not read against
-/// each of them for every other: the pairs no surface reading could join are never asked.
-fn classed_pairs<'s>(faces: &[(Side,usize,Box3)],surface: &dyn Fn(usize) -> &'s Surface,tol: Tol,visit: &mut dyn FnMut(usize,usize)) {
-    use crate::util::space::{cross,dot,unit};
-    let mut add = |a: usize,b: usize| { if a != b { visit(a.min(b),a.max(b)) } };
+/// **The faces `Arrangement::classed` reads for one surface**, each `(i, j)` with `i < j` handed
+/// to `one`, which answers whether the two are now one: every pair whose answer could join two
+/// classes not joined already, some more than once. Two faces whose boxes, grown by
+/// `Tol::sharing`, meet are read over what they share, and are found by a sweep of the boxes along
+/// `x`; two whose boxes are apart are one only where their surfaces are the same
+/// (`ssi::same_within`), which needs their keys (`ssi::same_key`) within `ssi::same_window` of
+/// each other, and are found by a sweep of the keys by their distance from the origin; a face
+/// whose surface has no key is paired with every such face of its kind. In the sweep of the keys a
+/// face is read against the faces of each class found there only until one is on its surface, so
+/// the ten thousand caps a tool leaves in one plane are read once each and not each against every
+/// other; a face on none of a class's is read against all of them, so the classes are those that
+/// every pair read would give.
+pub fn classed_pairs<'s>(faces: &[Box3],surface: &dyn Fn(usize) -> &'s Surface,tol: Tol,one: &mut dyn FnMut(usize,usize) -> bool) {
+    use super::ssi::{same_key,same_window,SameKey};
+    let mut read = |a: usize,b: usize| one(a.min(b),a.max(b));
     // boxes that meet, grown (twice over, for the rounding of the sweep); a sort is stable, so
     // faces at one `x` stay in their order
     let pad = 2.*(2.*tol.sharing()+tol.length());
     let mut by_x: Vec<usize> = (0..faces.len()).collect();
-    by_x.sort_by(|&a,&b| faces[a].2.0[0].total_cmp(&faces[b].2.0[0]));
+    by_x.sort_by(|&a,&b| faces[a].0[0].total_cmp(&faces[b].0[0]));
     for (k,&i) in by_x.iter().enumerate() {
         for &j in &by_x[k+1..] {
-            if faces[j].2.0[0] > faces[i].2.1[0]+pad { break }
-            if overlap(&faces[i].2,&faces[j].2,pad) { add(i,j); }
+            if faces[j].0[0] > faces[i].1[0]+pad { break }
+            if overlap(&faces[i],&faces[j],pad) { read(i,j); }
         }
     }
-    // the surfaces: a distance from the origin where the kind has one, else none (paired with all)
-    let keyed = |s: &Surface| -> Option<(f64,f64)> {
-        match s {
-            Surface::Plane(f) => { let z = unit(f.z); Some((dot(f.o,z).abs(),norm(f.o))) }
-            Surface::Cylinder(f,_) => { let z = unit(f.z); Some((norm(cross(f.o,z)),norm(f.o))) }
-            Surface::Sphere(f,_) => Some((norm(f.o),norm(f.o))),
-            _ => None,
-        }
-    };
-    let mut kinds: BTreeMap<&'static str,(Vec<(f64,f64,usize)>,Vec<usize>)> = BTreeMap::new();
+    // the surfaces, by their keys where the kind has one, else none (paired with all)
+    let mut kinds: BTreeMap<&'static str,(Vec<(f64,SameKey,usize)>,Vec<usize>)> = BTreeMap::new();
     for i in 0..faces.len() {
         let s = surface(i);
         let entry = kinds.entry(s.kind()).or_default();
-        match keyed(s) { Some((d,o)) => entry.0.push((d,o,i)),None => entry.1.push(i) }
+        match same_key(s) { Some(key) => entry.0.push((norm(key.at),key,i)),None => entry.1.push(i) }
     }
+    // the faces found on one surface so far: each with its key's point, the box those points fill,
+    // and the greatest distance of one from the origin
+    struct Class { members: Vec<(V,usize)>,fills: Box3,out: f64 }
     for (keys,rest) in kinds.values_mut() {
         keys.sort_by(|a,b| a.0.total_cmp(&b.0));
-        // within the tolerance twice over, and what a turn of `PARALLEL` (ten times over) moves a
-        // point as far from the origin as the farthest frame's by
-        let far = keys.iter().map(|k| k.1).fold(0.,f64::max);
-        let window = 2.*tol.length()+10.*part::PARALLEL*(2.*far+1.);
-        for k in 0..keys.len() {
-            let (d,_,i) = keys[k];
-            for &(e,_,j) in &keys[k+1..] {
-                if e-d > window { break }
-                add(i,j);
+        let window = same_window(tol,keys.iter().map(|k| k.1.far).fold(0.,f64::max));
+        let mut classes: Vec<Class> = Vec::new();
+        for (d,SameKey {at,..},i) in keys.iter().map(|&(d,k,i)| (d,k,i)) {
+            // (the keys come in order of their distance: a class the sweep has left is done)
+            classes.retain(|c| d-c.out <= window);
+            let mut mine = Class {members: vec![(at,i)],fills: (at,at),out: d};
+            let mut apart = Vec::with_capacity(classes.len()+1);
+            for c in classes.drain(..) {
+                if overlap(&c.fills,&(at,at),window) && c.members.iter().rev().any(|&(q,j)| distance(at,q) <= window && read(i,j)) {
+                    // the longer list is kept, so a class of thousands is not copied for each face
+                    let (mut long,short) = if c.members.len() >= mine.members.len() { (c,mine) } else { (mine,c) };
+                    long.members.extend(short.members);
+                    super::geom::widen(&mut long.fills,short.fills);
+                    long.out = long.out.max(short.out);
+                    mine = long;
+                } else { apart.push(c); }
             }
+            apart.push(mine);
+            classes = apart;
         }
-        for (a,&i) in rest.iter().enumerate() { for &j in &rest[a+1..] { add(i,j); } }
+        for (a,&i) in rest.iter().enumerate() { for &j in &rest[a+1..] { read(i,j); } }
     }
 }
 
@@ -1727,13 +1734,14 @@ impl<'a> Arrangement<'a> {
         // each class rooted at its lowest face, the lower root kept where two are joined (so the
         // classes are the same whichever order the pairs are read in)
         let mut of = crate::util::union_find::UnionFind::new(faces.len());
-        classed_pairs(&faces,&surface,self.tol,&mut |i,j| {
+        let boxes: Vec<Box3> = faces.iter().map(|f| f.2).collect();
+        classed_pairs(&boxes,&surface,self.tol,&mut |i,j| {
+            let (ri,rj) = (of.find(i),of.find(j));
+            if ri == rj { return true }
             let (a,b) = (surface(i),surface(j));
-            if a.kind() != b.kind() || of.find(i) == of.find(j) { return }
-            if super::tolerant::one_surface(a,faces[i].2,b,faces[j].2,self.tol) {
-                let (ri,rj) = (of.find(i),of.find(j));
-                of.union(ri.min(rj),ri.max(rj));
-            }
+            let one = a.kind() == b.kind() && super::tolerant::one_surface(a,boxes[i],b,boxes[j],self.tol);
+            if one { of.union(ri.min(rj),ri.max(rj)); }
+            one
         });
         // each class's faces, in order of the lowest operand's lowest face
         let mut classes: BTreeMap<usize,Vec<usize>> = BTreeMap::new();
@@ -3020,8 +3028,9 @@ impl<'a> Arrangement<'a> {
         };
         self.say.seeded(started.elapsed().as_secs_f64());
         // (only where both faces may be: a seed beyond their shared box traces nothing on them)
-        seeds.extend(interior.into_iter().filter(|p| (0..3).all(|k| p[k] >= lo[k]-pad && p[k] <= hi[k]+pad))
-            .filter(|&p| !touches.touching(p) && !on_known(p)));
+        let interior: Vec<V> = interior.into_iter().filter(|p| (0..3).all(|k| p[k] >= lo[k]-pad && p[k] <= hi[k]+pad))
+            .filter(|&p| !touches.touching(p) && !on_known(p)).collect();
+        seeds.extend(&interior);
         self.say.tracing(faces,surfaces,&seeds);
         let started = crate::util::clock::Instant::now();
         // beside a ridge's branch, or one marched in both surfaces' parameters, is beside a known meeting
@@ -3040,7 +3049,7 @@ impl<'a> Arrangement<'a> {
         let (surfaces,stretches,spread) = (touches.surfaces,touches.stretches,touches.spread.max(tol.on_curve()));
         let beside = &mut |p: V| touches.beside(p) || super::meeting::on_a_branch(sa,sb,ridged,p,tol);
         let land = &mut |p: V| landing(surfaces,stretches,spread,tol,p);
-        let met = &mut super::ssi::Known {beside,land};
+        let met = &mut super::ssi::Known {beside,land,interior:&interior};
         let mut traced = known.to_vec();
         traced.extend(branches);
         if past {
@@ -3094,6 +3103,7 @@ impl<'a> Arrangement<'a> {
                     return Err(KernelError::failed(format!("a {} and a {} meet in more than {LOOPS} curves no edge crosses, not built yet",
                         sa.kind(),sb.kind())).into())
                 }
+                let met = &mut super::ssi::Known {beside:&mut *met.beside,land:&mut *met.land,interior:&[p]};
                 let more = match super::ssi::trace_landing(sa,sb,&[p],met,lo,hi,tol) {
                     // past a refusal, one refused again stands where the branches read it
                     Err(_) if past => break,

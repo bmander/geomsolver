@@ -736,3 +736,62 @@ fn a_whole_turn_closes_a_curve_only_when_it_comes_back() {
     let closed: Vec<bool> = (0..e.sketch.curves.len()).map(|i| e.sketch.curve_closed(i)).collect();
     assert_eq!(closed, vec![false, false, true, false], "formula, string, round, half");
 }
+
+/// Peaucellier's cell, no point of it seeded: the kite's elbows and its two ends are each a pair
+/// the rows treat alike, told apart by the predicates alone.
+const CELL: &str = "\
+use std
+param arm := 100
+param side := 60
+param crank := {crank}
+component Cell(orbit: circle, datum: line, arm: Length, side: Length, u: Angle) {
+  b := point
+  c := point
+  d := point
+  pen := point
+  swing := line(datum.p2, b)
+  b coincident orbit
+  datum angle(u) swing
+  datum.p1 distance(arm) c
+  datum.p1 distance(arm) d
+  b distance(side) c
+  b distance(side) d
+  pen distance(side) c
+  pen distance(side) d
+  ccw(datum.p1, b, c)
+  cw(datum.p1, b, d)
+  ccw(c, d, pen)
+}
+in std.front {
+  o := point
+  q := point hint((crank, 0))
+  datum := line(o, q)
+  orbit := circle(center: q) hint(r: crank)
+  horizontal datum
+  radius(crank) orbit
+  o coincident orbit
+  fix((0, 0)) o
+}
+path := trace(Cell(orbit, datum, arm: arm, side: side, u: 90).pen over u in (85, 100))
+";
+
+/// **The home solve never folds flat** (#9).  The collapsed cell, `c` on `d` or `pen` on `b`,
+/// satisfies every row and puts every predicate on its boundary, and whether a solve from
+/// unseeded points came to it turned on the crank's length.  At every length the pen is on the line
+/// the inversion draws, `x = (arm² − side²) / (2·crank)` at bearing `u / 2`: the collapsed one
+/// traces the crank pin.  Past a crank of 54 the pin crosses `cd`, and the pin itself is the one
+/// answer on the side `ccw(c, d, pen)` names, so the lengths stop there.
+#[test]
+fn an_unseeded_cell_never_folds_flat() {
+    for crank in 34..=54 {
+        let e = build(&CELL.replace("{crank}", &crank.to_string()));
+        assert!(e.ok(), "{:?}", e.errors().map(|d| &d.message).collect::<Vec<_>>());
+        for u in [85.0f64, 90.0, 100.0] {
+            let x = (100.0 * 100.0 - 60.0 * 60.0) / (2.0 * crank as f64);
+            let want = (x, x * (u / 2.0).to_radians().tan());
+            let got = e.sketch.curve_point(0, u);
+            assert!((got.0 - want.0).hypot(got.1 - want.1) < 1e-7,
+                    "crank {crank}, u {u}: {got:?}, the line at {want:?}");
+        }
+    }
+}
