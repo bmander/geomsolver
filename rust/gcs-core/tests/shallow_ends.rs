@@ -6,12 +6,13 @@
 //! corner of the plate meet in the plane halving the turn, each cut there and glued to the other;
 //! a run carried past its end along the next side goes no further than that side does, where the
 //! plate turns back in; and at a corner turning back in by less than a right angle each run ends
-//! square, the next side's plane no face it ends on.  Each volume is its closed form's to 1e-9
+//! square, the next side's plane no face it ends on; and a side too short for the mitres at its two
+//! corners has none, the rounds either side of it meeting past it.  Each volume is its closed form's to 1e-9
 //! (Pappus for a ring, the stack's mitre at a convex corner, nothing more at a reflex one), and
 //! each solid is exported with no sliver.
 use std::f64::consts::PI;
 
-use crate::common::rounds::{exported_volume, inset, square_run};
+use crate::common::rounds::{composite, exported_volume, gauss_legendre, inset, square_run};
 use crate::common::close;
 
 /// The plate's thickness: drawn on the side plane from 40.75 to 53.95.
@@ -122,4 +123,80 @@ fn runs_a_degree_apart_meet_halfway_and_carry_no_further_than_the_side() {
 #[test]
 fn a_side_turning_back_in_by_a_few_degrees_cuts_no_round_back() {
     rim(&[[16.15, 55.95], [19.4481, 40.75], [24.9996, 25.35], [24.9996, 0.0], [-24.95, 0.0], [-24.95, 55.95]]);
+}
+
+/// A convex polygon moved in by `w` on every side, and how far in it goes before a side of it is
+/// used up: the way to there (its corners, those run together once), each side of length `l`
+/// between turns `a` and `b` shortened by `w (tan a/2 + tan b/2)`.
+fn used_up(p: &[[f64; 2]]) -> (f64, Vec<[f64; 2]>) {
+    let n = p.len();
+    let sides: Vec<([f64; 2], f64)> = (0..n).map(|i| {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        ([(b[0] - a[0]) / l, (b[1] - a[1]) / l], l)
+    }).collect();
+    // the half turn's tangent at each corner, into side `i`
+    let half: Vec<f64> = (0..n).map(|i| {
+        let (u, v) = (sides[(i + n - 1) % n].0, sides[i].0);
+        (0.5 * (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1])).tan()
+    }).collect();
+    let w = (0..n).map(|i| sides[i].1 / (half[i] + half[(i + 1) % n])).fold(f64::INFINITY, f64::min);
+    let mut moved: Vec<[f64; 2]> = Vec::new();
+    for i in 0..n {
+        let d = sides[i].0;
+        let q = [p[i][0] + w * (half[i] * d[0] - d[1]), p[i][1] + w * (half[i] * d[1] + d[0])];
+        if moved.iter().all(|m| (m[0] - q[0]).hypot(m[1] - q[1]) > 1e-9) {
+            moved.push(q);
+        }
+    }
+    (w, moved)
+}
+
+/// What a round (or a flat, `flat`) of `size` all round the top rim of a prism over the convex
+/// polygon `p` takes: at each height the polygon moved in by the section's depth there, whatever
+/// of its sides that uses up, nothing past where it is all used up.
+fn rimmed(p: &[[f64; 2]], size: f64, flat: bool) -> f64 {
+    let rule = gauss_legendre(20);
+    let (mut p, mut from, mut kept) = (p.to_vec(), 0.0, 0.0);
+    let whole = area(&p) * size;
+    while p.len() > 2 && from < size {
+        let (w, next) = used_up(&p);
+        let to = (from + w).min(size);
+        let n = p.len();
+        let perimeter: f64 = (0..n).map(|i| (p[(i + 1) % n][0] - p[i][0]).hypot(p[(i + 1) % n][1] - p[i][1])).sum();
+        // (the area moved in by `x`, a quadratic with what it is moved in by `w` and by nothing)
+        let bend = (area(&next) - area(&p) + perimeter * w) / (w * w);
+        let at = |x: f64| area(&p) - perimeter * x + bend * x * x;
+        // (a round's depth `r (1 − cos t)` at the height `r sin t` under the ball's centre's level)
+        kept += if flat { composite(&rule, from, to, 1, &|x| at(x - from)) } else {
+            composite(&rule, (1.0 - from / size).acos(), (1.0 - to / size).acos(), 2,
+                &|t| at(size * (1.0 - t.cos()) - from) * size * t.cos())
+        };
+        (p, from) = (next, from + w);
+    }
+    whole - kept
+}
+
+/// **A side shorter than its two mitres**: a block 5 wide rounded 3 all round its top, whose long
+/// sides' rounds meet in a ridge past its ends', and plates over trapezoids, a short side of one
+/// used up before the rest.  The planes halving its two corners cross within the short side's
+/// section, so neither cuts it where the neighbour's does: cut there all the same, the pieces were
+/// glued along sections that were not one, and refused ("two pieces joined at a section share no
+/// face there").  Such a side's corners are unioned.  The rounds and the flats, and a block whose
+/// ends hold their mitres still.
+#[test]
+fn a_side_shorter_than_its_two_mitres_is_rounded() {
+    let plates = [
+        vec![[0.0, 0.0], [20.0, 0.0], [20.0, 5.0], [0.0, 5.0]],
+        vec![[0.0, 0.0], [20.0, 0.0], [20.0, 7.0], [0.0, 7.0]],
+        vec![[0.0, 0.0], [12.0, 0.0], [8.0, 10.0], [7.0, 10.0]],
+        vec![[0.0, 0.0], [20.0, 0.0], [14.0, 5.0], [6.0, 5.0]],
+    ];
+    for outline in &plates {
+        for (word, flat) in [("round(r: 3mm)", false), ("chamfer(d: 3mm)", true)] {
+            let rest = format!("part := solid(plate)\npart.plate.near {word} part.plate\n");
+            let src = plate(outline, &rest).replace("(round)", "(round, chamfer)");
+            close(exported_volume(&src, "part"), area(outline) * THICK - rimmed(outline, 3.0, flat));
+        }
+    }
 }
