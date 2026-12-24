@@ -55,12 +55,17 @@ thousandth wider than its legs, each held to Pappus and the legs' own union) are
 **Gate:** `brep::curve_boxes_hold_every_point_and_reach_the_extremes`,
 `brep::balls_tori_and_turns_are_boxed_by_their_closed_forms`,
 `brep::a_cylinder_is_boxed_by_its_rim_whichever_way_its_circle_starts`,
-`brep::a_cut_along_a_traced_edge_is_boxed`.
+`brep::a_cut_along_a_traced_edge_is_boxed`,
+`sheet_reads::a_boundary_changed_after_its_box_was_read_is_boxed_again`.
 
 `Brep::bounds` encloses (issue #59; through-prism cutters, tool culls): `Curve::bounds` exact for
 lines and conics, the poles reaching a B-spline's range, a trace by its measured sagitta; a face
 bulges past its edges only off a `ruled` surface (`Surface::bounds_over`: meridians at each axis's
 extreme angle). Never a sample grid: extremes between samples were missed.
+
+It is read once of a boundary an editor has finished and kept by its copies (`Brep::boxed`), a
+boundary being edited read as it stands
+(`sheet_reads::a_boundary_changed_after_its_box_was_read_is_boxed_again`).
 
 ## An edge's gap is measured as a reader measures it
 
