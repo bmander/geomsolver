@@ -234,6 +234,7 @@ impl Tape {
                     None => return Err(format!("`{name}` is not something this curve can read")),
                 },
             },
+            Ast::As(_, _, a) => self.walk(a, index)?,
             Ast::Neg(a) => {
                 let x = self.walk(a, index)?;
                 self.push(Op::Neg(x))?

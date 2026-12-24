@@ -326,6 +326,11 @@ fn ev(
                 None => Aff::of(name),
             },
         },
+        Ast::As(dim, what, a) => {
+            let x = ev(a, env, ms)?;
+            x.dim.require(*dim, what).map_err(ExprError::dimension)?;
+            x.as_dim(*dim)
+        }
         Ast::Neg(a) => {
             let x = ev(a, env, ms)?;
             Aff { free: x.free, m: -x.m, c: -x.c, dim: x.dim }

@@ -111,6 +111,20 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `if` over constants as it compiles and walks the side taken; one whose condition reads a
   variable of the tape — the running formal, a bound formal (a column), the geometry — is
   refused, saying to choose where the component is called.  `tests/choice.rs` is the gate.
+- **A function of numbers is written out before anything is read** (#825, [0.283]; `numbers.rs`).
+  `component inv(a: Angle) := EXPR` (`Component::number`) is no template: `numbers::written_out`,
+  the first thing `elaborate` does, puts the body of every call where the call stands, in
+  parentheses, so what may be read there is one question with one answer, the elaborator's, and no
+  part count, path or tree has to leave a call out.  **It walks the object schema**
+  (`archive::Wire::each`, which has no default: every `Wire` says what it holds), so a new field
+  that holds an expression is reached or does not compile.  Two things writing out by hand gets
+  wrong are kept: **an argument is of its formal's type** (`Ast::As`, `#as.Angle.inv.a(…)`: the
+  type required, a bare number given it), and **a body's name is its own file's** — written plain
+  in that file where nothing nearer hides it, and as `#file.w`, `#file2.w` elsewhere, read by
+  `Walk::called_numbers`.  Neither is a name a source can spell, so **neither is ever shown**:
+  `Elaborated::program` is the program as written, spans are the call's, and a text that is shown
+  (a diagnosis, a claim, a callout) is the source's own, or passes `numbers::shown`.
+  `tests/number_functions.rs` is the gate.
 - **A value is read back, and claimed** (#596, [0.183]).  Each definition a body works out to a
   number (`ratio := teeth / 12 * 4`, a `param`, a group's member) is recorded under its absolute
   name (`t1.m` in an instance) as a `flatten::Valued` (its value and `Dim`) by
@@ -253,7 +267,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   its scalar first) are fixed parameters `expr::evaluate` reads as numbers of their dimension, so
   a text over one is worked out whatever it does with it (`s^2`, `sin(s)`) and no free variable is
   minted for it.  A text affine in one carries its coefficient with the dimension the two differ
-  by (`flatten::values::of_vals_in`), since the number reads the name as what it is.  A contact
+  by (`flatten::values::of_vals_in`), since the number reads the name as what it is — as one
+  affine in a declared unknown does (`values::Known`: `24mm - 12mm * s`, `s` a `Scalar`).  A contact
   pinned to one (`t == s`) owns its parameter (`Sketch::add`), which travels by name
   (`owned_arg`, `graft`); moving it moves every station's number at once (`solid::family`).
   **A station's number may read its given geometry non-affinely** (#243 L8): a relation word's

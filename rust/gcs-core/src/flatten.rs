@@ -54,11 +54,12 @@ mod lists;
 mod given;
 pub(crate) mod said;
 
-pub use faces::{FaceAxis, FacePlane};
+pub(crate) use faces::REACH;
+pub use faces::{CurvePlace, FaceAxis, FacePlane, Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
-pub(crate) use words::{faults as word_faults, file_number_names};
+pub(crate) use words::{among, faults as word_faults, file_number_names};
 pub(crate) use interfaces::check as interface_faults;
 pub(crate) use keys::{frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};
@@ -449,6 +450,8 @@ pub struct Expansion {
     pub face_planes: Vec<FacePlane>,
     /// The hidden axis each side used as a set is level along, for the elaborator to seed.
     pub face_axes: Vec<FaceAxis>,
+    /// The hidden place each point put on a curved side is read at, for the elaborator to seed.
+    pub curve_places: Vec<CurvePlace>,
     /// Every `path` formal bound (#251) and every member an interface asks to be an entity of a
     /// kind (§8.1 [0.84]), as given: for the elaborator to judge once it knows what each name is
     /// (E103).
@@ -767,9 +770,30 @@ struct Held {
     /// Each face family's running formal, by its instance's absolute key (#398 B): the one the
     /// call gives the parameter it runs over, or the one named as it.
     formals: BTreeMap<String, String>,
+    /// Each face family's call, by its instance's absolute key: what draws one more station of it
+    /// (`Walk::station`), for a point on what an edge sweeps and for a cap.
+    calls: BTreeMap<String, FamilyCall>,
     /// The leg whose link the relation being settled names, where it names it: a pin to `s`
     /// there is the leg's running number (`settle_relation`).
     on_leg: Option<(String, f64)>,
+    /// How many families have been read off their sets: the next one's station is keyed by it
+    /// (`Walk::family_said`).
+    families: u32,
+}
+
+/// A face family's call as `walk_family` read it (#243): the instance with the running formal
+/// taken off, the formal, the interval it runs over, and where the call stands.
+#[derive(Clone)]
+struct FamilyCall {
+    instance: crate::syntax::Instance,
+    swept: String,
+    dim: crate::units::Dim,
+    ends: (f64, f64),
+    st: Stmt,
+    scope: Scope,
+    vals: Vals,
+    path: Vec<PathStep>,
+    depth: usize,
 }
 
 /// An entity a call gave where a kind (or any `path`) is asked for: the absolute name of what it
@@ -1239,6 +1263,8 @@ struct FaceState {
     /// See `Expansion::face_planes` and `face_axes`.
     planes: Vec<FacePlane>,
     axes: Vec<FaceAxis>,
+    /// See `Expansion::curve_places`.
+    places: Vec<CurvePlace>,
 }
 
 /// Expand a program's root component into a flat list of declarations, constraints, gauges and
@@ -1627,6 +1653,7 @@ impl<'a> Walk<'a> {
             face_repeats: self.faces.repeats,
             face_planes: self.faces.planes,
             face_axes: self.faces.axes,
+            curve_places: self.faces.places,
             kinds: self.checks.kinds,
             held: self.held.names,
             reads: self.held.reads,

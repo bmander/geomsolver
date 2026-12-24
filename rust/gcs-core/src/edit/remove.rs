@@ -291,7 +291,11 @@ pub(super) fn mentions(st: &Stmt, names: &std::collections::BTreeSet<String>) ->
     };
     match &st.kind {
         StmtKind::Group(g) => {
-            let mut fields: Vec<&syntax::InstArg> = g.fields.iter().collect();
+            // a material's `fails` is a word of the language's, not a name of the document's
+            let word = |f: &syntax::InstArg| g.material.is_some()
+                && f.label.as_ref().is_some_and(|l| l.text == crate::model::FAILS);
+            let mut fields: Vec<&syntax::InstArg> =
+                g.fields.iter().filter(|f| !word(f)).collect();
             while let Some(field) = fields.pop() {
                 match &field.value {
                     syntax::InstVal::Ref(r) => look(r),
