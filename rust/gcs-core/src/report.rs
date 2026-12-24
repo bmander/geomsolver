@@ -164,6 +164,7 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
         ("geometricDependency", (d.geometric_dependency as i64).into()),
         ("shaky", (d.shaky as i64).into()),
         ("over", ids(&d.over)),
+        ("moving", ids(&d.moving)),
         ("implied", ids(&d.implied)),
         // a row said twice across statements none of which can go whole (#850)
         ("saidTwice", ids(&d.said_twice)),

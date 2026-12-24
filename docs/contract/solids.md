@@ -394,7 +394,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   written by hand in the solid's own scope, its names what they name there (`said::Bound::Own`,
   `Walk::said_by_hand`, #744) — that is a section between two ordinates, the drafted lean, a face's
   patch turned about a line, or a section alone (naming no body, #746) is written out
-  as `syntax::Sweep::Prism`/`Revolve`/`Through`, so every reader
+  as `syntax::Sweep::Prism`/`Revolve`/`Through` — **and one that says what a body occupies under a
+  motion**, `some t in (a, b): p in tool at(under: m) t` (or `t` a declared parameter, or `some t`,
+  the whole roll), as `Swept`/`Rolled`, so `w := { … }` and `solid(w)`, or a family's instance, is
+  the solid `solid({ … })` is, the parser's reading of it in place (`P::swept_set`)
+  (`tests/solids_as_sets.rs`, `a_swept_set_is_the_same_solid_named`,
+  `a_documents_swept_set_is_the_same_solid_named`) — so every reader
   of a solid's text before it is built reads it as one: a prism's sides for an envelope
   (`generated.rs`), a revolution's named side (`envelopes.rs`, `surface(S, e)`), a sketch's
   carriers on a face (`flatten/faces.rs`), the gestures' resizing (`edit::solids::reworded`, which
