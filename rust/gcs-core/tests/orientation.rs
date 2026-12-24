@@ -32,6 +32,47 @@ in std.front {{
 ", seed.0, seed.1)
 }
 
+/// Three panels of one height stacked in a door leaf 40 by 100, 5 apart and 5 in from its edges,
+/// the middle one seeded upside down, with `said` stated of it (#1056, friction 2).
+fn stacked(said: &str) -> String {
+    let mut src = String::from("\
+unit mm
+use std
+in std.front {
+  A := point
+  B := point
+  D := point
+  fix((0, 0)) A
+  fix((40, 0)) B
+  fix((0, 100)) D
+");
+    for (i, (lo, hi)) in [(5, 30), (60, 35), (65, 95)].into_iter().enumerate() {
+        src += &format!("  \
+  a{i} := point hint((5, {lo}))
+  b{i} := point hint((35, {lo}))
+  c{i} := point hint((35, {hi}))
+  d{i} := point hint((5, {hi}))
+  s{i} := line(a{i}, d{i})
+  a{i} level(up) b{i}
+  d{i} level(up) c{i}
+  a{i} level(right) d{i}
+  b{i} level(right) c{i}
+  A distance(5, along: right) a{i}
+  b{i} distance(5, along: right) B
+");
+    }
+    src + &format!("  \
+  A distance(5, along: up) a0
+  d0 distance(5, along: up) a1
+  d1 distance(5, along: up) a2
+  d2 distance(5, along: up) D
+  s0 equal s1
+  s1 equal s2
+  {said}
+}}
+")
+}
+
 /// Where `x` stands in its plane.
 fn x_at(e: &Elaborated) -> (f64, f64) {
     e.sketch.point_xy(ent(e, "x").i())
@@ -99,6 +140,25 @@ fn a_solve_is_steered_where_the_seeds_were_not() {
     below(&mut e);
     let r = solve(&mut e.sketch, SolveOpts { retry: false, ..SolveOpts::default() });
     assert!(r.success && close(x_at(&e), (3.0, -4.0)), "{r:?} {:?}", x_at(&e));
+}
+
+/// **The rest of a figure follows the corner a choice carries** (#1056): `c1` is level with `d1`,
+/// and it is `d1`'s height the equal sides choose, so carrying `c1` across alone was undone by the
+/// solve.  Said of either corner, as an orientation or a bound, the middle panel stands up.
+#[test]
+fn a_figure_follows_the_corner_a_choice_carries() {
+    let upright = |said: &str| {
+        let e = solved(&stacked(said));
+        let v = |n: &str| e.sketch.point_xy(ent(&e, n).i()).1;
+        (v("c1") - v("b1"), v("d1") - v("a1"))
+    };
+    let (right, left) = upright("");
+    assert!(right < -1. && left < -1., "seeded upside down, and nothing said: {right} {left}");
+    for said in ["ccw(a1, b1, c1)", "ccw(a1, b1, d1)", "cw(c1, b1, a1)",
+                 "b1 distance(>= 1, along: up) c1"] {
+        let (right, left) = upright(said);
+        assert!(right > 1. && (right - left).abs() < 1e-6, "{said}: {right} {left}");
+    }
 }
 
 /// An orientation adds no row, and one the drawing keeps changes nothing: the same bits as the
