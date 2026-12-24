@@ -144,8 +144,9 @@ An edge stands off the faces of a curve merged into it by as far as that curve s
 the tolerance where the two part by more (`merged`). That is read curve against curve, and `check`
 reads the edge against the pcurve, which ends at the vertex's foot. So once the faces are laid each
 such edge is measured on them (`Editor::measure_merged`, by `standing`, as every tolerance is). **A
-measure is taken only up to the merged curve's gap and one tolerance, the vertex's**: a pcurve farther
-off is wrong, and `check` refuses it. (Beside a corner of a tilted star's sweep the gap read
+measure is taken only past the tolerance, and up to the merged curve's gap (the tolerance, where the
+gap is less) and one tolerance more, the vertex's**: a pcurve farther off is wrong, and `check`
+refuses it. (Beside a corner of a tilted star's sweep the gap read
 1.6100163e-7 and the pcurve 3.4e-13 more, past what `check` allows for rounding.)
 
 ## Two faces' surfaces within ON_CURVE tolerances of each other over what both faces' boxes hold are one surface
