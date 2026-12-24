@@ -107,6 +107,7 @@ use NAME[.NAME...] [(NAME, ...)]        import a module                         
 unit NAME                               the unit the document's numbers are in       (1.6)
 NAME := EXPR                            a value                                      (1.6)
 param NAME[: TYPE] [:= EXPR] [hint(E)]  an input; with no value, an unknown          (1.6)
+component NAME(FORMAL: TYPE, ...) := EXPR   a function of numbers, called NAME(E, ...) (1.6)
 param NAME: TYPE over (E, E)            a parameter that runs over an interval       (1.6)
 NAME := {LABEL: VALUE, ...}             a group: values and geometry as one argument (1.8)
 NAME := (E, E[, E])                     a vector, read as NAME.x, NAME.y             (1.4)
@@ -321,7 +322,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 
 | word | fixity | operands and options |
 |---|---|---|
-| `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment (1.14, *Developable panels*); a point to what a line, circle or arc sweeps about an axis, `p coincident(about: ax) l` |
+| `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line, an arc, a spline or a curve over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment, or `(t >= 0)`, a ray; a point to what a line, circle or arc sweeps about an axis, `p coincident(about: ax) l` |
 | `distance` | infix | two points (length; with `along:`, an **ordinate**: signed from the first to the second along an axis, a line, or the view's own `u`/`v`, `right`/`left`/`up`/`down` with the sign said); a point and a line, or two lines (a magnitude, `side:` picks the side); two concentric circles or arcs; a point and a plane (`along: u`/`v`/`n`); two planes (along the first's normal) |
 | `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
@@ -377,7 +378,9 @@ contacts on one curve share it: with `param s: Angle hint(318)`, `path tangent(t
 `path curvature(t == s) osc` make the circle osculate the path *where* it touches the ground (a
 `hint(t: …)` beside the pin, or a contact on another curve pinned to `s`, is E040). A pin may be a
 number times the unknown plus a number: `q coincident(t == s + 120deg) path` is 120 further along than
-`p coincident(t == s) path`, wherever `s` comes to ([0.257]).
+`p coincident(t == s) path`, wherever `s` comes to ([0.257]). A dimension may read `s` too
+(`radius(24mm - 12mm * s) c`), the one unknown, where `s` is declared the kind of number the place is:
+an `Angle` along a curve traced over an angle, a `Scalar` along a line, an arc or a spline ([0.270]).
 
 **A point at a fraction of a line or an arc** writes the same `t`: `m coincident(t == 0.25)
 g` is a quarter of the way from `g.p1` to `g.p2`, and on an arc `t` is the fraction of its turn
@@ -387,6 +390,12 @@ and a pin outside it is E040, as is any `t` on a circle. One unknown may be the 
 several lines and arcs (`m coincident(t == s) g`, `n coincident(t == s) h`: similar triangles).
 A point in another view or in space reads it in space, so a loft's station needs no length or
 sweep passed in.
+
+**A place bounded** says which part of it a point is on: `p coincident(t in (0, 1)) k` is the arc `k`
+and not the rest of its circle, `(t in (0.3, 0.7)) s` the middle of a spline, `(t >= 0) l` a ray, a
+curve's `t` in its own parameter (`t in (0deg, 90deg)`). It is a bound (below): no equation, it chooses
+the root, and where none meets it the solve fails (`bound broken: …`). In a set's body it makes the
+set: `{ p | p coincident(t in (0, 1)) k }`, which a point is `in` and, of an arc, a line touches.
 
 **Tangency trap.** If the contact point is already held on the circle, state the tangency *at* it:
 `line tangent(at: p2) circle`, `arc tangent(at: start) line`. `p coincident circle` plus a bare
@@ -447,6 +456,23 @@ brackets, `eps := (a + b` then `- c) / d` (0.262). A value may read others writt
 its body or an enclosing one; one defined in terms of itself is E041. A dimension reads names and
 defines none: write `w := 60`, then `a distance(w) b`; its callout reads `w`, and typing over it
 edits `w`'s line.
+
+**Functions of numbers** (0.283). A formula used more than once is a component defined by an
+expression, and a call of it is a number, inline wherever one is written:
+
+```
+component inv(a: Angle) := tan(a) * 1rad - a      // std.gears has this one
+component flank(r: Length) := space_half + inv(alpha) - inv(acos(base / r))
+th := flank(24mm)
+t := Tooth(o, at: 90deg - flank(26mm))
+```
+
+A call means its expression written out there: it may read an unknown where the expression might
+(`length(f(2mm)) l`), and makes no instance and no part. Arguments go in order or by label
+(`f(1mm, y: 2mm)`) and are checked against the formals' types (E103); formals are numbers only
+(E040), with defaults if you like. Any other name in the body is a number of the file the function
+is written in, whatever is in scope at the call; one that is neither is E101. It may call other
+functions, never itself (E041). Do not write a component of values to reuse a formula.
 
 **Inputs and unknowns.** `param` marks a number the document takes from outside, the one kind a
 host may give another value. With no value it is an **unknown** of the drawing, tying together
@@ -1217,6 +1243,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.panels` | `Developable`, `Development` (1.14) |
 | `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
 | `std.stations` | `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
+| `std.gears` | functions of numbers (1.6): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)`, a helical gear's transverse pressure angle |
 | `std.motion` | the words `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`; `Screw` (1.15) |
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
 | `std.bearings` | ISO 15 bearings with their ports: the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`, `Held` |
@@ -1379,7 +1406,9 @@ its seam.
 
 A locus usually has several solutions. The body selects one by, strongest first: a **signed**
 constraint (a point-to-line distance's sign chooses a winding); an orientation predicate `ccw`/`cw`
-(read at the anchor and carried by continuity); a seed.
+(read at the anchor and carried by continuity); a seed. Where no place of its points is found that
+meets the body's relations there, turned as it states, the curve traces nothing: **W121**, once
+solved.
 
 **In space.** A body whose relations do not read in one plane — ordinates along lines in space, a
 point a motion carries — is a curve **in space** (`p coincident k`, `k tangent(at: p) l`), and a
@@ -1638,7 +1667,8 @@ left of `a → b` (`cw`, right): a point of the triangle seeded on the other sid
 the line through the other two before the solve, a solution on the other side is steered to the
 root that turns the stated way, and where none is found the solve fails with `a stated orientation
 does not hold` (`orientation broken: ccw(a, b, x)`). Three points the drawing puts on one line
-turn neither way, so they break it. A point 5 from `a` at `(0, 0)` and from `b` at `(6, 0)` comes
+turn neither way, so they break it. The turn is read in the plane the three are drawn in, a point in
+space at its foot there; none drawn, or two in planes apart, is E040. A point 5 from `a` at `(0, 0)` and from `b` at `(6, 0)` comes
 to `(3, 4)` under `ccw(a, b, x)` whatever its seed. Inside a traced body it is read at the anchor
 instead, and continuity carries it (1.10).
 
@@ -1952,6 +1982,9 @@ drawing; it means what its uses say:
   }
   l tangent foot
   ```
+- An **arc** is a circle with a side: `arc := { p | p coincident c; ccw(b, a, p) }`, what of the drawn
+  circle `c` stands left of `b → a`, its ends left out. `q in arc` and `l tangent arc` take the root on
+  that side, and a solve with none fails (`orientation broken: …`). Not in a solid's set (E040).
 - `S1 tangent(at: m) S2`: two sets touch at `m`, one tangent plane there; state `m in S1` and `m in
   S2` beside it (each a `boundary(…)` where the set is a region). `P tangent(at: m) S`, `P` a
   plane: `P` is the set's tangent plane at `m` (a pitch plane touching a pitch cone). Refused over a
@@ -2153,6 +2186,7 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
 | `std.solids.Revolution(sec, about: ax)` | the face occupies turned about `ax`, a line or axis in its own plane, through some angle from `from:` (default `0deg`) to `to:` (default `360deg`) |
 | `std.solids.Through(sec)` | whose foot lies within `sec`, unbounded along its normal: a cutter |
 | `std.solids.Countersink(face(rim), angle: 90deg)` | behind the face, the section at ordinate `h` the rim moved `\|h\| tan 45°` in, to the cone's point |
+| `std.solids.Tube(ax, at: o, r: 14mm, bore: 6mm, from: -30mm, to: 45mm)` | between 6 mm and 14 mm of the line `ax`, from 30 mm behind `o` to 45 mm past it along `ax`: a turned part's hub or sleeve; `bore:` left out is a bar |
 
 - **Prism.** The ordinates are signed and both written; `from: -30mm, to: 0mm` is what was `depth:
   30mm`. Write the face where it is not at an end.
@@ -2771,10 +2805,27 @@ drawn: `about:` a line or an axis in the edge's plane. A plane touches one as it
 by the same two statements. In the workspace, right-click a face, flat or turned, and choose Point
 here: it writes the point and its `in`.
 
+A face family's faces — a loft's, a sweep's along a path — are what its section's edges sweep, named
+under the instance, and its caps `start` and `end` (0.270):
+
+```sv
+q := point hint((11mm, 20mm, 3mm))
+q in boundary(body.sec.bc.side)              // on the wall the section's edge bc sweeps
+v1.origin in boundary(body.end.side)         // a sketch plane on the far cap
+v1 tangent(at: v1.origin) boundary(body.end.side)
+```
+
+`q` stands on the edge at a station of its own, its number one more unknown, begun at the middle of
+the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
+two walls is on the edge between them. Sketch on a cap: a plane does not touch a wall yet.
+
+A side is named as the solid names it, through a chain or another component's loop
+(`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
+
 Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
 caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
-`start` and `end`, what a spline sweeps; and, because the
-evaluator reads none of their surfaces yet, the faces of a face family or a motion's sweep.
+`start` and `end`, what a spline sweeps, a wall of a family run over a chain, a tangency to a
+family's wall or a claim of one; and the faces of a motion's sweep.
 
 #### Rounds and chamfers
 

@@ -264,3 +264,109 @@ fn a_plane_touches_a_rings_torus() {
     let arm = [0, 1, 2].map(|k| (o[k] - middle[k]) / 10.);
     assert!((dot(arm, n).abs() - 1.).abs() < 1e-9, "{arm:?} {n:?}");
 }
+
+/// **A side is found through what the profile is written over** — a named loop, another
+/// component's outline (`outer.loop`, private or not), a hole's loop by its own path — as the
+/// solid names it.
+#[test]
+fn a_side_through_a_loop_and_a_holes_is_a_set() {
+    let e = read("use std\nuse std.solids\nuse std.shapes\nin std.top {\n  c := point\n  fix((0mm, 0mm)) c\n  \
+        o := std.shapes.CenteredRectangle(c, w: 20mm, h: 10mm)\n  \
+        private i := std.shapes.CenteredRectangle(c, w: 6mm, h: 4mm)\n  \
+        f := face(o.loop, holes: i.loop)\n}\nb0 := solid(std.solids.Prism(f, from: 0mm, to: 5mm))\n\
+        q := point hint((11mm, 2mm, 3mm))\nq in boundary(b0.bc.side)\n\
+        t := point hint((2mm, 2mm, 3mm))\nt in boundary(b0.i.loop.bc.side)\n");
+    assert!(e.errors().next().is_none(), "{:?}", crate::common::said(&e));
+    let mut sk = e.sketch.clone();
+    assert!(solve(&mut sk, SolveOpts::default()).success);
+    let x = |n: &str| sk.world_point(e.map.ent_named(n).unwrap().i())[0];
+    assert!((x("q") - 10.0).abs() < 1e-9 && (x("t") - 3.0).abs() < 1e-9, "{} {}", x("q"), x("t"));
+}
+
+const REDUCER: &str = include_str!("../../../docs/lofts/l0/reducer.sv");
+const ELBOW: &str = include_str!("../../../docs/lofts/l0/elbow.sv");
+const PYRAMID: &str = include_str!("../../../docs/lofts/l0/pyramid.sv");
+
+/// `src` and `more` after it, solved.
+fn beside(src: &str, more: &str) -> Elaborated {
+    let mut e = read(&format!("{src}\n{more}\n"));
+    let r = solve(&mut e.sketch, SolveOpts::default());
+    assert!(r.success, "{}", r.message);
+    e
+}
+
+/// **What a face family's edge sweeps is a set** (#243, #737): the reducer's side `bc`, half its
+/// size from the guide, `12 − 6s` at `40s` along it, so a point on it is `12 − 0.15y` out — and
+/// two freedoms are left it, along the edge and from station to station, its number the solve's.
+/// Its hole's sides are the loop's they came from.
+#[test]
+fn a_point_on_a_lofts_side_follows_its_section() {
+    for (side, inset) in [("sec.bc", 0.0), ("sec.da", 0.0), ("sec.inner.loop.bc", 2.0)] {
+        for y in [4.0, 20.0, 33.0] {
+            let e = beside(REDUCER, &format!("q := point hint((9mm, {y}mm, 3mm))\n\
+                                              q in boundary(body.{side}.side)\n"));
+            let q = at(&e, "q");
+            assert!((q[0].abs() - (12.0 - inset - 0.15 * q[1])).abs() < 1e-8, "{side}: {q:?}");
+        }
+    }
+    let plain = crate::common::dof(&mut beside(REDUCER, "").sketch);
+    let e = beside(REDUCER, "q := point hint((9mm, 20mm, 3mm))\nq in boundary(body.sec.bc.side)\n");
+    assert_eq!(crate::common::dof(&mut e.sketch.clone()) - plain, 2);
+}
+
+/// Each use is at a station of its own: a point on two sides is on the edge between them, and
+/// held 10 along it the drawing is determined — `12 − 0.15·10` out both ways.
+#[test]
+fn a_point_on_two_sides_of_a_loft_is_on_their_edge() {
+    let e = beside(REDUCER, "q := point hint((11mm, 10mm, 10mm))\nq in boundary(body.sec.bc.side)\n\
+                             q in boundary(body.sec.cd.side)\nq distance(10mm, along: v) std.top\n");
+    let q = at(&e, "q");
+    assert!((q[0].abs() - 10.5).abs() < 1e-8 && (q[2].abs() - 10.5).abs() < 1e-8, "{q:?}");
+}
+
+/// A family along an arc, whose number is a place on it alone, and one whose section shrinks to
+/// nothing: the elbow's wall is a cylinder about the arc's axis, the pyramid's a plane.
+#[test]
+fn a_bends_and_a_pyramids_sides_are_sets() {
+    let e = beside(ELBOW, "q := point hint((20mm, 12mm, 2mm))\nq in boundary(body.sec.bc.side)\n");
+    let (q, c, m) = (at(&e, "q"), at(&e, "turn_center"), at(&e, "entry"));
+    let out = |p: [f64; 3]| (p[0] - c[0]).hypot(p[1] - c[1]);
+    assert!(((out(q) - out(m)).abs() - 9.0).abs() < 1e-8, "{q:?}");
+    let e = beside(PYRAMID, "q := point hint((8mm, 5mm, 1mm))\nq in boundary(pyramid.bc.side)\n");
+    let (q, l) = (at(&e, "q"), at(&e, "e"));
+    let along = (q[0] * l[0] + q[1] * l[1] + q[2] * l[2]) / l.iter().map(|x| x * x).sum::<f64>();
+    let half = 10.0 * (1.0 - along);
+    assert!(q.iter().any(|x| (x.abs() - half.abs()).abs() < 1e-8), "{q:?} at {along}");
+}
+
+/// **A loft's caps are planes to sketch on**: `start` and `end` where the section stands at the
+/// ends of its interval, whatever the drawing makes of them.
+#[test]
+fn a_plane_lies_on_a_lofts_cap() {
+    let e = beside(REDUCER, "v1 := plane\nv1.origin in boundary(body.end.side)\n\
+        v1 tangent(at: v1.origin) boundary(body.end.side)\n\
+        q := point hint((3mm, 9mm, 3mm))\nq in boundary(body.start.side)\n");
+    let n = e.sketch.basis(e.map.ent_named("v1").unwrap().i()).normal();
+    assert!((n[1].abs() - 1.0).abs() < 1e-9, "{n:?}");
+    assert!((at(&e, "v1.origin")[1] - 40.0).abs() < 1e-9 && at(&e, "q")[1].abs() < 1e-9);
+}
+
+/// What a loft's side cannot say yet it says at the use: nothing is read along the family at a
+/// point (a tangency), a claim cannot find the station, a name the section has no
+/// edge for is refused with the names it has, and over a chain each link's faces are its own.
+#[test]
+fn what_a_lofts_side_cannot_say_is_refused() {
+    let src = |s: &str| format!("{REDUCER}\n{s}\n");
+    let along = "nothing is read along the family";
+    refused(&src("v1 := plane\nv1 tangent(at: v1.origin) boundary(body.sec.bc.side)"), "E040",
+            along, "tangent(at: v1.origin)");
+    refused(&src("guide tangent boundary(body.sec.bc.side)"), "E040", along,
+            "tangent");
+    refused(&src("q := point\nclaim q in boundary(body.sec.bc.side)"), "E040",
+            "which a claim cannot add", "boundary(body.sec.bc.side)");
+    refused(&src("q := point\nq in boundary(body.sec.zz.side)"), "E040", "here `sec.ab`",
+            "boundary(body.sec.zz.side)");
+    let pipe = include_str!("../../../docs/lofts/l0/pipe.sv");
+    refused(&format!("{pipe}\nq := point\nq in boundary(pipe.w.side)\n"), "E040", "run over a chain",
+            "boundary(pipe.w.side)");
+}
