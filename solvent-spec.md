@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.266 — December 2026**
+**Specification, Draft 0.285 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2303,6 +2303,17 @@ the circle above is a plane met with a sphere. **Union is a choice**: a point on
 on one of them, which a root choice says (`ccw`, `branch`, §13) and a body cannot. **Difference
 is not expressible** of a locus: a set says what its points satisfy, never what they do not.
 
+**Bounded sets** **[0.285]**. A condition in a body that adds no row bounds where on the set its
+point is. An orientation (§9.6) makes an arc of a circle: `arc := { p | p coincident c; ccw(b, a, p)
+}` is what of `c` stands left of the ray from `b` to `a`, its ends not among it. It has no inside,
+as its circle has none. A point put in it takes a root on that side, and so does the contact of a
+tangency, `l tangent arc`: of the lines through a point tangent to the circle, the one that touches
+the arc. Where no root meets the condition the solve fails and names it (§9.6); it is never
+dropped. Beside a bound on a number, `{ p | p distance(<= 5) o; ccw(b, a, p) }`, it is one of
+several things that hold, so `not in` that set is **E040** of a drawn point, as of any conjunction
+(below). A solid's set does not read one yet (**E040**, §6.9): its side is a plane's, `p in P`, or an
+ordinate's.
+
 **Regions** **[0.61]**. A set whose body bounds a number (§9.6) is a **region**: `ball := { p | p
 distance(<= 5) c }` is the points within 5 of `c`. `q in S` and `q not in S` put a point in or
 out of any set: its body applied to `q`, as `coincident` applies it, with its **one number** read as
@@ -2573,7 +2584,7 @@ other face up is the rails given the other way round. A development of a set tha
 
 *Non-normative:* `std.sets.Sphere`, `std.sets.Cylinder` and `std.sets.Cone` are sets. A set drawn by
 tracing its points, other recognised shapes (a line as two planes met), and sets bounded by
-inequalities (arcs, rays) are not part of this draft (#101): a bound outside a set body chooses a
+inequalities other than an orientation (rays) are not part of this draft (#109): a bound outside a set body chooses a
 root (§9.6), and one inside a body makes the set a region (above), but a contact's interval
 (**[0.192]**, above). A derivative row has no flat spelling, so a program lifted from a sketch
 (`to_program`) keeps a tangency's contact and says nothing of the tangency.
@@ -2999,7 +3010,7 @@ A selector left unwritten is read off the seed (§9.2): the branch the seeded po
 
 Inequalities contribute no equations; they select among the discrete solution components of the equality system. Solvers MUST verify them on candidate solutions and MUST NOT report a solution violating one. There are two kinds: the orientation predicates (`ccw`, `cw`), and bounds.
 
-**An orientation predicate** **[0.161]** stated in a document is held as a bound is (below): it is read on the seeds first — a triangle whose seeds turn the other way has a point carried across the line through the other two, as if it had been seeded there — then checked on the solution, where a solver looks for the root that turns the stated way, from the seeds and from the solution, and fails the solve where none is found (`a stated orientation does not hold`). A triangle whose three points the solution puts on one line turns neither way and does not hold. The root choices an implementation records of its own (a construction replayed as its seeds turned) are no statement and are not held. Inside a traced body the predicate is read at the anchor (§6.5.1).
+**An orientation predicate** **[0.161]** stated in a document is held as a bound is (below): it is read on the seeds first — a triangle whose seeds turn the other way has a point carried across the line through the other two, as if it had been seeded there — then checked on the solution, where a solver looks for the root that turns the stated way, from the seeds and from the solution, and fails the solve where none is found (`a stated orientation does not hold`). A triangle whose three points the solution puts on one line turns neither way and does not hold. **[0.285]** It turns in the plane its points are drawn in, where a point standing in space is read at its foot; three points of which none is drawn, or two are drawn in planes apart, are **E040**. The root choices an implementation records of its own (a construction replayed as its seeds turned) are no statement and are not held. Inside a traced body the predicate is read at the anchor (§6.5.1).
 
 **A bound** **[0.60]** is a dimension whose number says how far the measure may go rather than what it is:
 

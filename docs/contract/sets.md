@@ -185,6 +185,12 @@ about a line drawn in a view is both generators; a region term's cone apex is co
 `Sketch::twinned`; `lift::in_plane_angle` writes such an `Angle3` as the plane's `angle` with the
 pose's `sense:`, so a lifted program keeps the root.
 
+**A bounded set** (#109, 0.285): a `ccw`/`cw` in a body bounds where on the set its point is — an
+arc, `{ p | p coincident c; ccw(b, a, p) }` — applied with the body to a point put in the set and to a
+tangency's contact, held as any stated orientation is ([solver.md](solver.md)) and stated of no derivative.  It
+makes the set no region (`BodyShape::region`), so an arc may be touched; beside a number it is a
+condition of its own (`BodyShape::turns`), so `not in` the two is E040.  `tests/bounded_sets.rs`.
+
 **A region is a solid (§6.9, 0.62, #145 F2/F3):** `blank := solid(R)`, R a set, is `SolidDef::Region
 { probe, terms }`. The flattener (`Walk::region_of`) rewrites `solid(R)`'s `Sweep::Body` over a set
 to `Sweep::Region { probe }`, declares the probe `{solid}#probe` (in space, held at a fixed

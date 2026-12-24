@@ -1620,7 +1620,8 @@ left of `a → b` (`cw`, right): a point of the triangle seeded on the other sid
 the line through the other two before the solve, a solution on the other side is steered to the
 root that turns the stated way, and where none is found the solve fails with `a stated orientation
 does not hold` (`orientation broken: ccw(a, b, x)`). Three points the drawing puts on one line
-turn neither way, so they break it. A point 5 from `a` at `(0, 0)` and from `b` at `(6, 0)` comes
+turn neither way, so they break it. The turn is read in the plane the three are drawn in, a point in
+space at its foot there; none drawn, or two in planes apart, is E040. A point 5 from `a` at `(0, 0)` and from `b` at `(6, 0)` comes
 to `(3, 4)` under `ccw(a, b, x)` whatever its seed. Inside a traced body it is read at the anchor
 instead, and continuity carries it (1.10).
 
@@ -1934,6 +1935,9 @@ drawing; it means what its uses say:
   }
   l tangent foot
   ```
+- An **arc** is a circle with a side: `arc := { p | p coincident c; ccw(b, a, p) }`, what of the drawn
+  circle `c` stands left of `b → a`, its ends left out. `q in arc` and `l tangent arc` take the root on
+  that side, and a solve with none fails (`orientation broken: …`). Not in a solid's set (E040).
 - `S1 tangent(at: m) S2`: two sets touch at `m`, one tangent plane there; state `m in S1` and `m in
   S2` beside it (each a `boundary(…)` where the set is a region). `P tangent(at: m) S`, `P` a
   plane: `P` is the set's tangent plane at `m` (a pitch plane touching a pitch cone). Refused over a

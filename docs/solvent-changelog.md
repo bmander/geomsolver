@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.285] An arc is a set** (#109). `arc := { p | p coincident c; ccw(b, a, p) }` is the arc of `c` on
+one side of the chord, for a point put in it and for a tangency's contact, `l tangent arc`, in any
+view. A turn is read in the plane its points are drawn in, a point in space at its foot there; with no
+such plane, or two, it is E040. Through 0.266 a point in space was read by its world x and y, so a
+tangent to an arc held in the top view alone and failed in the others. `not in` a disc cut by a turn
+is E040, as outside any conjunction is: the turn was kept, and half the outside lost.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
