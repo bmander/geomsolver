@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A contact curve's fold is followed to where it leaves the curve, where
+  the curve runs nearly along its own instant: a spiroid worm of a small
+  taper was refused there ("the fold of a contact curve not followed").
 - A trace ends at a spindle torus's pole, a lemon's tip, as it does at a
   cone's apex: a lemon with its axis on a rod's wall was refused.
 - Two lemons tip to tip whose sheets cross within a degree of a touch are
@@ -152,6 +155,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   refused as nearly touching.
 - A touch along a line is read as one by the touch itself, by the
   gradients a short way along it, whether or not the line is an edge.
+- Faces left in one plane by thousands of tools are read for one surface
+  once each, not each against every other, and cones and tori are swept
+  by a key as planes, cylinders and spheres are.
 - A face's box is its edges' and its surface's enclosures and nothing
   sampled, so a flat face is boxed exactly and pairs with no face it
   comes nowhere near.

@@ -320,9 +320,10 @@ pub(super) fn twin_parallel(sk: &Sketch, map: &SourceMap, p: usize, first: usize
 /// point that no `in` reached, draws it in `P` as `q := point in P` would — two coordinates of
 /// `P`'s and its lift, where a point in space would be three unknowns and a row holding one of
 /// them to the plane.  One statement, two spellings, the same rows.  A line is its ends, so `l
-/// coincident P` draws each end not yet in `P` there.  Read once every membership is in, in
-/// statement order, so the first plane a point is put on is the one it is drawn in and any
-/// other stays a row in space.  The index of each statement read so (into `stating`), which
+/// coincident P` draws each end not yet in `P` there.  Read once every membership is in, and every
+/// statement gathered before one draws anything, so their order says nothing (P2, #141): **a point
+/// said to be on two planes is drawn in neither**, and each statement stays a row in space — `in
+/// P, G` is what draws it in both, `P` first.  The index of each statement read so (into `stating`), which
 /// then states nothing, and of each refused here.
 ///
 /// A point stays in space, its statement a row, where its own declaration or a statement says
@@ -368,7 +369,9 @@ pub(super) fn incidences(
                 .map(|e| (e.i(), "a `fix` holds it there")));
         }
     }
-    let (mut lowered, mut refused) = (BTreeSet::new(), BTreeSet::new());
+    // every statement read so, gathered before any of them draws a point
+    let mut on_planes: Vec<Incidence> = Vec::new();
+    let mut on_curves: Vec<Incidence> = Vec::new();
     for (i, st) in stating.iter().enumerate() {
         let StmtKind::Relation(r) = &st.kind else { continue };
         let Some(w) = r.form.written() else { continue };
@@ -398,66 +401,139 @@ pub(super) fn incidences(
         // the operand drawn in a plane (the plane itself, a spline, a curve) and the point or
         // line said to be on it
         let (on, what) = if matches!(a.kind, EntKind::Point | EntKind::Line) { (b, a) } else { (a, b) };
-        let plane = match on.kind {
-            EntKind::Frame if sk.frames[on.i()].planar() => on.i(),
+        match on.kind {
             // a spatial frame is no set: the row's own refusal says so (#383)
-            EntKind::Frame => continue,
+            EntKind::Frame if !sk.frames[on.i()].planar() => continue,
             // a curve standing for a surface (a prism's side) is met in space as it is
             EntKind::Curve if sk.curves[on.i()].extrusion => continue,
-            _ => match drawn_plane(sk, on) {
-                Some(p) => p,
-                None => continue,
-            },
-        };
+            _ => {}
+        }
         let points = match what.kind {
             EntKind::Point => vec![what.i()],
             _ => sk.children(what).into_iter().map(|k| k.i()).collect(),
         };
-        // a point of another view is put on this plane in space; one of this plane's already is
-        // on it, which the row's own refusal says
-        if points.iter().any(|&p| sk.plane_of(p).is_some_and(|v| v != plane)) {
-            continue;
+        let said = Incidence { i, on, what, points };
+        if on_curve { on_curves.push(said) } else { on_planes.push(said) }
+    }
+    // a statement of a plane draws points there unless one of them is kept in space, or drawn by
+    // its `in` in another view: on a plane, such a point's statement stays a row in space
+    on_planes.retain(|s| s.points.iter().all(|p| match sk.plane_of(*p) {
+        Some(v) => v == s.on.i(),
+        None => !kept.contains_key(p),
+    }));
+    // or unless one of them is said to be on two planes (#141): neither statement is the one that
+    // draws it, whichever comes first, so it stands in space and each is a row
+    let mut said_on: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    for s in &on_planes {
+        for &p in &s.points {
+            said_on.entry(p).or_default().insert(s.on.i());
         }
-        let free: Vec<usize> = points.into_iter().filter(|&p| sk.plane_of(p).is_none()).collect();
-        match free.iter().find_map(|p| kept.get_key_value(p)) {
-            // on a plane, a kept point's statement stays a row in space
-            Some(_) if !on_curve => continue,
-            // on a curve, which has no contact in space, it is refused here, said once
-            Some((&p, why)) => {
-                let name = |e: EntRef| map.name_of(e).cloned().unwrap_or_else(|| entity_name(e));
-                let kind = match on.kind {
-                    EntKind::Spline => "spline",
-                    EntKind::Arc => "arc",
-                    EntKind::Circle => "circle",
-                    _ => "curve",
-                };
-                diags.push(Diag::on(
-                    Code::E062,
-                    st,
-                    format!(
-                        "`{}` stands in space ({why}), and a {} `{}` is drawn in `{}`, the \
-                         plane the {kind} is drawn in: a {kind} has no contact in space",
-                        name(EntRef::point(p)),
-                        if what.kind == EntKind::Point { "point on" } else { "line tangent to" },
-                        name(on),
-                        name(EntRef::frame(plane)),
-                    ),
-                ));
-                refused.insert(i);
-                continue;
-            }
-            None if free.is_empty() => continue,
-            None => {}
-        }
-        for p in free {
+    }
+    let told_apart = |s: &Incidence| s.points.iter().all(|p| said_on[p].len() == 1);
+    // a point on a curve is drawn where the curve is, whatever planes it is said to be on: its
+    // contact is there and nowhere else.  A curve is drawn where its own points are, so the
+    // points no curve asks for are drawn first, and the rest as the curves come to be known.
+    let met: BTreeSet<usize> = on_curves.iter().flat_map(|s| s.points.iter().copied()).collect();
+    let mut drawn: BTreeSet<usize> = BTreeSet::new();
+    let mut refused = BTreeSet::new();
+    let mut draw = |sk: &mut Sketch, map: &mut SourceMap, p: usize, plane: usize| {
+        if sk.plane_of(p).is_none() {
             sk.set_plane(p, Some(plane));
             map.drawn.insert(p, plane);
+            drawn.insert(p);
         }
-        if !on_curve {
-            lowered.insert(i);
+    };
+    for unmet in [true, false] {
+        for s in on_planes.iter().filter(|s| told_apart(s)) {
+            // all of its points or none: one drawn elsewhere leaves the statement a row
+            let ready = |p: &usize| !(unmet && met.contains(p))
+                && sk.plane_of(*p).is_none_or(|v| v == s.on.i());
+            if s.points.iter().all(ready) {
+                for &p in &s.points {
+                    draw(sk, map, p, s.on.i());
+                }
+            }
+        }
+        loop {
+            let before = on_curves.len();
+            on_curves.retain(|s| {
+                let Some(plane) = drawn_plane(sk, s.on) else { return true };
+                // a point of another view meets the curve there or not at all, which the row's
+                // own refusal says
+                if s.points.iter().any(|&p| sk.plane_of(p).is_some_and(|v| v != plane)) {
+                    return false;
+                }
+                let free: Vec<usize> =
+                    s.points.iter().copied().filter(|&p| sk.plane_of(p).is_none()).collect();
+                // a curve has no contact in space, so a point kept there is refused here, once
+                if let Some((&p, why)) = free.iter().find_map(|p| kept.get_key_value(p)) {
+                    diags.push(kept_off_curve(map, stating[s.i], s, (p, *why), plane));
+                    refused.insert(s.i);
+                    return false;
+                }
+                for p in free {
+                    draw(sk, map, p, plane);
+                }
+                false
+            });
+            if on_curves.len() == before {
+                break;
+            }
+        }
+    }
+    // a statement whose points all came to stand in its plane states nothing more, where one of
+    // them is drawn there by it: a point is told once, those said alone before a line's ends
+    let mut lowered = BTreeSet::new();
+    on_planes.sort_by_key(|s| s.what.kind != EntKind::Point);
+    for s in &on_planes {
+        let there = s.points.iter().all(|&p| sk.plane_of(p) == Some(s.on.i()));
+        let mut told = false;
+        for p in s.points.iter().filter(|_| there) {
+            told |= drawn.remove(p);
+        }
+        if told {
+            lowered.insert(s.i);
         }
     }
     (lowered, refused)
+}
+
+/// A statement read as membership (`incidences`): the statement's place in `stating`, what a
+/// point or a line is said to be on, that point or line, and the points it is made of.
+struct Incidence {
+    i: usize,
+    on: EntRef,
+    what: EntRef,
+    points: Vec<usize>,
+}
+
+/// A point something keeps in space said to be on a curve drawn in `plane` (E062).
+fn kept_off_curve(
+    map: &SourceMap,
+    st: &Stmt,
+    s: &Incidence,
+    (p, why): (usize, &str),
+    plane: usize,
+) -> Diag {
+    let name = |e: EntRef| map.name_of(e).cloned().unwrap_or_else(|| entity_name(e));
+    let kind = match s.on.kind {
+        EntKind::Spline => "spline",
+        EntKind::Arc => "arc",
+        EntKind::Circle => "circle",
+        _ => "curve",
+    };
+    Diag::on(
+        Code::E062,
+        st,
+        format!(
+            "`{}` stands in space ({why}), and a {} `{}` is drawn in `{}`, the plane the {kind} \
+             is drawn in: a {kind} has no contact in space",
+            name(EntRef::point(p)),
+            if s.what.kind == EntKind::Point { "point on" } else { "line tangent to" },
+            name(s.on),
+            name(EntRef::frame(plane)),
+        ),
+    )
 }
 
 /// The plane an entity is drawn in: a curve, owning no point, its tool's (`Sketch::curve_view`),
@@ -501,15 +577,17 @@ fn ent(sk: &Sketch, res: &Resolver, name: &str) -> Option<EntRef> {
     res.dotted(&segs).and_then(|(e, path)| super::resolve::follow(sk, e, &path).ok())
 }
 
-/// **The normal of the plane a point is drawn in, where the document reads it** (#463):
-/// `o.plane.normal` is minted as `P.normal` is (`Sketch::plane_normal`), once the memberships say
-/// which plane `o` is in.  A point drawn in none is said where the reference is read.
+/// **Every frame whose normal the document reads has one** (#469): each name the flattener wrote
+/// a `.normal` of is followed to the frame it names, whatever path reaches it, and its normal
+/// minted (`Sketch::frame_normal`).  One a declaration names has its own already, minted as it
+/// was built; `o.plane` (#463) names its frame only once the memberships say which plane `o` is
+/// in, so this runs after them.  A name that reaches no frame, or one with no axes, is said
+/// where the reference is read.
 pub(super) fn drawn_normals(sk: &mut Sketch, res: &Resolver) {
-    let tail = format!(".{}", super::resolve::PLANE);
-    for key in res.normals.iter().filter(|k| k.ends_with(&tail)) {
+    for key in &res.normals {
         let Some(f) = ent(sk, res, key).filter(|e| e.kind == EntKind::Frame) else { continue };
         let name = format!("{}.{}", sk.plane_name(f.i()), crate::program::NORMAL);
-        sk.plane_normal(f.i(), &name);
+        sk.frame_normal(f.i(), &name);
     }
 }
 
