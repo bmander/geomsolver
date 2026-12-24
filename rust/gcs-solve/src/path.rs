@@ -86,8 +86,9 @@ impl Path {
                 let arc = sk.arcs.get(g.i()).ok_or("no such arc")?;
                 let (c, u, v) = round_plane(sk, arc.center as usize)?;
                 let (a0, a1) = sk.arc_angles(g.i());
-                // one said to turn clockwise is drawn from its end, and runs from its start (#573)
-                let (a0, sweep) = if sk.arc_reversed(g.i()) {
+                // one said to turn clockwise is drawn from its end, and runs from its start (#573);
+                // one a chain walks from its end runs from there (#528)
+                let (a0, sweep) = if sk.arc_runs_back(g.i()) {
                     (a1, a0 - a1)
                 } else {
                     (a0, a1 - a0)

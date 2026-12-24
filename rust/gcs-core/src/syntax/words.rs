@@ -434,7 +434,7 @@ pub(super) fn keyword_names(toks: &[(Tok, Span)], i: usize) -> bool {
     }
     let (after, threaded) = (j > i + 1, at(j) == Some(&Tok::Arrow));
     let (before, prefixed) = match words_before(toks, i) {
-        Before::Threaded => return false,
+        Before::Declares => return false,
         Before::Joint => (true, false),
         Before::Prefix => (false, true),
         Before::Nothing => (false, false),
@@ -457,8 +457,8 @@ enum Before {
     Prefix,
     /// A relation to the operand before them, with no `->` in it.
     Joint,
-    /// A joint a `->` threads.
-    Threaded,
+    /// A joint a `->` threads, or a definition's `:=`, whose value it is.
+    Declares,
 }
 
 /// The run of words and their parentheses read back from the link at `i`, past the line breaks a
@@ -476,7 +476,7 @@ fn words_before(toks: &[(Tok, Span)], i: usize) -> Before {
         let broken = k < j;
         let Some(last) = k.checked_sub(1) else { break };
         let word = match toks[last].0 {
-            Tok::Arrow => return Before::Threaded,
+            Tok::Arrow | Tok::Define => return Before::Declares,
             // a word's own parentheses, back to the word
             Tok::P(')') => {
                 let mut depth = 0usize;
@@ -550,13 +550,17 @@ fn is_formal(toks: &[(Tok, Span)], i: usize) -> bool {
     }))
 }
 
+/// A word: a letter or `_`, then letters, digits and `_`, whatever the grammar keeps it for.
+pub fn is_word(s: &str) -> bool {
+    let mut cs = s.chars();
+    matches!(cs.next(), Some(c) if ident_start(c)) && cs.all(ident_char)
+}
+
 /// A valid identifier that is not reserved by the grammar — no element keyword, trailing clause
 /// or joint, and none of the words a statement is shaped by.  Used by source edits that
 /// introduce names.  `at` stays reserved so the retired seed spelling gets its diagnostic.
 pub fn is_name(s: &str) -> bool {
-    let mut cs = s.chars();
-    matches!(cs.next(), Some(c) if ident_start(c))
-        && cs.all(ident_char)
+    is_word(s)
         && EntKind::parse(s).is_none()
         && !trails_decl(s)
         && !ENERGY_WORDS.contains(&s)

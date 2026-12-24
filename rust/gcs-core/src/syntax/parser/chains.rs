@@ -194,6 +194,73 @@ fn slot_ref(link: &Link, slot: usize) -> Option<Ref> {
     }
 }
 
+/// The slot a link is entered at and the one it is left at, as the chain walks it (`walks`): its
+/// kind's entry and exit, or the other way round where it is walked back.  `None` for a kind with
+/// no ends, and for a link that only names an element.
+fn walked(link: &Link, back: bool) -> Option<(usize, usize)> {
+    let e = link.kind()?.ends()?;
+    Some(if back { (e.exit, e.entry) } else { (e.entry, e.exit) })
+}
+
+/// **Which links a chain walks from their end** (#363 S4, #528): an arc both of whose ends are
+/// written is entered at its end where the link before leaves there, or left at its start where the
+/// link after enters there.  Asked of the whole chain before any joint is threaded, so both of an
+/// arc's joints, a corner nobody named and the words standing at each read it the one way round.
+fn walks(links: &[Link], joints: &[Joint], close: Option<&Joint>) -> Vec<bool> {
+    let n = links.len();
+    let mut back = vec![false; n];
+    let both = |i: usize| {
+        let d = links[i].kind() == Some(EntKind::Arc);
+        d && walked(&links[i], false).is_some_and(|(s, e)| {
+            slot_ref(&links[i], s).is_some() && slot_ref(&links[i], e).is_some()
+        })
+    };
+    let pairs: Vec<(usize, usize)> = joints
+        .iter()
+        .enumerate()
+        .filter(|(_, j)| j.thread)
+        .map(|(k, _)| (k, k + 1))
+        .chain(close.map(|_| (n - 1, 0)))
+        .filter(|(l, r)| l != r)
+        .collect();
+    // one arc's direction may say its neighbour's; each is turned once, so this ends
+    loop {
+        let mut turned = false;
+        for &(l, r) in &pairs {
+            let at = |i: usize, back: bool, exit: bool| {
+                let (a, b) = walked(&links[i], back)?;
+                slot_ref(&links[i], if exit { b } else { a })
+            };
+            let (Some(p), Some(q)) = (at(l, back[l], true), at(r, back[r], false)) else {
+                continue;
+            };
+            if refs_eq(&p, &q) {
+                continue;
+            }
+            // the other end of the arc after, or of the arc before, is where the two meet
+            for (i, end, met) in [(r, at(r, true, false), &p), (l, at(l, true, true), &q)] {
+                if !back[i] && both(i) && end.is_some_and(|e| refs_eq(&e, met)) {
+                    back[i] = true;
+                    turned = true;
+                    break;
+                }
+            }
+        }
+        if !turned {
+            return back;
+        }
+    }
+}
+
+/// One side of a joint, as `P::joint_relation` reads it: the link, its kind where that is known
+/// here, and which of its ends stands at the joint as the chain walks it (`walks`).
+#[derive(Clone, Copy)]
+struct Side<'a> {
+    ent: &'a Ref,
+    kind: Option<EntKind>,
+    end: Option<usize>,
+}
+
 /// The dotted name a mint gives a boundary child — the entity's own name and the field, since
 /// the dotted path *is* the anonymous child's name (§6.2).
 fn boundary_ref(root: Name, kind: EntKind, slot: usize) -> Ref {
@@ -279,6 +346,13 @@ fn round_ref(rw: &RoundWord) -> Ref {
     let name = round_name(rw);
     let root = name.key().clone();
     Ref { span: root.span, root, path: Vec::new() }
+}
+
+/// Why a round does not stand beside an arc the chain walks from its end.
+fn round_walks(arc: &Ref) -> String {
+    format!("a round walks an arc beside it from its start, and `{}` is written to be walked from \
+        its end — write its ends the other way round, with `sense: cw` where it turns clockwise",
+        ref_text(arc))
 }
 
 /// The point at one end of a link, as a relation names it: its own field (`side.p2`,
@@ -393,9 +467,10 @@ impl<'a> P<'a> {
         // declaration reads a trailing `at` as its own retired seed spelling
         let open_end =
             close.is_some() || matches!(links.last().map(|l| &l.body), Some(LinkBody::Ref(_)));
+        let back = walks(&links, &joints, close.as_ref());
         // the open joint's boundary links, read while they are in hand — desugar consumes them
         let ends = match &open {
-            Some(j) => self.open_ends(j.span, &links, j.round.is_some()),
+            Some(j) => self.open_ends(j.span, &links, &back, j.round.is_some()),
             None => None,
         };
         // an open joint's round rounds the corner the next copy is entered by: its two lines'
@@ -403,7 +478,7 @@ impl<'a> P<'a> {
         let open_round = match (&open, &ends) {
             (Some(j), Some(_)) if j.round.is_some() => {
                 let last = links.len() - 1;
-                self.round_corner(&mut links, last, 0, true, j.span)
+                self.round_corner(&mut links, &back, last, 0, true, j.span)
             }
             _ => None,
         };
@@ -417,7 +492,7 @@ impl<'a> P<'a> {
         if named.is_some() {
             self.named_chain_faults(&joints, open.as_ref());
         }
-        self.desugar(links, joints, close, open.is_some(), whole, next_id, out);
+        self.desugar(links, &back, joints, close, open.is_some(), whole, next_id, out);
         // `l := line(a, b)` — the statement's text starts at its name, before the keyword
         if named_link {
             let decl = out[first..].iter_mut().find(|s| matches!(s.kind, StmtKind::Decl(_)));
@@ -825,6 +900,7 @@ impl<'a> P<'a> {
     fn desugar(
         &mut self,
         mut links: Vec<Link>,
+        back: &[bool],
         mut joints: Vec<Joint>,
         mut close: Option<Joint>,
         open: bool,
@@ -865,10 +941,10 @@ impl<'a> P<'a> {
             if joints[k].thread && joints[k].sound {
                 match joints[k].round.is_some() {
                     true => {
-                        ends = self.round_corner(&mut links, k, k + 1, false, joints[k].span);
+                        ends = self.round_corner(&mut links, back, k, k + 1, false, joints[k].span);
                         joints[k].sound = ends.is_some();
                     }
-                    false => self.thread(&mut links, k, k + 1, joints[k].span),
+                    false => self.thread(&mut links, back, k, k + 1, joints[k].span),
                 }
             }
             rounds.push(ends);
@@ -877,21 +953,28 @@ impl<'a> P<'a> {
         if let Some(c) = close.as_mut().filter(|c| c.sound) {
             match c.round.is_some() {
                 true => {
-                    sealed = self.round_corner(&mut links, n - 1, 0, false, c.span);
+                    sealed = self.round_corner(&mut links, back, n - 1, 0, false, c.span);
                     c.sound = sealed.is_some();
                 }
-                false => self.thread(&mut links, n - 1, 0, c.span),
+                false => self.thread(&mut links, back, n - 1, 0, c.span),
             }
         }
         // the links are consumed below, so what a joint needs of them — the entity and its kind
         // where that is known — is taken first, and only where there are joints to need it
-        let sig: Vec<(Ref, Option<EntKind>)> = match chained {
-            true => links.iter().map(|l| (l.entity(), l.kind())).collect(),
+        type Sig = (Ref, Option<EntKind>, Option<(usize, usize)>);
+        let sig: Vec<Sig> = match chained {
+            true => links.iter().zip(back).map(|(l, &b)| (l.entity(), l.kind(), walked(l, b)))
+                .collect(),
             false => Vec::new(),
+        };
+        let left = |i: usize| {
+            Side { ent: &sig[i].0, kind: sig[i].1, end: sig[i].2.map(|(_, exit)| exit) }
+        };
+        let right = |i: usize| {
+            Side { ent: &sig[i].0, kind: sig[i].1, end: sig[i].2.map(|(entry, _)| entry) }
         };
         // how each worded joint splices when its statement is doomed
         let spell = spellings(&joints, close.is_some(), &links, whole);
-        let at = |i: usize| (&sig[i].0, sig[i].1);
         for (i, link) in links.into_iter().enumerate() {
             if i > 0 && joints[i - 1].sound {
                 if let (Some(rw), Some(ends)) = (joints[i - 1].round.take(), rounds[i - 1].take()) {
@@ -917,8 +1000,8 @@ impl<'a> P<'a> {
                         args,
                         *wspan,
                         span,
-                        at(i - 1),
-                        at(i),
+                        left(i - 1),
+                        right(i),
                         j.thread,
                         how,
                         next_id,
@@ -961,7 +1044,7 @@ impl<'a> P<'a> {
                 }
                 return;
             }
-            self.seal(c, at(n - 1), at(0), next_id, out);
+            self.seal(c, left(n - 1), right(0), next_id, out);
         }
     }
 
@@ -970,8 +1053,8 @@ impl<'a> P<'a> {
     fn seal(
         &mut self,
         c: Joint,
-        last: (&Ref, Option<EntKind>),
-        first: (&Ref, Option<EntKind>),
+        last: Side,
+        first: Side,
         next_id: &mut u32,
         out: &mut Vec<Stmt>,
     ) {
@@ -1085,8 +1168,8 @@ impl<'a> P<'a> {
         args: &[OpArg],
         at: Span,
         span: Span,
-        left: (&Ref, Option<EntKind>),
-        right: (&Ref, Option<EntKind>),
+        left: Side,
+        right: Side,
         threaded: bool,
         chained: Chained,
         next_id: &mut u32,
@@ -1099,7 +1182,7 @@ impl<'a> P<'a> {
     /// One boundary link of an open joint, or the refusal that stops it: the joint threads the
     /// body's own declarations — a name-link's kind is elaboration's to say, and its boundary
     /// is what issue #35 will teach `thread` to read — and only a kind with ends threads.
-    fn open_end(&mut self, link: &Link, entry: bool) -> Option<OpenEnd> {
+    fn open_end(&mut self, link: &Link, back: bool, entry: bool) -> Option<OpenEnd> {
         let Some(kind) = link.kind() else {
             self.errs.push(SynErr {
                 span: link.span_of_name(),
@@ -1111,7 +1194,7 @@ impl<'a> P<'a> {
             });
             return None;
         };
-        let Some(ends) = kind.ends() else {
+        let Some((enters, leaves)) = walked(link, back) else {
             self.errs.push(SynErr {
                 span: link.span_of_name(),
                 message: format!(
@@ -1121,7 +1204,7 @@ impl<'a> P<'a> {
             });
             return None;
         };
-        let slot = if entry { ends.entry } else { ends.exit };
+        let slot = if entry { enters } else { leaves };
         let declared = slot_ref(link, slot);
         let entity = link.entity();
         let boundary = match &declared {
@@ -1139,10 +1222,11 @@ impl<'a> P<'a> {
         &mut self,
         at: Span,
         links: &[Link],
+        back: &[bool],
         round: bool,
     ) -> Option<(OpenEnd, OpenEnd, OpenNamed)> {
-        let fe = self.open_end(links.first()?, true);
-        let le = self.open_end(links.last()?, false);
+        let fe = self.open_end(links.first()?, *back.first()?, true);
+        let le = self.open_end(links.last()?, *back.last()?, false);
         let (fe, le) = (fe?, le?);
         // the shared point is named by at most one side: both declared name two different
         // points — copy i's exit and copy i+1's entry are different entities however alike
@@ -1197,8 +1281,8 @@ impl<'a> P<'a> {
                 args,
                 *wspan,
                 span,
-                (&lref, Some(le.kind)),
-                (&rref, Some(fe.kind)),
+                Side { ent: &lref, kind: Some(le.kind), end: Some(le.slot) },
+                Side { ent: &rref, kind: Some(fe.kind), end: Some(fe.slot) },
                 true,
                 how,
                 next_id,
@@ -1225,6 +1309,7 @@ impl<'a> P<'a> {
     fn round_corner(
         &mut self,
         links: &mut [Link],
+        back: &[bool],
         li: usize,
         ri: usize,
         next: bool,
@@ -1255,17 +1340,13 @@ impl<'a> P<'a> {
                 // an arc whose other end names the corner is walked from its end, which a round
                 // does not take: it walks a side as written, from its start
                 let sides = [(li, ends(li).entry, &r), (ri, ends(ri).exit, &l)];
-                let back = sides.into_iter().find(|&(i, k, p)| {
+                let turned = sides.into_iter().find(|&(i, k, p)| {
                     links[i].kind() == Some(EntKind::Arc)
                         && slot_ref(&links[i], k).is_some_and(|q| refs_eq(&q, p))
                 });
-                let why = match back {
-                    Some((i, _, _)) => format!(": a round walks an arc beside it from its \
-                        start, and `{}` is written to be walked from its end — write its ends \
-                        the other way round, with `sense: cw` where it turns clockwise",
-                        ref_text(&links[i].entity())),
-                    None => String::new(),
-                };
+                let why = turned.map_or_else(String::new, |(i, _, _)| {
+                    format!(": {}", round_walks(&links[i].entity()))
+                });
                 self.errs.push(SynErr {
                     span: at,
                     message: format!(
@@ -1281,6 +1362,12 @@ impl<'a> P<'a> {
             }
             (l, r) => l.or(r),
         };
+        // the chain's other joint walks an arc beside the round from its end (#528): the round
+        // would take the end the chain comes in by
+        if let Some(i) = [li, ri].into_iter().find(|&i| back[i]) {
+            self.errs.push(SynErr { span: at, message: round_walks(&links[i].entity()) });
+            return None;
+        }
         if let Some(c) = &corner {
             if let Some(side) = [li, ri].into_iter().find(|&i| links[i].kind().is_none()) {
                 self.errs.push(SynErr {
@@ -1411,13 +1498,15 @@ impl<'a> P<'a> {
 
     /// Resolve one threaded joint's shared point between link `li` (its exit) and link `ri`
     /// (its entry).
-    fn thread(&mut self, links: &mut [Link], li: usize, ri: usize, at: Span) {
+    fn thread(&mut self, links: &mut [Link], back: &[bool], li: usize, ri: usize, at: Span) {
         // which slot each side threads through, where that side is declared here.  A link that
         // only *names* an element has no list to read or fill — its boundary is its own
         // declaration's business — so the declared side must say where the two meet, usually
         // by the existing element's own child (`(l := line(a, k.start)) -> tangent k`).
-        let exit = links[li].kind().and_then(|k| k.ends()).map(|e| e.exit);
-        let entry = links[ri].kind().and_then(|k| k.ends()).map(|e| e.entry);
+        // An arc both of whose ends are written may be entered at its end and left at its start
+        // (#363 S4), which `walks` has read: elaboration draws it so (`entities::walked_back`)
+        let exit = walked(&links[li], back[li]).map(|(_, exit)| exit);
+        let entry = walked(&links[ri], back[ri]).map(|(entry, _)| entry);
         // a joint threads a *name*: it welds two links to one point, and only a name says
         // which (`slot_ref`'s rule).
         let slot = |i: usize, k: Option<usize>| k.and_then(|k| slot_ref(&links[i], k));
@@ -1444,16 +1533,7 @@ impl<'a> P<'a> {
             let ord = |l: &Link| l.kind().map(build_rank).unwrap_or(usize::MAX);
             (ord(a), ia) < (ord(b), ib)
         }
-        // an arc both of whose ends are written may be entered at its end and left at its start
-        // (#363 S4): walked end to start, which elaboration draws (`entities::walked_back`)
-        let back = |i: usize, k: Option<usize>, p: &Ref| {
-            links[i].kind() == Some(EntKind::Arc) && slot(i, k).is_some_and(|q| refs_eq(&q, p))
-        };
-        let other = |i: usize| links[i].kind().and_then(|k| k.ends());
         match (left, right) {
-            (Some(l), Some(r))
-                if back(ri, other(ri).map(|e| e.exit), &l)
-                    || back(li, other(li).map(|e| e.entry), &r) => {}
             (Some(l), Some(r)) => {
                 if !refs_eq(&l, &r) {
                     self.errs.push(SynErr {
@@ -1514,12 +1594,12 @@ impl<'a> P<'a> {
         word: &str,
         extra: &[OpArg],
         at: Span,
-        left: (&Ref, Option<EntKind>),
-        right: (&Ref, Option<EntKind>),
+        left: Side,
+        right: Side,
         threaded: bool,
     ) -> Option<Relation> {
-        let (lref, lk) = left;
-        let (rref, rk) = right;
+        let Side { ent: lref, kind: lk, .. } = left;
+        let Side { ent: rref, kind: rk, .. } = right;
         // A joint is the infix operator its word already is, written between two links instead
         // of between two names — so it makes the same `Written` a lone statement does, and
         // `program::constrain` settles both.  The chain contributes the one thing it knows and
@@ -1538,17 +1618,14 @@ impl<'a> P<'a> {
             return written(word, vec![lref.clone(), rref.clone()], extra.to_vec());
         }
         if word == "tangent" {
-            // the joint knows the shared point — one link's exit, the next one's entry — so the
+            // the joint knows the shared point — where the chain leaves one link and enters the next — so the
             // tangency is stated *at* it, in the regular form the core's one table says
             // (`constraints::tangency_at`).  A side that only names an element is a kind not
             // known yet: the declared side names the point, and elaboration refuses a name of a
             // kind the form does not take
-            let touch = |k: Option<EntKind>, exit: bool| Touch {
-                kind: k,
-                end: k.and_then(|k| k.ends()).map(|e| if exit { e.exit } else { e.entry }),
-            };
+            let touch = |s: Side| Touch { kind: s.kind, end: s.end };
             let ended = |k: Option<EntKind>| k.filter(|k| k.ends().is_some());
-            match tangency_at(touch(lk, true), touch(rk, false)) {
+            match tangency_at(touch(left), touch(right)) {
                 Some(t) => {
                     let (x, y) = if t.swap { (rref, lref) } else { (lref, rref) };
                     let args = t.at.map_or_else(|| extra.to_vec(), end);

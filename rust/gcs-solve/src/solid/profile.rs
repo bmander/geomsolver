@@ -39,16 +39,25 @@ impl FacePoly {
             if cross(a, b, c).abs() <= area_tol
                 && (b.0 - a.0) * (c.0 - b.0) + (b.1 - a.1) * (c.1 - b.1) < 0.0
             { return false; }
-            for j in i + 2..n {
-                if (j + 1) % n == i { continue; }
-                let (c, d) = (pts[j], pts[(j + 1) % n]);
-                if a.0.min(b.0) > c.0.max(d.0) + tol || c.0.min(d.0) > a.0.max(b.0) + tol
-                    || a.1.min(b.1) > c.1.max(d.1) + tol || c.1.min(d.1) > a.1.max(b.1) + tol
-                { continue; }
-                let same_side = |x: f64, y: f64| (x > area_tol && y > area_tol) || (x < -area_tol && y < -area_tol);
-                if !same_side(cross(a, b, c), cross(a, b, d))
-                    && !same_side(cross(c, d, a), cross(c, d, b))
-                { return false; }
+        }
+        // no two sides that share no corner meet: the sides in order of where each begins along
+        // `x`, each held against those that begin before it ends, the only ones it could meet —
+        // a circle's chords a few each, not every pair of them (#534)
+        let side = |i: usize| (pts[i], pts[(i + 1) % n]);
+        let mut order: Vec<(f64, usize)> = (0..n).map(|i| { let (a, b) = side(i); (a.0.min(b.0), i) }).collect();
+        order.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.cmp(&q.1)));
+        let meet = |i: usize, j: usize| {
+            let ((a, b), (c, d)) = (side(i), side(j));
+            if a.1.min(b.1) > c.1.max(d.1) + tol || c.1.min(d.1) > a.1.max(b.1) + tol { return false; }
+            let same_side = |x: f64, y: f64| (x > area_tol && y > area_tol) || (x < -area_tol && y < -area_tol);
+            !same_side(cross(a, b, c), cross(a, b, d)) && !same_side(cross(c, d, a), cross(c, d, b))
+        };
+        for (k, &(_, i)) in order.iter().enumerate() {
+            let (a, b) = side(i);
+            let ends = a.0.max(b.0) + tol;
+            for &(_, j) in order[k + 1..].iter().take_while(|s| s.0 <= ends) {
+                let (i, j) = (i.min(j), i.max(j));
+                if j - i >= 2 && (j + 1) % n != i && meet(i, j) { return false; }
             }
         }
         true

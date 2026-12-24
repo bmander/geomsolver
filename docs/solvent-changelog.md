@@ -4,6 +4,18 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.251] A chain enters an arc at its end like any other** (#528). Where a chain comes in by an
+arc's written end, `(l1 := line(a, b)) -> tangent (k := arc(center: c, start: d, end: b)) ->`, each
+word of its joints holds at the end the chain meets there, a line beside it that names no point is
+threaded onto that end, and a block's open joint leaves the arc at its start. Through 0.250 each
+`tangent` was stated at the arc's other end, so the lines were not tangent where they joined, and a
+line naming no point was threaded there as well. In a plane the arc is drawn as it is written, so a
+named chain through it closes a face (it was E080) and it may be a half turn (it was E060). A
+tangency's `at: start|end` is the end written, in a chain's arc too: `k tangent(at: start) l` is at
+`k.start`. And an arc is walked one way: a chain that comes in by its end and goes out by its end
+names two points at the second joint, and a round beside such an arc is refused whichever joint
+says so.
+
 **[0.239] An element keyword as an operand is a name.** `p distance(r) axis` relates `p` to what is
 called `axis` — a formal, `component Cylinder(axis: line, r: Length) := { p | p distance(r) axis }`
 — and where nothing is, it is E101 at the word, saying how one is declared.  Through 0.238 a bare

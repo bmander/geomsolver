@@ -152,6 +152,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   refused as nearly touching.
 - A touch along a line is read as one by the touch itself, by the
   gradients a short way along it, whether or not the line is an edge.
+- Faces left in one plane by thousands of tools are read for one surface
+  once each, not each against every other, and cones and tori are swept
+  by a key as planes, cylinders and spheres are.
 
 ## [0.42.2] - 2026-12-22
 
