@@ -152,6 +152,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   refused as nearly touching.
 - A touch along a line is read as one by the touch itself, by the
   gradients a short way along it, whether or not the line is an edge.
+- A solid standing on a face whose neighbours are tangent to it only to the
+  rounding of what they are drawn through (a boss on a lobe of a blended
+  outline kept to five decimals) is combined: it was refused.
 
 ## [0.42.2] - 2026-12-22
 

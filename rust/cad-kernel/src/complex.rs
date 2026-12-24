@@ -36,14 +36,15 @@ const TAU: f64 = std::f64::consts::TAU;
 /// in, are tangent at the tolerance**: where the step in turns them the other way round, they
 /// leave the edge in one order and their curvatures, `Δκ = 2 (g − h) / step` apart across it,
 /// bring them back across one another `2 g / Δκ` along, having stood apart in the edge's order by
-/// `g² / 2Δκ` at most. Within a tolerance that order is no order the complex can hold, and the two
+/// `g² / 2Δκ` at most. Within `ON_CURVE` tolerances, the reach an edge along the one is an edge
+/// along the other at (#976), that order is no order the complex can hold, and the two
 /// are ordered as faces tangent along the edge are, by a step in (#942: a fitted sheet tangent to
 /// a ring along its touch, its normal read 2e-4 off beside a corner of its pieces — twice
 /// `TANGENT` — and 3e-6 off along the rest of the touch, was put on one side of the ring along a
 /// short edge and on the other beyond it, three cells one; the two stood apart in that order by
 /// 2e-9 at most).
 fn turned_back(g: f64,h: f64,step: f64,tol: Tol) -> bool {
-    g > 0. && h < 0. && g*g*step <= tol.pad()*(g-h)
+    g > 0. && h < 0. && g*g*step <= 4.*tol.on_curve()*(g-h)
 }
 
 /// Two ways into faces from an edge closer than this (radians) are read again a step into each
