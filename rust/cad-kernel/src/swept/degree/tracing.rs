@@ -78,6 +78,7 @@ pub fn trims(tool: &Brep, path: &Trajectory, intervals: usize, allowance: f64) -
     if (ends, wires) != (0, 0) {
         return Err(KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open")));
     }
+    let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
     canonicalize(best)
 }
 

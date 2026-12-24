@@ -181,3 +181,49 @@ fn closure_is_scored_after_ordering_with_a_stable_tie_break() {
     assert!(improves(&best, &network(30, 31)));
     assert_ne!(score(&network(0, 1)), (0, 0));
 }
+
+#[test]
+fn a_crossing_of_no_length_is_contracted_among_five_sectors() {
+    let hit = |generator| Hit {
+        generator,
+        args: [0., 0., 1.],
+        normal: [0., 0., 1.],
+        point: [0.; 3],
+        distance: 0.,
+    };
+    let (edge, f, g, h) = (hit(Edge(1)), hit(Face(2)), hit(Face(3)), hit(Face(4)));
+    let seam = |kind, a, b| Seam { kind, sides: [a, b], point: [0.; 3], tangent: [1., 0., 0.] };
+    let end = |arc, last, side| EndUse { arc, last, side };
+    let paths = vec![
+        vec![seam(SeamKind::Crossing, f, edge); 2],
+        vec![seam(SeamKind::Crossing, f, g); 2],
+        vec![seam(SeamKind::Crossing, g, h); 2],
+        vec![seam(SeamKind::Crossing, h, f); 2],
+    ];
+    let fan = vec![
+        end(1, false, 0),
+        end(2, false, 0),
+        end(3, false, 0),
+        end(0, false, 0),
+        end(0, true, 1),
+    ];
+    let sectors = vec![f, g, h, f, edge];
+    let wire = |generator, closed, uses| Wire { generator, closed, uses };
+    let net = Network {
+        vertices: vec![(Junction { sectors, point: [0.; 3], gap: 0. }, fan)],
+        ends: vec![[Some(0); 2], [Some(0), None], [Some(0), None], [Some(0), None]],
+        wires: vec![
+            wire(Edge(1), true, vec![end(0, false, 1)]),
+            wire(Face(2), false, vec![end(1, true, 0), end(0, false, 0), end(3, false, 1)]),
+            wire(Face(3), false, vec![end(2, true, 0), end(1, false, 1)]),
+            wire(Face(4), false, vec![end(3, true, 0), end(2, false, 1)]),
+        ],
+    };
+    let (p, n) = canonicalize((paths, net)).unwrap();
+    assert_eq!(p.len(), 3);
+    let (v, uses) = &n.vertices[0];
+    assert_eq!(uses.len(), 3);
+    assert_eq!(v.sectors.len(), 3);
+    assert!(v.sectors.iter().all(|s| s.generator != Edge(1)));
+    assert!(n.wires.iter().all(|w| w.generator != Edge(1)));
+}

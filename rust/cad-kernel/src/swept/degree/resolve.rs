@@ -816,7 +816,7 @@ impl Envelope<'_> {
         Ok(net)
     }
 
-    fn speed_orders(&self, stations: [Seam; 4]) -> Option<[f64; 4]> {
+    pub(super) fn speed_orders(&self, stations: [Seam; 4]) -> Option<[f64; 4]> {
         let Generator::Edge(i) = stations[0].sides[0].generator else {
             return None;
         };

@@ -37,4 +37,13 @@ theorem between (s t g h : R) (order : s ≤ t) (left : 0 ≤ g) (right : 0 ≤ 
 theorem covered (a d out gap : R) (near : a < d) (clear : d ≤ out)
     (triangle : out ≤ a+gap) : 0 < gap ∧ d-a ≤ gap := by
   constructor <;> grind
+
+-- A line leaves the solid as often as it enters it. A sheet missed where
+-- the line enters and one missed where it leaves again keep that count, so
+-- a balanced line does not show that nothing was missed. A line sent
+-- through known sheets has to show them too.
+theorem unseen (seen : Int) : seen + (1 + -1) = seen := by omega
+
+theorem shown (known seen : List Nat) (missed : k ∈ known) (absent : k ∉ seen) :
+    ¬ known ⊆ seen := fun all => absent (all missed)
 end ContactLeaves
