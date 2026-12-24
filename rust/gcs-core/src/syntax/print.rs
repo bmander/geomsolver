@@ -1151,8 +1151,8 @@ pub(crate) fn written_parts(args: &[OpArg], pairs: bool) -> (Vec<String>, Vec<St
             OpArg::Dim(t, _) => parts.insert(0, t.clone()),
             // a binder is the quantifier's, written before the relation (`write_written`)
             OpArg::Some { .. } => {}
-            OpArg::Within { key, lo, hi } => {
-                parts.push(format!("{} in ({}, {})", key.text, lo.0, hi.0))
+            OpArg::Within { key, cmp, lo, hi } => {
+                parts.push(place_text(&key.text, *cmp, &lo.0, hi.as_ref().map(|h| h.0.as_str())))
             }
             OpArg::Over { key, ends } => parts.push(match ends {
                 Some([lo, hi]) => format!("over {} in ({}, {})", key.text, lo.0, hi.0),
@@ -1182,6 +1182,14 @@ pub(crate) fn written_parts(args: &[OpArg], pairs: bool) -> (Vec<String>, Vec<St
     (parts, hints)
 }
 
+/// A contact's place bounded, as written (#645): `t in (a, b)`, `t >= a`, `t <= a`.
+fn place_text(key: &str, cmp: super::Cmp, lo: &str, hi: Option<&str>) -> String {
+    match (cmp, hi) {
+        (super::Cmp::In, Some(hi)) => format!("{key} in ({lo}, {hi})"),
+        _ => format!("{key} {} {lo}", cmp.text()),
+    }
+}
+
 /// A bound as written (§9.6): `>= d`, `<= d`, `in: (d, hi)`.
 fn bound_text(cmp: super::Cmp, lo: &str, hi: Option<&str>) -> String {
     match (cmp, hi) {
@@ -1201,7 +1209,11 @@ pub fn bounded(
     let Some((cmp, hi)) = bound else { return args };
     let at = kind.spec().iter().position(|(_, k)| k.is_dimension());
     if let Some(a) = at.and_then(|i| args.get_mut(i)).and_then(|a| a.as_mut()) {
-        let text = bound_text(cmp, &dim_text(a), hi.map(dim_text).as_deref());
+        let (lo, hi) = (dim_text(a), hi.map(dim_text));
+        let text = match kind.places() {
+            true => place_text("t", cmp, &lo, hi.as_deref()),
+            false => bound_text(cmp, &lo, hi.as_deref()),
+        };
         *a = Arg::Dim { text, span: Span::default() };
     }
     args

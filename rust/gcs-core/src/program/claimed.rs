@@ -24,16 +24,74 @@ pub struct MeasuredJudged {
     /// Each measurement it makes, as written (`length(post)`), then each number it reads by
     /// absolute name, with what it came to.
     pub reads: Vec<(String, Valued)>,
+    /// Where it was judged over a sweep (#74): `reads` is what it read there.
+    pub swept: Option<Swept>,
 }
 
-/// **Judge a claim over measurements** at the drawing `sk` solved to, its names read by `map`.
+/// **The sample a swept claim over measurements is reported at** (#74): the one it fails by most
+/// at, or where it holds at every sample the one with the least room — or, where the drawing was
+/// not had at one of them and none refutes it, the first of those.
+#[derive(Clone, Debug)]
+pub struct Swept {
+    /// What runs, by name, and its value there.
+    pub over: String,
+    pub at: Valued,
+    /// How many samples it was read at.
+    pub samples: usize,
+}
+
+/// **Judge a claim over measurements** at the drawing `sk` solved to, its names read by `map` —
+/// or at every sample of the sweep it stands in (#74), its worst reported.
 pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> MeasuredJudged {
+    let Some(over) = &c.over else { return judged_at(sk, map, c).0 };
+    let poses = crate::diagnose::at_samples(sk, over, |s| judged_at(s, map, c));
+    // each comparison's room over the most it has or lacks at any sample, so that a claim of a
+    // length and an angle has one worst sample
+    let mut most: Vec<f64> = Vec::new();
+    for (_, p) in &poses {
+        let Ok((_, rooms)) = p else { continue };
+        most.resize(most.len().max(rooms.len()), 0.0);
+        for (m, r) in most.iter_mut().zip(rooms) {
+            *m = m.max(r.abs());
+        }
+    }
+    let room = |rooms: &[f64]| expr::room(&c.cond, &mut rooms.iter().zip(&most)
+        .map(|(r, m)| if *m > 0.0 { r / m } else { 0.0 }));
+    // refuted before unanswered before held, then the least room, the first of equals
+    let rank = |p: &Result<(MeasuredJudged, Vec<f64>), String>| match p {
+        Ok((j, rooms)) => match j.holds {
+            Ok(false) => (0, room(rooms)),
+            Err(_) => (1, 0.0),
+            Ok(true) => (2, room(rooms)),
+        },
+        Err(_) => (1, 0.0),
+    };
+    let samples = poses.len();
+    let (at, worst) = poses.into_iter().min_by(|(_, p), (_, q)| {
+        let ((a, x), (b, y)) = (rank(p), rank(q));
+        a.cmp(&b).then(x.total_cmp(&y))
+    }).expect("a sweep has its two ends");
+    let mut j = match worst {
+        Ok((j, _)) => j,
+        Err(why) => MeasuredJudged { text: c.text.clone(), span: c.span, holds: Err(why),
+                                     reads: Vec::new(), swept: None },
+    };
+    j.swept = Some(Swept { over: over.name().to_string(),
+                           at: Valued { value: at, dim: over.dimension() }, samples });
+    j
+}
+
+/// `c` judged at the pose `sk` stands in, and the room each of its comparisons leaves there.
+fn judged_at(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> (MeasuredJudged, Vec<f64>) {
     let measured = std::cell::RefCell::new(Vec::<(String, Valued)>::new());
     let measure = |m: Measure, args: &[String]| -> Result<Aff, String> {
-        let (value, dim) = measure_of(sk, map, &c.prefix, m, args)?;
+        let (value, dim) = measure_of(sk, map, &c.prefixes, m, args)?;
         // said by the names a reader writes from the document's top, an instance's included
         let named: Vec<String> = args.iter()
-            .map(|a| super::public_path(&format!("{}{}", c.prefix, a.trim()))).collect();
+            .map(|a| {
+                let key = named(sk, map, &c.prefixes, a.trim()).map(|(_, key)| key);
+                super::public_path(&key.unwrap_or_else(|_| a.trim().to_string()))
+            }).collect();
         let said = m.text(&named);
         let mut seen = measured.borrow_mut();
         if !seen.iter().any(|(t, _)| *t == said) {
@@ -42,12 +100,13 @@ pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> Measur
         Ok(Aff::of_dim(value, dim))
     };
     let holds = expr::judge_measured(&c.cond, &c.env, &measure).map_err(|e| e.message);
+    let rooms = expr::rooms(&c.cond, &c.env, &measure).unwrap_or_default();
     let mut reads = measured.into_inner();
     // and each number it reads, by absolute name
     reads.extend(c.env.iter().map(|(name, a)| {
         (super::public_path(&format!("{}{name}", c.prefix)), Valued { value: a.c, dim: a.dim })
     }));
-    MeasuredJudged { text: c.text.clone(), span: c.span, holds, reads }
+    (MeasuredJudged { text: c.text.clone(), span: c.span, holds, reads, swept: None }, rooms)
 }
 
 /// What each claim over measurements asks of names that are not there, or of geometry that has
@@ -57,7 +116,7 @@ pub(super) fn checked(sk: &Sketch, map: &SourceMap, claims: &[MeasuredClaim]) ->
     let mut out = Vec::new();
     for c in claims {
         for (m, args) in c.cond.measures() {
-            if let Err(why) = measure_of(sk, map, &c.prefix, m, &args) {
+            if let Err(why) = measure_of(sk, map, &c.prefixes, m, &args) {
                 out.push(Diag::new(Code::E101, c.span, None, format!("`{}`: {why}", c.text)));
                 break;
             }
@@ -66,15 +125,22 @@ pub(super) fn checked(sk: &Sketch, map: &SourceMap, claims: &[MeasuredClaim]) ->
     out
 }
 
-/// The geometry `name` names under `prefix`: by its key (a component's claim reads its own
-/// private members, which `entity_path` keeps from a reader outside), else by the path a reader
-/// writes.
-fn named(sk: &Sketch, map: &SourceMap, prefix: &str, name: &str) -> Result<EntRef, String> {
-    let key = format!("{prefix}{name}");
-    map.ent_named(&key)
-        .or_else(|| map.entity_path(sk, &key))
-        .or_else(|| map.entity_path(sk, &super::public_path(&key)))
-        .ok_or_else(|| format!("`{name}` names no geometry here"))
+/// The geometry `name` names in the first of `prefixes` that has it: by its key (a component's
+/// claim reads its own private members, which `entity_path` keeps from a reader outside), else by
+/// the path a reader writes, else through a name that is another's — a formal, what the call gave
+/// it (`SourceMap::read_through`).  With its absolute name there.
+fn named(sk: &Sketch, map: &SourceMap, prefixes: &[String], name: &str)
+    -> Result<(EntRef, String), String>
+{
+    let reads = |key: &str| map.ent_named(key)
+        .or_else(|| map.entity_path(sk, key))
+        .or_else(|| map.entity_path(sk, &super::public_path(key)));
+    prefixes.iter().find_map(|prefix| {
+        let key = format!("{prefix}{name}");
+        reads(&key).or_else(|| map.read_through(&key).into_iter()
+            .filter(|(shown, _)| *shown == key).find_map(|(_, to)| reads(&to)))
+            .map(|e| (e, key))
+    }).ok_or_else(|| format!("`{name}` names no geometry here"))
 }
 
 /// A line's two ends in space.
@@ -102,16 +168,17 @@ pub fn length(sk: &Sketch, e: EntRef) -> Option<f64> {
 /// **What a measurement comes to** on `sk` (`expr::Measure`): its value in the document's units
 /// — a length (`length`) in space; a circle's or an arc's radius; the distance between two
 /// points, or from a point to a line produced; the angle between two lines' directions, 0° to
-/// 180° — beside its dimension (`Measure::dim`).
-pub fn measure_of(sk: &Sketch, map: &SourceMap, prefix: &str, m: Measure, args: &[String])
+/// 180° — beside its dimension (`Measure::dim`).  Each name is read in the first of `prefixes`
+/// that has it.
+pub fn measure_of(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure, args: &[String])
     -> Result<(f64, Dim), String>
 {
     if args.len() != m.arity() {
         return Err(format!("`{}` measures {} named in it", m.name(),
             if m.arity() == 1 { "one thing" } else { "two things" }));
     }
-    let ents = args.iter().map(|a| named(sk, map, prefix, a.trim()))
-        .collect::<Result<Vec<_>, _>>()?;
+    let ents = args.iter().map(|a| Ok(named(sk, map, prefixes, a.trim())?.0))
+        .collect::<Result<Vec<_>, String>>()?;
     let what = |k: usize| format!("`{}` is {}", args[k].trim(), ents[k].kind.a());
     let value = match (m, ents.as_slice()) {
         (Measure::Length, [e]) => length(sk, *e).ok_or_else(|| format!("{}, and a length is a \

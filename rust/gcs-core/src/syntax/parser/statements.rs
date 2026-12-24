@@ -151,6 +151,10 @@ impl<'a> P<'a> {
         let block = words::opens_block(&self.t, self.i);
         // a claim comparing measurements is judged after the solve (#940), and bounds nothing
         let claim = self.peek_word("claim");
+        // and so is one in a swept claim's body, where every statement is a claim (#74)
+        if self.in_claims && !block && !claim && self.value_claim_ahead(self.i) {
+            return self.value_claim();
+        }
         // an equation of integrals (§6.25), stated or claimed
         if !block && self.integral_ahead(self.i + claim as usize) {
             return self.equation(claim).map(StmtKind::Measured);
@@ -341,19 +345,23 @@ impl<'a> P<'a> {
                 numeric(words::past_bracket(&self.t, j + 1, Brackets::Round))
             }
             Some(Tok::Ident(w)) if matches!(self.t.get(j + 1), Some((Tok::P('('), _))) => {
+                // or a function the document defines, its value compared (#825)
                 crate::expr::FUNCTIONS.iter().any(|f| f.0 == w)
                     && !crate::constraints::is_operator(w)
+                    || self.past_call(j).is_some_and(numeric)
             }
-            Some(Tok::Ident(_)) => self.past_ref(j).is_some_and(numeric),
+            Some(Tok::Ident(_)) => self.past_ref(j).is_some_and(numeric)
+                || self.past_call(j).is_some_and(numeric),
             _ => false,
         }
     }
 
-    /// `claim torque >= 2Nm`, `claim` next: the comparison's text, to the statement's end, which
-    /// `expr` reads once the flattener has the numbers in scope (#596).
+    /// `claim torque >= 2Nm`, `claim` next (which a swept claim's body may leave out): the
+    /// comparison's text, to the statement's end, which `expr` reads once the flattener has the
+    /// numbers in scope (#596).
     fn value_claim(&mut self) -> Option<StmtKind> {
         let lo = self.here().lo as usize;
-        self.i += 1;
+        self.eat_word("claim");
         let from = self.here().lo as usize;
         self.i = self.level_end(false);
         let text = self.text_from(from).trim().to_string();
@@ -396,7 +404,11 @@ impl<'a> P<'a> {
             }
             (Arg::Dim { text: from, span: fs }, Arg::Dim { text: to, span: ts })
         };
-        let (body, _) = self.braced_body(next_id)?;
+        // every statement of the body is a claim, `claim` written or not
+        let around = std::mem::replace(&mut self.in_claims, true);
+        let body = self.braced_body(next_id);
+        self.in_claims = around;
+        let (body, _) = body?;
         Some(StmtKind::ClaimOver(ClaimOver {
             formal,
             seen_from,
@@ -404,6 +416,7 @@ impl<'a> P<'a> {
             to,
             declared,
             body,
+            measured: Vec::new(),
             span: Span::new(lo, self.prev_hi()),
         }))
     }
@@ -653,6 +666,19 @@ impl<'a> P<'a> {
         (self.t.get(k).map(|(t, _)| t) == Some(&Tok::P('('))).then_some(k > j + 1)
     }
 
+    /// The token past the call at `j` (`inv(a)`, `lib.inv(a)`), where one stands there.
+    fn past_call(&self, j: usize) -> Option<usize> {
+        self.call_at(j)?;
+        let open = (j..self.t.len()).find(|&k| self.t[k].0 == Tok::P('('))?;
+        words::matching(&self.t, open).map(|close| close + 1)
+    }
+
+    /// Whether the token here begins a call an arithmetic sign follows.
+    fn call_in_arithmetic(&self) -> bool {
+        self.past_call(self.i).is_some_and(|k| matches!(self.t.get(k).map(|(t, _)| t),
+            Some(Tok::P('+' | '-' | '*' | '/' | '^'))))
+    }
+
     /// `name :=` at the head of a statement, consumed — the name, or nothing and nothing eaten.
     fn defines(&mut self) -> Option<Name> {
         match (self.peek(), self.t.get(self.i + 1).map(|(t, _)| t)) {
@@ -709,25 +735,18 @@ impl<'a> P<'a> {
         false
     }
 
-    /// `w := m * N / 2` — the number after `:=`, through the line's end.
+    /// `w := m * N / 2` — the number after `:=`.
     fn param(&mut self, name: Name) -> Option<StmtKind> {
         let (text, span) = self.value_after_define()?;
         Some(StmtKind::Param(ParamDecl { name, text, span, input: None }))
     }
 
-    /// The expression after a `:=` just consumed, through the line's end or a trailing
-    /// `hint(…)`, which is left for the caller.
+    /// The expression after a `:=` just consumed, to where its statement ends: the line's end —
+    /// which one inside brackets is not — a body's `}`, or a trailing `hint(…)`, left for the
+    /// caller.
     fn value_after_define(&mut self) -> Option<(String, Span)> {
-        let after = self.t[self.i - 1].1.hi as usize;
-        let (text, span, _, end) = self.raw_dimension(after);
-        if text.is_empty() {
-            self.fail("a definition says what the name is: `name := expression`");
-            return None;
-        }
-        while self.i < self.t.len() && (self.t[self.i].1.lo as usize) < end {
-            self.i += 1;
-        }
-        Some((text, span))
+        let ends = |t: &Tok| *t == Tok::P('}') || matches!(t, Tok::Ident(w) if w == "hint");
+        self.raw_until(ends, "a definition says what the name is: `name := expression`")
     }
 
     /// **`param NAME[: Type] [:= EXPR] [hint(EXPR)]`** — one of the document's inputs (§6.3):
@@ -1136,6 +1155,8 @@ impl<'a> P<'a> {
             // after one is a number read, not a declaration
             Some(_) if matches!(self.t.get(self.i + 1).map(|(t, _)| t),
                 Some(Tok::P('+' | '-' | '*' | '/' | '^'))) => self.param(name)?,
+            // `x := inv(a) * 2` — arithmetic on a function's value (#825) is a number too
+            Some(_) if self.call_in_arithmetic() => self.param(name)?,
             // `rim := b0.c0 round(r: 3mm) b0.far` — a defined word's use, named: what its body
             // makes stands under the name (§9.9, [0.149])
             _ if self.named_relation_ahead() => {
@@ -2004,9 +2025,18 @@ impl<'a> P<'a> {
         // instance is the set, and its body is the literal's (§6.21)
         if self.peek() == Some(&Tok::Define) {
             self.i += 1;
+            // `component inv(a: Angle) := tan(a) * 1rad - a` — a function of numbers (#825)
             if !self.set_ahead() {
-                self.fail("a component defined with `:=` is a set: `component Name(…) := { p | … }`");
-                return None;
+                if !symmetric.is_empty() {
+                    self.fail("only a set family is `symmetric`, and a function of numbers is \
+                        none: `component Name(…) symmetric(a, b) := { p | … }`");
+                    return None;
+                }
+                let number = Some(self.value_after_define()?);
+                self.end_of_stmt();
+                let span = Span::new(lo, self.prev_hi());
+                return Some(Component { name: Some(name), formals, span, number,
+                                        ..Component::default() });
             }
             let was = std::mem::replace(&mut self.in_comp, true);
             let got = self.set_lit(next_id);
@@ -2021,6 +2051,7 @@ impl<'a> P<'a> {
                 module: None,
                 set: Some(set),
                 symmetric,
+                number: None,
             });
         }
         let was = std::mem::replace(&mut self.in_comp, true);
@@ -2036,6 +2067,7 @@ impl<'a> P<'a> {
             module: None,
             set: None,
             symmetric: Vec::new(),
+            number: None,
         })
     }
 

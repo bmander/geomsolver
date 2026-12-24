@@ -42,6 +42,9 @@ pub(super) struct Elab<'p> {
     pub(super) witnesses: BTreeMap<(StmtId, Vec<crate::ir::PathStep>), u32>,
     /// The planes placed in this `elaborate`'s passes, by what they were placed from.
     pub(super) placing: &'p views::PlaceMemo,
+    /// The sweep of each claim over measurements a `claim over` holds (#74), by its place in
+    /// `Expansion::measured_claims`.
+    pub(super) swept: Vec<(u32, crate::model::Sweep)>,
 }
 
 impl Elab<'_> {
@@ -106,6 +109,7 @@ pub(super) fn elaborate_in(
         probes: Probes::default(),
         witnesses: BTreeMap::new(),
         placing,
+        swept: Vec::new(),
     };
     // what the pass before built of its solids, each entry keyed by all it read (#994)
     cx.sk.caches = std::mem::take(&mut *carried.borrow_mut());
@@ -278,6 +282,7 @@ fn expand(
     cx.map.unmade = std::mem::take(&mut expansion.unmade);
     cx.map.along = std::mem::take(&mut expansion.along);
     cx.map.unread = std::mem::take(&mut expansion.unread);
+    cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
     cx.map.called = expansion.aliases.clone();
@@ -1062,11 +1067,11 @@ fn expressions(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
         held_to_followed(cx, flat, on_followed);
         post_expr = expr::evaluate(&mut cx.sk);
     }
-    let Elab { sk, res, map, diags, .. } = cx;
+    let Elab { sk, res, map, diags, swept, .. } = cx;
     // every free curve's energy, once every row it may be held by is stated — a length an
     // unknown sets included (#121, #144)
     variational::settle(sk, map, diags);
-    solid_claims(sk, res, map, &flat.stating, &flat.skip, diags);
+    *swept = solid_claims(sk, res, map, &flat.stating, &flat.skip, diags);
     for item in post_expr {
         let span = map.site_of_constraint(item.id).map(|s| s.span).unwrap_or_default();
         let stmt = map.site_of_constraint(item.id).map(|s| s.stmt);
@@ -1188,14 +1193,18 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
     // each solid a closed instance made, stamped with its binding (#566), any made since included
     super::bound::stamp(&mut cx.sk, &cx.res, &flat.expansion.instances, &flat.expansion.rings);
     // a claim over measurements names geometry that has the measure it asks (#940)
-    let claimed = super::claimed::checked(&cx.sk, &cx.map, &flat.expansion.measured_claims);
+    let mut measured_claims = flat.expansion.measured_claims.clone();
+    for (k, over) in std::mem::take(&mut cx.swept) {
+        measured_claims[k as usize].over = Some(over);
+    }
+    let claimed = super::claimed::checked(&cx.sk, &cx.map, &measured_claims);
     cx.diags.extend(claimed);
     crate::modules::localize(p, &mut cx.diags);
     Elaborated {
         sketch: cx.sk, map: cx.map, diags: cx.diags, scenarios, measures,
         values: flat.expansion.values.clone(),
         value_claims: flat.expansion.value_claims.clone(),
-        measured_claims: flat.expansion.measured_claims.clone(),
+        measured_claims,
         program: p.clone(), taken: false,
     }
 }
