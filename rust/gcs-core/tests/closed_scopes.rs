@@ -121,6 +121,102 @@ arm := Arm(o) in std.front
     assert!((x("arm.mid") - 3.5).abs() < 1e-9, "{}", x("arm.mid"));
 }
 
+/// A curve's body is a definition like any other (#46): computed, stated by constraints, traced
+/// off a drawn instance or written in place, in a plane or in space, and through a component it
+/// calls, it reads the constants of its file.
+#[test]
+fn a_traced_body_reads_the_constants_of_its_file() {
+    let head = "\
+unit mm
+use std
+use std.place (horizontal)
+arm := 30mm
+dims := {lift: arm / 6}
+component Computed(o: point, u: Angle) {
+  p := point(x: o.x + arm * cos(u), y: o.y + arm * sin(u) + dims.lift)
+}
+component Rod(o: point, u: Angle) {
+  tip := point hint((arm * cos(u), arm * sin(u)))
+  datum := line(o, tip)
+  length(arm) datum
+  e := point hint((10, 0))
+  h := line(o, e)
+  horizontal h
+  length(10mm) h
+  h angle(u) datum
+}
+component Placed(o: point, u: Angle) {
+  p := point hint((arm * cos(u), arm * sin(u)))
+  rod := Rod(o, u: u)
+  p coincident rod.tip
+}
+component InSpace(o: point, x: line, y: line, z: line, u: Angle) {
+  p := point hint((arm * cos(u), arm * sin(u), dims.lift))
+  o distance(arm * cos(u), along: x) p
+  o distance(arm * sin(u), along: y) p
+  o distance(dims.lift, along: z) p
+}
+in std.front {
+  o := point
+  fix((0, 0)) o
+}
+";
+    let at = |tail: &str| {
+        let e = solved(&format!("{head}{tail}"));
+        let c = e.map.ent_named("path").unwrap();
+        e.sketch.curve_point(c.i(), 60.0)
+    };
+    let (x, y) = (15.0, 15.0 * 3.0f64.sqrt());
+    for (tail, lift) in [
+        ("path := trace(Computed(o, u: 0deg).p over u in (0deg, 90deg))\n", 5.0),
+        ("path := trace(Placed(o, u: 0deg).p over u in (0deg, 90deg))\n", 0.0),
+        ("leg := Placed(o) in std.front\npath := trace(leg.p over u in (0deg, 90deg))\n", 0.0),
+    ] {
+        let p = at(tail);
+        assert!((p.0 - x).abs() < 1e-9 && (p.1 - y - lift).abs() < 1e-9, "{tail}{p:?}");
+    }
+    let e = solved(&format!("{head}\
+c := point
+fix((0, 0, 0)) c
+xe := point
+fix((10, 0, 0)) xe
+ye := point
+fix((0, 10, 0)) ye
+ze := point
+fix((0, 0, 10)) ze
+xl := line(c, xe)
+yl := line(c, ye)
+zl := line(c, ze)
+path := trace(InSpace(c, xl, yl, zl).p over u in (0deg, 90deg))
+"));
+    let i = e.map.ent_named("path").unwrap();
+    assert_eq!(i.kind, gcs_core::model::EntKind::Traced);
+    for q in gcs_core::overview::traced_polyline(&e.sketch, i.i(), 1.0) {
+        assert!((q[0].hypot(q[1]) - 30.0).abs() < 1e-6 && (q[2] - 5.0).abs() < 1e-6, "{q:?}");
+    }
+}
+
+/// And no more than the constants: a number of the file that is an unknown is a traced body's
+/// only through a formal, refused as a drawn definition's is.
+#[test]
+fn a_traced_body_reads_no_unknown_of_its_file() {
+    let e = build("\
+unit mm
+use std
+param arm: Length hint(30mm)
+component Fam(o: point, u: Angle) {
+  p := point(x: o.x + arm * cos(u), y: o.y + arm * sin(u))
+}
+in std.front {
+  o := point
+  fix((0, 0)) o
+}
+path := trace(Fam(o, u: 0deg).p over u in (0deg, 90deg))
+");
+    assert!(e.errors().any(|d| d.code.as_str() == "E103"
+        && d.message.contains("`arm` is not something this curve can read")), "{:?}", e.diags);
+}
+
 /// A formal or a number of the body by the name of a constant hides it: what the call hands in,
 /// and what the body says, is what it reads.
 #[test]
