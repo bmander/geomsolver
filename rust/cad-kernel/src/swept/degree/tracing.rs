@@ -1,0 +1,917 @@
+//! The whole trim network of a sweep, from discovery to closed wires.
+//!
+//! Lines along the three axes find which generators the boundary shows
+//! next to each other. Each such pair is solved and continued to where it
+//! ends, the ends are met with their neighbours, and what is still loose is
+//! sought again from other lines with other steps. Every accepted station
+//! solves the original equations, whichever search proposed it. Lengths of
+//! steps and reaches are millimetres, for models measured in them.
+use super::{
+    Envelope,
+    Generator::{self, Edge, End, Face, Start},
+    Hit, Network, Seam, SeamKind,
+};
+use crate::{
+    topo::Brep,
+    trajectory::Trajectory,
+    util::{
+        clock::{timed, Instant},
+        par,
+        space::*,
+    },
+    KernelError, V,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    f64::consts::TAU,
+};
+
+/// The stations of every arc, and how arcs meet and bound regions.
+pub type Tracing = (Vec<Vec<Seam>>, Network);
+
+macro_rules! say {
+    ($($x:tt)*) => { if crate::timing() { eprintln!($($x)*) } };
+}
+
+/// The closed trims of the solid `tool` passes through over [0, 1], from
+/// `intervals` search cells in time. `allowance` is what the source's own
+/// edges may be off its faces, in model units.
+pub fn trims(tool: &Brep, path: &Trajectory, intervals: usize, allowance: f64) -> Result<Tracing, KernelError> {
+    let now = Instant::now();
+    let envelope = |n: usize| Envelope::new(tool, path, [0., 1.], n)?.with_source_uncertainty(allowance);
+    let env = timed("index", || envelope(intervals))?;
+    let mut best = finish_tracing(&env, discover(&env, PRIMARY, None)?)?;
+    report_closure("Primary", &best, now);
+    if let Some(region) = Region::around_open_ends(&best) {
+        let local = discover(&env, RETRIES[0], Some(&region)).and_then(|trial| exchange(&env, &best, trial));
+        match local {
+            Ok(Some(closed)) if score(&closed.1) == (0, 0) => {
+                best = closed;
+                report_closure("Local retry", &best, now);
+            }
+            _ => say!("Local search incomplete, retrying full grid"),
+        }
+    }
+    for config in RETRIES {
+        if score(&best.1) == (0, 0) {
+            break;
+        }
+        let retry = || {
+            let index;
+            let search = if config.bins == PRIMARY.bins {
+                &env
+            } else {
+                index = envelope(intervals * config.bins / PRIMARY.bins)?;
+                &index
+            };
+            exchange(&env, &best, discover(search, config, None)?)
+        };
+        match retry() {
+            Ok(Some(next)) => {
+                best = next;
+                report_closure("Improved", &best, now);
+            }
+            Ok(None) => say!("No improvement in final closure"),
+            Err(error) => say!("Independent tracing failed, retaining prior trims. {error}"),
+        }
+    }
+    let (ends, wires) = score(&best.1);
+    if (ends, wires) != (0, 0) {
+        return Err(KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open")));
+    }
+    canonicalize(best)
+}
+
+// The cap coordinates are shared even if the returning face has a
+// different inverse time. Keep separate periodic lifts and real visits.
+pub fn same_lift(a: Hit, b: Hit) -> bool {
+    a.generator == b.generator
+        && a.args
+            .into_iter()
+            .zip(b.args)
+            .all(|(x, y)| (x - y).abs() <= 4096. * f64::EPSILON * x.abs().max(y.abs()).max(1.))
+        && dot(a.normal, b.normal) > 1. - 1e-12
+}
+
+// A two-station tangent can collapse when both ends are clipped to
+// the same vertex. Remove only a singleton edge wire with identical
+// edge parameters and no interior samples. Its incident face must
+// continue through that vertex in the very same material chart.
+pub fn canonicalize((mut paths, mut net): Tracing) -> Result<Tracing, KernelError> {
+    let mut remove = BTreeSet::new();
+    for wire in &net.wires {
+        let [u] = wire.uses.as_slice() else { continue };
+        if !wire.closed || !matches!(wire.generator, Edge(_)) {
+            continue;
+        }
+        let i = u.arc;
+        let [a, b] = paths[i].as_slice() else {
+            continue;
+        };
+        let [Some(j), Some(k)] = net.ends[i] else {
+            continue;
+        };
+        let (v, fan) = &mut net.vertices[j];
+        let edge = u.side;
+        let face = 1 - edge;
+        if j != k
+            || a.kind != SeamKind::Tangent
+            || b.kind != a.kind
+            || a.point != v.point
+            || b.point != v.point
+            || a.sides[edge].args != b.sides[edge].args
+            || !matches!(a.sides[face].generator, Face(_))
+            || !same_lift(a.sides[face], b.sides[face])
+            || fan.len() != 4
+        {
+            continue;
+        }
+        let Some(m) = fan.iter().position(|z| z.arc == i && z.side == face) else {
+            continue;
+        };
+        if fan[(m + 1) % 4].arc != i
+            || !same_lift(v.sectors[m], v.sectors[(m + 2) % 4])
+            || fan[(m + 2) % 4].arc == fan[(m + 3) % 4].arc
+        {
+            continue;
+        }
+        fan.rotate_left(m);
+        v.sectors.rotate_left(m);
+        fan.drain(..2);
+        v.sectors.drain(..2);
+        remove.insert(i);
+    }
+    if !remove.is_empty() {
+        let mut map = vec![0; paths.len()];
+        for &i in remove.iter().rev() {
+            paths.remove(i);
+            net.ends.remove(i);
+        }
+        for (next, old) in (0..map.len()).filter(|i| !remove.contains(i)).enumerate() {
+            map[old] = next;
+        }
+        for (_, fan) in &mut net.vertices {
+            for u in fan {
+                u.arc = map[u.arc];
+            }
+        }
+        for w in &mut net.wires {
+            w.uses.retain(|u| !remove.contains(&u.arc));
+            for u in &mut w.uses {
+                u.arc = map[u.arc];
+            }
+        }
+        net.wires.retain(|w| !w.uses.is_empty());
+        paths = net.clipped(&paths)?;
+        say!("Contracted {} collapsed tangent loops", remove.len());
+    }
+    for (v, fan) in &net.vertices {
+        for (k, u) in fan.iter().enumerate() {
+            let p = &mut paths[u.arc];
+            let tip = if u.last { p.last_mut() } else { p.first_mut() }.unwrap();
+            for j in 0..2 {
+                let sector = v.sectors[(k + j) % fan.len()];
+                let h = &mut tip.sides[u.side ^ j];
+                if matches!(sector.generator, Start(_) | End(_))
+                    && h.args[2] == sector.args[2]
+                    && same_lift(*h, sector)
+                {
+                    *h = sector;
+                }
+            }
+        }
+    }
+    Ok((paths, net))
+}
+
+fn report_closure(label: &str, (paths, net): &Tracing, start: Instant) {
+    let (ends, wires) = score(net);
+    say!(
+        "{label} after branch ordering in {:?}, {ends} open ends, {wires} open wires",
+        start.elapsed()
+    );
+    if ends != 0 {
+        let mut pairs = BTreeMap::new();
+        for (path, tips) in paths.iter().zip(&net.ends) {
+            let mut pair = path[0].sides.map(|h| h.generator);
+            pair.sort();
+            for _ in tips.iter().filter(|end| end.is_none()) {
+                *pairs.entry(pair).or_insert(0usize) += 1;
+            }
+        }
+        say!("Open ends by generator pair {pairs:?}");
+    }
+}
+
+// Compare only clipped, branch-ordered networks. A grid can appear to
+// resolve many ends which local continuation would have closed anyway.
+// See cad-kernel/lean/TrimRetry.lean.
+pub fn score(net: &Network) -> (usize, usize) {
+    (
+        net.ends
+            .iter()
+            .flatten()
+            .filter(|end| end.is_none())
+            .count(),
+        net.wires.iter().filter(|wire| !wire.closed).count(),
+    )
+}
+
+pub fn improves(best: &Network, candidate: &Network) -> bool {
+    score(candidate) < score(best)
+}
+
+fn finish_tracing(env: &Envelope, (mut paths, mut net): Tracing) -> Result<Tracing, KernelError> {
+    if score(&net).0 != 0 {
+        net = timed("complete", || env.complete(&mut paths, net, PRIMARY.reach))?;
+        if score(&net).0 != 0 {
+            net = timed("close_intervals", || {
+                env.close_intervals(&mut paths, net, PRIMARY.reach)
+            })?;
+        }
+    }
+    // A closed permutation may still take the wrong branch at a diagonal return.
+    net = timed("resolve_branch_order", || {
+        env.resolve_branch_order(&mut paths, net)
+    })?;
+    Ok((net.clipped(&paths)?, net))
+}
+
+fn exchange(env: &Envelope, best: &Tracing, other: Tracing) -> Result<Option<Tracing>, KernelError> {
+    let (alt, net) = finish_tracing(env, other)?;
+    // Keep whole components between matching stars. A sparse grid can
+    // miss an entire component, so never replace the whole tracing just
+    // because it has fewer loose ends.
+    let (mut paths, current) = best.clone();
+    let merged = timed("reconcile", || env.reconcile(&mut paths, current, &alt, &net))?;
+    if !improves(&best.1, &merged) {
+        return Ok(None);
+    }
+    // Both sides have already been ordered. Check the new interfaces,
+    // including any newly enabled return, before committing the exchange.
+    let merged = env.resolve_branch_order(&mut paths, merged)?;
+    if !improves(&best.1, &merged) {
+        return Ok(None);
+    }
+    Ok(Some((merged.clipped(&paths)?, merged)))
+}
+
+// Change the discovery rays and the predictor steps, keeping the
+// trajectory, source uncertainty and geometric acceptance tests fixed.
+#[derive(Copy, Clone)]
+struct Sampling {
+    bins: usize, // relative to the primary index, in sixths
+    phase: [f64; 2],
+    walk: [f64; 3], // initial, maximum, minimum step (mm)
+    branch: [f64; 3],
+    reach: f64,
+}
+const PRIMARY: Sampling = Sampling {
+    bins: 6,
+    phase: [0.413, 0.637],
+    walk: [0.25, 0.35, 0.001],
+    branch: [0.01, 0.26, 0.0004],
+    reach: 0.01,
+};
+const RETRIES: [Sampling; 5] = [
+    Sampling {
+        bins: 6,
+        phase: [0.263, 0.334],
+        walk: [0.13, 0.18, 0.0012],
+        branch: [0.012, 0.35, 0.0003],
+        reach: 0.008,
+    },
+    Sampling {
+        bins: 6,
+        phase: [0.819, 0.131],
+        walk: [0.21, 0.25, 0.00016],
+        branch: [0.006, 0.18, 0.00012],
+        reach: 0.018,
+    },
+    Sampling {
+        bins: 9,
+        phase: [0.771, 0.823],
+        walk: [0.27, 0.42, 0.00032],
+        branch: [0.009, 0.28, 0.00032],
+        reach: 0.012,
+    },
+    Sampling {
+        bins: 8,
+        phase: [0.313, 0.951],
+        walk: [0.35, 0.45, 0.001],
+        branch: [0.009, 0.26, 0.0004],
+        reach: 0.01,
+    },
+    Sampling {
+        bins: 6,
+        phase: [0.572, 0.232],
+        walk: [0.18, 0.30, 0.001],
+        branch: [0.017, 0.16, 0.0006],
+        reach: 0.005,
+    },
+];
+// Restrict *starts* only. Continue each proposed arc to its natural
+// endpoints. The sparse trial is never used as a replacement network:
+// exchange requires whole components bounded by compatible stars.
+pub struct Region {
+    pairs: BTreeSet<[Generator; 2]>,
+    centers: Vec<V>,
+}
+
+impl Region {
+    pub fn around_open_ends((paths, net): &Tracing) -> Option<Self> {
+        let count = score(net).0;
+        if !(1..=32).contains(&count) {
+            return None;
+        }
+        let mut centers = vec![];
+        let mut arcs = BTreeSet::new();
+        for (i, ends) in net.ends.iter().enumerate() {
+            for (k, end) in ends.iter().enumerate() {
+                if end.is_none() {
+                    arcs.insert(i);
+                    centers.push(if k == 0 {
+                        paths[i][0].point
+                    } else {
+                        paths[i].last()?.point
+                    });
+                }
+            }
+        }
+        // One hop reaches the other arms of the first anchor, the
+        // next supplies context for the continuation at those arms.
+        // A fixed spatial crop can miss the far end of a long arc.
+        for _ in 0..2 {
+            let mut next = arcs.clone();
+            for i in arcs {
+                for &v in net.ends[i].iter().flatten() {
+                    for u in &net.vertices[v].1 {
+                        next.insert(u.arc);
+                    }
+                }
+            }
+            arcs = next;
+        }
+        let pairs = arcs.iter().map(|&i| Self::key(paths[i][0].sides)).collect();
+        Some(Self { pairs, centers })
+    }
+    fn key(sides: [Hit; 2]) -> [Generator; 2] {
+        let mut a = sides.map(|q| q.generator);
+        a.sort();
+        a
+    }
+    // One grid pitch around a tip also admits a missing generator
+    // pair that does not yet exist in the primary network.
+    pub fn contains(&self, p: V, sides: [Hit; 2]) -> bool {
+        self.pairs.contains(&Self::key(sides)) || self.centers.iter().any(|&q| norm(sub(p, q)) < 1.)
+    }
+}
+
+fn discover(env: &Envelope, cfg: Sampling, region: Option<&Region>) -> Result<Tracing, KernelError> {
+    let mut found = BTreeSet::new();
+    let mut seeds = Vec::new();
+    // Lines a unit apart over all the tool can reach.
+    let (low, high) = env.reach();
+    let lo = low.map(|x| x.floor() - 1.);
+    let nx = [0, 1, 2].map(|k| (high[k].ceil() + 1. - lo[k]) as usize);
+    for axis in 0..3 {
+        let start = Instant::now();
+        let mut dir = [0.; 3];
+        dir[axis] = 1.;
+        let (j, k) = ((axis + 1) % 3, (axis + 2) % 3);
+        let rows = par::indices(nx[j] * nx[k], |i| {
+            let mut o = lo;
+            o[j] += (i % nx[j]) as f64 + cfg.phase[0];
+            o[k] += (i / nx[j]) as f64 + cfg.phase[1];
+            env.section(o, dir)
+                .or_else(|_| {
+                    o[j] += 0.001;
+                    env.section(o, dir)
+                })
+        })
+        .into_iter()
+        .collect::<Result<Vec<_>, KernelError>>()?;
+        let mut volume = 0.;
+        let mut count = 0;
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.len() % 2, 0);
+            for pair in row.chunks_exact(2) {
+                assert!(pair[0].normal[axis] < 0. && pair[1].normal[axis] > 0.);
+                volume += pair[1].distance - pair[0].distance;
+            }
+            count += row.len();
+            for &a in row {
+                found.insert(a.generator);
+                for offset in [1, nx[j]] {
+                    if i < offset || (offset == 1 && i % nx[j] == 0) {
+                        continue;
+                    }
+                    for &b in &rows[i - offset] {
+                        let join = matches!(
+                            (a.generator, b.generator),
+                            (Face(_), Edge(_)) | (Edge(_), Face(_))
+                        );
+                        if (!join && dot(a.normal, b.normal) > 0.998 && a.generator == b.generator)
+                            || (a.generator == b.generator && (a.args[2] - b.args[2]).abs() < 0.002)
+                            || a.normal[axis] * b.normal[axis] < 0.
+                            || (a.distance - b.distance).abs() > 2.
+                        {
+                            continue;
+                        }
+                        if region
+                            .is_none_or(|r| r.contains(scale(add(a.point, b.point), 0.5), [a, b]))
+                        {
+                            seeds.push([a, b]);
+                        }
+                    }
+                }
+            }
+        }
+        say!(
+            "axis {axis} {} sections {count} exposed hits volume {volume} in {:?}",
+            rows.len(),
+            start.elapsed()
+        );
+    }
+    say!(
+        "{} visible generators, {} starting pairs",
+        found.len(),
+        seeds.len()
+    );
+    timed("trace", || trace(env, &seeds, cfg, region))
+}
+
+// Follow regular arcs independently for each pair of generators.
+// The end of a trace is a limit of continuation, not a model vertex.
+// A shared label pair can support unrelated intersection curves,
+// including both a tangency and a later transverse return.
+fn same_visit(a: &Seam, b: &Seam) -> bool {
+    a.kind == b.kind
+        && dot(a.tangent, b.tangent).abs() > 0.95
+        && [0, 1].into_iter().any(|swap| {
+            (0..2).all(|k| {
+                let (l, r) = (a.sides[k], b.sides[k ^ swap]);
+                l.generator == r.generator
+                    && (l.args[2] - r.args[2]).abs() < 0.004
+                    && dot(l.normal, r.normal) > 0.94
+            })
+        })
+}
+
+fn follow(
+    env: &Envelope,
+    seeds: &[[Hit; 2]],
+    mut near: Vec<Seam>,
+    cfg: Sampling,
+) -> (Vec<Vec<Seam>>, usize) {
+    let mut paths = Vec::new();
+    let mut failed = 0;
+    for &[a, b] in seeds {
+        let p = scale(add(a.point, b.point), 0.5);
+        if near.iter().any(|s| norm(sub(s.point, p)) < 0.65) {
+            continue;
+        }
+        let candidate = match (a.generator, b.generator) {
+            (Start(i) | End(i), Face(j)) if i == j => env.cap_contact(a, p),
+            (Face(i), Start(j) | End(j)) if i == j => env.cap_contact(b, p),
+            (Face(i), Face(j)) if i != j && (a.args[2] - b.args[2]).abs() < 0.04 => {
+                env.smooth([a, b], p)
+            }
+            (Edge(_), Face(_)) => env.join(a, b, p),
+            (Face(_), Edge(_)) => env.join(b, a, p),
+            _ if (a.args[2] - b.args[2]).abs() < 0.05 => env.boundary([a, b], p),
+            _ => Ok(None),
+        };
+        let candidate = match candidate {
+            Ok(None) if dot(a.normal, b.normal) < 0.999999995 => env.intersect([a, b], p),
+            other => other,
+        };
+        let seed = match candidate {
+            Ok(Some(s)) if norm(sub(p, s.point)) < 2. => s,
+            Err(_) => {
+                failed += 1;
+                continue;
+            }
+            _ => continue,
+        };
+        if near
+            .iter()
+            .any(|s| norm(sub(s.point, seed.point)) < 0.15 && same_visit(s, &seed))
+        {
+            continue;
+        }
+        let mut points = vec![seed];
+        for sign in [-1., 1.] {
+            let mut s = seed;
+            let mut ds = cfg.walk[0];
+            for _ in 0..1200 {
+                match env.advance(s, sign * ds) {
+                    Ok(Some(q)) => {
+                        if norm(sub(q.point, seed.point)) < ds * 0.5
+                            || near.iter().any(|old| {
+                                norm(sub(old.point, q.point)) < ds * 0.5 && same_visit(old, &q)
+                            })
+                        {
+                            break;
+                        }
+                        s = q;
+                        points.push(q);
+                        ds = (ds * 1.4).min(cfg.walk[1]);
+                    }
+                    Ok(None) | Err(_) if ds > cfg.walk[2] => {
+                        ds *= 0.5;
+                    }
+                    Err(_) => {
+                        failed += 1;
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+            if sign < 0. {
+                points.reverse()
+            }
+        }
+
+        near.extend_from_slice(&points);
+        paths.push(points);
+    }
+    (paths, failed)
+}
+
+fn trace(
+    env: &Envelope,
+    seeds: &[[Hit; 2]],
+    cfg: Sampling,
+    region: Option<&Region>,
+) -> Result<Tracing, KernelError> {
+    let mut groups = BTreeMap::new();
+    for &[a, b] in seeds {
+        let mut key = [a.generator, b.generator];
+        key.sort();
+        groups.entry(key).or_insert_with(Vec::new).push([a, b]);
+    }
+    let mut known = BTreeMap::<_, Vec<Seam>>::new();
+    let mut traces = Vec::new();
+    let mut junction_errors = 0;
+    for pass in 0..6 {
+        let items = std::mem::take(&mut groups).into_iter().collect::<Vec<_>>();
+        let batch = par::indices(items.len(), |i| {
+            let (key, seeds) = &items[i];
+            follow(env, seeds, known.get(key).cloned().unwrap_or_default(), cfg)
+        });
+        let mut endpoints = Vec::new();
+        for ((key, _), (paths, _)) in items.iter().zip(&batch) {
+            for path in paths {
+                known.entry(*key).or_default().extend_from_slice(path);
+                if path.len() > 1 {
+                    endpoints.push(path[0]);
+                    endpoints.push(*path.last().unwrap());
+                }
+            }
+        }
+        if let Some(r) = region {
+            endpoints.retain(|s| r.contains(s.point, s.sides));
+        }
+        traces.extend(batch);
+        say!("pass {pass} {} endpoints", endpoints.len());
+        if pass == 5 || endpoints.is_empty() {
+            break;
+        }
+        // Around a trace end, sample a small transverse circle to
+        // discover the generators across the junction. The samples
+        // are starts only. Continuation solves both generators again.
+        let starts = par::indices(endpoints.len(), |i| {
+            let s = endpoints[i];
+            let d = unit(add(s.sides[0].normal, s.sides[1].normal));
+            let mut ring = Vec::<Hit>::new();
+            let mut errors = 0;
+            for k in 0..10 {
+                let a = (k as f64 + 0.23) * TAU / 10.;
+                let p = add(
+                    s.point,
+                    add(
+                        scale(s.tangent, 0.04 * a.cos()),
+                        scale(cross(d, s.tangent), 0.04 * a.sin()),
+                    ),
+                );
+                let result = env
+                    .section(p, d)
+                    .or_else(|_| env.section(p, unit(add(d, scale(s.tangent, 0.17)))));
+                if let Ok(hits) = result {
+                    for h in hits {
+                        if h.distance.abs() < 0.17
+                            && dot(d, h.normal) > 0.
+                            && !ring.iter().any(|q| {
+                                q.generator == h.generator && (q.args[2] - h.args[2]).abs() < 0.002
+                            })
+                        {
+                            ring.push(h)
+                        }
+                    }
+                } else {
+                    errors += 1;
+                }
+            }
+            (ring, errors)
+        });
+        for (ring, errors) in starts {
+            junction_errors += errors;
+            for (i, &a) in ring.iter().enumerate() {
+                for &b in &ring[..i] {
+                    let mut key = [a.generator, b.generator];
+                    key.sort();
+                    if region.is_none_or(|r| r.contains(scale(add(a.point, b.point), 0.5), [a, b]))
+                    {
+                        groups.entry(key).or_insert_with(Vec::new).push([a, b]);
+                    }
+                }
+            }
+        }
+    }
+    let mut failed = traces.iter().map(|(_, n)| n).sum::<usize>();
+    let mut paths: Vec<_> = traces
+        .into_iter()
+        .flat_map(|(paths, _)| paths)
+        .filter(|p| p.len() > 1)
+        .collect();
+    for p in &mut paths {
+        if let Some(n) = env.circuit_end(p) {
+            p.truncate(n);
+            p.push(p[0]);
+        }
+    }
+    let net = timed("recover", || recover(env, &mut paths, &mut failed, cfg, region))?;
+    let net = timed("split_circuits", || env.split_circuits(&mut paths, net))?;
+    let net = timed("bridge_short_trims", || {
+        env.bridge_short_trims(&mut paths, net, cfg.reach)
+    })?;
+    let net = timed("split_contacts", || env.split_contacts(&mut paths, net))?;
+    let net = timed("complete_circles", || env.complete_circles(&mut paths, net))?;
+    say!("{failed} trace errors and {junction_errors} junction probe errors");
+    Ok((net.clipped(&paths)?, net))
+}
+
+// Two branches can share their generators and a terminal point,
+// for example when an edge meets itself at two different times.
+// At a common endpoint compare directed departures as well.
+fn repeats(p: &[Seam], v: &[Seam]) -> bool {
+    if p[0].kind != v[0].kind {
+        return false;
+    }
+    for i in [0, p.len() - 1] {
+        for j in [0, v.len() - 1] {
+            let a = p[i];
+            let b = v[j];
+            let turn = if (i == 0) == (j == 0) { 1. } else { -1. };
+            if norm(sub(a.point, b.point)) >= 0.001 || turn * dot(a.tangent, b.tangent) < 0.8 {
+                continue;
+            }
+            if [0, 1].into_iter().any(|swap| {
+                (0..2).all(|k| {
+                    let l = a.sides[k];
+                    let r = b.sides[k ^ swap];
+                    l.generator == r.generator && (l.args[2] - r.args[2]).abs() < 0.0005
+                })
+            }) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// The reverse continuation may reach a missing corner that the first
+// pass missed. A common start alone doesn't tell which trace to keep.
+// Recompute the incidence graph and require a strict gain, preserving
+// all earlier assignments on every other arc.
+fn resolve_alternatives(
+    env: &Envelope,
+    paths: &mut [Vec<Seam>],
+    mut net: Network,
+    alternatives: Vec<(usize, Vec<Seam>)>,
+    r: f64,
+) -> Network {
+    let mut changed = 0;
+    for (i, mut candidate) in alternatives {
+        let ends = net.ends[i];
+        if ends.iter().all(Option::is_some) {
+            continue;
+        }
+        let tip = |p: &[Seam], k: usize| p[if k == 0 { 0 } else { p.len() - 1 }].point;
+        if !(0..2).any(|j| {
+            // The new endpoint needs an unassigned neighbour.
+            let x = tip(&candidate, j);
+            (0..2).all(|k| norm(sub(x, tip(&paths[i], k))) > 0.001)
+                && paths.iter().enumerate().any(|(l, q)| {
+                    l != i
+                        && (0..2).any(|k| net.ends[l][k].is_none() && norm(sub(x, tip(q, k))) < r)
+                })
+        }) {
+            continue;
+        }
+        std::mem::swap(&mut paths[i], &mut candidate);
+        if let Ok(next) = env.sew_with_returns(paths, r, 8. * r) {
+            let gain = next.ends[i].iter().flatten().count() > ends.iter().flatten().count();
+            if gain
+                && net
+                    .ends
+                    .iter()
+                    .zip(&next.ends)
+                    .enumerate()
+                    .all(|(j, (a, b))| i == j || (0..2).all(|k| a[k].is_none() || b[k].is_some()))
+            {
+                net = next;
+                changed += 1;
+                continue;
+            }
+        }
+        std::mem::swap(&mut paths[i], &mut candidate);
+    }
+    say!(
+        "retained {changed} alternate continuations, {} closed, {} open",
+        net.wires.iter().filter(|w| w.closed).count(),
+        net.wires.iter().filter(|w| !w.closed).count()
+    );
+    net
+}
+
+// Recover branches missed by the longer initial steps. Predictions
+// only seed continuation. Every station is solved and clipped again.
+fn recover(
+    env: &Envelope,
+    paths: &mut Vec<Vec<Seam>>,
+    failed: &mut usize,
+    cfg: Sampling,
+    region: Option<&Region>,
+) -> Result<Network, KernelError> {
+    let now = Instant::now();
+    let key = |s: &Seam| {
+        let mut k = s.sides.map(|h| h.generator);
+        k.sort();
+        k
+    };
+    let r = cfg.reach;
+    let mut pass = 0;
+    let mut cache = BTreeMap::new();
+    let mut attempted = BTreeSet::new();
+    let mut alternatives = Vec::new();
+    loop {
+        let net = timed("sew", || env.sew_with_returns(paths, r, 8. * r))?;
+        let closed = net.wires.iter().filter(|w| w.closed).collect::<Vec<_>>();
+        say!(
+            "r={r} {:?} vertices {}, solved {} of {} ends, {} closed loops ({} uses), {} open",
+            now.elapsed(),
+            net.vertices.len(),
+            net.ends.iter().flatten().filter(|v| v.is_some()).count(),
+            net.ends.len() * 2,
+            closed.len(),
+            closed.iter().map(|w| w.uses.len()).sum::<usize>(),
+            net.wires.len() - closed.len()
+        );
+        if pass == 5 || net.wires.len() == closed.len() {
+            return Ok(resolve_alternatives(env, paths, net, alternatives, r));
+        }
+        let mut starts = timed("departures", || env.departures(paths, &net, r));
+        if pass == 0 {
+            starts.extend(env.cap_seeds(paths));
+        }
+        // Cap rims can expose a new neighboring chart on the final
+        // recovery passes. Only new ends pay for a visibility search.
+        {
+            let tips = paths
+                .iter()
+                .enumerate()
+                .flat_map(|(i, p)| {
+                    [p[0], *p.last().unwrap()]
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(k, s)| {
+                            net.ends[i][*k].is_none()
+                                && region.is_none_or(|r| r.contains(s.point, s.sides))
+                        })
+                        .map(|(k, s)| ((i, k), s))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            // Proposals depend only on a fixed arc end. Retest them
+            // against the changing network without repeating the search.
+            let fresh = tips
+                .iter()
+                .filter(|(id, _)| !cache.contains_key(id))
+                .collect::<Vec<_>>();
+            let proposals = timed("reveal", || {
+                par::indices(fresh.len(), |i| env.reveal(fresh[i].1, r))
+            });
+            for ((id, _), v) in fresh.into_iter().zip(proposals) {
+                cache.insert(*id, v);
+            }
+            let collected = tips.iter().map(|(id, _)| cache[id].iter().copied());
+            let n_starts = starts.len();
+            for s in collected.into_iter().flatten() {
+                if starts.iter().any(|p| {
+                    key(p) == key(&s) && norm(sub(p.point, s.point)) < 0.04 && same_visit(p, &s)
+                }) {
+                    continue;
+                }
+                if paths.iter().any(|p| {
+                    key(&p[0]) == key(&s)
+                        && p.iter()
+                            .any(|pt| norm(sub(pt.point, s.point)) < 0.015 && same_visit(pt, &s))
+                }) {
+                    continue;
+                }
+                starts.push(s);
+            }
+            say!("extra proposed {}", starts.len() - n_starts);
+        }
+        // The path list only grows. An identical start can only repeat
+        // a previously traced or already rejected branch.
+        starts.retain(|s| {
+            region.is_none_or(|r| r.contains(s.point, s.sides))
+                && attempted.insert((
+                    s.sides.map(|h| {
+                        (
+                            h.generator,
+                            h.args.map(f64::to_bits),
+                            h.normal.map(f64::to_bits),
+                        )
+                    }),
+                    s.point.map(f64::to_bits),
+                    s.tangent.map(f64::to_bits),
+                    s.kind as u8,
+                ))
+        });
+        let batch = par::indices(starts.len(), |i| {
+            let mut errors = 0;
+            let seed = starts[i];
+            let mut v = vec![seed];
+            for dir in [-1., 1.] {
+                let mut s = seed;
+                let mut ds = cfg.branch[0];
+                for _ in 0..1200 {
+                    match env.advance(s, dir * ds) {
+                        Ok(Some(q)) => {
+                            if norm(sub(q.point, seed.point)) < 0.4 * ds {
+                                break;
+                            }
+                            s = q;
+                            v.push(q);
+                            ds = (1.5 * ds).min(cfg.branch[1]);
+                        }
+                        _ if ds > cfg.branch[2] => ds *= 0.5,
+                        Err(_) => {
+                            errors += 1;
+                            break;
+                        }
+                        Ok(None) => break,
+                    }
+                }
+                if dir < 0. {
+                    v.reverse()
+                }
+            }
+            (v, errors)
+        });
+        let mut added = 0;
+        for (v, errors) in batch {
+            *failed += errors;
+            if v.len() <= 1 {
+                continue;
+            }
+
+            if let Some(i) = paths
+                .iter()
+                .position(|p| key(&p[0]) == key(&v[0]) && repeats(p, &v))
+            {
+                alternatives.push((i, v));
+                continue;
+            }
+            paths.push(v);
+            added += 1
+        }
+        say!("{} proposed {added} added pass {pass}", starts.len());
+        if added == 0 {
+            return Ok(resolve_alternatives(env, paths, net, alternatives, r));
+        }
+        pass += 1;
+    }
+}
+
+impl Envelope<'_> {
+    /// A box that holds the tool at every pose the search has.
+    fn reach(&self) -> (V, V) {
+        let b = self.tool.bounds();
+        let mut out = ([f64::MAX; 3], [f64::MIN; 3]);
+        for (_, m) in &self.poses {
+            for i in 0..8 {
+                let p = m.point([0, 1, 2].map(|k| if i >> k & 1 == 0 { b.0[k] } else { b.1[k] }));
+                for k in 0..3 {
+                    out.0[k] = out.0[k].min(p[k]);
+                    out.1[k] = out.1[k].max(p[k]);
+                }
+            }
+        }
+        out
+    }
+}

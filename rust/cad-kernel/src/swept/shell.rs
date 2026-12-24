@@ -9,7 +9,7 @@
 //! fitted and mended afterwards, so no face is ever cut by another.
 //!
 //! Lengths of fits are in the units of the model.
-use super::degree::{Generator, Network, Seam};
+use super::degree::{self, Generator, Network, Seam};
 use crate::{
     topo::Brep,
     trajectory::Trajectory,
@@ -43,6 +43,23 @@ use std::collections::BTreeMap;
 
 /// How near a sheet is held to the exact boundary.
 const NEAR: f64 = 3e-4;
+
+/// Cells of time the search for trims starts from.
+const INTERVALS: usize = 192;
+
+/// The solid `tool` passes through as `path` runs over [0, 1]. `allowance`
+/// is what the edges of the source may be off its faces, in model units.
+pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelError> {
+    let aligned;
+    let tool = if allowance > 0. {
+        aligned = degree::align_insets(tool.clone(), allowance)?;
+        &aligned
+    } else {
+        tool
+    };
+    let (arcs, net) = timed("trims", || degree::tracing::trims(tool, path, INTERVALS, allowance))?;
+    build(tool, path, arcs, &net)
+}
 
 /// The solid `tool` passes through as `path` runs over [0, 1], from the
 /// trims `degree` traced: the stations of each arc and the closed wires

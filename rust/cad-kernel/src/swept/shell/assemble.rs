@@ -165,6 +165,17 @@ impl Union {
     }
 }
 
+/// What is written of a coordinate: whole billionths. That moves nothing
+/// by more than a millionth of what a sheet is held to, and a file of it is
+/// a quarter smaller than one of every bit.
+fn short(x: f64) -> f64 {
+    (x * 1e9).round() / 1e9 + 0.
+}
+
+fn all(knots: &[f64]) -> Vec<f64> {
+    knots.iter().map(|&x| short(x)).collect()
+}
+
 pub fn brep(
     src: &Source,
     traced: &[Vec<Seam>],
@@ -303,7 +314,7 @@ pub fn brep(
         spread = spread.max(distance(mean[&union.root(k)], lines[a][s].point));
     }
     let mut b = Editor::new();
-    let vertex: BTreeMap<usize, _> = mean.iter().map(|(k, p)| (*k, b.vertex(*p))).collect();
+    let vertex: BTreeMap<usize, _> = mean.iter().map(|(k, p)| (*k, b.vertex(p.map(short)))).collect();
     let keys: Vec<_> = stretches.keys().copied().collect();
     let curves = crate::util::par::indices(keys.len(), |i| {
         let (a, lo, hi) = keys[i];
@@ -391,9 +402,9 @@ pub fn brep(
             let g = |i: usize| lines[k.0][0].sides[i].generator;
             eprintln!("stretch {k:?} between {:?} {:?} used by {:?}", g(0), g(1), sides.iter().map(|s| faces[s.face].0.piece.generator).collect::<Vec<_>>());
         }
-        let part = |f: &dyn Fn(&Wide) -> V| Curve::BSpline(Arc::new(BSpline::of(3, basis.knots.clone(), poles.iter().map(f).collect(), None, false)));
+        let part = |f: &dyn Fn(&Wide) -> V| Curve::BSpline(Arc::new(BSpline::of(3, all(&basis.knots), poles.iter().map(|p| f(p).map(short)).collect(), None, false)));
         let ends = [k.1, k.2].map(|s| vertex[&union.root(key[&(k.0, s)])]);
-        let span = [basis.knots[0], basis.knots[basis.knots.len() - 1]];
+        let span = [basis.knots[0], basis.knots[basis.knots.len() - 1]].map(short);
         let e = b.edge(EdgeCurve::Curve(part(&|p| [p[0], p[1], p[2]])), span, ends);
         for (i, s) in sides.iter().enumerate() {
             let leaf = faces[s.face].0;
@@ -406,7 +417,10 @@ pub fn brep(
             loops[s.face][s.ring][s.place] = Some(Coedge { edge: e, reversed: s.reversed, pcurve: Pcurve::Curve(Arc::new(pcurve)) });
         }
     }
-    eprintln!("{} stretches, {odd} not used once each way, {controls} controls, miss {worst:.1e}, vertices spread {spread:.1e}", keys.len());
+    if odd > 0 {
+        return Err(KernelError::failed(format!("{odd} trims of the sweep are not used once each way")));
+    }
+    crate::timing().then(|| eprintln!("{} stretches, {controls} controls, miss {worst:.1e}, vertices spread {spread:.1e}", keys.len()));
     for ((leaf, _), rings) in faces.iter().zip(loops) {
         // Signed area of the traced rings, which leave the region on
         // their right about the outward normal.
@@ -429,16 +443,16 @@ pub fn brep(
             .collect();
         rings.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
         if rings[1..].iter().any(|r| (r.0 > 0.) == (rings[0].0 > 0.)) {
-            eprintln!("a hole of {:?} turns with its outer ring", leaf.piece.generator);
+            return Err(KernelError::failed(format!("a hole of {:?} turns with its outer ring", leaf.piece.generator)));
         }
         let reversed = rings[0].0 > 0.;
         let surface = match &leaf.sheet {
             Sheet::Moved(s) => widen::surface(s, [leaf.size[0], leaf.size[1]]),
             Sheet::Fitted(f) => {
                 let [u, v] = &f.bases;
-                let poles = f.poles.chunks(v.len()).map(|r| r.to_vec()).collect();
+                let poles = f.poles.chunks(v.len()).map(|r| r.iter().map(|p| p.map(short)).collect()).collect();
                 let frame = Frame { o: [0.; 3], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.] };
-                let net = Net::of(u.degree, v.degree, u.knots.clone(), v.knots.clone(), poles, None);
+                let net = Net::of(u.degree, v.degree, all(&u.knots), all(&v.knots), poles, None);
                 Surface::BSpline(frame, Arc::new(widen::net(&net, [1.; 2])))
             }
         };

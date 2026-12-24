@@ -1,5 +1,6 @@
 //! The boundary of the tumbling Benchy from a boat and trims that the
-//! bench's `analytical_benchy` example saved.
+//! bench's `analytical_benchy` example saved. Without `traces.csv` beside
+//! the boat its trims are traced here first.
 //! cargo run --release --example swept_shell -- NETWORK_DIR OUT_DIR
 #[path = "swept_shell/input.rs"]
 mod input;
@@ -18,9 +19,13 @@ fn main() -> Result<(), String> {
         [[0., 0., 15.], [80., 0., 15.], [120., 80., 75.], [200., 80., 75.]],
         [TAU, PI, FRAC_PI_2],
     )?;
-    let (arcs, net) = input::read(&dir);
+    let _ = cad_kernel::Context::from_vars(|k| std::env::var_os(k)).set_default();
+    let traced = std::path::Path::new(&dir).join("traces.csv").exists().then(|| input::read(&dir));
     let start = Instant::now();
-    let body = swept::shell::build(&boat, &path, arcs, &net)?;
+    let body = match traced {
+        Some((arcs, net)) => swept::shell::build(&boat, &path, arcs, &net)?,
+        None => swept::shell::sweep(&boat, &path, 5e-7)?,
+    };
     eprintln!("{} faces {} edges in {:.1?}", body.faces().len(), body.edges().len(), start.elapsed());
     report(&body);
     std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
