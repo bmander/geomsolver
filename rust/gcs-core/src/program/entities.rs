@@ -1748,6 +1748,10 @@ fn step_ends(sk: &Sketch, res: &Resolver, e: EntRef, a: &AtRef)
 fn rate_along(sk: &Sketch, g: EntRef, w: [f64; 3]) -> Result<[f64; 3], String> {
     if g.kind == EntKind::Traced {
         use crate::traced::{place_of, reading, Need};
+        // its shape is its energy's, stated after every place is stepped (#138)
+        if sk.hung_curve(g).is_some() {
+            return Err(crate::path::NO_HUNG_PATH.into());
+        }
         let at = place_of(sk, g.i(), w).ok_or("the curve has no points yet")?;
         let d = reading(sk, g.i(), at, Need::Tangent).ok_or("the curve has no run there")?.d[0];
         if !d.iter().all(|v| v.is_finite()) || crate::space::norm(d) <= 1e-12 {

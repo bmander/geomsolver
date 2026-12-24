@@ -256,6 +256,9 @@ fn what_a_rope_in_space_does_not_take_is_refused() {
     refused(&rope(&format!("{held}{post}rope touches l\n")), "E040", "a free curve in space", "touches");
     refused(&rope(&format!("{held}rope tangent l\n{post}")), "E040", "at a point of it", "tangent");
     refused(&rope(&format!("{held}f := face(rope, -> close)\n")), "E080", "drawn in no plane", "rope");
+    refused(&rope(&format!("use std\nuse std.stations\n{held}al := std.stations.Along(rope, up: std.z, \
+                            home: 0)\n")).replace("unit mm\n", ""),
+            "E103", "a free curve is no path yet", "use std.stations");
     refused(&rope(held).replace("p.z over p", "kappa^2 over (p, t, kappa)"), "E101",
             "no signed curvature", "kappa^2");
     let flat = "unit mm\nuse std\nin std.top {\n  a := point\n  b := point\n  fix((0, 0)) a\n  \
