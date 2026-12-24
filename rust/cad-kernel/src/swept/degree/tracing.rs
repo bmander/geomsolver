@@ -916,7 +916,8 @@ fn recover(
             let mut s = seed;
             let mut ds = cfg.branch[0];
             for _ in 0..1200 {
-                match env.advance(s, dir * ds) {
+                let went = env.advance(s, dir * ds);
+                match went {
                     Ok(Some(q)) => {
                         if norm(sub(q.point, seed.point)) < 0.4 * ds {
                             break;

@@ -340,9 +340,13 @@ impl Envelope<'_> {
                 .into_iter()
                 .enumerate()
             {
-                let cut = match self.probe_from(x, d, tangent, &sides, Some(&forward[k])) {
-                    Err(_) if seam.kind == SeamKind::Tangent => vec![],
-                    cut => cut?,
+                let cut = if seam.kind != SeamKind::Tangent {
+                    self.probe_from(x, d, tangent, &sides, Some(&forward[k]))?
+                } else if eps == initial {
+                    // The face alone is asked about first, below.
+                    self.balanced_probe(x, d, tangent, &sides, Some(&forward[k]))?.0.unwrap_or_default()
+                } else {
+                    self.probe_from(x, d, tangent, &sides, Some(&forward[k])).unwrap_or_default()
                 };
                 for hit in &cut {
                     for (i, side) in sides.iter().enumerate() {
@@ -381,6 +385,20 @@ impl Envelope<'_> {
             if matches!(masks, [1, 2] | [2, 1]) {
                 return Ok(Some(seam));
             }
+            // Next to where an edge moves along itself its sheet is a round
+            // thinner than any offset, and a line may show none of it. The
+            // boundary has no border: what is seen of the face right up to
+            // its trim goes on across, and only the edge is there to do so.
+            if seam.kind == SeamKind::Tangent && eps == initial {
+                let across = scale(cross(d, tangent), floor * cosine);
+                for &face in sides.iter().filter(|h| matches!(h.generator, Generator::Face(_))) {
+                    for x in [sub(point, across), add(point, across)] {
+                        if self.uncovered(x, d, tangent, &sides, face, floor)? {
+                            return Ok(Some(seam));
+                        }
+                    }
+                }
+            }
             // A transverse section can already have passed the next
             // crease. A missing witness on one side needs the same
             // refinement as a matched witness with a rotated normal.
@@ -400,20 +418,6 @@ impl Envelope<'_> {
                 break;
             }
             eps = (eps * 0.04).max(floor);
-        }
-        // Next to where an edge moves along itself its sheet is a round
-        // thinner than any offset, and a line may show none of it. The
-        // boundary has no border: what is seen of the face right up to its
-        // trim goes on across, and only the edge is there to do so.
-        if seam.kind == SeamKind::Tangent {
-            let across = scale(cross(d, tangent), floor * cosine);
-            for &face in sides.iter().filter(|h| matches!(h.generator, Generator::Face(_))) {
-                for x in [sub(point, across), add(point, across)] {
-                    if self.uncovered(x, d, tangent, face, floor)? {
-                        return Ok(Some(seam));
-                    }
-                }
-            }
         }
         Ok(None)
     }
@@ -500,6 +504,7 @@ impl Envelope<'_> {
         p: V,
         d: V,
         tangent: V,
+        near: &[Hit],
         side: Hit,
         eps: f64,
     ) -> Result<bool, KernelError> {
@@ -523,7 +528,7 @@ impl Envelope<'_> {
             }
             let mut hits = self.events_from(p, dir, None)?;
             if !reuse::balanced(&hits, dir) {
-                self.divided_events(line, &mut hits);
+                self.divided_events(line, near, &mut hits);
             }
             let over = suffix(&hits, q, dir, self.tol * 10000.);
             if reuse::balanced(&hits, dir) && over.is_some() {
@@ -634,6 +639,22 @@ impl Envelope<'_> {
         sides: &[Hit],
         forward: Option<&Forward>,
     ) -> Result<Vec<Hit>, KernelError> {
+        match self.balanced_probe(p, d, tangent, sides, forward)? {
+            (Some(cut), _) => Ok(cut),
+            (None, first) => self.section_from(p, d, first),
+        }
+    }
+
+    /// The section along the first of three tilted lines that balances. If
+    /// none does, what the straight one met.
+    fn balanced_probe(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        sides: &[Hit],
+        forward: Option<&Forward>,
+    ) -> Result<(Option<Vec<Hit>>, Option<Midpoints>), KernelError> {
         let mut first = None;
         for k in [0., 0.27, -0.49] {
             let dir = add(d, scale(tangent, k));
@@ -649,13 +670,13 @@ impl Envelope<'_> {
                 &local
             };
             if let Some(cut) = self.trim(hits, dir) {
-                return Ok(cut);
+                return Ok((Some(cut), None));
             }
             if k == 0. {
                 first = Some(pass);
             }
         }
-        self.section_from(p, d, first)
+        Ok((None, first))
     }
 }
 

@@ -517,7 +517,9 @@ impl Envelope<'_> {
         net = timed("smooth_spans", || self.smooth_spans(paths, net, reach));
         net = timed("knot_caps", || self.knot_caps(paths, net, reach));
         net = timed("knot_folds", || self.knot_folds(paths, net));
-        Ok(timed("recover_folds", || self.recover_folds(paths, net, reach)))
+        net = timed("recover_folds", || self.recover_folds(paths, net, reach));
+        // What the steps between have continued can now bound a trim.
+        Ok(timed("clip_intervals", || self.clip_intervals(paths, net, reach, true)))
     }
 }
 

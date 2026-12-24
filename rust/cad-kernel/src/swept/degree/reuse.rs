@@ -185,11 +185,21 @@ impl Envelope<'_> {
     /// cell, added to those found. An edge moving nearly along itself turns
     /// its sheet over within a small part of one, where no even spread of
     /// starts is sure to converge.
-    pub(super) fn divided_events(&self, line: Line, hits: &mut Vec<Hit>) {
-        for s in self.index.crossed(line) {
+    /// The sheets that pass by are looked at first, and the search ends once
+    /// the line balances.
+    pub(super) fn divided_events(&self, line: Line, near: &[Hit], hits: &mut Vec<Hit>) {
+        let mut cells = self.index.crossed(line);
+        cells.sort_by_key(|s| !near.iter().any(|h| h.generator == s.g));
+        for s in cells {
+            let known = hits.len();
             self.divide_edge(s, line, hits);
+            if hits.len() > known {
+                hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+                if balanced(hits, line.dir) {
+                    return;
+                }
+            }
         }
-        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
     }
 
     fn divide_edge(&self, s: &Seed, line: Line, hits: &mut Vec<Hit>) {
@@ -288,7 +298,7 @@ impl Envelope<'_> {
         let line = pass.line;
         let mut hits = self.finish_events(pass, dir);
         if !balanced(&hits, dir) {
-            self.divided_events(line, &mut hits);
+            self.divided_events(line, sides, &mut hits);
         }
         Ok(hits)
     }
