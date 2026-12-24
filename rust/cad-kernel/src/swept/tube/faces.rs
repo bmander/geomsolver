@@ -2077,11 +2077,12 @@ fn fit_graded<Row: Fn(f64) -> V + Sync>(row: &(dyn Fn(f64) -> Row + Sync),kept: 
         let most = |eu: &[f64],ev: &[f64]| eu.iter().chain(ev).fold(0f64,|m,&e| m.max(e));
         let mut worst = most(&eu,&ev);
         // (a net whose middles hold is read beside them for whole turns lost before it is kept,
-        // `nurbs::BESIDE`: by a miss far past the bar, `nurbs::WOUND`, the net otherwise as it was)
+        // `nurbs::BESIDE`, `nurbs::wound`; one that has lost none is kept as it is)
+        let middles = [most(&eu,&[]),most(&[],&ev)];
         for w in crate::nurbs::BESIDE {
             if worst > bar { break }
-            for (e,more) in [(&mut eu,across(w)),(&mut ev,along(w))] {
-                for (a,b) in e.iter_mut().zip(more) { if b > crate::nurbs::WOUND*bar { *a = b } }
+            for (e,more,middle) in [(&mut eu,across(w),middles[0]),(&mut ev,along(w),middles[1])] {
+                for (a,b) in e.iter_mut().zip(more) { if crate::nurbs::wound(b,middle,bar) { *a = b } }
             }
             worst = most(&eu,&ev);
         }

@@ -157,6 +157,7 @@ fn fitted(columns: &[&dyn Fn(f64,&[f64]) -> Result<Vec<V>,Unbuilt>],us: &mut [Ve
         let mut nets = Vec::new();
         let mut split_v = vec![false;vs.len()-1];
         let mut splits_u: Vec<Vec<bool>> = Vec::new();
+        let mut middles: Vec<[f64;2]> = Vec::new();
         for (k,column) in columns.iter().enumerate() {
             let u = &us[k];
             let mids = |x: &[f64]| -> Vec<f64> { x.windows(2).flat_map(|w| [w[0],0.5*(w[0]+w[1])]).chain(x.last().copied()).collect() };
@@ -189,6 +190,10 @@ fn fitted(columns: &[&dyn Fn(f64,&[f64]) -> Result<Vec<V>,Unbuilt>],us: &mut [Ve
                     }
                 }
             } }
+            // (the most miss halfway along `u` alone, and along `v` alone)
+            let most = |odd_u: usize,odd_v: usize| err.iter().skip(odd_v).step_by(2).flat_map(|r| r.iter().skip(odd_u).step_by(2))
+                .fold(0f64,|m,&e| m.max(e));
+            middles.push([most(1,0),most(0,1)]);
             splits_u.push(split_u);
             nets.push(net);
         }
@@ -197,19 +202,20 @@ fn fitted(columns: &[&dyn Fn(f64,&[f64]) -> Result<Vec<V>,Unbuilt>],us: &mut [Ve
                 split_v.iter().filter(|&&s| s).count(),splits_u.iter().map(|s| s.iter().filter(|&&x| x).count()).collect::<Vec<_>>());
         }
         // (closed forms whose middles hold are read beside them for whole turns lost before they are
-        // kept, `nurbs::BESIDE`: by a miss far past the bar, `nurbs::WOUND`)
-        let lost = crate::nurbs::WOUND*fit;
+        // kept, `nurbs::BESIDE`, `nurbs::wound`)
         for w in crate::nurbs::BESIDE {
             if split_v.iter().any(|&s| s) || splits_u.iter().flatten().any(|&s| s) { break }
             let beside = |x: &[f64]| -> Vec<f64> { x.windows(2).map(|p| p[0]+w*(p[1]-p[0])).collect() };
             for (k,column) in columns.iter().enumerate() {
                 let u = &us[k];
                 for (j,&v) in beside(vs).iter().enumerate() {
-                    split_v[j] |= column(v,u)?.iter().zip(u).any(|(&x,&u)| distance(nets[k].point(u,v),x) > lost);
+                    split_v[j] |= column(v,u)?.iter().zip(u).any(|(&x,&u)| crate::nurbs::wound(distance(nets[k].point(u,v),x),middles[k][1],fit));
                 }
                 let between = beside(u);
                 for &v in vs.iter() {
-                    for (i,(&x,&u)) in column(v,&between)?.iter().zip(&between).enumerate() { splits_u[k][i] |= distance(nets[k].point(u,v),x) > lost }
+                    for (i,(&x,&u)) in column(v,&between)?.iter().zip(&between).enumerate() { 
+                        splits_u[k][i] |= crate::nurbs::wound(distance(nets[k].point(u,v),x),middles[k][0],fit)
+                    }
                 }
             }
         }

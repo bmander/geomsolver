@@ -95,3 +95,29 @@ fn a_wound_rings_sheet_is_fitted_between_its_samples() {
         assert!(off <= 1.1e-2,"{turns} turns: {off:e} off on {} × {} poles",net.poles.len(),net.poles[0].len());
     }
 }
+
+/// **A wobble of a few bars** is lost as a wide winding is, and its miss is as small as it is: a
+/// ring carried straight on while it orbits, unturned (a screw seen from a turn as fast about a line
+/// beside its axis), on a circle 1.5 to 6 bars in radius. The middles read nothing of it, which
+/// tells it from a fit's own error (`nurbs::wound`).
+#[test]
+fn a_rings_small_wobble_is_not_lost() {
+    use cad_kernel::build::torus;
+    use cad_kernel::swept::rings::Ring;
+    use cad_kernel::swept::tube::{faces::sheet_net,Tube};
+    use cad_kernel::trajectory::{Screw,Trajectory};
+    let bar = 1e-2;
+    let tool = torus([0.;3],[0.,0.6,0.8],2.,0.5).unwrap();
+    let ring = Ring::read(&tool).unwrap();
+    let roll = [0.,TAU*32.];
+    for bars in [1.5,3.,6.] {
+        let turn = |x: f64,advance: f64| Box::new(Trajectory::Twist(Screw {origin:[x,0.,0.],axis:[0.,0.,1.],ratio:1.,advance}));
+        let path = Trajectory::Relative {source:turn(0.,8.),observer:turn(bars*bar,0.)};
+        let tube = Tube::new(&ring,&path,roll).unwrap();
+        let net = sheet_net(&tube,1.,(0.,TAU),bar,&[]).unwrap();
+        let off = (0..997).map(|k| { let v = (k as f64+0.5)/997.;
+            distance(net.point(0.3,v),tube.point(1.,TAU*0.3,roll[1]*v).unwrap().x) }).fold(0.,f64::max);
+        eprintln!("a wobble of {bars} bars: {:.3} bars off on {} × {} poles",off/bar,net.poles.len(),net.poles[0].len());
+        assert!(off <= 1.1*bar,"a wobble of {bars} bars: {:.3} bars off on {} × {} poles",off/bar,net.poles.len(),net.poles[0].len());
+    }
+}
