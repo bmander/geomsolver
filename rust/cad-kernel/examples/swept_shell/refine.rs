@@ -17,6 +17,8 @@ struct Arc<'a> {
     /// their common tangent leaves the joint system one rank short. This
     /// is the contact's side.
     rim: Option<usize>,
+    /// The distance that counts as met.
+    close: f64,
 }
 
 impl Arc<'_> {
@@ -99,7 +101,7 @@ impl Arc<'_> {
             z.point = mid;
             best = miss;
             // Rounding moves a tangential seam sideways, so stop early.
-            if miss < 2e-8 || step == 11 {
+            if miss < self.close || step == 11 {
                 break;
             }
             let x = least(&a, &r)?;
@@ -113,6 +115,39 @@ impl Arc<'_> {
             z.sides[s].point = z.point;
         }
         Some(best)
+    }
+}
+
+impl Arc<'_> {
+    /// Move a rim's guess across the chord to the nearest change of the
+    /// contact's sign, within 'reach' of it in space.
+    fn bracket(&self, z: &mut Seam, reach: f64) -> Option<()> {
+        let s = self.rim?;
+        let x = z.sides[1 - s].args;
+        let (_, d, ..) = self.sides[s].jet(x)?;
+        let (a, b) = (dot(z.tangent, d[0]), dot(z.tangent, d[1]));
+        let way = add(scale(d[0], -b), scale(d[1], a));
+        let way = [-b / norm(way), a / norm(way)];
+        let at = |w: f64| [x[0] + w * way[0], x[1] + w * way[1], x[2]];
+        let sign = |w: f64| self.sides[s].jet(at(w)).map(|j| j.2 > 0.);
+        let here = sign(0.)?;
+        for i in 1..=48 {
+            let w = reach * i as f64 / 48.;
+            for w in [w, -w] {
+                if sign(w)? != here {
+                    let (mut near, mut far) = (w * (i - 1) as f64 / i as f64, w);
+                    for _ in 0..30 {
+                        let mid = 0.5 * (near + far);
+                        *(if sign(mid)? == here { &mut near } else { &mut far }) = mid;
+                    }
+                    let args = at(far);
+                    z.point = self.sides[s].jet(args)?.0;
+                    z.sides.iter_mut().for_each(|h| h.args = args);
+                    return Some(());
+                }
+            }
+        }
+        None
     }
 }
 
@@ -162,6 +197,22 @@ fn weights(s: &[f64], x: f64) -> Vec<f64> {
 pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f64, f64) {
     let sides = line[0].sides.map(|h| Material::new(src, h.generator));
     let mut out = line.to_vec();
+    use cad_kernel::swept::degree::Generator::*;
+    // Where two source faces join smoothly nothing holds their edge
+    // sideways, and its close stations carry rounding.
+    let cap = |s: usize| matches!(line[0].sides[s].generator, Start(_) | End(_));
+    let soft = cap(0) && cap(1) && line.iter().all(|z| norm(cross(z.sides[0].normal, z.sides[1].normal)) < 1e-3);
+    if soft {
+        let last = out[out.len() - 1];
+        let mut thin = vec![out[0]];
+        for z in &out[1..out.len() - 1] {
+            if distance(z.point, thin[thin.len() - 1].point).min(distance(z.point, last.point)) > 0.02 {
+                thin.push(*z);
+            }
+        }
+        thin.push(last);
+        out = thin;
+    }
     // Unwrap the periods, so that neighbours can be interpolated.
     for i in 1..out.len() {
         for s in 0..2 {
@@ -170,14 +221,14 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         }
     }
     let size = [0, 1].map(|s| sides[s].size(&out.iter().map(|z| z.sides[s].args).collect::<Vec<_>>()));
-    use cad_kernel::swept::degree::Generator::*;
     let rim = match [line[0].sides[0].generator, line[0].sides[1].generator] {
         [Start(i) | End(i), Face(j)] if i == j => Some(1),
         [Face(j), Start(i) | End(i)] if i == j => Some(0),
         _ => None,
     };
     let rim = rim.filter(|_| line.iter().all(|z| distance(z.sides[0].args, z.sides[1].args) < 1e-6));
-    let arc = Arc { sides, size, rim, cut: line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args) };
+    let close = if soft { 5e-5 } else { 2e-8 };
+    let arc = Arc { sides, size, rim, close, cut: line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args) };
     let mut start: f64 = 0.;
     for z in &out {
         for s in 0..2 {
@@ -188,7 +239,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
     }
     let mut kept: f64 = 0.;
     let mut open = vec![true; out.len() - 1];
-    for _ in 0..9 {
+    for pass in 0..16 {
         if !open.iter().any(|o| *o) {
             break;
         }
@@ -200,11 +251,12 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         let mut next = vec![out[0]];
         let mut fresh = vec![];
         for i in 0..n - 1 {
-            if open[i] && s[i + 1] - s[i] > if n < least { 1e-6 } else { 2e-4 } {
+            if open[i] && s[i + 1] - s[i] > if pass > 8 { 1e-3 } else if n < least { 1e-6 } else { 2e-4 } {
                 // The cubic, then the chord, then nearer either station.
+                // A turn the trace cut across lies up to the chord away.
                 let gap = s[i + 1] - s[i];
                 let mut done = None;
-                for (f, count) in [(0.5, 4), (0.5, 2), (0.2, 4), (0.8, 4), (0.2, 2), (0.8, 2)] {
+                for (f, count, far) in [(0.5, 4, 0.3), (0.5, 2, 0.3), (0.2, 4, 0.3), (0.8, 4, 0.3), (0.2, 2, 0.3), (0.8, 2, 0.3), (0.5, 2, 1.5), (0.2, 2, 1.5), (0.8, 2, 1.5)] {
                     let count = n.min(count);
                     let a = if count == 2 { i } else { i.saturating_sub(1).min(n - count) };
                     let w = weights(&s[a..a + count], s[i] + f * gap);
@@ -217,9 +269,12 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
                         z.sides[k].normal = normalised(mix(&|q| q.sides[k].normal)).unwrap_or(z.sides[k].normal);
                     }
                     let guess = z;
+                    if far > 1. && arc.bracket(&mut z, far * gap).is_none() {
+                        z = guess;
+                    }
                     let Some(e) = arc.correct(&mut z) else { continue };
                     let mut moved = distance(z.point, guess.point);
-                    if e > 1e-7 || moved > 0.3 * gap.min(1.) {
+                    if e > 5. * arc.close || moved > far * gap.min(1.) {
                         continue;
                     }
                     for k in 0..2 {

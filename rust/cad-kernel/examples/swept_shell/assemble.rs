@@ -99,7 +99,7 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide
         }
         let mut next = vec![breaks[0]];
         for k in 0..spans {
-            if worst[k].0 > tol && worst[k].1 > 4 {
+            if worst[k].0 > tol && worst[k].1 > 2 {
                 next.push(0.5 * (breaks[k] + breaks[k + 1]));
             }
             next.push(breaks[k + 1]);

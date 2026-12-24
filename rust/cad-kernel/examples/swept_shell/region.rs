@@ -48,12 +48,48 @@ fn dist(a: V, b: V) -> f64 {
 }
 
 impl Region<'_> {
+    /// The box of the loops, with what a trim bulges past its stations:
+    /// the vertex of the parabola through each three of them.
     pub fn domain(&self) -> [[f64; 2]; 2] {
         let mut d = [[f64::MAX, f64::MIN]; 2];
         for s in self.loops.iter().flatten() {
             for k in 0..2 {
                 d[k][0] = d[k][0].min(s.ab[k]);
                 d[k][1] = d[k][1].max(s.ab[k]);
+            }
+        }
+        let mut wide = d;
+        for lp in &self.loops {
+            let n = lp.len();
+            for i in 0..n {
+                let [p, q, r] = [lp[i].ab, lp[(i + 1) % n].ab, lp[(i + 2) % n].ab];
+                let chord = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+                let (h, l) = (chord(p, q), chord(q, r));
+                if h.min(l) < 1e-9 {
+                    continue;
+                }
+                for k in 0..2 {
+                    let (a, b) = ((q[k] - p[k]) / h, (r[k] - q[k]) / l);
+                    // Only a turn, not a corner, has its vertex near.
+                    if a * b >= 0. {
+                        continue;
+                    }
+                    let bend = (b - a) / (h + l);
+                    let slope = (a * l + b * h) / (h + l);
+                    let y = q[k] - slope * slope / (4. * bend);
+                    wide[k][0] = wide[k][0].min(y);
+                    wide[k][1] = wide[k][1].max(y);
+                }
+            }
+        }
+        for k in 0..2 {
+            let most = 0.01 * (d[k][1] - d[k][0]);
+            for (i, way) in [(0, -1.), (1, 1.)] {
+                let past = way * (wide[k][i] - d[k][i]);
+                let edge = self.creases[k].iter().any(|c| (0. ..=2. * past).contains(&(way * (c - d[k][i]))));
+                if past > 0. && !edge {
+                    d[k][i] += way * past.min(most);
+                }
             }
         }
         d
@@ -410,6 +446,28 @@ impl Region<'_> {
                                     points.push((x, p));
                                 }
                             }
+                        }
+                    }
+                }
+                // And along the trim, between its stations.
+                for lp in &self.loops {
+                    let n = lp.len();
+                    for i in 0..n {
+                        let at = |j: usize| lp[(i + j + n - 1) % n].ab;
+                        let [a, b, c, e] = [at(0), at(1), at(2), at(3)];
+                        if (c[0] - b[0]).hypot(c[1] - b[1]) < 1e-3 {
+                            continue;
+                        }
+                        let x = [0, 1].map(|k| (9. * (b[k] + c[k]) - a[k] - e[k]) / 16.);
+                        let x = [0, 1].map(|k| x[k].clamp(d[k][0], d[k][1]));
+                        let s = &lp[i];
+                        let Some(p) = self.map.at(s.ab, s.r).and_then(|(world, r, slope)| self.walk(s.ab, Node { world, r, slope }, x)) else { continue };
+                        let miss = dist(p.world, fit.eval(x));
+                        between = between.max(miss);
+                        if miss > tol {
+                            let c = &mut cell[span(0, x[0]) * cells + span(1, x[1])];
+                            c.0 = c.0.max(miss);
+                            points.push((x, p.world));
                         }
                     }
                 }

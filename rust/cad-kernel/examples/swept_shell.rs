@@ -142,6 +142,19 @@ fn main() -> Result<(), String> {
         }
         return Ok(());
     }
+    if let Ok(q) = std::env::var("CONTACT") {
+        // Face, then the box u0 u1 v0 v1 at t: the sign of its contact.
+        let q: Vec<f64> = q.split_whitespace().map(|x| x.parse().unwrap()).collect();
+        let m = piece::Material::new(&src, Generator::Face(q[0] as usize));
+        for j in 0..=24 {
+            let v = q[4] + (q[3] - q[4]) * j as f64 / 24.;
+            let row: String = (0..=70)
+                .map(|i| m.jet([q[1] + (q[2] - q[1]) * i as f64 / 70., v, q[5]]).map_or('?', |j| if j.2 > 0. { '+' } else { '.' }))
+                .collect();
+            println!("{v:.5} {row}");
+        }
+        return Ok(());
+    }
     if let Ok(i) = std::env::var("ARC") {
         let l = &net.arcs[i.parse::<usize>().unwrap()];
         let mut s = 0.;
