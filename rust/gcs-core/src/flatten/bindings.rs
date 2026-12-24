@@ -119,7 +119,9 @@ impl<'a> Walk<'a> {
         }
         let (sub_vals, sides) = self.bind(comp, inst, scope, vals);
         let key = format!("{}{}.", scope.prefix(), inst.name.text);
+        let document = self.file_numbers(None);
         self.instances.push(InstanceInfo {
+            document,
             prefix: key.clone(),
             component: inst.component.text.clone(),
             comp: index,
@@ -364,6 +366,9 @@ impl<'a> Walk<'a> {
                 // a point formal drawn in a plane, only seeded: the instance's own point,
                 // made where the instance is walked (`owned_points`)
                 (Ty::Ent(_), InstVal::Hint(..)) if f.within.is_some() => {}
+                (Ty::Quantity(q), InstVal::Hint(..)) => {
+                    self.err(Code::E040, a.span, super::values::never_unknown(&f.name.text, *q));
+                }
                 (ty @ (Ty::Group | Ty::Set | Ty::Ent(_) | Ty::Path), InstVal::Hint(..)) => {
                     self.err(Code::E103, a.span,
                         format!("`{}` is not a number, so there is nothing to seed", f.name.text));
@@ -476,6 +481,12 @@ impl<'a> Walk<'a> {
                     *span);
                 continue;
             }
+            // a quantity is given and never solved for ([0.244]); one seeded was refused above
+            if let Ty::Quantity(q) = f.ty {
+                if arg_of(comp, inst, f).is_none() {
+                    self.err(Code::E040, inst.span, super::values::never_unknown(&f.name.text, q));
+                }
+            }
             let name = formal_name(&prefix, &inst.name.text, &f.name.text);
             // given a text over a face family's running number, kept to be worked out at each
             // station (`keep_text`): bound, and no unknown
@@ -539,8 +550,7 @@ impl<'a> Walk<'a> {
     /// would not have: so a definition means the same opened and used.  Read under every
     /// instance's call numbers and every word's parameters, which hide them.
     /// Beside them, the names of the file's numbers that are no constants.
-    pub(super) fn file_numbers(&mut self, module: Option<usize>)
-        -> (std::rc::Rc<Vals>, std::rc::Rc<BTreeSet<String>>) {
+    pub(super) fn file_numbers(&mut self, module: Option<usize>) -> super::FileNumbers {
         if let Some(t) = self.constants.get(&module) {
             return t.clone();
         }

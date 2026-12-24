@@ -14,6 +14,7 @@
 //! | the region's terms | built as |
 //! |---|---|
 //! | `p inside sec` (`Section`), an ordinate along `sec`'s normal at least `a` and one at most `b` | `Prism { face: sec, from: a, to: b }` |
+//! | the same, an ordinate written along a held axis or line square to `sec`'s plane, from a held point (#310) | the same (`along_the_normal`) |
 //! | the same, and `distance(p, beyond) − distance(p, within) ≥ tan θ · distance(p, sec's plane)` over `beyond := { q \| q outside sec }`, `within := { q \| q inside sec }` | `Prism { …, draft: θ }` |
 //! | `p coincident(under: m, over t in (a, b)) sec` (`Swept`: a face's patch), `m` a turn about a line in `sec`'s plane, one end of the interval nothing | `Revolve { face: sec, axis, sweep: b − a, sense }` |
 //! | `p inside sec` alone, unbounded along its normal | `Through { face: sec }`, naming no body: bounded by every body it is cut from (#746) |
@@ -26,8 +27,9 @@ use crate::vocab::Cmp;
 /// The sweep a region's terms define, where an entry recognises them; `None` otherwise.  Every
 /// number recognised is stated: a term reading an unknown of the drawing stays the region's.
 pub fn recognised(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
-    through(terms).or_else(|| prism(sk, terms)).or_else(|| revolution(sk, terms))
-        .or_else(|| boolean(terms))
+    through(terms).or_else(|| prism(sk, terms))
+        .or_else(|| prism(sk, &along_the_normal(sk, terms)?))
+        .or_else(|| revolution(sk, terms)).or_else(|| boolean(terms))
 }
 
 /// **A prism through everything** (#737, #746): the points whose foot on a drawn face's plane is
@@ -190,6 +192,53 @@ fn revolution(sk: &Sketch, terms: &[RegionTerm]) -> Option<SolidDef> {
     }
     let sweep = if sweep == TAU { Extent::whole() } else { Extent::at(sweep) };
     Some(SolidDef::Revolve { face, axis, sweep, sense })
+}
+
+/// **An ordinate along an axis square to the section's plane is one along its normal** (#310):
+/// `std.origin distance(>= -52mm, along: std.y) p` beside `p`'s section on the front plane, whose
+/// normal runs against y, bounds the same points as an ordinate of at most 52 along that normal —
+/// so it is written as that one, and a set saying a prism by a world's axis is recognised as the
+/// prism it is.  Only where nothing the two read can move: the axis, the point it is measured from
+/// and the section's plane all held, and the number stated.  Any other stays as written, and
+/// `None` where none is rewritten.
+fn along_the_normal(sk: &Sketch, terms: &[RegionTerm]) -> Option<Vec<RegionTerm>> {
+    let face = terms.iter().find_map(|t| match t.shape {
+        RegionShape::Section { face } if t.cmp == Cmp::Le => Some(face),
+        _ => None,
+    })?;
+    let (frame, origin) = face_plane(sk, face).filter(|&(f, _)| sk.plane_fixed(f))?;
+    let mut out = terms.to_vec();
+    let mut any = false;
+    let (n, at) = (sk.basis(frame).normal(), sk.world_point(origin as usize));
+    for t in &mut out {
+        let RegionShape::Plane { along, from, sign } = t.shape else { continue };
+        let from = from as usize;
+        let held = sk.direction_held(along) && sk.point_held(from) && sk.points[from].chart.is_none()
+            && sk.plane_of(from).is_none_or(|v| sk.plane_fixed(v));
+        let (Some(v), Some(d), true) = (stated(t), t.shape.normal(sk), held) else { continue };
+        let along_n = crate::space::dot(d, n);
+        if (along_n.abs() - 1.0).abs() > 1e-12 {
+            continue;
+        }
+        // where the ordinate is counted from, along the normal from the plane
+        let c = crate::space::dot(crate::space::sub(sk.world_point(from), at), n);
+        let (lo, hi, cmp) = if along_n * sign > 0.0 {
+            (c + v, t.hi.map(|h| c + h), t.cmp)
+        } else {
+            match (t.cmp, t.hi) {
+                (Cmp::In, Some(h)) => (c - h, Some(c - v), Cmp::In),
+                (Cmp::Ge, _) => (c - v, None, Cmp::Le),
+                (Cmp::Le, _) => (c - v, None, Cmp::Ge),
+                (Cmp::In, None) => continue,
+            }
+        };
+        t.lo.c = lo;
+        t.hi = hi;
+        t.cmp = cmp;
+        t.shape = RegionShape::Plane { along: EntRef::frame(frame), from: origin, sign: 1.0 };
+        any = true;
+    }
+    any.then_some(out)
 }
 
 /// **The rule's names written on a region's terms** (#765), for the region no entry here

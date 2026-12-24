@@ -17,7 +17,11 @@ use crate::model::Sketch;
 use crate::plane;
 use crate::solid;
 
+mod assembly;
 mod evidence;
+pub use assembly::{
+    interference, interference_over, Failing, Interference, Meeting, Swept, Worst, CONTACT,
+};
 pub use evidence::{
     GeometricEvidence, Interval, Measurement, Nearest, Predicate, Verdict,
 };

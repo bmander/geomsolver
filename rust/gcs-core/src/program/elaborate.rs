@@ -161,7 +161,7 @@ pub(super) fn elaborate_in(
     let (after_solids, on_followed) = constraints(&mut cx, &flat, &drawn, &kept_off);
     // a plane whose axes the relations just stated hold through one point stands there (#850)
     entities::stood_on_points(&mut cx.sk);
-    walked(&mut cx, &deferred, &held);
+    walked(&mut cx, &flat.body, &deferred, &held);
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
@@ -863,8 +863,15 @@ fn regions_read(cx: &mut Elab<'_>, flat: &Flat<'_>, later: &[usize]) {
 /// **The corners a walk of steps places**, seeded where the steps say once their relations are
 /// stated and read (`walk_seeds`, #330): after every written seed, so a seed reading a corner
 /// reads its provisional start, as one reading a seed written below does.
-fn walked(cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>) {
-    entities::walk_seeds(&mut cx.sk, deferred, held);
+fn walked(cx: &mut Elab<'_>, body: &[&Statement], deferred: &[Deferred],
+          held: &BTreeSet<u32>) {
+    let rounds: BTreeSet<usize> = body.iter().filter(|st| super::rounds::is_round(st))
+        .filter_map(|st| match &st.kind {
+            StmtKind::Decl(d) => cx.res.of.get(&d.name.key().text).map(|e| e.i()),
+            _ => None,
+        })
+        .collect();
+    entities::walk_seeds(&mut cx.sk, deferred, held, &rounds);
 }
 
 /// Once the relations are stated: what each `path` formal was given runs along something, and

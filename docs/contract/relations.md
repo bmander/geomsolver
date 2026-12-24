@@ -427,7 +427,11 @@ came from.
   and once the relations are stated `entities::walk_seeds` sets each such corner a step places
   from its line's start or the view's origin, in statement order, twice round — over a page or a
   coordinate ordinate only, and never over a number naming an unknown, whose provisional zero
-  would collapse the line.  `tests/step.rs` is the gate.
+  would collapse the line.  **It goes on through an arc** touching the runs either side of it, a
+  link or a corner round (#338, `program::bends`): the arc's far end, centre and radius follow from
+  where the run before ends and which way it goes, the stated radius, the arc's turn (a round's
+  the one under half a turn) and the way the next step runs, and are written where nothing seeded
+  them.  `tests/step.rs` is the gate.
 - A statement expanded by `flatten` **keeps the id of the statement it came from**: the line is
   what a span points at, a caret lands on and a splice edits; the `path` every `Site` carries
   tells copies apart, and `commit_seeds` needs to see the multiplicity.  `Program::stmts` walks

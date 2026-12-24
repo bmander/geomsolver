@@ -460,3 +460,62 @@ fn a_family_mapped_is_its_image() {
             .unwrap_or_else(|k| panic!("{name}: {k}"));
     }
 }
+
+/// A diamond of half width `r` in a station's plane, its corners seeded off `r`; a second one
+/// seeds its corners off a place, and off geometry, so every reader of a seed's text is asked.
+fn diamond(law: &str, b: &str) -> String {
+    format!("unit mm\nuse std\nuse std.stations\nuse std.solids\n\
+        component Diamond(n: plane, r: Length) {{\n  in n {{\n    a := point hint((r, 0mm))\n    \
+        b := point {b}\n    c := point hint((-r, 0mm))\n    d := point hint((0mm, -r))\n    \
+        a level(v) n\n    n.origin distance(r) a\n    b level(u) n\n    n.origin distance(r) b\n    \
+        c level(v) n\n    n.origin distance(r) c\n    d level(u) n\n    n.origin distance(r) d\n  }}\n  \
+        f := face(a, b, c, d, -> close)\n}}\n\
+        component Station(g: line, up: axis, s: Scalar) {{\n  \
+        st := std.stations.OnLine(g, up: up, s: s)\n  sec := Diamond(st.n, r: {law})\n}}\n\
+        p0 := point\np1 := point\nfix((0mm, 0mm, 0mm)) p0\nfix((0mm, 0mm, 30mm)) p1\n\
+        guide := line(p0, p1)\nparam s: Scalar over (0, 1)\n\
+        body := solid({{ p | some s: p in Station(guide, std.y, s: s).sec.f at s }})\n")
+}
+
+/// The four corners of the one face a drawing's family sweeps, as they stand in its station's
+/// plane, in the order the section makes them.
+fn corners(e: &Elaborated) -> Vec<(f64, f64)> {
+    let SolidDef::Family { face, .. } = &e.sketch.solids[index(e, "body")].def else {
+        panic!("no family")
+    };
+    let mut points: Vec<usize> = e.sketch.children(gcs_core::model::EntRef::face(*face as usize))
+        .into_iter()
+        .flat_map(|l| e.sketch.children(l))
+        .filter(|p| p.kind == EntKind::Point)
+        .map(|p| p.i())
+        .collect();
+    points.sort();
+    points.dedup();
+    points.into_iter().map(|i| e.sketch.point_xy(i)).collect()
+}
+
+/// **A seed may read a number that runs, by any law** (#388): where the station is drawn, the
+/// middle of the interval — an affine law, one kept as text, and one that text writes into a
+/// place or beside geometry.  `30·∫2r²ds` each time, and each corner seeded where it is solved.
+#[test]
+fn a_section_seeds_itself_off_a_law_of_the_running_number() {
+    let plain = "hint((0mm, r))";
+    for (law, b, want) in [
+        ("10mm - 5mm * s", plain, 3500.),
+        ("10mm - 5mm * s^2", plain, 4300.),
+        ("10mm - 5mm * s^2", "hint((a.x - r, r))", 4300.),
+        ("10mm - 5mm * s^2", "hint(at: n.origin, toward: a, turn: 90deg * r / r)", 4300.),
+    ] {
+        let src = diamond(law, b);
+        let (e, said) = read(&src);
+        assert!(said.is_empty(), "{law}, {b}: {said:?}");
+        // the drawn station's corners start where they belong, before anything is solved
+        let r = if law.contains('^') { 8.75 } else { 7.5 };
+        let stand = corners(&e);
+        for (q, at) in stand.iter().zip([(r, 0.), (0., r), (-r, 0.), (0., -r)]) {
+            assert!((q.0 - at.0).abs() + (q.1 - at.1).abs() < 1e-9, "{law}, {b}: {stand:?}");
+        }
+        assert_eq!(stand.len(), 4);
+        near(volume(&family(&src), "body").unwrap(), want, 1e-9, law);
+    }
+}
