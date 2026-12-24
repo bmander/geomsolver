@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.266 — December 2026**
+**Specification, Draft 0.271 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -1137,7 +1137,9 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
   gives the parameter (`Tube(g, s: u)` over `u`), or else the one named as it; it MUST be one of its
   numeric formals of the parameter's kind (**E103**), and the call MUST give it nothing else
   (**E103**). The instance MUST be written in place; a component's body sees no parameter, so a face
-  family stands in the document (**E103**). **[0.145]** A face of the drawing itself — a station
+  family stands in the document (**E103**). **[0.271]** The set may be given a name, as
+  any may: `w := { p | p coincident(over s) Station(guide, …).f }` and `solid(w)` is the family
+  `solid({ … })` is. **[0.145]** A face of the drawing itself — a station
   drawn in the document and given the parameter, a section drawn in a frame with a value (§6.14) or
   in a frame along a path — is swept as a declared parameter of any kind runs, `solid({ p | p
   coincident(over s) sec })`: a face family whose station is the drawing, drawn where the parameter

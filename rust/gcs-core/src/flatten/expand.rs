@@ -183,6 +183,9 @@ impl<'a> Walk<'a> {
                     self.walk_reading_at(d, st, scope, vals, path, depth, &prefix)
                 }
                 StmtKind::Decl(d) => {
+                    // a set that says a face family is that family (#744)
+                    let family = self.family_said(d, scope);
+                    let d = family.as_ref().unwrap_or(d);
                     // a face family's station is drawn, hidden, before the solid it makes
                     if let Some(crate::syntax::Sweep::Family(f)) = &d.sweep {
                         if self.walk_family(f, st, scope, vals, path, depth).is_break() {
@@ -2153,6 +2156,28 @@ impl Walk<'_> {
             return None;
         }
         self.set_named(d, 0, sc)
+    }
+
+    /// **A solid of a set that says a face family** (#744), read as that family (`said::family`):
+    /// its station keyed by its count (`#f0`) and not by where it is written, since what it builds
+    /// reads its running number's name (`solid::reads`), and a write-back above it moves the
+    /// offset and not the drawing.  `None` where the solid's set says none.
+    fn family_said(&mut self, d: &Decl, sc: &Scope) -> Option<Decl> {
+        let (_, abs, _) = self.region_set(d, sc)?;
+        let site = self.sets.made.get(&abs).filter(|s| s.scope().prefix() == sc.prefix())?;
+        let (mut spec, interval) = super::said::family(site.lit())?;
+        if interval {
+            let m = format!("a face family runs over a declared parameter (#398): `param {0}: \
+                Scalar over (a, b)` and `solid({{ p | some {0}: p in Station(…).f at {0} }})`, \
+                with no interval of its own", spec.swept.text);
+            self.once(Code::E103, spec.swept.span, m);
+        }
+        spec.instance.name.text = format!("#f{}", self.held.families);
+        self.held.families += 1;
+        let mut made = d.clone();
+        made.children.iter_mut().for_each(Vec::clear);
+        made.sweep = Some(crate::syntax::Sweep::Family(Box::new(spec)));
+        Some(made)
     }
 
     /// **The sweep a set written by hand says** (#744), where the solid naming it stands in the

@@ -21,17 +21,6 @@ const PART_RETIRED: &str = "`part` is retired (#562): every definition is held t
 const WHEN: &str = "a `when` is decided by comparing numbers, or names: `when d > 0mm { … }`, \
                     `when b != a { … }`";
 
-/// Where the parts of a set that says a sweep stand (`P::swept_ahead`, #737): its relation's word
-/// (`inside` a body, or `coincident` with a face), its operand's tokens, its `over` item and
-/// its labelled items (`under:`, `seen_from:`), and the `)` closing `solid(`.
-struct SweptAt {
-    inside: bool,
-    operand: (usize, usize),
-    over: Option<(usize, usize)>,
-    labels: Vec<(usize, usize)>,
-    close: usize,
-}
-
 /// What `P::hoist_in_place` made (#745): the reference its host reads it by, the faces a call
 /// holds (each held by the call already), and the statement itself, minted but held by nothing
 /// until its host is minted (`hosted`).
@@ -994,14 +983,13 @@ impl<'a> P<'a> {
         let call = matches!(self.t.get(self.i + 1).map(|(t, _)| t), Some(Tok::P('(')));
         let dotted_call = self.call_at(self.i) == Some(true);
         let solid = word.as_deref() == Some("solid") && call;
-        let mut swept = if solid { self.swept_ahead() } else { None };
         // `block := solid(std.solids.Prism(sec, from: -30mm, to: 0mm))` — the set a solid is the
         // points of, written in place (#737): its own statement under a key the source cannot
         // write, made before the solid is read (`hoist_in_place`) and held in the solid's text,
         // the solid's operand that key (#745)
         let mut held = None;
         self.hoisted = None;
-        if solid && swept.is_none() && self.solid_set_ahead() {
+        if solid && self.solid_set_ahead() {
             let start = self.i;
             self.i += 2; // `solid(`
             let at = self.i;
@@ -1013,11 +1001,6 @@ impl<'a> P<'a> {
         // the sets a call written here holds in place as arguments, hoisted once it is minted
         let mark = self.in_place.len();
         let kind = match word.as_deref() {
-            // what a body occupies under a motion, or a face over a running parameter, at some
-            // instant (#737): the set read as the sweep it says, `swept_set`'s
-            Some("solid") if swept.is_some() => {
-                StmtKind::Decl(self.swept_set(DeclName::Written(name), swept.take()?)?)
-            }
             // `ball := { p | p distance(12mm) c }` — a set, the points its body holds (§6.21)
             None if self.set_ahead() => {
                 let lit = self.set_lit(next_id)?;
@@ -1630,9 +1613,8 @@ impl<'a> P<'a> {
 
     /// What follows a face family's `sweep` (#391 S2, #398 B): `(Component(args).face over IDENT)`,
     /// the instance written in place (#243 L1, finding 11), `IDENT` a declared parameter whose
-    /// interval the family runs over.  The instance's key is one the source cannot write, as a
-    /// curve's is, numbered in the order the families are written (`#f0`); the face is read
-    /// under it once the flattener has bound it.
+    /// interval the family runs over.  The spelling is retired (#737): what it reads is
+    /// what its refusal names.
     pub(super) fn family(&mut self, name: DeclName) -> Option<crate::syntax::Decl> {
         self.i += 1; // `sweep`
         let open = self.here().lo as usize;
@@ -1678,20 +1660,15 @@ impl<'a> P<'a> {
         Some((component, args, self.refr()?))
     }
 
-    /// A face family's solid (#391 S2, #398 B), its parts read — `sweep(Station(…).f over s)`
-    /// retired, or the set that says it, `solid({ p | p coincident(over s) Station(…).f })` — and
-    /// its trailing clauses read here.
+    /// A face family's solid (#391 S2, #398 B), its parts read: `sweep(Station(…).f over s)`,
+    /// retired, read whole for the set its refusal names.
     fn family_solid(&mut self, name: DeclName, component: Name, args: Vec<InstArg>, face: Ref,
                     swept: Name, list_span: Span) -> Option<crate::syntax::Decl> {
         let lo = component.span.lo as usize;
         let (a, b) = (String::new(), String::new());
-        // keyed by its count and not its offset: what it builds reads its running number's name
-        // (`solid::reads`), and a write-back above it moves the offset and not the drawing
-        let key = format!("#f{}", self.families);
-        self.families += 1;
         let instance = Instance {
             annotations: Default::default(),
-            name: Name { text: key, span: Span::at(lo) },
+            name: Name { text: "#f".into(), span: Span::at(lo) },
             component,
             args,
             span: Span::new(lo, list_span.hi as usize - 1),
@@ -1802,8 +1779,7 @@ impl<'a> P<'a> {
     }
 
     /// A solid a motion sweeps, or a face of the drawing over a running parameter (#391 S2), its
-    /// parts read — `sweep(…)` retired, or the set that says it (`swept_set`) — and its trailing
-    /// clauses read here.
+    /// parts read: `sweep(…)`, retired, read whole for the set its refusal names.
     fn swept_solid(&mut self, name: DeclName, tool: Ref, sweep: crate::syntax::Sweep,
                    seen_from: Option<Ref>, list_span: Span) -> Option<crate::syntax::Decl> {
         let at = self.prev_hi();
@@ -2146,11 +2122,31 @@ impl<'a> P<'a> {
         if !matches!(self.word_at(j), Some("coincident" | "tangent" | "inside" | "outside")) {
             return false;
         }
+        // past what it runs over, `p coincident(over s) Station(…).f` (#744)
+        let right = match self.over_ahead_at(j + 1) {
+            true => match self.close_at(j + 1) { Some(c) => c + 1, None => return false },
+            false => j + 1,
+        };
         // a call is a component's: not a word of the language's own (`hint(…)`)
-        let call = self.call_at(j + 1).is_some_and(|dotted| {
-            dotted || self.word_at(j + 1).is_some_and(|w| !crate::syntax::reserved_word(w) && !crate::constraints::is_operator(w))
+        let call = self.call_at(right).is_some_and(|dotted| {
+            dotted || self.word_at(right).is_some_and(|w| !crate::syntax::reserved_word(w) && !crate::constraints::is_operator(w))
         });
-        self.set_at(j + 1) || call
+        self.set_at(right) || call
+    }
+
+    /// The `)` closing the `(` at token `i`, on its statement.
+    fn close_at(&self, i: usize) -> Option<usize> {
+        let mut depth = 0usize;
+        for k in i..self.t.len() {
+            match self.t[k].0 {
+                Tok::P('(') => depth += 1,
+                Tok::P(')') if depth == 1 => return Some(k),
+                Tok::P(')') => depth -= 1,
+                Tok::Nl => return None,
+                _ => {}
+            }
+        }
+        None
     }
 
     /// **Some points of sets** ([0.212]): `some q inside A, r inside B: p inside X`, as the
@@ -2259,10 +2255,11 @@ impl<'a> P<'a> {
         let lo = self.here().lo as usize;
         let left = self.refr()?;
         let word = self.ident()?;
-        let right = self.hoist_in_place(next_id)?;
         let infix = crate::constraints::Fixity::Infix;
+        let args = self.op_args(&word.text, infix)?;
+        let right = self.hoist_in_place(next_id)?;
         let ops = vec![left, right.by.clone()];
-        let rel = self.relation_tail(word, infix, ops, Vec::new(), lo)?;
+        let rel = self.relation_tail(word, infix, ops, args, lo)?;
         let span = Span::new(lo, self.prev_hi());
         let id = self.mint_stmt(next_id, span)?;
         out.extend(right.hosted(id));
@@ -2331,138 +2328,6 @@ impl<'a> P<'a> {
         let whole = Span::new(span.lo as usize, self.prev_hi());
         let by = Ref { root: Name { text: name.text, span }, path, span: whole };
         Some(InPlace { by, faces, id, kind, span })
-    }
-
-    /// **A set that says a sweep** (#737), written in place in `solid(…)` here: where its parts
-    /// stand, so `swept_set` reads the solid as that sweep — whether it was one.  Two bodies of
-    /// one statement say one:
-    ///
-    /// * `{ p | p inside(under: m, seen_from: g, over t in (a, b)) tool }`, what the body `tool`
-    ///   occupies under the motion at some roll of the interval (`over t`, a declared parameter's;
-    ///   no `over` at all, the whole roll, bounded by the body it is cut from);
-    /// * `{ p | p coincident(over s) Station(…).f }`, what the face `f` of the station occupies at
-    ///   some instant of the declared parameter `s` — a face family — or `{ p | p coincident(over
-    ///   s) sec }`, a face of the drawing as `s` runs.
-    ///
-    /// `None` where it says none.
-    fn swept_ahead(&self) -> Option<SweptAt> {
-        let at = |k: usize| self.t.get(k).map(|t| &t.0);
-        let word = |k: usize| match at(k) { Some(Tok::Ident(w)) => Some(w.as_str()), _ => None };
-        let skip = |mut k: usize| { while at(k) == Some(&Tok::Nl) { k += 1; } k };
-        let mut k = skip(self.i + 2);
-        if at(k) != Some(&Tok::P('{')) { return None; }
-        k = skip(k + 1);
-        let bound = word(k)?;
-        k = skip(k + 1);
-        if at(k) != Some(&Tok::P('|')) { return None; }
-        k = skip(k + 1);
-        if word(k) != Some(bound) { return None; }
-        let inside = match word(k + 1)? {
-            "inside" => true,
-            "coincident" => false,
-            _ => return None,
-        };
-        if at(k + 2) != Some(&Tok::P('(')) { return None; }
-        // the parentheses' items, split at their commas
-        let mut items: Vec<(usize, usize)> = Vec::new();
-        let (mut depth, mut from, mut j) = (0usize, k + 3, k + 2);
-        loop {
-            j += 1;
-            match at(j)? {
-                Tok::P('(') => depth += 1,
-                Tok::P(')') if depth == 0 => { items.push((from, j)); break; }
-                Tok::P(')') => depth -= 1,
-                Tok::P(',') if depth == 0 => { items.push((from, j)); from = j + 1; }
-                Tok::Nl => return None,
-                _ => {}
-            }
-        }
-        // the operand, to the set's closing brace, then `)` closing `solid(`
-        let (operand_lo, mut e) = (j + 1, j + 1);
-        let mut depth = 0usize;
-        loop {
-            match at(e)? {
-                Tok::P('(') | Tok::P('[') => depth += 1,
-                Tok::P(')') | Tok::P(']') => depth = depth.checked_sub(1)?,
-                Tok::P('{') => return None,
-                Tok::P('}') if depth == 0 => break,
-                Tok::Nl if depth == 0 => break,
-                _ => {}
-            }
-            e += 1;
-        }
-        let operand = (operand_lo, e);
-        let brace = skip(e);
-        if at(brace) != Some(&Tok::P('}')) || at(brace + 1) != Some(&Tok::P(')')) { return None; }
-        if operand.0 == operand.1 { return None; }
-        let over = items.iter().find(|&&(a, _)| word(a) == Some("over")).copied();
-        let labels: Vec<(usize, usize)> = items.iter().filter(|&&(a, _)| word(a) != Some("over"))
-            .copied().collect();
-        let labelled = |&(a, b): &(usize, usize)| {
-            b > a + 2 && matches!(word(a), Some("under" | "seen_from")) && at(a + 1) == Some(&Tok::P(':'))
-        };
-        if !labels.iter().all(labelled) { return None; }
-        match (inside, over) {
-            // a face of a station, or of the drawing, at some instant of a declared parameter
-            (false, Some((a, b))) if labels.is_empty() && b == a + 2 => {}
-            // a body under a motion: over an interval, a declared parameter, or the whole roll
-            (true, _) => {}
-            _ => return None,
-        }
-        Some(SweptAt { inside, operand, over, labels, close: brace + 1 })
-    }
-
-    /// The solid a set written in place says is a sweep (`swept_ahead`), read from the set's own
-    /// tokens where they stand (#745): its operand, its `over`, and its frames.
-    fn swept_set(&mut self, name: DeclName, s: SweptAt) -> Option<Decl> {
-        let open = self.t[self.i + 1].1.lo as usize; // `solid(`
-        let list_span = Span::new(open, self.t[s.close].1.hi as usize);
-        // each part read to its end, and no further: what stands past it was not expected
-        let ends = |p: &mut Self, end: usize, next: char| {
-            if p.i != end {
-                p.fail(&format!("expected `{next}`"));
-                return None;
-            }
-            Some(())
-        };
-        self.i = s.operand.0;
-        if !s.inside && self.call_at(self.i).is_some() {
-            // a face family: the station's face, at every instant of the declared parameter
-            let (component, args, face) = self.family_face()?;
-            ends(self, s.operand.1, '}')?;
-            let (a, _) = s.over?;
-            let swept = Name { text: self.word_at(a + 1)?.to_string(), span: self.t[a + 1].1 };
-            self.i = s.close + 1;
-            return self.family_solid(name, component, args, face, swept, list_span);
-        }
-        let tool = self.refr()?;
-        ends(self, s.operand.1, '}')?;
-        let over = match s.over {
-            Some((a, b)) => {
-                self.i = a;
-                let over = self.runs_over()?;
-                ends(self, b, ')')?;
-                Some(over)
-            }
-            None => None,
-        };
-        // `under:` and `seen_from:`, read as a solid's sweep labels are
-        let mut parts = crate::syntax::SweepParts::default();
-        for &(a, b) in &s.labels {
-            self.i = a;
-            let label = self.slot_label().unwrap_or_default();
-            self.sweep_arg(&label, &mut parts)?;
-            ends(self, b, ')')?;
-        }
-        let (under, seen_from) = (parts.under, parts.seen_from);
-        self.i = s.close + 1;
-        use crate::syntax::Sweep;
-        let sweep = match over {
-            Some((over, from, to)) => Sweep::Swept { motion: under, from, to, over },
-            // no interval: the whole roll, bounded by the bodies the solid is cut from (#746)
-            None => Sweep::Rolled { motion: under },
-        };
-        self.swept_solid(name, tool, sweep, seen_from, list_span)
     }
 
     /// Whether `solid(` here is followed by a set written in place (#737): a set literal, or a

@@ -2333,13 +2333,13 @@ Pappus gives `2π · 12 · 24 = 1809.557`: a static solid's volume is its exact 
 #### Face families: lofts and sweeps along a path
 
 **A face family is a face of an instance as a formal runs.** With `param s: Scalar over (0, 1)`
-declared, `body := solid({ p | some s: p in Reducer at s(guide, std.z, inlet: 24mm, outlet:
-12mm, wall: 2mm).sec.profile })` — the points where the face `sec.profile` of the instance stands
+declared, `body := solid({ p | some s: p in Reducer(guide, std.z, inlet: 24mm, outlet:
+12mm, wall: 2mm).sec.profile at s })` — the points where the face `sec.profile` of the instance stands
 at some value of `s` — is that face as its formal `s` runs over the parameter's interval
 (`solid_loft`, `solid_elbow`, `solid_bend`, `solid_twist`). The formal that runs is the one named
-as the parameter, or the one the call gives it (`some s2: p in Tube at s2(hose, std.x, r: r, s:
-s2).f`, `paths/cable.sv`). Through 0.198 it was `sweep(Reducer(…).sec.profile over s)`, now E001
-naming the set. A family stands in the document (a component sees no
+as the parameter, or the one the call gives it (`some s2: p in Tube(hose, std.x, r: r, s:
+s2).f at s2`, `paths/cable.sv`). Through 0.198 it was `sweep(Reducer(…).sec.profile over s)`, now E001
+naming the set. The set may be named first, `w := { p | … }` and `solid(w)` ([0.271]). A family stands in the document (a component sees no
 parameter). The instance is written in place, leaves `s` unbound and is never drawn; it is solved
 at every station, `s` a number there, so its body may use any expression in `s` and read a number
 of the geometry it was given (`rim.r`).

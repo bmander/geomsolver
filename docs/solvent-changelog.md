@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.271] A face family's set takes a name** (#744). `w := { p | some s: p in Station(g, s: s).f at s }`
+and `body := solid(w)` is the family `solid({ … })` is, as a motion's sweep and every other set
+already was; through 0.270 the set parsed in `solid(…)` alone. An interval of its own, `some s in (0,
+1)`, is E103 naming the declared parameter it runs over.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

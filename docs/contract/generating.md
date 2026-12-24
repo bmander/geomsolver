@@ -234,9 +234,8 @@ apart) are the gate. Field-path tests sweep a cylinder along its axis instead
 **A motion's sweep is a set** (#737 P4, [0.199], [sets.md](sets.md)): `solid({ p | some t in (a,
 b): p in tool at(under: m, seen_from: g) t })` ([0.205], lowered to `p inside(under: m,
 seen_from: g, over t in (a, b)) tool`) — what the solid `tool` occupies under `m` at some roll
-of the interval — is read by the parser as the motion sweep of the same points
-(`syntax/parser/statements.rs::swept_ahead`/`swept_set`, its body one statement saying a sweep,
-its parts read where they stand, no token rewritten)
+of the interval — is read by the flattener as the motion sweep of the same points
+(`flatten/said.rs::moved`, its body one statement saying a sweep, in place or under a name)
 and built as `SolidDef::Swept` with a stated roll; `over t` reads a declared parameter's interval.
 With no `over` at all, `solid({ p | some t: p in tool at(under: m) t })` is what the tool occupies
 at *any*

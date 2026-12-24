@@ -336,9 +336,9 @@ constant twist (several steps, a law) is refused by the field.  It names no runn
 component's body writes it as the document's does, where a face family cannot stand.  Its faces are
 named off the definition alone (`carried::face_names`, read by `face_paths`): the section's sides
 by their edges, then `start` and `end` (none for a turn through a whole one), as the kernel names
-the build.  `tests/screwed_sets.rs` is the gate.  Where such a set is written in place in `solid(…)` and its body is one
-statement saying a sweep, the parser reads it as the sweep of the same points
-(`syntax/parser/statements.rs::swept_ahead`/`swept_set`): `solid({ p | p inside(under: m,
+the build.  `tests/screwed_sets.rs` is the gate.  Where a solid's set has a body of one
+statement saying a sweep, the flattener reads it as the sweep of the same points (`flatten/said.rs`,
+off its parsed statements, in place or under a name; the parser reads none, #744): `solid({ p | p inside(under: m,
 seen_from: g, over t in (a, b)) tool })` the motion sweep (`SolidDef::Swept`, a stated roll), `over
 t` a declared parameter's, and no `over` at all the whole roll, `Sweep::Rolled`, naming no body
 (#746) — bounded by every body the solid, or a copy of it placed at a roll (`tool at(under: m)

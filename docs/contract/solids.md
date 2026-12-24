@@ -404,8 +404,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   as `syntax::Sweep::Prism`/`Revolve`/`Through` — **and one that says what a body occupies under a
   motion**, `some t in (a, b): p in tool at(under: m) t` (or `t` a declared parameter, or `some t`,
   the whole roll), as `Swept`/`Rolled`, so `w := { … }` and `solid(w)`, or a family's instance, is
-  the solid `solid({ … })` is, the parser's reading of it in place (`P::swept_set`)
+  the solid `solid({ … })` is, **and a face family**, `some s: p in Station(…).f at s`
+  (`said::family`, read by `Walk::family_said` before the station it draws; no family's body says
+  one, its parameter being the document's).  There is no other reader of a set's text: the parser
+  hoists the set written in place and says nothing of it (#744)
   (`tests/solids_as_sets.rs`, `a_swept_set_is_the_same_solid_named`,
+  `a_face_familys_set_is_the_same_solid_named`,
   `a_documents_swept_set_is_the_same_solid_named`) — so every reader
   of a solid's text before it is built reads it as one: a prism's sides for an envelope
   (`generated.rs`), a revolution's named side (`envelopes.rs`, `surface(S, e)`), a sketch's
@@ -881,13 +885,11 @@ placement carries inside the blank; CLI test readers zero the offset.
 
 - **A face family is a face that runs** (§6.9 [0.97], `solid/family.rs`; #243 L1).
   `solid({ p | some s: p in I(…).f at s })` ([0.199], #737, [0.205]; through 0.198 `sweep(I(…).f
-  over s)`) is read by the parser as the family's tokens (`parser/statements.rs::swept_set`) and
-  parses
-  to `Sweep::Family(FamilySpec)` (`parser::family`, by an `over` inside the brackets,
-  `family_ahead`), `s` a declared parameter whose interval it
+  over s)`) is a set the flattener reads as `Sweep::Family(FamilySpec)` (`said::family`,
+  `Walk::family_said`, #744), in place or under a name, `s` a declared parameter whose interval it
   runs over (#398 B, [0.145]: `Walk::family_parameter`, the formal the call gives it or the one
   named as it, `Held::formals`; `over s in (a, b)` is refused); the flattener walks the instance
-  **drawn**, under a key the source cannot write (`#f<offset>.`, so its declarations are
+  **drawn**, under a key the source cannot write (`#f<count>.`, the families counted as they are walked, so its declarations are
   anonymous), the running formal left unbound so `bind` makes it the free value `#f12.s` — and
   **held** (`flatten::Held`): a text affine in it carries it as any unknown's, its coefficient
   written with the dimension the two differ by (`of_vals_in`: `(-12mm * #f12.s + 24mm)`), a text
