@@ -166,7 +166,8 @@ pub struct Entry {
     pub form: Form,
     /// One sentence on what it means, the language's or its definition's comment.
     pub doc: String,
-    /// The kind of thing it declares, if it declares one (`line`, `solid`, `set`, `instance`).
+    /// The kind of thing it declares, if it declares one (`line`, `solid`, `set`, `instance`),
+    /// or `expr` for a function of numbers.
     pub makes: Option<String>,
     pub slots: Vec<Slot>,
     /// A built-in infix word's operand kinds, pair by pair, as the elaborator settles them — so
@@ -269,7 +270,7 @@ const SELECTORS: [&[(&str, &str)]; 7] = [
 fn exotic(k: CKind) -> bool {
     k.spec().iter().any(|(_, s)| matches!(s, SpecKind::Envelope | SpecKind::Meshing
         | SpecKind::Motion | SpecKind::Traced | SpecKind::Carrier | SpecKind::Against))
-        || matches!(k, CKind::CarriedPoint | CKind::CarriedPointIn | CKind::LineFraction)
+        || matches!(k, CKind::CarriedPoint | CKind::CarriedPointIn) || k.places()
 }
 
 /// What a constraint slot of this kind may be clicked on with.
@@ -579,13 +580,13 @@ fn language() -> Vec<Entry> {
 /* -- the words a module or the document defines ------------------------------------- */
 
 /// The modules a person draws with: the standard library and the hardware module.
-const VOCABULARY: [(&str, &str); 17] = [
+const VOCABULARY: [(&str, &str); 18] = [
     ("std", "Geometry"), ("std.place", "Placement"), ("std.shapes", "Geometry"),
     ("std.sets", "Sets"), ("std.solids", "Faces & solids"), ("std.rounds", "Rounds"),
     ("std.panels", "Sets"), ("std.stations", "Stations"), ("std.motion", "Motion"),
     ("std.ports", "Parts"), ("std.bearings", "Parts"), ("std.retaining", "Parts"),
-    ("std.keys", "Parts"), ("std.splines", "Parts"), ("std.threads", "Parts"),
-    ("std.measures", "Dimensions"), ("hardware", "Parts"),
+    ("std.threads", "Parts"), ("std.splines", "Parts"), ("std.keys", "Parts"),
+    ("std.measures", "Dimensions"), ("std.gears", "Values"), ("hardware", "Parts"),
 ];
 
 /// The first sentence of the comment written above a definition at `lo` in `text`.
@@ -649,7 +650,10 @@ fn component(c: &syntax::Component, module: &str, group: &str, doc: String) -> O
     let path = if module == "." { name.clone() } else { format!("{module}.{name}") };
     let solid = module == "std.solids";
     let mut e = Entry::new(&path, &path, module, group, Form::Instance { solid }, &doc);
-    e.makes = Some(if solid { "solid" } else if c.set.is_some() { "set" } else { "instance" }.into());
+    // a function of numbers makes one ([0.283])
+    let makes = if solid { "solid" } else if c.set.is_some() { "set" }
+        else if c.number.is_some() { "expr" } else { "instance" };
+    e.makes = Some(makes.into());
     e.slots.push(Slot::new("name", Role::Name).ty("name"));
     e.slots.extend(c.formals.iter().map(formal_slot));
     if module != "." {

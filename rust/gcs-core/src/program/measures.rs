@@ -172,6 +172,10 @@ fn dim_of(sk: &Sketch, a: &Ast) -> Result<Dim, String> {
         Ast::Var(n) => sk.declared.get(n).map(|d| d.dim)
             .ok_or_else(|| format!("`{n}` is no number of the drawing"))?,
         Ast::Neg(x) => dim_of(sk, x)?,
+        Ast::As(want, what, x) => {
+            dim_of(sk, x)?.require(*want, what)?;
+            *want
+        }
         Ast::Bin(op, x, y) => binary(*op, dim_of(sk, x)?, dim_of(sk, y)?, y)?,
         Ast::Call(f, args) => call(f, &args.iter().map(|x| dim_of(sk, x)).collect::<Result<
             Vec<_>, _>>()?)?,
@@ -204,6 +208,7 @@ fn constant(a: &Ast) -> Option<f64> {
     match a {
         Ast::Num(v, d) if d.is_scalar() => Some(*v),
         Ast::Neg(x) => Some(-constant(x)?),
+        Ast::As(_, _, x) => constant(x),
         Ast::Bin(op, x, y) => {
             let (x, y) = (constant(x)?, constant(y)?);
             Some(match op {

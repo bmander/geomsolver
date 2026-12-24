@@ -141,7 +141,7 @@ fn degree(a: &Ast) -> Option<u32> {
     match a {
         Ast::Num(..) => Some(0),
         Ast::Var(v) => Some(u32::from(point(v))),
-        Ast::Neg(x) => degree(x),
+        Ast::Neg(x) | Ast::As(_, _, x) => degree(x),
         Ast::Bin(op, x, y) => {
             let (dx, dy) = (degree(x)?, degree(y)?);
             match op {
