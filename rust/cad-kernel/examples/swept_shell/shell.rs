@@ -358,7 +358,7 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
     // Where the sheet folds its arguments say little of its place. It is
     // seen from outside instead.
     let size = m.size(&loops.concat());
-    let rates: Vec<f64> = flat.iter().zip(&loops).flat_map(|(f, l)| rates(m, size, f, l)).collect();
+    let rates: Vec<f64> = flat.iter().zip(&loops).flat_map(|(f, l)| leasts(m, size, f, l)).collect();
     let least = rates.iter().fold(f64::MAX, |a: f64, b| a.min(*b));
     let mut seen = false;
     if least < 0.05 {
@@ -371,7 +371,10 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             let at = |(&x, a): (&V, &At)| Station { ab: v.plane(a.world), r: v.state(x), world: a.world };
             let loops = loops.iter().zip(&flat).map(|(l, f)| l.iter().zip(f).map(at).collect()).collect();
             let r = Region { map: &v, loops, creases: [vec![], vec![]] };
-            if let Some((fit, error)) = r.fit(tol, 700) {
+            // A sheet may be pleated by less than any of this resolves. No
+            // division rids it of that, but a large enough view does.
+            let cap = if least < 1e-3 { 2000 } else { 700 };
+            if let Some((fit, error)) = r.fit(tol, cap) {
                 say!("  viewed {}x{}", fit.bases[0].len(), fit.bases[1].len());
                 return Trial::Leaf(Leaf {
                     piece: piece.clone(),
@@ -385,7 +388,7 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             }
             say!("  no view fits, {} stations at {:.3?}", stations.len(), flat[0][0].world);
         }
-        if depth > DEPTH - FOLDS {
+        if depth > if least < 1e-3 { DEPTH - DEEP } else { DEPTH - FOLDS } {
             return Trial::Folds(seen);
         }
         say!("  charted with its fold {least:.1e}: {:?} at {:.3?}, {} stations", piece.generator, flat[0][0].world, flat.concat().len());
@@ -458,18 +461,23 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
     Some(Leaf { piece: piece.clone(), sheet: Sheet::Fitted(fit), error, size: c.size, origin: c.origin, rows: c.rows, view: None })
 }
 
-/// Whether a part has next to no area for its length.
+/// Whether a part has next to no area for its length, by its arguments or
+/// in space.
 fn thin(m: &Material, arcs: &Arcs, size: V, piece: &Piece, least: f64) -> bool {
-    let (mut twice, mut round) = ([0.; 3], 0.);
-    for r in &piece.rings {
-        let x: Vec<V> = m.flatten(arcs, r).iter().map(|a| [0, 1, 2].map(|k| a.args[k] * size[k])).collect();
-        for i in 0..x.len() {
-            let (p, q) = (sub(x[i], x[0]), sub(x[(i + 1) % x.len()], x[0]));
-            twice = add(twice, cross(p, q));
-            round += distance(p, q);
+    let rings: Vec<Vec<At>> = piece.rings.iter().map(|r| m.flatten(arcs, r)).collect();
+    let wide = |at: &dyn Fn(&At) -> V| {
+        let (mut twice, mut round) = ([0.; 3], 0.);
+        for r in &rings {
+            let x: Vec<V> = r.iter().map(at).collect();
+            for i in 0..x.len() {
+                let (p, q) = (sub(x[i], x[0]), sub(x[(i + 1) % x.len()], x[0]));
+                twice = add(twice, cross(p, q));
+                round += distance(p, q);
+            }
         }
-    }
-    norm(twice) < least * round
+        norm(twice) / round
+    };
+    wide(&|a| [0, 1, 2].map(|k| a.args[k] * size[k])).min(wide(&|a| a.world)) < least
 }
 
 /// Below this rate a sheet has no normal to speak of.
@@ -478,7 +486,7 @@ const PINCH: f64 = 1e-4;
 /// The least rate of the bounding sheet by its own scaled arguments, at
 /// each station of a ring. Between two where the sheet turns over it is
 /// next to nothing.
-fn rates(m: &Material, size: V, ring: &[At], args: &[V]) -> Vec<f64> {
+fn leasts(m: &Material, size: V, ring: &[At], args: &[V]) -> Vec<f64> {
     let at = |x: V| -> Option<(f64, V)> {
         let (_, t, _, grad) = m.jet(x)?;
         let n = normalised([0, 1, 2].map(|k| grad[k] / size[k]))?;
@@ -521,8 +529,8 @@ pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize
     match divide(m, arcs, &piece, tol, depth, folds) {
         Err(_) if folds.is_some() => {
             arcs.cuts.truncate(base);
-            if depth > DEPTH - FOLDS {
-                solve(m, arcs, piece, tol, DEPTH - FOLDS)
+            if depth > DEPTH - DEEP {
+                solve(m, arcs, piece, tol, DEPTH - DEEP)
             } else {
                 divide(m, arcs, &piece, tol, depth, None)
             }
@@ -532,8 +540,10 @@ pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize
 }
 
 /// How often a region may be divided, and how often to part a fold.
-pub const DEPTH: usize = 10;
+pub const DEPTH: usize = 11;
 const FOLDS: usize = 4;
+/// The same for one that all but closes up.
+const DEEP: usize = 5;
 
 fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, folds: Option<bool>) -> Result<Vec<Leaf>, String> {
     let folded = folds.is_some();
@@ -586,6 +596,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         .map(|&x| m.jet(x).and_then(|j| normalised([0, 1, 2].map(|k| j.3[k] / size[k]))).unwrap_or_default())
         .collect();
     // The stations where the sheet folds.
+    let spot = |i: usize| [0, 1, 2].map(|k| args[i][k] * size[k]);
     let rates: Vec<f64> = if folded {
         let mut i = 0;
         piece
@@ -594,7 +605,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             .flat_map(|r| {
                 let f = m.flatten(arcs, r);
                 i += f.len();
-                rates(m, size, &f, &args[i - f.len()..i])
+                leasts(m, size, &f, &args[i - f.len()..i])
             })
             .collect()
     } else {
@@ -635,6 +646,12 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     // through the pinch itself.
     if folded {
         let worst = (0..args.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
+        say!("{name} pinched {:.1e} at {:.4?} {:.5?}", rates[worst], flat[worst].world, args[worst]);
+        if std::env::var("RATES").is_ok_and(|d| d.parse() == Ok(depth)) {
+            for i in 0..args.len() {
+                say!("rate {i} {:.2e} use {} arc {} {:.4?} {:.5?} normal {:.3?}", rates[i], flat[i].used, piece.rings[0].get(flat[i].used).map_or(0, |u| u.arc), flat[i].world, args[i], flat[i].normal);
+            }
+        }
         for (axis, n) in normals.into_iter().enumerate() {
             if wound.is_none_or(|(k, _)| k == axis) {
                 let c = (0..3).map(|k| n[k] * args[worst][k] * size[k]).sum();
@@ -720,7 +737,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
                     // All of it can be seen, so what matters is how small
                     // the part about the pinch is.
                     let i = (0..h.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
-                    let far = |up: bool| (0..h.len()).filter(|&j| (h[j] > c) == up).map(|j| distance([0, 1, 2].map(|k| args[j][k] * size[k]), [0, 1, 2].map(|k| args[i][k] * size[k]))).fold(0., f64::max);
+                    let far = |up: bool| (0..h.len()).filter(|&j| (h[j] > c) == up).map(|j| distance(spot(j), spot(i))).fold(0., f64::max);
                     let (own, other) = (far(h[i] > c), far(h[i] <= c));
                     gain - own / own.max(other)
                 } else {
@@ -737,7 +754,19 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     let mut found = None;
     // A cut beside a trim leaves a sliver. That is the last resort.
     let widths = if folded { vec![5e-3] } else { vec![3e-3, 1e-4] };
-    for (&(score, axis, n, c, f), least) in widths.iter().flat_map(|w| order.iter().take(40).map(move |o| (o, *w))) {
+    // A pleat runs on inside, where no trim tells how far. The cut has to
+    // clear it, so the cuts themselves are read.
+    let pleated = |f: &[At]| {
+        let a: Vec<V> = f.iter().map(|a| a.args).collect();
+        leasts(m, size, f, &a).iter().any(|r| *r < 1e-3)
+    };
+    let over: Vec<usize> = (1..flat.len()).filter(|&i| rates[i - 1] <= 2. * PINCH && rates[i] <= 2. * PINCH).collect();
+    let pleat = folded
+        && matches!(piece.generator, Generator::Face(_))
+        && over.windows(2).any(|w| w[1] > w[0] + 1 && distance(flat[w[0]].world, flat[w[1]].world) < 0.01);
+    let mut clear: Option<(f64, _, _)> = None;
+    let most = if pleat { 200 } else { 40 };
+    for (&(score, axis, n, c, f), least) in widths.iter().flat_map(|w| order.iter().take(most).map(move |o| (o, *w))) {
         arcs.cuts.truncate(base);
         let Some(rings) = piece.divide(m, arcs, size, n, c) else { continue };
         if !pairs.is_empty() && rings.iter().map(|r| doubled(std::slice::from_ref(r)).len()).sum::<usize>() >= pairs.len() {
@@ -753,8 +782,26 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         if parts.len() < 2 || parts.iter().any(|p| thin(m, arcs, size, p, least)) {
             continue;
         }
+        if pleat {
+            let round = |p: &Piece| {
+                let f: Vec<At> = p.rings.iter().flat_map(|r| m.flatten(arcs, r)).collect();
+                (0..f.len()).map(|i| distance(f[i].world, f[(i + 1) % f.len()].world)).sum::<f64>()
+            };
+            let own: Vec<f64> = parts.iter().filter(|p| p.rings.iter().any(|r| pleated(&m.flatten(arcs, r)))).map(round).collect();
+            let cost = 1e3 * own.len().saturating_sub(1) as f64 + own.iter().fold(0., |a: f64, b| a.max(*b));
+            if clear.as_ref().is_none_or(|c| cost < c.0) {
+                clear = Some((cost, (score, axis, f, parts), arcs.cuts[base..].to_vec()));
+            }
+            continue;
+        }
         found = Some((score, axis, f, parts));
         break;
+    }
+    if let Some((cost, x, cuts)) = clear {
+        say!("{name} clear of its pleat at {cost:.3}");
+        arcs.cuts.truncate(base);
+        arcs.cuts.extend(cuts);
+        found = Some(x);
     }
     let Some((score, axis, f, parts)) = found else {
         arcs.cuts.truncate(base);
