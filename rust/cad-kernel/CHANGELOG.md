@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A solid with a vertex standing off its curve by the gap its edge records is
+  still valid once moved: the gap, read again after its coordinates rounded,
+  was refused where it came out a rounding more.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges

@@ -35,3 +35,37 @@ fn a_body_checks_against_its_own_measured_tolerances() {
     }
 }
 
+
+/// **A vertex off its curve by the gap its edge records is so wherever the solid is moved**
+/// (`Brep::check`, `vertex_off`): a block with a corner standing 1e-5 off the ends of its three edges,
+/// their tolerances that gap as measured, checks where it was built and moved anywhere, though the
+/// gap read there differs by the coordinates' rounding; a corner a hair farther off than that rounding
+/// is refused still.
+#[test]
+fn a_vertex_off_its_curve_as_measured_is_so_wherever_the_solid_is_moved() {
+    use cad_kernel::geom::Rigid;
+    let block = cad_kernel::block([0.5,-8.,-0.5],[22.,8.,5.5]).unwrap();
+    let off = [1.1e-5,0.7e-5,-0.3e-5];
+    let corner = |by: f64| {
+        let mut ed = block.clone().edit();
+        let v = cad_kernel::VertexId::new(0);
+        let p = block.vertices()[0].p;
+        ed.move_vertex(v,std::array::from_fn(|k| p[k]+by*off[k]));
+        ed
+    };
+    let mut ed = corner(1.);
+    ed.measure_tolerances();
+    let b = ed.finish();
+    let tol = tolerance(b.size());
+    b.check(tol).unwrap();
+    // (a part in a million farther off, 1.3e-11, the tolerances as they were)
+    let mut farther = b.clone().edit();
+    farther.move_vertex(cad_kernel::VertexId::new(0),corner(1.+1e-6).vertices()[0].p);
+    assert!(farther.check(tol).unwrap_err().msg.contains("off its curve"));
+    for k in 0..200 {
+        let a = k as f64;
+        let turn = Rigid::turn([3.,-2.,1.],[0.3+0.01*a,1.,-0.4],0.37*a);
+        let m = Rigid {t:std::array::from_fn(|j| turn.t[j]+[40.,-17.,11.][j]*(0.21*a).sin()),..turn};
+        if let Err(e) = b.moved(&m).check(tol) { panic!("moved, {k}: {e}") }
+    }
+}
