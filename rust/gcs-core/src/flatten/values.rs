@@ -1508,14 +1508,14 @@ impl<'a> Walk<'a> {
                         d.span,
                         format!("`{}` is defined in terms of itself{through}", d.name),
                     );
-                    vals.fail(d.name.clone());
+                    self.unworked(vals, prefix, d.name.clone());
                 }
                 return false;
             }
             for i in ready {
                 let d = &pending[i];
                 if reads[i].iter().any(|n| vals.failed(n)) {
-                    vals.fail(d.name.clone());
+                    self.unworked(vals, prefix, d.name.clone());
                     continue; // the cause is already reported, at the definition it reads
                 }
                 if let Some(c) = &d.call {
@@ -1534,7 +1534,7 @@ impl<'a> Walk<'a> {
                                 "`{}` is read from outside `{inst}`, and `{comp}`'s `{}` is not \
                                  worked out from what the call gives it: {e}",
                                 d.name, c.member));
-                            vals.fail(d.name.clone());
+                            self.unworked(vals, prefix, d.name.clone());
                         }
                     }
                     continue;
@@ -1567,8 +1567,16 @@ impl<'a> Walk<'a> {
                             // came to as a plain number of no dimension (#824)
                             let (code, e) = self.unanswered(&name, &reads[i], pending, vals, scope)
                                 .unwrap_or((Code::E103, e));
-                            self.err(code, span, format!("`{name}`: {e}"));
-                            vals.fail(name);
+                            let said = Diag::new(code, span, None, format!("`{name}`: {e}"));
+                            // one written as a name alone may be a name for what is drawn, which
+                            // only every name known can tell (`names_as_values`)
+                            if is_reference(&text) {
+                                let r = Ref::dotted(text.trim(), span);
+                                self.checks.named.push((name.clone(), r, scope.clone(), said));
+                            } else {
+                                self.diagnostic(said);
+                            }
+                            self.unworked(vals, prefix, name);
                         }
                     }
                 }
@@ -1576,6 +1584,13 @@ impl<'a> Walk<'a> {
             waiting = rest;
         }
         true
+    }
+
+    /// `name`, a definition written under `prefix`, did not work out: a text reading it is refused
+    /// without a word more (`Table::failed`), and so is a statement naming it (`check_aliases`).
+    fn unworked(&mut self, vals: &mut Vals, prefix: &str, name: String) {
+        self.checks.unworked.insert(format!("{prefix}{name}"));
+        vals.fail(name);
     }
 
     /// Why a definition that did not work out did not, where the cause is a name it reads that

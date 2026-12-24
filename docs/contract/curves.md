@@ -54,7 +54,10 @@ curve's definition (keyed by its terms and peg and slide counts), its stops and 
 `Sketch::variational`; `seed_extremals` then seeds lengths (a row's number, else `H = 0` by
 bracketing above the chord) and contacts left at 0. The verdict (`extremal::verdict`: Legendre,
 conjugate points as sign changes of `det ∂p/∂λ₀`, the Hessian in pegs' places and a free length)
-is `Diagnosis::extrema` (`unsolved` where no shape is found), reported by the CLI, the JSON
+is `Diagnosis::extrema` (`unsolved` where no shape is found, a length under the chord's among
+them; `degenerate` for a **taut** curve, #133: a length within `shoot::TAUT` of the chord with no
+stop on the way is the segment between the ends, stated and not solved for — nothing unbounded is
+integrated — its frame the segment's over the ends), reported by the CLI, the JSON
 (`[id, verdict, asked]`) and the app's marks. `length(L) s` on a spline stays `SplineLength`
 (`integral.rs`). `std.shapes.hangs(L) k` is a word. `tests/{extremal,catenary,slide,minimize,spline_length}.rs`
 are the gates. **A free curve is an edge** [0.96]: it runs between the two points it is written

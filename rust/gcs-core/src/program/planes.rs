@@ -501,15 +501,17 @@ fn ent(sk: &Sketch, res: &Resolver, name: &str) -> Option<EntRef> {
     res.dotted(&segs).and_then(|(e, path)| super::resolve::follow(sk, e, &path).ok())
 }
 
-/// **The normal of the plane a point is drawn in, where the document reads it** (#463):
-/// `o.plane.normal` is minted as `P.normal` is (`Sketch::plane_normal`), once the memberships say
-/// which plane `o` is in.  A point drawn in none is said where the reference is read.
+/// **Every frame whose normal the document reads has one** (#469): each name the flattener wrote
+/// a `.normal` of is followed to the frame it names, whatever path reaches it, and its normal
+/// minted (`Sketch::frame_normal`).  One a declaration names has its own already, minted as it
+/// was built; `o.plane` (#463) names its frame only once the memberships say which plane `o` is
+/// in, so this runs after them.  A name that reaches no frame, or one with no axes, is said
+/// where the reference is read.
 pub(super) fn drawn_normals(sk: &mut Sketch, res: &Resolver) {
-    let tail = format!(".{}", super::resolve::PLANE);
-    for key in res.normals.iter().filter(|k| k.ends_with(&tail)) {
+    for key in &res.normals {
         let Some(f) = ent(sk, res, key).filter(|e| e.kind == EntKind::Frame) else { continue };
         let name = format!("{}.{}", sk.plane_name(f.i()), crate::program::NORMAL);
-        sk.plane_normal(f.i(), &name);
+        sk.frame_normal(f.i(), &name);
     }
 }
 

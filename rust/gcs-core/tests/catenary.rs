@@ -361,6 +361,58 @@ fn a_rope_too_short_to_reach_is_unsolved() {
 }
 
 
+/// **A taut rope** (#133): as long as the distance between its ends, it is the segment between
+/// them, the only curve of that length.  Solved, nothing free and nothing in conflict; the
+/// verdict is `degenerate`, there being no neighbour of its length to compare it with.
+#[test]
+fn a_taut_rope_is_the_segment_between_its_ends() {
+    for (b, len) in [((100.0, 0.0), 100.0), ((30.0, 40.0), 50.0), ((1.0, 1.0), 2f64.sqrt())] {
+        let src = ROPE
+            .replace("fix((100, 0)) b", &format!("fix(({}, {})) b", b.0, b.1))
+            .replace("length(150)", &format!("length({len})"));
+        let mut e = solved(&src);
+        let stray = samples(&e.sketch, 0).iter().enumerate()
+            .map(|(i, p)| {
+                let u = i as f64 / 400.0;
+                (p.0 - u * b.0).hypot(p.1 - u * b.1)
+            })
+            .fold(0.0, f64::max);
+        assert!(stray < 1e-9 * len, "{len}: off the segment by {stray}");
+        assert_eq!(dof(&mut e), 0);
+        let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+        assert!(d.over.is_empty(), "{d:?}");
+        assert_eq!(verdicts(&mut e), ["degenerate"]);
+        assert!(!e.sketch.curve_polyline(0).is_empty());
+    }
+}
+
+/// A point held to a taut rope is on the segment, and a free line drawn tangent to it comes to lie
+/// along it.
+#[test]
+fn what_reads_a_taut_rope_reads_the_segment() {
+    let src = ROPE.replace(
+        "  length(150) rope\n",
+        "  length(100) rope\n  m := point hint((40, -10))\n  m coincident rope\n  \
+         a distance(30) m\n",
+    );
+    let mut e = solved(&src);
+    let m = e.sketch.point_xy(crate::common::ent(&e, "m").i());
+    assert!((m.0 - 30.0).hypot(m.1) < 1e-7, "{m:?}");
+    assert_eq!(verdicts(&mut e), ["degenerate"]);
+    assert_eq!(dof(&mut e), 0);
+
+    let src = ROPE.replace(
+        "  length(150) rope\n",
+        "  length(100) rope\n  floor := line(hint((20, -10)), hint((90, -15)))\n  \
+         rope tangent floor\n",
+    );
+    let e = solved(&src);
+    let l = &e.sketch.lines[0];
+    for p in [l.p1, l.p2] {
+        assert!(e.sketch.point_xy(p as usize).1.abs() < 1e-7);
+    }
+}
+
 /// A line drawn tangent to the rope and the rope's free end are one figure, whichever is dragged:
 /// dragging the end re-hangs the rope and carries the line with it, and dragging the line moves it
 /// along the rope — every frame the line still touches the rope, and the rope is still a catenary.
