@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.293 — December 2026**
+**Specification, Draft 0.294 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3765,6 +3765,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 | `std.bearings` | **[0.217]** deep-groove ball bearings (ISO 15) with their ports: `BearingSize`, the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`; a bearing held by a ring, `Held` |
 | `std.retaining` | **[0.217]** retaining rings (DIN 471, 472) with their ports: `RingSize`, the rows `din471_17`, `din471_20`, `din471_25`, `din472_24`, `Ring` (a row's `band` signed: outward on a shaft, inward in a bore) |
 | `std.keys` | **[0.293]** parallel keys (DIN 6885-1, high form A) with their ports: `KeySize`, the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `Key` |
+| `std.splines` | **[0.294]** involute splines (ISO 4156, side fit, 30° flat root) with their ports: `Spline`; and `Toothed`, a bar cut by the standard's basic rack |
 
 `use std.sets` is a `use` as any other: it brings in neither `std` nor its datums for the file to
 name — a file naming `std.front` says `use std` as well — and `use std` brings in none of the

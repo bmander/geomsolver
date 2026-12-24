@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.294] Involute splines** (#904 C10). `std.splines` holds ISO 4156's side fit spline of 30° and
+a flat root: `Spline(m: 1mm, Z: 19, d: 20mm, L: 20mm, through: 32mm, es: 0mm)`, joined as a key is,
+`s.seat seats_in st.seat` cutting its teeth in the shaft and `s.way grooves bore` its spaces in the
+hub. Both are cut by the standard's basic rack rolled on the pitch circle, so the root fillets are
+the ones it leaves; the diameters are its table 2's. `es` is the fundamental deviation the fit
+gives the shaft, a number the drawing states: the tolerances are not in the library.
+
 **[0.293] Parallel keys and their keyways** (#904 C10). `std.keys` holds DIN 6885-1's keys for
 shafts past 6 mm and up to 44 (`key2x2` to `key12x8`), each row the shafts it is for, its section
 and how deep its way is in the shaft and in the hub. `Key(size, d: 20mm, L: 25mm, through: 32mm)`
