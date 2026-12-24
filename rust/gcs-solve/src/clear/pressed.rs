@@ -33,8 +33,9 @@ pub(super) fn evidence(
     (a, ea): (usize, &EvaluatedSolid),
     (b, eb): (usize, &EvaluatedSolid),
 ) -> Result<GeometricEvidence, String> {
+    // its verdict is its predicate alone, the slack of a contact taken where the depth is read
     let said = |predicate, measurement, nearest| GeometricEvidence {
-        requirement: requirement.clone(), predicate, measurement, nearest, finer: None,
+        requirement: requirement.clone(), predicate, measurement, nearest, slack: 0.0, finer: None,
     };
     let apart = SolidRequirement::Clear { gap: crate::model::Length::new(0.0)? };
     let faceted = measure_pair(&apart, ea, eb, None, false)?;
