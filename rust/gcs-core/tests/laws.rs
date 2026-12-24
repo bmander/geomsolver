@@ -1,8 +1,7 @@
 //! **Twist and scale laws** (#243 L5): a twist or a scale is a dimension of the section reading
 //! the family's running number `s`, and any expression in it is a law.  The library's words take
-//! a total and run it linearly (`std.stations.Twisted`'s turned point, `scaled`, `scaled_radius`);
-//! any other law is the
-//! same word given another fraction, or the writer's own expression (finding 10: Solvent has no
+//! a total and run it linearly (`std.stations.Twisted`'s turned point); any other law is the same
+//! word given another fraction, or the writer's own expression (finding 10: Solvent has no
 //! function values, so no word takes a `law:`).  Gated by closed forms off the exact B-rep: a
 //! twisted extrusion is A·L at any twist (Cavalieri), and a section turned about its centroid on
 //! a bend is Pappus's whatever its twist; a linear scale is a frustum; a nonlinear scale is
@@ -15,11 +14,12 @@ use crate::common::parsed::determined;
 /// A square of half side `half` and a disc of radius `r`, each drawn square to the path `g` at
 /// station `s`: the square `sq` drawn once and carried whole by the similarity taking its centre
 /// `po` and `px`, 10 along, to the station's origin and `std.stations.Twisted`'s point, turned
-/// `twist · s` and `half · (1 + (scale − 1)·s)` out (#357); the disc's radius scaled by
-/// `scaled_radius`.  The guides: a line 40 long and a quarter arc of radius 30, in plan.
+/// `twist · s` and `half · (1 + (scale − 1)·s)` out (#357); the disc's radius run by the same
+/// law, written.  The guides: a line 40 long and a quarter arc of radius 30, in plan.
 const LAWS: &str = "unit mm
 use std
-use std.stations (scaled, scaled_radius)
+use std.place (coords)
+use std.stations
 
 component Square(g: path, up: axis, sq: face, po: point, px: point, half: Length, twist: Angle,
                  scale: Scalar, s: Scalar) {
@@ -32,7 +32,7 @@ component Disc(g: path, up: axis, r: Length, scale: Scalar, s: Scalar) {
   st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)
-    scaled_radius(r: r, scale: scale, s: s) k
+    radius(r * (1 + (scale - 1) * s)) k
   }
   f := face(k)
 }
@@ -190,7 +190,8 @@ fn a_nonlinear_scale_is_its_quadrature() {
     let e = with("
 param s: Scalar over (0, 1)
 swell := solid({ p | some s: p in Disc(straight, std.z, r: 10mm, scale: 1.3).f at s })",
-        &[("scale: scale, s: s) k", "scale: scale, s: sin(180 * s)) k")]);
+        &[("radius(r * (1 + (scale - 1) * s)) k",
+           "radius(r * (1 + (scale - 1) * sin(180 * s))) k")]);
     near(exact(&e, "swell"), 4000.0 * PI * (1.0 + 1.2 / PI + 0.045), 1e-9, "a sine swell");
 
     let e = with("
@@ -212,7 +213,7 @@ fn a_law_in_pieces_is_one_expression() {
     let e = with("
 param s: Scalar over (0, 1)
 piecewise := solid({ p | some s: p in Disc(straight, std.z, r: 10mm, scale: 1).f at s })",
-        &[("scaled_radius(r: r, scale: scale, s: s) k", "radius(r * max(1 - s, 0.7)) k")]);
+        &[("radius(r * (1 + (scale - 1) * s)) k", "radius(r * max(1 - s, 0.7)) k")]);
     let k3 = 0.7f64.powi(3);
     near(exact(&e, "piecewise"), 4000.0 * PI * ((1.0 - k3) / 3.0 + k3), 1e-9,
          "a cone, then a cylinder");
@@ -225,7 +226,7 @@ fn a_when_over_the_running_number_is_refused() {
     let src = edited("
 param s: Scalar over (0, 1)
 w := solid({ p | some s: p in Disc(straight, std.z, r: 10mm, scale: 1).f at s })",
-        &[("    scaled_radius(r: r, scale: scale, s: s) k\n  }",
+        &[("    radius(r * (1 + (scale - 1) * s)) k\n  }",
            "  }\n  when s < 0.5 {\n    radius(r) k\n  }\n  \
             when s >= 0.5 {\n    radius(r / 2) k\n  }")]);
     let said = refused(&src);
@@ -238,15 +239,16 @@ w := solid({ p | some s: p in Disc(straight, std.z, r: 10mm, scale: 1).f at s })
 const PAIR: &str = "
 component Pair(g: path, up: axis, scale: Scalar, s: Scalar) {
   st := std.stations.On(g, up: up, s: s)
+  size := 1 + (scale - 1) * s
   in st.n {
     k := circle(center: st.n.origin)
-    scaled_radius(r: 10mm, scale: scale, s: s) k
+    radius(10mm * size) k
     p := point
     q := point
     t := point
-    p scaled(du: 12mm, dv: 0mm, scale: scale, s: s) st.n
-    q scaled(du: 14mm, dv: 0mm, scale: scale, s: s) st.n
-    t scaled(du: 13mm, dv: 1mm, scale: scale, s: s) st.n
+    p coords(du: 12mm * size, dv: 0mm * size) st.n
+    q coords(du: 14mm * size, dv: 0mm * size) st.n
+    t coords(du: 13mm * size, dv: 1mm * size) st.n
   }
   disc := face(k)
   tri := face(p, q, t, -> close)

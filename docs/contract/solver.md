@@ -303,7 +303,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `CKind`, so a new kind says, and `every_row_read_by_direction_is_declared` holds it to the
   kernels: every line slot of every row of the Jacobian corpus is declared exactly when shrinking
   that line toward either end leaves the residual where it was and its collapse puts it at nil
-  whatever else) and `solve::collapsed` lists every acting row with one no longer, in space, than
+  whatever else) and `solve::collapsed` lists every acting row with one — or with a line it reads by
+  a direction it says the way of (`Constraint::sensed_lines`, #1056) — no longer, in space, than
   `COLLAPSE_TOL` (the solve's own relative tolerance) of the extent. A document solve ending there
   is a failed solve (`solve::unless_collapsed`), recovered as any is (`RECOVERIES` and
   `System::at_own_sizes`; a recovery's solve that ends collapsed is never kept), else fails, status
@@ -531,7 +532,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A chart is gauged where a failed solve ends** (`System::recharted`, `Sketch::charts_moved`):
   one chosen where an unseeded point started can lie in the tangent plane the solve ends at;
   changed, the system is compiled again and solved on, kept only where it succeeds. (A point on
-  a meshing needs no recovery of its own: it is seeded where its block comes up, below.) An angle's
+  a meshing needs no recovery of its own: it is seeded where its block comes up, below.)
+  **A line starts with a direction** (`System::parted`, #1056): a failed document solve that
+  started with a constrained line's two ends at one place (`hint(at: p)`, set off `p` by rows) is
+  started again with them apart. A line is refused as of no length (E061) only where both its ends
+  are held (`tests/collapsed_side.rs`).  An angle's
   bound is held to the relative tolerance itself, not the length one read as radians
   (`bound_reading`): an offset's side about a far apex is a turn of 1e-4.
   `Parallel3` frames across its second operand where that is held and the first not. **A skew

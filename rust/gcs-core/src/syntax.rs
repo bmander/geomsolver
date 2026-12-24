@@ -344,6 +344,10 @@ pub struct Stmt {
     pub chained: Chained,
 }
 
+/// The word of a corner between two named elements (#35), `l1 -> l2`: the marker itself, which no
+/// file can define.
+pub(crate) const MARKER: &str = "->";
+
 /// How a desugared statement belongs to its written chain. Editors use this to
 /// remove a relation without leaving an invalid joint or prefix.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

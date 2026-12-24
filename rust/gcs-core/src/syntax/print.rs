@@ -1218,10 +1218,6 @@ fn write_written(out: &mut String, w: &Written) {
     }
     let last = if infix { 1 } else { 0 };
     if last < w.ops.len() {
-        if let Some(c) = crate::constraints::connective(&w.word.text).filter(|_| infix) {
-            out.push(' ');
-            out.push_str(c);
-        }
         out.push(' ');
         operand(out, last);
     }
@@ -1396,10 +1392,6 @@ pub fn operator_text(kind: CKind, args: &[Option<Arg>]) -> String {
     out.push_str(word);
     if !parens.is_empty() {
         out.push_str(&format!("({})", parens.join(", ")));
-    }
-    if let Some(c) = crate::constraints::connective(word).filter(|_| fixity == Fixity::Infix) {
-        out.push(' ');
-        out.push_str(c);
     }
     for e in &ents {
         out.push(' ');

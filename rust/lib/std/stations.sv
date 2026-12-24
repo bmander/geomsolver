@@ -342,8 +342,7 @@ component Similar(prof: face, from: point, to: point, n: plane, a: point, b: poi
 // once, for the whole run, and the station is one shape all along it; `min`, `max` and `abs` say
 // a law in pieces.  A section drawn once is carried whole, turned and scaled by the similarity
 // its frame is mapped by (#357), the law in where its frame's second point stands: `Twisted`'s
-// turned point, or any point the station places (`lofts/tapered.sv`).  `scaled` and
-// `scaled_radius` are for a section written as coordinates in the station's own plane.
+// turned point, or any point the station places (`lofts/tapered.sv`).
 //
 //   component Duct(g: path, up: axis, prof: face, o: point, x: point, s: Scalar) {
 //     st := std.stations.On(g, up: up, s: s)
@@ -367,14 +366,3 @@ component Twisted(n: plane, twist: Angle, reach: Length, s: Scalar) {
     t := x at turn
   }
 }
-
-// Where a point stands in a plane's frame as its section is scaled about the origin: `(du, dv)`
-// at `s = 0`, `scale` times that at `s = 1`, and run linearly between — `p coords` of a section
-// drawn at its start's size.
-p scaled(du, dv, scale, s) P := {
-  p distance(du * (1 + (scale - 1) * s), along: u) P
-  p distance(dv * (1 + (scale - 1) * s), along: v) P
-}
-
-// A round's radius scaled as `scaled` scales a point: `r` at `s = 0`, `scale` times it at `s = 1`.
-scaled_radius(r, scale, s) k := radius(r * (1 + (scale - 1) * s)) k
