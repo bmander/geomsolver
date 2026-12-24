@@ -1560,7 +1560,8 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     // vertex on an edge at its end that end (#994)
     let gone = collapsed(&mut out,&mut arr.pool,&at_ends,tol);
     // 4. pieces that are one edge merged: the same ends and the same curve between
-    let rep = merged(&out,tol);
+    let between = arr.between(&meetings,&pieces_of,out.len());
+    let rep = merged(&out,&between,tol);
     // (a piece merged into another lies on its faces as far off them as it stood from it: the
     // representative bounds both pieces' faces, a sphere's meeting with a ball laid on a cylinder
     // touching the ball, the two curves parting by a tolerance's breadth)
@@ -4771,9 +4772,29 @@ fn collapsed(out: &mut [WEdge],pool: &mut Pool,at_ends: &[(u32,u32)],tol: Tol) -
     gone
 }
 
+impl Arrangement<'_> {
+    /// The surfaces each of `n` pieces lies between: the two faces' its working edge was laid for, or
+    /// those of its operand's faces that use it.
+    fn between(&self,meetings: &Meetings,pieces_of: &[Vec<(u32,[f64;2])>],n: usize) -> Vec<Vec<&Surface>> {
+        let mut of: Vec<Vec<&Surface>> = vec![Vec::new();self.edges.len()];
+        for s in self.solids.all() {
+            for f in self.solids[s].faces() {
+                for c in f.loops.iter().flatten() { of[self.first_edge[s]+c.edge.index()].push(&f.surface); }
+            }
+        }
+        for &(we,two) in &meetings.ssi_edges { of[we] = (0..2).map(|k| &self.solids[two.s[k]].faces()[two.f[k]].surface).collect(); }
+        let mut between = vec![Vec::new();n];
+        for (we,pieces) in pieces_of.iter().enumerate() { for &(p,_) in pieces { between[p as usize].clone_from(&of[we]); } }
+        between
+    }
+}
+
 /// Step 4: each piece's representative among `out` (the first piece with the same ends and the
 /// same curve between), and whether it runs the other way round.
-fn merged(out: &[WEdge],tol: Tol) -> Vec<(u32,bool)> {
+///
+/// `between` is the surfaces each piece lies between, for two whose middles stand farther apart than
+/// `same_edge`'s reach (`lean_apart`).
+fn merged(out: &[WEdge],between: &[Vec<&Surface>],tol: Tol) -> Vec<(u32,bool)> {
     let mut rep: Vec<(u32,bool)> = (0..out.len() as u32).map(|i| (i,false)).collect();
     let mut by_ends: BTreeMap<(u32,u32),Vec<u32>> = BTreeMap::new();
     for (i,e) in out.iter().enumerate() { by_ends.entry((e.v[0].min(e.v[1]),e.v[0].max(e.v[1]))).or_default().push(i as u32); }
@@ -4784,13 +4805,34 @@ fn merged(out: &[WEdge],tol: Tol) -> Vec<(u32,bool)> {
                 if rep[j as usize].0 != j { continue }
                 let ej = &out[j as usize];
                 let (EdgeCurve::Curve(ci),EdgeCurve::Curve(cj)) = (&ei.curve,&ej.curve) else { continue };
-                let Some(along) = super::tolerant::same_edge(ci,ei.t,ei.v,cj,ej.t,ej.v,ei.gap.max(ej.gap),tol) else { continue };
+                let same = |off: f64| super::tolerant::same_edge(ci,ei.t,ei.v,cj,ej.t,ej.v,off,tol);
+                let gap = ei.gap.max(ej.gap);
+                let Some(along) = same(gap).or_else(|| {
+                    let middle = |c: &Curve,t: [f64;2]| c.point(0.5*(t[0]+t[1]));
+                    let off = lean_apart(middle(ci,ei.t),&between[j as usize],tol).or_else(|| lean_apart(middle(cj,ej.t),&between[i as usize],tol))?;
+                    // (`same_edge` reaches a tolerance past what it is given)
+                    same(gap.max(off-tol.length()))
+                }) else { continue };
                 rep[i as usize] = (j,!along);
                 break
             }
         }
     }
     rep
+}
+
+/// **How far apart two curves of one meeting may stand where its surfaces cross at a shallow lean**:
+/// a point within the tolerance of both `surfaces` stands off their meeting by up to that over the
+/// sine they cross at, and so does each of two fits of it, so twice that, and no more than `clear`.
+/// `None` where `p` stands off either by more than the tolerance (another edge, however near), where
+/// they are not two, or where they are so near tangent (`SHALLOW`) that standing on both says
+/// nothing of standing on their meeting.
+fn lean_apart(p: V,surfaces: &[&Surface],tol: Tol) -> Option<f64> {
+    use crate::util::space::{cross,normalised};
+    let &[a,b] = surfaces else { return None };
+    if [a,b].into_iter().any(|s| distance(s.point(s.inverse(p)),p) > tol.length()) { return None }
+    let sine = norm(cross(normalised(a.gradient(p))?,normalised(b.gradient(p))?));
+    (sine >= super::ssi::SHALLOW).then(|| (2.*tol.length()/sine).min(tol.clear()))
 }
 
 /// Where the curves two surfaces meet in (`curves`, in closed form) cross one another, over their
