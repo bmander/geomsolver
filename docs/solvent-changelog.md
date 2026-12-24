@@ -17,6 +17,14 @@ E040, "only a prism's faces are sets yet". A partial turn's ends still are.
 from a point: a hub, a sleeve, a length of pipe. `bore:` left out is a bar. It is a set of the
 language's own four rows, and through 0.262 a drawing wrote those rows out at each one.
 
+**[0.261] A face drawn is measured** (#312). `integral(EXPR over p in f)` is over a face drawn in a
+plane as over a solid's, so `std.measures`' words claim one with no solid made of it: `claim
+area(>= 80mm^2) slot`, `claim 2 * 7 * 2.51mm^2 / integral(1 over p in slot) <= 0.45` for how full a
+slot is wound, `claim moment(i: I, about: axis) f`, `claim g centroid f`. It is read off its edges,
+holes and all, exactly, where the drawing stands, so it is claimed and drives nothing yet, and its
+body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
+faces were (E040, "`slot` is a face").
+
 **[0.253] A corner between elements declared apart.** `l1 -> l2`, both named, threads the two as a
 chain declaring them would: `l1 := line`, `l2 := line`, `l1 -> l2` is `(l1 := line) -> (l2 :=
 line)`, three points and one of them shared, wherever in the body the declarations stand.  Chains of
