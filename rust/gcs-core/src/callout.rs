@@ -144,6 +144,8 @@ macro_rules! undrawn {
             | CKind::PlaneTangentRound
             | CKind::PlaneSupportsCorner
             | CKind::LineFraction
+            | CKind::ArcFraction
+            | CKind::CurvePlace
             | CKind::PointOnTurnedLine
             | CKind::PointOnTurnedRound
             | CKind::DevelopedLength

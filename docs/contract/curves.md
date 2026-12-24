@@ -302,8 +302,9 @@ differences), `held_envelopes`, `traced` and `meshing`.
 
 **The method of lines (#339 D4, [0.121], `lines.rs`):** a body traced over two formals (§6.5's
 surface, `traced.rs`) may state a rate along either.  The first is **marched**, the second
-**sampled**: its interval cut into `Body::pieces` equal pieces (`lines::PIECES`, 32, encoded in
-the body's header) of the six Gauss–Lobatto nodes of #243 L2's walls (`brep::family::NODES`), a
+**sampled**: its interval cut into `Body::pieces` equal pieces (`lines::PIECES`, 32, or as many
+more as hold the march, encoded in the body's header) of the six Gauss–Lobatto nodes of #243 L2's
+walls (`brep::family::NODES`), a
 joint node shared by the two pieces it ends, a whole turn of an `Angle` whose two ends' Cauchy
 data meet **closed** (`Grid`, its last node its first); a rate along it is the derivative of the
 quintic through a piece's nodes, at a joint the mean of the two pieces' (`Grid::derive`), and
@@ -349,6 +350,25 @@ curvature contact on a marched surface.  `traced::nearest` remembers its last an
 slot of a contact seeds alike).  **A march is held to the march on twice the pieces**
 (`lines::check`, `traced::lines_check`: D0's decision 4 — the discretisation's spurious modes
 grow faster than the surface, and there is no solve between nodes to check against).
+**The pieces are doubled until it holds** (#379, [0.288], `lines::settle`), 32, 64, 128
+(`PIECES_MAX`), a function of the body and its columns alone, remembered by content (`SETTLED`): at
+eight stations evenly along the road no node may stand further than `HELD` (2e-7) of the front's
+size from the finer march's surface, its distance times what is left of the node's area at the home
+— a front focusing by a factor magnifies every error by it, and no count undoes that (`front.sv` run
+to 0.04 of its area stops converging at 2e-5). A march refused part way is held over seven eighths
+of its road, the finer run no further (into a focus its steps are many), and its refusal stands.
+**The count is fixed while a solve runs**, so no row jumps: a document solve that holds samples
+every marched surface a row reads where it ended (`Sketch::resample`, the pose kept in `meshed_at`
+as a mesh's is) and is solved on from there (`System::resampled`); one no row reads is settled where
+it is read (`traced::lines_pieces`), so no solve waits on it. A march 128 do not hold is refused,
+its count named: the encoding's count is negated (`traced::PIECES_AT`), `lines_read` answers
+nothing, and a drawing that holds a point on it does not solve; the next document solve asks it
+again (`Sketch::unrefused`). A step's nodes are solved apart, none reading another, so they are
+spread over the cores where there are any (`Flow::eval`, `par::indices`), the answers and the
+refusal those of one after another to the bit. Gates:
+`lines::a_solve_samples_the_surface_its_rows_read`, `a_march_too_fine_for_its_pieces_is_refused`,
+and the whole bore of `housing.sv` within the half bore's 5e-6
+(`rate_examples::the_housing_is_the_trochoids_parallel_curve`).
 `report::traced_text` says how far a marched surface is integrated, or where it is refused, why
 and at which node.  `tests/lines.rs` is the gate: the offset front of an ellipse
 (`rust/examples/rates/front.sv`) against `E(u) + d·n(u)` and both derivatives at every place read,
@@ -664,7 +684,11 @@ curve has its Jacobian in the profile's columns against central differences; and
   (`locus::settle`, `Home::Lost`), so the next start is tried; one collinear with its points apart
   is kept only where no start does better. A body's point with no seed starts where a drawing's
   does, apart from every other (`entities::scatter`): started together, two points the rows treat
-  alike never part. `trace::an_unseeded_cell_never_folds_flat`. Continuity carries the branch
+  alike never part. `trace::an_unseeded_cell_never_folds_flat`. **A body with no home says so**
+  (#46, W121): `cold_start` gives why (`locus::Homeless`: no start met the rows, or only one astray
+  of a predicate), and `solid_diagnostics` reads each curve's where the drawing is solved
+  (`Sketch::curve_homeless`, `program::traced::homeless`); a body stating a rate says its own
+  (`rate_reach`). `trace::a_traced_body_with_no_home_is_said`. Continuity carries the branch
   elsewhere — one warm-started march, and a body with predicates never trusts a direct solve *from
   the seeds* at the target. A carried
   branch is **kept**: each contact's pose is remembered and the next evaluation *resumes*,

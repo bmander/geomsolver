@@ -118,6 +118,16 @@ pub(super) fn face_plane(face: &str) -> String {
     format!("{face}{PLANE}")
 }
 
+/// What one use of a face family's side has of its own, the set and the station it reads (#243).
+pub(super) fn use_of(n: usize) -> String {
+    format!("_on{n}")
+}
+
+/// The station a face family's cap is drawn at, `start` or `end`, after its instance's name.
+pub(super) fn station(end: &str) -> String {
+    format!("_{end}")
+}
+
 /// A face of corners' straight run from its corner `k` to the next, as a block walking the face
 /// reads it (#243 L8): `{face}#run{k}`.
 pub(super) fn run(face: &str, k: usize) -> String {
@@ -132,6 +142,11 @@ pub(super) fn written_face(solid: &str) -> String {
 /// The axis square to a side's edge and along its face's plane: `{face}#{edge}#m`.
 pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
+}
+
+/// A point of the axis a partial turn's end is through: `{solid}#c`.
+pub(super) fn turn_centre(solid: &str) -> String {
+    format!("{solid}#c")
 }
 
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`

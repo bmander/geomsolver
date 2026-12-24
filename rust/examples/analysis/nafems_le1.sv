@@ -2,8 +2,8 @@
 // outward square to its outer edge at 10 MPa, in plane stress.  The benchmark's target is the
 // hoop stress σyy at D, the inner ellipse's end on the major axis, 92.7 MPa.  Nothing else acts
 // at D, a free edge whose normal is x, so the von Mises stress there is the same, and it is the
-// membrane's greatest: the corpus states the target as the least factor of safety against a
-// yield the benchmark does not give, 250 MPa.  Each quarter ellipse is drawn exactly, a rational
+// membrane's greatest: the corpus states the target as that stress, and as the least factor of
+// safety against a yield the benchmark does not give, 250 MPa.  Each quarter ellipse is drawn exactly, a rational
 // cubic (`../nurbs.sv`'s quarter circle stretched, which a rational curve survives unchanged).
 unit mm
 use std
@@ -51,4 +51,6 @@ scenario le1 {
   pressure membrane.outer -pull
   claim safety(membrane) >= 0.97 * le1.yield / target
   claim safety(membrane) <= 1.03 * le1.yield / target
+  claim stress(d, along: std.z) >= 0.97 * target
+  claim stress(d, along: std.z) <= 1.03 * target
 }

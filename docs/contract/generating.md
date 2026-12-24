@@ -149,7 +149,8 @@ flank` from any view is `CKind::PointOnExtrusion` (`FamilyKernel::Extrusion`, co
 `kernels::EXTRUSION_FRAME` then the contact's; `Sketch::extrusion_frame`). The export builds a
 prism cutter's sheet the same way: `brep::sweep::extruded` (the kernel's `brep::swept::extruded`,
 #721 F2c, its cuts in closed form, `brep::swept::planar_cut`, held to `generate::cut_at`'s to
-rounding by `generation::the_kernels_planar_cut_is_the_generated_profiles`; edges as lines/arcs, convex corners as
+rounding by `generation::the_kernels_planar_cut_is_the_generated_profiles`; edges as lines/arcs, a smooth
+joint (a round's end) as a convex corner with no fan, `swept_dispatch::a_smooth_joint_of_a_profile_is_a_convex_corner_with_no_fan`; convex corners as
 points over their fans, `generate::cut_at`, Hermite spans, extruded; `Family::in_frame`), else
 traced (`sweep::traced` kept to compare). `tests/extruded_envelope.rs`, `rack_cut.rs`.
 
@@ -234,9 +235,8 @@ apart) are the gate. Field-path tests sweep a cylinder along its axis instead
 **A motion's sweep is a set** (#737 P4, [0.199], [sets.md](sets.md)): `solid({ p | some t in (a,
 b): p in tool at(under: m, seen_from: g) t })` ([0.205], lowered to `p inside(under: m,
 seen_from: g, over t in (a, b)) tool`) — what the solid `tool` occupies under `m` at some roll
-of the interval — is read by the parser as the motion sweep of the same points
-(`syntax/parser/statements.rs::swept_ahead`/`swept_set`, its body one statement saying a sweep,
-its parts read where they stand, no token rewritten)
+of the interval — is read by the flattener as the motion sweep of the same points
+(`flatten/said.rs::moved`, its body one statement saying a sweep, in place or under a name)
 and built as `SolidDef::Swept` with a stated roll; `over t` reads a declared parameter's interval.
 With no `over` at all, `solid({ p | some t: p in tool at(under: m) t })` is what the tool occupies
 at *any*

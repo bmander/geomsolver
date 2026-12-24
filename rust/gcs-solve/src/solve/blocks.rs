@@ -880,11 +880,10 @@ impl Search {
             c.dedup();
             c
         };
-        // a stated orientation reads its triangle's three points where they stand in their plane
+        // a stated orientation reads its triangle's three points where they stand in its plane
         let turns = sk.orientations.keys().filter_map(|k| {
             let t = super::orientation_triangle(sk, k)?;
-            let read = t.into_iter().flat_map(|p| [sk.points[p].x, sk.points[p].y]).collect();
-            Some((Choice::Orientation(k.clone()), cols(read)))
+            Some((Choice::Orientation(k.clone()), cols(super::orientations::params(sk, t))))
         });
         let bounds = sk.constraints.iter().enumerate()
             .filter(|(_, c)| c.bound.is_some() && c.kind.steers())

@@ -1105,7 +1105,7 @@ fn fitted(f: &dyn Fn(f64) -> (V,Vec<P>),at: &dyn Fn(usize,P) -> Option<V>,bars: 
         let ts: Vec<f64> = (0..=n).map(|i| i as f64/n as f64).collect();
         let (curve,pcs) = interpolated(f,&ts)?;
         let mut worst = 0f64;
-        for i in 0..n { for q in [0.25,0.5,0.75] {
+        for i in 0..n { for q in [0.25,crate::nurbs::BESIDE[0],0.5,0.75] {
             let t = (i as f64+q)/n as f64;
             let y = curve.point(t);
             worst = worst.max(distance(y,f(t).0));
@@ -1161,7 +1161,7 @@ fn fitted_graded(f: &dyn Fn(f64) -> (V,Vec<P>),at: &dyn Fn(usize,P) -> Option<V>
     let mut worst = f64::INFINITY;
     while ts.len() <= GRADED_MOST {
         let (curve,pcs) = interpolated(f,&ts)?;
-        let errors: Vec<f64> = ts.windows(2).map(|w| [0.25,0.5,0.75].iter().map(|&q| {
+        let errors: Vec<f64> = ts.windows(2).map(|w| [0.25,crate::nurbs::BESIDE[0],0.5,0.75].iter().map(|&q| {
             let t = w[0]+(w[1]-w[0])*q;
             let y = curve.point(t);
             pcs.iter().enumerate().map(|(u,pc)| {
