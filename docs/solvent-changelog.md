@@ -28,6 +28,11 @@ holes and all, exactly, where the drawing stands, so it is claimed and drives no
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
 
+**[0.259] A trace that traces nothing says so.** Where a `trace`'s body is had nowhere at the
+parameter it starts from — no place of its points was found that meets its relations, or only one
+turned against a `ccw` or `cw` it states — that is **W121** at the trace, read where the drawing is
+solved. Through 0.258 the curve was drawn from the solve's last guess and nothing was said (#46).
+
 **[0.258] A swept claim reads what the drawing measures.** `claim over t { distance(toe, ground) <=
 2mm }` is judged at every sample of `t` and reports the one it fails by most at (`refuted at t = 90
 deg, sampling 37 poses: distance(toe, ground) = 3.1 mm`), or where it holds the one with the least
