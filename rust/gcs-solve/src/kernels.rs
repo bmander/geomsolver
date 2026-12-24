@@ -929,27 +929,13 @@ fn equal_length_jac(n: usize, v: &[f64], _k: &[f64], j: &mut [f64]) {
 
 /* -- incidence ------------------------------------------------------------- */
 
-/// (px,py,ax,ay,bx,by): (b-a) x (p-a)
+/// (px,py,ax,ay,bx,by): `point_line_distance`'s signed distance held at none, degree 1.  **Along
+/// the line's unit direction** (#495): the raw `(b − a) × (p − a)` held for every point once the
+/// line's ends met, and its gradient shrank with the line, so a solve closed the gap by shrinking
+/// the line rather than by carrying the point onto it.
 fn point_on_line_res(n: usize, v: &[f64], _k: &[f64], r: &mut [f64]) {
     for i in 0..n {
-        let o = 6 * i;
-        let (dx, dy) = (v[o + 4] - v[o + 2], v[o + 5] - v[o + 3]);
-        let (wx, wy) = (v[o] - v[o + 2], v[o + 1] - v[o + 3]);
-        r[i] = dx * wy - dy * wx;
-    }
-}
-
-fn point_on_line_jac(n: usize, v: &[f64], _k: &[f64], j: &mut [f64]) {
-    for i in 0..n {
-        let o = 6 * i;
-        let (dx, dy) = (v[o + 4] - v[o + 2], v[o + 5] - v[o + 3]);
-        let (wx, wy) = (v[o] - v[o + 2], v[o + 1] - v[o + 3]);
-        j[o] = -dy;
-        j[o + 1] = dx;
-        j[o + 2] = dy - wy;
-        j[o + 3] = wx - dx;
-        j[o + 4] = wy;
-        j[o + 5] = -wx;
+        r[i] = point_line_gap(&v[6 * i..]);
     }
 }
 
@@ -1070,44 +1056,56 @@ fn tangent_arc_line_jac(n: usize, v: &[f64], _k: &[f64], j: &mut [f64]) {
 
 /* -- symmetry -------------------------------------------------------------- */
 
-/// (px,py,qx,qy,ax,ay,bx,by): p and q mirror each other across the line a->b.  Two residuals:
-/// the midpoint lies on the line (written as p + q - 2a to avoid the halving), and p->q is
-/// perpendicular to it.
+/// (px,py,qx,qy,ax,ay,bx,by): p and q mirror each other across the line a->b.  Two residuals,
+/// read across and along the line's unit direction `û`: the midpoint lies on the line,
+/// `û × (p + q − 2a)` (the sum rather than the midpoint, to avoid the halving), and p->q is
+/// perpendicular to it, `(q − p) · û`.  Both are lengths, degree 1, as `symmetric3`'s are.  Over
+/// the raw `b − a` both held for every pair once the line's ends met (#495).
 fn symmetric_res(n: usize, v: &[f64], _k: &[f64], r: &mut [f64]) {
     for i in 0..n {
-        let o = 8 * i;
-        let (dx, dy) = (v[o + 6] - v[o + 4], v[o + 7] - v[o + 5]);
-        let mx = v[o] + v[o + 2] - 2.0 * v[o + 4];
-        let my = v[o + 1] + v[o + 3] - 2.0 * v[o + 5];
-        r[2 * i] = dx * my - dy * mx;
-        r[2 * i + 1] = (v[o + 2] - v[o]) * dx + (v[o + 3] - v[o + 1]) * dy;
+        let s = Mirror::of(&v[8 * i..]);
+        r[2 * i] = (s.dx * s.my - s.dy * s.mx) / s.l;
+        r[2 * i + 1] = (s.ex * s.dx + s.ey * s.dy) / s.l;
     }
 }
 
 fn symmetric_jac(n: usize, v: &[f64], _k: &[f64], j: &mut [f64]) {
     for i in 0..n {
-        let o = 8 * i;
         let jo = 16 * i;
-        let (dx, dy) = (v[o + 6] - v[o + 4], v[o + 7] - v[o + 5]);
-        let mx = v[o] + v[o + 2] - 2.0 * v[o + 4];
-        let my = v[o + 1] + v[o + 3] - 2.0 * v[o + 5];
-        let (ex, ey) = (v[o + 2] - v[o], v[o + 3] - v[o + 1]);
-        j[jo] = -dy;
-        j[jo + 1] = dx;
-        j[jo + 2] = -dy;
-        j[jo + 3] = dx;
-        j[jo + 4] = 2.0 * dy - my;
-        j[jo + 5] = mx - 2.0 * dx;
-        j[jo + 6] = my;
-        j[jo + 7] = -mx;
-        j[jo + 8] = -dx;
-        j[jo + 9] = -dy;
-        j[jo + 10] = dx;
-        j[jo + 11] = dy;
-        j[jo + 12] = -ex;
-        j[jo + 13] = -ey;
-        j[jo + 14] = ex;
-        j[jo + 15] = ey;
+        let Mirror { dx, dy, mx, my, ex, ey, l } = Mirror::of(&v[8 * i..]);
+        let dl = [0.0, 0.0, 0.0, 0.0, -dx / l, -dy / l, dx / l, dy / l];
+        let across = [-dy, dx, -dy, dx, 2.0 * dy - my, mx - 2.0 * dx, my, -mx];
+        let along = [-dx, -dy, dx, dy, -ex, -ey, ex, ey];
+        ratio_jac(&across, &dl, l, dx * my - dy * mx, &mut j[jo..jo + 8]);
+        ratio_jac(&along, &dl, l, ex * dx + ey * dy, &mut j[jo + 8..jo + 16]);
+    }
+}
+
+/// What `symmetric`'s rows read of its columns: the line's `b − a` and its floored length, twice
+/// the midpoint from its first end, and `q − p`.
+struct Mirror {
+    dx: f64,
+    dy: f64,
+    mx: f64,
+    my: f64,
+    ex: f64,
+    ey: f64,
+    l: f64,
+}
+
+impl Mirror {
+    #[inline]
+    fn of(v: &[f64]) -> Mirror {
+        let (dx, dy) = (v[6] - v[4], v[7] - v[5]);
+        Mirror {
+            dx,
+            dy,
+            mx: v[0] + v[2] - 2.0 * v[4],
+            my: v[1] + v[3] - 2.0 * v[5],
+            ex: v[2] - v[0],
+            ey: v[3] - v[1],
+            l: line_len(dx, dy),
+        }
     }
 }
 
@@ -3872,14 +3870,14 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     Kernel { name: "perpendicular", n_res: 1, n_par: 8, degree: 0, n_const: 0, res: perpendicular_res, jac: perpendicular_jac, const_jac: None, form: Some(Form::Jet(taylor::perpendicular)) },
     Kernel { name: "angle", n_res: 1, n_par: 8, degree: 0, n_const: 1, res: angle_res, jac: angle_jac, const_jac: None, form: Some(Form::Jet(taylor::angle)) },
     Kernel { name: "equal_length", n_res: 1, n_par: 8, degree: 2, n_const: 0, res: equal_length_res, jac: equal_length_jac, const_jac: None, form: Some(Form::Jet(taylor::equal_length)) },
-    Kernel { name: "point_on_line", n_res: 1, n_par: 6, degree: 2, n_const: 0, res: point_on_line_res, jac: point_on_line_jac, const_jac: None, form: Some(Form::Jet(taylor::point_on_line)) },
+    Kernel { name: "point_on_line", n_res: 1, n_par: 6, degree: 1, n_const: 0, res: point_on_line_res, jac: point_line_distance_jac, const_jac: None, form: Some(Form::Jet(taylor::point_on_line)) },
     Kernel { name: "point_on_circle", n_res: 1, n_par: 5, degree: 2, n_const: 0, res: point_on_circle_res, jac: point_on_circle_jac, const_jac: None, form: Some(Form::Jet(taylor::point_on_circle)) },
     Kernel { name: "radius", n_res: 1, n_par: 1, degree: 1, n_const: 1, res: radius_res, jac: radius_jac, const_jac: Some(RADIUS_J), form: AFFINE },
     Kernel { name: "equal_radius", n_res: 1, n_par: 2, degree: 1, n_const: 0, res: equal_radius::res, jac: equal_radius::jac, const_jac: Some(equal_radius::J), form: AFFINE },
     Kernel { name: "tangent_line_circle", n_res: 1, n_par: 7, degree: 1, n_const: 1, res: tangent_line_circle_res, jac: tangent_line_circle_jac, const_jac: None, form: Some(Form::Jet(taylor::tangent_line_circle)) },
     Kernel { name: "tangent_circle_circle", n_res: 1, n_par: 6, degree: 2, n_const: 1, res: tangent_circle_circle_res, jac: tangent_circle_circle_jac, const_jac: None, form: Some(Form::Jet(taylor::tangent_circle_circle)) },
     Kernel { name: "tangent_arc_line", n_res: 1, n_par: 8, degree: 1, n_const: 0, res: tangent_arc_line_res, jac: tangent_arc_line_jac, const_jac: None, form: Some(Form::Jet(taylor::tangent_arc_line)) },
-    Kernel { name: "symmetric", n_res: 2, n_par: 8, degree: 2, n_const: 0, res: symmetric_res, jac: symmetric_jac, const_jac: None, form: Some(Form::Jet(taylor::symmetric)) },
+    Kernel { name: "symmetric", n_res: 2, n_par: 8, degree: 1, n_const: 0, res: symmetric_res, jac: symmetric_jac, const_jac: None, form: Some(Form::Jet(taylor::symmetric)) },
     Kernel { name: "parallel_distance", n_res: 1, n_par: 8, degree: 1, n_const: 1, res: parallel_distance_res, jac: parallel_distance_jac, const_jac: None, form: Some(Form::Jet(taylor::parallel_distance)) },
     Kernel { name: "point_line_distance", n_res: 1, n_par: 6, degree: 1, n_const: 1, res: point_line_distance_res, jac: point_line_distance_jac, const_jac: None, form: Some(Form::Jet(taylor::point_line_distance)) },
     Kernel { name: "annular_distance", n_res: 1, n_par: 2, degree: 1, n_const: 1, res: annular_distance_res, jac: annular_distance_jac, const_jac: Some(ANNULAR_DISTANCE_J), form: AFFINE },

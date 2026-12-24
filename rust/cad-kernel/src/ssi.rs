@@ -430,7 +430,8 @@ fn same_curve(c: &Curve,d: &Curve,tol: Tol,seen: &dyn Fn(V) -> V) -> bool {
 /// one (`affine::Quadric::same`).
 pub fn same(a: &Surface,b: &Surface,tol: f64) -> bool { same_within(a,b,Tol::new(tol)) }
 
-/// `same` of a tolerance made (`Tol`): what the layer calls, its own in hand.
+/// `same` of a tolerance made (`Tol`): what the layer calls, its own in hand. Its arms for a plane,
+/// a cylinder, a sphere, a cone and a torus have their necessary condition in `same_key`.
 pub(crate) fn same_within(a: &Surface,b: &Surface,tol: Tol) -> bool {
     if let Some(met) = pulled_back(a,b,tol,false) { return matches!(met,Ssi::Same) }
     if let Some(c) = sheet_cylinder(a,tol) { return same_within(&c,b,tol) }
@@ -478,6 +479,37 @@ pub(crate) fn same_within(a: &Surface,b: &Surface,tol: Tol) -> bool {
         _ => false,
     }
 }
+
+/// **What two surfaces `same_within` holds the same agree in**: a point the surface fixes whatever
+/// frame it is written in, and how far from the origin what the point is read from stands (`far`,
+/// which `same_window` turns by `part::PARALLEL`).
+#[derive(Clone,Copy,Debug)]
+pub struct SameKey { pub at: V,pub far: f64 }
+
+/// **A surface's key** (#1171), beside the predicate it is a necessary condition of: two surfaces of
+/// one kind that `same_within` holds the same have their keys' points within `same_window` of each
+/// other — a plane's the foot of the origin on it, a cylinder's the foot of the origin on its axis,
+/// a sphere's and a torus's the centre, a cone's the apex. So a sweep of the keys misses no pair
+/// (`boolean::classed_pairs`). None for a kind with no such point (or a cone with no finite apex):
+/// it is compared with every surface of its kind. **An arm of `same_within` loosened, or one added
+/// for a kind keyed here, is answered for here**, and
+/// `same_surface::two_surfaces_the_same_have_their_keys_in_one_window` holds the two together.
+pub fn same_key(s: &Surface) -> Option<SameKey> {
+    let key = match *s {
+        Surface::Plane(f) => { let z = unit(f.z); SameKey {at:scale(z,dot(f.o,z)),far:norm(f.o)} }
+        Surface::Cylinder(f,_) => { let z = unit(f.z); SameKey {at:sub(f.o,scale(z,dot(f.o,z))),far:norm(f.o)} }
+        Surface::Sphere(f,_) | Surface::Torus(f,..) => SameKey {at:f.o,far:0.},
+        // (read by `same_within` as here, bit for bit: nothing turns it)
+        Surface::Cone(f,r,half) => SameKey {at:cone_apex(&f,r,half),far:0.},
+        _ => return None,
+    };
+    key.at.iter().all(|x| x.is_finite()).then_some(key)
+}
+
+/// How far apart the keys of two surfaces `same_within` holds the same may stand, neither read
+/// from farther from the origin than `far`: the tolerance twice over, and what a turn of
+/// `part::PARALLEL` (ten times over) moves a point that far out by.
+pub fn same_window(tol: Tol,far: f64) -> f64 { 2.*tol.length()+10.*part::PARALLEL*(2.*far+1.) }
 
 /// **Two surfaces are one over a region** (#961): `same` held over the box `region` alone — the
 /// part of space faces on both may share — where `same` holds them over all of space. Two planes,
@@ -3618,20 +3650,22 @@ pub(crate) fn trace_within(a: &Surface,b: &Surface,seeds: &[V],lo: V,hi: V,tol: 
 /// `trace`, ending where it comes `beside` a known meeting.
 pub(crate) fn trace_beside(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn FnMut(V) -> bool,lo: V,hi: V,tol: Tol)
     -> Result<Vec<Curve>,Shallow> {
-    trace_landing(a,b,seeds,&mut Known {beside,land:&mut |_| None},lo,hi,tol)
+    trace_landing(a,b,seeds,&mut Known {beside,land:&mut |_| None,interior:&[]},lo,hi,tol)
 }
 
 /// **What a trace is told of the meetings known already**: whether a point is beside one, where a
 /// seed traces nothing and a march ends, and how a march ended there is carried on to it — given the
 /// last point it landed, the points of the meeting from there to where it joins the known one (#880
 /// Q1b: a branch arriving at a touch along an edge, where the two surfaces part too slowly for a step
-/// to land, joins the edge where they pass through each other); `None` where it is not.
-pub(crate) struct Known<'k> { pub beside: &'k mut dyn FnMut(V) -> bool,pub land: &'k mut dyn FnMut(V) -> Option<Vec<V>> }
+/// to land, joins the edge where they pass through each other); `None` where it is not. And which of
+/// its seeds stand inside a face, where a search laid them and no edge crosses: no vertices, so none
+/// a touch is held at (#716).
+pub(crate) struct Known<'k> { pub beside: &'k mut dyn FnMut(V) -> bool,pub land: &'k mut dyn FnMut(V) -> Option<Vec<V>>,pub interior: &'k [V] }
 
 /// `trace_beside`, a march that ends beside a known meeting carried on to it where `known.land` says
 /// how.
 pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Known,lo: V,hi: V,tol: Tol) -> Result<Vec<Curve>,Shallow> {
-    let Known {beside,land} = known;
+    let Known {beside,land,interior} = known;
     use super::geom::Traced;
     let tangent = |p: V| -> Option<V> {
         let t = cross(a.gradient(p),b.gradient(p));
@@ -3655,6 +3689,9 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     let projected: Vec<V> = seeds.iter().map(|&s| probe.project(s)).collect();
     let edge_seeds: Vec<V> = projected.iter().copied()
         .filter(|&q| off_both(a,b,q) <= tol.flat()).collect();
+    // those of them a face's edge gave, each a vertex of the solids
+    let vertices: Vec<V> = seeds.iter().zip(&projected)
+        .filter(|&(s,&q)| !interior.contains(s) && off_both(a,b,q) <= tol.flat()).map(|(_,&q)| q).collect();
     // the curves traced so far, as traced (exact: each point a projection onto both surfaces), so a
     // seed on one is known by its distance to the curve and not to a polyline's chords
     let mut traced_so_far: Vec<Curve> = Vec::new();
@@ -3670,13 +3707,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     // curve nearly alike is fixed only to the slope's rounding (`touch_near`); and the vertex is where
     // the faces' edges end. Found 4e-6 along it (a round of 0.6 on a stern where the top edge of a
     // round of 1 is tangent to the stern too), the curve leaving the touch passed beside its vertex,
-    // and the face's cut did not close
+    // and the face's cut did not close. A seed a search laid inside a face is no vertex and holds
+    // none (#716): a fitted vault's grid had one 2.4e-4 off the crown, which moved there
     let sine = |x: V| norm(cross(unit(a.gradient(x)),unit(b.gradient(x))));
     let touch_at = |q: V| -> Option<Touch> {
         let at = touch_near(a,b,q,tol).or_else(|| touch_near(b,a,q,tol))?;
         let mut t = touch(a,b,at)?;
         if distance(at,q) > 2.*t.radius.max(h0) { return None }
-        let vertex = edge_seeds.iter().copied().filter(|&s| distance(s,at) <= tol.on_meeting(sine(s)))
+        let vertex = vertices.iter().copied().filter(|&s| distance(s,at) <= tol.on_meeting(sine(s)))
             .min_by(|x,y| distance(*x,at).total_cmp(&distance(*y,at)));
         if let Some(s) = vertex { t.at = s }
         Some(t)
@@ -3689,10 +3727,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
     let mut starts: Vec<(V,Option<V>)> = projected.iter().map(|&p| (p,None)).collect();
     let tips = [tips_of(a),tips_of(b)];
     let apices = apices_held(a,b,&tips,tol);
-    let mut k = 0;
+    let (mut k,mut left) = (0,0);
     loop {
-        // every seed traced: each touch's half-branches no curve arrived along, once
-        if k == projected.len() { queue_branches(&mut starts,&touches,&traced_so_far,tol) }
+        // every start traced: each touch's half-branches no curve arrived along, once a touch — a
+        // touch a half-branch of another first arrived at among them (#716)
+        while k == starts.len() && left < touches.len() {
+            queue_branches(&mut starts,&touches[left],&traced_so_far,tol);
+            left += 1;
+        }
         let Some(&(p0,leaving)) = starts.get(k) else { break };
         k += 1;
         if leaving.is_none() && traced_so_far.iter().any(|c| crate::util::space::distance(c.point(c.inverse(p0)),p0) <= tol.on_curve()) { continue }
@@ -4172,21 +4214,22 @@ fn drop_crowding(pts: &mut Vec<V>,end: V,reach: f64,tol: Tol) {
     pts.truncate(keep);
 }
 
-/// Once every seed is traced: from each touch where two surfaces' meeting has branches crossing,
-/// each half-branch no traced curve arrives along, queued as a start leaving that way. (Where the two
-/// touch along a line through the point, `touch` reads none: a branch read a few degrees off the
+/// Once every start is traced: from a touch where two surfaces' meeting has branches crossing, each
+/// half-branch no traced curve arrives along, queued as a start leaving that way. A curve arrives
+/// along the half-branch **nearest the way it leaves the touch**, and no other (#716): two branches
+/// crossing at a small angle each passed for the other's curve, and one was never traced. (Where the
+/// two touch along a line through the point, `touch` reads none: a branch read a few degrees off the
 /// line was marched along the touch, and refused as nearly touching, #1170.)
-fn queue_branches(starts: &mut Vec<(V,Option<V>)>,touches: &[Touch],traced: &[Curve],tol: Tol) {
-    for t in touches {
-        for &d in &t.branches {
-            // a curve arrives along it where a point of the curve stands out that way from the touch
-            let probe = add(t.at,scale(d,t.radius.max(tol.clear())));
-            let arrived = traced.iter().any(|c| {
-                let q = c.point(c.inverse(probe));
-                distance(q,t.at) <= 2.*t.radius.max(tol.clear())+tol.on_curve() && dot(sub(q,t.at),d) > 0.7*distance(q,t.at)
-            });
-            if !arrived { starts.push((t.at,Some(d))); }
-        }
+fn queue_branches(starts: &mut Vec<(V,Option<V>)>,t: &Touch,traced: &[Curve],tol: Tol) {
+    for (i,&d) in t.branches.iter().enumerate() {
+        // a curve arrives along it where a point of the curve stands out that way from the touch
+        let probe = add(t.at,scale(d,t.radius.max(tol.clear())));
+        let arrived = traced.iter().any(|c| {
+            let out = sub(c.point(c.inverse(probe)),t.at);
+            norm(out) <= 2.*t.radius.max(tol.clear())+tol.on_curve() && dot(out,d) > 0.7*norm(out)
+                && t.branches.iter().enumerate().all(|(j,&e)| j == i || dot(out,e) < dot(out,d))
+        });
+        if !arrived { starts.push((t.at,Some(d))); }
     }
 }
 

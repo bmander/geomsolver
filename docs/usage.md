@@ -102,7 +102,12 @@ lays out sheets, views, dimensions and styles ([Solvent drawings](solvent-drawin
 build/solventc rust/examples/vtwin/components/piston.sv
 build/solventc rust/examples/vtwin/piston.svd --output piston.svg
 build/solventc drawing.svd --sheet assembly --output assembly.svg
+build/solventc drawing.svd --sheet assembly --png assembly.png --size 2000
 ```
+
+A drawing's `--png` is that sheet on white, its longer side `--size` pixels (default 1200), so a
+sheet can be looked at with no browser. It is lettered in a single-stroke hand of `solventc`'s own;
+the SVG names the font.
 
 `File ▸ Export SVG` in the sketcher writes the same file through the same function
 (`gcs_core::svg`). `File ▸ Open drawing folder…` opens drawings together with the models they

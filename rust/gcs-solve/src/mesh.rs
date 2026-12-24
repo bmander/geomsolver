@@ -49,7 +49,7 @@ pub use section::{plane as section_plane, section, Loop, Section};
 pub fn triangles(pieces: &[Piece]) -> Vec<f64> {
     let mut out = Vec::new();
     for p in pieces {
-        fan(&p.pts, |a, b, c| {
+        fan(&p.pts, 0.0, |a, b, c| {
             for v in [a, b, c] {
                 out.extend(v);
             }
@@ -59,12 +59,13 @@ pub fn triangles(pieces: &[Piece]) -> Vec<f64> {
 }
 
 /// Every triangle of one piece, handed to `emit` in order.  The one triangulation, so a mesh, a
-/// volume and an STL cut a face the same way.
-fn fan(pts: &[[f64; 3]], mut emit: impl FnMut([f64; 3], [f64; 3], [f64; 3])) {
+/// volume and an STL cut a face the same way.  `tol` is what the piece was welded to: a vertex
+/// within it of its neighbours' line is no corner (#119).
+fn fan(pts: &[[f64; 3]], tol: f64, mut emit: impl FnMut([f64; 3], [f64; 3], [f64; 3])) {
     if pts.len() < 3 {
         return;
     }
-    if all_corners(pts) {
+    if all_corners(pts, tol) {
         for i in 1..pts.len() - 1 {
             if !degenerate(pts[0], pts[i], pts[i + 1]) {
                 emit(pts[0], pts[i], pts[i + 1]);
@@ -92,11 +93,17 @@ pub(crate) fn centroid(pts: &[[f64; 3]]) -> [f64; 3] {
     c
 }
 
-/// Is every vertex a true corner — no three in a row collinear?  Exactly the condition under
-/// which a vertex fan loses no boundary edge.
-fn all_corners(pts: &[[f64; 3]]) -> bool {
+/// Is every vertex a true corner — no three in a row collinear, to `tol`?  Exactly the condition
+/// under which a vertex fan loses no boundary edge.
+///
+/// To a *length*, because the rounding of the coordinates is one: a vertex 1e-14 off the line of
+/// its neighbours, all of them near 80, is on that line as far as anything can say, and yet a
+/// short side makes the sine there far more than a relative reading calls none.  Fanned as a
+/// corner, it gave a triangle whose winding was the rounding's (#119).
+fn all_corners(pts: &[[f64; 3]], tol: f64) -> bool {
     (0..pts.len()).all(|i| {
-        !degenerate(pts[(i + pts.len() - 1) % pts.len()], pts[i], pts[(i + 1) % pts.len()])
+        let (a, b, c) = (pts[(i + pts.len() - 1) % pts.len()], pts[i], pts[(i + 1) % pts.len()]);
+        !degenerate(a, b, c) && !(tol > 0.0 && crate::space::altitude(a, b, c) <= tol)
     })
 }
 
@@ -125,18 +132,17 @@ const WELD: f64 = 1e-9;
 /// It is a bounded, local operation on the output, and it is worth being clear that this is the
 /// **whole** of what a mesh needed a B-rep for.  A viewer and a slicer both take triangles; what
 /// they want of them is that the edges pair up.
+///
+/// **What the stitch folds back on itself is gone** (`unfolded`, #119): a sliver no wider than the
+/// tolerance has its own corners put in its own long edge, and goes out along it and back.  It
+/// encloses nothing, and its neighbours either side already meet each other along it.
 pub fn weld(pieces: &[Piece]) -> Vec<Piece> {
     if pieces.is_empty() {
         return Vec::new();
     }
     let b = bounds(pieces);
     let scale = (0..3).fold(1.0f64, |m, i| m.max(b.hi[i] - b.lo[i]));
-    // A long thin solid still has small features across its short dimensions. A tolerance
-    // based only on its length can stitch nearby cap diagonals that never actually meet.
-    let feature = (0..3).map(|i| b.hi[i] - b.lo[i]).filter(|d| *d > 0.0)
-        .fold(scale, f64::min);
-    let coordinate = b.lo.iter().chain(&b.hi).fold(0.0f64, |m, v| m.max(v.abs()));
-    let tol = (feature * WELD).max(coordinate * f64::EPSILON * 4.0);
+    let tol = weld_tolerance(&b);
     // **The cell is not the tolerance.**  A cell only has to be *at least* `tol` across, so that
     // two vertices within `tol` always share a cell or a neighbouring one; how much bigger it is
     // is a cost trade and nothing else, since the answer comes from the distance test inside.
@@ -220,11 +226,41 @@ pub fn weld(pieces: &[Piece]) -> Vec<Piece> {
             if ia < ib { pts.extend(on.iter().copied()) } else { pts.extend(on.iter().rev().copied()) }
             between.insert((ia.min(ib), ia.max(ib)), on);
         }
+        let pts = unfolded(pts);
         if pts.len() >= 3 {
             out.push(Piece { pts, ..p.clone() });
         }
     }
     out
+}
+
+/// How near two corners of a boundary filling `b` are one, and a corner to an edge is on it: a
+/// length.
+fn weld_tolerance(b: &Box3) -> f64 {
+    let scale = (0..3).fold(1.0f64, |m, i| m.max(b.hi[i] - b.lo[i]));
+    // A long thin solid still has small features across its short dimensions. A tolerance
+    // based only on its length can stitch nearby cap diagonals that never actually meet.
+    let feature = (0..3).map(|i| b.hi[i] - b.lo[i]).filter(|d| *d > 0.0)
+        .fold(scale, f64::min);
+    let coordinate = b.lo.iter().chain(&b.hi).fold(0.0f64, |m, v| m.max(v.abs()));
+    (feature * WELD).max(coordinate * f64::EPSILON * 4.0)
+}
+
+/// A stitched outline without what it walks out along and straight back: `… x, y, x …` is `… x …`,
+/// again and again until none is left — nothing, for a sliver.  Each edge taken out goes with its
+/// own reverse, so the boundary's edges pair as they did.
+fn unfolded(mut pts: Vec<[f64; 3]>) -> Vec<[f64; 3]> {
+    loop {
+        let n = pts.len();
+        if n < 3 {
+            return Vec::new();
+        }
+        let Some(tip) = (0..n).find(|&i| pts[(i + n - 1) % n] == pts[(i + 1) % n]) else { return pts };
+        // the tip, and one of the two stands of the corner it is walked to from
+        let (lo, hi) = (tip.min((tip + 1) % n), tip.max((tip + 1) % n));
+        pts.remove(hi);
+        pts.remove(lo);
+    }
 }
 
 /// The volume the boundary encloses, by the divergence theorem: `Σ a·(b × c) / 6` over the
@@ -546,12 +582,18 @@ fn weld_key(b: &Box3) -> impl Fn([f64; 3]) -> [i64; 3] {
 /// same drawing give the same buffer, and a viewer that remembers which face was selected finds
 /// it in the same place.
 pub fn grouped(pieces: &[Piece]) -> Mesh {
-    grouped_welded(weld(pieces))
+    let welded = weld(pieces);
+    // (what `weld` welded to: it moves no corner past it, and the pieces' box with none)
+    let tol = if pieces.is_empty() { 0.0 } else { weld_tolerance(&bounds(pieces)) };
+    group(welded, tol)
 }
 
 /// `grouped` for pieces already welded: every shared corner the same bits and no vertex partway
 /// along another's edge — a surface that came as an indexed mesh, which a weld would only search.
-pub fn grouped_welded(welded: Vec<Piece>) -> Mesh {
+pub fn grouped_welded(welded: Vec<Piece>) -> Mesh { group(welded, 0.0) }
+
+/// `grouped` for pieces welded to `tol`, nothing where they came as one mesh.
+fn group(welded: Vec<Piece>, tol: f64) -> Mesh {
     if welded.is_empty() {
         return Mesh::default();
     }
@@ -582,7 +624,7 @@ pub fn grouped_welded(welded: Vec<Piece>) -> Mesh {
         for p in &group {
             // the same triangulation `triangles` uses, so a mesh and an STL cut a face alike
             let inner = centroid(&p.pts);
-            fan(&p.pts, |u, v, w| {
+            fan(&p.pts, tol, |u, v, w| {
                 for x in [u, v, w] {
                     mesh.positions.extend(x);
                     // a fan's own apex is interior to the facet where it is the centroid, so it

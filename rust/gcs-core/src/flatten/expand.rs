@@ -86,6 +86,10 @@ impl<'a> Walk<'a> {
                 self.names.insert(name.clone());
                 if inst.annotations.private { self.private_names.insert(name.clone(), scope.owner.clone()); }
                 self.group_names.insert(name);
+                // what a call that is not made would have given is said at the call (#317)
+                if self.is_void(inst, &prefix) {
+                    vals.fail(inst.name.text.clone());
+                }
             }
         }
         // the root's numbers are the file's: the params of every module the file `use`s come
@@ -961,6 +965,10 @@ impl<'a> Walk<'a> {
         else {
             return ControlFlow::Continue(());
         };
+        // given no group where it takes one: said at the argument, and nothing of it made (#317)
+        if self.is_void(inst, scope.prefix()) {
+            return ControlFlow::Continue(());
+        }
         // a mirrored call (#578): what it makes, read from outside, is its image — but for one in
         // a ring, or in another mirrored body, whose turn or reflection an image is not composed
         // with yet
@@ -1740,6 +1748,10 @@ impl<'a> Walk<'a> {
                 *keep = Some(t);
                 Ok(None)
             }
+            // a number that did not work out, said where it is: the seed starts where one
+            // unwritten does, and nothing more is said (#317)
+            Err(_) if expr::parse_in(&t, self.units)
+                .is_ok_and(|p| p.body.deps().iter().any(|n| vals.failed(n))) => Ok(None),
             // the numbers in force written in, so what the build reads is geometry and nothing
             // of this scope's
             Err(_) if reads_geometry(&t, self.units) => {

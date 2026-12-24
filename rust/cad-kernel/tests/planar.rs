@@ -124,6 +124,40 @@ fn a_ring_bounded_by_an_offset_ring_sections_exactly() {
     close(n[0],radial[0]/l,1e-12); close(n[1],radial[1]/l,1e-12);
 }
 
+/// A meridian asked for towards its own line (#527): the seam's part across the line is nothing, or
+/// rounding, which normalised is a direction square to nothing; the half-plane is the line's own,
+/// and the solid the ring whichever way its line lies. A seam the line leans from is taken.
+#[test]
+fn a_meridian_towards_its_own_line_is_read_in_the_lines_half_plane() {
+    use cad_kernel::recipe::{Edge,Named,Node,Recipe,Section,Stroke};
+    use cad_kernel::util::space::{across,add,cross,dot,norm,scale,sub,unit};
+    let ring = |axis: [f64;3]| {
+        let a = unit(axis);
+        let (r,n) = across(a);
+        let at = |s: f64,z: f64| add([3.,-2.,7.],add(scale(r,s),scale(a,z)));
+        let line = |p: (f64,f64),q: (f64,f64)| Edge {name:String::new(),shape:Stroke::Line {start:at(p.0,p.1),end:at(q.0,q.1)}};
+        let c = [(10.,0.),(20.,0.),(20.,5.),(10.,5.)];
+        let profile = Section {origin:at(0.,0.),normal:n,loops:vec![(0..4).map(|k| line(c[k],c[(k+1)%4])).collect()]};
+        Recipe {root:1,nodes:vec![Named {id:1,name:"ring".into(),said:None,
+            node:Node::Revolve {profile,origin:at(0.,0.),axis:a,angle:2.*PI}}]}
+    };
+    let want = 5.*PI*(20f64.powi(2)-10f64.powi(2));
+    for axis in [[1.,0.,0.],[-1.,0.,0.],[0.,1.,0.],[0.,0.,1.],[1.,1e-16,0.],[1.,1e-12,-3e-13],[1.,2e-9,1e-9],[1.,1e-5,0.],[1.,0.02,0.]] {
+        let (b,_,a) = ring(axis).meridian([1.,0.,0.]).unwrap_or_else(|e| panic!("about {axis:?}: {e}"));
+        b.check(1e-9).unwrap_or_else(|e| panic!("about {axis:?}: {e}"));
+        close(cad_kernel::props::volume(&b),want,1e-9*want);
+        // every circle's seam in one half-plane of the line, square to it, and towards x where x
+        // has a part across the line
+        let asked = sub([1.,0.,0.],scale(a,a[0]));
+        for v in b.vertices() {
+            let d = sub(v.p,[3.,-2.,7.]);
+            let r = sub(d,scale(a,dot(d,a)));
+            assert!([10.,20.].iter().any(|x| (norm(r)-x).abs() < 1e-9),"about {axis:?}: a corner {} off the line",norm(r));
+            if norm(asked) > 1e-2 { close(norm(cross(unit(r),unit(asked))),0.,1e-9); }
+        }
+    }
+}
+
 /// A conic's arc (#196): the rational quadratic Bézier over its ends and where their tangents meet.
 /// The parabola `y = x²` from `(1, 1)` to `(−1, 1)` (its tangents meet at `(0, −1)`, the middle
 /// weighed one) and the quarter of the unit circle (weighed `cos 45°`): every point on its curve,
