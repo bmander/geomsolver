@@ -467,6 +467,18 @@ pub fn feet_near(face: &Brep,points: &[V],guesses: &[[f64;2]],trust: f64) -> Vec
     })
 }
 
+/// The first of `contacts` (each a point and its normal) the fitted sheet does not run through: its
+/// foot on the face farther than the gross fit's bar at the sheet's `unit`, or the face turned from
+/// its normal there by more than half a right angle, as another patch of the envelope passing near
+/// this one is.
+pub(crate) fn first_off(fitted: &Fitted,contacts: &[(V,V)],unit: f64) -> Option<usize> {
+    let (nu,nv) = (4*(fitted.sheet.rows-1)+1,4*(fitted.sheet.columns-1)+1);
+    let points: Vec<V> = contacts.iter().map(|c| c.0).collect();
+    let guesses = nearest_on(&surface_grid(&fitted.face,nu,nv),nu,nv,&points);
+    feet_near(&fitted.face,&points,&guesses,LOCAL_TRUST*unit).into_iter().zip(contacts)
+        .position(|(foot,(_,n))| !foot.is_some_and(|(m,gap)| gap <= FIT_DISTANCE*unit && dot(m,*n).abs() >= std::f64::consts::FRAC_1_SQRT_2))
+}
+
 /// For each point, the fractions of the parameters of the nearest point of an `nu × nv` surface
 /// grid, found in the cells about it; NaN where none lies there.
 fn nearest_on(grid: &[(V,V)],nu: usize,nv: usize,points: &[V]) -> Vec<[f64;2]> {

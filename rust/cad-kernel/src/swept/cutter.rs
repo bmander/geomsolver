@@ -15,7 +15,7 @@ use crate::build::{offset,walks as walks_of,Profile,Seg};
 use crate::geom::Frame;
 use crate::planar::Step;
 use crate::section::Sectioned;
-use super::trace::{Sample,TraceError,Tracer};
+use super::trace::{Found,Sample,TraceError,Tracer};
 use crate::util::space::{add,cross,distance,dot,lerp,norm,scale,sub};
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -52,6 +52,9 @@ const SAMPLES_PER_PIECE: usize = 64;
 const REACH_SAMPLES: usize = 32;
 /// How many stations the reach reads (`Cutter::reach`): round the axis, a step of 3.75 degrees.
 const STATIONS: usize = 96;
+/// How often the reach halves a cell of its grid whose contacts pass by the blank nearer than the
+/// cell carries them (`Cutter::held`): to a 64th of a station's step and of a place's.
+const HALVINGS: usize = 6;
 /// How near the reach bisects the station where a cutter of revolutions' contacts first reach
 /// the blank (radians): its band's start, which its stations are counted from (`Cutter::reach`).
 const START: f64 = 1e-12;
@@ -178,9 +181,9 @@ pub(crate) struct Anchor { pub face: u32,fraction: f64 }
 /// angles (or distances), the walk's anchors in loop order, and the millimetres of space one unit
 /// of station is worth across the band (the profile's mean distance from the axis; 1 along a
 /// prism), for the columns' spacing, with where the search's time went (sections, contacts, blank
-/// queries) and how many points it asked the blank about.
+/// queries), how many points it asked the blank about, and the stations it read.
 pub(crate) struct Reach { pub stations: [f64;2],pub start: Anchor,pub end: Anchor,pub faces: usize,pub radius: f64,
-    pub spent: [f64;3],pub queried: usize }
+    pub spent: [f64;3],pub queried: usize,pub grid: Vec<f64> }
 
 /// A prism as its stations section it: its profile's loops walked in its plane (outer
 /// counter-clockwise about the extrusion), and the extrusion's extent from that plane. A drafted
@@ -868,7 +871,89 @@ impl Cutter {
         }
         let (start_face,end_face) = (order[hit[(biggest.1+1)%hit.len()]].0,order[hit[biggest.1]].0);
         Ok(Reach {stations:[lo,hi],start:Anchor {face:start_face,fraction:face_hits[&start_face].0},
-            end:Anchor {face:end_face,fraction:face_hits[&end_face].1},faces:hit.len(),radius,spent,queried})
+            end:Anchor {face:end_face,fraction:face_hits[&end_face].1},faces:hit.len(),radius,spent,queried,
+            grid:(0..stations).map(|c| station(c as f64)).collect()})
+    }
+    /// **The contacts within the declared roll that the blank holds, each where the cutter's grid of
+    /// stations and places finds it**, for the sheet laid to be held to (`trace::traced_sheet`): the
+    /// envelope may pass the blank more than once, and what passes it apart from the band the sheet
+    /// is laid over bounds it too. A grid passes over a patch narrower than its step (a blank small
+    /// beside the cutter), so a cell with no contact in the blank at a corner, nor any beside it, is
+    /// halved where a corner's stands no farther from the blank (`near`, the distance outside it or
+    /// less) than twice what the corners' stand from each other, to its `HALVINGS`th halving or the
+    /// first the blank holds. Sampled, as the class's rows are: a cell in contact within the roll at no
+    /// corner is passed by.
+    pub(crate) fn held(&self,tracer: &Tracer,near: &(dyn Fn(V) -> f64+Sync),reach: &Reach) -> Result<Vec<Found>,KernelError> {
+        let declared = tracer.chart.domain();
+        let cyclic = matches!(self.kind,Kind::Revolved {..});
+        type Met = Vec<(Found,bool,f64)>;
+        // the contacts of the loop's place `tag`, `f` along it, each with whether the blank holds it
+        // and how far from it it is
+        let met = |loops: &[Loop],tag: u32,f: f64| -> Result<Met,KernelError> {
+            let Some((l,k)) = loops.iter().find_map(|l| Some((l,l.index_of(tag & !FAN)?))) else { return Ok(Vec::new()) };
+            let (length,fan) = (l.pieces[k].length(),l.corners[k].angle*l.turn);
+            let s = l.start_of(k)+if tag & FAN == 0 { f*length } else { length+f*fan };
+            // (a point whose contact equation is degenerate is `reached`'s to judge)
+            let Ok(found) = tracer.contacts(self.sample(l,s)?,declared) else { return Ok(Vec::new()) };
+            let held = (tracer.inside)(&found.iter().map(|f| f.position).collect::<Vec<_>>())?;
+            Ok(found.into_iter().zip(held).map(|(c,h)| (c,h,if h { 0. } else { near(c.position).max(0.) })).collect())
+        };
+        // the grid: a station's places by its pieces and fans, cells between two stations' alike
+        let mut stations = reach.grid.clone();
+        if cyclic { stations.push(stations[0]+TAU) }
+        let grid: Vec<BTreeMap<u32,Vec<Met>>> = crate::util::par::map(&stations,|&a| {
+            let loops = self.profile(a)?;
+            let mut out = BTreeMap::new();
+            for l in &loops { for (k,p) in l.pieces.iter().enumerate() {
+                let at = |tag: u32,n: usize| (0..=n).map(|j| met(&loops,tag,j as f64/n as f64)).collect::<Result<Vec<_>,_>>();
+                out.insert(p.face,at(p.face,REACH_SAMPLES)?);
+                if l.corners[k].angle > 0. { out.insert(FAN | p.face,at(FAN | p.face,1)?); }
+            } }
+            Ok::<_,KernelError>(out)
+        }).into_iter().collect::<Result<_,_>>()?;
+        let has = |m: &Met| m.iter().any(|c| c.1);
+        // how far apart the corners' contacts stand, each from the nearest of its neighbours'
+        let passes = |c: [&Met;4]| {
+            let mut apart = 0_f64;
+            for (i,j) in [(0,1),(2,3),(0,2),(1,3)] { for (m,n) in [(c[i],c[j]),(c[j],c[i])] {
+                if n.is_empty() { continue }
+                for p in m { apart = apart.max(n.iter().map(|q| distance(p.0.position,q.0.position)).fold(f64::INFINITY,f64::min)) }
+            } }
+            c.iter().flat_map(|m| m.iter()).any(|p| p.2 <= 2.*apart)
+        };
+        let mut out: Vec<Found> = Vec::new();
+        let mut cells = Vec::new();
+        for (i,row) in grid.iter().enumerate() {
+            if !cyclic || i+1 < stations.len() {
+                out.extend(row.values().flatten().flatten().filter(|c| c.1).map(|c| c.0));
+            }
+            let Some(next) = grid.get(i+1) else { continue };
+            for (&tag,places) in row {
+                let Some(after) = next.get(&tag) else { continue };
+                let n = places.len()-1;
+                for j in 0..n {
+                    // (a patch the grid finds is laid from there: its edge cells are its sheet's margins')
+                    let beside = (i.saturating_sub(1)..=(i+2).min(grid.len()-1)).any(|a| grid[a].get(&tag).is_some_and(|m|
+                        m.iter().take(j+3).skip(j.saturating_sub(1)).any(has)));
+                    if beside || !passes([&places[j],&after[j],&places[j+1],&after[j+1]]) { continue }
+                    cells.push(([stations[i],stations[i+1]],tag,[j as f64/n as f64,(j+1) as f64/n as f64]));
+                }
+            }
+        }
+        for found in crate::util::par::map(&cells,|&([a0,a1],tag,[f0,f1])| {
+            let mut left = vec![(a0,a1,f0,f1,0)];
+            while let Some((a0,a1,f0,f1,depth)) = left.pop() {
+                let (one,two) = (self.profile(a0)?,self.profile(a1)?);
+                let c = [met(&one,tag,f0)?,met(&two,tag,f0)?,met(&one,tag,f1)?,met(&two,tag,f1)?];
+                let hits: Vec<Found> = c.iter().flatten().filter(|c| c.1).map(|c| c.0).collect();
+                if !hits.is_empty() { return Ok(hits) }
+                if depth == HALVINGS || !passes([&c[0],&c[1],&c[2],&c[3]]) { continue }
+                let (am,fm) = (0.5*(a0+a1),0.5*(f0+f1));
+                for (a,b) in [(am,a1),(a0,am)] { for (f,g) in [(fm,f1),(f0,fm)] { left.push((a,b,f,g,depth+1)) } }
+            }
+            Ok::<_,KernelError>(Vec::new())
+        }) { out.extend(found?) }
+        Ok(out)
     }
     /// The augmented range between the anchors on a station's loop, widened by `margin` each side.
     pub(crate) fn range(profile: &Loop,reach: &Reach,margin: f64) -> Result<[f64;2],KernelError> {

@@ -5077,6 +5077,20 @@ a quarter millimetre outside the blank by its first rows, and by length in space
 curve is short in space crowds its rows and the fit's normal turns 90°. The gear's cut and both
 reliefs hold over 0.85 to 1.2.
 
+**A sheet is laid over every contact in the blank, or refused (#699):** the reach's grid
+(`STATIONS` by `REACH_SAMPLES` a piece) finds the band one sheet is laid over, but an envelope can
+pass a blank twice, and a second patch narrower than the grid's cells shows in none of its samples:
+the blank was then split by the first patch alone, and the piece the second would have parted went
+whole to one side, its volume wrong and nothing said. So the grid's cells near the blank with no
+contact in it are halved (`Cutter::held`, to `HALVINGS`), and the fitted sheet must run through
+every contact found: its foot within the gross fit's bar, its normal within half a right angle
+(`sheet::first_off`). One it does not run through refuses the cut by name, at the contact ("an
+envelope passing the blank in two patches"). A patch narrower than a halved cell is still not seen,
+and a sheet over each patch is open.
+(`contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out`: a post the rolled
+torus cuts through once is built to its closed form; run on up to where the envelope comes back, it
+is refused.)
+
 **A traced sheet does not depend on where its cut stands (#904 A4):** a cutter of revolutions'
 reach (`Cutter::reach`) reads its `STATIONS` stations a step apart from the half-plane
 `Cutter::of_boundary` counts from, which a world axis picks, and then again from where its

@@ -1,7 +1,7 @@
 //! A station's contact curve and the sheet of them (`brep::swept::trace`), on the torus rolled
 //! about a skew axis through a post: the admitted small fixture, whose sections are circles a
 //! test can sample exactly, so the tracer is checked without a kernel and in seconds.
-use fixtures::{tools::{skew_post,torus},motions::{Observer,cradle_roll}};
+use fixtures::{tools::{post,skew_post,torus},motions::{Observer,cradle_roll}};
 use gcs_core::brep::swept::trace::{Band,Extent,Rows,Sample,Station,Tracer,TraceError,Withheld,STEP_TIME};
 use gcs_core::solid::SweepContacts;
 use std::f64::consts::{PI,TAU};
@@ -169,4 +169,47 @@ fn a_refined_sheet_reads_its_new_nodes_where_the_coarse_one_withheld_them() {
         assert_eq!(coarse.points[i*columns+j],fine.points[fi*fine.columns+fj]);
     } }
     assert!(fine.chart_fault(&inside).unwrap().is_none());
+}
+
+/// **An envelope passing the blank twice is not cut by one sheet** (#699). The torus rolled past a
+/// post of radius 0.15 about x = 4.3 cuts it through; where the post runs on to 2.5 it leaves a
+/// second piece above the cut, under the contacts of a patch a third of a turn round the tube from
+/// the groove's. The sheet laid over the groove alone parts nothing there, and the body was exported
+/// without that piece: it is refused, naming a contact beside it. The post ending at 2 holds the
+/// groove's contacts only, and is cut to what the sweep leaves of it — each post read by the torus
+/// carried back over the roll, in closed form, apart from every construction.
+#[test]
+fn a_second_patch_of_contacts_is_refused_rather_than_left_out() {
+    // whether the rolled torus passes `p`: its distance from the tube's circle at each of the roll's poses
+    let swept = |p: V| (0..=6000).any(|k| {
+        let t = (-75.+150.*k as f64/6000.).to_radians();
+        let (y,z) = (p[1]-0.5,p[2]-0.5);
+        let (y,z) = (y*t.cos()-z*t.sin()+0.5,y*t.sin()+z*t.cos()+0.5);
+        let a = -0.25*t;
+        let (x,y) = ((p[0]-2.)*a.cos()-y*a.sin()+2.,(p[0]-2.)*a.sin()+y*a.cos());
+        ((x-3.).hypot(y)-1.).hypot(z-2.) < 0.5
+    });
+    for (top,second) in [(2.,false),(2.5,true)] {
+        let source = format!("{}{}construction removal := solid({{ p | some t in (-75deg, 75deg): p in tool at(under: spin, seen_from: observer) t }})\n{}",
+            torus(2.),cradle_roll(0.25,Observer::Skew),post(4.3,0.15,0.5,top));
+        let e = fixtures::read(&source);
+        // (cells of one volume each: even in the radius squared, the angle and the height)
+        let (n,m,l) = (12,12,(40.*(top-0.5)) as usize);
+        let at = |i: usize,of: usize| (i as f64+0.5)/of as f64;
+        let kept: Vec<V> = (0..n*m*l).map(|k| {
+            let (r,w) = (0.15*at(k%n,n).sqrt(),TAU*at(k/n%m,m));
+            [4.3+r*w.cos(),r*w.sin(),0.5+(top-0.5)*at(k/n/m,l)]
+        }).filter(|&p| !swept(p)).collect();
+        assert_eq!(kept.iter().any(|p| p[2] > 2.2),second,"what is left above the cut");
+        let say = gcs_core::brep::sweep::Say {stage:&|_| {},mark:&|_| {}};
+        let built = gcs_core::brep::export::exact(&e.sketch,fixtures::solid(&e,"part"),None,None,&say);
+        match built {
+            Ok(x) => {
+                assert!(!second,"exported at {}, without its second piece",gcs_core::brep::props::volume(&x.solid));
+                let (built,held) = (gcs_core::brep::props::volume(&x.solid),PI*0.15*0.15*(top-0.5)*kept.len() as f64/(n*m*l) as f64);
+                assert!((built-held).abs() < 5e-3*held,"{built} against {held}");
+            }
+            Err(r) => assert!(second && r.message.contains("reach the blank at") && r.message.contains("two patches"),"{}",r.message),
+        }
+    }
 }
