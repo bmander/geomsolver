@@ -6,7 +6,7 @@
 //! coincide and the least change is still unique.
 use super::piece::Material;
 use super::source::Source;
-use cad_kernel::{swept::degree::Seam, util::space::*, V};
+use cad_kernel::{geom::Surface, swept::degree::Seam, util::space::*, V};
 
 struct Arc<'a> {
     sides: [Material<'a>; 2],
@@ -19,6 +19,9 @@ struct Arc<'a> {
     rim: Option<usize>,
     /// The distance that counts as met.
     close: f64,
+    /// A smooth join lies on the end of one source surface: its side, the
+    /// coordinate and its value there. Nothing else places it sideways.
+    end: Option<(usize, usize, f64)>,
 }
 
 impl Arc<'_> {
@@ -46,6 +49,45 @@ impl Arc<'_> {
                 }
             }
             return None;
+        }
+        if let Some((s, k, c)) = self.end {
+            let mut x = z.sides[s].args;
+            x[k] = c;
+            for _ in 0..12 {
+                let (point, d, ..) = self.sides[s].jet(x)?;
+                let step = dot(along, sub(point, from)) / dot(along, d[1 - k]);
+                if !step.is_finite() {
+                    return None;
+                }
+                x[1 - k] -= step;
+                if step.abs() * norm(d[1 - k]) < 1e-10 {
+                    break;
+                }
+            }
+            let (point, ..) = self.sides[s].jet(x)?;
+            let mut y = z.sides[1 - s].args;
+            let mut gap = f64::MAX;
+            for _ in 0..12 {
+                let (q, d, ..) = self.sides[1 - s].jet(y)?;
+                let w = sub(point, q);
+                gap = norm(w);
+                let (aa, ab, bb) = (dot(d[0], d[0]), dot(d[0], d[1]), dot(d[1], d[1]));
+                let (a, b) = (dot(w, d[0]), dot(w, d[1]));
+                let det = aa * bb - ab * ab;
+                let step = [(a * bb - b * ab) / det, (b * aa - a * ab) / det];
+                if !step.iter().all(|s| s.is_finite()) {
+                    return None;
+                }
+                y = [y[0] + step[0], y[1] + step[1], y[2]];
+                if norm(add(scale(d[0], step[0]), scale(d[1], step[1]))) < 1e-10 {
+                    break;
+                }
+            }
+            z.sides[s].args = x;
+            z.sides[1 - s].args = y;
+            z.point = point;
+            z.sides.iter_mut().for_each(|h| h.point = point);
+            return Some(gap);
         }
         if let Some(s) = self.rim {
             let own = z.sides[1 - s].args;
@@ -164,8 +206,8 @@ impl Arc<'_> {
                     if (c - x).min(y - c).max((x - c).min(c - y)) <= near {
                         continue;
                     }
-                    let at = |f: f64| {
-                        let mix = |p: V, q: V| add(scale(p, 1. - f), scale(q, f));
+                    let middle = |a: &Seam, b: &Seam| {
+                        let mix = |p: V, q: V| scale(add(p, q), 0.5);
                         let mut z = *a;
                         z.point = mix(a.point, b.point);
                         z.tangent = normalised(sub(b.point, a.point))?;
@@ -175,23 +217,18 @@ impl Arc<'_> {
                         }
                         (self.correct(&mut z)? < 5. * self.close).then_some(z)
                     };
-                    let (mut lo, mut hi) = (0., 1.);
-                    let mut best = None;
-                    for _ in 0..40 {
-                        let f = 0.5 * (lo + hi);
-                        let Some(z) = at(f) else { break };
-                        if (z.sides[s].args[k] < c) == (x < c) {
-                            lo = f;
-                        } else {
-                            hi = f;
+                    let (mut lo, mut hi) = (*a, *b);
+                    while distance(lo.point, hi.point) > 1e-7 {
+                        let Some(z) = middle(&lo, &hi) else { break };
+                        let last = distance(lo.point, hi.point);
+                        *(if (z.sides[s].args[k] < c) == (x < c) { &mut lo } else { &mut hi }) = z;
+                        if distance(lo.point, hi.point) > 0.9 * last {
+                            break;
                         }
-                        best = Some((f, z));
                     }
-                    if let Some((f, mut z)) = best {
-                        if (z.sides[s].args[k] - c).abs() < 1e-6 * (y - x).abs() {
-                            z.sides[s].args[k] = c;
-                            found.push((f, z));
-                        }
+                    if distance(lo.point, hi.point) < 1e-5 {
+                        // Beside the knot, where the contact has one slope.
+                        found.push((distance(a.point, lo.point), lo));
                     }
                 }
             }
@@ -277,7 +314,31 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
     };
     let rim = rim.filter(|_| line.iter().all(|z| distance(z.sides[0].args, z.sides[1].args) < 1e-6));
     let close = if soft { 5e-5 } else { 2e-8 };
-    let arc = Arc { sides, size, rim, close, cut: line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args) };
+    let end = soft
+        .then(|| {
+            (0..2).flat_map(|s| (0..2).map(move |k| (s, k))).find_map(|(s, k)| {
+                let (Start(i) | End(i)) = line[0].sides[s].generator else { return None };
+                let Surface::BSpline(_, n) = &src.tool.faces()[i].surface else { return None };
+                let knots = if k == 0 { &n.uknots } else { &n.vknots };
+                let near = |c: &f64| line.iter().all(|z| (z.sides[s].args[k] - c).abs() < 1e-3);
+                [knots[0], knots[knots.len() - 1]].into_iter().find(near).map(|c| (s, k, c))
+            })
+        })
+        .flatten();
+    let mut arc = Arc { sides, size, rim, end, close, cut: line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args) };
+    if arc.end.is_some() {
+        let mut held = out.clone();
+        let fits = (1..out.len() - 1).all(|i| {
+            let z = &mut held[i];
+            z.tangent = normalised(sub(out[i + 1].point, out[i - 1].point)).unwrap_or(z.tangent);
+            arc.correct(z).is_some_and(|gap| gap < arc.close) && distance(z.point, out[i].point) < 0.02
+        });
+        if fits && out.len() > 2 {
+            out = held;
+        } else {
+            arc.end = None;
+        }
+    }
     let mut start: f64 = 0.;
     for z in &out {
         for s in 0..2 {
@@ -291,7 +352,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
     for w in out.windows(2) {
         let mut on = arc.crossings(&w[0], &w[1], &knots);
         on.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let far = |a: &Seam, b: &Seam| distance(a.point, b.point) > 1e-6;
+        let far = |a: &Seam, b: &Seam| distance(a.point, b.point) > 1e-3;
         for (_, z) in on {
             if far(&z, &split[split.len() - 1]) && far(&z, &w[1]) {
                 split.push(z);
@@ -314,7 +375,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         let mut next = vec![out[0]];
         let mut fresh = vec![];
         for i in 0..n - 1 {
-            if open[i] && s[i + 1] - s[i] > if pass > 8 { 1e-3 } else if n < least { 1e-6 } else { 2e-4 } {
+            if open[i] && s[i + 1] - s[i] > if pass > 8 && arc.rim.is_none() { 1e-3 } else if n < least { 1e-6 } else { 2e-4 } {
                 // The cubic, then the chord, then nearer either station.
                 // A turn the trace cut across lies up to the chord away.
                 let gap = s[i + 1] - s[i];

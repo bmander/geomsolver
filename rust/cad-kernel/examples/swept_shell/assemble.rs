@@ -4,7 +4,7 @@
 //! space and the two chart points of the faces it separates. The three
 //! curves so share a parameter, and its error bounds all their gaps.
 use super::piece::*;
-use super::shell::{align, Leaf, Sheet};
+use super::shell::{align, creases, Leaf, Sheet};
 use super::source::Source;
 use super::spline::{Band, Basis, Rows};
 use cad_kernel::{
@@ -35,7 +35,7 @@ struct Side {
 /// The clamped cubic through 'data' on breaks added where it misses by
 /// 'tol'. A chart point misses by its image under the tangents of its
 /// surface, as a grazing chart stretches some directions many times.
-fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide>, f64) {
+fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], on: &[bool], tol: f64) -> (Basis, Vec<Wide>, f64) {
     let gap = |a: &Wide, b: &Wide| (0..7).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
     let mut s = vec![0.];
     for w in data.windows(2) {
@@ -47,15 +47,11 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide
     let (mut xs, mut ys, mut near) = (vec![], vec![], vec![]);
     // A corner of either chart, where a trim meets a source knot, is not
     // interpolated over.
-    let corner: Vec<bool> = (0..n)
-        .map(|i| {
-            i > 0 && i + 1 < n && {
-                let (h, l) = (s[i] - s[i - 1], s[i + 1] - s[i]);
-                let turn: f64 = (0..7).map(|k| (data[i][k] - data[i - 1][k]) * (data[i + 1][k] - data[i][k])).sum();
-                turn < 0.9 * h * l
-            }
-        })
-        .collect();
+    let turn = |i: usize| {
+        let (h, l) = (s[i] - s[i - 1], s[i + 1] - s[i]);
+        (0..7).map(|k| (data[i][k] - data[i - 1][k]) * (data[i + 1][k] - data[i][k])).sum::<f64>() / (h * l)
+    };
+    let corner: Vec<bool> = (0..n).map(|i| i > 0 && i + 1 < n && (on[i] || turn(i) < 0.9)).collect();
     for i in 0..n - 1 {
         let mut lo = i;
         while i - lo < 2 && lo > 0 && !corner[lo] {
@@ -75,12 +71,12 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide
                 (0..7).for_each(|k| y[k] += w * data[p][k]);
             }
             xs.push(x);
-            near.push(if 2 * j < between { i } else { i + 1 });
+            near.push([i, i + 1]);
             ys.push(if j == 0 { data[i] } else { y });
         }
     }
     xs.push(s[n - 1]);
-    near.push(n - 1);
+    near.push([n - 2, n - 1]);
     ys.push(data[n - 1]);
     if std::env::var("AT").is_ok_and(|a| {
         let a: Vec<f64> = a.split_whitespace().map(|x| x.parse().unwrap()).collect();
@@ -91,8 +87,10 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide
         }
     }
     let corners: Vec<f64> = (0..n).filter(|&i| corner[i]).map(|i| s[i]).collect();
-    let mut creases: Vec<f64> = vec![];
-    let mut breaks = vec![0., s[n - 1]];
+    let mut creases: Vec<f64> = (1..n - 1).filter(|&i| on[i] && turn(i) < 0.999).map(|i| s[i]).collect();
+    let mut breaks = vec![0.];
+    breaks.extend(&creases);
+    breaks.push(s[n - 1]);
     loop {
         let basis = Basis::new(3, &breaks, &creases);
         let rows = Rows::new(&basis, &xs);
@@ -119,7 +117,7 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], tol: f64) -> (Basis, Vec<Wide
             let mut e = [0.; 7];
             (0..7).for_each(|k| e[k] = row.iter().enumerate().map(|(j, b)| b * poles[first + j][k]).sum::<f64>() - y[k]);
             let world = [e[0], e[1], e[2]];
-            let e = tangents[near[i]].iter().zip([3, 5]).map(|(d, k)| {
+            let e = near[i].iter().flat_map(|&j| tangents[j].iter().zip([3, 5])).map(|(d, k)| {
                 norm(sub(add(scale(d[0], e[k]), scale(d[1], e[k + 1])), world))
             });
             let e = e.fold(norm(world), f64::max);
@@ -285,7 +283,21 @@ pub fn brep(
         let tangents: Vec<[[V; 2]; 2]> = (0..=hi - lo)
             .map(|j| [0, 1].map(|k| s.get(k).map_or([[0.; 3]; 2], |s| faces[s.face].0.tangents(s.chart[j]))))
             .collect();
-        spline(&data, &tangents, tol)
+        // Stations on a knot of either source, where the trim turns.
+        let knots = [0, 1].map(|k| creases(&Material::new(src, lines[a][lo].sides[k].generator)));
+        let line = &lines[a][lo..=hi];
+        let at = |j: usize, k: usize, i: usize, c: f64| line.get(j).is_some_and(|z| (c - z.sides[k].args[i]).abs() < 2e-7);
+        let on: Vec<bool> = (0..line.len())
+            .map(|j| {
+                (0..2).any(|k| {
+                    (0..2).any(|i| {
+                        // Not where it runs along the knot.
+                        knots[k][i].iter().any(|&c| at(j, k, i, c) && j > 0 && !at(j - 1, k, i, c) && !at(j + 1, k, i, c))
+                    })
+                })
+            })
+            .collect();
+        spline(&data, &tangents, &on, tol)
     });
     let mut loops: Vec<Vec<Vec<Option<Coedge>>>> = lengths.iter().map(|c| c.iter().map(|&n| vec![None; n]).collect()).collect();
     let (mut controls, mut worst, mut odd) = (0, 0f64, 0);

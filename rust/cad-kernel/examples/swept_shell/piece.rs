@@ -292,7 +292,10 @@ impl Tracer<'_> {
             let turned = next.and_then(|z| {
                 let (_, g) = self.gradient(z)?;
                 let e = normalised(cross(g, p.n))?;
-                (dot(d, e).abs() > 0.995 && norm(sub(z, y)) < 1.2 * h).then_some(z)
+                // A turn that no shorter step takes is a crease.
+                let crease = h < 1e-2 * self.step;
+                let (turn, far) = if crease { (0.05, 4.) } else { (0.995, 1.2) };
+                (dot(d, e).abs() > turn && norm(sub(z, y)) < far * h).then_some(z)
             });
             match turned {
                 Some(z) => {

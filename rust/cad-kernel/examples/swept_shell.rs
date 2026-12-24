@@ -160,7 +160,7 @@ fn main() -> Result<(), String> {
         let mut s = 0.;
         for (k, z) in l.iter().enumerate() {
             s += if k > 0 { cad_kernel::util::space::distance(z.point, l[k - 1].point) } else { 0. };
-            println!("{k} {s:.4} {:.5?} {:.6?} {:.6?}", z.point, z.sides[0].args, z.sides[1].args);
+            println!("{k} {s:.4} {:.5?} {:.10?} {:.10?}", z.point, z.sides[0].args, z.sides[1].args);
         }
         return Ok(());
     }
