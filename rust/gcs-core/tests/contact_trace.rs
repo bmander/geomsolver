@@ -175,8 +175,8 @@ fn a_refined_sheet_reads_its_new_nodes_where_the_coarse_one_withheld_them() {
 /// leaves of a post about x = `x`: points of it, each of an equal share, and how many it was read at.
 /// By the ring carried back over the roll in closed form, apart from every construction.
 fn left(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64) -> (Vec<V>,usize) {
-    let poses: Vec<[f64;4]> = (0..=3000).map(|k| {
-        let t = (-75.+150.*k as f64/3000.).to_radians();
+    let poses: Vec<[f64;4]> = (0..=1000).map(|k| {
+        let t = (-75.+150.*k as f64/1000.).to_radians();
         [t.cos(),t.sin(),(-ratio*t).cos(),(-ratio*t).sin()]
     }).collect();
     let swept = |p: &V| poses.iter().any(|&[c,s,ca,sa]| {
@@ -186,7 +186,7 @@ fn left(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64) -> (Vec<V>,usize) {
         ((x-3.).hypot(y)-1.).hypot(z-2.) < 0.5
     });
     // (cells of one volume each: even in the radius squared, the angle and the height)
-    let (n,m,l) = (12,12,(40.*(top-lo)) as usize);
+    let (n,m,l) = (16,24,(60.*(top-lo)) as usize);
     let at = |i: usize,of: usize| (i as f64+0.5)/of as f64;
     let kept = (0..n*m*l).map(|k| {
         let (r,w) = (r*at(k%n,n).sqrt(),TAU*at(k/n%m,m));
@@ -230,4 +230,44 @@ fn a_second_patch_of_contacts_is_refused_rather_than_left_out() {
             Err(why) => assert!(second && why.contains("reach the blank at") && why.contains("two patches"),"{why}"),
         }
     }
+}
+
+/// How the first `count` posts of a fixed random family under the rolled ring come out: built and right,
+/// refused, and built wrong, each of these said. Right is within 0.4% of the post's own volume of what
+/// the ring leaves of it (`left`).
+fn family(count: usize) -> (usize,usize,Vec<String>) {
+    let mut draw = gcs_core::rng::Rng::new(699);
+    let posts: Vec<_> = (0..count).map(|_| {
+        let r = draw.uniform(0.03,0.3);
+        let x = draw.uniform(3.7,4.6);
+        (x,r,[draw.uniform(0.2,1.2),draw.uniform(1.8,2.7)],draw.uniform(0.1,0.45))
+    }).collect();
+    let outcomes = gcs_core::par::map(&posts,|&(x,r,span,ratio)| cut(x,r,span,ratio).ok().map(|built| {
+        let (whole,(kept,of)) = (PI*r*r*(span[1]-span[0]),left(x,r,span,ratio));
+        let held = whole*kept.len() as f64/of as f64;
+        ((built-held).abs() >= 4e-3*whole).then(|| format!("x {x} r {r} z {span:?} ratio {ratio}: {built} against {held}"))
+    }));
+    let refused = outcomes.iter().filter(|o| o.is_none()).count();
+    let wrong: Vec<String> = outcomes.into_iter().flatten().flatten().collect();
+    (count-refused-wrong.len(),refused,wrong)
+}
+
+/// **Every post the ring is cut from is cut to what the ring leaves of it, or refused** (#699): a fixed
+/// random family of them, each held to the closed form.
+#[test]
+fn a_family_of_posts_is_cut_right_or_refused() {
+    let (built,refused,wrong) = family(60);
+    eprintln!("{built} built, {refused} refused");
+    assert!(wrong.is_empty(),"{wrong:#?}");
+    assert!(built >= 20,"{built} built");
+}
+
+/// The same of a family seven times as large, 15 of which were built wrong where no contact beside the
+/// sheet was looked for, and 3 where the corners' contacts were not followed past the roll.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about a minute: 420 posts cut and read in closed form")]
+fn a_large_family_of_posts_is_cut_right_or_refused() {
+    let (built,refused,wrong) = family(420);
+    eprintln!("{built} built, {refused} refused, {} wrong: {wrong:#?}",wrong.len());
+    assert!(wrong.is_empty(),"{wrong:#?}");
 }

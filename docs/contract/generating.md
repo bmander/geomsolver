@@ -5086,12 +5086,13 @@ contact in it are halved (`Cutter::held`, to `HALVINGS`), their corners' contact
 roll, since a strip a contact's time crosses the whole roll in has none within it at a corner; and the
 fitted sheet must run through every contact found: its foot within twice the error the sheet was
 measured to have at its own withheld contacts, not the gross fit's bar, which can pass a small blank
-whole, and its normal within half a right angle (`sheet::first_off`). One it does not run through refuses the cut by name, at the contact ("an
-envelope passing the blank in two patches"). A patch narrower than a halved cell is still not seen,
-and a sheet over each patch is open.
+whole, and its normal within half a right angle (`sheet::first_off`). One it does not run through
+refuses the cut by name, at the contact ("an envelope passing the blank in two patches"). A patch
+narrower than a halved cell is still not seen, and a sheet over each patch is open.
 (`contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out`: a post the rolled
 torus cuts through once is built to its closed form; run on up to where the envelope comes back, it
-is refused.)
+is refused. `contact_trace::a_family_of_posts_is_cut_right_or_refused`: a fixed random family of such
+posts, each held to the closed form or refused, 60 of them, and 420 in the slow tier.)
 
 **What the split of a blank by its sheets guarantees (#699 E).** The body a blank-scoped sheet leaves
 is right where each of these holds, and each is asked, its failure a refusal by name:
