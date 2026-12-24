@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.267] A part stood by two of its axes.** `std.place` gains `g stands(z, y) p`: `g`'s origin on
+`p`, its z along `z` and its y along `y`, so a crank whose bore is its own y is `shaft stands(z:
+throw, y: std.y) centre`. Through 0.266 it was `seats` with `turn: -90deg`, a number no design has,
+and `0deg` there solved a quarter turn round (#1370). By z and x it is `seats(turn: 0deg, up: …,
+east: …)`, as it was. The language gains no form, and every solved position is unchanged.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and

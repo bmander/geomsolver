@@ -1210,7 +1210,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | module | holds |
 |---|---|
 | `std` | the datums `std.front`, `std.top`, `std.side`, `std.up`, `std.x`/`y`/`z`/`back`, `std.origin` (1.12), and `std.Turned` |
-| `std.place` | words: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces`, `seats`, `raised` |
+| `std.place` | words: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces`, `seats`, `stands`, `raised` |
 | `std.shapes` | `CenteredRectangle`, `Ellipse`, `Polygon`, `Hex`; the word `hangs` (1.10) |
 | `std.sets` | `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset` (1.13); the word `on_sphere` |
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
@@ -1306,6 +1306,7 @@ n aligned m                      // plane n's axes along plane m's: a level, a w
 n leans(by: 4.5deg) m            // m turned about its own u, right handed: a raked window
 n faces(turn: 30deg, lean: 4.5deg) m   // m turned about its v, then leaned about its own u
 g seats(turn: 15deg, up: std.z, east: std.x) p   // instance g mated on p (1.12)
+g stands(z: throw, y: std.y) p   // the same, by where its z and its y lie (1.12)
 q raised(d: 12mm, along: std.z) p                // q 12 up from p, on the axis through it
 hangs(L: 150mm) rope             // a hanging rope's length and energy (1.10)
 ```
@@ -1881,6 +1882,12 @@ g seats(turn: 15deg, up: std.z, east: std.x) st   // origin on st, z up, x 15° 
 parallel(sense: same) up`, `east angle(turn, about: up) g.std.x` — and a word of the document's
 own may say any other mate the same way. A word over an instance whose body reads no datum is
 E111 at the use; a culprit reads as the word (`g seats(turn: 15deg, …) st`).
+
+**A part known by where two of its axes lie** is `stands`: a crank whose length runs along a line
+of the drawing and whose bore, its own `y`, runs along the shaft is `crank stands(z: throw, y:
+std.y) centre`, not a `seats` with a `turn: -90deg` that is no number of the design. Its x follows,
+right handed. By its z and its x it is `seats(turn: 0deg, up: …, east: …)`. The two directions
+are to be square: where they are not, `z` is kept and the part's y is `y`'s part square to it.
 
 **A part at a point and a heading in another frame** is `seats` with that frame's datums: its
 origin on a point drawn in the frame, its `up` and `east` the frame's. Within a part, those are the

@@ -127,7 +127,9 @@ statements a plane square to a line takes (#250), and `aligned`, `leans(by)` and
 lean)` lay a plane from another ([0.238]): its axes along, turned about their `u`, or turned about
 their `v` and then leaned, all three held with no seed (`plane_lang::a_plane_lies_from_another`).
 `g seats(turn, up, east) p` is the three relations
-of a mate on an instance's frame (#595, [language.md](language.md)), and `q raised(d, along) p`
+of a mate on an instance's frame (#595, [language.md](language.md)), `g stands(z, y) p` the mate by
+where its z and its y lie, with no turn (#1370; by z and x it is `seats` at `0deg`;
+`frame_datums::a_part_stands_by_where_its_z_and_its_y_lie`), and `q raised(d, along) p`
 a point `d` along a direction from another, on the axis through it — held by an axis, not a line
 from `p` to `q`, so its direction stands at any `d`. Components have no
 implicit frame; `instance := Part(f) in view` supplies membership. Aliases keep subentity paths
