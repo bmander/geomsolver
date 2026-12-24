@@ -1478,7 +1478,8 @@ version refuses undercut and requires the design to avoid it. Supporting it mean
 extension. An undeclared crossing stays refused.
 
 A spur rack's undercut is built all the same: its tooth is a prism square to the plane its roll
-keeps, and the planar subtraction class cuts the swept region whole, trochoid and all (#644). A
+keeps, and the planar subtraction class cuts the swept region whole, trochoid and all (#644;
+`rack_cut::a_pinion_a_full_depth_rack_undercuts_is_cut_with_its_fillets`, ten teeth, #70). A
 helical rack's tooth leans across that plane, so only the generating rows read it, and E3 refuses
 the fold. Where the fold is a rack's straight flank reaching past the line of action's end, E3
 says so by name (#822): which flank, the base circle `R cos αₜ` it undercuts below, how far the

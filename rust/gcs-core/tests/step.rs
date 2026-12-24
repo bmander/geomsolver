@@ -295,3 +295,64 @@ in std.front {
         near(xy(&sk, &e, n), at);
     }
 }
+
+/// `filleted`'s outline measured `from:` axes turned TURN in the view, from (10, 5).
+fn filleted_from(joint: &str, turn: f64) -> String {
+    let src = filleted(joint);
+    let (head, outline) = src.split_once("  outline :=").unwrap();
+    let outline = outline.replace("mm) (", "mm, from: tilted.axes) (")
+        .replace("radius(5mm, from: tilted.axes)", "radius(5mm)");
+    format!("{head}  o := point\n  t := point\n  fix((10, 5)) o\n  \
+             fix((10 + 40 * cos({turn}deg), 5 + 40 * sin({turn}deg))) t\n  \
+             tilted := std.Turned(o, t)\n  outline :={outline}")
+}
+
+/// **A walk is seeded in the frame it is measured in** (#338): the filleted outline read `from:`
+/// axes turned in the view starts as it is stated, turned, and solves there.  Before, only a
+/// step in the view's own axes was walked, and the same outline in turned ones was not solved:
+/// its corners started scattered, and its rounds came to the wrong side of their corners.
+#[test]
+fn a_walk_in_turned_axes_starts_where_its_steps_put_it() {
+    let link = "tangent -> radius(5mm) (f := arc(sense: cw)) -> tangent ->";
+    for joint in [link, "(f := round(r: 5mm))"] {
+        for turn in [20.0f64, 130.0, 250.0, 180.0] {
+            let e = read(&filleted_from(joint, turn));
+            let (s, c) = turn.to_radians().sin_cos();
+            let want = [("bc.p2", (40.0, 10.0)), ("cd.p1", (45.0, 15.0)),
+                        ("f.center", (45.0, 10.0)), ("cd.p2", (60.0, 15.0)),
+                        ("de.p2", (60.0, 30.0)), ("ef.p2", (0.0, 30.0))]
+                .map(|(n, (u, v))| (n, (10.0 + u * c - v * s, 5.0 + u * s + v * c)));
+            for (n, at) in want {
+                near(xy(&e.sketch, &e, n), at);
+            }
+            let mut sk = solved(&e);
+            assert_eq!(dof(&mut sk), 0, "{joint} at {turn}");
+            for (n, at) in want {
+                near(xy(&sk, &e, n), at);
+            }
+        }
+    }
+}
+
+/// A frame may stand on the walk itself, a run measured along the one before it: its axes are
+/// read where the walk has put them.
+#[test]
+fn a_step_along_the_run_before_it_starts_square_to_it() {
+    let e = read("\
+unit mm
+use std
+in std.front {
+  o := point
+  fix((0, 0)) o
+  path := step(du: 30mm, dv: 40mm) (ab := line(o)) ->
+          step(du: 10mm, dv: 5mm, from: along.axes) (bc := line)
+  along := std.Turned(ab.p1, ab.p2)
+}
+");
+    // ten on along (3, 4) / 5 and five to its left
+    let want = (30.0 + 10.0 * 0.6 - 5.0 * 0.8, 40.0 + 10.0 * 0.8 + 5.0 * 0.6);
+    near(xy(&e.sketch, &e, "bc.p2"), want);
+    let mut sk = solved(&e);
+    assert_eq!(dof(&mut sk), 0);
+    near(xy(&sk, &e, "bc.p2"), want);
+}

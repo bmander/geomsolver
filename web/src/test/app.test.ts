@@ -597,6 +597,29 @@ test('cut takes the selection out and keeps it', () => {
   assert.equal(view.sketch.lines.length, 1);
 });
 
+test('a traced curve is pasted with the component it is traced by, into another unit too', () => {
+  const parab = 'component Parab(o: point, w: Length, u: Length) {\n'
+    + '  q := point(x: o.x + u, y: o.y + u^2 / w)\n}\n';
+  const view = viewOn(new Sketch());
+  const open = (src: string) => view.takeDocument(Document.read(src));
+  open(`unit in\nuse std\n${parab}in std.front {\n  a := point\n  fix((1in, 0in)) a\n}\n`
+    + 'k := trace(Parab(a, w: 1in).q over u in (0in, 2in))\n');
+  view.selected = [view.sketch.curves[0]];
+  assert.equal(view.copySelected(), 2, 'the curve and the point it is written over');
+  open('use std\nin std.front {\n  p := point hint((1, 1))\n}\n');
+  assert.equal(view.pasteClipboard(), 2);
+  assert.equal(view.selected.filter((e) => e.kind === 'curve').length, 1, 'and is selected');
+  assert.ok(view.source.includes(parab.trimEnd()), view.source);
+  const xs = view.sketch.curves[0].polyline().map(([x]) => x);
+  assert.ok(Math.abs(xs[xs.length - 1] - xs[0] - 50.8) < 1e-6, `${xs[0]}..${xs[xs.length - 1]}`);
+  assert.equal(view.pasteClipboard(), 2);
+  assert.equal(view.source.split('component').length, 2, 'one component for the two');
+  const [k0, k1] = view.sketch.curves.map((k) => k.polyline()[0][0]);
+  assert.ok(k1 > k0, 'the second lands clear of the first');
+  view.undo();
+  assert.equal(view.sketch.curves.length, 1, 'one step back is one paste');
+});
+
 test('the clipboard outlives the sketch it came from', () => {
   const sk = oneLine();
   const view = viewOn(sk);
@@ -1835,6 +1858,36 @@ test('held to a face, what is drawn is held to the plane lying on it, or one wri
   assert.equal(view.source, before);
   assert.equal(view.heldPlane, null);
   assert.equal(view.heldTo, null);
+});
+
+test('held to a turned face, what is drawn is held to a plane touching it where it was clicked', () => {
+  // a cylinder of radius 10 about the upright
+  const view = docView(`use std
+use std.solids
+in std.front {
+  o := point hint((0, 0))
+  e := point hint((10, 0))
+  g := point hint((10, 30))
+  h := point hint((0, 30))
+  base := line(o, e)
+  side := line(e, g)
+  top := line(g, h)
+  up := line(h, o)
+}
+fix((0, 0)) o
+fix((10, 0)) e
+fix((10, 30)) g
+fix((0, 30)) h
+drum := solid(std.solids.Revolution(face(base, side, top, up), about: up))
+`);
+  const index = view.doc.solids().find((s) => s.name === 'drum')!.index;
+  view.holdToFace({ name: 'drum', index, face: 'drum.side', at: [0, -10, 12] });
+  const name = view.heldTo!;
+  assert.ok(name, view.source);
+  assert.ok(view.source.includes(`${name} tangent(at: ${name}.origin) boundary(drum.side.side)`),
+            view.source);
+  assert.ok(view.source.includes('hint(origin: (0, -10, 12))'), view.source);
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
 });
 
 test('a point put on a face stands on it, selected, and is one step to undo', () => {
