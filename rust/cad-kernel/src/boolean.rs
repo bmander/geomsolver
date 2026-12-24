@@ -604,7 +604,7 @@ pub fn combined(solid: &Brep,operand: &Brep,op: Op,floor: f64) -> Result<Brep,su
 /// What parts the two into cells reads no operation (`boolean_known`), so a union refused before one
 /// was read is a common refused as it was, not made again (#948: two of a lug's rounds searched for
 /// one meeting twice over, eight seconds each, both refused).
-pub(crate) fn unioned_or_apart(solid: &Brep,operand: &Brep,floor: f64,apart: impl Fn(&Brep) -> bool)
+pub fn unioned_or_apart(solid: &Brep,operand: &Brep,floor: f64,apart: impl Fn(&Brep) -> bool)
     -> Result<Brep,(KernelError,bool)> {
     let read = std::cell::Cell::new(false);
     let tol = Tol::of_size(solid.size().max(operand.size()),floor);
@@ -3180,7 +3180,14 @@ impl<'a> Arrangement<'a> {
             .map(|br| br.curve.clone()).collect();
         let (surfaces,stretches,spread) = (touches.surfaces,touches.stretches,touches.spread.max(tol.on_curve()));
         let beside = &mut |p: V| touches.beside(p) || super::meeting::on_a_branch(sa,sb,ridged,p,tol);
-        let land = &mut |p: V,t: V,near: bool| arriving(surfaces,stretches,tol,p,t)
+        // (a seed is followed one way and then the other, and the crossing is its point's alone)
+        let mut last: Option<(V,Option<Crossing>)> = None;
+        let mut crossing = |p: V| {
+            crate::util::context::count(crate::util::context::Count::Arrivals,1);
+            match last { Some((q,x)) if q.map(f64::to_bits) == p.map(f64::to_bits) => x,
+                _ => { let x = crossing_near(surfaces,stretches,tol,p); last = Some((p,x)); x } }
+        };
+        let land = &mut |p: V,t: V,near: bool| crossing(p).and_then(|x| arriving(surfaces,x,tol,p,t))
             .or_else(|| if near { landing(surfaces,stretches,spread,tol,p) } else { None });
         let met = &mut super::ssi::Known {beside,land,interior:&interior};
         let mut traced = known.to_vec();
@@ -4184,6 +4191,48 @@ fn foot(c: &Curve,span: [f64;2],p: V) -> (f64,f64,f64) {
     (t,s,distance(c.point(s),p))
 }
 
+/// Where a branch crosses a curve `c` the two surfaces touch along (`arriving`), sought from a point
+/// `gap` off it: its span, the point's foot `s0` on it and the crossing, parameters of it; the
+/// nearer feature of the two at the point, and the curve's speed at the foot.
+#[derive(Clone,Copy)]
+struct Crossing<'a> { c: &'a Curve,span: [f64;2],s0: f64,gap: f64,feature: f64,speed: f64,crossing: f64 }
+
+/// A point of `c` at `s`, `sa`'s normal there and the way across the curve in its tangent plane.
+fn across_touch(sa: &Surface,c: &Curve,s: f64) -> Option<(V,V,V)> {
+    use crate::util::space::{cross,normalised};
+    let q = c.point(s);
+    let n = normalised(sa.gradient(q))?;
+    Some((q,n,normalised(cross(n,c.tangent(s)))?))
+}
+
+/// **The crossing `arriving` follows a branch down to**, nearest `p`'s foot on the stretch nearest
+/// it: a root along that alone, whichever way the branch is then followed from `p`, so sought once
+/// for both (#948). `None` where the stretch has none, or stands within the tolerance or beyond the
+/// surfaces' features.
+fn crossing_near<'a>(surfaces: [&Surface;2],stretches: &[(&'a Curve,[f64;2])],tol: Tol,p: V) -> Option<Crossing<'a>> {
+    use crate::util::space::{dot,normalised};
+    let (sa,sb) = (surfaces[0],surfaces[1]);
+    let (c,span,s0,gap) = stretches.iter().map(|&(c,span)| { let (_,s,gap) = foot(c,span,p); (c,span,s,gap) })
+        .min_by(|x,y| x.3.total_cmp(&y.3))?;
+    let feature = sa.feature_at(p).min(sb.feature_at(p)).min(part::FEATURE_MOST);
+    if !(gap > tol.length()) || !(gap <= feature) { return None }
+    crate::util::context::count(crate::util::context::Count::Crossings,1);
+    let parting = |s: f64| -> Option<f64> {
+        let (q,n,w) = across_touch(sa,c,s)?;
+        let m = normalised(sb.gradient(q))?;
+        let agree = if dot(n,m) < 0. { -1. } else { 1. };
+        Some(sa.bend(q,w,n)?-agree*sb.bend(q,w,m)?)
+    };
+    let speed = norm(c.tangent(s0)).max(part::NOUGHT);
+    let mut reach = gap/speed;
+    let crossing = loop {
+        if let Some(x) = root_near(&parting,s0,reach,span) { break x }
+        if s0-reach <= span[0] && s0+reach >= span[1] { return None }
+        reach *= 2.;
+    };
+    Some(Crossing {c,span,s0,gap,feature,speed,crossing})
+}
+
 /// **A branch crossing a curve the two surfaces touch along, followed to where it crosses it**
 /// (#1183). A distance `d` across such a curve one surface stands `d² (c(s) + O(d))` from the other,
 /// `c(s)` half the difference of their normal curvatures across it, so their meeting's other branch
@@ -4197,32 +4246,11 @@ fn foot(c: &Curve,span: [f64;2],p: V) -> (f64,f64,f64) {
 /// farther at a time than an eighth of `p`'s gap nor than half what is left, to where rounding,
 /// `ε / d²`, would place it worse than the chord to the crossing does (`d⁴ = ε`); its points, then
 /// the crossing. `None` where there is no such crossing ahead, or the branch does not run to it.
-fn arriving(surfaces: [&Surface;2],stretches: &[(&Curve,[f64;2])],tol: Tol,p: V,t: V) -> Option<Vec<V>> {
-    use crate::util::space::{add,cross,dot,normalised,sub};
+fn arriving(surfaces: [&Surface;2],x: Crossing,tol: Tol,p: V,t: V) -> Option<Vec<V>> {
+    use crate::util::space::{add,dot,sub};
     let (sa,sb) = (surfaces[0],surfaces[1]);
-    let (c,span,s0,gap) = stretches.iter().map(|&(c,span)| { let (_,s,gap) = foot(c,span,p); (c,span,s,gap) })
-        .min_by(|x,y| x.3.total_cmp(&y.3))?;
-    let feature = sa.feature_at(p).min(sb.feature_at(p)).min(part::FEATURE_MOST);
-    if !(gap > tol.length()) || !(gap <= feature) { return None }
-    // the way across the curve in `a`'s tangent plane
-    let across = |s: f64| -> Option<(V,V,V)> {
-        let q = c.point(s);
-        let n = normalised(sa.gradient(q))?;
-        Some((q,n,normalised(cross(n,c.tangent(s)))?))
-    };
-    let parting = |s: f64| -> Option<f64> {
-        let (q,n,w) = across(s)?;
-        let m = normalised(sb.gradient(q))?;
-        let agree = if dot(n,m) < 0. { -1. } else { 1. };
-        Some(sa.bend(q,w,n)?-agree*sb.bend(q,w,m)?)
-    };
-    let speed = norm(c.tangent(s0)).max(part::NOUGHT);
-    let mut reach = gap/speed;
-    let crossing = loop {
-        if let Some(x) = root_near(&parting,s0,reach,span) { break x }
-        if s0-reach <= span[0] && s0+reach >= span[1] { return None }
-        reach *= 2.;
-    };
+    let Crossing {c,span,s0,gap,feature,speed,crossing} = x;
+    let across = |s: f64| across_touch(sa,c,s);
     let junction = c.point(crossing);
     if !(dot(sub(junction,p),t) > 0.) { return None }
     let side = { let (q,_,w) = across(s0)?; if dot(sub(p,q),w) < 0. { -1. } else { 1. } };

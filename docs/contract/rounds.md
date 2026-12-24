@@ -1718,7 +1718,10 @@ line — the field reads it, the late Boolean's `Brep::check` (`topo::NOT_MANIFO
 `recipe::body` names it. Kernel rules it found: a traced meeting arriving tangent to a line or
 conic crosses it once (`query::tangential`), and a lowered region's chains touching only along a
 line stand side by side as two shells (`recipe::beside`, where their union fails and their common
-is empty). Elaboration of many face-reading regions is linear: `flatten::Walk::region_of` reads a
+is empty; the common is asked only where the union was refused after it read which operation it is,
+`boolean::unioned_or_apart`, since an arrangement refused is refused of both alike, #948:
+`kernel_error::a_union_refused_in_its_arrangement_is_not_asked_again_as_a_common` and, in the slow
+tier, `round_lowering::two_rounds_meeting_beside_a_touch_are_searched_for_once`). Elaboration of many face-reading regions is linear: `flatten::Walk::region_of` reads a
 plain declared name without building the alias table, and
 `region::in_general_position`/`folded` key a face-reading region on `reads_own` and the strata
 (`faces::cached`'s `Arc`s), never `reads` (which walks the body's every other round). Nor is a

@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Two rounds that meet beside a curve they touch along are refused in half the
+  time or less: where a branch crosses the touch is sought once a point, not
+  once each way from it, and a union refused before it read its operation is
+  not made again as a common. No result changes.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
