@@ -427,14 +427,6 @@ impl Region<'_> {
                     }
                 }
             }
-            if std::env::var("LOOK").is_ok_and(|v| v.parse() == Ok(self.loops.iter().map(|l| l.len()).sum::<usize>())) && round == 3 {
-                for l in &self.loops { for p in l { println!("loop {:.5} {:.5} {:.4?}", p.ab[0], p.ab[1], p.r); } }
-                for (i, r) in res.iter().enumerate() {
-                    if let Some(r) = r {
-                        println!("node {:.5} {:.5} {} {:.2e} {:.4?}", grid.xs[0][i / nb], grid.xs[1][i % nb], grid.inside[i], dist(*r, [0.; 3]), grid.nodes[i].unwrap().r);
-                    }
-                }
-            }
             let mut on_trim: f64 = 0.;
             let firmly = |x: [f64; 2], e: f64| if e * tensor::FIRMEST > tol { e * tensor::firm(fit.tangents(x)) } else { e };
             for (x, p) in &points {

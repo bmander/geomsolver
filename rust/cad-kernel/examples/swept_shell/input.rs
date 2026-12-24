@@ -1,18 +1,8 @@
 //! Read a traced network saved by the analytical example.
 use cad_kernel::{
-    swept::degree::{Generator, Hit, Seam, SeamKind},
-    V,
+    swept::degree::{EndUse, Generator, Hit, Network, Seam, SeamKind, Wire},
 };
 use std::collections::BTreeMap;
-
-pub struct Traced {
-    pub arcs: Vec<Vec<Seam>>,
-    /// Per wire, its generator and directed uses (arc, side, reversed).
-    pub wires: Vec<(Generator, Vec<(usize, usize, bool)>)>,
-    /// Vertex id at the first and last station of each arc.
-    pub ends: Vec<[usize; 2]>,
-    pub points: Vec<V>,
-}
 
 fn generator(s: &str) -> Generator {
     let (name, rest) = s.trim_matches('"').split_once('(').unwrap();
@@ -26,7 +16,7 @@ fn generator(s: &str) -> Generator {
     }
 }
 
-pub fn read(dir: &str) -> Traced {
+pub fn read(dir: &str) -> (Vec<Vec<Seam>>, Network) {
     let text = |name: &str| std::fs::read_to_string(format!("{dir}/{name}")).unwrap();
     let mut arcs: Vec<Vec<Seam>> = vec![];
     for line in text("traces.csv").lines().skip(1) {
@@ -59,27 +49,14 @@ pub fn read(dir: &str) -> Traced {
             tangent: v(20),
         });
     }
-    let mut wires: BTreeMap<usize, (Generator, Vec<_>)> = BTreeMap::new();
+    let mut wires: BTreeMap<usize, Wire> = BTreeMap::new();
     for line in text("wires.csv").lines().skip(1) {
         let c: Vec<&str> = line.split(',').collect();
-        assert_eq!(c[2], "true", "open wire");
         wires
             .entry(c[0].parse().unwrap())
-            .or_insert_with(|| (generator(c[1]), vec![]))
-            .1
-            .push((c[3].parse().unwrap(), c[4].parse().unwrap(), c[5] == "true"));
+            .or_insert_with(|| Wire { generator: generator(c[1]), closed: c[2] == "true", uses: vec![] })
+            .uses
+            .push(EndUse { arc: c[3].parse().unwrap(), side: c[4].parse().unwrap(), last: c[5] == "true" });
     }
-    let mut ends = vec![[usize::MAX; 2]; arcs.len()];
-    let mut points = vec![];
-    for line in text("vertices.csv").lines().skip(1) {
-        let c: Vec<&str> = line.split(',').collect();
-        let i: usize = c[0].parse().unwrap();
-        let n = |i: usize| c[i].parse::<f64>().unwrap();
-        while points.len() <= i {
-            points.push([0.; 3]);
-        }
-        points[i] = [n(1), n(2), n(3)];
-        ends[c[5].parse::<usize>().unwrap()][usize::from(c[6] == "true")] = i;
-    }
-    Traced { arcs, wires: wires.into_values().collect(), ends, points }
+    (arcs, Network { vertices: vec![], ends: vec![], wires: wires.into_values().collect() })
 }

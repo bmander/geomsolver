@@ -6,7 +6,7 @@
 //! direction with the largest margin on the trim is a small max-min.
 use super::region::*;
 use super::piece::Material;
-use cad_kernel::{util::space::*, V};
+use crate::{util::space::*, V};
 
 pub struct Chart<'a> {
     pub material: &'a Material<'a>,

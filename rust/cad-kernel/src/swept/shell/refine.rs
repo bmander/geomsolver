@@ -6,7 +6,7 @@
 //! coincide and the least change is still unique.
 use super::piece::Material;
 use super::source::Source;
-use cad_kernel::{geom::Surface, swept::degree::Seam, util::space::*, V};
+use crate::{geom::Surface, swept::degree::Seam, util::space::*, V};
 
 struct Arc<'a> {
     sides: [Material<'a>; 2],
@@ -294,7 +294,7 @@ fn weights(s: &[f64], x: f64) -> Vec<f64> {
 pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f64, f64) {
     let sides = line[0].sides.map(|h| Material::new(src, h.generator));
     let mut out = line.to_vec();
-    use cad_kernel::swept::degree::Generator::*;
+    use crate::swept::degree::Generator::*;
     // Where two source faces join smoothly nothing holds their edge
     // sideways, and its close stations carry rounding.
     let cap = |s: usize| matches!(line[0].sides[s].generator, Start(_) | End(_));
@@ -358,7 +358,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
             }
         }
     }
-    let knots = [0, 1].map(|s| super::shell::creases(&arc.sides[s]));
+    let knots = [0, 1].map(|s| super::solve::creases(&arc.sides[s]));
     let mut split = vec![out[0]];
     for w in out.windows(2) {
         let mut on = arc.crossings(&w[0], &w[1], &knots);

@@ -4,11 +4,11 @@
 //! space and the two chart points of the faces it separates. The three
 //! curves so share a parameter, and its error bounds all their gaps.
 use super::{piece::*, refine, widen};
-use super::shell::{align, creases, Leaf, Sheet};
+use super::solve::{align, creases, Leaf, Sheet};
 use super::source::Source;
 use super::spline::{Band, Basis, Rows};
 use super::tensor::{firm, least};
-use cad_kernel::{
+use crate::{
     geom::{Curve, Frame, Surface},
     nurbs::{BSpline, Net},
     swept::degree::Seam,
@@ -81,14 +81,6 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], on: &[bool], tol: f64) -> (Ba
     xs.push(s[n - 1]);
     near.push([n - 2, n - 1]);
     ys.push(data[n - 1]);
-    if std::env::var("AT").is_ok_and(|a| {
-        let a: Vec<f64> = a.split_whitespace().map(|x| x.parse().unwrap()).collect();
-        data.iter().any(|d| distance([d[0], d[1], d[2]], [a[0], a[1], a[2]]) < a[3])
-    }) {
-        for i in 0..n {
-            eprintln!("data {i} {:.4} {:.5?} {}", s[i], data[i], corner[i]);
-        }
-    }
     let corners: Vec<f64> = (0..n).filter(|&i| corner[i]).map(|i| s[i]).collect();
     let mut creases: Vec<f64> = (1..n - 1).filter(|&i| on[i] && turn(i) < 0.999).map(|i| s[i]).collect();
     let mut breaks = vec![0.];
@@ -313,7 +305,7 @@ pub fn brep(
     let mut b = Editor::new();
     let vertex: BTreeMap<usize, _> = mean.iter().map(|(k, p)| (*k, b.vertex(*p))).collect();
     let keys: Vec<_> = stretches.keys().copied().collect();
-    let curves = cad_kernel::util::par::indices(keys.len(), |i| {
+    let curves = crate::util::par::indices(keys.len(), |i| {
         let (a, lo, hi) = keys[i];
         let s = &stretches[&keys[i]];
         // Cuts may leave a stretch too few stations for a cubic.
@@ -399,23 +391,6 @@ pub fn brep(
             let g = |i: usize| lines[k.0][0].sides[i].generator;
             eprintln!("stretch {k:?} between {:?} {:?} used by {:?}", g(0), g(1), sides.iter().map(|s| faces[s.face].0.piece.generator).collect::<Vec<_>>());
         }
-        if std::env::var_os("STATIONS").is_some() {
-            let mut e = [0f64; 2];
-            let mut far = [0.; 2];
-            for (i, s) in sides.iter().enumerate().take(2) {
-                let leaf = faces[s.face].0;
-                let Sheet::Fitted(f) = &leaf.sheet else { continue };
-                for (j, c) in s.chart.iter().enumerate() {
-                    let d = distance(f.eval(*c), lines[k.0][k.1 + j].point);
-                    if d > e[i] {
-                        e[i] = d;
-                        far[i] = j as f64 / (s.chart.len() - 1) as f64;
-                    }
-                }
-            }
-            let step = lines[k.0][k.1..=k.2].windows(2).map(|w| distance(w[0].point, w[1].point)).fold(0., f64::max);
-            eprintln!("edge {} arc {} stations {} longest {step:.3} poles {} miss {miss:.1e} surfaces off {:.1e} at {:.2}, {:.1e} at {:.2}", b.edges().len(), k.0, k.2 - k.1 + 1, poles.len(), e[0], far[0], e[1], far[1]);
-        }
         let part = |f: &dyn Fn(&Wide) -> V| Curve::BSpline(Arc::new(BSpline::of(3, basis.knots.clone(), poles.iter().map(f).collect(), None, false)));
         let ends = [k.1, k.2].map(|s| vertex[&union.root(key[&(k.0, s)])]);
         let span = [basis.knots[0], basis.knots[basis.knots.len() - 1]];
@@ -467,7 +442,7 @@ pub fn brep(
                 Surface::BSpline(frame, Arc::new(widen::net(&net, [1.; 2])))
             }
         };
-        let loops = rings.into_iter().map(|r| cad_kernel::topo::reverse_loop(r.1)).collect();
+        let loops = rings.into_iter().map(|r| crate::topo::reverse_loop(r.1)).collect();
         b.face(Face { surface, reversed, loops, name: format!("{:?}", leaf.piece.generator).into() });
     }
     b.check_topology()?;

@@ -1,7 +1,7 @@
 //! A clamped spline carried on past its ends. Each end span's polynomial
 //! runs on, so inside the old domain nothing moves. A trim along the edge
 //! of a surface's domain then lies within the domain.
-use cad_kernel::{
+use crate::{
     geom::{Curve, Surface},
     nurbs::{BSpline, Net},
     V,

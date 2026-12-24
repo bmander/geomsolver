@@ -7,7 +7,7 @@
 //! ring follows the boundary to a crossing and takes the segment back.
 //! Both children use every segment once, in opposite directions.
 use super::source::{second, Source};
-use cad_kernel::{
+use crate::{
     geom::Curve,
     swept::degree::{Generator, Hit, Seam, SeamKind},
     topo::{Brep, EdgeCurve},
@@ -286,9 +286,6 @@ impl Tracer<'_> {
                 return Some((k, path));
             }
             let next = self.settle(add(y, scale(d, h)), p);
-            if std::env::var_os("FOLLOW").is_some() {
-                eprintln!("      at {:.5?} h {h:.1e} d {d:.3?} next {}", self.args(y), next.is_some());
-            }
             let turned = next.and_then(|z| {
                 let (_, g) = self.gradient(z)?;
                 let e = normalised(cross(g, p.n))?;

@@ -43,11 +43,6 @@ impl Basis {
         }
         k - p
     }
-    pub fn breaks(&self) -> Vec<f64> {
-        let mut b = self.knots.clone();
-        b.dedup();
-        b
-    }
 }
 
 /// Collocation rows at fixed abscissae.

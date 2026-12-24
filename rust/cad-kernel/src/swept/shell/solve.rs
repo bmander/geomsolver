@@ -4,7 +4,7 @@ use super::piece::*;
 use super::region::{Region, Station};
 use super::source::Source;
 use super::tensor::{self, Fit};
-use cad_kernel::{
+use crate::{
     geom::{Curve, Rigid, Surface},
     swept::degree::{Generator, Seam},
     util::space::*,
@@ -22,7 +22,6 @@ pub enum Sheet {
 pub struct Leaf {
     pub piece: Piece,
     pub sheet: Sheet,
-    pub error: f64,
     pub size: V,
     pub origin: V,
     pub rows: [V; 3],
@@ -53,13 +52,6 @@ impl Leaf {
                 let d = s.d1([a / self.size[0], b / self.size[1]]);
                 [scale(d.1, 1. / self.size[0]), scale(d.2, 1. / self.size[1])]
             }
-        }
-    }
-    pub fn controls(&self) -> usize {
-        match &self.sheet {
-            Sheet::Fitted(f) => f.active.iter().filter(|a| **a).count(),
-            Sheet::Moved(Surface::BSpline(_, n)) => n.poles.len() * n.poles[0].len(),
-            Sheet::Moved(_) => 1,
         }
     }
 }
@@ -101,7 +93,7 @@ fn cap(m: &Material, piece: &Piece, loops: &[Vec<V>]) -> Option<Leaf> {
     let r = [0, 1, 2].map(|i| [x[0][i], x[1][i], x[2][i]]);
     let sheet = Sheet::Moved(own.moved(&Rigid { r, t: at.point([0.; 3]) }));
     let size = m.size(&loops.concat());
-    Some(Leaf { piece: piece.clone(), sheet, error: 0., size, origin, rows: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], view: None })
+    Some(Leaf { piece: piece.clone(), sheet, size, origin, rows: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], view: None })
 }
 
 macro_rules! say {
@@ -133,15 +125,6 @@ fn winding(m: &Material, flat: &[At]) -> f64 {
         }
         // Material lies to the right of the traced direction.
         sum += margin.max(1e-6) * if (area > 0.) == (hand > 0) { -1. } else { 1. };
-    }
-    if std::env::var_os("WIND").is_some() {
-        let v: Vec<_> = charts.iter().map(|(margin, c)| {
-            let p: Vec<V> = loops[0].iter().map(|&x| c.plane(x)).collect();
-            let n = p.len();
-            let area: f64 = (0..n).map(|i| p[i][0] * p[(i + 1) % n][1] - p[i][1] * p[(i + 1) % n][0]).sum();
-            (*margin, area)
-        }).collect();
-        say!("winding {:?} {sum} {v:.3?}", m.generator);
     }
     // Projections that barely hold the ring say nothing of its side.
     if sum < -0.05 {
@@ -180,7 +163,7 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         shell[i] = root(&mut shell, i);
     }
     let arcs = Arcs { traced, cuts: vec![] };
-    let votes = cad_kernel::util::par::indices(wires.len(), |i| {
+    let votes = crate::util::par::indices(wires.len(), |i| {
         let (g, r) = &wires[i];
         let m = Material::new(src, *g);
         let f = m.flatten(&arcs, r);
@@ -288,7 +271,7 @@ fn twice(rings: &[Ring]) -> bool {
 /// Lines where the region is only continuous.
 pub fn creases(m: &Material) -> [Vec<f64>; 2] {
     let list = |knots: &[f64], degree: usize, smooth: usize| -> Vec<f64> {
-        let d = cad_kernel::nurbs::distinct(knots);
+        let d = crate::nurbs::distinct(knots);
         d.iter().filter(|(_, k)| *k <= degree && k + smooth >= degree && degree > smooth).map(|x| x.0).collect()
     };
     let bs = |c: &Curve, smooth| match c {
@@ -375,12 +358,11 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             // A sheet may be pleated by less than any of this resolves. No
             // division rids it of that, but a large enough view does.
             let cap = if least < 1e-3 { 2000 } else { 700 };
-            if let Some((fit, error)) = r.fit(tol, cap).map(|x| finer(&r, x, tol)) {
+            if let Some((fit, _)) = r.fit(tol, cap).map(|x| finer(&r, x, tol)) {
                 say!("  viewed {}x{}", fit.bases[0].len(), fit.bases[1].len());
                 return Trial::Leaf(Leaf {
                     piece: piece.clone(),
                     sheet: Sheet::Fitted(fit),
-                    error,
                     size,
                     origin: [0.; 3],
                     rows: [[0.; 3]; 3],
@@ -418,7 +400,7 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
     let broken = creases(m);
     // A grazing projection needs many controls. Divide instead, while
     // divisions remain.
-    let least: f64 = std::env::var("MARGIN").map_or(0.05, |x| x.parse().unwrap());
+    let least: f64 = 0.05;
     let mut charts = chart::candidates(m, loops);
     if depth > 2 {
         charts.retain(|c| c.0 >= least);
@@ -459,7 +441,7 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
         .collect();
     let mut best: Option<(usize, usize)> = None;
     for (k, r) in regions.iter().enumerate() {
-        let clock = std::time::Instant::now();
+        let clock = crate::util::clock::Instant::now();
         let got = r.trial(10. * tol, best.map_or(2500, |b| b.0));
         say!("TRIAL {k} of {} margin {:.3} gives {got:?} in {:.4} best {best:?}", regions.len(), charts[k].0, clock.elapsed().as_secs_f64());
         if let Some(n) = got {
@@ -480,13 +462,13 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
         say!("  a net of {n} and more is divided");
         return None;
     }
-    let Some((fit, error)) = regions[k].fit(tol, cap).map(|x| finer(&regions[k], x, tol)) else {
+    let Some((fit, _)) = regions[k].fit(tol, cap).map(|x| finer(&regions[k], x, tol)) else {
         say!("  chart {k} fails its full fit");
         return None;
     };
     say!("  leaf {}x{}", fit.bases[0].len(), fit.bases[1].len());
     let c: &Chart = &charts[k].1;
-    Some(Leaf { piece: piece.clone(), sheet: Sheet::Fitted(fit), error, size: c.size, origin: c.origin, rows: c.rows, view: None })
+    Some(Leaf { piece: piece.clone(), sheet: Sheet::Fitted(fit), size: c.size, origin: c.origin, rows: c.rows, view: None })
 }
 
 /// Whether a part has next to no area for its length, by its arguments or
@@ -548,7 +530,7 @@ fn ring_start(rings: &[Ring], used: usize) -> usize {
 
 /// Fit a region, dividing until every part has one chart.
 pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize) -> Result<Vec<Leaf>, String> {
-    let clock = std::time::Instant::now();
+    let clock = crate::util::clock::Instant::now();
     let got = attempt(m, arcs, &piece, tol, depth);
     say!("SPENT {} {:?} depth {depth} {:?}", match &got { Trial::Leaf(l) if l.view.is_some() => "view", Trial::Leaf(_) => "leaf", Trial::Folds(_) => "folds", Trial::Fails => "fails" }, clock.elapsed().as_secs_f64(), piece.generator);
     let folds = match got {
@@ -591,32 +573,6 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         say!("{name} ring {} from {:.3?} to {:.3?} box {lo:.3?} {hi:.3?}", f.len(), f[0].args, f[f.len() - 1].args);
     }
     if depth == 0 {
-        if std::env::var_os("CORE").is_some() {
-            for a in piece.rings.iter().flat_map(|r| m.flatten(arcs, r)) {
-                let j = m.jet(a.args).unwrap();
-                println!("core {:.6?} {:.5?} {:.3?} u{}", a.args, j.3, a.world, a.used);
-            }
-            // Newton for a critical point of the constraint.
-            let jet = |x: V| m.jet(x).map(|j| (j.2, j.3));
-            for start in piece.rings.iter().flat_map(|r| m.flatten(arcs, r)).step_by(40) {
-                let mut x = start.args;
-                for _ in 0..40 {
-                    let Some((_, g)) = jet(x) else { break };
-                    let mut a = [[0.; 3]; 3];
-                    for k in 0..3 {
-                        let mut y = x;
-                        y[k] += 1e-5;
-                        let Some((_, h)) = jet(y) else { break };
-                        a[k] = scale(sub(h, g), 1e5);
-                    }
-                    let det = dot(a[0], cross(a[1], a[2]));
-                    let s = [dot(g, cross(a[1], a[2])) / det, dot(a[0], cross(g, a[2])) / det, dot(a[0], cross(a[1], g)) / det];
-                    let l = norm(s).max(0.3) / 0.3;
-                    x = sub(x, scale(s, 1. / l));
-                }
-                println!("critical from {:.3?} at {x:.5?} {:.5?}", start.args, jet(x));
-            }
-        }
         return Err(format!("{name}: no chart at the last division"));
     }
     let flat: Vec<At> = piece.rings.iter().flat_map(|r| m.flatten(arcs, r)).collect();
@@ -678,11 +634,6 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     if folded {
         let worst = (0..args.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
         say!("{name} pinched {:.1e} at {:.4?} {:.5?}", rates[worst], flat[worst].world, args[worst]);
-        if std::env::var("RATES").is_ok_and(|d| d.parse() == Ok(depth)) {
-            for i in 0..args.len() {
-                say!("rate {i} {:.2e} use {} arc {} {:.4?} {:.5?} normal {:.3?}", rates[i], flat[i].used, piece.rings[0].get(flat[i].used).map_or(0, |u| u.arc), flat[i].world, args[i], flat[i].normal);
-            }
-        }
         for (axis, n) in normals.into_iter().enumerate() {
             if wound.is_none_or(|(k, _)| k == axis) {
                 let c = (0..3).map(|k| n[k] * args[worst][k] * size[k]).sum();

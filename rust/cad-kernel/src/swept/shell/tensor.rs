@@ -116,7 +116,7 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
         }
     });
     let top = (0..n).map(|i| m.a[i * width + width - 1]).fold(0., f64::max);
-    let l = std::env::var("BEND").map_or(1e-7, |x| x.parse().unwrap()) * top.max(1e-300);
+    let l = 1e-7 * top.max(1e-300);
     for i in 0..n {
         m.a[i * width + width - 1] += 1e-12 * top.max(1e-300);
     }

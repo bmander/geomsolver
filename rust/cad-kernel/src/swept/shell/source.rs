@@ -1,5 +1,5 @@
 //! The moving source's contact equation g(u,v,t) = N . velocity.
-use cad_kernel::{
+use crate::{
     geom::Surface,
     topo::Brep,
     trajectory::{Motion, Trajectory, Twist},
@@ -35,8 +35,6 @@ pub struct Jet {
     pub tangents: [V; 3],
     pub g: f64,
     pub grad: V,
-    /// Length of the unnormalised normal
-    pub scale: f64,
 }
 
 /// The width of a spline surface's closed directions. The trace runs
@@ -105,7 +103,6 @@ impl Source<'_> {
             tangents: [m.vector(a), m.vector(b), m.vector(vel)],
             g: dot(n, vel),
             grad: [du, dv, dt],
-            scale: norm(n),
         })
     }
 }

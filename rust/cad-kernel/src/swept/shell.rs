@@ -1,0 +1,144 @@
+//! The boundary of a sweep as a closed B-rep, from its traced trims.
+//!
+//! `degree` finds where the boundary's sheets start and stop: a network of
+//! stations, each solved on the source and its motion. Every sheet between
+//! those trims is a contact of one source face (g(u, v, t) = 0), the path
+//! of one source edge, or a cap. Here each is divided until a projection
+//! holds it as a graph, fitted once as a tensor spline against the exact
+//! equations, and joined to its neighbours along shared trims. No shell is
+//! fitted and mended afterwards, so no face is ever cut by another.
+//!
+//! Lengths of fits are in the units of the model.
+use super::degree::{Generator, Network, Seam};
+use crate::{
+    topo::Brep,
+    trajectory::Trajectory,
+    util::{clock::timed, par},
+    KernelError,
+};
+#[path = "shell/assemble.rs"]
+mod assemble;
+#[path = "shell/chart.rs"]
+mod chart;
+#[path = "shell/piece.rs"]
+mod piece;
+#[path = "shell/refine.rs"]
+mod refine;
+#[path = "shell/region.rs"]
+mod region;
+#[path = "shell/solve.rs"]
+mod solve;
+#[path = "shell/source.rs"]
+mod source;
+#[path = "shell/spline.rs"]
+mod spline;
+#[path = "shell/spur.rs"]
+mod spur;
+#[path = "shell/tensor.rs"]
+mod tensor;
+#[path = "shell/widen.rs"]
+mod widen;
+use piece::{side, Arcs, Material, Piece, Ring, Use};
+use std::collections::BTreeMap;
+
+/// How near a sheet is held to the exact boundary.
+const NEAR: f64 = 3e-4;
+
+/// The solid `tool` passes through as `path` runs over [0, 1], from the
+/// trims `degree` traced: the stations of each arc and the closed wires
+/// that use them.
+pub fn build(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Network) -> Result<Brep, KernelError> {
+    if net.wires.iter().any(|w| !w.closed) {
+        return Err(KernelError::failed("the trims of the sweep leave a wire open"));
+    }
+    let mut wires: Vec<(Generator, Vec<(usize, usize, bool)>)> =
+        net.wires.iter().map(|w| (w.generator, w.uses.iter().map(|u| (u.arc, u.side, u.last)).collect())).collect();
+    let src = source::Source::new(tool, path);
+    timed("trims refined", || {
+        part_at_folds(&src, &mut arcs, &mut wires);
+        refined(&src, &mut arcs, &wires);
+    });
+    let pieces = timed("regions", || regions(&src, &arcs, &wires))?;
+    let solved = timed("sheets", || {
+        par::indices(pieces.len(), |k| {
+            let piece = pieces[k].clone();
+            let mut m = Material::new(&src, piece.generator);
+            let mut own = Arcs { traced: &arcs, cuts: vec![] };
+            m.side = side(&m, &own, &piece);
+            solve::solve(&m, &mut own, piece, NEAR, solve::DEPTH).map(|leaves| (leaves, own.cuts, m.side))
+        })
+    });
+    let solved = solved.into_iter().collect::<Result<Vec<_>, String>>().map_err(KernelError::failed)?;
+    timed("shell", || assemble::brep(&src, &arcs, solved, 0.5 * NEAR))
+}
+
+/// A trace that stepped across a narrow fold is parted there, and the ring
+/// that folds goes along the crossing and back.
+fn part_at_folds(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &mut [(Generator, Vec<(usize, usize, bool)>)]) {
+    let found = par::indices(arcs.len(), |i| [0, 1].into_iter().find_map(|s| spur::find(src, &arcs[i], s).map(|f| (s, f))));
+    for (i, (s, f)) in found.into_iter().enumerate().filter_map(|(i, f)| Some((i, f?))) {
+        let (tail, cross) = (arcs.len(), arcs.len() + 1);
+        arcs[i] = f.first;
+        arcs.extend([f.second, f.crossing]);
+        for (_, uses) in wires.iter_mut() {
+            *uses = uses
+                .iter()
+                .flat_map(|&(arc, side, back)| {
+                    if arc != i {
+                        return vec![(arc, side, back)];
+                    }
+                    let mut parts = vec![(i, side, false), (tail, side, false)];
+                    if side == s {
+                        parts.splice(1..1, [(cross, 0, false), (cross, 1, true)]);
+                    }
+                    if back {
+                        parts.reverse();
+                        parts.iter_mut().for_each(|p| p.2 = !p.2);
+                    }
+                    parts
+                })
+                .collect();
+        }
+    }
+}
+
+/// Stations close enough that what is drawn between them is the trim.
+fn refined(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &[(Generator, Vec<(usize, usize, bool)>)]) {
+    // A ring that takes a stretch twice is cut from its pinch, which
+    // may lie closer to the far side than the tracer's stations.
+    let mut least = vec![0; arcs.len()];
+    for (_, uses) in wires {
+        let mut seen: Vec<usize> = uses.iter().map(|u| u.0).collect();
+        seen.sort();
+        if seen.windows(2).any(|w| w[0] == w[1]) {
+            seen.iter().for_each(|&i| least[i] = 100);
+        }
+    }
+    *arcs = par::indices(arcs.len(), |i| refine::arc(src, &arcs[i], NEAR / 3., least[i]).0);
+}
+
+/// The rings of every generator, each with its holes.
+fn regions(src: &source::Source, arcs: &[Vec<Seam>], wires: &[(Generator, Vec<(usize, usize, bool)>)]) -> Result<Vec<Piece>, KernelError> {
+    let mut wires: Vec<(Generator, Ring)> = wires
+        .iter()
+        .map(|(g, uses)| {
+            let one = |&(arc, side, reversed): &(usize, usize, bool)| Use { arc, side, reversed, lo: 0, hi: arcs[arc].len() - 1 };
+            (*g, uses.iter().map(one).collect())
+        })
+        .collect();
+    solve::orient(src, arcs, &mut wires);
+    let mut by: BTreeMap<Generator, Vec<Ring>> = BTreeMap::new();
+    for (g, ring) in wires {
+        by.entry(g).or_default().push(ring);
+    }
+    let all: Vec<_> = by.into_iter().collect();
+    let grouped = par::indices(all.len(), |i| {
+        let (g, rings) = all[i].clone();
+        solve::pieces(src, arcs, g, rings).ok_or_else(|| format!("{g:?}: cannot place its holes"))
+    });
+    let mut out = vec![];
+    for g in grouped {
+        out.extend(g.map_err(KernelError::failed)?);
+    }
+    Ok(out)
+}

@@ -7,7 +7,7 @@
 //! on one sheet and back on the other.
 use super::piece::Material;
 use super::source::Source;
-use cad_kernel::{
+use crate::{
     swept::degree::{Generator, Hit, Seam, SeamKind},
     util::space::*,
     V,
