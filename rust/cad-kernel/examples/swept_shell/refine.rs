@@ -25,6 +25,17 @@ struct Arc<'a> {
 }
 
 impl Arc<'_> {
+    /// 'tensor::firm' for a sheet read by its generator's own arguments.
+    fn firm(&self, s: usize, x: V) -> f64 {
+        let Some((_, t, _, grad)) = self.sides[s].jet(x) else { return 1. };
+        let Some(n) = normalised([0, 1, 2].map(|k| grad[k] / self.size[s][k])) else { return 1. };
+        let least = (0..3).min_by(|&a, &b| n[a].abs().total_cmp(&n[b].abs())).unwrap();
+        let mut e = [0.; 3];
+        e[least] = 1.;
+        let Some(p) = normalised(cross(n, e)) else { return 1. };
+        let image = |e: V| (0..3).fold([0.; 3], |v, k| add(v, scale(t[k], e[k] / self.size[s][k])));
+        super::tensor::firm([image(p), image(cross(n, p))])
+    }
     /// Rows of the six equations in the six scaled unknowns: the common
     /// point, both constraints and the position along the arc.
     fn correct(&self, z: &mut Seam) -> Option<f64> {
@@ -408,7 +419,8 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
                         let image = (0..3).fold([0.; 3], |v, i| add(v, scale(t[i], d[i])));
                         moved = moved.max(distance(image, sub(z.point, guess.point)));
                     }
-                    done = Some((z, e, moved > tol || count == 2 || f != 0.5));
+                    let firm = (0..2).map(|k| arc.firm(k, z.sides[k].args)).fold(1., f64::max);
+                    done = Some((z, e, firm * moved > tol || count == 2 || f != 0.5));
                     break;
                 }
                 if let Some((z, e, more)) = done {

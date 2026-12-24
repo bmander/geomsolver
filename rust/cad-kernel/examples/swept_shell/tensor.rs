@@ -42,6 +42,17 @@ impl Fit {
     }
 }
 
+/// How many times nearer than elsewhere a sheet is held where its least
+/// rate is small. A point 'e' off the sheet has its place there off by 'e'
+/// over that rate.
+pub fn firm([p, q]: [V; 2]) -> f64 {
+    let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (e, f, g) = (dot(p, p), dot(p, q), dot(q, q));
+    let least = (0.5 * (e + g) - (0.25 * (e - g) * (e - g) + f * f).sqrt()).max(0.).sqrt();
+    (0.3 / least).clamp(1., FIRMEST)
+}
+pub const FIRMEST: f64 = 30.;
+
 pub struct Data<'a> {
     pub xs: [&'a [f64]; 2],
     /// Row-major over xs[0] by xs[1].

@@ -22,6 +22,8 @@ mod spline;
 mod spur;
 #[path = "swept_shell/tensor.rs"]
 mod tensor;
+#[path = "swept_shell/widen.rs"]
+mod widen;
 use cad_kernel::{swept::degree::Generator, trajectory::Trajectory, util};
 use piece::*;
 use std::{collections::BTreeMap, f64::consts::*, time::Instant};

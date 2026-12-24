@@ -415,8 +415,9 @@ impl Region<'_> {
                 }
             }
             let mut on_trim: f64 = 0.;
+            let firmly = |x: [f64; 2], e: f64| if e * tensor::FIRMEST > tol { e * tensor::firm(fit.tangents(x)) } else { e };
             for (x, p) in &points {
-                let e = dist(fit.eval(*x), *p);
+                let e = firmly(*x, dist(fit.eval(*x), *p));
                 on_trim = on_trim.max(e);
                 let c = &mut cell[span(0, x[0]) * cells + span(1, x[1])];
                 c.0 = c.0.max(e);
@@ -462,7 +463,7 @@ impl Region<'_> {
                         let x = [0, 1].map(|k| x[k].clamp(d[k][0], d[k][1]));
                         let s = &lp[i];
                         let Some(p) = self.map.at(s.ab, s.r).and_then(|(world, r, slope)| self.walk(s.ab, Node { world, r, slope }, x)) else { continue };
-                        let miss = dist(p.world, fit.eval(x));
+                        let miss = firmly(x, dist(p.world, fit.eval(x)));
                         between = between.max(miss);
                         if miss > tol {
                             let c = &mut cell[span(0, x[0]) * cells + span(1, x[1])];

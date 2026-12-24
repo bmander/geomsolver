@@ -3,10 +3,11 @@
 //! Each stretch is one cubic spline in seven coordinates: the point in
 //! space and the two chart points of the faces it separates. The three
 //! curves so share a parameter, and its error bounds all their gaps.
-use super::{piece::*, refine};
+use super::{piece::*, refine, widen};
 use super::shell::{align, creases, Leaf, Sheet};
 use super::source::Source;
 use super::spline::{Band, Basis, Rows};
+use super::tensor::firm;
 use cad_kernel::{
     geom::{Curve, Frame, Surface},
     nurbs::{BSpline, Net},
@@ -119,10 +120,11 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], on: &[bool], tol: f64) -> (Ba
             let mut e = [0.; 7];
             (0..7).for_each(|k| e[k] = row.iter().enumerate().map(|(j, b)| b * poles[first + j][k]).sum::<f64>() - y[k]);
             let world = [e[0], e[1], e[2]];
+            let firm = near[i].iter().flat_map(|&j| tangents[j]).filter(|d| norm(d[0]) > 0.).map(firm).fold(1., f64::max);
             let e = near[i].iter().flat_map(|&j| tangents[j].iter().zip([3, 5])).map(|(d, k)| {
                 norm(sub(add(scale(d[0], e[k]), scale(d[1], e[k + 1])), world))
             });
-            let e = e.fold(norm(world), f64::max);
+            let e = firm * e.fold(norm(world), f64::max);
             let k = breaks[1..spans].partition_point(|b| *b <= xs[i]);
             worst[k] = (worst[k].0.max(e), worst[k].1 + 1);
         }
@@ -196,61 +198,108 @@ pub fn brep(
             breaks[global(u.arc, *shift)].extend([u.lo, u.hi]);
         }
     }
-    let mut key: BTreeMap<(usize, usize), usize> = BTreeMap::new();
-    for (a, b) in breaks.iter().enumerate() {
-        for &s in b {
-            let n = key.len();
-            key.insert((a, s), n);
+    let mut parted = false;
+    // Toward a pinch or a fold a trim's chart point runs far in little
+    // space. There a trim is parted into stretches in geometric progression,
+    // each short beside the least rate of its sheets over it.
+    let (key, mut union, stretches, lengths) = loop {
+        let mut key: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+        for (a, b) in breaks.iter().enumerate() {
+            for &s in b {
+                let n = key.len();
+                key.insert((a, s), n);
+            }
         }
-    }
-    let mut union = Union((0..key.len()).collect());
-    let mut stretches: BTreeMap<(usize, usize, usize), Vec<Side>> = BTreeMap::new();
-    let mut lengths = vec![];
-    for (f, (leaf, shift)) in faces.iter().enumerate() {
-        let m = Material::new(src, leaf.piece.generator);
-        let arcs = &local[f];
-        let runs: Vec<Vec<Vec<V>>> = leaf.piece.rings.iter().map(|r| m.runs(arcs, r)).collect();
-        let mut loops: Vec<Vec<V>> = runs.iter().map(|r| r.iter().flat_map(|r| r[..r.len() - 1].to_vec()).collect()).collect();
-        let before: Vec<V> = loops.iter().map(|l| l[0]).collect();
-        align(&m, &mut loops);
-        let mut counts = vec![];
-        for (k, ring) in leaf.piece.rings.iter().enumerate() {
-            let move_ = sub(loops[k][0], before[k]);
-            // Stretches in ring order, each with its chart points.
-            let mut parts: Vec<((usize, usize, usize), bool, Vec<[f64; 2]>, usize)> = vec![];
-            for (u, run) in ring.iter().zip(&runs[k]) {
-                let a = global(u.arc, *shift);
-                let mut cut: Vec<usize> = breaks[a].range(u.lo..=u.hi).copied().collect();
-                if u.reversed {
-                    cut.reverse();
+        let mut union = Union((0..key.len()).collect());
+        let mut stretches: BTreeMap<(usize, usize, usize), Vec<Side>> = BTreeMap::new();
+        let mut lengths = vec![];
+        for (f, (leaf, shift)) in faces.iter().enumerate() {
+            let m = Material::new(src, leaf.piece.generator);
+            let arcs = &local[f];
+            let runs: Vec<Vec<Vec<V>>> = leaf.piece.rings.iter().map(|r| m.runs(arcs, r)).collect();
+            let mut loops: Vec<Vec<V>> = runs.iter().map(|r| r.iter().flat_map(|r| r[..r.len() - 1].to_vec()).collect()).collect();
+            let before: Vec<V> = loops.iter().map(|l| l[0]).collect();
+            align(&m, &mut loops);
+            let mut counts = vec![];
+            for (k, ring) in leaf.piece.rings.iter().enumerate() {
+                let move_ = sub(loops[k][0], before[k]);
+                // Stretches in ring order, each with its chart points.
+                let mut parts: Vec<((usize, usize, usize), bool, Vec<[f64; 2]>, usize)> = vec![];
+                for (u, run) in ring.iter().zip(&runs[k]) {
+                    let a = global(u.arc, *shift);
+                    let mut cut: Vec<usize> = breaks[a].range(u.lo..=u.hi).copied().collect();
+                    if u.reversed {
+                        cut.reverse();
+                    }
+                    for w in cut.windows(2) {
+                        let at = |s: usize| if u.reversed { u.hi - s } else { s - u.lo };
+                        let points = run[at(w[0])..=at(w[1])].iter().map(|x| leaf.plane(add(*x, move_))).collect();
+                        parts.push(((a, w[0].min(w[1]), w[0].max(w[1])), u.reversed, points, u.side));
+                    }
                 }
-                for w in cut.windows(2) {
-                    let at = |s: usize| if u.reversed { u.hi - s } else { s - u.lo };
-                    let points = run[at(w[0])..=at(w[1])].iter().map(|x| leaf.plane(add(*x, move_))).collect();
-                    parts.push(((a, w[0].min(w[1]), w[0].max(w[1])), u.reversed, points, u.side));
+                let n = parts.len();
+                for i in 0..n {
+                    let j = (i + 1) % n;
+                    let end = |p: &((usize, usize, usize), bool, Vec<[f64; 2]>, usize), last: bool| key[&(p.0 .0, if p.1 != last { p.0 .2 } else { p.0 .1 })];
+                    union.join(end(&parts[i], true), end(&parts[j], false));
+                    // One chart point at the corner.
+                    let (p, q) = (parts[i].2[parts[i].2.len() - 1], parts[j].2[0]);
+                    let mid = [0, 1].map(|k| 0.5 * (p[k] + q[k]));
+                    *parts[i].2.last_mut().unwrap() = mid;
+                    parts[j].2[0] = mid;
                 }
-            }
-            let n = parts.len();
-            for i in 0..n {
-                let j = (i + 1) % n;
-                let end = |p: &((usize, usize, usize), bool, Vec<[f64; 2]>, usize), last: bool| key[&(p.0 .0, if p.1 != last { p.0 .2 } else { p.0 .1 })];
-                union.join(end(&parts[i], true), end(&parts[j], false));
-                // One chart point at the corner.
-                let (p, q) = (parts[i].2[parts[i].2.len() - 1], parts[j].2[0]);
-                let mid = [0, 1].map(|k| 0.5 * (p[k] + q[k]));
-                *parts[i].2.last_mut().unwrap() = mid;
-                parts[j].2[0] = mid;
-            }
-            for (place, (key, reversed, mut chart, side)) in parts.into_iter().enumerate() {
-                if reversed {
-                    chart.reverse();
+                for (place, (key, reversed, mut chart, side)) in parts.into_iter().enumerate() {
+                    if reversed {
+                        chart.reverse();
+                    }
+                    stretches.entry(key).or_default().push(Side { face: f, ring: k, place, reversed, side, chart });
                 }
-                stretches.entry(key).or_default().push(Side { face: f, ring: k, place, reversed, side, chart });
+                counts.push(n);
             }
-            counts.push(n);
+            lengths.push(counts);
         }
-        lengths.push(counts);
-    }
+        let mut more = false;
+        for (&(a, lo, hi), sides) in &stretches {
+            let line = &lines[a][lo..=hi];
+            if hi - lo < 2 {
+                continue;
+            }
+            let least: Vec<f64> = (0..line.len())
+                .map(|j| {
+                    sides.iter().fold(f64::MAX, |m, s| {
+                        let [p, q] = faces[s.face].0.tangents(s.chart[j]);
+                        let (e, f, g) = (dot(p, p), dot(p, q), dot(q, q));
+                        m.min((0.5 * (e + g) - (0.25 * (e - g) * (e - g) + f * f).sqrt()).max(0.).sqrt())
+                    })
+                })
+                .collect();
+            let most = least.iter().fold(0., |a: f64, b| a.max(*b));
+            let mut s = vec![0.];
+            for j in 1..line.len() {
+                let chart = sides.iter().map(|s| (s.chart[j][0] - s.chart[j - 1][0]).hypot(s.chart[j][1] - s.chart[j - 1][1])).fold(0., f64::max);
+                s.push(s[j - 1] + chart.max(distance(line[j].point, line[j - 1].point)));
+            }
+            let mut open = vec![(0, line.len() - 1)];
+            while let Some((i, k)) = open.pop() {
+                let length = s[k] - s[i];
+                let m = (i..=k).min_by(|&x, &y| least[x].total_cmp(&least[y])).unwrap();
+                if k - i < 12 || least[m] > 0.1 * most || length < 40. * (least[m] / most + 1e-3) {
+                    continue;
+                }
+                // A quarter of the way from the worst station to the far end.
+                let far = if s[m] - s[i] > s[k] - s[m] { i } else { k };
+                let at = s[m] + 0.25 * (s[far] - s[m]);
+                let j = (i + 6..=k - 6).min_by(|&x, &y| (s[x] - at).abs().total_cmp(&(s[y] - at).abs())).unwrap();
+                breaks[a].insert(lo + j);
+                more = true;
+                open.extend([(i, j), (j, k)]);
+            }
+        }
+        if parted || !more {
+            break (key, union, stretches, lengths);
+        }
+        parted = true;
+    };
     // Vertices are the classes of stretch ends that some ring joins.
     let mut sum: BTreeMap<usize, (V, f64)> = BTreeMap::new();
     for (&(a, s), &k) in &key {
@@ -299,13 +348,13 @@ pub fn brep(
             .collect();
         // Stations on a knot of either source, where the trim turns.
         let knots = [0, 1].map(|k| creases(&Material::new(src, lines[a][lo].sides[k].generator)));
-        let at = |j: usize, k: usize, i: usize, c: f64| line.get(j).is_some_and(|z| (c - z.sides[k].args[i]).abs() < 2e-7);
+        let at = |j: usize, k: usize, i: usize, c: f64, e: f64| line.get(j).is_some_and(|z| (c - z.sides[k].args[i]).abs() < e);
         let on_knot: Vec<bool> = (0..line.len())
             .map(|j| {
                 (0..2).any(|k| {
                     (0..2).any(|i| {
-                        // Not where it runs along the knot.
-                        knots[k][i].iter().any(|&c| at(j, k, i, c) && j > 0 && !at(j - 1, k, i, c) && !at(j + 1, k, i, c))
+                        // Not where it runs along the knot, to rounding.
+                        knots[k][i].iter().any(|&c| at(j, k, i, c, 2e-7) && j > 0 && !at(j - 1, k, i, c, 2e-5) && !at(j + 1, k, i, c, 2e-5))
                     })
                 })
             })
@@ -410,12 +459,13 @@ pub fn brep(
         }
         let reversed = rings[0].0 > 0.;
         let surface = match &leaf.sheet {
-            Sheet::Moved(s) => s.clone(),
+            Sheet::Moved(s) => widen::surface(s, [leaf.size[0], leaf.size[1]]),
             Sheet::Fitted(f) => {
                 let [u, v] = &f.bases;
                 let poles = f.poles.chunks(v.len()).map(|r| r.to_vec()).collect();
                 let frame = Frame { o: [0.; 3], x: [1., 0., 0.], y: [0., 1., 0.], z: [0., 0., 1.] };
-                Surface::BSpline(frame, Arc::new(Net::of(u.degree, v.degree, u.knots.clone(), v.knots.clone(), poles, None)))
+                let net = Net::of(u.degree, v.degree, u.knots.clone(), v.knots.clone(), poles, None);
+                Surface::BSpline(frame, Arc::new(widen::net(&net, [1.; 2])))
             }
         };
         let loops = rings.into_iter().map(|r| cad_kernel::topo::reverse_loop(r.1)).collect();
