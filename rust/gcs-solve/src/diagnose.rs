@@ -72,7 +72,7 @@ use numeric::{Gate, Numeric};
 pub use numeric::{parts_null_spaces, rank_and_null, removable_constraints};
 pub use parts::rank_by_parts;
 pub use solid_claims::{
-    describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
+    at_samples, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
     SolidVerdict, SWEEP_STEPS,
 };
 
@@ -506,7 +506,8 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         sk.constraints.iter().filter(|c| c.is_intrinsic()).map(|c| c.id).collect();
     let mut red = Redundancy::matched(&m, &intrinsic);
     // the matching's reading, kept: it is where a redundancy *must* live, so the conflict
-    // search below seeds its candidates from it whatever W says about who is removable
+    // search below seeds its candidates from it whatever W says about who is removable, and no
+    // dimension in it is one the drawing moves by
     let structural_over = red.over.clone();
     let structural_under = m.params(&m.dm.under_cols);
     let components = components(&m);
@@ -530,7 +531,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
     let (bounds_violated, bounds_active) = bounds(sk);
     let claims = claims::judge(sk, sys, opts.tol, gate.numeric, opts.settled);
     let (conflicts, stalled) =
-        conflicts(sk, &opts, structural_over, &red.over, &violated, &intrinsic, &reach);
+        conflicts(sk, &opts, structural_over.clone(), &red.over, &violated, &intrinsic, &reach);
 
     let contested = |c: &u32| {
         violated.contains(c) || conflicts.as_ref().is_some_and(|s| s.contains(c))
@@ -541,7 +542,8 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
     let small = m.n_cols <= NUMERIC_MAX;
     let moving = match numeric.rank {
         Some(rank) if small && violated.is_empty() && opts.settled => {
-            mobile::makes_it_move(sk, &red.over, hidden, m.n_cols as i64 - rank as i64)
+            let dof = m.n_cols as i64 - rank as i64;
+            mobile::makes_it_move(sk, &red.over, &structural_over, hidden, dof)
         }
         _ => Vec::new(),
     };

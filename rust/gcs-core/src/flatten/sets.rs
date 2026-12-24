@@ -55,8 +55,15 @@ struct BodyShape {
     numbers: Vec<usize>,
     /// The statements using another set (`may_use`), by index.
     uses: Vec<usize>,
+    /// Whether the body says which way its point turns about two others (`ccw`, `cw`): a condition
+    /// of its own beside whatever number it states (#109).
+    turns: bool,
     /// What the body makes of its own, which a tangency at a point cannot place (`makes_points`).
     makes: Option<String>,
+    /// The set as written, where its point is on a station drawn beside it, left to the solve
+    /// (`Site::beside`): a derivative along the set would move that station, which the body does
+    /// not make, so nothing is tangent to it yet.
+    beside: Option<String>,
     /// A set of one side of another, `{ q | q outside S }` (its body one bounded use of `S`, no
     /// number of its own): `S` as written, and whether it is the outside.
     side_of: Option<(Ref, bool)>,
@@ -79,7 +86,10 @@ impl BodyShape {
             numbers: indices(&|st| measured(st)
                 || written_of(st).is_some_and(|w| w.dim().is_some() && !side_of_another(w))),
             uses: indices(&|st| written_of(st).is_some_and(may_use)),
+            turns: body.iter().filter_map(written_of)
+                .any(|w| matches!(w.word.text.as_str(), "ccw" | "cw")),
             makes: makes_points(lit),
+            beside: None,
             side_of: side_of(lit),
         }
     }
@@ -104,6 +114,13 @@ impl Site {
     /// A set made other than by a statement the walk met: a face of a solid (`faces`).
     pub(super) fn new(lit: SetLit, scope: Scope, depth: usize) -> Site {
         Site::of(lowered(lit), scope, depth)
+    }
+
+    /// This set, written `spelled`, its point also placing a station drawn beside it (`faces`,
+    /// #243).
+    pub(super) fn beside(mut self, spelled: &str) -> Site {
+        self.shape.beside = Some(spelled.to_string());
+        self
     }
 
     /// A set whose body is already as a site holds it, its shape read.
@@ -929,7 +946,12 @@ impl<'a> Walk<'a> {
     /// a body walked for its derivative, or a body making geometry of its own only the point on
     /// it would place — said, once, where the word is.
     fn refused(&mut self, su: &SetUse, placed: Placed) -> bool {
-        let m = su.refuse_derivative(&placed).or_else(|| {
+        let beside = su.found.iter().find_map(|(_, abs)| self.sets.made[abs].shape.beside.clone());
+        let m = su.refuse_derivative(&placed).or_else(|| beside.map(|set| format!(
+            "a point on `{set}` is on a station of its face family the solve finds, and nothing \
+             is read along the family there yet, a tangency or a distance: put points on it, or \
+             draw on a cap"
+        ))).or_else(|| {
             su.found.iter().find_map(|(k, abs)| {
                 let what = self.sets.made[abs].shape.makes.as_deref()?;
                 placed.made(&ref_text(&su.w.ops[*k]), what)
@@ -1594,6 +1616,14 @@ fn region_body(
         "outside `{name}`'s interval is either side of it: a choice of root, not a region \
          `outside` can say"
     );
+    let several = || format!(
+        "`{name}` is where several things hold, and what is outside it is where any one fails: a \
+         choice of root, not a region `outside` can say"
+    );
+    // a bound and a turn are two conditions, and outside them either fails (#109)
+    if shape.turns && side == Cmp::Ge && shape.relations.len() > 1 {
+        return Err(several());
+    }
     // every number a bound already: `inside` is where all of them hold, as written
     let bounded = |st: &Stmt| measured(st) || written_of(st).is_some_and(|w| w.bound().is_some());
     if dims.len() > 1 && side == Cmp::Le && dims.iter().all(|&i| bounded(&body[i])) {
@@ -1615,10 +1645,7 @@ fn region_body(
         let uses = !shape.uses.is_empty();
         return match (dims.len(), uses, side) {
             (0, true, Cmp::Le) => Ok(()),
-            (0, true, _) => Err(format!(
-                "`{name}` is where several things hold, and what is outside it is where any one \
-                 fails: a choice of root, not a region `outside` can say"
-            )),
+            (0, true, _) => Err(several()),
             (0, false, _) => Err(format!("`{name}` states no number for `{word}` to bound")),
             (n, _, _) => Err(format!(
                 "`{name}` states {n} numbers, and `{word}` bounds one: say which with a set of one"

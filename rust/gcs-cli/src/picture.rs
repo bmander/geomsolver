@@ -5,8 +5,9 @@
 //! (`overview::shown_objects`), each the mesh the core cuts it to there
 //! (`ApproximationPolicy::Mesh`, `solid::mesh_unit`; a swept one's of its exact build where the
 //! kernel builds one, as the box replaces its field's preview), placed by its own placement,
-//! with the creases the box strokes over it — and its silhouettes, which a picture without an
-//! orbit needs to read a round thing as round.  Opened on a part file, that is its `preview`: the
+//! with the edges the box inks over it (`EvaluatedSolid::drawn`: its B-rep's own, the sharp ones
+//! dark and the tangent ones lighter, #668) — and its silhouettes, which the box finds a pixel at
+//! a time and a picture is given as curves.  Opened on a part file, that is its `preview`: the
 //! solids the preview builds, about the world's origin, as the workspace opens the file.
 //!
 //! **A depth buffer, not a painter's sort.**  Each triangle is scan-converted at twice the
@@ -25,8 +26,9 @@
 //!
 //! **Nothing here is geometry the core has not already given.**  The eye is the core's
 //! (`workspace::eye_frame`, the box's camera; a named view is a sheet's, `drawing::named_view`),
-//! the triangles and normals are the evaluated solid's, the edges are the ones its views draw
-//! (`EvaluatedSolid::drawn_edges`), and what is left — projecting, filling, shading and an
+//! the triangles, normals and edges are the evaluated solid's as the box is handed them
+//! (`EvaluatedSolid::drawn`), its silhouettes the ones a drawing's views draw
+//! (`EvaluatedSolid::outline`), and what is left — projecting, filling, shading and an
 //! encoder — is a renderer's.
 
 use gcs_core::model::Sketch;
@@ -114,9 +116,11 @@ fn chosen(sk: &Sketch, ask: &Ask) -> Result<Vec<usize>, String> {
     Ok(v)
 }
 
-/// The paper behind and the ink of an edge: the box's background and edge (`box3d.ts`'s `INK`).
+/// The paper behind and the ink of an edge, sharp and tangent: the box's background, edge and
+/// tangent (`box3d.ts`'s `INK`).
 const PAPER: [u8; 3] = [250, 250, 250];
 const EDGE: [u8; 3] = [43, 47, 53];
+const TANGENT: [u8; 3] = [143, 149, 157];
 
 /// A solid's colour: its part's, as the workspace shades it (`Ask::colours`), so every placement
 /// of one part is one colour and a part keeps it in a cutaway or alone.  A solid that is no
@@ -221,15 +225,20 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
         let clipped = |a: [f64; 3], b: [f64; 3], own: Option<usize>| cuts.iter().enumerate()
             .filter(|&(k, _)| Some(k) != own)
             .try_fold((a, b), |(a, b), (_, c)| c.clip(a, b));
-        let mut edges: Vec<[[f64; 3]; 2]> = solid.drawn_edges(frame[2].0, &[]).iter()
-            .filter_map(|e| clipped(e.a, e.b, None))
-            .map(|(a, b)| [seen(&frame, a), seen(&frame, b)]).collect();
+        // the tangent first, so a sharp edge or a silhouette crossing one is inked over it
+        let drawn = solid.drawn();
+        let outline = solid.outline(frame[2].0, &[]);
+        let mut edges: Vec<([[f64; 3]; 2], [u8; 3])> = drawn.tangent.iter().map(|&[a, b]| (a, b, TANGENT))
+            .chain(drawn.sharp.iter().map(|&[a, b]| (a, b, EDGE)))
+            .chain(outline.iter().map(|e| (e.a, e.b, EDGE)))
+            .filter_map(|(a, b, ink)| clipped(a, b, None).map(|(a, b)| ([seen(&frame, a), seen(&frame, b)], ink)))
+            .collect();
         for (k, c) in cuts.iter().enumerate() {
             for p in c.triangles.as_chunks::<3>().0 {
                 if cuts.iter().enumerate().all(|(j, d)| j == k || d.keeps(*p)) { fit(*p); }
             }
             edges.extend(c.segments().iter().filter_map(|[a, b]| clipped(*a, *b, Some(k)))
-                .map(|(a, b)| [seen(&frame, a), seen(&frame, b)]));
+                .map(|(a, b)| ([seen(&frame, a), seen(&frame, b)], EDGE)));
         }
         solids.push((solid, frame, pigment(ask.colours, i, &sk.solids[i].name), edges, cuts));
     }
@@ -289,8 +298,8 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
     // sample's width of a steep face spans in depth
     let slack = (hi[2] - lo[2]) * 2e-3 + 2.5 / scale;
     for (_, _, _, edges, _) in &solids {
-        for e in edges {
-            canvas.line(place(e[0]), place(e[1]), slack);
+        for (e, ink) in edges {
+            canvas.line(place(e[0]), place(e[1]), slack, *ink);
         }
     }
     Ok(Drawn { png: crate::png::encode(w, h, &canvas.down()), missing, unbuilt, slivers, empty })
@@ -364,10 +373,10 @@ impl Canvas {
             }
         }
     }
-    /// An edge, three samples wide, inked wherever nothing stands nearer than it by more than
+    /// An edge in `ink`, three samples wide, inked wherever nothing stands nearer than it by more than
     /// `slack`.  At a silhouette only the outer side survives the test, the surface turning
     /// toward the eye just inside it, so a stroke any thinner would be half a pixel there.
-    fn line(&mut self, a: [f64; 3], b: [f64; 3], slack: f64) {
+    fn line(&mut self, a: [f64; 3], b: [f64; 3], slack: f64, ink: [u8; 3]) {
         let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0);
         if !steps.is_finite() { return; }
         // the stretch of it on the canvas, a stroke's width over: an edge of what stands round a
@@ -394,7 +403,7 @@ impl Canvas {
                 if x < 0 || y < 0 || x >= self.w as isize || y >= self.h as isize { continue; }
                 let k = y as usize * self.w + x as usize;
                 if (q[2] + slack) as f32 >= self.depth[k] {
-                    self.colour[k] = EDGE;
+                    self.colour[k] = ink;
                 }
             }
         }

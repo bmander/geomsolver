@@ -395,6 +395,7 @@ impl crate::archive::Wire for Quantity {
     fn get(r: &mut crate::archive::Reader<'_>) -> Option<Self> {
         Quantity::parse(&r.read::<String>()?)
     }
+    crate::whole!();
 }
 
 /// The SI unit a dimension is named by in a diagnostic, where one is of it.

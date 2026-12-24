@@ -19,6 +19,40 @@ seats it in the shaft and cuts its way there, `k.way grooves bore` cuts the hub'
 shaft its row is not for is a claim refuted. The rows past 44 mm are left out until a second
 source is read for them.
 
+**[0.286] A place bounded on an arc, a spline and a curve** (#109). `p coincident(t in (a, b)) k`
+held a point on a line within an interval; it does so on an arc (`t in (0, 1)` the arc and its ends,
+where `p coincident k` is its circle), a spline and a curve, alone, in a set's body and for a
+tangency's contact on an arc. The bound may have one side: `p coincident(t >= 0) l` is a ray. Through 0.285
+`t >= 0` was read and dropped, as was a number in `coincident`'s parentheses, `p coincident(5) l`:
+the one is held and the other E040. A broken one is named as written, `bound broken: q coincident(t in (0, 1)) k`.
+
+**[0.285] An arc is a set** (#109). `arc := { p | p coincident c; ccw(b, a, p) }` is the arc of `c` on
+one side of the chord, for a point put in it and for a tangency's contact, `l tangent arc`, in any
+view. A turn is read in the plane its points are drawn in, a point in space at its foot there; with no
+such plane, or two, it is E040. Through 0.266 a point in space was read by its world x and y, so a
+tangent to an arc held in the top view alone and failed in the others. `not in` a disc cut by a turn
+is E040, as outside any conjunction is: the turn was kept, and half the outside lost.
+
+**[0.283] A function of numbers** (#825). `component inv(a: Angle) := tan(a) * 1rad - a` names an
+expression over formals, and `inv(20deg)` is a number wherever one is written: in a value, a
+dimension, a seed, a claim, inline in an argument. A call means what its expression written out there
+would mean, so its body may read the document's unknowns where a dimension may. It is no instance,
+and in no part count. Arguments are given in order or by label and are checked against the formals'
+types; the body's other names are its own file's. `std.gears` is a new module of them: `inv`,
+`involute_angle(base, r)` and `transverse(phi, beta)`. Through 0.282 a component was a body in
+braces or a set, and a formula used twice was written twice or drawn as a component of values.
+
+**[0.270] A point on a loft's face** (#243, #737). `q in boundary(body.sec.bc.side)` holds a point to
+what the section's edge `bc` sweeps as a face family runs: it stands on that edge at a station of its
+own, whose number the solve finds, so two freedoms are left it, and it follows the section, the guide
+and the law. The caps `boundary(body.start.side)` and `boundary(body.end.side)` are planes to sketch
+on. A plane touching a side, a claim of one and a family over a chain are still E040, as every face of
+a family was. A side of any solid is found through a chain or a hole's loop (`plate.bore.loop.ab`),
+where through 0.266 it "names no face". And a place shared along a curve is a number like another:
+with `m coincident(t == s) g`, `radius(24mm - 12mm * s) c` reads the same `s`, where it was E040; one
+declared another kind of number than a place there is still is. A component whose formal is only such
+a place may be called with it left out, which was E108.
+
 **[0.266] A point on a revolution's face.** `q in boundary(ring.section.side)` holds a point to the
 surface the edge `section` sweeps about the solid's axis: a cone, a cylinder or a flat over a line, a
 torus or a sphere over a circle or an arc. The point keeps two freedoms and follows the profile and
@@ -26,6 +60,11 @@ the axis. The relation is `q coincident(about: ax) section`, a point against an 
 line or an axis, and may be written with no solid. A plane touches the face as it touches a flat one,
 `v1 tangent(at: v1.origin) boundary(ring.section.side)`. Through 0.265 a revolution's faces were
 E040, "only a prism's faces are sets yet". A partial turn's ends still are.
+
+**[0.263] A tube is one word** (#904 C6). `std.solids.Tube(ax, at: o, r: 14mm, bore: 6mm, from:
+-30mm, to: 45mm)` is the points between two radii of a line, cut square at two ordinates along it
+from a point: a hub, a sleeve, a length of pipe. `bore:` left out is a bar. It is a set of the
+language's own four rows, and through 0.262 a drawing wrote those rows out at each one.
 
 **[0.262] A value ends where its statement does.** `eps := (a + b`, then `- c) / d` on the next
 line, is one value: a line's end inside brackets ends no statement, as it never did a claim's or a
@@ -42,6 +81,18 @@ slot is wound, `claim moment(i: I, about: axis) f`, `claim g centroid f`. It is 
 holes and all, exactly, where the drawing stands, so it is claimed and drives nothing yet, and its
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
+
+**[0.259] A trace that traces nothing says so.** Where a `trace`'s body is had nowhere at the
+parameter it starts from — no place of its points was found that meets its relations, or only one
+turned against a `ccw` or `cw` it states — that is **W121** at the trace, read where the drawing is
+solved. Through 0.258 the curve was drawn from the solve's last guess and nothing was said (#46).
+
+**[0.258] A swept claim reads what the drawing measures.** `claim over t { distance(toe, ground) <=
+2mm }` is judged at every sample of `t` and reports the one it fails by most at (`refuted at t = 90
+deg, sampling 37 poses: distance(toe, ground) = 3.1 mm`), or where it holds the one with the least
+room; over an unknown the drawing is solved again at each sample. Any other statement in the body
+that is no claim about solids is E040. Through 0.257 such a comparison was judged nowhere and said
+nothing, as a relation written there was, and one with `claim` before it was E103 (#74).
 
 **[0.257] A contact's place tied to an unknown.** `q coincident(t == s + 120deg) path` stands 120
 further along the path than `p coincident(t == s) path`: a pin may be a number times a declared
