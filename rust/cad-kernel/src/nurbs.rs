@@ -1430,7 +1430,10 @@ impl Net {
     }
     /// Join consecutive polynomial contact bands along v, translating
     /// the second by the returned offset. Give their common rim one
-    /// basis by knot insertion along u. The convex hull property bounds
+    /// basis by knot insertion along u, a knot of `next` a rounding off
+    /// one of `self`'s being that knot (two fits' averages of one set of
+    /// sites, summed apart: both put in, the join had spans of no length).
+    /// The convex hull property bounds
     /// the displacement everywhere by half the greatest pole mismatch.
     pub(crate) fn joined_v(&self,next: &Net,tol: f64) -> Option<(Net,f64)> {
         if self.du != next.du || self.dv != next.dv || self.domain()[0] != next.domain()[0] ||
@@ -1447,7 +1450,11 @@ impl Net {
             }
             (knots,poles)
         };
-        let ((u,mut poles),(other,rows)) = (refine(self,next),refine(next,self));
+        let hair = part::ROUNDED*self.domain()[0].iter().fold(0f64,|m,x| m.max(x.abs()));
+        let mut on = next.clone();
+        for k in &mut on.uknots { if let Some(&t) = self.uknots.iter().find(|&&t| (t-*k).abs() <= hair) { *k = t } }
+        on.forget();
+        let ((u,mut poles),(other,rows)) = (refine(self,&on),refine(&on,self));
         if u != other { return None }
         for (row,tail) in poles.iter_mut().zip(rows) {
             let p = row.last_mut()?;

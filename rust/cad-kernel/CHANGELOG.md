@@ -29,6 +29,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   rounding. Tapers of 2.5 and 6.5 degrees, a ring of 42 to 50 and a thread
   angle of 25 were each refused. So were teeth cut to points, neighbouring
   spaces running into one another: they are cut a sector at a time.
+- A tapered worm whose flank's contact touches its crest edge within the
+  ring cuts its face gear: the contact is carried whole past the instant it
+  parts there, and handed over to its two halves where they stand apart. The
+  spiroid of 33 teeth was refused ("a piece of the contact within the blank's
+  reach is not followed over its life"), and so was one with a contact
+  closed on itself within the ring.
+- A line read against a B-spline sheet two of whose knots stand a rounding
+  apart is read: `Located`'s rays ran for ever on one.
 - A generating sweep's fold (row E3) is read in closed form at each
   contact, not by differences of its neighbours' contacts: the same
   admissions, and a contact whose neighbour could not be read is asked too.

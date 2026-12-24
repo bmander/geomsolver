@@ -1592,12 +1592,20 @@ pub(crate) fn sheets<N: Into<crate::topo::FaceOrigin>>(nets: Vec<(crate::nurbs::
 /// and tagged with what it carries on: a net tagged as one of the band before, whose first corner is
 /// its own already or comes with it, shares that net's last iso-`v` edge as its first, and so the
 /// two bands are one sheet across the instant between them; any other starts an edge of its own.
-/// Every net's domain along `v` is its band's; each face's sense is its net's own.
-pub(crate) fn banded(bands: Vec<Vec<Vec<(crate::nurbs::Net,String,usize)>>>) -> Result<Brep,KernelError> {
+/// Every net's domain along `v` is its band's; each face's sense is its net's own. Two corners within
+/// `meet` of each other at one instant, the last of a band's runs or the first of the next's and
+/// the last before it, are one vertex: where two sheets apart till then come to one corner, and
+/// where a net carrying on none opens between two that carry on theirs (nought for none).
+pub(crate) fn banded(bands: Vec<Vec<Vec<(crate::nurbs::Net,String,usize)>>>,meet: f64) -> Result<Brep,KernelError> {
     let row = |net: &crate::nurbs::Net,i: usize| Curve::BSpline(Arc::new(net.row(i)));
     let column = |net: &crate::nurbs::Net,j: usize| Curve::BSpline(Arc::new(net.column(j)));
     let line = |a: [f64;2],z: [f64;2]| Pcurve::Line {a,b:z};
     let mut b = Brep::editor();
+    // a corner at a band's start or end, another's there where they meet
+    let corner = |b: &mut crate::topo::Editor,there: &std::collections::BTreeMap<usize,(EdgeId,[VertexId;2])>,p: V| -> VertexId {
+        if meet > 0. { if let Some(&v) = there.values().flat_map(|x| &x.1).find(|&&v| distance(b[v].point(),p) <= meet) { return v } }
+        b.vertex(p)
+    };
     // each tag's last iso-v edge in the band before, and its two corners
     let mut tops: std::collections::BTreeMap<usize,(EdgeId,[VertexId;2])> = std::collections::BTreeMap::new();
     for band in bands {
@@ -1614,10 +1622,10 @@ pub(crate) fn banded(bands: Vec<Vec<Vec<(crate::nurbs::Net,String,usize)>>>) -> 
                 let size = net.poles.iter().flatten().map(|&q| distance(q,net.poles[0][0])).fold(0.,f64::max);
                 let pinched = |j: usize| net.poles.iter().all(|r| distance(r[j],net.poles[0][j]) <= 1e-12*size.max(1e-300));
                 let (p0,p1) = (pinched(0),pinched(last_v));
-                let a = match (before,bottom) { (Some((_,r)),_) => r[0],(None,Some((_,c))) => c[0],_ => b.vertex(net.point(u0,v0)) };
-                let c = match before { Some((_,r)) => r[1],None => b.vertex(net.point(u0,v1)) };
-                let bb = match bottom { Some((_,k)) => k[1],None if p0 => a,None => b.vertex(net.point(u1,v0)) };
-                let d = if p1 { c } else { b.vertex(net.point(u1,v1)) };
+                let a = match (before,bottom) { (Some((_,r)),_) => r[0],(None,Some((_,c))) => c[0],_ => corner(&mut b,&tops,net.point(u0,v0)) };
+                let c = match before { Some((_,r)) => r[1],None => corner(&mut b,&next,net.point(u0,v1)) };
+                let bb = match bottom { Some((_,k)) => k[1],None if p0 => a,None => corner(&mut b,&tops,net.point(u1,v0)) };
+                let d = if p1 { c } else { corner(&mut b,&next,net.point(u1,v1)) };
                 let across = |j: usize| if if j == 0 { p0 } else { p1 } { EdgeCurve::Degenerate } else { EdgeCurve::Curve(column(&net,j)) };
                 let e0 = match bottom { Some((e,_)) => e,None => { let x = across(0); b.edge(x,[u0,u1],[a,bb]) } };
                 let iso = match before { Some((e,_)) => e,None => b.edge(EdgeCurve::Curve(row(&net,0)),[v0,v1],[a,c]) };
