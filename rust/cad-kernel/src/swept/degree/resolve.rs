@@ -133,19 +133,19 @@ impl Envelope<'_> {
                 paths.pop();
             }
         }
-        let net = self.bridge_creases(paths, net, reach);
-        let net = self.bridge_pinches(paths, net, reach);
+        let net = timed("bridge_creases", || self.bridge_creases(paths, net, reach));
+        let net = timed("bridge_pinches", || self.bridge_pinches(paths, net, reach));
         // A newly recovered pinch can lie inside an existing contact.
         // Separate its two edge sectors before walking the panels.
-        let net = self.splice_returns(paths, net)?;
-        let net = self.cap_pinches(paths, net, reach);
-        let net = self.edge_reentries(paths, net, reach);
-        let net = self.fold_contacts(paths, net, reach);
-        let net = self.plane_returns(paths, net, reach);
-        let net = self.cap_returns(paths, net, reach);
-        let net = self.contact_returns(paths, net, reach);
-        let net = self.continue_returns(paths, net, reach);
-        Ok(self.clip_occlusions(paths, net, reach))
+        let net = timed("splice_returns", || self.splice_returns(paths, net))?;
+        let net = timed("cap_pinches", || self.cap_pinches(paths, net, reach));
+        let net = timed("edge_reentries", || self.edge_reentries(paths, net, reach));
+        let net = timed("fold_contacts", || self.fold_contacts(paths, net, reach));
+        let net = timed("plane_returns", || self.plane_returns(paths, net, reach));
+        let net = timed("cap_returns", || self.cap_returns(paths, net, reach));
+        let net = timed("contact_returns", || self.contact_returns(paths, net, reach));
+        let net = timed("continue_returns", || self.continue_returns(paths, net, reach));
+        Ok(timed("clip_occlusions", || self.clip_occlusions(paths, net, reach)))
     }
 
     // At an edge/face contact, a second visit to the same face

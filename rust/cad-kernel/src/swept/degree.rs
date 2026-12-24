@@ -18,6 +18,7 @@ use crate::{
     KernelError, V,
 };
 type Uv = [f64; 2];
+use crate::util::clock::timed;
 use crate::util::space::{across, add, cross, dot, norm, normalised, scale, sub, unit};
 #[path = "degree/boundary.rs"]
 mod boundary;
