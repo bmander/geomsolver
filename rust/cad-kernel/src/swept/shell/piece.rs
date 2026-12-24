@@ -256,7 +256,6 @@ impl Tracer<'_> {
         for _ in 0..20000 {
             let pad = 40. * self.step;
             if (0..3).any(|k| y[k] < self.lo[k] - pad || y[k] > self.hi[k] + pad) {
-                why(&format!("  left the box at {:.4?} after {} targets {:.4?}", self.args(y), path.len(), targets.iter().map(|t| self.args(*t)).collect::<Vec<_>>()));
                 return None;
             }
             let (_, g) = self.gradient(y)?;
@@ -304,7 +303,6 @@ impl Tracer<'_> {
                 None => {
                     h *= 0.4;
                     if h < 1e-5 * self.step {
-                        why(&format!("  stuck at {:.4?} after {} targets {:.4?}", self.args(y), path.len(), targets.iter().map(|t| self.args(*t)).collect::<Vec<_>>()));
                         return None;
                     }
                 }
@@ -329,12 +327,6 @@ impl Tracer<'_> {
 struct Crossing {
     ring: usize,
     at: usize,
-}
-
-fn why(s: &str) {
-    if std::env::var_os("SHELL_DEBUG").is_some() {
-        eprintln!("    cut refused: {s}");
-    }
 }
 
 fn ahead(r: &[At], i: usize) -> V {
@@ -386,7 +378,6 @@ impl Piece {
             for (k, a) in mine.iter().enumerate() {
                 let b = &mine[(k + 1) % mine.len()];
                 if mine.len() > 1 && (b.at + len - a.at) % len < 2 {
-                    why("crossings too close");
                     return None;
                 }
             }
@@ -446,7 +437,6 @@ impl Piece {
             let Some((k, first)) =
                 tr.follow(a, inward, level, &targets).or_else(|| tr.follow(a, back, level, &targets))
             else {
-                why(&format!("lost from {:.4?} n {n:.2?} with {} targets of {}", tr.args(a), targets.len(), crossings.len()));
                 return None;
             };
             let j = whose[k];
@@ -460,7 +450,6 @@ impl Piece {
             let tilted = normalised(tilted)?;
             let level = Plane { n: tilted, c: dot(tilted, a) };
             let Some((_, path)) = tr.follow(a, |d| dot(d, sub(if norm(sub(b, a)) < 2. * tr.step { b } else { first[1] }, a)) > 0., level, &[b]) else {
-                why(&format!("tilted plane lost from {:.5?} to {:.5?}, first met {:.5?} step {:.2e} scaled {:.5?}", tr.args(a), tr.args(b), tr.args(targets[k]), tr.step, sub(b, a)));
                 return None;
             };
             partner[i] = j;
@@ -634,7 +623,6 @@ pub fn group(m: &Material, arcs: &Arcs, rings: Vec<Ring>, holes: &[bool]) -> Opt
     // Rings that wind a period bound one region together.
     let wound: Vec<usize> = (0..rings.len()).filter(|&i| winds(m, &flat[i]).is_some()).collect();
     if wound.len() > 2 {
-        why("more than two winding rings");
         return None;
     }
     if let [a, b] = wound[..] {

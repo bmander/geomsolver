@@ -138,35 +138,27 @@ impl Band {
         }
         self
     }
-    /// Solve in place on 'stride'-interleaved right hand sides.
-    pub fn solve(&self, x: &mut [f64], stride: usize) {
+    /// Solve in place on 'N' interleaved right hand sides.
+    pub fn solve<const N: usize>(&self, x: &mut [f64]) {
+        let (x, rest) = x.as_chunks_mut::<N>();
+        debug_assert!(rest.is_empty());
         let w = self.w;
         for i in 0..self.n {
-            for k in (i + 1).saturating_sub(w)..i {
-                let c = self.a[i * w + w - 1 + k - i];
-                let (head, tail) = x.split_at_mut(i * stride);
-                let src = &head[k * stride..(k + 1) * stride];
-                for (y, z) in tail[..stride].iter_mut().zip(src) {
-                    *y -= c * z;
-                }
+            let from = (i + 1).saturating_sub(w);
+            let row = &self.a[i * w..(i + 1) * w];
+            let mut y = x[i];
+            for (z, &c) in x[from..i].iter().zip(&row[w - 1 + from - i..w - 1]) {
+                (0..N).for_each(|k| y[k] -= c * z[k]);
             }
-            let d = 1. / self.a[i * w + w - 1];
-            for y in &mut x[i * stride..(i + 1) * stride] {
-                *y *= d;
-            }
+            x[i] = y.map(|y| y / row[w - 1]);
         }
         for i in (0..self.n).rev() {
-            let d = 1. / self.a[i * w + w - 1];
-            for y in &mut x[i * stride..(i + 1) * stride] {
-                *y *= d;
-            }
-            let (head, tail) = x.split_at_mut(i * stride);
-            let src = &tail[..stride];
-            for k in (i + 1).saturating_sub(w)..i {
-                let c = self.a[i * w + w - 1 + k - i];
-                for (y, z) in head[k * stride..(k + 1) * stride].iter_mut().zip(src) {
-                    *y -= c * z;
-                }
+            let from = (i + 1).saturating_sub(w);
+            let row = &self.a[i * w..(i + 1) * w];
+            let y = x[i].map(|y| y / row[w - 1]);
+            x[i] = y;
+            for (z, &c) in x[from..i].iter_mut().zip(&row[w - 1 + from - i..w - 1]) {
+                (0..N).for_each(|k| z[k] -= c * y[k]);
             }
         }
     }
@@ -225,7 +217,7 @@ pub fn residuals(f: &Fibres, basis: &Basis, breaks: &[f64]) -> (Vec<f64>, Vec<us
             kept = Some((mask, band.factor()));
         }
         let band = &kept.as_ref().unwrap().1;
-        band.solve(&mut rhs, 3);
+        band.solve::<3>(&mut rhs);
         for (i, v) in vals.iter().enumerate() {
             let Some(v) = v else { continue };
             let (first, row) = rows.row(i);

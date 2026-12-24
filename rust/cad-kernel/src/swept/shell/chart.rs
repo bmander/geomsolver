@@ -72,16 +72,18 @@ fn direction(grads: &[V], axis: Option<V>) -> Option<(f64, V)> {
     // A direction is dropped at the first gradient that is no better than
     // the best so far. Neighbours are alike, so they are read far apart.
     let step = (1..).map(|i| grads.len() / 7 + i).find(|&s| gcd(s, grads.len()) == 1).unwrap_or(1);
+    let n = grads.len();
+    let blocks: Vec<[[f64; 8]; 3]> = (0..n.div_ceil(8))
+        .map(|b| [0, 1, 2].map(|k| std::array::from_fn(|i| grads[(8 * b + i).min(n - 1) * step % n][k])))
+        .collect();
     let margin = |d: V, least: f64| {
         let mut m = f64::MAX;
-        let mut i = 0;
-        for _ in 0..grads.len() {
-            m = m.min(dot(grads[i], d));
+        for [x, y, z] in &blocks {
+            let along: [f64; 8] = std::array::from_fn(|i| x[i] * d[0] + y[i] * d[1] + z[i] * d[2]);
+            m = along.into_iter().fold(m, |m, a| if a < m { a } else { m });
             if m <= least {
                 break;
             }
-            i += step;
-            i %= grads.len();
         }
         m
     };

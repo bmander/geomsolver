@@ -4,10 +4,6 @@ use super::tensor::{self, Data, Fit};
 use std::collections::VecDeque;
 type V = [f64; 3];
 
-macro_rules! say {
-    ($($x:tt)*) => { if std::env::var_os("SHELL_DEBUG").is_some() { eprintln!($($x)*) } };
-}
-
 /// A surface over a plane chart. Its state is what an implicit equation
 /// leaves to be found: the eliminated coordinate of a linear chart, or all
 /// three scaled source coordinates of a world view.
@@ -338,19 +334,13 @@ impl Region<'_> {
     }
 
     /// Controls of a coarse fit, to rank charts by what they need.
-    #[allow(dead_code)]
     pub fn trial(&self, tol: f64, cap: usize) -> Option<usize> {
         // The fibres of either way alone tell the knots that way.
-        if let Some([(p, a), (q, b)]) = self.grid(16).and_then(|mut g| self.knots(&mut g, &[3, 5], 0.5 * tol, (cap / 4).min(60))) {
-            let n = [(p, a, 0), (q, b, 1)].map(|(p, a, k)| Basis::new(p, &a, &self.creases[k]).len());
-            return (n[0] * n[1] <= cap).then_some(n[0] * n[1]);
-        }
-        if cap < 240 {
-            return None;
-        }
-        self.fit(tol, cap).map(|(f, _)| f.active.iter().filter(|x| **x).count())
+        let mut grid = self.grid(16)?;
+        let [(p, a), (q, b)] = self.knots(&mut grid, &[3, 5], 0.5 * tol, (cap / 4).min(40))?;
+        let n = [(p, a, 0), (q, b, 1)].map(|(p, a, k)| Basis::new(p, &a, &self.creases[k]).len());
+        (n[0] * n[1] <= cap).then_some(n[0] * n[1])
     }
-
     /// Sample lines for a net: at least 'per' per span, and more lines
     /// than controls. Old lines are kept where they still serve.
     fn lines(&self, breaks: &[f64], degree: usize, creases: &[f64]) -> Vec<f64> {
@@ -382,11 +372,10 @@ impl Region<'_> {
                 x
             })),
         };
-        for round in 0..24 {
+        for _ in 0..24 {
             let xs = [0, 1].map(|k| self.lines(&breaks[k], degrees[k], &self.creases[k]));
             let bases = [0, 1].map(|k| Basis::new(degrees[k], &breaks[k], &self.creases[k]));
             if bases[0].len() * bases[1].len() > cap {
-                say!("  net too large {}x{} {:.2?}", bases[0].len(), bases[1].len(), breaks);
                 return None;
             }
             grid = self.fill(xs, Some(&grid))?;
@@ -449,7 +438,6 @@ impl Region<'_> {
                             for y in at {
                                 let x = if k == 0 { [c, y] } else { [y, c] };
                                 let Some(p) = self.probe(&grid, x) else {
-                                    say!("  probe lost at {x:?}");
                                     return None;
                                 };
                                 let e = dist(p, fit.eval(x));
@@ -487,10 +475,6 @@ impl Region<'_> {
                 }
                 worst = worst.max(between);
             }
-            say!(
-                "  round {round} grid {na}x{nb} net {}x{} deg {}x{} grid {on_grid:.2e} trim {on_trim:.2e} between {between:.2e}",
-                fit.bases[0].len(), fit.bases[1].len(), degrees[0], degrees[1]
-            );
             if worst <= tol {
                 return Some((fit, worst));
             }

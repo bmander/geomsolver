@@ -6,8 +6,6 @@ pub struct Fit {
     pub bases: [Basis; 2],
     /// Row-major controls, first axis outermost.
     pub poles: Vec<V>,
-    /// Controls with any support on the data
-    pub active: Vec<bool>,
 }
 
 impl Fit {
@@ -76,7 +74,6 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
     let width = po * ni + pi + 1;
     let width = width.max(2 * ni + 1).min(n.max(1));
     let mut m = Band::new(n, width);
-    let mut active = vec![false; n];
     let rows = [0, 1].map(|k| Rows::new(&bases[k], data.xs[k]));
     let extra = [0, 1].map(|k| Rows::new(&bases[k], &data.scattered.iter().map(|s| s.0[k]).collect::<Vec<_>>()));
     let mb = data.xs[1].len();
@@ -93,21 +90,61 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
         }
     };
     let (mut idx, mut val) = (vec![], vec![]);
-    let mut each = |f: &mut dyn FnMut(&[usize], &[f64], V, f64)| {
-        for (id, v) in data.grid.iter().enumerate() {
-            if let Some(v) = v {
-                place([rows[0].row(id / mb), rows[1].row(id % mb)], &mut idx, &mut val);
-                f(&idx, &val, *v, 1.);
-            }
-        }
+    let mut scattered = |f: &mut dyn FnMut(&[usize], &[f64], V, f64)| {
         for (s, (_, v)) in data.scattered.iter().enumerate() {
             place([extra[0].row(s), extra[1].row(s)], &mut idx, &mut val);
             f(&idx, &val, *v, data.weight);
         }
     };
-    each(&mut |idx, val, _, weight| {
+    // Along one grid line the outer factor is common, so its samples are
+    // summed over the inner basis first.
+    let lines = [data.xs[0].len(), mb];
+    let (wo, wi) = (po + 1, pi + 1);
+    let mut line = vec![0.; ni * wi];
+    for i in 0..lines[outer] {
+        line.fill(0.);
+        let mut any = false;
+        for j in 0..lines[inner] {
+            let id = if outer == 0 { i * mb + j } else { j * mb + i };
+            if data.grid[id].is_none() {
+                continue;
+            }
+            any = true;
+            let (first, row) = rows[inner].row(j);
+            for (r, &x) in row.iter().enumerate() {
+                for (c, &y) in row[..=r].iter().enumerate() {
+                    line[(first + r) * wi + pi - r + c] += x * y;
+                }
+            }
+        }
+        if !any {
+            continue;
+        }
+        let (fo, ro) = rows[outer].row(i);
+        for p in 0..wo {
+            for q in 0..=p {
+                let x = ro[p] * ro[q];
+                for r in 0..ni {
+                    let row = (fo + p) * ni + r;
+                    let own = (fo + q) * ni + r;
+                    let below = r.min(pi);
+                    let part = &line[r * wi + pi - below..(r + 1) * wi];
+                    let at = row * width + width - 1 - row;
+                    for (a, &v) in m.a[at + own - below..=at + own].iter_mut().zip(part) {
+                        *a += x * v;
+                    }
+                    // Right of the diagonal of an off-diagonal block.
+                    if q < p {
+                        for s in 1..=pi.min(ni - 1 - r) {
+                            m.a[at + own + s] += x * line[(r + s) * wi + pi - s];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    scattered(&mut |idx, val, _, weight| {
         for (i, (&r, &x)) in idx.iter().zip(val).enumerate() {
-            active[r] = true;
             let base = r * width + width - 1 - r;
             let wx = weight * x;
             for (&c, &y) in idx[..=i].iter().zip(val) {
@@ -168,7 +205,36 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
     for _ in 0..3 {
         // Residual correction also removes most of the penalty's bias.
         let mut rhs = vec![0.; 3 * n];
-        each(&mut |idx, val, v, weight| {
+        for i in 0..lines[outer] {
+            // The controls of this line, then its residuals over the inner
+            // basis, then what they are to each control.
+            let (fo, ro) = rows[outer].row(i);
+            let mut here = vec![[0.; 3]; ni];
+            for (p, &w) in ro.iter().enumerate() {
+                for (h, q) in here.iter_mut().zip(x[3 * (fo + p) * ni..].chunks_exact(3)) {
+                    (0..3).for_each(|c| h[c] += w * q[c]);
+                }
+            }
+            let mut back = vec![[0.; 3]; ni];
+            for j in 0..lines[inner] {
+                let id = if outer == 0 { i * mb + j } else { j * mb + i };
+                let Some(v) = data.grid[id] else { continue };
+                let (first, row) = rows[inner].row(j);
+                let mut r = sub3(v, origin);
+                for (h, &w) in here[first..].iter().zip(row) {
+                    (0..3).for_each(|c| r[c] -= w * h[c]);
+                }
+                for (b, &w) in back[first..].iter_mut().zip(row) {
+                    (0..3).for_each(|c| b[c] += w * r[c]);
+                }
+            }
+            for (p, &w) in ro.iter().enumerate() {
+                for (b, y) in back.iter().zip(rhs[3 * (fo + p) * ni..].chunks_exact_mut(3)) {
+                    (0..3).for_each(|c| y[c] += w * b[c]);
+                }
+            }
+        }
+        scattered(&mut |idx, val, v, weight| {
             let mut r = sub3(v, origin);
             for (&i, &w) in idx.iter().zip(val) {
                 for c in 0..3 {
@@ -181,7 +247,7 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
                 }
             }
         });
-        m.solve(&mut rhs, 3);
+        m.solve::<3>(&mut rhs);
         for (x, d) in x.iter_mut().zip(&rhs) {
             *x += d;
         }
@@ -189,15 +255,13 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
     let at = |i: usize, j: usize| if inner == 1 { i * ni + j } else { j * ni + i };
     let (na, nb) = (bases[0].len(), bases[1].len());
     let mut poles = vec![];
-    let mut live = vec![];
     for i in 0..na {
         for j in 0..nb {
             let k = at(i, j);
             poles.push([0, 1, 2].map(|c| x[3 * k + c] + origin[c]));
-            live.push(active[k]);
         }
     }
-    Fit { bases, poles, active: live }
+    Fit { bases, poles }
 }
 
 fn sub3(a: V, b: V) -> V {

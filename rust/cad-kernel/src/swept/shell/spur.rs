@@ -105,9 +105,6 @@ pub fn find(src: &Source, line: &[Seam], s: usize) -> Option<Spur> {
     let both = |k: usize, f: f64| (reach(k, [k - 3, k - 2, k - 1], f), reach(k, [k, k + 1, k + 2], f));
     let apart = |k: usize| stride(size[0], both(k, 0.5).0, both(k, 0.5).1);
     let candidates: Vec<usize> = (3..line.len().saturating_sub(2)).filter(|&k| apart(k) > 0.03 && apart(k) > 0.25 * (along[k] - along[k - 1])).collect();
-    if std::env::var_os("SHELL_DEBUG").is_some() && !candidates.is_empty() {
-        eprintln!("spur? {:?} {candidates:?} apart {:.3?}", line[0].sides[s].generator, candidates.iter().map(|&k| apart(k)).collect::<Vec<_>>());
-    }
     candidates.into_iter().find_map(|k| [0.5, 0.1, 0.3, 0.7, 0.9].into_iter().find_map(|f| cut(&m, &line, s, k, size, both(k, f))))
 }
 
@@ -193,9 +190,6 @@ fn cut(m: &[Material; 2], line: &[Seam], s: usize, k: usize, size: [V; 2], (from
             let w = scale(sub(b, a), 0.5 / r);
             Some([w[0], w[1], w[2], 0.5 * (ga + gb), 0.5 * (gb - ga) / r])
         });
-        if std::env::var_os("SHELL_DEBUG").is_some() {
-            eprintln!("  crossing at half {r:.5} ok {} args {:.9?} {:.9?} from {:?}", x.is_some(), back(sub(mid, scale(way, r))), back(add(mid, scale(way, r))), x);
-        }
         let (c, d) = pair(&x?);
         kept.push((c, d));
         crossing.push(seam([(0, back(sub(c, scale(d, r)))), (0, back(add(c, scale(d, r))))], SeamKind::Crossing)?);

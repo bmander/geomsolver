@@ -101,7 +101,7 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], on: &[bool], tol: f64) -> (Ba
             }
         }
         band.smooth(1e-22);
-        band.factor().solve(&mut rhs, 7);
+        band.factor().solve::<7>(&mut rhs);
         let mut poles: Vec<Wide> = rhs.chunks(7).map(|p| std::array::from_fn(|k| p[k] + ys[0][k])).collect();
         poles[0] = ys[0];
         poles[m - 1] = ys[ys.len() - 1];
@@ -408,10 +408,6 @@ pub fn brep(
         worst = worst.max(*miss);
         let sides = &stretches[k];
         odd += usize::from(sides.len() != 2 || sides[0].reversed == sides[1].reversed);
-        if sides.len() != 2 && std::env::var_os("SHELL_DEBUG").is_some() {
-            let g = |i: usize| lines[k.0][0].sides[i].generator;
-            eprintln!("stretch {k:?} between {:?} {:?} used by {:?}", g(0), g(1), sides.iter().map(|s| faces[s.face].0.piece.generator).collect::<Vec<_>>());
-        }
         let part = |f: &dyn Fn(&Wide) -> V| Curve::BSpline(Arc::new(BSpline::of(3, all(&basis.knots), poles.iter().map(|p| f(p).map(short)).collect(), None, false)));
         let ends = [k.1, k.2].map(|s| vertex[&union.root(key[&(k.0, s)])]);
         let span = [basis.knots[0], basis.knots[basis.knots.len() - 1]].map(short);

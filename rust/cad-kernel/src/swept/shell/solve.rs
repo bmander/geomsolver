@@ -96,10 +96,6 @@ fn cap(m: &Material, piece: &Piece, loops: &[Vec<V>]) -> Option<Leaf> {
     Some(Leaf { piece: piece.clone(), sheet, size, origin, rows: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], view: None })
 }
 
-macro_rules! say {
-    ($($x:tt)*) => { if std::env::var_os("SHELL_DEBUG").is_some() { eprintln!($($x)*) } };
-}
-
 /// Positive for a boundary about the region, negative for a hole and
 /// zero where no projection tells.
 fn winding(m: &Material, flat: &[At]) -> f64 {
@@ -163,7 +159,6 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         shell[i] = root(&mut shell, i);
     }
     let arcs = Arcs { traced, cuts: vec![] };
-    let now = crate::util::clock::Instant::now();
     let votes = crate::util::par::indices(wires.len(), |i| {
         let (g, r) = &wires[i];
         let m = Material::new(src, *g);
@@ -202,19 +197,9 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         });
         winding(&m, &f) * f.len() as f64 * if hole { 1e-6 } else { 1. }
     });
-    say!("votes {:?}", now.elapsed());
     let mut sum = vec![0.; wires.len()];
     for (i, v) in votes.iter().enumerate() {
         sum[shell[i]] += v;
-    }
-    for i in 0..wires.len() {
-        if sum[shell[i]].abs() < 1. {
-            say!("shell {} has no vote", shell[i]);
-        }
-        if votes[i] * sum[shell[i]] < 0. {
-            let v: Vec<_> = (0..wires.len()).filter(|&j| shell[j] == shell[i] && votes[j] != 0. && votes[i].abs() > 1.).take(12).map(|j| (j, wires[j].0, votes[j])).collect();
-            say!("vote {i} {:?} {} of {} in {v:?}", wires[i].0, votes[i], sum[shell[i]]);
-        }
     }
     for (i, (_, r)) in wires.iter_mut().enumerate() {
         if sum[shell[i]] < 0. {
@@ -242,12 +227,11 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
                 let outer = Some(winding(&m, &flat[h])).filter(|w| *w != 0.)? > 0.;
                 let (j, inside) = meets(&m, &flat, h, !outer, |_| true)?;
                 let known = order.iter().position(|&k| k == shell[near[j]]).unwrap() < if pass == 0 { n } else { order.len() };
-                (known && shell[near[j]] != order[n]).then_some((outer, inside, i, near[j]))
+                (known && shell[near[j]] != order[n]).then_some((outer, inside))
             });
             let found = found.into_iter().flatten().next();
-            if let Some((outer, inside, i, j)) = found {
+            if let Some((outer, inside)) = found {
                 if outer == inside {
-                    say!("shell {} of {} rings turns: ring {i} of {:?} within {j}: {inside}", order[n], count(order[n]), wires[i].0);
                     for k in (0..wires.len()).filter(|&k| shell[k] == order[n]) {
                         wires[k].1.reverse();
                         wires[k].1.iter_mut().for_each(|u| u.reversed = !u.reversed);
@@ -256,7 +240,6 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
             }
         }
     }
-    say!("shells {} placed {:?}", order.len(), now.elapsed());
     shell
 }
 
@@ -319,10 +302,6 @@ pub fn pieces(src: &Source, traced: &[Vec<Seam>], generator: Generator, rings: V
         return Some(nested(&m, &arcs, rings));
     }
     let holes: Vec<bool> = rings.iter().map(|r| winding(&m, &m.flatten(&arcs, r)) < 0.).collect();
-    if holes.iter().any(|h| *h) {
-        let len = |r: &Ring| m.flatten(&arcs, r).len();
-        say!("{generator:?} holes {holes:?} stations {:?}", rings.iter().map(len).collect::<Vec<_>>());
-    }
     group(&m, &arcs, rings, &holes)
 }
 
@@ -358,7 +337,6 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
         // At the pinch itself the sheet has no normal.
         let stations: Vec<(V, V)> = loops.iter().flatten().copied().zip(flat.iter().flatten().map(|a| a.normal)).zip(&rates).filter(|s| *s.1 > PINCH).map(|s| s.0).collect();
         let view = View::best(m, &stations);
-        say!("  least rate {least:.1e}, view margin {:?}", view.as_ref().map(|v| v.0));
         if let Some((_, v)) = view.filter(|v| v.0 > 0.2) {
             seen = true;
             let at = |(&x, a): (&V, &At)| Station { ab: v.plane(a.world), r: v.state(x), world: a.world };
@@ -368,7 +346,6 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             // division rids it of that, but a large enough view does.
             let cap = if least < 1e-3 { 2000 } else { 700 };
             if let Some((fit, _)) = r.fit(tol, cap).map(|x| finer(&r, x, tol)) {
-                say!("  viewed {}x{}", fit.bases[0].len(), fit.bases[1].len());
                 return Trial::Leaf(Leaf {
                     piece: piece.clone(),
                     sheet: Sheet::Fitted(fit),
@@ -378,12 +355,10 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
                     view: Some([v.axes[0], v.axes[1]]),
                 });
             }
-            say!("  no view fits, {} stations at {:.3?}", stations.len(), flat[0][0].world);
         }
         if depth > if least < 1e-3 { DEPTH - DEEP } else { DEPTH - FOLDS } {
             return Trial::Folds(seen);
         }
-        say!("  charted with its fold {least:.1e}: {:?} at {:.3?}, {} stations", piece.generator, flat[0][0].world, flat.concat().len());
     }
     match charted(m, piece, &flat, &loops, tol, depth) {
         Some(leaf) => Trial::Leaf(leaf),
@@ -448,34 +423,21 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
             Region { map: c, loops, creases }
         })
         .collect();
-    let mut best: Option<(usize, usize)> = None;
-    for (k, r) in regions.iter().enumerate() {
-        let clock = crate::util::clock::Instant::now();
-        let got = r.trial(10. * tol, best.map_or(2500, |b| b.0));
-        say!("TRIAL {k} of {} margin {:.3} gives {got:?} in {:.4} best {best:?}", regions.len(), charts[k].0, clock.elapsed().as_secs_f64());
-        if let Some(n) = got {
-            if best.is_none_or(|b| n < b.0) {
-                best = Some((n, k));
-            }
-        }
-    }
-    let Some((n, k)) = best else {
-        let count: usize = loops.iter().map(|l| l.len()).sum();
-        say!("  no fit: {} charts, margins {:.3?}, {count} stations, rings {}, first {:.3?}", charts.len(), charts.iter().map(|c| c.0).collect::<Vec<_>>(), loops.len(), loops[0][0]);
-        return None;
-    };
     // Many small nets are read faster than a large one. A fit ten times
     // nearer takes some three times the controls.
     let cap = if depth > 3 { 1200 } else { 8000 };
-    if n > cap / 2 {
-        say!("  a net of {n} and more is divided");
-        return None;
+    let most = (cap / 2).min(2500);
+    let mut best: Option<(usize, usize)> = None;
+    for (k, r) in regions.iter().enumerate() {
+        let got = r.trial(10. * tol, best.map_or(most, |b| b.0));
+        if let Some(n) = got.filter(|n| best.is_none_or(|b| *n < b.0)) {
+            best = Some((n, k));
+        }
     }
-    let Some((fit, _)) = regions[k].fit(tol, cap).map(|x| finer(&regions[k], x, tol)) else {
-        say!("  chart {k} fails its full fit");
-        return None;
-    };
-    say!("  leaf {}x{}", fit.bases[0].len(), fit.bases[1].len());
+    // Fibres can mislead where the net itself fits. That takes long to find
+    // out, so it is left until few divisions remain.
+    let k = best.map(|b| b.1).or_else(|| (0..regions.len()).find(|&k| depth < 3 && regions[k].fit(10. * tol, most).is_some()))?;
+    let (fit, _) = regions[k].fit(tol, cap).map(|x| finer(&regions[k], x, tol))?;
     let c: &Chart = &charts[k].1;
     Some(Leaf { piece: piece.clone(), sheet: Sheet::Fitted(fit), size: c.size, origin: c.origin, rows: c.rows, view: None })
 }
@@ -539,9 +501,7 @@ fn ring_start(rings: &[Ring], used: usize) -> usize {
 
 /// Fit a region, dividing until every part has one chart.
 pub fn solve(m: &Material, arcs: &mut Arcs, piece: Piece, tol: f64, depth: usize) -> Result<Vec<Leaf>, String> {
-    let clock = crate::util::clock::Instant::now();
     let got = attempt(m, arcs, &piece, tol, depth);
-    say!("SPENT {} {:?} depth {depth} {:?}", match &got { Trial::Leaf(l) if l.view.is_some() => "view", Trial::Leaf(_) => "leaf", Trial::Folds(_) => "folds", Trial::Fails => "fails" }, clock.elapsed().as_secs_f64(), piece.generator);
     let folds = match got {
         Trial::Leaf(leaf) => return Ok(vec![leaf]),
         Trial::Folds(seen) => Some(seen),
@@ -570,17 +530,6 @@ const DEEP: usize = 5;
 fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, folds: Option<bool>) -> Result<Vec<Leaf>, String> {
     let folded = folds.is_some();
     let name = format!("{:?}", piece.generator);
-    for r in &piece.rings {
-        let f = m.flatten(arcs, r);
-        let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-        for a in &f {
-            for k in 0..3 {
-                lo[k] = lo[k].min(a.args[k]);
-                hi[k] = hi[k].max(a.args[k]);
-            }
-        }
-        say!("{name} ring {} from {:.3?} to {:.3?} box {lo:.3?} {hi:.3?}", f.len(), f[0].args, f[f.len() - 1].args);
-    }
     if depth == 0 {
         return Err(format!("{name}: no chart at the last division"));
     }
@@ -626,7 +575,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             m.flatten(arcs, r).iter().map(|a| base + a.used).collect::<Vec<_>>()
         })
         .collect();
-    let mut levels: Vec<(usize, V, f64, f64)> = vec![];
+    let mut levels: Vec<(V, f64, f64)> = vec![];
     let wound = piece.rings.iter().find_map(|r| winds(m, &m.flatten(arcs, r)));
     for (axis, n) in normals.into_iter().enumerate() {
         if wound.is_some_and(|(k, _)| k != axis) {
@@ -635,22 +584,21 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         let h = args.iter().map(|x| (0..3).map(|k| n[k] * x[k] * size[k]).sum::<f64>());
         let (lo, hi) = h.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
         if hi - lo > 1e-6 {
-            levels.extend((1..24).map(|i| i as f64 / 24. + 0.0037).map(|f| (axis, n, lo + f * (hi - lo), f)));
+            levels.extend((1..24).map(|i| i as f64 / 24. + 0.0037).map(|f| (n, lo + f * (hi - lo), f)));
         }
     }
     // About a pinch the sheet's normal turns half round. It is parted
     // through the pinch itself.
     if folded {
         let worst = (0..args.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
-        say!("{name} pinched {:.1e} at {:.4?} {:.5?}", rates[worst], flat[worst].world, args[worst]);
         for (axis, n) in normals.into_iter().enumerate() {
             if wound.is_none_or(|(k, _)| k == axis) {
                 let c = (0..3).map(|k| n[k] * args[worst][k] * size[k]).sum();
-                levels.push((axis, n, c, 0.5));
+                levels.push((n, c, 0.5));
                 // Or a small neighbourhood of it is cut off.
                 let l = args.iter().map(|x| ((0..3).map(|k| n[k] * x[k] * size[k]).sum::<f64>() - c).abs()).fold(0., f64::max);
                 for f in [0.01, 0.03, 0.1, 0.2] {
-                    levels.extend([(axis, n, c + f * l, 0.5), (axis, n, c - f * l, 0.5)]);
+                    levels.extend([(n, c + f * l, 0.5), (n, c - f * l, 0.5)]);
                 }
             }
         }
@@ -675,14 +623,14 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
                     let toward = |v: &[V], i: usize| normalised(sub(v[i], v[0]));
                     if let (Some(a), Some(b)) = (toward(&x, i), toward(&y, j)) {
                         if let Some(n) = normalised(sub(a, b)) {
-                            levels.push((normals.len(), n, dot(n, x[0]), 0.5));
+                            levels.push((n, dot(n, x[0]), 0.5));
                         }
                     }
                 }
             }
         }
     }
-    for (axis, way, c, f) in levels {
+    for (way, c, f) in levels {
         let n = way;
         let h: Vec<f64> = args.iter().map(|x| (0..3).map(|k| n[k] * x[k] * size[k]).sum()).collect();
         {
@@ -734,10 +682,10 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
                 } else {
                     gain + 3. * seen
                 };
-                order.push((score, axis, way, c, f));
+                order.push((score, way, c));
                 continue;
             }
-            order.push((10. * apart as f64 + x.min(y) + 0.1 * x.max(y) + 0.1 * f.min(1. - f), axis, n, c, f));
+            order.push((10. * apart as f64 + x.min(y) + 0.1 * x.max(y) + 0.1 * f.min(1. - f), n, c));
         }
     }
     order.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -757,7 +705,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         && over.windows(2).any(|w| w[1] > w[0] + 1 && distance(flat[w[0]].world, flat[w[1]].world) < 0.01);
     let mut clear: Option<(f64, _, _)> = None;
     let most = if pleat { 200 } else { 40 };
-    for (&(score, axis, n, c, f), least) in widths.iter().flat_map(|w| order.iter().take(most).map(move |o| (o, *w))) {
+    for (&(_, n, c), least) in widths.iter().flat_map(|w| order.iter().take(most).map(move |o| (o, *w))) {
         arcs.cuts.truncate(base);
         let Some(rings) = piece.divide(m, arcs, size, n, c) else { continue };
         if !pairs.is_empty() && rings.iter().map(|r| doubled(std::slice::from_ref(r)).len()).sum::<usize>() >= pairs.len() {
@@ -781,25 +729,22 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             let own: Vec<f64> = parts.iter().filter(|p| p.rings.iter().any(|r| pleated(&m.flatten(arcs, r)))).map(round).collect();
             let cost = 1e3 * own.len().saturating_sub(1) as f64 + own.iter().fold(0., |a: f64, b| a.max(*b));
             if clear.as_ref().is_none_or(|c| cost < c.0) {
-                clear = Some((cost, (score, axis, f, parts), arcs.cuts[base..].to_vec()));
+                clear = Some((cost, parts, arcs.cuts[base..].to_vec()));
             }
             continue;
         }
-        found = Some((score, axis, f, parts));
+        found = Some(parts);
         break;
     }
-    if let Some((cost, x, cuts)) = clear {
-        say!("{name} clear of its pleat at {cost:.3}");
+    if let Some((_, x, cuts)) = clear {
         arcs.cuts.truncate(base);
         arcs.cuts.extend(cuts);
         found = Some(x);
     }
-    let Some((score, axis, f, parts)) = found else {
+    let Some(parts) = found else {
         arcs.cuts.truncate(base);
         return Err(format!("{name}: no level divides the region"));
     };
-    let sizes: Vec<usize> = parts.iter().map(|p| p.rings.iter().map(|r| m.flatten(arcs, r).len()).sum()).collect();
-    say!("{name} divided across {axis} at {f:.2} into {sizes:?} score {score:.3} depth {depth}");
     let mut out = vec![];
     for p in parts {
         out.extend(solve(m, arcs, p, tol, depth - 1)?);
