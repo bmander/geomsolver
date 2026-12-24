@@ -8,7 +8,7 @@ use fixtures::{gear, motions::{cradle_roll, Observer}, tools::{indexed_ring, len
 use gcs_core::brep::{export, mesh, props};
 use gcs_core::program::Elaborated;
 use gcs_core::solid::export::Stage;
-use gcs_core::space::{cross, norm, sub};
+use gcs_core::space::{cross, dot, norm, sub};
 
 type V = [f64; 3];
 
@@ -118,7 +118,9 @@ fn the_native_refusals_are_refused_by_name() {
 }
 
 /// **The bevel pair whole measures what the native route's did**, 9141.979353 and 20284.109756 mm³
-/// (recorded of it before it was retired), and the hypoid 25 mm off is built with it.
+/// (recorded of it before it was retired), and the hypoid 25 mm off is built with it.  With no tolerance
+/// stated the sheets are held to the gross bars alone, and it is these figures that are off, the native
+/// route's nearer: `the_spaces_converge_on_the_fields_own_measure`.
 #[test]
 fn the_members_whole_measure_what_the_native_route_built() {
     let bevel = gear::read(&gear::bevel(&gear::source()));
@@ -130,4 +132,45 @@ fn the_members_whole_measure_what_the_native_route_built() {
     }
     let hypoid = gear::read(&gear::one_space(&gear::design(&gear::source(), 25., 12.5, 25.)));
     for member in ["pinion", "gear"] { built(&hypoid, &format!("pair.{member}.body")); }
+}
+
+/// **Held to a tolerance the bevel pair's tooth spaces converge on the cut's own measure**, read by neither
+/// kernel: a plain mesh's volume, each facet put right by how far the drawing's material field says the
+/// boundary stands from it.  That is 120.7105 and 117.1378 mm³, read to the mesh's own square; the native
+/// route's were 120.708817 and 117.137321, and with no tolerance this kernel's are 120.674805 and
+/// 117.132026, held to the gross bars alone.
+#[test]
+fn the_spaces_converge_on_the_fields_own_measure() {
+    use gcs_core::solid::{accuracy, export::Tolerance};
+    let e = gear::read(&gear::one_space(&gear::bevel(&gear::source())));
+    assert_eq!(gcs_core::solid::cad::millimetres(&e.sketch), 1.);
+    for member in ["pinion", "gear"] {
+        let body = fixtures::solid(&e, &format!("pair.{member}.body"));
+        let blank = e.sketch.exact_solid(fixtures::solid(&e, &format!("pair.{member}_blank.material"))).unwrap();
+        let whole = props::volume(&blank.brep) / blank.mm.powi(3);
+        let meter = accuracy::Meter::read(&e.sketch, body, accuracy::Options::in_units(1.)).unwrap();
+        // the space `solid` leaves, and the same by the field from a mesh of it
+        let read = |tolerance: Option<f64>| {
+            let tolerance = tolerance.map(|t| Tolerance::new(t).unwrap());
+            let (made, _) = saying(|say| export::exact(&e.sketch, body, None, tolerance, say));
+            let solid = made.unwrap().solid;
+            let flat = mesh::mesh(&solid, 2e-3, 0.1).unwrap().triangles();
+            let facets: Vec<[V; 3]> = flat.chunks_exact(9)
+                .map(|t| std::array::from_fn(|i| std::array::from_fn(|k| t[3 * i + k]))).collect();
+            let o = facets[0][0];
+            let part = gcs_core::par::map(&facets, |[a, b, c]| {
+                let n = cross(sub(*b, *a), sub(*c, *a));
+                let off: f64 = [[4., 1., 1.], [1., 4., 1.], [1., 1., 4.]].iter()
+                    .map(|w| meter.field(std::array::from_fn(|k| (w[0] * a[k] + w[1] * b[k] + w[2] * c[k]) / 6.))).sum();
+                dot(sub(*a, o), n) / 6. - norm(n) * off / 6.
+            });
+            [whole - props::volume(&solid), whole - part.iter().sum::<f64>()]
+        };
+        let ([gross, by_gross], [fine, by_fine]) = (read(None), read(Some(1e-4)));
+        eprintln!("{member}: {gross:.6} mm³, the field's {by_gross:.6}; at 0.1 µm {fine:.6}, the field's {by_fine:.6}");
+        // the field's measure is the drawing's, whichever solid's mesh it is read from
+        assert!((by_gross - by_fine).abs() < 5e-4, "{member}: {by_gross} against {by_fine}");
+        assert!((fine - by_fine).abs() < 1e-3, "{member}: {fine} against {by_fine}");
+        assert!((gross - by_fine).abs() < 0.05, "{member}: {gross} against {by_fine}");
+    }
 }
