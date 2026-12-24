@@ -423,24 +423,79 @@ fn on_body(b: &Brep,m: &Meeting,x: Rolled,tol: f64) -> Result<Rolled,KernelError
     Ok(x)
 }
 
+/// **No sharp edge of a side's faces runs into the strip the ball rolled over** (#948): between the
+/// crease and each contact a side goes on, across tangent seams alone, so an edge of its faces
+/// inside `x`'s own faces there is one the ball meets, or rolls past onto a face that is not there —
+/// a pocket in the wall under a boss's foot, its contact carried on over the wall's plane as if it
+/// were whole. Refused as `holds_ball` refuses it of a run no seam crosses. The piece as cut off at
+/// its ends is what is read, so nothing past an end counts.
+fn over_no_edge(b: &Brep,m: &Meeting,chain: &[usize],x: Rolled,tol: f64) -> Result<Rolled,KernelError> {
+    let bar = 10.*tol.max(1e-7*b.size());
+    let located = super::super::query::Located::new(&x.piece,bar);
+    // the side's faces: from the crease's, across tangent seams
+    let mut side: Vec<usize> = chain.iter().flat_map(|&e| m.by[e].iter().copied()).collect();
+    side.sort_unstable();
+    side.dedup();
+    let sharp = |e: usize| match m.by[e][..] { [f,g] if f != g => !super::overrun::seam(b,e,f,g),_ => false };
+    let mut i = 0;
+    while i < side.len() {
+        for c in b.faces()[side[i]].loops.iter().flatten() {
+            let e = c.edge.index();
+            if chain.contains(&e) || matches!(b.edges()[e].curve,EdgeCurve::Degenerate) || sharp(e) { continue }
+            for &g in &m.by[e] { if !side.contains(&g) { side.push(g) } }
+        }
+        i += 1;
+    }
+    let covers = |p: V| x.piece.faces().iter().enumerate().any(|(i,f)|
+        distance(f.surface.point(f.surface.inverse(p)),p) <= bar && located.face_place(i,p) == super::super::query::Place::In);
+    // (read every sixteenth of a radius along an edge, and only within the ball's reach of its spine)
+    let spine: Vec<V> = (0..=256).map(|i| x.spine.point(i as f64/256.)).collect();
+    let grow = x.reach+x.r+bar;
+    let [lo,hi] = [(f64::min as fn(f64,f64) -> f64,-grow),(f64::max,grow)].map(|(most,give)|
+        [0,1,2].map(|k| spine.iter().map(|p| p[k]).reduce(most).unwrap()+give));
+    let near = |p: V| (0..3).all(|k| lo[k] <= p[k] && p[k] <= hi[k]);
+    for &f in &side {
+        for c in b.faces()[f].loops.iter().flatten() {
+            let e = c.edge.index();
+            let ed = &b.edges()[e];
+            if chain.contains(&e) || matches!(ed.curve,EdgeCurve::Degenerate) || !sharp(e) { continue }
+            let at = |i: usize,n: usize| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*i as f64/n as f64,b.vertices());
+            let long: f64 = (0..32).map(|i| distance(at(i,32),at(i+1,32))).sum();
+            let n = ((16.*long/x.r).ceil() as usize).clamp(64,1<<14);
+            for i in 1..n {
+                let p = at(i,n);
+                if near(p) && covers(p) {
+                    let across = m.by[e].iter().copied().find(|&g| g != f).unwrap_or(f);
+                    return Err(KernelError::failed(format!("the ball of {}, of radius {}, is larger than `{}` can hold: `{}` ends at \
+                        its edge with `{}` at {p:.4?}, short of where the ball touches it",m.names,x.r,b.faces()[f].name.joined(),
+                        b.faces()[f].name.joined(),b.faces()[across].name.joined())).at(Witness::Point(p)).of(About::Face(f)))
+                }
+            }
+        }
+    }
+    Ok(x)
+}
+
 /// `roll` along a smooth crease (`rolled_along`), and one a face cuts off at both its ends, or that
 /// closes round a loop, with each
 /// side's contact and crease walked over their faces apart (`apart`): first where the ball stands on
 /// another face than the crease's own over an end, and where `rolled_along` refuses it.
 pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
-    if !(crease.closed || crease.cut == [true,true]) { return rolled_along(b,m,crease,r,tol) }
+    let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
+    let clear = |x: Rolled| over_no_edge(b,m,&chain,x,tol);
+    if !(crease.closed || crease.cut == [true,true]) { return rolled_along(b,m,crease,r,tol).and_then(clear) }
     let parted = apart::parted(b,m,&crease,r,tol);
     // (round a loop nothing is cut off it, so whatever builds it is held to the body: with the
     // crease touching a seam and not crossing it, `rolled_along` went on over the wall's surface
     // run on past it)
-    let held = |x: Rolled| if crease.closed { on_body(b,m,x,tol) } else { Ok(x) };
+    let held = |x: Rolled| clear(x).and_then(|x| if crease.closed { on_body(b,m,x,tol) } else { Ok(x) });
     let apart = || apart::roll(b,m,&crease,r,tol).and_then(held);
     if parted {
-        if let Ok(rolled) = apart() { return Ok(rolled) }
+        match apart() { Ok(rolled) => return Ok(rolled),Err(why) if !why.about.is_empty() => return Err(why),Err(_) => {} }
     }
     // (what neither builds is refused as the crease's own construction says it)
     rolled_along(b,m,crease.clone(),r,tol).and_then(held)
-        .or_else(|refused| if parted { Err(refused) } else { apart().map_err(|_| refused) })
+        .or_else(|refused| if parted || !refused.about.is_empty() { Err(refused) } else { apart().map_err(|_| refused) })
 }
 
 fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {

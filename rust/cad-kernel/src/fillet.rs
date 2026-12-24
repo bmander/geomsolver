@@ -1039,11 +1039,14 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
     // on across in another section than the crease's vertex, the run is the whole smooth crease;
     // one cut off by a face or closing round a loop (#1154 item 2) for `roll` alone (`turns`), and
     // where `roll_on` refuses it, the run's own construction as before
+    // (a face it found too short for the ball is what the run going on over a seam is refused by)
+    let mut too_large: Option<KernelError> = None;
     if wedge.is_empty() {
         if let Some(crease) = smooth::carried(b,&m,r,tol) {
             if !crease.whole() { return smooth::roll_on(b,&m,crease,r,tol) }
             if turns.is_some() {
-                if let Ok(rolled) = smooth::roll_on(b,&m,crease,r,tol) { return Ok(rolled) }
+                match smooth::roll_on(b,&m,crease,r,tol) { Ok(rolled) => return Ok(rolled),
+                    Err(why) => too_large = (!why.about.is_empty()).then_some(why) }
             }
         }
     }
@@ -1089,6 +1092,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
         // must stand on the seam too, or no one section joins this run to the next
         let section = |k: usize,f: usize,leaving: V| -> Result<Cut,KernelError> {
             ball_section(b,&uses,&sides_faces[k],f,v,(c,[toward(0,c),toward(1,c)],r),k,leaving,tol,&names())
+                .map_err(|e| too_large.clone().unwrap_or(e))
         };
         // (where the run turns at a shallow crease and goes on, `turning`'s, it is cut off at the
         // mitre there, the next run's piece taking on from it)

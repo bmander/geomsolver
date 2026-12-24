@@ -216,3 +216,31 @@ fn a_closed_foot_whose_ball_runs_off_the_body_is_refused() {
         for x in [A-R-9.1,A-R-8.9] { round(x,13.,9.,2.5).unwrap(); }
     }
 }
+
+/// **A face that ends under the ball between a crease's two ends** is refused, not rolled over: a
+/// pocket in the wall beside the boss's foot, its near edge short of where the ball would touch the
+/// wall (14.28 off the boss's axis). The ball rests on that edge there, its section beside a pocket
+/// from 13.3 of area 0.696, and the wall run on over the pocket gave 1.010: the foot came out as if
+/// the wall were whole. Over the wall and its rim alone (0), and with the contact round the corner
+/// (49.5). A pocket the ball stands clear of leaves the round what it was.
+#[test]
+fn a_pocket_under_the_ball_between_its_creases_ends_is_refused() {
+    let body = housing();
+    let pocket = |near: f64,far: f64| {
+        let (a,z) = (near.min(far),near.max(far));
+        let c = [[a,B-3.],[z,B-3.],[z,B+5.],[a,B+5.]];
+        let line = |i: usize| ProfileEdge::Line {a:[c[i][0],c[i][1],6.],b:[c[(i+1)%4][0],c[(i+1)%4][1],6.]};
+        let plan = Profile {names:vec![],origin:[0.,0.,6.],normal:[0.,0.,1.],loops:vec![(0..4).map(line).collect()]};
+        combined(&body,&prism(&plan,0.,8.).unwrap(),Op::Cut,0.).unwrap()
+    };
+    for (x,side) in [(0.,1.),(49.5,-1.)] {
+        rounded_at(&pocket(x+side*14.4,x+side*21.),x,Op::Union);
+        let cut = pocket(x+side*13.3,x+side*21.);
+        for (op,from) in [(Op::Union,0.),(Op::Cut,-5.)] {
+            let post = prism(&disc([x,B,from],[0.,0.,1.],POST),0.,H+10.).unwrap();
+            let whole = named(combined(&cut,&post,op,0.).unwrap());
+            let said = roll(&whole,[x,B-POST,H],BALL,tolerance(whole.size())).unwrap_err().to_string();
+            assert!(said.contains("can hold: `face"),"at {x}: {said}");
+        }
+    }
+}

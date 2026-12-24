@@ -472,6 +472,13 @@ contacts lie on the body's faces all the way round, or the round is refused — 
 the wall's foot, or a crease that touches a seam without crossing it, whose contact went on over the
 wall's surface run on past the seam (a hole's rim there 3% too small).
 
+**A smooth crease's round lies on faces that are there** (`smooth::over_no_edge`, #948): an edge of a
+side's faces, no tangent seam, that runs into the strip between the crease and a contact is a face
+ending under the ball, and refused as such, whichever construction built the piece — a pocket in the
+wall beside a boss's foot was rolled over as if the wall were whole. Read of the piece as cut off at
+its ends, so nothing past an end counts. Gate:
+`seams_apart::a_pocket_under_the_ball_between_its_creases_ends_is_refused`.
+
 **Not built this way:** a crease that comes to nothing, or touches a seam without crossing it, a side in pieces of one surface, a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before.
 

@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A round along a crease that runs on across seams is refused where a face of
+  its side ends under the ball between the crease's ends (a pocket in the wall
+  beside a boss's foot). It was built as if the face were whole.
 - A round along a crease that closes on itself is built where the ball touches
   other faces than the crease runs along (a pin's foot beside a housing's
   corner), and one whose ball runs off the body there is refused. Both were
