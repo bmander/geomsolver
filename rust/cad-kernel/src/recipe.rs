@@ -866,7 +866,7 @@ impl Node {
         let (o,a) = (origin,scale(axis,1./norm(axis)));
         let on = |p: V| norm(cross(sub(p,o),a)) <= tol;
         let mut found: Option<(V,f64)> = None;
-        for e in Profile::of(profile)?.loops.iter().flatten() {
+        for e in Profile::of(profile)?.recognised().loops.iter().flatten() {
             match *e {
                 ProfileEdge::Line {a: p,b: q} => if !on(p) || !on(q) { return Ok(None) },
                 ProfileEdge::Arc {frame,r,..} => {

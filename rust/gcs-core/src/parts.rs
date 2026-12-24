@@ -309,7 +309,11 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
                         "`{word}` states `{}`, a fact about what it is given and not about \
                          anything it makes (in `{instance}`): state it where those are given, or \
                          as a relation word", text(c)),
-                    true => past("states", &text(c), &beside),
+                    // two points made one in space where one is an origin of another view: the
+                    // row past them is the third a point of this view cannot take
+                    true => past("states", &text(c), &beside) + &(c.kind == CKind::Coincident3)
+                        .then(|| crate::program::origin_of_another(sk, &c.entities(), &named))
+                        .flatten().unwrap_or_default(),
                 };
                 out.push(Diag::new(Code::E109, site.span, Some(site.stmt), message));
             }

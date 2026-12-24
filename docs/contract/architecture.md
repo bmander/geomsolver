@@ -200,7 +200,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `drawing::Loaded` (none there, a text, or why one there does not read), the drawing's error
   names the module and why — rather than a farther file or the library's copy standing in for it
   (`a_module_file_is_read_lossily_if_an_exchange_file_and_said_if_it_does_not_read`). It **invents no wording**: a per-document line is `diagnose::summary`, a
-  culprit is `io::describe_with` (`SourceMap` names, never `P0`; the app uses `gcs_elab_describe`),
+  culprit is `io::describe_with` (`SourceMap` names, never `P0`; the app uses `gcs_elab_describe`; a set of rows holding
+  some of a defined word's and not all names the row, `io::describe_among`, #529),
   `--json` is `report::*_json`.
   **Where a name landed is part of the report**: `report::positions` zips `EntKind::scalar_names`
   against `Sketch::entity_params` (`hinge.x`, `base.r`); `--where NAME` filters it (a name and
@@ -293,7 +294,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   does not evaluate is left out, said against the picture with its solid's name (a field
   mesher's refusal names it, `EvaluatedSolid::of_field`), and the run exits 1 with the picture
   written: a picture missing a part is never taken for the whole
-  (`a_picture_missing_a_solid_fails_naming_it`).  An object drawn from its field or its facet
+  (`a_picture_missing_a_solid_fails_naming_it`).  An object with no material is no failure of the
+  picture's (#1056): it is said against it, naming the statement that emptied it as an export of it
+  does (`brep::export::empty_drawn`), the exit unchanged, and refuses the picture, in those words
+  and not a section's, only where nothing else is drawn
+  (`a_picture_of_an_empty_solid_says_what_emptied_it`).  An object drawn from its field or its facet
   term, not its exact build — a round its gate refuses, a shell whose cavity no construction
   builds — is in the picture and said against it as not built, in the core's words
   (`EvaluatedSolid::unbuilt`, `report::unbuilt_text`, solids.md; #762), the exit unchanged —

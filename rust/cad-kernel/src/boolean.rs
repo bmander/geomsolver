@@ -148,6 +148,17 @@ struct Arranged<'a> {
     /// The meetings known by construction (the operands' own, `Brep::given`, and those given with
     /// them), laid with no search and handed on with what is built.
     given: Vec<Given>,
+    /// Where two faces' surfaces touch to a higher order than the second, if the march of a meeting
+    /// was refused there and read past (`blamed`).
+    osculating: Option<super::ssi::Shallow>,
+}
+
+/// **An arrangement that does not close beside a touch no road reads says so** (#717): the branches
+/// of a meeting through a touch of a higher order than the second, read past the march's refusal
+/// there, may be taken one for another, and what comes of it is an open face or two cells joined.
+/// The refusal is then that touch's, its surfaces and its point, not the open face's.
+fn blamed(e: KernelError,osculating: &Option<super::ssi::Shallow>) -> KernelError {
+    match osculating { Some(s) => s.clone().into(),None => e }
 }
 
 /// **Which faces of an arrangement lie on one surface** (#961): the index each face's surface was
@@ -680,7 +691,7 @@ pub fn boolean(a: &Brep,b: &Brep,op: Op,tol: f64) -> Result<Brep,KernelError> {
 fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol) -> Result<(Brep,Known),KernelError> {
     // touches laid as edges, so the complex is split along them as any arrangement is, and every
     // meeting's edge taken back out of the result where a face is kept on both sides of it (`heal`)
-    let Arranged {solids,located,pool,out,met,pieces,clear,surfaces,given} = arrange(&[a,b],known,&[],tol)
+    let Arranged {solids,located,pool,out,met,pieces,clear,surfaces,given,osculating} = arrange(&[a,b],known,&[],tol)
         .map_err(|e| e.during("arrangement"))?;
     // the faces of the complex the two part space into (#735 A4): every piece but those with no
     // inside and those a coincident piece of A stands for, each with what it is known by — its box
@@ -820,9 +831,9 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol) -> Res
                         }
                     }
                     let f = &c.b.faces()[f];
-                    return Err(KernelError::failed(format!("a shell of the arrangement is kept on one side of a {}{} and dropped on another: \
-                        two of its cells joined round an edge",f.surface.kind(),if f.name.is_empty() { String::new() } else { format!(" (`{}`)",f.name) }))
-                        .during("selection"))
+                    let joined = KernelError::failed(format!("a shell of the arrangement is kept on one side of a {}{} and dropped on another: \
+                        two of its cells joined round an edge",f.surface.kind(),if f.name.is_empty() { String::new() } else { format!(" (`{}`)",f.name) }));
+                    return Err(blamed(joined,&osculating).during("selection"))
                 }
                 _ => {}
             }
@@ -1568,7 +1579,8 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     let split = Split {pieces_of,out,rep,gone};
     crate::util::meter::go_on()?;
     // 5. each face split by what lies on it, traced in its parameters
-    let pieces = arr.faces_split(&meetings,&split)?;
+    let osculating = arr.osculating();
+    let pieces = arr.faces_split(&meetings,&split).map_err(|e| blamed(e,&osculating))?;
     arr.say.arranged();
     // each edge a meeting laid, where no piece of an operand's own edge is merged into it (the
     // operands' edges are the first working edges)
@@ -1579,7 +1591,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     }
     let Arrangement {solids,located,pool,clear,surface_of,shared,tol,..} = arr;
     let surfaces = Surfaces {of:surface_of,shared,tol};
-    Ok(Arranged {solids,located,pool,out:split.out,met,pieces,clear,surfaces,given})
+    Ok(Arranged {solids,located,pool,out:split.out,met,pieces,clear,surfaces,given,osculating})
 }
 
 /// **The working state `arrange`'s phases share**: the two solids and where each face lies, the
@@ -1612,6 +1624,8 @@ struct Arrangement<'a> {
     /// Each surface class's sheet cut down to the part its faces use (`traced_on`), cut the first
     /// time a meeting on it is traced; none where it is no sheet's or the part is the whole net.
     traced_on: std::sync::Mutex<BTreeMap<usize,Option<Surface>>>,
+    /// Each march refused beside a touch of a higher order than the second (`blamed`).
+    refused: std::sync::Mutex<Vec<super::ssi::Shallow>>,
     say: Narration,
     /// Which two faces are met (a trim's, `trimmed`): every two whose boxes meet where none.
     meet: Option<Meet<'a>>,
@@ -1689,7 +1703,7 @@ impl<'a> Arrangement<'a> {
         let reach = Sides::new(n,|s| boxes[s].iter().fold(super::geom::EMPTY,|mut r,b| { super::geom::widen(&mut r,*b); r }));
         let clear = Sides::new(n,|s| boxes[s].iter().map(|bx| solids.all().all(|o| o == s || !overlap(bx,&reach[o],near))).collect::<Vec<_>>());
         Arrangement {solids,located,pool,edges,cuts,first_edge,boxes,reach,clear,tol,pad,near,
-            shared:Default::default(),surface_of:BTreeMap::new(),traced_on:Default::default(),say:Narration::new(),meet:None}
+            shared:Default::default(),surface_of:BTreeMap::new(),traced_on:Default::default(),refused:Default::default(),say:Narration::new(),meet:None}
     }
 
     /// **The index of operand `s`'s face `fi`'s surface among the arrangement's** (`meeting::Shared`,
@@ -2897,8 +2911,20 @@ impl<'a> Arrangement<'a> {
             let on = &crossings.on_face;
             ([side(a,fa),side(b,fb)],on[ob][fb].iter().chain(&on[oa][fa]).map(|&v| self.pool.pts[v as usize]).collect())
         };
-        super::meeting::marched(None,self.tol,past_inputs,&mut |ridged,past| self.traced_meeting_with(faces,crossings,known,ridged,past,bx,searches))
-            .map(|(traced,_)| traced)
+        super::meeting::marched(None,self.tol,past_inputs,&mut |ridged,past| {
+            let met = self.traced_meeting_with(faces,crossings,known,ridged,past,bx,searches);
+            if let Err(super::meeting::Unmarched::Shallow(s)) = &met {
+                if s.osculating { self.refused.lock().unwrap_or_else(|e| e.into_inner()).push(s.clone()) }
+            }
+            met
+        }).map(|(traced,_)| traced)
+    }
+
+    /// The march refused beside a touch of a higher order than the second, the first by its point
+    /// where there are several (whichever core found it).
+    fn osculating(&self) -> Option<super::ssi::Shallow> {
+        let refused = self.refused.lock().unwrap_or_else(|e| e.into_inner());
+        refused.iter().min_by(|x,y| (0..3).map(|k| x.at[k].total_cmp(&y.at[k])).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal)).cloned()
     }
 
     /// `traced_meeting`'s march, the branches a ridge holds (`ridged`) known before it: each a curve

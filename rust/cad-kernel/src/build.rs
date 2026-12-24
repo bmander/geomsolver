@@ -136,6 +136,22 @@ impl Profile {
         Ok(Section {origin:w.plane_origin(self.origin.map(|x| x*scale),self.normal),normal:self.normal,loops})
     }
 
+    /// **The profile with each spline that is a circle's arc as that arc** (#718,
+    /// `BSpline::circular_arc`), whatever sweeps it: a rational quadratic or cubic whose weights make
+    /// it round is a cylinder's, a cone's, a torus's or a ball's section, and as a spline its sheet's
+    /// every meeting was traced and fitted. The same points under the same names, the arc by its
+    /// angle; a loop of one such spline closing is the whole circle.
+    pub(crate) fn recognised(&self) -> std::borrow::Cow<'_,Profile> {
+        let n = unit(self.normal);
+        let mut out = std::borrow::Cow::Borrowed(self);
+        for (l,edges) in self.loops.iter().enumerate() { for (k,e) in edges.iter().enumerate() {
+            let ProfileEdge::Spline(b) = e else { continue };
+            let Some((frame,r,angle)) = b.circular_arc(n) else { continue };
+            out.to_mut().loops[l][k] = ProfileEdge::Arc {frame,r,span:(angle < TAU || edges.len() > 1).then_some([0.,angle])};
+        } }
+        out
+    }
+
     /// A length the profile's tolerances are taken against.
     fn size(&self) -> f64 {
         let mut s: f64 = 0.;
@@ -278,6 +294,7 @@ fn on_plane() -> Pcurve { Pcurve::Inverse {a:[0.;2],b:[0.;2]} }
 
 /// The profile swept along its normal from `from` to `to` (ordinates along the normal).
 pub fn prism(p: &Profile,from: f64,to: f64) -> Result<Brep,KernelError> {
+    let p = &*p.recognised();
     let (h0,h1) = (from.min(to),from.max(to));
     if !(h1 > h0) { return Err(KernelError::failed("a prism of no depth")) }
     let n = unit(p.normal);
@@ -358,6 +375,7 @@ const PARTING: &str = "#parting";
 /// that is one curve closing with no corner — an ellipse, a spline round on itself — is drafted by
 /// its exact parallels (`drafted_round`); a spline among other sides is not drafted yet.
 pub fn drafted(p: &Profile,from: f64,to: f64,draft: f64) -> Result<Brep,KernelError> {
+    let p = &*p.recognised();
     if draft == 0. { return prism(p,from,to) }
     let (h0,h1) = (from.min(to),from.max(to));
     if !(h1 > h0) { return Err(KernelError::failed("a prism of no depth")) }
@@ -690,7 +708,7 @@ fn movements(p: &Profile) -> Result<(Vec<Vec<Seg>>,Vec<Vec<Moving>>),KernelError
 /// meet, or the sides go on tangent — so that a section between two is their blend, as a drafted
 /// tool's sections are read (`swept::cutter`); not where an arc meets a side at an angle (a conic).
 pub(crate) fn corners_move_straight(p: &Profile) -> Result<bool,KernelError> {
-    Ok(movements(p)?.1.iter().flatten().all(|m| matches!(m,Moving::Straight {..})))
+    Ok(movements(&p.recognised())?.1.iter().flatten().all(|m| matches!(m,Moving::Straight {..})))
 }
 
 /// The profile moved `d` into its material, each side along its own normal (#245): a line moved
@@ -702,6 +720,7 @@ pub(crate) fn corners_move_straight(p: &Profile) -> Result<bool,KernelError> {
 /// their ends as two lines' are. Refused for a spline, a side the move takes to nothing, and a
 /// corner whose moved sides part.
 pub fn offset(p: &Profile,d: f64) -> Result<Profile,KernelError> {
+    let p = &*p.recognised();
     if d == 0. { return Ok(p.clone()) }
     let (walks,moving) = movements(p)?;
     offset_with(p,&walks,&moving,d)
@@ -741,6 +760,7 @@ fn said(name: &str) -> String { if name.is_empty() { "a side".into() } else { fo
 /// `offset` refuses it, for a profile the rule does not move at all (a spline, an exact curve, a
 /// walk turning straight back).
 pub fn drafted_away(p: &Profile,reach: f64,taper: f64) -> Result<Option<(String,f64)>,KernelError> {
+    let p = &*p.recognised();
     let (walks,moving) = movements(p)?;
     Ok(away_with(p,&walks,&moving,reach,taper))
 }
@@ -809,6 +829,7 @@ enum Swept { Axis,Disk,Cylinder,Cone,Sphere,Torus,Spline }
 /// The profile turned about the line through `origin` along `axis` by `angle` (right-handed; a
 /// negative angle turns the other way, and anything past a turn is a whole one).
 pub fn revolve(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelError> {
+    let p = &*p.recognised();
     let z = scale(unit(axis),angle.signum());
     let theta = angle.abs().min(TAU);
     if !(theta > 0.) { return Err(KernelError::failed("a revolution through no angle")) }
@@ -1768,6 +1789,7 @@ pub fn sheet(net: crate::nurbs::Net) -> Result<Brep,KernelError> {
 /// a sheet of one planar face, bounded by the profile's edges exactly, to be sewn to others
 /// (`sew::sewn`) as a disc closes a cone's side.
 pub fn face(p: &Profile) -> Result<Brep,KernelError> {
+    let p = &*p.recognised();
     let n = unit(p.normal);
     if !n.iter().all(|x| x.is_finite()) { return Err(KernelError::failed("a face's profile has no normal")) }
     let plane = Frame::about(p.origin,n);
