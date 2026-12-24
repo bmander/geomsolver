@@ -1406,12 +1406,14 @@ impl<'h> Seeds<'h> {
 /// origin — worked out in statement order, which along a chain is the walk's.  So a chain of
 /// steps starts as the outline it states and its seeds follow its numbers, with nothing restated
 /// in a `hint`.  Twice round, so a closed walk whose first corner its last step places starts
-/// there.  Only a step in the view the line is drawn in is walked: one measured in a frame of its
-/// own is read in space, and its corner left where it was minted.
+/// there.  A step is walked along its frame's directions as they are drawn: the page's, or those
+/// of axes turned in the view (`from: tilted.axes`), which stand on what the walk has placed by
+/// then (`Deferred::At`).  One whose frame is not drawn in the line's view is read in space, and
+/// its corner left where it was minted.
 /// It goes on through an arc touching the runs either side of it, a corner round's (`rounds`)
 /// among them (`super::bends`, #338).
-pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet<u32>,
-                         rounds: &BTreeSet<usize>) {
+pub(super) fn walk_seeds(sk: &mut Sketch, res: &Resolver, deferred: &[Deferred],
+                         held: &BTreeSet<u32>, rounds: &BTreeSet<usize>) {
     use crate::constraints::{step_word, Arg};
     let steps: Vec<usize> = (0..sk.constraints.len())
         .filter(|&i| {
@@ -1431,6 +1433,15 @@ pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet
         .collect();
     let seeds = Seeds::new(sk, held);
     let bends = super::bends::bends(sk, &steps, &scattered, rounds);
+    // the seeds placed from other points, by the point: an end of a turned frame's axis is one,
+    // and what it is placed from may be a corner of the walk
+    let placed: BTreeMap<usize, (&AtRef, &Vec<(String, String)>)> = deferred
+        .iter()
+        .filter_map(|d| match d {
+            Deferred::At { point, at, names, .. } => Some((*point, (at, names))),
+            _ => None,
+        })
+        .collect();
     for _ in 0..2 {
         for &i in &steps {
             let c = &sk.constraints[i];
@@ -1441,13 +1452,33 @@ pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet
             if !scattered.contains(&q) {
                 continue;
             }
+            if let Some(super::bends::Way::Line(l)) = super::bends::Way::of(sk, &sk.constraints[i]) {
+                for p in [sk.lines[l].p1 as usize, sk.lines[l].p2 as usize] {
+                    let Some((at, names)) = placed.get(&p) else { continue };
+                    // a fault in it was said where the seed was first read (`settle_deferred`)
+                    let Ok(place) = place_of(sk, res, p, at, names) else { continue };
+                    for (x, v) in sk.point_all_params(p).into_iter().zip(place) {
+                        seeds.write(sk, x, v);
+                    }
+                }
+            }
             // an arc the walk turns through carries it to the arc's end (#338)
             if let Some(bend) = bends.get(&p) {
                 bend.place(sk, &seeds, &scattered);
             }
-            let Some((axis, v)) = super::bends::station(sk, &sk.constraints[i]) else { continue };
-            let Some(&param) = sk.entity_params(EntRef::point(q)).get(axis) else { continue };
-            seeds.write(sk, param, v);
+            let Some((along, v)) = super::bends::station(sk, &sk.constraints[i]) else { continue };
+            let [x, y] = sk.point_params(q);
+            match along {
+                (1.0, 0.0) => seeds.write(sk, x, v),
+                (0.0, 1.0) => seeds.write(sk, y, v),
+                // moved along the frame's direction, its place along the other kept
+                (a, b) => {
+                    let at = sk.point_xy(q);
+                    let by = v - (at.0 * a + at.1 * b);
+                    seeds.write(sk, x, at.0 + by * a);
+                    seeds.write(sk, y, at.1 + by * b);
+                }
+            }
         }
     }
 }
