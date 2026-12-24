@@ -357,6 +357,62 @@ pub fn empty_drawn(sk: &Sketch,body: usize) -> String {
     format!("`{}` is empty: {why}, so there is nothing to draw",sk.solid_name(body))
 }
 
+/// **What building every solid came to** (`all_built`, #1056).
+#[derive(Clone,Debug,Default)]
+pub struct AllBuilt {
+    /// The solids built, objects first.
+    pub solids: Vec<usize>,
+    /// Those that hold no material, each with the statement that left it none.
+    pub empty: Vec<(usize,String)>,
+    /// The objects that do not evaluate, each with why.
+    pub refused: Vec<(usize,String)>,
+    /// The objects no exact build is made of, read from a field or a facet term instead.
+    pub drawn: Vec<(usize,crate::solid::Unbuilt)>,
+}
+
+impl AllBuilt {
+    /// Whether every one is built and holds material.
+    pub fn sound(&self) -> bool { self.empty.is_empty() && self.refused.is_empty() && self.drawn.is_empty() }
+}
+
+/// **Every body built, for what a check does not ask** (#1056): `objects`, and each body they are
+/// made of, evaluated as a picture evaluates them, and the empty ones found, since a check builds no
+/// solid and an empty one is met first by its export. A body another is made of is read for its
+/// emptiness alone — a cutter with no material cuts nothing, and the part it is of is wrong and says
+/// nothing — and what refuses it is its reader's to say. A swept one is not asked: its reader builds
+/// it whole, and its own evaluation may be a field's.
+pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
+    if !crate::solid::EVALUATES {
+        let refused = objects.iter().map(|&i| (i,crate::solid::UNEVALUATED.to_string())).collect();
+        return AllBuilt {refused,..AllBuilt::default()}
+    }
+    let _holding = sk.caches.held.open();
+    let asked: std::collections::BTreeSet<usize> = objects.iter().copied().collect();
+    let (mut within,mut pending) = (std::collections::BTreeSet::new(),objects.to_vec());
+    while let Some(i) = pending.pop() {
+        for o in sk.solids[i].operands().into_iter().map(|o| o as usize) {
+            if within.insert(o) { pending.push(o); }
+        }
+    }
+    let within = within.into_iter().filter(|o| !asked.contains(o)
+        && matches!(sk.solids[*o].def,crate::model::SolidDef::Body {..}) && !cad::contains_sweep(sk,*o));
+    let solids: Vec<usize> = objects.iter().copied().chain(within).collect();
+    supply_exact_where(sk,&|i| asked.contains(&i));
+    let mut out = AllBuilt::default();
+    for &i in &solids {
+        match sk.evaluated_solid(i,crate::solid::ApproximationPolicy::Mesh) {
+            Ok(x) if x.mesh().positions.is_empty() => {
+                out.empty.push((i,emptied_by(sk,i).unwrap_or_else(|_| "it leaves no material".to_string())));
+            }
+            Ok(x) => if let Some(u) = x.unbuilt().filter(|_| asked.contains(&i)) { out.drawn.push((i,u.clone())) },
+            Err(why) if asked.contains(&i) => out.refused.push((i,why)),
+            Err(_) => {}
+        }
+    }
+    out.solids = solids;
+    out
+}
+
 /// **What a STEP file is written to** (#961): the uncertainty it states and how near its fitted
 /// curves stand to the exact ones (`step::Fit`). A tolerance stated (`--tolerance`) gives the file
 /// a tenth of the share the STL's sag does not use, and its curves half of that, each face's trims
