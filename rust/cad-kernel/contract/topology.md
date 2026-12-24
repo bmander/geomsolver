@@ -545,7 +545,9 @@ a face lies on such a net (`props::fluxes_bounded`: the midpoint rule on two gri
 box, weighed by their winding number, its bound the readings' difference twice over and `|g|` a cell
 where each row crosses a loop) and the estimate taken only where every shell's volume stands clear
 of ten times its bound — else every flux is read exactly, as on any smaller face
-(`brep::a_large_nets_flux_is_estimated_within_its_bound`).
+(`brep::a_large_nets_flux_is_estimated_within_its_bound`). A rational net is large from 512 poles
+where a polynomial one is from 40 000 (`props::ESTIMATED_RATIONAL`): it has no table, only a rule
+within a rule, and a round's canal a few hundred sections long costs many times its grid.
 
 ## props::fluxes tables a polynomial net's G per span and closes every loop in the face's parameters
 
