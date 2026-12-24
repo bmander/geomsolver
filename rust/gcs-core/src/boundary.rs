@@ -534,7 +534,7 @@ fn analyse(
     // the numbers it left unbound, read as inputs; a count among them is no input at all
     for f in comp.formals.iter().filter(|f| f.ty.number()) {
         let key = format!("{}{}", inst.prefix, f.name.text);
-        let Some(&p) = sk.free_vars.get(&key) else { continue };
+        let Some(p) = sk.unknown_named(&key) else { continue };
         if !inputs.contains(&p) && !own.contains(&p) {
             continue;
         }

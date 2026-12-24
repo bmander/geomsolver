@@ -145,7 +145,10 @@ fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
     let free = sk.free_vars.iter().filter(|(_, &p)| !sk.params[p as usize].fixed).map(|(n, &p)| {
         (n, p, sk.free_dimensions.get(n).and_then(|&d| Ty::of_dim(d)).unwrap_or(Ty::Scalar))
     });
-    let shared = sk.shared.iter().map(|(n, s)| (n, s.param, Ty::Scalar));
+    // a place the dimensions read too is declared once, the kind of number they read it as
+    let shared = sk.shared.iter()
+        .filter(|(n, s)| sk.free_vars.get(*n) != Some(&s.param) || sk.params[s.param as usize].fixed)
+        .map(|(n, s)| (n, s.param, Ty::Scalar));
     free.chain(shared)
         .map(|(name, p, ty)| {
             StmtKind::Param(ParamDecl {

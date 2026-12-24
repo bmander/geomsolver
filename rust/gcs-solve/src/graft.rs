@@ -1031,6 +1031,12 @@ impl Part {
                 curves_by_free.entry(f).or_default().push(EntRef::new(EntKind::Curve, i));
             }
         }
+        // the named unknowns a constraint reads or owns: a dimension's, and a place contacts share
+        let unknowns = |c: &Constraint| -> Vec<u32> {
+            let places = sk.shared.values().map(|s| s.param)
+                .filter(|&p| c.aux_params().iter().any(|&q| sk.tied_to(q).0 == p));
+            c.free.iter().map(|f| f.param).chain(places).collect()
+        };
         for (ci, c) in sk.constraints.iter().enumerate() {
             // a claim constrains nothing, so it welds nothing: two figures a claim spans stay
             // two parts, and a drag of one costs the other nothing — nor does a bound (§9.6)
@@ -1040,8 +1046,8 @@ impl Part {
             for e in c.entities() {
                 named.entry(e).or_default().push(ci);
             }
-            if let Some(f) = c.free {
-                by_free.entry(f.param).or_default().push(ci);
+            for f in unknowns(c) {
+                by_free.entry(f).or_default().push(ci);
             }
         }
         // a ring's turned copy moves with its representative and its centre, and they with it
@@ -1119,8 +1125,8 @@ impl Part {
             }
             for &ci in named.get(&e).map(|v| v.as_slice()).unwrap_or(&[]) {
                 next.extend(sk.constraints[ci].entities());
-                if let Some(f) = sk.constraints[ci].free {
-                    open(f.param, &mut next);
+                for f in unknowns(&sk.constraints[ci]) {
+                    open(f, &mut next);
                 }
             }
             for n in next {

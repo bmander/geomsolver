@@ -147,16 +147,68 @@ fn a_pin_to_a_number_still_pins() {
     assert!((c.0 - p.0).abs() < 1e-9 && (c.1 - p.1).abs() < 1e-9, "{p:?} against {c:?}");
 }
 
-/// One name is one unknown: a place shared along a curve is no number a dimension can be written
-/// in, so `s` read both ways is refused rather than made two unknowns told apart nowhere.
+/// **One name is one unknown**, a place shared along a curve and a number the dimensions read
+/// (#243): `s` where `m` is along the line and what `m`'s own circle is sized by, one column
+/// either way round it is written — and read as one kind of number, a place along an involute an
+/// angle and no length.
 #[test]
-fn a_place_is_not_a_free_variable() {
+fn a_place_is_a_number_the_dimensions_read() {
+    let src = |place: &str, size: &str| format!(
+        "use std\nparam s: Scalar hint(0.2)\nin std.front {{\na := point\nfix((0mm, 0mm)) a\n\
+         b := point\nfix((40mm, 0mm)) b\ng := line(a, b)\nm := point hint((8mm, 0mm))\n{place}\n\
+         c := circle(m) hint(r: 4mm)\n{size}\nk := point hint((12mm, 9mm))\nk coincident c\n\
+         a distance(20mm, along: u) m\n}}\n");
+    let (place, size) = ("m coincident(t == s) g", "radius(24mm - 12mm * s) c");
+    let one = |sk: &gcs_core::model::Sketch, how: &str| {
+        let p = sk.shared.get("s").unwrap_or_else(|| panic!("{how}: no shared `s`")).param;
+        assert_eq!(sk.free_vars.get("s"), Some(&p), "{how}: one unknown");
+        assert!(!sk.params[p as usize].fixed, "{how}");
+    };
+    for text in [src(place, size), src(size, place).replace("c := circle(m) hint(r: 4mm)\n", "")
+                 .replace("radius", "c := circle(m) hint(r: 4mm)\nradius")] {
+        let mut e = build(&text);
+        one(&e.sketch, "elaborated");
+        assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+        let (p, c) = (e.sketch.shared["s"].param as usize, e.map.ent_named("c").unwrap());
+        assert!((e.sketch.params[p].value - 0.5).abs() < 1e-9);
+        let r = e.sketch.params[e.sketch.circles[c.i()].radius as usize].value;
+        assert!((r - 18.0).abs() < 1e-9, "{r}");
+        let copy = gcs_core::graft::copy(&e.sketch, &e.sketch.primitives());
+        one(&copy, "copied");
+        let doc = gcs_core::io::dumps(&e.sketch, None);
+        one(&gcs_core::io::loads(&doc).unwrap(), "reloaded");
+        // a part around the circle comes with what its size moves
+        let part = gcs_core::graft::Part::around_all(&e.sketch, &[c]);
+        assert!(part.entity_in(e.map.ent_named("g").unwrap()).is_some(), "the line came along");
+        // the number outlives the contact, and the place the dimension
+        let id = |sk: &gcs_core::model::Sketch, kind| sk.constraints.iter()
+            .find(|c| (c.free.is_some()) == kind && (kind || !c.aux_params().is_empty())).unwrap().id;
+        for kind in [false, true] {
+            let mut sk = e.sketch.clone();
+            sk.remove(id(&sk, kind));
+            assert!(!sk.params[p].fixed, "one reader is left");
+            assert!((sk.params[p].value - 0.5).abs() < 1e-9, "where the solve left it");
+            sk.remove(id(&sk, !kind));
+            assert!(sk.params[p].fixed, "nothing reads it, so no freedom");
+        }
+    }
     let src = format!(
         "{INVOLUTE}param s: Length hint(50)\nin std.front {{\np := point hint((20, 20))\np coincident(t == s) inv\n\
          q := point hint((5, 5))\nq distance(s) o\n}}\n"
     );
     let said = errors(&src);
     assert!(said.iter().any(|m| m.contains("is a place along a curve")), "{said:?}");
+}
+
+/// A component's number that is nothing but a place on what it is given is the caller's to leave
+/// unknown, as one a dimension reads is: no freedom of the definition's own (E108).
+#[test]
+fn a_formal_that_is_a_place_may_be_left_unknown() {
+    let e = build("use std\ncomponent At(g: line, s: Scalar) {\n  m := point\n  m coincident(t == s) g\n}\n\
+        in std.front {\n  a := point\n  fix((0mm, 0mm)) a\n  b := point\n  fix((40mm, 0mm)) b\n  \
+        g := line(a, b)\n  q := At(g, s: hint(0.5))\n}\n");
+    assert!(e.errors().next().is_none());
+    assert_eq!(e.sketch.shared.len(), 1);
 }
 
 /// A copy and a document both keep the sharing: the rebuild walk (`graft`) and the JSON
