@@ -279,8 +279,14 @@ came from.
   root choice under a key no triple spells stays the
   `branch(KEY, ±1)` statement (`StmtKind::Branch`).
   Operand order carries meaning — `arc tangent line` is `TangentArcLine`, `line tangent circle`
-  is `TangentLineCircle` — and a name that is also an element keyword cannot lead a statement
-  (`spline_follower.sv`'s spline is `cam`, not `curve`).
+  is `TangentLineCircle` — and an element keyword standing bare as an operand is a **name** ([0.239], #107): on either
+  side of a joint no `->` threads, before a `.` or `[`, and after a prefix word or before a trailing
+  clause where a formal of the definition around it is so called.  It resolves or is E101, saying
+  how one is declared, and never mints.  One predicate over the tokens says so,
+  `words::keyword_names`, asked by the parser's `link` and by the colouring.  Only a formal may bear
+  such a word: a declaration may not (`spline_follower.sv`'s spline is `cam`, not `curve`).
+  `anonymous::a_keyword_as_an_operand_reads_the_formal_it_names`,
+  `anonymous::a_keyword_that_names_nothing_is_refused_and_a_declared_one_is_not`.
 - A **chain** (Solvent §6.6) is parser-level sugar and nothing else: `horizontal line bottom(b1,
   b2) -> tangent arc a(center: c) hint(r: r) -> tangent …` desugars in `syntax.rs` into the
   ordinary statements it stands for — a prefix word (any `CKind` whose spec is one entity slot)

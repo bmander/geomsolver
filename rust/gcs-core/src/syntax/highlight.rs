@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use super::lexer::{lex, Tok};
 use super::words::{
-    call_named, joint_word, link_word, named_at_line_end, opens_link, over_chain, over_walks,
-    past_args, set_at, trails_decl, word_at, word_definition_at, opens_block, BLOCKS, MODIFIERS,
+    call_named, joint_word, keyword_names, link_word, named_at_line_end, opens_link, over_chain,
+    over_walks, past_args, set_at, trails_decl, word_at, word_definition_at, opens_block, BLOCKS, MODIFIERS,
     QUALIFIERS,
 };
 use super::{Span, Ty, MAX_TEXT};
@@ -365,6 +365,10 @@ fn tint_start(
         return (Some(Tint::Def), Next::Word);
     }
     // `point hint(…)`, `line(a, b)`
+    // `p distance(r) axis` — the keyword bare as an operand, which is a name (#107)
+    if keyword_names(toks, i) {
+        return (None, Next::Word);
+    }
     if EntKind::parse(w).is_some() {
         return (Some(Tint::Word), Next::Word);
     }
@@ -518,6 +522,9 @@ fn tint_inner(
     // standing at one — a one-line body's trailing joint — reads the same way.
     let at_line_end =
         matches!(toks.get(j).map(|(t, _)| t), Some(Tok::Nl | Tok::P('}')) | None);
+    if keyword_names(toks, i) {
+        return (None, Next::Word);
+    }
     if opens_link(w, next_word) {
         // the element keyword names what the link declares; a prefix states a relation
         return match EntKind::parse(w) {

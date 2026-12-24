@@ -63,6 +63,15 @@ is drawn in, as a spline or a traced curve does, so `std.stations.On(rim, …)` 
 face family runs along it. Through 0.239 a point said to be on an envelope had to be declared in its
 plane: in space it was E062.
 
+**[0.239] An element keyword as an operand is a name.** `p distance(r) axis` relates `p` to what is
+called `axis` — a formal, `component Cylinder(axis: line, r: Length) := { p | p distance(r) axis }`
+— and where nothing is, it is E101 at the word, saying how one is declared.  Through 0.238 a bare
+keyword declared an element wherever it stood, so that body measured `p` to an axis nobody wrote
+(#107).  A bare keyword still declares as a statement of its own (`line`), as the whole operand of
+a prefix word (`horizontal line`, unless a formal of the definition around it is called so), and as
+a link a `->` threads (`line -> tangent arc`).  To declare an element inside a relation with no
+`->`, write its parentheses: `a equal line()`.
+
 **[0.238] Points in rows, and mirrored by name.** Four things that a drawing of many points wrote
 out number by number and name by name, as #3DBenchy did (1,640 lines of it, and 4,463 of its
 lettering; 824 and 1,126 now, the same boat):

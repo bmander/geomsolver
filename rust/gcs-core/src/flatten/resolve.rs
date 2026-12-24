@@ -592,7 +592,14 @@ impl Lookup<'_> {
                 if word == "next" { "next" } else { "previous" }
             ));
         }
-        (Code::E101, format!("no such entity: `{}`", ref_text(r)))
+        // an element keyword bare where an operand is wanted is a name ([0.239]): how one is made
+        let root = &r.root.text;
+        let made = match crate::model::EntKind::parse(root) {
+            Some(_) => format!("; `{root}` standing alone as an operand is a name: declare one with \
+                parentheses, `{root}(…)`, or first, `NAME := {root}`"),
+            None => String::new(),
+        };
+        (Code::E101, format!("no such entity: `{}`{made}", ref_text(r)))
     }
 }
 

@@ -714,7 +714,11 @@ impl<'a> P<'a> {
         let mut words: Vec<(String, Vec<OpArg>, Span)> = Vec::new();
         loop {
             let Some(Tok::Ident(w)) = self.peek() else { break };
-            if !joint_word(w) || opens_link(w, link_word(&self.t, past_args(&self.t, self.i))) {
+            let next = past_args(&self.t, self.i);
+            // `p distance(r) axis`: the word after an operand relates it to what is named (#107),
+            // where before an element declared it would be that element's prefix
+            let related = words.is_empty() && words::keyword_names(&self.t, next);
+            if !joint_word(w) || !related && opens_link(w, link_word(&self.t, next)) {
                 break;
             }
             // a word the document names an element with, ending the line after another word, is
@@ -867,6 +871,10 @@ impl<'a> P<'a> {
                 self.fail("expected an element");
                 return None;
             };
+            // an element keyword bare where an operand is wanted is a name ([0.239], #107)
+            if words::keyword_names(&self.t, self.i) {
+                break None;
+            }
             if let Some(k) = EntKind::parse(&w) {
                 break Some(k);
             }
