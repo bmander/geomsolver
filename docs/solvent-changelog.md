@@ -4,17 +4,28 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.273] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
+**[0.274] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
 bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and
 `hex.p.e[i]`, which `--lint` reported as W204, is `hex.v[i]` and `hex.e[i]`, and `hex.p` is E101. A
 `Polygon`'s outline is the `face` of its edges, `face(poly.e)`, whatever its count.
 
-**[0.272] A part stood by two of its axes.** `std.place` gains `g stands(z, y) p`: `g`'s origin on
+**[0.273] A part stood by two of its axes.** `std.place` gains `g stands(z, y) p`: `g`'s origin on
 `p`, its z along `z` and its y along `y`, so a crank whose bore is its own y is `shaft stands(z:
-throw, y: std.y) centre`. Through 0.271 it was `seats` with `turn: -90deg`, a number no design has,
+throw, y: std.y) centre`. Through 0.272 it was `seats` with `turn: -90deg`, a number no design has,
 and `0deg` there solved a quarter turn round (#1370). By z and x it is `seats(turn: 0deg, up: …,
 east: …)`, as it was. The language gains no form, and every solved position is unchanged.
+
+**[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
+reads what it is given however that is written: a list, a record or a group in place
+(`private row := Row(q: [(0mm, 0mm), (3mm, 0mm)])`), where it was **E101** naming a key the source
+cannot write. A group whose member names private geometry hands it on, `Tip({o: o})`, as `Tip(o)`
+does; read through an untyped group it was **E101** in the body. A private `frame` may be stood in by
+an instance reading `std.front`, a private solid's faces walked and rounded
+(`repeat e in [box.near, box.far] { e round(r: 2mm) box.bc }`), and two private instances of a
+`symmetric` family be one set, each of which was **E101** inside `std` or at the family. And a private instance's arguments
+are reached by its name from inside its component alone: `t.row.q` read outside it is **E101**, where
+it was accepted if what `q` was given is public, or is geometry `q` names itself.
 
 **[0.271] Parts that own what they are drawn over.** #3DBenchy was one drawing of 900 lines, every
 part placed by world coordinates; it is a hull, a cabin and its fittings now, each a module drawn on

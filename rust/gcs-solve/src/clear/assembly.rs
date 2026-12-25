@@ -82,20 +82,23 @@ pub fn interference(sk: &Sketch, solids: &[usize]) -> Interference {
             unbuilt: solids.iter().map(|&i| (i, why())).collect(), ..Default::default()
         };
     }
-    match to_the_end(sk, Checking::new(solids)) {
+    match to_the_end(sk, Checking::new(solids), &mut |_| {}) {
         Checked::Here(found) => found,
         Checked::Over(_) => unreachable!("a check where the drawing stands"),
     }
 }
 
 /// `checking` run to its end, said to whoever listens (`progress::during`).
-fn to_the_end(sk: &Sketch, mut checking: Checking) -> Checked {
+fn to_the_end(sk: &Sketch, mut checking: Checking, first: &mut dyn FnMut(&Worst)) -> Checked {
     let _holding = sk.caches.held.open();
     let count = checking.solids.len();
     crate::progress::during(|| crate::progress::Work::interfere(count), || {
         while !checking.done() {
             crate::progress::gauge(|| checking.progress(sk).doing);
             checking.step(sk);
+            if let Some(w) = checking.along.as_mut().and_then(|a| a.fresh.take()) {
+                first(&w);
+            }
         }
     });
     checking.found()
@@ -164,9 +167,12 @@ impl Swept {
 /// **Every pair of `solids` that share material as the declared parameter `over` runs** (#540), at
 /// the samples a claim over it is judged at, or why the drawing is not followed along it.  A pair
 /// whose two stand to each other as they did at the last sample is not measured again: most of an
-/// assembly stands still, and a piston carries its rings with it.
-pub fn interference_over(sk: &Sketch, over: &Running, solids: &[usize]) -> Result<Swept, String> {
-    match to_the_end(sk, Checking::over(sk, over, solids)?) {
+/// assembly stands still, and a piston carries its rings with it.  `first` is told of each pair
+/// that shares material at the first sample it is found to (#1371), as it is found: a sweep of an
+/// assembly is minutes, and one cut short has then said what it had found.
+pub fn interference_over(sk: &Sketch, over: &Running, solids: &[usize],
+                         first: &mut dyn FnMut(&Worst)) -> Result<Swept, String> {
+    match to_the_end(sk, Checking::over(sk, over, solids)?, first) {
         Checked::Over(found) => Ok(found),
         Checked::Here(_) => unreachable!("a check over a parameter"),
     }
@@ -216,6 +222,8 @@ struct Along {
     overlapping: BTreeMap<(usize, usize), Worst>,
     undecided: BTreeMap<(usize, usize), (Worst, String)>,
     unbuilt: BTreeMap<usize, Failing>,
+    /// The pair the last step was the first to find sharing material, until it is told (#1371).
+    fresh: Option<Worst>,
 }
 
 /// What a check does next.
@@ -256,7 +264,7 @@ impl Checking {
             along: Some(Along {
                 over: over.clone(), scratch: sk.clone(), at: None, missed: vec![],
                 last: BTreeMap::new(), overlapping: BTreeMap::new(), undecided: BTreeMap::new(),
-                unbuilt: BTreeMap::new(),
+                unbuilt: BTreeMap::new(), fresh: None,
             }),
             ..Checking::new(solids)
         })
@@ -353,6 +361,9 @@ impl Checking {
                         let w = a.overlapping.entry(of)
                             .or_insert_with(|| Worst { meeting: m.clone(), at: t, samples: 0 });
                         worse(w, m, t);
+                        if w.samples == 1 {
+                            a.fresh = Some(w.clone());
+                        }
                     }
                     Found::Undecided(m, why) => {
                         let (w, _) = a.undecided.entry(of).or_insert_with(
@@ -536,7 +547,7 @@ fn evaluated(sk: &Sketch, i: usize) -> Result<Rc<EvaluatedSolid>, String> {
 }
 
 /// The larger of two solids' sizes: the diagonals of their boxes.
-fn size(a: &EvaluatedSolid, b: &EvaluatedSolid) -> f64 {
+pub(super) fn size(a: &EvaluatedSolid, b: &EvaluatedSolid) -> f64 {
     let diagonal = |e: &EvaluatedSolid| {
         let x = e.bounds();
         crate::plane::norm(std::array::from_fn(|k| x.hi[k] - x.lo[k]))

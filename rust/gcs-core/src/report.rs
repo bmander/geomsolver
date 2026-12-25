@@ -2198,6 +2198,16 @@ pub fn interference_text(sk: &crate::model::Sketch, found: &crate::clear::Interf
     lines
 }
 
+/// **A pair the sweep has just found to share material** (`clear::interference_over`'s `first`,
+/// #1371), said while it still runs: on one line, where the parameter stands at the first sample
+/// they do.  How deep they come to be, and at how many samples, is the report's to say.
+pub fn interference_first_text(sk: &crate::model::Sketch, over: &crate::model::Running,
+                               w: &crate::clear::Worst, site: Site) -> String {
+    format!("interference over {}: {} {} at {} = {}, the first sample they do", over.name,
+        meeting_pair(sk, &w.meeting, site), meeting_depth(sk, &w.meeting), over.name,
+        crate::follow::reading(over, w.at, sk.units))
+}
+
 /// One finding of a check of every pair: what is said of it, where its two solids meet, the
 /// solids it is about, and the parameter's value it is said at.
 struct Row<'a> {

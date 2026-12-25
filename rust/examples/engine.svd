@@ -1,15 +1,17 @@
 // Presentation of engine.sv. Model geometry is independent of this drawing.
 model m from "engine.sv"
 
-// The side view is the front plane; the end view stands 620 to the right of it and the plan 620
-// above it, each in its own plane's coordinates.
+// The side view is the front plane; the end view stands 620 of the engine's to the right of it and
+// the plan 620 above it (186 on the paper), each in its own plane's coordinates.
 sheet drawing {
   size A3
-  sketch side(m) at (80mm, 180mm)
-  sketch end(m) from m.std.side at (700mm, 180mm)
-  sketch plan(m) from m.std.top at (80mm, -440mm)
-  // section A-A through rod 1's shank, in the plane the rod cuts it in, beside the plan
-  sketch secA(m.rod1) from m.rod1.cut at (585mm, -440mm)
+  scale 0.3
+  sketch side(m) at (49mm, 299mm)
+  sketch end(m) from m.std.side at (235mm, 299mm)
+  sketch plan(m) from m.std.top at (49mm, 113mm)
+  // section A-A through rod 1's shank, in the plane the rod cuts it in, full size beside
+  // the plan
+  sketch secA(m.rod1) from m.rod1.cut at (220mm, 113mm) scale 1
   style m.O { display: none }
   style m.end.top.p { display: none }
   style m.side.a0.p { display: none }

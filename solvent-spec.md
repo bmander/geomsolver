@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.273 — December 2026**
+**Specification, Draft 0.274 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -803,7 +803,9 @@ SHOULD say so once, at the later plane's declaration, judged on the solved pose 
 lies on `A`, and a relation reads points drawn in each: one plane in space, so the relation is
 read in space where one plane would read it on the plane"). A part drawn in its own plane turned
 within `std.front` is the common case; a component drawing in the plane its caller hands it never
-meets it.
+meets it. A relation that places an instance, between the instance's own `std.origin` or an axis of
+its frame and what is drawn outside it, is not such a relation: a mate is read in space, and there
+is no form of it in the plane.
 
 **The standard planes** (§14.4). `use std` gives the axes `std.x`, `std.y`, `std.z` and
 `std.back` (x reversed), all held; the planes `std.front` (`u: x, v: z`), `std.top` (`u: x, v:
@@ -3141,7 +3143,9 @@ Three words relate two solids.  Each is an operator like any other (§9.2), and 
 
 Both operands MUST name solids (**E040** naming the kind that arrived).  `clear` and `fits` take a `Length` in their parentheses and one written without it is **E040**; containment takes none, and is read in a claim only (an `every` stated outside one is refused).
 
-**A verdict is a measurement, not a yes or no**, and it carries its own uncertainty.  An implementation MUST report, for each such claim: what was measured — a distance, negative where the two overlap — and how far the answer could be wrong.  A claim decided within that margin is reported **undecided**, which is a third answer and not a failure.  Where an implementation evaluates a solid by reducing its round surfaces to flats (§6.9), the margin is the sagitta of that reduction, and a faceted solid lies inside the true one; an implementation that computes exactly reports a margin of zero.  Two claims that fail, one by a hair and one by a hand's breadth, are different drawings, and a reader is owed the difference.
+**A verdict is a measurement, not a yes or no**, and it carries its own uncertainty.  An implementation MUST report, for each such claim: what was measured — a distance, negative where the two overlap — and how far the answer could be wrong.  A claim decided within that margin is reported **undecided**, which is a third answer and not a failure.  Where an implementation evaluates a solid by reducing its round surfaces to flats (§6.9), the margin is the sagitta of that reduction, and a faceted solid lies inside the true one; an implementation that computes exactly reports a margin of zero.  Two claims that fail, one by a hair and one by a hand's breadth, are different drawings, and a reader is owed the difference.  `d` in `clear(d)` and `fits(d)` is asked as *at least* `d`, and a gap drawn at exactly `d` meets it: a measurement is held to `d` less what the solve leaves between two faces it puts together, never more than a thousandth of `d`.  Contact is no clearance, whatever `d` is.
+
+*Implementation note:* a gap between parallel planes, or between cylinders about parallel axes, is read in closed form where the sagitta leaves the claim open and no other face of either solid could be nearer, so a running fit may be claimed at its nominal figure (`claim rod clear(1/32in) sleeve`).
 
 **[0.190] And where.**  A claim that does not hold SHOULD also say where it was measured: a face of each solid, named by its path through the operands as it is written (§6.8: `uno.high.tails.body.da`, `near_screw[1].post.rim`), and where in the world the two come nearest, or where they overlap, the deepest point of their common material.  A solid built of many is refuted by one of them against one feature of the other, and the measurement alone leaves a reader to find which.
 
@@ -3602,6 +3606,10 @@ Explicitly passing private geometry to another component grants access through t
 it does not copy the geometry or change its original visibility. Passing an instance as a group
 grants its public interface, not access to private members inside it. Public geometry can expose
 its constituent entities (for example, `hole.center`) even when their declaration names are private.
+**[0.272]** A group whose member names private geometry, `{o: o}`, passes it explicitly, whether the
+group is written in place or defined first. An instance's own arguments are among the member paths a
+private instance hides: outside the component that declares `row`, `t.row.q` is **E101** whatever `q`
+was given. `private` never restricts what the instance itself reads of its arguments.
 Privacy restricts names, not geometric identity, solver participation, or editor inspection.
 
 `construction` designates supporting geometry; `centerline` designates an axis or center path.
@@ -3754,7 +3762,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 
 | module | what it holds |
 |---|---|
-| `std.place` | where points, lines and planes stand: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces` **[0.238]**, `seats`, `stands` **[0.272]**, `raised` |
+| `std.place` | where points, lines and planes stand: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces` **[0.238]**, `seats`, `stands` **[0.273]**, `raised` |
 | `std.shapes` | figures drawn in a plane: `CenteredRectangle`, `Ellipse`, `Polygon`, `Hex`; and `hangs` |
 | `std.sets` | surfaces as sets (§6.21): `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset`; and `on_sphere` |
 | `std.rounds` | rounds and chamfers (§6.9): `round`, `chamfer`, `Run`, `Fill`, `Corner`, `CornerFill`, `Flat`, `FlatFill`, `Rounded`, `Chamfered`, `Grown`, `shell` |

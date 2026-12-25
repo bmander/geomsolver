@@ -19,7 +19,8 @@ is its component's `preview` block (the plate's in `vtwin/components/frame.sv`);
 has a top-level `.sv`. Each of the engine's part files (`engine/*.sv` but its table) previews its
 part about the world's origin as `engine.sv` places it, solid included (`tests/engine.rs`).
 Source edits add geometry inside the preview, reusable definitions outside.
-Hosts look for modules beside the model, then its ancestors, then the library.
+Hosts look for modules beside the model, then its ancestors, then the library, however the
+model's path is spelled (architecture.md, **CLI**).
 `web/tools/copy-examples.js` packages sources for static hosts; live files override them.
 
 **Nothing is imported bare unless the `use` names it (Solvent §14.4, [0.30], [0.48], #94):** a
@@ -628,6 +629,19 @@ names the interface, and nothing handed on carries more. A member missing at the
 reads silenced (`read_through`); a relation reading one is not stated. Text faults are
 `interfaces::check` (E071/E001/E101/E003). `hypoid.sv`'s `Gear`, `Trace`, `BlankDesign`;
 `tests/interfaces.rs` is the gate.
+
+**`private` (§13.3)** says who may name a member, never what an instance may read of its arguments
+([0.272], #1392). `Walk::private_names` keys each private member by its absolute name to the
+component it is private to, and `Lookup::private` judges a reference by **each name it goes
+through**, as `Lookup::named` resolves it: where a name is an alias (a formal, a group's member, a
+block's variable) the reader is handed what it stands for, judged where that was written
+(`check_aliases`), and answers past it for the names it reads itself (`Scope::shut`). So
+`Tip({o: o})` hands on a private `o`, a layout handed on keeps its private members, and `t.row.q` is
+E101 outside `row`'s component whatever `q` is. A reference the walk writes itself to a name it has
+found (a group written in place, a symmetric family's first instance, a face a block walks, a
+frame's datums) is read in `Scope::absolute`, which no reader answers for (`Scope::found`): never
+the document's root standing in for one. A message says a hidden key by `keys::said`.
+`tests/private_arguments.rs` is the gate.
 
 **Closed components:** model dependencies enter through arguments. Definitions and built-ins stay
 callable. **A definition's standard datums are those of the frame it stands in** ([0.167], #524):
