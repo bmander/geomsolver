@@ -2345,7 +2345,7 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
 | `std.solids.Prism(sec, from: -30mm, to: 0mm)` | whose foot on `sec`'s plane lies within it, between the two ordinates along its normal — `from: -d, to: 0mm` the material *behind* the face the view shows |
 | `std.solids.Between(sec, along: std.y, from: 10mm, to: 30mm)` | whose foot lies within `sec`, at 10 to 30 mm along `std.y` from the world's origin: a prism said by where it stands (below) |
 | `std.solids.Drafted(sec, from: -4mm, to: 4mm, draft: 3deg)` | the prism's, the section at ordinate `h` the face moved `\|h\| tan 3°` into its material |
-| `std.solids.Revolution(sec, about: ax)` | the face occupies turned about `ax`, a line or axis in its own plane, through some angle from `from:` (default `0deg`) to `to:` (default `360deg`) |
+| `std.solids.Revolution(sec, about: ax)` | the face occupies turned about `ax`, a line or axis, through some angle from `from:` (default `0deg`) to `to:` (default `360deg`) |
 | `std.solids.Through(sec)` | whose foot lies within `sec`, unbounded along its normal: a cutter |
 | `std.solids.Countersink(face(rim), angle: 90deg)` | behind the face, the section at ordinate `h` the rim moved `\|h\| tan 45°` in, to the cone's point |
 | `std.solids.Tube(ax, at: o, r: 14mm, bore: 6mm, from: -30mm, to: 45mm)` | between 6 mm and 14 mm of the line `ax`, from 30 mm behind `o` to 45 mm past it along `ax`: a turned part's hub or sleeve; `bore:` left out is a bar |
@@ -2407,6 +2407,9 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
 - **Revolution.** Right-handed about the line's own direction; `to: 90deg` a quarter, `from:
   -90deg, to: 0deg` the quarter the other way (what `sense: cw` said). An axis lies in the plane
   when it is one of the plane's own (`about: std.z` on `std.front`) or the solve puts it there.
+  A line off the face's plane turns it too (0.341), a face clear of the plane through the line
+  square to its own, on one side of it: past it the sweep meets itself, and a face square to the line
+  sweeps no volume (a disc spun in its plane) — each refused, saying so.
   `under: ax`, a line, is the turn about it, so the word adds no unknown: the ring below is `10
   params`, as a revolution always was.
 - **Through.** Cut from a body (`pin cut body`), or kept in common with one, it is the prism
@@ -2479,7 +2482,7 @@ component Space() {
 
 A screw's face is square to its axis, or in a plane holding it with the face on one side (a thread
 drawn through its axis, less tall than the pitch where it runs more than a turn); a slide's face is
-crossed by its direction. Anything else is E080, naming why. The developables' `coincident(t in (0,
+crossed by its direction; a turn's stands on one side of the line, in its plane or off it. Anything else is E080, naming why. The developables' `coincident(t in (0,
 1))` — a contact's place on a curve — is another word, unchanged.
 
 **There are points of sets at which** ([0.212]). `some` binds points of sets as it binds a roll:
@@ -3300,7 +3303,8 @@ statements.
 | `solid(sec)` | E080 — "a body is made of solids, and this is a face" |
 | `solid(sec, depth: 3mm)` | E001 — "a solid is the points of a set, and `solid(…)` takes no labels (#737): write `solid(std.solids.Prism(sec, from: -3mm, to: 0))`, with `use std.solids`" |
 | `sweep(ball over t in (0deg, 90deg), under: turn)` | E001 — "`sweep(…)` is retired (#737): a solid is the points of a set, and what this sweeps is `solid({ p \| some t in (0deg, 90deg): p in ball at(under: turn) t })`" |
-| `solid(std.solids.Revolution(sec, about: std.y))`, face on `std.front` | E080 — "a face swept by a turn is read point by point where the line it turns about lies in the face's plane" |
+| `solid({ p \| p in k })`, `k` an instance | E040 — "`k` is an instance, which is no set of points: say which of its solids, `k.body`" |
+| `solid(std.solids.Revolution(sec, about: std.y))`, face on `std.front` | E081 — "`std.y` runs square to the face's plane, and a face turned about it slides on itself and sweeps no volume" |
 | `pin := solid(std.solids.Through(sec))`, cut from nothing | E080 — "`pin` is a prism through everything, which only the bodies it is cut from bound: cut it from one (`pin cut body`), or bound it by two ordinates" |
 | `solid(std.solids.Prism(sec, from: 5mm, to: 0mm))` | E080 — "no point is at least `5mm` and at most `0mm` along the section's normal, so the prism's set is empty: write the lesser ordinate `from:`" |
 | `x cut y` and `y cut x` | E041 at the second — "`x` would be made of itself" |

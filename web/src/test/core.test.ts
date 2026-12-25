@@ -2240,7 +2240,7 @@ test('a revolution is written by name through the edit API, and re-turned in pla
   assert.ok(Math.abs(turnAt(next.sketch, 0.6, 0.5, b0, ...h.tip, -80) + 90) < 1e-9);
   // `std.y` runs square to the front
   assert.match(d.revolve(['ab', 'bc', 'ck', 'ka'], [], 'std.y').refused ?? '',
-               /does not lie in the face's own plane/);
+               /square to the face's plane/);
 });
 
 test('a datum is dropped by name through the edit API, and refused with the cause', () => {

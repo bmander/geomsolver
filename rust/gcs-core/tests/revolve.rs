@@ -66,20 +66,21 @@ fn a_face_turns_about_an_axis_in_its_own_plane() {
         "ring"), pappus(8.0, 2.0 * PI), 2e-3));
 }
 
+/// An axis beside the face's plane turns the face as its set says (#49 item 8, `turned_sets`);
+/// one square to the plane, an axis or a line of another view, sweeps no volume; and a point is no
+/// axis at all.
 #[test]
-fn an_axis_off_the_faces_plane_is_refused() {
-    // `std.y` runs square to the front, and a held axis may stand beside it
-    for (axis, extra) in [("std.y", ""),
-        ("off", "off := axis\nfix(dir == (0, 0, 1), origin == (20, 5, 0)) off\n")] {
-        let src = format!("{DRAWN}{extra}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), about: {axis}))\n");
-        let got = refusals(&src);
-        assert!(got.iter().any(|(c, m)| c == "E081" && m.contains("does not lie in the face's own plane")),
-            "{axis}: {got:?}");
+fn an_axis_off_the_faces_plane_turns_it_or_sweeps_nothing() {
+    let ring = |axis: &str| format!("{DRAWN}off := axis\nfix(dir == (0, 0, 1), origin == (20, 5, 0)) off\n\
+        ring := solid(std.solids.Revolution(face(ab, bc, cd, da), about: {axis}))\n");
+    let e = build(&ring("off"));
+    let b = e.sketch.exact_solid(crate::common::ent(&e, "ring").i()).unwrap();
+    assert!(near(gcs_core::brep::props::volume(&b.brep), pappus(8.0, 2.0 * PI), 1e-7));
+    for axis in ["std.y", "ty"] {
+        let got = refusals(&ring(axis));
+        assert!(got.iter().any(|(c, m)| c == "E081" && m.contains("sweeps no volume")), "{axis}: {got:?}");
     }
-    // a line drawn in another view is refused as it was, and a point is no axis at all
-    let got = refusals(&format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), about: ty))\n"));
-    assert!(got.iter().any(|(c, m)| c == "E081" && m.contains("not in the face's own plane")), "{got:?}");
-    let got = refusals(&format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), about: a))\n"));
+    let got = refusals(&ring("a"));
     assert!(got.iter().any(|(c, m)| c == "E081" && m.contains("a line or an axis")), "{got:?}");
 }
 

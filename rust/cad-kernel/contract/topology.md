@@ -879,6 +879,22 @@ exported, the gap read 9e-16 more than it was measured and the export was refuse
 `benchy::the_band_with_two_of_its_rims_rounded_is_exported`). A solid moved back from so far that the
 rounding out there passes the allowance where it lands is not covered.
 
+## A profile turned about a line off its plane is its meridian turned, or its sheets carried
+
+`build::carried` of a turn (`turned`, #49 item 8). Each circle about the axis meets the profile's
+plane in two points or none, mirror images in the plane through the axis square to the profile's, so
+a profile clear of that plane is swept by each circle once and its sweep meets itself nowhere.
+One that crosses the plane is refused, and one that touches it (its wall there leaves along its own
+end), read off its edges exactly and a spline by its poles, halved until they decide (`spline_reach`); so is a profile square to the axis, which sweeps no volume.
+Through part of a turn the solid is the profile's edges carried (`ruled`, a screw of no advance), its
+two ends the profile where it starts and stops. Through a whole one it is the meridian revolved: a
+line level, along the axis or in one plane with it stays a line; any other is `turned::Line`, a
+hyperbola's stretch; an arc is a sharp circle's `turned::Rim`. A spline through a whole turn is
+refused by name.
+
+Gate: `turned_off_plane::a_section_turned_about_a_line_off_its_plane_sweeps_its_volume`, squares,
+lozenges and discs, upright and leaning, to 1e-7 of `θ sin β A m`.
+
 ## A sliver its tolerances cannot orient turns no way
 
 **Gate:** `brep::a_face_thinner_than_its_tolerance_turns_no_way`.

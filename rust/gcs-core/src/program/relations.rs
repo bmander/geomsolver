@@ -348,6 +348,21 @@ fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
     let initially = r.initially;
     // the claim block it was written in, one claim per block and copy (#460)
     let witness = r.witness.map(|k| cx.witness_block(k, &st.path));
+    // **an instance is no set** (#49 item 6): `p in k` names the solid its points would be in,
+    // `p in k.body`, said once — the body the relation was to bound is refused with it
+    if let Some((o, body)) = r.form.written()
+        .filter(|w| w.lowered == crate::syntax::Lowered::Set)
+        .and_then(|w| w.ops.get(1..)?.iter().find_map(|o| Some((o, cx.res.instance_body(o)?))))
+    {
+        let k = crate::program::public_path(&crate::syntax::ref_text(o));
+        let m = format!("`{k}` is an instance, which is no set of points: say which of its solids, \
+                         `{k}.{body}`");
+        cx.diags.push(Diag::within(Code::E040, o.span, st.id, m));
+        if let Some(p) = r.form.written().and_then(|w| cx.res.lookup(&w.ops[0])) {
+            cx.probes.refused.insert(p.i());
+        }
+        return None;
+    }
     // what the relation is, by what its operands resolve to (`shape`)
     let shape = r.form.written().map_or(Shape::Other, |w| shape(&cx.sk, &cx.res, w));
     // **the notation of sets against a face or a plane** (#783): `p in a`, `a` one face of a
@@ -878,7 +893,7 @@ fn traced_contact(cx: &Elab<'_>, kind: CKind, args: &mut Vec<CArg>, left_out: &m
 }
 
 /// `shape` a term of a region solid, held where it is at most nothing.
-fn held(shape: crate::model::RegionShape) -> crate::model::RegionTerm {
+pub(super) fn held(shape: crate::model::RegionShape) -> crate::model::RegionTerm {
     crate::model::RegionTerm::new(shape, crate::syntax::Cmp::Le,
                                   crate::model::TermNumber::stated(0.0))
 }

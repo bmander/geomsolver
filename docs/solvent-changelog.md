@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.341] A face turned about a line off its plane.** `some t in (a, b): p in sec at(under: ax) t`,
+and `std.solids.Revolution(sec, about: ax)`, which is that set, are the solid they say wherever `ax`
+stands but square to the face: built exactly, whole or in part. The face stands clear of
+the plane through `ax` square to its own, on one side of it, since past it the sweep meets itself,
+and one square to `ax` sweeps no volume, each refused saying so. Through 0.340 a line off the face's plane
+was refused, E081 or E080. No syntax is added (#49).
+
 **[0.336] What is made in a moving frame's block is read as that frame sees it.** `in blank { cut :=
 envelope(tool over t in (a, b), under: cutter) }` is what `seen_from: blank` gives: an envelope, a
 meshing, a solid placed or swept, and a face swept in a region, as a point drawn there already was.

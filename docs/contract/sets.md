@@ -458,15 +458,25 @@ carries the point into the face (`screwed_sets::a_screwed_sections_reading_is_a_
 a triangle pointing at the axis up a steep screw, pair by pair and point by point).  A screw's
 level crossing is read as it was, by the one roll that carries the point back to the plane: its
 value moves faster than the point far from the axis, so a sweep of such a body is not yet held to
-its field.  A turn's is read about a line in the face's plane as before.  Refused, by `Carried::checked` and so by the
+its field.  A turn's is read about a line in the face's plane as before.  **A turn about a line off it**
+([0.341], #49 item 8; `Crossing::Round`, `Reading::about_line`) carries each point back to the face's
+plane twice a turn, at two places mirror images in the plane through the line square to the face's:
+so a face on one side of that plane is met there once, and is read there — the point's height held
+to those the face spans, its way out no less than half how near the face comes, the face's value over
+the stretch of that place against the point; past the interval's ends the roll as an arc, no greater
+than the face's least reading within that half, where the angle turns fast.  It is finite everywhere
+and one-Lipschitz.  Refused, by `Carried::checked` and so by the
 field and the route alike, with its reason: a screw's face leaning on its axis, an axial face that
 reaches the axis or — carried more than a turn — spans as much as the screw rises a turn (the sweep
-meets itself), a slide along the face's plane, a turn about a line off it; a motion that is no
+meets itself), a slide along the face's plane, a turn about a line square to it or
+about one off it whose face touches or crosses the plane through the line square to its own (past it the sweep meets
+itself; read off the edges exactly, `Edge::bounds_along`); a motion that is no
 constant twist (several steps, a law) is refused by the field.  It names no running parameter, so a
 component's body writes it as the document's does, where a face family cannot stand.  Its faces are
 named off the definition alone (`carried::face_names`, read by `face_paths`): the section's sides
 by their edges, then `start` and `end` (none for a turn through a whole one), as the kernel names
-the build.  `tests/screwed_sets.rs` is the gate.  Where a solid's set has a body of one
+the build.  `tests/screwed_sets.rs` is the gate,
+`tests/turned_sets.rs` that of a turn off the plane.  Where a solid's set has a body of one
 statement saying a sweep, the flattener reads it as the sweep of the same points (`flatten/said.rs`,
 off its parsed statements, in place or under a name; the parser reads none, #744): `solid({ p | p inside(under: m,
 seen_from: g, over t in (a, b)) tool })` the motion sweep (`SolidDef::Swept`, a stated roll), `over
