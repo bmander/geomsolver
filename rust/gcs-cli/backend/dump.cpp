@@ -28,6 +28,8 @@
 #include <Geom_SphericalSurface.hxx>
 #include <Geom_ToroidalSurface.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
+#include <Geom_SurfaceOfRevolution.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom2d_Line.hxx>
 #include <gp_Lin2d.hxx>
@@ -36,6 +38,8 @@
 #include <gp_Circ.hxx>
 #include <gp_Elips.hxx>
 #include <Geom2d_BSplineCurve.hxx>
+#include <Geom2d_Circle.hxx>
+#include <Geom2d_Ellipse.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
 #include <Geom2dConvert.hxx>
 #include <TColStd_Array1OfReal.hxx>
@@ -43,6 +47,8 @@
 #include <TColgp_Array2OfPnt.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
+#include <Precision.hxx>
+#include <cmath>
 #include <cstdlib>
 #include <sstream>
 
@@ -98,13 +104,31 @@ void curve(std::ostream& o,Handle(Geom_Curve) c) {
     o << '}';
 }
 
-// A curve in a face's parameters, as the 3D curve kinds with z = 0: a line, or a B-spline.
+// A curve in a face's parameters, as the 3D curve kinds with z = 0: a line, a circle, an ellipse or a
+// B-spline. A conic is never converted: the spline it makes runs in a rational parameter, not the
+// angle the edge does (an arc's edge on a plane stood 2 mm off its own pcurve, #63).
+void frame2(std::ostream& o,const gp_Ax22d& a) {
+    const gp_Pnt2d p = a.Location();
+    const gp_Dir2d x = a.XDirection(),y = a.YDirection();
+    o << "\"frame\":{\"o\":[" << p.X() << ',' << p.Y() << ",0],\"x\":[" << x.X() << ',' << x.Y() << ",0],\"y\":["
+      << y.X() << ',' << y.Y() << ",0],\"z\":[0,0," << (x.Crossed(y) > 0 ? 1 : -1) << "]}";
+}
+
 void pcurve(std::ostream& o,Handle(Geom2d_Curve) c) {
     while (auto t = Handle(Geom2d_TrimmedCurve)::DownCast(c)) c = t->BasisCurve();
     if (auto l = Handle(Geom2d_Line)::DownCast(c)) {
         const gp_Pnt2d p = l->Lin2d().Location();
         const gp_Dir2d d = l->Lin2d().Direction();
         o << "{\"kind\":\"line\",\"p\":[" << p.X() << ',' << p.Y() << ",0],\"d\":[" << d.X() << ',' << d.Y() << ",0]}";
+        return;
+    }
+    if (auto k = Handle(Geom2d_Circle)::DownCast(c)) {
+        o << "{\"kind\":\"circle\","; frame2(o,k->Position()); o << ",\"r\":" << k->Radius() << '}';
+        return;
+    }
+    if (auto e = Handle(Geom2d_Ellipse)::DownCast(c)) {
+        o << "{\"kind\":\"ellipse\","; frame2(o,e->Position());
+        o << ",\"a\":" << e->MajorRadius() << ",\"b\":" << e->MinorRadius() << '}';
         return;
     }
     Handle(Geom2d_BSplineCurve) b = Handle(Geom2d_BSplineCurve)::DownCast(c);
@@ -125,7 +149,11 @@ void pcurve(std::ostream& o,Handle(Geom2d_Curve) c) {
     o << '}';
 }
 
-void surface(std::ostream& o,Handle(Geom_Surface) s) {
+// A face's surface; `v` a parameter across the face. A general surface of revolution is its meridian
+// turned, never a net of its own: its pcurves run in the angle turned through and the meridian's
+// parameter, and a net converted from it in a rational parameter of its own, so that a face read on
+// one was trimmed elsewhere (a chamfer's area up to a tenth off, a ball's volume nought, #63).
+void surface(std::ostream& o,Handle(Geom_Surface) s,double v) {
     while (auto t = Handle(Geom_RectangularTrimmedSurface)::DownCast(s)) s = t->BasisSurface();
     if (auto p = Handle(Geom_Plane)::DownCast(s)) { o << "{\"kind\":\"plane\","; frame(o,p->Position()); o << '}'; return; }
     if (auto c = Handle(Geom_CylindricalSurface)::DownCast(s)) {
@@ -144,6 +172,32 @@ void surface(std::ostream& o,Handle(Geom_Surface) s) {
     if (auto c = Handle(Geom_ToroidalSurface)::DownCast(s)) {
         o << "{\"kind\":\"torus\","; frame(o,c->Position());
         o << ",\"big\":" << c->MajorRadius() << ",\"r\":" << c->MinorRadius() << '}';
+        return;
+    }
+    if (auto r = Handle(Geom_SurfaceOfRevolution)::DownCast(s)) {
+        // the placement's x is out toward the meridian where the face crosses it (`u` = 0)
+        const gp_Ax1 axis = r->Axis();
+        const gp_Vec z(axis.Direction());
+        gp_Vec out(axis.Location(),r->BasisCurve()->Value(v));
+        out -= z*out.Dot(z);
+        if (out.Magnitude() < 1e-9) throw std::runtime_error("a surface of revolution's meridian stands on its axis mid-face");
+        o << "{\"kind\":\"revolution\","; frame(o,gp_Ax3(axis.Location(),axis.Direction(),gp_Dir(out)));
+        o << ",\"meridian\":"; curve(o,r->BasisCurve()); o << '}';
+        return;
+    }
+    // a curve swept straight is likewise its section (and is endless, which no net is)
+    if (auto e = Handle(Geom_SurfaceOfLinearExtrusion)::DownCast(s)) {
+        const Handle(Geom_Curve) c = e->BasisCurve();
+        const gp_Vec z(e->Direction());
+        const double a = std::isfinite(c->FirstParameter()) && !Precision::IsInfinite(c->FirstParameter()) ? c->FirstParameter() : 0.;
+        const double b = std::isfinite(c->LastParameter()) && !Precision::IsInfinite(c->LastParameter()) ? c->LastParameter() : 1.;
+        const gp_Pnt foot = c->Value(a);
+        for (int i=1;i<=32;++i) {
+            const gp_Vec d(foot,c->Value(a+(b-a)*i/32));
+            if (std::abs(d.Dot(z)) > 1e-9*(1.+d.Magnitude())) throw std::runtime_error("a section swept aslant is not read");
+        }
+        o << "{\"kind\":\"extrusion\","; frame(o,gp_Ax3(foot,e->Direction()));
+        o << ",\"section\":"; curve(o,c); o << '}';
         return;
     }
     Handle(Geom_BSplineSurface) b = Handle(Geom_BSplineSurface)::DownCast(s);
@@ -219,7 +273,9 @@ std::string dump(const TopoDS_Shape& shape) {
         if (!first_face) o << ',';
         first_face = false;
         o << "{\"reversed\":" << (reversed ? "true" : "false") << ",\"surface\":";
-        surface(o,BRep_Tool::Surface(face));
+        double u0,u1,v0,v1;
+        BRepTools::UVBounds(face,u0,u1,v0,v1);
+        surface(o,BRep_Tool::Surface(face),0.5*(v0+v1));
         const TopoDS_Wire outer = BRepTools::OuterWire(face);
         o << ",\"loops\":[";
         bool first_loop = true;
@@ -253,7 +309,7 @@ std::string dump(const TopoDS_Shape& shape) {
     // reader to compare with its own
     if (const char* eps = std::getenv("SOLVENT_BREP_VOLUME")) {
         GProp_GProps props;
-        const double err = BRepGProp::VolumeProperties(shape,props,std::atof(eps),true);
+        const double err = BRepGProp::VolumePropertiesGK(shape,props,std::atof(eps),true);
         o << ",\"volume\":" << props.Mass() << ",\"volume_error\":" << err;
     }
     o << "}";

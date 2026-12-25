@@ -30,7 +30,7 @@
 #include <BRepGProp.hxx>
 #include <BRepGProp_Domain.hxx>
 #include <BRepGProp_Face.hxx>
-#include <BRepGProp_Vinert.hxx>
+#include <BRepGProp_VinertGK.hxx>
 #include <OSD_Parallel.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopExp.hxx>
@@ -91,8 +91,11 @@
 static gp_Pnt point(const double* p) { return gp_Pnt(p[0],p[1],p[2]); }
 static gp_Dir direction(const double* p) { return gp_Dir(p[0],p[1],p[2]); }
 static gp_Vec vector(const double* p) { return gp_Vec(p[0],p[1],p[2]); }
-// Adaptive quadrature: the fixed rule is off by parts per thousand on spline faces. It is
-// `BRepGProp::VolumeProperties(shape, props, 1e-9)` — each FORWARD or REVERSED face's flux about
+// Adaptive Gauss–Kronrod: the fixed rule is off by parts per thousand on spline faces, and the
+// kernel's other adaptive rule (`VolumeProperties(shape, props, eps)`) by 5e-8 on a turned part's
+// cones and round at 1e-9, 3e-6 at 1e-7, saying it is within 1e-15 (OCCT 7.6.3, #63). It is
+// `BRepGProp::VolumePropertiesGK(shape, props, 1e-11)` (at 1e-9 it was 1e-7 off on a tube cut
+// aslant) — each FORWARD or REVERSED face's flux about
 // the mean of the shape's vertices, summed in the explorer's order — with the faces integrated on
 // every core (each face's integration is independent of the others'), so the sum is the same number.
 double volume(const TopoDS_Shape& shape) {
@@ -110,7 +113,7 @@ double volume(const TopoDS_Shape& shape) {
     // `SOLVENT_VOLUME_CHECK`: the kernel's own serial sum as well, which must be the same number.
     if (std::getenv("SOLVENT_VOLUME_CHECK")) {
         GProp_GProps props;
-        BRepGProp::VolumeProperties(shape,props,1e-9,false,false);
+        BRepGProp::VolumePropertiesGK(shape,props,1e-11,false,false,false,false,false);
         if (props.Mass() != total) {
             fprintf(stderr,"volume: %.17g against the kernel's %.17g\n",total,props.Mass());
             throw std::runtime_error("the parallel volume differs from the kernel's");
@@ -119,19 +122,19 @@ double volume(const TopoDS_Shape& shape) {
     return total;
 }
 // The faces' flux about `origin`, a third of the integral of (x - origin)·n over them: the
-// volume they bound when they close, each face integrated adaptively to 1e-9 relative on its own
+// volume they bound when they close, each face integrated adaptively to 1e-11 relative on its own
 // core and the whole summed in the faces' order.
 double flux(const std::vector<TopoDS_Face>& faces,const gp_Pnt& origin) {
     std::vector<double> mass(faces.size(),0.);
     OSD_Parallel::For(0,static_cast<int>(faces.size()),[&](int i) {
         BRepGProp_Face face;
         face.Load(faces[static_cast<size_t>(i)]);
-        BRepGProp_Vinert flux;
+        BRepGProp_VinertGK flux;
         flux.SetLocation(origin);
         if (TopoDS_Iterator(faces[static_cast<size_t>(i)]).More()) {
             BRepGProp_Domain domain(faces[static_cast<size_t>(i)]);
-            flux.Perform(face,domain,1e-9);
-        } else flux.Perform(face,1e-9);
+            flux.Perform(face,domain,1e-11,false,false);
+        } else flux.Perform(face,1e-11,false,false);
         mass[static_cast<size_t>(i)] = flux.Mass();
     });
     double total = 0;

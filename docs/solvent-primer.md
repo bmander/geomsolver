@@ -4050,7 +4050,9 @@ named, of its word: a point drawn `in P, Q` and set `right_of` one on both is le
 **`--where NAME`** prints the numbers under a name: a point's (`hinge.x`), an instance's
 (`--where t0`), a plane's (`--where std.side`), a solid's measurements (`--where body`), or one
 number (`--where body.volume`); a line or an arc says its length in space too (`--where post`
-gives `post.length`, #940), and a copy of a repeated block is named as a reference writes it,
+gives `post.length`, #940), a point drawn in any plane or frame but the front at the origin
+says where it stands in space beside its own numbers (`--where eye` gives `eye.x`, `eye.y` in its
+plane and `eye.world.x`, `.y`, `.z`), and a copy of a repeated block is named as a reference writes it,
 `c0[1].x`, never by the statement it was made by. A name that is another's is read through: a
 group's member naming geometry (`--where arm.ends.foot`, of `ends := {foot: a}`), a group every
 member it has, a formal what the call gave it. Under `--json` they are a `positions` table; with no `--where` it

@@ -252,7 +252,9 @@ fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
         return true;
     };
     if let Some(over) = over {
-        unswept(st, "a curve on a face", over, diags);
+        diags.push(Diag::within(Code::E040, st.span, st.id, format!("a curve on a face is not read \
+            over a motion yet, so no claim over `{}` judges one: claim it by itself, where the \
+            drawing solved", over.name())));
         return true;
     }
     // stated, a curve is laid in the plane of one face; a set of them is no one plane
