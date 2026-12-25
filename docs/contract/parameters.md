@@ -759,6 +759,9 @@ where a rule came from.
       joints' alone, and `motions::settle` makes it its legs composed.  Where the parameter moves
       none of the path's frames the node is left as its joints', so a document that declares a
       parameter beside a seated gear reads the gear's turn as if it declared none.
+    - A face swept over a roll of the set's own (`some r in (a, b)`) is not read over the parameter
+      (`relations::swept_term`): the joint turns by `r`, the drawing standing where it is
+      (`a_face_swept_over_its_own_roll_leaves_the_coupler_standing`).
     - A profile in the plane is cut again under the settled motion (`Resolver::profiles`).
     - **A carried point** goes a leg at a time (`moved_points::Plan`): a run of joints is a joint's
       carried point to a place minted on the way, a frame the drawing moves the twin, the trace and

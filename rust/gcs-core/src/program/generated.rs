@@ -165,7 +165,8 @@ fn program_signed(sk: &Sketch, m: usize, inverse: bool, p: &mut Program, depth: 
 
 /// The curve a tool of the sheet cuts under motion `motion`, over the rolls and on the side the
 /// envelope's declaration `d` states.
-pub(super) fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<CurveE, String> {
+pub(super) fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize)
+    -> Result<CurveE, String> {
     let kind = tool_of(sk, tool)?;
     let span = d.angular_span.as_ref().ok_or("an envelope runs over an interval of the roll")?;
     let (from, to) = (super::bound_angle(sk, &span.from, "envelope roll")?,
