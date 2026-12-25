@@ -161,8 +161,8 @@ fn a_set_said_by_a_block_alone_is_its_bounds() {
           p not in kept })\n"));
     close("outside it", volume(&bounded(&e, "rest").brep), 12000.0);
     // a block that says nothing of the point bounds nothing
-    let (prog, errs) = gcs_core::syntax::parse(&src("none := solid({ p | repeat 2 as i { q := point } })\n"));
-    assert!(errs.is_empty(), "{errs:?}");
+    let (prog, errs, linked) = gcs_core::library::parse_linked(&src("none := solid({ p | repeat 2 as i { q := point } })\n"));
+    assert!(errs.is_empty() && linked.is_empty(), "{errs:?} {linked:?}");
     let e = gcs_core::program::elaborate(&prog);
     let codes: Vec<&str> = e.errors().map(|d| d.code.as_str()).collect();
     assert_eq!(codes, ["E040", "E080"]);
