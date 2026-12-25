@@ -637,7 +637,10 @@ a smooth crease's ball rolls on against the faces its contacts go on into"): Ben
 cut off by a carrier's cylinder at 2–4° a millimetre short of its knuckle into the bow, the field
 reading the knuckle past the cut and the ramp's plane run on reading 0.1 off it.  So too a run a face
 cuts off at both its ends, going on across no seam (the kernel's `fillet::rolls_cut`): a wall meeting
-it at a few degrees, the run is the whole of its canal, carried on past each end.  **Asked for
+it at a few degrees, the run is the whole of its canal, carried on past each end.  And so one that
+ends nowhere and crosses no seam, whose ball runs off its face across one (the kernel's
+`fillet::rolls_over`): a boss's foot beside a plate's rounded edge, or touching its seam
+(`round_lowering::a_root_beside_a_tangent_seam_is_rolled_over_it`, to 1e-5 of the root).  **Asked for
 whole, a run whose own piece is refused is the kernel's rolled ball** where a face of it goes on
 tangent into another nearer the edge than the ball touches it (a roof's underside between its rim
 and the eaves' round: the ball goes on over the round, `brep::fillet::overrun`), or where a

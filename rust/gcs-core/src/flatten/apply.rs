@@ -105,6 +105,8 @@ impl<'a> Walk<'a> {
     /// in one body are applied apart.
     pub(super) fn begin_nth(&mut self, u: &Use, closure: &Scope, n: usize) -> Application {
         let id = u.scope.pred.written.unwrap_or(u.st.id);
+        // the rows laying a curve on a face are uses of one statement, and applied apart (#1394)
+        let n = n + u.rel.word.as_ref().and_then(|w| w.laid).unwrap_or(0) as usize;
         // a named use's (`rim := A round(r) B`) is under its label, which its faces' routes read
         let prefix = match &u.rel.name {
             Some(label) => keys::labelled(u.scope.prefix(), &label.text, id.0, n),
