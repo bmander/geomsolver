@@ -41,12 +41,17 @@ use crate::util::space::distance;
 type V = [f64;3];
 
 /// How far the first grid's columns turn the screw at most (radians), and how many rows it lays
-/// along the characteristic.
-const COLUMN_TURN: f64 = 10./180.*std::f64::consts::PI;
-const FIRST_ROWS: usize = 24;
-/// How many first columns' widths the roll's stretch is widened past where the characteristic
-/// leaves the blank's heights.
-const COLUMN_MARGIN: f64 = 2.;
+/// along the characteristic. Every node is a closed form and costs next to nothing, so the grid is
+/// laid as fine as the sheet's own error asks, not only its bar: a cubic through a circle's points
+/// `h` apart stands `h⁴/720` of its radius inside it on average, a bias no withheld contact's bar
+/// (micrometres) sees — at ten degrees and 24 rows a turned bar's volume was 4e-6 to 1e-4 off
+/// its closed form, at these mostly under 8e-7 (#880 R1).
+const COLUMN_TURN: f64 = 5./180.*std::f64::consts::PI;
+const FIRST_ROWS: usize = 48;
+/// How far the roll's stretch is widened past where the characteristic leaves the blank's heights:
+/// a screw's by a turn (radians), a slide's by first columns' widths.
+const MARGIN_TURN: f64 = 20./180.*std::f64::consts::PI;
+const MARGIN_COLUMNS: f64 = 2.;
 /// How many faces a whole turn's sheet is cut into round the turn: two at least, so that it
 /// closes on an edge and not a seam, and few enough that no face turns more than a quarter turn.
 const AROUND: usize = 4;
@@ -86,7 +91,8 @@ pub fn helical_sheet(name: &str,scale: f64,path: &Trajectory,roll: [f64;2],found
         let passing = heights.and_then(|band| screw.passing(base,band)).unwrap_or([f64::NEG_INFINITY,f64::INFINITY]);
         let window = [passing[0].max(carried[0]),passing[1].min(carried[1])];
         let step = step_over(window[1]-window[0]);
-        ([(window[0]-COLUMN_MARGIN*step).max(carried[0]),(window[1]+COLUMN_MARGIN*step).min(carried[1])],step,carried)
+        let margin = if screw.is_slide() { MARGIN_COLUMNS*step } else { MARGIN_TURN/screw.ratio.abs() };
+        ([(window[0]-margin).max(carried[0]),(window[1]+margin).min(carried[1])],step,carried)
     };
     // A finite screw may carry the tool wholly past the blank without carrying its section past
     // it: each point of the section stands for the characteristic's at its own delay, so the
@@ -164,12 +170,18 @@ pub fn helical_sheet(name: &str,scale: f64,path: &Trajectory,roll: [f64;2],found
     // to meet a plane in (a pcurve 3e-5 off where it crossed a block's side), and the flanks either
     // side of it are near enough alike that neither is read on the other (#684 AG)
     let mut cut: Vec<f64> = fans.iter().copied().filter(|&s| creases.contains(&s) || found.fan_turn(s) > SHALLOW_FAN).collect();
+    // the rows the sheet is fitted in stretches between (`interpolate_creased`): its creases, and the
+    // ends of the fans cut out of it, where the section passes from a face's curve onto a corner's and
+    // its curvature steps — a cubic laid across is only as near as the step lets it be, however fine
+    // its rows, and rings about it
+    let mut joints: Vec<f64> = [creases.clone(),cut.clone()].concat();
+    joints.sort_by(f64::total_cmp); joints.dedup();
     // a closed characteristic's sheet cut once at least besides where it closes, at its crease, so
     // that its faces close on each other's edges, never one on its own (#684 W): at its middle row
     if found.closed && cut.is_empty() { cut.push(rows[rows.len()/2]); }
-    // each stretch between two creases (or an end) at least four rows, as the creased fit asks
+    // each stretch between two joints (or an end) at least four rows, as the creased fit asks
     // (`nurbs::interpolate_creased`): the widest step by length halved until it is
-    let breaks: Vec<f64> = std::iter::once(rows[0]).chain(creases.iter().copied()).chain(std::iter::once(rows[rows.len()-1])).collect();
+    let breaks: Vec<f64> = std::iter::once(rows[0]).chain(joints.iter().copied()).chain(std::iter::once(rows[rows.len()-1])).collect();
     for b in breaks.windows(2) {
         let length = |s: f64| { let w = (s.floor() as usize).min(lengths.len()-2); lengths[w]+(lengths[w+1]-lengths[w])*(s-w as f64) };
         while rows.iter().filter(|&&r| r >= b[0] && r <= b[1]).count() < 4 {
@@ -198,7 +210,7 @@ pub fn helical_sheet(name: &str,scale: f64,path: &Trajectory,roll: [f64;2],found
         let (nr,nc) = (grid.rows.len(),grid.columns.len());
         let bands = std::iter::once(0).chain(cut.iter().filter_map(|s| grid.rows.iter().position(|r| r == s)))
             .map(|r| (r,UNNAMED)).collect();
-        let crease_rows: Vec<usize> = creases.iter().filter_map(|s| grid.rows.iter().position(|r| r == s)).collect();
+        let crease_rows: Vec<usize> = joints.iter().filter_map(|s| grid.rows.iter().position(|r| r == s)).collect();
         let mut sheet = Sheet {bands,points:Vec::with_capacity(nr*nc),normals:Vec::with_capacity(nr*nc),times:Vec::with_capacity(nr*nc),
             rows:nr,columns:nc,withheld:Vec::new(),withheld_normals:Vec::new(),sites:Vec::new(),creases:crease_rows.clone()};
         for row in &rows { for (pose,&t) in columns.iter().zip(&grid.columns) {

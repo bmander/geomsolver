@@ -1,5 +1,5 @@
 //! **Today's loft is library words** (#243 L3): the reducer, the elbow, the narrowing bend and the
-//! square-to-diamond duct, each one section drawn at a station of its guide (`std.stations.OnLine`,
+//! square-to-diamond duct, each one section drawn at a station of its guide (`std.stations.On`,
 //! `std.stations.OnArc`) and swept as the station runs — `sweep(I(…).f over s)` — at the volume
 //! `solid(a[, b], along: g)` gave them, read off the exact B-rep to a part in 10⁹, and with its
 //! caps and its walls by name.  `along:` is retired, refused saying what to write; the station
@@ -145,7 +145,7 @@ fn along_is_retired_saying_what_to_write() {
     for src in ["body := solid(section, along: guide)\n", "body := solid(a, b, along: guide)\n"] {
         let (_, errs) = crate::common::parse(src);
         assert!(errs.iter().any(|e| e.message.contains("`along:` is retired")
-                && e.message.contains("over s)") && e.message.contains("std.stations.OnLine")),
+                && e.message.contains("over s)") && e.message.contains("std.stations.On(")),
                 "{src}: {errs:?}");
     }
 }
@@ -195,17 +195,15 @@ tube := solid({{ p | some s: p in Tube({guide}, std.z).f at s }})
 ")
 }
 
-/// **One word over any path**: `std.stations.On` stands where `std.stations.OnLine` and
-/// `std.stations.OnSpline` do, so a tube along a line is the same solid by either, π·3²·40, and
-/// along a spline too; `std.stations.OnArc`'s tube round a quarter of radius 30 is Pappus,
-/// π·3²·30·π/2.
+/// **One word over any path**: `std.stations.On` stands on a line, where a tube is
+/// π·3²·40, and where `std.stations.OnSpline` does, the same solid by either;
+/// `std.stations.OnArc`'s tube round a quarter of radius 30 is Pappus, π·3²·30·π/2.
 #[test]
 fn on_stands_where_each_kind_s_word_does() {
     let vol = |word: &str, kind: &str, guide: &str| {
         exact(&determined(&tube(word, kind, guide)), "tube")
     };
     near(vol("On", "path", "straight"), 9.0 * PI * 40.0, 1e-9, "On along a line");
-    near(vol("OnLine", "line", "straight"), 9.0 * PI * 40.0, 1e-9, "OnLine");
     near(vol("OnArc", "arc", "bend"), 9.0 * PI * 30.0 * PI / 2.0, 1e-9, "OnArc");
     let (on, by) = (vol("On", "path", "curvy"), vol("OnSpline", "spline", "curvy"));
     near(on, by, 1e-9, "On and OnSpline along a spline");
@@ -213,4 +211,14 @@ fn on_stands_where_each_kind_s_word_does() {
     // than the control polygon
     let chord = (40.0f64 * 40.0 + 30.0 * 30.0).sqrt();
     assert!(on > 9.0 * PI * chord && on < 9.0 * PI * (20.0 + 500.0f64.sqrt() + 20.0), "{on}");
+}
+
+/// **`std.stations.OnLine` is retired** (#367, 0.314): `On` stands on a line and integrates nothing
+/// there, so the second word for it is refused, naming the one that is left.
+#[test]
+fn the_word_for_a_line_alone_says_what_is_written_instead() {
+    let e = crate::common::parsed::build(&tube("OnLine", "line", "straight"));
+    let said: Vec<_> = e.errors().map(|d| d.message.clone()).collect();
+    assert!(said.iter().any(|m| m.contains("`std.stations.OnLine` is retired: write \
+            `std.stations.On(g, up: …, s: s)`")), "{said:?}");
 }

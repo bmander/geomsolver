@@ -317,12 +317,17 @@ impl Program {
                 return Err(Some(format!("no module `{path}` is used here: write `use {path}`")));
             }
             let m = self.module_named(path);
-            return find(m, base).ok_or_else(|| Some(match crate::library::home(path, base) {
-                // `std.Sphere`, from before the library's names moved into its modules
-                Some(home) => format!("`{path}` defines no {noun} `{base}`: it is \
-                                       `{home}.{base}`, under `use {home}`"),
-                None => format!("`{path}` defines no {noun} `{base}`"),
-            }));
+            return find(m, base).ok_or_else(|| {
+                let none = format!("`{path}` defines no {noun} `{base}`");
+                Some(match (crate::library::retired(path, base), crate::library::home(path, base)) {
+                    (Some(now), _) => format!("`{path}.{base}` is retired: write {now}"),
+                    // `std.Sphere`, from before the library's names moved into its modules
+                    (None, Some(home)) => {
+                        format!("{none}: it is `{home}.{base}`, under `use {home}`")
+                    }
+                    (None, None) => none,
+                })
+            });
         }
         if let Some(i) = find(from, name) {
             return Ok(i);
