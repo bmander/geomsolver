@@ -34,7 +34,7 @@ pub unsafe extern "C" fn gcs_elab_describe(h: *mut Elaborated, s: *mut Sketch, i
         let sk = sk(s);
         out_str(
             sk.constraint(id as u32)
-                .map(|c| io::describe_with(c, &|x| e.map.said(x)))
+                .map(|c| io::describe_with(c, e.map.word_of(c.id), &|x| e.map.said(x)))
                 .unwrap_or_default(),
         )
     })

@@ -51,6 +51,8 @@ pub(super) struct Elab<'p> {
     /// The sweep of each claim over measurements a `claim over` holds (#74), by its place in
     /// `Expansion::measured_claims`.
     pub(super) swept: Vec<(u32, crate::model::Sweep)>,
+    /// The planar profiles whose tool waits for the rows (#70, `generated::late`).
+    pub(super) late: Vec<generated::Late>,
 }
 
 impl Elab<'_> {
@@ -120,6 +122,7 @@ pub(super) fn elaborate_in(
         placing,
         sought: BTreeSet::new(),
         swept: Vec::new(),
+        late: Vec::new(),
     };
     // what the pass before built of its solids, each entry keyed by all it read (#994)
     cx.sk.caches = std::mem::take(&mut *carried.borrow_mut());
@@ -188,6 +191,10 @@ pub(super) fn elaborate_in(
                                     &flat.expansion.instances, &mut cx.diags);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
+    if entities::stated_on_curves(&mut cx.sk, &deferred, &held) {
+        // what was said of a seed was said where it was first read (`seeds`)
+        settle_deferred(&mut cx.sk, &cx.res, &deferred, &held, &mut Vec::new());
+    }
     let Elab { sk, map, doc, sought, .. } = &mut cx;
     entities::sheet_seeds(sk, &held, sought, |c| map.site_of_constraint(c)
         .and_then(|s| doc.stmt(s.stmt)).is_some_and(crate::syntax::Stmt::reads_at));
@@ -323,6 +330,9 @@ fn expand(
     for (name, &(dim, at)) in &expansion.held {
         cx.sk.hold(name, at, dim);
     }
+    // what a declaration needs made first stands above it, wherever it is written (P2)
+    expansion.flat = super::ordered::ordered(std::mem::take(&mut expansion.flat),
+                                             super::ordered::Needs::Drawing(&expansion.instances));
     cx.diags.extend(expansion.diagnostics.iter().cloned());
     // each joint's value written in where it is read (#398 D), before anything reads a number
     let reads = std::mem::take(&mut expansion.joint_reads);
@@ -726,10 +736,10 @@ fn holds(
 /// here only resolves what it is written over. The statements of the planar envelopes built,
 /// returned.
 fn motions(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
-    let Elab { sk, res, map, diags, .. } = cx;
+    let Elab { sk, res, map, diags, late, .. } = cx;
     motions::values(sk, res, &flat.body, &flat.skip, diags);
     motions::motions(sk, res, map, &flat.body, &flat.skip, diags);
-    generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
+    generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags, late)
 }
 
 /// The frame each region solid's motions are seen from, where its blocks say one (#398 E): read
@@ -747,8 +757,8 @@ fn seen_by_blocks(cx: &mut Elab<'_>, flat: &Flat<'_>) {
     cx.probes.seen = flat.body.iter().filter_map(probed).collect();
 }
 
-/// **Seeds named by geometry**, once every entity has a seed to be read: in statement order, so a
-/// seed that reads a seed read from a third is settled after both (§6.4). Where their findings
+/// **Seeds named by geometry**, once every entity has a seed to be read: a seed that reads a seed
+/// read from a third is settled after both, wherever each is written (§6.4). Where their findings
 /// stand among the diagnostics, returned: each later reading's stand there (`place_planes`).
 fn seeds(cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>) -> Range<usize> {
     let first = cx.diags.len();
@@ -764,7 +774,7 @@ fn prism_sides(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, .. } = cx;
     planes::face_planes(sk, res, &flat.expansion.face_planes, &flat.expansion.face_axes, diags);
     planes::curve_places(sk, res, &flat.expansion.curve_places);
-    planes::round_sides(sk, res, &flat.expansion.round_sides);
+    planes::round_sides(sk, res, &flat.expansion.round_sides, &flat.expansion.face_planes);
     generated::extruded_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
@@ -817,7 +827,8 @@ fn constraints(
             continue;
         }
         // a relation held to a point followed along a parameter is stated once the drawing it is
-        // followed with is lowered (#398 A, `held_to_followed`)
+        // followed with is lowered (#398 A, `held_to_followed`), and so is one held to a profile
+        // whose tool waits for the rows (#70)
         if !followed_operands(cx, r).is_empty() || super::moved_points::waits(cx, r, st) {
             on_followed.push(i);
             continue;
@@ -852,7 +863,8 @@ fn stations_beside(cx: &mut Elab<'_>, stations: &[crate::flatten::StationBeside]
     }
 }
 
-/// The points followed along a parameter (`trace(m over t)`) a relation names among its operands.
+/// The points followed along a parameter (`trace(m over t)`) a relation names among its operands, and
+/// the profiles still to be generated.
 fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
     let written = r.form.written().into_iter().flat_map(|w| w.ops.iter());
     let canonical = r.form.canonical_args().iter().filter_map(|a| match a {
@@ -860,7 +872,8 @@ fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
         _ => None,
     });
     written.chain(canonical).filter_map(|rf| cx.res.entity(&cx.sk, rf))
-        .filter(|e| e.kind == EntKind::Curve && cx.sk.curve_followed(e.i()))
+        .filter(|e| e.kind == EntKind::Curve
+            && (cx.sk.curve_followed(e.i()) || cx.sk.curve_ungenerated(e.i())))
         .collect()
 }
 
@@ -869,7 +882,9 @@ fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
 /// name lowered to the locus the solve holds to (`followed::lower`), a point a moving frame
 /// carries first traced as one (`moved_points`), and then each relation stated — or refused
 /// (E061), naming why its point could not be lowered.  Every point is lowered before any relation
-/// is stated, so none is lowered over the ties of another's.
+/// is stated, so none is lowered over the ties of another's.  The profiles that waited for the
+/// same rows are generated first (#70, `generated::late`), or refused (E080), and nothing is held
+/// to one refused.
 fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
     use super::moved_points::{self, Carry, Plan};
     let mut lowered: BTreeMap<usize, Result<Option<usize>, String>> = BTreeMap::new();
@@ -877,11 +892,36 @@ fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
     let mut from: Vec<(Carry, usize)> = Vec::new();
     let mut known = super::motions::Moved::new();
     let mut ready: Vec<(usize, Option<Plan>)> = Vec::new();
+    let late = std::mem::take(&mut cx.late);
+    for l in &late {
+        let st = flat.body[l.at];
+        let StmtKind::Decl(d) = &st.kind else { continue };
+        let mut cuts = Ok(());
+        if l.tool.kind == EntKind::Curve && cx.sk.curve_followed(l.tool.i()) {
+            // (one no plane holds is lowered to a curve in space, which no plane's profile reads)
+            let flat = cx.sk.curves[l.tool.i()].args.first()
+                .is_some_and(|p| p.kind != EntKind::Point || cx.sk.plane_of(p.i()).is_some());
+            cuts = match flat {
+                false => Err("no plane holds it, and a profile is cut in one".to_string()),
+                true => lowered.entry(l.tool.i())
+                    .or_insert_with(|| crate::followed::lower(&mut cx.sk, l.tool.i(), false))
+                    .clone().map(|_| ()),
+            }.map_err(|m| format!("the point traced cannot cut: {m}"));
+        }
+        if let Err(m) = cuts.and_then(|()| generated::late(&mut cx.sk, d, l)) {
+            cx.diags.push(Diag::on(Code::E080, st, m));
+        }
+    }
     'held: for &i in on_followed {
         let st = flat.stating[i];
         let StmtKind::Relation(r) = &st.kind else { continue };
         let mut refused = None;
-        for e in followed_operands(cx, r) {
+        let held = followed_operands(cx, r);
+        // a profile refused above has said why
+        if held.iter().any(|e| cx.sk.curve_ungenerated(e.i())) {
+            continue;
+        }
+        for e in held {
             let why = lowered.entry(e.i())
                 .or_insert_with(|| crate::followed::lower(&mut cx.sk, e.i(), false));
             match why {
@@ -1004,7 +1044,7 @@ fn walked(cx: &mut Elab<'_>, body: &[&Statement], deferred: &[Deferred],
             _ => None,
         })
         .collect();
-    entities::walk_seeds(&mut cx.sk, &cx.res, deferred, held, &rounds);
+    entities::walk_seeds(&mut cx.sk, &cx.map, &cx.res, deferred, held, &rounds);
 }
 
 /// Once the relations are stated: what each `path` formal was given runs along something, and
@@ -1110,6 +1150,7 @@ fn solids_and_surfaces(
         map.unfaced = unnamed || !flat.expansion.directions_wanted.is_empty();
         if !map.unfaced {
             made_with(&flat.expansion.face_sets, diags);
+            past_no_face(sk, res, &flat.expansion.set_paths, diags);
         }
         surfaces::surfaces(sk, res, map, body, skip, diags);
         envelopes::envelopes(sk, res, map, body, generated, held, diags);
@@ -1165,6 +1206,7 @@ fn solids_and_surfaces(
         return Err(Again::Faces(Named { faces: unnamed, directions: drawn, ..Named::default() }));
     }
     made_with(&flat.expansion.face_sets, diags);
+    past_no_face(sk, res, &flat.expansion.set_paths, diags);
     surfaces::surfaces(sk, res, map, body, skip, diags);
     envelopes::envelopes(sk, res, map, body, generated, held, diags);
     Ok(())
@@ -1183,6 +1225,24 @@ fn made_with(waiting: &[crate::flatten::Waiting], diags: &mut Vec<Diag>) {
             diags.push(Diag::new(Code::E003, w.at, None, format!(
                 "`{}` is of the faces of `{1}`, and `{1}` is made with it: a set of faces is of a \
                  solid made without it", w.called, super::public_path(&w.solid))));
+        }
+    }
+}
+
+/// **A set over a path that names no face** (W116, #993): `{ p | p in part.edges }` holds no point,
+/// and said nothing until something was made of it.
+fn past_no_face(sk: &crate::model::Sketch, res: &Resolver, read: &[crate::flatten::FacePast],
+                diags: &mut Vec<Diag>) {
+    let mut paths: BTreeMap<usize, Vec<crate::solid::faces::FacePath>> = BTreeMap::new();
+    for p in read {
+        let Some(e) = res.of.get(&p.of)
+            .filter(|e| e.kind == EntKind::Solid && e.i() < sk.solids.len()) else { continue };
+        let listed = paths.entry(e.i())
+            .or_insert_with(|| crate::solid::faces::face_paths(sk, e.i()));
+        // (E101 where a nested copy's index is left out, [0.322])
+        let why = crate::flatten::names_no_face(&super::public_path(&p.of), &p.path, listed);
+        if let Some((code, why)) = why.filter(|_| !diags.iter().any(|d| d.span == p.at)) {
+            diags.push(Diag::new(code, p.at, None, why));
         }
     }
 }
@@ -1210,7 +1270,7 @@ fn expressions(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
     let mut post_expr = expr::evaluate(&mut cx.sk);
     // what is held to a followed point is lowered over the unknowns just bound, and its own
     // numbers worked out with the rest's again
-    if !on_followed.is_empty() {
+    if !on_followed.is_empty() || !cx.late.is_empty() {
         held_to_followed(cx, flat, on_followed);
         post_expr = expr::evaluate(&mut cx.sk);
     }
