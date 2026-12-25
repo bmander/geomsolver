@@ -70,6 +70,21 @@ fn the_bands_rounded_rims_are_the_references() {
     assert!((got / want - 1.0).abs() <= AGREES, "the gunwale is {got}, the reference's {want}");
 }
 
+/// **A band with two of its four rims rounded is exported** (#948): the boat's as it was drawn in one
+/// piece (`fixtures/benchy_band.sv`), the plan's rim and the bow's rounded, the carriers' left sharp.
+/// Where the two rounds meet on the band's side they are tangent to each other, so their crossing's
+/// end stands 1e-5 off the vertex there, as its edge's tolerance says; moved to where it is written,
+/// the solid holds that gap still, and was refused for reading it 9e-16 more.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 40 s: two of the band's rims")]
+fn the_band_with_two_of_its_rims_rounded_is_exported() {
+    let (mut e, sk) = drawn(include_str!("fixtures/benchy_band.sv"), &[]);
+    e.sketch = sk;
+    let volume = gcs_core::brep::props::volume(&crate::common::rounds::exported(&e, "band"));
+    // (the carriers' rims, 0.012 mm³ more taken, are the reference's 2726.185810693)
+    assert!((volume - 2726.19799).abs() <= 1e-4, "{volume}");
+}
+
 /// **The well's rounds and the gunwale's rims**: the well's floor rounded to 1 against its walls, its
 /// transom and its ramp, then its stem and the corners of its transom to 0.6, on down between those
 /// rounds to a point on the floor, and the well so rounded cut from the hull and the gunwale; then

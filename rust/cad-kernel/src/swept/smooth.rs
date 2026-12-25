@@ -1439,9 +1439,28 @@ pub(crate) fn second_rate_of([su,sv]: [V;2],second: impl FnOnce() -> (V,V,V),v: 
     Some(-dot(n,curving)-dot(n,rate)+dot(n,crate::util::space::cross(omega,v)))
 }
 
+/// **The way a contact that stands still on the tool runs at a point of it** (#1119): the tangent of
+/// `n · v = 0` on the surface whose partials are `[Su, Sv]` and `(Suu, Suv, Svv)` there, the point's
+/// velocity `v` and the motion's `ω` (a constant twist's) — square to the rates of `n · v` along the
+/// partials, `g_u = n_u · v + n · (ω × Su)` and `g_v`. Its rate along `v` is `F″` (`second_rate_of`, its
+/// `rate` nought), so `T × v · n` is `−F″ |Su × Sv|`: nought, the velocity along the contact, exactly
+/// where the sheet folds. None where the normal is not defined.
+pub fn contact_tangent([su,sv]: [V;2],(suu,suv,svv): (V,V,V),v: V,omega: V) -> Option<V> {
+    use crate::util::space::cross;
+    let n = cross(su,sv);
+    let size = norm(n);
+    if !(size > 0.) { return None }
+    let n = scale(n,1./size);
+    let [a,b] = crate::geom::solved(su,sv,v);
+    // (`n_u · v = −n · (a Suu + b Suv)`, `v` in the tangent plane)
+    let rate = |s: V,x: V,y: V| dot(n,sub(cross(omega,s),crate::util::space::add(scale(x,a),scale(y,b))));
+    let (gu,gv) = (rate(su,suu,suv),rate(sv,suv,svv));
+    Some(sub(scale(sv,gu),scale(su,gv)))
+}
+
 /// How much of the terms `F″` is made of it is read as nought within (`Smooth::folding`): a curve
 /// whose fold stands at its root, at the instant the fold enters it, is folded at neither end.
-const FOLD_ROUNDING: f64 = 1e-12;
+pub const FOLD_ROUNDING: f64 = 1e-12;
 
 /// How much of a vertex's speed `n · v` there is read as nought within: a root passing over it, on
 /// it (`Smooth::passed`).
@@ -1823,7 +1842,7 @@ fn apart(whole: &Brep,tags: &[usize],reach: &Reach,tol: f64) -> (Vec<Brep>,Vec<c
             let mut curves = along;
             let shared: Vec<V> = at.iter().map(|&v| whole[v].point()).collect();
             if reaches[a] && reaches[b] {
-                curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,0.,tol).into_iter()
+                curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,&[],tol).into_iter()
                     .map(|c| super::general::ended_on_rails(c,fa,sa,fb,sb,near,tol))
                     .flat_map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,tol)));
             }

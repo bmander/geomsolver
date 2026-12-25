@@ -131,9 +131,9 @@ fn every_node_the_kernel_builds_is_occts() {
                 let b = match recipe::node_named(n,&ours,&names,0.) {
                     Ok(b) => b,
                     // a refusal by name is the kernel saying what it does not build yet
-                    Err(err) if err.contains("not built yet") => { refused.push(format!("{label}: {err}")); continue }
+                    Err(err) if err.to_string().contains("not built yet") => { refused.push(format!("{label}: {err}")); continue }
                     Err(err) if matches!(n,Node::Body(_)) => { failures.push(format!("{label}: {err}")); continue }
-                    Err(err) => { *skipped.entry(err).or_default() += 1; continue }
+                    Err(err) => { *skipped.entry(err.to_string()).or_default() += 1; continue }
                 };
                 let tol = 1e-9*b.size().max(1.);
                 if let Err(err) = b.check(tol*10.) { failures.push(format!("{label}: {err}")); continue }
@@ -199,7 +199,9 @@ fn every_node_the_kernel_builds_is_occts() {
                 let kinds = |ks: &mut Vec<i32>| { ks.sort(); ks.clone() };
                 let our_kinds = kinds(&mut b.faces().iter().map(|f| match f.surface {
                     Surface::Plane(_) => 0,Surface::Cylinder(..) => 1,Surface::Cone(..) => 2,Surface::Sphere(..) => 3,Surface::Torus(..) => 4,
-                    Surface::Revolution(..) => 7,Surface::Extrusion(..) => 8,Surface::Defined(..) | Surface::BSpline(..) => 6,
+                    Surface::Revolution(..) => 7,Surface::Extrusion(..) => 8,Surface::Defined(..) | Surface::BSpline(..)
+                        | Surface::Affine(..) | Surface::Tube(..) => 6,
+                    Surface::Offset(..) => 9,
                 }).collect());
                 let their_kinds = kinds(&mut session.faces(theirs).unwrap().into_iter().map(|g| session.face_kind(g).unwrap()).collect());
                 if our_kinds != their_kinds {

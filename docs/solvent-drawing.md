@@ -282,7 +282,8 @@ The workspace reads the colours of the drawing beside the model with the same st
 (`radiatorbot.svd` beside `radiatorbot.sv`), and only its colours: its sheets stay on paper.
 `solventc` reads the same file, or the one `--drawing PATH` names. A part no rule colours keeps
 its palette colour, chosen from what the part is and not from its numbers, so it stays the same
-after an edit and a reload. `rust/examples/plates/` is a case.
+after an edit and a reload. `solventc --step`, which writes one part, writes the colour a rule gives it
+and otherwise none. `rust/examples/plates/` is a case.
 
 Construction geometry is hidden by default on sheets and remains visible in the model editor.
 Centerlines use a long/short dash pattern. These roles come from semantic modifiers in `.sv`;

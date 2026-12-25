@@ -130,3 +130,27 @@ fn a_refusal_said_is_its_words_alone() {
     assert_eq!((e.witness,e.phase),(Some(Witness::Point([1.,2.,3.])),Some("check")));
     assert_eq!(e.about,vec![cad_kernel::About::Edge(7),cad_kernel::About::Face(2)]);
 }
+
+/// **A common is sought beside a refused union only where it may end otherwise** (#948,
+/// `boolean::unioned_or_apart`): the block and the ring refused in their arrangement, which reads no
+/// operation, are combined once, the error the union's own; an open block well away from a whole one,
+/// refused as its union is selected, is asked its common too, which is nothing.
+#[test]
+fn a_union_refused_in_its_arrangement_is_not_asked_again_as_a_common() {
+    use cad_kernel::boolean::unioned_or_apart;
+    use cad_kernel::Context;
+    let (block,ring,..) = block_and_ring();
+    let empty = |c: &Brep| c.faces().is_empty();
+    let budget = || Meter::new(Budget::UNLIMITED.with(Stage::Trace,0));
+    let counted = Context::new();
+    let (why,apart) = counted.run(|| meter::within(&budget(),|| unioned_or_apart(&block,&ring,0.,empty))).unwrap_err();
+    let alone = meter::within(&budget(),|| combined(&block,&ring,Op::Union,0.)).unwrap_err();
+    assert_eq!((why.to_string(),why.kind,why.phase,apart),(alone.to_string(),alone.kind,alone.phase,false));
+    assert_eq!(counted.counts().combined(),1,"the arrangement was made again for the common");
+    let away = prism(&square([40.,0.,0.],[0.,0.,1.],5.),0.,10.).unwrap();
+    let last = away.faces().len()-1;
+    let open = away.filter_faces(|i,_| i.index() != last);
+    let counted = Context::new();
+    let (why,apart) = counted.run(|| unioned_or_apart(&block,&open,0.,empty)).unwrap_err();
+    assert_eq!((apart,counted.counts().combined()),(true,2),"{why}");
+}

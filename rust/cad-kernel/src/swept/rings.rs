@@ -400,6 +400,12 @@ impl Ring {
             }
         }
     }
+
+    /// `bend` at every contact on a face in the half-plane `theta`, with its point: what holds it to
+    /// `smooth::second_rate`, the one function it is a closed form of (#1119).
+    pub fn bends(&self,w: &Twist,dw: &Twist,theta: f64) -> Vec<(V,f64)> {
+        self.roots(w,theta).iter().filter(|(_,r)| matches!(r.bend,Bend::Face {..})).map(|(_,r)| (r.x,self.bend(w,dw,theta,r))).collect()
+    }
 }
 
 /// What a contact lies on — a face's piece of the meridian or a sharp corner's edge — and, on an
