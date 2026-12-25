@@ -1221,7 +1221,7 @@ impl<'a> Walk<'a> {
         // one table for every alias the body makes, shared; a file's group named by the key
         // the file holds it under, read from nowhere in particular (`file_group`)
         let at = Scope { vals: std::rc::Rc::new(vals.clone()), ..scope.clone() };
-        let root = Scope::absolute(scope.access.clone());
+        let root = Scope::absolute();
         for (name, reference, absolute) in self.named_first(references, &prefix) {
             let abs = format!("{prefix}{name}");
             self.checks.group_fields.push((abs.clone(), reference.span));
