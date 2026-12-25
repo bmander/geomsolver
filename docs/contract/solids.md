@@ -820,6 +820,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   and `Outline::frame` is where the outline was read, so what else lies on the face is one more
   layer (`a_layer_of_open_paths_is_written`).  Nothing of the run is in the file, so one document
   is one file byte for byte (`a_file_is_the_same_every_time`).
+  **What is marked on a part is of the part** (#1394, `Sketch::marks_on`): on `MARKS` where it lies
+  on the face seen and on `MARKS_FAR` where on the other, as seen through the part, so none is
+  written as if it were on the face in view (`marks_are_on_a_layer_for_each_face`).  Two parts are
+  one file only where their marks lay on each other's with their outlines, and turning over changes
+  a mark's face (`Outline::near`, `far`, read by `carried`): a mirrored pair that is marked is two
+  files (`parts_marked_apart_are_files_apart`, `a_mirrored_pair_that_is_marked_is_two_parts`).  A
+  mark on the cut edge is said, never dropped in silence (`a_mark_no_layer_holds_is_said`).
 - **Two models differ by the bodies that are not one set of points** (`differ.rs`, #1056,
   `solventc --diff`), read from two STEP files as assemblies (`step_read::assembly`).
   **The same where they stand** is told by the volumes, the centres of mass, and each one's
@@ -1047,7 +1054,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   `Sketch::field_meshed_ahead`: the `Unbuilt` the evaluation will carry, from what it asks first —
   validation and the routes' refusals — never the mesh): the refinement is what such a look waits
   on, and a slow one is then told from a hang with its cause known at once
-  (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  `--where` says it too,
+  (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  Asked only whether it builds
+  (`--build`, `export::all_built`), an object so refused is answered with that line and its field is
+  not meshed at all (`refused_look::a_refused_round_is_said_not_built_without_its_field_meshed`).
+  `--where` says it too,
   before the measures (#996: a casting's measures waited minutes on a stand-in said nowhere), and
   where the stand-in could not be made says why rather than that the name measures nothing; and
   the time is the stand-in's — `progress::Work::stand_in`, `meshed part from its material field,

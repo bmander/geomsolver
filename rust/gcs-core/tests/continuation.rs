@@ -391,10 +391,12 @@ fn a_trace_over_a_parameter_prints_back_and_refuses_what_it_cannot_mean() {
     // a stretch outside the parameter's interval
     refused(&format!("{bar}coupler := trace(m over t in (-10deg, 90deg))\n"),
             "runs over an increasing stretch of its interval, `(0, 360)`");
-    // held to, a point in space: traced in space (#398 F), and held to by nothing yet
+    // held to, a point in space that is only at its distance from what moves: traced in space, a
+    // curve only where what moves places it (#398 F)
     refused(&format!("{bar}s := point hint((1, 2, 3))\ns distance(3) m\nk := trace(s over t)\n\
         q := point hint((1, 2, 3))\nq coincident k\n"),
-            "the point it traces stands in space, and a trace in space is held to by nothing yet");
+            "is traced as `t` runs, and the solve cannot hold to it: the rows that move with `t` \
+             leave 2 of the numbers they place free");
 }
 
 /// The diagnosis of `src`, read and solved.
