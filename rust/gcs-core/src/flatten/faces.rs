@@ -179,19 +179,26 @@ impl Walk<'_> {
                 .is_some_and(|w| sets::may_use(w) && w.ops.iter().any(|o| !o.path.is_empty())),
             _ => false,
         };
-        if !self.out.iter().any(|(st, ..)| solid(st)) || !self.out.iter().any(|(st, ..)| by_path(st))
+        let by_path = |st: &Stmt| by_path(st) || !self.faces.sets.is_empty();
+        let given: BTreeSet<String> = self.standard.given.paths().collect();
+        if given.is_empty() && !self.out.iter().any(|(st, ..)| solid(st))
+            || !self.out.iter().any(|(st, ..)| by_path(st))
         {
             return;
         }
         let alias = self.alias_table();
         // each operand naming a solid's face: where it stands, the solid, and the path past it
         let mut wanted: Vec<(usize, usize, Span, String, Vec<String>, Option<String>)> = Vec::new();
+        // and each naming a set of faces (#993), as it is resolved
+        let mut chosen: Vec<(usize, usize, Span, String, Vec<String>)> = Vec::new();
         for (i, (st, _, sc)) in self.out.iter().enumerate() {
             let StmtKind::Relation(r) = &st.kind else { continue };
             let Some(w) = r.form.written().filter(|w| sets::may_use(w)) else { continue };
             for (k, op) in w.ops.iter().enumerate() {
                 if let Some((abs, rest)) = self.look(&alias).raw(op, sc) {
-                    if !rest.is_empty() && !self.sets.made.contains_key(&abs) {
+                    if super::queries::Read::of(&self.faces).names(&abs, &rest) {
+                        chosen.push((i, k, op.span, abs, rest));
+                    } else if !rest.is_empty() && !self.sets.made.contains_key(&abs) {
                         // the point put on it, first: `q coincident S`
                         let like = w.ops.first().filter(|_| k > 0)
                             .and_then(|q| self.look(&alias).raw(q, sc)).map(dotted);
@@ -200,12 +207,19 @@ impl Walk<'_> {
                 }
             }
         }
-        if wanted.is_empty() {
+        if wanted.is_empty() && chosen.is_empty() {
             return;
         }
         let table = self.table(&alias);
+        for (i, k, span, abs, rest) in chosen {
+            self.curve_on_set(&table, &alias, (i, k), span, &abs, &rest);
+        }
         for (i, k, span, abs, rest, like) in wanted {
             if !table.solids.contains_key(&abs) && !table.operands.contains_key(&abs) {
+                // (a file's body has faces a curve is read against, and none of them drawn here)
+                if given.contains(&abs) {
+                    self.curve_on_face(&table, &alias, (i, k), span, &abs, &rest, None);
+                }
                 continue; // not a solid: whatever it is, it is someone else's to read
             }
             // a face is the face; what is drawn on it here is drawn on the surface it lies on
@@ -214,7 +228,8 @@ impl Walk<'_> {
             let face = rest.split_last().filter(|(l, f)| surface(l) && !f.is_empty())
                 .map(|(_, f)| f);
             // a curve in the face itself (#1394): the relation, or its claim
-            if face.is_none() && self.curve_on_face(&table, &alias, (i, k), span, &abs, &rest) {
+            if face.is_none() && self.curve_on_face(&table, &alias, (i, k), span, &abs, &rest, None)
+            {
                 continue;
             }
             let Some(face) = face else {
@@ -288,7 +303,7 @@ impl Walk<'_> {
     /// ordinary use of `boundary(F.side)` made here beside it, described as the statement was
     /// written.
     fn curve_on_face(&mut self, t: &Table, alias: &BTreeMap<String, String>, (i, k): (usize, usize),
-                     span: Span, abs: &str, rest: &[String]) -> bool {
+                     span: Span, abs: &str, rest: &[String], set: Option<&str>) -> bool {
         let (st, path, sc) = {
             let (st, path, sc) = &self.out[i];
             (st.clone(), path.clone(), sc.clone())
@@ -306,7 +321,11 @@ impl Walk<'_> {
         let Some(&(kind, ctrl)) = t.drawn.get(&curve).filter(|_| past.is_empty()) else {
             return false;
         };
-        let said = format!("{}.{}", public_path(abs), rest.join("."));
+        let named = match set {
+            Some(set) => set.to_string(),
+            None => format!("{abs}.{}", rest.join(".")),
+        };
+        let said = public_path(&named);
         let mut refuse = |m: String| {
             self.once(Code::E040, span, m);
             self.checks.refused.push(span);
@@ -323,7 +342,16 @@ impl Walk<'_> {
             let checked = format!("; where it lies is checked by `claim every q in {}: q in {said}`",
                                   ref_text(&score));
             let one = self.image_of(abs, &sc);
-            let key = format!("{abs}.{}{}{one}", rest.join("."), Member::Surface.key());
+            let key = format!("{named}{}{one}", Member::Surface.key());
+            // (such a face is a body's own (#993), or one of a body made with it)
+            if !t.solids.contains_key(abs) && !t.operands.contains_key(abs)
+                || rest.last().is_some_and(|f| f.starts_with(crate::model::GIVEN_FACE)) {
+                self.checks.refused.push(span);
+                self.once(Code::E040, span, format!("`{said}` is a face of a body a file \
+                    gives, which nothing drawn is laid on yet: draw `{0}` where the face is, and say so \
+                    by `claim every q in {0}: q in {said}`", ref_text(&score)));
+                return true;
+            }
             if !self.sets.made.contains_key(&key) {
                 match self.carrier(t, alias, abs, rest, span, &sc) {
                     Ok(Carrier::Set(site)) => {
@@ -391,6 +419,44 @@ impl Walk<'_> {
             }
         }
         true
+    }
+
+    /// **A curve in a set of faces** (#993): `score in wall` is in the faces `{abs}.{rest}` holds,
+    /// one or the pieces of one surface, laid in that surface under the set's own name.  A set not
+    /// made yet, or that holds no face, is said or waited on where it is read (`queries::Read`).
+    fn curve_on_set(&mut self, t: &Table, alias: &BTreeMap<String, String>, at: (usize, usize),
+                    span: Span, abs: &str, rest: &[String]) {
+        let mut on = Ref::dotted(abs, span);
+        let (solid, face, apart) = {
+            let faces = super::queries::Read::of(&self.faces);
+            let Ok(Some((solid, path))) = faces.read(abs, rest, &on, &self.out[at.0].2) else {
+                return;
+            };
+            on.path = path;
+            let names = |path: &[Seg]| path.iter().map(|s| match s {
+                Seg::Field(f) => Some(f.text.clone()),
+                _ => None,
+            }).collect::<Option<Vec<String>>>();
+            let face = match &on.path[..] {
+                [Seg::Faces(_, faces)] => faces.first().cloned(),
+                path => names(path),
+            };
+            // (a side of it is a point's to be on)
+            let Some(face) = face.filter(|f| !f.is_empty()) else { return };
+            (solid, face, faces.sideless(&on).is_some())
+        };
+        let set = std::iter::once(abs).chain(rest.iter().map(String::as_str))
+            .collect::<Vec<_>>().join(".");
+        let StmtKind::Relation(r) = &self.out[at.0].0.kind else { return };
+        let curve = at.1 == 1 && r.form.written().is_some_and(|w| w.word.text == "inside");
+        if apart && curve && !r.claim {
+            self.once(Code::E040, span, format!("the faces of `{0}` lie on more than one surface, \
+                and a curve is stated to lie on one: name a face of it, or add to `{0}` a condition \
+                that only one meets", public_path(&set)));
+            self.checks.refused.push(span);
+            return;
+        }
+        self.curve_on_face(t, alias, at, span, &solid, &face, Some(&set));
     }
 
     /// Whether the face `{abs}.{rest}` a carrier was found for is flat: a prism's cap or side, an
@@ -1186,7 +1252,7 @@ fn surface_of(r: &mut Ref, one: &str) {
     let key = format!("{}{one}", Member::Surface.key());
     match r.path.iter_mut().rev().find_map(|s| match s {
         Seg::Field(f) => Some(f),
-        Seg::Index(_) | Seg::Member(_) => None,
+        Seg::Index(_) | Seg::Member(_) | Seg::Faces(..) => None,
     }) {
         Some(f) => f.text.push_str(&key),
         None => r.root.text.push_str(&key),

@@ -230,7 +230,7 @@ fn solid_claim(
 /// their own (`flatten::faces`).
 fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
            over: Option<&crate::model::Sweep>, map: &mut SourceMap, diags: &mut Vec<Diag>) -> bool {
-    use crate::model::{EntKind, OnFace};
+    use crate::model::{EntKind, Named, OnFace};
     // inside a `claim over` neither spelling has been read before here (`flatten::faces` reads a
     // statement's own), and both are refused as one
     let Some(w) = r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Every
@@ -240,7 +240,7 @@ fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
         matches!(e.kind, EntKind::Line | EntKind::Arc | EntKind::Circle | EntKind::Spline)
     }) else { return false };
     let face = match res.operand(sk, on) {
-        Ok(f) => f.faces().filter(|f| !f.path.is_empty()),
+        Ok(f) => f.faces().filter(|f| !f.path.is_whole()),
         Err(_) => None,
     };
     let Some(face) = face else {
@@ -257,12 +257,16 @@ fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
     }
     // a face there never was, said as that: one a cut left nothing of is the judgement's to say
     let paths = crate::solid::faces::face_paths(sk, face.solid as usize);
-    if !paths.is_empty() && !paths.iter().any(|p| p.matches(&face.path)) {
-        let (_, before) = face.path.split_last().expect("a path");
+    // (a set of faces holds none its solid does not list)
+    let named = match &face.path { Named::Path(p) => p.split_last(), Named::Set { .. } => None };
+    if let Some((_, before)) = named.filter(|_| {
+        !paths.is_empty() && !paths.iter().any(|p| p.named_by(&face.path))
+    }) {
         let mut there: Vec<&str> = paths.iter().filter(|p| p.matches(before))
             .filter_map(|p| p.segments().nth(before.len())).collect();
         let mut seen = BTreeSet::new();
-        there.retain(|n| seen.insert(*n));
+        // (a file's own faces have no name to write)
+        there.retain(|n| !n.starts_with(crate::model::GIVEN_FACE) && seen.insert(*n));
         let of = crate::syntax::ref_text(on);
         let of = of.rsplit_once('.').map_or(of.as_str(), |(p, _)| p);
         diags.push(Diag::within(Code::E040, on.span, st.id, format!("`{}` names no face: \

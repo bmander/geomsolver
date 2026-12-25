@@ -223,8 +223,8 @@ pub fn read(sk: &Sketch, m: &OnFace) -> Result<Option<Off>, String> {
     let body = BodyFaces::whole(sk, solid)?;
     let faces = body.faces(&m.face);
     if faces.is_empty() {
-        return Err(format!("`{}` has no face `{}` left: what it is made of leaves none of it",
-            sk.solid_name(solid), m.face.path.join(".")));
+        return Err(format!("there is no {} left: what the solid is made of leaves none of \
+                            it", crate::vocab::face_quoted(&m.face_key(sk))));
     }
     let (curve, span) = published(sk, m.curve, 1.0)?;
     // a mirrored solid's faces are read where its body was solved (`Sketch::exact_preimage`), so
@@ -239,7 +239,7 @@ pub fn read(sk: &Sketch, m: &OnFace) -> Result<Option<Off>, String> {
     let near = curve.bounds(span);
     let size = distance(lo, hi).max(distance(near.0, near.1));
     On { body: &body, faces: &faces, curve: &curve, tol: SLACK * size }.read(span, &|fi| {
-        format!("{}.{}", sk.solid_name(solid), body.paths()[fi].text())
+        crate::vocab::face_said(&format!("{}.{}", sk.solid_name(solid), body.paths()[fi].text()))
     }).map(|off| match (off, &mirror) {
         (Some(off), Some(r)) => Some(Off { at: r.point(off.at), ..off }),
         (off, _) => off,

@@ -61,7 +61,7 @@ fn held_off(at: &Sketch, m: &OnFace, more: usize) -> String {
         0 => String::new(),
         n => format!(" (and {n} more it is stated of)"),
     };
-    format!("`{}` is held {far}off `{}` by the rest of the drawing{more}: state it on the face it \
+    format!("`{}` is held {far}off {} by the rest of the drawing{more}: state it on the face it \
              is drawn on, or leave what it is drawn in free to move there",
-            public_path(&m.name), public_path(&m.face_said(at)))
+            public_path(&m.name), crate::vocab::face_quoted(&m.face_key(at)))
 }

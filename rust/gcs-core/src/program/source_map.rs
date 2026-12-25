@@ -62,7 +62,7 @@ pub struct SourceMap {
     /// solved yet (`program::at_solve::stands`): not the document's elaboration, but what its next
     /// pass stands on.
     pub(crate) unfaced: bool,
-    /// Every pair of faces a `when … meets …` read apart where the drawing is seeded (#625), to
+    /// Every pair of faces a set's `… meets …` read apart where the drawing is seeded (#625), to
     /// be read again where it is solved (`program::meets`).
     pub(crate) apart: Vec<crate::flatten::Apart>,
     /// Every block over a solid's faces that copied only the faces meeting one (#994), with the
@@ -71,18 +71,20 @@ pub struct SourceMap {
     /// Every statement whose blocks over a solid's faces may have selected no edge (#962), to be
     /// read edge by edge where the drawing is solved (`program::at_solve::unmade`, W120).
     pub(crate) unmade: Vec<crate::flatten::Unmade>,
-    /// Every `when` that read faces along a direction where the drawing is seeded (#763), to be
+    /// Every set of faces that read faces along a direction where the drawing is seeded (#763), to be
     /// decided again where it is solved (`program::meets`).
-    pub(crate) along: Vec<crate::flatten::WhenRead>,
-    /// Every `when` that could not read a solid's faces where the drawing is seeded (#948), by
+    pub(crate) along: Vec<crate::flatten::SetRead>,
+    /// Every set of faces that could not read a solid's faces where the drawing is seeded (#948), by
     /// where its E103 is said, to be read again where it is solved (`program::at_solve`).
     pub(crate) unread: std::collections::BTreeSet<crate::syntax::Span>,
     /// The blocks whose count measures the solved drawing (`flatten::Counted`, #1056): read by the
     /// elaboration alone.
     pub(crate) counted: Vec<crate::flatten::Counted>,
-    /// Every statement whose `when a meets b` read a solid not built where the drawing stands
+    /// Every statement whose `a meets b` read a solid not built where the drawing stands
     /// (#994): not built, as built on that body (`program::refused::solids`).
     pub(crate) unbuilt: Vec<crate::flatten::Unbuilt>,
+    /// Each set the document can name, by that name, and the statement making it.
+    pub sets: BTreeMap<String, StmtId>,
     /// Each number a `fix` held, with the path of the statement holding it: whose `fix` it was.
     /// A gauge makes no constraint, so no `of_constraint` site says so.
     pub holds: Vec<(u32, InstPath)>,
@@ -484,5 +486,6 @@ crate::record!(Instanced { path, prefix, comp, drawn });
 crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
-    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, holds, chosen,
+    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, sets,
+    holds, chosen,
     unseeded, joined; counted });

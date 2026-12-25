@@ -1,6 +1,6 @@
 //! Resolve names and child paths, including forward references.
 
-use crate::model::{EntKind, EntRef, FaceRef, Field, Sketch};
+use crate::model::{EntKind, EntRef, FaceRef, Field, Named, Sketch};
 use crate::syntax::{Member, Ref, Seg, Span};
 use std::collections::BTreeMap;
 
@@ -105,7 +105,7 @@ impl Operand {
         match self {
             Operand::Face(f) => Some(f.clone()),
             Operand::Ent(e) if e.kind == EntKind::Solid => {
-                Some(FaceRef { solid: e.i() as u32, path: Vec::new(), surface: false, smooth: false })
+                Some(FaceRef { solid: e.i() as u32, path: Named::Path(Vec::new()), surface: false, smooth: false })
             }
             _ => None,
         }
@@ -297,12 +297,16 @@ fn operand_at(sk: &Sketch, e: EntRef, path: &[Seg]) -> Result<Operand, String> {
 }
 
 /// A face reference from a solid and the fields written past it (#183 F1): `pad.plate.near` is
-/// solid `pad`, path `plate.near`; `surface` its surfaces (the member, read past it).
+/// solid `pad`, path `plate.near`; `surface` its surfaces (the member, read past it).  A set of
+/// faces is its members' paths (#993).
 fn face_ref(solid: EntRef, fields: &[Seg], surface: bool) -> FaceRef {
-    let path = fields.iter().filter_map(|s| match s {
-        Seg::Field(n) => Some(n.text.clone()),
-        _ => None,
-    }).collect();
+    let path = match fields {
+        [Seg::Faces(name, faces)] => Named::Set { name: name.clone(), faces: faces.clone() },
+        _ => Named::Path(fields.iter().filter_map(|s| match s {
+            Seg::Field(n) => Some(n.text.clone()),
+            _ => None,
+        }).collect()),
+    };
     FaceRef { solid: solid.i() as u32, path, surface, smooth: false }
 }
 
@@ -317,6 +321,7 @@ pub(super) fn follow(sk: &Sketch, mut e: EntRef, path: &[Seg]) -> Result<EntRef,
             Seg::Field(f) => f,
             Seg::Index(_) => return Err("an index names a copy, not a part".to_string()),
             Seg::Member(m) => return Err(format!("{} has no `{}`", e.kind.a(), m.word())),
+            Seg::Faces(name, _) => return Err(format!("`{name}` is a set of faces, not a part")),
         };
         // a plane's normal is no field of its declaration: an axis minted where it is read
         if e.kind == EntKind::Frame && f.text == NORMAL {

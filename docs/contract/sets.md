@@ -33,7 +33,7 @@ over t in (a, b)]) X` (`over t` where `t` names a declared `param`, none for the
 `coincident` where `X` is a face, or a family's member read at a declared parameter, `some s: p in
 F(…).f at s`), `some h: p in F at(along: n) h` as `p inside F` and `not some …` as `p outside F`,
 a distance from `{ q | q not in S }` as one with `side: inside` from `S`, and `n := x at f`, `f`
-declared `:= frame` or a `frame` formal, as `n := x in f`; `when w not in A` is the condition
+declared `:= frame` or a `frame` formal, as `n := x in f`; `w not in A` in a set of faces is the condition
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
 every diagnosis lands on the source, and the relation read from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
@@ -110,7 +110,7 @@ reads `{ NAME |` after `:=` as a body, not a group) and `component Name(F) := { 
 (`Walk::expand_sets`, rounds, E003 past `MAX_DEPTH`): `q coincident S` walks the body under the
 use's own prefix (`{use scope prefix}#{stmt}.0.`, path + `Instance(stmt)`), the bound name an
 alias of `q`; `l tangent S` declares the contact at the bound name (in space, seeded at `l`'s
-middle), states it `coincident l`, walks the body, then walks it again with `Scope::twin` set —
+middle until it is started on the set, below), states it `coincident l`, walks the body, then walks it again with `Scope::twin` set —
 relations only, each with `Relation::along` (`syntax::Along { point, toward: AlongBy::Line,
 key, made }`, `key` the use's derivative, `made` the prefix its geometry is under; refs resolved
 in `rewrite`).  Every relation made carries
@@ -142,7 +142,12 @@ residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set
   bound: the march proposes, the predicate disposes.
 
 It is memoised (`Caches::set_traces`) against what it reads, and drawn as `overview::Part::Set`, of no
-entity, and on the sheet (`overview::sets_drawn`), while its point is shown; `report::set_texts` is a
+entity, and on the sheet (`overview::sets_drawn`), while its point is shown, and picked there by the
+set's name (`workspace::pick_set`, [app.md](app.md)): `SetUse::set` is what a statement of the document
+would call it, `boundary(u.k)` for an instance's (`flatten/sets.rs::expand_use`), or what the use wrote
+where it has no name (`unnamed`); a drawing's sketch draws it as `.visible` in its plane, by the scope
+its name is in, and a style naming the set is over it (`drawing/render.rs::sets`), one naming a set drawn
+as no curve refused saying why (`tests/set_sheets.rs`); `report::set_texts` is a
 line a set.  No shape is recognised.  Refused by name: a point with
 twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
 makes an axis, an arc or a frame of its own.
@@ -169,6 +174,14 @@ The size both are measured by is `set_trace::reach`: `Sketch::extent` reads a pa
 going up from it has none.  It is memoised (`Caches::set_sheets`), drawn as `overview::Part::Surface`,
 triangles with a normal at each corner, and is on no sheet: a view shows what it cuts, by a point in it.
 
+**A line's contact starts on the set (#106, [0.279]):** `program::set_uses::start_contacts`, once
+everything is stated and before the solve, reads `S` in the plane `l`'s two ends are drawn in
+(`Local::read_in`: the contact stands in space, held to that plane), traces the piece nearest the
+contact, and starts the contact and all the body makes at the place on it where the curve runs along
+`l`, the nearest `l` (`set_trace::beside_line`).  No plane, a set that is no curve there, or no such
+place: the middle of the line stands.  It moves starts and states nothing, so a `hint` on the line
+chooses the tangent (`a_tangent_line_starts_where_the_set_runs_along_it`).
+
 **What a body reads beside its point is followed with it (#106):** `Local`'s unknowns are, in order,
 the point's numbers, what the body makes (`firm`, what says two places are one), the places on
 curves its rows own (`aux_params`, in the parameter's own `scale`), and the tangent columns of its
@@ -188,6 +201,10 @@ derivatives (`placed` on).
   apex there is no plane, and it is `Why::Crossing`.
 - *A frame's point* is read along the frame's axes, held where it stands
   (`a_point_in_a_frame_is_read_along_its_axes`).
+- *A row's constants are read where it is* (`Constraint::consts_follow`, `Local::placed_at`): a point
+  on a line in space, and two lines parallel, are held across the line as it stands, and one the body
+  makes turns with the point; across it as the drawing has it, a quarter turn on says nothing and
+  would read as a crossing (`a_line_that_turns_with_the_point_holds_it_all_the_way_round`).
 - *Two points on one curve*: what the body makes is solved for from the nearest place followed, the
   point held still (`on`, `two_places_on_one_curve_draw_it_once`).
 
@@ -504,6 +521,10 @@ functions) — is [some-points-of-sets.md](../some-points-of-sets.md).
 **Faces as sets** (#183 F1, F9): in a set's body a solid and the fields past it are a face
 reference (`model::FaceRef { solid, path, surface }`: `pad.plate.near`, `pad.boss` every face
 `boss` gave `pad`, `block`, `.surface` its whole surface).
+
+**A set whose members are faces** ([0.316], #993), `{ a | a in part.faces; … }`, is
+[language.md](language.md)'s, *A set of faces*: here it is a face reference with several paths
+(`model::Named::Set`).
 
 **Face references as resolved operands** (#188, [0.70]): a face's name is a
 `solid::faces::FacePath` (route through the operands, `document::operand_primitives`, the walk
@@ -925,8 +946,10 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   is E040 at a distance, saying it.  **Held off its face by the rest of the drawing**, a curve is
   the one statement refused, E040 with how far (`Beside::broken`): where the drawing does not solve
   with these rows it is solved without them and each is read there, so a wrong one says nothing of
-  the statements placing its plane or of a right one elsewhere.  `tests/line_on_face.rs` is the
-  gate.
+  the statements placing its plane or of a right one elsewhere.  **A set of faces** (#993) on one
+  surface is the face it holds (`curve_on_set`), its carrier made under the set's own name; on
+  several it is E040.  A face of a body a file gives has no carrier: a curve is claimed on it, by a
+  set, and stating one is E040.  `tests/line_on_face.rs` is the gate.
 
 - **A face's carrier is read by absolute names** (#1394): what its set's body says is walked in a
   scope with no prefix, never closed (`faces::reading`), since the solid's own scope is a closed

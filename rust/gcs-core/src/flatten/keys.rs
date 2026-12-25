@@ -114,6 +114,14 @@ pub(super) fn surface(set: &str) -> String {
     format!("{set}{}", Member::Surface.key())
 }
 
+/// The set a set's surface is made beside (`surface`), and whether `set` is one: itself where not.
+pub(super) fn surface_of(set: &str) -> (&str, bool) {
+    match set.strip_suffix(&Member::Surface.key()) {
+        Some(of) => (of, true),
+        None => (set, false),
+    }
+}
+
 /// A region solid's probe, or a set's envelope's: `{solid}#probe`.
 pub(super) fn probe(solid: &str) -> String {
     format!("{solid}{PROBE}")

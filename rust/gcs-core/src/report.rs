@@ -983,6 +983,14 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
             for (name, &p) in scalars.iter().zip(params.iter()) {
                 out.insert(name.clone(), sk.params[p as usize].value);
             }
+            // **and where a point stands in space** (#904 B9), where its own numbers are read in a
+            // plane or a frame other than the front at the origin: asked of the name alone, as
+            // the table with none asked is every number the drawing holds
+            if let Some(w) = placed(sk, e).filter(|_| asked(n)) {
+                for (axis, x) in ["x", "y", "z"].iter().zip(w) {
+                    out.insert(format!("{n}.world.{axis}"), x);
+                }
+            }
             // **and how long a line or an arc is** (#940), in space, as `length(l)` measures it
             if matches!(e.kind, crate::model::EntKind::Line | crate::model::EntKind::Arc) {
                 if let Some(l) = crate::program::length(sk, e) {
@@ -1119,6 +1127,20 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
         }
     }
     published(out)
+}
+
+/// Where point `e` stands in space (#904 B9): `None` of anything else, and of a point whose own
+/// numbers say it — one in space, and one drawn in the front plane at the origin.
+fn placed(sk: &Sketch, e: EntRef) -> Option<[f64; 3]> {
+    if e.kind != crate::model::EntKind::Point {
+        return None;
+    }
+    let b = match (sk.points[e.i()].z, sk.points[e.i()].chart) {
+        (None, _) => sk.basis(sk.plane_of(e.i())?),
+        (Some(_), chart) => sk.basis(chart? as usize),
+    };
+    let page = crate::plane::Basis::page();
+    ((b.o, b.u, b.v) != (page.o, page.u, page.v)).then(|| sk.world_point(e.i()))
 }
 
 /// Whether `asked` takes the name `n`, by the key it is held by or by the path a reference writes
@@ -1612,6 +1634,9 @@ pub fn overview3d_json(sk: &Sketch, unit: f64, layer: crate::overview::Layer) ->
             if let Some(p) = it.in_plane {
                 o.set("plane", Json::Int(p.idx as i64));
             }
+            if let Some(i) = it.set {
+                o.set("set", Json::Int(i as i64));
+            }
             if let Some((normals, tris)) = &it.mesh {
                 let flat = normals.iter().flatten().map(|&v| Json::Num(v)).collect();
                 o.set("normals", Json::Arr(flat));
@@ -1622,6 +1647,31 @@ pub fn overview3d_json(sk: &Sketch, unit: f64, layer: crate::overview::Layer) ->
         })
         .collect();
     Json::Arr(items)
+}
+
+/// **The sets a drawing puts points on, as its document has them** (#106), one per use in the
+/// order of `Sketch::set_uses`: `[{set, name?, made?: [lo, hi], at?: [lo, hi]}…]` — the set as a
+/// statement names it (`boundary(k)`), or what the use wrote where it has no name; the name in
+/// that (`k`), absent for one with none; and where the document makes the set and where it states
+/// the use, in its bytes, each absent where a module does.
+pub fn sets_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
+    let span = |s| e.program.document_stmt(s).map(|st| {
+        Json::Arr(vec![Json::Int(st.span.lo as i64), Json::Int(st.span.hi as i64)])
+    });
+    Json::Arr(sk.set_uses.iter().map(|u| {
+        let mut o = object([("set", Json::Str(u.set.clone()))]);
+        if let Some(name) = crate::overview::set_name(u) {
+            o.set("name", Json::Str(name.to_string()));
+            if let Some(made) = e.map.sets.get(name).and_then(|&s| span(s)) {
+                o.set("made", made);
+            }
+        }
+        let at = u.rows.iter().find_map(|&id| e.map.site_of_constraint(id));
+        if let Some(at) = at.and_then(|s| span(s.stmt)) {
+            o.set("at", at);
+        }
+        o
+    }).collect())
 }
 
 /// **The model outline** (#435) over `sk`, the drawing `e` made: `[{label, kind, component?,

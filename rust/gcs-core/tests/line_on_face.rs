@@ -911,3 +911,60 @@ fn one_curve_held_off_its_face_is_the_only_statement_refused() {
     let one = said(&two_boxes("ab", "cd", broken));
     assert!(one.iter().all(|(at, _)| !at.contains("body.ab")), "{one:?}");
 }
+
+/// A curve in a set of faces is in the face it holds: stated and claimed, in a mirrored instance
+/// and from outside one, and refused where the set holds no one surface.
+#[test]
+fn a_set_of_faces_is_the_face_it_holds() {
+    let wall = "a in body.faces; a perpendicular std.y";
+    let one = |more: &str, inside: &str| two_boxes("ab", "ab", more)
+        .replacen("  score in body.ab\n", inside, 1);
+    let own = |set: &str, said: &str| one("", &format!("  wall := {{ a | {set} }}\n  {said}\n"));
+    let near = format!("{wall}; h in a");
+    for (src, claim) in [
+        (own(&near, "score in wall"), false),
+        (own(&near, "claim every q in score: q in wall"), true),
+        (one("x.score in x.wall\ny.score in y.wall", &format!("  wall := {{ a | {near} }}\n")), false),
+    ] {
+        let (_, sk, v) = judged(&src);
+        let on: Vec<_> = v.iter().filter(|v| !v.on.name.starts_with('z')).collect();
+        assert_eq!(on.len(), 2, "{src}");
+        assert!(on.iter().all(|v| v.holds() == Some(true) && v.on.claim == claim), "{src}");
+        let marks: usize = (0..sk.solids.len()).map(|i| sk.marks_on(i).count()).sum();
+        assert_eq!(marks, if claim { 1 } else { 3 });
+    }
+    let refused = |src: &str| -> Vec<String> {
+        let (prog, errs, _) = gcs_core::library::parse_linked(src);
+        assert!(errs.is_empty(), "{errs:?}");
+        let e = gcs_core::program::elaborate(&prog);
+        e.errors().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect()
+    };
+    let far = refused(&own(&format!("{wall}; a not in body.ab"), "score in wall"));
+    assert!(far.len() == 1 && far[0].contains("held 40 mm off `x.body.cd`"), "{far:?}");
+    let several = refused(&own(wall, "score in wall"));
+    assert!(several.len() == 1 && several[0].starts_with("E040 the faces of `x.wall` lie on more \
+            than one surface"), "{several:?}");
+}
+
+/// A body a file gives has faces a curve is claimed on, by a set of them; none is laid on one, and
+/// no name nobody can write is said.
+#[test]
+fn a_curve_is_claimed_on_a_face_of_a_given_body() {
+    use crate::faces_queried::{read, GIVEN};
+    let drawn = |said: &str| read(GIVEN, &format!(
+"wall := {{ a | a in part.faces; a perpendicular std.y; std.origin in a }}
+in std.front {{
+  g := point\n  k := point\n  fix((5, 3)) g\n  fix((35, 3)) k\n  score := line(g, k)
+  l := point\n  fix((45, 3)) l\n  long := line(g, l)
+}}
+{said}
+"));
+    let (_, e, diags) = drawn("claim score in wall\nclaim every q in long: q in wall");
+    assert!(diags.is_empty(), "{diags:?}");
+    let e = crate::common::linked::solving(e);
+    let v = gcs_core::solid::on_face::judge(&e.sketch);
+    assert_eq!(v.iter().map(FaceVerdict::holds).collect::<Vec<_>>(), [Some(true), Some(false)]);
+    assert!(v.iter().all(|v| !line(v).contains('#')), "{:?}", v.iter().map(line).collect::<Vec<_>>());
+    let (_, _, diags) = drawn("score in wall");
+    assert!(diags.len() == 1 && diags[0].message.contains("a body a file gives"), "{diags:?}");
+}

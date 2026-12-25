@@ -92,7 +92,7 @@ pub(crate) fn bearing_read(name: &str) -> String {
     }
 }
 
-/// What a `when` asks the walk about names that are not numbers (#267): what one stands for,
+/// What a `when` or a set of faces asks the walk about names that are not numbers (#267): what one stands for,
 /// as one absolute name, and the faces one names.
 pub(super) trait Names {
     fn stands(&self, name: &str) -> Option<String>;
@@ -111,6 +111,10 @@ pub(super) trait Names {
     /// (#993): `None` where `face` is no face a solid lists or `point` is one, and why not where
     /// it cannot be read.
     fn through(&self, point: &str, face: &str) -> Option<Result<bool, String>>;
+    /// Whether the comparison `cond`, its numbers written in it, holds of what the faces `of`
+    /// measure, each as it is written and by what its name stands for (#993): `None` where one is
+    /// no single face a solid lists, and why not where it cannot be decided.
+    fn measured(&self, cond: &Cond, of: &[(String, String)]) -> Option<Result<bool, (Code, String)>>;
     /// The face a path runs on past (`a.side`, `pad.near.nonsense`), as it is written: a name that
     /// names no face, where what it begins with is one (#993).  `None` of any other name.
     fn past(&self, name: &str) -> Option<String>;
@@ -118,8 +122,9 @@ pub(super) trait Names {
     fn running(&self, name: &str) -> bool;
 }
 
-/// Whether a `when`'s condition holds over the numbers in scope (#210), or the code and the
-/// words for why it cannot be decided: a name nothing in scope gives a number is E101, one that
+/// **Conditions decided together** — a `when`'s one (#210), a set of faces' several (#993), as one
+/// joined by `and` is — over the numbers in scope, or the code and the words for why the first that
+/// cannot be decided cannot: a name nothing in scope gives a number is E101, one that
 /// is or reads an unknown of the drawing E040 (the block is made or not before there is a solve
 /// to read), two dimensions or a number that is no comparison E103, a measurement E107.
 ///
@@ -129,32 +134,26 @@ pub(super) trait Names {
 /// `Names::through`), `a meets b` where two faces share a point (#625, `Names::meets`),
 /// `a parallel l` and `a perpendicular l` where a face lies along a direction or square to it
 /// (#763, `Names::along`).  A number on one side and geometry on the other is E103.
-pub(super) fn condition(
-    text: &str,
-    env: &Vals,
-    scope: &Scope,
-    units: Units,
-    names: &dyn Names,
-) -> Result<bool, (Code, String)> {
-    decided(text, env, scope, units, names).map(|t| t.value())
-}
-
-/// `condition`'s condition as it was decided (#763): a truth over what it read of faces, each
-/// `meets` and `parallel` a `Truth::Read` in the order the walk was asked it, to be decided
+///
+/// Each is a truth over what it read of faces (#763), every `meets` and `parallel` a `Truth::Read`
+/// numbered in the order the walk was asked it, on from one condition to the next, to be decided
 /// again where the drawing solves.
-pub(super) fn decided(
-    text: &str,
+pub(super) fn decided_all(
+    texts: &[&str],
     env: &Vals,
     scope: &Scope,
     units: Units,
     names: &dyn Names,
-) -> Result<super::Truth, (Code, String)> {
-    let said = |code, e: String| (code, format!("`{text}`: {e}"));
-    let c = expr::parse_condition_in(text, units).map_err(|e| said(Code::E103, e))?;
-    decide(&c, env, scope, names, &mut 0).map_err(|(code, e)| said(code, e))
+) -> Result<Vec<super::Truth>, (Code, String)> {
+    let mut next = 0;
+    texts.iter().map(|text| {
+        let said = |code, e: String| (code, format!("`{text}`: {e}"));
+        let c = expr::parse_face_condition_in(text, units).map_err(|e| said(Code::E103, e))?;
+        decide(&c, env, scope, names, &mut next).map_err(|(code, e)| said(code, e))
+    }).collect()
 }
 
-/// A condition of a `when`, decided: its `and`, `or` and `not` as they stand, each read of faces
+/// A condition of a `when` or of a set of faces, decided: its `and`, `or` and `not` as they stand, each read of faces
 /// (`meets`, `parallel`, `perpendicular`, a point `in` one) numbered from `next`.  Both sides of an `and` or an
 /// `or` are worked out, so a mistake a short circuit would skip is still said.
 fn decide(
@@ -167,10 +166,18 @@ fn decide(
     use super::Truth;
     // a path past a face is no face: read as one it was among none, so `in` never held and
     // `not in` always did, in silence (#993)
-    if let Cond::In(x, y) = c {
-        if let Some((n, face)) = [x, y].into_iter().find_map(|n| Some((n, names.past(n)?))) {
+    if !matches!(c, Cond::And(..) | Cond::Or(..) | Cond::Not(_)) {
+        let word = match c {
+            Cond::Cmp(op, ..) => op.text(),
+            Cond::Meets(..) => "meets",
+            Cond::Along(w, ..) => w.word(),
+            _ => "in",
+        };
+        if let Some((n, face)) = c.compared().into_iter().filter(|(n, _)| !env.contains_key(*n))
+            .find_map(|(n, _)| Some((n, names.past(n)?)))
+        {
             return Err((Code::E103, format!(
-                "`{n}` names no face: it is a path past the face `{face}`, and `in` asks of the \
+                "`{n}` names no face: it is a path past the face `{face}`, and `{word}` asks of the \
                  face itself, `{face}`"
             )));
         }
@@ -184,6 +191,19 @@ fn decide(
         Cond::Not(a) => Truth::Not(Box::new(decide(a, env, scope, names, next)?)),
         Cond::Meets(..) | Cond::Along(..) => {
             let held = holds(c, env, scope, names)?;
+            *next += 1;
+            Truth::Read(*next - 1, held)
+        }
+        Cond::Cmp(..) if !c.measures().is_empty() => {
+            // anything drawn but a face is measured of the solved drawing, which is no face's to ask
+            let other = c.measures().into_iter().find(|(m, of)| !m.of_a_face()
+                || names.faces(&of[0]).is_none() && names.past(&of[0]).is_none()
+                    && names.stands(&of[0]).is_some());
+            if let Some((m, of)) = other {
+                numbers(c, env, scope, names)?;
+                return Err((Code::E107, expr::measure_refusal(&m.text(&of))));
+            }
+            let held = measured_faces(c, env, scope, names)?;
             *next += 1;
             Truth::Read(*next - 1, held)
         }
@@ -201,6 +221,37 @@ fn decide(
     })
 }
 
+/// A comparison of what faces measure (#993), `radius(a) == 3mm`, with the numbers it names.
+fn measured_faces(c: &Cond, env: &Vals, scope: &Scope, names: &dyn Names)
+    -> Result<bool, (Code, String)> {
+    let mut of: Vec<(String, String)> = Vec::new();
+    for (m, args) in c.measures() {
+        let name = &args[0];
+        let text = m.text(&args);
+        if let Some(face) = names.past(name) {
+            return Err((Code::E103, format!(
+                "`{name}` names no face: it is a path past the face `{face}`, and `{text}` measures \
+                 the face itself, `{}({face})`", m.name())));
+        }
+        let Some(stands) = names.stands(name) else {
+            return Err(out_of_reach(name, env, scope).unwrap_or_else(|| (Code::E101, format!(
+                "`{name}` is nothing drawn here, and `{text}` measures a face"))));
+        };
+        if !of.iter().any(|(n, _)| n == name) {
+            of.push((name.clone(), stands));
+        }
+    }
+    numbers(c, env, scope, names)?;
+    let closed = c.map_vars(&|n| env.get(n).map(|a| Ast::Num(a.c, a.dim)));
+    names.measured(&closed, &of).unwrap_or_else(|| {
+        let of = of.iter().map(|(n, _)| n)
+            .find(|n| names.faces(n).is_none_or(|f| f.len() != 1)).unwrap_or(&of[0].0);
+        Err((Code::E103, format!(
+            "`{of}` is not one face, and a radius or an area is one face's: measure the face a set \
+             asks of, `{{ a | a in …; radius(a) == 3mm }}`")))
+    })
+}
+
 /// One comparison or identity of a `when`, decided (`decide` takes `and`, `or` and `not`):
 /// identities by what names stand for, comparisons of numbers by `expr::decide`.
 fn holds(
@@ -209,11 +260,7 @@ fn holds(
     scope: &Scope,
     names: &dyn Names,
 ) -> Result<bool, (Code, String)> {
-    let nothing = |name: &str| {
-        out_of_reach(name, env, scope).unwrap_or_else(|| (Code::E101, format!(
-            "`{name}` is not a number here, nor anything drawn — nothing in scope gives it one"
-        )))
-    };
+    let nothing = |name: &str| no_number(name, env, scope);
     let stands = |name: &str| names.stands(name).ok_or_else(|| nothing(name));
     Ok(match c {
         Cond::And(..) | Cond::Or(..) | Cond::Not(..) => unreachable!("`decide` takes a connective"),
@@ -228,13 +275,20 @@ fn holds(
                      faces, as `B` is in `A round(r) B`"
                 )));
             };
+            // what is no face is among none, and is asked of one face or not at all (#993)
+            if names.faces(x).is_none() {
+                return Err((Code::E103, format!(
+                    "`{x} in {y}` asks whether the face `{x}` is one of `{y}`'s, and `{x}` is no \
+                     face: a point is asked of one face, a set's own (`{{ a | a in …; {x} in a }}`)"
+                )));
+            }
             among
         }
         Cond::Meets(x, y) => {
             let (p, q) = (stands(x)?, stands(y)?);
             names.meets(&p, &q).ok_or_else(|| (Code::E103, format!(
                 "`{x} meets {y}` asks whether two faces of a solid share a point, and `{}` is \
-                 no face: name a face a `repeat … in` runs over",
+                 no face: name the face a set asks of, `{{ a | a in part.faces; … }}`",
                 if names.faces(x).is_none() { x } else { y }
             )))?.map_err(|why| (Code::E103, why))?
         }
@@ -247,7 +301,7 @@ fn holds(
                 ))),
                 None => return Err((Code::E103, format!(
                     "`{x} {} {y}` asks how a face lies along a direction, and `{x}` is no face: \
-                     name a face a `repeat … in` runs over", w.word()
+                     name the face a set asks of, `{{ a | a in part.faces; … }}`", w.word()
                 ))),
             }
         }
@@ -266,43 +320,57 @@ fn holds(
             (stands(x)? == stands(y)?) == (*op == Cmp::Eq)
         }
         Cond::Cmp(..) => {
-            for name in c.deps() {
-                match env.get(&name).map(|a| a.free.as_deref()) {
-                    None if names.stands(&name).is_some() => {
-                        return Err((Code::E103, format!(
-                            "`{name}` is drawn, not a number: a drawn thing is compared with \
-                             another by `==` or `!=`, or put among faces by `in`"
-                        )));
-                    }
-                    None => return Err(nothing(&name)),
-                    Some(Some(u)) => {
-                        // a law of the station is an expression in its running number; the
-                        // station itself, what is made of it, is one shape over the whole run
-                        if names.running(u) {
-                            // the formal by its own name, never the station's key for it
-                            let mine = u.rsplit('.').next() == Some(name.as_str());
-                            let what = if mine { "is" } else { "reads" };
-                            return Err((Code::E040, format!(
-                                "`{name}` {what} a face family's running number, and a `when` is \
-                                 made once, for the whole run: a law that changes with it is one \
-                                 expression (`min`, `max` and `abs` say one in pieces)"
-                            )));
-                        }
-                        return Err((Code::E040, format!(
-                            "{} an unknown of the drawing, and a `when` is decided before the \
-                             solve: compare numbers the document states",
-                            expr::reads_unknown(&name, u)
-                        )));
-                    }
-                    Some(None) => {}
-                }
-            }
+            numbers(c, env, scope, names)?;
             expr::decide_in(c, env).map_err(|e| {
                 let code = if e.fault == expr::Fault::Measure { Code::E107 } else { Code::E103 };
                 (code, e.message)
             })?
         }
     })
+}
+
+/// That every name the numbers of the comparison `c` read is a number the document states, or the
+/// code and the words for why the first that is not is not.
+fn numbers(c: &Cond, env: &Vals, scope: &Scope, names: &dyn Names) -> Result<(), (Code, String)> {
+    for name in c.deps() {
+        match env.get(&name).map(|a| a.free.as_deref()) {
+            None if names.stands(&name).is_some() => {
+                return Err((Code::E103, format!(
+                    "`{name}` is drawn, not a number: a drawn thing is compared with \
+                     another by `==` or `!=`, or put among faces by `in`"
+                )));
+            }
+            None => return Err(no_number(&name, env, scope)),
+            Some(Some(u)) => {
+                // a law of the station is an expression in its running number; the
+                // station itself, what is made of it, is one shape over the whole run
+                if names.running(u) {
+                    // the formal by its own name, never the station's key for it
+                    let mine = u.rsplit('.').next() == Some(name.as_str());
+                    let what = if mine { "is" } else { "reads" };
+                    return Err((Code::E040, format!(
+                        "`{name}` {what} a face family's running number, and a `when` is \
+                         made once, for the whole run: a law that changes with it is one \
+                         expression (`min`, `max` and `abs` say one in pieces)"
+                    )));
+                }
+                return Err((Code::E040, format!(
+                    "{} an unknown of the drawing, and a `when` is decided before the \
+                     solve: compare numbers the document states",
+                    expr::reads_unknown(&name, u)
+                )));
+            }
+            Some(None) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Why `name`, which nothing here gives a number or a thing drawn, is refused.
+fn no_number(name: &str, env: &Vals, scope: &Scope) -> (Code, String) {
+    out_of_reach(name, env, scope).unwrap_or_else(|| (Code::E101, format!(
+        "`{name}` is not a number here, nor anything drawn — nothing in scope gives it one"
+    )))
 }
 
 /// Whether a claim over values holds (#596), and each name it reads with its value; or the code
@@ -318,7 +386,7 @@ fn claimed(
     let said = |code, e: String| (code, format!("`{text}`: {e}"));
     if c.names_geometry() {
         return Err(said(Code::E103, "a claim over values compares numbers; `in`, `meets`, \
-            `parallel` and `perpendicular` ask of faces, and are a `when`'s".into()));
+            `parallel` and `perpendicular` ask of faces, and are a set of faces' conditions".into()));
     }
     let mut reads = Vec::new();
     for name in c.deps() {
