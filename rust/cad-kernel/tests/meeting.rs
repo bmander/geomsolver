@@ -276,7 +276,7 @@ fn a_plane_a_hair_off_square_to_a_cylinder_meets_it_in_a_circle() {
     use cad_kernel::ssi::{intersect,Ssi};
     let cylinder = Surface::Cylinder(Frame::about([0.;3],[0.,0.,1.]),2.3);
     let leaning = |up: f64,lean: f64| Surface::Plane(Frame::about([0.,0.,5.],unit([lean,0.3*lean,up])));
-    for up in [1.,-1.] { for lean in [0.,1.2e-11,-3e-10,1e-9] {
+    for up in [1.,-1.] { for lean in [0.,1.2e-11,-3e-10,1e-9,1.9e-8] {
         let plane = leaning(up,lean);
         let Ssi::Curves(curves) = intersect(&plane,&cylinder,1e-7) else { panic!("leaning {lean:e}: no closed form") };
         assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["circle"],"leaning {lean:e}");
@@ -285,7 +285,7 @@ fn a_plane_a_hair_off_square_to_a_cylinder_meets_it_in_a_circle() {
             assert!(cylinder.implicit(x).abs() <= 1e-14 && plane.implicit(x).abs() <= 1e-14,"leaning {lean:e}: {x:?}");
         }
     } }
-    for lean in [1e-6,1e-3] {
+    for lean in [3e-8,1e-6,1e-3] {
         let Ssi::Curves(curves) = intersect(&leaning(1.,lean),&cylinder,1e-7) else { panic!("no closed form") };
         assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["ellipse"],"leaning {lean:e}");
     }

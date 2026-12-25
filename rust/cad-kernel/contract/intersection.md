@@ -637,11 +637,15 @@ round.
 **Gate:** `meeting::a_plane_a_hair_off_square_to_a_cylinder_meets_it_in_a_circle`.
 
 **Where the ellipse's two half axes are one number to rounding, the meeting is a circle** (`ssi`'s
-`plane_cylinder`), in the plane and off the cylinder by the square of the plane's lean: no tolerance
-is spent. An edge's kind is what its round is built by, a circle's a torus and an ellipse's a fitted
-canal, which knows its contact with the two faces it rolls on and not with a wall it ends tangent
-to: moved by 1e-11 of its size, the 3DBenchy's bow had its rim read as an ellipse of equal axes, and
-its gunwale was refused, the canal and the hull's side "nearly touching".
+`plane_cylinder`): `r` and `r/cos` part by half the square of the plane's sine, of `r`, so where that
+is under a double's own spacing, a lean to 2.1e-8. The circle lies in the plane, and off the cylinder
+by no more than that: no tolerance is spent. A plane leaning more meets it in the ellipse it is.
+
+An edge's kind is what its round is built by, a circle's a torus and an ellipse's a fitted canal,
+which knows its contact with the two faces it rolls on and not with a wall it ends tangent to: moved
+by 1e-11 of its size, the 3DBenchy's bow had its rim read as an ellipse of equal axes, and its
+gunwale was refused, the canal and the hull's side "nearly touching" (held of a drawing by the core's
+`rim_rounds::a_rim_a_hair_off_square_is_rounded_as_the_square_one`).
 
 ## A wall touches a plane or another wall at the reach an edge lies on it at
 
