@@ -371,10 +371,13 @@ impl Carry {
             Carry::Screw {center,axis,angle,advance} => add(scale(cross(axis,sub(q,center)),angle),scale(axis,advance)),
         }
     }
+    /// The carry of what `m` moves: by a reflection too, which turns a screw the other way about its
+    /// axis's image and carries it along that alike.
     pub(crate) fn moved(&self,m: &Rigid) -> Carry {
         match *self {
             Carry::Line {delta} => Carry::Line {delta:m.vector(delta)},
-            Carry::Screw {center,axis,angle,advance} => Carry::Screw {center:m.point(center),axis:m.vector(axis),angle,advance},
+            Carry::Screw {center,axis,angle,advance} => Carry::Screw {center:m.point(center),axis:m.vector(axis),
+                angle:if m.reflects() { -angle } else { angle },advance},
         }
     }
 }
@@ -1939,8 +1942,8 @@ impl Surface {
     /// (`Frame::rehanded`): a plane and a B-spline sheet by their normal, an extrusion by its `y`
     /// (its section's frame, which no parameter reads), and a surface of revolution by its `y`,
     /// which runs its `u` the other way — whether it does is returned beside it, so a face's
-    /// pcurves follow.  Refused for a blend and a family's wall, whose sweeps a reflection
-    /// would turn the other way.
+    /// pcurves follow.  A blend is its edges and its carry reflected, and a family's wall of
+    /// lines, rounds or splines its numbers. Refused for a wall that poses a tool's curve or surface.
     pub fn reflected(&self,m: &Rigid) -> Result<(Surface,bool),KernelError> {
         let turned = |f: Frame| f.moved(m).rehanded(true);
         Ok(match *self {
@@ -2575,7 +2578,8 @@ impl Curve {
     /// **The curve reflected by the improper motion `m`** (#578): its points the reflection's and
     /// its parameter its own — a circle's or an ellipse's frame made right-handed by its normal,
     /// which its points do not read, and a traced intersection between its two surfaces
-    /// reflected.  Refused for a loft's or a family's rail and rim, as their surfaces are.
+    /// reflected.  Refused for a rail and a rim of a family's wall that poses a tool's
+    /// curve or surface, as the wall is.
     #[doc(hidden)]
     pub fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
         Ok(match *self {

@@ -650,9 +650,12 @@ bend refused.
 
 ## A B-rep is reflected by an improper motion
 
-**Gate:** in the solver's suite
+**Gate:** `family_reflected::a_familys_walls_are_reflected_point_for_point`,
+`family_reflected::a_screwed_sections_faces_are_reflected_point_for_point`,
+`family_reflected::a_reflected_family_is_a_solid_of_the_same_volume`; in the solver's suite
 `mirrored::a_reflected_brep_holds_over_planes_cylinders_cones_and_a_torus`,
-`mirrored::a_reflected_faces_material_side_pcurves_and_loops_follow`.
+`mirrored::a_reflected_faces_material_side_pcurves_and_loops_follow`,
+`mirrored::a_bent_half_and_its_image_are_the_whole_bend`.
 
 **A B-rep is reflected by an improper motion** (#578, `Brep::reflected`): what a mirrored instance's
 solid is, its body's own B-rep moved by a rigid motion of determinant −1. Every point is the
@@ -667,8 +670,12 @@ negated (`Pcurve::u_negated`, a circle's and an ellipse's in its parameters too)
 which way a loop walks about the material, so every loop is walked the other way round
 (`reverse_loop`); and it turns `S_u × S_v` against the material normal, which a revolution's `u` run
 the other way turns back, so a face's sense is turned exactly where its `u` was not. Every edge is
-still used once each way, and `Brep::check` holds. A blend's or a family's face (a swept section's),
-whose carry a reflection would turn the other way, is refused by name. `tests/mirrored.rs` is the
+still used once each way, and `Brep::check` holds. A face family's wall whose edge is a line, a round
+or a spline is linear in its points and directions, so its image is those reflected, `(u, s)` its own,
+and so are its rails and rims. A blend is its edges reflected and carried by the carry's image: a
+line's step reflected, a screw about its axis's image, advanced along it alike and turned the other
+way (`Carry::moved`), so a rail and a plane's cut of a screwed sheet follow it. A wall that poses a
+tool's curve or surface, whose third axis is its first two's cross product, is refused by name. `tests/mirrored.rs` is the
 gate (`a_reflected_brep_holds_over_planes_cylinders_cones_and_a_torus`: the check, every placement
 right-handed, every vertex its preimage's reflection and the volume;
 `a_reflected_faces_material_side_pcurves_and_loops_follow`: on a B-spline sheet and every face of a
