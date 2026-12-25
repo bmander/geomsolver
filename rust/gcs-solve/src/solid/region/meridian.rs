@@ -6,7 +6,7 @@
 #[allow(unused_imports)]
 use crate::fmath::Det;
 use crate::brep::planar::{boolean, Op, Region, Seg};
-use crate::model::{RegionShape, RegionTerm, Sketch, SolidDef};
+use crate::model::{EntKind, EntRef, RegionShape, RegionTerm, Sketch, SolidDef};
 use crate::solid::lowering::Section;
 use crate::space::{across, cross, dot, norm, normalised, scale, sub};
 use crate::vocab::Cmp;
@@ -154,10 +154,8 @@ fn axis_of(sk: &Sketch, terms: &[RegionTerm], conics: &[Option<Vec<(V, f64)>>], 
         _ => None,
     };
     let around = terms.iter().zip(leans).find_map(|(t, n)| match t.shape {
-        RegionShape::Cylinder { line: l } | RegionShape::Cone { axis: l } => {
-            let (a, b) = line(sk, l);
-            normalised(sub(b, a)).map(|d| (a, d))
-        }
+        RegionShape::Cylinder { about } => super::general::line_of(sk, about),
+        RegionShape::Cone { axis } => super::general::line_of(sk, EntRef::line(axis as usize)),
         _ => n.as_ref().map(|l| (l.o, l.n)),
     });
     let normal = terms.iter().find_map(|t| match t.shape {
@@ -198,7 +196,12 @@ fn stands(sk: &Sketch, t: &RegionTerm, lean: Option<&Lean>) -> Vec<V> {
             Some(l) => vec![l.o, crate::space::add(l.o, scale(l.n, l.r))],
             None => foci(sk, t).into_iter().flatten().map(|(p, _)| p).collect(),
         },
-        RegionShape::Cylinder { line: l } | RegionShape::Cone { axis: l } => {
+        // a drawn line's ends, or where an axis stands and a point along it
+        RegionShape::Cylinder { about } if about.kind == EntKind::Axis => {
+            super::general::line_of(sk, about)
+                .map_or(Vec::new(), |(a, d)| vec![a, crate::space::add(a, d)])
+        }
+        RegionShape::Cylinder { about: EntRef { idx: l, .. } } | RegionShape::Cone { axis: l } => {
             let (a, b) = line(sk, l);
             vec![a, b]
         }

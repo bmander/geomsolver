@@ -335,8 +335,11 @@ impl<'a> P<'a> {
     fn value_claim_ahead(&self, j: usize) -> bool {
         let numeric = |k: usize| matches!(self.t.get(k).map(|(t, _)| t),
             Some(Tok::EqEq | Tok::P('<' | '>' | '!' | '+' | '-' | '*' | '/' | '^')));
+        let word = |k: usize| matches!(self.t.get(k), Some((Tok::Ident(_), _)));
         match self.t.get(j).map(|(t, _)| t) {
             Some(Tok::Num(_) | Tok::P('(' | '-')) => true,
+            // over a set of faces (#993), `claim every b in S.faces: COND`
+            Some(Tok::Ident(w)) if w == "every" && word(j + 1) => true,
             // a measurement of the solved drawing compared (#940), `claim length(post) <= 96"`:
             // after its call's `)`, arithmetic or a comparison, where `radius(10) rim` has its
             // operand
@@ -571,9 +574,9 @@ impl<'a> P<'a> {
         Some(crate::syntax::Mirrored { plane, span: Span::new(lo, self.prev_hi()) })
     }
 
-    /// `b := a mirrored(front)` ([0.238]): the image of `a`, a point, a line, a spline or a sheet
-    /// the body has, in the datum plane named — the declaration of its kind the flattener makes,
-    /// once it knows what `a` is (`flatten::reflected`).
+    /// `b := a mirrored(front)` ([0.238], [0.310]): the image of `a`, a point, a line, an arc, a
+    /// circle, a spline, a sheet, a solid or an instance the body has, in the datum plane named: a
+    /// declaration the flattener writes out once it knows what `a` is (`flatten::reflected`).
     fn mirrored_thing(&mut self, name: Name) -> Option<Decl> {
         let source = self.refr()?;
         let mut word = Name { text: crate::syntax::MIRRORED.into(), span: self.here() };

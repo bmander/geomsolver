@@ -765,6 +765,45 @@ fn no_check_leaves_the_claims_about_solids_unjudged_and_says_so() {
     assert!(text.contains("sampling 37 poses") && !text.contains("not judged"), "{text}");
 }
 
+/// **A curve stated to lie on a face it runs off breaks the drawing** (#1394): said, exit 1, and no
+/// file, judged or not; claimed, it is a finding and the run succeeds.  One stated on the stock a
+/// part is made of is said against the file that leaves it out.
+#[test]
+fn a_mark_off_its_face_fails_the_run_and_one_on_the_stock_is_said() {
+    let dir = std::env::temp_dir().join("solventc-marks");
+    std::fs::create_dir_all(&dir).expect("a place to write");
+    let written = |name: &str, end: &str, more: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("unit mm\nuse std\nuse std.solids\nuse std.solids (cut)\nin std.top {{\n  \
+            o := point\n  fix((0, 0)) o\n  rim := circle(o)\n  radius(20mm) rim\n  \
+            disc := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))\n  \
+            p := point\n  q := point\n  fix((-5, 0)) p\n  fix(({end}, 0)) q\n  \
+            score := line(p, q)\n}}\n{more}\n")).unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let step = dir.join("off.step");
+    let _ = std::fs::remove_file(&step);
+    let file = step.to_string_lossy().into_owned();
+    let off = written("off.sv", "30", "score in disc.far");
+    let out = run(&[&off]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stdout).contains("score in disc.far — broken: it leaves the face at (20, 0, 0), \
+        over its edge with disc.rim, and comes 10 mm off it"), "{}", text(&out.stdout));
+    let out = run(&[&off, "--no-check", "--step", &file]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("`score` is stated to lie on `disc.far`"), "{}", text(&out.stderr));
+    assert!(!step.exists());
+    let claimed = run(&[&written("claimed.sv", "30", "claim every q in score: q in disc.far")]);
+    assert_eq!(claimed.status.code(), Some(0));
+    assert!(text(&claimed.stdout).contains("claim score in disc.far — refuted: "));
+    let stock = written("stock.sv", "5", "score in disc.far\npart := solid(disc)\nin std.top {\n  \
+        c := circle(o)\n  radius(2mm) c\n  bore := solid(std.solids.Through(face(c)))\n  bore cut part\n}");
+    let out = run(&[&stock, "--solid", "part", "--step", &file]);
+    assert_eq!(out.status.code(), Some(0), "{}{}", text(&out.stdout), text(&out.stderr));
+    assert!(text(&out.stderr).contains("`score` is not written: it lies on `disc.far`"), "{}", text(&out.stderr));
+}
+
 /// `--output` writes an SVG, and the writer is the **core's** — an "export SVG" button in the
 /// web app must not be a second implementation.
 #[test]
@@ -2684,7 +2723,7 @@ fn a_closed_pipe_is_no_panic() {
     let dir = std::env::temp_dir().join(format!("solventc-closed-pipe-{}",std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("peg.sv");
-    std::fs::write(&source,"unit mm\nuse std\nuse std.solids\nin std.top {\n  o := point\n  \
+    std::fs::write(&source,"unit mm\nuse std\nuse std.solids\nuse std.solids (cut)\nin std.top {\n  o := point\n  \
         fix((0, 0)) o\n  c := circle(center: o) hint(r: 5)\n  radius(5mm) c\n}\n\
         peg := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n").unwrap();
     for json in [false, true] {
@@ -3111,6 +3150,42 @@ fn where_reads_a_groups_members() {
     assert_eq!(said("one").iter().filter(|l| l.contains(".ends.")).collect::<Vec<_>>(),
                ["one.ends.reach = 18 mm"]);
     assert_eq!(said("one.ends.heel"), ["where one.ends.heel: the source names nothing there"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A point asked about says where it stands in space beside its own numbers (#904 B9): one drawn in
+/// a plane of the world, one in a turned plane, one in a turned frame and one an instance there draws.  One in the
+/// front plane at the origin is said once, and the table with no name asked has none of them.
+#[test]
+fn where_says_where_a_point_stands() {
+    let dir = std::env::temp_dir().join(format!("solventc-where-world-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("frame.sv");
+    std::fs::write(&source, "unit mm\nuse std\nf := frame\nfix(dir == (0, 1, 0)) f.u\n\
+        fix(dir == (0, 0, 1)) f.v\nfix(origin == (10, 20, 30)) f\n\
+        in f {\n  p := point\n  fix((1, 2, 3)) p\n  g := Peg()\n}\n\
+        leant := plane(u: f.u, v: f.v)\nin leant {\n  q := point\n  fix((4, 5)) q\n}\n\
+        component Peg() {\n  in std.front {\n    tip := point\n    fix((1, 2)) tip\n  }\n}\n\
+        in std.top {\n  t := point\n  fix((6, 7)) t\n}\n\
+        in std.front {\n  r := point\n  fix((8, 9)) r\n}\nout := {eye: p}\n").unwrap();
+    let said = |name: &str| {
+        let out = run(&[source.to_str().unwrap(), "--where", name]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().map(str::trim)
+            .filter(|l| l.contains(" = ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    assert_eq!(said("p"), ["p.world.x = 13", "p.world.y = 21", "p.world.z = 32",
+                           "p.x = 1", "p.y = 2", "p.z = 3"]);
+    assert_eq!(said("t"), ["t.world.x = 6", "t.world.y = 7", "t.world.z = 0", "t.x = 6", "t.y = 7"]);
+    assert_eq!(said("q.world"), ["q.world.x = 10", "q.world.y = 24", "q.world.z = 35"]);
+    // in the front of an instance the frame carries: 1 along its x, 2 up its z
+    assert_eq!(said("g.tip"), ["g.tip.world.x = 12", "g.tip.world.y = 21", "g.tip.world.z = 30",
+                               "g.tip.x = 1", "g.tip.y = 2"]);
+    assert_eq!(said("r"), ["r.x = 8", "r.y = 9"]);
+    // by the name asked, where that is another's
+    assert_eq!(said("out.eye.world.y"), ["out.eye.world.y = 21"]);
+    let all = run(&[source.to_str().unwrap(), "--json"]);
+    assert!(!String::from_utf8_lossy(&all.stdout).contains(".world."));
     std::fs::remove_dir_all(dir).unwrap();
 }
 

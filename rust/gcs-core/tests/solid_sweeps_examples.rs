@@ -10,7 +10,7 @@ use gcs_core::solid::export::Tolerance;
 use std::f64::consts::{PI,TAU};
 
 use crate::round_lowering::lens;
-use crate::turns_and_slides::{exported,exported_at,exported_within,measure,near,reaches,turned_away,turned_torus,Lean};
+use crate::turns_and_slides::{exported,exported_within,measure,near,reaches,turned_away,turned_torus,Lean};
 
 /// The text of the example `name` of the series.
 pub(crate) fn text(name: &str) -> String {
@@ -68,7 +68,7 @@ fn the_turned_cutter_leaves_its_shadow_turned() {
     let e = example("turn.sv");
     let Class::ConstantTwist(found) = class(&e,"block") else { panic!("the constant-twist class") };
     assert!(found.screw.is_turn(),"read as a turn");
-    near(exported(&e,"block"),PI/3.*(144.-64.)-turned_away(&turned_torus(Lean::Across(25.))),2e-5);
+    near(exported(&e,"block"),PI/3.*(144.-64.)-turned_away(&turned_torus(Lean::Across(25.))),1e-6);
 }
 
 /// `rocked.sv`: `turn.sv`'s cutter rocked out and back by a law (#684 L): a sweep is its path's, so
@@ -79,7 +79,7 @@ fn the_rocked_cutter_leaves_the_turns_groove() {
     let e = example("rocked.sv");
     let Class::ConstantTwist(found) = class(&e,"block") else { panic!("the constant-twist class") };
     assert!(found.screw.is_turn(),"read as a turn");
-    near(exported(&e,"block"),PI/3.*(144.-64.)-turned_away(&turned_torus(Lean::Across(25.))),2e-5);
+    near(exported(&e,"block"),PI/3.*(144.-64.)-turned_away(&turned_torus(Lean::Across(25.))),1e-6);
 }
 
 /// `screw.sv`: a screw, carried past both ends of the rod, so the groove's section square to the
@@ -305,21 +305,21 @@ fn the_square_tool_leaves_a_groove_widening_outward() {
     let (r0,r,w,lead,l) = (4_f64,5_f64,2.,6.,20.);
     let turned = r*r/2.*(r0/r).acos()-r0/2.*(r*r-r0*r0).sqrt();
     let groove = TAU*l/lead*(w*(r*r-r0*r0)/2.+lead/PI*turned);
-    near(exported(&e,"rod"),PI*r*r*l-groove,1e-5);
+    near(exported(&e,"rod"),PI*r*r*l-groove,1e-6);
 }
 
 /// `flat_end.sv` (#684 AE): the bar's flat end faces down toward the axis, so the turn carries its
 /// contact line round into the floor, its inner side's into the wall, and the rim between them
 /// joins the two round its fan. The block loses what the bar's shadow covers, read slice by slice
 /// from the bar's half-spaces (`prism_twists::Bar::removed`, the same bar as `flat_end(20, 5)`),
-/// within 2e-5 at 0.001 mm (at 0.01 the fitted sheet's bias over the floor is 9e-5 of the part).
+/// within 1e-6 (3e-7, the fitted sheet's bias over the floor and the wall: #880 R1).
 #[test]
 fn the_flat_end_cuts_a_floor() {
     let e = example("flat_end.sv");
     let Class::ConstantTwist(found) = class(&e,"block") else { panic!("the constant-twist class") };
     assert_eq!(found.screw.kind(),"a turn");
     assert_eq!(found.fans(),["the rim where `bar.inner_side` meets `bar.far`"]);
-    near(exported_at(&e,"block",0.001),PI/3.*80.-crate::prism_twists::flat_end(20.,5.).removed(),2e-5);
+    near(exported(&e,"block"),PI/3.*80.-crate::prism_twists::flat_end(20.,5.).removed(),1e-6);
 }
 
 /// `short_screw.sv` (#721 F4): the bar passes the blank in 280°, though its section
@@ -338,7 +338,7 @@ fn the_short_screw_carries_its_characteristic_over_the_stated_roll() {
     let bar = crate::prism_twists::Bar {lead:3.,..crate::prism_twists::flat_end(40.,5.)};
     let (exact,said) = crate::turns_and_slides::built(&e,"block",Some(Tolerance::new(0.01).unwrap()));
     assert!(said.contains("over the stated roll"),"{said}");
-    near(gcs_core::brep::props::volume(&exact.solid),PI/3.*80.-bar.lost(),2e-5);
+    near(gcs_core::brep::props::volume(&exact.solid),PI/3.*80.-bar.lost(),1e-6);
     crate::object_builder::builds_as_exported("short_screw.sv",&e.sketch,fixtures::solid(&e,"block"),&exact);
 }
 
@@ -346,8 +346,8 @@ fn the_short_screw_carries_its_characteristic_over_the_stated_roll() {
 /// nearest the axis: the corner's point of contact runs out along it to the bar's far end, a vertex,
 /// and the walk goes round the vertex onto the end's rim, the sheet creased along the vertex's
 /// circle. The block loses what the bar's shadow covers, read slice by slice from the bar's
-/// half-spaces (`prism_twists::Bar::removed`, the same bar as `flat_end(20, 30)`), within 2e-5 at
-/// 0.01 mm, its STL agreeing with the field, the page's stepped builder held to the same build.
+/// half-spaces (`prism_twists::Bar::removed`, the same bar as `flat_end(20, 30)`), within 1e-6,
+/// its STL agreeing with the field, the page's stepped builder held to the same build.
 #[test]
 fn the_square_ended_bar_goes_round_its_vertex() {
     let e = example("square_end.sv");
@@ -356,7 +356,7 @@ fn the_square_ended_bar_goes_round_its_vertex() {
     assert_eq!(found.vertices(),["the corner of `bar.upper` and `bar.inner_side`"]);
     assert_eq!(found.fans(),["the corner of `bar.upper` and `bar.inner_side`","the rim where `bar.inner_side` meets `bar.far`"]);
     let exact = exported_within(&e,"block",Some(Tolerance::new(0.01).unwrap()));
-    near(gcs_core::brep::props::volume(&exact.solid),PI/3.*80.-crate::prism_twists::flat_end(20.,30.).removed(),2e-5);
+    near(gcs_core::brep::props::volume(&exact.solid),PI/3.*80.-crate::prism_twists::flat_end(20.,30.).removed(),1e-6);
     crate::object_builder::builds_as_exported("square_end.sv",&e.sketch,fixtures::solid(&e,"block"),&exact);
 }
 
@@ -365,8 +365,8 @@ fn the_square_ended_bar_goes_round_its_vertex() {
 /// the ends, vertices, and the walk goes round each onto an end's rim, the sheet creased along both
 /// vertices' helices. The rod loses each circle's angle the bar covers over the rolls reaching its
 /// height, the bar's half-angle at radius `ρ` the lesser of its tip's `acos(4 / ρ)` and its end's
-/// `asin(2.5 / ρ)` (`closed_class::screwed_partway_away`, screwed past the rod's top), within 2e-5
-/// at 0.01 mm, the fitted sheets within a micrometre of the contacts; its STL agrees with the
+/// `asin(2.5 / ρ)` (`closed_class::screwed_partway_away`, screwed past the rod's top), within 1e-6,
+/// the fitted sheets within a micrometre of the contacts; its STL agrees with the
 /// field, and the page's stepped builder is held to the same build. (The closed class built it
 /// before, in 25 s.)
 #[test]
@@ -376,21 +376,21 @@ fn the_capped_thread_goes_round_its_bars_vertices() {
     assert_eq!(found.screw.kind(),"a screw");
     assert_eq!(found.vertices(),["the rim where `bar.lower` meets `bar.near`","the corner of `bar.nose` and `bar.upper`"]);
     let exact = exported_within(&e,"rod",Some(Tolerance::new(0.01).unwrap()));
-    near(gcs_core::brep::props::volume(&exact.solid),PI*25.*20.-crate::closed_class::screwed_partway_away(21.,2.5),2e-5);
+    near(gcs_core::brep::props::volume(&exact.solid),PI*25.*20.-crate::closed_class::screwed_partway_away(21.,2.5),1e-6);
     crate::object_builder::builds_as_exported("capped_thread.sv",&e.sketch,fixtures::solid(&e,"rod"),&exact);
 }
 
 /// `creased.sv` (#684 AG): the bar's inner side's halves each touch along a line crossing its
 /// rulings, and the crease where they meet joins the two round its fan. The block loses what the
 /// bar's shadow covers, read slice by slice from its ten half-planes (`prism_twists::Bar::removed`,
-/// the same bar as `parted(20, 2)`), within 2e-5 at 0.001 mm.
+/// the same bar as `parted(20, 2)`), within 1e-6.
 #[test]
 fn the_creased_bar_crosses_its_crease() {
     let e = example("creased.sv");
     let Class::ConstantTwist(found) = class(&e,"block") else { panic!("the constant-twist class") };
     assert_eq!(found.screw.kind(),"a turn");
     assert_eq!(found.fans(),["the crease across `bar.inner_side`"]);
-    near(exported_at(&e,"block",0.001),PI/3.*80.-crate::prism_twists::parted(20.,2.).removed(),2e-5);
+    near(exported(&e,"block"),PI/3.*80.-crate::prism_twists::parted(20.,2.).removed(),1e-6);
 }
 
 /// `facing.sv` (#684 AF): the bar's inner side faces the axis squarely, so each of its rulings'
@@ -406,7 +406,7 @@ fn the_facing_side_cuts_a_cone() {
     assert_eq!(found.lined(),["`bar.inner_side`"]);
     assert!(found.fans().is_empty(),"{:?}",found.fans());
     let t = 20f64.to_radians().tan();
-    near(exported(&e,"block"),PI/3.*80.-PI/6.*(88.-2./3.*t*t),1e-5);
+    near(exported(&e,"block"),PI/3.*80.-PI/6.*(88.-2./3.*t*t),1e-6);
 }
 
 /// `slot.sv` (#684 O): the end mill's flat bottom, which the slide keeps in its own plane, touches
@@ -478,7 +478,7 @@ fn the_drill_bores_its_radius_through_a_plate() {
 /// fan stands at the top line's end, half round, and back down the fan onto the bottom line. The
 /// branch beyond it, across the end face, lies within the zone. The slot is the band |z| ≤ 0.5 from
 /// the block's inner wall at 8 out to the sphere of radius √(11² + 0.5²), turned through 60°:
-/// `π/6 (57.25 − 1/12)` in closed form, within 1e-5 (2.9e-6, alike at 0.001 mm: the fit's).
+/// `π/6 (57.25 − 1/12)` in closed form, within 1e-6 (2e-7, the fit's).
 #[test]
 fn the_spoke_swings_a_slot_ended_by_a_zone_of_a_sphere() {
     let e = example("spoke.sv");
@@ -486,7 +486,7 @@ fn the_spoke_swings_a_slot_ended_by_a_zone_of_a_sphere() {
     assert!(found.screw.is_turn() && !found.closed,"a turn, its characteristic open");
     assert_eq!(found.rounds(),["a ring of the corner of `pin.tip` and `pin.side` in contact all round"]);
     assert_eq!(found.sharp(),["the corner of `pin.tip` and `pin.side`"]);
-    near(exported(&e,"block"),PI/3.*80.-PI/6.*(57.25-1./12.),1e-5);
+    near(exported(&e,"block"),PI/3.*80.-PI/6.*(57.25-1./12.),1e-6);
 }
 
 /// The greatest of `f` over `[a, b]`: read at 200 points, the best of them refined by Brent's search
