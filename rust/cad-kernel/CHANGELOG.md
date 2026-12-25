@@ -51,6 +51,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   mill's slide refused where it crossed the last one's wall beside a corner.
 - A Boolean of many small cuts takes about half the time: 270 poses of one
   tool cut from a blank in 3.3 s, where it took 6.0.
+- A point on a B-spline sheet beside a corner it all but folds at is read
+  there: Newton's method came to it and never settled, and a foot elsewhere
+  on the sheet was given, one 10.7 mm off. A face gear hobbed by a worm of
+  25° flanks is cut, where it was refused.
 
 ## [0.43.0] - 2026-12-25
 

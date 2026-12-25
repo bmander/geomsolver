@@ -996,6 +996,17 @@ foot Newton's method holds on the domain's edge is sought again across a closed 
 beside a collapsed row, and only a strictly nearer foot is taken (a point on a ball's net with poles
 was read 2.19 off).
 
+## A sheet's foot is no farther off than a place its search stood
+
+**Gate:** `net_inverse::a_point_beside_a_corner_the_sheet_folds_at_is_read_there`.
+
+**A sheet's foot is no farther off than a place its search stood** (`geom::net_search`, `Stood`):
+by a corner where the sheet's two rates run along one line, Newton's method comes to the foot and
+does not settle, rounding turning its steps until they run out. The nearest place it stood so is
+kept, and given where the foot the poles' starts settle on stands farther off (a point on a
+tapered worm's wall was read 10.7 off it, on another part of the wall, the search having stood
+7e-11 from it).
+
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
 
 **Gate:** `net_inverse::a_balls_net_offset_is_a_ball`.
