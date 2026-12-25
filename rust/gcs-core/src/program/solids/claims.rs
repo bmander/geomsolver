@@ -255,7 +255,23 @@ fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
         unswept(st, "a curve on a face", over, diags);
         return true;
     }
+    // a face there never was, said as that: one a cut left nothing of is the judgement's to say
+    let paths = crate::solid::faces::face_paths(sk, face.solid as usize);
+    if !paths.is_empty() && !paths.iter().any(|p| p.matches(&face.path)) {
+        let (_, before) = face.path.split_last().expect("a path");
+        let mut there: Vec<&str> = paths.iter().filter(|p| p.matches(before))
+            .filter_map(|p| p.segments().nth(before.len())).collect();
+        let mut seen = BTreeSet::new();
+        there.retain(|n| seen.insert(*n));
+        let of = crate::syntax::ref_text(on);
+        let of = of.rsplit_once('.').map_or(of.as_str(), |(p, _)| p);
+        diags.push(Diag::within(Code::E040, on.span, st.id, format!("`{}` names no face: \
+            `{of}` has a side for each edge it names, and its ends{}", crate::syntax::ref_text(on),
+            crate::vocab::here(&there))));
+        return true;
+    }
     let name = map.name_of(curve).cloned().unwrap_or_else(|| crate::model::entity_name(curve));
+    let name = super::super::public_path(&name);
     sk.on_faces.push(OnFace { curve, name, face, claim: r.claim, stmt: st.id.0 });
     map.record(st, Made::Gauge);
     true

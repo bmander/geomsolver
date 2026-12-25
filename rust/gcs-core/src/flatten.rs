@@ -60,7 +60,7 @@ pub use reflected::Reflected;
 
 pub(crate) use words::{faults as word_faults, file_number_names};
 pub(crate) use interfaces::check as interface_faults;
-pub(crate) use keys::{control_of, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
+pub(crate) use keys::{control_of, is_side_axis, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};
 use crate::lowering::Lowered;
 

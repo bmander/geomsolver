@@ -827,6 +827,19 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   all (`constraints::drawn_off`: a point against the view it is drawn in) is dropped at nothing and
   is E040 at a distance, saying it.  `tests/line_on_face.rs` is the gate.
 
+- **A face's carrier is read by absolute names** (#1394): what its set's body says is walked in a
+  scope with no prefix, never closed (`faces::reading`), since the solid's own scope is a closed
+  component's wherever one makes it.  Every name the body reads — the edge, the plane, the hidden
+  axis, a revolution's `about` — is written absolute (`Walk::absolute`).  What is made *where the
+  solid is*, the hidden axis and a run's line, keeps the instance's prefixes too
+  (`faces::beside`).  **From outside a mirrored instance a face is its image** (#578): its carrier,
+  its plane and its axis are each made once more under `…#image` (`Walk::image_of`), over the images
+  of the edges, a cap's distance negated because a plane's image is right-handed.  **A face given by
+  corners** has the straight runs it makes as sides, `close0` on, named in the elaborator's order
+  (`faces::runs`, to be kept with `close_gaps`); a run between two corners is the line `keys::run`
+  once a side reads it, one between a corner and an edge is E040.  `tests/line_on_face.rs` holds
+  each of them.
+
 - **A face of a solid is a set** (#162 F5, [0.66], [0.68]): `b0.near`, `b0.far`, a straight side
   `b0.ab` and `body.b0.near` name the face, and `.surface` its carrier — the one a drawn point or
   plane reads, made by the flattener from the solid's own text before the uses are expanded

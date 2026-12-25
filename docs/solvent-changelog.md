@@ -16,6 +16,13 @@ cylinder's side, a cone's, a sphere's and a torus's too. Before it each was E040
 drawn on `boundary(plate.body.far.side)`", which is the surface the face lies on, run on for ever. A
 point in a bare face still is.
 
+With it, a face is read wherever its solid was made. A side whose edge a component inside drew
+(`boundary(box.body.ab.side)`, `box.body` over `sq.f`) was E101 in names nobody wrote; a face of a
+mirrored instance read from outside is its image's, where it was the unmirrored body's; and the
+straight runs of a face given by corners are sides read by the names they have, `close0` on. A name
+indexed twice, `m[0].score[1]`, is copy 1 of what a block inside `m[0]` repeats, where it was E101.
+A claim on a face there is none of is E040, listing those there are, and no longer undecided.
+
 **[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
 reads what it is given however that is written: a list, a record or a group in place
 (`private row := Row(q: [(0mm, 0mm), (3mm, 0mm)])`), where it was **E101** naming a key the source

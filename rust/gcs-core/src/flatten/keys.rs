@@ -154,6 +154,12 @@ pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
 }
 
+/// Whether `key` is such an axis, or its image's: the solve's and no part of the drawing, so a
+/// mirrored instance's is not reflected with what its body drew (`program::mirrors`).
+pub(crate) fn is_side_axis(key: &str) -> bool {
+    key.strip_suffix("#image").unwrap_or(key).ends_with("#m")
+}
+
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`
 /// names in a body standing in the frame, and no name the source can read the frame's by.
 pub(crate) fn frame_datums(frame: &str) -> String {

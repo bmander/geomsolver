@@ -4,7 +4,7 @@
 //! The marks go where their solid goes: into its STEP file, its part of an assembly's, and its
 //! node of a glTF scene; a layout line that lies in a face, or is only claimed to, goes nowhere.
 
-use crate::common::{read, read_solved as solved, refused, solid_named};
+use crate::common::{ent, read, read_solved as solved, refused, solid_named};
 use gcs_core::brep::geom::Curve;
 use gcs_core::brep::{export, step, step_read, sweep::Say};
 use gcs_core::diagnose::{self, DiagnoseOptions, FaceVerdict};
@@ -513,4 +513,216 @@ fn a_mark_survives_the_object_file() {
     assert_eq!(sk.clone().on_faces.len(), 1);
     // one read of an unbuildable claim is not a crash: elaborated and not solved
     assert_eq!(read(&plate("claim score in body.near")).sketch.on_faces.len(), 1);
+}
+
+/// A board as one is drawn (#1394): its outline in a component of its own, scores a component
+/// repeats and the board repeats in turn, and a line on the side its first edge sweeps.
+const BOARD: &str = "
+unit mm
+use std
+use std.solids
+component Etch(y: Length) {
+  in std.top {
+    repeat 2 as j {
+      g := point
+      k := point
+      fix((5mm + j * 30mm, y)) g
+      fix((25mm + j * 30mm, y)) k
+      score := line(g, k)
+    }
+  }
+}
+component Outline() {
+  in std.top {
+    a := point
+    b := point hint((60, 0))
+    c := point hint((60, 40))
+    d := point hint((0, 40))
+    horizontal (ab := line(a, b)) ->
+    vertical   (bc := line(b, c)) ->
+    horizontal (cd := line(c, d)) ->
+    vertical   (da := line(d, a)) -> close
+    a distance(60) b
+    b distance(40) c
+    fix((0, 0)) a
+    f := face(ab, bc, cd, da)
+  }
+}
+component Board() {
+  sq := Outline()
+  body := solid(std.solids.Prism(sq.f, from: -30mm, to: 0mm))
+  repeat 2 as i { m := Etch(y: 5mm + i * 10mm) }
+  in std.front {
+    e1 := point
+    e2 := point
+    fix((5, -5)) e1
+    fix((55, -5)) e2
+    edge := line(e1, e2)
+  }
+}
+";
+
+/// The board standing in two frames, `left` as it is and `right`, 100 along, `mirrored`.
+fn boards(inside: &str, mirrored: &str, more: &str) -> String {
+    let body = BOARD.trim_end().strip_suffix('}').unwrap();
+    format!("{body}{inside}}}
+in (g := frame) {{ left := Board() }}
+fix(dir == (1, 0, 0)) g.u
+fix(dir == (0, 1, 0)) g.v
+fix(origin == (0, 0, 0)) g
+in (h := frame) {{ right := Board() mirrored({mirrored}) }}
+fix(dir == (1, 0, 0)) h.u
+fix(dir == (0, 1, 0)) h.v
+fix(origin == (0, 100, 0)) h
+{more}
+")
+}
+
+/// Where point `n` stands once the drawing is solved.
+fn stands(sk: &Sketch, e: &Elaborated, n: &str) -> [f64; 3] {
+    sk.world_point(ent(e, n).i())
+}
+
+#[test]
+fn a_copy_of_a_copy_is_a_curve_like_another() {
+    for said in [
+        "m[0].score[1] in body.near",
+        "repeat 2 as i { m[i].score[0] in body.near }",
+        "repeat 2 as i { repeat 2 as j { m[i].score[j] in body.near } }",
+        "claim m[0].score[1] in body.near",
+        "claim every q in m[1].score[1]: q in body.near",
+    ] {
+        let board = BOARD.trim_end().strip_suffix('}').unwrap();
+        let (e, sk, v) = judged(&format!("{board}  {said}\n}}\none := Board()\n"));
+        assert!(!v.is_empty() && v.iter().all(|v| v.holds() == Some(true)), "{said}");
+        let claimed = said.starts_with("claim");
+        assert_eq!(v.iter().all(|v| v.on.claim), claimed);
+        // by the name the source reaches it by
+        let named = |v: &FaceVerdict| !v.text.contains('#') && v.text.contains("one.m");
+        assert!(v.iter().all(named), "{}", v[0].text);
+        let marks = sk.marks_on(solid_named(&e, "one.body")).count();
+        assert_eq!(marks, if claimed { 0 } else { v.len() }, "{said}");
+    }
+    // from outside, through a third index, and an index there is no copy of
+    let twice = format!("{BOARD}repeat 2 as n {{ b := Board() }}\n");
+    let v = verdict(&format!("{twice}claim b[1].m[0].score[1] in b[1].body.near\n"));
+    assert_eq!(line(&v), "claim b[1].m[0].score[1] in b[1].body.near \u{2014} holds");
+    refused(&format!("{twice}claim b[1].m[2].score[1] in b[1].body.near"), "E101",
+            "no such entity: `b[1].m[2].score[1]`", "b[1].m[2].score[1]");
+}
+
+#[test]
+fn a_side_whose_edge_a_component_inside_drew_is_a_face_like_another() {
+    for (said, holds) in [("edge in body.ab", true), ("claim edge in body.ab", true),
+                          ("claim edge in body.cd", false)] {
+        let board = BOARD.trim_end().strip_suffix('}').unwrap();
+        let v = verdict(&format!("{board}  {said}\n}}\none := Board()\n"));
+        assert_eq!(v.holds(), Some(holds), "{}", line(&v));
+    }
+    // from outside the board, and the surface it lies on, which a point is held to
+    let one = format!("{BOARD}one := Board()\n");
+    assert_eq!(verdict(&format!("{one}one.edge in one.body.ab\n")).holds(), Some(true));
+    let (e, sk) = solved(&format!("{one}q := point hint((5, 5, -5))\n\
+                                   q in boundary(one.body.ab.side)\n"));
+    assert!(stands(&sk, &e, "q")[1].abs() < 1e-9);
+    // and what a revolution's edge sweeps, its axis in there too
+    let turned = one.replace("Prism(sq.f, from: -30mm, to: 0mm)", "Revolution(sq.f, about: sq.ab)");
+    assert_ne!(turned, one);
+    let (e, sk) = solved(&format!("{turned}q := point hint((5, 20, 20))\n\
+                                   q in boundary(one.body.cd.side)\n"));
+    let q = stands(&sk, &e, "q");
+    assert!((q[1].hypot(q[2]) - 40.0).abs() < 1e-9, "{q:?}");
+}
+
+#[test]
+fn a_board_marked_inside_carries_its_marks_as_it_is_and_mirrored() {
+    let inside = "  repeat 2 as i { repeat 2 as j { m[i].score[j] in body.near } }
+  edge in body.ab
+";
+    for mirrored in ["side", "front", "top"] {
+        let (_, sk, v) = judged(&boards(inside, mirrored, ""));
+        assert_eq!(v.len(), 10, "{mirrored}");
+        for v in &v {
+            assert_eq!(v.holds(), Some(true), "{mirrored}: {}", line(v));
+        }
+        let a = assembly(&sk);
+        for part in ["left", "right"] {
+            let (_, marks) = ends(&a, &format!("{part}.body"));
+            assert_eq!(marks.len(), 5, "{mirrored}: {part}");
+        }
+        assert!(a.products.iter().flat_map(|p| &p.marks).all(|m| !m.name.contains('#')));
+        let text = export::assembly_step(&a, "kit", None, &quiet()).unwrap();
+        assert_eq!(text.matches("TRIMMED_CURVE(").count(), 10, "{mirrored}");
+    }
+}
+
+/// A face of a mirrored instance read from outside it is the image's: the plane a point is held
+/// to there is where the part is drawn, and not where its body was solved.
+#[test]
+fn a_mirrored_parts_faces_are_its_images_from_outside() {
+    // the board is 60 by 40 and 30 deep below z = 0, and `h` stands at y = 100
+    for (mirrored, far, cd) in
+        [("side", -30.0, 140.0), ("top", 30.0, 140.0), ("front", -30.0, 60.0)]
+    {
+        let more = "q := point hint((10, 110, 3))\nq in boundary(right.body.far.side)\n\
+                    r := point hint((10, 110, 3))\nr in boundary(right.body.cd.side)\n\
+                    s := point hint((10, 110, 3))\ns in boundary(right.body.near.side)";
+        let (e, sk) = solved(&boards("", mirrored, more));
+        let [q, r, s] = ["q", "r", "s"].map(|n| stands(&sk, &e, n));
+        assert!((q[2] - far).abs() < 1e-9, "{mirrored}: {q:?}");
+        assert!((r[1] - cd).abs() < 1e-9, "{mirrored}: {r:?}");
+        assert!(s[2].abs() < 1e-9, "{mirrored}: {s:?}");
+    }
+    // and a line stated from outside to lie on it is laid there
+    let more = "v := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0))) \
+hint(origin: (0, 110, 4))
+in v {
+  m1 := point hint((10, 3))
+  m2 := point hint((30, 5))
+  out := line(m1, m2)
+}
+out in right.body.far";
+    let (_, _, v) = judged(&boards("", "top", more));
+    assert_eq!(v[0].holds(), Some(true), "{}", line(&v[0]));
+}
+
+/// A face given by its corners has a side for each straight run between them, `close0` on, which a
+/// curve is stated to lie on as it is claimed to; and one there is none of is refused by both.
+#[test]
+fn a_face_of_corners_sides_are_read_by_their_names() {
+    let doc = |said: &str| format!("unit mm
+use std
+use std.solids
+in std.top {{
+  a := point
+  b := point
+  c := point
+  d := point
+  fix((0, 0)) a
+  fix((60, 0)) b
+  fix((60, 40)) c
+  fix((0, 40)) d
+  f := face(a, b, c, d, -> close)
+  body := solid(std.solids.Prism(f, from: 0mm, to: 30mm))
+}}
+in std.front {{
+  s1 := point
+  s2 := point
+  fix((5, 5)) s1
+  fix((55, 5)) s2
+  score := line(s1, s2)
+}}
+{said}
+");
+    for said in ["score in body.close0", "claim score in body.close0"] {
+        assert_eq!(verdict(&doc(said)).holds(), Some(true), "{said}");
+    }
+    let (e, sk) = solved(&doc("q := point hint((50, 5, 5))\nq in boundary(body.close1.side)"));
+    assert!((stands(&sk, &e, "q")[0] - 60.0).abs() < 1e-9);
+    assert_eq!(verdict(&doc("claim score in body.close2")).holds(), Some(false));
+    for said in ["score in body.ab", "claim score in body.ab"] {
+        refused(&doc(said), "E040", "`body.ab` names no face", "body.ab");
+        refused(&doc(said), "E040", "`close0`, `close1`, `close2`, `close3`", "body.ab");
+    }
+    refused(&plate("claim score in body.abc"), "E040", "`ab`, `bc`, `cd`, `da`", "body.abc");
 }

@@ -2833,6 +2833,11 @@ cone, sphere or torus too. Either way, off the face is said with where:
   score in plate.body.far — broken: it leaves the face at (60, 10, 0), over its edge with plate.body.bc, and comes 20 mm off it
 ```
 
+A component that repeats its scores, itself repeated, has them by two indices
+(`m[0].score[1] in body.far`); a part marked inside its component is marked in every instance. The
+sides of a face given by corners are its straight runs in order, `body.close0`, `body.close1`, … —
+name the edges and the sides have your names.
+
 A line drawn in another plane beside the face is E040, saying how far off; draw it in a view on the
 face. Mark a drill centre by a small circle.
 

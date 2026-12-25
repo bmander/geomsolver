@@ -593,8 +593,8 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
     };
     let same = |a: &[Mark],i: usize,b: &[Mark],j: usize| {
         let own = |m: &Mark,i: usize| {
-            let at = sk.solids[i].binding.as_ref().map_or("",|b| &b.at);
-            m.name.strip_prefix(at).unwrap_or(&m.name).to_string()
+            let at = sk.solids[i].binding.as_ref().map_or_else(String::new,|b| crate::vocab::public_path(&b.at));
+            m.name.strip_prefix(&at).unwrap_or(&m.name).to_string()
         };
         let near = |a: &[f64],b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(a,b)| (a-b).abs() <= 1e-6);
         let (x,y) = (super::step_check::Marked::of(a),super::step_check::Marked::of(b));

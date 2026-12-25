@@ -352,7 +352,7 @@ impl<'a> Walk<'a> {
 
     /// A reference read where `sc` reads it, made absolute — `None` where it names a set or
     /// nothing.
-    fn absolute(&self, r: &Ref, sc: &Scope, alias: &BTreeMap<String, String>) -> Option<Ref> {
+    pub(super) fn absolute(&self, r: &Ref, sc: &Scope, alias: &BTreeMap<String, String>) -> Option<Ref> {
         let (abs, rest) = self.look(alias).find(r, sc)?;
         if rest.is_empty() && self.sets.made.contains_key(&abs) {
             return None;
