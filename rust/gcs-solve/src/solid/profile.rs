@@ -278,6 +278,51 @@ pub fn arcs_turned_in(sk: &Sketch, fi: usize) -> Vec<(EntRef, f64)> {
         .collect()
 }
 
+/// **The rounds an outline loops at** (#373): each arc a chain's `-> tangent` joins to a line at
+/// both ends (`RunsOn`, `RunsOn3`) that turns more than half a turn, its two lines crossing within
+/// their lengths — with those lines and how far it turns, at the pose the sketch stands in.  The
+/// turn alone would take in a teardrop's nose and a belt's pulley, whose lines meet at an end or
+/// nowhere.
+pub fn arcs_looped(sk: &Sketch) -> Vec<(EntRef, [EntRef; 2], f64)> {
+    use crate::constraints::CKind;
+    let mut joined: std::collections::BTreeMap<EntRef, Vec<EntRef>> = Default::default();
+    for c in sk.constraints.iter().filter(|c| !c.claim) {
+        if matches!(c.kind, CKind::RunsOn | CKind::RunsOn3) {
+            joined.entry(c.args[1].ent()).or_default().push(c.args[0].ent());
+        }
+    }
+    let mut out = Vec::new();
+    for (arc, lines) in joined {
+        let (&[l, m], (a0, a1)) = (&lines[..], sk.arc_angles(arc.i())) else { continue };
+        if a1 - a0 <= std::f64::consts::PI * (1.0 + 1e-6) {
+            continue;
+        }
+        // in the arc's own plane, which a line that runs on into it lies in
+        let center = sk.arcs[arc.i()].center as usize;
+        let Some(basis) = sk.plane_of(center).map(|p| sk.basis(p)) else { continue };
+        let o = sk.lifted(center);
+        let at = |p: u32| -> [f64; 2] {
+            let x = sk.lifted(p as usize);
+            let d = [x[0] - o[0], x[1] - o[1], x[2] - o[2]];
+            [basis.u, basis.v].map(|e| d[0] * e[0] + d[1] * e[1] + d[2] * e[2])
+        };
+        let ends = |e: EntRef| { let l = &sk.lines[e.i()]; [at(l.p1), at(l.p2)] };
+        let ([p, q], [r, s]) = (ends(l), ends(m));
+        let side = |a: [f64; 2], b: [f64; 2], c: [f64; 2]|
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        // each line's ends on either side of the other, neither on it: lines that share an end, or
+        // whose ends touch, do not cross
+        let apart = |a, b, c, d| {
+            let (x, y) = (side(a, b, c), side(a, b, d));
+            x * y < 0.0 && x.abs().min(y.abs()) > 1e-9 * x.abs().max(y.abs())
+        };
+        if apart(p, q, r, s) && apart(r, s, p, q) {
+            out.push((arc, [l, m], a1 - a0));
+        }
+    }
+    out
+}
+
 /// A spline's or a curve's parameter where a walk entering it at `from` enters and leaves it.
 pub(crate) fn curved_span(sk: &Sketch, e: EntRef, from: u32) -> Option<(EntRef, [f64; 2])> {
     let (a, b) = match e.kind {

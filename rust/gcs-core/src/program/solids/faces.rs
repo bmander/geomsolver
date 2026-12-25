@@ -693,3 +693,26 @@ pub(in crate::program) fn arcs_turned_in(sk: &Sketch, map: &SourceMap,
     }
     out
 }
+
+/// **An outline that loops at a round** (#373, W123): read at the solved pose
+/// (`solid::arcs_looped`), each arc joined `-> tangent` to a line at both ends that turns more than
+/// half a turn, the two lines crossing — the figure a side shorter than its two rounds is met by,
+/// true to every statement and seldom what was meant.  Said once at the arc's statement, however
+/// many copies it makes.
+pub(in crate::program) fn arcs_looped(sk: &Sketch, map: &SourceMap,
+                                      place: &super::super::refused::Placing) -> Vec<Diag> {
+    let mut said: BTreeSet<StmtId> = BTreeSet::new();
+    let mut out = Vec::new();
+    for (arc, [l, m], turn) in crate::solid::arcs_looped(sk) {
+        let called = |e| super::super::rings::called(map, e);
+        let (span, stmt, message) = place.said(map.site_of(arc), format!(
+            "the outline crosses itself at {}, which turns {}°: {} and {}, which it runs between, \
+             cross each other.  A side shorter than the rounds at its ends is met this way — give \
+             the side more length or the round a smaller radius", called(arc),
+            crate::expr::reading(crate::constraints::SpecKind::Angle, turn), called(l), called(m)));
+        if stmt.is_some_and(|s| said.insert(s)) {
+            out.push(Diag::new(Code::W123, span, stmt, message));
+        }
+    }
+    out
+}

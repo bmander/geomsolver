@@ -328,7 +328,13 @@ came from.
   the arc: a corner round may vanish at a loft's end, where an angle asked for its point closer
   than a coordinate is rounded.  Not a stated orientation (`Sketch::orientations`): steering
   carries one point at a time and a few in all, and `rect_fillets_under` with no hint starts six
-  joints doubled back.  The parser and `flatten::threads` write the at-form as before
+  joints doubled back.  **An outline that loops at a round is said** (W123): a side shorter than
+  the rounds at its ends is met by turning each through 270°, true to every statement and seldom
+  what was meant.  `solid::arcs_looped` reads, at the solved pose, each arc joined so to a line at
+  both ends that turns more than half a turn, its two lines crossing within their lengths — the
+  turn alone would take in a teardrop's nose and a belt's pulley — and `solid_diagnostics` says it
+  at the arc's statement (`runs_on::an_outline_that_loops_at_a_round_is_said`).  A loop whose lines
+  are too short to cross is not said.  The parser and `flatten::threads` write the at-form as before
   (`TangentArcLine`, `TangentLineCircleAt`), and `program::relations::across_views` lowers it
   where `Stmt::chained` says the statement is a joint (`Chained::threads`) — so an infix
   `k tangent(at: end) l` leaves both roots, and `j tangent(at: end) k` of two arcs is E040 naming

@@ -130,6 +130,7 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     diags.extend(views::degenerate(sk, map));
     diags.extend(views::coplanar(sk, map, &place));
     diags.extend(solids::arcs_turned_in(sk, map, &place));
+    diags.extend(solids::arcs_looped(sk, map, &place));
     // a union a body keeps none of, its cuts taking all it would add (#961)
     diags.extend(unkept::unions(sk, map, &place));
     for i in 0..sk.envelopes.len() {
