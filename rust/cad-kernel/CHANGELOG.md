@@ -303,6 +303,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   tolerance or a few off the one through its edges' middles was refused.
 - An edge ending where another edge touches a surface has for its tolerance how far the touch stands off:
   a cube's sides cut by a torus touching its edges were built, and failed `Brep::check`.
+- Exact faces tangent beside an edge that lies off one of them by the
+  tolerance are ordered round it by where they stand: a ball-end mill's
+  pass crossing the last one beside a joint of its moves was refused.
 
 ## [0.42.2] - 2026-12-22
 

@@ -317,7 +317,8 @@ patch, which has no foot: the nearest point there is on the rim, not square unde
 
 ## Two exact faces no way apart round an edge are ordered by where they stand
 
-**Gate:** `raster_moves::two_passes_cut_move_by_move_are_the_path_cut_at_once`.
+**Gate:** `raster_moves::two_passes_cut_move_by_move_are_the_path_cut_at_once`,
+`raster_moves::a_pass_crossing_the_last_beside_a_joint_is_cut_move_by_move`.
 
 A run of tangent ways round an edge is ordered by each way a step in, read from its own face's foot at
 the edge, deeper until every two are told apart. **Where two still agree as deep as they are read, and
@@ -329,6 +330,18 @@ Their ways differ by rounding and by how far apart their feet are, and gave the 
 ball-end mill's second pass, where one slide meets the next, "kept on one side of a plane and dropped
 on another"). An approximate face's place is known no better than its fit, so a run with one in it
 keeps the order of its ways.
+
+**Two exact faces are one way where the edge's own place could part them so far**
+(`complex::off_edge`): an edge `off` a surface of radius `ρ` turns its normal by up to `√(2 off /
+ρ)`, and within that, and `TANGENT`, no angle at the edge orders two. Where a third surface crosses
+a ball and the cylinder it touches a hair from their circle, the two crossings are one edge, on the
+one and 2e-7 off the other, and the two left it 6e-6 apart in the wrong order (#931: moves 141, 143
+and 153 of a nine-pass raster cut one after another).
+
+**Where an exact surface stands a step in is where it crosses the circle of that radius about the
+edge**, in the plane across it (`complex::standing`), not where a step in its own parameters ends:
+that runs along the edge too, by the square of the step and by no two surfaces alike, and at a
+hundredth of the radius put the ball outside its cylinder.
 
 ## Two ways in that a step in turns the other way round are one way where they stood apart within the tolerance
 
