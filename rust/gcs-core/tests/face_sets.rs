@@ -249,6 +249,50 @@ fn a_point_on_a_curved_side_is_on_the_curve_carried() {
     assert!((at(&f, "m")[0] - q[0]).abs() < 1e-6, "{q:?} {:?}", at(&f, "m"));
 }
 
+/// **A prism's side over a circle or an arc is one set** (#162): the cylinder about the edge's
+/// centre, a hole's as well, wherever the centre stands and whichever way the prism runs.  A plane
+/// touches it and keeps the four freedoms one on a cylinder has: along it, round it, and its two
+/// directions turned within it; and it is claimed of.
+#[test]
+fn a_plane_touches_a_prisms_round_side() {
+    let plate = "unit mm\nuse std\nuse std.sets\nuse std.solids\nin std.front {\n  a := point\n  \
+        b := point hint((40, 0))\n  c := point hint((40, 20))\n  d := point hint((0, 20))\n  \
+        m := point hint((35, 10))\n  o := point hint((15, 10))\n  ab := line(a, b)\n  \
+        nose := arc(center: m, start: b, end: c)\n  cd := line(c, d)\n  da := line(d, a)\n  \
+        bore := circle(center: o) hint(r: 5)\n}\nfix((0, 0)) a\nfix((40, 0)) b\nfix((40, 20)) c\n\
+        fix((0, 20)) d\na distance(36, along: u) m\nfix((15, 10)) o\nradius(5) bore\n\
+        b0 := solid(std.solids.Prism(face(ab, nose, cd, da, holes: bore), from: -8, to: 4))\n";
+    let was = free(plate).0;
+    for (side, centre, r, seed) in [("nose", [36., 10.], 116f64.sqrt(), [44., 3., 17.]),
+                                    ("bore", [15., 10.], 5., [12., -1., 14.])] {
+        let set = format!("boundary(b0.{side}.side)");
+        let (dof, e) = free(&format!("{plate}q := point hint(({}, {}, {}))\nq in {set}\n",
+                                     seed[0], seed[1], seed[2]));
+        assert_eq!(dof, was + 2, "{side}");
+        let out = |q: [f64; 3]| [q[0] - centre[0], q[2] - centre[1]];
+        let q = out(at(&e, "q"));
+        assert!((q[0].hypot(q[1]) - r).abs() < 1e-9, "{side}: {q:?}");
+        assert!(distance(at(&e, "q"), seed) < 3., "{side}: drawn beside it, {:?}", at(&e, "q"));
+
+        let (dof, e) = free(&format!("{plate}v1 := plane(u: hint(dir: (0.1, 1, 0)), \
+            v: hint(dir: ({}, 0.2, {}))) hint(origin: ({}, {}, {}))\nv1.origin in {set}\n\
+            v1 tangent(at: v1.origin) {set}\n", -(seed[2] - centre[1]), seed[0] - centre[0],
+            seed[0], seed[1], seed[2]));
+        assert_eq!(dof, was + 4, "{side}: along it, round it, and its two directions within it");
+        let (o, n) = (out(at(&e, "v1.origin")), e.sketch.basis(ent(&e, "v1").i()).normal());
+        assert!((o[0].hypot(o[1]) - r).abs() < 1e-9, "{side}: {o:?}");
+        assert!(((o[0] * n[0] + o[1] * n[2]).abs() / r - 1.).abs() < 1e-9, "{side}: {o:?} {n:?}");
+    }
+    for (up, holds) in [(20, true), (21, false)] {
+        let mut e = read(&format!("{plate}q := point\nfix((40, 2, {up})) q\n\
+                                   claim q in boundary(b0.nose.side)\n"));
+        assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+        let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+        assert_eq!((d.claims_theorem.len(), d.claims_violated.len()),
+                   (holds as usize, !holds as usize), "{up}");
+    }
+}
+
 /// **A drafted prism's flat side is a set** (#737, [0.280]): the plane through its edge leaning into
 /// the material as it leaves the face's plane, above it or below, whichever way round the loop is
 /// drawn, and a hole's side out of the hole: the section at the ordinate `h` is the face's, each
@@ -295,7 +339,7 @@ fn a_drafted_side_that_is_no_one_plane_is_refused() {
                   m in boundary(b0.s.side)"), "E040", "curved side drafted", "boundary(b0.s.side)");
 }
 
-/// Nothing is read along a curved side but the point on it: a tangency would move the place on the
+/// Nothing is read along a side over a spline but the point on it: a tangency would move the place on the
 /// curve the point is read at, and a claim cannot find one.
 #[test]
 fn what_a_curved_side_cannot_say_is_refused() {

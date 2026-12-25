@@ -1890,6 +1890,43 @@ drum := solid(std.solids.Revolution(face(base, side, top, up), about: up))
   assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
 });
 
+test('held to the cut end of a partial turn, what is drawn lies on it', () => {
+  const drum = (turn: string) => docView(`use std
+use std.solids
+in std.front {
+  o := point hint((0, 0))
+  e := point hint((10, 0))
+  g := point hint((10, 30))
+  h := point hint((0, 30))
+  base := line(o, e)
+  side := line(e, g)
+  top := line(g, h)
+  up := line(h, o)
+}
+fix((0, 0)) o
+fix((10, 0)) e
+fix((10, 30)) g
+fix((0, 30)) h
+drum := solid(std.solids.Revolution(face(base, side, top, up), about: up, to: ${turn}))
+`);
+  const view = drum('60deg');
+  const index = view.doc.solids().find((s) => s.name === 'drum')!.index;
+  view.holdToFace({ name: 'drum', index, face: 'drum.end', at: [3, -3 * Math.sqrt(3), 12] });
+  const name = view.heldTo!;
+  assert.ok(name, view.source);
+  assert.ok(view.source.includes(`${name} tangent(at: ${name}.origin) boundary(drum.end.side)`),
+            view.source);
+  assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
+  // held to it again, the same plane is found
+  view.holdTo(null);
+  view.holdToFace({ name: 'drum', index, face: 'drum.end', at: [2, -2 * Math.sqrt(3), 20] });
+  assert.equal(view.heldTo, name);
+  // and one that stops on a plane there already is held to that
+  const quarter = drum('90deg');
+  quarter.holdToFace({ name: 'drum', index, face: 'drum.end', at: [0, -5, 12] });
+  assert.equal(quarter.heldTo, 'std.side');
+});
+
 test('a point put on a face stands on it, selected, and is one step to undo', () => {
   const view = docView(BLOCK);
   const index = view.doc.solids().find((s) => s.name === 'block')!.index;
@@ -2255,7 +2292,7 @@ q := arc(center: m) hint(r: 8)
   assert.equal(said('coincident', 'ab', 'm'), 'PointOnLine');
   assert.equal(said('coincident', 'm', 'k'), 'PointOnCircle');
   assert.equal(said('coincident', 'q', 'e'), 'PointOnCircle', 'an arc is a circle here');
-  assert.equal(said('coincident', 'ab', 'cd'), undefined, 'two lines do not meet as one');
+  assert.equal(said('coincident', 'ab', 'cd'), 'LineOnLine', 'two lines on one line');
   assert.equal(said('midpoint', 'ab', 'm'), 'Midpoint');
   assert.equal(said('midpoint', 'm', 'e'), undefined);
   assert.equal(said('parallel', 'k', 'q'), undefined);

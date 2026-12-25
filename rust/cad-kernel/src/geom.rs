@@ -254,6 +254,9 @@ impl Rigid {
     }
     pub fn vector(&self,v: V) -> V { [dot(self.r[0],v),dot(self.r[1],v),dot(self.r[2],v)] }
     pub fn point(&self,p: V) -> V { add(self.vector(p),self.t) }
+    /// Whether it reflects: an improper motion, which turns a right-handed frame left-handed and
+    /// moves a B-rep by `Brep::reflected`.
+    pub fn reflects(&self) -> bool { dot(self.r[0],cross(self.r[1],self.r[2])) < 0. }
     /// The motion undone.
     pub fn inverse(&self) -> Rigid {
         let r: [[f64;3];3] = std::array::from_fn(|i| std::array::from_fn(|j| self.r[j][i]));
