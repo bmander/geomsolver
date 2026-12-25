@@ -1436,10 +1436,15 @@ impl<'a> P<'a> {
         // each line ends at a point of its own now, where the arc touches it
         for (side, slot) in [(li, exit), (ri, entry)] {
             if let LinkBody::Decl(d) = &mut links[side].body {
+                let mut named = None;
                 if let Some(g) = d.children.get_mut(slot) {
-                    if matches!(g.first(), Some(Kid::Ref(_))) {
+                    if let Some(Kid::Ref(r)) = g.first() {
+                        named = Some(r.clone());
                         g.clear();
                     }
+                }
+                if corner.is_some() {
+                    d.rounded.push((slot, named));
                 }
             }
         }

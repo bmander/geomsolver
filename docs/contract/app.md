@@ -145,8 +145,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   elsewhere was there before the gesture).  A body word written is named in the file's `use
   std.solids` ([0.206], `edit::append::imported`: grown, or a line of its own).  A hole loop that
   is not one circle is written as a
-  face first: **a face is a hole as it stands** (`holes: h`, its outer loop; one holed itself, or
-  declared after, is E080).  `edit::remove` dooms a body word or a sweep naming a gone solid.
+  face first: **a face is a hole as it stands** (`holes: h`, its outer loop; one holed itself is
+  E080).  `edit::remove` dooms a body word or a sweep naming a gone solid.
   Fresh names pass every bound name (`taken_names`).  `tests/edit_solids.rs` is the gate.
   **The region under the cursor** is `overview::region::region_at` (FFI `gcs_elab_region_json`,
   `Document.regionAt`): the graph of a plane's drawn edges joined **by shared point identity**

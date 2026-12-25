@@ -1165,6 +1165,10 @@ pub struct Decl {
     /// lines where they were written meeting — oriented, seeded and its branch stated by the
     /// elaborator from that corner (`program::rounds`).  `None` for every other declaration.
     pub round: Option<Box<Round>>,
+    /// The children a corner round gave points of their own, where the arc touches this side
+    /// (#576): the slot each was written in, now empty, and the corner this side's own text names
+    /// there — `None` where the other side names it.
+    pub rounded: Vec<(usize, Option<Ref>)>,
 }
 
 /// What a corner round rounds (`Decl::round`, #576): the line the walk arrives along, the one
@@ -1241,7 +1245,7 @@ impl Decl {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         }
     }
 
@@ -1303,7 +1307,7 @@ impl Decl {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         }
     }
 }
