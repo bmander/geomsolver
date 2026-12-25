@@ -249,6 +249,29 @@ fn a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines() {
     assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["ellipse"]);
 }
 
+/// **A cylinder cut by a plane however little off its axis is the leaning segment's volume** (#948): from
+/// 3e-12 to 1e-9 off, the ellipse they were met in was read to no nearer than thousandths, and the cut
+/// was refused, or beside a touch taken 2e-5 out and not said. Held to its closed form, the segment's
+/// area over the height and the chord carried by the lean, through the leans where the lines end and
+/// the ellipse begins.
+#[test]
+fn a_cylinder_cut_a_hair_off_its_axis_is_the_leaning_segments_volume() {
+    use cad_kernel::build::{cut_before,disc,prism};
+    use cad_kernel::props::volume;
+    for (r,tall,off) in [(8.,1.,0.),(8.,1.,5.),(8.,1.,7.99),(8.,50.,0.),(8.,50.,5.),(0.5,1.,0.2),(0.5,50.,0.2)] {
+        let rod = prism(&disc([0.;3],[0.,0.,1.],r),0.,tall).unwrap();
+        let half = f64::sqrt(r*r-off*off);
+        for lean in [0.,1e-13,3e-12,-1e-11,1e-10,-3e-10,1e-9,-3e-9,1e-8] {
+            let keep = unit([0.6,0.8,lean]);
+            let kept = cut_before(&rod,keep.map(|x| x*off),keep,4.*(tall+r),0.)
+                .unwrap_or_else(|e| panic!("radius {r}, {tall} tall, {off} off, leaning {lean:e}: {e}"));
+            kept.check(1e-6).unwrap();
+            let want = tall*(r*r*f64::acos(off/r)-off*half)+lean*half*tall*tall;
+            assert!((volume(&kept)-want).abs() <= 5e-9*want,"radius {r}, {tall} tall, {off} off, leaning {lean:e}: {} for {want}",volume(&kept));
+        }
+    }
+}
+
 /// **A screwed line's sheet meets what keeps the screw in helices** (`ssi`'s screwed meetings,
 /// #735): a cylinder about the axis where the line passes it, twice, or once where the line passes
 /// at the cylinder's radius (the sheet touching it along the foot's helix, at any tolerance); a
