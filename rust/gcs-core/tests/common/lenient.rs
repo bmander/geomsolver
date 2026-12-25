@@ -3,21 +3,11 @@
 //! read a document by.
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::solve::{solve, SolveOpts};
-use gcs_core::syntax::{Program, SynErr};
 
 /// `src` parsed (`common::parse`) and elaborated, and every diagnostic: a syntax error as
 /// `syntax: …`, the rest as `CODE: message`.
 pub fn read(src: &str) -> (Elaborated, Vec<String>) {
-    read_with(src, super::parse)
-}
-
-/// `read`, parsed by `common::parse_legacy`.
-pub fn read_legacy(src: &str) -> (Elaborated, Vec<String>) {
-    read_with(src, super::parse_legacy)
-}
-
-fn read_with(src: &str, parse: fn(&str) -> (Program, Vec<SynErr>)) -> (Elaborated, Vec<String>) {
-    let (prog, errs) = parse(src);
+    let (prog, errs) = super::parse(src);
     let e = elaborate(&prog);
     let mut all: Vec<String> = errs.iter().map(|x| format!("syntax: {}", x.message)).collect();
     all.extend(e.diags.iter().map(|d| format!("{}: {}", d.code.as_str(), d.message)));

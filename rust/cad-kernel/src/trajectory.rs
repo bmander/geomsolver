@@ -117,8 +117,10 @@ impl Motion {
 
     #[inline]
     pub(crate) fn is_finite(&self) -> bool {
-        self.r.iter().flatten().chain(self.dr.iter().flatten()).chain(&self.p).chain(&self.dp)
-            .all(|v| v.is_finite())
+        // (every entry read whatever the others are, with no branch between)
+        let row = |v: &V3| v[0].is_finite() & v[1].is_finite() & v[2].is_finite();
+        let turn = |m: &M3| row(&m[0]) & row(&m[1]) & row(&m[2]);
+        turn(&self.r) & turn(&self.dr) & row(&self.p) & row(&self.dp)
     }
 
     #[inline]
@@ -184,6 +186,7 @@ impl Twist {
     /// `x` is `rᵀ (ṙ x + ṗ)`, in its own coordinates. A world normal `r n` dotted with the world
     /// velocity is `n` dotted with this one's, so a carried surface's contact is read on the
     /// surface as it is written (`contact`).
+    #[inline]
     pub fn body(m: Motion) -> Twist {
         let rt = transpose(m.r);
         Twist { omega: skew_axis(mm(rt, m.dr)), v0: mv(rt, m.dp) }
@@ -201,6 +204,7 @@ impl Twist {
 }
 
 /// The axial vector of a (nearly) skew matrix, its skew part's: `w` with `w × x = a x`.
+#[inline]
 fn skew_axis(a: M3) -> V3 {
     [(a[2][1]-a[1][2])/2., (a[0][2]-a[2][0])/2., (a[1][0]-a[0][1])/2.]
 }

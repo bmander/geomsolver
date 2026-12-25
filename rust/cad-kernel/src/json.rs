@@ -9,7 +9,8 @@
 //! they were; a surface of revolution keeps its axis and has `y = z × x`, which runs its `u` the
 //! other way, so its pcurves' `u` is negated and the face's sense turned with it. And each edge's
 //! tolerance is *measured* — the largest gap between its curve and its pcurves' images, and between
-//! its curve's ends and its vertices — never taken from the kernel's own bookkeeping.
+//! its curve's ends and its vertices — never taken from the kernel's own bookkeeping. A surface of
+//! revolution is handed over as its meridian and turned here, its pcurves running in the angle.
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
@@ -69,6 +70,8 @@ fn surface(j: &Json) -> Result<(Surface,bool),KernelError> {
         "cone" => Surface::Cone(turned,num("r")?,num("angle")?),
         "sphere" => Surface::Sphere(turned,num("r")?),
         "torus" => Surface::Torus(turned,num("big")?,num("r")?),
+        "revolution" => Surface::Revolution(turned,Arc::new(curve(field(j,"meridian")?)?)),
+        "extrusion" => Surface::Extrusion(turned,Arc::new(curve(field(j,"section")?)?)),
         k => return Err(KernelError::failed(format!("brep json: a surface of kind `{k}`"))),
     };
     Ok((s,flip))
@@ -103,7 +106,17 @@ pub fn read(text: &str) -> Result<Brep,KernelError> {
             for u in field(l,"uses")?.arr() {
                 let edge = field(u,"edge")?.as_i64() as u32;
                 if edge as usize >= b.edges().len() { return Err(KernelError::failed("brep json: a use's edge out of range")) }
-                found.push(Coedge {edge:EdgeId(edge),reversed:field(u,"reversed")?.as_bool(),pcurve:pcurve(field(u,"pcurve")?,flip)?});
+                // a pole's edge has no curve in space: the line it is in the face's parameters is
+                // all there is of it, and is what every measure of the face reads there
+                let e = &b.edges()[edge as usize];
+                let pcurve = match (&e.curve,pcurve(field(u,"pcurve")?,flip)?) {
+                    (EdgeCurve::Degenerate,Pcurve::Curve(c)) if matches!(*c,Curve::Line {..}) => {
+                        let [a,z] = e.t.map(|t| { let p = c.point(t); [p[0],p[1]] });
+                        Pcurve::Line {a,b:z}
+                    }
+                    (_,p) => p,
+                };
+                found.push(Coedge {edge:EdgeId(edge),reversed:field(u,"reversed")?.as_bool(),pcurve});
             }
             let mut uses = chained(found,b.as_brep(),&s);
             // a reversed face's loops run the other way round from its forward self's, as dumped

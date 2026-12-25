@@ -493,6 +493,67 @@ fn points_are_placed_in_on_or_out_of_each_primitive() {
     }
 }
 
+/// **A point is placed right however a face's boundary bends beside it** (#699 E). A cylinder cut
+/// aslant has an ellipse round its wall, a sine in the wall's parameters. Its boundary was drawn in
+/// chords, each taken where its middle stood on the edge, and a chord across the sine's turn from one
+/// bend to the other has its middle there and nowhere else: with the slant half a right angle round
+/// from the wall's seam the wall was drawn 0.03 of its radius off its edge, and a point between the two
+/// was read out of the solid it was in. Points about the cut, by the half-space in closed form.
+#[test]
+fn a_point_is_placed_right_beside_an_edge_that_bends_both_ways() {
+    use cad_kernel::boolean::{combined,Op};
+    use cad_kernel::query::{Located,Place};
+    let bar = prism(&Profile {names:vec![],origin:[0.;3],normal:XY,loops:vec![vec![arc([0.;3],1.,XY,[1.,0.,0.],None)]]},-3.,3.).unwrap();
+    for way in [0.,PI/8.,PI/4.,1.,3.*PI/4.,2.] {
+        // everything under the plane z = x along `way`
+        let under = cad_kernel::build::block([-9.,-9.,-9.],[9.,9.,0.]).unwrap()
+            .moved(&Rigid::turn([0.;3],[0.,1.,0.],-PI/4.).then(&Rigid::turn([0.;3],XY,way)));
+        let cut = combined(&bar,&under,Op::Common,0.).unwrap();
+        let at = Located::new(&cut,1e-9);
+        let wrong: Vec<V> = (0..720).flat_map(|k| [-0.02,-1e-3,1e-3,0.02].map(|h| {
+            let a = TAU*(k as f64+0.5)/720.;
+            [0.999*a.cos(),0.999*a.sin(),0.999*(a-way).cos()+h]
+        })).enumerate().filter(|&(i,p)| at.solid_place(p) != if i%4 < 2 { Place::In } else { Place::Out }).map(|x| x.1).collect();
+        assert!(wrong.is_empty(),"slanted {way:.3} round from the seam: {} of 2880 read on the wrong side, {:?} the first",
+            wrong.len(),wrong[0]);
+    }
+}
+
+/// **A small ball by a slant-cut bar's edge is combined with the bar to its closed form** (#699 E): the
+/// bar's wall drawn off its edge (`a_point_is_placed_right_beside_an_edge_that_bends_both_ways`), a ball
+/// standing between the two was read out of the bar it was in, or in the one it was out of, and nothing
+/// said: buried whole, it was left out of a cut and of a common and counted over in a union; standing
+/// through the wall, its half within was, or its half without was cut from where there was nothing.
+#[test]
+fn a_small_ball_beside_a_slant_cut_bars_edge_is_combined_right() {
+    use cad_kernel::boolean::{combined,Op};
+    let bar = prism(&Profile {names:vec![],origin:[0.;3],normal:XY,loops:vec![vec![arc([0.;3],1.,XY,[1.,0.,0.],None)]]},-3.,3.).unwrap();
+    // everything under the plane z = x tan 30° along the way PI/4 round from the wall's seam
+    let (way,tilt) = (PI/4.,PI/6.);
+    let under = cad_kernel::build::block([-9.,-9.,-9.],[9.,9.,0.]).unwrap()
+        .moved(&Rigid::turn([0.;3],[0.,1.,0.],-tilt).then(&Rigid::turn([0.;3],XY,way)));
+    let cut = combined(&bar,&under,Op::Common,0.).unwrap();
+    let whole = volume(&cut);
+    let mut wrong = Vec::new();
+    // each ball `deep` within the wall at an angle round it, 0.012 under the slant, square to it
+    for (at,deep,r) in [(1.833,0.,0.004),(2.007,0.,0.004),(5.847,0.,0.004),(5.149,0.004,0.002)] {
+        let c = [(1.-deep)*f64::cos(at),(1.-deep)*f64::sin(at),(1.-deep)*f64::cos(at-way)*tilt.tan()-0.012/tilt.cos()];
+        let ball = cad_kernel::build::sphere(c,XY,r).unwrap();
+        let of = volume(&ball);
+        // what of the ball is in the bar uncut: the slant passes it by
+        let within = if deep > 0. { of } else { volume(&combined(&bar,&ball,Op::Common,0.).unwrap()) };
+        assert!(within > 0.49*of);
+        for (op,right) in [(Op::Cut,whole-within),(Op::Union,whole+of-within),(Op::Common,within)] {
+            match combined(&cut,&ball,op,0.) {
+                Ok(b) if (volume(&b)-right).abs() < 1e-3*of => {}
+                Ok(b) => wrong.push(format!("{op:?} at {at}: {:+.3} of the ball",(volume(&b)-right)/of)),
+                Err(why) => wrong.push(format!("{op:?} at {at}: {why}")),
+            }
+        }
+    }
+    assert!(wrong.is_empty(),"{wrong:#?}");
+}
+
 #[test]
 fn surfaces_meet_in_curves_on_both() {
     use cad_kernel::geom::{Curve,Surface};
@@ -2794,7 +2855,7 @@ pub(crate) fn ellipse_spline(a: f64,b: f64) -> cad_kernel::nurbs::BSpline {
 
 /// The prism `h` up from z = 0 on a closed spline lying there, the loop's one edge, its side named
 /// `side`.
-fn spline_prism(c: cad_kernel::nurbs::BSpline,h: f64) -> cad_kernel::topo::Brep {
+pub(crate) fn spline_prism(c: cad_kernel::nurbs::BSpline,h: f64) -> cad_kernel::topo::Brep {
     let floor = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(std::sync::Arc::new(c))]],
         names:vec![vec!["side".into()]]};
     prism(&floor,0.,h).unwrap()
@@ -4204,12 +4265,18 @@ fn a_large_sheets_feet_are_its_nearest_points_warm_or_cold() {
 
 /// **A face on a large net has its flux estimated within its bound, and a shell is turned by it**
 /// (`props::fluxes_bounded`, `sew::orient`): a block whose top is borne by a net of degree one
-/// over 201 × 201 poles — the plane itself, read through 40 000 spans — has that face's flux
+/// over 201 × 201 poles — the plane itself, read through 40 000 spans — or by a rational one of
+/// 25 × 25, has that face's flux
 /// estimated on the grid, within the bound it gives of the flux read exactly (`props::fluxes`),
 /// every other face's exact; and the block sewn turned inside out comes out with its volume, the
 /// estimate deciding the way round.
 #[test]
 fn a_large_nets_flux_is_estimated_within_its_bound() {
+    for (n,rational) in [(200,false),(24,true)] { a_flux_is_estimated(n,rational) }
+}
+
+/// The block's top borne by a net of `n` spans each way, its weights uneven where `rational`.
+fn a_flux_is_estimated(n: usize,rational: bool) {
     use cad_kernel::geom::Surface;
     use cad_kernel::nurbs::Net;
     let (lo,hi) = ([0.,0.,0.],[3.,2.,1.]);
@@ -4223,10 +4290,10 @@ fn a_large_nets_flux_is_estimated_within_its_bound() {
     let uv: Vec<V> = b.faces()[top].loops.iter().flatten().flat_map(|c| b.edges()[c.edge.index()].v).map(|v| frame.local(b.vertices()[v.index()].p)).collect();
     let (u0,u1) = uv.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(a,z),q| (a.min(q[0]),z.max(q[0])));
     let (v0,v1) = uv.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(a,z),q| (a.min(q[1]),z.max(q[1])));
-    let n = 200;
     let knots = |a: f64,z: f64| { let mut k = vec![a]; k.extend((0..=n).map(|i| a+(z-a)*i as f64/n as f64)); k.push(z); k };
     let poles: Vec<Vec<V>> = (0..=n).map(|i| (0..=n).map(|j| frame.at([u0+(u1-u0)*i as f64/n as f64,v0+(v1-v0)*j as f64/n as f64,0.])).collect()).collect();
-    let net = Net::of(1,1,knots(u0,u1),knots(v0,v1),poles,None);
+    let weights = rational.then(|| (0..=n).map(|i| (0..=n).map(|j| 1.+0.1*((i*7+j*3)%5) as f64).collect()).collect());
+    let net = Net::of(1,1,knots(u0,u1),knots(v0,v1),poles,weights);
     net.check().unwrap();
     let mut top_face = b.faces()[top].clone();
     top_face.surface = Surface::BSpline(Frame::WORLD,std::sync::Arc::new(net));

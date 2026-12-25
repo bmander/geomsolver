@@ -31,6 +31,8 @@ mod scenarios;
 mod measures;
 mod claimed;
 mod at_solve;
+pub use at_solve::{judge_faces, FacesJudged};
+mod laid;
 mod counted;
 mod mated;
 mod beams;
@@ -226,6 +228,30 @@ fn shadowing(p: &Program, diags: &mut Vec<Diag>) {
     diags.append(&mut said);
 }
 
+/// **A set of points asked how its point lies** (#993), `{ a | a in flats; a perpendicular std.z }`:
+/// what is asked of a face, whose set is of `flats.faces`.  A set's body is read where the set is
+/// used, so one nothing used said nothing; no use of it could be right, and it is said once here,
+/// the statement left out of the set (`SetLit::lies`).
+fn lying_points(doc: &Program, diags: &mut Vec<Diag>) {
+    let named = doc.stmts().filter_map(|st| match &st.kind {
+        StmtKind::Set(d) => Some(&d.lit),
+        _ => None,
+    });
+    for lit in doc.components.iter().filter_map(|c| c.set.as_ref()).chain(named) {
+        for (st, w) in lit.body.iter().filter_map(|st| Some((st, lit.lies(st)?))) {
+            let p = &lit.bound.text;
+            let of = lit.body.iter().find_map(|st| match &st.kind {
+                StmtKind::Relation(r) => r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Set
+                    && w.ops.len() == 2 && crate::syntax::ref_text(&w.ops[0]) == *p),
+                _ => None,
+            }).map_or("X".to_string(), |w| crate::syntax::ref_text(&w.ops[1]));
+            diags.push(Diag::within(Code::E040, w.word.span, st.id, format!(
+                "`{p}` is a point of the set, and `{}` asks how a face lies: a set of faces is of \
+                 `.faces`, `{{ {p} | {p} in {of}.faces; … }}`", w.word.text)));
+        }
+    }
+}
+
 /// **A component defined twice in the document is E071**, as one defined twice in a module is
 /// (`modules::link`): the first stands, so every call still reads one definition, and the second
 /// is said where it is written.  Asked of the text, like `shadowing`.
@@ -369,6 +395,12 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
                         crate::modules::localize(p, &mut faults);
                         e.diags.extend(faults);
                     }
+                }
+                // and a curve laid on a face it is held to already states nothing more (#1394)
+                if e.ok() {
+                    let mut faults = laid::settle(&mut e);
+                    crate::modules::localize(p, &mut faults);
+                    e.diags.extend(faults);
                 }
                 // a part is held to being a function of what it is given (#461), judged on a
                 // document that elaborated: over one that did not, its rows are not all there

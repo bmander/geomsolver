@@ -74,6 +74,8 @@ pub struct SourceMap {
     /// Every set of faces that read faces along a direction where the drawing is seeded (#763), to be
     /// decided again where it is solved (`program::meets`).
     pub(crate) along: Vec<crate::flatten::SetRead>,
+    /// The faces each `every b in S` of those ranged over (#993).
+    pub(crate) every: Vec<crate::flatten::every::List>,
     /// Every set of faces that could not read a solid's faces where the drawing is seeded (#948), by
     /// where its E103 is said, to be read again where it is solved (`program::at_solve`).
     pub(crate) unread: std::collections::BTreeSet<crate::syntax::Span>,
@@ -83,6 +85,10 @@ pub struct SourceMap {
     /// Every statement whose `a meets b` read a solid not built where the drawing stands
     /// (#994): not built, as built on that body (`program::refused::solids`).
     pub(crate) unbuilt: Vec<crate::flatten::Unbuilt>,
+    /// What every name starts with (`pair.`) of each instance, or block's copy, making a set that
+    /// a solid made outside it is made of (#668): a set the solid names, or one its set's body
+    /// reads, however deep.  A set only claimed over or measured is not here.
+    pub(crate) made_of: BTreeSet<String>,
     /// Each set the document can name, by that name, and the statement making it.
     pub sets: BTreeMap<String, StmtId>,
     /// Each number a `fix` held, with the path of the statement holding it: whose `fix` it was.
@@ -171,6 +177,12 @@ impl SourceMap {
         self.by_name.get(n).copied()
     }
 
+    /// The hidden points sets are read at (`flatten::is_probe`): a region solid's, an envelope's,
+    /// held where the elaboration put them and named by keys no document writes.
+    pub(crate) fn probes(&self) -> BTreeSet<EntRef> {
+        self.by_name.iter().filter(|(k, _)| crate::flatten::is_probe(k)).map(|(_, &e)| e).collect()
+    }
+
     /// Every pair of faces read apart where the drawing is seeded, `apart`'s and `pruned`'s
     /// alike (`flatten::read_apart`): the statement, the solid, the faces and their layer.
     pub(crate) fn read_apart(&self)
@@ -196,8 +208,7 @@ impl SourceMap {
     pub fn is_private_path(&self, name: &str) -> bool {
         self.private_names.keys().any(|p| {
             let public = public_path(p);
-            [p.as_str(), public.as_str()].iter().any(|p| name == *p ||
-                name.strip_prefix(*p).is_some_and(|tail| tail.starts_with('.') || tail.starts_with('[')))
+            [p.as_str(), public.as_str()].iter().any(|p| crate::vocab::reaches(name, p))
         })
     }
 
@@ -259,6 +270,21 @@ impl SourceMap {
         self.names.get(&self.called(e))?.first()
     }
 
+    /// `name_of` as a reader is told it (`vocab::said_path`): what every report and message says,
+    /// never a key.
+    pub fn said(&self, e: EntRef) -> Option<String> {
+        self.name_of(e).and_then(|n| crate::vocab::said_path(n))
+    }
+
+    /// `said` of every entity a statement made, no two alike: where two blocks of one scope make
+    /// one name, each past the first is numbered as the report numbers it (`vocab::told_apart`).
+    pub fn said_each(&self) -> BTreeMap<EntRef, String> {
+        let (keys, ents): (Vec<&str>, Vec<EntRef>) = self.of_entity.keys()
+            .filter_map(|&e| Some((self.name_of(e)?.as_str(), e))).unzip();
+        ents.into_iter().zip(crate::vocab::told_apart(&keys))
+            .filter_map(|(e, n)| Some((e, n?))).collect()
+    }
+
     /// The same, where a statement may also be **written** with it — so `None` for one copy of a
     /// block, which the source calls `#3.0.p` and cannot say.
     pub(crate) fn writable_name(&self, e: EntRef) -> Option<&String> {
@@ -314,6 +340,14 @@ impl SourceMap {
         }
     }
 
+    /// Constraint `id` is no more: what made it made the rest.
+    pub(super) fn forget_constraint(&mut self, id: u32) {
+        self.of_constraint.remove(&id);
+        for m in self.made.values_mut() {
+            m.retain(|x| *x != Made::Con(id));
+        }
+    }
+
     pub(super) fn record(&mut self, st: &crate::ir::Statement, what: Made) {
         let site = Site { stmt: st.id, span: st.span, path: InstPath(st.path.clone()) };
         match what {
@@ -351,6 +385,9 @@ pub struct Elaborated {
     /// Every claim over measurements of the solved drawing (#940), in the order walked: judged
     /// after the solve by `program::judge_measured`.
     pub measured_claims: Vec<crate::flatten::MeasuredClaim>,
+    /// Every claim over a set of faces (#993), in the order walked: judged after the solve by
+    /// `program::judge_faces`.
+    pub face_claims: Vec<crate::flatten::FacesClaimed>,
     /// The program every span in here indexes.  Carried rather than borrowed: a span without the
     /// text it cuts is a pair of numbers about nothing, an edit needs the statements as well as
     /// the characters, and the caller that most needs all of it is across an ABI where a borrow
@@ -475,13 +512,13 @@ pub(super) fn spans(prog: &Program) -> BTreeMap<StmtId, Span> {
 }
 
 // Object file schema.
-crate::record!(Elaborated { sketch, map, diags, scenarios, measures, values, value_claims, measured_claims,
+crate::record!(Elaborated { sketch, map, diags, scenarios, measures, values, value_claims, measured_claims, face_claims,
     taken; program });
 crate::record!(InstPath { 0 });
 crate::record!(Instanced { path, prefix, comp, drawn });
 crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
-    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, sets,
-    holds, chosen,
+    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, every, unread, unbuilt,
+    sets, made_of, holds, chosen,
     unseeded, joined, loose; counted });

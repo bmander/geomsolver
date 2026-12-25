@@ -596,6 +596,11 @@ pub fn mesh_faces(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool +
     Ok(mesh_with(b,bar,angular,kept,None)?.0)
 }
 
+/// One face meshed: its new points, its triangles (a new point's id marked), their corners'
+/// parameters where asked, its greatest sag, its turned triangles, and the chords to halve.
+#[derive(Default)]
+struct Meshed { pts: Vec<V>,tris: Vec<[u32;3]>,uvs: Vec<[Uv;3]>,sag: f64,turned: usize,splits: Vec<(usize,f64)>,chords: Vec<Chord> }
+
 /// A sector's far side sampled as its near side turned (`brep::pattern`): the turn from one copy to
 /// the next, each far vertex's near partner, and each far edge's (and whether it runs the same way).
 pub(crate) struct Turned<'a> { pub turn: Rigid,pub vertex: &'a [Option<u32>],pub edge: &'a [Option<(u32,bool)>] }
@@ -604,7 +609,33 @@ pub(crate) struct Turned<'a> { pub turn: Rigid,pub vertex: &'a [Option<u32>],pub
 /// near side's point it stands for (the next copy's), every far edge's samples being its near
 /// partner's turned, so neighbouring copies of a sector's mesh share their seam points by index.
 pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),turned: Option<&Turned>)
+    -> Result<(Mesh,Vec<Option<u32>>),KernelError> { meshed(b,bar,angular,kept,turned,None) }
+
+/// A triangle of a mesh as its face read it: its corners' parameters, and their points.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct Facet { pub face: u32,pub uv: [Uv;3],pub at: [u32;3] }
+
+/// A side of the polygon a face was triangulated in: the use it samples (its loop and its place in
+/// it), the stretch of the edge's parameter it stands for, and its ends' parameters and points,
+/// each `[0]` first along the edge.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct Chord { pub face: u32,pub coedge: [usize;2],pub t: [f64;2],pub uv: [Uv;2],pub at: [u32;2] }
+
+/// A mesh's triangles in their faces' parameters, in the mesh's order, those left out of it, two
+/// of whose corners are one point, and the chords of every face's boundary.
+#[derive(Default)]
+pub(crate) struct Charts { pub of: Vec<[Uv;3]>,pub dropped: Vec<Facet>,pub chords: Vec<Chord> }
+
+/// `mesh`'s, and what `facets` reads it by.
+pub(crate) fn charted(b: &Brep,bar: f64,angular: f64) -> Result<(Mesh,Charts),KernelError> {
+    let mut charts = Charts::default();
+    let (m,_) = meshed(b,bar,angular,&|_| true,None,Some(&mut charts))?;
+    Ok((m,charts))
+}
+
+fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),turned: Option<&Turned>,mut charts: Option<&mut Charts>)
     -> Result<(Mesh,Vec<Option<u32>>),KernelError> {
+    let asked = charts.is_some();
     let mut m = Mesh::default();
     let mut alias: Vec<Option<u32>> = Vec::new();
     let vid: Vec<u32> = b.vertices().iter().map(|v| { m.pts.push(v.p); alias.push(None); (m.pts.len()-1) as u32 }).collect();
@@ -687,8 +718,8 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     // chords there halved, and every face is meshed again, a few times at most
     let mut rounds = 0;
     let faces = loop {
-    let faces = crate::util::par::indices(b.faces().len(),|fi| -> Result<(Vec<V>,Vec<[u32;3]>,f64,usize,Vec<(usize,f64)>),KernelError> {
-        if !kept(fi) { return Ok((Vec::new(),Vec::new(),0.,0,Vec::new())) }
+    let faces = crate::util::par::indices(b.faces().len(),|fi| -> Result<Meshed,KernelError> {
+        if !kept(fi) { return Ok(Meshed::default()) }
         let f = &b.faces()[fi];
         // the loops' corners: their places in the face's scaled, oriented parameters and their ids
         let mut pts: Vec<[f64;2]> = Vec::new();
@@ -992,10 +1023,28 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
         }
         let id = |v: u32| if (v as usize) < n { ids[v as usize] } else { renamed[v as usize-first_new] };
         let tris = t2.tris.iter().zip(&inside).filter(|x| *x.1).map(|(t,_)| t.map(id)).collect();
-        Ok((new_pts,tris,worst,turned,splits))
+        let tri_uvs = if !asked { Vec::new() } else {
+            t2.tris.iter().zip(&inside).filter(|x| *x.1).map(|(t,_)| t.map(|v| read(&mut at_point,&t2,v as usize).0)).collect()
+        };
+        let mut chords = Vec::new();
+        if asked { for (li,(l,run)) in f.loops.iter().zip(&loops).enumerate() {
+            let mut k = 0;
+            for (ci,c) in l.iter().enumerate() {
+                let ts = &samples[c.edge.index()].0;
+                for j in 1..ts.len() {
+                    // (the loop's sides in its own order, an edge used reversed run from its end)
+                    let j = if c.reversed { ts.len()-j } else { j };
+                    let (a,z) = (run[k],run[(k+1)%run.len()]);
+                    let [a,z] = if c.reversed { [z,a] } else { [a,z] };
+                    chords.push(Chord {face:fi as u32,coedge:[li,ci],t:[ts[j-1],ts[j]],uv:[uvs[a],uvs[z]],at:[ids[a],ids[z]]});
+                    k += 1;
+                }
+            }
+        } }
+        Ok(Meshed {pts:new_pts,tris,uvs:tri_uvs,sag:worst,turned,splits,chords})
     });
-    let faces: Vec<(Vec<V>,Vec<[u32;3]>,f64,usize,Vec<(usize,f64)>)> = faces.into_iter().collect::<Result<_,_>>()?;
-    let splits: Vec<(usize,f64)> = faces.iter().flat_map(|f| f.4.iter().copied()).collect();
+    let faces: Vec<Meshed> = faces.into_iter().collect::<Result<_,_>>()?;
+    let splits: Vec<(usize,f64)> = faces.iter().flat_map(|f| f.splits.iter().copied()).collect();
     rounds += 1;
     if splits.is_empty() || rounds >= TURNED_ROUNDS || turned.is_some() { break faces }
     for (e,t) in splits {
@@ -1007,21 +1056,27 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     }
     };
     for (fi,face) in faces.into_iter().enumerate() {
-        let (pts,tris,sag,turned,_) = face;
+        let Meshed {pts,tris,uvs,sag,turned,splits:_,chords} = face;
+        if let Some(c) = charts.as_deref_mut() { c.chords.extend(chords) }
         let base = m.pts.len() as u32;
         alias.extend(pts.iter().map(|_| None));
         m.pts.extend(pts);
         m.sag = m.sag.max(sag);
         m.turned += turned;
-        for t in tris {
+        for (k,t) in tris.into_iter().enumerate() {
             let tri = t.map(|v| if v & NEW != 0 { base+(v & !NEW) } else { v });
             // a triangle with two corners at one point (a pole) has no area
-            if tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0] { continue }
+            let none = tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0];
+            if let Some(c) = charts.as_deref_mut() {
+                let uv = uvs[k];
+                if none { c.dropped.push(Facet {face:fi as u32,uv,at:tri}) } else { c.of.push(uv) }
+            }
+            if none { continue }
             m.tris.push(tri);
             m.of.push(fi as u32);
         }
     }
-    split_shared_diagonals(&mut m,&mut alias);
+    split_shared_diagonals(&mut m,&mut alias,charts.map(|c| &mut c.of));
     Ok((m,alias))
 }
 
@@ -1034,7 +1089,7 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
 /// where a face has it on its boundary, all but the first otherwise — have their two triangles
 /// split at its middle, a point of each face's own on the side it already spanned (so nothing
 /// sags further).  A mesh with no such side is left as it was.
-fn split_shared_diagonals(m: &mut Mesh,alias: &mut Vec<Option<u32>>) {
+fn split_shared_diagonals(m: &mut Mesh,alias: &mut Vec<Option<u32>>,mut charts: Option<&mut Vec<[Uv;3]>>) {
     let mut sides: std::collections::BTreeMap<(u32,u32),Vec<usize>> = std::collections::BTreeMap::new();
     for (ti,t) in m.tris.iter().enumerate() {
         for k in 0..3 { let (a,z) = (t[k],t[(k+1)%3]); sides.entry((a.min(z),a.max(z))).or_default().push(ti); }
@@ -1065,6 +1120,12 @@ fn split_shared_diagonals(m: &mut Mesh,alias: &mut Vec<Option<u32>>) {
                 let (p,q,r) = (t[k],t[(k+1)%3],t[(k+2)%3]);
                 m.tris[ti] = [p,v,r];
                 m.tris.push([v,q,r]);
+                if let Some(c) = charts.as_deref_mut() {
+                    let (p,q,r) = (c[ti][k],c[ti][(k+1)%3],c[ti][(k+2)%3]);
+                    let v = [0.5*(p[0]+q[0]),0.5*(p[1]+q[1])];
+                    c[ti] = [p,v,r];
+                    c.push([v,q,r]);
+                }
                 let f = m.of[ti];
                 m.of.push(f);
                 // the side the new half takes with it is that half's: left the old one's, a side the

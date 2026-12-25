@@ -336,6 +336,7 @@ are met, once each, until none is left, not once when the seeds run out.
 **Gate:** `degenerate_touches::branches_tangent_at_a_touch_are_refused_not_run_through`,
 `degenerate_touches::two_touches_within_a_step_part_the_meeting`,
 `degenerate_touches::a_dip_a_step_passes_over_is_seen_from_its_knots`,
+`degenerate_touches::a_touch_along_a_curve_is_not_stepped_over`,
 `degenerate_touches::a_curve_ending_at_a_touch_is_not_carried_on_to_the_next`,
 `degenerate_touches::a_block_under_the_sheet_cut_level_is_right_or_refused_for_the_touch`.
 
@@ -369,10 +370,12 @@ along" an edge laid beside it.
 **And no step passes over a sheet's detail finer than itself unread** (`ssi::detail_passed`): between
 two places the surfaces' angle is level, two touches, or a tangent one, within one step leave no
 trace at either end of it, and a dip a five-hundredth of its sheet wide was run through. The sheet's
-knots say where its detail is: a step past two of them or more is read at each and in the middle of
-each span between, and shortened where the way `∇a × ∇b` faces has turned about there, or fallen to
-under half what it is at the step's ends. The step a march leaves a touch by, and the one to a touch
-found ahead of it, are read whatever they pass: the search settles on either of two touches a step
+knots say where its detail is: a step past any of them is read at each and in the middle of each
+span between, its own ends' among them, and shortened where the way `∇a × ∇b` faces has turned about
+there, or fallen to under half what it is at the step's ends. One knot is enough: a touch along a
+curve square to the march, on a knot, was run over by a step past that knot alone. The step a march
+leaves a touch by, and the one to a touch found ahead of it, are read whatever they pass: the search
+settles on either of two touches a step
 holds, and the march ends at the nearer.
 
 **A touch is settled by height only where the two stand nearly parallel** (`ssi::touch_near`, within
@@ -446,13 +449,18 @@ distance to the apex, and behind it and beside it the distance to the face's own
 
 ## A point is read against a face by one drawing of its boundary
 
-**Gate:** none yet.
+**Gate:** `brep::a_point_is_placed_right_beside_an_edge_that_bends_both_ways`,
+`brep::a_small_ball_beside_a_slant_cut_bars_edge_is_combined_right`.
 
 **A point is read against a face by one drawing of its boundary** (`query::Outline`): each edge cut
-in chords until every chord's middle lies within a bar of the edge in space, carrying its `sag`, how
-far a chord strays at most. Its winding says inside only for a point clear of every edge by more
-than the sag; nearer, the side of the nearest edge says (`Located::face_place`, and `boolean`'s
-`reading`: a piece's inner points, a hole's host).
+in chords until every chord's middle and its quarter lie within a bar of the edge in space, carrying
+its `sag`, how far a chord strays there at most. The middle alone says nothing of a chord across a
+stretch that bends one way and then the other, its middle on the edge wherever the rest of it
+stands: a bar sawn aslant had its wall drawn 0.03 of its radius off the cut, and a point between the
+two was read out of the solid it was in, so a small ball there was combined with the bar as if it
+stood on the other side of its wall, a wrong solid and nothing said (#699 E). Its winding says
+inside only for a point clear of every edge by more than the sag; nearer, the side of the nearest
+edge says (`Located::face_place`, and `boolean`'s `reading`: a piece's inner points, a hole's host).
 
 ## A face's outline is drawn once to each fineness
 
@@ -551,6 +559,16 @@ it comes nowhere near. The second gate reads every point of each face of the onc
 its box, every point of the section at the second plane where the thread's definition puts it, and
 both hands' twice-cut threads one volume.
 
+**A posed wall's box is little larger than the wall** (`family::Sheet::bounds`, #1121; gate:
+`swept_folds::thread::a_walls_box_holds_it_and_little_more`): a carried or contact run is boxed a
+piece of its stations at a time (`posed_piece`), each halved while its enclosure stands past points
+read on it, its middle carried along its path as one polynomial and only what the section reaches
+about it turned in intervals.  Its numbers' ranges over the whole roll taken at once hold the
+products of any two poses, and the tapered thread's walls over a radian, none past 36 mm across,
+were boxed 77 mm to 2.7 m across.  Such a box holds every point and says nothing: the judge of a built sweep
+(`swept::closed::judge`) spread its grid over the empty space about the solid and read either side
+of each face a quarter of a millimetre off it, both in proportion to the solid's box.
+
 What reads a box adds the reach it needs and says so: two faces are met where their boxes stand
 within what a shallow meeting is known to (`Tol::on_meeting` at its least sine), a trace runs with
 room about the faces it is for (`boolean`'s `roomy`), and a point is on a face of the class of its
@@ -592,13 +610,19 @@ hole next to it (a turned rim's chamfer from 32 out,
 
 ## A plane a hair off a cylinder's axis meets it in two lines
 
-**Gate:** `meeting::a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines`.
+**Gate:** `meeting::a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines`,
+`meeting::a_cylinder_cut_a_hair_off_its_axis_is_the_leaning_segments_volume`.
 
-**A plane parallel to a cylinder's axis, or leaning so little that their ellipse is longer than any
-vertex may stand (`part::FARTHEST`), meets it in two lines** (`ssi`'s `plane_cylinder`), as far off
-the ellipse over a part as that lean is, thousandths of the tolerance. Over the bar for parallel by a
-third, the 3DBenchy's rim cut along its sheer's cylinder was an ellipse 6e13 long, a point of it
-read to no nearer than millimetres, and a vertex laid at its start.
+**A plane parallel to a cylinder's axis, or leaning so little that a point of their ellipse is read
+to no nearer than the tolerance, its parameter's rounding times its length, meets it in two lines**
+(`ssi`'s `plane_cylinder`). Each leans as the plane does and goes round the cylinder as the chord's
+end goes, the ellipse's tangent: off it by the square of what the plane leans over the part, a
+thousandth of the tolerance at most, else (beside a touch, where the chord's ends run fast) the
+ellipse stays. Over the bar for parallel by a third, the 3DBenchy's rim cut along its sheer's
+cylinder was an ellipse 6e13 long, a point of it read to no nearer than millimetres, and a vertex
+laid at its start. Read as lines only where the
+ellipse was longer than any vertex may stand, a rod cut 1e-11 to 1e-9 off its axis was refused, and
+beside a touch cut 2e-5 out of its volume unsaid (#948, a round's end read off a fitted spine).
 
 ## A wall touches a plane or another wall at the reach an edge lies on it at
 

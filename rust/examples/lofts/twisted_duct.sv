@@ -20,7 +20,7 @@ reach := 10mm
 // The square at station `s`, turned `twist · s` about the guide.
 component TwistedSquare(g: line, up: axis, prof: face, o: point, x: point, reach: Length,
                         twist: Angle, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: twist, reach: reach, s: s)
   sec := prof mapped(o -> st.n.origin, x -> tw.t) in st.n
 }
@@ -28,7 +28,7 @@ component TwistedSquare(g: line, up: axis, prof: face, o: point, x: point, reach
 // The same square turned on an eased law: slow at both ends, fastest half way.
 component EasedSquare(g: line, up: axis, prof: face, o: point, x: point, reach: Length,
                       twist: Angle, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: twist, reach: reach, s: 3 * s^2 - 2 * s^3)
   sec := prof mapped(o -> st.n.origin, x -> tw.t) in st.n
 }

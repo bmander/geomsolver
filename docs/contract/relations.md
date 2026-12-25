@@ -514,7 +514,15 @@ constant. Of a spline or a curve it is `CurvePlace`, whose slot is the **contact
 as a rate's is (`Constraint::tangent_at`) but of the *last* contact holding the point there
 (`Sketch::places_holding`), so a point where a curve crosses itself has two places bounded apart. It is
 steered by moving that place and its point with it (`bounds::along`), never the point alone, which the
-reading does not see. Its ends are numbers in the curve's parameter, read as a pin is
+reading does not see. A curve traced in space ([0.325]) is a `CurvePlace` too, its slot the first of
+the contact's two, its point moved in its own axes (its chart's, its view's) and read in no plane
+(`reading::in_space`); a surface's place is two numbers, refused by name
+(`relations::traced_contact`). An envelope's and a meshing's are `CurvePlace`s of the contact's `t`
+([0.326]; `Constraint::reads_place`: the last of an envelope's place, the first of a meshing's), and a
+prism's generated side's the curve's own (`Constraint::placed_on`), held to no interval but the one
+stated. Steered, the whole place moves with its point: an envelope's to the nearest there at that
+roll (`held::at_roll`), a meshing's walked along its path of contact from where it stands
+(`constraints::place_at_roll`), since a seed taken afresh may be another contact. Its ends are numbers in the curve's parameter, read as a pin is
 (`place_number`). Printed `t in (a, b)`; lifted as the one statement, contact and bound
 (`lift::to_program`). A number in `coincident`'s parentheses no slot reads is E040
 (`Written::assemble`), never dropped. `tests/bounded_places.rs`.

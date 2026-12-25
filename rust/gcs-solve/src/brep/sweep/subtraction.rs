@@ -50,7 +50,7 @@ pub fn cut(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,tol
         (say.mark)(Stage::Reach);
         for c in recipe.sweeps.iter().filter(|c| c.swept == swept) {
             for cutter in &cutters {
-                let placed = cutter.moved(&super::sector::placed(c.pose,scale));
+                let placed = super::planar::unparted(cutter.moved(&super::sector::placed(c.pose,scale)),&c.key);
                 solid = crate::brep::boolean::combined(&solid,&placed,Op::Cut,0.)
                     .map_err(|e| ExportRefusal::at(Stage::Split,format!("`{}`: less `{name}`'s swept region: {e}",sk.solids[body].name)))?;
             }

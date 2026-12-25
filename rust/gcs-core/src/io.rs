@@ -51,6 +51,12 @@ fn ref_from_json(sk: &Sketch, j: &Json, what: &str) -> Result<EntRef, String> {
     }
     let kind = EntKind::from_wire(a[0].as_str())
         .ok_or_else(|| format!("unknown {what} kind {:?}", a[0].as_str()))?;
+    // a curve is a component's, and no sketch's JSON ever held one: what says so of a file is not
+    // that its number is wrong (#6)
+    if kind == EntKind::Curve && sk.count(kind) == 0 {
+        return Err("it relates something to a curve, and the JSON of a sketch holds none: only \
+            the source it was drawn from has the curve's component".into());
+    }
     Ok(EntRef::new(kind, index(a[1].as_i64(), sk.count(kind), what)?))
 }
 
@@ -1210,7 +1216,13 @@ pub fn describe(c: &Constraint) -> String {
 /// culprit reads `corner distance(60) along` and a reader can find the statement (#43.16).
 /// The wording is still this function's: a front end supplies names and never composes the
 /// line, which is what keeps the app and the CLI describing one constraint one way.
+/// No key the elaborator made is in it (`vocab::public_words`): a called part's name and a
+/// dimension's text are held as they resolve.
 pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) -> String {
+    crate::vocab::public_words(&described(c, name))
+}
+
+fn described(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) -> String {
     let claim = if c.claim { "claim " } else { "" };
     // **a defined word is read as it was written** (§9.9): `a horizontal b`, not the level its
     // body states — the statement a reader can find is the one in the word

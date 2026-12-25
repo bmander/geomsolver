@@ -602,7 +602,7 @@ fn bracket_cut_by(cut: &str) -> String {
 
 /// A refusal deep in an export (#881) is said at the document's statement that made the solid it
 /// names: a round's piece, at its round (`program::refusal_site`), not by its path through
-/// `std.rounds`' words (`b.#26.0.#….filled`).  A short slot across the crease, along it, ends
+/// `std.rounds`' words (`b.#26.u0.#….filled`).  A short slot across the crease, along it, ends
 /// each run on one of its round ends, which its section reaches past — into the slot between
 /// them, where neither run's end is the other's — which no construction builds yet.
 #[test]
@@ -1485,6 +1485,26 @@ fn a_root_across_a_tangent_seam_is_rolled() {
         near_quadrature(props::volume(&exported(&off, "part")),
             sharp + crate::common::rounds::bullnose_root_at(4.0, 10.0, 1.0, at));
         agrees_with_field(&off, "part", 0.01);
+    }
+}
+
+/// **A root beside a tangent seam its edge does not cross, or barely crosses** (#948): `bullnose.sv`'s
+/// boss moved until its side stands half a millimetre short of the seam, the ball reaching over it, on
+/// the seam, and just past it, from the land and from the bullnose. Short of the seam and on it the root
+/// was refused ("its section reaches across the seam"); just past it, where one face has all of the
+/// boss's circle but a few degrees, the cut at either end of that run took its other end with it. Each
+/// is the ball rolled the whole way round, held to the quadrature.
+#[test]
+fn a_root_beside_a_tangent_seam_is_rolled_over_it() {
+    let src = include_str!("../../examples/rounds/bullnose.sv");
+    let round = "part.boss round(r: 1mm) part.slab\n";
+    for at in [-4.5, -4.0, -3.95, -3.5, 3.5, 3.95, 4.0, 4.5] {
+        let src = src.replace("fix((0, 0)) q", &format!("fix((0, {at})) q"));
+        let e = solved(&src);
+        let sharp = props::volume(&exported(&solved(&src.replace(round, "")), "part"));
+        let (got, want) = (props::volume(&exported(&e, "part")) - sharp, crate::common::rounds::bullnose_root_at(4.0, 10.0, 1.0, at));
+        assert!((got - want).abs() < 1e-5 * want, "at {at}: the root is {got}, the ball's sections {want}");
+        agrees_with_field(&e, "part", 0.01);
     }
 }
 

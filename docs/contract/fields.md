@@ -71,6 +71,34 @@ plate's face, facing down), the followed leaf's own — else the seam is a corne
 a hand-off going the other, and the crease ran twice over the round and ended microns from its
 start (`crease::trace`, #780 R1;
 `composed_rounds::a_chamfer_spilled_onto_a_rounded_plate_has_one_closed_crease_over_the_seam`).
+A tool sweeping has two kinds of contact no one face's carrier gives (#1401; a box turned about an
+axis square to its ends has both). A piece the motion carries along itself (the box's end) reads
+the same at every roll time: its contact time is where the whole tool touches the point, never what
+a search over a level function ends at (`swept::level`; `swept::follow` stays where nothing is
+lower). A surface an *edge* of the tool generates (the ring's outer wall) is the operand of the two
+pieces that meet there, one falling and one rising through the contact (`OperandId::and`,
+`MaterialField::generator`), its gradient their mix that is level in the roll, and it runs on past
+the roll's end as a carrier runs on past its piece, reading there as the piece that holds the pose
+alone (`swept::edge`). A sweep's point is on a crease only where both its surfaces shape the boundary
+(`trace::shapes`): the last pose's side reads zero across the whole of the end it stands on. A
+hand-off is taken where the crease is seen to run on along it, before a corner is looked for, and
+what carries it on is asked for off both faces too, so a rim closes over the roll's end. Every edge
+is then traced whole at any roll, twelve short of a turn and four rims past it
+(`swept_slides::a_box_that_slides_along_its_own_ends_has_its_edges_whole`), and drawn, its volume the
+exact one's (`swept_slides::a_box_turned_is_drawn_at_the_rolls_that_were_refused`; every roll in the
+slow tier). Where such an edge touches, the least over the roll is a corner and not a parabola's, and
+is read to the accuracy asked all the same (`swept::minimum_between`;
+`swept_slides::the_field_where_an_edge_touches_is_read_to_its_accuracy`,
+`roots::brent_is_not_stopped_on_the_side_of_a_corner` in the kernel's suite).
+**Feature curves meet only at ends they share** (`crease::joined`, #961): two crossing or
+overlapping between their ends have balls that meet however fine, and the body is not drawn. So a
+crease is cut where another ends on it, where one passes through a corner others already share, and
+where two cross (`crossings`: a wall's edge running on down a plate's side flush with it); a closed
+one met twice is cut at both; one whose ends both lie on another cuts the half each is on; and a
+trace's second side stops at the first's end where it comes round to it (`trace::looped`).
+`crease::creases_crossing_between_their_ends_share_a_corner_there`,
+`crease::a_closed_crease_met_twice_is_cut_at_both`; in the slow tier
+`refused_look::a_refused_rounds_body_is_drawn_where_its_edges_cross`.
 Crease reads only `crease::CreaseSource`.
 Rays seed beside the centre, never on it. `MaterialField::reading`: value, gradient, `OperandId`,
 crease flag. Terms compile once (`material/plan.rs`); support, bounds, enclosure are `Fold`s. Every
@@ -215,7 +243,14 @@ is a mesher's (`Source::Cached`; `SpatialField::cached`, through `MaterialField:
 `below`): one octree per field and `Resolution`, kept with the field so clones share it, its root
 sixteen of the coarsest wide, each corner the field's exact value held within two roots of zero
 (a gate's `1e30` interpolates to nothing, and a corner past its cell's reach settles the cell
-either way); a reading names no operand, as a sweep's cached one does.  So the searches a
+either way); a reading names no operand, as a sweep's cached one does.  A corner searches only for
+what can decide it (`SpatialField::within`: the value between two numbers, and on its side of them
+past either): a Boolean's second operand is asked no further than the first leaves open, a region's
+terms no further than the first past it, those in closed form first — so a round cut from a body is
+searched for only where it may be nearer than the body's own boundary, not over the whole of it (a
+plate's hole-mouth round the kernel refuses is pictured in about 42 s natively, where it took two and
+a half minutes; `region_signs::a_mesher_searches_for_a_cut_only_near_it`,
+`region_signs::a_field_read_between_two_numbers_is_its_value_there`).  So the searches a
 surface costs follow the octree the facets need — cells a facet wide over a smooth stretch, the
 finest, twice the facet distance, only along a crease — not the refinement's every value, sign
 and difference gradient: a picture of a post whose rim round the kernel refuses took about a
