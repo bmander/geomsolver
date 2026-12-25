@@ -83,6 +83,19 @@ the frame, adding no frame and no free unknown to the drawing either way (the pa
 line says a revolution about it, #744, so it is that sweep and makes no region point; under the
 frame it makes one, fixed where the region is built).
 
+**A line named `along:` is the slide along it, by a length** ([0.313], #1056): `x at(along: l) d`,
+what `at(under:)` reads at an instant — a solid, a frame, a point — read under the slide along `l`,
+a `MotionDef::Translation` along a line or a `Joint` of ratio 0 along an axis, minted once per line
+by `motions::slide` and marked `MotionE::about` as the turn is, so it holds nothing and adds no
+unknown. It advances 360 of the drawing's units a turn, a degree for each unit: a placed solid's
+length is its degree (`Sweep::Placed::along`), a carried point's is written as the roll it is
+(`syntax::slide_roll`, over an unknown or a running number too, so a station stated so is a stated
+carry) and read back as the length wherever the row is said (`syntax::slide_length`).  A number of
+another dimension is E103 (`motions::slid`); `along:` beside `under:` or `seen_from:` is E001; and
+`x` is slid from where it is drawn, whatever it rides on, as `x in f` is.  A row read under a line,
+turned or slid, calls the motion by the line's name (`SourceMap::read_as`).  `tests/slid_along.rs`
+is the gate.
+
 `under:` names the frame of an operand that rides on none: naming one for a tool drawn riding is
 refused (`motions::under_riding`, over `Sketch::drawn_carriers`, its points' paths alone) — what a
 reading made rides on its observer and may still be read under another frame, a generating cut
@@ -116,6 +129,8 @@ it gets a `seen_from:`'s.
   (`SourceMap::unseen`), and `solid_diagnostics` refuses it, naming `seen_from:`, where
   `motion::moves` finds the frame moved
   (`followed_frames::what_is_made_in_the_couplers_block_says_it_is_not_seen_from_it`).
+- **Slid along a line, or stood at a frame's value**, a solid is at no roll (`tool at(along: l) d`,
+  `tool at f`), and is where it is outside a block (`what_is_at_no_roll_reads_no_block`).
 - **A point read `under:` a frame** is read from the world in a block as outside one, and
   `reciprocal`, `Screw` and `claim over` make nothing there: each names its observer
   (`a_point_read_under_a_frame_in_a_block_is_the_worlds`).

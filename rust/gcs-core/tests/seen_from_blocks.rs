@@ -234,3 +234,22 @@ fn a_point_read_under_a_frame_in_a_block_is_the_worlds() {
     assert!(apart(world, [x, z, 0.0]) < 1e-9, "{world:?}");
     assert!(apart(seen, [x * c + z * s, z * c - x * s, 0.0]) < 1e-9, "{seen:?}");
 }
+
+/// A solid slid a length along a line, and one stood at a frame's value, are at no roll the block's
+/// frame could be at: they stand where they do outside it.
+#[test]
+fn what_is_at_no_roll_reads_no_block() {
+    let set = "arm := frame\narm turns(1) std.y\nfix(value == 90deg) arm\n";
+    for made in ["s := tool at(along: std.y) 5mm", "s := tool at arm"] {
+        let [a, b] = [format!("{HEAD}{set}in blank {{\n  {made}\n}}\n"), format!("{HEAD}{set}{made}\n")]
+            .map(|src| solved(&src));
+        let bounds = |e: &Elaborated| {
+            let i = e.map.ent_named("s").unwrap().i();
+            let s = e.sketch.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::Report).unwrap();
+            let b = s.world_bounds();
+            (b.lo, b.hi)
+        };
+        assert_eq!(bounds(&a), bounds(&b), "{made}");
+        assert_eq!(rides(&a, "s"), rides(&b, "s"), "{made}");
+    }
+}

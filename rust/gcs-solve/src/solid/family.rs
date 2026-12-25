@@ -194,6 +194,17 @@ fn next_id() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// **Where an end of family `si` lies** (#162): the plane its section stands in there, and the
+/// middle of the section's outline.
+pub(super) fn cap(sk: &Sketch, si: usize, end: bool) -> Result<(Basis, V), String> {
+    let f = built(sk, si, REPORT_UNIT)?;
+    let at = if end { f.stations.last() } else { f.stations.first() };
+    let at = at.ok_or("it has no stations")?;
+    let ring = at.page.first().ok_or("its section is no face")?;
+    let (x, y) = super::ring_centroid(ring);
+    Ok((at.basis, at.basis.lift(x, y)))
+}
+
 /// **What family `si`'s boundary reads** (`MemoKey::boundary`): its stepping at `REPORT_UNIT`, by
 /// its own number — one stepping is remembered for every drawing its stations read alike, however
 /// the rest of each stands (`stepping`) — and the carry its statements say, or why it is not
@@ -272,8 +283,9 @@ fn stepping(sk: &Sketch, si: usize, unit: f64) -> Result<Rc<Stepping>, String> {
         return Err("a face family needs a finite interval running forward".into());
     }
     let tol = crate::curve::flatness(unit);
+    let alone = def.legs().len() == 1;
     let mut parts: Vec<LegPart> =
-        def.legs().iter().map(|l| leg_part(sk, station, l, tol)).collect::<Result<_, _>>()?;
+        def.legs().iter().map(|l| leg_part(sk, station, l, alone, tol)).collect::<Result<_, _>>()?;
     let key = stepping_key(def, unit, &parts);
     let slot = (si, unit.to_bits());
     // its own slot's first, then any other's: a pass that draws more solids before it moves its
@@ -956,12 +968,17 @@ struct LegPart {
 }
 
 /// The part leg `leg` of family `si` is solved over, and what the family reads of it, stepped at
-/// the flatness `tol`.
-fn leg_part(sk: &Sketch, station: &[EntRef], leg: &Leg, tol: f64) -> Result<LegPart, String> {
+/// the flatness `tol`.  `alone` where it is the family's one leg: a frame that cannot turn there is
+/// solved, not integrated (`rated::rested`), which a chain's leg, whose frame is carried on, is not.
+fn leg_part(sk: &Sketch, station: &[EntRef], leg: &Leg, alone: bool, tol: f64)
+    -> Result<LegPart, String> {
     // a declared parameter the drawing itself runs over (#398 B) stands under no instance
     let prefix = leg.held.contains('.').then(|| crate::model::station_prefix(leg.held))
         .unwrap_or_default();
-    let (part, outer) = part_of(sk, leg.face, station, &prefix);
+    let (mut part, outer) = part_of(sk, leg.face, station, &prefix);
+    if alone {
+        super::rated::rested(&mut part.sketch, leg.held);
+    }
     let pf = part.entity_in(EntRef::face(leg.face as usize))
         .ok_or("the station's face is not in its part")?.i();
     let held = part.sketch.held.get(leg.held).ok_or("its running number is not held")?.param;
@@ -1683,6 +1700,18 @@ pub(crate) fn walls(sk: &Sketch, si: usize) -> Result<Walls, String> {
     Ok(Walls { carry: stated_carry(sk, si), ..(*walls).clone() })
 }
 
+/// Whether each leg of family `si` is integrated from its home (`rated::Flow`), one that states a
+/// rate its frame has not already at rest (`rated::rested`), rather than solved at every station.
+pub fn integrated(sk: &Sketch, si: usize) -> Result<Vec<bool>, String> {
+    let def = &sk.solids[si].def;
+    let SolidDef::Family { station, .. } = def else {
+        return Err("not a face family".into());
+    };
+    let legs = def.legs();
+    legs.iter().map(|l| Ok(leg_part(sk, station, l, legs.len() == 1, 1.0)?.rd.rated.is_some()))
+        .collect()
+}
+
 /// `walls` over the family stepped, `fam`, but for the carry.
 fn stepped_walls(sk: &Sketch, si: usize, fam: &Family) -> Result<Walls, String> {
     let def = &sk.solids[si].def;
@@ -1696,8 +1725,9 @@ fn stepped_walls(sk: &Sketch, si: usize, fam: &Family) -> Result<Walls, String> 
     let pairs = twins(def);
     // the leg before, standing where it ends: where the next starts (`carry_over`)
     let mut before: Option<LegPart> = None;
+    let alone = def.legs().len() == 1;
     for (k, leg) in def.legs().into_iter().enumerate() {
-        let mut lp = leg_part(sk, station, &leg, fam.tol)?;
+        let mut lp = leg_part(sk, station, &leg, alone, fam.tol)?;
         let carried = before.is_some();
         if let Some(b) = &before {
             carry_over(b, &mut lp, &pairs[k - 1]);

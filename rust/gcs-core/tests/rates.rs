@@ -236,6 +236,84 @@ algebraic := solid({ p | some s: p in Algebraic(curvy, std.z).f at s })");
     }
 }
 
+/// **Along a straight guide `std.stations.On` integrates nothing** (#367): its frame is held square
+/// to a line that stands still, so it cannot turn, and the station is solved at every place as one
+/// that states no rate is (`Stood`) — the same solid, corner for corner, for a section that turns
+/// in the frame and for one that does not.  Along a bend it is marched, and so is a frame of
+/// `Minimal`'s laid over it, which is held about a direction the station moves; and along a chain
+/// every leg is, a straight one too, since the frame is carried across its joints.
+#[test]
+fn a_frame_that_cannot_turn_is_not_integrated() {
+    let e = with("
+component Stood(g: line, up: axis, s: Scalar) {
+  m := point
+  m coincident(t == s) g
+  n := plane(u: hint(dir: up, turn: -90deg, about: g), v: hint(dir: up))
+  n.origin coincident m
+  n.u perpendicular g
+  n.v perpendicular g
+  n.u perpendicular n.v
+  n.u perpendicular up
+}
+component Lined(g: line, up: axis, s: Scalar) {
+  st := Stood(g, up: up, s: s)
+  sec := Rect(st.n, off: 2mm, w: 3mm, h: 1mm)
+  f := face(sec.a, sec.b, sec.c, sec.d, -> close)
+}
+component OnTurned(g: path, up: axis, s: Scalar) {
+  st := std.stations.On(g, up: up, s: s)
+  tw := std.stations.Twisted(st.n, twist: 200deg, reach: 5mm, s: s)
+  in st.n { k := circle(center: tw.t) }
+  radius(2mm) k
+  f := face(k)
+}
+component LineTurned(g: line, up: axis, s: Scalar) {
+  st := Stood(g, up: up, s: s)
+  tw := std.stations.Twisted(st.n, twist: 200deg, reach: 5mm, s: s)
+  in st.n { k := circle(center: tw.t) }
+  radius(2mm) k
+  f := face(k)
+}
+in std.front {
+  l0 := point
+  l1 := point
+  l2 := point
+  fix((0mm, 100mm)) l0
+  fix((30mm, 110mm)) l1
+  fix((30mm, 150mm)) l2
+  straight := line(l0, l1)
+  joined := (j0 := line(l0, l1)) -> (j1 := line(l1, l2))
+}
+param s: Scalar over (0, 1)
+on := solid({ p | some s: p in Held(straight, std.y).f at s })
+lined := solid({ p | some s: p in Lined(straight, std.y).f at s })
+on_turned := solid({ p | some s: p in OnTurned(straight, std.y).f at s })
+line_turned := solid({ p | some s: p in LineTurned(straight, std.y).f at s })
+bent := solid({ p | some s: p in Held(curvy, std.z).f at s })
+laid := solid({ p | some s: p in Tube(straight, std.y).f at s })
+param c: Scalar over (0, 2)
+chained := solid({ p | some c: p in Held(joined, std.y, s: c).f at c })");
+    let marched = |name: &str| {
+        gcs_core::solid::integrated(&e.sketch, index(&e, name)).unwrap()
+    };
+    for name in ["on", "lined", "on_turned", "line_turned"] {
+        assert_eq!(marched(name), [false], "{name}");
+    }
+    assert_eq!(marched("bent"), [true]);
+    assert_eq!(marched("laid"), [true]);
+    assert_eq!(marched("chained"), [true, true]);
+    for (a, b) in [("on", "lined"), ("on_turned", "line_turned")] {
+        near(exact(&e, a), exact(&e, b), 1e-12, a);
+        let (p, q) = (brep(&e, a), brep(&e, b));
+        assert_eq!(p.vertices().len(), q.vertices().len(), "{a}");
+        for v in p.vertices() {
+            let d = q.vertices().iter().map(|w| dot(sub(v.p, w.p), sub(v.p, w.p)).sqrt())
+                .fold(f64::MAX, f64::min);
+            assert!(d <= 1e-9, "{a}: {:?} is {d} from the nearest corner of `{b}`", v.p);
+        }
+    }
+}
+
 /// The words the solid `name` of `src` is refused with.
 fn refused(src: &str, name: &str) -> String {
     let e = build(src);

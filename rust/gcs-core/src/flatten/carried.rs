@@ -28,11 +28,15 @@
 //! arguments `in: f` and no roll: the instant is the frame's value (`fix(value == τ) f`), which
 //! the elaborator appends where it reads the frame (`program::relations::carried_motion`, and for
 //! a solid `Sweep::Placed`'s `at`, the word `syntax::DRAWN_IN`).
+//!
+//! **Slid along a line or an axis** (#1056), `n := x at(along: l) d`, is written out so too, its
+//! arguments `along: l` and the length `d`: the motion is the slide along `l`
+//! (`program::motions::slide`), which no frame of the drawing holds.
 
 use crate::semantics::{Annotations, GeometryRoles};
 use crate::syntax::{
     Arg, Chained, Decl, DeclName, Kid, Membership, Name, OpArg, Ref, Relation, RelationForm,
-    Span, Stmt, StmtKind, Sweep, Written, DRAWN_IN,
+    Span, Stmt, StmtKind, Sweep, Written, DRAWN_IN, SLID_ALONG,
 };
 
 /// How far along each of the source's axes the frame's second and third points stand, in the
@@ -90,6 +94,11 @@ fn solid(st: &Stmt, d: &Decl) -> Stmt {
         _ => None,
     }).or_else(|| drawn.is_some().then(|| Arg::Word(DRAWN_IN.into())))
         .expect("an instant states its roll");
+    let slid = named(c, SLID_ALONG);
+    let along = slid.is_some();
+    // read at a roll, it is read as the frame of its block sees it (#398 E); slid a length or
+    // stood at a frame's value there is no roll the block's frame could be at
+    let rolled = slid.is_none() && drawn.is_none();
     let placed = Decl {
         annotations: d.annotations,
         kind: crate::model::EntKind::Solid,
@@ -98,10 +107,10 @@ fn solid(st: &Stmt, d: &Decl) -> Stmt {
         seed_text: Vec::new(),
         class: d.class.clone(),
         class_span: d.class_span,
-        sweep: Some(Sweep::Placed { motion: named(c, "under").or(drawn), at }),
+        sweep: Some(Sweep::Placed { motion: named(c, "under").or(drawn).or(slid), at, along }),
         seen_from: named(c, "seen_from"),
         list_span: Span::new(c.source.span.lo as usize, st.span.hi as usize),
-        membership: d.membership.standing(),
+        membership: if rolled { d.membership.standing() } else { Membership::default() },
         ..Decl::point(d.name.clone(), [0.0; 2], None)
     };
     Stmt { id: st.id, kind: StmtKind::Decl(placed), span: st.span, chained: Chained::No }

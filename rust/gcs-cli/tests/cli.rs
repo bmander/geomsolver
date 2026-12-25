@@ -3114,6 +3114,42 @@ fn where_reads_a_groups_members() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A point asked about says where it stands in space beside its own numbers (#904 B9): one drawn in
+/// a plane of the world, one in a turned plane, one in a turned frame and one an instance there draws.  One in the
+/// front plane at the origin is said once, and the table with no name asked has none of them.
+#[test]
+fn where_says_where_a_point_stands() {
+    let dir = std::env::temp_dir().join(format!("solventc-where-world-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("frame.sv");
+    std::fs::write(&source, "unit mm\nuse std\nf := frame\nfix(dir == (0, 1, 0)) f.u\n\
+        fix(dir == (0, 0, 1)) f.v\nfix(origin == (10, 20, 30)) f\n\
+        in f {\n  p := point\n  fix((1, 2, 3)) p\n  g := Peg()\n}\n\
+        leant := plane(u: f.u, v: f.v)\nin leant {\n  q := point\n  fix((4, 5)) q\n}\n\
+        component Peg() {\n  in std.front {\n    tip := point\n    fix((1, 2)) tip\n  }\n}\n\
+        in std.top {\n  t := point\n  fix((6, 7)) t\n}\n\
+        in std.front {\n  r := point\n  fix((8, 9)) r\n}\nout := {eye: p}\n").unwrap();
+    let said = |name: &str| {
+        let out = run(&[source.to_str().unwrap(), "--where", name]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().map(str::trim)
+            .filter(|l| l.contains(" = ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    assert_eq!(said("p"), ["p.world.x = 13", "p.world.y = 21", "p.world.z = 32",
+                           "p.x = 1", "p.y = 2", "p.z = 3"]);
+    assert_eq!(said("t"), ["t.world.x = 6", "t.world.y = 7", "t.world.z = 0", "t.x = 6", "t.y = 7"]);
+    assert_eq!(said("q.world"), ["q.world.x = 10", "q.world.y = 24", "q.world.z = 35"]);
+    // in the front of an instance the frame carries: 1 along its x, 2 up its z
+    assert_eq!(said("g.tip"), ["g.tip.world.x = 12", "g.tip.world.y = 21", "g.tip.world.z = 30",
+                               "g.tip.x = 1", "g.tip.y = 2"]);
+    assert_eq!(said("r"), ["r.x = 8", "r.y = 9"]);
+    // by the name asked, where that is another's
+    assert_eq!(said("out.eye.world.y"), ["out.eye.world.y = 21"]);
+    let all = run(&[source.to_str().unwrap(), "--json"]);
+    assert!(!String::from_utf8_lossy(&all.stdout).contains(".world."));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A claim over the drawing's geometry is said whichever way it is judged (#904 B10): the one the
 /// document implies as a theorem, beside the refuted one and the one only this pose keeps.  A
 /// document with none says nothing of claims.

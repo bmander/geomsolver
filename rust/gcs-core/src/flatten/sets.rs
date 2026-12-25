@@ -271,7 +271,10 @@ impl<'a> Walk<'a> {
         depth: usize,
         made: Made,
     ) {
-        self.sets.made.insert(abs.clone(), Site::new(lit.clone(), scope.clone(), depth));
+        // (what is asked of a face and stated of a point is said of the text, `lying_points`)
+        let mut read = lit.clone();
+        read.body.retain(|st| lit.lies(st).is_none());
+        self.sets.made.insert(abs.clone(), Site::new(read, scope.clone(), depth));
         if !abs.contains('#') {
             self.sets.by.insert(public_path(&abs), made.st.id);
         }
