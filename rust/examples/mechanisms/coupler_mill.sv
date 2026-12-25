@@ -10,8 +10,8 @@
 // plate is cut by it as by any solid. Change a rod's length and the groove is milled to the new
 // curve.
 //
-// The plate is read by its field, point by point: no exact boundary is built of a sweep whose motion
-// is the march's.
+// The plate is read by its field, point by point. No exact boundary is built of it: the groove closes
+// on itself, and a ball's tube is built only where its path never comes back within its diameter.
 
 unit mm
 use std
