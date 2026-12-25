@@ -39,7 +39,7 @@
 //! `AXIS2_PLACEMENT_3D` that is merely an item of a representation (a datum, the part's frame: a
 //! representation's items share its context's space), and a mapped item in a `DRAUGHTING_MODEL`
 //! (the shape presented in a view of its annotation). Refused `Unsupported`, naming the entity, as
-//! product structure, which is not read yet: an assembly's usage occurrence anywhere in the file;
+//! product structure (`structure` reads it, for `step_read::assembly`): an assembly's usage occurrence anywhere in the file;
 //! a solid placed twice in its product's shape (an instance used more than once); solids in the
 //! shapes of two products; a transformation by anything but two axis placements (a cartesian
 //! transformation operator, which may scale or mirror). A solid in no product's shape is read in
@@ -399,6 +399,149 @@ fn beside(file: &File,solids: &BTreeSet<u32>) -> Vec<Beside> {
     out.into_values().collect()
 }
 
+/// The context the solid `#solid` is represented in, by the representations `reps` it is an item of;
+/// refused where it is one of none, or of one of a kind solids are not read from, or where two
+/// measure differently.
+fn represented(file: &File,solid: u32,reps: &[u32],contexts: &mut BTreeMap<u32,Context>) -> Result<Context,Refusal> {
+    let mut context = None;
+    for &rep in reps {
+        let e = file.get(rep);
+        if let Some(k) = e.parts.iter().map(|p| p.0).find(|k| !HOLDERS.contains(k)) {
+            return Err(Refusal::unsupported(rep,format!("a solid (#{solid}) is an item of a {k}, which the reader does not read solids from")))
+        }
+        let at = representation(e).unwrap().1;
+        let c = match contexts.get(&at) { Some(&c) => c,None => { let c = self::context(file,at)?; contexts.insert(at,c); c } };
+        match context {
+            None => context = Some(c),
+            Some(was) if (Context {entity:at,..was}) != c => return Err(Refusal::unsupported(rep,
+                format!("the solid #{solid} is represented in two contexts that measure differently (#{} and #{at})",was.entity))),
+            _ => {}
+        }
+    }
+    context.ok_or_else(|| Refusal::unsupported(solid,"a solid that is an item of no shape representation"))
+}
+
+/// Millimetres to the unit of each representation's context, each context read once.
+#[derive(Default)]
+struct Lengths(BTreeMap<u32,Result<Context,Refusal>>);
+
+impl Lengths {
+    fn of(&mut self,file: &File,rep: u32) -> Result<f64,Refusal> {
+        let at = file.find(rep).and_then(representation).ok_or_else(|| Refusal::malformed(rep,"a representation expected"))?.1;
+        self.0.entry(at).or_insert_with(|| context(file,at)).clone().map(|c| c.length)
+    }
+}
+
+/// **What places a representation in another**, gathered in one pass over the file: the
+/// representations each solid is an item of, their relationships with and without a
+/// transformation, their maps and mapped items, and the shape definitions.
+struct Walk<'f,'a> {
+    file: &'f File<'a>,
+    holders: BTreeMap<u32,Vec<u32>>,
+    ties: BTreeMap<u32,Vec<u32>>,
+    /// (relationship, rep_1, rep_2, its transformation)
+    moved: Vec<(u32,u32,u32,Option<u32>)>,
+    /// a map's origin and mapped representation, by the map
+    maps: BTreeMap<u32,(Option<u32>,Option<u32>)>,
+    /// the mapped items a representation holds: (item, map, target), by the representation
+    mapping: BTreeMap<u32,Vec<(u32,Option<u32>,Option<u32>)>>,
+    defined: BTreeMap<u32,Vec<u32>>,
+    /// the products' shapes: (product definition, representation), in the file's order
+    products: Vec<(u32,u32)>,
+}
+
+impl<'f,'a> Walk<'f,'a> {
+    fn of(file: &'f File<'a>,solids: &BTreeSet<u32>) -> Walk<'f,'a> {
+        let mut w = Walk {file,holders:BTreeMap::new(),ties:BTreeMap::new(),moved:Vec::new(),maps:BTreeMap::new(),mapping:BTreeMap::new(),
+            defined:BTreeMap::new(),products:Vec::new()};
+        for e in &file.entities {
+            if let Some((items,_)) = representation(e) {
+                for i in items.iter().filter_map(Value::reference) {
+                    if solids.contains(&i) { w.holders.entry(i).or_default().push(e.id); }
+                    if !is_presentation(e) {
+                        if let Some(v) = params(file.get(i),&["MAPPED_ITEM"]) {
+                            w.mapping.entry(e.id).or_default().push((i,v.get(1).and_then(Value::reference),v.get(2).and_then(Value::reference)));
+                        }
+                    }
+                }
+            }
+            if let Some(v) = e.parts.iter().find(|(n,v)| n.ends_with("REPRESENTATION_RELATIONSHIP") && v.len() == 4).map(|(_,v)| v) {
+                if let (Some(a),Some(b)) = (v[2].reference(),v[3].reference()) {
+                    if let Some(t) = e.part("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
+                        w.moved.push((e.id,a,b,t.first().and_then(Value::reference)));
+                    } else if !e.is("MECHANICAL_DESIGN_AND_DRAUGHTING_RELATIONSHIP") && ![a,b].iter().any(|&r| is_presentation(file.get(r))) {
+                        w.ties.entry(a).or_default().push(b); w.ties.entry(b).or_default().push(a);
+                    }
+                }
+            }
+            if let Some(v) = params(e,&["REPRESENTATION_MAP"]) { w.maps.insert(e.id,(v.first().and_then(Value::reference),v.get(1).and_then(Value::reference))); }
+            if let Some(v) = params(e,&["SHAPE_DEFINITION_REPRESENTATION"]) {
+                if let Some(r) = v.get(1).and_then(Value::reference) {
+                    w.defined.entry(r).or_default().push(e.id);
+                    let pd = v.first().and_then(Value::reference).and_then(|d| params(file.get(d),&["PRODUCT_DEFINITION_SHAPE"])?.get(2)?.reference());
+                    if let Some(pd) = pd.filter(|&pd| is_definition(file.get(pd))) { w.products.push((pd,r)); }
+                }
+            }
+        }
+        w
+    }
+
+    /// How many representations a walk may reach before the file is refused as placing them in one
+    /// another without end.
+    fn budget(&self) -> usize { 64*(self.file.entities.len()+64) }
+
+    /// The motion a relationship's transformation `op` takes its `rep_1` `one` into its `rep_2`
+    /// `rep` by: its first item onto its second.
+    fn transformed(&self,rel: u32,one: u32,rep: u32,op: Option<u32>,lengths: &mut Lengths) -> Result<Rigid,Refusal> {
+        let file = self.file;
+        let op = op.ok_or_else(|| Refusal::malformed(rel,"a relationship with a transformation without one"))?;
+        let Some(("ITEM_DEFINED_TRANSFORMATION",v)) = file.get(op).simple() else {
+            return Err(Refusal::unsupported(op,format!("a transformation by a {}, which the reader does not read yet \
+                (an ITEM_DEFINED_TRANSFORMATION is)",file.get(op).kinds())))
+        };
+        let (Some(a),Some(b)) = (v.get(2).and_then(Value::reference),v.get(3).and_then(Value::reference))
+            else { return Err(Refusal::malformed(op,"a transformation without its two items")) };
+        Ok(axes(file,a,lengths.of(file,one)?)?.inverse().then(&axes(file,b,lengths.of(file,rep)?)?))
+    }
+
+    /// **Each representation reached from a product's shape** `start`, with the motion taking it
+    /// there: through a relationship without a transformation (the same space), into a mapped
+    /// item's representation (its origin taken onto its target), into a transformed relationship's
+    /// rep_1 from its rep_2 (its first item taken onto its second); never from a presentation, nor
+    /// through a relationship of `components` (what places an assembly's component in it).
+    fn reach(&self,pd: u32,start: u32,components: &BTreeSet<u32>,lengths: &mut Lengths,budget: &mut usize,
+        reached: &mut BTreeMap<u32,Vec<Reached>>) -> Result<(),Refusal> {
+        let file = self.file;
+        let mut stack: Vec<(u32,Reached,usize)> = vec![(start,Reached {product:pd,motion:Ok(Rigid::identity()),by:None},0)];
+        while let Some((rep,at,depth)) = stack.pop() {
+            let here = reached.entry(rep).or_default();
+            if here.iter().any(|h| h.product == pd && match (&h.motion,&at.motion) { (Ok(a),Ok(b)) => same(a,b),(a,b) => a == b }) { continue }
+            here.push(at.clone());
+            *budget = budget.saturating_sub(1);
+            if depth > 64 || *budget == 0 {
+                return Err(Refusal::malformed(at.by.unwrap_or(rep),"representations placed in one another without end"))
+            }
+            for &t in self.ties.get(&rep).into_iter().flatten() { stack.push((t,at.clone(),depth+1)); }
+            let then = |by: u32,step: Result<Rigid,Refusal>| Reached {product:pd,by:Some(by),motion:match (&at.motion,step) {
+                (Ok(m),Ok(s)) => Ok(s.then(m)),(Err(e),_) => Err(e.clone()),(_,Err(e)) => Err(e),
+            }};
+            for &(item,map,target) in self.mapping.get(&rep).into_iter().flatten() {
+                let Some(&(Some(origin),Some(source))) = map.and_then(|m| self.maps.get(&m)) else {
+                    return Err(Refusal::malformed(item,"a mapped item whose source is no representation map"))
+                };
+                let Some(target) = target else { return Err(Refusal::malformed(item,"a mapped item without its target")) };
+                let step = (|| Ok(axes(file,origin,lengths.of(file,source)?)?.inverse().then(&axes(file,target,lengths.of(file,rep)?)?)))();
+                stack.push((source,then(item,step),depth+1));
+            }
+            for &(rel,one,_,op) in self.moved.iter().filter(|m| m.2 == rep && !components.contains(&m.0)) {
+                let step = self.transformed(rel,one,rep,op,lengths);
+                stack.push((one,then(rel,step),depth+1));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Every solid the file represents, in the file's order (see the module's account of which are
 /// read and which refused).
 pub fn solids(file: &File) -> Result<Vec<Found>,Refusal> { shapes(file).map(|s| s.solids) }
@@ -408,7 +551,7 @@ pub fn solids(file: &File) -> Result<Vec<Found>,Refusal> { shapes(file).map(|s| 
 pub fn shapes(file: &File) -> Result<Shapes,Refusal> {
     schema(file)?;
     if let Some(e) = file.entities.iter().find(|e| USAGES.iter().any(|k| e.is(k))) {
-        return Err(Refusal::unsupported(e.id,format!("an assembly's component ({}): assemblies are not read yet",e.kinds())))
+        return Err(Refusal::unsupported(e.id,format!("an assembly's component ({}): a body is one product's, not an assembly's",e.kinds())))
     }
     let order: Vec<u32> = file.entities.iter().filter(|e| is_solid(e)).map(|e| e.id).collect();
     let solids: BTreeSet<u32> = order.iter().copied().collect();
@@ -420,116 +563,18 @@ pub fn shapes(file: &File) -> Result<Shapes,Refusal> {
         }
         return Ok(Shapes {solids:Vec::new(),beside:Vec::new()})
     }
-    // the representations, relationships, maps and shape definitions, in one pass
-    let mut holders: BTreeMap<u32,Vec<u32>> = BTreeMap::new();
-    let mut ties: BTreeMap<u32,Vec<u32>> = BTreeMap::new();
-    // (relationship, rep_1, rep_2, its transformation)
-    let mut moved: Vec<(u32,u32,u32,Option<u32>)> = Vec::new();
-    // a map's origin and mapped representation, by the map
-    let mut maps: BTreeMap<u32,(Option<u32>,Option<u32>)> = BTreeMap::new();
-    // the mapped items a representation holds: (item, map, target), by the representation
-    let mut mapping: BTreeMap<u32,Vec<(u32,Option<u32>,Option<u32>)>> = BTreeMap::new();
-    let mut defined: BTreeMap<u32,Vec<u32>> = BTreeMap::new();
-    // the products' shapes: (product definition, representation), in the file's order
-    let mut products: Vec<(u32,u32)> = Vec::new();
-    for e in &file.entities {
-        if let Some((items,_)) = representation(e) {
-            for i in items.iter().filter_map(Value::reference) {
-                if solids.contains(&i) { holders.entry(i).or_default().push(e.id); }
-                if !is_presentation(e) {
-                    if let Some(v) = params(file.get(i),&["MAPPED_ITEM"]) {
-                        mapping.entry(e.id).or_default().push((i,v.get(1).and_then(Value::reference),v.get(2).and_then(Value::reference)));
-                    }
-                }
-            }
-        }
-        if let Some(v) = e.parts.iter().find(|(n,v)| n.ends_with("REPRESENTATION_RELATIONSHIP") && v.len() == 4).map(|(_,v)| v) {
-            if let (Some(a),Some(b)) = (v[2].reference(),v[3].reference()) {
-                if let Some(t) = e.part("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
-                    moved.push((e.id,a,b,t.first().and_then(Value::reference)));
-                } else if !e.is("MECHANICAL_DESIGN_AND_DRAUGHTING_RELATIONSHIP") && ![a,b].iter().any(|&r| is_presentation(file.get(r))) {
-                    ties.entry(a).or_default().push(b); ties.entry(b).or_default().push(a);
-                }
-            }
-        }
-        if let Some(v) = params(e,&["REPRESENTATION_MAP"]) { maps.insert(e.id,(v.first().and_then(Value::reference),v.get(1).and_then(Value::reference))); }
-        if let Some(v) = params(e,&["SHAPE_DEFINITION_REPRESENTATION"]) {
-            if let Some(r) = v.get(1).and_then(Value::reference) {
-                defined.entry(r).or_default().push(e.id);
-                let pd = v.first().and_then(Value::reference).and_then(|d| params(file.get(d),&["PRODUCT_DEFINITION_SHAPE"])?.get(2)?.reference());
-                if let Some(pd) = pd.filter(|&pd| is_definition(file.get(pd))) { products.push((pd,r)); }
-            }
-        }
-    }
-    let mut contexts: BTreeMap<u32,Result<Context,Refusal>> = BTreeMap::new();
-    let mut length = |rep: u32| -> Result<f64,Refusal> {
-        let at = file.find(rep).and_then(representation).ok_or_else(|| Refusal::malformed(rep,"a representation expected"))?.1;
-        contexts.entry(at).or_insert_with(|| self::context(file,at)).clone().map(|c| c.length)
-    };
-    // each representation reached from a product's shape, with the motion taking it there: through
-    // a relationship without a transformation (the same space), into a mapped item's representation
-    // (its origin taken onto its target), into a transformed relationship's rep_1 from its rep_2
-    // (its first item taken onto its second); never from a presentation
+    let walk = Walk::of(file,&solids);
+    let mut lengths = Lengths::default();
     let mut reached: BTreeMap<u32,Vec<Reached>> = BTreeMap::new();
-    let mut budget = 64*(file.entities.len()+64);
-    for &(pd,start) in &products {
-        let mut stack: Vec<(u32,Reached,usize)> = vec![(start,Reached {product:pd,motion:Ok(Rigid::identity()),by:None},0)];
-        while let Some((rep,at,depth)) = stack.pop() {
-            let here = reached.entry(rep).or_default();
-            if here.iter().any(|h| h.product == pd && match (&h.motion,&at.motion) { (Ok(a),Ok(b)) => same(a,b),(a,b) => a == b }) { continue }
-            here.push(at.clone());
-            budget = budget.saturating_sub(1);
-            if depth > 64 || budget == 0 {
-                return Err(Refusal::malformed(at.by.unwrap_or(rep),"representations placed in one another without end"))
-            }
-            for &t in ties.get(&rep).into_iter().flatten() { stack.push((t,at.clone(),depth+1)); }
-            let then = |by: u32,step: Result<Rigid,Refusal>| Reached {product:pd,by:Some(by),motion:match (&at.motion,step) {
-                (Ok(m),Ok(s)) => Ok(s.then(m)),(Err(e),_) => Err(e.clone()),(_,Err(e)) => Err(e),
-            }};
-            for &(item,map,target) in mapping.get(&rep).into_iter().flatten() {
-                let Some(&(Some(origin),Some(source))) = map.and_then(|m| maps.get(&m)) else {
-                    return Err(Refusal::malformed(item,"a mapped item whose source is no representation map"))
-                };
-                let Some(target) = target else { return Err(Refusal::malformed(item,"a mapped item without its target")) };
-                let step = (|| Ok(axes(file,origin,length(source)?)?.inverse().then(&axes(file,target,length(rep)?)?)))();
-                stack.push((source,then(item,step),depth+1));
-            }
-            for &(rel,one,_,op) in moved.iter().filter(|m| m.2 == rep) {
-                let step = (|| {
-                    let op = op.ok_or_else(|| Refusal::malformed(rel,"a relationship with a transformation without one"))?;
-                    let Some(("ITEM_DEFINED_TRANSFORMATION",v)) = file.get(op).simple() else {
-                        return Err(Refusal::unsupported(op,format!("a transformation by a {}, which the reader does not read yet \
-                            (an ITEM_DEFINED_TRANSFORMATION is)",file.get(op).kinds())))
-                    };
-                    let (Some(a),Some(b)) = (v.get(2).and_then(Value::reference),v.get(3).and_then(Value::reference))
-                        else { return Err(Refusal::malformed(op,"a transformation without its two items")) };
-                    Ok(axes(file,a,length(one)?)?.inverse().then(&axes(file,b,length(rep)?)?))
-                })();
-                stack.push((one,then(rel,step),depth+1));
-            }
-        }
-    }
+    let mut budget = walk.budget();
+    for &(pd,start) in &walk.products { walk.reach(pd,start,&BTreeSet::new(),&mut lengths,&mut budget,&mut reached)?; }
+    let Walk {holders,ties,moved,maps,mapping,defined,..} = &walk;
     let mut contexts: BTreeMap<u32,Context> = BTreeMap::new();
     let mut out = Vec::new();
     let mut product: Option<u32> = None;
     for &solid in &order {
         let reps = holders.get(&solid).map(Vec::as_slice).unwrap_or(&[]);
-        if reps.is_empty() { return Err(Refusal::unsupported(solid,"a solid that is an item of no shape representation")) }
-        let mut context = None;
-        for &rep in reps {
-            let e = file.get(rep);
-            if let Some(k) = e.parts.iter().map(|p| p.0).find(|k| !HOLDERS.contains(k)) {
-                return Err(Refusal::unsupported(rep,format!("a solid (#{solid}) is an item of a {k}, which the reader does not read solids from")))
-            }
-            let at = representation(e).unwrap().1;
-            let c = match contexts.get(&at) { Some(&c) => c,None => { let c = self::context(file,at)?; contexts.insert(at,c); c } };
-            match context {
-                None => context = Some(c),
-                Some(was) if (Context {entity:at,..was}) != c => return Err(Refusal::unsupported(rep,
-                    format!("the solid #{solid} is represented in two contexts that measure differently (#{} and #{at})",was.entity))),
-                _ => {}
-            }
-        }
+        let context = represented(file,solid,reps,&mut contexts)?;
         let ways: Vec<&Reached> = reps.iter().flat_map(|r| reached.get(r)).flatten().collect();
         let (name,placed) = if let Some(first) = ways.first() {
             // the solid in its product's shape, placed one way
@@ -564,7 +609,7 @@ pub fn shapes(file: &File) -> Result<Shapes,Refusal> {
                 return Err(Refusal::unsupported(r,format!("a transformation places the solid #{solid}'s representation in a representation \
                     of no product's shape: placed solids outside a product are not read")))
             }
-            for (_,items) in &mapping {
+            for (_,items) in mapping {
                 if let Some(&(m,..)) = items.iter().find(|(_,map,_)| map.and_then(|m| maps.get(&m)).and_then(|s| s.1).is_some_and(|s| seen.contains(&s))) {
                     return Err(Refusal::unsupported(m,format!("a mapped item places the solid #{solid}'s representation in a representation \
                         of no product's shape: placed solids outside a product are not read")))
@@ -572,7 +617,171 @@ pub fn shapes(file: &File) -> Result<Shapes,Refusal> {
             }
             (tied.iter().flat_map(|r| defined.get(r)).flatten().find_map(|&sdr| product_name(file,sdr)).unwrap_or_default(),None)
         };
-        out.push(Found {solid,name,context:context.unwrap(),placed});
+        out.push(Found {solid,name,context,placed});
     }
     Ok(Shapes {solids:out,beside:beside(file,&solids)})
+}
+
+/// **An assembly's product structure** (#1056): each solid of the file once, in its own
+/// representation's space, and every place the structure stands one in the root product's.
+#[derive(Clone,Debug,PartialEq)]
+pub struct Structure { pub solids: Vec<Found>,pub stands: Vec<Stands>,pub beside: Vec<Beside> }
+
+/// A solid of an assembly where it stands: which (of `Structure::solids`), the name of the
+/// component it is, and the motion, in millimetres, taking its representation into the root's
+/// space.
+#[derive(Clone,Debug,PartialEq)]
+pub struct Stands { pub solid: usize,pub name: String,pub motion: Rigid }
+
+/// A usage of a product in another: its occurrence, the product used, the occurrence's name, and the
+/// motion taking the used product's space into the using one's.
+struct Use { child: u32,name: String,motion: Rigid }
+
+/// How many solids an assembly may stand, its products used over and over.
+const STANDING: usize = 1_000_000;
+
+/// **The product structure of the file** (ISO 10303-44): each `NEXT_ASSEMBLY_USAGE_OCCURRENCE` a
+/// use of one product in another, placed by the relationship its `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
+/// names (the used product's representation its `rep_1`), and every solid standing where the uses
+/// from the root down to its product's shape carry it — so a part used twice stands twice.  A
+/// component is called by its occurrence's name, or the product's where that is empty, after the
+/// names of the uses it is within (`wheel.hub`), a name that says them already as it is; the solids of
+/// the root's own shape by the root product's.  A file of no usage is its one product.  Refused, naming the
+/// entity: a usage nothing places, or two things place differently; one whose relationship is not
+/// from the used product's shape into the using one's; another kind of usage (a specified higher
+/// one, which moves a component within one use of its assembly); products of solids no product
+/// uses together; and a solid that stands nowhere.
+pub fn structure(file: &File) -> Result<Structure,Refusal> {
+    if !file.entities.iter().any(|e| USAGES.iter().any(|k| e.is(k))) {
+        let read = shapes(file)?;
+        let stands = read.solids.iter().enumerate().map(|(solid,f)| Stands {solid,name:f.name.clone(),
+            motion:f.placed.map_or(Rigid::identity(),|p| p.motion)}).collect();
+        return Ok(Structure {solids:read.solids.into_iter().map(|f| Found {placed:None,..f}).collect(),stands,beside:read.beside})
+    }
+    schema(file)?;
+    let order: Vec<u32> = file.entities.iter().filter(|e| is_solid(e)).map(|e| e.id).collect();
+    let solids: BTreeSet<u32> = order.iter().copied().collect();
+    let walk = Walk::of(file,&solids);
+    // the usages, and the relationship each is placed by
+    let mut usages: Vec<(u32,u32,u32,String)> = Vec::new();
+    let mut placing: BTreeMap<u32,Vec<u32>> = BTreeMap::new();
+    for e in &file.entities {
+        if let Some(v) = params(e,&["NEXT_ASSEMBLY_USAGE_OCCURRENCE"]) {
+            let (Some(parent),Some(child)) = (v.get(3).and_then(Value::reference),v.get(4).and_then(Value::reference))
+                else { return Err(Refusal::malformed(e.id,"an assembly's component without the products it relates")) };
+            for pd in [parent,child] {
+                if !is_definition(file.get(pd)) { return Err(Refusal::malformed(e.id,format!("an assembly's component whose #{pd} is no product's definition"))) }
+            }
+            usages.push((e.id,parent,child,v.get(1).and_then(Value::name).unwrap_or_default()));
+        } else if USAGES.iter().any(|k| e.is(k)) {
+            return Err(Refusal::unsupported(e.id,format!("an assembly's component said by a {}, which the reader does not read yet \
+                (a NEXT_ASSEMBLY_USAGE_OCCURRENCE is)",e.kinds())))
+        }
+        if let Some(v) = params(e,&["CONTEXT_DEPENDENT_SHAPE_REPRESENTATION"]) {
+            let of = v.get(1).and_then(Value::reference).and_then(|d| params(file.get(d),&["PRODUCT_DEFINITION_SHAPE"])?.get(2)?.reference());
+            let (Some(rel),Some(of)) = (v.first().and_then(Value::reference),of)
+                else { return Err(Refusal::malformed(e.id,"a component's placement without its relationship and its component")) };
+            placing.entry(of).or_default().push(rel);
+        }
+    }
+    let components: BTreeSet<u32> = placing.values().flatten().copied().collect();
+    // each product's own shape: the representations reached in its space, no component's among them
+    let mut lengths = Lengths::default();
+    let mut budget = walk.budget();
+    let mut own: BTreeMap<u32,BTreeMap<u32,Vec<Reached>>> = BTreeMap::new();
+    for &(pd,start) in &walk.products {
+        walk.reach(pd,start,&components,&mut lengths,&mut budget,own.entry(pd).or_default())?;
+    }
+    // the motion taking a representation of a product's shape into its space, where it has one
+    let within = |pd: u32,rep: u32,by: u32| -> Result<Option<Rigid>,Refusal> {
+        let Some(ways) = own.get(&pd).and_then(|r| r.get(&rep)) else { return Ok(None) };
+        let m = ways[0].motion.clone()?;
+        for w in &ways[1..] {
+            if !same(&w.motion.clone()?,&m) {
+                return Err(Refusal::unsupported(by,format!("a component placed by the representation #{rep}, which stands twice in its product's shape")))
+            }
+        }
+        Ok(Some(m))
+    };
+    let mut uses: BTreeMap<u32,Vec<Use>> = BTreeMap::new();
+    for (id,parent,child,name) in usages.iter().cloned() {
+        let rels = placing.get(&id).map(Vec::as_slice).unwrap_or(&[]);
+        let mut motion: Option<Rigid> = None;
+        for &rel in rels {
+            let e = file.get(rel);
+            // a relationship without a transformation stands the component where its assembly is
+            let (one,two,op) = match walk.moved.iter().find(|m| m.0 == rel) {
+                Some(&(_,one,two,op)) => (one,two,Some(op)),
+                None => match e.parts.iter().find(|(n,v)| n.ends_with("REPRESENTATION_RELATIONSHIP") && v.len() == 4)
+                    .and_then(|(_,v)| Some((v[2].reference()?,v[3].reference()?))) {
+                    Some((one,two)) => (one,two,None),
+                    None => return Err(Refusal::malformed(rel,"a component's placement that relates no two representations")),
+                },
+            };
+            let (Some(from),Some(into)) = (within(child,one,rel)?,within(parent,two,rel)?) else {
+                return Err(Refusal::unsupported(rel,format!("the placement of the component #{id}, which is not from the shape of the product \
+                    used (#{child}) into the shape of the one using it (#{parent})")))
+            };
+            let step = match op { Some(op) => walk.transformed(rel,one,two,op,&mut lengths)?,None => Rigid::identity() };
+            let m = from.inverse().then(&step).then(&into);
+            if motion.is_some_and(|was| !same(&was,&m)) {
+                return Err(Refusal::unsupported(rel,format!("a second placement of the component #{id}, elsewhere than its first")))
+            }
+            motion = Some(m);
+        }
+        let motion = motion.ok_or_else(|| Refusal::unsupported(id,"an assembly's component that nothing places"))?;
+        let name = if name.is_empty() { defined_name(file,child).unwrap_or_default() } else { name };
+        uses.entry(parent).or_default().push(Use {child,name,motion});
+    }
+    // each solid's representations, and where each product's own shape stands it
+    let mut contexts: BTreeMap<u32,Context> = BTreeMap::new();
+    let mut found = Vec::new();
+    let mut shape: BTreeMap<u32,Vec<(usize,Rigid)>> = BTreeMap::new();
+    for (k,&solid) in order.iter().enumerate() {
+        let reps = walk.holders.get(&solid).map(Vec::as_slice).unwrap_or(&[]);
+        let context = represented(file,solid,reps,&mut contexts)?;
+        let mut name = None;
+        for (&pd,reached) in &own {
+            let mut ways: Vec<Rigid> = Vec::new();
+            for w in reps.iter().filter_map(|r| reached.get(r)).flatten() {
+                let m = w.motion.clone()?;
+                if !ways.iter().any(|x| same(x,&m)) { ways.push(m); }
+            }
+            if ways.is_empty() { continue }
+            if name.is_none() { name = defined_name(file,pd); }
+            shape.entry(pd).or_default().extend(ways.into_iter().map(|m| (k,m)));
+        }
+        found.push(Found {solid,name:name.unwrap_or_default(),context,placed:None});
+    }
+    // down from the root: the product with a shape, or a use, that no other uses
+    let used: BTreeSet<u32> = usages.iter().map(|u| u.2).collect();
+    let mut roots: Vec<u32> = Vec::new();
+    for pd in walk.products.iter().map(|p| p.0).chain(usages.iter().map(|u| u.1)) {
+        if !used.contains(&pd) && (shape.contains_key(&pd) || uses.contains_key(&pd)) && !roots.contains(&pd) { roots.push(pd); }
+    }
+    if let [first,second,..] = roots[..] {
+        return Err(Refusal::unsupported(second,format!("two products (#{first} and #{second}) that nothing uses together: where one stands \
+            against the other is not said")))
+    }
+    let mut stands = Vec::new();
+    let mut stack: Vec<(u32,Rigid,String,usize)> = roots.iter().map(|&r| (r,Rigid::identity(),String::new(),0)).collect();
+    let mut steps = 0;
+    while let Some((pd,m,path,depth)) = stack.pop() {
+        steps += 1;
+        if depth > 64 || steps > STANDING || stands.len() > STANDING { return Err(Refusal::malformed(pd,"products used in one another without end")) }
+        for &(solid,at) in shape.get(&pd).into_iter().flatten() {
+            let name = if path.is_empty() { defined_name(file,pd).unwrap_or_default() } else { path.clone() };
+            stands.push(Stands {solid,name,motion:at.then(&m)});
+        }
+        // the last pushed is read first, so the file's order is kept
+        for u in uses.get(&pd).into_iter().flatten().rev() {
+            let within = path.is_empty() || u.name.strip_prefix(path.as_str()).is_some_and(|r| r.starts_with('.'));
+            let name = if within { u.name.clone() } else { format!("{path}.{}",u.name) };
+            stack.push((u.child,u.motion.then(&m),name,depth+1));
+        }
+    }
+    if let Some(k) = (0..found.len()).find(|&k| !stands.iter().any(|s| s.solid == k)) {
+        return Err(Refusal::unsupported(found[k].solid,"a solid that stands nowhere in the assembly"))
+    }
+    Ok(Structure {solids:found,stands,beside:beside(file,&solids)})
 }

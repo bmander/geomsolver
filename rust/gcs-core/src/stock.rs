@@ -1,8 +1,8 @@
 //! **What a document's objects are cut from** (#940, `solventc --parts`): each part — the objects
-//! of one binding being one part placed where each instance stands, as `--step-assembly` writes
-//! them — with how many there are and the box it is cut from, its three sides longest first
-//! (a board's length, width and thickness), in the document's units.  Most of a bill of
-//! materials, and a lumber build's cut list.
+//! of one binding, and the copies of one solid a motion carries, being one part placed where each
+//! stands, as `--step-assembly` writes them — with how many there are and the box it is cut from,
+//! its three sides longest first (a board's length, width and thickness), in the document's units.
+//! Most of a bill of materials, and a lumber build's cut list.
 //!
 //! The box is the part's own, whichever way it stands in the assembly: the smallest of the boxes
 //! square to its faces (each pair of the largest flat faces' normals, and its own axes), so a
@@ -18,7 +18,7 @@ use crate::json::{object, Json};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stock {
     /// What the part is called: an instance's solid by its name in the component (`post`), any
-    /// other object by the name the document gives it.
+    /// other object by the name the document gives it, a copy by what it is a copy of.
     pub name: String,
     /// The box's sides, longest first, in the document's units.
     pub size: [f64; 3],
@@ -63,10 +63,12 @@ pub fn rows(sk: &Sketch, objects: &[usize]) -> Result<Vec<Row>, String> {
         points.dedup();
         // a flat face says which way the box may stand; a curved one's facets do not
         let normals = solid.boundary().iter().filter(|p| !p.smooth).map(|p| (p.n, p.area()));
-        let name = match &sk.solids[i].binding {
+        // a copy is called what it is a copy of
+        let own = crate::colours::carried(sk, i);
+        let name = match &sk.solids[own].binding {
             Some(b) => crate::vocab::public_path(
-                sk.solids[i].name.strip_prefix(b.at.as_str()).unwrap_or(&sk.solids[i].name)),
-            None => called.clone(),
+                sk.solids[own].name.strip_prefix(b.at.as_str()).unwrap_or(&sk.solids[own].name)),
+            None => sk.solid_name(own),
         };
         let size = oriented(&points, normals);
         by_key.insert(key, parts.len());

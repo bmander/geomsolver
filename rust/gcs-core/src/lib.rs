@@ -28,6 +28,7 @@ pub mod boundary;
 pub mod callout;
 pub mod colours;
 pub mod drawing;
+pub mod differ;
 pub mod dxf;
 pub mod edge;
 pub mod edit;
