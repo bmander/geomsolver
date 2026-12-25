@@ -70,8 +70,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
     a definition's text is read again in the unit it lands in, and where that changes the figure
     each expression that comes to a plain number is given the unit it was read in, if the figure
     stands with it so in a document of its own unit and every expression still comes to what it
-    was or to a length (`edit/paste.rs`, `stated`): a traced body's numbers are not checked for
-    dimension, so `angle(45)` and the 2 of `t / 2` are kept from being lengths there.  A curve no call says apart from its drawing (a free curve,
+    was or to a length (`edit/paste.rs`, `stated`), so `angle(45)` and the 2 of `t / 2`
+    are kept from being lengths.  A curve no call says apart from its drawing (a free curve,
     an envelope, a followed point) is left out of the copy and counted (`Clip::left`), and a cut
     does not take it.  `tests/paste_curves.rs` is the gate, and `app.test.ts`'s `a traced curve is
     pasted with the component it is traced by, into another unit too`.
