@@ -827,15 +827,16 @@ a datum standing at its frame's place read as that frame (`views::frame_of`), so
 before the drawing is solved, its place as well as its turn, and a part seated in a seated part
 (a gearbox's rails at a table's points and headings in its base) once that part stands
 (`a_part_seated_in_another_frame_starts_where_its_seat_puts_it`,
-`parts_seated_in_a_seated_part_start_where_they_stand`). A statement between two planes not placed
-yet, one of which the drawing places (a loft's end, its origin on a point the solve finds), waits
-until that one is placed, and where nothing places it both keep their seeds: solved there, each
-leant to the other's (`views::Drawn`, `edit_datums::sketching_on_a_lofts_end_lies_where_its_section_stands`).
-**What places the planes is solved a part
+`parts_seated_in_a_seated_part_start_where_they_stand`). **What places the planes is solved a part
 at a time** (#61, `views::solve_apart`), a part what the free numbers tie together, and what is left
 free is read of each alone: in one search a part whose statements disagree at the seeds stalled the
 rest, or sent another plane to its second answer
-(`a_plane_its_seeds_contradict_moves_no_other`). **A part mated by relations on what it
+(`a_plane_its_seeds_contradict_moves_no_other`).
+A statement between two planes not placed
+yet, one of which the drawing places (a loft's end, its origin on a point the solve finds), waits
+until that one is placed, and where nothing places it both keep their seeds: solved there, each
+leant to the other's (`views::Drawn`, `edit_datums::sketching_on_a_lofts_end_lies_where_its_section_stands`).
+**A part mated by relations on what it
 made starts where its own solve, placed whole, puts it** (#904 A5, `program::mated`): a mate on
 its members (a gear's axis along a shaft, a pinion's square to an axis) gives nothing to seed the
 frame from before the part is solved, and the frame's six numbers are read through every point
@@ -1351,7 +1352,8 @@ before ports 0.9 s to 0.4 s.
   omits it, `commit_seeds` leaves a thread-filled slot *empty* — forcing labels on kept children
   after a gap (`decl_args`) — and diagnostics spell the kind.
   `edit::reconcile` **mints on demand**: when an appended statement must reference an anonymous
-  element (a constraint, a gauge on a fixed point — `held_refs` is the one walk `gauges` shares), a
+  element (a constraint, a gauge on a fixed point — `held_refs` is the one walk `gauges` shares, and
+  passes by the hidden point a set is read at, `SourceMap::probes`, which no gauge says), a
   real name is spliced in at that empty span, **every entity the statement made** renamed with it (a
   child by the path `program::child_names` gives its *position*) and `bind`ed `Named::Written`.
   `SourceMap::ents_made_by` (build order) is shared by `commit_seeds` and `reconcile`.  The guards

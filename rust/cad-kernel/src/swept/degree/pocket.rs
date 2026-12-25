@@ -6,15 +6,6 @@ use repair::Star;
 use Generator::*;
 use SeamKind::*;
 
-fn link(a: Hit, b: Hit, kind: SeamKind) -> Seam {
-    Seam {
-        sides: [a, b],
-        tangent: cross(a.normal, b.normal),
-        kind,
-        point: a.point,
-    }
-}
-
 impl Envelope<'_> {
     // Follow planes perpendicular to the chord, starting at the regular
     // end. At the return to the cap the two normals coincide. Use the
@@ -22,7 +13,7 @@ impl Envelope<'_> {
     fn cap_path(&self, left: [Hit; 2], right: [Hit; 2], kind: SeamKind) -> Option<Vec<Seam>> {
         let d = sub(right[0].point, left[0].point);
         let axis = normalised(d)?;
-        let mut path = vec![link(left[0], left[1], kind)];
+        let mut path = vec![Seam::between(left[0], left[1], kind)];
         let mut sides = left;
         let n = if dot(right[0].normal, right[1].normal) > 1. - 1e-8 {
             192
@@ -46,7 +37,7 @@ impl Envelope<'_> {
             sides = s.sides;
             path.push(s);
         }
-        path.push(link(right[0], right[1], kind));
+        path.push(Seam::between(right[0], right[1], kind));
         // Reject jumps to remote inverse visits and returns that run
         // backwards through the section planes.
         for w in path.windows(2) {
@@ -195,26 +186,26 @@ impl Envelope<'_> {
         let z = floor(w.point)?;
         let a = self.junction(
             &[
-                link(f, w, Crossing),
-                link(w, z, Boundary),
-                link(z, f, Crossing),
+                Seam::between(f, w, Crossing),
+                Seam::between(w, z, Boundary),
+                Seam::between(z, f, Crossing),
             ],
             reach,
         )?;
         let t = floor(g.point)?;
         let b = self.junction(
             &[
-                link(g, h, Crossing),
-                link(h, t, Crossing),
-                link(t, g, Crossing),
+                Seam::between(g, h, Crossing),
+                Seam::between(h, t, Crossing),
+                Seam::between(t, g, Crossing),
             ],
             reach,
         )?;
         let c = self.junction(
             &[
-                link(g, w, Crossing),
-                link(w, z, Boundary),
-                link(z, g, Crossing),
+                Seam::between(g, w, Crossing),
+                Seam::between(w, z, Boundary),
+                Seam::between(z, g, Crossing),
             ],
             norm(sub(w.point, g.point)) * 2.,
         )?;

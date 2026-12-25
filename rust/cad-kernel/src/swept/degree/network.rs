@@ -43,7 +43,7 @@ pub struct Wire {
     pub uses: Vec<EndUse>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Network {
     /// A junction and its incident arc ends in sector order.
     pub vertices: Vec<(Junction, Vec<EndUse>)>,
@@ -59,6 +59,30 @@ fn end_seam(paths: &[Vec<Seam>], u: EndUse) -> Seam {
         s.sides.swap(0, 1)
     }
     s
+}
+
+/// The way out of an arc at one of its ends.
+fn outward(s: Seam, u: EndUse) -> V {
+    scale(s.tangent, if u.last { 1. } else { -1. })
+}
+
+/// Run a loose end of an arc on through `part`, which starts beside it.
+fn extend_path(paths: &mut [Vec<Seam>], z: EndUse, mut part: Vec<Seam>) {
+    if dot(end_seam(paths, z).tangent, part[0].tangent) < 0. {
+        for q in &mut part {
+            q.tangent = scale(q.tangent, -1.);
+        }
+    }
+    if z.side == 1 {
+        for q in &mut part {
+            q.sides.swap(0, 1);
+        }
+    }
+    if z.last {
+        paths[z.arc].append(&mut part);
+    } else {
+        paths[z.arc].splice(0..0, part.into_iter().rev());
+    }
 }
 
 /// Proximity is not transitive. Find candidate neighbours of each
@@ -172,10 +196,14 @@ impl Envelope<'_> {
     // angle in a very short intersection arc. Check the branch
     // through intermediate exposed crossings in both charts before
     // accepting the normal change. Any failure leaves the end free.
-    fn approaches(&self, mut s: Seam, target: [Hit; 2], point: V) -> bool {
+    fn approaches(&self, s: Seam, target: [Hit; 2], point: V) -> bool {
         if s.kind != SeamKind::Crossing {
             return false;
         }
+        self.retries
+            .approach(s, target, point, || self.walk_approach(s, target, point))
+    }
+    fn walk_approach(&self, mut s: Seam, target: [Hit; 2], point: V) -> bool {
         let agrees = |a: [Hit; 2], b: [Hit; 2]| {
             a.iter().zip(b).all(|(q, h)| {
                 dot(q.normal, h.normal) >= 0.8
@@ -225,13 +253,7 @@ impl Envelope<'_> {
                 "need regular, consistently labelled trim arcs and positive junction reach",
             ));
         }
-        let mut search = FanSearch {
-            env: self,
-            paths,
-            reach,
-            budget: 0,
-            found: Vec::new(),
-        };
+        let mut found = Vec::new();
         // Cut a regular closed contact at a single material station.
         // Both uses return to that station in their own source domain.
         for (i, p) in paths.iter().enumerate() {
@@ -243,32 +265,38 @@ impl Envelope<'_> {
                     sectors: s.sides.to_vec(),
                     gap,
                 };
-                search
-                    .found
-                    .push((0., j, vec![EndUse::at(2 * i, 0), EndUse::at(2 * i + 1, 1)]));
+                found.push((0., j, vec![EndUse::at(2 * i, 0), EndUse::at(2 * i + 1, 1)]));
             }
         }
-        for (i, candidates) in neighbours(paths, reach).iter().enumerate() {
-            if candidates.is_empty() {
-                let end = EndUse::at(i, 0);
+        // Each end searches by itself. Gather in the order of the ends.
+        let near = neighbours(paths, reach);
+        let fans = crate::util::par::indices(near.len(), |i| {
+            let end = EndUse::at(i, 0);
+            if near[i].is_empty() {
                 let s = end_seam(paths, end);
-                if let Some(j) = self.pinch(s, reach) {
-                    search
-                        .found
-                        .push((norm(sub(s.point, j.point)), j, vec![end]));
-                }
+                let pinch = self.pinch(s, reach);
+                return pinch
+                    .map(|j| (norm(sub(s.point, j.point)), j, vec![end]))
+                    .into_iter()
+                    .collect();
             }
-            if !candidates.is_empty() {
+            let mut search = FanSearch {
+                env: self,
+                paths,
+                reach,
                 // Keep highly coincident or duplicate starts from causing
                 // factorial work. An unproved corner simply stays open.
-                search.budget = 256;
-                search.visit(&mut vec![EndUse::at(i, 0)], candidates);
-            }
-        }
-        search.found.sort_by(|a, b| a.0.total_cmp(&b.0));
+                budget: 256,
+                found: Vec::new(),
+            };
+            search.visit(&mut vec![end], &near[i]);
+            search.found
+        });
+        found.extend(fans.into_iter().flatten());
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut vertices = Vec::new();
         let mut ends = vec![[None; 2]; paths.len()];
-        for (_, junction, fan) in search.found {
+        for (_, junction, fan) in found {
             if fan.iter().any(|u| ends[u.arc][u.last as usize].is_some()) {
                 continue;
             }
@@ -357,7 +385,9 @@ impl Envelope<'_> {
                         // the terminal tangent need not be behind the cut.
                         projection >= 0.
                             || paths[u.arc].iter().any(|q| {
-                                dot(q.tangent, tip.tangent) > 0.98
+                                // Right next to the cut the trace may bend.
+                                let near = norm(sub(q.point, tip.point)) < 4. * norm(delta);
+                                dot(q.tangent, tip.tangent) > if near { 0.5 } else { 0.98 }
                                     && sign * dot(sub(joint.point, q.point), q.tangent) > 0.
                                     && sign * dot(sub(joint.point, q.point), tip.tangent) > 0.
                             })
@@ -377,6 +407,98 @@ impl Envelope<'_> {
 }
 
 impl Network {
+    fn is_open(&self, u: EndUse) -> bool {
+        self.ends[u.arc][u.last as usize].is_none()
+    }
+
+    /// The ends no corner holds, each once.
+    fn open_ends(&self) -> Vec<EndUse> {
+        let ends = self.ends.iter().flatten().enumerate();
+        ends.filter(|(_, v)| v.is_none())
+            .map(|(k, _)| EndUse::at(k, 0))
+            .collect()
+    }
+
+    /// The ends no corner holds, each from both of its sides.
+    fn open_uses(&self) -> Vec<EndUse> {
+        self.open_ends()
+            .into_iter()
+            .flat_map(|u| [u, u.other()])
+            .collect()
+    }
+
+    /// Sew `corners` in along with new `arcs`, and run each end in `tails`
+    /// on to its corner. All of it is done, or nothing where the corners do
+    /// not fit the network. A corner counts the new arcs from `paths.len()`.
+    fn graft(
+        &mut self,
+        paths: &mut Vec<Vec<Seam>>,
+        corners: impl IntoIterator<Item = (Junction, Vec<EndUse>)>,
+        arcs: impl IntoIterator<Item = Vec<Seam>>,
+        tails: impl IntoIterator<Item = (EndUse, Vec<Seam>)>,
+    ) -> bool {
+        let old = paths.len();
+        let mut vertices = self.vertices.clone();
+        vertices.extend(corners);
+        paths.extend(arcs);
+        let Ok(next) = Network::assemble(paths, vertices) else {
+            paths.truncate(old);
+            return false;
+        };
+        for (u, part) in tails {
+            extend_path(paths, u, part);
+        }
+        *self = next;
+        true
+    }
+
+    /// Sew `corners` in along with new `arcs`, and end every sewn arc on its
+    /// corners. All of it is done, or nothing where they do not fit.
+    fn graft_clipped(
+        &mut self,
+        paths: &mut Vec<Vec<Seam>>,
+        corners: impl IntoIterator<Item = (Junction, Vec<EndUse>)>,
+        arcs: impl IntoIterator<Item = Vec<Seam>>,
+    ) -> bool {
+        let old = paths.len();
+        let mut vertices = self.vertices.clone();
+        vertices.extend(corners);
+        paths.extend(arcs);
+        let grafted =
+            Network::assemble(paths, vertices).and_then(|next| Ok((next.clipped(paths)?, next)));
+        let Ok((clipped, next)) = grafted else {
+            paths.truncate(old);
+            return false;
+        };
+        (*paths, *self) = (clipped, next);
+        true
+    }
+
+    /// Join the ends `u` and `v` along `arc`, which runs from the one to the
+    /// other, at its middle station.
+    fn join(&mut self, paths: &mut Vec<Vec<Seam>>, u: EndUse, v: EndUse, arc: &[Seam]) -> bool {
+        let n = arc.len() / 2;
+        let corner = (Junction::at(arc[n]), vec![u, v.other()]);
+        let back = arc[n..].iter().rev().copied().collect();
+        self.graft(paths, [corner], [], [(u, arc[..=n].to_vec()), (v, back)])
+    }
+
+    /// Without the arcs `remove`, which are sorted and each named once. No
+    /// corner may still hold one of them.
+    fn without(
+        paths: &mut Vec<Vec<Seam>>,
+        mut vertices: Vec<(Junction, Vec<EndUse>)>,
+        remove: &[usize],
+    ) -> Result<Self, KernelError> {
+        for u in vertices.iter_mut().flat_map(|(_, fan)| fan) {
+            u.arc -= remove.partition_point(|&i| i < u.arc);
+        }
+        for &i in remove.iter().rev() {
+            paths.remove(i);
+        }
+        Network::assemble(paths, vertices)
+    }
+
     fn assemble(
         paths: &[Vec<Seam>],
         vertices: Vec<(Junction, Vec<EndUse>)>,
@@ -481,6 +603,9 @@ impl Envelope<'_> {
                         if j > i {
                             let mut fan =
                                 uses.iter().map(|&u| end_seam(paths, u)).collect::<Vec<_>>();
+                            if let Some(extra) = self.cap_switch(&fan, reach) {
+                                starts.extend(extra)
+                            }
                             if let Some(seam) = self.complete_fan(&mut fan, reach) {
                                 starts.push(seam);
                             }
@@ -538,9 +663,34 @@ impl Envelope<'_> {
         }
         None
     }
-    fn depart(&self, [a, b]: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
+    fn depart(&self, sides: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
+        self.retries.depart(sides, p, kind, reach, || {
+            self.walk_departure(sides, p, kind, reach)
+        })
+    }
+    fn walk_departure(&self, [a, b]: [Hit; 2], p: V, kind: SeamKind, reach: f64) -> Option<Seam> {
+        // The regular level set on (coedge parameter, time) has
+        // tangent (g_t, -g_u). Project it into space once instead
+        // of repeatedly projecting the coordinate axes onto it.
+        let tangent = || {
+            let (edge, face) = if matches!(a.generator, Generator::Edge(_)) {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            let (Generator::Edge(i), Generator::Face(j)) = (edge.generator, face.generator) else {
+                return None;
+            };
+            let t = 0.5 * (edge.args[2] + face.args[2]);
+            let q = self
+                .coedge_contact(i, edge.args[0], t, j, None, Some(p))
+                .ok()??;
+            (norm(sub(q.point, p)) < reach * 0.01).then_some(q.tangent)
+        };
         let dirs = if kind == SeamKind::Crossing {
             vec![normalised(cross(a.normal, b.normal))?]
+        } else if let Some(dir) = (kind == SeamKind::Tangent).then(tangent).flatten() {
+            vec![dir]
         } else {
             vec![[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
         };
@@ -632,7 +782,7 @@ impl Envelope<'_> {
                     s.point,
                     scale(add(scale(s.tangent, u), scale(side, v)), reach),
                 );
-                if let Ok(hits) = self.search(p, dir, 1) {
+                if let Ok(Midpoints { hits, .. }) = self.midpoints(p, dir, None) {
                     for c in hits {
                         if norm(sub(c.point, s.point)) > reach * 2.
                             || same(c, a)
@@ -882,6 +1032,52 @@ impl Network {
                         break;
                     }
                     p.pop();
+                }
+                // A returning cap trim has a second contact at its
+                // terminal vertex. Keep the solved crossing's own
+                // visit, including its time and one-sided normal.
+                if k == 1
+                    && fan.len() == 2
+                    && tip.kind == SeamKind::Crossing
+                    && paths
+                        .get(fan[0].arc)
+                        .is_some_and(|a| a[0].kind == SeamKind::Cap)
+                    && tip.point == v.point
+                    && tip.sides[0].args[2] == sides[0].args[2]
+                    && sides[1].args[2] == sides[0].args[2]
+                    && tip
+                        .sides
+                        .iter()
+                        .zip(sides)
+                        .all(|(local, sector)| dot(local.normal, sector.normal) > 0.999999)
+                    && matches!(sides[0].generator,Generator::Start(i)|Generator::End(i)
+                        if sides[1].generator==Generator::Face(i))
+                    && tip
+                        .sides
+                        .iter()
+                        .all(|h| norm(sub(h.point, v.point)) <= v.gap)
+                {
+                    sides = tip.sides;
+                }
+                // At a chart cut both arms already share the vertex and
+                // exactly the same cutter lift. Preserve the second arm's
+                // local face coordinates instead of jumping to the first.
+                if k == 1
+                    && fan.len() == 2
+                    && tip.kind == SeamKind::Crossing
+                    && tip.point == v.point
+                    && tip.sides[u.side].args == v.sectors[1].args
+                    && tip.sides[u.side].point == v.sectors[1].point
+                {
+                    let local = tip.sides[1 - u.side];
+                    if matches!(local.generator, Generator::Face(_))
+                        && norm(sub(local.point, v.point)) <= v.gap
+                        && dot(local.normal, v.sectors[0].normal) > 0.999999
+                        && (local.args[2] - v.sectors[0].args[2]).abs()
+                            <= 1e-8 * (local.args[2] - v.sectors[1].args[2]).abs()
+                    {
+                        sides[1 - u.side] = local;
+                    }
                 }
                 *p.last_mut().unwrap() = Seam {
                     sides,
@@ -1359,6 +1555,8 @@ fn between(
     (out.len() >= 3).then_some(out)
 }
 
+#[path = "cap_switch.rs"]
+mod cap_switch;
 #[path = "circle.rs"]
 mod circle;
 #[path = "continuation.rs"]
@@ -1381,6 +1579,8 @@ mod closure;
 mod cusp;
 #[path = "gaps.rs"]
 mod gaps;
+#[path = "interior.rs"]
+mod interior;
 #[path = "rim.rs"]
 mod rim;
 #[path = "union.rs"]
@@ -1398,3 +1598,67 @@ mod return_strip;
 mod pocket;
 #[path = "visibility.rs"]
 mod visibility;
+
+#[path = "missing.rs"]
+mod missing;
+
+#[path = "one_sided.rs"]
+mod one_sided;
+
+#[path = "near_smooth.rs"]
+mod near_smooth;
+#[path = "smooth_span.rs"]
+mod smooth_span;
+
+#[path = "exposure.rs"]
+mod exposure;
+
+#[path = "edge_transition.rs"]
+mod edge_transition;
+
+#[path = "edge_return.rs"]
+mod edge_return;
+
+#[path = "multi_visit.rs"]
+mod multi_visit;
+
+#[path = "corner_fan.rs"]
+mod corner_fan;
+
+#[path = "cap_chain.rs"]
+mod cap_chain;
+
+#[path = "wall_visit.rs"]
+mod wall_visit;
+
+#[path = "cap_cover.rs"]
+mod cap_cover;
+
+#[path = "coupled.rs"]
+mod coupled;
+
+#[path = "cap_return.rs"]
+mod cap_return;
+
+#[path = "wall_link.rs"]
+mod wall_link;
+
+#[path = "contact_span.rs"]
+mod contact_span;
+#[path = "orbit_bridge.rs"]
+mod orbit_bridge;
+
+#[path = "chart_seam.rs"]
+mod chart_seam;
+
+#[path = "knot_cap.rs"]
+mod knot_cap;
+
+#[path = "swallowtail.rs"]
+mod swallowtail;
+
+#[path = "turned.rs"]
+mod turned;
+
+#[path = "terminal.rs"]
+mod terminal;
