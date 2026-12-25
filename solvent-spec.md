@@ -22,7 +22,7 @@ These principles are binding on the rest of the specification. Where a detailed 
 Passing an entity as an instance argument makes two names refer to *one* entity **[0.13]** (a port once did too; §7). Aliasing has zero solver cost and cannot be violated. A constraint always relates *distinct* entities and always contributes residual equations (or inequalities) to the system.
 
 **P2 — Component bodies are unordered.**
-Statements within a component body form a set. Reordering the statements of a body MUST NOT change the meaning of a program. Statements interact only through the entities they name. The only ordered contexts in the language are the interiors of single statements where order is semantic (path traversals, argument lists).
+Statements within a component body form a set. Reordering the statements of a body MUST NOT change the meaning of a program. Statements interact only through the entities they name. The only ordered contexts in the language are the interiors of single statements where order is semantic (a chain's links, a face's walk, argument lists).
 
 **[0.2]** P2 binds the *document* as well as the program text: every piece of state a document carries MUST be attached to the statement it qualifies, and MUST NOT be keyed by a statement's position in a body or by an entity's index (§13.1). Without that rule P2 is an assertion an implementation can satisfy in the parser and lose in the file format — and it fails silently, which is the worst way for it to fail.
 
@@ -52,7 +52,7 @@ MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are used as in RFC 2119. Text marked
 ## 2. Lexical structure
 
 - **Identifiers:** `[A-Za-z_][A-Za-z0-9_]*`. Component names are conventionally capitalized; this is not enforced.
-- **Keywords:** `component`, `param`, `point`, `circle`, `line`, `frame`, `path`, `repeat`, `cycle`, `ring`, **[0.72]** `when`, `about`, `as`, `next`, `prev`, `hint`, `at`, `fix`, `ccw`, `cw`, `rev`, `true`, `false`, **[0.2]** `curve`, `over`, `spline` (and `ellipse`, until **[0.15]** made the ellipse a library component — `Ellipse` in `std`, a computed point on a datum traced as a curve, whose contacts are the curve's; an implementation keeps the word only to refuse it). **[0.7]** `unit`, `class` and `style` in, `construction` out; every constraint is a prefix or an infix operator (§9.2), so `coincident`, `equal`, `tangent`, `curvature`, `symmetry` and `distance` are the words a statement is written with — it is a class now, and the base sheet is what draws it dashed (§13.2). **[0.4]** In a chain (§6.6) the word `close` is meaningful *contextually*; it is not reserved, and an entity may bear it as a name. **[0.19]** It is read the same way after `->` inside a `face`'s brackets (§6.8), which is the other place the language draws a loop. **[0.8]** `to` is retired: the plain corner is the `->` marker, and threading is stated at the joint rather than inferred from the operands. **[0.5]** A coordinate seed is written `hint at` (§6.4). **[0.7]** Every seed is written in one `hint(…)` clause (§4.3, §6.4); `hint at REF` kept its own form inside a trace block (§6.5.1) until **[0.14]**, when a place became the `at:` and `bearing:` keys of the same clause — `hint(at: REF, bearing: β)` — so `at` after `hint` is refused, and `bearing` is a key and no keyword. **[0.10]** `plane`, `in`, `project` and `fold` in (§6.7); `from` is contextual there as it is in a trace family. **[0.42]** `axis` in; `frame`, `fold`, and `from`, `offset` and `through` as a plane's labels, out — a plane's brackets take `u:` and `v:` and nothing else. **[0.13]** `port` is retired (§7); an implementation keeps the word only to refuse it. **[0.18]** `face` and `solid` are element keywords (§6.8, §6.9) and `view` and `section` open a statement (§6.11); `cut` is the body rule's own word and `on` gains a reading over two solids (§9.2), so both join the operator words a name may not be. **[0.32]** `union` is the body rule's too, and joins them; `on` loses its reading over two solids. **[0.42]** `on` is no constraint word: `coincident` says incidence (§9.2). **[0.20]** `view` and `section` leave model source for the drawing (§6.11). The eight labels a solid's brackets take — `from`, `to`, `depth`, `through`, `along`, `about`, `sweep`, `sense` — are **contextual**: they are read as labels inside the brackets that take them and are reserved nowhere, so a `param` or a point may still bear any of them as a name (`face := -(fw + D / 2)` is idiomatic). A declaration's *name*, however, may not be an element keyword, and three shipped examples renamed a line that had been called `face`. **[0.94]** `meshing` is an element keyword (§6.15.4); one shipped example renamed a motion that had been called it. **[0.164]** `scenario` is a keyword (§9.11); the words of a scenario's lines — `fixed`, `pinned`, `load`, `pressure`, `accelerate` and the outputs — are contextual, read so only there. **[0.165]** `of` is a keyword, a solid's trailer as `in` is (§6.9); `material` is contextual, read so only as a definition's call. **[0.166]** `beam` is contextual, read so only as a definition's call (§9.11), and `of` trails it as it does a solid. **[0.170]** At the head of a scenario's line `plane` opens a reading of a solid in its plane, and `stress` and `strain` after it are contextual, read so only there. **[0.182]** `repeat`, `cycle`, `ring` and `when` open a block only where a header follows them: a definition may bear one as a name (`ring := Gear(…)`), and a statement that starts with it is about that name where the next token is `.` or a constraint word with no `{` opened on the line (`ring.std.origin coincident hub`, `ring coincident hub`) — neither of which a block's header, a count, a condition or a walk running on its line to the `{`, begins with. **[0.206]** `cut`, `union` and `common` are words of `std.solids` (§6.9), no longer reserved: a file may name a thing so. `every` is read in a claim, `claim every q in a: q in b` (§9.8). **[0.186]** `ccw` and `cw` are calls and nothing else (§9.6): a definition may bear either as a name (`cw := ConjugateWheel(…)`), and the word with no `(` after it is that name wherever it stands — opening a statement (`claim cw.body clear(1mm) ccw.body`, `cw.rim.center coincident hub`) or after a constraint word (`hub coincident cw.rim.center`).
+- **Keywords:** `component`, `param`, `point`, `circle`, `line`, `frame`, `path`, `repeat`, `cycle`, `ring`, **[0.72]** `when`, `about`, `as`, `next`, `prev`, `hint`, `at`, `fix`, `ccw`, `cw`, `true`, `false`, **[0.2]** `curve`, `over`, `spline` (and `ellipse`, until **[0.15]** made the ellipse a library component — `Ellipse` in `std`, a computed point on a datum traced as a curve, whose contacts are the curve's; an implementation keeps the word only to refuse it). **[0.7]** `unit`, `class` and `style` in, `construction` out; every constraint is a prefix or an infix operator (§9.2), so `coincident`, `equal`, `tangent`, `curvature`, `symmetry` and `distance` are the words a statement is written with — it is a class now, and the base sheet is what draws it dashed (§13.2). **[0.4]** In a chain (§6.6) the word `close` is meaningful *contextually*; it is not reserved, and an entity may bear it as a name. **[0.19]** It is read the same way after `->` inside a `face`'s brackets (§6.8), which is the other place the language draws a loop. **[0.8]** `to` is retired: the plain corner is the `->` marker, and threading is stated at the joint rather than inferred from the operands. **[0.5]** A coordinate seed is written `hint at` (§6.4). **[0.7]** Every seed is written in one `hint(…)` clause (§4.3, §6.4); `hint at REF` kept its own form inside a trace block (§6.5.1) until **[0.14]**, when a place became the `at:` and `bearing:` keys of the same clause — `hint(at: REF, bearing: β)` — so `at` after `hint` is refused, and `bearing` is a key and no keyword. **[0.10]** `plane`, `in`, `project` and `fold` in (§6.7); `from` is contextual there as it is in a trace family. **[0.42]** `axis` in; `frame`, `fold`, and `from`, `offset` and `through` as a plane's labels, out — a plane's brackets take `u:` and `v:` and nothing else. **[0.13]** `port` is retired (§7); an implementation keeps the word only to refuse it. **[0.18]** `face` and `solid` are element keywords (§6.8, §6.9) and `view` and `section` open a statement (§6.11); `cut` is the body rule's own word and `on` gains a reading over two solids (§9.2), so both join the operator words a name may not be. **[0.32]** `union` is the body rule's too, and joins them; `on` loses its reading over two solids. **[0.42]** `on` is no constraint word: `coincident` says incidence (§9.2). **[0.20]** `view` and `section` leave model source for the drawing (§6.11). The eight labels a solid's brackets take — `from`, `to`, `depth`, `through`, `along`, `about`, `sweep`, `sense` — are **contextual**: they are read as labels inside the brackets that take them and are reserved nowhere, so a `param` or a point may still bear any of them as a name (`face := -(fw + D / 2)` is idiomatic). A declaration's *name*, however, may not be an element keyword, and three shipped examples renamed a line that had been called `face`. **[0.94]** `meshing` is an element keyword (§6.15.4); one shipped example renamed a motion that had been called it. **[0.164]** `scenario` is a keyword (§9.11); the words of a scenario's lines — `fixed`, `pinned`, `load`, `pressure`, `accelerate` and the outputs — are contextual, read so only there. **[0.165]** `of` is a keyword, a solid's trailer as `in` is (§6.9); `material` is contextual, read so only as a definition's call. **[0.166]** `beam` is contextual, read so only as a definition's call (§9.11), and `of` trails it as it does a solid. **[0.170]** At the head of a scenario's line `plane` opens a reading of a solid in its plane, and `stress` and `strain` after it are contextual, read so only there. **[0.182]** `repeat`, `cycle`, `ring` and `when` open a block only where a header follows them: a definition may bear one as a name (`ring := Gear(…)`), and a statement that starts with it is about that name where the next token is `.` or a constraint word with no `{` opened on the line (`ring.std.origin coincident hub`, `ring coincident hub`) — neither of which a block's header, a count, a condition or a walk running on its line to the `{`, begins with. **[0.206]** `cut`, `union` and `common` are words of `std.solids` (§6.9), no longer reserved: a file may name a thing so. `every` is read in a claim, `claim every q in a: q in b` (§9.8). **[0.186]** `ccw` and `cw` are calls and nothing else (§9.6): a definition may bear either as a name (`cw := ConjugateWheel(…)`), and the word with no `(` after it is that name wherever it stands — opening a statement (`claim cw.body clear(1mm) ccw.body`, `cw.rim.center coincident hub`) or after a constraint word (`hub coincident cw.rim.center`).
 - **Literals:** decimal numbers with optional unit suffix (`10`, `2.5mm`, `30deg`). The constant `tau` (= 2π) and `pi` are predefined.
 - **Comments:** `//` to end of line; `/* ... */` nesting not required.
 - **Operators and punctuation:** `== + - * / ( ) { } [ ] , : . := -> ~ @`
@@ -289,7 +289,7 @@ Every statement belongs to exactly one class. The classification is normative be
 | **Declaration** | entity declarations, `param`, groups (`{…}`, §8.1), curves (§6.5), instance declarations, **[0.18]** the body rule (`union`, `cut` and **[0.85]** `common` over two solids, §6.9) **[0.32]** | introduces entities/aliases |
 | **Constraint** | relations (prefix and infix words, §9.2), `==` equations, **pinned seeds (`==`, §4.3) [0.2]**, orientation predicates, arc-branch and tangency-side decorations, `ring` symmetry, gauge statements | **yes** |
 | **Seed** *(was Hint)* | the `hint` statement (§11), **and every seed written inline in a `hint(…)` clause (§4.3, §6.4) [0.2] [0.7]** | **no (P3)** |
-| **Structure** | `repeat`/`cycle` blocks, `path` declarations (net of their derived constraints, §10.4), **[0.18]** `view` and `section` (§6.11), which ask for a picture and declare nothing — **[0.20]** in a `.svd` drawing, never in model source | organizational |
+| **Structure** | `repeat`/`cycle` blocks, **[0.18]** `view` and `section` (§6.11), which ask for a picture and declare nothing — **[0.20]** in a `.svd` drawing, never in model source | organizational |
 
 ### 4.3 Seeds and pins: `hint(…)` and `==` **[0.2]** **[0.7]**
 
@@ -646,7 +646,7 @@ The **frame** is `from: P`, a plane — its origin and its axes, `P.u` and `P.v`
 
 A closed walk of steps leaves its last edge to close it, as SVG's `z` does: a link with no step, whatever the others leave. Stating every relative step round a loop states the closure twice — two rows of no rank, which the diagnosis names. **The corners start where the walk puts them**: a corner a step places, and the source wrote no seed for, is seeded from its line's start, or from the frame's origin, by the step's numbers, in statement order and twice round, so a closed walk whose first corner its last step places starts there. Nothing is restated in a `hint`, and the seeds follow the numbers. A step measured in a frame other than its line's view, or over an unknown, leaves its corner where it was minted.
 
-*Non-normative:* chains and paths (§10) answer different questions. A path is a traversal of geometry that already exists — vertices, the circles its arc segments lie on, orientation and branch rules, for boundary composition and export. A chain *declares* the geometry: it is how a contour's elements, their meetings and the levels on its straight runs are written down in the first place. The case library's fillet rectangle is the canonical chain; its longhand form states the same sketch in thirty statements.
+*Non-normative:* a chain *declares* its geometry: it is how a contour's elements, their meetings and the levels on its straight runs are written down in the first place. The case library's fillet rectangle is the canonical chain; its longhand form states the same sketch in thirty statements.
 
 ### 6.7 Planes and projection **[0.10]** **[0.42]**
 
@@ -3454,41 +3454,20 @@ This draft analyses frames, solids read in their plane and solids read in three 
 
 Through 0.221 `integral(…)` outside an energy (§9.10) and `density(…)` were **E001**, and the six measure words were the language's own (§9.11).
 
-## 10. Paths
+## 10. Paths *(retired)* **[0.302]**
 
-Paths are the one ordered construct (P2, exception). The reference implementation does not parse them yet. A path is a directed traversal of vertices connected by segments.
+Through 0.301 this section specified `path NAME: ccw = a -> b ~C~ c`, a named and oriented traversal of points already declared, its arc segments, and fragments of one composed by their ends into a boundary. No implementation read it. A contour is a chain (§6.6), which declares the edges it walks, and what this section was for is said there:
 
-### 10.1 Grammar
+| through 0.301 | now |
+|---|---|
+| a named traversal, `path outline: ccw = …` | a chain bound to a name, `outline := line(a, b) -> line -> …` (§6.6) |
+| a segment between points already declared | a link given them, `line(a, b)`, or one naming a line or an arc drawn elsewhere (§6.6 **[0.253]**) |
+| the way an arc is walked: the path's orientation, or `rev` against it | the arc's own, counter-clockwise from its start or `arc(sense: cw)` (§6.9 **[0.128]**), and a chain MAY enter one at its end (**[0.129]**) |
+| an arc segment's ends held to its circle (§10.4) | the arc's own ends, and each corner one point by the threading of `->` (§6.6) |
+| fragments composed by their ends (§10.5) | a block's body ending mid-joint, `-> }`, threaded onto the next copy (§6.6) |
+| a boundary that closes, E013 where it does not | `-> close` (§6.6), and a face's loop, **E080** where two edges do not meet (§6.8) |
 
-```
-path outline: ccw = lead -> tl ~tip~ tr -> trail
-```
-
-- `path NAME : ORIENT = PATHEXPR` declares a named path with orientation `ccw` or `cw`.
-- A bare `PATHEXPR` statement is an anonymous **path fragment** (used for splicing, §10.5).
-- Segments: `a -> b` is a straight segment; `a ~C~ b` is an arc on circle `C`; `a ~C rev~ b` is the reversed-branch arc (§10.3). **[0.44]** `~` is `hint` (§4.3), so the arc segment wants another delimiter when paths are implemented.
-
-### 10.2 Orientation
-
-Every path or fragment containing an arc segment MUST have an orientation, either declared (`: ccw`) or inherited (§10.5). A closed path's declared orientation MUST match the winding of its solved vertex sequence; mismatch is a solve-time error (**E011**).
-
-### 10.3 Arc branch rule (the consistent default)
-
-> **An arc segment traverses its circle in the direction of the path's orientation.**
-
-In a `ccw` path, `a ~C~ b` is the counterclockwise arc on `C` from `a` to `b`; in a `cw` path, the clockwise arc. The decoration `rev` selects the opposite branch. `rev` is constraint-class (P3): it changes the solution set of the *shape* (and, where arc-length or containment constraints reference the path, of the coordinate system too).
-
-*Non-normative:* this rule makes convex-ish boundaries annotation-free. Tracing a gear outline counterclockwise, every tip arc and every root gap arc is counterclockwise on its own circle; no segment needs `rev`.
-
-### 10.4 Derived constraints
-
-An arc segment `a ~C~ b` implies `coincident(C, a)` and `coincident(C, b)`. These derived incidences enter the constraint store subject to deduplication (§14.3), so restating them explicitly is legal and free.
-
-### 10.5 Fragment composition
-
-Path fragments compose by **endpoint identity**: two fragments whose end and start vertices are the same alias class concatenate. A fragment without declared orientation inherits the orientation of the (unique) named path it composes into; if composition is ambiguous or orientations conflict, error **E012**. A set of fragments whose composition closes (every vertex has in-degree = out-degree = 1) forms a closed boundary; implementations MUST report boundaries that fail to close when a closed boundary is demanded by export (**E013**).
-
-*Non-normative:* this is how the gear outline is assembled: each `Tooth` contributes `lead → tl ⌒ tr → trail`, and the `ring` body contributes the gap arc `t.trail ~root~ next.t.lead`. Under ring elaboration the fragments chain around and close at instance N−1 → 0 with no seam case.
+`path` is still the type of a component's formal that takes any edge or curve a point runs along (§4.1 **[0.79]**), and E011, E012 and E013 are withdrawn with the section.
 
 ---
 
@@ -3790,8 +3769,7 @@ Elaboration lowers a program to the **kernel form** consumed by solvers. The pip
 1. **Instance expansion.** Recursively inline component bodies for the root's instance tree, freshening names by instance path. `repeat`/`cycle` unroll; **[0.72]** a `when` is decided and its body inlined once or dropped. `ring` either unrolls to `cycle` + symmetry constraints (§12.3) or lowers to quotient form (§12.4); the two MUST be solution-equivalent.
 2. **Alias resolution.** Union-find over all names, merging classes for: entity-typed arguments and constructor entity-arguments. Each class gets one representative entity. Type mismatch within a class is an error (**E040**).
 3. **Definitional substitution.** Definitional equalities (constructor value-arguments, and values and inputs with a value — `NAME := EXPR`, `param NAME := EXPR`, §6.3) are substituted, METAFONT-style: they are not residuals and consume no solver iterations. A cyclic definitional dependency is an error (**E041**).
-4. **Constraint collection.** Predicate statements, `==` equations, derived path incidences (§10.4), symmetry constraints, and gauges are collected into the constraint store.
-5. **Path assembly.** Fragments compose per §10.5 into boundary curves attached to the model as derived objects.
+4. **Constraint collection.** Predicate statements, `==` equations, symmetry constraints, and gauges are collected into the constraint store.
 
 ### 14.2 Kernel form
 
@@ -3803,7 +3781,6 @@ Kernel := {
   entities:    [ { id, type, dof, orbit: Fixed | Orbit(group, size N), seed? } ],
   constraints: [ { pred, args: [ (entity, power) ], params, class: Eq|Ineq, span } ],
   gauges:      [ ... ],
-  paths:       [ ordered segment lists over (entity, power) refs ],
 }
 ```
 
@@ -4026,9 +4003,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E003 | a component instantiation nothing ends: reached again while it is being expanded, given the numbers it was given there, or nested past the implementation's depth (§8) **[0.75]**; an interface holding itself through its members (§8.1) **[0.84]**; sets of faces defined in terms of one another, or of the faces of a solid made with it (§6.21) **[0.316]** |
 | E004 | a positional argument that binds a value parameter, or that follows a labelled one (§4.1) **[0.17]**; **[0.152]** a value given by position to a relation word of two or more parameters (§9.9) |
 | E010 | withdrawn: an undecorated `tangent` between circles reads its branch off the seed (§9.5) |
-| E011 | closed path winding contradicts declared orientation |
-| E012 | ambiguous or conflicting path-fragment composition |
-| E013 | boundary fails to close where closure demanded |
+| E011, E012, E013 | withdrawn **[0.302]** with paths (§10): a path's winding, its fragments' composition, and its closing |
 | E014 | withdrawn: a hint expression reading an unseeded quantity reads its provisional seed (§6.4, §11) |
 | E015 | a `ring`'s index read inside it (**[0.47]** any read, not only a hint) |
 | E020 | `next`/`prev` where no `cycle` closes the copies: in a `repeat`, or in no block |
@@ -4147,7 +4122,7 @@ involute.** A textbook 1.25·m dedendum on a small tooth count puts the root cir
 circle, where `u0` has no real value; a conforming implementation reports that rather than fudging
 it.
 
-The 0.1 source is kept below as written, since §18.2 and §18.3 walk through it. None of its spellings parse now: `port` (§7), `on(…)` and `angle(…) == e` as calls (§9.2), `param R = …` (§6.3), a radius as a constructor argument (§4.3), `frame` (§6.7) and `t: Tooth(…)` (§5) are retired, and `ring`, `path` and the `hint` statement are specified and not implemented.
+The 0.1 source is kept below as written, since §18.2 and §18.3 walk through it. None of its spellings parse now: `port` (§7), `on(…)` and `angle(…) == e` as calls (§9.2), `param R = …` (§6.3), a radius as a constructor argument (§4.3), `frame` (§6.7) and `t: Tooth(…)` (§5) are retired, `path` (§10) with them **[0.302]**, and the `hint` statement is specified and not implemented.
 
 ### 18.1 Source
 
@@ -4194,7 +4169,7 @@ component Gear(N: Int, m: Length) {
 
 - **Aliasing:** `pitch.center`, `tip.center`, `root.center`, `f0.origin`, and `center` form one class. `Tooth`'s formals `root`, `tip` alias the gear's circles (entity-typed arguments). The three circles' radii are definitional (`R`, `R+m`, `R−1.25m` substitute out).
 - **Ring lowering:** group G = C_N about `center`. Ring-local free entities: one representative each of `t.lead`, `t.trail`, `t.tl`, `t.tr` (orbit size N). `center` and the circles pass the §12.5 invariance criterion (`Fixed`). The gap constraints reference `(t.lead, +1)`.
-- **Paths:** each Tooth contributes `lead → tl ⌒tip tr → trail` (ccw); the ring body contributes `t.trail ⌒root (t.lead,+1)`, inheriting ccw. Composition closes after N teeth and N gaps: one closed ccw boundary. All arcs take the default branch (ccw on their circles) — zero `rev` decorations, per §10.3.
+- **Paths:** each Tooth contributes `lead → tl ⌒tip tr → trail` (ccw); the ring body contributes `t.trail ⌒root (t.lead,+1)`, inheriting ccw. Composition closes after N teeth and N gaps: one closed ccw boundary. All arcs take the default branch (ccw on their circles) — zero `rev` decorations. (Paths are retired **[0.302]**; §10 says how each part is written.)
 - **Deduplication:** the arc-derived incidences `coincident(tip, tl)`, `coincident(tip, tr)`, `coincident(root, trail)`, `coincident(root, (lead,+1))` duplicate the explicit `coincident` constraints (the last after symmetry transport) and merge in the store.
 
 ### 18.3 DOF ledger (quotient system)
@@ -4264,8 +4239,7 @@ type           = num_type | "Side"                                   (* §4.1 [0
                | IDENT { "." IDENT } ;  (* an interface, a group of its shape: §8.1 [0.84] *)
 
 statement      = definition | input | relation | gauge | branch | block | in_block
-               | unit_decl | body_rel | claim_over | energy | measured | equation | hint
-               | path_decl | frag ;
+               | unit_decl | body_rel | claim_over | energy | measured | equation | hint ;
 measured       = expr ( "<=" | ">=" ) expr ;   (* in a set's body, §6.21 [0.69]: each side a sum of
                                                   numbers and measurements, each times a number *)
 equation       = [ "claim" ] expr ( "==" | "<=" | ">=" ) expr ;  (* §9.12 [0.222]: an `integral`
@@ -4428,12 +4402,7 @@ pin            = vector | ref                              (* the point itself [
 branch         = "branch" "(" KEY "," [ "-" ] digits ")" ; (* a recorded root choice, §13.1; KEY is
                                                               the raw text up to the comma *)
 
-path_decl      = "path" IDENT ":" orient "=" path_expr ;  (* §10; unimplemented, and its `=` is no
-                                                              token since [0.29]: to respell *)
-frag           = path_expr ;                               (* statement-level fragment *)
 orient         = "ccw" | "cw" ;
-path_expr      = ref seg ref { seg ref } ;
-seg            = "->" | "~" ref [ "rev" ] "~" ;           (* `~` is `hint` since [0.44]: to respell *)
 
 hint           = "hint" ref hint_clause ;                  (* §11; unimplemented *)
 
@@ -4463,7 +4432,7 @@ addop          = "+" | "-" ;
 mulop          = "*" | "/" ;
 ```
 
-Parsing note: a statement is told by its first tokens. `NAME :=` is a definition, and the token after `:=` settles which: `{` a group, **[0.193]** `[` a list, `over` in the statement a curve, a call an instance, an element keyword or a prefix word a chain, anything else a value (§6.3). `param` opens an input and `in REF {` a block of membership. A constraint word opens a prefix relation, or a call for `ccw`/`cw` (**[0.186]** where `(` follows; otherwise either is a name the document defined), which also appear as orientation keywords after `:` in `path`, where context disambiguates. Otherwise a `ref` comes first, and the word after it, read by a lookahead past the dotted path, is a constraint word, `@`, or `cut`, `common` [0.85] (`bound` [0.22]) or `union` [0.32], which relate no geometry and have no residual for the operator machinery to settle them into. **[0.182]** `repeat`, `cycle`, `ring` and `when` open a block unless the next token is `.` or a constraint word with no `{` on the line, when they are a name the document defined (§1.3). **[0.18]** `view`, `section` and `dimensions` open a statement and are therefore not names; **[0.20]** model source refuses them as presentation (§13.2). **[0.69]** A statement opening on a measurement, or comparing two sides by `<=` or `>=` outside every bracket, is a bound on measurements (`measured`).
+Parsing note: a statement is told by its first tokens. `NAME :=` is a definition, and the token after `:=` settles which: `{` a group, **[0.193]** `[` a list, `over` in the statement a curve, a call an instance, an element keyword or a prefix word a chain, anything else a value (§6.3). `param` opens an input and `in REF {` a block of membership. A constraint word opens a prefix relation, or a call for `ccw`/`cw` (**[0.186]** where `(` follows; otherwise either is a name the document defined). Otherwise a `ref` comes first, and the word after it, read by a lookahead past the dotted path, is a constraint word, `@`, or `cut`, `common` [0.85] (`bound` [0.22]) or `union` [0.32], which relate no geometry and have no residual for the operator machinery to settle them into. **[0.182]** `repeat`, `cycle`, `ring` and `when` open a block unless the next token is `.` or a constraint word with no `{` on the line, when they are a name the document defined (§1.3). **[0.18]** `view`, `section` and `dimensions` open a statement and are therefore not names; **[0.20]** model source refuses them as presentation (§13.2). **[0.69]** A statement opening on a measurement, or comparing two sides by `<=` or `>=` outside every bracket, is a bound on measurements (`measured`).
 
 **[0.2] Note on a number read verbatim.** After the `:=` of a value (0.2–0.6: the `==` after a predicate's closing parenthesis, which §9.2 retired), an implementation MAY take the rest of the logical line verbatim rather than tokenizing it, and hand that text to whatever evaluates dimension expressions. This is not laziness: `3 1/2` is three and a half and `31/2` is a division, and that rule belongs to one tokenizer. Two copies of it are two rules the moment one is edited. An `==` *inside* an argument list is the pin of §4.3 and is lexed normally; the two never meet. **[0.7]** A trailing `hint(…)` ends the verbatim region, since it is a clause of the statement and not part of the number.
 

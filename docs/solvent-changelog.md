@@ -54,6 +54,15 @@ there is no cut; a corner in its knots is E080. A profile now reads up to 127 co
 and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
 plane" (#70).
 
+**[0.302] §10's `path` is retired** (#338). `path outline: ccw = a -> b ~C~ c`, a named and oriented
+traversal of points already declared, was in the specification from 0.1 and parsed by nothing. A
+contour is a chain (§6.6): bound to a name, closed by `-> close`, an arc walked clockwise by
+`arc(sense: cw)`, and carried from copy to copy by a block's body that ends mid-joint. `rev` is no
+keyword, and E011, E012 and E013 are withdrawn. No document changes. Two spellings asked for beside it
+are not added, the language having both: a line's direction from the view's `u`, which is
+`std.x angle(30deg) ab`, and a step `from:` a line or a point, which is `from: along.axes` with
+`along := std.Turned(ab.p1, ab.p2)`.
+
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
 bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and
