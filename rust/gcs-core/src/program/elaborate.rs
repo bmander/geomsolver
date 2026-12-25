@@ -183,8 +183,12 @@ pub(super) fn elaborate_in(
     walked(&mut cx, &flat.body, &deferred, &held);
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
     twins(&mut cx, &flat);
+    if entities::stated_on_curves(&mut cx.sk, &deferred, &held, false) {
+        settle_deferred(&mut cx.sk, &cx.res, &deferred, &held, &mut Vec::new());
+        views::relift(&mut cx.sk);
+    }
     place_planes(&mut cx, &deferred, &held, settled);
-    if entities::stated_on_curves(&mut cx.sk, &deferred, &held) {
+    if entities::stated_on_curves(&mut cx.sk, &deferred, &held, true) {
         // what was said of a seed was said where it was first read (`seeds`)
         settle_deferred(&mut cx.sk, &cx.res, &deferred, &held, &mut Vec::new());
     }
