@@ -399,7 +399,7 @@ sweep passed in.
 
 **A place bounded** says which part of it a point is on: `p coincident(t in (0, 1)) k` is the arc `k`
 and not the rest of its circle, `(t in (0.3, 0.7)) s` the middle of a spline, `(t >= 0) l` a ray, a
-curve's `t` in its own parameter (`t in (0deg, 90deg)`). It is a bound (below): no equation, it chooses
+curve's `t` in its own parameter (`t in (0deg, 90deg)`), a curve traced in space with it. It is a bound (below): no equation, it chooses
 the root, and where none meets it the solve fails (`bound broken: …`). In a set's body it makes the
 set: `{ p | p coincident(t in (0, 1)) k }`, which a point is `in` and, of an arc, a line touches.
 

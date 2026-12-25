@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.325] A place bounded on a curve in space** (#109). `p coincident(t in (a, b)) k` and its
+one-sided forms take a curve traced in space for `k`, a spline through points in space with it, as
+they took a curve drawn in a view: the interval, in the curve's own formal, chooses which crossing
+the contact takes, alone and in a set's body. A traced surface, whose place is two numbers, is
+refused by name (E040). Through 0.324 every traced body was E040, "not bounded yet".
+
 **[0.324] A set whose body makes an arc or an axis is drawn.** `S := { p | t := point in std.front;
 k := arc(p, t, f); t coincident l; l tangent(at: t) k }`, the centres of the arcs that touch a line
 and end at a point, is drawn as its curve from a point on it, and so is a set placed by an `axis` its

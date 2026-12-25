@@ -219,6 +219,11 @@ pub(super) fn in_space(
     if matches!(kind, CKind::AngleAbout | CKind::PerpendicularAbout) {
         return about_axis(sk, kind, args, reader);
     }
+    // a place along a curve in space is the contact's own number: nothing is read in a plane
+    let traced = |a: &Arg| matches!(a, Arg::Ent(e) if e.kind == EntKind::Traced);
+    if kind == CKind::CurvePlace && args.get(1).is_some_and(traced) {
+        return Ok(None);
+    }
     let Some(pts) = view_points(sk, kind, args) else { return Ok(None) };
     // where each point is read: its plane, or `None` for a point in space (a document gives
     // every point one or the other before a relation is read: `entities::places`)

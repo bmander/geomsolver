@@ -257,3 +257,94 @@ o distance({v}mm, along: v) q
     broken(&text("t in (0.55, 0.6)", 8.0));
     solved(&text("t in (0.55, 0.6)", 6.0));
 }
+
+/// A spline through space crossing `std.front`'s plane at its ends and its middle, `q` in the
+/// plane `decl` puts it in.
+fn space_spline(decl: &str, rest: &str) -> String {
+    format!("unit mm
+use std
+a := point
+b := point hint((10, 60, 10))
+c := point hint((30, -60, 20))
+d := point hint((40, 0, 30))
+fix((0, 0, 0)) a
+fix((10, 60, 10)) b
+fix((30, -60, 20)) c
+fix((40, 0, 30)) d
+k := spline(a, b, c, d)
+{decl}
+{rest}")
+}
+
+/// A curve traced in space has places as a plane one has, and the interval chooses the crossing
+/// whatever the seed is by: of a point in space, and of one drawn in a view.
+#[test]
+fn an_interval_of_a_curve_in_space_chooses_the_crossing() {
+    let place = |e: &Elaborated| {
+        let w = e.sketch.world_point(e.map.ent_named("q").unwrap().i());
+        assert!(w[1].abs() < 1e-7, "{w:?}");
+        w[0]
+    };
+    for seed in ["1", "20", "39"] {
+        let free = format!("P := plane(u: std.x, v: std.z)\nq := point hint(({seed}, 1, 15))\nq coincident P");
+        let drawn = format!("in std.front {{\n  q := point hint(({seed}, 15))\n}}");
+        for decl in [&free, &drawn] {
+            let x = |bound: &str| place(&solved(&space_spline(decl, &format!("q coincident({bound}) k\n"))));
+            assert!((x("t in (0.3, 0.7)") - 20.0).abs() < 1e-7, "{decl}");
+            assert!(x("t in (0, 0.2)").abs() < 1e-7, "{decl}");
+            assert!((x("t in (0.8, 1)") - 40.0).abs() < 1e-7, "{decl}");
+            assert!((x("t >= 0.8") - 40.0).abs() < 1e-7, "{decl}");
+            assert!(x("t <= 0.2").abs() < 1e-7, "{decl}");
+        }
+        broken(&space_spline(&free, "q coincident(t in (0.1, 0.2)) k\n"));
+    }
+}
+
+/// A stretch of a curve in space is a set as any other.
+#[test]
+fn an_interval_of_a_curve_in_space_makes_a_set() {
+    let decl = "P := plane(u: std.x, v: std.z)\nq := point hint((1, 1, 1))\nq coincident P";
+    let e = solved(&space_spline(decl, "S := { p | p coincident(t in (0.3, 0.7)) k }\nq in S\n"));
+    let w = e.sketch.world_point(e.map.ent_named("q").unwrap().i());
+    assert!((w[0] - 20.0).abs() < 1e-7, "{w:?}");
+}
+
+/// A traced curve's place is its formal, an angle in degrees; a surface's place is two numbers,
+/// and an interval of it is refused by name.
+#[test]
+fn a_traced_bodys_interval_is_along_a_curve() {
+    let text = |over: &str, body: &str, t: &str| format!("unit mm
+use std
+component Coil(o: point, x: line, y: line, z: line, u: Angle, s: Length) {{
+  p := point hint((9mm * cos(u) + s, 9mm * sin(u), u / 36deg * 1mm))
+  o distance(9mm * cos(u) + s, along: x) p
+  o distance(9mm * sin(u), along: y) p
+  o distance(u / 36deg * 1mm, along: z) p
+}}
+o := point
+ex := point hint((1, 0, 0))
+ey := point hint((0, 1, 0))
+ez := point hint((0, 0, 1))
+fix((0, 0, 0)) o
+fix((1, 0, 0)) ex
+fix((0, 1, 0)) ey
+fix((0, 0, 1)) ez
+xl := line(o, ex)
+yl := line(o, ey)
+zl := line(o, ez)
+k := trace(Coil(o, xl, yl, zl{body}).p over {over})
+q := point hint((9, 1, 1))
+P := plane(u: std.x, v: std.z)
+q coincident P
+q coincident({t}) k
+");
+    let turn = |t: &str| {
+        let e = solved(&text("u in (0deg, 720deg)", ", s: 0mm", t));
+        e.sketch.world_point(e.map.ent_named("q").unwrap().i())[2]
+    };
+    // y = 0 at every half turn, 5 mm apart
+    assert!((turn("t in (300deg, 400deg)") - 10.0).abs() < 1e-7);
+    assert!((turn("t in (500deg, 600deg)") - 15.0).abs() < 1e-7);
+    refused(&text("(u in (0deg, 720deg), s in (0mm, 5mm))", "", "t in (0deg, 90deg)"), "E040",
+            "is a surface", "q coincident(t in (0deg, 90deg)) k");
+}
