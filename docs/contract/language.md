@@ -256,14 +256,38 @@ reading of the body and the body itself take the same image.  Every document tha
 `a_mirrored_component_may_declare_a_plane_of_its_own`,
 `a_round_meets_a_mirrored_solid_where_its_image_is`).
 
-**A named thing mirrored** ([0.238]): `b := a mirrored(front)`, a point, a line, a spline or a sheet
-(`Decl::carried` with the word `syntax::MIRRORED`), is set aside as the walk meets it and written
-out once every name is known (`flatten::reflected`): the declaration of its kind over its points'
-images, a sheet's over its rails' points', each image a point of the document given its
-representative's numbers by `program::mirrors::reflected` (`Mirror::beside`: what it is the image of
-is drawn too), so it adds no unknown and no row.  A point's image is made once, and a point a `fix`
-holds at nothing across the mirror is its own.  E112 for any other kind, in a plane's block, and in
-a body whose datums are not the world's.  Gates: `mirrored::a_point_and_a_line_are_mirrored_by_name`,
+**A named thing mirrored** ([0.238], [0.310]): `b := a mirrored(front)`, a point, a line, an arc, a
+circle, a spline, a sheet, a solid or an instance (`Decl::carried` with the word
+`syntax::MIRRORED`), is set aside as the walk meets it and written out once every name is known
+(`flatten::reflected`): the declaration of its kind over its points' images, a sheet's over its
+rails' points', each image a point of the document given its representative's numbers by
+`program::mirrors::reflected` (`Mirror::beside`: what it is the image of is drawn too), so it adds
+no unknown and no row.  A point's image is made once, and a point a `fix` holds at nothing across
+the mirror is its own.  A point in a frame's own coordinates has the same numbers in the frame's
+image, the third negated (its `u × v` runs the other way from its normal's image).  A circle's image
+is given its radius, and an arc's its radius and its sense: where the image is drawn in the plane
+itself, its axes kept, it runs the other way round (`mirrors::reflected`'s set, read by
+`entities::arcs_in_space`).  **A solid's** is a solid of its own (`Sweep::Mirrored`,
+`model::SolidDef::Mirrored`), evaluated from its source (solids.md). **An instance's image is the
+image of what it drew** (`Walk::reflect_instance`, #1056): each declaration under the instance's
+prefix, and each name under it that reaches one (a formal, a group's member, a chain's end), under
+the image's prefix, a repeated block's copies by their index. It is no instance, so it has no
+arguments to be parted from, no binding and no witness, and is refused of nothing that a mirrored
+call is refused for being given; what has no image by name (a face, a plane, a value) is left out,
+and a reference to it is E101; one that draws a curve with a rule of its own, a surface or an
+envelope is refused whole, a figure less one of its curves being another figure.  It is written once everything under the prefix is (`sheets::waits`),
+an image of an image after the image, and one of a member of an image after that.  An image of a
+reading at an instant waits for the reading to be settled, and a reading of an image not made yet is
+settled as what the image is of (`Walk::imaged_by`).  What an image
+within is drawn as is what its source is (`mirrors::roles`): scaffolding is scaffolding, and a
+feature's image is construction, no object.  The name in E112 of a mirrored call not closed is this
+form's (`flatten::bound`).  E112 for any other kind, for an instance that is or holds a mirrored
+placement, in a plane's block, and in a body whose datums are not the world's. Gates:
+`mirrored::a_point_and_a_line_are_mirrored_by_name`, `mirrored::an_instance_is_mirrored_by_name`,
+`mirrored::an_arc_mirrored_by_name_runs_over_its_reflection`,
+`mirrored::a_solid_is_mirrored_by_name`,
+`mirrored::an_image_is_of_a_reading_and_a_reading_of_an_image`, `mirrored::what_stands_in_a_frame_is_mirrored_by_name`,
+`mirrored::a_mirrored_call_given_a_point_names_the_form_that_works`,
 `mirrored::an_image_takes_no_freedom_and_adds_none`,
 `mirrored::what_is_not_mirrored_by_name_is_refused`,
 `sheets_over_curves::a_mirrored_sheet_shares_the_points_held_on_the_mirror`.
@@ -457,6 +481,25 @@ is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.  **A pat
 none (#993)**: `a.side`, or any step past a whole face's name, on either side of an `in` is E103
 naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
 and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
+
+**Of every face of a set ([0.319], #993).** `every b in S.faces: COND` is a condition of a set of
+faces (`Cond::Every`, read by `parse_face_condition_in` alone, `every` a word only before a name).
+**It is one read, whatever it runs over** (`FaceRead::Every`, `flatten/every.rs`): what each name of
+`COND` stands for is found once for the face the set asks of, and `EveryRead::decide` goes over `S`
+to the first face that breaks it, the one rule at the seed and where the drawing solves.  So a set
+keeps a record a face and never a pair, `S`'s faces once for them all (`Expansion::every`), and its
+time is a pass over `S` a face: 406 faces against 406 is half a second, since a face's area and
+radius are read off the body once each (`BodyFaces`): a radius read afresh made it 95 s.  It is
+asked of one face of `S` first as any condition is (`values::every`, `decide`), which is where a
+mistake in it is said, over an empty `S` of the set's own face.  **It runs over what the body has**
+(`Reading::there`): a face a Boolean ate is listed by `part.faces` and passed over.  Where a solid
+it reads is not built it comes to what its faces are taken to be, one by one, as a pair is
+(`FaceRead::Fixed`).  `S` waits as a set's own faces do: on a set not made (E003 where it is the set
+itself), on a solid whose faces are not named (`Heard::unnamed`).  `.faces` is one spelling, the
+set's own first statement's: `S` alone is points wherever a name is bound over it (E103), and a set
+of points stating `parallel` or `perpendicular` of its own point is E040 at the set
+(`program::lying_points`, `SetLit::lies`): a set's body is otherwise read only where the set is
+used.  What a statement selects (W120) reads no pair of it.  Gate: `tests/faces_every.rs`.
 
 **What a face measures ([0.318], #993).** `radius(a)` and `area(a)` in a set of faces' condition,
 compared as numbers are.  `area` is read only there (`expr::OF_FACES`, `parse_face_condition_in`):
@@ -784,7 +827,11 @@ a datum standing at its frame's place read as that frame (`views::frame_of`), so
 before the drawing is solved, its place as well as its turn, and a part seated in a seated part
 (a gearbox's rails at a table's points and headings in its base) once that part stands
 (`a_part_seated_in_another_frame_starts_where_its_seat_puts_it`,
-`parts_seated_in_a_seated_part_start_where_they_stand`). **A part mated by relations on what it
+`parts_seated_in_a_seated_part_start_where_they_stand`). A statement between two planes not placed
+yet, one of which the drawing places (a loft's end, its origin on a point the solve finds), waits
+until that one is placed, and where nothing places it both keep their seeds: solved there, each
+leant to the other's (`views::Drawn`, `edit_datums::sketching_on_a_lofts_end_lies_where_its_section_stands`).
+**A part mated by relations on what it
 made starts where its own solve, placed whole, puts it** (#904 A5, `program::mated`): a mate on
 its members (a gear's axis along a shaft, a pinion's square to an axis) gives nothing to seed the
 frame from before the part is solved, and the frame's six numbers are read through every point
@@ -1288,7 +1335,8 @@ before ports 0.9 s to 0.4 s.
   omits it, `commit_seeds` leaves a thread-filled slot *empty* — forcing labels on kept children
   after a gap (`decl_args`) — and diagnostics spell the kind.
   `edit::reconcile` **mints on demand**: when an appended statement must reference an anonymous
-  element (a constraint, a gauge on a fixed point — `held_refs` is the one walk `gauges` shares), a
+  element (a constraint, a gauge on a fixed point — `held_refs` is the one walk `gauges` shares, and
+  passes by the hidden point a set is read at, `SourceMap::probes`, which no gauge says), a
   real name is spliced in at that empty span, **every entity the statement made** renamed with it (a
   child by the path `program::child_names` gives its *position*) and `bind`ed `Named::Written`.
   `SourceMap::ents_made_by` (build order) is shared by `commit_seeds` and `reconcile`.  The guards

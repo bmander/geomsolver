@@ -449,13 +449,18 @@ distance to the apex, and behind it and beside it the distance to the face's own
 
 ## A point is read against a face by one drawing of its boundary
 
-**Gate:** none yet.
+**Gate:** `brep::a_point_is_placed_right_beside_an_edge_that_bends_both_ways`,
+`brep::a_small_ball_beside_a_slant_cut_bars_edge_is_combined_right`.
 
 **A point is read against a face by one drawing of its boundary** (`query::Outline`): each edge cut
-in chords until every chord's middle lies within a bar of the edge in space, carrying its `sag`, how
-far a chord strays at most. Its winding says inside only for a point clear of every edge by more
-than the sag; nearer, the side of the nearest edge says (`Located::face_place`, and `boolean`'s
-`reading`: a piece's inner points, a hole's host).
+in chords until every chord's middle and its quarter lie within a bar of the edge in space, carrying
+its `sag`, how far a chord strays there at most. The middle alone says nothing of a chord across a
+stretch that bends one way and then the other, its middle on the edge wherever the rest of it
+stands: a bar sawn aslant had its wall drawn 0.03 of its radius off the cut, and a point between the
+two was read out of the solid it was in, so a small ball there was combined with the bar as if it
+stood on the other side of its wall, a wrong solid and nothing said (#699 E). Its winding says
+inside only for a point clear of every edge by more than the sag; nearer, the side of the nearest
+edge says (`Located::face_place`, and `boolean`'s `reading`: a piece's inner points, a hole's host).
 
 ## A face's outline is drawn once to each fineness
 
