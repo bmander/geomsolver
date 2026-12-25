@@ -872,15 +872,19 @@ placement carries inside the blank; CLI test readers zero the offset.
   `rust/lib/std/sheet.sv`).  `std.sheet.Bend` is given the whole blank, a line and the two edges it
   runs between, and its `body` is the whole blank bent, so the next bend is given that and nothing is
   split by hand; with `bent: 0` it is the blank, and the flat pattern is one drawing with the part.
+  **The bends nearest what stays go first, and a bend rides on another by where its line is**: its
+  `flange` is the pattern's plane carried, and a line of the pattern is `Carried` there by the
+  interface a `Bend` satisfies as it stands (`Flange`).
   The core knows nothing of it: the strip is a face family whose corners ride the two edges, so a
   strip whose ends slant is exact, and what lies past it is the blank within half-spaces, carried.
-  **What it cannot make right it claims, and the claim fails**: a strip that is not whole sheet (a
-  hole would be filled; an inner bend made first), and sheet running on beside the bend, a flange
-  wider than its bend with it, which is undecided where it widens by a slant.  What lies past a
-  bend is told by half-spaces, which are endless across the sheet, so sheet an outer bend has
-  brought back over the line would be left behind (`back`), and a flange that passes through the
-  part would be merged with it (`clash`): both are claimed not to be, and what is lost is what they
-  come to (`a_hook_that_curls_back_over_its_own_bend_is_refuted`).
+  **All that lies past the strip goes with it**, told by the sheet's own thickness, so a flange may
+  widen past its bend; only the strip ends at the two edges.  A set cannot say *joined to*: where the
+  blank has other sheet past the line, `reach` says how far the bend takes it, and then no wider than
+  its edges.  **What it cannot make right it claims, and the claim fails**: a strip that is not whole
+  sheet (`gone`: a hole would be filled, a line left in the pattern when its sheet is bent away),
+  sheet torn from what stays (`half`, `kept`: a missing relief, an outer bend made first, a plate
+  taken with the tab in its window), and a flange that passes through the part, which would be merged
+  with it (`clash`).
   **The outside corner** (`near_corner`, `far_corner`) is where the finished sizes are given from: to
   90° where the outside faces meet, and past it the bend's farthest reach.  That is this library's
   rule, stated and not cited.  `tests/bent_sheet.rs` is the gate.

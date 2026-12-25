@@ -50,7 +50,8 @@ component Tongue(relief: Length, bent: Int = 1) {
     p3 distance(2mm, along: u) a
   }
   blank := solid(std.solids.Prism(face(outline), from: -steel.t, to: 0mm))
-  bend := std.sheet.Bend(blank, fold, right, left, angle: 90deg, r: 3mm, of: steel, bent: bent)
+  // `reach`, or it would take the plate's two shoulders, which run on past its line as well
+  bend := std.sheet.Bend(blank, fold, right, left, angle: 90deg, r: 3mm, of: steel, reach: 60mm, bent: bent)
 }
 
 component Tapered(bent: Int = 1) {

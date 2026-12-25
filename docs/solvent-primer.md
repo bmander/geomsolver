@@ -1319,7 +1319,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.sets` | `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset` (1.13); the word `on_sphere` |
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
 | `std.panels` | `Developable`, `Development` (1.14) |
-| `std.sheet` | a part cut flat and bent along lines: `Stock`, `Bend` (1.14) |
+| `std.sheet` | a part cut flat and bent along lines: `Stock`, `Bend`, `Carried` (1.14) |
 | `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
 | `std.stations` | `On`, `OnArc`, `OnSpline`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
 | `std.gears` | functions of numbers (1.6): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)`, a helical gear's transverse pressure angle |
@@ -3056,11 +3056,23 @@ two.near_corner distance(60mm, along: one.out) one.near_corner  // 60 over the f
 one.far_corner distance(25mm, along: one.out) p2                // the right one 25 high
 ```
 
-- **The line** is drawn on the blank's upper face, from its edge `left` to its edge `right`. What
-  bends is what lies on the right of the line as it runs, between those two edges: up, or with
-  `down: 1` down. `r` is the inside radius. Where the blank has more sheet between the same edges
-  farther on, past a window, `reach: 30mm` says how far the bent part goes.
-- **Order counts only where one bend's line lies on what another bends**: make the farthest out first.
+- **The line** is drawn on the blank's upper face, from its edge `left` to its edge `right`. All that
+  lies on the right of the line as it runs goes with it: up, or with `down: 1` down. `r` is the inside
+  radius. Where the blank has other sheet past the line (a plate beside a tab, two tabs in a row),
+  `reach: 30mm` is how far past the line the bend takes it, and it is then no wider than its two edges.
+- **Make the bends nearest what stays first.** One on what another has bent is made on that bend's
+  `flange`, its line carried there from the pattern, its edges the bend's own:
+
+  ```sv
+  up := std.sheet.Bend(blank, first, back, rim, angle: 90deg, r: 3mm, of: steel)
+  second_up := std.sheet.Carried(second, up)
+  over_top := std.sheet.Bend(up.body, second_up.it, up.carried_left, up.carried_right,
+                             angle: 135deg, r: 3mm, of: steel, down: 1)
+  ```
+
+  A line two bends out is carried twice: `third_up := std.sheet.Carried(third, up)`, then
+  `std.sheet.Carried(third_up.it, over_top)`. A line may be drawn on the flange instead, `in up.flange
+  { … }`, where its place is given by the bent part.
 - **The flat pattern** is the same drawing with `bent: 0`, every `body` then the blank, so `--flat`
   writes it. `fold in body.blank.near` marks a bend's line on it (above).
 - **Give the finished sizes and let the flat length follow.** `near_corner` and `far_corner` are the
@@ -3069,15 +3081,14 @@ one.far_corner distance(25mm, along: one.out) p2                // the right one
   `along: one.out`: a plain `distance` holds on either side of a corner, and may settle on the wrong
   one. Past 90° the outside faces meet beyond the part, so the corner there is the bend's farthest
   reach, `r + t` past where the bend begins.
-- **What is refused** is a claim that fails, with a figure: a hole or a notch across a bend, or an
-  inner bend made before an outer one (`volume(…) gone`), and sheet that runs on beside a bend with
-  no relief past the line (`half clear(0mm) kept`). So is sheet that comes back over a later bend's
-  line, or through the part, as each bend is made in turn (`back`, `clash`): a hook of three bends or
-  more that curls under itself, whose end would be lost. The edges a bend runs between are straight.
-- **Not built yet:** a hole through a bend, and a flange that widens past its bend, whose part beyond
-  the two edges stays behind (`half clear(0mm) kept` is then broken or undecided, not kept).
+- **What is refused** is a claim that fails, with a figure: a hole or a notch across a bend, or a line
+  left in the pattern when its sheet has been bent away (`volume(…) gone`); sheet that would be torn, for
+  want of a relief or of `reach`, or by an outer bend made before an inner (`half clear(0.01mm)
+  kept`); and a flange that passes through the part, even on the way (`volume(…) clash`). The edges a
+  bend runs between are straight.
+- **Not built yet:** a hole through a bend.
 
-`rust/examples/sheet/` has a bracket, a step and a hem, a tongue between reliefs, and a half plate
+`rust/examples/sheet/` has a bracket, a hook that curls under itself, a step and a hem, a tongue between reliefs, and a half plate
 with a flange, an ear and a tab in a window, mirrored: `tab.body mirrored(side)`.
 
 #### Materials

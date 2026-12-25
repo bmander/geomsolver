@@ -7,9 +7,13 @@ keep the spellings of their day.
 **[0.357] A part cut flat and bent.** `std.sheet`: `std.sheet.Bend(blank, fold, left, right, angle:
 90deg, r: 3mm, of: steel)` is `blank` bent about the line `fold` between its edges `left` and
 `right`, its `body` the whole blank with that bend in it, given to the next bend; with `bent: 0` it
-is the blank, the flat pattern. The part's finished sizes are distances from `near_corner` and
-`far_corner`, and the flat length follows. It claims that the strip it bends is whole sheet and that
-none runs on beside it. A library module: no syntax is added (#1552). A body holding a bend, a
+is the blank, the flat pattern. The bends nearest what stays are made first, and one on what another
+has bent is made on that bend's `flange`, its line the pattern's, `std.sheet.Carried(fold, one)`, or
+drawn there. All past the line goes with it, or as far as `reach`. The part's finished sizes are distances from `near_corner` and
+`far_corner`, and the flat length follows. It claims that the strip it bends is whole sheet, that
+nothing is torn, and that no flange passes through the part. A library module: no syntax is added
+(#1552). W113 is no longer said of a point carried by a motion (`a coincident b at(under: g) 0deg`),
+which has no form in the plane. A body holding a bend, a
 thread or a loft is mirrored, `body mirrored(side)`, where it was refused.
 
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel

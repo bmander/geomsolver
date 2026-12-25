@@ -205,7 +205,8 @@ pub(crate) fn lying(sk: &Sketch) -> std::collections::BTreeMap<(usize, usize), V
 /// frame's own datum (`std.front` read in an instance's body) at its frame's, named as the
 /// document reads it (`crank.std.front`), never inside `std`.  A relation that places an
 /// instance (`Seats`) is none: a mate is read in space however its planes come out, and has no
-/// form in the plane to write instead (#1374).
+/// form in the plane to write instead (#1374).  Nor is a point carried by a motion (`a coincident b
+/// at(under: g) τ`): it is turned in space whatever `τ` comes to, `0deg` among them (#1552).
 pub(crate) fn coplanar(sk: &Sketch, map: &SourceMap, place: &super::refused::Placing)
     -> Vec<Diag> {
     use std::collections::BTreeMap;
@@ -217,7 +218,8 @@ pub(crate) fn coplanar(sk: &Sketch, map: &SourceMap, place: &super::refused::Pla
     let mut said: BTreeSet<usize> = BTreeSet::new();
     let seats = Seats::read(sk, map);
     let across = pairs.into_iter()
-        .filter(|(_, by)| by.iter().any(|c| !seats.placed_by(c)))
+        .filter(|(_, by)| by.iter()
+            .any(|c| !seats.placed_by(c) && c.motion_reading().is_none()))
         .map(|(pair, _)| pair);
     // each frame's own datum (#542), by the frame it is of and its name in `FrameDatums`
     let datums: BTreeMap<usize, (usize, &str)> = map.keys()

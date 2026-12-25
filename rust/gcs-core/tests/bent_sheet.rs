@@ -1,7 +1,8 @@
 //! **`std.sheet`** (#1552): a part cut flat from sheet and bent.  The documents of
 //! `rust/examples/sheet/` each held to the closed forms their comments give, bent and flat; the
 //! outside corner the finished sizes are given from, at bends to 90° and past it; and what a bend
-//! refuses to pass — a hole across it, sheet that runs on beside it, an inner bend made first.
+//! refuses to pass — a hole across it, sheet that would be torn, an outer bend made first, a line left
+//! where its sheet was, a flange through the part.
 
 use crate::common::{at, built, solid_named, text::solved};
 use gcs_core::brep::props;
@@ -10,6 +11,7 @@ use std::f64::consts::PI;
 
 const BRACKET: &str = include_str!("../../examples/sheet/bracket.sv");
 const CHASSIS: &str = include_str!("../../examples/sheet/chassis.sv");
+const HOOK: &str = include_str!("../../examples/sheet/hook.sv");
 const STEP: &str = include_str!("../../examples/sheet/step_and_hem.sv");
 const TONGUE: &str = include_str!("../../examples/sheet/tongue.sv");
 
@@ -32,16 +34,25 @@ fn judged(e: &Elaborated) -> Vec<(String, Option<bool>)> {
     gcs_core::diagnose::judge_solids(&e.sketch).into_iter().map(|v| (v.text().to_string(), v.holds())).collect()
 }
 
-/// What each volume claimed of a bend's strip comes to, as the report says it.
-fn strips(e: &Elaborated) -> Vec<String> {
+/// What each volume claimed of a bend comes to, as the report says it: what its strip lacks of whole
+/// sheet, and what its flange shares with the rest.
+fn volumes(e: &Elaborated) -> Vec<String> {
     gcs_core::report::measure_answers(&e.sketch, &e.measures).into_iter().map(|a| a.text)
-        .filter(|l| l.contains(" gone")).collect()
+        .filter(|l| l.contains(" gone") || l.contains(" clash")).collect()
 }
+
+/// The claims of `what` (`gone`, `clash`) that are refuted.
+fn refuted(e: &Elaborated, what: &str) -> usize {
+    volumes(e).iter().filter(|l| l.contains(what) && l.ends_with("refuted")).count()
+}
+
+/// The clearances that do not hold.
+fn torn(e: &Elaborated) -> usize { judged(e).iter().filter(|v| v.1 == Some(false)).count() }
 
 /// Every claim of `e` holds.
 #[track_caller]
 fn sound(e: &Elaborated) {
-    let (j, s) = (judged(e), strips(e));
+    let (j, s) = (judged(e), volumes(e));
     assert!(!j.is_empty() && j.iter().all(|v| v.1 == Some(true)), "{j:?}");
     assert!(!s.is_empty() && s.iter().all(|l| l.ends_with("kept")), "{s:?}");
 }
@@ -104,8 +115,8 @@ fn a_step_and_a_hem_hold_their_closed_forms() {
     let e = solved(STEP);
     sound(&e);
     let flat = 80.0 * 20.0 * T;
-    holds(&e, "stepped.near.body", flat + 2.0 * gained(90.0, 20.0));
-    holds(&e, "hemmed.near.body", flat + gained(90.0, 20.0) + gained(180.0, 20.0));
+    holds(&e, "stepped.far.body", flat + 2.0 * gained(90.0, 20.0));
+    holds(&e, "hemmed.far.body", flat + gained(90.0, 20.0) + gained(180.0, 20.0));
 }
 
 /// A tongue between two reliefs, and a tapered one whose bend's ends slant.
@@ -169,8 +180,7 @@ fn a_hole_through_a_bend_is_refuted() {
         .replace("    a coincident front\n", "    a_ := point hint((28, 0))\n    a_ coincident right_fold\n    \
                   std.top.origin distance(0mm, along: v) a_\n    a coincident front\n");
     assert_ne!(src, BRACKET);
-    let s = strips(&solved(&src));
-    assert_eq!(s.iter().filter(|l| l.ends_with("refuted")).count(), 2, "one in each instance: {s:?}");
+    assert_eq!(refuted(&solved(&src), " gone"), 2, "one in each instance");
 }
 
 /// Sheet that runs on beside a bend is refuted, whatever else is bent: a tongue with no relief.
@@ -179,66 +189,103 @@ fn a_missing_relief_is_refuted() {
     // the bend's line 2 past the slots' ends, where it was 2 short of them
     let src = TONGUE.replace("p3 distance(2mm, along: u) a", "p3 distance(-2mm, along: u) a");
     assert_ne!(src, TONGUE);
-    let j = judged(&solved(&src));
-    assert_eq!(j.iter().filter(|v| v.1 == Some(false)).count(), 1, "the tongue's alone: {j:?}");
+    assert_eq!(torn(&solved(&src)), 1, "the tongue's alone");
 }
 
-/// An inner bend made before the one on what it bends is refuted.
+/// The blank's own bends, one after another on a strip `long` from the origin: each its line's place
+/// along it, its angle and whether it goes down, the nearest what stays (`x = 0`) first.
+fn curl(long: f64, bends: &[(f64, f64, i32)]) -> Elaborated {
+    let (mut lines, mut made) = (String::new(), String::new());
+    for (i, (x, deg, down)) in bends.iter().enumerate() {
+        lines += &format!("  a{i} := point hint(({x}, 0))\n  b{i} := point hint(({x}, 20))\n  a{i} coincident front\n  \
+            b{i} coincident back\n  p1 distance({x}mm, along: u) a{i}\n  fold{i} := vertical line(a{i}, b{i})\n");
+        let mut fold = format!("fold{i}");
+        for k in 0..i {
+            made += &format!("on{i}_{k} := std.sheet.Carried({fold}, n{k})\n");
+            fold = format!("on{i}_{k}.it");
+        }
+        let (blank, left, right) = match i {
+            0 => ("blank".to_string(), "front".to_string(), "back".to_string()),
+            _ => (format!("n{}.body", i - 1), format!("n{}.carried_left", i - 1), format!("n{}.carried_right", i - 1)),
+        };
+        made += &format!("n{i} := std.sheet.Bend({blank}, {fold}, {left}, {right}, angle: {deg}deg, r: 3mm, of: steel, down: {down})\n");
+    }
+    solved(&format!("unit mm\nuse std\nuse std.solids\nuse std.place (horizontal, vertical)\nuse std.sheet\n\
+        steel := {{t: 2mm, k: 0.44}}\nin std.top {{\n  p1 := point hint((0, 0))\n  p2 := point hint(({long}, 0))\n  \
+        p3 := point hint(({long}, 20))\n  p4 := point hint((0, 20))\n  p1 coincident std.top.origin\n  \
+        outline := horizontal (front := line(p1, p2)) -> vertical (tip := line(p2, p3)) -> \
+        horizontal (back := line(p3, p4)) -> vertical (root := line(p4, p1)) -> close\n  \
+        length({long}mm) front\n  length(20mm) root\n{lines}}}\n\
+        blank := solid(std.solids.Prism(face(outline), from: -steel.t, to: 0mm))\n{made}"))
+}
+
+/// Three bends, the last curled back under the first, lose nothing, and the flat pattern is the sheet.
+#[test]
+fn a_hook_that_curls_back_under_itself_holds_its_closed_form() {
+    let e = solved(HOOK);
+    sound(&e);
+    let flat = 80.0 * 20.0 * T;
+    holds(&e, "flat.under.body", flat);
+    holds(&e, "hook.under.body", flat + gained(90.0 + 135.0 + 100.0, 20.0));
+}
+
+/// **No warning is said of a bend's own planes**, bent or flat, one on another: the author could not
+/// act on it.
+#[test]
+fn a_bend_on_a_bend_warns_of_nothing() {
+    for src in [HOOK, BRACKET, STEP] {
+        let e = solved(src);
+        let said = gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program);
+        assert!(said.is_empty(), "{said:?}");
+    }
+}
+
+/// A flange that passes through the web it is bent from is refuted.
+#[test]
+fn a_flange_through_the_part_is_refuted() {
+    let e = curl(110.0, &[(50.0, 90.0, 0), (65.0, 90.0, 0), (80.0, 90.0, 0)]);
+    assert_eq!((refuted(&e, " clash"), refuted(&e, " gone")), (1, 0), "{:?}", volumes(&e));
+}
+
+/// An outer bend made before the inner one, by its place in the pattern, is refuted.
 #[test]
 fn bends_in_the_wrong_order_are_refuted() {
-    let src = STEP.replace("Bend(blank, second", "Bend(near.body, second").replace("Bend(far.body, first", "Bend(blank, first");
+    let src = STEP.replace("std.sheet.Bend(near.body, second_up.it, near.carried_left, near.carried_right",
+                           "std.sheet.Bend(blank, second, front, back")
+        .replace("std.sheet.Bend(blank, first, front, back", "std.sheet.Bend(far.body, first, front, back");
     assert_ne!(src, STEP);
-    let s = strips(&solved(&src));
-    assert_eq!(s.iter().filter(|l| l.ends_with("refuted")).count(), 2, "each strip's outer bend: {s:?}");
+    assert_eq!(torn(&solved(&src)), 2, "each strip's inner bend");
 }
 
-/// A hook whose outer bends curl it back over its inner bend's line is refuted, as each bend is made:
-/// the sheet the body is short of its closed form by is what `back` and `clash` say it is.
-/// (Its edges are named `left` and `right`, which the words of the library's own text do not read.)
+/// An outer bend whose line is left in the pattern, where its sheet no longer is, is refuted.
 #[test]
-fn a_hook_that_curls_back_over_its_own_bend_is_refuted() {
-    let bends = [(20.0, 100.0, 1), (35.0, 135.0, 1), (52.0, 90.0, 0)];
-    let (mut lines, mut made) = (String::new(), String::new());
-    let mut blank = "blank".to_string();
-    for (i, (y, deg, down)) in bends.iter().enumerate() {
-        lines += &format!("
-  a{i} := point hint((0, {y}))
-  b{i} := point hint((20, {y}))
-  a{i} coincident left
-  b{i} coincident right
-  p0 distance({y}mm, along: v) a{i}
-  fold{i} := horizontal line(a{i}, b{i})");
-        made += &format!("
-n{i} := std.sheet.Bend({blank}, fold{i}, left, right, angle: {deg}deg, r: 3mm, of: steel, down: {down})");
-        blank = format!("n{i}.body");
-    }
-    let e = solved(&format!("unit mm
-use std
-use std.solids
-use std.sheet
-use std.place (horizontal, vertical)
-steel := {{t: 2mm, k: 0.44}}
-in std.top {{
-  p0 := point hint((0, 0))
-  p1 := point hint((20, 0))
-  p2 := point hint((20, 80))
-  p3 := point hint((0, 80))
-  p0 coincident std.top.origin
-  horizontal (tip := line(p0, p1)) -> vertical (right := line(p1, p2)) ->
-    horizontal (root := line(p2, p3)) -> vertical (left := line(p3, p0)) -> close
-  length(20mm) tip
-  length(80mm) right{lines}
-}}
-blank := solid(std.solids.Prism(face(tip, right, root, left), from: -steel.t, to: 0mm)){made}
-"));
-    let want = 20.0 * 80.0 * T + bends.iter().map(|b| gained(b.1, 20.0)).sum::<f64>();
-    let short = want - props::volume(&built(&e, "n2.body").0.solid);
-    let said = |what: &str| gcs_core::report::measure_answers(&e.sketch, &e.measures).into_iter()
-        .map(|a| a.text).filter(|l| l.contains(what) && l.ends_with("refuted")).collect::<Vec<_>>();
-    let lost: f64 = [" back: ", " clash: "].iter().map(|w| {
-        let l = said(w);
-        assert_eq!(l.len(), 1, "{w}: {l:?}");
-        l[0].split_once(w).unwrap().1.split(' ').next().unwrap().parse::<f64>().unwrap()
-    }).sum();
-    assert!((short - lost).abs() < 1e-2 && lost > 400.0, "short {short}, said {lost}");
+fn a_line_left_in_the_pattern_is_refuted() {
+    let src = STEP.replace("std.sheet.Bend(near.body, second_up.it, near.carried_left, near.carried_right",
+                           "std.sheet.Bend(near.body, second, front, back");
+    assert_ne!(src, STEP);
+    assert_eq!(refuted(&solved(&src), " gone"), 2, "each strip's outer bend");
+}
+
+/// A tab in a window whose bend is not told how far to take tears the plate past the window with it.
+#[test]
+fn a_tab_with_no_reach_is_refuted() {
+    let src = CHASSIS.replace(", reach: 30mm", "");
+    assert_ne!(src, CHASSIS);
+    assert_eq!(torn(&solved(&src)), 2, "the tab's, bent and flat");
+}
+
+/// A flange that widens past its bend goes whole, with no number said of it: an edge that leans out
+/// past the line beyond the relief, 20 wide at the bend and 30 at its end.
+#[test]
+fn a_flange_wider_than_its_bend_goes_whole() {
+    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.place (horizontal, vertical)\nuse std.sheet\n\
+        steel := {t: 2mm, k: 0.44}\nin std.top {\n  p1 := point\n  p2 := point\n  p3 := point\n  p4 := point\n  \
+        p5 := point\n  p6 := point\n  fix((0, 0)) p1\n  fix((30, 0)) p2\n  fix((60, -10)) p3\n  fix((60, 20)) p4\n  \
+        fix((0, 20)) p5\n  fix((26, 0)) p6\n  root := line(p5, p1)\n  front := line(p1, p2)\n  lean := line(p2, p3)\n  \
+        tip := line(p3, p4)\n  back := line(p4, p5)\n  a := point hint((26, 0))\n  b := point hint((26, 20))\n  \
+        a coincident p6\n  b coincident back\n  fold := vertical line(a, b)\n}\n\
+        blank := solid(std.solids.Prism(face(front, lean, tip, back, root), from: -2mm, to: 0mm))\n\
+        bend := std.sheet.Bend(blank, fold, front, back, angle: 90deg, r: 3mm, of: steel)\n");
+    sound(&e);
+    holds(&e, "bend.body", (60.0 * 20.0 + 30.0 * 10.0 / 2.0) * T + gained(90.0, 20.0));
 }
