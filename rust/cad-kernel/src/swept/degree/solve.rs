@@ -282,6 +282,16 @@ impl Envelope<'_> {
         Some((p, a, b, vel, [du, dv, dt]))
     }
 
+    /// Whether a contact is at rest: its velocity `w` along the normal `n` is
+    /// `g / |n|`, and the Newton step it still asks for is `step` (mm). The
+    /// speed is a difference of products near `|w|`, so below their rounding
+    /// its digits are noise and a converged solve would only draw them again.
+    /// There the step it asks for has to be within the spatial tolerance.
+    pub(super) fn at_rest(&self, g: f64, n: V, w: V, step: f64) -> bool {
+        let g = g.abs() / norm(n);
+        g < self.tol || g < 1e-10 * norm(w) && step < self.tol
+    }
+
     // The hit at a solution, where the source has a boundary of the sweep.
     // Otherwise whether that is plain, or for all we know another start may
     // round to a hit there.
@@ -524,9 +534,11 @@ impl Envelope<'_> {
             if det == 0. || !det.is_finite() {
                 return None;
             }
-            if residual[0].abs() + residual[1].abs() < self.tol
-                && residual[2].abs() < self.tol * norm(n)
-            {
+            let rest = || {
+                let [u, v, t] = change.map(|c| (c / det).abs());
+                self.at_rest(residual[2], n, w, u * norm(a) + v * norm(b) + t * norm(w))
+            };
+            if residual[0].abs() + residual[1].abs() < self.tol && (residual[2] == 0. || rest()) {
                 let hit = self.accept(seed.g, x, m, (p, a, b, w, grad), line);
                 if matches!(hit, Err(true)) {
                     spurious.borrow_mut().push((seed.g, x));
@@ -612,6 +624,23 @@ mod tests {
         assert_eq!(stops(&[[-0.7, 0.4], [-0.2, 3e-2], [-0.1, 6e-4]]), None);
         assert_eq!(stops(&[[-0.7, 0.4], [-1e-8, 3e-2], [-1e-8, 6e-4]]), None);
         assert_eq!(stops(&[[-0.7, 0.4], [-0.2, 3e-2], [0.2, 6e-4]]), None);
+    }
+
+    // A normal speed at the rounding of its own terms counts as none only
+    // where the place it leaves open is within the spatial tolerance.
+    #[test]
+    fn a_contact_rests_once_its_speed_is_rounding_and_its_step_is_nothing() {
+        let tool = crate::build::block([-100.; 3], [100.; 3]).unwrap();
+        let along = [[0.; 3], [70., 0., 0.], [140., 0., 0.], [200., 0., 0.]];
+        let path = Trajectory::bezier_tumble([0.; 3], along, [0.; 3]).unwrap();
+        let env = Envelope::new(&tool, &path, [0., 1.], 8).unwrap();
+        let (n, w) = ([0., 0., 3.], [200., 0., 0.]);
+        let noise = 1e-9 * norm(n);
+        assert!(noise > env.tol * norm(n));
+        assert!(env.at_rest(noise, n, w, 1e-13) && env.at_rest(-noise, n, w, 1e-13));
+        assert!(!env.at_rest(noise, n, w, 1e-6));
+        assert!(!env.at_rest(1e-6 * norm(n), n, w, 1e-13));
+        assert!(env.at_rest(0.5 * env.tol * norm(n), n, w, 1.));
     }
 
     // Every start of a cell whose edge ends beside the line, against Newton's

@@ -1568,6 +1568,19 @@ boundary back through the motion and measure how far outside the boat they
 stay ([`swept_check`](../examples/swept_check.rs)). Now the ridges are
 there, and the worst sample of that face is off by 0.017 µm.
 
+**What closing hung on.** For a long time a change in the last digit of the
+boat could open the trims, and `main`'s rebuilt boat did. The contact solve
+asked for a normal speed under 3.8e-11 mm, where the speeds it is the
+difference of are 200 mm and round to 1e-10. A solve that had converged drew
+its last digits again until they fell under, or gave up after 16 steps, and a
+short hidden stretch was then left in. Now such a speed counts as none once
+the step it still asks for is within the spatial tolerance
+(`Envelope::at_rest`). On that boat the first pass leaves 6 open ends instead
+of 16. Division hung on something like it: it judged where to part a region
+by 160 of its stations, and missed a corner where the sheet turns over within
+twenty of 2,700. The sample now takes in the worst of all of them until none
+is worse (`chart::margin`).
+
 A closed shell can also have faces no one can use. Each edge was used once
 each way while at eleven places a loop crossed itself by more than its
 edges' tolerance, by 2.9 µm at the widest. The kernel's mesher and its STEP

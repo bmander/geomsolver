@@ -179,15 +179,13 @@ impl Envelope<'_> {
             }
             let du = (h * gt - g * ht) / det;
             let dt = (g * hu - h * gu) / det;
-            // g/|n| is speed, not distance. Near short spline spans
-            // its last digits can oscillate even after convergence.
-            // Bound both contributions to the spatial Newton step
-            // separately and require an independent angular check.
+            // Near short spline spans a smooth join is held to a wider
+            // step, under the same angular check.
+            let step = du.abs() * norm(xu) + dt.abs() * norm(xt);
             let small_step = (other.is_some() || section.is_some())
                 && g.abs() < 1e-10 * norm(n) * norm(w)
-                && du.abs() * norm(xu) + dt.abs() * norm(xt)
-                    < crate::geom::tolerance(self.size) * 0.01;
-            if h.abs() < self.tol && (g.abs() < self.tol * norm(n) || small_step) {
+                && step < crate::geom::tolerance(self.size) * 0.01;
+            if h.abs() < self.tol && (self.at_rest(g, n, w, step) || small_step) {
                 let normal = scale(unit(m.vector(n)), if f.reversed { -1. } else { 1. });
                 let gap = norm(sub(p, q));
                 if gap > e.tol().max(self.source_threshold()) {
@@ -300,7 +298,10 @@ impl Envelope<'_> {
             if !det.is_finite() || det == 0. {
                 return Ok(None);
             }
-            if h.abs() < self.tol && g.abs() < self.tol * norm(n) {
+            let du = (h * gv - g * hv) / det;
+            let dv = (g * hu - h * gu) / det;
+            let step = du.abs() * norm(fu) + dv.abs() * norm(fv);
+            if h.abs() < self.tol && self.at_rest(g, n, w, step) {
                 if !dom.contains(self.tool, j, [u, v]) {
                     return Ok(None);
                 }
@@ -323,8 +324,8 @@ impl Envelope<'_> {
                     tangent,
                 }));
             }
-            u -= (h * gv - g * hv) / det;
-            v -= (g * hu - h * gu) / det;
+            u -= du;
+            v -= dv;
             let mut args = [u, v, t];
             self.unwrap_face(j, &mut args);
             [u, v, _] = args;

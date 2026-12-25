@@ -347,7 +347,27 @@ impl Envelope<'_> {
             let r = sub(m.point(p), n.point(q));
             let normal = cross(x, y);
             let f = dot(w, normal);
-            if norm(r) < self.tol && f.abs() < self.tol * norm(normal) {
+            let cols = [
+                m.vector(x),
+                m.vector(y),
+                sub(m.vector(w), n.vector(vel)),
+                scale(n.vector(v), -1.),
+            ];
+            let mut mat: [[f64; 4]; 4] = std::array::from_fn(|r| {
+                std::array::from_fn(|k| {
+                    if r == 3 {
+                        [g[0], g[1], g[2], 0.][k]
+                    } else {
+                        cols[k][r]
+                    }
+                })
+            });
+            let mut step = [r[0], r[1], r[2], f];
+            if !lu_solve(4, mat.as_flattened_mut(), &mut step) {
+                return None;
+            }
+            let moved = step[0].abs() * norm(x) + step[1].abs() * norm(y) + step[2].abs() * norm(w);
+            if norm(r) < self.tol && self.at_rest(f, normal, w, moved) {
                 if !self.domains[j].contains(self.tool, j, [a, b]) {
                     return None;
                 }
@@ -372,25 +392,6 @@ impl Envelope<'_> {
                     tangent,
                     kind: Crossing,
                 });
-            }
-            let cols = [
-                m.vector(x),
-                m.vector(y),
-                sub(m.vector(w), n.vector(vel)),
-                scale(n.vector(v), -1.),
-            ];
-            let mut mat: [[f64; 4]; 4] = std::array::from_fn(|r| {
-                std::array::from_fn(|k| {
-                    if r == 3 {
-                        [g[0], g[1], g[2], 0.][k]
-                    } else {
-                        cols[k][r]
-                    }
-                })
-            });
-            let mut step = [r[0], r[1], r[2], f];
-            if !lu_solve(4, mat.as_flattened_mut(), &mut step) {
-                return None;
             }
             a -= step[0];
             b -= step[1];

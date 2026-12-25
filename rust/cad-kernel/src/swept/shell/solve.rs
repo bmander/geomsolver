@@ -661,9 +661,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     for (n, c, f) in levels {
         let h: Vec<f64> = args.iter().map(|x| (0..3).map(|k| n[k] * x[k] * size[k]).sum()).collect();
         let pick = |up: bool| -> Vec<V> {
-            let all: Vec<V> = h.iter().zip(&grads).filter(|(h, _)| (**h > c) == up).map(|x| *x.1).collect();
-            let k = all.len().div_ceil(160).max(1);
-            all.into_iter().step_by(k).collect()
+            h.iter().zip(&grads).filter(|(h, _)| (**h > c) == up).map(|x| *x.1).collect()
         };
         let (a, b) = (pick(false), pick(true));
         if a.len().min(b.len()) < 3 {
@@ -679,7 +677,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
                 let k = side().filter(|&i| bent[i]).count() as f64;
                 bad += 2. * k * (count - k) / count;
                 if k > 0. {
-                    let w: Vec<V> = side().filter(|&i| rates[i] > PINCH).filter_map(|i| normalised(flat[i].normal)).step_by((count as usize / 160).max(1)).collect();
+                    let w: Vec<V> = side().filter(|&i| rates[i] > PINCH).filter_map(|i| normalised(flat[i].normal)).collect();
                     seen = seen.min(chart::margin(&w));
                 }
             }

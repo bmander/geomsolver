@@ -315,14 +315,10 @@ impl Envelope<'_> {
             {
                 return None;
             }
-            // On short spline spans normal speed can jitter at roundoff.
-            // Also accept a small angular residual when both parts of
-            // the correction independently fit the spatial tolerance.
             let step_u = (g * ht - grad[2] * h) / det;
             let step_t = (grad[j] * h - g * hu) / det;
-            let stationary = g.abs() <= 1e-10 * norm(n) * norm(w)
-                && norm([du, dv][j]) * step_u.abs() + norm(w) * step_t.abs() <= self.tol;
-            if (g.abs() <= self.tol * norm(n) || stationary)
+            let step = norm([du, dv][j]) * step_u.abs() + norm(w) * step_t.abs();
+            if self.at_rest(g, n, w, step)
                 && h.abs() <= self.tol
                 && norm(sub(x, b.point)) <= 8. * self.tol
             {

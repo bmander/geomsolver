@@ -188,12 +188,22 @@ fn snug(points: &[V], x: V, y: V) -> V {
 }
 
 /// The largest least alignment of one direction with all of these unit
-/// gradients. Negative where no projection carries them.
+/// gradients. Negative where no projection carries them. It is found from a
+/// sample, which takes in the worst of all of them until none is worse: a
+/// sheet that curls within a few stations of a corner has no chart either.
 pub fn margin(grads: &[V]) -> f64 {
     if grads.is_empty() {
         return -1.;
     }
-    direction(grads).map_or_else(|| best_of_none(grads), |b| b.0)
+    let mut some: Vec<V> = grads.iter().copied().step_by(grads.len().div_ceil(160)).collect();
+    loop {
+        let Some((m, e)) = direction(&some) else { return best_of_none(&some) };
+        let (least, worst) = grads.iter().map(|g| (dot(*g, e), *g)).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+        if least > m - 1e-3 || some.contains(&worst) {
+            return least;
+        }
+        some.push(worst);
+    }
 }
 
 /// Candidate charts for closed material loops of a face contact.
@@ -354,4 +364,26 @@ fn the_best_direction_is_that_of_the_hull_nearest_the_origin() {
     let both: Vec<V> = ring(0.3).into_iter().chain(ring(-0.3)).collect();
     assert!(direction(&both).is_none() && margin(&both) <= 0.);
     assert!(across_axis(&ring(0.3), [1., 0., 0.]).is_some_and(|(m, d)| (m - 0.3).abs() < 1e-9 && d[0] == 0.));
+}
+
+// Three stations in a thousand turn the other way, none of them among those
+// the sample starts from.
+#[test]
+fn a_few_stations_that_turn_over_leave_no_margin() {
+    let mut grads: Vec<V> = (0..1000)
+        .map(|i| {
+            let a = i as f64 * 2.4;
+            unit([0.1 * a.cos(), 0.1 * a.sin(), 1.])
+        })
+        .collect();
+    let whole = margin(&grads);
+    assert!(whole > 0.99, "{whole}");
+    for g in &mut grads[1..4] {
+        g[2] = -g[2];
+    }
+    assert!(margin(&grads) <= 0.);
+    // One leaning far leaves what the whole of them leaves.
+    grads[1..4].iter_mut().for_each(|g| *g = unit([1., 0., 0.4]));
+    let most = direction(&grads).unwrap().0;
+    assert!((margin(&grads) - most).abs() < 2e-3, "{} {most}", margin(&grads));
 }

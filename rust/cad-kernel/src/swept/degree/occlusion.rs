@@ -515,18 +515,17 @@ impl Envelope<'_> {
         let hidden = |i: usize| {
             let p = add(l.point, scale(v, i as f64 / 8.));
             let h = if i < 4 { l.sides } else { r.sides };
-            let s = match l.kind {
-                Boundary | Cap | Tangent => self.material_station(l.kind, h, p).or_else(|| {
-                    // The opposite end gives a different transverse
-                    // plane for the same material branch.
-                    let other = if i < 4 { r.sides } else { l.sides };
-                    self.material_station(l.kind, other, p)
-                })?,
+            // The opposite end gives a different transverse plane for the
+            // same branch.
+            let other = if i < 4 { r.sides } else { l.sides };
+            let station = |h: [Hit; 2]| match l.kind {
+                Boundary | Cap | Tangent => self.material_station(l.kind, h, p),
                 SeamKind::Crossing => {
-                    self.untrimmed_crossing(h, p, normalised(cross(h[0].normal, h[1].normal))?)?
+                    self.untrimmed_crossing(h, p, normalised(cross(h[0].normal, h[1].normal))?)
                 }
-                _ => return None,
+                _ => None,
             };
+            let s = station(h).or_else(|| station(other))?;
 
             if norm(sub(s.point, p)) > norm(v) * 0.05 {
                 return None;

@@ -175,7 +175,8 @@ impl Envelope<'_> {
                 }
                 sign = Some(g[k] > 0.);
                 let delta = speed / g[k];
-                if speed.abs() < self.tol * norm(n) && delta.abs() * norm([x, y][k]) < self.tol {
+                let step = delta.abs() * norm([x, y][k]);
+                if self.at_rest(speed, n, w, step) && step < self.tol {
                     let point = m.point(p);
                     let normal = scale(normalised(m.vector(n))?, out);
                     let tangent = normalised(m.vector(sub(scale(x, g[1]), scale(y, g[0]))))?;
