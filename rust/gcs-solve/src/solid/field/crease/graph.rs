@@ -1,7 +1,7 @@
 //! What the traced creases make together: where a trace walks onto another, a crease split at
 //! a T, the corners their ends share, and the feature curves they come to.
 use super::{Crease,CreaseOptions,CreaseSource,End,P,SYMMETRY_VERTICES,creases_under,seeds};
-use crate::space::{distance,closest_on_segment,segment_distance};
+use crate::space::{cross,distance,dot,lerp,norm,sub,closest_on_segment,segment_distance};
 
 /// Run after the ends are welded (`features`), so what is split in is the corner as it will stand.
 /// Every crease end lying on another crease's middle — a T, where a crease meets one that runs on
@@ -9,7 +9,7 @@ use crate::space::{distance,closest_on_segment,segment_distance};
 /// where the crease between those pieces reaches it) — splits that other crease at the end's exact
 /// point, which protection then takes as the corner the two share. Ends near another's end are the
 /// weld's; one merely near another's end, past the weld, still splits it, beside that end.
-fn junctions(creases: &mut Vec<Crease>,within: f64) {
+fn junctions(creases: &mut Vec<Crease>,within: f64,welded: f64) {
     let mut i = 0;
     while i < creases.len() {
         if !creases[i].closed {
@@ -35,10 +35,77 @@ fn junctions(creases: &mut Vec<Crease>,within: f64) {
                     Some(Act::Split(k)) => split(creases,k,at),
                     None => {}
                 }
+                // and every other crease running on through the corner, however many end there: the
+                // one already shared was found by the weld, and nothing had asked who passes it
+                let at = if which == 0 { creases[i].points[0] } else { *creases[i].points.last().unwrap() };
+                for k in 0..creases.len() {
+                    let c = &creases[k];
+                    if k == i || c.points[0] == at || c.points[c.points.len()-1] == at { continue; }
+                    if c.points.windows(2).any(|w| segment_distance(at,w[0],w[1]) < welded) { split(creases,k,at); }
+                }
             }
         }
         i += 1;
     }
+}
+
+/// **Creases crossing between their ends** each split at the point: two creases running on through
+/// one another (where one body's face goes over into another's flush with it, its seams on the
+/// other's edges) end nowhere there, and each protected apart, their balls would meet however fine.
+/// Two segments cross where they come within `within` of one another away from both creases' ends,
+/// at more than `CROSSING` from one line (creases running beside one another cross nowhere).
+fn crossings(creases: &mut Vec<Crease>,within: f64) {
+    let mut i = 0;
+    while i < creases.len() {
+        let mut k = i+1;
+        while k < creases.len() {
+            // (each split leaves a crease's head where it was, its tail read in its turn)
+            while let Some((at,on)) = crossing(&creases[i],&creases[k],within) {
+                split(creases,i,at);
+                split(creases,k,at);
+                debug_assert!(distance(at,on) <= within);
+            }
+            k += 1;
+        }
+        i += 1;
+    }
+}
+
+/// The least sine of the angle between two segments that cross.
+const CROSSING: f64 = 0.1;
+
+/// Where creases `a` and `b` first cross away from their ends: the point of `a`'s, and of `b`'s.
+fn crossing(a: &Crease,b: &Crease,within: f64) -> Option<(P,P)> {
+    let ends = |c: &Crease| if c.closed { vec![] } else { vec![c.points[0],*c.points.last().unwrap()] };
+    let corners: Vec<P> = ends(a).into_iter().chain(ends(b)).collect();
+    let boxed = |w: &[P]| -> [P;2] { [std::array::from_fn(|k| w.iter().fold(f64::INFINITY,|m,p| m.min(p[k]))-within),
+                                      std::array::from_fn(|k| w.iter().fold(f64::NEG_INFINITY,|m,p| m.max(p[k]))+within)] };
+    let apart = |x: &[P;2],y: &[P;2]| (0..3).any(|k| x[0][k] > y[1][k] || y[0][k] > x[1][k]);
+    let whole = boxed(&b.points);
+    for u in a.points.windows(2) {
+        let near = boxed(u);
+        if apart(&near,&whole) { continue; }
+        for v in b.points.windows(2) {
+            if apart(&near,&boxed(v)) { continue; }
+            let (d,e) = (sub(u[1],u[0]),sub(v[1],v[0]));
+            if norm(cross(d,e)) <= CROSSING*norm(d)*norm(e) { continue; }
+            let (p,q) = nearest_points(u,v);
+            if distance(p,q) <= within && corners.iter().all(|&c| distance(c,p) > 2.*within && distance(c,q) > 2.*within) {
+                return Some((p,q));
+            }
+        }
+    }
+    None
+}
+
+/// The nearest points of segments `u` and `v`, along no one line.
+fn nearest_points(u: &[P],v: &[P]) -> (P,P) {
+    let (d,e,r) = (sub(u[1],u[0]),sub(v[1],v[0]),sub(u[0],v[0]));
+    let (dd,ee,de) = (dot(d,d),dot(e,e),dot(d,e));
+    let s = ((de*dot(e,r)-ee*dot(d,r))/(dd*ee-de*de)).clamp(0.,1.);
+    let q = closest_on_segment(lerp(u[0],u[1],s),v[0],v[1]);
+    let p = closest_on_segment(q,u[0],u[1]);
+    (p,closest_on_segment(p,v[0],v[1]))
 }
 
 /// The crease of `existing` that `q` lies within `within` of, and the point of it `q` is to end at:
@@ -138,6 +205,11 @@ impl Segments {
     }
 }
 
+/// How far `p` lies from crease `c`.
+pub(super) fn off(c: &Crease,p: P) -> f64 {
+    c.points.windows(2).map(|w| segment_distance(p,w[0],w[1])).fold(f64::INFINITY,f64::min)
+}
+
 /// Crease `k` split at `at`, a point on it: `at` put in at its nearest segment, and the crease cut
 /// in two there — or, closed, begun and ended there. Nothing is done where `at` is already an end.
 pub(super) fn split(creases: &mut Vec<Crease>,k: usize,at: P) {
@@ -149,11 +221,14 @@ pub(super) fn split(creases: &mut Vec<Crease>,k: usize,at: P) {
     let mut points = c.points.clone();
     points.insert(j+1,at);
     if c.closed {
-        // a loop begun and ended at the corner: still closed, the corner its one end
+        // a loop begun and ended at the corner, from there on a crease with ends: a second corner
+        // on it cuts it in two, and is not the first's place moved
         let mut ring: Vec<P> = points[j+1..points.len()-1].to_vec();
         ring.extend_from_slice(&points[..=j]);
         ring.push(at);
         creases[k].points = ring;
+        creases[k].closed = false;
+        creases[k].ends = [End::Met(k);2];
     } else {
         let (head,tail) = (points[..=j+1].to_vec(),points[j+1..].to_vec());
         let second = Crease {points:tail,closed:false,operands:c.operands,ends:[End::Met(k),c.ends[1]]};
@@ -173,10 +248,16 @@ pub fn features<S: CreaseSource + ?Sized>(field: &S,vertices: &[P],triangles: &[
     // checked at vertices of the surface, where an unlike blank would show
     let samples: Vec<P> = vertices.iter().step_by((vertices.len()/SYMMETRY_VERTICES).max(1)).copied().collect();
     let maps = field.symmetries(&samples);
-    let mut found = creases_under(field,&seeds(field,vertices,triangles,options),options,&maps);
+    joined(creases_under(field,&seeds(field,vertices,triangles,options),options,&maps),options.step)
+}
+
+/// Traced creases as the curves protection takes, meeting one another only at ends they share:
+/// ends that are one corner welded, and each crease split where another ends on it (`junctions`)
+/// or crosses it (`crossings`); `step` the step they were traced at.
+pub fn joined(mut found: Vec<Crease>,step: f64) -> Vec<Vec<P>> {
     let mut corners: Vec<P> = Vec::new();
     let mut weld = |p: P| -> P {
-        match corners.iter().find(|&&c| distance(c,p) <= 0.02*options.step) {
+        match corners.iter().find(|&&c| distance(c,p) <= 0.02*step) {
             Some(&c) => c,
             None => { corners.push(p); p }
         }
@@ -188,6 +269,7 @@ pub fn features<S: CreaseSource + ?Sized>(field: &S,vertices: &[P],triangles: &[
     }
     // the T-junctions last, at the corners as welded: split any earlier, the weld could move the
     // end away from the point split in, and the two would meet a few microns apart
-    junctions(&mut found,0.25*options.step);
+    junctions(&mut found,0.25*step,0.02*step);
+    crossings(&mut found,0.02*step);
     found.into_iter().map(|c| c.points).collect()
 }

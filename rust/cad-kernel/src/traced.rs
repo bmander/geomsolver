@@ -140,6 +140,10 @@ pub(crate) struct Read {
     smooth: Vec<Option<Smooth>>,pub(crate) speed: f64,pub(crate) nodes: Vec<V>,
     pub(crate) at: Vec<f64>,pub(crate) kinks: Vec<bool>,
     pub(crate) wholes: std::sync::OnceLock<Vec<Patch<1>>>,pub(crate) whole: std::sync::OnceLock<Patch<1>>,
+    /// On a sheet: its points' feet on both surfaces, and each whole stretch's certificate, read
+    /// when a reading first reaches it (`enclose::sheets`).
+    pub(crate) charts: std::sync::OnceLock<Vec<[Option<crate::geom::Uv>;2]>>,
+    pub(crate) proofs: std::sync::OnceLock<Vec<std::sync::OnceLock<Option<Patch<1>>>>>,
 }
 
 /// Stretch `i`'s extent in the parameter, `at` the parameter at each point (a stretch of none, two

@@ -462,6 +462,21 @@ pub fn build(sk: &Sketch) -> ConstraintGraph {
                     source: Some(c.id),
                 });
             }
+            // both ends of the second on the first
+            CKind::LineOnLine => {
+                let l2 = &sk.lines[c.args[1].ent().i()];
+                let b = g.line_el(c.args[0].ent().i());
+                for p in [l2.p1, l2.p2] {
+                    let a = g.point_el(p as usize);
+                    g.edges.push(Edge {
+                        kind: EdgeKind::Pl,
+                        a,
+                        b,
+                        value: EdgeVal::Zero,
+                        source: Some(c.id),
+                    });
+                }
+            }
             CKind::PointLineDistance => {
                 let a = g.point_el(c.args[0].ent().i());
                 let b = g.line_el(c.args[1].ent().i());

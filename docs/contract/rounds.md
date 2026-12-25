@@ -180,7 +180,7 @@ round then cross at the body's sharp corner, a mitre of two radii. `rounds/rim.s
 and its bottom chamfered 1: the closed form's volume by Pappus to 1e-9, ten planes, eight
 cylinders, four tori and four cones; either cap, either word; the arcs alone; the crossing built
 on either cap to one volume). **A round that is not built is said by its body and its label**:
-its solid's name is the use's that made it (`#17.0.….taken`), which no document wrote, so its
+its solid's name is the use's that made it (`#17.u0.….taken`), which no document wrote, so its
 recipe node carries what a failure calls it (`"said"`, `` `box`'s round or chamfer `vert.taken` ``:
 the body whose late sets take it, `step_through`; `recipe::Named::called`, what every
 `built_names` holds). **And by the faces it stands on** (#962, `cad::faces_said`): a region over

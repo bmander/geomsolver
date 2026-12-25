@@ -87,6 +87,7 @@ fn kinds(sk: &Sketch,i: usize) -> std::collections::BTreeSet<String> {
         let Some(solid) = sk.solids.get(k) else { continue };
         match &solid.def {
             SolidDef::Placed {source,..} => { out.insert("placed".into()); todo.push(*source as usize) }
+            SolidDef::Mirrored {source,..} => { out.insert("mirrored".into()); todo.push(*source as usize) }
             SolidDef::Swept {source,..} => { out.insert("swept material".into()); todo.push(*source as usize) }
             SolidDef::Prism {draft,..} => { out.insert(if draft.is_some() { "prism, drafted" } else { "prism" }.into()); }
             SolidDef::Through {..} => { out.insert("prism through".into()); }

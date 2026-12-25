@@ -11,7 +11,7 @@
 use gcs_core::constraints::{gauge_op, is_operator, CKind, Fixity, ALL_KINDS};
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::syntax::{highlight, StmtKind, Tint};
-use crate::common::parse_legacy as parse;
+use crate::common::parse;
 
 fn read(src: &str) -> Elaborated {
     let (prog, errs) = parse(src);
@@ -111,7 +111,8 @@ fix(y == -1) b
 /// nothing is drawn for it — and a claim is refused with the reason.
 #[test]
 fn a_class_is_read_and_a_claim_is_refused() {
-    let e = read(&format!("{TRI}fix((0, 0)) a class held\nccw(a, b, c) class chosen\n"));
+    let e = elaborate(&crate::common::presented(
+        &format!("{TRI}fix((0, 0)) a class held\nccw(a, b, c) class chosen\n")));
     assert!(e.ok(), "{:?}", messages(&e));
     assert!(e.sketch.point_fixed(0));
     let e = read(&format!("{TRI}claim fix((0, 0)) a\n"));

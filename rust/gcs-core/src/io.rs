@@ -1216,7 +1216,13 @@ pub fn describe(c: &Constraint) -> String {
 /// culprit reads `corner distance(60) along` and a reader can find the statement (#43.16).
 /// The wording is still this function's: a front end supplies names and never composes the
 /// line, which is what keeps the app and the CLI describing one constraint one way.
+/// No key the elaborator made is in it (`vocab::public_words`): a called part's name and a
+/// dimension's text are held as they resolve.
 pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) -> String {
+    crate::vocab::public_words(&described(c, name))
+}
+
+fn described(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) -> String {
     let claim = if c.claim { "claim " } else { "" };
     // **a defined word is read as it was written** (§9.9): `a horizontal b`, not the level its
     // body states — the statement a reader can find is the one in the word
@@ -1259,6 +1265,21 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
         .zip(&c.args)
         .map(|((_, kind), v)| lift_arg(*kind, v, name))
         .collect();
+    // a slide's length (#1056) is said as the length it is and not as its motion's roll
+    let slid = c.kind.roll_slot().filter(|_| c.stated_roll()).and_then(|k| match &c.args[k] {
+        Arg::Expr(e) => Some((k, crate::syntax::slide_length(&e.text)?, e.value.to_degrees())),
+        _ => None,
+    });
+    if let Some((k, length, v)) = slid {
+        let length = match expr::notation(length) {
+            true => read_literals(length),
+            false => format!("{} = {}", read_literals(length), reading(SpecKind::Length, v)),
+        };
+        args[k] = Some(crate::syntax::Arg::Dim {
+            text: crate::syntax::slide_roll(&length, "mm"),
+            span: crate::syntax::Span::default(),
+        });
+    }
     // a dimension written in terms of a free variable states no number: what it says is which
     // other dimensions it is tied to, and the number beside the formula is only where the solver
     // has currently put it — so it is marked as the reading it is, *on the dimension*
