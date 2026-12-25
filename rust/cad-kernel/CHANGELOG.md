@@ -303,6 +303,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   tolerance or a few off the one through its edges' middles was refused.
 - An edge ending where another edge touches a surface has for its tolerance how far the touch stands off:
   a cube's sides cut by a torus touching its edges were built, and failed `Brep::check`.
+- A trace does not step over a place two surfaces touch along a curve: a step
+  past one knot of a sheet reads the sheet there, as one past two did.
 
 ## [0.42.2] - 2026-12-22
 
