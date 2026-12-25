@@ -215,6 +215,22 @@ impl Solid {
     /// where it lies on a triangle's edge or corner, where the triangles there disagree.
     pub fn signed_near(&self,p: V) -> (f64,bool) {
         if let Some(d) = self.exact_at(p) { return (d.abs(),d < 0.) }
+        let (d,side) = self.sided(p);
+        (d,side.unwrap_or_else(|| d < f64::INFINITY && self.winding(p) > 0.5))
+    }
+
+    /// **Whether a ball of `radius` about `p` is proved inside**: `signed_near`, with a point beside
+    /// a corner that is no manifold there told no, and not read off the winding number, which costs
+    /// every triangle.
+    pub(in crate::swept) fn holds(&self,p: V,radius: f64) -> bool {
+        let (lo,hi) = self.bounds;
+        if (0..3).any(|k| p[k]-lo[k] < radius || hi[k]-p[k] < radius) { return false }
+        if let Some(d) = self.exact_at(p) { return -d > radius+self.sag }
+        matches!(self.sided(p),(d,Some(true)) if d > radius+self.sag)
+    }
+
+    /// The distance to the mesh, and the side where a normal tells it.
+    fn sided(&self,p: V) -> (f64,Option<bool>) {
         let best = std::cell::Cell::new((f64::INFINITY,usize::MAX,[0.;3],crate::util::space::Region::Face));
         self.tree.query_nearest(|b| b.gap(Bounds {lo:p,hi:p}),|| best.get().0,|i| {
             let [a,b,c] = self.tris[i].map(|k| self.pts[k as usize]);
@@ -223,7 +239,7 @@ impl Solid {
             if d < best.get().0 { best.set((d,i,q,region)) }
         });
         let (d,i,q,region) = best.get();
-        if i == usize::MAX { return (d,false) }
+        if i == usize::MAX { return (d,None) }
         // on the face, its normal; on a vertex or an edge, its pseudo-normal where the mesh is a
         // closed manifold there
         use crate::util::space::Region;
@@ -234,9 +250,9 @@ impl Solid {
         };
         if let Some(n) = n {
             let side = dot(sub(p,q),n);
-            if side != 0. { return (d,side < 0.) }
+            if side != 0. { return (d,Some(side < 0.)) }
         }
-        (d,self.winding(p) > 0.5)
+        (d,None)
     }
 
     /// The generalised winding number at `p`: near 1 inside, near 0 outside.

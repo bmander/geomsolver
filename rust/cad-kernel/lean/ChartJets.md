@@ -1,9 +1,9 @@
 # Shared derivative evaluation for sweep contact charts
 
 Run `lean -DwarningAsError=true lean/ChartJets.lean` from cad-kernel.
-The companion implementation lives in the Benchy runner under
-`kernels/cad-kernel/examples/trim_kernel/contact.rs` and is called from
-`chart_sampling.py`.
+The companion implementation is in the prototype of the Benchy sweep, at
+brep-bench 6aa39812: `kernels/cad-kernel/examples/trim_kernel/contact.rs`,
+called from `chart_sampling.py`.
 
 At a parameter value, the value row and the two derivative rows use
 one span. The degree p−2 basis is common to all three. Take the two

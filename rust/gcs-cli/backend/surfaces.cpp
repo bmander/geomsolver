@@ -111,4 +111,26 @@ int solvent_cad_surface_grid(Cad* cad,int id,int nu,int nv,double* output) noexc
         return 0;
     });
 }
+// The same grid's positions alone, three doubles a point: a sphere's pole or a cone's apex, where
+// there is no normal, has one still.
+int solvent_cad_surface_points(Cad* cad,int id,int nu,int nv,double* output) noexcept {
+    SOLVENT_PROBE("solvent_cad_surface_points");
+    return guarded(cad,[&] {
+        if (!output || nu < 2 || nv < 2) throw std::runtime_error("surface points need an output buffer and two points a side");
+        const auto face = TopoDS::Face(cad->at(id));
+        double a,b,c,d;
+        BRepTools::UVBounds(face,a,b,c,d);
+        TopLoc_Location location;
+        auto surface = BRep_Tool::Surface(face,location);
+        if (surface.IsNull()) throw std::runtime_error("face has no surface");
+        for (int i=0;i<nu;++i) for (int j=0;j<nv;++j) {
+            const gp_Pnt p = surface->Value(a+(b-a)*i/(nu-1),c+(d-c)*j/(nv-1)).Transformed(location.Transformation());
+            for (int k=1;k<=3;++k) {
+                double& x = output[3*(i*nv+j)+k-1] = p.Coord(k);
+                if (!std::isfinite(x)) throw std::runtime_error("nonfinite face query");
+            }
+        }
+        return 0;
+    });
+}
 }

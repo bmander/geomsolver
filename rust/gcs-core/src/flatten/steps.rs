@@ -129,6 +129,7 @@ impl Walk<'_> {
             args: written_parts(&shown, false).0.join(", "),
             sets: Vec::new(),
             through: Vec::new(),
+            laid: None,
             span: at,
         };
         let mut placed = false;

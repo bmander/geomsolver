@@ -209,6 +209,8 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
                     .collect(),
             ),
         ),
+        // each curve said to lie on a face, stated and claimed, read off the exact face (#1394)
+        ("onFaces", Json::Arr(d.on_faces.iter().map(|v| on_face_json(sk.units, v)).collect())),
         ("underParams", ids(&d.under_params)),
         ("structuralUnderParams", ids(&d.structural_under_params)),
         ("components", Json::Arr(components)),
@@ -981,6 +983,14 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
             for (name, &p) in scalars.iter().zip(params.iter()) {
                 out.insert(name.clone(), sk.params[p as usize].value);
             }
+            // **and where a point stands in space** (#904 B9), where its own numbers are read in a
+            // plane or a frame other than the front at the origin: asked of the name alone, as
+            // the table with none asked is every number the drawing holds
+            if let Some(w) = placed(sk, e).filter(|_| asked(n)) {
+                for (axis, x) in ["x", "y", "z"].iter().zip(w) {
+                    out.insert(format!("{n}.world.{axis}"), x);
+                }
+            }
             // **and how long a line or an arc is** (#940), in space, as `length(l)` measures it
             if matches!(e.kind, crate::model::EntKind::Line | crate::model::EntKind::Arc) {
                 if let Some(l) = crate::program::length(sk, e) {
@@ -1117,6 +1127,20 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
         }
     }
     published(out)
+}
+
+/// Where point `e` stands in space (#904 B9): `None` of anything else, and of a point whose own
+/// numbers say it — one in space, and one drawn in the front plane at the origin.
+fn placed(sk: &Sketch, e: EntRef) -> Option<[f64; 3]> {
+    if e.kind != crate::model::EntKind::Point {
+        return None;
+    }
+    let b = match (sk.points[e.i()].z, sk.points[e.i()].chart) {
+        (None, _) => sk.basis(sk.plane_of(e.i())?),
+        (Some(_), chart) => sk.basis(chart? as usize),
+    };
+    let page = crate::plane::Basis::page();
+    ((b.o, b.u, b.v) != (page.o, page.u, page.v)).then(|| sk.world_point(e.i()))
 }
 
 /// Whether `asked` takes the name `n`, by the key it is held by or by the path a reference writes
@@ -2207,9 +2231,59 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
     text
 }
 
-/// A point of the world as a report says it: `(12.7, -3.2, 18)`.
+/// **What a curve said to lie on a face came to** (#1394), in one line: a claim answered as every
+/// claim is, and a statement said where the drawing breaks it — where the curve leaves the face,
+/// over which edge, and how far off it comes.
+pub fn on_face_text(units: crate::units::Units, v: &crate::diagnose::FaceVerdict) -> String {
+    let length = |x: f64| format!("{} {}",
+        crate::expr::reading(crate::constraints::SpecKind::Length, x), units.name());
+    let why = match &v.off {
+        Err(why) => return format!("{} — undecided: {}", v.text, crate::vocab::public_words(why)),
+        Ok(None) => return format!("{} — holds", v.text),
+        Ok(Some(off)) => match (off.in_surface, off.partly) {
+            (false, _) => format!("it is off the face's surface by {} at {}", length(off.by),
+                                  point_text(off.at)),
+            (true, false) => format!("no part of it read is on the face: it is {} past its edge \
+                                      at {}", length(off.by), point_text(off.at)),
+            (true, true) => format!("it leaves the face at {}{}, and comes {} off it",
+                point_text(off.at),
+                off.over.as_ref().map_or(String::new(), |f| format!(", over its edge with {f}")),
+                length(off.by)),
+        },
+    };
+    format!("{} — {}: {why}", v.text, if v.on.claim { "refuted" } else { "broken" })
+}
+
+/// `on_face_text`'s, as the JSON reports carry it: a claim's verdict in `solid_claim_json`'s
+/// words, with the place it is off the face.
+pub fn on_face_json(units: crate::units::Units, v: &crate::diagnose::FaceVerdict) -> Json {
+    let off = v.off.as_ref().ok().and_then(Option::as_ref);
+    object([
+        ("stmt", Json::Int(v.on.stmt as i64)),
+        ("statement", v.text.as_str().into()),
+        ("line", on_face_text(units, v).into()),
+        ("claim", v.on.claim.into()),
+        ("verdict", match v.holds() {
+            Some(true) => "holds",
+            Some(false) => "refuted",
+            None => "undecided",
+        }.into()),
+        ("measured", off.map_or(Json::Null, |o| Json::Num(o.by))),
+        ("tolerance", Json::Null),
+        ("nearest", Json::Null),
+        ("at", off.map_or(Json::Null, |o| Json::Arr(o.at.map(Json::Num).to_vec()))),
+        ("over", off.and_then(|o| o.over.clone()).map_or(Json::Null, Json::Str)),
+    ])
+}
+
+/// A point of the world as a report says it: `(12.7, -3.2, 18)` — a number that is rounding
+/// beside the others, `(20, -4.9e-15, 0)`, said as the 0 it is.
 fn point_text(x: [f64; 3]) -> String {
-    let n = |v: f64| crate::expr::reading(crate::constraints::SpecKind::Length, v);
+    let least = 1e-13 * x.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    let n = |v: f64| {
+        let v = if v.abs() <= least { 0.0 } else { v };
+        crate::expr::reading(crate::constraints::SpecKind::Length, v)
+    };
     format!("({}, {}, {})", n(x[0]), n(x[1]), n(x[2]))
 }
 

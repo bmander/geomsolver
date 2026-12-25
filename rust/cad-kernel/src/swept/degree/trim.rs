@@ -208,8 +208,19 @@ impl<'a> Domain<'a> {
         }
         self.arcs.push(p)
     }
+    /// Whether a point not in the domain is plainly out of it, and not by
+    /// rounding: nor is any corner of a small box about it.
+    pub fn beyond(&self, b: &Brep, i: usize, uv: Uv) -> bool {
+        let room = [0, 1].map(|k| 1e-7 * (self.hi[k] - self.lo[k]));
+        (0..2).any(|k| uv[k] < self.lo[k] - room[k] || uv[k] > self.hi[k] + room[k])
+            || (0..4).all(|j| {
+                let side = |k: usize| if j >> k & 1 == 0 { -room[k] } else { room[k] };
+                !self.contains(b, i, [uv[0] + side(0), uv[1] + side(1)])
+            })
+    }
     pub fn contains(&self, b: &Brep, i: usize, [x, y]: Uv) -> bool {
         let mut inside = false;
+        let room = 1e-8 * (self.hi[0] - self.lo[0]);
         let mut visit = |p: &Piece| {
             let [a, z] = p.ends;
             if (a[1] > y) == (z[1] > y) || a[0].max(z[0]) < x {
@@ -221,13 +232,22 @@ impl<'a> Domain<'a> {
             }
             let [mut l, mut r] = p.span;
             let mut q = a;
+            // The piece is monotone, so the crossing lies between the
+            // abscissas of the bracket's ends. It is not followed down
+            // once x is plainly outside them. See lean/TrimSide.lean.
+            let mut ends = [a[0], z[0]];
             for _ in 0..42 {
                 let m = 0.5 * (l + r);
                 q = at(b, i, p.side, m);
                 if (q[1] > y) == (a[1] > y) {
-                    l = m
+                    l = m;
+                    ends[0] = q[0]
                 } else {
-                    r = m
+                    r = m;
+                    ends[1] = q[0]
+                }
+                if ends[0].min(ends[1]) > x + room || ends[0].max(ends[1]) < x - room {
+                    break;
                 }
             }
             if q[0] > x {

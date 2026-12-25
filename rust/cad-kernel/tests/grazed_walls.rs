@@ -15,8 +15,9 @@ use std::f64::consts::{PI,TAU};
 
 type P = [f64;2];
 
-/// A drawing turned by `turn` about the plate's middle, its points kept to `decimals`.
-struct Drawn { turn: f64,decimals: i32 }
+/// A drawing turned by `turn` about the plate's middle, its points kept to `decimals`; and, where
+/// `solved`, its arcs as a solve leaves them (`settled`), what the kernel is given of a document.
+struct Drawn { turn: f64,decimals: i32,solved: bool }
 
 impl Drawn {
     fn at(&self,p: P) -> P {
@@ -35,8 +36,34 @@ impl Drawn {
         let l = d[0].hypot(d[1]);
         let k = [-6.*d[1]/l,6.*d[0]/l];
         let q = [[a[0]-k[0],a[1]-k[1]],[b[0]-k[0],b[1]-k[1]],[b[0]+k[0],b[1]+k[1]],[a[0]+k[0],a[1]+k[1]]].map(|p| self.at(p));
-        lifted(vec![arc(self.at(a),q[3],q[0]),line(q[0],q[1]),arc(self.at(b),q[1],q[2]),line(q[2],q[3])],z)
+        let end = |c: P,q: [P;2]| if self.solved { settled(self.at(c),q,6.) } else { (self.at(c),q) };
+        let (ca,[q3,q0]) = end(a,[q[3],q[0]]);
+        let (cb,[q1,q2]) = end(b,[q[1],q[2]]);
+        lifted(vec![arc(ca,q3,q0),line(q0,q1),arc(cb,q1,q2),line(q2,q3)],z)
     }
+}
+
+/// An arc's centre and ends as a drawing's solve leaves them, its ends written to a few decimals and
+/// its radius `r`: the least move of the seven numbers together that stands both ends at one radius
+/// from the centre (`|q − c| = r`, two rows, their least-norm Newton steps). So the ends move with the
+/// radius, by up to half the last decimal, and the straight sides they bound with them.
+fn settled(mut c: P,mut q: [P;2],mut r: f64) -> (P,[P;2]) {
+    for _ in 0..4 {
+        let d = q.map(|q| [q[0]-c[0],q[1]-c[1]]);
+        let l = d.map(|d| d[0].hypot(d[1]));
+        let u = [0,1].map(|i| [d[i][0]/l[i],d[i][1]/l[i]]);
+        let e = [r-l[0],r-l[1]];
+        // the rows' gram matrix: an end's own two numbers, the centre's and the radius
+        let (on,off) = (3.,u[0][0]*u[1][0]+u[0][1]*u[1][1]+1.);
+        let det = on*on-off*off;
+        let w = [(on*e[0]-off*e[1])/det,(on*e[1]-off*e[0])/det];
+        for i in 0..2 { for k in 0..2 {
+            q[i][k] += w[i]*u[i][k];
+            c[k] -= w[i]*u[i][k];
+        } }
+        r -= w[0]+w[1];
+    }
+    (c,q)
 }
 
 fn line(a: P,b: P) -> ProfileEdge { ProfileEdge::Line {a:[a[0],a[1],0.],b:[b[0],b[1],0.]} }
@@ -76,7 +103,7 @@ fn step(of: &str,a: &Brep,b: &Brep,op: Op) -> Result<Brep,String> {
 /// The plate with its pocket, clipped flat `off` its end's centre, and its groove from `g[0]` to
 /// `g[1]`: its volume.
 fn plate(of: &str,d: &Drawn,off: f64,g: [P;2]) -> Result<f64,String> {
-    let of = &format!("{of} at {:.0} degrees to {} decimals",d.turn.to_degrees(),d.decimals);
+    let of = &format!("{of} at {:.0} degrees to {} decimals{}",d.turn.to_degrees(),d.decimals,if d.solved { ", solved" } else { "" });
     let whole = d.polygon([[0.,0.],[100.,0.],[100.,60.],[0.,60.]],[0.,20.]);
     let x = 30.+off;
     let clip = d.polygon([[x,-20.],[120.,-20.],[120.,80.],[x,80.]],[-5.,25.]);
@@ -91,7 +118,7 @@ fn plate(of: &str,d: &Drawn,off: f64,g: [P;2]) -> Result<f64,String> {
 /// Every turn is cut right but those `refused`, where the rounding leaves the drawing itself a
 /// feature some tens of tolerances wide at the tangency (a strip of a wall 1.9 micrometres wide, two
 /// walls crossing four micrometres deep): those are refused, or cut right.
-fn every_turn(decimals: i32,refused: &[(&str,i32)]) {
+fn every_turn(decimals: i32,solved: bool,refused: &[(&str,i32)]) {
     let half = 18.*PI;
     let pocket = |cut: f64| 120000.-10.*(360.+half+cut);
     let docs = [("coax",-6.,[[30.,30.],[30.,-20.]],pocket(half)-4.*(360.+half-half-36.-0.5*half)),
@@ -99,7 +126,7 @@ fn every_turn(decimals: i32,refused: &[(&str,i32)]) {
         ("side",0.,[[24.,80.],[24.,-20.]],pocket(0.)-4.*720.),
         ("tan2",0.,[[30.,42.],[30.,90.]],pocket(0.)-4.*(216.+half))];
     for (name,off,g,want) in docs { for turn in (3..45).step_by(3) {
-        let v = match plate(name,&Drawn {turn:(turn as f64).to_radians(),decimals},off,g) {
+        let v = match plate(name,&Drawn {turn:(turn as f64).to_radians(),decimals,solved},off,g) {
             Ok(v) => v,
             Err(why) => { assert!(refused.contains(&(name,turn)),"{why}"); continue }
         };
@@ -110,20 +137,32 @@ fn every_turn(decimals: i32,refused: &[(&str,i32)]) {
 }
 
 #[test]
-fn a_wall_grazed_as_a_drawing_to_four_decimals_leaves_it_is_cut() { every_turn(4,&[("tan",12)]) }
+fn a_wall_grazed_as_a_drawing_to_four_decimals_leaves_it_is_cut() { every_turn(4,false,&[]); every_turn(4,true,&[]) }
 #[test]
-fn a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut() { every_turn(5,&[("coax",9),("tan",36),("tan2",9),("tan2",36)]) }
+fn a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut() { every_turn(5,false,&[("coax",9)]); every_turn(5,true,&[]) }
 #[test]
-fn a_wall_grazed_as_a_drawing_to_six_decimals_leaves_it_is_cut() { every_turn(6,&[]) }
+fn a_wall_grazed_as_a_drawing_to_six_decimals_leaves_it_is_cut() { every_turn(6,false,&[]); every_turn(6,true,&[]) }
 #[test]
-fn a_wall_grazed_as_a_drawing_to_seven_decimals_leaves_it_is_cut() { every_turn(7,&[]) }
+fn a_wall_grazed_as_a_drawing_to_seven_decimals_leaves_it_is_cut() { every_turn(7,false,&[]); every_turn(7,true,&[]) }
 
 /// **The issue's own four documents**, at their turns and to five decimals.
 #[test]
 fn the_four_drawings_of_the_issue_are_cut() {
     for (name,turn,off,g,want) in [("coax",17,-6.,[[30.,30.],[30.,-20.]],114086.12),("tan",30,-6.,[[18.,30.],[-20.,30.]],114178.83),
         ("side",30,0.,[[24.,80.],[24.,-20.]],112954.51),("tan2",30,0.,[[30.,42.],[30.,90.]],114744.32)] {
-        let v = plate(name,&Drawn {turn:(turn as f64).to_radians(),decimals:5},off,g).unwrap_or_else(|e| panic!("{e}"));
+        let v = plate(name,&Drawn {turn:(turn as f64).to_radians(),decimals:5,solved:true},off,g).unwrap_or_else(|e| panic!("{e}"));
         assert!((v-want).abs() < 0.03,"{name} at {turn} degrees: {v}, not {want}");
     }
+}
+
+/// **The groove's end tangent to the pocket's, at every whole degree**: their two cylinders cross in two
+/// lines, the clipped pocket's two corners a hair from one each, and each line is its corner's edge.
+#[test]
+fn two_walls_crossing_at_two_corners_meet_at_both() {
+    let want = 120000.-10.*(360.+36.*PI)-4.*(216.+18.*PI);
+    for decimals in 4..=5 { for solved in [false,true] { for turn in 1..90 {
+        let v = plate("tan",&Drawn {turn:(turn as f64).to_radians(),decimals,solved},-6.,[[18.,30.],[-20.,30.]]).unwrap_or_else(|e| panic!("{e}"));
+        let within = 8e3*0.5f64.sqrt()*10f64.powi(-decimals);
+        assert!((v-want).abs() < within,"{turn} degrees to {decimals} decimals: {v}, not {want}");
+    } } }
 }
