@@ -2261,7 +2261,13 @@ fn span_index(b: &BSpline) -> &SpanIndex {
 /// points (`blossom`: the hull its surface lies in, close about it, where the net's own poles reach
 /// over five spans each way), in a bounding-volume hierarchy a ray is read through (`general`), a
 /// point is placed near (`Located::solid_place`) and a foot is sought in (`geom::net_inverse`).
-pub(crate) struct NetIndex { pub spans: Vec<[[f64;2];2]>,pub boxes: Vec<crate::util::bvh::Bounds<3>>,pub tree: crate::util::bvh::Bvh<3> }
+/// `ways`: each way's spans, the knot each starts at and its Bézier points' weights over the poles
+/// reaching it (`blossom_weights`), the span of the `i`th of u and the `j`th of v the
+/// `i · ways[1].len() + j`th of `spans`.
+pub(crate) struct NetIndex {
+    pub spans: Vec<[[f64;2];2]>,pub boxes: Vec<crate::util::bvh::Bounds<3>>,pub tree: crate::util::bvh::Bvh<3>,
+    pub ways: [Vec<(usize,Vec<Vec<f64>>)>;2],
+}
 
 /// **The index of `net`'s spans**, built once for the net and kept in it (`NetKept`). A net asked
 /// for on several threads at once is indexed once, the others waiting for it: an edge's crossings
@@ -2331,7 +2337,8 @@ fn indexed(net: &crate::nurbs::Net) -> NetIndex {
     let out: Vec<[[f64;2];2]> = us.iter().flat_map(|&(su,_)| vs.iter().map(move |&(sv,_)| [su,sv])).collect();
     let bounds: Vec<crate::util::bvh::Bounds<3>> = boxed.into_iter().flatten().collect();
     let tree = crate::util::bvh::Bvh::new(bounds.iter().copied());
-    NetIndex {spans:out,tree,boxes:bounds}
+    let kept = |spans: &[([f64;2],usize)],w: Vec<Vec<Vec<f64>>>| spans.iter().map(|s| s.1).zip(w).collect();
+    NetIndex {spans:out,tree,boxes:bounds,ways:[kept(&us,wu),kept(&vs,wv)]}
 }
 
 /// `f(0), …, f(n − 1)` in order, read on every core where `apart` — whether or not the caller is one

@@ -12,7 +12,7 @@
 //! of: at a patch small enough the distance squared is within the slack all over it. Every answer
 //! is proved.
 use super::{net_settle,Stood,Uv,V};
-use crate::nurbs::{blossom_weights,Net};
+use crate::nurbs::{Net,NetIndex};
 use crate::util::space::{distance,norm};
 use std::sync::Arc;
 
@@ -79,29 +79,26 @@ fn halves(part: &Part,[du,dv]: [usize;2]) -> [Part;2] {
     [Part {uv:a,q:low},Part {uv:b,q:high}]
 }
 
-/// The span `[su, sv]` of `n` as its Bézier patch about `p`.
-fn span(n: &Net,p: V,[su,sv]: [[f64;2];2]) -> Part {
+/// The `i`th span of `n` as its Bézier patch about `p`, by the weights its index keeps.
+fn span(n: &Net,index: &NetIndex,p: V,i: usize) -> Part {
     let (du,dv,w) = (n.du,n.dv,n.dv+1);
-    let at = |knots: &[f64],t: f64| knots.partition_point(|&k| k <= t)-1;
-    let (ku,kv) = (at(&n.uknots,su[0]),at(&n.vknots,sv[0]));
-    let comb = |c: &[f64],of: &dyn Fn(usize) -> Lift| c.iter().enumerate().fold([0.;4],|x,(m,&c)| {
-        let l = of(m);
-        std::array::from_fn(|i| x[i]+c*l[i])
-    });
+    let [us,vs] = &index.ways;
+    let ((ku,wu),(kv,wv)) = (&us[i/vs.len()],&vs[i%vs.len()]);
     // (each pole taken less `p` first, so a patch by it is read to rounding of its own size)
     let lifted = |i: usize,j: usize| -> Lift {
         let (q,w) = (n.poles[i][j],n.weights.as_ref().map_or(1.,|w| w[i][j]));
         [w*(q[0]-p[0]),w*(q[1]-p[1]),w*(q[2]-p[2]),w]
     };
-    let wv: Vec<Vec<f64>> = (0..=dv).map(|j| blossom_weights(&n.vknots,kv,dv,sv,j)).collect();
-    let rows: Vec<Lift> = (0..=du).flat_map(|i| wv.iter().map(move |c| (i,c)))
-        .map(|(i,c)| comb(c,&|m| lifted(ku-du+i,kv-dv+m))).collect();
-    let q = (0..=du).flat_map(|i| {
-        let c = blossom_weights(&n.uknots,ku,du,su,i);
-        let rows = &rows;
-        (0..=dv).map(move |j| comb(&c,&|m| rows[m*w+j])).collect::<Vec<_>>()
-    }).collect();
-    Part {uv:[su,sv],q}
+    let mut rows = vec![[0.;4];(du+1)*w];
+    for i in 0..=du { for m in 0..=dv {
+        let l = lifted(ku-du+i,kv-dv+m);
+        for j in 0..=dv { for c in 0..4 { rows[i*w+j][c] += wv[j][m]*l[c] } }
+    } }
+    let mut q = vec![[0.;4];(du+1)*w];
+    for i in 0..=du { for m in 0..=du { for j in 0..=dv {
+        for c in 0..4 { q[i*w+j][c] += wu[i][m]*rows[m*w+j][c] }
+    } } }
+    Part {uv:index.spans[i],q}
 }
 
 /// **The foot of `p` on `net` no point of the sheet is nearer than, but for `slack`**: `found`, a
@@ -125,7 +122,7 @@ pub(super) fn nearest(net: &Arc<Net>,p: V,found: (f64,Uv),slack: f64) -> Uv {
     let mut parts: Vec<Part> = Vec::new();
     index.tree.query_nearest(gap,within,|i| {
         if within() <= 0. { return }
-        parts.push(span(n,p,index.spans[i]));
+        parts.push(span(n,index,p,i));
         while let Some(part) = parts.pop() {
             let t = within();
             if t <= 0. { parts.clear(); return }
