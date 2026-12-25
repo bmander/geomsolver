@@ -2770,7 +2770,7 @@ impl super::values::Names for Asked<'_, '_> {
     fn no_face(&self, name: &str) -> Option<(Code, String)> {
         self.ask(name, |r, sc, alias| {
             let (abs, rest) = self.walk.look(alias).find(r, sc)?;
-            self.walk.listing(&abs, &rest, sc.prefix())?.nothing.map(|why| (Code::W116, why))
+            self.walk.listing(&abs, &rest, sc.prefix())?.nothing
         })
     }
 
