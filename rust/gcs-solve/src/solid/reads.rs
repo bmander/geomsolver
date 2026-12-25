@@ -200,12 +200,13 @@ fn drawn_on(sk: &Sketch, e: EntRef) -> Option<Basis> {
 /// gear's member, cut by its crown's roll — is one shape moved, as a solid of faces is.
 fn placing(sk: &Sketch, si: usize) -> Motion {
     let (mut by, mut i) = (Motion::identity(), si);
-    while let Some(SolidDef::Placed { source, motion, at }) = sk.solids.get(i).map(|s| &s.def) {
-        match super::document::placement(sk, *motion, at.value) {
+    while let Some((source, put)) =
+        sk.solids.get(i).and_then(|s| super::document::copied(&s.def)) {
+        match put.pose(sk) {
             Ok(pose) => by = pose.then(by),
             Err(_) => break,
         }
-        i = *source as usize;
+        i = source as usize;
     }
     by
 }
@@ -313,6 +314,13 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                         v.push(UNREAD);
                     }
                 }
+            }
+            // a mirror image: what is reflected, read where it stands, and which way
+            SolidDef::Mirrored { source, axis } => {
+                v.extend([17., *source as f64, f64::from(*axis)]);
+                let pose = super::document::reflection(*axis);
+                poses.placed(pose, &mut v);
+                under = pose.then(by);
             }
             // a region: each term's numbers and where what it measures stands
             SolidDef::Region { terms, .. } => {
@@ -451,9 +459,16 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                 let (mut bodies, mut motions) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
                 super::document::each_use(sk, s as usize, |body, chain| {
                     v.extend([f64::from(body), chain.len() as f64]);
-                    v.extend(chain.iter().flat_map(|&(m, at)| [f64::from(m), at]));
+                    for &put in chain {
+                        match put {
+                            super::document::Put::By(m, at) => {
+                                v.extend([f64::from(m), at]);
+                                motions.insert(m);
+                            }
+                            super::document::Put::Across(axis) => v.extend([-1., f64::from(axis)]),
+                        }
+                    }
                     bodies.insert(body);
-                    motions.extend(chain.iter().map(|&(m, _)| m));
                 });
                 for m in motions { motion_reads(sk, m, &mut v, poses); }
                 match super::document::material_of(sk, &bodies.into_iter().collect::<Vec<_>>()) {

@@ -230,11 +230,11 @@ fn solid_claim(
 /// their own (`flatten::faces`).
 fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
            over: Option<&crate::model::Sweep>, map: &mut SourceMap, diags: &mut Vec<Diag>) -> bool {
-    use crate::model::{EntKind, OnFace};
+    use crate::model::{EntKind, Named, OnFace};
     // inside a `claim over` neither spelling has been read before here (`flatten::faces` reads a
     // statement's own), and both are refused as one
     let Some(w) = r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Every
-        || w.lowered == crate::syntax::Lowered::Set) else { return false };
+        || over.is_some() && w.lowered == crate::syntax::Lowered::Set) else { return false };
     let [score, on] = &w.ops[..] else { return false };
     let Some(curve) = res.entity(sk, score).filter(|e| {
         matches!(e.kind, EntKind::Line | EntKind::Arc | EntKind::Circle | EntKind::Spline)
@@ -245,39 +245,28 @@ fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
     };
     let Some(face) = face else {
         if w.lowered != crate::syntax::Lowered::Every {
-            return false; // a point's set, or a solid
+            return false;
         }
         diags.push(Diag::within(Code::E040, on.span, st.id, format!("a curve lies on a face of a \
             solid, `{}.far`, and `{0}` is none", crate::syntax::ref_text(on))));
         return true;
     };
     if let Some(over) = over {
-        diags.push(Diag::within(Code::E040, st.span, st.id, format!("a curve on a face is not read \
-            over a motion yet, so no claim over `{}` judges one: claim it by itself, where the \
-            drawing solved", over.name())));
-        return true;
-    }
-    // stated, a curve is laid in the plane of one face; a set of them is no one plane
-    if let (crate::model::Named::Set { name, .. }, false) = (&face.path, r.claim) {
-        diags.push(Diag::within(Code::E040, on.span, st.id, format!("a curve is stated to lie on one \
-            face, and `{name}` is a set of them: name the face; where it lies is checked by `claim \
-            every q in {}: q in {name}`", crate::syntax::ref_text(score))));
+        unswept(st, "a curve on a face", over, diags);
         return true;
     }
     // a face there never was, said as that: one a cut left nothing of is the judgement's to say
     let paths = crate::solid::faces::face_paths(sk, face.solid as usize);
-    // (a set of faces is of ones there are)
-    let missed = match &face.path {
-        crate::model::Named::Path(p) if !paths.is_empty() && !paths.iter().any(|f| f.matches(p)) => {
-            p.split_last()
-        }
-        _ => None,
-    };
-    if let Some((_, before)) = missed {
+    // (a set of faces holds none its solid does not list)
+    let named = match &face.path { Named::Path(p) => p.split_last(), Named::Set { .. } => None };
+    if let Some((_, before)) = named.filter(|_| {
+        !paths.is_empty() && !paths.iter().any(|p| p.named_by(&face.path))
+    }) {
         let mut there: Vec<&str> = paths.iter().filter(|p| p.matches(before))
             .filter_map(|p| p.segments().nth(before.len())).collect();
         let mut seen = BTreeSet::new();
-        there.retain(|n| seen.insert(*n));
+        // (a file's own faces have no name to write)
+        there.retain(|n| !n.starts_with(crate::model::GIVEN_FACE) && seen.insert(*n));
         let of = crate::syntax::ref_text(on);
         let of = of.rsplit_once('.').map_or(of.as_str(), |(p, _)| p);
         diags.push(Diag::within(Code::E040, on.span, st.id, format!("`{}` names no face: \

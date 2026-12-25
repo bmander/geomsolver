@@ -27,8 +27,13 @@ impl OnFace {
         format!("{}{} in {}", if self.claim { "claim " } else { "" }, self.name, self.face_said(sk))
     }
 
-    /// The face as the document names it, `plate.body.far`.
+    /// The face as the document names it, `plate.body.far`, or the set of faces it is given by.
     pub fn face_said(&self, sk: &super::Sketch) -> String {
+        crate::vocab::face_said(&self.face_key(sk))
+    }
+
+    /// The face's path from the document, a file's face by its key.
+    pub fn face_key(&self, sk: &super::Sketch) -> String {
         self.face.path.said(&sk.solid_name(self.face.solid as usize))
     }
 }

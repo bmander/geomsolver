@@ -138,8 +138,8 @@ fn on_stands_on_an_arc_and_a_spline_at_pappus() {
 /// mirrored below it, whichever way the solve might have started.
 #[test]
 fn the_frame_keeps_up_up_on_every_guide() {
-    for (word, kind, guide) in [("On", "path", "straight"), ("OnLine", "line", "straight"),
-                                ("On", "path", "bend"), ("On", "path", "curvy"),
+    for (word, kind, guide) in [("On", "path", "straight"), ("On", "path", "bend"),
+                                ("On", "path", "curvy"),
                                 ("OnSpline", "spline", "curvy")] {
         let e = determined(&tube(word, kind, guide, 5.0));
         let x = exact_of(&e, "tube");

@@ -504,7 +504,11 @@ impl Lookup<'_> {
                 return self.alias_target(&t, &rest[take..]);
             }
         }
-        Some((abs, rest))
+        // a copy that is another thing by a second name: an image on its mirror ([0.310])
+        match alias.alias(&abs) {
+            Some(t) => self.alias_target(&t, &rest),
+            None => Some((abs, rest)),
+        }
     }
 
     /// **One copy's faces, past a solid** (`flange.drill[1]`, [0.157]): where an index picks no
@@ -909,10 +913,9 @@ fn rewrite(
         }
         StmtKind::Relation(rel) => {
             rewrite_relation(rel, sc, look, bad, &fix);
-            // (`p in S`, and every point of a curve claimed so, is in the faces, whatever
-            // surface each lies on: `lowered` says which)
+            // (`p in S` is in the faces, whatever surface each lies on: `lowered` says which)
             if let Some(w) = rel.form.written().filter(|w| match w.lowered {
-                crate::syntax::Lowered::Set | crate::syntax::Lowered::Every => false,
+                crate::syntax::Lowered::Set => false,
                 crate::syntax::Lowered::Side => true,
                 _ => w.side().is_some(),
             }) {
@@ -950,10 +953,9 @@ fn rewrite(
             for inner in &mut c.body {
                 if let StmtKind::Relation(rel) = &mut inner.kind {
                     rewrite_relation(rel, sc, look, bad, &fix);
-            // (`p in S`, and every point of a curve claimed so, is in the faces, whatever
-            // surface each lies on: `lowered` says which)
+            // (`p in S` is in the faces, whatever surface each lies on: `lowered` says which)
             if let Some(w) = rel.form.written().filter(|w| match w.lowered {
-                crate::syntax::Lowered::Set | crate::syntax::Lowered::Every => false,
+                crate::syntax::Lowered::Set => false,
                 crate::syntax::Lowered::Side => true,
                 _ => w.side().is_some(),
             }) {
@@ -1500,7 +1502,8 @@ impl<'a> Walk<'a> {
     /// make the instance holding another's chain, so this runs until nothing more resolves; what
     /// is left names no chain, and says so at the reference.
     pub(super) fn expand_pending(&mut self) {
-        if self.aside.blocks.is_empty() && self.aside.queries.is_empty() {
+        if self.aside.blocks.is_empty() && self.aside.queries.is_empty()
+            && self.aside.claims.is_empty() {
             return;
         }
         while !self.aside.blocks.is_empty() {
@@ -1565,6 +1568,7 @@ impl<'a> Walk<'a> {
         }
         self.settle_queries();
         self.last_queries();
+        self.claim_faces();
         // an expansion refused before it was made leaves its blocks unexpanded, said once
         if self.overflowed {
             for p in std::mem::take(&mut self.aside.blocks) {

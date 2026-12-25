@@ -97,8 +97,11 @@ impl SpatialField {
     /// defines one mathematical rigid transform, even though its stored matrix
     /// is enclosed by intervals. A range of poses is a different operation.
     pub fn transformed(self,under: &Family,at: f64) -> Result<Self,Error> {
+        self.posed(under.bounds(I::point(at)?)?)
+    }
+    /// The same material where `pose` puts it, a motion or a reflection.
+    pub(crate) fn posed(self,pose: MotionBounds) -> Result<Self,Error> {
         let depth = self.depth+1;
-        let pose = under.bounds(I::point(at)?)?;
         Self::made(Node::Transformed {source:self,pose},depth)
     }
 
@@ -135,6 +138,31 @@ impl SpatialField {
             Node::Union(a,b) => a.value(p).min(b.value(p)),
             Node::Intersection(a,b) => a.value(p).max(b.value(p)),
             Node::Difference(a,b) => a.value(p).max(-b.value(p)),
+        }
+    }
+
+    /// `value(p)` where it is between `lo` and `hi`, and elsewhere a number on its side of them, no
+    /// farther past than it is: a Boolean's second operand asked only for what the first leaves
+    /// open, and a region's terms (`RegionField::value_under`) no further than settles them.  A
+    /// round cut from a body is searched for only where it may be nearer than the body's own
+    /// boundary.
+    pub fn within(&self,p: [f64;3],lo: f64,hi: f64) -> f64 {
+        match self.node.as_ref() {
+            Node::Revolved(_) | Node::Extruded(_) | Node::Built(_) => self.value(p),
+            Node::Region(source) => source.value_under(p,hi),
+            Node::Transformed {source,pose} => source.within(pose.inverse_point_mid(p),lo,hi),
+            Node::Union(a,b) => {
+                let x = a.within(p,lo,hi);
+                if x <= lo { x } else { x.min(b.within(p,lo,hi.min(x))) }
+            }
+            Node::Intersection(a,b) => {
+                let x = a.within(p,lo,hi);
+                if x >= hi { x } else { x.max(b.within(p,lo.max(x),hi)) }
+            }
+            Node::Difference(a,b) => {
+                let x = a.within(p,lo,hi);
+                if x >= hi { x } else { x.max(-b.within(p,-hi,-lo.max(x))) }
+            }
         }
     }
 
@@ -206,7 +234,7 @@ impl SpatialField {
         let key = super::memo::bits([resolution.finest,resolution.coarsest,resolution.tolerance]);
         let adf = adfs.entry(key).or_insert_with(|| Adf::new(root,resolution));
         Some(adf.read(p,&mut |q| {
-            let v = self.value(q);
+            let v = self.within(q,-reach,reach);
             if v.is_nan() { v } else { v.clamp(-reach,reach) }
         }))
     }
@@ -241,6 +269,11 @@ impl SpatialField {
             Node::Difference(a,b) => if target < first+a.leaves { a.find_leaf(p,target,first) }
                 else { b.find_leaf(p,target,first+a.leaves).map(|(l,x,poses,negated)| (l,x,poses,!negated)) },
         }
+    }
+
+    /// How many pieces leaf `target` has, leaves numbered from `first`; none for no such leaf.
+    pub(crate) fn leaf_pieces(&self,target: usize,first: usize) -> usize {
+        self.find_leaf([0.;3],target,first).map_or(0,|(l,..)| l.piece_count())
     }
 
     /// `leaf_reading`'s value alone, without the gradient's three further evaluations.
