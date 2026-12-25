@@ -331,7 +331,7 @@ fn threaded(size: &str, hand: i32, fit: &str) -> String {
 }
 
 /// **A thread cuts the rod and the nut to ISO 68-1's basic profile** (#904 C10), right-handed and
-/// left, coarse and fine, each part's stood off it by its deviation ([0.305]): every section along
+/// left, coarse and fine, each part's stood off it by its deviation ([0.307]): every section along
 /// the axis has the one profile, so each part's volume is its cylinder's less the profile's own
 /// area turned, `∫ 2πr w(r) dr / P` a length.
 #[test]
