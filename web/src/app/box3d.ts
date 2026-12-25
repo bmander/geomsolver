@@ -46,11 +46,11 @@ import type { SolidEdge } from '../core/workspace.js';
 import type { Item3 } from '../core/overview.js';
 import { Plane, Traced } from '../core/model.js';
 import type { Primitive } from '../core/model.js';
-import { COL, DIMMED, alphaOf, chromeOf, inkOf, strokeOf } from './paint.js';
+import { COL, DIMMED, alphaOf, chromeOf, inkOf, strokeOf, unwanted } from './paint.js';
 import { dropLabel, scaleLabels, textLabel } from './label.js';
 import type { Label } from './label.js';
 import { ScenarioScene } from './scenario-box.js';
-import { partOf, samePick } from './view.js';
+import { partOf, samePick, sameSet } from './view.js';
 import type { Combining, SketchView } from './view.js';
 
 /** The box's own ink.  Chrome, as the 2D painter's palette is: the core says how squarely a face
@@ -103,6 +103,9 @@ const GLOW = { face: 0.5, body: 0.28, hover: 0.35, hoverBody: 0.2 };
 
 /** How a part's surface takes the light, the same for every part and a Boolean's preview. */
 const SURFACE = { metalness: 0.05, roughness: 0.55 };
+
+/** How solid a set's surface is drawn: what stands behind it shows through. */
+const SKIN = 0.3;
 
 /** How much of the soft room an object's faces take: a gradient over a curved face, never
  *  enough to wash a part's colour out. */
@@ -245,6 +248,9 @@ export class Box3D {
   /** The curves traced in space — a spline over points in space among them — each a fat line
    *  stroked as the canvas strokes a figure (`strokeOf`), written per frame by `chrome`. */
   private readonly curves: { it: Item3; line: LineSegments2 }[] = [];
+  /** The sets drawn from a point on each, by the use drawn: a curve's line, or a surface's skin. */
+  private readonly sets: { of: number; line?: LineSegments2;
+                           skin?: THREE.MeshStandardMaterial }[] = [];
   /** Each pane's frame, apart from `frames` because it is a fat line with a width to write. */
   private readonly panes: { it: Item3; line: LineSegments2 }[] = [];
   /** **What a Boolean being picked would make of its target** (#162 F4), shown in the target's
@@ -655,6 +661,7 @@ export class Box3D {
   private buildDatums(v: SketchView, items: Item3[]): void {
     this.frames.length = 0;
     this.curves.length = 0;
+    this.sets.length = 0;
     this.panes.length = 0;
     release(this.datums);
     // an assembly shown on its parts draws its datums quietly, each pane labelled (#679)
@@ -689,17 +696,21 @@ export class Box3D {
       else this.frames.push({ it, line: this.lines(this.datums, [it], INK.drawn, 1)! });
     }
     // a set a point is put on is a curve of the drawing no entity owns, in a view or not
-    for (const it of items.filter((i) => i.part === 'set')) this.fatLine(it, false);
+    for (const it of items.filter((i) => i.part === 'set')) {
+      this.sets.push({ of: it.set!, line: this.fatLine(it, false) });
+    }
     // and one that is a surface is seen through: the drawing it is made from stands behind it
     for (const it of items.filter((i) => i.part === 'surface')) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(it.pts.flat(), 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(it.normals ?? [], 3));
       g.setIndex(it.tris ?? []);
-      this.datums.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-        color: INK.drawn, ...SURFACE, transparent: true, opacity: 0.3, side: THREE.DoubleSide,
+      const skin = new THREE.MeshStandardMaterial({
+        color: INK.drawn, ...SURFACE, transparent: true, opacity: SKIN, side: THREE.DoubleSide,
         depthWrite: false, clippingPlanes: this.clipping,
-      })));
+      });
+      this.datums.add(new THREE.Mesh(g, skin));
+      this.sets.push({ of: it.set!, skin });
     }
   }
 
@@ -985,6 +996,21 @@ export class Box3D {
       }
       m.resolution.set(v.width, v.height);
     }
+    // a set is lit as a figure is, every piece of it, whichever was picked
+    const held = v.hovered?.kind === 'set' ? v.hovered.pick : null;
+    for (const { of, line, skin } of this.sets) {
+      const pick = v.setPick(of);
+      const lit = !pick ? null : v.selectedSets.some((s) => sameSet(s, pick)) ? [COL.sel, 1.5] as const
+        : held && sameSet(held, pick) ? [COL.highlight, 1] as const : null;
+      const dim = pick && unwanted(v, { kind: 'set', pick }) ? DIMMED : 1;
+      skin?.color.set(lit ? lit[0] : INK.drawn);
+      if (skin) skin.opacity = SKIN * dim;
+      if (!line) continue;
+      line.material.color.set(lit ? lit[0] : INK.drawn);
+      line.material.linewidth = 1 + (lit ? lit[1] : 0);
+      line.material.opacity = dim;
+      line.material.resolution.set(v.width, v.height);
+    }
     // a pane is a place's (`std.up` has none of its own: it stands where `std.front` does), so
     // it is lit as any plane standing there is: selected, then highlighted, by `chromeOf`'s order
     const ws = v.workspace();
@@ -1070,6 +1096,7 @@ export class Box3D {
   private dispose(): void {
     this.frames.length = 0;
     this.curves.length = 0;
+    this.sets.length = 0;
     this.panes.length = 0;
     release(this.datums);
     this.nameAt(new Map());

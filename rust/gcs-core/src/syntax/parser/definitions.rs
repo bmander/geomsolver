@@ -4,7 +4,7 @@
 use super::P;
 use crate::constraints::{is_operator, Fixity};
 use crate::syntax::lexer::Tok;
-use crate::syntax::words::{past_args, word_definition_at, MODIFIERS};
+use crate::syntax::words::{self, past_args, word_definition_at, MODIFIERS};
 use crate::syntax::{reserved_word, Arg, Name, OpArg, Span, StmtKind, WordDef};
 
 impl<'a> P<'a> {
@@ -82,7 +82,7 @@ impl<'a> P<'a> {
                 // and what a word makes of solids (#183 F5): repetitions, the sets and solids it
                 // makes and what they do to a body
                 StmtKind::Block(_) | StmtKind::Instance(_) | StmtKind::Set(_)
-                | StmtKind::SolidRel(_) => None,
+                | StmtKind::Faces(_) | StmtKind::SolidRel(_) => None,
                 _ => Some(
                     "a relation word's body states relations, and declares the geometry they \
                      need",
@@ -122,7 +122,8 @@ impl<'a> P<'a> {
         if self.word_at(j).is_some_and(|w| MODIFIERS.contains(&w)) {
             return false;
         }
-        let Some(end) = self.past_ref(j) else { return false };
+        let set = words::faces_at(&self.t, j).and_then(|_| words::matching(&self.t, j));
+        let Some(end) = set.map(|c| c + 1).or_else(|| self.past_ref(j)) else { return false };
         match self.t.get(end).map(|(t, _)| t) {
             None | Some(Tok::Nl) | Some(Tok::P('}')) => true,
             Some(Tok::Ident(w)) => w == "class" || w == "at" || w == "hint",

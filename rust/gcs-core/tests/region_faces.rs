@@ -204,12 +204,11 @@ fn a_run_along_one_edge() {
 /// so the block loses `r²(1 − π/4)` along its 40.
 const ROUND: &str = "A round(r) B := {\n\
     repeat a in A {\n\
-      repeat b in B {\n\
-        when b != a {\n\
-          run := Run(a, b, r: r)\n\
-          taken := solid(run)\n\
-          taken cut A.body\n\
-        }\n\
+      others := { b | b in B.faces; b != a }\n\
+      repeat b in others {\n\
+        run := Run(a, b, r: r)\n\
+        taken := solid(run)\n\
+        taken cut A.body\n\
       }\n\
     }\n}\n";
 
@@ -233,12 +232,11 @@ fn a_word_rounds_an_edge() {
 fn a_word_makes_a_relief() {
     let word = "A relieved(d) B := {\n\
                   repeat a in A {\n\
-                    repeat b in B {\n\
-                      when b != a {\n\
+                    others := { b | b in B.faces; b != a }\n\
+                    repeat b in others {\n\
                         groove := { p | p distance(<= d) a; p distance(<= d) b; p in a.side; p in b.side }\n\
                         relief := solid(groove)\n\
                         relief cut A.body\n\
-                      }\n\
                     }\n\
                   }\n\
                 }\n";

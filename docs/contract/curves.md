@@ -398,7 +398,11 @@ over the moved point alone, its normal placed in the tangent plane — the spher
 latitude, refused short of the antipode where they focus, the cone's circles about the apex,
 unrolled — and `housing.sv`, a Wankel bore as the epitrochoid's parallel curve at the seal's
 radius, converging in the pieces, and past the waist's radius of curvature refused at the waist on
-the pieces and on twice them.  A fold is refused *early*, by the march's own error, and twice the
+the pieces and on twice them; and
+`helical_contact.sv` (D5), a contact line marched by its sliding on a member's flank, stated as the
+rate of the contact carried back by the member's turn (`rate(X over phi) perpendicular NL`, no
+observer on a rate), its line and its flank to the closed forms at 1e-11 on 2 and on 16 pieces.  A
+fold is refused *early*, by the march's own error, and twice the
 pieces do not always bring it nearer: where a front closes on a point or a concave waist the place
 is not monotone in the pieces (the antipode 78.06 / 78.25 / 78.17 on 16 / 32 / 64, the waist
 14.52 / 13.72 / 13.92), so these gates bound it from below rather than hold it to converge.
