@@ -121,8 +121,10 @@ What it changed beside: a face family's set may be given a name of its own, as e
 - **Sketching on what a motion sweeps** is still E040, and so is a plane on a
   face family's wall: the carriers a drawn point or plane stands on are written for a prism's caps
   and straight sides, drafted or not, and its round ones (#162), for what a revolution's line, circle or arc sweeps and a partial turn's ends (#373),
-  and for a face family's caps, a point alone on its walls (#243), on a prism's sides over a spline (#737) and
-  on what a spline sweeps (#373) (`flatten/faces.rs`). It is now said as the evaluator's limit, not a rule
+  for a prism's sides over a spline and what a spline sweeps about an axis (#373, #737, #162), and
+  for a
+  face family's caps, a point alone on its walls (#243) (`flatten/faces.rs`). It is now said as the
+  evaluator's limit, not a rule
   of the language.
 - **A union of regions** (`outside` of what is outside several) is read point by point; the
   meridian fold takes no complement yet, so two coaxial balls' union is not exported exactly.

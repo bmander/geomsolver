@@ -129,19 +129,7 @@ pub fn material_side(sk: &Sketch, edges: &[EntRef], line: usize) -> Option<(f64,
     // whether the boundary is crossed an odd number of times to the left, and to the right
     let mut crossed = [false; 2];
     for &e in edges.iter().filter(|e| !(e.kind == EntKind::Line && e.i() == line)) {
-        let pts = match crate::model::edge_ends(sk, e) {
-            Some((from, to)) => {
-                let (mut pts, mut of) = (Vec::new(), Vec::new());
-                walk_edge(sk, e, from, to, 0, super::REPORT_UNIT, &mut pts, &mut of)?;
-                pts.push(sk.point_xy(to as usize));
-                pts
-            }
-            None => {
-                let mut ring = loop_poly(sk, &[e], &[], None, super::REPORT_UNIT)?.pts;
-                ring.push(*ring.first()?);
-                ring
-            }
-        };
+        let pts = boundary_run(sk, e, super::REPORT_UNIT)?;
         let at = |p: &(f64, f64)| {
             let (x, y) = (p.0 - middle.0, p.1 - middle.1);
             (x * left.0 + y * left.1, (x * dx + y * dy) / long)
@@ -159,6 +147,79 @@ pub fn material_side(sk: &Sketch, edges: &[EntRef], line: usize) -> Option<(f64,
         [false, true] => Some((-left.0, -left.1)),
         _ => None,
     }
+}
+
+/// **Whether the material of a face lies within its round edge `e`**, on the centre's side of it,
+/// the
+/// face known as `material_side` knows it: whether the point a little inside the edge's middle is
+/// in
+/// the region the boundary bounds.  `None` where the edges close no region as they stand.
+pub fn material_within(sk: &Sketch, edges: &[EntRef], e: EntRef) -> Option<bool> {
+    let (center, radius, mid) = match e.kind {
+        EntKind::Circle => (sk.circles[e.i()].center, sk.circles[e.i()].radius, 0.0),
+        EntKind::Arc => {
+            let (a, b) = sk.arc_angles(e.i());
+            (sk.arcs[e.i()].center, sk.arcs[e.i()].radius, 0.5 * (a + b))
+        }
+        _ => return None,
+    };
+    let (c, r) = (sk.point_xy(center as usize), sk.params[radius as usize].value.abs());
+    if r.is_nan() || r <= 0.0 {
+        return None;
+    }
+    let (sin, cos) = mid.dsin_cos();
+    // drawn fine against the edge's own radius, so its chords stand clear of the points tried
+    let unit = super::REPORT_UNIT.min(1e-4 * r);
+    let tried = [0.98, 1.02].map(|k| (c.0 + k * r * cos, c.1 + k * r * sin));
+    let inside = within(sk, edges, tried, unit)?;
+    (inside[0] != inside[1]).then_some(inside[0])
+}
+
+/// Whether the material of a face lies on the left of its spline edge `e` at `t`, the way the curve
+/// runs, the face known as `material_within` knows it.
+pub(super) fn material_left(sk: &Sketch, edges: &[EntRef], e: EntRef, t: f64) -> Option<bool> {
+    let f = crate::curve::eval(sk, e.i(), t);
+    let long = f.d1.0.dhypot(f.d1.1);
+    let off = 1e-3 * crate::curve::length(sk, e.i());
+    if !(long > 0.0 && off > 0.0) {
+        return None;
+    }
+    let (nx, ny) = (-f.d1.1 / long * off, f.d1.0 / long * off);
+    let tried = [(f.p.0 + nx, f.p.1 + ny), (f.p.0 - nx, f.p.1 - ny)];
+    let inside = within(sk, edges, tried, super::REPORT_UNIT.min(1e-2 * off))?;
+    (inside[0] != inside[1]).then_some(inside[0])
+}
+
+/// Whether each of two points is in the region the edges bound.
+fn within(sk: &Sketch, edges: &[EntRef], at: [(f64, f64); 2], unit: f64) -> Option<[bool; 2]> {
+    let mut inside = [false; 2];
+    for &edge in edges {
+        let pts = boundary_run(sk, edge, unit)?;
+        for (q, inside) in at.into_iter().zip(&mut inside) {
+            for w in pts.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                if (a.1 > q.1) != (b.1 > q.1)
+                    && q.0 < a.0 + (q.1 - a.1) * (b.0 - a.0) / (b.1 - a.1) {
+                    *inside ^= true;
+                }
+            }
+        }
+    }
+    Some(inside)
+}
+
+/// An edge of a face's boundary as it runs, in its plane's coordinates, a closed one back to its
+/// start.
+fn boundary_run(sk: &Sketch, e: EntRef, unit: f64) -> Option<Vec<(f64, f64)>> {
+    let Some((from, to)) = crate::model::edge_ends(sk, e) else {
+        let mut ring = loop_poly(sk, &[e], &[], None, unit)?.pts;
+        ring.push(*ring.first()?);
+        return Some(ring);
+    };
+    let (mut pts, mut of) = (Vec::new(), Vec::new());
+    walk_edge(sk, e, from, to, 0, unit, &mut pts, &mut of)?;
+    pts.push(sk.point_xy(to as usize));
+    Some(pts)
 }
 
 pub(super) fn loop_poly(sk: &Sketch, edges: &[EntRef], edge_names: &[String], plane: Option<u32>, unit: f64) -> Option<FacePoly> {

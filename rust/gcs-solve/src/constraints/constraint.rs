@@ -665,6 +665,12 @@ impl Constraint {
         self.made_row_at(sk, crate::bodies::COARSEST)
     }
 
+    /// **The row a sketch holds** (`Sketch::meshed`): `made_row_at` over the bodies built where the
+    /// drawing stands (`Sketch::unremembered`), so it is made of the drawing's parameters alone.
+    pub fn held_row(&self, sk: &Sketch, coarser: f64) -> Result<InteriorRow, String> {
+        self.made_row_at(&sk.unremembered(), coarser)
+    }
+
     /// `made_row`, a filled body's mesh `coarser` times a reading's size (#567):
     /// what `Sketch::remesh` makes again at the level the row it holds was made at, and
     /// `Sketch::refine` at the next finer.  Any other row's mesh is at a reading's own size.
