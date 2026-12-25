@@ -83,9 +83,9 @@ pub struct FaceAxis {
 pub enum Toward {
     /// Square to this edge within the plane: a prism's side.
     Side(String),
-    /// Into the material of the face, square to this edge within the plane: a drafted side, whose
-    /// normal leans off that (`Walk::lean`).
-    Lean { edge: String },
+    /// Into the material of the face, square to this edge, so many degrees from the plane's normal
+    /// (`Walk::lean`) — within the plane where the draft is no number yet: a drafted side.
+    Lean { edge: String, off: Option<f64> },
     /// The plane's normal turned about this line or axis by so many degrees — none where the turn
     /// is no number yet: the end of a revolution.
     End { about: String, turn: f64 },
@@ -440,8 +440,9 @@ impl Walk<'_> {
                                  Toward::Side(e.abs.clone())),
                         Some(off) => {
                             let normal = self.normal_of(&plane, &plane_key, at);
+                            let from = value_of(&off, &Vals::default(), self.units).ok();
                             (relation("angle", vec![normal, m.clone()], vec![OpArg::Dim(off, at)], at),
-                             Toward::Lean { edge: e.abs.clone() })
+                             Toward::Lean { edge: e.abs.clone(), off: from })
                         }
                     };
                     let square = relation("perpendicular", vec![m, e_ref.clone()], Vec::new(), at);

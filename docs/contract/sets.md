@@ -967,7 +967,12 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   already the solution; with no click, half way round the turn and half way along the edge.  Only a
   flat one (a line square to the axis) has a plane lying on it for `face_plane` to find; a cone's
   tip is refused, no one plane touching it there.  The app offers it as Constrain to plane
-  (app.md).  A plane dropped from a plane states `P distance(d) v` and is sized as an
+  (app.md).  **On an end or a leaning side** (#162) the plane lies on the face, and is found lying
+  there: an end of a partial turn is the profile's plane or it turned as far as the solid goes, a
+  drafted side leans off the normal into the material, a face family's end is the plane its section
+  stands in there (`family::cap`).  Refused, the cause said: an end of a whole turn, a drafted side
+  either side of the face's plane, a family's wall, a prism's curved side.
+  A plane dropped from a plane states `P distance(d) v` and is sized as an
   extrusion is (`LiveExtent` kind `offset`, `workspace::offset_handle`/`offset_at`; previewed by
   the constraint's number and a solve, written once by `set_dimension`).  `tests/face_sets.rs`
   and `tests/edit_datums.rs` are the gates.

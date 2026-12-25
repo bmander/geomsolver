@@ -1,6 +1,8 @@
 //! **Where a face of a solid lies**, read off the solved drawing (#162 F5): the numeric twin of
 //! the set `flatten::faces` makes of the face — a cap the profile's plane at its extent, a side
-//! over a straight edge the plane through the edge along the profile's normal, and of what a
+//! over a straight edge the plane through the edge along the profile's normal or leaning off it by
+//! the draft, an end of a partial turn the profile's plane or it turned, a face family's end the
+//! plane its section stands in there, and of what a
 //! revolution's edge sweeps the plane touching it where it is asked — for a gesture to seed a plane on it, and to find one lying there already.
 
 #[allow(unused_imports)]
@@ -29,10 +31,9 @@ pub fn carrier(sk: &Sketch, solid: usize, path: &str, near: Option<[f64; 3]>)
     let rest = path.strip_prefix(&format!("{}.", object.name))
         .ok_or_else(|| format!("`{path}` is no face of `{}`", object.name))?;
     let segs: Vec<&str> = rest.split('.').collect();
-    let (face, through) = segs.split_last().ok_or_else(|| format!("`{path}` names no face"))?;
     // through bodies by their operands' names, and from a body to the stock it was swept as
     let mut at = solid;
-    let mut steps: &[&str] = through;
+    let mut steps: &[&str] = &segs;
     loop {
         let s = &sk.solids[at];
         let SolidDef::Body { stock, .. } = &s.def else { break };
@@ -40,7 +41,7 @@ pub fn carrier(sk: &Sketch, solid: usize, path: &str, near: Option<[f64; 3]>)
             at = *stock as usize;
             continue;
         }
-        let Some(seg) = steps.first() else {
+        let (Some(seg), true) = (steps.first(), steps.len() > 1) else {
             return Err(format!("`{path}` names no face: `{}` is a body", s.name));
         };
         let (o, rest) = s.operands().into_iter().find_map(|o| {
@@ -49,12 +50,21 @@ pub fn carrier(sk: &Sketch, solid: usize, path: &str, near: Option<[f64; 3]>)
         at = o as usize;
         steps = rest;
     }
-    if !steps.is_empty() {
-        return Err(format!("`{path}` names no face"));
-    }
+    // past the solid the rest is one name, a hole's side's (`slot.ab`) or a family's wall's
+    let face = steps.join(".");
     let solid = &sk.solids[at].def;
+    if matches!(solid, SolidDef::Family { .. }) {
+        if face != "start" && face != "end" {
+            return Err(format!("`{path}` is a wall a section sweeps: sketch on an end, `start` or \
+                                `end`"));
+        }
+        let (basis, middle) = super::family::cap(sk, at, face == "end")
+            .map_err(|why| format!("`{path}`: {why}"))?;
+        return Ok(Carrier { basis, middle, flat: true });
+    }
     let (SolidDef::Prism { face: fi, .. } | SolidDef::Revolve { face: fi, .. }) = solid else {
-        return Err(format!("`{path}`: only a prism's and a revolution's faces are drawn on yet"));
+        return Err(format!("`{path}`: only a prism's, a revolution's and a face family's faces are \
+                            drawn on yet"));
     };
     let f = &sk.faces[*fi as usize];
     let unit = (sk.extent() / 256.0).max(super::REPORT_UNIT);
@@ -64,36 +74,86 @@ pub fn carrier(sk: &Sketch, solid: usize, path: &str, near: Option<[f64; 3]>)
     let swept = || {
         f.edges.iter().zip(&f.edge_names)
             .chain(f.holes.iter().flat_map(|h| h.edges.iter().zip(&h.edge_names)))
-            .find_map(|(e, n)| (n == face).then_some(*e))
+            .find_map(|(e, n)| (*n == face).then_some(*e))
             .ok_or_else(|| format!("`{path}` names no face"))
     };
     let profile = poly.basis;
     let n = profile.normal();
     let SolidDef::Prism { from, to, draft, .. } = solid else {
+        if face == "start" || face == "end" {
+            return turn_end(sk, solid, &poly, face == "end").map_err(|why| format!("`{path}` {why}"));
+        }
         return turned(sk, solid, swept()?, &poly, near).map_err(|why| format!("`{path}` {why}"));
     };
     let (lo, hi) = (from.value.min(to.value), from.value.max(to.value));
-    match *face {
+    match face.as_str() {
         "near" | "far" => {
-            let d = if *face == "near" { hi } else { lo };
+            let d = if face == "near" { hi } else { lo };
             let (cx, cy) = super::ring_centroid(&poly.pts);
             let middle = add(profile.lift(cx, cy), scale(n, d));
             Ok(Carrier { basis: Basis { o: add(profile.o, scale(n, d)), ..profile }, middle,
                          flat: true })
         }
-        _ if draft.is_some() => Err(format!("`{path}` is a drafted side: sketch on a cap")),
         _ => match swept()? {
             e if e.kind == EntKind::Line => {
                 let l = &sk.lines[e.i()];
                 let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
                 let u = crate::plane::unit(sub(b, a))
                     .ok_or_else(|| format!("`{face}` has no length"))?;
-                let middle = add(scale(add(a, b), 0.5), scale(n, (lo + hi) / 2.0));
-                Ok(Carrier { basis: Basis { u, v: n, o: a }, middle, flat: true })
+                // up the side: along the normal, or into the material as it leaves the face's plane
+                let rise = match draft {
+                    None => n,
+                    Some(_) if lo < 0.0 && hi > 0.0 => {
+                        return Err(format!("`{path}` is a drafted side either side of the face's \
+                                            plane, two planes under one name: sketch on a cap"));
+                    }
+                    Some(draft) => {
+                        let edges: Vec<EntRef> = f.edges.iter()
+                            .chain(f.holes.iter().flat_map(|h| &h.edges)).copied().collect();
+                        let (x, y) = super::material_side(sk, &edges, e.i())
+                            .ok_or_else(|| format!("`{path}`: its profile is no face to draw on"))?;
+                        let into = sub(profile.lift(x, y), profile.o);
+                        let lean = draft.value.dtan() * if hi > 0.0 { 1.0 } else { -1.0 };
+                        add(n, scale(into, lean))
+                    }
+                };
+                let middle = add(scale(add(a, b), 0.5), scale(rise, (lo + hi) / 2.0));
+                let v = crate::plane::unit(rise).unwrap_or(n);
+                Ok(Carrier { basis: Basis { u, v, o: a }, middle, flat: true })
             }
+            _ if draft.is_some() => Err(format!("`{path}` is a curved side drafted: sketch on a \
+                                                 flat one or a cap")),
             _ => Err(format!("`{path}` is a curved side: sketch on a flat one")),
         },
     }
+}
+
+/// **An end of a partial turn** (#162): the profile's own plane, where the turn begins, or that
+/// plane turned about the axis by what the turn comes to.  In words that follow the face's name, why
+/// there is none.
+fn turn_end(sk: &Sketch, solid: &SolidDef, poly: &super::profile::FacePoly, end: bool)
+    -> Result<Carrier, String> {
+    let SolidDef::Revolve { face, axis, sweep, sense } = solid else { unreachable!("a revolution") };
+    if sweep.value.abs() >= std::f64::consts::TAU - 1e-9 {
+        return Err("names no face: a whole turn stops nowhere".into());
+    }
+    let b = &poly.basis;
+    let (cx, cy) = super::ring_centroid(&poly.pts);
+    let middle = b.lift(cx, cy);
+    if !end {
+        return Ok(Carrier { basis: *b, middle, flat: true });
+    }
+    let (a, d) = sk.revolve_axis(*face, *axis)
+        .map(|(p, q)| (b.lift(p.0, p.1), b.lift(q.0, q.1)))
+        .and_then(|(p, q)| Some((p, crate::plane::unit(sub(q, p))?)))
+        .ok_or("turns about no line of its profile's plane")?;
+    let turn = if *sense == Sense::Cw { -sweep.value } else { sweep.value };
+    let (sin, cos) = turn.dsin_cos();
+    let turned = |v: [f64; 3]| add(add(scale(v, cos), scale(cross(d, v), sin)),
+                                   scale(d, dot(d, v) * (1.0 - cos)));
+    let place = |p: [f64; 3]| add(a, turned(sub(p, a)));
+    Ok(Carrier { basis: Basis { u: turned(b.u), v: turned(b.v), o: place(b.o) },
+                 middle: place(middle), flat: true })
 }
 
 /// A circle or an arc of a profile, in the profile's plane: its centre, its radius and the

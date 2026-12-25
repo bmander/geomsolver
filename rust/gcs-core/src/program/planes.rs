@@ -698,7 +698,7 @@ pub(super) fn face_planes(
                 crate::plane::unit(crate::space::cross(normal, d))
             }
             // (the face itself is built after the solids' sets are read: its edges are what is known)
-            AxisToward::Lean { edge } => {
+            AxisToward::Lean { edge, off } => {
                 let Some(e) = ent(sk, res, edge).filter(|e| e.kind == EntKind::Line) else {
                     continue;
                 };
@@ -706,7 +706,11 @@ pub(super) fn face_planes(
                     .flat_map(|f| &f.edges).filter_map(|n| ent(sk, res, n)).collect();
                 let b = sk.basis(p.i());
                 gcs_solve::solid::material_side(sk, &edges, e.i())
-                    .map(|(x, y)| crate::space::sub(b.lift(x, y), b.o))
+                    .map(|(x, y)| {
+                        let into = crate::space::sub(b.lift(x, y), b.o);
+                        let (sin, cos) = off.unwrap_or(90.0).to_radians().dsin_cos();
+                        std::array::from_fn(|k| cos * normal[k] + sin * into[k])
+                    })
             }
             AxisToward::End { about, turn } => {
                 let Some(axis) = ent(sk, res, about) else { continue };

@@ -247,6 +247,93 @@ fn a_turned_flat_is_a_plane_and_a_curved_face_is_touched_at_its_middle() {
     assert_eq!(edit::face_plane(&e, &e.sketch, cup, "cup.base").as_deref(), Some("std.top"));
 }
 
+/// Sketch on the flat face `face` of `src`'s solid at `at`: the plane's origin and normal as it
+/// solves, the plane found lying on the face from then on.
+fn lying(src: &str, solid: &str, face: &str, at: Option<[f64; 3]>) -> ([f64; 3], [f64; 3]) {
+    let mut e = build(src);
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let s = e.map.ent_named(solid).unwrap().i();
+    let out = edit::sketch_on_face(&e, &e.sketch, s, face, at, None);
+    assert_eq!(out.refused, None, "{face}");
+    assert!(out.text.ends_with(&format!("v0.origin in boundary({face}.side)\n\
+                                         v0 tangent(at: v0.origin) boundary({face}.side)\n")), "{}", out.text);
+    let mut next = build(&out.text);
+    assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", out.text);
+    let (n, o) = plane(&next, "v0");
+    assert_eq!(edit::face_plane(&next, &next.sketch, s, face).as_deref(), Some("v0"), "{face}");
+    (o, n)
+}
+
+/// Why a sketch on `face` of `src`'s solid is refused.
+fn unsketched(src: &str, solid: &str, face: &str) -> String {
+    let mut e = build(src);
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let s = e.map.ent_named(solid).unwrap().i();
+    let out = edit::sketch_on_face(&e, &e.sketch, s, face, None, None);
+    assert_eq!(out.text, e.program.text());
+    out.refused.unwrap_or_else(|| panic!("{face} was sketched on"))
+}
+
+/// **Sketch on the cut of a partial turn** (#162): the far end is the profile's plane turned as far
+/// as the solid goes, whichever way, and the near one the profile's own plane.
+#[test]
+fn sketching_on_the_end_of_a_turn_lies_where_the_turn_stops() {
+    // `up` runs down the page, so a turn right-handed about it carries +x to −y
+    for (turn, end) in [("to: 90deg", -1.), ("from: -90deg, to: 0deg", 1.), ("to: 270deg", 1.)] {
+        let part = CUP.replace("about: up)", &format!("about: up, {turn})"));
+        let (o, n) = lying(&part, "cup", "cup.end", Some([0.2, end * 10., 15.]));
+        assert!(len(sub(o, [0., end * 10., 15.])) < 1e-6, "{turn}: {o:?}");
+        assert!(along(n, [1., 0., 0.]), "{turn}: {n:?}");
+        // with no click, somewhere on the cut itself
+        let (o, _) = lying(&part, "cup", "cup.end", None);
+        assert!(o[1] * end > 5. && o[1] * end < 20. && o[2] > 5. && o[2] < 25., "{turn}: {o:?}");
+        let mut e = build(&part);
+        assert!(solve::solve(&mut e.sketch, Default::default()).success);
+        let cup = e.map.ent_named("cup").unwrap().i();
+        assert_eq!(edit::face_plane(&e, &e.sketch, cup, "cup.start").as_deref(), Some("std.front"));
+    }
+    assert!(unsketched(CUP, "cup", "cup.end").contains("a whole turn stops nowhere"));
+}
+
+/// **Sketch on a drafted side** (#162), which leans into the material as it leaves the face's plane,
+/// a hole's into the metal round it; one either side of that plane is two planes, and refused.
+#[test]
+fn sketching_on_a_drafted_side_leans_with_it() {
+    let tan = 10f64.to_radians().tan();
+    let holed = BLOCK.replace("}\nfix((0, 0)) a", "  p := point hint((10, 10))\n  \
+        q := point hint((20, 10))\n  r := point hint((20, 20))\n  pq := line(p, q)\n  \
+        qr := line(q, r)\n  rp := line(r, p)\n  slot := face(pq, qr, rp)\n}\nfix((0, 0)) a\n\
+        fix((10, 10)) p\nfix((20, 10)) q\nfix((20, 20)) r");
+    let drafted = |ends: &str| holed.replace("std.solids.Prism(f0, from: -20, to: 0)",
+        &format!("std.solids.Drafted(face(ab, bc, cd, da, holes: slot), {ends}, draft: 10deg)"));
+    // the ordinate runs along the front plane's normal, −y
+    for (ends, y) in [("from: -20, to: 0", 5.), ("from: 0, to: 20", -5.)] {
+        let part = drafted(ends);
+        let (x, z) = (40. - 5. * tan, 10. - 5. * tan);
+        let (o, n) = lying(&part, "b0", "b0.bc", Some([x, y, 12.]));
+        assert!(len(sub(o, [x, y, 12.])) < 1e-6, "{ends}: {o:?}");
+        assert!(along(n, [1., tan * y.signum(), 0.]), "{ends}: {n:?}");
+        let (o, n) = lying(&part, "b0", "b0.slot.pq", Some([15., y, z]));
+        assert!(len(sub(o, [15., y, z])) < 1e-6, "{ends}: {o:?}");
+        assert!(along(n, [0., tan * y.signum(), 1.]), "{ends}: {n:?}");
+    }
+    let why = unsketched(&drafted("from: -5, to: 5"), "b0", "b0.bc");
+    assert!(why.contains("two planes under one name"), "{why}");
+}
+
+/// **Sketch on a loft's ends** (#162), on the plane its section stands in there, at the section's
+/// middle with no click; its walls are refused.
+#[test]
+fn sketching_on_a_lofts_end_lies_where_its_section_stands() {
+    let loft = include_str!("../../../docs/lofts/l0/reducer.sv");
+    let (o, n) = lying(loft, "body", "body.end", Some([3., 40., 2.]));
+    assert!(len(sub(o, [3., 40., 2.])) < 1e-6 && along(n, [0., 1., 0.]), "{o:?} {n:?}");
+    let (o, n) = lying(loft, "body", "body.end", None);
+    assert!(len(sub(o, [0., 40., 0.])) < 1e-6 && along(n, [0., 1., 0.]), "{o:?} {n:?}");
+    let why = unsketched(loft, "body", "body.sec.outer.bc");
+    assert!(why.contains("a wall a section sweeps"), "{why}");
+}
+
 #[test]
 fn a_face_with_nothing_to_sketch_on_is_refused() {
     let e = build(BLOCK);
