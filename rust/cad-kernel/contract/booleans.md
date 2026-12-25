@@ -517,6 +517,19 @@ operand laid across one face are cut where their curves cross, to the tolerance
 (`arrangement::two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex`); only given curves
 are read so, since a sound operand's edges cross nowhere but at its vertices.
 
+## Two edges bounding one face of an operand are its two sides, however loosely each lies on it
+
+**Gate:** `loose_slivers::a_body_with_a_loose_lune_is_cut_away_from_it`.
+
+Pieces between the same two vertices are merged as one edge as far apart as either was measured off
+its faces (`tolerant::same_edge`). Two edges of one operand that bound one of its faces are not
+merged on that measure: the operand holds them apart, and they are one only within the tolerance
+itself, nor is either merged into an edge the other already was. A file's face between tangent
+rounds is a lune of two edges nearer one another than either is to its faces (CADGenBench 246's, up
+to 0.0176 mm off); merged, its two sides were one edge used four times, with no order round it, and
+every cut of the body was refused, by a tool that touched nothing too. A cut across such a lune is
+refused still: the faces either side of a loose edge end in different places on the cutting face.
+
 ## A piece merged into another edge keeps its own pcurve, carried
 
 **Gate:** `swept_rings::the_full_turn_is_built_closed`,

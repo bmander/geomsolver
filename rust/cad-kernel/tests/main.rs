@@ -96,6 +96,7 @@ mod flat_stretches;
 mod net_ends;
 mod knot_seams;
 mod lip_overruns;
+mod loose_slivers;
 mod measured_gaps;
 mod seam_overruns;
 mod seams_apart;

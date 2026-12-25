@@ -1649,7 +1649,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     let gone = collapsed(&mut out,&mut arr.pool,&at_ends,tol);
     // 4. pieces that are one edge merged: the same ends and the same curve between
     let between = arr.between(&meetings,&pieces_of,out.len());
-    let rep = merged(&out,&between,tol);
+    let rep = merged(&out,&between,&arr.bounded(&pieces_of,out.len()),tol);
     // (a piece merged into another lies on its faces as far off them as it stood from it: the
     // representative bounds both pieces' faces, a sphere's meeting with a ball laid on a cylinder
     // touching the ball, the two curves parting by a tolerance's breadth)
@@ -4998,6 +4998,19 @@ fn collapsed(out: &mut [WEdge],pool: &mut Pool,at_ends: &[(u32,u32)],tol: Tol) -
 }
 
 impl Arrangement<'_> {
+    /// The operands' faces each of `n` pieces bounds, a meeting's none.
+    fn bounded(&self,pieces_of: &[Vec<(u32,[f64;2])>],n: usize) -> Vec<Vec<(Side,usize)>> {
+        let mut of = vec![Vec::new();n];
+        for s in self.solids.all() {
+            for (fi,f) in self.solids[s].faces().iter().enumerate() {
+                for c in f.loops.iter().flatten() {
+                    for &(p,_) in &pieces_of[self.first_edge[s]+c.edge.index()] { of[p as usize].push((s,fi)); }
+                }
+            }
+        }
+        of
+    }
+
     /// The surfaces each of `n` pieces lies between: the two faces' its working edge was laid for, or
     /// those of its operand's faces that use it.
     fn between(&self,meetings: &Meetings,pieces_of: &[Vec<(u32,[f64;2])>],n: usize) -> Vec<Vec<&Surface>> {
@@ -5023,15 +5036,24 @@ impl Arrangement<'_> {
 ///
 /// `between` is the surfaces each piece lies between, for two whose middles stand farther apart than
 /// `same_edge`'s reach (`lean_apart`).
-fn merged(out: &[WEdge],between: &[Vec<&Surface>],tol: Tol) -> Vec<(u32,bool)> {
+fn merged(out: &[WEdge],between: &[Vec<&Surface>],bounded: &[Vec<(Side,usize)>],tol: Tol) -> Vec<(u32,bool)> {
     let mut rep: Vec<(u32,bool)> = (0..out.len() as u32).map(|i| (i,false)).collect();
     let mut by_ends: BTreeMap<(u32,u32),Vec<u32>> = BTreeMap::new();
     for (i,e) in out.iter().enumerate() { by_ends.entry((e.v[0].min(e.v[1]),e.v[0].max(e.v[1]))).or_default().push(i as u32); }
     for group in by_ends.values() {
         for (k,&i) in group.iter().enumerate() {
             let ei = &out[i as usize];
+            // two edges of one operand's face are that face's two sides, however loosely each lies on
+            // it: one only where they are within the tolerance itself
+            let two_sides = |m: u32| bounded[m as usize].iter().any(|f| bounded[i as usize].contains(f)) && {
+                let em = &out[m as usize];
+                match (&ei.curve,&em.curve) {
+                    (EdgeCurve::Curve(ci),EdgeCurve::Curve(cm)) => super::tolerant::same_edge(ci,ei.t,ei.v,cm,em.t,em.v,0.,tol).is_none(),
+                    _ => false,
+                }
+            };
             for &j in &group[..k] {
-                if rep[j as usize].0 != j { continue }
+                if rep[j as usize].0 != j || group[..k].iter().any(|&m| rep[m as usize].0 == j && two_sides(m)) { continue }
                 let ej = &out[j as usize];
                 let (EdgeCurve::Curve(ci),EdgeCurve::Curve(cj)) = (&ei.curve,&ej.curve) else { continue };
                 let same = |off: f64| super::tolerant::same_edge(ci,ei.t,ei.v,cj,ej.t,ej.v,off,tol);
