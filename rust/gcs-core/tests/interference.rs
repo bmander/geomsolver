@@ -306,9 +306,9 @@ fn the_vtwin_shares_no_material_between_its_parts() {
     assert!((out - 6.).abs() < 0.05, "{out}");
 }
 
-/// **And the document says so itself** (#49, item 10): the piston clear of its bore, the disc of
-/// the plate, and the two cylinders of one another round the whole turn, each a claim of
-/// `vtwin/assembly.sv` that holds.
+/// **And the document says so itself** (#49, item 10): each bank its piston clear of its bore, and
+/// the assembly the disc clear of the plate and the two cylinders of one another round the whole
+/// turn, each a claim that holds.
 #[test]
 fn the_vtwin_claims_its_parts_apart() {
     use gcs_core::diagnose::{judge_solids, SolidOutcome::{Holds, SampledSuccess}};
@@ -316,6 +316,7 @@ fn the_vtwin_claims_its_parts_apart() {
     let said: Vec<_> = judge_solids(&e.sketch).iter()
         .map(|v| (v.text().to_string(), v.outcome())).collect();
     let claims = [("bankR.pis.body clear(0.25mm) bankR.cyl.body", Holds),
+                  ("bankL.pis.body clear(0.25mm) bankL.cyl.body", Holds),
                   ("crank.disc.body clear(1mm) plate.body", Holds),
                   ("bankR.cyl.body clear(10mm) bankL.cyl.body", SampledSuccess)];
     assert_eq!(said.len(), claims.len(), "{said:?}");
