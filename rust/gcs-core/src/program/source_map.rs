@@ -43,6 +43,9 @@ pub struct SourceMap {
     /// the name the body gave the preimage, and written by it, since the statement that drew
     /// the one drew the other.
     pub(crate) image_of: BTreeMap<EntRef, EntRef>,
+    /// Each entity whose name another now takes (`moved`), to that one: a spline over points in
+    /// space, a free curve between them (#138), which a row still reads and is called by it.
+    pub(crate) read_as: BTreeMap<EntRef, EntRef>,
     /// The numbers held by a `fix` the root does not state at its top level — a component's,
     /// `std.Turn` holding the joint of a frame the root declared: said where they are, so a
     /// reconcile never writes them again at the root (`edit::reconcile`'s gauges).
@@ -74,6 +77,9 @@ pub struct SourceMap {
     /// Every `when` that could not read a solid's faces where the drawing is seeded (#948), by
     /// where its E103 is said, to be read again where it is solved (`program::at_solve`).
     pub(crate) unread: std::collections::BTreeSet<crate::syntax::Span>,
+    /// The blocks whose count measures the solved drawing (`flatten::Counted`, #1056): read by the
+    /// elaboration alone.
+    pub(crate) counted: Vec<crate::flatten::Counted>,
     /// Every statement whose `when a meets b` read a solid not built where the drawing stands
     /// (#994): not built, as built on that body (`program::refused::solids`).
     pub(crate) unbuilt: Vec<crate::flatten::Unbuilt>,
@@ -256,6 +262,7 @@ impl SourceMap {
     /// The entity whose name `e` goes by: the point a twin is of, the preimage an image is of
     /// (#578), else `e`.
     fn called(&self, e: EntRef) -> EntRef {
+        let e = self.read_as.get(&e).copied().unwrap_or(e);
         let e = self.image_of.get(&e).copied().unwrap_or(e);
         self.twin_of.get(&e).copied().unwrap_or(e)
     }
@@ -284,6 +291,7 @@ impl SourceMap {
         for e in self.by_name.values_mut().filter(|e| **e == from) {
             *e = to;
         }
+        self.read_as.insert(from, to);
         if let Some(n) = self.names.remove(&from) {
             self.names.insert(to, n);
         }
@@ -476,5 +484,5 @@ crate::record!(Instanced { path, prefix, comp, drawn });
 crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
-    twin_of, image_of, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, holds, chosen,
-    unseeded, joined });
+    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, holds, chosen,
+    unseeded, joined; counted });

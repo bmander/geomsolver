@@ -22,7 +22,7 @@ fn hanging() -> Lagrangian {
 /// Ends `a` to `b`, `len` long, touching the line through `o` along `d` (a point 30 along it the
 /// line's second).
 fn touching(a: [f64; 2], b: [f64; 2], len: f64, o: [f64; 2], d: [f64; 2]) -> Ends {
-    Ends { a, b, len, lines: vec![[o[0], o[1], o[0] + 30.0 * d[0], o[1] + 30.0 * d[1]]] }
+    Ends { a, b, len, lines: vec![[o[0], o[1], o[0] + 30.0 * d[0], o[1] + 30.0 * d[1]]], turns: None }
 }
 
 /// The catenary `y = y0 + a cosh((x − x0)/a)` through `p` and `q` of length `len`: `(a, x0, y0)`.
@@ -65,7 +65,7 @@ fn a_rope_pressed_onto_a_level_line_rests_symmetric_about_the_corner() {
         })
         .fold(0.0, f64::max);
     assert!(e < 1e-9, "off the two catenaries by {e}");
-    assert_eq!(extremal::verdict(&l, &sh, false), Extremum::Minimum);
+    assert_eq!(extremal::verdict(&l, &sh, false, [false; 2]), Extremum::Minimum);
 }
 
 /// Ends at different heights: the corner is no longer half way, but the frictionless line still
@@ -94,7 +94,7 @@ fn the_two_arcs_are_catenaries_of_one_directrix() {
         })
         .fold(0.0, f64::max);
     assert!(e < 1e-9, "off the catenaries by {e}");
-    assert_eq!(extremal::verdict(&l, &sh, false), Extremum::Minimum);
+    assert_eq!(extremal::verdict(&l, &sh, false, [false; 2]), Extremum::Minimum);
 }
 
 /// A sloping line: the corner slides along it to where the rope reflects off it, the angle it
@@ -110,7 +110,7 @@ fn on_a_sloping_line_the_rope_leaves_at_the_angle_it_met() {
     assert!(gap.abs() < 1e-9, "the corner on the line: {gap}");
     assert!((into + out - 2.0 * phi).abs() < 1e-8, "reflected: {into} + {out} against {}", 2.0 * phi);
     assert!((into - out).abs() > 0.1, "a corner: {into} {out}");
-    assert_eq!(extremal::verdict(&l, &sh, false), Extremum::Minimum);
+    assert_eq!(extremal::verdict(&l, &sh, false, [false; 2]), Extremum::Minimum);
 }
 
 /// A line the rope already crosses presses nothing: where it crosses, the corner bears no force,

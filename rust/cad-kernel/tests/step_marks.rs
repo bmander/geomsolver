@@ -25,11 +25,11 @@ fn marks() -> Vec<Mark> {
 #[test]
 fn a_parts_marks_are_written_as_curves_of_its_shape() {
     let (b,marks) = (block(),marks());
-    let (text,..) = step::write_marked(&b,&marks,"plate",1e-4,Fit::Exact).unwrap();
+    let (text,..) = step::write_marked(&b,&marks,"plate",None,1e-4,Fit::Exact).unwrap();
     verify_marks(&text,&Marked::of(&marks)).unwrap();
     for said in ["TRIMMED_CURVE('it''s scored'","CIRCLE('ring'","TRIMMED_CURVE('quarter'","TRIMMED_CURVE('bend'"] { assert!(text.contains(said),"no {said}") }
     // the solid is read back as it is without them, which leave the rest of the file alone
-    let bare = step::write_marked(&b,&[],"plate",1e-4,Fit::Exact).unwrap().0;
+    let bare = step::write_marked(&b,&[],"plate",None,1e-4,Fit::Exact).unwrap().0;
     assert_eq!(bare,step::write(&b,"plate",1e-4,Fit::Exact).unwrap());
     assert!(!bare.contains("GEOMETRIC_CURVE_SET"));
     let faces = |t: &str| t.matches("ADVANCED_FACE(").count();
@@ -40,7 +40,7 @@ fn a_parts_marks_are_written_as_curves_of_its_shape() {
 #[test]
 fn a_file_is_held_to_its_marks() {
     let marks = marks();
-    let (text,..) = step::write_marked(&block(),&marks,"plate",1e-4,Fit::Exact).unwrap();
+    let (text,..) = step::write_marked(&block(),&marks,"plate",None,1e-4,Fit::Exact).unwrap();
     let held = Marked::of(&marks);
     // one short, one moved, one renamed, one trimmed elsewhere, and none
     assert!(verify_marks(&text,&held[..3]).is_err());
@@ -72,6 +72,6 @@ fn an_assemblys_parts_are_held_to_their_own() {
 #[test]
 fn a_mark_a_file_would_only_fit_is_refused() {
     let none = Mark {span:[1.,1.],..line("point",1.)};
-    let why = step::write_marked(&block(),&[none],"plate",1e-4,Fit::Exact).unwrap_err().to_string();
+    let why = step::write_marked(&block(),&[none],"plate",None,1e-4,Fit::Exact).unwrap_err().to_string();
     assert!(why.contains("the mark `point`"),"{why}");
 }

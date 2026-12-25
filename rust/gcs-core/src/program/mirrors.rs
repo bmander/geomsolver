@@ -318,7 +318,7 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
     // every key under the instance, by the entity it names
     let mut made: BTreeMap<EntRef, Vec<String>> = BTreeMap::new();
     for (key, e) in map.keys() {
-        if key.starts_with(at.prefix) && !crate::flatten::is_side_axis(key) {
+        if key.starts_with(at.prefix) && !crate::flatten::is_of_a_set(key) {
             made.entry(e).or_default().push(key.clone());
         }
     }

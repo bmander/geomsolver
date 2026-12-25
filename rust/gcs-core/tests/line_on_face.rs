@@ -1,4 +1,4 @@
-//! **A curve on a bounded face of a solid** (#1394, §6.9 [0.302]): `score in plate.body.far` lays
+//! **A curve on a bounded face of a solid** (#1394, §6.9 [0.303]): `score in plate.body.far` lays
 //! it in the face's plane and marks the part with it, `claim every q in score: q in F` checks it
 //! and does nothing more, and both are judged on the exact face, its edges and its holes counted.
 //! The marks go where their solid goes: into its STEP file, its part of an assembly's, and its
@@ -309,7 +309,7 @@ dot in body.near
     let body = solid_named(&e, "body");
     let exact = export::exact(&sk, body, None, None, &quiet()).unwrap();
     let marks = export::marks(&sk, body).unwrap();
-    let text = export::step_marked(&exact, &marks, "body", None, &quiet()).unwrap();
+    let text = export::step_marked(&exact, &marks, "body", None, None, &quiet()).unwrap();
     assert!(text.contains("TRIMMED_CURVE('score'"), "{text}");
     assert!(text.contains("CIRCLE('dot'"));
     assert_eq!(text.matches("GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION(").count(), 1);
@@ -684,6 +684,91 @@ in v {
 out in right.body.far";
     let (_, _, v) = judged(&boards("", "top", more));
     assert_eq!(v[0].holds(), Some(true), "{}", line(&v[0]));
+}
+
+/// So with a face that leans, a drafted side and the end of a partial turn: a point on the image's,
+/// reflected back, is on the face as it was solved.
+#[test]
+fn a_mirrored_parts_leaning_faces_are_its_images_from_outside() {
+    let drafted = "Drafted(sq.f, from: -30mm, to: 0mm, draft: 5deg)";
+    let turned = "Revolution(sq.f, about: sq.ab, from: 0deg, to: 50deg)";
+    for (mirrored, axis) in [("side", 0), ("front", 1), ("top", 2)] {
+        for (made, face) in [(drafted, "cd"), (turned, "end"), (turned, "start"), (turned, "cd")] {
+            let more = format!("l := point hint((20, 25, -12))\n\
+                l in boundary(left.body.{face}.side)\n\
+                q := point hint((20, 125, 9))\nq in boundary(right.body.{face}.side)\n\
+                r := point hint((30, 135, -7))\nr in boundary(right.body.{face}.side)\n");
+            let doc = boards("", mirrored, &more)
+                .replace("Prism(sq.f, from: -30mm, to: 0mm)", made);
+            assert!(doc.contains(made));
+            let (e, sk) = solved(&doc);
+            // how far a point of the board's own space is off the face
+            let off = |p: [f64; 3]| match face {
+                "cd" if made == drafted => p[1] - 40.0 - p[2] * 5f64.to_radians().tan(),
+                "cd" => p[1].hypot(p[2]) - 40.0,
+                "end" => p[2] - p[1] * 50f64.to_radians().tan(),
+                _ => p[2],
+            };
+            assert!(off(stands(&sk, &e, "l")).abs() < 1e-7, "{made} {face}: {:?}",
+                    stands(&sk, &e, "l"));
+            for n in ["q", "r"] {
+                let mut p = stands(&sk, &e, n);
+                p[1] -= 100.0;
+                p[axis] = -p[axis];
+                assert!(off(p).abs() < 1e-7, "{mirrored}: {made} {face} {n}: {p:?}");
+            }
+        }
+    }
+}
+
+/// What a curve sweeps inside a component is drawn on there, mirrored or not; from outside a
+/// mirrored one it is refused, and never read where the part is not.
+#[test]
+fn a_curved_side_is_drawn_on_inside_its_component() {
+    let doc = |more: &str| format!("unit mm
+use std
+use std.solids
+component Disc() {{
+  in std.top {{
+    o := point
+    fix((5, 6)) o
+    rim := circle(o)
+    radius(20mm) rim
+    f := face(rim)
+  }}
+}}
+component Boss() {{
+  d := Disc()
+  body := solid(std.solids.Prism(d.f, from: 0mm, to: 3mm))
+  in std.front {{ z := point hint((26, 2)) }}
+  z in boundary(body.rim.side)
+}}
+left := Boss()
+right := Boss() mirrored(side)
+{more}
+");
+    let (e, sk) = solved(&doc("q := point hint((26, 7, 2))\nq in boundary(left.body.rim.side)"));
+    let x = 5.0 + 364f64.sqrt();
+    for (n, x) in [("left.z", x), ("right.z", -x)] {
+        assert!((stands(&sk, &e, n)[0] - x).abs() < 1e-7, "{n}: {:?}", stands(&sk, &e, n));
+    }
+    let q = stands(&sk, &e, "q");
+    assert!(((q[0] - 5.0).hypot(q[1] - 6.0) - 20.0).abs() < 1e-7, "{q:?}");
+    refused(&doc("q := point hint((-26, 7, 2))\nq in boundary(right.body.rim.side)"), "E040",
+            "draw on it inside the component", "boundary(right.body.rim.side)");
+}
+
+/// The ends of a partial turn are flat faces, and a curve is marked on one as on any.
+#[test]
+fn a_curve_is_marked_on_the_start_of_a_turn() {
+    let inside = "  repeat 2 as i { repeat 2 as j { m[i].score[j] in body.start } }\n";
+    let doc = boards(inside, "side", "").replace("Prism(sq.f, from: -30mm, to: 0mm)",
+        "Revolution(sq.f, about: sq.ab, from: 0deg, to: 50deg)");
+    let (_, _, v) = judged(&doc);
+    assert_eq!(v.len(), 8);
+    for v in &v {
+        assert_eq!(v.holds(), Some(true), "{}", line(v));
+    }
 }
 
 /// A face given by its corners has a side for each straight run between them, `close0` on, which a

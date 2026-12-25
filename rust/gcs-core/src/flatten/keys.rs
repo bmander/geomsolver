@@ -154,10 +154,17 @@ pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
 }
 
-/// Whether `key` is such an axis, or its image's: the solve's and no part of the drawing, so a
-/// mirrored instance's is not reflected with what its body drew (`program::mirrors`).
-pub(crate) fn is_side_axis(key: &str) -> bool {
-    key.strip_suffix("#image").unwrap_or(key).ends_with("#m")
+/// Whether `key` is what a face's set is read by, or its image's — such an axis, the centre of a
+/// turn, or a use's place on a curve: the solve's and no part of the drawing, so a mirrored
+/// instance's is not reflected with what its body drew (`program::mirrors`).
+pub(crate) fn is_of_a_set(key: &str) -> bool {
+    let key = key.strip_suffix("#image").unwrap_or(key);
+    ["#m", "#c", "#d", "#l"].iter().any(|k| key.ends_with(k))
+}
+
+/// A point of the axis a partial turn's end is through: `{solid}#c`.
+pub(super) fn turn_centre(solid: &str) -> String {
+    format!("{solid}#c")
 }
 
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`

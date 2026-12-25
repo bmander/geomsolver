@@ -138,14 +138,14 @@ impl SolidVerdict {
         self.representative()?.evaluation.as_ref().ok().map(clear::GeometricEvidence::measurement)
     }
     pub fn measured(&self) -> Option<f64> {
-        self.measurement()?.interval().map(clear::Interval::midpoint)
+        self.representative()?.evaluation.as_ref().ok()?.measured()
     }
     /// Where the reported pose was measured, and between which faces.
     pub fn nearest(&self) -> Option<&clear::Nearest> {
         self.representative()?.evaluation.as_ref().ok()?.nearest()
     }
     pub fn tolerance(&self) -> Option<f64> {
-        self.measurement()?.interval().map(clear::Interval::uncertainty)
+        self.representative()?.evaluation.as_ref().ok()?.tolerance()
     }
 }
 
@@ -225,6 +225,8 @@ fn poses_of(sk: &Sketch, c: &SolidClaim) -> Poses {
     };
     let (a, b) = (c.a as usize, c.b as usize);
     let rigid = match (moving(a), moving(b)) {
+        // read from the exact solids where each pose stands them, not from one evaluation moved
+        _ if c.requirement.pressed().is_some() => None,
         (1, 0) => placed.iter().find(|&&(p, _)| p == a).map(|&(_, at)| (true, at)),
         (0, 1) => placed.iter().find(|&&(p, _)| p == b).map(|&(_, at)| (false, at)),
         _ => None,

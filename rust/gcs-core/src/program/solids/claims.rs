@@ -311,12 +311,12 @@ fn sweep_of_claim(
     // **a declared parameter** (#633), `param t: Angle over (a, b)`: the drawing followed along
     // it and read at each sample, the solids drawn in a frame whose value reads it placed there
     let declared = match motion {
-        None if !sk.free_vars.contains_key(&name) => sk.parameters.get(&name).cloned(),
+        None if sk.free_number(&name).is_none() => sk.parameters.get(&name).cloned(),
         _ => None,
     };
     // **a free variable, and nothing else**: a `param` is a number the document already fixed,
     // and sweeping it would be sweeping a constant
-    if motion.is_none() && declared.is_none() && !sk.free_vars.contains_key(&name) {
+    if motion.is_none() && declared.is_none() && sk.free_number(&name).is_none() {
         if res.lookup(&c.formal).is_some() {
             say(
                 Code::E040,

@@ -595,7 +595,7 @@ pub unsafe extern "C" fn gcs_solid_stl_preview(h: *mut Sketch, idx: i32, unit: f
 
 /// **A solid's exact export by the core's own kernel** (`gcs_core::brep::export`, the same functions
 /// `solventc` calls): `kind` 0 for its STEP file (text), 1 for its STL, held to `tolerance`
-/// millimetres (zero or less: the gross bars). A body with swept cuts of the generating class is
+/// millimetres (zero or less: none stated, `brep::export::held_to`). A body with swept cuts of the generating class is
 /// admitted and built as one sector patterned, its STL held to its material field: seconds, not
 /// milliseconds, which is why the app asks for it in its worker. Null with the reason where the
 /// export refuses, the stage it refused at named.
@@ -612,10 +612,10 @@ pub unsafe extern "C" fn gcs_solid_exact(h: *mut Sketch, idx: i32, kind: i32, to
             match gcs_core::solid::export::Tolerance::new(tolerance) { Ok(t) => Some(t), Err(m) => { set_error(m); return std::ptr::null_mut() } }
         } else { None };
         let say = gcs_core::brep::sweep::Say { stage: &|_: &str| {}, mark: &|_| {} };
-        let made = gcs_core::brep::export::exact(s, i, None, tolerance, &say).and_then(|exact| {
+        let made = gcs_core::brep::export::exported(s, i, None, tolerance, &say).and_then(|exact| {
             let bytes = match kind {
                 0 => gcs_core::brep::export::marks(s, i).and_then(|marks|
-                    gcs_core::brep::export::step_marked(&exact, &marks, &s.solid_name(i), tolerance, &say)).map(String::into_bytes),
+                    gcs_core::brep::export::step_marked(&exact, &marks, &s.solid_name(i), None, tolerance, &say)).map(String::into_bytes),
                 _ => gcs_core::brep::export::stl(s, i, &exact, tolerance, &say),
             }?;
             // a sliver the solid holds, to be said beside the file (#836)

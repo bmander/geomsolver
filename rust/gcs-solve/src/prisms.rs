@@ -28,7 +28,7 @@ use crate::interior::{Drive, Edge, Failure, Laid, Mover, Node, Reads, State, Str
 use crate::kernels::{Dual, Num};
 use crate::model::{
     Applied, EntKind, EntRef, InPlane, LoadKind, LoadValue, Output, Property, Requirement,
-    Scenario, Sketch, SolidDef,
+    Scenario, Sketch, SolidDef, Strength,
 };
 use crate::plane::Basis;
 use crate::solid::faces::BodyFaces;
@@ -41,6 +41,12 @@ type P = [f64; 2];
 /// The most a piece of a curved side may turn, in radians: the boundary's own fineness, where a
 /// stress concentrates at a hole.
 pub const TURN: f64 = std::f64::consts::PI / 72.0;
+/// How fast an element may grow away from a curved side (`Criteria::grade`), at a reading's size.
+/// It is coarser as the size and the turn are, so a mesh twice as coarse is so in the ring about a
+/// hole too, where the most of a stress's error is made: left to the elements' angles, that ring
+/// stayed at half the hole's radius at every size, and a reading's error went unseen beside one
+/// twice as coarse.
+pub const GRADE: f64 = 0.25;
 /// The most an element's circumradius may be, as a fraction of the region's extent.
 pub const SIZE: f64 = 1.0 / 24.0;
 /// The most nodes a region's mesh may take.
@@ -223,6 +229,17 @@ impl Region {
         }).collect()
     }
 
+    /// **The ordinate an edge of the drawing stands at off the plane the face is drawn in**: where
+    /// it runs parallel to that plane and not in it, how far off (a line round a wall at the
+    /// prism's middle).  Such an edge is itself — the nodes standing on it — where one drawn in
+    /// the face's plane is the wall swept from it.  `None` for one in the plane, or not parallel.
+    pub(crate) fn standing(&self, sk: &Sketch, e: EntRef) -> Option<f64> {
+        let tol = ON * self.extent;
+        let mut at = (0..=8).map(|k| edge_at(sk, e, k as f64 / 8.0).map(|p| self.local(p).1));
+        let h = at.next()??;
+        (h.abs() > tol && at.all(|o| o.is_some_and(|o| (o - h).abs() <= tol))).then_some(h)
+    }
+
     /// The side `p` lies on and its parameter there, if it lies on one: the nearest of 64 samples
     /// along each side, then a golden section about it.
     pub fn on_side(&self, sk: &Sketch, p: P) -> Option<(usize, f64)> {
@@ -232,30 +249,8 @@ impl Region {
             (q[0] - p[0]).hypot(q[1] - p[1])
         };
         let mut best: Option<(f64, usize, f64)> = None;
-        let n: usize = 64;
-        let r = (5f64.sqrt() - 1.0) / 2.0;
         for g in 0..self.sides.len() {
-            let samples: Vec<f64> = (0..=n).map(|k| dist(g, k as f64 / n as f64)).collect();
-            let k = (0..=n).min_by(|&a, &b| samples[a].total_cmp(&samples[b])).unwrap();
-            let (mut a, mut b) = (k.saturating_sub(1) as f64 / n as f64,
-                                  (k + 1).min(n) as f64 / n as f64);
-            // golden section, each step one new distance: 0.618⁶⁰ of a sample's span is past
-            // what a double resolves
-            let (mut c, mut d) = (b - r * (b - a), a + r * (b - a));
-            let (mut fc, mut fd) = (dist(g, c), dist(g, d));
-            for _ in 0..60 {
-                if fc < fd {
-                    (b, d, fd) = (d, c, fc);
-                    c = b - r * (b - a);
-                    fc = dist(g, c);
-                } else {
-                    (a, c, fc) = (c, d, fd);
-                    d = a + r * (b - a);
-                    fd = dist(g, d);
-                }
-            }
-            let s = 0.5 * (a + b);
-            let d = dist(g, s);
+            let (s, d) = nearest(64, |s| dist(g, s));
             if d <= tol && best.is_none_or(|(e, _, _)| d < e) {
                 best = Some((d, g, s));
             }
@@ -271,7 +266,8 @@ impl Region {
     }
 
     /// The region meshed, its elements' circumradii at most `size` and its curved sides' pieces
-    /// turning at most `turn`.
+    /// turning at most `turn`, its elements growing away from them as much faster than `GRADE` as
+    /// they turn more than `TURN`.
     pub fn mesh_sized(&self, sk: &Sketch, named: &[P], size: f64, turn: f64)
         -> Result<Mesh, String>
     {
@@ -281,7 +277,11 @@ impl Region {
             match self.on_side(sk, p) {
                 Some((g, s)) if s > 1e-9 && s < 1.0 - 1e-9 => cuts[g].push(s),
                 Some(_) => {}
-                None => inside.push(p),
+                // two requirements of one point name it twice, and it is one node
+                None if inside.iter().all(|q| {
+                    (q[0] - p[0]).hypot(q[1] - p[1]) > ON * self.extent
+                }) => inside.push(p),
+                None => {}
             }
         }
         let mut loops = Vec::new();
@@ -297,7 +297,8 @@ impl Region {
             }
             loops.push(lp);
         }
-        let criteria = Criteria { ratio: 2f64.sqrt(), size, turn, most: MOST };
+        let criteria = Criteria { ratio: 2f64.sqrt(), size, turn, grade: GRADE * turn / TURN,
+                                  most: MOST };
         mesher::mesh(&mesher::Region { loops, points: inside }, &criteria)
     }
 }
@@ -307,6 +308,13 @@ impl Region {
 pub(crate) fn property(sk: &Sketch, solid: usize, p: Property) -> Result<f64, String> {
     let s = &sk.solids[solid];
     crate::beams::made_of(sk, &s.name, s.material.as_deref(), "solid", p)
+}
+
+/// The strengths solid `solid`'s material is judged by, read back into the document's units, or
+/// the one it does not state.
+pub(crate) fn strength(sk: &Sketch, solid: usize) -> Result<Strength, String> {
+    let s = &sk.solids[solid];
+    crate::beams::strength_of(sk, &s.name, s.material.as_deref(), "solid")
 }
 
 /// What a line of the scenario names on the region: nodes, the sides they are on, or the whole.
@@ -610,10 +618,64 @@ pub(crate) fn edge_holds(sk: &Sketch, e: EntRef, region: &Region, q: P, tol: f64
             ((q[0] - c[0]).hypot(q[1] - c[1]) - sk.radius_value(e).abs()).abs() <= tol
         }
         _ => {
-            // a spline or a curve: a side of the region whose curve it is
+            // a spline or a curve: a side of the region whose curve it is, or one drawn off the
+            // face's plane that passes over `q`
             region.sides.iter().any(|b| matches!(b, Bound::Curved { e: f, .. } if *f == e))
+                || (region.standing(sk, e).is_some() && nearest(256, |s| {
+                    let p = edge_at(sk, e, s).map_or([f64::INFINITY; 2], |p| region.local(p).0);
+                    (p[0] - q[0]).hypot(p[1] - q[1])
+                }).1 <= tol)
         }
     }
+}
+
+/// Where an edge of the drawing is in space at `s` on `[0, 1]`: a line's, an arc's, a circle's or
+/// a spline's — `None` for anything else.
+fn edge_at(sk: &Sketch, e: EntRef, s: f64) -> Option<V> {
+    Some(match e.kind {
+        EntKind::Line => {
+            let [a, b] = sk.line_ends(e.i()).map(|p| sk.world_point(p));
+            [0, 1, 2].map(|c| a[c] + s * (b[c] - a[c]))
+        }
+        EntKind::Arc | EntKind::Circle => {
+            let c = sk.round_center(e);
+            let (x, y) = sk.point_xy(c);
+            let r = sk.radius_value(e).abs();
+            let turn = 2.0 * std::f64::consts::PI * s;
+            sk.world_in(sk.plane_of(c), (x + r * turn.cos(), y + r * turn.sin()))
+        }
+        EntKind::Spline => {
+            let (lo, hi) = crate::curve::domain(sk, e.i());
+            let p = crate::curve::point_at(sk, e.i(), lo + s * (hi - lo));
+            sk.world_in(sk.plane_of(sk.splines[e.i()].ctrl[0] as usize), p)
+        }
+        _ => return None,
+    })
+}
+
+/// Where on `[0, 1]` `dist` is least, and how little: the least of `n + 1` samples, then a golden
+/// section about it, each step one new distance (0.618⁶⁰ of a sample's span is past what a double
+/// resolves).
+fn nearest(n: usize, dist: impl Fn(f64) -> f64) -> (f64, f64) {
+    let r = (5f64.sqrt() - 1.0) / 2.0;
+    let samples: Vec<f64> = (0..=n).map(|k| dist(k as f64 / n as f64)).collect();
+    let k = (0..=n).min_by(|&a, &b| samples[a].total_cmp(&samples[b])).unwrap();
+    let (mut a, mut b) = (k.saturating_sub(1) as f64 / n as f64, (k + 1).min(n) as f64 / n as f64);
+    let (mut c, mut d) = (b - r * (b - a), a + r * (b - a));
+    let (mut fc, mut fd) = (dist(c), dist(d));
+    for _ in 0..60 {
+        if fc < fd {
+            (b, d, fd) = (d, c, fc);
+            c = b - r * (b - a);
+            fc = dist(c);
+        } else {
+            (a, c, fc) = (c, d, fd);
+            d = a + r * (b - a);
+            fd = dist(d);
+        }
+    }
+    let s = 0.5 * (a + b);
+    (s, dist(s))
 }
 
 /// One region of the scenario, analysed: the region and its structure, the solved
@@ -623,7 +685,7 @@ struct Analysed {
     st: State,
     modes: usize,
     pairs: OnceCell<Result<Pairs, String>>,
-    stresses: OnceCell<Vec<f64>>,
+    stresses: OnceCell<Vec<[f64; 3]>>,
 }
 
 impl Analysed {
@@ -693,8 +755,8 @@ impl Analysed {
         }).as_ref().map_err(Clone::clone)
     }
 
-    /// Each node's von Mises stress: the elements' stresses at it, averaged, then read.
-    fn stresses(&self) -> &[f64] {
+    /// Each node's stresses `(σx, σy, τxy)` along the plane's axes: the elements' at it, averaged.
+    fn stresses(&self) -> &[[f64; 3]] {
         self.stresses.get_or_init(|| {
             let s = &self.p.s;
             let n = s.nodes;
@@ -710,11 +772,7 @@ impl Analysed {
                     count[node] += 1;
                 }
             }
-            let t = s.tris[0];
-            (0..n).map(|i| match count[i] {
-                0 => 0.0,
-                c => t.von_mises(sum[i].map(|v| v / c as f64)),
-            }).collect()
+            (0..n).map(|i| sum[i].map(|v| v / count[i].max(1) as f64)).collect()
         })
     }
 }
@@ -872,18 +930,36 @@ fn answer(sk: &Sketch, a: &Analysed, r: &Requirement) -> Result<f64, String> {
         }
         Output::Buckling => Err(format!("`{name}` is read in its plane, and a plate buckles out of \
                                          its plane, which it has no move for")),
+        Output::Stress => {
+            let (Applied::Ent(e), Some(d)) = (&r.of, r.along) else {
+                return Err("a stress is read at a point, along a direction".into());
+            };
+            let body = BodyFaces::whole(sk, p.region.solid)?;
+            if let Some(edge) = analysis::reentrant_at(&body, sk.world_point(e.i())).first() {
+                return Err(edge.text());
+            }
+            let &[i] = &nodes[..] else {
+                return Err(format!("it names no node of `{name}`'s mesh"));
+            };
+            let ([a1, a2], n) = p.region.along(direction(sk, d)?);
+            let s = a.stresses()[i];
+            Ok(a1 * a1 * s[0] + a2 * a2 * s[1] + 2.0 * a1 * a2 * s[2]
+               + n * n * p.s.tris[0].across(s))
+        }
         Output::Safety => {
             let body = BodyFaces::whole(sk, p.region.solid)?;
             if let Some(edge) = analysis::reentrant_of(&body, p.region.solid, &r.of).first() {
                 return Err(edge.text());
             }
-            let yields = property(sk, p.region.solid, Property::Yield)?;
+            let strength = strength(sk, p.region.solid)?;
             let stresses = a.stresses();
-            let worst = nodes.iter().map(|&i| stresses[i]).fold(0.0, f64::max);
-            if !(worst > 0.0) {
+            let t = p.s.tris[0];
+            let least = nodes.iter().map(|&i| strength.factor(t.whole(stresses[i])))
+                .fold(f64::INFINITY, f64::min);
+            if least == f64::INFINITY {
                 return Err(format!("the loads stress `{name}` nowhere"));
             }
-            Ok(yields / worst)
+            Ok(least)
         }
     }
 }

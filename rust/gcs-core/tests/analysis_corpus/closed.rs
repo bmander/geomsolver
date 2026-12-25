@@ -156,6 +156,12 @@ pub const LE1_THICKNESS: f64 = 0.1;
 pub const LE1_PULL: f64 = 10e6;
 pub const LE1_SYY_D: f64 = 92.7e6;
 
+/// NAFEMS LE10, the thick plate (the same publication): LE1's ellipses, its thickness, metres;
+/// the pressure on one face, pascals; and its target, σyy at D on that face, pascals.
+pub const LE10_THICKNESS: f64 = 0.6;
+pub const LE10_PRESSURE: f64 = 1e6;
+pub const LE10_SYY_D: f64 = -5.38e6;
+
 /// NAFEMS FV32, the cantilevered tapered membrane (the same publication): its length, its root's
 /// and its tip's breadth, metres; and its six frequencies, hertz.
 pub const FV32_TAPER: (f64, f64, f64) = (10.0, 5.0, 1.0);

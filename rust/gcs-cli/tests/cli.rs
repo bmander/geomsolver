@@ -204,6 +204,25 @@ fn a_refined_mesh_the_field_refuses_leaves_the_old_output() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// OCCT builds no swept cut (#699 F): asked for one by name, in either format, the export is refused
+/// before anything is read of the sweep, saying which kernel builds it, and leaves the file there as it was.
+#[test]
+fn a_swept_cut_asked_of_occt_is_refused_by_name() {
+    let dir = std::env::temp_dir().join(format!("solventc-swept-occt-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (flag,file,arguments) in [("--step","part.step",["--kernel","occt"]),("--stl","part.stl",["--stl-backend","occt"])] {
+        let out = dir.join(file);
+        std::fs::write(&out,"old").unwrap();
+        let result = run(&[&doc("swept_torus.sv"),flag,out.to_str().unwrap(),arguments[0],arguments[1],"--no-diagnose"]);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(),Some(1),"{stderr}");
+        assert!(stderr.contains("has swept cuts, which only the core's kernel builds: export it with `--kernel rust`"),"{stderr}");
+        assert!(!stderr.contains("is in the generating-sweep class"),"{stderr}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(),"old");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The swept torus held to 0.1 µm (docs/native-hypoid-plan.md): the first sheet
 /// (24x24, 0.11 µm from its withheld contacts at best against a 0.05 µm bar) misses, is refined
 /// where it misses and fitted again until it holds, and the meter reads both files within the
@@ -234,12 +253,12 @@ fn a_swept_export_is_refined_into_its_tolerance() {
         assert_eq!(measured.status.code(),Some(0),"{stdout}{}",String::from_utf8_lossy(&measured.stderr));
         assert!(stdout.contains("tolerance 0.100 µm: every exact face within it"),"{stdout}");
     }
-    // Without a tolerance the same sheet passes the gross bars as it is (fitted by centripetal
-    // parameters there, as this kernel fits a gross sheet; OCCT's chord-length fit was 2.19e-4 mm).
+    // With none stated the file is held to 10 µm (#699), which the same sheet passes as it is.
     let gross = run(&[&doc("swept_torus.sv"),"--step",step,"--no-diagnose"]);
     let stderr = String::from_utf8_lossy(&gross.stderr);
     assert_eq!(gross.status.code(),Some(0),"{stderr}");
-    assert!(!stderr.contains("refining") && stderr.contains("fitted sheet within 6.60e-4 mm"),"{stderr}");
+    let fitted: f64 = stderr.split("fitted sheet within ").nth(1).and_then(|r| r.split(' ').next()?.parse().ok()).expect(&stderr);
+    assert!(!stderr.contains("refining") && fitted < 1e-4,"{stderr}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -1032,6 +1051,14 @@ fn a_step_assembly_is_written_in_the_drawings_colours() {
     assert_eq!(palette.len(),2);
     assert_ne!(palette["one.body"],palette["three.body"]);
     assert!(gcs_core::colours::PALETTE.iter().any(|&c| near(palette["one.body"],c)));
+    // one part alone (#668): the colour the drawing states, and none where it states none
+    let result = run(&[model.to_str().unwrap(),"--no-diagnose","--solid","three.body","--step",&file("one.step")]);
+    assert_eq!(result.status.code(),Some(0),"{}",String::from_utf8_lossy(&result.stderr));
+    let one = colours(&file("one.step"));
+    assert!(one.len() == 1 && one.values().all(|&c| near(c,[0x4f,0x7c,0xac])),"{one:?}");
+    let result = run(&[alone.to_str().unwrap(),"--no-diagnose","--solid","three.body","--step",&file("plain.step")]);
+    assert_eq!(result.status.code(),Some(0),"{}",String::from_utf8_lossy(&result.stderr));
+    assert!(colours(&file("plain.step")).is_empty(),"no palette's colour where one part is written");
     // a drawing that does not read
     let bad = dir.join("bad.svd");
     std::fs::write(&bad,"model m from \"plates.sv\"\nstyle m.one { fill: orange }\n").unwrap();
@@ -2559,6 +2586,10 @@ fn a_plane_reading_is_said() {
         .replace("  claim safety(plate) <= 1.03 * steel.yield / (kt * sigma)\n",
                  "  claim safety(plate) <= 1.03 * steel.yield / (kt * sigma)\n  \
                   claim buckling(plate) >= 1\n");
+    let le1 = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/analysis/nafems_le1.sv");
+    let stress = String::from_utf8_lossy(&run(&[le1]).stdout).into_owned();
+    let line = stress.lines().find(|l| l.starts_with("  scenario `le1`: stress(d, along: std.z) is "));
+    assert!(line.is_some_and(|l| l.contains("MPa ± ") && l.ends_with(", kept")), "{stress}");
     std::fs::write(&source,kirsch).unwrap();
     let path = source.to_str().unwrap();
     let out = run(&[path]);

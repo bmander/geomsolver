@@ -218,6 +218,23 @@ fn dealt(i: usize) -> Option<[f64; 3]> {
     Some([[0.8, 0.25, 0.125], [0.1, 0.6, 0.3], [0.2, 0.4, 1.0]][i % 3])
 }
 
+/// One solid's file (#668) states the colour it is given, read back, and with none no styled item;
+/// a colour that is not three numbers in 0..=1 is refused.
+#[test]
+fn one_solids_step_states_only_the_colour_it_is_given() {
+    let (_, sk) = solved(DRAWING);
+    let i = gcs_core::overview::objects(&sk)[0];
+    let exact = export::exact(&sk, i, None, None, &quiet()).unwrap();
+    let written = |c| export::step_marked(&exact, &[], "one", c, None, &quiet());
+    let c = [0.8, 0.25, 0.125];
+    let read = step_check::colours(&written(Some(c)).unwrap()).unwrap();
+    assert_eq!(read, vec![("one".to_string(), c)]);
+    let plain = written(None).unwrap();
+    assert!(!plain.contains("STYLED_ITEM") && !plain.contains("COLOUR_RGB"));
+    assert_eq!(plain, export::step(&exact, "one", None, &quiet()).unwrap());
+    assert!(written(Some([2.0, 0.0, 0.0])).unwrap_err().to_string().contains("not three numbers in 0..=1"));
+}
+
 /// Held by the property: each part's solid is styled once, in the colour of the first object it is
 /// built for, which `step_check::colours` reads back from the file; every use of a part, wherever
 /// placed, is that one part and so that colour; and a colour two parts share is written once.
