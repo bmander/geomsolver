@@ -512,7 +512,7 @@ fn line(name: &str, a: P, b: P) -> String {
 
 /// `drawn` in the plane of the plate's near face, 3 toward the eye of the front view.
 fn on_near(drawn: &str) -> String {
-    format!("in (up := frame) {{ in std.front {{\n{drawn}}} }}\nfix(origin == (0, -3, 0)) up\n")
+    format!("in (lifted := frame) {{ in std.front {{\n{drawn}}} }}\nfix(origin == (0, -3, 0)) lifted\n")
 }
 
 /// The ends of a line of the file, the lesser `x` first.
