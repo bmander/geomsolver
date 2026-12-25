@@ -110,3 +110,22 @@ fn a_poles_gap_is_held_to_the_uncertainty_its_file_states() {
         assert!(why.contains("pole stands off its vertex by"),"{finer:?}: {why}");
     }
 }
+
+/// **A pole's edge laid after the measuring is measured too** (`Brep::close_poles`, which a Boolean
+/// closes its pieces with): that cone's taken out and laid again holds the gap it held, and the solid
+/// checks; laid, it was given none (CADGenBench 229: "off it, at 8/8 of its degenerate").
+#[test]
+fn a_poles_edge_laid_again_is_measured() {
+    use cad_kernel::topo::EdgeCurve;
+    let (b,pole) = blunt();
+    let want = b.edges()[pole].tol();
+    let mut ed = b.edit();
+    ed.retain_coedges(|_,_,_,c| c.edge.index() != pole);
+    ed.close_poles();
+    ed.compacted();
+    let laid = ed.finish();
+    let poles: Vec<f64> = laid.edges().iter().filter(|e| matches!(e.curve,EdgeCurve::Degenerate)).map(|e| e.tol()).collect();
+    assert_eq!(poles.len(),1);
+    assert!((poles[0]-want).abs() <= 1e-12,"{poles:?} against {want:e}");
+    laid.check(tolerance(laid.size())).unwrap();
+}

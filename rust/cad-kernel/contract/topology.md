@@ -70,7 +70,8 @@ boundary being edited read as it stands
 ## An edge's gap is measured as a reader measures it
 
 **Gate:** `swept_tube::the_crossed_members_combine`,
-`measured_gaps::a_poles_edge_stands_off_its_vertex_as_measured`.
+`measured_gaps::a_poles_edge_stands_off_its_vertex_as_measured`,
+`measured_gaps::a_poles_edge_laid_again_is_measured`.
 
 **An edge's gap is measured as a reader measures it** (`Brep::measure_tolerances`, read as
 `standing`: 64 places, the knots and the ends, and halfway between each two). The gate is
@@ -82,7 +83,9 @@ size, five hundred times finer than the sheets are fitted, they are refused: the
 sweep's (brep-bench's `Tumble::tolerance`).
 
 A pole's edge is measured so too, its surface against its vertex: a file's sheet may collapse to its
-pole only within the file's tolerance, and `check` reads that gap. Read from a file, it is held to the
+pole only within the file's tolerance, and `check` reads that gap. One
+`Brep::close_poles` lays or moves (a Boolean closing its pieces) is measured as it is laid, and keeps
+the larger of what it held. Read from a file, it is held to the
 uncertainty that file states (or `1e-7 (1 + size)`, what the reader takes for one place, where that is
 more or none is stated); a pole farther off is refused there (`step_read::sound`).
 
