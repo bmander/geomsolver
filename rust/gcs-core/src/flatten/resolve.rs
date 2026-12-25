@@ -2432,7 +2432,7 @@ impl<'a> Walk<'a> {
 /// with the steps the faces' names go on by past the longest of its beginnings any names, so a
 /// step the document writes otherwise (`joint[0].pad` for `pad`) is shown.  `None` where it names
 /// one: a block that lists none of those (a round over its own faces).
-pub(super) fn names_no_face(abs: &str, rest: &[String], paths: &[crate::solid::faces::FacePath])
+pub(crate) fn names_no_face(abs: &str, rest: &[String], paths: &[crate::solid::faces::FacePath])
     -> Option<String> {
     if paths.is_empty() || paths.iter().any(|f| f.matches(rest)) {
         return None;

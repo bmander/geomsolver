@@ -286,6 +286,33 @@ fn parted(rest: &[String]) -> (&[String], Option<Member>) {
     }
 }
 
+impl Walk<'_> {
+    /// `Expansion::set_paths`: of the sets drawn, one of a region solid's body being refused where
+    /// the solid is built.
+    pub(super) fn set_paths(&self) -> Vec<super::FacePast> {
+        let alias = self.alias_table();
+        let mut out: Vec<super::FacePast> = Vec::new();
+        for site in self.sets.made.values() {
+            for op in site.lit().body.iter().filter_map(|st| match &st.kind {
+                StmtKind::Relation(r) => r.form.written().filter(|w| super::sets::may_use(w)),
+                _ => None,
+            }).flat_map(|w| w.ops.iter().skip(1)) {
+                let Some((of, rest)) = self.look(&alias).raw(op, site.scope()) else { continue };
+                // the face's own path, its members off: `F.side`, and `F.side`'s surface
+                let mut path = self.past_faces(&of, &rest);
+                while let (less, Some(_)) = parted(path) {
+                    path = less;
+                }
+                let path = path.to_vec();
+                if !path.is_empty() && !self.is_face_set(&of) {
+                    out.push(super::FacePast { of, path, at: op.span });
+                }
+            }
+        }
+        out
+    }
+}
+
 /// That a set of faces on several surfaces has no side (§6.21).
 fn no_side(name: &str) -> (Code, String) {
     (Code::E040, format!("`{name}` has no one side: its faces lie on more than one surface, and a \

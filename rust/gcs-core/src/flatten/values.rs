@@ -101,6 +101,9 @@ pub(super) trait Names {
     /// where `name` names no faces, as `faces`; each face looked up by its name rather than every
     /// face listed (#994).
     fn among(&self, me: &str, name: &str) -> Option<bool>;
+    /// Why the path `name` into a solid names no face of it, eaten or not (W116, #993): `None`
+    /// where it names some, or is no such path.
+    fn no_face(&self, name: &str) -> Option<(Code, String)>;
     /// Whether two faces, each by what its name stands for, share a point (#625): `None` where
     /// either is no face a solid lists, and why not where they are faces of two solids (#961).
     fn meets(&self, a: &str, b: &str) -> Option<Result<bool, String>>;
@@ -333,6 +336,10 @@ fn holds(
         }
         Cond::In(x, y) => {
             let me = stands(x)?;
+            // no face is among none, so a misspelled path would only ever say no
+            if let Some((code, why)) = names.no_face(y) {
+                return Err((code, format!("`{x} in {y}` holds of nothing: {why}")));
+            }
             let Some(among) = names.among(&me, y) else {
                 if names.stands(y).is_none() && !env.contains_key(y.as_str()) {
                     return Err(nothing(y));

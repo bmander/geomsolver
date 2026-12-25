@@ -1006,6 +1006,7 @@ fn solids_and_surfaces(
         map.unfaced = unnamed || !flat.expansion.directions_wanted.is_empty();
         if !map.unfaced {
             made_with(&flat.expansion.face_sets, diags);
+            past_no_face(sk, res, &flat.expansion.set_paths, diags);
         }
         surfaces::surfaces(sk, res, map, body, skip, diags);
         envelopes::envelopes(sk, res, map, body, generated, held, diags);
@@ -1061,6 +1062,7 @@ fn solids_and_surfaces(
         return Err(Again::Faces(Named { faces: unnamed, directions: drawn, ..Named::default() }));
     }
     made_with(&flat.expansion.face_sets, diags);
+    past_no_face(sk, res, &flat.expansion.set_paths, diags);
     surfaces::surfaces(sk, res, map, body, skip, diags);
     envelopes::envelopes(sk, res, map, body, generated, held, diags);
     Ok(())
@@ -1079,6 +1081,23 @@ fn made_with(waiting: &[crate::flatten::Waiting], diags: &mut Vec<Diag>) {
             diags.push(Diag::new(Code::E003, w.at, None, format!(
                 "`{}` is of the faces of `{1}`, and `{1}` is made with it: a set of faces is of a \
                  solid made without it", w.called, super::public_path(&w.solid))));
+        }
+    }
+}
+
+/// **A set over a path that names no face** (W116, #993): `{ p | p in part.edges }` holds no point,
+/// and said nothing until something was made of it.
+fn past_no_face(sk: &crate::model::Sketch, res: &Resolver, read: &[crate::flatten::FacePast],
+                diags: &mut Vec<Diag>) {
+    let mut paths: BTreeMap<usize, Vec<crate::solid::faces::FacePath>> = BTreeMap::new();
+    for p in read {
+        let Some(e) = res.of.get(&p.of)
+            .filter(|e| e.kind == EntKind::Solid && e.i() < sk.solids.len()) else { continue };
+        let listed = paths.entry(e.i())
+            .or_insert_with(|| crate::solid::faces::face_paths(sk, e.i()));
+        if let Some(why) = crate::flatten::names_no_face(&super::public_path(&p.of), &p.path, listed)
+            .filter(|_| !diags.iter().any(|d| d.span == p.at)) {
+            diags.push(Diag::new(Code::W116, p.at, None, why));
         }
     }
 }

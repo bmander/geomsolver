@@ -3273,8 +3273,9 @@ and the drawing is the same without it. A processor MUST name a face that refute
 condition measures of that face. A comparison of a radius does not hold of a face that has none, so
 `claim every b in part.faces: radius(b) >= 3mm` is refuted by a plane. A face a Boolean ate is not
 asked, and of no face at all the claim holds, which MUST be said; a path that names no face of the
-solid it goes into is **W116**, here and in a set's `every`, and the claim is not judged. It is not
-made inside a swept claim (**E103**).
+solid it goes into is **W116**, here, in a set's `every`, after `in` in a condition of faces and in
+the body of a set of points, and the claim is not judged. A condition of faces names a copy as a
+reference does, `part.pin[1]` (§12.5). It is not made inside a swept claim (**E103**).
 
 *Non-normative:* the reference implementation says each claim over values with the values it reads
 in their units (`claim torque >= 2Nm — refuted: torque = 0.0864 N·m`), and `solventc --where NAME`
@@ -4069,7 +4070,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | W112 | a `param`, formal or block binder declared over a built-in name (§3.3, §5) — the built-in is what an expression reads **[0.17]** |
 | W113 | two planes lying on one another, with a relation reading points drawn in each: one plane in space, read twice (§6.7) **[0.42]** |
 | W114 | a free curve whose length nothing holds and no length makes its energy stationary in (§9.10) **[0.57]** |
-| W116 | a face path a block over a solid's faces runs over (a round's, a chamfer's, §12.8) that names no face of the solid: the block makes nothing **[0.203]**; or a set of faces no face is in (§6.21) **[0.316]** |
+| W116 | a face path a block over a solid's faces runs over (a round's, a chamfer's, §12.8) that names no face of the solid: the block makes nothing **[0.203]**; or a set of faces no face is in (§6.21) **[0.316]**; or such a path read by a condition of faces or a set of points **[0.320]** |
 | W117 | a solid a claim over a frame's roll names (§9.8) placed at an instant of another frame's motion: the sweep turns only what is placed under the frame it names, so the solid stands still **[0.214]** |
 | W120 | a round or a chamfer (§12.8) whose faces are the solid's but meet in no edge of it where the drawing is solved — nowhere, at a corner alone, along tangent seams alone, all taken in by the body's other terms, or one face alone: it makes nothing **[0.223]** |
 | W121 | a trace whose body is had nowhere at its anchor where the drawing is solved (§6.5): no place of its points was found that meets its relations, or only one turned against an orientation it states **[0.259]** |
