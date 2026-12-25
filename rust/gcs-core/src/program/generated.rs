@@ -165,7 +165,7 @@ fn program_signed(sk: &Sketch, m: usize, inverse: bool, p: &mut Program, depth: 
 
 /// The curve a tool of the sheet cuts under motion `motion`, over the rolls and on the side the
 /// envelope's declaration `d` states.
-fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<CurveE, String> {
+pub(super) fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<CurveE, String> {
     let kind = tool_of(sk, tool)?;
     let span = d.angular_span.as_ref().ok_or("an envelope runs over an interval of the roll")?;
     let (from, to) = (super::bound_angle(sk, &span.from, "envelope roll")?,
@@ -337,8 +337,13 @@ pub(super) fn planar_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut So
         };
         let seen = super::motions::seen(sk, res, d);
         let rides = seen.as_ref().ok().and_then(|s| observer_path(sk, res, *s));
-        let built = seen.and_then(|seen| super::motions::reading_of(sk, res, Some(tool), under,
-            seen, super::motions::declared_of(d))).and_then(|m| profile(sk, d, tool, m));
+        let under = seen.and_then(|seen| super::motions::reading_of(sk, res, Some(tool), under,
+            seen, super::motions::declared_of(d)));
+        let built = under.and_then(|m| {
+            let cv = profile(sk, d, tool, m)?;
+            res.profiles.insert(sk.curves.len(), (tool, m));
+            Ok(cv)
+        });
         bind(sk, res, map, st, d, built, diags);
         ride_on(sk, res, d, rides);
     }
@@ -455,6 +460,7 @@ pub(super) fn extruded_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut 
                 return Err("a prism's side generates in a plane that is fixed, not one solved for".into());
             }
             cv.extrusion = true;
+            res.profiles.insert(sk.curves.len(), (tool, motion.i()));
             Ok(cv)
         })();
         bind(sk, res, map, st, d, built, diags);

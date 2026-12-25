@@ -16,7 +16,9 @@ and itself, and anything drawn (a line, a circle, an arc, a spline, a face, a so
 what its parts ride on, which must agree — `Err` names two parts riding on different paths, and
 `motions::carriers` says it in the document's names.  A motion, an axis, a datum and a curve of
 expressions ride on nothing unless `rides` says so.  `motions::frame_motion` of a frame is the
-chain of its carriers' joints, so `under: planet` is `arm·planet`.  `tests/frames.rs` is the gate
+chain of its carriers' joints, so `under: planet` is `arm·planet`; read over a declared parameter
+that moves a frame of the path with no joint, that frame carries what rides on it as well
+([0.342], [parameters.md](parameters.md), `motions::legs`).  `tests/frames.rs` is the gate
 (`a_planet_drawn_in_its_arm_rides_on_both`).
 
 **`in` nests in `in`** (stage 4): the parser counts the braced bodies that are `in` blocks

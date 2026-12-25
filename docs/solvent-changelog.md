@@ -4,6 +4,16 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.342] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
+turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
+the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there
+at an instant, is carried by both. **This changes what such a document means**: through 0.341 the
+coupler was read as standing still and the wheel's joint alone was read, with no word said. A frame
+with no joint in that block rides on the coupler too. A carried point is read `seen_from:` a frame
+the drawing moves, E080 through 0.341. An instant read by more than one motion is stated by its
+number; one the solve is left to find is E080, as is an envelope in space, a prism's side or a
+meshing the solve holds under such a frame (#398).
+
 **[0.341] A face turned about a line off its plane.** `some t in (a, b): p in sec at(under: ax) t`,
 and `std.solids.Revolution(sec, about: ax)`, which is that set, are the solid they say wherever `ax`
 stands but square to the face: built exactly, whole or in part. The face stands clear of

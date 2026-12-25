@@ -15,17 +15,24 @@
 //!   two (`level` along each of its axes), as a joint's carried point is (`CarriedPointIn`).
 //!
 //! None of the three is declared or drawn (`Sketch::carried_owned`).
+//!
+//! **Through several frames** — one riding on a frame the drawing moves, `under: wheel` with
+//! `in coupler { wheel := frame … }`, or a carried point seen from another that moves,
+//! `seen_from: g` — the reading is `g(τ)⁻¹·f(τ)·x`, each a path of legs (`motions::legs_of`), and
+//! the point goes a leg at a time (`Plan`): a run of joints a joint's carried point, a frame the
+//! drawing moves the three things above, and one undone the same with the places changed about —
+//! what it carries to where the leg starts is where the leg ends.
 
 use super::elaborate::Elab;
 use super::source_map::Made;
 use crate::constraints::{Arg as CArg, CKind, Constraint};
 use crate::ir::{Relation, Statement};
-use crate::model::{EntKind, EntRef, MotionDef, Sketch};
+use crate::model::{EntKind, EntRef, Sketch};
 use crate::syntax::{Arg, Name, OpArg, Ref, RelationForm, Span};
 use crate::units::Dim;
 use super::{Code, Diag};
 
-/// What a relation carries: the frame and the parameter that moves it, and the point.
+/// What a frame the drawing moves carries: the frame, the parameter that moves it, and the point.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Carry {
     frame: u32,
@@ -33,30 +40,174 @@ pub(super) struct Carry {
     point: EntRef,
 }
 
-/// What relation `r` carries, where it is a point read under a frame the drawing moves; `None`
-/// for any other, a reading that is refused among them (`relations::carried_motion` says why).
-pub(super) fn carry(cx: &mut Elab<'_>, r: &Relation, st: &Statement) -> Option<Carry> {
+/// One leg a point goes: its motion's node and the places it goes from and to, or what a frame the
+/// drawing moves carries and where to — `from` its point, or, `back`, the place it starts at.
+#[derive(Clone, Debug)]
+enum Leg {
+    Joints { motion: usize, from: EntRef, to: EntRef },
+    Drawn { carry: Carry, to: EntRef },
+}
+
+/// **What a relation reading a point through a frame the drawing moves comes to**: its legs in the
+/// order the point goes them, and, the last of them undone, the place it ends at, which the
+/// relation is then stated of.
+#[derive(Clone, Debug)]
+pub(super) struct Plan {
+    legs: Vec<Leg>,
+    end: Option<EntRef>,
+}
+
+impl Plan {
+    /// What its frames the drawing moves carry, each to be traced.
+    pub(super) fn carries(&self) -> impl Iterator<Item = &Carry> {
+        self.legs.iter().filter_map(|l| match l {
+            Leg::Drawn { carry, .. } => Some(carry),
+            Leg::Joints { .. } => None,
+        })
+    }
+}
+
+/// What `r` reads, where it is a point read under a frame, or drawn riding, at a roll: the point,
+/// what carries it (the frame `under:` names, or the point itself), and what it is seen from.
+struct Read {
+    y: EntRef,
+    x: EntRef,
+    source: EntRef,
+    observer: Option<EntRef>,
+}
+
+fn read(cx: &Elab<'_>, r: &Relation) -> Option<Read> {
     let w = r.form.written().filter(|w| w.word.text == "coincident" && w.ops.len() == 2)?;
+    let other = |n: &Name| [crate::syntax::DRAWN_IN, crate::syntax::SLID_ALONG]
+        .contains(&n.text.as_str());
     if w.args.iter().any(|a| matches!(a, OpArg::Over { .. })
-        || matches!(a, OpArg::Named(n, _) if n.text == "seen_from")) {
+        || matches!(a, OpArg::Named(n, _) if other(n))) {
         return None;
     }
-    let under = w.args.iter().find_map(|a| match a {
-        OpArg::Named(n, Arg::Ref(f)) if n.text == "under" => Some(f),
+    let named = |k: &str| w.args.iter().find_map(|a| match a {
+        OpArg::Named(n, Arg::Ref(f)) if n.text == k => Some(f),
         _ => None,
-    })?;
+    });
     let point = |o: &Ref| cx.res.entity(&cx.sk, o).filter(|e| e.kind == EntKind::Point);
-    let (Some(_), Some(x)) = (point(&w.ops[0]), point(&w.ops[1])) else { return None };
-    if super::motions::under_riding(&cx.sk, &cx.res, x).is_some() {
-        return None;
+    let frame = |f: &Ref| cx.res.entity(&cx.sk, f).filter(|e| e.kind == EntKind::Frame);
+    let (y, x) = (point(&w.ops[0])?, point(&w.ops[1])?);
+    let seen = named("seen_from").map(|g| frame(g).ok_or(())).transpose().ok()?;
+    match named("under") {
+        Some(f) => {
+            let source = frame(f)?;
+            let rode = super::motions::under_riding(&cx.sk, &cx.res, x).is_some();
+            (!rode).then_some(Read { y, x, source, observer: seen })
+        }
+        // riding, read across frames at a roll: from where the other rides, or the one named
+        None => {
+            let rides = |e| super::motions::carriers(&cx.sk, &cx.res, e);
+            let (on, to) = (rides(x).ok()?, rides(y).ok()?);
+            let apart = seen.is_some() || on != to;
+            (rolled(w).is_some() && !(on.is_empty() && to.is_empty()) && apart)
+                .then_some(Read { y, x, source: x, observer: Some(seen.unwrap_or(y)) })
+        }
     }
-    let sole = super::motions::sole(&cx.sk, &cx.map, st)?;
-    let m = super::motions::reading(&mut cx.sk, &cx.res, under, Default::default(), Some(&sole)).ok()?;
-    match &cx.sk.motions[m].def {
-        MotionDef::Followed { frame, over } =>
-            Some(Carry { frame: *frame, over: over.clone(), point: x }),
+}
+
+/// The instant `w` states, or the relation owns, and whether it is stated.
+fn rolled(w: &crate::syntax::Written) -> Option<bool> {
+    w.args.iter().find_map(|a| match a {
+        OpArg::Dim(..) => Some(true),
+        OpArg::Slot { key, arg } if key.text == "t" =>
+            Some(!matches!(arg, Arg::Seed { pinned: false, .. })),
         _ => None,
+    })
+}
+
+/// Whether relation `r` reads a point through a frame the drawing may move as the one parameter
+/// declared where it stands runs: which it moves is known once the rows are (`plan`).
+pub(super) fn waits(cx: &Elab<'_>, r: &Relation, st: &Statement) -> bool {
+    let Some(read) = read(cx, r) else { return false };
+    let angle = |o: String| cx.sk.parameters.get(&o).is_some_and(|p| p.dim == Dim::ANGLE);
+    let may = |e| super::motions::may_be_borne(&cx.sk, &cx.res, e);
+    (may(read.source) || read.observer.is_some_and(may))
+        && super::motions::sole(&cx.sk, &cx.map, st).is_some_and(angle)
+}
+
+/// **What `r` comes to**, the drawing's rows stated: `None` where no frame of its paths is one the
+/// drawing moves, and it is stated as any relation is; why not, where it is refused.
+pub(super) fn plan(cx: &mut Elab<'_>, r: &Relation, st: &Statement,
+                   known: &mut super::motions::Moved)
+    -> Result<Option<Plan>, String> {
+    use super::motions::Leg as Of;
+    if !waits(cx, r, st) {
+        return Ok(None);
     }
+    let (Some(read), Some(over)) = (read(cx, r), super::motions::sole(&cx.sk, &cx.map, st)) else {
+        return Ok(None);
+    };
+    let source = super::motions::legs_of(&cx.sk, &cx.res, read.source, &over, known)?;
+    let observer = match read.observer {
+        Some(g) => super::motions::legs_of(&cx.sk, &cx.res, g, &over, known)?,
+        None => Vec::new(),
+    };
+    if !source.iter().chain(&observer).any(|l| matches!(l, Of::Drawn { .. })) {
+        return Ok(None);
+    }
+    let (source, observer) = super::motions::parted(source, observer);
+    // the legs as the point goes them: the source's from the innermost out, then the observer's
+    // undone from the outermost in
+    let mut go: Vec<(Of, bool)> = source.into_iter().rev().map(|l| (l, false))
+        .chain(observer.into_iter().map(|l| (l, true))).collect();
+    if go.is_empty() {
+        return Err(format!("`{}` stands still as `{}` is carried: the two ride alike",
+                           super::motions::name_of(&cx.res, read.x),
+                           super::motions::name_of(&cx.res, read.y)));
+    }
+    // each leg is read at the one instant, and one the solve finds is a joint's roll or a place
+    // along one march, never two of them
+    let w = r.form.written().expect("read off its written form");
+    let found = rolled(w) != Some(true) || w.args.iter().any(|a| match a {
+        OpArg::Dim(text, span) => matches!(roll(&cx.sk, text, &over, *span), Ok(Arg::Tie { .. })),
+        OpArg::Slot { arg, .. } => matches!(arg, Arg::Tie { .. }),
+        _ => false,
+    });
+    if go.len() > 1 && found {
+        return Err(format!("the instant `{}` is carried to is left to the solve, and it is carried \
+            through {} motions, each read at it: what the solve finds is an instant of one (#398) \
+            — state its number, `at(…) 90deg`",
+            super::motions::name_of(&cx.res, read.x), go.len()));
+    }
+    let mut legs = Vec::new();
+    let mut at = read.x;
+    let last = go.len() - 1;
+    let mut end = None;
+    for (k, (leg, undone)) in go.drain(..).enumerate() {
+        let back = match &leg {
+            Of::Drawn { back, .. } => *back != undone,
+            Of::Joints(_) => false,
+        };
+        let to = if k == last && !back { read.y } else { place(cx, st, at) };
+        legs.push(match leg {
+            Of::Joints(frames) => {
+                let m = super::motions::carried(&mut cx.sk, &frames)?.ok_or("no motion")?;
+                let motion = if undone { super::motions::inverse(&mut cx.sk, m) } else { m };
+                Leg::Joints { motion, from: at, to }
+            }
+            // what the frame carries to where the leg starts is where it ends
+            Of::Drawn { frame, .. } if back =>
+                Leg::Drawn { carry: Carry { frame, over: over.clone(), point: to }, to: at },
+            Of::Drawn { frame, .. } =>
+                Leg::Drawn { carry: Carry { frame, over: over.clone(), point: at }, to },
+        });
+        end = (k == last && back).then_some(to);
+        at = to;
+    }
+    Ok(Some(Plan { legs, end }))
+}
+
+/// A place a point passes on its way, minted where `from` stands.
+fn place(cx: &mut Elab<'_>, st: &Statement, from: EntRef) -> EntRef {
+    let key = format!("#carried{}", cx.sk.points.len());
+    let q = EntRef::point(cx.sk.point3(cx.sk.world_point(from.i()), false, &key));
+    cx.map.record(st, Made::Ent(q));
+    cx.res.of.insert(key, q);
+    q
 }
 
 /// The twin of what `c` carries and its trace, minted, where the drawing stands: the curve.
@@ -107,35 +258,88 @@ fn roll(sk: &Sketch, text: &str, over: &str, span: Span) -> Result<Arg, String> 
     })
 }
 
-/// **The relation `r` stated of what `c` carries**: the point on its trace `traced`, minted there at
-/// the relation's roll, and the relations it comes to between `r`'s own point and that one.
-pub(super) fn stated(cx: &mut Elab<'_>, r: &Relation, c: &Carry, traced: EntRef,
-                     st: &Statement) -> Vec<Relation> {
-    let Some(w) = r.form.written() else { return Vec::new() };
-    let Some(y) = cx.res.entity(&cx.sk, &w.ops[0]) else { return Vec::new() };
-    let at = cx.sk.world_point(y.i());
-    let key = format!("#carried{}", cx.sk.points.len());
-    let q = cx.sk.point3(at, false, &key);
-    cx.map.record(st, Made::Ent(EntRef::point(q)));
-    let mut bind = |key: String, e: EntRef| {
-        cx.res.of.insert(key.clone(), e);
-        Ref { root: Name { text: key, span: w.span }, path: Vec::new(), span: w.span }
-    };
-    let on = bind(key, EntRef::point(q));
-    let along = bind(format!("#trace{}", traced.i()), traced);
+/// **The relations `r` comes to**, its legs in order, each frame's trace in `traced`: a run of
+/// joints a joint's carried point; a frame the drawing moves a point on its trace, minted there at
+/// the relation's roll, and the place the leg goes to stated at it.  The relation's own point is
+/// the last stated of, which alone is claimed where the relation is.
+pub(super) fn stated(cx: &mut Elab<'_>, r: &Relation, plan: &Plan,
+                     traced: &std::collections::BTreeMap<Carry, usize>, st: &Statement)
+    -> Vec<Relation> {
+    let Some(w) = r.form.written().cloned() else { return Vec::new() };
+    let mut out = Vec::new();
+    let last = plan.legs.len() - 1;
+    for (k, leg) in plan.legs.iter().enumerate() {
+        let own = k == last && plan.end.is_none();
+        match leg {
+            Leg::Joints { motion, from, to } => {
+                let under = bind(cx, w.span, format!("#motion{motion}"),
+                                 EntRef::new(EntKind::Motion, *motion));
+                let mut form = w.clone();
+                form.ops = vec![operand(cx, &w, *to), operand(cx, &w, *from)];
+                form.args.retain(|a| !matches!(a, OpArg::Named(..)));
+                form.args.insert(0, OpArg::Named(Name { text: "under".into(), span: w.span },
+                                                 Arg::Ref(under)));
+                out.push(Relation { form: RelationForm::Written(form), claim: own && r.claim,
+                                    ..r.clone() });
+            }
+            Leg::Drawn { carry, to } => {
+                let Some(q) = on_trace(cx, r, &w, carry, traced[carry], &mut out, st) else {
+                    return Vec::new();
+                };
+                match own {
+                    true => land(cx, r, &w, *to, q, &mut out, st),
+                    false => out.push(meet(cx, r, &w, *to, q, false)),
+                }
+            }
+        }
+    }
+    if let Some(end) = plan.end {
+        let y = cx.res.entity(&cx.sk, &w.ops[0]).expect("read off the relation");
+        land(cx, r, &w, y, end, &mut out, st);
+    }
+    out
+}
+
+/// `key` naming `e` in what is stated.
+fn bind(cx: &mut Elab<'_>, span: Span, key: String, e: EntRef) -> Ref {
+    cx.res.of.insert(key.clone(), e);
+    Ref { root: Name { text: key, span }, path: Vec::new(), span }
+}
+
+/// The point `p` as an operand: the relation's own as it wrote it, or a place minted on the way.
+fn operand(cx: &mut Elab<'_>, w: &crate::syntax::Written, p: EntRef) -> Ref {
+    let wrote = w.ops.iter().find(|o| cx.res.entity(&cx.sk, o) == Some(p)).cloned();
+    wrote.unwrap_or_else(|| bind(cx, w.span, format!("#carried{}", p.i()), p))
+}
+
+/// `a` where `b` is, in space.
+fn meet(cx: &mut Elab<'_>, r: &Relation, w: &crate::syntax::Written, a: EntRef, b: EntRef,
+        claim: bool) -> Relation {
+    let mut own = w.clone();
+    own.args.clear();
+    own.ops = vec![operand(cx, w, a), operand(cx, w, b)];
+    Relation { form: RelationForm::Written(own), claim, ..r.clone() }
+}
+
+/// The point on the trace `traced` of what `c` carries, minted at the roll `w` states or finds, and
+/// the relation holding it there; `None` where the roll is refused, said here.
+fn on_trace(cx: &mut Elab<'_>, r: &Relation, w: &crate::syntax::Written, c: &Carry, traced: usize,
+            out: &mut Vec<Relation>, st: &Statement) -> Option<EntRef> {
+    let y = cx.res.entity(&cx.sk, &w.ops[0])?;
+    let q = place(cx, st, y);
+    let on = operand(cx, w, q);
+    let along = bind(cx, w.span, format!("#trace{traced}"), EntRef::new(EntKind::Traced, traced));
     // the point on the trace, at the roll the relation states: `at(under: f) τ` as `t == τ`
     let mut held = w.clone();
-    held.ops = vec![on.clone(), along];
-    held.args.retain(|a| !matches!(a, OpArg::Named(n, _) if n.text == "under"));
-    let mut stated_roll = false;
+    held.ops = vec![on, along];
+    held.args.retain(|a| !matches!(a, OpArg::Named(..)));
     for a in &mut held.args {
         let OpArg::Dim(text, span) = a else { continue };
-        stated_roll = true;
         match roll(&cx.sk, text, &c.over, *span) {
             Ok(arg) => *a = OpArg::Slot { key: Name { text: "t".into(), span: *span }, arg },
             Err(m) => {
                 cx.diags.push(Diag::within(Code::E103, *span, st.id, m));
-                return Vec::new();
+                return None;
             }
         }
     }
@@ -151,27 +355,28 @@ pub(super) fn stated(cx: &mut Elab<'_>, r: &Relation, c: &Carry, traced: EntRef,
         let f = super::motions::name_of(&cx.res, EntRef::frame(c.frame as usize));
         let why = crate::motion::past(&f, over, over.to, t);
         cx.diags.push(Diag::within(Code::E080, w.span, st.id, why));
-        return Vec::new();
+        return None;
     }
-    let of = |form, claim| Relation { form: RelationForm::Written(form), claim, ..r.clone() };
-    let mut out = vec![of(held, false)];
-    // and the relation's own point at it: in the view it is drawn in at a stated roll, by its two
-    // numbers there; else in space
-    let plane = cx.sk.plane_of(y.i()).filter(|_| stated_roll)
+    out.push(Relation { form: RelationForm::Written(held), claim: false, ..r.clone() });
+    Some(q)
+}
+
+/// **The relation's own point `y` at `q`**: in the view it is drawn in at a stated roll, by its two
+/// numbers there; else in space.
+fn land(cx: &mut Elab<'_>, r: &Relation, w: &crate::syntax::Written, y: EntRef, q: EntRef,
+        out: &mut Vec<Relation>, st: &Statement) {
+    let stated = w.args.iter().any(|a| matches!(a, OpArg::Dim(..)));
+    let plane = cx.sk.plane_of(y.i()).filter(|_| stated)
         .and_then(|f| cx.sk.frames[f].chart.as_ref()).map(|c| [c.u, c.v]);
     let Some(axes) = plane else {
-        let mut own = w.clone();
-        own.args.clear();
-        own.ops = vec![w.ops[0].clone(), on];
-        out.push(of(own, r.claim));
-        return out;
+        out.push(meet(cx, r, w, y, q, r.claim));
+        return;
     };
     for a in axes {
-        let mut row = Constraint::level(EntRef::point(q), y, EntRef::axis(a as usize));
+        let mut row = Constraint::level(q, y, EntRef::axis(a as usize));
         row.claim = r.claim;
         row.class = r.class.clone();
         let id = cx.sk.add_quiet(row);
         cx.map.record(st, Made::Con(id));
     }
-    out
 }

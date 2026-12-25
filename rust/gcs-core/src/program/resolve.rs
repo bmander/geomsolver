@@ -45,6 +45,12 @@ pub(super) struct Resolver {
     /// The beams (#510 S0) by absolute name, each its index on `Sketch::beams`: a name a scenario
     /// reads, and no entity.  Known once `program::beams` has read them.
     pub(super) beams: BTreeMap<String, usize>,
+    /// The motions of paths through a frame the drawing may move, settled once the rows say which
+    /// it does (#398 F, `motions::settle`).
+    pub(super) borne: std::cell::RefCell<Vec<super::motions::Borne>>,
+    /// Each profile generated in the plane, by its curve: its tool and the motion it is under,
+    /// what a settled motion's is cut again from.
+    pub(super) profiles: BTreeMap<usize, (EntRef, usize)>,
 }
 
 /// A plane's member naming its normal, `P.normal`: `u × v`, an axis (`Sketch::plane_normal`).
