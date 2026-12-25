@@ -335,9 +335,10 @@ pub(super) fn planar_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut So
             Some([Kid::Ref(r)]) => Some(r),
             _ => None,
         };
-        let built = super::motions::reading_of(sk, res, Some(tool), under, d.seen_from.as_ref(),
-            super::motions::declared_of(d)).and_then(|m| profile(sk, d, tool, m));
-        let rides = observer_path(sk, res, d);
+        let seen = super::motions::seen(sk, res, d);
+        let rides = seen.as_ref().ok().and_then(|s| observer_path(sk, res, *s));
+        let built = seen.and_then(|seen| super::motions::reading_of(sk, res, Some(tool), under,
+            seen, super::motions::declared_of(d))).and_then(|m| profile(sk, d, tool, m));
         bind(sk, res, map, st, d, built, diags);
         ride_on(sk, res, d, rides);
     }
@@ -345,8 +346,9 @@ pub(super) fn planar_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut So
 }
 
 /// The frames a reading's observer rides on and is (#383): where what it generates rides.
-pub(super) fn observer_path(sk: &Sketch, res: &Resolver, d: &Decl) -> Option<Vec<u32>> {
-    let g = d.seen_from.as_ref()?;
+pub(super) fn observer_path(sk: &Sketch, res: &Resolver, seen: super::motions::Seen<'_>)
+    -> Option<Vec<u32>> {
+    let g = seen.by?;
     let e = res.lookup(g).and_then(|e| follow_building(sk, res, e, g).ok())?;
     (e.kind == EntKind::Frame).then(|| {
         let mut path = sk.frames[e.i()].rides.clone();
@@ -420,7 +422,9 @@ pub(super) fn extruded_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut 
         };
         // the prism the side is of rides as its face's points do (#383)
         let ridden = res.lookup(edge).and_then(|e| follow_building(sk, res, e, edge).ok());
-        let motion = super::motions::reading_of(sk, res, ridden, under, d.seen_from.as_ref(),
+        // one refused is left to the envelope after the solve, which says so
+        let Ok(seen) = super::motions::seen(sk, res, d) else { continue };
+        let motion = super::motions::reading_of(sk, res, ridden, under, seen,
             super::motions::declared_of(d)).ok()
             .map(|m| EntRef::new(EntKind::Motion, m));
         let Some(motion) = motion else { continue };
@@ -429,7 +433,7 @@ pub(super) fn extruded_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut 
             continue;
         }
         made.insert(st.id);
-        let rides = observer_path(sk, res, d);
+        let rides = observer_path(sk, res, seen);
         let built = (|| -> Result<CurveE, String> {
             let tool = res.lookup(edge).ok_or_else(|| format!("no such entity: `{}`", edge.root.text))?;
             let tool = follow_building(sk, res, tool, edge)?;

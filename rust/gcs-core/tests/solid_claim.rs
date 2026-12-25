@@ -611,7 +611,7 @@ claim over sun_turn in (0deg, 60deg) { sun_at clear(1mm) planet_at }
     assert!(m.starts_with("`planet_at` stands still through this claim: it is read at an instant \
         of `planet_turn`, and a claim over `sun_turn` turns only what is placed under `sun_turn`"),
         "{m}");
-    assert!(m.contains("`fix(value == t) planet_turn`"), "{m}");
+    assert!(m.contains("`fix(value == -t) planet_turn`"), "{m}");
     assert!(m.ends_with("and claim over `t`"), "{m}");
     let [v] = &verdicts(&e)[..] else { panic!("one claim") };
     assert_eq!(v.holds(), Some(false), "the sun's peg runs into the planet's held still");
@@ -648,11 +648,11 @@ claim over sun_turn in (0deg, 60deg) {
 fn a_train_tied_to_one_parameter_is_judged_as_it_rolls() {
     let src = TRAIN.replace("{claim}", "\
 fix(value == t) sun_turn
-fix(value == t) planet_turn
+fix(value == -sun_turn.value) planet_turn
 construction sun_at := sun at sun_turn
 construction planet_at := planet at planet_turn
 claim over t in (0deg, 60deg) { sun_at clear(1mm) planet_at }
-");
+").replace("planet_turn spins(-1) c", "planet_turn spins c");
     let e = read(&src);
     assert!(e.diags.is_empty(), "{:#?}", e.diags);
     let [v] = &verdicts(&e)[..] else { panic!("one claim") };
