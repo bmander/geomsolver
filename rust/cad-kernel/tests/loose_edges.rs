@@ -38,6 +38,12 @@ fn bowed(dy: f64,dz: f64) -> Brep {
 /// gap along the edge (`off`, over its ten millimetres) holds. No edge is said looser than the body's
 /// loosest over `sine`, what the tool leans on the block's faces by.
 fn splits(what: &str,b: &Brep,tool: &Brep,sine: f64,within: Option<f64>,off: f64) {
+    // (the cut's own curve, a fit over at most ten millimetres, is within the tolerance)
+    splits_to(what,b,tool,sine,within,off,10.*tolerance(b.size()));
+}
+
+/// `splits`, the two parts adding up to the body within `bar`.
+fn splits_to(what: &str,b: &Brep,tool: &Brep,sine: f64,within: Option<f64>,off: f64,bar: f64) {
     let tol = tolerance(b.size());
     b.check(tol).unwrap();
     let loosest = |b: &Brep| b.edges().iter().map(|e| e.tol()).fold(0.,f64::max);
@@ -48,8 +54,7 @@ fn splits(what: &str,b: &Brep,tool: &Brep,sine: f64,within: Option<f64>,off: f64
         volume(&c)
     };
     let (common,cut) = (part(Op::Common),part(Op::Cut));
-    // (the cut's own curve, a fit over at most ten millimetres, is within the tolerance)
-    assert!((common+cut-volume(b)).abs() < 10.*tol,"{what}: {common} and {cut} of {}",volume(b));
+    assert!((common+cut-volume(b)).abs() < bar,"{what}: {common} and {cut} of {}",volume(b));
     if let Some(v) = within { assert!((common-v).abs() < 10.*off,"{what}: {common}, not {v}"); }
 }
 
@@ -138,5 +143,36 @@ fn a_pcurve_running_ahead_of_its_edge_is_cut_where_the_edge_is() {
     let b = ed.finish();
     for degrees in [90f64,30.] {
         splits(&format!("ahead at {degrees}°"),&b,&leaning(degrees),degrees.to_radians().sin(),None,0.01);
+    }
+}
+
+/// Half a ball of radius 5 on the flat, its rim `gap` out off the ball.
+fn half_ball(gap: f64) -> Brep {
+    let whole = cad_kernel::build::sphere([0.;3],[0.,0.,1.],5.).unwrap();
+    let half = boolean(&whole,&cad_kernel::block([-9.,-9.,0.],[9.,9.,9.]).unwrap(),Op::Common,tolerance(whole.size())).unwrap();
+    let mut ed = half.clone().edit();
+    for (i,e) in half.edges().iter().enumerate() {
+        let EdgeCurve::Curve(Curve::Circle(frame,r)) = &e.curve else { continue };
+        if e.v.iter().any(|v| half.vertices()[v.index()].p[2].abs() > 1e-9) { continue }
+        ed.replace_edge(EdgeId::new(i),EdgeCurve::Curve(Curve::Circle(frame.clone(),r+gap)),e.t,e.v);
+    }
+    ed.measure_tolerances();
+    ed.finish()
+}
+
+#[test]
+fn a_half_ball_with_a_loose_rim_is_cut_through_and_beside_its_pole() {
+    // (leaning, the tool meets the ball at an angle that turns over the gap itself; beside the pole, its
+    // cut's edge is as loose as the rim at one end and passes the pole at the other)
+    for gap in [1e-5,0.01,0.1] {
+        let b = half_ball(gap);
+        for degrees in [90f64,75.,60.] {
+            for height in [5.,4.9] {
+                let turn = Rigid::turn([0.;3],[0.,1.,0.],(90.-degrees).to_radians());
+                let tool = cad_kernel::block([0.,-20.,-20.],[20.,20.,20.]).unwrap().moved(&Rigid {t:[0.,0.,height],..turn});
+                // (four lines end within the gap of each of the rim's two corners, five from the middle)
+                splits_to(&format!("a rim {gap} off at {degrees}° and {height}"),&b,&tool,degrees.to_radians().sin(),None,gap,10.*tolerance(b.size())+2.*4.*gap*gap*5./3.);
+            }
+        }
     }
 }

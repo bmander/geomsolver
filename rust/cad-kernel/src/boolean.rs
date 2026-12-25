@@ -3171,14 +3171,17 @@ impl<'a> Arrangement<'a> {
             // the plate it is cut from, the clip's own size, has its corner's edge 1.4e-6 off the
             // clip's plane and says so, and where it leaves through the plate's top the two planes'
             // meeting, read to a finer 1.3e-6, passed it by and ended nowhere)
-            let least = self.tol.on_curve().max(loose_reach(own,sine,self.tol)+self.tol.length());
+            // (over a loose edge's gap the angle turns with the surfaces: the lesser of its two ends' sines
+            // holds the way between them, where the one at `p` alone came short by the gap's square)
+            let q = c.point(t);
+            let turned = if own > self.tol.length() { sine.min(norm(crate::util::space::cross(sa.gradient(q),sb.gradient(q)))) } else { sine };
+            let least = self.tol.on_curve().max(loose_reach(own,turned,self.tol)+self.tol.length());
             let reach = if past_end || given { least } else { self.tol.on_meeting(sine).max(least) };
             // (and the widened reach only where the two stay within the tolerance of each other
             // from the point to the curve: past a lune between, the point is where they touch and
             // the curve where they cross beside it — a slab's floor touching a block's top along
             // its edge and crossing it a millimetre in, the edge's ends taken onto the crossing at
             // the sine of the touch)
-            let q = c.point(t);
             if distance(q,p) <= reach && (distance(q,p) <= least || !super::meeting::parted(sa,sb,p,q,self.tol))
                 && !ts.iter().any(|&(_,w)| w == v) { ts.push((t,v)); }
             else if own > self.tol.length() && sine < LEANING && distance(q,p) > reach && distance(q,p) <= own/sine.max(super::ssi::SHALLOW) {
@@ -3406,7 +3409,7 @@ impl<'a> Arrangement<'a> {
             if [sa,sb].iter().any(|s| distance(s.point(s.inverse(p)),p) > own+tol.length()) { continue }
             let q = super::geom::Traced::new(sa.clone(),sb.clone(),vec![],false).project(p);
             if sa.implicit(q).abs() > tol.on_curve() || sb.implicit(q).abs() > tol.on_curve() { continue }
-            let sine = norm(crate::util::space::cross(sa.gradient(q),sb.gradient(q)));
+            let sine = [p,q].map(|x| norm(crate::util::space::cross(sa.gradient(x),sb.gradient(x)))).into_iter().fold(1.,f64::min);
             let reach = loose_reach(own,sine,tol)+tol.length();
             if distance(p,q) > reach || traced.iter().any(|c| distance(c.point(c.inverse(p)),p) <= reach) { continue }
             // (a march from where the edge crosses a little past the face may run back over one that ended at the
@@ -3574,6 +3577,9 @@ impl<'a> Arrangement<'a> {
             for c in g.loops.iter_mut().flatten() { c.edge = es[&c.edge.raw()]; }
             ed.face(g);
         }
+        // (as the result's are: a piece round a ball's pole read 0.06 of 7 mm² short without, and a sound
+        // cut was refused, CADGenBench 211 through its middle, no small body known to show it)
+        ed.close_poles();
         let laid = ed.finish();
         let whole = super::props::area(self.solids[s],f);
         let sum: f64 = laid.faces().iter().map(|g| super::props::area(&laid,g)).sum();

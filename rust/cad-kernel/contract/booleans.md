@@ -551,7 +551,8 @@ every cut of the body was refused, by a tool that touched nothing too.
 `loose_edges::a_leaning_tool_reaches_a_loose_edge_by_the_sine_it_leans_at`,
 `loose_edges::a_loose_edge_cut_nearly_along_itself_is_refused_by_name`,
 `loose_edges::a_loose_edge_of_a_sheet_is_cut_past_the_sheets_side`,
-`loose_edges::a_pcurve_running_ahead_of_its_edge_is_cut_where_the_edge_is`.
+`loose_edges::a_pcurve_running_ahead_of_its_edge_is_cut_where_the_edge_is`,
+`loose_edges::a_half_ball_with_a_loose_rim_is_cut_through_and_beside_its_pole`.
 
 A file's edge may stand off its two faces, its tolerance how far (`Edge::tol`). A tool's face meets
 the edge in one place and each of the two faces in a line ending elsewhere, and the three are one
@@ -560,7 +561,8 @@ corner. The reach is the measured gap, so an edge on its faces is cut as it was 
 - **The crossing is where the edge crosses outright** (`crossings`), where it does so as many times as
   read at its own gap: read at the gap it stands anywhere the edge comes that near.
 - **Two faces' meeting takes it from the gap over the sine of their angle** (`loose_reach`), as
-  `Tol::on_meeting` has it for the tolerance, down to a sine of `LEANING`, 0.1. Leaning less, the cut is
+  `Tol::on_meeting` has it for the tolerance (the lesser sine of the reach's two ends, a curved face
+  turning over the gap itself), down to a sine of `LEANING`, 0.1. Leaning less, the cut is
   refused by name where it does not close (`leant`): the measure no longer says where the three meet.
 - **It seeds the meeting's trace from its foot on both surfaces** (`traced_meeting_with`), where no
   curve traced passes it within that reach: a face crossed at loose edges alone had no seed. A march so
@@ -572,6 +574,10 @@ corner. The reach is the measured gap, so an edge on its faces is cut as it was 
 - **An edge ending there is measured on its faces again** (`WEdge::bar`), and says what is measured, up to
   its own gap, how far its ends stand off its vertices, and the gap of the loosest edge ending there. So a
   new edge may say a gap though neither tool nor cut had one: a neighbour's, met at its end.
+
+**A loop is closed along a pole by how far its two edges stand off that corner**, not by their whole
+looseness (`Brep::close_pole_after`): a cut as loose as a file's rim at its other end passed 0.027 beside a
+ball's pole, was closed as though through it, and failed `Brep::check`.
 
 CADGenBench 207, 209, 211, 238, 246 and 248 were refused for want of it, "a shell of the arrangement is
 kept on one side of a plane and dropped on another", or a face's pieces ending nowhere.
