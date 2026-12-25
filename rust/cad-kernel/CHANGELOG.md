@@ -60,6 +60,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   its own motion): they were counted proved, by the curve's alone.
 - A Boolean whose faces' meetings are traced gives the same bits on one core,
   and in WebAssembly, as on several.
+- A rack's sheet is laid as far up its flank as the blank reaches, however thin
+  the blank is there: a flange between the heights the blank was asked at was
+  refused, and a hoop standing off a gear's rim was left whole where the rack
+  should have cut it, with nothing said.
 
 ## [0.43.0] - 2026-12-25
 
