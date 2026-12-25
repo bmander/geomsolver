@@ -37,12 +37,9 @@ impl Envelope<'_> {
         mut net: Network,
         reach: f64,
     ) -> Network {
-        let free = (0..paths.len() * 2)
-            .flat_map(|i| [EndUse::at(i, 0), EndUse::at(i, 1)])
-            .filter(|u| net.ends[u.arc][u.last as usize].is_none())
-            .collect::<Vec<_>>();
+        let free = net.open_uses();
         for &first in &free {
-            if net.ends[first.arc][first.last as usize].is_some() {
+            if !net.is_open(first) {
                 continue;
             }
             let Some((vertices, extra)) = self.cusp_cycle(paths, &net, &free, first, reach) else {
@@ -82,7 +79,7 @@ impl Envelope<'_> {
         let find = |kind, a, pt: V, r: f64| {
             free.iter()
                 .copied()
-                .filter(|u| net.ends[u.arc][u.last as usize].is_none())
+                .filter(|&u| net.is_open(u))
                 .map(|u| (u, end_seam(paths, u)))
                 .filter(move |(_, s)| {
                     s.kind == kind && s.sides[0].generator == a && norm(sub(s.point, pt)) <= r
@@ -228,14 +225,14 @@ impl Envelope<'_> {
         use SeamKind::{Cap, Tangent};
         let free = (0..2 * paths.len())
             .flat_map(|e| [EndUse::at(e, 0), EndUse::at(e, 1)])
-            .filter(|u| net.ends[u.arc][u.last as usize].is_none())
+            .filter(|&u| net.is_open(u))
             .collect::<Vec<_>>();
         for &tip in &free {
             let x = end_seam(paths, tip);
             let [cap @ (Start(i) | End(i)), Face(j)] = x.sides.map(|h| h.generator) else {
                 continue;
             };
-            if i != j || x.kind != Crossing || net.ends[tip.arc][tip.last as usize].is_some() {
+            if i != j || x.kind != Crossing || !net.is_open(tip) {
                 continue;
             }
             let Some(time) = self.junction(&[x, link(x.sides[1], x.sides[0], Cap)], reach) else {
@@ -244,7 +241,7 @@ impl Envelope<'_> {
             let search = |kind, from, point, r: f64| {
                 free.iter()
                     .copied()
-                    .filter(|u| net.ends[u.arc][u.last as usize].is_none())
+                    .filter(|&u| net.is_open(u))
                     .map(|u| (u, end_seam(paths, u)))
                     .filter(move |(_, s)| {
                         s.kind == kind
@@ -301,20 +298,15 @@ impl Envelope<'_> {
                 continue;
             };
             let base = 2 * paths.len();
-            let mut vertices = net.vertices.clone();
-            vertices.push((time, vec![tip, EndUse::at(base + 1, 1)]));
-            vertices.push((edge, vec![tail, EndUse::at(base + 3, 0)]));
-            vertices.push((
-                corner,
-                vec![first, second, EndUse::at(base + 2, 0), EndUse::at(base, 1)],
-            ));
-            let old = paths.len();
-            paths.extend([a, b]);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                net = next
-            } else {
-                paths.truncate(old)
-            }
+            let corners = [
+                (time, vec![tip, EndUse::at(base + 1, 1)]),
+                (edge, vec![tail, EndUse::at(base + 3, 0)]),
+                (
+                    corner,
+                    vec![first, second, EndUse::at(base + 2, 0), EndUse::at(base, 1)],
+                ),
+            ];
+            net.graft(paths, corners, [a, b], []);
         }
         net
     }
