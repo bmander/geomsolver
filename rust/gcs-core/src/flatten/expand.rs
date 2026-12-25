@@ -815,7 +815,8 @@ impl<'a> Walk<'a> {
     /// `None` left free — the drawing's own unknown, begun at the middle of the interval.  An
     /// ordinary instance, so its rows are the component's; its absolute name, or the first thing
     /// refused in it, since what a family solves station by station — a law not linear in its
-    /// number, a rate along it — a drawing's one solve does not read.
+    /// number — a drawing's one solve does not read.  A rate it states along its number is kept,
+    /// for the elaborator to say whether anything turns by it (`Expansion::stations_beside`).
     pub(super) fn station(&mut self, call: &FamilyCall, name: &str, at: Option<f64>)
         -> Result<String, String> {
         use crate::syntax::{InstArg, InstVal};
@@ -831,7 +832,10 @@ impl<'a> Walk<'a> {
         let label = Some(Name { text: call.swept.clone(), span });
         inst.args.push(InstArg { label, value, span });
         let (said, made) = (self.diagnostics.len(), self.out.len());
+        let outer = std::mem::replace(&mut self.held.beside,
+            at.is_none().then(|| format!("{}{name}.{}", scope.prefix(), call.swept)));
         let _ = self.walk_instance(&inst, st, scope, vals, path, call.depth);
+        self.held.beside = outer;
         match self.diagnostics.iter().skip(said).position(|d| d.severity() == crate::program::Severity::Error) {
             Some(k) => {
                 let m = self.diagnostics[said + k].message.clone();
@@ -1735,6 +1739,7 @@ impl<'a> Walk<'a> {
             Some(u) if self.sym.is_some() => Err((Code::E103, format!("`{s}` is given an \
                 expression in `{u}`, and a rate is read along a formal handed on as itself: give \
                 the component `{s}: {u}`"))),
+            Some(u) if self.held.beside.as_ref() == Some(u) && a.m != 0.0 => Ok(Some(u.clone())),
             Some(_) => Err((Code::E040, format!("`{s}` is an unknown of the drawing: a rate runs \
                 along a face family's running number, `sweep(I(…).f over s)`, or a \
                 traced body's formal"))),

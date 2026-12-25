@@ -979,7 +979,9 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   a tangency would hold the station still and state a wrong row, so it is refused (`BodyShape::beside`),
   as is a claim, which cannot add the unknown.  **A cap** is `p coincident f#plane` over the station
   at that end, shared by every use, which a plane touches as it does a prism's.  Refused too: a
-  station the one solve cannot read (a law not affine in its number, a rate along it), said with what
+  station the one solve cannot read (a law not affine in its number, a rate along it that turns its
+  frame — one that cannot, `std.stations.On`'s over a straight guide, is dropped, its rows being the
+  station: `rated::rest_beside`, #367), said with what
   refused it, and a family over a chain, whose links' faces are its legs'.
   **A side is named as the solid names it** (`Walk::sides`, the counterpart of
   `program::solids::faces::build_face`): through a named chain or a face standing for its edges, a
