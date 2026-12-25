@@ -708,7 +708,7 @@ fn solve_taken(sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, placed: 
                 _ => false,
             }
     });
-    crate::solve::solve(&mut part, crate::solve::SolveOpts::default());
+    let under = solve_apart(&mut part);
     for &q in &item {
         sk.params[q as usize].value = part.params[q as usize].value;
     }
@@ -716,8 +716,6 @@ fn solve_taken(sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, placed: 
     // placed: what the statements taken leave no freedom, which is all a round reads of the
     // diagnosis — the rest of it (a conflict searched, the constraints worth removing named) took
     // seconds a round of a document of hundreds of planes
-    let moves = crate::diagnose::movable(&mut part, crate::diagnose::NUMERIC_MAX);
-    let under: BTreeSet<u32> = moves.into_iter().collect();
     let fixed = |ps: &[u32]| ps.iter().all(|q| !under.contains(q));
     for k in 0..sk.axes.len() {
         if !placed.axes[k] && sk.axes[k].d.iter().all(|q| item.contains(q)) {
@@ -732,6 +730,48 @@ fn solve_taken(sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, placed: 
             placed.planes[p] = o_ok && placed.axes[pl.u as usize] && placed.axes[pl.v as usize];
         }
     }
+}
+
+/// **The rows of `part` solved, each independent part of them alone** (#61): what the free numbers
+/// tie together is one part, and nothing it comes to is another's.  Together they would share one
+/// search, which a part whose statements disagree at the seeds stalls for all of them, and one null
+/// space, whose basis mixes them, so a motion of one is read as held by another; and where either
+/// falls is the order of the rows.  The numbers left free to move, of every part.
+fn solve_apart(part: &mut Sketch) -> BTreeSet<u32> {
+    let mut under: BTreeSet<u32> =
+        (0..part.params.len() as u32).filter(|&q| !part.params[q as usize].fixed).collect();
+    let free: Vec<BTreeSet<u32>> = part.constraints.iter().map(|c| {
+        // (a row carried for the place it gives an axis is every part's, and solved in none)
+        if c.carried { return BTreeSet::new() }
+        crate::boundary::columns(part, c).into_iter().filter(|q| under.contains(q)).collect()
+    }).collect();
+    let mut parts: Vec<BTreeSet<u32>> = Vec::new();
+    for cols in free.iter().filter(|cols| !cols.is_empty()) {
+        let (tied, apart): (Vec<_>, Vec<_>) =
+            parts.into_iter().partition(|p| !p.is_disjoint(cols));
+        parts = apart;
+        parts.push(tied.into_iter().flatten().chain(cols.iter().copied()).collect());
+    }
+    let rows = std::mem::take(&mut part.constraints);
+    for q in &under {
+        part.params[*q as usize].fixed = true;
+    }
+    for own in &parts {
+        part.constraints = rows.iter().zip(&free)
+            .filter(|(c, cols)| c.carried || !cols.is_disjoint(own))
+            .map(|(c, _)| c.clone()).collect();
+        for &q in own {
+            part.params[q as usize].fixed = false;
+        }
+        crate::solve::solve(part, crate::solve::SolveOpts::default());
+        let moves: BTreeSet<u32> =
+            crate::diagnose::movable(part, crate::diagnose::NUMERIC_MAX).into_iter().collect();
+        for &q in own {
+            part.params[q as usize].fixed = true;
+        }
+        under.retain(|q| !own.contains(q) || moves.contains(q));
+    }
+    under
 }
 
 /// **Each plane whose normal a round solved against its axes' `u × v` turned over** (#629): a
