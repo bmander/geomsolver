@@ -63,7 +63,12 @@ Before step 1 these sums were off by up to 2.26 mm³. **That was the measuring, 
 - **246:** a box across its sliver, (−14, 42, 3) to (−10, 46, 6), builds and checks, cut and common. Two
   larger cuts, at z 4.5 and at y 43.7, are still refused. Its reported cut, away from the sliver, was a
   different fault with its own fix: two loose edges bounding one face merged as one.
-- **207:** a rod inside a through-hole, touching nothing, builds with the body's volume unchanged.
+- **207:** a rod inside a through-hole, touching nothing, builds with the body's volume unchanged, and so
+  does its edit as a drawing.
+- **209, 238 and 248:** their refused edits build. 238's flat cuts build and check at all eight heights tried, five
+  of which main refuses.
+- **Not cured:** 242's ring on a boss, refused with the same words as 211 was; a later step of 211's own
+  edit ("a cylinder's pieces do not close"); and 250, whose result fails the check on a pole's edge.
 
 ## How a wrong join is caught
 
@@ -93,7 +98,10 @@ they do not test step 3; that needs a leaning tool.
 ## Open
 
 1. 85 traces one meeting twice. 40 and the heights beside 70 have not been looked at.
-2. The 0.02 mm³ at z 20 and 10, several times the others, is not explained.
+2. 242's ring and the later step of 211's edit.
+
+The 0.02 mm³ at z 20 and 10 is step 1's fault again, not the cut's: on two faces a loose edge crosses its
+sheet's border and back between two of the places the kernel samples it. It is 7e-9 of the body.
 
 ## The order
 
