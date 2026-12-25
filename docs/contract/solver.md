@@ -540,11 +540,19 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   bound whose columns are all solved so far, some the block's own — and so a stated orientation,
   by its triangle's coordinates, #904 A13); where not, it is started again —
   each broken bound's point carried across it (`across`) and the block mirrored across the plane
-  that point crossed (an offset's other hand), from its solution and its start, then `RESTARTS`
+  that point crossed (an offset's other hand), from its solution and its start, and from each root
+  a bound refuses that the search comes to on the way (`Attempts::found`, `ROOTS` of them, one
+  within `SAME_ROOT` of another being that one), then `RESTARTS`
   starts with its points scattered about what the blocks before it placed, at their size, and its
   axes turned (a fixed `rng::Rng` stream per start) — each a DogLeg, else followed along the
   Newton homotopy `r(z) = (1 − t) r(start)` (`follow_block`, `HOMOTOPY_STEPS`); a drawing stating
-  no bound and no orientation has no root to search for. Constants read off the pose
+  no bound and no orientation has no root to search for. **A root a bound refuses is a place to
+  cross from**: two bounds choose one root of four, and crossing one may come to the root that
+  breaks the other alone. A tip relief's kink is on one side of its flank or the other, 8 µm apart,
+  and one side of the cutter's axis or the other, and from its own solution and start alone the
+  shaft drive written back found its kinks or not by the thirteenth digit of its hints
+  (`written_back::a_kink_is_found_by_crossing_one_bound_and_then_the_other`, and in the slow tier
+  `the_shaft_drive_written_back_solves_at_every_last_digit`). Constants read off the pose
   (`CKind::reads_pose`) are refreshed before each block (`refresh_consts`) and put back for the
   polish. A steered solve whose crossings leave a bound or a stated orientation broken runs the
   pass from its start (not under `BlockMode::Off`). **A drawing is judged at its own size**: a failed document solve ending more

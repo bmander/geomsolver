@@ -430,6 +430,7 @@ mod witness;
 mod word_names;
 mod words_alone;
 mod workspace;
+mod written_back;
 
 /// Every `tests/*.rs` beside this file is declared above: with `autotests := false` a file
 /// nobody lists is a test nobody runs, silently.
