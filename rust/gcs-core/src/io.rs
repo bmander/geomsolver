@@ -51,6 +51,12 @@ fn ref_from_json(sk: &Sketch, j: &Json, what: &str) -> Result<EntRef, String> {
     }
     let kind = EntKind::from_wire(a[0].as_str())
         .ok_or_else(|| format!("unknown {what} kind {:?}", a[0].as_str()))?;
+    // a curve is a component's, and no sketch's JSON ever held one: what says so of a file is not
+    // that its number is wrong (#6)
+    if kind == EntKind::Curve && sk.count(kind) == 0 {
+        return Err("it relates something to a curve, and the JSON of a sketch holds none: only \
+            the source it was drawn from has the curve's component".into());
+    }
     Ok(EntRef::new(kind, index(a[1].as_i64(), sk.count(kind), what)?))
 }
 
@@ -1259,6 +1265,21 @@ fn described(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) -> String 
         .zip(&c.args)
         .map(|((_, kind), v)| lift_arg(*kind, v, name))
         .collect();
+    // a slide's length (#1056) is said as the length it is and not as its motion's roll
+    let slid = c.kind.roll_slot().filter(|_| c.stated_roll()).and_then(|k| match &c.args[k] {
+        Arg::Expr(e) => Some((k, crate::syntax::slide_length(&e.text)?, e.value.to_degrees())),
+        _ => None,
+    });
+    if let Some((k, length, v)) = slid {
+        let length = match expr::notation(length) {
+            true => read_literals(length),
+            false => format!("{} = {}", read_literals(length), reading(SpecKind::Length, v)),
+        };
+        args[k] = Some(crate::syntax::Arg::Dim {
+            text: crate::syntax::slide_roll(&length, "mm"),
+            span: crate::syntax::Span::default(),
+        });
+    }
     // a dimension written in terms of a free variable states no number: what it says is which
     // other dimensions it is tied to, and the number beside the formula is only where the solver
     // has currently put it — so it is marked as the reading it is, *on the dimension*

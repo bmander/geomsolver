@@ -330,6 +330,19 @@ placement carries inside the blank; CLI test readers zero the offset.
   covers and its bearings, spacers and locknuts are mirrored: 17 builds for its objects before, 14
   after (three figures under six placements), every one of its 226 solids' vertices the same to
   5·10⁻¹² mm.
+  **A solid mirrored by name is a solid of its own** (#1056, [0.310]; `SolidDef::Mirrored`: its source
+  and the world axis reversed): no unknown, no operand of its own statement, and its source as the
+  whole drawing leaves it.  It is a placement by an improper pose wherever a placement is read: the
+  recipe's `Node::Placed` with a reflection's matrix, the document's leaves read through `Put` (its
+  facets' loops walked the other way), a field's `Snapshot::reflected`, a bound's
+  `MotionBounds::reflection`.  Named by itself it is an object, whatever its source is; one an
+  instance's image holds is an object only where its source is (`program::mirrors::roles`).  A body
+  that cuts sweeps is built once and its image that build reflected (`cad::placed_swept`,
+  `Exact::placed`: whole, its sector's pattern not kept), in the export, the display and what the
+  drawing is supplied; the image of a sweep itself cuts nothing yet, refused by name
+  (`cad::swept_cut`).  A face of an image is read off its source and is no operand.  Gates:
+  `mirrored::a_solid_is_mirrored_by_name`, `mirrored::a_named_image_is_a_part_of_an_assembly`,
+  `mirrored::a_swept_bodys_image_is_its_build_reflected`.
   **A boolean takes its operands whole and gives back what it did not cut whole** (`csg.rs`,
   #313).  Each operand's polygons are clipped against the *other's* tree, never handed back as
   their own tree cut them (a ring's inner wall's planes cross its caps: 3,600 facets came back as
@@ -1092,14 +1105,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   the gate: the L0 programs (`docs/lofts/l0/`) against their closed forms, every one to 1e-9 off
   the B-rep (`props::volume`, `Brep::check`), a slab cut by the twisted duct, STEP read back.
 - **A loft is library words over the family** (§6.9 [0.100], `rust/lib/std/stations.sv`; #243 L3).
-  The station words say only where a station stands: `std.stations.OnLine` (a fraction of a line's
-  run), `std.stations.OnArc` (of an arc's turn), `std.stations.OnSpline` (a spline's parameter),
+  The station words say only where a station stands: `std.stations.OnArc` (of an arc's turn), `std.stations.OnSpline` (a spline's parameter),
   `std.stations.On` (any `path`: a line, an arc, a spline, a traced curve — L4, a line touching a
   round at a point of it drawn in its plane, `planes::incidences`), `std.stations.Helix` and
   `std.stations.OnHelix` (L6, below) — each a component holding a plane `n` square to its path, its
   `v` along `up` (`On`'s at its home: [0.123], its frame integrated, below).  `On` and `OnSpline`
   seed their tangent ahead along the guide (`hint(at: m, along: g)`, `entities::rate_along`) and
-  their plane off it as `OnLine` does, so the drawn station starts on the branch whose `v` is `up`'s
+  their plane off `up`, so the drawn station starts on the branch whose `v` is `up`'s
   and whose normal runs the way the guide does — never the mirror, which a sign-free `parallel`
   would otherwise leave to wherever the solve started (`tests/paths.rs`,
   `the_frame_keeps_up_up_on_every_guide`).  The section is the writer's component drawn `in st.n`,
@@ -1328,7 +1340,14 @@ placement carries inside the blank; CLI test readers zero the offset.
   does).  **A rate over a chain** (#363 S4): each leg its own flow; a leg after the first has its
   home at its start, the state carried across the joint (`carry_over`), its `initially` rows made
   claims and its rows met from there with no regularity asked (`Reading::first`), and its walls
-  read off its own flow.  A station with `initially` rows and no rate is refused.  A
+  read off its own flow.  A station with `initially` rows and no rate is refused.  **A frame that
+  cannot turn is not integrated** (#367, `rated::rested`): where a family of one leg states every
+  rate as `rate(u over s) perpendicular v` of axes held square to each other and to a direction
+  that stands still (a line the station does not move, or one stated parallel to it), and what it
+  states `initially` reads nothing else, `u`'s rate is nothing and the rows of the home hold
+  everywhere; the station is solved with them as rows, no flow marched — `std.stations.On` over a
+  straight guide solves at every station, as a station with no rate does (`tests/rates.rs`,
+  `a_frame_that_cannot_turn_is_not_integrated`).  A
   station's part holds **no plane's normal of its own** (`part_of`): a normal is minted where read
   (`Sketch::plane_normal`), under no name of the station's, and moves with its plane.
   `std.stations.Minimal(n, up:, s:)` (#243 L9) is the word.  `tests/rates.rs` is the gate: the

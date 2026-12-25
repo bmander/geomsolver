@@ -295,6 +295,7 @@ fn cad_kernel::Brep::mapped(&self, a: &Affine) -> Brep
 fn cad_kernel::Brep::misfits(&self, tol: f64) -> Vec<(String, f64, f64)>
 fn cad_kernel::Brep::moved(&self, m: &Rigid) -> Brep
 fn cad_kernel::Brep::pinches(&self) -> Vec<V>
+fn cad_kernel::Brep::placed(&self, m: &Rigid) -> Result<Brep, KernelError>
 fn cad_kernel::Brep::reflected(&self, m: &Rigid) -> Result<Brep, KernelError>
 fn cad_kernel::Brep::rename_faces(&mut self, f: impl FnMut(FaceId, &mut FaceOrigin))
 fn cad_kernel::Brep::self_touching(&self, tol: f64) -> Vec<[V; 2]>
@@ -565,6 +566,7 @@ fn cad_kernel::Rigid::from_rows(m: &[f64]) -> Rigid
 fn cad_kernel::Rigid::identity() -> Rigid
 fn cad_kernel::Rigid::inverse(&self) -> Rigid
 fn cad_kernel::Rigid::point(&self, p: V) -> V
+fn cad_kernel::Rigid::reflects(&self) -> bool
 fn cad_kernel::Rigid::then(&self, next: &Rigid) -> Rigid
 fn cad_kernel::Rigid::turn(o: V, a: V, angle: f64) -> Rigid
 fn cad_kernel::Rigid::vector(&self, v: V) -> V

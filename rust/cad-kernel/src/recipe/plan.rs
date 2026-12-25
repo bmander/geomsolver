@@ -388,8 +388,12 @@ impl<'r> Plan<'r> {
             Node::Body(b) => self.body(id,b,request),
             Node::Placed {source,matrix} => {
                 let m = Rigid::from_rows(matrix);
-                let carried = match request { Request::Whole => Request::Whole,Request::Within(r) => Request::Within(r.carried(&m.inverse())) };
-                Ok(self.eval(*source,carried)?.moved(&m))
+                // (a region holds solids, which a reflection does not move: asked whole there)
+                let carried = match request {
+                    Request::Within(r) if !m.reflects() => Request::Within(r.carried(&m.inverse())),
+                    _ => Request::Whole,
+                };
+                self.eval(*source,carried)?.placed(&m).map_err(|e| kernel(self,e))
             }
             Node::Swept(s) => self.swept(id,s,request),
             node => {
@@ -475,6 +479,8 @@ impl<'r> Plan<'r> {
             match &self.of.get(&at).map(|n| &n.node) {
                 Some(Node::Placed {source,matrix}) => {
                     let p = Rigid::from_rows(matrix);
+                    // a reflected sweep's rules are asked of no solid carried into its frame
+                    if p.reflects() { return Ok(None) }
                     // (the inner placement first, then those outside it)
                     m = Some(match m { None => p,Some(q) => p.then(&q) });
                     at = *source;

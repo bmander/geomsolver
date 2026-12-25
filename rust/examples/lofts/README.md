@@ -35,7 +35,7 @@ round a bend), in the menu, and `solid_bend.sv` and `solid_twist.sv` beside them
 What the words are (all in `std`):
 
 - **Stations** — a plane `n` square to a path where its parameter is `s`, its `v` along `up`:
-  `OnLine`, `OnArc`, `OnSpline`, and `On` over any path, a named chain of lines and arcs among
+  `On` over any path, with `OnArc` and `OnSpline`, a named chain of lines and arcs among
   them; `Helix(base, pitch:, turns:, s:)` (`n` carried by a screw, `axial` through its axis) and
   `OnHelix`; `Across(a, b, c, s:)`, the plane through three rails at `s`; `Minimal(n, up:, s:)`,
   the rotation-minimising frame of a station `n`, integrated along the running number.
