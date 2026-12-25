@@ -110,7 +110,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
     derives from it (`a_part_keeps_its_owners_rows`); the fields come back from JSON
     (`a_documents_structure_survives_its_json`).
 - **Delete takes everything selected** that has a statement of its own (`edit::remove`): what a
-  component or a block made stays, counted in `Edit::kept`, and the rest goes — so a band swept
+  relation's use of a word made — the private line `m flush(d) n` draws — goes with that relation,
+  as any row of it does (#108, `remove::used_by`, `deleting_what_a_word_made_takes_the_statement`);
+  what a component or a block made stays, counted in `Edit::kept`, and the rest goes — so a band swept
   over the drawing that also caught `std`'s datums deletes the drawing, and the status line says
   what stayed.  Refused, saying why, only when nothing would go.  The key and Edit ▸ Delete are
   one function (`main.ts`'s `deleteSelection`): the focused constraint, else the drawing's
@@ -601,7 +603,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   sheet's annotations and `dimensions` draw what they name.  The V-twin's assembly draws its own
   two numbers, not the ~290 of the parts it imports; opening `components/cylinder.sv` draws the
   cylinder's.  A module with no drawing of its own is vocabulary (`std.shapes.Hex`,
-  `hardware.BoltPattern`), drawn where the document calls it.  `tests/callout.rs`'s
+  `hardware.BoltPattern`), drawn where the document calls it.  **A named set's number is the set's
+  own** the same way (#108): the rows a point put on `ball` states are `elsewhere`, set where the
+  relation is stated (`relations::constrain`, `Used::unnamed`), so ten points on it are not ten
+  radii.  A number the statement writes is its own and drawn: of a set written in place, of a
+  distance from a set, a defined word's argument
+  (`a_named_sets_number_is_drawn_for_no_use_of_it`).  `tests/callout.rs`'s
   `a_part_is_dimensioned_in_its_own_file` is the gate.
 - One straight dimension figure, `Pen::linear`, draws them all: it measures along a *given*
   direction, puts a head where each point falls on that line and runs an extension line out to
