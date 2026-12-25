@@ -966,12 +966,13 @@ seam's two uses in one loop too), are one edge, the vertex and the sliver beside
 
 ## A Boolean's traced meetings are read on every core before its face pairs are laid in order
 
-**Gate:** none yet.
+**Gate:** `brep_offset::a_solid_is_the_same_bits_on_one_core_as_on_many`.
 
 A Boolean's traced meetings (`ssi::Traced`) are read on every core before its face pairs are laid in
 order: each two surfaces' pairs traced in their order, each knowing what its predecessors traced,
 from no warm start — the same arrangement however they were shared out; a build under a budget
-traces them in order.
+traces them in order only where the budget stops it. One thread reads them ahead in the same way, so a
+machine of one core, the page and a build inside a parallel item give the bits every core gives.
 
 ## A Boolean's faces are split, and its pieces placed, on every core
 

@@ -2481,10 +2481,12 @@ impl<'a> Arrangement<'a> {
         // they were shared out. **A build under a budget traces them so too, and in order only where
         // the budget stops it** (`util::par::map_in_order`'s rule): the meter put back where it stood
         // and the pairs traced as they are laid, so a build refused stops where it always does — the
-        // spiroid's plug, built through `sweeps::cut_from`, traced on one core in 33 s, 9 on four
+        // spiroid's plug, built through `sweeps::cut_from`, traced on one core in 33 s, 9 on four.
+        // **One thread traces them so too**: traced as they are laid, each search began where the last
+        // ended, and one core's solid and the page's were not the bits of several's
         let meter = crate::util::meter::current();
         let mut first: BTreeMap<usize,Result<Vec<Curve>,KernelError>> = BTreeMap::new();
-        if !meter.as_ref().is_some_and(|m| m.stopped()) && crate::util::par::threads() > 1 {
+        if !meter.as_ref().is_some_and(|m| m.stopped()) {
             let mark = meter.as_ref().map(|m| m.mark());
             let mut group_of: BTreeMap<(usize,usize),usize> = BTreeMap::new();
             let mut groups: Vec<(Box3,Vec<(usize,Two)>)> = Vec::new();
