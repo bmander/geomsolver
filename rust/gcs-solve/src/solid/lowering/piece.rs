@@ -41,7 +41,11 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
     for r in &f.faces {
         let fs = body.faces(r);
         if fs.is_empty() {
-            return Ok(Vec::new());
+            return match body.unnamed_over(r) {
+                Some([face, cut]) => Err(format!("`{face}` names a face that its body's exact boundary does not: the faces `{cut}` made there \
+                    are built as one that carries no name of their own, so which of them this is cannot be read")),
+                None => Ok(Vec::new()),
+            };
         }
         groups.push(fs);
     }
@@ -333,6 +337,8 @@ fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, wi
 #[allow(clippy::too_many_arguments)]
 fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within: bool, section: Section, spill: &Spill,
     units: crate::units::Units, chains: &Chains, whole: bool) -> Result<Vec<Piece>, String> {
+    // the kernel's tolerance over the body (`geom::tolerance` of its box's diagonal)
+    let tol = { let (lo, hi) = body.bounds(); crate::brep::geom::tolerance(distance(lo, hi)) };
     let edges = body.edges_between(ga, gb);
     // an edge's two faces, `ga`'s first; none where it is not between two
     let ordered = |e: u32| match *body.faces_of(e) {
@@ -368,6 +374,14 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
             // (a ball going on across a seam: the smooth crease's piece, cut at this run's ends)
             if let Some(k) = rolled_on(body, &run, section, whole) {
                 return Ok(Piece::Rolled(k));
+            }
+            // (a sheet cut into faces, as a swept cut's is where its cutter's faces meet (#212): the
+            // kernel's run is along all of it, which is not the edge the faces named meet in)
+            let (b, ..) = body.brep();
+            let along: Vec<usize> = run.iter().map(|&e| e as usize).collect();
+            if let Some([on, next]) = crate::brep::fillet::sheet_past(b, &along, [ga, gb], tol) {
+                return Err(format!("{} goes on into {} as one fitted sheet, and a run is built along the whole of such a sheet \
+                    only, not along one of its faces: no exact construction is made of it yet", body.said(on), body.said(next)));
             }
             let e = run[0];
             let at = body.middle(e);
@@ -418,8 +432,6 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
     // so where it comes back past an end is the set's own extent there; in several runs each point
     // is read against the ends of the run nearest it, #881)
     let one = body.runs(&edges).len() == 1;
-    // the kernel's tolerance over the body (`geom::tolerance` of its box's diagonal)
-    let tol = { let (lo, hi) = body.bounds(); crate::brep::geom::tolerance(distance(lo, hi)) };
     for &edge in edges.iter().filter(|&&e| body.convex(e) == Some(within)) {
         if let Some(why) = nearly_tangent(body, edge, &ends, section, tol, units.name()) {
             return Err(why);

@@ -15,7 +15,7 @@
 //! on its boundary, below nothing within, and changing no faster than the point moves — the signed
 //! distance within, a lower bound on it without, as a common of half-spaces is.
 use crate::model::{EntKind, RegionShape, RegionTerm, Sketch, Target};
-use crate::space::{add, cross, distance, dot, norm, normalised, scale, sub};
+use crate::space::{add, cross, distance, dot, norm, scale, sub};
 use crate::vocab::Cmp;
 
 type V = [f64; 3];
@@ -128,18 +128,16 @@ fn set_corners(sk: &Sketch, terms: &[RegionTerm], out: &mut Vec<V>, depth: usize
     }
     // a segment: on a line, its ordinate along it bounded at both ends
     let line = terms.iter().find_map(|t| match t.shape {
-        RegionShape::Cylinder { line } if at_nothing(t) => Some(line as usize),
+        RegionShape::Cylinder { about } if at_nothing(t) => Some(about),
         _ => None,
     }).ok_or_else(refused)?;
-    let l = sk.lines.get(line).ok_or_else(refused)?;
-    let o = sk.world_point(l.p1 as usize);
-    let d = normalised(sub(sk.world_point(l.p2 as usize), o)).ok_or_else(refused)?;
+    let (o, d) = super::region::general::line_of(sk, line).ok_or_else(refused)?;
     let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
     for t in terms {
         match t.shape {
-            RegionShape::Cylinder { line: l2 } if l2 as usize == line => continue,
+            RegionShape::Cylinder { about } if about == line => continue,
             RegionShape::Plane { along: a, from, sign }
-                if a.kind == EntKind::Line && a.i() == line => {
+                if a == line => {
                 // the ordinate `sign (x − from) · d` at `o + s d` is `sign (s − s0)`, within
                 // `[lower, upper]`
                 let s0 = dot(sub(sk.world_point(from as usize), o), d);

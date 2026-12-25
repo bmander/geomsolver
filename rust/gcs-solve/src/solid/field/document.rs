@@ -3,7 +3,7 @@
 use crate::fmath::Det;
 use super::{SpatialField,MaterialField,SweptField,ExtrudedField,PlanarField,BuiltField,I,V};
 use crate::model::{EntKind,Sketch,SolidDef};
-use crate::{motion::Family,plane::Basis,vocab::BodyWord};
+use crate::{motion::{Family,MotionBounds},plane::Basis,vocab::BodyWord};
 use crate::solid::{surface::Edge,RevolvedRegion};
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -25,6 +25,14 @@ impl Snapshot {
         Ok(match self {
             Self::Static(f) => Self::Static(f.transformed(under,at)?),
             Self::Swept(f) => Self::Swept(f.transformed(under,at)?),
+        })
+    }
+    /// It reflected, as a mirror image is: the field of the image is the field where it came from.
+    fn reflected(self,axis: u8) -> Result<Self,crate::interval::Error> {
+        let pose = MotionBounds::reflection(axis);
+        Ok(match self {
+            Self::Static(f) => Self::Static(f.posed(pose)?),
+            Self::Swept(f) => Self::Swept(f.posed(pose)?),
         })
     }
     fn support_bounds(&self) -> Result<Option<V>,crate::interval::Error> {
@@ -299,6 +307,7 @@ fn read(sk: &Sketch,solid: usize,axis_tolerance: f64,left_out: &std::collections
                 }
                 SolidDef::Placed {source,motion,at} => get(*source)
                     .transformed(&Family::read(sk,*motion as usize)?,at.value).map_err(error)?,
+                SolidDef::Mirrored {source,axis} => get(*source).reflected(*axis).map_err(error)?,
                 SolidDef::Swept {source,motion,..} => {
                     let [from,to] = crate::solid::roll::interval(sk,i)?;
                     Snapshot::Swept(SweptField::new(get(*source).static_field()?,
@@ -347,7 +356,7 @@ fn read(sk: &Sketch,solid: usize,axis_tolerance: f64,left_out: &std::collections
                 SolidDef::Family {..} => boundary_field(sk,i,"the face family")?,
             })
         })().map_err(|e: String| format!("`{}`: {e}",s.name))?;
-        if left_out.contains(&i) || matches!(s.def,SolidDef::Placed {source,..} if empty.contains(&(source as usize))) { empty.insert(i); }
+        if left_out.contains(&i) || matches!(s.def,SolidDef::Placed {source,..} | SolidDef::Mirrored {source,..} if empty.contains(&(source as usize))) { empty.insert(i); }
         done.insert(i,field);
     }
     Ok(done.remove(&solid).unwrap())

@@ -34,7 +34,7 @@ pub unsafe extern "C" fn gcs_elab_describe(h: *mut Elaborated, s: *mut Sketch, i
         let sk = sk(s);
         out_str(
             sk.constraint(id as u32)
-                .map(|c| io::describe_with(c, &|x| e.map.name_of(x).cloned()))
+                .map(|c| io::describe_with(c, &|x| e.map.said(x)))
                 .unwrap_or_default(),
         )
     })
@@ -161,7 +161,8 @@ pub unsafe extern "C" fn gcs_elab_revolve(h: *mut Elaborated, ptr: *const u8, le
 }
 
 /// Rewrite how solid `solid` is swept — `{way: "behind" | "front" | "both", thick}`, an
-/// extrusion's thickness the way it runs, or a sweep outright, `{depth?, from?, to?, …}`:
+/// extrusion's thickness the way it runs, or a sweep outright, `{depth?, from?, to?, …}`, one end
+/// alone moving that end of a prism:
 /// `edit::set_sweep`.
 #[no_mangle]
 pub unsafe extern "C" fn gcs_elab_set_sweep(h: *mut Elaborated, solid: i32, ptr: *const u8,
@@ -198,6 +199,18 @@ pub unsafe extern "C" fn gcs_sketch_set_prism(h: *mut Sketch, i: i32, way: i32, 
     use gcs_core::model::Way;
     let way = match way { 1 => Way::Front, 2 => Way::Both, _ => Way::Behind };
     guard(0, move || i32::from(index(i).is_some_and(|i| sk(h).set_prism(i, way, d))))
+}
+
+/// Move one end of prism `i` where it stands, `at` along its normal (`end` 0 `from`, 1 `to`), the
+/// other kept: `Sketch::set_prism_end`.  1 done, 0 not a prism, or an end put on the other or
+/// past it.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_sketch_set_prism_end(
+    h: *mut Sketch, i: i32, end: i32, at: f64,
+) -> i32 {
+    use gcs_core::model::End;
+    let end = if end == 0 { End::From } else { End::To };
+    guard(0, move || i32::from(index(i).is_some_and(|i| sk(h).set_prism_end(i, end, at))))
 }
 
 /// Re-turn revolution `i` where it stands through `degrees`, signed (negative clockwise about its

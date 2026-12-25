@@ -50,6 +50,10 @@ pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,colou
     if let Some(sliver) = brep::export::slivers(sk,body.index,&exact,tolerance) {
         for path in step.into_iter().chain(stl) { super::progress::note(&format!("{path}: {}",sliver.message)); }
     }
+    // a piece put on it or cut from it that holds no point, which the file is written without (#993)
+    for said in brep::export::empty_pieces_said(sk,body.index) {
+        for path in step.into_iter().chain(stl) { super::progress::note(&format!("{path}: {said}")); }
+    }
     // and a mark the STEP file does not carry (#1394)
     if let Some(path) = step {
         for unmarked in brep::export::unmarked(sk,&[body.index]) { super::progress::note(&format!("{path}: {unmarked}")); }
@@ -67,9 +71,10 @@ pub fn export_assembly(sk: &Sketch,objects: &[usize],name: &str,path: &str,toler
     colour: &dyn Fn(usize) -> Option<[f64;3]>,seen: Option<&Sketch>) -> Result<(),(Option<usize>,ExportRefusal)> {
     super::progress::start();
     let say = brep::sweep::Say {stage:&|line: &str| stage(line),mark:&|m| super::mark(m)};
-    let mut slivers = Vec::new();
+    let mut beside = Vec::new();
     let assembly = brep::export::assembly(sk,objects,name,tolerance,colour,&say,&mut |i,built| {
-        slivers.extend(brep::export::slivers(sk,i,built,tolerance));
+        beside.extend(brep::export::slivers(sk,i,built,tolerance).map(|s| s.message));
+        beside.extend(brep::export::empty_pieces_said(sk,i));
         // the run's pictures read this build of the part (#592)
         if let Some(seen) = seen { brep::export::supply(seen,i,built); }
     }).map_err(|(i,e)| (Some(i),e))?;
@@ -79,8 +84,9 @@ pub fn export_assembly(sk: &Sketch,objects: &[usize],name: &str,path: &str,toler
     stage("staged the STEP output");
     staged.commit().map_err(|e| (None,ExportRefusal::at(Stage::Written,e)))?;
     super::mark(Stage::Written);
-    // a mark no part of it carries (#1394), and a sliver a part holds, said against the file (#836)
+    // a mark no part of it carries (#1394)
     for unmarked in brep::export::unmarked(sk,objects) { super::progress::note(&format!("{path}: {unmarked}")); }
-    for sliver in slivers { super::progress::note(&format!("{path}: {}",sliver.message)); }
+    // a sliver a part holds (#836), or an empty piece of it (#993), said against the file
+    for said in beside { super::progress::note(&format!("{path}: {said}")); }
     Ok(())
 }

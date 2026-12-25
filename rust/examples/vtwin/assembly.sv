@@ -77,3 +77,10 @@ so left_of(d: components.dims.tp / 2) std.side.origin  // the same height: the c
 // corners, outside and in the bore.  Bank R (bank B, the thicker) is nearest in the side view,
 // and its bore a rod further from the plate than bank L's
 side := components.side_view.SideView(so, crank.pin, plate.pivots.r, bankR.span_cw, bankL.span_ccw)
+
+// what the parts are to one another once they stand together: the disc clears the plate it turns in
+// front of, and the cylinders, leaning toward each other as they rock, stay apart the whole turn
+// (each bank says its own piston clears its own bore).  The two rods ride the pin side by side and
+// touch, a clearance of nothing, so none is claimed of them
+claim crank.bodies.disc clear(1mm) plate.body
+claim over t { bankR.bodies.cylinder clear(10mm) bankL.bodies.cylinder }

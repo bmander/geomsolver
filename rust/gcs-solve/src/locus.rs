@@ -47,7 +47,8 @@
 
 #[allow(unused_imports)]
 use crate::fmath::Det;
-use crate::kernels::KERNELS;
+use crate::kernels::{Kernel, KERNELS};
+use crate::traced::{spline_shape, RowKind};
 use crate::newton::SquareTol;
 use crate::tape::{self, Tape};
 use crate::taylor::{self, Jet};
@@ -71,15 +72,38 @@ const PRED_ROUNDS: usize = 4;
 
 /* -- the compiled form -------------------------------------------------------------- */
 
-/// One residual row: a static kernel, the variable-table slot each of its columns reads, and its
-/// constants.  `kid` is the *free twin* for a dimension whose value is a `w` — the twin reads the
-/// value as its last column, which is what lets `∂r/∂w` come from the kernel like every other
-/// derivative.
+/// One residual row: a static kernel — or a point on a spline the block is written over, as wide
+/// as the spline (#339 D6) — the variable-table slot each of its columns reads, and its constants.
+/// The kernel is the *free twin* for a dimension whose value is a `w` — the twin reads the value as
+/// its last column, which is what lets `∂r/∂w` come from the kernel like every other derivative.
 #[derive(Clone, Debug)]
 pub struct Row {
-    pub kid: usize,
+    pub kind: RowKind,
     pub cols: Vec<u32>,
     pub consts: Vec<f64>,
+}
+
+impl Row {
+    /// How many residuals it makes: none for widths no kernel of its kind has.
+    pub fn n_res(&self) -> usize {
+        match self.kind {
+            k if fits(k, self.cols.len(), &self.consts) => {
+                k.at_widths(self.cols.len(), self.consts.len()).n_res
+            }
+            _ => 0,
+        }
+    }
+}
+
+/// Whether a row of `n_par` columns and these constants is one a block states: a static kernel's
+/// at its widths, or a spline's over points in the block's plane.
+fn fits(kind: RowKind, n_par: usize, consts: &[f64]) -> bool {
+    match kind {
+        RowKind::Kernel(k) => KERNELS.get(k)
+            .is_some_and(|kn| kn.n_par == n_par && kn.n_const == consts.len()),
+        RowKind::Spline => spline_shape(n_par, consts.len(), consts).is_some_and(|(_, d)| d == 2),
+        _ => false,
+    }
 }
 
 /// An orientation predicate — `ccw(a, b, x)` in the block.  It contributes no residual: it
@@ -115,7 +139,7 @@ impl Locus {
     /// for.  `None` when every row has one.
     pub fn without_form(&self) -> Option<&'static str> {
         let v = view(&self.flat)?;
-        v.rows.iter().find(|r| !taylor::has_form(r.0)).map(|r| KERNELS[r.0].name)
+        v.rows.iter().find(|r| !has_form(r)).map(|r| kernel(r).name)
     }
 
     /// Whether the block states a rate (#339 D2): its curve is integrated from its home
@@ -157,7 +181,7 @@ impl Locus {
             return Err("`initially { … }` says what holds at a home, and only a body that \
                         states a rate has one: its rates are integrated from it".to_string());
         }
-        let n_res: usize = rows.iter().map(|r| KERNELS[r.kid].n_res).sum();
+        let n_res: usize = rows.iter().map(Row::n_res).sum();
         if !stated && n_res != n_q {
             return Err(format!(
                 "a trace block must determine its points: {n_q} unknowns against {n_res} equations"
@@ -168,8 +192,7 @@ impl Locus {
                         branch an orientation could pick".to_string());
         }
         for r in rows.iter().chain(&rates.rows).chain(&rates.init) {
-            let kn = &KERNELS[r.kid];
-            if r.cols.len() != kn.n_par || r.consts.len() != kn.n_const {
+            if !fits(r.kind, r.cols.len(), &r.consts) {
                 return Err("trace row shape mismatch".to_string());
             }
         }
@@ -196,7 +219,7 @@ impl Locus {
             f.extend_from_slice(&t.flat);
         }
         for r in rows.iter().chain(&rates.rows).chain(&rates.init) {
-            f.push(r.kid as f64);
+            f.push(r.kind.code());
             f.push(r.cols.len() as f64);
             f.push(r.consts.len() as f64);
             f.extend(r.cols.iter().map(|&c| c as f64));
@@ -344,6 +367,19 @@ impl Default for Scratch {
     }
 }
 
+/// A row as the encoding is read back: what it states, its columns and its constants.
+type Decoded<'a> = (RowKind, &'a [f64], &'a [f64]);
+
+/// A decoded row's kernel at its widths, which `view` checked.
+fn kernel(&(kind, cols, consts): &Decoded) -> Kernel {
+    kind.at_widths(cols.len(), consts.len())
+}
+
+/// Whether a decoded row is read over jets: a static kernel with a Taylor form, or a spline's.
+fn has_form(&(kind, ..): &Decoded) -> bool {
+    kind.id().map_or(true, taylor::has_form)
+}
+
 /// The flat form, decoded to borrowed slices.  Every length and column index is checked on the
 /// way in, because on `wasm32-unknown-unknown` an out-of-range index aborts.  The embedded tape
 /// slices are trusted the way `Tape::flat` is everywhere else: a locus flat is only ever
@@ -355,22 +391,22 @@ struct View<'a> {
     n_q: usize,
     traced: usize,
     w: Vec<&'a [f64]>,
-    rows: Vec<(usize, &'a [f64], &'a [f64])>,
+    rows: Vec<Decoded<'a>>,
     seeds: Vec<&'a [f64]>,
     preds: Vec<(bool, [usize; 6])>,
     /// A body that states a rate (#339 D2): its rate rows, the rows of its home, and whether its
     /// pose is columns.  Empty and false for every other block.
-    rates: Vec<(usize, &'a [f64], &'a [f64])>,
-    init: Vec<(usize, &'a [f64], &'a [f64])>,
+    rates: Vec<Decoded<'a>>,
+    init: Vec<Decoded<'a>>,
     pose: bool,
 }
 
 impl<'a> View<'a> {
     /// The block as the integrator reads it (`rates.rs`).
     fn rate_body(&self) -> crate::rates::Body<'a> {
-        let rows = |rs: &[(usize, &'a [f64], &'a [f64])]| -> Vec<crate::rates::Row<'a>> {
-            rs.iter().map(|&(kid, cols, consts)| crate::rates::Row {
-                kind: crate::traced::RowKind::Kernel(kid),
+        let rows = |rs: &[Decoded<'a>]| -> Vec<crate::rates::Row<'a>> {
+            rs.iter().map(|&(kind, cols, consts)| crate::rates::Row {
+                kind,
                 cols: cols.iter().map(|&c| c as usize).collect(),
                 consts,
             }).collect()
@@ -439,23 +475,25 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
     }
     // a body that states a rate has its rates as columns past `w` (#339 D2)
     let width = n_outer + n_q + n_w + if n_rates > 0 { n_q } else { 0 };
-    let row_set = |n: usize, at: &mut usize| -> Option<Vec<(usize, &[f64], &[f64])>> {
+    let row_set = |n: usize, at: &mut usize| -> Option<Vec<Decoded>> {
         let mut rows = Vec::with_capacity(n);
         for _ in 0..n {
-            let kid = g(*at)? as usize;
+            let kind = match flat.get(*at).copied()? {
+                c if c == RowKind::Spline.code() => RowKind::Spline,
+                _ => RowKind::Kernel(g(*at)? as usize),
+            };
             let n_par = g(*at + 1)? as usize;
             let n_const = g(*at + 2)? as usize;
             *at += 3;
-            let kn = KERNELS.get(kid)?;
-            if n_par != kn.n_par || n_const != kn.n_const {
-                return None;
-            }
             let cols = take(at, n_par)?;
             if cols.iter().any(|&c| !(c >= 0.0 && (c as usize) < width)) {
                 return None;
             }
             let consts = take(at, n_const)?;
-            rows.push((kid, cols, consts));
+            if !fits(kind, n_par, consts) {
+                return None;
+            }
+            rows.push((kind, cols, consts));
         }
         Some(rows)
     };
@@ -568,8 +606,8 @@ fn assemble(v: &View, s: &mut Scratch, fill: Fill) -> f64 {
     }
     let mut row0 = 0usize;
     let mut worst = 0.0f64;
-    for &(kid, cols, consts) in &v.rows {
-        let kn = &KERNELS[kid];
+    for row @ &(_, cols, consts) in &v.rows {
+        let kn = kernel(row);
         s.v.clear();
         let mut mag = 1.0f64;
         for &c in cols {
@@ -1020,7 +1058,7 @@ fn finish(v: &View, s: &mut Scratch, ok: bool, need: u8) -> Val {
 /// kernel has no form (`taylor::has_form`).
 fn higher_orders(v: &View, s: &mut Scratch, out: &mut Val, need: u8) {
     let (n_q, q0) = (v.n_q, v.n_outer);
-    if s.q1.len() != n_q || v.rows.iter().any(|r| !taylor::has_form(r.0)) {
+    if s.q1.len() != n_q || v.rows.iter().any(|r| !has_form(r)) {
         return;
     }
     s.path.clear();
@@ -1040,13 +1078,13 @@ fn higher_orders(v: &View, s: &mut Scratch, out: &mut Val, need: u8) {
         s.rhs.clear();
         s.rhs.resize(n_q, 0.0);
         let mut row0 = 0usize;
-        for &(kid, cols, consts) in &v.rows {
-            let n_res = KERNELS[kid].n_res;
+        for row @ &(kind, cols, consts) in &v.rows {
+            let n_res = kernel(row).n_res;
             s.vj.clear();
             s.vj.extend(cols.iter().map(|&c| s.path[c as usize]));
             s.rj.clear();
             s.rj.resize(n_res, Jet::default());
-            if !taylor::residual(kid, &s.vj, consts, &mut s.rj, &mut s.jrow) {
+            if !kind.jets(&s.vj, consts, &mut s.rj, &mut s.jrow) {
                 return;
             }
             for t in 0..n_res {

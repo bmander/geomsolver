@@ -829,7 +829,7 @@ impl Sketch {
                 _ => self.holding(at, on),
             };
             if let Some(place) = place {
-                for (&t, p) in slots.iter().zip(place) {
+                for (&t, &p) in slots.iter().zip(c.reads_place(&place)) {
                     c.args[t] = Arg::Param(p);
                 }
             } else if let Some(u) = self.free_curve_end(on, at) {
@@ -912,12 +912,14 @@ impl Sketch {
     /// The place the contact holding point `at` on curve (or envelope) `on` owns: the first such
     /// contact's unknowns, where one is in the sketch.
     pub fn holding(&self, at: usize, on: EntRef) -> Option<Vec<u32>> {
-        self.places_holding(at, on).next()
+        self.constraints.iter().find_map(|c| c.holds_on().filter(|h| h.0 == at && h.1 == on))
+            .map(|h| h.2)
     }
 
-    /// The place of every contact holding point `at` on `on`, in the order they were added.
+    /// The place of every contact holding point `at` on `on`, in the order they were added
+    /// (`Constraint::placed_on`).
     pub fn places_holding(&self, at: usize, on: EntRef) -> impl Iterator<Item = Vec<u32>> + '_ {
-        self.constraints.iter().filter_map(move |c| match c.holds_on() {
+        self.constraints.iter().filter_map(move |c| match c.placed_on() {
             Some((a, e, p)) if a == at && e == on => Some(p),
             _ => None,
         })
@@ -947,6 +949,7 @@ impl Sketch {
             if a != at || e != on {
                 continue;
             }
+            let place = c.reads_place(&place).to_vec();
             for (&t, &p) in slots.iter().zip(&place) {
                 if let Arg::Param(q) = c.args[t] {
                     if q != p {

@@ -60,7 +60,8 @@ pub enum Node {
     Prism { profile: Section,from: f64,to: f64,draft: Option<f64> },
     /// A profile turned by `angle` (radians) about the line through `origin` along `axis`.
     Revolve { profile: Section,origin: V,axis: V,angle: f64 },
-    /// The node `source` moved by the row-major 3x4 `matrix`.
+    /// The node `source` moved by the row-major 3x4 `matrix`, reflected where the matrix is a
+    /// reflection's (`Rigid::reflects`): the solid's image, a B-rep of its own hand.
     Placed { source: i64,matrix: [f64;12] },
     /// A prism through everything spanning, along its profile's normal, the material of each of
     /// its `uses`: the bodies it is cut from or kept in common with (#737), each read from where
