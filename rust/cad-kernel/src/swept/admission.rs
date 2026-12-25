@@ -499,9 +499,19 @@ impl Lone {
             let names = vec![Vec::new();loops.len()];
             Some(Profile {origin,normal,loops,names})
         };
+        // the side standing on each edge of a cap: the edge's other face, by its name (#212)
+        let beside = |fi: usize| -> Vec<Vec<(String,String)>> {
+            b.faces()[fi].loops.iter().map(|l| l.iter()
+                .filter(|c| matches!(b.edges()[c.edge.index()].curve,crate::topo::EdgeCurve::Curve(_)))
+                .map(|c| b.faces().iter().enumerate()
+                    .find(|(k,f)| *k != fi && f.loops.iter().flatten().any(|o| o.edge == c.edge))
+                    .map(|(_,f)| { let (key,face) = f.name.parts(); (key.to_string(),face.to_string()) }).unwrap_or_default())
+                .collect()).collect()
+        };
         let size = h1-h0;
         let alike = |a: f64,c: f64| (a-c).abs() <= 1e-7*(1.+a.abs().max(c.abs()));
         let g = leans[0].0;
+        let mut section = near;
         let cutter = if tool.creases.is_empty() {
             if !leans.iter().all(|&(x,_)| alike(x,g)) { return None }
             if g.abs() <= 1e-9 {
@@ -512,6 +522,7 @@ impl Lone {
                 Cutter::extruded(cap(near,axis,low)?,0.,size,Some((-g).datan()))
             } else {
                 // widening along it: the high cap's, drafted going down
+                section = far;
                 Cutter::extruded(cap(far,scale(axis,-1.),high)?,0.,size,Some(g.datan()))
             }
         } else {
@@ -527,7 +538,7 @@ impl Lone {
             let profile = crate::build::offset(&cap(near,axis,low)?,-(parting-h0)*taper).ok()?.moved(&up);
             Cutter::extruded(profile,h0-parting,h1-parting,Some(taper.datan()))
         };
-        Lone::new(cutter.ok()?,mm)
+        Lone::new(cutter.ok()?.sided(&beside(section)),mm)
     }
 
     /// The prism's cutter, in millimetres.

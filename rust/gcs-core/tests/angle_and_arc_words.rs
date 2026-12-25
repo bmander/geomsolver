@@ -6,7 +6,7 @@
 use gcs_core::constraints::CKind;
 use gcs_core::program::{to_program, Elaborated};
 use gcs_core::solve::{solve, SolveOpts};
-use crate::common::{lenient::read_legacy as read, parse_legacy as parse, said};
+use crate::common::{lenient::read, parse, said};
 use std::f64::consts::PI;
 
 /// Elaborated cleanly and solved.

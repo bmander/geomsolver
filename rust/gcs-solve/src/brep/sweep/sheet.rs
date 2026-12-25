@@ -50,6 +50,14 @@ impl SweptCut {
         }
     }
 
+    /// The path in the cutter of its face a tag is of (`Cutter::face_of`), what a sheet's band is
+    /// named by (#212): empty for a fan's.
+    pub(super) fn face_name(&self,cutter: &Cutter,tag: u32) -> String {
+        // (`UNNAMED` carries the fan's bit, so names nothing)
+        let Some((key,face)) = cutter.face_of(tag) else { return String::new() };
+        crate::solid::faces::FacePath::new(self.routes.get(&key).map_or("",String::as_str),&face).text()
+    }
+
     pub fn read(sk: &Sketch,swept: usize) -> Result<SweptCut,ExportRefusal> {
         let name = sk.solids[swept].name.clone();
         let scale = cad::millimetres(sk);
@@ -108,10 +116,6 @@ pub fn capped_sheet(cut: &SweptCut,capped: &crate::solid::admission::Capped,insi
 fn traced_sheet(cut: &SweptCut,cutter: &Cutter,inside: Inside,near: &(dyn Fn(V) -> f64+Sync),tolerance: Option<Tolerance>,say: &Say)
     -> Result<Fitted,ExportRefusal> {
     let chart = cut.contacts.as_ref().map_err(Clone::clone).and_then(SweepContacts::chart).at(Stage::Reach)?;
-    let face_name = |tag: u32| -> String {
-        // (`UNNAMED` carries the fan's bit, so names nothing)
-        let Some((key,face)) = cutter.face_of(tag) else { return String::new() };
-        crate::solid::faces::FacePath::new(cut.routes.get(&key).map_or("",String::as_str),&face).text()
-    };
+    let face_name = |tag: u32| cut.face_name(cutter,tag);
     Ok(say.kernel(|say| crate::brep::swept::trace::traced_sheet(&cut.name,cut.scale,cutter,chart,inside,near,tolerance,&face_name,say))?)
 }

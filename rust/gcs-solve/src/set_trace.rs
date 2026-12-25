@@ -40,10 +40,10 @@ use std::rc::Rc;
 
 #[allow(unused_imports)]
 use crate::fmath::Det;
-use crate::constraints::{Arg, Constraint};
+use crate::constraints::{Arg, CKind, Constraint};
 use crate::kernels::KernelKey;
 use crate::linalg::{lu_det_sign, lu_factor, lu_solve, min_norm_solve, norm, svd, Mat};
-use crate::model::{orientation_xy, EntKind, EntRef, SetUse, Sketch};
+use crate::model::{orientation_xy, EntKind, EntRef, Origin, SetUse, Sketch};
 use crate::space::{add, distance, dot as dot3, scale, sub};
 use crate::vocab::Cmp;
 
@@ -360,8 +360,10 @@ impl<'s> Local<'s> {
             return Err(Why::Unread("it reads one direction along another set and not both".into()));
         }
         // what the body makes stands where its own rows put it, and moves as they do
-        let intrinsic = sk.constraints.iter().filter(|c| {
-            c.is_intrinsic() && c.along.is_some_and(|d| duals.binary_search(&d).is_ok())
+        let intrinsic = sk.constraints.iter().filter(|c| match (c.along, c.origin) {
+            (Some(d), _) => c.is_intrinsic() && duals.binary_search(&d).is_ok(),
+            (None, Origin::Intrinsic(of)) => u.owns(of),
+            _ => false,
         });
         let stated: Vec<&Constraint> = stated.into_iter().chain(intrinsic).collect();
         for c in &stated {
@@ -370,7 +372,7 @@ impl<'s> Local<'s> {
                 continue;
             }
             if !matches!(c.kernel_key(sk), KernelKey::Static(_) | KernelKey::Dual(_)
-                | KernelKey::Family { .. })
+                | KernelKey::Family { .. } | KernelKey::Envelope { .. } | KernelKey::Meshing { .. })
             {
                 return Err(Why::Unread("it reads a surface or a motion the drawing solves \
                                         for".into()));
@@ -664,9 +666,17 @@ fn between(a: &[f64], b: &[f64], s: f64) -> Vec<f64> {
 /// Where the place `p` on a curve that `c` finds may be: between the curve's ends, or anywhere where
 /// it has none.
 fn place_of(sk: &Sketch, c: &Constraint, p: u32) -> Result<(f64, f64), Why> {
+    // the roll an envelope or a meshing is met at, and its places, end nowhere of their own: what
+    // `over` states holds no contact (§6.15.3), a bound of the body does
+    if matches!(c.kind, CKind::PointOnEnvelope | CKind::PointOnMeshing) {
+        return match sk.tied_to(p).0 == p {
+            true => Ok((f64::NEG_INFINITY, f64::INFINITY)),
+            false => Err(Why::Unread("its place on an envelope is a number of the drawing's".into())),
+        };
+    }
     let on = c.curve_contact().map(|(s, t)| (EntRef::spline(s), t)).or_else(|| c.family_contact());
     let Some((e, _)) = on.filter(|&(_, t)| t == p) else {
-        return Err(Why::Unread("it finds a place on what is neither a spline nor a curve".into()));
+        return Err(Why::Unread("it finds a place on what is no curve, envelope or meshing".into()));
     };
     if sk.tied_to(p).0 != p {
         return Err(Why::Unread("its place on a curve is a number of the drawing's".into()));
@@ -1006,6 +1016,10 @@ fn key(sk: &Sketch, u: &SetUse) -> Vec<f64> {
         }).flat_map(|e| sk.entity_params(e)).map(|p| sk.params[p as usize].value));
         k.extend(c.args.iter().filter(|a| matches!(a, Arg::Num(_) | Arg::Expr(_))).map(Arg::num));
         k.extend(c.bound.and_then(|b| b.hi));
+        // what carries an envelope or a meshing is the contact's constants, none of its own numbers
+        if matches!(c.kind, CKind::PointOnEnvelope | CKind::PointOnMeshing) {
+            k.extend(c.consts(sk));
+        }
     }
     for &p in u.turns.iter().flat_map(|(t, _)| t) {
         k.extend(sk.world_point(p as usize));

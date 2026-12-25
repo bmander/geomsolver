@@ -71,6 +71,66 @@ fn the_transition_eases_into_its_bend() {
     theorems(&mut e, 1);
 }
 
+/// **A wall swept on an integrated curve is a solid's like any other** (#339 D6): a plate 5 thick
+/// with `clothoid.sv`'s transition for an edge, its volume the Fresnel spiral's area, by quadrature
+/// here; the same read back from its own STEP file; and its material field the distance along the
+/// spiral's normal, both sides of the wall.
+#[test]
+fn a_plate_with_a_transition_for_an_edge_is_built_and_exported() {
+    use gcs_core::brep::{export, props, step_read};
+    let text = concat!(include_str!("../../examples/rates/clothoid.sv"), "
+use std.solids
+in std.front {
+  low := point
+  fix((80mm, -30mm)) low
+  a := point hint((0, 0))
+  a coincident(t == 0mm) transition
+  b := point hint((70, 20))
+  b coincident(t == L) transition
+  down := line(b, low)
+  back := line(low, a)
+  outline := face(transition from a to b, down, back)
+}
+plate := solid(std.solids.Prism(outline, from: 0mm, to: 5mm))
+");
+    let e = determined(text);
+    let turn = |s: f64| s * s / 5000.0;
+    // twice the area: the spiral's part by Simpson's rule, then the edge `down`; `back` ends at o
+    let part = |s: f64| {
+        let ((x, y), t) = (fresnel(50.0, s), turn(s));
+        x * t.sin() - y * t.cos()
+    };
+    let n = 400;
+    let h = 80.0 / n as f64;
+    let spiral = (0..=n).map(|i| match i {
+        i if i == 0 || i == n => 1.0,
+        i if i % 2 == 1 => 4.0,
+        _ => 2.0,
+    } * part(h * i as f64)).sum::<f64>() * h / 3.0;
+    let end = fresnel(50.0, 80.0);
+    let volume = 2.5 * (spiral - 30.0 * end.0 - 80.0 * end.1).abs();
+    let (exact, said) = crate::common::built(&e, "plate");
+    let v = props::volume(&exact.solid);
+    assert!((v - volume).abs() < 1e-7 * volume, "{v} against {volume}\n{said}");
+    let (step, said) = crate::common::saying(|say| export::step(&exact, "plate", None, say));
+    let read = step_read::read(&step.unwrap_or_else(|r| panic!("{r:?}\n{said}")))
+        .unwrap_or_else(|r| panic!("{r}"));
+    assert_eq!(read.len(), 1);
+    let v = props::volume(&read[0].brep);
+    assert!((v - volume).abs() < 1e-7 * volume, "read back, {v} against {volume}");
+    let body = fixtures::solid(&e, "plate");
+    let field = gcs_core::solid::MaterialField::read(&e.sketch, body, 1e-10).unwrap();
+    let y = if field.value([40.0, 2.5, -5.0]) < 0.0 { 2.5 } else { -2.5 };
+    // clear of the plate's corners, where a straight edge is nearer than the wall
+    for s in [10.0, 25.0, 40.0, 55.0, 70.0] {
+        let ((px, pz), t) = (fresnel(50.0, s), turn(s));
+        for d in [-1.5, 0.0, 1.5] {
+            let f = field.value([px - d * t.sin(), y, pz + d * t.cos()]);
+            assert!((f - d).abs() < 1e-6, "{f} at {s}, {d} off the wall");
+        }
+    }
+}
+
 /// **`chain.sv`**: the flow is shot to `b` — `c` the root of `c sinh(50/c) = 75`, `v = −75` —
 /// and is the catenary, and the free curve of the same length between the same points is the
 /// same curve.
@@ -402,4 +462,63 @@ fn a_contact_line_is_marched_as_its_member_sees_it() {
     let e = determined(&square);
     let ground = far(&e, "contact", 2, &line);
     assert!(ground < 1e-10, "square to itself: {ground:.1e}");
+}
+
+/// The contact of `spherical_contact.sv` at `(phi, sigma)` (degrees, mm) as the ground sees it: the
+/// pitch line turned about the apex, in the plane of action, `sin(base)` a radian.
+fn on_bevel_action(phi: f64, sigma: f64) -> [f64; 3] {
+    let (delta, alpha) = (0.5f64.atan(), 20f64.to_radians());
+    let turned = phi.to_radians() * delta.sin() * alpha.cos();
+    let p = [delta.cos(), 0.0, delta.sin()];
+    // square to the pitch line in the plane of action, toward where it touches the base cone
+    let q = [alpha.sin() * delta.sin(), -alpha.cos(), -alpha.sin() * delta.cos()];
+    std::array::from_fn(|k| sigma * (turned.cos() * p[k] + turned.sin() * q[k]))
+}
+
+/// **`spherical_contact.sv`**: `helical_contact.sv`'s march with the shafts meeting (#339 D5).  The
+/// line turns about the apex in the plane of action, and the flank is the spherical involute's: its
+/// contact turned back by the pinion, and by its own equation: unrolled the arc `psi` from the
+/// base cone a point is `theta` from the shaft, `cos(theta) = cos(base) cos(psi)`, and `psi /
+/// sin(base) - atan(tan(psi) / sin(base))` round it from where the flank starts.  The flank ends on
+/// the base cone, and a march run past it is refused there.
+#[test]
+fn a_bevel_contact_line_turns_about_the_apex() {
+    let src = include_str!("../../examples/rates/spherical_contact.sv");
+    let e = determined(src);
+    let (delta, alpha) = (0.5f64.atan(), 20f64.to_radians());
+    let base = (delta.sin() * alpha.cos()).asin();
+    let at = |name: &str, pieces: usize, to: f64, at: [f64; 2]| {
+        gcs_core::traced::lines_at(&e.sketch, index(&e, name), pieces, to, at,
+                                   gcs_core::traced::Need::Point)
+            .unwrap_or_else(|| panic!("no `{name}` at {at:?}")).x
+    };
+    let from = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
+    // where the involute through `x` starts, round the shaft
+    let round = |x: [f64; 3], sigma: f64| {
+        let psi = (x[0] / sigma / base.cos()).acos();
+        x[2].atan2(x[1]) - (psi / base.sin() - (psi.tan() / base.sin()).atan())
+    };
+    let start = round(on_bevel_action(0.0, 1.0), 1.0);
+    for pieces in [2, 16] {
+        for (to, phi) in [(-20.0, -20.0), (-20.0, -5.0), (20.0, 5.0), (20.0, 20.0)] {
+            for sigma in [30.0, 37.5, 50.0] {
+                let x = at("contact", pieces, to, [phi, sigma]);
+                let off = from(x, on_bevel_action(phi, sigma));
+                assert!(off < 1e-10, "on {pieces} at ({phi}, {sigma}): {off:.1e}");
+                let seen = at("flank", pieces, to, [phi, sigma]);
+                let (s, c) = (-phi).to_radians().sin_cos();
+                let back = [x[0], c * x[1] - s * x[2], s * x[1] + c * x[2]];
+                assert!(from(seen, back) < 1e-10, "seen on {pieces} at ({phi}, {sigma})");
+                let off = round(seen, sigma) - start;
+                assert!(off.abs() < 1e-9, "the involute on {pieces} at ({phi}, {sigma}): {off:.1e}");
+            }
+        }
+    }
+    // the plane of action touches the base cone the arc `psi` round from the pitch line
+    let end = ((delta.cos() / base.cos()).acos() / base.sin()).to_degrees();
+    assert!((end - 23.09).abs() < 0.01, "{end}");
+    let past = determined(&src.replace("(phi in (-20deg, 20deg)", "(phi in (-20deg, 26deg)"));
+    let flank = |to: f64| gcs_core::traced::lines_at(&past.sketch, index(&past, "flank"), 16, to,
+                                                     [to, 40.0], gcs_core::traced::Need::Point);
+    assert!(flank(26.0).is_none(), "past the base cone at {end}");
 }

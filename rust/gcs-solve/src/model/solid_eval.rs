@@ -146,9 +146,10 @@ impl Sketch {
     }
 
     /// **The solid a name picks** (#904): the one the document calls `name` (`solid_name`), or
-    /// whose key it is.  A body and the stock split off it (`as_body`) are one name, the body
-    /// picked.  Refused, with the cause: a name two solids go by (a copy of a block within a
-    /// block's copy, whose index is written once), each said by its key; a name a block's copies
+    /// the one a name two solids go by is numbered for, as the report numbers it (`filled[0] (2)`,
+    /// `vocab::told_apart`).  A body and the stock split off it (`as_body`) are one name, the body
+    /// picked.  Refused, with the cause: a name two solids go by, each said so numbered; a nested
+    /// copy's with an index short (`peg[1]` of `peg[0][1]`), each said in full; a name a block's copies
     /// go by without their index (`box.pin`), each copy said; and a name nothing goes by, the
     /// objects there are said, so the name a solid is picked by can be learnt from the refusal.
     pub fn solid_called(&self, name: &str) -> Result<usize, String> {
@@ -157,18 +158,31 @@ impl Sketch {
         let said = |v: &mut dyn Iterator<Item = String>| {
             v.map(|s| format!("`{s}`")).collect::<Vec<_>>().join(", ")
         };
-        let mut picked: Vec<usize> = (0..n).filter(|&i| self.solids[i].name == name).collect();
-        if picked.is_empty() {
-            picked = (0..n).filter(|&i| called[i] == name).collect();
+        // each solid of the name once, a number after it (`filled[0] (2)`) left off
+        let numbered = name.strip_suffix(')').and_then(|s| s.rsplit_once(" ("));
+        let bare = numbered.map_or(name, |(b, _)| b);
+        let mut picked: std::collections::BTreeMap<&str, usize> = Default::default();
+        for i in (0..n).filter(|&i| called[i] == bare) {
+            picked.entry(self.solids[i].name.as_str()).or_insert(i);
         }
-        let keys: std::collections::BTreeSet<&str> =
-            picked.iter().map(|&i| self.solids[i].name.as_str()).collect();
-        match (picked.first(), keys.len()) {
-            (Some(&i), 1) => return Ok(i),
-            (Some(_), _) => return Err(format!("`{name}` names {} solids, each a copy of a block \
-                within a block's copy: say which by its key, {}", keys.len(),
-                said(&mut keys.iter().map(|k| k.to_string())))),
-            (None, _) => {}
+        match picked.len() {
+            0 => {}
+            1 if numbered.is_none() => return Ok(*picked.values().next().unwrap()),
+            1 => {}
+            many => {
+                // the first goes by the bare name in a report, which picks neither here
+                let keys: Vec<&str> = picked.keys().copied().collect();
+                let mut each: Vec<(String, usize)> = crate::vocab::told_apart(&keys).into_iter()
+                    .zip(picked.values()).filter_map(|(n, &i)| Some((n?, i)))
+                    .map(|(n, i)| (if n == bare { format!("{n} (1)") } else { n }, i)).collect();
+                if let Some((_, i)) = each.iter().find(|(n, _)| n == name) {
+                    return Ok(*i);
+                }
+                each.sort_by_key(|(n, _)| (n.len(), n.clone()));
+                return Err(format!("`{bare}` names {many} solids: say which, {} — or give what \
+                    makes one a name of its own (`rim := …`), which does not depend on the order \
+                    they are written in", said(&mut each.into_iter().map(|(n, _)| n))));
+            }
         }
         // a path that leaves out a copy's index, as a face's route may (`solid::same_step`)
         let segments = |s: &str| s.split('.').map(str::to_string).collect::<Vec<_>>();
@@ -182,6 +196,9 @@ impl Sketch {
         if !copies.is_empty() {
             return Err(format!("`{name}` is a solid of each copy of a block: say which, {}",
                 said(&mut copies.into_iter().cloned())));
+        }
+        if let Some(m) = crate::vocab::misindexed(name, called.iter().map(String::as_str)) {
+            return Err(format!("no solid called `{name}`: {m}"));
         }
         let objects = super::objects(self);
         Err(match objects.is_empty() {
@@ -664,6 +681,13 @@ impl Way {
     }
 }
 
+/// One of the two ends of an extrusion or a turn, as the language names it (`from:`, `to:`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    From,
+    To,
+}
+
 impl Sketch {
     /// Re-extrude a prism where it stands, `d` thick the `way` it runs — the preview an
     /// extrusion being sized shows before the source says it (#162 F2).  Evaluated solids are
@@ -676,6 +700,27 @@ impl Sketch {
                 *f = Extent::at(from);
                 *t = Extent::at(to);
                 Some(())
+            }
+            _ => None,
+        });
+        if set.is_some() {
+            self.shape_epoch = self.shape_epoch.wrapping_add(1);
+        }
+        set.is_some()
+    }
+
+    /// Move one end of a prism where it stands, `end` along its face's normal and the other end
+    /// kept — the preview of an extrusion whose ends are sized one at a time (#162 F6), as
+    /// `set_prism` is of one sized by its thickness.  False for a solid that is not a prism, and
+    /// for an end put on the other or past it, which the language refuses (`from:` the lesser).
+    pub fn set_prism_end(&mut self, i: usize, end: End, at: f64) -> bool {
+        let set = self.redefine(i, |d| match d {
+            SolidDef::Prism { from, to, .. } => {
+                let (moved, ordered) = match end {
+                    End::From => { let ok = at < to.value; (from, ok) }
+                    End::To => { let ok = from.value < at; (to, ok) }
+                };
+                (ordered && at.is_finite()).then(|| *moved = Extent::at(at))
             }
             _ => None,
         });
@@ -700,6 +745,34 @@ impl Sketch {
                 *s = sense;
                 Some(())
             }
+            _ => None,
+        });
+        if set.is_some() {
+            self.shape_epoch = self.shape_epoch.wrapping_add(1);
+        }
+        set.is_some()
+    }
+
+    /// Move one end of a turn that starts off its face where it stands, to `degrees` from the face
+    /// (positive right-handed about its axis) and the other end kept — `set_prism_end`'s twin
+    /// (#162 F6).  False for any other solid, for an end put on the other or past it, and for a
+    /// turn made more than whole.
+    pub fn set_turn_end(&mut self, i: usize, end: End, degrees: f64) -> bool {
+        let Some(t) = crate::solid::defined::turned(self, i) else { return false };
+        let mut ends = t.ends;
+        ends[match end { End::From => 0, End::To => 1 }] = degrees.to_radians();
+        let far = ends[1] - ends[0];
+        if !(far > 0.0 && far <= std::f64::consts::TAU + 1e-12) || !far.is_finite() {
+            return false;
+        }
+        let set = self.redefine(i, |d| match d {
+            SolidDef::Region { terms, .. } => match &mut terms.first_mut()?.shape {
+                super::RegionShape::Swept { roll, .. } => {
+                    *roll = ends.map(|a| a / t.ratio);
+                    Some(())
+                }
+                _ => None,
+            },
             _ => None,
         });
         if set.is_some() {

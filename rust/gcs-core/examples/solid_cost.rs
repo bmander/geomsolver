@@ -1,5 +1,5 @@
 //! Run with `cargo run --release -p gcs-core --example solid_cost`.
-use gcs_core::{gltf, program, solid, solve, syntax};
+use gcs_core::{gltf, library, program, solid, solve};
 use std::time::Instant;
 fn main() {
     for (name, source) in [
@@ -13,12 +13,11 @@ fn main() {
         ),
         (
             "bore",
-            include_str!("../tests/fixtures/solid_issue51/ghost_dimension_through.legacy")
-                .replace("x: 20, y: 20", "x: 5, y: 5"),
+            include_str!("../tests/fixtures/solid_issue51/ghost_dimension_through.sv")
+                .replace("fix((20, 20)) fp", "fix((5, 5)) fp"),
         ),
     ] {
-        // The historical bore fixture includes retired presentation syntax.
-        let (p, _) = syntax::parse_legacy(&source);
+        let (p, _, _) = library::parse_linked(&source);
         let mut e = program::elaborate(&p);
         assert!(e.ok());
         assert!(solve::solve(&mut e.sketch, Default::default()).success);
