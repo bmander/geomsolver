@@ -1678,7 +1678,8 @@ drawing solved. The CLI names the face that refutes it, counts the rest and says
 `refuted by `part.drill.hole` (and 2 faces more), of 9 faces: radius(b) = 2.5 mm`; `--json` has them as
 `faceClaims`, and `--no-check` leaves them out, for they build the solid. A plane has no radius, so
 `claim every b in part.faces: radius(b) >= 3mm` is refuted by one: claim it of the holes,
-`bores := { a | a in part.faces; radius(a) > 0mm }`. Over an empty set it holds, and says so.
+`bores := { a | a in part.faces; radius(a) > 0mm }`. Over an empty set it holds, and says so; over a
+path that names no face it is W116, and not judged.
 
 Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
 an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at

@@ -256,14 +256,15 @@ fn every(text: &str, bound: &str, of: &str, cond: &Cond, env: &Vals, scope: &Sco
             "`every {bound} in {of}`: `{bound}` is a number here, and each face in turn takes the \
              name: call it something else")));
     }
-    let over = names.over(of)?;
+    let over = names.over(of);
     // one spelling, the set's own first statement's (`a in S.faces`): `S` alone is points, the
     // solid's or those on its faces, wherever a name is bound over it
-    if !of.ends_with(".faces") {
+    if !of.ends_with(".faces") && !matches!(&over, Err((code, _)) if *code != Code::W116) {
         return Err((Code::E103, format!(
             "`every {bound} in {of}` asks of faces, and `{of}` alone is points: the faces are \
              `{of}.faces`")));
     }
+    let over = over?;
     let one = |k: usize| {
         let mut held = Ok(false);
         names.bound_to(bound, over, k, &mut || {
