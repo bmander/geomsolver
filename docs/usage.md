@@ -76,10 +76,13 @@ said after the diagnosis, under `not built: the drawing did not solve`, as a not
 of the document. The wording of the report is the core's, so the CLI and the app describe a
 drawing the same way.
 
-`--lint` adds the drift lint's warnings, `W201`–`W206`: a pun (`teeth: teeth`) in a call, a
+`--lint` adds warnings about how a document is written. `W201`–`W206` are the drift lint's: a pun (`teeth: teeth`) in a call, a
 component call standing as a statement, a component that only states relations, a path reaching
 through one instance into another, an `Int` read only by `when`, and a `group` handed on unread
-([the contract](contract/language.md)). They are advisory and never change the exit code.
+([the contract](contract/language.md)). `W207` names a definition that leaves which root it takes
+to its seeds. `W208` names a solid said to be a part and used only as a tool, which no export writes:
+a cutter made `of` a material, or one of several copies that cuts where another is a part. They are
+advisory and never change the exit code.
 
 `--no-check` leaves the claims about solids (`clear`, `fits`, `inside`) unjudged, so a run builds
 no solid for one: the quick look at a layout whose full check builds every part. Where their
@@ -134,7 +137,7 @@ views. Open them from `File ▸ Open examples…`, or render a sheet with
 ```sh
 build/solventc rust/examples/solid_flange.sv --solid flange --stl flange.stl
 build/solventc rust/examples/solid_flange.sv --solid flange --step flange.step --stl flange.stl
-build/solventc part.sv --step part.step --tolerance 0.01mm   # within a stated fabrication bar
+build/solventc part.sv --step part.step --tolerance 0.01mm   # within a stated fabrication bar (swept cuts are held to 0.01mm unasked)
 build/solventc part.sv --gltf part.glb                       # every face a named node
 build/solventc bot.sv --step-assembly bot.step               # every part, as one STEP assembly
 build/solventc kit.sv --flat out                             # each flat part's outline, as DXF

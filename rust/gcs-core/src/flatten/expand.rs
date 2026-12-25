@@ -2759,6 +2759,10 @@ impl super::values::Names for Asked<'_, '_> {
         Some(held)
     }
 
+    fn past(&self, name: &str) -> Option<String> {
+        self.ask(name, |r, alias| self.walk.past_a_face(r, self.scope, alias))
+    }
+
     fn running(&self, name: &str) -> bool {
         self.walk.held.names.contains_key(name)
     }
