@@ -125,15 +125,23 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                 }
                 // a drawn face's prism (#1056): a side by each edge it is swept from, as a
                 // prism's; an edge no name was given goes by its set, as the kernel builds it
+                // a region over the faces of another body than the one listed (an edit's filling, a
+                // block raised on a given face) has faces of its own where it is built, each by
+                // the face it lies on (`term_face`)
+                let made = !super::reads_faces_of(sk, p, i);
                 let of = |t: &crate::model::RegionTerm| match t.shape {
                     crate::model::RegionShape::Section { face } => sk.faces.get(face as usize)
                         .map_or(Vec::new(), |f| f.boundaries().flat_map(|(_, n)| n.iter()
                             .map(|n| if n.is_empty() { t.name.clone() } else { n.clone() })).collect()),
+                    _ if made => vec![super::term_face(t)],
                     _ => vec![t.name.clone()],
                 };
-                let mut v: Vec<String> = terms.iter().flat_map(of)
-                    .filter(|n| !(reads && n.is_empty())).collect();
-                v.dedup();
+                let mut v: Vec<String> = Vec::new();
+                for n in terms.iter().flat_map(of) {
+                    if !(reads && n.is_empty()) && !v.contains(&n) {
+                        v.push(n);
+                    }
+                }
                 return v;
             }
             _ => {}

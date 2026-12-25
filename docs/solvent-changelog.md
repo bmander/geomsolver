@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.343] The faces of a region over a body's faces.** `raised := solid({ p | p distance(<= 6mm,
+side: outside) low.near; p in low.south.side; … })` has faces, each called what the face it lies on
+is: `raised.near`, `raised.south`. So its edges are rounded, `round(r: 1mm) raised`, and those of a
+body it is put on, `part.raised.near round(r: 3mm) part.raised.north`. Through 0.342 every plane of
+it was called `far`, one face, and none was listed: `round(r: 1mm) raised` made nothing and said
+nothing, and a round over the whole body rounded only the edges it shares with the body's other faces
+(#993).
+
 **[0.342] A roll along a path says its unit.** `solid({ p | some t in (0, 1): p in tool at(under:
 along.f) t })`, with `along.f` a frame along a path, is E103 naming what to write, `1rad`; so is
 `tool at(under: along.f) 0.5`. Through 0.327 the bare number was read in degrees, as a turn's is, so

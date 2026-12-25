@@ -359,6 +359,12 @@ field's, which a face kept within a ball, a torus, a cylinder, a cone or its con
 as the shapes' own do (`region::general`), else the box of the bodies it reads grown by its own
 diagonal — so a region reaching past that is cut off there and the gate refuses it.
 `tests/face_edits.rs` (brep-bench's `edit/` cases, to closed forms) is the gate.
+**Its faces are its own, each called what the face it lies on is** ([0.343], `faces::term_face`: a
+term's set's name, else the face's path from its body, else the set of faces it is), listed by
+`face_paths` and built so (a half-space's plane by its piece's `face`, being its block's cap), so
+`round(r: 1mm) raised` finds its edges; but a region that reads the faces of the body listed is a
+round's or an edit's of that body and lists only what a set names.
+`region_faces::a_region_over_a_bodys_faces_is_rounded_as_the_block_it_is`.
 
 **A drawn face's prism is a primitive of a region** (#1056): `some h: p in sec at(along: n) h` in a
 set no entry of `solid::defined` recognises is the prism over `sec` (`bounded::Shape::Prism`), kept
