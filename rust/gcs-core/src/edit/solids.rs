@@ -422,7 +422,7 @@ fn reworded(prog: &Program, solid: syntax::StmtId,
     use crate::flatten::said::{binding, said};
     let said = prog.resolve_component(&inst.component.text, None).ok()
         .and_then(|k| prog.components.get(k))
-        .and_then(|c| said(c.set.as_ref()?, &binding(c, inst)));
+        .and_then(|c| said(c.set.as_ref()?, &binding(c, inst), &|_, _| None));
     // (a motion's sweep has no extent of a face either)
     let said = said.filter(|s| !matches!(s.sweep, syntax::Sweep::Swept { .. } | syntax::Sweep::Rolled { .. }));
     let Some(crate::flatten::said::Said { sweep: was, of: face, .. }) = said else {

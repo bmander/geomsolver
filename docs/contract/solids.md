@@ -468,9 +468,17 @@ placement carries inside the blank; CLI test readers zero the offset.
   printed text**: a section is within its face by its side (`Written::side`, so `inside` and its lowered
   `coincident(<=)` alike), and the draft by the bound's tree — `Bin(Sub, distance(p, x),
   distance(p, y))` at least a product, either way round, of `distance(p, F)` and a number whose
-  expression is the one call `tan(θ)` (`said::lean_of`).  A number that reads a formal under
-  arithmetic (`-t`, `2 * t`) is no number of the call's, so such a set is left to the elaborator,
-  which reads it in its own scope.  `defined.rs` is what recognises any other set saying the same
+  expression is the one call `tan(θ)` (`said::lean_of`).  **Each number and each name is read
+  where it is written** (#744, [0.349]): what a call gives where the call stands, and a number the
+  family writes itself — a formal under arithmetic (`-t`, `2 * t`), a constant of its file
+  — where the family is (`said::Reads`, `Walk::said_number`), never in the solid's scope,
+  which may call something else by the same name.  A solid standing in another scope than the
+  call (`solid(q.w)`, a set handed to a component) reads what the set names through an alias made
+  there (`Walk::said_elsewhere`, `keys::said_name`) and its numbers there.  A number of the
+  family's that comes to none there — over an unknown — leaves the set to the elaborator, which
+  applies its body in its own scope (`a_familys_numbers_are_read_where_the_family_is`,
+  `a_set_made_elsewhere_keeps_what_it_was_given`, `a_family_under_arithmetic_is_sketched_on`).
+  `defined.rs` is what recognises any other set saying the same
   (a turn under a frame's motion, `under: turn`, among them).  `tests/solids_as_sets.rs` is the
   gate (each word against its set by hand, a set by hand adding nothing to the solve and sketched
   on, a revolution by hand's named side, a draft read off its tree, a through prism bounded by

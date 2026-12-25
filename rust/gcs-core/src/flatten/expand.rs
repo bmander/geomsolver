@@ -596,24 +596,34 @@ impl<'a> Walk<'a> {
         // where it was bound, or a set written by hand, read here — and then no region's; a turn
         // off its face stays the region it is (#747, `off_its_face`)
         let mut set = self.region_set(&d2, scope);
+        let mut home = None;
         if let Some((_, set, _)) = &set {
             self.sets.made_with(set, &abs);
         }
         if let Some((_, said_abs, _)) = &set {
-            let said = self.said.get(said_abs).cloned()
-                .or_else(|| self.said_by_hand(said_abs, scope))
-                .filter(|s| !self.off_its_face(&s.sweep, vals));
-            if let Some(super::said::Said { sweep, of, seen_from }) = said {
+            let mut said = self.said.get(said_abs).cloned()
+                .or_else(|| Some((self.said_by_hand(said_abs, scope)?, scope.clone())));
+            // one a call in another scope made (`solid(q.w)`) is read where the call stands
+            home = said.as_ref().map(|(_, at)| at).filter(|at| at.prefix() != scope.prefix()).cloned();
+            said = said.filter(|(s, _)| {
+                !self.off_its_face(&s.sweep, home.as_ref().map_or(vals, |at| &at.vals))
+            });
+            if let Some((mut said, _)) = said {
+                if let Some(at) = &home {
+                    self.said_elsewhere(&mut said, &d2.name.key().text, &d.name.key().text, at);
+                }
+                let super::said::Said { sweep, of, seen_from } = said;
                 d2.sweep = Some(sweep);
                 d2.children = vec![vec![Kid::Ref(of)]];
                 d2.seen_from = seen_from;
                 set = None;
             }
         }
-        self.declared_interval(&mut d2, scope);
+        self.declared_interval(&mut d2, home.as_ref().unwrap_or(scope));
         self.settle_seeds(&mut d2, vals, scope, st.span);
         // and a solid's sweep, which is written in the same little language
         if let Some(sw) = d2.sweep.as_mut() {
+            let (vals, scope) = home.as_ref().map_or((vals, scope), |at| (&*at.vals, at));
             for a in sw.args_mut() {
                 self.settle_arg(a, vals, scope);
             }
@@ -1198,8 +1208,10 @@ impl<'a> Walk<'a> {
                 let name = sc.prefix().trim_end_matches('.').to_string();
                 // a family whose body says a sweep, its formals the call's arguments (#737)
                 if let StmtKind::Instance(inst) = &st.kind {
-                    if let Some(s) = super::said::said(lit, &super::said::binding(comp, inst)) {
-                        self.said.insert(name.clone(), s);
+                    let reads = |text: &str, span: Span| self.said_number(text, span, &sc);
+                    let bind = super::said::binding(comp, inst);
+                    if let Some(s) = super::said::said(lit, &bind, &reads) {
+                        self.said.insert(name.clone(), (s, scope.clone()));
                     }
                 }
                 let (own, lit) = super::sets::instance_part(lit);
@@ -2339,7 +2351,33 @@ impl Walk<'_> {
                 k
             })))
         };
-        super::said::said(site.lit(), &kind)
+        super::said::said(site.lit(), &kind, &super::said::as_written)
+    }
+
+    /// **A number a set family writes itself** (`-t`, `tan(angle / 2)`, a constant of its file)
+    /// read where the family is, its formals bound and its file's constants in reach: the number
+    /// it comes to, which reads alike in every scope.  `None` where it is over an unknown or over
+    /// the geometry, or is not defined there: the set stays a region, its body applied in its own
+    /// scope, which reads it or says why not.
+    fn said_number(&self, text: &str, span: Span, sc: &Scope) -> Option<crate::syntax::Arg> {
+        let t = self.settle_text(text, &sc.vals, sc).ok()?;
+        let read = crate::expr::parse_in(&t, self.units).ok()?.body.deps();
+        read.is_empty().then_some(crate::syntax::Arg::Dim { text: t, span })
+    }
+
+    /// What `said` names, by names the solid's own scope reads: the call that made the set stands
+    /// in another, `at`, so each is an alias (`keys::said_name`) read there — never whatever the
+    /// solid's scope calls by the same name.  `solid` is the solid's absolute name, `local` its
+    /// name in its scope.
+    fn said_elsewhere(&mut self, said: &mut super::said::Said, solid: &str, local: &str,
+                      at: &Scope) {
+        let refs = std::iter::once(&mut said.of).chain(said.sweep.references_mut())
+            .chain(said.seen_from.as_mut());
+        for (k, r) in refs.enumerate() {
+            let own = Ref { root: Name { text: super::keys::said_name(local, k), span: r.span },
+                            path: Vec::new(), span: r.span };
+            self.aliases.push((super::keys::said_name(solid, k), std::mem::replace(r, own), at.clone()));
+        }
     }
 
     /// The set a declaration's `i`th operand names, where it names one.

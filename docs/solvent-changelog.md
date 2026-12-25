@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.349] A set's numbers and names are read where the set is, in a solid as anywhere** (#744). A
+family of sets in a file of its own reads that file's constants (`p distance(>= -wall, along: n)
+section`, `wall := 7mm` beside it), and a set made in a component and named from outside it,
+`solid(q.w)`, keeps the section, the axis and the numbers it was given there. Through 0.348 a solid
+of a set that says a prism or a revolution read each again where the solid is written: built without
+a word from the caller's `wall` or `sec` where there was one, E101 where there was not. And a family
+whose numbers are worked from its formals (`-t`, `tan(angle / 2)`) is sketched on and has named
+sides as the word saying the same solid has.
+
 **[0.347] A claim certified.** A claim that holds is a *theorem* by a test in floating point: within
 the solve's tolerance, adding no rank. Now `solventc` also says how far out it can be, proved:
 `claim theorem: claim P1 distance(50) P2 — certified to 3.5e-15`. The drawing's equations are
