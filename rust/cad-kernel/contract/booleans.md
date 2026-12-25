@@ -561,8 +561,39 @@ apart, one ending an edge measured 1.82e-6 off, were taken for one, and the two 
 coincided (a keyed bore's rim chamfered beside a flat, geomsolver's `curved_ends`). An end is
 taken for a vertex within `ON_CURVE` tolerances of **the end of the edge's curve**, not of the corner
 the edge ends at, which may stand off its curve: so two corners a little past `ON_CURVE` apart can
-still be made one (1.27e-6 at a reach of 1.04e-6, `side` at 7 degrees, one of the turns the gate lists
-as refused). Measured to the corner instead, that turn is still refused and six others are too.
+still be made one (1.27e-6 at a reach of 1.04e-6, `side` at 7 degrees). Measured to the corner
+instead, six other drawings are refused.
+
+## A corner on a plane two operands share is on it for both, and is one corner
+
+**Gate:** `grazed_walls::a_corner_on_a_plane_two_solids_share_is_one_corner`,
+`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`,
+`grazed_walls::a_circles_two_halves_on_a_shared_plane_stay_two`,
+`grazed_walls::two_corners_a_merged_ones_gap_apart_stay_two`.
+
+**Where faces of two operands are read as one plane (`classed`), the steps after read what lies on it by
+that, and not by distance from one of the two again** (`OnePlanes`, #976). Two planes are one where they
+stand within `ON_CURVE` tolerances over the space their faces share, so a corner of one's stands that
+much farther from the other's than it was itself measured off. For such a plane and one other surface or
+two, with what the edges there were measured off, each reach is `ON_CURVE` tolerances past it:
+
+- a vertex on both an edge's surfaces cuts the edge (`vertices_inside`);
+- two vertices on the plane and the same two other surfaces are one corner (`OnePlanes::corners`);
+- two pieces on the plane and the same other surface, between the same two vertices, are one edge, where
+  one stands beside the other all along it, over the other's own stretch (`merged`).
+
+A groove's wall drawn along the plane its pocket was clipped by was that plane, and one of the pocket's
+corners stood 1.26 or 1.63 µm off the wall at a reach of 1.04 or 1.26: it cut nothing, or left two corners
+beside each other, and with those made one, two edges between the same two corners (`side` at 7, 32, 58
+and 83 degrees, "a shell of the arrangement is kept on one side of a plane and dropped on another"). All three are needed; the first two alone cure none of
+the four.
+
+**The surfaces are what make this safe, not the reach.** Two corners as near each other that lie on
+different surfaces stay two, a sliver's. On the same three they are two only where a line of the plane
+crosses a round wall twice within that reach, and it is then nowhere a tolerance deep in it. A circle's
+halves lie on the same two surfaces between the same two corners, and neither stands over the other's
+stretch. It is of planes alone, and says nothing of two walls that are *not* read as one (`side` at 31
+and 59 degrees, still refused).
 
 ## A closed meeting lying within a vertex's reach all round is that vertex
 
