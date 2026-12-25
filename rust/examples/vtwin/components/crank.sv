@@ -37,6 +37,8 @@ component Crank(o: point, ref: line, theta: Angle) {
     disc_axes := std.Turned(o_z, pin_z)
   }
   disc := components.disc.Disc(disc_axes)
+  // what an assembly stands clear of its other parts
+  bodies := {disc: disc.body}
 }
 
 // Open this file to preview the crank; `theta` is left unbound, so it is the preview's own

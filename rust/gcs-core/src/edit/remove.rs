@@ -349,18 +349,10 @@ pub(super) fn mentions(st: &Stmt, names: &std::collections::BTreeSet<String>) ->
                 }
             }
         }
-        // a view or a section of a solid goes with it, and with the plane it is drawn in
-        StmtKind::Derived(dv) => {
-            look(&dv.solid);
-            look(&dv.plane);
-            if let Some(at) = &dv.at {
-                look(at);
-            }
-        }
         // a load case, or a frame's members, is never taken with one thing it names: the rest of
         // it is the document's to keep, and what it names gone is said there (E101)
         StmtKind::Branch(_) | StmtKind::Instance(_) | StmtKind::Param(_) | StmtKind::Block(_)
-        | StmtKind::Style(_) | StmtKind::ClaimOver(_) | StmtKind::Unit(_)
+        | StmtKind::ClaimOver(_) | StmtKind::Unit(_)
         | StmtKind::Scenario(_) | StmtKind::Beam(_) | StmtKind::ValueClaim(_) => {}
     }
     hit

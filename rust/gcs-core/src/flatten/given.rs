@@ -133,6 +133,9 @@ impl Given {
         self.misplaced.borrow_mut().clear();
     }
 
+    /// Whether the document uses a file's body at all.
+    pub(super) fn any(&self) -> bool { !self.modules.is_empty() }
+
     /// Whether `name` is a given body's, its body a solid however its file was read: what a
     /// reading at an instant of it places (`Walk::settle_readings`).
     pub(super) fn gives(&self, name: &str) -> bool {

@@ -180,7 +180,7 @@ round then cross at the body's sharp corner, a mitre of two radii. `rounds/rim.s
 and its bottom chamfered 1: the closed form's volume by Pappus to 1e-9, ten planes, eight
 cylinders, four tori and four cones; either cap, either word; the arcs alone; the crossing built
 on either cap to one volume). **A round that is not built is said by its body and its label**:
-its solid's name is the use's that made it (`#17.0.….taken`), which no document wrote, so its
+its solid's name is the use's that made it (`#17.u0.….taken`), which no document wrote, so its
 recipe node carries what a failure calls it (`"said"`, `` `box`'s round or chamfer `vert.taken` ``:
 the body whose late sets take it, `step_through`; `recipe::Named::called`, what every
 `built_names` holds). **And by the faces it stands on** (#962, `cad::faces_said`): a region over
@@ -525,6 +525,15 @@ apart (`delaunay::refine::protect`), so **an operand built exactly is read by it
 (#419, [fields.md](fields.md)): a boss on a plate drawn in a plane of its own, its chamfer onto
 the plate's rim round, meshes (`tests/composed_rounds.rs`, the user's part at boss radii 21 to
 21.7, all but one in the slow tier).
+
+**On a body built on swept material** (#904 C9): a body whose stock is a gear is the kernel's
+Booleans over that stock (`export::combine`), and its rounds are taken as a static body's are: a
+region that holds nowhere is no operand (`region::nowhere`: the fill beside a convex edge, which
+every chamfer states with its cut and which was built, and refused), and what reads the body's faces acts after the
+rest (`faces::stratum`). **An edge along one face of a sheet cut into several** (a tooth's end: its
+flank goes on into the root's round as one fitted sheet) is refused, naming both faces
+(`fillet::sheet_past`): the kernel's run is along the whole sheet (`fillet::ring`), which is not the
+edge stated. Gate: `rounds_on_swept.rs`.
 
 **Rounds built exactly: the lowering table** (#194, #183 L7, `solid::lowering`): a region over a
 body's faces is recognised by its terms' shapes (`recognised`: two or three `FaceSide`s alike, an

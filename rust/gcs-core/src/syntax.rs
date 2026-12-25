@@ -25,7 +25,7 @@ pub use measured::{Integration, Measured, Measurement, Measuring};
 pub(crate) use highlight::with_comments;
 pub use names::{entity_name, hidden, name_uses, NameUse};
 pub use crate::model::kind_initial;
-pub use parser::{parse, parse_from, parse_legacy, parse_with_limits, ParseLimits};
+pub use parser::{parse, parse_from, parse_with_limits, ParseLimits};
 pub(crate) use parser::{reference_at, sweep_of, SweepParts, SWEPT_RETIRED};
 pub use print::{bounded, operator_text, render_flat, write_stmt_to, PrintError};
 pub(crate) use print::{sel_text, write_faces, written_parts};
@@ -38,7 +38,7 @@ pub use crate::vocab::{camel, num, one_of, snake, BodyWord, Cmp, Span};
 
 use crate::constraints::{CKind, Fixity};
 use crate::model::EntKind;
-use crate::style::{Classes, Style};
+use crate::style::Classes;
 use crate::units::Quantity;
 pub(crate) use names::{build_rank, names_bound, slots, decl_head, ref_text, under_root};
 pub(crate) use print::{negated, solid_word, turned};
@@ -123,6 +123,24 @@ pub struct SetLit {
     pub bound: Name,
     pub body: Vec<Stmt>,
     pub span: Span,
+}
+
+impl SetLit {
+    /// The relation `st` states of how the set's own point lies along something, which no point
+    /// does: neither word settles over one, and a document cannot give either another meaning.
+    pub fn lies<'s>(&self, st: &'s Stmt) -> Option<&'s Written> {
+        let StmtKind::Relation(r) = &st.kind else { return None };
+        r.form.written().filter(|w| matches!(w.word.text.as_str(), "parallel" | "perpendicular")
+            && w.ops.iter().any(|o| ref_text(o) == self.bound.text))
+    }
+}
+
+impl ValueClaim {
+    /// Whether it is over a set of faces (#993), `claim every b in S.faces: COND`.
+    pub fn over_faces(&self) -> bool {
+        self.text.strip_prefix("every").is_some_and(|rest| rest.starts_with(char::is_whitespace)
+            && rest.trim_start().starts_with(|c: char| c.is_alphabetic() || c == '_'))
+    }
 }
 
 /// `ball := { p | … }` — a set written in place, reading the names of the body it stands in.
@@ -216,6 +234,10 @@ pub struct Worded {
     /// The sets the relation was applied through, outermost first, each as its use wrote it
     /// (#212): `region`, then `tip` for a bound `p inside tip` states in `region`'s body.
     pub through: Vec<String>,
+    /// Which of the relations laying a curve in the set it is, where its operand is a curve said
+    /// to lie there whole (#1394, `score in plate.body.far`): each reads a point of the curve or
+    /// its plane, where any other use of a set puts the point it names there.
+    pub laid: Option<u32>,
     /// The word as the statement wrote it, where a fault in what it expanded to is said.
     pub span: Span,
 }
@@ -455,8 +477,6 @@ pub enum StmtKind {
     Group(GroupDecl),
     /// `repeat`, `cycle` — see `Block`.
     Block(Block),
-    /// Parse a style block, retaining property spans for diagnostics.
-    Style(StyleRule),
     /// A body operation (§6.9): `cut` subtracts, `union` unites, `common` intersects.
     /// Relations are folded into the stock body after declarations are built.
     SolidRel(SolidRel),
@@ -464,8 +484,6 @@ pub enum StmtKind {
     /// drawing runs along one of its own free variables (§9.8).  Structure-class: it says how the
     /// claims inside it are judged and asserts nothing itself.
     ClaimOver(ClaimOver),
-    /// A derived view or section, expanded from its source body on the target plane.
-    Derived(DerivedDecl),
     /// `unit mm` — what the document's numbers are in (spec §3.3).  A bare number in a `Length`
     /// slot is that unit, and a suffixed literal converts to it; a document that says nothing is
     /// in **millimetres** ([0.93]), exactly as if it said `unit mm`.
@@ -502,9 +520,8 @@ impl StmtKind {
             StmtKind::Group(g) => Some(&g.name),
             StmtKind::Set(d) => Some(&d.name),
             StmtKind::Faces(d) => Some(&d.name),
-            StmtKind::Derived(d) => Some(d.name.key()),
             StmtKind::Beam(b) => Some(&b.name),
-            StmtKind::Relation(_) | StmtKind::Branch(_) | StmtKind::Block(_) | StmtKind::Style(_)
+            StmtKind::Relation(_) | StmtKind::Branch(_) | StmtKind::Block(_)
             | StmtKind::SolidRel(_) | StmtKind::ClaimOver(_) | StmtKind::Unit(_)
             | StmtKind::Minimize(_) | StmtKind::Measured(_) | StmtKind::Scenario(_)
             | StmtKind::ValueClaim(_) => None,
@@ -520,16 +537,6 @@ pub struct NamedChain {
     pub name: DeclName,
     pub links: Vec<Ref>,
     pub closed: bool,
-}
-
-/// Resolved style properties, their written order, and the declaration span.
-#[derive(Clone, Debug)]
-pub struct StyleRule {
-    pub name: Name,
-    pub style: Style,
-    /// The property names as written, in order, so the printer says what the source said.
-    pub props: Vec<String>,
-    pub span: Span,
 }
 
 /// `k minimizes TERM + TERM …` (or `maximizes`): a sum of integrals along the curve `k`, each
@@ -583,23 +590,6 @@ pub struct ClaimOver {
 #[derive(Clone, Debug)]
 pub struct ValueClaim {
     pub text: String,
-    pub span: Span,
-}
-
-/// A picture asked of a solid (§6.11).
-#[derive(Clone, Debug)]
-pub struct DerivedDecl {
-    pub name: DeclName,
-    /// What it is a picture *of*.
-    pub solid: Ref,
-    /// The view it is drawn in.
-    pub plane: Ref,
-    /// A section's cutting plane; `None` for a plain view.
-    pub at: Option<Ref>,
-    /// `dimensions(body) in views.right` — **the sheet as a report** (§6.12): the callouts a
-    /// machine can decide, laid out by the engine that lays out every other callout.
-    pub dims: bool,
-    pub class: Classes,
     pub span: Span,
 }
 
@@ -1194,6 +1184,23 @@ pub struct CarriedFrame {
 /// `Sweep::Placed::at` is the word itself, its instant the frame's value.
 pub const DRAWN_IN: &str = "in";
 
+/// The label of the line or axis a reading slides its source along, `x at(along: l) d` (#1056):
+/// the `along: l` among a `CarriedFrame`'s arguments and the carried points' it is written out
+/// to, `d` its number a length.  A placed solid's is `Sweep::Placed::along`.
+pub const SLID_ALONG: &str = "along";
+
+/// A slide's length as the roll its motion (`program::motions::slide`) is read at, a degree for
+/// each of the drawing's `unit`s: said in units, since the length may be written over an unknown.
+pub(crate) fn slide_roll(length: &str, unit: &str) -> String {
+    format!("({length})*(1deg/1{unit})")
+}
+
+/// The length `slide_roll` wrote as `roll`, `None` where it wrote none: what a printer says.
+pub(crate) fn slide_length(roll: &str) -> Option<&str> {
+    let (length, unit) = roll.strip_prefix('(')?.strip_suffix(')')?.rsplit_once(")*(1deg/1")?;
+    is_name(unit).then_some(length)
+}
+
 /// The word a named thing is mirrored by, `b := a mirrored(front)` ([0.238]): a `CarriedFrame`
 /// whose one argument is the datum plane named.
 pub const MIRRORED: &str = "mirrored";
@@ -1529,8 +1536,12 @@ impl EaseSpec {
 /// expressions until elaboration.
 #[derive(Clone, Debug)]
 pub enum Sweep {
-    /// A solid placed at one angle of a named rigid motion.
-    Placed { motion: Option<Ref>, at: Arg },
+    /// A solid placed at one angle of a named rigid motion, or `along` a line or an axis, that
+    /// named and `at` a length (#1056).
+    Placed { motion: Option<Ref>, at: Arg, along: bool },
+    /// A solid's mirror image (#1056, [0.310]), `b := a mirrored(side)`, along the world's axis
+    /// `axis` — written by the flattener (`flatten::reflected`), never parsed.
+    Mirrored { axis: u8 },
     /// The continuous union of a solid under a finite motion interval: `sweep(tool over t in
     /// (a, b))` (#391 S2).
     Swept { motion: Option<Ref>, from: Arg, to: Arg, over: RunsOver },
@@ -1604,7 +1615,7 @@ impl Sweep {
             Sweep::Prism { from, to, draft } => [from, to].into_iter().chain(draft).collect(),
             Sweep::Depth { depth, draft } => std::iter::once(depth).chain(draft).collect(),
             Sweep::Revolve { from, to, .. } => from.iter_mut().chain(to).collect(),
-            Sweep::Body | Sweep::Through | Sweep::Region { .. }
+            Sweep::Body | Sweep::Through | Sweep::Region { .. } | Sweep::Mirrored { .. }
                 | Sweep::Rolled { .. } | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
         }
     }
@@ -1634,7 +1645,7 @@ impl Sweep {
             Sweep::Revolve { axis, .. } => vec![axis],
             Sweep::Region { probe } => vec![probe],
             Sweep::Prism { .. } | Sweep::Depth { .. } | Sweep::Body | Sweep::Through
-                | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
+                | Sweep::Mirrored { .. } | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
         }
     }
 
@@ -1645,7 +1656,7 @@ impl Sweep {
             Sweep::Revolve { axis, .. } => vec![axis],
             Sweep::Region { probe } => vec![probe],
             Sweep::Prism { .. } | Sweep::Depth { .. } | Sweep::Body | Sweep::Through
-                | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
+                | Sweep::Mirrored { .. } | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
         }
     }
 }

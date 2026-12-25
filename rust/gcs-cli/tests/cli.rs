@@ -765,6 +765,45 @@ fn no_check_leaves_the_claims_about_solids_unjudged_and_says_so() {
     assert!(text.contains("sampling 37 poses") && !text.contains("not judged"), "{text}");
 }
 
+/// **A curve stated to lie on a face it runs off breaks the drawing** (#1394): said, exit 1, and no
+/// file, judged or not; claimed, it is a finding and the run succeeds.  One stated on the stock a
+/// part is made of is said against the file that leaves it out.
+#[test]
+fn a_mark_off_its_face_fails_the_run_and_one_on_the_stock_is_said() {
+    let dir = std::env::temp_dir().join("solventc-marks");
+    std::fs::create_dir_all(&dir).expect("a place to write");
+    let written = |name: &str, end: &str, more: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("unit mm\nuse std\nuse std.solids\nuse std.solids (cut)\nin std.top {{\n  \
+            o := point\n  fix((0, 0)) o\n  rim := circle(o)\n  radius(20mm) rim\n  \
+            disc := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))\n  \
+            p := point\n  q := point\n  fix((-5, 0)) p\n  fix(({end}, 0)) q\n  \
+            score := line(p, q)\n}}\n{more}\n")).unwrap();
+        path.to_string_lossy().into_owned()
+    };
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let step = dir.join("off.step");
+    let _ = std::fs::remove_file(&step);
+    let file = step.to_string_lossy().into_owned();
+    let off = written("off.sv", "30", "score in disc.far");
+    let out = run(&[&off]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stdout).contains("score in disc.far — broken: it leaves the face at (20, 0, 0), \
+        over its edge with disc.rim, and comes 10 mm off it"), "{}", text(&out.stdout));
+    let out = run(&[&off, "--no-check", "--step", &file]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("`score` is stated to lie on `disc.far`"), "{}", text(&out.stderr));
+    assert!(!step.exists());
+    let claimed = run(&[&written("claimed.sv", "30", "claim every q in score: q in disc.far")]);
+    assert_eq!(claimed.status.code(), Some(0));
+    assert!(text(&claimed.stdout).contains("claim score in disc.far — refuted: "));
+    let stock = written("stock.sv", "5", "score in disc.far\npart := solid(disc)\nin std.top {\n  \
+        c := circle(o)\n  radius(2mm) c\n  bore := solid(std.solids.Through(face(c)))\n  bore cut part\n}");
+    let out = run(&[&stock, "--solid", "part", "--step", &file]);
+    assert_eq!(out.status.code(), Some(0), "{}{}", text(&out.stdout), text(&out.stderr));
+    assert!(text(&out.stderr).contains("`score` is not written: it lies on `disc.far`"), "{}", text(&out.stderr));
+}
+
 /// `--output` writes an SVG, and the writer is the **core's** — an "export SVG" button in the
 /// web app must not be a second implementation.
 #[test]
@@ -2286,6 +2325,50 @@ fn building_every_body_names_the_empty_ones() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A piece that holds no point is said** (#993): a region united with a body or cut from it whose
+/// bounds have no point in common changes nothing, and the body is built as though the statement
+/// were not there. `--build` names it and fails; an export and a picture say it against what they
+/// write, the exit unchanged; a piece that holds material says nothing.
+#[test]
+fn a_piece_that_holds_no_point_is_said() {
+    let dir = std::env::temp_dir().join(format!("solventc-empty-piece-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("slab.sv");
+    // the slab over the block's top, within the block's walls: its height, and which of its sides
+    let written = |up: &str| std::fs::write(&source,format!("unit mm\nuse std\nuse std.solids (union)\n\
+        in std.top {{\n  a := point\n  fix((0, 0)) a\n  b := point\n  fix((40, 0)) b\n  c := point\n  \
+        fix((40, 30)) c\n  d := point\n  fix((0, 30)) d\n  south := line(a, b)\n  east := line(b, c)\n  \
+        north := line(c, d)\n  west := line(d, a)\n}}\n\
+        block := solid(std.solids.Prism(face(south, east, north, west), from: 0mm, to: 10mm))\n\
+        slab := solid({{ p | p not in block.near.side; p distance({up}, side: outside) block.near\n\
+        p in block.south.side; p in block.east.side; p in block.north.side; p in block.west.side\n\
+        p {} block.far.side }})\nbody := solid(block)\nslab union body\n",
+        if up == "<= 5mm" { "in" } else { "not in" })).unwrap();
+    let path = source.to_str().unwrap();
+    let [step,png] = ["p.step","p.png"].map(|f| dir.join(f).to_str().unwrap().to_string());
+    let files = [path,"--no-check","--no-progress","--size","120","--solid","body","--step",&step,"--png",&png];
+    let why = "is empty: its bounds have no point in common";
+    written("<= 6mm");
+    let out = run(&[path,"--build"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(1) && said.contains(&format!("`slab` ({path}:19:1) {why}")),"{said}");
+    let out = run(&files);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(),Some(0),"{said}");
+    for file in [&step,&png] {
+        let line = format!("solventc: {file}: `slab` {why}, so it adds nothing to `body` and takes nothing away");
+        assert_eq!(said.matches(&line).count(),1,"{line}: {said}");
+    }
+    written("<= 5mm");
+    let out = run(&[path,"--build"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(0) && said.contains("each holds material"),"{said}");
+    let out = run(&files);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.code() == Some(0) && !said.contains("empty"),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A check that built no solid says so, and what does** (#1056): one line, a note, in the text
 /// and in `--json`, the exit and `--lint` as they were.  Nothing is said of a document with no
 /// solid, of one that does not solve, or where a solid was built: a claim judged, a picture, an
@@ -2684,7 +2767,7 @@ fn a_closed_pipe_is_no_panic() {
     let dir = std::env::temp_dir().join(format!("solventc-closed-pipe-{}",std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("peg.sv");
-    std::fs::write(&source,"unit mm\nuse std\nuse std.solids\nin std.top {\n  o := point\n  \
+    std::fs::write(&source,"unit mm\nuse std\nuse std.solids\nuse std.solids (cut)\nin std.top {\n  o := point\n  \
         fix((0, 0)) o\n  c := circle(center: o) hint(r: 5)\n  radius(5mm) c\n}\n\
         peg := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n").unwrap();
     for json in [false, true] {

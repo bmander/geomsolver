@@ -13,7 +13,7 @@ use crate::faces_queried::{one, read, whole, DRAWN, GIVEN, USES};
 
 /// How many faces of `of` are in the set of condition `cond`, over `body` with `more` before it, and
 /// what is said.
-fn chosen(body: &str, more: &str, of: &str, cond: &str) -> (usize, Vec<String>) {
+pub(crate) fn chosen(body: &str, more: &str, of: &str, cond: &str) -> (usize, Vec<String>) {
     let (_, e, diags) = read(body, &format!("{more}chosen := {{ a | a in {of}.faces; {cond} }}\n\
         repeat a in chosen {{\n  m := point\n  fix((0mm, 0mm, 0mm)) m\n}}\n"));
     let mut said: Vec<String> = diags.iter().map(|d| format!("{}: {}", d.code.as_str(), d.message)).collect();

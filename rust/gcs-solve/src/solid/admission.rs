@@ -292,8 +292,9 @@ fn revolution_turns(sk: &Sketch,id: usize,tolerance: f64) -> Option<Vec<Turns>> 
             let alike = centres.as_ref().is_some_and(|c| c.iter().all(|&x| norm(sub(x,c[0])) <= tolerance));
             Some(vec![if alike { Turns::Ball(m.origin) } else { Turns::Line(m.origin,m.axis) }])
         }
-        SolidDef::Placed {source,motion,at} => {
-            let pose = crate::motion::Family::read(sk,*motion as usize).ok()?.at(at.value).ok()?;
+        SolidDef::Placed {source,..} | SolidDef::Mirrored {source,..} => {
+            let (_,put) = super::document::copied(&sk.solids[id].def)?;
+            let pose = put.pose(sk).ok()?;
             Some(revolution_turns(sk,*source as usize,tolerance)?.into_iter().map(|t| match t {
                 Turns::Line(o,d) => Turns::Line(pose.point(o),pose.vector(d)),
                 Turns::Ball(c) => Turns::Ball(pose.point(c)),

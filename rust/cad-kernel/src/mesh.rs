@@ -599,7 +599,7 @@ pub fn mesh_faces(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool +
 /// One face meshed: its new points, its triangles (a new point's id marked), their corners'
 /// parameters where asked, its greatest sag, its turned triangles, and the chords to halve.
 #[derive(Default)]
-struct Meshed { pts: Vec<V>,tris: Vec<[u32;3]>,uvs: Vec<[Uv;3]>,sag: f64,turned: usize,splits: Vec<(usize,f64)> }
+struct Meshed { pts: Vec<V>,tris: Vec<[u32;3]>,uvs: Vec<[Uv;3]>,sag: f64,turned: usize,splits: Vec<(usize,f64)>,chords: Vec<Chord> }
 
 /// A sector's far side sampled as its near side turned (`brep::pattern`): the turn from one copy to
 /// the next, each far vertex's near partner, and each far edge's (and whether it runs the same way).
@@ -615,17 +615,22 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
 #[derive(Clone,Copy,Debug)]
 pub(crate) struct Facet { pub face: u32,pub uv: [Uv;3],pub at: [u32;3] }
 
-/// A mesh's triangles in their faces' parameters, in the mesh's order, and those left out of it,
-/// two of whose corners are one point.
-#[derive(Default)]
-struct Charts { of: Vec<[Uv;3]>,dropped: Vec<Facet> }
+/// A side of the polygon a face was triangulated in: the use it samples (its loop and its place in
+/// it), the stretch of the edge's parameter it stands for, and its ends' parameters and points,
+/// each `[0]` first along the edge.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct Chord { pub face: u32,pub coedge: [usize;2],pub t: [f64;2],pub uv: [Uv;2],pub at: [u32;2] }
 
-/// `mesh`'s, with each triangle's corners in its face's parameters, and the triangles left out
-/// (`facets`).
-pub(crate) fn charted(b: &Brep,bar: f64,angular: f64) -> Result<(Mesh,Vec<[Uv;3]>,Vec<Facet>),KernelError> {
+/// A mesh's triangles in their faces' parameters, in the mesh's order, those left out of it, two
+/// of whose corners are one point, and the chords of every face's boundary.
+#[derive(Default)]
+pub(crate) struct Charts { pub of: Vec<[Uv;3]>,pub dropped: Vec<Facet>,pub chords: Vec<Chord> }
+
+/// `mesh`'s, and what `facets` reads it by.
+pub(crate) fn charted(b: &Brep,bar: f64,angular: f64) -> Result<(Mesh,Charts),KernelError> {
     let mut charts = Charts::default();
     let (m,_) = meshed(b,bar,angular,&|_| true,None,Some(&mut charts))?;
-    Ok((m,charts.of,charts.dropped))
+    Ok((m,charts))
 }
 
 fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),turned: Option<&Turned>,mut charts: Option<&mut Charts>)
@@ -1018,10 +1023,25 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
         }
         let id = |v: u32| if (v as usize) < n { ids[v as usize] } else { renamed[v as usize-first_new] };
         let tris = t2.tris.iter().zip(&inside).filter(|x| *x.1).map(|(t,_)| t.map(id)).collect();
-        let uvs = if !asked { Vec::new() } else {
+        let tri_uvs = if !asked { Vec::new() } else {
             t2.tris.iter().zip(&inside).filter(|x| *x.1).map(|(t,_)| t.map(|v| read(&mut at_point,&t2,v as usize).0)).collect()
         };
-        Ok(Meshed {pts:new_pts,tris,uvs,sag:worst,turned,splits})
+        let mut chords = Vec::new();
+        if asked { for (li,(l,run)) in f.loops.iter().zip(&loops).enumerate() {
+            let mut k = 0;
+            for (ci,c) in l.iter().enumerate() {
+                let ts = &samples[c.edge.index()].0;
+                for j in 1..ts.len() {
+                    // (the loop's sides in its own order, an edge used reversed run from its end)
+                    let j = if c.reversed { ts.len()-j } else { j };
+                    let (a,z) = (run[k],run[(k+1)%run.len()]);
+                    let [a,z] = if c.reversed { [z,a] } else { [a,z] };
+                    chords.push(Chord {face:fi as u32,coedge:[li,ci],t:[ts[j-1],ts[j]],uv:[uvs[a],uvs[z]],at:[ids[a],ids[z]]});
+                    k += 1;
+                }
+            }
+        } }
+        Ok(Meshed {pts:new_pts,tris,uvs:tri_uvs,sag:worst,turned,splits,chords})
     });
     let faces: Vec<Meshed> = faces.into_iter().collect::<Result<_,_>>()?;
     let splits: Vec<(usize,f64)> = faces.iter().flat_map(|f| f.splits.iter().copied()).collect();
@@ -1036,7 +1056,8 @@ fn meshed(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync),t
     }
     };
     for (fi,face) in faces.into_iter().enumerate() {
-        let Meshed {pts,tris,uvs,sag,turned,splits:_} = face;
+        let Meshed {pts,tris,uvs,sag,turned,splits:_,chords} = face;
+        if let Some(c) = charts.as_deref_mut() { c.chords.extend(chords) }
         let base = m.pts.len() as u32;
         alias.extend(pts.iter().map(|_| None));
         m.pts.extend(pts);

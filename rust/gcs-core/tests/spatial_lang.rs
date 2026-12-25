@@ -684,6 +684,7 @@ fn each_word_across_planes_is_the_relation_in_space() {
         ("la parallel lb", CKind::Parallel3),
         ("la equal lb", CKind::EqualLength3),
         ("a coincident lb", CKind::PointOnLine3),
+        ("la coincident lb", CKind::LineOnLine3),
         ("a midpoint lb", CKind::Midpoint3),
         ("a symmetry(lb) la.p1", CKind::Symmetric3),
         ("a coincident cb", CKind::PointOnCircle3),

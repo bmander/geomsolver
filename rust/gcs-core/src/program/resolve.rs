@@ -171,6 +171,16 @@ impl Resolver {
         out
     }
 
+    /// The solids instance `name` declares by a name of its own, `body` of `x.body`: what a
+    /// refusal of the instance itself offers, known before any is built.
+    pub(super) fn solids_in(&self, name: &str) -> Vec<String> {
+        let prefix = format!("{name}.");
+        self.of.iter().filter(|(_, e)| e.kind == EntKind::Solid)
+            .filter_map(|(k, _)| k.strip_prefix(&prefix))
+            .filter(|s| !s.contains('.') && !crate::syntax::hidden(s))
+            .map(str::to_string).collect()
+    }
+
     /// The entity `r` names, its fields followed — `None` for anything else.
     pub(super) fn entity(&self, sk: &Sketch, r: &Ref) -> Option<EntRef> {
         self.operand(sk, r).ok()?.ent()
@@ -332,6 +342,12 @@ pub(super) fn follow(sk: &Sketch, mut e: EntRef, path: &[Seg]) -> Result<EntRef,
                 }
                 None => return Err("a plane's normal is not built yet".to_string()),
             }
+        }
+        // a spline's control point, which only the flattener names (#1394)
+        if let (EntKind::Spline, Some(n)) = (e.kind, crate::flatten::control_of(&f.text)) {
+            let point = sk.splines.get(e.i()).and_then(|s| s.ctrl.get(n));
+            e = EntRef::point(*point.ok_or("a spline has no such control point")? as usize);
+            continue;
         }
         // the plane a point is drawn in (#463)
         if e.kind == EntKind::Point && f.text == PLANE {

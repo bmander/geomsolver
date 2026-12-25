@@ -488,9 +488,10 @@ impl<'a> Walk<'a> {
                 }
             }
             let name = formal_name(&prefix, &inst.name.text, &f.name.text);
-            // given a text over a face family's running number, kept to be worked out at each
-            // station (`keep_text`): bound, and no unknown
-            if self.held.texts.contains_key(&name) {
+            // given a text over what runs — a face family's number, worked out at each station, or
+            // in the symbolic mode a curve's variables — and kept (`keep_text`): bound, and no
+            // unknown
+            if self.keeps(&name) {
                 continue;
             }
             // one table of every unknown, seeded by the call's `hint(…)` where it wrote one
@@ -670,7 +671,7 @@ impl<'a> Walk<'a> {
     /// before the body's statements are walked, as its `param`s are (P2: a dimension above the
     /// call reads it too); one a definition reads is worked out among them (`members`), and kept.
     pub(super) fn instance_numbers(
-        &self,
+        &mut self,
         body: &[Stmt],
         vals: &mut Vals,
         scope: &Scope,
@@ -681,8 +682,38 @@ impl<'a> Walk<'a> {
                 continue;
             };
             let comp = &self.prog.components[index];
-            for (f, v) in self.call_numbers(comp, inst, vals, scope.prefix(), false).0 {
-                vals.or_insert(format!("{}.{f}", inst.name.text), v);
+            let numbers = self.call_numbers(comp, inst, vals, scope.prefix(), false).0;
+            // a number given as a text over a curve's variables is that text here too, as `bind`
+            // keeps it, and not the unknown a formal nothing binds is
+            if self.sym.is_some() {
+                self.keep_call(inst, vals, scope);
+            }
+            for (f, v) in numbers {
+                if !self.keeps(&formal_name(scope.prefix(), &inst.name.text, &f)) {
+                    vals.or_insert(format!("{}.{f}", inst.name.text), v);
+                }
+            }
+        }
+    }
+
+    /// Each number the call `inst` gives as a text that comes to no value, kept under its formal's
+    /// name inside the instance (`keep_text`), before the body's statements are walked: a relation
+    /// or a definition above the call reads it too (P2).
+    pub(super) fn keep_call(&mut self, inst: &crate::syntax::Instance, vals: &Vals,
+                            scope: &Scope) {
+        use crate::syntax::InstVal;
+        let Ok(k) = self.prog.resolve_component(&inst.component.text, scope.module) else { return };
+        let comp = &self.prog.components[k];
+        for (f, a) in formals_of(comp, inst) {
+            let Some(f) = f.filter(|f| f.ty.number()) else { continue };
+            let text = match &a.value {
+                InstVal::Expr(t) => t.clone(),
+                InstVal::Ref(r) => ref_text(r),
+                InstVal::Hint(..) | InstVal::Group(_) => continue,
+            };
+            if value_aff(&text, vals, self.units).is_err() {
+                let abs = formal_name(scope.prefix(), &inst.name.text, &f.name.text);
+                self.keep_text(abs, &text, a.span, vals, scope);
             }
         }
     }

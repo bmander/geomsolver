@@ -12,6 +12,7 @@ use gcs_core::program::{elaborate, Code, Diag, Elaborated};
 use gcs_core::report;
 use gcs_core::syntax::{parse, Program};
 use std::collections::BTreeMap;
+use std::f64::consts::PI;
 use std::sync::Arc;
 
 const DRILLED: &str = include_str!("../../cad-kernel/tests/step_file/drilled_ap214.step");
@@ -761,6 +762,96 @@ fn the_librarys_case_drills_a_bought_block() {
     assert_eq!(holds, Some(false));
 }
 
+/// **The library's case of a file's body changed** (`rust/examples/given/altered_block.sv`): the
+/// bought block 5 mm taller and its bore 2 mm wider, each change a piece of space said by the sides
+/// of the faces round it, chosen by what is true of them. Built exactly, its claims kept.
+#[test]
+fn the_librarys_case_alters_a_bought_block() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/given");
+    let src = std::fs::read_to_string(dir.join("altered_block.sv")).unwrap();
+    let (mut prog, errs) = parse(&src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let linked = link(&mut prog,
+                      &mut |m| fixtures::module_beside(&dir, "given/altered_block.sv", m));
+    assert!(linked.is_empty(), "{linked:?}");
+    let e = elaborate(&prog);
+    assert!(e.diags.is_empty(), "{:?}", e.diags);
+    let e = solving(e);
+    let want = (40.0 * 30.0 - 64.0 * PI) * 25.0;
+    assert!(close(exact(&e, "block"), want), "{} against {want}", exact(&e, "block"));
+    let answers = gcs_core::report::measure_answers(&e.sketch, &e.measures);
+    assert!(answers.len() == 2 && answers.iter().all(|a| a.holds == Some(true)));
+}
+
+/// The volume of `name`'s exact build, in cubic millimetres.
+fn exact(e: &Elaborated, name: &str) -> f64 {
+    let x = e.sketch.exact_solid(solid_named(e, name)).unwrap_or_else(|m| panic!("`{name}`: {m}"));
+    gcs_core::brep::props::volume(&x.brep)
+}
+
+/// **A file's body changed by a piece of space** (#993): its bore filled, wider and narrower, its
+/// top higher and lower, each the piece the primer writes for it, built to its closed form.
+#[test]
+fn a_given_body_is_changed_by_the_piece_that_changes() {
+    let head = "unit mm\nuse bracket\nuse std\nuse std.solids (cut, union)\npart := solid(bracket)\n\
+        on := point\nfix((2, 2, 20)) on\n\
+        wall := { a | a in part.faces; radius(a) == 6mm }\ntop := { a | a in part.faces; on in a }\n\
+        bottom := { a | a in part.faces; a perpendicular std.z; a not in top }\n\
+        ends := { a | a in part.faces; a perpendicular std.z }\n\
+        sides := { a | a in part.faces; a not in wall; a not in ends }\n";
+    let bore = |r: f64, h: f64| (40.0 * 30.0 - PI * r * r) * h;
+    for (what, piece, word, want) in [
+        ("filled", "p not in wall.side; repeat a in ends { p in a.side }", "union", bore(0.0, 20.0)),
+        ("wider", "p distance(<= 2mm, side: inside) wall; repeat a in ends { p in a.side }", "cut",
+         bore(8.0, 20.0)),
+        ("narrower", "p not in wall.side; p distance(<= 2mm, side: outside) wall\n\
+          repeat a in ends { p in a.side }", "union", bore(4.0, 20.0)),
+        ("taller", "p not in top.side; p distance(<= 5mm, side: outside) top; p in wall.side\n\
+          repeat a in sides { p in a.side }", "union", bore(6.0, 25.0)),
+        ("lower", "p in top.side; p distance(<= 5mm, side: inside) top\n\
+          repeat a in sides { p in a.side }", "cut", bore(6.0, 15.0)),
+    ] {
+        let e = solved(&format!("{head}piece := solid({{ p | {piece} }})\npiece {word} part\n"));
+        let got = exact(&e, "part");
+        assert!(close(got, want), "{what}: {got} against {want}");
+    }
+}
+
+/// **What a side does not tell apart** (#993), as the primer warns: a pipe's two opposite holes, of
+/// one radius about one axis, are on the same side of every face round them, so the piece written
+/// for one fills both. A side of the axis tells them apart, and the other hole stays.
+#[test]
+fn a_piece_said_by_sides_is_every_place_on_them() {
+    use gcs_core::brep::{export, sweep::Say};
+    let drawn = crate::common::text::solved("unit mm\nuse std\nuse std.solids (cut)\nin std.top {\n  o := point\n\
+        \x20 fix((0, 0)) o\n  od := circle(center: o)\n  radius(20) od\n  id := circle(center: o)\n\
+        \x20 radius(15) id\n}\nin std.side {\n  c := point\n  fix((0, 20)) c\n  h := circle(center: c)\n\
+        \x20 radius(3) h\n}\npipe := solid(std.solids.Prism(face(od), from: 0mm, to: 40mm))\n\
+        bore := solid(std.solids.Through(face(id)))\nbore cut pipe\n\
+        cross := solid(std.solids.Through(face(h)))\ncross cut pipe\n");
+    let say = Say { stage: &|_: &str| {}, mark: &|_| {} };
+    let x = export::exact(&drawn.sketch, solid_named(&drawn, "pipe"), None, None, &say)
+        .unwrap_or_else(|m| panic!("{m:?}"));
+    let file = export::step(&x, "pipe", None, &say).unwrap_or_else(|m| panic!("{m:?}"));
+    let whole = PI * (400.0 - 225.0) * 40.0;
+    let hole = (whole - gcs_core::brep::props::volume(&x.solid)) / 2.0;
+    let filled = |more: &str| {
+        let src = format!("unit mm\nuse pipe\nuse std\nuse std.solids (union)\npart := solid(pipe)\n\
+            on := point\nfix((17.5, 3, 20)) on\none := {{ a | a in part.faces; on in a }}\n\
+            outer := {{ a | a in part.faces; radius(a) == 20mm }}\n\
+            inner := {{ a | a in part.faces; radius(a) == 15mm }}\n\
+            plug := solid({{ p | p not in one.side; p in outer.side; p in inner.side{more} }})\n\
+            plug union part\n");
+        let (e, diags) = read_with(&src, &[("pipe", file.as_str())]);
+        assert!(diags.is_empty(), "{diags:?}");
+        exact(&solving(e), "part")
+    };
+    let near = |got: f64, want: f64| (got - want).abs() < 1e-3;
+    let (both, one) = (filled(""), filled("; std.origin distance(>= 0mm, along: std.x) p"));
+    assert!(near(both, whole), "{both} against {whole}");
+    assert!(near(one, whole - hole), "{one} against {}", whole - hole);
+}
+
 /// **The solid a given body sweeps turning about a line is swept**: read at the document's root
 /// under a line, a quarter turn about the world's z, it reaches out to the far corner's radius, 50,
 /// and holds more than the body.
@@ -1155,4 +1246,17 @@ fn a_round_says_a_given_bodys_faces_as_its_faces() {
     assert!(given.iter().all(|(_, s)| s.starts_with("a face of `") && !s.contains("#given")),
             "{said:?}");
     assert!(said.iter().any(|(path, s)| *s == format!("`{path}`")), "{said:?}");
+}
+
+/// **A region over a file's faces, not built, says whose faces they are**: two faces no path
+/// reaches are two faces of the body, and not the keys they are held by.
+#[test]
+fn a_region_over_a_files_faces_is_refused_by_their_body() {
+    let e = solved("unit mm\nuse bracket\nuse std\npart := solid(bracket)\n\
+        t := point\nfix((1mm, 1mm, 20mm)) t\ns := point\nfix((0mm, 1mm, 10mm)) s\n\
+        top := { a | a in part.faces; a perpendicular std.z; t in a }\n\
+        side := { a | a in part.faces; a parallel std.z; s in a }\n\
+        v := solid({ q | q distance(<= 3mm) boundary(top); q in top.side; q in side.side })\n");
+    let why = e.sketch.exact_solid(solid_named(&e, "v")).err().expect("no entry builds it").to_string();
+    assert!(why.contains("(where 2 faces of `part.bracket` meet)") && !why.contains('#'), "{why}");
 }

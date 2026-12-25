@@ -1303,3 +1303,35 @@ d := Round(o, std.front, r: w)
         assert!(refused.refused.as_deref().is_some_and(|m| m.contains(why)), "{:?}", refused.refused);
     }
 }
+
+/// **The point a set is read at is no gesture's to write**: a solid made of a set, an off-face turn
+/// among them, reads it at a hidden point the elaboration holds, whose declaration is the solid's
+/// own statement.  A gesture that changed nothing wrote `fix((0.75, 0.57, 0.43)) p4` for it, a line
+/// about a point no name says.  What the root holds itself is still written.
+#[test]
+fn the_hidden_point_a_set_is_read_at_is_never_written_held() {
+    const PROFILE: &str = "unit mm\nuse std\nuse std.solids\nuse std.sets\nin std.front {\n  \
+        o := point\n  fix((0, 0)) o\n  e := point\n  fix((10, 0)) e\n  g := point\n  \
+        fix((10, 30)) g\n  h := point\n  fix((0, 30)) h\n  base := line(o, e)\n  \
+        side := line(e, g)\n  top := line(g, h)\n  up := line(h, o)\n  free := point hint((20, 5))\n}\n\
+        sec := face(base, side, top, up)\n";
+    for solid in [
+        "drum := solid(std.solids.Revolution(sec, about: up, from: 10deg, to: 60deg))\n",
+        "lump := solid({ p | p in std.sets.Ball(o, r: 9mm); p in std.sets.Ball(e, r: 9mm) })\n",
+    ] {
+        let src = format!("{PROFILE}{solid}");
+        let mut e = crate::common::linked::build(&src);
+        assert!(e.errors().next().is_none(), "{solid}: {:?}", e.diags);
+        let mut sk = std::mem::take(&mut e.sketch);
+        let out = edit::reconcile(&mut e, &sk);
+        assert_eq!(out.refused, None, "{solid}");
+        assert!(!out.text.contains("0.75"), "{solid}: {}", out.text);
+        assert_eq!(out.text.matches("fix(").count(), 4, "{solid}: {}", out.text);
+        // one a gesture holds is
+        let free = e.map.ent_named("free").unwrap().i();
+        sk.fix_point(free, true);
+        let out = edit::reconcile(&mut e, &sk);
+        assert!(out.text.contains("fix((20, 5)) free"), "{solid}: {}", out.text);
+        assert_eq!(out.text.matches("fix(").count(), 5, "{solid}: {}", out.text);
+    }
+}

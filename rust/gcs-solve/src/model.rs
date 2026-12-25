@@ -39,6 +39,7 @@ mod beam;
 mod rounds;
 mod shown;
 pub mod developed;
+mod on_face;
 mod intrinsic;
 
 pub use entities::{
@@ -49,6 +50,7 @@ pub use entities::{
 
 pub(crate) use entities::{renumbered, renumbered_opt, renumbered_all};
 pub use curves::{CURVE_STEPS, CurveDef, CurveBody, CurveE, Extremal, Home, Trim, extremal_def, whole};
+pub use on_face::OnFace;
 pub use developed::{developed_def, Developed, Panel, Rail};
 pub use intrinsic::{same_row, Along, Origin, Owner, Place, RoundIn};
 pub use solids::{
@@ -58,7 +60,7 @@ pub use solids::{
     MotionDef, MotionE, station_prefix, FamilyLeg, Leg, objects, Given, GIVEN_FACE, Stand,
 };
 pub use region::{Member, RegionShape, RegionTerm, TermNumber, FaceRef, Named, Target};
-pub use solid_eval::{Way, turn_between, turn_of};
+pub use solid_eval::{End, Way, turn_between, turn_of};
 pub use construction::{ThreePointArc, three_point_arc};
 pub use turns::{Turn, Mirror, Images, Derivation, Tie};
 pub use bindings::{Binding, Bound};
@@ -176,6 +178,8 @@ pub struct Sketch {
     /// 2D claim, one stratum further out.
     pub solid_claims: Vec<SolidClaim>,
     pub solid_bearings: Vec<SolidBearing>,
+    /// The curves said to lie on a solid's face, stated and claimed (#1394, `OnFace`).
+    pub on_faces: Vec<OnFace>,
     /// What the document calls each plane, for the one diagnostic that has to say so — see
     /// `plane_name`.
     pub plane_names: BTreeMap<u32, String>,
@@ -424,6 +428,7 @@ impl Sketch {
             derived: self.derived.clone(),
             solid_claims: self.solid_claims.clone(),
             solid_bearings: self.solid_bearings.clone(),
+            on_faces: self.on_faces.clone(),
             plane_names: self.plane_names.clone(),
             curve_defs: self.curve_defs.clone(),
             turns: self.turns.clone(),
@@ -572,7 +577,7 @@ crate::record!(Declared { dim, seed });
 crate::record!(HeldNumber { param, dim, reads });
 crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs, splines, frames, lifts,
     duals, set_uses, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
-    solid_claims, solid_bearings, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
+    solid_claims, solid_bearings, on_faces, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
     orientations, placements, free_vars, ties, held, rates, carried, spline_traced, walked_back, reversed,
     rounds, variational, free_dimensions, declared, parameters, materials, beams, scenarios, measured, panels,
     hidden, kinds, shown_anyway, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid;

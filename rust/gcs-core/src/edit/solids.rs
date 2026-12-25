@@ -164,6 +164,21 @@ impl SolidSweep {
         }
     }
 
+    /// Prism `was` with the one end these say moved and the other as written — `None` where they
+    /// say anything but one end, or `was` is no prism between two.
+    fn one_end(&self, was: &syntax::Sweep) -> Option<syntax::Sweep> {
+        let syntax::Sweep::Prism { from, to, draft } = was else { return None };
+        let moved = |text: &String| syntax::Arg::Dim { text: text.clone(), span: Span::default() };
+        let (from, to) = match self {
+            SolidSweep { from: Some(a), to: None, depth: None, through: None, about: None,
+                         sweep: None, sense: None } => (moved(a), to.clone()),
+            SolidSweep { from: None, to: Some(b), depth: None, through: None, about: None,
+                         sweep: None, sense: None } => (from.clone(), moved(b)),
+            _ => return None,
+        };
+        Some(syntax::Sweep::Prism { from, to, draft: draft.clone() })
+    }
+
     /// An extrusion `thick` thick (the text written) the `way` it runs from its face: `depth:`
     /// behind, `from: 0, to:` in front, or half each way — halved as a number where it is one,
     /// else as the expression `(thick) / 2`.
@@ -255,7 +270,8 @@ fn region_solid(
 }
 
 /// Rewrite how a solid is swept — `depth: 12`, `from: 0, to: 12`, `from: -6, to: 6` — over the
-/// same face, its bracket list replaced and nothing else in the file touched.  The solid's own
+/// same face, its bracket list replaced and nothing else in the file touched.  One end alone,
+/// `to: 12`, moves that end of a prism and keeps the other as it is written.  The solid's own
 /// statement, at the root: one a component or a block made is no statement to rewrite.
 pub fn set_sweep(e: &Elaborated, prog: &Program, solid: usize, how: &SolidSweep) -> Edit {
     Edit::refused_or(prog, sweep_edit(e, prog, solid, how))
@@ -264,7 +280,7 @@ pub fn set_sweep(e: &Elaborated, prog: &Program, solid: usize, how: &SolidSweep)
 fn sweep_edit(e: &Elaborated, prog: &Program, solid: usize, how: &SolidSweep) -> Result<Edit, String> {
     // a draft written on the solid stays: the gesture sizes the extrusion, never its taper
     resweep(e, prog, solid, |was| {
-        let mut s = how.sweep()?;
+        let mut s = how.one_end(was).map_or_else(|| how.sweep(), Ok)?;
         if let Some(slot) = s.draft_mut() { *slot = was.draft().cloned(); }
         Ok(s)
     })
@@ -395,7 +411,14 @@ fn reworded(prog: &Program, solid: syntax::StmtId,
     Some((|| {
         let new = with(&was)?;
         let text = syntax::solid_word(&new, &face).ok_or("that solid is no sweep of a face")?;
-        checked_using(prog, Splice { at: inst.span, with: text }, "std.solids", &[], Vec::new())
+        // written as the solid's whole statement, the call replaced in it: what no solid is made of
+        // (`from: 5, to: 0`) is an error of the solid's, raised where its statement starts
+        let at = prog.stmt(solid).map(|st| st.span).ok_or("no statement makes that solid")?;
+        let had = prog.text();
+        let part = |lo: u32, hi: u32| had.get(lo as usize..hi as usize)
+            .ok_or("that solid's statement is no place in the source");
+        let with = format!("{}{text}{}", part(at.lo, inst.span.lo)?, part(inst.span.hi, at.hi)?);
+        checked_using(prog, Splice { at, with }, "std.solids", &[], Vec::new())
     })())
 }
 

@@ -78,7 +78,7 @@ What (C) costs, stated:
 - **A file of several solids has no spelling yet.** It is refused at the `use`, saying how many
   (one given body is one solid). Naming the solids of one file — and an assembly's product
   structure, which the kernel does not read yet — is later work.
-- **It stands where it is read** (stage 5, 0.334; refused until then). A given body's coordinates are
+- **It stands where it is read** (stage 5, 0.339; refused until then). A given body's coordinates are
   read in the frame its name is read in, as a point's are: an `in f { … }`'s, or an instance's.
   Rule 7 below.
 
@@ -200,7 +200,7 @@ row per face of the given body.
 **7. Where it stands, and units.** The file's origin and axes are the world's: the block's bounds
 are `x 0–40, y 0–30, z 0–20` as the file has them, with or without `in std.top { … }` around the
 statement. To stand it elsewhere, **read it there**: its origin and axes are those of the
-frame around the read, as a point's coordinates are (stage 5, 0.334).
+frame around the read, as a point's coordinates are (stage 5, 0.339).
 
 | read in | where the block stands |
 |---|---|
@@ -484,6 +484,71 @@ authored case has 7 and 15. That is the reverse engineering the principle refuse
 `holes-widened-until-merged`, `l-block-riser-moved`, `rounded-block-top-moved-up`) all wait for the
 same two.
 
+## A face deleted or moved: what works, and `Bounded`, decided against for now
+
+Stage 4 asked how a face of a given body is deleted or moved. **An edit is the piece of space that
+changes**, said by the sides of the faces round it and united with the body or cut from it. The
+primer has the forms, `rust/examples/given/altered_block.sv` is the library's case, and
+`given_bodies::a_given_body_is_changed_by_the_piece_that_changes` holds them. This section records
+what else was worked out, so that it is not derived again. **The project's owner decided, 2026-12-25,
+that the words below stay out of the language for now.**
+
+**The body as the common of all its faces' sides is wrong.** `{ p | every b in kept.faces: p in
+b.side }` is the body only where every edge is convex: the block of the table with nothing deleted
+came out as 13042.8 mm³ and not 24037.7, a pocket's floor and a boss's foot each cutting away the rest.
+
+**What was measured.** *By sides* is the piece written with the faces that change and those they
+meet. *Kernel* is `brep::defeature::deleted`; a dash is a delete it was not run on, or an edit it has
+no operation for. The first four rows are of the bought block (40 × 30 × 20, bored r 6), the boss's
+of a block of that size with a blind pocket and a boss, mm³.
+
+| case | by sides | kernel | exact |
+|---|---|---|---|
+| hole filled | 24000 | 24000 | 24000 |
+| bore 2 wider in radius | 19978.8 | – | 19978.8 |
+| bore 2 narrower | 22994.7 | – | 22994.7 |
+| top 5 higher | 27172.6 | – | 27172.6 |
+| boss deleted | 23095.2 | 23095.2 | 23095.2 |
+| boss 10 taller / 3 shorter | 24823.1 / 23802.1 | – | 24823.1 / 23802.1 |
+| the boss's top alone deleted (the box-top case) | refused | – | no body |
+| one of a pipe's two opposite holes | 21991.1, **both filled** | 21849.24 | 21849.24 |
+| a rounded edge deleted | refused, no end | 24037.70 | 24037.70 |
+
+The last two are the limit. A set of sides may be several separate places. The pipe's holes are on
+the same side of every face round them; a round's ball touches both its neighbours, so the corner it
+rounds and the rest of the block are too. A bound that tells the places apart mends the pipe
+(`given_bodies::a_piece_said_by_sides_is_every_place_on_them`).
+
+**`Bounded`, the body a set of faces bounds**, would say it whole: the faces left out are missing,
+those beside them run on, and a surface may be given in their place. It rests on one notion the
+language has not: `piece(S, at: X)`, the connected pieces of `S` that `X` touches.
+
+```
+// decided against for now: no line of this is accepted as a definition
+component Bounded(B: solid, kept: faces, lid: set) := { p |
+  gone   := { a | a in B.faces; not (a in kept) }
+  beside := { w | w in kept.faces; not (every a in gone.faces: not (w meets a)) }
+  others := { k | k in kept.faces; not (k in beside) }
+  open   := { q | q not in boundary(B); q not in lid; repeat w in beside { q not in boundary(w.side) } }
+  gap    := { q | q in piece(open, at: gone); q in piece(open, at: lid); q not in piece(open, at: others) }
+  p in B and p not in gap or p in gap and p not in B
+}
+```
+
+With no lid, a gap touches a surface beyond its face in place of the lid. Besides `piece` it needs a
+word for *bounded* (the open air over a boss touches the boss's missing wall too), a point *not on* a
+surface (`q not in boundary(S)` is E001), a set of faces as a component's argument, and a claim that
+no missing face still bounds the result, without which a box with no top is the box unchanged. No
+evaluator reading a set at a point can read it, since which piece a point is in is not decided at the
+point; only an arrangement's cells can.
+
+**Where the kernel's rule differs from it** (offsets.md, "Faces deleted are a gap their neighbours
+close"): it runs on the faces sharing an edge with a missing one, where `meets` takes a corner too;
+its sheets stop half as far again as the solid reaches; it takes planes, cylinders, cones, spheres
+and tori; and it takes no surface in a face's place. Given one, its rule would refuse the wider
+bore, whose core and the ring round it both close. Both accept the block's top *and* a side deleted,
+and leave the pocket and the boss as two posts (3870.4 of 24037.7).
+
 ## What review found, and how each was settled
 
 Stage 2 was reviewed once merged; each finding below was fixed in the core or the hosts, and each
@@ -599,8 +664,9 @@ in the kernel or the evaluator, and the measurements above are after the fixes.
 
 - **Several solids in one file**, and assemblies, a single part XCAF wrote with a location among
   them (`placed_ap214.step`): E072 at the `use`.
-- **Its faces have no name a document can write** (stage 3), and rounds, deletes and moves on it
-  wait for stage 4. `repeat a in part` over a body made of one makes no copy, and says nothing.
+- **A face deleted or moved as such**: decided against for now ("A face deleted or moved", above);
+  the piece of space that changes is said instead. `repeat a in part` over a body made of one makes
+  no copy, and says nothing.
 - **A face path that names nothing** (`input.near.side`, `ball.nosuch.side` alike) is accepted
   until the solid is built. Older than stage 2.
 - **A containment beside a cut**: `claim every q in part: q in bracket`, `drill cut part`, is
@@ -628,4 +694,5 @@ in the kernel or the evaluator, and the measurements above are after the fixes.
   tolerance as the file has them, the body keeps them, and the export states them (`brep.md`,
   "Reading STEP"; the gate's `same` compares to the file's stated uncertainty). What an edit near a
   tolerant edge promises is stage 4's question, since stage 2 makes no edit.
-- **Uniqueness of a delete**: stage 4's, untouched here.
+- **Uniqueness of a delete**: a delete is not a word of the language ("A face deleted or moved",
+  above). The kernel's own turns over every gap its neighbours close, and never picks one of two.

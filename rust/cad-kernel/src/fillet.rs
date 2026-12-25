@@ -245,6 +245,27 @@ fn ring(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],other: &[usize
     (faces.len() > side.len()).then(|| (faces,Surface::BSpline(*frame,Arc::new(sheet))))
 }
 
+/// **Where a run along the edges `run` goes on past the faces it is asked along**: `sides` the
+/// faces either side of it a statement names. A ball or a flat runs along a sheet cut into faces as
+/// along one face (`ring`), so where a face the sheet goes on into, no face of `sides`, meets the
+/// other side too, what is built reaches past what was asked: the face the run is on and that one;
+/// none where the run stays on the faces asked.
+pub fn sheet_past(b: &Brep,run: &[usize],sides: [&[usize];2],tol: f64) -> Option<[usize;2]> {
+    let mut uses: Vec<Vec<(usize,usize,usize)>> = vec![Vec::new();b.edges().len()];
+    for (fi,f) in b.faces().iter().enumerate() {
+        for (li,l) in f.loops.iter().enumerate() { for (ci,c) in l.iter().enumerate() { uses[c.edge.index()].push((fi,li,ci)); } }
+    }
+    (0..2).find_map(|k| {
+        let mut own: Vec<usize> = run.iter().flat_map(|&e| uses[e].iter().map(|u| u.0)).filter(|f| sides[k].contains(f)).collect();
+        own.sort();
+        own.dedup();
+        let first = *own.first()?;
+        let (faces,_) = ring(b,&uses,&own,sides[1-k],tol)?;
+        let meets = |f: usize| b.faces()[f].loops.iter().flatten().any(|c| uses[c.edge.index()].iter().any(|u| sides[1-k].contains(&u.0)));
+        faces.into_iter().find(|&f| !sides[k].contains(&f) && meets(f)).map(|f| [first,f])
+    })
+}
+
 /// **Whether faces meeting nearly flat are creased enough for a ball of radius `r`**: the ball's
 /// centre is where the faces' offsets meet, and two offsets turning through `τ = π − θ` from one
 /// another meet where each is read to `tol` only within `tol / sin τ` across; the round stands off
@@ -327,6 +348,16 @@ fn arc_poles(c: V,e: [V;2],r: f64,halves: bool) -> Option<Vec<(V,f64)>> {
 /// off where 3.2e-8 was asked.
 pub(super) fn canal_fitted(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,size: f64,breaks: &[f64]) -> Option<Canal> {
     let tol = CANAL_FIT*tol.min(tolerance(size));
+    // **each section's ball read once** (its foot on two offsets, or on a lip): the net's miss asks
+    // it five times across, each refinement again of the stretches it keeps, and the spine at the
+    // net's own sites
+    let read: std::cell::RefCell<std::collections::BTreeMap<u64,(V,[V;2],f64)>> = Default::default();
+    let ball = |u: f64| {
+        if let Some(&b) = read.borrow().get(&u.to_bits()) { return b }
+        let b = ball(u);
+        read.borrow_mut().insert(u.to_bits(),b);
+        b
+    };
     let mut ends: Vec<f64> = breaks.iter().copied().filter(|&b| b > 1e-9 && b < 1.-1e-9).collect();
     ends.sort_by(f64::total_cmp);
     ends.dedup_by(|a,b| *a-*b <= 1e-9);

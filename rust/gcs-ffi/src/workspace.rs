@@ -286,13 +286,17 @@ fn p3(p: [f64; 3]) -> Json {
 }
 
 /// The arrow prism `solid` is sized by, seen by the eye at `az`, `el`: `{base: [x, y], tip: [x, y]
-/// | null, way: "behind" | "front" | "both" | null, thick}` — no tip seen straight down its
-/// normal — or `null` for no prism.
+/// | null, way: "behind" | "front" | "both" | null, thick, from: {at, tip}, to: {at, tip}}` — no
+/// tip seen straight down its normal — or `null` for no prism.
 #[no_mangle]
 pub unsafe extern "C" fn gcs_workspace_extrude_handle_json(h: *mut Sketch, az: f64, el: f64,
                                                            solid: i32) -> *mut u8 {
     json_out(move || {
         use gcs_core::overview::workspace::extrude_handle;
+        let end = |(at, tip): (f64, Option<(f64, f64)>)| json::object([
+            ("at", Json::Num(at)),
+            ("tip", tip.map_or(Json::Null, pt)),
+        ]);
         let (s, proj) = seen(h, az, el);
         match solid_at(s, solid).and_then(|i| extrude_handle(s, &proj, i)) {
             Some(k) => json::object([
@@ -300,9 +304,25 @@ pub unsafe extern "C" fn gcs_workspace_extrude_handle_json(h: *mut Sketch, az: f
                 ("tip", k.tip.map_or(Json::Null, pt)),
                 ("way", k.way.map_or(Json::Null, |w| Json::Str(w.as_str().into()))),
                 ("thick", Json::Num(k.thick)),
+                ("from", end(k.ends[0])),
+                ("to", end(k.ends[1])),
             ]),
             None => Json::Null,
         }
+    })
+}
+
+/// Which end of prism `solid` a press at (x, y, z) in space asks for: 0 `from`, 1 `to`, -1 for no
+/// prism: `workspace::prism_end_at`.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_workspace_prism_end_at(h: *mut Sketch, solid: i32, x: f64, y: f64,
+                                                    z: f64) -> i32 {
+    use gcs_core::model::End;
+    guard(-1, move || {
+        let s = sk(h);
+        let end = solid_at(s, solid)
+            .and_then(|i| gcs_core::overview::workspace::prism_end_at(s, i, [x, y, z]));
+        match end { None => -1, Some(End::From) => 0, Some(End::To) => 1 }
     })
 }
 

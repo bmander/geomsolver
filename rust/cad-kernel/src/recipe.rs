@@ -169,7 +169,7 @@ impl Node {
             Node::Placed {source,matrix} => {
                 let source = built.get(source).ok_or_else(|| KernelError::failed("recipe: `source` not built before its user"))?;
                 if *matrix == node::UNMOVED { return Ok(source.clone()) }
-                Ok(source.moved(&Rigid::from_rows(matrix)))
+                source.placed(&Rigid::from_rows(matrix))
             }
             Node::Through {profile,uses} => through_node(profile,uses,built),
             Node::Body(b) => body(b,built,built_names,floor,strata),
