@@ -6,9 +6,10 @@
 //! plane** — which is a thing this document can state, because `project` already says where the
 //! images of one point in two views must land.
 
-use gcs_core::hidden;
+use gcs_core::{drawing, hidden};
 use gcs_core::program::{elaborate, Elaborated};
-use crate::common::parse_legacy as parse;
+use crate::common::parse;
+use crate::common::pictures::{section, view};
 
 fn read(src: &str) -> Elaborated {
     let (prog, errs) = parse(src);
@@ -47,7 +48,8 @@ const UNIT: f64 = 0.05;
 #[test]
 fn projection_inputs_exclude_unrelated_geometry_and_include_solid_extents() {
     let mut e = read(&format!("{RECT}in std.front {{\nstray := point hint((20, 20))\n}}\n\
-        block := solid(std.solids.Prism(sec, from: -30mm, to: 0))\nview(block) in std.side\n"));
+        block := solid(std.solids.Prism(sec, from: -30mm, to: 0))\n"));
+    view(&mut e, "block", "std.side");
     let original = hidden::inputs(&e.sketch);
     let picture = gcs_core::report::derived_json(&e.sketch, UNIT);
     let stray = e.map.ent_named("stray").unwrap().i();
@@ -66,8 +68,9 @@ fn projection_inputs_exclude_unrelated_geometry_and_include_solid_extents() {
 #[test]
 fn projection_inputs_follow_view_poses_and_cutting_planes() {
     let mut e = read(&format!("{RECT}block := solid(std.solids.Prism(sec, from: -30mm, to: 0))\n\
-        slice := plane\nfix(origin == (0, -10, 0)) slice\nfix(dir == (1, 0, 0)) slice.u\nfix(dir == (0, 0, 1)) slice.v\n\
-        view(block) in std.side\nsection(block, at: slice) in std.front\n"));
+        slice := plane\nfix(origin == (0, -10, 0)) slice\nfix(dir == (1, 0, 0)) slice.u\nfix(dir == (0, 0, 1)) slice.v\n"));
+    view(&mut e, "block", "std.side");
+    section(&mut e, "block", "slice", "std.front");
     let before = hidden::inputs(&e.sketch);
     let picture = gcs_core::report::derived_json(&e.sketch, UNIT);
     let side = e.map.ent_named("std.side").unwrap().i();
@@ -108,7 +111,8 @@ fn a_view_in_the_plane_a_face_was_drawn_in_is_the_face_itself() {
     // normal and look at it square on, and the outline that comes back is the outline that was
     // drawn — the same four corners, at the same coordinates in the plane.  Nothing here compares one
     // kernel against another; it compares the kernel against the drawing it was written over.
-    let e = read(&format!("{RECT}block := solid(std.solids.Prism(sec, from: -30mm, to: 0))\nview(block) in std.front\n"));
+    let mut e = read(&format!("{RECT}block := solid(std.solids.Prism(sec, from: -30mm, to: 0))\n"));
+    view(&mut e, "block", "std.front");
     let v = strokes(&e);
     let tol = 1e-6;
     for (p, q) in [
@@ -131,9 +135,10 @@ fn a_bore_along_the_eye_is_two_hidden_lines_in_the_view_beside_it() {
          a distance(30, along: u) o\na distance(20, along: v) o\n\
          hole := circle(center: o) hint(r: 8)\nradius(8) hole\n}}\nhole_f := face(hole)\n\
          stock := solid(std.solids.Prism(sec, from: -30mm, to: 0))\nbore := solid(std.solids.Prism(hole_f, from: -30mm, to: 0))\n\
-         body := solid(stock)\nbore cut body\nview(body) in std.side\n"
+         body := solid(stock)\nbore cut body\n"
     );
-    let e = read(&src);
+    let mut e = read(&src);
+    view(&mut e, "body", "std.side");
     let v = strokes(&e);
     assert!(v.iter().any(|d| d.hidden), "the bore's walls are behind the block's face");
     // the block's outline in the right view is 30 across (its depth) and 40 tall (its height),
@@ -157,9 +162,10 @@ fn a_cylinder_is_two_lines_at_every_zoom() {
         "{RECT}in std.front {{\no := point hint((30, 20))\n\
          a distance(30, along: u) o\na distance(20, along: v) o\n\
          rim := circle(center: o) hint(r: 10)\nradius(10) rim\n}}\nrf := face(rim)\n\
-         cyl := solid(std.solids.Prism(rf, from: -25mm, to: 0))\nview(cyl) in std.side\n"
+         cyl := solid(std.solids.Prism(rf, from: -25mm, to: 0))\n"
     );
-    let e = read(&src);
+    let mut e = read(&src);
+    view(&mut e, "cyl", "std.side");
     for unit in [2.0, 0.5, 0.05] {
         let v = hidden::layout(&e.sketch, unit);
         let sil = v.iter().filter(|d| d.silhouette).count();
@@ -176,9 +182,10 @@ fn a_section_shows_the_cut() {
          a distance(30, along: u) o\na distance(20, along: v) o\n\
          hole := circle(center: o) hint(r: 8)\nradius(8) hole\n}}\nhole_f := face(hole)\n\
          stock := solid(std.solids.Prism(sec, from: -30mm, to: 0))\nbore := solid(std.solids.Prism(hole_f, from: -30mm, to: 0))\n\
-         body := solid(stock)\nbore cut body\nsection(body, at: std.front) in std.front\n"
+         body := solid(stock)\nbore cut body\n"
     );
-    let e = read(&src);
+    let mut e = read(&src);
+    section(&mut e, "body", "std.front", "std.front");
     let v = strokes(&e);
     assert!(!v.is_empty(), "a section of a bored block draws something");
     // the cut is at the block's own near face, so what it shows is the outline and the bore
@@ -190,26 +197,27 @@ fn a_section_shows_the_cut() {
 
 #[test]
 fn a_section_is_drawn_in_a_view_parallel_to_its_cut() {
-    let src = format!(
-        "{RECT}block := solid(std.solids.Prism(sec, from: -30mm, to: 0))\nsection(block, at: std.front) in std.side\n"
-    );
-    let (prog, errs) = parse(&src);
-    assert!(errs.is_empty(), "{errs:?}");
-    let e = elaborate(&prog);
-    assert!(
-        e.diags.iter().any(|d| d.code == gcs_core::program::Code::E084),
-        "a cut across the view it is drawn in shows no true shape"
-    );
+    // the rule is the drawing's, which refuses a cut across the view it is drawn in: it shows no
+    // true shape
+    let e = read(&format!("{RECT}block := solid(std.solids.Prism(sec, from: -30mm, to: 0))\n"));
+    let models = std::collections::BTreeMap::from([(
+        "m".into(), drawing::Model { sketch: &e.sketch, names: &e.map })]);
+    let sheet = |dir: &str| drawing::render(&drawing::parse(&format!(
+        "model m from \"part.sv\" sheet s {{ section v(m.block) from {dir} cut front \
+         at (50, 50) }}")).unwrap(), &models, None);
+    assert!(sheet("front").is_ok());
+    let said = sheet("right").unwrap_err().message;
+    assert!(said.contains("viewed parallel to its cutting plane"), "{said}");
 }
 
 #[test]
 fn a_part_carries_no_views_and_a_sheet_asks_for_them() {
     // issue #48, item 9, as an accounting: the solid is the design, and each picture is one
-    // statement.  No `Int` draw flag, no second copy of the geometry, no `project` to keep in
+    // question.  No `Int` draw flag, no second copy of the geometry, no `project` to keep in
     // step — which is the sixty lines `vtwin/cylinder.sv` spent on its two extra views
-    let e = read(&format!(
-        "{RECT}block := solid(std.solids.Prism(sec, from: -30mm, to: 0))\nview(block) in std.front\nview(block) in std.side\n"
-    ));
+    let mut e = read(&format!("{RECT}block := solid(std.solids.Prism(sec, from: -30mm, to: 0))\n"));
+    view(&mut e, "block", "std.front");
+    view(&mut e, "block", "std.side");
     assert_eq!(e.sketch.derived.len(), 2, "two pictures of one solid");
     assert_eq!(e.sketch.solids.len(), 1, "written once");
     // each in its own plane's coordinates: where the sheet puts them is the drawing's

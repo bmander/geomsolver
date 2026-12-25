@@ -163,3 +163,64 @@ Edge sampling and `curve::tessellate` test quarter points (a midpoint misses a c
 collapses there** (`brep::mesh`): a horn torus's pinch, every `u` one point, would shrink `u` to
 nothing over the whole face; there the mean speed over the box is taken.
 `brep_offset::an_elliptic_bore_cuts_through_its_plate`, `a_horn_torus_meshes_within_its_sag`.
+
+## How far a mesh stands from its surface is bounded beside the sag it was made to
+
+**Gate:** `facets::a_facets_bound_is_never_under_what_is_sampled`,
+`facets::a_surface_with_no_proved_enclosure_is_named`, `facets::every_kind_is_proved_or_named`,
+`facets::a_meshs_facets_are_held_and_the_mesh_is_the_one_made`.
+
+**How far a mesh stands from its surface is bounded beside the sag it was made to** (#61,
+`facets::strays`): the sag is measured, at each triangle's middle and its inner sides', and decides
+the mesh; the bound is proved, over every point of the triangle's parameters, by the surface's
+enclosure, and decides nothing. It is read off the mesh made, which is `mesh`'s to the bit. A
+piece of the triangle is within the greatest of its corners' distances and `Σ h/2 · rad J`, `h` its
+width along a parameter and `rad J` half the width of that partial's enclosure: of the second order
+with no second partial read. The worst piece is halved, never along a parameter the surface runs
+straight along, until the bound is within a quarter of a distance read or of the mesh's own sag.
+
+The distance is to the mesh and not to the facet, nor to its plane: beside a pole the surface over
+a facet's parameters lies along other facets, sixteen sags off the facet itself on a ball and two
+facets away on an ellipsoid, so a facet its own triangle does not bound is read against those about
+it, ring by ring. A piece may be measured to two facets sharing a side (`facets::Target`), whose
+convex hull is within the gap between that side and the other two corners' line of them: a chart
+that runs unevenly slides the surface past a facet's slanted side onto the next (0.018 on the
+wankel's chamber, meshed to 0.0006), and to one facet alone a piece across the side is as far as it
+slides (`facets::a_wall_that_slides_past_its_facets_sides_is_bounded_by_its_sag`).
+
+Where the enclosure is not proved the facet has no bound, and says the surface's kind: a contact's
+wall and an extrusion or a revolution of a trace that comes to a touch (`Patch::proved`), and a pipe
+about a curve that is no conic.
+
+## The strip of a face between an edge and its chord is bounded as its facets are
+
+**Gate:** `facets::the_strip_between_an_edge_and_its_chord_is_held`,
+`facets::a_flat_faces_strip_is_its_edges_rise_over_the_chord`.
+
+**The strip of a face between an edge and the chord it is sampled by is over no triangle, and is
+bounded apart** (`facets::Rim`, `facets/rim.rs`): drawing the stretch of the loop to its chord
+crosses the strip, so any convex set of the parameters that holds both holds it. The one read is a
+parallelogram on the chord, its two triangles held to the mesh as a facet's is. Where the edge runs is
+proved: a line or a curve in the parameters by its own enclosure, an edge inverted onto its surface by
+the curve's rate over the surface's partials, about a foot, in a box it is shown not to leave. A piece
+with no enclosure is halved, five times at most, and then the strip has no bound and names the curve
+or the surface: an edge through a pole of its surface, where it has no rate, is one.
+`Strays::most` is the greatest over facets, dropped facets and strips: how far any point of the
+solid's faces stands from the mesh.
+
+What is taken and not proved: that the edge's curve is on its face's surface to the edge's own
+tolerance, or to what it is read to be off where that is more, and that the B-rep has the faces the
+solid has.
+
+## No two solids' faces are nearer than the gap proved between their meshes, less what each stands off its own
+
+**Gate:** `apart::a_proved_gap_is_under_its_closed_form_and_near_it`,
+`apart::a_meshes_gap_is_under_every_pair_and_reaches_the_nearest`,
+`apart::solids_that_meet_have_no_gap_proved`, `apart::a_face_with_no_bound_leaves_the_gap_unproved`.
+
+**The gap between two facets is read along a direction** (`apart::gap`): `min d·(b − a)/|d|` over
+their corners, in intervals, is under the distance of any two of their points whatever `d` is, and is
+the distance where `d` joins the nearest two. Those are read in floats, so a pair misread gives a gap
+too small and never too great; facets that meet have none. `apart::faces_gap` takes from it each
+solid's `Strays::most`, and names the kind of a face or an edge that has no bound. It says the faces
+are apart, not the solids: one inside the other has its faces clear of it too. Nothing calls it yet.

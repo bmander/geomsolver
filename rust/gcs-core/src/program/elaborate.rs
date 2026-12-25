@@ -18,7 +18,6 @@ use crate::expr;
 use crate::flatten::{Directions, Expansion, Listed, Named};
 use crate::ir::{Operation as StmtKind, Statement};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
-use crate::style::Presented;
 use crate::syntax::{Program, StmtId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -144,7 +143,7 @@ pub(super) fn elaborate_in(
         crate::ir::Operation::Measured(m) => !m.integrates(),
         _ => false,
     };
-    style_sheet(&mut cx, &body);
+    stray_units(&mut cx, &body);
     let skip = names(&mut cx, &body);
     // nothing stated of what `names` left unmade either (a round it refused, #948)
     let stating: Vec<&Statement> = body.iter().copied()
@@ -177,10 +176,14 @@ pub(super) fn elaborate_in(
     let extruded = prism_sides(&mut cx, &flat);
     let (generated, held_in_space) = held_envelopes(&mut cx, &flat, &planar, &extruded);
     let (after_solids, on_followed) = constraints(&mut cx, &flat, &drawn, &kept_off);
+    stations_beside(&mut cx, &expansion.stations_beside);
     // a plane whose axes the relations just stated hold through one point stands there (#850)
     entities::stood_on_points(&mut cx.sk);
     walked(&mut cx, &flat.body, &deferred, &held);
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
+    // a round at a right turn is drawn from its end
+    super::curves::over_turned_arcs(&mut cx.sk, &cx.res, &flat.body, cx.doc,
+                                    &flat.expansion.instances, &mut cx.diags);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
     let Elab { sk, map, doc, sought, .. } = &mut cx;
@@ -277,6 +280,7 @@ fn check_text(cx: &mut Elab<'_>) {
     defined_twice(cx.doc, &mut cx.diags);
     words::check(cx.doc, &mut cx.diags);
     crate::flatten::interface_faults(cx.doc, &mut cx.diags);
+    super::lying_points(cx.doc, &mut cx.diags);
 }
 
 /// **Phase 1a: the flattener's expansion**, its diagnostics said and the unknowns the source
@@ -298,10 +302,12 @@ fn expand(
     cx.map.pruned = std::mem::take(&mut expansion.pruned);
     cx.map.unmade = std::mem::take(&mut expansion.unmade);
     cx.map.along = std::mem::take(&mut expansion.along);
+    cx.map.every = std::mem::take(&mut expansion.every);
     cx.map.unread = std::mem::take(&mut expansion.unread);
     cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
     cx.map.sets = std::mem::take(&mut expansion.sets);
+    cx.map.made_of = std::mem::take(&mut expansion.made_of);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
     cx.map.called = expansion.aliases.clone();
     cx.map.instances = expansion.instances.iter().filter(|i| !i.drawn || !i.path.is_empty())
@@ -323,11 +329,8 @@ fn expand(
     expansion
 }
 
-/// The style sheet, before anything is built: it says nothing about what the drawing is, so it
-/// is collected once and never consulted again by anything here (spec §14) — and a `unit` the
-/// expansion carried out of a component or a block refused.
-fn style_sheet(cx: &mut Elab<'_>, body: &[&Statement]) {
-    let mut sheet = crate::style::Sheet::new();
+/// A `unit` the expansion carried out of a component or a block, refused.
+fn stray_units(cx: &mut Elab<'_>, body: &[&Statement]) {
     for st in body {
         // a `unit` inside a component or a block is expanded into the flat list and read by
         // nobody — phase 0 takes the root's alone, a component being reusable and a unit being
@@ -344,13 +347,7 @@ fn style_sheet(cx: &mut Elab<'_>, body: &[&Statement]) {
                 ));
             }
         }
-        if let StmtKind::Style(r) = &st.kind {
-            // a class stated twice cascades, later over earlier — the same rule that decides a
-            // conflicting property between two classes on one declaration
-            sheet.entry(r.name.text.clone()).or_default().over(&r.style);
-        }
     }
-    cx.sk.set_sheet(sheet);
 }
 
 /// **Phase 1b: names, in one pre-pass.**  Indices come from declaration order within a kind,
@@ -698,6 +695,8 @@ fn holds(
     entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
     entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, [&back, &turned], &mut cx.diags);
+    super::curves::over_turned_arcs(&mut cx.sk, &cx.res, &flat.body, cx.doc,
+                                    &flat.expansion.instances, &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);
     entities::drawn_in_planes(&cx.sk, &cx.map, &mut cx.diags);
     entities::axes_along(&mut cx.sk, deferred);
@@ -801,6 +800,31 @@ fn constraints(
         state(cx, r, st, &mut arrays);
     }
     (later, on_followed)
+}
+
+/// The stations of face families drawn beside them for a use of a side (#243): one whose frame
+/// cannot turn stands by its rows, and one that states how it turns is refused at the use — what
+/// it is at a station is integrated from the family's home, which the drawing's one solve does not.
+fn stations_beside(cx: &mut Elab<'_>, stations: &[crate::flatten::StationBeside]) {
+    for s in stations {
+        let own = format!("{}.", s.station);
+        let (made, beside): (Vec<_>, Vec<_>) =
+            cx.res.of.iter().partition(|(name, _)| name.starts_with(&own));
+        let ents = |of: Vec<(&String, &EntRef)>| of.into_iter().map(|(_, &e)| e).collect();
+        let (made, beside): (BTreeSet<EntRef>, BTreeSet<EntRef>) = (ents(made), ents(beside));
+        let overs: BTreeSet<String> = cx.sk.rates.iter()
+            .filter(|r| r.over.starts_with(&own)).map(|r| r.over.clone()).collect();
+        for over in overs {
+            if let Err(rate) = crate::solid::rated::rest_beside(&mut cx.sk, &over, &made,
+                                                                &beside) {
+                cx.diags.push(Diag::new(Code::E040, s.span, None, crate::flatten::not_beside(
+                    &s.face, &format!("`{}`: its frame turns along its path, and how far it \
+                                       has turned is integrated from where the family stands",
+                                      rate.replace(&own, "")))));
+                break;
+            }
+        }
+    }
 }
 
 /// The points followed along a parameter (`trace(m over t)`) a relation names among its operands.
@@ -1251,6 +1275,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         values: flat.expansion.values.clone(),
         value_claims: flat.expansion.value_claims.clone(),
         measured_claims,
+        face_claims: flat.expansion.face_claims.clone(),
         program: p.clone(), taken: false,
     }
 }

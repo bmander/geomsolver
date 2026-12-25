@@ -154,7 +154,7 @@ fn a_bull_nose_mill_slid_rounds_the_slots_corners() {
         private side := line(e5, e2)")
         .replace("face(bottom, side, top, spindle)","face(bottom, nose, side, top, spindle)");
     assert_eq!(walked(&text),(vec!["`mill.bottom`".to_string()],2));
-    near(exported_at(&fixtures::read(&text),"part",0.001),2000.-20.*(12.-2.*(1.-PI/4.)*0.25),1e-6);
+    near(exported_at(&fixtures::read(&text),"part",0.01),2000.-20.*(12.-2.*(1.-PI/4.)*0.25),1e-6);
 }
 
 /// The bull-nose mill of `a_bull_nose_mill_slid_rounds_the_slots_corners`: radius 2, its corner

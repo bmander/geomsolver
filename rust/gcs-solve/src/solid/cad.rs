@@ -1,5 +1,7 @@
 //! Solved analytic construction data for a native CAD host. No meshed surfaces,
 //! filesystem access or kernel dependency enters the core through this interface.
+#[allow(unused_imports)]
+use crate::fmath::Det;
 use crate::model::{EntKind,EntRef,Sense,Sketch,SolidDef};
 use crate::brep::recipe::{self as recipe,Edge,Node,Recipe,Section,Stroke,Writer};
 use std::collections::{BTreeMap,BTreeSet};
@@ -475,7 +477,7 @@ impl<'a> Walk<'a> {
                     // the body it rounds: the one whose late sets take it, read before this
                     let late = |sets: &[Vec<u32>;4]| sets[2..].iter().any(|s| s.contains(&(i as u32)));
                     let body = self.bodies.iter().find(|(_,(sets,_))| late(sets));
-                    // its solid is named by the use of the word that made it (`#17.0.….taken`),
+                    // its solid is named by the use of the word that made it (`#17.u0.….taken`),
                     // which no document wrote: a failure to build it says the body it rounds and
                     // the step its faces are named by there (#879)
                     // and where it ends on a face flush with another only to the drawing's numbers,
@@ -657,6 +659,41 @@ fn trochoid_halves(sk: &Sketch,i: usize,basis: &crate::plane::Basis,lift: &dyn F
         .collect())
 }
 
+/// **An arc as its circle's centre, its radius and its angles, run through the points it is drawn
+/// between** (#63): none where it passes both within `open` as the solve left it, nor where it
+/// misses one by more than `solved`, which no solved drawing's does: that corner is the kernel's to
+/// refuse.  An arc and the edge after it share a point of the drawing, and the solve holds each to
+/// that point by its own rows, to a tolerance the whole drawing's size sets; a kernel closes the
+/// corner to one the profile's size sets.  A chimney's cap in a boat was left open so, by 1.1e-8 mm
+/// against 1.0e-8, and refused.  So its corners are the drawing's points, as a line's and a fitted
+/// curve's are: the circle through both ends whose centre stands nearest the solved one's, wherever
+/// that moves no point of the arc farther than a few times what it misses by (an arc all but a whole
+/// turn, its ends too near each other to say where its centre lies, is left as it was solved).
+#[allow(clippy::type_complexity)]
+fn arc_through((o,r,(a0,a1)): ((f64,f64),f64,(f64,f64)),[s,e]: [(f64,f64);2],[open,solved]: [f64;2])
+    -> Option<((f64,f64),f64,(f64,f64))> {
+    const FARTHER: f64 = 4.;
+    let from = |c: (f64,f64),q: (f64,f64)| (q.0-c.0).dhypot(q.1-c.1);
+    let missed = (from(o,s)-r).abs().max((from(o,e)-r).abs());
+    if !(missed > open && missed <= solved) { return None }
+    let (dx,dy) = (e.0-s.0,e.1-s.1);
+    let along = (dx*dx+dy*dy).sqrt();
+    if !(along > 0.) { return None }
+    let (dx,dy) = (dx/along,dy/along);
+    // the centre put on the line both ends stand as far from
+    let off = (0.5*(s.0+e.0)-o.0)*dx+(0.5*(s.1+e.1)-o.1)*dy;
+    let c = (o.0+off*dx,o.1+off*dy);
+    let radius = 0.5*(from(c,s)+from(c,e));
+    let at = |q: (f64,f64)| (q.1-c.1).datan2(q.0-c.0);
+    let (b0,mut b1) = (at(s),at(e));
+    if b1 <= b0 { b1 += std::f64::consts::TAU }
+    let on = |o: (f64,f64),r: f64,t: f64| (o.0+r*t.dcos(),o.1+r*t.dsin());
+    (0..=4).all(|k| {
+        let f = k as f64/4.;
+        from(on(o,r,a0+(a1-a0)*f),on(c,radius,b0+(b1-b0)*f)) <= FARTHER*missed
+    }).then_some((c,radius,(b0,b1)))
+}
+
 pub(super) fn profile(sk: &Sketch,index: usize,w: &Writer) -> Result<Section,String> {
     let face = &sk.faces[index];
     let p = super::face_poly(sk,index,super::REPORT_UNIT).ok_or("invalid CAD profile")?;
@@ -664,6 +701,11 @@ pub(super) fn profile(sk: &Sketch,index: usize,w: &Writer) -> Result<Section,Str
     // a point of the profile, in millimetres as written
     let lift = |q: (f64,f64)| w.point(p.basis.lift(q.0,q.1));
     let x_dir = p.basis.u;
+    // how far an arc may miss a point it ends at: a quarter of the kernel's tolerance of the outline,
+    // so that two arcs meeting there leave no corner open wherever the profile stands, and how far one
+    // of a drawing that is solved may (`arc_through`)
+    let across = p.pts.iter().map(|q| (q.0-p.pts[0].0).dhypot(q.1-p.pts[0].1)).fold(0.,f64::max);
+    let open = [0.25*crate::brep::geom::tolerance(across),crate::solve::SOLVED*sk.extent()];
     // an edge's pieces in a profile: one, or a closed curve's smooth stretches
     let edge = |e: EntRef| -> Result<Vec<Stroke>,String> {
         Ok(vec![match e.kind {
@@ -672,17 +714,19 @@ pub(super) fn profile(sk: &Sketch,index: usize,w: &Writer) -> Result<Section,Str
                 Stroke::Line {start:lift(sk.point_xy(l.p1 as usize)),end:lift(sk.point_xy(l.p2 as usize))}
             }
             EntKind::Circle | EntKind::Arc => {
-                let (center,radius,angles) = if e.kind == EntKind::Circle {
-                    let c = &sk.circles[e.i()];
-                    (c.center,c.radius,None)
-                } else {
-                    let a = &sk.arcs[e.i()];
-                    (a.center,a.radius,Some(sk.arc_angles(e.i())))
-                };
                 // a radius solves to either sign (its rows read it squared or by a point's distance),
                 // and the angles are its ends' own, so the circle written is the one of its magnitude
-                Stroke::Circle {center:lift(sk.point_xy(center as usize)),normal:p.basis.normal(),x_dir,
-                    radius:sk.params[radius as usize].value.abs()*scale,angles:angles.map(|(start,end)| [start,end])}
+                let (center,radius,angles) = if e.kind == EntKind::Circle {
+                    let c = &sk.circles[e.i()];
+                    (sk.point_xy(c.center as usize),sk.params[c.radius as usize].value.abs(),None)
+                } else {
+                    let a = &sk.arcs[e.i()];
+                    let solved = (sk.point_xy(a.center as usize),sk.params[a.radius as usize].value.abs(),sk.arc_angles(e.i()));
+                    let ends = [a.start,a.end].map(|q| sk.point_xy(q as usize));
+                    let (o,r,(start,end)) = arc_through(solved,ends,open).unwrap_or(solved);
+                    (o,r,Some([start,end]))
+                };
+                Stroke::Circle {center:lift(center),normal:p.basis.normal(),x_dir,radius:radius*scale,angles}
             }
             EntKind::Spline => {
                 // a clamped cubic B-spline: its knots and its control points, lifted
@@ -774,7 +818,7 @@ fn faces_said(sk: &Sketch,i: usize) -> Option<(String,Option<String>)> {
     if faces.len() < 2 {
         return None;
     }
-    let said = crate::vocab::all_of(&faces.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>());
+    let said = crate::vocab::all_of(&crate::vocab::faces_quoted(&faces));
     Some((said,match &shared[..] {
         [] => None,
         named => Some(format!("{} the faces of rounds or chamfers of several statements written bare under one \

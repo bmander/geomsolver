@@ -19,9 +19,9 @@ pub use super::OperandId;
 use crate::space::distance;
 mod graph;
 mod trace;
-pub use graph::features;
+pub use graph::{features,joined};
 use trace::{pin,trace};
-use graph::{split,Segments};
+use graph::{off,split,Segments};
 
 type P = [f64;3];
 
@@ -38,6 +38,9 @@ pub trait CreaseSource {
     /// One operand's reading alone at a point (`MaterialField::operand`), to `accuracy`; `None`
     /// when the source has no such operand.
     fn read_operand(&self,p: P,op: OperandId,accuracy: f64) -> Option<Reading>;
+    /// The operand that generates the surface at `p` where a reading there names `op`: `op`, or the
+    /// edge of a sweep's tool it is one side of (`MaterialField::generator`).
+    fn generator(&self,_p: P,op: OperandId,_accuracy: f64) -> OperandId { op }
     /// Rigid maps the source reads the same under, checked at `samples` (`MaterialField::symmetries`).
     fn symmetries(&self,_samples: &[P]) -> Vec<Symmetry> { Vec::new() }
 }
@@ -48,6 +51,7 @@ fn query_at(p: P,accuracy: f64) -> Query { Query {accuracy,relative:0.,..Query::
 impl CreaseSource for MaterialField {
     fn read(&self,p: P,accuracy: f64) -> Reading { self.query(p,&mut query_at(p,accuracy)) }
     fn read_operand(&self,p: P,op: OperandId,accuracy: f64) -> Option<Reading> { self.operand(p,op,&query_at(p,accuracy)) }
+    fn generator(&self,p: P,op: OperandId,accuracy: f64) -> OperandId { MaterialField::generator(self,p,op,accuracy) }
     fn symmetries(&self,samples: &[P]) -> Vec<Symmetry> { MaterialField::symmetries(self,samples) }
 }
 
@@ -108,7 +112,10 @@ const SYMMETRY_VERTICES: usize = 64;
 pub fn seeds<S: CreaseSource + ?Sized>(field: &S,vertices: &[P],triangles: &[[u32;3]],options: &CreaseOptions)
     -> Vec<(P,[OperandId;2])> {
     // a vertex whose reading names no operand (its sweep's pose could not be read) seeds nothing
-    let operands: Vec<Option<OperandId>> = vertices.iter().map(|&v| field.read(v,accuracy(options.tolerance)).operand).collect();
+    let operands: Vec<Option<OperandId>> = vertices.iter().map(|&v| {
+        let o = accuracy(options.tolerance);
+        field.read(v,o).operand.map(|op| field.generator(v,op,o))
+    }).collect();
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     for t in triangles {
@@ -152,13 +159,18 @@ pub(super) fn creases_under<S: CreaseSource + ?Sized>(field: &S,seeds: &[(P,[Ope
         if c.points.len() < 2 { continue; }
         // A trace that ended on another crease's middle splits that crease there, so the two share
         // a corner rather than one ending beside the other.
+        // Both its ends may be on one crease, which the first has then cut in two: the second splits
+        // whichever half it lies on (split where it had been, the point went in as a chord right
+        // across the hole the crease runs round, #961).
+        let mut halved = None;
         for (e,at) in [(c.ends[0],c.points[0]),(c.ends[1],*c.points.last().unwrap())] {
             if let End::Met(k) = e {
                 let n = out.len();
+                let k = match halved { Some((was,other)) if was == k && off(&out[other],at) < off(&out[k],at) => other, _ => k };
                 index.remove(k,&out[k]);
                 split(&mut out,k,at);
                 index.add(k,&out[k]);
-                if out.len() > n { index.add(n,&out[n]); }
+                if out.len() > n { index.add(n,&out[n]); halved = Some((k,n)); }
             }
         }
         // (an image keeps the original's operands and ends, a `Met` naming the crease it met)
