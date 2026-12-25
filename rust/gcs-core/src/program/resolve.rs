@@ -9,8 +9,6 @@ use std::collections::BTreeMap;
 pub(super) struct Resolver {
     pub(super) of: BTreeMap<String, EntRef>,
     pub(super) declared_at: BTreeMap<String, Span>,
-    /// Every solid declared, by key: what an instance named as a set is told its body is.
-    pub(super) solids: std::collections::BTreeSet<String>,
     /// Each declaration's child slots, as the names it wrote — what `follow_building` reads
     /// where the entity itself is not built yet (build order is per kind, so a child slot that
     /// reaches into an entity of a later kind — `t := line(p3, k.start)` with `k` an arc — has
@@ -35,10 +33,15 @@ pub(super) struct Resolver {
     /// Each read of a given body refused where it would have to be placed, by where it is read:
     /// the body's path (`Expansion::misplaced`).
     pub(super) misplaced: BTreeMap<Span, String>,
-    /// Each jointed frame's value, by the frame's index (#391 S3): the instant `fix(value == τ) f`
-    /// states, as worked out text, and where it was written — what a reading of something drawn
+    /// Each jointed frame's value, by the frame's index (#391 S3): the instant of the roll at
+    /// which it has moved by `fix(value == v) f`, as worked out text, and where it was written — what a reading of something drawn
     /// in the frame (`x in f`) is read at.  A frame stating none stands at rest, `0deg`.
     pub(super) values: BTreeMap<usize, (String, Span)>,
+    /// How each jointed frame whose value is not its shared roll moves (#398 D), by its name.
+    pub(super) moved: BTreeMap<String, super::joint_values::Moved>,
+    /// Each frame no reading over the roll reads, and why (#398 D): its value is stated, and
+    /// nothing says how it moves as the roll runs.
+    pub(super) still: BTreeMap<u32, String>,
     /// The statements holding a joint along a path (#398 C), `g coincident f.axis`: read as the
     /// frame's motion (`motions::motions`, `MotionDef::Guided`) and stating no row.
     pub(super) guides: std::collections::BTreeSet<crate::syntax::StmtId>,
@@ -148,19 +151,6 @@ impl Resolver {
         Some(gone)
     }
 
-    /// Where `r` names an instance outright, one of its solids by its name in it: `body` where it
-    /// has one, else the first it was given a name for.  `None` for anything that is an entity.
-    pub(super) fn instance_body(&self, r: &Ref) -> Option<String> {
-        if !r.path.is_empty() || self.lookup(r).is_some() {
-            return None;
-        }
-        let inside = format!("{}.", r.root.text);
-        let mut own = self.solids.range(inside.clone()..).map_while(|k| k.strip_prefix(&inside))
-            .filter(|n| !n.contains(['.', '#']));
-        let first = own.next()?;
-        Some(if first == "body" || own.any(|n| n == "body") { "body" } else { first }.to_string())
-    }
-
     pub(super) fn lookup(&self, r: &Ref) -> Option<EntRef> {
         self.of.get(&r.root.text).copied()
     }
@@ -190,6 +180,16 @@ impl Resolver {
         out.sort_unstable();
         out.dedup();
         out
+    }
+
+    /// The solids instance `name` declares by a name of its own, `body` of `x.body`: what a
+    /// refusal of the instance itself offers, known before any is built.
+    pub(super) fn solids_in(&self, name: &str) -> Vec<String> {
+        let prefix = format!("{name}.");
+        self.of.iter().filter(|(_, e)| e.kind == EntKind::Solid)
+            .filter_map(|(k, _)| k.strip_prefix(&prefix))
+            .filter(|s| !s.contains('.') && !crate::syntax::hidden(s))
+            .map(str::to_string).collect()
     }
 
     /// The entity `r` names, its fields followed — `None` for anything else.

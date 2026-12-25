@@ -35,7 +35,10 @@ F(…).f at s`), `some h: p in F at(along: n) h` as `p inside F` and `not some �
 a distance from `{ q | q not in S }` as one with `side: inside` from `S`, and `n := x at f`, `f`
 declared `:= frame` or a `frame` formal, as `n := x in f`; `w not in A` in a set of faces is the condition
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
-every diagnosis lands on the source, and the relation read from a lowered word is marked
+every diagnosis lands on the source — an instance named where a set or an entity is wanted, `p in
+x`, is refused naming the solid it holds, `x.body` (#49, `relations::whole_instance`,
+`body_words::an_instance_where_a_solid_is_wanted_names_the_solid_in_it`) — and the relation read
+from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
 matches the word's start, its span widened over its parentheses). A quantifier's `under:` and
 `seen_from:` are references, and among a set's other statements only a face's patch is swept: a
@@ -553,15 +556,15 @@ reference (`model::FaceRef { solid, path, surface }`: `pad.plate.near`, `pad.bos
 `solid::faces::FacePath` (route through the operands, `document::operand_primitives`, the walk
 `exact::build` names faces by, placed copies included — `Exact::named` keeps each face's two
 halves — then the face's own name); `FacePath::matches` (segments from the first, never a
-suffix; [0.157] a step written without an index naming a copy's, `drill` for `drill[1]`,
-`same_step`) is the one rule, read by `BodyFaces::faces` and the flattener's `face_links`, and
+suffix; [0.157] a step written without an index naming a copy's, `drill` for `drill[1]`
+and `drill[0][1]`, never `drill[1]` for `drill[1][0]`, `same_step`) is the one rule, read by `BodyFaces::faces` and the flattener's `face_links`, and
 `face_paths` enumerates the same walk with `SolidE::caps`, the one cap table. **An operand's step
 is its path as the body's scope writes it** ([0.203], #760; `document::step_through`, over two
 written names `step_between`, the one reading — `operand_primitives`, `past_step`, the layers'
 labels, the recipe's per-body `steps` the kernel names faces by (a node has no step of its own),
 and the flattener's carrier of a face set, `flatten::faces`): the operand's `SolidE::written`
 name (its `public_path`, each block copy on the way an index on the declaration it holds,
-`#7.1.joint.pad` → `joint[1].pad`, a copy in a copy the inner's)
+`#7.1.joint.pad` → `joint[1].pad`, a copy in a copy an index of each, `drill[0][1]`, [0.322])
 past the body's scope, whole, so `hub.body` and `spine.body` unioned into `part` are
 `part.hub.body` and `part.spine.body`; from its first hidden segment on (a use's `#17`, `rim#17`)
 it is `route_step`'s, labels and leaf (`rim.taken`), and an operand outside the scope is
@@ -971,7 +974,10 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   with these rows it is solved without them and each is read there, so a wrong one says nothing of
   the statements placing its plane or of a right one elsewhere.  **A set of faces** (#993) on one
   surface is the face it holds (`curve_on_set`), its carrier made under the set's own name; on
-  several it is E040.  A face of a body a file gives has no carrier: a curve is claimed on it, by a
+  several it is E040 stated, and claimed each piece of the curve is read against the faces of each
+  surface in turn (`solid::on_face::within`): on where one holds it, undecided where it passes from
+  one to another along a line their surfaces share.  How far off is the farthest it comes, closed on
+  between the places looked at (`on_face::farthest`).  A face of a body a file gives has no carrier: a curve is claimed on it, by a
   set, and stating one is E040.  `tests/line_on_face.rs` is the gate.
 
 - **A face's carrier is read by absolute names** (#1394): what its set's body says is walked in a

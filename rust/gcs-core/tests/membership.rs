@@ -458,7 +458,7 @@ fn a_mirror_image_on_a_plane_is_a_row() {
 }
 
 /// **An instance is no set of points** (#49 item 6): `p in k` is refused once, naming the solid of
-/// it to write, `body` where it has one and else the one it has; `p in k.body` is that solid's.
+/// it to write, `body` where it has one and else those it has; `p in k.body` is that solid's.
 #[test]
 fn an_instance_named_as_a_set_is_told_its_body() {
     let src = |body: &str, set: &str| format!("unit mm\nuse std\nuse std.solids\ncomponent Knob() {{\n  \
@@ -466,13 +466,13 @@ fn an_instance_named_as_a_set_is_told_its_body() {
         radius(5mm) c\n  }}\n  a := solid(std.solids.Prism(face(c), from: 0mm, to: 2mm))\n  \
         {body} := solid(std.solids.Prism(face(c), from: 0mm, to: 4mm))\n}}\nk := Knob()\n\
         s := solid({{ p | p in {set} }})\n");
-    for (body, named) in [("body", "k.body"), ("lid", "k.a")] {
+    for (body, named) in [("body", "its solid is `k.body`"),
+                          ("lid", "name one of its solids, `k.a`, `k.lid`")] {
         let (p, errors, _) = gcs_core::library::parse_linked(&src(body, "k"));
         assert!(errors.is_empty(), "{errors:?}");
         let e = gcs_core::program::elaborate(&p);
         let got: Vec<String> = e.errors().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect();
-        assert_eq!(got, [format!("E040 `k` is an instance, which is no set of points: say which of \
-            its solids, `{named}`")]);
+        assert_eq!(got, [format!("E040 `k` is an instance of a component, not a solid: {named}")]);
     }
     let (p, _, _) = gcs_core::library::parse_linked(&src("body", "k.body"));
     assert_eq!(gcs_core::program::elaborate(&p).errors().count(), 0);

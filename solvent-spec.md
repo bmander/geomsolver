@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.342 — December 2026**
+**Specification, Draft 0.348 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -622,11 +622,11 @@ Naming a chain never closes an endpoint gap by itself.
 - `-> close` after the last link seals the loop: the last exit threads to the first entry, and a word beside the marker says how they meet there. A loop is a thread, so a `close` without the marker is an error.
 - A statement otherwise ends at its line's end (§2); a line ending in a joint — the marker or a word — continues its chain onto the next. A name the document declares (`level := point`), standing bare at the line's end after another joint's word, is that joint's right operand and ends the line, though the same word is a relation **[0.216]**.
 
-**Every threaded joint is the regular form.** A threaded joint knows the shared point, so `-> tangent` between a line and an arc is `tangent_arc_line(arc, line, at: start|end)` — tangent *at* the point just threaded — and never the bare tangency over a coincidence, whose Jacobian is rank-deficient at every solution; `-> tangent` between two lines is collinearity (`parallel` over the shared point), and a pair the vocabulary has no regular at-form for (two arcs meeting at a corner) is an error, never a silently degenerate statement. An **unthreaded** `tangent` is the plain pair (`tangent_line_circle`, `tangent_circle_circle`), which is the correct and well-conditioned statement exactly when the two are separate — the `at:` argument is only ever supplied by a threaded joint. A bare `->` states nothing beyond the corner: the shared point is the whole of it.
+**Every threaded joint is the regular form.** A threaded joint knows the shared point, so `-> tangent` between a line and an arc is `tangent_arc_line(arc, line, at: start|end)` — tangent *at* the point just threaded — and never the bare tangency over a coincidence, whose Jacobian is rank-deficient at every solution; `-> tangent` between two lines is collinearity (`parallel` over the shared point), and **[0.337]** between two arcs it is the tangency at that point, their centres and the corner on one line, whether one arc turns inside the other or beside it — the drawing's seed says which, as at every pair of roots. An **unthreaded** `tangent` is the plain pair (`tangent_line_circle`, `tangent_circle_circle`), which is the correct and well-conditioned statement exactly when the two are separate — the `at:` argument is only ever supplied by a threaded joint. A bare `->` states nothing beyond the corner: the shared point is the whole of it.
 
 **[0.8] A block body may end mid-joint.** Inside a `repeat`, `cycle` or `ring` body (§12), the body's final chain may end in a *threaded* joint — the marker, or the marker with words — standing at the body's `}`: the trailing joint threads the chain onto the **next copy's** first link, and is stated between copy i's last link and copy i+1's first exactly as an in-chain joint would be — the weld a shared point, every worded tangency the regular at-form. Which pairs are stated is the block's kind: `cycle` and `ring` wrap, so every copy states it and the trailing joint is the loop's closure — `cycle N { length(d) line -> angle(a) }` is the dimensioned N-gon, with no `close`, no names and no written points — while `repeat` does not wrap, so the *last* copy's trailing joint is simply not stated and `repeat N { line -> angle(a) }` is an open polyline of N sides and N−1 corners, the natural reading rather than an error. Both boundary links MUST be declarations of kinds with ends (a name-link's boundary is §6.6's ordinary rule: the point must be named where it stands), and at most one of the two boundary slots may name its point — both named are two *different* points across the copy seam, and that coincidence is stated longhand. Where the construct can mean nothing — a `component` body, a trace block, the top level — it is an error, and an unthreaded trailing word still wants its right operand. The joint is one written joint however many copies state it: each stated copy keeps the one statement identity, told apart by the instance path (§12.7). A statement inside a braced body also ends at the body's `}` as at a line break, so the whole of a block may sit on one line.
 
-**[0.179] A corner round is a joint.** `A -> round(r: R) B`, where `A` and `B` are lines the chain joins at a corner, rounds that corner with an arc of radius `R` tangent to both, and is short for statements a person could write: an arc (named where the round is, `-> (k := round(r: R))`, and otherwise anonymous, §6.2), `radius(R) k`, `k tangent(at: A.p2) A` and `k tangent(at: B.p1) B`, and, where a side names the point the two were written meeting at, that point `coincident` both lines. That point is the **virtual corner**: it stays a point of the drawing, dimensioned as any, and neither line ends at it — each declared side's slot there is an implicit child (§6.2), the point the arc touches it at, so `A.p2` is `k.start` and `B.p1` is `k.end`. The corner may be named by either side or both in agreement; named while a side is a reference to a line declared elsewhere it is refused (that side's end is its own point, the arc's), and with no side naming it the round keeps no corner. What the longhand cannot say the round MUST: **the arc lies inside the corner**, on the side the walk `A → B` turns toward there, counter-clockwise from its start at a corner the walk turns left at and drawn from its end at one it turns right at, the names kept as written; its centre is on that side of `A`, of `B` and of its own chord — three stated orientations (§9.6), so of the four circles tangent to both lines the one inside the corner is the only root. Which way the corner turns is read where the drawing is seeded. *Non-normative:* each tangency point the round mints starts `R / tan(θ/2)` from the corner along its line, the centre `R / sin(θ/2)` along the bisector, `θ` the corner's angle between the corners its lines run to. A round at a corner its lines run straight through or fold back on, as drawn, is **E040**; a joint stating a word beside it is refused where written (a side may be an arc, **[0.224]** below). A trailing round at a `cycle`'s or a `ring`'s `}` rounds the corner the next copy is entered by; a `repeat`'s first copy is entered by nothing, so there it is **E040**. A bare `A round(r) B`, with no marker, is still `std`'s round of solids (§6.9). An implementation SHOULD say a round that does not fit the drawing as solved in the round's own terms: one whose setback runs past its line's far end, with the largest radius the line takes, and two whose setbacks on one line exceed it.
+**[0.179] A corner round is a joint.** `A -> round(r: R) B`, where `A` and `B` are lines the chain joins at a corner, rounds that corner with an arc of radius `R` tangent to both, and is short for statements a person could write: an arc (named where the round is, `-> (k := round(r: R))`, and otherwise anonymous, §6.2), `radius(R) k`, `k tangent(at: A.p2) A` and `k tangent(at: B.p1) B`, and, where a side names the point the two were written meeting at, that point `coincident` both lines. That point is the **virtual corner**: it stays a point of the drawing, dimensioned as any, and neither line ends at it — each declared side's slot there is an implicit child (§6.2), the point the arc touches it at, so `A.p2` is `k.start` and `B.p1` is `k.end`. The corner may be named by either side or both in agreement; named while a side is a reference to a line declared elsewhere it is refused (that side's end is its own point, the arc's), and with no side naming it the round keeps no corner. What the longhand cannot say the round MUST: **the arc lies inside the corner**, on the side the walk `A → B` turns toward there, counter-clockwise from its start at a corner the walk turns left at and drawn from its end at one it turns right at, the names kept as written; its centre is on that side of `A`, of `B` and of its own chord — three stated orientations (§9.6), so of the four circles tangent to both lines the one inside the corner is the only root. **[0.333]** A round's corner turns the way its two sides meet there in the solved figure; a `hint` chooses the turn only where the statements leave both open. *Non-normative:* each tangency point the round mints starts `R / tan(θ/2)` from the corner along its line, the centre `R / sin(θ/2)` along the bisector, `θ` the corner's angle between the corners its lines run to. A round at a corner its lines run straight through or fold back on, as drawn, is **E040**; a joint stating a word beside it is refused where written (a side may be an arc, **[0.224]** below). A trailing round at a `cycle`'s or a `ring`'s `}` rounds the corner the next copy is entered by; a `repeat`'s first copy is entered by nothing, so there it is **E040**. A bare `A round(r) B`, with no marker, is still `std`'s round of solids (§6.9). An implementation SHOULD say a round that does not fit the drawing as solved in the round's own terms: one whose setback runs past its line's far end, with the largest radius the line takes, and two whose setbacks on one line exceed it.
 
 **[0.224] A round's side may be an arc.** Either side of `A -> round(r: R) B`, or both, may be an arc the chain declares; the round then states `k tangent(at: A.end) A` (or `… B.start`) — between two circles or arcs `a tangent(at: p) b`, `p` a point on both, says their centres and `p` are on one line — and the virtual corner `coincident` the arc, a point on its circle, the arc's slot there an implicit child as a line's is. The round MUST be the circle of radius `R` tangent to both sides inside the corner: its centre on each side's offset by `R` toward the side the walk turns — a line moved square to itself, an arc's circle shrunk by `R` where the walk turns toward its centre (the round inside the circle) and grown where it turns away — and, of the two crossings of the offsets, the one the corner's own crossing becomes as `R` comes to nothing; stated as orientations (§9.6): its centre on the turn's side of its chord and of each line side, and an arc side's centre on the chord's side the round's is when the round is inside its circle and on the other when it is outside. An arc walks from its `start:` (`sense: cw` where it turns clockwise), so an arc written to be walked from its end names the corner twice, refused where written; an arc declared apart from the chain, whose ends the round cannot name, is **E040** at the round. A corner an arc turns toward holds a round only so large — `(ρ + h)/2` beside a line whose turn's side the arc's centre stands `h` off, `(ρ₁ + ρ₂ − D)/2` between two arcs both turning toward it, `(ρᵢ − ρⱼ + D)/2` where only the `i`th does — and an implementation SHOULD say a round larger than that, with that radius, as it says one that runs past a side's far end (an arc's as a line's).
 
@@ -1636,7 +1636,9 @@ does, which stands still there, a block whose frame has a value (§6.15), and a 
 flank does not ride on the block's frame. A frame the drawing moves (§6.15) is no observer by its
 block yet: a reading over the parameter there is **E080** where the frame moves, naming
 `seen_from:`. A solid slid along a line or stood at a frame's value (`tool at f`) is at no roll, and
-is where it is outside the block. A point is not read so: `in blank { y := m at(under: cutter) 30deg
+is where it is outside the block: `s := pin at arm`, `arm` turned 90° by its value, is the pin a
+quarter turn on in the block of a frame stating none, which stands at rest. **[0.348]** In the block
+of a frame with a value of its own it is **E080** too, as a point is. A point is not read so: `in blank { y := m at(under: cutter) 30deg
 }` is `m` where the world sees it, and `m at(under: cutter, seen_from: blank) 30deg` where the blank
 does. `reciprocal`, `Screw` and `claim over` make nothing in a block, and name their observer as
 before.
@@ -1714,11 +1716,13 @@ that rides, `from:`/`to:` and `through:` in a `solid`'s brackets, **E080**), `n 
 τ)`, `X coincident(at: τ) x`, an envelope's and a meshing's `from:`/`to:`, `solid(I(…).f over s in
 (a, b))` and a curve written bare, `k := leg.toe over theta in (a, b)`.
 
-**[0.141] A joint's value.** A jointed frame has a value: the instant of the roll it stands at
-(issue #391, stage 3), held beside its other numbers, `fix(value == τ) f`. Its joint is then turned
-`ratio · τ` and risen `advance · τ / 360°` from where it is drawn — the value linear in `τ`, the
-ratio and the advance its slopes — and a frame stating none stands at rest, `0deg`. `τ` is an Angle
-dimension, worked out where it is written: over a face family's running number it is read again at
+**[0.141] A joint's value.** A jointed frame has a value, stated beside its other numbers,
+`fix(value == v) f` (issue #391, stage 3), and **[0.332]** it is how far the joint has moved from
+where it is drawn: the **angle turned** of a joint that turns, a screw included, whose travel is its
+advance by that angle (`advance · v / 360°`), and the **length gone** of a slide. Through 0.331 it
+was the instant of the roll the joint stood at, turned by the ratio and risen by the advance, so it
+was the angle turned only at ratio 1. A frame stating none stands at rest, `0`. `v` is a dimension
+of that type (**E103** otherwise), worked out where it is written: over a face family's running number it is read again at
 every station (§6.9), and a free name in it is an unknown the solve finds; **[0.142]** over a declared parameter
 (`param t: … over (a, b)`, §6.3) it holds for every value of it, so what is drawn in the frame is a
 trajectory, followed along `t` (through 0.141, **E103**). It holds no number of the frame's own and
@@ -1735,10 +1739,42 @@ n := base at screw// `base` where the screw's value puts it
 reading `x at(under: f) τ` whose instant is the frame's value rather than the statement's, and it
 makes what `x` is, as `x at τ` does: a frame carried whole, a solid placed, a point held. `x` is
 carried from where it is drawn, whatever it rides on, and what the reading makes rides on nothing.
-A value is a jointed frame's (**E080** otherwise) and is stated once (**E040**). A frame with a
+A value is a jointed frame's (**E080** otherwise) and is stated once (**E040**). **[0.332]** It
+says the whole of the movement, so it is stated beside no other statement of it: beside a ratio
+other than 1 or beside a slide's advance it is **E040**, and so is an Angle for a slide, each naming
+what to leave out and what the value would then be. The joint's words leave the number out, `f turns
+l`, `f spins o`, `f slides l`. A frame with a
 value rides on no frame, and no frame rides on it (**E080**, naming `n := base in f`) **[0.207]** but
 one declared in its block, which is drawn there (below).
 `p := point in P` remains a point's membership: `in` after a kind is the plane it is drawn in.
+
+**[0.332] A joint's value, read** (issue #398, D). `a.value` in a dimension is the value of the
+joint `a`: an Angle for one that turns, a Length for a slide, in a joint's own value or in any other
+dimension, so one joint follows another by a relation between the two and by no word for it:
+
+```
+a := frame
+a turns l
+fix(value == 40deg) a
+b := frame
+b turns m
+fix(value == -0.5 * a.value) b                 // half as far, the other way
+rack := frame
+rack slides path
+fix(value == r * a.value / 1rad) rack          // the arc rolled off a wheel of radius `r`
+```
+
+Joints whose values read one another are a system and no order: `fix(value == 30deg - b.value / 2)
+a` with `fix(value == a.value / 2) b` holds `a` at 24° and `b` at 12°. The system is linear in the
+values it ties; one that is not, or that settles none of them (`a` at `b`'s value and `b` at `a`'s),
+is **E103**. A joint stating no value is read at the roll asked, where its ratio and its advance put
+it: `0` where the drawing stands, and as the roll runs `b` above turns `-0.5` times `a`'s own ratio,
+which is what `ratio:` says of a train. A joint that moves with the roll in proportion to nothing —
+a slide stated outright, a value that reads another's through a sine — has a place and no rate, so
+it is read where it stands, `x at f`, and over the roll is **E040**. A value over a declared
+parameter reads joints over the same one, stated: one that states none stands at rest and is
+**E103**. A frame along a path has no value to read, and an unknown ratio or advance none that is
+settled (**E080**).
 
 **[0.145] Drawn in a frame with a value.** What a jointed frame with a value draws in its `in`
 block stands where the value puts it (through 0.144, **E080**): each plane the block draws in is
@@ -1793,9 +1829,9 @@ in (carrier := frame) {
   }
 }
 carrier spins(1) o
-planet spins(-3) pin
+planet spins pin
 fix(value == t) carrier
-fix(value == t) planet
+fix(value == -3 * carrier.value) planet
 ```
 
 What is not drawn (a solid, a face, an instance making one) declared in the inner frame's block and
@@ -1856,8 +1892,8 @@ param t: Angle over (0deg, 360deg)
 cam := frame
 cam spins(1) o
 follower := frame
-follower slides(360mm) stem                             // its value in degrees is its rise in mm
-fix(value == 5deg * (1 - cos(t))) follower              // the cam's law
+follower slides stem
+fix(value == 5mm * (1 - cos(t))) follower               // the cam's law: its rise
 roller := r0 at follower// at its rise where t is held
 groove := solid({ p | some t: p in ball at(under: follower, seen_from: cam) t })   // not the cam's
 ```
@@ -1882,14 +1918,14 @@ at an instant stated, written over an unknown or left to the solve, and a frame 
 (`n := std.front at(under: coupler.axes) 90deg`); a number of the drawing that does not run may solve
 through it, as through a trace (§6.5). An instant stated outside the parameter's interval is
 **E080**, as a placement's is, and where what moves is more than such a body reads it is **E061**.
-**[0.342]** It is read `seen_from:` another frame that moves, by a joint or by the drawing. **A frame
+**[0.348]** It is read `seen_from:` another frame that moves, by a joint or by the drawing. **A frame
 riding on such a frame** — declared in its `in` block, a joint or none — is carried by it as by a
 jointed one (§6.15): a joint turns about its axis where that stands now, and what it carries goes on as
 the drawing moves the frame, `C(t)·J(t)`; of several frames the drawing moves, one within another, the
 innermost carries, since the drawing already says where it is. What two frames both ride on is no
 part of how one sees the other. An instant read by more than one motion is a number stated: left to
 the solve, or written over an unknown, it is **E080**; and so is an envelope in space, a prism's side
-or a meshing the solve holds under a frame riding so (through 0.341 the frame it rode on was read as
+or a meshing the solve holds under a frame riding so (through 0.347 the frame it rode on was read as
 standing still). A
 relation held to a profile generated under such a frame is refused naming why — it is read after the
 solve, drawn and swept, and a profile under one that leaves its plane is **E080**.
@@ -3351,8 +3387,9 @@ numbers within the solve's tolerance of each other being one; it **holds** or is
 and the drawing is the same without it. A processor MUST name a face that refutes it, and say what the
 condition measures of that face. A comparison of a radius does not hold of a face that has none, so
 `claim every b in part.faces: radius(b) >= 3mm` is refuted by a plane. A face a Boolean ate is not
-asked, and of no face at all the claim holds, which MUST be said. It is not made inside a swept claim
-(**E103**).
+asked, and of no face at all the claim holds, which MUST be said; a path that names no face of the
+solid it goes into is **W116**, here and in a set's `every`, and the claim is not judged. It is not
+made inside a swept claim (**E103**).
 
 *Non-normative:* the reference implementation says each claim over values with the values it reads
 in their units (`claim torque >= 2Nm — refuted: torque = 0.0864 N·m`), and `solventc --where NAME`
@@ -3372,7 +3409,7 @@ Three words relate two solids.  Each is an operator like any other (§9.2), and 
 
 Both operands MUST name solids (**E040** naming the kind that arrived).  `clear` and `fits` take a `Length` in their parentheses and one written without it is **E040**; containment takes none, and is read in a claim only (an `every` stated outside one is refused).
 
-**[0.303] And one relates a curve to a face.** `claim every q in c: q in F`, or `claim c in F`, holds where every point of the drawn line, arc, circle or spline `c` is on the face `F` of a solid (§6.21), bounded by its edges: on a plane, a cylinder, a cone, a sphere or a torus, and undecided on any other surface. Refuted, it MUST say where: the point at which the curve leaves the face, the face beyond the edge it leaves over, and how far off it comes; or, of a curve not in the face's surface, how far off that it lies. The same judgement is made of `c in F` stated, which refuted is a drawing broken and not a finding. A curve is judged at the drawing's one pose: in `claim over` it is **E040**.
+**[0.303] And one relates a curve to a face.** `claim every q in c: q in F`, or `claim c in F`, holds where every point of the drawn line, arc, circle or spline `c` is on the face `F` of a solid (§6.21), bounded by its edges: on a plane, a cylinder, a cone, a sphere or a torus, and undecided on any other surface. Refuted, it MUST say where: the point at which the curve leaves the face, the face beyond the edge it leaves over, and how far off it comes; or, of a curve not in the face's surface, how far off that it lies. The same judgement is made of `c in F` stated, which refuted is a drawing broken and not a finding. A curve is judged at the drawing's one pose: in `claim over` it is **E040**. **[0.340]** `F` MAY be a set of faces on several surfaces (§6.21): claimed, `c` is on it where each rational piece of `c` is on the faces of one of them. Stated, `c` lies on one surface, and such a set is **E040**.
 
 **A verdict is a measurement, not a yes or no**, and it carries its own uncertainty.  An implementation MUST report, for each such claim: what was measured — a distance, negative where the two overlap — and how far the answer could be wrong.  A claim decided within that margin is reported **undecided**, which is a third answer and not a failure.  Where an implementation evaluates a solid by reducing its round surfaces to flats (§6.9), the margin is the sagitta of that reduction, and a faceted solid lies inside the true one; an implementation that computes exactly reports a margin of zero.  Two claims that fail, one by a hair and one by a hand's breadth, are different drawings, and a reader is owed the difference.  `d` in `clear(d)` and `fits(d)` is asked as *at least* `d`, and a gap drawn at exactly `d` meets it: a measurement is held to `d` less what the solve leaves between two faces it puts together, never more than a thousandth of `d`.  Contact is no clearance, whatever `d` is.
 
@@ -3593,6 +3630,8 @@ repeat N as i { ... }
 ```
 
 Pure elaboration: N copies of the body, index `i` ∈ 0..N−1 available in expressions and hints. `next`/`prev` are illegal in `repeat` (**E020**); cross-instance references use explicit indexing `name[k]` from outside or arithmetic indexing patterns from inside. **[0.8]** A body ending mid-joint (§6.6) states its trailing joint between consecutive copies and leaves the last copy's unstated — the joint is the block's own statement, so this does not put `next` in the body's scope.
+
+**[0.322] A copy in a copy has an index of each block**, the outermost first: `hole` made in a `repeat 3 as j` within a `repeat 2 as i` is `hole[i][j]`, `hole[0][0]` to `hole[1][2]`, in a reference and wherever a name is published. Each `repeat`, `cycle` and `ring` the name is declared under, up to the instance or the document that holds it, gives one index; a `when` gives none, and an instance has its own (`row[1].hole[2]`). A name written with fewer indices than it has blocks, and at least one, is **E101**, as one with more is, and the refusal MUST list the names; it is never read as one block's index over every copy of the other's. A face path that writes a step with no index still names every copy's (`part.hole`). Inside a copy a name is read from the nearest scope out, so `hole[j]` in the outer block's body is that copy's own.
 
 ### 12.2 `cycle` — structural closure, no symmetry
 
@@ -4121,7 +4160,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E080 | a face or a solid the model cannot build (§6.8, §6.9) **[0.18]**: a loop that does not close, an edge that is not a line, an arc, a circle or a point, a circle standing *in* a loop rather than being one, **[0.19]** an edge that meets neither neighbour and so is walked two ways, a straight loop with fewer than three corners, edges in two planes, a swept solid written over anything but one face, a body made of what is not a solid, a prism swept nowhere, a feature written into a solid that is a face swept rather than a body; **[0.42]** a face over a point standing in space, and a prism's side generating in a plane the solve places (§6.15.2) |
 | E081 | invalid revolution axis (§6.9) **[0.18]** |
 | E082 | a face of a body that the body no longer has (§6.9) **[0.18]** |
-| E084 | a section whose cutting plane is not parallel to the view it is drawn in (§6.11) **[0.18]** |
+| E084 | withdrawn **[0.20]**: was a section whose cutting plane is not parallel to the view it is drawn in **[0.18]**, which the drawing refuses (§6.11) |
 | E101 | a name nothing in scope declares, or a member a scope cannot reach (§3.3, §5, §13.3) **[0.41]**; **[0.84]** a member an interface does not declare, read through a formal it types, and a type naming no interface (§8.1) |
 | E102 | **[0.48]** a relation word nothing defines where it is written (§9.9), naming the import that would where a module defines it |
 | E103 | a shape or a number the model cannot build: more children than the kind has slots (§6.1), an input whose value is not its type (§6.3), a seed reading a scalar that is not there (§6.4), a curve the model cannot trace (§6.5), an extent of the wrong dimension (§6.9), iteration over what is not a named chain (§12.8), **[0.84]** a group or an instance given where an interface asks for a member it lacks or holds of another type, and an interface's `Side` member (§8.1) |

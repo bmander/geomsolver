@@ -89,6 +89,10 @@ pub struct SourceMap {
     /// Every statement whose `a meets b` read a solid not built where the drawing stands
     /// (#994): not built, as built on that body (`program::refused::solids`).
     pub(crate) unbuilt: Vec<crate::flatten::Unbuilt>,
+    /// What every name starts with (`pair.`) of each instance, or block's copy, making a set that
+    /// a solid made outside it is made of (#668): a set the solid names, or one its set's body
+    /// reads, however deep.  A set only claimed over or measured is not here.
+    pub(crate) made_of: BTreeSet<String>,
     /// Each set the document can name, by that name, and the statement making it.
     pub sets: BTreeMap<String, StmtId>,
     /// Each number a `fix` held, with the path of the statement holding it: whose `fix` it was.
@@ -100,6 +104,10 @@ pub struct SourceMap {
     /// The points nothing seeded (#904 A13), each where its creation order scattered it: what
     /// the seeds say no side of (`program::crossed_seeds`).
     pub(crate) unseeded: BTreeSet<usize>,
+    /// The corner rounds (by index in `Sketch::rounds`) whose turn was read off a corner nothing
+    /// seeded (#904 B14): what `program::rounds::placed` reads again where the drawing's
+    /// statements put the corner.
+    pub(crate) loose: Vec<u32>,
     /// Each body statement joining a solid to a body (`hub union part`), by the body and the
     /// solid joined (#961): where what is said of that term is said.
     pub(crate) joined: BTreeMap<(usize, usize), Site>,
@@ -204,8 +212,7 @@ impl SourceMap {
     pub fn is_private_path(&self, name: &str) -> bool {
         self.private_names.keys().any(|p| {
             let public = public_path(p);
-            [p.as_str(), public.as_str()].iter().any(|p| name == *p ||
-                name.strip_prefix(*p).is_some_and(|tail| tail.starts_with('.') || tail.starts_with('[')))
+            [p.as_str(), public.as_str()].iter().any(|p| crate::vocab::reaches(name, p))
         })
     }
 
@@ -265,6 +272,21 @@ impl SourceMap {
     /// What the source calls an entity, where it calls it anything.
     pub fn name_of(&self, e: EntRef) -> Option<&String> {
         self.names.get(&self.called(e))?.first()
+    }
+
+    /// `name_of` as a reader is told it (`vocab::said_path`): what every report and message says,
+    /// never a key.
+    pub fn said(&self, e: EntRef) -> Option<String> {
+        self.name_of(e).and_then(|n| crate::vocab::said_path(n))
+    }
+
+    /// `said` of every entity a statement made, no two alike: where two blocks of one scope make
+    /// one name, each past the first is numbered as the report numbers it (`vocab::told_apart`).
+    pub fn said_each(&self) -> BTreeMap<EntRef, String> {
+        let (keys, ents): (Vec<&str>, Vec<EntRef>) = self.of_entity.keys()
+            .filter_map(|&e| Some((self.name_of(e)?.as_str(), e))).unzip();
+        ents.into_iter().zip(crate::vocab::told_apart(&keys))
+            .filter_map(|(e, n)| Some((e, n?))).collect()
     }
 
     /// The same, where a statement may also be **written** with it — so `None` for one copy of a
@@ -502,5 +524,5 @@ crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
     twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, every, unread, unbuilt,
-    sets, holds, chosen, unseen,
-    unseeded, joined; counted });
+    sets, made_of, holds, chosen, unseen,
+    unseeded, joined, loose; counted });

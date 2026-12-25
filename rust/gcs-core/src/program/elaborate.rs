@@ -18,7 +18,6 @@ use crate::expr;
 use crate::flatten::{Directions, Expansion, Listed, Named};
 use crate::ir::{Operation as StmtKind, Statement};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
-use crate::style::Presented;
 use crate::syntax::{Program, StmtId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -99,6 +98,7 @@ pub(super) fn elaborate_in(
     p: &Program,
     refused: &BTreeSet<String>,
     crossed: &BTreeMap<String, Vec<f64>>,
+    corners: &BTreeMap<String, Vec<f64>>,
     named: &Named,
     faces_settled: bool,
     pose: Option<&super::Stood>,
@@ -144,7 +144,7 @@ pub(super) fn elaborate_in(
         crate::ir::Operation::Measured(m) => !m.integrates(),
         _ => false,
     };
-    style_sheet(&mut cx, &body);
+    stray_units(&mut cx, &body);
     let skip = names(&mut cx, &body);
     // nothing stated of what `names` left unmade either (a round it refused, #948)
     let stating: Vec<&Statement> = body.iter().copied()
@@ -167,7 +167,7 @@ pub(super) fn elaborate_in(
     super::developed::sheets(&mut cx, &expansion.sheets);
     // and each closed shell's inside at its probe (#953)
     super::developed::enclosed(&mut cx, &expansion.shells);
-    let held = holds(&mut cx, &flat, &deferred, crossed);
+    let held = holds(&mut cx, &flat, &deferred, crossed, corners);
     // a statement that drew a point states nothing more, so the point is drawn there still: what
     // gives a point its place after the memberships is to say so to `planes::incidences` (#141)
     debug_assert!(cx.map.drawn.iter().all(|(&p, &v)| cx.sk.plane_of(p) == Some(v)),
@@ -183,6 +183,9 @@ pub(super) fn elaborate_in(
     entities::stood_on_points(&mut cx.sk);
     walked(&mut cx, &flat.body, &deferred, &held);
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
+    // a round at a right turn is drawn from its end
+    super::curves::over_turned_arcs(&mut cx.sk, &cx.res, &flat.body, cx.doc,
+                                    &flat.expansion.instances, &mut cx.diags);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
     let Elab { sk, map, doc, sought, .. } = &mut cx;
@@ -306,6 +309,7 @@ fn expand(
     cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
     cx.map.sets = std::mem::take(&mut expansion.sets);
+    cx.map.made_of = std::mem::take(&mut expansion.made_of);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
     cx.map.called = expansion.aliases.clone();
     cx.map.instances = expansion.instances.iter().filter(|i| !i.drawn || !i.path.is_empty())
@@ -320,6 +324,10 @@ fn expand(
         cx.sk.hold(name, at, dim);
     }
     cx.diags.extend(expansion.diagnostics.iter().cloned());
+    // each joint's value written in where it is read (#398 D), before anything reads a number
+    let reads = std::mem::take(&mut expansion.joint_reads);
+    cx.res.moved =
+        super::joint_values::settle(&cx.sk, &mut expansion.flat, &reads, &mut cx.diags);
     cx.res.normals = expansion.normals.clone();
     cx.res.charts = expansion.charts.clone();
     cx.res.joints = expansion.joints.clone();
@@ -327,11 +335,8 @@ fn expand(
     expansion
 }
 
-/// The style sheet, before anything is built: it says nothing about what the drawing is, so it
-/// is collected once and never consulted again by anything here (spec §14) — and a `unit` the
-/// expansion carried out of a component or a block refused.
-fn style_sheet(cx: &mut Elab<'_>, body: &[&Statement]) {
-    let mut sheet = crate::style::Sheet::new();
+/// A `unit` the expansion carried out of a component or a block, refused.
+fn stray_units(cx: &mut Elab<'_>, body: &[&Statement]) {
     for st in body {
         // a `unit` inside a component or a block is expanded into the flat list and read by
         // nobody — phase 0 takes the root's alone, a component being reusable and a unit being
@@ -348,13 +353,7 @@ fn style_sheet(cx: &mut Elab<'_>, body: &[&Statement]) {
                 ));
             }
         }
-        if let StmtKind::Style(r) = &st.kind {
-            // a class stated twice cascades, later over earlier — the same rule that decides a
-            // conflicting property between two classes on one declaration
-            sheet.entry(r.name.text.clone()).or_default().over(&r.style);
-        }
     }
-    cx.sk.set_sheet(sheet);
 }
 
 /// **Phase 1b: names, in one pre-pass.**  Indices come from declaration order within a kind,
@@ -459,9 +458,6 @@ fn names(cx: &mut Elab<'_>, body: &[&Statement]) -> BTreeSet<StmtId> {
             continue;
         }
         res.declared_at.insert(key.clone(), name.span());
-        if kind == EntKind::Solid {
-            res.solids.insert(key.clone());
-        }
         if let StmtKind::Chain(c) = &st.kind {
             res.chains.insert(key.clone(), c.clone());
             if !c.closed {
@@ -671,9 +667,13 @@ fn holds(
     flat: &Flat<'_>,
     deferred: &[Deferred],
     crossed: &BTreeMap<String, Vec<f64>>,
+    corners: &BTreeMap<String, Vec<f64>>,
 ) -> BTreeSet<u32> {
     super::mirrors::drawn_as(&mut cx.sk, &cx.res, &flat.expansion.reflected);
     entities::places(&mut cx.sk, deferred, &mut cx.diags);
+    // a round's corner nothing seeded starts where a pass before found the statements put it
+    // (`rounds::placed`), as a hint there would have it: a seed, and never held
+    super::stand(&mut cx.sk, &cx.map, corners);
     // a point a bound carried across in a pass before stands where it was carried, whatever its
     // own seed says — before anything is placed through it or seeded from it (§9.6, `elaborate`)
     let held: BTreeSet<u32> =
@@ -705,6 +705,8 @@ fn holds(
     entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
     entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, [&back, &turned], &mut cx.diags);
+    super::curves::over_turned_arcs(&mut cx.sk, &cx.res, &flat.body, cx.doc,
+                                    &flat.expansion.instances, &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);
     entities::drawn_in_planes(&cx.sk, &cx.map, &mut cx.diags);
     entities::axes_along(&mut cx.sk, deferred);

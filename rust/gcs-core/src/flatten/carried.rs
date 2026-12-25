@@ -96,9 +96,6 @@ fn solid(st: &Stmt, d: &Decl) -> Stmt {
         .expect("an instant states its roll");
     let slid = named(c, SLID_ALONG);
     let along = slid.is_some();
-    // read at a roll, it is read as the frame of its block sees it (#398 E); slid a length or
-    // stood at a frame's value there is no roll the block's frame could be at
-    let rolled = slid.is_none() && drawn.is_none();
     let placed = Decl {
         annotations: d.annotations,
         kind: crate::model::EntKind::Solid,
@@ -110,7 +107,7 @@ fn solid(st: &Stmt, d: &Decl) -> Stmt {
         sweep: Some(Sweep::Placed { motion: named(c, "under").or(drawn).or(slid), at, along }),
         seen_from: named(c, "seen_from"),
         list_span: Span::new(c.source.span.lo as usize, st.span.hi as usize),
-        membership: if rolled { d.membership.standing() } else { Membership::default() },
+        membership: d.membership.standing(),
         ..Decl::point(d.name.clone(), [0.0; 2], None)
     };
     Stmt { id: st.id, kind: StmtKind::Decl(placed), span: st.span, chained: Chained::No }

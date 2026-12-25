@@ -338,7 +338,7 @@ const BOX: &str = "unit mm\nuse std\nuse std.solids\n\
 /// `box.planet[1].body` — the names the language reads them by — and never the key they are
 /// held by (`box.#15.1.pin`), whose statement id moves whenever the file's statements do.  So
 /// they are reported, timed, written and picked by them (`Sketch::solid_name`, `solid_called`),
-/// the key still picking its solid; and a name that picks none says what there is.
+/// the key picking nothing; and a name that picks none says what there is.
 #[test]
 fn a_solid_a_blocks_copy_makes_is_called_by_its_index() {
     let e = solved(BOX);
@@ -363,7 +363,7 @@ fn a_solid_a_blocks_copy_makes_is_called_by_its_index() {
             let i = sk.solid_called(what).unwrap_or_else(|m| panic!("{what}: {m}"));
             assert_eq!(&sk.solid_name(i), what);
             assert!(sk.solids[i].name.contains('#'), "{}", sk.solids[i].name);
-            assert_eq!(sk.solid_called(&sk.solids[i].name), Ok(i), "{what} by its key");
+            assert!(sk.solid_called(&sk.solids[i].name).is_err(), "{what} by its key");
             // copy k's, standing where copy k's point is
             let d = apart(centre(i), first[n]);
             assert!((d - 10.0 * k as f64).abs() < 1e-9, "{what}: {d} from copy 0's");
@@ -493,4 +493,76 @@ fn no_round_of_the_library_says_it_selects_nothing() {
         (p.display().to_string(), w120(&std::fs::read_to_string(p).unwrap()))
     }).into_iter().filter(|(_, s)| !s.is_empty()).collect();
     assert!(said.is_empty(), "{said:#?}");
+}
+
+/// A plate 70 × 70 × 10 with a 6 × 6 grid of holes of radius 3 cut through it, a `repeat` in a
+/// `repeat`, and what follows it.
+fn grid(tail: &str) -> String {
+    format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.rounds (chamfer)\n\
+        in std.front {{\n\
+        b0 := point\nb1 := point\nb2 := point\nb3 := point\n\
+        fix((0, 0)) b0\nfix((70, 0)) b1\nfix((70, 70)) b2\nfix((0, 70)) b3\n\
+        outline := line(b0, b1) -> line(b1, b2) -> line(b2, b3) -> line(b3, b0) -> close\n}}\n\
+        plate := solid(std.solids.Prism(outline, from: -10mm, to: 0))\n\
+        repeat 6 as i {{ repeat 6 as j {{\n\
+          c := point in std.front\n\
+          fix((10 + 10 * i, 10 + 10 * j)) c\n\
+          hole := radius(3mm) circle(center: c) in std.front\n\
+          drill := solid(std.solids.Through(face(hole)))\n\
+          drill cut plate\n\
+        }} }}\n{tail}")
+}
+
+/// **Every copy of a nested pattern has its own name** ([0.322]): a 6 × 6 grid of drills leaves 36
+/// holes under 36 names, `plate.drill[i][j].hole`, so a walk over a body's faces, or over the
+/// drills', makes a copy of each, where through 0.318 the six copies of the outer block shared the
+/// inner one's names; a path with both indices names one hole and one with none all of them; and
+/// with one it is refused, the full names said, in a walk, a round and a pick alike.
+#[test]
+fn a_grid_of_holes_is_36_names() {
+    let policy = gcs_core::solid::ApproximationPolicy::from_unit(0.0);
+    let volume = |e: &Elaborated| {
+        let i = e.sketch.solid_called("plate").unwrap();
+        e.sketch.evaluated_solid(i, policy).unwrap().volume()
+    };
+    let e = solved(&grid("repeat f in plate { every := point }\nrepeat f in plate.drill { each := point }\n\
+                  repeat f in plate.drill[4][1] { one := point }\n"));
+    let made = |leaf: &str| e.map.names.values().flatten()
+        .filter_map(|n| gcs_core::program::public_path(n).split('.').next().map(str::to_string))
+        .filter(|n| n.split('[').next() == Some(leaf))
+        .collect::<std::collections::BTreeSet<_>>().len();
+    // (a drill's faces are its hole and its two ends, which the cut leaves nothing of)
+    assert_eq!([made("every"), made("each"), made("one")], [36 * 3 + 6, 36 * 3, 3]);
+    let pi = std::f64::consts::PI;
+    let bored = 10.0 * (70.0 * 70.0 - 36.0 * pi * 9.0);
+    assert!((volume(&e) - bored).abs() < 1e-6 * bored, "{} for {bored}", volume(&e));
+
+    let areas: std::collections::BTreeMap<String, f64> =
+        gcs_core::report::positions(&e.sketch, &e.map).into_iter().collect();
+    for i in 0..6 {
+        for j in 0..6 {
+            let name = format!("plate.drill[{i}][{j}].hole.area");
+            let a = areas.get(&name).unwrap_or_else(|| panic!("{name}"));
+            // one hole's, at the report's faceting: two copies' under one name are twice it
+            assert!((a - 60.0 * pi).abs() < 1e-3 * 60.0 * pi, "{name}: {a}");
+            let solid = format!("drill[{i}][{j}]");
+            assert_eq!(e.sketch.solid_name(e.sketch.solid_called(&solid).unwrap()), solid);
+        }
+    }
+    let m = e.sketch.solid_called("drill[1]").unwrap_err();
+    assert!(m.contains("made in 2 blocks") && m.contains("`drill[0][0]`") && !m.contains('#'), "{m}");
+
+    // a chamfer of 1 round a rim of radius 3 takes a triangle of ½ turned at 3 + ⅓ (Pappus)
+    let ring = pi * (3.0 + 1.0 / 3.0);
+    for (path, n) in [("plate.drill[2][5]", 1.0), ("plate.drill", 36.0)] {
+        let v = volume(&solved(&grid(&format!("plate.near chamfer(d: 1mm) {path}\n"))));
+        assert!((v - (bored - n * ring)).abs() < 1e-6 * bored, "{path}: {v} for {}", bored - n * ring);
+    }
+    for (tail, at) in [
+        ("plate.near chamfer(d: 1mm) plate.drill[1]", "plate.near chamfer(d: 1mm) plate.drill[1]"),
+        ("repeat f in plate.drill[1] { x := point }", "repeat f in plate.drill[1] { x := point }"),
+    ] {
+        crate::common::refused(&grid(&format!("{tail}\n")), "E101",
+            "`plate.drill[1]` names no face of `plate`: `plate.drill` is made in 2 blocks", at);
+    }
 }

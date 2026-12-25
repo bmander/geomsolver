@@ -238,15 +238,100 @@ pub fn read(sk: &Sketch, m: &OnFace) -> Result<Option<Off>, String> {
     let (lo, hi) = body.bounds();
     let near = curve.bounds(span);
     let size = distance(lo, hi).max(distance(near.0, near.1));
-    On { body: &body, faces: &faces, curve: &curve, tol: SLACK * size }.read(span, &|fi| {
+    let said = |fi: usize| {
         crate::vocab::face_said(&format!("{}.{}", sk.solid_name(solid), body.paths()[fi].text()))
-    }).map(|off| match (off, &mirror) {
+    };
+    within(&body, &faces, &curve, SLACK * size, span, &said).map(|off| match (off, &mirror) {
         (Some(off), Some(r)) => Some(Off { at: r.point(off.at), ..off }),
         (off, _) => off,
     })
 }
 
-/// One curve against the patches of one face.
+/// `curve` read against `faces`, the patches of one face or of a set of them (§6.21), whose
+/// surfaces may be several.
+///
+/// A rational piece lying in a union of surfaces lies in one of them, so the curve is on the faces
+/// where each of its pieces is on those of one surface.  What is off is said of the faces it comes
+/// least off, and how far is from the nearest of them all.
+fn within(body: &BodyFaces, faces: &[usize], curve: &Curve, tol: f64, span: [f64; 2],
+          said: &dyn Fn(usize) -> String) -> Result<Option<Off>, String> {
+    let mut surfaces: Vec<Vec<usize>> = Vec::new();
+    for &f in faces {
+        match surfaces.iter_mut().find(|s| body.same_surface(s[0], f)) {
+            Some(s) => s.push(f),
+            None => surfaces.push(vec![f]),
+        }
+    }
+    let on = |s: &[usize], span| On { body, faces: s, curve, tol }.read(span, said);
+    if let [one] = &surfaces[..] {
+        return on(one, span);
+    }
+    let mut worst: Option<Off> = None;
+    for piece in pieces(curve, span) {
+        let (mut least, mut unread): (Option<Off>, Option<String>) = (None, None);
+        let mut held = false;
+        for s in &surfaces {
+            match on(s, piece) {
+                Ok(None) => { held = true; break; }
+                // (one lying in a face's surface has run off that face, however near another's is)
+                Ok(Some(off)) => if least.as_ref().is_none_or(|l| {
+                    (!off.in_surface, off.by) < (!l.in_surface, l.by)
+                }) {
+                    least = Some(off);
+                },
+                Err(why) => { unread.get_or_insert(why); }
+            }
+        }
+        if held {
+            continue;
+        }
+        // (off those that were read, it may be on one that was not)
+        if let Some(why) = unread {
+            return Err(why);
+        }
+        let mut off = least.expect("a face");
+        let ts: Vec<f64> = across(piece, 33).collect();
+        off.by = farthest(&ts, &|t| body.nearest_distance(faces, curve.point(t))).1;
+        // (off each surface's faces and never off them all: along a line two surfaces share)
+        if !(off.by > tol) {
+            return Err("it passes from one of the faces to another along a line their surfaces \
+                        share, which is not read yet".into());
+        }
+        if worst.as_ref().is_none_or(|w| off.by > w.by) {
+            worst = Some(off);
+        }
+    }
+    Ok(worst)
+}
+
+/// The place among the ascending `ts` and between them where `gap` is most, and how much: the most
+/// of them, closed on between its neighbours.
+fn farthest(ts: &[f64], gap: &dyn Fn(f64) -> f64) -> (f64, f64) {
+    let gaps: Vec<f64> = ts.iter().map(|&t| gap(t)).collect();
+    let k = (0..ts.len()).fold(0, |w, k| if gaps[k] > gaps[w] { k } else { w });
+    let (mut a, mut b) = (ts[k.saturating_sub(1)], ts[(k + 1).min(ts.len() - 1)]);
+    let mut most = (ts[k], gaps[k]);
+    for _ in 0..60 {
+        let (c, d) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+        let (at_c, at_d) = (gap(c), gap(d));
+        for m in [(c, at_c), (d, at_d)] {
+            if m.1 > most.1 { most = m }
+        }
+        if at_c < at_d { a = c } else { b = d }
+    }
+    most
+}
+
+/// The spans of `curve` over `span`, each one rational piece.
+fn pieces(curve: &Curve, span: [f64; 2]) -> Vec<[f64; 2]> {
+    let mut cuts = vec![span[0]];
+    cuts.extend(curve.breaks(span).into_iter().filter(|t| *t > span[0] && *t < span[1]));
+    cuts.push(span[1]);
+    cuts.dedup();
+    cuts.windows(2).map(|w| [w[0], w[1]]).collect()
+}
+
+/// One curve against the patches of one surface.
 struct On<'a> {
     body: &'a BodyFaces,
     faces: &'a [usize],
@@ -260,28 +345,22 @@ impl On<'_> {
     fn read(&self, span: [f64; 2], said: &dyn Fn(usize) -> String) -> Result<Option<Off>, String> {
         let brep = self.body.brep().0;
         let first = self.faces[0];
-        if self.faces.iter().any(|&f| !self.body.same_surface(first, f)) {
-            return Err("the face's pieces lie on several surfaces, which is not read yet".into());
-        }
         let surface = &brep.faces()[first].surface;
         let count = order(surface).zip(degree(self.curve)).map(|(s, d)| s * d + 1);
         let Some(count) = count else {
             return Err(format!("whether a curve lies on a face on a {} is not read yet",
                                surface.kind()));
         };
-        // the curve's spans, each one rational piece
-        let mut cuts = vec![span[0]];
-        cuts.extend(self.curve.breaks(span).into_iter().filter(|t| *t > span[0] && *t < span[1]));
-        cuts.push(span[1]);
-        cuts.dedup();
-        let pieces: Vec<[f64; 2]> = cuts.windows(2).map(|w| [w[0], w[1]]).collect();
+        let pieces = pieces(self.curve, span);
         // in the surface
-        let worst = pieces.iter().flat_map(|&p| across(p, count.max(9)))
-            .map(|t| (t, self.body.side(first, self.curve.point(t)).abs()))
+        let off = |t: f64| self.body.side(first, self.curve.point(t)).abs();
+        let ts: Vec<f64> = pieces.iter().flat_map(|&p| across(p, count.max(9))).collect();
+        let worst = ts.iter().map(|&t| (t, off(t)))
             .fold((span[0], 0.0), |a, b| if b.1 > a.1 { b } else { a });
         // (`>` negated: a distance that is no number is no evidence of lying there)
         if !(worst.1 <= self.tol) {
-            return Ok(Some(Off { at: self.curve.point(worst.0), over: None, by: worst.1,
+            let (t, by) = farthest(&ts, &off);
+            return Ok(Some(Off { at: self.curve.point(t), over: None, by,
                                  in_surface: false, partly: false }));
         }
         // within the edges: those with material of the face on one side alone
@@ -350,8 +429,8 @@ impl On<'_> {
         at.dedup();
         let gaps: Vec<f64> = at.iter().map(|&t| self.gap(t)).collect();
         let on = |k: usize| gaps[k] <= self.tol;
-        let worst = (0..at.len()).fold(0, |w, k| if gaps[k] > gaps[w] { k } else { w });
-        let off = Off { at: self.curve.point(at[worst]), over: None, by: gaps[worst],
+        let (worst, by) = farthest(&at, &|t| self.gap(t));
+        let off = Off { at: self.curve.point(worst), over: None, by,
                         in_surface: true, partly: false };
         // the first place it passes between on and off
         let Some(k) = (1..at.len()).find(|&k| on(k) != on(k - 1)) else { return off };

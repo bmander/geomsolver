@@ -286,7 +286,9 @@ fn the_engine_shows_a_solid_of_every_part() {
     }
 
     // the starter's ring gear, its 110 teeth cut by a rack and built as one sector turned round:
-    // two faces a tooth (its space's sheet, its tip) and its two sides and its bore; on the
+    // six faces a tooth (its space's sheet cut where the rack's sides meet, #212: the root its tip
+    // cut, two flanks and a corner's fan either side of the root; and the tooth's own tip) and its
+    // two sides and its bore; on the
     // flywheel's face toward the engine, 14 wide (the box of a B-rep of sheets is its control
     // points', a little wider than the solid); what the teeth leave of the blank between root and
     // tip is about half of it, as a space is about as wide as a tooth
@@ -295,7 +297,7 @@ fn the_engine_shows_a_solid_of_every_part() {
     let exact = gcs_core::brep::export::exact(&e.sketch,ring,None,None,&say)
         .unwrap_or_else(|r| panic!("the ring gear refused at {:?}: {}",r.stage,r.message));
     assert!(exact.pattern.is_some(),"the ring gear is built whole, not as one sector turned");
-    assert_eq!(exact.solid.faces().len(),2*110+3,"the ring gear's faces");
+    assert_eq!(exact.solid.faces().len(),6*110+3,"the ring gear's faces");
     let (lo,hi) = exact.solid.bounds();
     assert!(lo[0] <= BACK+20.+1e-6 && lo[0] > BACK+20.-1.,"the ring's face at {}",lo[0]);
     assert!(hi[0] >= BACK+34.-1e-6 && hi[0] < BACK+34.+1.,"the ring's back at {}",hi[0]);

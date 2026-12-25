@@ -55,14 +55,14 @@ in (carrier := frame) {
   }
 }
 carrier spins(1) o
-planet spins(-3) pin
+planet spins pin
 fix(value == t) carrier
-fix(value == t) planet
+fix(value == -3 * carrier.value) planet
 
 part := solid(std.solids.Prism(face(rim0), from: 0mm, to: 3mm))
 spin := frame
-spin spins(-3) pin0
-fix(value == t) spin
+spin spins(1) pin0
+fix(value == -3 * t) spin
 orbit := frame
 orbit spins(1) o
 fix(value == t) orbit
@@ -201,7 +201,8 @@ fn a_valued_carriers_planes_are_named_as_the_source_reads_them() {
             "{s:?}");
     assert!(s.iter().all(|m| !m.contains("#in")), "{s:?}");
     // a point drawn in the carrier's plane and again in the valued planet's
-    let twice = format!("{ASKED}fix(value == t) planet\n");
+    let twice = format!("{ASKED}fix(value == -3 * t) planet\n")
+        .replace("spins(-3)", "spins(1)");
     let s = said(&build(&twice));
     assert!(s.iter().any(|m| m.starts_with("E060") && m.contains("`std.top in carrier`")),
             "{s:?}");
@@ -220,7 +221,7 @@ fn two_valued_frames_nest_only_as_declared() {
         which is declared in `carrier`'s block, and outside it")), "{s:?}");
     let src = ASKED.replace("  in (planet := frame) {", "  in planet {")
         .replace("in (carrier := frame) {", "planet := frame\nin (carrier := frame) {");
-    let src = format!("{src}fix(value == t) planet\n");
+    let src = format!("{src}fix(value == -3 * t) planet\n").replace("spins(-3)", "spins(1)");
     let s = said(&build(&src));
     assert!(s.iter().any(|m| m.starts_with("E080") && m.contains("declared outside `carrier`'s \
                                                                  block")), "{s:?}");

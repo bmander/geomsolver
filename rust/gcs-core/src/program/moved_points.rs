@@ -185,7 +185,7 @@ pub(super) fn plan(cx: &mut Elab<'_>, r: &Relation, st: &Statement,
         let to = if k == last && !back { read.y } else { place(cx, st, at) };
         legs.push(match leg {
             Of::Joints(frames) => {
-                let m = super::motions::carried(&mut cx.sk, &frames)?.ok_or("no motion")?;
+                let m = super::motions::carried(&mut cx.sk, &cx.res, &frames)?.ok_or("no motion")?;
                 let motion = if undone { super::motions::inverse(&mut cx.sk, m) } else { m };
                 Leg::Joints { motion, from: at, to }
             }

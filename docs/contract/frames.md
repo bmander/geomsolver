@@ -18,7 +18,7 @@ what its parts ride on, which must agree — `Err` names two parts riding on dif
 expressions ride on nothing unless `rides` says so.  `motions::frame_motion` of a frame is the
 chain of its carriers' joints, so `under: planet` is `arm·planet`; read over a declared parameter
 that moves a frame of the path with no joint, that frame carries what rides on it as well
-([0.342], [parameters.md](parameters.md), `motions::legs`).  `tests/frames.rs` is the gate
+([0.348], [parameters.md](parameters.md), `motions::legs`).  `tests/frames.rs` is the gate
 (`a_planet_drawn_in_its_arm_rides_on_both`).
 
 **`in` nests in `in`** (stage 4): the parser counts the braced bodies that are `in` blocks
@@ -132,7 +132,12 @@ it gets a `seen_from:`'s.
   `motion::moves` finds the frame moved
   (`followed_frames::what_is_made_in_the_couplers_block_says_it_is_not_seen_from_it`).
 - **Slid along a line, or stood at a frame's value**, a solid is at no roll (`tool at(along: l) d`,
-  `tool at f`), and is where it is outside a block (`what_is_at_no_roll_reads_no_block`).
+  `tool at f`), and is where it is outside a block (`what_is_at_no_roll_reads_no_block`).  A value
+  is how far its own joint has moved ([0.332]) and no instant of the roll: `in blank { s := pin at
+  arm }`, `arm` at 90° and `blank` stating no value, has the pin of (10, 0) at (0, 10), `blank`
+  standing at rest, where `pin at(under: arm, seen_from: blank) 90deg` has it at (10, 0), the two
+  turned alike.  In the block of a frame **with** a value it is refused, as a point is ([0.348],
+  `a_block_that_has_a_value_refuses_a_solid_at_no_roll`).
 - **A point read `under:` a frame** is read from the world in a block as outside one, and
   `reciprocal`, `Screw` and `claim over` make nothing there: each names its observer
   (`a_point_read_under_a_frame_in_a_block_is_the_worlds`).

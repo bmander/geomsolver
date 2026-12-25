@@ -699,7 +699,7 @@ fn as_the_rocker_sees(x: [f64; 3], t: f64) -> [f64; 3] {
     [y[0], 0.0, y[1]]
 }
 
-/// **A frame riding on a frame the drawing moves** ([0.342], #398 F) is carried by both: a joint
+/// **A frame riding on a frame the drawing moves** ([0.348], #398 F) is carried by both: a joint
 /// about an axis of the coupler turns about it where the coupler has gone.  A point, a solid placed
 /// and a solid swept under it, against the closed form.
 #[test]
@@ -755,7 +755,7 @@ fn what_a_couplers_block_holds_rides_on_the_coupler() {
     assert!(gcs_core::space::distance(m, midpoint(90.0)) < 1e-8);
 }
 
-/// **A carried point seen from another frame that moves** ([0.342], #398 F): from one the drawing
+/// **A carried point seen from another frame that moves** ([0.348], #398 F): from one the drawing
 /// moves too, from a joint, and from one while a joint carries it; in space, in a view by its two
 /// numbers there, and as a claim.
 #[test]

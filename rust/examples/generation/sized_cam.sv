@@ -42,12 +42,12 @@ in std.front {
 cam := frame
 cam spins(1) o
 follower := frame
-follower slides(h) path                 // the value `360deg` is the whole lift
+follower slides path                    // its value is how far it has slid
 // dwell to 60deg, rise to 180deg, dwell to 240deg, return to 360deg: each rise cycloidal
-fix(value == 360deg * (min(max((t - 60deg) / 120deg, 0), 1)
-                       - sin(360deg * min(max((t - 60deg) / 120deg, 0), 1)) / (2 * pi)
-                       - min(max((t - 240deg) / 120deg, 0), 1)
-                       + sin(360deg * min(max((t - 240deg) / 120deg, 0), 1)) / (2 * pi))) follower
+fix(value == h * (min(max((t - 60deg) / 120deg, 0), 1)
+                  - sin(360deg * min(max((t - 60deg) / 120deg, 0), 1)) / (2 * pi)
+                  - min(max((t - 240deg) / 120deg, 0), 1)
+                  + sin(360deg * min(max((t - 240deg) / 120deg, 0), 1)) / (2 * pi))) follower
 
 // the follower's face, square to its line, `base` out where the turn starts
 in std.front {

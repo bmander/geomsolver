@@ -253,3 +253,36 @@ fn what_is_at_no_roll_reads_no_block() {
         assert_eq!(rides(&a, "s"), rides(&b, "s"), "{made}");
     }
 }
+
+/// The block's frame has moved by its own value, and by nothing a value of another's says: `arm`
+/// turned 90° stands the pin at (0, 10) in the block of `blank`, which states none and so stands at
+/// rest, where at 90° of the roll both share it is seen where it is drawn.  In the block of a frame
+/// with a value of its own, which would carry it on, it is refused, slid or stood, as a point is.
+#[test]
+fn a_block_that_has_a_value_refuses_a_solid_at_no_roll() {
+    let doc = |rest: &str| format!("unit mm\nuse std\nuse std.solids\nuse std.motion (spins)\n\
+        in std.top {{\n  o := point\n  fix((0, 0)) o\n  p := point\n  fix((10, 0)) p\n  \
+        c := radius(1mm) circle(center: p)\n}}\n\
+        pin := solid(std.solids.Prism(face(c), from: 0mm, to: 2mm))\n\
+        arm := frame\narm spins(1) o\nfix(value == 90deg) arm\nblank := frame\n\
+        blank spins(1) o\n{rest}");
+    let centre = |rest: &str| {
+        let e = solved(&doc(rest));
+        let i = e.map.ent_named("s").unwrap().i();
+        let b = e.sketch.evaluated_solid(i, gcs_core::solid::ApproximationPolicy::Report).unwrap()
+            .world_bounds();
+        [(b.lo[0] + b.hi[0]) / 2.0, (b.lo[1] + b.hi[1]) / 2.0]
+    };
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-9;
+    let stood = centre("in blank { s := pin at arm }\n");
+    assert!(near(stood, [0.0, 10.0]), "{stood:?}");
+    let seen = centre("s := pin at(under: arm, seen_from: blank) 90deg\n");
+    assert!(near(seen, [10.0, 0.0]), "{seen:?}");
+
+    for made in ["pin at arm", "pin at(along: std.y) 5mm"] {
+        let e = read(&doc(&format!("fix(value == 30deg) blank\nin blank {{ s := {made} }}\n")));
+        let said: Vec<&str> = e.errors().map(|d| d.message.as_str()).collect();
+        assert_eq!(e.errors().map(|d| d.code).collect::<Vec<_>>(), [Code::E080], "{made}: {said:?}");
+        assert!(said[0].contains("in the block of `blank`, which has a value"), "{said:?}");
+    }
+}

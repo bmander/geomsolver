@@ -546,7 +546,7 @@ fn under_motion(
     let slid = matches!(sweep, Sweep::Placed { along: true, .. });
     let read = match motion.as_ref().filter(|_| drawn_in || slid) {
         Some(l) if slid => super::super::motions::slide(sk, res, l),
-        Some(f) => super::super::motions::reading(sk, res, f, seen, None)
+        Some(f) => super::super::motions::at_value(sk, res, f)
             .map(|m| super::super::motions::undriven(sk, m)),
         // a sweep over a declared parameter reads a frame the drawing moves as it runs (#398 F)
         None => super::super::motions::reading_of(sk, res, Some(ops[0]), motion.as_ref(),
@@ -824,6 +824,6 @@ fn axis_may_lie_in(sk: &Sketch, plane: Option<u32>, ax: usize) -> bool {
 /// holds no copy.
 fn written_name(d: &Decl) -> Option<String> {
     let crate::syntax::DeclName::Copy(name) = &d.name else { return None };
-    let written = crate::program::public_path(&name.text);
+    let written = crate::vocab::written_path(&name.text);
     (written != name.text).then_some(written)
 }

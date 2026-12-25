@@ -820,6 +820,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   and `Outline::frame` is where the outline was read, so what else lies on the face is one more
   layer (`a_layer_of_open_paths_is_written`).  Nothing of the run is in the file, so one document
   is one file byte for byte (`a_file_is_the_same_every_time`).
+  **What is marked on a part is of the part** (#1394, `Sketch::marks_on`): on `MARKS` where it lies
+  on the face seen and on `MARKS_FAR` where on the other, as seen through the part, so none is
+  written as if it were on the face in view (`marks_are_on_a_layer_for_each_face`).  Two parts are
+  one file only where their marks lay on each other's with their outlines, and turning over changes
+  a mark's face (`Outline::near`, `far`, read by `carried`): a mirrored pair that is marked is two
+  files (`parts_marked_apart_are_files_apart`, `a_mirrored_pair_that_is_marked_is_two_parts`).  A
+  mark on the cut edge is said, never dropped in silence (`a_mark_no_layer_holds_is_said`).
 - **Two models differ by the bodies that are not one set of points** (`differ.rs`, #1056,
   `solventc --diff`), read from two STEP files as assemblies (`step_read::assembly`).
   **The same where they stand** is told by the volumes, the centres of mass, and each one's
@@ -912,7 +919,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   `hub.body`, `part.joint[1].pad.near` for a copy's, [0.203], #760, [sets.md](sets.md)).
   A name whose face a boolean ate is a *fact the report carries*, never an error.
   E080 a face that is not a loop on one plane, E081 a revolution's axis, E082 a face a body no
-  longer has, E084 a section cut across its own view.
+  longer has.  A section cut across its own view is the drawing's to refuse (`drawing::render`).
 - **A solid is called by the name the language reads it by** (#904 A14, `Sketch::solid_name`):
   a block's copy by its index on the declaration it holds (`vocab::public_path`) — the `pin` copy
   1 of a `repeat` in an instance `box` makes is `box.pin[1]`, the `body` of an instance `planet`
@@ -923,10 +930,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   refusal of export, glTF nodes, an STL's header and a STEP product, the objects the page is
   handed — and a refusal is placed by the solid it so names (`program::refusal_site` reads the
   name or the key).  **A name picks a solid by one rule** (`Sketch::solid_called`, `solventc --solid`):
-  the name a solid is called, or its key; a name a block's copies go by without their index
-  (`box.pin`) is refused saying each copy, one two solids go by (a copy of a block within a
-  block's copy, its index written once) saying their keys, and one nothing goes by saying the
-  objects there are, so the name to write is learnt from the refusal.
+  the name a solid is called, never its key; a name a block's copies go by without their index
+  (`box.pin`) is refused saying each copy, one with an index short of a nested copy's
+  (`peg[1]` of `peg[0][1]`, [0.322]) saying the full names, one two solids go by numbering them
+  in the order they are written (`pad[0] (2)`, which picks one), and one nothing goes by saying
+  the objects there are, so the name to write is learnt from the refusal.
   `a_solid_a_blocks_copy_makes_is_called_by_its_index` (`tests/face_names.rs`).
 - **One cause is said once** (#572, `program::refused`).  After the solve a solid is refused
   (E080) in its own words only where nothing it is built on is refused (`solid::built_on`: its
@@ -1500,9 +1508,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   pad inside the ring uncut, beyond it and drilled, a boss bored through, two lost hubs and two
   drilled copies, the remedy of a body bored first).
 
-- **A part carries no views; a sheet asks for them** (§6.11, `hidden.rs`).  `view(body) in
-  views.right` and `section(body, at: swing) in views.front` are *outputs*: no `Int` draw flag, no
-  `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
+- **A part carries no views; a sheet asks for them** (§6.11, `hidden.rs`).  A `.svd`'s
+  `view right(m.body)` and `section across(m.body) from front cut m.swing` are *outputs*: no
+  `Int` draw flag, no `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
   Three draughtsman's rules.  **A corner is drawn and a tessellation seam is not** — a `smooth`
   seam is drawn only where it is a *silhouette*.  **What the material covers is dashed, not
   dropped** — the eye's ray is classified against the term and the piece carries `.hidden`.
