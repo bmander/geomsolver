@@ -1063,6 +1063,14 @@ impl Constraint {
         }
     }
 
+    /// Of a contact's place `held`, the unknowns this statement's slots read (`tangent_at`), in
+    /// their order: a rate's from the first, a bounded place's its `t`, which on an envelope in
+    /// space, whose place is `[u, v, t]`, is the last (#109).
+    pub fn reads_place<'a>(&self, held: &'a [u32]) -> &'a [u32] {
+        let envelope = self.kind == CKind::CurvePlace && self.args[1].ent().kind == EntKind::Envelope;
+        &held[if envelope { 2 } else { 0 }.min(held.len())..]
+    }
+
     /// A contact holding a point on a spline, a curve, an envelope or a meshing — the point, what
     /// it is on and its place, once allocated: what a tangent at that point reads its place from
     /// (#251).
@@ -1092,6 +1100,16 @@ impl Constraint {
                 Some((at.i(), *on, vec![*t]))
             }
             _ => None,
+        }
+    }
+
+    /// `holds_on`, and a point held from any view to the surface a curve is extruded into
+    /// (`CKind::PointOnExtrusion`), whose place a bound reads and no tangent does (#109).
+    pub fn placed_on(&self) -> Option<(usize, EntRef, Vec<u32>)> {
+        match (self.kind, &self.args[..]) {
+            (CKind::PointOnExtrusion, [Arg::Ent(at), Arg::Ent(on), Arg::Param(p), ..])
+                if self.states_rows() => Some((at.i(), *on, vec![*p])),
+            _ => self.holds_on(),
         }
     }
 

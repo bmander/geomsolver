@@ -97,8 +97,11 @@ impl SpatialField {
     /// defines one mathematical rigid transform, even though its stored matrix
     /// is enclosed by intervals. A range of poses is a different operation.
     pub fn transformed(self,under: &Family,at: f64) -> Result<Self,Error> {
+        self.posed(under.bounds(I::point(at)?)?)
+    }
+    /// The same material where `pose` puts it, a motion or a reflection.
+    pub(crate) fn posed(self,pose: MotionBounds) -> Result<Self,Error> {
         let depth = self.depth+1;
-        let pose = under.bounds(I::point(at)?)?;
         Self::made(Node::Transformed {source:self,pose},depth)
     }
 

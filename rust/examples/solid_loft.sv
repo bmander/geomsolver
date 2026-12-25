@@ -19,7 +19,7 @@ component Section(c: point, size: Length, wall: Length) {
 // The section at station `s`: drawn in the plane square to the guide there, its size running
 // from the inlet's to the outlet's.
 component Reducer(g: line, up: axis, inlet: Length, outlet: Length, wall: Length, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   sec := Section(st.n.origin, size: inlet + (outlet - inlet) * s, wall: wall) in st.n
 }
 
